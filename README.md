@@ -80,6 +80,16 @@ Every error is `{ error, code }`, so the client can switch on `code`.
 | `/auth/email/*`, `/guardians/email` | Email codes and the email guardian. |
 | `POST /relay` | Relays a verified approval (test mode only for now). |
 
+## Logo
+
+`public/logo/` holds the keyhole mark as SVG and as PNG at 16, 32, 48, 64, 128, 180, 192, 256, 512 and 1024 px. `logo.png` is the 512 px copy of each set.
+
+| File | Use on |
+| --- | --- |
+| `logo*.png`, `logo.svg` | Light backgrounds: dark keyhole, transparent background. |
+| `logo-dark*.png`, `logo-dark.svg` | Dark backgrounds: white keyhole, transparent background. |
+| `logo-icon*.png`, `logo-icon.svg` | App and social icons: dark keyhole on a yellow rounded tile. |
+
 ## License
 
 No license yet. All rights reserved.
