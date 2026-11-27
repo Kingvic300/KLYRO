@@ -12,7 +12,7 @@ import { serve } from '@hono/node-server'
 import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 import { mountMockFlows, mountMockNaira } from './mock-naira'
-import { verifyApproval } from '../packages/sdk/dist/server.js'
+import { verifyApproval } from '@klyro/sdk/server'
 
 const env = process.env
 const PORT = Number(env.PORT ?? 8787)

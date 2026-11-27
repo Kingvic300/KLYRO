@@ -13,7 +13,6 @@
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
     "moduleDetection": "force",
-    "paths": { "@klyro/sdk": ["./packages/sdk/dist/index.d.ts"] },
     "noEmit": true,
     "jsx": "react-jsx",
 

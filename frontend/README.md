@@ -1,0 +1,55 @@
+<img src="public/logo/logo-icon-128.png" alt="" width="56" height="56" />
+
+# Klyro frontend
+
+The Klyro web app: the landing page, the developer docs with a live SDK playground, and the wallet under `/app`. Built with React 19, Vite 8, Tailwind CSS 4, Motion and React Router.
+
+## Run
+
+From the repository root:
+
+```sh
+npm install
+npm run dev          # builds the SDK, then serves http://localhost:5180
+```
+
+Or inside this folder, once the SDK is built (`npm run build -w sdk`):
+
+| Command | Does |
+| --- | --- |
+| `npm run dev` | Dev server on port 5180 with hot reload. |
+| `npm run build` | Typechecks and builds into `dist/`. |
+| `npm run preview` | Serves the built `dist/`. |
+| `npm run lint` | Oxlint over `src/`. |
+
+## Settings
+
+Vite reads these at build time. `.env.development` sets the API path for local work.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `VITE_KLYRO_API` | unset (`/api` in development) | Base URL of the [backend](../backend/README.md). Unset means no backend: naira, email and the assistant stay off. |
+| `VITE_SOLANA_RPC` | `https://api.devnet.solana.com` | Solana RPC endpoint. |
+| `VITE_KLYRO_PROGRAM_ID` | placeholder ID | Program ID used to derive smart account and vault addresses. Set it once the [program](../contracts/README.md) is deployed. |
+
+In development, Vite proxies `/api` to `http://127.0.0.1:8787` (see `vite.config.ts`).
+
+## Layout
+
+| Path | What it holds |
+| --- | --- |
+| `src/pages/Landing.tsx`, `src/pages/Developers.tsx` | Public pages. |
+| `src/pages/app/` | Wallet pages: Overview, Send, Receive, Tokens, Swap, Activity, Naira (Buy, Cash out, Bills), Earn, dApps, Names, Contacts, Recovery, Sessions, Controls, Settings, Assistant, plus onboarding and the lock screen. |
+| `src/components/` | Shared UI: the approval sheet, command palette, notices, toasts, PIN field, logo. |
+| `src/lib/store.ts` | Wallet state in `localStorage`, sign-in expiry and locking. |
+| `src/lib/passkey.ts` | WebAuthn passkeys and PIN-wrapped browser keys. |
+| `src/lib/plan.ts` | Builds readable transaction plans (instructions, risks, limits) for the approval sheet. |
+| `src/lib/solana.ts` | RPC calls, address derivation, prices, Jupiter quotes. |
+| `src/lib/api.ts` | Client for the backend. Every error is `{ error, code }`. |
+| `public/logo/` | Logo files in every size. `favicon.svg`, `favicon.ico`, `apple-touch-icon.png` and `site.webmanifest` use the yellow icon. |
+
+## Security notes
+
+- No secret ships in this bundle. Anything that needs a key (Linq, Groq, email) goes through the backend.
+- The wallet always opens locked in a new browser session, and the sign-in expires after 15 minutes, 1 hour or 8 hours (set in Settings).
+- Every transfer, guardian change, session key and limit change needs the passkey or PIN again.

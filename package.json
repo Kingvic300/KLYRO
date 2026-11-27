@@ -3,43 +3,12 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "workspaces": ["sdk", "frontend", "backend"],
   "scripts": {
-    "dev": "vite",
-    "build": "npm run build:sdk && tsc -b && vite build",
-    "lint": "oxlint",
-    "preview": "vite preview",
-    "server": "tsx watch --env-file-if-exists=server/.env server/index.ts",
-    "server:start": "tsx --env-file-if-exists=server/.env server/index.ts",
-    "build:sdk": "tsc -p packages/sdk/tsconfig.json",
-    "test:sdk": "npm run build:sdk && node --test packages/sdk/test/*.test.mjs"
-  },
-  "dependencies": {
-    "@fontsource-variable/geist": "^5.3.0",
-    "@fontsource-variable/geist-mono": "^5.3.0",
-    "@fontsource-variable/space-grotesk": "^5.3.0",
-    "@hono/node-server": "^2.1.11",
-    "@noble/curves": "^2.4.0",
-    "@noble/hashes": "^2.4.0",
-    "@scure/base": "^2.4.0",
-    "hono": "^4.13.23",
-    "lucide-react": "^1.82.0",
-    "motion": "^14.14.0",
-    "qrcode": "^1.5.4",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "react-router-dom": "^7.18.7"
-  },
-  "devDependencies": {
-    "@tailwindcss/vite": "^4.3.5",
-    "@types/node": "^26.6.6",
-    "@types/qrcode": "^1.5.6",
-    "@types/react": "^19.3.0",
-    "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.0",
-    "oxlint": "^1.94.0",
-    "tailwindcss": "^4.3.5",
-    "tsx": "^4.23.15",
-    "typescript": "~7.0.2",
-    "vite": "^8.4.0"
+    "dev": "npm run build -w sdk && npm run dev -w frontend",
+    "server": "npm run build -w sdk && npm run dev -w backend",
+    "build": "npm run build -w sdk && npm run build -w frontend && npm run typecheck -w backend",
+    "test": "npm test -w sdk",
+    "lint": "npm run lint -w frontend"
   }
 }

@@ -5,7 +5,7 @@
  * instructions with the same plan builders and risk checks as the forms, and
  * nothing is signed until the user approves with their passkey or PIN.
  *
- * The Groq key lives only on the Klyro server (server/index.ts), which proxies
+ * The Groq key lives only on the Klyro server (backend/index.ts), which proxies
  * POST {VITE_KLYRO_API}/assistant/chat to Groq. The browser never sees it.
  */
 import { API_URL, ApiError, apiConfigured } from './api'
