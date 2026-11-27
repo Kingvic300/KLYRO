@@ -388,7 +388,7 @@ export default function Settings() {
                 </div>
               }
             />
-            <Row icon={hidden ? EyeOff : Eye} title="Hide balances" sub="Tap the keyhole eye anywhere to switch" control={<BalanceEye className="size-10" />} />
+            <Row icon={hidden ? EyeOff : Eye} title="Hide balances" sub="Or use the eye-slash button on Home and Tokens" control={<BalanceEye className="size-10" />} />
             <Row
               icon={Timer}
               title="Auto-lock"

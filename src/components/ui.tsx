@@ -1,6 +1,7 @@
 import { useEffect, useId, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
 import { animate, motion, useMotionValue, useTransform, type Variants } from 'motion/react'
-import { Check, Copy, Moon, Sun } from 'lucide-react'
+import { Check, Copy } from 'lucide-react'
+import { EyeGlyph } from './EyeGlyph'
 import { toast } from './Toast'
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
@@ -115,14 +116,14 @@ export function Dot({ tone = 'acid' }: { tone?: 'acid' | 'warn' | 'bad' | 'dim' 
   )
 }
 
-export function PageHead({ title, children, actions }: { code?: string; title: string; children?: ReactNode; actions?: ReactNode }) {
+export function PageHead({ title, children, actions, actionsClass }: { code?: string; title: string; children?: ReactNode; actions?: ReactNode; actionsClass?: string }) {
   return (
     <motion.div variants={rise} className="mb-6 flex flex-col gap-4 sm:mb-8 sm:flex-row sm:items-end sm:justify-between">
       <div className="max-w-2xl">
         <h1 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">{title}</h1>
         {children && <p className="mt-2 text-[15px] leading-relaxed text-dim">{children}</p>}
       </div>
-      {actions && <div className="flex shrink-0 flex-wrap gap-2">{actions}</div>}
+      {actions && <div className={cx('flex shrink-0 flex-wrap gap-2', actionsClass)}>{actions}</div>}
     </motion.div>
   )
 }
@@ -195,17 +196,18 @@ export function useTheme() {
   return { dark, toggle }
 }
 
+/** Theme switch drawn as the keyhole eye: open in light mode, shut (asleep) in dark mode. */
 export function ThemeToggle({ className }: { className?: string }) {
   const { dark, toggle } = useTheme()
   return (
     <button
+      type="button"
       onClick={toggle}
-      className={cx('grid size-9 place-items-center overflow-hidden rounded-full border border-line text-dim transition-colors hover:text-fg', className)}
+      className={cx('grid size-9 shrink-0 place-items-center rounded-full border border-line bg-raise transition-[transform,border-color] hover:scale-105 hover:border-line-strong active:scale-95', className)}
       aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
+      title={dark ? 'Light mode' : 'Dark mode'}
     >
-      <motion.span key={String(dark)} initial={{ y: 14, rotate: -40, opacity: 0 }} animate={{ y: 0, rotate: 0, opacity: 1 }} transition={{ duration: 0.35, ease }}>
-        {dark ? <Moon className="size-4" strokeWidth={1.5} /> : <Sun className="size-4" strokeWidth={1.5} />}
-      </motion.span>
+      <EyeGlyph shut={dark} />
     </button>
   )
 }

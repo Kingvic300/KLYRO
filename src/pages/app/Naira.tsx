@@ -10,6 +10,7 @@ import { usePortfolio } from '../../lib/hooks'
 import { fmtUsd } from '../../lib/solana'
 
 const ngn = (n: number) => `₦${n.toLocaleString(undefined, { maximumFractionDigits: 2 })}`
+const ngnShort = (n: number) => `₦${n.toLocaleString(undefined, { notation: 'compact', maximumFractionDigits: 1 })}`
 const fail = (e: unknown) => {
   const x = explainApiError(e)
   toast.error(x.title, x.body)
@@ -119,6 +120,12 @@ export function Buy() {
   const done = status?.status === 'completed'
   const step = done ? 3 : order ? 2 : verified ? 1 : 0
   const timeline = ['Verify your NIN once', 'Transfer naira to the account we show you', 'USDC lands in your wallet']
+  const rateRows = [
+    ['Rate', rate ? `${ngn(rate.rate)} per USDC` : '—'],
+    ['Fee', rate ? ngn(rate.fee) : '—'],
+    ['Limits', rate ? `${ngn(rate.min)} to ${ngn(rate.max)}` : '—'],
+    ['Delivered to', 'Your vault, as USDC'],
+  ]
 
   async function start() {
     setBusy(true)
@@ -137,7 +144,35 @@ export function Buy() {
 
   return (
     <>
-      <PageHead title="Buy with naira">Pay by bank transfer in naira. Linq converts it and sends USDC to your wallet.</PageHead>
+      {/* On wide screens the rate sits in the header, sized to fit beside the title so the header keeps its height. */}
+      <PageHead
+        title="Buy with naira"
+        actionsClass="hidden lg:flex"
+        actions={
+          <dl className="flex items-stretch divide-x divide-line rounded-2xl border border-line bg-panel py-2.5">
+            <div className="px-4">
+              <dt className="micro flex items-center gap-1.5">
+                <span className={cx('size-1.5 rounded-full', rate ? (test ? 'bg-warn' : 'bg-mint') : 'bg-faint')} />
+                {test ? 'Test rate' : 'Rate'}
+              </dt>
+              <dd className="mt-0.5 whitespace-nowrap font-display text-lg font-semibold tracking-tight">
+                {rate ? ngn(rate.rate) : '—'}
+                <span className="ml-1 font-sans text-xs font-medium text-dim">/ USDC</span>
+              </dd>
+            </div>
+            <div className="px-4">
+              <dt className="micro">Fee</dt>
+              <dd className="mt-0.5 whitespace-nowrap font-display text-lg font-semibold tracking-tight">{rate ? ngn(rate.fee) : '—'}</dd>
+            </div>
+            <div className="px-4">
+              <dt className="micro">Limits</dt>
+              <dd className="mt-0.5 whitespace-nowrap font-display text-lg font-semibold tracking-tight">{rate ? `${ngnShort(rate.min)}–${ngnShort(rate.max)}` : '—'}</dd>
+            </div>
+          </dl>
+        }
+      >
+        Pay by bank transfer in naira. Linq converts it and sends USDC to your wallet.
+      </PageHead>
       <ServerNotice />
       <div className="grid gap-5 xl:grid-cols-[1.4fr_1fr]">
         <Panel>
@@ -225,15 +260,10 @@ export function Buy() {
                 </Panel>
               </motion.div>
             ) : (
-              <motion.div key="rate">
+              <motion.div key="rate" className="lg:hidden">
                 <Panel label="Rate">
                   <dl className="divide-y divide-line">
-                    {[
-                      ['Rate', rate ? `${ngn(rate.rate)} per USDC` : '—'],
-                      ['Fee', rate ? ngn(rate.fee) : '—'],
-                      ['Limits', rate ? `${ngn(rate.min)} to ${ngn(rate.max)}` : '—'],
-                      ['Delivered to', 'Your vault, as USDC'],
-                    ].map(([k, v]) => (
+                    {rateRows.map(([k, v]) => (
                       <div key={k} className="flex items-center justify-between gap-4 px-5 py-3.5">
                         <dt className="text-dim">{k}</dt>
                         <dd className="text-right font-medium">{v}</dd>
