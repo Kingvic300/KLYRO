@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "prebuild": "tsc -p ../sdk/tsconfig.json",
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
