@@ -1,0 +1,551 @@
+import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { AnimatePresence, motion } from 'motion/react'
+import { ChevronRight, Download, Eye, EyeOff, Fingerprint, KeyRound, Loader2, Lock, Mail, Monitor, Moon, ShieldCheck, SlidersHorizontal, Smartphone, Sun, Timer, Trash2, Usb, Wallet, X } from 'lucide-react'
+import { approve } from '../../components/Approval'
+import { toast } from '../../components/Toast'
+import { Button, CopyText, Field, Segmented, cx, ease, rise, useTheme } from '../../components/ui'
+import { email as emailApi, explainApiError, useFeatures } from '../../lib/api'
+import { downloadBackup } from '../../lib/backup'
+import { BalanceEye } from '../../components/Privacy'
+import { fmtUsd } from '../../lib/solana'
+import { capabilities, createPasskey, explainPasskeyError, type Capabilities } from '../../lib/passkey'
+import { BROWSER_CAP, addSignerPlan, emailGuardianPlan } from '../../lib/plan'
+import { ago } from '../../components/ui'
+import { lock, resetDevice, setState, useStore } from '../../lib/store'
+import { short } from '../../lib/bytes'
+
+/* ---------------------------------------------------------------- hardware passkey guide */
+
+type Route = 'key' | 'device' | 'phone'
+
+function firefoxLinux() {
+  return /Firefox/.test(navigator.userAgent) && /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent)
+}
+
+const routes: { id: Route; icon: typeof Usb; title: string; sub: string }[] = [
+  { id: 'key', icon: Usb, title: 'Security key', sub: 'YubiKey, Titan, SoloKey' },
+  { id: 'device', icon: Monitor, title: 'This device', sub: 'Touch ID, Windows Hello' },
+  { id: 'phone', icon: Smartphone, title: 'Your phone', sub: 'Needs Bluetooth' },
+]
+
+function steps(route: Route, caps: Capabilities | null): string[] {
+  if (route === 'key')
+    return [
+      'Plug the key into a USB port, or hold it near the NFC reader on a phone.',
+      'If the key has no PIN yet, your browser asks you to set one. Use 4 to 8 digits that you can remember.',
+      firefoxLinux()
+        ? 'On Firefox for Linux, security keys are the only hardware option. If nothing happens, check that your user can access the key (the libfido2 udev rules on most distros).'
+        : 'When the browser asks where to save the passkey, pick “Security key” or “USB security key”.',
+      'Touch the key when it blinks. That confirms you are present.',
+    ]
+  if (route === 'device')
+    return caps?.platform
+      ? ['Click the button below.', 'Confirm with Touch ID, Windows Hello, your device PIN, or your password manager.', 'The passkey stays in this device’s secure chip or syncs with your password manager.']
+      : [
+          'This browser didn’t report a built-in authenticator.',
+          'On Linux, Chrome can save passkeys in Google Password Manager when you are signed in to Chrome. Firefox for Linux cannot.',
+          'A password-manager extension such as Bitwarden, 1Password or KeePassXC can also hold the passkey.',
+        ]
+  return [
+    'Turn on Bluetooth on both this computer and your phone. The browser uses it to check the phone is nearby.',
+    'Click the button below, then choose “Use a phone or tablet”.',
+    'Scan the QR code with your phone’s camera and confirm with Face ID or your fingerprint.',
+  ]
+}
+
+function HardwareGuide() {
+  const account = useStore((s) => s.account)!
+  const [caps, setCaps] = useState<Capabilities | null>(null)
+  const [route, setRoute] = useState<Route>('key')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    capabilities().then((c) => {
+      setCaps(c)
+      if (c.platform) setRoute('device')
+    })
+  }, [])
+
+  async function add() {
+    setBusy(true)
+    try {
+      const rec = await createPasskey(`${account.passkey.label} · ${routes.find((r) => r.id === route)!.title}`)
+      const ok = await approve(addSignerPlan(rec.label, rec.publicKey, 'webauthn'))
+      if (ok) {
+        // The hardware passkey becomes the main signer; the old one stays as a backup signer.
+        setState((s) => {
+          if (!s.account) return s
+          const acct = { ...s.account, passkey: { ...rec, signCount: 0 }, signers: [s.account.passkey, ...(s.account.signers ?? [])] }
+          return { ...s, account: acct, registry: { ...s.registry, [rec.credentialId]: acct } }
+        })
+        toast.success('Hardware passkey added', account.passkey.kind === 'browser' ? 'It now signs for this wallet, and the browser-key spending cap is lifted.' : 'It now signs for this wallet.')
+      }
+    } catch (e) {
+      const x = explainPasskeyError(e)
+      toast.error(x.title, x.body)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const list = steps(route, caps)
+  return (
+    <div className="p-5">
+      <div className="grid gap-2 sm:grid-cols-3">
+        {routes.map((r) => (
+          <button
+            key={r.id}
+            onClick={() => setRoute(r.id)}
+            className={cx('relative rounded-2xl border p-4 text-left transition-colors', route === r.id ? 'border-fg' : 'border-line hover:border-line-strong')}
+          >
+            {route === r.id && <motion.span layoutId="hw-route" className="absolute inset-0 rounded-2xl bg-acid/15" transition={{ type: 'spring', stiffness: 400, damping: 34 }} />}
+            <r.icon className="relative size-5" strokeWidth={1.7} />
+            <span className="relative mt-3 block font-semibold">{r.title}</span>
+            <span className="relative block text-sm text-dim">{r.sub}</span>
+          </button>
+        ))}
+      </div>
+      <AnimatePresence mode="wait">
+        <motion.ol key={route} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.25, ease }} className="mt-5 space-y-3">
+          {list.map((t, i) => (
+            <motion.li key={t} initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.05 + i * 0.07 }} className="flex gap-3">
+              <span className="grid size-7 shrink-0 place-items-center rounded-full bg-fg font-display text-sm font-semibold text-ink">{i + 1}</span>
+              <span className="pt-0.5 leading-relaxed">{t}</span>
+            </motion.li>
+          ))}
+        </motion.ol>
+      </AnimatePresence>
+      <Button variant="primary" className="mt-6 h-12 w-full" disabled={busy || caps?.webauthn === false} onClick={add}>
+        {busy ? <Loader2 className="size-4 animate-spin" /> : <Fingerprint className="size-4" />} Add hardware passkey
+      </Button>
+    </div>
+  )
+}
+
+/* ---------------------------------------------------------------- email */
+
+function EmailCard() {
+  const account = useStore((s) => s.account)!
+  const mail = useStore((s) => s.email)
+  const [addr, setAddr] = useState(mail?.address ?? '')
+  const [code, setCode] = useState('')
+  const [sent, setSent] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const live = !!useFeatures()?.email
+  const valid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addr)
+
+  async function send() {
+    setBusy(true)
+    setState((s) => ({ ...s, email: { address: addr.trim(), verified: false } }))
+    try {
+      if (!live) {
+        toast.info('Email saved on this device', 'Verification codes are sent by the Klyro server, which this deployment doesn’t have yet.')
+        return
+      }
+      await emailApi.start(addr.trim(), account.address)
+      setSent(true)
+      toast.success('Code sent', `Check ${addr.trim()} for a 6-digit code.`)
+    } catch (e) {
+      const x = explainApiError(e)
+      toast.error(x.title, x.body)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function verify() {
+    setBusy(true)
+    try {
+      await emailApi.verify(addr.trim(), account.address, code)
+      setState((s) => ({ ...s, email: { address: addr.trim(), verified: true } }))
+      setSent(false)
+      toast.success('Email verified', 'You’ll get an email if anyone starts a recovery.')
+    } catch (e) {
+      const x = explainApiError(e)
+      toast.error(x.title, x.body)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function guardian() {
+    setBusy(true)
+    try {
+      const g = await emailApi.guardian(account.address)
+      await approve(emailGuardianPlan(mail!.address, g.guardian))
+    } catch (e) {
+      const x = explainApiError(e)
+      toast.error(x.title, x.body)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="space-y-4 p-5">
+      <p className="text-sm leading-relaxed text-dim">
+        Your email gets an alert when someone starts a recovery. Once verified, you can also make it a guardian: the Klyro server approves a recovery only after you enter a
+        code sent to this address, and the timelock still applies.
+      </p>
+      {mail && (
+        <p className="flex items-center gap-2 text-sm">
+          <Mail className="size-4 text-dim" /> {mail.address}
+          <span className={cx('rounded-full px-2 py-0.5 text-xs font-medium', mail.verified ? 'bg-mint/15 text-mint' : 'bg-warn/15 text-warn')}>{mail.verified ? 'Verified' : 'Not verified'}</span>
+        </p>
+      )}
+      <div className="flex gap-2">
+        <Field label="Email" type="email" value={addr} onChange={(e) => setAddr(e.target.value)} placeholder="you@example.com" className="flex-1" />
+        <Button variant={sent ? 'ghost' : 'primary'} className="mt-6 h-11" disabled={!valid || busy} onClick={send}>
+          {sent ? 'Resend' : 'Send code'}
+        </Button>
+      </div>
+      <AnimatePresence>
+        {sent && (
+          <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="flex gap-2 overflow-hidden">
+            <Field label="6-digit code" value={code} maxLength={6} inputMode="numeric" onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} className="flex-1" />
+            <Button variant="primary" className="mt-6 h-11" disabled={code.length !== 6 || busy} onClick={verify}>
+              Verify
+            </Button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      {mail?.verified && !mail.guardian && (
+        <Button className="w-full" disabled={busy} onClick={guardian}>
+          Make email a guardian
+        </Button>
+      )}
+    </div>
+  )
+}
+
+/* ---------------------------------------------------------------- page */
+
+/* ---------------------------------------------------------------- side panel */
+
+function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    window.addEventListener('keydown', k)
+    document.body.style.overflow = 'hidden'
+    return () => {
+      window.removeEventListener('keydown', k)
+      document.body.style.overflow = ''
+    }
+  }, [onClose])
+  return (
+    <>
+      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} className="fixed inset-0 z-50 bg-ink/60 backdrop-blur-sm" />
+      <motion.aside
+        role="dialog"
+        aria-modal
+        aria-label={title}
+        initial={{ x: '100%' }}
+        animate={{ x: 0 }}
+        exit={{ x: '100%' }}
+        transition={{ type: 'spring', stiffness: 320, damping: 34 }}
+        className="fixed inset-y-0 right-0 z-50 flex w-full max-w-xl flex-col border-l border-line bg-panel shadow-2xl"
+      >
+        <header className="flex h-16 shrink-0 items-center justify-between border-b border-line px-6">
+          <h2 className="font-display text-lg font-semibold">{title}</h2>
+          <button onClick={onClose} className="grid size-9 place-items-center rounded-full bg-raise text-dim hover:text-fg" aria-label="Close">
+            <X className="size-4" />
+          </button>
+        </header>
+        <div className="flex-1 overflow-y-auto">{children}</div>
+      </motion.aside>
+    </>
+  )
+}
+
+/* ---------------------------------------------------------------- rows */
+
+function Row({
+  icon: Icon,
+  title,
+  sub,
+  value,
+  tone,
+  onClick,
+  to,
+  control,
+}: {
+  icon: typeof Lock
+  title: string
+  sub?: string
+  value?: React.ReactNode
+  tone?: 'ok' | 'warn' | 'bad'
+  onClick?: () => void
+  to?: string
+  control?: React.ReactNode
+}) {
+  const inner = (
+    <>
+      <span className={cx('grid size-10 shrink-0 place-items-center rounded-xl', tone === 'bad' ? 'bg-bad/12 text-bad' : 'bg-raise text-fg')}>
+        <Icon className="size-[18px]" strokeWidth={1.8} />
+      </span>
+      <span className="min-w-[9rem] flex-1">
+        <span className={cx('block font-medium', tone === 'bad' && 'text-bad')}>{title}</span>
+        {sub && <span className="block truncate text-sm text-dim">{sub}</span>}
+      </span>
+      {value && (
+        <span className="hidden items-center gap-2 text-sm text-dim sm:flex">
+          {tone && tone !== 'bad' && <span className={cx('size-2 rounded-full', tone === 'ok' ? 'bg-mint' : 'bg-warn')} />}
+          {value}
+        </span>
+      )}
+      {control ? <span className="ml-14 sm:ml-0">{control}</span> : ((onClick || to) && <ChevronRight className="size-4 shrink-0 text-faint transition-transform group-hover:translate-x-0.5" />)}
+    </>
+  )
+  const cls = cx('group flex w-full items-center gap-x-4 gap-y-3 px-4 py-4 text-left sm:px-5', control ? 'flex-wrap' : '')
+  if (to)
+    return (
+      <Link to={to} className={cx(cls, 'transition-colors hover:bg-raise/60')}>
+        {inner}
+      </Link>
+    )
+  if (onClick)
+    return (
+      <button onClick={onClick} className={cx(cls, 'transition-colors hover:bg-raise/60')}>
+        {inner}
+      </button>
+    )
+  return <div className={cls}>{inner}</div>
+}
+
+function Group({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <motion.section variants={rise}>
+      <h2 className="mb-2 px-1 text-sm font-medium text-dim">{title}</h2>
+      <div className="card divide-y divide-line">{children}</div>
+    </motion.section>
+  )
+}
+
+type Panel = 'signers' | 'email' | 'backup' | 'details' | null
+
+export default function Settings() {
+  const account = useStore((s) => s.account)!
+  const autoLock = useStore((s) => s.autoLockMinutes)
+  const sessionMinutes = useStore((s) => s.sessionMinutes)
+  const guardians = useStore((s) => s.guardians)
+  const threshold = useStore((s) => s.threshold)
+  const mail = useStore((s) => s.email)
+  const hidden = useStore((s) => s.hideBalance)
+  const policy = useStore((s) => s.policy)
+  const signers = [account.passkey, ...(account.signers ?? [])]
+  const confirmRef = useRef(false)
+  const [armed, setArmed] = useState(false)
+  const [panel, setPanel] = useState<Panel>(null)
+  const { dark, toggle } = useTheme()
+  const browser = account.passkey.kind === 'browser'
+
+  return (
+    <>
+      {/* Profile */}
+      <motion.div variants={rise} className="theme-dark relative mb-8 overflow-hidden rounded-[28px] bg-panel p-6 text-fg sm:p-8">
+        <div className="grid-field pointer-events-none absolute inset-0 opacity-60 [mask-image:radial-gradient(ellipse_at_90%_0%,black,transparent_70%)]" />
+        <div className="relative flex flex-wrap items-center gap-5">
+          <span className="grid size-16 place-items-center rounded-2xl bg-acid font-display text-3xl font-bold text-on-acid">{account.passkey.label[0]?.toUpperCase()}</span>
+          <div className="min-w-0 flex-1">
+            <h1 className="font-display text-3xl font-semibold tracking-tight">{account.passkey.label}</h1>
+            <CopyText value={account.address} display={short(account.address, 8)} className="mt-1 text-sm text-dim" />
+          </div>
+        </div>
+      </motion.div>
+
+      <div className="grid gap-8 xl:grid-cols-2 xl:items-start">
+        <div className="min-w-0 space-y-8">
+          <Group title="Security">
+            <Row icon={Fingerprint} title="Signers" sub={`${signers.length} key${signers.length > 1 ? 's' : ''} can approve transactions`} value={browser ? 'Browser key' : 'Hardware passkey'} tone={browser ? 'warn' : 'ok'} onClick={() => setPanel('signers')} />
+            <Row icon={Mail} title="Email" sub={mail?.address ?? 'Alerts when a recovery starts'} value={mail?.verified ? 'Verified' : 'Not set'} tone={mail?.verified ? 'ok' : 'warn'} onClick={() => setPanel('email')} />
+            <Row icon={ShieldCheck} title="Guardians and recovery" sub="People who can move your wallet to a new key" value={guardians.length ? `${threshold} of ${guardians.length}` : 'None'} tone={guardians.length >= 2 ? 'ok' : 'warn'} to="/app/recovery" />
+            <Row icon={SlidersHorizontal} title="Limits and fees" sub="Per-transfer and daily USDC limits" value={`${fmtUsd(policy.dailyLimit, 0)} USDC a day`} to="/app/controls" />
+            <Row icon={Download} title="Backup file" sub="Restore this wallet in another browser" onClick={() => setPanel('backup')} />
+          </Group>
+
+          <Group title="Account">
+            <Row icon={Wallet} title="Account details" sub="Smart account, vault and signer keys" onClick={() => setPanel('details')} />
+          </Group>
+        </div>
+
+        <div className="min-w-0 space-y-8">
+          <Group title="Preferences">
+            <Row
+              icon={dark ? Moon : Sun}
+              title="Appearance"
+              control={
+                <div className="inline-flex rounded-full bg-raise p-1">
+                  {[
+                    { on: !dark, label: 'Light' },
+                    { on: dark, label: 'Dark' },
+                  ].map((t) => (
+                    <button key={t.label} onClick={() => !t.on && toggle()} className={cx('relative h-8 rounded-full px-4 text-xs font-medium', t.on ? 'text-on-acid' : 'text-dim hover:text-fg')}>
+                      {t.on && <motion.span layoutId="theme-pill" className="absolute inset-0 rounded-full bg-acid" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
+                      <span className="relative">{t.label}</span>
+                    </button>
+                  ))}
+                </div>
+              }
+            />
+            <Row icon={hidden ? EyeOff : Eye} title="Hide balances" sub="Tap the keyhole eye anywhere to switch" control={<BalanceEye className="size-10" />} />
+            <Row
+              icon={Timer}
+              title="Auto-lock"
+              sub="After this long without activity"
+              control={
+                <Segmented
+                  value={autoLock}
+                  onChange={(v) => setState((s) => ({ ...s, autoLockMinutes: v }))}
+                  options={[
+                    { value: 5, label: '5m' },
+                    { value: 10, label: '10m' },
+                    { value: 30, label: '30m' },
+                  ]}
+                />
+              }
+            />
+            <Row
+              icon={KeyRound}
+              title="Sign-in expires after"
+              sub="Then your passkey or PIN is needed again"
+              control={
+                <Segmented
+                  value={sessionMinutes}
+                  onChange={(v) => setState((s) => ({ ...s, sessionMinutes: v }))}
+                  options={[
+                    { value: 15, label: '15m' },
+                    { value: 60, label: '1h' },
+                    { value: 480, label: '8h' },
+                  ]}
+                />
+              }
+            />
+            <Row
+              icon={Lock}
+              title="Lock now"
+              sub="Needs your passkey or PIN to open"
+              control={
+                <Button className="h-9" onClick={lock}>
+                  Lock
+                </Button>
+              }
+            />
+          </Group>
+
+          <Group title="Danger zone">
+            <Row
+              icon={Trash2}
+              title="Erase this browser"
+              sub="Removes every Klyro wallet stored here"
+              tone="bad"
+              control={
+                <Button
+                  variant="danger"
+                  className="h-9"
+                  onClick={() => {
+                    if (!confirmRef.current) {
+                      confirmRef.current = true
+                      setArmed(true)
+                      setTimeout(() => ((confirmRef.current = false), setArmed(false)), 4000)
+                      return
+                    }
+                    resetDevice()
+                  }}
+                >
+                  {armed ? 'Tap again' : 'Erase'}
+                </Button>
+              }
+            />
+          </Group>
+        </div>
+      </div>
+
+      <AnimatePresence>
+        {panel === 'signers' && (
+          <Sheet key="signers" title="Signers" onClose={() => setPanel(null)}>
+            <ul className="divide-y divide-line border-b border-line">
+              {signers.map((k, i) => (
+                <li key={k.credentialId} className="flex items-center gap-3 px-6 py-4">
+                  <span className={cx('grid size-11 place-items-center rounded-xl', i === 0 ? 'bg-acid text-on-acid' : 'bg-raise text-dim')}>
+                    {k.kind === 'browser' ? <KeyRound className="size-5" /> : <Fingerprint className="size-5" />}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium">{k.label}</span>
+                    <span className="block text-sm text-dim">
+                      {k.kind === 'browser' ? 'Browser key with PIN' : 'Hardware passkey'}, added {ago(k.createdAt)}
+                    </span>
+                  </span>
+                  {i === 0 && <span className="rounded-full bg-mint/12 px-2.5 py-1 text-xs font-medium text-mint">Signs now</span>}
+                </li>
+              ))}
+            </ul>
+            {browser && (
+              <p className="border-b border-line bg-warn/10 px-6 py-3 text-sm text-warn">
+                Browser keys can send up to {BROWSER_CAP.perTx} USDC at a time and {BROWSER_CAP.daily} USDC a day.
+              </p>
+            )}
+            <p className="px-6 pt-6 font-display text-lg font-semibold">Add a hardware passkey</p>
+            <div className="[&>div]:px-6">
+              <HardwareGuide />
+            </div>
+          </Sheet>
+        )}
+        {panel === 'email' && (
+          <Sheet key="email" title="Email" onClose={() => setPanel(null)}>
+            <div className="[&>div]:px-6 [&>div]:py-6">
+              <EmailCard />
+            </div>
+          </Sheet>
+        )}
+        {panel === 'backup' && (
+          <Sheet key="backup" title="Backup file" onClose={() => setPanel(null)}>
+            <div className="space-y-5 p-6">
+              <p className="leading-relaxed text-dim">
+                {browser
+                  ? 'The file holds your browser key, encrypted with your PIN. Anyone who has it can try to guess the PIN, so keep it somewhere private, like a password manager.'
+                  : 'Your passkey never leaves your authenticator. The file only tells another browser which wallet your synced passkey belongs to.'}
+              </p>
+              <Button variant="primary" className="h-12 w-full" onClick={() => (downloadBackup(account), toast.success('Backup downloaded'))}>
+                <Download className="size-4" /> Download backup
+              </Button>
+              <p className="text-sm text-dim">
+                Restore it from the sign-in screen under “Recover a wallet”.
+              </p>
+            </div>
+          </Sheet>
+        )}
+        {panel === 'details' && (
+          <Sheet key="details" title="Account details" onClose={() => setPanel(null)}>
+            <dl className="divide-y divide-line">
+              {[
+                ['Smart account', account.address],
+                ['Vault (deposit address)', account.vault],
+                ['Signer public key (P-256)', account.passkey.publicKey],
+                ['Credential ID', account.passkey.credentialId],
+              ].map(([k, v]) => (
+                <div key={k} className="px-6 py-4">
+                  <dt className="micro">{k}</dt>
+                  <dd className="mt-1 break-all">
+                    <CopyText value={v} />
+                  </dd>
+                </div>
+              ))}
+              <div className="grid grid-cols-3 gap-px bg-line text-sm">
+                {[
+                  ['PDA bump', String(account.bump)],
+                  ['Bound to', account.passkey.rpId],
+                  ['Created', ago(account.passkey.createdAt)],
+                ].map(([k, v]) => (
+                  <div key={k} className="bg-panel px-6 py-4">
+                    <p className="micro">{k}</p>
+                    <p className="mt-1 font-medium">{v}</p>
+                  </div>
+                ))}
+              </div>
+            </dl>
+          </Sheet>
+        )}
+      </AnimatePresence>
+    </>
+  )
+}

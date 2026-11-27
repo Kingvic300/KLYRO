@@ -1,0 +1,240 @@
+import { useEffect, useId, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
+import { animate, motion, useMotionValue, useTransform, type Variants } from 'motion/react'
+import { Check, Copy, Moon, Sun } from 'lucide-react'
+import { toast } from './Toast'
+
+export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
+
+export const ease = [0.2, 0.7, 0.2, 1] as const
+
+/** Children inherit these from a parent with initial="hidden" animate="show". */
+export const rise: Variants = {
+  hidden: { opacity: 0, y: 14 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.5, ease } },
+}
+export const stagger: Variants = {
+  hidden: {},
+  show: { transition: { staggerChildren: 0.06, delayChildren: 0.02 } },
+}
+
+export function Panel({ className, children, label, aside }: { className?: string; children: ReactNode; label?: string; aside?: ReactNode }) {
+  return (
+    <motion.section variants={rise} className={cx('card overflow-hidden', className)}>
+      {(label || aside) && (
+        <header className="flex items-center justify-between gap-3 border-b border-line px-5 py-3">
+          <span className="font-display text-[15px] font-semibold">{label}</span>
+          {aside}
+        </header>
+      )}
+      {children}
+    </motion.section>
+  )
+}
+
+type Variant = 'primary' | 'ghost' | 'danger' | 'quiet'
+export function Button({
+  variant = 'ghost',
+  className,
+  children,
+  ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant }) {
+  return (
+    <button
+      {...rest}
+      className={cx(
+        'inline-flex h-10 items-center justify-center gap-2 rounded-full px-5 text-sm font-medium transition-[background-color,border-color,color,transform] duration-200 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100',
+        variant === 'primary' && 'bg-acid text-on-acid hover:bg-acid-hi',
+        variant === 'ghost' && 'border border-line-strong bg-panel text-fg hover:border-acid hover:text-acid-ink',
+        variant === 'danger' && 'border border-bad/40 text-bad hover:bg-bad hover:text-white',
+        variant === 'quiet' && 'text-dim hover:text-fg',
+        className,
+      )}
+    >
+      {children}
+    </button>
+  )
+}
+
+export function Field({
+  label,
+  hint,
+  suffix,
+  className,
+  ...rest
+}: InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: ReactNode; suffix?: ReactNode }) {
+  return (
+    <label className={cx('block', className)}>
+      <span className="micro mb-1.5 block">{label}</span>
+      <span className="flex items-center rounded-xl border border-line-strong bg-ink transition-[border-color,box-shadow] focus-within:border-acid-ink focus-within:shadow-[0_0_0_4px_color-mix(in_oklab,var(--k-accent)_15%,transparent)]">
+        <input
+          {...rest}
+          className="h-11 w-full min-w-0 bg-transparent px-3.5 text-[14px] text-fg placeholder:text-faint focus:outline-none"
+        />
+        {suffix && <span className="shrink-0 pr-3.5 font-mono text-xs text-dim">{suffix}</span>}
+      </span>
+      {hint && <span className="mt-1.5 block text-xs text-dim">{hint}</span>}
+    </label>
+  )
+}
+
+export function CopyText({ value, display, className }: { value: string; display?: string; className?: string }) {
+  const [done, setDone] = useState(false)
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        navigator.clipboard.writeText(value).then(
+          () => toast.success('Copied to clipboard'),
+          () => toast.error('Could not copy', 'Your browser blocked clipboard access.'),
+        )
+        setDone(true)
+        setTimeout(() => setDone(false), 1200)
+      }}
+      className={cx('group inline-flex min-w-0 items-center gap-2 font-mono text-[13px] text-fg hover:text-acid-ink', className)}
+      title="Copy"
+    >
+      <span className="truncate">{display ?? value}</span>
+      <motion.span key={String(done)} initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="shrink-0">
+        {done ? <Check className="size-3.5 text-mint" /> : <Copy className="size-3.5 text-faint group-hover:text-acid-ink" />}
+      </motion.span>
+    </button>
+  )
+}
+
+export function Dot({ tone = 'acid' }: { tone?: 'acid' | 'warn' | 'bad' | 'dim' }) {
+  return (
+    <span
+      className={cx(
+        'inline-block size-2 rounded-full',
+        tone === 'acid' && 'bg-mint',
+        tone === 'warn' && 'bg-warn',
+        tone === 'bad' && 'bg-bad',
+        tone === 'dim' && 'bg-faint',
+      )}
+    />
+  )
+}
+
+export function PageHead({ title, children, actions }: { code?: string; title: string; children?: ReactNode; actions?: ReactNode }) {
+  return (
+    <motion.div variants={rise} className="mb-6 flex flex-col gap-4 sm:mb-8 sm:flex-row sm:items-end sm:justify-between">
+      <div className="max-w-2xl">
+        <h1 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">{title}</h1>
+        {children && <p className="mt-2 text-[15px] leading-relaxed text-dim">{children}</p>}
+      </div>
+      {actions && <div className="flex shrink-0 flex-wrap gap-2">{actions}</div>}
+    </motion.div>
+  )
+}
+
+export function Empty({ icon, title, children }: { icon: ReactNode; title: string; children?: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center px-6 py-12 text-center">
+      <div className="mb-4 grid size-12 place-items-center rounded-2xl bg-raise text-dim">{icon}</div>
+      <p className="font-medium">{title}</p>
+      {children && <p className="mt-1 max-w-sm text-sm text-dim">{children}</p>}
+    </div>
+  )
+}
+
+export function Segmented<T extends string | number>({
+  value,
+  options,
+  onChange,
+}: {
+  value: T
+  options: { value: T; label: string }[]
+  onChange: (v: T) => void
+}) {
+  const id = useId()
+  return (
+    <div className="inline-flex flex-wrap rounded-full bg-raise p-1">
+      {options.map((o) => (
+        <button
+          key={String(o.value)}
+          type="button"
+          onClick={() => onChange(o.value)}
+          className={cx('relative h-8 rounded-full px-3.5 text-xs font-medium transition-colors', o.value === value ? 'text-on-acid' : 'text-dim hover:text-fg')}
+        >
+          {o.value === value && <motion.span layoutId={id} className="absolute inset-0 rounded-full bg-acid" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
+          <span className="relative">{o.label}</span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+export function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      onClick={() => onChange(!on)}
+      className={cx('relative flex h-7 w-12 shrink-0 items-center rounded-full p-1 transition-colors', on ? 'bg-acid' : 'bg-line-strong')}
+    >
+      <motion.span layout transition={{ type: 'spring', stiffness: 600, damping: 34 }} className={cx('size-5 rounded-full bg-white shadow', on && 'ml-auto')} />
+    </button>
+  )
+}
+
+export function useTheme() {
+  const [dark, setDark] = useState(() => document.documentElement.dataset.theme === 'dark')
+  function toggle() {
+    const next = !dark
+    const root = document.documentElement
+    root.classList.add('theme-swap')
+    if (next) root.dataset.theme = 'dark'
+    else delete root.dataset.theme
+    localStorage.setItem('klyro.theme', next ? 'dark' : 'light')
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', next ? '#0e0e12' : '#f6f7f9')
+    setDark(next)
+    setTimeout(() => root.classList.remove('theme-swap'), 400)
+  }
+  return { dark, toggle }
+}
+
+export function ThemeToggle({ className }: { className?: string }) {
+  const { dark, toggle } = useTheme()
+  return (
+    <button
+      onClick={toggle}
+      className={cx('grid size-9 place-items-center overflow-hidden rounded-full border border-line text-dim transition-colors hover:text-fg', className)}
+      aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
+    >
+      <motion.span key={String(dark)} initial={{ y: 14, rotate: -40, opacity: 0 }} animate={{ y: 0, rotate: 0, opacity: 1 }} transition={{ duration: 0.35, ease }}>
+        {dark ? <Moon className="size-4" strokeWidth={1.5} /> : <Sun className="size-4" strokeWidth={1.5} />}
+      </motion.span>
+    </button>
+  )
+}
+
+/** Counts from the previous value to the new one. */
+export function AnimatedNumber({ value, format }: { value: number; format: (n: number) => string }) {
+  const mv = useMotionValue(0)
+  const text = useTransform(mv, (n) => format(n))
+  useEffect(() => {
+    const c = animate(mv, value, { duration: 1.1, ease })
+    return () => c.stop()
+  }, [value, mv])
+  return <motion.span>{text}</motion.span>
+}
+
+export function ago(t: number) {
+  const s = Math.round((Date.now() - t) / 1000)
+  if (s < 60) return `${s}s ago`
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`
+  return `${Math.floor(s / 86400)}d ago`
+}
+
+export function until(t: number) {
+  const s = Math.max(0, Math.round((t - Date.now()) / 1000))
+  const d = Math.floor(s / 86400)
+  const h = Math.floor((s % 86400) / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  if (d) return `${d}d ${h}h`
+  if (h) return `${h}h ${m}m`
+  return `${m}m ${s % 60}s`
+}

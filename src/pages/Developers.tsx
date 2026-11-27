@@ -1,0 +1,510 @@
+import { useEffect, useState, type ReactNode } from 'react'
+import { motion } from 'motion/react'
+import { ArrowRight, Loader2, Play } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { Check, Copy } from 'lucide-react'
+import { Footer, SiteNav } from './Landing'
+import { Klyro, memoryStorage, type Wallet } from '@klyro/sdk'
+
+/** Tiny highlighter: strings, comments, keywords. */
+function highlight(code: string) {
+  const re = /(\/\/[^\n]*)|('(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)|\b(import|from|const|await|new|async|return|export|function|if|throw)\b|\b(\d+(?:\.\d+)?)\b/g
+  const out: (string | { t: string; c: string })[] = []
+  let last = 0
+  for (const m of code.matchAll(re)) {
+    if (m.index! > last) out.push(code.slice(last, m.index))
+    const c = m[1] ? 'text-faint' : m[2] ? 'text-acid-ink' : m[3] ? 'text-[#b8a4ff]' : 'text-warn'
+    out.push({ t: m[0], c })
+    last = m.index! + m[0].length
+  }
+  out.push(code.slice(last))
+  return out.map((p, i) => (typeof p === 'string' ? p : <span key={i} className={p.c}>{p.t}</span>))
+}
+
+export function Snippet({ code, file }: { code: string; file?: string }) {
+  const [done, setDone] = useState(false)
+  return (
+    <div className="theme-dark overflow-hidden rounded-[20px] border border-line bg-panel text-fg shadow-[var(--k-shadow)]">
+      <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
+        <span className="font-mono text-xs text-dim">{file ?? 'ts'}</span>
+        <button
+          onClick={() => {
+            navigator.clipboard.writeText(code)
+            setDone(true)
+            setTimeout(() => setDone(false), 1200)
+          }}
+          className="text-faint hover:text-acid-ink"
+          aria-label="Copy code"
+        >
+          {done ? <Check className="size-3.5 text-acid-ink" /> : <Copy className="size-3.5" />}
+        </button>
+      </div>
+      <pre className="overflow-x-auto p-4 font-mono text-[12.5px] leading-[1.7] text-fg">
+        <code>{highlight(code)}</code>
+      </pre>
+    </div>
+  )
+}
+
+type Param = [string, string, string]
+
+function Params({ rows, head = ['Name', 'Type', 'What it does'] }: { rows: Param[]; head?: [string, string, string] }) {
+  return (
+    <div className="mt-5 overflow-x-auto rounded-2xl border border-line">
+      <table className="w-full min-w-[520px] text-left text-sm">
+        <thead className="bg-raise text-dim">
+          <tr>
+            {head.map((h) => (
+              <th key={h} className="px-4 py-2.5 font-medium">
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([n, t, d]) => (
+            <tr key={n} className="border-t border-line align-top">
+              <td className="px-4 py-3 font-mono text-[13px] font-medium whitespace-nowrap">{n}</td>
+              <td className="px-4 py-3 font-mono text-[12.5px] text-dim">{t}</td>
+              <td className="px-4 py-3 text-dim">{d}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+interface Section {
+  id: string
+  group: string
+  title: string
+  body: ReactNode
+  code?: { file: string; code: string }
+}
+
+const sections: Section[] = [
+  {
+    id: 'install',
+    group: 'Start',
+    title: 'Install',
+    body: (
+      <>
+        <p>One package, three small dependencies (noble curves and hashes, scure base). Runs in any browser with WebAuthn, and the server helpers run in Node 20 or any runtime with WebCrypto.</p>
+        <p className="mt-3">Status: devnet preview. The Klyro program isn’t deployed yet, so approvals come back fully verified and signed, and are posted to your relayer when you set one.</p>
+      </>
+    ),
+    code: { file: 'shell', code: `npm i @klyro/sdk` },
+  },
+  {
+    id: 'quickstart',
+    group: 'Start',
+    title: 'Quick start',
+    body: <p>Create or sign in to a wallet, prepare a USDC transfer, show the user what it does, and approve it with their passkey.</p>,
+    code: {
+      file: 'checkout.ts',
+      code: `import { Klyro } from '@klyro/sdk'
+
+const klyro = new Klyro({ cluster: 'devnet' })
+const wallet = await klyro.connect({ create: true, label: 'Ada' })
+
+const tx = wallet.prepare.transfer({ to: merchant, amount: 25 })
+const { summary, risks, blocked } = tx.explain()
+
+if (!blocked) {
+  const result = await wallet.approve(tx)   // passkey prompt
+  console.log(result.status, result.checks)
+}`,
+    },
+  },
+  {
+    id: 'client',
+    group: 'Client',
+    title: 'new Klyro(options)',
+    body: (
+      <>
+        <p>Every option is optional. Without a server the SDK still creates accounts, prepares and signs; with <code>apiUrl</code> it relays and sponsors fees.</p>
+        <Params
+          rows={[
+            ['cluster', `'devnet' | 'mainnet-beta'`, 'Network. Defaults to devnet.'],
+            ['rpc', 'string', 'Solana RPC URL. Defaults to the public endpoint.'],
+            ['programId', 'string', 'Deployed Klyro program id.'],
+            ['apiUrl', 'string', 'Your Klyro server, for relaying and sponsored fees.'],
+            ['rpId', 'string', 'WebAuthn relying party. Defaults to the page hostname.'],
+            ['storage', 'Storage', 'Where account metadata lives. localStorage in browsers, memory elsewhere.'],
+          ]}
+        />
+      </>
+    ),
+    code: { file: 'klyro.ts', code: `const klyro = new Klyro({
+  cluster: 'devnet',
+  apiUrl: 'https://api.example.com',
+  rpId: 'app.example.com',
+})` },
+  },
+  {
+    id: 'connect',
+    group: 'Client',
+    title: 'Connect a wallet',
+    body: (
+      <>
+        <p>
+          <code>connect()</code> signs in with a passkey this device knows, or creates one. Devices with no authenticator and no Bluetooth (Firefox on Linux, for one) can use a PIN-locked browser key instead; it is
+          capped at 100 USDC per transfer and 200 USDC a day until a hardware passkey is added.
+        </p>
+        <Params
+          rows={[
+            ['create', 'boolean', 'Create an account when none is found.'],
+            ['label', 'string', 'Name shown in the passkey sheet.'],
+            ['method', `'passkey' | 'pin'`, 'Signer type. Defaults to passkey.'],
+            ['pin', 'string', 'Four digits, for method pin.'],
+          ]}
+        />
+      </>
+    ),
+    code: {
+      file: 'connect.ts',
+      code: `const caps = await klyro.capabilities()
+
+const wallet = caps.platform
+  ? await klyro.connect({ create: true })
+  : await klyro.connect({ method: 'pin', pin, create: true })
+
+wallet.address   // smart account
+wallet.vault     // deposit address
+await wallet.balances()  // { sol, usdc, solPrice, totalUsd }`,
+    },
+  },
+  {
+    id: 'prepare',
+    group: 'Transactions',
+    title: 'Prepare',
+    body: (
+      <>
+        <p>Every <code>prepare</code> call returns a <code>PreparedTx</code> with its instructions and risk checks. Nothing is signed or sent.</p>
+        <Params
+          head={['Method', 'Params', 'Builds']}
+          rows={[
+            ['transfer', '{ to, amount, asset?, memo?, solPrice?, balance? }', 'USDC (default) or SOL transfer'],
+            ['addGuardian', '{ address, label? }', 'A recovery guardian'],
+            ['removeGuardian', '{ address }', 'Removes a guardian'],
+            ['recoveryConfig', '{ threshold, timelockHours }', 'M-of-N and the timelock'],
+            ['limits', '{ perTxUsd?, dailyUsd?, allowNewRecipients? }', 'Spending policy in USDC'],
+            ['sponsorship', '{ enabled }', 'Sponsored or self-paid fees'],
+          ]}
+        />
+      </>
+    ),
+    code: { file: 'prepare.ts', code: `const tx = wallet.prepare.transfer({
+  to: 'Fw1ETanDZafof7xEULsnq9UY6o71Tpds89tNwPkWLb1v',
+  amount: 25,
+  memo: 'Order #1042',
+})
+
+tx.blocked        // false
+tx.instructions   // [secp256r1::verify, klyro::execute]` },
+  },
+  {
+    id: 'explain',
+    group: 'Transactions',
+    title: 'Explain',
+    body: (
+      <p>
+        <code>explain()</code> returns what to show before asking for a passkey: a title, a one-line summary, who pays the fee, each instruction, and risks graded <code>info</code>, <code>warn</code> or{' '}
+        <code>block</code>. A blocked transaction cannot be approved.
+      </p>
+    ),
+    code: {
+      file: 'explain.json',
+      code: `{
+  "title": "Send 25 USDC",
+  "summary": "25 USDC to Fw1ETa…WLb1v, “Order #1042”",
+  "feePayer": "Klyro paymaster",
+  "risks": [{ "level": "warn", "text": "First transfer to this address. Check every character." }],
+  "blocked": false
+}`,
+    },
+  },
+  {
+    id: 'approve',
+    group: 'Transactions',
+    title: 'Approve',
+    body: (
+      <>
+        <p>
+          <code>approve()</code> signs the transaction’s exact bytes with the passkey (or PIN), runs the same seven checks the program runs, then relays it if <code>apiUrl</code> is set.
+        </p>
+        <Params
+          head={['Result field', 'Type', 'Meaning']}
+          rows={[
+            ['status', `'relayed' | 'signed'`, 'Relayed by your server, or signed and waiting'],
+            ['checks', 'Check[]', 'Challenge, origin, relying party, flags, replay, signature'],
+            ['approval', 'Approval', 'Base64 message, authenticator data, client data, signature'],
+            ['signature', 'string?', 'Solana transaction signature, once relayed'],
+          ]}
+        />
+      </>
+    ),
+    code: { file: 'approve.ts', code: `try {
+  const res = await wallet.approve(tx)           // passkey
+  // or: await wallet.approve(tx, { pin: '2580' })
+} catch (e) {
+  if (e.code === 'blocked_by_policy') showRisks(tx)
+}` },
+  },
+  {
+    id: 'sessions',
+    group: 'Transactions',
+    title: 'Session keys',
+    body: <p>A session key lets your app act for a few hours within a USDC limit, without a passkey prompt for every action. Keep the secret key in your app; revoke it any time.</p>,
+    code: {
+      file: 'session.ts',
+      code: `const { publicKey, secretKey, tx } = wallet.sessions.create({
+  app: 'My game',
+  limitUsd: 20,
+  hours: 6,
+})
+await wallet.approve(tx)
+
+// later
+await wallet.approve(wallet.sessions.revoke(publicKey))`,
+    },
+  },
+  {
+    id: 'backup',
+    group: 'Transactions',
+    title: 'Backup and restore',
+    body: <p>A backup restores the wallet in another browser. A passkey wallet’s backup holds no secret; a browser-key backup holds the key encrypted with the PIN (Argon2id).</p>,
+    code: { file: 'backup.ts', code: `const json = wallet.backup()
+
+// on another device
+const again = await klyro.restore(json, pin)` },
+  },
+  {
+    id: 'server',
+    group: 'Server',
+    title: 'Relayer',
+    body: (
+      <>
+        <p>
+          From <code>@klyro/sdk/server</code>. <code>verifyApproval</code> re-runs every check before your server pays a fee. <code>Relayer</code> adds a per-account daily cap and idempotency, then hands
+          the verified message to your <code>submit</code> function.
+        </p>
+        <Params
+          rows={[
+            ['origins', 'string[]', 'Origins your app is served from'],
+            ['rpId', 'string', 'Relying party, usually your app domain'],
+            ['dailyTxPerAccount', 'number', 'Sponsored transactions per account per day (25)'],
+            ['submit', '(input) => Promise<string>', 'Builds, pays and sends; returns the signature'],
+          ]}
+        />
+      </>
+    ),
+    code: {
+      file: 'server.ts',
+      code: `import { Relayer } from '@klyro/sdk/server'
+
+const relayer = new Relayer({
+  origins: ['https://app.example.com'],
+  rpId: 'app.example.com',
+  dailyTxPerAccount: 25,
+  submit: ({ account, message, approval }) =>
+    sendWithPaymaster(account, message, approval),
+})
+
+app.post('/relay', async (req, res) => {
+  const out = await relayer.relay(req.body)
+  res.status(out.status).json(out.body)
+})`,
+    },
+  },
+  {
+    id: 'errors',
+    group: 'Server',
+    title: 'Errors',
+    body: (
+      <Params
+        head={['code', 'Thrown by', 'Means']}
+        rows={[
+          ['blocked_by_policy', 'approve', 'A risk check blocked the transaction'],
+          ['signature_mismatch', 'approve, relay', 'An assertion check failed'],
+          ['not_found', 'connect', 'No account for this passkey on this device'],
+          ['invalid_request', 'connect, restore', 'Missing PIN or a bad backup'],
+          ['invalid_network', 'airdrop', 'Airdrops are devnet only'],
+          ['sponsor_cap_reached', 'relay', 'Daily sponsored limit reached'],
+          ['relay_failed', 'approve', 'Your server refused or failed'],
+        ]}
+      />
+    ),
+  },
+]
+
+/* ---------------------------------------------------------------- playground */
+
+function Playground() {
+  const [klyro] = useState(() => new Klyro({ cluster: 'devnet', storage: memoryStorage() }))
+  const [wallet, setWallet] = useState<Wallet | null>(null)
+  const [out, setOut] = useState<string>('// Pick an example. It runs the real SDK in this page.')
+  const [busy, setBusy] = useState<string | null>(null)
+
+  async function run(id: string, fn: () => Promise<unknown>) {
+    setBusy(id)
+    const t = performance.now()
+    try {
+      const v = await fn()
+      setOut(`// ${Math.round(performance.now() - t)} ms\n` + JSON.stringify(v, null, 2))
+    } catch (e) {
+      setOut(`// Error\n${e instanceof Error ? e.message : String(e)}`)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const demo = async () => wallet ?? (await (async () => {
+    const w = await klyro.connect({ method: 'pin', pin: '2580', create: true, label: 'Playground' })
+    setWallet(w)
+    return w
+  })())
+
+  const examples = [
+    { id: 'price', label: 'klyro.price()', fn: () => klyro.price() },
+    { id: 'name', label: "klyro.resolveName('toly.sol')", fn: () => klyro.resolveName('toly.sol') },
+    { id: 'connect', label: "klyro.connect({ method: 'pin', … })", fn: async () => { const w = await demo(); return { address: w.address, vault: w.vault, signer: w.signerKind } } },
+    { id: 'balances', label: 'wallet.balances()', fn: async () => (await demo()).balances() },
+    { id: 'explain', label: 'wallet.prepare.transfer(…).explain()', fn: async () => (await demo()).prepare.transfer({ to: 'Fw1ETanDZafof7xEULsnq9UY6o71Tpds89tNwPkWLb1v', amount: 25, memo: 'Order #1042' }).explain() },
+    { id: 'blocked', label: 'transfer over the cap', fn: async () => { const e = (await demo()).prepare.transfer({ to: 'Fw1ETanDZafof7xEULsnq9UY6o71Tpds89tNwPkWLb1v', amount: 150 }).explain(); return { blocked: e.blocked, risks: e.risks } } },
+  ]
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,300px)_1fr]">
+      <ul className="space-y-1.5">
+        {examples.map((x) => (
+          <li key={x.id}>
+            <button
+              onClick={() => run(x.id, x.fn)}
+              disabled={!!busy}
+              className="group flex w-full items-center gap-3 rounded-xl border border-line bg-panel px-3.5 py-3 text-left font-mono text-[13px] transition-colors hover:border-fg disabled:opacity-60"
+            >
+              <span className="grid size-7 shrink-0 place-items-center rounded-full bg-acid text-on-acid">
+                {busy === x.id ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3.5" />}
+              </span>
+              <span className="min-w-0 truncate">{x.label}</span>
+            </button>
+          </li>
+        ))}
+        <li className="px-1 pt-2 text-xs leading-relaxed text-faint">The demo wallet is a PIN key (2580) kept in memory on this page. Nothing is saved or sent.</li>
+      </ul>
+      <div className="theme-dark min-w-0 overflow-hidden rounded-[20px] border border-line bg-panel text-fg">
+        <div className="flex items-center justify-between border-b border-line px-4 py-2.5 font-mono text-xs text-dim">
+          <span>output</span>
+          {wallet && <span className="truncate">wallet {wallet.address.slice(0, 6)}…</span>}
+        </div>
+        <motion.pre key={out} initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="max-h-[420px] overflow-auto p-4 font-mono text-[12.5px] leading-[1.7]">
+          {out}
+        </motion.pre>
+      </div>
+    </div>
+  )
+}
+
+/* ---------------------------------------------------------------- page */
+
+export default function Developers() {
+  const [active, setActive] = useState('install')
+  useEffect(() => {
+    const io = new IntersectionObserver((es) => es.forEach((e) => e.isIntersecting && setActive(e.target.id)), { rootMargin: '-25% 0px -65% 0px' })
+    ;[...sections.map((s) => s.id), 'playground'].forEach((id) => {
+      const el = document.getElementById(id)
+      if (el) io.observe(el)
+    })
+    return () => io.disconnect()
+  }, [])
+  const groups = [...new Set(sections.map((s) => s.group))]
+  const wrap = 'w-full px-5 sm:px-8 2xl:px-16'
+
+  return (
+    <div className="relative">
+      <div className="grid-field pointer-events-none absolute inset-x-0 top-0 h-[600px]" />
+      <SiteNav />
+
+      <header className={`${wrap} relative pt-6 pb-14 sm:pt-12`}>
+        <p className="inline-flex items-center gap-2 rounded-full border border-line bg-panel px-3 py-1 font-mono text-xs text-dim">
+          <span className="size-1.5 rounded-full bg-mint" /> @klyro/sdk 0.1.0
+        </p>
+        <h1 className="mt-5 max-w-4xl font-display text-5xl leading-[0.95] font-bold tracking-[-0.04em] sm:text-7xl">Passkey wallets in your app.</h1>
+        <p className="mt-6 max-w-2xl text-lg leading-relaxed text-dim">
+          One TypeScript package to create accounts, prepare readable transactions, approve them with a passkey or PIN, and relay them with sponsored fees.
+        </p>
+        <div className="mt-8 flex flex-wrap items-center gap-3">
+          <button
+            onClick={() => navigator.clipboard.writeText('npm i @klyro/sdk')}
+            className="group inline-flex h-12 items-center gap-3 rounded-full bg-fg pr-5 pl-5 font-mono text-sm text-ink"
+            title="Copy"
+          >
+            <span className="text-faint">$</span> npm i @klyro/sdk
+            <Copy className="size-4 opacity-60 transition-opacity group-hover:opacity-100" />
+          </button>
+          <a href="#playground" className="inline-flex h-12 items-center gap-2 rounded-full border border-line-strong px-5 font-medium hover:border-fg">
+            Try it live <ArrowRight className="size-4" />
+          </a>
+        </div>
+      </header>
+
+      <div className={`${wrap} grid gap-10 border-t border-line pt-10 lg:grid-cols-[200px_minmax(0,1fr)]`}>
+        <aside className="hidden lg:block">
+          <nav className="sticky top-28 space-y-5" aria-label="SDK reference">
+            {groups.map((g) => (
+              <div key={g}>
+                <p className="mb-1.5 text-xs font-medium text-faint">{g}</p>
+                <ul>
+                  {sections.filter((s) => s.group === g).map((s) => (
+                    <li key={s.id}>
+                      <a href={`#${s.id}`} className={`relative block rounded-lg py-1.5 pl-3 text-sm transition-colors ${active === s.id ? 'font-semibold text-fg' : 'text-dim hover:text-fg'}`}>
+                        {active === s.id && <motion.span layoutId="docs-marker" className="absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-acid" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
+                        {s.title}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+            <a href="#playground" className={`block rounded-lg py-1.5 pl-3 text-sm font-medium ${active === 'playground' ? 'text-fg' : 'text-acid-ink'}`}>
+              Playground
+            </a>
+          </nav>
+        </aside>
+
+        <main className="min-w-0 pb-20">
+          {sections.map((s) => (
+            <section key={s.id} id={s.id} className="grid scroll-mt-28 gap-6 border-b border-line py-10 first:pt-0 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] xl:gap-10">
+              <div className="min-w-0 text-[15.5px] leading-relaxed text-dim [&_code]:rounded-md [&_code]:bg-raise [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[13px] [&_code]:text-fg">
+                <p className="text-xs font-medium text-faint">{s.group}</p>
+                <h2 className="mt-1 mb-4 font-display text-2xl font-semibold tracking-tight text-fg sm:text-3xl">{s.title}</h2>
+                {s.body}
+              </div>
+              {s.code && (
+                <div className="min-w-0 xl:sticky xl:top-28 xl:self-start">
+                  <Snippet code={s.code.code} file={s.code.file} />
+                </div>
+              )}
+            </section>
+          ))}
+
+          <section id="playground" className="scroll-mt-28 pt-12">
+            <p className="text-xs font-medium text-faint">Live</p>
+            <h2 className="mt-1 font-display text-3xl font-semibold tracking-tight">Playground</h2>
+            <p className="mt-3 mb-6 max-w-2xl text-[15.5px] leading-relaxed text-dim">Each button calls the SDK from this page against devnet and mainnet reads. Passkey prompts are skipped by using a PIN key.</p>
+            <Playground />
+            <p className="mt-10 text-sm text-dim">
+              Want to see the full wallet built on this?{' '}
+              <Link to="/app" className="font-medium text-fg underline decoration-acid decoration-2 underline-offset-4">
+                Open the app
+              </Link>
+            </p>
+          </section>
+        </main>
+      </div>
+      <Footer />
+    </div>
+  )
+}

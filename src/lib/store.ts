@@ -1,0 +1,192 @@
+import { useSyncExternalStore } from 'react'
+import type { PasskeyRecord } from './passkey'
+
+export interface Account {
+  passkey: PasskeyRecord
+  /** Other signers on this account, e.g. a browser key kept after adding a hardware passkey. */
+  signers?: PasskeyRecord[]
+  address: string
+  bump: number
+  vault: string
+}
+
+export interface Guardian {
+  id: string
+  label: string
+  address: string
+  addedAt: number
+}
+
+export interface Recovery {
+  startedAt: number
+  approvals: string[] // guardian ids
+  reason: string
+}
+
+export interface SessionKey {
+  id: string
+  label: string
+  publicKey: string
+  limit: number
+  spent: number
+  expiresAt: number
+  programs: string[]
+  createdAt: number
+  revokedAt?: number
+  /** Removed as soon as the session is revoked or expires. */
+  secretKey?: string
+}
+
+export interface Activity {
+  id: string
+  kind: 'create' | 'transfer' | 'guardian' | 'recovery' | 'session' | 'sponsor' | 'policy' | 'airdrop'
+  title: string
+  detail?: string
+  at: number
+  status: 'signed' | 'confirmed' | 'queued' | 'failed'
+  ref?: string
+  /** USDC value at signing time, for daily-limit accounting. */
+  usd?: number
+}
+
+export interface Contact {
+  id: string
+  name: string
+  address: string
+  addedAt: number
+}
+
+export interface State {
+  account: Account | null
+  registry: Record<string, Account> // passkeys created on this device, by credential id
+  guardians: Guardian[]
+  threshold: number
+  timelockHours: number
+  recovery: Recovery | null
+  sessions: SessionKey[]
+  sponsor: { enabled: boolean; maxFeeLamports: number; dailyTxCap: number }
+  policy: { dailyLimit: number; perTxLimit: number; allowUnknownRecipients: boolean }
+  activity: Activity[]
+  contacts: Contact[]
+  email: { address: string; verified: boolean; guardian?: string } | null
+  locked: boolean
+  autoLockMinutes: number
+  hideBalance: boolean
+  /** When the current sign-in started; the wallet locks sessionMinutes later. */
+  unlockedAt?: number
+  sessionMinutes: number
+}
+
+const KEY = 'klyro.v1'
+
+const initial: State = {
+  account: null,
+  registry: {},
+  guardians: [],
+  threshold: 2,
+  timelockHours: 48,
+  recovery: null,
+  sessions: [],
+  sponsor: { enabled: true, maxFeeLamports: 50_000, dailyTxCap: 25 },
+  policy: { dailyLimit: 500, perTxLimit: 200, allowUnknownRecipients: true }, // USDC
+  activity: [],
+  contacts: [],
+  email: null,
+  locked: false,
+  autoLockMinutes: 10,
+  hideBalance: false,
+  sessionMinutes: 60,
+}
+
+const SESSION_FLAG = 'klyro.session'
+/** sessionStorage is cleared when the browser (or tab) closes. */
+const sessionAlive = () => {
+  try {
+    return sessionStorage.getItem(SESSION_FLAG) === '1'
+  } catch {
+    return false
+  }
+}
+export const sessionExpired = (s: Pick<State, 'unlockedAt' | 'sessionMinutes'>) => !s.unlockedAt || Date.now() - s.unlockedAt > s.sessionMinutes * 60_000
+
+function load(): State {
+  try {
+    const raw = localStorage.getItem(KEY)
+    if (!raw) return initial
+    const saved = JSON.parse(raw)
+    // Older saves kept limits in SOL; limits are USDC now.
+    if (saved.policy && ('perTx' + 'LimitSol') in saved.policy) saved.policy = initial.policy
+    if (Array.isArray(saved.sessions))
+      saved.sessions = saved.sessions.map((x: Record<string, unknown>) => (('limit' + 'Sol') in x ? { ...x, limit: x['limit' + 'Sol'], spent: x['spent' + 'Sol'] ?? 0 } : x))
+    // Never keep a private key for a session that can no longer sign.
+    if (Array.isArray(saved.sessions))
+      saved.sessions = saved.sessions.map((x: SessionKey) => (x.revokedAt || x.expiresAt <= Date.now() ? { ...x, secretKey: undefined } : x))
+    const merged: State = { ...initial, ...saved }
+    // A new browser session, or an expired sign-in, always starts locked.
+    if (merged.account && (!sessionAlive() || sessionExpired(merged))) merged.locked = true
+    return merged
+  } catch {
+    return initial
+  }
+}
+
+let state = load()
+const listeners = new Set<() => void>()
+
+export function setState(fn: (s: State) => State) {
+  state = fn(state)
+  localStorage.setItem(KEY, JSON.stringify(state))
+  listeners.forEach((l) => l())
+}
+
+export const getState = () => state
+
+export function useStore<T>(select: (s: State) => T): T {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l)
+      return () => listeners.delete(l)
+    },
+    () => select(state),
+  )
+}
+
+export const uid = () => crypto.randomUUID().slice(0, 8)
+
+export function log(a: Omit<Activity, 'id' | 'at'>) {
+  setState((s) => ({ ...s, activity: [{ ...a, id: uid(), at: Date.now() }, ...s.activity].slice(0, 60) }))
+}
+
+export function signOut() {
+  try {
+    sessionStorage.removeItem(SESSION_FLAG)
+  } catch {
+    /* ignore */
+  }
+  setState((s) => ({ ...s, account: null, locked: false, unlockedAt: undefined }))
+}
+
+export function lock() {
+  try {
+    sessionStorage.removeItem(SESSION_FLAG)
+  } catch {
+    /* ignore */
+  }
+  setState((s) => (s.account ? { ...s, locked: true, unlockedAt: undefined } : s))
+}
+
+/** Call after any successful passkey or PIN check that opens the wallet. */
+export function markUnlocked() {
+  try {
+    sessionStorage.setItem(SESSION_FLAG, '1')
+  } catch {
+    /* ignore */
+  }
+  setState((s) => ({ ...s, locked: false, unlockedAt: Date.now() }))
+}
+
+export function resetDevice() {
+  localStorage.removeItem(KEY)
+  state = initial
+  listeners.forEach((l) => l())
+}
