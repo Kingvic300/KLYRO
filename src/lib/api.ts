@@ -13,7 +13,15 @@ export interface Features {
   linq: boolean
   email: boolean
 }
+/** Which features the server only simulates (MOCK=1). Simulated flows never move money. */
+export interface MockFlags {
+  naira: boolean
+  email: boolean
+  relay: boolean
+}
 const NONE: Features = { assistant: false, linq: false, email: false }
+const NO_MOCK: MockFlags = { naira: false, email: false, relay: false }
+let mock: MockFlags = NO_MOCK
 let features: Features | null = null
 let pending: Promise<Features> | null = null
 
@@ -23,7 +31,10 @@ export function loadFeatures(): Promise<Features> {
   if (!API_URL) return Promise.resolve(NONE)
   pending ??= fetch(API_URL.replace(/\/$/, '') + '/health', { signal: AbortSignal.timeout(5000) })
     .then((r) => r.json())
-    .then((b) => (features = { ...NONE, ...b.features }))
+    .then((b) => {
+      mock = { ...NO_MOCK, ...b.mock }
+      return (features = { ...NONE, ...b.features })
+    })
     .catch(() => NONE)
   return pending
 }
@@ -38,6 +49,11 @@ export function useFeatures(): Features | null {
     }
   }, [])
   return f
+}
+
+/** Test-mode flags from GET /health. Null until the server answers. */
+export function useMock(): MockFlags | null {
+  return useFeatures() ? mock : null
 }
 
 /** True only when the server answered and has a key for this feature. */
@@ -77,7 +93,7 @@ async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Pr
 
 export const email = {
   /** Sends a 6-digit code to `address`, bound to this smart account. */
-  start: (address: string, account: string) => call<{ sent: true }>('POST', '/auth/email/start', { email: address, account }),
+  start: (address: string, account: string) => call<{ sent: true; devCode?: string }>('POST', '/auth/email/start', { email: address, account }),
   verify: (address: string, account: string, code: string) =>
     call<{ verified: true; guardian?: string }>('POST', '/auth/email/verify', { email: address, account, code }),
   /** Server-held guardian key that only signs after an email code and the timelock. */
@@ -100,6 +116,12 @@ export interface OnrampOrder {
   amountNgn: number
   expiresAt: string
 }
+export interface OnrampStatus {
+  orderId: string
+  status: 'pending' | 'paid' | 'completed' | 'expired' | 'failed'
+  amountNgn: number
+  amountUsdc: number
+}
 export interface OfframpQuote {
   rate: number
   fee: number
@@ -121,6 +143,7 @@ export const linq = {
   verifyNin: (customerRef: string, nin: string) => call<{ verified: boolean }>('POST', '/ngn/customers/verify', { customerRef, nin }),
   createOnramp: (o: { customerRef: string; amountNgn: number; coin: string; walletAddress: string; idempotencyKey: string }) =>
     call<OnrampOrder>('POST', '/ngn/onramp/orders', o),
+  onrampStatus: (orderId: string) => call<OnrampStatus>('GET', `/ngn/onramp/orders/${encodeURIComponent(orderId)}`),
   offrampQuote: (coin: string, amount: number) => call<OfframpQuote>('GET', `/offramp/quote?coin=${encodeURIComponent(coin)}&amount=${amount}`),
   verifyBank: (bankCode: string, accountNumber: string) => call<{ accountName: string }>('POST', '/offramp/banks/verify', { bankCode, accountNumber }),
   createOfframp: (o: { coin: string; amount: number; bankCode: string; accountNumber: string; idempotencyKey: string }) =>

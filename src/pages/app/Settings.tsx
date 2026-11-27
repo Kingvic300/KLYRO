@@ -142,9 +142,10 @@ function EmailCard() {
         toast.info('Email saved on this device', 'Verification codes are sent by the Klyro server, which this deployment doesn’t have yet.')
         return
       }
-      await emailApi.start(addr.trim(), account.address)
+      const r = await emailApi.start(addr.trim(), account.address)
       setSent(true)
-      toast.success('Code sent', `Check ${addr.trim()} for a 6-digit code.`)
+      if (r.devCode) toast.info('Test mode: no email sent', `Your code is ${r.devCode}.`)
+      else toast.success('Code sent', `Check ${addr.trim()} for a 6-digit code.`)
     } catch (e) {
       const x = explainApiError(e)
       toast.error(x.title, x.body)

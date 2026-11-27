@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { motion } from 'motion/react'
-import { Globe, Server } from 'lucide-react'
-import { useFeatures } from '../lib/api'
+import { FlaskConical, Globe, Server } from 'lucide-react'
+import { useFeatures, useMock } from '../lib/api'
 import { cx, rise } from './ui'
 
 export function Notice({ icon, tone = 'info', children }: { icon?: ReactNode; tone?: 'info' | 'warn'; children: ReactNode }) {
@@ -23,6 +23,14 @@ export function MainnetNotice({ what }: { what: string }) {
 
 export function ServerNotice() {
   const f = useFeatures()
+  const mock = useMock()
+  if (f && mock?.naira)
+    return (
+      <Notice tone="warn" icon={<FlaskConical className="size-4" />}>
+        <strong className="font-semibold">Test mode.</strong> The Klyro server is simulating Linq: rates, bank details, NIN checks and orders are pretend values, and no
+        real money moves. Don’t transfer naira or send USDC to anything shown here.
+      </Notice>
+    )
   if (!f || f.linq) return null
   return (
     <Notice tone="warn" icon={<Server className="size-4" />}>

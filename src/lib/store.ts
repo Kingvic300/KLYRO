@@ -69,6 +69,8 @@ export interface State {
   activity: Activity[]
   contacts: Contact[]
   email: { address: string; verified: boolean; guardian?: string } | null
+  /** The naira provider has this account's customer record and a verified NIN. */
+  nairaVerified: boolean
   locked: boolean
   autoLockMinutes: number
   hideBalance: boolean
@@ -92,6 +94,7 @@ const initial: State = {
   activity: [],
   contacts: [],
   email: null,
+  nairaVerified: false,
   locked: false,
   autoLockMinutes: 10,
   hideBalance: false,

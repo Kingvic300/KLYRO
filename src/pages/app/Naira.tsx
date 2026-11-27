@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowDown, Banknote, Check, CheckCircle2, Landmark, Loader2, Lightbulb, Smartphone, Tv, Wifi } from 'lucide-react'
+import { ArrowDown, Banknote, Check, CheckCircle2, IdCard, Landmark, Loader2, Lightbulb, Smartphone, Tv, Wifi } from 'lucide-react'
 import { ServerNotice } from '../../components/Notice'
 import { toast } from '../../components/Toast'
 import { Button, CopyText, Field, PageHead, Panel, Segmented, cx } from '../../components/ui'
-import { useFeatures, explainApiError, linq, type BillProduct, type OfframpQuote, type OnrampOrder, type OnrampRate } from '../../lib/api'
-import { useStore } from '../../lib/store'
+import { ApiError, useFeatures, useMock, explainApiError, linq, type BillProduct, type OfframpQuote, type OnrampOrder, type OnrampRate, type OnrampStatus } from '../../lib/api'
+import { setState, useStore } from '../../lib/store'
 import { usePortfolio } from '../../lib/hooks'
 import { fmtUsd } from '../../lib/solana'
 
@@ -17,31 +17,118 @@ const fail = (e: unknown) => {
 
 /* ---------------------------------------------------------------- Buy */
 
-export function Buy() {
+const ORDER_STATUS: Record<OnrampStatus['status'], string> = {
+  pending: 'Waiting for your transfer',
+  paid: 'Transfer received, sending USDC',
+  completed: 'USDC delivered',
+  expired: 'Expired',
+  failed: 'Failed',
+}
+
+/** One-time customer record and NIN check that Linq needs before the first purchase. */
+function VerifyIdentity() {
   const account = useStore((s) => s.account)!
   const mail = useStore((s) => s.email)
+  const [first, setFirst] = useState('')
+  const [last, setLast] = useState('')
+  const [addr, setAddr] = useState(mail?.address ?? '')
+  const [phone, setPhone] = useState('')
+  const [nin, setNin] = useState('')
+  const [busy, setBusy] = useState(false)
+  const ok = first.trim() && last.trim() && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addr) && /^\d{10,14}$/.test(phone) && /^\d{11}$/.test(nin)
+
+  async function submit() {
+    setBusy(true)
+    try {
+      await linq.createCustomer({ customerRef: account.address, firstName: first.trim(), lastName: last.trim(), email: addr.trim(), phone })
+      const r = await linq.verifyNin(account.address, nin)
+      if (!r.verified) throw new Error('The NIN did not match these details.')
+      setState((s) => ({ ...s, nairaVerified: true }))
+      toast.success('Identity verified', 'You can buy USDC with naira now.')
+    } catch (e) {
+      fail(e)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Panel label="Verify your identity">
+      <div className="space-y-4 p-5">
+        <p className="text-sm leading-relaxed text-dim">Nigerian rules require a verified NIN before naira can buy crypto. You do this once.</p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="First name" value={first} onChange={(e) => setFirst(e.target.value)} autoComplete="given-name" />
+          <Field label="Last name" value={last} onChange={(e) => setLast(e.target.value)} autoComplete="family-name" />
+        </div>
+        <Field label="Email" type="email" value={addr} onChange={(e) => setAddr(e.target.value)} autoComplete="email" />
+        <Field label="Phone" value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))} inputMode="numeric" autoComplete="tel" placeholder="08012345678" />
+        <Field label="NIN" value={nin} maxLength={11} onChange={(e) => setNin(e.target.value.replace(/\D/g, ''))} inputMode="numeric" placeholder="11 digits" />
+        <Button variant="primary" className="h-12 w-full" disabled={!ok || busy} onClick={submit}>
+          {busy ? <Loader2 className="size-4 animate-spin" /> : <IdCard className="size-4" />} Verify
+        </Button>
+      </div>
+    </Panel>
+  )
+}
+
+export function Buy() {
+  const account = useStore((s) => s.account)!
+  const verified = useStore((s) => s.nairaVerified)
   const [amount, setAmount] = useState('10000')
   const [rate, setRate] = useState<OnrampRate | null>(null)
   const [order, setOrder] = useState<OnrampOrder | null>(null)
+  const [status, setStatus] = useState<OnrampStatus | null>(null)
   const [busy, setBusy] = useState(false)
   const live = !!useFeatures()?.linq
+  const test = !!useMock()?.naira
 
   useEffect(() => {
     if (live) linq.onrampRate('USDC').then(setRate).catch(fail)
   }, [live])
 
+  // Poll the order until it settles.
+  useEffect(() => {
+    if (!order) return
+    let stop = false
+    let t: ReturnType<typeof setTimeout>
+    const tick = async () => {
+      try {
+        const s = await linq.onrampStatus(order.orderId)
+        if (stop) return
+        setStatus(s)
+        if (s.status === 'completed') {
+          toast.success('USDC delivered', test ? `Test order: ${fmtUsd(s.amountUsdc)} USDC simulated. Nothing was sent to your wallet.` : `${fmtUsd(s.amountUsdc)} USDC is in your wallet.`)
+          return
+        }
+        if (s.status === 'expired' || s.status === 'failed') return
+      } catch {
+        /* keep polling through brief network errors */
+      }
+      if (!stop) t = setTimeout(tick, 5000)
+    }
+    tick()
+    return () => {
+      stop = true
+      clearTimeout(t)
+    }
+  }, [order, test])
+
   const n = Number(amount) || 0
   const usdc = rate ? Math.max(0, (n - rate.fee) / rate.rate) : null
   const tooLow = !!rate && n < rate.min
-  const step = order ? 2 : mail?.verified ? 1 : 0
-  const timeline = ['Verify your email and NIN once', 'Transfer naira to the account we show you', 'USDC lands in your wallet']
+  const done = status?.status === 'completed'
+  const step = done ? 3 : order ? 2 : verified ? 1 : 0
+  const timeline = ['Verify your NIN once', 'Transfer naira to the account we show you', 'USDC lands in your wallet']
 
   async function start() {
     setBusy(true)
     try {
+      setStatus(null)
       setOrder(await linq.createOnramp({ customerRef: account.address, amountNgn: n, coin: 'USDC', walletAddress: account.vault, idempotencyKey: crypto.randomUUID() }))
       toast.success('Bank details ready', 'Transfer the exact amount before the timer runs out.')
     } catch (e) {
+      // The provider forgot this customer (for example, a restarted test server): verify again.
+      if (e instanceof ApiError && (e.code === 'customer_not_verified' || e.code === 'customer_not_found')) setState((s) => ({ ...s, nairaVerified: false }))
       fail(e)
     } finally {
       setBusy(false)
@@ -97,13 +184,21 @@ export function Buy() {
               {tooLow && <p className="mt-2 text-sm text-warn">The minimum is {ngn(rate!.min)}.</p>}
             </div>
 
-            <Button variant="primary" className="mt-6 h-13 w-full text-base" disabled={!live || busy || !rate || tooLow || !!order} onClick={start}>
-              {busy ? <Loader2 className="size-4 animate-spin" /> : <Landmark className="size-5" />} {order ? 'Waiting for your transfer' : 'Get bank details'}
-            </Button>
+            {done ? (
+              <Button variant="primary" className="mt-6 h-13 w-full text-base" onClick={() => (setOrder(null), setStatus(null))}>
+                <Landmark className="size-5" /> Buy again
+              </Button>
+            ) : (
+              <Button variant="primary" className="mt-6 h-13 w-full text-base" disabled={!live || !verified || busy || !rate || tooLow || !!order} onClick={start}>
+                {busy ? <Loader2 className="size-4 animate-spin" /> : <Landmark className="size-5" />}{' '}
+                {order ? (status ? ORDER_STATUS[status.status] : 'Waiting for your transfer') : verified || !live ? 'Get bank details' : 'Verify your identity first'}
+              </Button>
+            )}
           </div>
         </Panel>
 
         <div className="space-y-5">
+          {live && !verified && !order && <VerifyIdentity />}
           <AnimatePresence mode="wait">
             {order ? (
               <motion.div key="order" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }}>
@@ -121,6 +216,11 @@ export function Buy() {
                       </div>
                     ))}
                   </dl>
+                  <p className="flex items-center gap-2 border-t border-line px-5 py-3.5 text-sm">
+                    {done ? <CheckCircle2 className="size-4 text-mint" /> : <Loader2 className="size-4 animate-spin text-dim" />}
+                    <span className="font-medium">{status ? ORDER_STATUS[status.status] : 'Checking order…'}</span>
+                  </p>
+                  {test && <p className="border-t border-line px-5 py-3.5 text-sm text-warn">Test order. Don’t transfer: this account doesn’t exist. The order completes by itself in about a minute.</p>}
                   <p className="border-t border-line px-5 py-3.5 text-sm text-dim">Expires at {new Date(order.expiresAt).toLocaleTimeString()}.</p>
                 </Panel>
               </motion.div>
@@ -198,6 +298,7 @@ export function CashOut() {
   const [busy, setBusy] = useState(false)
   const [order, setOrder] = useState<{ orderId: string; depositAddress: string; memo?: string } | null>(null)
   const live = !!useFeatures()?.linq
+  const test = !!useMock()?.naira
   const n = Number(amount) || 0
 
   useEffect(() => {
@@ -340,6 +441,7 @@ export function CashOut() {
             </ol>
             {order && (
               <div className="border-t border-line p-5 text-sm">
+                {test && <p className="mb-3 text-warn">Test order. Don’t send USDC: this address belongs to Solana’s system program, and funds sent there are lost.</p>}
                 <p className="text-dim">Send exactly {fmtUsd(n)} USDC to</p>
                 <CopyText value={order.depositAddress} className="mt-1" />
                 {order.memo && <p className="mt-2 text-dim">Memo: <span className="font-mono text-fg">{order.memo}</span></p>}
