@@ -12,7 +12,8 @@ export function Mark({ className = 'size-8', blink = true }: { className?: strin
       <path d="M11.6 19.5 9.7 27.6A1.9 1.9 0 0 0 11.55 30h8.9a1.9 1.9 0 0 0 1.85-2.4l-1.9-8.1Z" fill="var(--k-fg)" />
       <g className={cx('origin-[16px_12px]', blink && 'animate-blink')}>
         <path d="M9.4 12C13 7.6 19 7.6 22.6 12 19 16.4 13 16.4 9.4 12Z" fill="var(--k-accent)" />
-        <circle cx="16" cy="12" r="2.3" fill="var(--k-fg)" className={cx(blink && 'animate-look')} />
+        {/* Pupil stays dark in both themes so the eye reads on the white dark-mode keyhole. */}
+        <circle cx="16" cy="12" r="2.3" fill="var(--k-on-accent)" className={cx(blink && 'animate-look')} />
       </g>
     </svg>
   )
