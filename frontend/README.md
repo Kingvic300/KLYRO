@@ -34,6 +34,10 @@ Vite reads these at build time. `.env.development` sets the API path for local w
 
 In development, Vite proxies `/api` to `http://127.0.0.1:8787` (see `vite.config.ts`).
 
+## Deploy (Vercel)
+
+Set the project's Root Directory to `frontend`. `vercel.json` here runs `npm run build`, whose `prebuild` step compiles `../sdk` first, and serves `dist/` with a rewrite so links like `/app/buy` load the app. A root-level `vercel.json` covers deploying from the repository root instead. Set `VITE_KLYRO_API` to the backend's URL to turn on naira, email and the assistant.
+
 ## Layout
 
 | Path | What it holds |
