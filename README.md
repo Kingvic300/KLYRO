@@ -12,6 +12,15 @@ People sign in with Face ID, a fingerprint, a security key or a PIN-locked brows
 
 > **Status: program deployed on Solana devnet** at [`FS8swgfEkpwJs865QnXCXabXQCrbe44bz8PHUL8wda6b`](https://explorer.solana.com/address/FS8swgfEkpwJs865QnXCXabXQCrbe44bz8PHUL8wda6b?cluster=devnet). Passkey accounts, sponsored (gasless) payments, session keys, fee modes, guardian recovery, the email guardian, the assistant, the SDK and the web app are tested end to end against `solana-test-validator`, including a browser test with a virtual passkey. The backend is not hosted yet. Naira rails are disabled. Not audited: do not send real mainnet funds to a Klyro vault address. See [`docs/IMPLEMENTATION_STATUS.md`](docs/IMPLEMENTATION_STATUS.md) and [`docs/SECURITY_REVIEW.md`](docs/SECURITY_REVIEW.md).
 
+## Program ID
+
+| Network | Program ID | Explorer |
+| --- | --- | --- |
+| Devnet | `FS8swgfEkpwJs865QnXCXabXQCrbe44bz8PHUL8wda6b` | [View on Solana Explorer](https://explorer.solana.com/address/FS8swgfEkpwJs865QnXCXabXQCrbe44bz8PHUL8wda6b?cluster=devnet) |
+| Mainnet | Not deployed | |
+
+Upgrade authority on devnet: `9MgBxuW5htGtMkjep14R5DNBMULGePTC5ccxiML9Bucv`. The same ID is set in `contracts/programs/klyro/src/lib.rs` (`declare_id!`), `contracts/Anchor.toml`, `backend/.env.example` (`DEVNET_PROGRAM_ID`) and `frontend/.env.development` (`VITE_KLYRO_PROGRAM_ID`).
+
 ## How it fits together
 
 ```
