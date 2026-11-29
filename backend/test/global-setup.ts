@@ -66,7 +66,8 @@ export default async function setup(project: TestProject) {
   const mintAuth = keypair('test-mint-authority.json')
   await fund(conn, deployer.kp.publicKey, 50)
   await fund(conn, paymaster.kp.publicKey, 20)
-  await fund(conn, mintAuth.kp.publicKey, 10)
+  // Funds every test vault and recipient; the whole suite spends about 11 SOL.
+  await fund(conn, mintAuth.kp.publicKey, 50)
 
   const prog = await conn.getAccountInfo(new PublicKey(PROGRAM_ID))
   if (!prog?.executable || process.env.REDEPLOY === '1') {
