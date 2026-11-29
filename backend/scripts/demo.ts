@@ -26,7 +26,7 @@ import { TransactionMessage, VersionedTransaction } from '@solana/web3.js'
 
 const ROOT = join(import.meta.dirname, '..')
 const RPC = process.env.DEVNET_RPC_URL ?? 'http://127.0.0.1:8929'
-const PROGRAM = process.env.DEVNET_PROGRAM_ID ?? '9cYdxP2Qy7uSAd8cxmf5xKNVaV4yc1SDVLjDrTnndVbG'
+const PROGRAM = process.env.DEVNET_PROGRAM_ID ?? 'FS8swgfEkpwJs865QnXCXabXQCrbe44bz8PHUL8wda6b'
 const conn = new Connection(RPC, 'confirmed')
 const TOKEN = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'
 const evidence: Record<string, unknown> = { environment: { execution: 'local solana-test-validator', rpc: RPC, programId: PROGRAM, passkey: 'VirtualPasskey (P-256 cryptographic test credential, not a browser authenticator)', providers: 'none called' } }

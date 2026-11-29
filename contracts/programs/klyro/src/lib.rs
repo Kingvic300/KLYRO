@@ -21,7 +21,7 @@ use anchor_spl::token_interface::{self, Mint, TokenAccount, TokenInterface, Tran
 use solana_instructions_sysvar::{load_current_index_checked, load_instruction_at_checked};
 use solana_sha256_hasher::hash;
 
-declare_id!("9cYdxP2Qy7uSAd8cxmf5xKNVaV4yc1SDVLjDrTnndVbG");
+declare_id!("FS8swgfEkpwJs865QnXCXabXQCrbe44bz8PHUL8wda6b");
 
 pub const SMART_ACCOUNT_SEED: &[u8] = b"smart_account";
 pub const VAULT_SEED: &[u8] = b"vault";
@@ -44,7 +44,19 @@ pub const OP_SET_POLICY: u8 = 6;
 pub const OP_SET_RECOVERY: u8 = 7;
 pub const OP_INIT_RECOVERY: u8 = 8;
 pub const OP_CANCEL_RECOVERY: u8 = 9;
+pub const OP_CREATE_SESSION: u8 = 10;
+pub const OP_REVOKE_SESSION: u8 = 11;
+pub const OP_SET_FEE_MODE: u8 = 12;
 pub const RECOVERY_SEED: &[u8] = b"recovery";
+pub const SESSION_SEED: &[u8] = b"session";
+/// Longest a session key may live.
+pub const MAX_SESSION_SECS: i64 = 30 * 86_400;
+
+/// Fee modes. AUTO: a sponsor pays, or the vault pays a signed fee when sponsorship runs out.
+/// SPONSORED: the vault never pays fees. VAULT: every action pays its fee from the vault.
+pub const FEE_AUTO: u8 = 0;
+pub const FEE_SPONSORED: u8 = 1;
+pub const FEE_VAULT: u8 = 2;
 
 /// Shortest allowed recovery timelock. Short on localnet so tests and demos can run.
 #[cfg(feature = "mainnet")]
@@ -111,7 +123,9 @@ pub mod klyro {
         a.recovery_epoch = 0;
         a.created_at = now;
         a.last_active_at = now;
-        a.reserved = [0; 60];
+        a.fee_mode = FEE_AUTO;
+        a.session_epoch = 0;
+        a.reserved = [0; 55];
         Ok(())
     }
 
@@ -361,8 +375,149 @@ pub mod klyro {
         require!(now >= r.executable_at, KlyroError::TimelockActive);
         a.signers = vec![SignerEntry { pubkey: r.new_pubkey, kind: r.kind, rp_id_hash: r.rp_id_hash, added_at: now }];
         a.recovery_epoch = a.recovery_epoch.checked_add(1).ok_or(KlyroError::Overflow)?;
+        // Session keys made by the lost signer stop working.
+        a.session_epoch = a.session_epoch.checked_add(1).ok_or(KlyroError::Overflow)?;
         a.last_active_at = now;
         Ok(())
+    }
+
+    /// Chooses who pays network fees (FEE_AUTO, FEE_SPONSORED or FEE_VAULT). Any signer may set it:
+    /// a vault fee is still bounded by MAX_VAULT_FEE, signed by the user, and counted against the daily SOL limit.
+    pub fn set_fee_mode(ctx: Context<Manage>, auth: Auth, mode: u8) -> Result<()> {
+        require!(mode <= FEE_VAULT, KlyroError::InvalidFeeMode);
+        let account_key = ctx.accounts.smart_account.key();
+        let a = &mut ctx.accounts.smart_account;
+        authorize(a, &account_key, &ctx.accounts.instructions, &auth, OP_SET_FEE_MODE, &[mode])?;
+        a.fee_mode = mode;
+        manage_fee(&ctx, &auth)
+    }
+
+    /// Gives an app an Ed25519 session key that can move SOL and the policy token without a
+    /// passkey prompt, up to its own limits, until it expires, optionally to one recipient only.
+    /// Session spending also counts against the account's daily limits.
+    pub fn create_session(ctx: Context<CreateSession>, auth: Auth, session_key: Pubkey, args: SessionArgs) -> Result<()> {
+        let account_key = ctx.accounts.smart_account.key();
+        let vault_key = ctx.accounts.vault.key();
+        let now = Clock::get()?.unix_timestamp;
+        require!(session_key != Pubkey::default() && session_key != account_key && session_key != vault_key, KlyroError::InvalidSession);
+        require!(args.expires_at > now && args.expires_at <= now.saturating_add(MAX_SESSION_SECS), KlyroError::InvalidSession);
+        require!(args.sol_limit > 0 || args.token_limit > 0, KlyroError::InvalidSession);
+        require!(args.recipient != account_key && args.recipient != vault_key, KlyroError::InvalidSession);
+        let mut payload = Vec::with_capacity(88);
+        payload.extend_from_slice(session_key.as_ref());
+        args.write(&mut payload);
+
+        let a = &mut ctx.accounts.smart_account;
+        let by = authorize(a, &account_key, &ctx.accounts.instructions, &auth, OP_CREATE_SESSION, &payload)?;
+        let epoch = a.session_epoch;
+        let vault_bump = a.vault_bump;
+        let s = &mut ctx.accounts.session;
+        s.smart_account = account_key;
+        s.key = session_key;
+        s.epoch = epoch;
+        s.creator_kind = by.kind;
+        s.recipient = args.recipient;
+        s.sol_limit = args.sol_limit;
+        s.sol_spent = 0;
+        s.token_limit = args.token_limit;
+        s.token_spent = 0;
+        s.expires_at = args.expires_at;
+        s.created_at = now;
+        s.rent_payer = ctx.accounts.payer.key();
+        s.bump = ctx.bumps.session;
+        if auth.vault_fee > 0 {
+            let seeds: &[&[u8]] = &[VAULT_SEED, account_key.as_ref(), &[vault_bump]];
+            vault_transfer(&ctx.accounts.vault, &ctx.accounts.payer.to_account_info(), auth.vault_fee, seeds)?;
+        }
+        Ok(())
+    }
+
+    /// Revokes a session key and refunds its rent. Any current signer may revoke.
+    pub fn revoke_session(ctx: Context<RevokeSession>, auth: Auth) -> Result<()> {
+        let account_key = ctx.accounts.smart_account.key();
+        let session_key = ctx.accounts.session.key;
+        let a = &mut ctx.accounts.smart_account;
+        authorize(a, &account_key, &ctx.accounts.instructions, &auth, OP_REVOKE_SESSION, session_key.as_ref())?;
+        if auth.vault_fee > 0 {
+            let bump = a.vault_bump;
+            let seeds: &[&[u8]] = &[VAULT_SEED, account_key.as_ref(), &[bump]];
+            vault_transfer(&ctx.accounts.vault, &ctx.accounts.payer.to_account_info(), auth.vault_fee, seeds)?;
+        }
+        Ok(())
+    }
+
+    /// Closes a session that has expired or was voided by recovery, refunding rent. Permissionless.
+    pub fn close_session(ctx: Context<CloseSession>) -> Result<()> {
+        let s = &ctx.accounts.session;
+        let now = Clock::get()?.unix_timestamp;
+        require!(now >= s.expires_at || s.epoch != ctx.accounts.smart_account.session_epoch, KlyroError::SessionActive);
+        Ok(())
+    }
+
+    /// Sends SOL from the vault, signed by a session key instead of a passkey.
+    pub fn session_transfer_sol(ctx: Context<SessionTransferSol>, recipient: Pubkey, lamports: u64) -> Result<()> {
+        require!(lamports > 0, KlyroError::InvalidAmount);
+        let account_key = ctx.accounts.smart_account.key();
+        require!(recipient != account_key && recipient != ctx.accounts.vault.key(), KlyroError::RecipientMismatch);
+        let now = Clock::get()?.unix_timestamp;
+        let a = &mut ctx.accounts.smart_account;
+        let s = &mut ctx.accounts.session;
+        s.check(a, &recipient, now)?;
+        s.sol_spent = s.sol_spent.checked_add(lamports).ok_or(KlyroError::Overflow)?;
+        require!(s.sol_spent <= s.sol_limit, KlyroError::SessionLimit);
+        a.roll_day(now);
+        let (mut per_tx, mut daily) = (a.policy.sol_per_tx, a.policy.sol_daily);
+        if s.creator_kind == KIND_BROWSER {
+            per_tx = per_tx.min(BROWSER_SOL_PER_TX);
+            daily = daily.min(BROWSER_SOL_DAILY);
+        }
+        require!(lamports <= per_tx, KlyroError::PerTxLimit);
+        a.sol_spent = a.sol_spent.checked_add(lamports).ok_or(KlyroError::Overflow)?;
+        require!(a.sol_spent <= daily, KlyroError::DailyLimit);
+        a.last_active_at = now;
+        let seeds: &[&[u8]] = &[VAULT_SEED, account_key.as_ref(), &[a.vault_bump]];
+        vault_transfer(&ctx.accounts.vault, &ctx.accounts.recipient_account.to_account_info(), lamports, seeds)
+    }
+
+    /// Sends the policy token from the vault, signed by a session key instead of a passkey.
+    pub fn session_transfer_token(ctx: Context<SessionTransferToken>, recipient: Pubkey, amount: u64) -> Result<()> {
+        require!(amount > 0, KlyroError::InvalidAmount);
+        let account_key = ctx.accounts.smart_account.key();
+        require!(recipient != account_key && recipient != ctx.accounts.vault.key(), KlyroError::RecipientMismatch);
+        let decimals = ctx.accounts.mint.decimals;
+        let now = Clock::get()?.unix_timestamp;
+        let a = &mut ctx.accounts.smart_account;
+        require_keys_eq!(ctx.accounts.mint.key(), a.policy.token_mint, KlyroError::UnsupportedMint);
+        let s = &mut ctx.accounts.session;
+        s.check(a, &recipient, now)?;
+        s.token_spent = s.token_spent.checked_add(amount).ok_or(KlyroError::Overflow)?;
+        require!(s.token_spent <= s.token_limit, KlyroError::SessionLimit);
+        a.roll_day(now);
+        let (mut per_tx, mut daily) = (a.policy.token_per_tx, a.policy.token_daily);
+        if s.creator_kind == KIND_BROWSER {
+            let unit = 10u64.checked_pow(decimals as u32).ok_or(KlyroError::Overflow)?;
+            per_tx = per_tx.min(BROWSER_TOKEN_PER_TX.saturating_mul(unit));
+            daily = daily.min(BROWSER_TOKEN_DAILY.saturating_mul(unit));
+        }
+        require!(amount <= per_tx, KlyroError::PerTxLimit);
+        a.token_spent = a.token_spent.checked_add(amount).ok_or(KlyroError::Overflow)?;
+        require!(a.token_spent <= daily, KlyroError::DailyLimit);
+        a.last_active_at = now;
+        let seeds: &[&[u8]] = &[VAULT_SEED, account_key.as_ref(), &[a.vault_bump]];
+        token_interface::transfer_checked(
+            CpiContext::new_with_signer(
+                ctx.accounts.token_program.key(),
+                TransferChecked {
+                    from: ctx.accounts.source.to_account_info(),
+                    mint: ctx.accounts.mint.to_account_info(),
+                    to: ctx.accounts.destination.to_account_info(),
+                    authority: ctx.accounts.vault.to_account_info(),
+                },
+                &[seeds],
+            ),
+            amount,
+            decimals,
+        )
     }
 }
 
@@ -424,7 +579,42 @@ pub struct SmartAccount {
     pub recovery_epoch: u32,
     pub created_at: i64,
     pub last_active_at: i64,
-    pub reserved: [u8; 60],
+    /// FEE_AUTO, FEE_SPONSORED or FEE_VAULT. Taken from the reserved bytes, so the layout size is unchanged.
+    pub fee_mode: u8,
+    /// Bumped by recovery. Session keys from an older epoch are void.
+    pub session_epoch: u32,
+    pub reserved: [u8; 55],
+}
+
+#[account]
+#[derive(InitSpace)]
+pub struct Session {
+    pub smart_account: Pubkey,
+    /// The app's Ed25519 key. It signs session transfers as a transaction signer.
+    pub key: Pubkey,
+    pub epoch: u32,
+    /// Kind of the signer that created it; browser-key caps carry over to the session.
+    pub creator_kind: u8,
+    /// Only recipient allowed, or the default key for any recipient.
+    pub recipient: Pubkey,
+    pub sol_limit: u64,
+    pub sol_spent: u64,
+    pub token_limit: u64,
+    pub token_spent: u64,
+    pub expires_at: i64,
+    pub created_at: i64,
+    /// Who paid rent; refunded when the session closes.
+    pub rent_payer: Pubkey,
+    pub bump: u8,
+}
+
+impl Session {
+    fn check(&self, a: &SmartAccount, recipient: &Pubkey, now: i64) -> Result<()> {
+        require!(self.epoch == a.session_epoch, KlyroError::SessionRevoked);
+        require!(now < self.expires_at, KlyroError::SessionExpired);
+        require!(self.recipient == Pubkey::default() || self.recipient == *recipient, KlyroError::RecipientMismatch);
+        Ok(())
+    }
 }
 
 #[account]
@@ -483,6 +673,24 @@ pub struct InitRecoveryArgs {
     pub kind: u8,
     pub expires_at: i64,
     pub proof: WebAuthnProof,
+}
+
+#[derive(AnchorSerialize, AnchorDeserialize, Clone)]
+pub struct SessionArgs {
+    pub expires_at: i64,
+    pub sol_limit: u64,
+    pub token_limit: u64,
+    /// Pubkey::default() allows any recipient.
+    pub recipient: Pubkey,
+}
+
+impl SessionArgs {
+    fn write(&self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.expires_at.to_le_bytes());
+        out.extend_from_slice(&self.sol_limit.to_le_bytes());
+        out.extend_from_slice(&self.token_limit.to_le_bytes());
+        out.extend_from_slice(self.recipient.as_ref());
+    }
 }
 
 #[derive(AnchorSerialize, AnchorDeserialize, Clone)]
@@ -642,6 +850,104 @@ pub struct ExecuteRecovery<'info> {
     pub rent_payer: UncheckedAccount<'info>,
 }
 
+#[derive(Accounts)]
+#[instruction(auth: Auth, session_key: Pubkey)]
+pub struct CreateSession<'info> {
+    #[account(mut)]
+    pub payer: Signer<'info>,
+    #[account(mut, seeds = [SMART_ACCOUNT_SEED, smart_account.seed_hash.as_ref()], bump = smart_account.bump)]
+    pub smart_account: Account<'info, SmartAccount>,
+    #[account(mut, seeds = [VAULT_SEED, smart_account.key().as_ref()], bump = smart_account.vault_bump)]
+    pub vault: SystemAccount<'info>,
+    #[account(
+        init,
+        payer = payer,
+        space = 8 + Session::INIT_SPACE,
+        seeds = [SESSION_SEED, smart_account.key().as_ref(), session_key.as_ref()],
+        bump
+    )]
+    pub session: Account<'info, Session>,
+    /// CHECK: address-constrained to the instructions sysvar.
+    #[account(address = INSTRUCTIONS_SYSVAR_ID)]
+    pub instructions: UncheckedAccount<'info>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct RevokeSession<'info> {
+    #[account(mut)]
+    pub payer: Signer<'info>,
+    #[account(mut, seeds = [SMART_ACCOUNT_SEED, smart_account.seed_hash.as_ref()], bump = smart_account.bump)]
+    pub smart_account: Account<'info, SmartAccount>,
+    #[account(mut, seeds = [VAULT_SEED, smart_account.key().as_ref()], bump = smart_account.vault_bump)]
+    pub vault: SystemAccount<'info>,
+    #[account(mut, close = rent_payer, seeds = [SESSION_SEED, smart_account.key().as_ref(), session.key.as_ref()], bump = session.bump)]
+    pub session: Account<'info, Session>,
+    /// CHECK: must be the account that paid the session's rent.
+    #[account(mut, address = session.rent_payer @ KlyroError::SessionMismatch)]
+    pub rent_payer: UncheckedAccount<'info>,
+    /// CHECK: address-constrained to the instructions sysvar.
+    #[account(address = INSTRUCTIONS_SYSVAR_ID)]
+    pub instructions: UncheckedAccount<'info>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct CloseSession<'info> {
+    #[account(seeds = [SMART_ACCOUNT_SEED, smart_account.seed_hash.as_ref()], bump = smart_account.bump)]
+    pub smart_account: Account<'info, SmartAccount>,
+    #[account(mut, close = rent_payer, seeds = [SESSION_SEED, smart_account.key().as_ref(), session.key.as_ref()], bump = session.bump)]
+    pub session: Account<'info, Session>,
+    /// CHECK: must be the account that paid the session's rent.
+    #[account(mut, address = session.rent_payer @ KlyroError::SessionMismatch)]
+    pub rent_payer: UncheckedAccount<'info>,
+}
+
+#[derive(Accounts)]
+#[instruction(recipient: Pubkey)]
+pub struct SessionTransferSol<'info> {
+    #[account(mut)]
+    pub payer: Signer<'info>,
+    pub session_key: Signer<'info>,
+    #[account(mut, seeds = [SMART_ACCOUNT_SEED, smart_account.seed_hash.as_ref()], bump = smart_account.bump)]
+    pub smart_account: Account<'info, SmartAccount>,
+    #[account(mut, seeds = [SESSION_SEED, smart_account.key().as_ref(), session_key.key().as_ref()], bump = session.bump)]
+    pub session: Account<'info, Session>,
+    #[account(mut, seeds = [VAULT_SEED, smart_account.key().as_ref()], bump = smart_account.vault_bump)]
+    pub vault: SystemAccount<'info>,
+    /// CHECK: must equal `recipient`.
+    #[account(mut, address = recipient @ KlyroError::RecipientMismatch)]
+    pub recipient_account: UncheckedAccount<'info>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+#[instruction(recipient: Pubkey)]
+pub struct SessionTransferToken<'info> {
+    #[account(mut)]
+    pub payer: Signer<'info>,
+    pub session_key: Signer<'info>,
+    #[account(mut, seeds = [SMART_ACCOUNT_SEED, smart_account.seed_hash.as_ref()], bump = smart_account.bump)]
+    pub smart_account: Account<'info, SmartAccount>,
+    #[account(mut, seeds = [SESSION_SEED, smart_account.key().as_ref(), session_key.key().as_ref()], bump = session.bump)]
+    pub session: Account<'info, Session>,
+    #[account(seeds = [VAULT_SEED, smart_account.key().as_ref()], bump = smart_account.vault_bump)]
+    pub vault: SystemAccount<'info>,
+    #[account(mut, token::mint = mint, token::authority = vault, token::token_program = token_program)]
+    pub source: InterfaceAccount<'info, TokenAccount>,
+    #[account(mint::token_program = token_program)]
+    pub mint: InterfaceAccount<'info, Mint>,
+    #[account(
+        mut,
+        token::mint = mint,
+        token::token_program = token_program,
+        constraint = destination.owner == recipient @ KlyroError::RecipientMismatch,
+        constraint = destination.key() != source.key() @ KlyroError::RecipientMismatch
+    )]
+    pub destination: InterfaceAccount<'info, TokenAccount>,
+    pub token_program: Interface<'info, TokenInterface>,
+}
+
 /* ------------------------------------------------------------------ authorization */
 
 fn header(op: u8, account: &Pubkey, signer: &[u8; 33], nonce: u64, expires_at: i64, vault_fee: u64) -> Vec<u8> {
@@ -664,7 +970,15 @@ fn authorize(a: &mut SmartAccount, account_key: &Pubkey, ix_sysvar: &AccountInfo
     require!(now <= auth.expires_at, KlyroError::Expired);
     require!(auth.nonce == a.nonce, KlyroError::BadNonce);
     require!(auth.vault_fee <= MAX_VAULT_FEE, KlyroError::FeeTooHigh);
-    let signer = *a.signers.get(auth.signer_index as usize).ok_or(KlyroError::UnknownSigner)?;
+    // Safety actions skip the fee mode, so a fee setting can never lock the owner out of them.
+    if !matches!(op, OP_CANCEL_RECOVERY | OP_REVOKE_SESSION | OP_SET_FEE_MODE) {
+        match a.fee_mode {
+            FEE_SPONSORED => require!(auth.vault_fee == 0, KlyroError::FeeModeMismatch),
+            FEE_VAULT => require!(auth.vault_fee > 0, KlyroError::FeeModeMismatch),
+            _ => {}
+        }
+    }
+    let signer =*a.signers.get(auth.signer_index as usize).ok_or(KlyroError::UnknownSigner)?;
     let mut msg = header(op, account_key, &signer.pubkey, auth.nonce, auth.expires_at, auth.vault_fee);
     msg.extend_from_slice(payload);
     verify_webauthn(ix_sysvar, &signer.pubkey, Some(&signer.rp_id_hash), &auth.proof, &msg)?;
@@ -882,4 +1196,20 @@ pub enum KlyroError {
     TimelockActive,
     #[msg("Recovery request account mismatch")]
     RecoveryMismatch,
+    #[msg("Fee mode must be 0 (auto), 1 (sponsored) or 2 (vault)")]
+    InvalidFeeMode,
+    #[msg("The vault fee does not match the account's fee mode")]
+    FeeModeMismatch,
+    #[msg("Invalid session: key, expiry (max 30 days), limits or recipient")]
+    InvalidSession,
+    #[msg("The session key has expired")]
+    SessionExpired,
+    #[msg("The session key was voided by recovery")]
+    SessionRevoked,
+    #[msg("Above the session key's limit")]
+    SessionLimit,
+    #[msg("The session is still active")]
+    SessionActive,
+    #[msg("Session account mismatch")]
+    SessionMismatch,
 }

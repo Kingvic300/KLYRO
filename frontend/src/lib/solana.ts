@@ -6,7 +6,7 @@ export const RPC_URL: string = import.meta.env.VITE_SOLANA_RPC ?? 'https://api.d
 
 /** Program ID the Anchor program will be deployed under. Override with VITE_KLYRO_PROGRAM_ID. */
 export const KLYRO_PROGRAM_ID: string =
-  import.meta.env.VITE_KLYRO_PROGRAM_ID ?? '9cYdxP2Qy7uSAd8cxmf5xKNVaV4yc1SDVLjDrTnndVbG'
+  import.meta.env.VITE_KLYRO_PROGRAM_ID ?? 'FS8swgfEkpwJs865QnXCXabXQCrbe44bz8PHUL8wda6b'
 
 export const SYSTEM_PROGRAM_ID = '11111111111111111111111111111111'
 export const SECP256R1_PROGRAM_ID = 'Secp256r1SigVerify1111111111111111111111111'

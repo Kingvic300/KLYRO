@@ -5,10 +5,10 @@ resolution = true
 skip-lint = false
 
 [programs.localnet]
-klyro = "9cYdxP2Qy7uSAd8cxmf5xKNVaV4yc1SDVLjDrTnndVbG"
+klyro = "FS8swgfEkpwJs865QnXCXabXQCrbe44bz8PHUL8wda6b"
 
 [programs.devnet]
-klyro = "9cYdxP2Qy7uSAd8cxmf5xKNVaV4yc1SDVLjDrTnndVbG"
+klyro = "FS8swgfEkpwJs865QnXCXabXQCrbe44bz8PHUL8wda6b"
 
 [provider]
 cluster = "localnet"

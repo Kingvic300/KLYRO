@@ -12,14 +12,14 @@
 
 ## 1. Program on devnet
 
-Program id `9cYdxP2Qy7uSAd8cxmf5xKNVaV4yc1SDVLjDrTnndVbG` (keypair `contracts/target/deploy/klyro-keypair.json`, git-ignored: keep it in a secret store).
+Program id `FS8swgfEkpwJs865QnXCXabXQCrbe44bz8PHUL8wda6b` (keypair `contracts/target/deploy/klyro-keypair.json`, git-ignored: keep it in a secret store).
 
 ```sh
 cd contracts
 cargo build-sbf --manifest-path programs/klyro/Cargo.toml          # DEFAULT build = devnet chain id 2, min timelock 600 s
 solana -u devnet balance <deployer>                                # needs ~3.9 SOL (see below)
 solana program deploy -u devnet -k <deployer.json> --program-id target/deploy/klyro-keypair.json target/deploy/klyro.so
-solana program set-upgrade-authority -u devnet 9cYd…dVbG --new-upgrade-authority <multisig>   # recommended, needs authorization
+solana program set-upgrade-authority -u devnet FS8s…da6b --new-upgrade-authority <multisig>   # recommended, needs authorization
 ```
 
 **Never deploy a `--features localnet` build to devnet:** it uses chain id 3 and a 5-second minimum timelock.
@@ -67,7 +67,7 @@ Health: `GET /health` (features), `GET /v1/health/ready` (503 if DB or Redis is 
 
 ```sh
 VITE_KLYRO_API=https://api.example.com VITE_KLYRO_NETWORK=devnet VITE_SOLANA_RPC=https://<devnet rpc> \
-VITE_KLYRO_PROGRAM_ID=9cYdxP2Qy7uSAd8cxmf5xKNVaV4yc1SDVLjDrTnndVbG npm run build -w frontend
+VITE_KLYRO_PROGRAM_ID=FS8swgfEkpwJs865QnXCXabXQCrbe44bz8PHUL8wda6b npm run build -w frontend
 ```
 
 The passkey relying party is the page's hostname, so `WEBAUTHN_RP_ID` must equal it.

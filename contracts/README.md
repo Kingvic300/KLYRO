@@ -2,7 +2,7 @@
 
 # Klyro contracts
 
-The Klyro Solana program (Anchor 1.2.2), `programs/klyro/src/lib.rs`. Program id `9cYdxP2Qy7uSAd8cxmf5xKNVaV4yc1SDVLjDrTnndVbG` (keypair in `target/deploy/`, not committed). **Tested on a local validator only. Not deployed to devnet or mainnet. Not audited.**
+The Klyro Solana program (Anchor 1.2.2), `programs/klyro/src/lib.rs`. Program id `FS8swgfEkpwJs865QnXCXabXQCrbe44bz8PHUL8wda6b` (keypair in `target/deploy/`, not committed). **Tested on a local validator only. Not deployed to devnet or mainnet. Not audited.**
 
 ## Build and deploy (local)
 
@@ -20,6 +20,9 @@ Build without features for devnet (chain id 2) and with `--features mainnet` for
 | Smart account | `["smart_account", sha256(creating P-256 key, 33 bytes)]` | Up to 5 signers (key, kind, rpIdHash), nonce, policy, daily spend, guardians (up to 7), threshold, timelock and recovery epoch. |
 | Vault | `["vault", smart_account]` | SOL (system account) and, as owner, the token accounts. |
 | Recovery request | `["recovery", smart_account, sha256(new key)]` | New key, approval bitmask, epoch, and when it reached the threshold and becomes executable. |
+| Session | `["session", smart_account, session key]` | An app's Ed25519 key, its SOL and token limits and amounts spent, expiry, optional fixed recipient, the creator's signer kind, the session epoch and who paid rent. |
+
+The smart account also holds a `fee_mode` byte and a `session_epoch`, taken from its reserved bytes, so the account size did not change.
 
 ## How an action is authorized
 
@@ -38,13 +41,18 @@ Each transaction has a `Secp256r1SigVerify` instruction immediately followed by 
 | `initiate_recovery` | Permissionless; the NEW key must sign the request. Opens a request PDA `["recovery", account, sha256(new key)]`. |
 | `approve_recovery` | A guardian's Ed25519 signature (Ed25519 precompile) over the approval text; starts the timelock at threshold. |
 | `cancel_recovery` | Any current signer, passkey-signed. Closes the request. |
-| `execute_recovery` | Permissionless after threshold + timelock: the new key replaces every signer. Policy and guardians are unchanged. |
+| `execute_recovery` | Permissionless after threshold + timelock: the new key replaces every signer and every session key is voided. Policy and guardians are unchanged. |
+| `set_fee_mode` | `0` auto (a sponsor pays, or the vault pays a signed fee when sponsorship runs out), `1` sponsored only (the vault never pays a fee), `2` vault (every action carries a vault fee). |
+| `create_session` | Passkey-signed. Gives an app an Ed25519 key with its own SOL and token limits, an expiry of at most 30 days and, optionally, one allowed recipient. The payer fronts the rent. |
+| `revoke_session` | Any current signer, passkey-signed. Closes the session and refunds rent to whoever paid it. |
+| `close_session` | Permissionless once a session has expired or was voided by recovery. Refunds rent. |
+| `session_transfer_sol`, `session_transfer_token` | Signed by the session key alone (as a transaction signer), no passkey. Within the session's limits **and** the account's per-transfer and daily limits; browser-key caps apply when a browser key created the session. |
 
 `add_signer`, `remove_signer`, `set_policy` and `set_recovery` need a **passkey** signer: browser-key signers are restricted to capped transfers (100 / 200 tokens, 0.5 / 1 SOL per transfer / per day) and cancelling recoveries.
 
-Each instruction can include a user-signed `vault_fee` (≤ 100,000 lamports) that the vault pays to the fee payer.
+Each instruction can include a user-signed `vault_fee` (≤ 100,000 lamports) that the vault pays to the fee payer. The fee mode decides whether it must be zero (sponsored) or above zero (vault); `cancel_recovery`, `revoke_session` and `set_fee_mode` are exempt, so a fee setting can never lock the owner out of them.
 
-Session keys, the sponsorship toggle, staking and rent recovery are **not implemented**. Errors are codes 6000+ (see `KlyroError`).
+Staking and rent recovery (`close_account`, `reclaim_dormant`) are **not implemented**. Errors are codes 6000+ (see `KlyroError`); the session and fee-mode errors are 6039 to 6046.
 
 ## Before mainnet
 

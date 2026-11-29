@@ -16,7 +16,7 @@ const ROOT = join(import.meta.dirname, '..')
 const KEYS = join(ROOT, '.keys')
 const CONTRACTS = join(ROOT, '../contracts')
 export const RPC = process.env.TEST_RPC_URL ?? 'http://127.0.0.1:8929'
-export const PROGRAM_ID = '9cYdxP2Qy7uSAd8cxmf5xKNVaV4yc1SDVLjDrTnndVbG'
+export const PROGRAM_ID = 'FS8swgfEkpwJs865QnXCXabXQCrbe44bz8PHUL8wda6b'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 

@@ -236,5 +236,5 @@ describe('email codes', () => {
 })
 
 describe('program id sanity', () => {
-  it('uses the deployed program', () => expect(inject('programId')).toBe('9cYdxP2Qy7uSAd8cxmf5xKNVaV4yc1SDVLjDrTnndVbG'))
+  it('uses the deployed program', () => expect(inject('programId')).toBe('FS8swgfEkpwJs865QnXCXabXQCrbe44bz8PHUL8wda6b'))
 })
