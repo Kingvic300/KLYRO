@@ -43,28 +43,37 @@ async function fund(conn: Connection, to: PublicKey, sol: number) {
   await conn.confirmTransaction(await conn.requestAirdrop(to, sol * LAMPORTS_PER_SOL), 'confirmed')
 }
 
+const SO = join(CONTRACTS, 'target/deploy/klyro.so')
+const PROGRAM_KEYPAIR = join(CONTRACTS, 'target/deploy/klyro-keypair.json')
+const buildProgram = () => execFileSync('cargo', ['build-sbf', '--manifest-path', join(CONTRACTS, 'programs/klyro/Cargo.toml'), '--features', 'localnet'], { stdio: 'inherit' })
+
 export default async function setup(project: TestProject) {
   const conn = new Connection(RPC, 'confirmed')
+  const deployer = keypair('localnet-deployer.json')
   if (!(await up(conn))) {
+    // A fresh validator gets the program from genesis at PROGRAM_ID, so no program keypair is needed
+    // (CI and fresh clones don't have it). The deployer is its upgrade authority for later redeploys.
+    // Always rebuild: target/deploy/klyro.so may be a devnet build (another chain id).
+    buildProgram()
     // Klyro-only ports and ledger, isolated from other projects on this machine.
     const ledger = join(ROOT, '.localnet/ledger')
     mkdirSync(ledger, { recursive: true })
-    spawn('solana-test-validator', ['--reset', '--quiet', '--ledger', ledger, '--rpc-port', '8929', '--faucet-port', '9929', '--gossip-port', '8935', '--dynamic-port-range', '8940-8970'], { detached: true, stdio: 'ignore' }).unref()
+    spawn('solana-test-validator', ['--reset', '--quiet', '--ledger', ledger, '--rpc-port', '8929', '--faucet-port', '9929', '--gossip-port', '8935', '--dynamic-port-range', '8940-8970', '--upgradeable-program', PROGRAM_ID, SO, deployer.kp.publicKey.toBase58()], { detached: true, stdio: 'ignore' }).unref()
     for (let i = 0; i < 60 && !(await up(conn)); i++) await sleep(1000)
     if (!(await up(conn))) throw new Error('Local validator did not start')
   }
-  const deployer = keypair('localnet-deployer.json')
   const paymaster = keypair('paymaster-devnet.json')
   const mintAuth = keypair('test-mint-authority.json')
   await fund(conn, deployer.kp.publicKey, 50)
   await fund(conn, paymaster.kp.publicKey, 20)
   await fund(conn, mintAuth.kp.publicKey, 10)
 
-  const so = join(CONTRACTS, 'target/deploy/klyro.so')
   const prog = await conn.getAccountInfo(new PublicKey(PROGRAM_ID))
   if (!prog?.executable || process.env.REDEPLOY === '1') {
-    execFileSync('cargo', ['build-sbf', '--manifest-path', join(CONTRACTS, 'programs/klyro/Cargo.toml'), '--features', 'localnet'], { stdio: 'ignore' })
-    execFileSync('solana', ['program', 'deploy', '-u', RPC, '-k', deployer.path, '--program-id', join(CONTRACTS, 'target/deploy/klyro-keypair.json'), so], { stdio: 'ignore' })
+    // A validator that is already running but lacks the program: deploying needs the program keypair.
+    if (!existsSync(PROGRAM_KEYPAIR)) throw new Error(`The Klyro program is not on the running validator and ${PROGRAM_KEYPAIR} is missing. Stop the validator so the tests start one with the program preloaded.`)
+    buildProgram()
+    execFileSync('solana', ['program', 'deploy', '-u', RPC, '-k', deployer.path, '--program-id', PROGRAM_KEYPAIR, SO], { stdio: 'ignore' })
     for (let i = 0; i < 20 && !(await conn.getAccountInfo(new PublicKey(PROGRAM_ID)))?.executable; i++) await sleep(500)
   }
 
