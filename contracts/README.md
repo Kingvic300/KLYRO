@@ -17,8 +17,9 @@ Build without features for devnet (chain id 2) and with `--features mainnet` for
 
 | Account | Seeds | Holds |
 | --- | --- | --- |
-| Smart account | `["smart_account", sha256(creating P-256 key, 33 bytes)]` | Up to 5 signers (key, kind, rpIdHash), nonce, policy, daily spend. Guardian fields are reserved and unused. |
+| Smart account | `["smart_account", sha256(creating P-256 key, 33 bytes)]` | Up to 5 signers (key, kind, rpIdHash), nonce, policy, daily spend, guardians (up to 7), threshold, timelock and recovery epoch. |
 | Vault | `["vault", smart_account]` | SOL (system account) and, as owner, the token accounts. |
+| Recovery request | `["recovery", smart_account, sha256(new key)]` | New key, approval bitmask, epoch, and when it reached the threshold and becomes executable. |
 
 ## How an action is authorized
 

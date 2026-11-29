@@ -149,7 +149,7 @@ Relay errors on submit: `400 signature_mismatch` (assertion does not cover this 
 
 **Vault-fee fallback.** When sponsorship is refused, the client can sign the same action with `vaultFee ≥ vaultFeeLamports`. The program then pays that amount from the vault to the fee payer, and only that amount (the program caps it at 100,000 lamports).
 
-## Frontend integration sequence (required; the frontend does not do this yet)
+## Frontend integration sequence
 
 1. **New account.** `POST /v1/auth/challenge {purpose:"register"}` → `navigator.credentials.create` (unchanged) → `encodeCreateMessage({…, serverNonce: challenge})` → `navigator.credentials.get` with `challenge = sha256(message)` and `allowCredentials=[new id]` → `POST /v1/accounts`. Store the returned session. Two prompts are needed, because WebAuthn creation does not give a usable assertion over our message.
 2. **Sign in, same device.** `POST /v1/auth/challenge {purpose:"session", credentialId}` → get with that challenge → `POST /v1/auth/session`.
