@@ -200,6 +200,26 @@ export async function createPasskey(label: string): Promise<PasskeyRecord> {
   }
 }
 
+/** Discoverable sign-in over a server challenge: the user picks a passkey, we get a full assertion. */
+export async function discoverAssertion(challenge: Uint8Array) {
+  const options: PublicKeyCredentialRequestOptions & { hints?: string[] } = {
+    challenge: new Uint8Array(challenge),
+    rpId: rpId(),
+    userVerification: 'required',
+    hints: ['client-device', 'security-key'],
+    timeout: 120_000,
+  }
+  const cred = (await navigator.credentials.get({ publicKey: options })) as PublicKeyCredential | null
+  if (!cred) throw new Error('Sign-in was cancelled.')
+  const r = cred.response as AuthenticatorAssertionResponse
+  return {
+    credentialId: toB64url(u8(cred.rawId)),
+    authenticatorData: toB64url(u8(r.authenticatorData)),
+    clientDataJSON: toB64url(u8(r.clientDataJSON)),
+    signature: toB64url(u8(r.signature)),
+  }
+}
+
 /** Discoverable sign-in: returns the credential id the user picked. */
 export async function discoverPasskey(): Promise<string> {
   const options: PublicKeyCredentialRequestOptions & { hints?: string[] } = {
@@ -342,7 +362,11 @@ async function signWithBrowserKey(rec: PasskeyRecord, challenge: Uint8Array, pin
 
 /** Sign `message`. The challenge is sha256(message). Browser keys need the PIN. */
 export async function signWithPasskey(rec: PasskeyRecord, message: Uint8Array, pin?: string): Promise<Assertion> {
-  const challenge = sha256(message)
+  return signChallenge(rec, sha256(message), pin)
+}
+
+/** Sign a raw challenge (a server sign-in challenge). Browser keys need the PIN. */
+export async function signChallenge(rec: PasskeyRecord, challenge: Uint8Array, pin?: string): Promise<Assertion> {
   if (rec.kind === 'browser') return signWithBrowserKey(rec, challenge, pin ?? '')
 
   const options: PublicKeyCredentialRequestOptions & { hints?: string[] } = {

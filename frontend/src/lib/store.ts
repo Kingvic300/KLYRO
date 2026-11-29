@@ -47,6 +47,8 @@ export interface Activity {
   ref?: string
   /** USDC value at signing time, for daily-limit accounting. */
   usd?: number
+  /** Solana transaction signature once relayed. */
+  signature?: string
 }
 
 export interface Contact {
@@ -161,6 +163,7 @@ export function log(a: Omit<Activity, 'id' | 'at'>) {
 }
 
 export function signOut() {
+  import('./backend').then((b) => b.signOutServer()).catch(() => {})
   try {
     sessionStorage.removeItem(SESSION_FLAG)
   } catch {

@@ -347,7 +347,11 @@ async function signWithBrowserKey(rec: PasskeyRecord, challenge: Uint8Array, pin
 
 /** Sign `message`. The challenge is sha256(message). Browser keys need the PIN. */
 export async function signWithPasskey(rec: PasskeyRecord, message: Uint8Array, pin?: string): Promise<Assertion> {
-  const challenge = sha256(message)
+  return signChallenge(rec, sha256(message), pin)
+}
+
+/** Sign a raw challenge (e.g. a server sign-in challenge). Browser keys need the PIN. */
+export async function signChallenge(rec: PasskeyRecord, challenge: Uint8Array, pin?: string): Promise<Assertion> {
   if (rec.kind === 'browser') return signWithBrowserKey(rec, challenge, pin ?? '')
 
   const options: PublicKeyCredentialRequestOptions & { hints?: string[] } = {

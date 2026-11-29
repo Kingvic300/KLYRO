@@ -6,8 +6,9 @@
     "moduleResolution": "bundler",
     "types": ["node"],
     "strict": true,
+    "noUnusedLocals": true,
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["*.ts"]
+  "include": ["*.ts", "src/**/*.ts", "test/**/*.ts", "scripts/**/*.ts"]
 }

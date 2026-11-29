@@ -1,3 +1,4 @@
+import type { Action } from './protocol.js'
 import { enc, short } from './bytes.js'
 import { LAMPORTS_PER_SOL, PROGRAMS, associatedTokenAddress, isAddress } from './chain.js'
 import type { Account, Policy, WalletState } from './types.js'
@@ -36,6 +37,8 @@ export class PreparedTx {
     readonly usd?: number,
     /** Updates the wallet's local state once approved. */
     readonly onApproved?: (s: WalletState) => WalletState,
+    /** The KLYRO_V1 action the program executes, when one exists. */
+    readonly action?: Action,
   ) {}
   get blocked() {
     return this.risks.some((r) => r.level === 'block')
@@ -151,7 +154,9 @@ export function transfer(c: Ctx, p: { to: string; amount: number; asset?: 'USDC'
     ...s,
     knownRecipients: s.knownRecipients.includes(to) ? s.knownRecipients : [...s.knownRecipients, to],
     spent: [...s.spent.filter((x) => Date.now() - x.at < 86_400_000), { at: Date.now(), usd: usd ?? 0 }],
-  }))
+  }), !isAddress(to) || !(p.amount > 0) ? undefined : asset === 'USDC'
+    ? { type: 'transfer_token', tokenProgram: PROGRAMS.token, mint: c.usdcMint, recipient: to, amount: BigInt(Math.round(p.amount * 10 ** c.usdcDecimals)), decimals: c.usdcDecimals }
+    : { type: 'transfer_sol', recipient: to, lamports: BigInt(Math.round(p.amount * LAMPORTS_PER_SOL)) })
 }
 
 export function addGuardian(c: Ctx, p: { address: string; label?: string }) {

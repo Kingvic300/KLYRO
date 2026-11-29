@@ -11,11 +11,60 @@ import { readBackup, encodeRequest, type Backup } from '../../lib/backup'
 import { isBase58Address } from '../../lib/bytes'
 import { createBrowserKey, createPasskey, discoverPasskey, explainPasskeyError, unlockBrowserKey, MIN_PIN } from '../../lib/passkey'
 import { markUnlocked, setState } from '../../lib/store'
+import { approveWithWallet, getRecovery, me, openRecovery, relayReady, serverSignIn, type RecoveryView } from '../../lib/backend'
+import type { PasskeyRecord } from '../../lib/passkey'
 
 type Tab = 'file' | 'guardians'
 
+/** A guardian opens the link from the person recovering, reviews the request and approves with their own Solana wallet. */
+function GuardianApprove({ id }: { id: string }) {
+  const [view, setView] = useState<RecoveryView | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    getRecovery(id).then(setView).catch((e) => toast.error('Request not found', (e as Error).message))
+  }, [id])
+  if (!view) return <p className="text-sm text-dim">Loading the recovery request…</p>
+  return (
+    <div className="space-y-3">
+      <p className="text-sm">
+        Account <span className="font-mono">{view.account.slice(0, 8)}…</span> wants to move to a new {view.newSigner.kind === 'browser' ? 'browser key' : 'passkey'}. {view.approvals}/{view.threshold} guardians approved · {view.status}.
+      </p>
+      <p className="rounded-xl bg-warn/10 p-3 text-sm text-warn">Only approve if the owner asked you directly, outside this page. Approving lets the new key take over after the timelock unless the owner cancels.</p>
+      {view.approvalMessage && <pre className="overflow-x-auto rounded-xl bg-raise p-3 font-mono text-[11px] text-dim">{view.approvalMessage.text}</pre>}
+      <Button
+        variant="primary"
+        className="h-12 w-full"
+        disabled={busy || view.status !== 'pending' || !view.approvalMessage}
+        onClick={async () => {
+          setBusy(true)
+          try {
+            setView(await approveWithWallet(id, view))
+            toast.success('Approved', 'Your approval was recorded on-chain.')
+          } catch (e) {
+            toast.error('Not approved', (e as Error).message)
+          } finally {
+            setBusy(false)
+          }
+        }}
+      >
+        {busy ? <Loader2 className="size-4 animate-spin" /> : <Users className="size-4" />} Approve with my Solana wallet
+      </Button>
+    </div>
+  )
+}
+
 export default function Recover() {
+  const requestId = /request=([0-9a-f-]{36})/.exec(location.hash)?.[1]
   const [tab, setTab] = useState<Tab>('file')
+  if (requestId)
+    return (
+      <div className="flex min-h-dvh items-center justify-center px-5">
+        <div className="card w-full max-w-xl p-6">
+          <h1 className="mb-4 font-display text-2xl font-semibold">Approve a recovery</h1>
+          <GuardianApprove id={requestId} />
+        </div>
+      </div>
+    )
   return (
     <div className="flex min-h-dvh flex-col">
       <header className="flex h-16 items-center justify-between px-5 sm:px-8 2xl:px-16">
@@ -138,10 +187,21 @@ function FromGuardians() {
     if (code) QRCode.toString(code, { type: 'svg', margin: 0, color: { dark: '#111114', light: '#0000' } }).then(setQr)
   }, [code])
 
+  const [live, setLive] = useState<{ view: RecoveryView; rec: PasskeyRecord } | null>(null)
+  const navigate = useNavigate()
+
   async function start() {
     setBusy(true)
     try {
       const rec = method === 'pin' ? await createBrowserKey('Recovered wallet', pin) : await createPasskey('Recovered wallet')
+      if (await relayReady()) {
+        // Real request on-chain: the new key signs it (proof of possession); guardians approve; a timelock runs.
+        const view = await openRecovery(address.trim(), rec, method === 'pin' ? pin : undefined)
+        localStorage.setItem('klyro.pendingRecovery', JSON.stringify({ address: address.trim(), signer: rec, id: view.id }))
+        setLive({ view, rec })
+        toast.success('Recovery requested', 'Share the guardian link. The owner has been alerted and can cancel.')
+        return
+      }
       setCode(encodeRequest({ v: 1, account: address.trim(), newPublicKey: rec.publicKey, kind: rec.kind ?? 'webauthn', createdAt: Date.now() }))
       localStorage.setItem('klyro.pendingRecovery', JSON.stringify({ address: address.trim(), signer: rec }))
       toast.success('New key ready', 'Send the recovery code to your guardians.')
@@ -151,6 +211,54 @@ function FromGuardians() {
     } finally {
       setBusy(false)
     }
+  }
+
+  useEffect(() => {
+    if (!live || live.view.status === 'executed') return
+    const t = setInterval(async () => {
+      const v = await getRecovery(live.view.id).catch(() => null)
+      if (v) setLive((l) => (l ? { ...l, view: v } : l))
+    }, 4000)
+    return () => clearInterval(t)
+  }, [live])
+
+  async function finish() {
+    if (!live) return
+    setBusy(true)
+    try {
+      await serverSignIn(live.rec, method === 'pin' ? pin : undefined)
+      const m = await me()
+      const acct = { passkey: live.rec, address: m.address, bump: 0, vault: m.vault }
+      setState((s) => ({ ...s, account: acct, registry: { ...s.registry, [live.rec.credentialId]: acct } }))
+      localStorage.removeItem('klyro.pendingRecovery')
+      markUnlocked()
+      navigate('/app')
+    } catch (e) {
+      toast.error('Sign-in failed', (e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (live) {
+    const v = live.view
+    const link = `${location.origin}/recover#request=${v.id}`
+    return (
+      <div className="space-y-4">
+        <p className="text-sm">
+          Request <span className="font-mono">{v.id.slice(0, 8)}</span> · <span className="font-semibold" data-testid="recovery-status">{v.status}</span> · {v.approvals}/{v.threshold} guardian approvals
+        </p>
+        <p className="text-sm text-dim">{v.executableAt ? `Timelock ends ${new Date(v.executableAt).toLocaleString()}. The account owner can still cancel until then.` : 'Send this link to your guardians. Each approves with their own Solana wallet.'}</p>
+        <CopyText value={link} display={link.length > 48 ? `${link.slice(0, 48)}…` : link} className="w-full justify-center" />
+        {v.status === 'executed' ? (
+          <Button variant="primary" className="h-12 w-full" disabled={busy} onClick={finish}>
+            {busy ? <Loader2 className="size-4 animate-spin" /> : <KeyRound className="size-4" />} Recovered: sign in with the new key
+          </Button>
+        ) : v.status === 'cancelled' || v.status === 'stale' ? (
+          <p className="rounded-xl bg-bad/10 p-3 text-sm text-bad">This request was {v.status === 'stale' ? 'replaced or voided' : 'cancelled by the owner'}.</p>
+        ) : null}
+      </div>
+    )
   }
 
   if (code)
@@ -168,7 +276,7 @@ function FromGuardians() {
           <div className="size-48 [&_svg]:size-full" dangerouslySetInnerHTML={{ __html: qr }} />
         </motion.div>
         <CopyText value={code} display={`${code.slice(0, 24)}…`} className="w-full justify-center" />
-        <p className="rounded-xl bg-raise p-3 text-sm text-dim">The Klyro program isn’t on devnet yet, so guardians can’t approve this on-chain today. Keep this tab’s data: the new key is saved in this browser.</p>
+        <p className="rounded-xl bg-raise p-3 text-sm text-dim">No Klyro server is reachable, so this request was not sent on-chain. The new key is saved in this browser.</p>
       </div>
     )
 

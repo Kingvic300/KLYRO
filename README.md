@@ -8,34 +8,61 @@
 
 ---
 
-People sign in with Face ID, a fingerprint, a security key, or a PIN-locked browser key. Every money action shows a readable review and needs the passkey or PIN again. Guardians can recover a lost account, apps get limited session keys, and a paymaster can sponsor fees. Nigerian users can buy and cash out USDC in naira.
+People sign in with Face ID, a fingerprint, a security key or a PIN-locked browser key. Every money action shows a readable review and is signed again with the passkey or PIN. The Klyro program on Solana checks that signature itself, so the server can relay and pay fees but cannot change what was signed. Guardians can recover a lost account after a timelock.
 
-> **Status: devnet preview.** The Klyro on-chain program is not written or deployed yet. Balances, the devnet airdrop and passkey signing are real. Approvals are fully verified and signed, but they are not executed on-chain. Do not send real mainnet funds to a Klyro vault address: no deployed program can move them out yet.
+> **Status: works end to end on a local Solana validator; not deployed.** Passkey accounts, sponsored (gasless) payments, guardian recovery, the email guardian, the assistant, the SDK and the web app are tested against `solana-test-validator`, including a browser test with a virtual passkey. Devnet deployment is prepared but not done. Naira rails are disabled. Not audited: do not send real mainnet funds to a Klyro vault address. See [`docs/IMPLEMENTATION_STATUS.md`](docs/IMPLEMENTATION_STATUS.md) and [`docs/SECURITY_REVIEW.md`](docs/SECURITY_REVIEW.md).
+
+## How it fits together
+
+```
+browser (frontend/)  --passkey-signed KLYRO_V1 action-->  backend/  --transaction-->  Solana: Klyro program (contracts/)
+        \________________ @klyro/sdk (sdk/) is shared by all three ________________/
+```
+
+1. The browser builds a `KLYRO_V1` message (account, recipient, amount, nonce, expiry, network) and signs it with the passkey.
+2. The backend checks it, simulates it, adds the secp256r1 verification instruction, pays the fee from the paymaster and sends it.
+3. The program rebuilds the message from the transaction and accepts it only if the passkey signed exactly that.
 
 ## Repository layout
 
 | Folder | What it is |
 | --- | --- |
 | [`frontend/`](frontend/README.md) | The web app (React 19, Vite, Tailwind 4): landing page, developer docs and the wallet under `/app`. |
-| [`backend/`](backend/README.md) | The Klyro server (Hono). It holds every secret the browser must never see: the Groq, Linq and email provider keys. |
-| [`contracts/`](contracts/README.md) | The Klyro Solana program (Anchor). Not written yet; the README is the spec the app and SDK already build against. |
-| [`sdk/`](sdk/README.md) | `@klyro/sdk`, shared by the frontend and backend: passkey accounts, transaction preparation with risk checks, and server-side approval verification. |
-| `docs/` | `Klyro-backend-PRD.pdf`, the backend product requirements. |
+| [`backend/`](backend/README.md) | The Klyro server (Hono, Postgres, Redis): sessions, account registry, relayer, paymaster, recovery, email, assistant, app keys. Holds every secret the browser must never see. |
+| [`contracts/`](contracts/README.md) | The Klyro Solana program (Anchor 1.2): passkey smart accounts verified with the secp256r1 precompile, spending limits and guardian recovery. |
+| [`sdk/`](sdk/README.md) | `@klyro/sdk`: the `KLYRO_V1` protocol, instruction builders, passkey helpers and `KlyroClient` for the backend API. |
+| [`docs/`](docs/) | Design and evidence, listed below. |
 
 The root is an npm workspace (`sdk`, `frontend`, `backend`), so one `npm install` sets up everything.
 
 ## Quick start
 
-Requirements: Node.js 20 or newer.
+Requirements: Node.js 22+, Postgres 16, Redis 7+, the Solana CLI (Agave 3.x) and Anchor 1.2 / `cargo build-sbf`.
 
 ```sh
 npm install
-cp backend/.env.example backend/.env   # set MOCK=1 to try every flow without real money
-npm run server                          # backend on http://127.0.0.1:8787
-npm run dev                             # frontend on http://localhost:5180
+cp backend/.env.example backend/.env
+createdb klyro_dev && createdb klyro_test
+npm run localnet -w backend    # local validator + program + funded dev paymaster
+npm run migrate -w backend
+npm run server                 # backend on http://127.0.0.1:8787
+npm run dev                    # frontend on http://localhost:5180
 ```
 
 The frontend proxies `/api` to the backend. It also runs without the backend; features that need it show a notice and stay off.
+
+The local stack uses its own ports so it can run beside other projects: validator RPC 8929 (websocket 8930, faucet 9929, gossip 8935), Redis 6391, API 8787, web 5180. The ledger lives in `backend/.localnet/`, and development keys in `backend/.keys/` (git-ignored).
+
+## Tests and demo
+
+```sh
+npm test -w backend            # 110 tests: program, auth, relayer, paymaster, recovery, email, assistant, SDK client, naira fixtures, KMS adapter
+npm test                       # SDK unit tests
+npm run demo -w backend        # walkthrough A–K over the real API → docs/evidence/final-demo.json
+npm run e2e -w frontend        # the real UI in Chromium with a virtual passkey → docs/evidence/browser-e2e.json
+```
+
+Backend tests need Postgres and Redis running; they start the local validator and deploy the program if needed. What each demo step shows is in [`docs/HACKATHON_DEMO.md`](docs/HACKATHON_DEMO.md), and the latest results in [`docs/TEST_RESULTS.md`](docs/TEST_RESULTS.md).
 
 ## Scripts (run from the root)
 
@@ -51,12 +78,32 @@ Run a script in one package with `-w`, for example `npm run preview -w frontend`
 
 ## Features
 
-- **Accounts:** passkey or PIN-locked browser key, backup and restore, guardian recovery with a timelock.
-- **Money:** send, receive, tokens, activity, contacts, `.sol` names, and Jupiter swap quotes.
-- **Naira (through Linq):** buy USDC by bank transfer, cash out to any Nigerian bank, pay airtime, data, electricity and cable bills.
-- **Controls:** daily and per-transfer limits, session keys, fee sponsorship.
-- **Security:** locks when the browser closes, when the sign-in expires and after idle time. Wrong PINs start a lockout that doubles each time.
-- **Assistant:** optional chat helper that prepares transactions for review.
+| Feature | State |
+| --- | --- |
+| Passkey or PIN-locked browser-key accounts, no seed phrase | Working. Browser keys are capped and cannot change signers, limits or guardians. |
+| Sign in on a new device with a synced passkey | Working (tested with a copied virtual credential, not real cross-device sync). |
+| Send SOL and USDC with no SOL for fees (sponsored) | Working; falls back to a signed fee from the vault when the sponsor budget runs out. |
+| Daily and per-transfer limits | Working, enforced by the program. |
+| Guardian recovery with a timelock, owner cancellation and email alerts | Working on-chain; the email guardian's key is held by the server (AWS KMS in production). |
+| Activity, contacts sync, `.sol` names, Jupiter prices | Working. |
+| Assistant (Groq) | Working with a session; it only proposes actions, the user still signs. |
+| SDK and app keys for other apps | Working, with per-app sponsor caps. |
+| Naira buy, cash out and bills (Linq) | **Disabled.** The infrastructure is built, but Linq's API and Solana USDC support could not be verified. A simulated mode is available for UI work. |
+| Session keys, staking, fee-sponsorship toggle | **Not in the program yet.** The app labels these as signed locally, not executed. |
+
+## Docs
+
+| File | What |
+| --- | --- |
+| [`API_CONTRACT.md`](docs/API_CONTRACT.md) | Every `/v1` route, error codes and the `KLYRO_V1` signed-message format. The live OpenAPI is at `GET /v1/openapi.json`. |
+| [`ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Components, data flow and storage. |
+| [`SECURITY_REVIEW.md`](docs/SECURITY_REVIEW.md) | Findings, fixes and remaining trust assumptions. |
+| [`DECISIONS.md`](docs/DECISIONS.md) | Design decisions and why. |
+| [`DEPLOYMENT.md`](docs/DEPLOYMENT.md) | Devnet deployment, AWS KMS setup and secret rotation. |
+| [`FRONTEND_INTEGRATION.md`](docs/FRONTEND_INTEGRATION.md) | How the app talks to the backend and program. |
+| [`TEST_RESULTS.md`](docs/TEST_RESULTS.md), [`HACKATHON_DEMO.md`](docs/HACKATHON_DEMO.md) | Test counts, environments and demo evidence. |
+| [`IMPLEMENTATION_STATUS.md`](docs/IMPLEMENTATION_STATUS.md) | What is done, what is not, and why. |
+| `Klyro-backend-PRD.pdf` | The original backend requirements. |
 
 ## Logo
 

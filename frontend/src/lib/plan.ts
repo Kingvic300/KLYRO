@@ -14,7 +14,9 @@ import {
   fmtUsd,
   type SessionKeypair,
 } from './solana'
-import { short } from './bytes'
+import { short, fromB64, fromB64url, sha256 } from './bytes'
+import type { Action } from '@klyro/sdk/protocol'
+import type { Me } from './backend'
 
 /** Limits the program applies to software (browser-key) signers until a hardware passkey is added. */
 export const BROWSER_CAP = { perTx: 100, daily: 200 } // USDC
@@ -43,6 +45,14 @@ export interface Plan {
   risks: Risk[]
   apply: () => void
   logKind: Parameters<typeof log>[0]['kind']
+  /**
+   * The KLYRO_V1 action the program executes, built from the account's on-chain state. Plans
+   * without one (sessions, staking, fee toggle) have no program instruction yet: they are only
+   * signed locally and are labelled as not executed.
+   */
+  action?: (me: Me) => Action
+  /** add_signer: the new passkey's credential id, so the server can map it on new devices. */
+  newCredentialId?: string
 }
 
 /** Bytes the passkey signs. The on-chain program rebuilds and hashes the same structure. */
@@ -180,6 +190,10 @@ export function transferPlan(to: string, amount: number, asset: Asset, h: Holdin
     risks,
     logKind: 'transfer',
     instructions: [b.pre, inner],
+    action: () =>
+      asset === 'USDC'
+        ? { type: 'transfer_token', tokenProgram: TOKEN_PROGRAM_ID, mint: USDC_MINT, recipient: to, amount: BigInt(Math.round(amount * 10 ** USDC_DECIMALS)), decimals: USDC_DECIMALS }
+        : { type: 'transfer_sol', recipient: to, lamports: BigInt(Math.round(amount * LAMPORTS_PER_SOL)) },
     apply: () => log({ kind: 'transfer', title: `Sent ${shown}`, detail: `to ${who}`, status: 'signed', ref: to, usd: usd ?? undefined }),
   }
 }
@@ -201,6 +215,7 @@ export function addGuardianPlan(label: string, address: string): Plan {
     risks,
     logKind: 'guardian',
     instructions: [b.pre, executeIx(a, 'add_guardian', [{ label: 'guardian', key: address }], { label })],
+    action: (me) => recoveryAction(me, [...me.recovery.guardians, address], s.threshold, s.timelockHours),
     apply: () => {
       setState((st) => ({ ...st, guardians: [...st.guardians, { id: uid(), label, address, addedAt: Date.now() }] }))
       log({ kind: 'guardian', title: `Added guardian ${label}`, detail: short(address, 6), status: 'signed' })
@@ -224,6 +239,7 @@ export function removeGuardianPlan(id: string): Plan {
     risks,
     logKind: 'guardian',
     instructions: [b.pre, executeIx(a, 'remove_guardian', [{ label: 'guardian', key: g.address }])],
+    action: (me) => recoveryAction(me, me.recovery.guardians.filter((x) => x !== g.address), s.threshold, s.timelockHours),
     apply: () => {
       setState((st) => {
         const guardians = st.guardians.filter((x) => x.id !== id)
@@ -250,6 +266,7 @@ export function recoveryConfigPlan(threshold: number, timelockHours: number): Pl
     risks,
     logKind: 'recovery',
     instructions: [b.pre, executeIx(a, 'set_recovery_config', [], { threshold, timelock_secs: timelockHours * 3600 })],
+    action: (me) => recoveryAction(me, me.recovery.guardians, threshold, timelockHours),
     apply: () => {
       setState((st) => ({ ...st, threshold, timelockHours }))
       log({ kind: 'recovery', title: 'Recovery rules updated', detail: `${threshold}-of-${s.guardians.length}, ${timelockHours}h`, status: 'signed' })
@@ -338,6 +355,11 @@ export function policyPlan(next: State['policy']): Plan {
         allow_unknown_recipients: next.allowUnknownRecipients,
       }),
     ],
+    // SOL limits and the token mint stay as they are on-chain; only the USDC limits change.
+    action: (me) => ({
+      type: 'set_policy',
+      policy: { solPerTx: BigInt(me.policy.solPerTx), solDaily: BigInt(me.policy.solDaily), tokenMint: me.policy.tokenMint, tokenPerTx: BigInt(Math.round(next.perTxLimit * 10 ** USDC_DECIMALS)), tokenDaily: BigInt(Math.round(next.dailyLimit * 10 ** USDC_DECIMALS)) },
+    }),
     apply: () => {
       setState((st) => ({ ...st, policy: next }))
       log({ kind: 'policy', title: 'Spending policy updated', detail: `${next.perTxLimit}/${next.dailyLimit} USDC`, status: 'signed' })
@@ -364,7 +386,7 @@ export function sponsorPlan(enabled: boolean): Plan {
   }
 }
 
-export function addSignerPlan(label: string, publicKey: string, kind: 'webauthn' | 'browser'): Plan {
+export function addSignerPlan(label: string, publicKey: string, kind: 'webauthn' | 'browser', credentialId?: string): Plan {
   const s = getState()
   const a = s.account!
   const b = base(s, a)
@@ -376,6 +398,8 @@ export function addSignerPlan(label: string, publicKey: string, kind: 'webauthn'
     risks: [{ level: 'info', text: 'Either signer can approve transactions. Remove the old one if a device is lost.' }],
     logKind: 'guardian',
     instructions: [b.pre, executeIx(a, 'add_signer', [], { pubkey: short(publicKey, 8), kind })],
+    action: () => ({ type: 'add_signer', publicKey: fromB64(publicKey), kind, rpIdHash: sha256(enc.encode(location.hostname)) }),
+    newCredentialId: credentialId,
     apply: () => log({ kind: 'guardian', title: `Signer added: ${label}`, status: 'signed' }),
   }
 }
@@ -392,6 +416,7 @@ export function emailGuardianPlan(email: string, guardian: string): Plan {
     risks: [{ level: 'info', text: 'Klyro’s server key approves a recovery only after a code sent to this email, then the timelock runs.' }],
     logKind: 'guardian',
     instructions: [b.pre, executeIx(a, 'add_guardian', [{ label: 'guardian', key: guardian }], { label: 'Email', email })],
+    action: (me) => recoveryAction(me, [...me.recovery.guardians.filter((x) => x !== guardian), guardian], Math.max(1, s.threshold), s.timelockHours),
     apply: () => {
       setState((st) => ({
         ...st,
@@ -431,3 +456,27 @@ export function stakePlan(votePubkey: string, amountSol: number, balanceLamports
 
 export const blocked = (p: Plan) => p.risks.some((r) => r.level === 'block')
 export { knownPrograms }
+
+/** set_recovery with a full guardian set; threshold clamped to the set, timelock in hours. */
+function recoveryAction(_me: Me, guardians: string[], threshold: number, timelockHours: number): Action {
+  const t = guardians.length ? Math.min(Math.max(1, threshold), guardians.length) : 0
+  return { type: 'set_recovery', guardians, threshold: t, timelockSecs: Math.round(timelockHours * 3600) }
+}
+
+/** Owner cancels a pending guardian recovery (passkey-signed cancel_recovery). */
+export function cancelRecoveryPlan(r: { id: string; newSigner: { publicKey: string }; epoch: number; approvals: number; threshold: number }): Plan {
+  const s = getState()
+  const a = s.account!
+  const b = base(s, a)
+  return {
+    id: b.id,
+    title: 'Cancel recovery',
+    summary: `Request ${r.id.slice(0, 8)} · ${r.approvals}/${r.threshold} approvals`,
+    feePayer: b.feePayer,
+    risks: [{ level: 'info', text: 'Stops this recovery. Your current passkeys keep control of the account.' }],
+    logKind: 'recovery',
+    instructions: [b.pre, executeIx(a, 'cancel_recovery', [], { request: r.id.slice(0, 8), epoch: r.epoch })],
+    action: () => ({ type: 'cancel_recovery', newPublicKey: fromB64url(r.newSigner.publicKey), epoch: r.epoch }),
+    apply: () => log({ kind: 'recovery', title: 'Recovery cancelled by owner', detail: r.id.slice(0, 8), status: 'signed' }),
+  }
+}

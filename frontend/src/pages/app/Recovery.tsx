@@ -1,10 +1,48 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { BellRing, Clock, Plus, Trash2, Users } from 'lucide-react'
 import { approve } from '../../components/Approval'
 import { Button, CopyText, Empty, Field, PageHead, Panel, Segmented, ago, cx, until } from '../../components/ui'
 import { isBase58Address, short } from '../../lib/bytes'
 import { useNow } from '../../lib/hooks'
-import { addGuardianPlan, recoveryConfigPlan, removeGuardianPlan } from '../../lib/plan'
+import { addGuardianPlan, cancelRecoveryPlan, recoveryConfigPlan, removeGuardianPlan } from '../../lib/plan'
+import { client, myRecoveries, type RecoveryView } from '../../lib/backend'
+
+/** Real recovery requests on this account (from the server and the chain), with owner cancellation. */
+function LiveRecoveries() {
+  const [list, setList] = useState<RecoveryView[] | null>(null)
+  const load = () => myRecoveries().then((r) => setList(r.requests)).catch(() => setList([]))
+  useEffect(() => {
+    load()
+  }, [])
+  const open = (list ?? []).filter((r) => r.status === 'pending' || r.status === 'executing')
+  return (
+    <Panel label="Recovery requests">
+      <div className="p-5">
+        {list === null ? (
+          <p className="text-sm text-dim">Loading…</p>
+        ) : open.length === 0 ? (
+          <p className="text-sm text-dim">No recovery is in progress. If one starts, you get an email and it shows here so you can cancel it.</p>
+        ) : (
+          <ul className="space-y-4">
+            {open.map((r) => (
+              <li key={r.id} className="rounded-xl border border-line p-3">
+                <p className="flex items-center gap-2 text-sm text-warn">
+                  <BellRing className="size-4" /> Recovery {r.id.slice(0, 8)} · {r.approvals}/{r.threshold} approvals
+                </p>
+                <p className="mt-1 flex items-center gap-2 font-mono text-xs text-dim">
+                  <Clock className="size-3.5" /> {r.executableAt ? `executable after ${new Date(r.executableAt).toLocaleString()}` : 'waiting for guardian approvals'}
+                </p>
+                <Button variant="danger" className="mt-3 w-full" onClick={async () => (await approve(cancelRecoveryPlan(r))) && load()}>
+                  Cancel with passkey
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Panel>
+  )
+}
 import { log, setState, useStore } from '../../lib/store'
 
 export default function Recovery() {
@@ -129,7 +167,8 @@ export default function Recovery() {
             </div>
           </Panel>
 
-          <Panel label="Recovery drill">
+          {client?.session && <LiveRecoveries />}
+          {!client?.session && <Panel label="Recovery drill">
             {!recovery ? (
               <div className="p-5">
                 <p className="text-sm text-dim">See what happens when guardians start a recovery. Runs locally, nothing is signed.</p>
@@ -171,7 +210,7 @@ export default function Recovery() {
                 </Button>
               </div>
             )}
-          </Panel>
+          </Panel>}
         </div>
       </div>
     </>

@@ -5,6 +5,9 @@ import { Dot, Empty, PageHead, Panel, Segmented, ago } from '../../components/ui
 import { short } from '../../lib/bytes'
 import { explorer, getSignatures, type SigInfo } from '../../lib/solana'
 import { useStore } from '../../lib/store'
+import { activity as serverActivity, client, type ServerActivity } from '../../lib/backend'
+
+const KIND: Record<string, string> = { account_created: 'Smart account created', transfer_sol: 'Sent SOL', transfer_token: 'Sent tokens', sol_received: 'Received SOL', token_received: 'Received tokens', signer_added: 'Signer added', signer_removed: 'Signer removed', policy_changed: 'Limits changed', guardians_changed: 'Guardians changed', recovery_started: 'Recovery started', recovery_approved: 'Recovery approved', recovery_executed: 'Recovery completed', recovery_cancelled: 'Recovery cancelled' }
 
 type Filter = 'all' | 'signed' | 'chain'
 
@@ -14,14 +17,19 @@ export default function Activity() {
   const [sigs, setSigs] = useState<SigInfo[]>([])
   const [filter, setFilter] = useState<Filter>('all')
 
+  const [server, setServer] = useState<ServerActivity[] | null>(null)
   useEffect(() => {
     getSignatures(account.vault, 25).then(setSigs).catch(() => setSigs([]))
+    // The indexer's feed (relayed and incoming, deduplicated) when signed in to the server.
+    if (client?.session) serverActivity().then((r) => setServer(r.items)).catch(() => setServer(null))
   }, [account.vault])
 
   const rows = [
-    ...(filter !== 'chain' ? activity.map((a) => ({ id: a.id, at: a.at, title: a.title, sub: a.detail ?? '', status: a.status, href: a.ref && a.kind === 'airdrop' ? explorer('tx', a.ref) : undefined })) : []),
+    ...(filter !== 'chain' ? activity.filter((a) => !(server && a.signature && server.some((x) => x.signature === a.signature))).map((a) => ({ id: a.id, at: a.at, title: a.title, sub: a.detail ?? '', status: a.status, href: a.ref && a.kind === 'airdrop' ? explorer('tx', a.ref) : undefined })) : []),
     ...(filter !== 'signed'
-      ? sigs.map((s) => ({ id: s.signature, at: (s.blockTime ?? 0) * 1000, title: s.err ? 'Failed transaction' : 'On-chain transaction', sub: short(s.signature, 10), status: s.err ? 'failed' : 'confirmed', href: explorer('tx', s.signature) }))
+      ? server
+        ? server.map((s) => ({ id: s.id + s.signature, at: s.at ? Date.parse(s.at) : 0, title: KIND[s.kind] ?? s.kind, sub: short(s.signature, 10), status: s.status, href: explorer('tx', s.signature) }))
+        : sigs.map((s) => ({ id: s.signature, at: (s.blockTime ?? 0) * 1000, title: s.err ? 'Failed transaction' : 'On-chain transaction', sub: short(s.signature, 10), status: s.err ? 'failed' : 'confirmed', href: explorer('tx', s.signature) }))
       : []),
   ].sort((a, b) => b.at - a.at)
 

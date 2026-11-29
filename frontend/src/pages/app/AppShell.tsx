@@ -315,6 +315,12 @@ function AccountMenu() {
 }
 
 export default function AppShell() {
+  useEffect(() => {
+    import('../../lib/backend').then((b) => b.getProtocol()).catch(() => {})
+    // Signed actions kept while the server was unreachable are retried (same idempotency key) until they expire.
+    const t = setInterval(() => import('../../lib/backend').then((b) => b.flushQueue()).catch(() => {}), 15_000)
+    return () => clearInterval(t)
+  }, [])
   const account = useStore((s) => s.account)
   const locked = useStore((s) => s.locked)
   const autoLock = useStore((s) => s.autoLockMinutes)

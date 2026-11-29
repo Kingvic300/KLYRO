@@ -7,6 +7,16 @@ import { explainPasskeyError, signCountOf, signWithPasskey, verifyAssertion, typ
 import { toast } from './Toast'
 import { PinField } from './PinField'
 import { getState, setState, uid } from '../lib/store'
+import { KlyroApiError } from '@klyro/sdk'
+import { ensureSession, me, relayReady, signAction, submit, waitFor, type Job } from '../lib/backend'
+
+function bumpCount(count: number) {
+  setState((s) => (s.account ? { ...s, account: { ...s.account, passkey: { ...s.account.passkey, signCount: count } } } : s))
+}
+/** Updates the activity entry the plan just logged. */
+function markLatest(p: { status: 'confirmed' | 'queued'; signature?: string }) {
+  setState((s) => (s.activity.length ? { ...s, activity: [{ ...s.activity[0], ...p }, ...s.activity.slice(1)] } : s))
+}
 import { short, toB58 } from '../lib/bytes'
 import { Core } from './Core'
 import { Button, cx } from './ui'
@@ -49,6 +59,7 @@ function Sheet({ plan }: { plan: Plan }) {
   const [shown, setShown] = useState(0)
   const [error, setError] = useState('')
   const [sig, setSig] = useState('')
+  const [relay, setRelay] = useState<{ state: string; job?: Job } | null>(null)
   const isBlocked = blocked(plan)
   const [pin, setPin] = useState('')
   const usesPin = getState().account?.passkey.kind === 'browser'
@@ -69,21 +80,57 @@ function Sheet({ plan }: { plan: Plan }) {
     if (phase === 'verify' && checks.length && shown === checks.length) {
       const ok = checks.every((c) => c.ok)
       const t = setTimeout(() => setPhase(ok ? 'done' : 'error'), 350)
-      if (ok) toast.success(`${plan.title}: signed`, 'Queued for the relayer.')
-      else {
+      if (!ok) {
         setError('One or more checks failed. The program would reject this transaction.')
         toast.error('Verification failed', 'The program would reject this signature.')
+      } else if (!plan.action) {
+        toast.info(`${plan.title}: signed on this device`, 'This action has no on-chain instruction yet, so nothing was executed.')
       }
       return () => clearTimeout(t)
     }
-  }, [phase, shown, checks])
+  }, [phase, shown, checks, plan.title, plan.action])
 
   async function run() {
     const acct = getState().account
     if (!acct) return
     setPhase('sign')
     setError('')
+    setRelay(null)
     try {
+      const live = !!plan.action && (await relayReady())
+      if (live) {
+        // Real path: sign the exact KLYRO_V1 message, check it locally, relay it, wait for the chain.
+        await ensureSession(acct.passkey, pin)
+        const action = plan.action!(await me())
+        const signed = await signAction(acct.passkey, pin, action, { newCredentialId: plan.newCredentialId })
+        const res = await verifyAssertion(acct.passkey, signed.assertion)
+        setSig(toB58(signed.assertion.signatureRaw))
+        setChecks(res)
+        setShown(0)
+        setPhase('verify')
+        if (!res.every((c) => c.ok)) return
+        bumpCount(signCountOf(signed.assertion))
+        setRelay({ state: 'sending' })
+        const out = await submit(signed)
+        if ('queued' in out) {
+          setRelay({ state: 'queued' })
+          plan.apply()
+          markLatest({ status: 'queued' })
+          return
+        }
+        const job = await waitFor(out.id, (j) => setRelay({ state: j.status, job: j }))
+        setRelay({ state: job.status, job })
+        if (job.status === 'confirmed') {
+          plan.apply()
+          markLatest({ status: 'confirmed', signature: job.signature ?? undefined })
+          toast.success(`${plan.title}: confirmed`, job.feeLamports ? `Network fee ${job.feeLamports} lamports, paid by the paymaster.` : undefined)
+        } else if (job.status === 'failed') {
+          setError(job.error ?? 'The transaction failed.')
+          toast.error('Not executed', job.error ?? undefined)
+        }
+        return
+      }
+      // No program instruction (or no server): signed on this device only, nothing executes.
       const msg = planMessage(plan, acct, uid())
       const a = await signWithPasskey(acct.passkey, msg, pin)
       const res = await verifyAssertion(acct.passkey, a)
@@ -92,13 +139,16 @@ function Sheet({ plan }: { plan: Plan }) {
       setShown(0)
       setPhase('verify')
       if (res.every((c) => c.ok)) {
-        const count = signCountOf(a)
-        setState((s) =>
-          s.account ? { ...s, account: { ...s.account, passkey: { ...s.account.passkey, signCount: count } } } : s,
-        )
+        bumpCount(signCountOf(a))
         plan.apply()
       }
     } catch (e) {
+      if (e instanceof KlyroApiError) {
+        setError(e.message)
+        toast.error('Refused', e.message)
+        setPhase('error')
+        return
+      }
       const x = explainPasskeyError(e)
       setError(x.title)
       toast.error(x.title, x.body)
@@ -228,7 +278,18 @@ function Sheet({ plan }: { plan: Plan }) {
               )}
               {phase === 'done' && sig && (
                 <p className="mt-4 font-mono text-[11.5px] text-dim">
-                  sig <span className="text-fg">{short(sig, 10)}</span> · queued for relayer
+                  passkey sig <span className="text-fg">{short(sig, 10)}</span> ·{' '}
+                  {!relay
+                    ? 'signed on this device only, not executed'
+                    : relay.state === 'confirmed'
+                      ? <>confirmed on-chain · tx <span className="text-fg">{short(relay.job?.signature ?? '', 8)}</span></>
+                      : relay.state === 'queued'
+                        ? 'server unreachable: queued on this device, retried until it expires'
+                        : relay.state === 'failed'
+                          ? `not executed: ${relay.job?.error ?? 'failed'}`
+                          : relay.job?.uncertain
+                            ? 'submitted, outcome not yet known'
+                            : `${relay.state}…`}
                 </p>
               )}
             </div>

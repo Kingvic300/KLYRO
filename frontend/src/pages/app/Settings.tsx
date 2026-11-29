@@ -70,7 +70,7 @@ function HardwareGuide() {
     setBusy(true)
     try {
       const rec = await createPasskey(`${account.passkey.label} · ${routes.find((r) => r.id === route)!.title}`)
-      const ok = await approve(addSignerPlan(rec.label, rec.publicKey, 'webauthn'))
+      const ok = await approve(addSignerPlan(rec.label, rec.publicKey, 'webauthn', rec.credentialId))
       if (ok) {
         // The hardware passkey becomes the main signer; the old one stays as a backup signer.
         setState((s) => {
@@ -142,10 +142,9 @@ function EmailCard() {
         toast.info('Email saved on this device', 'Verification codes are sent by the Klyro server, which this deployment doesn’t have yet.')
         return
       }
-      const r = await emailApi.start(addr.trim(), account.address)
+      await emailApi.start(addr.trim(), account.address)
       setSent(true)
-      if (r.devCode) toast.info('Test mode: no email sent', `Your code is ${r.devCode}.`)
-      else toast.success('Code sent', `Check ${addr.trim()} for a 6-digit code.`)
+      toast.success('Code sent', `Check ${addr.trim()} for a 6-digit code.`)
     } catch (e) {
       const x = explainApiError(e)
       toast.error(x.title, x.body)

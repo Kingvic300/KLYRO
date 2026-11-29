@@ -1,0 +1,18 @@
+[toolchain]
+
+[features]
+resolution = true
+skip-lint = false
+
+[programs.localnet]
+klyro = "9cYdxP2Qy7uSAd8cxmf5xKNVaV4yc1SDVLjDrTnndVbG"
+
+[programs.devnet]
+klyro = "9cYdxP2Qy7uSAd8cxmf5xKNVaV4yc1SDVLjDrTnndVbG"
+
+[provider]
+cluster = "localnet"
+wallet = "~/.config/solana/id.json"
+
+[scripts]
+test = "cargo test"

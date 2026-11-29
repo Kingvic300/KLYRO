@@ -8,3 +8,6 @@ export { capabilities, explainPasskeyError, verifyAssertion } from './passkey.js
 export type { Capabilities, PasskeyRecord, Check } from './passkey.js'
 export { memoryStorage, browserStorage, DEFAULT_STATE } from './types.js'
 export type { Account, Policy, WalletState, Storage } from './types.js'
+export { KlyroClient, KlyroApiError, passkeySigner } from './client.js'
+export type { AssertionSigner, WireAssertion, Session, RelayJob, KlyroClientOptions } from './client.js'
+export * as protocol from './protocol.js'

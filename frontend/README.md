@@ -21,6 +21,7 @@ Or inside this folder, once the SDK is built (`npm run build -w sdk`):
 | `npm run build` | Typechecks and builds into `dist/`. |
 | `npm run preview` | Serves the built `dist/`. |
 | `npm run lint` | Oxlint over `src/`. |
+| `npm run e2e` | Browser test: the real app in Chromium with a virtual passkey, against the backend and local validator. |
 
 ## Settings
 
@@ -29,8 +30,9 @@ Vite reads these at build time. `.env.development` sets the API path for local w
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `VITE_KLYRO_API` | unset (`/api` in development) | Base URL of the [backend](../backend/README.md). Unset means no backend: naira, email and the assistant stay off. |
-| `VITE_SOLANA_RPC` | `https://api.devnet.solana.com` | Solana RPC endpoint. |
-| `VITE_KLYRO_PROGRAM_ID` | placeholder ID | Program ID used to derive smart account and vault addresses. Set it once the [program](../contracts/README.md) is deployed. |
+| `VITE_SOLANA_RPC` | `https://api.devnet.solana.com` | Solana RPC endpoint. `.env.development` points it at the local validator on 8929. |
+| `VITE_KLYRO_PROGRAM_ID` | `9cYdxP2Qy7uSAd8cxmf5xKNVaV4yc1SDVLjDrTnndVbG` | The [program](../contracts/README.md) ID used to derive smart account and vault addresses. The backend's `/v1/protocol` is the source of truth at runtime. |
+| `KLYRO_API_TARGET`, `KLYRO_WEB_PORT` | `http://127.0.0.1:8787`, `5180` | Dev server only: where `/api` is proxied, and the port. |
 
 In development, Vite proxies `/api` to `http://127.0.0.1:8787` (see `vite.config.ts`).
 
