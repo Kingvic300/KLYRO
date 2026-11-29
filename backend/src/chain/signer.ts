@@ -36,8 +36,9 @@ export class LocalDevSigner implements ServiceSigner {
   readonly kind = 'local-dev' as const
   readonly publicKey: PublicKey
   #secret: Uint8Array
-  constructor(path: string) {
-    const raw = Uint8Array.from(JSON.parse(readFileSync(path, 'utf8')))
+  /** `source` is a keypair file path, or the keypair JSON itself (for hosts that only offer env secrets). */
+  constructor(source: string) {
+    const raw = Uint8Array.from(JSON.parse(source.trimStart().startsWith('[') ? source : readFileSync(source, 'utf8')))
     this.#secret = raw.slice(0, 32)
     this.publicKey = new PublicKey(ed25519.getPublicKey(this.#secret))
   }

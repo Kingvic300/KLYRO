@@ -4,8 +4,8 @@ import pg from 'pg'
 export type Db = pg.Pool
 export type Tx = pg.PoolClient
 
-export function createDb(url: string) {
-  const pool = new pg.Pool({ connectionString: url, max: 10, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 5_000 })
+export function createDb(url: string, max = 10) {
+  const pool = new pg.Pool({ connectionString: url, max, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 5_000 })
   pool.on('error', () => {
     /* idle client errors are surfaced by the next query */
   })

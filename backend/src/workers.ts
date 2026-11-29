@@ -5,6 +5,25 @@ import { indexTick } from './activity/activity'
 import { recoveryTick } from './recovery/recovery'
 import { notifyTick } from './notify/notify'
 
+/** Expired challenges and long-dead sessions. */
+export const cleanupTick = (ctx: Ctx) =>
+  ctx.db.query(`delete from auth_challenges where expires_at < now() - interval '1 day'; delete from sessions_auth where refresh_expires_at < now() - interval '30 days'; delete from email_codes where expires_at < now() - interval '1 day'; delete from cancel_links where expires_at < now()`)
+
+/** One pass of every worker, for hosts without background processes (GET /v1/cron/tick). */
+export async function tickAll(ctx: Ctx) {
+  const out: Record<string, string> = {}
+  for (const [name, fn] of [['relay', relayTick], ['recovery', recoveryTick], ['notify', notifyTick], ['indexer', indexTick], ['cleanup', cleanupTick]] as const) {
+    try {
+      await (fn as (c: Ctx) => Promise<unknown>)(ctx)
+      out[name] = 'ok'
+    } catch (e) {
+      ctx.log.warn({ worker: name, err: (e as Error).message }, 'cron tick failed')
+      out[name] = 'failed'
+    }
+  }
+  return out
+}
+
 export function startWorkers(ctx: Ctx, opts: { relayMs?: number; indexMs?: number; recoveryMs?: number; notifyMs?: number } = {}) {
   let stopped = false
   const running: Promise<unknown>[] = []
@@ -25,8 +44,7 @@ export function startWorkers(ctx: Ctx, opts: { relayMs?: number; indexMs?: numbe
   loop('indexer', opts.indexMs ?? 10_000, () => indexTick(ctx))
   loop('recovery', opts.recoveryMs ?? 3_000, () => recoveryTick(ctx))
   loop('notify', opts.notifyMs ?? 5_000, () => notifyTick(ctx))
-  // Expired challenges and long-dead sessions.
-  loop('cleanup', 3_600_000, () => ctx.db.query(`delete from auth_challenges where expires_at < now() - interval '1 day'; delete from sessions_auth where refresh_expires_at < now() - interval '30 days'; delete from email_codes where expires_at < now() - interval '1 day'; delete from cancel_links where expires_at < now()`))
+  loop('cleanup', 3_600_000, () => cleanupTick(ctx))
   return async () => {
     stopped = true
     await Promise.race([Promise.all(running), new Promise((r) => setTimeout(r, 15_000))])

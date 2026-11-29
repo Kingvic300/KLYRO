@@ -7,3 +7,4 @@ backend/.env.test
 backend/.keys
 *.tsbuildinfo
 backend/.localnet
+.vercel

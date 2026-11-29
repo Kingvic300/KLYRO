@@ -24,6 +24,12 @@ const Env = z.object({
   DATABASE_URL: z.string().default('postgres://localhost:5432/klyro_dev'),
   REDIS_URL: z.string().default('redis://127.0.0.1:6391/0'),
   WORKERS: bool.default(true),
+  /** Serverless (Vercel): no background loops; workers run per request and from GET /v1/cron/tick. Set automatically when VERCEL is set. */
+  SERVERLESS: bool.default(false),
+  /** Bearer secret for GET /v1/cron/tick (Vercel Cron sends it). Unset = the route is off. */
+  CRON_SECRET: z.string().min(16).optional(),
+  /** Postgres pool size per instance. Defaults to 3 when SERVERLESS, else 10. */
+  PG_POOL_MAX: z.coerce.number().int().min(1).max(100).optional(),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   /** Secret used to hash IPs in logs and audit records. */
   IP_HASH_SECRET: z.string().min(16).default('dev-only-ip-hash-secret-change-me'),
@@ -32,6 +38,7 @@ const Env = z.object({
   DEVNET_PROGRAM_ID: z.string().optional(),
   /** Chain domain the deployed program was built for: devnet (2) or localnet (3). */
   DEVNET_CHAIN: z.enum(['devnet', 'localnet']).default('devnet'),
+  /** Path to a Solana keypair file, or the keypair JSON itself (a 64-number array), e.g. from a hosting secret. */
   DEVNET_PAYMASTER_KEYPAIR: z.string().optional(),
   DEVNET_USDC_MINT: z.string().optional(),
   MAINNET_ENABLED: bool.default(false),
@@ -98,7 +105,9 @@ export interface NetworkConfig {
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
-  const parsed = Env.safeParse(Object.fromEntries(Object.entries(env).filter(([, v]) => v !== '')))
+  // Hosts such as Vercel force NODE_ENV=production; KLYRO_ENV states the intended mode explicitly.
+  const merged = { ...env, NODE_ENV: env.KLYRO_ENV || env.NODE_ENV, SERVERLESS: env.SERVERLESS || (env.VERCEL ? '1' : '') }
+  const parsed = Env.safeParse(Object.fromEntries(Object.entries(merged).filter(([, v]) => v !== '' && v !== undefined)))
   if (!parsed.success) {
     const issues = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')
     throw new Error(`Invalid configuration: ${issues}`)
@@ -131,6 +140,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
   }
   if (e.PAYMASTER_SIGNER === 'aws-kms' && Object.values(networks).some((n) => n && !n.paymasterKmsKeyId)) throw new Error('PAYMASTER_SIGNER=aws-kms needs <NETWORK>_PAYMASTER_KMS_KEY_ID for every enabled network')
   if (e.EMAIL_PROVIDER === 'resend' && !e.EMAIL_API_KEY) throw new Error('EMAIL_PROVIDER=resend needs EMAIL_API_KEY')
+  // A serverless filesystem is read-only and per-instance: file-based guardian keys would be lost.
+  if (e.SERVERLESS && e.GUARDIAN_SIGNER === 'local') throw new Error('GUARDIAN_SIGNER=local stores keys on disk, which serverless hosts lose. Use GUARDIAN_SIGNER=aws-kms or none.')
   return { ...e, webauthnOrigins: e.WEBAUTHN_ORIGINS ?? e.CORS_ALLOWED_ORIGINS, networks }
 }
 

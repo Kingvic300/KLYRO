@@ -10,7 +10,8 @@ import { hmacHex, jsonSafe } from './lib/encoding'
 import { authRoutes } from './auth/routes'
 import { accountRoutes } from './accounts/routes'
 import { contactRoutes } from './contacts/routes'
-import { relay, relaySchema, getJob, publicJob } from './relayer/relayer'
+import { relay, relaySchema, getJob, publicJob, reconcileJob } from './relayer/relayer'
+import { tickAll } from './workers'
 import { body } from './lib/http'
 import { resolveName } from './names/names'
 import { solPrice } from './prices/prices'
@@ -133,6 +134,13 @@ export function createApp(ctx: Ctx) {
   v1.get('/price/sol', limit(ctx, 'price', 120, 60), async (c) => c.json(await solPrice(ctx)))
   const spec = openapi()
   v1.get('/openapi.json', (c) => c.json(spec))
+  // One pass of every background worker, for serverless hosts (Vercel Cron sends Bearer CRON_SECRET).
+  v1.get('/cron/tick', async (c) => {
+    const t = ctx.cfg.CRON_SECRET
+    const got = (c.req.header('authorization') ?? '').replace(/^Bearer /, '')
+    if (!t || !safeEqual(new TextEncoder().encode(got), new TextEncoder().encode(t))) throw new ApiError(401, 'unauthorized', 'The cron tick needs CRON_SECRET.')
+    return c.json({ ran: await tickAll(ctx) })
+  })
   v1.get('/metrics', async (c) => {
     const t = ctx.cfg.METRICS_TOKEN
     const got = (c.req.header('authorization') ?? '').replace(/^Bearer /, '')
@@ -176,8 +184,14 @@ export function createApp(ctx: Ctx) {
     return c.json({ ...publicJob(out.job), replayed: out.replay || undefined }, out.replay ? 200 : 202)
   })
   v1.get('/relay/:id', requireSession(ctx), async (c) => {
-    const j = await getJob(ctx, c.get('session').accountId, c.req.param('id'))
+    const accountId = c.get('session').accountId
+    let j = await getJob(ctx, accountId, c.req.param('id'))
     if (!j) throw new ApiError(404, 'not_found', 'No such relay job for this account.')
+    // Serverless hosts run no background relay loop: advance this job while the client polls it.
+    if (ctx.cfg.SERVERLESS && ['received', 'reserved', 'signed', 'submitted', 'unknown'].includes(j.status)) {
+      await reconcileJob(ctx, j).catch((e) => ctx.log.warn({ job: j!.id, err: (e as Error).message }, 'inline reconcile failed; next poll retries'))
+      j = (await getJob(ctx, accountId, j.id)) ?? j
+    }
     return c.json(publicJob(j))
   })
   v1.get('/activity', requireSession(ctx), async (c) => {

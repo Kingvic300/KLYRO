@@ -9,7 +9,7 @@ import { AwsKmsGuardianStore, awsKms, LocalDevGuardianStore, type KmsLike } from
 import { ConsoleProvider, ResendProvider, type EmailProvider } from './notify/email'
 
 export async function buildCtx(cfg: Config, o: { fetch?: typeof fetch; kms?: KmsLike; email?: EmailProvider | null } = {}): Promise<Ctx> {
-  const db = createDb(cfg.DATABASE_URL)
+  const db = createDb(cfg.DATABASE_URL, cfg.PG_POOL_MAX ?? (cfg.SERVERLESS ? 3 : 10))
   const redis = createRedis(cfg.REDIS_URL)
   await redis.connect().catch((e) => log.warn({ err: e.message }, 'redis not reachable; routes that need it fail closed'))
   const kms = cfg.PAYMASTER_SIGNER === 'aws-kms' || cfg.GUARDIAN_SIGNER === 'aws-kms' ? (o.kms ?? awsKms(cfg.AWS_REGION)) : undefined

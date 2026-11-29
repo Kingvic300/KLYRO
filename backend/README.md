@@ -17,7 +17,7 @@ npm run dev          # http://127.0.0.1:8787, with workers
 
 | Command | Does |
 | --- | --- |
-| `npm test` | 110 tests against real Postgres, Redis and the local validator. Needs `createdb klyro_test`. |
+| `npm test` | 130 tests against real Postgres, Redis and the local validator. Needs `createdb klyro_test`. |
 | `npm run test:program` | Program tests only. |
 | `npm run demo` | Walkthrough A–K over the real API; writes `docs/evidence/final-demo.json`. |
 | `npm run sponsor -- <name>` | Creates a sponsor and its first app key. |
@@ -61,6 +61,34 @@ All settings are in [`.env.example`](.env.example). The ones that matter most:
 | `NAIRA_MOCK` | `1` serves simulated naira routes at the root for UI work. No money moves. |
 
 With `NODE_ENV=production` the server refuses to start with development signers, the console email provider or default secrets. Never commit `.env` or `.keys/`; both are git-ignored. See [`docs/DEPLOYMENT.md`](../docs/DEPLOYMENT.md).
+
+## Deploy on Vercel
+
+`vercel.json` here deploys the API as one Vercel function. `scripts/vercel-build.mjs` compiles the SDK, bundles the server into a single ESM file with esbuild and writes `.vercel/output` (Build Output API): the function, a route that sends every path to it, and a daily cron.
+
+1. Create a Vercel project from this repository with **Root Directory** `backend`.
+2. Host Postgres and Redis elsewhere (for example Neon and Upstash), then run `DATABASE_URL=… npm run migrate` once against the new database.
+3. Set the environment variables:
+
+| Variable | Value |
+| --- | --- |
+| `DATABASE_URL`, `REDIS_URL` | The hosted Postgres and Redis. |
+| `DEVNET_RPC_URL`, `DEVNET_PROGRAM_ID`, `DEVNET_CHAIN=devnet`, `DEVNET_USDC_MINT` | The devnet program and a private devnet RPC (the public one rate-limits). |
+| `CORS_ALLOWED_ORIGINS`, `WEBAUTHN_RP_ID`, `APP_URL` | The frontend's exact origin and hostname. |
+| `CRON_SECRET` | 16+ random characters. Vercel Cron sends it to `GET /v1/cron/tick`. |
+| `GUARDIAN_SIGNER` | `aws-kms`, or `none`. `local` is refused: the filesystem is read-only. |
+| `PAYMASTER_SIGNER`, keys | Production: `aws-kms` with `DEVNET_PAYMASTER_KMS_KEY_ID`. A devnet demo may instead set `KLYRO_ENV=development` and `DEVNET_PAYMASTER_KEYPAIR` to the keypair JSON itself (a 64-number array). |
+| `IP_HASH_SECRET`, `OTP_PEPPER` | Random, 32+ characters. |
+
+4. Point the frontend at it: `VITE_KLYRO_API=https://<backend>.vercel.app`.
+
+**How it differs from `npm start`.** A function has no background loops (`SERVERLESS` turns on automatically when `VERCEL` is set):
+
+- Relay jobs advance while the app polls `GET /v1/relay/:id`, so payments confirm without a worker.
+- Recovery execution after the timelock, email notifications, indexing and cleanup run from `GET /v1/cron/tick`. The bundled cron runs **daily**, the only schedule Vercel's Hobby plan allows. On Pro, change the schedule in `scripts/vercel-build.mjs` to `* * * * *`, or call the route every minute from any scheduler with `Authorization: Bearer $CRON_SECRET`.
+- The Postgres pool is 3 connections per instance (`PG_POOL_MAX`).
+
+Check it locally: `node scripts/vercel-build.mjs` writes `.vercel/output/functions/api.func/index.mjs`.
 
 ## Layout
 
