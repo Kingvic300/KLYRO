@@ -2,46 +2,49 @@
 
 # Klyro contracts
 
-The Klyro Solana program (Anchor). **Nothing is written or deployed yet.** This folder will hold it. Below is the interface the frontend and the SDK already build transactions for, so the program should match it.
+The Klyro Solana program (Anchor 1.2.2), `programs/klyro/src/lib.rs`. Program id `9cYdxP2Qy7uSAd8cxmf5xKNVaV4yc1SDVLjDrTnndVbG` (keypair in `target/deploy/`, not committed). **Tested on a local validator only. Not deployed to devnet or mainnet. Not audited.**
+
+## Build and deploy (local)
+
+```sh
+cargo build-sbf --manifest-path programs/klyro/Cargo.toml --features localnet   # chain id 3
+npm run localnet -w backend                                                     # validator + deploy + paymaster
+```
+
+Build without features for devnet (chain id 2) and with `--features mainnet` for mainnet (chain id 1). The chain id is part of every signed message, so one build serves exactly one network.
 
 ## Accounts
 
 | Account | Seeds | Holds |
 | --- | --- | --- |
-| Smart account | `["smart_account", sha256(compressed P-256 passkey key)]` | Signers, guardians, recovery threshold and timelock, spending policy, sessions, fee mode, `rent_payer`, `rent_owed_lamports`, `last_active_at`. |
-| Vault | `["vault", smart_account]` | The account's SOL. Its USDC sits in the vault's associated token account. |
+| Smart account | `["smart_account", sha256(creating P-256 key, 33 bytes)]` | Up to 5 signers (key, kind, rpIdHash), nonce, policy, daily spend. Guardian fields are reserved and unused. |
+| Vault | `["vault", smart_account]` | SOL (system account) and, as owner, the token accounts. |
 
-The frontend uses the placeholder program ID `CJ4puhfR3T426aLtPgMPNPMm2Qis7oUqubQS2d3fTwJ3` (override with `VITE_KLYRO_PROGRAM_ID`). Addresses derived from it change once the real program ID is set.
+## How an action is authorized
 
-## How a signed action works
-
-Each transaction has two instructions:
-
-1. A `Secp256r1SigVerify` precompile instruction that checks the passkey's P-256 signature over `authenticatorData ‖ sha256(clientDataJSON)`.
-2. A Klyro instruction that reads the instructions sysvar, confirms that the precompile verified the expected key and message, checks the WebAuthn challenge, origin, relying party, user-verified flag and replay counter, and then runs the action.
-
-`verifyApproval` in [`@klyro/sdk/server`](../sdk/README.md) runs the same checks off-chain, so relayers can refuse a bad approval before paying a fee.
+Each transaction has a `Secp256r1SigVerify` instruction immediately followed by one Klyro instruction. Klyro reads the precompile instruction through the instructions sysvar and requires that it verified the signer's registered key over `authenticatorData ‖ sha256(clientDataJSON)`, with the registered rpIdHash and the UP and UV flags. It also requires a `webauthn.get` clientDataJSON whose challenge is `base64url(sha256(message))`. The message (format in `docs/API_CONTRACT.md`) is rebuilt from the instruction's own arguments and accounts, so nothing can be substituted after signing. The nonce must match and is incremented. Klyro must be called top-level, not through CPI.
 
 ## Instructions
 
 | Instruction | Does |
 | --- | --- |
-| `execute` | Transfers SOL or USDC from the vault, within the spending policy. |
-| `add_signer` | Adds another passkey or browser key. |
-| `add_guardian`, `remove_guardian` | Changes recovery guardians. |
-| `set_recovery_config` | Sets the guardian threshold and the timelock in seconds. |
-| `create_session`, `revoke_session` | Gives an app a key with a USDC limit, an expiry and allowed programs, or takes it back. |
-| `set_policy` | Sets the daily and per-transfer limits and whether new recipients are allowed. |
-| `set_fee_mode` | Turns paymaster sponsorship on or off. |
+| `create_account` | Creates the account. Needs the new key's own signature (no front-running). The payer pays rent. |
+| `transfer_sol` | Vault → recipient, within per-transfer and daily SOL limits. |
+| `transfer_token` | Vault's token account → a token account owned by the signed recipient, policy mint only, within limits. Browser-kind signers are capped at 100 / 200 whole tokens. |
+| `add_signer`, `remove_signer` | Up to 5 signers; the last one cannot be removed. |
+| `set_policy` | Per-transfer and daily limits, and the token mint. |
+| `set_recovery` | Guardians (≤ 7 Solana keys), threshold and timelock. Starts a new recovery epoch. |
+| `initiate_recovery` | Permissionless; the NEW key must sign the request. Opens a request PDA `["recovery", account, sha256(new key)]`. |
+| `approve_recovery` | A guardian's Ed25519 signature (Ed25519 precompile) over the approval text; starts the timelock at threshold. |
+| `cancel_recovery` | Any current signer, passkey-signed. Closes the request. |
+| `execute_recovery` | Permissionless after threshold + timelock: the new key replaces every signer. Policy and guardians are unchanged. |
 
-Planned in the [backend PRD](../docs/Klyro-backend-PRD.pdf) for rent recovery:
+`add_signer`, `remove_signer`, `set_policy` and `set_recovery` need a **passkey** signer: browser-key signers are restricted to capped transfers (100 / 200 tokens, 0.5 / 1 SOL per transfer / per day) and cancelling recoveries.
 
-| Instruction | Does |
-| --- | --- |
-| `close_account` | Needs the owner's passkey, zero USDC and no SOL. Closes the vault's USDC account and the smart account, and refunds rent to the sponsor, or to the user if they already repaid. |
-| `reclaim_dormant` | Permissionless, only after 12 months empty and inactive. Returns the rent to the sponsor. |
+Each instruction can include a user-signed `vault_fee` (≤ 100,000 lamports) that the vault pays to the fee payer.
+
+Session keys, the sponsorship toggle, staking and rent recovery are **not implemented**. Errors are codes 6000+ (see `KlyroError`).
 
 ## Before mainnet
 
-- An external security audit.
-- Deploy cost: about 1.5 to 3 SOL of program rent, most of it refundable, plus a paymaster float.
+External audit; upgrade authority moved to a multisig; precompile activation verified on mainnet.
