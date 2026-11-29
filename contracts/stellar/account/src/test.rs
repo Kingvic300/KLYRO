@@ -1,0 +1,317 @@
+//! Klyro account tests: real P-256 (WebAuthn-shaped) and Ed25519 signatures against
+//! `__check_auth`, plus owner, session and recovery flows.
+extern crate std;
+
+use super::*;
+use ed25519_dalek::{Signer as _, SigningKey as EdKey};
+use p256::ecdsa::{Signature as P256Sig, SigningKey as P256Key};
+use rand::rngs::OsRng;
+use sha2::{Digest, Sha256};
+use soroban_sdk::{
+    auth::{Context, ContractContext},
+    testutils::{Address as _, Ledger},
+    token::{StellarAssetClient, TokenClient},
+    vec, Address, Bytes, BytesN, Env, IntoVal, Symbol, Val, Vec,
+};
+use std::format;
+
+const ORIGIN: &str = "http://localhost:5180";
+
+struct Passkey {
+    sk: P256Key,
+}
+
+impl Passkey {
+    fn new() -> Self {
+        Passkey { sk: P256Key::random(&mut OsRng) }
+    }
+    fn public(&self, env: &Env) -> BytesN<65> {
+        let p = self.sk.verifying_key().to_encoded_point(false);
+        BytesN::from_array(env, p.as_bytes().try_into().unwrap())
+    }
+    /// A WebAuthn assertion over `payload` (as the challenge), like a browser would produce.
+    fn sign(&self, env: &Env, payload: &[u8; 32], o: SignOpts) -> Signature {
+        let rp: [u8; 32] = Sha256::digest(o.rp_id.as_bytes()).into();
+        let mut ad = std::vec::Vec::from(rp);
+        ad.push(o.flags);
+        ad.extend_from_slice(&[0, 0, 0, 1]);
+        let challenge = b64(o.challenge.unwrap_or(*payload));
+        let cd = format!(r#"{{"type":"{}","challenge":"{}","origin":"{}","crossOrigin":false}}"#, o.kind, challenge, ORIGIN);
+        let mut msg = ad.clone();
+        msg.extend_from_slice(&Sha256::digest(cd.as_bytes()));
+        let sig: P256Sig = self.sk.sign(&msg);
+        let sig = sig.normalize_s().unwrap_or(sig);
+        Signature::Passkey(WebAuthnSignature {
+            key: self.public(env),
+            authenticator_data: Bytes::from_slice(env, &ad),
+            client_data_json: Bytes::from_slice(env, cd.as_bytes()),
+            signature: BytesN::from_array(env, &sig.to_bytes().into()),
+        })
+    }
+}
+
+struct SignOpts {
+    rp_id: &'static str,
+    flags: u8,
+    kind: &'static str,
+    challenge: Option<[u8; 32]>,
+}
+impl Default for SignOpts {
+    fn default() -> Self {
+        SignOpts { rp_id: "localhost", flags: 0x05, kind: "webauthn.get", challenge: None }
+    }
+}
+
+fn b64(b: [u8; 32]) -> std::string::String {
+    let mut out = [0u8; 43];
+    super::b64url(&b, &mut out);
+    std::string::String::from_utf8(out.to_vec()).unwrap()
+}
+
+fn session_sig(env: &Env, key: &EdKey, payload: &[u8; 32]) -> Signature {
+    Signature::Session(SessionSignature {
+        key: BytesN::from_array(env, &key.verifying_key().to_bytes()),
+        signature: BytesN::from_array(env, &key.sign(payload).to_bytes()),
+    })
+}
+
+fn transfer_ctx(env: &Env, token: &Address, from: &Address, to: &Address, amount: i128) -> Context {
+    Context::Contract(ContractContext {
+        contract: token.clone(),
+        fn_name: Symbol::new(env, "transfer"),
+        args: (from.clone(), to.clone(), amount).into_val(env),
+    })
+}
+
+fn call_ctx(env: &Env, contract: &Address, name: &str, args: Vec<Val>) -> Context {
+    Context::Contract(ContractContext { contract: contract.clone(), fn_name: Symbol::new(env, name), args })
+}
+
+struct Setup<'a> {
+    env: Env,
+    owner: Passkey,
+    account: Address,
+    client: KlyroAccountClient<'a>,
+    token: Address,
+}
+
+fn setup<'a>() -> Setup<'a> {
+    let env = Env::default();
+    env.ledger().with_mut(|l| l.timestamp = 1_800_000_000);
+    let owner = Passkey::new();
+    let rp: [u8; 32] = Sha256::digest(b"localhost").into();
+    let account = env.register(KlyroAccount, (owner.public(&env), BytesN::from_array(&env, &rp)));
+    let client = KlyroAccountClient::new(&env, &account);
+    let token = env.register_stellar_asset_contract_v2(Address::generate(&env)).address();
+    Setup { env, owner, account, client, token }
+}
+
+/// Runs __check_auth with `sig` over `payload` for `contexts`.
+fn check(s: &Setup, payload: [u8; 32], sig: Signature, contexts: Vec<Context>) -> Result<(), Error> {
+    let p = BytesN::from_array(&s.env, &payload);
+    match s.env.try_invoke_contract_check_auth::<Error>(&s.account, &p, sig.into_val(&s.env), &contexts) {
+        Ok(()) => Ok(()),
+        Err(Ok(e)) => Err(e),
+        Err(Err(_)) => Err(Error::UnknownSigner), // host-level failure (for example a bad signature)
+    }
+}
+
+/* ---------------------------------------------------------------- passkey */
+
+#[test]
+fn passkey_signature_authorizes() {
+    let s = setup();
+    let to = Address::generate(&s.env);
+    let p = [7u8; 32];
+    let ctx = vec![&s.env, transfer_ctx(&s.env, &s.token, &s.account, &to, 100)];
+    assert_eq!(check(&s, p, s.owner.sign(&s.env, &p, SignOpts::default()), ctx), Ok(()));
+}
+
+#[test]
+fn rejects_bad_webauthn_assertions() {
+    let s = setup();
+    let p = [9u8; 32];
+    let none = Vec::new(&s.env);
+    // Wrong challenge, wrong ceremony type, wrong relying party, missing UV, unknown key.
+    assert_eq!(check(&s, p, s.owner.sign(&s.env, &p, SignOpts { challenge: Some([1u8; 32]), ..Default::default() }), none.clone()), Err(Error::ChallengeMismatch));
+    assert_eq!(check(&s, p, s.owner.sign(&s.env, &p, SignOpts { kind: "webauthn.create", ..Default::default() }), none.clone()), Err(Error::BadClientData));
+    assert_eq!(check(&s, p, s.owner.sign(&s.env, &p, SignOpts { rp_id: "evil.example", ..Default::default() }), none.clone()), Err(Error::RpIdMismatch));
+    assert_eq!(check(&s, p, s.owner.sign(&s.env, &p, SignOpts { flags: 0x01, ..Default::default() }), none.clone()), Err(Error::UserNotVerified));
+    assert_eq!(check(&s, p, Passkey::new().sign(&s.env, &p, SignOpts::default()), none.clone()), Err(Error::UnknownSigner));
+    // A registered key with a signature from a different private key fails at secp256r1_verify.
+    let mut forged = Passkey::new().sign(&s.env, &p, SignOpts::default());
+    if let Signature::Passkey(w) = &mut forged {
+        w.key = s.owner.public(&s.env);
+    }
+    assert!(check(&s, p, forged, none).is_err());
+}
+
+#[test]
+fn enforces_per_transfer_and_daily_limits() {
+    let s = setup();
+    s.env.mock_all_auths();
+    s.client.set_limit(&s.token, &100, &150);
+    let to = Address::generate(&s.env);
+    let go = |amount: i128, seed: u8| {
+        let p = [seed; 32];
+        check(&s, p, s.owner.sign(&s.env, &p, SignOpts::default()), vec![&s.env, transfer_ctx(&s.env, &s.token, &s.account, &to, amount)])
+    };
+    assert_eq!(go(101, 1), Err(Error::PerTxLimit));
+    assert_eq!(go(100, 2), Ok(()));
+    assert_eq!(s.client.spent_today(&s.token), 100);
+    assert_eq!(go(60, 3), Err(Error::DailyLimit));
+    // The next UTC day resets the daily total.
+    s.env.ledger().with_mut(|l| l.timestamp += 86_400);
+    assert_eq!(go(100, 4), Ok(()));
+    // approve on a limited token would side-step the limits.
+    let p = [5u8; 32];
+    let approve = call_ctx(&s.env, &s.token, "approve", (s.account.clone(), to.clone(), 1i128, 100u32).into_val(&s.env));
+    assert_eq!(check(&s, p, s.owner.sign(&s.env, &p, SignOpts::default()), vec![&s.env, approve]), Err(Error::ApproveNotAllowed));
+}
+
+#[test]
+fn validates_owner_settings() {
+    let s = setup();
+    s.env.mock_all_auths();
+    assert_eq!(s.client.try_set_limit(&s.token, &200, &100), Err(Ok(Error::InvalidLimit)));
+    assert_eq!(s.client.try_remove_passkey(&s.owner.public(&s.env)), Err(Ok(Error::LastPasskey)));
+    let second = Passkey::new().public(&s.env);
+    s.client.add_passkey(&second);
+    assert_eq!(s.client.try_add_passkey(&second), Err(Ok(Error::PasskeyExists)));
+    assert_eq!(s.client.passkeys().len(), 2);
+    let mut compressed = [2u8; 65];
+    compressed[0] = 2;
+    assert_eq!(s.client.try_add_passkey(&BytesN::from_array(&s.env, &compressed)), Err(Ok(Error::InvalidPublicKey)));
+}
+
+#[test]
+fn owner_actions_need_the_accounts_own_authorization() {
+    let s = setup();
+    // No mocked auth: set_limit must fail without the account's signature.
+    assert!(s.client.try_set_limit(&s.token, &1, &1).is_err());
+}
+
+/* ---------------------------------------------------------------- sessions */
+
+#[test]
+fn session_key_sends_within_its_limits_only() {
+    let s = setup();
+    s.env.mock_all_auths();
+    let app = EdKey::generate(&mut OsRng);
+    let key = BytesN::from_array(&s.env, &app.verifying_key().to_bytes());
+    let now = s.env.ledger().timestamp();
+    s.client.create_session(&key, &s.token, &50, &(now + 3600), &None);
+    let to = Address::generate(&s.env);
+    let send = |amount: i128, seed: u8| {
+        let p = [seed; 32];
+        check(&s, p, session_sig(&s.env, &app, &p), vec![&s.env, transfer_ctx(&s.env, &s.token, &s.account, &to, amount)])
+    };
+    assert_eq!(send(30, 1), Ok(()));
+    assert_eq!(send(25, 2), Err(Error::SessionLimit));
+    assert_eq!(s.client.session(&key).unwrap().spent, 30);
+    // A session can never manage the account or touch another token.
+    let p = [3u8; 32];
+    let manage = call_ctx(&s.env, &s.account, "add_passkey", (Passkey::new().public(&s.env),).into_val(&s.env));
+    assert_eq!(check(&s, p, session_sig(&s.env, &app, &p), vec![&s.env, manage]), Err(Error::SessionNotAllowed));
+    let other = s.env.register_stellar_asset_contract_v2(Address::generate(&s.env)).address();
+    assert_eq!(check(&s, p, session_sig(&s.env, &app, &p), vec![&s.env, transfer_ctx(&s.env, &other, &s.account, &to, 1)]), Err(Error::SessionNotAllowed));
+    // A signature from another Ed25519 key under this session's public key fails.
+    let mut forged = session_sig(&s.env, &EdKey::generate(&mut OsRng), &p);
+    if let Signature::Session(x) = &mut forged {
+        x.key = key.clone();
+    }
+    assert!(check(&s, p, forged, vec![&s.env, transfer_ctx(&s.env, &s.token, &s.account, &to, 1)]).is_err());
+}
+
+#[test]
+fn session_recipient_expiry_revocation_and_account_limits() {
+    let s = setup();
+    s.env.mock_all_auths();
+    s.client.set_limit(&s.token, &10, &1_000);
+    let app = EdKey::generate(&mut OsRng);
+    let key = BytesN::from_array(&s.env, &app.verifying_key().to_bytes());
+    let merchant = Address::generate(&s.env);
+    let now = s.env.ledger().timestamp();
+    s.client.create_session(&key, &s.token, &500, &(now + 60), &Some(merchant.clone()));
+    let send = |to: &Address, amount: i128, seed: u8| {
+        let p = [seed; 32];
+        check(&s, p, session_sig(&s.env, &app, &p), vec![&s.env, transfer_ctx(&s.env, &s.token, &s.account, to, amount)])
+    };
+    assert_eq!(send(&Address::generate(&s.env), 5, 1), Err(Error::RecipientNotAllowed));
+    assert_eq!(send(&merchant, 11, 2), Err(Error::PerTxLimit)); // the account's own limit still applies
+    assert_eq!(send(&merchant, 10, 3), Ok(()));
+    s.env.ledger().with_mut(|l| l.timestamp += 61);
+    assert_eq!(send(&merchant, 1, 4), Err(Error::SessionExpired));
+    // Revoked sessions are gone.
+    s.client.create_session(&key, &s.token, &500, &(s.env.ledger().timestamp() + 60), &None);
+    s.client.revoke_session(&key);
+    assert_eq!(send(&merchant, 1, 5), Err(Error::UnknownSigner));
+    // Creation is validated.
+    let t = s.env.ledger().timestamp();
+    assert_eq!(s.client.try_create_session(&key, &s.token, &1, &(t + MAX_SESSION_SECS + 1), &None), Err(Ok(Error::InvalidSession)));
+    assert_eq!(s.client.try_create_session(&key, &s.token, &0, &(t + 60), &None), Err(Ok(Error::InvalidSession)));
+}
+
+/* ---------------------------------------------------------------- recovery */
+
+#[test]
+fn guardian_recovery_rotates_the_passkey_and_voids_sessions() {
+    let s = setup();
+    s.env.mock_all_auths();
+    let g = [Address::generate(&s.env), Address::generate(&s.env), Address::generate(&s.env)];
+    assert_eq!(s.client.try_set_recovery(&vec![&s.env, g[0].clone()], &2, &600), Err(Ok(Error::InvalidRecoveryConfig)));
+    assert_eq!(s.client.try_set_recovery(&vec![&s.env, g[0].clone()], &1, &60), Err(Ok(Error::InvalidRecoveryConfig)));
+    s.client.set_recovery(&vec![&s.env, g[0].clone(), g[1].clone(), g[2].clone()], &2, &600);
+
+    let app = EdKey::generate(&mut OsRng);
+    let skey = BytesN::from_array(&s.env, &app.verifying_key().to_bytes());
+    s.client.create_session(&skey, &s.token, &100, &(s.env.ledger().timestamp() + 86_400), &None);
+
+    let fresh = Passkey::new();
+    let stranger = Address::generate(&s.env);
+    assert_eq!(s.client.try_approve_recovery(&stranger, &fresh.public(&s.env)), Err(Ok(Error::NotGuardian)));
+    s.client.approve_recovery(&g[0], &fresh.public(&s.env));
+    assert_eq!(s.client.try_approve_recovery(&g[0], &fresh.public(&s.env)), Err(Ok(Error::AlreadyApproved)));
+    assert_eq!(s.client.try_execute_recovery(), Err(Ok(Error::ThresholdNotMet)));
+    s.client.approve_recovery(&g[2], &fresh.public(&s.env));
+    assert_eq!(s.client.try_execute_recovery(), Err(Ok(Error::TimelockActive)));
+    s.env.ledger().with_mut(|l| l.timestamp += 600);
+    s.client.execute_recovery();
+    assert_eq!(s.client.passkeys(), vec![&s.env, fresh.public(&s.env)]);
+
+    // The old passkey and the old session no longer authorize anything; the new passkey does.
+    let to = Address::generate(&s.env);
+    let p = [4u8; 32];
+    let ctx = vec![&s.env, transfer_ctx(&s.env, &s.token, &s.account, &to, 1)];
+    assert_eq!(check(&s, p, s.owner.sign(&s.env, &p, SignOpts::default()), ctx.clone()), Err(Error::UnknownSigner));
+    assert_eq!(check(&s, p, session_sig(&s.env, &app, &p), ctx.clone()), Err(Error::SessionRevoked));
+    assert_eq!(check(&s, p, fresh.sign(&s.env, &p, SignOpts::default()), ctx), Ok(()));
+}
+
+#[test]
+fn owner_can_cancel_and_reconfiguring_voids_a_pending_recovery() {
+    let s = setup();
+    s.env.mock_all_auths();
+    let g = Address::generate(&s.env);
+    s.client.set_recovery(&vec![&s.env, g.clone()], &1, &600);
+    s.client.approve_recovery(&g, &Passkey::new().public(&s.env));
+    assert!(s.client.recovery().is_some());
+    s.client.cancel_recovery();
+    assert_eq!(s.client.try_execute_recovery(), Err(Ok(Error::NoRecovery)));
+    s.client.approve_recovery(&g, &Passkey::new().public(&s.env));
+    s.client.set_recovery(&vec![&s.env, g.clone()], &1, &600);
+    assert!(s.client.recovery().is_none());
+}
+
+/* ---------------------------------------------------------------- real token transfer */
+
+#[test]
+fn moves_real_tokens_from_the_account() {
+    let s = setup();
+    s.env.mock_all_auths();
+    StellarAssetClient::new(&s.env, &s.token).mint(&s.account, &1_000);
+    let to = Address::generate(&s.env);
+    let t = TokenClient::new(&s.env, &s.token);
+    t.transfer(&s.account, &to, &250);
+    assert_eq!((t.balance(&s.account), t.balance(&to)), (750, 250));
+}

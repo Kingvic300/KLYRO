@@ -1,0 +1,16 @@
+[package]
+name = "klyro-factory"
+description = "Deploys Klyro smart accounts at addresses derived from the passkey"
+edition.workspace = true
+version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }

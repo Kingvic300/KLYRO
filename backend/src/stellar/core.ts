@@ -1,0 +1,162 @@
+/**
+ * Klyro on Stellar (Soroban). The paymaster (a classic G account) is the source of every
+ * transaction and pays its fees; the user's Klyro smart account (a C contract address) only
+ * signs Soroban authorization entries with its passkey. So users never hold XLM for fees.
+ *
+ * Flow for any action that needs the account's authorization:
+ *   prepare()  simulate with the paymaster as source -> the account's auth entry + the 32-byte
+ *              payload (sha256 of the HashIdPreimage) that the passkey signs as its challenge
+ *   submit()   attach the WebAuthn signature to the entry, re-simulate (so __check_auth's reads
+ *              are in the footprint), sign as the paymaster, send, wait
+ */
+import { p256 } from '@noble/curves/nist.js'
+import { sha256 } from '@noble/hashes/sha2.js'
+import { Address, Asset, Contract, Keypair, Operation, TransactionBuilder, authorizeEntry, nativeToScVal, rpc, scValToNative, xdr } from '@stellar/stellar-sdk'
+
+export interface StellarNet {
+  rpcUrl: string
+  passphrase: string
+  factoryId: string
+  paymaster: Keypair
+  /** Stellar Asset Contract of USDC (or any token the app moves). */
+  usdcSac?: string
+}
+
+export const server = (n: StellarNet) => new rpc.Server(n.rpcUrl, { allowHttp: n.rpcUrl.startsWith('http://') })
+
+/** Uncompressed SEC1 P-256 key (65 bytes), as the contract stores passkeys. */
+export const uncompressed = (key: Uint8Array) => (key.length === 65 ? key : p256.Point.fromHex(Buffer.from(key).toString('hex')).toBytes(false))
+export const rpIdHash = (rpId: string) => sha256(new TextEncoder().encode(rpId))
+
+const bytes = (b: Uint8Array) => xdr.ScVal.scvBytes(new Uint8Array(b))
+const sym = (s: string) => xdr.ScVal.scvSymbol(s)
+
+export interface Sent {
+  hash: string
+  ledger: number
+  feeCharged: string
+  returnValue: unknown
+}
+
+/** Builds, simulates, assembles, signs (paymaster) and sends one invocation; waits for the result. */
+async function send(n: StellarNet, op: xdr.Operation, maxFeeStroops = Number(process.env.STELLAR_MAX_FEE_STROOPS ?? 10_000_000)): Promise<Sent> {
+  const s = server(n)
+  const source = await s.getAccount(n.paymaster.publicKey())
+  const tx = new TransactionBuilder(source, { fee: '100', networkPassphrase: n.passphrase }).addOperation(op).setTimeout(60).build()
+  const sim = await s.simulateTransaction(tx)
+  if (rpc.Api.isSimulationError(sim)) throw new Error(`simulation failed: ${sim.error}`)
+  const ready = rpc.assembleTransaction(tx, sim).build()
+  if (Number(ready.fee) > maxFeeStroops) throw new Error(`fee ${ready.fee} stroops is above the cap of ${maxFeeStroops}`)
+  ready.sign(n.paymaster)
+  const sent = await s.sendTransaction(ready)
+  if (sent.status === 'ERROR') throw new Error(`send failed: ${sent.errorResult?.toXDR('base64') ?? 'no result'}`)
+  const done = await s.pollTransaction(sent.hash, { attempts: 30 })
+  if (done.status !== 'SUCCESS') throw new Error(`transaction ${sent.hash} ended as ${done.status}`)
+  const fee = done.resultXdr?.feeCharged.toString() ?? '0'
+  return { hash: sent.hash, ledger: done.ledger, feeCharged: fee, returnValue: done.returnValue ? scValToNative(done.returnValue) : undefined }
+}
+
+/** Deploys (or returns) the Klyro account for a passkey. The paymaster pays fees and rent. */
+export async function createAccount(n: StellarNet, passkey: Uint8Array, rpId: string) {
+  const op = new Contract(n.factoryId).call('create', bytes(uncompressed(passkey)), bytes(rpIdHash(rpId)))
+  const r = await send(n, op)
+  return { address: r.returnValue as string, ...r }
+}
+
+/** The account address for a passkey, without deploying it (read-only simulation). */
+export async function accountAddress(n: StellarNet, passkey: Uint8Array, rpId: string) {
+  const s = server(n)
+  const source = await s.getAccount(n.paymaster.publicKey())
+  const tx = new TransactionBuilder(source, { fee: '100', networkPassphrase: n.passphrase })
+    .addOperation(new Contract(n.factoryId).call('address_of', bytes(uncompressed(passkey)), bytes(rpIdHash(rpId))))
+    .setTimeout(60)
+    .build()
+  const sim = await s.simulateTransaction(tx)
+  if (rpc.Api.isSimulationError(sim) || !sim.result) throw new Error('address_of simulation failed')
+  return scValToNative(sim.result.retval) as string
+}
+
+export interface Prepared {
+  /** Base64 XDR of the invocation (HostFunction) to submit. */
+  func: string
+  /** Base64 XDR of the account's SorobanAuthorizationEntry, as simulation returned it. */
+  entry: string
+  /** Last ledger the signature is valid for; part of what is signed. */
+  validUntil: number
+  /** The 32 bytes the passkey signs (as the WebAuthn challenge). */
+  payload: Uint8Array
+}
+
+type AddrCreds = { address: xdr.ScAddress }
+/** The account an auth entry is for, across the Address, AddressV2 and AddressWithDelegates variants. */
+const addressOf = (e: xdr.SorobanAuthorizationEntry) => {
+  const c = e.credentials as unknown as { address?: AddrCreds; addressV2?: AddrCreds; addressWithDelegates?: { addressCredentials: AddrCreds } }
+  const creds = c.address ?? c.addressV2 ?? c.addressWithDelegates?.addressCredentials
+  return creds ? Address.fromScAddress(creds.address).toString() : null
+}
+
+/**
+ * Simulates `contractId.fn(args)` with the paymaster as source and returns the auth entry that
+ * the smart account `account` must sign, plus the payload. Throws if any other signer is needed.
+ */
+export async function prepare(n: StellarNet, account: string, contractId: string, fn: string, args: xdr.ScVal[], validForLedgers = 60): Promise<Prepared> {
+  const s = server(n)
+  const source = await s.getAccount(n.paymaster.publicKey())
+  const op = new Contract(contractId).call(fn, ...args)
+  const tx = new TransactionBuilder(source, { fee: '100', networkPassphrase: n.passphrase }).addOperation(op).setTimeout(60).build()
+  const sim = await s.simulateTransaction(tx)
+  if (rpc.Api.isSimulationError(sim) || !sim.result) throw new Error(`simulation failed: ${rpc.Api.isSimulationError(sim) ? sim.error : 'no result'}`)
+  const entries = sim.result.auth
+  const mine = entries.filter((e) => addressOf(e) === account)
+  const others = entries.filter((e) => !mine.includes(e) && (e.credentials as unknown as { type: string }).type !== 'sorobanCredentialsSourceAccount')
+  if (mine.length !== 1 || others.length) throw new Error('This invocation needs authorization from a signer other than the account.')
+  const validUntil = (await s.getLatestLedger()).sequence + validForLedgers
+  // authorizeEntry computes the exact payload the network will check; capture it, sign nothing yet.
+  let payload: Uint8Array | null = null
+  await authorizeEntry(mine[0], async (_preimage, p) => ((payload = p), { signatureScVal: xdr.ScVal.scvVoid() }), validUntil, n.passphrase)
+  const body = op.body as unknown as { invokeHostFunctionOp: { hostFunction: xdr.HostFunction } }
+  return { func: body.invokeHostFunctionOp.hostFunction.toXDR('base64'), entry: mine[0].toXDR('base64'), validUntil, payload: payload! }
+}
+
+/** The contract's `Signature::Passkey(WebAuthnSignature { .. })` as an ScVal (fields in key order). */
+export function passkeySignature(key: Uint8Array, authenticatorData: Uint8Array, clientDataJSON: Uint8Array, signatureRaw: Uint8Array) {
+  const field = (k: string, v: xdr.ScVal) => new xdr.ScMapEntry({ key: sym(k), val: v })
+  return xdr.ScVal.scvVec([
+    sym('Passkey'),
+    xdr.ScVal.scvMap([field('authenticator_data', bytes(authenticatorData)), field('client_data_json', bytes(clientDataJSON)), field('key', bytes(uncompressed(key))), field('signature', bytes(signatureRaw))]),
+  ])
+}
+
+/** The contract's `Signature::Session(SessionSignature { key, signature })`. */
+export function sessionSignature(publicKey: Uint8Array, signature: Uint8Array) {
+  const field = (k: string, v: xdr.ScVal) => new xdr.ScMapEntry({ key: sym(k), val: v })
+  return xdr.ScVal.scvVec([sym('Session'), xdr.ScVal.scvMap([field('key', bytes(publicKey)), field('signature', bytes(signature))])])
+}
+
+/** Attaches `signature` to the prepared entry and submits the invocation, paid by the paymaster. */
+export async function submit(n: StellarNet, p: Pick<Prepared, 'func' | 'entry' | 'validUntil'>, signature: xdr.ScVal, maxFeeStroops?: number) {
+  const signed = await authorizeEntry(xdr.SorobanAuthorizationEntry.fromXDR(p.entry, 'base64'), async () => ({ signatureScVal: signature }), p.validUntil, n.passphrase)
+  const op = Operation.invokeHostFunction({ func: xdr.HostFunction.fromXDR(p.func, 'base64'), auth: [signed] })
+  return send(n, op, maxFeeStroops)
+}
+
+/** Sends `amount` of a classic asset's contract (SAC) from the paymaster, e.g. to fund a test account. */
+export async function paymasterTransfer(n: StellarNet, sac: string, to: string, amount: bigint) {
+  const op = new Contract(sac).call('transfer', new Address(n.paymaster.publicKey()).toScVal(), new Address(to).toScVal(), nativeToScVal(amount, { type: 'i128' }))
+  return send(n, op)
+}
+
+export async function balance(n: StellarNet, sac: string, holder: string) {
+  const s = server(n)
+  const source = await s.getAccount(n.paymaster.publicKey())
+  const tx = new TransactionBuilder(source, { fee: '100', networkPassphrase: n.passphrase })
+    .addOperation(new Contract(sac).call('balance', new Address(holder).toScVal()))
+    .setTimeout(60)
+    .build()
+  const sim = await s.simulateTransaction(tx)
+  if (rpc.Api.isSimulationError(sim) || !sim.result) throw new Error('balance simulation failed')
+  return BigInt(scValToNative(sim.result.retval))
+}
+
+/** The native XLM Stellar Asset Contract id for a network. */
+export const nativeSac = (passphrase: string) => Asset.native().contractId(passphrase)
