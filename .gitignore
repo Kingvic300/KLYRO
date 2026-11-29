@@ -3,4 +3,7 @@ dist
 *.local
 .env
 backend/.env
+backend/.env.test
+backend/.keys
 *.tsbuildinfo
+backend/.localnet

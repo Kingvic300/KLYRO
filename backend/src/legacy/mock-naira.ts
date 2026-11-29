@@ -3,6 +3,8 @@
  * { error, code } replies. Nothing here moves money. Rates are fixed test values.
  */
 import type { Hono, Context } from 'hono'
+// eslint-disable-next-line
+type AnyHono = Hono<any>
 
 const RATE_IN = 1500 // NGN per USDC when buying (test value)
 const RATE_OUT = 1480 // NGN per USDC when cashing out (test value)
@@ -47,7 +49,7 @@ const catalog: Record<string, { id: string; provider: string; name: string; amou
   betting: [],
 }
 
-export function mountMockNaira(app: Hono) {
+export function mountMockNaira(app: AnyHono) {
   app.get('/ngn/onramp/rate', (c) => c.json({ rate: RATE_IN, fee: ONRAMP_FEE, min: 1000, max: 2_000_000, mock: true }))
 
   app.post('/ngn/customers', async (c) => {
@@ -131,52 +133,4 @@ export function mountMockNaira(app: Hono) {
     const token = p.id.startsWith('elec') ? digits(20).replace(/(\d{4})(?=\d)/g, '$1-') : undefined
     return c.json({ orderId: o.orderId, status: 'completed', token, mock: true })
   })
-}
-
-/* ---------------------------------------------------------------- other mainnet-only flows */
-
-const b58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
-const fakeSig = () => Array.from({ length: 88 }, () => b58[Math.floor(Math.random() * 58)]).join('')
-const fakeKey = () => Array.from({ length: 44 }, () => b58[Math.floor(Math.random() * 58)]).join('')
-
-type Verify = (approval: unknown, opts: { origins: string[]; rpId: string }) => Promise<{ ok: boolean; checks: unknown[] }>
-
-/** Relay, email codes and the email guardian, simulated. */
-export function mountMockFlows(app: Hono, opts: { origins: string[]; verifyApproval: Verify }) {
-  const codes = new Map<string, { code: string; until: number; tries: number }>()
-  const relayed = new Map<string, unknown>()
-
-  app.post('/relay', async (c) => {
-    const b = await c.req.json().catch(() => ({}))
-    if (!b.approval || !b.account) return fail(c, 400, 'invalid_request', 'account and approval are required.')
-    if (b.idempotencyKey && relayed.has(b.idempotencyKey)) return c.json(relayed.get(b.idempotencyKey))
-    const rpId = new URL(opts.origins[0] ?? 'http://localhost').hostname
-    const v = await opts.verifyApproval(b.approval, { origins: opts.origins, rpId })
-    if (!v.ok) return c.json({ error: 'The approval did not verify.', code: 'signature_mismatch', checks: v.checks }, 400)
-    const out = { status: 'simulated', signature: fakeSig(), mock: true }
-    if (b.idempotencyKey) relayed.set(b.idempotencyKey, out)
-    return c.json(out)
-  })
-
-  app.post('/auth/email/start', async (c) => {
-    const b = await c.req.json().catch(() => ({}))
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(b.email ?? ''))) return fail(c, 400, 'invalid_request', 'That email address doesn’t look right.')
-    const code = String(Math.floor(100000 + Math.random() * 900000))
-    codes.set(`${b.account}:${b.email}`, { code, until: Date.now() + 10 * 60_000, tries: 0 })
-    console.log(`[mock email] code for ${b.email}: ${code}`)
-    return c.json({ sent: true, mock: true, devCode: code })
-  })
-
-  app.post('/auth/email/verify', async (c) => {
-    const b = await c.req.json().catch(() => ({}))
-    const k = `${b.account}:${b.email}`
-    const rec = codes.get(k)
-    if (!rec || rec.until < Date.now()) return fail(c, 400, 'code_expired', 'That code has expired. Send a new one.')
-    if (++rec.tries > 5) return fail(c, 429, 'veil_rate_limited', 'Too many attempts. Send a new code.')
-    if (rec.code !== String(b.code)) return fail(c, 400, 'invalid_code', 'That code isn’t right.')
-    codes.delete(k)
-    return c.json({ verified: true, mock: true })
-  })
-
-  app.post('/guardians/email', (c) => c.json({ guardian: fakeKey(), mock: true }))
 }
