@@ -1,13 +1,13 @@
 # Deployment
 
-**Nothing is deployed.** Devnet deployment needs separate authorization. Mainnet is out of scope: it also needs an external audit, a KMS-backed paymaster, an upgrade-authority multisig, verified secp256r1 activation on mainnet, and (for naira) legal clearance.
+**The program is deployed on devnet** at `FS8swgfEkpwJs865QnXCXabXQCrbe44bz8PHUL8wda6b` (deployed 2026-11-29, upgrade authority `9MgBxuW5htGtMkjep14R5DNBMULGePTC5ccxiML9Bucv`). The backend is not hosted yet. Mainnet is out of scope: it also needs an external audit, a KMS-backed paymaster, an upgrade-authority multisig, verified secp256r1 activation on mainnet, and (for naira) legal clearance.
 
 ## Readiness
 
 | Target | State |
 | --- | --- |
 | Local validator | Verified: program, backend, frontend, browser E2E, demo A–K. |
-| Devnet | Ready to deploy, not verified there. The secp256r1 precompile is active on devnet (since epoch 881). |
+| Devnet | Program deployed and byte-verified against the build. Backend and frontend not yet pointed at it. The secp256r1 precompile is active on devnet (since epoch 881). |
 | Production | Not ready: needs a live KMS check, external audit, monitoring, and legal sign-off for naira. |
 
 ## 1. Program on devnet
@@ -16,7 +16,7 @@ Program id `FS8swgfEkpwJs865QnXCXabXQCrbe44bz8PHUL8wda6b` (keypair `contracts/ta
 
 ```sh
 cd contracts
-cargo build-sbf --manifest-path programs/klyro/Cargo.toml          # DEFAULT build = devnet chain id 2, min timelock 600 s
+cargo build-sbf --manifest-path programs/klyro/Cargo.toml          # DEFAULT build = devnet chain id 2, min timelock 600 s (sBPF v0; devnet still accepts it)
 solana -u devnet balance <deployer>                                # needs ~3.9 SOL (see below)
 solana program deploy -u devnet -k <deployer.json> --program-id target/deploy/klyro-keypair.json target/deploy/klyro.so
 solana program set-upgrade-authority -u devnet FS8s…da6b --new-upgrade-authority <multisig>   # recommended, needs authorization

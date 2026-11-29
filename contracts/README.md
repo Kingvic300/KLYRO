@@ -2,7 +2,7 @@
 
 # Klyro contracts
 
-The Klyro Solana program (Anchor 1.2.2), `programs/klyro/src/lib.rs`. Program id `FS8swgfEkpwJs865QnXCXabXQCrbe44bz8PHUL8wda6b` (keypair in `target/deploy/`, not committed). **Tested on a local validator only. Not deployed to devnet or mainnet. Not audited.**
+The Klyro Solana program (Anchor 1.2.2), `programs/klyro/src/lib.rs`. Program id `FS8swgfEkpwJs865QnXCXabXQCrbe44bz8PHUL8wda6b` (keypair in `target/deploy/`, not committed). **Deployed on devnet** (upgrade authority `9MgBxuW5htGtMkjep14R5DNBMULGePTC5ccxiML9Bucv`). Not on mainnet. Not audited.
 
 ## Build and deploy (local)
 

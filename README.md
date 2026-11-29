@@ -10,7 +10,7 @@
 
 People sign in with Face ID, a fingerprint, a security key or a PIN-locked browser key. Every money action shows a readable review and is signed again with the passkey or PIN. The Klyro program on Solana checks that signature itself, so the server can relay and pay fees but cannot change what was signed. Guardians can recover a lost account after a timelock.
 
-> **Status: works end to end on a local Solana validator; not deployed.** Passkey accounts, sponsored (gasless) payments, guardian recovery, the email guardian, the assistant, the SDK and the web app are tested against `solana-test-validator`, including a browser test with a virtual passkey. Devnet deployment is prepared but not done. Naira rails are disabled. Not audited: do not send real mainnet funds to a Klyro vault address. See [`docs/IMPLEMENTATION_STATUS.md`](docs/IMPLEMENTATION_STATUS.md) and [`docs/SECURITY_REVIEW.md`](docs/SECURITY_REVIEW.md).
+> **Status: program deployed on Solana devnet** at [`FS8swgfEkpwJs865QnXCXabXQCrbe44bz8PHUL8wda6b`](https://explorer.solana.com/address/FS8swgfEkpwJs865QnXCXabXQCrbe44bz8PHUL8wda6b?cluster=devnet). Passkey accounts, sponsored (gasless) payments, session keys, fee modes, guardian recovery, the email guardian, the assistant, the SDK and the web app are tested end to end against `solana-test-validator`, including a browser test with a virtual passkey. The backend is not hosted yet. Naira rails are disabled. Not audited: do not send real mainnet funds to a Klyro vault address. See [`docs/IMPLEMENTATION_STATUS.md`](docs/IMPLEMENTATION_STATUS.md) and [`docs/SECURITY_REVIEW.md`](docs/SECURITY_REVIEW.md).
 
 ## How it fits together
 
@@ -89,7 +89,8 @@ Run a script in one package with `-w`, for example `npm run preview -w frontend`
 | Assistant (Groq) | Working with a session; it only proposes actions, the user still signs. |
 | SDK and app keys for other apps | Working, with per-app sponsor caps. |
 | Naira buy, cash out and bills (Linq) | **Disabled.** The infrastructure is built, but Linq's API and Solana USDC support could not be verified. A simulated mode is available for UI work. |
-| Session keys, staking, fee-sponsorship toggle | **Not in the program yet.** The app labels these as signed locally, not executed. |
+| Session keys and fee mode (sponsored, vault or auto) | Working, enforced by the program. Session keys have their own limits, expiry and optional fixed recipient; recovery voids them. |
+| Staking | **Not in the program yet.** The app labels it as signed locally, not executed. |
 
 ## Docs
 
