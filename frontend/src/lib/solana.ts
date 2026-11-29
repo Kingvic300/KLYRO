@@ -6,7 +6,7 @@ export const RPC_URL: string = import.meta.env.VITE_SOLANA_RPC ?? 'https://api.d
 
 /** Program ID the Anchor program will be deployed under. Override with VITE_KLYRO_PROGRAM_ID. */
 export const KLYRO_PROGRAM_ID: string =
-  import.meta.env.VITE_KLYRO_PROGRAM_ID ?? 'CJ4puhfR3T426aLtPgMPNPMm2Qis7oUqubQS2d3fTwJ3'
+  import.meta.env.VITE_KLYRO_PROGRAM_ID ?? '9cYdxP2Qy7uSAd8cxmf5xKNVaV4yc1SDVLjDrTnndVbG'
 
 export const SYSTEM_PROGRAM_ID = '11111111111111111111111111111111'
 export const SECP256R1_PROGRAM_ID = 'Secp256r1SigVerify1111111111111111111111111'
@@ -130,7 +130,7 @@ export const TOKEN_2022_PROGRAM_ID = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuE
 export async function getTokenBalances(owner: string): Promise<TokenBalance[]> {
   type Parsed = { pubkey: string; account: { data: { parsed: { info: { mint: string; tokenAmount: { uiAmount: number; decimals: number } } } } } }
   const [classic, t22] = await Promise.all(
-    [TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID].map((programId) => rpc<{ value: Parsed[] }>('getTokenAccountsByOwner', [owner, { programId }, { encoding: 'jsonParsed' }])),
+    [TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID].map((programId) => rpc<{ value: Parsed[] }>('getTokenAccountsByOwner', [owner, { programId }, { encoding: 'jsonParsed', commitment: 'confirmed' }])),
   )
   return [...classic.value, ...t22.value].map((v) => ({
     mint: v.account.data.parsed.info.mint,
@@ -193,6 +193,13 @@ const SOL_TLD = '58PwtjSDuFHuUkYjH9BYnnQKHfwo9reZhC2zMJv9JPkx'
  * bytes 32..64 of the account hold the owner.
  */
 export async function resolveSolName(name: string): Promise<string | null> {
+  // Prefer the Klyro server's cached resolver (works when the public mainnet RPC rate-limits browsers).
+  try {
+    const { client, resolveName } = await import('./backend')
+    if (client?.session) return (await resolveName(name)).owner
+  } catch {
+    /* fall back to a direct read */
+  }
   const n = name.trim().toLowerCase().replace(/\.sol$/, '')
   if (!/^[a-z0-9-_]{1,63}$/.test(n)) return null
   const [account] = findProgramAddress([sha256(enc.encode('SPL Name Service' + n)), new Uint8Array(32), fromB58(SOL_TLD)], NAME_SERVICE_ID)
@@ -210,8 +217,11 @@ export async function resolveSolName(name: string): Promise<string | null> {
 
 /* ---------------------------------------------------------------- USDC */
 
-/** Circle's devnet USDC. The wallet is denominated in this. */
-export const USDC_MINT = '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU'
+/** USDC mint the wallet is denominated in. Circle's devnet USDC by default; the server's /v1/protocol overrides it. */
+export let USDC_MINT: string = import.meta.env.VITE_USDC_MINT ?? '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU'
+export const setUsdcMint = (m: string) => {
+  USDC_MINT = m
+}
 export const USDC_DECIMALS = 6
 export const ATA_PROGRAM_ID = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL'
 
@@ -221,14 +231,29 @@ export function associatedTokenAddress(owner: string, mint: string) {
 }
 
 export async function getUsdcBalance(owner: string): Promise<number> {
+  // Learn the server's USDC mint first, so the first read is not against the wrong mint.
+  if (import.meta.env.VITE_KLYRO_API) await import('./backend').then((b) => b.getProtocol()).catch(() => {})
   const all = await getTokenBalances(owner)
   return all.filter((t) => t.mint === USDC_MINT).reduce((n, t) => n + t.amount, 0)
 }
 
 let priceCache: { at: number; value: number } | null = null
-/** SOL price in USDC from Jupiter's mainnet price API (devnet SOL has no market). */
+/** SOL price: the Klyro server's cached Jupiter price when available (same number for every client), else Jupiter directly. */
 export async function getSolPrice(): Promise<number> {
   if (priceCache && Date.now() - priceCache.at < 60_000) return priceCache.value
+  const api = import.meta.env.VITE_KLYRO_API
+  if (api) {
+    try {
+      const r = await fetch(api.replace(/\/$/, '') + '/v1/price/sol', { signal: AbortSignal.timeout(8000) })
+      const b = await r.json()
+      if (r.ok && b.price > 0) {
+        priceCache = { at: Date.now(), value: b.price }
+        return b.price
+      }
+    } catch {
+      /* fall back to Jupiter */
+    }
+  }
   const res = await fetch('https://lite-api.jup.ag/price/v3?ids=So11111111111111111111111111111111111111112')
   const body = await res.json()
   const v = Number(body?.So11111111111111111111111111111111111111112?.usdPrice)

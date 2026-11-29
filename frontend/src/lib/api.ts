@@ -12,6 +12,12 @@ export interface Features {
   assistant: boolean
   linq: boolean
   email: boolean
+  /** Server can relay signed actions to the Klyro program right now. */
+  relay: boolean
+  /** Server can create and look up smart accounts. */
+  accounts: boolean
+  recovery: boolean
+  emailGuardian: boolean
 }
 /** Which features the server only simulates (MOCK=1). Simulated flows never move money. */
 export interface MockFlags {
@@ -19,7 +25,7 @@ export interface MockFlags {
   email: boolean
   relay: boolean
 }
-const NONE: Features = { assistant: false, linq: false, email: false }
+const NONE: Features = { assistant: false, linq: false, email: false, relay: false, accounts: false, recovery: false, emailGuardian: false }
 const NO_MOCK: MockFlags = { naira: false, email: false, relay: false }
 let mock: MockFlags = NO_MOCK
 let features: Features | null = null
@@ -91,13 +97,23 @@ async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Pr
 
 /* ---------------------------------------------------------------- email */
 
+/** Email and the email guardian (session-bound /v1 routes). The `account` argument is kept for callers; the session decides. */
+async function v1<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const { client } = await import('./backend')
+  if (!client) throw new ApiError('This deployment has no Klyro server configured.', 'not_configured', 503)
+  try {
+    return await client.request<T>(method, path, body)
+  } catch (e) {
+    const x = e as { message: string; code?: string; status?: number; retryAfterSeconds?: number }
+    throw new ApiError(x.message, x.code ?? 'internal_error', x.status ?? 500, x.retryAfterSeconds)
+  }
+}
 export const email = {
-  /** Sends a 6-digit code to `address`, bound to this smart account. */
-  start: (address: string, account: string) => call<{ sent: true; devCode?: string }>('POST', '/auth/email/start', { email: address, account }),
-  verify: (address: string, account: string, code: string) =>
-    call<{ verified: true; guardian?: string }>('POST', '/auth/email/verify', { email: address, account, code }),
-  /** Server-held guardian key that only signs after an email code and the timelock. */
-  guardian: (account: string) => call<{ guardian: string }>('POST', '/guardians/email', { account }),
+  /** Sends a 6-digit code to `address` for the signed-in account. */
+  start: (address: string, _account?: string) => v1<{ sent: true }>('POST', '/v1/auth/email/start', { email: address }),
+  verify: (address: string, _account: string, code: string) => v1<{ verified: true; address: string }>('POST', '/v1/auth/email/verify', { email: address, code }),
+  /** Server-held (KMS) guardian key that signs a recovery approval only after a fresh email code. */
+  guardian: (_account?: string) => v1<{ guardian: string }>('POST', '/v1/guardians/email'),
 }
 
 /* ---------------------------------------------------------------- Linq naira rails */

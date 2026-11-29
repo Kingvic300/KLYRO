@@ -6,6 +6,7 @@ import { cx, ease } from '../../components/ui'
 import { enc } from '../../lib/bytes'
 import { MIN_PIN, explainPasskeyError, pinWaitSeconds, signWithPasskey, unlockBrowserKey, verifyAssertion } from '../../lib/passkey'
 import { markUnlocked, signOut, useStore } from '../../lib/store'
+import { relayReady, serverSignIn } from '../../lib/backend'
 
 /** The Klyro keyhole whose eye stays shut while the wallet is locked. */
 function SleepingKeyhole({ open, busy }: { open: boolean; busy: boolean }) {
@@ -67,6 +68,8 @@ export default function LockScreen() {
       setErr('')
       try {
         await unlockBrowserKey(account.passkey, value)
+        // Best effort: also sign in to the server with the same PIN key (no extra prompt for the user).
+        if (await relayReady()) await serverSignIn(account.passkey, value).catch(() => {})
         succeed()
       } catch (e) {
         fail(e)
@@ -80,9 +83,14 @@ export default function LockScreen() {
   async function tryPasskey() {
     setBusy(true)
     try {
-      const a = await signWithPasskey(account.passkey, enc.encode(`klyro:unlock:${crypto.randomUUID()}`))
-      const checks = await verifyAssertion(account.passkey, a)
-      if (!checks.every((c) => c.ok)) throw new Error('The passkey response did not verify.')
+      if (await relayReady()) {
+        // The same single prompt signs the server's challenge, so unlocking also signs in.
+        await serverSignIn(account.passkey)
+      } else {
+        const a = await signWithPasskey(account.passkey, enc.encode(`klyro:unlock:${crypto.randomUUID()}`))
+        const checks = await verifyAssertion(account.passkey, a)
+        if (!checks.every((c) => c.ok)) throw new Error('The passkey response did not verify.')
+      }
       succeed()
     } catch (e) {
       fail(e)

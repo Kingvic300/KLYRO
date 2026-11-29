@@ -8,7 +8,8 @@ import { Logo } from '../../components/Logo'
 import { PinField } from '../../components/PinField'
 import { toast } from '../../components/Toast'
 import { Button, Field, ThemeToggle, cx, ease } from '../../components/ui'
-import { fromB64, short } from '../../lib/bytes'
+import { fromB64, fromB64url, short, toB64 } from '../../lib/bytes'
+import { lookupAccount, registerAccount, relayReady, serverSignIn } from '../../lib/backend'
 import {
   capabilities,
   createBrowserKey,
@@ -60,17 +61,25 @@ export default function Onboard() {
     toast.error(x.title, x.body)
   }
 
-  async function finish(rec: PasskeyRecord) {
+  async function finish(rec: PasskeyRecord, pinUsed?: string) {
     mark(0, 'ok')
     mark(1, 'run')
-    await pause(350)
     const [address, bump] = deriveSmartAccount(fromB64(rec.publicKey))
+    const live = await relayReady()
+    let createdTx: string | undefined
+    if (live) {
+      // Creates the smart account on-chain (fees sponsored). The passkey signs once more to prove it holds the key.
+      const limits = rec.kind === 'browser' ? BROWSER_CAP : { perTx: getState().policy.perTxLimit, daily: getState().policy.dailyLimit }
+      const out = await registerAccount(rec, pinUsed, limits)
+      if (out.account.address !== address) throw new Error('The server derived a different account address.')
+      createdTx = out.signature
+    } else await pause(350)
     mark(1, 'ok')
     mark(2, 'run')
     await pause(300)
     const [vault] = deriveVault(address)
     mark(2, 'ok')
-    await pause(700)
+    await pause(400)
     const acct: Account = { passkey: rec, address, bump, vault }
     setState((s) => ({
       ...s,
@@ -82,8 +91,13 @@ export default function Onboard() {
           : s.policy,
     }))
     markUnlocked()
-    log({ kind: 'create', title: 'Smart account created', detail: `bump ${bump}`, status: 'confirmed', ref: address })
-    toast.success('Wallet created', 'Your smart account is ready on devnet.')
+    if (live) {
+      log({ kind: 'create', title: 'Smart account created', detail: createdTx ? `tx ${createdTx.slice(0, 10)}…` : 'already on-chain', status: 'confirmed', ref: address, signature: createdTx })
+      toast.success('Wallet created', 'Your smart account is live on-chain. Fees were sponsored.')
+    } else {
+      log({ kind: 'create', title: 'Smart account address derived', detail: 'not on-chain yet: no Klyro server', status: 'signed', ref: address })
+      toast.info('Address ready', 'No Klyro server is reachable, so the account is not created on-chain yet.')
+    }
   }
 
   async function create() {
@@ -99,7 +113,7 @@ export default function Onboard() {
       { label: 'Derive your deposit address', state: 'wait' },
     ])
     try {
-      await finish(method === 'pin' ? await createBrowserKey(name, pin) : await createPasskey(name))
+      await finish(method === 'pin' ? await createBrowserKey(name, pin) : await createPasskey(name), method === 'pin' ? pin : undefined)
     } catch (e) {
       setSteps(null)
       fail(e)
@@ -111,10 +125,25 @@ export default function Onboard() {
   async function signInPasskey() {
     setBusy(true)
     try {
+      if (await relayReady()) {
+        // Works on a new device too: the server finds the account for a synced passkey after verifying it.
+        const out = await lookupAccount()
+        const known = getState().registry[out.signer.credentialId]
+        const acct: Account = known ?? {
+          passkey: { kind: out.signer.kind, credentialId: out.signer.credentialId, publicKey: toB64(fromB64url(out.signer.publicKey)), publicKeySpki: '', rpId: location.hostname, label: 'Synced passkey', createdAt: Date.now(), signCount: 0 },
+          address: out.account.address,
+          bump: deriveSmartAccount(fromB64url(out.signer.publicKey))[1],
+          vault: out.account.vault,
+        }
+        setState((s) => ({ ...s, account: acct, registry: { ...s.registry, [acct.passkey.credentialId]: acct } }))
+        markUnlocked()
+        toast.success(known ? `Welcome back, ${acct.passkey.label}` : 'Signed in', known ? undefined : 'Found your account for this passkey.')
+        return
+      }
       const id = await discoverPasskey()
       const acct = getState().registry[id]
       if (!acct) {
-        toast.info('Passkey made on another device', 'Signing in from a new device arrives with the Klyro indexer. Create a wallet here for now.')
+        toast.info('Passkey made on another device', 'The Klyro server is not reachable, so this device cannot look up your account.')
         return
       }
       setState((s) => ({ ...s, account: acct }))
@@ -137,6 +166,7 @@ export default function Onboard() {
     setBusy(true)
     try {
       await unlockBrowserKey(acct.passkey, unlockPin)
+      if (await relayReady()) await serverSignIn(acct.passkey, unlockPin).catch(() => {})
       setState((s) => ({ ...s, account: acct }))
       markUnlocked()
       toast.success(`Welcome back, ${acct.passkey.label}`)

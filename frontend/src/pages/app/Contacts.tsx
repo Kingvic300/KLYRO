@@ -1,11 +1,19 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { BookUser, Search, Send, Trash2, UserPlus } from 'lucide-react'
 import { Button, CopyText, Empty, Field, PageHead, Panel } from '../../components/ui'
 import { toast } from '../../components/Toast'
 import { isBase58Address, short } from '../../lib/bytes'
-import { setState, uid, useStore } from '../../lib/store'
+import { setState, useStore } from '../../lib/store'
+import { client, contacts as serverContacts, type ServerContact } from '../../lib/backend'
+
+const versions = new Map<string, number>()
+/** Server contacts are the source of truth when signed in; they sync across devices. */
+function adopt(list: ServerContact[]) {
+  for (const c of list) versions.set(c.id, c.version)
+  setState((s) => ({ ...s, contacts: list.filter((c) => !c.deleted).map((c) => ({ id: c.id, name: c.name, address: c.address, addedAt: Date.parse(c.createdAt) })) }))
+}
 
 export default function Contacts() {
   const contacts = useStore((s) => s.contacts)
@@ -16,10 +24,31 @@ export default function Contacts() {
   const ok = isBase58Address(addr) && name.trim().length > 0
   const list = contacts.filter((c) => (c.name + c.address).toLowerCase().includes(q.toLowerCase()))
 
-  function add() {
+  // Runs once on open: upload any device-only contacts, then adopt the server's list.
+  // oxlint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!client?.session) return
+    // Upload contacts saved before this device had a server session, then take the server's list.
+    const local = contacts.filter((c) => !/^[0-9a-f-]{36}$/.test(c.id))
+    Promise.all(local.map((c) => serverContacts.put(crypto.randomUUID(), { name: c.name, address: c.address }).catch(() => null)))
+      .then(() => serverContacts.list())
+      .then((r) => adopt(r.contacts))
+      .catch(() => {})
+  }, [])
+
+  async function add() {
     if (contacts.some((c) => c.address === addr.trim())) return toast.info('Already saved', 'That address is in your contacts.')
-    setState((s) => ({ ...s, contacts: [{ id: uid(), name: name.trim(), address: addr.trim(), addedAt: Date.now() }, ...s.contacts] }))
-    toast.success(`${name.trim()} added`)
+    const id = crypto.randomUUID()
+    if (client?.session) {
+      try {
+        const r = await serverContacts.put(id, { name: name.trim(), address: addr.trim() })
+        versions.set(id, r.contact.version)
+      } catch (e) {
+        return toast.error('Not saved', (e as Error).message)
+      }
+    }
+    setState((s) => ({ ...s, contacts: [{ id, name: name.trim(), address: addr.trim(), addedAt: Date.now() }, ...s.contacts] }))
+    toast.success(`${name.trim()} added`, client?.session ? 'Synced to your other devices.' : undefined)
     setName('')
     setAddr('')
   }
@@ -54,7 +83,16 @@ export default function Contacts() {
                         <Send className="size-4" />
                       </button>
                       <button
-                        onClick={() => setState((s) => ({ ...s, contacts: s.contacts.filter((x) => x.id !== c.id) }))}
+                        onClick={async () => {
+                          if (client?.session && /^[0-9a-f-]{36}$/.test(c.id)) {
+                            try {
+                              await serverContacts.remove(c.id, versions.get(c.id))
+                            } catch (e) {
+                              return toast.error('Not deleted', (e as Error).message)
+                            }
+                          }
+                          setState((s) => ({ ...s, contacts: s.contacts.filter((x) => x.id !== c.id) }))
+                        }}
                         className="grid size-9 place-items-center rounded-full text-faint hover:text-bad"
                         aria-label={`Remove ${c.name}`}
                       >
