@@ -21,6 +21,7 @@ npm run dev          # http://127.0.0.1:8787, with workers
 | `npm run test:program` | Program tests only. |
 | `npm run demo` | Walkthrough A–K over the real API; writes `docs/evidence/final-demo.json`. |
 | `npm run sponsor -- <name>` | Creates a sponsor and its first app key. |
+| `npx tsx scripts/devnet-smoke.ts` | Against a running devnet backend: creates a passkey account on devnet, funds its vault from the Solana CLI wallet, and confirms a sponsored transfer. |
 | `npm run typecheck` | Strict `tsc`. |
 | `npx tsx scripts/verify-providers.ts` | Live, read-only check of Jupiter prices and `.sol` names. |
 
