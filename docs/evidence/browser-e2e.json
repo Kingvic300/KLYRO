@@ -1,0 +1,36 @@
+{
+  "environment": {
+    "browser": "Playwright Chromium (Chrome for Testing 1248), headless",
+    "authenticator": "CDP virtual WebAuthn authenticator (ctap2, internal, resident keys, UV) — not physical hardware",
+    "chain": "local solana-test-validator",
+    "rpc": "http://127.0.0.1:8929"
+  },
+  "A onboarding": {
+    "account": "62feKdH6wh7cPpDGkpYDu31SdrpP18VcwVVsLXQhUTPt",
+    "vault": "D84GD2hmvesnmBwQqgAkKCWjRPzg2oQt9MvSRCBnLEsA",
+    "owner": "9cYdxP2Qy7uSAd8cxmf5xKNVaV4yc1SDVLjDrTnndVbG",
+    "activity": "Smart account created",
+    "createTx": "43XcQogXviy1eEY4nBX4xrt9YeSoSPamVkdynBEuER26qNrSQc4qF3zFk7K72KvBdr8pp8uuPnySbirpdiR5dtjw",
+    "residentCredential": true
+  },
+  "C sponsored transfer from the browser": {
+    "recipientUsdcBaseUnits": "5000000",
+    "vaultLamports": 0,
+    "tx": "4HwtTVMqPmRkxZX8LeHeWEB6JaLgtpY39M9QrN6ZViuq8FhCU5aZV3siJQfBFAzk5qWZYxzezrF5Tgnnh5Y87aRw",
+    "status": "confirmed"
+  },
+  "contacts and activity": {
+    "contact": "EbWz77omir9Kwv1DSHBh6X1jsbAUJwUa9RstZVLLGmiB",
+    "activityShows": "Sent tokens"
+  },
+  "H second client (simulated synced passkey)": {
+    "staleCounterCopyRejected": 401,
+    "sameAccount": true,
+    "contactVisible": true,
+    "note": "credential copied between two virtual authenticators; not a real cross-device sync"
+  },
+  "forged relay from the browser": {
+    "status": 400,
+    "code": "signature_mismatch"
+  }
+}
