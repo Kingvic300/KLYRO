@@ -6,22 +6,34 @@
     "rpc": "http://127.0.0.1:8929"
   },
   "A onboarding": {
-    "account": "62feKdH6wh7cPpDGkpYDu31SdrpP18VcwVVsLXQhUTPt",
-    "vault": "D84GD2hmvesnmBwQqgAkKCWjRPzg2oQt9MvSRCBnLEsA",
-    "owner": "9cYdxP2Qy7uSAd8cxmf5xKNVaV4yc1SDVLjDrTnndVbG",
+    "account": "DiFqM3UzL4kDQeDhFxrXF7KMiwADzvWwcr29dSiCGwwj",
+    "vault": "2NyhjWkVQWQdU4885j9aDEx9jg3GjEqMzbu8V4HHCRVh",
+    "owner": "FS8swgfEkpwJs865QnXCXabXQCrbe44bz8PHUL8wda6b",
     "activity": "Smart account created",
-    "createTx": "43XcQogXviy1eEY4nBX4xrt9YeSoSPamVkdynBEuER26qNrSQc4qF3zFk7K72KvBdr8pp8uuPnySbirpdiR5dtjw",
+    "createTx": "3tnXq933esXufgMWFdKHAcx5b644vXYjR2iJ8Ymsk1duh6fJkod5St78idL7NoDVdN5hB4nM3h4uyVzTTXcJCJx1",
     "residentCredential": true
   },
   "C sponsored transfer from the browser": {
     "recipientUsdcBaseUnits": "5000000",
     "vaultLamports": 0,
-    "tx": "4HwtTVMqPmRkxZX8LeHeWEB6JaLgtpY39M9QrN6ZViuq8FhCU5aZV3siJQfBFAzk5qWZYxzezrF5Tgnnh5Y87aRw",
+    "tx": "4sGtvd6pgoaKyZLCmXdQti6fzCqBqMvd3GNXWiUMmYS9YW7m7dnaSFP688keTRbvJjF39HrgmiFwNLfGxc65wX4N",
     "status": "confirmed"
   },
   "contacts and activity": {
-    "contact": "EbWz77omir9Kwv1DSHBh6X1jsbAUJwUa9RstZVLLGmiB",
+    "contact": "8YKVaDJnhh4VZr3AH9ZS9NCkgs9RZzzqaEzokV5z8oVJ",
     "activityShows": "Sent tokens"
+  },
+  "I session key": {
+    "sessionKey": "2iaGsDdA7o52EHoYHMZqm6S8Q7DSDnniYCZk4NJEMvsZ",
+    "limitBaseUnits": "3000000",
+    "paidWithoutPasskey": "1000000",
+    "overLimitRejected": true,
+    "revokedOnchain": true
+  },
+  "J fee mode toggle": {
+    "off": "vault",
+    "on": "auto",
+    "vaultLamports": 0
   },
   "H second client (simulated synced passkey)": {
     "staleCounterCopyRejected": 401,

@@ -2,53 +2,53 @@
   "environment": {
     "execution": "local solana-test-validator",
     "rpc": "http://127.0.0.1:8929",
-    "programId": "9cYdxP2Qy7uSAd8cxmf5xKNVaV4yc1SDVLjDrTnndVbG",
+    "programId": "FS8swgfEkpwJs865QnXCXabXQCrbe44bz8PHUL8wda6b",
     "passkey": "VirtualPasskey (P-256 cryptographic test credential, not a browser authenticator)",
     "providers": "none called"
   },
   "1-3 seedless onboarding": {
-    "createAccountTx": "31VhKJQnFcCyD8gvqyajrYxA3PPnWpSgy2NKW5uvurU541kLPnz9vs8YwkuQkT1Nob2WmEKJ6gsCMN9ovybHESHW",
-    "smartAccount": "A5DwW1fcMMet2UNcgKLwWNUpeRPXZC5eQWp7mEuAE4Sz",
-    "vault": "37UVxrZ6HGGszS9btRtSGqtxLUS7AzQVKD8EeuyX72pB",
+    "createAccountTx": "2ozjgUPsB2y5dYtfVztCeiZxHdtk1BKFgxzegUkW1NtikTVeQnre97gCVnKgoQMZDKY7CBqRTj3s6NiUpP5swTFf",
+    "smartAccount": "8QehVtbhTP7jzBeLjWeoddy7AZLLJGwfxyKJFbggu39z",
+    "vault": "HHAibHBits5iEvEoD5TTVR879wZSXvRaoZ74fHtA39Gp",
     "registryRow": {
-      "address": "A5DwW1fcMMet2UNcgKLwWNUpeRPXZC5eQWp7mEuAE4Sz",
-      "vault": "37UVxrZ6HGGszS9btRtSGqtxLUS7AzQVKD8EeuyX72pB",
-      "verified_at": "2026-11-28T22:43:22.756Z",
+      "address": "8QehVtbhTP7jzBeLjWeoddy7AZLLJGwfxyKJFbggu39z",
+      "vault": "HHAibHBits5iEvEoD5TTVR879wZSXvRaoZ74fHtA39Gp",
+      "verified_at": "2026-11-29T08:02:54.290Z",
       "kind": "webauthn",
       "rp_id": "localhost"
     },
-    "onchainOwner": "9cYdxP2Qy7uSAd8cxmf5xKNVaV4yc1SDVLjDrTnndVbG"
+    "onchainOwner": "FS8swgfEkpwJs865QnXCXabXQCrbe44bz8PHUL8wda6b"
   },
   "4 passkey sign-in": {
     "status": 200,
-    "accessTokenExpires": "2026-11-28T22:58:22.795Z",
-    "refreshTokenExpires": "2026-12-05T22:43:22.795Z"
+    "accessTokenExpires": "2026-11-29T08:17:54.381Z",
+    "refreshTokenExpires": "2026-12-06T08:02:54.381Z"
   },
   "5 funded vault": {
-    "mint": "8mEtuBCHacjgEuEqoBUheoEVsxGboDgdaiN2vjmEj4WM",
+    "mint": "5bTvj7RuYXuQR3VqKvdLriHGRXimXtmKFrN3t4XhmL5k",
     "vaultTokens": "100000000",
     "vaultLamports": 0,
     "recipientTokens": "0",
-    "paymasterLamports": 38641833840
+    "paymasterLamports": 39613944280
   },
   "6-10 sponsored payment": {
-    "jobId": "0b3d0cdb-9602-47f5-892a-368b9085a462",
+    "jobId": "9343e757-3057-4170-af52-2a93042f8a9e",
     "status": "confirmed",
-    "signature": "NKNDCyLQp3E7zxZswf8icst16LQDQFZNBxfWRufRbDLzsskfLSiQK2uZdEwv8ied2DYPsBp5fMJCGHDTT1nNYTm",
-    "slot": "33022",
+    "signature": "3G5FpL7ngsunA2F5JTDtXyEQA5CtFLZph5Wz5yA54QyfLwtqwfacMbXVRL1ocoSZx1xSkkaJpuRXYBP5G6LQYML5",
+    "slot": "1212",
     "feeLamports": "10000",
     "feeMode": "sponsored",
     "before": {
       "vaultTokens": "100000000",
       "vaultLamports": 0,
       "recipientTokens": "0",
-      "paymasterLamports": 38641833840
+      "paymasterLamports": 39613944280
     },
     "after": {
       "vaultTokens": "75000000",
       "vaultLamports": 0,
       "recipientTokens": "25000000",
-      "paymasterLamports": 38641823840
+      "paymasterLamports": 39613934280
     },
     "paymasterSpent": 10000
   },
@@ -56,34 +56,34 @@
     "items": [
       {
         "kind": "transfer_token",
-        "signature": "NKNDCyLQp3E7zxZswf8icst16LQDQFZNBxfWRufRbDLzsskfLSiQK2uZdEwv8ied2DYPsBp5fMJCGHDTT1nNYTm",
+        "signature": "3G5FpL7ngsunA2F5JTDtXyEQA5CtFLZph5Wz5yA54QyfLwtqwfacMbXVRL1ocoSZx1xSkkaJpuRXYBP5G6LQYML5",
         "detail": {
           "fee": "10000",
-          "mint": "8mEtuBCHacjgEuEqoBUheoEVsxGboDgdaiN2vjmEj4WM",
+          "mint": "5bTvj7RuYXuQR3VqKvdLriHGRXimXtmKFrN3t4XhmL5k",
           "nonce": "0",
           "amount": "25000000",
           "feeMode": "sponsored",
           "decimals": 6,
-          "relayJob": "0b3d0cdb-9602-47f5-892a-368b9085a462",
-          "recipient": "7MHiCs86u71fFQyCfFyVyfVG6k4ggFNKFVf5WMcpbUyg",
+          "relayJob": "9343e757-3057-4170-af52-2a93042f8a9e",
+          "recipient": "6TkZYhYsPeeqNpxungid6SN5GXHqVZK2gPa1SaPymZeZ",
           "tokenProgram": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
         }
       },
       {
         "kind": "token_received",
-        "signature": "3E6rb6WkBkawhw2fmaf7P5eRdF7cQL2LMQyTa4UncQMudDsCQVLNiX4ybqggNhpgeSvNMRjnNejpyJJNDj8m9RNE",
+        "signature": "5UKGVME6YANTPcXMH9VNVSNkqJ1mN2EwhYikuH7FGFoLTqjS9N9F4sdpJoxqkMHT8SVoHERv54eLaJB8P9TEsGXy",
         "detail": {
-          "mint": "8mEtuBCHacjgEuEqoBUheoEVsxGboDgdaiN2vjmEj4WM",
+          "mint": "5bTvj7RuYXuQR3VqKvdLriHGRXimXtmKFrN3t4XhmL5k",
           "amount": "100000000",
           "decimals": 6
         }
       },
       {
         "kind": "account_created",
-        "signature": "31VhKJQnFcCyD8gvqyajrYxA3PPnWpSgy2NKW5uvurU541kLPnz9vs8YwkuQkT1Nob2WmEKJ6gsCMN9ovybHESHW",
+        "signature": "2ozjgUPsB2y5dYtfVztCeiZxHdtk1BKFgxzegUkW1NtikTVeQnre97gCVnKgoQMZDKY7CBqRTj3s6NiUpP5swTFf",
         "detail": {
           "kind": "webauthn",
-          "publicKey": "A-aB5UvGAOq06R4f-eFPPYzVH8ABHPrw-I7kZ0yjfgQU"
+          "publicKey": "Ao3N02PR5CHbQc7xb3CJgq2PkjgIMVtOcRK4yVu1uRn_"
         }
       }
     ]
@@ -128,14 +128,14 @@
   "16 second client": {
     "status": 200,
     "account": {
-      "address": "A5DwW1fcMMet2UNcgKLwWNUpeRPXZC5eQWp7mEuAE4Sz",
-      "vault": "37UVxrZ6HGGszS9btRtSGqtxLUS7AzQVKD8EeuyX72pB",
+      "address": "8QehVtbhTP7jzBeLjWeoddy7AZLLJGwfxyKJFbggu39z",
+      "vault": "HHAibHBits5iEvEoD5TTVR879wZSXvRaoZ74fHtA39Gp",
       "network": "devnet"
     },
     "contacts": [
       {
         "name": "Recipient",
-        "address": "7MHiCs86u71fFQyCfFyVyfVG6k4ggFNKFVf5WMcpbUyg",
+        "address": "6TkZYhYsPeeqNpxungid6SN5GXHqVZK2gPa1SaPymZeZ",
         "paidBefore": true
       }
     ],
@@ -150,16 +150,16 @@
     },
     "proposalOnly": true,
     "relayJobsCreatedByAssistant": 0,
-    "userSignedJob": "295fa37e-e0cb-44a2-8014-30f2f2244e49",
+    "userSignedJob": "c76abeb3-0745-4ce5-bb77-a15f28ff2562",
     "status": "confirmed",
-    "signature": "5HgEBojqk45ve8DWzw9HSH7FqaQcMDbYwJ4RZ2y4bkvzbHsAipYN1mNkKQ6GRFuQCiHSwnwkUhV2reSCTs7vfd2x",
+    "signature": "2CgJdGnUJsF8ZphsvHPHAufCE33FEj6QAjobFmBFVpZNSvEvW5ihgSXSr6uaSunARMpmS2Kyqfyx2eTXYhJ5bvT2",
     "recipientTokens": "26000000"
   },
   "J SDK sponsored transaction": {
-    "account": "5zmXeqVPCfiKEZzbSS2GbCYG8EoXqEuTUq5guuXNmxWL",
-    "jobId": "a29e2a91-d141-45af-b3d4-9414915cb8d5",
+    "account": "CKCZEXN7qi6cb6oqyumwr6ZnGPNUwDueudoSubPCM5uR",
+    "jobId": "86c492c2-dc28-4912-a03f-4743396e870d",
     "status": "confirmed",
-    "signature": "3738rd6WktUQAbFgZiK2mHzvVc2tSXHKVVStFSv6QRZQsdLRccDXvcC3ZrBAxaf1J4mbTa4tiBdfrFmtzzw4s3Uc",
+    "signature": "5AJUZJXppuEN7Do6ECDmqErDozstdiBxJR27uA5VR9FTzEkvzDY3BbG8y3aCVteCmRbNcGKPtgLEiNL9Jgg4wM9i",
     "feeLamports": "10000",
     "sponsorTodayTx": 2,
     "vaultLamports": 0
@@ -172,7 +172,7 @@
     "linqEnabled": false,
     "fixture": "fixture (synthetic, no money moves)",
     "fixtureQuote": {
-      "quoteId": "d2a6ed21-98b9-41b8-adab-08a3fa2e41ab",
+      "quoteId": "ea91a372-8567-4f62-8a0d-d7f10824a969",
       "rate": "1500.00",
       "amountUsdc": "10000000",
       "amountNgnKobo": "1500000",
@@ -181,18 +181,18 @@
     "note": "SYNTHETIC fixture data. No Linq request was made and no money moved. Linq docs and Solana USDC support are unverified."
   },
   "F recovery: rejected before threshold and timelock": {
-    "requestId": "70c1b868-f26f-428d-9d6a-5e756cc3fe83",
+    "requestId": "910d6980-0f0b-4648-bc83-9369fe801940",
     "approvalsAfterOne": 1,
     "executeWithOneApproval": "{\"InstructionError\":[0,{\"Custom\":6036}]}",
     "approvalsAfterTwo": 2,
-    "executableAt": "2026-11-28T22:10:05.000Z",
+    "executableAt": "2026-11-29T08:03:10.000Z",
     "executeBeforeTimelock": "{\"InstructionError\":[0,{\"Custom\":6037}]}",
     "codes": "6036 ThresholdNotMet, 6037 TimelockActive (hex 0x1794, 0x1795)"
   },
   "F recovery executed after the timelock": {
     "status": "executed",
-    "executeSignature": "2ymb3AQCuzfRo6K33wEovMWGm7UVJMCxuohdARgUmLAhDiCsJBcB9aJrhatvXXmZn6Y8nvB5NhFrimuSpDHe3arn",
-    "initiateSignature": "3zrBXNqT4Z2h3rj5USxwU8WisEC7cXY3uVcZZRF5wrQNSiTJk5HhnrcumCRPmcLTHyqPd9CNe4sx2LTCRepVXAWb",
+    "executeSignature": "419G5j84HvbLra7yYcsp6rNMxoBxMgYhrny24wAFRqh7irt8Pva4CA8m3CjWKrz9B2mMNHEC71K89jAgrfrMURMC",
+    "initiateSignature": "2DQ9jQs8nKYXMAfMfJgjYGb2dD4xWzHwCMFR81NwGKtaQBfK625eEWM6BpHSTfn3nFMsaTmAs61TBtxW7ophSGRz",
     "epochAfter": 2
   },
   "G old signer rejected after recovery": {
@@ -204,7 +204,7 @@
     ],
     "newSignerSignIn": 200,
     "newSignerPayment": "confirmed",
-    "newSignerPaymentTx": "2G5E48QiR8ZWRSHUJffBo8DEEkmpv1SHWq12foQBju2NdLniz6y7mroknaxUY8v7CvHZ4W9AMJQ6eKxdHpiepdTL",
+    "newSignerPaymentTx": "4pDZHRRSCcyFCEpPHn87DZccLHXdEQocgnUTsKvipozYVGLkRiMTbbxD3FGkZNY1uUWe2tSnz5X7kHjpaZKp9Ceg",
     "vaultTokensBefore": "74000000",
     "vaultTokensAfter": "73000000"
   }
