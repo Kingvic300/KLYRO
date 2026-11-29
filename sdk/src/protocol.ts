@@ -17,7 +17,12 @@ export const DOMAIN = enc.encode('KLYRO_V1')
 export const CHAIN_IDS = { mainnet: 1, devnet: 2, localnet: 3 } as const
 export type ChainName = keyof typeof CHAIN_IDS
 
-export const OP = { create: 1, transfer_sol: 2, transfer_token: 3, add_signer: 4, remove_signer: 5, set_policy: 6, set_recovery: 7, init_recovery: 8, cancel_recovery: 9 } as const
+export const OP = { create: 1, transfer_sol: 2, transfer_token: 3, add_signer: 4, remove_signer: 5, set_policy: 6, set_recovery: 7, init_recovery: 8, cancel_recovery: 9, create_session: 10, revoke_session: 11, set_fee_mode: 12 } as const
+export const FEE_MODE = { auto: 0, sponsored: 1, vault: 2 } as const
+export type FeeModeName = keyof typeof FEE_MODE
+/** Longest a session key may live (the program's MAX_SESSION_SECS). */
+export const MAX_SESSION_SECS = 30 * 86_400
+const DEFAULT_KEY = '11111111111111111111111111111111'
 export const ED25519_PROGRAM = 'Ed25519SigVerify111111111111111111111111111'
 export const KIND = { webauthn: 0, browser: 1 } as const
 export type SignerKindName = keyof typeof KIND
@@ -40,6 +45,10 @@ export type Action =
   | { type: 'set_policy'; policy: Policy }
   | { type: 'set_recovery'; guardians: string[]; threshold: number; timelockSecs: number }
   | { type: 'cancel_recovery'; newPublicKey: Uint8Array; epoch: number }
+  /** `recipient` omitted = any recipient. */
+  | { type: 'create_session'; sessionKey: string; expiresAt: bigint; solLimit: bigint; tokenLimit: bigint; recipient?: string }
+  | { type: 'revoke_session'; sessionKey: string }
+  | { type: 'set_fee_mode'; mode: FeeModeName }
 
 export interface Envelope {
   chainId: number
@@ -84,6 +93,10 @@ function fixed(b: Uint8Array, n: number, what: string) {
 }
 const vec = (b: Uint8Array) => concat(u32(b.length), b)
 
+function sessionArgs(a: { expiresAt: bigint; solLimit: bigint; tokenLimit: bigint; recipient?: string }) {
+  return concat(i64(a.expiresAt), u64(a.solLimit), u64(a.tokenLimit), key(a.recipient ?? DEFAULT_KEY))
+}
+
 export function policyBytes(p: Policy) {
   return concat(u64(p.solPerTx), u64(p.solDaily), key(p.tokenMint), u64(p.tokenPerTx), u64(p.tokenDaily))
 }
@@ -119,6 +132,12 @@ export function actionPayload(a: Action): Uint8Array {
       return concat(u8(a.guardians.length), ...a.guardians.map(key), u8(a.threshold), u32(a.timelockSecs))
     case 'cancel_recovery':
       return concat(fixed(a.newPublicKey, 33, 'newPublicKey'), u32(a.epoch))
+    case 'create_session':
+      return concat(key(a.sessionKey), sessionArgs(a))
+    case 'revoke_session':
+      return key(a.sessionKey)
+    case 'set_fee_mode':
+      return u8(FEE_MODE[a.mode])
   }
 }
 
@@ -171,6 +190,10 @@ export function approvalMessage(r: { chainId: number; programId: string; smartAc
   return enc.encode(
     `Klyro recovery approval v1\nchain: ${r.chainId}\nprogram: ${hexOf(key(r.programId))}\naccount: ${hexOf(key(r.smartAccount))}\nnew signer: ${hexOf(r.newPublicKey)}\nkind: ${KIND[r.kind]}\nrp: ${hexOf(r.rpIdHash)}\nepoch: ${r.epoch}`,
   )
+}
+
+export function deriveSession(smartAccount: string, sessionKey: string, programId: string) {
+  return findProgramAddress([enc.encode('session'), fromB58(smartAccount), key(sessionKey)], programId)[0]
 }
 
 export function deriveRecovery(smartAccount: string, newPublicKey: Uint8Array, programId: string) {
@@ -226,6 +249,12 @@ export const DISCRIMINATORS = {
   add_signer: disc('add_signer'),
   remove_signer: disc('remove_signer'),
   set_policy: disc('set_policy'),
+  set_fee_mode: disc('set_fee_mode'),
+  create_session: disc('create_session'),
+  revoke_session: disc('revoke_session'),
+  close_session: disc('close_session'),
+  session_transfer_sol: disc('session_transfer_sol'),
+  session_transfer_token: disc('session_transfer_token'),
 } as const
 
 export interface Proof {
@@ -248,7 +277,7 @@ export function associatedTokenAddress(owner: string, mint: string, tokenProgram
  * The Klyro instruction for a signed action. Only these account layouts exist:
  * there is no generic "execute arbitrary instruction" entry point.
  */
-export function actionIx(e: Envelope, signerIndex: number, proof: Proof, payer: string, opts: { destinationTokenAccount?: string; recoveryRentPayer?: string } = {}): Ix {
+export function actionIx(e: Envelope, signerIndex: number, proof: Proof, payer: string, opts: { destinationTokenAccount?: string; recoveryRentPayer?: string; sessionRentPayer?: string } = {}): Ix {
   const { vault } = deriveVault(e.smartAccount, e.programId)
   const a = e.action
   const auth = authBytes(signerIndex, e, proof)
@@ -283,7 +312,36 @@ export function actionIx(e: Envelope, signerIndex: number, proof: Proof, payer: 
       const recovery = deriveRecovery(e.smartAccount, a.newPublicKey, e.programId)
       return { programId: e.programId, keys: [...base, w(recovery), w(opts.recoveryRentPayer), ...tail], data: concat(DISCRIMINATORS.cancel_recovery, auth) }
     }
+    case 'set_fee_mode':
+      return { programId: e.programId, keys: [...base, ...tail], data: concat(DISCRIMINATORS.set_fee_mode, auth, u8(FEE_MODE[a.mode])) }
+    case 'create_session': {
+      const session = deriveSession(e.smartAccount, a.sessionKey, e.programId)
+      return { programId: e.programId, keys: [...base, w(session), ...tail], data: concat(DISCRIMINATORS.create_session, auth, key(a.sessionKey), sessionArgs(a)) }
+    }
+    case 'revoke_session': {
+      if (!opts.sessionRentPayer) throw new Error('revoke_session needs sessionRentPayer')
+      const session = deriveSession(e.smartAccount, a.sessionKey, e.programId)
+      return { programId: e.programId, keys: [...base, w(session), w(opts.sessionRentPayer), ...tail], data: concat(DISCRIMINATORS.revoke_session, auth) }
+    }
   }
+}
+
+/** A transfer signed by a session key (Ed25519, as a transaction signer) instead of a passkey. */
+export function sessionTransferIx(
+  x: { programId: string; smartAccount: string; sessionKey: string; payer: string; recipient: string } & ({ asset: 'sol'; lamports: bigint } | { asset: 'token'; tokenProgram: string; mint: string; amount: bigint; destinationTokenAccount?: string }),
+): Ix {
+  const { vault } = deriveVault(x.smartAccount, x.programId)
+  const session = deriveSession(x.smartAccount, x.sessionKey, x.programId)
+  const head = [w(x.payer, true), { pubkey: x.sessionKey, isSigner: true, isWritable: false }, w(x.smartAccount), w(session)]
+  if (x.asset === 'sol') return { programId: x.programId, keys: [...head, w(vault), w(x.recipient), r(PROGRAMS.system)], data: concat(DISCRIMINATORS.session_transfer_sol, key(x.recipient), u64(x.lamports)) }
+  const source = associatedTokenAddress(vault, x.mint, x.tokenProgram)
+  const dest = x.destinationTokenAccount ?? associatedTokenAddress(x.recipient, x.mint, x.tokenProgram)
+  return { programId: x.programId, keys: [...head, r(vault), w(source), r(x.mint), w(dest), r(x.tokenProgram)], data: concat(DISCRIMINATORS.session_transfer_token, key(x.recipient), u64(x.amount)) }
+}
+
+/** Closes an expired or recovery-voided session and refunds its rent. Anyone may send it. */
+export function closeSessionIx(programId: string, smartAccount: string, sessionKey: string, rentPayer: string): Ix {
+  return { programId, keys: [r(smartAccount), w(deriveSession(smartAccount, sessionKey, programId)), w(rentPayer)], data: DISCRIMINATORS.close_session }
 }
 
 export function initiateRecoveryIx(x: InitRecoveryEnvelope, proof: Proof, payer: string): Ix {
@@ -369,7 +427,11 @@ export interface OnchainAccount {
   recoveryEpoch: number
   createdAt: bigint
   lastActiveAt: bigint
+  feeMode: FeeModeName
+  sessionEpoch: number
 }
+
+const feeModeName = (m: number): FeeModeName => (m === 1 ? 'sponsored' : m === 2 ? 'vault' : 'auto')
 
 export const ACCOUNT_DISCRIMINATOR = sha256(enc.encode('account:SmartAccount')).slice(0, 8)
 
@@ -392,7 +454,36 @@ export function decodeSmartAccount(data: Uint8Array): OnchainAccount {
   const recoveryEpoch = r.u32()
   const createdAt = r.i64()
   const lastActiveAt = r.i64()
-  return { version, bump, vaultBump, seedHash, nonce, signers, policy, spendDay, solSpent, tokenSpent, guardians, recoveryThreshold, recoveryTimelockSecs, recoveryEpoch, createdAt, lastActiveAt }
+  const feeMode = feeModeName(r.u8())
+  const sessionEpoch = r.u32()
+  return { version, bump, vaultBump, seedHash, nonce, signers, policy, spendDay, solSpent, tokenSpent, guardians, recoveryThreshold, recoveryTimelockSecs, recoveryEpoch, createdAt, lastActiveAt, feeMode, sessionEpoch }
+}
+
+export const SESSION_DISCRIMINATOR = sha256(enc.encode('account:Session')).slice(0, 8)
+export interface OnchainSession {
+  smartAccount: string
+  key: string
+  epoch: number
+  creatorKind: SignerKindName
+  /** null = any recipient. */
+  recipient: string | null
+  solLimit: bigint
+  solSpent: bigint
+  tokenLimit: bigint
+  tokenSpent: bigint
+  expiresAt: bigint
+  createdAt: bigint
+  rentPayer: string
+}
+export function decodeSession(data: Uint8Array): OnchainSession {
+  if (data.length < 8 || !SESSION_DISCRIMINATOR.every((b, i) => data[i] === b)) throw new Error('Not a Klyro session')
+  const r = new Reader(data.slice(8))
+  const smartAccount = r.key()
+  const k = r.key()
+  const epoch = r.u32()
+  const creatorKind = kindName(r.u8())
+  const recipient = r.key()
+  return { smartAccount, key: k, epoch, creatorKind, recipient: recipient === DEFAULT_KEY ? null : recipient, solLimit: r.u64(), solSpent: r.u64(), tokenLimit: r.u64(), tokenSpent: r.u64(), expiresAt: r.i64(), createdAt: r.i64(), rentPayer: r.key() }
 }
 
 export const RECOVERY_DISCRIMINATOR = sha256(enc.encode('account:RecoveryRequest')).slice(0, 8)
@@ -433,6 +524,12 @@ export type DecodedIx =
   | { name: 'initiate_recovery'; newPublicKey: Uint8Array; kind: SignerKindName }
   | { name: 'approve_recovery'; guardianIndex: number }
   | { name: 'execute_recovery' }
+  | { name: 'set_fee_mode'; nonce: bigint; signerIndex: number; mode: FeeModeName }
+  | { name: 'create_session'; nonce: bigint; signerIndex: number; sessionKey: string; expiresAt: bigint; solLimit: bigint; tokenLimit: bigint; recipient: string | null }
+  | { name: 'revoke_session'; nonce: bigint; signerIndex: number }
+  | { name: 'close_session' }
+  | { name: 'session_transfer_sol'; recipient: string; lamports: bigint }
+  | { name: 'session_transfer_token'; recipient: string; amount: bigint }
 
 /** Decodes a Klyro instruction's data (for the indexer). Returns null for anything unknown. */
 export function decodeKlyroIx(data: Uint8Array): DecodedIx | null {
@@ -453,6 +550,9 @@ export function decodeKlyroIx(data: Uint8Array): DecodedIx | null {
     }
     if (name === 'approve_recovery') return { name, guardianIndex: r.u8() }
     if (name === 'execute_recovery') return { name }
+    if (name === 'close_session') return { name }
+    if (name === 'session_transfer_sol') return { name, recipient: r.key(), lamports: r.u64() }
+    if (name === 'session_transfer_token') return { name, recipient: r.key(), amount: r.u64() }
     const signerIndex = r.u8()
     const nonce = r.u64()
     r.i64()
@@ -475,6 +575,18 @@ export function decodeKlyroIx(data: Uint8Array): DecodedIx | null {
         return { name, nonce, signerIndex, guardians, threshold: r.u8(), timelockSecs: r.u32() }
       }
       case 'cancel_recovery':
+        return { name, nonce, signerIndex }
+      case 'set_fee_mode':
+        return { name, nonce, signerIndex, mode: feeModeName(r.u8()) }
+      case 'create_session': {
+        const sessionKey = r.key()
+        const expiresAt = r.i64()
+        const solLimit = r.u64()
+        const tokenLimit = r.u64()
+        const recipient = r.key()
+        return { name, nonce, signerIndex, sessionKey, expiresAt, solLimit, tokenLimit, recipient: recipient === DEFAULT_KEY ? null : recipient }
+      }
+      case 'revoke_session':
         return { name, nonce, signerIndex }
     }
   } catch {

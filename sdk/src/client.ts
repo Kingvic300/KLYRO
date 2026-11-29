@@ -102,6 +102,12 @@ const jsonAction = (a: Action): Record<string, unknown> => {
       return { type: a.type, guardians: a.guardians, threshold: a.threshold, timelockSecs: a.timelockSecs }
     case 'cancel_recovery':
       return { type: a.type, newPublicKey: toB64url(a.newPublicKey), epoch: a.epoch }
+    case 'create_session':
+      return { type: a.type, sessionKey: a.sessionKey, expiresAt: a.expiresAt.toString(), solLimit: a.solLimit.toString(), tokenLimit: a.tokenLimit.toString(), recipient: a.recipient ?? null }
+    case 'revoke_session':
+      return { type: a.type, sessionKey: a.sessionKey }
+    case 'set_fee_mode':
+      return { type: a.type, mode: a.mode }
   }
 }
 

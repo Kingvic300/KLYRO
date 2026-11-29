@@ -14,7 +14,9 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
 import { chromium, type BrowserContext, type Page } from 'playwright-core'
-import { Connection, Keypair, PublicKey } from '@solana/web3.js'
+import { Connection, Keypair, PublicKey, Transaction, TransactionInstruction, sendAndConfirmTransaction } from '@solana/web3.js'
+import { base58 } from '@scure/base'
+import { decodeSession, decodeSmartAccount, deriveSession, sessionTransferIx } from '@klyro/sdk/protocol'
 import { createMint, getOrCreateAssociatedTokenAccount, mintTo } from '@solana/spl-token'
 
 const ROOT = join(import.meta.dirname, '../..')
@@ -24,7 +26,13 @@ const API_PORT = 8797
 const WEB_PORT = 5190
 const ORIGIN = `http://localhost:${WEB_PORT}`
 const DB = 'klyro_e2e'
-const CHROME = process.env.CHROME_PATH ?? `${process.env.HOME}/Library/Caches/ms-playwright/chromium-1248/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing`
+const PROGRAM_ID = 'FS8swgfEkpwJs865QnXCXabXQCrbe44bz8PHUL8wda6b'
+const CHROME =
+  process.env.CHROME_PATH ??
+  [`${process.env.HOME}/Library/Caches/ms-playwright/chromium-1248/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing`, '/usr/bin/chromium', '/usr/bin/google-chrome'].find(existsSync) ??
+  'chromium'
+// dropdb/createdb read PGHOST, PGPORT and PGUSER; the backend gets the same server.
+const PG_URL = `postgres://${process.env.PGUSER ? `${process.env.PGUSER}@` : ''}${process.env.PGHOST ?? 'localhost'}${process.env.PGPORT ? `:${process.env.PGPORT}` : ''}`
 const conn = new Connection(RPC, 'confirmed')
 const procs: ChildProcess[] = []
 let current: Page | null = null
@@ -32,6 +40,16 @@ const evidence: Record<string, unknown> = { environment: { browser: 'Playwright 
 const step = (name: string, data: Record<string, unknown>) => {
   evidence[name] = data
   console.log(`✔ ${name}`, JSON.stringify(data))
+}
+/** Each server runs in its own process group, so npx's child (the real server) dies with it. */
+function stopAll() {
+  for (const p of procs) {
+    try {
+      process.kill(-p.pid!, 'SIGTERM')
+    } catch {
+      /* already gone */
+    }
+  }
 }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -66,12 +84,12 @@ async function setup() {
     ...process.env,
     NODE_ENV: 'development',
     PORT: String(API_PORT),
-    DATABASE_URL: `postgres://localhost/${DB}`,
+    DATABASE_URL: `${PG_URL}/${DB}`,
     REDIS_URL: 'redis://127.0.0.1:6391/3',
     CORS_ALLOWED_ORIGINS: ORIGIN,
     WEBAUTHN_RP_ID: 'localhost',
     DEVNET_RPC_URL: RPC,
-    DEVNET_PROGRAM_ID: '9cYdxP2Qy7uSAd8cxmf5xKNVaV4yc1SDVLjDrTnndVbG',
+    DEVNET_PROGRAM_ID: PROGRAM_ID,
     DEVNET_CHAIN: 'localnet',
     DEVNET_PAYMASTER_KEYPAIR: '.keys/paymaster-devnet.json',
     DEVNET_USDC_MINT: mint,
@@ -81,8 +99,8 @@ async function setup() {
   }
   execFileSync('npx', ['tsx', 'scripts/migrate.ts'], { cwd: BACKEND, env, stdio: 'ignore' })
   execFileSync('redis-cli', ['-p', '6391', '-n', '3', 'flushdb'], { stdio: 'ignore' })
-  procs.push(spawn('npx', ['tsx', 'index.ts'], { cwd: BACKEND, env, stdio: process.env.DEBUG_E2E ? 'inherit' : 'ignore' }))
-  procs.push(spawn('npx', ['vite', '--port', String(WEB_PORT), '--strictPort'], { cwd: join(ROOT, 'frontend'), env: { ...process.env, KLYRO_WEB_PORT: String(WEB_PORT), KLYRO_API_TARGET: `http://127.0.0.1:${API_PORT}`, VITE_KLYRO_API: '/api', VITE_SOLANA_RPC: RPC }, stdio: 'ignore' }))
+  procs.push(spawn('npx', ['tsx', 'index.ts'], { cwd: BACKEND, env, stdio: process.env.DEBUG_E2E ? 'inherit' : 'ignore', detached: true }))
+  procs.push(spawn('npx', ['vite', '--port', String(WEB_PORT), '--strictPort'], { cwd: join(ROOT, 'frontend'), env: { ...process.env, KLYRO_WEB_PORT: String(WEB_PORT), KLYRO_API_TARGET: `http://127.0.0.1:${API_PORT}`, VITE_KLYRO_API: '/api', VITE_SOLANA_RPC: RPC }, stdio: 'ignore', detached: true }))
   await waitHttp(`http://127.0.0.1:${API_PORT}/health`)
   await waitHttp(`${ORIGIN}/`)
   return { mint, auth }
@@ -129,7 +147,7 @@ async function main() {
     const vault = s1.account.vault as string
     const onchain = await conn.getAccountInfo(new PublicKey(account), 'confirmed')
     assert.ok(onchain, 'smart account exists on-chain')
-    assert.equal(onchain!.owner.toBase58(), '9cYdxP2Qy7uSAd8cxmf5xKNVaV4yc1SDVLjDrTnndVbG')
+    assert.equal(onchain!.owner.toBase58(), PROGRAM_ID)
     const creds = (await a1.cdp.send('WebAuthn.getCredentials', { authenticatorId: a1.authenticatorId })).credentials
     assert.equal(creds.length, 1)
     step('A onboarding', { account, vault, owner: onchain!.owner.toBase58(), activity: s1.activity?.[0]?.title, createTx: s1.activity?.[0]?.signature, residentCredential: creds[0].isResidentCredential })
@@ -174,6 +192,47 @@ async function main() {
     await page.goto('/app/activity')
     await page.getByText('Sent tokens').first().waitFor({ timeout: 20_000 })
     step('contacts and activity', { contact: contactAddr, activityShows: 'Sent tokens' })
+
+    /* I. Session key: authorize in the UI, the app pays with only that key, then revoke in the UI. */
+    await page.goto('/app/sessions')
+    await page.getByPlaceholder('Tensor, a game…').fill('E2E App')
+    await page.getByLabel('Spend limit').fill('3')
+    await page.getByRole('button', { name: /Authorize session/ }).click()
+    await page.getByRole('button', { name: /Approve with passkey/ }).click({ timeout: 30_000 })
+    await page.getByText(/confirmed on-chain/).waitFor({ timeout: 90_000 })
+    await page.getByRole('button', { name: 'Done' }).click()
+    const appKey = (await state(page)).sessions[0] as { publicKey: string; secretKey: string }
+    const sessionPda = new PublicKey(deriveSession(account, appKey.publicKey, PROGRAM_ID))
+    const onchainSession = decodeSession(new Uint8Array((await conn.getAccountInfo(sessionPda, 'confirmed'))!.data))
+    assert.equal(onchainSession.tokenLimit, 3_000_000n)
+    const sessionKp = Keypair.fromSecretKey(base58.decode(appKey.secretKey))
+    const pay = (amount: bigint) => {
+      const ix = sessionTransferIx({ programId: PROGRAM_ID, smartAccount: account, sessionKey: appKey.publicKey, payer: auth.publicKey.toBase58(), recipient, asset: 'token', tokenProgram: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', mint, amount })
+      const tix = new TransactionInstruction({ programId: new PublicKey(ix.programId), keys: ix.keys.map((k) => ({ pubkey: new PublicKey(k.pubkey), isSigner: k.isSigner, isWritable: k.isWritable })), data: Buffer.from(ix.data) })
+      return sendAndConfirmTransaction(conn, new Transaction().add(tix), [auth, sessionKp], { commitment: 'confirmed' })
+    }
+    await pay(1_000_000n)
+    assert.equal((await conn.getTokenAccountBalance(recAta.address, 'confirmed')).value.amount, '6000000')
+    await assert.rejects(pay(2_500_000n), 'over the 3 USDC session limit')
+    await page.getByRole('button', { name: 'Revoke' }).first().click()
+    await page.getByRole('button', { name: /Approve with passkey/ }).click({ timeout: 30_000 })
+    await page.getByText(/confirmed on-chain/).waitFor({ timeout: 90_000 })
+    await page.getByRole('button', { name: 'Done' }).click()
+    assert.equal(await conn.getAccountInfo(sessionPda, 'confirmed'), null)
+    await assert.rejects(pay(1n), 'revoked key no longer works')
+    step('I session key', { sessionKey: appKey.publicKey, limitBaseUnits: onchainSession.tokenLimit.toString(), paidWithoutPasskey: '1000000', overLimitRejected: true, revokedOnchain: true })
+
+    /* J. Fee mode toggle: sponsorship off writes FEE_VAULT on-chain, on writes FEE_AUTO. */
+    const feeMode = async () => decodeSmartAccount(new Uint8Array((await conn.getAccountInfo(new PublicKey(account), 'confirmed'))!.data)).feeMode
+    for (const want of ['vault', 'auto'] as const) {
+      await page.goto('/app/controls')
+      await page.getByRole('switch', { name: 'Gas sponsorship' }).click()
+      await page.getByRole('button', { name: /Approve with passkey/ }).click({ timeout: 30_000 })
+      await page.getByText(/confirmed on-chain/).waitFor({ timeout: 90_000 })
+      await page.getByRole('button', { name: 'Done' }).click()
+      assert.equal(await feeMode(), want)
+    }
+    step('J fee mode toggle', { off: 'vault', on: 'auto', vaultLamports: await conn.getBalance(new PublicKey(vault)) })
 
     /* H. Another client with the same (synced) credential finds the account and contacts. */
     const ctx2 = await browser.newContext({ baseURL: ORIGIN })
@@ -222,7 +281,7 @@ async function main() {
     throw e
   } finally {
     await browser.close()
-    for (const p of procs) p.kill('SIGTERM')
+    stopAll()
   }
   mkdirSync(join(ROOT, 'docs/evidence'), { recursive: true })
   writeFileSync(join(ROOT, 'docs/evidence/browser-e2e.json'), JSON.stringify(evidence, null, 2))
@@ -231,7 +290,7 @@ async function main() {
 
 main().catch(async (e) => {
   if (current) console.error('[page at failure]', (await current.locator('body').innerText().catch(() => '')).replace(/\n+/g, ' | ').slice(-1500))
-  for (const p of procs) p.kill('SIGTERM')
+  stopAll()
   console.error(e)
   process.exit(1)
 })

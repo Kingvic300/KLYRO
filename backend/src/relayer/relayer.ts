@@ -17,7 +17,7 @@
 import { randomUUID } from 'node:crypto'
 import { PublicKey } from '@solana/web3.js'
 import { z } from 'zod'
-import { actionIx, associatedTokenAddress, decodeRecoveryRequest, deriveRecovery, encodeActionMessage, MAX_VAULT_FEE, secp256r1Ix, type Action, type Envelope, type OnchainAccount } from '@klyro/sdk/protocol'
+import { actionIx, associatedTokenAddress, decodeRecoveryRequest, decodeSession, deriveRecovery, deriveSession, MAX_SESSION_SECS, encodeActionMessage, MAX_VAULT_FEE, secp256r1Ix, type Action, type Envelope, type OnchainAccount } from '@klyro/sdk/protocol'
 import { enqueue } from '../notify/notify'
 import { metrics } from '../lib/metrics'
 import type { Ctx, SessionInfo } from '../context'
@@ -66,7 +66,15 @@ export const actionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('set_policy'), policy }),
   z.object({ type: z.literal('set_recovery'), guardians: z.array(addr).max(7), threshold: z.number().int().min(0).max(7), timelockSecs: z.number().int().min(1).max(30 * 86_400) }),
   z.object({ type: z.literal('cancel_recovery'), newPublicKey: key33, epoch: z.number().int().min(0).max(0xffff_ffff) }),
+  z.object({ type: z.literal('create_session'), sessionKey: addr, expiresAt: u64String, solLimit: u64String, tokenLimit: u64String, recipient: addr.nullish() }),
+  z.object({ type: z.literal('revoke_session'), sessionKey: addr }),
+  z.object({ type: z.literal('set_fee_mode'), mode: z.enum(['auto', 'sponsored', 'vault']) }),
 ])
+/** Rent the paymaster pays for a session account: 8-byte discriminator + Session::INIT_SPACE (182). */
+export const SESSION_SPACE = 190
+async function payerAllowance(chain: Chain, type: string) {
+  return type === 'create_session' ? BigInt(await withTimeout(chain.conn.getMinimumBalanceForRentExemption(SESSION_SPACE, 'confirmed'), 10_000, 'rent')) : 0n
+}
 const MANAGEMENT = new Set(['add_signer', 'remove_signer', 'set_policy', 'set_recovery'])
 
 export const relaySchema = z.object({
@@ -90,6 +98,7 @@ interface Stored {
   destinationTokenAccount?: string
   newSigner?: { credentialId: string; kind: string; rpId: string }
   recoveryRentPayer?: string
+  sessionRentPayer?: string
   previousPolicy?: Record<string, string>
 }
 
@@ -109,6 +118,12 @@ export function toAction(a: RelayInput['action'], rpId: string): Action {
       return a
     case 'cancel_recovery':
       return { type: a.type, newPublicKey: decodeB64(a.newPublicKey), epoch: a.epoch }
+    case 'create_session':
+      return { type: a.type, sessionKey: a.sessionKey, expiresAt: a.expiresAt, solLimit: a.solLimit, tokenLimit: a.tokenLimit, recipient: a.recipient ?? undefined }
+    case 'revoke_session':
+      return a
+    case 'set_fee_mode':
+      return a
   }
 }
 
@@ -228,10 +243,10 @@ function rebuild(chain: Chain, j: JobRow, rpId: string) {
   return { env, proof: { authenticatorData: decodeB64(s.proof.authenticatorData), clientDataJSON: decodeB64(s.proof.clientDataJSON) }, sig: decodeB64(s.proof.signature) }
 }
 
-function instructions(chain: Chain, env: Envelope, signerIndex: number, proof: { authenticatorData: Uint8Array; clientDataJSON: Uint8Array }, sig: Uint8Array, destination?: string, recoveryRentPayer?: string) {
+function instructions(chain: Chain, env: Envelope, signerIndex: number, proof: { authenticatorData: Uint8Array; clientDataJSON: Uint8Array }, sig: Uint8Array, destination?: string, recoveryRentPayer?: string, sessionRentPayer?: string) {
   return [
     secp256r1Ix(env.signer, sig, proof.authenticatorData, proof.clientDataJSON),
-    actionIx(env, signerIndex, proof, chain.paymaster!.publicKey.toBase58(), { destinationTokenAccount: destination, recoveryRentPayer }),
+    actionIx(env, signerIndex, proof, chain.paymaster!.publicKey.toBase58(), { destinationTokenAccount: destination, recoveryRentPayer, sessionRentPayer }),
   ].map(toIx)
 }
 
@@ -311,6 +326,17 @@ export async function relay(ctx: Ctx, s: SessionInfo, input: RelayInput, appKey:
     if (rec.epoch !== action.epoch) throw bad('The epoch does not match the pending recovery request.')
     recoveryRentPayer = rec.rentPayer
   }
+  let sessionRentPayer: string | undefined
+  if (action.type === 'revoke_session') {
+    const info = await withTimeout(chain.conn.getAccountInfo(new PublicKey(deriveSession(s.address, action.sessionKey, chain.net.programId)), 'confirmed'), 10_000, 'session account')
+    if (!info) throw notFound('There is no active session for that key.')
+    sessionRentPayer = decodeSession(new Uint8Array(info.data)).rentPayer
+  }
+  if (action.type === 'create_session') {
+    const secs = action.expiresAt - BigInt(nowSec)
+    if (secs <= 0n || secs > BigInt(MAX_SESSION_SECS)) throw bad('A session must expire in the future and within 30 days.')
+    if (action.solLimit === 0n && action.tokenLimit === 0n) throw bad('A session needs a SOL or token limit above zero.')
+  }
   let destination: string | undefined
   if (action.type === 'transfer_token') {
     destination = input.action.type === 'transfer_token' ? (input.action.destinationTokenAccount ?? associatedTokenAddress(action.recipient, action.mint, action.tokenProgram)) : undefined
@@ -328,6 +354,11 @@ export async function relay(ctx: Ctx, s: SessionInfo, input: RelayInput, appKey:
   if (burnt[0].n >= FAILED_LANDED_PER_DAY) throw new ApiError(429, 'sponsor_cap_reached', 'Too many of this account\'s transactions failed on-chain today. Relaying is paused until tomorrow.', { cap: 'failed_transactions' })
 
   const feeMode = input.vaultFee > 0n ? 'vault' : 'sponsored'
+  // Mirrors the program's fee-mode rule; safety actions are exempt there too.
+  if (!['cancel_recovery', 'revoke_session', 'set_fee_mode'].includes(action.type)) {
+    if (onchain.feeMode === 'sponsored' && feeMode === 'vault') throw bad('This account only allows sponsored fees. Sign again with no vault fee.', 'fee_mode_mismatch')
+    if (onchain.feeMode === 'vault' && feeMode === 'sponsored') throw bad('This account pays its own fees. Sign again with a vault fee.', 'fee_mode_mismatch')
+  }
   const sponsor = feeMode === 'sponsored' ? await sponsorFor(ctx, appKey) : null
   if (feeMode === 'sponsored' && !sponsor) throw unauthorized('Unknown app key.')
   const stored: Stored = {
@@ -339,6 +370,7 @@ export async function relay(ctx: Ctx, s: SessionInfo, input: RelayInput, appKey:
     proof: { authenticatorData: b64url(a.authenticatorData), clientDataJSON: b64url(a.clientDataJSON), signature: b64url(chosen.compact) },
     destinationTokenAccount: destination,
     recoveryRentPayer,
+    sessionRentPayer,
     previousPolicy: action.type === 'set_policy' ? (jsonSafe(onchain.policy) as Record<string, string>) : undefined,
     newSigner: input.action.type === 'add_signer' ? { credentialId: input.action.credentialId, kind: input.action.kind, rpId: input.action.rpId ?? ctx.cfg.WEBAUTHN_RP_ID } : undefined,
   }
@@ -368,8 +400,8 @@ export async function relay(ctx: Ctx, s: SessionInfo, input: RelayInput, appKey:
 
   if (!(await paymasterHealthy(ctx, s.network))) await fail(503, 'paymaster_unavailable', 'The paymaster cannot pay fees right now. Try again later.')
   const maxFee = feeMode === 'vault' ? input.vaultFee : BigInt(sponsor!.max_fee_lamports)
-  const ixs = instructions(chain, chosen.env, chosen.index, a, chosen.compact, destination, recoveryRentPayer)
-  const res = await buildAndSimulate(chain, ixs, { maxFee, payerAllowance: 0n, maxPriorityMicroLamports: ctx.cfg.MAX_PRIORITY_MICROLAMPORTS })
+  const ixs = instructions(chain, chosen.env, chosen.index, a, chosen.compact, destination, recoveryRentPayer, sessionRentPayer)
+  const res = await buildAndSimulate(chain, ixs, { maxFee, payerAllowance: await payerAllowance(chain, action.type), maxPriorityMicroLamports: ctx.cfg.MAX_PRIORITY_MICROLAMPORTS })
   if (!res.ok) {
     if (res.code === 'fee_above_cap') await fail(400, feeMode === 'vault' ? 'invalid_request' : 'sponsor_cap_reached', res.error)
     await fail(400, res.code === 'unauthorized_payer_debit' ? 'simulation_failed' : res.code === 'tx_too_large' ? 'invalid_request' : 'simulation_failed', res.error, res.logs ? { logs: res.logs } : {})
@@ -525,7 +557,7 @@ export async function reconcileJob(ctx: Ctx, j: JobRow) {
   const { env, proof, sig } = rebuild(chain, j, ctx.cfg.WEBAUTHN_RP_ID)
   env.smartAccount = rows[0].address
   const maxFee = j.fee_mode === 'vault' ? BigInt(j.action.vaultFee) : BigInt(j.reserved_lamports) > 0n ? BigInt(j.reserved_lamports) : BigInt(ctx.cfg.SPONSOR_MAX_FEE_LAMPORTS)
-  const res = await buildAndSimulate(chain, instructions(chain, env, j.action.signerIndex, proof, sig, j.action.destinationTokenAccount, j.action.recoveryRentPayer), { maxFee, payerAllowance: 0n, maxPriorityMicroLamports: ctx.cfg.MAX_PRIORITY_MICROLAMPORTS })
+  const res = await buildAndSimulate(chain, instructions(chain, env, j.action.signerIndex, proof, sig, j.action.destinationTokenAccount, j.action.recoveryRentPayer, j.action.sessionRentPayer), { maxFee, payerAllowance: await payerAllowance(chain, j.action_type), maxPriorityMicroLamports: ctx.cfg.MAX_PRIORITY_MICROLAMPORTS })
   if (!res.ok) return release(ctx, j, 'failed', res.code === 'simulation_failed' ? 'simulation_failed' : res.code, res.error)
   await signPersistSend(ctx, chain, j.id, j.attempts + 1, res.built)
   await audit(ctx.db, { actor: 'relayer', action: 'relay.retry', target: j.id, network: j.network, detail: { attempt: j.attempts + 1 } })

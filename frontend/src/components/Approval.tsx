@@ -8,7 +8,7 @@ import { toast } from './Toast'
 import { PinField } from './PinField'
 import { getState, setState, uid } from '../lib/store'
 import { KlyroApiError } from '@klyro/sdk'
-import { ensureSession, me, relayReady, signAction, submit, waitFor, type Job } from '../lib/backend'
+import { ensureSession, me, relayReady, signAction, submit, vaultFeeFor, waitFor, type Job } from '../lib/backend'
 
 function bumpCount(count: number) {
   setState((s) => (s.account ? { ...s, account: { ...s.account, passkey: { ...s.account.passkey, signCount: count } } } : s))
@@ -101,8 +101,9 @@ function Sheet({ plan }: { plan: Plan }) {
       if (live) {
         // Real path: sign the exact KLYRO_V1 message, check it locally, relay it, wait for the chain.
         await ensureSession(acct.passkey, pin)
-        const action = plan.action!(await me())
-        const signed = await signAction(acct.passkey, pin, action, { newCredentialId: plan.newCredentialId })
+        const m = await me()
+        const action = plan.action!(m)
+        const signed = await signAction(acct.passkey, pin, action, { newCredentialId: plan.newCredentialId, vaultFee: vaultFeeFor(m, action) })
         const res = await verifyAssertion(acct.passkey, signed.assertion)
         setSig(toB58(signed.assertion.signatureRaw))
         setChecks(res)

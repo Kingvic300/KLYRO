@@ -126,6 +126,12 @@ export const actionJson = (a: Action): any => {
       return { type: a.type, policy: policyJson(a.policy) }
     case 'add_signer':
       throw new Error('use addSignerJson')
+    case 'create_session':
+      return { type: a.type, sessionKey: a.sessionKey, expiresAt: a.expiresAt.toString(), solLimit: a.solLimit.toString(), tokenLimit: a.tokenLimit.toString(), recipient: a.recipient ?? null }
+    case 'revoke_session':
+      return { type: a.type, sessionKey: a.sessionKey }
+    case 'set_fee_mode':
+      return { type: a.type, mode: a.mode }
   }
 }
 

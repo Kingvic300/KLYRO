@@ -133,7 +133,14 @@ export interface Me {
   signers: { index: number; publicKey: string; kind: string; credentialId: string | null }[]
   policy: { solPerTx: string; solDaily: string; tokenMint: string; tokenPerTx: string; tokenDaily: string }
   recovery: { guardians: string[]; threshold: number; timelockSecs: number; epoch: number }
+  feeMode: 'auto' | 'sponsored' | 'vault'
+  sessionEpoch: number
 }
+/** Fee a vault-paying account signs per action: 2 signatures plus priority, under the program's 100,000 cap. */
+export const VAULT_FEE = 50_000n
+/** Actions the program lets through whatever the fee mode. */
+const FEE_EXEMPT = new Set(['cancel_recovery', 'revoke_session', 'set_fee_mode'])
+export const vaultFeeFor = (m: Me, a: Action) => (m.feeMode === 'vault' && !FEE_EXEMPT.has(a.type) ? VAULT_FEE : 0n)
 export const me = () => client!.request<Me>('GET', '/v1/accounts/me')
 
 /** Wire JSON for a KLYRO_V1 action (u64 values as decimal strings). */
@@ -153,6 +160,12 @@ export function toWire(a: Action, extra: { newCredentialId?: string } = {}): Rec
       return { type: a.type, guardians: a.guardians, threshold: a.threshold, timelockSecs: a.timelockSecs }
     case 'cancel_recovery':
       return { type: a.type, newPublicKey: toB64url(a.newPublicKey), epoch: a.epoch }
+    case 'create_session':
+      return { type: a.type, sessionKey: a.sessionKey, expiresAt: a.expiresAt.toString(), solLimit: a.solLimit.toString(), tokenLimit: a.tokenLimit.toString(), recipient: a.recipient ?? null }
+    case 'revoke_session':
+      return { type: a.type, sessionKey: a.sessionKey }
+    case 'set_fee_mode':
+      return { type: a.type, mode: a.mode }
   }
 }
 
@@ -163,13 +176,14 @@ export interface SignedRelay {
 }
 
 /** Signs `action` with the passkey over the exact KLYRO_V1 message the program will rebuild. */
-export async function signAction(rec: PasskeyRecord, pin: string | undefined, action: Action, extra: { newCredentialId?: string } = {}): Promise<SignedRelay> {
-  const prep = await client!.prepare(action, { publicKey: fromB64(rec.publicKey), credentialId: rec.credentialId, kind: rec.kind ?? 'webauthn', sign: async () => ({}) as WireAssertion })
+export async function signAction(rec: PasskeyRecord, pin: string | undefined, action: Action, extra: { newCredentialId?: string; vaultFee?: bigint } = {}): Promise<SignedRelay> {
+  const vaultFee = extra.vaultFee ?? 0n
+  const prep = await client!.prepare(action, { publicKey: fromB64(rec.publicKey), credentialId: rec.credentialId, kind: rec.kind ?? 'webauthn', sign: async () => ({}) as WireAssertion }, { vaultFee })
   const a = await signWithPasskey(rec, prep.message, pin)
   return {
     assertion: a,
     expiresAt: prep.expiresAt,
-    body: { idempotencyKey: crypto.randomUUID(), nonce: prep.nonce, expiresAt: prep.expiresAt, vaultFee: '0', action: toWire(action, extra), assertion: wire(a) },
+    body: { idempotencyKey: crypto.randomUUID(), nonce: prep.nonce, expiresAt: prep.expiresAt, vaultFee: vaultFee.toString(), action: toWire(action, extra), assertion: wire(a) },
   }
 }
 

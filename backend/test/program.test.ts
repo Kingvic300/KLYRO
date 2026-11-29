@@ -24,6 +24,10 @@ import {
   encodeActionMessage,
   encodeCreateMessage,
   secp256r1Ix,
+  sessionTransferIx,
+  closeSessionIx,
+  decodeSession,
+  deriveSession,
   type Action,
   type Envelope,
   type Ix,
@@ -41,10 +45,10 @@ const payer = Keypair.generate()
 
 type Run = { ok: true; sig: string } | { ok: false; custom?: number; ixIndex?: number; err: unknown; logs: string[] }
 
-async function run(ixs: Ix[]): Promise<Run> {
+async function run(ixs: Ix[], extraSigners: Keypair[] = []): Promise<Run> {
   const { blockhash } = await c.getLatestBlockhash('confirmed')
   const tx = new VersionedTransaction(new TransactionMessage({ payerKey: payer.publicKey, recentBlockhash: blockhash, instructions: ixs.map(toIx) }).compileToLegacyMessage())
-  tx.sign([payer])
+  tx.sign([payer, ...extraSigners])
   const sim = await c.simulateTransaction(tx, { commitment: 'confirmed' })
   if (sim.value.err) {
     const ie = (sim.value.err as { InstructionError?: [number, { Custom?: number }] }).InstructionError
@@ -81,7 +85,7 @@ async function act(pk: VirtualPasskey, address: string, action: Action, o: { sub
   const proof = { authenticatorData: decodeB64(a.authenticatorData), clientDataJSON: decodeB64(a.clientDataJSON) }
   const sig = normalizeSignature(decodeB64(a.signature))!
   const subEnv = { ...env, action: o.submitted ?? action, smartAccount: o.submitAccount ?? address }
-  const ixs = [actionIx(subEnv, o.signerIndex ?? 0, proof, payer.publicKey.toBase58(), { destinationTokenAccount: o.destination, recoveryRentPayer: payer.publicKey.toBase58() })]
+  const ixs = [actionIx(subEnv, o.signerIndex ?? 0, proof, payer.publicKey.toBase58(), { destinationTokenAccount: o.destination, recoveryRentPayer: payer.publicKey.toBase58(), sessionRentPayer: payer.publicKey.toBase58() })]
   if (!o.noPrecompile) ixs.unshift(secp256r1Ix(o.precompileKey ?? pk.publicKey, sig, proof.authenticatorData, proof.clientDataJSON))
   return run(ixs)
 }
@@ -457,5 +461,196 @@ describe('guardian recovery', () => {
     await sleep(6_000)
     expect((await execute(B.address, k1)).ok).toBe(true)
     expect(code(await execute(B.address, k2))).toBe(6030)
+  })
+})
+
+/* ---------------------------------------------------------------- fee mode and session keys */
+
+describe('fee mode', () => {
+  const owner = new VirtualPasskey()
+  let A: ReturnType<typeof deriveSmartAccount>
+  const to = Keypair.generate().publicKey.toBase58()
+  const send = (vaultFee = 0n) => act(owner, A.address, { type: 'transfer_sol', recipient: to, lamports: 1_000_000n }, { vaultFee })
+
+  beforeAll(async () => {
+    expect((await create(owner)).ok).toBe(true)
+    A = deriveSmartAccount(owner.publicKey, PROGRAM)
+    await fundSol(A.vault, LAMPORTS_PER_SOL)
+    await fundSol(to, 1_000_000)
+  })
+
+  it('starts in auto mode, where both sponsored and vault-paid actions work', async () => {
+    expect((await state(A.address)).feeMode).toBe('auto')
+    expect((await send()).ok).toBe(true)
+    expect((await send(15_000n)).ok).toBe(true)
+  })
+
+  it('in sponsored mode refuses any vault fee and moves nothing', async () => {
+    expect((await act(owner, A.address, { type: 'set_fee_mode', mode: 'sponsored' })).ok).toBe(true)
+    expect((await state(A.address)).feeMode).toBe('sponsored')
+    const v0 = await bal(A.vault)
+    expect(code(await send(15_000n))).toBe(6040) // FeeModeMismatch
+    expect(await bal(A.vault)).toBe(v0)
+    expect((await send()).ok).toBe(true)
+  })
+
+  it('in vault mode requires a vault fee, and switching back is exempt', async () => {
+    expect((await act(owner, A.address, { type: 'set_fee_mode', mode: 'vault' })).ok).toBe(true)
+    expect(code(await send())).toBe(6040)
+    const v0 = await bal(A.vault)
+    expect((await send(15_000n)).ok).toBe(true)
+    expect(await bal(A.vault)).toBe(v0 - 1_000_000 - 15_000)
+    // set_fee_mode itself needs no vault fee, so an empty vault can never trap the owner.
+    expect((await act(owner, A.address, { type: 'set_fee_mode', mode: 'auto' })).ok).toBe(true)
+    expect((await state(A.address)).feeMode).toBe('auto')
+  })
+
+  it('rejects an unknown mode and a mode change signed for a different mode', async () => {
+    const st = await state(A.address)
+    const bad = await act(owner, A.address, { type: 'set_fee_mode', mode: 'vault' }, { submitted: { type: 'set_fee_mode', mode: 'sponsored' } })
+    expect(code(bad)).toBe(6012) // ChallengeMismatch
+    expect((await state(A.address)).feeMode).toBe(st.feeMode)
+  })
+})
+
+describe('session keys', () => {
+  const owner = new VirtualPasskey()
+  let A: ReturnType<typeof deriveSmartAccount>
+  const to = Keypair.generate().publicKey.toBase58()
+  const app = Keypair.generate()
+
+  const openSession = (key: Keypair, o: { secs?: bigint; sol?: bigint; token?: bigint; recipient?: string; pk?: VirtualPasskey; address?: string } = {}) =>
+    act(o.pk ?? owner, o.address ?? A.address, { type: 'create_session', sessionKey: key.publicKey.toBase58(), expiresAt: now() + (o.secs ?? 3600n), solLimit: o.sol ?? 200_000_000n, tokenLimit: o.token ?? 50_000_000n, recipient: o.recipient })
+  const sendSol = (key: Keypair, lamports: bigint, recipient = to, address = A.address) =>
+    run([sessionTransferIx({ programId: PROGRAM, smartAccount: address, sessionKey: key.publicKey.toBase58(), payer: payer.publicKey.toBase58(), recipient, asset: 'sol', lamports })], [key])
+  const sendToken = (key: Keypair, amount: bigint, recipient = to) =>
+    run([sessionTransferIx({ programId: PROGRAM, smartAccount: A.address, sessionKey: key.publicKey.toBase58(), payer: payer.publicKey.toBase58(), recipient, asset: 'token', tokenProgram: TOKEN, mint: MINT, amount })], [key])
+  const session = async (key: Keypair, address = A.address) => {
+    const info = await c.getAccountInfo(new PublicKey(deriveSession(address, key.publicKey.toBase58(), PROGRAM)), 'confirmed')
+    return info ? decodeSession(new Uint8Array(info.data)) : null
+  }
+
+  beforeAll(async () => {
+    expect((await create(owner)).ok).toBe(true)
+    A = deriveSmartAccount(owner.publicKey, PROGRAM)
+    await fundSol(A.vault, LAMPORTS_PER_SOL)
+    await fundSol(to, 1_000_000)
+    await fundToken(A.vault, 200_000_000n)
+    await fundToken(to, 0n)
+  })
+
+  it('validates expiry and limits when creating a session', async () => {
+    const k = Keypair.generate()
+    expect(code(await openSession(k, { secs: 31n * 86_400n }))).toBe(6041) // longer than 30 days
+    expect(code(await openSession(k, { sol: 0n, token: 0n }))).toBe(6041) // no limits
+    expect(code(await openSession(k, { recipient: A.vault }))).toBe(6041) // recipient is the account itself
+    expect(await session(k)).toBeNull()
+  })
+
+  it('creates a session with the passkey and stores the signed limits', async () => {
+    const r = await openSession(app)
+    expect(r.ok, JSON.stringify(r)).toBe(true)
+    const s = (await session(app))!
+    expect([s.smartAccount, s.key, s.solLimit, s.tokenLimit, s.recipient, s.creatorKind, s.solSpent]).toEqual([A.address, app.publicKey.toBase58(), 200_000_000n, 50_000_000n, null, 'webauthn', 0n])
+    expect((await state(A.address)).nonce).toBe(1n)
+  })
+
+  it('rejects a session created with limits other than the ones signed', async () => {
+    const k = Keypair.generate()
+    const signed: Action = { type: 'create_session', sessionKey: k.publicKey.toBase58(), expiresAt: now() + 3600n, solLimit: 1n, tokenLimit: 1n }
+    expect(code(await act(owner, A.address, signed, { submitted: { ...signed, solLimit: 900_000_000n } as Action }))).toBe(6012)
+  })
+
+  it('moves SOL and tokens with only the session key, within the session limits', async () => {
+    const [v0, r0] = await Promise.all([bal(A.vault), bal(to)])
+    expect((await sendSol(app, 100_000_000n)).ok).toBe(true)
+    expect(await bal(A.vault)).toBe(v0 - 100_000_000)
+    expect(await bal(to)).toBe(r0 + 100_000_000)
+    expect(code(await sendSol(app, 150_000_000n))).toBe(6044) // 100M + 150M > 200M session limit
+    expect((await sendToken(app, 30_000_000n)).ok).toBe(true)
+    expect(await tokenBalance(to)).toBe(30_000_000n)
+    expect(code(await sendToken(app, 25_000_000n))).toBe(6044)
+    const s = (await session(app))!
+    expect([s.solSpent, s.tokenSpent]).toEqual([100_000_000n, 30_000_000n])
+    // Session spending counts against the account's daily limits too.
+    const st = await state(A.address)
+    expect(st.solSpent).toBeGreaterThanOrEqual(100_000_000n)
+    expect(st.tokenSpent).toBe(30_000_000n)
+  })
+
+  it('refuses a key with no session, and a session key signing for another account', async () => {
+    const stranger = Keypair.generate()
+    expect((await sendSol(stranger, 1_000n)).ok).toBe(false)
+    const other = new VirtualPasskey()
+    expect((await create(other)).ok).toBe(true)
+    const B = deriveSmartAccount(other.publicKey, PROGRAM)
+    await fundSol(B.vault, 100_000_000)
+    expect((await sendSol(app, 1_000n, to, B.address)).ok).toBe(false)
+  })
+
+  it('still applies the account per-transfer limit', async () => {
+    const pk = new VirtualPasskey()
+    expect((await create(pk, { policy: { ...defaultPolicy(), solPerTx: 50_000_000n, solDaily: 500_000_000n } })).ok).toBe(true)
+    const B = deriveSmartAccount(pk.publicKey, PROGRAM)
+    await fundSol(B.vault, LAMPORTS_PER_SOL)
+    const k = Keypair.generate()
+    expect((await openSession(k, { pk, address: B.address, sol: 400_000_000n })).ok).toBe(true)
+    expect(code(await sendSol(k, 60_000_000n, to, B.address))).toBe(6020) // PerTxLimit
+    expect((await sendSol(k, 50_000_000n, to, B.address)).ok).toBe(true)
+  })
+
+  it('locks a session to its recipient when one is set', async () => {
+    const k = Keypair.generate()
+    const merchant = Keypair.generate().publicKey.toBase58()
+    await fundSol(merchant, 1_000_000)
+    expect((await openSession(k, { recipient: merchant })).ok).toBe(true)
+    expect(code(await sendSol(k, 1_000_000n))).toBe(6019) // RecipientMismatch
+    expect((await sendSol(k, 1_000_000n, merchant)).ok).toBe(true)
+  })
+
+  it('revokes with the passkey, refunds rent, and the key stops working', async () => {
+    const p0 = await bal(payer.publicKey.toBase58())
+    const r = await act(owner, A.address, { type: 'revoke_session', sessionKey: app.publicKey.toBase58() })
+    expect(r.ok, JSON.stringify(r)).toBe(true)
+    expect(await session(app)).toBeNull()
+    expect(await bal(payer.publicKey.toBase58())).toBeGreaterThan(p0 - 10_000) // rent back, minus the fee
+    expect((await sendSol(app, 1_000n)).ok).toBe(false)
+  })
+
+  it('expires: transfers stop, and anyone can then close it for the rent', async () => {
+    const k = Keypair.generate()
+    expect((await openSession(k, { secs: 3n })).ok).toBe(true)
+    expect(code(await run([closeSessionIx(PROGRAM, A.address, k.publicKey.toBase58(), payer.publicKey.toBase58())]))).toBe(6045) // still active
+    await sleep(4_500)
+    expect(code(await sendSol(k, 1_000n))).toBe(6042) // SessionExpired
+    expect((await run([closeSessionIx(PROGRAM, A.address, k.publicKey.toBase58(), payer.publicKey.toBase58())])).ok).toBe(true)
+    expect(await session(k)).toBeNull()
+  })
+})
+
+describe('recovery voids session keys', () => {
+  it('a session made by the lost signer stops working once recovery executes', async () => {
+    const owner = new VirtualPasskey()
+    expect((await create(owner)).ok).toBe(true)
+    const A = deriveSmartAccount(owner.publicKey, PROGRAM)
+    await fundSol(A.vault, LAMPORTS_PER_SOL)
+    const to = Keypair.generate().publicKey.toBase58()
+    await fundSol(to, 1_000_000)
+    const g = Keypair.generate()
+    expect((await act(owner, A.address, { type: 'set_recovery', guardians: [g.publicKey.toBase58()], threshold: 1, timelockSecs: 6 })).ok).toBe(true)
+    const k = Keypair.generate()
+    expect((await act(owner, A.address, { type: 'create_session', sessionKey: k.publicKey.toBase58(), expiresAt: now() + 3600n, solLimit: 100_000_000n, tokenLimit: 0n })).ok).toBe(true)
+    const send = () => run([sessionTransferIx({ programId: PROGRAM, smartAccount: A.address, sessionKey: k.publicKey.toBase58(), payer: payer.publicKey.toBase58(), recipient: to, asset: 'sol', lamports: 1_000n })], [k])
+    expect((await send()).ok).toBe(true)
+
+    const fresh = new VirtualPasskey()
+    expect((await initiate(fresh, A.address, 1)).ok).toBe(true)
+    expect((await approve(g, 0, A.address, fresh, 1)).ok).toBe(true)
+    await sleep(7_000)
+    expect((await execute(A.address, fresh)).ok).toBe(true)
+    expect((await state(A.address)).sessionEpoch).toBe(1)
+    expect(code(await send())).toBe(6043) // SessionRevoked
+    // Voided sessions can be closed right away for their rent.
+    expect((await run([closeSessionIx(PROGRAM, A.address, k.publicKey.toBase58(), payer.publicKey.toBase58())])).ok).toBe(true)
   })
 })

@@ -125,6 +125,8 @@ export function accountRoutes(ctx: Ctx) {
         policy: onchain.policy,
         spent: { day: onchain.spendDay, sol: onchain.solSpent, token: onchain.tokenSpent },
         recovery: { guardians: onchain.guardians, threshold: onchain.recoveryThreshold, timelockSecs: onchain.recoveryTimelockSecs, epoch: onchain.recoveryEpoch },
+        feeMode: onchain.feeMode,
+        sessionEpoch: onchain.sessionEpoch,
       }),
     )
   })

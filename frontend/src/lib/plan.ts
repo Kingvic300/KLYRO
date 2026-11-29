@@ -47,8 +47,8 @@ export interface Plan {
   logKind: Parameters<typeof log>[0]['kind']
   /**
    * The KLYRO_V1 action the program executes, built from the account's on-chain state. Plans
-   * without one (sessions, staking, fee toggle) have no program instruction yet: they are only
-   * signed locally and are labelled as not executed.
+   * without one (staking) have no program instruction yet: they are only signed locally and are
+   * labelled as not executed.
    */
   action?: (me: Me) => Action
   /** add_signer: the new passkey's credential id, so the server can map it on new devices. */
@@ -283,6 +283,9 @@ export function sessionPlan(label: string, key: SessionKeypair, limit: number, h
   if (limit > s.policy.dailyLimit) risks.push({ level: 'warn', text: 'Session limit is above your daily limit; the daily limit still applies.' })
   if (hours > 24 * 7) risks.push({ level: 'warn', text: 'Sessions longer than 7 days are rarely needed.' })
   if (!programs.length) risks.push({ level: 'block', text: 'Pick at least one program the key may call.' })
+  if (hours > 24 * 30) risks.push({ level: 'block', text: 'Sessions can last at most 30 days.' })
+  if (!(limit > 0)) risks.push({ level: 'block', text: 'Set a USDC limit above zero.' })
+  risks.push({ level: 'info', text: 'The key can only send USDC from your vault, up to this limit, and your daily limit still applies.' })
   return {
     id: b.id,
     title: 'Authorize session key',
@@ -298,6 +301,13 @@ export function sessionPlan(label: string, key: SessionKeypair, limit: number, h
         programs: programs.map((p) => knownPrograms[p] ?? short(p)).join(', '),
       }),
     ],
+    action: () => ({
+      type: 'create_session',
+      sessionKey: publicKey,
+      expiresAt: BigInt(Math.floor(Date.now() / 1000) + hours * 3600),
+      solLimit: 0n,
+      tokenLimit: BigInt(Math.round(limit * 10 ** USDC_DECIMALS)),
+    }),
     apply: () => {
       setState((st) => ({
         ...st,
@@ -324,6 +334,7 @@ export function revokeSessionPlan(id: string): Plan {
     risks: [{ level: 'info', text: 'Takes effect in the next slot. Pending session transactions fail.' }],
     logKind: 'session',
     instructions: [b.pre, executeIx(a, 'revoke_session', [{ label: 'session_key', key: k.publicKey }])],
+    action: () => ({ type: 'revoke_session', sessionKey: k.publicKey }),
     apply: () => {
       setState((st) => ({ ...st, sessions: st.sessions.map((x) => (x.id === id ? { ...x, revokedAt: Date.now(), secretKey: undefined } : x)) }))
       log({ kind: 'session', title: `Revoked ${k.label}`, status: 'signed' })
@@ -374,11 +385,13 @@ export function sponsorPlan(enabled: boolean): Plan {
   return {
     id: b.id,
     title: enabled ? 'Enable gas sponsorship' : 'Disable gas sponsorship',
-    summary: enabled ? 'Paymaster covers network fees' : 'Fees paid from the vault in SOL',
+    summary: enabled ? 'Paymaster covers network fees' : 'Fees paid from the vault in SOL (up to 0.00005 SOL per action)',
     feePayer: b.feePayer,
     risks: [],
     logKind: 'sponsor',
-    instructions: [b.pre, executeIx(a, 'set_fee_mode', [], { sponsored: enabled })],
+    instructions: [b.pre, executeIx(a, 'set_fee_mode', [], { mode: enabled ? 'auto' : 'vault' })],
+    // "auto": the paymaster pays, and the vault only when sponsorship runs out. "vault": the vault always pays.
+    action: () => ({ type: 'set_fee_mode', mode: enabled ? 'auto' : 'vault' }),
     apply: () => {
       setState((st) => ({ ...st, sponsor: { ...st.sponsor, enabled } }))
       log({ kind: 'sponsor', title: enabled ? 'Sponsorship on' : 'Sponsorship off', status: 'signed' })
