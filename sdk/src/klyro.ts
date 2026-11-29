@@ -1,4 +1,4 @@
-import { fromB64, toB64 } from './bytes.js'
+import { fromB64 } from './bytes.js'
 import { DEFAULT_PROGRAM_ID, DEFAULT_RPC, Rpc, USDC, deriveAccount, newSessionKeypair, resolveName, solPrice, type Cluster } from './chain.js'
 import {
   capabilities,
@@ -6,14 +6,10 @@ import {
   createPasskey,
   discoverPasskey,
   setRpId,
-  signCountOf,
-  signWithPasskey,
   unlockBrowserKey,
-  verifyAssertion,
-  type Assertion,
-  type Check,
 } from './passkey.js'
 import * as prep from './prepare.js'
+import { KlyroClient, passkeySigner, type RelayJob } from './client.js'
 import type { PreparedTx } from './prepare.js'
 import { DEFAULT_STATE, browserStorage, memoryStorage, type Account, type Storage, type WalletState } from './types.js'
 
@@ -51,10 +47,9 @@ export interface Approval {
 }
 
 export interface ApproveResult {
+  /** relayed = confirmed on-chain; signed = submitted but not (yet) confirmed. */
   status: 'relayed' | 'signed'
-  checks: Check[]
-  approval: Approval
-  /** Present when a server relayed the transaction. */
+  job: RelayJob
   signature?: string
 }
 
@@ -76,12 +71,15 @@ export class Klyro {
   readonly programId: string
   readonly apiUrl?: string
   readonly storage: Storage
+  /** API client when apiUrl is set. */
+  readonly client?: KlyroClient
 
   constructor(opts: KlyroOptions = {}) {
     this.cluster = opts.cluster ?? 'devnet'
     this.rpc = new Rpc(opts.rpc ?? DEFAULT_RPC[this.cluster])
     this.programId = opts.programId ?? DEFAULT_PROGRAM_ID
     this.apiUrl = opts.apiUrl?.replace(/\/$/, '')
+    if (this.apiUrl) this.client = new KlyroClient({ apiUrl: this.apiUrl, network: this.cluster === 'devnet' ? 'devnet' : 'mainnet' })
     this.storage = opts.storage ?? (typeof localStorage === 'undefined' ? memoryStorage() : browserStorage())
     if (opts.rpId) setRpId(opts.rpId)
   }
@@ -225,38 +223,23 @@ export class Wallet {
   }
 
   /**
-   * Sign a prepared transaction with the passkey (or PIN), verify the assertion
-   * exactly as the program will, then relay it if a server is configured.
+   * Sign a prepared transaction with the passkey (or PIN) over the KLYRO_V1 message and relay it
+   * through the Klyro server (`apiUrl`), then wait for confirmation. Signing a message without a
+   * server is not offered: an unrelayed approval executes nothing.
    */
-  async approve(tx: PreparedTx, opts: { pin?: string; idempotencyKey?: string } = {}): Promise<ApproveResult> {
+  async approve(tx: PreparedTx, opts: { pin?: string; idempotencyKey?: string; client?: KlyroClient } = {}): Promise<ApproveResult> {
     if (tx.blocked) throw new KlyroError(tx.risks.filter((r) => r.level === 'block').map((r) => r.text).join(' '), 'blocked_by_policy')
-    const message = tx.message(this.account, this.klyro.programId, crypto.randomUUID())
-    const a: Assertion = await signWithPasskey(this.account.signer, message, opts.pin)
-    const checks = await verifyAssertion(this.account.signer, a)
-    if (!checks.every((c) => c.ok)) throw new KlyroError(`Verification failed: ${checks.filter((c) => !c.ok).map((c) => c.label).join(', ')}`, 'signature_mismatch')
-
-    this.account = { ...this.account, signer: { ...this.account.signer, signCount: signCountOf(a) } }
-    if (tx.onApproved) this.state = tx.onApproved(this.state)
-    await this.save()
-
-    const approval: Approval = {
-      message: toB64(message),
-      credentialId: a.credentialId,
-      publicKey: this.account.signer.publicKey,
-      authenticatorData: toB64(a.authenticatorData),
-      clientDataJSON: toB64(a.clientDataJSON),
-      signature: toB64(a.signatureRaw),
+    if (!tx.action) throw new KlyroError(`"${tx.kind}" has no on-chain instruction yet.`, 'unsupported_action')
+    const client = opts.client ?? this.klyro.client
+    if (!client) throw new KlyroError('Set apiUrl (your Klyro server) to approve and relay transactions.', 'not_configured')
+    if (!client.session) await client.signIn(passkeySigner(this.account.signer, opts.pin))
+    const job = await client.relay(tx.action, passkeySigner(this.account.signer, opts.pin), { idempotencyKey: opts.idempotencyKey })
+    const done = await client.waitForConfirmation(job.id)
+    if (done.status === 'confirmed' && tx.onApproved) {
+      this.state = tx.onApproved(this.state)
+      await this.save()
     }
-    if (!this.klyro.apiUrl) return { status: 'signed', checks, approval }
-
-    const res = await fetch(`${this.klyro.apiUrl}/relay`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ account: this.address, approval, idempotencyKey: opts.idempotencyKey ?? crypto.randomUUID() }),
-    })
-    const body = await res.json().catch(() => ({}))
-    if (!res.ok) throw new KlyroError(body.error ?? `Relay failed (${res.status})`, body.code ?? 'relay_failed')
-    return { status: 'relayed', checks, approval, signature: body.signature }
+    return { status: done.status === 'confirmed' ? 'relayed' : 'signed', job: done, signature: done.signature ?? undefined }
   }
 
   /** JSON that `klyro.restore()` accepts. A browser key stays encrypted with its PIN. */
