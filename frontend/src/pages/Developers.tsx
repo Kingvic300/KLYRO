@@ -48,7 +48,8 @@ export function Snippet({ code, file }: { code: string; file?: string }) {
 
 type Param = [string, string, string]
 
-function Params({ rows, head = ['Name', 'Type', 'What it does'] }: { rows: Param[]; head?: [string, string, string] }) {
+/** `prose` sets the middle column as text instead of a type. */
+function Params({ rows, head = ['Name', 'Type', 'What it does'], prose = false }: { rows: Param[]; head?: [string, string, string]; prose?: boolean }) {
   return (
     <div className="mt-5 overflow-x-auto rounded-2xl border border-line">
       <table className="w-full min-w-[520px] text-left text-sm">
@@ -65,7 +66,7 @@ function Params({ rows, head = ['Name', 'Type', 'What it does'] }: { rows: Param
           {rows.map(([n, t, d]) => (
             <tr key={n} className="border-t border-line align-top">
               <td className="px-4 py-3 font-mono text-[13px] font-medium whitespace-nowrap">{n}</td>
-              <td className="px-4 py-3 font-mono text-[12.5px] text-dim">{t}</td>
+              <td className={prose ? 'px-4 py-3 text-dim' : 'px-4 py-3 font-mono text-[12.5px] text-dim'}>{t}</td>
               <td className="px-4 py-3 text-dim">{d}</td>
             </tr>
           ))}
@@ -91,14 +92,110 @@ const sections: Section[] = [
     body: (
       <>
         <p>One package, three small dependencies (noble curves and hashes, scure base). Runs in any browser with WebAuthn, and the server helpers run in Node 20 or any runtime with WebCrypto.</p>
-        <p className="mt-3">Status: devnet preview. The Klyro program isn’t deployed yet, so approvals come back fully verified and signed, and are posted to your relayer when you set one.</p>
+        <p className="mt-3">
+          It has two parts. <code>@klyro/sdk/connect</code> lets people use their Klyro account inside your app (Stellar, live on testnet). The root <code>@klyro/sdk</code> export is the Solana SDK, a devnet preview: the Klyro program isn’t deployed yet, so
+          approvals come back fully verified and signed, and are posted to your relayer when you set one.
+        </p>
       </>
     ),
     code: { file: 'shell', code: `npm i @klyro/sdk` },
   },
   {
-    id: 'quickstart',
+    id: 'networks',
     group: 'Start',
+    title: 'Networks',
+    body: (
+      <>
+        <p>One passkey works across chains. What each one supports today:</p>
+        <Params
+          head={['Chain', 'Account', 'From your app']}
+          prose
+          rows={[
+            ['Stellar', 'Smart account (Soroban contract): limits, lock, allowlist, guardians, session keys. Fees sponsored or paid in USDC.', 'Klyro Connect: connect, pay, sign, sessions, webhooks. Bridging out through NEAR Intents (mainnet).'],
+            ['Solana', 'Smart account program: limits, signers, session keys, guardians.', 'The Solana SDK below (devnet preview).'],
+            ['Sui', 'The passkey’s native Sui address. Gas sponsored by Klyro.', 'Inside the Klyro app only.'],
+            ['Base', 'A Coinbase Smart Wallet owned by the passkey.', 'Receive only for now.'],
+            ['Starknet', 'A passkey account in Cairo with limits and a lock.', 'Not deployed yet.'],
+          ]}
+        />
+      </>
+    ),
+  },
+  {
+    id: 'connect-stellar',
+    group: 'Klyro Connect · Stellar',
+    title: 'Connect in the browser',
+    body: (
+      <>
+        <p>
+          Let people use their Klyro account in your app. Each call opens the Klyro popup; the user confirms with their passkey there, and your page never sees a key. The popup only answers origins you register for your app in the developer
+          dashboard (Klyro app → Connect).
+        </p>
+        <Params
+          rows={[
+            ['connect()', '{ address, network }', 'Asks to connect. Creates a passkey account in place if the user has none.'],
+            ['pay(requestId)', '{ hash, address }', 'Pays a payment request your server created. Amount and recipient are fixed by the request.'],
+            ['signMessage(message)', 'SignedMessage', 'A passkey signature over your message, bound to your app. Check it on your server with verifyMessage.'],
+            ['requestSession(s)', '{ address, expiresAt }', '{ sessionKey, asset, limit, hours, recipient?, label? }: a key your app holds that can spend up to limit of one asset for that many hours, optionally to one recipient only.'],
+          ]}
+        />
+        <p className="mt-3">Every call is async. Errors are <code>KlyroConnectError</code> with a <code>code</code>, such as <code>closed</code> when the user closes the popup.</p>
+      </>
+    ),
+    code: {
+      file: 'app.ts',
+      code: `import { KlyroConnect } from '@klyro/sdk/connect'
+
+const klyro = new KlyroConnect({ appId: 'app_…' })
+
+const { address } = await klyro.connect()
+
+// requestId comes from your server (createPaymentRequest)
+const { hash } = await klyro.pay(requestId)
+
+const signed = await klyro.signMessage('Log in to Chess Arena')
+await fetch('/login', { method: 'POST', body: JSON.stringify(signed) })`,
+    },
+  },
+  {
+    id: 'connect-server',
+    group: 'Klyro Connect · Stellar',
+    title: 'Connect on your server',
+    body: (
+      <>
+        <p>Keep the API key on your server. It creates payment requests, reads their status, checks signed messages, and verifies webhooks.</p>
+        <Params
+          rows={[
+            ['createPaymentRequest', 'PaymentRequest', '{ to, asset, amount?, memo?, expiresInSecs? }: a request your customer pays in the popup, or by opening its url. asset is XLM or USDC.'],
+            ['getPaymentRequest', 'PaymentRequest', '(id): status open, pending, paid, failed, expired or refunded, with paidTx and paidBy.'],
+            ['verifyMessage', 'boolean', '(signed): true when the signature came from a passkey on that account, for your app and that exact message.'],
+            ['verifyWebhook', 'boolean', '(rawBody, header, secret): checks X-Klyro-Signature on payment.confirmed webhooks (HMAC-SHA256, 5 minute tolerance).'],
+          ]}
+        />
+        <p className="mt-3">All but verifyWebhook are async. Usage is metered per app in the dashboard. Billing is not charged yet.</p>
+      </>
+    ),
+    code: {
+      file: 'server.ts',
+      code: `import { KlyroServer, verifyWebhook } from '@klyro/sdk/connect/server'
+
+const klyro = new KlyroServer({ apiKey: process.env.KLYRO_API_KEY! })
+
+const req = await klyro.createPaymentRequest({ to: 'G…', asset: 'USDC', amount: '12.50', memo: 'Order 1042' })
+// send req.id to the browser, then: klyro.pay(req.id)
+
+app.post('/webhooks/klyro', async (c) => {
+  const raw = await c.req.text()
+  if (!verifyWebhook(raw, c.req.header('x-klyro-signature'), process.env.KLYRO_WEBHOOK_SECRET!)) return c.text('bad', 401)
+  const { event, data } = JSON.parse(raw) // event === 'payment.confirmed'
+  await markPaid(data.requestId, data.tx)
+  return c.text('ok')
+})`,
+    },
+  },
+  {
+    id: 'quickstart',
+    group: 'Solana SDK',
     title: 'Quick start',
     body: <p>Create or sign in to a wallet, prepare a USDC transfer, show the user what it does, and approve it with their passkey.</p>,
     code: {
@@ -119,7 +216,7 @@ if (!blocked) {
   },
   {
     id: 'client',
-    group: 'Client',
+    group: 'Solana · Client',
     title: 'new Klyro(options)',
     body: (
       <>
@@ -144,7 +241,7 @@ if (!blocked) {
   },
   {
     id: 'connect',
-    group: 'Client',
+    group: 'Solana · Client',
     title: 'Connect a wallet',
     body: (
       <>
@@ -177,7 +274,7 @@ await wallet.balances()  // { sol, usdc, solPrice, totalUsd }`,
   },
   {
     id: 'prepare',
-    group: 'Transactions',
+    group: 'Solana · Transactions',
     title: 'Prepare',
     body: (
       <>
@@ -206,7 +303,7 @@ tx.instructions   // [secp256r1::verify, klyro::execute]` },
   },
   {
     id: 'explain',
-    group: 'Transactions',
+    group: 'Solana · Transactions',
     title: 'Explain',
     body: (
       <p>
@@ -227,7 +324,7 @@ tx.instructions   // [secp256r1::verify, klyro::execute]` },
   },
   {
     id: 'approve',
-    group: 'Transactions',
+    group: 'Solana · Transactions',
     title: 'Approve',
     body: (
       <>
@@ -254,7 +351,7 @@ tx.instructions   // [secp256r1::verify, klyro::execute]` },
   },
   {
     id: 'sessions',
-    group: 'Transactions',
+    group: 'Solana · Transactions',
     title: 'Session keys',
     body: <p>A session key lets your app act for a few hours within a USDC limit, without a passkey prompt for every action. Keep the secret key in your app; revoke it any time.</p>,
     code: {
@@ -272,7 +369,7 @@ await wallet.approve(wallet.sessions.revoke(publicKey))`,
   },
   {
     id: 'backup',
-    group: 'Transactions',
+    group: 'Solana · Transactions',
     title: 'Backup and restore',
     body: <p>A backup restores the wallet in another browser. A passkey wallet’s backup holds no secret; a browser-key backup holds the key encrypted with the PIN (Argon2id).</p>,
     code: { file: 'backup.ts', code: `const json = wallet.backup()
@@ -282,7 +379,7 @@ const again = await klyro.restore(json, pin)` },
   },
   {
     id: 'server',
-    group: 'Server',
+    group: 'Solana · Server',
     title: 'Relayer',
     body: (
       <>
@@ -320,7 +417,7 @@ app.post('/relay', async (req, res) => {
   },
   {
     id: 'errors',
-    group: 'Server',
+    group: 'Solana · Server',
     title: 'Errors',
     body: (
       <Params
@@ -433,7 +530,7 @@ export default function Developers() {
         </p>
         <h1 className="mt-5 max-w-4xl font-display text-5xl leading-[0.95] font-bold tracking-[-0.04em] sm:text-7xl">Passkey wallets in your app.</h1>
         <p className="mt-6 max-w-2xl text-lg leading-relaxed text-dim">
-          One TypeScript package to create accounts, prepare readable transactions, approve them with a passkey or PIN, and relay them with sponsored fees.
+          One TypeScript package for passkey accounts on Stellar, Solana and more: connect people’s Klyro accounts to your app, prepare readable transactions, approve them with a passkey, and relay them with sponsored fees.
         </p>
         <div className="mt-8 flex flex-wrap items-center gap-3">
           <button
@@ -493,7 +590,7 @@ export default function Developers() {
           <section id="playground" className="scroll-mt-28 pt-12">
             <p className="text-xs font-medium text-faint">Live</p>
             <h2 className="mt-1 font-display text-3xl font-semibold tracking-tight">Playground</h2>
-            <p className="mt-3 mb-6 max-w-2xl text-[15.5px] leading-relaxed text-dim">Each button calls the SDK from this page against devnet and mainnet reads. Passkey prompts are skipped by using a PIN key.</p>
+            <p className="mt-3 mb-6 max-w-2xl text-[15.5px] leading-relaxed text-dim">Each button calls the Solana SDK from this page against devnet and mainnet reads. Passkey prompts are skipped by using a PIN key.</p>
             <Playground />
             <p className="mt-10 text-sm text-dim">
               Want to see the full wallet built on this?{' '}
