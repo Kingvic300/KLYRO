@@ -43,7 +43,7 @@ export default function Receive() {
               <motion.span
                 initial={{ top: '8%' }}
                 animate={{ top: ['8%', '88%', '8%'] }}
-                transition={{ duration: 2.4, ease: 'easeInOut', repeat: 2 }}
+                transition={{ duration: 2.4, ease: 'easeInOut', repeat: Infinity }}
                 className="absolute inset-x-5 h-0.5 rounded-full bg-acid shadow-[0_0_16px_4px] shadow-acid/60"
               />
             </motion.div>
