@@ -28,6 +28,7 @@ import { kycRoutes, tierRisks } from './kyc'
 import { insights, search } from './insights'
 import { billsRoutes, fulfilBill } from './bills'
 import { bridgeRoutes } from './bridge'
+import { lastUpkeep } from './upkeep'
 import { merchantRoutes, verifiedMerchants } from './merchants'
 import { devAppRoutes, meter } from '../connect/connect'
 import { encryptSecret } from './secrets'
@@ -178,13 +179,18 @@ export function stellarRoutes(ctx: Ctx) {
     })
   })
 
-  r.get('/health', async (c) => c.json({ network: net(ctx).name, ...(await health(net(ctx))) }))
+  r.get('/health', async (c) => {
+    const up = await lastUpkeep(ctx)
+    // Contract rent and paymaster funds from the hourly upkeep (no secrets: balances are public on-chain).
+    return c.json({ network: net(ctx).name, ...(await health(net(ctx))), upkeep: up ? { at: up.at, rent: up.rent, paymaster: up.paymaster } : null })
+  })
 
   /* ------------------------------------------------------------ accounts */
 
   r.post('/accounts', ipLimit('create', ctx.cfg.STELLAR_CREATE_PER_IP_PER_DAY, 86_400), async (c) => {
     const n = net(ctx)
     const i = await body(c, z.object({ publicKey: pubKeyField, credentialId: z.string().min(1).max(1024), label: z.string().min(1).max(60).default('First device') }))
+    if ((await lastUpkeep(ctx))?.paymaster.paused) throw unavailable('Klyro is not creating new Stellar accounts for a moment. Try again later.', 'paymaster_low')
     const key = uncompressed(decodeB64(i.publicKey))
     let created
     try {

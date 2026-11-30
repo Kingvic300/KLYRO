@@ -46,22 +46,35 @@ cargo test                 # 15 tests with real P-256 and Ed25519 signatures
 ## Deploy
 
 ```sh
-stellar contract upload --wasm target/wasm32v1-none/release/klyro_account.wasm --source <deployer> --network mainnet
-stellar contract deploy --wasm target/wasm32v1-none/release/klyro_factory.wasm --source <deployer> --network mainnet -- --account_wasm <account wasm hash>
-stellar contract extend --wasm-hash <account wasm hash> --ledgers-to-extend 3110400 --source <deployer> --network mainnet   # keep the code alive (max TTL, about 6 months)
+stellar contract build
+cd ../../backend
+# Dry run: prices every step, sends nothing.
+STELLAR_NETWORK=mainnet DEPLOYER_SECRET=S… PAYMASTER_SECRET=S… npx tsx scripts/stellar-deploy.ts
+# Deploy.
+STELLAR_NETWORK=mainnet DEPLOYER_SECRET=S… PAYMASTER_SECRET=S… npx tsx scripts/stellar-deploy.ts --yes
 ```
+
+`scripts/stellar-deploy.ts` uploads both WASMs (skipped if already on-chain), deploys the factory at an address fixed by the deployer and the account WASM, renews the code and the factory to the maximum lifetime (about 180 days), creates the paymaster if needed (`PAYMASTER_FUND_XLM`, default 50) and adds its USDC trustline. Re-running it only does what is missing. Tested on testnet on 2026-11-30: a fresh deployer and paymaster, then a user account created through the new factory.
+
+### Keeping it running
+
+The backend's hourly upkeep (`src/stellar/upkeep.ts`, also in `GET /v1/cron/tick`):
+
+- **Rent.** Each user account renews its own storage when used. The shared account code, the factory and its code are renewed by the paymaster when fewer than `STELLAR_RENEW_BELOW_DAYS` (60) remain. A dormant account whose storage was archived is restored automatically the next time it is used (the paymaster pays).
+- **Paymaster funds.** Logged as errors below `STELLAR_PAYMASTER_MIN_XLM` (100) or `STELLAR_PAYMASTER_MIN_USDC` (50). Below half the XLM minimum, new account creation pauses until it is topped up; payments keep working.
+- **Status.** `GET /v1/stellar/health` reports each entry's days of rent left and the paymaster's balances.
 
 ## Mainnet budget
 
-Measured on 2026-11-29. Uploads were simulated against mainnet itself (`backend/scripts/stellar-budget.ts`); per-user costs scale testnet charges by mainnet's rent settings, which differ from testnet only in rent (mainnet: 120-day minimum lifetime for new entries, and a higher rent rate per KB). Rent figures for accounts are an upper bound.
+Measured on 2026-11-29; uploads re-measured on 2026-11-30. Uploads were simulated against mainnet itself (`backend/scripts/stellar-budget.ts`); per-user costs scale testnet charges by mainnet's rent settings, which differ from testnet only in rent (mainnet: 120-day minimum lifetime for new entries, and a higher rent rate per KB). Rent figures for accounts are an upper bound.
 
 | Item | XLM |
 | --- | --- |
-| Upload account WASM (20 KB, includes 120 days of rent) | 27.22 |
+| Upload account WASM (24.7 KB, includes 120 days of rent) | 31.94 |
 | Upload factory WASM (1.7 KB) | 3.84 |
 | Deploy the factory | about 1 |
 | Minimum balances: deployer and paymaster (1 XLM each) | 2 |
-| **Deploy total** | **about 34** |
+| **Deploy total** | **about 39** |
 | Keep the account WASM alive for a further year | about 83 |
 | Each new user account (paid by the paymaster) | up to 0.75 |
 | Each passkey transfer | about 0.0012 |

@@ -109,6 +109,12 @@ const Env = z.object({
   STELLAR_BRIDGE_REFUND_TO: z.string().regex(/^G[A-Z2-7]{55}$/).optional(),
   /** Soroswap router to swap through (defaults to Soroswap's deployment on the network). */
   STELLAR_SWAP_ROUTER: z.string().regex(/^C[A-Z2-7]{55}$/).optional(),
+  /** Warn when the paymaster holds less XLM than this; below half of it, new Stellar accounts are paused. */
+  STELLAR_PAYMASTER_MIN_XLM: int.default(100),
+  /** Warn when the paymaster holds less USDC than this (it pays bill and bridge refunds). */
+  STELLAR_PAYMASTER_MIN_USDC: int.default(50),
+  /** Renew the shared contract code and factory when they have fewer days of rent left than this. */
+  STELLAR_RENEW_BELOW_DAYS: int.default(60),
   /** Sponsored Stellar account creations allowed per IP per day. */
   STELLAR_CREATE_PER_IP_PER_DAY: int.default(5),
   PRICE_API_URL: z.string().url().default('https://api.coingecko.com/api/v3'),

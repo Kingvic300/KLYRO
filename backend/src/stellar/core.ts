@@ -11,7 +11,7 @@
  */
 import { p256 } from '@noble/curves/nist.js'
 import { sha256 } from '@noble/hashes/sha2.js'
-import { Account, Address, Asset, Contract, Keypair, Operation, TransactionBuilder, authorizeEntry, nativeToScVal, rpc, scValToNative, xdr } from '@stellar/stellar-sdk'
+import { Account, Address, Asset, Contract, Keypair, Operation, SorobanDataBuilder, TransactionBuilder, authorizeEntry, nativeToScVal, rpc, scValToNative, xdr } from '@stellar/stellar-sdk'
 
 export interface StellarNet {
   rpcUrl: string
@@ -102,6 +102,11 @@ function send(n: StellarNet, op: xdr.Operation, maxFeeStroops = Number(process.e
       const tx = new TransactionBuilder(source, { fee: '100', networkPassphrase: n.passphrase }).addOperation(op).setTimeout(60).build()
       const sim = await s.simulateTransaction(tx)
       if (rpc.Api.isSimulationError(sim)) throw new Error(`simulation failed: ${sim.error}`)
+      // A dormant account's storage may be archived: restore it first, then simulate again.
+      if (rpc.Api.isSimulationRestore(sim)) {
+        await restore(n, s, sim.restorePreamble)
+        continue
+      }
       const ready = rpc.assembleTransaction(tx, sim).build()
       if (Number(ready.fee) > maxFeeStroops) throw new Error(`fee ${ready.fee} stroops is above the cap of ${maxFeeStroops}`)
       ready.sign(n.paymaster)
@@ -118,6 +123,56 @@ function send(n: StellarNet, op: xdr.Operation, maxFeeStroops = Number(process.e
       const fee = done.resultXdr?.feeCharged.toString() ?? '0'
       return { hash: sent.hash, ledger: done.ledger, feeCharged: fee, returnValue: done.returnValue ? scValToNative(done.returnValue) : undefined }
     }
+  })
+}
+
+/** Sends a RestoreFootprint for the archived entries a simulation reported (paymaster pays). */
+async function restore(n: StellarNet, s: rpc.Server, preamble: { minResourceFee: string; transactionData: import('@stellar/stellar-sdk').SorobanDataBuilder }) {
+  const fee = String(Number(preamble.minResourceFee) + 100)
+  const tx = new TransactionBuilder(await paymasterAccount(n, s), { fee, networkPassphrase: n.passphrase })
+    .setSorobanData(preamble.transactionData.build())
+    .addOperation(Operation.restoreFootprint({}))
+    .setTimeout(60)
+    .build()
+  tx.sign(n.paymaster)
+  const sent = await s.sendTransaction(tx)
+  if (sent.status === 'ERROR') throw new Error(`restore failed: ${sent.errorResult?.toXDR('base64') ?? ''}`)
+  const done = await s.pollTransaction(sent.hash, { attempts: 40 })
+  if (done.status !== 'SUCCESS') throw new Error(`restore ${sent.hash} ended as ${done.status}`)
+}
+
+/** Ledger keys Klyro keeps alive: a contract's instance and a WASM code entry. */
+export const instanceKey = (contract: string) =>
+  xdr.LedgerKey.contractData(new xdr.LedgerKeyContractData({ contract: new Address(contract).toScAddress(), key: xdr.ScVal.scvLedgerKeyContractInstance(), durability: xdr.ContractDataDurability.persistent }))
+export const codeKey = (wasmHash: Buffer) => xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash: wasmHash }))
+
+/** For each key: the last ledger it stays live (null if missing or archived), and the current ledger. */
+export async function liveUntil(n: StellarNet, keys: xdr.LedgerKey[]) {
+  const s = server(n)
+  const [r, latest] = await Promise.all([s.getLedgerEntries(...keys), s.getLatestLedger()])
+  const byKey = new Map(r.entries.map((e) => [e.key.toXDR('base64'), e.liveUntilLedgerSeq ?? null]))
+  return { latest: latest.sequence, until: keys.map((k) => byKey.get(k.toXDR('base64')) ?? null) }
+}
+
+/** Extends the given entries to live `ledgers` more ledgers (paymaster pays the rent). */
+export function extendTtl(n: StellarNet, keys: xdr.LedgerKey[], ledgers: number) {
+  return serial(async () => {
+    const s = server(n)
+    const data = new SorobanDataBuilder().setReadOnly(keys).build()
+    const tx = new TransactionBuilder(await paymasterAccount(n, s), { fee: '100', networkPassphrase: n.passphrase })
+      .setSorobanData(data)
+      .addOperation(Operation.extendFootprintTtl({ extendTo: ledgers }))
+      .setTimeout(60)
+      .build()
+    const sim = await s.simulateTransaction(tx)
+    if (rpc.Api.isSimulationError(sim)) throw new Error(`extend simulation failed: ${sim.error}`)
+    const ready = rpc.assembleTransaction(tx, sim).build()
+    ready.sign(n.paymaster)
+    const sent = await s.sendTransaction(ready)
+    if (sent.status === 'ERROR') throw new Error(`extend failed: ${sent.errorResult?.toXDR('base64') ?? ''}`)
+    const done = await s.pollTransaction(sent.hash, { attempts: 40 })
+    if (done.status !== 'SUCCESS') throw new Error(`extend ${sent.hash} ended as ${done.status}`)
+    return { hash: sent.hash, feeCharged: done.resultXdr?.feeCharged.toString() ?? '0' }
   })
 }
 
