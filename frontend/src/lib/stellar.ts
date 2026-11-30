@@ -120,6 +120,7 @@ export type Asset = 'XLM' | 'USDC'
 export type FeeMode = 'auto' | 'sponsored' | 'usdc'
 export type StellarAction =
   | { type: 'transfer'; asset: Asset | string; to: string; amount: string; memo?: string }
+  | { type: 'swap'; from: Asset; to: Asset; amount: string; minOut: string; deadline: number }
   | { type: 'batch'; transfers: { asset: Asset | string; to: string; amount: string }[] }
   | { type: 'set_limit'; asset: Asset; perTx: string; daily: string }
   | { type: 'remove_limit'; asset: Asset }
@@ -300,6 +301,23 @@ export const devApps = {
   remove: (address: string, id: string) => call<{ ok: true }>('DELETE', `/v1/stellar/accounts/${address}/apps/${id}`, undefined, true),
   usage: (address: string, id: string) =>
     call<{ days: { day: string; metric: string; count: number; amount: number }[]; month: { calls: number; paymentVolumeUsd: number; estimateUsd: number }; pricing: Pricing }>('GET', `/v1/stellar/accounts/${address}/apps/${id}/usage`, undefined, true),
+}
+
+export interface SwapQuoteStellar {
+  from: Asset
+  to: Asset
+  amount: string
+  amountOut: string
+  minOut: string
+  slippageBps: number
+  price: number
+  router: string
+  network: string
+  deadline: number
+}
+export const stellarSwap = {
+  quote: (from: Asset, to: Asset, amount: string, slippageBps: number) =>
+    call<SwapQuoteStellar>('GET', `/v1/stellar/swap/quote?from=${from}&to=${to}&amount=${encodeURIComponent(amount)}&slippageBps=${slippageBps}`),
 }
 
 export interface BridgeDestination {

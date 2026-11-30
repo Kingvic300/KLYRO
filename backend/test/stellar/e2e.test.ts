@@ -281,6 +281,29 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     expect(await balance(n, n.usdcSac, address)).toBe(before - fee)
   })
 
+  it('swaps XLM for USDC through Soroswap, signed by the passkey', async () => {
+    const n = stellarNet(ctx)!
+    const q = await call('GET', '/v1/stellar/swap/quote?from=XLM&to=USDC&amount=2', undefined, false)
+    expect(q.status).toBe(200)
+    expect(Number(q.json.minOut)).toBeGreaterThan(0)
+    expect(Number(q.json.minOut)).toBeLessThan(Number(q.json.amountOut))
+    const [xlm0, usdc0] = await Promise.all([balance(n, n.xlmSac, address), balance(n, n.usdcSac, address)])
+    const r = await signAndSend({ type: 'swap', from: 'XLM', to: 'USDC', amount: '2', minOut: q.json.minOut, deadline: q.json.deadline })
+    expect(r.blocked ? r.preview.risks.filter((x: { level: string }) => x.level === 'block') : []).toEqual([])
+    expect(r.preview.effects).toEqual([
+      { asset: 'XLM', delta: '-2', counterparty: n.swapRouter },
+      { asset: 'USDC', delta: `+${q.json.minOut}`, counterparty: n.swapRouter },
+    ])
+    expect(r.status).toBe(200)
+    const [xlm1, usdc1] = await Promise.all([balance(n, n.xlmSac, address), balance(n, n.usdcSac, address)])
+    expect(xlm0 - xlm1).toBe(toUnits('2')) // Klyro paid the fee, so exactly 2 XLM left
+    expect(usdc1 - usdc0).toBeGreaterThanOrEqual(toUnits(q.json.minOut))
+    // A minimum the pool can't meet is refused before anything is signed.
+    const greedy = await call('POST', '/v1/stellar/prepare', { account: address, action: { type: 'swap', from: 'XLM', to: 'USDC', amount: '1', minOut: '1000', deadline: q.json.deadline } })
+    expect(greedy.json.blocked).toBe(true)
+    expect(greedy.json.preview.risks.map((x: { code: string }) => x.code)).toContain('simulation')
+  })
+
   it('buys airtime with USDC, and refunds a bill the provider cannot deliver', async () => {
     const n = stellarNet(ctx)!
     const cat = await call('GET', '/v1/stellar/bills/catalog?category=airtime')

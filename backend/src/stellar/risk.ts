@@ -48,7 +48,10 @@ export function assess(i: RiskInput): Risk[] {
     if (to.startsWith('C') && to !== n.xlmSac && to !== n.usdcSac && a.type !== 'approve') add('warn', 'contract_recipient', 'The recipient is a contract', 'Funds sent to a smart contract can only be moved by that contract\'s code. Make sure it is meant to receive them.')
   }
 
-  const transfers = a.type === 'transfer' ? [a] : a.type === 'batch' ? a.transfers : []
+  if (a.type === 'swap' && state.allowlistOn)
+    add('block', 'swap_allowlist', 'Your allowlist is on', 'A swap pays the Soroswap pool, which is not on your allowlist, so the account would refuse it. Turn the allowlist off in Security to swap.')
+  // A swap's input leaves through a token transfer the account authorizes, so limits and balance apply to it.
+  const transfers = a.type === 'transfer' ? [a] : a.type === 'batch' ? a.transfers : a.type === 'swap' ? [{ asset: a.from, amount: a.amount }] : []
   const byToken: Record<string, bigint> = {}
   for (const t of transfers) {
     const tok = tokenOf(n, t.asset)

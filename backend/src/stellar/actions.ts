@@ -35,6 +35,10 @@ const transfer = z.object({ type: z.literal('transfer'), asset, to: recipientAdd
 
 export const stellarAction = z.discriminatedUnion('type', [
   transfer,
+  /** XLM ⇄ USDC through the Soroswap router. The account receives at least minOut, or nothing happens. */
+  z
+    .object({ type: z.literal('swap'), from: z.enum(['XLM', 'USDC']), to: z.enum(['XLM', 'USDC']), amount, minOut: amount, deadline: z.number().int().positive() })
+    .refine((s) => s.from !== s.to, 'from and to must differ'),
   z.object({ type: z.literal('batch'), transfers: z.array(transfer.omit({ type: true })).min(1).max(10) }),
   z.object({ type: z.literal('set_limit'), asset, perTx: amount, daily: amount }),
   z.object({ type: z.literal('remove_limit'), asset }),
@@ -97,6 +101,13 @@ export function build(n: StellarDeployment, account: string, a: StellarAction): 
   switch (a.type) {
     case 'transfer':
       return { contract: tokenOf(n, a.asset).contract, fn: 'transfer', args: [addr(account), addr(a.to), i128(toUnits(a.amount))] }
+    case 'swap':
+      // swap_exact_tokens_for_tokens(amount_in, amount_out_min, path, to, deadline)
+      return {
+        contract: n.swapRouter,
+        fn: 'swap_exact_tokens_for_tokens',
+        args: [i128(toUnits(a.amount)), i128(toUnits(a.minOut)), xdr.ScVal.scvVec([addr(tokenOf(n, a.from).contract), addr(tokenOf(n, a.to).contract)]), addr(account), nativeToScVal(BigInt(a.deadline), { type: 'u64' })],
+      }
     case 'batch':
       return self('execute', [batchCalls(a.transfers.map((t) => ({ contract: tokenOf(n, t.asset).contract, func: 'transfer', args: [addr(account), addr(t.to), i128(toUnits(t.amount))] })))])
     case 'set_limit':
@@ -149,6 +160,11 @@ export interface Effect {
 export function effects(n: StellarDeployment, a: StellarAction): Effect[] {
   if (a.type === 'transfer') return [{ asset: tokenOf(n, a.asset).symbol, delta: `-${a.amount}`, counterparty: a.to }]
   if (a.type === 'batch') return a.transfers.map((t) => ({ asset: tokenOf(n, t.asset).symbol, delta: `-${t.amount}`, counterparty: t.to }))
+  if (a.type === 'swap')
+    return [
+      { asset: a.from, delta: `-${a.amount}`, counterparty: n.swapRouter },
+      { asset: a.to, delta: `+${a.minOut}`, counterparty: n.swapRouter },
+    ]
   return []
 }
 
@@ -158,6 +174,8 @@ export function describe(n: StellarDeployment, a: StellarAction): { title: strin
   switch (a.type) {
     case 'transfer':
       return { kind: 'transfer', title: `Send ${a.amount} ${tokenOf(n, a.asset).symbol}`, summary: `You're sending ${a.amount} ${tokenOf(n, a.asset).symbol} to ${short(a.to)} on ${net}. Klyro pays the network fee.` }
+    case 'swap':
+      return { kind: 'swap', title: `Swap ${a.amount} ${a.from} for ${a.to}`, summary: `You're swapping ${a.amount} ${a.from} for at least ${a.minOut} ${a.to} through Soroswap on ${net}. If the price moves past that before it runs, nothing is swapped.` }
     case 'batch': {
       const total: Record<string, bigint> = {}
       for (const t of a.transfers) total[tokenOf(n, t.asset).symbol] = (total[tokenOf(n, t.asset).symbol] ?? 0n) + toUnits(t.amount)

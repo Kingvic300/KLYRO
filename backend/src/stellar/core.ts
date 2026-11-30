@@ -219,6 +219,15 @@ export async function paymasterTransfer(n: StellarNet, sac: string, to: string, 
   return send(n, op)
 }
 
+/** Calls a read-only contract function by simulation (nothing is sent) and returns its value. */
+export async function read(n: StellarNet, contract: string, fn: string, args: xdr.ScVal[]) {
+  const s = server(n)
+  const tx = new TransactionBuilder(await paymasterAccount(n, s), { fee: '100', networkPassphrase: n.passphrase }).addOperation(new Contract(contract).call(fn, ...args)).setTimeout(60).build()
+  const sim = await s.simulateTransaction(tx)
+  if (rpc.Api.isSimulationError(sim) || !sim.result) throw new Error(`${fn} simulation failed: ${rpc.Api.isSimulationError(sim) ? sim.error : 'no result'}`)
+  return scValToNative(sim.result.retval)
+}
+
 export async function balance(n: StellarNet, sac: string, holder: string) {
   const s = server(n)
   const source = await paymasterAccount(n, s)

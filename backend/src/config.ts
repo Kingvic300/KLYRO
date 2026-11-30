@@ -107,6 +107,8 @@ const Env = z.object({
   STELLAR_BRIDGE_ENABLED: bool.default(false),
   /** Where 1Click returns a failed bridge's funds: a G account holding the trustlines (default: the paymaster). Klyro then pays the user back. */
   STELLAR_BRIDGE_REFUND_TO: z.string().regex(/^G[A-Z2-7]{55}$/).optional(),
+  /** Soroswap router to swap through (defaults to Soroswap's deployment on the network). */
+  STELLAR_SWAP_ROUTER: z.string().regex(/^C[A-Z2-7]{55}$/).optional(),
   /** Sponsored Stellar account creations allowed per IP per day. */
   STELLAR_CREATE_PER_IP_PER_DAY: int.default(5),
   PRICE_API_URL: z.string().url().default('https://api.coingecko.com/api/v3'),

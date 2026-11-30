@@ -17,6 +17,7 @@ const n: StellarDeployment = {
   usdcSac: C(8),
   usdcIssuer: Keypair.random().publicKey(),
   denylist: new Set(),
+  swapRouter: C(7),
 }
 const account = C(1)
 const friend = Keypair.random().publicKey()
@@ -67,6 +68,29 @@ describe('explaining actions', () => {
   it('explains approvals as spending rights', () => {
     const a = stellarAction.parse({ type: 'approve', asset: 'USDC', spender: friend, amount: '10', expirationLedger: 100 })
     expect(explain(n, a).summary).toMatch(/able to take up to 10 USDC/)
+  })
+})
+
+describe('swaps', () => {
+  const swap = { type: 'swap', from: 'XLM', to: 'USDC', amount: '10', minOut: '5.8', deadline: 2_000_000_000 }
+  it('calls the router for exactly the minimum out, to this account', () => {
+    const b = build(n, account, stellarAction.parse(swap))
+    expect(b).toMatchObject({ contract: n.swapRouter, fn: 'swap_exact_tokens_for_tokens' })
+    expect(b.args).toHaveLength(5)
+    expect(effects(n, stellarAction.parse(swap))).toEqual([
+      { asset: 'XLM', delta: '-10', counterparty: n.swapRouter },
+      { asset: 'USDC', delta: '+5.8', counterparty: n.swapRouter },
+    ])
+    expect(explain(n, stellarAction.parse(swap)).summary).toMatch(/at least 5.8 USDC through Soroswap/)
+    expect(() => stellarAction.parse({ ...swap, to: 'XLM' })).toThrow()
+  })
+  it('holds a swap to the balance, limits, lock and allowlist of the input token', () => {
+    expect(codes(run({ ...swap, amount: '101' }), 'block')).toContain('balance')
+    const limits = { [n.xlmSac]: { perTx: String(toUnits('5')), daily: String(toUnits('8')), spentToday: '0' } }
+    expect(codes(run(swap, state({ limits })), 'block')).toContain('per_tx_limit')
+    expect(codes(run(swap, state({ lock: { by: account, at: 1, byGuardian: false } })), 'block')).toContain('locked')
+    expect(codes(run(swap, state({ allowlistOn: true })), 'block')).toContain('swap_allowlist')
+    expect(codes(run(swap), 'block')).toEqual([])
   })
 })
 

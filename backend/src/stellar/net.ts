@@ -9,12 +9,16 @@ export interface StellarDeployment extends StellarNet {
   usdcSac: string
   usdcIssuer: string
   denylist: Set<string>
+  /** Soroswap router, the AMM a Klyro account swaps XLM and USDC through. */
+  swapRouter: string
 }
 
 const CIRCLE_USDC = {
   testnet: 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5',
   mainnet: 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN',
 }
+/** Soroswap routers (github.com/soroswap/core, public/*.contracts.json). */
+const SOROSWAP = { testnet: 'CCJUD55AG6W5HAI5LRVNKAE5WDP5XGZBUDS5WNTIVDU7O264UZZE7BRD', mainnet: 'CAG5LRYQ5JVEUI5TEID72EYOVX44TTUJT5BQR2J6J77FH65PCCFAJDDH' }
 const RPC = { testnet: 'https://soroban-testnet.stellar.org', mainnet: 'https://mainnet.sorobanrpc.com' }
 
 let cached: { key: string; net: StellarDeployment | null } | null = null
@@ -38,6 +42,7 @@ export function stellarNet(ctx: Ctx): StellarDeployment | null {
       usdcIssuer,
       usdcSac: new Asset('USDC', usdcIssuer).contractId(passphrase),
       denylist: new Set(c.STELLAR_DENYLIST),
+      swapRouter: c.STELLAR_SWAP_ROUTER ?? SOROSWAP[name],
     }
   }
   cached = { key, net }

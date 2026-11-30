@@ -10,7 +10,7 @@
  */
 import { Hono, type MiddlewareHandler } from 'hono'
 import { createHash, randomBytes } from 'node:crypto'
-import { Address, Keypair, StrKey, rpc, scValToNative, xdr } from '@stellar/stellar-sdk'
+import { Address, Keypair, StrKey, nativeToScVal, rpc, scValToNative, xdr } from '@stellar/stellar-sdk'
 import { z } from 'zod'
 import type { Ctx, Env } from '../context'
 import { ApiError, bad, notFound, unauthorized, unavailable } from '../lib/errors'
@@ -18,7 +18,7 @@ import { body, query, b64Field } from '../lib/http'
 import { rateLimit } from '../lib/ratelimit'
 import { b64url, decodeB64, randomToken } from '../lib/encoding'
 import { normalizeSignature, verifyAssertion } from '../auth/webauthn'
-import { accountAddress, classicAccountExists, createAccount, passkeySignature, prepare, server, submit, uncompressed } from './core'
+import { accountAddress, classicAccountExists, createAccount, passkeySignature, prepare, read, server, submit, uncompressed } from './core'
 import { explorerTx, stellarNet, tokens, type StellarDeployment } from './net'
 import { readAccount, readSession, health, view } from './state'
 import { baseAccount, build, counterparties, describe, effects, fromUnits, stellarAction, stellarAddress, amount as amountField, toUnits, tokenOf, type StellarAction } from './actions'
@@ -141,6 +141,23 @@ export function stellarRoutes(ctx: Ctx) {
     c.set('stellarAddress', address)
     await next()
   }
+
+  /** Price for an XLM ⇄ USDC swap through Soroswap, and the minimum out at the given slippage. */
+  r.get('/swap/quote', ipLimit('swapq', 60, 60), async (c) => {
+    const n = net(ctx)
+    const q = query(c, z.object({ from: z.enum(['XLM', 'USDC']), to: z.enum(['XLM', 'USDC']), amount: amountField, slippageBps: z.coerce.number().int().min(10).max(500).default(50) }))
+    if (q.from === q.to) throw bad('Pick two different tokens.')
+    const t = tokens(n)
+    let out: bigint
+    try {
+      const amounts = (await read(n, n.swapRouter, 'router_get_amounts_out', [nativeToScVal(toUnits(q.amount), { type: 'i128' }), xdr.ScVal.scvVec([new Address(t[q.from].contract).toScVal(), new Address(t[q.to].contract).toScVal()])])) as bigint[]
+      out = BigInt(amounts[amounts.length - 1])
+    } catch (e) {
+      throw new ApiError(422, 'no_route', 'Soroswap has no route for this swap right now.', { simulation: (e as Error).message.slice(0, 200) })
+    }
+    const min = (out * BigInt(10_000 - q.slippageBps)) / 10_000n
+    return c.json({ from: q.from, to: q.to, amount: q.amount, amountOut: fromUnits(out), minOut: fromUnits(min), slippageBps: q.slippageBps, price: Number(out) / Number(toUnits(q.amount)), router: n.swapRouter, network: n.name, deadline: Math.floor(Date.now() / 1000) + 600 })
+  })
 
   r.get('/config', async (c) => {
     const n = stellarNet(ctx)
