@@ -17,7 +17,8 @@ import type { Ctx } from '../../src/context'
 import { VirtualPasskey } from '../virtual-passkey'
 import { b64 } from '../../src/lib/encoding'
 import { decodeB64 } from '../../src/lib/encoding'
-import { paymasterTransfer } from '../../src/stellar/core'
+import { balance, paymasterTransfer } from '../../src/stellar/core'
+import { toUnits } from '../../src/stellar/actions'
 import { stellarNet } from '../../src/stellar/net'
 import { webhookTick, signWebhook } from '../../src/stellar/webhooks'
 import { recurringTick } from '../../src/stellar/recurring'
@@ -49,8 +50,8 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     return { status: res.status, json }
   }
   /** prepare -> passkey signs the payload -> submit. */
-  const signAndSend = async (action: unknown, signer = pk, requestId?: string) => {
-    const p = await call('POST', '/v1/stellar/prepare', { account: address, action, requestId })
+  const signAndSend = async (action: unknown, signer = pk, requestId?: string, feeMode?: string) => {
+    const p = await call('POST', '/v1/stellar/prepare', { account: address, action, requestId, feeMode })
     if (p.json.blocked) return { blocked: true as const, preview: p.json.preview }
     const assertion = signer.assert(decodeB64(p.json.payload))
     const s = await call('POST', '/v1/stellar/submit', { id: p.json.id, publicKey: b64(signer.publicKey), assertion })
@@ -75,6 +76,8 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
       STELLAR_PAYMASTER_SECRET: secret,
       KYC_PROVIDER: 'mock',
       STELLAR_CREATE_PER_IP_PER_DAY: '100',
+      BILLS_PROVIDER: 'mock',
+      ADMIN_TOKEN: 'test-admin-token-0123456789abcdef',
     } as NodeJS.ProcessEnv)
     // XLM priced at $0.40; everything else goes to the network (testnet RPC, the local webhook server).
     const fetcher = (async (url: string | URL | Request, init?: RequestInit) =>
@@ -169,6 +172,50 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     const [t, v1] = sig.split(',').map((x) => x.split('=')[1])
     expect(v1).toBe(signWebhook(req.json.webhookSecret, Number(t), hooks[0].body))
     expect(JSON.parse(hooks[0].body)).toMatchObject({ event: 'payment.confirmed', data: { requestId: req.json.id, amount: '0.5', tx: paid.result!.hash } })
+  })
+
+  it('pays a fee in USDC for real when asked', async () => {
+    const n = stellarNet(ctx)!
+    await paymasterTransfer(n, n.usdcSac, address, 50_000_000n) // 5 USDC
+    const before = await balance(n, n.usdcSac, address)
+    const r = await signAndSend({ type: 'transfer', asset: 'XLM', to: payee, amount: '0.1' }, pk, undefined, 'usdc')
+    expect(r.status).toBe(200)
+    const fee = toUnits(r.preview.fee.amount)
+    expect(await balance(n, n.usdcSac, address)).toBe(before - fee)
+  })
+
+  it('buys airtime with USDC, and refunds a bill the provider cannot deliver', async () => {
+    const n = stellarNet(ctx)!
+    const cat = await call('GET', '/v1/stellar/bills/catalog?category=airtime')
+    expect(cat.json.items.map((x: { id: string }) => x.id)).toContain('mtn')
+    const o = await call('POST', `/v1/stellar/accounts/${address}/bills`, { productId: 'mtn', customerId: '08031234567', amountNgn: 500 })
+    expect(o.status).toBe(201)
+    expect(o.json.amountUsdc).toBe((Math.ceil((500 / 1550) * 100) / 100).toFixed(2))
+    const paid = await signAndSend({ type: 'transfer', asset: 'USDC', to: o.json.to, amount: o.json.amountUsdc }, pk, o.json.requestId)
+    expect(paid.status).toBe(200)
+    let list = await call('GET', `/v1/stellar/accounts/${address}/bills`)
+    expect(list.json.items[0]).toMatchObject({ id: o.json.orderId, status: 'delivered' })
+
+    const before = await balance(n, n.usdcSac, address)
+    const bad = await call('POST', `/v1/stellar/accounts/${address}/bills`, { productId: 'mtn', customerId: '08031234999', amountNgn: 300 })
+    const r = await signAndSend({ type: 'transfer', asset: 'USDC', to: bad.json.to, amount: bad.json.amountUsdc }, pk, bad.json.requestId)
+    expect(r.status).toBe(200)
+    list = await call('GET', `/v1/stellar/accounts/${address}/bills`)
+    expect(list.json.items[0]).toMatchObject({ id: bad.json.orderId, status: 'refunded' })
+    expect(list.json.items[0].refundTx).toMatch(/^[0-9a-f]{64}$/)
+    expect(await balance(n, n.usdcSac, address)).toBe(before) // paid, then refunded in full
+  })
+
+  it('shows a verified merchant by name once Klyro verifies it', async () => {
+    const reg = await call('POST', `/v1/stellar/accounts/${address}/merchant`, { name: 'Mama Put Kitchen', address: payee, category: 'food' })
+    expect(reg.status).toBe(201)
+    expect((await call('GET', `/v1/stellar/merchants/lookup?address=${payee}`)).json.merchant).toBeNull() // pending: never shown
+    const mine = await call('GET', `/v1/stellar/accounts/${address}/merchant`)
+    const res = await app.request(`/v1/stellar/admin/merchants/${mine.json.items[0].id}/review`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer test-admin-token-0123456789abcdef' }, body: JSON.stringify({ approve: true }) })
+    expect(res.status).toBe(200)
+    expect((await call('GET', `/v1/stellar/merchants/lookup?address=${payee}`)).json.merchant).toMatchObject({ name: 'Mama Put Kitchen' })
+    const p = await call('POST', '/v1/stellar/prepare', { account: address, action: { type: 'transfer', asset: 'XLM', to: payee, amount: '0.1' } })
+    expect(p.json.preview.risks.map((r: { code: string }) => r.code)).toContain('verified_merchant')
   })
 
   it('emergency lock blocks payments until the owner unlocks', async () => {

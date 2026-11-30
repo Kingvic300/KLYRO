@@ -26,6 +26,8 @@ import { assess } from './risk'
 import { usdPrice } from '../market/market'
 import { kycRoutes, tierRisks } from './kyc'
 import { insights, search } from './insights'
+import { billsRoutes, fulfilBill } from './bills'
+import { merchantRoutes, verifiedMerchants } from './merchants'
 import { encryptSecret } from './secrets'
 import { enqueueWebhook, safeWebhookUrl } from './webhooks'
 
@@ -173,6 +175,7 @@ export function stellarRoutes(ctx: Ctx) {
       created = await createAccount(n, key, ctx.cfg.WEBAUTHN_RP_ID)
     } catch (e) {
       ctx.log.warn({ err: (e as Error).message }, 'stellar create failed')
+      if (process.env.DEBUG_ERRORS === '1') console.error('stellar create failed:', e)
       throw unavailable('Could not create the account on Stellar right now. Try again in a minute.')
     }
     await ctx.db.query('insert into stellar_accounts (address, network, public_key, credential_id) values ($1,$2,$3,$4) on conflict (address) do nothing', [created.address, n.name, Buffer.from(key), i.credentialId])
@@ -272,7 +275,10 @@ export function stellarRoutes(ctx: Ctx) {
       Promise.all(counterparties(a).map(async (x) => [x, await accountExists(n, x)] as const)).then(Object.fromEntries),
     ])
     known.add(n.paymaster.publicKey()) // the fee goes to Klyro's paymaster: never a "new recipient"
-    const risks = [...(await tierRisks(ctx, n, i.account, original)), ...assess({ n, account: i.account, state, action: a, knownRecipients: known, exists })]
+    const merchants = await verifiedMerchants(ctx, counterparties(a))
+    for (const m of merchants.keys()) known.add(m)
+    const risks = [
+      ...[...merchants.values()].map((m) => ({ level: 'info' as const, code: 'verified_merchant', title: `Verified merchant: ${m.name}`, explain: 'Klyro checked that this address belongs to this business.' })),...(await tierRisks(ctx, n, i.account, original)), ...assess({ n, account: i.account, state, action: a, knownRecipients: known, exists })]
     if (overBudget && !payInUsdc && canPayFee && i.feeMode === 'sponsored')
       risks.push({ level: 'block', code: 'sponsor_budget', title: 'Free transactions used up for today', explain: `Klyro pays the fee for ${ctx.cfg.STELLAR_SPONSORED_PER_DAY} transactions a day. Pay this fee in USDC, or wait until 00:00 UTC.` })
     const what = describe(n, original)
@@ -284,6 +290,7 @@ export function stellarRoutes(ctx: Ctx) {
       feePaidBy: fee ? ('you' as const) : ('Klyro' as const),
       fee,
       sponsored: { used, perDay: ctx.cfg.STELLAR_SPONSORED_PER_DAY },
+      merchants: Object.fromEntries(merchants),
     }
     if (risks.some((x) => x.level === 'block')) return c.json({ id: null, payload: null, preview, blocked: true })
 
@@ -479,6 +486,8 @@ export function stellarRoutes(ctx: Ctx) {
     return c.json({ ok: true })
   })
 
+  r.route('/', billsRoutes(ctx, requireStellar as MiddlewareHandler, (address, title, detail) => event(ctx, { address, kind: 'bill', title, detail })))
+  r.route('/', merchantRoutes(ctx, requireStellar as MiddlewareHandler))
   r.route(
     '/',
     kycRoutes(ctx, requireStellar as MiddlewareHandler, (address, title, detail, status) => event(ctx, { address, kind: 'kyc', title, detail, status })),
@@ -509,6 +518,9 @@ async function markPaid(ctx: Ctx, n: StellarDeployment, id: string, payer: strin
   const p = rows[0]
   if (p?.webhook_url) await enqueueWebhook(ctx, p.webhook_url, p.webhook_secret, 'payment.confirmed', { requestId: p.id, network: n.name, to: p.to_address, from: payer, asset: p.asset, amount: p.amount, memo: p.memo, tx: hash, paidAt: p.paid_at })
   await event(ctx, { address: p.to_address, kind: 'request', title: `Payment request paid: ${p.amount ?? ''} ${p.asset}`.replace('  ', ' '), detail: { requestId: id, from: payer }, txHash: hash })
+  // A bill order: buy it now, or refund.
+  const bill = await fulfilBill(ctx, id, payer)
+  if (bill) await event(ctx, { address: payer, kind: 'bill', title: bill.status === 'delivered' ? 'Bill paid and delivered' : `Bill ${bill.status}: ${bill.error ?? ''}`.trim(), detail: bill, status: bill.status === 'delivered' ? 'confirmed' : 'failed' })
 }
 
 export { keyB64 }

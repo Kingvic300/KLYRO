@@ -1,9 +1,11 @@
 import { useState } from 'react'
-import { Code2, Play, Webhook } from 'lucide-react'
+import { Code2, Play, Store, Webhook } from 'lucide-react'
+import { SignInPrompt, usePrivate } from '../../components/StellarGate'
+import { toast } from '../../components/Toast'
 import { Button, Field, PageHead, Panel } from '../../components/ui'
 import { API_URL } from '../../lib/api'
 import { useStore } from '../../lib/store'
-import { stellar, type Asset } from '../../lib/stellar'
+import { merchants, stellar, type Asset } from '../../lib/stellar'
 
 const api = (API_URL ?? 'https://api.klyro.app').replace(/\/$/, '')
 
@@ -44,6 +46,65 @@ function Code({ children }: { children: string }) {
   return <pre className="overflow-x-auto rounded-xl bg-ink p-4 font-mono text-[12px] leading-relaxed text-fg">{children}</pre>
 }
 
+const CATS = ['food', 'retail', 'transport', 'services', 'education', 'health', 'utilities', 'online', 'other']
+
+function MerchantSignup() {
+  const address = useStore((s) => s.stellar?.address)
+  const mine = usePrivate((a) => merchants.mine(a))
+  const [name, setName] = useState('')
+  const [category, setCategory] = useState('food')
+  const [website, setWebsite] = useState('')
+  return (
+    <Panel label="Accept payments as a business" aside={<Store className="size-3.5 text-dim" />}>
+      <div className="space-y-3 p-5">
+        <p className="text-sm text-dim">Get a verified badge: customers paying your Klyro address see your business name instead of a raw address, and you appear in the merchant directory.</p>
+        {!address ? (
+          <p className="text-sm text-dim">Set up your Stellar account first (Pay or Security).</p>
+        ) : mine.needsSignIn ? (
+          <SignInPrompt onSignIn={mine.signIn} what="your business" />
+        ) : mine.data?.items.length ? (
+          <ul className="space-y-1 text-sm">
+            {mine.data.items.map((m) => (
+              <li key={m.id} className="flex justify-between">
+                {m.name}
+                <span className={m.status === 'verified' ? 'text-mint' : m.status === 'rejected' ? 'text-bad' : 'text-warn'}>{m.status === 'pending' ? 'In review' : m.status}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <>
+            <Field label="Business name" value={name} onChange={(e) => setName(e.target.value)} />
+            <label className="block">
+              <span className="micro mb-1.5 block">Category</span>
+              <select value={category} onChange={(e) => setCategory(e.target.value)} className="h-11 w-full rounded-xl border border-line-strong bg-ink px-3 text-sm capitalize">
+                {CATS.map((c) => (
+                  <option key={c}>{c}</option>
+                ))}
+              </select>
+            </label>
+            <Field label="Website (optional)" placeholder="https://" value={website} onChange={(e) => setWebsite(e.target.value)} />
+            <Button
+              variant="primary"
+              disabled={name.trim().length < 2}
+              onClick={async () => {
+                try {
+                  await merchants.register(address, { name: name.trim(), category, website: website.trim() || undefined })
+                  toast.success('Sent for review')
+                  mine.reload()
+                } catch (e) {
+                  toast.error('Not sent', (e as Error).message)
+                }
+              }}
+            >
+              Apply for a verified badge
+            </Button>
+          </>
+        )}
+      </div>
+    </Panel>
+  )
+}
+
 export default function Connect() {
   const address = useStore((s) => s.stellar?.address)
   const [amount, setAmount] = useState('1')
@@ -74,6 +135,7 @@ export default function Connect() {
             <p className="text-xs text-dim">Good for games, AI agents and trading bots: the user caps the amount, the token, the time and optionally the recipient, and can revoke at any time.</p>
           </div>
         </Panel>
+        <MerchantSignup />
         <Panel label="Try it" aside={<Play className="size-3.5 text-dim" />}>
           <div className="space-y-3 p-5">
             {address ? (

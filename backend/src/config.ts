@@ -109,6 +109,12 @@ const Env = z.object({
   DOJAH_BASE_URL: z.string().url().default('https://api.dojah.io'),
   /** Keys the hashes of NIN and BVN numbers (the numbers themselves are never stored). */
   KYC_HASH_SECRET: z.string().min(16).default('dev-only-kyc-hash-secret-change-me'),
+  /** Airtime, data, electricity and TV on Stellar: vtpass = VTpass API; mock = development only; none = off. Default: mock in development, none in production. */
+  BILLS_PROVIDER: z.enum(['vtpass', 'mock', 'none']).optional(),
+  VTPASS_BASE_URL: z.string().url().default('https://sandbox.vtpass.com'),
+  VTPASS_API_KEY: z.string().optional(),
+  VTPASS_SECRET_KEY: z.string().optional(),
+  VTPASS_PUBLIC_KEY: z.string().optional(),
   /** Bearer token for admin routes (Tier 3 review). Unset = admin routes off. */
   ADMIN_TOKEN: z.string().min(24).optional(),
   /** Naira per US dollar, for showing tier limits in naira. */
@@ -143,7 +149,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     const issues = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')
     throw new Error(`Invalid configuration: ${issues}`)
   }
-  const e = { ...parsed.data, KYC_PROVIDER: parsed.data.KYC_PROVIDER ?? (parsed.data.NODE_ENV === 'production' ? 'none' : 'mock') }
+  const prod = parsed.data.NODE_ENV === 'production'
+  const e = { ...parsed.data, KYC_PROVIDER: parsed.data.KYC_PROVIDER ?? (prod ? 'none' : 'mock'), BILLS_PROVIDER: parsed.data.BILLS_PROVIDER ?? (prod ? 'none' : 'mock') }
   const networks: Partial<Record<NetworkName, NetworkConfig>> = {}
   if (e.DEVNET_RPC_URL && e.DEVNET_PROGRAM_ID) {
     networks.devnet = {
@@ -169,10 +176,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     if (e.IP_HASH_SECRET.startsWith('dev-only')) throw new Error('Set IP_HASH_SECRET in production')
     if (e.OTP_PEPPER.startsWith('dev-only')) throw new Error('Set OTP_PEPPER in production')
     if (e.STELLAR_PAYMASTER_SECRET && e.STELLAR_KEY_SECRET.startsWith('dev-only')) throw new Error('Set STELLAR_KEY_SECRET in production')
+    if (e.BILLS_PROVIDER === 'mock') throw new Error('Refusing to start: BILLS_PROVIDER=mock is development-only (use vtpass or none)')
     if (e.KYC_PROVIDER === 'mock') throw new Error('Refusing to start: KYC_PROVIDER=mock is development-only (use dojah or none)')
     if (e.KYC_PROVIDER !== 'none' && e.KYC_HASH_SECRET.startsWith('dev-only')) throw new Error('Set KYC_HASH_SECRET in production')
   }
   if (e.PAYMASTER_SIGNER === 'aws-kms' && Object.values(networks).some((n) => n && !n.paymasterKmsKeyId)) throw new Error('PAYMASTER_SIGNER=aws-kms needs <NETWORK>_PAYMASTER_KMS_KEY_ID for every enabled network')
+  if (e.BILLS_PROVIDER === 'vtpass' && (!e.VTPASS_API_KEY || !e.VTPASS_SECRET_KEY || !e.VTPASS_PUBLIC_KEY)) throw new Error('BILLS_PROVIDER=vtpass needs VTPASS_API_KEY, VTPASS_SECRET_KEY and VTPASS_PUBLIC_KEY')
   if (e.KYC_PROVIDER === 'dojah' && (!e.DOJAH_APP_ID || !e.DOJAH_SECRET_KEY)) throw new Error('KYC_PROVIDER=dojah needs DOJAH_APP_ID and DOJAH_SECRET_KEY')
   if (e.EMAIL_PROVIDER === 'resend' && !e.EMAIL_API_KEY) throw new Error('EMAIL_PROVIDER=resend needs EMAIL_API_KEY')
   // A serverless filesystem is read-only and per-instance: file-based guardian keys would be lost.

@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { AlertTriangle, ArrowLeft, CheckCircle2, Plus, ReceiptText, Trash2, Users } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, BadgeCheck, CheckCircle2, Plus, ReceiptText, Search, Store, Trash2, Users } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { QrScanner } from '../../components/QrScanner'
 import { reviewStellar } from '../../components/StellarReview'
 import { StellarGate, useStellarState } from '../../components/StellarGate'
 import { Button, Field, PageHead, Panel, cx } from '../../components/ui'
 import { useStore, setState, uid } from '../../lib/store'
-import { isStellarAddress, parsePayment, short, stellar, type Asset, type PayRequest, type PayTarget, type Sent } from '../../lib/stellar'
+import { isStellarAddress, merchants, parsePayment, short, stellar, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent } from '../../lib/stellar'
 
 export default function Pay() {
   return (
@@ -23,17 +23,24 @@ export default function Pay() {
 
 function PayFlow() {
   const [params] = useSearchParams()
-  const [mode, setMode] = useState<'one' | 'many'>('one')
+  const [mode, setMode] = useState<'one' | 'many' | 'shops'>('one')
+  const [shopTo, setShopTo] = useState('')
   return (
     <div className="mx-auto max-w-xl space-y-4">
       <div className="flex gap-1 rounded-full bg-raise p-1">
-        {(['one', 'many'] as const).map((m) => (
+        {(['one', 'many', 'shops'] as const).map((m) => (
           <button key={m} onClick={() => setMode(m)} className={cx('flex-1 rounded-full px-3 py-1.5 text-sm', mode === m ? 'bg-panel text-fg shadow-sm' : 'text-dim')}>
-            {m === 'one' ? 'Pay someone' : 'Pay several at once'}
+            {m === 'one' ? 'Pay someone' : m === 'many' ? 'Several at once' : 'Merchants'}
           </button>
         ))}
       </div>
-      {mode === 'one' ? <Single initial={params.get('request') ? `/pay/${params.get('request')}` : (params.get('to') ?? '')} /> : <Batch />}
+      {mode === 'one' ? (
+        <Single key={shopTo} initial={shopTo || (params.get('request') ? `/pay/${params.get('request')}` : (params.get('to') ?? ''))} />
+      ) : mode === 'many' ? (
+        <Batch />
+      ) : (
+        <Shops onPick={(a) => (setShopTo(a), setMode('one'))} />
+      )}
     </div>
   )
 }
@@ -83,6 +90,11 @@ function Single({ initial }: { initial: string }) {
     setPicked(true)
     if (Number(state.balances.USDC ?? 0) === 0 && Number(state.balances.XLM ?? 0) > 0) setAsset('XLM')
   }
+  const [merchant, setMerchant] = useState<Merchant | null>(null)
+  useEffect(() => {
+    setMerchant(null)
+    if (target?.to) merchants.lookup(target.to).then((r) => setMerchant(r.merchant), () => {})
+  }, [target?.to])
   const balance = state?.balances[asset]
   const name = target ? contacts.find((c) => c.address === target.to)?.name : undefined
 
@@ -151,7 +163,15 @@ function Single({ initial }: { initial: string }) {
               </button>
               <div>
                 <p className="micro">Paying</p>
-                <p className="mt-1 text-lg">{name ?? short(target.to)}</p>
+                <p className="mt-1 flex items-center gap-2 text-lg">
+                  {merchant?.logoUrl && <img src={merchant.logoUrl} alt="" className="size-6 rounded-full" />}
+                  {merchant?.name ?? name ?? short(target.to)}
+                  {merchant && (
+                    <span className="flex items-center gap-1 rounded-full bg-mint/15 px-2 py-0.5 text-[11px] text-mint">
+                      <BadgeCheck className="size-3" /> Verified merchant
+                    </span>
+                  )}
+                </p>
                 {request?.memo && <p className="text-sm text-dim">“{request.memo}”</p>}
               </div>
               <div className="flex items-end gap-3">
@@ -240,6 +260,44 @@ function Batch() {
         >
           Review {rows.length} payment{rows.length === 1 ? '' : 's'} · {total.toLocaleString()} {asset}
         </Button>
+      </div>
+    </Panel>
+  )
+}
+
+function Shops({ onPick }: { onPick: (address: string) => void }) {
+  const [q, setQ] = useState('')
+  const [list, setList] = useState<Merchant[] | null>(null)
+  useEffect(() => {
+    const t = setTimeout(() => merchants.list(q.trim() || undefined).then((r) => setList(r.items), () => setList([])), 250)
+    return () => clearTimeout(t)
+  }, [q])
+  return (
+    <Panel label="Pay a merchant" aside={<Store className="size-3.5 text-dim" />}>
+      <div className="space-y-3 p-5">
+        <Field label="Search" placeholder="Restaurant, shop, school…" value={q} onChange={(e) => setQ(e.target.value)} suffix={<Search className="size-3.5" />} />
+        {!list ? (
+          <p className="text-sm text-dim">Loading…</p>
+        ) : list.length === 0 ? (
+          <p className="text-sm text-dim">No verified merchants{q ? ' match that' : ' yet'}. Businesses can apply from Connect.</p>
+        ) : (
+          <ul className="divide-y divide-line rounded-xl border border-line">
+            {list.map((m) => (
+              <li key={m.id}>
+                <button onClick={() => onPick(m.address)} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-raise">
+                  {m.logoUrl ? <img src={m.logoUrl} alt="" className="size-8 rounded-full" /> : <span className="grid size-8 place-items-center rounded-full bg-raise text-sm">{m.name[0]}</span>}
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-1.5 text-sm">
+                      {m.name} <BadgeCheck className="size-3.5 text-mint" />
+                    </span>
+                    <span className="text-xs capitalize text-dim">{m.category}</span>
+                  </span>
+                  <span className="text-xs text-acid-ink">Pay</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </Panel>
   )

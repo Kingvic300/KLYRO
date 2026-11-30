@@ -43,7 +43,7 @@ const groups: { name: string; items: Item[] }[] = [
   {
     name: 'Stellar',
     items: [
-      { to: '/app/pay', label: 'Pay', icon: QrCode, match: ['/app/requests', '/app/recurring'] },
+      { to: '/app/pay', label: 'Pay', icon: QrCode, match: ['/app/requests', '/app/recurring', '/app/stellar-bills'] },
       { to: '/app/portfolio', label: 'Portfolio', icon: PieChart, match: ['/app/networks'] },
       { to: '/app/security', label: 'Security', icon: ShieldCheck, match: ['/app/verify'] },
     ],
@@ -99,6 +99,7 @@ const sections: { label: string; to: string }[][] = [
     { label: 'Pay', to: '/app/pay' },
     { label: 'Request', to: '/app/requests' },
     { label: 'Recurring', to: '/app/recurring' },
+    { label: 'Airtime and bills', to: '/app/stellar-bills' },
   ],
   [
     { label: 'Portfolio', to: '/app/portfolio' },

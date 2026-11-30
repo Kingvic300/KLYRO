@@ -30,6 +30,7 @@ import RecurringPage from './pages/app/Recurring'
 import Portfolio from './pages/app/Portfolio'
 import Chains from './pages/app/Chains'
 import Connect from './pages/app/Connect'
+import StellarBills from './pages/app/Bills'
 import Receipt from './pages/Receipt'
 import PayLink from './pages/PayLink'
 import { Toaster } from './components/Toast'
@@ -72,6 +73,7 @@ const router = createBrowserRouter([
       { path: 'portfolio', element: <Portfolio /> },
       { path: 'networks', element: <Chains /> },
       { path: 'connect', element: <Connect /> },
+      { path: 'stellar-bills', element: <StellarBills /> },
     ],
   },
   { path: '*', element: <Navigate to="/" replace /> },

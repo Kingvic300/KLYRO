@@ -234,6 +234,51 @@ export const stellar = {
   stopRecurring: (address: string, id: string) => call<{ ok: true }>('DELETE', `/v1/stellar/accounts/${address}/recurring/${id}`, undefined, true),
 }
 
+export interface BillProduct {
+  id: string
+  category: 'airtime' | 'data' | 'electricity' | 'tv'
+  name: string
+  provider: string
+  amountNgn: number | null
+  customer: 'phone' | 'meter' | 'smartcard'
+}
+export interface BillOrder {
+  id: string
+  category: string
+  product: string
+  customerId: string
+  amountNgn: number
+  amountUsdc: string
+  status: 'awaiting_payment' | 'paid' | 'delivered' | 'failed' | 'refunded'
+  token: string | null
+  error: string | null
+  refundTx: string | null
+  createdAt: string
+}
+export interface Merchant {
+  id: string
+  name: string
+  address: string
+  category: string
+  website: string | null
+  logoUrl: string | null
+}
+
+export const bills = {
+  catalog: (category: BillProduct['category']) => call<{ provider: string; ngnPerUsd: number; items: BillProduct[] }>('GET', `/v1/stellar/bills/catalog?category=${category}`),
+  verify: (productId: string, customerId: string) => call<{ name: string }>('POST', '/v1/stellar/bills/verify', { productId, customerId }),
+  order: (address: string, body: { productId: string; customerId: string; amountNgn?: number }) =>
+    call<{ orderId: string; requestId: string; to: string; amountUsdc: string; amountNgn: number }>('POST', `/v1/stellar/accounts/${address}/bills`, body, true),
+  list: (address: string) => call<{ items: BillOrder[] }>('GET', `/v1/stellar/accounts/${address}/bills`, undefined, true),
+}
+
+export const merchants = {
+  list: (q?: string) => call<{ items: Merchant[] }>('GET', `/v1/stellar/merchants${q ? `?q=${encodeURIComponent(q)}` : ''}`),
+  lookup: (address: string) => call<{ merchant: Merchant | null }>('GET', `/v1/stellar/merchants/lookup?address=${address}`),
+  register: (address: string, body: { name: string; category: string; website?: string; logoUrl?: string; address?: string }) => call<{ status: string }>('POST', `/v1/stellar/accounts/${address}/merchant`, body, true),
+  mine: (address: string) => call<{ items: (Merchant & { status: string; note: string | null })[] }>('GET', `/v1/stellar/accounts/${address}/merchant`, undefined, true),
+}
+
 export const market = {
   prices: (ids: string[]) => call<Record<string, { usd: number; usd_24h_change?: number }>>('GET', `/v1/market/prices?ids=${ids.join(',')}`),
   history: (id: string, days = 30) => call<{ id: string; prices: [number, number][] }>('GET', `/v1/market/history/${id}?days=${days}`),
