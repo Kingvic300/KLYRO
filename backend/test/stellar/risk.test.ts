@@ -103,3 +103,17 @@ describe('risk checks', () => {
     expect(codes(run({ type: 'create_session', sessionKey: Keypair.random().publicKey(), asset: 'XLM', limit: '5', expiresAt: Math.floor(Date.now() / 1000) + 40 * 86_400 }), 'block')).toContain('session_too_long')
   })
 })
+
+describe('natural-language search', async () => {
+  const { parseQuery } = await import('../../src/stellar/insights')
+  const now = new Date('2026-11-18T12:00:00Z') // a Wednesday
+  it('reads "every payment I made last month over $20"', () => {
+    expect(parseQuery('Show me every payment I made last month over $20', now)).toEqual({ kinds: ['transfer'], minUsd: 20, from: '2026-10-01T00:00:00.000Z', to: '2026-11-01T00:00:00.000Z' })
+  })
+  it('reads assets, ranges, failures, sign-ins and addresses', () => {
+    expect(parseQuery('xlm sent this week under 5', now)).toMatchObject({ kinds: ['transfer'], asset: 'XLM', maxUsd: 5, from: '2026-11-16T00:00:00.000Z' })
+    expect(parseQuery('failed payments in the last 7 days', now)).toMatchObject({ status: 'failed', from: '2026-11-11T00:00:00.000Z' })
+    expect(parseQuery('sign-ins yesterday', now)).toMatchObject({ kinds: ['sign_in'], from: '2026-11-17T00:00:00.000Z', to: '2026-11-18T00:00:00.000Z' })
+    expect(parseQuery('payments to GABCD', now)).toMatchObject({ counterparty: 'GABCD' })
+  })
+})

@@ -128,7 +128,7 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     expect(r.preview.effects).toEqual([{ asset: 'XLM', delta: '-1', counterparty: payee }])
     expect(r.preview.risks.map((x: { code: string }) => x.code)).toEqual(expect.arrayContaining(['new_recipient', 'tier_ok']))
     expect(r.status).toBe(200)
-    const receipt = await call('GET', `/v1/stellar/receipts/${r.result.hash}`, undefined, false)
+    const receipt = await call('GET', `/v1/stellar/receipts/${r.result!.hash}`, undefined, false)
     expect(receipt.json).toMatchObject({ from: address, status: 'confirmed', payments: [{ asset: 'XLM', delta: '-1' }] })
     // Second payment: no longer a new recipient.
     const again = await call('POST', '/v1/stellar/prepare', { account: address, action: { type: 'transfer', asset: 'XLM', to: payee, amount: '1' } })

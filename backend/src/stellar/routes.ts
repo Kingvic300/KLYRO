@@ -24,6 +24,7 @@ import { readAccount, readSession, health } from './state'
 import { build, counterparties, describe, effects, fromUnits, stellarAction, stellarAddress, amount as amountField, toUnits, tokenOf, type StellarAction } from './actions'
 import { assess } from './risk'
 import { kycRoutes, tierRisks } from './kyc'
+import { insights, search } from './insights'
 import { encryptSecret } from './secrets'
 import { enqueueWebhook, safeWebhookUrl } from './webhooks'
 
@@ -294,6 +295,12 @@ export function stellarRoutes(ctx: Ctx) {
       items: rows.map((e) => ({ id: String(e.id), kind: e.kind, title: e.title, detail: e.detail, tx: e.tx_hash, status: e.status, at: e.at.toISOString(), explorer: e.tx_hash ? explorerTx(net(ctx), e.tx_hash) : null })),
       nextCursor: rows.length === q.limit ? String(rows[rows.length - 1].id) : null,
     })
+  })
+
+  r.get('/accounts/:address/insights', requireStellar, async (c) => c.json(await insights(ctx, c.get('stellarAddress'))))
+  r.get('/accounts/:address/search', requireStellar, async (c) => {
+    const q = query(c, z.object({ q: z.string().min(1).max(200) }))
+    return c.json(await search(ctx, c.get('stellarAddress'), q.q))
   })
 
   /** Payments received in the RPC's retention window (about 7 days), from token transfer events. */
