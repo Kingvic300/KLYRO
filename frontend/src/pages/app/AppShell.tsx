@@ -41,20 +41,14 @@ import Onboard from './Onboard'
 type Item = { to: string; label: string; icon: LucideIcon; end?: boolean; match?: string[] }
 const groups: { name: string; items: Item[] }[] = [
   {
-    name: 'Stellar',
-    items: [
-      { to: '/app/pay', label: 'Pay', icon: QrCode, match: ['/app/requests', '/app/recurring', '/app/stellar-bills'] },
-      { to: '/app/portfolio', label: 'Portfolio', icon: PieChart, match: ['/app/networks'] },
-      { to: '/app/security', label: 'Security', icon: ShieldCheck, match: ['/app/verify', '/app/recovery', '/app/sessions', '/app/controls'] },
-    ],
-  },
-  {
     name: 'Wallet',
     items: [
       { to: '/app', end: true, label: 'Home', icon: HomeIcon, match: ['/app/tokens', '/app/activity'] },
+      { to: '/app/pay', label: 'Pay', icon: QrCode, match: ['/app/requests', '/app/recurring', '/app/stellar-bills'] },
       { to: '/app/send', label: 'Send', icon: SendIcon },
       { to: '/app/receive', label: 'Receive', icon: ReceiveIcon },
       { to: '/app/swap', label: 'Swap', icon: ArrowLeftRight },
+      { to: '/app/portfolio', label: 'Portfolio', icon: PieChart, match: ['/app/networks'] },
     ],
   },
   {
@@ -70,6 +64,7 @@ const groups: { name: string; items: Item[] }[] = [
   {
     name: 'Account',
     items: [
+      { to: '/app/security', label: 'Security', icon: ShieldCheck, match: ['/app/verify', '/app/recovery', '/app/sessions', '/app/controls'] },
       { to: '/app/contacts', label: 'Contacts', icon: BookUser, match: ['/app/names'] },
       { to: '/app/settings', label: 'Settings', icon: Settings },
     ],
