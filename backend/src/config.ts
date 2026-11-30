@@ -115,6 +115,10 @@ const Env = z.object({
   VTPASS_API_KEY: z.string().optional(),
   VTPASS_SECRET_KEY: z.string().optional(),
   VTPASS_PUBLIC_KEY: z.string().optional(),
+  /** Sui: passkey addresses with Klyro-sponsored gas. Off unless SUI_SPONSOR_SECRET (suiprivkey…) is set. */
+  SUI_NETWORK: z.enum(['devnet', 'testnet', 'mainnet']).default('testnet'),
+  SUI_RPC_URL: z.string().url().optional(),
+  SUI_SPONSOR_SECRET: z.string().regex(/^suiprivkey1[0-9a-z]+$/).optional(),
   /** Bearer token for admin routes (Tier 3 review). Unset = admin routes off. */
   ADMIN_TOKEN: z.string().min(24).optional(),
   /** Naira per US dollar, for showing tier limits in naira. */

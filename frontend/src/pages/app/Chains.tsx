@@ -4,7 +4,8 @@ import { AlertTriangle, Globe, HeartPulse, Plus, Search, Star, Trash2 } from 'lu
 import { useStellarState } from '../../components/StellarGate'
 import { Button, CopyText, Dot, Empty, Field, PageHead, Panel, cx } from '../../components/ui'
 import { setState, uid, useStore } from '../../lib/store'
-import { CHAINS, detectChains, market, short, stellar, type ChainId } from '../../lib/stellar'
+import { CHAINS, detectChains, market, short, signSuiChallenge, stellar, sui, type ChainId } from '../../lib/stellar'
+import { toast } from '../../components/Toast'
 
 export default function Chains() {
   return (
@@ -13,6 +14,7 @@ export default function Chains() {
         Your Klyro account lives on Stellar. Watch wallets on Solana, Ethereum, Base, Starknet and Sui to see everything in one place. Watched wallets are read-only: Klyro never holds their keys.
       </PageHead>
       <motion.div initial="hidden" animate="show" className="grid gap-5 lg:grid-cols-3">
+        <SuiAccount />
         <Unified />
         <Health />
         <AddWallet />
@@ -203,6 +205,89 @@ function Discover() {
           ))}
         </ul>
         <p className="mt-3 text-xs text-dim">Verified means ranked in the top 500 by market cap. Scam tokens often copy real names; check the contract before buying.</p>
+      </div>
+    </Panel>
+  )
+}
+
+function SuiAccount() {
+  const rec = useStore((s) => s.account?.passkey ?? s.stellarPasskey)
+  const [cfg, setCfg] = useState<{ enabled: boolean; network?: string } | null>(null)
+  const [acct, setAcct] = useState<{ address: string; balances: Record<string, string> } | null>(null)
+  const [to, setTo] = useState('')
+  const [amount, setAmount] = useState('')
+  const [review, setReview] = useState<Awaited<ReturnType<typeof sui.prepare>> | null>(null)
+  const [busy, setBusy] = useState(false)
+  const load = () => rec && rec.kind !== 'browser' && sui.account(rec.publicKey).then(setAcct, () => {})
+  useEffect(() => {
+    sui.config().then(setCfg, () => setCfg({ enabled: false }))
+    load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rec?.publicKey])
+  if (!cfg?.enabled || !rec || rec.kind === 'browser') return null
+  const okTo = /^0x[0-9a-fA-F]{64}$/.test(to.trim())
+  return (
+    <Panel className="lg:col-span-3" label={`Your Sui account · ${cfg.network}`} aside={<Globe className="size-3.5 text-dim" />}>
+      <div className="grid gap-5 p-5 md:grid-cols-2">
+        <div className="space-y-2 text-sm">
+          <p className="text-dim">Sui accepts passkeys natively, so the passkey you use for Klyro already controls this Sui address. Klyro pays the gas.</p>
+          {acct && <CopyText value={acct.address} display={short(acct.address)} />}
+          <p className="font-mono">
+            {acct ? `${acct.balances.SUI} SUI${acct.balances.USDC !== '0' ? ` · ${acct.balances.USDC} USDC` : ''}` : '…'}
+          </p>
+          <p className="text-xs text-dim">Limits, lock and allowlist apply on Sui only to transactions Klyro sponsors, because a native passkey address has no contract to enforce them.</p>
+        </div>
+        <div className="space-y-3">
+          <Field label="Send SUI to" placeholder="0x… (64 hex)" value={to} onChange={(e) => setTo(e.target.value)} hint={to && !okTo ? (detectChains(to.trim()).length ? `That looks like a ${detectChains(to.trim()).map((c) => CHAINS[c].name).join(' or ')} address, not Sui.` : 'Not a Sui address.') : undefined} />
+          <Field label="Amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} suffix="SUI" />
+          {review ? (
+            <div className="space-y-2 rounded-xl border border-line p-3 text-sm">
+              <p className="font-medium">{review.preview.title}</p>
+              <p className="text-dim">{review.preview.summary}</p>
+              {review.preview.effects.map((e) => (
+                <p key={e.asset} className="font-mono text-bad">
+                  {e.delta} {e.asset} <span className="text-xs text-dim">(simulated on Sui)</span>
+                </p>
+              ))}
+              {review.preview.risks.map((r) => (
+                <p key={r.code} className={r.level === 'block' ? 'text-bad' : 'text-warn'}>
+                  {r.title}: {r.explain}
+                </p>
+              ))}
+              <div className="flex gap-2">
+                <Button variant="quiet" onClick={() => setReview(null)}>
+                  Cancel
+                </Button>
+                <Button
+                  variant="primary"
+                  className="flex-1"
+                  disabled={review.blocked || busy}
+                  onClick={async () => {
+                    setBusy(true)
+                    try {
+                      const s = await signSuiChallenge(review.challenge!)
+                      const r = await sui.submit(review.id!, s.publicKey, s.assertion)
+                      toast.success('Sent on Sui', r.digest)
+                      setReview(null)
+                      setAmount('')
+                      load()
+                    } catch (e) {
+                      toast.error('Not sent', (e as Error).message)
+                    } finally {
+                      setBusy(false)
+                    }
+                  }}
+                >
+                  {review.blocked ? 'Blocked' : 'Confirm with passkey'}
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <Button className="w-full" disabled={!okTo || !(Number(amount) > 0)} onClick={() => sui.prepare({ publicKey: rec.publicKey, to: to.trim(), asset: 'SUI', amount }).then(setReview, (e: Error) => toast.error('Cannot send', e.message))}>
+              Review
+            </Button>
+          )}
+        </div>
       </div>
     </Panel>
   )

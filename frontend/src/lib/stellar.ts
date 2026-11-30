@@ -302,6 +302,22 @@ export const devApps = {
     call<{ days: { day: string; metric: string; count: number; amount: number }[]; month: { calls: number; paymentVolumeUsd: number; estimateUsd: number }; pricing: Pricing }>('GET', `/v1/stellar/accounts/${address}/apps/${id}/usage`, undefined, true),
 }
 
+export const sui = {
+  config: () => call<{ enabled: boolean; network?: string; sponsor?: string }>('GET', '/v1/sui/config'),
+  account: (publicKey: string) => call<{ address: string; balances: Record<string, string> }>('GET', `/v1/sui/account?publicKey=${encodeURIComponent(publicKey)}`),
+  prepare: (body: { publicKey: string; to: string; asset: 'SUI' | 'USDC'; amount: string }) =>
+    call<{ id: string | null; challenge: string | null; blocked: boolean; preview: { title: string; summary: string; effects: { asset: string; delta: string }[]; risks: Risk[] } }>('POST', '/v1/sui/prepare', body),
+  submit: (id: string, publicKey: string, assertion: Record<string, string>) => call<{ digest: string; explorer: string }>('POST', '/v1/sui/submit', { id, publicKey, assertion }),
+}
+
+/** Signs a Sui challenge with this device's passkey (Sui verifies the same WebAuthn assertion). */
+export async function signSuiChallenge(challenge: string) {
+  const rec = myPasskey()
+  if (!rec) throw new StellarError('No passkey on this device.', 'no_passkey', 400)
+  const a = await signChallenge(rec, fromB64url(challenge))
+  return { publicKey: rec.publicKey, assertion: assertionWire(a) }
+}
+
 export const market = {
   prices: (ids: string[]) => call<Record<string, { usd: number; usd_24h_change?: number }>>('GET', `/v1/market/prices?ids=${ids.join(',')}`),
   history: (id: string, days = 30) => call<{ id: string; prices: [number, number][] }>('GET', `/v1/market/history/${id}?days=${days}`),

@@ -31,6 +31,7 @@ import { stellarRoutes } from './stellar/routes'
 import { stellarNet } from './stellar/net'
 import { marketRoutes } from './market/market'
 import { connectRoutes } from './connect/connect'
+import { suiRoutes } from './sui/sui'
 
 /* ---------------------------------------------------------------- readiness */
 
@@ -218,6 +219,7 @@ export function createApp(ctx: Ctx) {
   app.route('/v1/stellar', stellarRoutes(ctx))
   app.route('/v1/market', marketRoutes(ctx))
   app.route('/v1/connect', connectRoutes(ctx))
+  app.route('/v1/sui', suiRoutes(ctx))
   app.route('/v1', v1)
 
   // The path the frontend already uses, now with the same session requirement.
