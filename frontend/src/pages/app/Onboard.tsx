@@ -31,7 +31,7 @@ type Method = 'passkey' | 'pin'
 const promises = [
   { title: 'Nothing to write down', body: 'Your key lives in your device or browser, never in a phrase you have to store.' },
   { title: 'Recover without a phrase', body: 'Add guardians later. They can restore access after a timelock you control.' },
-  { title: 'No SOL needed to start', body: 'Network fees are sponsored, so you can act before you hold any SOL.' },
+  { title: 'No gas tokens needed to start', body: 'Network fees are sponsored, so you can act before you hold XLM, SOL or any other gas token.' },
 ]
 
 export default function Onboard() {

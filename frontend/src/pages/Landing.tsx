@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { AnimatePresence, motion, useMotionValueEvent, useScroll, useSpring, useTransform } from 'motion/react'
+import { AnimatePresence, motion, useMotionValueEvent, useReducedMotion, useScroll, useSpring, useTransform } from 'motion/react'
 import { ArrowRight, ArrowUpRight, Check, Fingerprint, X } from 'lucide-react'
 import { Logo, Mark } from '../components/Logo'
 import { ThemeToggle, cx, ease } from '../components/ui'
@@ -196,6 +196,9 @@ function HoldToApprove() {
   useEffect(() => () => cancelAnimationFrame(raf.current), [])
   const passed = done ? CHECKS.length : Math.floor(progress * CHECKS.length)
   const C = 2 * Math.PI * 46
+  const still = useReducedMotion()
+  const holding = progress > 0 && !done
+  const idle = !holding && !done && !still
 
   return (
     <div className='grid items-center gap-10 md:grid-cols-[auto_1fr] md:gap-12'>
@@ -209,28 +212,85 @@ function HoldToApprove() {
           aria-label={done ? 'Approved' : 'Press and hold to approve'}
           className='relative grid size-48 touch-none select-none place-items-center rounded-full sm:size-56'
         >
+          {/* Idle: rings ripple out to invite a press. */}
+          {idle &&
+            [0, 1].map((i) => (
+              <motion.span
+                key={i}
+                aria-hidden
+                className='pointer-events-none absolute inset-0 rounded-full border-2 border-acid'
+                initial={{ scale: 0.9, opacity: 0 }}
+                animate={{ scale: [0.9, 1.25], opacity: [0.45, 0] }}
+                transition={{ duration: 2.4, repeat: Infinity, delay: i * 1.2, ease: 'easeOut' }}
+              />
+            ))}
+          {/* Approved: one burst outward. */}
+          <AnimatePresence>
+            {done && !still && (
+              <motion.span
+                key='burst'
+                aria-hidden
+                className='pointer-events-none absolute inset-0 rounded-full border-4 border-mint'
+                initial={{ scale: 1, opacity: 0.7 }}
+                animate={{ scale: 1.45, opacity: 0 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.8, ease: 'easeOut' }}
+              />
+            )}
+          </AnimatePresence>
           <svg viewBox='0 0 100 100' className='absolute inset-0 -rotate-90'>
             <circle cx='50' cy='50' r='46' fill='none' stroke='var(--k-line)' strokeWidth='4' />
             <circle cx='50' cy='50' r='46' fill='none' stroke={done ? 'var(--k-mint)' : 'var(--k-accent)'} strokeWidth='4' strokeLinecap='round' strokeDasharray={C} strokeDashoffset={C * (1 - progress)} />
           </svg>
           <motion.span
-            animate={{ scale: progress > 0 && !done ? 0.94 : 1 }}
-            className={cx('grid size-40 place-items-center rounded-full transition-colors duration-500 sm:size-44', done ? 'bg-mint text-white' : 'bg-acid text-on-acid')}
+            animate={{ scale: holding ? 0.94 - progress * 0.03 : 1 }}
+            whileHover={still || done ? undefined : { scale: 1.03 }}
+            transition={{ type: 'spring', stiffness: 400, damping: 24 }}
+            style={{ boxShadow: holding && !still ? `0 0 ${12 + progress * 36}px color-mix(in oklab, var(--k-accent) ${30 + progress * 40}%, transparent)` : undefined }}
+            className={cx('relative grid size-40 place-items-center overflow-hidden rounded-full transition-colors duration-500 sm:size-44', done ? 'bg-mint text-white' : 'bg-acid text-on-acid')}
           >
+            {/* Holding: a scan line sweeps the fingerprint. */}
+            {holding && !still && (
+              <motion.span
+                aria-hidden
+                className='pointer-events-none absolute inset-x-6 h-0.5 rounded-full bg-current opacity-60 shadow-[0_0_12px_currentColor]'
+                initial={{ top: '22%' }}
+                animate={{ top: ['22%', '78%', '22%'] }}
+                transition={{ duration: 1.1, repeat: Infinity, ease: 'easeInOut' }}
+              />
+            )}
             <AnimatePresence mode='wait'>
               {done ? (
                 <motion.span key='ok' initial={{ scale: 0, rotate: -30 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 300, damping: 14 }}>
                   <Check className='size-20' strokeWidth={2.5} />
                 </motion.span>
               ) : (
-                <motion.span key='fp' exit={{ scale: 0.6, opacity: 0 }}>
+                <motion.span
+                  key='fp'
+                  initial={{ scale: 0.6, opacity: 0 }}
+                  animate={idle ? { scale: [1, 1.06, 1], opacity: [0.85, 1, 0.85] } : { scale: 1, opacity: 1 }}
+                  transition={idle ? { duration: 2.4, repeat: Infinity, ease: 'easeInOut' } : { duration: 0.2 }}
+                  exit={{ scale: 0.6, opacity: 0 }}
+                >
                   <Fingerprint className='size-20' strokeWidth={1.4} />
                 </motion.span>
               )}
             </AnimatePresence>
           </motion.span>
         </button>
-        <p className='mt-5 text-center text-sm text-dim'>{done ? 'Approved. Nothing was sent; this is a demo.' : 'Press and hold'}</p>
+        <div className='mt-5 h-5 text-center text-sm text-dim' aria-live='polite'>
+          <AnimatePresence mode='wait' initial={false}>
+            <motion.p
+              key={done ? 'done' : holding ? 'hold' : 'idle'}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.18 }}
+            >
+              {done ? 'Approved. Nothing was sent; this is a demo.' : holding ? `Keep holding… ${Math.round(progress * 100)}%` : 'Press and hold'}
+            </motion.p>
+          </AnimatePresence>
+        </div>
         {done && (
           <button onClick={() => (setDone(false), setProgress(0))} className='mt-2 text-sm font-medium underline decoration-acid decoration-2 underline-offset-4'>
             Try again
@@ -239,7 +299,7 @@ function HoldToApprove() {
       </div>
       <div>
         <p className='font-display text-2xl font-semibold tracking-tight'>Send 25 USDC to Tola</p>
-        <p className='mt-1 text-dim'>Fee sponsored. Your passkey signs; Solana checks:</p>
+        <p className='mt-1 text-dim'>Fee sponsored. Your passkey signs; your on-chain account checks:</p>
         <ul className='mt-6 space-y-3'>
           {CHECKS.map((c, i) => {
             const ok = i < passed
@@ -266,9 +326,9 @@ function HoldToApprove() {
 
 const features = [
   { name: 'Passkeys', body: 'Face ID, a fingerprint, your device PIN or a security key. No browser support? A PIN-locked key works anywhere, no Bluetooth needed.' },
-  { name: 'Smart account', body: 'A Solana account with its own rules: spending limits per transfer and per day, extra signers, a vault for USDC and SOL.' },
+  { name: 'Smart account', body: 'An on-chain account with its own rules: spending limits per transfer and per day, extra signers and an emergency lock, on Stellar, Solana and Starknet.' },
   { name: 'Guardians', body: 'People or devices you trust can move your wallet to a new key after a timelock. You get an email the moment they start.' },
-  { name: 'Sponsored fees', body: 'Apps pay the network fee, so you never need SOL to get started.' },
+  { name: 'Sponsored fees', body: 'Klyro or the app pays the network fee, so you never need a gas token to get started.' },
   { name: 'Session keys', body: 'Let a game or a trading app act within a USDC limit for a few hours, then revoke it in one tap.' },
   { name: 'Assistant', body: 'Type “send 20 USDC to Tola”. It prepares the transfer, explains the risks and waits for your passkey.' },
   { name: 'Naira', body: 'Buy USDC by bank transfer, cash out to any Nigerian bank, pay for airtime and electricity.' },
@@ -277,7 +337,7 @@ const features = [
 const compare: [string, string, string][] = [
   ['Getting started', 'Write down 24 words and store them safely', 'Confirm with your face or fingerprint'],
   ['Losing your phone', 'Without the words, the money is gone', 'Guardians move your wallet to a new key'],
-  ['First transaction', 'Buy SOL for fees first', 'Fees are sponsored'],
+  ['First transaction', 'Buy a gas token first', 'Fees are sponsored'],
   ['Approving', 'Sign data you can’t read', 'A plain summary with risks, checked on-chain'],
   ['Spending', 'One key can empty the wallet', 'Daily and per-transfer limits in USDC'],
 ]
@@ -327,7 +387,7 @@ export default function Landing() {
             knows it’s you.
           </motion.h1>
           <motion.p initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8, ease, delay: 0.2 }} className='mt-8 max-w-xl text-lg leading-relaxed text-dim sm:text-xl'>
-            Klyro is a Solana wallet you open with your face or fingerprint. No seed phrase, no SOL needed for fees, and friends who can get you back in if you lose your phone.
+            Klyro is a multi-chain wallet you open with your face or fingerprint: one passkey for Stellar, Solana, Sui, Base and Starknet. No seed phrase, no gas tokens needed for fees, and friends who can get you back in if you lose your phone.
           </motion.p>
           <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8, ease, delay: 0.32 }} className='mt-10 flex flex-col gap-3 sm:flex-row'>
             <Link to='/app' className='group inline-flex h-14 items-center justify-center gap-3 rounded-full bg-fg px-8 text-lg font-semibold text-ink transition-transform active:scale-[0.97]'>
@@ -353,10 +413,10 @@ export default function Landing() {
               <span className='absolute inset-0 animate-ping rounded-full bg-mint opacity-60' />
               <span className='relative size-2 rounded-full bg-mint' />
             </span>
-            Live on Solana devnet
+            Live on testnets: Stellar, Solana, Sui, Base
           </span>
           <span className='text-dim'>
-            Slot <span className='font-mono text-fg tabular-nums'>{slot ? slot.toLocaleString() : '—'}</span>
+            Solana slot <span className='font-mono text-fg tabular-nums'>{slot ? slot.toLocaleString() : '—'}</span>
           </span>
           <span className='text-dim'>
             SOL <span className='font-mono text-fg tabular-nums'>{price ? `${fmtUsd(price)} USDC` : '—'}</span>
@@ -372,7 +432,7 @@ export default function Landing() {
             One touch. Five checks on{'\u2011'}chain.
           </motion.h2>
           <motion.p {...rise} className='mt-5 max-w-xl text-lg leading-relaxed text-dim'>
-            A passing signature isn’t enough. Klyro’s Solana program checks what you signed, where, and that it was really you. Press and hold the button to see it.
+            A passing signature isn’t enough. Klyro’s on-chain account checks what you signed, where, and that it was really you. Press and hold the button to see it.
           </motion.p>
         </div>
         <motion.div {...rise} className='card p-6 sm:p-10'>
