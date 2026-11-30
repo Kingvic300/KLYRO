@@ -4,7 +4,7 @@ import { AlertTriangle, Globe, HeartPulse, Plus, Search, Star, Trash2 } from 'lu
 import { useStellarState } from '../../components/StellarGate'
 import { Button, CopyText, Dot, Empty, Field, PageHead, Panel, cx } from '../../components/ui'
 import { setState, uid, useStore } from '../../lib/store'
-import { CHAINS, detectChains, market, short, signSuiChallenge, stellar, sui, type ChainId } from '../../lib/stellar'
+import { CHAINS, detectChains, market, short, evm, signSuiChallenge, stellar, sui, type ChainId } from '../../lib/stellar'
 import { toast } from '../../components/Toast'
 
 export default function Chains() {
@@ -15,6 +15,7 @@ export default function Chains() {
       </PageHead>
       <motion.div initial="hidden" animate="show" className="grid gap-5 lg:grid-cols-3">
         <SuiAccount />
+        <BaseAccount />
         <Unified />
         <Health />
         <AddWallet />
@@ -288,6 +289,41 @@ function SuiAccount() {
             </Button>
           )}
         </div>
+      </div>
+    </Panel>
+  )
+}
+
+function BaseAccount() {
+  const rec = useStore((s) => s.account?.passkey ?? s.stellarPasskey)
+  const [data, setData] = useState<Awaited<ReturnType<typeof evm.account>> | null>(null)
+  useEffect(() => {
+    if (rec && rec.kind !== 'browser') evm.account(rec.publicKey).then(setData, () => {})
+  }, [rec])
+  if (!rec || rec.kind === 'browser' || !data) return null
+  const first = data.networks.find((n) => n.address)
+  return (
+    <Panel className="lg:col-span-3" label="Your Base smart wallet" aside={<Globe className="size-3.5 text-dim" />}>
+      <div className="space-y-3 p-5 text-sm">
+        <p className="text-dim">
+          Your passkey also owns a {data.wallet} on Base: the same address on Base and Base Sepolia, known before it is deployed. You can receive ETH and USDC there now. Sending from it needs a bundler and gas, which this Klyro
+          server doesn't run yet.
+        </p>
+        {first?.address && <CopyText value={first.address} />}
+        <ul className="grid gap-2 sm:grid-cols-2">
+          {data.networks.map((n) => (
+            <li key={n.network} className="rounded-xl border border-line px-4 py-3">
+              <p className="font-medium">{n.name}</p>
+              {n.error ? (
+                <p className="text-xs text-bad">Unavailable: {n.error}</p>
+              ) : (
+                <p className="font-mono text-xs">
+                  {n.balances?.ETH} ETH · {n.balances?.USDC} USDC · {n.deployed ? 'deployed' : 'not deployed yet (deploys with its first transaction)'}
+                </p>
+              )}
+            </li>
+          ))}
+        </ul>
       </div>
     </Panel>
   )

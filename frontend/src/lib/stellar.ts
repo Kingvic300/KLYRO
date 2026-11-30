@@ -318,6 +318,11 @@ export async function signSuiChallenge(challenge: string) {
   return { publicKey: rec.publicKey, assertion: assertionWire(a) }
 }
 
+export const evm = {
+  account: (publicKey: string) =>
+    call<{ wallet: string; canSend: boolean; networks: { network: string; name: string; address?: string; deployed?: boolean; balances?: Record<string, string>; explorer?: string; error?: string }[] }>('GET', `/v1/evm/account?publicKey=${encodeURIComponent(publicKey)}`),
+}
+
 export const market = {
   prices: (ids: string[]) => call<Record<string, { usd: number; usd_24h_change?: number }>>('GET', `/v1/market/prices?ids=${ids.join(',')}`),
   history: (id: string, days = 30) => call<{ id: string; prices: [number, number][] }>('GET', `/v1/market/history/${id}?days=${days}`),

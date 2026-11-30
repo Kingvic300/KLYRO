@@ -118,3 +118,19 @@ describe('natural-language search', async () => {
     expect(parseQuery('payments to GABCD', now)).toMatchObject({ counterparty: 'GABCD' })
   })
 })
+
+describe('EVM smart wallet address', async () => {
+  const { getAddressCalldata, passkeyOwner } = await import('../../src/evm/evm')
+  const { p256 } = await import('@noble/curves/nist.js')
+  it('encodes factory.getAddress([abi.encode(x, y)], 0) for a passkey', async () => {
+    const sk = p256.utils.randomSecretKey()
+    const pub = p256.getPublicKey(sk, true)
+    const u = p256.getPublicKey(sk, false)
+    expect(passkeyOwner(pub)).toBe(Buffer.from(u.slice(1)).toString('hex'))
+    const cd = getAddressCalldata(pub)
+    const { keccak_256 } = await import('@noble/hashes/sha3.js')
+    expect(cd.slice(2, 10)).toBe(Buffer.from(keccak_256(new TextEncoder().encode('getAddress(bytes[],uint256)')).slice(0, 4)).toString('hex'))
+    expect(cd.slice(-128)).toBe(passkeyOwner(pub)) // the owner bytes close the calldata
+    expect(cd.length).toBe(2 + 8 + 64 * 5 + 128) // selector, offset, nonce, length, item offset, item length, 64 bytes
+  })
+})
