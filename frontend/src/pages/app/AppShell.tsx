@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import { NavLink, useLocation, useNavigate, useOutlet } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import {
@@ -45,7 +45,7 @@ const groups: { name: string; items: Item[] }[] = [
     items: [
       { to: '/app/pay', label: 'Pay', icon: QrCode, match: ['/app/requests', '/app/recurring', '/app/stellar-bills'] },
       { to: '/app/portfolio', label: 'Portfolio', icon: PieChart, match: ['/app/networks'] },
-      { to: '/app/security', label: 'Security', icon: ShieldCheck, match: ['/app/verify'] },
+      { to: '/app/security', label: 'Security', icon: ShieldCheck, match: ['/app/verify', '/app/recovery', '/app/sessions', '/app/controls'] },
     ],
   },
   {
@@ -71,7 +71,6 @@ const groups: { name: string; items: Item[] }[] = [
     name: 'Account',
     items: [
       { to: '/app/contacts', label: 'Contacts', icon: BookUser, match: ['/app/names'] },
-      { to: '/app/recovery', label: 'Solana security', icon: ShieldCheck, match: ['/app/sessions', '/app/controls'] },
       { to: '/app/settings', label: 'Settings', icon: Settings },
     ],
   },
@@ -112,6 +111,9 @@ const sections: { label: string; to: string }[][] = [
   [
     { label: 'Security', to: '/app/security' },
     { label: 'Account tiers', to: '/app/verify' },
+    { label: 'Wallet recovery', to: '/app/recovery' },
+    { label: 'Wallet sessions', to: '/app/sessions' },
+    { label: 'Wallet limits', to: '/app/controls' },
   ],
   [
     { label: 'Overview', to: '/app' },
@@ -126,11 +128,6 @@ const sections: { label: string; to: string }[][] = [
   [
     { label: 'Contacts', to: '/app/contacts' },
     { label: 'Names', to: '/app/names' },
-  ],
-  [
-    { label: 'Recovery', to: '/app/recovery' },
-    { label: 'Sessions', to: '/app/sessions' },
-    { label: 'Limits and fees', to: '/app/controls' },
   ],
 ]
 
@@ -402,12 +399,17 @@ export default function AppShell() {
             )}
           </div>
 
-          <nav className="mt-1 flex flex-1 flex-col overflow-y-auto px-3 pb-3 [scrollbar-width:thin]">
+          {/* Rows shrink with the window so every item fits without scrolling. */}
+          <nav className="mt-1 flex min-h-0 flex-1 flex-col overflow-hidden px-3 pb-3" style={{ '--row': `clamp(26px, calc((100dvh - 270px) / ${all.length}), 48px)` } as CSSProperties}>
             {groups.map((g) => {
               const tray = g.name === 'Account'
               return (
-                <div key={g.name} className={cx(g.name === 'Apps' && 'mt-5', tray && 'mt-auto pt-5')}>
-                  {tray && !collapsed && <Nudge />}
+                <div key={g.name} className={cx(g.name === 'Apps' && 'mt-[min(20px,1.5dvh)]', tray && 'mt-auto pt-[min(20px,1.5dvh)]')}>
+                  {tray && !collapsed && (
+                    <div className="hidden [@media(min-height:1100px)]:block">
+                      <Nudge />
+                    </div>
+                  )}
                   <div className={cx(tray && 'rounded-[20px] bg-raise/70 p-1.5')}>
                     {g.items.map((n) => {
                       const active = isActive(n)
@@ -418,7 +420,7 @@ export default function AppShell() {
                           end={n.end}
                           title={collapsed ? n.label : undefined}
                           className={cx(
-                            'group relative flex h-12 items-center gap-3 rounded-2xl text-[15px] transition-colors',
+                            'group relative flex h-[var(--row)] items-center gap-3 rounded-2xl text-[15px] transition-colors',
                             !tray && 'mb-0.5',
                             collapsed ? 'justify-center' : 'px-1.5',
                             active ? 'font-semibold text-fg' : 'font-medium text-dim hover:text-fg',
@@ -433,7 +435,7 @@ export default function AppShell() {
                           )}
                           <span
                             className={cx(
-                              'relative grid size-9 shrink-0 place-items-center rounded-xl transition-all duration-300',
+                              'relative grid size-[min(36px,max(26px,calc(var(--row)-10px)))] shrink-0 place-items-center rounded-xl transition-all duration-300',
                               active ? 'bg-acid text-on-acid shadow-[0_8px_18px_-8px] shadow-acid-ink/60' : 'group-hover:-translate-y-0.5 group-hover:bg-raise',
                             )}
                           >
