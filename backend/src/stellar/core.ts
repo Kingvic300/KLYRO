@@ -127,6 +127,12 @@ export function passkeySignature(key: Uint8Array, authenticatorData: Uint8Array,
   ])
 }
 
+/** The contract's `Vec<Call>` for `execute`: each `Call { args, contract, func }` (fields in key order). */
+export function batchCalls(calls: { contract: string; func: string; args: xdr.ScVal[] }[]) {
+  const field = (k: string, v: xdr.ScVal) => new xdr.ScMapEntry({ key: sym(k), val: v })
+  return xdr.ScVal.scvVec(calls.map((c) => xdr.ScVal.scvMap([field('args', xdr.ScVal.scvVec(c.args)), field('contract', new Address(c.contract).toScVal()), field('func', sym(c.func))])))
+}
+
 /** The contract's `Signature::Session(SessionSignature { key, signature })`. */
 export function sessionSignature(publicKey: Uint8Array, signature: Uint8Array) {
   const field = (k: string, v: xdr.ScVal) => new xdr.ScMapEntry({ key: sym(k), val: v })

@@ -315,3 +315,116 @@ fn moves_real_tokens_from_the_account() {
     t.transfer(&s.account, &to, &250);
     assert_eq!((t.balance(&s.account), t.balance(&to)), (750, 250));
 }
+
+/* ---------------------------------------------------------------- security controls */
+
+fn transfer_call(env: &Env, token: &Address, from: &Address, to: &Address, amount: i128) -> Call {
+    Call { contract: token.clone(), func: Symbol::new(env, "transfer"), args: (from.clone(), to.clone(), amount).into_val(env) }
+}
+
+#[test]
+fn allowlist_restricts_recipients_and_spenders() {
+    let s = setup();
+    s.env.mock_all_auths();
+    let friend = Address::generate(&s.env);
+    let stranger = Address::generate(&s.env);
+    s.client.allow(&friend);
+    s.client.set_allowlist(&true);
+    assert!(s.client.allowlist_on());
+    let go = |to: &Address, seed: u8| {
+        let p = [seed; 32];
+        check(&s, p, s.owner.sign(&s.env, &p, SignOpts::default()), vec![&s.env, transfer_ctx(&s.env, &s.token, &s.account, to, 10)])
+    };
+    assert_eq!(go(&friend, 1), Ok(()));
+    assert_eq!(go(&stranger, 2), Err(Error::NotAllowlisted));
+    let p = [3u8; 32];
+    let approve = call_ctx(&s.env, &s.token, "approve", (s.account.clone(), stranger.clone(), 5i128, 100u32).into_val(&s.env));
+    assert_eq!(check(&s, p, s.owner.sign(&s.env, &p, SignOpts::default()), vec![&s.env, approve]), Err(Error::NotAllowlisted));
+    // A session key is held to the allowlist too.
+    let app = EdKey::generate(&mut OsRng);
+    let skey = BytesN::from_array(&s.env, &app.verifying_key().to_bytes());
+    s.client.create_session(&skey, &s.token, &100, &(s.env.ledger().timestamp() + 3600), &None);
+    let p = [4u8; 32];
+    assert_eq!(check(&s, p, session_sig(&s.env, &app, &p), vec![&s.env, transfer_ctx(&s.env, &s.token, &s.account, &stranger, 10)]), Err(Error::NotAllowlisted));
+    s.client.disallow(&friend);
+    assert_eq!(go(&friend, 5), Err(Error::NotAllowlisted));
+    s.client.set_allowlist(&false);
+    assert_eq!(go(&stranger, 6), Ok(()));
+}
+
+#[test]
+fn unlimited_approvals_are_refused() {
+    let s = setup();
+    let spender = Address::generate(&s.env);
+    let approve = |amount: i128, seed: u8| {
+        let p = [seed; 32];
+        let c = call_ctx(&s.env, &s.token, "approve", (s.account.clone(), spender.clone(), amount, 100u32).into_val(&s.env));
+        check(&s, p, s.owner.sign(&s.env, &p, SignOpts::default()), vec![&s.env, c])
+    };
+    assert_eq!(approve(i128::MAX, 1), Err(Error::UnlimitedApproval));
+    assert_eq!(approve(UNLIMITED_APPROVAL, 2), Err(Error::UnlimitedApproval));
+    assert_eq!(approve(1_000, 3), Ok(()));
+}
+
+#[test]
+fn emergency_lock_stops_outgoing_calls_and_sessions_until_the_owner_unlocks() {
+    let s = setup();
+    s.env.mock_all_auths();
+    let g = Address::generate(&s.env);
+    s.client.set_recovery(&vec![&s.env, g.clone()], &1, &600);
+    let app = EdKey::generate(&mut OsRng);
+    let skey = BytesN::from_array(&s.env, &app.verifying_key().to_bytes());
+    s.client.create_session(&skey, &s.token, &100, &(s.env.ledger().timestamp() + 3600), &None);
+    let to = Address::generate(&s.env);
+
+    assert_eq!(s.client.try_guardian_lock(&Address::generate(&s.env)), Err(Ok(Error::NotGuardian)));
+    s.client.guardian_lock(&g);
+    assert_eq!(s.client.lock_state().unwrap().by, g);
+
+    let p = [1u8; 32];
+    assert_eq!(check(&s, p, s.owner.sign(&s.env, &p, SignOpts::default()), vec![&s.env, transfer_ctx(&s.env, &s.token, &s.account, &to, 1)]), Err(Error::Locked));
+    let p = [2u8; 32];
+    assert_eq!(check(&s, p, session_sig(&s.env, &app, &p), vec![&s.env, transfer_ctx(&s.env, &s.token, &s.account, &to, 1)]), Err(Error::Locked));
+    // The owner can still change the account's own settings, including unlocking.
+    let p = [3u8; 32];
+    let unlock = call_ctx(&s.env, &s.account, "unlock", Vec::new(&s.env));
+    assert_eq!(check(&s, p, s.owner.sign(&s.env, &p, SignOpts::default()), vec![&s.env, unlock]), Ok(()));
+    // A batch is refused while locked.
+    StellarAssetClient::new(&s.env, &s.token).mint(&s.account, &100);
+    assert_eq!(s.client.try_execute(&vec![&s.env, transfer_call(&s.env, &s.token, &s.account, &to, 1)]), Err(Ok(Error::Locked)));
+
+    s.client.unlock();
+    assert!(s.client.lock_state().is_none());
+    let p = [4u8; 32];
+    assert_eq!(check(&s, p, session_sig(&s.env, &app, &p), vec![&s.env, transfer_ctx(&s.env, &s.token, &s.account, &to, 1)]), Ok(()));
+    s.client.lock();
+    assert_eq!(s.client.lock_state().unwrap().by, s.account);
+}
+
+#[test]
+fn batch_runs_every_call_under_the_same_rules() {
+    let s = setup();
+    s.env.mock_all_auths();
+    StellarAssetClient::new(&s.env, &s.token).mint(&s.account, &1_000);
+    let t = TokenClient::new(&s.env, &s.token);
+    let (a, b) = (Address::generate(&s.env), Address::generate(&s.env));
+    s.client.execute(&vec![&s.env, transfer_call(&s.env, &s.token, &s.account, &a, 30), transfer_call(&s.env, &s.token, &s.account, &b, 20)]);
+    assert_eq!((t.balance(&a), t.balance(&b), t.balance(&s.account)), (30, 20, 950));
+
+    // Limits apply to each call in the batch, and a refused call undoes the whole batch.
+    s.client.set_limit(&s.token, &100, &150);
+    let r = s.client.try_execute(&vec![&s.env, transfer_call(&s.env, &s.token, &s.account, &a, 90), transfer_call(&s.env, &s.token, &s.account, &b, 90)]);
+    assert_eq!(r, Err(Ok(Error::DailyLimit)));
+    assert_eq!(t.balance(&s.account), 950);
+    assert_eq!(s.client.try_execute(&vec![&s.env, transfer_call(&s.env, &s.token, &s.account, &a, 101)]), Err(Ok(Error::PerTxLimit)));
+
+    // No calls back into the account, no empty or oversized batches.
+    let self_call = Call { contract: s.account.clone(), func: Symbol::new(&s.env, "unlock"), args: Vec::new(&s.env) };
+    assert_eq!(s.client.try_execute(&vec![&s.env, self_call]), Err(Ok(Error::BadBatch)));
+    assert_eq!(s.client.try_execute(&Vec::new(&s.env)), Err(Ok(Error::BadBatch)));
+    let mut many = Vec::new(&s.env);
+    for _ in 0..=MAX_BATCH {
+        many.push_back(transfer_call(&s.env, &s.token, &s.account, &a, 1));
+    }
+    assert_eq!(s.client.try_execute(&many), Err(Ok(Error::BadBatch)));
+}

@@ -17,13 +17,19 @@ Users never hold XLM for fees: the relayer's paymaster account is the source of 
 - **Limits:** `set_limit(token, per_tx, daily)`. Every `transfer` of that token from the account is held to them, whoever signed. `approve`, `burn` and `burn_from` of a limited token are refused, since they would side-step the limits.
 - **Session keys:** `create_session(key, token, limit, expires_at, recipient)`, at most 30 days. The key can only call `transfer` on its token, from this account, within its own limit (and the account's limits), to its one recipient when set. It can never manage the account. `revoke_session` removes it.
 - **Recovery:** `set_recovery(guardians, threshold, timelock)` with 1 to 7 guardians (any Stellar addresses) and a timelock of 10 minutes to 30 days. Guardians call `approve_recovery(guardian, new_key)`; at the threshold the timelock starts; then anyone may call `execute_recovery`, which replaces every passkey and voids every session. The owner can `cancel_recovery`; `set_recovery` also cancels a pending one.
+- **Allowlist:** `set_allowlist(on)`, `allow(address)`, `disallow(address)` (up to 50). While on, every transfer or approval from the account, by any signer, must go to an address on the list.
+- **Emergency lock:** `lock()` by the owner or `guardian_lock(guardian)` by any guardian. While locked, every call outside the account itself is refused and session keys cannot sign at all. Only the owner's passkey can `unlock()`.
+- **No unlimited approvals:** an `approve` of 2^100 or more is always refused.
+- **Batching:** `execute(calls)` runs up to 10 calls under one passkey signature. Each call is held to the lock, the allowlist, the approval rule and the limits; calls back into the account are refused, and a refused call undoes the whole batch.
+- **Upgrade:** `upgrade(wasm_hash)`, owner only. Keys, settings and funds stay.
+- **Events:** every settings change publishes `("klyro", what)` with who made it, for the security timeline.
 - **Storage rent:** every use extends only the account's own instance (about 30 days). The shared WASM code is kept alive by the operator, so no user pays its rent.
 
 ## Build and test
 
 ```sh
-stellar contract build     # target/wasm32v1-none/release/*.wasm (account 20 KB, factory 1.7 KB)
-cargo test                 # 11 tests with real P-256 and Ed25519 signatures
+stellar contract build     # target/wasm32v1-none/release/*.wasm (account 24 KB, factory 1.7 KB)
+cargo test                 # 15 tests with real P-256 and Ed25519 signatures
 ```
 
 `rust-toolchain.toml` uses stable Rust (soroban-sdk 29 needs a newer compiler than the Solana program's 1.89).
@@ -32,10 +38,10 @@ cargo test                 # 11 tests with real P-256 and Ed25519 signatures
 
 | | |
 | --- | --- |
-| Factory | `CA42XRJDPXHGNRSY3IBLVGJWLNROQ2W3WOJYBGBGUWSOITWJLM6LZG4C` |
-| Account WASM hash | `4074e841e36e01ca87bfdd94161c143960ed6510d3a910bf3a5780baba6f2c29` |
+| Factory | `CBIXE5WOXU3KLGXKUOCBL7DVB6IIS6FABDTYDCYQDFJC4JVXO4QZ3KMZ` |
+| Account WASM hash | `71ea402639c38ae4fd9584cfaedb2365c32f3b69850fafd9069a85e1fca2644e` |
 
-`backend/scripts/stellar-smoke.ts` runs the whole flow on testnet: account creation through the factory, a passkey-signed XLM transfer, a passkey-set limit refusing an over-limit transfer, and a session key paying without the passkey and being refused over its limit.
+`backend/scripts/stellar-smoke.ts` runs the whole flow on testnet: account creation through the factory, a passkey-signed XLM transfer, a passkey-set limit refusing an over-limit transfer, a session key paying without the passkey and being refused over its limit, the allowlist refusing a stranger, the emergency lock refusing both the passkey and the session key, and a two-transfer batch under one signature.
 
 ## Deploy
 

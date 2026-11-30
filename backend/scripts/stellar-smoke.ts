@@ -15,13 +15,13 @@ import { Address, Keypair, Networks, StrKey, nativeToScVal } from '@stellar/stel
 import { VirtualPasskey } from '../test/virtual-passkey'
 import { normalizeSignature } from '../src/auth/webauthn'
 import { decodeB64 } from '../src/lib/encoding'
-import { balance, createAccount, nativeSac, passkeySignature, paymasterTransfer, prepare, sessionSignature, submit, type StellarNet } from '../src/stellar/core'
+import { balance, batchCalls, createAccount, nativeSac, passkeySignature, paymasterTransfer, prepare, sessionSignature, submit, type StellarNet } from '../src/stellar/core'
 
 const secret = process.env.STELLAR_PAYMASTER_SECRET ?? execFileSync('stellar', ['keys', 'show', process.env.STELLAR_PAYMASTER_IDENTITY ?? 'klyro-testnet'], { encoding: 'utf8' }).trim()
 const net: StellarNet = {
   rpcUrl: process.env.STELLAR_RPC_URL ?? 'https://soroban-testnet.stellar.org',
   passphrase: process.env.STELLAR_PASSPHRASE ?? Networks.TESTNET,
-  factoryId: process.env.STELLAR_FACTORY_ID ?? 'CB7N2X6BMEWTHGLNX6SKJAXFG2W5WLZSCVJBV3MQ6XPYEQFMI737WR3D',
+  factoryId: process.env.STELLAR_FACTORY_ID ?? 'CBIXE5WOXU3KLGXKUOCBL7DVB6IIS6FABDTYDCYQDFJC4JVXO4QZ3KMZ',
   paymaster: Keypair.fromSecret(secret),
 }
 const XLM = nativeSac(net.passphrase)
@@ -76,5 +76,27 @@ const s2 = await bySession(1).then(
   (e: Error) => `refused on-chain: ${e.message.slice(0, 90)}`,
 )
 step('session key paid 1 XLM without the passkey; a second 1 XLM (over its 1.5 XLM limit) refused', { sessionKey: StrKey.encodeEd25519PublicKey(Buffer.from(appPub)), tx: s1.hash, second: s2, balance: await balance(net, XLM, account) })
+
+const refused = (p: Promise<unknown>) => p.then(() => 'accepted (WRONG)', (e: Error) => `refused on-chain: ${e.message.slice(0, 70)}`)
+const other = net.factoryId // an existing address that is not on the allowlist
+await withPasskey(pk, account, account, 'allow', [addr(to)])
+await withPasskey(pk, account, account, 'set_allowlist', [nativeToScVal(true)])
+const toStranger = await refused(withPasskey(pk, account, XLM, 'transfer', [addr(account), addr(other), i128(stroops(0.1))]))
+const toFriend = await withPasskey(pk, account, XLM, 'transfer', [addr(account), addr(to), i128(stroops(0.1))])
+step('allowlist on: a transfer to an approved address goes through, to anyone else is refused', { stranger: toStranger, friend: toFriend.hash })
+
+await withPasskey(pk, account, account, 'lock', [])
+const lockedPasskey = await refused(withPasskey(pk, account, XLM, 'transfer', [addr(account), addr(to), i128(stroops(0.1))]))
+const lockedSession = await refused(bySession(0.1))
+await withPasskey(pk, account, account, 'unlock', [])
+step('emergency lock refuses the passkey and the session key; the owner unlocks', { passkey: lockedPasskey, session: lockedSession })
+
+await withPasskey(pk, account, account, 'set_allowlist', [nativeToScVal(false)])
+const batch = await withPasskey(pk, account, account, 'execute', [batchCalls([
+  { contract: XLM, func: 'transfer', args: [addr(account), addr(to), i128(stroops(0.2))] },
+  { contract: XLM, func: 'transfer', args: [addr(account), addr(other), i128(stroops(0.3))] },
+])])
+fees.batch = batch.feeCharged
+step('one passkey signature sent two transfers in a batch', { tx: batch.hash, balance: await balance(net, XLM, account) })
 
 console.log('\nfees charged (stroops):', JSON.stringify(fees))

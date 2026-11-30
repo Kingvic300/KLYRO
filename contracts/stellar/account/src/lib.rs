@@ -15,13 +15,22 @@
 //! the account's per-transfer and daily limits, whichever signer authorized it.
 //! Guardians (any Stellar addresses) can rotate the passkey after a threshold and a timelock;
 //! the owner can cancel, and a recovery voids every session key.
+//!
+//! Security controls, enforced here for every signer:
+//! * **Allowlist:** when on, transfers and approvals from this account may only go to approved
+//!   addresses.
+//! * **Emergency lock:** the owner or any guardian can lock the account. While locked, nothing
+//!   but the account's own settings can be authorized and session keys are refused. Only the
+//!   owner's passkey unlocks.
+//! * **Unlimited approvals** (an allowance at or above 2^100) are always refused.
+//! * **Batching:** `execute` runs several calls in one signature, each held to the same rules.
 #![no_std]
 
 use soroban_sdk::{
     auth::{Context, ContractContext, CustomAccountInterface},
-    contract, contracterror, contractimpl, contracttype,
+    contract, contracterror, contractevent, contractimpl, contracttype,
     crypto::Hash,
-    symbol_short, Address, Bytes, BytesN, Env, Symbol, TryFromVal, Vec,
+    symbol_short, Address, Bytes, BytesN, Env, Symbol, TryFromVal, Val, Vec,
 };
 
 /// Longest a session key may live, in seconds.
@@ -30,6 +39,10 @@ pub const MAX_PASSKEYS: u32 = 5;
 pub const MAX_GUARDIANS: u32 = 7;
 pub const MIN_TIMELOCK_SECS: u64 = 600;
 pub const MAX_TIMELOCK_SECS: u64 = 30 * 86_400;
+pub const MAX_ALLOWLIST: u32 = 50;
+pub const MAX_BATCH: u32 = 10;
+/// An approval at or above this is treated as unlimited and refused.
+pub const UNLIMITED_APPROVAL: i128 = 1 << 100;
 const DAY: u64 = 86_400;
 // The account instance lives about 30 days per bump (5 s ledgers); refreshed on every use.
 const TTL_THRESHOLD: u32 = 17_280 * 7;
@@ -66,6 +79,38 @@ pub enum Error {
     TimelockActive = 25,
     InvalidPublicKey = 26,
     ApproveNotAllowed = 27,
+    Locked = 28,
+    NotAllowlisted = 29,
+    AllowlistFull = 30,
+    UnlimitedApproval = 31,
+    BadBatch = 32,
+}
+
+/// Published on every change to the account's settings or state, for indexers and the timeline.
+/// `what` names the change, `by` is who made it (the account itself, or a guardian).
+#[contractevent(topics = ["klyro"])]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Changed {
+    #[topic]
+    pub what: Symbol,
+    pub by: Address,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LockState {
+    /// Who locked it: the account itself (owner) or a guardian.
+    pub by: Address,
+    pub at: u64,
+}
+
+/// One call in a batch: `contract.func(args)`.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Call {
+    pub contract: Address,
+    pub func: Symbol,
+    pub args: Vec<Val>,
 }
 
 #[contracttype]
@@ -142,6 +187,9 @@ enum Key {
     Recovery,
     SessionEpoch,
     Session(BytesN<32>),
+    AllowlistOn,
+    Allowlist,
+    Lock,
 }
 
 #[contract]
@@ -156,6 +204,18 @@ fn bump(env: &Env) {
 
 fn passkeys(env: &Env) -> Vec<BytesN<65>> {
     env.storage().instance().get(&Key::Passkeys).unwrap_or_else(|| Vec::new(env))
+}
+
+fn changed(env: &Env, what: &str, by: Address) {
+    Changed { what: Symbol::new(env, what), by }.publish(env);
+}
+
+fn allowlist(env: &Env) -> Vec<Address> {
+    env.storage().instance().get(&Key::Allowlist).unwrap_or_else(|| Vec::new(env))
+}
+
+fn locked(env: &Env) -> bool {
+    env.storage().instance().has(&Key::Lock)
 }
 
 fn session_epoch(env: &Env) -> u32 {
@@ -197,6 +257,7 @@ impl KlyroAccount {
         keys.push_back(key);
         env.storage().instance().set(&Key::Passkeys, &keys);
         bump(&env);
+        changed(&env, "passkey_added", env.current_contract_address());
         Ok(())
     }
 
@@ -210,6 +271,7 @@ impl KlyroAccount {
         keys.remove(i);
         env.storage().instance().set(&Key::Passkeys, &keys);
         bump(&env);
+        changed(&env, "passkey_removed", env.current_contract_address());
         Ok(())
     }
 
@@ -221,6 +283,7 @@ impl KlyroAccount {
         }
         env.storage().instance().set(&Key::Limit(token), &Limit { per_tx, daily });
         bump(&env);
+        changed(&env, "limit_set", env.current_contract_address());
         Ok(())
     }
 
@@ -228,6 +291,7 @@ impl KlyroAccount {
         env.current_contract_address().require_auth();
         env.storage().instance().remove(&Key::Limit(token));
         bump(&env);
+        changed(&env, "limit_removed", env.current_contract_address());
     }
 
     /// Sets the guardians, threshold and timelock, and cancels any pending recovery.
@@ -248,6 +312,7 @@ impl KlyroAccount {
         env.storage().instance().set(&Key::RecoveryConfig, &RecoveryConfig { guardians, threshold, timelock_secs });
         env.storage().instance().remove(&Key::Recovery);
         bump(&env);
+        changed(&env, "recovery_set", me);
         Ok(())
     }
 
@@ -264,6 +329,7 @@ impl KlyroAccount {
         let ledgers = ((expires_at - now) / 5 + 17_280) as u32;
         env.storage().persistent().extend_ttl(&k, ledgers, ledgers);
         bump(&env);
+        changed(&env, "session_created", env.current_contract_address());
         Ok(())
     }
 
@@ -271,12 +337,111 @@ impl KlyroAccount {
         env.current_contract_address().require_auth();
         env.storage().persistent().remove(&Key::Session(key));
         bump(&env);
+        changed(&env, "session_revoked", env.current_contract_address());
     }
 
     pub fn cancel_recovery(env: Env) {
         env.current_contract_address().require_auth();
         env.storage().instance().remove(&Key::Recovery);
         bump(&env);
+        changed(&env, "recovery_cancelled", env.current_contract_address());
+    }
+
+    /// Turns the allowlist on or off. While on, transfers and approvals from this account may
+    /// only go to addresses on it.
+    pub fn set_allowlist(env: Env, on: bool) {
+        env.current_contract_address().require_auth();
+        if on {
+            env.storage().instance().set(&Key::AllowlistOn, &true);
+        } else {
+            env.storage().instance().remove(&Key::AllowlistOn);
+        }
+        bump(&env);
+        changed(&env, if on { "allowlist_on" } else { "allowlist_off" }, env.current_contract_address());
+    }
+
+    pub fn allow(env: Env, address: Address) -> Result<(), Error> {
+        env.current_contract_address().require_auth();
+        let mut list = allowlist(&env);
+        if !list.contains(&address) {
+            if list.len() >= MAX_ALLOWLIST {
+                return Err(Error::AllowlistFull);
+            }
+            list.push_back(address);
+            env.storage().instance().set(&Key::Allowlist, &list);
+        }
+        bump(&env);
+        changed(&env, "allowed", env.current_contract_address());
+        Ok(())
+    }
+
+    pub fn disallow(env: Env, address: Address) {
+        env.current_contract_address().require_auth();
+        let mut list = allowlist(&env);
+        if let Some(i) = list.first_index_of(&address) {
+            list.remove(i);
+            env.storage().instance().set(&Key::Allowlist, &list);
+        }
+        bump(&env);
+        changed(&env, "disallowed", env.current_contract_address());
+    }
+
+    /// Emergency lock by the owner: refuses every outgoing call and every session key.
+    pub fn lock(env: Env) {
+        let me = env.current_contract_address();
+        me.require_auth();
+        env.storage().instance().set(&Key::Lock, &LockState { by: me.clone(), at: env.ledger().timestamp() });
+        bump(&env);
+        changed(&env, "locked", me);
+    }
+
+    /// Emergency lock by a guardian, for when the owner cannot act (a stolen phone with an
+    /// unlocked app, a compromised session). Only the owner's passkey unlocks.
+    pub fn guardian_lock(env: Env, guardian: Address) -> Result<(), Error> {
+        guardian.require_auth();
+        let cfg: RecoveryConfig = env.storage().instance().get(&Key::RecoveryConfig).ok_or(Error::NotGuardian)?;
+        if !cfg.guardians.contains(&guardian) {
+            return Err(Error::NotGuardian);
+        }
+        env.storage().instance().set(&Key::Lock, &LockState { by: guardian.clone(), at: env.ledger().timestamp() });
+        bump(&env);
+        changed(&env, "locked", guardian);
+        Ok(())
+    }
+
+    pub fn unlock(env: Env) {
+        env.current_contract_address().require_auth();
+        env.storage().instance().remove(&Key::Lock);
+        bump(&env);
+        changed(&env, "unlocked", env.current_contract_address());
+    }
+
+    /// Runs up to MAX_BATCH calls under one signature. Each is held to the lock, the allowlist,
+    /// the approval rule and the limits, exactly as if it had been authorized on its own.
+    /// Calls back into this account are refused (set settings with their own functions).
+    pub fn execute(env: Env, calls: Vec<Call>) -> Result<Vec<Val>, Error> {
+        let me = env.current_contract_address();
+        me.require_auth();
+        if calls.is_empty() || calls.len() > MAX_BATCH {
+            return Err(Error::BadBatch);
+        }
+        let mut out = Vec::new(&env);
+        for c in calls.iter() {
+            if c.contract == me {
+                return Err(Error::BadBatch);
+            }
+            guard(&env, &ContractContext { contract: c.contract.clone(), fn_name: c.func.clone(), args: c.args.clone() })?;
+            out.push_back(env.invoke_contract::<Val>(&c.contract, &c.func, c.args));
+        }
+        bump(&env);
+        Ok(out)
+    }
+
+    /// Replaces this account's code. Owner only; settings, keys and funds stay.
+    pub fn upgrade(env: Env, wasm_hash: BytesN<32>) {
+        env.current_contract_address().require_auth();
+        env.deployer().update_current_contract_wasm(wasm_hash);
+        changed(&env, "upgraded", env.current_contract_address());
     }
 
     /* ------------------------------------------------------------ guardian recovery */
@@ -297,12 +462,13 @@ impl KlyroAccount {
         if r.approvals.contains(&guardian) {
             return Err(Error::AlreadyApproved);
         }
-        r.approvals.push_back(guardian);
+        r.approvals.push_back(guardian.clone());
         if r.executable_at == 0 && r.approvals.len() >= cfg.threshold {
             r.executable_at = env.ledger().timestamp() + cfg.timelock_secs;
         }
         env.storage().instance().set(&Key::Recovery, &r);
         bump(&env);
+        changed(&env, "recovery_approved", guardian);
         Ok(())
     }
 
@@ -322,6 +488,7 @@ impl KlyroAccount {
         env.storage().instance().set(&Key::SessionEpoch, &(session_epoch(&env) + 1));
         env.storage().instance().remove(&Key::Recovery);
         bump(&env);
+        changed(&env, "recovered", env.current_contract_address());
         Ok(())
     }
 
@@ -350,6 +517,15 @@ impl KlyroAccount {
     pub fn recovery(env: Env) -> Option<Recovery> {
         env.storage().instance().get(&Key::Recovery)
     }
+    pub fn allowlist_on(env: Env) -> bool {
+        env.storage().instance().has(&Key::AllowlistOn)
+    }
+    pub fn allowlist(env: Env) -> Vec<Address> {
+        allowlist(&env)
+    }
+    pub fn lock_state(env: Env) -> Option<LockState> {
+        env.storage().instance().get(&Key::Lock)
+    }
 }
 
 /* ---------------------------------------------------------------- authorization */
@@ -369,12 +545,15 @@ impl CustomAccountInterface for KlyroAccount {
                 verify_webauthn(&env, &payload, &s)?;
                 for ctx in contexts.iter() {
                     if let Context::Contract(c) = ctx {
-                        charge_limits(&env, &c)?;
+                        guard(&env, &c)?;
                     }
                 }
                 Ok(())
             }
             Signature::Session(s) => {
+                if locked(&env) {
+                    return Err(Error::Locked);
+                }
                 let k = Key::Session(s.key.clone());
                 let mut session: Session = env.storage().persistent().get(&k).ok_or(Error::UnknownSigner)?;
                 if session.epoch != session_epoch(&env) {
@@ -405,7 +584,7 @@ impl CustomAccountInterface for KlyroAccount {
                     if session.spent > session.limit {
                         return Err(Error::SessionLimit);
                     }
-                    charge_limits(&env, &c)?;
+                    guard(&env, &c)?;
                 }
                 env.storage().persistent().set(&k, &session);
                 Ok(())
@@ -423,6 +602,42 @@ fn transfer_args(env: &Env, c: &ContractContext) -> Option<(Address, Option<Addr
     let to = Address::try_from_val(env, &c.args.get(1)?).ok();
     let amount = i128::try_from_val(env, &c.args.get(2)?).ok()?;
     Some((from, to, amount))
+}
+
+/// Every outgoing call this account authorizes (directly, nested, or in a batch) passes here.
+/// Calls to the account itself (its settings, `execute`) are left to their own checks, so the
+/// owner can always unlock and change settings.
+fn guard(env: &Env, c: &ContractContext) -> Result<(), Error> {
+    let me = env.current_contract_address();
+    if c.contract == me {
+        return Ok(());
+    }
+    if locked(env) {
+        return Err(Error::Locked);
+    }
+    let name = c.fn_name.clone();
+    let is_transfer = name == Symbol::new(env, "transfer");
+    let is_approve = name == symbol_short!("approve");
+    if is_transfer || is_approve {
+        // transfer(from, to, amount) and approve(from, spender, amount, expiration_ledger).
+        let from = c.args.get(0).and_then(|v| Address::try_from_val(env, &v).ok());
+        if from.as_ref() == Some(&me) {
+            let to = c.args.get(1).and_then(|v| Address::try_from_val(env, &v).ok());
+            if env.storage().instance().has(&Key::AllowlistOn) {
+                match &to {
+                    Some(a) if allowlist(env).contains(a) => {}
+                    _ => return Err(Error::NotAllowlisted),
+                }
+            }
+            if is_approve {
+                let amount = c.args.get(2).and_then(|v| i128::try_from_val(env, &v).ok()).unwrap_or(i128::MAX);
+                if amount >= UNLIMITED_APPROVAL {
+                    return Err(Error::UnlimitedApproval);
+                }
+            }
+        }
+    }
+    charge_limits(env, c)
 }
 
 /// Holds transfers of a limited token to the per-transfer and daily limits. `approve` and `burn`
