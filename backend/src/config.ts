@@ -100,8 +100,8 @@ const Env = z.object({
   /** Sponsored Stellar account creations allowed per IP per day. */
   STELLAR_CREATE_PER_IP_PER_DAY: int.default(5),
   PRICE_API_URL: z.string().url().default('https://api.coingecko.com/api/v3'),
-  /** Identity checks for KYC tiers: dojah = Dojah's NIN/BVN lookups; mock = development only (test numbers); none = off. */
-  KYC_PROVIDER: z.enum(['dojah', 'mock', 'none']).default('mock'),
+  /** Identity checks for KYC tiers: dojah = Dojah's NIN/BVN lookups; mock = development only (test numbers); none = off. Default: mock in development, none in production. */
+  KYC_PROVIDER: z.enum(['dojah', 'mock', 'none']).optional(),
   DOJAH_APP_ID: z.string().optional(),
   DOJAH_SECRET_KEY: z.string().optional(),
   DOJAH_BASE_URL: z.string().url().default('https://api.dojah.io'),
@@ -141,7 +141,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     const issues = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')
     throw new Error(`Invalid configuration: ${issues}`)
   }
-  const e = parsed.data
+  const e = { ...parsed.data, KYC_PROVIDER: parsed.data.KYC_PROVIDER ?? (parsed.data.NODE_ENV === 'production' ? 'none' : 'mock') }
   const networks: Partial<Record<NetworkName, NetworkConfig>> = {}
   if (e.DEVNET_RPC_URL && e.DEVNET_PROGRAM_ID) {
     networks.devnet = {

@@ -4,13 +4,26 @@
 
 <h1 align="center">Klyro</h1>
 
-<p align="center">A passkey smart wallet for Solana. No seed phrase, no SOL needed for fees.</p>
+<p align="center">A passkey smart wallet for Stellar and Solana. No seed phrase, no gas needed for fees.</p>
 
 ---
 
 People sign in with Face ID, a fingerprint, a security key or a PIN-locked browser key. Every money action shows a readable review and is signed again with the passkey or PIN. The Klyro program on Solana checks that signature itself, so the server can relay and pay fees but cannot change what was signed. Guardians can recover a lost account after a timelock.
 
 > **Status: program deployed on Solana devnet** at [`FS8swgfEkpwJs865QnXCXabXQCrbe44bz8PHUL8wda6b`](https://explorer.solana.com/address/FS8swgfEkpwJs865QnXCXabXQCrbe44bz8PHUL8wda6b?cluster=devnet). Passkey accounts, sponsored (gasless) payments, session keys, fee modes, guardian recovery, the email guardian, the assistant, the SDK and the web app are tested end to end against `solana-test-validator`, including a browser test with a virtual passkey. The backend is not hosted yet. Naira rails are disabled. Not audited: do not send real mainnet funds to a Klyro vault address. See [`docs/IMPLEMENTATION_STATUS.md`](docs/IMPLEMENTATION_STATUS.md) and [`docs/SECURITY_REVIEW.md`](docs/SECURITY_REVIEW.md).
+
+## Stellar first
+
+Klyro launches on **Stellar**. The passkey account is a Soroban contract (`contracts/stellar/`) deployed on testnet through the factory `CBIXE5WOXU3KLGXKUOCBL7DVB6IIS6FABDTYDCYQDFJC4JVXO4QZ3KMZ`. It enforces spending limits, an address allowlist, an emergency lock, session keys, batching and guardian recovery itself, and Klyro pays every fee. On top of it, the app has:
+
+- a review of every action, built from the server's simulation, with risk checks;
+- KYC tiers like Nigerian banks: NIN, then BVN, then address and ID;
+- a Pay screen (scan, amount, passkey), payment links, receipts and recurring payments;
+- a portfolio with net worth, P&L, spending insights and a watchlist;
+- watch-only balances on other networks;
+- a developer API with signed webhooks.
+
+What works, what doesn't, and how to run it: [`docs/STELLAR.md`](docs/STELLAR.md).
 
 ## Program ID
 
