@@ -137,6 +137,19 @@ function StatusLine({ kind, status }: { kind: NgnKind; status: NgnStatus | null 
   )
 }
 
+/** Verified NIN status, synced from the server so a new device or cleared storage needs no re-check. */
+function useNairaVerified(live: boolean) {
+  const verified = useStore((s) => s.nairaVerified)
+  useEffect(() => {
+    if (!live) return
+    linq
+      .customer()
+      .then((c) => setState((s) => (s.nairaVerified === c.verified ? s : { ...s, nairaVerified: c.verified })))
+      .catch(() => {}) // keep the cached value; ordering still checks on the server
+  }, [live])
+  return verified
+}
+
 /* ---------------------------------------------------------------- Buy */
 
 /** One-time customer record and NIN check that Linq needs before the first purchase. */
@@ -188,7 +201,6 @@ function VerifyIdentity() {
 }
 
 export function Buy() {
-  const verified = useStore((s) => s.nairaVerified)
   const [amount, setAmount] = useState('10000')
   /** Indicative NGN per USDC, from a 1 USDC quote. The real rate is locked per order. */
   const [rate, setRate] = useState<number | null>(null)
@@ -196,6 +208,7 @@ export function Buy() {
   const [key, setKey] = useState('')
   const [busy, setBusy] = useState(false)
   const live = !!useFeatures()?.linq
+  const verified = useNairaVerified(live)
   const test = !!useMock()?.naira
   const left = useCountdown(quote?.expiresAt ?? null)
   const expired = left === 0
@@ -433,7 +446,6 @@ const BANKS = [
 
 export function CashOut() {
   const account = useStore((s) => s.account)!
-  const verified = useStore((s) => s.nairaVerified)
   const h = usePortfolio(account.vault)
   const [amount, setAmount] = useState('25')
   const [bank, setBank] = useState('')
@@ -444,6 +456,7 @@ export function CashOut() {
   const [key, setKey] = useState('')
   const [busy, setBusy] = useState(false)
   const live = !!useFeatures()?.linq
+  const verified = useNairaVerified(live)
   const test = !!useMock()?.naira
   const base = usdcToBase(amount)
   const left = useCountdown(quote?.expiresAt ?? null)

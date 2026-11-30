@@ -52,6 +52,7 @@ const ops: Record<string, Record<string, Op>> = {
   '/v1/sponsor/keys': { get: { summary: 'List app keys (sponsor:admin)', tag: 'sponsor', auth: 'appKey' }, post: { summary: 'Create/rotate an app key (sponsor:admin)', tag: 'sponsor', auth: 'appKey' } },
   '/v1/sponsor/keys/{id}': { delete: { summary: 'Revoke an app key (sponsor:admin)', tag: 'sponsor', auth: 'appKey' } },
   '/v1/ngn/customers': { post: { summary: 'Naira: create customer (DISABLED)', tag: 'naira', auth: 'session' } },
+  '/v1/ngn/customers/me': { get: { summary: 'Naira: this account\'s customer record and NIN status (DISABLED)', tag: 'naira', auth: 'session' } },
   '/v1/ngn/customers/verify': { post: { summary: 'Naira: NIN check, never stored (DISABLED)', tag: 'naira', auth: 'session' } },
   '/v1/ngn/onramp/rate': { get: { summary: 'Naira: locked onramp quote (DISABLED)', tag: 'naira', auth: 'session' } },
   '/v1/ngn/onramp/orders': { post: { summary: 'Naira: onramp order to the vault USDC account (DISABLED)', tag: 'naira', auth: 'session' } },

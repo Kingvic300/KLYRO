@@ -148,6 +148,8 @@ export const koboToNgn = (s: string | bigint) => Number(BigInt(s)) / 100
 export const linq = {
   createCustomer: (c: { firstName: string; lastName: string; email: string; phone: string }) =>
     v1<{ customerRef: string; verified: boolean; created: boolean }>('POST', '/v1/ngn/customers', c),
+  /** Whether the server holds a customer record and a verified NIN for this account. */
+  customer: () => v1<{ exists: boolean; verified: boolean }>('GET', '/v1/ngn/customers/me'),
   verifyNin: (nin: string) => v1<{ verified: boolean }>('POST', '/v1/ngn/customers/verify', { nin }),
   /** Locks a rate for `amountUsdc` (base units). */
   quote: (kind: NgnKind, amountUsdc: bigint) => v1<NgnQuote>('GET', `${kind === 'onramp' ? '/v1/ngn/onramp/rate' : '/v1/offramp/quote'}?amountUsdc=${amountUsdc}`),

@@ -65,6 +65,11 @@ export function mockNgnRoutes(ctx: Ctx) {
     return c.json({ customerRef: `mock_k${id}`, verified: customers.get(id)!.verified, created: !had })
   })
 
+  r.get('/ngn/customers/me', (c) => {
+    const cu = customers.get(me(c))
+    return c.json({ exists: !!cu, verified: !!cu?.verified })
+  })
+
   r.post('/ngn/customers/verify', async (c) => {
     const b = await body(c, z.object({ nin: z.string().max(11) }))
     if (!/^\d{11}$/.test(b.nin)) throw new ApiError(400, 'invalid_nin_format', 'A NIN is 11 digits.')

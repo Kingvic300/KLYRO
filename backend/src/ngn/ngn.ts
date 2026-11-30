@@ -77,6 +77,12 @@ export async function ensureCustomer(ctx: Ctx, a: LinqAdapter, accountId: number
   return { customerRef: row.customer_ref, verified: false, created: true }
 }
 
+/** This account's customer record, without calling the provider. */
+export async function customerStatus(ctx: Ctx, accountId: number) {
+  const row = (await ctx.db.query('select nin_verified_at from ngn_customers where account_id = $1', [accountId])).rows[0]
+  return { exists: !!row, verified: !!row?.nin_verified_at }
+}
+
 /** The NIN goes to the provider and nowhere else: not stored, not logged. */
 export async function verifyNin(ctx: Ctx, a: LinqAdapter, accountId: number, nin: string) {
   if (!/^\d{11}$/.test(nin)) throw new ApiError(400, 'invalid_nin_format', 'A NIN is 11 digits.')

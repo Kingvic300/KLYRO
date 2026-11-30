@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import type { Ctx, Env } from '../context'
 import { body, requireSession } from '../lib/http'
-import { createOrder, ensureCustomer, guard, handleWebhook, liveAdapter, quote, requery, verifyNin } from './ngn'
+import { createOrder, customerStatus, ensureCustomer, guard, handleWebhook, liveAdapter, quote, requery, verifyNin } from './ngn'
 
 /** /v1/ngn/*, /v1/offramp/*, /v1/webhooks/linq. Every route passes guard() first: mainnet only, then explicitly enabled with a verified adapter. */
 export function ngnRoutes(ctx: Ctx) {
@@ -16,6 +16,11 @@ export function ngnRoutes(ctx: Ctx) {
     await requireSession(ctx)(c, async () => {})
     const b = await body(c, z.object({ firstName: z.string().max(60), lastName: z.string().max(60), email: z.string().email().max(254), phone: z.string().max(20) }))
     return c.json(await ensureCustomer(ctx, adapter!, vault(c).accountId, b))
+  })
+  r.get('/ngn/customers/me', async (c) => {
+    g(c)
+    await requireSession(ctx)(c, async () => {})
+    return c.json(await customerStatus(ctx, vault(c).accountId))
   })
   r.post('/ngn/customers/verify', async (c) => {
     g(c)
