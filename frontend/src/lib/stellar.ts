@@ -51,6 +51,8 @@ export interface StellarConfig {
   factory?: string
   tokens?: { symbol: string; name: string; contract: string; decimals: number }[]
   explorer?: string
+  latestWasm?: string | null
+  sponsoredPerDay?: number
 }
 export interface Device {
   publicKey: string
@@ -71,6 +73,7 @@ export interface AccountState {
   recoveryConfig: { guardians: string[]; threshold: number; timelockSecs: number } | null
   recovery: { newKey: string; approvals: string[]; executableAt: number } | null
   balances: Record<string, string>
+  wasmHash: string | null
 }
 export type RiskLevel = 'info' | 'warn' | 'block'
 export interface Risk {
@@ -86,7 +89,9 @@ export interface Preview {
   network: string
   effects: { asset: string; delta: string; counterparty: string }[]
   risks: Risk[]
-  feePaidBy: string
+  feePaidBy: 'Klyro' | 'you'
+  fee: { asset: string; amount: string } | null
+  sponsored?: { used: number; perDay: number }
 }
 export interface Prepared {
   id: string | null
@@ -111,6 +116,8 @@ export interface TimelineItem {
   explorer: string | null
 }
 export type Asset = 'XLM' | 'USDC'
+/** auto: Klyro pays until the daily allowance is used, then transfers pay in USDC. */
+export type FeeMode = 'auto' | 'sponsored' | 'usdc'
 export type StellarAction =
   | { type: 'transfer'; asset: Asset | string; to: string; amount: string; memo?: string }
   | { type: 'batch'; transfers: { asset: Asset | string; to: string; amount: string }[] }
@@ -127,6 +134,7 @@ export type StellarAction =
   | { type: 'revoke_session'; sessionKey: string }
   | { type: 'set_recovery'; guardians: string[]; threshold: number; timelockSecs: number }
   | { type: 'cancel_recovery' }
+  | { type: 'upgrade'; wasmHash: string }
 
 export interface Tier {
   tier: number
@@ -200,7 +208,7 @@ export const stellar = {
   state: (address: string) => call<AccountState>('GET', `/v1/stellar/accounts/${address}/state`),
   lookup: (publicKey: string) => call<{ address: string; exists: boolean }>('GET', `/v1/stellar/accounts/lookup?publicKey=${encodeURIComponent(publicKey)}`),
   create: (publicKey: string, credentialId: string, label: string) => call<{ address: string; tx: string; explorer: string }>('POST', '/v1/stellar/accounts', { publicKey, credentialId, label }),
-  prepare: (account: string, action: StellarAction, requestId?: string) => call<Prepared>('POST', '/v1/stellar/prepare', { account, action, requestId }),
+  prepare: (account: string, action: StellarAction, requestId?: string, feeMode: FeeMode = 'auto') => call<Prepared>('POST', '/v1/stellar/prepare', { account, action, requestId, feeMode }),
   submit: (id: string, publicKey: string, assertion: Record<string, string>) => call<Sent>('POST', '/v1/stellar/submit', { id, publicKey, assertion }),
   timeline: (address: string, kind?: string) => call<{ items: TimelineItem[] }>('GET', `/v1/stellar/accounts/${address}/timeline?limit=100${kind ? `&kind=${kind}` : ''}`, undefined, true),
   incoming: (address: string) => call<{ items: { asset: string; from: string; amount: string; at: string; tx: string }[] }>('GET', `/v1/stellar/accounts/${address}/incoming`),

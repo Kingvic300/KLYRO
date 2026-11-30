@@ -19,6 +19,8 @@ export interface AccountState {
   recovery: { newKey: string; approvals: string[]; executableAt: number } | null
   sessionEpoch: number
   balances: Record<string, string>
+  /** Hex hash of the WASM this account runs. */
+  wasmHash: string | null
 }
 
 const b64 = (b: Uint8Array | Buffer) => Buffer.from(b).toString('base64')
@@ -27,9 +29,11 @@ const DAY = 86_400
 export async function readAccount(n: StellarDeployment, address: string): Promise<AccountState> {
   const s = server(n)
   const [instance, balances] = await Promise.all([s.getContractInstance(address).catch(() => null), balancesOf(n, address)])
-  const out: AccountState = { address, exists: false, passkeys: [], limits: {}, allowlistOn: false, allowlist: [], lock: null, recoveryConfig: null, recovery: null, sessionEpoch: 0, balances }
+  const out: AccountState = { address, exists: false, passkeys: [], limits: {}, allowlistOn: false, allowlist: [], lock: null, recoveryConfig: null, recovery: null, sessionEpoch: 0, balances, wasmHash: null }
   if (!instance) return out
   out.exists = true
+  const ex = instance.executable
+  if (ex.type === 'contractExecutableWasm') out.wasmHash = Buffer.from(ex.wasmHash.value).toString('hex')
   const storage = instance.storage ?? []
   // "Today" is the UTC day; the ledger timestamp tracks wall-clock time within seconds.
   const today = Math.floor(Date.now() / 1000 / DAY)

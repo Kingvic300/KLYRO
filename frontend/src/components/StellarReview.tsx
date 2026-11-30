@@ -9,13 +9,14 @@ import { AlertTriangle, ArrowUpRight, Ban, CheckCircle2, ExternalLink, Info, Loa
 import { Link } from 'react-router-dom'
 import { explainPasskeyError } from '../lib/passkey'
 import { getState } from '../lib/store'
-import { myAddress, short, signAndSubmit, stellar, StellarError, type Prepared, type Risk, type Sent, type StellarAction } from '../lib/stellar'
+import { myAddress, short, signAndSubmit, stellar, StellarError, type FeeMode, type Prepared, type Risk, type Sent, type StellarAction } from '../lib/stellar'
 import { Button, cx } from './ui'
 import { toast } from './Toast'
 
 interface Job {
   action: StellarAction
   requestId?: string
+  feeMode?: FeeMode
   resolve: (r: Sent | null) => void
 }
 let job: Job | null = null
@@ -23,9 +24,9 @@ const subs = new Set<() => void>()
 const emit = () => subs.forEach((f) => f())
 
 /** Prepares `action`, shows the review, signs with the passkey and submits. Resolves null if cancelled or refused. */
-export function reviewStellar(action: StellarAction, opts: { requestId?: string } = {}): Promise<Sent | null> {
+export function reviewStellar(action: StellarAction, opts: { requestId?: string; feeMode?: FeeMode } = {}): Promise<Sent | null> {
   return new Promise((resolve) => {
-    job = { action, requestId: opts.requestId, resolve }
+    job = { action, requestId: opts.requestId, feeMode: opts.feeMode, resolve }
     emit()
   })
 }
@@ -66,7 +67,7 @@ function Sheet({ job: j }: { job: Job }) {
     }
     let live = true
     stellar
-      .prepare(address, j.action, j.requestId)
+      .prepare(address, j.action, j.requestId, j.feeMode)
       .then((x) => live && (setP(x), setPhase('review')))
       .catch((e: StellarError) => live && (setError(e.message), setPhase('error')))
     return () => {
@@ -146,10 +147,25 @@ function Sheet({ job: j }: { job: Job }) {
                     ))}
                     <li className="flex items-center justify-between px-4 py-2.5 text-sm">
                       <span className="text-dim">Network fee</span>
-                      <span className="font-mono text-mint">0 · paid by {p.preview.feePaidBy}</span>
+                      {p.preview.fee ? (
+                        <span className="font-mono text-bad">
+                          -{p.preview.fee.amount} {p.preview.fee.asset}
+                        </span>
+                      ) : (
+                        <span className="font-mono text-mint">0 · paid by Klyro</span>
+                      )}
                     </li>
                   </ul>
                 </div>
+              )}
+
+              {p.preview.fee && (
+                <p className="text-xs text-dim">
+                  {p.preview.sponsored && p.preview.sponsored.used >= p.preview.sponsored.perDay
+                    ? `Klyro paid the fee for your ${p.preview.sponsored.perDay} free transactions today, so this one's fee is paid in USDC. No XLM needed.`
+                    : 'You chose to pay this fee in USDC. No XLM needed.'}{' '}
+                  It goes to Klyro's fee account in the same transaction.
+                </p>
               )}
 
               {risks.length > 0 && (

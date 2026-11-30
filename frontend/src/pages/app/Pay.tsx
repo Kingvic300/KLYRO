@@ -48,6 +48,7 @@ function Single({ initial }: { initial: string }) {
   const [asset, setAsset] = useState<Asset>('USDC')
   const [amount, setAmount] = useState('')
   const [done, setDone] = useState<Sent | null>(null)
+  const [feeUsdc, setFeeUsdc] = useState(false)
 
   const read = useCallback(async (text: string) => {
     setProblem('')
@@ -175,12 +176,16 @@ function Single({ initial }: { initial: string }) {
                   </button>
                 )}
               </p>
+              <label className="flex items-center gap-2 text-xs text-dim">
+                <input type="checkbox" checked={feeUsdc} onChange={(e) => setFeeUsdc(e.target.checked)} className="accent-[var(--k-accent)]" />
+                Pay the network fee in USDC instead of using a free transaction
+              </label>
               <Button
                 variant="primary"
                 className="h-12 w-full text-base"
                 disabled={!(Number(amount) > 0)}
                 onClick={async () => {
-                  const r = await reviewStellar({ type: 'transfer', asset, to: target.to, amount, memo: target.memo }, { requestId: target.requestId })
+                  const r = await reviewStellar({ type: 'transfer', asset, to: target.to, amount, memo: target.memo }, { requestId: target.requestId, feeMode: feeUsdc ? 'usdc' : 'auto' })
                   if (r) {
                     setDone(r)
                     if (!contacts.some((c) => c.address === target.to) && !request)

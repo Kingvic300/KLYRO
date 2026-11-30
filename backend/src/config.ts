@@ -97,6 +97,8 @@ const Env = z.object({
   STELLAR_DENYLIST: csv.default([]),
   /** Max fee in stroops the paymaster pays for one transaction. */
   STELLAR_MAX_FEE_STROOPS: int.default(10_000_000),
+  /** Transactions per account per day whose fee Klyro pays; after that, transfers pay their fee in USDC. */
+  STELLAR_SPONSORED_PER_DAY: int.default(50),
   /** Sponsored Stellar account creations allowed per IP per day. */
   STELLAR_CREATE_PER_IP_PER_DAY: int.default(5),
   PRICE_API_URL: z.string().url().default('https://api.coingecko.com/api/v3'),

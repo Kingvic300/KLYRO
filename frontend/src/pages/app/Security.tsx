@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { motion } from 'motion/react'
-import { Activity, AppWindow, Fingerprint, KeyRound, ListChecks, Lock, LockOpen, Plus, ShieldAlert, ShieldCheck, SlidersHorizontal, Trash2, Users } from 'lucide-react'
+import { Activity, AppWindow, ArrowUpCircle, Cpu, Fingerprint, KeyRound, ListChecks, Lock, LockOpen, Plus, ShieldAlert, ShieldCheck, SlidersHorizontal, Trash2, Users } from 'lucide-react'
 import { reviewStellar } from '../../components/StellarReview'
-import { SignInPrompt, StellarGate, usePrivate, useStellarState } from '../../components/StellarGate'
+import { SignInPrompt, StellarGate, usePrivate, useStellarConfig, useStellarState } from '../../components/StellarGate'
 import { Button, CopyText, Dot, Empty, Field, PageHead, Panel, Toggle, ago, cx } from '../../components/ui'
 import { toast } from '../../components/Toast'
 import { createPasskey, explainPasskeyError } from '../../lib/passkey'
@@ -37,6 +37,7 @@ function SecurityCenter() {
       <DevicesPanel state={state} act={act} />
       <SessionsPanel act={act} />
       <GuardiansPanel state={state} act={act} />
+      <UpgradePanel state={state} act={act} />
       <Timeline />
     </motion.div>
   )
@@ -344,6 +345,41 @@ function GuardiansPanel({ state, act }: { state: AccountState; act: Act }) {
         >
           Save guardians
         </Button>
+      </div>
+    </Panel>
+  )
+}
+
+function UpgradePanel({ state, act }: { state: AccountState; act: Act }) {
+  const cfg = useStellarConfig()
+  const latest = cfg?.latestWasm
+  const current = state.wasmHash
+  const behind = !!latest && !!current && latest !== current
+  return (
+    <Panel label="Account version" aside={<Cpu className="size-3.5 text-dim" />}>
+      <div className="space-y-3 p-5 text-sm">
+        <dl className="space-y-1.5">
+          <div className="flex justify-between gap-3">
+            <dt className="text-dim">Running</dt>
+            <dd className="font-mono text-xs">{current ? `${current.slice(0, 12)}…` : '…'}</dd>
+          </div>
+          <div className="flex justify-between gap-3">
+            <dt className="text-dim">Latest from Klyro</dt>
+            <dd className="font-mono text-xs">{latest ? `${latest.slice(0, 12)}…` : '…'}</dd>
+          </div>
+        </dl>
+        {behind ? (
+          <>
+            <p className="text-dim">A newer account version is available. Upgrading keeps your passkeys, settings and funds, and only you can approve it.</p>
+            <Button variant="primary" className="w-full" onClick={() => act({ type: 'upgrade', wasmHash: latest! })}>
+              <ArrowUpCircle className="size-4" /> Upgrade account
+            </Button>
+          </>
+        ) : (
+          <p className="flex items-center gap-2 text-mint">
+            <ShieldCheck className="size-4" /> {current ? 'Up to date' : 'Checking…'}
+          </p>
+        )}
       </div>
     </Panel>
   )

@@ -31,6 +31,7 @@ const state = (o: Partial<AccountState> = {}): AccountState => ({
   recoveryConfig: null,
   recovery: null,
   sessionEpoch: 0,
+  wasmHash: null,
   balances: { XLM: String(toUnits('100')), USDC: String(toUnits('50')) },
   ...o,
 })

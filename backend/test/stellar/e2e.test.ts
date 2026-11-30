@@ -63,7 +63,7 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     const secret = process.env.STELLAR_PAYMASTER_SECRET ?? execFileSync('stellar', ['keys', 'show', 'klyro-testnet'], { encoding: 'utf8' }).trim()
     const cfg = loadConfig({
       NODE_ENV: 'test',
-      LOG_LEVEL: 'silent',
+      LOG_LEVEL: process.env.E2E_LOG ?? 'silent',
       DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgres://localhost/klyro_test',
       REDIS_URL: process.env.TEST_REDIS_URL ?? 'redis://127.0.0.1:6391/14',
       CORS_ALLOWED_ORIGINS: 'http://localhost:5180',
@@ -97,7 +97,10 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     address = c.json.address
     expect(address).toMatch(/^C/)
     const n = stellarNet(ctx)!
-    payee = n.paymaster.publicKey()
+    // A payee of our own (not the paymaster, which Klyro never flags as a new recipient).
+    const kp = Keypair.random()
+    await fetch(`https://friendbot.stellar.org?addr=${kp.publicKey()}`)
+    payee = kp.publicKey()
     await paymasterTransfer(n, n.xlmSac, address, 200_000_000n) // 20 XLM
 
     const ch = await call('POST', '/v1/stellar/auth/challenge', { address })
@@ -106,6 +109,10 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     token = v.json.token
     const lookup = await call('GET', `/v1/stellar/accounts/lookup?publicKey=${encodeURIComponent(pub)}`)
     expect(lookup.json).toEqual({ address, exists: true })
+    const st = await call('GET', `/v1/stellar/accounts/${address}/state`)
+    const cfg = await call('GET', '/v1/stellar/config')
+    expect(st.json.wasmHash).toMatch(/^[0-9a-f]{64}$/)
+    expect(st.json.wasmHash).toBe(cfg.json.latestWasm) // a new account runs the latest version
   })
 
   it('tier 0 cannot send; a verified NIN unlocks tier 1 and its limits', async () => {
@@ -133,6 +140,17 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     // Second payment: no longer a new recipient.
     const again = await call('POST', '/v1/stellar/prepare', { account: address, action: { type: 'transfer', asset: 'XLM', to: payee, amount: '1' } })
     expect(again.json.preview.risks.map((x: { code: string }) => x.code)).not.toContain('new_recipient')
+  })
+
+  it('quotes the fee in USDC when asked, and blocks it without USDC', async () => {
+    const p = await call('POST', '/v1/stellar/prepare', { account: address, action: { type: 'transfer', asset: 'XLM', to: payee, amount: '1' }, feeMode: 'usdc' })
+    expect(p.json.preview.feePaidBy).toBe('you')
+    expect(p.json.preview.fee).toMatchObject({ asset: 'USDC' })
+    expect(Number(p.json.preview.fee.amount)).toBeGreaterThanOrEqual(0.01)
+    expect(p.json.preview.effects).toEqual([{ asset: 'XLM', delta: '-1', counterparty: payee }])
+    expect(p.json.preview.risks.map((r: { code: string }) => r.code)).toContain('balance') // the account holds no USDC
+    const free = await call('POST', '/v1/stellar/prepare', { account: address, action: { type: 'transfer', asset: 'XLM', to: payee, amount: '1' } })
+    expect(free.json.preview).toMatchObject({ feePaidBy: 'Klyro', fee: null, sponsored: { perDay: 50 } })
   })
 
   it('pays a payment request and delivers a signed webhook', async () => {

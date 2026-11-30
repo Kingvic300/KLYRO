@@ -54,22 +54,44 @@ export interface Sent {
   returnValue: unknown
 }
 
+/**
+ * Every paymaster transaction in this process goes through one queue: they share the
+ * paymaster's sequence number, so sending two at once would make one fail with txBAD_SEQ.
+ * (Several server instances need a channel account each, or a shared lock.)
+ */
+let queue: Promise<unknown> = Promise.resolve()
+function serial<T>(fn: () => Promise<T>): Promise<T> {
+  const run = queue.then(fn, fn)
+  queue = run.catch(() => {})
+  return run
+}
+
 /** Builds, simulates, assembles, signs (paymaster) and sends one invocation; waits for the result. */
-async function send(n: StellarNet, op: xdr.Operation, maxFeeStroops = Number(process.env.STELLAR_MAX_FEE_STROOPS ?? 10_000_000)): Promise<Sent> {
-  const s = server(n)
-  const source = await paymasterAccount(n, s)
-  const tx = new TransactionBuilder(source, { fee: '100', networkPassphrase: n.passphrase }).addOperation(op).setTimeout(60).build()
-  const sim = await s.simulateTransaction(tx)
-  if (rpc.Api.isSimulationError(sim)) throw new Error(`simulation failed: ${sim.error}`)
-  const ready = rpc.assembleTransaction(tx, sim).build()
-  if (Number(ready.fee) > maxFeeStroops) throw new Error(`fee ${ready.fee} stroops is above the cap of ${maxFeeStroops}`)
-  ready.sign(n.paymaster)
-  const sent = await s.sendTransaction(ready)
-  if (sent.status === 'ERROR') throw new Error(`send failed: ${sent.errorResult?.toXDR('base64') ?? 'no result'}`)
-  const done = await s.pollTransaction(sent.hash, { attempts: 30 })
-  if (done.status !== 'SUCCESS') throw new Error(`transaction ${sent.hash} ended as ${done.status}`)
-  const fee = done.resultXdr?.feeCharged.toString() ?? '0'
-  return { hash: sent.hash, ledger: done.ledger, feeCharged: fee, returnValue: done.returnValue ? scValToNative(done.returnValue) : undefined }
+function send(n: StellarNet, op: xdr.Operation, maxFeeStroops = Number(process.env.STELLAR_MAX_FEE_STROOPS ?? 10_000_000)): Promise<Sent> {
+  return serial(async () => {
+    const s = server(n)
+    for (let attempt = 0; ; attempt++) {
+      const source = await paymasterAccount(n, s)
+      const tx = new TransactionBuilder(source, { fee: '100', networkPassphrase: n.passphrase }).addOperation(op).setTimeout(60).build()
+      const sim = await s.simulateTransaction(tx)
+      if (rpc.Api.isSimulationError(sim)) throw new Error(`simulation failed: ${sim.error}`)
+      const ready = rpc.assembleTransaction(tx, sim).build()
+      if (Number(ready.fee) > maxFeeStroops) throw new Error(`fee ${ready.fee} stroops is above the cap of ${maxFeeStroops}`)
+      ready.sign(n.paymaster)
+      const sent = await s.sendTransaction(ready)
+      // Busy network, or our sequence went stale: rebuild with a fresh sequence and try again.
+      const stale = sent.status === 'ERROR' && /txBadSeq|AAAAAAAAAAD\/\/\/\/7/.test(sent.errorResult?.toXDR('base64') ?? '')
+      if ((sent.status === 'TRY_AGAIN_LATER' || stale) && attempt < 3) {
+        await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)))
+        continue
+      }
+      if (sent.status === 'ERROR' || sent.status === 'TRY_AGAIN_LATER') throw new Error(`send failed: ${sent.status} ${sent.errorResult?.toXDR('base64') ?? ''}`)
+      const done = await s.pollTransaction(sent.hash, { attempts: 40 })
+      if (done.status !== 'SUCCESS') throw new Error(`transaction ${sent.hash} ended as ${done.status}`)
+      const fee = done.resultXdr?.feeCharged.toString() ?? '0'
+      return { hash: sent.hash, ledger: done.ledger, feeCharged: fee, returnValue: done.returnValue ? scValToNative(done.returnValue) : undefined }
+    }
+  })
 }
 
 /** Deploys (or returns) the Klyro account for a passkey. The paymaster pays fees and rent. */
@@ -101,6 +123,8 @@ export interface Prepared {
   validUntil: number
   /** The 32 bytes the passkey signs (as the WebAuthn challenge). */
   payload: Uint8Array
+  /** Simulated resource fee in stroops (the inclusion fee is on top). */
+  resourceFee: string
 }
 
 type AddrCreds = { address: xdr.ScAddress }
@@ -131,7 +155,7 @@ export async function prepare(n: StellarNet, account: string, contractId: string
   let payload: Uint8Array | null = null
   await authorizeEntry(mine[0], async (_preimage, p) => ((payload = p), { signatureScVal: xdr.ScVal.scvVoid() }), validUntil, n.passphrase)
   const body = op.body as unknown as { invokeHostFunctionOp: { hostFunction: xdr.HostFunction } }
-  return { func: body.invokeHostFunctionOp.hostFunction.toXDR('base64'), entry: mine[0].toXDR('base64'), validUntil, payload: payload! }
+  return { func: body.invokeHostFunctionOp.hostFunction.toXDR('base64'), entry: mine[0].toXDR('base64'), validUntil, payload: payload!, resourceFee: String(sim.minResourceFee ?? '0') }
 }
 
 /** The contract's `Signature::Passkey(WebAuthnSignature { .. })` as an ScVal (fields in key order). */

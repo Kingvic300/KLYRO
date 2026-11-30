@@ -20,9 +20,10 @@ import { b64url, decodeB64, randomToken } from '../lib/encoding'
 import { normalizeSignature, verifyAssertion } from '../auth/webauthn'
 import { accountAddress, createAccount, passkeySignature, prepare, server, submit, uncompressed } from './core'
 import { explorerTx, stellarNet, tokens, type StellarDeployment } from './net'
-import { readAccount, readSession, health } from './state'
+import { readAccount, readSession, health, view } from './state'
 import { build, counterparties, describe, effects, fromUnits, stellarAction, stellarAddress, amount as amountField, toUnits, tokenOf, type StellarAction } from './actions'
 import { assess } from './risk'
+import { usdPrice } from '../market/market'
 import { kycRoutes, tierRisks } from './kyc'
 import { insights, search } from './insights'
 import { encryptSecret } from './secrets'
@@ -97,6 +98,22 @@ async function accountExists(n: StellarDeployment, a: string): Promise<boolean> 
   }
 }
 
+/** Transactions Klyro paid the fee for today (UTC). */
+async function sponsoredToday(ctx: Ctx, address: string) {
+  const { rows } = await ctx.db.query(
+    `select count(*)::int as n from stellar_events where address = $1 and tx_hash is not null and coalesce(detail->>'feeMode', 'sponsored') = 'sponsored' and at >= date_trunc('day', now() at time zone 'utc') at time zone 'utc'`,
+    [address],
+  )
+  return rows[0].n as number
+}
+
+/** The fee in USDC for a transaction with this resource fee: XLM cost at the DEX price, plus the inclusion fee, 50% margin, at least 0.01. */
+async function usdcFee(ctx: Ctx, resourceStroops: bigint) {
+  const xlm = (await usdPrice(ctx, 'stellar')) ?? 0.5
+  const usd = (Number(resourceStroops + 200_000n) / 1e7) * xlm * 1.5
+  return Math.max(0.01, Math.ceil(usd * 1e4) / 1e4).toFixed(4).replace(/0+$/, '').replace(/\.$/, '')
+}
+
 async function knownRecipients(ctx: Ctx, address: string) {
   const { rows } = await ctx.db.query<{ to: string }>(
     `select distinct jsonb_array_elements_text(detail->'counterparties') as to from stellar_events where address = $1 and kind = 'transfer' and status = 'confirmed'`,
@@ -124,9 +141,11 @@ export function stellarRoutes(ctx: Ctx) {
     await next()
   }
 
-  r.get('/config', (c) => {
+  r.get('/config', async (c) => {
     const n = stellarNet(ctx)
     if (!n) return c.json({ enabled: false })
+    const latest = await ctx.redis.get('st:latestWasm').catch(() => null) ?? (await view(n, n.factoryId, 'account_wasm').then((h) => Buffer.from(h as Uint8Array).toString('hex'), () => null))
+    if (latest) await ctx.redis.set('st:latestWasm', latest, 'EX', 600).catch(() => {})
     return c.json({
       enabled: true,
       network: n.name,
@@ -135,6 +154,8 @@ export function stellarRoutes(ctx: Ctx) {
       rpId: ctx.cfg.WEBAUTHN_RP_ID,
       tokens: Object.values(tokens(n)),
       usdcIssuer: n.usdcIssuer,
+      latestWasm: latest,
+      sponsoredPerDay: ctx.cfg.STELLAR_SPONSORED_PER_DAY,
       explorer: n.name === 'mainnet' ? 'https://stellar.expert/explorer/public' : 'https://stellar.expert/explorer/testnet',
     })
   })
@@ -223,17 +244,47 @@ export function stellarRoutes(ctx: Ctx) {
 
   r.post('/prepare', ipLimit('prepare', 60, 60), async (c) => {
     const n = net(ctx)
-    const i = await body(c, z.object({ account: stellarAddress, action: stellarAction, requestId: z.string().max(40).optional() }))
-    const a = i.action
-    if (i.requestId) await checkRequest(ctx, i.requestId, a)
+    const i = await body(c, z.object({ account: stellarAddress, action: stellarAction, requestId: z.string().max(40).optional(), feeMode: z.enum(['auto', 'sponsored', 'usdc']).default('auto') }))
+    const original = i.action
+    if (i.requestId) await checkRequest(ctx, i.requestId, original)
+    const canPayFee = original.type === 'transfer' || original.type === 'batch'
+    const used = await sponsoredToday(ctx, i.account)
+    const overBudget = used >= ctx.cfg.STELLAR_SPONSORED_PER_DAY
+    // Settings changes stay sponsored even over the budget: they are rare and protect the account.
+    const payInUsdc = canPayFee && (i.feeMode === 'usdc' || (i.feeMode === 'auto' && overBudget))
+    let fee: { asset: 'USDC'; amount: string } | null = null
+    let a: StellarAction = original
+    if (payInUsdc) {
+      const ob = build(n, i.account, original)
+      let est = '0'
+      try {
+        est = (await prepare(n, i.account, ob.contract, ob.fn, ob.args)).resourceFee
+      } catch {
+        /* the full simulation below reports the refusal */
+      }
+      fee = { asset: 'USDC', amount: await usdcFee(ctx, BigInt(est)) }
+      const transfers = original.type === 'transfer' ? [{ asset: original.asset, to: original.to, amount: original.amount }] : original.type === 'batch' ? original.transfers : []
+      a = { type: 'batch', transfers: [...transfers, { asset: 'USDC', to: n.paymaster.publicKey(), amount: fee.amount }] }
+    }
     const [state, known, exists] = await Promise.all([
       readAccount(n, i.account),
       knownRecipients(ctx, i.account),
       Promise.all(counterparties(a).map(async (x) => [x, await accountExists(n, x)] as const)).then(Object.fromEntries),
     ])
-    const risks = [...(await tierRisks(ctx, n, i.account, a)), ...assess({ n, account: i.account, state, action: a, knownRecipients: known, exists })]
-    const what = describe(n, a)
-    const preview = { ...what, network: n.name, effects: effects(n, a), risks, feePaidBy: 'Klyro' as const }
+    known.add(n.paymaster.publicKey()) // the fee goes to Klyro's paymaster: never a "new recipient"
+    const risks = [...(await tierRisks(ctx, n, i.account, original)), ...assess({ n, account: i.account, state, action: a, knownRecipients: known, exists })]
+    if (overBudget && !payInUsdc && canPayFee && i.feeMode === 'sponsored')
+      risks.push({ level: 'block', code: 'sponsor_budget', title: 'Free transactions used up for today', explain: `Klyro pays the fee for ${ctx.cfg.STELLAR_SPONSORED_PER_DAY} transactions a day. Pay this fee in USDC, or wait until 00:00 UTC.` })
+    const what = describe(n, original)
+    const preview = {
+      ...what,
+      network: n.name,
+      effects: effects(n, original),
+      risks,
+      feePaidBy: fee ? ('you' as const) : ('Klyro' as const),
+      fee,
+      sponsored: { used, perDay: ctx.cfg.STELLAR_SPONSORED_PER_DAY },
+    }
     if (risks.some((x) => x.level === 'block')) return c.json({ id: null, payload: null, preview, blocked: true })
 
     const b = build(n, i.account, a)
@@ -246,7 +297,12 @@ export function stellarRoutes(ctx: Ctx) {
       return c.json({ id: null, payload: null, preview, blocked: true, simulation: msg.slice(0, 300) })
     }
     const id = randomToken(16)
-    await ctx.redis.set(`st:prep:${id}`, JSON.stringify({ account: i.account, action: a, func: p.func, entry: p.entry, validUntil: p.validUntil, payload: b64url(p.payload), requestId: i.requestId ?? null }), 'EX', PREP_TTL)
+    await ctx.redis.set(
+      `st:prep:${id}`,
+      JSON.stringify({ account: i.account, action: original, sent: a, fee, func: p.func, entry: p.entry, validUntil: p.validUntil, payload: b64url(p.payload), requestId: i.requestId ?? null }),
+      'EX',
+      PREP_TTL,
+    )
     return c.json({ id, payload: b64url(p.payload), validUntil: p.validUntil, preview, blocked: false })
   })
 
@@ -255,7 +311,7 @@ export function stellarRoutes(ctx: Ctx) {
     const i = await body(c, z.object({ id: z.string().max(64), publicKey: pubKeyField, assertion: z.object({ credentialId: z.string().max(1024), authenticatorData: b64Field, clientDataJSON: b64Field, signature: b64Field }) }))
     const raw = await ctx.redis.getdel(`st:prep:${i.id}`)
     if (!raw) throw bad('This request expired. Review it again.', 'expired')
-    const prep = JSON.parse(raw) as { account: string; action: StellarAction; func: string; entry: string; validUntil: number; payload: string; requestId: string | null }
+    const prep = JSON.parse(raw) as { account: string; action: StellarAction; fee: { asset: string; amount: string } | null; func: string; entry: string; validUntil: number; payload: string; requestId: string | null }
     const key = uncompressed(decodeB64(i.publicKey))
     const sig = { credentialId: i.assertion.credentialId, authenticatorData: decodeB64(i.assertion.authenticatorData), clientDataJSON: decodeB64(i.assertion.clientDataJSON), signature: decodeB64(i.assertion.signature) }
     // The contract does not see the origin; check it here so a phishing site's signature is refused before it is sent.
@@ -265,7 +321,7 @@ export function stellarRoutes(ctx: Ctx) {
     if (!compact) throw bad('Bad signature encoding.')
 
     const what = describe(n, prep.action)
-    const detail = { action: prep.action, effects: effects(n, prep.action), counterparties: counterparties(prep.action) }
+    const detail = { action: prep.action, effects: effects(n, prep.action), counterparties: counterparties(prep.action), feeMode: prep.fee ? 'usdc' : 'sponsored', feeUsdc: prep.fee?.amount ?? null }
     if (prep.requestId) await ctx.db.query(`update payment_requests set status = 'pending' where id = $1 and status = 'open'`, [prep.requestId])
     let sent
     try {
