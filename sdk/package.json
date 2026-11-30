@@ -1,7 +1,7 @@
 {
   "name": "@klyro/sdk",
   "version": "0.1.0",
-  "description": "Passkey smart accounts for Solana: create wallets, prepare readable transactions, sign with a passkey, relay with sponsored fees.",
+  "description": "Passkey smart accounts on Stellar and Solana: Klyro Connect for apps, the KLYRO_V1 protocol, passkey helpers and API clients.",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -17,6 +17,14 @@
     "./protocol": {
       "types": "./dist/protocol.d.ts",
       "import": "./dist/protocol.js"
+    },
+    "./connect": {
+      "types": "./dist/connect.d.ts",
+      "import": "./dist/connect.js"
+    },
+    "./connect/server": {
+      "types": "./dist/connect-server.d.ts",
+      "import": "./dist/connect-server.js"
     }
   },
   "files": [

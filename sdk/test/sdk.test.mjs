@@ -71,3 +71,17 @@ test('backup and restore round-trip', async () => {
   const r = await klyro().restore(w.backup(), '2580')
   assert.equal(r.address, w.address)
 })
+
+import { verifyWebhook } from '../dist/connect-server.js'
+import { createHmac } from 'node:crypto'
+test('verifyWebhook accepts a fresh signature and refuses tampering, old timestamps and wrong secrets', () => {
+  const body = JSON.stringify({ event: 'payment.confirmed', data: { requestId: 'abc' } })
+  const t = Math.floor(Date.now() / 1000)
+  const sig = createHmac('sha256', 'whsec_x').update(`${t}.${body}`).digest('hex')
+  assert.equal(verifyWebhook(body, `t=${t},v1=${sig}`, 'whsec_x'), true)
+  assert.equal(verifyWebhook(body + ' ', `t=${t},v1=${sig}`, 'whsec_x'), false)
+  assert.equal(verifyWebhook(body, `t=${t},v1=${sig}`, 'whsec_y'), false)
+  const old = t - 3600
+  assert.equal(verifyWebhook(body, `t=${old},v1=${createHmac('sha256', 'whsec_x').update(`${old}.${body}`).digest('hex')}`, 'whsec_x'), false)
+  assert.equal(verifyWebhook(body, null, 'whsec_x'), false)
+})

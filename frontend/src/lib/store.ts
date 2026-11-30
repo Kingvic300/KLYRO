@@ -89,6 +89,8 @@ export interface State {
   costBasis: Record<string, number>
   /** Daily net-worth snapshots (USD), one per UTC day, newest last. */
   netWorth: { day: string; usd: number }[]
+  /** A passkey made only for Stellar (a wallet created inside another app through Klyro Connect). */
+  stellarPasskey?: PasskeyRecord
   /** Saved recipients on Stellar, for one-tap payments. */
   stellarContacts: { id: string; name: string; address: string }[]
 }

@@ -64,7 +64,7 @@ const groups: { name: string; items: Item[] }[] = [
       { to: '/app/earn', label: 'Earn', icon: TrendingUp },
       { to: '/app/dapps', label: 'dApps', icon: LayoutGrid },
       { to: '/app/assistant', label: 'Assistant', icon: Bot },
-      { to: '/app/connect', label: 'Connect', icon: Code2 },
+      { to: '/app/connect', label: 'Connect', icon: Code2, match: ['/app/dev'] },
     ],
   },
   {
@@ -104,6 +104,10 @@ const sections: { label: string; to: string }[][] = [
   [
     { label: 'Portfolio', to: '/app/portfolio' },
     { label: 'Networks', to: '/app/networks' },
+  ],
+  [
+    { label: 'Klyro Connect', to: '/app/connect' },
+    { label: 'Dashboard', to: '/app/dev' },
   ],
   [
     { label: 'Security', to: '/app/security' },

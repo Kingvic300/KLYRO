@@ -30,6 +30,7 @@ import { z } from 'zod'
 import { stellarRoutes } from './stellar/routes'
 import { stellarNet } from './stellar/net'
 import { marketRoutes } from './market/market'
+import { connectRoutes } from './connect/connect'
 
 /* ---------------------------------------------------------------- readiness */
 
@@ -98,7 +99,7 @@ export function createApp(ctx: Ctx) {
     cors({
       origin: (o) => (origins.includes(o) ? o : null),
       allowMethods: ['GET', 'POST', 'PUT', 'DELETE'],
-      allowHeaders: ['content-type', 'authorization', 'x-network', 'x-klyro-app-key'],
+      allowHeaders: ['content-type', 'authorization', 'x-network', 'x-klyro-app-key', 'x-klyro-key'],
       exposeHeaders: ['x-request-id'],
       maxAge: 600,
     }),
@@ -216,6 +217,7 @@ export function createApp(ctx: Ctx) {
   // Stellar and market routes pick no Solana network, so they sit outside withNetwork.
   app.route('/v1/stellar', stellarRoutes(ctx))
   app.route('/v1/market', marketRoutes(ctx))
+  app.route('/v1/connect', connectRoutes(ctx))
   app.route('/v1', v1)
 
   // The path the frontend already uses, now with the same session requirement.

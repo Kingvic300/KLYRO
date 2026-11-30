@@ -38,8 +38,8 @@ export async function paymasterAccount(n: StellarNet, s = server(n)) {
       // trade) and reports them as "not found". Read the sequence number from the raw entry.
       const raw = await rawAccount(n).catch(() => null)
       if (raw) return raw
-      if (i >= 4 || !/Account not found|timeout|ECONNRESET|fetch failed/i.test((e as Error).message)) throw e
-      await new Promise((r) => setTimeout(r, 400 * (i + 1)))
+      if (i >= 7 || !/Account not found|timeout|ECONNRESET|fetch failed/i.test((e as Error).message)) throw e
+      await new Promise((r) => setTimeout(r, 500 * (i + 1))) // up to about 14 s in all
     }
   }
 }
@@ -71,15 +71,26 @@ function serial<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 /** The paymaster's Account from the raw ledger entry: LedgerEntryData = type(4) | accountID(4+32) | balance(8) | seqNum(8). */
-async function rawAccount(n: StellarNet) {
-  const id = n.paymaster.rawPublicKey()
+async function rawAccount(n: StellarNet, address = n.paymaster.publicKey()) {
+  const id = Keypair.fromPublicKey(address).rawPublicKey()
   const key = Buffer.concat([Buffer.alloc(4), Buffer.alloc(4), Buffer.from(id)]).toString('base64')
   const r = await fetch(n.rpcUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getLedgerEntries', params: { keys: [key] } }), signal: AbortSignal.timeout(15_000) })
   const j = (await r.json()) as { result?: { entries?: { xdr: string }[] } }
   const entry = j.result?.entries?.[0]
   if (!entry) return null
   const b = Buffer.from(entry.xdr, 'base64')
-  return new Account(n.paymaster.publicKey(), b.readBigInt64BE(48).toString())
+  return new Account(address, b.readBigInt64BE(48).toString())
+}
+
+/** Whether a classic G account exists, without the SDK's account decoding (see paymasterAccount). */
+export async function classicAccountExists(n: StellarNet, address: string) {
+  for (let i = 0; i < 3; i++) {
+    const a = await rawAccount(n, address).catch(() => undefined)
+    if (a) return true
+    if (a === null) return false // the RPC answered: no such entry
+    await new Promise((r) => setTimeout(r, 500))
+  }
+  throw new Error('RPC unreachable')
 }
 
 /** Builds, simulates, assembles, signs (paymaster) and sends one invocation; waits for the result. */

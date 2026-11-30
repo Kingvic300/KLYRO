@@ -33,6 +33,8 @@ import Connect from './pages/app/Connect'
 import StellarBills from './pages/app/Bills'
 import Receipt from './pages/Receipt'
 import PayLink from './pages/PayLink'
+import ConnectPopup from './pages/ConnectPopup'
+import DevDashboard from './pages/app/DevDashboard'
 import { Toaster } from './components/Toast'
 import { RouteError } from './components/RouteError'
 
@@ -42,6 +44,7 @@ const router = createBrowserRouter([
   { path: '/recover', element: <Recover />, errorElement: <RouteError /> },
   { path: '/pay/:id', element: <PayLink />, errorElement: <RouteError /> },
   { path: '/receipt/:hash', element: <Receipt />, errorElement: <RouteError /> },
+  { path: '/connect', element: <ConnectPopup />, errorElement: <RouteError /> },
   {
     path: '/app',
     element: <AppShell />,
@@ -74,6 +77,7 @@ const router = createBrowserRouter([
       { path: 'networks', element: <Chains /> },
       { path: 'connect', element: <Connect /> },
       { path: 'stellar-bills', element: <StellarBills /> },
+      { path: 'dev', element: <DevDashboard /> },
     ],
   },
   { path: '*', element: <Navigate to="/" replace /> },

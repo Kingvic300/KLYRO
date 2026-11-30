@@ -25,7 +25,9 @@ const net: StellarNet = {
   paymaster: Keypair.fromSecret(secret),
 }
 const XLM = nativeSac(net.passphrase)
-const payee = net.paymaster.publicKey()
+// A fresh payee (Klyro never flags its own paymaster as a new recipient).
+const payeeKey = Keypair.random()
+const payee = payeeKey.publicKey()
 mkdirSync(SHOTS, { recursive: true })
 const shot = (p: Page, name: string) => p.screenshot({ path: join(SHOTS, `${name}.png`), fullPage: true })
 const step = (name: string, data: Record<string, unknown> = {}) => console.log(`✔ ${name}`, JSON.stringify(data))
@@ -49,6 +51,7 @@ async function main() {
   await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } })
 
   try {
+    await fetch(`https://friendbot.stellar.org?addr=${payee}`)
     await page.goto('/app')
     await page.getByPlaceholder('Ada’s wallet').fill('Stellar E2E')
     await page.getByRole('button', { name: 'Create with passkey' }).click()

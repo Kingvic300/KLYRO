@@ -8,8 +8,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { AlertTriangle, ArrowUpRight, Ban, CheckCircle2, ExternalLink, Info, Loader2, ReceiptText, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { explainPasskeyError } from '../lib/passkey'
-import { getState } from '../lib/store'
-import { myAddress, short, signAndSubmit, stellar, StellarError, type FeeMode, type Prepared, type Risk, type Sent, type StellarAction } from '../lib/stellar'
+import { myAddress, myPasskey, short, signAndSubmit, stellar, StellarError, type FeeMode, type Prepared, type Risk, type Sent, type StellarAction } from '../lib/stellar'
 import { Button, cx } from './ui'
 import { toast } from './Toast'
 
@@ -79,7 +78,7 @@ function Sheet({ job: j }: { job: Job }) {
   const needsAck = warns.length > 0 && !p?.blocked
 
   async function sign() {
-    const rec = getState().account?.passkey
+    const rec = myPasskey()
     if (!p || !rec) return
     setPhase('signing')
     try {

@@ -198,7 +198,7 @@ export interface Insights {
 
 let config: Promise<StellarConfig> | null = null
 export const stellarConfig = () =>
-  (config ??= call<StellarConfig>('GET', '/v1/stellar/config').catch(() => {
+  (config ??= call<StellarConfig>('GET', '/v1/stellar/config').catch((): StellarConfig => {
     config = null // try again next time instead of remembering an outage
     return { enabled: false }
   }))
@@ -279,6 +279,29 @@ export const merchants = {
   mine: (address: string) => call<{ items: (Merchant & { status: string; note: string | null })[] }>('GET', `/v1/stellar/accounts/${address}/merchant`, undefined, true),
 }
 
+export interface DevApp {
+  id: string
+  name: string
+  origins: string[]
+  keyPrefix: string
+  webhookUrl: string | null
+  createdAt: string
+}
+export interface Pricing {
+  freeCallsPerMonth: number
+  usdPer1kCalls: number
+  paymentFeeBps: number
+}
+export const devApps = {
+  list: (address: string) => call<{ items: DevApp[]; pricing: Pricing }>('GET', `/v1/stellar/accounts/${address}/apps`, undefined, true),
+  create: (address: string, body: { name: string; origins: string[]; webhookUrl?: string }) => call<{ id: string; apiKey: string; webhookSecret: string }>('POST', `/v1/stellar/accounts/${address}/apps`, body, true),
+  update: (address: string, id: string, body: { name?: string; origins?: string[]; webhookUrl?: string | null }) => call<{ ok: true }>('PUT', `/v1/stellar/accounts/${address}/apps/${id}`, body, true),
+  rotate: (address: string, id: string) => call<{ apiKey: string }>('POST', `/v1/stellar/accounts/${address}/apps/${id}/rotate`, undefined, true),
+  remove: (address: string, id: string) => call<{ ok: true }>('DELETE', `/v1/stellar/accounts/${address}/apps/${id}`, undefined, true),
+  usage: (address: string, id: string) =>
+    call<{ days: { day: string; metric: string; count: number; amount: number }[]; month: { calls: number; paymentVolumeUsd: number; estimateUsd: number }; pricing: Pricing }>('GET', `/v1/stellar/accounts/${address}/apps/${id}/usage`, undefined, true),
+}
+
 export const market = {
   prices: (ids: string[]) => call<Record<string, { usd: number; usd_24h_change?: number }>>('GET', `/v1/market/prices?ids=${ids.join(',')}`),
   history: (id: string, days = 30) => call<{ id: string; prices: [number, number][] }>('GET', `/v1/market/history/${id}?days=${days}`),
@@ -290,6 +313,8 @@ export const market = {
 /* ---------------------------------------------------------------- account and sign-in */
 
 export const myAddress = () => getState().stellar?.address ?? null
+/** The passkey that signs for the Stellar account on this device. */
+export const myPasskey = () => getState().account?.passkey ?? getState().stellarPasskey ?? null
 
 /** Finds (or creates, paid by Klyro) the Stellar account for this wallet's passkey. */
 export async function connectStellar(rec: PasskeyRecord) {
@@ -310,7 +335,7 @@ const assertionWire = (a: Awaited<ReturnType<typeof signChallenge>>) => ({
 /** A server sign-in for the private routes (timeline, KYC, recurring): one passkey prompt, 12 hours. */
 export async function ensureSignedIn() {
   if (sessionStorage.getItem(TOKEN_KEY)) return
-  const rec = getState().account?.passkey
+  const rec = myPasskey()
   const address = myAddress()
   if (!rec || !address) throw new StellarError('Create your Stellar account first.', 'no_account', 400)
   const ch = await call<{ id: string; challenge: string }>('POST', '/v1/stellar/auth/challenge', { address })

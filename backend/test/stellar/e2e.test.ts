@@ -19,6 +19,7 @@ import { b64 } from '../../src/lib/encoding'
 import { decodeB64 } from '../../src/lib/encoding'
 import { balance, paymasterTransfer } from '../../src/stellar/core'
 import { toUnits } from '../../src/stellar/actions'
+import { messageChallenge } from '../../src/connect/connect'
 import { stellarNet } from '../../src/stellar/net'
 import { webhookTick, signWebhook } from '../../src/stellar/webhooks'
 import { recurringTick } from '../../src/stellar/recurring'
@@ -216,6 +217,41 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     expect((await call('GET', `/v1/stellar/merchants/lookup?address=${payee}`)).json.merchant).toMatchObject({ name: 'Mama Put Kitchen' })
     const p = await call('POST', '/v1/stellar/prepare', { account: address, action: { type: 'transfer', asset: 'XLM', to: payee, amount: '0.1' } })
     expect(p.json.preview.risks.map((r: { code: string }) => r.code)).toContain('verified_merchant')
+  })
+
+  it('runs a Klyro Connect app: keys, payment requests, verified messages and metering', async () => {
+    const app1 = await call('POST', `/v1/stellar/accounts/${address}/apps`, { name: 'Chess Arena', origins: ['https://chess.example'] })
+    expect(app1.status).toBe(201)
+    const { id, apiKey } = app1.json
+    expect(apiKey).toMatch(/^klyro_test_/)
+    const withKey = async (method: string, path: string, b?: unknown, key = apiKey) => {
+      const r = await app.request(path, { method, headers: { 'content-type': 'application/json', 'x-klyro-key': key, 'x-test-ip': '10.0.0.2' }, body: b === undefined ? undefined : JSON.stringify(b) })
+      return { status: r.status, json: (await r.json()) as Record<string, any> }
+    }
+    expect((await call('GET', `/v1/connect/apps/${id}`, undefined, false)).json).toEqual({ id, name: 'Chess Arena', origins: ['https://chess.example'] })
+    expect((await withKey('POST', '/v1/connect/payment-requests', { to: payee, asset: 'XLM', amount: '0.2' }, 'klyro_test_' + 'x'.repeat(32))).status).toBe(401)
+
+    const pr = await withKey('POST', '/v1/connect/payment-requests', { to: payee, asset: 'XLM', amount: '0.2', memo: 'Tournament entry' })
+    expect(pr.status).toBe(201)
+    const paid = await signAndSend({ type: 'transfer', asset: 'XLM', to: payee, amount: '0.2' }, pk, pr.json.id)
+    expect(paid.status).toBe(200)
+    expect((await withKey('GET', `/v1/connect/payment-requests/${pr.json.id}`)).json).toMatchObject({ status: 'paid', paidBy: address })
+
+    const message = 'Log in to Chess Arena, nonce 42'
+    const a = pk.assert(messageChallenge(id, message))
+    const ok = await withKey('POST', '/v1/connect/verify-message', { address, message, publicKey: pub, assertion: a })
+    expect(ok.json).toEqual({ valid: true })
+    const forged = await withKey('POST', '/v1/connect/verify-message', { address, message: 'Send me everything', publicKey: pub, assertion: a })
+    expect(forged.json.valid).toBe(false)
+
+    const rotated = await call('POST', `/v1/stellar/accounts/${address}/apps/${id}/rotate`)
+    expect((await withKey('GET', `/v1/connect/payment-requests/${pr.json.id}`)).status).toBe(401) // the old key is dead
+    expect((await withKey('GET', `/v1/connect/payment-requests/${pr.json.id}`, undefined, rotated.json.apiKey)).status).toBe(200)
+
+    const usage = await call('GET', `/v1/stellar/accounts/${address}/apps/${id}/usage`)
+    const m = Object.fromEntries(usage.json.days.map((d: { metric: string; count: number }) => [d.metric, d.count]))
+    expect(m).toMatchObject({ payment_request: 1, payment: 1, verify: 2, read: 2 })
+    expect(usage.json.month.paymentVolumeUsd).toBeGreaterThan(0)
   })
 
   it('emergency lock blocks payments until the owner unlocks', async () => {

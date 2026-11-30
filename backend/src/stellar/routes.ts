@@ -18,7 +18,7 @@ import { body, query, b64Field } from '../lib/http'
 import { rateLimit } from '../lib/ratelimit'
 import { b64url, decodeB64, randomToken } from '../lib/encoding'
 import { normalizeSignature, verifyAssertion } from '../auth/webauthn'
-import { accountAddress, createAccount, passkeySignature, prepare, server, submit, uncompressed } from './core'
+import { accountAddress, classicAccountExists, createAccount, passkeySignature, prepare, server, submit, uncompressed } from './core'
 import { explorerTx, stellarNet, tokens, type StellarDeployment } from './net'
 import { readAccount, readSession, health, view } from './state'
 import { build, counterparties, describe, effects, fromUnits, stellarAction, stellarAddress, amount as amountField, toUnits, tokenOf, type StellarAction } from './actions'
@@ -28,6 +28,7 @@ import { kycRoutes, tierRisks } from './kyc'
 import { insights, search } from './insights'
 import { billsRoutes, fulfilBill } from './bills'
 import { merchantRoutes, verifiedMerchants } from './merchants'
+import { devAppRoutes, meter } from '../connect/connect'
 import { encryptSecret } from './secrets'
 import { enqueueWebhook, safeWebhookUrl } from './webhooks'
 
@@ -89,10 +90,7 @@ export function explainChainError(msg: string) {
 async function accountExists(n: StellarDeployment, a: string): Promise<boolean> {
   const s = server(n)
   try {
-    if (a.startsWith('G')) {
-      await s.getAccount(a)
-      return true
-    }
+    if (a.startsWith('G')) return await classicAccountExists(n, a)
     await s.getContractInstance(a)
     return true
   } catch {
@@ -488,6 +486,7 @@ export function stellarRoutes(ctx: Ctx) {
 
   r.route('/', billsRoutes(ctx, requireStellar as MiddlewareHandler, (address, title, detail) => event(ctx, { address, kind: 'bill', title, detail })))
   r.route('/', merchantRoutes(ctx, requireStellar as MiddlewareHandler))
+  r.route('/', devAppRoutes(ctx, requireStellar as MiddlewareHandler))
   r.route(
     '/',
     kycRoutes(ctx, requireStellar as MiddlewareHandler, (address, title, detail, status) => event(ctx, { address, kind: 'kyc', title, detail, status })),
@@ -516,6 +515,7 @@ async function checkRequest(ctx: Ctx, id: string, a: StellarAction) {
 async function markPaid(ctx: Ctx, n: StellarDeployment, id: string, payer: string, hash: string) {
   const { rows } = await ctx.db.query(`update payment_requests set status = 'paid', paid_tx = $2, paid_by = $3, paid_at = now() where id = $1 returning *`, [id, hash, payer])
   const p = rows[0]
+  if (p?.app_id) await meter(ctx, p.app_id, 'payment', p.asset === 'USDC' ? Number(p.amount ?? 0) : Number(p.amount ?? 0) * ((await usdPrice(ctx, 'stellar')) ?? 0))
   if (p?.webhook_url) await enqueueWebhook(ctx, p.webhook_url, p.webhook_secret, 'payment.confirmed', { requestId: p.id, network: n.name, to: p.to_address, from: payer, asset: p.asset, amount: p.amount, memo: p.memo, tx: hash, paidAt: p.paid_at })
   await event(ctx, { address: p.to_address, kind: 'request', title: `Payment request paid: ${p.amount ?? ''} ${p.asset}`.replace('  ', ' '), detail: { requestId: id, from: payer }, txHash: hash })
   // A bill order: buy it now, or refund.
