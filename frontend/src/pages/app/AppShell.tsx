@@ -2,14 +2,11 @@ import { useEffect, useState } from 'react'
 import { NavLink, useLocation, useNavigate, useOutlet } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import {
-  ArrowDownLeft,
   ArrowLeftRight,
-  ArrowUpRight,
   Banknote,
   BookUser,
   ChevronRight,
   Bot,
-  Gauge,
   LayoutGrid,
   Lock,
   MoreHorizontal,
@@ -22,6 +19,8 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
+import { HomeIcon, ReceiveIcon, SendIcon } from '../../components/NavIcons'
 import { ApprovalHost } from '../../components/Approval'
 import { CommandPalette, type Command } from '../../components/CommandPalette'
 import { BalanceEye, Money } from '../../components/Privacy'
@@ -35,14 +34,14 @@ import { toast } from '../../components/Toast'
 import LockScreen from './LockScreen'
 import Onboard from './Onboard'
 
-type Item = { to: string; label: string; icon: typeof Gauge; end?: boolean; match?: string[] }
+type Item = { to: string; label: string; icon: LucideIcon; end?: boolean; match?: string[] }
 const groups: { name: string; items: Item[] }[] = [
   {
     name: 'Wallet',
     items: [
-      { to: '/app', end: true, label: 'Home', icon: Gauge, match: ['/app/tokens', '/app/activity'] },
-      { to: '/app/send', label: 'Send', icon: ArrowUpRight },
-      { to: '/app/receive', label: 'Receive', icon: ArrowDownLeft },
+      { to: '/app', end: true, label: 'Home', icon: HomeIcon, match: ['/app/tokens', '/app/activity'] },
+      { to: '/app/send', label: 'Send', icon: SendIcon },
+      { to: '/app/receive', label: 'Receive', icon: ReceiveIcon },
       { to: '/app/swap', label: 'Swap', icon: ArrowLeftRight },
     ],
   },
@@ -68,8 +67,8 @@ const all = groups.flatMap((g) => g.items)
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 const commands: Command[] = [
   ...all.map((n) => ({ id: n.to, label: n.label, group: 'Pages', icon: n.icon, to: n.to })),
-  { id: '/app/tokens', label: 'Tokens', group: 'Pages', icon: Gauge, to: '/app/tokens', keywords: 'balances spl' },
-  { id: '/app/activity', label: 'Activity', group: 'Pages', icon: Gauge, to: '/app/activity', keywords: 'history transactions' },
+  { id: '/app/tokens', label: 'Tokens', group: 'Pages', icon: HomeIcon, to: '/app/tokens', keywords: 'balances spl' },
+  { id: '/app/activity', label: 'Activity', group: 'Pages', icon: HomeIcon, to: '/app/activity', keywords: 'history transactions' },
   { id: '/app/cash-out', label: 'Cash out', group: 'Pages', icon: Banknote, to: '/app/cash-out', keywords: 'naira bank offramp' },
   { id: '/app/bills', label: 'Bills and airtime', group: 'Pages', icon: Banknote, to: '/app/bills', keywords: 'naira electricity data tv' },
   { id: '/app/names', label: 'Names', group: 'Pages', icon: BookUser, to: '/app/names', keywords: 'sol domain lookup' },
@@ -278,8 +277,8 @@ function AccountMenu() {
               </div>
               <div className="mt-5 grid grid-cols-4 gap-1">
                 {[
-                  { to: '/app/send', icon: ArrowUpRight, label: 'Send' },
-                  { to: '/app/receive', icon: ArrowDownLeft, label: 'Receive' },
+                  { to: '/app/send', icon: SendIcon, label: 'Send' },
+                  { to: '/app/receive', icon: ReceiveIcon, label: 'Receive' },
                   { to: '/app/swap', icon: ArrowLeftRight, label: 'Swap' },
                   { to: '/app/buy', icon: ShoppingCart, label: 'Buy' },
                 ].map((q, i) => (

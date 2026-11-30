@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import {
-  ArrowDownLeft,
   ArrowLeftRight,
   ArrowRight,
   ArrowUpRight,
@@ -15,6 +14,7 @@ import {
   ShoppingCart,
   TrendingUp,
 } from 'lucide-react'
+import { ReceiveIcon, SendIcon } from '../../components/NavIcons'
 import { toast } from '../../components/Toast'
 import { BalanceEye, Money } from '../../components/Privacy'
 import { AnimatedNumber, CopyText, Panel, ago, cx, ease, rise } from '../../components/ui'
@@ -29,7 +29,7 @@ function TopUp({ onAirdrop, busy }: { onAirdrop: () => void; busy: boolean }) {
   const [open, setOpen] = useState(false)
   const options = [
     { icon: ShoppingCart, title: 'Buy with naira', sub: 'Bank transfer, USDC delivered by Linq', to: '/app/buy' },
-    { icon: ArrowDownLeft, title: 'Receive USDC', sub: 'Your address and QR code', to: '/app/receive' },
+    { icon: ReceiveIcon, title: 'Receive USDC', sub: 'Your address and QR code', to: '/app/receive' },
   ]
   return (
     <div className="relative">
@@ -218,8 +218,8 @@ export default function Overview() {
 
           <div className="relative mt-8 flex flex-wrap items-end justify-between gap-6">
             <div className="flex gap-6 sm:gap-8">
-              <Action icon={ArrowUpRight} label="Send" to="/app/send" />
-              <Action icon={ArrowDownLeft} label="Receive" to="/app/receive" />
+              <Action icon={SendIcon} label="Send" to="/app/send" />
+              <Action icon={ReceiveIcon} label="Receive" to="/app/receive" />
               <TopUp onAirdrop={airdrop} busy={drop} />
               <Action icon={ArrowLeftRight} label="Swap" to="/app/swap" />
             </div>
