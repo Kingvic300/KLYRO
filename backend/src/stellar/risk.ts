@@ -3,7 +3,7 @@
  * "block" means the contract would refuse it (or it is a known drainer), so it is not offered
  * for signing; "warn" needs the user's attention; "info" is context.
  */
-import { tokenOf, toUnits, fromUnits, short, counterparties, type StellarAction } from './actions'
+import { baseAccount, tokenOf, toUnits, fromUnits, short, counterparties, type StellarAction } from './actions'
 import type { AccountState } from './state'
 import type { StellarDeployment } from './net'
 
@@ -39,11 +39,11 @@ export function assess(i: RiskInput): Risk[] {
     add('block', 'locked', 'The account is locked', `It was locked by ${state.lock.byGuardian ? `a guardian (${short(state.lock.by)})` : 'you'}. Unlock it with your passkey before sending.`)
 
   for (const to of counterparties(a)) {
-    if (n.denylist.has(to)) add('block', 'denylisted', `${short(to)} is a known drainer`, 'This address is on Klyro\'s list of addresses that steal funds. Nothing will be signed.')
+    if (n.denylist.has(to) || n.denylist.has(baseAccount(to))) add('block', 'denylisted', `${short(to)} is a known drainer`, 'This address is on Klyro\'s list of addresses that steal funds. Nothing will be signed.')
     if (to === account) add('block', 'self', 'Sending to yourself', 'The recipient is this same account.')
     if (state.allowlistOn && !state.allowlist.includes(to)) add('block', 'not_allowlisted', `${short(to)} is not on your allowlist`, 'Your allowlist is on, so the account will refuse this. Add the address first if you trust it.')
     if (i.exists[to] === false)
-      add(to.startsWith('G') ? 'block' : 'warn', 'missing', `${short(to)} does not exist on ${n.name}`, to.startsWith('G') ? 'Stellar refuses payments to accounts that have not been created. Check the address, and the network.' : 'No contract is deployed at this address.')
+      add(to.startsWith('C') ? 'warn' : 'block', 'missing', `${short(to)} does not exist on ${n.name}`, !to.startsWith('C') ? 'Stellar refuses payments to accounts that have not been created. Check the address, and the network.' : 'No contract is deployed at this address.')
     else if (!i.knownRecipients.has(to) && !state.allowlist.includes(to)) add('warn', 'new_recipient', 'First payment to this address', `You have not sent to ${short(to)} from Klyro before. Scammers often swap an address you copied; check every character.`)
     if (to.startsWith('C') && to !== n.xlmSac && to !== n.usdcSac && a.type !== 'approve') add('warn', 'contract_recipient', 'The recipient is a contract', 'Funds sent to a smart contract can only be moved by that contract\'s code. Make sure it is meant to receive them.')
   }

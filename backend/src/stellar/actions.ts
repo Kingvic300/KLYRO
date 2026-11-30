@@ -3,7 +3,7 @@
  * the server builds the only invocation it maps to, simulates it, explains it and checks it
  * against the account's rules, and the passkey signs the exact authorization payload.
  */
-import { Address, StrKey, nativeToScVal, xdr } from '@stellar/stellar-sdk'
+import { Account, Address, MuxedAccount, StrKey, nativeToScVal, xdr } from '@stellar/stellar-sdk'
 import { z } from 'zod'
 import { batchCalls, uncompressed } from './core'
 import { tokenBySymbolOrContract, type StellarDeployment } from './net'
@@ -11,12 +11,27 @@ import { tokenBySymbolOrContract, type StellarDeployment } from './net'
 const DECIMALS = 7
 const G = /^G[A-Z2-7]{55}$/
 const C = /^C[A-Z2-7]{55}$/
+const M = /^M[A-Z2-7]{68}$/
 export const stellarAddress = z.string().refine((s) => (G.test(s) && StrKey.isValidEd25519PublicKey(s)) || (C.test(s) && StrKey.isValidContract(s)), 'must be a Stellar G or C address')
+/**
+ * A payment recipient: G, C, or M (a G account plus a 64-bit ID, CAP-67). Soroban transactions
+ * cannot carry a memo, so exchanges and bridges that route deposits by a numeric memo are paid
+ * at the muxed address instead; the token contract emits the ID with the transfer.
+ */
+export const recipientAddress = z.string().refine((s) => (M.test(s) && StrKey.isValidMed25519PublicKey(s)) || stellarAddress.safeParse(s).success, 'must be a Stellar G, M or C address')
+/** The G account behind a muxed M address; other addresses unchanged. */
+export const baseAccount = (a: string) => (a.startsWith('M') ? MuxedAccount.fromAddress(a, '0').baseAccount().accountId() : a)
+/** The muxed M address for a G account and a numeric memo (a 64-bit ID). */
+export function muxed(g: string, id: string) {
+  if (!/^\d{1,20}$/.test(id) || BigInt(id) >= 2n ** 64n) throw new Error('memo is not a 64-bit ID')
+  return new MuxedAccount(new Account(g, '0'), id).accountId()
+}
 const asset = z.string().refine((s) => s === 'XLM' || s === 'USDC' || C.test(s), 'must be XLM, USDC or a token contract')
 /** Decimal amount with up to 7 places, as a string. */
 export const amount = z.string().regex(/^\d{1,15}(\.\d{1,7})?$/, 'must be a decimal amount with up to 7 places').refine((s) => Number(s) > 0, 'must be more than 0')
 const b64key = z.string().min(40).max(100)
-const transfer = z.object({ type: z.literal('transfer'), asset, to: stellarAddress, amount, memo: z.string().max(28).optional() })
+/** `memo` is a label shown to the user and recorded; it is not sent on-chain (use an M address for that). */
+const transfer = z.object({ type: z.literal('transfer'), asset, to: recipientAddress, amount, memo: z.string().max(28).optional() })
 
 export const stellarAction = z.discriminatedUnion('type', [
   transfer,

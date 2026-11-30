@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { motion } from 'motion/react'
-import { AlertTriangle, Globe, HeartPulse, Plus, Search, Star, Trash2 } from 'lucide-react'
+import { AlertTriangle, ArrowRightLeft, Globe, HeartPulse, Plus, Search, Star, Trash2 } from 'lucide-react'
 import { useStellarState } from '../../components/StellarGate'
-import { Button, CopyText, Dot, Empty, Field, PageHead, Panel, cx } from '../../components/ui'
+import { Button, CopyText, Dot, Empty, Field, PageHead, Panel, Segmented, cx } from '../../components/ui'
+import { reviewStellar } from '../../components/StellarReview'
 import { setState, uid, useStore } from '../../lib/store'
-import { CHAINS, detectChains, market, short, evm, signSuiChallenge, stellar, sui, type ChainId } from '../../lib/stellar'
+import { CHAINS, bridge, detectChains, market, myAddress, short, evm, signSuiChallenge, stellar, sui, type BridgeDestination, type BridgeOrder, type ChainId } from '../../lib/stellar'
 import { toast } from '../../components/Toast'
 
 export default function Chains() {
@@ -14,6 +15,7 @@ export default function Chains() {
         Your Klyro account lives on Stellar. Watch wallets on Solana, Ethereum, Base, Starknet and Sui to see everything in one place. Watched wallets are read-only: Klyro never holds their keys.
       </PageHead>
       <motion.div initial="hidden" animate="show" className="grid gap-5 lg:grid-cols-3">
+        <Bridge />
         <SuiAccount />
         <BaseAccount />
         <Unified />
@@ -324,6 +326,116 @@ function BaseAccount() {
             </li>
           ))}
         </ul>
+      </div>
+    </Panel>
+  )
+}
+
+const BRIDGE_LABEL: Record<BridgeOrder['status'], string> = {
+  awaiting_deposit: 'Waiting for your deposit',
+  deposited: 'Deposit received',
+  processing: 'Bridging',
+  success: 'Delivered',
+  incomplete: 'Deposit too small, refund pending',
+  refunding: 'Refunding',
+  refunded: 'Refunded to you',
+  failed: 'Failed',
+  expired: 'Expired (nothing was sent)',
+}
+const BRIDGE_DONE = new Set<BridgeOrder['status']>(['success', 'refunded', 'failed', 'expired', 'awaiting_deposit'])
+
+/** Moves USDC or XLM from the Klyro account to another chain, through NEAR Intents 1Click. */
+function Bridge() {
+  const address = myAddress()
+  const [opts, setOpts] = useState<{ available: boolean; reason?: string; destinations: BridgeDestination[] } | null>(null)
+  const [asset, setAsset] = useState<'USDC' | 'XLM'>('USDC')
+  const [amount, setAmount] = useState('')
+  const [dest, setDest] = useState('')
+  const [recipient, setRecipient] = useState('')
+  const [orders, setOrders] = useState<BridgeOrder[]>([])
+  const [busy, setBusy] = useState(false)
+  // Quotes never paid (cancelled at review) are not shown.
+  const refresh = () => {
+    if (address) bridge.list(address).then((r) => setOrders(r.items.filter((o) => o.depositTx)), () => {})
+  }
+  useEffect(() => {
+    bridge.options().then((o) => (setOpts(o), setDest((d) => d || o.destinations.find((x) => x.symbol === 'USDC')?.assetId || o.destinations[0]?.assetId || '')), () => setOpts(null))
+    refresh()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [address])
+  // Follow orders in flight.
+  const open = orders.filter((o) => !BRIDGE_DONE.has(o.status))
+  useEffect(() => {
+    if (!address || !open.length) return
+    const t = setInterval(() => Promise.all(open.map((o) => bridge.get(address, o.id))).then(() => refresh(), () => {}), 10_000)
+    return () => clearInterval(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [address, open.map((o) => o.id + o.status).join()])
+  if (!address || !opts) return null
+  if (!opts.available)
+    return (
+      <Panel className="lg:col-span-3" label="Bridge to another chain" aside={<ArrowRightLeft className="size-3.5 text-dim" />}>
+        <p className="p-5 text-sm text-dim">{opts.reason}</p>
+      </Panel>
+    )
+  const d = opts.destinations.find((x) => x.assetId === dest)
+  const go = async () => {
+    setBusy(true)
+    try {
+      const q = await bridge.quote(address, { asset, amount, destAsset: dest, recipient: recipient.trim() })
+      toast.info(`About ${q.order.expectedOut} ${q.order.to.symbol} on ${q.order.to.chainName}`, `At least ${q.order.minOut}. Review the deposit next.`)
+      const sent = await reviewStellar(q.action)
+      if (!sent) return
+      await bridge.deposit(address, q.order.id, sent.hash)
+      toast.success('Bridge started', `${amount} ${asset} to ${q.order.to.chainName}`)
+      setAmount('')
+      refresh()
+    } catch (e) {
+      toast.error('Cannot bridge', (e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Panel className="lg:col-span-3" label="Bridge to another chain" aside={<ArrowRightLeft className="size-3.5 text-dim" />}>
+      <div className="grid gap-5 p-5 md:grid-cols-2">
+        <div className="space-y-3">
+          <Segmented value={asset} options={[{ value: 'USDC', label: 'USDC' }, { value: 'XLM', label: 'XLM' }]} onChange={setAsset} />
+          <Field label="Amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} suffix={asset} />
+          <label className="block">
+            <span className="micro mb-1.5 block">Receive</span>
+            <select value={dest} onChange={(e) => setDest(e.target.value)} className="h-11 w-full rounded-xl border border-line-strong bg-ink px-3 text-sm">
+              {opts.destinations.map((x) => (
+                <option key={x.assetId} value={x.assetId}>
+                  {x.symbol} on {x.chainName}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Field label={`${d?.chainName ?? ''} address`} placeholder={d?.chain === 'sol' ? 'Solana address' : '0x…'} value={recipient} onChange={(e) => setRecipient(e.target.value)} />
+          <Button variant="primary" className="w-full" disabled={busy || !d || !(Number(amount) > 0) || recipient.trim().length < 20} onClick={go}>
+            {busy ? 'Working…' : 'Get quote and review'}
+          </Button>
+          <p className="text-xs text-dim">Through NEAR Intents. Your passkey signs a normal Klyro transfer, so your limits and lock still apply. If the bridge can't complete, the funds come back to this account.</p>
+        </div>
+        <div className="space-y-2 text-sm">
+          <p className="micro">Recent bridges</p>
+          {orders.length === 0 && <p className="text-dim">None yet.</p>}
+          {orders.slice(0, 6).map((o) => (
+            <div key={o.id} className="rounded-xl border border-line px-4 py-3">
+              <p className="font-medium">
+                {o.amount} {o.asset} → {o.to.symbol} on {o.to.chainName}
+              </p>
+              <p className="flex items-center gap-2 text-xs text-dim">
+                <Dot tone={o.status === 'success' || o.status === 'refunded' ? 'acid' : o.status === 'failed' ? 'bad' : o.status === 'expired' ? 'dim' : 'warn'} />
+                {BRIDGE_LABEL[o.status]}
+                {o.status === 'success' ? '' : o.status === 'refunded' && o.refund ? ` · ${o.refund.amount} ${o.asset}` : ` · expect ~${o.expectedOut}`}
+              </p>
+              <p className="truncate font-mono text-xs text-dim">to {short(o.to.recipient)}</p>
+              {o.error && <p className="text-xs text-bad">{o.error}</p>}
+            </div>
+          ))}
+        </div>
       </div>
     </Panel>
   )

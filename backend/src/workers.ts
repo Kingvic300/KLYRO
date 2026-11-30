@@ -6,6 +6,7 @@ import { recoveryTick } from './recovery/recovery'
 import { notifyTick } from './notify/notify'
 import { recurringTick } from './stellar/recurring'
 import { webhookTick } from './stellar/webhooks'
+import { bridgeTick } from './stellar/bridge'
 
 /** Expired challenges and long-dead sessions. */
 export const cleanupTick = (ctx: Ctx) =>
@@ -14,7 +15,7 @@ export const cleanupTick = (ctx: Ctx) =>
 /** One pass of every worker, for hosts without background processes (GET /v1/cron/tick). */
 export async function tickAll(ctx: Ctx) {
   const out: Record<string, string> = {}
-  for (const [name, fn] of [['relay', relayTick], ['recovery', recoveryTick], ['notify', notifyTick], ['indexer', indexTick], ['recurring', recurringTick], ['webhooks', webhookTick], ['cleanup', cleanupTick]] as const) {
+  for (const [name, fn] of [['relay', relayTick], ['recovery', recoveryTick], ['notify', notifyTick], ['indexer', indexTick], ['recurring', recurringTick], ['webhooks', webhookTick], ['bridge', bridgeTick], ['cleanup', cleanupTick]] as const) {
     try {
       await (fn as (c: Ctx) => Promise<unknown>)(ctx)
       out[name] = 'ok'
@@ -48,6 +49,7 @@ export function startWorkers(ctx: Ctx, opts: { relayMs?: number; indexMs?: numbe
   loop('notify', opts.notifyMs ?? 5_000, () => notifyTick(ctx))
   loop('recurring', 15_000, () => recurringTick(ctx))
   loop('webhooks', 5_000, () => webhookTick(ctx))
+  loop('bridge', 20_000, () => bridgeTick(ctx))
   loop('cleanup', 3_600_000, () => cleanupTick(ctx))
   return async () => {
     stopped = true

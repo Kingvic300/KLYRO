@@ -302,6 +302,38 @@ export const devApps = {
     call<{ days: { day: string; metric: string; count: number; amount: number }[]; month: { calls: number; paymentVolumeUsd: number; estimateUsd: number }; pricing: Pricing }>('GET', `/v1/stellar/accounts/${address}/apps/${id}/usage`, undefined, true),
 }
 
+export interface BridgeDestination {
+  assetId: string
+  chain: string
+  chainName: string
+  symbol: string
+  decimals: number
+}
+export interface BridgeOrder {
+  id: string
+  asset: 'XLM' | 'USDC'
+  amount: string
+  to: { chain: string; chainName: string; symbol: string; recipient: string }
+  expectedOut: string
+  minOut: string
+  payTo: string
+  status: 'awaiting_deposit' | 'deposited' | 'processing' | 'success' | 'incomplete' | 'refunding' | 'refunded' | 'failed' | 'expired'
+  depositTx: string | null
+  destTx: string | null
+  refund: { amount: string; tx: string | null } | null
+  error: string | null
+  deadline: string
+  createdAt: string
+}
+export const bridge = {
+  options: () => call<{ available: boolean; reason?: string; destinations: BridgeDestination[] }>('GET', '/v1/stellar/bridge/options'),
+  quote: (address: string, body: { asset: 'XLM' | 'USDC'; amount: string; destAsset: string; recipient: string }) =>
+    call<{ order: BridgeOrder; timeEstimateSecs: number | null; action: StellarAction }>('POST', `/v1/stellar/accounts/${address}/bridge`, body, true),
+  deposit: (address: string, id: string, txHash: string) => call<{ order: BridgeOrder }>('POST', `/v1/stellar/accounts/${address}/bridge/${id}/deposit`, { txHash }, true),
+  list: (address: string) => call<{ items: BridgeOrder[] }>('GET', `/v1/stellar/accounts/${address}/bridge`, undefined, true),
+  get: (address: string, id: string) => call<{ order: BridgeOrder }>('GET', `/v1/stellar/accounts/${address}/bridge/${id}`, undefined, true),
+}
+
 export const sui = {
   config: () => call<{ enabled: boolean; network?: string; sponsor?: string }>('GET', '/v1/sui/config'),
   account: (publicKey: string) => call<{ address: string; balances: Record<string, string> }>('GET', `/v1/sui/account?publicKey=${encodeURIComponent(publicKey)}`),
@@ -394,16 +426,30 @@ export function newStellarSessionKey() {
   secret.fill(0)
   return out
 }
+function strkeyDecode(s: string) {
+  const raw = base32.decode(s + '='.repeat((8 - (s.length % 8)) % 8))
+  const body = raw.slice(0, -2)
+  const c = crc16(body)
+  if (raw[raw.length - 2] !== (c & 0xff) || raw[raw.length - 1] !== c >> 8) throw new Error('bad checksum')
+  return body
+}
+/** G (account), C (contract) or M (account plus a 64-bit ID, used by exchanges instead of a memo). */
 export function isStellarAddress(s: string) {
-  if (!/^[GC][A-Z2-7]{55}$/.test(s)) return false
+  if (!/^[GC][A-Z2-7]{55}$/.test(s) && !/^M[A-Z2-7]{68}$/.test(s)) return false
   try {
-    const raw = base32.decode(s)
-    const body = raw.slice(0, 33)
-    const c = crc16(body)
-    return raw[33] === (c & 0xff) && raw[34] === c >> 8
+    strkeyDecode(s)
+    return true
   } catch {
     return false
   }
+}
+/** The M address for a G account and a numeric memo. Klyro pays exchanges this way: smart-account transfers cannot carry a memo. */
+export function muxedAddress(g: string, id: string) {
+  if (!/^\d{1,20}$/.test(id) || BigInt(id) >= 2n ** 64n) throw new Error('not a 64-bit ID')
+  const key = strkeyDecode(g).slice(1)
+  const n = BigInt(id)
+  const idBytes = Array.from({ length: 8 }, (_, i) => Number((n >> BigInt(56 - 8 * i)) & 0xffn))
+  return strkey(12 << 3, new Uint8Array([...key, ...idBytes]))
 }
 
 /* ---------------------------------------------------------------- chains and parsing */
@@ -452,7 +498,14 @@ export function parsePayment(raw: string): { ok: true; target: PayTarget } | { o
     if (!isStellarAddress(to)) return { ok: false, reason: 'The payment request has no valid Stellar destination.' }
     const code = (q.get('asset_code') ?? 'XLM').toUpperCase()
     if (code !== 'XLM' && code !== 'USDC') return { ok: false, reason: `Klyro can pay in XLM or USDC, not ${code}.` }
-    return { ok: true, target: { to, asset: code as Asset, amount: q.get('amount') ?? undefined, memo: q.get('memo') ?? undefined } }
+    // A memo usually routes the deposit at an exchange. Only a numeric ID can go on-chain from a Klyro account (as an M address).
+    const memo = q.get('memo')
+    if (memo) {
+      const type = (q.get('memo_type') ?? 'MEMO_TEXT').toUpperCase()
+      if (type !== 'MEMO_ID' || !to.startsWith('G') || !/^\d{1,20}$/.test(memo)) return { ok: false, reason: 'This payment needs a text or hash memo, which a Klyro account cannot send. Ask the receiver for an M address or a numeric memo ID.' }
+      return { ok: true, target: { to: muxedAddress(to, memo), asset: code as Asset, amount: q.get('amount') ?? undefined } }
+    }
+    return { ok: true, target: { to, asset: code as Asset, amount: q.get('amount') ?? undefined } }
   }
   if (isStellarAddress(s)) return { ok: true, target: { to: s } }
   const other = detectChains(s).filter((c) => c !== 'stellar')

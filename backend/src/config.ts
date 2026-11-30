@@ -99,6 +99,14 @@ const Env = z.object({
   STELLAR_MAX_FEE_STROOPS: int.default(10_000_000),
   /** Transactions per account per day whose fee Klyro pays; after that, transfers pay their fee in USDC. */
   STELLAR_SPONSORED_PER_DAY: int.default(50),
+  /** NEAR Intents 1Click API, used to bridge XLM and USDC from Stellar to other chains (mainnet only). */
+  ONECLICK_URL: z.string().url().default('https://1click.chaindefuser.com'),
+  /** Optional 1Click partner JWT (without one, 1Click adds its own fee). */
+  ONECLICK_JWT: z.string().optional(),
+  /** Off by default. When on (and Stellar is on mainnet), people can bridge out through 1Click. */
+  STELLAR_BRIDGE_ENABLED: bool.default(false),
+  /** Where 1Click returns a failed bridge's funds: a G account holding the trustlines (default: the paymaster). Klyro then pays the user back. */
+  STELLAR_BRIDGE_REFUND_TO: z.string().regex(/^G[A-Z2-7]{55}$/).optional(),
   /** Sponsored Stellar account creations allowed per IP per day. */
   STELLAR_CREATE_PER_IP_PER_DAY: int.default(5),
   PRICE_API_URL: z.string().url().default('https://api.coingecko.com/api/v3'),

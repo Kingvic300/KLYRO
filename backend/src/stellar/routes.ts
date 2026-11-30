@@ -21,12 +21,13 @@ import { normalizeSignature, verifyAssertion } from '../auth/webauthn'
 import { accountAddress, classicAccountExists, createAccount, passkeySignature, prepare, server, submit, uncompressed } from './core'
 import { explorerTx, stellarNet, tokens, type StellarDeployment } from './net'
 import { readAccount, readSession, health, view } from './state'
-import { build, counterparties, describe, effects, fromUnits, stellarAction, stellarAddress, amount as amountField, toUnits, tokenOf, type StellarAction } from './actions'
+import { baseAccount, build, counterparties, describe, effects, fromUnits, stellarAction, stellarAddress, amount as amountField, toUnits, tokenOf, type StellarAction } from './actions'
 import { assess } from './risk'
 import { usdPrice } from '../market/market'
 import { kycRoutes, tierRisks } from './kyc'
 import { insights, search } from './insights'
 import { billsRoutes, fulfilBill } from './bills'
+import { bridgeRoutes } from './bridge'
 import { merchantRoutes, verifiedMerchants } from './merchants'
 import { devAppRoutes, meter } from '../connect/connect'
 import { encryptSecret } from './secrets'
@@ -90,7 +91,7 @@ export function explainChainError(msg: string) {
 async function accountExists(n: StellarDeployment, a: string): Promise<boolean> {
   const s = server(n)
   try {
-    if (a.startsWith('G')) return await classicAccountExists(n, a)
+    if (!a.startsWith('C')) return await classicAccountExists(n, baseAccount(a))
     await s.getContractInstance(a)
     return true
   } catch {
@@ -485,6 +486,7 @@ export function stellarRoutes(ctx: Ctx) {
   })
 
   r.route('/', billsRoutes(ctx, requireStellar as MiddlewareHandler, (address, title, detail) => event(ctx, { address, kind: 'bill', title, detail })))
+  r.route('/', bridgeRoutes(ctx, requireStellar as MiddlewareHandler, (address, title, detail) => event(ctx, { address, kind: 'bridge', title, detail })))
   r.route('/', merchantRoutes(ctx, requireStellar as MiddlewareHandler))
   r.route('/', devAppRoutes(ctx, requireStellar as MiddlewareHandler))
   r.route(

@@ -8,7 +8,7 @@
 import { createServer } from 'node:http'
 import { execFileSync } from 'node:child_process'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { Keypair } from '@stellar/stellar-sdk'
+import { Keypair, Operation, TransactionBuilder } from '@stellar/stellar-sdk'
 import { loadConfig } from '../../src/config'
 import { buildCtx } from '../../src/bootstrap'
 import { createApp } from '../../src/app'
@@ -17,15 +17,30 @@ import type { Ctx } from '../../src/context'
 import { VirtualPasskey } from '../virtual-passkey'
 import { b64 } from '../../src/lib/encoding'
 import { decodeB64 } from '../../src/lib/encoding'
-import { balance, paymasterTransfer } from '../../src/stellar/core'
+import { balance, paymasterAccount, paymasterTransfer, server } from '../../src/stellar/core'
 import { toUnits } from '../../src/stellar/actions'
 import { messageChallenge } from '../../src/connect/connect'
 import { stellarNet } from '../../src/stellar/net'
 import { webhookTick, signWebhook } from '../../src/stellar/webhooks'
 import { recurringTick } from '../../src/stellar/recurring'
+import { bridgeTick } from '../../src/stellar/bridge'
 
 const run = process.env.STELLAR_E2E === '1'
 const FACTORY = process.env.STELLAR_FACTORY_ID ?? 'CBIXE5WOXU3KLGXKUOCBL7DVB6IIS6FABDTYDCYQDFJC4JVXO4QZ3KMZ'
+
+/** A new classic account funded by the paymaster (friendbot is often unreachable). */
+async function createClassic(n: NonNullable<ReturnType<typeof stellarNet>>, id: string) {
+  const s = server(n)
+  const tx = new TransactionBuilder(await paymasterAccount(n, s), { fee: '1000', networkPassphrase: n.passphrase })
+    .addOperation(Operation.createAccount({ destination: id, startingBalance: '5' }))
+    .setTimeout(60)
+    .build()
+  tx.sign(n.paymaster)
+  const sent = await s.sendTransaction(tx)
+  if (sent.status === 'ERROR') throw new Error('createAccount failed')
+  const done = await s.pollTransaction(sent.hash, { attempts: 30 })
+  if (done.status !== 'SUCCESS') throw new Error(`createAccount ${done.status}`)
+}
 
 describe.skipIf(!run)('Stellar API on testnet', () => {
   let ctx: Ctx
@@ -59,6 +74,29 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     return { blocked: false as const, preview: p.json.preview, status: s.status, result: s.json }
   }
 
+  // A stand-in for NEAR Intents 1Click (it has no testnet). Deposits go to a real testnet account.
+  const BASE_USDC = 'nep141:base-0x833589fcd6edb6e08f4c7c32d4f71b54bda02913.omft.near'
+  const oneClick = { deposit: '', memo: 262454420, quotes: [] as any[], submitted: [] as any[], status: {} as Record<string, any> }
+  const fakeOneClick = async (url: string, init?: RequestInit) => {
+    const u = new URL(url)
+    const j = (x: unknown, status = 200) => new Response(JSON.stringify(x), { status, headers: { 'content-type': 'application/json' } })
+    if (u.pathname === '/v0/tokens')
+      return j([
+        { assetId: 'nep245:stellar-xlm', blockchain: 'stellar', symbol: 'XLM', decimals: 7 },
+        { assetId: 'nep245:stellar-usdc', blockchain: 'stellar', symbol: 'USDC', decimals: 7 },
+        { assetId: BASE_USDC, blockchain: 'base', symbol: 'USDC', decimals: 6 },
+      ])
+    if (u.pathname === '/v0/quote') {
+      const b = JSON.parse(String(init?.body))
+      oneClick.quotes.push(b)
+      const memo = String(oneClick.memo++)
+      return j({ quote: { amountIn: b.amount, amountOut: '390000', minAmountOut: '386100', depositAddress: oneClick.deposit, depositMemo: memo, deadline: new Date(Date.now() + 3600_000).toISOString(), timeEstimate: 30 } })
+    }
+    if (u.pathname === '/v0/deposit/submit') return (oneClick.submitted.push(JSON.parse(String(init?.body))), j({ status: 'KNOWN_DEPOSIT_TX' }))
+    if (u.pathname === '/v0/status') return j(oneClick.status[u.searchParams.get('depositMemo')!] ?? { status: 'PENDING_DEPOSIT', swapDetails: {} })
+    return j({ message: 'not found' }, 404)
+  }
+
   beforeAll(async () => {
     await new Promise<void>((r) => hookServer.listen(0, '127.0.0.1', r))
     const port = (hookServer.address() as { port: number }).port
@@ -79,10 +117,12 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
       STELLAR_CREATE_PER_IP_PER_DAY: '100',
       BILLS_PROVIDER: 'mock',
       ADMIN_TOKEN: 'test-admin-token-0123456789abcdef',
+      STELLAR_BRIDGE_ENABLED: '1',
+      ONECLICK_URL: 'http://oneclick.test',
     } as NodeJS.ProcessEnv)
     // XLM priced at $0.40; everything else goes to the network (testnet RPC, the local webhook server).
     const fetcher = (async (url: string | URL | Request, init?: RequestInit) =>
-      String(url).includes('coingecko') ? new Response(JSON.stringify({ stellar: { usd: 0.4 } })) : fetch(url, init)) as typeof fetch
+      String(url).includes('coingecko') ? new Response(JSON.stringify({ stellar: { usd: 0.4 } })) : String(url).startsWith('http://oneclick.test') ? fakeOneClick(String(url), init) : fetch(url, init)) as typeof fetch
     ctx = await buildCtx(cfg, { fetch: fetcher, email: null })
     await resetTestDb(ctx.db)
     await migrate(ctx.db)
@@ -103,7 +143,7 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     const n = stellarNet(ctx)!
     // A payee of our own (not the paymaster, which Klyro never flags as a new recipient).
     const kp = Keypair.random()
-    await fetch(`https://friendbot.stellar.org?addr=${kp.publicKey()}`)
+    await createClassic(n, kp.publicKey())
     payee = kp.publicKey()
     await paymasterTransfer(n, n.xlmSac, address, 200_000_000n) // 20 XLM
 
@@ -144,6 +184,62 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     // Second payment: no longer a new recipient.
     const again = await call('POST', '/v1/stellar/prepare', { account: address, action: { type: 'transfer', asset: 'XLM', to: payee, amount: '1' } })
     expect(again.json.preview.risks.map((x: { code: string }) => x.code)).not.toContain('new_recipient')
+  })
+
+  it('bridges out through 1Click: pays the muxed deposit address, tracks it, and pays back a refund', async () => {
+    const n = stellarNet(ctx)!
+    oneClick.deposit = payee // any funded G account stands in for 1Click's deposit account
+
+    const opts = await call('GET', '/v1/stellar/bridge/options', undefined, false)
+    expect(opts.json.available).toBe(true)
+    expect(opts.json.destinations).toEqual([{ assetId: BASE_USDC, chain: 'base', chainName: 'Base', symbol: 'USDC', decimals: 6 }])
+    const wrong = await call('POST', `/v1/stellar/accounts/${address}/bridge`, { asset: 'XLM', amount: '1', destAsset: BASE_USDC, recipient: 'not-an-address' })
+    expect(wrong.status).toBe(400)
+
+    const evm = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed'
+    const order = async () => {
+      const q = await call('POST', `/v1/stellar/accounts/${address}/bridge`, { asset: 'XLM', amount: '1', destAsset: BASE_USDC, recipient: evm })
+      expect(q.status).toBe(201)
+      expect(q.json.action.to).toMatch(/^M/)
+      expect(q.json.order).toMatchObject({ asset: 'XLM', amount: '1', status: 'awaiting_deposit', expectedOut: '0.39', minOut: '0.3861', to: { chain: 'base', recipient: evm } })
+      const sent = await signAndSend(q.json.action)
+      expect(sent.blocked ? sent.preview.risks.filter((r: { level: string }) => r.level === 'block') : []).toEqual([])
+      expect(sent.status).toBe(200)
+      return { id: q.json.order.id as string, memo: String(oneClick.memo - 1), hash: sent.result!.hash as string }
+    }
+    const a = await order()
+    // Refunds go to a G account Klyro controls (1Click refuses contract addresses).
+    expect(oneClick.quotes[0]).toMatchObject({ depositMode: 'MEMO', refundTo: n.paymaster.publicKey(), recipient: evm, amount: '10000000' })
+    // The network delivered it to the deposit account with the memo as the muxed ID.
+    let ops: any = null
+    for (let i = 0; i < 15 && !ops?._embedded?.records?.length; i++) {
+      await new Promise((r) => setTimeout(r, 1500))
+      ops = await fetch(`https://horizon-testnet.stellar.org/transactions/${a.hash}/operations`, { signal: AbortSignal.timeout(10_000) })
+        .then((r) => r.json())
+        .catch(() => null)
+    }
+    expect(ops._embedded.records[0].asset_balance_changes[0]).toMatchObject({ to: payee, amount: '1.0000000', destination_muxed_id: a.memo })
+
+    const notMine = await call('POST', `/v1/stellar/accounts/${address}/bridge/${a.id}/deposit`, { txHash: 'ab'.repeat(32) })
+    expect(notMine.status).toBe(400)
+    const dep = await call('POST', `/v1/stellar/accounts/${address}/bridge/${a.id}/deposit`, { txHash: a.hash })
+    expect(dep.json.order).toMatchObject({ status: 'deposited', depositTx: a.hash })
+    expect(oneClick.submitted).toEqual([{ txHash: a.hash, depositAddress: payee, memo: a.memo }])
+    oneClick.status[a.memo] = { status: 'SUCCESS', swapDetails: { destinationChainTxHashes: [{ hash: '0xbeef', explorerUrl: '' }] } }
+    const done = await call('GET', `/v1/stellar/accounts/${address}/bridge/${a.id}`)
+    expect(done.json.order).toMatchObject({ status: 'success', destTx: '0xbeef' })
+
+    // A bridge that fails: 1Click refunds Klyro, and the worker pays the user back once.
+    const b = await order()
+    await call('POST', `/v1/stellar/accounts/${address}/bridge/${b.id}/deposit`, { txHash: b.hash })
+    oneClick.status[b.memo] = { status: 'REFUNDED', swapDetails: { refundedAmount: '9900000', refundReason: 'price moved' } }
+    const before = await balance(n, n.xlmSac, address)
+    await bridgeTick(ctx)
+    await bridgeTick(ctx)
+    expect((await balance(n, n.xlmSac, address)) - before).toBe(9_900_000n)
+    const list = await call('GET', `/v1/stellar/accounts/${address}/bridge`)
+    expect(list.json.items.map((o: { status: string }) => o.status)).toEqual(['refunded', 'success'])
+    expect(list.json.items[0]).toMatchObject({ refund: { amount: '0.99', tx: expect.stringMatching(/^[0-9a-f]{64}$/) }, error: 'price moved' })
   })
 
   it('quotes the fee in USDC when asked, and blocks it without USDC', async () => {
