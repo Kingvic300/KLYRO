@@ -253,6 +253,7 @@ export async function flushQueue() {
 export interface ServerContact {
   id: string
   name: string
+  chain: import('./stellar').ChainId
   address: string
   version: number
   paidBefore: boolean
@@ -262,7 +263,7 @@ export interface ServerContact {
 }
 export const contacts = {
   list: () => client!.request<{ contacts: ServerContact[]; cursor: string }>('GET', '/v1/contacts'),
-  put: (id: string, c: { name: string; address: string; version?: number }) => client!.request<{ contact: ServerContact }>('PUT', `/v1/contacts/${id}`, c),
+  put: (id: string, c: { name: string; chain?: import('./stellar').ChainId; address: string; version?: number }) => client!.request<{ contact: ServerContact }>('PUT', `/v1/contacts/${id}`, c),
   remove: (id: string, version?: number) => client!.request('DELETE', `/v1/contacts/${id}${version ? `?version=${version}` : ''}`),
 }
 

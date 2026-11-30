@@ -2,17 +2,31 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { BookUser, Search, Send, Trash2, UserPlus } from 'lucide-react'
-import { Button, CopyText, Empty, Field, PageHead, Panel } from '../../components/ui'
+import { Button, CopyText, Empty, Field, PageHead, Panel, Segmented } from '../../components/ui'
 import { toast } from '../../components/Toast'
 import { isBase58Address, short } from '../../lib/bytes'
 import { setState, useStore } from '../../lib/store'
 import { client, contacts as serverContacts, type ServerContact } from '../../lib/backend'
+import { CHAINS, detectChains, isStellarAddress, type ChainId } from '../../lib/stellar'
+
+/** Chains an address is valid on (checksums where the chain has them). */
+function chainsFor(a: string): ChainId[] {
+  const s = a.trim()
+  return detectChains(s).filter((c) => (c === 'solana' ? isBase58Address(s) : c === 'stellar' ? isStellarAddress(s) : true))
+}
+/** Where a contact's Send button goes, or null when Klyro can't send on that chain from this page. */
+function sendPath(chain: ChainId, address: string) {
+  if (chain === 'solana') return `/app/send?to=${address}`
+  if (chain === 'stellar') return `/app/pay?to=${address}`
+  if (chain === 'sui') return '/app/networks'
+  return null
+}
 
 const versions = new Map<string, number>()
 /** Server contacts are the source of truth when signed in; they sync across devices. */
 function adopt(list: ServerContact[]) {
   for (const c of list) versions.set(c.id, c.version)
-  setState((s) => ({ ...s, contacts: list.filter((c) => !c.deleted).map((c) => ({ id: c.id, name: c.name, address: c.address, addedAt: Date.parse(c.createdAt) })) }))
+  setState((s) => ({ ...s, contacts: list.filter((c) => !c.deleted).map((c) => ({ id: c.id, name: c.name, chain: c.chain ?? 'solana', address: c.address, addedAt: Date.parse(c.createdAt) })) }))
 }
 
 export default function Contacts() {
@@ -20,9 +34,12 @@ export default function Contacts() {
   const [name, setName] = useState('')
   const [addr, setAddr] = useState('')
   const [q, setQ] = useState('')
+  const [picked, setPicked] = useState<ChainId | null>(null)
   const nav = useNavigate()
-  const ok = isBase58Address(addr) && name.trim().length > 0
-  const list = contacts.filter((c) => (c.name + c.address).toLowerCase().includes(q.toLowerCase()))
+  const options = chainsFor(addr)
+  const chain = picked && options.includes(picked) ? picked : (options[0] ?? null)
+  const ok = !!chain && name.trim().length > 0
+  const list = contacts.filter((c) => (c.name + c.address + CHAINS[c.chain ?? 'solana'].name).toLowerCase().includes(q.toLowerCase()))
 
   // Runs once on open: upload any device-only contacts, then adopt the server's list.
   // oxlint-disable-next-line react-hooks/exhaustive-deps
@@ -30,32 +47,34 @@ export default function Contacts() {
     if (!client?.session) return
     // Upload contacts saved before this device had a server session, then take the server's list.
     const local = contacts.filter((c) => !/^[0-9a-f-]{36}$/.test(c.id))
-    Promise.all(local.map((c) => serverContacts.put(crypto.randomUUID(), { name: c.name, address: c.address }).catch(() => null)))
+    Promise.all(local.map((c) => serverContacts.put(crypto.randomUUID(), { name: c.name, chain: c.chain ?? 'solana', address: c.address }).catch(() => null)))
       .then(() => serverContacts.list())
       .then((r) => adopt(r.contacts))
       .catch(() => {})
   }, [])
 
   async function add() {
-    if (contacts.some((c) => c.address === addr.trim())) return toast.info('Already saved', 'That address is in your contacts.')
+    if (!chain) return
+    if (contacts.some((c) => c.address === addr.trim() && (c.chain ?? 'solana') === chain)) return toast.info('Already saved', 'That address is in your contacts.')
     const id = crypto.randomUUID()
     if (client?.session) {
       try {
-        const r = await serverContacts.put(id, { name: name.trim(), address: addr.trim() })
+        const r = await serverContacts.put(id, { name: name.trim(), chain, address: addr.trim() })
         versions.set(id, r.contact.version)
       } catch (e) {
         return toast.error('Not saved', (e as Error).message)
       }
     }
-    setState((s) => ({ ...s, contacts: [{ id, name: name.trim(), address: addr.trim(), addedAt: Date.now() }, ...s.contacts] }))
+    setState((s) => ({ ...s, contacts: [{ id, name: name.trim(), chain, address: addr.trim(), addedAt: Date.now() }, ...s.contacts] }))
     toast.success(`${name.trim()} added`, client?.session ? 'Synced to your other devices.' : undefined)
     setName('')
     setAddr('')
+    setPicked(null)
   }
 
   return (
     <>
-      <PageHead title="Contacts">People you pay often. Klyro checks transfers to saved contacts against your policy like any other.</PageHead>
+      <PageHead title="Contacts">People you pay often, on any chain Klyro supports. Klyro checks transfers to saved contacts against your rules like any other.</PageHead>
       <div className="grid gap-5 lg:grid-cols-[1fr_minmax(0,380px)]">
         <Panel>
           <div className="border-b border-line p-3">
@@ -76,12 +95,17 @@ export default function Contacts() {
                     <div className="flex items-center gap-3 px-5 py-3">
                       <span className="grid size-10 shrink-0 place-items-center rounded-full bg-acid font-display font-bold text-on-acid">{c.name[0]?.toUpperCase()}</span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate font-medium">{c.name}</span>
+                        <span className="flex items-center gap-2">
+                          <span className="truncate font-medium">{c.name}</span>
+                          <span className="shrink-0 rounded-full border border-line px-2 py-0.5 text-[11px] text-dim">{CHAINS[c.chain ?? 'solana'].name}</span>
+                        </span>
                         <CopyText value={c.address} display={short(c.address, 6)} className="text-xs text-dim" />
                       </span>
-                      <button onClick={() => nav(`/app/send?to=${c.address}`)} className="grid size-9 place-items-center rounded-full bg-raise text-dim transition-colors hover:bg-acid hover:text-on-acid" aria-label={`Send to ${c.name}`}>
-                        <Send className="size-4" />
-                      </button>
+                      {sendPath(c.chain ?? 'solana', c.address) && (
+                        <button onClick={() => nav(sendPath(c.chain ?? 'solana', c.address)!)} className="grid size-9 place-items-center rounded-full bg-raise text-dim transition-colors hover:bg-acid hover:text-on-acid" aria-label={`Send to ${c.name}`}>
+                          <Send className="size-4" />
+                        </button>
+                      )}
                       <button
                         onClick={async () => {
                           if (client?.session && /^[0-9a-f-]{36}$/.test(c.id)) {
@@ -114,7 +138,20 @@ export default function Contacts() {
             }}
           >
             <Field label="Name" value={name} maxLength={32} onChange={(e) => setName(e.target.value)} placeholder="Tola" />
-            <Field label="Solana address" value={addr} onChange={(e) => setAddr(e.target.value)} placeholder="Base58 address" spellCheck={false} hint={addr && !isBase58Address(addr) ? 'Not a valid Solana address.' : undefined} />
+            <Field
+              label="Address"
+              value={addr}
+              onChange={(e) => setAddr(e.target.value)}
+              placeholder="Stellar, Solana, Ethereum, Base, Sui or Starknet"
+              spellCheck={false}
+              hint={addr.trim() && !options.length ? 'Not a valid address on any chain Klyro supports.' : options.length === 1 ? `${CHAINS[options[0]].name} address` : undefined}
+            />
+            {options.length > 1 && (
+              <div>
+                <p className="micro mb-1.5">This address works on more than one chain. Which one?</p>
+                <Segmented value={chain!} options={options.map((c) => ({ value: c, label: CHAINS[c].name }))} onChange={setPicked} />
+              </div>
+            )}
             <Button variant="primary" type="submit" disabled={!ok} className="w-full">
               <UserPlus className="size-4" /> Save contact
             </Button>

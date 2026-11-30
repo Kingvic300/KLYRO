@@ -95,7 +95,7 @@ async function context(ctx: Ctx, c: Context<Env>, lastUser: string) {
     /* balances are optional context */
   }
   const lower = lastUser.toLowerCase()
-  const { rows } = await ctx.db.query<{ name: string; address: string }>('select name, address from contacts where account_id = $1 and deleted_at is null', [s.accountId])
+  const { rows } = await ctx.db.query<{ name: string; address: string }>(`select name, address from contacts where account_id = $1 and deleted_at is null and chain = 'solana'` /* the assistant sends on Solana only */, [s.accountId])
   const named = rows.filter((r) => r.name.length >= 2 && lower.includes(r.name.toLowerCase())).slice(0, 5)
   const p = onchain?.policy
   const data = {

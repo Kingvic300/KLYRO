@@ -35,7 +35,7 @@ function resolve(to: string): string | null {
   if (isBase58Address(t)) return t
   const s = getState()
   const l = t.toLowerCase()
-  return s.contacts.find((c) => c.name.toLowerCase() === l)?.address ?? s.guardians.find((g) => g.label.toLowerCase() === l)?.address ?? null
+  return s.contacts.find((c) => (c.chain ?? 'solana') === 'solana' && c.name.toLowerCase() === l)?.address ?? s.guardians.find((g) => g.label.toLowerCase() === l)?.address ?? null
 }
 
 type ToolCall = { function: { name: string; arguments: string } }

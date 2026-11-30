@@ -98,6 +98,21 @@ describe('contacts', () => {
     expect((await new Api(app).get('/v1/contacts')).status).toBe(401)
   })
 
+  it('saves contacts on other chains, checking each address against its chain', async () => {
+    const put = (body: Record<string, unknown>) => a.put(`/v1/contacts/${randomUUID()}`, body)
+    const evm = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed'
+    const g = 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5'
+    expect((await put({ name: 'Ada (Base)', chain: 'base', address: evm })).body.contact).toMatchObject({ chain: 'base', address: evm })
+    expect((await put({ name: 'Ada (Stellar)', chain: 'stellar', address: g })).body.contact.chain).toBe('stellar')
+    expect((await put({ name: 'Ada (Sui)', chain: 'sui', address: '0x' + 'ab'.repeat(32) })).status).toBe(201)
+    // An address valid on one chain is refused on another.
+    expect((await put({ name: 'Wrong', chain: 'stellar', address: evm })).body.error).toMatch(/not a valid Stellar address/)
+    expect((await put({ name: 'Wrong', chain: 'solana', address: g })).status).toBe(400)
+    expect((await put({ name: 'Wrong', chain: 'ethereum', address: '0x' + 'ab'.repeat(32) })).status).toBe(400)
+    // Without a chain, a contact is on Solana as before.
+    expect((await put({ name: 'Old client', address: Keypair.generate().publicKey.toBase58() })).body.contact.chain).toBe('solana')
+  })
+
   it('validates addresses, exports, and bulk-deletes', async () => {
     expect((await a.put(`/v1/contacts/${randomUUID()}`, { name: 'Bad', address: 'not-an-address' })).status).toBe(400)
     expect((await a.put('/v1/contacts/not-a-uuid', { name: 'X', address: Keypair.generate().publicKey.toBase58() })).status).toBe(400)

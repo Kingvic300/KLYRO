@@ -54,6 +54,8 @@ export interface Activity {
 export interface Contact {
   id: string
   name: string
+  /** Missing on contacts saved before contacts were multi-chain: those are Solana. */
+  chain?: import('./stellar').ChainId
   address: string
   addedAt: number
 }

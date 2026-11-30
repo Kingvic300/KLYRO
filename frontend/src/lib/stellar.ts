@@ -467,7 +467,7 @@ export const CHAINS: Record<ChainId, { name: string; why: string }> = {
 /** Which chains an address could belong to, from its format alone. */
 export function detectChains(a: string): ChainId[] {
   const s = a.trim()
-  if (/^[GC][A-Z2-7]{55}$/.test(s)) return ['stellar']
+  if (/^[GC][A-Z2-7]{55}$/.test(s) || /^M[A-Z2-7]{68}$/.test(s)) return ['stellar']
   if (/^0x[0-9a-fA-F]{40}$/.test(s)) return ['ethereum', 'base']
   if (/^0x[0-9a-fA-F]{64}$/.test(s)) return ['sui', 'starknet']
   if (/^0x[0-9a-fA-F]{1,63}$/.test(s)) return ['starknet']

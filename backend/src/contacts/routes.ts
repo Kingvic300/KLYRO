@@ -7,6 +7,7 @@
  * gets 409 edit_conflict with the current row, so no edit is silently overwritten.
  * Names: a contact saved from a .sol name keeps the address it resolved to. If the name later
  * points elsewhere, the contact is flagged (nameOwnerChanged); its address is never changed.
+ * Chains: a contact is on one chain (default solana); its address must be valid there.
  */
 import { Hono } from 'hono'
 import { z } from 'zod'
@@ -17,14 +18,16 @@ import { ApiError, bad, notFound } from '../lib/errors'
 import { tx } from '../lib/db'
 import { normalizeName, resolveName } from '../names/names'
 import { rateLimit } from '../lib/ratelimit'
+import { recipientAddress } from '../stellar/actions'
 
 const MAX_CONTACTS = 1000
 const PAID = `exists (select 1 from activity v where v.account_id = c.account_id and v.kind in ('transfer_sol','transfer_token') and v.detail->>'recipient' = c.address)`
-const COLS = `c.id, c.name, c.address, c.sol_name, c.note, c.version, c.sync_seq, c.created_at, c.updated_at, c.deleted_at, c.resolved_owner, c.name_owner_changed_to, ${PAID} as paid_before`
+const COLS = `c.id, c.name, c.chain, c.address, c.sol_name, c.note, c.version, c.sync_seq, c.created_at, c.updated_at, c.deleted_at, c.resolved_owner, c.name_owner_changed_to, ${PAID} as paid_before`
 
 interface Row {
   id: string
   name: string
+  chain: Chain
   address: string
   sol_name: string | null
   note: string | null
@@ -41,6 +44,7 @@ interface Row {
 const view = (r: Row) => ({
   id: r.id,
   name: r.name,
+  chain: r.chain,
   address: r.address,
   solName: r.sol_name,
   note: r.note,
@@ -53,10 +57,32 @@ const view = (r: Row) => ({
   deletedAt: r.deleted_at?.toISOString() ?? null,
 })
 
+export const CHAINS = ['solana', 'stellar', 'ethereum', 'base', 'starknet', 'sui'] as const
+type Chain = (typeof CHAINS)[number]
+const EVM = /^0x[0-9a-fA-F]{40}$/
+/** Whether `a` is a valid address on `chain`. */
+export function validOn(chain: Chain, a: string) {
+  switch (chain) {
+    case 'solana':
+      return isAddress(a)
+    case 'stellar':
+      return recipientAddress.safeParse(a).success
+    case 'ethereum':
+    case 'base':
+      return EVM.test(a)
+    case 'sui':
+      return /^0x[0-9a-fA-F]{64}$/.test(a)
+    case 'starknet':
+      return /^0x[0-9a-fA-F]{1,64}$/.test(a)
+  }
+}
+const NAMES: Record<Chain, string> = { solana: 'Solana', stellar: 'Stellar', ethereum: 'Ethereum', base: 'Base', starknet: 'Starknet', sui: 'Sui' }
+
 const uuid = z.string().uuid()
 const putSchema = z.object({
   name: z.string().trim().min(1).max(80),
-  address: z.string().refine(isAddress, 'must be a base58 Solana address').optional(),
+  chain: z.enum(CHAINS).default('solana'),
+  address: z.string().trim().max(100).optional(),
   solName: z.string().max(70).optional(),
   note: z.string().max(500).optional(),
   /** Version last seen by this device; omit (or 0) to create. */
@@ -116,6 +142,8 @@ export function contactRoutes(ctx: Ctx) {
     const id = uuid.safeParse(c.req.param('id'))
     if (!id.success) throw bad('Contact ids are UUIDs.')
     const b = await body(c, putSchema)
+    if (b.address && !validOn(b.chain, b.address)) throw bad(`That is not a valid ${NAMES[b.chain]} address.`, 'invalid_address')
+    if (b.solName && b.chain !== 'solana') throw bad('.sol names are Solana contacts.', 'invalid_address')
     let address = b.address
     let solName: string | null = null
     let resolvedOwner: string | null = null
@@ -136,8 +164,8 @@ export function contactRoutes(ctx: Ctx) {
         const n = (await q.query('select count(*)::int as n from contacts where account_id = $1 and deleted_at is null', [s.accountId])).rows[0].n
         if (n >= MAX_CONTACTS) throw bad(`At most ${MAX_CONTACTS} contacts.`)
         await q.query(
-          `insert into contacts (account_id, id, name, address, sol_name, note, resolved_owner) values ($1,$2,$3,$4,$5,$6,$7)`,
-          [s.accountId, id.data, b.name, address, solName, b.note ?? null, resolvedOwner],
+          `insert into contacts (account_id, id, name, address, sol_name, note, resolved_owner, chain) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
+          [s.accountId, id.data, b.name, address, solName, b.note ?? null, resolvedOwner, b.chain],
         )
         return 201
       }
@@ -146,10 +174,10 @@ export function contactRoutes(ctx: Ctx) {
         throw new ApiError(409, 'edit_conflict', 'This contact was changed on another device. Review the latest version and save again.', { current: view(now) })
       }
       await q.query(
-        `update contacts set name = $3, address = $4, sol_name = $5, note = $6, resolved_owner = $7, name_owner_changed_to = null,
+        `update contacts set name = $3, address = $4, sol_name = $5, note = $6, resolved_owner = $7, chain = $8, name_owner_changed_to = null,
                 deleted_at = null, version = version + 1, sync_seq = nextval('contacts_sync_seq'), updated_at = now()
           where account_id = $1 and id = $2`,
-        [s.accountId, id.data, b.name, address, solName, b.note ?? null, resolvedOwner],
+        [s.accountId, id.data, b.name, address, solName, b.note ?? null, resolvedOwner, b.chain],
       )
       return 200
     })

@@ -47,7 +47,10 @@ function PayFlow() {
 
 function Single({ initial }: { initial: string }) {
   const { state, reload } = useStellarState()
-  const contacts = useStore((s) => s.stellarContacts)
+  // Saved Stellar contacts first, then recent payees.
+  const saved = useStore((s) => s.contacts)
+  const recent = useStore((s) => s.stellarContacts)
+  const contacts = [...saved.filter((c) => c.chain === 'stellar'), ...recent].filter((c, i, all) => all.findIndex((x) => x.address === c.address) === i)
   const [raw, setRaw] = useState(initial)
   const [target, setTarget] = useState<PayTarget | null>(null)
   const [request, setRequest] = useState<PayRequest | null>(null)

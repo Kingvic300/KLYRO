@@ -14,7 +14,7 @@ import { useStore } from '../../lib/store'
 export default function Send() {
   const account = useStore((s) => s.account)!
   const guardians = useStore((s) => s.guardians)
-  const contacts = useStore((s) => s.contacts)
+  const contacts = useStore((s) => s.contacts).filter((c) => (c.chain ?? 'solana') === 'solana')
   const sponsor = useStore((s) => s.sponsor)
   const policy = useStore((s) => s.policy)
   const h = usePortfolio(account.vault)

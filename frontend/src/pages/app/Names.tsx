@@ -58,7 +58,7 @@ export default function Names() {
                     <span className="block font-display text-xl font-semibold">{result.name}.sol</span>
                     <CopyText value={result.owner} className="text-sm text-dim" />
                   </span>
-                  <Button onClick={() => (setState((s) => ({ ...s, contacts: [{ id: uid(), name: `${result.name}.sol`, address: result.owner!, addedAt: Date.now() }, ...s.contacts] })), toast.success('Saved to contacts'))}>
+                  <Button onClick={() => (setState((s) => ({ ...s, contacts: [{ id: uid(), name: `${result.name}.sol`, chain: 'solana', address: result.owner!, addedAt: Date.now() }, ...s.contacts] })), toast.success('Saved to contacts'))}>
                     <UserPlus className="size-4" /> Save
                   </Button>
                   <Button variant="primary" onClick={() => nav(`/app/send?to=${result.owner}`)}>

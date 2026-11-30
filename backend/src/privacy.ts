@@ -22,7 +22,7 @@ export function privacyRoutes(ctx: Ctx) {
       exportedAt: new Date().toISOString(),
       account: { address: s.address, vault: s.vault, network: s.network },
       signers: await q('select credential_id, public_key, kind, rp_id, added_at, removed_at from signers where account_id = $1'),
-      contacts: await q('select id, name, address, sol_name, note, created_at, updated_at, deleted_at from contacts where account_id = $1'),
+      contacts: await q('select id, name, chain, address, sol_name, note, created_at, updated_at, deleted_at from contacts where account_id = $1'),
       email: (await q('select address, verified_at, guardian_pubkey from emails where account_id = $1'))[0] ?? null,
       notificationPreferences: (await q('select email_alerts, push_alerts, daily_summary from notification_prefs where account_id = $1'))[0] ?? null,
       sessions: await q('select created_at, access_expires_at, refresh_expires_at, revoked_at, revoke_reason from sessions_auth where account_id = $1 order by created_at desc limit 200'),
