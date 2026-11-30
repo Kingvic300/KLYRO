@@ -27,6 +27,9 @@ import { paymasterBalance } from './sponsor/sponsor'
 import { recoveryRoutes } from './recovery/routes'
 import { emailRoutes } from './email/routes'
 import { z } from 'zod'
+import { stellarRoutes } from './stellar/routes'
+import { stellarNet } from './stellar/net'
+import { marketRoutes } from './market/market'
 
 /* ---------------------------------------------------------------- readiness */
 
@@ -121,6 +124,7 @@ export function createApp(ctx: Ctx) {
       providers: { email: ctx.email?.name ?? null, keyStore: ctx.guardians?.kind ?? null, paymasterSigner: Object.values(nets)[0]?.paymaster.kind ?? null },
       model: ctx.cfg.GROQ_API_KEY ? ctx.cfg.GROQ_MODEL : null,
       networks: Object.fromEntries(Object.entries(nets).map(([k, v]) => [k, { relay: v.relay, program: v.program }])),
+      stellar: stellarNet(ctx) ? { network: stellarNet(ctx)!.name, enabled: d.db && d.redis } : null,
     })
   })
   app.get('/v1/health/ready', async (c) => {
@@ -209,6 +213,9 @@ export function createApp(ctx: Ctx) {
       }),
     )
   })
+  // Stellar and market routes pick no Solana network, so they sit outside withNetwork.
+  app.route('/v1/stellar', stellarRoutes(ctx))
+  app.route('/v1/market', marketRoutes(ctx))
   app.route('/v1', v1)
 
   // The path the frontend already uses, now with the same session requirement.

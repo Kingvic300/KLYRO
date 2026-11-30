@@ -1,0 +1,451 @@
+/**
+ * /v1/stellar: the Klyro passkey account on Stellar (Soroban).
+ *
+ *   prepare  structured action -> the one invocation it maps to, simulated, explained and
+ *            risk-checked; returns the 32-byte payload the passkey signs
+ *   submit   the passkey's WebAuthn assertion -> checked here (origin, rpId, key on the
+ *            account), attached to the auth entry and sent; the contract checks it again
+ *
+ * The paymaster is the source of every transaction, so users never hold XLM for fees.
+ */
+import { Hono, type MiddlewareHandler } from 'hono'
+import { createHash, randomBytes } from 'node:crypto'
+import { Address, Keypair, StrKey, rpc, scValToNative, xdr } from '@stellar/stellar-sdk'
+import { z } from 'zod'
+import type { Ctx, Env } from '../context'
+import { ApiError, bad, notFound, unauthorized, unavailable } from '../lib/errors'
+import { body, query, b64Field } from '../lib/http'
+import { rateLimit } from '../lib/ratelimit'
+import { b64url, decodeB64, randomToken } from '../lib/encoding'
+import { normalizeSignature, verifyAssertion } from '../auth/webauthn'
+import { accountAddress, createAccount, passkeySignature, prepare, server, submit, uncompressed } from './core'
+import { explorerTx, stellarNet, tokens, type StellarDeployment } from './net'
+import { readAccount, readSession, health } from './state'
+import { build, counterparties, describe, effects, fromUnits, stellarAction, stellarAddress, amount as amountField, toUnits, tokenOf, type StellarAction } from './actions'
+import { assess } from './risk'
+import { kycRoutes, tierRisks } from './kyc'
+import { encryptSecret } from './secrets'
+import { enqueueWebhook, safeWebhookUrl } from './webhooks'
+
+const PREP_TTL = 600
+const TOKEN_TTL = 12 * 3600
+const pubKeyField = z.string().min(40).max(100)
+
+type SEnv = Env & { Variables: Env['Variables'] & { stellarAddress: string } }
+
+function net(ctx: Ctx): StellarDeployment {
+  const n = stellarNet(ctx)
+  if (!n) throw unavailable('Stellar is not enabled on this deployment.', 'not_configured')
+  return n
+}
+
+const keyB64 = (k: string) => Buffer.from(uncompressed(decodeB64(k))).toString('base64')
+
+export async function event(ctx: Ctx, e: { address: string; kind: string; title: string; detail?: unknown; txHash?: string | null; status?: 'pending' | 'confirmed' | 'failed'; ipHash?: string }) {
+  await ctx.db.query('insert into stellar_events (address, kind, title, detail, tx_hash, status, ip_hash) values ($1,$2,$3,$4,$5,$6,$7)', [
+    e.address,
+    e.kind,
+    e.title,
+    e.detail === undefined ? null : JSON.stringify(e.detail),
+    e.txHash ?? null,
+    e.status ?? 'confirmed',
+    e.ipHash ?? null,
+  ])
+}
+
+/** Contract errors by code, in words. */
+const CONTRACT_ERRORS: Record<number, string> = {
+  1: 'That key is not a signer on this account.',
+  8: 'The app session has expired.',
+  9: 'The app session was voided by a recovery.',
+  10: 'App sessions can only send their one token.',
+  11: 'Over the app session\'s spending limit.',
+  12: 'The app session may only pay its one recipient.',
+  13: 'Over the per-transfer limit.',
+  14: 'Over the daily limit.',
+  17: 'You cannot remove your last passkey.',
+  18: 'An account can have at most 5 passkeys.',
+  19: 'That passkey is already on the account.',
+  27: 'Approvals are refused for tokens with a limit.',
+  28: 'The account is locked.',
+  29: 'The recipient is not on your allowlist.',
+  30: 'The allowlist is full (50 addresses).',
+  31: 'Unlimited approvals are refused.',
+  32: 'That batch is not allowed.',
+}
+export function explainChainError(msg: string) {
+  const m = /Error\(Contract, #(\d+)\)/.exec(msg)
+  if (m && CONTRACT_ERRORS[Number(m[1])]) return CONTRACT_ERRORS[Number(m[1])]
+  if (/Auth, InvalidAction/.test(msg)) return 'The account refused this: it breaks one of its rules (limit, allowlist or lock), or the signature did not match.'
+  if (/Account not found|#13|trustline/i.test(msg)) return 'The recipient cannot receive this asset (no account or no trustline).'
+  if (/#10\b|balance/i.test(msg)) return 'Not enough balance.'
+  return 'The network refused this transaction.'
+}
+
+async function accountExists(n: StellarDeployment, a: string): Promise<boolean> {
+  const s = server(n)
+  try {
+    if (a.startsWith('G')) {
+      await s.getAccount(a)
+      return true
+    }
+    await s.getContractInstance(a)
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function knownRecipients(ctx: Ctx, address: string) {
+  const { rows } = await ctx.db.query<{ to: string }>(
+    `select distinct jsonb_array_elements_text(detail->'counterparties') as to from stellar_events where address = $1 and kind = 'transfer' and status = 'confirmed'`,
+    [address],
+  )
+  return new Set(rows.map((r) => r.to))
+}
+
+export function stellarRoutes(ctx: Ctx) {
+  const r = new Hono<SEnv>()
+
+  const ipLimit = (name: string, max: number, windowSec: number) => async (c: { get: (k: 'ipHash') => string }, next: () => Promise<void>) => {
+    await rateLimit(ctx.redis, `st:${name}:${c.get('ipHash')}`, max, windowSec)
+    await next()
+  }
+
+  const requireStellar: MiddlewareHandler<SEnv> = async (c, next) => {
+    const m = /^Bearer (\S+)$/.exec(c.req.header('authorization') ?? '')
+    if (!m) throw unauthorized('Sign in with your passkey first.')
+    const address = await ctx.redis.get(`st:tok:${createHash('sha256').update(m[1]).digest('hex')}`)
+    if (!address) throw unauthorized()
+    const p = c.req.param('address')
+    if (p && p !== address) throw new ApiError(403, 'forbidden', 'This sign-in is for another account.')
+    c.set('stellarAddress', address)
+    await next()
+  }
+
+  r.get('/config', (c) => {
+    const n = stellarNet(ctx)
+    if (!n) return c.json({ enabled: false })
+    return c.json({
+      enabled: true,
+      network: n.name,
+      factory: n.factoryId,
+      paymaster: n.paymaster.publicKey(),
+      rpId: ctx.cfg.WEBAUTHN_RP_ID,
+      tokens: Object.values(tokens(n)),
+      usdcIssuer: n.usdcIssuer,
+      explorer: n.name === 'mainnet' ? 'https://stellar.expert/explorer/public' : 'https://stellar.expert/explorer/testnet',
+    })
+  })
+
+  r.get('/health', async (c) => c.json({ network: net(ctx).name, ...(await health(net(ctx))) }))
+
+  /* ------------------------------------------------------------ accounts */
+
+  r.post('/accounts', ipLimit('create', ctx.cfg.STELLAR_CREATE_PER_IP_PER_DAY, 86_400), async (c) => {
+    const n = net(ctx)
+    const i = await body(c, z.object({ publicKey: pubKeyField, credentialId: z.string().min(1).max(1024), label: z.string().min(1).max(60).default('First device') }))
+    const key = uncompressed(decodeB64(i.publicKey))
+    let created
+    try {
+      created = await createAccount(n, key, ctx.cfg.WEBAUTHN_RP_ID)
+    } catch (e) {
+      ctx.log.warn({ err: (e as Error).message }, 'stellar create failed')
+      throw unavailable('Could not create the account on Stellar right now. Try again in a minute.')
+    }
+    await ctx.db.query('insert into stellar_accounts (address, network, public_key, credential_id) values ($1,$2,$3,$4) on conflict (address) do nothing', [created.address, n.name, Buffer.from(key), i.credentialId])
+    await ctx.db.query('insert into stellar_devices (address, public_key, credential_id, label) values ($1,$2,$3,$4) on conflict do nothing', [created.address, Buffer.from(key), i.credentialId, i.label])
+    await event(ctx, { address: created.address, kind: 'account', title: 'Account created', detail: { device: i.label }, txHash: created.hash, ipHash: c.get('ipHash') })
+    return c.json({ address: created.address, tx: created.hash, explorer: explorerTx(n, created.hash) }, 201)
+  })
+
+  /** The account for a passkey on this deployment, deployed or not (sign-in on a new device). */
+  r.get('/accounts/lookup', ipLimit('lookup', 60, 60), async (c) => {
+    const n = net(ctx)
+    const q = query(c, z.object({ publicKey: pubKeyField }))
+    const address = await accountAddress(n, uncompressed(decodeB64(q.publicKey)), ctx.cfg.WEBAUTHN_RP_ID)
+    return c.json({ address, exists: await accountExists(n, address) })
+  })
+
+  r.get('/accounts/:address/state', ipLimit('state', 120, 60), async (c) => {
+    const n = net(ctx)
+    const address = stellarAddress.parse(c.req.param('address'))
+    const s = await readAccount(n, address)
+    const { rows } = await ctx.db.query('select public_key, label, credential_id, added_at, last_used_at, removed_at from stellar_devices where address = $1', [address])
+    const labels = new Map(rows.map((d) => [Buffer.from(d.public_key).toString('base64'), d]))
+    return c.json({
+      ...s,
+      limits: Object.fromEntries(Object.entries(s.limits).map(([k, v]) => [tokenOf(n, k).symbol, { contract: k, perTx: fromUnits(v.perTx), daily: fromUnits(v.daily), spentToday: fromUnits(v.spentToday) }])),
+      balances: Object.fromEntries(Object.entries(s.balances).map(([k, v]) => [k, fromUnits(v)])),
+      devices: s.passkeys.map((k) => {
+        const d = labels.get(k)
+        return { publicKey: k, label: d?.label ?? 'Unnamed passkey', credentialId: d?.credential_id ?? null, addedAt: d?.added_at ?? null, lastUsedAt: d?.last_used_at ?? null }
+      }),
+    })
+  })
+
+  /* ------------------------------------------------------------ sign-in */
+
+  r.post('/auth/challenge', ipLimit('challenge', 30, 60), async (c) => {
+    const i = await body(c, z.object({ address: stellarAddress }))
+    const challenge = randomBytes(32)
+    const id = randomToken(16)
+    await ctx.redis.set(`st:ch:${id}`, JSON.stringify({ address: i.address, challenge: b64url(challenge) }), 'EX', 300)
+    return c.json({ id, challenge: b64url(challenge) })
+  })
+
+  r.post('/auth/verify', ipLimit('verify', 30, 60), async (c) => {
+    const n = net(ctx)
+    const i = await body(c, z.object({ id: z.string().max(64), publicKey: pubKeyField, assertion: z.object({ credentialId: z.string().max(1024), authenticatorData: b64Field, clientDataJSON: b64Field, signature: b64Field }) }))
+    const raw = await ctx.redis.getdel(`st:ch:${i.id}`)
+    if (!raw) throw unauthorized('That sign-in request expired. Try again.')
+    const ch = JSON.parse(raw) as { address: string; challenge: string }
+    const key = uncompressed(decodeB64(i.publicKey))
+    const v = verifyAssertion(
+      { credentialId: i.assertion.credentialId, authenticatorData: decodeB64(i.assertion.authenticatorData), clientDataJSON: decodeB64(i.assertion.clientDataJSON), signature: decodeB64(i.assertion.signature) },
+      { publicKey: key, challenge: decodeB64(ch.challenge), origins: ctx.cfg.webauthnOrigins, rpId: ctx.cfg.WEBAUTHN_RP_ID, storedSignCount: 0 },
+    )
+    if (!v.ok) {
+      await event(ctx, { address: ch.address, kind: 'sign_in', title: 'Sign-in refused', detail: { reason: v.reason }, status: 'failed', ipHash: c.get('ipHash') })
+      throw unauthorized('The passkey signature did not verify.')
+    }
+    const s = await readAccount(n, ch.address)
+    if (!s.passkeys.includes(Buffer.from(key).toString('base64'))) throw unauthorized('That passkey is not on this account.')
+    const token = randomToken(32)
+    await ctx.redis.set(`st:tok:${createHash('sha256').update(token).digest('hex')}`, ch.address, 'EX', TOKEN_TTL)
+    await ctx.db.query('update stellar_devices set last_used_at = now() where address = $1 and public_key = $2', [ch.address, Buffer.from(key)])
+    await event(ctx, { address: ch.address, kind: 'sign_in', title: 'Signed in', detail: { device: i.assertion.credentialId.slice(0, 12) }, ipHash: c.get('ipHash') })
+    return c.json({ token, address: ch.address, expiresIn: TOKEN_TTL })
+  })
+
+  /* ------------------------------------------------------------ prepare and submit */
+
+  r.post('/prepare', ipLimit('prepare', 60, 60), async (c) => {
+    const n = net(ctx)
+    const i = await body(c, z.object({ account: stellarAddress, action: stellarAction, requestId: z.string().max(40).optional() }))
+    const a = i.action
+    if (i.requestId) await checkRequest(ctx, i.requestId, a)
+    const [state, known, exists] = await Promise.all([
+      readAccount(n, i.account),
+      knownRecipients(ctx, i.account),
+      Promise.all(counterparties(a).map(async (x) => [x, await accountExists(n, x)] as const)).then(Object.fromEntries),
+    ])
+    const risks = [...(await tierRisks(ctx, n, i.account, a)), ...assess({ n, account: i.account, state, action: a, knownRecipients: known, exists })]
+    const what = describe(n, a)
+    const preview = { ...what, network: n.name, effects: effects(n, a), risks, feePaidBy: 'Klyro' as const }
+    if (risks.some((x) => x.level === 'block')) return c.json({ id: null, payload: null, preview, blocked: true })
+
+    const b = build(n, i.account, a)
+    let p
+    try {
+      p = await prepare(n, i.account, b.contract, b.fn, b.args)
+    } catch (e) {
+      const msg = (e as Error).message
+      preview.risks.push({ level: 'block', code: 'simulation', title: 'The network would refuse this', explain: explainChainError(msg) })
+      return c.json({ id: null, payload: null, preview, blocked: true, simulation: msg.slice(0, 300) })
+    }
+    const id = randomToken(16)
+    await ctx.redis.set(`st:prep:${id}`, JSON.stringify({ account: i.account, action: a, func: p.func, entry: p.entry, validUntil: p.validUntil, payload: b64url(p.payload), requestId: i.requestId ?? null }), 'EX', PREP_TTL)
+    return c.json({ id, payload: b64url(p.payload), validUntil: p.validUntil, preview, blocked: false })
+  })
+
+  r.post('/submit', ipLimit('submit', 30, 60), async (c) => {
+    const n = net(ctx)
+    const i = await body(c, z.object({ id: z.string().max(64), publicKey: pubKeyField, assertion: z.object({ credentialId: z.string().max(1024), authenticatorData: b64Field, clientDataJSON: b64Field, signature: b64Field }) }))
+    const raw = await ctx.redis.getdel(`st:prep:${i.id}`)
+    if (!raw) throw bad('This request expired. Review it again.', 'expired')
+    const prep = JSON.parse(raw) as { account: string; action: StellarAction; func: string; entry: string; validUntil: number; payload: string; requestId: string | null }
+    const key = uncompressed(decodeB64(i.publicKey))
+    const sig = { credentialId: i.assertion.credentialId, authenticatorData: decodeB64(i.assertion.authenticatorData), clientDataJSON: decodeB64(i.assertion.clientDataJSON), signature: decodeB64(i.assertion.signature) }
+    // The contract does not see the origin; check it here so a phishing site's signature is refused before it is sent.
+    const v = verifyAssertion(sig, { publicKey: key, challenge: decodeB64(prep.payload), origins: ctx.cfg.webauthnOrigins, rpId: ctx.cfg.WEBAUTHN_RP_ID, storedSignCount: 0, onchainShape: true })
+    if (!v.ok) throw unauthorized(`The passkey signature was refused: ${v.reason}.`)
+    const compact = normalizeSignature(sig.signature)
+    if (!compact) throw bad('Bad signature encoding.')
+
+    const what = describe(n, prep.action)
+    const detail = { action: prep.action, effects: effects(n, prep.action), counterparties: counterparties(prep.action) }
+    if (prep.requestId) await ctx.db.query(`update payment_requests set status = 'pending' where id = $1 and status = 'open'`, [prep.requestId])
+    let sent
+    try {
+      sent = await submit(n, prep, passkeySignature(key, sig.authenticatorData, sig.clientDataJSON, compact), ctx.cfg.STELLAR_MAX_FEE_STROOPS)
+    } catch (e) {
+      const msg = (e as Error).message
+      await event(ctx, { address: prep.account, kind: what.kind, title: `${what.title} (refused)`, detail: { ...detail, error: explainChainError(msg) }, status: 'failed', ipHash: c.get('ipHash') })
+      if (prep.requestId) await ctx.db.query(`update payment_requests set status = 'open' where id = $1 and status = 'pending'`, [prep.requestId])
+      throw new ApiError(422, 'refused', explainChainError(msg), { simulation: msg.slice(0, 300) })
+    }
+    await ctx.db.query('update stellar_devices set last_used_at = now() where address = $1 and public_key = $2', [prep.account, Buffer.from(key)])
+    await afterSuccess(ctx, n, prep.account, prep.action, key)
+    await event(ctx, { address: prep.account, kind: what.kind, title: what.title, detail: { ...detail, feeStroops: sent.feeCharged, ledger: sent.ledger }, txHash: sent.hash, ipHash: c.get('ipHash') })
+    if (prep.requestId) await markPaid(ctx, n, prep.requestId, prep.account, sent.hash)
+    return c.json({ hash: sent.hash, ledger: sent.ledger, feeStroops: sent.feeCharged, explorer: explorerTx(n, sent.hash), receipt: `/v1/stellar/receipts/${sent.hash}` })
+  })
+
+  /* ------------------------------------------------------------ timeline, activity, devices */
+
+  r.get('/accounts/:address/timeline', requireStellar, async (c) => {
+    const q = query(c, z.object({ cursor: z.string().regex(/^\d{1,18}$/).optional(), limit: z.coerce.number().int().min(1).max(200).default(50), kind: z.string().max(20).optional() }))
+    const { rows } = await ctx.db.query(
+      `select id, kind, title, detail, tx_hash, status, at from stellar_events where address = $1 and ($2::bigint is null or id < $2) and ($3::text is null or kind = $3) order by id desc limit $4`,
+      [c.get('stellarAddress'), q.cursor ?? null, q.kind ?? null, q.limit],
+    )
+    return c.json({
+      items: rows.map((e) => ({ id: String(e.id), kind: e.kind, title: e.title, detail: e.detail, tx: e.tx_hash, status: e.status, at: e.at.toISOString(), explorer: e.tx_hash ? explorerTx(net(ctx), e.tx_hash) : null })),
+      nextCursor: rows.length === q.limit ? String(rows[rows.length - 1].id) : null,
+    })
+  })
+
+  /** Payments received in the RPC's retention window (about 7 days), from token transfer events. */
+  r.get('/accounts/:address/incoming', ipLimit('incoming', 30, 60), async (c) => {
+    const n = net(ctx)
+    const address = stellarAddress.parse(c.req.param('address'))
+    const s = server(n)
+    const latest = (await s.getLatestLedger()).sequence
+    const start = Math.max(latest - 120_000, 1)
+    const to = new Address(address).toScVal().toXDR('base64')
+    const transfer = xdr.ScVal.scvSymbol('transfer').toXDR('base64')
+    const items: { token: string; asset: string; from: string; amount: string; ledger: number; at: string; tx: string }[] = []
+    try {
+      const ev = await s.getEvents({ startLedger: start, filters: [{ type: 'contract', contractIds: [n.xlmSac, n.usdcSac], topics: [[transfer, '*', to, '*']] }], limit: 100 })
+      for (const e of ev.events) {
+        const from = scValToNative(e.topic[1]) as string
+        const v = scValToNative(e.value) as bigint | { amount: bigint }
+        const amt = typeof v === 'bigint' ? v : v.amount
+        items.push({ token: e.contractId?.toString() ?? '', asset: tokenOf(n, e.contractId?.toString() ?? '').symbol, from, amount: fromUnits(amt), ledger: e.ledger, at: e.ledgerClosedAt, tx: e.txHash })
+      }
+    } catch (e) {
+      ctx.log.warn({ err: (e as Error).message }, 'incoming events failed')
+    }
+    return c.json({ items: items.reverse() })
+  })
+
+  /** A session key's live state, read from the contract. */
+  r.get('/accounts/:address/sessions/:key', ipLimit('session', 60, 60), async (c) => {
+    const n = net(ctx)
+    const k = c.req.param('key')
+    if (!StrKey.isValidEd25519PublicKey(k)) throw bad('Bad session key.')
+    const s = await readSession(n, stellarAddress.parse(c.req.param('address')), StrKey.decodeEd25519PublicKey(k))
+    if (!s) throw notFound('No such session on this account.')
+    return c.json({ ...s, limit: fromUnits(s.limit), spent: fromUnits(s.spent), asset: tokenOf(n, s.token).symbol })
+  })
+
+  /* ------------------------------------------------------------ payment requests, receipts */
+
+  r.post('/pay/requests', ipLimit('payreq', 30, 3600), async (c) => {
+    const n = net(ctx)
+    const i = await body(c, z.object({ to: stellarAddress, asset: z.enum(['XLM', 'USDC']), amount: amountField.optional(), memo: z.string().max(80).optional(), webhookUrl: z.string().url().max(500).optional(), expiresInSecs: z.number().int().min(300).max(90 * 86_400).default(7 * 86_400) }))
+    if (i.webhookUrl && !safeWebhookUrl(ctx, i.webhookUrl)) throw bad('Webhook URLs must be https and not point at a private address.')
+    const id = randomToken(9)
+    const secret = i.webhookUrl ? `whsec_${randomToken(24)}` : null
+    await ctx.db.query(
+      `insert into payment_requests (id, network, to_address, asset, amount, memo, webhook_url, webhook_secret, expires_at) values ($1,$2,$3,$4,$5,$6,$7,$8, now() + make_interval(secs => $9))`,
+      [id, n.name, i.to, i.asset, i.amount ?? null, i.memo ?? null, i.webhookUrl ?? null, secret, i.expiresInSecs],
+    )
+    return c.json({ id, url: `${ctx.cfg.APP_URL}/pay/${id}`, webhookSecret: secret ?? undefined }, 201)
+  })
+
+  r.get('/pay/requests/:id', ipLimit('payreq-get', 120, 60), async (c) => {
+    await ctx.db.query(`update payment_requests set status = 'expired' where id = $1 and status = 'open' and expires_at < now()`, [c.req.param('id')])
+    const { rows } = await ctx.db.query('select * from payment_requests where id = $1', [c.req.param('id')])
+    const p = rows[0]
+    if (!p) throw notFound('No such payment request.')
+    return c.json({ id: p.id, network: p.network, to: p.to_address, asset: p.asset, amount: p.amount, memo: p.memo, status: p.status, paidTx: p.paid_tx, paidBy: p.paid_by, createdAt: p.created_at, expiresAt: p.expires_at, paidAt: p.paid_at })
+  })
+
+  r.get('/pay/requests', ipLimit('payreq-list', 60, 60), async (c) => {
+    const q = query(c, z.object({ to: stellarAddress }))
+    const { rows } = await ctx.db.query('select id, asset, amount, memo, status, paid_tx, created_at, paid_at, expires_at from payment_requests where to_address = $1 order by created_at desc limit 50', [q.to])
+    return c.json({ items: rows.map((p) => ({ id: p.id, asset: p.asset, amount: p.amount, memo: p.memo, status: p.status === 'open' && p.expires_at < new Date() ? 'expired' : p.status, paidTx: p.paid_tx, createdAt: p.created_at, paidAt: p.paid_at })) })
+  })
+
+  /** Shareable proof of a payment Klyro relayed. Public by transaction hash. */
+  r.get('/receipts/:hash', ipLimit('receipt', 120, 60), async (c) => {
+    const n = net(ctx)
+    const h = c.req.param('hash')
+    if (!/^[0-9a-f]{64}$/.test(h)) throw bad('Bad transaction hash.')
+    const { rows } = await ctx.db.query(`select address, kind, title, detail, status, at from stellar_events where tx_hash = $1 and kind = 'transfer' order by id limit 1`, [h])
+    const e = rows[0]
+    if (!e) throw notFound('No Klyro payment with that hash.')
+    let onchain: string = 'unknown'
+    try {
+      const t = await server(n).getTransaction(h)
+      onchain = t.status === rpc.Api.GetTransactionStatus.SUCCESS ? 'confirmed' : t.status === rpc.Api.GetTransactionStatus.FAILED ? 'failed' : 'confirmed'
+    } catch {
+      /* rpc retention passed; the stored status stands */
+    }
+    return c.json({ hash: h, network: n.name, from: e.address, title: e.title, payments: e.detail?.effects ?? [], status: onchain === 'unknown' ? e.status : onchain, at: e.at.toISOString(), feePaidBy: 'Klyro', explorer: explorerTx(n, h) })
+  })
+
+  /* ------------------------------------------------------------ recurring payments */
+
+  r.get('/accounts/:address/recurring', requireStellar, async (c) => {
+    const { rows } = await ctx.db.query('select id, to_address, asset, amount, every_secs, next_at, ends_at, session_public, label, active, runs, last_tx, last_error, created_at from stellar_recurring where address = $1 order by created_at desc', [c.get('stellarAddress')])
+    return c.json({ items: rows.map((x) => ({ id: x.id, to: x.to_address, asset: x.asset, amount: x.amount, everySecs: x.every_secs, nextAt: x.next_at, endsAt: x.ends_at, sessionKey: x.session_public, label: x.label, active: x.active, runs: x.runs, lastTx: x.last_tx, lastError: x.last_error, createdAt: x.created_at })) })
+  })
+
+  /**
+   * Schedules payments made with a session key the passkey already created on-chain, fixed to
+   * this recipient. The key can only pay that recipient, up to its limit, until it expires:
+   * the server holding it cannot do anything else with the account.
+   */
+  r.post('/accounts/:address/recurring', requireStellar, async (c) => {
+    const n = net(ctx)
+    const address = c.get('stellarAddress')
+    const i = await body(c, z.object({ to: stellarAddress, asset: z.enum(['XLM', 'USDC']), amount: amountField, everySecs: z.number().int().min(60).max(31 * 86_400), firstAt: z.number().int().positive().optional(), label: z.string().max(60).optional(), sessionSecret: z.string().regex(/^S[A-Z2-7]{55}$/) }))
+    const kp = Keypair.fromSecret(i.sessionSecret)
+    const s = await readSession(n, address, kp.rawPublicKey())
+    if (!s) throw bad('Create the session key on your account first.')
+    if (s.recipient !== i.to) throw bad('The session key must be fixed to this recipient.')
+    if (s.token !== tokenOf(n, i.asset).contract) throw bad('The session key is for another token.')
+    if (BigInt(s.limit) - BigInt(s.spent) < toUnits(i.amount)) throw bad('The session limit is below one payment.')
+    const id = randomToken(9)
+    const firstAt = new Date((i.firstAt ?? Math.floor(Date.now() / 1000) + 60) * 1000)
+    await ctx.db.query(
+      'insert into stellar_recurring (id, address, to_address, asset, amount, every_secs, next_at, ends_at, session_public, session_secret_enc, label) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
+      [id, address, i.to, i.asset, i.amount, i.everySecs, firstAt, new Date(s.expiresAt * 1000), kp.publicKey(), encryptSecret(ctx, i.sessionSecret), i.label ?? null],
+    )
+    await event(ctx, { address, kind: 'session', title: `Recurring payment scheduled: ${i.amount} ${i.asset}`, detail: { to: i.to, everySecs: i.everySecs, sessionKey: kp.publicKey() }, ipHash: c.get('ipHash') })
+    return c.json({ id, nextAt: firstAt.toISOString(), endsAt: new Date(s.expiresAt * 1000).toISOString() }, 201)
+  })
+
+  r.delete('/accounts/:address/recurring/:id', requireStellar, async (c) => {
+    const { rowCount } = await ctx.db.query(`update stellar_recurring set active = false, session_secret_enc = '' where id = $1 and address = $2`, [c.req.param('id'), c.get('stellarAddress')])
+    if (!rowCount) throw notFound()
+    await event(ctx, { address: c.get('stellarAddress'), kind: 'session', title: 'Recurring payment stopped', detail: { id: c.req.param('id') }, ipHash: c.get('ipHash') })
+    return c.json({ ok: true })
+  })
+
+  r.route(
+    '/',
+    kycRoutes(ctx, requireStellar as MiddlewareHandler, (address, title, detail, status) => event(ctx, { address, kind: 'kyc', title, detail, status })),
+  )
+  return r
+}
+
+/** Bookkeeping after a confirmed action: device labels. */
+async function afterSuccess(ctx: Ctx, _n: StellarDeployment, address: string, a: StellarAction, _signer: Uint8Array) {
+  if (a.type === 'add_passkey')
+    await ctx.db.query(
+      'insert into stellar_devices (address, public_key, credential_id, label) values ($1,$2,$3,$4) on conflict (address, public_key) do update set label = excluded.label, removed_at = null',
+      [address, Buffer.from(uncompressed(decodeB64(a.publicKey))), a.credentialId ?? null, a.label],
+    )
+  if (a.type === 'remove_passkey') await ctx.db.query('update stellar_devices set removed_at = now() where address = $1 and public_key = $2', [address, Buffer.from(uncompressed(decodeB64(a.publicKey)))])
+}
+
+async function checkRequest(ctx: Ctx, id: string, a: StellarAction) {
+  const { rows } = await ctx.db.query('select * from payment_requests where id = $1', [id])
+  const p = rows[0]
+  if (!p) throw notFound('No such payment request.')
+  if (p.status !== 'open' || (p.expires_at && p.expires_at < new Date())) throw bad(`This request is ${p.status === 'open' ? 'expired' : p.status}.`, 'request_closed')
+  if (a.type !== 'transfer' || a.to !== p.to_address || a.asset !== p.asset || (p.amount && toUnits(a.amount) !== toUnits(p.amount))) throw bad('The payment does not match the request.', 'request_mismatch')
+}
+
+async function markPaid(ctx: Ctx, n: StellarDeployment, id: string, payer: string, hash: string) {
+  const { rows } = await ctx.db.query(`update payment_requests set status = 'paid', paid_tx = $2, paid_by = $3, paid_at = now() where id = $1 returning *`, [id, hash, payer])
+  const p = rows[0]
+  if (p?.webhook_url) await enqueueWebhook(ctx, p.webhook_url, p.webhook_secret, 'payment.confirmed', { requestId: p.id, network: n.name, to: p.to_address, from: payer, asset: p.asset, amount: p.amount, memo: p.memo, tx: hash, paidAt: p.paid_at })
+  await event(ctx, { address: p.to_address, kind: 'request', title: `Payment request paid: ${p.amount ?? ''} ${p.asset}`.replace('  ', ' '), detail: { requestId: id, from: payer }, txHash: hash })
+}
+
+export { keyB64 }

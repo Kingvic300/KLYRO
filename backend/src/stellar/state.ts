@@ -1,0 +1,133 @@
+/**
+ * Reads a Klyro account's whole state in one ledger read: the contract instance holds every
+ * setting (passkeys, limits, spent today, allowlist, lock, recovery). Balances come from the
+ * token contracts by simulation.
+ */
+import { Address, Contract, TransactionBuilder, rpc, scValToNative, xdr } from '@stellar/stellar-sdk'
+import { server } from './core'
+import { tokens, type StellarDeployment } from './net'
+
+export interface AccountState {
+  address: string
+  exists: boolean
+  passkeys: string[] // base64 of the 65-byte uncompressed keys
+  limits: Record<string, { perTx: string; daily: string; spentToday: string }>
+  allowlistOn: boolean
+  allowlist: string[]
+  lock: { by: string; at: number; byGuardian: boolean } | null
+  recoveryConfig: { guardians: string[]; threshold: number; timelockSecs: number } | null
+  recovery: { newKey: string; approvals: string[]; executableAt: number } | null
+  sessionEpoch: number
+  balances: Record<string, string>
+}
+
+const b64 = (b: Uint8Array | Buffer) => Buffer.from(b).toString('base64')
+const DAY = 86_400
+
+export async function readAccount(n: StellarDeployment, address: string): Promise<AccountState> {
+  const s = server(n)
+  const [instance, balances] = await Promise.all([s.getContractInstance(address).catch(() => null), balancesOf(n, address)])
+  const out: AccountState = { address, exists: false, passkeys: [], limits: {}, allowlistOn: false, allowlist: [], lock: null, recoveryConfig: null, recovery: null, sessionEpoch: 0, balances }
+  if (!instance) return out
+  out.exists = true
+  const storage = instance.storage ?? []
+  // "Today" is the UTC day; the ledger timestamp tracks wall-clock time within seconds.
+  const today = Math.floor(Date.now() / 1000 / DAY)
+  const spent: Record<string, [number, bigint]> = {}
+  for (const e of storage) {
+    const k = scValToNative(e.key) as unknown[]
+    const v = e.val
+    const tag = k[0] as string
+    switch (tag) {
+      case 'Passkeys':
+        out.passkeys = (scValToNative(v) as Buffer[]).map(b64)
+        break
+      case 'Limit': {
+        const l = scValToNative(v) as { per_tx: bigint; daily: bigint }
+        out.limits[k[1] as string] = { perTx: l.per_tx.toString(), daily: l.daily.toString(), spentToday: '0' }
+        break
+      }
+      case 'Spent': {
+        const [d, amt] = scValToNative(v) as [bigint, bigint]
+        spent[k[1] as string] = [Number(d), amt]
+        break
+      }
+      case 'AllowlistOn':
+        out.allowlistOn = true
+        break
+      case 'Allowlist':
+        out.allowlist = scValToNative(v) as string[]
+        break
+      case 'Lock': {
+        const l = scValToNative(v) as { by: string; at: bigint }
+        out.lock = { by: l.by, at: Number(l.at), byGuardian: l.by !== address }
+        break
+      }
+      case 'RecoveryConfig': {
+        const r = scValToNative(v) as { guardians: string[]; threshold: number; timelock_secs: bigint }
+        out.recoveryConfig = { guardians: r.guardians, threshold: Number(r.threshold), timelockSecs: Number(r.timelock_secs) }
+        break
+      }
+      case 'Recovery': {
+        const r = scValToNative(v) as { new_key: Buffer; approvals: string[]; executable_at: bigint }
+        out.recovery = { newKey: b64(r.new_key), approvals: r.approvals, executableAt: Number(r.executable_at) }
+        break
+      }
+      case 'SessionEpoch':
+        out.sessionEpoch = Number(scValToNative(v))
+        break
+    }
+  }
+  for (const [token, l] of Object.entries(out.limits)) {
+    const sp = spent[token]
+    if (sp && sp[0] === today) l.spentToday = sp[1].toString()
+  }
+  return out
+}
+
+/** Read-only call of a contract function by simulation. */
+export async function view(n: StellarDeployment, contract: string, fn: string, args: xdr.ScVal[] = []) {
+  const s = server(n)
+  const source = await s.getAccount(n.paymaster.publicKey())
+  const tx = new TransactionBuilder(source, { fee: '100', networkPassphrase: n.passphrase }).addOperation(new Contract(contract).call(fn, ...args)).setTimeout(60).build()
+  const sim = await s.simulateTransaction(tx)
+  if (rpc.Api.isSimulationError(sim) || !sim.result) throw new Error(`${fn} failed: ${rpc.Api.isSimulationError(sim) ? sim.error : 'no result'}`)
+  return scValToNative(sim.result.retval)
+}
+
+export async function balancesOf(n: StellarDeployment, holder: string): Promise<Record<string, string>> {
+  const out: Record<string, string> = {}
+  await Promise.all(
+    Object.values(tokens(n)).map(async (t) => {
+      try {
+        out[t.symbol] = String(await view(n, t.contract, 'balance', [new Address(holder).toScVal()]))
+      } catch {
+        out[t.symbol] = '0' // no trustline / never funded
+      }
+    }),
+  )
+  return out
+}
+
+/** Session keys are persistent entries keyed by the Ed25519 public key. */
+export async function readSession(n: StellarDeployment, address: string, sessionKey: Uint8Array) {
+  try {
+    const v = (await view(n, address, 'session', [xdr.ScVal.scvBytes(Buffer.from(sessionKey))])) as null | { token: string; limit: bigint; spent: bigint; expires_at: bigint; recipient?: string | null; epoch: number }
+    if (!v) return null
+    return { token: v.token, limit: v.limit.toString(), spent: v.spent.toString(), expiresAt: Number(v.expires_at), recipient: v.recipient ?? null, epoch: Number(v.epoch) }
+  } catch {
+    return null
+  }
+}
+
+/** Latest ledger and how fresh it is, for the network health indicator. */
+export async function health(n: StellarDeployment) {
+  const t = Date.now()
+  try {
+    const s = server(n)
+    const [h, l] = await Promise.all([s.getHealth(), s.getLatestLedger()])
+    return { ok: h.status === 'healthy', latencyMs: Date.now() - t, ledger: l.sequence, status: h.status }
+  } catch (e) {
+    return { ok: false, latencyMs: Date.now() - t, ledger: null, status: (e as Error).message.slice(0, 120) }
+  }
+}

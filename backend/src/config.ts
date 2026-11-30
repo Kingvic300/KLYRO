@@ -83,6 +83,35 @@ const Env = z.object({
   NAME_RPC_URL: z.string().url().default('https://api.mainnet-beta.solana.com'),
   JUPITER_PRICE_URL: z.string().url().default('https://lite-api.jup.ag/price/v3'),
 
+  /** Stellar (Soroban). Off unless STELLAR_FACTORY_ID and a paymaster secret are set. */
+  STELLAR_NETWORK: z.enum(['testnet', 'mainnet']).default('testnet'),
+  STELLAR_RPC_URL: z.string().url().optional(),
+  STELLAR_FACTORY_ID: z.string().regex(/^C[A-Z2-7]{55}$/).optional(),
+  /** The paymaster's secret seed (S...). Pays every fee and the rent of new accounts. */
+  STELLAR_PAYMASTER_SECRET: z.string().regex(/^S[A-Z2-7]{55}$/).optional(),
+  /** Issuer of the USDC classic asset (defaults to Circle's on testnet and mainnet). */
+  STELLAR_USDC_ISSUER: z.string().regex(/^G[A-Z2-7]{55}$/).optional(),
+  /** Encrypts the session keys held for recurring payments (AES-256-GCM, any 32+ char secret). */
+  STELLAR_KEY_SECRET: z.string().min(32).default('dev-only-stellar-key-secret-change-me-please'),
+  /** Comma-separated addresses refused as recipients or spenders (known drainers). */
+  STELLAR_DENYLIST: csv.default([]),
+  /** Max fee in stroops the paymaster pays for one transaction. */
+  STELLAR_MAX_FEE_STROOPS: int.default(10_000_000),
+  /** Sponsored Stellar account creations allowed per IP per day. */
+  STELLAR_CREATE_PER_IP_PER_DAY: int.default(5),
+  PRICE_API_URL: z.string().url().default('https://api.coingecko.com/api/v3'),
+  /** Identity checks for KYC tiers: dojah = Dojah's NIN/BVN lookups; mock = development only (test numbers); none = off. */
+  KYC_PROVIDER: z.enum(['dojah', 'mock', 'none']).default('mock'),
+  DOJAH_APP_ID: z.string().optional(),
+  DOJAH_SECRET_KEY: z.string().optional(),
+  DOJAH_BASE_URL: z.string().url().default('https://api.dojah.io'),
+  /** Keys the hashes of NIN and BVN numbers (the numbers themselves are never stored). */
+  KYC_HASH_SECRET: z.string().min(16).default('dev-only-kyc-hash-secret-change-me'),
+  /** Bearer token for admin routes (Tier 3 review). Unset = admin routes off. */
+  ADMIN_TOKEN: z.string().min(24).optional(),
+  /** Naira per US dollar, for showing tier limits in naira. */
+  NGN_PER_USD: z.coerce.number().positive().default(1550),
+
   GROQ_API_KEY: z.string().optional(),
   GROQ_MODEL: z.string().default('llama-3.3-70b-versatile'),
   GROQ_MODELS: z.string().optional(),
@@ -137,8 +166,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     if (e.EMAIL_PROVIDER === 'console') throw new Error('Refusing to start: EMAIL_PROVIDER=console is development-only')
     if (e.IP_HASH_SECRET.startsWith('dev-only')) throw new Error('Set IP_HASH_SECRET in production')
     if (e.OTP_PEPPER.startsWith('dev-only')) throw new Error('Set OTP_PEPPER in production')
+    if (e.STELLAR_PAYMASTER_SECRET && e.STELLAR_KEY_SECRET.startsWith('dev-only')) throw new Error('Set STELLAR_KEY_SECRET in production')
+    if (e.KYC_PROVIDER === 'mock') throw new Error('Refusing to start: KYC_PROVIDER=mock is development-only (use dojah or none)')
+    if (e.KYC_PROVIDER !== 'none' && e.KYC_HASH_SECRET.startsWith('dev-only')) throw new Error('Set KYC_HASH_SECRET in production')
   }
   if (e.PAYMASTER_SIGNER === 'aws-kms' && Object.values(networks).some((n) => n && !n.paymasterKmsKeyId)) throw new Error('PAYMASTER_SIGNER=aws-kms needs <NETWORK>_PAYMASTER_KMS_KEY_ID for every enabled network')
+  if (e.KYC_PROVIDER === 'dojah' && (!e.DOJAH_APP_ID || !e.DOJAH_SECRET_KEY)) throw new Error('KYC_PROVIDER=dojah needs DOJAH_APP_ID and DOJAH_SECRET_KEY')
   if (e.EMAIL_PROVIDER === 'resend' && !e.EMAIL_API_KEY) throw new Error('EMAIL_PROVIDER=resend needs EMAIL_API_KEY')
   // A serverless filesystem is read-only and per-instance: file-based guardian keys would be lost.
   if (e.SERVERLESS && e.GUARDIAN_SIGNER === 'local') throw new Error('GUARDIAN_SIGNER=local stores keys on disk, which serverless hosts lose. Use GUARDIAN_SIGNER=aws-kms or none.')

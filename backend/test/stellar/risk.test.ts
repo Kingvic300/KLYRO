@@ -1,0 +1,105 @@
+import { describe, expect, it } from 'vitest'
+import { Keypair, Networks, StrKey } from '@stellar/stellar-sdk'
+import { build, describe as explain, effects, fromUnits, stellarAction, toUnits } from '../../src/stellar/actions'
+import { assess } from '../../src/stellar/risk'
+import { nativeSac } from '../../src/stellar/core'
+import type { StellarDeployment } from '../../src/stellar/net'
+import type { AccountState } from '../../src/stellar/state'
+
+const C = (seed: number) => StrKey.encodeContract(Buffer.alloc(32, seed))
+const n: StellarDeployment = {
+  name: 'testnet',
+  rpcUrl: 'http://unused',
+  passphrase: Networks.TESTNET,
+  factoryId: C(9),
+  paymaster: Keypair.random(),
+  xlmSac: nativeSac(Networks.TESTNET),
+  usdcSac: C(8),
+  usdcIssuer: Keypair.random().publicKey(),
+  denylist: new Set(),
+}
+const account = C(1)
+const friend = Keypair.random().publicKey()
+const state = (o: Partial<AccountState> = {}): AccountState => ({
+  address: account,
+  exists: true,
+  passkeys: ['a'],
+  limits: {},
+  allowlistOn: false,
+  allowlist: [],
+  lock: null,
+  recoveryConfig: null,
+  recovery: null,
+  sessionEpoch: 0,
+  balances: { XLM: String(toUnits('100')), USDC: String(toUnits('50')) },
+  ...o,
+})
+const run = (a: unknown, s = state(), known: string[] = [friend], exists: Record<string, boolean> = { [friend]: true }) =>
+  assess({ n, account, state: s, action: stellarAction.parse(a), knownRecipients: new Set(known), exists })
+const codes = (r: { code: string; level: string }[], level?: string) => r.filter((x) => !level || x.level === level).map((x) => x.code)
+
+describe('amounts', () => {
+  it('converts decimals to 7-place units exactly', () => {
+    expect(toUnits('1')).toBe(10_000_000n)
+    expect(toUnits('0.0000001')).toBe(1n)
+    expect(toUnits('25.5')).toBe(255_000_000n)
+    expect(fromUnits(255_000_000n)).toBe('25.5')
+    expect(fromUnits('-10000000')).toBe('-1')
+    expect(() => stellarAction.parse({ type: 'transfer', asset: 'XLM', to: friend, amount: '0.00000001' })).toThrow()
+    expect(() => stellarAction.parse({ type: 'transfer', asset: 'XLM', to: friend, amount: '0' })).toThrow()
+  })
+})
+
+describe('explaining actions', () => {
+  it('says exactly what a transfer does and what leaves the account', () => {
+    const a = stellarAction.parse({ type: 'transfer', asset: 'USDC', to: friend, amount: '25' })
+    expect(explain(n, a).summary).toMatch(/sending 25 USDC to G\w{3}…\w{4} on Stellar testnet/)
+    expect(effects(n, a)).toEqual([{ asset: 'USDC', delta: '-25', counterparty: friend }])
+    const b = build(n, account, a)
+    expect([b.contract, b.fn]).toEqual([n.usdcSac, 'transfer'])
+  })
+  it('maps a batch to one execute call and totals it', () => {
+    const a = stellarAction.parse({ type: 'batch', transfers: [{ asset: 'XLM', to: friend, amount: '1' }, { asset: 'XLM', to: friend, amount: '2.5' }] })
+    expect(build(n, account, a)).toMatchObject({ contract: account, fn: 'execute' })
+    expect(explain(n, a).summary).toMatch(/2 payments totalling 3.5 XLM/)
+  })
+  it('explains approvals as spending rights', () => {
+    const a = stellarAction.parse({ type: 'approve', asset: 'USDC', spender: friend, amount: '10', expirationLedger: 100 })
+    expect(explain(n, a).summary).toMatch(/able to take up to 10 USDC/)
+  })
+})
+
+describe('risk checks', () => {
+  it('passes an ordinary payment to a known recipient with only context', () => {
+    expect(codes(run({ type: 'transfer', asset: 'XLM', to: friend, amount: '1' }), 'block')).toEqual([])
+  })
+  it('flags new recipients, large amounts and missing limits', () => {
+    const r = run({ type: 'transfer', asset: 'XLM', to: friend, amount: '60' }, state(), [])
+    expect(codes(r)).toEqual(expect.arrayContaining(['new_recipient', 'large', 'no_limit']))
+  })
+  it('blocks what the contract would refuse: lock, allowlist, limits, balance', () => {
+    expect(codes(run({ type: 'transfer', asset: 'XLM', to: friend, amount: '1' }, state({ lock: { by: account, at: 1, byGuardian: false } })), 'block')).toContain('locked')
+    expect(codes(run({ type: 'transfer', asset: 'XLM', to: friend, amount: '1' }, state({ allowlistOn: true })), 'block')).toContain('not_allowlisted')
+    const limits = { [n.xlmSac]: { perTx: String(toUnits('5')), daily: String(toUnits('8')), spentToday: String(toUnits('6')) } }
+    expect(codes(run({ type: 'transfer', asset: 'XLM', to: friend, amount: '6' }, state({ limits })), 'block')).toEqual(expect.arrayContaining(['per_tx_limit', 'daily_limit']))
+    expect(codes(run({ type: 'transfer', asset: 'USDC', to: friend, amount: '51' }), 'block')).toContain('balance')
+  })
+  it('blocks drainers, self-sends and payments to accounts that do not exist', () => {
+    const drainer = Keypair.random().publicKey()
+    n.denylist.add(drainer)
+    expect(codes(run({ type: 'transfer', asset: 'XLM', to: drainer, amount: '1' }, state(), [], { [drainer]: true }), 'block')).toContain('denylisted')
+    expect(codes(run({ type: 'transfer', asset: 'XLM', to: account, amount: '1' }, state(), [], { [account]: true }), 'block')).toContain('self')
+    const ghost = Keypair.random().publicKey()
+    expect(codes(run({ type: 'transfer', asset: 'XLM', to: ghost, amount: '1' }, state(), [], { [ghost]: false }), 'block')).toContain('missing')
+  })
+  it('blocks unlimited approvals and warns on bounded ones', () => {
+    expect(codes(run({ type: 'approve', asset: 'XLM', spender: friend, amount: String(2n ** 120n), expirationLedger: 9 }), 'block')).toContain('unlimited_approval')
+    expect(codes(run({ type: 'approve', asset: 'XLM', spender: friend, amount: '5', expirationLedger: 9 }), 'warn')).toContain('approval')
+  })
+  it('guards device and protection changes', () => {
+    expect(codes(run({ type: 'remove_passkey', publicKey: 'A'.repeat(88) }), 'block')).toContain('last_passkey')
+    expect(codes(run({ type: 'set_allowlist', on: false }), 'warn')).toContain('allowlist_off')
+    expect(codes(run({ type: 'unlock' }, state({ lock: { by: friend, at: 1, byGuardian: true } })), 'warn')).toContain('guardian_locked')
+    expect(codes(run({ type: 'create_session', sessionKey: Keypair.random().publicKey(), asset: 'XLM', limit: '5', expiresAt: Math.floor(Date.now() / 1000) + 40 * 86_400 }), 'block')).toContain('session_too_long')
+  })
+})

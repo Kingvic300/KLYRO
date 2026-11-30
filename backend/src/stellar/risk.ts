@@ -1,0 +1,112 @@
+/**
+ * Risk checks for a Stellar action, from decoded data and the account's on-chain state only.
+ * "block" means the contract would refuse it (or it is a known drainer), so it is not offered
+ * for signing; "warn" needs the user's attention; "info" is context.
+ */
+import { tokenOf, toUnits, fromUnits, short, counterparties, type StellarAction } from './actions'
+import type { AccountState } from './state'
+import type { StellarDeployment } from './net'
+
+export type RiskLevel = 'info' | 'warn' | 'block'
+export interface Risk {
+  level: RiskLevel
+  code: string
+  title: string
+  explain: string
+}
+
+export interface RiskInput {
+  n: StellarDeployment
+  account: string
+  state: AccountState
+  action: StellarAction
+  /** Addresses this account has sent to before (from the timeline). */
+  knownRecipients: Set<string>
+  /** Whether each counterparty exists on-chain (G accounts) or is a deployed contract (C). */
+  exists: Record<string, boolean>
+}
+
+const UNLIMITED = 1n << 100n
+
+export function assess(i: RiskInput): Risk[] {
+  const { n, state, action: a, account } = i
+  const out: Risk[] = []
+  const add = (level: RiskLevel, code: string, title: string, explain: string) => out.push({ level, code, title, explain })
+  const external = !['set_limit', 'remove_limit', 'set_allowlist', 'allow', 'disallow', 'lock', 'unlock', 'add_passkey', 'remove_passkey', 'create_session', 'revoke_session', 'set_recovery', 'cancel_recovery', 'upgrade'].includes(a.type)
+
+  if (!state.exists) add('block', 'no_account', 'This account is not on the network', 'The smart account has not been created yet, or its storage expired.')
+  if (state.lock && external)
+    add('block', 'locked', 'The account is locked', `It was locked by ${state.lock.byGuardian ? `a guardian (${short(state.lock.by)})` : 'you'}. Unlock it with your passkey before sending.`)
+
+  for (const to of counterparties(a)) {
+    if (n.denylist.has(to)) add('block', 'denylisted', `${short(to)} is a known drainer`, 'This address is on Klyro\'s list of addresses that steal funds. Nothing will be signed.')
+    if (to === account) add('block', 'self', 'Sending to yourself', 'The recipient is this same account.')
+    if (state.allowlistOn && !state.allowlist.includes(to)) add('block', 'not_allowlisted', `${short(to)} is not on your allowlist`, 'Your allowlist is on, so the account will refuse this. Add the address first if you trust it.')
+    if (i.exists[to] === false)
+      add(to.startsWith('G') ? 'block' : 'warn', 'missing', `${short(to)} does not exist on ${n.name}`, to.startsWith('G') ? 'Stellar refuses payments to accounts that have not been created. Check the address, and the network.' : 'No contract is deployed at this address.')
+    else if (!i.knownRecipients.has(to) && !state.allowlist.includes(to)) add('warn', 'new_recipient', 'First payment to this address', `You have not sent to ${short(to)} from Klyro before. Scammers often swap an address you copied; check every character.`)
+    if (to.startsWith('C') && to !== n.xlmSac && to !== n.usdcSac && a.type !== 'approve') add('warn', 'contract_recipient', 'The recipient is a contract', 'Funds sent to a smart contract can only be moved by that contract\'s code. Make sure it is meant to receive them.')
+  }
+
+  const transfers = a.type === 'transfer' ? [a] : a.type === 'batch' ? a.transfers : []
+  const byToken: Record<string, bigint> = {}
+  for (const t of transfers) {
+    const tok = tokenOf(n, t.asset)
+    const amt = toUnits(t.amount)
+    byToken[tok.contract] = (byToken[tok.contract] ?? 0n) + amt
+    const limit = state.limits[tok.contract]
+    if (limit && amt > BigInt(limit.perTx)) add('block', 'per_tx_limit', `Over your ${tok.symbol} per-transfer limit`, `Your limit is ${fromUnits(limit.perTx)} ${tok.symbol} per transfer; the account will refuse ${t.amount}.`)
+  }
+  for (const [contract, total] of Object.entries(byToken)) {
+    const tok = tokenOf(n, contract)
+    const limit = state.limits[contract]
+    if (limit && BigInt(limit.spentToday) + total > BigInt(limit.daily))
+      add('block', 'daily_limit', `Over your ${tok.symbol} daily limit`, `You have sent ${fromUnits(limit.spentToday)} of ${fromUnits(limit.daily)} ${tok.symbol} today. The limit resets at 00:00 UTC.`)
+    const bal = BigInt(state.balances[tok.symbol] ?? '0')
+    if (total > bal) add('block', 'balance', `Not enough ${tok.symbol}`, `The account holds ${fromUnits(bal)} ${tok.symbol}.`)
+    else if (bal > 0n && total * 2n >= bal) add('warn', 'large', `This is ${Number((total * 100n) / bal)}% of your ${tok.symbol}`, 'Large transfers are what attackers aim for. Make sure you meant this amount.')
+    if (!limit && total > 0n) add('info', 'no_limit', `No ${tok.symbol} limit is set`, 'Set a per-transfer and daily limit in Security so a mistake or a stolen session cannot empty the account.')
+  }
+
+  switch (a.type) {
+    case 'approve': {
+      const amt = toUnits(a.amount)
+      if (amt >= UNLIMITED) add('block', 'unlimited_approval', 'Unlimited approval', `This would let ${short(a.spender)} take your entire ${tokenOf(n, a.asset).symbol} balance, now and in future, without asking. Klyro accounts refuse unlimited approvals.`)
+      else add('warn', 'approval', 'This grants spending rights', `${short(a.spender)} could take up to ${a.amount} ${tokenOf(n, a.asset).symbol} at any time until the approval expires, with no further signature. Approve only what this action needs.`)
+      if (state.limits[tokenOf(n, a.asset).contract]) add('block', 'approve_limited', 'Approvals are refused for limited tokens', 'An approval would side-step your spending limit, so the account refuses it.')
+      break
+    }
+    case 'upgrade':
+      add('warn', 'upgrade', 'Replaces your account\'s code', 'New code can do anything with this account. Only upgrade to a version published by Klyro; check the hash against the release notes.')
+      break
+    case 'remove_passkey':
+      if (state.passkeys.length <= 1) add('block', 'last_passkey', 'This is your only passkey', 'Removing it would lock you out. Add another device first.')
+      else add('warn', 'remove_device', 'Removing a device', 'Make sure you still have another device with a passkey for this account.')
+      break
+    case 'add_passkey':
+      add('warn', 'add_device', 'A new device gets full control', 'Only add a passkey you created yourself, on a device you own. Someone asking you to "verify" a device is a common scam.')
+      break
+    case 'set_allowlist':
+      if (!a.on) add('warn', 'allowlist_off', 'Turning off a protection', 'Anyone with a signing key for this account will be able to send anywhere again.')
+      else if (!state.allowlist.length) add('warn', 'allowlist_empty', 'Your allowlist is empty', 'With the allowlist on and no addresses on it, every transfer will be refused until you add some.')
+      break
+    case 'remove_limit':
+      add('warn', 'limit_off', 'Removing a limit', 'Transfers of this token will have no cap, for every signer and session.')
+      break
+    case 'create_session': {
+      if (!a.recipient) add('warn', 'session_any', 'The app can pay anyone', 'Fix a recipient if the app only needs to pay one address.')
+      const days = (a.expiresAt - Date.now() / 1000) / 86_400
+      if (days > 7) add('info', 'session_long', `Lasts ${Math.round(days)} days`, 'Shorter sessions limit the damage if the app is compromised. You can revoke it at any time.')
+      if (days > 30) add('block', 'session_too_long', 'Sessions last at most 30 days', 'The account refuses longer sessions.')
+      break
+    }
+    case 'set_recovery':
+      if (a.guardians.length && a.threshold === 1 && a.guardians.length > 1) add('warn', 'threshold_one', 'Any single guardian can start a recovery', 'A threshold of 2 or more protects you if one guardian is compromised.')
+      if (a.guardians.includes(account)) add('block', 'self_guardian', 'The account cannot guard itself', 'Choose other addresses.')
+      break
+    case 'unlock':
+      if (state.lock?.byGuardian) add('warn', 'guardian_locked', 'A guardian locked this account', `${short(state.lock.by)} locked it, maybe because they believe it is at risk. Check with them before unlocking.`)
+      break
+  }
+  return out
+}
