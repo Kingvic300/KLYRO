@@ -79,6 +79,18 @@ export interface State {
   /** When the current sign-in started; the wallet locks sessionMinutes later. */
   unlockedAt?: number
   sessionMinutes: number
+  /** The Klyro account on Stellar for this wallet's passkey. */
+  stellar: { address: string; createdAt: number } | null
+  /** Watch-only addresses on other chains, for unified balances. */
+  watchWallets: { id: string; chain: 'stellar' | 'solana' | 'ethereum' | 'base' | 'starknet' | 'sui'; address: string; label: string }[]
+  /** CoinGecko ids the user follows without holding them. */
+  watchlist: string[]
+  /** Average entry price in USD per asset symbol, for unrealized P&L. */
+  costBasis: Record<string, number>
+  /** Daily net-worth snapshots (USD), one per UTC day, newest last. */
+  netWorth: { day: string; usd: number }[]
+  /** Saved recipients on Stellar, for one-tap payments. */
+  stellarContacts: { id: string; name: string; address: string }[]
 }
 
 const KEY = 'klyro.v1'
@@ -101,6 +113,12 @@ const initial: State = {
   autoLockMinutes: 10,
   hideBalance: false,
   sessionMinutes: 60,
+  stellar: null,
+  watchWallets: [],
+  watchlist: ['stellar', 'usd-coin', 'bitcoin'],
+  costBasis: {},
+  netWorth: [],
+  stellarContacts: [],
 }
 
 const SESSION_FLAG = 'klyro.session'

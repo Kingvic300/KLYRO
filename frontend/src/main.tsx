@@ -22,6 +22,16 @@ import Controls from './pages/app/Controls'
 import Settings from './pages/app/Settings'
 import Recover from './pages/app/Recover'
 import { Bills, Buy, CashOut } from './pages/app/Naira'
+import Security from './pages/app/Security'
+import Verify from './pages/app/Verify'
+import Pay from './pages/app/Pay'
+import Requests from './pages/app/Requests'
+import RecurringPage from './pages/app/Recurring'
+import Portfolio from './pages/app/Portfolio'
+import Chains from './pages/app/Chains'
+import Connect from './pages/app/Connect'
+import Receipt from './pages/Receipt'
+import PayLink from './pages/PayLink'
 import { Toaster } from './components/Toast'
 import { RouteError } from './components/RouteError'
 
@@ -29,6 +39,8 @@ const router = createBrowserRouter([
   { path: '/', element: <Landing />, errorElement: <RouteError /> },
   { path: '/developers', element: <Developers />, errorElement: <RouteError /> },
   { path: '/recover', element: <Recover />, errorElement: <RouteError /> },
+  { path: '/pay/:id', element: <PayLink />, errorElement: <RouteError /> },
+  { path: '/receipt/:hash', element: <Receipt />, errorElement: <RouteError /> },
   {
     path: '/app',
     element: <AppShell />,
@@ -52,6 +64,14 @@ const router = createBrowserRouter([
       { path: 'sessions', element: <Sessions /> },
       { path: 'controls', element: <Controls /> },
       { path: 'settings', element: <Settings /> },
+      { path: 'security', element: <Security /> },
+      { path: 'verify', element: <Verify /> },
+      { path: 'pay', element: <Pay /> },
+      { path: 'requests', element: <Requests /> },
+      { path: 'recurring', element: <RecurringPage /> },
+      { path: 'portfolio', element: <Portfolio /> },
+      { path: 'networks', element: <Chains /> },
+      { path: 'connect', element: <Connect /> },
     ],
   },
   { path: '*', element: <Navigate to="/" replace /> },

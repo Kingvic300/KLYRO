@@ -1,0 +1,341 @@
+import { useEffect, useMemo, useState } from 'react'
+import { motion } from 'motion/react'
+import { Eye, Plus, Search, Sparkles, Star, Trash2, TrendingDown, TrendingUp, Wallet } from 'lucide-react'
+import { Allocation, Bars, LineChart, Sparkline } from '../../components/Charts'
+import { SignInPrompt, StellarGate, usePrivate, useStellarState } from '../../components/StellarGate'
+import { AnimatedNumber, Empty, Field, PageHead, Panel, cx, rise } from '../../components/ui'
+import { setState, useStore } from '../../lib/store'
+import { COINGECKO, market, short, stellar } from '../../lib/stellar'
+
+const NAMES: Record<string, string> = { stellar: 'Stellar (XLM)', 'usd-coin': 'USD Coin', bitcoin: 'Bitcoin', ethereum: 'Ethereum', solana: 'Solana', starknet: 'Starknet', sui: 'Sui' }
+const ORDER = ['XLM', 'USDC', 'SOL', 'ETH', 'STRK', 'SUI']
+const usd = (n: number) => `$${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+
+export default function Portfolio() {
+  return (
+    <>
+      <PageHead title="Portfolio">Everything you hold, what it's worth, how it changed and where your money goes.</PageHead>
+      <StellarGate>
+        <Inner />
+      </StellarGate>
+    </>
+  )
+}
+
+/** Holdings across the Stellar account and every watched wallet, by asset symbol. */
+export function useHoldings() {
+  const { state } = useStellarState()
+  const wallets = useStore((s) => s.watchWallets)
+  const [watched, setWatched] = useState<Record<string, number>>({})
+  useEffect(() => {
+    let live = true
+    Promise.all(wallets.map((w) => market.balances(w.chain, w.address).then((r) => r.holdings, () => []))).then((all) => {
+      if (!live) return
+      const t: Record<string, number> = {}
+      for (const h of all.flat()) t[h.symbol] = (t[h.symbol] ?? 0) + h.amount
+      setWatched(t)
+    })
+    return () => {
+      live = false
+    }
+  }, [wallets])
+  return useMemo(() => {
+    const t: Record<string, number> = { ...watched }
+    for (const [k, v] of Object.entries(state?.balances ?? {})) t[k] = (t[k] ?? 0) + Number(v)
+    return t
+  }, [state, watched])
+}
+
+function Inner() {
+  const holdings = useHoldings()
+  const costBasis = useStore((s) => s.costBasis)
+  const snapshots = useStore((s) => s.netWorth)
+  const symbols = ORDER.filter((s) => holdings[s] !== undefined)
+  const [prices, setPrices] = useState<Record<string, { usd: number; usd_24h_change?: number }>>({})
+  const [history, setHistory] = useState<{ t: number; v: number }[]>([])
+
+  useEffect(() => {
+    const ids = symbols.map((s) => COINGECKO[s]).filter(Boolean)
+    if (!ids.length) return
+    let tries = 0
+    const load = () => market.prices(ids).then(setPrices, () => ++tries < 3 && setTimeout(load, 4000 * tries))
+    load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [symbols.join()])
+
+  const rows = symbols.map((s) => {
+    const p = prices[COINGECKO[s]]?.usd ?? 0
+    const amount = holdings[s]
+    const value = amount * p
+    const basis = costBasis[s]
+    return { s, amount, p, value, change: prices[COINGECKO[s]]?.usd_24h_change ?? 0, basis, pnl: basis ? (p - basis) * amount : null }
+  })
+  const total = rows.reduce((a, r) => a + r.value, 0)
+  const dayChange = rows.reduce((a, r) => a + (r.value - r.value / (1 + r.change / 100)), 0)
+
+  // One snapshot per UTC day, so the history fills in as you use the app.
+  useEffect(() => {
+    if (!total) return
+    const day = new Date().toISOString().slice(0, 10)
+    setState((st) => ({ ...st, netWorth: [...st.netWorth.filter((x) => x.day !== day), { day, usd: total }].slice(-365) }))
+  }, [total])
+
+  // Value of what you hold now, over the last 30 days.
+  useEffect(() => {
+    const held = symbols.filter((s) => holdings[s] > 0)
+    if (!held.length) return
+    Promise.all(held.map((s) => market.history(COINGECKO[s], 30).then((h) => ({ s, h: h.prices }), () => ({ s, h: [] as [number, number][] })))).then((all) => {
+      const base = all.find((a) => a.h.length)?.h ?? []
+      setHistory(base.map(([t], i) => ({ t, v: all.reduce((a, x) => a + (x.h[i]?.[1] ?? 0) * holdings[x.s], 0) })))
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [symbols.join(), JSON.stringify(holdings)])
+
+  return (
+    <motion.div initial="hidden" animate="show" className="grid gap-5 lg:grid-cols-3">
+      <Panel className="lg:col-span-2" label="Net worth" aside={<Wallet className="size-3.5 text-dim" />}>
+        <div className="p-5">
+          <p className="font-display text-4xl font-semibold tracking-tight">
+            <AnimatedNumber value={total} format={usd} />
+          </p>
+          <p className={cx('mt-1 flex items-center gap-1 text-sm', dayChange >= 0 ? 'text-mint' : 'text-bad')}>
+            {dayChange >= 0 ? <TrendingUp className="size-4" /> : <TrendingDown className="size-4" />}
+            {dayChange >= 0 ? '+' : ''}
+            {usd(dayChange)} today
+          </p>
+          <div className="mt-4">
+            <LineChart label="Value of your current holdings, last 30 days" points={history} />
+          </div>
+          <p className="mt-2 text-xs text-dim">
+            The line is today's holdings at each day's price. {snapshots.length > 1 ? `${snapshots.length} daily snapshots of your actual net worth are saved on this device.` : ''}
+          </p>
+        </div>
+      </Panel>
+      <Panel label="Allocation">
+        <div className="p-5">
+          <Allocation parts={rows.map((r) => ({ label: r.s, v: r.value }))} />
+        </div>
+      </Panel>
+
+      <Panel className="lg:col-span-3" label="Holdings and profit">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[640px] text-sm">
+            <thead>
+              <tr className="micro border-b border-line text-left">
+                <th className="px-5 py-2 font-normal">Asset</th>
+                <th className="px-3 py-2 text-right font-normal">Amount</th>
+                <th className="px-3 py-2 text-right font-normal">Price</th>
+                <th className="px-3 py-2 text-right font-normal">Value</th>
+                <th className="px-3 py-2 text-right font-normal">Avg entry</th>
+                <th className="px-5 py-2 text-right font-normal">Unrealized</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {rows.map((r) => (
+                <tr key={r.s}>
+                  <td className="px-5 py-2.5 font-medium">{r.s}</td>
+                  <td className="px-3 py-2.5 text-right font-mono">{r.amount.toLocaleString(undefined, { maximumFractionDigits: 4 })}</td>
+                  <td className="px-3 py-2.5 text-right font-mono">{usd(r.p)}</td>
+                  <td className="px-3 py-2.5 text-right font-mono">{usd(r.value)}</td>
+                  <td className="px-3 py-2.5 text-right">
+                    <input
+                      inputMode="decimal"
+                      aria-label={`Average entry price of ${r.s}`}
+                      placeholder="set"
+                      defaultValue={r.basis ?? ''}
+                      onBlur={(e) => {
+                        const v = Number(e.target.value)
+                        setState((s) => {
+                          const costBasis = { ...s.costBasis }
+                          if (v > 0) costBasis[r.s] = v
+                          else delete costBasis[r.s]
+                          return { ...s, costBasis }
+                        })
+                      }}
+                      className="w-20 rounded-lg border border-line bg-ink px-2 py-1 text-right font-mono text-xs"
+                    />
+                  </td>
+                  <td className={cx('px-5 py-2.5 text-right font-mono', r.pnl === null ? 'text-faint' : r.pnl >= 0 ? 'text-mint' : 'text-bad')}>
+                    {r.pnl === null ? '—' : `${r.pnl >= 0 ? '+' : ''}${usd(r.pnl)} (${(((r.p - r.basis!) / r.basis!) * 100).toFixed(1)}%)`}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="border-t border-line px-5 py-2.5 text-xs text-dim">Set the average price you paid to see profit and loss. Watched wallets on other chains are included.</p>
+      </Panel>
+
+      <Spending />
+      <Watchlist />
+      <ActivitySearch />
+    </motion.div>
+  )
+}
+
+function Spending() {
+  const ins = usePrivate((a) => stellar.insights(a))
+  return (
+    <Panel className="lg:col-span-2" label="Spending" aside={<Sparkles className="size-3.5 text-dim" />}>
+      {ins.needsSignIn ? (
+        <SignInPrompt onSignIn={ins.signIn} what="your spending" />
+      ) : !ins.data ? (
+        <p className="p-5 text-sm text-dim">Loading…</p>
+      ) : (
+        <div className="grid gap-5 p-5 sm:grid-cols-[1fr_14rem]">
+          <div>
+            {ins.data.sentences.map((s) => (
+              <p key={s} className="text-sm">
+                {s}
+              </p>
+            ))}
+            <div className="mt-4">
+              <Bars label="Spent per week, last 8 weeks" bars={ins.data.weeks.map((w) => ({ label: new Date(w.start).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), v: w.usd, note: `${w.count} payment${w.count === 1 ? '' : 's'}` }))} />
+            </div>
+          </div>
+          <div>
+            <p className="micro mb-2">Top recipients, 30 days</p>
+            <ul className="space-y-1.5 text-sm">
+              {ins.data.topRecipients.length === 0 && <li className="text-dim">None yet.</li>}
+              {ins.data.topRecipients.map((r) => (
+                <li key={r.address} className="flex justify-between gap-2">
+                  <span className="font-mono">{short(r.address)}</span>
+                  <span className="font-mono text-dim">{usd(r.usd)}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="micro mt-4 mb-1">This month</p>
+            <p className="font-display text-2xl font-semibold">{usd(ins.data.monthUsd)}</p>
+          </div>
+        </div>
+      )}
+    </Panel>
+  )
+}
+
+function Watchlist() {
+  const ids = useStore((s) => s.watchlist)
+  const [prices, setPrices] = useState<Record<string, { usd: number; usd_24h_change?: number }>>({})
+  const [spark, setSpark] = useState<Record<string, number[]>>({})
+  const [q, setQ] = useState('')
+  const [found, setFound] = useState<{ id: string; name: string; symbol: string; thumb: string; verified: boolean }[]>([])
+  useEffect(() => {
+    if (!ids.length) return
+    market.prices(ids).then(setPrices, () => {})
+    ids.forEach((id) => market.history(id, 7).then((h) => setSpark((s) => ({ ...s, [id]: h.prices.map((p) => p[1]) })), () => {}))
+  }, [ids])
+  useEffect(() => {
+    if (q.trim().length < 2) return setFound([])
+    const t = setTimeout(() => market.search(q.trim()).then((r) => setFound(r.coins), () => {}), 350)
+    return () => clearTimeout(t)
+  }, [q])
+  return (
+    <Panel label="Watchlist" aside={<Eye className="size-3.5 text-dim" />}>
+      <div className="p-5">
+        <ul className="space-y-2.5">
+          {ids.map((id) => {
+            const p = prices[id]
+            const ch = p?.usd_24h_change ?? 0
+            return (
+              <li key={id} className="flex items-center justify-between gap-2">
+                <span className="min-w-0 truncate text-sm">{NAMES[id] ?? id.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())}</span>
+                <span className="flex items-center gap-2">
+                  <Sparkline values={spark[id] ?? []} up={ch >= 0} />
+                  <span className="w-20 text-right">
+                    <span className="block font-mono text-sm">{p ? usd(p.usd) : '…'}</span>
+                    <span className={cx('block text-[11px]', ch >= 0 ? 'text-mint' : 'text-bad')}>
+                      {ch >= 0 ? '+' : ''}
+                      {ch.toFixed(2)}%
+                    </span>
+                  </span>
+                  <button onClick={() => setState((s) => ({ ...s, watchlist: s.watchlist.filter((x) => x !== id) }))} className="text-faint hover:text-bad" aria-label={`Remove ${id}`}>
+                    <Trash2 className="size-3.5" />
+                  </button>
+                </span>
+              </li>
+            )
+          })}
+        </ul>
+        <Field className="mt-4" label="Add a token" placeholder="Search by name or symbol" value={q} onChange={(e) => setQ(e.target.value)} />
+        <ul className="mt-2 space-y-1">
+          {found.map((c) => (
+            <li key={c.id}>
+              <button
+                disabled={ids.includes(c.id)}
+                onClick={() => (setState((s) => ({ ...s, watchlist: [...s.watchlist, c.id].slice(-20) })), setQ(''))}
+                className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-raise disabled:opacity-40"
+              >
+                <img src={c.thumb} alt="" className="size-4 rounded-full" />
+                {c.name} <span className="text-dim uppercase">{c.symbol}</span>
+                {c.verified && <Star className="size-3 text-acid-ink" aria-label="Top 500 by market cap" />}
+                <Plus className="ml-auto size-3.5 text-dim" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </Panel>
+  )
+}
+
+const EXAMPLES = ['payments last month over $20', 'failed payments in the last 7 days', 'sign-ins this week', 'xlm sent today']
+
+export function ActivitySearch() {
+  const [q, setQ] = useState('')
+  const [asked, setAsked] = useState('')
+  const res = usePrivate((a) => (asked ? stellar.search(a, asked) : Promise.resolve(null)), [asked])
+  return (
+    <Panel className="lg:col-span-3" label="Search your activity" aside={<Search className="size-3.5 text-dim" />}>
+      <div className="p-5">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            setAsked(q.trim())
+          }}
+          className="flex gap-2"
+        >
+          <Field className="flex-1" label="Ask in plain words, or paste an address or transaction hash" placeholder="Show me every payment I made last month over $20" value={q} onChange={(e) => setQ(e.target.value)} />
+        </form>
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {EXAMPLES.map((x) => (
+            <button key={x} onClick={() => (setQ(x), setAsked(x))} className="rounded-full border border-line px-2.5 py-1 text-xs text-dim hover:text-fg">
+              {x}
+            </button>
+          ))}
+        </div>
+        {res.needsSignIn && <SignInPrompt onSignIn={res.signIn} what="your activity" />}
+        {res.data && (
+          <motion.div variants={rise} initial="hidden" animate="show" className="mt-4">
+            <p className="text-xs text-dim">
+              Understood as:{' '}
+              {Object.entries(res.data.filter)
+                .map(([k, v]) => `${k} ${Array.isArray(v) ? v.join('/') : typeof v === 'string' && v.includes('T') ? new Date(v).toLocaleDateString() : v}`)
+                .join(' · ') || 'everything'}
+              . {res.data.items.length} result{res.data.items.length === 1 ? '' : 's'}, {usd(res.data.totalUsd)} in total.
+            </p>
+            {res.data.items.length === 0 ? (
+              <Empty icon={<Search className="size-5" />} title="Nothing matches" />
+            ) : (
+              <ul className="mt-3 divide-y divide-line rounded-xl border border-line">
+                {res.data.items.map((i) => (
+                  <li key={i.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+                    <span className={cx(i.status === 'failed' && 'text-bad')}>{i.title}</span>
+                    <span className="shrink-0 text-xs text-dim">
+                      {i.usd ? `${usd(i.usd)} · ` : ''}
+                      {new Date(i.at).toLocaleString()}
+                      {i.tx && i.kind === 'transfer' && (
+                        <a href={`/receipt/${i.tx}`} className="ml-2 text-acid-ink">
+                          receipt
+                        </a>
+                      )}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </motion.div>
+        )}
+      </div>
+    </Panel>
+  )
+}

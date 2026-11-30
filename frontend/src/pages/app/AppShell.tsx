@@ -4,6 +4,9 @@ import { AnimatePresence, motion } from 'motion/react'
 import {
   ArrowLeftRight,
   Banknote,
+  Code2,
+  PieChart,
+  QrCode,
   BookUser,
   ChevronRight,
   Bot,
@@ -22,6 +25,7 @@ import {
 import type { LucideIcon } from 'lucide-react'
 import { HomeIcon, ReceiveIcon, SendIcon } from '../../components/NavIcons'
 import { ApprovalHost } from '../../components/Approval'
+import { StellarReviewHost } from '../../components/StellarReview'
 import { CommandPalette, type Command } from '../../components/CommandPalette'
 import { BalanceEye, Money } from '../../components/Privacy'
 import { Logo, Mark } from '../../components/Logo'
@@ -36,6 +40,14 @@ import Onboard from './Onboard'
 
 type Item = { to: string; label: string; icon: LucideIcon; end?: boolean; match?: string[] }
 const groups: { name: string; items: Item[] }[] = [
+  {
+    name: 'Stellar',
+    items: [
+      { to: '/app/pay', label: 'Pay', icon: QrCode, match: ['/app/requests', '/app/recurring'] },
+      { to: '/app/portfolio', label: 'Portfolio', icon: PieChart, match: ['/app/networks'] },
+      { to: '/app/security', label: 'Security', icon: ShieldCheck, match: ['/app/verify'] },
+    ],
+  },
   {
     name: 'Wallet',
     items: [
@@ -52,13 +64,14 @@ const groups: { name: string; items: Item[] }[] = [
       { to: '/app/earn', label: 'Earn', icon: TrendingUp },
       { to: '/app/dapps', label: 'dApps', icon: LayoutGrid },
       { to: '/app/assistant', label: 'Assistant', icon: Bot },
+      { to: '/app/connect', label: 'Connect', icon: Code2 },
     ],
   },
   {
     name: 'Account',
     items: [
       { to: '/app/contacts', label: 'Contacts', icon: BookUser, match: ['/app/names'] },
-      { to: '/app/recovery', label: 'Security', icon: ShieldCheck, match: ['/app/sessions', '/app/controls'] },
+      { to: '/app/recovery', label: 'Solana security', icon: ShieldCheck, match: ['/app/sessions', '/app/controls'] },
       { to: '/app/settings', label: 'Settings', icon: Settings },
     ],
   },
@@ -73,11 +86,28 @@ const commands: Command[] = [
   { id: '/app/bills', label: 'Bills and airtime', group: 'Pages', icon: Banknote, to: '/app/bills', keywords: 'naira electricity data tv' },
   { id: '/app/names', label: 'Names', group: 'Pages', icon: BookUser, to: '/app/names', keywords: 'sol domain lookup' },
   { id: '/app/sessions', label: 'Sessions', group: 'Pages', icon: ShieldCheck, to: '/app/sessions', keywords: 'session keys apps' },
+  { id: '/app/verify', label: 'Account tiers (NIN, BVN)', group: 'Pages', icon: ShieldCheck, to: '/app/verify', keywords: 'kyc nin bvn limits verify' },
+  { id: '/app/requests', label: 'Request money', group: 'Pages', icon: QrCode, to: '/app/requests', keywords: 'payment link invoice' },
+  { id: '/app/recurring', label: 'Recurring payments', group: 'Pages', icon: QrCode, to: '/app/recurring', keywords: 'subscription schedule' },
+  { id: '/app/networks', label: 'Networks', group: 'Pages', icon: PieChart, to: '/app/networks', keywords: 'chains ethereum solana sui starknet base health' },
   { id: '/app/controls', label: 'Limits and fees', group: 'Pages', icon: ShieldCheck, to: '/app/controls', keywords: 'policy sponsorship' },
 ]
 
 /** Pages that share one sidebar item show these tabs at the top. */
 const sections: { label: string; to: string }[][] = [
+  [
+    { label: 'Pay', to: '/app/pay' },
+    { label: 'Request', to: '/app/requests' },
+    { label: 'Recurring', to: '/app/recurring' },
+  ],
+  [
+    { label: 'Portfolio', to: '/app/portfolio' },
+    { label: 'Networks', to: '/app/networks' },
+  ],
+  [
+    { label: 'Security', to: '/app/security' },
+    { label: 'Account tiers', to: '/app/verify' },
+  ],
   [
     { label: 'Overview', to: '/app' },
     { label: 'Tokens', to: '/app/tokens' },
@@ -541,6 +571,7 @@ export default function AppShell() {
       </AnimatePresence>
       <CommandPalette open={palette} onClose={() => setPalette(false)} pages={commands} />
       <ApprovalHost />
+      <StellarReviewHost />
     </div>
   )
 }

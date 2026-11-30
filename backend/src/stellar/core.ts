@@ -24,6 +24,22 @@ export interface StellarNet {
 
 export const server = (n: StellarNet) => new rpc.Server(n.rpcUrl, { allowHttp: n.rpcUrl.startsWith('http://') })
 
+/**
+ * The paymaster's account, as the transaction source. Public RPCs sit behind load balancers
+ * whose nodes can lag, briefly answering "Account not found" for an account that exists;
+ * retry that a few times before giving up.
+ */
+export async function paymasterAccount(n: StellarNet, s = server(n)) {
+  for (let i = 0; ; i++) {
+    try {
+      return await s.getAccount(n.paymaster.publicKey())
+    } catch (e) {
+      if (i >= 4 || !/Account not found|timeout|ECONNRESET|fetch failed/i.test((e as Error).message)) throw e
+      await new Promise((r) => setTimeout(r, 400 * (i + 1)))
+    }
+  }
+}
+
 /** Uncompressed SEC1 P-256 key (65 bytes), as the contract stores passkeys. */
 export const uncompressed = (key: Uint8Array) => (key.length === 65 ? key : p256.Point.fromHex(Buffer.from(key).toString('hex')).toBytes(false))
 export const rpIdHash = (rpId: string) => sha256(new TextEncoder().encode(rpId))
@@ -41,7 +57,7 @@ export interface Sent {
 /** Builds, simulates, assembles, signs (paymaster) and sends one invocation; waits for the result. */
 async function send(n: StellarNet, op: xdr.Operation, maxFeeStroops = Number(process.env.STELLAR_MAX_FEE_STROOPS ?? 10_000_000)): Promise<Sent> {
   const s = server(n)
-  const source = await s.getAccount(n.paymaster.publicKey())
+  const source = await paymasterAccount(n, s)
   const tx = new TransactionBuilder(source, { fee: '100', networkPassphrase: n.passphrase }).addOperation(op).setTimeout(60).build()
   const sim = await s.simulateTransaction(tx)
   if (rpc.Api.isSimulationError(sim)) throw new Error(`simulation failed: ${sim.error}`)
@@ -66,7 +82,7 @@ export async function createAccount(n: StellarNet, passkey: Uint8Array, rpId: st
 /** The account address for a passkey, without deploying it (read-only simulation). */
 export async function accountAddress(n: StellarNet, passkey: Uint8Array, rpId: string) {
   const s = server(n)
-  const source = await s.getAccount(n.paymaster.publicKey())
+  const source = await paymasterAccount(n, s)
   const tx = new TransactionBuilder(source, { fee: '100', networkPassphrase: n.passphrase })
     .addOperation(new Contract(n.factoryId).call('address_of', bytes(uncompressed(passkey)), bytes(rpIdHash(rpId))))
     .setTimeout(60)
@@ -101,7 +117,7 @@ const addressOf = (e: xdr.SorobanAuthorizationEntry) => {
  */
 export async function prepare(n: StellarNet, account: string, contractId: string, fn: string, args: xdr.ScVal[], validForLedgers = 60): Promise<Prepared> {
   const s = server(n)
-  const source = await s.getAccount(n.paymaster.publicKey())
+  const source = await paymasterAccount(n, s)
   const op = new Contract(contractId).call(fn, ...args)
   const tx = new TransactionBuilder(source, { fee: '100', networkPassphrase: n.passphrase }).addOperation(op).setTimeout(60).build()
   const sim = await s.simulateTransaction(tx)
@@ -154,7 +170,7 @@ export async function paymasterTransfer(n: StellarNet, sac: string, to: string, 
 
 export async function balance(n: StellarNet, sac: string, holder: string) {
   const s = server(n)
-  const source = await s.getAccount(n.paymaster.publicKey())
+  const source = await paymasterAccount(n, s)
   const tx = new TransactionBuilder(source, { fee: '100', networkPassphrase: n.passphrase })
     .addOperation(new Contract(sac).call('balance', new Address(holder).toScVal()))
     .setTimeout(60)

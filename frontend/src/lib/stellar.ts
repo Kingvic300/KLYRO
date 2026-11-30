@@ -1,0 +1,366 @@
+/**
+ * Klyro on Stellar, from the browser. The browser only ever talks to the Klyro server
+ * (/v1/stellar and /v1/market): the server simulates, explains and risk-checks every action,
+ * the passkey signs the exact authorization payload, and the server submits it to the
+ * account contract, which checks the signature and its own rules again.
+ */
+import { ed25519 } from '@noble/curves/ed25519.js'
+import { base32 } from '@scure/base'
+import { API_URL } from './api'
+import { fromB64url, toB64url } from './bytes'
+import { signChallenge, type PasskeyRecord } from './passkey'
+import { getState, setState } from './store'
+
+const TOKEN_KEY = 'klyro.stellarToken'
+
+export class StellarError extends Error {
+  code: string
+  status: number
+  constructor(message: string, code: string, status: number) {
+    super(message)
+    this.code = code
+    this.status = status
+  }
+}
+
+async function call<T>(method: string, path: string, body?: unknown, auth = false): Promise<T> {
+  if (!API_URL) throw new StellarError('This deployment has no Klyro server configured.', 'not_configured', 503)
+  const headers: Record<string, string> = {}
+  if (body !== undefined) headers['content-type'] = 'application/json'
+  if (auth) {
+    const t = sessionStorage.getItem(TOKEN_KEY)
+    if (t) headers.authorization = `Bearer ${t}`
+  }
+  let res: Response
+  try {
+    res = await fetch(API_URL.replace(/\/$/, '') + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(60_000) })
+  } catch {
+    throw new StellarError('Could not reach the Klyro server.', 'unreachable', 502)
+  }
+  const data = await res.json().catch(() => ({}))
+  if (res.status === 401 && auth) sessionStorage.removeItem(TOKEN_KEY)
+  if (!res.ok) throw new StellarError(data.error ?? `Request failed (${res.status})`, data.code ?? 'error', res.status)
+  return data as T
+}
+
+/* ---------------------------------------------------------------- types */
+
+export interface StellarConfig {
+  enabled: boolean
+  network?: 'testnet' | 'mainnet'
+  factory?: string
+  tokens?: { symbol: string; name: string; contract: string; decimals: number }[]
+  explorer?: string
+}
+export interface Device {
+  publicKey: string
+  label: string
+  credentialId: string | null
+  addedAt: string | null
+  lastUsedAt: string | null
+}
+export interface AccountState {
+  address: string
+  exists: boolean
+  passkeys: string[]
+  devices: Device[]
+  limits: Record<string, { contract: string; perTx: string; daily: string; spentToday: string }>
+  allowlistOn: boolean
+  allowlist: string[]
+  lock: { by: string; at: number; byGuardian: boolean } | null
+  recoveryConfig: { guardians: string[]; threshold: number; timelockSecs: number } | null
+  recovery: { newKey: string; approvals: string[]; executableAt: number } | null
+  balances: Record<string, string>
+}
+export type RiskLevel = 'info' | 'warn' | 'block'
+export interface Risk {
+  level: RiskLevel
+  code: string
+  title: string
+  explain: string
+}
+export interface Preview {
+  kind: string
+  title: string
+  summary: string
+  network: string
+  effects: { asset: string; delta: string; counterparty: string }[]
+  risks: Risk[]
+  feePaidBy: string
+}
+export interface Prepared {
+  id: string | null
+  payload: string | null
+  preview: Preview
+  blocked: boolean
+}
+export interface Sent {
+  hash: string
+  ledger: number
+  feeStroops: string
+  explorer: string
+}
+export interface TimelineItem {
+  id: string
+  kind: string
+  title: string
+  detail: Record<string, unknown> | null
+  tx: string | null
+  status: 'pending' | 'confirmed' | 'failed'
+  at: string
+  explorer: string | null
+}
+export type Asset = 'XLM' | 'USDC'
+export type StellarAction =
+  | { type: 'transfer'; asset: Asset | string; to: string; amount: string; memo?: string }
+  | { type: 'batch'; transfers: { asset: Asset | string; to: string; amount: string }[] }
+  | { type: 'set_limit'; asset: Asset; perTx: string; daily: string }
+  | { type: 'remove_limit'; asset: Asset }
+  | { type: 'set_allowlist'; on: boolean }
+  | { type: 'allow'; address: string; label?: string }
+  | { type: 'disallow'; address: string }
+  | { type: 'lock' }
+  | { type: 'unlock' }
+  | { type: 'add_passkey'; publicKey: string; credentialId?: string; label: string }
+  | { type: 'remove_passkey'; publicKey: string }
+  | { type: 'create_session'; sessionKey: string; asset: Asset; limit: string; expiresAt: number; recipient?: string | null; label?: string }
+  | { type: 'revoke_session'; sessionKey: string }
+  | { type: 'set_recovery'; guardians: string[]; threshold: number; timelockSecs: number }
+  | { type: 'cancel_recovery' }
+
+export interface Tier {
+  tier: number
+  name: string
+  requirement: string
+  perTxUsd: number
+  dailyUsd: number
+  perTxNgn: number
+  dailyNgn: number
+}
+export interface Kyc {
+  tier: number
+  tiers: Tier[]
+  name: string | null
+  nin: { last4: string; at: string } | null
+  bvn: { last4: string; at: string } | null
+  tier3: { status: 'none' | 'pending' | 'approved' | 'rejected'; note: string | null }
+  provider: string
+}
+export interface PayRequest {
+  id: string
+  network: string
+  to: string
+  asset: Asset
+  amount: string | null
+  memo: string | null
+  status: 'open' | 'pending' | 'paid' | 'failed' | 'expired' | 'refunded'
+  paidTx: string | null
+  paidBy?: string | null
+  createdAt: string
+  expiresAt?: string
+  paidAt: string | null
+}
+export interface Recurring {
+  id: string
+  to: string
+  asset: Asset
+  amount: string
+  everySecs: number
+  nextAt: string
+  endsAt: string
+  sessionKey: string
+  label: string | null
+  active: boolean
+  runs: number
+  lastTx: string | null
+  lastError: string | null
+}
+export interface Insights {
+  weekUsd: number
+  monthUsd: number
+  previousWeekUsd: number
+  weeks: { start: string; usd: number; count: number }[]
+  byAsset: Record<string, { amount: number; usd: number }>
+  topRecipients: { address: string; usd: number; count: number }[]
+  sentences: string[]
+  prices: Record<string, number>
+}
+
+/* ---------------------------------------------------------------- API */
+
+let config: Promise<StellarConfig> | null = null
+export const stellarConfig = () =>
+  (config ??= call<StellarConfig>('GET', '/v1/stellar/config').catch(() => {
+    config = null // try again next time instead of remembering an outage
+    return { enabled: false }
+  }))
+
+export const stellar = {
+  health: () => call<{ ok: boolean; latencyMs: number; ledger: number | null; status: string; network: string }>('GET', '/v1/stellar/health'),
+  state: (address: string) => call<AccountState>('GET', `/v1/stellar/accounts/${address}/state`),
+  lookup: (publicKey: string) => call<{ address: string; exists: boolean }>('GET', `/v1/stellar/accounts/lookup?publicKey=${encodeURIComponent(publicKey)}`),
+  create: (publicKey: string, credentialId: string, label: string) => call<{ address: string; tx: string; explorer: string }>('POST', '/v1/stellar/accounts', { publicKey, credentialId, label }),
+  prepare: (account: string, action: StellarAction, requestId?: string) => call<Prepared>('POST', '/v1/stellar/prepare', { account, action, requestId }),
+  submit: (id: string, publicKey: string, assertion: Record<string, string>) => call<Sent>('POST', '/v1/stellar/submit', { id, publicKey, assertion }),
+  timeline: (address: string, kind?: string) => call<{ items: TimelineItem[] }>('GET', `/v1/stellar/accounts/${address}/timeline?limit=100${kind ? `&kind=${kind}` : ''}`, undefined, true),
+  incoming: (address: string) => call<{ items: { asset: string; from: string; amount: string; at: string; tx: string }[] }>('GET', `/v1/stellar/accounts/${address}/incoming`),
+  insights: (address: string) => call<Insights>('GET', `/v1/stellar/accounts/${address}/insights`, undefined, true),
+  search: (address: string, q: string) =>
+    call<{ filter: Record<string, unknown>; items: { id: string; kind: string; title: string; tx: string | null; status: string; at: string; usd: number }[]; totalUsd: number }>(
+      'GET',
+      `/v1/stellar/accounts/${address}/search?q=${encodeURIComponent(q)}`,
+      undefined,
+      true,
+    ),
+  kyc: (address: string) => call<Kyc>('GET', `/v1/stellar/accounts/${address}/kyc`, undefined, true),
+  verifyId: (address: string, kind: 'nin' | 'bvn', body: { number: string; firstName: string; lastName: string; dob: string }) => call<Kyc>('POST', `/v1/stellar/accounts/${address}/kyc/${kind}`, body, true),
+  verifyAddress: (address: string, body: { street: string; city: string; state: string; idType: string; idNumber: string }) => call<Kyc>('POST', `/v1/stellar/accounts/${address}/kyc/address`, body, true),
+  createRequest: (body: { to: string; asset: Asset; amount?: string; memo?: string }) => call<{ id: string; url: string }>('POST', '/v1/stellar/pay/requests', body),
+  request: (id: string) => call<PayRequest>('GET', `/v1/stellar/pay/requests/${encodeURIComponent(id)}`),
+  requests: (to: string) => call<{ items: PayRequest[] }>('GET', `/v1/stellar/pay/requests?to=${to}`),
+  receipt: (hash: string) =>
+    call<{ hash: string; network: string; from: string; title: string; payments: { asset: string; delta: string; counterparty: string }[]; status: string; at: string; feePaidBy: string; explorer: string }>('GET', `/v1/stellar/receipts/${hash}`),
+  recurring: (address: string) => call<{ items: Recurring[] }>('GET', `/v1/stellar/accounts/${address}/recurring`, undefined, true),
+  schedule: (address: string, body: { to: string; asset: Asset; amount: string; everySecs: number; label?: string; sessionSecret: string; firstAt?: number }) =>
+    call<{ id: string }>('POST', `/v1/stellar/accounts/${address}/recurring`, body, true),
+  stopRecurring: (address: string, id: string) => call<{ ok: true }>('DELETE', `/v1/stellar/accounts/${address}/recurring/${id}`, undefined, true),
+}
+
+export const market = {
+  prices: (ids: string[]) => call<Record<string, { usd: number; usd_24h_change?: number }>>('GET', `/v1/market/prices?ids=${ids.join(',')}`),
+  history: (id: string, days = 30) => call<{ id: string; prices: [number, number][] }>('GET', `/v1/market/history/${id}?days=${days}`),
+  search: (q: string) => call<{ coins: { id: string; name: string; symbol: string; rank: number | null; thumb: string; verified: boolean }[] }>('GET', `/v1/market/search?q=${encodeURIComponent(q)}`),
+  balances: (chain: ChainId, address: string) => call<{ holdings: { symbol: string; amount: number; coingeckoId: string }[] }>('GET', `/v1/market/balances?chain=${chain}&address=${encodeURIComponent(address)}`),
+  health: () => call<{ chains: { chain: ChainId; ok: boolean; latencyMs: number; degraded?: boolean; error?: string }[] }>('GET', '/v1/market/chains/health'),
+}
+
+/* ---------------------------------------------------------------- account and sign-in */
+
+export const myAddress = () => getState().stellar?.address ?? null
+
+/** Finds (or creates, paid by Klyro) the Stellar account for this wallet's passkey. */
+export async function connectStellar(rec: PasskeyRecord) {
+  if (rec.kind === 'browser') throw new StellarError('Stellar accounts need a device passkey (Face ID, fingerprint or a security key), not a PIN browser key.', 'passkey_required', 400)
+  const found = await stellar.lookup(rec.publicKey)
+  const address = found.exists ? found.address : (await stellar.create(rec.publicKey, rec.credentialId, rec.label || 'First device')).address
+  setState((s) => ({ ...s, stellar: { address, createdAt: Date.now() } }))
+  return address
+}
+
+const assertionWire = (a: Awaited<ReturnType<typeof signChallenge>>) => ({
+  credentialId: a.credentialId,
+  authenticatorData: toB64url(a.authenticatorData),
+  clientDataJSON: toB64url(a.clientDataJSON),
+  signature: toB64url(a.signatureDer),
+})
+
+/** A server sign-in for the private routes (timeline, KYC, recurring): one passkey prompt, 12 hours. */
+export async function ensureSignedIn() {
+  if (sessionStorage.getItem(TOKEN_KEY)) return
+  const rec = getState().account?.passkey
+  const address = myAddress()
+  if (!rec || !address) throw new StellarError('Create your Stellar account first.', 'no_account', 400)
+  const ch = await call<{ id: string; challenge: string }>('POST', '/v1/stellar/auth/challenge', { address })
+  const a = await signChallenge(rec, fromB64url(ch.challenge))
+  const v = await call<{ token: string }>('POST', '/v1/stellar/auth/verify', { id: ch.id, publicKey: rec.publicKey, assertion: assertionWire(a) })
+  sessionStorage.setItem(TOKEN_KEY, v.token)
+}
+
+/** Signs a prepared action with this device's passkey and submits it. */
+export async function signAndSubmit(p: Prepared, rec: PasskeyRecord) {
+  if (!p.id || !p.payload) throw new StellarError('This action was blocked.', 'blocked', 400)
+  const a = await signChallenge(rec, fromB64url(p.payload))
+  return stellar.submit(p.id, rec.publicKey, assertionWire(a))
+}
+
+/* ---------------------------------------------------------------- keys */
+
+function crc16(b: Uint8Array) {
+  let crc = 0
+  for (const x of b) {
+    crc ^= x << 8
+    for (let i = 0; i < 8; i++) crc = crc & 0x8000 ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff
+  }
+  return crc
+}
+function strkey(version: number, payload: Uint8Array) {
+  const body = new Uint8Array([version, ...payload])
+  const c = crc16(body)
+  return base32.encode(new Uint8Array([...body, c & 0xff, c >> 8])).replace(/=+$/, '')
+}
+/** A fresh Ed25519 session key as Stellar strkeys (G... public, S... secret). */
+export function newStellarSessionKey() {
+  const secret = ed25519.utils.randomSecretKey()
+  const out = { publicKey: strkey(6 << 3, ed25519.getPublicKey(secret)), secret: strkey(18 << 3, secret) }
+  secret.fill(0)
+  return out
+}
+export function isStellarAddress(s: string) {
+  if (!/^[GC][A-Z2-7]{55}$/.test(s)) return false
+  try {
+    const raw = base32.decode(s)
+    const body = raw.slice(0, 33)
+    const c = crc16(body)
+    return raw[33] === (c & 0xff) && raw[34] === c >> 8
+  } catch {
+    return false
+  }
+}
+
+/* ---------------------------------------------------------------- chains and parsing */
+
+export type ChainId = 'stellar' | 'solana' | 'ethereum' | 'base' | 'starknet' | 'sui'
+export const CHAINS: Record<ChainId, { name: string; why: string }> = {
+  stellar: { name: 'Stellar', why: 'Your Klyro account: passkey payments, limits and lock, fees paid by Klyro.' },
+  solana: { name: 'Solana', why: 'Fast, low-cost transfers, swaps and app sessions.' },
+  ethereum: { name: 'Ethereum', why: 'DeFi, stablecoins and smart accounts.' },
+  base: { name: 'Base', why: 'Low-fee Ethereum layer 2 with USDC.' },
+  starknet: { name: 'Starknet', why: 'Native account abstraction and the Cairo ecosystem.' },
+  sui: { name: 'Sui', why: 'Object-based assets, games and Move apps.' },
+}
+
+/** Which chains an address could belong to, from its format alone. */
+export function detectChains(a: string): ChainId[] {
+  const s = a.trim()
+  if (/^[GC][A-Z2-7]{55}$/.test(s)) return ['stellar']
+  if (/^0x[0-9a-fA-F]{40}$/.test(s)) return ['ethereum', 'base']
+  if (/^0x[0-9a-fA-F]{64}$/.test(s)) return ['sui', 'starknet']
+  if (/^0x[0-9a-fA-F]{1,63}$/.test(s)) return ['starknet']
+  if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s)) return ['solana']
+  return []
+}
+
+export interface PayTarget {
+  to: string
+  asset?: Asset
+  amount?: string
+  memo?: string
+  requestId?: string
+}
+
+/**
+ * Reads what a QR code or pasted text asks for: a Klyro pay link (/pay/<id>), a SEP-7
+ * web+stellar:pay URI, or a bare Stellar address. Anything else is reported with the chain it
+ * looks like, so the user is warned before sending to the wrong network.
+ */
+export function parsePayment(raw: string): { ok: true; target: PayTarget } | { ok: false; reason: string } {
+  const s = raw.trim()
+  const link = /\/pay\/([A-Za-z0-9_-]{6,40})(?:[?#].*)?$/.exec(s)
+  if (link) return { ok: true, target: { to: '', requestId: link[1] } }
+  if (/^web\+stellar:pay\?/i.test(s)) {
+    const q = new URLSearchParams(s.slice(s.indexOf('?') + 1))
+    const to = q.get('destination') ?? ''
+    if (!isStellarAddress(to)) return { ok: false, reason: 'The payment request has no valid Stellar destination.' }
+    const code = (q.get('asset_code') ?? 'XLM').toUpperCase()
+    if (code !== 'XLM' && code !== 'USDC') return { ok: false, reason: `Klyro can pay in XLM or USDC, not ${code}.` }
+    return { ok: true, target: { to, asset: code as Asset, amount: q.get('amount') ?? undefined, memo: q.get('memo') ?? undefined } }
+  }
+  if (isStellarAddress(s)) return { ok: true, target: { to: s } }
+  const other = detectChains(s).filter((c) => c !== 'stellar')
+  if (other.length) return { ok: false, reason: `That looks like a ${other.map((c) => CHAINS[c].name).join(' or ')} address. Klyro Pay sends on Stellar; sending there would lose the funds.` }
+  if (/^[GC][A-Z2-7]{55}$/.test(s)) return { ok: false, reason: 'That Stellar address has a typo (its checksum does not match).' }
+  return { ok: false, reason: 'Not a payment code Klyro understands.' }
+}
+
+export const short = (a: string) => (a.length > 12 ? `${a.slice(0, 4)}…${a.slice(-4)}` : a)
+export const COINGECKO: Record<string, string> = { XLM: 'stellar', USDC: 'usd-coin', SOL: 'solana', ETH: 'ethereum', STRK: 'starknet', SUI: 'sui' }

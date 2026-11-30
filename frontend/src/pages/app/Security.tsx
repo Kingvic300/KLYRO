@@ -1,0 +1,403 @@
+import { useEffect, useMemo, useState } from 'react'
+import { motion } from 'motion/react'
+import { Activity, AppWindow, Fingerprint, KeyRound, ListChecks, Lock, LockOpen, Plus, ShieldAlert, ShieldCheck, SlidersHorizontal, Trash2, Users } from 'lucide-react'
+import { reviewStellar } from '../../components/StellarReview'
+import { SignInPrompt, StellarGate, usePrivate, useStellarState } from '../../components/StellarGate'
+import { Button, CopyText, Dot, Empty, Field, PageHead, Panel, Toggle, ago, cx } from '../../components/ui'
+import { toast } from '../../components/Toast'
+import { createPasskey, explainPasskeyError } from '../../lib/passkey'
+import { useStore } from '../../lib/store'
+import { isStellarAddress, newStellarSessionKey, short, stellar, type AccountState, type Asset, type StellarAction, type TimelineItem } from '../../lib/stellar'
+
+export default function Security() {
+  return (
+    <>
+      <PageHead title="Security">Rules your Stellar account enforces on-chain for every key that signs: limits, allowlist, emergency lock, devices, app sessions and guardians.</PageHead>
+      <StellarGate>
+        <SecurityCenter />
+      </StellarGate>
+    </>
+  )
+}
+
+function SecurityCenter() {
+  const { state, reload, error } = useStellarState()
+  const act = async (a: StellarAction) => {
+    const r = await reviewStellar(a)
+    if (r) reload()
+    return r
+  }
+  if (error) return <Panel label="Could not read the account"><p className="p-5 text-sm text-bad">{error}</p></Panel>
+  if (!state) return <p className="text-sm text-dim">Reading your account from Stellar…</p>
+  return (
+    <motion.div initial="hidden" animate="show" className="grid gap-5 lg:grid-cols-2">
+      <LockPanel state={state} act={act} />
+      <LimitsPanel state={state} act={act} />
+      <AllowlistPanel state={state} act={act} />
+      <DevicesPanel state={state} act={act} />
+      <SessionsPanel act={act} />
+      <GuardiansPanel state={state} act={act} />
+      <Timeline />
+    </motion.div>
+  )
+}
+
+type Act = (a: StellarAction) => Promise<unknown>
+
+function LockPanel({ state, act }: { state: AccountState; act: Act }) {
+  const locked = !!state.lock
+  return (
+    <Panel label="Emergency lock" aside={locked ? <Lock className="size-3.5 text-bad" /> : <ShieldCheck className="size-3.5 text-mint" />} className="lg:col-span-2">
+      <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="max-w-2xl">
+          <p className={cx('flex items-center gap-2 font-medium', locked ? 'text-bad' : 'text-mint')}>
+            <Dot tone={locked ? 'bad' : 'acid'} /> {locked ? `Locked ${ago(state.lock!.at * 1000)} by ${state.lock!.byGuardian ? `guardian ${short(state.lock!.by)}` : 'you'}` : 'Transfers are on'}
+          </p>
+          <p className="mt-1 text-sm text-dim">
+            {locked
+              ? 'Every transfer, approval and app session is refused by the contract. Only your passkey can unlock.'
+              : 'Lost your phone, or think an app or key is compromised? Lock stops every outgoing transfer and app session at once. Your guardians can lock it too.'}
+          </p>
+        </div>
+        {locked ? (
+          <Button variant="ghost" onClick={() => act({ type: 'unlock' })}>
+            <LockOpen className="size-4" /> Unlock
+          </Button>
+        ) : (
+          <Button variant="danger" onClick={() => act({ type: 'lock' })}>
+            <Lock className="size-4" /> Lock now
+          </Button>
+        )}
+      </div>
+    </Panel>
+  )
+}
+
+function LimitsPanel({ state, act }: { state: AccountState; act: Act }) {
+  const [asset, setAsset] = useState<Asset>('USDC')
+  const cur = state.limits[asset]
+  const [perTx, setPerTx] = useState('')
+  const [daily, setDaily] = useState('')
+  useEffect(() => {
+    setPerTx(cur?.perTx ?? '')
+    setDaily(cur?.daily ?? '')
+  }, [asset, cur?.perTx, cur?.daily])
+  const valid = Number(perTx) > 0 && Number(daily) >= Number(perTx)
+  return (
+    <Panel label="Spending limits" aside={<SlidersHorizontal className="size-3.5 text-dim" />}>
+      <div className="space-y-4 p-5">
+        <div className="flex gap-1 rounded-full bg-raise p-1">
+          {(['USDC', 'XLM'] as Asset[]).map((a) => (
+            <button key={a} onClick={() => setAsset(a)} className={cx('flex-1 rounded-full px-3 py-1.5 text-sm', asset === a ? 'bg-panel text-fg shadow-sm' : 'text-dim')}>
+              {a}
+            </button>
+          ))}
+        </div>
+        {cur ? (
+          <div>
+            <div className="flex justify-between text-xs text-dim">
+              <span>Sent today</span>
+              <span className="font-mono">
+                {cur.spentToday} / {cur.daily} {asset}
+              </span>
+            </div>
+            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-raise">
+              <div className="h-full rounded-full bg-acid" style={{ width: `${Math.min(100, (Number(cur.spentToday) / Number(cur.daily)) * 100)}%` }} />
+            </div>
+          </div>
+        ) : (
+          <p className="text-sm text-warn">No {asset} limit. Any key that can sign could send it all.</p>
+        )}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Per transfer" inputMode="decimal" value={perTx} onChange={(e) => setPerTx(e.target.value.replace(/[^\d.]/g, ''))} suffix={asset} />
+          <Field label="Per day (UTC)" inputMode="decimal" value={daily} onChange={(e) => setDaily(e.target.value.replace(/[^\d.]/g, ''))} suffix={asset} />
+        </div>
+        <div className="flex gap-2">
+          <Button variant="primary" className="flex-1" disabled={!valid} onClick={() => act({ type: 'set_limit', asset, perTx, daily })}>
+            {cur ? 'Update limit' : 'Set limit'}
+          </Button>
+          {cur && (
+            <Button variant="quiet" onClick={() => act({ type: 'remove_limit', asset })}>
+              Remove
+            </Button>
+          )}
+        </div>
+        <p className="text-xs text-dim">Held by the contract for every signer, including app sessions. A limited token also refuses approvals.</p>
+      </div>
+    </Panel>
+  )
+}
+
+function AllowlistPanel({ state, act }: { state: AccountState; act: Act }) {
+  const [addr, setAddr] = useState('')
+  const [label, setLabel] = useState('')
+  const ok = isStellarAddress(addr.trim())
+  return (
+    <Panel label="Address allowlist" aside={<ListChecks className="size-3.5 text-dim" />}>
+      <div className="space-y-4 p-5">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <p className="text-sm">Only send to approved addresses</p>
+            <p className="mt-1 text-xs text-dim">When on, the contract refuses every transfer and approval to anyone not listed, whoever signs.</p>
+          </div>
+          <Toggle on={state.allowlistOn} onChange={(on) => act({ type: 'set_allowlist', on })} label="Allowlist" />
+        </div>
+        <ul className="divide-y divide-line rounded-xl border border-line">
+          {state.allowlist.length === 0 && <li className="px-4 py-3 text-sm text-dim">No addresses yet.</li>}
+          {state.allowlist.map((a) => (
+            <li key={a} className="flex items-center justify-between gap-2 px-4 py-2.5">
+              <CopyText value={a} display={short(a)} />
+              <button onClick={() => act({ type: 'disallow', address: a })} className="text-faint hover:text-bad" aria-label="Remove">
+                <Trash2 className="size-4" />
+              </button>
+            </li>
+          ))}
+        </ul>
+        <div className="grid gap-2 sm:grid-cols-[1fr_9rem]">
+          <Field label="Address" placeholder="G… or C…" value={addr} onChange={(e) => setAddr(e.target.value)} hint={addr && !ok ? 'Not a valid Stellar address.' : undefined} />
+          <Field label="Name" placeholder="Mum" value={label} onChange={(e) => setLabel(e.target.value)} />
+        </div>
+        <Button className="w-full" disabled={!ok} onClick={async () => (await act({ type: 'allow', address: addr.trim(), label: label || undefined })) && (setAddr(''), setLabel(''))}>
+          <Plus className="size-4" /> Add to allowlist
+        </Button>
+      </div>
+    </Panel>
+  )
+}
+
+function DevicesPanel({ state, act }: { state: AccountState; act: Act }) {
+  const mine = useStore((s) => s.account?.passkey.credentialId)
+  const [label, setLabel] = useState('')
+  return (
+    <Panel label="Devices and passkeys" aside={<Fingerprint className="size-3.5 text-dim" />}>
+      <div className="space-y-4 p-5">
+        <ul className="divide-y divide-line rounded-xl border border-line">
+          {state.devices.map((d) => (
+            <li key={d.publicKey} className="flex items-center justify-between gap-3 px-4 py-3">
+              <div className="min-w-0">
+                <p className="flex items-center gap-2 text-sm">
+                  {d.label}
+                  {d.credentialId === mine && <span className="rounded-full bg-acid/20 px-2 py-0.5 text-[11px] text-acid-ink">This device</span>}
+                </p>
+                <p className="text-xs text-dim">
+                  {d.addedAt ? `Added ${ago(new Date(d.addedAt).getTime())}` : 'Added before labels'}
+                  {d.lastUsedAt ? ` · last used ${ago(new Date(d.lastUsedAt).getTime())}` : ''}
+                </p>
+              </div>
+              <Button variant="danger" className="h-8 px-3 text-xs" disabled={state.devices.length <= 1} onClick={() => act({ type: 'remove_passkey', publicKey: d.publicKey })}>
+                Revoke
+              </Button>
+            </li>
+          ))}
+        </ul>
+        <Field label="New device name" placeholder="Work laptop, YubiKey…" value={label} onChange={(e) => setLabel(e.target.value)} />
+        <Button
+          className="w-full"
+          disabled={!label.trim() || state.devices.length >= 5}
+          onClick={async () => {
+            try {
+              const rec = await createPasskey(label.trim())
+              if (await act({ type: 'add_passkey', publicKey: rec.publicKey, credentialId: rec.credentialId, label: label.trim() })) setLabel('')
+            } catch (e) {
+              toast.error('No passkey created', explainPasskeyError(e).title)
+            }
+          }}
+        >
+          <KeyRound className="size-4" /> Create and add a passkey
+        </Button>
+        <p className="text-xs text-dim">Up to 5. Every passkey has full control, so revoke any you no longer hold. Your last one can't be removed.</p>
+      </div>
+    </Panel>
+  )
+}
+
+function SessionsPanel({ act }: { act: Act }) {
+  const tl = usePrivate((a) => stellar.timeline(a, 'session'))
+  const [label, setLabel] = useState('')
+  const [asset, setAsset] = useState<Asset>('USDC')
+  const [limit, setLimit] = useState('10')
+  const [hours, setHours] = useState('24')
+  const [recipient, setRecipient] = useState('')
+  const [secret, setSecret] = useState<{ pub: string; secret: string } | null>(null)
+  const sessions = useMemo(() => {
+    const created = new Map<string, { label: string; limit: string; asset: string; expiresAt: number; at: string }>()
+    const revoked = new Set<string>()
+    for (const e of [...(tl.data?.items ?? [])].reverse()) {
+      const a = (e.detail as { action?: StellarAction } | null)?.action
+      if (e.status !== 'confirmed' || !a) continue
+      if (a.type === 'create_session') created.set(a.sessionKey, { label: a.label ?? 'App', limit: a.limit, asset: a.asset, expiresAt: a.expiresAt, at: e.at })
+      if (a.type === 'revoke_session') revoked.add(a.sessionKey)
+    }
+    return [...created.entries()].filter(([k, v]) => !revoked.has(k) && v.expiresAt * 1000 > Date.now())
+  }, [tl.data])
+  const okRecipient = !recipient || isStellarAddress(recipient.trim())
+  return (
+    <Panel label="App sessions" aside={<AppWindow className="size-3.5 text-dim" />}>
+      <div className="space-y-4 p-5">
+        <p className="text-sm text-dim">Give a game, AI agent or trading app a key that can spend up to a limit, for a while, without asking you each time. It can never change your settings.</p>
+        {tl.needsSignIn ? (
+          <SignInPrompt onSignIn={tl.signIn} what="your app sessions" />
+        ) : (
+          <ul className="divide-y divide-line rounded-xl border border-line">
+            {sessions.length === 0 && <li className="px-4 py-3 text-sm text-dim">No active sessions.</li>}
+            {sessions.map(([k, v]) => (
+              <li key={k} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                <div className="min-w-0 text-sm">
+                  <p>{v.label}</p>
+                  <p className="text-xs text-dim">
+                    up to {v.limit} {v.asset} · ends {new Date(v.expiresAt * 1000).toLocaleString()}
+                  </p>
+                </div>
+                <Button variant="danger" className="h-8 px-3 text-xs" onClick={async () => (await act({ type: 'revoke_session', sessionKey: k })) && tl.reload()}>
+                  Revoke
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="App name" placeholder="Chess game" value={label} onChange={(e) => setLabel(e.target.value)} />
+          <Field label="Can spend up to" inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value.replace(/[^\d.]/g, ''))} suffix={<button onClick={() => setAsset(asset === 'USDC' ? 'XLM' : 'USDC')}>{asset}</button>} />
+          <Field label="For (hours, max 720)" inputMode="numeric" value={hours} onChange={(e) => setHours(e.target.value.replace(/\D/g, ''))} />
+          <Field label="Only to (optional)" placeholder="G… or C…" value={recipient} onChange={(e) => setRecipient(e.target.value)} hint={!okRecipient ? 'Not a valid address.' : undefined} />
+        </div>
+        <Button
+          className="w-full"
+          disabled={!label.trim() || !(Number(limit) > 0) || !(Number(hours) > 0) || Number(hours) > 720 || !okRecipient}
+          onClick={async () => {
+            const k = newStellarSessionKey()
+            const r = await act({ type: 'create_session', sessionKey: k.publicKey, asset, limit, expiresAt: Math.floor(Date.now() / 1000) + Number(hours) * 3600, recipient: recipient.trim() || null, label: label.trim() })
+            if (r) {
+              setSecret({ pub: k.publicKey, secret: k.secret })
+              tl.reload()
+            }
+          }}
+        >
+          <Plus className="size-4" /> Create session key
+        </Button>
+        {secret && (
+          <div className="space-y-2 rounded-xl border border-warn/40 bg-warn/10 p-4 text-sm">
+            <p className="font-medium text-warn">Give this secret to the app, once. Klyro does not keep it.</p>
+            <CopyText value={secret.secret} display={`${secret.secret.slice(0, 10)}…`} />
+            <p className="text-xs text-dim">Public key {short(secret.pub)}. Anyone with the secret can spend within the session's limit until it ends or you revoke it.</p>
+            <Button variant="quiet" className="h-8 px-0" onClick={() => setSecret(null)}>
+              I've saved it
+            </Button>
+          </div>
+        )}
+      </div>
+    </Panel>
+  )
+}
+
+function GuardiansPanel({ state, act }: { state: AccountState; act: Act }) {
+  const cfg = state.recoveryConfig
+  const [list, setList] = useState<string[]>(cfg?.guardians ?? [])
+  const [add, setAdd] = useState('')
+  const [threshold, setThreshold] = useState(cfg?.threshold ?? 2)
+  const [hours, setHours] = useState(String(cfg ? Math.round(cfg.timelockSecs / 3600) : 48))
+  const t = Math.min(threshold, list.length || 1)
+  return (
+    <Panel label="Guardians and recovery" aside={<Users className="size-3.5 text-dim" />}>
+      <div className="space-y-4 p-5">
+        {state.recovery && (
+          <div className="rounded-xl border border-warn/40 bg-warn/10 p-4 text-sm">
+            <p className="flex items-center gap-2 font-medium text-warn">
+              <ShieldAlert className="size-4" /> A recovery is in progress
+            </p>
+            <p className="mt-1 text-xs text-dim">
+              {state.recovery.approvals.length} approval(s).{' '}
+              {state.recovery.executableAt ? `Can run after ${new Date(state.recovery.executableAt * 1000).toLocaleString()}.` : 'Threshold not met yet.'} If this wasn't you, cancel it now.
+            </p>
+            <Button variant="danger" className="mt-3" onClick={() => act({ type: 'cancel_recovery' })}>
+              Cancel recovery
+            </Button>
+          </div>
+        )}
+        <p className="text-sm text-dim">Trusted people or your other wallets. Enough of them together can move the account to a new passkey after a wait you can cancel. Any one can lock it in an emergency.</p>
+        <ul className="divide-y divide-line rounded-xl border border-line">
+          {list.length === 0 && <li className="px-4 py-3 text-sm text-dim">No guardians.</li>}
+          {list.map((g) => (
+            <li key={g} className="flex items-center justify-between px-4 py-2.5">
+              <CopyText value={g} display={short(g)} />
+              <button onClick={() => setList(list.filter((x) => x !== g))} className="text-faint hover:text-bad" aria-label="Remove">
+                <Trash2 className="size-4" />
+              </button>
+            </li>
+          ))}
+        </ul>
+        <div className="flex gap-2">
+          <Field className="flex-1" label="Guardian address" placeholder="G…" value={add} onChange={(e) => setAdd(e.target.value)} />
+          <Button className="mt-6" disabled={!isStellarAddress(add.trim()) || list.includes(add.trim()) || list.length >= 7} onClick={() => (setList([...list, add.trim()]), setAdd(''))}>
+            Add
+          </Button>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label={`Approvals needed (of ${list.length})`} inputMode="numeric" value={String(t)} onChange={(e) => setThreshold(Number(e.target.value.replace(/\D/g, '')) || 1)} />
+          <Field label="Wait before recovery" inputMode="numeric" value={hours} onChange={(e) => setHours(e.target.value.replace(/\D/g, ''))} suffix="hours" />
+        </div>
+        <Button
+          variant="primary"
+          className="w-full"
+          disabled={Number(hours) < 1 || Number(hours) > 720}
+          onClick={() => act({ type: 'set_recovery', guardians: list, threshold: list.length ? t : 0, timelockSecs: Math.max(600, Number(hours) * 3600) })}
+        >
+          Save guardians
+        </Button>
+      </div>
+    </Panel>
+  )
+}
+
+const KIND_LABEL: Record<string, string> = { sign_in: 'Sign-ins', device: 'Devices', transfer: 'Transfers', policy: 'Settings', lock: 'Lock', session: 'Sessions', recovery: 'Recovery', kyc: 'Verification', approval: 'Approvals', account: 'Account' }
+
+export function Timeline() {
+  const [kind, setKind] = useState<string>('')
+  const tl = usePrivate((a) => stellar.timeline(a, kind || undefined), [kind])
+  return (
+    <Panel label="Security timeline" aside={<Activity className="size-3.5 text-dim" />} className="lg:col-span-2">
+      {tl.needsSignIn ? (
+        <SignInPrompt onSignIn={tl.signIn} what="your security timeline" />
+      ) : (
+        <div className="p-5">
+          <div className="mb-4 flex flex-wrap gap-1.5">
+            {['', ...Object.keys(KIND_LABEL)].map((k) => (
+              <button key={k} onClick={() => setKind(k)} className={cx('rounded-full border px-3 py-1 text-xs', kind === k ? 'border-acid bg-acid/15 text-acid-ink' : 'border-line text-dim hover:text-fg')}>
+                {k ? KIND_LABEL[k] : 'All'}
+              </button>
+            ))}
+          </div>
+          {!tl.data ? (
+            <p className="text-sm text-dim">Loading…</p>
+          ) : tl.data.items.length === 0 ? (
+            <Empty icon={<Activity className="size-5" />} title="Nothing yet" />
+          ) : (
+            <ol className="relative space-y-3 border-l border-line pl-5">
+              {tl.data.items.map((e: TimelineItem) => (
+                <li key={e.id} className="relative">
+                  <span className={cx('absolute top-1.5 -left-[25px] size-2.5 rounded-full ring-4 ring-[var(--k-panel)]', e.status === 'failed' ? 'bg-bad' : e.kind === 'lock' ? 'bg-warn' : 'bg-mint')} />
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                    <p className={cx('text-sm', e.status === 'failed' && 'text-bad')}>{e.title}</p>
+                    <span className="text-xs text-faint">{new Date(e.at).toLocaleString()}</span>
+                  </div>
+                  <p className="text-xs text-dim">
+                    {KIND_LABEL[e.kind] ?? e.kind}
+                    {e.explorer && (
+                      <>
+                        {' · '}
+                        <a href={e.explorer} target="_blank" rel="noreferrer" className="hover:text-acid-ink">
+                          transaction
+                        </a>
+                      </>
+                    )}
+                    {typeof (e.detail as { error?: string } | null)?.error === 'string' && <> · {(e.detail as { error: string }).error}</>}
+                  </p>
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      )}
+    </Panel>
+  )
+}

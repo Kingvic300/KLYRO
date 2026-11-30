@@ -1,0 +1,209 @@
+import { useEffect, useState } from 'react'
+import { motion } from 'motion/react'
+import { AlertTriangle, Globe, HeartPulse, Plus, Search, Star, Trash2 } from 'lucide-react'
+import { useStellarState } from '../../components/StellarGate'
+import { Button, CopyText, Dot, Empty, Field, PageHead, Panel, cx } from '../../components/ui'
+import { setState, uid, useStore } from '../../lib/store'
+import { CHAINS, detectChains, market, short, stellar, type ChainId } from '../../lib/stellar'
+
+export default function Chains() {
+  return (
+    <>
+      <PageHead title="Networks">
+        Your Klyro account lives on Stellar. Watch wallets on Solana, Ethereum, Base, Starknet and Sui to see everything in one place. Watched wallets are read-only: Klyro never holds their keys.
+      </PageHead>
+      <motion.div initial="hidden" animate="show" className="grid gap-5 lg:grid-cols-3">
+        <Unified />
+        <Health />
+        <AddWallet />
+        <Discover />
+      </motion.div>
+    </>
+  )
+}
+
+function Unified() {
+  const wallets = useStore((s) => s.watchWallets)
+  const { address, state } = useStellarState()
+  const [rows, setRows] = useState<Record<string, { symbol: string; amount: number }[] | 'error'>>({})
+  useEffect(() => {
+    wallets.forEach((w) => market.balances(w.chain, w.address).then((r) => setRows((x) => ({ ...x, [w.id]: r.holdings })), () => setRows((x) => ({ ...x, [w.id]: 'error' }))))
+  }, [wallets])
+  return (
+    <Panel className="lg:col-span-2" label="Balances on every network" aside={<Globe className="size-3.5 text-dim" />}>
+      <ul className="divide-y divide-line">
+        {address && (
+          <li className="flex items-start justify-between gap-3 px-5 py-3">
+            <div className="min-w-0">
+              <p className="text-sm font-medium">Klyro account · Stellar</p>
+              <CopyText value={address} display={short(address)} className="text-xs" />
+            </div>
+            <p className="text-right font-mono text-sm">
+              {Object.entries(state?.balances ?? {}).map(([k, v]) => (
+                <span key={k} className="block">
+                  {Number(v).toLocaleString(undefined, { maximumFractionDigits: 4 })} {k}
+                </span>
+              ))}
+            </p>
+          </li>
+        )}
+        {wallets.map((w) => {
+          const r = rows[w.id]
+          return (
+            <li key={w.id} className="flex items-start justify-between gap-3 px-5 py-3">
+              <div className="min-w-0">
+                <p className="text-sm font-medium">
+                  {w.label} · {CHAINS[w.chain].name} <span className="text-xs font-normal text-dim">watch-only</span>
+                </p>
+                <CopyText value={w.address} display={short(w.address)} className="text-xs" />
+              </div>
+              <div className="flex items-start gap-3">
+                <p className="text-right font-mono text-sm">
+                  {r === 'error' ? (
+                    <span className="text-bad">unavailable</span>
+                  ) : !r ? (
+                    '…'
+                  ) : r.length === 0 ? (
+                    <span className="text-dim">empty</span>
+                  ) : (
+                    r.map((h) => (
+                      <span key={h.symbol} className="block">
+                        {h.amount.toLocaleString(undefined, { maximumFractionDigits: 4 })} {h.symbol}
+                      </span>
+                    ))
+                  )}
+                </p>
+                <button onClick={() => setState((s) => ({ ...s, watchWallets: s.watchWallets.filter((x) => x.id !== w.id) }))} className="text-faint hover:text-bad" aria-label="Remove">
+                  <Trash2 className="size-4" />
+                </button>
+              </div>
+            </li>
+          )
+        })}
+        {!address && wallets.length === 0 && <Empty icon={<Globe className="size-5" />} title="Nothing to show yet" />}
+      </ul>
+    </Panel>
+  )
+}
+
+function Health() {
+  const [h, setH] = useState<Awaited<ReturnType<typeof market.health>>['chains'] | null>(null)
+  const [st, setSt] = useState<Awaited<ReturnType<typeof stellar.health>> | null>(null)
+  useEffect(() => {
+    const load = () => {
+      market.health().then((r) => setH(r.chains), () => {})
+      stellar.health().then(setSt, () => {})
+    }
+    load()
+    const t = setInterval(load, 60_000)
+    return () => clearInterval(t)
+  }, [])
+  return (
+    <Panel label="Network health" aside={<HeartPulse className="size-3.5 text-dim" />}>
+      <ul className="space-y-2.5 p-5 text-sm">
+        {st && (
+          <li className="flex items-center justify-between">
+            <span className="flex items-center gap-2">
+              <Dot tone={st.ok ? 'acid' : 'bad'} /> Klyro on Stellar {st.network}
+            </span>
+            <span className="text-xs text-dim">{st.ok ? `${st.latencyMs} ms · ledger ${st.ledger?.toLocaleString()}` : st.status}</span>
+          </li>
+        )}
+        {h?.map((c) => (
+          <li key={c.chain} className="flex items-center justify-between">
+            <span className="flex items-center gap-2">
+              <Dot tone={!c.ok ? 'bad' : c.degraded ? 'warn' : 'acid'} /> {CHAINS[c.chain].name}
+            </span>
+            <span className={cx('text-xs', c.ok ? 'text-dim' : 'text-bad')}>{c.ok ? `${c.latencyMs} ms${c.degraded ? ' · slow' : ''}` : 'down'}</span>
+          </li>
+        ))}
+        {!h && <li className="text-dim">Checking…</li>}
+      </ul>
+      <p className="border-t border-line px-5 py-2.5 text-xs text-dim">When a network is down or slow, payments on it may fail or take longer.</p>
+    </Panel>
+  )
+}
+
+function AddWallet() {
+  const [address, setAddress] = useState('')
+  const [chain, setChain] = useState<ChainId | ''>('')
+  const [label, setLabel] = useState('')
+  const fits = detectChains(address)
+  const effective = chain || (fits.length === 1 ? fits[0] : '')
+  const mismatch = address.trim() && chain && !fits.includes(chain)
+  return (
+    <Panel className="lg:col-span-2" label="Watch a wallet" aside={<Plus className="size-3.5 text-dim" />}>
+      <div className="space-y-3 p-5">
+        <Field label="Address" placeholder="0x…, G…, or a Solana address" value={address} onChange={(e) => setAddress(e.target.value)} />
+        <div className="flex flex-wrap gap-1.5">
+          {(Object.keys(CHAINS) as ChainId[]).map((c) => (
+            <button
+              key={c}
+              onClick={() => setChain(chain === c ? '' : c)}
+              className={cx('rounded-full border px-3 py-1 text-xs', effective === c ? 'border-acid bg-acid/15 text-acid-ink' : fits.includes(c) ? 'border-line-strong text-fg' : 'border-line text-faint')}
+            >
+              {CHAINS[c].name}
+            </button>
+          ))}
+        </div>
+        {address.trim() && fits.length === 0 && <p className="text-xs text-bad">That doesn't look like an address on any supported network.</p>}
+        {fits.length > 1 && !chain && <p className="text-xs text-dim">This format is used by {fits.map((f) => CHAINS[f].name).join(' and ')}. Pick the network.</p>}
+        {mismatch && (
+          <p className="flex gap-2 rounded-xl border border-warn/40 bg-warn/10 px-3 py-2 text-xs text-warn">
+            <AlertTriangle className="size-4 shrink-0" /> Network mismatch: that is not a {CHAINS[chain as ChainId].name} address. Sending tokens to an address on the wrong network usually loses them.
+          </p>
+        )}
+        {effective && <p className="text-xs text-dim">{CHAINS[effective].why}</p>}
+        <Field label="Name" placeholder="Ledger, MetaMask, savings…" value={label} onChange={(e) => setLabel(e.target.value)} />
+        <Button
+          className="w-full"
+          disabled={!effective || !!mismatch}
+          onClick={() => {
+            setState((s) => ({ ...s, watchWallets: [...s.watchWallets, { id: uid(), chain: effective as ChainId, address: address.trim(), label: label.trim() || CHAINS[effective as ChainId].name }].slice(-20) }))
+            setAddress('')
+            setLabel('')
+            setChain('')
+          }}
+        >
+          Watch wallet
+        </Button>
+      </div>
+    </Panel>
+  )
+}
+
+function Discover() {
+  const [q, setQ] = useState('')
+  const [coins, setCoins] = useState<Awaited<ReturnType<typeof market.search>>['coins']>([])
+  const watch = useStore((s) => s.watchlist)
+  useEffect(() => {
+    if (q.trim().length < 2) return setCoins([])
+    const t = setTimeout(() => market.search(q.trim()).then((r) => setCoins(r.coins), () => {}), 350)
+    return () => clearTimeout(t)
+  }, [q])
+  return (
+    <Panel label="Discover tokens" aside={<Search className="size-3.5 text-dim" />}>
+      <div className="p-5">
+        <Field label="Search" placeholder="USDC, Starknet, Sui…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <ul className="mt-3 space-y-1">
+          {coins.map((c) => (
+            <li key={c.id} className="flex items-center gap-2 text-sm">
+              <img src={c.thumb} alt="" className="size-4 rounded-full" />
+              <span className="min-w-0 truncate">{c.name}</span>
+              <span className="text-xs text-dim uppercase">{c.symbol}</span>
+              {c.verified ? <Star className="size-3 text-acid-ink" aria-label="Verified: top 500 by market cap" /> : <span className="text-[10px] text-warn">unverified</span>}
+              <button
+                disabled={watch.includes(c.id)}
+                onClick={() => setState((s) => ({ ...s, watchlist: [...s.watchlist, c.id].slice(-20) }))}
+                className="ml-auto text-xs text-acid-ink disabled:text-faint"
+              >
+                {watch.includes(c.id) ? 'Watching' : 'Watch'}
+              </button>
+            </li>
+          ))}
+        </ul>
+        <p className="mt-3 text-xs text-dim">Verified means ranked in the top 500 by market cap. Scam tokens often copy real names; check the contract before buying.</p>
+      </div>
+    </Panel>
+  )
+}

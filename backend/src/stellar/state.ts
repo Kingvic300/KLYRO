@@ -4,7 +4,7 @@
  * token contracts by simulation.
  */
 import { Address, Contract, TransactionBuilder, rpc, scValToNative, xdr } from '@stellar/stellar-sdk'
-import { server } from './core'
+import { paymasterAccount, server } from './core'
 import { tokens, type StellarDeployment } from './net'
 
 export interface AccountState {
@@ -88,7 +88,7 @@ export async function readAccount(n: StellarDeployment, address: string): Promis
 /** Read-only call of a contract function by simulation. */
 export async function view(n: StellarDeployment, contract: string, fn: string, args: xdr.ScVal[] = []) {
   const s = server(n)
-  const source = await s.getAccount(n.paymaster.publicKey())
+  const source = await paymasterAccount(n, s)
   const tx = new TransactionBuilder(source, { fee: '100', networkPassphrase: n.passphrase }).addOperation(new Contract(contract).call(fn, ...args)).setTimeout(60).build()
   const sim = await s.simulateTransaction(tx)
   if (rpc.Api.isSimulationError(sim) || !sim.result) throw new Error(`${fn} failed: ${rpc.Api.isSimulationError(sim) ? sim.error : 'no result'}`)

@@ -135,8 +135,18 @@ export function marketRoutes(ctx: Ctx) {
   r.get('/prices', async (c) => {
     const q = query(c, z.object({ ids: z.string().regex(/^[a-z0-9,-]{1,400}$/) }))
     const ids = [...new Set(q.ids.split(','))].slice(0, 30).sort().join(',')
-    const v = await cached(ctx, `mkt:p:${ids}`, 60, () => gecko<Record<string, { usd: number; usd_24h_change?: number }>>(ctx, `/simple/price?ids=${ids}&vs_currencies=usd&include_24hr_change=true`))
-    return c.json(v)
+    try {
+      return c.json(await cached(ctx, `mkt:p:${ids}`, 60, () => gecko<Record<string, { usd: number; usd_24h_change?: number }>>(ctx, `/simple/price?ids=${ids}&vs_currencies=usd&include_24hr_change=true`)))
+    } catch (e) {
+      // The free price API rate-limits; never leave a balance unpriced when a fallback exists.
+      const out: Record<string, { usd: number }> = {}
+      for (const coin of ids.split(',')) {
+        const p = await usdPrice(ctx, coin)
+        if (p !== null) out[coin] = { usd: p }
+      }
+      if (!Object.keys(out).length) throw e
+      return c.json(out)
+    }
   })
 
   /** Daily USD prices for net-worth history, P&L and watchlist charts. */
@@ -184,7 +194,24 @@ export async function usdPrice(ctx: Ctx, coin: string): Promise<number | null> {
     if (p) await ctx.redis.set(`mkt:last:${coin}`, String(p), 'EX', 7 * 86_400).catch(() => {})
     return p ?? null
   } catch {
+    // XLM has a native fallback: the mid price of XLM/USDC on Stellar's own DEX.
+    if (coin === 'stellar') {
+      const dex = await xlmFromDex(ctx)
+      if (dex) return dex
+    }
     const last = await ctx.redis.get(`mkt:last:${coin}`).catch(() => null)
     return last ? Number(last) : null
+  }
+}
+
+async function xlmFromDex(ctx: Ctx): Promise<number | null> {
+  try {
+    const r = await ctx.fetch(`${HORIZON}/order_book?selling_asset_type=native&buying_asset_type=credit_alphanum4&buying_asset_code=USDC&buying_asset_issuer=GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN&limit=1`, { signal: AbortSignal.timeout(8_000) })
+    const j = (await r.json()) as { bids: { price: string }[]; asks: { price: string }[] }
+    const bid = Number(j.bids[0]?.price)
+    const ask = Number(j.asks[0]?.price)
+    return bid > 0 && ask > 0 ? (bid + ask) / 2 : null
+  } catch {
+    return null
   }
 }
