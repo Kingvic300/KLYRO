@@ -19,6 +19,8 @@ import { legacyFlags, mountLegacy } from './legacy/legacy'
 import { assistantRoute } from './assistant/assistant'
 import { appKey, sponsorRoutes } from './sponsor/appkeys'
 import { ngnRoutes } from './ngn/routes'
+import { liveAdapter } from './ngn/ngn'
+import { mockNgnRoutes } from './legacy/mock-naira'
 import { privacyRoutes } from './privacy'
 import { openapi } from './openapi'
 import { metrics } from './lib/metrics'
@@ -122,7 +124,7 @@ export function createApp(ctx: Ctx) {
     const d = await deps(ctx)
     return c.json({
       ok: true,
-      features: { assistant: !!ctx.cfg.GROQ_API_KEY, linq: f.naira, email: !!ctx.email && d.db, emailGuardian: !!ctx.email && !!ctx.guardians, relay: relayReady && d.db && d.redis, swap: false, accounts: d.db && d.redis && relayReady, contacts: d.db && d.redis, recovery: relayReady && d.db && d.redis },
+      features: { assistant: !!ctx.cfg.GROQ_API_KEY, linq: f.naira || (ctx.cfg.LINQ_ENABLED && !!liveAdapter(ctx)), email: !!ctx.email && d.db, emailGuardian: !!ctx.email && !!ctx.guardians, relay: relayReady && d.db && d.redis, swap: false, accounts: d.db && d.redis && relayReady, contacts: d.db && d.redis, recovery: relayReady && d.db && d.redis },
       mock: { naira: f.naira, email: false, relay: false, swap: false },
       providers: { email: ctx.email?.name ?? null, keyStore: ctx.guardians?.kind ?? null, paymasterSigner: Object.values(nets)[0]?.paymaster.kind ?? null },
       model: ctx.cfg.GROQ_API_KEY ? ctx.cfg.GROQ_MODEL : null,
@@ -178,7 +180,8 @@ export function createApp(ctx: Ctx) {
   v1.route('/recovery', recoveryRoutes(ctx))
   v1.post('/assistant/chat', requireSession(ctx), assistantRoute(ctx))
   v1.route('/', emailRoutes(ctx))
-  v1.route('/', ngnRoutes(ctx))
+  // Test mode (NAIRA_MOCK) swaps in a stand-in with the same routes and shapes; nothing moves money.
+  v1.route('/', legacyFlags(ctx).naira ? mockNgnRoutes(ctx) : ngnRoutes(ctx))
   v1.route('/', privacyRoutes(ctx))
   v1.get('/names/:name', requireSession(ctx), limit(ctx, 'names', 60, 60, 'account'), async (c) => c.json(await resolveName(ctx, c.req.param('name'))))
 

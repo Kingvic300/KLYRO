@@ -1,29 +1,31 @@
 /**
- * NAIRA_MOCK=1: a stand-in for Linq with the same routes, request shapes and
- * { error, code } replies. Nothing here moves money. Rates are fixed test values.
+ * NAIRA_MOCK=1: a stand-in for Linq mounted at /v1 in place of the real naira routes, with the
+ * same paths, request shapes, response shapes and { error, code } replies as backend/src/ngn.
+ * Nothing here moves money. Rates are fixed test values. Works on any network, unlike the real rails.
  */
-import type { Hono, Context } from 'hono'
-// eslint-disable-next-line
-type AnyHono = Hono<any>
+import { Hono } from 'hono'
+import { z } from 'zod'
+import type { Ctx, Env } from '../context'
+import { body, requireSession } from '../lib/http'
+import { ApiError, bad } from '../lib/errors'
 
-const RATE_IN = 1500 // NGN per USDC when buying (test value)
-const RATE_OUT = 1480 // NGN per USDC when cashing out (test value)
-const ONRAMP_FEE = 150
-const OFFRAMP_FEE = 100
+const RATE_IN = '1500.00' // NGN per USDC when buying (test value)
+const RATE_OUT = '1480.00' // NGN per USDC when cashing out (test value)
+const QUOTE_SECS = 300
 
-type Order = { orderId: string; kind: 'onramp' | 'offramp' | 'bill'; createdAt: number; amountNgn: number; amountUsdc: number; status: string }
+type Kind = 'onramp' | 'offramp'
+type Quote = { accountId: number; kind: Kind; amountUsdc: bigint; amountNgnKobo: bigint; expiresAt: number; used: boolean }
+type Order = { accountId: number; ourRef: string; kind: Kind; createdAt: number; amountUsdc: bigint; amountNgnKobo: bigint; idempotencyKey: string; quoteId: string }
+const quotes = new Map<string, Quote>()
 const orders = new Map<string, Order>()
-const customers = new Map<string, { verified: boolean }>()
+const customers = new Map<number, { verified: boolean }>()
 
-const id = (p: string) => `${p}_${crypto.randomUUID().slice(0, 12)}`
 const digits = (n: number) => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('')
-const fail = (c: Context, status: number, code: string, error: string) => c.json({ error, code }, status as 400)
 
-/** Onramp orders move through pending → paid → completed over about a minute. */
+/** Orders move awaiting → processing → completed over about a minute. */
 function statusOf(o: Order) {
   const age = (Date.now() - o.createdAt) / 1000
-  if (o.kind === 'bill') return 'completed'
-  return age < 20 ? 'pending' : age < 40 ? 'paid' : 'completed'
+  return age < 20 ? (o.kind === 'onramp' ? 'awaiting_payment' : 'awaiting_deposit') : age < 40 ? 'processing' : 'completed'
 }
 
 const catalog: Record<string, { id: string; provider: string; name: string; amountNgn?: number }[]> = {
@@ -49,88 +51,100 @@ const catalog: Record<string, { id: string; provider: string; name: string; amou
   betting: [],
 }
 
-export function mountMockNaira(app: AnyHono) {
-  app.get('/ngn/onramp/rate', (c) => c.json({ rate: RATE_IN, fee: ONRAMP_FEE, min: 1000, max: 2_000_000, mock: true }))
+export function mockNgnRoutes(ctx: Ctx) {
+  const r = new Hono<Env>()
+  r.use('/ngn/*', requireSession(ctx))
+  r.use('/offramp/*', requireSession(ctx))
+  const me = (c: { get: (k: 'session') => { accountId: number } }) => c.get('session').accountId
 
-  app.post('/ngn/customers', async (c) => {
-    const b = await c.req.json().catch(() => ({}))
-    if (!b.customerRef || !b.firstName || !b.lastName || !b.email || !b.phone) return fail(c, 400, 'invalid_request', 'customerRef, firstName, lastName, email and phone are required.')
-    const had = customers.has(b.customerRef)
-    if (!had) customers.set(b.customerRef, { verified: false })
-    return c.json({ customerRef: b.customerRef, verified: customers.get(b.customerRef)!.verified, created: !had })
+  r.post('/ngn/customers', async (c) => {
+    await body(c, z.object({ firstName: z.string().max(60), lastName: z.string().max(60), email: z.string().email().max(254), phone: z.string().max(20) }))
+    const id = me(c)
+    const had = customers.has(id)
+    if (!had) customers.set(id, { verified: false })
+    return c.json({ customerRef: `mock_k${id}`, verified: customers.get(id)!.verified, created: !had })
   })
 
-  app.post('/ngn/customers/verify', async (c) => {
-    const b = await c.req.json().catch(() => ({}))
-    if (!/^\d{11}$/.test(String(b.nin ?? ''))) return fail(c, 400, 'invalid_nin_format', 'A NIN is 11 digits.')
-    const cu = customers.get(b.customerRef)
-    if (!cu) return fail(c, 404, 'customer_not_found', 'Create the customer first.')
+  r.post('/ngn/customers/verify', async (c) => {
+    const b = await body(c, z.object({ nin: z.string().max(11) }))
+    if (!/^\d{11}$/.test(b.nin)) throw new ApiError(400, 'invalid_nin_format', 'A NIN is 11 digits.')
+    const cu = customers.get(me(c))
+    if (!cu) throw new ApiError(404, 'customer_not_found', 'Create the customer first.')
     cu.verified = true
     return c.json({ verified: true })
   })
 
-  app.post('/ngn/onramp/orders', async (c) => {
-    const b = await c.req.json().catch(() => ({}))
-    if (!customers.get(b.customerRef)?.verified) return fail(c, 400, 'customer_not_verified', 'Verify the customer’s NIN before buying.')
-    const amountNgn = Number(b.amountNgn)
-    if (!(amountNgn >= 1000)) return fail(c, 400, 'invalid_request', 'The minimum is ₦1,000.')
-    const o: Order = { orderId: id('on'), kind: 'onramp', createdAt: Date.now(), amountNgn, amountUsdc: Math.max(0, (amountNgn - ONRAMP_FEE) / RATE_IN), status: 'pending' }
-    orders.set(o.orderId, o)
-    return c.json({
-      orderId: o.orderId,
-      bankName: 'Test Bank (mock)',
-      accountNumber: digits(10),
-      accountName: 'KLYRO TEST COLLECTIONS',
-      amountNgn,
-      expiresAt: new Date(Date.now() + 30 * 60_000).toISOString(),
-      mock: true,
+  for (const [path, kind, rate] of [['/ngn/onramp/rate', 'onramp', RATE_IN], ['/offramp/quote', 'offramp', RATE_OUT]] as const) {
+    r.get(path, (c) => {
+      const amountUsdc = BigInt(z.string().regex(/^\d{1,15}$/).parse(c.req.query('amountUsdc')))
+      if (amountUsdc <= 0n) throw bad('Amount must be above zero.')
+      const [i, f = ''] = rate.split('.')
+      const rateMicro = BigInt(i) * 1_000_000n + BigInt(f.padEnd(6, '0'))
+      const amountNgnKobo = (amountUsdc * rateMicro * 100n) / 1_000_000_000_000n
+      const quoteId = crypto.randomUUID()
+      quotes.set(quoteId, { accountId: me(c), kind, amountUsdc, amountNgnKobo, expiresAt: Date.now() + QUOTE_SECS * 1000, used: false })
+      return c.json({ quoteId, rate, amountUsdc: amountUsdc.toString(), amountNgnKobo: amountNgnKobo.toString(), expiresInSec: QUOTE_SECS })
     })
-  })
+  }
 
-  app.get('/ngn/onramp/orders/:id', (c) => {
-    const o = orders.get(c.req.param('id'))
-    if (!o) return fail(c, 404, 'order_not_found', 'No such order.')
-    return c.json({ orderId: o.orderId, status: statusOf(o), amountNgn: o.amountNgn, amountUsdc: Number(o.amountUsdc.toFixed(2)), mock: true })
-  })
+  for (const [path, kind] of [['/ngn/onramp/orders', 'onramp'], ['/offramp/orders', 'offramp']] as const) {
+    r.post(path, async (c) => {
+      const b = await body(c, z.object({ quoteId: z.string().uuid(), idempotencyKey: z.string().min(8).max(128), bankCode: z.string().max(10).optional(), accountNumber: z.string().regex(/^\d{10}$/).optional() }))
+      const id = me(c)
+      const prior = [...orders.values()].find((o) => o.accountId === id && o.idempotencyKey === b.idempotencyKey)
+      if (prior) {
+        if (prior.quoteId !== b.quoteId) throw new ApiError(409, 'idempotency_conflict', 'This idempotencyKey was used for a different order.')
+        return c.json(reply(prior), 200)
+      }
+      if (!customers.get(id)?.verified) throw new ApiError(400, 'customer_not_verified', 'Verify the NIN before ordering.')
+      if (kind === 'offramp' && !(b.bankCode && b.accountNumber)) throw bad('Bank details are required for a cash-out.')
+      const q = quotes.get(b.quoteId)
+      if (!q || q.accountId !== id || q.kind !== kind || q.used || q.expiresAt < Date.now()) throw new ApiError(400, 'rate_out_of_date', 'The quote expired or was already used. Get a new one.')
+      q.used = true
+      const ourRef = `MOCK-${crypto.randomUUID().slice(0, 8).toUpperCase()}`
+      const o: Order = { accountId: id, ourRef, kind, createdAt: Date.now(), amountUsdc: q.amountUsdc, amountNgnKobo: q.amountNgnKobo, idempotencyKey: b.idempotencyKey, quoteId: b.quoteId }
+      orders.set(ourRef, o)
+      return c.json(reply(o), 201)
+    })
+  }
 
-  app.get('/offramp/quote', (c) => {
-    const amount = Number(c.req.query('amount'))
-    if (!(amount > 0)) return fail(c, 400, 'invalid_request', 'amount must be above zero.')
-    return c.json({ rate: RATE_OUT, fee: OFFRAMP_FEE, receiveNgn: Math.max(0, Math.round(amount * RATE_OUT - OFFRAMP_FEE)), expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(), mock: true })
-  })
-
-  app.post('/offramp/banks/verify', async (c) => {
-    const b = await c.req.json().catch(() => ({}))
-    if (!/^\d{10}$/.test(String(b.accountNumber ?? ''))) return fail(c, 400, 'invalid_request', 'Account numbers are 10 digits.')
+  r.post('/offramp/banks/verify', async (c) => {
+    await body(c, z.object({ bankCode: z.string().max(10), accountNumber: z.string().regex(/^\d{10}$/) }))
     return c.json({ accountName: 'ADA OKAFOR (TEST)' })
   })
 
-  app.post('/offramp/orders', async (c) => {
-    const b = await c.req.json().catch(() => ({}))
-    if (!(Number(b.amount) > 0) || !b.bankCode || !/^\d{10}$/.test(String(b.accountNumber ?? ''))) return fail(c, 400, 'invalid_request', 'amount, bankCode and a 10-digit accountNumber are required.')
-    const o: Order = { orderId: id('off'), kind: 'offramp', createdAt: Date.now(), amountNgn: Math.round(Number(b.amount) * RATE_OUT - OFFRAMP_FEE), amountUsdc: Number(b.amount), status: 'awaiting_deposit' }
-    orders.set(o.orderId, o)
-    // A system-program address: obviously not a real deposit destination.
-    return c.json({ orderId: o.orderId, depositAddress: '11111111111111111111111111111111', memo: o.orderId, mock: true })
+  r.get('/ngn/orders/:ref', (c) => {
+    const o = orders.get(c.req.param('ref'))
+    if (!o || o.accountId !== me(c)) throw new ApiError(404, 'order_not_found', 'No such order.')
+    return c.json({ orderRef: o.ourRef, status: statusOf(o), amountUsdc: o.amountUsdc.toString(), amountNgnKobo: o.amountNgnKobo.toString() })
   })
 
-  app.get('/ngn/bills/catalog', (c) => {
+  r.get('/ngn/bills/catalog', (c) => {
     const cat = c.req.query('category') ?? ''
-    if (!(cat in catalog)) return fail(c, 400, 'invalid_request', 'Unknown category.')
+    if (!(cat in catalog)) throw bad('Unknown category.')
     return c.json(catalog[cat])
   })
 
-  app.post('/ngn/bills/orders', async (c) => {
+  r.post('/ngn/bills/orders', async (c) => {
     const b = await c.req.json().catch(() => ({}))
-    const all = Object.values(catalog).flat()
-    const p = all.find((x) => x.id === b.productId)
-    if (!p) return fail(c, 400, 'invalid_request', 'Unknown product.')
-    if (!b.customerId) return fail(c, 400, 'invalid_request', 'customerId is required.')
+    const p = Object.values(catalog).flat().find((x) => x.id === b.productId)
+    if (!p) throw bad('Unknown product.')
+    if (!b.customerId) throw bad('customerId is required.')
     const amountNgn = p.amountNgn ?? Number(b.amountNgn)
-    if (!(amountNgn >= 50)) return fail(c, 400, 'invalid_request', 'The minimum is ₦50.')
-    const o: Order = { orderId: id('bill'), kind: 'bill', createdAt: Date.now(), amountNgn, amountUsdc: amountNgn / RATE_IN, status: 'completed' }
-    orders.set(o.orderId, o)
+    if (!(amountNgn >= 50)) throw bad('The minimum is ₦50.')
     const token = p.id.startsWith('elec') ? digits(20).replace(/(\d{4})(?=\d)/g, '$1-') : undefined
-    return c.json({ orderId: o.orderId, status: 'completed', token, mock: true })
+    return c.json({ orderId: `bill_${crypto.randomUUID().slice(0, 12)}`, status: 'completed', token })
   })
+
+  return r
+}
+
+/** The provider's pay-in instructions, shaped like a real adapter's payIn. */
+function reply(o: Order) {
+  const payIn =
+    o.kind === 'onramp'
+      ? { bankName: 'Test Bank (mock)', accountNumber: digits(10), accountName: 'KLYRO TEST COLLECTIONS', reference: o.ourRef }
+      : // A system-program address: obviously not a real deposit destination.
+        { depositAddress: '11111111111111111111111111111111', memo: o.ourRef }
+  return { orderRef: o.ourRef, status: statusOf(o), settlementAddress: null, payIn }
 }

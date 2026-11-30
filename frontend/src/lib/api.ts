@@ -77,24 +77,6 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
-  if (!API_URL) throw new ApiError('This deployment has no Klyro server configured.', 'not_configured', 503)
-  let res: Response
-  try {
-    res = await fetch(API_URL.replace(/\/$/, '') + path, {
-      method,
-      headers: body ? { 'content-type': 'application/json', 'x-network': 'mainnet' } : { 'x-network': 'mainnet' },
-      body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(35_000),
-    })
-  } catch {
-    throw new ApiError('Could not reach the Klyro server.', 'provider_unreachable', 502)
-  }
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new ApiError(data.error ?? `Request failed (${res.status})`, data.code ?? 'internal_error', res.status, data.retryAfterSeconds)
-  return data as T
-}
-
 /* ---------------------------------------------------------------- email */
 
 /** Email and the email guardian (session-bound /v1 routes). The `account` argument is kept for callers; the session decides. */
@@ -117,32 +99,35 @@ export const email = {
 }
 
 /* ---------------------------------------------------------------- Linq naira rails */
+/*
+ * Session-bound /v1 routes (backend/src/ngn/routes.ts). Money crosses the wire as integer strings:
+ * USDC in base units (6 decimals) and naira in kobo. Every order spends a locked quote.
+ */
 
-export interface OnrampRate {
-  rate: number // NGN per 1 USDC
-  fee: number // NGN
-  min: number
-  max: number
+export type NgnKind = 'onramp' | 'offramp'
+export type NgnStatus = 'created' | 'awaiting_payment' | 'awaiting_deposit' | 'processing' | 'completed' | 'failed' | 'expired' | 'unknown'
+
+/** A rate locked for a few minutes. `rate` is NGN per USDC as a decimal string. */
+export interface NgnQuote {
+  quoteId: string
+  rate: string
+  amountUsdc: string
+  amountNgnKobo: string
+  expiresInSec: number
 }
-export interface OnrampOrder {
-  orderId: string
-  bankName: string
-  accountNumber: string
-  accountName: string
-  amountNgn: number
-  expiresAt: string
+export interface NgnOrder {
+  orderRef: string
+  status: NgnStatus
+  /** Onramp only: the vault's USDC token account the provider pays into. */
+  settlementAddress: string | null
+  /** Provider instructions: bank details for an onramp, a deposit address for an offramp. */
+  payIn?: Record<string, string>
 }
-export interface OnrampStatus {
-  orderId: string
-  status: 'pending' | 'paid' | 'completed' | 'expired' | 'failed'
-  amountNgn: number
-  amountUsdc: number
-}
-export interface OfframpQuote {
-  rate: number
-  fee: number
-  receiveNgn: number
-  expiresAt: string
+export interface NgnOrderStatus {
+  orderRef: string
+  status: NgnStatus
+  amountUsdc: string
+  amountNgnKobo: string
 }
 export interface BillProduct {
   id: string
@@ -152,21 +137,28 @@ export interface BillProduct {
   amountNgn?: number
 }
 
+export const usdcToBase = (s: string): bigint => {
+  const m = /^(\d*)(?:\.(\d*))?$/.exec(s.trim())
+  if (!m) return 0n
+  return BigInt(m[1] || '0') * 1_000_000n + BigInt((m[2] ?? '').slice(0, 6).padEnd(6, '0'))
+}
+export const baseToUsdc = (s: string | bigint) => Number(BigInt(s)) / 1e6
+export const koboToNgn = (s: string | bigint) => Number(BigInt(s)) / 100
+
 export const linq = {
-  onrampRate: (coin: string) => call<OnrampRate>('GET', `/ngn/onramp/rate?coin=${encodeURIComponent(coin)}`),
-  createCustomer: (c: { customerRef: string; firstName: string; lastName: string; email: string; phone: string }) =>
-    call<{ customerRef: string; verified: boolean; created: boolean }>('POST', '/ngn/customers', c),
-  verifyNin: (customerRef: string, nin: string) => call<{ verified: boolean }>('POST', '/ngn/customers/verify', { customerRef, nin }),
-  createOnramp: (o: { customerRef: string; amountNgn: number; coin: string; walletAddress: string; idempotencyKey: string }) =>
-    call<OnrampOrder>('POST', '/ngn/onramp/orders', o),
-  onrampStatus: (orderId: string) => call<OnrampStatus>('GET', `/ngn/onramp/orders/${encodeURIComponent(orderId)}`),
-  offrampQuote: (coin: string, amount: number) => call<OfframpQuote>('GET', `/offramp/quote?coin=${encodeURIComponent(coin)}&amount=${amount}`),
-  verifyBank: (bankCode: string, accountNumber: string) => call<{ accountName: string }>('POST', '/offramp/banks/verify', { bankCode, accountNumber }),
-  createOfframp: (o: { coin: string; amount: number; bankCode: string; accountNumber: string; idempotencyKey: string }) =>
-    call<{ orderId: string; depositAddress: string; memo?: string }>('POST', '/offramp/orders', o),
-  billCatalog: (category: BillProduct['category']) => call<BillProduct[]>('GET', `/ngn/bills/catalog?category=${category}`),
+  createCustomer: (c: { firstName: string; lastName: string; email: string; phone: string }) =>
+    v1<{ customerRef: string; verified: boolean; created: boolean }>('POST', '/v1/ngn/customers', c),
+  verifyNin: (nin: string) => v1<{ verified: boolean }>('POST', '/v1/ngn/customers/verify', { nin }),
+  /** Locks a rate for `amountUsdc` (base units). */
+  quote: (kind: NgnKind, amountUsdc: bigint) => v1<NgnQuote>('GET', `${kind === 'onramp' ? '/v1/ngn/onramp/rate' : '/v1/offramp/quote'}?amountUsdc=${amountUsdc}`),
+  /** Spends a quote. Reuse the same idempotencyKey when retrying the same order. */
+  createOrder: (kind: NgnKind, o: { quoteId: string; idempotencyKey: string; bankCode?: string; accountNumber?: string }) =>
+    v1<NgnOrder>('POST', kind === 'onramp' ? '/v1/ngn/onramp/orders' : '/v1/offramp/orders', o),
+  order: (orderRef: string) => v1<NgnOrderStatus>('GET', `/v1/ngn/orders/${encodeURIComponent(orderRef)}`),
+  verifyBank: (bankCode: string, accountNumber: string) => v1<{ accountName: string }>('POST', '/v1/offramp/banks/verify', { bankCode, accountNumber }),
+  billCatalog: (category: BillProduct['category']) => v1<BillProduct[]>('GET', `/v1/ngn/bills/catalog?category=${category}`),
   payBill: (o: { productId: string; customerId: string; amountNgn: number; refundAddress: string; idempotencyKey: string }) =>
-    call<{ orderId: string; status: string; token?: string }>('POST', '/ngn/bills/orders', o),
+    v1<{ orderId: string; status: string; token?: string }>('POST', '/v1/ngn/bills/orders', o),
 }
 
 export function explainApiError(e: unknown): { title: string; body?: string } {
@@ -182,7 +174,14 @@ export function explainApiError(e: unknown): { title: string; body?: string } {
     case 'rate_out_of_date':
       return { title: 'Rate changed', body: 'Refresh the quote and try again.' }
     case 'customer_not_verified':
+    case 'customer_not_found':
       return { title: 'Verify your NIN first', body: e.message }
+    case 'idempotency_conflict':
+      return { title: 'Order already placed', body: 'Get a new quote to place another order.' }
+    case 'provider_timeout':
+      return { title: 'Waiting on Linq', body: e.message }
+    case 'unauthorized':
+      return { title: 'Sign in again', body: e.message }
     default:
       return { title: 'Request failed', body: e.message }
   }

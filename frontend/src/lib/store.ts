@@ -75,6 +75,8 @@ export interface State {
   email: { address: string; verified: boolean; guardian?: string } | null
   /** The naira provider has this account's customer record and a verified NIN. */
   nairaVerified: boolean
+  /** The open naira order per direction, so a refresh picks it back up. Cleared once it settles. */
+  nairaOrders: { onramp?: PendingNgnOrder; offramp?: PendingNgnOrder }
   locked: boolean
   autoLockMinutes: number
   hideBalance: boolean
@@ -97,6 +99,15 @@ export interface State {
   stellarContacts: { id: string; name: string; address: string }[]
 }
 
+export interface PendingNgnOrder {
+  orderRef: string
+  amountUsdc: string
+  amountNgnKobo: string
+  payIn?: Record<string, string>
+  bank?: string
+  createdAt: number
+}
+
 const KEY = 'klyro.v1'
 
 const initial: State = {
@@ -113,6 +124,7 @@ const initial: State = {
   contacts: [],
   email: null,
   nairaVerified: false,
+  nairaOrders: {},
   locked: false,
   autoLockMinutes: 10,
   hideBalance: false,
