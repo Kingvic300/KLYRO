@@ -42,14 +42,23 @@ browser ──passkey signs the payload──▶ /v1/stellar/submit ──paymas
 | Networks | Watch-only balances on Solana, Ethereum, Base, Starknet and Sui; network-mismatch warnings; RPC health; token discovery | Working, read-only |
 | Developers | Payment request API, signed webhooks, session permissions, testnet sandbox | Working; see the Connect page in the app |
 
-## Not built yet
+## Added since
 
-- Cross-chain transfers (bridging).
-- Accounts on networks other than Stellar and Solana. Other networks are watch-only.
-- Paying fees in stablecoins. Klyro sponsors every fee, so nothing needs to be paid.
-- A wallet-connection SDK and embedded-wallet widget for other apps, and a developer dashboard with API keys and usage billing.
-- Merchant payments, airtime and electricity bills on Stellar. The Naira rails (Linq) exist for Solana but are disabled until Linq's API is verified.
-- AI-written explanations. Explanations are generated from decoded data (no model involved), as the feature list asked.
+| Feature | State |
+| --- | --- |
+| Fees in USDC | Klyro pays for `STELLAR_SPONSORED_PER_DAY` transactions per account (default 50). After that, or when the user chooses, a transfer pays its fee in USDC inside the same batch. Tested on testnet. |
+| Account upgrade screen | Security compares the account's code with the factory's latest and offers an owner-approved upgrade. |
+| Airtime, data, electricity, TV | Paid in USDC. Klyro buys the product after payment, or refunds automatically. Providers: VTpass (written from their docs, untested live) or a development mock. Delivery and refund tested on testnet. |
+| Merchants | A registry with staff verification. Verified merchants show by name with a badge and appear in a directory in Pay. |
+| Klyro Connect | Developer dashboard (apps, hashed API keys, allowed origins, webhooks, metered usage, bill estimate). A popup for connect, pay, sign and session requests that can create a passkey wallet in place. `@klyro/sdk/connect` and `@klyro/sdk/connect/server`. Tested in Chromium from a third-party origin. Billing is metered, not charged: no payment processor is connected. |
+| Sui | The passkey's native Sui address, with Klyro-sponsored gas, a dry-run preview and send. Tested on Sui devnet. Klyro's rules apply only to transactions Klyro sponsors. |
+| Starknet | A passkey account in Cairo with sponsored execution, a lock and daily limits (`contracts/starknet`, 4 snforge tests with real WebAuthn signatures). **Not deployed:** Sepolia refuses Sierra 1.9.5 from Cairo 2.21; it needs a Cairo 2.12 build. |
+| Base (EVM) | The passkey's Coinbase Smart Wallet address on Base and Base Sepolia (from the live factory), with balances. Receive only: sending needs a bundler and gas. |
+
+## Still not built
+
+- **Cross-chain transfers (bridging).** Allbridge Core, the bridge that covers Stellar, can't be reached from the build machine (its domains don't resolve), so nothing could be built or verified.
+- **Starknet deployment** and **EVM sending**. See the table above for what each needs.
 
 ## KYC tiers
 
@@ -80,5 +89,8 @@ npm run test:stellar -w backend                                # unit tests (off
 STELLAR_E2E=1 npm run test:stellar -w backend                  # the API end to end on testnet
 npx tsx frontend/e2e/stellar.e2e.ts                            # the screens in Chromium, virtual passkey, testnet
 npx tsx backend/scripts/stellar-smoke.ts                       # the contract alone on testnet
+npx tsx frontend/e2e/connect.e2e.ts                            # Klyro Connect popup from another origin
+SUI_E2E=1 npm run test:stellar -w backend                      # Sui on devnet
+cd contracts/starknet && snforge test                          # Starknet account
 cd contracts/stellar && cargo test                             # 15 contract tests
 ```
