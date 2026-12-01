@@ -6,6 +6,7 @@
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { homedir } from 'node:os'
 import { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey } from '@solana/web3.js'
 import { createMint } from '@solana/spl-token'
 import type { TestProject } from 'vitest/node'
@@ -45,7 +46,29 @@ async function fund(conn: Connection, to: PublicKey, sol: number) {
 
 const SO = join(CONTRACTS, 'target/deploy/klyro.so')
 const PROGRAM_KEYPAIR = join(CONTRACTS, 'target/deploy/klyro-keypair.json')
-const buildProgram = () => execFileSync('cargo', ['build-sbf', '--manifest-path', join(CONTRACTS, 'programs/klyro/Cargo.toml'), '--features', 'localnet'], { stdio: 'inherit' })
+const BUILD_ARGS = ['build-sbf', '--manifest-path', join(CONTRACTS, 'programs/klyro/Cargo.toml'), '--features', 'localnet']
+
+/** The Solana platform-tools rust bin dir matching this cargo-build-sbf, if it is installed. */
+function platformToolsBin() {
+  const v = /platform-tools (v[\d.]+)/.exec(execFileSync('cargo-build-sbf', ['--version'], { encoding: 'utf8' }))?.[1]
+  const bin = v && join(homedir(), '.cache/solana', v, 'platform-tools/rust/bin')
+  return bin && existsSync(join(bin, 'rustc')) ? bin : null
+}
+
+/**
+ * Some rustup versions print `toolchain list -v` with tab-separated paths, which cargo-build-sbf
+ * cannot parse ("invalid toolchain name"). On failure, retry with the Solana rustc passed directly.
+ */
+function buildProgram() {
+  try {
+    execFileSync('cargo', BUILD_ARGS, { stdio: 'inherit' })
+  } catch (e) {
+    const bin = platformToolsBin()
+    if (!bin) throw e
+    console.warn('cargo build-sbf failed; retrying with --no-rustup-override and the platform-tools rustc')
+    execFileSync('cargo', [...BUILD_ARGS, '--no-rustup-override'], { stdio: 'inherit', env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, RUSTC: join(bin, 'rustc') } })
+  }
+}
 
 export default async function setup(project: TestProject) {
   const conn = new Connection(RPC, 'confirmed')

@@ -12,7 +12,19 @@ redis-cli -p 6391 ping >/dev/null 2>&1 || redis-server --daemonize yes --port 63
 PROGRAM_ID=FS8swgfEkpwJs865QnXCXabXQCrbe44bz8PHUL8wda6b
 SO=../contracts/target/deploy/klyro.so
 PROGRAM_KEYPAIR=../contracts/target/deploy/klyro-keypair.json
-(cd ../contracts && cargo build-sbf --manifest-path programs/klyro/Cargo.toml --features localnet)
+# Some rustup versions print `toolchain list -v` with tab-separated paths, which cargo-build-sbf cannot
+# parse ("invalid toolchain name"). On failure, retry with the platform-tools rustc passed directly.
+build_program() {
+  local args=(build-sbf --manifest-path programs/klyro/Cargo.toml --features localnet)
+  (cd ../contracts && cargo "${args[@]}") && return
+  local v bin
+  v=$(cargo-build-sbf --version | sed -n 's/.*platform-tools \(v[0-9.]*\).*/\1/p')
+  bin="$HOME/.cache/solana/$v/platform-tools/rust/bin"
+  [ -n "$v" ] && [ -x "$bin/rustc" ] || return 1
+  echo "cargo build-sbf failed; retrying with --no-rustup-override and the platform-tools rustc" >&2
+  (cd ../contracts && PATH="$bin:$PATH" RUSTC="$bin/rustc" cargo "${args[@]}" --no-rustup-override)
+}
+build_program
 if ! solana -u $RPC cluster-version >/dev/null 2>&1; then
   # A fresh validator gets the program from genesis at PROGRAM_ID: no program keypair needed.
   # The deployer is its upgrade authority, so later redeploys work.
