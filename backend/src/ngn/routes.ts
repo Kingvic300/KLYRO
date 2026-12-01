@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import type { Ctx, Env } from '../context'
 import { body, requireSession } from '../lib/http'
-import { createOrder, customerStatus, ensureCustomer, guard, handleWebhook, liveAdapter, quote, requery, verifyNin } from './ngn'
+import { createOrder, customerStatus, ensureCustomer, guard, handleWebhook, liveAdapter, quote, rate, requery, verifyNin } from './ngn'
 
 /** /v1/ngn/*, /v1/offramp/*, /v1/webhooks/linq. Every route passes guard() first: mainnet only, then explicitly enabled with a verified adapter. */
 export function ngnRoutes(ctx: Ctx) {
@@ -32,7 +32,9 @@ export function ngnRoutes(ctx: Ctx) {
     r.get(path, async (c) => {
       g(c)
       await requireSession(ctx)(c, async () => {})
-      const amount = z.string().regex(/^\d{1,15}$/).parse(c.req.query('amountUsdc'))
+      // Without an amount: indicative rate, fee and limits, nothing locked.
+      const amount = z.string().regex(/^\d{1,15}$/).optional().parse(c.req.query('amountUsdc'))
+      if (amount === undefined) return c.json(await rate(adapter!, kind))
       return c.json(await quote(ctx, adapter!, vault(c).accountId, kind, BigInt(amount)))
     })
   }

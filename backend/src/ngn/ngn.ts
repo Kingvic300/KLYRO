@@ -22,7 +22,8 @@ export interface LinqAdapter {
   readonly name: string
   createCustomer(c: { ref: string; firstName: string; lastName: string; email: string; phone: string }): Promise<{ customerRef: string }>
   verifyNin(customerRef: string, nin: string): Promise<{ verified: boolean }>
-  rate(kind: 'onramp' | 'offramp'): Promise<{ ngnPerUsdc: string; quoteRef: string; expiresInSec: number }>
+  /** Fee and limits are kobo integer strings. Limits apply to the naira value before the fee. */
+  rate(kind: 'onramp' | 'offramp'): Promise<{ ngnPerUsdc: string; quoteRef: string; expiresInSec: number; feeKobo: string; minNgnKobo: string; maxNgnKobo: string }>
   verifyBank(bankCode: string, accountNumber: string): Promise<{ accountName: string }>
   createOrder(o: { kind: 'onramp' | 'offramp' | 'bill'; ourRef: string; customerRef: string; amountNgnKobo: bigint; amountUsdc: bigint; settlementAddress?: string; bank?: { bankCode: string; accountNumber: string }; productId?: string; quoteRef?: string }): Promise<{ orderId: string; status: string; payIn?: Record<string, string> }>
   getOrder(ref: { ourRef: string; orderId?: string }): Promise<{ orderId: string; status: string; amountUsdc?: string } | null>
@@ -39,7 +40,7 @@ export class FixtureLinqAdapter implements LinqAdapter {
     return { verified: /^\d{11}$/.test(nin) }
   }
   async rate() {
-    return { ngnPerUsdc: '1500.00', quoteRef: `fxq_${randomUUID().slice(0, 8)}`, expiresInSec: 300 }
+    return { ngnPerUsdc: '1500.00', quoteRef: `fxq_${randomUUID().slice(0, 8)}`, expiresInSec: 300, feeKobo: '0', minNgnKobo: '100000', maxNgnKobo: '200000000' }
   }
   async verifyBank(_b: string, n: string) {
     if (!/^\d{10}$/.test(n)) throw new ApiError(400, 'invalid_request', 'Account numbers are 10 digits.')
@@ -93,20 +94,41 @@ export async function verifyNin(ctx: Ctx, a: LinqAdapter, accountId: number, nin
   return { verified: r.verified }
 }
 
-/** Locks a quote for a few minutes. amountUsdc is in base units (6 dp); NGN in kobo; no floats. */
+const KOBO = /^\d{1,18}$/
+
+/** The provider's rate, fee and limits, checked. Fee and limits in kobo. */
+async function terms(a: LinqAdapter, kind: 'onramp' | 'offramp') {
+  const r = await a.rate(kind)
+  if (!/^\d+(\.\d{1,6})?$/.test(r.ngnPerUsdc) || ![r.feeKobo, r.minNgnKobo, r.maxNgnKobo].every((v) => KOBO.test(v))) throw new ApiError(502, 'provider_error', 'The provider returned an unusable rate.')
+  const [i, f = ''] = r.ngnPerUsdc.split('.')
+  return { ...r, rateMicro: BigInt(i) * 1_000_000n + BigInt(f.padEnd(6, '0')), fee: BigInt(r.feeKobo), min: BigInt(r.minNgnKobo), max: BigInt(r.maxNgnKobo) }
+}
+
+/** Indicative rate, fee and limits, without locking anything. */
+export async function rate(a: LinqAdapter, kind: 'onramp' | 'offramp') {
+  const t = await terms(a, kind)
+  return { rate: t.ngnPerUsdc, feeNgnKobo: t.feeKobo, minNgnKobo: t.minNgnKobo, maxNgnKobo: t.maxNgnKobo }
+}
+
+/**
+ * Locks a quote for a few minutes. amountUsdc is in base units (6 dp); NGN in kobo; no floats.
+ * amountNgnKobo is the naira that moves: what the user pays for an onramp (value + fee) or
+ * receives from an offramp (value - fee). Limits apply to the value before the fee.
+ */
 export async function quote(ctx: Ctx, a: LinqAdapter, accountId: number, kind: 'onramp' | 'offramp', amountUsdc: bigint) {
   if (amountUsdc <= 0n) throw bad('Amount must be above zero.')
-  const r = await a.rate(kind)
-  if (!/^\d+(\.\d{1,6})?$/.test(r.ngnPerUsdc)) throw new ApiError(502, 'provider_error', 'The provider returned an unusable rate.')
-  const [i, f = ''] = r.ngnPerUsdc.split('.')
-  const rateMicro = BigInt(i) * 1_000_000n + BigInt(f.padEnd(6, '0'))
-  const kobo = (amountUsdc * rateMicro * 100n) / 1_000_000_000_000n
+  const t = await terms(a, kind)
+  const value = (amountUsdc * t.rateMicro * 100n) / 1_000_000_000_000n
+  if (value < t.min || value > t.max) throw bad(`Amounts must be between ₦${(t.min / 100n).toLocaleString()} and ₦${(t.max / 100n).toLocaleString()}.`, 'amount_out_of_range', { minNgnKobo: t.minNgnKobo, maxNgnKobo: t.maxNgnKobo })
+  const moves = kind === 'onramp' ? value + t.fee : value - t.fee
+  if (moves <= 0n) throw bad('The amount does not cover the fee.', 'amount_out_of_range', { minNgnKobo: t.minNgnKobo, maxNgnKobo: t.maxNgnKobo })
+  const secs = Math.min(t.expiresInSec, 300)
   const id = randomUUID()
   await ctx.db.query(
-    `insert into ngn_quotes (id, account_id, kind, rate_ngn_per_usdc, amount_ngn, amount_usdc, provider_quote_ref, expires_at) values ($1,$2,$3,$4,$5,$6,$7, now() + make_interval(secs => $8))`,
-    [id, accountId, kind, r.ngnPerUsdc, kobo.toString(), amountUsdc.toString(), r.quoteRef, Math.min(r.expiresInSec, 300)],
+    `insert into ngn_quotes (id, account_id, kind, rate_ngn_per_usdc, amount_ngn, amount_usdc, fee_ngn, provider_quote_ref, expires_at) values ($1,$2,$3,$4,$5,$6,$7,$8, now() + make_interval(secs => $9))`,
+    [id, accountId, kind, t.ngnPerUsdc, moves.toString(), amountUsdc.toString(), t.fee.toString(), t.quoteRef, secs],
   )
-  return { quoteId: id, rate: r.ngnPerUsdc, amountUsdc: amountUsdc.toString(), amountNgnKobo: kobo.toString(), expiresInSec: Math.min(r.expiresInSec, 300) }
+  return { quoteId: id, rate: t.ngnPerUsdc, amountUsdc: amountUsdc.toString(), amountNgnKobo: moves.toString(), feeNgnKobo: t.feeKobo, minNgnKobo: t.minNgnKobo, maxNgnKobo: t.maxNgnKobo, expiresInSec: secs }
 }
 
 /**

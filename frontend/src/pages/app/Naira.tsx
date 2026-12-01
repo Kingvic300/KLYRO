@@ -4,12 +4,13 @@ import { ArrowDown, Banknote, Check, CheckCircle2, IdCard, Landmark, Loader2, Li
 import { ServerNotice } from '../../components/Notice'
 import { toast } from '../../components/Toast'
 import { Button, CopyText, Field, PageHead, Panel, Segmented, cx } from '../../components/ui'
-import { ApiError, useFeatures, useMock, explainApiError, linq, usdcToBase, baseToUsdc, koboToNgn, type BillProduct, type NgnKind, type NgnQuote, type NgnStatus } from '../../lib/api'
+import { ApiError, useFeatures, useMock, explainApiError, linq, usdcToBase, baseToUsdc, koboToNgn, type BillProduct, type NgnKind, type NgnQuote, type NgnStatus, type NgnTerms } from '../../lib/api'
 import { setState, useStore, type PendingNgnOrder } from '../../lib/store'
 import { usePortfolio } from '../../lib/hooks'
 import { fmtUsd } from '../../lib/solana'
 
 const ngn = (n: number) => `₦${n.toLocaleString(undefined, { maximumFractionDigits: 2 })}`
+const ngnShort = (n: number) => `₦${n.toLocaleString(undefined, { notation: 'compact', maximumFractionDigits: 1 })}`
 const fail = (e: unknown) => {
   const x = explainApiError(e)
   toast.error(x.title, x.body)
@@ -202,8 +203,8 @@ function VerifyIdentity() {
 
 export function Buy() {
   const [amount, setAmount] = useState('10000')
-  /** Indicative NGN per USDC, from a 1 USDC quote. The real rate is locked per order. */
-  const [rate, setRate] = useState<number | null>(null)
+  /** Indicative rate, fee and limits. The real rate is locked per order. */
+  const [terms, setTerms] = useState<NgnTerms | null>(null)
   const [quote, setQuote] = useState<Locked | null>(null)
   const [key, setKey] = useState('')
   const [busy, setBusy] = useState(false)
@@ -219,14 +220,19 @@ export function Buy() {
   })
 
   useEffect(() => {
-    if (live && verified) linq.quote('onramp', 1_000_000n).then((q) => setRate(Number(q.rate))).catch(fail)
-  }, [live, verified])
+    if (live) linq.terms('onramp').then(setTerms).catch(fail)
+  }, [live])
 
   // A new amount needs a new quote.
   useEffect(() => setQuote(null), [amount])
 
   const n = Number(amount) || 0
-  const usdc = quote ? baseToUsdc(quote.amountUsdc) : rate ? n / rate : null
+  const rate = terms ? Number(terms.rate) : null
+  const fee = terms ? koboToNgn(terms.feeNgnKobo) : 0
+  // You pay value + fee, so the naira that buys USDC is what's left after the fee.
+  const value = Math.max(0, n - fee)
+  const usdc = quote ? baseToUsdc(quote.amountUsdc) : rate ? value / rate : null
+  const range = terms && (value < koboToNgn(terms.minNgnKobo) || value > koboToNgn(terms.maxNgnKobo)) ? `Pay between ${ngn(koboToNgn(terms.minNgnKobo) + fee)} and ${ngn(koboToNgn(terms.maxNgnKobo) + fee)}, fee included.` : null
   const done = status === 'completed'
   const settled = !!status && SETTLED.includes(status)
   const step = done ? 3 : order ? 2 : verified ? 1 : 0
@@ -237,8 +243,8 @@ export function Buy() {
     if (!rate) return
     setBusy(true)
     try {
-      const q = await linq.quote('onramp', BigInt(Math.floor((n / rate) * 1e6)))
-      setRate(Number(q.rate))
+      const q = await linq.quote('onramp', BigInt(Math.floor((value / rate) * 1e6)))
+      setTerms(q)
       setQuote(lock(q))
       setKey(crypto.randomUUID())
     } catch (e) {
@@ -280,7 +286,7 @@ export function Buy() {
       {busy ? <Loader2 className="size-4 animate-spin" /> : <Landmark className="size-5" />} Get bank details · {mmss(left ?? 0)}
     </Button>
   ) : (
-    <Button variant="primary" className="mt-6 h-13 w-full text-base" disabled={!live || !verified || busy || !rate || !(n > 0)} onClick={getQuote}>
+    <Button variant="primary" className="mt-6 h-13 w-full text-base" disabled={!live || !verified || busy || !rate || !(value > 0) || !!range} onClick={getQuote}>
       {busy ? <Loader2 className="size-4 animate-spin" /> : expired ? <RefreshCw className="size-5" /> : <Landmark className="size-5" />}{' '}
       {!live || verified ? (expired ? 'Quote expired, get a new one' : 'Lock the rate') : 'Verify your identity first'}
     </Button>
@@ -303,6 +309,14 @@ export function Buy() {
                 {rate ? ngn(rate) : '—'}
                 <span className="ml-1 font-sans text-xs font-medium text-dim">/ USDC</span>
               </dd>
+            </div>
+            <div className="px-4">
+              <dt className="micro">Fee</dt>
+              <dd className="mt-0.5 whitespace-nowrap font-display text-lg font-semibold tracking-tight">{terms ? ngn(fee) : '—'}</dd>
+            </div>
+            <div className="px-4">
+              <dt className="micro">Limits</dt>
+              <dd className="mt-0.5 whitespace-nowrap font-display text-lg font-semibold tracking-tight">{terms ? `${ngnShort(koboToNgn(terms.minNgnKobo))}–${ngnShort(koboToNgn(terms.maxNgnKobo))}` : '—'}</dd>
             </div>
             <div className="px-4">
               <dt className="micro">Rate locked</dt>
@@ -340,7 +354,8 @@ export function Buy() {
                   ))}
                 </div>
               )}
-              {quote && !order && <p className="mt-3 text-sm text-dim">Locked: transfer exactly {ngn(koboToNgn(quote.amountNgnKobo))}.</p>}
+              {quote && !order && <p className="mt-3 text-sm text-dim">Locked: transfer exactly {ngn(koboToNgn(quote.amountNgnKobo))}, including the {ngn(koboToNgn(quote.feeNgnKobo))} fee.</p>}
+              {!quote && !order && range && <p className="mt-3 text-sm text-warn">{range}</p>}
             </div>
 
             <div className="relative z-10 -my-4 flex justify-center">
@@ -394,6 +409,8 @@ export function Buy() {
                   <Rows
                     rows={[
                       ['Rate', rate ? `${ngn(rate)} per USDC` : '—'],
+                      ['Fee', terms ? ngn(fee) : '—'],
+                      ['Limits', terms ? `${ngn(koboToNgn(terms.minNgnKobo))} to ${ngn(koboToNgn(terms.maxNgnKobo))}` : '—'],
                       ['Rate locked for', quote && left ? mmss(left) : '—'],
                       ['Delivered to', 'Your vault, as USDC'],
                     ]}
@@ -452,6 +469,7 @@ export function CashOut() {
   const [acct, setAcct] = useState('')
   const [name, setName] = useState<string | null>(null)
   const [checking, setChecking] = useState(false)
+  const [terms, setTerms] = useState<NgnTerms | null>(null)
   const [quote, setQuote] = useState<Locked | null>(null)
   const [key, setKey] = useState('')
   const [busy, setBusy] = useState(false)
@@ -467,6 +485,14 @@ export function CashOut() {
     else toast.error(s === 'expired' ? 'Order expired' : 'Order failed', 'Linq did not pay out. Contact support with the reference if you already sent USDC.')
   })
 
+  useEffect(() => {
+    if (live) linq.terms('offramp').then(setTerms).catch(fail)
+  }, [live])
+
+  // Limits apply to the USDC's naira value before the fee.
+  const value = terms ? baseToUsdc(base) * Number(terms.rate) : null
+  const range = terms && value !== null && base > 0n && (value < koboToNgn(terms.minNgnKobo) || value > koboToNgn(terms.maxNgnKobo)) ? `Sell between ${fmtUsd(koboToNgn(terms.minNgnKobo) / Number(terms.rate))} and ${fmtUsd(koboToNgn(terms.maxNgnKobo) / Number(terms.rate))} USDC.` : null
+
   async function refreshQuote() {
     try {
       const q = await linq.quote('offramp', base)
@@ -480,11 +506,11 @@ export function CashOut() {
   // Re-quote (debounced) whenever the amount changes.
   useEffect(() => {
     setQuote(null)
-    if (!live || order || base <= 0n) return
+    if (!live || order || base <= 0n || range || !terms) return
     const t = setTimeout(refreshQuote, 400)
     return () => clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [amount, live, order])
+  }, [amount, live, order, range, terms])
 
   useEffect(() => {
     setName(null)
@@ -545,6 +571,7 @@ export function CashOut() {
                 />
                 <span className="font-display text-xl font-semibold text-dim">USDC</span>
               </div>
+              {!order && range && <p className="mt-3 text-sm text-warn">{range}</p>}
             </div>
 
             <div className="relative z-10 -my-4 flex justify-center">
@@ -602,7 +629,7 @@ export function CashOut() {
                 <RefreshCw className="size-5" /> Quote expired, get a new one
               </Button>
             ) : (
-              <Button variant="primary" className="mt-6 h-13 w-full text-base" disabled={!live || busy || !quote || !name || (live && !verified)} onClick={submit}>
+              <Button variant="primary" className="mt-6 h-13 w-full text-base" disabled={!live || busy || !quote || !name || !!range || (live && !verified)} onClick={submit}>
                 {busy ? <Loader2 className="size-4 animate-spin" /> : <Banknote className="size-5" />} {live && !verified ? 'Verify your identity on Buy first' : 'Cash out'}
               </Button>
             )}
@@ -613,7 +640,9 @@ export function CashOut() {
           <Panel label="Payout">
             <Rows
               rows={[
-                ['Rate', quote ? `${ngn(Number(quote.rate))} per USDC` : '—'],
+                ['Rate', quote || terms ? `${ngn(Number((quote ?? terms)!.rate))} per USDC` : '—'],
+                ['Fee', quote || terms ? ngn(koboToNgn((quote ?? terms)!.feeNgnKobo)) : '—'],
+                ['Limits', terms ? `${ngn(koboToNgn(terms.minNgnKobo))} to ${ngn(koboToNgn(terms.maxNgnKobo))}` : '—'],
                 ['To', order?.bank ?? (name ? `${name}, ${BANKS.find((b) => b.code === bank)?.name}` : '—')],
                 ['Quote valid for', quote && left ? mmss(left) : '—'],
               ]}

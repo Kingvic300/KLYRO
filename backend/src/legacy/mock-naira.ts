@@ -12,6 +12,9 @@ import { ApiError, bad } from '../lib/errors'
 const RATE_IN = '1500.00' // NGN per USDC when buying (test value)
 const RATE_OUT = '1480.00' // NGN per USDC when cashing out (test value)
 const QUOTE_SECS = 300
+const FEE_KOBO = { onramp: 15_000n, offramp: 10_000n } // ₦150 / ₦100 (test values)
+const MIN_KOBO = 100_000n // ₦1,000
+const MAX_KOBO = 200_000_000n // ₦2,000,000
 
 type Kind = 'onramp' | 'offramp'
 type Quote = { accountId: number; kind: Kind; amountUsdc: bigint; amountNgnKobo: bigint; expiresAt: number; used: boolean }
@@ -81,14 +84,20 @@ export function mockNgnRoutes(ctx: Ctx) {
 
   for (const [path, kind, rate] of [['/ngn/onramp/rate', 'onramp', RATE_IN], ['/offramp/quote', 'offramp', RATE_OUT]] as const) {
     r.get(path, (c) => {
-      const amountUsdc = BigInt(z.string().regex(/^\d{1,15}$/).parse(c.req.query('amountUsdc')))
+      const fee = FEE_KOBO[kind]
+      const limits = { feeNgnKobo: fee.toString(), minNgnKobo: MIN_KOBO.toString(), maxNgnKobo: MAX_KOBO.toString() }
+      const raw = z.string().regex(/^\d{1,15}$/).optional().parse(c.req.query('amountUsdc'))
+      if (raw === undefined) return c.json({ rate, ...limits })
+      const amountUsdc = BigInt(raw)
       if (amountUsdc <= 0n) throw bad('Amount must be above zero.')
       const [i, f = ''] = rate.split('.')
       const rateMicro = BigInt(i) * 1_000_000n + BigInt(f.padEnd(6, '0'))
-      const amountNgnKobo = (amountUsdc * rateMicro * 100n) / 1_000_000_000_000n
+      const value = (amountUsdc * rateMicro * 100n) / 1_000_000_000_000n
+      if (value < MIN_KOBO || value > MAX_KOBO) throw bad('Amounts must be between ₦1,000 and ₦2,000,000.', 'amount_out_of_range', { minNgnKobo: limits.minNgnKobo, maxNgnKobo: limits.maxNgnKobo })
+      const amountNgnKobo = kind === 'onramp' ? value + fee : value - fee
       const quoteId = crypto.randomUUID()
       quotes.set(quoteId, { accountId: me(c), kind, amountUsdc, amountNgnKobo, expiresAt: Date.now() + QUOTE_SECS * 1000, used: false })
-      return c.json({ quoteId, rate, amountUsdc: amountUsdc.toString(), amountNgnKobo: amountNgnKobo.toString(), expiresInSec: QUOTE_SECS })
+      return c.json({ quoteId, rate, amountUsdc: amountUsdc.toString(), amountNgnKobo: amountNgnKobo.toString(), ...limits, expiresInSec: QUOTE_SECS })
     })
   }
 

@@ -107,10 +107,16 @@ export const email = {
 export type NgnKind = 'onramp' | 'offramp'
 export type NgnStatus = 'created' | 'awaiting_payment' | 'awaiting_deposit' | 'processing' | 'completed' | 'failed' | 'expired' | 'unknown'
 
-/** A rate locked for a few minutes. `rate` is NGN per USDC as a decimal string. */
-export interface NgnQuote {
-  quoteId: string
+/** Indicative terms, nothing locked. `rate` is NGN per USDC as a decimal string; the rest are kobo. Limits apply before the fee. */
+export interface NgnTerms {
   rate: string
+  feeNgnKobo: string
+  minNgnKobo: string
+  maxNgnKobo: string
+}
+/** A rate locked for a few minutes. amountNgnKobo is the naira that moves: paid (onramp, fee included) or received (offramp, fee deducted). */
+export interface NgnQuote extends NgnTerms {
+  quoteId: string
   amountUsdc: string
   amountNgnKobo: string
   expiresInSec: number
@@ -151,6 +157,8 @@ export const linq = {
   /** Whether the server holds a customer record and a verified NIN for this account. */
   customer: () => v1<{ exists: boolean; verified: boolean }>('GET', '/v1/ngn/customers/me'),
   verifyNin: (nin: string) => v1<{ verified: boolean }>('POST', '/v1/ngn/customers/verify', { nin }),
+  /** Current rate, fee and limits without locking a quote. */
+  terms: (kind: NgnKind) => v1<NgnTerms>('GET', kind === 'onramp' ? '/v1/ngn/onramp/rate' : '/v1/offramp/quote'),
   /** Locks a rate for `amountUsdc` (base units). */
   quote: (kind: NgnKind, amountUsdc: bigint) => v1<NgnQuote>('GET', `${kind === 'onramp' ? '/v1/ngn/onramp/rate' : '/v1/offramp/quote'}?amountUsdc=${amountUsdc}`),
   /** Spends a quote. Reuse the same idempotencyKey when retrying the same order. */
@@ -173,6 +181,8 @@ export function explainApiError(e: unknown): { title: string; body?: string } {
     case 'rate_limited':
     case 'veil_rate_limited':
       return { title: 'Too many requests', body: e.retryAfterSeconds ? `Try again in ${e.retryAfterSeconds}s.` : 'Wait a moment and try again.' }
+    case 'amount_out_of_range':
+      return { title: 'Amount out of range', body: e.message }
     case 'rate_out_of_date':
       return { title: 'Rate changed', body: 'Refresh the quote and try again.' }
     case 'customer_not_verified':

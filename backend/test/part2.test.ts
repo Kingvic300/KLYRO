@@ -233,6 +233,10 @@ describe('naira rails (synthetic fixtures; live rails disabled)', () => {
     expect(stored).not.toContain('12345678901')
     const q = await quote(ctx, fx, accountId, 'onramp', 10_000_000n)
     expect([q.amountNgnKobo, q.rate]).toEqual(['1500000', '1500.00']) // 10 USDC * 1500 NGN = 15,000 NGN = 1,500,000 kobo
+    expect([q.feeNgnKobo, q.minNgnKobo, q.maxNgnKobo]).toEqual(['0', '100000', '200000000'])
+    // Below ₦1,000 or above ₦2,000,000 (fixture limits) is refused before anything is locked.
+    await expect(quote(ctx, fx, accountId, 'onramp', 100_000n)).rejects.toMatchObject({ code: 'amount_out_of_range' })
+    await expect(quote(ctx, fx, accountId, 'onramp', 2_000_000_000n)).rejects.toMatchObject({ code: 'amount_out_of_range' })
     const key = randomUUID()
     const o = await createOrder(ctx, fx, { accountId, vault, usdcMint: MINT, kind: 'onramp', quoteId: q.quoteId, idempotencyKey: key })
     expect(o.order.settlement_address).not.toBe(address) // never the smart account (program) address
