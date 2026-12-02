@@ -295,14 +295,14 @@ function readFails(): { n: number; until: number } {
 export function pinWaitSeconds() {
   return Math.max(0, Math.ceil((readFails().until - Date.now()) / 1000))
 }
-function recordFail() {
+export function recordFail() {
   const f = readFails()
   const n = f.n + 1
   const wait = n < FREE_TRIES ? 0 : Math.min(3600, 30 * 2 ** (n - FREE_TRIES)) * 1000
   localStorage.setItem(FAILS, JSON.stringify({ n, until: Date.now() + wait }))
   return { left: Math.max(0, FREE_TRIES - n), wait: wait / 1000 }
 }
-const clearFails = () => localStorage.removeItem(FAILS)
+export const clearFails = () => localStorage.removeItem(FAILS)
 
 export async function unlockBrowserKey(rec: PasskeyRecord, pin: string) {
   const w = rec.wrapped

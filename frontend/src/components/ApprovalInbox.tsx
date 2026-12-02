@@ -1,0 +1,142 @@
+import { useEffect, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { AnimatePresence, motion } from 'motion/react'
+import { AlertTriangle, Fingerprint, Monitor } from 'lucide-react'
+import { Button, cx } from './ui'
+import { toast } from './Toast'
+import { explainPasskeyError } from '../lib/passkey'
+import { useStore } from '../lib/store'
+import { approvals, ensureSignedIn, myAddress, myPasskey, signAndSubmit, signedInHere, short, type Preview } from '../lib/stellar'
+
+interface Pending {
+  id: string
+  device: string
+  preview: Preview
+  prepId: string
+  payload: string
+}
+
+/**
+ * On the phone: payments a signed-in computer asks this phone to approve. Opened from the
+ * computer's QR code (/app?approve=…), or found by checking while Klyro is open here. The preview
+ * is the server's own simulation of the exact transaction; the passkey signs that payload.
+ */
+export function ApprovalInbox() {
+  const { search, pathname } = useLocation()
+  const nav = useNavigate()
+  // True once this device has a wallet to approve with.
+  const linked = useStore((s) => !!s.stellar?.address && !!(s.account?.passkey ?? s.stellarPasskey))
+  const [req, setReq] = useState<Pending | null>(null)
+  const [busy, setBusy] = useState(false)
+  const fromQr = new URLSearchParams(search).get('approve')
+
+  const open = async (id: string) => {
+    const address = myAddress()
+    if (!address) return
+    const r = await approvals.get(address, id)
+    if (r.status === 'pending' && r.preview && r.prepId && r.payload) setReq({ id, device: r.device ?? 'your computer', preview: r.preview, prepId: r.prepId, payload: r.payload })
+    else if (fromQr === id) toast.info('Nothing to approve', r.status === 'expired' ? 'That request expired.' : 'That request was already answered.')
+  }
+  const dropParam = () => {
+    if (!fromQr) return
+    const p = new URLSearchParams(search)
+    p.delete('approve')
+    nav({ pathname, search: p.toString() ? `?${p}` : '' }, { replace: true })
+  }
+
+  // From the QR code: sign in here if needed (one passkey prompt), then show it.
+  useEffect(() => {
+    if (!fromQr || !linked) return
+    ensureSignedIn()
+      .then(() => open(fromQr))
+      .catch((e: Error) => toast.error('Could not open the request', e.message))
+      .finally(dropParam)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fromQr, linked])
+  // While Klyro is open and signed in here, look for requests every few seconds (never prompts).
+  useEffect(() => {
+    if (!linked) return
+    const t = setInterval(async () => {
+      const address = myAddress()
+      if (req || !address || !signedInHere() || document.hidden) return
+      const r = await approvals.list(address).catch(() => null)
+      if (r?.items[0]) open(r.items[0].id).catch(() => {})
+    }, 5000)
+    return () => clearInterval(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linked, req])
+
+  const approve = async () => {
+    const rec = myPasskey()
+    if (!req || !rec) return
+    setBusy(true)
+    try {
+      await signAndSubmit({ id: req.prepId, payload: req.payload, preview: req.preview, blocked: false }, rec)
+      toast.success(`${req.preview.title}: confirmed`, `Approved for ${req.device}.`)
+      setReq(null)
+    } catch (e) {
+      const x = explainPasskeyError(e)
+      toast.error('Not sent', e instanceof Error && !x.body ? e.message : (x.body ?? x.title))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const decline = async () => {
+    const address = myAddress()
+    if (req && address) await approvals.decline(address, req.id).catch(() => {})
+    setReq(null)
+  }
+
+  const warns = req?.preview.risks.filter((r) => r.level !== 'info') ?? []
+  return (
+    <AnimatePresence>
+      {req && (
+        <>
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[60] bg-ink/60 backdrop-blur-sm" />
+          <motion.div
+            role="dialog"
+            aria-label="Approve a payment from your computer"
+            initial={{ y: '100%' }}
+            animate={{ y: 0 }}
+            exit={{ y: '100%' }}
+            transition={{ type: 'spring', stiffness: 320, damping: 34 }}
+            className="card fixed inset-x-0 bottom-0 z-[60] mx-auto max-h-[88dvh] max-w-md overflow-y-auto rounded-b-none rounded-t-[28px] p-6 pb-10 sm:bottom-6 sm:rounded-[28px]"
+          >
+            <p className="flex items-center gap-2 text-sm text-dim">
+              <Monitor className="size-4" /> From {req.device}
+            </p>
+            <h2 className="mt-2 font-display text-2xl font-semibold tracking-tight">{req.preview.title}</h2>
+            <p className="mt-1 text-sm text-dim">{req.preview.summary}</p>
+            {req.preview.effects.length > 0 && (
+              <ul className="mt-4 divide-y divide-line rounded-2xl border border-line">
+                {req.preview.effects.map((e, i) => (
+                  <li key={i} className="flex justify-between gap-3 px-4 py-2.5 text-sm">
+                    <span className="truncate font-mono text-dim">{e.counterparty ? short(e.counterparty) : ''}</span>
+                    <span className={cx('font-medium tabular-nums', e.delta.startsWith('-') ? 'text-fg' : 'text-mint')}>
+                      {e.delta} {e.asset}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {warns.map((r) => (
+              <p key={r.code} className={cx('mt-3 flex gap-2 rounded-xl px-3 py-2 text-sm', r.level === 'block' ? 'bg-bad/10 text-bad' : 'bg-warn/10 text-warn')}>
+                <AlertTriangle className="mt-0.5 size-4 shrink-0" /> {r.title}
+              </p>
+            ))}
+            <p className="mt-4 text-xs text-dim">Only approve if you just asked for this on your own computer.</p>
+            <div className="mt-4 grid gap-2">
+              <Button variant="primary" className="h-12 w-full" disabled={busy || warns.some((r) => r.level === 'block')} onClick={approve}>
+                <Fingerprint className="size-5" /> {busy ? 'Confirm on your phone…' : 'Approve with Face ID, fingerprint or PIN'}
+              </Button>
+              <Button className="h-12 w-full" disabled={busy} onClick={decline}>
+                Decline
+              </Button>
+            </div>
+          </motion.div>
+        </>
+      )}
+    </AnimatePresence>
+  )
+}
+

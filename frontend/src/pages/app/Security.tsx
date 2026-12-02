@@ -3,11 +3,12 @@ import { motion } from 'motion/react'
 import { Activity, AppWindow, ArrowUpCircle, Cpu, Fingerprint, KeyRound, ListChecks, Lock, LockOpen, Plus, ShieldAlert, ShieldCheck, SlidersHorizontal, Trash2, Users } from 'lucide-react'
 import { reviewStellar } from '../../components/StellarReview'
 import { SignInPrompt, StellarGate, usePrivate, useStellarConfig, useStellarState } from '../../components/StellarGate'
-import { Button, CopyText, Dot, Empty, Field, PageHead, Panel, Toggle, ago, cx, SkeletonLines } from '../../components/ui'
+import { Button, CopyText, Dot, Empty, Field, PageHead, Panel, Segmented, Toggle, ago, cx, SkeletonLines, SkeletonPanel } from '../../components/ui'
 import { toast } from '../../components/Toast'
-import { createPasskey, explainPasskeyError } from '../../lib/passkey'
+import { capabilities, createPasskey, explainPasskeyError } from '../../lib/passkey'
+import { WALLET_PIN_DIGITS, forgetWalletPin, pinProblem, saveWalletPin, walletPin } from '../../lib/walletPin'
 import { useStore } from '../../lib/store'
-import { isStellarAddress, newStellarSessionKey, short, stellar, type AccountState, type Asset, type StellarAction, type TimelineItem } from '../../lib/stellar'
+import { isStellarAddress, myAddress, newStellarSessionKey, sessionState, short, stellar, type AccountState, type Asset, type StellarAction, type TimelineItem } from '../../lib/stellar'
 
 export default function Security() {
   return (
@@ -28,9 +29,16 @@ function SecurityCenter() {
     return r
   }
   if (error) return <Panel label="Could not read the account"><p className="p-5 text-sm text-bad">{error}</p></Panel>
-  if (!state) return <p className="text-sm text-dim">Reading your account from Stellar…</p>
+  if (!state)
+    return (
+      <div className="grid gap-5 lg:grid-cols-2">
+        <SkeletonPanel rows={3} />
+        <SkeletonPanel rows={3} />
+      </div>
+    )
   return (
     <motion.div initial="hidden" animate="show" className="grid gap-5 lg:grid-cols-2">
+      <WalletPinPanel act={act} />
       <LockPanel state={state} act={act} />
       <LimitsPanel state={state} act={act} />
       <AllowlistPanel state={state} act={act} />
@@ -267,7 +275,7 @@ function SessionsPanel({ act }: { act: Act }) {
           disabled={!label.trim() || !(Number(limit) > 0) || !(Number(hours) > 0) || Number(hours) > 720 || !okRecipient}
           onClick={async () => {
             const k = newStellarSessionKey()
-            const r = await act({ type: 'create_session', sessionKey: k.publicKey, asset, limit, expiresAt: Math.floor(Date.now() / 1000) + Number(hours) * 3600, recipient: recipient.trim() || null, label: label.trim() })
+            const r = await act({ type: 'create_session', sessionKey: k.publicKey, asset, limit, expiresAt: sessionEnd(Number(hours) * 3600), recipient: recipient.trim() || null, label: label.trim() })
             if (r) {
               setSecret({ pub: k.publicKey, secret: k.secret })
               tl.reload()
@@ -436,4 +444,114 @@ export function Timeline() {
       )}
     </Panel>
   )
+}
+
+/**
+ * A wallet PIN for this computer, which has no passkey of its own: an allowance (one token, a cap,
+ * an expiry) the phone approves once, spent here with a PIN. Only shown on such computers.
+ */
+function WalletPinPanel({ act }: { act: (a: StellarAction) => Promise<unknown> }) {
+  const address = myAddress()
+  const [show, setShow] = useState(false)
+  const [w, setW] = useState(() => walletPin(address))
+  const [left, setLeft] = useState<number | null>(null)
+  const [asset, setAsset] = useState<'USDC' | 'XLM'>('USDC')
+  const [limit, setLimit] = useState('50')
+  const [days, setDays] = useState<7 | 30>(30)
+  const [pin, setPin] = useState('')
+  const [pin2, setPin2] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    capabilities().then((c) => setShow(!c.webauthn || !c.platform), () => {})
+  }, [])
+  useEffect(() => {
+    if (!w || !address) return setLeft(null)
+    sessionState(address, w.sessionKey).then(
+      (st) => setLeft(Number(st.limit) - Number(st.spent)), // whole tokens
+      () => (forgetWalletPin(address), setW(null)), // revoked or expired on-chain
+    )
+  }, [w, address])
+  if (!show || !address) return null
+
+  const problem = pin ? pinProblem(pin) : null
+  const ready = !problem && pin.length === WALLET_PIN_DIGITS && pin === pin2 && Number(limit) > 0
+  const set = async () => {
+    setBusy(true)
+    try {
+      const key = newStellarSessionKey()
+      const expiresAt = sessionEnd(days * 86_400)
+      // Approved on the phone (this computer has no passkey); only then is the PIN saved here.
+      const r = await act({ type: 'create_session', sessionKey: key.publicKey, asset, limit, expiresAt, recipient: null, label: 'Wallet PIN (computer)' })
+      if (!r) return
+      await saveWalletPin(address, pin, { sessionKey: key.publicKey, secret: key.secret, asset, limit, expiresAt })
+      setW(walletPin(address))
+      setPin('')
+      setPin2('')
+      toast.success('Wallet PIN set', `Pay up to ${limit} ${asset} from this computer with your PIN.`)
+    } catch (e) {
+      toast.error('Could not set the wallet PIN', (e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const remove = async () => {
+    if (!w) return
+    const r = await act({ type: 'revoke_session', sessionKey: w.sessionKey })
+    if (r) {
+      forgetWalletPin(address)
+      setW(null)
+      toast.success('Wallet PIN removed', 'This computer can no longer pay without your phone.')
+    }
+  }
+  return (
+    <div id="wallet-pin" className="lg:col-span-2">
+      <Panel label="Wallet PIN for this computer" aside={<KeyRound className="size-3.5 text-dim" />}>
+        {w ? (
+          <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="text-sm">
+              <p className="font-medium">
+                {left === null ? '…' : left.toFixed(2).replace(/\.?0+$/, '')} of {w.limit} {w.asset} left
+              </p>
+              <p className="text-dim">Pays from this computer with your PIN until {new Date(w.expiresAt * 1000).toLocaleDateString()}. Bigger payments go to your phone.</p>
+            </div>
+            <Button variant="danger" onClick={remove}>
+              Remove wallet PIN
+            </Button>
+          </div>
+        ) : (
+          <div className="space-y-3 p-5">
+            <p className="text-sm text-dim">This computer has no passkey, so payments go to your phone. A wallet PIN lets you pay small amounts here instead: you choose an allowance, your phone approves it once, and the wallet itself refuses anything above it.</p>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div>
+                <span className="micro mb-1.5 block">Token</span>
+                <Segmented value={asset} onChange={setAsset} options={[{ value: 'USDC', label: 'USDC' }, { value: 'XLM', label: 'XLM' }]} />
+              </div>
+              <Field label="Allowance" inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value.replace(/[^\d.]/g, ''))} suffix={asset} />
+              <div>
+                <span className="micro mb-1.5 block">Lasts</span>
+                <Segmented value={days} onChange={setDays} options={[{ value: 7, label: '7 days' }, { value: 30, label: '30 days' }]} />
+              </div>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label={`New PIN (${WALLET_PIN_DIGITS} digits)`} type="password" inputMode="numeric" autoComplete="new-password" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, WALLET_PIN_DIGITS))} />
+              <Field label="Confirm PIN" type="password" inputMode="numeric" autoComplete="new-password" value={pin2} onChange={(e) => setPin2(e.target.value.replace(/\D/g, '').slice(0, WALLET_PIN_DIGITS))} />
+            </div>
+            {problem && <p className="text-xs text-bad">{problem}</p>}
+            {pin2.length === WALLET_PIN_DIGITS && pin !== pin2 && <p className="text-xs text-bad">The PINs don't match.</p>}
+            <Button variant="primary" disabled={!ready || busy} onClick={set}>
+              {busy ? 'Waiting for your phone…' : 'Set wallet PIN'}
+            </Button>
+          </div>
+        )}
+      </Panel>
+    </div>
+  )
+}
+
+/**
+ * When a session should end, at most 30 days out. The network's clock runs a little behind this
+ * one and the contract refuses anything past 30 days by its own clock, so stay an hour inside it.
+ */
+function sessionEnd(secs: number) {
+  return Math.floor(Date.now() / 1000) + Math.min(secs, 30 * 86_400 - 3600)
 }

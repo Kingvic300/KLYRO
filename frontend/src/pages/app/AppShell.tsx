@@ -27,6 +27,7 @@ import { HomeIcon, ReceiveIcon, SendIcon } from '../../components/NavIcons'
 import { ApprovalHost } from '../../components/Approval'
 import { StellarReviewHost } from '../../components/StellarReview'
 import { HandoffApprover } from '../../components/HandoffApprover'
+import { ApprovalInbox } from '../../components/ApprovalInbox'
 import { CommandPalette, type Command } from '../../components/CommandPalette'
 import { BalanceEye, Money } from '../../components/Privacy'
 import { Logo, Mark } from '../../components/Logo'
@@ -556,6 +557,7 @@ export default function AppShell() {
       <ApprovalHost />
       <StellarReviewHost />
       <HandoffApprover />
+      <ApprovalInbox />
     </div>
   )
 }

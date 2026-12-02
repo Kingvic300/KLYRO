@@ -5,10 +5,12 @@
  */
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { AlertTriangle, ArrowUpRight, Ban, CheckCircle2, ExternalLink, Info, Loader2, ReceiptText, X } from 'lucide-react'
+import { AlertTriangle, ArrowUpRight, Ban, CheckCircle2, ExternalLink, Info, KeyRound, Loader2, ReceiptText, Smartphone, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { explainPasskeyError } from '../lib/passkey'
-import { myAddress, myPasskey, short, signAndSubmit, stellar, StellarError, type FeeMode, type Prepared, type Risk, type Sent, type StellarAction } from '../lib/stellar'
+import { capabilities, explainPasskeyError } from '../lib/passkey'
+import { WALLET_PIN_DIGITS, openWalletPin, walletPin, type WalletPin } from '../lib/walletPin'
+import { QrCode } from './QrCode'
+import { approvals, myAddress, myPasskey, sessionState, short, signAndSubmit, stellar, StellarError, submitWithSession, type FeeMode, type Prepared, type Risk, type Sent, type StellarAction } from '../lib/stellar'
 import { Button, cx, Skeleton, SkeletonLines } from './ui'
 import { toast } from './Toast'
 
@@ -46,12 +48,55 @@ const tone: Record<Risk['level'], { icon: typeof Info; cls: string }> = {
 
 function Sheet({ job: j }: { job: Job }) {
   const [p, setP] = useState<Prepared | null>(null)
-  const [phase, setPhase] = useState<'loading' | 'review' | 'signing' | 'done' | 'error'>('loading')
+  const [phase, setPhase] = useState<'loading' | 'review' | 'signing' | 'phone' | 'done' | 'error'>('loading')
   const [error, setError] = useState('')
   const [sent, setSent] = useState<Sent | null>(null)
   const [ack, setAck] = useState(false)
+  // No built-in passkey here (Firefox on Linux, many desktops): approve on the phone, or with a wallet PIN.
+  const [remote, setRemote] = useState(false)
+  const [pinPay, setPinPay] = useState<{ w: WalletPin; left: number } | null>(null)
+  const [pin, setPin] = useState('')
+  const [approval, setApproval] = useState<string | null>(null)
+  useEffect(() => {
+    capabilities().then((c) => setRemote(!c.webauthn || !c.platform), () => {})
+  }, [])
+  // Can this payment go out with the wallet PIN? Only a single transfer of the PIN's token, fee paid by Klyro, within what is left.
+  useEffect(() => {
+    const address = myAddress()
+    const w = walletPin(address)
+    const a = j.action
+    if (!remote || !address || !w || !p || p.blocked || p.preview.fee || a.type !== 'transfer' || a.asset !== w.asset) return setPinPay(null)
+    sessionState(address, w.sessionKey).then(
+      (st) => {
+        const left = Number(st.limit) - Number(st.spent) // whole tokens
+        setPinPay(left >= Number(a.amount) && st.expiresAt * 1000 > Date.now() ? { w, left } : null)
+      },
+      () => setPinPay(null),
+    )
+  }, [remote, p, j.action])
+  // Follow the phone's answer.
+  useEffect(() => {
+    const address = myAddress()
+    if (!approval || !address) return
+    const t = setInterval(async () => {
+      const r = await approvals.get(address, approval).catch(() => null)
+      if (!r || r.status === 'pending') return
+      clearInterval(t)
+      if (r.status === 'approved' && r.result) {
+        setSent(r.result)
+        setPhase('done')
+        toast.success(`${p?.preview.title ?? 'Payment'}: confirmed`, 'Approved on your phone.')
+      } else {
+        setError(r.status === 'declined' ? 'You declined this on your phone.' : r.status === 'expired' ? 'The request expired. Review it again.' : (r.error ?? 'Your phone could not complete this.'))
+        setPhase('error')
+      }
+    }, 2000)
+    return () => clearInterval(t)
+  }, [approval, p])
 
   const close = (r: Sent | null) => {
+    const address = myAddress()
+    if (approval && !r && address) approvals.decline(address, approval).catch(() => {}) // withdraw the request from the phone
     job = null
     emit()
     j.resolve(r)
@@ -90,6 +135,36 @@ function Sheet({ job: j }: { job: Job }) {
       const msg = e instanceof StellarError ? e.message : explainPasskeyError(e).title
       setError(msg)
       setPhase('error')
+    }
+  }
+
+  async function onPhone() {
+    const address = myAddress()
+    if (!p?.id || !address) return
+    try {
+      const a = await approvals.create(address, p.id)
+      setApproval(a.id)
+      setPhase('phone')
+    } catch (e) {
+      setError((e as Error).message)
+      setPhase('error')
+    }
+  }
+
+  async function withPin() {
+    if (!p || !pinPay) return
+    setPhase('signing')
+    try {
+      const secret = await openWalletPin(pinPay.w, pin)
+      const r = await submitWithSession(p, pinPay.w.sessionKey, secret)
+      secret.fill(0)
+      setSent(r)
+      setPhase('done')
+      toast.success(`${p.preview.title}: confirmed`, 'Paid with your wallet PIN.')
+    } catch (e) {
+      setPin('')
+      toast.error('Not sent', (e as Error).message)
+      setPhase('review')
     }
   }
 
@@ -196,6 +271,51 @@ function Sheet({ job: j }: { job: Job }) {
             </>
           )}
 
+          {phase === 'phone' && approval && (
+            <div className="flex flex-col items-center gap-4 rounded-2xl bg-raise p-5 text-center">
+              <QrCode url={`${location.origin}/app?approve=${approval}`} />
+              <p className="font-medium">Approve on your phone</p>
+              <p className="text-sm text-dim">Open Klyro on your phone: the request appears there. Or scan this code. Confirm with Face ID, your fingerprint or your phone's PIN.</p>
+              <p className="flex items-center gap-2 text-xs text-dim">
+                <Loader2 className="size-3.5 animate-spin" /> Waiting for your phone…
+              </p>
+            </div>
+          )}
+
+          {remote && phase === 'review' && p && !p.blocked && (
+            pinPay ? (
+              <div className="space-y-2 rounded-2xl border border-line p-4">
+                <label className="block">
+                  <span className="micro mb-1.5 block">Wallet PIN</span>
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    maxLength={WALLET_PIN_DIGITS}
+                    value={pin}
+                    onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, WALLET_PIN_DIGITS))}
+                    className="h-11 w-full rounded-xl border border-line-strong bg-ink px-3 font-mono text-lg tracking-[0.4em]"
+                  />
+                </label>
+                <p className="text-xs text-dim">
+                  {pinPay.left.toFixed(2).replace(/\.?0+$/, '')} {pinPay.w.asset} left on this computer's allowance.
+                </p>
+              </div>
+            ) : (
+              !walletPin(myAddress()) && (
+                <p className="flex items-start gap-2 rounded-2xl border border-line px-4 py-3 text-sm text-dim">
+                  <KeyRound className="mt-0.5 size-4 shrink-0" />
+                  <span>
+                    <Link to="/app/security#wallet-pin" onClick={() => close(null)} className="font-medium text-fg underline decoration-acid decoration-2 underline-offset-4">
+                      Set a wallet PIN
+                    </Link>{' '}
+                    to pay small amounts from this computer without your phone.
+                  </span>
+                </p>
+              )
+            )
+          )}
+
           {phase === 'done' && sent && (
             <div className="space-y-3">
               <p className="flex items-center gap-2 text-mint">
@@ -227,6 +347,22 @@ function Sheet({ job: j }: { job: Job }) {
               <Button variant="quiet" onClick={() => close(null)} disabled={phase === 'signing'}>
                 Cancel
               </Button>
+              {remote && phase !== 'phone' && pinPay && (
+                <Button className="flex-1" disabled={phase !== 'review' || !p || p.blocked || (needsAck && !ack)} onClick={onPhone}>
+                  <Smartphone className="size-4" /> Phone
+                </Button>
+              )}
+              {remote ? (
+                phase === 'phone' ? null : pinPay ? (
+                  <Button variant="primary" className="flex-1" disabled={phase !== 'review' || !p || p.blocked || (needsAck && !ack) || pin.length !== WALLET_PIN_DIGITS} onClick={withPin}>
+                    {phase === 'signing' ? <Loader2 className="size-4 animate-spin" /> : <KeyRound className="size-4" />} Pay with PIN
+                  </Button>
+                ) : (
+                  <Button variant="primary" className="flex-1" disabled={phase !== 'review' || !p || p.blocked || (needsAck && !ack)} onClick={onPhone}>
+                    {p?.blocked ? 'Blocked' : (<><Smartphone className="size-4" /> Approve on your phone</>)}
+                  </Button>
+                )
+              ) : (
               <Button variant="primary" className="flex-1" disabled={phase !== 'review' || !p || p.blocked || (needsAck && !ack)} onClick={sign}>
                 {phase === 'signing' ? (
                   <>
@@ -238,6 +374,7 @@ function Sheet({ job: j }: { job: Job }) {
                   'Confirm with passkey'
                 )}
               </Button>
+              )}
             </>
           )}
         </footer>

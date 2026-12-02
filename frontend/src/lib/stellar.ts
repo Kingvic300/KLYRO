@@ -647,3 +647,35 @@ export function parsePayment(raw: string): { ok: true; target: PayTarget } | { o
 
 export const short = (a: string) => (a.length > 12 ? `${a.slice(0, 4)}…${a.slice(-4)}` : a)
 export const COINGECKO: Record<string, string> = { XLM: 'stellar', USDC: 'usd-coin', SOL: 'solana', ETH: 'ethereum', STRK: 'starknet', SUI: 'sui' }
+
+/** The raw 32 bytes of an Ed25519 secret strkey (S…). */
+export const secretBytes = (s: string) => strkeyDecode(s).slice(1)
+
+/** Signs a prepared payment with a session key (a computer's wallet PIN) and submits it. */
+export function submitWithSession(p: Prepared, sessionKey: string, secret: Uint8Array) {
+  if (!p.id || !p.payload) throw new StellarError('This action was blocked.', 'blocked', 400)
+  const signature = ed25519.sign(fromB64url(p.payload), secret)
+  return call<Sent>('POST', '/v1/stellar/submit-session', { id: p.id, sessionKey, signature: toB64url(signature) })
+}
+
+export interface ApprovalRequest {
+  status: 'pending' | 'approved' | 'declined' | 'failed' | 'expired'
+  device?: string
+  preview?: Preview | null
+  prepId?: string
+  payload?: string
+  result?: Sent | null
+  error?: string | null
+}
+/** Payments a computer asks the phone to approve. */
+export const approvals = {
+  create: (address: string, prepId: string) => call<{ id: string; expiresIn: number }>('POST', `/v1/stellar/accounts/${address}/approvals`, { prepId }, true),
+  list: (address: string) => call<{ items: { id: string; device: string; at: string; preview: Preview | null }[] }>('GET', `/v1/stellar/accounts/${address}/approvals`, undefined, true),
+  get: (address: string, id: string) => call<ApprovalRequest>('GET', `/v1/stellar/accounts/${address}/approvals/${encodeURIComponent(id)}`, undefined, true),
+  decline: (address: string, id: string) => call<{ status: string }>('POST', `/v1/stellar/accounts/${address}/approvals/${encodeURIComponent(id)}/decline`, {}, true),
+}
+/** Whether this tab holds a server sign-in, so background checks never prompt for the passkey. */
+export const signedInHere = () => !!sessionStorage.getItem(TOKEN_KEY)
+/** A session key's live state on the contract (what a wallet PIN can still spend). */
+export const sessionState = (address: string, key: string) =>
+  call<{ limit: string; spent: string; asset: string; expiresAt: number; recipient: string | null }>('GET', `/v1/stellar/accounts/${address}/sessions/${key}`)
