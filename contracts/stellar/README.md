@@ -41,6 +41,18 @@ cargo test                 # 15 tests with real P-256 and Ed25519 signatures
 | Factory | `CBIXE5WOXU3KLGXKUOCBL7DVB6IIS6FABDTYDCYQDFJC4JVXO4QZ3KMZ` |
 | Account WASM hash | `71ea402639c38ae4fd9584cfaedb2365c32f3b69850fafd9069a85e1fca2644e` |
 
+## Mainnet
+
+Deployed on 2026-12-02 with `scripts/stellar-deploy.ts` (46.71 XLM spent).
+
+| | |
+| --- | --- |
+| Factory | `CAP37H4DZN2RE4DYCKXWRJ4XTD5OVAAP2H6YV7RDLSVWHJIQD4DUSQ5Q` |
+| Account WASM hash | `71ea402639c38ae4fd9584cfaedb2365c32f3b69850fafd9069a85e1fca2644e` |
+| Factory WASM hash | `c1645980a300b471ebab838712c2f253e72859f2c0821c32df46bbf2191e7958` |
+| Deployer | `GAXLYWHWY5TEKEVRN6BJYTKJF6IBDQJZP7DC5XMWM4UOEEF5IK4XB2XM` |
+| Paymaster | `GCPX2AGLVOZE3LLQMK2INQRB3TOFBXNY6F75MYGCWUPCNLESQOJ6WPPV` |
+
 `backend/scripts/stellar-smoke.ts` runs the whole flow on testnet: account creation through the factory, a passkey-signed XLM transfer, a passkey-set limit refusing an over-limit transfer, a session key paying without the passkey and being refused over its limit, the allowlist refusing a stranger, the emergency lock refusing both the passkey and the session key, and a two-transfer batch under one signature.
 
 ## Deploy

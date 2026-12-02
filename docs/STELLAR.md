@@ -46,7 +46,7 @@ browser ──passkey signs the payload──▶ /v1/stellar/submit ──paymas
 
 | Feature | State |
 | --- | --- |
-| Fees in USDC | Klyro pays for `STELLAR_SPONSORED_PER_DAY` transactions per account (default 50). After that, or when the user chooses, a transfer pays its fee in USDC inside the same batch. Tested on testnet. |
+| Fees in USDC | Klyro pays for `STELLAR_SPONSORED_PER_DAY` transactions per account (default 3). After that, or when the user chooses, a transfer pays its fee in USDC inside the same batch. Tested on testnet. |
 | Account upgrade screen | Security compares the account's code with the factory's latest and offers an owner-approved upgrade. |
 | Airtime, data, electricity, TV | Paid in USDC. Klyro buys the product after payment, or refunds automatically. Providers: VTpass (written from their docs, untested live) or a development mock. Delivery and refund tested on testnet. |
 | Merchants | A registry with staff verification. Verified merchants show by name with a badge and appear in a directory in Pay. |
