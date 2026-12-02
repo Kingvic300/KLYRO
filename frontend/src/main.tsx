@@ -14,6 +14,7 @@ import Security from './pages/app/Security'
 import Verify from './pages/app/Verify'
 import Pay, { Send } from './pages/app/Pay'
 import ReceiveStellar from './pages/app/ReceiveStellar'
+import { DApps, Earn } from './pages/app/Directory'
 import Requests from './pages/app/Requests'
 import RecurringPage from './pages/app/Recurring'
 import Portfolio from './pages/app/Portfolio'
@@ -52,8 +53,8 @@ const router = createBrowserRouter([
       { path: 'cash-out', element: <CashOut /> },
       { path: 'bills', element: <ComingSoon title="Bills" note="More bill payments are coming soon. Airtime, data, electricity and TV work today under Pay." /> },
       { path: 'assistant', element: <Assistant /> },
-      { path: 'earn', element: <ComingSoon title="Earn" /> },
-      { path: 'dapps', element: <ComingSoon title="dApps" /> },
+      { path: 'earn', element: <Earn /> },
+      { path: 'dapps', element: <DApps /> },
       { path: 'names', element: <ComingSoon title="Names" /> },
       { path: 'contacts', element: <Contacts /> },
       { path: 'recovery', element: <ComingSoon title="Wallet recovery" /> },

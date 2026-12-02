@@ -8,13 +8,14 @@ import { Button, CopyText, Field, Segmented, cx, ease, rise, useTheme } from '..
 import { email as emailApi, explainApiError, useFeatures } from '../../lib/api'
 import { downloadBackup } from '../../lib/backup'
 import { BalanceEye } from '../../components/Privacy'
-import { fmtUsd } from '../../lib/solana'
 import { capabilities, createPasskey, explainPasskeyError, type Capabilities } from '../../lib/passkey'
 import { BROWSER_CAP, addSignerPlan, emailGuardianPlan } from '../../lib/plan'
 import { ago } from '../../components/ui'
 import { lock, resetDevice, setState, useStore } from '../../lib/store'
 import { short } from '../../lib/bytes'
 import { cachedDeposit } from '../../lib/stellar'
+import { UNLOCK_PIN_DIGITS, hasUnlockPin, removeUnlockPin, setUnlockPin } from '../../lib/unlockPin'
+import { pinProblem } from '../../lib/walletPin'
 
 /* ---------------------------------------------------------------- hardware passkey guide */
 
@@ -322,7 +323,7 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
   )
 }
 
-type Panel = 'signers' | 'email' | 'backup' | 'details' | null
+type Panel = 'signers' | 'email' | 'backup' | 'details' | 'pin' | null
 
 export default function Settings() {
   const account = useStore((s) => s.account)!
@@ -330,17 +331,19 @@ export default function Settings() {
   const dep = cachedDeposit(stellarAddress ?? null)
   const autoLock = useStore((s) => s.autoLockMinutes)
   const sessionMinutes = useStore((s) => s.sessionMinutes)
-  const guardians = useStore((s) => s.guardians)
-  const threshold = useStore((s) => s.threshold)
   const mail = useStore((s) => s.email)
   const hidden = useStore((s) => s.hideBalance)
-  const policy = useStore((s) => s.policy)
   const signers = [account.passkey, ...(account.signers ?? [])]
   const confirmRef = useRef(false)
   const [armed, setArmed] = useState(false)
   const [panel, setPanel] = useState<Panel>(null)
   const { dark, toggle } = useTheme()
   const browser = account.passkey.kind === 'browser'
+  const [pinSet, setPinSet] = useState(() => hasUnlockPin(account.passkey.credentialId))
+  const [noBuiltIn, setNoBuiltIn] = useState(false)
+  useEffect(() => {
+    capabilities().then((c) => setNoBuiltIn(!c.webauthn || !c.platform), () => {})
+  }, [])
 
   return (
     <>
@@ -351,7 +354,7 @@ export default function Settings() {
           <span className="grid size-16 place-items-center rounded-2xl bg-acid font-display text-3xl font-bold text-on-acid">{account.passkey.label[0]?.toUpperCase()}</span>
           <div className="min-w-0 flex-1">
             <h1 className="font-display text-3xl font-semibold tracking-tight">{account.passkey.label}</h1>
-            <CopyText value={account.address} display={short(account.address, 8)} className="mt-1 text-sm text-dim" />
+            {dep ? <CopyText value={dep.address} display={`${short(dep.address, 8)} · memo ${dep.memo}`} className="mt-1 text-sm text-dim" /> : <Link to="/app/receive" className="mt-1 block text-sm text-dim underline underline-offset-2">Your deposit address</Link>}
           </div>
         </div>
       </motion.div>
@@ -361,8 +364,10 @@ export default function Settings() {
           <Group title="Security">
             <Row icon={Fingerprint} title="Signers" sub={`${signers.length} key${signers.length > 1 ? 's' : ''} can approve transactions`} value={browser ? 'Browser key' : 'Hardware passkey'} tone={browser ? 'warn' : 'ok'} onClick={() => setPanel('signers')} />
             <Row icon={Mail} title="Email" sub={mail?.address ?? 'Alerts when a recovery starts'} value={mail?.verified ? 'Verified' : 'Not set'} tone={mail?.verified ? 'ok' : 'warn'} onClick={() => setPanel('email')} />
-            <Row icon={ShieldCheck} title="Guardians and recovery" sub="People who can move your wallet to a new key" value={guardians.length ? `${threshold} of ${guardians.length}` : 'None'} tone={guardians.length >= 2 ? 'ok' : 'warn'} to="/app/recovery" />
-            <Row icon={SlidersHorizontal} title="Limits and fees" sub="Per-transfer and daily USDC limits" value={`${fmtUsd(policy.dailyLimit, 0)} USDC a day`} to="/app/controls" />
+            <Row icon={KeyRound} title="Unlock PIN" sub="Reopen Klyro with a PIN after it locks itself" value={pinSet ? 'On' : 'Off'} tone={pinSet ? 'ok' : undefined} onClick={() => setPanel('pin')} />
+            {noBuiltIn && <Row icon={Lock} title="Wallet PIN for payments" sub="Pay small amounts from this computer without your phone" to="/app/security#wallet-pin" />}
+            <Row icon={ShieldCheck} title="Guardians and recovery" sub="People who can move your wallet to a new key" to="/app/security" />
+            <Row icon={SlidersHorizontal} title="Limits" sub="Per-transfer and daily limits, enforced on-chain" to="/app/security" />
             <Row icon={Download} title="Backup file" sub="Restore this wallet in another browser" onClick={() => setPanel('backup')} />
           </Group>
 
@@ -517,6 +522,11 @@ export default function Settings() {
             </div>
           </Sheet>
         )}
+        {panel === 'pin' && (
+          <Sheet key="pin" title="Unlock PIN" onClose={() => setPanel(null)}>
+            <UnlockPinPanel credentialId={account.passkey.credentialId} isSet={pinSet} onChange={(v) => (setPinSet(v), setPanel(null))} />
+          </Sheet>
+        )}
         {panel === 'details' && (
           <Sheet key="details" title="Account details" onClose={() => setPanel(null)}>
             <dl className="divide-y divide-line">
@@ -550,5 +560,47 @@ export default function Settings() {
         )}
       </AnimatePresence>
     </>
+  )
+}
+
+/** Set, change or remove this device's unlock PIN (only a hash is kept, on this device). */
+function UnlockPinPanel({ credentialId, isSet, onChange }: { credentialId: string; isSet: boolean; onChange: (set: boolean) => void }) {
+  const [pin, setPin] = useState('')
+  const [pin2, setPin2] = useState('')
+  const [busy, setBusy] = useState(false)
+  const digitsOnly = (v: string) => v.replace(/\D/g, '').slice(0, UNLOCK_PIN_DIGITS)
+  const problem = pin ? pinProblem(pin) : null
+  const ready = !problem && pin.length === UNLOCK_PIN_DIGITS && pin === pin2
+  return (
+    <div className="space-y-5 p-6">
+      <p className="leading-relaxed text-dim">
+        When Klyro locks itself (after a while without use, or when your sign-in time runs out), reopen it with this PIN instead of your passkey. After you close the browser or lock it yourself, Klyro still asks for your passkey. The PIN only opens the app: sending money still needs your passkey.
+      </p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label={`${isSet ? 'New' : ''} PIN (${UNLOCK_PIN_DIGITS} digits)`.trim()} type="password" inputMode="numeric" autoComplete="new-password" value={pin} onChange={(e) => setPin(digitsOnly(e.target.value))} />
+        <Field label="Confirm PIN" type="password" inputMode="numeric" autoComplete="new-password" value={pin2} onChange={(e) => setPin2(digitsOnly(e.target.value))} />
+      </div>
+      {problem && <p className="text-sm text-bad">{problem}</p>}
+      {pin2.length === UNLOCK_PIN_DIGITS && pin !== pin2 && <p className="text-sm text-bad">The PINs don't match.</p>}
+      <Button
+        variant="primary"
+        className="h-12 w-full"
+        disabled={!ready || busy}
+        onClick={async () => {
+          setBusy(true)
+          await setUnlockPin(credentialId, pin)
+          setBusy(false)
+          toast.success(isSet ? 'Unlock PIN changed' : 'Unlock PIN set', 'Use it next time Klyro locks itself.')
+          onChange(true)
+        }}
+      >
+        {busy ? 'Saving…' : isSet ? 'Change PIN' : 'Set unlock PIN'}
+      </Button>
+      {isSet && (
+        <Button className="h-12 w-full" onClick={() => (removeUnlockPin(credentialId), toast.success('Unlock PIN removed'), onChange(false))}>
+          Remove unlock PIN
+        </Button>
+      )}
+    </div>
   )
 }

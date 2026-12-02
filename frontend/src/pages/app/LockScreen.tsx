@@ -6,7 +6,8 @@ import { cx, ease } from '../../components/ui'
 import { enc } from '../../lib/bytes'
 import { MIN_PIN, capabilities, explainPasskeyError, pinWaitSeconds, signWithPasskey, unlockBrowserKey, verifyAssertion } from '../../lib/passkey'
 import { PhoneHandoff } from '../../components/PhoneHandoff'
-import { markUnlocked, signOut, useStore } from '../../lib/store'
+import { markUnlocked, signOut, useStore, wasAutoLocked } from '../../lib/store'
+import { UNLOCK_PIN_DIGITS, checkUnlockPin, hasUnlockPin } from '../../lib/unlockPin'
 import { relayReady, serverSignIn } from '../../lib/backend'
 
 /** The Klyro keyhole whose eye stays shut while the wallet is locked. */
@@ -38,7 +39,12 @@ export default function LockScreen() {
   const [err, setErr] = useState('')
   const [wait, setWait] = useState(pinWaitSeconds())
   const shake = useAnimationControls()
-  const usesPin = account.passkey.kind === 'browser'
+  const browserKey = account.passkey.kind === 'browser'
+  // After an automatic lock, a device that already signed in with its passkey may reopen with the unlock PIN.
+  const quickPin = !browserKey && hasUnlockPin(account.passkey.credentialId) && wasAutoLocked()
+  const [usePinNow, setUsePinNow] = useState(quickPin)
+  const usesPin = browserKey || usePinNow
+  const digits = browserKey ? MIN_PIN : UNLOCK_PIN_DIGITS
   // No Face ID, fingerprint or Windows Hello here (Firefox on Linux, many desktops): the passkey is
   // on the phone, so unlock by approving from the phone instead.
   const [onPhone, setOnPhone] = useState(false)
@@ -74,9 +80,11 @@ export default function LockScreen() {
       setBusy(true)
       setErr('')
       try {
-        await unlockBrowserKey(account.passkey, value)
-        // Best effort: also sign in to the server with the same PIN key (no extra prompt for the user).
-        if (await relayReady()) await serverSignIn(account.passkey, value).catch(() => {})
+        if (browserKey) {
+          await unlockBrowserKey(account.passkey, value)
+          // Best effort: also sign in to the server with the same PIN key (no extra prompt for the user).
+          if (await relayReady()) await serverSignIn(account.passkey, value).catch(() => {})
+        } else if (!(await checkUnlockPin(account.passkey.credentialId, value))) throw new Error('No unlock PIN is set on this device.')
         succeed()
       } catch (e) {
         fail(e)
@@ -84,7 +92,7 @@ export default function LockScreen() {
         setBusy(false)
       }
     },
-    [account.passkey, fail],
+    [account.passkey, fail, browserKey],
   )
 
   async function tryPasskey() {
@@ -111,14 +119,14 @@ export default function LockScreen() {
       if (busy || ok || wait) return
       if (k === 'del') return setPin((p) => p.slice(0, -1))
       setErr('')
-      setPin((p) => (p + k).slice(0, MIN_PIN))
+      setPin((p) => (p + k).slice(0, digits))
     },
     [busy, ok, wait],
   )
 
   // Submit once, when the fourth digit lands (outside the state updater, which React may run twice).
   useEffect(() => {
-    if (pin.length !== MIN_PIN || busy || ok) return
+    if (pin.length !== digits || busy || ok) return
     const t = setTimeout(() => tryPin(pin), 120)
     return () => clearTimeout(t)
   }, [pin, busy, ok, tryPin])
@@ -147,18 +155,18 @@ export default function LockScreen() {
         <h1 className="mt-6 font-display text-3xl font-semibold tracking-tight">
           {ok ? 'Welcome back' : account.passkey.label}
         </h1>
-        <p className="mt-1.5 text-dim">{ok ? 'Opening your wallet…' : usesPin ? 'Enter your 4-digit PIN' : onPhone ? 'Unlock from your phone' : 'Confirm it’s you to open your wallet'}</p>
+        <p className="mt-1.5 text-dim">{ok ? 'Opening your wallet…' : usesPin ? `Enter your ${digits}-digit PIN` : onPhone ? 'Unlock from your phone' : 'Confirm it’s you to open your wallet'}</p>
 
         {usesPin ? (
           <>
-            <motion.div animate={shake} className="mt-8 flex gap-3" role="status" aria-label={`${pin.length} of ${MIN_PIN} digits entered`}>
-              {Array.from({ length: MIN_PIN }).map((_, i) => {
+            <motion.div animate={shake} className="mt-8 flex gap-3" role="status" aria-label={`${pin.length} of ${digits} digits entered`}>
+              {Array.from({ length: digits }).map((_, i) => {
                 const filled = i < pin.length || ok
                 return (
                   <span
                     key={i}
                     className={cx(
-                      'grid size-14 place-items-center rounded-2xl border-2 transition-colors duration-200',
+                      digits > 4 ? 'grid size-11 place-items-center rounded-xl border-2 transition-colors duration-200' : 'grid size-14 place-items-center rounded-2xl border-2 transition-colors duration-200',
                       ok ? 'border-mint bg-mint/12' : err ? 'border-bad/60' : filled ? 'border-fg' : i === pin.length ? 'border-acid-ink' : 'border-line-strong',
                     )}
                   >
@@ -222,6 +230,11 @@ export default function LockScreen() {
           </motion.button>
         )}
 
+        {quickPin && (
+          <button onClick={() => (setUsePinNow(!usePinNow), setPin(''), setErr(''))} className="mt-6 text-sm font-medium text-fg underline decoration-acid decoration-2 underline-offset-4">
+            {usePinNow ? (onPhone ? 'Use your phone instead' : 'Use your passkey instead') : 'Use your unlock PIN'}
+          </button>
+        )}
         <button onClick={signOut} className="mt-8 flex items-center gap-1.5 text-sm text-dim hover:text-fg">
           <LogOut className="size-4" /> Use a different wallet
         </button>

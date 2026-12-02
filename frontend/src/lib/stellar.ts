@@ -287,6 +287,8 @@ export interface DevApp {
   origins: string[]
   keyPrefix: string
   webhookUrl: string | null
+  /** Where naira collections are paid out in USDC (the owner's Klyro wallet unless set). */
+  settlementAddress: string
   createdAt: string
 }
 export interface Pricing {
@@ -297,7 +299,7 @@ export interface Pricing {
 export const devApps = {
   list: (address: string) => call<{ items: DevApp[]; pricing: Pricing }>('GET', `/v1/stellar/accounts/${address}/apps`, undefined, true),
   create: (address: string, body: { name: string; origins: string[]; webhookUrl?: string }) => call<{ id: string; apiKey: string; webhookSecret: string }>('POST', `/v1/stellar/accounts/${address}/apps`, body, true),
-  update: (address: string, id: string, body: { name?: string; origins?: string[]; webhookUrl?: string | null }) => call<{ ok: true }>('PUT', `/v1/stellar/accounts/${address}/apps/${id}`, body, true),
+  update: (address: string, id: string, body: { name?: string; origins?: string[]; webhookUrl?: string | null; settlementAddress?: string | null }) => call<{ ok: true }>('PUT', `/v1/stellar/accounts/${address}/apps/${id}`, body, true),
   rotate: (address: string, id: string) => call<{ apiKey: string }>('POST', `/v1/stellar/accounts/${address}/apps/${id}/rotate`, undefined, true),
   remove: (address: string, id: string) => call<{ ok: true }>('DELETE', `/v1/stellar/accounts/${address}/apps/${id}`, undefined, true),
   usage: (address: string, id: string) =>

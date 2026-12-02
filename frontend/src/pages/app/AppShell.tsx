@@ -59,8 +59,8 @@ const groups: { name: string; items: Item[] }[] = [
     name: 'Apps',
     items: [
       { to: '/app/buy', label: 'Naira', icon: Banknote, match: ['/app/cash-out', '/app/bills'] },
-      { to: '/app/earn', label: 'Earn', icon: TrendingUp, soon: true },
-      { to: '/app/dapps', label: 'dApps', icon: LayoutGrid, soon: true },
+      { to: '/app/earn', label: 'Earn', icon: TrendingUp },
+      { to: '/app/dapps', label: 'dApps', icon: LayoutGrid },
       { to: '/app/assistant', label: 'Assistant', icon: Bot },
       { to: '/app/connect', label: 'Connect', icon: Code2, match: ['/app/dev'] },
     ],
@@ -201,7 +201,7 @@ function useSessionExpiry(active: boolean) {
     const check = () => {
       const s = getState()
       if (s.account && !s.locked && sessionExpired(s)) {
-        lock()
+        lock('auto')
         toast.info('Signed out for safety', `Your ${s.sessionMinutes >= 60 ? `${s.sessionMinutes / 60}-hour` : `${s.sessionMinutes}-minute`} sign-in ended. Unlock to keep going.`)
       }
     }
@@ -219,10 +219,10 @@ function useSessionExpiry(active: boolean) {
 function useIdleLock(minutes: number, active: boolean) {
   useEffect(() => {
     if (!active) return
-    let t = setTimeout(lock, minutes * 60_000)
+    let t = setTimeout(() => lock('auto'), minutes * 60_000)
     const reset = () => {
       clearTimeout(t)
-      t = setTimeout(lock, minutes * 60_000)
+      t = setTimeout(() => lock('auto'), minutes * 60_000)
     }
     const ev = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const
     ev.forEach((e) => window.addEventListener(e, reset, { passive: true }))

@@ -110,6 +110,9 @@ function Inner() {
 function AppCard({ app, address, onChange, onKey }: { app: DevApp; address: string; onChange: () => void; onKey: (key: string) => void }) {
   const [orig, setOrig] = useState(app.origins.join(', '))
   const [hook, setHook] = useState(app.webhookUrl ?? '')
+  // Empty means the default: this developer's own Klyro wallet.
+  const settledHere = app.settlementAddress === address
+  const [settle, setSettle] = useState(settledHere ? '' : app.settlementAddress)
   const [usage, setUsage] = useState<Awaited<ReturnType<typeof devApps.usage>> | null>(null)
   useEffect(() => {
     devApps.usage(address, app.id).then(setUsage, () => {})
@@ -117,7 +120,7 @@ function AppCard({ app, address, onChange, onKey }: { app: DevApp; address: stri
   const byDay = new Map<string, number>()
   for (const d of usage?.days ?? []) if (d.metric !== 'payment') byDay.set(d.day, (byDay.get(d.day) ?? 0) + d.count)
   const days = Array.from({ length: 30 }, (_, i) => new Date(Date.now() - (29 - i) * 86_400_000).toISOString().slice(0, 10))
-  const dirty = orig !== app.origins.join(', ') || hook !== (app.webhookUrl ?? '')
+  const dirty = orig !== app.origins.join(', ') || hook !== (app.webhookUrl ?? '') || settle !== (settledHere ? '' : app.settlementAddress)
   return (
     <Panel label={app.name} aside={<span className="font-mono text-xs text-dim">{app.id}</span>}>
       <div className="grid gap-5 p-5 sm:grid-cols-2">
@@ -127,11 +130,12 @@ function AppCard({ app, address, onChange, onKey }: { app: DevApp; address: stri
           </p>
           <Field label="Allowed origins" value={orig} onChange={(e) => setOrig(e.target.value)} />
           <Field label="Webhook URL" value={hook} onChange={(e) => setHook(e.target.value)} />
+          <Field label="Naira payouts go to (USDC)" placeholder="Your Klyro wallet (default), or a G… address with a USDC trustline" value={settle} onChange={(e) => setSettle(e.target.value.trim())} />
           <div className="flex flex-wrap gap-2">
             <Button
               disabled={!dirty}
               onClick={() =>
-                devApps.update(address, app.id, { origins: origins(orig), webhookUrl: hook.trim() || null }).then(
+                devApps.update(address, app.id, { origins: origins(orig), webhookUrl: hook.trim() || null, settlementAddress: settle || null }).then(
                   () => (toast.success('Saved'), onChange()),
                   (e: Error) => toast.error('Not saved', e.message),
                 )

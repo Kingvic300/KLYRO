@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { AlertTriangle, ArrowLeft, BadgeCheck, CheckCircle2, Plus, ReceiptText, Search, Store, Trash2, Users } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, BadgeCheck, CheckCircle2, Plus, ReceiptText, Search, Store, Trash2, Users, Wallet } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { QrScanner } from '../../components/QrScanner'
 import { reviewStellar } from '../../components/StellarReview'
 import { StellarGate, useStellarState } from '../../components/StellarGate'
-import { Button, Field, PageHead, Panel, cx, SkeletonLines } from '../../components/ui'
+import { Button, Field, PageHead, Panel, cx, rise, SkeletonLines } from '../../components/ui'
 import { useStore, setState, uid } from '../../lib/store'
 import { isStellarAddress, merchants, parsePayment, short, stellar, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent } from '../../lib/stellar'
 
@@ -38,11 +38,12 @@ function PayFlow() {
   const [mode, setMode] = useState<'one' | 'many' | 'shops'>('one')
   const [shopTo, setShopTo] = useState('')
   return (
-    <div className="mx-auto max-w-xl space-y-4">
+    <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(18rem,1fr)]">
+    <div className="min-w-0 space-y-4">
       <div className="flex gap-1 rounded-full bg-raise p-1">
         {(['one', 'many', 'shops'] as const).map((m) => (
           <button key={m} onClick={() => setMode(m)} className={cx('flex-1 rounded-full px-3 py-1.5 text-sm', mode === m ? 'bg-panel text-fg shadow-sm' : 'text-dim')}>
-            {m === 'one' ? 'Pay someone' : m === 'many' ? 'Several at once' : 'Merchants'}
+            {m === 'one' ? 'One person' : m === 'many' ? 'Several' : 'Merchants'}
           </button>
         ))}
       </div>
@@ -53,6 +54,55 @@ function PayFlow() {
       ) : (
         <Shops onPick={(a) => (setShopTo(a), setMode('one'))} />
       )}
+    </div>
+    <PaySide onPick={(a) => (setShopTo(a), setMode('one'))} />
+    </div>
+  )
+}
+
+/** Beside the form on wide screens (below it on phones): what you hold, who you pay often, and how fees work. */
+function PaySide({ onPick }: { onPick: (address: string) => void }) {
+  const { state } = useStellarState()
+  const contacts = useStore((s) => s.contacts).filter((c) => c.chain === 'stellar').slice(0, 8)
+  const fmt = (v?: string) => (v === undefined ? '…' : Number(v).toLocaleString(undefined, { maximumFractionDigits: 4 }))
+  return (
+    <div className="space-y-5">
+      <Panel label="Your balance" aside={<Wallet className="size-3.5 text-dim" />}>
+        <dl className="grid grid-cols-2 divide-x divide-line">
+          {(['USDC', 'XLM'] as const).map((a) => (
+            <div key={a} className="p-5">
+              <dt className="micro">{a}</dt>
+              <dd className="mt-1 font-display text-2xl font-semibold tabular-nums">{state ? fmt(state.balances[a] ?? '0') : <SkeletonLines lines={1} />}</dd>
+            </div>
+          ))}
+        </dl>
+      </Panel>
+      <Panel label="Saved recipients" aside={<Users className="size-3.5 text-dim" />}>
+        <div className="p-5">
+          {contacts.length === 0 ? (
+            <p className="text-sm text-dim">
+              People you pay often show up here. <Link to="/app/contacts" className="font-medium text-fg underline decoration-acid decoration-2 underline-offset-4">Add a contact</Link>
+            </p>
+          ) : (
+            <ul className="-mx-2 space-y-1">
+              {contacts.map((c) => (
+                <li key={c.id}>
+                  <button onClick={() => onPick(c.address)} className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left hover:bg-raise">
+                    <span className="grid size-8 shrink-0 place-items-center rounded-full bg-acid font-display text-sm font-bold text-on-acid">{c.name[0]?.toUpperCase()}</span>
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-medium">{c.name}</span>
+                      <span className="block truncate font-mono text-xs text-dim">{short(c.address)}</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </Panel>
+      <Panel label="Fees">
+        <p className="p-5 text-sm text-dim">Klyro pays the network fee for your first 3 payments each day. After that, a payment's fee (usually under a cent) is paid in USDC from the same payment.</p>
+      </Panel>
     </div>
   )
 }
@@ -139,12 +189,12 @@ function Single({ initial }: { initial: string }) {
   return (
     <AnimatePresence mode="wait">
       {!target ? (
-        <motion.div key="scan" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+        <motion.div key="scan" variants={rise} initial="hidden" animate="show" exit="hidden">
           <Panel>
             <div className="space-y-4 p-5">
               <QrScanner onResult={(t) => (setRaw(t), read(t))} />
               <div className="flex gap-2">
-                <Field className="flex-1" label="Or paste an address or payment link" placeholder="G…, C…, web+stellar:pay?… or a Klyro /pay link" value={raw} onChange={(e) => setRaw(e.target.value)} />
+                <Field className="flex-1" label="Or paste an address or payment link" placeholder="A G… or M… address, or a payment link" value={raw} onChange={(e) => setRaw(e.target.value)} />
                 <Button className="mt-6" disabled={!raw.trim()} onClick={() => read(raw)}>
                   Next
                 </Button>
@@ -170,7 +220,7 @@ function Single({ initial }: { initial: string }) {
           </Panel>
         </motion.div>
       ) : (
-        <motion.div key="amount" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+        <motion.div key="amount" variants={rise} initial="hidden" animate="show" exit="hidden">
           <Panel>
             <div className="space-y-5 p-5">
               <button onClick={() => (setTarget(null), setRequest(null))} className="flex items-center gap-1 text-sm text-dim hover:text-fg">

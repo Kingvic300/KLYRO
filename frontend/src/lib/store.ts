@@ -206,9 +206,20 @@ export function signOut() {
   setState((s) => ({ ...s, account: null, locked: false, unlockedAt: undefined }))
 }
 
-export function lock() {
+/** Why the wallet locked, for this tab only: an automatic lock may be reopened with the unlock PIN. */
+const AUTO_LOCKED = 'klyro.autoLocked'
+export const wasAutoLocked = () => {
+  try {
+    return sessionStorage.getItem(AUTO_LOCKED) === '1'
+  } catch {
+    return false
+  }
+}
+/** Locks the wallet. `reason` 'auto' (inactivity, sign-in timer) allows the unlock PIN; anything else needs the passkey. */
+export function lock(reason?: unknown) {
   try {
     sessionStorage.removeItem(SESSION_FLAG)
+    sessionStorage.setItem(AUTO_LOCKED, reason === 'auto' ? '1' : '0')
   } catch {
     /* ignore */
   }
@@ -219,6 +230,7 @@ export function lock() {
 export function markUnlocked() {
   try {
     sessionStorage.setItem(SESSION_FLAG, '1')
+    sessionStorage.removeItem(AUTO_LOCKED)
   } catch {
     /* ignore */
   }
