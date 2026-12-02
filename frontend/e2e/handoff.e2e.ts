@@ -72,7 +72,22 @@ async function main() {
     step('computer signed in by itself', { wallet: pcWallet })
     if (phoneWallet && pcWallet) assert.equal(pcWallet, phoneWallet)
 
-    // 5. The same code cannot be used again.
+    // 5. Locked, the computer can't use a passkey: it unlocks when the phone approves again.
+    await computer.getByRole('button', { name: 'Lock wallet' }).first().click()
+    await computer.getByText('Unlock from your phone').waitFor({ timeout: 10_000 })
+    await computer.getByText('Set a screen lock on your phone first.').waitFor()
+    assert.equal(await computer.getByRole('button', { name: 'Unlock with passkey' }).count(), 0)
+    const unlockUrl = await computer.locator('[data-qr-url]').getAttribute('data-qr-url', { timeout: 30_000 })
+    await shot(computer, '4-computer-locked')
+    await phone.goto(unlockUrl!)
+    const sheet2 = phone.getByRole('dialog', { name: 'Sign in on your computer' })
+    await sheet2.getByRole('button', { name: 'Approve with passkey' }).click()
+    await phone.getByText('Computer signed in').waitFor({ timeout: 60_000 })
+    await computer.getByText('Unlock from your phone').waitFor({ state: 'detached', timeout: 30_000 })
+    await shot(computer, '5-computer-unlocked')
+    step('computer unlocked from the phone')
+
+    // 6. The same code cannot be used again.
     const again = await phone.request.get(`${process.env.KLYRO_API ?? 'http://localhost:8788'}/v1/stellar/handoff/${id}`)
     assert.deepEqual(await again.json(), { status: 'expired' })
     step('the code is spent')

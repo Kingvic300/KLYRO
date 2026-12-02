@@ -4,7 +4,8 @@ import { Delete, Fingerprint, Loader2, LogOut } from 'lucide-react'
 import { toast } from '../../components/Toast'
 import { cx, ease } from '../../components/ui'
 import { enc } from '../../lib/bytes'
-import { MIN_PIN, explainPasskeyError, pinWaitSeconds, signWithPasskey, unlockBrowserKey, verifyAssertion } from '../../lib/passkey'
+import { MIN_PIN, capabilities, explainPasskeyError, pinWaitSeconds, signWithPasskey, unlockBrowserKey, verifyAssertion } from '../../lib/passkey'
+import { PhoneHandoff } from '../../components/PhoneHandoff'
 import { markUnlocked, signOut, useStore } from '../../lib/store'
 import { relayReady, serverSignIn } from '../../lib/backend'
 
@@ -38,6 +39,12 @@ export default function LockScreen() {
   const [wait, setWait] = useState(pinWaitSeconds())
   const shake = useAnimationControls()
   const usesPin = account.passkey.kind === 'browser'
+  // No Face ID, fingerprint or Windows Hello here (Firefox on Linux, many desktops): the passkey is
+  // on the phone, so unlock by approving from the phone instead.
+  const [onPhone, setOnPhone] = useState(false)
+  useEffect(() => {
+    if (!usesPin) capabilities().then((c) => setOnPhone(!c.webauthn || !c.platform), () => {})
+  }, [usesPin])
 
   useEffect(() => {
     if (!wait) return
@@ -129,7 +136,7 @@ export default function LockScreen() {
   return (
     <div className="relative grid min-h-dvh place-items-center overflow-hidden px-5 py-10">
       <div className="grid-field pointer-events-none absolute inset-0 [mask-image:radial-gradient(circle_at_50%_30%,black,transparent_65%)]" />
-      <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease }} className="relative flex w-full max-w-[340px] flex-col items-center text-center">
+      <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease }} className={cx('relative flex w-full flex-col items-center text-center', onPhone ? 'max-w-md' : 'max-w-[340px]')}>
         <motion.div animate={ok ? { scale: [1, 1.12, 1] } : {}} transition={{ duration: 0.5 }} className="relative">
           <div className={cx('absolute inset-2 rounded-full blur-2xl transition-colors duration-500', ok ? 'bg-mint/40' : 'bg-acid/30')} />
           <div className="relative">
@@ -140,7 +147,7 @@ export default function LockScreen() {
         <h1 className="mt-6 font-display text-3xl font-semibold tracking-tight">
           {ok ? 'Welcome back' : account.passkey.label}
         </h1>
-        <p className="mt-1.5 text-dim">{ok ? 'Opening your wallet…' : usesPin ? 'Enter your 4-digit PIN' : 'Confirm it’s you to open your wallet'}</p>
+        <p className="mt-1.5 text-dim">{ok ? 'Opening your wallet…' : usesPin ? 'Enter your 4-digit PIN' : onPhone ? 'Unlock from your phone' : 'Confirm it’s you to open your wallet'}</p>
 
         {usesPin ? (
           <>
@@ -199,6 +206,10 @@ export default function LockScreen() {
               )}
             </div>
           </>
+        ) : onPhone ? (
+          <div className="mt-8 w-full">
+            <PhoneHandoff compact steps={['Scan the code with your phone camera', 'Open Klyro and confirm with Face ID or your fingerprint', 'Tap Approve on your phone: this browser unlocks by itself']} />
+          </div>
         ) : (
           <motion.button
             whileTap={{ scale: 0.97 }}

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import QRCode from 'qrcode'
-import { Loader2 } from 'lucide-react'
-import { CopyText, Skeleton } from './ui'
+import { Loader2, Lock } from 'lucide-react'
+import { CopyText, Skeleton, cx } from './ui'
 import { toast } from './Toast'
 import { adoptStellarSession, handoff, type StellarSession } from '../lib/stellar'
 
@@ -10,7 +10,7 @@ import { adoptStellarSession, handoff, type StellarSession } from '../lib/stella
  * browser, which is waiting: it then signs in to the same wallet by itself (like WhatsApp Web).
  * Without a Klyro server it falls back to a plain link.
  */
-export function PhoneHandoff({ intro }: { intro?: string }) {
+export function PhoneHandoff({ intro, compact = false, steps }: { intro?: string; compact?: boolean; steps?: string[] }) {
   const [id, setId] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
   const [round, setRound] = useState(0)
@@ -47,17 +47,25 @@ export function PhoneHandoff({ intro }: { intro?: string }) {
   }, [id])
 
   return (
-    <div className="flex flex-col gap-6 sm:flex-row sm:items-center">
+    <div className={cx('flex flex-col gap-6', compact ? 'items-center text-center' : 'sm:flex-row sm:items-center')}>
       <div className="mx-auto shrink-0 rounded-2xl bg-white p-3 shadow-[var(--k-shadow)] sm:mx-0" data-qr-url={id ? url : undefined}>
         {qr ? <div className="size-44 [&_svg]:size-full" dangerouslySetInnerHTML={{ __html: qr }} /> : <Skeleton className="size-44" />}
       </div>
-      <div className="max-w-md space-y-3">
+      <div className={cx('max-w-md space-y-3', compact && 'text-left')}>
         {intro && <p className="text-sm text-dim">{intro}</p>}
         <ol className="space-y-1 text-sm">
-          <li>1. Scan the code with your phone camera</li>
-          <li>2. Create your wallet or sign in, with Face ID or your fingerprint</li>
-          <li>3. Tap Approve on your phone: this browser signs in by itself</li>
+          {(steps ?? ['Scan the code with your phone camera', 'Create your wallet or sign in, with Face ID or your fingerprint', 'Tap Approve on your phone: this browser signs in by itself']).map((x, i) => (
+            <li key={x}>
+              {i + 1}. {x}
+            </li>
+          ))}
         </ol>
+        <p className="flex gap-2 rounded-xl bg-raise px-3 py-2 text-xs text-dim">
+          <Lock className="mt-0.5 size-3.5 shrink-0" />
+          <span>
+            <span className="font-medium text-fg">Set a screen lock on your phone first.</span> Passkeys only work when your phone has a PIN, Face ID or fingerprint lock. Add one in your phone's settings, then scan again.
+          </span>
+        </p>
         {id && (
           <p className="flex items-center gap-2 text-xs text-dim">
             <Loader2 className="size-3.5 animate-spin" /> Waiting for your phone…
