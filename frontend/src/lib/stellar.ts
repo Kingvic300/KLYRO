@@ -441,8 +441,15 @@ export const myAddress = () => getState().stellar?.address ?? null
 /** The passkey that signs for the Stellar account on this device. */
 export const myPasskey = () => getState().account?.passkey ?? getState().stellarPasskey ?? null
 
-/** Finds (or creates, paid by Klyro) the Stellar account for this wallet's passkey. */
-export async function connectStellar(rec: PasskeyRecord) {
+/** Finds (or creates, paid by Klyro) the Stellar account for this wallet's passkey. One at a time per passkey. */
+const connecting = new Map<string, Promise<string>>()
+export function connectStellar(rec: PasskeyRecord): Promise<string> {
+  const k = rec.publicKey
+  const p = connecting.get(k) ?? connectStellarOnce(rec).finally(() => connecting.delete(k))
+  connecting.set(k, p)
+  return p
+}
+async function connectStellarOnce(rec: PasskeyRecord) {
   if (rec.kind === 'browser') throw new StellarError(`Your Klyro wallet needs a passkey (Face ID, fingerprint or a security key), not a PIN. Open ${location.origin}/app on your phone, sign in and confirm with Face ID or your fingerprint.`, 'passkey_required', 400)
   const found = await stellar.lookup(rec.publicKey)
   const address = found.exists ? found.address : (await stellar.create(rec.publicKey, rec.credentialId, rec.label || 'First device')).address

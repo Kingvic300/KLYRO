@@ -48,7 +48,7 @@ export function PhoneHandoff({ intro }: { intro?: string }) {
 
   return (
     <div className="flex flex-col gap-6 sm:flex-row sm:items-center">
-      <div className="mx-auto shrink-0 rounded-2xl bg-white p-3 shadow-[var(--k-shadow)] sm:mx-0">
+      <div className="mx-auto shrink-0 rounded-2xl bg-white p-3 shadow-[var(--k-shadow)] sm:mx-0" data-qr-url={id ? url : undefined}>
         {qr ? <div className="size-44 [&_svg]:size-full" dangerouslySetInnerHTML={{ __html: qr }} /> : <Skeleton className="size-44" />}
       </div>
       <div className="max-w-md space-y-3">

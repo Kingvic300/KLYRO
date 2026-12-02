@@ -58,9 +58,8 @@ async function main() {
     await page.waitForFunction(() => !!JSON.parse(localStorage.getItem('klyro.v1') ?? '{}').account?.passkey, null, { timeout: 60_000 })
     step('wallet created with a passkey')
 
-    /* Stellar account: one tap, deployed by the factory, paid by Klyro. */
+    /* The wallet is set up by itself after sign-in: deployed by the factory, paid by Klyro. */
     await page.goto('/app/security')
-    await page.getByRole('button', { name: 'Create Stellar account' }).click()
     await page.waitForFunction(() => !!JSON.parse(localStorage.getItem('klyro.v1') ?? '{}').stellar?.address, null, { timeout: 90_000 })
     const address = await page.evaluate(() => JSON.parse(localStorage.getItem('klyro.v1')!).stellar.address as string)
     assert.match(address, /^C[A-Z2-7]{55}$/)
