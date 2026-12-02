@@ -27,11 +27,27 @@ export default function Apply() {
   }
   return (
     <DevShell>
-      <h1 className="font-display text-4xl font-semibold tracking-tight">Request developer access</h1>
-      <p className="mt-3 max-w-2xl text-dim">
-        Klyro's API lets your app accept naira from your users, pay naira out to bank accounts, and use Klyro wallets for sign-in and payments. Access is by invitation: tell us about your app, and once we approve it, we'll email you an invite code for the developer console.
-      </p>
-      <div className="mt-8">
+      <div className="grid items-start gap-10 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+      <div className="max-w-xl">
+        <h1 className="font-display text-5xl font-semibold tracking-tight">Build with Klyro</h1>
+        <p className="mt-4 text-lg text-dim">Access is by invitation. Tell us about your app; once we approve it, we email you an invite code for the developer console.</p>
+        <ul className="mt-8 space-y-4 text-sm">
+          {[
+            ['Collect naira', 'Your users pay by bank transfer inside your app; you receive USDC on Stellar, with a signed webhook to credit them.'],
+            ['Pay out naira', 'Send naira to any Nigerian bank account from your own Stellar wallet. Failed payouts come back to you.'],
+            ['Klyro wallets in your app', 'Let people connect, pay and sign with their passkey wallet: no seed phrase, fees covered.'],
+          ].map(([t, d]) => (
+            <li key={t} className="flex gap-3">
+              <span className="mt-1.5 size-2 shrink-0 rounded-full bg-acid" />
+              <span>
+                <span className="block font-medium">{t}</span>
+                <span className="text-dim">{d}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div>
         {sent ? (
           <Panel>
             <div className="flex flex-col items-center gap-3 p-10 text-center">
@@ -79,6 +95,7 @@ export default function Apply() {
             </div>
           </Panel>
         )}
+      </div>
       </div>
     </DevShell>
   )

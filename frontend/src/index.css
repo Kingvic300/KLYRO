@@ -232,3 +232,15 @@
   --series-5: #e24d8b;
   --series-6: #0aac23;
 }
+
+/* Browser autofill paints inputs its own colour (olive/yellow); keep them on the theme. */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+textarea:-webkit-autofill,
+select:-webkit-autofill {
+  -webkit-text-fill-color: var(--k-fg);
+  -webkit-box-shadow: 0 0 0 1000px var(--k-raise) inset;
+  caret-color: var(--k-fg);
+  transition: background-color 99999s ease-out;
+}
