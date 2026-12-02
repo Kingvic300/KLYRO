@@ -408,9 +408,9 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     linq.status['linq-1'] = 'disbursed'
     // Linq's signed webhook moves it on; a forged one is refused.
     const raw = JSON.stringify({ event: 'order.completed', orderId: 'linq-1', amountNGN: 1500 })
-    const bad = await app.request('/v1/stellar/linq/webhook', { method: 'POST', headers: { 'content-type': 'application/json', 'x-linq-signature': 'sha256=' + '0'.repeat(64) }, body: raw })
+    const bad = await app.request('/v1/webhooks/linq', { method: 'POST', headers: { 'content-type': 'application/json', 'x-linq-signature': 'sha256=' + '0'.repeat(64) }, body: raw })
     expect(bad.status).toBe(401)
-    const good = await app.request('/v1/stellar/linq/webhook', { method: 'POST', headers: { 'content-type': 'application/json', 'x-linq-signature': 'sha256=' + createHmac('sha256', 'whsec-test-secret').update(raw).digest('hex') }, body: raw })
+    const good = await app.request('/v1/webhooks/linq', { method: 'POST', headers: { 'content-type': 'application/json', 'x-linq-signature': 'sha256=' + createHmac('sha256', 'whsec-test-secret').update(raw).digest('hex') }, body: raw })
     expect(good.status).toBe(200)
     const done = await call('GET', `/v1/stellar/accounts/${address}/cashout`)
     expect(done.json.items[0]).toMatchObject({ id: a.id, status: 'success', paidNgn: '1500', depositTx: a.hash })

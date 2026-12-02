@@ -217,7 +217,8 @@ describe('naira rails (synthetic fixtures; live rails disabled)', () => {
       const r = await api.req(m, p, m === 'POST' ? {} : undefined)
       expect([r.status, r.body.code]).toEqual([400, 'mainnet_only'])
     }
-    expect((await api.post('/v1/webhooks/linq', {})).body.code).toBe('not_configured')
+    // The one Linq webhook URL: an unsigned call is refused whatever the rail.
+    expect((await api.post('/v1/webhooks/linq', {})).body.code).toBe('unauthorized')
   })
 
   it('provisions once, never stores the NIN, locks quotes, settles to the vault token account, and reconciles webhooks safely', async () => {

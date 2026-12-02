@@ -8,7 +8,7 @@
  *   2. The user sends that transfer like any other: review, passkey, Klyro's rules and limits.
  *      /prepare adds Klyro's cash-out fee to the same batch.
  *   3. POST /accounts/:address/cashout/:id/deposit tells Klyro the transaction hash.
- *   4. The worker (and Linq's signed webhook) follow the order. Linq refunds a failed payout to a
+ *   4. The worker (and Linq's signed webhook at POST /v1/webhooks/linq) follow the order. Linq refunds a failed payout to a
  *      G account (a contract account can't receive it there): Klyro's paymaster, which already
  *      holds a USDC trustline. Klyro then pays the user back once.
  *
@@ -201,6 +201,36 @@ export async function cashoutTick(ctx: Ctx) {
   for (const o of rows) await refresh(ctx, o).catch((e) => ctx.log.warn({ order: o.id, err: (e as Error).message }, 'cash-out refresh failed'))
 }
 
+/**
+ * Linq's webhook, one URL for every Linq order (POST /v1/webhooks/linq):
+ * X-Linq-Signature = "sha256=" + hex HMAC-SHA256(LINQ_WEBHOOK_SECRET, raw body). Each event is sent
+ * once, and the payload is never trusted: the order is re-read from Linq. Linq order IDs are looked
+ * up in every table that holds Linq orders; new order types add their lookup here.
+ */
+export async function linqWebhook(ctx: Ctx, raw: string, signature: string | undefined) {
+  const secret = ctx.cfg.LINQ_WEBHOOK_SECRET
+  if (!secret) throw unavailable('Webhooks are not configured.', 'not_configured')
+  const want = Buffer.from('sha256=' + createHmac('sha256', secret).update(raw).digest('hex'))
+  const got = Buffer.from(signature ?? '')
+  if (got.length !== want.length || !timingSafeEqual(got, want)) throw new ApiError(401, 'unauthorized', 'Bad webhook signature.')
+  let ev: { event?: string; orderId?: string }
+  try {
+    ev = JSON.parse(raw)
+  } catch {
+    throw bad('Webhook body must be JSON.')
+  }
+  if (!ev.orderId) return { ok: true, matched: false }
+  await ctx.db.query('insert into webhook_events (provider, event_id, order_ref) values ($1,$2,$3) on conflict do nothing', ['linq', `${ev.orderId}:${ev.event ?? ''}:${randomUUID()}`, ev.orderId]).catch(() => {})
+  // Stellar cash-outs.
+  const { rows } = await ctx.db.query('select * from cashout_orders where linq_order_id = $1', [ev.orderId])
+  if (rows[0]) {
+    if (!cashoutOff(ctx)) await refresh(ctx, rows[0]).catch((e) => ctx.log.warn({ order: rows[0].id, err: (e as Error).message }, 'cash-out webhook refresh failed'))
+    return { ok: true, matched: true }
+  }
+  ctx.log.warn({ orderId: ev.orderId, event: ev.event }, 'Linq webhook for an unknown order')
+  return { ok: true, matched: false }
+}
+
 /** Klyro's fee on a cash-out of `amount` USDC, as a decimal string; null when it rounds to nothing. */
 export function cashoutFee(ctx: Ctx, amount: string): string | null {
   const units = (toUnits(amount) * BigInt(ctx.cfg.STELLAR_CASHOUT_FEE_BPS)) / 10_000n
@@ -306,30 +336,6 @@ export function cashoutRoutes(ctx: Ctx, requireStellar: MiddlewareHandler, recor
     if (!rows[0]) throw notFound()
     const o = cashoutOff(ctx) ? rows[0] : await refresh(ctx, rows[0]).catch(() => rows[0])
     return c.json({ order: publicOrder(o) })
-  })
-
-  /**
-   * Linq's webhook: X-Linq-Signature = "sha256=" + hex HMAC-SHA256(LINQ_WEBHOOK_SECRET, raw body).
-   * Each event is sent once. The payload is never trusted: the order is re-read from Linq.
-   */
-  r.post('/linq/webhook', async (c) => {
-    const secret = ctx.cfg.LINQ_WEBHOOK_SECRET
-    if (!secret) throw unavailable('Webhooks are not configured.', 'not_configured')
-    const raw = await c.req.text()
-    const want = Buffer.from('sha256=' + createHmac('sha256', secret).update(raw).digest('hex'))
-    const got = Buffer.from(c.req.header('x-linq-signature') ?? '')
-    if (got.length !== want.length || !timingSafeEqual(got, want)) throw new ApiError(401, 'unauthorized', 'Bad webhook signature.')
-    let ev: { event?: string; orderId?: string }
-    try {
-      ev = JSON.parse(raw)
-    } catch {
-      throw bad('Webhook body must be JSON.')
-    }
-    if (!ev.orderId) return c.json({ ok: true })
-    await ctx.db.query('insert into webhook_events (provider, event_id, order_ref) values ($1,$2,$3) on conflict do nothing', ['linq', `${ev.orderId}:${ev.event ?? ''}:${randomUUID()}`, ev.orderId]).catch(() => {})
-    const { rows } = await ctx.db.query('select * from cashout_orders where linq_order_id = $1', [ev.orderId])
-    if (rows[0] && !cashoutOff(ctx)) await refresh(ctx, rows[0]).catch((e) => ctx.log.warn({ order: rows[0].id, err: (e as Error).message }, 'cash-out webhook refresh failed'))
-    return c.json({ ok: true })
   })
 
   return r

@@ -2,9 +2,9 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import type { Ctx, Env } from '../context'
 import { body, requireSession } from '../lib/http'
-import { createOrder, customerStatus, ensureCustomer, guard, handleWebhook, liveAdapter, quote, rate, requery, verifyNin } from './ngn'
+import { createOrder, customerStatus, ensureCustomer, guard, liveAdapter, quote, rate, requery, verifyNin } from './ngn'
 
-/** /v1/ngn/*, /v1/offramp/*, /v1/webhooks/linq. Every route passes guard() first: mainnet only, then explicitly enabled with a verified adapter. */
+/** /v1/ngn/*, /v1/offramp/* (the Linq webhook is in app.ts, before the network middleware). Every route passes guard() first: mainnet only, then explicitly enabled with a verified adapter. */
 export function ngnRoutes(ctx: Ctx) {
   const r = new Hono<Env>()
   const adapter = liveAdapter(ctx)
@@ -68,11 +68,6 @@ export function ngnRoutes(ctx: Ctx) {
   r.post('/ngn/bills/orders', (c) => {
     g(c)
     return c.json({ error: 'Bills need a verified provider contract.', code: 'not_configured' }, 503)
-  })
-  r.post('/webhooks/linq', async (c) => {
-    if (!ctx.cfg.LINQ_ENABLED || !adapter) return c.json({ error: 'Naira rails are disabled.', code: 'not_configured' }, 503)
-    const raw = await c.req.text()
-    return c.json(await handleWebhook(ctx, adapter, raw, { signature: c.req.header('x-linq-signature'), timestamp: c.req.header('x-linq-timestamp') }))
   })
   return r
 }

@@ -19,7 +19,8 @@ import { legacyFlags, mountLegacy } from './legacy/legacy'
 import { assistantRoute } from './assistant/assistant'
 import { appKey, sponsorRoutes } from './sponsor/appkeys'
 import { ngnRoutes } from './ngn/routes'
-import { liveAdapter } from './ngn/ngn'
+import { handleWebhook, liveAdapter } from './ngn/ngn'
+import { linqWebhook } from './stellar/cashout'
 import { mockNgnRoutes } from './legacy/mock-naira'
 import { privacyRoutes } from './privacy'
 import { openapi } from './openapi'
@@ -168,6 +169,13 @@ export function createApp(ctx: Ctx) {
     for (const [k, v] of Object.entries(g)) metrics.gauge(k, Number(v))
     metrics.gauge('relay_failure_rate_1h', g.total_1h ? g.failed_1h / g.total_1h : 0)
     return c.text(metrics.render())
+  })
+  // The one Linq webhook URL, for every chain and order type. Before withNetwork: Linq sends no network.
+  v1.post('/webhooks/linq', async (c) => {
+    const raw = await c.req.text()
+    const legacy = ctx.cfg.LINQ_ENABLED ? liveAdapter(ctx) : null // the older Solana naira rail, only if ever configured
+    if (legacy) return c.json(await handleWebhook(ctx, legacy, raw, { signature: c.req.header('x-linq-signature'), timestamp: c.req.header('x-linq-timestamp') }))
+    return c.json(await linqWebhook(ctx, raw, c.req.header('x-linq-signature')))
   })
   v1.use('*', withNetwork(ctx))
   v1.get('/protocol', (c) => {
