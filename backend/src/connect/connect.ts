@@ -23,7 +23,7 @@ import { readAccount } from '../stellar/state'
 import { uncompressed } from '../stellar/core'
 
 /** Pricing shown in the dashboard. Metering is real; charging needs a payment processor. */
-export const PRICING = { freeCallsPerMonth: 1_000, usdPer1kCalls: 2, paymentFeeBps: 50 }
+export const PRICING = { freeCallsPerMonth: 500, usdPer1kCalls: 2, paymentFeeBps: 50 }
 
 const hashKey = (k: string) => createHash('sha256').update(k).digest('hex')
 const origin = z.string().regex(/^https?:\/\/[a-z0-9.-]+(:\d{1,5})?$/i, 'an origin like https://game.example')

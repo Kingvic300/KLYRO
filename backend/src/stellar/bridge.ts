@@ -31,6 +31,12 @@ const CHAINS: Record<string, { name: string; address: RegExp }> = {
   sui: { name: 'Sui', address: /^0x[0-9a-fA-F]{64}$/ },
   starknet: { name: 'Starknet', address: /^0x[0-9a-fA-F]{1,64}$/ },
 }
+/** Klyro's fee on a bridge of `amount` (decimal string), as a decimal string; null when it rounds to nothing. */
+export function bridgeFee(ctx: Ctx, amount: string): string | null {
+  const units = (toUnits(amount) * BigInt(ctx.cfg.STELLAR_BRIDGE_FEE_BPS)) / 10_000n
+  return units > 0n ? fromUnits(units) : null
+}
+
 const SYMBOLS = new Set(['USDC', 'USDT', 'ETH', 'SOL', 'SUI', 'STRK'])
 
 interface OcToken {
@@ -259,7 +265,9 @@ export function bridgeRoutes(ctx: Ctx, requireStellar: MiddlewareHandler, record
       [id, address, n.name, i.asset, i.amount, dest.assetId, dest.chain, dest.symbol, i.recipient, depositAddress, depositMemo, payTo, q.quote.amountOut, q.quote.minAmountOut, dest.decimals, q.quote.deadline ?? new Date(Date.now() + 3600_000).toISOString()],
     )
     const order = publicOrder(rows[0])
-    return c.json({ order, timeEstimateSecs: q.quote.timeEstimate ?? null, action: { type: 'transfer', asset: i.asset, to: payTo, amount: i.amount, memo: `Bridge ${id}` } }, 201)
+    // The deposit is sent as a plain transfer; /prepare adds Klyro's fee to the same batch.
+    const fee = bridgeFee(ctx, i.amount)
+    return c.json({ order, timeEstimateSecs: q.quote.timeEstimate ?? null, klyroFee: fee ? { asset: i.asset, amount: fee, bps: ctx.cfg.STELLAR_BRIDGE_FEE_BPS } : null, action: { type: 'transfer', asset: i.asset, to: payTo, amount: i.amount, memo: `Bridge ${id}` } }, 201)
   })
 
   r.post('/accounts/:address/bridge/:id/deposit', requireStellar, async (c) => {

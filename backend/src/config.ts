@@ -55,7 +55,7 @@ const Env = z.object({
   GUARDIAN_SIGNER: z.enum(['local', 'aws-kms', 'none']).default('local'),
   GUARDIAN_KEY_DIR: z.string().default('.keys/guardians'),
   /** resend = Resend API; console = print emails to stdout (development only); none = email off. */
-  EMAIL_PROVIDER: z.enum(['resend', 'console', 'none']).default('none'),
+  EMAIL_PROVIDER: z.enum(['resend', 'brevo', 'console', 'none']).default('none'),
   EMAIL_FROM: z.string().default('Klyro <alerts@klyro.local>'),
   /** Secret mixed into email-code digests. */
   OTP_PEPPER: z.string().min(16).default('dev-only-otp-pepper-change-me'),
@@ -66,6 +66,14 @@ const Env = z.object({
   /** Naira rails. Every live rail stays off unless explicitly enabled AND a verified provider adapter exists. */
   LINQ_ENABLED: bool.default(false),
   LINQ_WEBHOOK_SECRET: z.string().optional(),
+  /** Linq for Business API (mainnet only, no sandbox). */
+  LINQ_API_URL: z.string().url().default('https://confidential-brianna-uselinq-52e2b233.koyeb.app'),
+  /** Linq's list of supported Nigerian banks. */
+  LINQ_BANKS_URL: z.string().url().default('https://switch.uselinq.xyz/nigerian-banks.json'),
+  /** Largest single cash-out, in naira. */
+  LINQ_MAX_NGN: int.default(500_000),
+  /** Klyro's cash-out fee in basis points of the USDC sent (50 = 0.5%), paid to the paymaster with the deposit. */
+  STELLAR_CASHOUT_FEE_BPS: int.max(500).default(50),
   SPONSOR_MAX_FEE_LAMPORTS: int.default(50_000),
   SPONSOR_DAILY_TX_PER_USER: int.default(25),
   SPONSOR_DAILY_TX_PER_APP: int.default(1000),
@@ -98,13 +106,15 @@ const Env = z.object({
   /** Max fee in stroops the paymaster pays for one transaction. */
   STELLAR_MAX_FEE_STROOPS: int.default(10_000_000),
   /** Transactions per account per day whose fee Klyro pays; after that, transfers pay their fee in USDC. */
-  STELLAR_SPONSORED_PER_DAY: int.default(50),
+  STELLAR_SPONSORED_PER_DAY: int.default(3),
   /** NEAR Intents 1Click API, used to bridge XLM and USDC from Stellar to other chains (mainnet only). */
   ONECLICK_URL: z.string().url().default('https://1click.chaindefuser.com'),
   /** Optional 1Click partner JWT (without one, 1Click adds its own fee). */
   ONECLICK_JWT: z.string().optional(),
   /** Off by default. When on (and Stellar is on mainnet), people can bridge out through 1Click. */
   STELLAR_BRIDGE_ENABLED: bool.default(false),
+  /** Klyro's fee on a bridge, in basis points of the amount sent (30 = 0.3%). Paid to the paymaster in the same batch as the deposit. */
+  STELLAR_BRIDGE_FEE_BPS: int.max(500).default(30),
   /** Where 1Click returns a failed bridge's funds: a G account holding the trustlines (default: the paymaster). Klyro then pays the user back. */
   STELLAR_BRIDGE_REFUND_TO: z.string().regex(/^G[A-Z2-7]{55}$/).optional(),
   /** Soroswap router to swap through (defaults to Soroswap's deployment on the network). */
@@ -203,7 +213,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
   if (e.PAYMASTER_SIGNER === 'aws-kms' && Object.values(networks).some((n) => n && !n.paymasterKmsKeyId)) throw new Error('PAYMASTER_SIGNER=aws-kms needs <NETWORK>_PAYMASTER_KMS_KEY_ID for every enabled network')
   if (e.BILLS_PROVIDER === 'vtpass' && (!e.VTPASS_API_KEY || !e.VTPASS_SECRET_KEY || !e.VTPASS_PUBLIC_KEY)) throw new Error('BILLS_PROVIDER=vtpass needs VTPASS_API_KEY, VTPASS_SECRET_KEY and VTPASS_PUBLIC_KEY')
   if (e.KYC_PROVIDER === 'dojah' && (!e.DOJAH_APP_ID || !e.DOJAH_SECRET_KEY)) throw new Error('KYC_PROVIDER=dojah needs DOJAH_APP_ID and DOJAH_SECRET_KEY')
-  if (e.EMAIL_PROVIDER === 'resend' && !e.EMAIL_API_KEY) throw new Error('EMAIL_PROVIDER=resend needs EMAIL_API_KEY')
+  if ((e.EMAIL_PROVIDER === 'resend' || e.EMAIL_PROVIDER === 'brevo') && !e.EMAIL_API_KEY) throw new Error(`EMAIL_PROVIDER=${e.EMAIL_PROVIDER} needs EMAIL_API_KEY`)
   // A serverless filesystem is read-only and per-instance: file-based guardian keys would be lost.
   if (e.SERVERLESS && e.GUARDIAN_SIGNER === 'local') throw new Error('GUARDIAN_SIGNER=local stores keys on disk, which serverless hosts lose. Use GUARDIAN_SIGNER=aws-kms or none.')
   return { ...e, webauthnOrigins: e.WEBAUTHN_ORIGINS ?? e.CORS_ALLOWED_ORIGINS, networks }

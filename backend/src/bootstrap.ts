@@ -6,7 +6,7 @@ import { createRedis } from './lib/redis'
 import { log } from './lib/log'
 import { createChain } from './chain/solana'
 import { AwsKmsGuardianStore, awsKms, LocalDevGuardianStore, type KmsLike } from './chain/signer'
-import { ConsoleProvider, ResendProvider, type EmailProvider } from './notify/email'
+import { BrevoProvider, ConsoleProvider, ResendProvider, type EmailProvider } from './notify/email'
 
 export async function buildCtx(cfg: Config, o: { fetch?: typeof fetch; kms?: KmsLike; email?: EmailProvider | null } = {}): Promise<Ctx> {
   const db = createDb(cfg.DATABASE_URL, cfg.PG_POOL_MAX ?? (cfg.SERVERLESS ? 3 : 10))
@@ -15,6 +15,6 @@ export async function buildCtx(cfg: Config, o: { fetch?: typeof fetch; kms?: Kms
   const kms = cfg.PAYMASTER_SIGNER === 'aws-kms' || cfg.GUARDIAN_SIGNER === 'aws-kms' ? (o.kms ?? awsKms(cfg.AWS_REGION)) : undefined
   const chains = Object.fromEntries(await Promise.all(Object.values(cfg.networks).map(async (n) => [n!.name, await createChain(n!, cfg.PAYMASTER_SIGNER, kms)])))
   const guardians = cfg.GUARDIAN_SIGNER === 'aws-kms' ? new AwsKmsGuardianStore(kms!) : cfg.GUARDIAN_SIGNER === 'local' ? new LocalDevGuardianStore(cfg.GUARDIAN_KEY_DIR) : null
-  const email = o.email !== undefined ? o.email : cfg.EMAIL_PROVIDER === 'resend' ? new ResendProvider(cfg.EMAIL_API_KEY!, cfg.EMAIL_FROM) : cfg.EMAIL_PROVIDER === 'console' ? new ConsoleProvider() : null
+  const email = o.email !== undefined ? o.email : cfg.EMAIL_PROVIDER === 'resend' ? new ResendProvider(cfg.EMAIL_API_KEY!, cfg.EMAIL_FROM) : cfg.EMAIL_PROVIDER === 'brevo' ? new BrevoProvider(cfg.EMAIL_API_KEY!, cfg.EMAIL_FROM) : cfg.EMAIL_PROVIDER === 'console' ? new ConsoleProvider() : null
   return { cfg, db, redis, chains, log, fetch: o.fetch ?? globalThis.fetch, guardians, email }
 }

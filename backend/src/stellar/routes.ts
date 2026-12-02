@@ -27,7 +27,8 @@ import { usdPrice } from '../market/market'
 import { kycRoutes, tierRisks } from './kyc'
 import { insights, search } from './insights'
 import { billsRoutes, fulfilBill } from './bills'
-import { bridgeRoutes } from './bridge'
+import { bridgeFee, bridgeRoutes } from './bridge'
+import { cashoutFee, cashoutRoutes } from './cashout'
 import { lastUpkeep } from './upkeep'
 import { merchantRoutes, verifiedMerchants } from './merchants'
 import { devAppRoutes, meter } from '../connect/connect'
@@ -291,6 +292,26 @@ export function stellarRoutes(ctx: Ctx) {
       const transfers = original.type === 'transfer' ? [{ asset: original.asset, to: original.to, amount: original.amount }] : original.type === 'batch' ? original.transfers : []
       a = { type: 'batch', transfers: [...transfers, { asset: 'USDC', to: n.paymaster.publicKey(), amount: fee.amount }] }
     }
+    // Bridge and cash-out deposits pay Klyro's fee to the paymaster in the same batch.
+    const bridgeFees: { asset: 'XLM' | 'USDC'; amount: string; kind: 'bridge' | 'cash-out' }[] = []
+    if (a.type === 'transfer' || a.type === 'batch') {
+      const outs = a.type === 'transfer' ? [{ asset: a.asset, to: a.to, amount: a.amount }] : a.transfers
+      const tos = outs.map((t) => t.to)
+      const [bridges, cashouts] = await Promise.all([
+        ctx.db.query(`select pay_to, asset, amount_in from bridge_orders where address = $1 and status = 'awaiting_deposit' and pay_to = any($2)`, [i.account, tos]),
+        ctx.db.query(`select pay_to, 'USDC' as asset, amount_usdc as amount_in from cashout_orders where address = $1 and status = 'awaiting_deposit' and pay_to = any($2)`, [i.account, tos]),
+      ])
+      for (const [kind, rows, feeOf] of [['bridge', bridges.rows, bridgeFee], ['cash-out', cashouts.rows, cashoutFee]] as const)
+        for (const o of rows) {
+          if (!outs.some((t) => t.to === o.pay_to && t.asset === o.asset && toUnits(t.amount) === toUnits(String(o.amount_in)))) continue
+          const amt = feeOf(ctx, o.amount_in)
+          if (amt) bridgeFees.push({ asset: o.asset, amount: amt, kind })
+        }
+      if (bridgeFees.length) {
+        if (outs.length + bridgeFees.length > 10) throw bad('Too many payments in one batch to add Klyro\'s fee.')
+        a = { type: 'batch', transfers: [...outs, ...bridgeFees.map((f) => ({ asset: f.asset, amount: f.amount, to: n.paymaster.publicKey() }))] }
+      }
+    }
     const [state, known, exists] = await Promise.all([
       readAccount(n, i.account),
       knownRecipients(ctx, i.account),
@@ -301,6 +322,8 @@ export function stellarRoutes(ctx: Ctx) {
     for (const m of merchants.keys()) known.add(m)
     const risks = [
       ...[...merchants.values()].map((m) => ({ level: 'info' as const, code: 'verified_merchant', title: `Verified merchant: ${m.name}`, explain: 'Klyro checked that this address belongs to this business.' })),...(await tierRisks(ctx, n, i.account, original)), ...assess({ n, account: i.account, state, action: a, knownRecipients: known, exists })]
+    for (const f of bridgeFees)
+      risks.push({ level: 'info' as const, code: f.kind === 'bridge' ? 'bridge_fee' : 'cashout_fee', title: `Klyro ${f.kind} fee: ${f.amount} ${f.asset}`, explain: `Klyro charges ${(f.kind === 'bridge' ? ctx.cfg.STELLAR_BRIDGE_FEE_BPS : ctx.cfg.STELLAR_CASHOUT_FEE_BPS) / 100}% on ${f.kind === 'bridge' ? 'bridges' : 'cash-outs'}. It is sent with this deposit, under the same signature.` })
     if (overBudget && !payInUsdc && canPayFee && i.feeMode === 'sponsored')
       risks.push({ level: 'block', code: 'sponsor_budget', title: 'Free transactions used up for today', explain: `Klyro pays the fee for ${ctx.cfg.STELLAR_SPONSORED_PER_DAY} transactions a day. Pay this fee in USDC, or wait until 00:00 UTC.` })
     const what = describe(n, original)
@@ -311,6 +334,7 @@ export function stellarRoutes(ctx: Ctx) {
       risks,
       feePaidBy: fee ? ('you' as const) : ('Klyro' as const),
       fee,
+      bridgeFees,
       sponsored: { used, perDay: ctx.cfg.STELLAR_SPONSORED_PER_DAY },
       merchants: Object.fromEntries(merchants),
     }
@@ -510,6 +534,7 @@ export function stellarRoutes(ctx: Ctx) {
 
   r.route('/', billsRoutes(ctx, requireStellar as MiddlewareHandler, (address, title, detail) => event(ctx, { address, kind: 'bill', title, detail })))
   r.route('/', bridgeRoutes(ctx, requireStellar as MiddlewareHandler, (address, title, detail) => event(ctx, { address, kind: 'bridge', title, detail })))
+  r.route('/', cashoutRoutes(ctx, requireStellar as MiddlewareHandler, (address, title, detail) => event(ctx, { address, kind: 'cashout', title, detail })))
   r.route('/', merchantRoutes(ctx, requireStellar as MiddlewareHandler))
   r.route('/', devAppRoutes(ctx, requireStellar as MiddlewareHandler))
   r.route(
