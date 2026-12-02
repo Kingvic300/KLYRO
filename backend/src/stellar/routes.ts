@@ -243,6 +243,49 @@ export function stellarRoutes(ctx: Ctx) {
     return c.json({ id, challenge: b64url(challenge) })
   })
 
+  /**
+   * Sign-in with a passkey this device has not seen (synced to a new browser or phone): no address
+   * is known up front. The server finds the passkey by its credential ID, verifies the signature
+   * against the key stored at account creation, and checks the key is still on the account on-chain.
+   */
+  r.post('/auth/discover', ipLimit('challenge', 30, 60), async (c) => {
+    const challenge = randomBytes(32)
+    const id = randomToken(16)
+    await ctx.redis.set(`st:dch:${id}`, b64url(challenge), 'EX', 300)
+    return c.json({ id, challenge: b64url(challenge) })
+  })
+
+  r.post('/auth/discover/verify', ipLimit('verify', 30, 60), async (c) => {
+    const n = net(ctx)
+    const i = await body(c, z.object({ id: z.string().max(64), assertion: z.object({ credentialId: z.string().min(1).max(1024), authenticatorData: b64Field, clientDataJSON: b64Field, signature: b64Field }) }))
+    const challenge = await ctx.redis.getdel(`st:dch:${i.id}`)
+    if (!challenge) throw unauthorized('That sign-in request expired. Try again.')
+    // Credential IDs were stored as the browser sent them: accept base64url or base64, padded or not.
+    const raw = Buffer.from(i.assertion.credentialId.replace(/-/g, '+').replace(/_/g, '/'), 'base64')
+    const ids = [...new Set([i.assertion.credentialId, raw.toString('base64url'), raw.toString('base64'), raw.toString('base64').replace(/=+$/, '')])]
+    const { rows } = await ctx.db.query(
+      `select d.address, d.public_key, d.credential_id, d.label from stellar_devices d join stellar_accounts a on a.address = d.address
+       where d.credential_id = any($1) and d.removed_at is null and a.network = $2`,
+      [ids, n.name],
+    )
+    const assertion = { credentialId: i.assertion.credentialId, authenticatorData: decodeB64(i.assertion.authenticatorData), clientDataJSON: decodeB64(i.assertion.clientDataJSON), signature: decodeB64(i.assertion.signature) }
+    for (const d of rows) {
+      const key = new Uint8Array(d.public_key)
+      const v = verifyAssertion(assertion, { publicKey: key, challenge: decodeB64(challenge), origins: ctx.cfg.webauthnOrigins, rpId: ctx.cfg.WEBAUTHN_RP_ID, storedSignCount: 0 })
+      if (!v.ok) continue
+      const st = await readAccount(n, d.address)
+      if (!st.passkeys.includes(Buffer.from(key).toString('base64'))) continue
+      const token = randomToken(32)
+      await ctx.redis.set(`st:tok:${createHash('sha256').update(token).digest('hex')}`, d.address, 'EX', TOKEN_TTL)
+      await ctx.db.query('update stellar_devices set last_used_at = now() where address = $1 and public_key = $2', [d.address, Buffer.from(key)])
+      await event(ctx, { address: d.address, kind: 'sign_in', title: 'Signed in on a new device', detail: { device: i.assertion.credentialId.slice(0, 12) }, ipHash: c.get('ipHash') })
+      // The app keeps passkeys as compressed P-256 points (33 bytes): 02/03 by y's parity, then x.
+      const compressed = Buffer.concat([Buffer.from([key[64] & 1 ? 3 : 2]), Buffer.from(key.slice(1, 33))])
+      return c.json({ token, address: d.address, publicKey: compressed.toString('base64'), credentialId: d.credential_id, label: d.label, expiresIn: TOKEN_TTL })
+    }
+    throw unauthorized('No Klyro account uses this passkey. Create an account instead.')
+  })
+
   r.post('/auth/verify', ipLimit('verify', 30, 60), async (c) => {
     const n = net(ctx)
     const i = await body(c, z.object({ id: z.string().max(64), publicKey: pubKeyField, assertion: z.object({ credentialId: z.string().max(1024), authenticatorData: b64Field, clientDataJSON: b64Field, signature: b64Field }) }))

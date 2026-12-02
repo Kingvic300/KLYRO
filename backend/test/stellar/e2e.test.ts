@@ -209,6 +209,20 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     expect(st.json.wasmHash).toBe(cfg.json.latestWasm) // a new account runs the latest version
   })
 
+  it('signs in on a new device with a synced passkey, finding the account from the passkey alone', async () => {
+    const d = await call('POST', '/v1/stellar/auth/discover', {}, false)
+    const v = await call('POST', '/v1/stellar/auth/discover/verify', { id: d.json.id, assertion: pk.assert(decodeB64(d.json.challenge)) }, false)
+    expect(v.status).toBe(200)
+    expect(v.json).toMatchObject({ address, publicKey: pub, credentialId: pk.credentialId, label: 'Test laptop' })
+    expect(v.json.token).toMatch(/.{20,}/)
+    // A challenge is good once; a passkey Klyro has never seen is refused; a wrong signature is refused.
+    expect((await call('POST', '/v1/stellar/auth/discover/verify', { id: d.json.id, assertion: pk.assert(decodeB64(d.json.challenge)) }, false)).status).toBe(401)
+    const d2 = await call('POST', '/v1/stellar/auth/discover', {}, false)
+    expect((await call('POST', '/v1/stellar/auth/discover/verify', { id: d2.json.id, assertion: new VirtualPasskey().assert(decodeB64(d2.json.challenge)) }, false)).status).toBe(401)
+    const d3 = await call('POST', '/v1/stellar/auth/discover', {}, false)
+    expect((await call('POST', '/v1/stellar/auth/discover/verify', { id: d3.json.id, assertion: pk.assert(decodeB64(d3.json.challenge), { tamper: true }) }, false)).status).toBe(401)
+  })
+
   it('tier 0 cannot send; a verified NIN unlocks tier 1 and its limits', async () => {
     const blocked = await signAndSend({ type: 'transfer', asset: 'XLM', to: payee, amount: '1' })
     expect(blocked.blocked).toBe(true)
