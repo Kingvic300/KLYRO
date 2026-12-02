@@ -569,6 +569,44 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     expect((await call('GET', `/v1/stellar/accounts/${address}/onramp/${o2.json.order.id}`)).json.order).toMatchObject({ status: 'received', deliveredTx: null })
   })
 
+  it('approves a computer payment on the phone, and pays small amounts with a wallet PIN session key', async () => {
+    const pcHeaders = { 'content-type': 'application/json', 'x-test-ip': '10.0.0.1', authorization: `Bearer ${token}`, 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0' }
+    const fileApproval = async (prepId: string) => (await (await app.request(`/v1/stellar/accounts/${address}/approvals`, { method: 'POST', headers: pcHeaders, body: JSON.stringify({ prepId }) })).json()) as { id: string }
+    // The computer prepares a payment and files it for the phone.
+    const p = await call('POST', '/v1/stellar/prepare', { account: address, action: { type: 'transfer', asset: 'XLM', to: payee, amount: '0.1' }, feeMode: 'sponsored' })
+    const ap = await fileApproval(p.json.id)
+    const list = await call('GET', `/v1/stellar/accounts/${address}/approvals`)
+    expect(list.json.items[0]).toMatchObject({ id: ap.id, device: 'Firefox on Linux', preview: { kind: 'transfer' } })
+    // The phone gets the exact payload the server prepared, signs it with the passkey and submits.
+    const g = await call('GET', `/v1/stellar/accounts/${address}/approvals/${ap.id}`)
+    expect(g.json).toMatchObject({ status: 'pending', prepId: p.json.id, payload: p.json.payload })
+    const s1 = await call('POST', '/v1/stellar/submit', { id: g.json.prepId, publicKey: pub, assertion: pk.assert(decodeB64(g.json.payload)) })
+    expect(s1.status).toBe(200)
+    const done = await call('GET', `/v1/stellar/accounts/${address}/approvals/${ap.id}`)
+    expect(done.json).toMatchObject({ status: 'approved', result: { hash: s1.json.hash } })
+    expect((await call('GET', `/v1/stellar/accounts/${address}/approvals`)).json.items.map((x: { id: string }) => x.id)).not.toContain(ap.id)
+    // Declined on the phone: the prepared payment can no longer be signed.
+    const p2 = await call('POST', '/v1/stellar/prepare', { account: address, action: { type: 'transfer', asset: 'XLM', to: payee, amount: '0.1' }, feeMode: 'sponsored' })
+    const ap2 = await fileApproval(p2.json.id)
+    expect((await call('POST', `/v1/stellar/accounts/${address}/approvals/${ap2.id}/decline`, {})).json).toEqual({ status: 'declined' })
+    expect((await call('POST', '/v1/stellar/submit', { id: p2.json.id, publicKey: pub, assertion: pk.assert(decodeB64(p2.json.payload)) })).json.code).toBe('expired')
+
+    // Wallet PIN: a session key with a 1 XLM allowance, approved once by the passkey.
+    const pin = Keypair.random()
+    const made = await signAndSend({ type: 'create_session', sessionKey: pin.publicKey(), asset: 'XLM', limit: '1', expiresAt: Math.floor(Date.now() / 1000) + 86_400, label: 'Wallet PIN' })
+    expect(made.status).toBe(200)
+    const sessionPay = async (amount: string, signer = pin) => {
+      const q = await call('POST', '/v1/stellar/prepare', { account: address, action: { type: 'transfer', asset: 'XLM', to: payee, amount }, feeMode: 'sponsored' })
+      return call('POST', '/v1/stellar/submit-session', { id: q.json.id, sessionKey: pin.publicKey(), signature: b64(signer.sign(Buffer.from(decodeB64(q.json.payload)))) })
+    }
+    const before = await balance(stellarNet(ctx)!, stellarNet(ctx)!.xlmSac, payee)
+    const ok = await sessionPay('0.3')
+    expect(ok.status).toBe(200)
+    expect(await balance(stellarNet(ctx)!, stellarNet(ctx)!.xlmSac, payee)).toBe(before + 3_000_000n)
+    expect((await sessionPay('0.8')).json.code).toBe('session_limit') // 0.7 left
+    expect((await sessionPay('0.1', Keypair.random())).status).toBe(401) // not the session's key
+  })
+
   it('shows a verified merchant by name once Klyro verifies it', async () => {
     const reg = await call('POST', `/v1/stellar/accounts/${address}/merchant`, { name: 'Mama Put Kitchen', address: payee, category: 'food' })
     expect(reg.status).toBe(201)

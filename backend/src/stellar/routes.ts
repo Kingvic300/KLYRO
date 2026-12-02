@@ -18,7 +18,7 @@ import { body, query, b64Field } from '../lib/http'
 import { rateLimit } from '../lib/ratelimit'
 import { b64url, decodeB64, randomToken } from '../lib/encoding'
 import { normalizeSignature, verifyAssertion } from '../auth/webauthn'
-import { accountAddress, classicAccountExists, createAccount, passkeySignature, prepare, read, server, submit, uncompressed } from './core'
+import { accountAddress, classicAccountExists, createAccount, passkeySignature, prepare, read, server, sessionSignature, submit, uncompressed } from './core'
 import { explorerTx, stellarNet, tokens, type StellarDeployment } from './net'
 import { readAccount, readSession, health, view } from './state'
 import { baseAccount, build, counterparties, describe, effects, fromUnits, stellarAction, stellarAddress, amount as amountField, toUnits, tokenOf, type StellarAction } from './actions'
@@ -451,11 +451,80 @@ export function stellarRoutes(ctx: Ctx) {
     const id = randomToken(16)
     await ctx.redis.set(
       `st:prep:${id}`,
-      JSON.stringify({ account: i.account, action: original, sent: a, fee, func: p.func, entry: p.entry, validUntil: p.validUntil, payload: b64url(p.payload), requestId: i.requestId ?? null }),
+      JSON.stringify({ account: i.account, action: original, sent: a, fee, func: p.func, entry: p.entry, validUntil: p.validUntil, payload: b64url(p.payload), requestId: i.requestId ?? null, preview }),
       'EX',
       PREP_TTL,
     )
     return c.json({ id, payload: b64url(p.payload), validUntil: p.validUntil, preview, blocked: false })
+  })
+
+  /**
+   * Approving a computer's payment on the phone. The computer (signed in without a key) prepares
+   * the payment as usual and files the prepared transaction here; the phone lists it, shows the
+   * server's own preview, signs the exact payload with its passkey and submits it through /submit,
+   * which records the outcome. The computer only learns what /submit actually did.
+   */
+  type Approval = { address: string; prepId: string; status: 'pending' | 'approved' | 'declined' | 'failed'; device: string; at: number; preview: unknown; payload: string; validUntil: number; result?: unknown; error?: string }
+  const apKey = (id: string) => `st:appr:${id}`
+  async function settleApproval(prepId: string, out: { status: 'approved' | 'failed'; result?: unknown; error?: string }) {
+    const id = await ctx.redis.get(`st:appr:prep:${prepId}`)
+    if (!id) return
+    const raw = await ctx.redis.get(apKey(id))
+    if (!raw) return
+    const ttl = await ctx.redis.ttl(apKey(id))
+    await ctx.redis.set(apKey(id), JSON.stringify({ ...(JSON.parse(raw) as Approval), ...out }), 'EX', Math.max(120, ttl))
+  }
+  async function readApproval(address: string, id: string) {
+    const raw = await ctx.redis.get(apKey(id))
+    if (!raw) return null
+    const a = JSON.parse(raw) as Approval
+    return a.address === address ? a : null
+  }
+
+  r.post('/accounts/:address/approvals', requireStellar, async (c) => {
+    const address = c.get('stellarAddress')
+    const i = await body(c, z.object({ prepId: z.string().max(64) }))
+    const raw = await ctx.redis.get(`st:prep:${i.prepId}`)
+    if (!raw) throw bad('This request expired. Review it again.', 'expired')
+    const prep = JSON.parse(raw) as { account: string; payload: string; validUntil: number; preview?: unknown }
+    if (prep.account !== address) throw new ApiError(403, 'forbidden', 'That payment is for another account.')
+    const id = randomToken(12)
+    const ttl = Math.max(60, await ctx.redis.ttl(`st:prep:${i.prepId}`))
+    const a: Approval = { address, prepId: i.prepId, status: 'pending', device: describeAgent(c.req.header('user-agent') ?? ''), at: Date.now(), preview: prep.preview ?? null, payload: prep.payload, validUntil: prep.validUntil }
+    await ctx.redis.set(apKey(id), JSON.stringify(a), 'EX', ttl)
+    await ctx.redis.set(`st:appr:prep:${i.prepId}`, id, 'EX', ttl)
+    await ctx.redis.zadd(`st:appr:list:${address}`, Date.now(), id)
+    await ctx.redis.expire(`st:appr:list:${address}`, PREP_TTL)
+    return c.json({ id, expiresIn: ttl }, 201)
+  })
+
+  r.get('/accounts/:address/approvals', requireStellar, async (c) => {
+    const address = c.get('stellarAddress')
+    const ids = await ctx.redis.zrevrange(`st:appr:list:${address}`, 0, 19)
+    const items = []
+    for (const id of ids) {
+      const a = await readApproval(address, id)
+      if (!a) await ctx.redis.zrem(`st:appr:list:${address}`, id)
+      else if (a.status === 'pending') items.push({ id, device: a.device, at: new Date(a.at).toISOString(), preview: a.preview })
+    }
+    return c.json({ items })
+  })
+
+  r.get('/accounts/:address/approvals/:id', requireStellar, async (c) => {
+    const a = await readApproval(c.get('stellarAddress'), c.req.param('id'))
+    if (!a) return c.json({ status: 'expired' })
+    return c.json({ status: a.status, device: a.device, preview: a.preview, prepId: a.prepId, payload: a.payload, validUntil: a.validUntil, result: a.result ?? null, error: a.error ?? null })
+  })
+
+  r.post('/accounts/:address/approvals/:id/decline', requireStellar, async (c) => {
+    const id = c.req.param('id')
+    const a = await readApproval(c.get('stellarAddress'), id)
+    if (!a) return c.json({ status: 'expired' })
+    if (a.status !== 'pending') return c.json({ status: a.status })
+    await ctx.redis.set(apKey(id), JSON.stringify({ ...a, status: 'declined' }), 'EX', Math.max(60, await ctx.redis.ttl(apKey(id))))
+    // The prepared transaction can no longer be signed.
+    await ctx.redis.del(`st:prep:${a.prepId}`)
+    return c.json({ status: 'declined' })
   })
 
   r.post('/submit', ipLimit('submit', 30, 60), async (c) => {
@@ -481,12 +550,56 @@ export function stellarRoutes(ctx: Ctx) {
     } catch (e) {
       const msg = (e as Error).message
       await event(ctx, { address: prep.account, kind: what.kind, title: `${what.title} (refused)`, detail: { ...detail, error: explainChainError(msg) }, status: 'failed', ipHash: c.get('ipHash') })
+      await settleApproval(i.id, { status: 'failed', error: explainChainError(msg) })
       if (prep.requestId) await ctx.db.query(`update payment_requests set status = 'open' where id = $1 and status = 'pending'`, [prep.requestId])
       throw new ApiError(422, 'refused', explainChainError(msg), { simulation: msg.slice(0, 300) })
     }
     await ctx.db.query('update stellar_devices set last_used_at = now() where address = $1 and public_key = $2', [prep.account, Buffer.from(key)])
     await afterSuccess(ctx, n, prep.account, prep.action, key)
     await event(ctx, { address: prep.account, kind: what.kind, title: what.title, detail: { ...detail, feeStroops: sent.feeCharged, ledger: sent.ledger }, txHash: sent.hash, ipHash: c.get('ipHash') })
+    if (prep.requestId) await markPaid(ctx, n, prep.requestId, prep.account, sent.hash)
+    const result = { hash: sent.hash, ledger: sent.ledger, feeStroops: sent.feeCharged, explorer: explorerTx(n, sent.hash), receipt: `/v1/stellar/receipts/${sent.hash}` }
+    await settleApproval(i.id, { status: 'approved', result })
+    return c.json(result)
+  })
+
+  /**
+   * A transfer signed with a session key instead of the passkey: a computer's wallet PIN unlocks a
+   * session key the phone approved, with a spending cap and an expiry the contract enforces. Only a
+   * plain transfer of the session's token, with Klyro paying the fee, can be signed this way.
+   */
+  r.post('/submit-session', ipLimit('submit', 30, 60), async (c) => {
+    const n = net(ctx)
+    const i = await body(c, z.object({ id: z.string().max(64), sessionKey: z.string().regex(/^G[A-Z2-7]{55}$/), signature: b64Field }))
+    const raw = await ctx.redis.getdel(`st:prep:${i.id}`)
+    if (!raw) throw bad('This request expired. Review it again.', 'expired')
+    const prep = JSON.parse(raw) as { account: string; action: StellarAction; sent: StellarAction; fee: { asset: string; amount: string } | null; func: string; entry: string; validUntil: number; payload: string; requestId: string | null }
+    const a = prep.sent
+    if (a.type !== 'transfer' || prep.fee) throw bad('A wallet PIN can only send a single payment whose fee Klyro pays. Approve this one on your phone.', 'session_unsupported')
+    if (!StrKey.isValidEd25519PublicKey(i.sessionKey)) throw bad('Bad session key.')
+    const pk = StrKey.decodeEd25519PublicKey(i.sessionKey)
+    const sig = decodeB64(i.signature)
+    if (sig.length !== 64 || !Keypair.fromPublicKey(i.sessionKey).verify(Buffer.from(decodeB64(prep.payload)), Buffer.from(sig))) throw unauthorized('The wallet PIN signature did not verify.')
+    const sess = await readSession(n, prep.account, pk)
+    if (!sess) throw unauthorized('That wallet PIN is no longer set up on this account. Set it again.')
+    if (sess.expiresAt * 1000 <= Date.now()) throw unauthorized('Your wallet PIN allowance expired. Set it again.')
+    if (sess.token !== tokenOf(n, a.asset).contract) throw bad(`Your wallet PIN allowance is for another token. Approve this ${a.asset} payment on your phone.`, 'session_token')
+    if (sess.recipient && sess.recipient !== a.to) throw bad('Your wallet PIN allowance is fixed to another recipient.', 'session_recipient')
+    if (BigInt(sess.limit) - BigInt(sess.spent) < toUnits(a.amount)) throw bad(`This is more than your wallet PIN allowance has left (${fromUnits(BigInt(sess.limit) - BigInt(sess.spent))} ${a.asset}). Approve it on your phone.`, 'session_limit')
+    const what = describe(n, prep.action)
+    const detail = { action: prep.action, effects: effects(n, prep.action), counterparties: counterparties(prep.action), feeMode: 'sponsored', signer: 'wallet_pin' }
+    if (prep.requestId) await ctx.db.query(`update payment_requests set status = 'pending' where id = $1 and status = 'open'`, [prep.requestId])
+    let sent
+    try {
+      sent = await submit(n, prep, sessionSignature(pk, sig), ctx.cfg.STELLAR_MAX_FEE_STROOPS)
+    } catch (e) {
+      const msg = (e as Error).message
+      await event(ctx, { address: prep.account, kind: what.kind, title: `${what.title} (refused)`, detail: { ...detail, error: explainChainError(msg) }, status: 'failed', ipHash: c.get('ipHash') })
+      if (prep.requestId) await ctx.db.query(`update payment_requests set status = 'open' where id = $1 and status = 'pending'`, [prep.requestId])
+      throw new ApiError(422, 'refused', explainChainError(msg), { simulation: msg.slice(0, 300) })
+    }
+    await afterSuccess(ctx, n, prep.account, prep.action, pk)
+    await event(ctx, { address: prep.account, kind: what.kind, title: `${what.title} (wallet PIN)`, detail: { ...detail, feeStroops: sent.feeCharged, ledger: sent.ledger }, txHash: sent.hash, ipHash: c.get('ipHash') })
     if (prep.requestId) await markPaid(ctx, n, prep.requestId, prep.account, sent.hash)
     return c.json({ hash: sent.hash, ledger: sent.ledger, feeStroops: sent.feeCharged, explorer: explorerTx(n, sent.hash), receipt: `/v1/stellar/receipts/${sent.hash}` })
   })

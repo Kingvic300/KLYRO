@@ -220,7 +220,7 @@ export function onrampRoutes(ctx: Ctx, requireStellar: MiddlewareHandler, record
         // An earlier attempt may have verified this very customer at Linq while its answer was lost
         // (Linq's host sleeps; a first call can time out). If so, that NIN is this customer's.
         if ((await provision()).verified) return { verified: true }
-        throw new ApiError(409, 'nin_in_use', 'This NIN is already verified on another Klyro wallet. Sign in with the passkey you used for it to buy with naira, or contact support.')
+        throw new ApiError(409, 'nin_in_use', 'This NIN is already verified with Linq, our naira provider, for another account: an earlier Klyro wallet or another app that uses Linq. Sign in with that Klyro wallet, or ask Linq support to release the NIN, then try again.')
       })
       if (!k.verified) throw new ApiError(422, 'nin_not_verified', 'Linq could not verify that NIN against your name. Check both and try again.')
     }
