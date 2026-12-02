@@ -155,7 +155,7 @@ export default function ConnectPopup() {
             <p className="micro">{origin.current}</p>
             <p className="text-sm leading-relaxed">{what}</p>
             {req.action === 'sign' && <pre className="max-h-40 overflow-auto rounded-xl bg-raise p-3 text-xs whitespace-pre-wrap">{req.message}</pre>}
-            {address && <p className="text-xs text-dim">Your account: {short(address)}</p>}
+            {address && <p className="text-xs text-dim">Signed in with your Klyro wallet</p>}
             <div className="flex gap-2">
               <Button variant="quiet" onClick={() => reply(undefined, { message: 'The user declined.', code: 'declined' })}>
                 Decline

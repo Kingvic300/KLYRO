@@ -12,7 +12,8 @@ import Settings from './pages/app/Settings'
 import Recover from './pages/app/Recover'
 import Security from './pages/app/Security'
 import Verify from './pages/app/Verify'
-import Pay from './pages/app/Pay'
+import Pay, { Send } from './pages/app/Pay'
+import ReceiveStellar from './pages/app/ReceiveStellar'
 import Requests from './pages/app/Requests'
 import RecurringPage from './pages/app/Recurring'
 import Portfolio from './pages/app/Portfolio'
@@ -42,8 +43,8 @@ const router = createBrowserRouter([
     errorElement: <RouteError />,
     children: [
       { index: true, element: <Portfolio /> },
-      { path: 'send', element: <ComingSoon title="Send" /> },
-      { path: 'receive', element: <ComingSoon title="Receive" /> },
+      { path: 'send', element: <Send /> },
+      { path: 'receive', element: <ReceiveStellar /> },
       { path: 'tokens', element: <ComingSoon title="Tokens" /> },
       { path: 'swap', element: <Swap /> },
       { path: 'activity', element: <ComingSoon title="Activity" /> },

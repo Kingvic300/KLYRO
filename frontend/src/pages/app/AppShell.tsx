@@ -35,6 +35,7 @@ import { Logo, Mark } from '../../components/Logo'
 import { AnimatedNumber, CopyText, ThemeToggle, cx, ease, stagger } from '../../components/ui'
 import { short } from '../../lib/bytes'
 import { useStellarState } from '../../components/StellarGate'
+import { cachedDeposit } from '../../lib/stellar'
 import { SoonTag } from '../../components/ComingSoon'
 import { fmtUsd } from '../../lib/solana'
 import { getState, lock, sessionExpired, useStore } from '../../lib/store'
@@ -49,8 +50,8 @@ const groups: { name: string; items: Item[] }[] = [
     items: [
       { to: '/app', end: true, label: 'Home', icon: HomeIcon, match: ['/app/portfolio', '/app/networks'] },
       { to: '/app/pay', label: 'Pay', icon: QrCode, match: ['/app/requests', '/app/recurring', '/app/stellar-bills'] },
-      { to: '/app/send', label: 'Send', icon: SendIcon, soon: true },
-      { to: '/app/receive', label: 'Receive', icon: ReceiveIcon, soon: true },
+      { to: '/app/send', label: 'Send', icon: SendIcon },
+      { to: '/app/receive', label: 'Receive', icon: ReceiveIcon },
       { to: '/app/swap', label: 'Swap', icon: ArrowLeftRight },
     ],
   },
@@ -236,6 +237,7 @@ function AccountMenu() {
   const account = useStore((s) => s.account)!
   const { address: stellarAddress, state } = useStellarState()
   const usdc = state ? Number(state.balances.USDC ?? 0) : null
+  const dep = cachedDeposit(stellarAddress ?? null)
   const [open, setOpen] = useState(false)
   const nav = useNavigate()
   const { pathname } = useLocation()
@@ -280,7 +282,13 @@ function AccountMenu() {
                 <span className="grid size-10 place-items-center rounded-full bg-acid font-display font-bold text-on-acid">{account.passkey.label[0]?.toUpperCase()}</span>
                 <span className="min-w-0">
                   <span className="block truncate font-medium">{account.passkey.label}</span>
-                  {stellarAddress ? <CopyText value={stellarAddress} display={short(stellarAddress, 6)} className="text-xs text-dim" /> : <span className="block text-xs text-dim">Setting up your wallet…</span>}
+                  {!stellarAddress ? (
+                    <span className="block text-xs text-dim">Setting up your wallet…</span>
+                  ) : dep ? (
+                    <CopyText value={dep.address} display={`${short(dep.address, 6)} · memo ${dep.memo}`} className="text-xs text-dim" />
+                  ) : (
+                    <button onClick={() => nav('/app/receive')} className="block text-xs text-dim underline underline-offset-2">Your deposit address</button>
+                  )}
                 </span>
               </div>
               <div className="mt-5 flex items-center justify-between gap-3">

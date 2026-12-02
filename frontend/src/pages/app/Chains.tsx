@@ -5,7 +5,8 @@ import { useStellarState } from '../../components/StellarGate'
 import { Button, CopyText, Dot, Empty, Field, PageHead, Panel, Segmented, SkeletonPanel, cx } from '../../components/ui'
 import { reviewStellar } from '../../components/StellarReview'
 import { setState, uid, useStore } from '../../lib/store'
-import { CHAINS, bridge, detectChains, market, myAddress, short, evm, signSuiChallenge, stellar, sui, type BridgeDestination, type BridgeOrder, type ChainId } from '../../lib/stellar'
+import { CHAINS, bridge, cachedDeposit, detectChains, market, myAddress, short, evm, signSuiChallenge, stellar, sui, type BridgeDestination, type BridgeOrder, type ChainId } from '../../lib/stellar'
+import { Link } from 'react-router-dom'
 import { toast } from '../../components/Toast'
 
 export default function Chains() {
@@ -40,8 +41,12 @@ function Unified() {
         {address && (
           <li className="flex items-start justify-between gap-3 px-5 py-3">
             <div className="min-w-0">
-              <p className="text-sm font-medium">Klyro account · Stellar</p>
-              <CopyText value={address} display={short(address)} className="text-xs" />
+              <p className="text-sm font-medium">Klyro wallet · Stellar</p>
+              {cachedDeposit(address) ? (
+                <CopyText value={cachedDeposit(address)!.address} display={`${short(cachedDeposit(address)!.address)} · memo ${cachedDeposit(address)!.memo}`} className="text-xs" />
+              ) : (
+                <Link to="/app/receive" className="text-xs text-dim underline underline-offset-2">Deposit address</Link>
+              )}
             </div>
             <p className="text-right font-mono text-sm">
               {Object.entries(state?.balances ?? {}).map(([k, v]) => (

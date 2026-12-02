@@ -14,6 +14,7 @@ import { BROWSER_CAP, addSignerPlan, emailGuardianPlan } from '../../lib/plan'
 import { ago } from '../../components/ui'
 import { lock, resetDevice, setState, useStore } from '../../lib/store'
 import { short } from '../../lib/bytes'
+import { cachedDeposit } from '../../lib/stellar'
 
 /* ---------------------------------------------------------------- hardware passkey guide */
 
@@ -326,6 +327,7 @@ type Panel = 'signers' | 'email' | 'backup' | 'details' | null
 export default function Settings() {
   const account = useStore((s) => s.account)!
   const stellarAddress = useStore((s) => s.stellar?.address)
+  const dep = cachedDeposit(stellarAddress ?? null)
   const autoLock = useStore((s) => s.autoLockMinutes)
   const sessionMinutes = useStore((s) => s.sessionMinutes)
   const guardians = useStore((s) => s.guardians)
@@ -519,7 +521,8 @@ export default function Settings() {
           <Sheet key="details" title="Account details" onClose={() => setPanel(null)}>
             <dl className="divide-y divide-line">
               {[
-                ['Wallet address (Stellar, for deposits)', stellarAddress ?? 'Setting up…'],
+                ['Deposit address (Stellar)', dep ? dep.address : 'Open Receive to see it'],
+                ...(dep ? [['Deposit memo (required)', dep.memo]] : []),
                 ['Signer public key (P-256)', account.passkey.publicKey],
                 ['Credential ID', account.passkey.credentialId],
               ].map(([k, v]) => (

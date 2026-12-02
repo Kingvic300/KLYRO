@@ -679,3 +679,27 @@ export const signedInHere = () => !!sessionStorage.getItem(TOKEN_KEY)
 /** A session key's live state on the contract (what a wallet PIN can still spend). */
 export const sessionState = (address: string, key: string) =>
   call<{ limit: string; spent: string; asset: string; expiresAt: number; recipient: string | null }>('GET', `/v1/stellar/accounts/${address}/sessions/${key}`)
+
+/** Where to receive from exchanges and other wallets: the shared G address and this wallet's memo. */
+export interface DepositInfo {
+  address: string
+  memo: string
+  muxed: string
+}
+const depositKey = (address: string) => `klyro.deposit.${address}`
+/** The deposit details seen before on this device (a wallet's memo never changes), without asking the server. */
+export function cachedDeposit(address: string | null): DepositInfo | null {
+  if (!address) return null
+  try {
+    return JSON.parse(localStorage.getItem(depositKey(address)) ?? 'null')
+  } catch {
+    return null
+  }
+}
+export async function depositInfo(address: string) {
+  const d = await call<DepositInfo>('GET', `/v1/stellar/accounts/${address}/deposit`, undefined, true)
+  localStorage.setItem(depositKey(address), JSON.stringify(d))
+  return d
+}
+/** SEP-7 link an exchange-style wallet can scan: pay the deposit address with this wallet's memo. */
+export const depositUri = (d: DepositInfo) => `web+stellar:pay?destination=${d.address}&memo=${d.memo}&memo_type=MEMO_ID`

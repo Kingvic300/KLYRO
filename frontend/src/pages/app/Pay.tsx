@@ -10,6 +10,18 @@ import { Button, Field, PageHead, Panel, cx, SkeletonLines } from '../../compone
 import { useStore, setState, uid } from '../../lib/store'
 import { isStellarAddress, merchants, parsePayment, short, stellar, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent } from '../../lib/stellar'
 
+/** Send: the same flow as Pay, under its own name (paste or scan an address, amount, review). */
+export function Send() {
+  return (
+    <>
+      <PageHead title="Send">Send XLM or USDC from your Klyro wallet. Paste or scan an address, enter the amount, confirm. Klyro pays the network fee.</PageHead>
+      <StellarGate>
+        <PayFlow />
+      </StellarGate>
+    </>
+  )
+}
+
 export default function Pay() {
   return (
     <>
