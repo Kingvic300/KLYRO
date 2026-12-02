@@ -1,4 +1,7 @@
-/** Camera QR scanner using the browser's BarcodeDetector (Chrome, Edge, Android). Falls back to a photo of the code. */
+/**
+ * Camera QR scanner. Uses the browser's BarcodeDetector where it exists (Chrome, Edge, Android)
+ * and decodes frames with jsQR everywhere else (Safari on iPhone, Firefox). Falls back to a photo.
+ */
 import { useEffect, useRef, useState } from 'react'
 import { Camera, ImageUp } from 'lucide-react'
 import { Button } from './ui'
@@ -8,17 +11,41 @@ const getDetector = (): Detector | null => {
   const D = (globalThis as unknown as { BarcodeDetector?: new (o: { formats: string[] }) => Detector }).BarcodeDetector
   return D ? new D({ formats: ['qr_code'] }) : null
 }
-export const scannerSupported = () => !!getDetector()
+/** Every browser with a camera can scan now (jsQR covers the rest). */
+export const scannerSupported = () => typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia
 
-export function QrScanner({ onResult }: { onResult: (text: string) => void }) {
+/** Reads a QR code from a video frame or an image, with whichever decoder this browser has. */
+async function decode(src: HTMLVideoElement | ImageBitmap, detector: Detector | null, canvas: HTMLCanvasElement): Promise<string | null> {
+  if (detector) {
+    const codes = await detector.detect(src).catch(() => [])
+    return codes[0]?.rawValue ?? null
+  }
+  const w = src instanceof HTMLVideoElement ? src.videoWidth : src.width
+  const h = src instanceof HTMLVideoElement ? src.videoHeight : src.height
+  if (!w || !h) return null
+  // Scale large frames down: faster, and QR codes on a screen decode fine at ~800px.
+  const s = Math.min(1, 800 / Math.max(w, h))
+  canvas.width = Math.round(w * s)
+  canvas.height = Math.round(h * s)
+  const g = canvas.getContext('2d', { willReadFrequently: true })
+  if (!g) return null
+  g.drawImage(src, 0, 0, canvas.width, canvas.height)
+  const img = g.getImageData(0, 0, canvas.width, canvas.height)
+  const { default: jsQR } = await import('jsqr')
+  return jsQR(img.data, img.width, img.height, { inversionAttempts: 'attemptBoth' })?.data ?? null
+}
+
+export function QrScanner({ onResult, auto = false }: { onResult: (text: string) => void; auto?: boolean }) {
   const video = useRef<HTMLVideoElement>(null)
-  const [on, setOn] = useState(false)
+  const canvas = useRef<HTMLCanvasElement | null>(null)
+  const [on, setOn] = useState(auto)
   const [error, setError] = useState('')
   const detector = useRef(getDetector())
-  const [supported] = useState(() => !!getDetector())
+  const [supported] = useState(scannerSupported)
+  const pad = () => (canvas.current ??= document.createElement('canvas'))
 
   useEffect(() => {
-    if (!on || !detector.current) return
+    if (!on) return
     let stream: MediaStream | null = null
     let stop = false
     ;(async () => {
@@ -28,9 +55,9 @@ export function QrScanner({ onResult }: { onResult: (text: string) => void }) {
         video.current.srcObject = stream
         await video.current.play()
         while (!stop) {
-          const codes = await detector.current!.detect(video.current).catch(() => [])
-          if (codes[0]?.rawValue) {
-            onResult(codes[0].rawValue)
+          const text = await decode(video.current, detector.current, pad()).catch(() => null)
+          if (text) {
+            onResult(text)
             setOn(false)
             return
           }
@@ -47,7 +74,7 @@ export function QrScanner({ onResult }: { onResult: (text: string) => void }) {
     }
   }, [on, onResult])
 
-  if (!supported) return <p className="text-xs text-dim">This browser can't scan QR codes. Paste the address or payment link instead.</p>
+  if (!supported) return <p className="text-xs text-dim">This browser can't use the camera. Paste the address or link instead.</p>
   return (
     <div className="space-y-2">
       {on ? (
@@ -72,8 +99,8 @@ export function QrScanner({ onResult }: { onResult: (text: string) => void }) {
               onChange={async (e) => {
                 const f = e.target.files?.[0]
                 if (!f) return
-                const codes = await detector.current!.detect(await createImageBitmap(f)).catch(() => [])
-                if (codes[0]) onResult(codes[0].rawValue)
+                const text = await decode(await createImageBitmap(f), detector.current, pad()).catch(() => null)
+                if (text) onResult(text)
                 else setError('No QR code found in that photo.')
               }}
             />

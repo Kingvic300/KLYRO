@@ -55,6 +55,8 @@ function Sheet({ job: j }: { job: Job }) {
   // No built-in passkey here (Firefox on Linux, many desktops): approve on the phone, or with a wallet PIN.
   const [remote, setRemote] = useState(false)
   const [pinPay, setPinPay] = useState<{ w: WalletPin; left: number } | null>(null)
+  // When a wallet PIN is set but can't pay this one, say why rather than hiding the field.
+  const [pinWhy, setPinWhy] = useState<string | null>(null)
   const [pin, setPin] = useState('')
   const [approval, setApproval] = useState<string | null>(null)
   useEffect(() => {
@@ -65,14 +67,30 @@ function Sheet({ job: j }: { job: Job }) {
     const address = myAddress()
     const w = walletPin(address)
     const a = j.action
-    if (!remote || !address || !w || !p || p.blocked || p.preview.fee || a.type !== 'transfer' || a.asset !== w.asset) return setPinPay(null)
-    sessionState(address, w.sessionKey).then(
-      (st) => {
-        const left = Number(st.limit) - Number(st.spent) // whole tokens
-        setPinPay(left >= Number(a.amount) && st.expiresAt * 1000 > Date.now() ? { w, left } : null)
-      },
-      () => setPinPay(null),
-    )
+    setPinPay(null)
+    setPinWhy(null)
+    if (!remote || !address || !w || !p || p.blocked) return
+    if (a.type !== 'transfer') return setPinWhy('Your wallet PIN only sends payments. Approve this on your phone.')
+    if (a.asset !== w.asset) return setPinWhy(`Your wallet PIN allowance is for ${w.asset}. Approve this ${a.asset} payment on your phone.`)
+    if (p.preview.fee) return setPinWhy("Today's free transactions are used up, so this fee is paid in USDC, which only your phone can approve.")
+    let live = true
+    ;(async () => {
+      // Right after a PIN is set, the network may not show the allowance for a few seconds: ask again.
+      for (let i = 0; i < 4 && live; i++) {
+        const st = await sessionState(address, w.sessionKey).catch(() => null)
+        if (st) {
+          const left = Number(st.limit) - Number(st.spent) // whole tokens
+          if (st.expiresAt * 1000 <= Date.now()) return live && setPinWhy('Your wallet PIN allowance expired. Set it again in Security.')
+          if (left < Number(a.amount)) return live && setPinWhy(`This is more than your wallet PIN allowance has left (${+left.toFixed(7)} ${w.asset}). Approve it on your phone.`)
+          return live && setPinPay({ w, left })
+        }
+        await new Promise((r) => setTimeout(r, 2000))
+      }
+      if (live) setPinWhy('Your wallet PIN allowance was not found on your wallet. It may have been removed: set it again in Security.')
+    })()
+    return () => {
+      live = false
+    }
   }, [remote, p, j.action])
   // Follow the phone's answer.
   useEffect(() => {
@@ -301,6 +319,10 @@ function Sheet({ job: j }: { job: Job }) {
                   {pinPay.left.toFixed(2).replace(/\.?0+$/, '')} {pinPay.w.asset} left on this computer's allowance.
                 </p>
               </div>
+            ) : pinWhy ? (
+              <p className="flex items-start gap-2 rounded-2xl border border-line px-4 py-3 text-sm text-dim">
+                <KeyRound className="mt-0.5 size-4 shrink-0" /> <span>{pinWhy}</span>
+              </p>
             ) : (
               !walletPin(myAddress()) && (
                 <p className="flex items-start gap-2 rounded-2xl border border-line px-4 py-3 text-sm text-dim">

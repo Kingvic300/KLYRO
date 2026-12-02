@@ -454,7 +454,7 @@ function WalletPinPanel({ act }: { act: (a: StellarAction) => Promise<unknown> }
   const address = myAddress()
   const [show, setShow] = useState(false)
   const [w, setW] = useState(() => walletPin(address))
-  const [left, setLeft] = useState<number | null>(null)
+  const [left, setLeft] = useState<number | 'missing' | null>(null)
   const [asset, setAsset] = useState<'USDC' | 'XLM'>('USDC')
   const [limit, setLimit] = useState('50')
   const [days, setDays] = useState<7 | 30>(30)
@@ -466,10 +466,19 @@ function WalletPinPanel({ act }: { act: (a: StellarAction) => Promise<unknown> }
   }, [])
   useEffect(() => {
     if (!w || !address) return setLeft(null)
-    sessionState(address, w.sessionKey).then(
-      (st) => setLeft(Number(st.limit) - Number(st.spent)), // whole tokens
-      () => (forgetWalletPin(address), setW(null)), // revoked or expired on-chain
-    )
+    let live = true
+    ;(async () => {
+      // A new allowance can take a few seconds to show on the network: ask again before concluding.
+      for (let i = 0; i < 5 && live; i++) {
+        const st = await sessionState(address, w.sessionKey).catch(() => null)
+        if (st) return live && setLeft(Number(st.limit) - Number(st.spent)) // whole tokens
+        await new Promise((r) => setTimeout(r, 2000))
+      }
+      if (live) setLeft('missing') // never forget the PIN silently: say so, and let the person remove it
+    })()
+    return () => {
+      live = false
+    }
   }, [w, address])
   if (!show || !address) return null
 
@@ -496,6 +505,10 @@ function WalletPinPanel({ act }: { act: (a: StellarAction) => Promise<unknown> }
   }
   const remove = async () => {
     if (!w) return
+    if (left === 'missing') {
+      forgetWalletPin(address)
+      return setW(null)
+    }
     const r = await act({ type: 'revoke_session', sessionKey: w.sessionKey })
     if (r) {
       forgetWalletPin(address)
@@ -509,10 +522,19 @@ function WalletPinPanel({ act }: { act: (a: StellarAction) => Promise<unknown> }
         {w ? (
           <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
             <div className="text-sm">
-              <p className="font-medium">
-                {left === null ? '…' : left.toFixed(2).replace(/\.?0+$/, '')} of {w.limit} {w.asset} left
-              </p>
-              <p className="text-dim">Pays from this computer with your PIN until {new Date(w.expiresAt * 1000).toLocaleDateString()}. Bigger payments go to your phone.</p>
+              {left === 'missing' ? (
+                <>
+                  <p className="font-medium">Allowance not found on your wallet</p>
+                  <p className="text-dim">It may have been removed from another device. Remove the PIN here and set it again.</p>
+                </>
+              ) : (
+                <>
+                  <p className="font-medium">
+                    {left === null ? '…' : left.toFixed(2).replace(/\.?0+$/, '')} of {w.limit} {w.asset} left
+                  </p>
+                  <p className="text-dim">Pays from this computer with your PIN until {new Date(w.expiresAt * 1000).toLocaleDateString()}. Bigger payments go to your phone.</p>
+                </>
+              )}
             </div>
             <Button variant="danger" onClick={remove}>
               Remove wallet PIN

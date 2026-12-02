@@ -28,6 +28,7 @@ import { ApprovalHost } from '../../components/Approval'
 import { StellarReviewHost } from '../../components/StellarReview'
 import { HandoffApprover } from '../../components/HandoffApprover'
 import { ApprovalInbox } from '../../components/ApprovalInbox'
+import { ScanButton } from '../../components/ScanSheet'
 import { CommandPalette, type Command } from '../../components/CommandPalette'
 import { BalanceEye, Money } from '../../components/Privacy'
 import { Logo, Mark } from '../../components/Logo'
@@ -471,6 +472,7 @@ export default function AppShell() {
               <button onClick={() => setPalette(true)} className="grid size-10 place-items-center rounded-full text-dim hover:bg-raise md:hidden" aria-label="Search">
                 <Search className="size-[18px]" />
               </button>
+              <ScanButton className="grid size-10 place-items-center rounded-full text-dim hover:bg-raise hover:text-fg" />
               <span className="mx-1 hidden h-6 w-px bg-line sm:block" />
               <BalanceEye className="size-10" />
               <AccountMenu />

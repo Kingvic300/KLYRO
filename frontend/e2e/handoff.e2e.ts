@@ -105,9 +105,15 @@ async function main() {
     await computer.getByText('Unlock from your phone').waitFor({ timeout: 10_000 })
     await computer.getByText('Set a screen lock on your phone first.').waitFor()
     assert.equal(await computer.getByRole('button', { name: 'Unlock with passkey' }).count(), 0)
-    const unlockUrl = await computer.locator('[data-qr-url]').getAttribute('data-qr-url', { timeout: 30_000 })
+    await computer.locator('[data-qr-url]').getAttribute('data-qr-url', { timeout: 30_000 })
+    await computer.waitForTimeout(500)
     await shot(computer, '4-computer-locked')
-    await phone.goto(unlockUrl!)
+    // The phone uses Klyro's own Scan (a photo of the code: headless browsers have no camera).
+    const qrPng = await computer.locator('[data-qr-url]').screenshot()
+    await phone.getByRole('button', { name: 'Scan a QR code' }).click()
+    const scan = phone.getByRole('dialog', { name: 'Scan' })
+    await scan.locator('input[type=file]').setInputFiles({ name: 'qr.png', mimeType: 'image/png', buffer: qrPng })
+    step('phone scanned the computer QR with Klyro Scan')
     const sheet2 = phone.getByRole('dialog', { name: 'Sign in on your computer' })
     await sheet2.getByRole('button', { name: 'Approve with passkey' }).click()
     await phone.getByText('Computer signed in').waitFor({ timeout: 60_000 })
@@ -162,7 +168,17 @@ async function main() {
 
     // 8. Pay within the allowance with the PIN alone: no phone.
     sheetPc = await startPayment(computer, payee, '0.2')
-    await sheetPc.getByText(/left on this computer's allowance/).waitFor({ timeout: 30_000 })
+    await sheetPc.getByText(/left on this computer's allowance/).waitFor({ timeout: 30_000 }).catch(async (e) => {
+      await shot(computer, 'fail-pin')
+      console.log('DEBUG', JSON.stringify(await computer.evaluate(async () => {
+        const st = JSON.parse(localStorage.getItem('klyro.v1') ?? '{}')
+        const k = Object.keys(localStorage).find((x) => x.startsWith('klyro.walletPin.'))
+        const w = k ? JSON.parse(localStorage.getItem(k)!) : null
+        const s = w ? await fetch(`http://localhost:8788/v1/stellar/accounts/${st.stellar?.address}/sessions/${w.sessionKey}`).then((r) => r.text()) : null
+        return { wallet: st.stellar?.address, pinKey: k, w: w && { asset: w.asset, limit: w.limit, exp: w.expiresAt, now: Math.floor(Date.now() / 1000) }, s }
+      })))
+      throw e
+    })
     await sheetPc.getByLabel('Wallet PIN').fill('482916')
     await shot(computer, '9-computer-pay-with-pin')
     await sheetPc.getByRole('button', { name: 'Pay with PIN' }).click()
