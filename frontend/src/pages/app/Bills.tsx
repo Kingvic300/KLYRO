@@ -20,7 +20,7 @@ const statusTone = { delivered: 'acid', paid: 'warn', awaiting_payment: 'dim', f
 export default function Bills() {
   return (
     <>
-      <PageHead title="Airtime, data and bills">Pay Nigerian airtime, data, electricity and TV with USDC from your Stellar account. If the provider can't deliver, your USDC comes straight back.</PageHead>
+      <PageHead title="Airtime, data and bills">Pay Nigerian airtime, data, electricity and TV with USDC from your Klyro wallet. If the provider can't deliver, your USDC comes straight back.</PageHead>
       <StellarGate>
         <Inner />
       </StellarGate>

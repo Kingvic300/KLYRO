@@ -7,9 +7,10 @@
 import { ed25519 } from '@noble/curves/ed25519.js'
 import { base32 } from '@scure/base'
 import { API_URL } from './api'
-import { fromB64url, toB64url } from './bytes'
+import { fromB64, fromB64url, toB64url } from './bytes'
 import { discoverAssertion, signChallenge, type PasskeyRecord } from './passkey'
-import { getState, setState } from './store'
+import { getState, markUnlocked, setState, type Account } from './store'
+import { deriveSmartAccount, deriveVault } from './solana'
 
 const TOKEN_KEY = 'klyro.stellarToken'
 
@@ -442,7 +443,7 @@ export const myPasskey = () => getState().account?.passkey ?? getState().stellar
 
 /** Finds (or creates, paid by Klyro) the Stellar account for this wallet's passkey. */
 export async function connectStellar(rec: PasskeyRecord) {
-  if (rec.kind === 'browser') throw new StellarError(`Stellar accounts need a passkey (Face ID, fingerprint or a security key), not a PIN. Open ${location.origin}/app on your phone, sign in and confirm with Face ID or your fingerprint.`, 'passkey_required', 400)
+  if (rec.kind === 'browser') throw new StellarError(`Your Klyro wallet needs a passkey (Face ID, fingerprint or a security key), not a PIN. Open ${location.origin}/app on your phone, sign in and confirm with Face ID or your fingerprint.`, 'passkey_required', 400)
   const found = await stellar.lookup(rec.publicKey)
   const address = found.exists ? found.address : (await stellar.create(rec.publicKey, rec.credentialId, rec.label || 'First device')).address
   setState((s) => ({ ...s, stellar: { address, createdAt: Date.now() } }))
@@ -455,6 +456,45 @@ const assertionWire = (a: Awaited<ReturnType<typeof signChallenge>>) => ({
   clientDataJSON: toB64url(a.clientDataJSON),
   signature: toB64url(a.signatureDer),
 })
+
+/** A server session for an account (from a synced passkey or from the phone): becomes this device's wallet. */
+export interface StellarSession {
+  token: string
+  address: string
+  publicKey: string
+  credentialId: string
+  label: string
+}
+export function adoptStellarSession(v: StellarSession) {
+  sessionStorage.setItem(TOKEN_KEY, v.token)
+  const known = getState().registry[v.credentialId]
+  const [address, bump] = deriveSmartAccount(fromB64(v.publicKey))
+  const acct: Account = known ?? {
+    passkey: { kind: 'webauthn', credentialId: v.credentialId, publicKey: v.publicKey, publicKeySpki: '', rpId: location.hostname, label: v.label || 'Synced passkey', createdAt: Date.now(), signCount: 0 },
+    address,
+    bump,
+    vault: deriveVault(address)[0],
+  }
+  setState((s) => ({ ...s, account: acct, registry: { ...s.registry, [acct.passkey.credentialId]: acct }, stellar: { address: v.address, createdAt: Date.now() } }))
+  markUnlocked()
+  return { acct, known: !!known }
+}
+
+/** Signing a computer in from a phone: the computer opens a request, the phone approves it. */
+export const handoff = {
+  start: () => call<{ id: string; expiresIn: number }>('POST', '/v1/stellar/handoff', {}),
+  poll: (id: string) => call<({ status: 'approved' } & StellarSession) | { status: 'pending' | 'expired' }>('GET', `/v1/stellar/handoff/${encodeURIComponent(id)}`),
+  info: (id: string) => call<{ status: 'pending' | 'approved' | 'expired'; device?: string; requestedAt?: string }>('GET', `/v1/stellar/handoff/${encodeURIComponent(id)}/info`),
+  /** Approves from this phone after a fresh passkey confirmation. */
+  async approve(id: string) {
+    const rec = myPasskey()
+    if (!rec) throw new StellarError('Sign in on this phone first.', 'no_account', 400)
+    const address = myAddress() ?? (await connectStellar(rec))
+    sessionStorage.removeItem(TOKEN_KEY) // always ask for the passkey again: this hands out a session
+    await ensureSignedIn()
+    return call<{ approved: boolean; device: string }>('POST', `/v1/stellar/accounts/${address}/handoff/${encodeURIComponent(id)}/approve`, { publicKey: rec.publicKey }, true)
+  },
+}
 
 /**
  * Sign-in with any passkey on this device, without knowing the account first: for a passkey made
@@ -474,7 +514,7 @@ export async function ensureSignedIn() {
   if (sessionStorage.getItem(TOKEN_KEY)) return
   const rec = myPasskey()
   const address = myAddress()
-  if (!rec || !address) throw new StellarError('Create your Stellar account first.', 'no_account', 400)
+  if (!rec || !address) throw new StellarError('Sign in to Klyro first.', 'no_account', 400)
   const ch = await call<{ id: string; challenge: string }>('POST', '/v1/stellar/auth/challenge', { address })
   const a = await signChallenge(rec, fromB64url(ch.challenge))
   const v = await call<{ token: string }>('POST', '/v1/stellar/auth/verify', { id: ch.id, publicKey: rec.publicKey, assertion: assertionWire(a) })

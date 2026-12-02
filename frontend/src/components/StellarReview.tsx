@@ -60,7 +60,7 @@ function Sheet({ job: j }: { job: Job }) {
   useEffect(() => {
     const address = myAddress()
     if (!address) {
-      setError('Create your Stellar account first.')
+      setError('Your wallet is still being set up. Try again in a moment.')
       setPhase('error')
       return
     }

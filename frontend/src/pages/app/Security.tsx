@@ -12,7 +12,7 @@ import { isStellarAddress, newStellarSessionKey, short, stellar, type AccountSta
 export default function Security() {
   return (
     <>
-      <PageHead title="Security">Rules your Stellar account enforces on-chain for every key that signs: limits, allowlist, emergency lock, devices, app sessions and guardians.</PageHead>
+      <PageHead title="Security">Rules your Klyro wallet enforces on-chain for every key that signs: limits, allowlist, emergency lock, devices, app sessions and guardians.</PageHead>
       <StellarGate>
         <SecurityCenter />
       </StellarGate>

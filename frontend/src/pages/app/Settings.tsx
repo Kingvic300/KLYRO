@@ -519,7 +519,7 @@ export default function Settings() {
           <Sheet key="details" title="Account details" onClose={() => setPanel(null)}>
             <dl className="divide-y divide-line">
               {[
-                ['Stellar account (deposit address)', stellarAddress ?? 'Not created yet'],
+                ['Wallet address (Stellar, for deposits)', stellarAddress ?? 'Setting up…'],
                 ['Signer public key (P-256)', account.passkey.publicKey],
                 ['Credential ID', account.passkey.credentialId],
               ].map(([k, v]) => (

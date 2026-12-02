@@ -59,7 +59,7 @@ function MerchantSignup() {
       <div className="space-y-3 p-5">
         <p className="text-sm text-dim">Get a verified badge: customers paying your Klyro address see your business name instead of a raw address, and you appear in the merchant directory.</p>
         {!address ? (
-          <p className="text-sm text-dim">Set up your Stellar account first (Pay or Security).</p>
+          <p className="text-sm text-dim">Your wallet is still being set up. Open Pay once, then come back.</p>
         ) : mine.needsSignIn ? (
           <SignInPrompt onSignIn={mine.signIn} what="your business" />
         ) : mine.data?.items.length ? (
@@ -162,7 +162,7 @@ export default function Connect() {
                 {out && <Code>{out}</Code>}
               </>
             ) : (
-              <p className="text-sm text-dim">Set up your Stellar account (Pay or Security) to try the API against it.</p>
+              <p className="text-sm text-dim">Open Pay once so your wallet is set up, then try the API against it.</p>
             )}
             <div className="border-t border-line pt-3 text-xs text-dim">
               <p className="font-medium text-fg">Pricing</p>

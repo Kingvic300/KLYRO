@@ -25,7 +25,7 @@ import {
 import { deriveSmartAccount, deriveVault } from '../../lib/solana'
 import { BROWSER_CAP } from '../../lib/plan'
 import { getState, log, markUnlocked, setState, type Account } from '../../lib/store'
-import { StellarError, signInWithAnyPasskey } from '../../lib/stellar'
+import { StellarError, adoptStellarSession, signInWithAnyPasskey } from '../../lib/stellar'
 
 type Step = { label: string; state: 'wait' | 'run' | 'ok' }
 type Method = 'passkey' | 'pin' | 'phone'
@@ -97,8 +97,8 @@ export default function Onboard() {
       log({ kind: 'create', title: 'Smart account created', detail: createdTx ? `tx ${createdTx.slice(0, 10)}…` : 'already on-chain', status: 'confirmed', ref: address, signature: createdTx })
       toast.success('Wallet created', 'Your smart account is live on-chain. Fees were sponsored.')
     } else {
-      log({ kind: 'create', title: 'Passkey wallet created', detail: 'ready for your Stellar account', status: 'signed', ref: address })
-      toast.success('Wallet created', 'Your passkey is ready. Set up your Stellar account next.')
+      log({ kind: 'create', title: 'Klyro wallet created', detail: 'signed in with your passkey', status: 'signed', ref: address })
+      toast.success('Welcome to Klyro', 'Your wallet is ready.')
     }
   }
 
@@ -150,17 +150,7 @@ export default function Onboard() {
         throw e
       })
       if (st && !(st instanceof Error)) {
-        const known = getState().registry[st.credentialId]
-        const pk = fromB64(st.publicKey)
-        const [address, bump] = deriveSmartAccount(pk)
-        const acct: Account = known ?? {
-          passkey: { kind: 'webauthn', credentialId: st.credentialId, publicKey: st.publicKey, publicKeySpki: '', rpId: location.hostname, label: st.label || 'Synced passkey', createdAt: Date.now(), signCount: 0 },
-          address,
-          bump,
-          vault: deriveVault(address)[0],
-        }
-        setState((s) => ({ ...s, account: acct, registry: { ...s.registry, [acct.passkey.credentialId]: acct } }))
-        markUnlocked()
+        const { acct, known } = adoptStellarSession(st)
         toast.success(known ? `Welcome back, ${acct.passkey.label}` : 'Signed in', known ? undefined : 'Found your Klyro account for this passkey.')
         return
       }
@@ -305,7 +295,7 @@ export default function Onboard() {
                   <p className="text-sm leading-relaxed text-dim">
                     {method === 'passkey'
                       ? passkeyNote
-                      : `Can't open a Stellar account, which needs a passkey. A P-256 key made in this browser and encrypted with your PIN (Argon2id, 64 MiB). Works in any browser without Bluetooth. Spending is capped at ${BROWSER_CAP.perTx} USDC per transfer and ${BROWSER_CAP.daily} USDC a day until you add a hardware passkey.`}
+                      : `Can't hold money: your Klyro wallet needs a passkey. A P-256 key made in this browser and encrypted with your PIN (Argon2id, 64 MiB). Works in any browser without Bluetooth. Spending is capped at ${BROWSER_CAP.perTx} USDC per transfer and ${BROWSER_CAP.daily} USDC a day until you add a hardware passkey.`}
                   </p>
 
                   <Field label="Wallet name" placeholder="Ada’s wallet" value={label} maxLength={32} onChange={(e) => setLabel(e.target.value)} />

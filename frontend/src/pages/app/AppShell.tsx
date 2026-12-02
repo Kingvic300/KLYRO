@@ -26,6 +26,7 @@ import type { LucideIcon } from 'lucide-react'
 import { HomeIcon, ReceiveIcon, SendIcon } from '../../components/NavIcons'
 import { ApprovalHost } from '../../components/Approval'
 import { StellarReviewHost } from '../../components/StellarReview'
+import { HandoffApprover } from '../../components/HandoffApprover'
 import { CommandPalette, type Command } from '../../components/CommandPalette'
 import { BalanceEye, Money } from '../../components/Privacy'
 import { Logo, Mark } from '../../components/Logo'
@@ -277,7 +278,7 @@ function AccountMenu() {
                 <span className="grid size-10 place-items-center rounded-full bg-acid font-display font-bold text-on-acid">{account.passkey.label[0]?.toUpperCase()}</span>
                 <span className="min-w-0">
                   <span className="block truncate font-medium">{account.passkey.label}</span>
-                  {stellarAddress ? <CopyText value={stellarAddress} display={short(stellarAddress, 6)} className="text-xs text-dim" /> : <span className="block text-xs text-dim">No Stellar account yet</span>}
+                  {stellarAddress ? <CopyText value={stellarAddress} display={short(stellarAddress, 6)} className="text-xs text-dim" /> : <span className="block text-xs text-dim">Setting up your wallet…</span>}
                 </span>
               </div>
               <div className="mt-5 flex items-center justify-between gap-3">
@@ -554,6 +555,7 @@ export default function AppShell() {
       <CommandPalette open={palette} onClose={() => setPalette(false)} pages={commands} />
       <ApprovalHost />
       <StellarReviewHost />
+      <HandoffApprover />
     </div>
   )
 }
