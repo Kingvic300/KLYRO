@@ -9,7 +9,7 @@ import { createServer } from 'node:http'
 import { execFileSync } from 'node:child_process'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createHmac } from 'node:crypto'
-import { Asset, Keypair, Operation, TransactionBuilder } from '@stellar/stellar-sdk'
+import { Asset, Keypair, Memo, Operation, TransactionBuilder } from '@stellar/stellar-sdk'
 import { loadConfig } from '../../src/config'
 import { buildCtx } from '../../src/bootstrap'
 import { createApp } from '../../src/app'
@@ -27,6 +27,7 @@ import { recurringTick } from '../../src/stellar/recurring'
 import { bridgeTick } from '../../src/stellar/bridge'
 import { cashoutTick } from '../../src/stellar/cashout'
 import { onrampTick } from '../../src/stellar/onramp'
+import { depositTick } from '../../src/stellar/deposits'
 
 const run = process.env.STELLAR_E2E === '1'
 const FACTORY = process.env.STELLAR_FACTORY_ID ?? 'CBIXE5WOXU3KLGXKUOCBL7DVB6IIS6FABDTYDCYQDFJC4JVXO4QZ3KMZ'
@@ -44,6 +45,8 @@ async function createClassic(n: NonNullable<ReturnType<typeof stellarNet>>, id: 
   const done = await s.pollTransaction(sent.hash, { attempts: 30 })
   if (done.status !== 'SUCCESS') throw new Error(`createAccount ${done.status}`)
 }
+
+const depositKp = Keypair.random()
 
 describe.skipIf(!run)('Stellar API on testnet', () => {
   let ctx: Ctx
@@ -177,6 +180,7 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
       LINQ_API_URL: 'http://linq.test',
       LINQ_BANKS_URL: 'http://linq.test/nigerian-banks.json',
       LINQ_WEBHOOK_SECRET: 'whsec-test-secret',
+      STELLAR_DEPOSIT_SECRET: depositKp.secret(),
     } as NodeJS.ProcessEnv)
     // XLM priced at $0.40; everything else goes to the network (testnet RPC, the local webhook server).
     const fetcher = (async (url: string | URL | Request, init?: RequestInit) =>
@@ -605,6 +609,57 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     expect(await balance(stellarNet(ctx)!, stellarNet(ctx)!.xlmSac, payee)).toBe(before + 3_000_000n)
     expect((await sessionPay('0.8')).json.code).toBe('session_limit') // 0.7 left
     expect((await sessionPay('0.1', Keypair.random())).status).toBe(401) // not the session's key
+  })
+
+  it('takes deposits at a G address with a memo and forwards them to the wallet, once', async () => {
+    const n = stellarNet(ctx)!
+    const s = server(n)
+    // The shared deposit account: a real testnet account with a USDC trustline.
+    await createClassic(n, depositKp.publicKey())
+    const t = new TransactionBuilder(await s.getAccount(depositKp.publicKey()), { fee: '1000', networkPassphrase: n.passphrase }).addOperation(Operation.changeTrust({ asset: new Asset('USDC', n.usdcIssuer) })).setTimeout(60).build()
+    t.sign(depositKp)
+    expect((await s.pollTransaction((await s.sendTransaction(t)).hash, { attempts: 30 })).status).toBe('SUCCESS')
+
+    const d = await call('GET', `/v1/stellar/accounts/${address}/deposit`)
+    expect(d.json.address).toBe(depositKp.publicKey())
+    expect(d.json.memo).toMatch(/^1\d{7,}$/)
+    expect(d.json.muxed).toMatch(/^M[A-Z2-7]{68}$/)
+    expect((await call('GET', `/v1/stellar/accounts/${address}/deposit`)).json.memo).toBe(d.json.memo) // stable
+
+    // From an exchange or wallet: a plain payment to the G address with the memo.
+    const sender = Keypair.random()
+    await createClassic(n, sender.publicKey())
+    const pay = async (amount: string, memo: string) => {
+      const tx = new TransactionBuilder(await s.getAccount(sender.publicKey()), { fee: '1000', networkPassphrase: n.passphrase })
+        .addOperation(Operation.payment({ destination: depositKp.publicKey(), asset: Asset.native(), amount }))
+        .addMemo(Memo.id(memo))
+        .setTimeout(60)
+        .build()
+      tx.sign(sender)
+      expect((await s.pollTransaction((await s.sendTransaction(tx)).hash, { attempts: 30 })).status).toBe('SUCCESS')
+    }
+    const before = await balance(n, n.xlmSac, address)
+    await pay('1', d.json.memo)
+    await pay('0.1', '999') // a memo no wallet has
+    // From a smart wallet: a contract transfer to the M address (the memo travels as the muxed ID).
+    const viaM = await signAndSend({ type: 'transfer', asset: 'XLM', to: d.json.muxed, amount: '0.5' })
+    expect(viaM.status).toBe(200)
+    const afterSend = await balance(n, n.xlmSac, address)
+    let rows: any[] = []
+    for (let i = 0; i < 12; i++) {
+      await new Promise((r) => setTimeout(r, 2500))
+      await depositTick(ctx)
+      rows = (await ctx.db.query('select status, memo, amount, address from stellar_deposits order by created_at')).rows
+      if (rows.filter((x) => x.status === 'forwarded').length >= 2 && rows.length >= 3) break
+    }
+    expect(rows.filter((x) => x.status === 'forwarded').map((x) => [x.memo, Number(x.amount)])).toEqual(expect.arrayContaining([[d.json.memo, 1], [d.json.memo, 0.5]]))
+    expect(rows.find((x) => x.memo === '999')).toMatchObject({ status: 'unmatched', address: null })
+    expect(await balance(n, n.xlmSac, address)).toBe(afterSend + 15_000_000n) // 1 + 0.5 forwarded
+    expect(afterSend).toBe(before - 5_000_000n)
+    await depositTick(ctx) // never twice
+    expect(await balance(n, n.xlmSac, address)).toBe(afterSend + 15_000_000n)
+    const tl = await call('GET', `/v1/stellar/accounts/${address}/timeline`)
+    expect(tl.json.items.some((e: { title: string }) => e.title === 'Received 1 XLM')).toBe(true)
   })
 
   it('shows a verified merchant by name once Klyro verifies it', async () => {

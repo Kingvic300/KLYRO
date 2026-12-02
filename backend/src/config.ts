@@ -76,6 +76,8 @@ const Env = z.object({
   STELLAR_CASHOUT_FEE_BPS: int.max(500).default(50),
   /** Buying USDC with naira (Linq onramp). Needs cash-out's settings too; set 0 to keep only cash-out. */
   STELLAR_ONRAMP_ENABLED: bool.default(true),
+  /** The shared G account people deposit to with a wallet's memo (holds a USDC trustline; never the paymaster). Off when unset. */
+  STELLAR_DEPOSIT_SECRET: z.string().regex(/^S[A-Z2-7]{55}$/).optional(),
   /** Klyro's onramp fee in basis points, taken from the USDC delivered (50 = 0.5%). */
   STELLAR_ONRAMP_FEE_BPS: int.max(500).default(50),
   /** Smallest naira purchase. */

@@ -9,6 +9,7 @@ import { webhookTick } from './stellar/webhooks'
 import { bridgeTick } from './stellar/bridge'
 import { cashoutTick } from './stellar/cashout'
 import { onrampTick } from './stellar/onramp'
+import { depositTick } from './stellar/deposits'
 import { upkeepTick } from './stellar/upkeep'
 
 /** Expired challenges and long-dead sessions. */
@@ -18,7 +19,7 @@ export const cleanupTick = (ctx: Ctx) =>
 /** One pass of every worker, for hosts without background processes (GET /v1/cron/tick). */
 export async function tickAll(ctx: Ctx) {
   const out: Record<string, string> = {}
-  for (const [name, fn] of [['relay', relayTick], ['recovery', recoveryTick], ['notify', notifyTick], ['indexer', indexTick], ['recurring', recurringTick], ['webhooks', webhookTick], ['bridge', bridgeTick], ['cashout', cashoutTick], ['onramp', onrampTick], ['stellar-upkeep', upkeepTick], ['cleanup', cleanupTick]] as const) {
+  for (const [name, fn] of [['relay', relayTick], ['recovery', recoveryTick], ['notify', notifyTick], ['indexer', indexTick], ['recurring', recurringTick], ['webhooks', webhookTick], ['bridge', bridgeTick], ['cashout', cashoutTick], ['onramp', onrampTick], ['deposits', depositTick], ['stellar-upkeep', upkeepTick], ['cleanup', cleanupTick]] as const) {
     try {
       await (fn as (c: Ctx) => Promise<unknown>)(ctx)
       out[name] = 'ok'
@@ -55,6 +56,7 @@ export function startWorkers(ctx: Ctx, opts: { relayMs?: number; indexMs?: numbe
   loop('bridge', 20_000, () => bridgeTick(ctx))
   loop('cashout', 20_000, () => cashoutTick(ctx))
   loop('onramp', 20_000, () => onrampTick(ctx))
+  loop('deposits', 15_000, () => depositTick(ctx))
   loop('stellar-upkeep', 3_600_000, () => upkeepTick(ctx))
   loop('cleanup', 3_600_000, () => cleanupTick(ctx))
   return async () => {
