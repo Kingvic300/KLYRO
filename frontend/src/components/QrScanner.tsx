@@ -50,8 +50,10 @@ export function QrScanner({ onResult, auto = false }: { onResult: (text: string)
     let stop = false
     ;(async () => {
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
-        if (!video.current) return
+        const got = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
+        // Closed or restarted while the camera was starting: release it and let the newer start win.
+        if (stop || !video.current) return got.getTracks().forEach((t) => t.stop())
+        stream = got
         video.current.srcObject = stream
         await video.current.play()
         while (!stop) {
@@ -64,6 +66,7 @@ export function QrScanner({ onResult, auto = false }: { onResult: (text: string)
           await new Promise((r) => setTimeout(r, 250))
         }
       } catch {
+        if (stop) return // interrupted by a restart, not a camera problem
         setError('Camera not available. Allow camera access, or upload a photo of the code.')
         setOn(false)
       }
@@ -78,8 +81,8 @@ export function QrScanner({ onResult, auto = false }: { onResult: (text: string)
   return (
     <div className="space-y-2">
       {on ? (
-        <div className="relative overflow-hidden rounded-2xl bg-black">
-          <video ref={video} className="aspect-square w-full object-cover" muted playsInline />
+        <div className="relative mx-auto aspect-square w-full max-w-[min(100%,55dvh)] overflow-hidden rounded-2xl bg-black">
+          <video ref={video} className="size-full object-cover" muted playsInline />
           <div className="pointer-events-none absolute inset-8 rounded-2xl border-2 border-acid/80" />
           <Button variant="quiet" className="absolute right-2 bottom-2 bg-black/50 text-white" onClick={() => setOn(false)}>
             Stop

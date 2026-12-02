@@ -1,4 +1,5 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { ScanLine, X } from 'lucide-react'
@@ -13,6 +14,18 @@ import { isStellarAddress } from '../lib/stellar'
  */
 export function ScanButton({ className }: { className?: string }) {
   const [open, setOpen] = useState(false)
+  // Escape closes it; the page behind doesn't scroll while it's open.
+  useEffect(() => {
+    if (!open) return
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    window.addEventListener('keydown', k)
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      window.removeEventListener('keydown', k)
+      document.body.style.overflow = prev
+    }
+  }, [open])
   const nav = useNavigate()
   const handle = useCallback(
     (text: string) => {
@@ -43,18 +56,21 @@ export function ScanButton({ className }: { className?: string }) {
       <button onClick={() => setOpen(true)} className={className} aria-label="Scan a QR code" title="Scan a QR code">
         <ScanLine className="size-[18px]" />
       </button>
+      {/* Rendered at the page level: the top bar's blur would otherwise pin the sheet to the bar (Safari). */}
+      {createPortal(
       <AnimatePresence>
         {open && (
-          <>
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setOpen(false)} className="fixed inset-0 z-[60] bg-ink/60 backdrop-blur-sm" />
+          <motion.div key="scan" className="fixed inset-0 z-[80] flex items-end justify-center sm:items-center sm:p-6" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+            <div onClick={() => setOpen(false)} className="absolute inset-0 bg-ink/60 backdrop-blur-sm" />
             <motion.div
               role="dialog"
+              aria-modal="true"
               aria-label="Scan"
-              initial={{ y: '100%' }}
-              animate={{ y: 0 }}
-              exit={{ y: '100%' }}
+              initial={{ y: 40, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: 40, opacity: 0 }}
               transition={{ type: 'spring', stiffness: 320, damping: 34 }}
-              className="card fixed inset-x-0 bottom-0 z-[60] mx-auto max-w-md rounded-b-none rounded-t-[28px] p-5 pb-10 sm:bottom-6 sm:rounded-[28px]"
+              className="card relative max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-b-none rounded-t-[28px] p-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:rounded-[28px] sm:pb-6"
             >
               <div className="mb-3 flex items-center justify-between">
                 <h2 className="font-display text-xl font-semibold">Scan</h2>
@@ -65,9 +81,11 @@ export function ScanButton({ className }: { className?: string }) {
               <QrScanner auto onResult={handle} />
               <p className="mt-3 text-xs text-dim">Scan the code on your computer to sign it in or approve its payment, or scan an address or payment code to pay.</p>
             </motion.div>
-          </>
+          </motion.div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>,
+      document.body,
+      )}
     </>
   )
 }
