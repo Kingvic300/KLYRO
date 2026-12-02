@@ -74,6 +74,12 @@ const Env = z.object({
   LINQ_MAX_NGN: int.default(500_000),
   /** Klyro's cash-out fee in basis points of the USDC sent (50 = 0.5%), paid to the paymaster with the deposit. */
   STELLAR_CASHOUT_FEE_BPS: int.max(500).default(50),
+  /** Buying USDC with naira (Linq onramp). Needs cash-out's settings too; set 0 to keep only cash-out. */
+  STELLAR_ONRAMP_ENABLED: bool.default(true),
+  /** Klyro's onramp fee in basis points, taken from the USDC delivered (50 = 0.5%). */
+  STELLAR_ONRAMP_FEE_BPS: int.max(500).default(50),
+  /** Smallest naira purchase. */
+  LINQ_ONRAMP_MIN_NGN: int.default(1_000),
   SPONSOR_MAX_FEE_LAMPORTS: int.default(50_000),
   SPONSOR_DAILY_TX_PER_USER: int.default(25),
   SPONSOR_DAILY_TX_PER_APP: int.default(1000),

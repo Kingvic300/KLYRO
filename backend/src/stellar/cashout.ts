@@ -29,7 +29,7 @@ import { stellarNet, tokens, type StellarDeployment } from './net'
 
 type Status = 'awaiting_deposit' | 'deposited' | 'processing' | 'success' | 'refund_due' | 'refunding' | 'refunded' | 'failed' | 'expired'
 const FINAL = new Set<Status>(['success', 'refunded', 'failed', 'expired'])
-const HORIZON = { mainnet: 'https://horizon.stellar.org', testnet: 'https://horizon-testnet.stellar.org' } as const
+export const HORIZON = { mainnet: 'https://horizon.stellar.org', testnet: 'https://horizon-testnet.stellar.org' } as const
 
 /** Null when cash-out is available, else why not. */
 export function cashoutOff(ctx: Ctx): string | null {
@@ -45,11 +45,11 @@ export const DEFAULT_LINQ = 'https://confidential-brianna-uselinq-52e2b233.koyeb
 /** Waits between attempts while Linq's host wakes from idle (it answers 502-504 or not at all). */
 const RETRY_MS = [2_000, 5_000, 10_000]
 
-async function linq<T>(ctx: Ctx, path: string, init?: { method?: string; body?: unknown; auth?: boolean }): Promise<T> {
+export async function linq<T>(ctx: Ctx, path: string, init?: { method?: string; body?: unknown; auth?: boolean }): Promise<T> {
   const headers: Record<string, string> = { 'content-type': 'application/json', accept: 'application/json' }
   if (init?.auth !== false) headers['x-api-key'] = ctx.cfg.LINQ_API_KEY ?? ''
   // Safe to repeat: reads, and order creation, which carries the same idempotencyKey every time.
-  const tries = (init?.method ?? 'GET') === 'GET' || path === '/b2b/offramp' || path === '/b2b/verifybank' ? RETRY_MS.length + 1 : 1
+  const tries = (init?.method ?? 'GET') === 'GET' || path === '/b2b/offramp' || path === '/b2b/verifybank' || path === '/b2b/customers' ? RETRY_MS.length + 1 : 1
   let r: Response | null = null
   for (let i = 0; i < tries; i++) {
     if (i > 0) await new Promise((x) => setTimeout(x, RETRY_MS[i - 1]))
@@ -74,7 +74,7 @@ async function linq<T>(ctx: Ctx, path: string, init?: { method?: string; body?: 
 }
 
 /** A Linq number (naira or USDC) as a decimal string, rounded to `dp` places. */
-const dec = (n: unknown, dp: number) => {
+export const dec = (n: unknown, dp: number) => {
   if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) throw unavailable('The cash-out provider gave an unusable amount.', 'cashout_unavailable')
   return n.toFixed(dp).replace(/\.?0+$/, '')
 }
@@ -227,6 +227,9 @@ export async function linqWebhook(ctx: Ctx, raw: string, signature: string | und
     if (!cashoutOff(ctx)) await refresh(ctx, rows[0]).catch((e) => ctx.log.warn({ order: rows[0].id, err: (e as Error).message }, 'cash-out webhook refresh failed'))
     return { ok: true, matched: true }
   }
+  // Naira purchases (imported here, not at the top: onramp.ts imports this module).
+  const { onrampWebhook } = await import('./onramp')
+  if (await onrampWebhook(ctx, ev.orderId)) return { ok: true, matched: true }
   ctx.log.warn({ orderId: ev.orderId, event: ev.event }, 'Linq webhook for an unknown order')
   return { ok: true, matched: false }
 }

@@ -26,6 +26,7 @@ import { webhookTick, signWebhook } from '../../src/stellar/webhooks'
 import { recurringTick } from '../../src/stellar/recurring'
 import { bridgeTick } from '../../src/stellar/bridge'
 import { cashoutTick } from '../../src/stellar/cashout'
+import { onrampTick } from '../../src/stellar/onramp'
 
 const run = process.env.STELLAR_E2E === '1'
 const FACTORY = process.env.STELLAR_FACTORY_ID ?? 'CBIXE5WOXU3KLGXKUOCBL7DVB6IIS6FABDTYDCYQDFJC4JVXO4QZ3KMZ'
@@ -77,7 +78,7 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
   }
 
   // A stand-in for Linq (it has no sandbox). Deposits go to a real testnet account with a USDC trustline.
-  const linq = { deposit: Keypair.random(), orders: [] as any[], status: {} as Record<string, string>, keys: [] as string[] }
+  const linq = { deposit: Keypair.random(), orders: [] as any[], status: {} as Record<string, string>, keys: [] as string[], onramps: [] as any[], onrampStatus: {} as Record<string, string>, customers: [] as any[] }
   const fakeLinq = async (url: string, init?: RequestInit) => {
     const u = new URL(url)
     const j = (x: unknown, status = 200) => new Response(JSON.stringify(x), { status, headers: { 'content-type': 'application/json' } })
@@ -95,6 +96,20 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
       linq.status[id] = 'initiated'
       return j({ id, walletAddress: linq.deposit.publicKey(), coinType: `USDC:${stellarNet(ctx)!.usdcIssuer}`, coin: 'usdc', chain: 'stellar', amountStableCoin: Math.ceil((b.amountNGN / 1500) * 100) / 100, amountNGN: b.amountNGN, rate: 1500, currency: 'NGN', status: 'initiated', depositDigest: '' }, 201)
     }
+    if (u.pathname === '/onramprate') return j(1500)
+    if (u.pathname === '/b2b/customers') return (linq.customers.push(JSON.parse(String(init?.body))), j({ customerRef: JSON.parse(String(init?.body)).customerRef, verified: false, created: true }))
+    if (u.pathname === '/b2b/customers/kyc') {
+      const b = JSON.parse(String(init?.body))
+      return j({ customerRef: b.customerRef, verified: b.nin !== '00000000000', status: b.nin !== '00000000000' ? 'verified' : 'failed' })
+    }
+    if (u.pathname === '/b2b/onramp') {
+      const b = JSON.parse(String(init?.body))
+      const id = `onr-linq-${linq.onramps.length + 1}`
+      linq.onramps.push(b)
+      linq.onrampStatus[id] = 'awaiting payment'
+      return j({ orderId: id, customerRef: b.customerRef, accountNumber: '9876543210', bankName: 'Wema Bank', amountNgn: b.amountStableCoin * b.rate + 50, amountStableCoin: b.amountStableCoin, fee: 50, expiresAt: new Date(Date.now() + 1800_000).toISOString(), status: 'awaiting payment', accountName: 'Linq Onramp Payment' })
+    }
+    if (u.pathname === '/b2b/onramp/status') return j({ orderId: u.searchParams.get('orderId'), status: linq.onrampStatus[u.searchParams.get('orderId')!] })
     if (u.pathname === '/b2b/status') {
       const id = u.searchParams.get('id')!
       return j({ id, status: linq.status[id], amountStableCoin: 1, amountNGN: 1500, currency: 'NGN' })
@@ -439,6 +454,68 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     expect(await balance(n, n.usdcSac, address)).toBe(before + 10_000_000n)
     await cashoutTick(ctx) // never twice
     expect(await balance(n, n.usdcSac, address)).toBe(before + 10_000_000n)
+  })
+
+  it('buys USDC with naira through Linq: NIN once, bank transfer, delivered via the paymaster only once it arrives', async () => {
+    const n = stellarNet(ctx)!
+    const s = server(n)
+    const opts = await call('GET', '/v1/stellar/onramp/options', undefined, false)
+    expect(opts.json).toMatchObject({ enabled: true, rate: 1500, feeBps: 50, minNgn: 1000 })
+    expect((await call('GET', `/v1/stellar/accounts/${address}/onramp/customer`)).json.customer).toBeNull()
+    expect((await call('POST', `/v1/stellar/accounts/${address}/onramp`, { amountNgn: 1500 })).json.code).toBe('customer_not_verified')
+    const who = { firstName: 'Ada', lastName: 'Obi', email: 'ada@example.com', phone: '08012345678' }
+    expect((await call('POST', `/v1/stellar/accounts/${address}/onramp/customer`, { ...who, nin: '00000000000' })).json.code).toBe('nin_not_verified')
+    const ok = await call('POST', `/v1/stellar/accounts/${address}/onramp/customer`, { ...who, nin: '12345678901' })
+    expect(ok.json).toEqual({ verified: true })
+    expect((await call('GET', `/v1/stellar/accounts/${address}/onramp/customer`)).json.customer).toMatchObject({ ...who, verified: true })
+    expect(JSON.stringify(await ctx.db.query('select * from linq_customers'))).not.toContain('12345678901') // the NIN is never stored
+
+    const o = await call('POST', `/v1/stellar/accounts/${address}/onramp`, { amountNgn: 1500 })
+    expect(o.status).toBe(201)
+    expect(o.json.order).toMatchObject({ amountUsdc: '1', feeUsdc: '0.005', deliverUsdc: '0.995', amountNgn: '1550', linqFeeNgn: '50', rate: '1500', status: 'awaiting_payment', payTo: { bank: 'Wema Bank', accountNumber: '9876543210' } })
+    // Linq delivers to the paymaster (a G account); the customer reference hides the address.
+    expect(linq.onramps[0]).toMatchObject({ amountStableCoin: 1, currency: 'NGN', walletAddress: n.paymaster.publicKey(), rate: 1500, coin: { stellar: true } })
+    expect(linq.onramps[0].customerRef).toMatch(/^kly_[0-9a-f]{24}$/)
+    const id = o.json.order.id
+    linq.onrampStatus['onr-linq-1'] = 'fiat received'
+    await onrampTick(ctx)
+    expect((await call('GET', `/v1/stellar/accounts/${address}/onramp/${id}`)).json.order.status).toBe('processing')
+    // Linq says completed, but nothing has reached the paymaster yet: nothing is delivered.
+    const before = await balance(n, n.usdcSac, address)
+    linq.onrampStatus['onr-linq-1'] = 'completed'
+    await onrampTick(ctx)
+    expect((await call('GET', `/v1/stellar/accounts/${address}/onramp/${id}`)).json.order).toMatchObject({ status: 'received', deliveredTx: null })
+    expect(await balance(n, n.usdcSac, address)).toBe(before)
+
+    // Linq's treasury (a stand-in G account holding USDC) pays the paymaster 1 USDC.
+    const treasury = Keypair.random()
+    await createClassic(n, treasury.publicKey())
+    const t1 = new TransactionBuilder(await s.getAccount(treasury.publicKey()), { fee: '1000', networkPassphrase: n.passphrase }).addOperation(Operation.changeTrust({ asset: new Asset('USDC', n.usdcIssuer) })).setTimeout(60).build()
+    t1.sign(treasury)
+    expect((await s.pollTransaction((await s.sendTransaction(t1)).hash, { attempts: 30 })).status).toBe('SUCCESS')
+    await paymasterTransfer(n, n.usdcSac, treasury.publicKey(), 10_000_000n)
+    const pay = new TransactionBuilder(await s.getAccount(treasury.publicKey()), { fee: '1000', networkPassphrase: n.passphrase })
+      .addOperation(Operation.payment({ destination: n.paymaster.publicKey(), asset: new Asset('USDC', n.usdcIssuer), amount: '1' }))
+      .setTimeout(60)
+      .build()
+    pay.sign(treasury)
+    expect((await s.pollTransaction((await s.sendTransaction(pay)).hash, { attempts: 30 })).status).toBe('SUCCESS')
+    let got: any = null
+    for (let i = 0; i < 10 && got?.status !== 'delivered'; i++) {
+      await new Promise((r) => setTimeout(r, 2000))
+      await onrampTick(ctx)
+      got = (await call('GET', `/v1/stellar/accounts/${address}/onramp/${id}`)).json.order
+    }
+    expect(got).toMatchObject({ status: 'delivered', deliverUsdc: '0.995' })
+    expect(got.deliveredTx).toMatch(/^[0-9a-f]{64}$/)
+    expect(await balance(n, n.usdcSac, address)).toBe(before + 9_950_000n)
+    await onrampTick(ctx) // never twice
+    expect(await balance(n, n.usdcSac, address)).toBe(before + 9_950_000n)
+    // A second order for the same amount cannot claim the payment the first one used.
+    const o2 = await call('POST', `/v1/stellar/accounts/${address}/onramp`, { amountNgn: 1500 })
+    linq.onrampStatus['onr-linq-2'] = 'completed'
+    await onrampTick(ctx)
+    expect((await call('GET', `/v1/stellar/accounts/${address}/onramp/${o2.json.order.id}`)).json.order).toMatchObject({ status: 'received', deliveredTx: null })
   })
 
   it('shows a verified merchant by name once Klyro verifies it', async () => {
