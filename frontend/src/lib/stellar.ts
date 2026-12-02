@@ -379,6 +379,32 @@ export const cashout = {
   get: (address: string, id: string) => call<{ order: CashoutOrder }>('GET', `/v1/stellar/accounts/${address}/cashout/${id}`, undefined, true),
 }
 
+export interface OnrampOrder {
+  id: string
+  amountUsdc: string
+  feeUsdc: string
+  deliverUsdc: string
+  amountNgn: string
+  linqFeeNgn: string | null
+  rate: string
+  payTo: { bank: string; accountNumber: string; accountName: string }
+  expiresAt: string
+  status: 'awaiting_payment' | 'processing' | 'received' | 'delivered' | 'failed' | 'expired' | 'refunding' | 'refunded'
+  deliveredTx: string | null
+  error: string | null
+  createdAt: string
+}
+
+/** Buy USDC with naira (Linq). */
+export const onramp = {
+  options: () => call<{ enabled: boolean; reason?: string; rate: number | null; feeBps: number; minNgn: number; maxNgn: number }>('GET', '/v1/stellar/onramp/options'),
+  customer: (address: string) => call<{ customer: { firstName: string; lastName: string; email: string; phone: string; verified: boolean } | null }>('GET', `/v1/stellar/accounts/${address}/onramp/customer`, undefined, true),
+  verify: (address: string, body: { firstName: string; lastName: string; email: string; phone: string; nin: string }) => call<{ verified: boolean }>('POST', `/v1/stellar/accounts/${address}/onramp/customer`, body, true),
+  create: (address: string, amountNgn: number) => call<{ order: OnrampOrder }>('POST', `/v1/stellar/accounts/${address}/onramp`, { amountNgn }, true),
+  list: (address: string) => call<{ items: OnrampOrder[] }>('GET', `/v1/stellar/accounts/${address}/onramp`, undefined, true),
+  get: (address: string, id: string) => call<{ order: OnrampOrder }>('GET', `/v1/stellar/accounts/${address}/onramp/${id}`, undefined, true),
+}
+
 export const sui = {
   config: () => call<{ enabled: boolean; network?: string; sponsor?: string }>('GET', '/v1/sui/config'),
   account: (publicKey: string) => call<{ address: string; balances: Record<string, string> }>('GET', `/v1/sui/account?publicKey=${encodeURIComponent(publicKey)}`),

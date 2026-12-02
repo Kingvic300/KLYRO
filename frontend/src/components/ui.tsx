@@ -32,6 +32,41 @@ export function Panel({ className, children, label, aside }: { className?: strin
   )
 }
 
+/** A placeholder shaped like the content that is loading. Pulses unless the user asked for reduced motion. */
+export function Skeleton({ className }: { className?: string }) {
+  return <span aria-hidden className={cx('block animate-pulse rounded-lg bg-raise motion-reduce:animate-none', className)} />
+}
+
+/** A few lines of text-shaped skeletons, for a section whose data is on its way. */
+export function SkeletonLines({ lines = 3, className }: { lines?: number; className?: string }) {
+  const widths = ['w-3/4', 'w-full', 'w-5/6', 'w-2/3', 'w-1/2']
+  return (
+    <div role="status" aria-label="Loading" className={cx('space-y-2.5', className)}>
+      {Array.from({ length: lines }, (_, i) => (
+        <Skeleton key={i} className={cx('h-4', widths[i % widths.length])} />
+      ))}
+    </div>
+  )
+}
+
+/** A card-shaped skeleton: a header line and a few rows, for a whole panel that is loading. */
+export function SkeletonPanel({ rows = 3, className }: { rows?: number; className?: string }) {
+  return (
+    <div role="status" aria-label="Loading" className={cx('card space-y-4 p-5', className)}>
+      <Skeleton className="h-5 w-40" />
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="flex items-center gap-3">
+          <Skeleton className="size-9 shrink-0 rounded-full" />
+          <div className="flex-1 space-y-2">
+            <Skeleton className="h-3.5 w-2/3" />
+            <Skeleton className="h-3 w-1/3" />
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 type Variant = 'primary' | 'ghost' | 'danger' | 'quiet'
 export function Button({
   variant = 'ghost',

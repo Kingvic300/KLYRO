@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { KeyRound, LayoutDashboard, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { Bars } from '../../components/Charts'
 import { SignInPrompt, StellarGate, usePrivate } from '../../components/StellarGate'
-import { Button, CopyText, Empty, Field, PageHead, Panel } from '../../components/ui'
+import { Button, CopyText, Empty, Field, PageHead, Panel, SkeletonPanel } from '../../components/ui'
 import { toast } from '../../components/Toast'
 import { useStore } from '../../lib/store'
 import { devApps, type DevApp } from '../../lib/stellar'
@@ -57,7 +57,7 @@ function Inner() {
       <div className="grid gap-5 lg:grid-cols-[1fr_22rem]">
         <div className="space-y-5">
           {!list.data ? (
-            <p className="text-sm text-dim">Loading…</p>
+            <SkeletonPanel rows={2} />
           ) : list.data.items.length === 0 ? (
             <Panel>
               <Empty icon={<LayoutDashboard className="size-5" />} title="No apps yet">

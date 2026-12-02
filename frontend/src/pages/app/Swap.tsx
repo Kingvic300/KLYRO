@@ -1,8 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowDownUp, ArrowRightLeft, Loader2 } from 'lucide-react'
-import { Button, PageHead, Panel, Segmented, cx } from '../../components/ui'
+import { ArrowDownUp, ArrowRightLeft } from 'lucide-react'
+import { Button, PageHead, Panel, Segmented, cx, Skeleton } from '../../components/ui'
 import { stellarSwap, type Asset, type SwapQuoteStellar } from '../../lib/stellar'
 import { StellarGate, useStellarState } from '../../components/StellarGate'
 import { reviewStellar } from '../../components/StellarReview'
@@ -175,7 +175,7 @@ function StellarSwap() {
               <span className={cx('min-w-0 flex-1 truncate font-display text-6xl font-semibold tracking-tight', !quote && 'text-faint')}>
                 <AnimatePresence mode="popLayout">
                   <motion.span key={quote?.amountOut ?? 'none'} initial={{ y: 20, opacity: 0, filter: 'blur(6px)' }} animate={{ y: 0, opacity: 1, filter: 'blur(0px)' }} exit={{ y: -20, opacity: 0 }} className="inline-block">
-                    {busy && !quote ? <Loader2 className="inline size-10 animate-spin" /> : quote ? fmt(Number(quote.amountOut)) : '0'}
+                    {busy && !quote ? <Skeleton className="inline-block h-12 w-40 align-middle" /> : quote ? fmt(Number(quote.amountOut)) : '0'}
                   </motion.span>
                 </AnimatePresence>
               </span>

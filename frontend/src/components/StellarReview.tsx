@@ -9,7 +9,7 @@ import { AlertTriangle, ArrowUpRight, Ban, CheckCircle2, ExternalLink, Info, Loa
 import { Link } from 'react-router-dom'
 import { explainPasskeyError } from '../lib/passkey'
 import { myAddress, myPasskey, short, signAndSubmit, stellar, StellarError, type FeeMode, type Prepared, type Risk, type Sent, type StellarAction } from '../lib/stellar'
-import { Button, cx } from './ui'
+import { Button, cx, Skeleton, SkeletonLines } from './ui'
 import { toast } from './Toast'
 
 interface Job {
@@ -117,9 +117,12 @@ function Sheet({ job: j }: { job: Job }) {
 
         <div className="space-y-4 p-5">
           {phase === 'loading' && (
-            <p className="flex items-center gap-2 py-6 text-sm text-dim">
-              <Loader2 className="size-4 animate-spin" /> Simulating on Stellar and checking it against your rules…
-            </p>
+            <div role="status" aria-label="Checking the transaction against your rules" className="space-y-4 py-2">
+              <Skeleton className="h-3 w-24" />
+              <Skeleton className="h-7 w-3/4" />
+              <SkeletonLines lines={3} />
+              <Skeleton className="h-12 w-full rounded-full" />
+            </div>
           )}
 
           {p && phase !== 'loading' && (

@@ -54,7 +54,7 @@ const groups: { name: string; items: Item[] }[] = [
   {
     name: 'Apps',
     items: [
-      { to: '/app/cash-out', label: 'Naira', icon: Banknote, match: ['/app/buy', '/app/bills'] },
+      { to: '/app/buy', label: 'Naira', icon: Banknote, match: ['/app/cash-out', '/app/bills'] },
       { to: '/app/earn', label: 'Earn', icon: TrendingUp, soon: true },
       { to: '/app/dapps', label: 'dApps', icon: LayoutGrid, soon: true },
       { to: '/app/assistant', label: 'Assistant', icon: Bot },
@@ -104,8 +104,8 @@ const sections: { label: string; to: string }[][] = [
     { label: 'Account tiers', to: '/app/verify' },
   ],
   [
-    { label: 'Cash out', to: '/app/cash-out' },
     { label: 'Buy', to: '/app/buy' },
+    { label: 'Cash out', to: '/app/cash-out' },
     { label: 'Bills and airtime', to: '/app/bills' },
   ],
 

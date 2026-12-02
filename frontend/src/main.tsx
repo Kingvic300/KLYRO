@@ -20,6 +20,7 @@ import Chains from './pages/app/Chains'
 import Connect from './pages/app/Connect'
 import StellarBills from './pages/app/Bills'
 import CashOut from './pages/app/CashOut'
+import BuyNaira from './pages/app/BuyNaira'
 import Receipt from './pages/Receipt'
 import PayLink from './pages/PayLink'
 import ConnectPopup from './pages/ConnectPopup'
@@ -46,7 +47,7 @@ const router = createBrowserRouter([
       { path: 'tokens', element: <ComingSoon title="Tokens" /> },
       { path: 'swap', element: <Swap /> },
       { path: 'activity', element: <ComingSoon title="Activity" /> },
-      { path: 'buy', element: <ComingSoon title="Buy" note="Buying USDC or XLM with naira is coming soon. You can already cash out to a Nigerian bank." /> },
+      { path: 'buy', element: <BuyNaira /> },
       { path: 'cash-out', element: <CashOut /> },
       { path: 'bills', element: <ComingSoon title="Bills" note="More bill payments are coming soon. Airtime, data, electricity and TV work today under Pay." /> },
       { path: 'assistant', element: <Assistant /> },

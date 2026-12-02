@@ -4,7 +4,7 @@ import { Loader2, Sparkles } from 'lucide-react'
 import { explainPasskeyError } from '../lib/passkey'
 import { useStore } from '../lib/store'
 import { connectStellar, ensureSignedIn, stellar, stellarConfig, StellarError, type AccountState, type StellarConfig } from '../lib/stellar'
-import { Button, Panel } from './ui'
+import { Button, Panel, SkeletonPanel } from './ui'
 import { toast } from './Toast'
 
 export function useStellarConfig() {
@@ -79,7 +79,7 @@ export function StellarGate({ children }: { children: ReactNode }) {
   const linked = useStore((s) => s.stellar?.address)
   const [busy, setBusy] = useState(false)
 
-  if (!cfg) return <p className="flex items-center gap-2 text-sm text-dim"><Loader2 className="size-4 animate-spin" /> Loading…</p>
+  if (!cfg) return <SkeletonPanel rows={2} />
   if (!cfg.enabled)
     return (
       <Panel label="Stellar is not available">

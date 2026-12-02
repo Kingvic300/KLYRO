@@ -6,7 +6,7 @@ import { Link } from 'react-router-dom'
 import { QrScanner } from '../../components/QrScanner'
 import { reviewStellar } from '../../components/StellarReview'
 import { StellarGate, useStellarState } from '../../components/StellarGate'
-import { Button, Field, PageHead, Panel, cx } from '../../components/ui'
+import { Button, Field, PageHead, Panel, cx, SkeletonLines } from '../../components/ui'
 import { useStore, setState, uid } from '../../lib/store'
 import { isStellarAddress, merchants, parsePayment, short, stellar, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent } from '../../lib/stellar'
 
@@ -280,7 +280,7 @@ function Shops({ onPick }: { onPick: (address: string) => void }) {
       <div className="space-y-3 p-5">
         <Field label="Search" placeholder="Restaurant, shop, school…" value={q} onChange={(e) => setQ(e.target.value)} suffix={<Search className="size-3.5" />} />
         {!list ? (
-          <p className="text-sm text-dim">Loading…</p>
+          <SkeletonLines lines={3} />
         ) : list.length === 0 ? (
           <p className="text-sm text-dim">No verified merchants{q ? ' match that' : ' yet'}. Businesses can apply from Connect.</p>
         ) : (

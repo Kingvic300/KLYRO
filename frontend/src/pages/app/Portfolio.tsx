@@ -3,7 +3,7 @@ import { motion } from 'motion/react'
 import { Eye, Plus, Search, Sparkles, Star, Trash2, TrendingDown, TrendingUp, Wallet } from 'lucide-react'
 import { Allocation, Bars, LineChart, Sparkline } from '../../components/Charts'
 import { SignInPrompt, StellarGate, usePrivate, useStellarState } from '../../components/StellarGate'
-import { AnimatedNumber, Empty, Field, PageHead, Panel, cx, rise } from '../../components/ui'
+import { AnimatedNumber, Empty, Field, PageHead, Panel, cx, rise, SkeletonLines } from '../../components/ui'
 import { setState, useStore } from '../../lib/store'
 import { COINGECKO, market, short, stellar } from '../../lib/stellar'
 
@@ -180,7 +180,7 @@ function Spending() {
       {ins.needsSignIn ? (
         <SignInPrompt onSignIn={ins.signIn} what="your spending" />
       ) : !ins.data ? (
-        <p className="p-5 text-sm text-dim">Loading…</p>
+        <SkeletonLines lines={4} className="p-5" />
       ) : (
         <div className="grid gap-5 p-5 sm:grid-cols-[1fr_14rem]">
           <div>

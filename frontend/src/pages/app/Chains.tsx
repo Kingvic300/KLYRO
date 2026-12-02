@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { motion } from 'motion/react'
 import { AlertTriangle, ArrowRightLeft, Globe, HeartPulse, Plus, Search, Star, Trash2 } from 'lucide-react'
 import { useStellarState } from '../../components/StellarGate'
-import { Button, CopyText, Dot, Empty, Field, PageHead, Panel, Segmented, cx } from '../../components/ui'
+import { Button, CopyText, Dot, Empty, Field, PageHead, Panel, Segmented, SkeletonPanel, cx } from '../../components/ui'
 import { reviewStellar } from '../../components/StellarReview'
 import { setState, uid, useStore } from '../../lib/store'
 import { CHAINS, bridge, detectChains, market, myAddress, short, evm, signSuiChallenge, stellar, sui, type BridgeDestination, type BridgeOrder, type ChainId } from '../../lib/stellar'
@@ -298,11 +298,12 @@ function SuiAccount() {
 
 function BaseAccount() {
   const rec = useStore((s) => s.account?.passkey ?? s.stellarPasskey)
-  const [data, setData] = useState<Awaited<ReturnType<typeof evm.account>> | null>(null)
+  const [data, setData] = useState<Awaited<ReturnType<typeof evm.account>> | null | 'failed'>(null)
   useEffect(() => {
-    if (rec && rec.kind !== 'browser') evm.account(rec.publicKey).then(setData, () => {})
+    if (rec && rec.kind !== 'browser') evm.account(rec.publicKey).then(setData, () => setData('failed'))
   }, [rec])
-  if (!rec || rec.kind === 'browser' || !data) return null
+  if (!rec || rec.kind === 'browser' || data === 'failed') return null
+  if (!data) return <SkeletonPanel rows={2} />
   const first = data.networks.find((n) => n.address)
   return (
     <Panel className="lg:col-span-3" label="Your Base smart wallet" aside={<Globe className="size-3.5 text-dim" />}>
@@ -347,7 +348,7 @@ const BRIDGE_DONE = new Set<BridgeOrder['status']>(['success', 'refunded', 'fail
 /** Moves USDC or XLM from the Klyro account to another chain, through NEAR Intents 1Click. */
 function Bridge() {
   const address = myAddress()
-  const [opts, setOpts] = useState<{ available: boolean; reason?: string; destinations: BridgeDestination[] } | null>(null)
+  const [opts, setOpts] = useState<{ available: boolean; reason?: string; destinations: BridgeDestination[] } | null | 'failed'>(null)
   const [asset, setAsset] = useState<'USDC' | 'XLM'>('USDC')
   const [amount, setAmount] = useState('')
   const [dest, setDest] = useState('')
@@ -359,7 +360,7 @@ function Bridge() {
     if (address) bridge.list(address).then((r) => setOrders(r.items.filter((o) => o.depositTx)), () => {})
   }
   useEffect(() => {
-    bridge.options().then((o) => (setOpts(o), setDest((d) => d || o.destinations.find((x) => x.symbol === 'USDC')?.assetId || o.destinations[0]?.assetId || '')), () => setOpts(null))
+    bridge.options().then((o) => (setOpts(o), setDest((d) => d || o.destinations.find((x) => x.symbol === 'USDC')?.assetId || o.destinations[0]?.assetId || '')), () => setOpts('failed'))
     refresh()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [address])
@@ -371,7 +372,8 @@ function Bridge() {
     return () => clearInterval(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [address, open.map((o) => o.id + o.status).join()])
-  if (!address || !opts) return null
+  if (!address || opts === 'failed') return null
+  if (!opts) return <SkeletonPanel className="lg:col-span-3" rows={3} />
   if (!opts.available)
     return (
       <Panel className="lg:col-span-3" label="Bridge to another chain" aside={<ArrowRightLeft className="size-3.5 text-dim" />}>

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { CheckCircle2, ExternalLink, Share2, XCircle } from 'lucide-react'
 import { Mark } from '../components/Logo'
-import { Button, CopyText } from '../components/ui'
+import { Button, CopyText, SkeletonPanel } from '../components/ui'
 import { short, stellar } from '../lib/stellar'
 
 type R = Awaited<ReturnType<typeof stellar.receipt>>
@@ -23,7 +23,7 @@ export default function Receipt() {
           <span className="font-display font-semibold">Klyro receipt</span>
         </Link>
         {error && <p className="text-sm text-bad">{error}</p>}
-        {!r && !error && <p className="text-sm text-dim">Loading…</p>}
+        {!r && !error && <SkeletonPanel rows={4} />}
         {r && (
           <div className="space-y-5">
             <div className="flex items-center gap-3">

@@ -1,0 +1,232 @@
+import { useEffect, useState } from 'react'
+import { BadgeCheck, Landmark, ShoppingCart } from 'lucide-react'
+import { StellarGate, useStellarState } from '../../components/StellarGate'
+import { Button, CopyText, Dot, Field, PageHead, Panel, Skeleton, SkeletonPanel } from '../../components/ui'
+import { toast } from '../../components/Toast'
+import { onramp, type OnrampOrder } from '../../lib/stellar'
+
+const LABEL: Record<OnrampOrder['status'], string> = {
+  awaiting_payment: 'Waiting for your bank transfer',
+  processing: 'Naira received, buying USDC',
+  received: 'USDC on its way to your account',
+  delivered: 'USDC in your account',
+  failed: 'Failed',
+  expired: 'Expired: no transfer arrived in time',
+  refunding: 'Refunding your naira',
+  refunded: 'Naira refunded',
+}
+const DONE = new Set<OnrampOrder['status']>(['delivered', 'failed', 'expired', 'refunded'])
+const naira = (n: number | string) => `₦${Number(n).toLocaleString(undefined, { maximumFractionDigits: 2 })}`
+
+export default function BuyNaira() {
+  return (
+    <>
+      <PageHead title="Buy">Pay naira by bank transfer and get USDC in your Klyro account. Verify your NIN once, then every purchase is one transfer.</PageHead>
+      <StellarGate>
+        <BuyFlow />
+      </StellarGate>
+    </>
+  )
+}
+
+function BuyFlow() {
+  const { address, reload } = useStellarState()
+  const [opts, setOpts] = useState<Awaited<ReturnType<typeof onramp.options>> | null>(null)
+  const [verified, setVerified] = useState<boolean | null>(null)
+  const [orders, setOrders] = useState<OnrampOrder[] | null>(null)
+
+  const refresh = () => {
+    if (address) onramp.list(address).then((r) => setOrders(r.items), () => setOrders([]))
+  }
+  useEffect(() => {
+    onramp.options().then(setOpts, () => setOpts({ enabled: false, reason: 'The Klyro server is not reachable.', rate: null, feeBps: 0, minNgn: 0, maxNgn: 0 }))
+    if (address) onramp.customer(address).then((r) => setVerified(!!r.customer?.verified), () => setVerified(false))
+    refresh()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [address])
+  // Follow orders in flight.
+  const open = (orders ?? []).filter((o) => !DONE.has(o.status))
+  useEffect(() => {
+    if (!address || !open.length) return
+    const t = setInterval(
+      () =>
+        Promise.all(open.map((o) => onramp.get(address, o.id))).then(
+          (r) => {
+            if (r.some((x) => x.order.status === 'delivered')) reload()
+            refresh()
+          },
+          () => {},
+        ),
+      10_000,
+    )
+    return () => clearInterval(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [address, open.map((o) => o.id + o.status).join()])
+
+  if (!address || !opts || verified === null)
+    return (
+      <div className="grid gap-5 lg:grid-cols-[1.2fr_1fr]">
+        <SkeletonPanel rows={4} />
+        <SkeletonPanel rows={3} />
+      </div>
+    )
+  if (!opts.enabled)
+    return (
+      <Panel label="Buy with naira" aside={<ShoppingCart className="size-3.5 text-dim" />}>
+        <p className="p-5 text-sm text-dim">{opts.reason}</p>
+      </Panel>
+    )
+  const live = open.find((o) => o.status === 'awaiting_payment' && Date.parse(o.expiresAt) > Date.now())
+  return (
+    <div className="grid gap-5 lg:grid-cols-[1.2fr_1fr]">
+      {!verified ? <Verify address={address} onDone={() => setVerified(true)} /> : live ? <PayIn order={live} /> : <Amount address={address} opts={opts} onOrder={refresh} />}
+      <Panel label="Recent purchases">
+        <div className="space-y-2 p-5 text-sm">
+          {!orders ? (
+            <Skeleton className="h-14 w-full" />
+          ) : orders.length === 0 ? (
+            <p className="text-dim">None yet.</p>
+          ) : (
+            orders.slice(0, 8).map((o) => (
+              <div key={o.id} className="rounded-xl border border-line px-4 py-3">
+                <p className="font-medium">
+                  {o.deliverUsdc} USDC for {naira(o.amountNgn)}
+                </p>
+                <p className="flex items-center gap-2 text-xs text-dim">
+                  <Dot tone={o.status === 'delivered' || o.status === 'refunded' ? 'acid' : o.status === 'failed' ? 'bad' : o.status === 'expired' ? 'dim' : 'warn'} />
+                  {LABEL[o.status]}
+                </p>
+                {o.error && <p className="text-xs text-bad">{o.error}</p>}
+              </div>
+            ))
+          )}
+        </div>
+      </Panel>
+    </div>
+  )
+}
+
+function Verify({ address, onDone }: { address: string; onDone: () => void }) {
+  const [f, setF] = useState({ firstName: '', lastName: '', email: '', phone: '', nin: '' })
+  const [busy, setBusy] = useState(false)
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: k === 'nin' ? e.target.value.replace(/\D/g, '').slice(0, 11) : e.target.value })
+  const ready = f.firstName.trim() && f.lastName.trim() && /\S+@\S+\.\S+/.test(f.email) && /^(\+?234|0)[789][01]\d{8}$/.test(f.phone.trim()) && /^\d{11}$/.test(f.nin)
+  const go = async () => {
+    setBusy(true)
+    try {
+      await onramp.verify(address, { ...f, firstName: f.firstName.trim(), lastName: f.lastName.trim(), email: f.email.trim(), phone: f.phone.trim() })
+      toast.success('NIN verified', 'You can buy with naira now.')
+      onDone()
+    } catch (e) {
+      toast.error('Could not verify', (e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Panel label="Verify your identity once" aside={<BadgeCheck className="size-3.5 text-dim" />}>
+      <div className="space-y-3 p-5">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="First name" value={f.firstName} onChange={set('firstName')} autoComplete="given-name" />
+          <Field label="Last name" value={f.lastName} onChange={set('lastName')} autoComplete="family-name" />
+        </div>
+        <Field label="Email" type="email" value={f.email} onChange={set('email')} autoComplete="email" />
+        <Field label="Phone" inputMode="tel" placeholder="08012345678" value={f.phone} onChange={set('phone')} autoComplete="tel" />
+        <Field label="NIN" inputMode="numeric" value={f.nin} onChange={set('nin')} />
+        <Button variant="primary" className="w-full" disabled={!ready || busy} onClick={go}>
+          {busy ? 'Verifying…' : 'Verify NIN'}
+        </Button>
+        <p className="text-xs text-dim">Nigerian rules require identity checks for naira payments. Your NIN goes to Linq, the licensed provider, to be checked against your name. Klyro never stores it.</p>
+      </div>
+    </Panel>
+  )
+}
+
+function Amount({ address, opts, onOrder }: { address: string; opts: { rate: number | null; feeBps: number; minNgn: number; maxNgn: number }; onOrder: () => void }) {
+  const [amount, setAmount] = useState('')
+  const [busy, setBusy] = useState(false)
+  const ngn = Number(amount)
+  const usdc = opts.rate && ngn > 0 ? Math.floor((ngn / opts.rate) * 100) / 100 : null
+  const fee = usdc !== null ? (usdc * opts.feeBps) / 10_000 : null
+  const ok = ngn >= opts.minNgn && ngn <= opts.maxNgn && !!usdc && usdc > 0
+  const go = async () => {
+    setBusy(true)
+    try {
+      const r = await onramp.create(address, ngn)
+      toast.info('Bank details ready', `Transfer ${naira(r.order.amountNgn)} to ${r.order.payTo.bank} before it expires.`)
+      onOrder()
+    } catch (e) {
+      toast.error('Cannot buy', (e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Panel label="Buy USDC" aside={<ShoppingCart className="size-3.5 text-dim" />}>
+      <div className="space-y-3 p-5">
+        <Field label="You pay" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} suffix="NGN" />
+        <div className="flex flex-wrap gap-2">
+          {[5_000, 20_000, 50_000, 100_000].filter((x) => x <= opts.maxNgn).map((x) => (
+            <button key={x} onClick={() => setAmount(String(x))} className="rounded-full border border-line px-3 py-1 text-xs hover:border-line-strong">
+              {naira(x)}
+            </button>
+          ))}
+        </div>
+        {usdc !== null && (
+          <p className="text-sm">
+            You get about <span className="font-semibold">{Math.max(0, usdc - (fee ?? 0)).toFixed(2)} USDC</span>
+            <span className="text-dim">
+              {' '}
+              at {naira(opts.rate!)} per dollar, after Klyro's {opts.feeBps / 100}% fee. The bank may add a small transfer fee.
+            </span>
+          </p>
+        )}
+        {ngn > 0 && ngn < opts.minNgn && <p className="text-xs text-bad">The smallest purchase is {naira(opts.minNgn)}.</p>}
+        <Button variant="primary" className="w-full" disabled={!ok || busy} onClick={go}>
+          {busy ? 'Getting bank details…' : 'Get bank details'}
+        </Button>
+      </div>
+    </Panel>
+  )
+}
+
+function PayIn({ order }: { order: OnrampOrder }) {
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [])
+  const left = Math.max(0, Math.floor((Date.parse(order.expiresAt) - now) / 1000))
+  return (
+    <Panel label="Transfer naira to this account" aside={<Landmark className="size-3.5 text-dim" />}>
+      <div className="space-y-4 p-5">
+        <div className="rounded-2xl bg-raise p-5">
+          <p className="micro">Amount, exactly</p>
+          <p className="font-display text-4xl font-semibold tabular-nums">{naira(order.amountNgn)}</p>
+          <dl className="mt-4 space-y-2 text-sm">
+            <div className="flex justify-between gap-3">
+              <dt className="text-dim">Bank</dt>
+              <dd className="font-medium">{order.payTo.bank}</dd>
+            </div>
+            <div className="flex justify-between gap-3">
+              <dt className="text-dim">Account number</dt>
+              <dd>
+                <CopyText value={order.payTo.accountNumber} className="font-mono font-medium" />
+              </dd>
+            </div>
+            <div className="flex justify-between gap-3">
+              <dt className="text-dim">Account name</dt>
+              <dd className="font-medium">{order.payTo.accountName}</dd>
+            </div>
+          </dl>
+        </div>
+        <p className="flex items-center gap-2 text-sm">
+          <Dot tone="warn" /> Waiting for your transfer · {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')} left
+        </p>
+        <p className="text-xs text-dim">
+          Send exactly this amount from your bank app. When it arrives, {order.deliverUsdc} USDC goes to your Klyro account; this page updates by itself. If the purchase can't complete, Linq refunds your naira.
+        </p>
+      </div>
+    </Panel>
+  )
+}

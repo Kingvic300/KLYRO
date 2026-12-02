@@ -3,7 +3,7 @@ import { motion } from 'motion/react'
 import { Activity, AppWindow, ArrowUpCircle, Cpu, Fingerprint, KeyRound, ListChecks, Lock, LockOpen, Plus, ShieldAlert, ShieldCheck, SlidersHorizontal, Trash2, Users } from 'lucide-react'
 import { reviewStellar } from '../../components/StellarReview'
 import { SignInPrompt, StellarGate, usePrivate, useStellarConfig, useStellarState } from '../../components/StellarGate'
-import { Button, CopyText, Dot, Empty, Field, PageHead, Panel, Toggle, ago, cx } from '../../components/ui'
+import { Button, CopyText, Dot, Empty, Field, PageHead, Panel, Toggle, ago, cx, SkeletonLines } from '../../components/ui'
 import { toast } from '../../components/Toast'
 import { createPasskey, explainPasskeyError } from '../../lib/passkey'
 import { useStore } from '../../lib/store'
@@ -404,7 +404,7 @@ export function Timeline() {
             ))}
           </div>
           {!tl.data ? (
-            <p className="text-sm text-dim">Loading…</p>
+            <SkeletonLines lines={5} />
           ) : tl.data.items.length === 0 ? (
             <Empty icon={<Activity className="size-5" />} title="Nothing yet" />
           ) : (

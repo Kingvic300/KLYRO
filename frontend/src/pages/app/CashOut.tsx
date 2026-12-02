@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
-import { BadgeCheck, Banknote, Loader2 } from 'lucide-react'
+import { BadgeCheck, Banknote } from 'lucide-react'
 import { reviewStellar } from '../../components/StellarReview'
 import { StellarGate, useStellarState } from '../../components/StellarGate'
-import { Button, Dot, Field, PageHead, Panel } from '../../components/ui'
+import { Button, Dot, Field, PageHead, Panel, Skeleton, SkeletonPanel } from '../../components/ui'
 import { toast } from '../../components/Toast'
 import { cashout, type CashoutOrder } from '../../lib/stellar'
 
@@ -76,7 +76,7 @@ function CashOutFlow() {
     }
   }, [address, bankCode, account])
 
-  if (!address || !opts) return <p className="flex items-center gap-2 text-sm text-dim"><Loader2 className="size-4 animate-spin" /> Loading…</p>
+  if (!address || !opts) return <div className="grid gap-5 lg:grid-cols-[1.2fr_1fr]"><SkeletonPanel rows={4} /><SkeletonPanel rows={3} /></div>
   if (!opts.enabled)
     return (
       <Panel label="Cash out" aside={<Banknote className="size-3.5 text-dim" />}>
@@ -126,7 +126,7 @@ function CashOutFlow() {
             </select>
           </label>
           <Field label="Account number" inputMode="numeric" maxLength={10} value={account} onChange={(e) => setAccount(e.target.value.replace(/\D/g, '').slice(0, 10))} />
-          {checking && <p className="flex items-center gap-2 text-xs text-dim"><Loader2 className="size-3.5 animate-spin" /> Checking the account…</p>}
+          {checking && <Skeleton className="h-5 w-48" />}
           {name && (
             <p className="flex items-center gap-2 text-sm">
               <BadgeCheck className="size-4 text-acid-ink" /> {name}

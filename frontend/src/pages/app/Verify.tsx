@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { motion } from 'motion/react'
 import { BadgeCheck, Clock, Home, IdCard, Loader2, Lock } from 'lucide-react'
 import { SignInPrompt, StellarGate, usePrivate } from '../../components/StellarGate'
-import { Button, Field, PageHead, Panel, cx, rise } from '../../components/ui'
+import { Button, Field, PageHead, Panel, cx, rise, SkeletonPanel } from '../../components/ui'
 import { toast } from '../../components/Toast'
 import { stellar, StellarError, type Kyc } from '../../lib/stellar'
 import { useStore } from '../../lib/store'
@@ -26,7 +26,7 @@ export default function Verify() {
 function Tiers() {
   const k = usePrivate((a) => stellar.kyc(a))
   if (k.needsSignIn) return <Panel label="Verification"><SignInPrompt onSignIn={k.signIn} what="your verification" /></Panel>
-  if (!k.data) return <p className="text-sm text-dim">{k.error || 'Loading…'}</p>
+  if (!k.data) return k.error ? <p className="text-sm text-bad">{k.error}</p> : <SkeletonPanel rows={3} />
   const d = k.data
   return (
     <motion.div initial="hidden" animate="show" className="space-y-5">
