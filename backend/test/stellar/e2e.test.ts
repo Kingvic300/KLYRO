@@ -209,6 +209,29 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     expect(st.json.wasmHash).toBe(cfg.json.latestWasm) // a new account runs the latest version
   })
 
+  it('signs a computer in from the phone: QR request, passkey-approved on the phone, picked up once', async () => {
+    const ua = 'Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0'
+    const req = await app.request('/v1/stellar/handoff', { method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': ua, 'x-test-ip': '10.0.0.9' }, body: '{}' })
+    const h = (await req.json()) as { id: string; expiresIn: number }
+    expect(h.expiresIn).toBe(600)
+    expect((await call('GET', `/v1/stellar/handoff/${h.id}`, undefined, false)).json).toEqual({ status: 'pending' })
+    expect((await call('GET', `/v1/stellar/handoff/${h.id}/info`, undefined, false)).json).toMatchObject({ status: 'pending', device: 'Firefox on Linux' })
+    // Only a signed-in phone can approve, and only with one of the account's own passkeys.
+    expect((await call('POST', `/v1/stellar/accounts/${address}/handoff/${h.id}/approve`, { publicKey: pub }, false)).status).toBe(401)
+    expect((await call('POST', `/v1/stellar/accounts/${address}/handoff/${h.id}/approve`, { publicKey: b64(new VirtualPasskey().publicKey) })).status).toBe(400)
+    const ok = await call('POST', `/v1/stellar/accounts/${address}/handoff/${h.id}/approve`, { publicKey: pub })
+    expect(ok.json).toEqual({ approved: true, device: 'Firefox on Linux' })
+    expect((await call('POST', `/v1/stellar/accounts/${address}/handoff/${h.id}/approve`, { publicKey: pub })).status).toBe(409)
+    // The computer picks the session up once; it works for private routes.
+    const got = await call('GET', `/v1/stellar/handoff/${h.id}`, undefined, false)
+    expect(got.json).toMatchObject({ status: 'approved', address, publicKey: pub, credentialId: pk.credentialId, label: 'Test laptop' })
+    expect((await call('GET', `/v1/stellar/handoff/${h.id}`, undefined, false)).json).toEqual({ status: 'expired' })
+    const tl = await app.request(`/v1/stellar/accounts/${address}/timeline`, { headers: { authorization: `Bearer ${got.json.token}`, 'x-test-ip': '10.0.0.1' } })
+    expect(tl.status).toBe(200)
+    const items = ((await tl.json()) as { items: { title: string }[] }).items
+    expect(items.some((e) => e.title === 'Signed in on Firefox on Linux from your phone')).toBe(true)
+  })
+
   it('signs in on a new device with a synced passkey, finding the account from the passkey alone', async () => {
     const d = await call('POST', '/v1/stellar/auth/discover', {}, false)
     const v = await call('POST', '/v1/stellar/auth/discover/verify', { id: d.json.id, assertion: pk.assert(decodeB64(d.json.challenge)) }, false)

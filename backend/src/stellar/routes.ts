@@ -286,6 +286,61 @@ export function stellarRoutes(ctx: Ctx) {
     throw unauthorized('No Klyro account uses this passkey. Create an account instead.')
   })
 
+  /**
+   * Signing a computer in from a phone (like WhatsApp Web). The computer opens a request and shows
+   * it as a QR code; the phone, signed in with its passkey, approves it; the computer, polling, gets
+   * a session for that account once. The computer holds no key: every payment still needs the
+   * passkey. Requests last 10 minutes and are good for one approval and one pickup.
+   */
+  const HANDOFF_TTL = 600
+  r.post('/handoff', ipLimit('handoff', 20, 3600), async (c) => {
+    const id = randomToken(18)
+    const ua = (c.req.header('user-agent') ?? '').slice(0, 300)
+    await ctx.redis.set(`st:ho:${id}`, JSON.stringify({ status: 'pending', ua, at: Date.now() }), 'EX', HANDOFF_TTL)
+    return c.json({ id, expiresIn: HANDOFF_TTL })
+  })
+
+  r.get('/handoff/:id', ipLimit('handoffpoll', 120, 60), async (c) => {
+    const key = `st:ho:${c.req.param('id')}`
+    const raw = await ctx.redis.get(key)
+    if (!raw) return c.json({ status: 'expired' })
+    const h = JSON.parse(raw) as { status: string; session?: Record<string, unknown> }
+    if (h.status !== 'approved') return c.json({ status: h.status })
+    // Handed over once: the first poll after approval takes the session, later ones see nothing.
+    if (!(await ctx.redis.getdel(key))) return c.json({ status: 'expired' })
+    return c.json({ status: 'approved', ...h.session })
+  })
+
+  /** What the phone shows before approving: which browser is asking. */
+  r.get('/handoff/:id/info', async (c) => {
+    const raw = await ctx.redis.get(`st:ho:${c.req.param('id')}`)
+    if (!raw) return c.json({ status: 'expired' })
+    const h = JSON.parse(raw) as { status: string; ua: string; at: number }
+    return c.json({ status: h.status, device: describeAgent(h.ua), requestedAt: new Date(h.at).toISOString() })
+  })
+
+  r.post('/accounts/:address/handoff/:id/approve', requireStellar, async (c) => {
+    const address = c.get('stellarAddress')
+    const i = await body(c, z.object({ publicKey: pubKeyField }))
+    const key = `st:ho:${c.req.param('id')}`
+    const raw = await ctx.redis.get(key)
+    if (!raw) throw new ApiError(410, 'handoff_expired', 'That sign-in code expired. Show a new one on your computer.')
+    const h = JSON.parse(raw) as { status: string; ua: string; at: number }
+    if (h.status !== 'pending') throw new ApiError(409, 'handoff_used', 'That sign-in code was already used.')
+    // The passkey the computer will use to ask for signatures: one of this account's own devices.
+    const pk = Buffer.from(uncompressed(decodeB64(i.publicKey)))
+    const d = (await ctx.db.query('select credential_id, label from stellar_devices where address = $1 and public_key = $2 and removed_at is null', [address, pk])).rows[0]
+    if (!d) throw bad('That passkey is not on this account.')
+    const token = randomToken(32)
+    await ctx.redis.set(`st:tok:${createHash('sha256').update(token).digest('hex')}`, address, 'EX', TOKEN_TTL)
+    const compressed = Buffer.concat([Buffer.from([pk[64] & 1 ? 3 : 2]), pk.subarray(1, 33)])
+    const session = { token, address, publicKey: compressed.toString('base64'), credentialId: d.credential_id, label: d.label, expiresIn: TOKEN_TTL }
+    const ttl = await ctx.redis.ttl(key)
+    await ctx.redis.set(key, JSON.stringify({ ...h, status: 'approved', session }), 'EX', Math.max(60, ttl))
+    await event(ctx, { address, kind: 'sign_in', title: `Signed in on ${describeAgent(h.ua)} from your phone`, detail: { device: describeAgent(h.ua) }, ipHash: c.get('ipHash') })
+    return c.json({ approved: true, device: describeAgent(h.ua) })
+  })
+
   r.post('/auth/verify', ipLimit('verify', 30, 60), async (c) => {
     const n = net(ctx)
     const i = await body(c, z.object({ id: z.string().max(64), publicKey: pubKeyField, assertion: z.object({ credentialId: z.string().max(1024), authenticatorData: b64Field, clientDataJSON: b64Field, signature: b64Field }) }))
@@ -619,3 +674,10 @@ async function markPaid(ctx: Ctx, n: StellarDeployment, id: string, payer: strin
 }
 
 export { keyB64 }
+
+/** "Firefox on Linux"-style name for a user agent, for the phone's confirmation and the timeline. */
+function describeAgent(ua: string) {
+  const browser = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'a browser'
+  const os = /Windows/.test(ua) ? 'Windows' : /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iOS' : /Mac OS X/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : 'another computer'
+  return `${browser} on ${os}`
+}
