@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { AlertTriangle, ArrowLeft, Check, Fingerprint, KeyRound, Loader2, Usb } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Check, Fingerprint, KeyRound, Loader2, Smartphone, Usb } from 'lucide-react'
 import { BlinkFace } from '../../components/BlinkFace'
 import { Core } from '../../components/Core'
 import { Logo } from '../../components/Logo'
 import { PinField } from '../../components/PinField'
+import { PhoneHandoff } from '../../components/PhoneHandoff'
 import { toast } from '../../components/Toast'
 import { Button, Field, ThemeToggle, cx, ease } from '../../components/ui'
 import { fromB64, fromB64url, short, toB64 } from '../../lib/bytes'
@@ -27,7 +28,7 @@ import { getState, log, markUnlocked, setState, type Account } from '../../lib/s
 import { StellarError, signInWithAnyPasskey } from '../../lib/stellar'
 
 type Step = { label: string; state: 'wait' | 'run' | 'ok' }
-type Method = 'passkey' | 'pin'
+type Method = 'passkey' | 'pin' | 'phone'
 
 const promises = [
   { title: 'Nothing to write down', body: 'Your key lives in your device or browser, never in a phrase you have to store.' },
@@ -51,7 +52,7 @@ export default function Onboard() {
   useEffect(() => {
     capabilities().then((c) => {
       setCaps(c)
-      if (!c.webauthn || !c.platform) setMethod('pin')
+      if (!c.webauthn || !c.platform) setMethod('phone')
     })
   }, [])
 
@@ -204,6 +205,8 @@ export default function Onboard() {
     }
   }
 
+  // No Face ID, fingerprint or Windows Hello here (Firefox on Linux, many desktops): offer the phone.
+  const noBuiltIn = !!caps && (!caps.webauthn || !caps.platform)
   const passkeyNote = !caps
     ? 'Checking this device…'
     : !caps.webauthn
@@ -267,12 +270,13 @@ export default function Onboard() {
                     create()
                   }}
                 >
-                  <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Signing method">
+                  <div className={cx('grid gap-2', noBuiltIn ? 'grid-cols-3' : 'grid-cols-2')} role="radiogroup" aria-label="Signing method">
                     {(
                       [
+                        ...(noBuiltIn ? [{ id: 'phone', icon: Smartphone, title: 'Phone', sub: 'Face ID, fingerprint' }] : []),
                         { id: 'passkey', icon: caps && !caps.platform ? Usb : Fingerprint, title: 'Passkey', sub: caps && !caps.platform ? 'Security key' : 'Biometrics' },
                         { id: 'pin', icon: KeyRound, title: 'Browser key', sub: 'PIN, no Bluetooth' },
-                      ] as const
+                      ] as { id: Method; icon: typeof Fingerprint; title: string; sub: string }[]
                     ).map((m) => (
                       <button
                         key={m.id}
@@ -294,10 +298,14 @@ export default function Onboard() {
                     ))}
                   </div>
 
+                  {method === 'phone' ? (
+                    <PhoneHandoff intro="This device has no built-in passkey. Make your wallet on your phone instead: Face ID or your fingerprint protects it, and the passkey never leaves your phone." />
+                  ) : (
+                  <>
                   <p className="text-sm leading-relaxed text-dim">
                     {method === 'passkey'
                       ? passkeyNote
-                      : `A P-256 key made in this browser and encrypted with your PIN (Argon2id, 64 MiB). Works in any browser without Bluetooth. Spending is capped at ${BROWSER_CAP.perTx} USDC per transfer and ${BROWSER_CAP.daily} USDC a day until you add a hardware passkey.`}
+                      : `Can't open a Stellar account, which needs a passkey. A P-256 key made in this browser and encrypted with your PIN (Argon2id, 64 MiB). Works in any browser without Bluetooth. Spending is capped at ${BROWSER_CAP.perTx} USDC per transfer and ${BROWSER_CAP.daily} USDC a day until you add a hardware passkey.`}
                   </p>
 
                   <Field label="Wallet name" placeholder="Ada’s wallet" value={label} maxLength={32} onChange={(e) => setLabel(e.target.value)} />
@@ -317,6 +325,8 @@ export default function Onboard() {
                     <Button type="button" disabled={busy} onClick={signInPasskey} className="h-13 w-full text-base">
                       <BlinkFace /> I already have a Klyro passkey
                     </Button>
+                  )}
+                  </>
                   )}
                 </motion.form>
               )}
