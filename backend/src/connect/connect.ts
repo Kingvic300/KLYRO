@@ -41,6 +41,18 @@ export const messageChallenge = (appId: string, message: string) => sha256(`KLYR
 
 type AEnv = Env & { Variables: Env['Variables'] & { stellarAddress: string; devApp: { id: string; owner: string; webhook_url: string | null; webhook_secret: string } } }
 
+/** A G settlement address must hold a USDC trustline, or USDC can't reach it. A Klyro wallet (C) always can. */
+async function checkSettlement(ctx: Ctx, address: string) {
+  if (address.startsWith('C')) return
+  const n = stellarNet(ctx)
+  if (!n) return
+  const horizon = n.name === 'mainnet' ? 'https://horizon.stellar.org' : 'https://horizon-testnet.stellar.org'
+  const r = await ctx.fetch(`${horizon}/accounts/${address}`, { signal: AbortSignal.timeout(15_000) }).catch(() => null)
+  if (!r?.ok) throw bad('That Stellar account does not exist yet. Fund it and add a USDC trustline first.')
+  const j = (await r.json()) as { balances?: { asset_code?: string; asset_issuer?: string }[] }
+  if (!j.balances?.some((b) => b.asset_code === 'USDC' && b.asset_issuer === n.usdcIssuer)) throw bad('That account has no USDC trustline, so USDC payouts would fail. Add one first.')
+}
+
 /** Dashboard routes, mounted inside /v1/stellar behind the passkey sign-in. */
 export function devAppRoutes(ctx: Ctx, requireStellar: MiddlewareHandler) {
   const r = new Hono<AEnv>()
@@ -49,7 +61,7 @@ export function devAppRoutes(ctx: Ctx, requireStellar: MiddlewareHandler) {
     if (!rows[0]) throw notFound('No such app.')
     return rows[0]
   }
-  const view = (a: Record<string, any>) => ({ id: a.id, name: a.name, origins: a.origins, keyPrefix: a.key_prefix, webhookUrl: a.webhook_url, createdAt: a.created_at })
+  const view = (a: Record<string, any>) => ({ id: a.id, name: a.name, origins: a.origins, keyPrefix: a.key_prefix, webhookUrl: a.webhook_url, settlementAddress: a.settlement_address ?? a.owner, createdAt: a.created_at })
 
   r.get('/accounts/:address/apps', requireStellar, async (c) => {
     const { rows } = await ctx.db.query('select * from dev_apps where owner = $1 and revoked_at is null order by created_at', [c.get('stellarAddress')])
@@ -58,6 +70,9 @@ export function devAppRoutes(ctx: Ctx, requireStellar: MiddlewareHandler) {
 
   r.post('/accounts/:address/apps', requireStellar, async (c) => {
     const owner = c.get('stellarAddress')
+    // Developer access is by invitation: apply, get approved, enter the invite code.
+    const { isDeveloper } = await import('./access')
+    if (!(await isDeveloper(ctx, owner))) throw new ApiError(403, 'developer_access_required', 'Developer access is by invitation. Apply at /developers/apply, then enter your invite code in the developer console.')
     await rateLimit(ctx.redis, `apps:${owner}`, 10, 86_400)
     const i = await body(c, z.object({ name: z.string().trim().min(2).max(60), origins: z.array(origin).max(10).default([]), webhookUrl: z.string().url().max(500).optional() }))
     if (i.webhookUrl && !safeWebhookUrl(ctx, i.webhookUrl)) throw bad('Webhook URLs must be https and not point at a private address.')
@@ -70,8 +85,10 @@ export function devAppRoutes(ctx: Ctx, requireStellar: MiddlewareHandler) {
 
   r.put('/accounts/:address/apps/:id', requireStellar, async (c) => {
     const a = await own(c.req.param('id'), c.get('stellarAddress'))
-    const i = await body(c, z.object({ name: z.string().trim().min(2).max(60).optional(), origins: z.array(origin).max(10).optional(), webhookUrl: z.string().url().max(500).nullable().optional() }))
+    const i = await body(c, z.object({ name: z.string().trim().min(2).max(60).optional(), origins: z.array(origin).max(10).optional(), webhookUrl: z.string().url().max(500).nullable().optional(), settlementAddress: stellarAddress.nullable().optional() }))
     if (i.webhookUrl && !safeWebhookUrl(ctx, i.webhookUrl)) throw bad('Webhook URLs must be https and not point at a private address.')
+    if (i.settlementAddress) await checkSettlement(ctx, i.settlementAddress)
+    if (i.settlementAddress !== undefined) await ctx.db.query('update dev_apps set settlement_address = $2 where id = $1', [a.id, i.settlementAddress])
     await ctx.db.query('update dev_apps set name = coalesce($2, name), origins = coalesce($3, origins), webhook_url = case when $5 then $4 else webhook_url end where id = $1', [
       a.id,
       i.name ?? null,
@@ -159,6 +176,174 @@ export function connectRoutes(ctx: Ctx) {
     if (!p) throw notFound('No such payment request for this app.')
     await meter(ctx, app.id, 'read')
     return c.json({ id: p.id, to: p.to_address, asset: p.asset, amount: p.amount, memo: p.memo, status: p.status, paidTx: p.paid_tx, paidBy: p.paid_by, paidAt: p.paid_at })
+  })
+
+  /* ---------------------------------------------------------- naira collections (Linq) */
+  // An app's users pay naira by bank transfer; Linq converts it; Klyro forwards the USDC (less its
+  // fee) to the app's settlement address and sends a signed webhook. Same pipeline as Klyro's own Buy.
+  const nairaOn = async () => {
+    const { onrampOff } = await import('../stellar/onramp')
+    const why = onrampOff(ctx)
+    if (why) throw new ApiError(503, 'naira_off', why.replace('Buying with naira', 'Naira collections'))
+  }
+  const linqRefFor = (appId: string, customerRef: string) => `kla_${createHash('sha256').update(`${appId}:${customerRef}`).digest('hex').slice(0, 24)}`
+  const customerRefField = z.string().trim().min(1).max(64).regex(/^[\w.:@-]+$/, 'letters, digits and . _ : @ - only')
+
+  r.get('/naira/rate', apiKey, async (c) => {
+    await nairaOn()
+    const { onrampRate } = await import('../stellar/onramp')
+    return c.json({ rate: await onrampRate(ctx), currency: 'NGN', per: 'USDC', feeBps: ctx.cfg.STELLAR_ONRAMP_FEE_BPS, minNgn: ctx.cfg.LINQ_ONRAMP_MIN_NGN, maxNgn: ctx.cfg.LINQ_MAX_NGN })
+  })
+
+  /** Registers one of the app's users and checks their NIN with Linq (once). The NIN is never stored. */
+  r.post('/naira/customers', apiKey, async (c) => {
+    const app = c.get('devApp')
+    await nairaOn()
+    await rateLimit(ctx.redis, `cnk:${app.id}`, 60, 3600)
+    const i = await body(
+      c,
+      z.object({
+        customerRef: customerRefField,
+        firstName: z.string().trim().min(1).max(60),
+        lastName: z.string().trim().min(1).max(60),
+        email: z.string().trim().email().max(120),
+        phone: z.string().trim().regex(/^(\+?234|0)[789][01]\d{8}$/, 'a Nigerian phone number, e.g. 08012345678'),
+        nin: z.string().regex(/^\d{11}$/, '11 digits'),
+      }),
+    )
+    const ref = linqRefFor(app.id, i.customerRef)
+    await ctx.db.query(
+      `insert into connect_naira_customers (app_id, customer_ref, linq_ref, first_name, last_name, email, phone) values ($1,$2,$3,$4,$5,$6,$7)
+       on conflict (app_id, customer_ref) do update set first_name = $4, last_name = $5, email = $6, phone = $7, updated_at = now()`,
+      [app.id, i.customerRef, ref, i.firstName, i.lastName, i.email, i.phone],
+    )
+    const { verifyCustomer } = await import('../stellar/onramp')
+    await verifyCustomer(ctx, ref, i, i.nin)
+    await ctx.db.query('update connect_naira_customers set verified_at = coalesce(verified_at, now()), updated_at = now() where app_id = $1 and customer_ref = $2', [app.id, i.customerRef])
+    await meter(ctx, app.id, 'naira_customer')
+    return c.json({ customerRef: i.customerRef, verified: true })
+  })
+
+  r.get('/naira/customers/:ref', apiKey, async (c) => {
+    const app = c.get('devApp')
+    const { rows } = await ctx.db.query('select verified_at from connect_naira_customers where app_id = $1 and customer_ref = $2', [app.id, c.req.param('ref')])
+    if (!rows[0]) throw notFound('No such customer for this app.')
+    return c.json({ customerRef: c.req.param('ref'), verified: !!rows[0].verified_at })
+  })
+
+  /** Opens a naira payment for a verified customer: show payTo to them; credit them on naira.order.delivered. */
+  r.post('/naira/orders', apiKey, async (c) => {
+    const app = c.get('devApp')
+    await nairaOn()
+    const i = await body(
+      c,
+      z.object({
+        customerRef: customerRefField,
+        amountNgn: z.number().min(ctx.cfg.LINQ_ONRAMP_MIN_NGN).max(ctx.cfg.LINQ_MAX_NGN),
+        idempotencyKey: z.string().trim().min(8).max(100),
+        metadata: z.record(z.string(), z.unknown()).optional(),
+      }),
+    )
+    const { appOrder, openOrder } = await import('../stellar/onramp')
+    // The same key returns the same order, never a second one.
+    const prior = (await ctx.db.query('select * from onramp_orders where app_id = $1 and idempotency_key = $2', [app.id, i.idempotencyKey])).rows[0]
+    if (prior) return c.json({ order: appOrder(prior), replayed: true })
+    if (i.metadata && JSON.stringify(i.metadata).length > 2000) throw bad('metadata is limited to 2,000 characters.')
+    await rateLimit(ctx.redis, `cno:${app.id}`, 120, 3600)
+    const cust = (await ctx.db.query('select linq_ref, verified_at from connect_naira_customers where app_id = $1 and customer_ref = $2', [app.id, i.customerRef])).rows[0]
+    if (!cust?.verified_at) throw new ApiError(400, 'customer_not_verified', 'Register and verify this customer first (POST /v1/connect/naira/customers).')
+    const settle = (await ctx.db.query('select coalesce(settlement_address, owner) as s from dev_apps where id = $1', [app.id])).rows[0].s as string
+    const row = await openOrder(ctx, { linqRef: cust.linq_ref, amountNgn: i.amountNgn, deliverTo: settle, appId: app.id, appCustomerRef: i.customerRef, metadata: i.metadata, idempotencyKey: i.idempotencyKey })
+    await meter(ctx, app.id, 'naira_order', Number(row.amount_usdc))
+    return c.json({ order: appOrder(row), replayed: false }, 201)
+  })
+
+  r.get('/naira/orders/:id', apiKey, async (c) => {
+    const app = c.get('devApp')
+    const { rows } = await ctx.db.query('select * from onramp_orders where id = $1 and app_id = $2', [c.req.param('id'), app.id])
+    if (!rows[0]) throw notFound('No such order for this app.')
+    const { appOrder, onrampOff, refresh } = await import('../stellar/onramp')
+    const o = onrampOff(ctx) ? rows[0] : await refresh(ctx, rows[0]).catch(() => rows[0])
+    await meter(ctx, app.id, 'read')
+    return c.json({ order: appOrder(o) })
+  })
+
+  r.get('/naira/orders', apiKey, async (c) => {
+    const app = c.get('devApp')
+    const q = query(c, z.object({ customerRef: z.string().max(64).optional() }))
+    const { rows } = await ctx.db.query('select * from onramp_orders where app_id = $1 and ($2::text is null or app_customer_ref = $2) order by created_at desc limit 50', [app.id, q.customerRef ?? null])
+    const { appOrder } = await import('../stellar/onramp')
+    return c.json({ items: rows.map(appOrder) })
+  })
+
+  /* ---------------------------------------------------------- naira payouts (Linq) */
+  // The app pays naira into a bank account: Klyro checks the account and opens the Linq order; the
+  // app sends the USDC from its own Stellar wallet to the order's deposit address within 10 minutes.
+  // Klyro never holds the app's funds. A failed payout's USDC comes back to the app's settlement address.
+  const payoutsOn = async () => {
+    const { cashoutOff } = await import('../stellar/cashout')
+    const why = cashoutOff(ctx)
+    if (why) throw new ApiError(503, 'naira_off', why.replace('Cash-out to a bank', 'Naira payouts'))
+  }
+  const bankFields = { bankCode: z.string().regex(/^\d{3,6}$/), accountNumber: z.string().regex(/^\d{10}$/, '10 digits') }
+
+  r.get('/naira/banks', apiKey, async (c) => {
+    await payoutsOn()
+    const { nairaBanks } = await import('../stellar/cashout')
+    return c.json({ items: await nairaBanks(ctx) })
+  })
+
+  r.post('/naira/verify-bank', apiKey, async (c) => {
+    const app = c.get('devApp')
+    await payoutsOn()
+    await rateLimit(ctx.redis, `cvb:${app.id}`, 120, 3600)
+    const i = await body(c, z.object(bankFields))
+    const { verifyBank } = await import('../stellar/cashout')
+    await meter(ctx, app.id, 'read')
+    return c.json({ accountName: await verifyBank(ctx, i.bankCode, i.accountNumber) })
+  })
+
+  r.post('/naira/payouts', apiKey, async (c) => {
+    const app = c.get('devApp')
+    await payoutsOn()
+    const i = await body(
+      c,
+      z.object({
+        ...bankFields,
+        amountNgn: z.number().min(100).max(ctx.cfg.LINQ_MAX_NGN),
+        idempotencyKey: z.string().trim().min(8).max(100),
+        customerRef: customerRefField.optional(),
+        metadata: z.record(z.string(), z.unknown()).optional(),
+      }),
+    )
+    const { appPayout, openPayout } = await import('../stellar/cashout')
+    const deposit = (o: Record<string, any>) => ({ address: o.pay_to, asset: 'USDC', amount: o.amount_usdc, expiresAt: o.deadline })
+    const prior = (await ctx.db.query('select * from cashout_orders where app_id = $1 and idempotency_key = $2', [app.id, i.idempotencyKey])).rows[0]
+    if (prior) return c.json({ payout: appPayout(prior), deposit: deposit(prior), replayed: true })
+    if (i.metadata && JSON.stringify(i.metadata).length > 2000) throw bad('metadata is limited to 2,000 characters.')
+    await rateLimit(ctx.redis, `cpo:${app.id}`, 120, 3600)
+    const refundTo = (await ctx.db.query('select coalesce(settlement_address, owner) as s from dev_apps where id = $1', [app.id])).rows[0].s as string
+    const row = await openPayout(ctx, { bankCode: i.bankCode, accountNumber: i.accountNumber, amountNgn: i.amountNgn, owner: refundTo, appId: app.id, appCustomerRef: i.customerRef, metadata: i.metadata, idempotencyKey: i.idempotencyKey })
+    await meter(ctx, app.id, 'naira_payout', Number(row.amount_usdc))
+    return c.json({ payout: appPayout(row), deposit: deposit(row), replayed: false }, 201)
+  })
+
+  r.get('/naira/payouts/:id', apiKey, async (c) => {
+    const app = c.get('devApp')
+    const { rows } = await ctx.db.query('select * from cashout_orders where id = $1 and app_id = $2', [c.req.param('id'), app.id])
+    if (!rows[0]) throw notFound('No such payout for this app.')
+    const { appPayout, cashoutOff, refresh } = await import('../stellar/cashout')
+    const o = cashoutOff(ctx) ? rows[0] : await refresh(ctx, rows[0]).catch(() => rows[0])
+    await meter(ctx, app.id, 'read')
+    return c.json({ payout: appPayout(o) })
+  })
+
+  r.get('/naira/payouts', apiKey, async (c) => {
+    const app = c.get('devApp')
+    const q = query(c, z.object({ customerRef: z.string().max(64).optional() }))
+    const { rows } = await ctx.db.query('select * from cashout_orders where app_id = $1 and ($2::text is null or app_customer_ref = $2) order by created_at desc limit 50', [app.id, q.customerRef ?? null])
+    const { appPayout } = await import('../stellar/cashout')
+    return c.json({ items: rows.map(appPayout) })
   })
 
   /** Checks a message an account signed for this app in the popup. */

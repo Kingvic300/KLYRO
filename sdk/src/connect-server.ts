@@ -1,6 +1,6 @@
 /**
- * Klyro Connect for your server (Node 18+, Deno, edge runtimes): payment requests, payment status, message checks
- * and webhook verification. Keep the API key on the server.
+ * Klyro Connect for your server (Node 18+, Deno, edge runtimes): payment requests, naira collections,
+ * payment status, message checks and webhook verification. Keep the API key on the server.
  */
 import { hmac } from '@noble/hashes/hmac.js'
 import { sha256 } from '@noble/hashes/sha2.js'
@@ -13,6 +13,26 @@ export interface PaymentRequest {
   status: 'open' | 'pending' | 'paid' | 'failed' | 'expired' | 'refunded'
   paidTx?: string | null
   paidBy?: string | null
+}
+
+/** A naira payment one of your users makes by bank transfer; you receive USDC at your settlement address. */
+export interface NairaOrder {
+  id: string
+  customerRef: string | null
+  /** Show this to your user: the bank account to transfer `amountNgn` to, before `expiresAt`. */
+  payTo: { bank: string; accountNumber: string; accountName: string }
+  amountNgn: string
+  amountUsdc: string
+  feeUsdc: string
+  /** What reaches your settlement address. */
+  deliverUsdc: string
+  rate: string
+  expiresAt: string
+  status: 'awaiting_payment' | 'processing' | 'received' | 'delivered' | 'failed' | 'expired' | 'refunding' | 'refunded'
+  deliveredTx: string | null
+  settleTo: string
+  metadata: Record<string, unknown> | null
+  createdAt: string
 }
 
 export class KlyroServer {
@@ -35,6 +55,33 @@ export class KlyroServer {
   getPaymentRequest(id: string) {
     return this.req<PaymentRequest & { to: string; asset: string; amount: string | null }>('GET', `/v1/connect/payment-requests/${encodeURIComponent(id)}`)
   }
+  /* ------------------------------------------------ naira collections */
+
+  /** Naira per USDC right now, Klyro's fee and the order limits. */
+  nairaRate() {
+    return this.req<{ rate: number; currency: 'NGN'; per: 'USDC'; feeBps: number; minNgn: number; maxNgn: number }>('GET', '/v1/connect/naira/rate')
+  }
+  /** Registers one of your users and checks their NIN, once. `customerRef` is your own ID for them. */
+  verifyNairaCustomer(c: { customerRef: string; firstName: string; lastName: string; email: string; phone: string; nin: string }) {
+    return this.req<{ customerRef: string; verified: boolean }>('POST', '/v1/connect/naira/customers', c)
+  }
+  getNairaCustomer(customerRef: string) {
+    return this.req<{ customerRef: string; verified: boolean }>('GET', `/v1/connect/naira/customers/${encodeURIComponent(customerRef)}`)
+  }
+  /**
+   * Opens a naira payment for a verified user. Show them `order.payTo` and `order.amountNgn`; credit
+   * them when the `naira.order.delivered` webhook arrives. Reusing `idempotencyKey` returns the same order.
+   */
+  createNairaOrder(o: { customerRef: string; amountNgn: number; idempotencyKey: string; metadata?: Record<string, unknown> }) {
+    return this.req<{ order: NairaOrder; replayed: boolean }>('POST', '/v1/connect/naira/orders', o)
+  }
+  async getNairaOrder(id: string) {
+    return (await this.req<{ order: NairaOrder }>('GET', `/v1/connect/naira/orders/${encodeURIComponent(id)}`)).order
+  }
+  async listNairaOrders(customerRef?: string) {
+    return (await this.req<{ items: NairaOrder[] }>('GET', `/v1/connect/naira/orders${customerRef ? `?customerRef=${encodeURIComponent(customerRef)}` : ''}`)).items
+  }
+
   /** True when `signed` came from a passkey on that Klyro account, for your app and this exact message. */
   async verifyMessage(signed: SignedMessage) {
     return (await this.req<{ valid: boolean; reason?: string }>('POST', '/v1/connect/verify-message', signed)).valid

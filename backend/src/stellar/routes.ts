@@ -31,6 +31,7 @@ import { bridgeFee, bridgeRoutes } from './bridge'
 import { cashoutFee, cashoutRoutes } from './cashout'
 import { onrampRoutes } from './onramp'
 import { depositRoutes } from './deposits'
+import { developerRoutes } from '../connect/access'
 import { lastUpkeep } from './upkeep'
 import { merchantRoutes, verifiedMerchants } from './merchants'
 import { devAppRoutes, meter } from '../connect/connect'
@@ -749,6 +750,7 @@ export function stellarRoutes(ctx: Ctx) {
   r.route('/', bridgeRoutes(ctx, requireStellar as MiddlewareHandler, (address, title, detail) => event(ctx, { address, kind: 'bridge', title, detail })))
   r.route('/', cashoutRoutes(ctx, requireStellar as MiddlewareHandler, (address, title, detail) => event(ctx, { address, kind: 'cashout', title, detail })))
   r.route('/', depositRoutes(ctx, requireStellar as MiddlewareHandler))
+  r.route('/', developerRoutes(ctx, requireStellar as MiddlewareHandler))
   r.route('/', onrampRoutes(ctx, requireStellar as MiddlewareHandler, (address, title, detail) => event(ctx, { address, kind: 'onramp', title, detail })))
   r.route('/', merchantRoutes(ctx, requireStellar as MiddlewareHandler))
   r.route('/', devAppRoutes(ctx, requireStellar as MiddlewareHandler))

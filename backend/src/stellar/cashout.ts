@@ -122,12 +122,34 @@ function next(o: { status: Status; deposit_tx: string | null }, linqStatus: stri
   if (s === 'disbursed' || s === 'settled in treasury') return 'success'
   if (s.startsWith('processing')) return 'processing'
   if (s.startsWith('timeout')) return funded ? 'refund_due' : 'expired'
-  if (s === 'failed') return funded ? 'refund_due' : 'failed'
+  // A failure may come after a deposit Klyro never saw (between two checks, or an app paying directly):
+  // watch for Linq's refund. The worker gives up after a day if none arrives.
+  if (s === 'failed') return 'refund_due'
   return null
 }
 
 /** Reads Linq's view of an order and moves it on; pays back a refunded cash-out. Returns the row. */
 export async function refresh(ctx: Ctx, o: Record<string, any>): Promise<Record<string, any>> {
+  const before = o.status
+  const after = await advance(ctx, o)
+  if (after.app_id && after.status !== before) await notifyApp(ctx, after).catch((e) => ctx.log.warn({ order: after.id, err: (e as Error).message }, 'app webhook enqueue failed'))
+  return after
+}
+
+/** Tells a Connect app its payout changed (signed webhook, retried by the webhook worker). */
+async function notifyApp(ctx: Ctx, o: Record<string, any>) {
+  const { rows } = await ctx.db.query('select webhook_url, webhook_secret from dev_apps where id = $1 and revoked_at is null', [o.app_id])
+  if (!rows[0]?.webhook_url) return
+  const { enqueueWebhook } = await import('./webhooks')
+  await enqueueWebhook(ctx, rows[0].webhook_url, rows[0].webhook_secret, `naira.payout.${o.status}`, appPayout(o))
+}
+
+/** A payout as a Connect app sees it. */
+export function appPayout(o: Record<string, any>) {
+  return { ...publicOrder(o), customerRef: o.app_customer_ref ?? null, refundTo: o.address, metadata: o.metadata ?? null }
+}
+
+async function advance(ctx: Ctx, o: Record<string, any>): Promise<Record<string, any>> {
   if (FINAL.has(o.status)) return o
   if (o.status === 'awaiting_deposit' && o.linq_order_id && new Date(o.deadline).getTime() + 5 * 60_000 < Date.now()) {
     // Well past Linq's window: ask once more, then let it lapse.
@@ -199,6 +221,9 @@ export async function cashoutTick(ctx: Ctx) {
     `select * from cashout_orders where status in ('deposited', 'processing', 'refund_due') or (status = 'refunding' and refund_tx is null) or (status = 'awaiting_deposit' and deadline < now()) order by updated_at limit 20`,
   )
   for (const o of rows) await refresh(ctx, o).catch((e) => ctx.log.warn({ order: o.id, err: (e as Error).message }, 'cash-out refresh failed'))
+  // No refund a day after a failure: nothing was deposited (or a person must look). Stop watching.
+  const stale = await ctx.db.query(`update cashout_orders set status = 'failed', error = coalesce(error, 'no refund arrived within a day'), updated_at = now() where status = 'refund_due' and updated_at < now() - interval '1 day' returning *`)
+  for (const o of stale.rows) if (o.app_id) await notifyApp(ctx, o).catch(() => {})
 }
 
 /**
@@ -232,6 +257,60 @@ export async function linqWebhook(ctx: Ctx, raw: string, signature: string | und
   if (await onrampWebhook(ctx, ev.orderId)) return { ok: true, matched: true }
   ctx.log.warn({ orderId: ev.orderId, event: ev.event }, 'Linq webhook for an unknown order')
   return { ok: true, matched: false }
+}
+
+/** Supported banks (from Linq), cached for a day. */
+export const nairaBanks = (ctx: Ctx) => banks(ctx)
+
+/** The name the bank holds for an account, or a 'bank_not_found' error. */
+export async function verifyBank(ctx: Ctx, bankCode: string, accountNumber: string) {
+  const v = await linq<{ accountName?: string }>(ctx, '/b2b/verifybank', { method: 'POST', body: { bankCode, accountNumber } })
+  if (!v.accountName) throw bad('The bank did not recognise that account.', 'bank_not_found')
+  return v.accountName
+}
+
+/**
+ * Opens a naira payout through Linq: checks the account name with the bank, then returns Linq's
+ * order with a fresh deposit address for the USDC (10 minutes). Payout follows what actually arrives.
+ * A failed payout's USDC comes back to the paymaster, and Klyro sends it on to `owner`.
+ */
+export async function openPayout(ctx: Ctx, p: { bankCode: string; accountNumber: string; amountNgn: number; owner: string; appId?: string; appCustomerRef?: string; metadata?: unknown; idempotencyKey?: string }) {
+  const n = stellarNet(ctx)!
+  const amountNgn = Math.round(p.amountNgn * 100) / 100
+  const bank = (await banks(ctx)).find((b) => b.code === p.bankCode)
+  if (!bank) throw bad('Klyro cannot pay out to that bank.')
+  // The name on the account comes from the bank, never from the caller.
+  const accountName = await verifyBank(ctx, p.bankCode, p.accountNumber)
+  const id = `cso_${randomToken(8)}`
+  const o = await linq<{ id?: string; walletAddress?: string; coinType?: string; chain?: string; amountStableCoin?: number; amountNGN?: number; rate?: number }>(ctx, '/b2b/offramp', {
+    method: 'POST',
+    body: {
+      amountNGN: amountNgn,
+      chain: 'stellar',
+      coin: 'usdc',
+      // Payout follows what actually arrives, so a short deposit can never be paid in full.
+      manualDeposit: true,
+      bankAccount: p.accountNumber,
+      bankCode: p.bankCode,
+      bankName: bank.name,
+      accountName,
+      currency: 'NGN',
+      refundAddress: n.paymaster.publicKey(),
+      customerRef: p.appId ? `${p.appId}:${p.appCustomerRef ?? ''}`.slice(0, 120) : p.owner,
+      idempotencyKey: id,
+    },
+  })
+  // Check everything before showing an address: funds sent to the wrong place are lost.
+  if (o.chain !== 'stellar' || o.coinType !== `USDC:${n.usdcIssuer}` || !o.id || !o.walletAddress || !/^G[A-Z2-7]{55}$/.test(o.walletAddress))
+    throw unavailable('The naira payment provider answered with a deposit Klyro cannot pay safely.', 'cashout_unavailable')
+  const usdc = dec(o.amountStableCoin, 7)
+  if (toUnits(usdc) <= 0n) throw unavailable('The naira payment provider gave an unusable amount.', 'cashout_unavailable')
+  const { rows } = await ctx.db.query(
+    `insert into cashout_orders (id, address, network, linq_order_id, amount_ngn, amount_usdc, rate, bank_code, bank_name, account_last4, account_name, pay_to, deadline, app_id, app_customer_ref, metadata, idempotency_key)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, now() + interval '10 minutes', $13, $14, $15, $16) returning *`,
+    [id, p.owner, n.name, o.id, dec(o.amountNGN ?? amountNgn, 2), usdc, dec(o.rate, 2), p.bankCode, bank.name, p.accountNumber.slice(-4), accountName, o.walletAddress, p.appId ?? null, p.appCustomerRef ?? null, p.metadata === undefined ? null : JSON.stringify(p.metadata), p.idempotencyKey ?? null],
+  )
+  return rows[0]
 }
 
 /** Klyro's fee on a cash-out of `amount` USDC, as a decimal string; null when it rounds to nothing. */
@@ -271,50 +350,19 @@ export function cashoutRoutes(ctx: Ctx, requireStellar: MiddlewareHandler, recor
     const n = on()
     await rateLimit(ctx.redis, `cashout:q:${address}`, 10, 3600)
     const i = await body(c, z.object({ ...bankFields, amountNgn: z.number().min(100).max(ctx.cfg.LINQ_MAX_NGN) }))
-    const amountNgn = Math.round(i.amountNgn * 100) / 100
-    const bank = (await banks(ctx)).find((b) => b.code === i.bankCode)
-    if (!bank) throw bad('Klyro cannot pay out to that bank.')
-    // The name on the account comes from the bank, never from the browser.
-    const v = await linq<{ accountName?: string }>(ctx, '/b2b/verifybank', { method: 'POST', body: { bankCode: i.bankCode, accountNumber: i.accountNumber } })
-    if (!v.accountName) throw bad('The bank did not recognise that account.', 'bank_not_found')
-    const id = `cso_${randomToken(8)}`
-    const o = await linq<{ id?: string; walletAddress?: string; coinType?: string; chain?: string; amountStableCoin?: number; amountNGN?: number; rate?: number }>(ctx, '/b2b/offramp', {
-      method: 'POST',
-      body: {
-        amountNGN: amountNgn,
-        chain: 'stellar',
-        coin: 'usdc',
-        // Payout follows what actually arrives, so a short deposit can never be paid in full.
-        manualDeposit: true,
-        bankAccount: i.accountNumber,
-        bankCode: i.bankCode,
-        bankName: bank.name,
-        accountName: v.accountName,
-        currency: 'NGN',
-        refundAddress: n.paymaster.publicKey(),
-        customerRef: address,
-        idempotencyKey: id,
-      },
-    })
-    // Check everything before showing an address: funds sent to the wrong place are lost.
-    if (o.chain !== 'stellar' || o.coinType !== `USDC:${n.usdcIssuer}` || !o.id || !o.walletAddress || !/^G[A-Z2-7]{55}$/.test(o.walletAddress))
-      throw unavailable('The naira payment provider answered with a deposit Klyro cannot pay safely.', 'cashout_unavailable')
-    const usdc = dec(o.amountStableCoin, 7)
-    if (toUnits(usdc) <= 0n) throw unavailable('The naira payment provider gave an unusable amount.', 'cashout_unavailable')
-    const { rows } = await ctx.db.query(
-      `insert into cashout_orders (id, address, network, linq_order_id, amount_ngn, amount_usdc, rate, bank_code, bank_name, account_last4, account_name, pay_to, deadline)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, now() + interval '10 minutes') returning *`,
-      [id, address, n.name, o.id, dec(o.amountNGN ?? amountNgn, 2), usdc, dec(o.rate, 2), i.bankCode, bank.name, i.accountNumber.slice(-4), v.accountName, o.walletAddress],
-    )
+    const row = await openPayout(ctx, { bankCode: i.bankCode, accountNumber: i.accountNumber, amountNgn: i.amountNgn, owner: address })
+    const usdc = row.amount_usdc as string
+    const rows = [row]
+    void n
     const fee = cashoutFee(ctx, usdc)
-    return c.json({ order: publicOrder(rows[0]), klyroFee: fee ? { asset: 'USDC', amount: fee, bps: ctx.cfg.STELLAR_CASHOUT_FEE_BPS } : null, action: { type: 'transfer', asset: 'USDC', to: o.walletAddress, amount: usdc } }, 201)
+    return c.json({ order: publicOrder(rows[0]), klyroFee: fee ? { asset: 'USDC', amount: fee, bps: ctx.cfg.STELLAR_CASHOUT_FEE_BPS } : null, action: { type: 'transfer', asset: 'USDC', to: row.pay_to, amount: usdc } }, 201)
   })
 
   r.post('/accounts/:address/cashout/:id/deposit', requireStellar, async (c) => {
     const address = c.get('stellarAddress')
     on()
     const i = await body(c, z.object({ txHash: z.string().regex(/^[0-9a-f]{64}$/) }))
-    const { rows } = await ctx.db.query('select * from cashout_orders where id = $1 and address = $2', [c.req.param('id'), address])
+    const { rows } = await ctx.db.query('select * from cashout_orders where id = $1 and address = $2 and app_id is null', [c.req.param('id'), address])
     const o = rows[0]
     if (!o) throw notFound()
     if (o.status !== 'awaiting_deposit') return c.json({ order: publicOrder(o) })
@@ -330,12 +378,12 @@ export function cashoutRoutes(ctx: Ctx, requireStellar: MiddlewareHandler, recor
   })
 
   r.get('/accounts/:address/cashout', requireStellar, async (c) => {
-    const { rows } = await ctx.db.query('select * from cashout_orders where address = $1 order by created_at desc limit 50', [c.get('stellarAddress')])
+    const { rows } = await ctx.db.query('select * from cashout_orders where address = $1 and app_id is null order by created_at desc limit 50', [c.get('stellarAddress')])
     return c.json({ items: rows.map(publicOrder) })
   })
 
   r.get('/accounts/:address/cashout/:id', requireStellar, async (c) => {
-    const { rows } = await ctx.db.query('select * from cashout_orders where id = $1 and address = $2', [c.req.param('id'), c.get('stellarAddress')])
+    const { rows } = await ctx.db.query('select * from cashout_orders where id = $1 and address = $2 and app_id is null', [c.req.param('id'), c.get('stellarAddress')])
     if (!rows[0]) throw notFound()
     const o = cashoutOff(ctx) ? rows[0] : await refresh(ctx, rows[0]).catch(() => rows[0])
     return c.json({ order: publicOrder(o) })

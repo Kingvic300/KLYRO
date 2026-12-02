@@ -74,6 +74,13 @@ function next(s: string): Status | null {
 
 /** Reads Linq's view of an order, then delivers the USDC once it has really arrived. */
 export async function refresh(ctx: Ctx, o: Record<string, any>): Promise<Record<string, any>> {
+  const before = o.status
+  const after = await advance(ctx, o)
+  if (after.app_id && after.status !== before) await notifyApp(ctx, after).catch((e) => ctx.log.warn({ order: after.id, err: (e as Error).message }, 'app webhook enqueue failed'))
+  return after
+}
+
+async function advance(ctx: Ctx, o: Record<string, any>): Promise<Record<string, any>> {
   if (FINAL.has(o.status)) return o
   if (['awaiting_payment', 'processing', 'refunding'].includes(o.status) && o.linq_order_id) {
     const s = await linq<{ status?: string }>(ctx, `/b2b/onramp/status?customerRef=${encodeURIComponent(o.customer_ref)}&orderId=${encodeURIComponent(o.linq_order_id)}`)
@@ -163,8 +170,69 @@ export async function onrampWebhook(ctx: Ctx, linqOrderId: string) {
   return true
 }
 
+/**
+ * Provisions a Linq customer and verifies the NIN (once). Provisioning is idempotent and reports
+ * whether Linq already verified this customer, so a lost answer on an earlier try is recovered.
+ */
+export async function verifyCustomer(ctx: Ctx, ref: string, p: { firstName: string; lastName: string; email: string; phone: string }, nin: string) {
+  const provision = () => linq<{ verified?: boolean }>(ctx, '/b2b/customers', { method: 'POST', body: { customerRef: ref, firstName: p.firstName, lastName: p.lastName, email: p.email, phone: p.phone } })
+  if ((await provision()).verified) return
+  const k = await linq<{ verified?: boolean; status?: string }>(ctx, '/b2b/customers/kyc', { method: 'POST', body: { customerRef: ref, nin } }).catch(async (e: ApiError) => {
+    if (!/already been used|already used|already verified/i.test(e.message)) throw e
+    // An earlier attempt may have verified this very customer at Linq while its answer was lost
+    // (Linq's host sleeps; a first call can time out). If so, that NIN is this customer's.
+    if ((await provision()).verified) return { verified: true }
+    throw new ApiError(409, 'nin_in_use', 'This NIN is already verified with Linq, our naira provider, for another account: an earlier Klyro wallet or another app that uses Linq. Sign in with that Klyro wallet, or ask Linq support to release the NIN, then try again.')
+  })
+  if (!k.verified) throw new ApiError(422, 'nin_not_verified', 'Linq could not verify that NIN against the name given. Check both and try again.')
+}
+
+/**
+ * Opens a naira purchase: Linq shows a bank account to pay, delivers USDC to the paymaster, and
+ * Klyro forwards it (less its fee) to `deliverTo` once it has arrived. For a Connect app's order,
+ * appId, metadata and the app's idempotency key ride along.
+ */
+export async function openOrder(ctx: Ctx, o: { linqRef: string; amountNgn: number; deliverTo: string; appId?: string; appCustomerRef?: string; metadata?: unknown; idempotencyKey?: string }) {
+  const n = stellarNet(ctx)!
+  const rate = await onrampRate(ctx)
+  // Whole cents of USDC that the naira buys at this rate (rounded down: never promise more).
+  const usdc = toUnits((Math.floor((o.amountNgn / rate) * 100) / 100).toFixed(2))
+  if (usdc <= 0n) throw bad('That amount is too small.')
+  const fee = feeUnits(ctx, usdc)
+  const id = `onr_${randomToken(8)}`
+  // Not retried: the onramp endpoint takes no idempotency key, so a retry could open a second order.
+  const l = await linq<{ orderId?: string; accountNumber?: string; bankName?: string; accountName?: string; amountNgn?: number; amountStableCoin?: number; fee?: number; expiresAt?: string; status?: string }>(ctx, '/b2b/onramp', {
+    method: 'POST',
+    body: { customerRef: o.linqRef, amountStableCoin: Number(fromUnits(usdc)), currency: 'NGN', walletAddress: n.paymaster.publicKey(), rate, coin: { stellar: true } },
+  })
+  if (!l.orderId || !l.accountNumber || !l.bankName || typeof l.amountNgn !== 'number' || (typeof l.amountStableCoin === 'number' && toUnits(dec(l.amountStableCoin, 7)) !== usdc))
+    throw unavailable('The naira provider answered with an order Klyro cannot use.', 'onramp_unavailable')
+  const expires = l.expiresAt && !Number.isNaN(Date.parse(l.expiresAt)) ? new Date(l.expiresAt) : new Date(Date.now() + 30 * 60_000)
+  const { rows } = await ctx.db.query(
+    `insert into onramp_orders (id, address, network, customer_ref, linq_order_id, amount_usdc, fee_usdc, deliver_usdc, amount_ngn, linq_fee_ngn, rate, pay_bank, pay_account, pay_account_name, expires_at, linq_status, app_id, metadata, idempotency_key, app_customer_ref)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) returning *`,
+    [id, o.deliverTo, n.name, o.linqRef, l.orderId, fromUnits(usdc), fromUnits(fee), fromUnits(usdc - fee), dec(l.amountNgn, 2), typeof l.fee === 'number' ? dec(l.fee, 2) : null, dec(rate, 2), l.bankName, l.accountNumber, l.accountName ?? 'Linq', expires, l.status ?? null, o.appId ?? null, o.metadata === undefined ? null : JSON.stringify(o.metadata), o.idempotencyKey ?? null, o.appCustomerRef ?? null],
+  )
+  return rows[0]
+}
+
+/** Tells a Connect app its naira order changed (signed webhook, retried by the webhook worker). */
+async function notifyApp(ctx: Ctx, o: Record<string, any>) {
+  const { rows } = await ctx.db.query('select webhook_url, webhook_secret from dev_apps where id = $1 and revoked_at is null', [o.app_id])
+  const app = rows[0]
+  if (!app?.webhook_url) return
+  const { enqueueWebhook } = await import('./webhooks')
+  await enqueueWebhook(ctx, app.webhook_url, app.webhook_secret, `naira.order.${o.status}`, { ...appOrder(o) })
+}
+
+/** An order as a Connect app sees it. */
+export function appOrder(o: Record<string, any>) {
+  const { payTo, ...rest } = publicOrder(o)
+  return { ...rest, customerRef: o.app_customer_ref ?? null, settleTo: o.address, payTo, metadata: o.metadata ?? null }
+}
+
 /** Linq's NGN per USD for an onramp (Paycrest's USDC rate plus Linq's markup). */
-async function onrampRate(ctx: Ctx) {
+export async function onrampRate(ctx: Ctx) {
   const r = await linq<unknown>(ctx, '/onramprate', { auth: false })
   const v = typeof r === 'number' ? r : typeof r === 'object' && r && typeof (r as { rate?: unknown }).rate === 'number' ? (r as { rate: number }).rate : NaN
   if (!Number.isFinite(v) || v < 100 || v > 100_000) throw unavailable('The naira rate is not available right now.', 'onramp_unavailable')
@@ -206,24 +274,12 @@ export function onrampRoutes(ctx: Ctx, requireStellar: MiddlewareHandler, record
       }),
     )
     const ref = customerRef(address)
-    // Provisioning is idempotent and reports whether Linq already verified this customer.
-    const provision = () => linq<{ verified?: boolean }>(ctx, '/b2b/customers', { method: 'POST', body: { customerRef: ref, firstName: i.firstName, lastName: i.lastName, email: i.email, phone: i.phone } })
-    const cust = await provision()
     await ctx.db.query(
       `insert into linq_customers (address, customer_ref, first_name, last_name, email, phone) values ($1,$2,$3,$4,$5,$6)
        on conflict (address) do update set first_name = $3, last_name = $4, email = $5, phone = $6, updated_at = now()`,
       [address, ref, i.firstName, i.lastName, i.email, i.phone],
     )
-    if (!cust.verified) {
-      const k = await linq<{ verified?: boolean; status?: string }>(ctx, '/b2b/customers/kyc', { method: 'POST', body: { customerRef: ref, nin: i.nin } }).catch(async (e: ApiError) => {
-        if (!/already been used|already used|already verified/i.test(e.message)) throw e
-        // An earlier attempt may have verified this very customer at Linq while its answer was lost
-        // (Linq's host sleeps; a first call can time out). If so, that NIN is this customer's.
-        if ((await provision()).verified) return { verified: true }
-        throw new ApiError(409, 'nin_in_use', 'This NIN is already verified with Linq, our naira provider, for another account: an earlier Klyro wallet or another app that uses Linq. Sign in with that Klyro wallet, or ask Linq support to release the NIN, then try again.')
-      })
-      if (!k.verified) throw new ApiError(422, 'nin_not_verified', 'Linq could not verify that NIN against your name. Check both and try again.')
-    }
+    await verifyCustomer(ctx, ref, i, i.nin)
     await ctx.db.query('update linq_customers set verified_at = now(), updated_at = now() where address = $1', [address])
     await record(address, 'NIN verified for buying with naira', {})
     return c.json({ verified: true })
@@ -237,36 +293,19 @@ export function onrampRoutes(ctx: Ctx, requireStellar: MiddlewareHandler, record
     const i = await body(c, z.object({ amountNgn: z.number().min(ctx.cfg.LINQ_ONRAMP_MIN_NGN).max(ctx.cfg.LINQ_MAX_NGN) }))
     const cust = (await ctx.db.query('select customer_ref, verified_at from linq_customers where address = $1', [address])).rows[0]
     if (!cust?.verified_at) throw new ApiError(400, 'customer_not_verified', 'Verify your NIN before buying with naira.')
-    const rate = await onrampRate(ctx)
-    // Whole cents of USDC that the naira buys at this rate (rounded down: never promise more).
-    const usdc = toUnits((Math.floor((i.amountNgn / rate) * 100) / 100).toFixed(2))
-    if (usdc <= 0n) throw bad('That amount is too small.')
-    const fee = feeUnits(ctx, usdc)
-    const id = `onr_${randomToken(8)}`
-    // Not retried: the onramp endpoint takes no idempotency key, so a retry could open a second order.
-    const o = await linq<{ orderId?: string; accountNumber?: string; bankName?: string; accountName?: string; amountNgn?: number; amountStableCoin?: number; fee?: number; expiresAt?: string; status?: string }>(ctx, '/b2b/onramp', {
-      method: 'POST',
-      body: { customerRef: cust.customer_ref, amountStableCoin: Number(fromUnits(usdc)), currency: 'NGN', walletAddress: n.paymaster.publicKey(), rate, coin: { stellar: true } },
-    })
-    if (!o.orderId || !o.accountNumber || !o.bankName || typeof o.amountNgn !== 'number' || (typeof o.amountStableCoin === 'number' && toUnits(dec(o.amountStableCoin, 7)) !== usdc))
-      throw unavailable('The naira provider answered with an order Klyro cannot use.', 'onramp_unavailable')
-    const expires = o.expiresAt && !Number.isNaN(Date.parse(o.expiresAt)) ? new Date(o.expiresAt) : new Date(Date.now() + 30 * 60_000)
-    const { rows } = await ctx.db.query(
-      `insert into onramp_orders (id, address, network, customer_ref, linq_order_id, amount_usdc, fee_usdc, deliver_usdc, amount_ngn, linq_fee_ngn, rate, pay_bank, pay_account, pay_account_name, expires_at, linq_status)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) returning *`,
-      [id, address, n.name, cust.customer_ref, o.orderId, fromUnits(usdc), fromUnits(fee), fromUnits(usdc - fee), dec(o.amountNgn, 2), typeof o.fee === 'number' ? dec(o.fee, 2) : null, dec(rate, 2), o.bankName, o.accountNumber, o.accountName ?? 'Linq', expires, o.status ?? null],
-    )
-    await record(address, `Buying ${fromUnits(usdc - fee)} USDC with ₦${dec(o.amountNgn, 2)}`, { orderId: id })
-    return c.json({ order: publicOrder(rows[0]) }, 201)
+    void n
+    const row = await openOrder(ctx, { linqRef: cust.customer_ref, amountNgn: i.amountNgn, deliverTo: address })
+    await record(address, `Buying ${row.deliver_usdc} USDC with ₦${row.amount_ngn}`, { orderId: row.id })
+    return c.json({ order: publicOrder(row) }, 201)
   })
 
   r.get('/accounts/:address/onramp', requireStellar, async (c) => {
-    const { rows } = await ctx.db.query('select * from onramp_orders where address = $1 order by created_at desc limit 50', [c.get('stellarAddress')])
+    const { rows } = await ctx.db.query('select * from onramp_orders where address = $1 and app_id is null order by created_at desc limit 50', [c.get('stellarAddress')])
     return c.json({ items: rows.map(publicOrder) })
   })
 
   r.get('/accounts/:address/onramp/:id', requireStellar, async (c) => {
-    const { rows } = await ctx.db.query('select * from onramp_orders where id = $1 and address = $2', [c.req.param('id'), c.get('stellarAddress')])
+    const { rows } = await ctx.db.query('select * from onramp_orders where id = $1 and address = $2 and app_id is null', [c.req.param('id'), c.get('stellarAddress')])
     if (!rows[0]) throw notFound()
     const o = onrampOff(ctx) ? rows[0] : await refresh(ctx, rows[0]).catch(() => rows[0])
     return c.json({ order: publicOrder(o) })

@@ -155,6 +155,8 @@ const Env = z.object({
   SUI_SPONSOR_SECRET: z.string().regex(/^suiprivkey1[0-9a-z]+$/).optional(),
   /** Bearer token for admin routes (Tier 3 review). Unset = admin routes off. */
   ADMIN_TOKEN: z.string().min(24).optional(),
+  /** Where new developer access requests are emailed for review (optional). */
+  ADMIN_EMAIL: z.string().email().optional(),
   /** Naira per US dollar, for showing tier limits in naira. */
   NGN_PER_USD: z.coerce.number().positive().default(1550),
 
