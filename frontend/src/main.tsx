@@ -26,7 +26,9 @@ import BuyNaira from './pages/app/BuyNaira'
 import Receipt from './pages/Receipt'
 import PayLink from './pages/PayLink'
 import ConnectPopup from './pages/ConnectPopup'
-import DevDashboard from './pages/app/DevDashboard'
+import DevApply from './pages/dev/Apply'
+import Console from './pages/dev/Console'
+import DevAdmin from './pages/dev/Admin'
 import { Toaster } from './components/Toast'
 import { ComingSoon } from './components/ComingSoon'
 import { RouteError } from './components/RouteError'
@@ -34,6 +36,9 @@ import { RouteError } from './components/RouteError'
 const router = createBrowserRouter([
   { path: '/', element: <Landing />, errorElement: <RouteError /> },
   { path: '/developers', element: <Developers />, errorElement: <RouteError /> },
+  { path: '/developers/apply', element: <DevApply />, errorElement: <RouteError /> },
+  { path: '/console', element: <Console />, errorElement: <RouteError /> },
+  { path: '/admin/developers', element: <DevAdmin />, errorElement: <RouteError /> },
   { path: '/recover', element: <Recover />, errorElement: <RouteError /> },
   { path: '/pay/:id', element: <PayLink />, errorElement: <RouteError /> },
   { path: '/receipt/:hash', element: <Receipt />, errorElement: <RouteError /> },
@@ -70,7 +75,7 @@ const router = createBrowserRouter([
       { path: 'networks', element: <Chains /> },
       { path: 'connect', element: <Connect /> },
       { path: 'stellar-bills', element: <StellarBills /> },
-      { path: 'dev', element: <DevDashboard /> },
+      { path: 'dev', element: <Navigate to="/console" replace /> },
     ],
   },
   { path: '*', element: <Navigate to="/" replace /> },

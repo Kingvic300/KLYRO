@@ -12,7 +12,7 @@ export default function DevDashboard() {
     <>
       <PageHead title="Developer dashboard">Apps that use Klyro Connect: API keys, allowed origins for the popup, webhooks and usage.</PageHead>
       <StellarGate>
-        <Inner />
+        <DevApps />
       </StellarGate>
     </>
   )
@@ -20,7 +20,7 @@ export default function DevDashboard() {
 
 const origins = (s: string) => s.split(/[\s,]+/).map((x) => x.trim().replace(/\/$/, '')).filter(Boolean)
 
-function Inner() {
+export function DevApps() {
   const address = useStore((s) => s.stellar!.address)
   const list = usePrivate((a) => devApps.list(a))
   const [name, setName] = useState('')

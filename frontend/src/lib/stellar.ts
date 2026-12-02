@@ -705,3 +705,47 @@ export async function depositInfo(address: string) {
 }
 /** SEP-7 link an exchange-style wallet can scan: pay the deposit address with this wallet's memo. */
 export const depositUri = (d: DepositInfo) => `web+stellar:pay?destination=${d.address}&memo=${d.memo}&memo_type=MEMO_ID`
+
+/* ---------------------------------------------------------------- developer access */
+
+export interface AccessRequest {
+  id: string
+  name: string
+  company: string
+  email: string
+  website: string | null
+  useCase: string
+  volume: string | null
+  status: 'pending' | 'approved' | 'rejected' | 'redeemed'
+  note: string | null
+  createdAt: string
+  reviewedAt: string | null
+  redeemedAt: string | null
+}
+
+/** Applying for developer access (public) and unlocking the console with an invite code (signed in). */
+export const developer = {
+  apply: (b: { name: string; company: string; email: string; website?: string; useCase: string; volume?: string }) => call<{ id: string; status: string }>('POST', '/v1/connect/access-requests', b),
+  status: (address: string) => call<{ approved: boolean; company: string | null; since: string | null }>('GET', `/v1/stellar/accounts/${address}/developer`, undefined, true),
+  redeem: (address: string, code: string) => call<{ approved: boolean; company?: string }>('POST', `/v1/stellar/accounts/${address}/developer`, { code }, true),
+}
+
+/** Staff review of developer requests, with the admin token (kept in this tab only). */
+async function adminCall<T>(token: string, method: string, path: string, body?: unknown): Promise<T> {
+  if (!API_URL) throw new StellarError('This deployment has no Klyro server configured.', 'not_configured', 503)
+  const res = await fetch(API_URL.replace(/\/$/, '') + path, {
+    method,
+    headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(60_000),
+  }).catch(() => null)
+  if (!res) throw new StellarError('Could not reach the Klyro server.', 'unreachable', 502)
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new StellarError(data.error ?? `Request failed (${res.status})`, data.code ?? 'error', res.status)
+  return data as T
+}
+export const devAdmin = {
+  list: (token: string, status?: AccessRequest['status']) => adminCall<{ items: AccessRequest[] }>(token, 'GET', `/v1/connect/admin/access-requests${status ? `?status=${status}` : ''}`),
+  approve: (token: string, id: string, note?: string) => adminCall<{ request: AccessRequest; code: string; emailed: boolean }>(token, 'POST', `/v1/connect/admin/access-requests/${id}/approve`, { note }),
+  reject: (token: string, id: string, note?: string) => adminCall<{ request: AccessRequest }>(token, 'POST', `/v1/connect/admin/access-requests/${id}/reject`, { note }),
+}

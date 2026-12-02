@@ -101,7 +101,7 @@ const sections: { label: string; to: string }[][] = [
   ],
   [
     { label: 'Klyro Connect', to: '/app/connect' },
-    { label: 'Dashboard', to: '/app/dev' },
+    { label: 'Developer console', to: '/console' },
   ],
   [
     { label: 'Security', to: '/app/security' },

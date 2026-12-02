@@ -541,6 +541,12 @@ export default function Developers() {
             <span className="text-faint">$</span> npm i @klyro/sdk
             <Copy className="size-4 opacity-60 transition-opacity group-hover:opacity-100" />
           </button>
+          <Link to="/developers/apply" className="inline-flex h-12 items-center gap-2 rounded-full bg-acid px-5 font-medium text-on-acid">
+            Request access <ArrowRight className="size-4" />
+          </Link>
+          <Link to="/console" className="inline-flex h-12 items-center gap-2 rounded-full border border-line-strong px-5 font-medium hover:border-fg">
+            Developer console
+          </Link>
           <a href="#playground" className="inline-flex h-12 items-center gap-2 rounded-full border border-line-strong px-5 font-medium hover:border-fg">
             Try it live <ArrowRight className="size-4" />
           </a>
