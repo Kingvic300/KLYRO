@@ -96,7 +96,8 @@ function CashOutFlow() {
     try {
       const q = await cashout.create(address, { bankCode, accountNumber: account, amountNgn: ngn })
       toast.info(`${naira(q.order.amountNgn)} to ${q.order.bank.accountName}`, `Send ${q.order.amountUsdc} USDC${q.klyroFee ? ` plus a ${q.klyroFee.amount} USDC fee` : ''}. Review it next; the rate is held for 10 minutes.`)
-      const sent = await reviewStellar(q.action)
+      // Paid to Klyro with the fee; Klyro sends the USDC on to the payout provider.
+      const sent = await reviewStellar(q.action, { requestId: q.requestId })
       if (!sent) return
       await cashout.deposit(address, q.order.id, sent.hash)
       toast.success('Cash-out started', `${naira(q.order.amountNgn)} to ${q.order.bank.name}`)

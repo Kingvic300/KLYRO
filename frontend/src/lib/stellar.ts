@@ -337,7 +337,7 @@ export interface BridgeOrder {
   to: { chain: string; chainName: string; symbol: string; recipient: string }
   expectedOut: string
   minOut: string
-  payTo: string
+  klyroFee: string | null
   status: 'awaiting_deposit' | 'deposited' | 'processing' | 'success' | 'incomplete' | 'refunding' | 'refunded' | 'failed' | 'expired'
   depositTx: string | null
   destTx: string | null
@@ -349,7 +349,7 @@ export interface BridgeOrder {
 export const bridge = {
   options: () => call<{ available: boolean; reason?: string; destinations: BridgeDestination[] }>('GET', '/v1/stellar/bridge/options'),
   quote: (address: string, body: { asset: 'XLM' | 'USDC'; amount: string; destAsset: string; recipient: string }) =>
-    call<{ order: BridgeOrder; timeEstimateSecs: number | null; action: StellarAction }>('POST', `/v1/stellar/accounts/${address}/bridge`, body, true),
+    call<{ order: BridgeOrder; timeEstimateSecs: number | null; klyroFee: { asset: string; amount: string; bps: number } | null; requestId: string; action: StellarAction }>('POST', `/v1/stellar/accounts/${address}/bridge`, body, true),
   deposit: (address: string, id: string, txHash: string) => call<{ order: BridgeOrder }>('POST', `/v1/stellar/accounts/${address}/bridge/${id}/deposit`, { txHash }, true),
   list: (address: string) => call<{ items: BridgeOrder[] }>('GET', `/v1/stellar/accounts/${address}/bridge`, undefined, true),
   get: (address: string, id: string) => call<{ order: BridgeOrder }>('GET', `/v1/stellar/accounts/${address}/bridge/${id}`, undefined, true),
@@ -361,7 +361,7 @@ export interface CashoutOrder {
   amountUsdc: string
   rate: string
   bank: { name: string; code: string; accountLast4: string; accountName: string }
-  payTo: string
+  klyroFeeUsdc: string | null
   status: 'awaiting_deposit' | 'deposited' | 'processing' | 'success' | 'refund_due' | 'refunding' | 'refunded' | 'failed' | 'expired'
   depositTx: string | null
   paidNgn: string | null
@@ -376,7 +376,7 @@ export const cashout = {
   options: () => call<{ enabled: boolean; reason?: string; banks: { name: string; code: string }[]; rate: number | null; feeBps: number }>('GET', '/v1/stellar/cashout/options'),
   verifyBank: (address: string, body: { bankCode: string; accountNumber: string }) => call<{ accountName: string; bankName: string | null }>('POST', `/v1/stellar/accounts/${address}/cashout/verify-bank`, body, true),
   create: (address: string, body: { bankCode: string; accountNumber: string; amountNgn: number }) =>
-    call<{ order: CashoutOrder; klyroFee: { asset: 'USDC'; amount: string; bps: number } | null; action: StellarAction }>('POST', `/v1/stellar/accounts/${address}/cashout`, body, true),
+    call<{ order: CashoutOrder; klyroFee: { asset: 'USDC'; amount: string; bps: number } | null; requestId: string; action: StellarAction }>('POST', `/v1/stellar/accounts/${address}/cashout`, body, true),
   deposit: (address: string, id: string, txHash: string) => call<{ order: CashoutOrder }>('POST', `/v1/stellar/accounts/${address}/cashout/${id}/deposit`, { txHash }, true),
   list: (address: string) => call<{ items: CashoutOrder[] }>('GET', `/v1/stellar/accounts/${address}/cashout`, undefined, true),
   get: (address: string, id: string) => call<{ order: CashoutOrder }>('GET', `/v1/stellar/accounts/${address}/cashout/${id}`, undefined, true),
@@ -734,5 +734,13 @@ export const developer = {
   apply: (b: { name: string; company: string; email: string; website?: string; useCase: string; volume?: string }) => call<{ id: string; status: string }>('POST', '/v1/connect/access-requests', b),
   status: (address: string) => call<{ approved: boolean; company: string | null; since: string | null }>('GET', `/v1/stellar/accounts/${address}/developer`, undefined, true),
   redeem: (address: string, code: string) => call<{ approved: boolean; company?: string }>('POST', `/v1/stellar/accounts/${address}/developer`, { code }, true),
+  billing: (address: string) => call<DevBilling>('GET', `/v1/stellar/accounts/${address}/developer/billing`, undefined, true),
+}
+export interface DevBilling {
+  balanceUsd: number
+  topUp: { address: string; memo: string; muxed: string; asset: 'USDC' } | null
+  pricing: { freeCallsPerMonth: number; usdPer1kCalls: number; paymentFeeBps: number; usdPerCall: number }
+  apps: { id: string; name: string; callsThisMonth: number }[]
+  topups: { usd: number; tx: string; at: string }[]
 }
 

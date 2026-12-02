@@ -73,6 +73,26 @@ All under `https://klyro-21k9.onrender.com/v1/connect`, with `x-klyro-key: <your
 | `GET /naira/orders/:id` | The order, with its latest status |
 | `GET /naira/orders?customerRef=` | Your latest orders (50), optionally for one user |
 
+| `GET /naira/banks` | Banks and their codes |
+| `POST /naira/verify-bank` | `{ bankCode, accountNumber }`: the account holder's name |
+| `POST /naira/payouts` | `{ bankCode, accountNumber, amountNgn, idempotencyKey, customerRef?, metadata? }`: pay naira into a bank account |
+| `GET /naira/payouts/:id` | The payout, with its latest status |
+| `GET /naira/payouts?customerRef=` | Your latest payouts (50) |
+
+### Paying out
+
+`POST /naira/payouts` returns a `deposit`:
+
+```json
+{ "address": "G…", "memo": "1000000000000042", "muxed": "M…", "asset": "USDC",
+  "amount": "10.05", "payoutUsdc": "10", "klyroFeeUsdc": "0.05", "expiresAt": "…" }
+```
+
+Send exactly `amount` USDC on Stellar to `address` **with `memo` as an ID memo** (or to `muxed`, which
+carries the memo, from a contract wallet) before `expiresAt`. Klyro sends `payoutUsdc` to the payout
+provider and keeps its fee. Too little is sent back to your settlement address and the payout fails;
+any extra is sent back. A payout that fails after it was funded comes back in full, fee included.
+
 `customerRef` is your own ID for the user (letters, digits and `. _ : @ -`, up to 64 characters).
 `metadata` is yours (up to 2,000 characters of JSON) and comes back in every webhook.
 
@@ -100,6 +120,16 @@ Errors are JSON: `{ "error": "…", "code": "…" }`. Common codes: `customer_no
 ## Limits and fees
 
 - From ₦1,000 to ₦500,000 per order.
-- Klyro's fee: 0.5% of the USDC (`feeBps` from `/naira/rate`). The provider may add a small naira fee,
-  included in `amountNgn`.
+- Klyro's fee on collections and payouts: 0.5% of the USDC (`feeBps` from `/naira/rate`), taken inside
+  the payment. The provider may add a small naira fee, included in `amountNgn`.
+
+## Prepaid balance
+
+Each app gets **500 free API calls a month**. After that each call costs **$0.002** ($2 per 1,000), and
+payments Klyro users make to your apps through payment requests cost **0.5%**. Both come out of your
+prepaid USDC balance. Top up in the [console](https://klyro-w48l.vercel.app/console): from your Klyro
+wallet, or by sending USDC to the address and memo shown there.
+
+When an app is past its free calls and the balance can't pay the next call, the API answers
+`402 balance_required` until you top up.
 - Naira payments run on Stellar mainnet only, and every order moves real money.

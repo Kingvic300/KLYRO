@@ -391,7 +391,8 @@ function Bridge() {
     try {
       const q = await bridge.quote(address, { asset, amount, destAsset: dest, recipient: recipient.trim() })
       toast.info(`About ${q.order.expectedOut} ${q.order.to.symbol} on ${q.order.to.chainName}`, `At least ${q.order.minOut}. Review the deposit next.`)
-      const sent = await reviewStellar(q.action)
+      // Paid to Klyro with the fee; Klyro pays the bridge.
+      const sent = await reviewStellar(q.action, { requestId: q.requestId })
       if (!sent) return
       await bridge.deposit(address, q.order.id, sent.hash)
       toast.success('Bridge started', `${amount} ${asset} to ${q.order.to.chainName}`)

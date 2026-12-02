@@ -103,7 +103,8 @@ export function publicOrder(o: Record<string, any>) {
     amountUsdc: o.amount_usdc,
     rate: o.rate,
     bank: { name: o.bank_name, code: o.bank_code, accountLast4: o.account_last4, accountName: o.account_name },
-    payTo: o.pay_to,
+    // Users and apps pay Klyro, never Linq directly: Klyro forwards the deposit and keeps its fee.
+    klyroFeeUsdc: o.fee_usdc ?? null,
     status: o.status as Status,
     depositTx: o.deposit_tx,
     paidNgn: o.paid_ngn,
@@ -203,8 +204,11 @@ async function payBack(ctx: Ctx, o: Record<string, any>) {
   const { rows } = await ctx.db.query(`update cashout_orders set refund_tx = 'sending', updated_at = now() where id = $1 and status = 'refunding' and refund_tx is null returning *`, [o.id])
   if (!rows[0]) return o
   try {
-    const sent = await paymasterTransfer(n, tokens(n).USDC.contract, o.address, toUnits(o.refund_amount))
-    const done = await ctx.db.query(`update cashout_orders set status = 'refunded', refund_tx = $2, updated_at = now() where id = $1 returning *`, [o.id, sent.hash])
+    // A failed payout costs the user nothing: Klyro's fee goes back with Linq's refund.
+    // (Only when Klyro collected it: an order Klyro never funded had no fee paid.)
+    const back = toUnits(o.refund_amount) + (o.fee_usdc && o.deposit_tx ? toUnits(o.fee_usdc) : 0n)
+    const sent = await paymasterTransfer(n, tokens(n).USDC.contract, o.address, back)
+    const done = await ctx.db.query(`update cashout_orders set status = 'refunded', refund_amount = $3, refund_tx = $2, updated_at = now() where id = $1 returning *`, [o.id, sent.hash, fromUnits(back)])
     return done.rows[0]
   } catch (e) {
     // Leave it claimed: a payment that may have gone through must be checked by a person, not retried.
@@ -212,6 +216,60 @@ async function payBack(ctx: Ctx, o: Record<string, any>) {
     ctx.log.error({ order: o.id, err: (e as Error).message }, 'cash-out refund failed')
     return done.rows[0]
   }
+}
+
+/**
+ * Funds Linq once the user has paid Klyro (a cash-out's payment request). Sends the order's USDC
+ * from the paymaster to Linq's deposit address; Klyro's fee stays with the paymaster. If that
+ * transfer fails, the user gets everything back. Returns null when the request is not a cash-out.
+ */
+export async function fundCashout(ctx: Ctx, requestId: string, payer: string) {
+  const n = stellarNet(ctx)
+  if (!n) return null
+  // Claim it so it is funded once.
+  const { rows } = await ctx.db.query(`update cashout_orders set deposit_tx = 'sending', updated_at = now() where request_id = $1 and status = 'awaiting_deposit' and deposit_tx is null returning *`, [requestId])
+  const o = rows[0]
+  if (!o) return null
+  try {
+    const sent = await paymasterTransfer(n, tokens(n).USDC.contract, o.pay_to, toUnits(o.amount_usdc))
+    const up = await ctx.db.query(`update cashout_orders set status = 'deposited', deposit_tx = $2, updated_at = now() where id = $1 returning *`, [o.id, sent.hash])
+    return { status: 'deposited' as const, order: up.rows[0] }
+  } catch (e) {
+    ctx.log.error({ order: o.id, err: (e as Error).message }, 'funding the cash-out failed; paying the user back')
+    const total = toUnits(o.amount_usdc) + (o.fee_usdc ? toUnits(o.fee_usdc) : 0n)
+    const back = await paymasterTransfer(n, tokens(n).USDC.contract, payer, total).catch(() => null)
+    const up = await ctx.db.query(
+      `update cashout_orders set status = $2, deposit_tx = null, refund_amount = $3, refund_tx = $4, error = $5, updated_at = now() where id = $1 returning *`,
+      [o.id, back ? 'refunded' : 'failed', fromUnits(total), back?.hash ?? null, back ? 'Could not reach the payout provider; refunded.' : `funding failed and the refund failed too: ${(e as Error).message.slice(0, 150)}`],
+    )
+    return { status: 'failed' as const, order: up.rows[0] }
+  }
+}
+
+/**
+ * A Connect app's payout deposit reached the deposit account (worker, from depositTick). The app must
+ * send the amount plus Klyro's fee; Klyro forwards the amount to Linq and pays back any extra.
+ * Too little, or an order that is no longer waiting, is sent back in full.
+ */
+export async function fundAppPayout(ctx: Ctx, kp: import('@stellar/stellar-sdk').Keypair, o: Record<string, any>, received: string, txHash: string) {
+  const n = stellarNet(ctx)!
+  const from = { ...n, paymaster: kp }
+  const need = toUnits(o.amount_usdc) + (o.fee_usdc ? toUnits(o.fee_usdc) : 0n)
+  const got = toUnits(received)
+  const claim = await ctx.db.query(`update cashout_orders set deposit_tx = 'sending', updated_at = now() where id = $1 and status = 'awaiting_deposit' and deposit_tx is null returning *`, [o.id])
+  if (!claim.rowCount || got < need) {
+    const back = await paymasterTransfer(from, tokens(n).USDC.contract, o.address, got)
+    if (claim.rowCount) {
+      const up = await ctx.db.query(`update cashout_orders set status = 'failed', deposit_tx = null, error = $2, updated_at = now() where id = $1 returning *`, [o.id, `Paid ${received} USDC but ${fromUnits(need)} was due; sent back.`])
+      await notifyApp(ctx, up.rows[0]).catch(() => {})
+    }
+    return { forwarded: false, tx: back.hash, note: got < need ? 'underpaid; sent back' : 'order no longer waiting; sent back' }
+  }
+  const sent = await paymasterTransfer(from, tokens(n).USDC.contract, o.pay_to, toUnits(o.amount_usdc))
+  const up = await ctx.db.query(`update cashout_orders set status = 'deposited', deposit_tx = $2, updated_at = now() where id = $1 returning *`, [o.id, txHash])
+  await notifyApp(ctx, up.rows[0]).catch(() => {})
+  if (got > need) await paymasterTransfer(from, tokens(n).USDC.contract, o.address, got - need).catch((e) => ctx.log.error({ order: o.id, err: (e as Error).message }, 'returning the overpayment failed'))
+  return { forwarded: true, tx: sent.hash, note: got > need ? 'overpayment sent back' : null }
 }
 
 /** Follows open orders (worker). */
@@ -350,12 +408,15 @@ export function cashoutRoutes(ctx: Ctx, requireStellar: MiddlewareHandler, recor
     const n = on()
     await rateLimit(ctx.redis, `cashout:q:${address}`, 10, 3600)
     const i = await body(c, z.object({ ...bankFields, amountNgn: z.number().min(100).max(ctx.cfg.LINQ_MAX_NGN) }))
-    const row = await openPayout(ctx, { bankCode: i.bankCode, accountNumber: i.accountNumber, amountNgn: i.amountNgn, owner: address })
-    const usdc = row.amount_usdc as string
-    const rows = [row]
-    void n
+    const opened = await openPayout(ctx, { bankCode: i.bankCode, accountNumber: i.accountNumber, amountNgn: i.amountNgn, owner: address })
+    const usdc = opened.amount_usdc as string
     const fee = cashoutFee(ctx, usdc)
-    return c.json({ order: publicOrder(rows[0]), klyroFee: fee ? { asset: 'USDC', amount: fee, bps: ctx.cfg.STELLAR_CASHOUT_FEE_BPS } : null, action: { type: 'transfer', asset: 'USDC', to: row.pay_to, amount: usdc } }, 201)
+    const total = fromUnits(toUnits(usdc) + (fee ? toUnits(fee) : 0n))
+    // The user pays Klyro the amount and the fee, tied to this order; Klyro then funds Linq.
+    const requestId = randomToken(9)
+    await ctx.db.query(`insert into payment_requests (id, network, to_address, asset, amount, memo, expires_at) values ($1,$2,$3,'USDC',$4,$5,$6)`, [requestId, n.name, n.paymaster.publicKey(), total, `Klyro cash-out ${opened.id}`, opened.deadline ?? new Date(Date.now() + 30 * 60_000)])
+    const row = (await ctx.db.query(`update cashout_orders set fee_usdc = $2, request_id = $3 where id = $1 returning *`, [opened.id, fee, requestId])).rows[0]
+    return c.json({ order: publicOrder(row), klyroFee: fee ? { asset: 'USDC', amount: fee, bps: ctx.cfg.STELLAR_CASHOUT_FEE_BPS } : null, requestId, action: { type: 'transfer', asset: 'USDC', to: n.paymaster.publicKey(), amount: total } }, 201)
   })
 
   r.post('/accounts/:address/cashout/:id/deposit', requireStellar, async (c) => {
@@ -365,7 +426,8 @@ export function cashoutRoutes(ctx: Ctx, requireStellar: MiddlewareHandler, recor
     const { rows } = await ctx.db.query('select * from cashout_orders where id = $1 and address = $2 and app_id is null', [c.req.param('id'), address])
     const o = rows[0]
     if (!o) throw notFound()
-    if (o.status !== 'awaiting_deposit') return c.json({ order: publicOrder(o) })
+    // Paid to Klyro: Klyro recorded the deposit itself when it funded Linq.
+    if (o.status !== 'awaiting_deposit' || o.request_id) return c.json({ order: publicOrder(o) })
     // Only a confirmed transfer from this account, of this amount, to this order's address counts.
     const paid = await ctx.db.query(
       `select 1 from stellar_events where tx_hash = $1 and address = $2 and status = 'confirmed' and detail->'action'->>'to' = $3 and detail->'action'->>'amount' = $4 and detail->'action'->>'asset' = 'USDC'`,

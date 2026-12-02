@@ -19,6 +19,8 @@ import { stellarNet, tokens, type StellarDeployment } from './net'
 
 const HORIZON = { mainnet: 'https://horizon.stellar.org', testnet: 'https://horizon-testnet.stellar.org' } as const
 const CURSOR = 'st:dep:cursor'
+/** Memos from here up belong to app payouts and developer top-ups, not wallets. */
+const ORDER_MEMOS = 1_000_000_000_000_000n
 
 export function depositAccount(ctx: Ctx): Keypair | null {
   return ctx.cfg.STELLAR_DEPOSIT_SECRET ? Keypair.fromSecret(ctx.cfg.STELLAR_DEPOSIT_SECRET) : null
@@ -72,6 +74,7 @@ export async function depositTick(ctx: Ctx) {
 }
 
 async function handle(ctx: Ctx, n: StellarDeployment, kp: Keypair, opId: string, txHash: string, d: { asset: 'XLM' | 'USDC' | null; amount: string; memo: string | null; from: string | null }) {
+  if (d.memo && /^\d+$/.test(d.memo) && BigInt(d.memo) >= ORDER_MEMOS) return handleOrder(ctx, kp, opId, txHash, d)
   const address = d.memo ? ((await ctx.db.query('select address from stellar_deposit_memos where memo = $1', [d.memo])).rows[0]?.address ?? null) : null
   const ok = !!address && !!d.asset && toUnits(d.amount) > 0n
   // Claim it first: a second worker (or a re-read page) finds the row and does nothing.
@@ -94,6 +97,36 @@ async function handle(ctx: Ctx, n: StellarDeployment, kp: Keypair, opId: string,
     // A forward that may have gone through must be checked by a person, not retried.
     await ctx.db.query(`update stellar_deposits set status = 'failed', error = $2, updated_at = now() where op_id = $1`, [opId, (e as Error).message.slice(0, 300)])
     ctx.log.error({ opId, err: (e as Error).message }, 'deposit forward failed')
+  }
+}
+
+/** A payment for an app payout or a developer top-up (memos from ORDER_MEMOS up). USDC only. */
+async function handleOrder(ctx: Ctx, kp: Keypair, opId: string, txHash: string, d: { asset: 'XLM' | 'USDC' | null; amount: string; memo: string | null; from: string | null }) {
+  const [payout, topup] = await Promise.all([
+    ctx.db.query('select * from cashout_orders where deposit_memo = $1', [d.memo]),
+    ctx.db.query('select owner from dev_balances where topup_memo = $1', [d.memo]),
+  ])
+  const o = payout.rows[0]
+  const owner = topup.rows[0]?.owner as string | undefined
+  const ok = (!!o || !!owner) && d.asset === 'USDC' && toUnits(d.amount) > 0n
+  const claim = await ctx.db.query(
+    `insert into stellar_deposits (op_id, tx_hash, from_address, asset, amount, memo, address, status, error) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) on conflict (op_id) do nothing returning op_id`,
+    [opId, txHash, d.from, d.asset ?? 'other', d.amount, d.memo, o?.address ?? owner ?? null, ok ? 'forwarding' : 'unmatched', ok ? null : !o && !owner ? 'unknown memo' : 'only USDC is accepted here'],
+  )
+  if (!claim.rowCount || !ok) return
+  if (owner) {
+    await ctx.db.query('insert into dev_topups (op_id, owner, usd, tx_hash) values ($1,$2,$3,$4)', [opId, owner, d.amount, txHash])
+    await ctx.db.query('update dev_balances set usd = usd + $2, updated_at = now() where owner = $1', [owner, d.amount])
+    await ctx.db.query(`update stellar_deposits set status = 'resolved', staff_note = 'developer top-up', updated_at = now() where op_id = $1`, [opId])
+    return
+  }
+  try {
+    const { fundAppPayout } = await import('./cashout')
+    const r = await fundAppPayout(ctx, kp, o, d.amount, txHash)
+    await ctx.db.query(`update stellar_deposits set status = $2, forward_tx = $3, staff_note = $4, updated_at = now() where op_id = $1`, [opId, r.forwarded ? 'forwarded' : 'resolved', r.tx, `app payout ${o.id}${r.note ? `: ${r.note}` : ''}`])
+  } catch (e) {
+    await ctx.db.query(`update stellar_deposits set status = 'failed', error = $2, updated_at = now() where op_id = $1`, [opId, `app payout ${o.id}: ${(e as Error).message.slice(0, 250)}`])
+    ctx.log.error({ opId, order: o.id, err: (e as Error).message }, 'app payout funding failed')
   }
 }
 

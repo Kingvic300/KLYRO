@@ -8,6 +8,7 @@ import { Button, Field, Panel, SkeletonPanel } from '../../components/ui'
 import { toast } from '../../components/Toast'
 import { useStore } from '../../lib/store'
 import { developer, myAddress } from '../../lib/stellar'
+import { Billing } from './Billing'
 
 /**
  * The developer console: the developer's own area, outside the wallet app. Signed in with a Klyro
@@ -55,6 +56,7 @@ function Gate() {
       <p className="flex items-center gap-2 text-sm text-dim">
         <BadgeCheck className="size-4 text-acid-ink" /> Developer access{status.data.company ? ` for ${status.data.company}` : ''}
       </p>
+      <Billing />
       <DevApps />
     </div>
   )

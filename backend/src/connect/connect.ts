@@ -11,19 +11,44 @@ import { createHash } from 'node:crypto'
 import { Hono, type MiddlewareHandler } from 'hono'
 import { z } from 'zod'
 import type { Ctx, Env } from '../context'
-import { ApiError, bad, notFound, unauthorized } from '../lib/errors'
+import { ApiError, bad, notFound, unauthorized, unavailable } from '../lib/errors'
 import { body, query, b64Field } from '../lib/http'
 import { rateLimit } from '../lib/ratelimit'
 import { b64url, decodeB64, randomToken, sha256 } from '../lib/encoding'
 import { verifyAssertion } from '../auth/webauthn'
-import { stellarAddress, amount as amountField } from '../stellar/actions'
+import { stellarAddress, amount as amountField, fromUnits, muxed, toUnits } from '../stellar/actions'
 import { safeWebhookUrl } from '../stellar/webhooks'
 import { stellarNet } from '../stellar/net'
 import { readAccount } from '../stellar/state'
 import { uncompressed } from '../stellar/core'
 
-/** Pricing shown in the dashboard. Metering is real; charging needs a payment processor. */
+/**
+ * Pricing, charged from the developer's prepaid USDC balance: each app gets 500 free calls a month,
+ * then $0.002 a call; payments from Klyro users to an app pay 0.5%. Naira collections and payouts
+ * pay their fee inside the payment instead. The API stops when the balance can't pay the next call.
+ */
 export const PRICING = { freeCallsPerMonth: 500, usdPer1kCalls: 2, paymentFeeBps: 50 }
+const USD_PER_CALL = PRICING.usdPer1kCalls / 1000
+
+const monthCalls = async (ctx: Ctx, appId: string) =>
+  Number(
+    (await ctx.db.query(`select coalesce(sum(count), 0) as n from dev_usage where app_id = $1 and metric = 'call' and day >= date_trunc('month', now() at time zone 'utc')::date`, [appId])).rows[0].n,
+  )
+
+/** Takes `usd` from the app owner's prepaid balance (it may go below zero on payment fees). */
+async function charge(ctx: Ctx, appId: string, usd: number) {
+  if (!(usd > 0)) return
+  await ctx.db.query(
+    `insert into dev_balances (owner, usd) select owner, -$2::numeric from dev_apps where id = $1
+     on conflict (owner) do update set usd = dev_balances.usd - $2::numeric, updated_at = now()`,
+    [appId, usd],
+  )
+}
+
+/** The developer's prepaid balance in dollars (0 when they never topped up). */
+export async function devBalance(ctx: Ctx, owner: string) {
+  return Number((await ctx.db.query('select usd from dev_balances where owner = $1', [owner])).rows[0]?.usd ?? 0)
+}
 
 const hashKey = (k: string) => createHash('sha256').update(k).digest('hex')
 const origin = z.string().regex(/^https?:\/\/[a-z0-9.-]+(:\d{1,5})?$/i, 'an origin like https://game.example')
@@ -34,6 +59,10 @@ export async function meter(ctx: Ctx, appId: string, metric: string, amount = 0)
      on conflict (app_id, day, metric) do update set count = dev_usage.count + 1, amount = dev_usage.amount + excluded.amount`,
     [appId, metric, amount],
   )
+  // Charged: every API call ('call', counted once per request by the key check) and payments to the app.
+  // Other metrics only describe the call for the dashboard.
+  if (metric === 'payment') return charge(ctx, appId, (amount * PRICING.paymentFeeBps) / 10_000)
+  if (metric === 'call' && (await monthCalls(ctx, appId)) > PRICING.freeCallsPerMonth) await charge(ctx, appId, USD_PER_CALL)
 }
 
 /** The message a Klyro account signs for an app: bound to the app, so it can't be replayed elsewhere. */
@@ -112,11 +141,32 @@ export function devAppRoutes(ctx: Ctx, requireStellar: MiddlewareHandler) {
     return c.json({ ok: true })
   })
 
+  /** Prepaid balance: what's left, where to top up (deposit account + this developer's memo), usage this month. */
+  r.get('/accounts/:address/developer/billing', requireStellar, async (c) => {
+    const owner = c.get('stellarAddress')
+    const { depositAccount } = await import('../stellar/deposits')
+    const kp = depositAccount(ctx)
+    const { rows } = await ctx.db.query(
+      `insert into dev_balances (owner) values ($1) on conflict (owner) do update set owner = excluded.owner returning usd, topup_memo::text as memo`,
+      [owner],
+    )
+    const apps = await ctx.db.query(`select id, name from dev_apps where owner = $1 and revoked_at is null order by created_at`, [owner])
+    const usage = await Promise.all(apps.rows.map(async (a) => ({ id: a.id, name: a.name, callsThisMonth: await monthCalls(ctx, a.id) })))
+    const topups = await ctx.db.query('select usd, tx_hash, created_at from dev_topups where owner = $1 order by created_at desc limit 20', [owner])
+    return c.json({
+      balanceUsd: Number(rows[0].usd),
+      topUp: kp ? { address: kp.publicKey(), memo: rows[0].memo, muxed: muxed(kp.publicKey(), rows[0].memo), asset: 'USDC' } : null,
+      pricing: { ...PRICING, usdPerCall: USD_PER_CALL },
+      apps: usage,
+      topups: topups.rows.map((t) => ({ usd: Number(t.usd), tx: t.tx_hash, at: t.created_at })),
+    })
+  })
+
   r.get('/accounts/:address/apps/:id/usage', requireStellar, async (c) => {
     const a = await own(c.req.param('id'), c.get('stellarAddress'))
     const { rows } = await ctx.db.query(`select day, metric, count, amount from dev_usage where app_id = $1 and day > (now() at time zone 'utc')::date - 31 order by day`, [a.id])
     const month = rows.filter((x) => new Date(x.day).getUTCMonth() === new Date().getUTCMonth())
-    const calls = month.filter((x) => x.metric !== 'payment').reduce((s, x) => s + Number(x.count), 0)
+    const calls = month.filter((x) => x.metric === 'call').reduce((s, x) => s + Number(x.count), 0)
     const volume = month.filter((x) => x.metric === 'payment').reduce((s, x) => s + Number(x.amount), 0)
     const estimate = Math.max(0, calls - PRICING.freeCallsPerMonth) / 1000 * PRICING.usdPer1kCalls + (volume * PRICING.paymentFeeBps) / 10_000
     return c.json({ days: rows.map((x) => ({ day: new Date(x.day).toISOString().slice(0, 10), metric: x.metric, count: Number(x.count), amount: Number(x.amount) })), month: { calls, paymentVolumeUsd: volume, estimateUsd: Math.round(estimate * 100) / 100 }, pricing: PRICING })
@@ -134,6 +184,10 @@ export function connectRoutes(ctx: Ctx) {
     const { rows } = await ctx.db.query('select id, owner, webhook_url, webhook_secret from dev_apps where key_hash = $1 and revoked_at is null', [hashKey(k)])
     if (!rows[0]) throw unauthorized('Unknown or revoked API key.')
     await rateLimit(ctx.redis, `ck:${rows[0].id}`, 600, 60)
+    // Past the free calls, each call needs prepaid balance.
+    if ((await monthCalls(ctx, rows[0].id)) >= PRICING.freeCallsPerMonth && (await devBalance(ctx, rows[0].owner)) < USD_PER_CALL)
+      throw new ApiError(402, 'balance_required', `This app has used its ${PRICING.freeCallsPerMonth} free calls this month and the developer balance is empty. Top up USDC in the Klyro developer console.`)
+    await meter(ctx, rows[0].id, 'call')
     c.set('devApp', rows[0])
     await next()
   }
@@ -316,14 +370,29 @@ export function connectRoutes(ctx: Ctx) {
         metadata: z.record(z.string(), z.unknown()).optional(),
       }),
     )
-    const { appPayout, openPayout } = await import('../stellar/cashout')
-    const deposit = (o: Record<string, any>) => ({ address: o.pay_to, asset: 'USDC', amount: o.amount_usdc, expiresAt: o.deadline })
+    const { appPayout, openPayout, cashoutFee } = await import('../stellar/cashout')
+    const { depositAccount } = await import('../stellar/deposits')
+    const kp = depositAccount(ctx)
+    if (!kp) throw unavailable('Payouts are not set up on this deployment yet.', 'payouts_unavailable')
+    // The app pays Klyro's deposit account (the amount plus Klyro's fee) with this payout's memo,
+    // or the same as one M address. Klyro forwards the amount to the payout provider.
+    const deposit = (o: Record<string, any>) => ({
+      address: kp.publicKey(),
+      memo: String(o.deposit_memo),
+      muxed: muxed(kp.publicKey(), String(o.deposit_memo)),
+      asset: 'USDC',
+      amount: fromUnits(toUnits(o.amount_usdc) + (o.fee_usdc ? toUnits(o.fee_usdc) : 0n)),
+      payoutUsdc: o.amount_usdc,
+      klyroFeeUsdc: o.fee_usdc ?? '0',
+      expiresAt: o.deadline,
+    })
     const prior = (await ctx.db.query('select * from cashout_orders where app_id = $1 and idempotency_key = $2', [app.id, i.idempotencyKey])).rows[0]
     if (prior) return c.json({ payout: appPayout(prior), deposit: deposit(prior), replayed: true })
     if (i.metadata && JSON.stringify(i.metadata).length > 2000) throw bad('metadata is limited to 2,000 characters.')
     await rateLimit(ctx.redis, `cpo:${app.id}`, 120, 3600)
     const refundTo = (await ctx.db.query('select coalesce(settlement_address, owner) as s from dev_apps where id = $1', [app.id])).rows[0].s as string
-    const row = await openPayout(ctx, { bankCode: i.bankCode, accountNumber: i.accountNumber, amountNgn: i.amountNgn, owner: refundTo, appId: app.id, appCustomerRef: i.customerRef, metadata: i.metadata, idempotencyKey: i.idempotencyKey })
+    const opened = await openPayout(ctx, { bankCode: i.bankCode, accountNumber: i.accountNumber, amountNgn: i.amountNgn, owner: refundTo, appId: app.id, appCustomerRef: i.customerRef, metadata: i.metadata, idempotencyKey: i.idempotencyKey })
+    const row = (await ctx.db.query(`update cashout_orders set fee_usdc = $2, deposit_memo = nextval('order_deposit_memo_seq') where id = $1 returning *`, [opened.id, cashoutFee(ctx, opened.amount_usdc)])).rows[0]
     await meter(ctx, app.id, 'naira_payout', Number(row.amount_usdc))
     return c.json({ payout: appPayout(row), deposit: deposit(row), replayed: false }, 201)
   })

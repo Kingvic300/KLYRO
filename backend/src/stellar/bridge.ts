@@ -136,7 +136,8 @@ export function publicOrder(o: Record<string, any>) {
     to: { chain: o.dest_chain, chainName: CHAINS[o.dest_chain]?.name ?? o.dest_chain, symbol: o.dest_symbol, recipient: o.recipient },
     expectedOut: fmt(o.amount_out, o.dest_decimals),
     minOut: fmt(o.min_amount_out, o.dest_decimals),
-    payTo: o.pay_to,
+    // Paid to Klyro, which forwards it to the bridge: the bridge's deposit address is never shown.
+    klyroFee: o.fee ?? null,
     status: o.status as Status,
     depositTx: o.deposit_tx,
     destTx: o.dest_tx,
@@ -161,7 +162,8 @@ export async function refresh(ctx: Ctx, o: Record<string, any>): Promise<Record<
   }
   if (o.status !== 'refunding') {
     const s = await oc<OcStatus>(ctx, `/v0/status?depositAddress=${encodeURIComponent(o.deposit_address)}&depositMemo=${encodeURIComponent(o.deposit_memo)}`)
-    const next = STATUS[s.status] ?? o.status
+    // 1Click can still say "pending deposit" just after Klyro paid it: never move an order back.
+    const next = STATUS[s.status] === 'awaiting_deposit' && o.status !== 'awaiting_deposit' ? o.status : (STATUS[s.status] ?? o.status)
     const destTx = s.swapDetails?.destinationChainTxHashes?.[0]?.hash ?? null
     const refund = next === 'refunding' ? (s.swapDetails?.refundedAmount ?? null) : null
     if (next === o.status && !destTx) return o
@@ -185,14 +187,47 @@ async function payBack(ctx: Ctx, o: Record<string, any>) {
   if (!rows[0]) return o
   const sac = tokens(n)[o.asset as 'XLM' | 'USDC'].contract
   try {
-    const sent = await paymasterTransfer(n, sac, o.address, BigInt(o.refund_amount))
-    const done = await ctx.db.query(`update bridge_orders set status = 'refunded', refund_tx = $2, updated_at = now() where id = $1 returning *`, [o.id, sent.hash])
+    // Klyro's fee goes back with the bridge's refund.
+    const back = BigInt(o.refund_amount) + (o.fee ? toUnits(o.fee) : 0n)
+    const sent = await paymasterTransfer(n, sac, o.address, back)
+    const done = await ctx.db.query(`update bridge_orders set status = 'refunded', refund_amount = $3, refund_tx = $2, updated_at = now() where id = $1 returning *`, [o.id, sent.hash, back.toString()])
     return done.rows[0]
   } catch (e) {
     // Leave it claimed: a payment that may have gone through must be checked by a person, not retried.
     const done = await ctx.db.query(`update bridge_orders set error = $2, updated_at = now() where id = $1 returning *`, [o.id, `refund to the user failed: ${(e as Error).message.slice(0, 200)}`])
     ctx.log.error({ order: o.id, err: (e as Error).message }, 'bridge refund failed')
     return done.rows[0]
+  }
+}
+
+/**
+ * Pays the bridge once the user has paid Klyro (a bridge's payment request): the order's amount from
+ * the paymaster to the bridge's deposit address. Klyro's fee stays. If it fails, the user gets
+ * everything back. Returns null when the request is not a bridge.
+ */
+export async function fundBridge(ctx: Ctx, requestId: string, payer: string) {
+  const n = stellarNet(ctx)
+  if (!n) return null
+  const { rows } = await ctx.db.query(`update bridge_orders set deposit_tx = 'sending', updated_at = now() where request_id = $1 and status = 'awaiting_deposit' and deposit_tx is null returning *`, [requestId])
+  const o = rows[0]
+  if (!o) return null
+  const sac = tokens(n)[o.asset as 'XLM' | 'USDC'].contract
+  try {
+    const sent = await paymasterTransfer(n, sac, o.pay_to, toUnits(o.amount_in))
+    await oc(ctx, '/v0/deposit/submit', { method: 'POST', body: { txHash: sent.hash, depositAddress: o.deposit_address, memo: o.deposit_memo } }).catch((e) =>
+      ctx.log.warn({ order: o.id, err: (e as Error).message }, 'bridge deposit notice failed; 1Click also watches the chain'),
+    )
+    const up = await ctx.db.query(`update bridge_orders set status = 'deposited', deposit_tx = $2, updated_at = now() where id = $1 returning *`, [o.id, sent.hash])
+    return { status: 'deposited' as const, order: up.rows[0] }
+  } catch (e) {
+    ctx.log.error({ order: o.id, err: (e as Error).message }, 'paying the bridge failed; paying the user back')
+    const total = toUnits(o.amount_in) + (o.fee ? toUnits(o.fee) : 0n)
+    const back = await paymasterTransfer(n, sac, payer, total).catch(() => null)
+    const up = await ctx.db.query(
+      `update bridge_orders set status = $2, deposit_tx = null, refund_amount = $3, refund_tx = $4, error = $5, updated_at = now() where id = $1 returning *`,
+      [o.id, back ? 'refunded' : 'failed', total.toString(), back?.hash ?? null, back ? 'Could not reach the bridge; refunded.' : `paying the bridge failed and the refund failed too: ${(e as Error).message.slice(0, 150)}`],
+    )
+    return { status: 'failed' as const, order: up.rows[0] }
   }
 }
 
@@ -264,10 +299,14 @@ export function bridgeRoutes(ctx: Ctx, requireStellar: MiddlewareHandler, record
        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) returning *`,
       [id, address, n.name, i.asset, i.amount, dest.assetId, dest.chain, dest.symbol, i.recipient, depositAddress, depositMemo, payTo, q.quote.amountOut, q.quote.minAmountOut, dest.decimals, q.quote.deadline ?? new Date(Date.now() + 3600_000).toISOString()],
     )
-    const order = publicOrder(rows[0])
-    // The deposit is sent as a plain transfer; /prepare adds Klyro's fee to the same batch.
+    // The user pays Klyro the amount and the fee, tied to this order; Klyro then pays the bridge.
     const fee = bridgeFee(ctx, i.amount)
-    return c.json({ order, timeEstimateSecs: q.quote.timeEstimate ?? null, klyroFee: fee ? { asset: i.asset, amount: fee, bps: ctx.cfg.STELLAR_BRIDGE_FEE_BPS } : null, action: { type: 'transfer', asset: i.asset, to: payTo, amount: i.amount, memo: `Bridge ${id}` } }, 201)
+    const total = fromUnits(toUnits(i.amount) + (fee ? toUnits(fee) : 0n))
+    const requestId = randomToken(9)
+    await ctx.db.query(`insert into payment_requests (id, network, to_address, asset, amount, memo, expires_at) values ($1,$2,$3,$4,$5,$6,$7)`, [requestId, n.name, n.paymaster.publicKey(), i.asset, total, `Klyro bridge ${id}`, rows[0].deadline])
+    const up = await ctx.db.query('update bridge_orders set fee = $2, request_id = $3 where id = $1 returning *', [id, fee, requestId])
+    const order = publicOrder(up.rows[0])
+    return c.json({ order, timeEstimateSecs: q.quote.timeEstimate ?? null, klyroFee: fee ? { asset: i.asset, amount: fee, bps: ctx.cfg.STELLAR_BRIDGE_FEE_BPS } : null, requestId, action: { type: 'transfer', asset: i.asset, to: n.paymaster.publicKey(), amount: total, memo: `Bridge ${id}` } }, 201)
   })
 
   r.post('/accounts/:address/bridge/:id/deposit', requireStellar, async (c) => {
@@ -277,7 +316,8 @@ export function bridgeRoutes(ctx: Ctx, requireStellar: MiddlewareHandler, record
     const { rows } = await ctx.db.query('select * from bridge_orders where id = $1 and address = $2', [c.req.param('id'), address])
     const o = rows[0]
     if (!o) throw notFound()
-    if (o.status !== 'awaiting_deposit') return c.json({ order: publicOrder(o) })
+    // Paid to Klyro: Klyro recorded the deposit itself when it paid the bridge.
+    if (o.status !== 'awaiting_deposit' || o.request_id) return c.json({ order: publicOrder(o) })
     // Only a confirmed transfer from this account, of this amount, to this order's address counts.
     const paid = await ctx.db.query(
       `select 1 from stellar_events where tx_hash = $1 and address = $2 and status = 'confirmed' and detail->'action'->>'to' = $3 and detail->'action'->>'amount' = $4 and detail->'action'->>'asset' = $5`,

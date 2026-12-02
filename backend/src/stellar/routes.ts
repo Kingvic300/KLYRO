@@ -27,8 +27,8 @@ import { usdPrice } from '../market/market'
 import { kycRoutes, tierRisks } from './kyc'
 import { insights, search } from './insights'
 import { billsRoutes, fulfilBill } from './bills'
-import { bridgeFee, bridgeRoutes } from './bridge'
-import { cashoutFee, cashoutRoutes } from './cashout'
+import { bridgeRoutes, fundBridge } from './bridge'
+import { cashoutRoutes, fundCashout } from './cashout'
 import { onrampRoutes } from './onramp'
 import { depositRoutes } from './deposits'
 import { developerRoutes } from '../connect/access'
@@ -394,25 +394,15 @@ export function stellarRoutes(ctx: Ctx) {
       const transfers = original.type === 'transfer' ? [{ asset: original.asset, to: original.to, amount: original.amount }] : original.type === 'batch' ? original.transfers : []
       a = { type: 'batch', transfers: [...transfers, { asset: 'USDC', to: n.paymaster.publicKey(), amount: fee.amount }] }
     }
-    // Bridge and cash-out deposits pay Klyro's fee to the paymaster in the same batch.
+    // Cash-outs and bridges are paid to Klyro (amount + fee) through a payment request; say so.
     const bridgeFees: { asset: 'XLM' | 'USDC'; amount: string; kind: 'bridge' | 'cash-out' }[] = []
-    if (a.type === 'transfer' || a.type === 'batch') {
-      const outs = a.type === 'transfer' ? [{ asset: a.asset, to: a.to, amount: a.amount }] : a.transfers
-      const tos = outs.map((t) => t.to)
-      const [bridges, cashouts] = await Promise.all([
-        ctx.db.query(`select pay_to, asset, amount_in from bridge_orders where address = $1 and status = 'awaiting_deposit' and pay_to = any($2)`, [i.account, tos]),
-        ctx.db.query(`select pay_to, 'USDC' as asset, amount_usdc as amount_in from cashout_orders where address = $1 and status = 'awaiting_deposit' and pay_to = any($2)`, [i.account, tos]),
+    if (i.requestId) {
+      const [co, br] = await Promise.all([
+        ctx.db.query(`select 'USDC' as asset, fee_usdc as fee from cashout_orders where request_id = $1`, [i.requestId]),
+        ctx.db.query(`select asset, fee from bridge_orders where request_id = $1`, [i.requestId]),
       ])
-      for (const [kind, rows, feeOf] of [['bridge', bridges.rows, bridgeFee], ['cash-out', cashouts.rows, cashoutFee]] as const)
-        for (const o of rows) {
-          if (!outs.some((t) => t.to === o.pay_to && t.asset === o.asset && toUnits(t.amount) === toUnits(String(o.amount_in)))) continue
-          const amt = feeOf(ctx, o.amount_in)
-          if (amt) bridgeFees.push({ asset: o.asset, amount: amt, kind })
-        }
-      if (bridgeFees.length) {
-        if (outs.length + bridgeFees.length > 10) throw bad('Too many payments in one batch to add Klyro\'s fee.')
-        a = { type: 'batch', transfers: [...outs, ...bridgeFees.map((f) => ({ asset: f.asset, amount: f.amount, to: n.paymaster.publicKey() }))] }
-      }
+      if (co.rows[0]?.fee) bridgeFees.push({ asset: 'USDC', amount: co.rows[0].fee, kind: 'cash-out' })
+      if (br.rows[0]?.fee) bridgeFees.push({ asset: br.rows[0].asset, amount: br.rows[0].fee, kind: 'bridge' })
     }
     const [state, known, exists] = await Promise.all([
       readAccount(n, i.account),
@@ -425,7 +415,7 @@ export function stellarRoutes(ctx: Ctx) {
     const risks = [
       ...[...merchants.values()].map((m) => ({ level: 'info' as const, code: 'verified_merchant', title: `Verified merchant: ${m.name}`, explain: 'Klyro checked that this address belongs to this business.' })),...(await tierRisks(ctx, n, i.account, original)), ...assess({ n, account: i.account, state, action: a, knownRecipients: known, exists })]
     for (const f of bridgeFees)
-      risks.push({ level: 'info' as const, code: f.kind === 'bridge' ? 'bridge_fee' : 'cashout_fee', title: `Klyro ${f.kind} fee: ${f.amount} ${f.asset}`, explain: `Klyro charges ${(f.kind === 'bridge' ? ctx.cfg.STELLAR_BRIDGE_FEE_BPS : ctx.cfg.STELLAR_CASHOUT_FEE_BPS) / 100}% on ${f.kind === 'bridge' ? 'bridges' : 'cash-outs'}. It is sent with this deposit, under the same signature.` })
+      risks.push({ level: 'info' as const, code: f.kind === 'bridge' ? 'bridge_fee' : 'cashout_fee', title: `Klyro ${f.kind} fee: ${f.amount} ${f.asset}`, explain: `Klyro charges ${(f.kind === 'bridge' ? ctx.cfg.STELLAR_BRIDGE_FEE_BPS : ctx.cfg.STELLAR_CASHOUT_FEE_BPS) / 100}% on ${f.kind === 'bridge' ? 'bridges' : 'cash-outs'}. It is included in this payment to Klyro, which sends the rest on. If it fails, you get all of it back.` })
     if (overBudget && !payInUsdc && canPayFee && i.feeMode === 'sponsored')
       risks.push({ level: 'block', code: 'sponsor_budget', title: 'Free transactions used up for today', explain: `Klyro pays the fee for ${ctx.cfg.STELLAR_SPONSORED_PER_DAY} transactions a day. Pay this fee in USDC, or wait until 00:00 UTC.` })
     const what = describe(n, original)
@@ -787,6 +777,11 @@ async function markPaid(ctx: Ctx, n: StellarDeployment, id: string, payer: strin
   if (p?.app_id) await meter(ctx, p.app_id, 'payment', p.asset === 'USDC' ? Number(p.amount ?? 0) : Number(p.amount ?? 0) * ((await usdPrice(ctx, 'stellar')) ?? 0))
   if (p?.webhook_url) await enqueueWebhook(ctx, p.webhook_url, p.webhook_secret, 'payment.confirmed', { requestId: p.id, network: n.name, to: p.to_address, from: payer, asset: p.asset, amount: p.amount, memo: p.memo, tx: hash, paidAt: p.paid_at })
   await event(ctx, { address: p.to_address, kind: 'request', title: `Payment request paid: ${p.amount ?? ''} ${p.asset}`.replace('  ', ' '), detail: { requestId: id, from: payer }, txHash: hash })
+  // A cash-out or bridge paid to Klyro: send the amount on now (or pay the user back).
+  const co = await fundCashout(ctx, id, payer)
+  if (co) await event(ctx, { address: payer, kind: 'cashout', title: co.status === 'deposited' ? `Cash-out started: ₦${co.order.amount_ngn} to ${co.order.bank_name} ••${co.order.account_last4}` : 'Cash-out could not start; refunded', detail: { orderId: co.order.id }, txHash: co.order.deposit_tx, status: co.status === 'deposited' ? 'confirmed' : 'failed' })
+  const br = await fundBridge(ctx, id, payer)
+  if (br) await event(ctx, { address: payer, kind: 'bridge', title: br.status === 'deposited' ? `Bridge started: ${br.order.amount_in} ${br.order.asset}` : 'Bridge could not start; refunded', detail: { orderId: br.order.id, recipient: br.order.recipient }, txHash: br.order.deposit_tx, status: br.status === 'deposited' ? 'confirmed' : 'failed' })
   // A bill order: buy it now, or refund.
   const bill = await fulfilBill(ctx, id, payer)
   if (bill)

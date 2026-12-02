@@ -20,7 +20,7 @@ import { b64 } from '../../src/lib/encoding'
 import { decodeB64 } from '../../src/lib/encoding'
 import { balance, paymasterAccount, paymasterTransfer, server } from '../../src/stellar/core'
 import { toUnits } from '../../src/stellar/actions'
-import { messageChallenge } from '../../src/connect/connect'
+import { messageChallenge, meter } from '../../src/connect/connect'
 import { stellarNet } from '../../src/stellar/net'
 import { webhookTick, signWebhook } from '../../src/stellar/webhooks'
 import { recurringTick } from '../../src/stellar/recurring'
@@ -294,7 +294,7 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     expect(again.json.preview.risks.map((x: { code: string }) => x.code)).not.toContain('new_recipient')
   })
 
-  it('bridges out through 1Click: pays the muxed deposit address, tracks it, and pays back a refund', async () => {
+  it('bridges out through 1Click: the user pays Klyro, Klyro pays the muxed deposit address, tracks it, and pays back a refund', async () => {
     const n = stellarNet(ctx)!
     oneClick.deposit = payee // any funded G account stands in for 1Click's deposit account
 
@@ -308,13 +308,18 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     const order = async () => {
       const q = await call('POST', `/v1/stellar/accounts/${address}/bridge`, { asset: 'XLM', amount: '1', destAsset: BASE_USDC, recipient: evm })
       expect(q.status).toBe(201)
-      expect(q.json.action.to).toMatch(/^M/)
+      // Paid to Klyro (amount + fee); the bridge's deposit address is never shown.
+      expect(q.json.action).toMatchObject({ type: 'transfer', asset: 'XLM', to: n.paymaster.publicKey(), amount: '1.003' })
+      expect(JSON.stringify(q.json)).not.toMatch(/"M[A-Z2-7]{68}"/)
       expect(q.json.klyroFee).toEqual({ asset: 'XLM', amount: '0.003', bps: 30 })
       expect(q.json.order).toMatchObject({ asset: 'XLM', amount: '1', status: 'awaiting_deposit', expectedOut: '0.39', minOut: '0.3861', to: { chain: 'base', recipient: evm } })
-      const sent = await signAndSend(q.json.action)
+      const sent = await signAndSend(q.json.action, pk, q.json.requestId)
       expect(sent.blocked ? sent.preview.risks.filter((r: { level: string }) => r.level === 'block') : []).toEqual([])
+      expect(sent.preview.risks.map((r: { code: string }) => r.code)).toContain('bridge_fee')
       expect(sent.status).toBe(200)
-      return { id: q.json.order.id as string, memo: String(oneClick.memo - 1), hash: sent.result!.hash as string }
+      const o = (await call('GET', `/v1/stellar/accounts/${address}/bridge/${q.json.order.id}`)).json.order
+      expect(o.status).toBe('deposited')
+      return { id: q.json.order.id as string, memo: String(oneClick.memo - 1), hash: o.depositTx as string }
     }
     const a = await order()
     // Refunds go to a G account Klyro controls (1Click refuses contract addresses).
@@ -327,14 +332,10 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
         .then((r) => r.json())
         .catch(() => null)
     }
-    expect(ops._embedded.records[0].asset_balance_changes[0]).toMatchObject({ to: payee, amount: '1.0000000', destination_muxed_id: a.memo })
-    // Klyro's 0.3% bridge fee went to the paymaster in the same batch.
-    expect(ops._embedded.records[0].asset_balance_changes[1]).toMatchObject({ to: n.paymaster.publicKey(), amount: '0.0030000' })
-
-    const notMine = await call('POST', `/v1/stellar/accounts/${address}/bridge/${a.id}/deposit`, { txHash: 'ab'.repeat(32) })
-    expect(notMine.status).toBe(400)
-    const dep = await call('POST', `/v1/stellar/accounts/${address}/bridge/${a.id}/deposit`, { txHash: a.hash })
-    expect(dep.json.order).toMatchObject({ status: 'deposited', depositTx: a.hash })
+    // Klyro paid the bridge exactly the order's 1 XLM, from the paymaster; its 0.3% fee stayed.
+    expect(ops._embedded.records[0].asset_balance_changes[0]).toMatchObject({ from: n.paymaster.publicKey(), to: payee, amount: '1.0000000', destination_muxed_id: a.memo })
+    const dep = await call('POST', `/v1/stellar/accounts/${address}/bridge/${a.id}/deposit`, { txHash: 'ab'.repeat(32) })
+    expect(dep.json.order).toMatchObject({ status: 'deposited', depositTx: a.hash, klyroFee: '0.003' })
     expect(oneClick.submitted).toEqual([{ txHash: a.hash, depositAddress: payee, memo: a.memo }])
     oneClick.status[a.memo] = { status: 'SUCCESS', swapDetails: { destinationChainTxHashes: [{ hash: '0xbeef', explorerUrl: '' }] } }
     const done = await call('GET', `/v1/stellar/accounts/${address}/bridge/${a.id}`)
@@ -342,15 +343,15 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
 
     // A bridge that fails: 1Click refunds Klyro, and the worker pays the user back once.
     const b = await order()
-    await call('POST', `/v1/stellar/accounts/${address}/bridge/${b.id}/deposit`, { txHash: b.hash })
     oneClick.status[b.memo] = { status: 'REFUNDED', swapDetails: { refundedAmount: '9900000', refundReason: 'price moved' } }
     const before = await balance(n, n.xlmSac, address)
     await bridgeTick(ctx)
     await bridgeTick(ctx)
-    expect((await balance(n, n.xlmSac, address)) - before).toBe(9_900_000n)
+    // The bridge's refund plus Klyro's fee.
+    expect((await balance(n, n.xlmSac, address)) - before).toBe(9_930_000n)
     const list = await call('GET', `/v1/stellar/accounts/${address}/bridge`)
     expect(list.json.items.map((o: { status: string }) => o.status)).toEqual(['refunded', 'success'])
-    expect(list.json.items[0]).toMatchObject({ refund: { amount: '0.99', tx: expect.stringMatching(/^[0-9a-f]{64}$/) }, error: 'price moved' })
+    expect(list.json.items[0]).toMatchObject({ refund: { amount: '0.993', tx: expect.stringMatching(/^[0-9a-f]{64}$/) }, error: 'price moved' })
   })
 
   it('quotes the fee in USDC when asked, and blocks it without USDC', async () => {
@@ -459,8 +460,12 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
       expect(q.status).toBe(201)
       expect(q.json.order).toMatchObject({ amountNgn: '1500', amountUsdc: '1', rate: '1500', status: 'awaiting_deposit', bank: { name: 'United Bank for Africa', accountLast4: '7890', accountName: 'ADA OBI' } })
       expect(q.json.klyroFee).toEqual({ asset: 'USDC', amount: '0.005', bps: 50 })
-      expect(q.json.action).toEqual({ type: 'transfer', asset: 'USDC', to: linq.deposit.publicKey(), amount: '1' })
-      const sent = await signAndSend(q.json.action)
+      // The user pays Klyro the amount plus the fee; Linq's deposit address is never shown.
+      expect(q.json.action).toEqual({ type: 'transfer', asset: 'USDC', to: n.paymaster.publicKey(), amount: '1.005' })
+      expect(JSON.stringify(q.json)).not.toContain(linq.deposit.publicKey())
+      // Paying Klyro any other amount is refused before signing.
+      expect((await call('POST', '/v1/stellar/prepare', { account: address, action: { ...q.json.action, amount: '1' }, requestId: q.json.requestId })).status).toBeGreaterThanOrEqual(400)
+      const sent = await signAndSend(q.json.action, pk, q.json.requestId)
       expect(sent.blocked ? sent.preview.risks.filter((r: { level: string }) => r.level === 'block') : []).toEqual([])
       expect(sent.preview.risks.map((r: { code: string }) => r.code)).toContain('cashout_fee')
       expect(sent.status).toBe(200)
@@ -472,8 +477,9 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     const a = await order()
     expect(linq.orders[0]).toMatchObject({ amountNGN: 1500, chain: 'stellar', coin: 'usdc', manualDeposit: true, bankAccount: '1234567890', bankCode: '033', bankName: 'United Bank for Africa', accountName: 'ADA OBI', currency: 'NGN', refundAddress: n.paymaster.publicKey(), customerRef: address, idempotencyKey: a.id })
     expect(linq.keys.filter((k) => k).every((k) => k === 'biz_test_key')).toBe(true)
-    // The deposit and Klyro's 0.5% fee went out in one transaction.
+    // Klyro sent Linq exactly the order's 1 USDC and kept its 0.5% fee.
     expect(await balance(n, n.usdcSac, linq.deposit.publicKey())).toBe(10_000_000n)
+    expect((await ctx.db.query('select deposit_tx, fee_usdc from cashout_orders where id = $1', [a.id])).rows[0]).toMatchObject({ fee_usdc: '0.005' })
 
     linq.status['linq-1'] = 'processing: in bank queue'
     await cashoutTick(ctx)
@@ -486,7 +492,8 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     const good = await app.request('/v1/webhooks/linq', { method: 'POST', headers: { 'content-type': 'application/json', 'x-linq-signature': 'sha256=' + createHmac('sha256', 'whsec-test-secret').update(raw).digest('hex') }, body: raw })
     expect(good.status).toBe(200)
     const done = await call('GET', `/v1/stellar/accounts/${address}/cashout`)
-    expect(done.json.items[0]).toMatchObject({ id: a.id, status: 'success', paidNgn: '1500', depositTx: a.hash })
+    expect(done.json.items[0]).toMatchObject({ id: a.id, status: 'success', paidNgn: '1500', klyroFeeUsdc: '0.005' })
+    expect(done.json.items[0].depositTx).toMatch(/^[0-9a-f]{64}$/) // Klyro's transfer to Linq
 
     // A payout that fails: Linq returns the USDC to the paymaster, and Klyro pays the user back once.
     const b = await order()
@@ -507,11 +514,12 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
       await cashoutTick(ctx)
       refunded = (await call('GET', `/v1/stellar/accounts/${address}/cashout/${b.id}`)).json.order
     }
-    expect(refunded).toMatchObject({ status: 'refunded', refund: { amount: '1' } })
+    // Linq's 1 USDC plus Klyro's fee: a failed cash-out costs the user nothing.
+    expect(refunded).toMatchObject({ status: 'refunded', refund: { amount: '1.005' } })
     expect(refunded.refund.tx).toMatch(/^[0-9a-f]{64}$/)
-    expect(await balance(n, n.usdcSac, address)).toBe(before + 10_000_000n)
+    expect(await balance(n, n.usdcSac, address)).toBe(before + 10_050_000n)
     await cashoutTick(ctx) // never twice
-    expect(await balance(n, n.usdcSac, address)).toBe(before + 10_000_000n)
+    expect(await balance(n, n.usdcSac, address)).toBe(before + 10_050_000n)
   })
 
   it('buys USDC with naira through Linq: NIN once, bank transfer, delivered via the paymaster only once it arrives', async () => {
@@ -806,7 +814,7 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     expect((await k('GET', '/v1/connect/naira/orders?customerRef=user_42')).json.items).toHaveLength(1)
   })
 
-  it('lets a Connect app pay naira into bank accounts: the app sends USDC itself, refunds come back to it', async () => {
+  it('lets a Connect app pay naira into bank accounts: the app pays Klyro with a memo, Klyro funds Linq and keeps its fee, refunds come back to it', async () => {
     const n = stellarNet(ctx)!
     const s = server(n)
     const port = (globalThis as { hookPort?: number }).hookPort
@@ -820,12 +828,36 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     expect((await k('POST', '/v1/connect/naira/verify-bank', { bankCode: '033', accountNumber: '1234567890' })).json).toEqual({ accountName: 'ADA OBI' })
     const p1 = await k('POST', '/v1/connect/naira/payouts', { bankCode: '033', accountNumber: '1234567890', amountNgn: 1500, idempotencyKey: 'payout-0001', customerRef: 'user_42', metadata: { withdrawal: 'w_9' } })
     expect(p1.status).toBe(201)
-    expect(p1.json.deposit).toMatchObject({ address: linq.deposit.publicKey(), asset: 'USDC', amount: '1' })
+    // The app pays Klyro's deposit account (amount + 0.5%) with this payout's memo; never Linq directly.
+    expect(p1.json.deposit).toMatchObject({ address: depositKp.publicKey(), asset: 'USDC', amount: '1.005', payoutUsdc: '1', klyroFeeUsdc: '0.005', memo: expect.stringMatching(/^\d{16,}$/) })
+    expect(p1.json.deposit.muxed).toMatch(/^M/)
+    expect(JSON.stringify(p1.json)).not.toContain(linq.deposit.publicKey())
     expect(p1.json.payout).toMatchObject({ amountNgn: '1500', status: 'awaiting_deposit', customerRef: 'user_42', refundTo: address, metadata: { withdrawal: 'w_9' }, bank: { accountName: 'ADA OBI', accountLast4: '7890' } })
     expect((await k('POST', '/v1/connect/naira/payouts', { bankCode: '033', accountNumber: '1234567890', amountNgn: 1500, idempotencyKey: 'payout-0001' })).json).toMatchObject({ replayed: true, payout: { id: p1.json.payout.id } })
     // Linq asked to refund failures to the paymaster (a G account), never to the app's contract.
     expect(linq.orders[linq.orders.length - 1]).toMatchObject({ refundAddress: n.paymaster.publicKey(), manualDeposit: true, customerRef: expect.stringMatching(/^app_\w+:user_42$/) })
-    // The app sent the USDC (outside Klyro); Linq pays the bank.
+    // The app pays from its own Stellar account (here: the paymaster stands in), with the memo.
+    const appPays = async (memo: string, amount: string) => {
+      const t = new TransactionBuilder(await s.getAccount(n.paymaster.publicKey()), { fee: '1000', networkPassphrase: n.passphrase })
+        .addOperation(Operation.payment({ destination: depositKp.publicKey(), asset: new Asset('USDC', n.usdcIssuer), amount }))
+        .addMemo(Memo.id(memo))
+        .setTimeout(60)
+        .build()
+      t.sign(n.paymaster)
+      expect((await s.pollTransaction((await s.sendTransaction(t)).hash, { attempts: 30 })).status).toBe('SUCCESS')
+      for (let i = 0; i < 10; i++) {
+        await new Promise((r) => setTimeout(r, 1500))
+        await depositTick(ctx)
+        if ((await ctx.db.query(`select 1 from stellar_deposits where memo = $1 and status <> 'forwarding'`, [memo])).rowCount) return
+      }
+    }
+    const linqBefore = await balance(n, n.usdcSac, linq.deposit.publicKey())
+    const depBefore = await balance(n, n.usdcSac, depositKp.publicKey())
+    await appPays(p1.json.deposit.memo, '1.005')
+    expect((await k('GET', `/v1/connect/naira/payouts/${p1.json.payout.id}`)).json.payout.status).toBe('deposited')
+    // Linq got exactly the payout; Klyro kept its 0.5%.
+    expect(await balance(n, n.usdcSac, linq.deposit.publicKey())).toBe(linqBefore + 10_000_000n)
+    expect(await balance(n, n.usdcSac, depositKp.publicKey())).toBe(depBefore + 50_000n)
     const l1 = `linq-${linq.orders.length}`
     linq.status[l1] = 'processing: in bank queue'
     await cashoutTick(ctx)
@@ -833,8 +865,16 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     await cashoutTick(ctx)
     expect((await k('GET', `/v1/connect/naira/payouts/${p1.json.payout.id}`)).json.payout.status).toBe('success')
 
-    // A payout that fails before Klyro ever saw the deposit: Linq refunds to the paymaster, Klyro returns it to the app.
+    // Paying too little is sent straight back to the app, and the payout stops.
+    const short = await k('POST', '/v1/connect/naira/payouts', { bankCode: '033', accountNumber: '1234567890', amountNgn: 1500, idempotencyKey: 'payout-short' })
+    const appBefore = await balance(n, n.usdcSac, address)
+    await appPays(short.json.deposit.memo, '1')
+    expect((await k('GET', `/v1/connect/naira/payouts/${short.json.payout.id}`)).json.payout).toMatchObject({ status: 'failed', error: expect.stringMatching(/1.005 was due/) })
+    expect(await balance(n, n.usdcSac, address)).toBe(appBefore + 10_000_000n)
+
+    // A payout that fails after Klyro funded it: Linq refunds to the paymaster, Klyro returns it and its fee to the app.
     const p2 = await k('POST', '/v1/connect/naira/payouts', { bankCode: '033', accountNumber: '1234567890', amountNgn: 1500, idempotencyKey: 'payout-0002' })
+    await appPays(p2.json.deposit.memo, '1.005')
     const l2 = `linq-${linq.orders.length}`
     linq.status[l2] = 'failed'
     await cashoutTick(ctx)
@@ -852,8 +892,8 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
       await cashoutTick(ctx)
       got = (await k('GET', `/v1/connect/naira/payouts/${p2.json.payout.id}`)).json.payout
     }
-    expect(got).toMatchObject({ status: 'refunded', refund: { amount: '1' } })
-    expect(await balance(n, n.usdcSac, address)).toBe(before + 10_000_000n)
+    expect(got).toMatchObject({ status: 'refunded', refund: { amount: '1.005' } })
+    expect(await balance(n, n.usdcSac, address)).toBe(before + 10_050_000n)
     // Signed webhooks for each step, with the app's own metadata.
     hooks.length = 0
     await webhookTick(ctx)
@@ -865,6 +905,53 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     expect(JSON.parse(h.body).data).toMatchObject({ id: p1.json.payout.id, metadata: { withdrawal: 'w_9' } })
     // App payouts never show up as the developer's own cash-outs.
     expect((await call('GET', `/v1/stellar/accounts/${address}/cashout`)).json.items.map((x: { id: string }) => x.id)).not.toContain(p1.json.payout.id)
+  })
+
+  it('charges developers from a prepaid USDC balance: top up by memo, calls past the free 500 cost $0.002, the API stops at zero', async () => {
+    const n = stellarNet(ctx)!
+    const s = server(n)
+    const bill = await call('GET', `/v1/stellar/accounts/${address}/developer/billing`)
+    expect(bill.json).toMatchObject({ balanceUsd: 0, topUp: { address: depositKp.publicKey(), asset: 'USDC', memo: expect.stringMatching(/^\d{16,}$/) }, pricing: { freeCallsPerMonth: 500, usdPerCall: 0.002 } })
+    expect(bill.json.topUp.muxed).toMatch(/^M/)
+    const made = await call('POST', `/v1/stellar/accounts/${address}/apps`, { name: 'Billing test' })
+    const key = made.json.apiKey
+    const appId = made.json.id
+    const rate = async () => {
+      const r = await app.request('/v1/connect/naira/rate', { headers: { 'x-klyro-key': key, 'x-test-ip': '10.0.0.8' } })
+      return { status: r.status, json: (await r.json()) as Record<string, any> }
+    }
+    expect((await rate()).status).toBe(200) // inside the free calls
+    // Use up the free calls: the next call needs a balance, and there is none.
+    await ctx.db.query(`update dev_usage set count = 500 where app_id = $1 and metric = 'call'`, [appId])
+    const stop = await rate()
+    expect([stop.status, stop.json.code]).toEqual([402, 'balance_required'])
+
+    // Top up 0.01 USDC to the deposit account with the developer's memo.
+    const t = new TransactionBuilder(await s.getAccount(n.paymaster.publicKey()), { fee: '1000', networkPassphrase: n.passphrase })
+      .addOperation(Operation.payment({ destination: depositKp.publicKey(), asset: new Asset('USDC', n.usdcIssuer), amount: '0.01' }))
+      .addMemo(Memo.id(bill.json.topUp.memo))
+      .setTimeout(60)
+      .build()
+    t.sign(n.paymaster)
+    expect((await s.pollTransaction((await s.sendTransaction(t)).hash, { attempts: 30 })).status).toBe('SUCCESS')
+    let after: any = null
+    for (let i = 0; i < 10 && !(after?.balanceUsd > 0); i++) {
+      await new Promise((r) => setTimeout(r, 1500))
+      await depositTick(ctx)
+      after = (await call('GET', `/v1/stellar/accounts/${address}/developer/billing`)).json
+    }
+    expect(after.balanceUsd).toBeCloseTo(0.01, 7)
+    expect(after.topups[0]).toMatchObject({ usd: 0.01 })
+    await depositTick(ctx) // credited once
+    expect((await call('GET', `/v1/stellar/accounts/${address}/developer/billing`)).json.balanceUsd).toBeCloseTo(0.01, 7)
+
+    // Each call past the free 500 costs $0.002.
+    expect((await rate()).status).toBe(200)
+    expect((await call('GET', `/v1/stellar/accounts/${address}/developer/billing`)).json.balanceUsd).toBeCloseTo(0.008, 7)
+    // A Klyro user's $10 payment to the app costs the developer 0.5%: $0.05. Below zero, the API stops.
+    await meter(ctx, appId, 'payment', 10)
+    expect((await call('GET', `/v1/stellar/accounts/${address}/developer/billing`)).json.balanceUsd).toBeCloseTo(-0.042, 7)
+    expect((await rate()).status).toBe(402)
   })
 
   it('refuses to delete an account that still holds money, and says what to move', async () => {

@@ -42,8 +42,8 @@ export interface NairaPayout {
   amountUsdc: string
   rate: string
   bank: { name: string; code: string; accountLast4: string; accountName: string }
-  /** Where your USDC goes (the payout order's deposit address). */
-  payTo: string
+  /** Klyro's fee on this payout, in USDC (included in the deposit amount). */
+  klyroFeeUsdc: string | null
   status: 'awaiting_deposit' | 'deposited' | 'processing' | 'success' | 'refund_due' | 'refunding' | 'refunded' | 'failed' | 'expired'
   paidNgn: string | null
   refund: { amount: string; tx: string | null } | null
@@ -114,11 +114,13 @@ export class KlyroServer {
     return (await this.req<{ accountName: string }>('POST', '/v1/connect/naira/verify-bank', { bankCode, accountNumber })).accountName
   }
   /**
-   * Pays naira into a bank account. Send exactly `deposit.amount` USDC from your own Stellar wallet
-   * to `deposit.address` before `deposit.expiresAt` (10 minutes). Reusing `idempotencyKey` returns the same payout.
+   * Pays naira into a bank account. Send exactly `deposit.amount` USDC (the payout plus Klyro's 0.5%)
+   * on Stellar to `deposit.address` with `deposit.memo` as an ID memo (or to `deposit.muxed`) before
+   * `deposit.expiresAt`. Klyro forwards the payout and keeps its fee; too little is sent back.
+   * Reusing `idempotencyKey` returns the same payout.
    */
   createNairaPayout(p: { bankCode: string; accountNumber: string; amountNgn: number; idempotencyKey: string; customerRef?: string; metadata?: Record<string, unknown> }) {
-    return this.req<{ payout: NairaPayout; deposit: { address: string; asset: 'USDC'; amount: string; expiresAt: string }; replayed: boolean }>('POST', '/v1/connect/naira/payouts', p)
+    return this.req<{ payout: NairaPayout; deposit: { address: string; memo: string; muxed: string; asset: 'USDC'; amount: string; payoutUsdc: string; klyroFeeUsdc: string; expiresAt: string }; replayed: boolean }>('POST', '/v1/connect/naira/payouts', p)
   }
   async getNairaPayout(id: string) {
     return (await this.req<{ payout: NairaPayout }>('GET', `/v1/connect/naira/payouts/${encodeURIComponent(id)}`)).payout
