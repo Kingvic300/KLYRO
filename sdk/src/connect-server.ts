@@ -35,12 +35,33 @@ export interface NairaOrder {
   createdAt: string
 }
 
+/** A naira payout to a bank account, funded by USDC you send from your own wallet. */
+export interface NairaPayout {
+  id: string
+  amountNgn: string
+  amountUsdc: string
+  rate: string
+  bank: { name: string; code: string; accountLast4: string; accountName: string }
+  /** Where your USDC goes (the payout order's deposit address). */
+  payTo: string
+  status: 'awaiting_deposit' | 'deposited' | 'processing' | 'success' | 'refund_due' | 'refunding' | 'refunded' | 'failed' | 'expired'
+  paidNgn: string | null
+  refund: { amount: string; tx: string | null } | null
+  /** Where a failed payout's USDC comes back to (your settlement address). */
+  refundTo: string
+  customerRef: string | null
+  metadata: Record<string, unknown> | null
+  error: string | null
+  deadline: string
+  createdAt: string
+}
+
 export class KlyroServer {
   private readonly key: string
   private readonly api: string
   constructor(o: { apiKey: string; apiUrl?: string }) {
     this.key = o.apiKey
-    this.api = (o.apiUrl ?? 'https://api.klyro.app').replace(/\/$/, '')
+    this.api = (o.apiUrl ?? 'https://klyro-21k9.onrender.com').replace(/\/$/, '')
   }
   private async req<T>(method: string, path: string, body?: unknown): Promise<T> {
     const r = await fetch(`${this.api}${path}`, { method, headers: { 'content-type': 'application/json', 'x-klyro-key': this.key }, body: body === undefined ? undefined : JSON.stringify(body) })
@@ -80,6 +101,30 @@ export class KlyroServer {
   }
   async listNairaOrders(customerRef?: string) {
     return (await this.req<{ items: NairaOrder[] }>('GET', `/v1/connect/naira/orders${customerRef ? `?customerRef=${encodeURIComponent(customerRef)}` : ''}`)).items
+  }
+
+  /* ------------------------------------------------ naira payouts */
+
+  /** Banks Klyro can pay out to. */
+  async nairaBanks() {
+    return (await this.req<{ items: { name: string; code: string }[] }>('GET', '/v1/connect/naira/banks')).items
+  }
+  /** The name the bank holds for an account: show it to your user before paying out. */
+  async verifyBank(bankCode: string, accountNumber: string) {
+    return (await this.req<{ accountName: string }>('POST', '/v1/connect/naira/verify-bank', { bankCode, accountNumber })).accountName
+  }
+  /**
+   * Pays naira into a bank account. Send exactly `deposit.amount` USDC from your own Stellar wallet
+   * to `deposit.address` before `deposit.expiresAt` (10 minutes). Reusing `idempotencyKey` returns the same payout.
+   */
+  createNairaPayout(p: { bankCode: string; accountNumber: string; amountNgn: number; idempotencyKey: string; customerRef?: string; metadata?: Record<string, unknown> }) {
+    return this.req<{ payout: NairaPayout; deposit: { address: string; asset: 'USDC'; amount: string; expiresAt: string }; replayed: boolean }>('POST', '/v1/connect/naira/payouts', p)
+  }
+  async getNairaPayout(id: string) {
+    return (await this.req<{ payout: NairaPayout }>('GET', `/v1/connect/naira/payouts/${encodeURIComponent(id)}`)).payout
+  }
+  async listNairaPayouts(customerRef?: string) {
+    return (await this.req<{ items: NairaPayout[] }>('GET', `/v1/connect/naira/payouts${customerRef ? `?customerRef=${encodeURIComponent(customerRef)}` : ''}`)).items
   }
 
   /** True when `signed` came from a passkey on that Klyro account, for your app and this exact message. */

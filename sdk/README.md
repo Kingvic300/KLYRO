@@ -1,8 +1,11 @@
 # @klyro/sdk
 
-Passkey smart accounts for Solana. Users sign in with Face ID, a fingerprint, a security key, or a PIN-locked browser key. Your app prepares readable transactions, the user approves them with their passkey, and a relayer submits them with sponsored fees.
+Passkey wallets and naira payments for your app, on Stellar.
 
-> Status: devnet preview. The Klyro on-chain program is not deployed yet, so `approve()` returns a fully verified, signed approval (`status: "signed"`). With `apiUrl` set it is posted to your relayer.
+- **Klyro Connect (browser):** let people connect their Klyro wallet, pay, sign messages and approve spending sessions in a Klyro popup. Passkey, no seed phrase, fees covered.
+- **Naira (server):** your users pay in naira by bank transfer and you receive USDC; or pay naira out to any Nigerian bank account. Signed webhooks for every step.
+
+Server features need an API key from the [developer console](https://klyro-w48l.vercel.app/console). Access is by invitation: [request access](https://klyro-w48l.vercel.app/developers/apply).
 
 ## Install
 
@@ -10,7 +13,43 @@ Passkey smart accounts for Solana. Users sign in with Face ID, a fingerprint, a 
 npm i @klyro/sdk
 ```
 
-## Quick start
+## Connect (browser)
+
+```ts
+import { KlyroConnect } from '@klyro/sdk/connect'
+
+const klyro = new KlyroConnect({ appId: 'app_…' })
+const { address } = await klyro.connect()          // the user's Klyro wallet
+const paid = await klyro.pay(paymentRequestId)      // { hash, address }
+const signed = await klyro.signMessage('Log in to Acme') // verify it on your server
+```
+
+## Server: payments, naira and webhooks
+
+```ts
+import { KlyroServer, verifyWebhook } from '@klyro/sdk/connect/server'
+
+const klyro = new KlyroServer({ apiKey: process.env.KLYRO_API_KEY! })
+
+// Accept a USDC or XLM payment in the Klyro popup
+const req = await klyro.createPaymentRequest({ to: 'G…', asset: 'USDC', amount: '10' })
+
+// Collect naira: verify the user once, then open an order and show them order.payTo
+await klyro.verifyNairaCustomer({ customerRef: user.id, firstName, lastName, email, phone, nin })
+const { order } = await klyro.createNairaOrder({ customerRef: user.id, amountNgn: 5000, idempotencyKey: `buy-${id}`, metadata: { credits: 500 } })
+
+// Webhooks: check the signature on the raw body
+if (!verifyWebhook(rawBody, req.headers['x-klyro-signature'], process.env.KLYRO_WEBHOOK_SECRET!)) throw new Error('bad signature')
+```
+
+Naira guide (collections, payouts, statuses, errors): [CONNECT_NAIRA.md](https://github.com/Kingvic300/KLYRO/blob/main/docs/CONNECT_NAIRA.md).
+
+## Solana (preview)
+
+The root export is a Solana passkey-account client. **Preview only:** the Klyro Solana program is not deployed yet, so `approve()` returns a verified, signed approval without submitting it.
+
+### Quick start
+
 
 ```ts
 import { Klyro } from '@klyro/sdk'
@@ -30,7 +69,7 @@ const wallet = await klyro.connect({ method: 'pin', pin: '2580', create: true })
 await wallet.approve(tx, { pin: '2580' })
 ```
 
-## API
+### API
 
 | Call | Does |
 | --- | --- |
@@ -52,7 +91,7 @@ await wallet.approve(tx, { pin: '2580' })
 | `wallet.approve(tx, { pin })` | Sign, verify, relay. Throws `KlyroError` on a blocked transaction. |
 | `wallet.backup()` | JSON for `klyro.restore()`. |
 
-## Server
+### Solana relayer (server)
 
 ```ts
 import { Relayer, verifyApproval } from '@klyro/sdk/server'
@@ -72,6 +111,6 @@ app.post('/relay', async (req, res) => {
 
 `verifyApproval` runs the same checks as the program: ceremony type, challenge bound to the message, origin, relying party, user present and verified, replay counter, and the P-256 signature.
 
-## Errors
+### Errors (Solana)
 
 `KlyroError.code`: `blocked_by_policy`, `signature_mismatch`, `not_found`, `invalid_request`, `invalid_network`, `relay_failed`, plus server codes passed through.
