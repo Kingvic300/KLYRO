@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { AlertTriangle, ArrowLeft, Check, Fingerprint, KeyRound, Loader2, Smartphone, Usb } from 'lucide-react'
+import { ArrowLeft, Check, Fingerprint, Loader2 } from 'lucide-react'
 import { BlinkFace } from '../../components/BlinkFace'
 import { Core } from '../../components/Core'
 import { Logo } from '../../components/Logo'
@@ -13,11 +13,9 @@ import { fromB64, fromB64url, short, toB64 } from '../../lib/bytes'
 import { lookupAccount, registerAccount, relayReady, serverSignIn } from '../../lib/backend'
 import {
   capabilities,
-  createBrowserKey,
   createPasskey,
   discoverPasskey,
   explainPasskeyError,
-  MIN_PIN,
   unlockBrowserKey,
   type Capabilities,
   type PasskeyRecord,
@@ -28,7 +26,7 @@ import { getState, log, markUnlocked, setState, type Account } from '../../lib/s
 import { StellarError, adoptStellarSession, signInWithAnyPasskey } from '../../lib/stellar'
 
 type Step = { label: string; state: 'wait' | 'run' | 'ok' }
-type Method = 'passkey' | 'pin' | 'phone'
+type Method = 'passkey' | 'phone'
 
 const promises = [
   { title: 'Nothing to write down', body: 'Your key lives in your device or browser, never in a phrase you have to store.' },
@@ -38,8 +36,6 @@ const promises = [
 
 export default function Onboard() {
   const [label, setLabel] = useState('')
-  const [pin, setPin] = useState('')
-  const [pin2, setPin2] = useState('')
   const [busy, setBusy] = useState(false)
   const [caps, setCaps] = useState<Capabilities | null>(null)
   const [method, setMethod] = useState<Method>('passkey')
@@ -52,6 +48,7 @@ export default function Onboard() {
   useEffect(() => {
     capabilities().then((c) => {
       setCaps(c)
+      // No Face ID, fingerprint or Windows Hello here (Firefox on Linux, many desktops): use the phone.
       if (!c.webauthn || !c.platform) setMethod('phone')
     })
   }, [])
@@ -104,18 +101,14 @@ export default function Onboard() {
 
   async function create() {
     const name = label.trim() || 'My Klyro wallet'
-    if (method === 'pin') {
-      if (pin.length < MIN_PIN) return toast.error('PIN too short', `Use at least ${MIN_PIN} digits.`)
-      if (pin !== pin2) return toast.error('PINs don’t match', 'Type the same PIN in both fields.')
-    }
     setBusy(true)
     setSteps([
-      { label: method === 'pin' ? 'Make a key in this browser' : 'Create passkey', state: 'run' },
+      { label: 'Create passkey', state: 'run' },
       { label: 'Derive your smart account', state: 'wait' },
       { label: 'Derive your deposit address', state: 'wait' },
     ])
     try {
-      await finish(method === 'pin' ? await createBrowserKey(name, pin) : await createPasskey(name), method === 'pin' ? pin : undefined)
+      await finish(await createPasskey(name))
     } catch (e) {
       setSteps(null)
       fail(e)
@@ -195,8 +188,6 @@ export default function Onboard() {
     }
   }
 
-  // No Face ID, fingerprint or Windows Hello here (Firefox on Linux, many desktops): offer the phone.
-  const noBuiltIn = !!caps && (!caps.webauthn || !caps.platform)
   const passkeyNote = !caps
     ? 'Checking this device…'
     : !caps.webauthn
@@ -221,7 +212,7 @@ export default function Onboard() {
         <motion.section initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease }} className="flex items-center justify-center px-2 py-10 sm:px-8">
           <div className="w-full max-w-md">
             <h1 className="font-display text-4xl leading-[1.05] font-semibold tracking-tight sm:text-5xl">Create your wallet</h1>
-            <p className="mt-4 text-lg leading-relaxed text-dim">Pick how you want to sign. You can add the other method later.</p>
+            <p className="mt-4 text-lg leading-relaxed text-dim">{method === 'phone' ? 'Use your phone: Face ID or your fingerprint protects your wallet.' : 'Face ID, your fingerprint or Windows Hello protects your wallet. No password, no seed phrase.'}</p>
 
             <AnimatePresence mode="wait">
               {steps ? (
@@ -260,56 +251,17 @@ export default function Onboard() {
                     create()
                   }}
                 >
-                  <div className={cx('grid gap-2', noBuiltIn ? 'grid-cols-3' : 'grid-cols-2')} role="radiogroup" aria-label="Signing method">
-                    {(
-                      [
-                        ...(noBuiltIn ? [{ id: 'phone', icon: Smartphone, title: 'Phone', sub: 'Face ID, fingerprint' }] : []),
-                        { id: 'passkey', icon: caps && !caps.platform ? Usb : Fingerprint, title: 'Passkey', sub: caps && !caps.platform ? 'Security key' : 'Biometrics' },
-                        { id: 'pin', icon: KeyRound, title: 'Browser key', sub: 'PIN, no Bluetooth' },
-                      ] as { id: Method; icon: typeof Fingerprint; title: string; sub: string }[]
-                    ).map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={method === m.id}
-                        disabled={m.id === 'passkey' && caps?.webauthn === false}
-                        onClick={() => setMethod(m.id)}
-                        className={cx(
-                          'relative rounded-2xl border p-4 text-left transition-colors disabled:opacity-40',
-                          method === m.id ? 'border-fg bg-panel' : 'border-line hover:border-line-strong',
-                        )}
-                      >
-                        {method === m.id && <motion.span layoutId="method-dot" className="absolute top-4 right-4 size-2.5 rounded-full bg-acid ring-4 ring-acid/30" />}
-                        <m.icon className="size-5" strokeWidth={1.7} />
-                        <span className="mt-3 block font-semibold">{m.title}</span>
-                        <span className="block text-sm text-dim">{m.sub}</span>
-                      </button>
-                    ))}
-                  </div>
-
                   {method === 'phone' ? (
                     <PhoneHandoff intro="This device has no built-in passkey. Make your wallet on your phone instead: Face ID or your fingerprint protects it, and the passkey never leaves your phone." />
                   ) : (
                   <>
-                  <p className="text-sm leading-relaxed text-dim">
-                    {method === 'passkey'
-                      ? passkeyNote
-                      : `Can't hold money: your Klyro wallet needs a passkey. A P-256 key made in this browser and encrypted with your PIN (Argon2id, 64 MiB). Works in any browser without Bluetooth. Spending is capped at ${BROWSER_CAP.perTx} USDC per transfer and ${BROWSER_CAP.daily} USDC a day until you add a hardware passkey.`}
-                  </p>
+                  {caps && !caps.platform && <p className="text-sm leading-relaxed text-dim">{passkeyNote}</p>}
 
                   <Field label="Wallet name" placeholder="Ada’s wallet" value={label} maxLength={32} onChange={(e) => setLabel(e.target.value)} />
 
-                  {method === 'pin' && (
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      <PinField label="PIN" value={pin} onChange={setPin} hint={`${MIN_PIN} digits`} />
-                      <PinField label="Confirm PIN" value={pin2} onChange={setPin2} />
-                    </div>
-                  )}
-
                   <Button variant="primary" type="submit" disabled={busy || !caps} className="h-13 w-full text-base">
-                    {method === 'pin' ? <KeyRound className="size-5" strokeWidth={1.8} /> : <Fingerprint className="size-5" strokeWidth={1.8} />}
-                    {method === 'pin' ? 'Create with PIN' : 'Create with passkey'}
+                    <Fingerprint className="size-5" strokeWidth={1.8} />
+                    Create with passkey
                   </Button>
                   {caps?.webauthn && (
                     <Button type="button" disabled={busy} onClick={signInPasskey} className="h-13 w-full text-base">
@@ -322,11 +274,6 @@ export default function Onboard() {
               )}
             </AnimatePresence>
 
-            {!caps?.webauthn && caps && (
-              <p className="mt-4 flex gap-3 rounded-2xl bg-warn/10 p-4 text-sm text-warn">
-                <AlertTriangle className="size-5 shrink-0" /> This browser can’t use passkeys, so Klyro will use a browser key with a PIN.
-              </p>
-            )}
 
             {!steps && known.length > 0 && (
               <div className="mt-10">

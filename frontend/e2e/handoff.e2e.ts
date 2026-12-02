@@ -41,8 +41,8 @@ async function main() {
     // Read the link the QR code shows, as a phone camera would.
     const qrUrl = await computer.locator('[data-qr-url]').getAttribute('data-qr-url', { timeout: 30_000 })
     const id = new URL(qrUrl!).searchParams.get('handoff')!
-    await computer.getByRole('radio', { name: /Phone/ }).waitFor()
-    assert.equal(await computer.getByRole('radio', { name: /Phone/ }).getAttribute('aria-checked'), 'true')
+    // Only the phone is offered: no PIN key, no security key.
+    assert.equal(await computer.getByRole('button', { name: /Create with/ }).count(), 0)
     await computer.getByText('Waiting for your phone…').waitFor()
     await shot(computer, '1-computer-qr')
     step('computer shows the QR sign-in request', { id: id.slice(0, 6) })
