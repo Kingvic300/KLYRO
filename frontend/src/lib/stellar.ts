@@ -352,6 +352,33 @@ export const bridge = {
   get: (address: string, id: string) => call<{ order: BridgeOrder }>('GET', `/v1/stellar/accounts/${address}/bridge/${id}`, undefined, true),
 }
 
+export interface CashoutOrder {
+  id: string
+  amountNgn: string
+  amountUsdc: string
+  rate: string
+  bank: { name: string; code: string; accountLast4: string; accountName: string }
+  payTo: string
+  status: 'awaiting_deposit' | 'deposited' | 'processing' | 'success' | 'refund_due' | 'refunding' | 'refunded' | 'failed' | 'expired'
+  depositTx: string | null
+  paidNgn: string | null
+  refund: { amount: string; tx: string | null } | null
+  error: string | null
+  deadline: string
+  createdAt: string
+}
+
+/** Cash out USDC to a Nigerian bank account (Linq). */
+export const cashout = {
+  options: () => call<{ enabled: boolean; reason?: string; banks: { name: string; code: string }[]; rate: number | null; feeBps: number }>('GET', '/v1/stellar/cashout/options'),
+  verifyBank: (address: string, body: { bankCode: string; accountNumber: string }) => call<{ accountName: string; bankName: string | null }>('POST', `/v1/stellar/accounts/${address}/cashout/verify-bank`, body, true),
+  create: (address: string, body: { bankCode: string; accountNumber: string; amountNgn: number }) =>
+    call<{ order: CashoutOrder; klyroFee: { asset: 'USDC'; amount: string; bps: number } | null; action: StellarAction }>('POST', `/v1/stellar/accounts/${address}/cashout`, body, true),
+  deposit: (address: string, id: string, txHash: string) => call<{ order: CashoutOrder }>('POST', `/v1/stellar/accounts/${address}/cashout/${id}/deposit`, { txHash }, true),
+  list: (address: string) => call<{ items: CashoutOrder[] }>('GET', `/v1/stellar/accounts/${address}/cashout`, undefined, true),
+  get: (address: string, id: string) => call<{ order: CashoutOrder }>('GET', `/v1/stellar/accounts/${address}/cashout/${id}`, undefined, true),
+}
+
 export const sui = {
   config: () => call<{ enabled: boolean; network?: string; sponsor?: string }>('GET', '/v1/sui/config'),
   account: (publicKey: string) => call<{ address: string; balances: Record<string, string> }>('GET', `/v1/sui/account?publicKey=${encodeURIComponent(publicKey)}`),

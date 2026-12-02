@@ -648,7 +648,7 @@ export function Footer() {
             ))}
           </nav>
         </div>
-        <p className="text-sm text-dim">Devnet preview. Not audited. Do not store real funds.</p>
+        <p className="text-sm text-dim">Live on Stellar mainnet. Solana coming soon. Not audited: keep amounts small.</p>
       </div>
     </footer>
   )

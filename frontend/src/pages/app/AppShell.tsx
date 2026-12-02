@@ -31,32 +31,32 @@ import { BalanceEye, Money } from '../../components/Privacy'
 import { Logo, Mark } from '../../components/Logo'
 import { AnimatedNumber, CopyText, ThemeToggle, cx, ease, stagger } from '../../components/ui'
 import { short } from '../../lib/bytes'
-import { usePortfolio, useSlot } from '../../lib/hooks'
+import { useStellarState } from '../../components/StellarGate'
+import { SoonTag } from '../../components/ComingSoon'
 import { fmtUsd } from '../../lib/solana'
 import { getState, lock, sessionExpired, useStore } from '../../lib/store'
 import { toast } from '../../components/Toast'
 import LockScreen from './LockScreen'
 import Onboard from './Onboard'
 
-type Item = { to: string; label: string; icon: LucideIcon; end?: boolean; match?: string[] }
+type Item = { to: string; label: string; icon: LucideIcon; end?: boolean; match?: string[]; soon?: boolean }
 const groups: { name: string; items: Item[] }[] = [
   {
     name: 'Wallet',
     items: [
-      { to: '/app', end: true, label: 'Home', icon: HomeIcon, match: ['/app/tokens', '/app/activity'] },
+      { to: '/app', end: true, label: 'Home', icon: HomeIcon, match: ['/app/portfolio', '/app/networks'] },
       { to: '/app/pay', label: 'Pay', icon: QrCode, match: ['/app/requests', '/app/recurring', '/app/stellar-bills'] },
-      { to: '/app/send', label: 'Send', icon: SendIcon },
-      { to: '/app/receive', label: 'Receive', icon: ReceiveIcon },
+      { to: '/app/send', label: 'Send', icon: SendIcon, soon: true },
+      { to: '/app/receive', label: 'Receive', icon: ReceiveIcon, soon: true },
       { to: '/app/swap', label: 'Swap', icon: ArrowLeftRight },
-      { to: '/app/portfolio', label: 'Portfolio', icon: PieChart, match: ['/app/networks'] },
     ],
   },
   {
     name: 'Apps',
     items: [
-      { to: '/app/buy', label: 'Naira', icon: Banknote, match: ['/app/cash-out', '/app/bills'] },
-      { to: '/app/earn', label: 'Earn', icon: TrendingUp },
-      { to: '/app/dapps', label: 'dApps', icon: LayoutGrid },
+      { to: '/app/cash-out', label: 'Naira', icon: Banknote, match: ['/app/buy', '/app/bills'] },
+      { to: '/app/earn', label: 'Earn', icon: TrendingUp, soon: true },
+      { to: '/app/dapps', label: 'dApps', icon: LayoutGrid, soon: true },
       { to: '/app/assistant', label: 'Assistant', icon: Bot },
       { to: '/app/connect', label: 'Connect', icon: Code2, match: ['/app/dev'] },
     ],
@@ -64,8 +64,8 @@ const groups: { name: string; items: Item[] }[] = [
   {
     name: 'Account',
     items: [
-      { to: '/app/security', label: 'Security', icon: ShieldCheck, match: ['/app/verify', '/app/recovery', '/app/sessions', '/app/controls'] },
-      { to: '/app/contacts', label: 'Contacts', icon: BookUser, match: ['/app/names'] },
+      { to: '/app/security', label: 'Security', icon: ShieldCheck, match: ['/app/verify'] },
+      { to: '/app/contacts', label: 'Contacts', icon: BookUser },
       { to: '/app/settings', label: 'Settings', icon: Settings },
     ],
   },
@@ -74,17 +74,13 @@ const all = groups.flatMap((g) => g.items)
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 const commands: Command[] = [
   ...all.map((n) => ({ id: n.to, label: n.label, group: 'Pages', icon: n.icon, to: n.to })),
-  { id: '/app/tokens', label: 'Tokens', group: 'Pages', icon: HomeIcon, to: '/app/tokens', keywords: 'balances spl' },
-  { id: '/app/activity', label: 'Activity', group: 'Pages', icon: HomeIcon, to: '/app/activity', keywords: 'history transactions' },
   { id: '/app/cash-out', label: 'Cash out', group: 'Pages', icon: Banknote, to: '/app/cash-out', keywords: 'naira bank offramp' },
   { id: '/app/bills', label: 'Bills and airtime', group: 'Pages', icon: Banknote, to: '/app/bills', keywords: 'naira electricity data tv' },
-  { id: '/app/names', label: 'Names', group: 'Pages', icon: BookUser, to: '/app/names', keywords: 'sol domain lookup' },
-  { id: '/app/sessions', label: 'Sessions', group: 'Pages', icon: ShieldCheck, to: '/app/sessions', keywords: 'session keys apps' },
   { id: '/app/verify', label: 'Account tiers (NIN, BVN)', group: 'Pages', icon: ShieldCheck, to: '/app/verify', keywords: 'kyc nin bvn limits verify' },
   { id: '/app/requests', label: 'Request money', group: 'Pages', icon: QrCode, to: '/app/requests', keywords: 'payment link invoice' },
   { id: '/app/recurring', label: 'Recurring payments', group: 'Pages', icon: QrCode, to: '/app/recurring', keywords: 'subscription schedule' },
+  { id: '/app/portfolio', label: 'Portfolio', group: 'Pages', icon: PieChart, to: '/app/portfolio', keywords: 'balances holdings' },
   { id: '/app/networks', label: 'Networks', group: 'Pages', icon: PieChart, to: '/app/networks', keywords: 'chains ethereum solana sui starknet base health' },
-  { id: '/app/controls', label: 'Limits and fees', group: 'Pages', icon: ShieldCheck, to: '/app/controls', keywords: 'policy sponsorship' },
 ]
 
 /** Pages that share one sidebar item show these tabs at the top. */
@@ -96,7 +92,7 @@ const sections: { label: string; to: string }[][] = [
     { label: 'Airtime and bills', to: '/app/stellar-bills' },
   ],
   [
-    { label: 'Portfolio', to: '/app/portfolio' },
+    { label: 'Portfolio', to: '/app' },
     { label: 'Networks', to: '/app/networks' },
   ],
   [
@@ -106,24 +102,13 @@ const sections: { label: string; to: string }[][] = [
   [
     { label: 'Security', to: '/app/security' },
     { label: 'Account tiers', to: '/app/verify' },
-    { label: 'Wallet recovery', to: '/app/recovery' },
-    { label: 'Wallet sessions', to: '/app/sessions' },
-    { label: 'Wallet limits', to: '/app/controls' },
   ],
   [
-    { label: 'Overview', to: '/app' },
-    { label: 'Tokens', to: '/app/tokens' },
-    { label: 'Activity', to: '/app/activity' },
-  ],
-  [
-    { label: 'Buy', to: '/app/buy' },
     { label: 'Cash out', to: '/app/cash-out' },
+    { label: 'Buy', to: '/app/buy' },
     { label: 'Bills and airtime', to: '/app/bills' },
   ],
-  [
-    { label: 'Contacts', to: '/app/contacts' },
-    { label: 'Names', to: '/app/names' },
-  ],
+
 ]
 
 /** One short, dismissable tip about the most useful next security step. */
@@ -203,7 +188,7 @@ function SectionTabs({ pathname }: { pathname: string }) {
   )
 }
 
-const tabs = ['/app', '/app/send', '/app/receive', '/app/assistant']
+const tabs = ['/app', '/app/pay', '/app/swap', '/app/security']
 
 /** Locks when the sign-in reaches its time limit, even if the page is in use. */
 function useSessionExpiry(active: boolean) {
@@ -246,7 +231,8 @@ function useIdleLock(minutes: number, active: boolean) {
 
 function AccountMenu() {
   const account = useStore((s) => s.account)!
-  const { total } = usePortfolio(account.vault)
+  const { address: stellarAddress, state } = useStellarState()
+  const usdc = state ? Number(state.balances.USDC ?? 0) : null
   const [open, setOpen] = useState(false)
   const nav = useNavigate()
   const { pathname } = useLocation()
@@ -258,7 +244,7 @@ function AccountMenu() {
     return () => window.removeEventListener('keydown', k)
   }, [open])
 
-  const bal = total === null ? '—' : <AnimatedNumber value={total} format={(n) => fmtUsd(n)} />
+  const bal = usdc === null ? '—' : <AnimatedNumber value={usdc} format={(n) => fmtUsd(n)} />
   return (
     <div className="relative">
       <button
@@ -291,7 +277,7 @@ function AccountMenu() {
                 <span className="grid size-10 place-items-center rounded-full bg-acid font-display font-bold text-on-acid">{account.passkey.label[0]?.toUpperCase()}</span>
                 <span className="min-w-0">
                   <span className="block truncate font-medium">{account.passkey.label}</span>
-                  <CopyText value={account.vault} display={short(account.vault, 6)} className="text-xs text-dim" />
+                  {stellarAddress ? <CopyText value={stellarAddress} display={short(stellarAddress, 6)} className="text-xs text-dim" /> : <span className="block text-xs text-dim">No Stellar account yet</span>}
                 </span>
               </div>
               <div className="mt-5 flex items-center justify-between gap-3">
@@ -304,10 +290,10 @@ function AccountMenu() {
               </div>
               <div className="mt-5 grid grid-cols-4 gap-1">
                 {[
-                  { to: '/app/send', icon: SendIcon, label: 'Send' },
-                  { to: '/app/receive', icon: ReceiveIcon, label: 'Receive' },
+                  { to: '/app/pay', icon: SendIcon, label: 'Pay' },
+                  { to: '/app/requests', icon: ReceiveIcon, label: 'Request' },
                   { to: '/app/swap', icon: ArrowLeftRight, label: 'Swap' },
-                  { to: '/app/buy', icon: ShoppingCart, label: 'Buy' },
+                  { to: '/app/stellar-bills', icon: ShoppingCart, label: 'Bills' },
                 ].map((q, i) => (
                   <motion.button
                     key={q.to}
@@ -350,7 +336,6 @@ export default function AppShell() {
   const account = useStore((s) => s.account)
   const locked = useStore((s) => s.locked)
   const autoLock = useStore((s) => s.autoLockMinutes)
-  const slot = useSlot()
   const { pathname } = useLocation()
   const outlet = useOutlet()
   const nav = useNavigate()
@@ -437,6 +422,7 @@ export default function AppShell() {
                             <n.icon className="size-[19px]" strokeWidth={active ? 2.1 : 1.7} />
                           </span>
                           {!collapsed && <span className="relative truncate">{n.label}</span>}
+                          {!collapsed && n.soon && !active && <SoonTag />}
                           {!collapsed && active && <motion.span layoutId="rail-dot" className="relative mr-2 ml-auto size-1.5 rounded-full bg-acid-ink" />}
                         </NavLink>
                       )
@@ -483,13 +469,6 @@ export default function AppShell() {
               <button onClick={() => setPalette(true)} className="grid size-10 place-items-center rounded-full text-dim hover:bg-raise md:hidden" aria-label="Search">
                 <Search className="size-[18px]" />
               </button>
-              <span className="hidden items-center gap-2 rounded-full px-2.5 text-sm text-dim sm:flex" title={slot ? `Slot ${slot.toLocaleString()}` : 'Connecting'}>
-                <span className="relative flex size-2">
-                  {slot && <span className="absolute inset-0 animate-ping rounded-full bg-mint opacity-60" />}
-                  <span className={cx('relative size-2 rounded-full', slot ? 'bg-mint' : 'bg-faint')} />
-                </span>
-                Devnet
-              </span>
               <span className="mx-1 hidden h-6 w-px bg-line sm:block" />
               <BalanceEye className="size-10" />
               <AccountMenu />
@@ -559,6 +538,7 @@ export default function AppShell() {
                       >
                         <n.icon className="size-5" strokeWidth={1.7} />
                         <span className="leading-tight">{n.label}</span>
+                        {n.soon && <span className="text-[9px] text-faint">Soon</span>}
                       </motion.button>
                     ))}
                   </div>

@@ -5,23 +5,11 @@ import './index.css'
 import Landing from './pages/Landing'
 import Developers from './pages/Developers'
 import AppShell from './pages/app/AppShell'
-import Overview from './pages/app/Overview'
-import Send from './pages/app/Send'
-import Receive from './pages/app/Receive'
-import Tokens from './pages/app/Tokens'
 import Swap from './pages/app/Swap'
-import Activity from './pages/app/Activity'
 import Assistant from './pages/app/Assistant'
-import Earn from './pages/app/Earn'
-import Dapps from './pages/app/Dapps'
-import Names from './pages/app/Names'
 import Contacts from './pages/app/Contacts'
-import Recovery from './pages/app/Recovery'
-import Sessions from './pages/app/Sessions'
-import Controls from './pages/app/Controls'
 import Settings from './pages/app/Settings'
 import Recover from './pages/app/Recover'
-import { Bills, Buy, CashOut } from './pages/app/Naira'
 import Security from './pages/app/Security'
 import Verify from './pages/app/Verify'
 import Pay from './pages/app/Pay'
@@ -31,11 +19,13 @@ import Portfolio from './pages/app/Portfolio'
 import Chains from './pages/app/Chains'
 import Connect from './pages/app/Connect'
 import StellarBills from './pages/app/Bills'
+import CashOut from './pages/app/CashOut'
 import Receipt from './pages/Receipt'
 import PayLink from './pages/PayLink'
 import ConnectPopup from './pages/ConnectPopup'
 import DevDashboard from './pages/app/DevDashboard'
 import { Toaster } from './components/Toast'
+import { ComingSoon } from './components/ComingSoon'
 import { RouteError } from './components/RouteError'
 
 const router = createBrowserRouter([
@@ -50,23 +40,23 @@ const router = createBrowserRouter([
     element: <AppShell />,
     errorElement: <RouteError />,
     children: [
-      { index: true, element: <Overview /> },
-      { path: 'send', element: <Send /> },
-      { path: 'receive', element: <Receive /> },
-      { path: 'tokens', element: <Tokens /> },
+      { index: true, element: <Portfolio /> },
+      { path: 'send', element: <ComingSoon title="Send" /> },
+      { path: 'receive', element: <ComingSoon title="Receive" /> },
+      { path: 'tokens', element: <ComingSoon title="Tokens" /> },
       { path: 'swap', element: <Swap /> },
-      { path: 'activity', element: <Activity /> },
-      { path: 'buy', element: <Buy /> },
+      { path: 'activity', element: <ComingSoon title="Activity" /> },
+      { path: 'buy', element: <ComingSoon title="Buy" note="Buying USDC or XLM with naira is coming soon. You can already cash out to a Nigerian bank." /> },
       { path: 'cash-out', element: <CashOut /> },
-      { path: 'bills', element: <Bills /> },
+      { path: 'bills', element: <ComingSoon title="Bills" note="More bill payments are coming soon. Airtime, data, electricity and TV work today under Pay." /> },
       { path: 'assistant', element: <Assistant /> },
-      { path: 'earn', element: <Earn /> },
-      { path: 'dapps', element: <Dapps /> },
-      { path: 'names', element: <Names /> },
+      { path: 'earn', element: <ComingSoon title="Earn" /> },
+      { path: 'dapps', element: <ComingSoon title="dApps" /> },
+      { path: 'names', element: <ComingSoon title="Names" /> },
       { path: 'contacts', element: <Contacts /> },
-      { path: 'recovery', element: <Recovery /> },
-      { path: 'sessions', element: <Sessions /> },
-      { path: 'controls', element: <Controls /> },
+      { path: 'recovery', element: <ComingSoon title="Wallet recovery" /> },
+      { path: 'sessions', element: <ComingSoon title="Wallet sessions" /> },
+      { path: 'controls', element: <ComingSoon title="Wallet limits" /> },
       { path: 'settings', element: <Settings /> },
       { path: 'security', element: <Security /> },
       { path: 'verify', element: <Verify /> },

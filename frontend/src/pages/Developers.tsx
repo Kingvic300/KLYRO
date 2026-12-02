@@ -93,7 +93,7 @@ const sections: Section[] = [
       <>
         <p>One package, three small dependencies (noble curves and hashes, scure base). Runs in any browser with WebAuthn, and the server helpers run in Node 20 or any runtime with WebCrypto.</p>
         <p className="mt-3">
-          It has two parts. <code>@klyro/sdk/connect</code> lets people use their Klyro account inside your app (Stellar, live on testnet). The root <code>@klyro/sdk</code> export is the Solana SDK, a devnet preview: the Klyro program isn’t deployed yet, so
+          It has two parts. <code>@klyro/sdk/connect</code> lets people use their Klyro account inside your app (Stellar, live on mainnet). The root <code>@klyro/sdk</code> export is the Solana SDK, coming soon: the Klyro program isn’t deployed yet, so
           approvals come back fully verified and signed, and are posted to your relayer when you set one.
         </p>
       </>
@@ -112,7 +112,7 @@ const sections: Section[] = [
           prose
           rows={[
             ['Stellar', 'Smart account (Soroban contract): limits, lock, allowlist, guardians, session keys. Fees sponsored or paid in USDC.', 'Klyro Connect: connect, pay, sign, sessions, webhooks. Bridging out through NEAR Intents (mainnet).'],
-            ['Solana', 'Smart account program: limits, signers, session keys, guardians.', 'The Solana SDK below (devnet preview).'],
+            ['Solana', 'Smart account program: limits, signers, session keys, guardians.', 'Coming soon.'],
             ['Sui', 'The passkey’s native Sui address. Gas sponsored by Klyro.', 'Inside the Klyro app only.'],
             ['Base', 'A Coinbase Smart Wallet owned by the passkey.', 'Receive only for now.'],
             ['Starknet', 'A passkey account in Cairo with limits and a lock.', 'Not deployed yet.'],

@@ -325,6 +325,7 @@ type Panel = 'signers' | 'email' | 'backup' | 'details' | null
 
 export default function Settings() {
   const account = useStore((s) => s.account)!
+  const stellarAddress = useStore((s) => s.stellar?.address)
   const autoLock = useStore((s) => s.autoLockMinutes)
   const sessionMinutes = useStore((s) => s.sessionMinutes)
   const guardians = useStore((s) => s.guardians)
@@ -518,8 +519,7 @@ export default function Settings() {
           <Sheet key="details" title="Account details" onClose={() => setPanel(null)}>
             <dl className="divide-y divide-line">
               {[
-                ['Smart account', account.address],
-                ['Vault (deposit address)', account.vault],
+                ['Stellar account (deposit address)', stellarAddress ?? 'Not created yet'],
                 ['Signer public key (P-256)', account.passkey.publicKey],
                 ['Credential ID', account.passkey.credentialId],
               ].map(([k, v]) => (
