@@ -63,19 +63,19 @@ export async function linq<T>(ctx: Ctx, path: string, init?: { method?: string; 
       .catch(() => null)
     if (r && ![502, 503, 504].includes(r.status)) break
   }
-  if (!r) throw unavailable('The cash-out provider is not answering. Try again shortly.', 'cashout_unavailable')
+  if (!r) throw unavailable('The naira payment provider is not answering. Try again shortly.', 'cashout_unavailable')
   const j = (await r.json().catch(() => null)) as (T & { message?: string }) | null
   if (!r.ok || j === null) {
     const msg = typeof j?.message === 'string' ? j.message.split('\n')[0].slice(0, 200) : `HTTP ${r.status}`
     if (r.status === 401 || r.status === 403) ctx.log.error({ status: r.status }, 'Linq refused the API key')
-    throw new ApiError(r.status >= 500 || r.status === 401 || r.status === 403 || j === null ? 503 : r.status === 429 ? 429 : 422, 'cashout_refused', `The cash-out provider refused this: ${msg}`)
+    throw new ApiError(r.status >= 500 || r.status === 401 || r.status === 403 || j === null ? 503 : r.status === 429 ? 429 : 422, 'cashout_refused', `The naira payment provider refused this: ${msg}`)
   }
   return j
 }
 
 /** A Linq number (naira or USDC) as a decimal string, rounded to `dp` places. */
 export const dec = (n: unknown, dp: number) => {
-  if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) throw unavailable('The cash-out provider gave an unusable amount.', 'cashout_unavailable')
+  if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) throw unavailable('The naira payment provider gave an unusable amount.', 'cashout_unavailable')
   return n.toFixed(dp).replace(/\.?0+$/, '')
 }
 
@@ -298,9 +298,9 @@ export function cashoutRoutes(ctx: Ctx, requireStellar: MiddlewareHandler, recor
     })
     // Check everything before showing an address: funds sent to the wrong place are lost.
     if (o.chain !== 'stellar' || o.coinType !== `USDC:${n.usdcIssuer}` || !o.id || !o.walletAddress || !/^G[A-Z2-7]{55}$/.test(o.walletAddress))
-      throw unavailable('The cash-out provider answered with a deposit Klyro cannot pay safely.', 'cashout_unavailable')
+      throw unavailable('The naira payment provider answered with a deposit Klyro cannot pay safely.', 'cashout_unavailable')
     const usdc = dec(o.amountStableCoin, 7)
-    if (toUnits(usdc) <= 0n) throw unavailable('The cash-out provider gave an unusable amount.', 'cashout_unavailable')
+    if (toUnits(usdc) <= 0n) throw unavailable('The naira payment provider gave an unusable amount.', 'cashout_unavailable')
     const { rows } = await ctx.db.query(
       `insert into cashout_orders (id, address, network, linq_order_id, amount_ngn, amount_usdc, rate, bank_code, bank_name, account_last4, account_name, pay_to, deadline)
        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, now() + interval '10 minutes') returning *`,

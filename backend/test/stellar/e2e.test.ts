@@ -78,7 +78,7 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
   }
 
   // A stand-in for Linq (it has no sandbox). Deposits go to a real testnet account with a USDC trustline.
-  const linq = { deposit: Keypair.random(), orders: [] as any[], status: {} as Record<string, string>, keys: [] as string[], onramps: [] as any[], onrampStatus: {} as Record<string, string>, customers: [] as any[] }
+  const linq = { deposit: Keypair.random(), orders: [] as any[], status: {} as Record<string, string>, keys: [] as string[], onramps: [] as any[], onrampStatus: {} as Record<string, string>, customers: [] as any[], verified: new Set<string>() }
   const fakeLinq = async (url: string, init?: RequestInit) => {
     const u = new URL(url)
     const j = (x: unknown, status = 200) => new Response(JSON.stringify(x), { status, headers: { 'content-type': 'application/json' } })
@@ -97,9 +97,17 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
       return j({ id, walletAddress: linq.deposit.publicKey(), coinType: `USDC:${stellarNet(ctx)!.usdcIssuer}`, coin: 'usdc', chain: 'stellar', amountStableCoin: Math.ceil((b.amountNGN / 1500) * 100) / 100, amountNGN: b.amountNGN, rate: 1500, currency: 'NGN', status: 'initiated', depositDigest: '' }, 201)
     }
     if (u.pathname === '/onramprate') return j(1500)
-    if (u.pathname === '/b2b/customers') return (linq.customers.push(JSON.parse(String(init?.body))), j({ customerRef: JSON.parse(String(init?.body)).customerRef, verified: false, created: true }))
+    if (u.pathname === '/b2b/customers') {
+      const b = JSON.parse(String(init?.body))
+      linq.customers.push(b)
+      return j({ customerRef: b.customerRef, verified: linq.verified.has(b.customerRef), created: true })
+    }
     if (u.pathname === '/b2b/customers/kyc') {
       const b = JSON.parse(String(init?.body))
+      if (b.nin === '33333333333') return j({ message: 'This NIN has already been used for verification' }, 400) // another customer's
+      // Verified at Linq, but the answer is lost: Klyro only sees "already used" on the retry.
+      if (b.nin === '44444444444') return (linq.verified.add(b.customerRef), j({ message: 'This NIN has already been used for verification' }, 400))
+      if (b.nin !== '00000000000') linq.verified.add(b.customerRef)
       return j({ customerRef: b.customerRef, verified: b.nin !== '00000000000', status: b.nin !== '00000000000' ? 'verified' : 'failed' })
     }
     if (u.pathname === '/b2b/onramp') {
@@ -502,10 +510,16 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     expect((await call('POST', `/v1/stellar/accounts/${address}/onramp`, { amountNgn: 1500 })).json.code).toBe('customer_not_verified')
     const who = { firstName: 'Ada', lastName: 'Obi', email: 'ada@example.com', phone: '08012345678' }
     expect((await call('POST', `/v1/stellar/accounts/${address}/onramp/customer`, { ...who, nin: '00000000000' })).json.code).toBe('nin_not_verified')
-    const ok = await call('POST', `/v1/stellar/accounts/${address}/onramp/customer`, { ...who, nin: '12345678901' })
+    // A NIN already verified on someone else's wallet: said plainly, not as a provider error.
+    const taken = await call('POST', `/v1/stellar/accounts/${address}/onramp/customer`, { ...who, nin: '33333333333' })
+    expect([taken.status, taken.json.code]).toEqual([409, 'nin_in_use'])
+    // Verified at Linq but the answer was lost: "already used" on the retry counts as verified.
+    const ok = await call('POST', `/v1/stellar/accounts/${address}/onramp/customer`, { ...who, nin: '44444444444' })
     expect(ok.json).toEqual({ verified: true })
+    // Verifying again later skips the NIN step: Linq already knows this customer.
+    expect((await call('POST', `/v1/stellar/accounts/${address}/onramp/customer`, { ...who, nin: '55555555555' })).json).toEqual({ verified: true })
     expect((await call('GET', `/v1/stellar/accounts/${address}/onramp/customer`)).json.customer).toMatchObject({ ...who, verified: true })
-    expect(JSON.stringify(await ctx.db.query('select * from linq_customers'))).not.toContain('12345678901') // the NIN is never stored
+    expect(JSON.stringify((await ctx.db.query('select * from linq_customers')).rows)).not.toContain('44444444444') // the NIN is never stored
 
     const o = await call('POST', `/v1/stellar/accounts/${address}/onramp`, { amountNgn: 1500 })
     expect(o.status).toBe(201)

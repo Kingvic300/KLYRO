@@ -206,14 +206,24 @@ export function onrampRoutes(ctx: Ctx, requireStellar: MiddlewareHandler, record
       }),
     )
     const ref = customerRef(address)
-    await linq(ctx, '/b2b/customers', { method: 'POST', body: { customerRef: ref, firstName: i.firstName, lastName: i.lastName, email: i.email, phone: i.phone } })
+    // Provisioning is idempotent and reports whether Linq already verified this customer.
+    const provision = () => linq<{ verified?: boolean }>(ctx, '/b2b/customers', { method: 'POST', body: { customerRef: ref, firstName: i.firstName, lastName: i.lastName, email: i.email, phone: i.phone } })
+    const cust = await provision()
     await ctx.db.query(
       `insert into linq_customers (address, customer_ref, first_name, last_name, email, phone) values ($1,$2,$3,$4,$5,$6)
        on conflict (address) do update set first_name = $3, last_name = $4, email = $5, phone = $6, updated_at = now()`,
       [address, ref, i.firstName, i.lastName, i.email, i.phone],
     )
-    const k = await linq<{ verified?: boolean; status?: string }>(ctx, '/b2b/customers/kyc', { method: 'POST', body: { customerRef: ref, nin: i.nin } })
-    if (!k.verified) throw new ApiError(422, 'nin_not_verified', 'Linq could not verify that NIN against your name. Check both and try again.')
+    if (!cust.verified) {
+      const k = await linq<{ verified?: boolean; status?: string }>(ctx, '/b2b/customers/kyc', { method: 'POST', body: { customerRef: ref, nin: i.nin } }).catch(async (e: ApiError) => {
+        if (!/already been used|already used|already verified/i.test(e.message)) throw e
+        // An earlier attempt may have verified this very customer at Linq while its answer was lost
+        // (Linq's host sleeps; a first call can time out). If so, that NIN is this customer's.
+        if ((await provision()).verified) return { verified: true }
+        throw new ApiError(409, 'nin_in_use', 'This NIN is already verified on another Klyro wallet. Sign in with the passkey you used for it to buy with naira, or contact support.')
+      })
+      if (!k.verified) throw new ApiError(422, 'nin_not_verified', 'Linq could not verify that NIN against your name. Check both and try again.')
+    }
     await ctx.db.query('update linq_customers set verified_at = now(), updated_at = now() where address = $1', [address])
     await record(address, 'NIN verified for buying with naira', {})
     return c.json({ verified: true })
