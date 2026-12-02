@@ -31,6 +31,7 @@ import { ApprovalInbox } from '../../components/ApprovalInbox'
 import { ScanButton } from '../../components/ScanSheet'
 import { CommandPalette, type Command } from '../../components/CommandPalette'
 import { BalanceEye, Money } from '../../components/Privacy'
+import { fmtNgn, useWorth } from '../../lib/worth'
 import { Logo, Mark } from '../../components/Logo'
 import { AnimatedNumber, CopyText, ThemeToggle, cx, ease, stagger } from '../../components/ui'
 import { short } from '../../lib/bytes'
@@ -236,7 +237,7 @@ function useIdleLock(minutes: number, active: boolean) {
 function AccountMenu() {
   const account = useStore((s) => s.account)!
   const { address: stellarAddress, state } = useStellarState()
-  const usdc = state ? Number(state.balances.USDC ?? 0) : null
+  const worth = useWorth(state?.balances)
   const dep = cachedDeposit(stellarAddress ?? null)
   const [open, setOpen] = useState(false)
   const nav = useNavigate()
@@ -249,7 +250,9 @@ function AccountMenu() {
     return () => window.removeEventListener('keydown', k)
   }, [open])
 
-  const bal = usdc === null ? '—' : <AnimatedNumber value={usdc} format={(n) => fmtUsd(n)} />
+  // Everything the wallet holds (XLM, USDC…), in naira; dollars underneath.
+  const bal = worth.ngn === null ? (worth.usd === null ? '—' : `$${fmtUsd(worth.usd)}`) : <AnimatedNumber value={worth.ngn} format={fmtNgn} />
+  const usdLine = worth.usd === null ? '—' : `$${fmtUsd(worth.usd)}`
   return (
     <div className="relative">
       <button
@@ -261,7 +264,7 @@ function AccountMenu() {
         <span className="grid size-8 place-items-center rounded-full bg-acid font-display text-sm font-bold text-on-acid">{account.passkey.label[0]?.toUpperCase()}</span>
         <span className="hidden text-left leading-tight sm:block">
           <span className="block max-w-32 truncate text-[13px] font-medium">{account.passkey.label}</span>
-          <span className="block font-mono text-[11px] text-dim tabular-nums"><Money dots='$••••'>${bal}</Money> USDC</span>
+          <span className="block font-mono text-[11px] text-dim tabular-nums"><Money dots='₦••••'>{bal}</Money></span>
         </span>
       </button>
       <AnimatePresence>
@@ -292,11 +295,18 @@ function AccountMenu() {
                 </span>
               </div>
               <div className="mt-5 flex items-center justify-between gap-3">
-                <p className="font-display text-4xl leading-none font-semibold tabular-nums">
-                  <span className="text-faint">$</span>
-                  <Money dots='••••••'>{bal}</Money>
-                  <span className="ml-1.5 text-base font-medium text-dim">USDC</span>
-                </p>
+                <div className="min-w-0">
+                  <p className="text-xs text-dim">Total balance</p>
+                  <p className="mt-1 truncate font-display text-3xl leading-none font-semibold tabular-nums">
+                    <Money dots='₦••••••'>{bal}</Money>
+                  </p>
+                  <p className="mt-1.5 text-xs text-dim tabular-nums">
+                    <Money dots='$••••'>{usdLine}</Money>
+                    {worth.rows.filter((r) => r.amount > 0).map((r) => (
+                      <span key={r.symbol}> · <Money dots='••••'>{r.amount.toLocaleString(undefined, { maximumFractionDigits: r.symbol === 'USDC' ? 2 : 4 })}</Money> {r.symbol}</span>
+                    ))}
+                  </p>
+                </div>
                 <BalanceEye tone="dark" />
               </div>
               <div className="mt-5 grid grid-cols-4 gap-1">

@@ -17,7 +17,6 @@ import type { Ctx } from '../context'
 import { ApiError, bad, notFound, unauthorized, unavailable } from '../lib/errors'
 import { body } from '../lib/http'
 import { rateLimit } from '../lib/ratelimit'
-import { safeEqual } from '../lib/encoding'
 import { usdPrice } from '../market/market'
 import { tokenOf, type StellarAction } from './actions'
 import type { StellarDeployment } from './net'
@@ -207,9 +206,8 @@ export function kycRoutes(ctx: Ctx, requireStellar: MiddlewareHandler, record: (
 
   /** Tier 3 review (staff). Bearer ADMIN_TOKEN. */
   r.post('/admin/kyc/:address/review', async (c) => {
-    const t = ctx.cfg.ADMIN_TOKEN
-    const got = (c.req.header('authorization') ?? '').replace(/^Bearer /, '')
-    if (!t || !safeEqual(new TextEncoder().encode(got), new TextEncoder().encode(t))) throw unauthorized('Admin only.')
+    const { staffOf } = await import('../admin/admin')
+    if (!(await staffOf(ctx, c.req.header('authorization')))) throw unauthorized('Staff only.')
     const i = await body(c, z.object({ approve: z.boolean(), note: z.string().max(200).optional() }))
     const address = c.req.param('address')
     const { rowCount } = await ctx.db.query(

@@ -9,7 +9,7 @@ import type { Ctx } from '../context'
 import { ApiError, notFound, unauthorized } from '../lib/errors'
 import { body, query } from '../lib/http'
 import { rateLimit } from '../lib/ratelimit'
-import { randomToken, safeEqual } from '../lib/encoding'
+import { randomToken } from '../lib/encoding'
 import { stellarAddress } from './actions'
 
 export interface Merchant {
@@ -80,9 +80,8 @@ export function merchantRoutes(ctx: Ctx, requireStellar: MiddlewareHandler) {
   })
 
   r.post('/admin/merchants/:id/review', async (c) => {
-    const t = ctx.cfg.ADMIN_TOKEN
-    const got = (c.req.header('authorization') ?? '').replace(/^Bearer /, '')
-    if (!t || !safeEqual(new TextEncoder().encode(got), new TextEncoder().encode(t))) throw unauthorized('Admin only.')
+    const { staffOf } = await import('../admin/admin')
+    if (!(await staffOf(ctx, c.req.header('authorization')))) throw unauthorized('Staff only.')
     const i = await body(c, z.object({ approve: z.boolean(), note: z.string().max(200).optional() }))
     const { rowCount } = await ctx.db.query(`update merchants set status = $2, note = $3 where id = $1`, [c.req.param('id'), i.approve ? 'verified' : 'rejected', i.note ?? null])
     if (!rowCount) throw notFound()

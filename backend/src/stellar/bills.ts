@@ -39,7 +39,17 @@ export interface BillsProvider {
   catalog(category: Category): Promise<Product[]>
   /** The customer's name for a meter or smartcard, or null when the number is not valid. */
   verify(p: Product, customerId: string): Promise<string | null>
-  purchase(p: Product, o: { orderId: string; customerId: string; amountNgn: number; phone: string }): Promise<{ ok: true; ref: string; token?: string } | { ok: false; error: string }>
+  /**
+   * Buys it. `pending` means the provider finishes later (Linq): status() is then polled.
+   * customerRef and amountUsdc are for providers paid in USDC per order.
+   */
+  purchase(p: Product, o: { orderId: string; customerId: string; amountNgn: number; amountUsdc: string; phone: string; customerRef?: string }): Promise<{ ok: true; ref: string; token?: string; pending?: boolean } | { ok: false; error: string }>
+  /** For pending purchases: where the order is now. */
+  status?(ref: string, customerRef: string): Promise<{ state: 'pending' } | { state: 'delivered'; token?: string } | { state: 'failed'; error: string }>
+  /** Naira per USDC for pricing, when the provider sets it (otherwise NGN_PER_USD). */
+  rate?(): Promise<number>
+  /** The provider needs the user's verified Linq customer (NIN). */
+  needsCustomer?: boolean
 }
 
 /* ---------------------------------------------------------------- mock (development) */
@@ -145,7 +155,74 @@ export function vtpassProvider(ctx: Ctx): BillsProvider {
   }
 }
 
+/* ---------------------------------------------------------------- Linq */
+
+const LINQ_NETWORKS = [
+  ['mtn', 'MTN'],
+  ['airtel', 'Airtel'],
+  ['glo', 'Glo'],
+  ['9mobile', '9mobile'],
+] as const
+
+/**
+ * Linq B2B bills (POST /b2b/bills/pay), paid in Stellar USDC. Airtime only for now: Linq has not
+ * yet documented the fields for data, electricity and TV, nor lists of plans and discos.
+ * Klyro holds the user's USDC (paid to the paymaster), opens the Linq order with the paymaster as
+ * refund address, sends the USDC to Linq's deposit wallet, then polls until Linq says completed.
+ */
+export function linqBillsProvider(ctx: Ctx): BillsProvider {
+  const linqCall = async <T>(path: string, init?: { method?: string; body?: unknown; auth?: boolean }) => (await import('./cashout')).linq<T>(ctx, path, init)
+  return {
+    name: 'linq',
+    needsCustomer: true,
+    async catalog(category) {
+      if (category !== 'airtime') return []
+      return LINQ_NETWORKS.map(([id, n]) => ({ id: `linq-airtime:${n}`, category, name: `${n} airtime`, provider: n, amountNgn: null, customer: 'phone' as const }))
+    },
+    async verify(_p, customerId) {
+      return /^0[789][01]\d{8}$/.test(customerId) ? customerId : null
+    },
+    async rate() {
+      const r = await linqCall<{ rate?: number }>('/b2b/rate', { auth: false })
+      if (typeof r.rate !== 'number' || r.rate < 100 || r.rate > 100_000) throw unavailable('The naira rate is not available right now.', 'bills_unavailable')
+      return r.rate
+    },
+    async purchase(p, o) {
+      const n = stellarNet(ctx)
+      if (!n || !o.customerRef) return { ok: false, error: 'Verify your identity for naira payments first.' }
+      const usdc = Number(o.amountUsdc)
+      // Linq pays amountReceived × rate: this rate makes that exactly the naira the user bought.
+      const rate = Math.floor((o.amountNgn / usdc) * 10_000) / 10_000
+      let order: { id?: string; wallet?: string }
+      try {
+        order = await linqCall('/b2b/bills/pay', {
+          method: 'POST',
+          body: { customerRef: o.customerRef, billCategory: p.category, provider: p.provider, customerId: o.customerId, amountNgn: o.amountNgn, amountStableCoin: usdc, rate, refundAddress: n.paymaster.publicKey() },
+        })
+      } catch (e) {
+        return { ok: false, error: (e as Error).message.slice(0, 200) }
+      }
+      if (!order.id || !order.wallet || !/^G[A-Z2-7]{55}$/.test(order.wallet)) return { ok: false, error: 'The bills provider did not return a deposit address.' }
+      try {
+        await paymasterTransfer(n, n.usdcSac, order.wallet, toUnits(o.amountUsdc))
+      } catch (e) {
+        // Nothing reached Linq: its order times out on its own.
+        return { ok: false, error: `Could not fund the bill: ${(e as Error).message.slice(0, 150)}` }
+      }
+      return { ok: true, ref: order.id, pending: true }
+    },
+    async status(ref, customerRef) {
+      const s = await linqCall<{ status?: string; description?: string }>(`/b2b/bills/status?customerRef=${encodeURIComponent(customerRef)}&orderId=${encodeURIComponent(ref)}`)
+      // Linq's states are raw strings: only 'completed' is success.
+      if (s.status === 'completed') return { state: 'delivered' }
+      if (s.status === 'failed' || s.status === 'refunded' || s.status === 'timeout: no deposit received') return { state: 'failed', error: s.description || `The provider could not deliver (${s.status}).` }
+      return { state: 'pending' }
+    },
+  }
+}
+
 export function billsProvider(ctx: Ctx): BillsProvider | null {
+  if (ctx.cfg.BILLS_PROVIDER === 'linq') return linqBillsProvider(ctx)
   if (ctx.cfg.BILLS_PROVIDER === 'vtpass') return vtpassProvider(ctx)
   if (ctx.cfg.BILLS_PROVIDER === 'mock') return mockProvider
   return null
@@ -171,27 +248,67 @@ export async function fulfilBill(ctx: Ctx, requestId: string, payer: string) {
   if (!o) return null
   const p = billsProvider(ctx)
   const product = p ? await findProduct(p, o.product_id) : null
+  const customerRef = p?.needsCustomer ? (await ctx.db.query('select customer_ref from linq_customers where address = $1 and verified_at is not null', [o.address])).rows[0]?.customer_ref : undefined
   let result: Awaited<ReturnType<BillsProvider['purchase']>>
   try {
-    result = p && product ? await p.purchase(product, { orderId: o.id, customerId: o.customer_id, amountNgn: o.amount_ngn, phone: o.category === 'airtime' || o.category === 'data' ? o.customer_id : '08000000000' }) : { ok: false, error: 'Bills are not available right now.' }
+    result =
+      p && product
+        ? await p.purchase(product, { orderId: o.id, customerId: o.customer_id, amountNgn: o.amount_ngn, amountUsdc: o.amount_usdc, customerRef, phone: o.category === 'airtime' || o.category === 'data' ? o.customer_id : '08000000000' })
+        : { ok: false, error: 'Bills are not available right now.' }
   } catch (e) {
     result = { ok: false, error: (e as Error).message.slice(0, 200) }
   }
+  if (result.ok && result.pending) {
+    // Paid to the provider; the bills worker finishes it.
+    await ctx.db.query(`update bill_orders set provider_ref = $2, updated_at = now() where id = $1`, [o.id, result.ref])
+    return { status: 'processing' as const }
+  }
   if (result.ok) {
     await ctx.db.query(`update bill_orders set status = 'delivered', token = $2, provider_ref = $3, updated_at = now() where id = $1`, [o.id, result.token ?? null, result.ref])
-    return { status: 'delivered', token: result.token ?? null }
+    return { status: 'delivered' as const, token: result.token ?? null }
   }
-  // Refund: the USDC is in the settlement account; send it straight back.
-  await ctx.db.query(`update bill_orders set status = 'failed', error = $2, updated_at = now() where id = $1`, [o.id, result.error])
+  return refundBill(ctx, o, result.error)
+}
+
+/** The bill failed: send the USDC back to whoever paid (the settlement account holds it). */
+async function refundBill(ctx: Ctx, o: Record<string, any>, error: string) {
+  const { rowCount } = await ctx.db.query(`update bill_orders set status = 'failed', error = $2, updated_at = now() where id = $1 and status = 'paid'`, [o.id, error])
+  if (!rowCount) return { status: 'failed' as const, error } // someone else already handled it
   const n = stellarNet(ctx)!
   try {
-    const r = await paymasterTransfer(n, n.usdcSac, payer, toUnits(o.amount_usdc))
+    const r = await paymasterTransfer(n, n.usdcSac, o.paid_by ?? o.address, toUnits(o.amount_usdc))
     await ctx.db.query(`update bill_orders set status = 'refunded', refund_tx = $2, updated_at = now() where id = $1`, [o.id, r.hash])
-    await ctx.db.query(`update payment_requests set status = 'refunded' where id = $1`, [requestId])
-    return { status: 'refunded', error: result.error }
+    await ctx.db.query(`update payment_requests set status = 'refunded' where id = $1`, [o.request_id])
+    return { status: 'refunded' as const, error }
   } catch (e) {
     ctx.log.error({ order: o.id, err: (e as Error).message }, 'bill refund failed; needs manual refund')
-    return { status: 'failed', error: result.error }
+    return { status: 'failed' as const, error }
+  }
+}
+
+/** Finishes bills the provider completes later (Linq): delivered, or refunded when it fails. */
+export async function billsTick(ctx: Ctx) {
+  const p = billsProvider(ctx)
+  if (!p?.status) return
+  const { rows } = await ctx.db.query(
+    `select b.*, c.customer_ref from bill_orders b left join linq_customers c on c.address = b.address
+     where b.status = 'paid' and b.provider_ref is not null order by b.updated_at limit 20`,
+  )
+  for (const o of rows) {
+    try {
+      const s = await p.status(o.provider_ref, o.customer_ref ?? '')
+      if (s.state === 'delivered') {
+        const { rowCount } = await ctx.db.query(`update bill_orders set status = 'delivered', token = $2, updated_at = now() where id = $1 and status = 'paid'`, [o.id, s.token ?? null])
+        if (rowCount) await ctx.db.query(`insert into stellar_events (address, kind, title, detail, status) values ($1, 'bill', $2, $3, 'confirmed')`, [o.address, `${o.product_name} delivered: ₦${Number(o.amount_ngn).toLocaleString()}`, JSON.stringify({ orderId: o.id })])
+      } else if (s.state === 'failed') {
+        const r = await refundBill(ctx, o, s.error)
+        await ctx.db.query(`insert into stellar_events (address, kind, title, detail, status) values ($1, 'bill', $2, $3, 'failed')`, [o.address, r.status === 'refunded' ? `${o.product_name} failed; ${o.amount_usdc} USDC refunded` : `${o.product_name} failed: ${s.error}`, JSON.stringify({ orderId: o.id, error: s.error })])
+      } else {
+        await ctx.db.query(`update bill_orders set updated_at = now() where id = $1`, [o.id])
+      }
+    } catch (e) {
+      ctx.log.warn({ order: o.id, err: (e as Error).message }, 'bill status check failed')
+    }
   }
 }
 
@@ -211,7 +328,7 @@ export function billsRoutes(ctx: Ctx, requireStellar: MiddlewareHandler, record:
     const q = query(c, z.object({ category }))
     const p = provider()
     const items = await p.catalog(q.category)
-    return c.json({ provider: p.name, ngnPerUsd: ctx.cfg.NGN_PER_USD, items })
+    return c.json({ provider: p.name, ngnPerUsd: p.rate ? await p.rate().catch(() => ctx.cfg.NGN_PER_USD) : ctx.cfg.NGN_PER_USD, needsCustomer: !!p.needsCustomer, items })
   })
 
   r.post('/bills/verify', async (c) => {
@@ -236,7 +353,14 @@ export function billsRoutes(ctx: Ctx, requireStellar: MiddlewareHandler, record:
     const amountNgn = product.amountNgn ?? i.amountNgn
     if (!amountNgn) throw bad('Enter an amount.')
     if (product.customer !== 'phone' && !(await p.verify(product, i.customerId))) throw new ApiError(422, 'invalid_customer', 'That customer number was not found.')
-    const amountUsdc = ngnToUsdc(ctx, amountNgn)
+    let customerRef: string | undefined
+    if (p.needsCustomer) {
+      customerRef = (await ctx.db.query('select customer_ref from linq_customers where address = $1 and verified_at is not null', [address])).rows[0]?.customer_ref
+      if (!customerRef) throw new ApiError(400, 'customer_not_verified', 'Verify your NIN once under Buy with naira, then pay bills.')
+    }
+    if (p.name === 'linq' && (amountNgn < 100 || amountNgn > 50_000)) throw bad('Airtime is ₦100 to ₦50,000.')
+    const rate = p.rate ? await p.rate() : ctx.cfg.NGN_PER_USD
+    const amountUsdc = (Math.ceil((amountNgn / rate) * 100) / 100).toFixed(2)
     const id = `bill_${randomToken(8)}`
     const requestId = randomToken(9)
     await ctx.db.query(`insert into payment_requests (id, network, to_address, asset, amount, memo, expires_at) values ($1,$2,$3,'USDC',$4,$5, now() + interval '30 minutes')`, [

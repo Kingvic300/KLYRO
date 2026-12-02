@@ -131,6 +131,25 @@ export function marketRoutes(ctx: Ctx) {
     await next()
   })
 
+  /**
+   * Naira per US dollar (USDC), for showing balances in naira: Linq's cash-out rate when Linq is on
+   * (what the user would actually get), otherwise the market price of USDC in naira.
+   */
+  r.get('/ngn', async (c) => {
+    const v = await cached(ctx, 'mkt:ngn', 120, async () => {
+      if (ctx.cfg.LINQ_ENABLED) {
+        const { linq } = await import('../stellar/cashout')
+        const l = await linq<{ rate?: number }>(ctx, '/b2b/rate', { auth: false }).catch(() => null)
+        if (typeof l?.rate === 'number' && l.rate > 100 && l.rate < 100_000) return { rate: l.rate, source: 'linq' as const }
+      }
+      const g = await gecko<{ 'usd-coin'?: { ngn?: number } }>(ctx, '/simple/price?ids=usd-coin&vs_currencies=ngn')
+      const rate = g['usd-coin']?.ngn
+      if (typeof rate !== 'number' || rate < 100) throw unavailable('The naira rate is not available right now.', 'rate_unavailable')
+      return { rate, source: 'market' as const }
+    })
+    return c.json(v)
+  })
+
   /** Spot prices in USD and 24h change. */
   r.get('/prices', async (c) => {
     const q = query(c, z.object({ ids: z.string().regex(/^[a-z0-9,-]{1,400}$/) }))

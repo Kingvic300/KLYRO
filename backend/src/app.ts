@@ -35,6 +35,7 @@ import { stellarNet } from './stellar/net'
 import { marketRoutes } from './market/market'
 import { connectRoutes } from './connect/connect'
 import { accessRoutes } from './connect/access'
+import { adminRoutes } from './admin/admin'
 import { suiRoutes } from './sui/sui'
 import { evmRoutes } from './evm/evm'
 
@@ -231,6 +232,7 @@ export function createApp(ctx: Ctx) {
   // Stellar and market routes pick no Solana network, so they sit outside withNetwork.
   app.route('/v1/stellar', stellarRoutes(ctx))
   app.route('/v1/market', marketRoutes(ctx))
+  app.route('/v1/admin', adminRoutes(ctx))
   app.route('/v1/connect', accessRoutes(ctx))
   app.route('/v1/connect', connectRoutes(ctx))
   app.route('/v1/sui', suiRoutes(ctx))

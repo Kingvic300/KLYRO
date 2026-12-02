@@ -11,7 +11,7 @@ import type { Ctx } from '../context'
 import { bad, notFound, unauthorized } from '../lib/errors'
 import { body, query } from '../lib/http'
 import { rateLimit } from '../lib/ratelimit'
-import { randomToken, safeEqual } from '../lib/encoding'
+import { randomToken } from '../lib/encoding'
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789' // no 0/O or 1/I
 const newCode = () => `KLY-${Array.from({ length: 4 }, () => ALPHABET[randomInt(ALPHABET.length)]).join('')}-${Array.from({ length: 4 }, () => ALPHABET[randomInt(ALPHABET.length)]).join('')}`
@@ -48,10 +48,10 @@ async function mail(ctx: Ctx, to: string, subject: string, text: string) {
 /** Public application and staff review, mounted at /v1/connect. */
 export function accessRoutes(ctx: Ctx) {
   const r = new Hono<{ Variables: { ipHash: string } }>()
+  // The admin token, or a staff wallet signed in with its passkey.
   const admin: MiddlewareHandler = async (c, next) => {
-    const t = ctx.cfg.ADMIN_TOKEN
-    const got = (c.req.header('authorization') ?? '').replace(/^Bearer /, '')
-    if (!t || !safeEqual(new TextEncoder().encode(got), new TextEncoder().encode(t))) throw unauthorized('Admin only.')
+    const { staffOf } = await import('../admin/admin')
+    if (!(await staffOf(ctx, c.req.header('authorization')))) throw unauthorized('Staff only.')
     await next()
   }
 

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { NavLink } from 'react-router-dom'
-import { BookOpen, LayoutDashboard, ShieldCheck, Send, Wallet } from 'lucide-react'
+import { BookOpen, LayoutDashboard, Send, Wallet } from 'lucide-react'
 import { Logo } from '../../components/Logo'
 import { ThemeToggle, cx } from '../../components/ui'
 
@@ -8,7 +8,6 @@ const NAV = [
   { to: '/console', label: 'Console', icon: LayoutDashboard },
   { to: '/developers/apply', label: 'Request access', icon: Send },
   { to: '/developers', label: 'Docs', icon: BookOpen, end: true },
-  { to: '/admin/developers', label: 'Staff review', icon: ShieldCheck },
 ]
 
 /** The developer area's own frame, separate from the wallet: a sidebar on desktop, a top bar on phones. Full width. */

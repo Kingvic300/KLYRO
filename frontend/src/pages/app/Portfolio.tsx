@@ -6,6 +6,7 @@ import { SignInPrompt, StellarGate, usePrivate, useStellarState } from '../../co
 import { AnimatedNumber, Empty, Field, PageHead, Panel, cx, rise, SkeletonLines } from '../../components/ui'
 import { setState, useStore } from '../../lib/store'
 import { COINGECKO, market, short, stellar } from '../../lib/stellar'
+import { fmtNgn, useNgnRate } from '../../lib/worth'
 
 const NAMES: Record<string, string> = { stellar: 'Stellar (XLM)', 'usd-coin': 'USD Coin', bitcoin: 'Bitcoin', ethereum: 'Ethereum', solana: 'Solana', starknet: 'Starknet', sui: 'Sui' }
 const ORDER = ['XLM', 'USDC', 'SOL', 'ETH', 'STRK', 'SUI']
@@ -53,6 +54,7 @@ function Inner() {
   const symbols = ORDER.filter((s) => holdings[s] !== undefined)
   const [prices, setPrices] = useState<Record<string, { usd: number; usd_24h_change?: number }>>({})
   const [history, setHistory] = useState<{ t: number; v: number }[]>([])
+  const rate = useNgnRate()
 
   useEffect(() => {
     const ids = symbols.map((s) => COINGECKO[s]).filter(Boolean)
@@ -64,7 +66,7 @@ function Inner() {
   }, [symbols.join()])
 
   const rows = symbols.map((s) => {
-    const p = prices[COINGECKO[s]]?.usd ?? 0
+    const p = prices[COINGECKO[s]]?.usd ?? (s === 'USDC' ? 1 : 0)
     const amount = holdings[s]
     const value = amount * p
     const basis = costBasis[s]
@@ -95,13 +97,16 @@ function Inner() {
     <motion.div initial="hidden" animate="show" className="grid gap-5 lg:grid-cols-3">
       <Panel className="lg:col-span-2" label="Net worth" aside={<Wallet className="size-3.5 text-dim" />}>
         <div className="p-5">
-          <p className="font-display text-4xl font-semibold tracking-tight">
-            <AnimatedNumber value={total} format={usd} />
+          <p className="font-display text-4xl font-semibold tracking-tight tabular-nums">
+            {rate ? <AnimatedNumber value={total * rate} format={fmtNgn} /> : <AnimatedNumber value={total} format={usd} />}
+          </p>
+          <p className="mt-1 text-sm text-dim tabular-nums">
+            {rate ? <>{usd(total)} · ₦{rate.toLocaleString('en-NG', { maximumFractionDigits: 2 })} per $1</> : 'Naira rate loading…'}
           </p>
           <p className={cx('mt-1 flex items-center gap-1 text-sm', dayChange >= 0 ? 'text-mint' : 'text-bad')}>
             {dayChange >= 0 ? <TrendingUp className="size-4" /> : <TrendingDown className="size-4" />}
             {dayChange >= 0 ? '+' : ''}
-            {usd(dayChange)} today
+            {rate ? fmtNgn(dayChange * rate) : usd(dayChange)} today
           </p>
           <div className="mt-4">
             <LineChart label="Value of your current holdings, last 30 days" points={history} />
@@ -126,6 +131,7 @@ function Inner() {
                 <th className="px-3 py-2 text-right font-normal">Amount</th>
                 <th className="px-3 py-2 text-right font-normal">Price</th>
                 <th className="px-3 py-2 text-right font-normal">Value</th>
+                <th className="px-3 py-2 text-right font-normal">In naira</th>
                 <th className="px-3 py-2 text-right font-normal">Avg entry</th>
                 <th className="px-5 py-2 text-right font-normal">Unrealized</th>
               </tr>
@@ -137,6 +143,7 @@ function Inner() {
                   <td className="px-3 py-2.5 text-right font-mono">{r.amount.toLocaleString(undefined, { maximumFractionDigits: 4 })}</td>
                   <td className="px-3 py-2.5 text-right font-mono">{usd(r.p)}</td>
                   <td className="px-3 py-2.5 text-right font-mono">{usd(r.value)}</td>
+                  <td className="px-3 py-2.5 text-right font-mono">{rate ? fmtNgn(r.value * rate) : '…'}</td>
                   <td className="px-3 py-2.5 text-right">
                     <input
                       inputMode="decimal"

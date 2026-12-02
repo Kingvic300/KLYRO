@@ -41,6 +41,7 @@ async function main() {
 
     // 2. Staff approve; the code shows on the page.
     await page.goto('/admin/developers')
+    await page.getByRole('button', { name: 'Use the admin token once' }).click()
     await page.getByLabel('Admin token').fill(ADMIN)
     await page.getByRole('button', { name: 'Continue' }).click()
     await page.getByRole('button', { name: new RegExp(company) }).click({ timeout: 30_000 })
@@ -74,6 +75,29 @@ async function main() {
     await page.getByText(/API key/).first().waitFor({ timeout: 20_000 })
     await shot(page, '4-app-created')
     step('app created, key shown once')
+
+    // 5. Klyro Admin: the token once makes this wallet staff; after that the passkey alone signs in.
+    await page.evaluate(() => sessionStorage.removeItem('klyro.adminToken'))
+    await page.goto('/admin')
+    await page.getByRole('button', { name: 'Use the admin token once' }).click({ timeout: 30_000 })
+    await page.getByLabel('Admin token').fill(ADMIN)
+    await page.getByRole('button', { name: 'Make this wallet staff' }).click()
+    await page.getByRole('heading', { name: 'Overview' }).waitFor({ timeout: 30_000 })
+    await page.getByText('Staff wallet').first().waitFor()
+    await page.getByText("Klyro's accounts").waitFor({ timeout: 30_000 })
+    await shot(page, '5-admin-overview')
+    await page.evaluate(() => sessionStorage.clear())
+    await page.goto('/admin')
+    await page.getByRole('button', { name: 'Sign in with your passkey' }).click({ timeout: 30_000 })
+    await page.getByRole('heading', { name: 'Overview' }).waitFor({ timeout: 30_000 })
+    for (const [link, heading] of [['Apps', 'Apps'], ['Deposits', 'Deposits'], ['Naira', 'Naira'], ['Merchants', 'Merchants'], ['Identity', 'Identity'], ['Developers', /Developer/]] as const) {
+      await page.getByRole('link', { name: link, exact: true }).first().click()
+      await page.getByRole('heading', { name: heading }).first().waitFor({ timeout: 20_000 })
+    }
+    await page.getByRole('link', { name: 'Apps', exact: true }).first().click()
+    await page.getByText('Acme credits').first().waitFor({ timeout: 20_000 })
+    await shot(page, '6-admin-sections')
+    step('admin: token once, then passkey only; every section loads')
     console.log('\nCONSOLE FLOW PASSED')
   } finally {
     await browser.close()

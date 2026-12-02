@@ -32,6 +32,7 @@ import { cashoutFee, cashoutRoutes } from './cashout'
 import { onrampRoutes } from './onramp'
 import { depositRoutes } from './deposits'
 import { developerRoutes } from '../connect/access'
+import { closeRoutes } from './close'
 import { lastUpkeep } from './upkeep'
 import { merchantRoutes, verifiedMerchants } from './merchants'
 import { devAppRoutes, meter } from '../connect/connect'
@@ -751,6 +752,7 @@ export function stellarRoutes(ctx: Ctx) {
   r.route('/', cashoutRoutes(ctx, requireStellar as MiddlewareHandler, (address, title, detail) => event(ctx, { address, kind: 'cashout', title, detail })))
   r.route('/', depositRoutes(ctx, requireStellar as MiddlewareHandler))
   r.route('/', developerRoutes(ctx, requireStellar as MiddlewareHandler))
+  r.route('/', closeRoutes(ctx, requireStellar as MiddlewareHandler))
   r.route('/', onrampRoutes(ctx, requireStellar as MiddlewareHandler, (address, title, detail) => event(ctx, { address, kind: 'onramp', title, detail })))
   r.route('/', merchantRoutes(ctx, requireStellar as MiddlewareHandler))
   r.route('/', devAppRoutes(ctx, requireStellar as MiddlewareHandler))
@@ -787,7 +789,14 @@ async function markPaid(ctx: Ctx, n: StellarDeployment, id: string, payer: strin
   await event(ctx, { address: p.to_address, kind: 'request', title: `Payment request paid: ${p.amount ?? ''} ${p.asset}`.replace('  ', ' '), detail: { requestId: id, from: payer }, txHash: hash })
   // A bill order: buy it now, or refund.
   const bill = await fulfilBill(ctx, id, payer)
-  if (bill) await event(ctx, { address: payer, kind: 'bill', title: bill.status === 'delivered' ? 'Bill paid and delivered' : `Bill ${bill.status}: ${bill.error ?? ''}`.trim(), detail: bill, status: bill.status === 'delivered' ? 'confirmed' : 'failed' })
+  if (bill)
+    await event(ctx, {
+      address: payer,
+      kind: 'bill',
+      title: bill.status === 'delivered' ? 'Bill paid and delivered' : bill.status === 'processing' ? 'Bill paid; the provider is delivering it' : `Bill ${bill.status}: ${'error' in bill ? bill.error : ''}`.trim(),
+      detail: bill,
+      status: bill.status === 'delivered' ? 'confirmed' : bill.status === 'processing' ? 'pending' : 'failed',
+    })
 }
 
 export { keyB64 }

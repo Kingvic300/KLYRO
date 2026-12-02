@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { ChevronRight, Download, Eye, EyeOff, Fingerprint, KeyRound, Loader2, Lock, Mail, Monitor, Moon, ShieldCheck, SlidersHorizontal, Smartphone, Sun, Timer, Trash2, Usb, Wallet, X } from 'lucide-react'
 import { approve } from '../../components/Approval'
@@ -335,6 +335,7 @@ export default function Settings() {
   const hidden = useStore((s) => s.hideBalance)
   const signers = [account.passkey, ...(account.signers ?? [])]
   const confirmRef = useRef(false)
+  const nav = useNavigate()
   const [armed, setArmed] = useState(false)
   const [panel, setPanel] = useState<Panel>(null)
   const { dark, toggle } = useTheme()
@@ -441,6 +442,17 @@ export default function Settings() {
           </Group>
 
           <Group title="Danger zone">
+            <Row
+              icon={Trash2}
+              title="Delete my Klyro account"
+              sub="Send your balance to another address, then delete the account"
+              tone="bad"
+              control={
+                <Button variant="danger" className="h-9" onClick={() => nav('/app/delete-account')}>
+                  Delete
+                </Button>
+              }
+            />
             <Row
               icon={Trash2}
               title="Erase this browser"

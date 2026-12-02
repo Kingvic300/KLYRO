@@ -267,7 +267,7 @@ export interface Merchant {
 }
 
 export const bills = {
-  catalog: (category: BillProduct['category']) => call<{ provider: string; ngnPerUsd: number; items: BillProduct[] }>('GET', `/v1/stellar/bills/catalog?category=${category}`),
+  catalog: (category: BillProduct['category']) => call<{ provider: string; ngnPerUsd: number; needsCustomer?: boolean; items: BillProduct[] }>('GET', `/v1/stellar/bills/catalog?category=${category}`),
   verify: (productId: string, customerId: string) => call<{ name: string }>('POST', '/v1/stellar/bills/verify', { productId, customerId }),
   order: (address: string, body: { productId: string; customerId: string; amountNgn?: number }) =>
     call<{ orderId: string; requestId: string; to: string; amountUsdc: string; amountNgn: number }>('POST', `/v1/stellar/accounts/${address}/bills`, body, true),
@@ -723,6 +723,12 @@ export interface AccessRequest {
   redeemedAt: string | null
 }
 
+/** Deleting a Klyro account: what still blocks it, then the deletion itself (signed in). */
+export const closeAccount = {
+  check: (address: string) => call<{ ok: boolean; why: string[]; left: Record<string, string> }>('GET', `/v1/stellar/accounts/${address}/close`, undefined, true),
+  remove: (address: string) => call<{ deleted: true }>('DELETE', `/v1/stellar/accounts/${address}`, undefined, true),
+}
+
 /** Applying for developer access (public) and unlocking the console with an invite code (signed in). */
 export const developer = {
   apply: (b: { name: string; company: string; email: string; website?: string; useCase: string; volume?: string }) => call<{ id: string; status: string }>('POST', '/v1/connect/access-requests', b),
@@ -730,22 +736,3 @@ export const developer = {
   redeem: (address: string, code: string) => call<{ approved: boolean; company?: string }>('POST', `/v1/stellar/accounts/${address}/developer`, { code }, true),
 }
 
-/** Staff review of developer requests, with the admin token (kept in this tab only). */
-async function adminCall<T>(token: string, method: string, path: string, body?: unknown): Promise<T> {
-  if (!API_URL) throw new StellarError('This deployment has no Klyro server configured.', 'not_configured', 503)
-  const res = await fetch(API_URL.replace(/\/$/, '') + path, {
-    method,
-    headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(60_000),
-  }).catch(() => null)
-  if (!res) throw new StellarError('Could not reach the Klyro server.', 'unreachable', 502)
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new StellarError(data.error ?? `Request failed (${res.status})`, data.code ?? 'error', res.status)
-  return data as T
-}
-export const devAdmin = {
-  list: (token: string, status?: AccessRequest['status']) => adminCall<{ items: AccessRequest[] }>(token, 'GET', `/v1/connect/admin/access-requests${status ? `?status=${status}` : ''}`),
-  approve: (token: string, id: string, note?: string) => adminCall<{ request: AccessRequest; code: string; emailed: boolean }>(token, 'POST', `/v1/connect/admin/access-requests/${id}/approve`, { note }),
-  reject: (token: string, id: string, note?: string) => adminCall<{ request: AccessRequest }>(token, 'POST', `/v1/connect/admin/access-requests/${id}/reject`, { note }),
-}

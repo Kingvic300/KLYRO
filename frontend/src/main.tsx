@@ -9,6 +9,7 @@ import Swap from './pages/app/Swap'
 import Assistant from './pages/app/Assistant'
 import Contacts from './pages/app/Contacts'
 import Settings from './pages/app/Settings'
+import DeleteAccount from './pages/app/DeleteAccount'
 import Recover from './pages/app/Recover'
 import Security from './pages/app/Security'
 import Verify from './pages/app/Verify'
@@ -28,7 +29,9 @@ import PayLink from './pages/PayLink'
 import ConnectPopup from './pages/ConnectPopup'
 import DevApply from './pages/dev/Apply'
 import Console from './pages/dev/Console'
-import DevAdmin from './pages/dev/Admin'
+import AdminShell from './pages/admin/AdminShell'
+import AdminDevelopers from './pages/admin/Developers'
+import { Apps as AdminApps, Deposits as AdminDeposits, Identity as AdminIdentity, Merchants as AdminMerchants, Naira as AdminNaira, Overview as AdminOverview } from './pages/admin/Sections'
 import { Toaster } from './components/Toast'
 import { ComingSoon } from './components/ComingSoon'
 import { RouteError } from './components/RouteError'
@@ -38,7 +41,20 @@ const router = createBrowserRouter([
   { path: '/developers', element: <Developers />, errorElement: <RouteError /> },
   { path: '/developers/apply', element: <DevApply />, errorElement: <RouteError /> },
   { path: '/console', element: <Console />, errorElement: <RouteError /> },
-  { path: '/admin/developers', element: <DevAdmin />, errorElement: <RouteError /> },
+  {
+    path: '/admin',
+    element: <AdminShell />,
+    errorElement: <RouteError />,
+    children: [
+      { index: true, element: <AdminOverview /> },
+      { path: 'developers', element: <AdminDevelopers /> },
+      { path: 'merchants', element: <AdminMerchants /> },
+      { path: 'identity', element: <AdminIdentity /> },
+      { path: 'deposits', element: <AdminDeposits /> },
+      { path: 'naira', element: <AdminNaira /> },
+      { path: 'apps', element: <AdminApps /> },
+    ],
+  },
   { path: '/recover', element: <Recover />, errorElement: <RouteError /> },
   { path: '/pay/:id', element: <PayLink />, errorElement: <RouteError /> },
   { path: '/receipt/:hash', element: <Receipt />, errorElement: <RouteError /> },
@@ -56,7 +72,7 @@ const router = createBrowserRouter([
       { path: 'activity', element: <ComingSoon title="Activity" /> },
       { path: 'buy', element: <BuyNaira /> },
       { path: 'cash-out', element: <CashOut /> },
-      { path: 'bills', element: <ComingSoon title="Bills" note="More bill payments are coming soon. Airtime, data, electricity and TV work today under Pay." /> },
+      { path: 'bills', element: <StellarBills /> },
       { path: 'assistant', element: <Assistant /> },
       { path: 'earn', element: <Earn /> },
       { path: 'dapps', element: <DApps /> },
@@ -66,6 +82,7 @@ const router = createBrowserRouter([
       { path: 'sessions', element: <ComingSoon title="Wallet sessions" /> },
       { path: 'controls', element: <ComingSoon title="Wallet limits" /> },
       { path: 'settings', element: <Settings /> },
+      { path: 'delete-account', element: <DeleteAccount /> },
       { path: 'security', element: <Security /> },
       { path: 'verify', element: <Verify /> },
       { path: 'pay', element: <Pay /> },

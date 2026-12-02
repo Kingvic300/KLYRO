@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { motion } from 'motion/react'
-import { BadgeCheck, CheckCircle2, Loader2, Phone, Plug, Tv, Wifi } from 'lucide-react'
+import { BadgeCheck, CheckCircle2, Clock, Loader2, Phone, Plug, ShieldCheck, Tv, Wifi } from 'lucide-react'
 import { reviewStellar } from '../../components/StellarReview'
 import { SignInPrompt, StellarGate, usePrivate } from '../../components/StellarGate'
 import { Button, CopyText, Dot, Field, PageHead, Panel, ago, cx } from '../../components/ui'
 import { toast } from '../../components/Toast'
 import { useStore } from '../../lib/store'
-import { bills, ensureSignedIn, type BillProduct } from '../../lib/stellar'
+import { bills, ensureSignedIn, onramp, type BillProduct } from '../../lib/stellar'
 
 const CATS = [
   { id: 'airtime', label: 'Airtime', icon: Phone },
@@ -16,6 +17,7 @@ const CATS = [
 ] as const
 
 const statusTone = { delivered: 'acid', paid: 'warn', awaiting_payment: 'dim', failed: 'bad', refunded: 'dim' } as const
+const statusLabel = { delivered: 'Delivered', paid: 'Processing', awaiting_payment: 'Not paid', failed: 'Failed', refunded: 'Refunded' } as const
 
 export default function Bills() {
   return (
@@ -34,6 +36,11 @@ function Inner() {
   const [items, setItems] = useState<BillProduct[]>([])
   const [rate, setRate] = useState(0)
   const [provider, setProvider] = useState('')
+  const [needsCustomer, setNeedsCustomer] = useState(false)
+  const [loaded, setLoaded] = useState(false)
+  const [off, setOff] = useState('')
+  // Linq bills need the NIN check from Buy with naira, once.
+  const verified = usePrivate((a) => (needsCustomer ? onramp.customer(a).then((r) => !!r.customer?.verified) : Promise.resolve(true)), [needsCustomer])
   const [productId, setProductId] = useState('')
   const [customer, setCustomer] = useState('')
   const [name, setName] = useState('')
@@ -42,17 +49,30 @@ function Inner() {
   const history = usePrivate((a) => bills.list(a))
 
   useEffect(() => {
+    setLoaded(false)
     bills.catalog(cat).then(
       (r) => {
         setItems(r.items)
         setRate(r.ngnPerUsd)
         setProvider(r.provider)
+        setNeedsCustomer(!!r.needsCustomer)
         setProductId(r.items[0]?.id ?? '')
+        setOff('')
+        setLoaded(true)
       },
-      (e: Error) => toast.error('Bills unavailable', e.message),
+      (e: Error) => (setOff(e.message), setItems([]), setLoaded(true)),
     )
     setName('')
   }, [cat])
+
+  // While a bill is with the provider, check back until it's delivered or refunded.
+  const processing = history.data?.items.some((o) => o.status === 'paid')
+  useEffect(() => {
+    if (!processing) return
+    const t = setInterval(() => history.reload(), 10_000)
+    return () => clearInterval(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [processing])
 
   const product = items.find((p) => p.id === productId)
   const ngn = product?.amountNgn ?? Number(amount)
@@ -69,7 +89,7 @@ function Inner() {
       const sent = await reviewStellar({ type: 'transfer', asset: 'USDC', to: o.to, amount: o.amountUsdc }, { requestId: o.requestId })
       if (sent) {
         await history.reload()
-        toast.success('Bill paid', product.category === 'electricity' ? 'Your token is below.' : 'Delivered.')
+        toast.success('Bill paid', provider === 'linq' ? 'Your airtime usually arrives within a minute.' : product.category === 'electricity' ? 'Your token is below.' : 'Delivered.')
         setCustomer('')
         setAmount('')
         setName('')
@@ -92,6 +112,21 @@ function Inner() {
               </button>
             ))}
           </div>
+          {off ? (
+            <p className="rounded-xl bg-raise px-4 py-3 text-sm text-dim">{off}</p>
+          ) : loaded && items.length === 0 ? (
+            <div className="space-y-2 rounded-xl bg-raise px-4 py-4">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-panel px-2.5 py-1 text-xs text-dim"><Clock className="size-3.5" /> Coming soon</span>
+              <p className="text-sm text-dim">{CATS.find((c) => c.id === cat)?.label} payments are coming soon. Airtime works today.</p>
+            </div>
+          ) : needsCustomer && verified.data === false ? (
+            <div className="space-y-3 rounded-xl bg-raise px-4 py-4">
+              <p className="flex items-center gap-2 text-sm font-medium"><ShieldCheck className="size-4" /> Verify your NIN once</p>
+              <p className="text-sm text-dim">Our payment partner needs to know who you are before paying bills. It's the same check as buying with naira, and you only do it once.</p>
+              <Link to="/app/buy" className="inline-flex h-10 items-center rounded-full bg-fg px-4 text-sm font-medium text-ink">Verify now</Link>
+            </div>
+          ) : (
+          <>
           <label className="block">
             <span className="micro mb-1.5 block">{cat === 'airtime' ? 'Network' : cat === 'electricity' ? 'Distribution company' : 'Plan'}</span>
             <select value={productId} onChange={(e) => (setProductId(e.target.value), setName(''))} className="h-11 w-full rounded-xl border border-line-strong bg-ink px-3 text-sm">
@@ -131,10 +166,12 @@ function Inner() {
               You pay <span className="font-mono text-fg">{usdc} USDC</span> at ₦{rate.toLocaleString()} per dollar. No other fees.
             </p>
           )}
-          <Button variant="primary" className="w-full" disabled={busy || !product || customer.length < 6 || !(ngn >= 50) || (!!needsName && !name)} onClick={buy}>
+          <Button variant="primary" className="w-full" disabled={busy || !product || customer.length < 6 || !(ngn >= (provider === 'linq' ? 100 : 50)) || (!!needsName && !name)} onClick={buy}>
             {busy && <Loader2 className="size-4 animate-spin" />} Pay {product?.provider ?? ''}
           </Button>
           {provider === 'mock' && <p className="text-xs text-warn">Test mode: nothing is really bought. Numbers ending 999 fail, so you can see the refund.</p>}
+          </>
+          )}
         </div>
       </Panel>
       <Panel label="Recent bills">
@@ -153,7 +190,7 @@ function Inner() {
                     </p>
                   </div>
                   <span className="flex shrink-0 items-center gap-1.5 text-xs capitalize">
-                    <Dot tone={statusTone[o.status]} /> {o.status.replace('_', ' ')}
+                    <Dot tone={statusTone[o.status]} /> {statusLabel[o.status] ?? o.status}
                   </span>
                 </div>
                 {o.token && (
