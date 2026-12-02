@@ -8,7 +8,7 @@ import { ed25519 } from '@noble/curves/ed25519.js'
 import { base32 } from '@scure/base'
 import { API_URL } from './api'
 import { fromB64url, toB64url } from './bytes'
-import { signChallenge, type PasskeyRecord } from './passkey'
+import { discoverAssertion, signChallenge, type PasskeyRecord } from './passkey'
 import { getState, setState } from './store'
 
 const TOKEN_KEY = 'klyro.stellarToken'
@@ -442,7 +442,7 @@ export const myPasskey = () => getState().account?.passkey ?? getState().stellar
 
 /** Finds (or creates, paid by Klyro) the Stellar account for this wallet's passkey. */
 export async function connectStellar(rec: PasskeyRecord) {
-  if (rec.kind === 'browser') throw new StellarError('Stellar accounts need a device passkey (Face ID, fingerprint or a security key), not a PIN browser key.', 'passkey_required', 400)
+  if (rec.kind === 'browser') throw new StellarError(`Stellar accounts need a passkey (Face ID, fingerprint or a security key), not a PIN. Open ${location.origin}/app on your phone, sign in and confirm with Face ID or your fingerprint.`, 'passkey_required', 400)
   const found = await stellar.lookup(rec.publicKey)
   const address = found.exists ? found.address : (await stellar.create(rec.publicKey, rec.credentialId, rec.label || 'First device')).address
   setState((s) => ({ ...s, stellar: { address, createdAt: Date.now() } }))
@@ -455,6 +455,19 @@ const assertionWire = (a: Awaited<ReturnType<typeof signChallenge>>) => ({
   clientDataJSON: toB64url(a.clientDataJSON),
   signature: toB64url(a.signatureDer),
 })
+
+/**
+ * Sign-in with any passkey on this device, without knowing the account first: for a passkey made
+ * on another browser or device and synced here. Signs in to the server and links the account.
+ */
+export async function signInWithAnyPasskey() {
+  const ch = await call<{ id: string; challenge: string }>('POST', '/v1/stellar/auth/discover', {})
+  const assertion = await discoverAssertion(fromB64url(ch.challenge))
+  const v = await call<{ token: string; address: string; publicKey: string; credentialId: string; label: string }>('POST', '/v1/stellar/auth/discover/verify', { id: ch.id, assertion })
+  sessionStorage.setItem(TOKEN_KEY, v.token)
+  setState((s) => ({ ...s, stellar: { address: v.address, createdAt: Date.now() } }))
+  return v
+}
 
 /** A server sign-in for the private routes (timeline, KYC, recurring): one passkey prompt, 12 hours. */
 export async function ensureSignedIn() {

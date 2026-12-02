@@ -24,6 +24,7 @@ import {
 import { deriveSmartAccount, deriveVault } from '../../lib/solana'
 import { BROWSER_CAP } from '../../lib/plan'
 import { getState, log, markUnlocked, setState, type Account } from '../../lib/store'
+import { StellarError, signInWithAnyPasskey } from '../../lib/stellar'
 
 type Step = { label: string; state: 'wait' | 'run' | 'ok' }
 type Method = 'passkey' | 'pin'
@@ -95,8 +96,8 @@ export default function Onboard() {
       log({ kind: 'create', title: 'Smart account created', detail: createdTx ? `tx ${createdTx.slice(0, 10)}…` : 'already on-chain', status: 'confirmed', ref: address, signature: createdTx })
       toast.success('Wallet created', 'Your smart account is live on-chain. Fees were sponsored.')
     } else {
-      log({ kind: 'create', title: 'Smart account address derived', detail: 'not on-chain yet: no Klyro server', status: 'signed', ref: address })
-      toast.info('Address ready', 'No Klyro server is reachable, so the account is not created on-chain yet.')
+      log({ kind: 'create', title: 'Passkey wallet created', detail: 'ready for your Stellar account', status: 'signed', ref: address })
+      toast.success('Wallet created', 'Your passkey is ready. Set up your Stellar account next.')
     }
   }
 
@@ -138,6 +139,32 @@ export default function Onboard() {
         setState((s) => ({ ...s, account: acct, registry: { ...s.registry, [acct.passkey.credentialId]: acct } }))
         markUnlocked()
         toast.success(known ? `Welcome back, ${acct.passkey.label}` : 'Signed in', known ? undefined : 'Found your account for this passkey.')
+        return
+      }
+      // No Solana relay: find the account through Stellar instead, which knows every Klyro passkey.
+      const st = await signInWithAnyPasskey().catch((e: Error) => {
+        // No account for that passkey: say so. Server unreachable: fall back to this device's own list.
+        // Anything else (the person cancelled the prompt) stops here rather than asking again.
+        if (e instanceof StellarError) return e.status === 401 ? e : null
+        throw e
+      })
+      if (st && !(st instanceof Error)) {
+        const known = getState().registry[st.credentialId]
+        const pk = fromB64(st.publicKey)
+        const [address, bump] = deriveSmartAccount(pk)
+        const acct: Account = known ?? {
+          passkey: { kind: 'webauthn', credentialId: st.credentialId, publicKey: st.publicKey, publicKeySpki: '', rpId: location.hostname, label: st.label || 'Synced passkey', createdAt: Date.now(), signCount: 0 },
+          address,
+          bump,
+          vault: deriveVault(address)[0],
+        }
+        setState((s) => ({ ...s, account: acct, registry: { ...s.registry, [acct.passkey.credentialId]: acct } }))
+        markUnlocked()
+        toast.success(known ? `Welcome back, ${acct.passkey.label}` : 'Signed in', known ? undefined : 'Found your Klyro account for this passkey.')
+        return
+      }
+      if (st instanceof Error) {
+        toast.info('No account for this passkey', st.message)
         return
       }
       const id = await discoverPasskey()

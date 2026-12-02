@@ -1,10 +1,11 @@
 /** Shows its children once this wallet has a Klyro account on Stellar; offers to create one otherwise. */
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { Loader2, Sparkles } from 'lucide-react'
+import QRCode from 'qrcode'
+import { Loader2, Smartphone, Sparkles } from 'lucide-react'
 import { explainPasskeyError } from '../lib/passkey'
 import { useStore } from '../lib/store'
 import { connectStellar, ensureSignedIn, stellar, stellarConfig, StellarError, type AccountState, type StellarConfig } from '../lib/stellar'
-import { Button, Panel, SkeletonPanel } from './ui'
+import { Button, CopyText, Panel, Skeleton, SkeletonPanel } from './ui'
 import { toast } from './Toast'
 
 export function useStellarConfig() {
@@ -87,6 +88,8 @@ export function StellarGate({ children }: { children: ReactNode }) {
       </Panel>
     )
   if (linked) return <>{children}</>
+  // A PIN browser key can't control a Stellar account: send them to a phone, where the passkey is.
+  if (rec?.kind === 'browser') return <ContinueOnPhone />
   return (
     <Panel label="Your Stellar account">
       <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
@@ -116,6 +119,36 @@ export function StellarGate({ children }: { children: ReactNode }) {
         >
           {busy ? <Loader2 className="size-4 animate-spin" /> : null} Create Stellar account
         </Button>
+      </div>
+    </Panel>
+  )
+}
+
+/** A QR code that opens this site on a phone, where the person signs in and creates a real passkey. */
+function ContinueOnPhone() {
+  const url = `${location.origin}/app`
+  const [qr, setQr] = useState<string | null>(null)
+  useEffect(() => {
+    QRCode.toString(url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M', color: { dark: '#111114', light: '#ffffff' } }).then(setQr, () => setQr(null))
+  }, [url])
+  return (
+    <Panel label="Continue on your phone" aside={<Smartphone className="size-3.5 text-dim" />}>
+      <div className="flex flex-col gap-6 p-5 sm:flex-row sm:items-center">
+        <div className="mx-auto shrink-0 rounded-2xl bg-white p-3 shadow-[var(--k-shadow)] sm:mx-0">
+          {qr ? <div className="size-44 [&_svg]:size-full" dangerouslySetInnerHTML={{ __html: qr }} /> : <Skeleton className="size-44" />}
+        </div>
+        <div className="max-w-md space-y-3">
+          <p className="font-medium">Your Stellar account needs a passkey: Face ID, fingerprint or a security key.</p>
+          <p className="text-sm text-dim">This browser signed you in with a PIN, which can't control a Stellar account. Scan the code with your phone's camera to open Klyro there, then sign in and confirm with Face ID or your fingerprint. That passkey stays on your phone, and nobody can copy it.</p>
+          <ol className="space-y-1 text-sm">
+            <li>1. Scan the code with your phone camera</li>
+            <li>2. Open the link and sign in, or create your account</li>
+            <li>3. Choose Face ID or fingerprint when asked</li>
+          </ol>
+          <p className="text-xs text-dim">
+            Already on your phone? Open this link in Safari or Chrome: <CopyText value={url} className="font-mono" />
+          </p>
+        </div>
       </div>
     </Panel>
   )
