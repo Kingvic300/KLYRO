@@ -2,7 +2,7 @@ import { useCallback } from 'react'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { motion } from 'motion/react'
 import { ArrowRight, Plus, Receipt } from 'lucide-react'
-import { AsksForYou, BillReminders, InstallCard, MonthCard, PotsCard } from '../../components/HomeCards'
+import { AsksForYou, BillReminders, InsightsCard, InstallCard, MonthCard, PotsCard } from '../../components/HomeCards'
 import { ReceiveIcon, SendIcon } from '../../components/NavIcons'
 import { BalanceEye, Money } from '../../components/Privacy'
 import { Amount, PullToRefresh, haptic } from '../../components/Pro'
@@ -12,6 +12,7 @@ import { UsernameRenewal } from '../../components/Username'
 import { Panel, Skeleton, SkeletonLines, cx, rise } from '../../components/ui'
 import { useStore } from '../../lib/store'
 import { useWorth } from '../../lib/worth'
+import { ngn as ngnFmt, token, usd } from '../../lib/format'
 import { HistoryButton, HistoryEmpty, HistoryRows, useHistory } from './StellarActivity'
 
 /** Home: the balance and what to do with it, what needs you, then recent payments. */
@@ -46,6 +47,7 @@ function Inner() {
         <BalanceCard balances={state?.balances} />
         <AsksForYou />
         <BillReminders />
+        <InsightsCard />
         <InstallCard />
         <UsernameRenewal />
         <SetupChecklist />
@@ -83,6 +85,7 @@ function Inner() {
 function BalanceCard({ balances }: { balances?: Record<string, string> }) {
   const w = useWorth(balances)
   const name = useStore((s) => s.account?.passkey.label)
+  const hidden = useStore((s) => s.hideBalance)
   const usdc = Number(balances?.USDC ?? 0)
   const xlm = Number(balances?.XLM ?? 0)
   // If a price is missing, show what is priced rather than nothing.
@@ -96,10 +99,13 @@ function BalanceCard({ balances }: { balances?: Record<string, string> }) {
             {name ? `${name}'s balance` : 'Balance'}
             <BalanceEye className="size-7" />
           </p>
-          <div className="mt-2">
+          <p className="sr-only" aria-live="polite" aria-atomic>
+            {balances && !hidden && ngn !== null ? `Balance ${ngnFmt(ngn)}` : ''}
+          </p>
+          <div className="mt-2" aria-hidden={!!balances && !hidden && ngn !== null}>
             {balances ? (
               <Money dots={<span className="font-display text-5xl font-semibold sm:text-6xl">₦••••••</span>}>
-                <Amount ngn={ngn} size="xl" align="left" sub={w.usd !== null ? `$${w.usd.toFixed(2)} · ${+usdc.toFixed(2)} USDC${xlm ? ` · ${+xlm.toFixed(2)} XLM` : ''}` : undefined} />
+                <Amount ngn={ngn} size="xl" align="left" rolling sub={w.usd !== null ? `${usd(w.usd)} · ${token(usdc, 'USDC')}${xlm ? ` · ${token(xlm, 'XLM', 2)}` : ''}` : undefined} />
               </Money>
             ) : (
               <Skeleton className="h-14 w-64" />

@@ -267,7 +267,7 @@ export function useTheme() {
     const next = !isDark()
     const root = document.documentElement
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches
-    const vt = (document as Document & { startViewTransition?: (f: () => void) => { ready: Promise<void> } }).startViewTransition
+    const vt = (document as Document & { startViewTransition?: (f: () => void) => { ready: Promise<void>; finished: Promise<void> } }).startViewTransition
     if (!vt || still) {
       root.classList.add('theme-swap')
       applyTheme(next)
@@ -277,7 +277,11 @@ export function useTheme() {
     const x = from?.clientX || innerWidth / 2
     const y = from?.clientY || innerHeight / 2
     const r = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y))
-    vt.call(document, () => applyTheme(next)).ready.then(() => {
+    root.classList.add('theme-vt')
+    const t = vt.call(document, () => applyTheme(next))
+    const done = () => root.classList.remove('theme-vt')
+    t.finished.then(done, done)
+    t.ready.then(() => {
       root.animate(
         { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${r}px at ${x}px ${y}px)`] },
         { duration: 650, easing: 'cubic-bezier(0.65, 0, 0.35, 1)', pseudoElement: '::view-transition-new(root)' },

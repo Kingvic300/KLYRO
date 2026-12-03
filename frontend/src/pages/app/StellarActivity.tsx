@@ -1,14 +1,16 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { motion } from 'motion/react'
 import { ArrowDownLeft, ArrowLeft, ArrowUpRight, Banknote, Download, History, Receipt, ReceiptText, Repeat } from 'lucide-react'
 import { SignInPrompt, usePrivate } from '../../components/StellarGate'
 import { Button, SkeletonLines, cx } from '../../components/ui'
-import { Amount, Avatar, EmptyArt } from '../../components/Pro'
+import { Amount, Avatar, EmptyArt, PullToRefresh, haptic } from '../../components/Pro'
 import { useWorth } from '../../lib/worth'
 import { nameFor, payLink } from '../../lib/payees'
 import { short, stellar, type StellarAction, type TimelineItem } from '../../lib/stellar'
 import { useStore } from '../../lib/store'
+import { useRecentSends } from '../../lib/recentSends'
+import { txTransitionName } from '../../lib/viewTransition'
 import { StellarGate } from '../../components/StellarGate'
 
 /** A payment you sent, read back as the transfer that was signed. */
@@ -85,6 +87,7 @@ export function useHistory() {
   const address = useStore((s) => s.stellar?.address)
   const contacts = useStore((s) => s.contacts)
   const tl = usePrivate((a) => stellar.timeline(a))
+  const recent = useRecentSends()
   // Payments straight to the wallet (not through the deposit address) are read from the chain.
   const [incoming, setIncoming] = useState<{ asset: string; from: string; amount: string; at: string; tx: string }[] | null>(null)
   useEffect(() => {
@@ -120,8 +123,14 @@ export function useHistory() {
       const amount = i.amount.replace(/\.?0+$/, '')
       out.push({ id: `in-${i.tx}-${i.from}`, dir: 'in', kind: 'transfer', name: who(i.from), title: `${amount} ${i.asset} from ${who(i.from)}`, at: Date.parse(i.at), status: 'confirmed', tx: i.tx, amount, asset: i.asset, party: i.from })
     }
+    // Just sent from this tab: show it now, until the timeline lists it.
+    for (const r of recent) {
+      if (seen.has(r.hash)) continue
+      const name = who(r.to)
+      out.push({ id: `sent-${r.hash}`, dir: 'out', kind: 'transfer', name, title: `${r.amount} ${r.asset} to ${name}`, at: r.at, status: 'confirmed', tx: r.hash, again: payLink({ to: r.to, amount: r.amount, unit: r.asset }), amount: r.amount, asset: r.asset, party: r.to })
+    }
     return out.sort((a, b) => b.at - a.at)
-  }, [tl.data, incoming, contacts])
+  }, [tl.data, incoming, contacts, recent])
   return { rows, tl }
 }
 
@@ -151,24 +160,7 @@ export function HistoryRows({ rows, actions = true }: { rows: Row[]; actions?: b
           <li key={r.id}>
             {head && <p className="px-1 pt-4 pb-1.5 text-xs font-medium text-faint first:pt-1">{day}</p>}
             <div className="group flex items-center gap-3 rounded-2xl px-1 py-2 transition-colors">
-              <span className="relative">
-                {icon ? <span className="grid size-10 place-items-center rounded-full bg-raise text-dim">{icon}</span> : <Avatar seed={r.party ?? r.name} name={r.name} />}
-                <span className={cx('absolute -right-0.5 -bottom-0.5 grid size-4.5 place-items-center rounded-full border-2 border-[var(--k-panel)]', r.status === 'failed' ? 'bg-bad text-white' : r.dir === 'in' ? 'bg-mint text-white' : 'bg-fg text-ink')}>
-                  {r.dir === 'in' ? <ArrowDownLeft className="size-2.5" strokeWidth={3} /> : <ArrowUpRight className="size-2.5" strokeWidth={3} />}
-                </span>
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className={cx('block truncate text-sm font-medium', r.status === 'failed' && 'text-bad')}>{r.name}</span>
-                <span className="block truncate text-xs text-dim">
-                  {new Date(r.at).toLocaleTimeString(undefined, { timeStyle: 'short' })} · {r.dir === 'in' ? 'Received' : r.kind === 'bill' ? 'Bill' : r.kind === 'cashout' ? 'Cash out' : 'Sent'}
-                  {r.status === 'failed' ? ' · failed' : r.status === 'pending' ? ' · pending' : ''}
-                  {actions && r.tx && r.dir === 'out' && r.status === 'confirmed' && (
-                    <Link to={`/receipt/${r.tx}`} className="ml-1.5 inline-flex items-center gap-0.5 text-fg hover:underline">
-                      · <ReceiptText className="size-3" /> Receipt
-                    </Link>
-                  )}
-                </span>
-              </span>
+              <RowMain r={r} icon={icon} link={actions && !!r.tx && r.status === 'confirmed'} />
               {actions && r.again && (
                 <Link to={r.again} className="hidden shrink-0 items-center gap-1 rounded-full border border-line px-3 py-1.5 text-xs font-medium hover:bg-raise sm:flex" aria-label={`Pay ${r.name} again`}>
                   <Repeat className="size-3.5" /> Again
@@ -180,6 +172,38 @@ export function HistoryRows({ rows, actions = true }: { rows: Row[]; actions?: b
         )
       })}
     </ul>
+  )
+}
+
+/** Face, who and when. With a receipt, the whole block opens it with a view transition. */
+function RowMain({ r, icon, link }: { r: Row; icon: ReactNode; link: boolean }) {
+  const body = (
+    <>
+      <span className="relative" style={link && r.tx ? { viewTransitionName: txTransitionName(r.tx) } : undefined}>
+        {icon ? <span className="grid size-10 place-items-center rounded-full bg-raise text-dim">{icon}</span> : <Avatar seed={r.party ?? r.name} name={r.name} />}
+        <span className={cx('absolute -right-0.5 -bottom-0.5 grid size-4.5 place-items-center rounded-full border-2 border-[var(--k-panel)]', r.status === 'failed' ? 'bg-bad text-white' : r.dir === 'in' ? 'bg-mint text-white' : 'bg-fg text-ink')}>
+          {r.dir === 'in' ? <ArrowDownLeft className="size-2.5" strokeWidth={3} /> : <ArrowUpRight className="size-2.5" strokeWidth={3} />}
+        </span>
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className={cx('block truncate text-sm font-medium', r.status === 'failed' && 'text-bad')}>{r.name}</span>
+        <span className="block truncate text-xs text-dim">
+          {new Date(r.at).toLocaleTimeString(undefined, { timeStyle: 'short' })} · {r.dir === 'in' ? 'Received' : r.kind === 'bill' ? 'Bill' : r.kind === 'cashout' ? 'Cash out' : 'Sent'}
+          {r.status === 'failed' ? ' · failed' : r.status === 'pending' ? ' · pending' : ''}
+          {link && (
+            <span className="ml-1.5 inline-flex items-center gap-0.5 text-fg group-hover/main:underline">
+              · <ReceiptText className="size-3" /> Receipt
+            </span>
+          )}
+        </span>
+      </span>
+    </>
+  )
+  if (!link || !r.tx) return <span className="flex min-w-0 flex-1 items-center gap-3">{body}</span>
+  return (
+    <Link to={`/receipt/${r.tx}`} viewTransition onClick={() => haptic()} className="group/main -my-1 -ml-1 flex min-w-0 flex-1 items-center gap-3 rounded-xl py-1 pl-1" aria-label={`${r.name}, ${r.title}. Open receipt`}>
+      {body}
+    </Link>
   )
 }
 
@@ -242,7 +266,7 @@ function HistoryList({ filter }: { filter: Filter }) {
   const list = rows.filter((r) => filter === 'all' || r.dir === filter)
   if (list.length === 0) return <HistoryEmpty filter={filter} />
   return (
-    <>
+    <PullToRefresh onRefresh={tl.reload}>
       <div className="flex items-center justify-between gap-2 px-1 pt-4">
         <p className="text-xs text-dim">
           {list.length} transaction{list.length === 1 ? '' : 's'}
@@ -252,6 +276,6 @@ function HistoryList({ filter }: { filter: Filter }) {
         </button>
       </div>
       <HistoryRows rows={list} />
-    </>
+    </PullToRefresh>
   )
 }

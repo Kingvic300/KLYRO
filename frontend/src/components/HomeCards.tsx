@@ -5,7 +5,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { motion } from 'motion/react'
-import { BellRing, ChevronLeft, ChevronRight, Download, PiggyBank, Plus, Receipt, Share, Trash2, X } from 'lucide-react'
+import { BellRing, ChevronLeft, ChevronRight, Download, PiggyBank, Plus, Receipt, Share, Sparkles, Trash2, TrendingUp, X } from 'lucide-react'
 import { reviewStellar } from './StellarReview'
 import { usePrivate, useStellarState } from './StellarGate'
 import { toast } from './Toast'
@@ -17,8 +17,9 @@ import { short, stellar, type MonthKind } from '../lib/stellar'
 import { useNgnRate } from '../lib/worth'
 import { DISMISSED, PAID_ONCE, canPrompt, installed, isIos, onInstallChange, promptInstall } from '../lib/install'
 import { Avatar } from './Pro'
+import { ngnWhole } from '../lib/format'
 
-const naira = (n: number) => `₦${Math.round(n).toLocaleString()}`
+const naira = ngnWhole
 
 /* ------------------------------------------------------------------ requests for you */
 
@@ -395,4 +396,96 @@ export function InstallCard() {
       </div>
     </Panel>
   )
+}
+
+/* ------------------------------------------------------------------ insights */
+
+interface Insight {
+  id: string
+  tone: 'good' | 'warn'
+  text: string
+  to?: string
+  cta?: string
+}
+
+const SEEN_INSIGHTS = 'klyro.insights.dismissed'
+const monthKey = (offset = 0) => {
+  const d = new Date()
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - offset, 1)).toISOString().slice(0, 7)
+}
+
+/**
+ * One or two things worth knowing, worked out from what the wallet already has: a pot close to
+ * its goal, or spending running well ahead of last month. Shows nothing when there is nothing to say.
+ */
+export function InsightsCard() {
+  const pots = useStore((s) => s.pots)
+  const rate = useNgnRate()
+  const now = useSum(monthKey())
+  const last = useSum(monthKey(1))
+  const [dismissed, setDismissed] = useState<string[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(SEEN_INSIGHTS) ?? '[]')
+    } catch {
+      return []
+    }
+  })
+  const list: Insight[] = []
+
+  if (rate)
+    for (const p of pots) {
+      if (!p.goalNgn) continue
+      const saved = p.savedUsdc * rate
+      const pct = saved / p.goalNgn
+      if (pct >= 1) list.push({ id: `pot-done-${p.id}`, tone: 'good', text: `Your ${p.name} pot reached its ${naira(p.goalNgn)} goal.` })
+      else if (pct >= 0.8) list.push({ id: `pot-80-${p.id}-${Math.floor(pct * 10)}`, tone: 'good', text: `${p.name} pot is ${Math.floor(pct * 100)}% there: ${naira(p.goalNgn - saved)} to go.` })
+    }
+
+  const day = new Date().getUTCDate()
+  const daysInMonth = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + 1, 0)).getUTCDate()
+  if (now && last && last.outUsd > 1 && day >= 5) {
+    const money = (u: number) => (rate ? naira(u * rate) : `$${u.toFixed(0)}`)
+    if (now.outUsd > last.outUsd)
+      list.push({ id: `spend-over-${monthKey()}`, tone: 'warn', text: `You've spent ${money(now.outUsd)} this month, more than all of last month (${money(last.outUsd)}).`, to: '/app/history?filter=out', cta: 'See payments' })
+    else {
+      const pace = (now.outUsd / day) * daysInMonth
+      const more = Math.round((pace / last.outUsd - 1) * 100)
+      if (more >= 30) list.push({ id: `spend-pace-${monthKey()}`, tone: 'warn', text: `Spending is on pace to be ${more}% higher than last month.`, to: '/app/history?filter=out', cta: 'See payments' })
+    }
+  }
+
+  const shown = list.filter((i) => !dismissed.includes(i.id)).slice(0, 3)
+  if (!shown.length) return null
+  const dismiss = (id: string) => {
+    const next = [...dismissed, id].slice(-50)
+    localStorage.setItem(SEEN_INSIGHTS, JSON.stringify(next))
+    setDismissed(next)
+  }
+  return (
+    <Panel className="lg:col-span-3" label="Worth knowing" aside={<Sparkles className="size-3.5 text-dim" />}>
+      <ul className="divide-y divide-line">
+        {shown.map((i) => (
+          <motion.li key={i.id} layout initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="flex items-center gap-3 px-5 py-3.5">
+            <span className={cx('grid size-9 shrink-0 place-items-center rounded-full', i.tone === 'good' ? 'bg-mint/15 text-mint' : 'bg-warn/15 text-warn')}>
+              {i.tone === 'good' ? <PiggyBank className="size-4" /> : <TrendingUp className="size-4" />}
+            </span>
+            <span className="min-w-0 flex-1 text-sm">{i.text}</span>
+            {i.to && (
+              <Link to={i.to} className="hidden shrink-0 text-xs font-medium text-dim hover:text-fg sm:block">
+                {i.cta}
+              </Link>
+            )}
+            <button onClick={() => dismiss(i.id)} className="grid size-7 shrink-0 place-items-center rounded-full text-faint hover:bg-raise hover:text-fg" aria-label="Dismiss">
+              <X className="size-3.5" />
+            </button>
+          </motion.li>
+        ))}
+      </ul>
+    </Panel>
+  )
+}
+
+/** One month's totals, or null while loading or signed out (insights then stay quiet). */
+function useSum(month: string) {
+  return usePrivate((a) => stellar.month(a, month), [month]).data
 }

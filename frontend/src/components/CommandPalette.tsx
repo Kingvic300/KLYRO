@@ -1,10 +1,18 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { CornerDownLeft, Search, Send } from 'lucide-react'
 import { cx, ease, useTheme } from './ui'
 import { lock, setState } from '../lib/store'
 import { parseQuickPay, payLink } from '../lib/payees'
+import { SHORTCUTS, keyFor } from '../lib/shortcuts'
+
+const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
+
+/** A key cap, for shortcut hints. */
+export function Kbd({ children, className }: { children: ReactNode; className?: string }) {
+  return <kbd className={cx('inline-block min-w-[1.5rem] rounded-md border border-line border-b-2 bg-raise px-1.5 py-0.5 text-center font-mono text-[11px] leading-none text-dim', className)}>{children}</kbd>
+}
 
 export interface Command {
   id: string
@@ -14,12 +22,15 @@ export interface Command {
   to?: string
   run?: () => void
   keywords?: string
+  /** Shortcut shown as a hint on the right. Defaults to the page's single-key shortcut. */
+  keys?: string
 }
 
 /** Ctrl/⌘ + K palette: jump to any page or run a quick action. */
-export function CommandPalette({ open, onClose, pages }: { open: boolean; onClose: () => void; pages: Command[] }) {
+export function CommandPalette({ open, onClose, pages, help = false }: { open: boolean; onClose: () => void; pages: Command[]; help?: boolean }) {
   const [q, setQ] = useState('')
   const [i, setI] = useState(0)
+  const [showHelp, setShowHelp] = useState(help)
   const nav = useNavigate()
   const { toggle } = useTheme()
   const input = useRef<HTMLInputElement>(null)
@@ -28,7 +39,7 @@ export function CommandPalette({ open, onClose, pages }: { open: boolean; onClos
     () => [
       ...pages,
       { id: 'a-theme', label: 'Switch light or dark', group: 'Actions', icon: Search, run: () => toggle(), keywords: 'theme dark light appearance' },
-      { id: 'a-hide', label: 'Hide or show balances', group: 'Actions', icon: Search, run: () => setState((s) => ({ ...s, hideBalance: !s.hideBalance })), keywords: 'privacy eye balance' },
+      { id: 'a-hide', label: 'Hide or show balances', group: 'Actions', icon: Search, keys: '.', run: () => setState((s) => ({ ...s, hideBalance: !s.hideBalance })), keywords: 'privacy eye balance' },
       { id: 'a-lock', label: 'Lock wallet', group: 'Actions', icon: Search, run: lock, keywords: 'lock sign out' },
     ],
     [pages, toggle],
@@ -52,9 +63,10 @@ export function CommandPalette({ open, onClose, pages }: { open: boolean; onClos
     if (open) {
       setQ('')
       setI(0)
+      setShowHelp(help)
       setTimeout(() => input.current?.focus(), 30)
     }
-  }, [open])
+  }, [open, help])
   useEffect(() => setI(0), [q])
 
   function go(c: Command | undefined) {
@@ -91,13 +103,34 @@ export function CommandPalette({ open, onClose, pages }: { open: boolean; onClos
                   if (e.key === 'ArrowUp') (e.preventDefault(), setI((n) => Math.max(n - 1, 0)))
                   if (e.key === 'Enter') go(list[i])
                   if (e.key === 'Escape') onClose()
+                  if (e.key === '?' && !q) (e.preventDefault(), setShowHelp((h) => !h))
                 }}
                 placeholder="Go to a page, or type “send 20 to Tolu”"
                 className="h-14 w-full bg-transparent text-[15px] focus:outline-none"
                 aria-label="Search pages and actions"
               />
-              <kbd className="rounded-md border border-line px-1.5 py-0.5 font-mono text-[11px] text-faint">Esc</kbd>
+              <Kbd>Esc</Kbd>
             </label>
+            {showHelp && !q ? (
+              <div className="p-4">
+                <p className="px-1 pb-2 text-xs font-medium text-faint">Keyboard shortcuts</p>
+                <ul className="grid gap-1 sm:grid-cols-2">
+                  {SHORTCUTS.map((s) => (
+                    <li key={s.key} className="flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-sm">
+                      <span className="text-dim">{s.label}</span>
+                      <Kbd>{s.key}</Kbd>
+                    </li>
+                  ))}
+                  <li className="flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-sm">
+                    <span className="text-dim">Open this palette</span>
+                    <span className="flex gap-1">
+                      <Kbd>{isMac ? '⌘' : 'Ctrl'}</Kbd>
+                      <Kbd>K</Kbd>
+                    </span>
+                  </li>
+                </ul>
+              </div>
+            ) : (
             <ul className="max-h-[50vh] overflow-y-auto p-2">
               {list.length === 0 && <li className="px-3 py-6 text-center text-sm text-dim">Nothing matches “{q}”.</li>}
               {list.map((c, n) => {
@@ -114,12 +147,23 @@ export function CommandPalette({ open, onClose, pages }: { open: boolean; onClos
                       {n === i && <motion.span layoutId="cmd-active" className="absolute inset-0 rounded-xl bg-raise" transition={{ type: 'spring', stiffness: 600, damping: 40 }} />}
                       <c.icon className="relative size-4" strokeWidth={1.8} />
                       <span className="relative flex-1">{c.label}</span>
+                      {(c.keys ?? (c.to && keyFor(c.to))) && <Kbd className="relative hidden sm:inline-block">{c.keys ?? keyFor(c.to!)}</Kbd>}
                       {n === i && <CornerDownLeft className="relative size-4 text-faint" />}
                     </button>
                   </li>
                 )
               })}
             </ul>
+            )}
+            <p className="hidden items-center justify-between gap-3 border-t border-line px-5 py-2.5 text-xs text-faint sm:flex">
+              <span className="flex items-center gap-1.5">
+                <Kbd>↑</Kbd>
+                <Kbd>↓</Kbd> to move · <Kbd>Enter</Kbd> to open
+              </span>
+              <span className="flex items-center gap-1.5">
+                <Kbd>?</Kbd> shortcuts
+              </span>
+            </p>
           </motion.div>
         </>
       )}

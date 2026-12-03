@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { haptic } from '../../lib/haptic'
 import { AnimatePresence, motion, useAnimationControls } from 'motion/react'
 import { Delete, Fingerprint, Loader2, LogOut } from 'lucide-react'
 import { toast } from '../../components/Toast'
@@ -37,6 +38,10 @@ export default function LockScreen() {
   const [busy, setBusy] = useState(false)
   const [ok, setOk] = useState(false)
   const [err, setErr] = useState('')
+  // A wrong PIN or failed unlock buzzes once.
+  useEffect(() => {
+    if (err) haptic('warn')
+  }, [err])
   const [wait, setWait] = useState(pinWaitSeconds())
   const shake = useAnimationControls()
   const browserKey = account.passkey.kind === 'browser'

@@ -3,9 +3,13 @@
  * of showing money, a short vibration on the moments that matter, and pull to refresh.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { motion, useMotionValue, useTransform } from 'motion/react'
+import { animate, motion, useMotionValue, useMotionValueEvent, useReducedMotion, useTransform } from 'motion/react'
 import { RefreshCw } from 'lucide-react'
-import { cx } from './ui'
+import { cx, ease } from './ui'
+import { haptic } from '../lib/haptic'
+import { ngnParts } from '../lib/format'
+
+export { haptic }
 
 /* ------------------------------------------------------------------ avatar */
 
@@ -55,9 +59,10 @@ const SIZES = {
  * Money, one way everywhere: naira first with the kobo smaller, figures that line up, a green
  * "+" for money in and nothing for money out, and the token amount as a quiet second line.
  */
-export function Amount({ ngn, sub, dir, size = 'md', kobo = true, className, align = 'right' }: { ngn: number | null; sub?: string; dir?: 'in' | 'out'; size?: keyof typeof SIZES; kobo?: boolean; className?: string; align?: 'left' | 'right' | 'center' }) {
+export function Amount({ ngn, sub, dir, size = 'md', kobo = true, className, align = 'right', rolling = false }: { ngn: number | null; sub?: string; dir?: 'in' | 'out'; size?: keyof typeof SIZES; kobo?: boolean; className?: string; align?: 'left' | 'right' | 'center'; rolling?: boolean }) {
   const s = SIZES[size]
-  const [whole, minor] = ngn === null ? ['—', ''] : Math.abs(ngn).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).split('.')
+  const shown = useRolling(ngn, rolling)
+  const [whole, minor] = shown === null ? ['—', ''] : ngnParts(shown)
   return (
     <span className={cx('inline-flex flex-col leading-tight', align === 'right' ? 'items-end' : align === 'center' ? 'items-center' : 'items-start', className)}>
       <span className={cx('font-display font-semibold tracking-tight tabular-nums', s.main, dir === 'in' && 'text-mint')}>
@@ -71,15 +76,25 @@ export function Amount({ ngn, sub, dir, size = 'md', kobo = true, className, ali
   )
 }
 
-/* ------------------------------------------------------------------ haptics */
-
-/** A short buzz on phones that support it (Android). Quietly does nothing elsewhere. */
-export function haptic(kind: 'tap' | 'success' | 'warn' = 'tap') {
-  try {
-    navigator.vibrate?.(kind === 'success' ? [12, 60, 24] : kind === 'warn' ? [30, 40, 30] : 10)
-  } catch {
-    /* not allowed */
-  }
+/**
+ * When `on`, the number counts from its last value to the new one instead of jumping: the first
+ * value counts up from zero, later changes roll from where it was. Reduced motion jumps straight there.
+ */
+function useRolling(value: number | null, on: boolean) {
+  const still = useReducedMotion()
+  const mv = useMotionValue(0)
+  const [shown, setShown] = useState<number | null>(on ? (value === null ? null : 0) : value)
+  useMotionValueEvent(mv, 'change', (n) => setShown(n))
+  useEffect(() => {
+    if (!on || value === null || still) {
+      mv.jump(value ?? 0)
+      setShown(value)
+      return
+    }
+    const c = animate(mv, value, { duration: Math.abs(value - mv.get()) < 1 ? 0.3 : 1.1, ease })
+    return () => c.stop()
+  }, [on, value, still, mv])
+  return on ? shown : value
 }
 
 /* ------------------------------------------------------------------ empty art */

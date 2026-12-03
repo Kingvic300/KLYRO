@@ -2,6 +2,7 @@
  * Camera QR scanner. Uses the browser's BarcodeDetector where it exists (Chrome, Edge, Android)
  * and decodes frames with jsQR everywhere else (Safari on iPhone, Firefox). Falls back to a photo.
  */
+import { haptic } from '../lib/haptic'
 import { useEffect, useRef, useState } from 'react'
 import { Camera, ImageUp } from 'lucide-react'
 import { Button } from './ui'
@@ -59,6 +60,7 @@ export function QrScanner({ onResult, auto = false }: { onResult: (text: string)
         while (!stop) {
           const text = await decode(video.current, detector.current, pad()).catch(() => null)
           if (text) {
+            haptic('success')
             onResult(text)
             setOn(false)
             return
@@ -103,7 +105,7 @@ export function QrScanner({ onResult, auto = false }: { onResult: (text: string)
                 const f = e.target.files?.[0]
                 if (!f) return
                 const text = await decode(await createImageBitmap(f), detector.current, pad()).catch(() => null)
-                if (text) onResult(text)
+                if (text) (haptic('success'), onResult(text))
                 else setError('No QR code found in that photo.')
               }}
             />

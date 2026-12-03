@@ -82,4 +82,5 @@ export function useWorth(holdings: Record<string, number | string> | null | unde
   return { rows, usd, ngn: usd === null || rate === null ? null : usd * rate, rate, dayUsd }
 }
 
-export const fmtNgn = (n: number) => `₦${n.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+/** Kept for existing callers; same as `ngn` in lib/format. */
+export { ngn as fmtNgn } from './format'

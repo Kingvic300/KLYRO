@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
+import { SendSuccess } from '../../components/SendSuccess'
+import { addRecentSend } from '../../lib/recentSends'
+import { ngn as ngnFmt, token } from '../../lib/format'
 import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { AlertTriangle, ArrowLeft, ArrowUpDown, BadgeCheck, BookUser, CheckCircle2, ClipboardPaste, Clock, Plus, ReceiptText, Search, Store, Trash2, Users, Wallet } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, ArrowUpDown, BadgeCheck, BookUser, ClipboardPaste, Clock, Plus, ReceiptText, Search, Store, Trash2, Users, Wallet } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { QrScanner } from '../../components/QrScanner'
 import { reviewStellar } from '../../components/StellarReview'
@@ -286,29 +289,35 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
     setState((s) => ({ ...s, payUnit: naira ? 'asset' : 'NGN' }))
   }
 
-  if (done)
+  if (done) {
+    const nairaSent = ngnPerUnit ? Number(done.amount) * ngnPerUnit : null
     return (
-      <Panel>
-        <motion.div initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="flex flex-col items-center gap-3 p-8 text-center">
-          <CheckCircle2 className="size-12 text-mint" />
-          <p className="font-display text-2xl font-semibold">
-            {done.amount} {asset} sent
-          </p>
-          <p className="text-sm text-dim">to {name ?? handle ?? short(target!.to)}</p>
-          {!request && !saved.some((c) => c.chain === 'stellar' && c.address === target!.to) && <SaveContact address={target!.to} suggestion={handle?.startsWith('@') ? handle.slice(1) : ''} />}
-          <div className="mt-2 flex gap-2">
-            <Link to={`/receipt/${done.sent.hash}`}>
-              <Button>
-                <ReceiptText className="size-4" /> Receipt
-              </Button>
-            </Link>
-            <Button variant="primary" onClick={() => (setDone(null), setTarget(null), setRaw(''), setAmount(''), setNgn(''), reload())}>
-              Pay again
+      <SendSuccess
+        title={nairaSent !== null ? `${ngnFmt(nairaSent)} sent` : `${done.amount} ${asset} sent`}
+        detail={
+          <>
+            to <span className="font-medium text-fg">{name ?? handle ?? short(target!.to)}</span>
+            {nairaSent !== null && <span className="block text-xs tabular-nums">{token(Number(done.amount), asset)}</span>}
+          </>
+        }
+      >
+        {!request && !saved.some((c) => c.chain === 'stellar' && c.address === target!.to) && <SaveContact address={target!.to} suggestion={handle?.startsWith('@') ? handle.slice(1) : ''} />}
+        <div className="flex w-full gap-2">
+          <Link to={`/receipt/${done.sent.hash}`} viewTransition className="flex-1">
+            <Button className="w-full">
+              <ReceiptText className="size-4" /> Receipt
             </Button>
-          </div>
-        </motion.div>
-      </Panel>
+          </Link>
+          <Button variant="primary" className="flex-1" onClick={() => (setDone(null), setTarget(null), setRaw(''), setAmount(''), setNgn(''), reload())}>
+            Pay again
+          </Button>
+        </div>
+        <Link to="/app" className="text-sm font-medium text-dim hover:text-fg">
+          Back to Home
+        </Link>
+      </SendSuccess>
     )
+  }
 
   return (
     <AnimatePresence mode="wait">
@@ -472,6 +481,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                 onClick={async () => {
                   const r = await reviewStellar({ type: 'transfer', asset, to: target.to, amount: sendAmount, memo: target.memo }, { requestId: target.requestId, feeMode: feeUsdc ? 'usdc' : 'auto' })
                   if (r) {
+                    addRecentSend({ hash: r.hash, to: target.to, amount: sendAmount, asset, at: Date.now() })
                     setDone({ sent: r, amount: sendAmount })
                     if (!request) setState(() => rememberPayee(target.to))
                   }

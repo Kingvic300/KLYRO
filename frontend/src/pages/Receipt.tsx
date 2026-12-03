@@ -6,6 +6,7 @@ import { Button, CopyText, SkeletonPanel } from '../components/ui'
 import { short, stellar } from '../lib/stellar'
 import { shareReceipt } from '../lib/receiptImage'
 import { toast } from '../components/Toast'
+import { txTransitionName } from '../lib/viewTransition'
 
 type R = Awaited<ReturnType<typeof stellar.receipt>>
 
@@ -30,7 +31,7 @@ export default function Receipt() {
         {r && (
           <div className="space-y-5">
             <div className="flex items-center gap-3">
-              {r.status === 'confirmed' ? <CheckCircle2 className="size-8 text-mint" /> : <XCircle className="size-8 text-bad" />}
+              <span style={{ viewTransitionName: txTransitionName(hash) }}>{r.status === 'confirmed' ? <CheckCircle2 className="size-8 text-mint" /> : <XCircle className="size-8 text-bad" />}</span>
               <div>
                 <p className="font-display text-xl font-semibold">{r.title}</p>
                 <p className="text-sm capitalize text-dim">

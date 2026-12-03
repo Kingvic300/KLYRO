@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { AlertTriangle, CheckCircle2, Info, X } from 'lucide-react'
 import { cx, ease } from './ui'
+import { haptic } from '../lib/haptic'
 
 type Tone = 'success' | 'error' | 'info'
 interface Toast {
@@ -30,7 +31,7 @@ export function dismiss(id: number) {
 
 export const toast = {
   success: (title: string, body?: string) => push('success', title, body),
-  error: (title: string, body?: string) => push('error', title, body),
+  error: (title: string, body?: string) => (haptic('warn'), push('error', title, body)),
   info: (title: string, body?: string) => push('info', title, body),
 }
 

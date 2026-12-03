@@ -1,6 +1,7 @@
 import Home from './pages/app/Home'
 import HistoryPage from './pages/app/StellarActivity'
 import { StrictMode } from 'react'
+import { MotionConfig } from 'motion/react'
 import { listenForInstall } from './lib/install'
 import { createRoot } from 'react-dom/client'
 import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom'
@@ -108,7 +109,10 @@ const router = createBrowserRouter([
 listenForInstall()
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <RouterProvider router={router} />
-    <Toaster />
+    {/* Motion's own (JS) animations follow the OS reduced-motion setting too, not just CSS ones. */}
+    <MotionConfig reducedMotion="user">
+      <RouterProvider router={router} />
+      <Toaster />
+    </MotionConfig>
   </StrictMode>,
 )

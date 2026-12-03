@@ -169,13 +169,18 @@
     -webkit-appearance: none;
   }
   /* Light/dark switch: the new theme is revealed by a growing circle (see useTheme). */
-  ::view-transition-old(root),
-  ::view-transition-new(root) {
+  html.theme-vt::view-transition-old(root),
+  html.theme-vt::view-transition-new(root) {
     animation: none;
     mix-blend-mode: normal;
   }
-  ::view-transition-new(root) {
+  html.theme-vt::view-transition-new(root) {
     z-index: 2;
+  }
+  /* Page navigations (Link viewTransition): a short cross-fade, and named pieces morph. */
+  ::view-transition-group(*) {
+    animation-duration: 0.32s;
+    animation-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1);
   }
   html.theme-swap,
   html.theme-swap * {

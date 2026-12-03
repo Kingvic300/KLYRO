@@ -40,7 +40,8 @@ import { short } from '../../lib/bytes'
 import { useStellarState } from '../../components/StellarGate'
 import { cachedDeposit } from '../../lib/stellar'
 import { fmtUsd } from '../../lib/solana'
-import { getState, lock, sessionExpired, useStore } from '../../lib/store'
+import { getState, lock, sessionExpired, setState, useStore } from '../../lib/store'
+import { SHORTCUTS, typing } from '../../lib/shortcuts'
 import { toast } from '../../components/Toast'
 import LockScreen from './LockScreen'
 import { useIncomingAlerts } from '../../lib/incomingAlerts'
@@ -338,16 +339,27 @@ export default function AppShell() {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('klyro.rail') === 'mini')
   const [more, setMore] = useState(false)
   const [palette, setPalette] = useState(false)
+  const [help, setHelp] = useState(false)
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
+        setHelp(false)
         setPalette((p) => !p)
+        return
       }
+      // Single-key shortcuts: not while typing, not with a modifier, not over a dialog.
+      if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || typing(e) || document.querySelector('[role="dialog"]')) return
+      const sc = SHORTCUTS.find((x) => x.key.toLowerCase() === e.key.toLowerCase())
+      if (!sc || getState().locked) return
+      e.preventDefault()
+      if (sc.to) nav(sc.to)
+      else if (sc.action === 'hide') setState((st) => ({ ...st, hideBalance: !st.hideBalance }))
+      else (setHelp(sc.action === 'help'), setPalette(true))
     }
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
-  }, [])
+  }, [nav])
   useIdleLock(autoLock, !!account && !locked)
   useSessionExpiry(!!account && !locked)
   useIncomingAlerts(!!account && !locked)
@@ -489,7 +501,7 @@ export default function AppShell() {
           </>
         )}
       </AnimatePresence>
-      <CommandPalette open={palette} onClose={() => setPalette(false)} pages={commands} />
+      <CommandPalette open={palette} help={help} onClose={() => (setPalette(false), setHelp(false))} pages={commands} />
       <ApprovalHost />
       <StellarReviewHost />
       <HandoffApprover />
