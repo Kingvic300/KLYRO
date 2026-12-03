@@ -8,6 +8,7 @@ import { Button, CopyText, Field, Segmented, cx, ease, rise, useTheme } from '..
 import { email as emailApi, explainApiError, useFeatures } from '../../lib/api'
 import { downloadBackup } from '../../lib/backup'
 import { BalanceEye } from '../../components/Privacy'
+import { Avatar } from '../../components/Pro'
 import { UsernameEditor } from '../../components/Username'
 import { PhoneEditor } from '../../components/Phone'
 import { capabilities, createPasskey, explainPasskeyError, type Capabilities } from '../../lib/passkey'
@@ -372,7 +373,7 @@ export default function Settings() {
       <motion.div variants={rise} className="theme-dark relative mb-8 overflow-hidden rounded-[28px] bg-panel p-6 text-fg sm:p-8">
         <div className="grid-field pointer-events-none absolute inset-0 opacity-60 [mask-image:radial-gradient(ellipse_at_90%_0%,black,transparent_70%)]" />
         <div className="relative flex flex-wrap items-center gap-5">
-          <span className="grid size-16 place-items-center rounded-2xl bg-acid font-display text-3xl font-bold text-on-acid">{account.passkey.label[0]?.toUpperCase()}</span>
+          <Avatar seed={stellarAddress ?? account.passkey.label} name={account.passkey.label} size={64} />
           <div className="min-w-0 flex-1">
             <h1 className="font-display text-3xl font-semibold tracking-tight">{account.passkey.label}</h1>
             {dep ? <CopyText value={dep.address} display={`${short(dep.address, 8)} · memo ${dep.memo}`} className="mt-1 text-sm text-dim" /> : <Link to="/app/receive" className="mt-1 block text-sm text-dim underline underline-offset-2">Your deposit address</Link>}

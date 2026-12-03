@@ -9,6 +9,7 @@ import { PinField } from '../../components/PinField'
 import { PhoneHandoff } from '../../components/PhoneHandoff'
 import { toast } from '../../components/Toast'
 import { Button, Field, ThemeToggle, cx, ease } from '../../components/ui'
+import { Avatar } from '../../components/Pro'
 import { fromB64, fromB64url, short, toB64 } from '../../lib/bytes'
 import { lookupAccount, registerAccount, relayReady, serverSignIn } from '../../lib/backend'
 import {
@@ -284,7 +285,7 @@ export default function Onboard() {
                     return (
                       <li key={a.passkey.credentialId}>
                         <button onClick={() => signInKnown(a)} disabled={busy} className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-raise">
-                          <span className="grid size-9 place-items-center rounded-full bg-acid font-display font-bold text-on-acid">{a.passkey.label[0]?.toUpperCase()}</span>
+                          <Avatar seed={(a.passkey.credentialId === getState().account?.passkey.credentialId && getState().stellar?.address) || a.address} name={a.passkey.label} size={36} />
                           <span className="min-w-0 flex-1">
                             <span className="block truncate font-medium">{a.passkey.label}</span>
                             <span className="block truncate font-mono text-xs text-dim">{short(a.address, 8)}</span>
