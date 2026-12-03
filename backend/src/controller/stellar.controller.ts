@@ -195,6 +195,12 @@ export class StellarController {
     return this.svc.postAccountsByAddressAsks(wallet, body)
   }
 
+  @Get('accounts/:address/referrals')
+  @UseGuards(StellarAuthGuard)
+  getAccountsByAddressReferrals(@StellarAddress() wallet: string) {
+    return this.svc.getAccountsByAddressReferrals(wallet)
+  }
+
   @Get('accounts/:address/asks/incoming')
   @UseGuards(StellarAuthGuard)
   getAccountsByAddressAsksIncoming(@StellarAddress() wallet: string) {

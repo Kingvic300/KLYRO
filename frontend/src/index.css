@@ -269,3 +269,38 @@ select:-webkit-autofill {
   caret-color: var(--k-fg);
   transition: background-color 99999s ease-out;
 }
+
+/* Monthly statement: Save as PDF prints only the statement, on white paper. */
+@media print {
+  @page {
+    margin: 14mm;
+  }
+  body.printing-doc * {
+    visibility: hidden !important;
+  }
+  body.printing-doc .print-doc,
+  body.printing-doc .print-doc * {
+    visibility: visible !important;
+  }
+  body.printing-doc .print-doc {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    border: 0 !important;
+    box-shadow: none !important;
+    background: #fff !important;
+    color: #111 !important;
+    --k-fg: #111;
+    --k-dim: #555;
+    --k-faint: #777;
+    --k-line: #ddd;
+    --k-panel: #fff;
+    --k-raise: #f3f3f3;
+  }
+  body.printing-doc .print-doc .no-print {
+    display: none !important;
+  }
+  body.printing-doc .print-doc tr {
+    break-inside: avoid;
+  }
+}

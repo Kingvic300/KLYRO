@@ -35,6 +35,15 @@ export class MarketService {
     return v
   }
 
+  /** Daily market price of a dollar (USDC) in naira, for the rate chart. */
+  async ngnHistory(q: z.infer<typeof historyQuery>) {
+    const ctx = this.ctx
+    return cached(ctx, `mkt:ngnh:${q.days}`, 900, async () => {
+      const j = await gecko<{ prices: [number, number][] }>(ctx, `/coins/usd-coin/market_chart?vs_currency=ngn&days=${q.days}&interval=daily`)
+      return { prices: j.prices.filter(([, v]) => v > 100) }
+    })
+  }
+
   /** Spot prices in USD and 24h change. */
   async prices(q: z.infer<typeof pricesQuery>) {
     const ctx = this.ctx

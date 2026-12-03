@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react'
 import { Link, NavLink } from 'react-router-dom'
 import { motion } from 'motion/react'
-import { AlertTriangle, ArrowLeftRight, Banknote, BookUser, Bot, ChevronRight, Code2, LayoutGrid, ListChecks, Lock, PanelLeftClose, PanelLeftOpen, Settings, ShieldCheck, TrendingUp, type LucideIcon } from 'lucide-react'
+import { AlertTriangle, ArrowLeftRight, Banknote, BookUser, Bot, ChevronRight, Code2, Gift, LayoutGrid, LineChart, ListChecks, Lock, PanelLeftClose, PanelLeftOpen, Settings, ShieldCheck, TrendingUp, type LucideIcon } from 'lucide-react'
 import { HomeIcon, ReceiveIcon, SendIcon } from '../../components/NavIcons'
 import { Logo, Mark } from '../../components/Logo'
 import { BalanceEye, Money } from '../../components/Privacy'
@@ -18,18 +18,20 @@ export type RailItem = { to: string; label: string; icon: LucideIcon; end?: bool
 
 /** Desktop sidebar. Pay is the one strong button; the rest are quiet rows. */
 const main: RailItem[] = [
-  { to: '/app', end: true, label: 'Home', icon: HomeIcon, match: ['/app/portfolio', '/app/networks', '/app/history'] },
+  { to: '/app', end: true, label: 'Home', icon: HomeIcon, match: ['/app/portfolio', '/app/networks', '/app/history', '/app/statement'] },
   { to: '/app/receive', label: 'Receive', icon: ReceiveIcon },
   { to: '/app/buy', label: 'Naira', icon: Banknote, match: ['/app/cash-out', '/app/bills', '/app/stellar-bills'] },
   { to: '/app/swap', label: 'Swap', icon: ArrowLeftRight },
   { to: '/app/earn', label: 'Earn', icon: TrendingUp },
+  { to: '/app/rates', label: 'Dollar rate', icon: LineChart },
 ]
 const explore: RailItem[] = [
   { to: '/app/dapps', label: 'dApps', icon: LayoutGrid },
   { to: '/app/assistant', label: 'Assistant', icon: Bot },
+  { to: '/app/invite', label: 'Invite friends', icon: Gift },
 ]
 const tray: RailItem[] = [
-  { to: '/app/contacts', label: 'Contacts', icon: BookUser },
+  { to: '/app/contacts', label: 'Contacts', icon: BookUser, match: ['/app/people'] },
   { to: '/app/security', label: 'Security', icon: ShieldCheck, match: ['/app/verify'] },
   { to: '/app/settings', label: 'Settings', icon: Settings },
 ]

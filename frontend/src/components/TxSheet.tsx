@@ -96,7 +96,16 @@ function Body({ row, ngn }: { row: Row; ngn: number | null }) {
         <span style={row.tx ? { viewTransitionName: txTransitionName(row.tx) } : undefined}>
           <Avatar seed={row.party ?? row.name} name={row.name} size={56} />
         </span>
-        <p className="mt-3 text-sm text-dim">{row.dir === 'in' ? `From ${row.name}` : `To ${row.name}`}</p>
+        <p className="mt-3 text-sm text-dim">
+          {row.dir === 'in' ? 'From ' : 'To '}
+          {row.party && row.kind !== 'deposit' && /^G[A-Z2-7]{55}$/.test(row.party) ? (
+            <Link to={`/app/people/${row.party}`} className="font-medium text-fg underline decoration-line-strong underline-offset-4 hover:decoration-fg">
+              {row.name}
+            </Link>
+          ) : (
+            row.name
+          )}
+        </p>
         <Amount ngn={ngn} dir={row.dir} size="lg" align="center" className="mt-1" sub={row.amount && row.asset ? `${row.amount} ${row.asset}` : undefined} />
         <p className="mt-1 text-xs text-dim">{new Date(row.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</p>
       </div>

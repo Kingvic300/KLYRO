@@ -20,7 +20,7 @@ function loadPrices(ids: string[]) {
   }
   return prices.p
 }
-function loadNgn() {
+export function loadNgn() {
   if (!ngn || Date.now() - ngn.at > FRESH) {
     const p = !API_URL ? Promise.reject(new Error('no server')) : fetch(`${API_URL.replace(/\/$/, '')}/v1/market/ngn`, { signal: AbortSignal.timeout(15_000) }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`rate ${r.status}`))))
     ngn = { at: Date.now(), p }

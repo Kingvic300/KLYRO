@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import QRCode from 'qrcode'
 import { BellRing, Link2 } from 'lucide-react'
 import { StellarGate } from '../../components/StellarGate'
@@ -27,7 +28,8 @@ function RequestsInner() {
   const [asset, setAsset] = useState<Asset>('USDC')
   const [amount, setAmount] = useState('')
   const [memo, setMemo] = useState('')
-  const [who, setWho] = useState('')
+  const [params] = useSearchParams()
+  const [who, setWho] = useState(() => params.get('who') ?? '')
   const [busy, setBusy] = useState(false)
   const [made, setMade] = useState<{ url: string; qr: string; text: string } | null>(null)
   const [list, setList] = useState<PayRequest[]>([])

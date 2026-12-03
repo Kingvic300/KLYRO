@@ -127,7 +127,7 @@ export class StellarService {
   async postAccounts(ipHash: string, body: Reader) {
     const ctx = this.ctx
     const n = net(ctx)
-    const i = body(z.object({ publicKey: pubKeyField, credentialId: z.string().min(1).max(1024), label: z.string().min(1).max(60).default('First device') }))
+    const i = body(z.object({ publicKey: pubKeyField, credentialId: z.string().min(1).max(1024), label: z.string().min(1).max(60).default('First device'), ref: z.string().trim().max(60).optional() }))
     if ((await lastUpkeep(ctx))?.paymaster.paused) throw unavailable('Klyro is not creating new Stellar accounts for a moment. Try again later.', 'paymaster_low')
     const key = uncompressed(decodeB64(i.publicKey))
     let created
@@ -140,8 +140,40 @@ export class StellarService {
     }
     await ctx.db.query('insert into stellar_accounts (address, network, public_key, credential_id) values ($1,$2,$3,$4) on conflict (address) do nothing', [created.address, n.name, Buffer.from(key), i.credentialId])
     await ctx.db.query('insert into stellar_devices (address, public_key, credential_id, label) values ($1,$2,$3,$4) on conflict do nothing', [created.address, Buffer.from(key), i.credentialId, i.label])
+    if (i.ref) await this.recordReferral(created.address, i.ref).catch((e) => ctx.log.warn({ err: (e as Error).message }, 'referral not recorded'))
     await event(ctx, { address: created.address, kind: 'account', title: 'Account created', detail: { device: i.label }, txHash: created.hash, ipHash: ipHash })
     return { address: created.address, tx: created.hash, explorer: explorerTx(n, created.hash) }
+  }
+
+  /**
+   * Remembers who invited a new wallet, from the invite link's @username or address. Only for a
+   * wallet with no inviter yet, and never itself; an unknown invite is ignored.
+   */
+  private async recordReferral(address: string, ref: string) {
+    const ctx = this.ctx
+    const r = ref.replace(/^@/, '').toLowerCase()
+    const { rows } = /^g[a-z2-7]{55}$/.test(r)
+      ? await ctx.db.query('select address from stellar_accounts where address = $1', [r.toUpperCase()])
+      : /^[a-z0-9_]{3,20}$/.test(r)
+        ? await ctx.db.query('select address from stellar_usernames where name = $1', [r])
+        : { rows: [] }
+    const by = rows[0]?.address as string | undefined
+    if (!by || by === address) return
+    await ctx.db.query('update stellar_accounts set referred_by = $2 where address = $1 and referred_by is null', [address, by])
+  }
+
+  /** The wallets this wallet invited, newest first: their @username if they have one, and when they joined. */
+  async getAccountsByAddressReferrals(wallet: string) {
+    const ctx = this.ctx
+    const { rows } = await ctx.db.query(
+      `select a.created_at, u.name
+         from stellar_accounts a left join stellar_usernames u on u.address = a.address
+        where a.referred_by = $1
+        order by a.created_at desc limit 100`,
+      [wallet],
+    )
+    const { rows: count } = await ctx.db.query('select count(*)::int as n from stellar_accounts where referred_by = $1', [wallet])
+    return { count: count[0].n as number, items: rows.map((x) => ({ name: (x.name as string | null) ?? null, joinedAt: x.created_at as Date })) }
   }
 
   /** The account for a passkey on this deployment, deployed or not (sign-in on a new device). */

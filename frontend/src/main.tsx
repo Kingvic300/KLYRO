@@ -1,3 +1,4 @@
+import { captureInvite } from './lib/stellar'
 import Home from './pages/app/Home'
 import HistoryPage from './pages/app/StellarActivity'
 import { StrictMode } from 'react'
@@ -33,6 +34,10 @@ import PayLink from './pages/PayLink'
 import Claim from './pages/Claim'
 import SplitPage from './pages/app/Split'
 import ConnectPopup from './pages/ConnectPopup'
+import Person from './pages/app/Person'
+import Invite from './pages/app/Invite'
+import Rates from './pages/app/Rates'
+import Statement from './pages/app/Statement'
 import DevApply from './pages/dev/Apply'
 import Console from './pages/dev/Console'
 import AdminShell from './pages/admin/AdminShell'
@@ -85,6 +90,10 @@ const router = createBrowserRouter([
       { path: 'dapps', element: <DApps /> },
       { path: 'names', element: <Navigate to="/app/settings" replace /> },
       { path: 'contacts', element: <Contacts /> },
+      { path: 'people/:who', element: <Person /> },
+      { path: 'invite', element: <Invite /> },
+      { path: 'rates', element: <Rates /> },
+      { path: 'statement', element: <Statement /> },
       { path: 'recovery', element: <Navigate to="/app/security" replace /> },
       { path: 'sessions', element: <Navigate to="/app/security" replace /> },
       { path: 'controls', element: <Navigate to="/app/security" replace /> },
@@ -107,6 +116,7 @@ const router = createBrowserRouter([
 ])
 
 listenForInstall()
+captureInvite()
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     {/* Motion's own (JS) animations follow the OS reduced-motion setting too, not just CSS ones. */}

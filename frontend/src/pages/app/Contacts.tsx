@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { BookUser, Search, Send, Trash2, UserPlus } from 'lucide-react'
 import { Button, CopyText, Empty, Field, PageHead, Panel, Segmented } from '../../components/ui'
@@ -97,7 +97,13 @@ export default function Contacts() {
                       <Avatar seed={c.address} name={c.name} />
                       <span className="min-w-0 flex-1">
                         <span className="flex items-center gap-2">
-                          <span className="truncate font-medium">{c.name}</span>
+                          {(c.chain ?? 'solana') === 'stellar' ? (
+                            <Link to={`/app/people/${c.address}`} className="truncate font-medium hover:underline hover:underline-offset-4">
+                              {c.name}
+                            </Link>
+                          ) : (
+                            <span className="truncate font-medium">{c.name}</span>
+                          )}
                           <span className="shrink-0 rounded-full border border-line px-2 py-0.5 text-[11px] text-dim">{CHAINS[c.chain ?? 'solana'].name}</span>
                         </span>
                         <CopyText value={c.address} display={short(c.address, 6)} className="text-xs text-dim" />

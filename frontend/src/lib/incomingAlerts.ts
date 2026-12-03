@@ -5,6 +5,7 @@
  */
 import { useEffect } from 'react'
 import { toast } from '../components/Toast'
+import { haptic } from './haptic'
 import { nameFor } from './payees'
 import { stellar } from './stellar'
 import { useStore } from './store'
@@ -39,7 +40,7 @@ export function useIncomingAlerts(active: boolean) {
           const from = nameFor(i.from)
           const body = from ? `From ${from}` : 'See History on Home for details.'
           if (document.hidden && alertsAllowed()) new Notification(`Received ${amount} ${i.asset}`, { body, tag: i.tx, icon: '/logo/logo-192.png' })
-          else toast.success(`Received ${amount} ${i.asset}`, body)
+          else (haptic('success'), toast.success(`Received ${amount} ${i.asset}`, body))
         }
       }
       localStorage.setItem(SEEN(address), JSON.stringify(ids.slice(0, 200)))

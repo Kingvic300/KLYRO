@@ -23,6 +23,8 @@ import {
   ShoppingCart,
   TrendingUp,
   X,
+  LineChart,
+  FileText,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { HomeIcon, ReceiveIcon, SendIcon } from '../../components/NavIcons'
@@ -46,6 +48,8 @@ import { SHORTCUTS, typing } from '../../lib/shortcuts'
 import { toast } from '../../components/Toast'
 import LockScreen from './LockScreen'
 import { useIncomingAlerts } from '../../lib/incomingAlerts'
+import { useRateAlertWatcher } from '../../lib/rateAlerts'
+import { NotificationBell } from '../../components/NotificationBell'
 import { useAppBadge } from '../../lib/appBadge'
 import { PENDING_CLAIM } from '../Claim'
 import Onboard from './Onboard'
@@ -56,7 +60,7 @@ import { useMyUsername } from '../../components/Username'
 type Item = { to: string; label: string; icon: LucideIcon; end?: boolean; match?: string[]; soon?: boolean }
 /** The four things people do most. Everything else sits under More. */
 const primary: Item[] = [
-  { to: '/app', end: true, label: 'Home', icon: HomeIcon, match: ['/app/portfolio', '/app/networks', '/app/history'] },
+  { to: '/app', end: true, label: 'Home', icon: HomeIcon, match: ['/app/portfolio', '/app/networks', '/app/history', '/app/statement'] },
   { to: '/app/pay', label: 'Pay', icon: SendIcon, match: ['/app/requests', '/app/split', '/app/recurring', '/app/send'] },
   { to: '/app/receive', label: 'Receive', icon: ReceiveIcon },
   { to: '/app/buy', label: 'Naira', icon: Banknote, match: ['/app/cash-out', '/app/bills', '/app/stellar-bills'] },
@@ -68,13 +72,15 @@ const groups: { name: string; items: Item[] }[] = [
       { to: '/app/swap', label: 'Swap', icon: ArrowLeftRight },
       { to: '/app/earn', label: 'Earn', icon: TrendingUp },
       { to: '/app/dapps', label: 'dApps', icon: LayoutGrid },
+      { to: '/app/rates', label: 'Dollar rate', icon: LineChart },
       { to: '/app/assistant', label: 'Assistant', icon: Bot },
     ],
   },
   {
     name: 'Account',
     items: [
-      { to: '/app/contacts', label: 'Contacts', icon: BookUser },
+      { to: '/app/contacts', label: 'Contacts', icon: BookUser, match: ['/app/people'] },
+      { to: '/app/invite', label: 'Invite friends', icon: Gift },
       { to: '/app/security', label: 'Security', icon: ShieldCheck, match: ['/app/verify'] },
       { to: '/app/settings', label: 'Settings', icon: Settings },
       { to: '/app/connect', label: 'Developers', icon: Code2, match: ['/app/dev'] },
@@ -94,6 +100,8 @@ const commands: Command[] = [
   { id: '/app/split', label: 'Split a bill', group: 'Pages', icon: Users, to: '/app/split', keywords: 'share divide dinner group friends request' },
   { id: 'pay-link', label: 'Send money in a link', group: 'Pages', icon: Gift, to: '/app/pay?mode=link', keywords: 'claim gift link whatsapp share first person' },
   { id: 'username', label: 'Your @username', group: 'Pages', icon: AtSign, to: '/app/settings', keywords: 'name handle username pay me' },
+  { id: '/app/statement', label: 'Monthly statement', group: 'Pages', icon: FileText, to: '/app/statement', keywords: 'statement pdf csv bank landlord visa export month download' },
+  { id: 'rate-alert', label: 'Dollar rate alert', group: 'Pages', icon: LineChart, to: '/app/rates', keywords: 'naira dollar exchange rate alert usd ngn' },
   { id: 'history', label: 'Transaction history', group: 'Pages', icon: History, to: '/app/history', keywords: 'activity transactions payments money in out received sent pay again' },
   { id: '/app/portfolio', label: 'Tokens', group: 'Pages', icon: PieChart, to: '/app/portfolio', keywords: 'portfolio balances holdings profit allocation charts' },
   { id: '/app/networks', label: 'Networks', group: 'Pages', icon: PieChart, to: '/app/networks', keywords: 'chains ethereum solana sui starknet base health' },
@@ -367,6 +375,7 @@ export default function AppShell() {
   useIdleLock(autoLock, !!account && !locked)
   useSessionExpiry(!!account && !locked)
   useIncomingAlerts(!!account && !locked)
+  useRateAlertWatcher(!!account && !locked)
   useAppBadge(!!account && !locked)
   // Someone opened a claim link, then made a wallet to claim it: go back to the link.
   const stellarReady = useStore((s) => !!s.stellar?.address)
@@ -418,6 +427,7 @@ export default function AppShell() {
               </button>
               <ScanButton className="grid size-10 place-items-center rounded-full text-dim hover:bg-raise hover:text-fg" />
               <span className="mx-1 hidden h-6 w-px bg-line sm:block" />
+              <NotificationBell />
               <AccountMenu />
             </div>
           </header>

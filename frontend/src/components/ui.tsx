@@ -3,6 +3,7 @@ import { AnimatePresence, animate, motion, useMotionValue, useTransform, type Va
 import { Check, Copy, Info } from 'lucide-react'
 import { EyeGlyph } from './EyeGlyph'
 import { toast } from './Toast'
+import { KlyroEmpty } from './KlyroEmpty'
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
 
@@ -183,18 +184,12 @@ export function PageHead({ title, children, actions, actionsClass }: { code?: st
   )
 }
 
-/** Nothing to show: a small drawing, what it means, and the one thing to do next. */
+/** Nothing to show: the Klyro face with the page's icon on it, what it means, and the one thing to do next. */
 export function Empty({ icon, title, children, action }: { icon: ReactNode; title: string; children?: ReactNode; action?: ReactNode }) {
   return (
-    <div className="flex flex-col items-center px-6 py-10 text-center">
-      <div className="relative mb-4 grid size-16 place-items-center">
-        <span aria-hidden className="absolute inset-0 rotate-6 rounded-[20px] bg-acid/20" />
-        <span className="relative grid size-14 place-items-center rounded-[18px] border border-line bg-panel text-dim shadow-[var(--k-shadow)]">{icon}</span>
-      </div>
-      <p className="font-medium">{title}</p>
-      {children && <p className="mt-1 max-w-sm text-sm text-dim">{children}</p>}
-      {action && <div className="mt-4">{action}</div>}
-    </div>
+    <KlyroEmpty title={title} badge={icon} action={action}>
+      {children}
+    </KlyroEmpty>
   )
 }
 

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { CheckCircle2, Loader2, Plus, Split as SplitIcon, Trash2, X } from 'lucide-react'
 import { ShareButtons } from '../../components/ShareButtons'
 import { StellarGate, useStellarState } from '../../components/StellarGate'
@@ -37,7 +38,8 @@ function NewSplit() {
   const [title, setTitle] = useState('')
   const [total, setTotal] = useState('')
   const [asset, setAsset] = useState<Asset>('USDC')
-  const [people, setPeople] = useState<string[]>([])
+  const [params] = useSearchParams()
+  const [people, setPeople] = useState<string[]>(() => (params.get('with') ? [params.get('with')!.slice(0, 30)] : []))
   const [name, setName] = useState('')
   const [withMe, setWithMe] = useState(true)
   const [busy, setBusy] = useState(false)

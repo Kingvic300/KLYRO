@@ -15,6 +15,11 @@ export class MarketController {
     return this.market.ngn()
   }
 
+  @Get('ngn/history')
+  ngnHistory(@ZQuery(historyQuery) q: z.infer<typeof historyQuery>) {
+    return this.market.ngnHistory(q)
+  }
+
   @Get('prices')
   prices(@ZQuery(pricesQuery) q: z.infer<typeof pricesQuery>) {
     return this.market.prices(q)

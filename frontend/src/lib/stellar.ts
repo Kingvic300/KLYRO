@@ -228,7 +228,9 @@ export const stellar = {
   health: () => call<{ ok: boolean; latencyMs: number; ledger: number | null; status: string; network: string }>('GET', '/v1/stellar/health'),
   state: (address: string) => call<AccountState>('GET', `/v1/stellar/accounts/${address}/state`),
   lookup: (publicKey: string) => call<{ address: string; exists: boolean }>('GET', `/v1/stellar/accounts/lookup?publicKey=${encodeURIComponent(publicKey)}`),
-  create: (publicKey: string, credentialId: string, label: string) => call<{ address: string; tx: string; explorer: string }>('POST', '/v1/stellar/accounts', { publicKey, credentialId, label }),
+  create: (publicKey: string, credentialId: string, label: string, ref?: string) => call<{ address: string; tx: string; explorer: string }>('POST', '/v1/stellar/accounts', { publicKey, credentialId, label, ...(ref ? { ref } : {}) }),
+  /** People who created a wallet from this wallet's invite link. */
+  referrals: (address: string) => call<{ count: number; items: { name: string | null; joinedAt: string }[] }>('GET', `/v1/stellar/accounts/${address}/referrals`, undefined, true),
   prepare: (account: string, action: StellarAction, requestId?: string, feeMode: FeeMode = 'auto') => call<Prepared>('POST', '/v1/stellar/prepare', { account, action, requestId, feeMode }),
   submit: (id: string, publicKey: string, assertion: Record<string, string>) => call<Sent>('POST', '/v1/stellar/submit', { id, publicKey, assertion }),
   timeline: (address: string, kind?: string) => call<{ items: TimelineItem[] }>('GET', `/v1/stellar/accounts/${address}/timeline?limit=100${kind ? `&kind=${kind}` : ''}`, undefined, true),
@@ -489,7 +491,31 @@ export const market = {
   search: (q: string) => call<{ coins: { id: string; name: string; symbol: string; rank: number | null; thumb: string; verified: boolean }[] }>('GET', `/v1/market/search?q=${encodeURIComponent(q)}`),
   balances: (chain: ChainId, address: string) => call<{ holdings: { symbol: string; amount: number; coingeckoId: string }[] }>('GET', `/v1/market/balances?chain=${chain}&address=${encodeURIComponent(address)}`),
   health: () => call<{ chains: { chain: ChainId; ok: boolean; latencyMs: number; degraded?: boolean; error?: string }[] }>('GET', '/v1/market/chains/health'),
+  /** Daily market price of a dollar in naira. */
+  ngnHistory: (days = 30) => call<{ prices: [number, number][] }>('GET', `/v1/market/ngn/history?days=${days}`),
 }
+
+/* ---------------------------------------------------------------- invites */
+
+const REF = 'klyro.ref'
+/** Keeps ?ref= from an invite link until this device creates its wallet. */
+export function captureInvite() {
+  try {
+    const r = new URLSearchParams(location.search).get('ref')?.trim()
+    if (r && /^@?[a-zA-Z0-9_]{3,20}$|^G[A-Z2-7]{55}$/.test(r)) localStorage.setItem(REF, r)
+  } catch {
+    /* ignore */
+  }
+}
+export const inviteRef = () => {
+  try {
+    return localStorage.getItem(REF)
+  } catch {
+    return null
+  }
+}
+/** The link that credits this wallet when a friend joins with it. */
+export const inviteLink = (address: string, name?: string | null) => `${location.origin}/app?ref=${name ? name : address}`
 
 /* ---------------------------------------------------------------- account and sign-in */
 
@@ -508,7 +534,7 @@ export function connectStellar(rec: PasskeyRecord): Promise<string> {
 async function connectStellarOnce(rec: PasskeyRecord) {
   if (rec.kind === 'browser') throw new StellarError(`Your Klyro wallet needs a passkey (Face ID, fingerprint or a security key), not a PIN. Open ${location.origin}/app on your phone, sign in and confirm with Face ID or your fingerprint.`, 'passkey_required', 400)
   const found = await stellar.lookup(rec.publicKey)
-  const address = found.exists ? found.address : (await stellar.create(rec.publicKey, rec.credentialId, rec.label || 'First device')).address
+  const address = found.exists ? found.address : (await stellar.create(rec.publicKey, rec.credentialId, rec.label || 'First device', inviteRef() ?? undefined)).address
   setState((s) => ({ ...s, stellar: { address, createdAt: Date.now() } }))
   return address
 }

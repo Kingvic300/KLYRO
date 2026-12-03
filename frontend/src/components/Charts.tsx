@@ -4,7 +4,7 @@
  * Colors come from --series-N (the validated categorical palette), in fixed order.
  */
 import { useId, useRef, useState } from 'react'
-import { EmptyArt } from './Pro'
+import { KlyroEmpty } from './KlyroEmpty'
 
 const fmtUsd = (n: number) => `$${n.toLocaleString(undefined, { maximumFractionDigits: n < 10 ? 2 : 0 })}`
 
@@ -14,10 +14,7 @@ export function LineChart({ points, height = 180, format = fmtUsd, label }: { po
   const id = useId()
   if (points.length < 2)
     return (
-      <div className="flex flex-col items-center py-6 text-center text-dim">
-        <EmptyArt kind="chart" />
-        <p className="mt-2 text-sm">Your chart starts filling in tomorrow, after the first daily snapshot.</p>
-      </div>
+      <KlyroEmpty title="Not enough data yet">Your chart starts filling in tomorrow, after the first daily snapshot.</KlyroEmpty>
     )
   const W = 600
   const H = height

@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { motion, useMotionValue, useTransform } from 'motion/react'
-import { ArrowDownLeft, ArrowLeft, ArrowUpRight, Banknote, Check, Download, History, Receipt, ReceiptText, Repeat, Search } from 'lucide-react'
+import { ArrowDownLeft, ArrowLeft, ArrowUpRight, Banknote, Check, Download, FileText, History, Receipt, ReceiptText, Repeat, Search } from 'lucide-react'
 import { SignInPrompt, usePrivate } from '../../components/StellarGate'
 import { Button, SkeletonLines, cx } from '../../components/ui'
-import { Amount, Avatar, EmptyArt, PullToRefresh, haptic } from '../../components/Pro'
+import { Amount, Avatar, PullToRefresh, haptic } from '../../components/Pro'
+import { KlyroEmpty } from '../../components/KlyroEmpty'
+import { useMyUsername } from '../../components/Username'
+import { toast } from '../../components/Toast'
 import { useWorth } from '../../lib/worth'
 import { nameFor, payLink } from '../../lib/payees'
 import { short, stellar, type StellarAction, type TimelineItem } from '../../lib/stellar'
@@ -74,7 +77,7 @@ export function HistoryButton({ className, filter }: { className?: string; filte
 }
 
 /** Naira per unit of each token (null until prices load). */
-function useNgnPrices() {
+export function useNgnPrices() {
   const w = useWorth({ USDC: 1, XLM: 1 })
   return (asset?: string) => {
     const r = w.rows.find((x) => x.symbol === asset)
@@ -246,18 +249,38 @@ function SwipeRow({ r, onOpen, children }: { r: Row; onOpen: () => void; childre
   )
 }
 
-/** Nothing to show yet: a drawing and the one thing to do next. */
+/** Nothing to show yet: the Klyro face and the one thing to do next. */
 export function HistoryEmpty({ filter = 'all' }: { filter?: Filter }) {
   const nav = useNavigate()
+  const [me] = useMyUsername()
+  const handle = me?.name ? `@${me.name}` : null
+  const share = async () => {
+    const url = `${location.origin}/app/pay?to=${handle ?? ''}`
+    const text = handle ? `Pay me on Klyro: ${handle}` : 'Pay me on Klyro'
+    try {
+      if (navigator.share) await navigator.share({ text, url })
+      else (await navigator.clipboard.writeText(`${text} ${url}`), toast.success('Copied', 'Paste it in any chat.'))
+    } catch {
+      /* closed */
+    }
+  }
   return (
-    <div className="flex flex-col items-center px-6 py-10 text-center text-dim">
-      <EmptyArt kind="receipt" />
-      <p className="mt-3 font-medium text-fg">{filter === 'in' ? 'No money in yet' : filter === 'out' ? 'No payments yet' : 'Nothing here yet'}</p>
-      <p className="mt-1 max-w-xs text-sm">{filter === 'in' ? 'Share your code or @username and payments appear here.' : 'Payments you send and receive show up here.'}</p>
-      <Button variant="primary" className="mt-4" onClick={() => nav(filter === 'in' ? '/app/receive' : '/app/pay')}>
-        {filter === 'in' ? 'Add money' : 'Make your first payment'}
-      </Button>
-    </div>
+    <KlyroEmpty
+      title={filter === 'in' ? 'No money in yet' : filter === 'out' ? 'Nothing sent yet' : 'No payments yet'}
+      action={
+        filter !== 'out' && handle ? (
+          <Button variant="primary" onClick={share}>
+            Share {handle}
+          </Button>
+        ) : (
+          <Button variant="primary" onClick={() => nav(filter === 'in' ? '/app/receive' : '/app/pay')}>
+            {filter === 'in' ? 'Add money' : 'Make your first payment'}
+          </Button>
+        )
+      }
+    >
+      {filter === 'out' ? 'Payments you send show up here.' : handle ? `Share your @username and the money people send you lands here.` : 'Payments you send and receive show up here.'}
+    </KlyroEmpty>
   )
 }
 
@@ -368,9 +391,14 @@ function HistoryList({ filter }: { filter: Filter }) {
           {list.length} transaction{list.length === 1 ? '' : 's'}
           {list.length !== base.length && ` of ${base.length}`}
         </p>
-        <button onClick={() => downloadCsv(list, filter)} className="flex items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-xs font-medium hover:bg-raise">
-          <Download className="size-3.5" /> Download CSV
-        </button>
+        <span className="flex gap-1.5">
+          <Link to="/app/statement" className="flex items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-xs font-medium hover:bg-raise">
+            <FileText className="size-3.5" /> Statement
+          </Link>
+          <button onClick={() => downloadCsv(list, filter)} className="flex items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-xs font-medium hover:bg-raise">
+            <Download className="size-3.5" /> CSV
+          </button>
+        </span>
       </div>
       {list.length ? (
         <HistoryRows rows={list} />
