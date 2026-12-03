@@ -51,6 +51,7 @@ import { PENDING_CLAIM } from '../Claim'
 import Onboard from './Onboard'
 import { Rail } from './Rail'
 import { Avatar, haptic } from '../../components/Pro'
+import { useMyUsername } from '../../components/Username'
 
 type Item = { to: string; label: string; icon: LucideIcon; end?: boolean; match?: string[]; soon?: boolean }
 /** The four things people do most. Everything else sits under More. */
@@ -217,6 +218,7 @@ function AccountMenu() {
   const { address: stellarAddress, state } = useStellarState()
   const worth = useWorth(state?.balances)
   const dep = cachedDeposit(stellarAddress ?? null)
+  const [me] = useMyUsername()
   const [open, setOpen] = useState(false)
   const nav = useNavigate()
   const { pathname } = useLocation()
@@ -239,10 +241,10 @@ function AccountMenu() {
         aria-haspopup="dialog"
         className={cx('flex h-10 items-center gap-2.5 rounded-full border pr-3.5 pl-1 transition-colors', open ? 'border-fg bg-panel' : 'border-line bg-panel hover:border-line-strong')}
       >
-        <span className="grid size-8 place-items-center rounded-full bg-acid font-display text-sm font-bold text-on-acid">{account.passkey.label[0]?.toUpperCase()}</span>
+        <Avatar seed={stellarAddress ?? account.passkey.label} name={account.passkey.label} size={32} />
         <span className="hidden text-left leading-tight sm:block">
           <span className="block max-w-32 truncate text-[13px] font-medium">{account.passkey.label}</span>
-          <span className="block font-mono text-[11px] text-dim tabular-nums"><Money dots='₦••••'>{bal}</Money></span>
+          <span className="block max-w-32 truncate text-[11px] text-dim">{me?.name ? `@${me.name}` : 'Get a @username'}</span>
         </span>
       </button>
       <AnimatePresence>
