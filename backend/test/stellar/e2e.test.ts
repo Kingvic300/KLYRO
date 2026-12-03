@@ -717,6 +717,62 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     expect((await call('GET', `/v1/stellar/accounts/${address}/phone-lookup?phone=${encodeURIComponent(phone)}`)).status).toBe(404)
   })
 
+  it('asks a wallet in its app: pay or decline; sums the month by kind; texts an electricity token', async () => {
+    const n = stellarNet(ctx)!
+    const requester = n.paymaster.publicKey() // a real account with a USDC trustline, standing in for another wallet
+    // Asking: signed-in only, not yourself, at most three open asks to one wallet.
+    const stranger = Keypair.random().publicKey()
+    expect((await call('POST', `/v1/stellar/accounts/${address}/asks`, { payer: stranger, asset: 'USDC', amount: '1' }, false)).status).toBe(401)
+    expect((await call('POST', `/v1/stellar/accounts/${address}/asks`, { payer: address, asset: 'USDC', amount: '1' })).status).toBe(400)
+    for (let i = 0; i < 3; i++) expect((await call('POST', `/v1/stellar/accounts/${address}/asks`, { payer: stranger, asset: 'USDC', amount: '1', memo: `ask ${i}` })).status).toBe(201)
+    expect((await call('POST', `/v1/stellar/accounts/${address}/asks`, { payer: stranger, asset: 'USDC', amount: '1' })).json.code).toBe('too_many_asks')
+    expect((await call('GET', `/v1/stellar/pay/requests?to=${address}`)).json.items[0]).toMatchObject({ payer: stranger, status: 'open' })
+
+    // Asked of this wallet: it shows up, can be paid with the request, or declined (then it can't be paid).
+    const ask = async (amount: string) => {
+      const id = `ask${Date.now()}${Math.floor(Math.random() * 1000)}`
+      await ctx.db.query(`insert into payment_requests (id, network, to_address, payer_address, asset, amount, memo, expires_at) values ($1, $2, $3, $4, 'USDC', $5, 'Lunch', now() + interval '1 day')`, [id, n.name, requester, address, amount])
+      return id
+    }
+    const payMe = await ask('0.25')
+    const noThanks = await ask('0.5')
+    const incoming = await call('GET', `/v1/stellar/accounts/${address}/asks/incoming`)
+    expect(incoming.json.items.map((x: { id: string }) => x.id)).toEqual(expect.arrayContaining([payMe, noThanks]))
+    expect(incoming.json.items.find((x: { id: string }) => x.id === payMe)).toMatchObject({ from: requester, amount: '0.25', memo: 'Lunch' })
+    const paid = await signAndSend({ type: 'transfer', asset: 'USDC', to: requester, amount: '0.25' }, pk, payMe)
+    expect(paid.status).toBe(200)
+    expect((await call('GET', `/v1/stellar/pay/requests/${payMe}`)).json.status).toBe('paid')
+    expect((await call('POST', `/v1/stellar/accounts/${address}/asks/${noThanks}/decline`, {})).status).toBe(200)
+    expect((await call('POST', `/v1/stellar/accounts/${address}/asks/${noThanks}/decline`, {})).status).toBe(404)
+    expect((await call('GET', `/v1/stellar/pay/requests/${noThanks}`)).json.status).toBe('declined')
+    expect((await call('POST', '/v1/stellar/prepare', { account: address, action: { type: 'transfer', asset: 'USDC', to: requester, amount: '0.5' }, requestId: noThanks })).json.code).toBe('request_closed')
+    expect((await call('GET', `/v1/stellar/accounts/${address}/asks/incoming`)).json.items.map((x: { id: string }) => x.id)).not.toContain(noThanks)
+
+    // Electricity: the token is texted to the wallet's linked number.
+    const phone = '0806 555 0' + String(Date.now()).slice(-3)
+    await call('POST', `/v1/stellar/accounts/${address}/phone/start`, { phone })
+    const code = /(\d{6})/.exec(sms.at(-1)!.sms)![1]
+    expect((await call('POST', `/v1/stellar/accounts/${address}/phone/verify`, { phone, code })).status).toBe(200)
+    const o = await call('POST', `/v1/stellar/accounts/${address}/bills`, { productId: 'ikeja-electric:prepaid', customerId: '45012345678', amountNgn: 1000 })
+    expect(o.status).toBe(201)
+    expect((await signAndSend({ type: 'transfer', asset: 'USDC', to: o.json.to, amount: o.json.amountUsdc }, pk, o.json.requestId)).status).toBe(200)
+    const bill = (await call('GET', `/v1/stellar/accounts/${address}/bills`)).json.items[0]
+    expect(bill.token).toMatch(/\d{4}-/)
+    expect(sms.at(-1)).toMatchObject({ to: expect.stringMatching(/^2348065550/), sms: expect.stringContaining(bill.token) })
+    await call('DELETE', `/v1/stellar/accounts/${address}/phone`)
+
+    // The month: the request payment counts as people, the electricity as bills.
+    const m = await call('GET', `/v1/stellar/accounts/${address}/month`)
+    expect(m.status).toBe(200)
+    expect(m.json.month).toBe(new Date().toISOString().slice(0, 7))
+    expect(m.json.out.people.usd).toBeGreaterThanOrEqual(0.25)
+    expect(m.json.out.bills).toMatchObject({ count: expect.any(Number) })
+    expect(m.json.out.bills.usd).toBeGreaterThanOrEqual(Number(o.json.amountUsdc))
+    expect(m.json.outUsd).toBeCloseTo(Object.values(m.json.out as Record<string, { usd: number }>).reduce((x, v) => x + v.usd, 0))
+    expect((await call('GET', `/v1/stellar/accounts/${address}/month?month=2020-01`)).json).toMatchObject({ outUsd: 0, inUsd: 0 })
+    expect((await call('GET', `/v1/stellar/accounts/${address}/month`, undefined, false)).status).toBe(401)
+  })
+
   it('takes deposits at a G address with a memo and forwards them to the wallet, once', async () => {
     const n = stellarNet(ctx)!
     const s = server(n)

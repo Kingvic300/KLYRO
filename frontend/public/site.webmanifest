@@ -1,14 +1,76 @@
 {
   "name": "Klyro",
   "short_name": "Klyro",
-  "description": "Passkey smart wallet for Solana",
+  "description": "Klyro: pay people, bills and banks in Nigeria from a passkey wallet",
   "start_url": "/app",
   "display": "standalone",
   "background_color": "#f6f7f9",
   "theme_color": "#ffd23f",
   "icons": [
-    { "src": "/logo/logo-icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "/logo/logo-icon-512.png", "sizes": "512x512", "type": "image/png" },
-    { "src": "/logo/logo-icon.svg", "sizes": "any", "type": "image/svg+xml" }
+    {
+      "src": "/logo/logo-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/logo/logo-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/logo/logo-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ],
+  "id": "/app",
+  "shortcuts": [
+    {
+      "name": "Pay",
+      "short_name": "Pay",
+      "description": "Pay someone",
+      "url": "/app/pay",
+      "icons": [
+        {
+          "src": "/logo/logo-icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "Scan to pay",
+      "short_name": "Scan",
+      "description": "Scan a code to pay",
+      "url": "/app/pay?scan=1",
+      "icons": [
+        {
+          "src": "/logo/logo-icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "Receive",
+      "short_name": "Receive",
+      "description": "Show your code",
+      "url": "/app/receive",
+      "icons": [
+        {
+          "src": "/logo/logo-icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "Airtime and bills",
+      "short_name": "Bills",
+      "url": "/app/bills",
+      "icons": [
+        {
+          "src": "/logo/logo-icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    }
   ]
 }

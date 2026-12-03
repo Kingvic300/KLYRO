@@ -25,7 +25,7 @@ import { baseAccount, build, counterparties, describe, effects, fromUnits, stell
 import { assess } from './risk'
 import { usdPrice } from '../market/market'
 import { kycRoutes, tierRisks } from './kyc'
-import { insights, search } from './insights'
+import { insights, monthSummary, search } from './insights'
 import { billsRoutes, fulfilBill } from './bills'
 import { bridgeRoutes, fundBridge } from './bridge'
 import { cashoutRoutes, fundCashout } from './cashout'
@@ -640,6 +640,14 @@ export function stellarRoutes(ctx: Ctx) {
     } catch (e) {
       ctx.log.warn({ err: (e as Error).message }, 'incoming events failed')
     }
+    // The network keeps about a week of events: remember what arrived for the monthly summary.
+    if (items.length)
+      await ctx.db
+        .query(
+          `insert into stellar_incoming (address, tx, asset, from_address, amount, at) select $1, * from unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::timestamptz[]) on conflict do nothing`,
+          [address, items.map((x) => x.tx), items.map((x) => x.asset), items.map((x) => x.from), items.map((x) => x.amount), items.map((x) => x.at)],
+        )
+        .catch((e: Error) => ctx.log.warn({ err: e.message }, 'incoming save failed'))
     return c.json({ items: items.reverse() })
   })
 
@@ -678,8 +686,53 @@ export function stellarRoutes(ctx: Ctx) {
 
   r.get('/pay/requests', ipLimit('payreq-list', 60, 60), async (c) => {
     const q = query(c, z.object({ to: stellarAddress }))
-    const { rows } = await ctx.db.query('select id, asset, amount, memo, status, paid_tx, created_at, paid_at, expires_at from payment_requests where to_address = $1 order by created_at desc limit 50', [q.to])
-    return c.json({ items: rows.map((p) => ({ id: p.id, asset: p.asset, amount: p.amount, memo: p.memo, status: p.status === 'open' && p.expires_at < new Date() ? 'expired' : p.status, paidTx: p.paid_tx, createdAt: p.created_at, paidAt: p.paid_at })) })
+    const { rows } = await ctx.db.query('select id, asset, amount, memo, status, paid_tx, created_at, paid_at, expires_at, payer_address from payment_requests where to_address = $1 order by created_at desc limit 50', [q.to])
+    return c.json({ items: rows.map((p) => ({ id: p.id, asset: p.asset, amount: p.amount, memo: p.memo, status: p.status === 'open' && p.expires_at < new Date() ? 'expired' : p.status, paidTx: p.paid_tx, createdAt: p.created_at, paidAt: p.paid_at, payer: p.payer_address ?? null })) })
+  })
+
+  /* ------------------------------------------------------------ asking another Klyro wallet */
+
+  /** Ask a Klyro wallet for money: the request shows up in their app. Only the signed-in requester can send it. */
+  r.post('/accounts/:address/asks', requireStellar, async (c) => {
+    const n = net(ctx)
+    const me = c.get('stellarAddress')
+    const i = await body(c, z.object({ payer: stellarAddress, asset: z.enum(['XLM', 'USDC']), amount: amountField, memo: z.string().max(80).optional() }))
+    if (i.payer === me) throw bad("You can't ask yourself.")
+    await rateLimit(ctx.redis, `st:ask:${me}`, 30, 3600)
+    // At most three open asks from one wallet to another, so nobody gets flooded.
+    const { rows: open } = await ctx.db.query(`select count(*)::int as n from payment_requests where to_address = $1 and payer_address = $2 and status = 'open' and expires_at > now()`, [me, i.payer])
+    if (open[0].n >= 3) throw bad('You already have three open requests to this person. Wait for them to answer.', 'too_many_asks')
+    const id = randomToken(9)
+    await ctx.db.query(
+      `insert into payment_requests (id, network, to_address, payer_address, asset, amount, memo, expires_at) values ($1,$2,$3,$4,$5,$6,$7, now() + interval '14 days')`,
+      [id, n.name, me, i.payer, i.asset, i.amount, i.memo ?? null],
+    )
+    return c.json({ id, url: `${ctx.cfg.APP_URL}/pay/${id}` }, 201)
+  })
+
+  /** Requests other wallets sent to this one, still waiting for an answer. */
+  r.get('/accounts/:address/asks/incoming', requireStellar, async (c) => {
+    const { rows } = await ctx.db.query(
+      `select p.id, p.to_address, p.asset, p.amount, p.memo, p.created_at, p.expires_at, u.name
+         from payment_requests p left join stellar_usernames u on u.address = p.to_address
+        where p.payer_address = $1 and p.status = 'open' and p.expires_at > now()
+        order by p.created_at desc limit 20`,
+      [c.get('stellarAddress')],
+    )
+    return c.json({ items: rows.map((p) => ({ id: p.id, from: p.to_address, fromName: p.name ?? null, asset: p.asset, amount: p.amount, memo: p.memo, createdAt: p.created_at, expiresAt: p.expires_at })) })
+  })
+
+  /** Says no to a request: the requester sees it declined, and it can no longer be paid. */
+  r.post('/accounts/:address/asks/:id/decline', requireStellar, async (c) => {
+    const { rowCount } = await ctx.db.query(`update payment_requests set status = 'declined', declined_at = now() where id = $1 and payer_address = $2 and status = 'open'`, [c.req.param('id'), c.get('stellarAddress')])
+    if (!rowCount) throw notFound('No open request with that id for this wallet.')
+    return c.json({ ok: true })
+  })
+
+  /** Money in and out for one calendar month, by kind. */
+  r.get('/accounts/:address/month', requireStellar, async (c) => {
+    const q = query(c, z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional() }))
+    return c.json(await monthSummary(ctx, c.get('stellarAddress'), q.month))
   })
 
   /** Shareable proof of a payment Klyro relayed. Public by transaction hash. */

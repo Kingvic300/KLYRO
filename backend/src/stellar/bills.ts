@@ -13,6 +13,7 @@
 import { randomBytes } from 'node:crypto'
 import { Hono, type MiddlewareHandler } from 'hono'
 import { z } from 'zod'
+import { textLinkedPhone } from './phones'
 import type { Ctx } from '../context'
 import { ApiError, bad, notFound, unavailable } from '../lib/errors'
 import { body, query } from '../lib/http'
@@ -242,6 +243,11 @@ export const ngnToUsdc = (ctx: Ctx, ngn: number) => (Math.ceil((ngn / ctx.cfg.NG
 /* ---------------------------------------------------------------- fulfilment */
 
 /** Called when a payment request is paid. Buys the bill, or refunds the USDC. */
+/** An electricity token, texted to the wallet's linked number so it can be typed into the meter without opening Klyro. */
+function textToken(ctx: Ctx, o: { address: string; paid_by?: string | null; product_name: string; customer_id: string; amount_ngn: number }, token: string) {
+  return textLinkedPhone(ctx, o.paid_by ?? o.address, `Klyro: your ${o.product_name} token for meter ${o.customer_id} (N${Number(o.amount_ngn).toLocaleString()}) is ${token}`)
+}
+
 export async function fulfilBill(ctx: Ctx, requestId: string, payer: string) {
   const { rows } = await ctx.db.query(`update bill_orders set status = 'paid', paid_by = $2, updated_at = now() where request_id = $1 and status = 'awaiting_payment' returning *`, [requestId, payer])
   const o = rows[0]
@@ -265,6 +271,7 @@ export async function fulfilBill(ctx: Ctx, requestId: string, payer: string) {
   }
   if (result.ok) {
     await ctx.db.query(`update bill_orders set status = 'delivered', token = $2, provider_ref = $3, updated_at = now() where id = $1`, [o.id, result.token ?? null, result.ref])
+    if (result.token) await textToken(ctx, o, result.token)
     return { status: 'delivered' as const, token: result.token ?? null }
   }
   return refundBill(ctx, o, result.error)
@@ -300,6 +307,7 @@ export async function billsTick(ctx: Ctx) {
       if (s.state === 'delivered') {
         const { rowCount } = await ctx.db.query(`update bill_orders set status = 'delivered', token = $2, updated_at = now() where id = $1 and status = 'paid'`, [o.id, s.token ?? null])
         if (rowCount) await ctx.db.query(`insert into stellar_events (address, kind, title, detail, status) values ($1, 'bill', $2, $3, 'confirmed')`, [o.address, `${o.product_name} delivered: ₦${Number(o.amount_ngn).toLocaleString()}`, JSON.stringify({ orderId: o.id })])
+        if (rowCount && s.token) await textToken(ctx, o, s.token)
       } else if (s.state === 'failed') {
         const r = await refundBill(ctx, o, s.error)
         await ctx.db.query(`insert into stellar_events (address, kind, title, detail, status) values ($1, 'bill', $2, $3, 'failed')`, [o.address, r.status === 'refunded' ? `${o.product_name} failed; ${o.amount_usdc} USDC refunded` : `${o.product_name} failed: ${s.error}`, JSON.stringify({ orderId: o.id, error: s.error })])

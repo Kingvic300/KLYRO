@@ -163,12 +163,31 @@ export interface PayRequest {
   asset: Asset
   amount: string | null
   memo: string | null
-  status: 'open' | 'pending' | 'paid' | 'failed' | 'expired' | 'refunded'
+  status: 'open' | 'pending' | 'paid' | 'failed' | 'expired' | 'refunded' | 'declined'
   paidTx: string | null
   paidBy?: string | null
+  payer?: string | null
   createdAt: string
   expiresAt?: string
   paidAt: string | null
+}
+export interface IncomingAsk {
+  id: string
+  from: string
+  fromName: string | null
+  asset: Asset
+  amount: string
+  memo: string | null
+  createdAt: string
+  expiresAt: string
+}
+export type MonthKind = 'people' | 'airtime' | 'bills' | 'cashout' | 'other'
+export interface MonthSummary {
+  month: string
+  inUsd: number
+  inCount: number
+  outUsd: number
+  out: Record<MonthKind, { usd: number; count: number }>
 }
 export interface Recurring {
   id: string
@@ -228,6 +247,11 @@ export const stellar = {
   createRequest: (body: { to: string; asset: Asset; amount?: string; memo?: string }) => call<{ id: string; url: string }>('POST', '/v1/stellar/pay/requests', body),
   request: (id: string) => call<PayRequest>('GET', `/v1/stellar/pay/requests/${encodeURIComponent(id)}`),
   requests: (to: string) => call<{ items: PayRequest[] }>('GET', `/v1/stellar/pay/requests?to=${to}`),
+  /** Ask another Klyro wallet for money: it shows up in their app. */
+  ask: (address: string, body: { payer: string; asset: Asset; amount: string; memo?: string }) => call<{ id: string; url: string }>('POST', `/v1/stellar/accounts/${address}/asks`, body, true),
+  asksIncoming: (address: string) => call<{ items: IncomingAsk[] }>('GET', `/v1/stellar/accounts/${address}/asks/incoming`, undefined, true),
+  declineAsk: (address: string, id: string) => call<{ ok: true }>('POST', `/v1/stellar/accounts/${address}/asks/${encodeURIComponent(id)}/decline`, {}, true),
+  month: (address: string, month?: string) => call<MonthSummary>('GET', `/v1/stellar/accounts/${address}/month${month ? `?month=${month}` : ''}`, undefined, true),
   receipt: (hash: string) =>
     call<{ hash: string; network: string; from: string; title: string; payments: { asset: string; delta: string; counterparty: string }[]; status: string; at: string; feePaidBy: string; explorer: string }>('GET', `/v1/stellar/receipts/${hash}`),
   recurring: (address: string) => call<{ items: Recurring[] }>('GET', `/v1/stellar/accounts/${address}/recurring`, undefined, true),

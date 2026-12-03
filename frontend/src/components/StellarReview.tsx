@@ -5,10 +5,12 @@
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { AlertTriangle, ArrowUpRight, Ban, CheckCircle2, ExternalLink, Info, KeyRound, Loader2, ReceiptText, Smartphone, X } from 'lucide-react'
+import { AlertTriangle, ArrowUpRight, Ban, CheckCircle2, ExternalLink, Info, KeyRound, Loader2, ReceiptText, Smartphone, X, Zap } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { capabilities, explainPasskeyError } from '../lib/passkey'
 import { WALLET_PIN_DIGITS, openWalletPin, walletPin, type WalletPin } from '../lib/walletPin'
+import { PAID_ONCE } from '../lib/install'
+import { openTapToPay, tapToPay, type TapToPay } from '../lib/tapToPay'
 import { QrCode } from './QrCode'
 import { approvals, myAddress, myPasskey, sessionState, short, signPrepared, signWithSession, stellar, StellarError, type FeeMode, type Prepared, type Risk, type Sent, type StellarAction } from '../lib/stellar'
 import { Button, cx, Skeleton, SkeletonLines } from './ui'
@@ -88,6 +90,27 @@ function Sheet({ job: j }: { job: Job }) {
   const [pinWhy, setPinWhy] = useState<string | null>(null)
   const [pin, setPin] = useState('')
   const [approval, setApproval] = useState<string | null>(null)
+  // Tap to pay: a small payment of the allowance's token goes without the passkey.
+  const [tap, setTap] = useState<{ t: TapToPay; left: number } | null>(null)
+  const [usePasskey, setUsePasskey] = useState(false)
+  useEffect(() => {
+    const address = myAddress()
+    const t = tapToPay(address)
+    const a = j.action
+    setTap(null)
+    if (!address || !t || !p || p.blocked || p.preview.fee || a.type !== 'transfer' || a.asset !== t.asset || Number(a.amount) > Number(t.perPay)) return
+    let live = true
+    sessionState(address, t.sessionKey).then(
+      (st) => {
+        const left = Number(st.limit) - Number(st.spent)
+        if (live && st.expiresAt * 1000 > Date.now() && left >= Number(a.amount)) setTap({ t, left })
+      },
+      () => {},
+    )
+    return () => {
+      live = false
+    }
+  }, [p, j.action])
   useEffect(() => {
     capabilities().then((c) => setRemote(!c.webauthn || !c.platform), () => {})
   }, [])
@@ -227,6 +250,31 @@ function Sheet({ job: j }: { job: Job }) {
     }
   }
 
+  async function withTap() {
+    const address = myAddress()
+    if (!p || !tap || !address) return
+    setPhase('signing')
+    try {
+      const secret = await openTapToPay(address, tap.t)
+      const send = signWithSession(p, tap.t.sessionKey, secret)
+      secret.fill(0)
+      if (!(await holdBack())) return undone()
+      setPhase('signing')
+      const r = await send()
+      setSent(r)
+      setPhase('done')
+      toast.success(`${p.preview.title}: confirmed`, 'Paid with tap to pay.')
+    } catch (e) {
+      setError((e as Error).message)
+      setPhase('error')
+    }
+  }
+
+  // The install prompt on Home waits until the first payment.
+  useEffect(() => {
+    if (phase === 'done' && j.action.type === 'transfer') localStorage.setItem(PAID_ONCE, '1')
+  }, [phase, j.action])
+
   const order = { block: 0, warn: 1, info: 2 }
   const risks = [...(p?.preview.risks ?? [])].sort((a, b) => order[a.level] - order[b.level])
 
@@ -341,7 +389,19 @@ function Sheet({ job: j }: { job: Job }) {
             </div>
           )}
 
-          {remote && phase === 'review' && p && !p.blocked && (
+          {tap && !usePasskey && phase === 'review' && (
+            <p className="flex items-start gap-2 rounded-2xl bg-acid/10 px-4 py-3 text-sm">
+              <Zap className="mt-0.5 size-4 shrink-0 text-acid-ink" />
+              <span>
+                Tap to pay: no passkey needed. {+tap.left.toFixed(2)} {tap.t.asset} left on this device's allowance.{' '}
+                <button onClick={() => setUsePasskey(true)} className="text-dim underline underline-offset-2">
+                  Use passkey instead
+                </button>
+              </span>
+            </p>
+          )}
+
+          {remote && !(tap && !usePasskey) && phase === 'review' && p && !p.blocked && (
             pinPay ? (
               <div className="space-y-2 rounded-2xl border border-line p-4">
                 <label className="block">
@@ -418,6 +478,12 @@ function Sheet({ job: j }: { job: Job }) {
               <Button variant="quiet" onClick={() => close(null)} disabled={phase === 'signing'}>
                 Cancel
               </Button>
+              {tap && !usePasskey ? (
+                <Button variant="primary" className="flex-1" disabled={phase !== 'review' || !p || p.blocked || (needsAck && !ack)} onClick={withTap} autoFocus>
+                  {phase === 'signing' ? <Loader2 className="size-4 animate-spin" /> : <Zap className="size-4" />} Pay
+                </Button>
+              ) : (
+              <>
               {remote && phase !== 'phone' && pinPay && (
                 <Button className="flex-1" disabled={phase !== 'review' || !p || p.blocked || (needsAck && !ack)} onClick={onPhone}>
                   <Smartphone className="size-4" /> Phone
@@ -445,6 +511,8 @@ function Sheet({ job: j }: { job: Job }) {
                   'Confirm with passkey'
                 )}
               </Button>
+              )}
+              </>
               )}
             </>
           )}

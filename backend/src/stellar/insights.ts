@@ -151,3 +151,45 @@ export async function search(ctx: Ctx, address: string, q: string) {
     .filter((r) => !f.counterparty || r.effects.some((e) => e.counterparty.startsWith(f.counterparty!) || e.counterparty === f.counterparty))
   return { filter: f, items: items.slice(0, 100), totalUsd: items.reduce((a, r) => a + r.usd, 0) }
 }
+
+export type MonthKind = 'people' | 'airtime' | 'bills' | 'cashout' | 'other'
+
+/**
+ * One calendar month (UTC) of money in and out. Out comes from Klyro's own records of payments
+ * this wallet made, sorted by what they paid for; in comes from transfers seen arriving (kept
+ * by the incoming check, so only money seen while Klyro was looking counts).
+ */
+export async function monthSummary(ctx: Ctx, address: string, month?: string) {
+  const start = month ? new Date(`${month}-01T00:00:00Z`) : new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1))
+  const end = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 1))
+  const px = await prices(ctx)
+  const { rows } = await ctx.db.query<Row & { bill: string | null; cashout: string | null; extra: string | null }>(
+    `select e.detail, e.at, b.category as bill, c.id as cashout, coalesce(u.id, br.id) as extra
+       from stellar_events e
+       left join payment_requests p on p.paid_tx = e.tx_hash and p.paid_by = e.address
+       left join bill_orders b on b.request_id = p.id
+       left join cashout_orders c on c.request_id = p.id
+       left join username_orders u on u.request_id = p.id
+       left join bridge_orders br on br.request_id = p.id
+      where e.address = $1 and e.kind = 'transfer' and e.status = 'confirmed' and e.at >= $2 and e.at < $3`,
+    [address, start, end],
+  )
+  const out: Record<MonthKind, { usd: number; count: number }> = { people: { usd: 0, count: 0 }, airtime: { usd: 0, count: 0 }, bills: { usd: 0, count: 0 }, cashout: { usd: 0, count: 0 }, other: { usd: 0, count: 0 } }
+  for (const r of rows) {
+    const kind: MonthKind = r.bill ? (r.bill === 'airtime' || r.bill === 'data' ? 'airtime' : 'bills') : r.cashout ? 'cashout' : r.extra ? 'other' : 'people'
+    let usd = 0
+    for (const e of r.detail?.effects ?? []) if (Number(e.delta) < 0) usd += -Number(e.delta) * (px[e.asset] ?? 0)
+    if (!usd) continue
+    out[kind].usd += usd
+    out[kind].count++
+  }
+  const { rows: ins } = await ctx.db.query<{ asset: string; amount: string }>(`select asset, amount from stellar_incoming where address = $1 and at >= $2 and at < $3`, [address, start, end])
+  const inUsd = ins.reduce((n, r) => n + Number(r.amount) * (px[r.asset] ?? 0), 0)
+  return {
+    month: start.toISOString().slice(0, 7),
+    inUsd,
+    inCount: ins.length,
+    outUsd: Object.values(out).reduce((n, v) => n + v.usd, 0),
+    out,
+  }
+}

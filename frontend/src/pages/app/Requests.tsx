@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
 import QRCode from 'qrcode'
-import { Link2 } from 'lucide-react'
+import { BellRing, Link2 } from 'lucide-react'
 import { StellarGate } from '../../components/StellarGate'
 import { Button, CopyText, Dot, Empty, Field, PageHead, Panel, ago } from '../../components/ui'
 import { ShareButtons } from '../../components/ShareButtons'
 import { toast } from '../../components/Toast'
 import { useStore } from '../../lib/store'
-import { stellar, type Asset, type PayRequest } from '../../lib/stellar'
+import { ensureSignedIn, short, stellar, type Asset, type PayRequest } from '../../lib/stellar'
+import { nameFor, resolveWho } from '../../lib/payees'
 
 export default function Requests() {
   return (
@@ -19,13 +20,15 @@ export default function Requests() {
   )
 }
 
-const statusTone: Record<PayRequest['status'], 'acid' | 'warn' | 'bad' | 'dim'> = { paid: 'acid', open: 'warn', pending: 'warn', failed: 'bad', expired: 'dim', refunded: 'dim' }
+const statusTone: Record<PayRequest['status'], 'acid' | 'warn' | 'bad' | 'dim'> = { paid: 'acid', open: 'warn', pending: 'warn', failed: 'bad', expired: 'dim', refunded: 'dim', declined: 'bad' }
 
 function RequestsInner() {
   const address = useStore((s) => s.stellar!.address)
   const [asset, setAsset] = useState<Asset>('USDC')
   const [amount, setAmount] = useState('')
   const [memo, setMemo] = useState('')
+  const [who, setWho] = useState('')
+  const [busy, setBusy] = useState(false)
   const [made, setMade] = useState<{ url: string; qr: string; text: string } | null>(null)
   const [list, setList] = useState<PayRequest[]>([])
   const load = () => stellar.requests(address).then((r) => setList(r.items), () => {})
@@ -47,24 +50,45 @@ function RequestsInner() {
             </button>
           </div>
           <Field label="What for" placeholder="Lunch on Friday" maxLength={80} value={memo} onChange={(e) => setMemo(e.target.value)} />
+          <Field
+            label="Who to ask (optional)"
+            placeholder="A contact, @username or phone number"
+            value={who}
+            onChange={(e) => setWho(e.target.value)}
+            hint={who.trim() ? 'If they use Klyro, the request shows up in their app to pay or decline. You also get a link to share.' : 'Leave empty for a link anyone can pay.'}
+          />
           <Button
             variant="primary"
             className="w-full"
+            disabled={busy || (!!who.trim() && !(Number(amount) > 0))}
             onClick={async () => {
+              setBusy(true)
               try {
-                const r = await stellar.createRequest({ to: address, asset, amount: amount || undefined, memo: memo || undefined })
+                let r: { id: string }
+                let asked = ''
+                if (who.trim()) {
+                  // Sent to their app: needs an amount, and you signed in so nobody can ask in your name.
+                  const w = await resolveWho(who)
+                  await ensureSignedIn()
+                  r = await stellar.ask(address, { payer: w.address, asset, amount, memo: memo || undefined })
+                  asked = w.label
+                } else r = await stellar.createRequest({ to: address, asset, amount: amount || undefined, memo: memo || undefined })
                 const url = `${location.origin}/pay/${r.id}`
                 const text = `Please pay me ${amount ? `${amount} ${asset}` : `in ${asset}`}${memo ? ` for ${memo}` : ''} with Klyro: ${url}`
                 setMade({ url, text, qr: await QRCode.toString(url, { type: 'svg', margin: 0, color: { dark: '#111114', light: '#0000' } }) })
                 setAmount('')
                 setMemo('')
+                setWho('')
+                if (asked) toast.success(`Request sent to ${asked}`, 'It is waiting in their Klyro app.')
                 load()
               } catch (e) {
                 toast.error('Could not create the request', (e as Error).message)
+              } finally {
+                setBusy(false)
               }
             }}
           >
-            Create payment link
+            {who.trim() ? (Number(amount) > 0 ? 'Send request' : 'Add an amount to send it') : 'Create payment link'}
           </Button>
           {made && (
             <div className="flex flex-col items-center gap-3 rounded-2xl border border-line p-4">
@@ -87,7 +111,14 @@ function RequestsInner() {
                     {r.amount ?? 'Any amount'} {r.asset}
                     {r.memo && <span className="text-dim"> · {r.memo}</span>}
                   </p>
-                  <p className="text-xs text-dim">{ago(new Date(r.createdAt).getTime())}</p>
+                  <p className="flex items-center gap-1 text-xs text-dim">
+                    {r.payer && (
+                      <>
+                        <BellRing className="size-3" /> Asked {nameFor(r.payer) ?? short(r.payer)} ·{' '}
+                      </>
+                    )}
+                    {ago(new Date(r.createdAt).getTime())}
+                  </p>
                 </div>
                 <span className="flex items-center gap-2 text-xs capitalize">
                   <Dot tone={statusTone[r.status]} /> {r.status}

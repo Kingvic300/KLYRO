@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { motion } from 'motion/react'
-import { Activity, AppWindow, ArrowUpCircle, Cpu, Fingerprint, KeyRound, ListChecks, Lock, LockOpen, Plus, ShieldAlert, ShieldCheck, SlidersHorizontal, Trash2, Users } from 'lucide-react'
+import { Activity, AppWindow, Zap, ArrowUpCircle, Cpu, Fingerprint, KeyRound, ListChecks, Lock, LockOpen, Plus, ShieldAlert, ShieldCheck, SlidersHorizontal, Trash2, Users } from 'lucide-react'
 import { reviewStellar } from '../../components/StellarReview'
 import { SignInPrompt, StellarGate, usePrivate, useStellarConfig, useStellarState } from '../../components/StellarGate'
 import { Button, CopyText, Dot, Empty, Field, PageHead, Panel, Segmented, Toggle, ago, cx, SkeletonLines, SkeletonPanel } from '../../components/ui'
@@ -8,6 +8,8 @@ import { toast } from '../../components/Toast'
 import { capabilities, createPasskey, explainPasskeyError } from '../../lib/passkey'
 import { WALLET_PIN_DIGITS, forgetWalletPin, pinProblem, saveWalletPin, walletPin } from '../../lib/walletPin'
 import { useStore } from '../../lib/store'
+import { forgetTapToPay, saveTapToPay, tapToPay } from '../../lib/tapToPay'
+import { useNgnRate } from '../../lib/worth'
 import { isStellarAddress, myAddress, newStellarSessionKey, sessionState, short, stellar, type AccountState, type Asset, type StellarAction, type TimelineItem } from '../../lib/stellar'
 
 export default function Security() {
@@ -38,6 +40,7 @@ function SecurityCenter() {
     )
   return (
     <motion.div initial="hidden" animate="show" className="grid gap-5 lg:grid-cols-2">
+      <TapToPayPanel act={act} />
       <WalletPinPanel act={act} />
       <LockPanel state={state} act={act} />
       <LimitsPanel state={state} act={act} />
@@ -562,6 +565,130 @@ function WalletPinPanel({ act }: { act: (a: StellarAction) => Promise<unknown> }
             {pin2.length === WALLET_PIN_DIGITS && pin !== pin2 && <p className="text-xs text-bad">The PINs don't match.</p>}
             <Button variant="primary" disabled={!ready || busy} onClick={set}>
               {busy ? 'Waiting for your phone…' : 'Set wallet PIN'}
+            </Button>
+          </div>
+        )}
+      </Panel>
+    </div>
+  )
+}
+
+const PER_PAY = [2_000, 5_000, 10_000]
+const TOTAL = [20_000, 50_000, 100_000]
+
+/** Tap to pay: small payments from this device skip the passkey, inside an allowance the wallet enforces. */
+function TapToPayPanel({ act }: { act: (a: StellarAction) => Promise<unknown> }) {
+  const address = myAddress()
+  const rate = useNgnRate()
+  const [t, setT] = useState(() => tapToPay(address))
+  const [left, setLeft] = useState<number | 'missing' | null>(null)
+  const [per, setPer] = useState(5_000)
+  const [total, setTotal] = useState(20_000)
+  const [days, setDays] = useState<7 | 30>(30)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    if (!t || !address) return setLeft(null)
+    let live = true
+    ;(async () => {
+      for (let i = 0; i < 5 && live; i++) {
+        const st = await sessionState(address, t.sessionKey).catch(() => null)
+        if (st) return live && setLeft(Number(st.limit) - Number(st.spent))
+        await new Promise((r) => setTimeout(r, 2000))
+      }
+      if (live) setLeft('missing')
+    })()
+    return () => {
+      live = false
+    }
+  }, [t, address])
+  if (!address) return null
+  const usdc = (ngn: number) => (rate ? (Math.floor((ngn / rate) * 100) / 100).toFixed(2) : '')
+  const ngn = (u: string | number) => (rate ? `₦${Math.round(Number(u) * rate).toLocaleString()}` : `${u} USDC`)
+
+  const turnOn = async () => {
+    if (!rate) return
+    setBusy(true)
+    try {
+      const key = newStellarSessionKey()
+      const expiresAt = sessionEnd(days * 86_400)
+      const limit = usdc(total)
+      const r = await act({ type: 'create_session', sessionKey: key.publicKey, asset: 'USDC', limit, expiresAt, recipient: null, label: 'Tap to pay (this device)' })
+      if (!r) return
+      await saveTapToPay(address, { sessionKey: key.publicKey, secret: key.secret, asset: 'USDC', limit, perPay: usdc(per), expiresAt })
+      setT(tapToPay(address))
+      toast.success('Tap to pay is on', `Payments up to ₦${per.toLocaleString()} go without your passkey.`)
+    } catch (e) {
+      toast.error('Could not turn on tap to pay', (e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const turnOff = async () => {
+    if (!t) return
+    if (left !== 'missing') {
+      const r = await act({ type: 'revoke_session', sessionKey: t.sessionKey })
+      if (!r) return
+    }
+    await forgetTapToPay(address)
+    setT(null)
+    toast.success('Tap to pay is off', 'Every payment asks for your passkey again.')
+  }
+  const chips = <V extends number>(opts: V[], v: V, set: (x: V) => void) => (
+    <div className="flex flex-wrap gap-1.5">
+      {opts.map((o) => (
+        <button key={o} type="button" onClick={() => set(o)} aria-pressed={v === o} className={cx('h-9 rounded-full border px-3.5 text-sm transition-colors', v === o ? 'border-acid-ink bg-acid/15 font-medium' : 'border-line text-dim hover:text-fg')}>
+          ₦{o.toLocaleString()}
+        </button>
+      ))}
+    </div>
+  )
+
+  return (
+    <div id="tap-to-pay" className="lg:col-span-2">
+      <Panel label="Tap to pay" aside={<Zap className="size-3.5 text-dim" />}>
+        {t ? (
+          <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="text-sm">
+              {left === 'missing' ? (
+                <>
+                  <p className="font-medium">Allowance not found on your wallet</p>
+                  <p className="text-dim">It may have been removed from another device. Turn tap to pay off here and on again.</p>
+                </>
+              ) : (
+                <>
+                  <p className="font-medium">
+                    On · payments up to {ngn(t.perPay)} skip the passkey · {left === null ? '…' : ngn(left)} of {ngn(t.limit)} left
+                  </p>
+                  <p className="text-dim">Until {new Date(t.expiresAt * 1000).toLocaleDateString()}. Bigger payments, and anything after the allowance is used, ask for your passkey. You still get 5 seconds to undo.</p>
+                </>
+              )}
+            </div>
+            <Button variant="danger" onClick={turnOff}>
+              Turn off
+            </Button>
+          </div>
+        ) : (
+          <div className="space-y-4 p-5">
+            <p className="text-sm text-dim">
+              Pay small amounts in USDC with one tap, no Face ID or fingerprint. Your passkey approves an allowance once; your wallet refuses anything beyond it, and the key that spends it can't be copied off this device.
+            </p>
+            <div className="grid gap-4 sm:grid-cols-3">
+              <div>
+                <span className="micro mb-1.5 block">Each payment up to</span>
+                {chips(PER_PAY, per, setPer)}
+              </div>
+              <div>
+                <span className="micro mb-1.5 block">In total</span>
+                {chips(TOTAL, total, setTotal)}
+              </div>
+              <div>
+                <span className="micro mb-1.5 block">Lasts</span>
+                <Segmented value={days} onChange={setDays} options={[{ value: 7, label: '7 days' }, { value: 30, label: '30 days' }]} />
+              </div>
+            </div>
+            {per > total && <p className="text-xs text-warn">The total is smaller than one payment.</p>}
+            <Button variant="primary" disabled={busy || !rate || per > total} onClick={turnOn}>
+              <Zap className="size-4" /> {busy ? 'Confirm with your passkey…' : rate ? `Turn on (≈ ${usdc(total)} USDC allowance)` : 'Loading the naira rate…'}
             </Button>
           </div>
         )}

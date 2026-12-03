@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { Bell, ChevronRight, Download, Eye, EyeOff, Fingerprint, KeyRound, Loader2, Lock, Mail, Monitor, Moon, ShieldCheck, SlidersHorizontal, Smartphone, Sun, Timer, Trash2, Usb, Wallet, X } from 'lucide-react'
+import { Bell, ChevronRight, Download, Eye, EyeOff, Fingerprint, KeyRound, Loader2, Lock, Mail, Monitor, Moon, ShieldCheck, SlidersHorizontal, Smartphone, Sun, Timer, Trash2, Usb, Wallet, X, Zap } from 'lucide-react'
 import { approve } from '../../components/Approval'
 import { toast } from '../../components/Toast'
 import { Button, CopyText, Field, Segmented, cx, ease, rise, useTheme } from '../../components/ui'
@@ -15,7 +15,8 @@ import { BROWSER_CAP, addSignerPlan, emailGuardianPlan } from '../../lib/plan'
 import { ago } from '../../components/ui'
 import { lock, resetDevice, setState, useStore } from '../../lib/store'
 import { short } from '../../lib/bytes'
-import { cachedDeposit } from '../../lib/stellar'
+import { cachedDeposit, myAddress } from '../../lib/stellar'
+import { tapToPay } from '../../lib/tapToPay'
 import { UNLOCK_PIN_DIGITS, hasUnlockPin, removeUnlockPin, setUnlockPin } from '../../lib/unlockPin'
 import { pinProblem } from '../../lib/walletPin'
 
@@ -385,6 +386,7 @@ export default function Settings() {
             <Row icon={Fingerprint} title="Signers" sub={`${signers.length} key${signers.length > 1 ? 's' : ''} can approve transactions`} value={browser ? 'Browser key' : 'Hardware passkey'} tone={browser ? 'warn' : 'ok'} onClick={() => setPanel('signers')} />
             <Row icon={Mail} title="Email" sub={mail?.address ?? 'Alerts when a recovery starts'} value={mail?.verified ? 'Verified' : 'Not set'} tone={mail?.verified ? 'ok' : 'warn'} onClick={() => setPanel('email')} />
             <Row icon={KeyRound} title="Unlock PIN" sub="Reopen Klyro with a PIN after it locks itself" value={pinSet ? 'On' : 'Off'} tone={pinSet ? 'ok' : undefined} onClick={() => setPanel('pin')} />
+            <Row icon={Zap} title="Tap to pay" sub={tapToPay(myAddress()) ? 'On: small payments skip the passkey' : 'Pay small amounts without Face ID or fingerprint'} to="/app/security#tap-to-pay" />
             {noBuiltIn && <Row icon={Lock} title="Wallet PIN for payments" sub="Pay small amounts from this computer without your phone" to="/app/security#wallet-pin" />}
             <Row icon={ShieldCheck} title="Guardians and recovery" sub="People who can move your wallet to a new key" to="/app/security" />
             <Row icon={SlidersHorizontal} title="Limits" sub="Per-transfer and daily limits, enforced on-chain" to="/app/security" />

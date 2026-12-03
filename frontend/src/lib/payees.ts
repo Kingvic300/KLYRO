@@ -6,7 +6,7 @@
 import { useMemo } from 'react'
 import { usePrivate } from '../components/StellarGate'
 import { getState, useStore, type State } from './store'
-import { isStellarAddress, looksLikePhone, looksLikeUsername, prettyPhone, short, stellar, type Asset, type StellarAction } from './stellar'
+import { ensureSignedIn, isStellarAddress, looksLikePhone, looksLikeUsername, phones, prettyPhone, short, stellar, usernames, type Asset, type StellarAction } from './stellar'
 
 export interface Payee {
   address: string
@@ -122,4 +122,43 @@ export function payLink(p: { to: string; amount?: string; unit?: Asset | 'NGN' }
   if (p.amount) q.set(p.unit === 'NGN' ? 'ngn' : 'amount', p.amount)
   if (p.unit && p.unit !== 'NGN') q.set('asset', p.unit)
   return `/app/pay?${q}`
+}
+
+/**
+ * Turns what someone typed into a Klyro wallet: a contact's name, an @username, a phone number
+ * linked to a wallet, or an address. Throws a sentence the person can act on.
+ */
+export async function resolveWho(text: string): Promise<{ address: string; label: string }> {
+  const t = text.trim()
+  if (!t) throw new Error('Say who to ask.')
+  if (isStellarAddress(t)) return { address: t, label: nameFor(t) ?? short(t) }
+  if (looksLikePhone(t)) {
+    const me = getState().stellar?.address
+    if (!me) throw new Error('Your wallet is still being set up.')
+    await ensureSignedIn()
+    const r = await phones.lookup(me, t).catch(() => null)
+    if (!r) throw new Error(`${prettyPhone(t)} is not linked to a Klyro wallet. Send them a payment link instead.`)
+    return { address: r.address, label: r.name ? `@${r.name}` : prettyPhone(t) }
+  }
+  const c = findContact(t)
+  if (c && !t.startsWith('@')) return { address: c.address, label: c.name }
+  // Only with the @: a plain "ada" that isn't a contact must not land on a stranger called @ada.
+  if (t.startsWith('@') && looksLikeUsername(t)) {
+    const r = await usernames.resolve(t).catch(() => null)
+    if (r) return { address: r.address, label: `@${r.name}` }
+    throw new Error(`No Klyro wallet is called ${t}.`)
+  }
+  throw new Error(`No contact, @username or number matches "${t}". Add an @ for a username.`)
+}
+
+/** What a copied text would pay, as a short label for a "Pay …?" chip, or null when it isn't a payee. */
+export function pasteTarget(text: string): string | null {
+  const t = text.trim()
+  if (!t || t.length > 300) return null
+  if (isStellarAddress(t)) return nameFor(t) ?? short(t)
+  if (looksLikePhone(t)) return prettyPhone(t)
+  if (/^\d{10}$/.test(t.replace(/\s/g, ''))) return `account ${t.replace(/\s/g, '')}`
+  if (/^@[a-z0-9_]{3,20}$/i.test(t)) return t.toLowerCase()
+  if (/\/pay\/[A-Za-z0-9_-]+/.test(t) || /^web\+stellar:pay/.test(t)) return 'this payment link'
+  return null
 }

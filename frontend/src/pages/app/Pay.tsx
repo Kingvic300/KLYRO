@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { AlertTriangle, ArrowLeft, ArrowUpDown, BadgeCheck, BookUser, CheckCircle2, Clock, Plus, ReceiptText, Search, Store, Trash2, Users, Wallet } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, ArrowUpDown, BadgeCheck, BookUser, CheckCircle2, ClipboardPaste, Clock, Plus, ReceiptText, Search, Store, Trash2, Users, Wallet } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { QrScanner } from '../../components/QrScanner'
 import { reviewStellar } from '../../components/StellarReview'
@@ -9,7 +9,8 @@ import { StellarGate, useStellarState } from '../../components/StellarGate'
 import { Button, Field, PageHead, Panel, cx, rise, SkeletonLines } from '../../components/ui'
 import { useStore, setState, uid } from '../../lib/store'
 import { LinkMode } from './ClaimLinks'
-import { findContact, rememberPayee, useRecentPayees } from '../../lib/payees'
+import { inPots } from '../../lib/pots'
+import { findContact, pasteTarget, rememberPayee, useRecentPayees } from '../../lib/payees'
 import { fmtNgn, useWorth } from '../../lib/worth'
 import { ensureSignedIn, isStellarAddress, looksLikePhone, looksLikeUsername, merchants, myAddress, parsePayment, phones, prettyPhone, short, stellar, usernames, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent } from '../../lib/stellar'
 
@@ -132,6 +133,36 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
   const recent = useRecentPayees(5)
   const savedOnly = saved.filter((c) => c.chain === 'stellar' && !recent.some((r) => r.address === c.address))
   const [raw, setRaw] = useState(initial)
+  const [params] = useSearchParams()
+  // Something payable already copied: offer it as one chip. Read on its own only where the
+  // browser already allows it; elsewhere a Paste button reads it when tapped.
+  const [copied, setCopied] = useState<{ text: string; label: string } | null>(null)
+  const [canPaste, setCanPaste] = useState(false)
+  const readClipboard = useCallback(async (asked: boolean) => {
+    try {
+      const text = (await navigator.clipboard.readText()).trim()
+      const label = pasteTarget(text)
+      if (label) setCopied({ text, label })
+      else if (asked) setCopied(null)
+      return label ? text : null
+    } catch {
+      return null
+    }
+  }, [])
+  useEffect(() => {
+    if (initial || !navigator.clipboard?.readText) return
+    setCanPaste(true)
+    const check = () =>
+      navigator.permissions
+        ?.query({ name: 'clipboard-read' as PermissionName })
+        .then((p) => {
+          if (p.state === 'granted') readClipboard(false)
+        })
+        .catch(() => {})
+    check()
+    window.addEventListener('focus', check)
+    return () => window.removeEventListener('focus', check)
+  }, [initial, readClipboard])
   const [target, setTarget] = useState<PayTarget | null>(null)
   const [request, setRequest] = useState<PayRequest | null>(null)
   const [problem, setProblem] = useState('')
@@ -227,6 +258,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
     if (target?.to) merchants.lookup(target.to).then((r) => setMerchant(r.merchant), () => {})
   }, [target?.to])
   const balance = state?.balances[asset]
+  const potsUsdc = inPots(useStore((s) => s.pots))
   const name = target ? contacts.find((c) => c.address === target.to)?.name : undefined
   const fixed = !!request?.amount
   const naira = inNgn && !fixed
@@ -311,6 +343,28 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   Next
                 </Button>
               </div>
+              {copied && copied.text !== raw ? (
+                <button onClick={() => (setRaw(copied.text), read(copied.text))} className="flex w-full items-center gap-2 rounded-2xl bg-acid/15 px-3.5 py-2.5 text-left text-sm transition-colors hover:bg-acid/25">
+                  <ClipboardPaste className="size-4 shrink-0 text-acid-ink" />
+                  <span className="min-w-0 flex-1 truncate">
+                    Pay <span className="font-semibold">{copied.label}</span>?
+                  </span>
+                  <span className="text-xs text-dim">From what you copied</span>
+                </button>
+              ) : (
+                canPaste &&
+                !raw && (
+                  <button
+                    onClick={async () => {
+                      const t = await readClipboard(true)
+                      if (t) (setRaw(t), read(t))
+                    }}
+                    className="flex items-center gap-1.5 text-sm font-medium text-fg underline decoration-acid decoration-2 underline-offset-4"
+                  >
+                    <ClipboardPaste className="size-4" /> Paste what I copied
+                  </button>
+                )
+              )}
               {canPickContact && (
                 <button
                   onClick={async () => {
@@ -344,7 +398,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   </div>
                 </div>
               )}
-              <QrScanner onResult={(t) => (setRaw(t), read(t))} />
+              <QrScanner auto={params.get('scan') === '1'} onResult={(t) => (setRaw(t), read(t))} />
             </div>
           </Panel>
         </motion.div>
@@ -401,6 +455,11 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   </button>
                 )}
               </p>
+              {potsUsdc > 0 && asset === 'USDC' && balance && Number(sendAmount) > Number(balance) - potsUsdc && Number(sendAmount) <= Number(balance) && (
+                <p className="flex gap-2 rounded-xl border border-warn/40 bg-warn/10 px-3.5 py-3 text-sm text-warn">
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0" /> This uses money set aside in your savings pots. Take it out of a pot on Home afterwards so the pots stay right.
+                </p>
+              )}
               <label className="flex items-center gap-2 text-xs text-dim">
                 <input type="checkbox" checked={feeUsdc} onChange={(e) => setFeeUsdc(e.target.checked)} className="accent-[var(--k-accent)]" />
                 Pay the network fee in USDC instead of using a free transaction

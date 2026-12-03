@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { motion } from 'motion/react'
-import { BadgeCheck, Check, CheckCircle2, Clock, Loader2, Phone, Plug, RotateCcw, ShieldCheck, Tv, Wifi } from 'lucide-react'
+import { BadgeCheck, Bookmark, Check, CheckCircle2, Clock, Loader2, Phone, Plug, RotateCcw, ShieldCheck, Tv, Wifi, X } from 'lucide-react'
 import { reviewStellar } from '../../components/StellarReview'
 import { SignInPrompt, StellarGate, usePrivate } from '../../components/StellarGate'
 import { Button, CopyText, Dot, PageHead, Panel, Skeleton, ago, cx } from '../../components/ui'
 import { toast } from '../../components/Toast'
-import { useStore } from '../../lib/store'
+import { setState, uid, useStore, type Biller } from '../../lib/store'
+import { addRoundUp } from '../../lib/pots'
 import { bills, ensureSignedIn, onramp, phones, type BillOrder, type BillProduct } from '../../lib/stellar'
 
 const CATS = [
@@ -39,6 +40,7 @@ const naira = (n: number) => `₦${n.toLocaleString()}`
 const local = (p: string) => (p.startsWith('+234') ? `0${p.slice(4)}` : p)
 const short = (name: string) => name.replace(/\s*\(.*\)$/, '').replace(/ Electric$/, '')
 const PHONE_CATS = ['airtime', 'data']
+const ordinal = (n: number) => `${n}${[11, 12, 13].includes(n % 100) ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`
 
 function ProviderMark({ name, className }: { name: string; className?: string }) {
   return <span className={cx('grid size-9 shrink-0 place-items-center rounded-full font-display text-[11px] font-bold', BRAND[name] ?? 'bg-fg text-ink', className)}>{name.replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase()}</span>
@@ -78,6 +80,38 @@ function Inner() {
   const [name, setName] = useState('')
   const [amount, setAmount] = useState('')
   const [busy, setBusy] = useState(false)
+  const billers = useStore((s) => s.billers)
+  const [today] = useState(() => new Date().getDate())
+  const [save, setSave] = useState(false)
+  const [saveAs, setSaveAs] = useState('')
+  const [remind, setRemind] = useState(false)
+  // A saved biller to fill in once its category's catalog has loaded (from a chip or ?biller=).
+  const want = useRef<Biller | null>(null)
+  const [params, setParams] = useSearchParams()
+  const openBiller = (b: Biller) => {
+    want.current = b
+    if (b.category === cat && items.length) applyBiller(b)
+    else setCat(b.category)
+  }
+  const applyBiller = (b: Biller) => {
+    want.current = null
+    setPick(b.provider)
+    setManual(true)
+    setProductId(b.productId)
+    setCustomer(b.customerId)
+    setAmount(String(b.amountNgn))
+    setName('')
+    setSave(false)
+  }
+  useEffect(() => {
+    const id = params.get('biller')
+    const b = id && billers.find((x) => x.id === id)
+    if (b) {
+      openBiller(b)
+      setParams({}, { replace: true })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params])
   const history = usePrivate((a) => bills.list(a))
 
   useEffect(() => {
@@ -93,6 +127,17 @@ function Inner() {
         setManual(false)
         setOff('')
         setLoaded(true)
+        if (want.current?.category === cat) {
+          const b = want.current
+          want.current = null
+          if (r.items.some((x) => x.id === b.productId)) {
+            setPick(b.provider)
+            setManual(true)
+            setProductId(b.productId)
+            setCustomer(b.customerId)
+            setAmount(String(b.amountNgn))
+          } else toast.error('Not available', `${b.productName} is not on sale right now.`)
+        }
       },
       (e: Error) => (setOff(e.message), setItems([]), setLoaded(true)),
     )
@@ -152,7 +197,28 @@ function Inner() {
       const sent = await reviewStellar({ type: 'transfer', asset: 'USDC', to: o.to, amount: o.amountUsdc }, { requestId: o.requestId })
       if (sent) {
         await history.reload()
-        toast.success('Bill paid', provider === 'linq' ? 'Your airtime usually arrives within a minute.' : product.category === 'electricity' ? 'Your token is below.' : 'Delivered.')
+        toast.success('Bill paid', provider === 'linq' ? 'Your airtime usually arrives within a minute.' : product.category === 'electricity' ? 'Your token is below. If your number is linked in Settings, it is texted to you too.' : 'Delivered.')
+        const now = Date.now()
+        const known = billers.find((b) => b.productId === product.id && b.customerId === customer.trim())
+        if (known) setState((st) => ({ ...st, billers: st.billers.map((b) => (b.id === known.id ? { ...b, lastPaidAt: now, amountNgn: ngn } : b)) }))
+        else if (save) {
+          const b: Biller = {
+            id: uid(),
+            label: saveAs.trim() || `${short(product.provider)} ${customer.trim().slice(-4)}`,
+            category: product.category,
+            productId: product.id,
+            productName: product.name,
+            provider: product.provider,
+            customerId: customer.trim(),
+            amountNgn: ngn,
+            remindDay: remind ? new Date().getDate() : null,
+            lastPaidAt: now,
+          }
+          setState((st) => ({ ...st, billers: [b, ...st.billers].slice(0, 12) }))
+          setSave(false)
+          setSaveAs('')
+        }
+        addRoundUp(ngn, rate)
         setCustomer('')
         setAmount('')
         setName('')
@@ -188,6 +254,27 @@ function Inner() {
               </button>
             ))}
           </div>
+          {billers.length > 0 && (
+            <div>
+              <p className="micro mb-1.5">Saved</p>
+              <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]">
+                {billers.map((b) => (
+                  <span key={b.id} className="group flex shrink-0 items-center rounded-full border border-line bg-panel pr-1 transition-colors hover:border-acid-ink">
+                    <button onClick={() => openBiller(b)} className="flex items-center gap-2 py-1 pr-1 pl-1">
+                      <ProviderMark name={b.provider} className="size-7 text-[9px]" />
+                      <span className="text-left leading-tight">
+                        <span className="block text-sm font-medium">{b.label}</span>
+                        <span className="block text-[11px] text-dim">{naira(b.amountNgn)}</span>
+                      </span>
+                    </button>
+                    <button onClick={() => setState((st) => ({ ...st, billers: st.billers.filter((x) => x.id !== b.id) }))} className="grid size-6 place-items-center rounded-full text-faint opacity-0 group-hover:opacity-100 hover:text-bad focus:opacity-100" aria-label={`Remove ${b.label}`}>
+                      <X className="size-3.5" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
           {!loaded ? (
             <div className="space-y-3">
               <Skeleton className="h-16" />
@@ -312,6 +399,25 @@ function Inner() {
                   </button>
                 ))}
               </div>
+            </div>
+          )}
+
+          {/* Save for one-tap repeats. */}
+          {product && !billers.some((b) => b.productId === product.id && b.customerId === customer) && (
+            <div className="rounded-2xl border border-line p-3">
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} className="accent-[var(--k-accent)]" />
+                <Bookmark className="size-4 text-dim" /> Save for next time
+              </label>
+              {save && (
+                <div className="mt-2 space-y-2">
+                  <input value={saveAs} onChange={(e) => setSaveAs(e.target.value)} maxLength={24} placeholder={cat === 'electricity' ? 'Home meter' : cat === 'tv' ? 'Living room DStv' : "Mum's MTN"} className="h-10 w-full rounded-xl border border-line-strong bg-ink px-3 text-sm focus:border-acid-ink focus:outline-none" aria-label="Name" />
+                  <label className="flex items-center gap-2 text-xs text-dim">
+                    <input type="checkbox" checked={remind} onChange={(e) => setRemind(e.target.checked)} className="accent-[var(--k-accent)]" />
+                    {cat === 'tv' ? 'Remind me before the plan runs out (30 days)' : `Remind me on the ${ordinal(today)} of every month`}
+                  </label>
+                </div>
+              )}
             </div>
           )}
 

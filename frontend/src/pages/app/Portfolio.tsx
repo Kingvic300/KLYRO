@@ -9,6 +9,7 @@ import { setState, useStore } from '../../lib/store'
 import { COINGECKO, market, short, stellar } from '../../lib/stellar'
 import { fmtNgn, useNgnRate } from '../../lib/worth'
 import { SetupChecklist } from '../../components/SetupChecklist'
+import { AsksForYou, BillReminders, InstallCard, MonthCard, PotsCard } from '../../components/HomeCards'
 import { UsernameRenewal } from '../../components/Username'
 import { HistoryButton } from './StellarActivity'
 
@@ -103,6 +104,7 @@ function Inner() {
   if (fresh)
     return (
       <motion.div initial="hidden" animate="show" className="grid gap-5 lg:grid-cols-3">
+        <AsksForYou />
         <AddMoney />
         <SetupChecklist />
         <Watchlist />
@@ -111,6 +113,9 @@ function Inner() {
 
   return (
     <motion.div initial="hidden" animate="show" className="grid gap-5 lg:grid-cols-3">
+      <AsksForYou />
+      <BillReminders />
+      <InstallCard />
       <UsernameRenewal />
       <SetupChecklist />
       <Panel className="lg:col-span-2" label="Net worth" aside={<Wallet className="size-3.5 text-dim" />}>
@@ -194,6 +199,8 @@ function Inner() {
         <p className="border-t border-line px-5 py-2.5 text-xs text-dim">Set the average price you paid to see profit and loss. Watched wallets on other chains are included.</p>
       </Panel>
 
+      <MonthCard />
+      <PotsCard />
       <Spending />
       <Watchlist />
       <ActivitySearch />

@@ -103,6 +103,38 @@ export interface State {
   payUnit: 'asset' | 'NGN'
   /** Bills split on this device: one payment request per person. */
   splits: Split[]
+  /** Saved bills to pay again in one tap. */
+  billers: Biller[]
+  /** Money set aside inside the balance, by goal. */
+  pots: Pot[]
+  /** Round each bill up to the next ₦100 and set the change aside in this pot. */
+  roundUpPot: string | null
+}
+
+export interface Biller {
+  id: string
+  /** What the person calls it: "Mum's MTN", "Home meter". */
+  label: string
+  category: 'airtime' | 'data' | 'electricity' | 'tv'
+  productId: string
+  productName: string
+  provider: string
+  customerId: string
+  /** Naira for open amounts (airtime, electricity); fixed plans carry their own price. */
+  amountNgn: number
+  /** Remind on this day of the month (airtime, data, electricity), or when a TV plan runs out. */
+  remindDay: number | null
+  lastPaidAt: number | null
+}
+
+export interface Pot {
+  id: string
+  name: string
+  /** Goal in naira. */
+  goalNgn: number
+  /** Set aside, in USDC (what the money is held in). */
+  savedUsdc: number
+  createdAt: number
 }
 
 export interface Split {
@@ -111,7 +143,8 @@ export interface Split {
   asset: 'USDC' | 'XLM'
   total: string
   createdAt: number
-  parts: { name: string; amount: string; requestId: string }[]
+  /** asked: sent to their Klyro app as well as by link. */
+  parts: { name: string; amount: string; requestId: string; asked?: boolean }[]
 }
 
 export interface ClaimLink {
@@ -166,6 +199,9 @@ const initial: State = {
   claimLinks: [],
   payUnit: 'asset',
   splits: [],
+  billers: [],
+  pots: [],
+  roundUpPot: null,
 }
 
 const SESSION_FLAG = 'klyro.session'

@@ -4,7 +4,8 @@ import { ShareButtons } from '../../components/ShareButtons'
 import { StellarGate, useStellarState } from '../../components/StellarGate'
 import { toast } from '../../components/Toast'
 import { Button, Empty, Field, PageHead, Panel, cx } from '../../components/ui'
-import { stellar, type Asset, type PayRequest } from '../../lib/stellar'
+import { ensureSignedIn, looksLikePhone, stellar, type Asset, type PayRequest } from '../../lib/stellar'
+import { findContact, resolveWho } from '../../lib/payees'
 import { setState, uid, useStore, type Split } from '../../lib/store'
 
 export default function SplitPage() {
@@ -57,7 +58,15 @@ function NewSplit() {
       const what = title.trim() || 'Bill'
       const parts = await Promise.all(
         people.map(async (p, i) => {
-          const r = await stellar.createRequest({ to: address, asset, amount: amounts[i], memo: `${what}: ${p}'s share`.slice(0, 80) })
+          const memo = `${what}: ${p}'s share`.slice(0, 80)
+          // Contacts, @usernames and linked numbers get it in their Klyro app; everyone else by link.
+          const target = p.startsWith('@') || looksLikePhone(p) || findContact(p)?.name.toLowerCase() === p.toLowerCase() ? await resolveWho(p).catch(() => null) : null
+          if (target && target.address !== address) {
+            await ensureSignedIn()
+            const r = await stellar.ask(address, { payer: target.address, asset, amount: amounts[i], memo })
+            return { name: p, amount: amounts[i], requestId: r.id, asked: true }
+          }
+          const r = await stellar.createRequest({ to: address, asset, amount: amounts[i], memo })
           return { name: p, amount: amounts[i], requestId: r.id }
         }),
       )
@@ -66,7 +75,8 @@ function NewSplit() {
       setTitle('')
       setTotal('')
       setPeople([])
-      toast.success('Bill split', 'Send each person their link from the list.')
+      const asked = parts.filter((x) => x.asked).length
+      toast.success('Bill split', asked ? `${asked} got it in their Klyro app. Send the others their link from the list.` : 'Send each person their link from the list.')
     } catch (e) {
       toast.error('Could not split the bill', (e as Error).message)
     } finally {
@@ -92,7 +102,7 @@ function NewSplit() {
               add(name)
             }}
           >
-            <Field className="flex-1" label="Who was there" placeholder="A name" maxLength={30} value={name} onChange={(e) => setName(e.target.value)} />
+            <Field className="flex-1" label="Who was there" placeholder="A name, @username or phone" maxLength={30} value={name} onChange={(e) => setName(e.target.value)} />
             <Button type="submit" disabled={!name.trim()} aria-label="Add person">
               <Plus className="size-4" />
             </Button>
@@ -197,12 +207,15 @@ function Splits() {
                     return (
                       <div key={p.requestId} className="rounded-xl border border-line p-3">
                         <div className="flex items-center justify-between gap-2 text-sm">
-                          <span className="font-medium">{p.name}</span>
+                          <span className="font-medium">
+                            {p.name}
+                            {p.asked && <span className="ml-1.5 rounded-full bg-acid/15 px-2 py-0.5 text-[10px] font-medium text-acid-ink">In their app</span>}
+                          </span>
                           <span className="flex items-center gap-1.5">
                             <span className="font-mono">
                               {p.amount} {s.asset}
                             </span>
-                            {st === 'paid' ? <CheckCircle2 className="size-4 text-mint" /> : <span className="text-xs text-dim">{st ?? '…'}</span>}
+                            {st === 'paid' ? <CheckCircle2 className="size-4 text-mint" /> : <span className="text-xs text-dim">{st === 'declined' ? 'declined' : (st ?? '…')}</span>}
                           </span>
                         </div>
                         {st && st !== 'paid' && (

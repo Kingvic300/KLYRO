@@ -43,6 +43,20 @@ async function sendSms(ctx: Ctx, to: string, text: string) {
   }
 }
 
+/** Texts the wallet's linked number, if it has one. Never throws: a text is a convenience, not part of the payment. */
+export async function textLinkedPhone(ctx: Ctx, address: string, text: string) {
+  if (!ctx.cfg.TERMII_API_KEY) return false
+  try {
+    const { rows } = await ctx.db.query('select phone from stellar_phones where address = $1', [address])
+    if (!rows[0]) return false
+    await sendSms(ctx, rows[0].phone, text)
+    return true
+  } catch (e) {
+    ctx.log.warn({ err: (e as Error).message }, 'token text failed')
+    return false
+  }
+}
+
 export function phoneRoutes(ctx: Ctx, requireStellar: MiddlewareHandler) {
   const r = new Hono<{ Variables: { stellarAddress: string; ipHash: string } }>()
   const phoneField = z.string().max(20)
