@@ -22,21 +22,45 @@ export function useStellarConfig() {
  * it, and refetched as soon as the tab comes back, so a deposit shows up without a manual refresh.
  */
 const POLL = 10_000
-const live: { address: string | null; state: AccountState | null; json: string; error: string; inflight: Promise<void> | null } = { address: null, state: null, json: '', error: '', inflight: null }
+const live: { address: string | null; state: AccountState | null; json: string; error: string; inflight: Promise<void> | null; loaded: boolean } = { address: null, state: null, json: '', error: '', inflight: null, loaded: false }
 const subs = new Set<() => void>()
 let timer: ReturnType<typeof setInterval> | null = null
 const emit = () => subs.forEach((f) => f())
 
+/** The last state seen on this device, shown at once on the next visit while a fresh one loads. */
+const SAVED = (a: string) => `klyro.state.${a}`
+function saved(address: string): { state: AccountState | null; json: string } {
+  try {
+    const json = localStorage.getItem(SAVED(address)) ?? ''
+    return json ? { state: JSON.parse(json) as AccountState, json } : { state: null, json: '' }
+  } catch {
+    return { state: null, json: '' }
+  }
+}
+
+/** Switches to `address`, starting from its saved copy. Safe to call during render. */
+function adopt(address: string) {
+  if (live.address !== address) Object.assign(live, { address, ...saved(address), error: '', inflight: null, loaded: false })
+}
+
 function fetchState(address: string): Promise<void> {
-  if (live.address !== address) Object.assign(live, { address, state: null, json: '', error: '', inflight: null })
+  adopt(address)
   if (live.inflight) return live.inflight
   const p = stellar.state(address).then(
     (s) => {
       if (live.address !== address) return
       const json = JSON.stringify(s)
       // Same data: keep the old object so nothing re-renders.
-      if (json !== live.json) Object.assign(live, { state: s, json })
+      if (json !== live.json) {
+        Object.assign(live, { state: s, json })
+        try {
+          localStorage.setItem(SAVED(address), json)
+        } catch {
+          /* storage full or blocked: fine, just no instant start */
+        }
+      }
       live.error = ''
+      live.loaded = true
     },
     (e: Error) => {
       if (live.address === address) live.error = e.message
@@ -79,6 +103,7 @@ function subscribe(f: () => void) {
 export function useStellarState() {
   const address = useStore((s) => s.stellar?.address)
   const [, rerender] = useState(0)
+  if (address) adopt(address)
   useEffect(() => subscribe(() => rerender((n) => n + 1)), [])
   const reload = useCallback(() => {
     if (!address) return
@@ -88,7 +113,8 @@ export function useStellarState() {
     else fetchState(address)
   }, [address])
   useEffect(() => {
-    if (address && (live.address !== address || !live.state)) fetchState(address)
+    // Once per session; the saved copy (adopted above) shows until then. The poll keeps it fresh.
+    if (address && !live.loaded && !live.inflight) fetchState(address)
   }, [address])
   const mine = !!address && live.address === address
   return { address, state: mine ? live.state : null, error: mine ? live.error : '', reload }

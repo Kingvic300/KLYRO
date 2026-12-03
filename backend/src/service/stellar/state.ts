@@ -3,8 +3,8 @@
  * setting (passkeys, limits, spent today, allowlist, lock, recovery). Balances come from the
  * token contracts by simulation.
  */
-import { Address, Contract, TransactionBuilder, rpc, scValToNative, xdr } from '@stellar/stellar-sdk'
-import { paymasterAccount, server } from './core'
+import { Account, Address, Contract, TransactionBuilder, rpc, scValToNative, xdr } from '@stellar/stellar-sdk'
+import { server } from './core'
 import { tokens, type StellarDeployment } from './net'
 
 export interface AccountState {
@@ -92,7 +92,8 @@ export async function readAccount(n: StellarDeployment, address: string): Promis
 /** Read-only call of a contract function by simulation. */
 export async function view(n: StellarDeployment, contract: string, fn: string, args: xdr.ScVal[] = []) {
   const s = server(n)
-  const source = await paymasterAccount(n, s)
+  // Simulation never checks the source's sequence number, so skip the round trip that fetches it.
+  const source = new Account(n.paymaster.publicKey(), '0')
   const tx = new TransactionBuilder(source, { fee: '100', networkPassphrase: n.passphrase }).addOperation(new Contract(contract).call(fn, ...args)).setTimeout(60).build()
   const sim = await s.simulateTransaction(tx)
   if (rpc.Api.isSimulationError(sim) || !sim.result) throw new Error(`${fn} failed: ${rpc.Api.isSimulationError(sim) ? sim.error : 'no result'}`)
@@ -103,10 +104,21 @@ export async function balancesOf(n: StellarDeployment, holder: string): Promise<
   const out: Record<string, string> = {}
   await Promise.all(
     Object.values(tokens(n)).map(async (t) => {
-      try {
-        out[t.symbol] = String(await view(n, t.contract, 'balance', [new Address(holder).toScVal()]))
-      } catch {
-        out[t.symbol] = '0' // no trustline / never funded
+      for (let i = 0; ; i++) {
+        try {
+          out[t.symbol] = String(await view(n, t.contract, 'balance', [new Address(holder).toScVal()]))
+          return
+        } catch (e) {
+          // Token contract errors 6 (AccountMissing) and 13 (TrustlineMissing) mean it really holds
+          // none. Anything else (a flaky RPC) must not show as a zero balance: retry, then fail so
+          // the app keeps the last balance it had.
+          if (/Error\(Contract, #(6|13)\)/.test((e as Error).message)) {
+            out[t.symbol] = '0'
+            return
+          }
+          if (i >= 2) throw e
+          await new Promise((r) => setTimeout(r, 300 * (i + 1)))
+        }
       }
     }),
   )
