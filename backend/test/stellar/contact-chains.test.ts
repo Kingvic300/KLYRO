@@ -1,6 +1,6 @@
 /** Contact addresses are checked against the contact's chain (offline). */
 import { describe, expect, it } from 'vitest'
-import { validOn } from '../../src/contacts/routes'
+import { validOn } from '../../src/modules/contacts/contacts.service'
 
 const sol = '9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM'
 const evm = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed'

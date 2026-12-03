@@ -1,7 +1,7 @@
 /** OpenAPI 3.1 document for /v1, with request bodies generated from the same zod schemas the routes validate with. */
 import { z } from 'zod'
 import { relaySchema } from './relayer/relayer'
-import { createSchema } from './accounts/routes'
+import { createSchema } from './modules/accounts/accounts.service'
 import { assertionSchema } from './lib/http'
 
 const js = (s: z.ZodType) => z.toJSONSchema(s, { io: 'input', unrepresentable: 'any' }) as Record<string, unknown>

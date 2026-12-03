@@ -30,7 +30,7 @@ import { ApiError, bad, notFound, unauthorized, unavailable } from '../lib/error
 import { tx } from '../lib/db'
 import { readOnchain, syncSigners } from '../accounts/registry'
 import { verifyAssertion, type AssertionInput } from '../auth/webauthn'
-import { toAssertion } from '../auth/routes'
+import { toAssertion } from '../modules/auth/auth.service'
 import { paymasterHealthy, reserve, settle, sponsorFor } from '../sponsor/sponsor'
 import { audit } from '../lib/audit'
 import { klyroIxIndex, recordRelayActivity } from '../activity/activity'

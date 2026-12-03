@@ -13,16 +13,19 @@
  *   approves with a passkey. Nothing here can sign, relay or reach a key.
  * - Logs carry tool names and timings, never message text.
  */
-import type { Context } from '../http/context'
+import { Injectable } from '@nestjs/common'
+import type { Request } from 'express'
 import { PublicKey } from '@solana/web3.js'
 import { z } from 'zod'
-import type { Ctx, Env } from '../context'
-import { body } from '../lib/http'
-import { ApiError, unavailable } from '../lib/errors'
-import { rateLimit } from '../lib/ratelimit'
-import { isAddress } from '../lib/encoding'
-import { readOnchain } from '../accounts/registry'
-import { metrics } from '../lib/metrics'
+import type { Ctx, SessionInfo } from '../../context'
+import { InjectCtx } from '../../common/ctx'
+import { parseBody } from '../../common/decorators/params'
+import { rawBody } from '../../common/request'
+import { ApiError, unavailable } from '../../lib/errors'
+import { rateLimit } from '../../lib/ratelimit'
+import { isAddress } from '../../lib/encoding'
+import { readOnchain } from '../../accounts/registry'
+import { metrics } from '../../lib/metrics'
 
 export const TOOLS = [
   {
@@ -79,8 +82,7 @@ const chatSchema = z.object({
 /** Untrusted text placed in the prompt: no control characters or quotes, length-capped. */
 export const clean = (s: string, n = 40) => s.replace(/[\u0000-\u001f\u007f"`\\]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n)
 
-async function context(ctx: Ctx, c: Context<Env>, lastUser: string) {
-  const s = c.get('session')
+async function context(ctx: Ctx, s: SessionInfo, lastUser: string) {
   const chain = ctx.chains[s.network]!
   const onchain = await readOnchain(chain, s.address)
   let sol: string | null = null
@@ -113,19 +115,30 @@ async function context(ctx: Ctx, c: Context<Env>, lastUser: string) {
   ].join('\n')
 }
 
-export function assistantRoute(ctx: Ctx) {
-  const allowed = new Set((ctx.cfg.GROQ_MODELS ?? ctx.cfg.GROQ_MODEL).split(',').map((m) => m.trim()))
-  return async (c: Context<Env>) => {
+@Injectable()
+export class AssistantService {
+  private readonly allowed: Set<string>
+  constructor(@InjectCtx() private readonly ctx: Ctx) {
+    this.allowed = new Set((ctx.cfg.GROQ_MODELS ?? ctx.cfg.GROQ_MODEL).split(',').map((m) => m.trim()))
+  }
+
+  async chat(s: SessionInfo, requestId: string | undefined, req: Request) {
+    const ctx = this.ctx
+    const allowed = this.allowed
     if (!ctx.cfg.GROQ_API_KEY) throw unavailable('The assistant is not configured on this server (GROQ_API_KEY).', 'not_configured')
-    const s = c.get('session')
     await rateLimit(ctx.redis, `assistant:a${s.accountId}`, 20, 60)
-    const raw = await c.req.json().catch(() => null)
+    let raw: any = null // eslint-disable-line @typescript-eslint/no-explicit-any
+    try {
+      raw = JSON.parse(rawBody(req)?.toString('utf8') ?? '')
+    } catch {
+      /* parseBody below answers with the usual error */
+    }
     if (raw && Array.isArray(raw.messages) && raw.messages.some((m: { role?: string }) => m?.role === 'system')) throw new ApiError(400, 'invalid_request', 'System messages come from the server, not the client.')
-    const b = await body(c, chatSchema)
+    const b = parseBody(req, chatSchema)
     if (b.model && !allowed.has(b.model)) throw new ApiError(400, 'invalid_request', 'That model is not allowed.')
     const model = b.model ?? ctx.cfg.GROQ_MODEL
     const lastUser = [...b.messages].reverse().find((m) => m.role === 'user')?.content ?? ''
-    const system = await context(ctx, c, lastUser)
+    const system = await context(ctx, s, lastUser)
     const started = Date.now()
     let res: Response
     try {
@@ -167,12 +180,12 @@ export function assistantRoute(ctx: Ctx) {
       calls.push({ type: 'function', function: { name, arguments: JSON.stringify(ok.data) } })
     }
     const content = typeof msg.content === 'string' ? msg.content.slice(0, 2000) : ''
-    ctx.log.info({ requestId: c.get('requestId'), account: s.address, tools: calls.map((x) => x.function.name), dropped, ms: Date.now() - started }, 'assistant')
+    ctx.log.info({ requestId, account: s.address, tools: calls.map((x) => x.function.name), dropped, ms: Date.now() - started }, 'assistant')
     metrics.inc('assistant_requests_total', { tool: calls[0]?.function.name ?? 'none' })
-    return c.json({
+    return {
       choices: [{ message: { content: content || (dropped ? 'I could not prepare that safely. Try rephrasing with the exact amount and recipient.' : ''), tool_calls: calls } }],
       model,
       proposalOnly: true,
-    })
+    }
   }
 }

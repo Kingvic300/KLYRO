@@ -17,14 +17,10 @@ export class Reply {
   ) {}
 }
 
-const VARS = Symbol('klyro.vars')
-export type WithVars = Request & { [VARS]?: Map<string, unknown>; rawBody?: Buffer }
-
-/** Per-request variables live on the request, so Express middleware and handlers share them. */
-export function requestVars(req: Request) {
-  const r = req as WithVars
-  return (r[VARS] ??= new Map())
-}
+import { vars, type KlyroRequest } from '../common/request'
+export type WithVars = KlyroRequest
+/** Per-request variables live on the request, so Express middleware, guards and handlers share them. */
+export const requestVars = vars
 
 export function firstValue(v: unknown): string | undefined {
   if (Array.isArray(v)) return firstValue(v[0])
