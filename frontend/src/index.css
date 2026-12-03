@@ -115,6 +115,10 @@
   --k-bad: #d92d2d;
   --k-grid: rgb(16 16 28 / 0.045);
   --k-shadow: 0 1px 2px rgb(16 16 28 / 0.04), 0 8px 24px -12px rgb(16 16 28 / 0.12);
+  /* Three elevations: resting cards, raised controls, floating sheets and dialogs. */
+  --k-shadow-1: 0 1px 2px rgb(16 16 28 / 0.04), 0 2px 8px -4px rgb(16 16 28 / 0.06);
+  --k-shadow-2: var(--k-shadow);
+  --k-shadow-3: 0 2px 6px rgb(16 16 28 / 0.06), 0 24px 56px -16px rgb(16 16 28 / 0.28);
 }
 :root[data-theme='dark'],
 .theme-dark {
@@ -136,6 +140,9 @@
   --k-bad: #ff6b6b;
   --k-grid: rgb(255 255 255 / 0.03);
   --k-shadow: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 12px 32px -16px rgb(0 0 0 / 0.6);
+  --k-shadow-1: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 4px 12px -8px rgb(0 0 0 / 0.5);
+  --k-shadow-2: var(--k-shadow);
+  --k-shadow-3: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 28px 64px -16px rgb(0 0 0 / 0.75);
 }
 
 @layer base {
@@ -197,7 +204,11 @@
     background: var(--k-panel);
     border: 1px solid var(--k-line);
     border-radius: 20px;
-    box-shadow: var(--k-shadow);
+    box-shadow: var(--k-shadow-1);
+  }
+  /* Dialogs and sheets float above everything. */
+  [role='dialog'].card {
+    box-shadow: var(--k-shadow-3);
   }
   /* Marker highlight under inline text. */
   .hl {

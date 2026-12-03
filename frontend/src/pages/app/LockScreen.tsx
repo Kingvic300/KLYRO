@@ -231,7 +231,7 @@ export default function LockScreen() {
         )}
 
         {quickPin && (
-          <button onClick={() => (setUsePinNow(!usePinNow), setPin(''), setErr(''))} className="mt-6 text-sm font-medium text-fg underline decoration-acid decoration-2 underline-offset-4">
+          <button onClick={() => (setUsePinNow(!usePinNow), setPin(''), setErr(''))} className="mt-6 text-sm font-medium text-fg underline decoration-line-strong decoration-1 underline-offset-4 hover:decoration-fg">
             {usePinNow ? (onPhone ? 'Use your phone instead' : 'Use your passkey instead') : 'Use your unlock PIN'}
           </button>
         )}

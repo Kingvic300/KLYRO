@@ -98,7 +98,9 @@ function Inner() {
         {list.needsSignIn ? (
           <SignInPrompt onSignIn={list.signIn} what="your schedules" />
         ) : !list.data?.items.length ? (
-          <Empty icon={<CalendarClock className="size-5" />} title="Nothing scheduled" />
+          <Empty icon={<CalendarClock className="size-5" />} title="Nothing scheduled">
+            Pay rent, savings or allowances on a schedule. Set one up with the form on this page.
+          </Empty>
         ) : (
           <ul className="divide-y divide-line">
             {list.data.items.map((r) => (

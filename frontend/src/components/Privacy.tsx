@@ -23,7 +23,7 @@ export function BalanceEye({ className = 'size-10' }: { className?: string; tone
 }
 
 /** Wraps any balance. When balances are hidden it shows dots instead. */
-export function Money({ children, dots = '••••••', className }: { children: ReactNode; dots?: string; className?: string }) {
+export function Money({ children, dots = '••••••', className }: { children: ReactNode; dots?: ReactNode; className?: string }) {
   const hidden = useStore((s) => s.hideBalance)
   return (
     <AnimatePresence mode="wait" initial={false}>

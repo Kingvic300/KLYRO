@@ -113,7 +113,7 @@ function NewSplit() {
                 .filter((c) => !people.includes(c.name))
                 .slice(0, 10)
                 .map((c) => (
-                  <button key={c.id} onClick={() => add(c.name)} className="rounded-full border border-line px-2.5 py-1 text-xs text-dim hover:border-acid hover:text-fg">
+                  <button key={c.id} onClick={() => add(c.name)} className="rounded-full border border-line px-2.5 py-1 text-xs text-dim hover:border-line-strong hover:text-fg">
                     + {c.name}
                   </button>
                 ))}

@@ -101,7 +101,9 @@ function RequestsInner() {
       </Panel>
       <Panel label="Your requests">
         {list.length === 0 ? (
-          <Empty icon={<Link2 className="size-5" />} title="No requests yet" />
+          <Empty icon={<Link2 className="size-5" />} title="No requests yet">
+            Ask a contact or @username for money, or make a link anyone can pay.
+          </Empty>
         ) : (
           <ul className="divide-y divide-line">
             {list.map((r) => (

@@ -9,8 +9,6 @@ import { setState, useStore } from '../../lib/store'
 import { COINGECKO, market, short, stellar } from '../../lib/stellar'
 import { fmtNgn, useNgnRate } from '../../lib/worth'
 import { SetupChecklist } from '../../components/SetupChecklist'
-import { AsksForYou, BillReminders, InstallCard, MonthCard, PotsCard } from '../../components/HomeCards'
-import { UsernameRenewal } from '../../components/Username'
 import { HistoryButton } from './StellarActivity'
 
 const NAMES: Record<string, string> = { stellar: 'Stellar (XLM)', 'usd-coin': 'USD Coin', bitcoin: 'Bitcoin', ethereum: 'Ethereum', solana: 'Solana', starknet: 'Starknet', sui: 'Sui' }
@@ -20,7 +18,7 @@ const usd = (n: number) => `$${n.toLocaleString(undefined, { minimumFractionDigi
 export default function Portfolio() {
   return (
     <>
-      <PageHead title="Portfolio">Everything you hold, what it's worth, how it changed and where your money goes.</PageHead>
+      <PageHead title="Tokens">What you hold, what it's worth, how it changed and where your money goes.</PageHead>
       <StellarGate>
         <Inner />
       </StellarGate>
@@ -104,7 +102,6 @@ function Inner() {
   if (fresh)
     return (
       <motion.div initial="hidden" animate="show" className="grid gap-5 lg:grid-cols-3">
-        <AsksForYou />
         <AddMoney />
         <SetupChecklist />
         <Watchlist />
@@ -113,11 +110,6 @@ function Inner() {
 
   return (
     <motion.div initial="hidden" animate="show" className="grid gap-5 lg:grid-cols-3">
-      <AsksForYou />
-      <BillReminders />
-      <InstallCard />
-      <UsernameRenewal />
-      <SetupChecklist />
       <Panel className="lg:col-span-2" label="Net worth" aside={<Wallet className="size-3.5 text-dim" />}>
         <div className="p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -199,8 +191,6 @@ function Inner() {
         <p className="border-t border-line px-5 py-2.5 text-xs text-dim">Set the average price you paid to see profit and loss. Watched wallets on other chains are included.</p>
       </Panel>
 
-      <MonthCard />
-      <PotsCard />
       <Spending />
       <Watchlist />
       <ActivitySearch />
@@ -264,7 +254,14 @@ function Spending() {
           <div>
             <p className="micro mb-2">Top recipients, 30 days</p>
             <ul className="space-y-1.5 text-sm">
-              {ins.data.topRecipients.length === 0 && <li className="text-dim">None yet.</li>}
+              {ins.data.topRecipients.length === 0 && (
+                <li className="text-dim">
+                  Nobody yet.{' '}
+                  <Link to="/app/pay" className="font-medium text-fg hover:underline">
+                    Make a payment
+                  </Link>
+                </li>
+              )}
               {ins.data.topRecipients.map((r) => (
                 <li key={r.address} className="flex justify-between gap-2">
                   <span className="font-mono">{short(r.address)}</span>

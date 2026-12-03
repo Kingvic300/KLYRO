@@ -4,7 +4,7 @@ import { motion } from 'motion/react'
 import { BadgeCheck, Bookmark, Check, CheckCircle2, Clock, Loader2, Phone, Plug, RotateCcw, ShieldCheck, Tv, Wifi, X } from 'lucide-react'
 import { reviewStellar } from '../../components/StellarReview'
 import { SignInPrompt, StellarGate, usePrivate } from '../../components/StellarGate'
-import { Button, CopyText, Dot, PageHead, Panel, Skeleton, ago, cx } from '../../components/ui'
+import { Button, CopyText, Dot, Empty, PageHead, Panel, Skeleton, ago, cx } from '../../components/ui'
 import { toast } from '../../components/Toast'
 import { setState, uid, useStore, type Biller } from '../../lib/store'
 import { addRoundUp } from '../../lib/pots'
@@ -443,7 +443,13 @@ function Inner() {
           <SignInPrompt onSignIn={history.signIn} what="your bills" />
         ) : (
           <ul className="divide-y divide-line">
-            {(history.data?.items ?? []).length === 0 && <li className="px-5 py-4 text-sm text-dim">No bills yet.</li>}
+            {(history.data?.items ?? []).length === 0 && (
+              <li>
+                <Empty icon={<Phone className="size-5" />} title="No bills yet">
+                  Airtime, data, power and TV you buy show up here, with electricity tokens to copy.
+                </Empty>
+              </li>
+            )}
             {history.data?.items.map((o) => (
               <motion.li key={o.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="px-5 py-3">
                 <div className="flex items-center justify-between gap-3">
@@ -458,9 +464,15 @@ function Inner() {
                   </span>
                 </div>
                 {o.token && (
-                  <p className="mt-2 flex items-center gap-2 rounded-lg bg-raise px-3 py-2 text-sm">
-                    <CheckCircle2 className="size-4 text-mint" /> Token <CopyText value={o.token} />
-                  </p>
+                  <div className="mt-2 rounded-2xl bg-raise p-3.5">
+                    <p className="flex items-center gap-1.5 text-xs text-dim">
+                      <CheckCircle2 className="size-3.5 text-mint" /> Token for meter {o.customerId}
+                    </p>
+                    <div className="mt-1 flex items-center justify-between gap-3">
+                      <span className="font-mono text-xl font-semibold tracking-wider break-all">{o.token}</span>
+                      <CopyText value={o.token} display="Copy" />
+                    </div>
+                  </div>
                 )}
                 {o.status === 'refunded' && <p className="mt-1 text-xs text-dim">Refunded in full. {o.error}</p>}
                 {o.category === cat && (o.status === 'delivered' || o.status === 'refunded') && (

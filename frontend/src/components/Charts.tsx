@@ -4,6 +4,7 @@
  * Colors come from --series-N (the validated categorical palette), in fixed order.
  */
 import { useId, useRef, useState } from 'react'
+import { EmptyArt } from './Pro'
 
 const fmtUsd = (n: number) => `$${n.toLocaleString(undefined, { maximumFractionDigits: n < 10 ? 2 : 0 })}`
 
@@ -11,7 +12,13 @@ export function LineChart({ points, height = 180, format = fmtUsd, label }: { po
   const ref = useRef<SVGSVGElement>(null)
   const [hover, setHover] = useState<number | null>(null)
   const id = useId()
-  if (points.length < 2) return <p className="py-8 text-center text-sm text-dim">Not enough history yet.</p>
+  if (points.length < 2)
+    return (
+      <div className="flex flex-col items-center py-6 text-center text-dim">
+        <EmptyArt kind="chart" />
+        <p className="mt-2 text-sm">Your chart starts filling in tomorrow, after the first daily snapshot.</p>
+      </div>
+    )
   const W = 600
   const H = height
   const pad = { l: 8, r: 8, t: 12, b: 22 }
@@ -108,6 +115,10 @@ export function Bars({ bars, height = 140, format = fmtUsd, label }: { bars: { l
 }
 
 /** Stacked share bar. Slots follow the order given, so give it a stable order (by asset, not by size). */
+/** Each token in its own brand colour, so the same token looks the same everywhere. */
+const TOKEN_COLOR: Record<string, string> = { USDC: '#2775ca', XLM: 'var(--k-fg)', SOL: '#9945ff', ETH: '#627eea', STRK: '#ec796b', SUI: '#4da2ff', USDT: '#26a17b' }
+const colorOf = (label: string, i: number) => TOKEN_COLOR[label] ?? `var(--series-${(i % 6) + 1})`
+
 export function Allocation({ parts }: { parts: { label: string; v: number }[] }) {
   const total = parts.reduce((a, p) => a + p.v, 0)
   const shown = parts.filter((p) => p.v > 0)
@@ -115,14 +126,14 @@ export function Allocation({ parts }: { parts: { label: string; v: number }[] })
   return (
     <div className="space-y-3">
       <div className="flex h-3 gap-[2px] overflow-hidden rounded-full" role="img" aria-label={shown.map((p) => `${p.label} ${Math.round((p.v / total) * 100)}%`).join(', ')}>
-        {parts.map((p, i) => p.v > 0 && <span key={p.label} title={`${p.label}: ${fmtUsd(p.v)}`} style={{ width: `${(p.v / total) * 100}%`, background: `var(--series-${(i % 6) + 1})` }} />)}
+        {parts.map((p, i) => p.v > 0 && <span key={p.label} title={`${p.label}: ${fmtUsd(p.v)}`} style={{ width: `${(p.v / total) * 100}%`, background: colorOf(p.label, i) }} />)}
       </div>
       <ul className="flex flex-wrap gap-x-4 gap-y-1.5 text-sm">
         {parts.map(
           (p, i) =>
             p.v > 0 && (
               <li key={p.label} className="flex items-center gap-1.5">
-                <span className="size-2.5 rounded-[3px]" style={{ background: `var(--series-${(i % 6) + 1})` }} />
+                <span className="size-2.5 rounded-[3px]" style={{ background: colorOf(p.label, i) }} />
                 {p.label} <span className="font-mono text-dim">{((p.v / total) * 100).toFixed(1)}%</span>
               </li>
             ),

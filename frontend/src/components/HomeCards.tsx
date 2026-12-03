@@ -16,6 +16,7 @@ import { setState, useStore, type Biller } from '../lib/store'
 import { short, stellar, type MonthKind } from '../lib/stellar'
 import { useNgnRate } from '../lib/worth'
 import { DISMISSED, PAID_ONCE, canPrompt, installed, isIos, onInstallChange, promptInstall } from '../lib/install'
+import { Avatar } from './Pro'
 
 const naira = (n: number) => `₦${Math.round(n).toLocaleString()}`
 
@@ -42,7 +43,7 @@ export function AsksForYou() {
           const ngn = r.asset === 'USDC' && rate ? ` (${naira(Number(r.amount) * rate)})` : ''
           return (
             <motion.li key={r.id} layout initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="flex flex-wrap items-center gap-3 px-5 py-3.5">
-              <span className="grid size-10 shrink-0 place-items-center rounded-full bg-acid font-display font-bold text-on-acid">{who.replace('@', '')[0]?.toUpperCase()}</span>
+              <Avatar seed={r.from} name={who} />
               <span className="min-w-0 flex-1">
                 <span className="block text-sm">
                   <span className="font-semibold">{who}</span> asked for{' '}
@@ -216,10 +217,10 @@ export function MonthCard() {
               {!s.outUsd && <li className="text-dim">Nothing sent this month.</li>}
             </ul>
             <div className="mt-4 flex gap-4 text-sm">
-              <Link to="/app?history=in" className="font-medium underline decoration-acid decoration-2 underline-offset-4">
+              <Link to="/app/history?filter=in" className="font-medium hover:underline">
                 Money in
               </Link>
-              <Link to="/app?history=out" className="font-medium underline decoration-acid decoration-2 underline-offset-4">
+              <Link to="/app/history?filter=out" className="font-medium hover:underline">
                 Money out
               </Link>
             </div>

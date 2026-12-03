@@ -151,7 +151,7 @@ function CashOutFlow() {
       </Panel>
       <Panel label="Recent cash-outs">
         <div className="space-y-2 p-5 text-sm">
-          {orders.length === 0 && <p className="text-dim">None yet.</p>}
+          {orders.length === 0 && <p className="text-dim">No cash-outs yet. Each one shows here until the money reaches the bank.</p>}
           {orders.slice(0, 8).map((o) => (
             <div key={o.id} className="rounded-xl border border-line px-4 py-3">
               <p className="font-medium">

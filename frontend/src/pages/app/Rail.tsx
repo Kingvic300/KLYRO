@@ -6,6 +6,7 @@ import { HomeIcon, ReceiveIcon, SendIcon } from '../../components/NavIcons'
 import { Logo, Mark } from '../../components/Logo'
 import { BalanceEye, Money } from '../../components/Privacy'
 import { useSetupSteps } from '../../components/SetupChecklist'
+import { Avatar } from '../../components/Pro'
 import { useStellarState } from '../../components/StellarGate'
 import { daysLeft, useMyUsername } from '../../components/Username'
 import { AnimatedNumber, ThemeToggle, cx } from '../../components/ui'
@@ -17,7 +18,7 @@ export type RailItem = { to: string; label: string; icon: LucideIcon; end?: bool
 
 /** Desktop sidebar. Pay is the one strong button; the rest are quiet rows. */
 const main: RailItem[] = [
-  { to: '/app', end: true, label: 'Home', icon: HomeIcon, match: ['/app/portfolio', '/app/networks'] },
+  { to: '/app', end: true, label: 'Home', icon: HomeIcon, match: ['/app/portfolio', '/app/networks', '/app/history'] },
   { to: '/app/receive', label: 'Receive', icon: ReceiveIcon },
   { to: '/app/buy', label: 'Naira', icon: Banknote, match: ['/app/cash-out', '/app/bills', '/app/stellar-bills'] },
   { to: '/app/swap', label: 'Swap', icon: ArrowLeftRight },
@@ -155,18 +156,18 @@ function AccountCard({ collapsed }: { collapsed: boolean }) {
   const { state } = useStellarState()
   const worth = useWorth(state?.balances)
   const [me] = useMyUsername()
-  const initial = account.passkey.label[0]?.toUpperCase()
+  const address = useStore((s) => s.stellar?.address)
   if (collapsed)
     return (
-      <Link to="/app/settings" title={account.passkey.label} className="mx-auto grid size-12 place-items-center rounded-full bg-raise font-display text-lg font-bold">
-        {initial}
+      <Link to="/app/settings" title={account.passkey.label} className="mx-auto block w-fit">
+        <Avatar seed={address ?? account.passkey.label} name={account.passkey.label} size={48} />
       </Link>
     )
   const bal = worth.ngn === null ? (worth.usd === null ? '—' : `$${fmtUsd(worth.usd)}`) : <AnimatedNumber value={worth.ngn} format={fmtNgn} />
   return (
     <div className="rounded-[20px] bg-raise p-3.5">
       <Link to="/app/settings" className="flex items-center gap-2.5">
-        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-fg font-display font-bold text-ink">{initial}</span>
+        <Avatar seed={address ?? account.passkey.label} name={account.passkey.label} size={36} />
         <span className="min-w-0 flex-1 leading-tight">
           <span className="block truncate text-sm font-semibold">{account.passkey.label}</span>
           <span className="block truncate text-xs text-dim">{me?.name ? `@${me.name}` : 'Get a @username'}</span>

@@ -134,7 +134,7 @@ function MyLinks({ address, links }: { address: string; links: ClaimLink[] }) {
                 </span>
                 {waiting && (
                   <>
-                    <button onClick={() => setOpen(open === l.key ? null : l.key)} className="rounded-full border border-line px-3 py-1.5 text-xs font-medium hover:border-acid">
+                    <button onClick={() => setOpen(open === l.key ? null : l.key)} className="rounded-full border border-line px-3 py-1.5 text-xs font-medium hover:border-line-strong">
                       Share
                     </button>
                     <button

@@ -13,7 +13,10 @@ import { PAID_ONCE } from '../lib/install'
 import { openTapToPay, tapToPay, type TapToPay } from '../lib/tapToPay'
 import { QrCode } from './QrCode'
 import { approvals, myAddress, myPasskey, sessionState, short, signPrepared, signWithSession, stellar, StellarError, type FeeMode, type Prepared, type Risk, type Sent, type StellarAction } from '../lib/stellar'
-import { Button, cx, Skeleton, SkeletonLines } from './ui'
+import { AnimatedNumber, Button, cx, Skeleton, SkeletonLines } from './ui'
+import { Avatar, haptic } from './Pro'
+import { nameFor } from '../lib/payees'
+import { useWorth } from '../lib/worth'
 import { toast } from './Toast'
 
 interface Job {
@@ -278,6 +281,12 @@ function Sheet({ job: j }: { job: Job }) {
   const order = { block: 0, warn: 1, info: 2 }
   const risks = [...(p?.preview.risks ?? [])].sort((a, b) => order[a.level] - order[b.level])
 
+  // A payment that went through gets the full-screen confirmation.
+  const a = j.action
+  if (phase === 'done' && sent && a.type === 'transfer') return <Success sent={sent} to={a.to} amount={a.amount} asset={String(a.asset)} onDone={() => close(sent)} />
+  // Swipe the sheet down to cancel (not while signing).
+  const draggable = phase === 'review' || phase === 'error' || phase === 'loading'
+
   return (
     <motion.div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/50 p-0 backdrop-blur-sm sm:items-center sm:p-6" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
       <motion.div
@@ -289,7 +298,12 @@ function Sheet({ job: j }: { job: Job }) {
         animate={{ y: 0, opacity: 1 }}
         exit={{ y: 40, opacity: 0 }}
         transition={{ type: 'spring', stiffness: 260, damping: 26 }}
+        drag={draggable && matchMedia('(max-width: 639px)').matches ? 'y' : false}
+        dragConstraints={{ top: 0, bottom: 0 }}
+        dragElastic={{ top: 0, bottom: 0.6 }}
+        onDragEnd={(_, i) => i.offset.y > 120 && close(null)}
       >
+        <div aria-hidden className="mx-auto mt-2 h-1.5 w-10 rounded-full bg-line-strong sm:hidden" />
         <header className="flex items-center justify-between border-b border-line px-5 py-3">
           <span className="font-display text-[15px] font-semibold">{phase === 'done' ? 'Done' : 'Review'}</span>
           <button onClick={() => close(sent)} disabled={phase === 'signing'} className="grid size-8 place-items-center rounded-full text-dim hover:bg-raise hover:text-fg" aria-label="Close">
@@ -429,7 +443,7 @@ function Sheet({ job: j }: { job: Job }) {
                 <p className="flex items-start gap-2 rounded-2xl border border-line px-4 py-3 text-sm text-dim">
                   <KeyRound className="mt-0.5 size-4 shrink-0" />
                   <span>
-                    <Link to="/app/security#wallet-pin" onClick={() => close(null)} className="font-medium text-fg underline decoration-acid decoration-2 underline-offset-4">
+                    <Link to="/app/security#wallet-pin" onClick={() => close(null)} className="font-medium text-fg underline decoration-line-strong decoration-1 underline-offset-4 hover:decoration-fg">
                       Set a wallet PIN
                     </Link>{' '}
                     to pay small amounts from this computer without your phone.
@@ -465,7 +479,7 @@ function Sheet({ job: j }: { job: Job }) {
             <div className="relative flex flex-1 items-center gap-3 overflow-hidden rounded-full bg-raise py-1.5 pr-1.5 pl-4">
               <motion.span className="absolute inset-y-0 left-0 bg-acid/25" initial={{ width: '0%' }} animate={{ width: '100%' }} transition={{ duration: UNDO_SECS, ease: 'linear' }} />
               <span className="relative flex-1 text-sm font-medium tabular-nums">Sending in {left}s…</span>
-              <Button variant="primary" className="relative" onClick={() => undo.current?.()} autoFocus>
+              <Button variant="primary" className="relative" onClick={() => (haptic('warn'), undo.current?.())} autoFocus>
                 Undo
               </Button>
             </div>
@@ -518,6 +532,54 @@ function Sheet({ job: j }: { job: Job }) {
           )}
         </footer>
       </motion.div>
+    </motion.div>
+  )
+}
+
+/** After a payment: a check that draws itself, the amount counting up, who it went to. */
+function Success({ sent, to, amount, asset, onDone }: { sent: Sent; to: string; amount: string; asset: string; onDone: () => void }) {
+  const w = useWorth({ [asset]: amount })
+  const name = nameFor(to) ?? short(to)
+  useEffect(() => haptic('success'), [])
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => (e.key === 'Escape' || e.key === 'Enter') && onDone()
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  }, [onDone])
+  return (
+    <motion.div role="dialog" aria-modal="true" aria-label="Payment sent" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="theme-dark fixed inset-0 z-[70] flex flex-col items-center justify-center bg-panel px-6 text-center text-fg">
+      <div aria-hidden className="pointer-events-none absolute top-1/4 left-1/2 size-96 -translate-x-1/2 rounded-full bg-mint/15 blur-3xl" />
+      <motion.svg viewBox="0 0 96 96" className="relative size-24" initial={{ scale: 0.6 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 260, damping: 16 }}>
+        <motion.circle cx="48" cy="48" r="44" fill="none" stroke="var(--color-mint, #34d399)" strokeWidth="5" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.5, ease: 'easeOut' }} />
+        <motion.path d="M30 50l12 12 25-27" fill="none" stroke="var(--color-mint, #34d399)" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ delay: 0.4, duration: 0.35, ease: 'easeOut' }} />
+      </motion.svg>
+      <motion.p initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.5 }} className="mt-6 text-sm text-dim">
+        Sent
+      </motion.p>
+      <motion.p initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.55 }} className="font-display text-5xl font-semibold tracking-tight tabular-nums">
+        {w.ngn !== null ? <AnimatedNumber value={w.ngn} format={(n) => `₦${n.toLocaleString('en-NG', { maximumFractionDigits: 0 })}`} /> : `${+amount} ${asset}`}
+      </motion.p>
+      {w.ngn !== null && (
+        <p className="mt-1 text-sm text-dim tabular-nums">
+          {+amount} {asset}
+        </p>
+      )}
+      <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.7 }} className="mt-8 flex items-center gap-3 rounded-full bg-raise py-2 pr-5 pl-2">
+        <Avatar seed={to} name={name} size={36} />
+        <span className="text-left text-sm">
+          <span className="block text-xs text-dim">To</span>
+          <span className="block font-medium">{name}</span>
+        </span>
+      </motion.div>
+      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.85 }} className="mt-10 flex w-full max-w-xs flex-col gap-2">
+        <Button variant="primary" className="h-12 text-base" onClick={onDone} autoFocus>
+          Done
+        </Button>
+        <Link to={`/receipt/${sent.hash}`} onClick={onDone} className="flex h-12 items-center justify-center gap-2 rounded-full bg-raise text-sm font-medium hover:bg-line">
+          <ReceiptText className="size-4" /> Share receipt
+        </Link>
+      </motion.div>
+      <p className="absolute bottom-6 text-xs text-faint">Confirmed in ledger {sent.ledger.toLocaleString()} · fee paid by Klyro</p>
     </motion.div>
   )
 }

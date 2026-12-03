@@ -13,6 +13,7 @@ import { inPots } from '../../lib/pots'
 import { findContact, pasteTarget, rememberPayee, useRecentPayees } from '../../lib/payees'
 import { fmtNgn, useWorth } from '../../lib/worth'
 import { ensureSignedIn, isStellarAddress, looksLikePhone, looksLikeUsername, merchants, myAddress, parsePayment, phones, prettyPhone, short, stellar, usernames, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent } from '../../lib/stellar'
+import { Avatar } from '../../components/Pro'
 
 /** Send was the same flow as Pay under another name: old links land on Pay with their details. */
 export function Send() {
@@ -92,7 +93,7 @@ function PaySide({ onPick }: { onPick: (address: string) => void }) {
         <div className="p-5">
           {contacts.length === 0 ? (
             <p className="text-sm text-dim">
-              People you pay often show up here. <Link to="/app/contacts" className="font-medium text-fg underline decoration-acid decoration-2 underline-offset-4">Add a contact</Link>
+              People you pay often show up here. <Link to="/app/contacts" className="font-medium text-fg underline decoration-line-strong decoration-1 underline-offset-4 hover:decoration-fg">Add a contact</Link>
             </p>
           ) : (
             <ul className="-mx-2 space-y-1">
@@ -323,7 +324,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   <div className="-mx-1 flex gap-1 overflow-x-auto pb-1 [scrollbar-width:none]">
                     {recent.map((p) => (
                       <button key={p.address} onClick={() => read(p.address)} className="flex w-[4.5rem] shrink-0 flex-col items-center gap-1.5 rounded-2xl px-1 py-2 hover:bg-raise" title={p.address}>
-                        <span className="grid size-11 place-items-center rounded-full bg-acid font-display font-bold text-on-acid">{p.name[0]?.toUpperCase()}</span>
+                        <Avatar seed={p.address} name={p.name} size={44} />
                         <span className="w-full truncate text-center text-xs">{p.name}</span>
                       </button>
                     ))}
@@ -359,7 +360,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                       const t = await readClipboard(true)
                       if (t) (setRaw(t), read(t))
                     }}
-                    className="flex items-center gap-1.5 text-sm font-medium text-fg underline decoration-acid decoration-2 underline-offset-4"
+                    className="flex items-center gap-1.5 text-sm font-medium text-fg underline decoration-line-strong decoration-1 underline-offset-4 hover:decoration-fg"
                   >
                     <ClipboardPaste className="size-4" /> Paste what I copied
                   </button>
@@ -376,7 +377,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                       /* closed without picking */
                     }
                   }}
-                  className="flex items-center gap-1.5 text-sm font-medium text-fg underline decoration-acid decoration-2 underline-offset-4"
+                  className="flex items-center gap-1.5 text-sm font-medium text-fg underline decoration-line-strong decoration-1 underline-offset-4 hover:decoration-fg"
                 >
                   <BookUser className="size-4" /> Pick from my phone's contacts
                 </button>
@@ -391,7 +392,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   <p className="micro mb-2">Saved</p>
                   <div className="flex flex-wrap gap-2">
                     {savedOnly.map((c) => (
-                      <button key={c.id} onClick={() => read(c.address)} className="rounded-full border border-line px-3 py-1.5 text-sm hover:border-acid">
+                      <button key={c.id} onClick={() => read(c.address)} className="rounded-full border border-line px-3 py-1.5 text-sm hover:border-line-strong">
                         {c.name}
                       </button>
                     ))}

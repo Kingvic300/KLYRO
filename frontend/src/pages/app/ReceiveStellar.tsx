@@ -55,7 +55,7 @@ function ReceiveCard() {
             <p className="mt-2 text-dim">Use this M address: it carries the memo inside it.</p>
             <CopyText value={info.muxed} display={`${info.muxed.slice(0, 12)}…${info.muxed.slice(-12)}`} className="font-mono text-xs" />
           </details>
-          <Link to="/app/requests" className="inline-block text-sm font-medium text-fg underline decoration-acid decoration-2 underline-offset-4">
+          <Link to="/app/requests" className="inline-block text-sm font-medium text-fg underline decoration-line-strong decoration-1 underline-offset-4 hover:decoration-fg">
             Request a set amount instead
           </Link>
         </div>

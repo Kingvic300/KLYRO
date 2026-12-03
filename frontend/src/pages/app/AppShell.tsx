@@ -47,11 +47,12 @@ import { useIncomingAlerts } from '../../lib/incomingAlerts'
 import { PENDING_CLAIM } from '../Claim'
 import Onboard from './Onboard'
 import { Rail } from './Rail'
+import { Avatar, haptic } from '../../components/Pro'
 
 type Item = { to: string; label: string; icon: LucideIcon; end?: boolean; match?: string[]; soon?: boolean }
 /** The four things people do most. Everything else sits under More. */
 const primary: Item[] = [
-  { to: '/app', end: true, label: 'Home', icon: HomeIcon, match: ['/app/portfolio', '/app/networks'] },
+  { to: '/app', end: true, label: 'Home', icon: HomeIcon, match: ['/app/portfolio', '/app/networks', '/app/history'] },
   { to: '/app/pay', label: 'Pay', icon: SendIcon, match: ['/app/requests', '/app/split', '/app/recurring', '/app/send'] },
   { to: '/app/receive', label: 'Receive', icon: ReceiveIcon },
   { to: '/app/buy', label: 'Naira', icon: Banknote, match: ['/app/cash-out', '/app/bills', '/app/stellar-bills'] },
@@ -89,8 +90,8 @@ const commands: Command[] = [
   { id: '/app/split', label: 'Split a bill', group: 'Pages', icon: Users, to: '/app/split', keywords: 'share divide dinner group friends request' },
   { id: 'pay-link', label: 'Send money in a link', group: 'Pages', icon: Gift, to: '/app/pay?mode=link', keywords: 'claim gift link whatsapp share first person' },
   { id: 'username', label: 'Your @username', group: 'Pages', icon: AtSign, to: '/app/settings', keywords: 'name handle username pay me' },
-  { id: 'history', label: 'Transaction history', group: 'Pages', icon: History, to: '/app?history=all', keywords: 'activity transactions payments money in out received sent pay again' },
-  { id: '/app/portfolio', label: 'Portfolio', group: 'Pages', icon: PieChart, to: '/app/portfolio', keywords: 'balances holdings' },
+  { id: 'history', label: 'Transaction history', group: 'Pages', icon: History, to: '/app/history', keywords: 'activity transactions payments money in out received sent pay again' },
+  { id: '/app/portfolio', label: 'Tokens', group: 'Pages', icon: PieChart, to: '/app/portfolio', keywords: 'portfolio balances holdings profit allocation charts' },
   { id: '/app/networks', label: 'Networks', group: 'Pages', icon: PieChart, to: '/app/networks', keywords: 'chains ethereum solana sui starknet base health' },
 ]
 
@@ -103,7 +104,7 @@ const sections: { label: string; to: string }[][] = [
     { label: 'Recurring', to: '/app/recurring' },
   ],
   [
-    { label: 'Portfolio', to: '/app' },
+    { label: 'Tokens', to: '/app/portfolio' },
     { label: 'Networks', to: '/app/networks' },
   ],
   [
@@ -256,7 +257,7 @@ function AccountMenu() {
               className="theme-dark absolute top-12 right-0 z-50 w-[300px] rounded-[22px] border border-line bg-panel p-4 text-fg shadow-[0_24px_60px_-20px_rgb(0_0_0/0.5)]"
             >
               <div className="flex items-center gap-3">
-                <span className="grid size-10 place-items-center rounded-full bg-acid font-display font-bold text-on-acid">{account.passkey.label[0]?.toUpperCase()}</span>
+                <Avatar seed={stellarAddress ?? account.passkey.label} name={account.passkey.label} />
                 <span className="min-w-0">
                   <span className="block truncate font-medium">{account.passkey.label}</span>
                   {!stellarAddress ? (
@@ -414,19 +415,28 @@ export default function AppShell() {
         </main>
       </div>
 
-      {/* Mobile tab bar */}
-      <nav className="fixed inset-x-3 bottom-3 z-30 grid grid-cols-5 rounded-2xl border border-line bg-panel/90 p-1.5 shadow-[var(--k-shadow)] backdrop-blur-xl lg:hidden" style={{ marginBottom: 'env(safe-area-inset-bottom)' }}>
-        {primary.map((n) => {
+      {/* Mobile tab bar: Pay raised in the middle. */}
+      <nav className="fixed inset-x-3 bottom-3 z-30 grid grid-cols-5 items-end rounded-2xl border border-line bg-panel/90 p-1.5 shadow-[var(--k-shadow)] backdrop-blur-xl lg:hidden" style={{ marginBottom: 'env(safe-area-inset-bottom)' }}>
+        {[primary[0], primary[2], primary[1], primary[3]].map((n, i) => {
           const active = isActive(n)
+          if (i === 2)
+            return (
+              <NavLink key={n.to} to={n.to} onClick={() => haptic()} className="flex flex-col items-center gap-0.5 text-[10px] font-semibold" aria-label="Pay">
+                <span className={cx('-mt-7 grid size-14 place-items-center rounded-full border-4 border-[var(--k-ink)] bg-acid text-on-acid shadow-[0_10px_24px_-8px] shadow-acid/70 transition-transform active:scale-95', active && 'ring-2 ring-fg')}>
+                  <n.icon className="size-6" strokeWidth={2.1} />
+                </span>
+                <span className={active ? 'text-fg' : 'text-dim'}>Pay</span>
+              </NavLink>
+            )
           return (
-            <NavLink key={n.to} to={n.to} end={n.end} className={cx('relative flex h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-medium', active ? 'text-on-acid' : 'text-dim')}>
-              {active && <motion.span layoutId="tab-active" className="absolute inset-0 rounded-xl bg-acid" transition={{ type: 'spring', stiffness: 460, damping: 36 }} />}
-              <n.icon className="relative size-5" strokeWidth={1.7} />
+            <NavLink key={n.to} to={n.to} end={n.end} className={cx('relative flex h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-medium', active ? 'text-fg' : 'text-dim')}>
+              {active && <motion.span layoutId="tab-active" className="absolute inset-0 rounded-xl bg-raise" transition={{ type: 'spring', stiffness: 460, damping: 36 }} />}
+              <n.icon className={cx('relative size-5', active && 'text-acid-ink')} strokeWidth={active ? 2.1 : 1.7} />
               <span className="relative">{n.label}</span>
             </NavLink>
           )
         })}
-        <button onClick={() => setMore(true)} className={cx('relative flex h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-medium', secondary.some(isActive) ? 'bg-fg text-ink' : 'text-dim')}>
+        <button onClick={() => setMore(true)} className={cx('relative flex h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-medium', secondary.some(isActive) ? 'bg-raise text-fg' : 'text-dim')}>
           <MoreHorizontal className="size-5" strokeWidth={1.7} />
           More
         </button>

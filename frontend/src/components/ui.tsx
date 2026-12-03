@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, useSyncExternalStore, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
-import { animate, motion, useMotionValue, useTransform, type Variants } from 'motion/react'
-import { Check, Copy } from 'lucide-react'
+import { AnimatePresence, animate, motion, useMotionValue, useTransform, type Variants } from 'motion/react'
+import { Check, Copy, Info } from 'lucide-react'
 import { EyeGlyph } from './EyeGlyph'
 import { toast } from './Toast'
 
@@ -80,7 +80,7 @@ export function Button({
       className={cx(
         'inline-flex h-10 items-center justify-center gap-2 rounded-full px-5 text-sm font-medium transition-[background-color,border-color,color,transform] duration-200 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100',
         variant === 'primary' && 'bg-acid text-on-acid hover:bg-acid-hi',
-        variant === 'ghost' && 'border border-line-strong bg-panel text-fg hover:border-acid hover:text-acid-ink',
+        variant === 'ghost' && 'border border-line-strong bg-panel text-fg hover:border-line-strong hover:text-acid-ink',
         variant === 'danger' && 'border border-bad/40 text-bad hover:bg-bad hover:text-white',
         variant === 'quiet' && 'text-dim hover:text-fg',
         className,
@@ -151,24 +151,49 @@ export function Dot({ tone = 'acid' }: { tone?: 'acid' | 'warn' | 'bad' | 'dim' 
   )
 }
 
+/** A page's title. The explanation sits behind a small (i), so content starts near the top. */
 export function PageHead({ title, children, actions, actionsClass }: { code?: string; title: string; children?: ReactNode; actions?: ReactNode; actionsClass?: string }) {
+  const key = `klyro.about.${title}`
+  const [open, setOpen] = useState(() => !!children && localStorage.getItem(key) === '1')
+  const toggle = () => {
+    localStorage.setItem(key, open ? '0' : '1')
+    setOpen(!open)
+  }
   return (
-    <motion.div variants={rise} className="mb-6 flex flex-col gap-4 sm:mb-8 sm:flex-row sm:items-end sm:justify-between">
+    <motion.div variants={rise} className="mb-5 flex flex-col gap-3 sm:mb-6 sm:flex-row sm:items-start sm:justify-between">
       <div className="max-w-2xl">
-        <h1 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">{title}</h1>
-        {children && <p className="mt-2 text-[15px] leading-relaxed text-dim">{children}</p>}
+        <div className="flex items-center gap-2">
+          <h1 className="font-display text-2xl font-semibold tracking-tight sm:text-[28px]">{title}</h1>
+          {children && (
+            <button onClick={toggle} aria-expanded={open} aria-label={open ? `Hide what ${title} is` : `What is ${title}?`} className={cx('grid size-7 place-items-center rounded-full transition-colors', open ? 'bg-raise text-fg' : 'text-faint hover:bg-raise hover:text-fg')}>
+              <Info className="size-4" />
+            </button>
+          )}
+        </div>
+        <AnimatePresence initial={false}>
+          {children && open && (
+            <motion.p initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden text-sm leading-relaxed text-dim">
+              <span className="block pt-1.5">{children}</span>
+            </motion.p>
+          )}
+        </AnimatePresence>
       </div>
       {actions && <div className={cx('flex shrink-0 flex-wrap gap-2', actionsClass)}>{actions}</div>}
     </motion.div>
   )
 }
 
-export function Empty({ icon, title, children }: { icon: ReactNode; title: string; children?: ReactNode }) {
+/** Nothing to show: a small drawing, what it means, and the one thing to do next. */
+export function Empty({ icon, title, children, action }: { icon: ReactNode; title: string; children?: ReactNode; action?: ReactNode }) {
   return (
-    <div className="flex flex-col items-center px-6 py-12 text-center">
-      <div className="mb-4 grid size-12 place-items-center rounded-2xl bg-raise text-dim">{icon}</div>
+    <div className="flex flex-col items-center px-6 py-10 text-center">
+      <div className="relative mb-4 grid size-16 place-items-center">
+        <span aria-hidden className="absolute inset-0 rotate-6 rounded-[20px] bg-acid/20" />
+        <span className="relative grid size-14 place-items-center rounded-[18px] border border-line bg-panel text-dim shadow-[var(--k-shadow)]">{icon}</span>
+      </div>
       <p className="font-medium">{title}</p>
       {children && <p className="mt-1 max-w-sm text-sm text-dim">{children}</p>}
+      {action && <div className="mt-4">{action}</div>}
     </div>
   )
 }

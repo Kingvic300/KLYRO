@@ -292,7 +292,7 @@ function HoldToApprove() {
           </AnimatePresence>
         </div>
         {done && (
-          <button onClick={() => (setDone(false), setProgress(0))} className='mt-2 text-sm font-medium underline decoration-acid decoration-2 underline-offset-4'>
+          <button onClick={() => (setDone(false), setProgress(0))} className='mt-2 text-sm font-medium underline decoration-line-strong decoration-1 underline-offset-4 hover:decoration-fg'>
             Try again
           </button>
         )}
@@ -574,7 +574,7 @@ export default function Landing() {
             <p className='mt-5 max-w-md text-lg leading-relaxed text-dim'>
               Give your users passkey sign-in, sponsored fees and readable approvals without building wallet infrastructure yourself.
             </p>
-            <Link to='/developers' className='mt-8 inline-flex items-center gap-2 text-lg font-semibold underline decoration-acid decoration-[3px] underline-offset-[6px] hover:decoration-acid-ink'>
+            <Link to='/developers' className='mt-8 inline-flex items-center gap-2 text-lg font-semibold underline decoration-line-strong decoration-[3px] underline-offset-[6px] hover:decoration-line-strong-ink'>
               Read the SDK guide <ArrowRight className='size-5' />
             </Link>
           </motion.div>

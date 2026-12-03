@@ -85,7 +85,7 @@ function BuyFlow() {
           {!orders ? (
             <Skeleton className="h-14 w-full" />
           ) : orders.length === 0 ? (
-            <p className="text-dim">None yet.</p>
+            <p className="text-dim">No purchases yet. Your first one shows up here with its status.</p>
           ) : (
             orders.slice(0, 8).map((o) => (
               <div key={o.id} className="rounded-xl border border-line px-4 py-3">

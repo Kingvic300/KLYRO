@@ -8,6 +8,7 @@ import { isBase58Address, short } from '../../lib/bytes'
 import { setState, useStore } from '../../lib/store'
 import { client, contacts as serverContacts, type ServerContact } from '../../lib/backend'
 import { CHAINS, detectChains, isStellarAddress, type ChainId } from '../../lib/stellar'
+import { Avatar } from '../../components/Pro'
 
 /** Chains an address is valid on (checksums where the chain has them). */
 function chainsFor(a: string): ChainId[] {
@@ -85,7 +86,7 @@ export default function Contacts() {
           </div>
           {list.length === 0 ? (
             <Empty icon={<BookUser className="size-5" />} title={contacts.length ? 'No matches' : 'No contacts yet'}>
-              {!contacts.length && 'Save an address to send to it in one tap.'}
+              {!contacts.length && 'Save people you pay often. They show up first in Pay, with their face.'}
             </Empty>
           ) : (
             <ul className="divide-y divide-line">
@@ -93,7 +94,7 @@ export default function Contacts() {
                 {list.map((c) => (
                   <motion.li key={c.id} layout initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
                     <div className="flex items-center gap-3 px-5 py-3">
-                      <span className="grid size-10 shrink-0 place-items-center rounded-full bg-acid font-display font-bold text-on-acid">{c.name[0]?.toUpperCase()}</span>
+                      <Avatar seed={c.address} name={c.name} />
                       <span className="min-w-0 flex-1">
                         <span className="flex items-center gap-2">
                           <span className="truncate font-medium">{c.name}</span>

@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
-import { AnimatePresence, motion } from 'motion/react'
-import { ArrowDownLeft, ArrowUpRight, Download, History, ReceiptText, Repeat, X } from 'lucide-react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { motion } from 'motion/react'
+import { ArrowDownLeft, ArrowLeft, ArrowUpRight, Banknote, Download, History, Receipt, ReceiptText, Repeat } from 'lucide-react'
 import { SignInPrompt, usePrivate } from '../../components/StellarGate'
-import { Empty, SkeletonLines, cx } from '../../components/ui'
+import { Button, SkeletonLines, cx } from '../../components/ui'
+import { Amount, Avatar, EmptyArt } from '../../components/Pro'
+import { useWorth } from '../../lib/worth'
 import { nameFor, payLink } from '../../lib/payees'
 import { short, stellar, type StellarAction, type TimelineItem } from '../../lib/stellar'
 import { useStore } from '../../lib/store'
+import { StellarGate } from '../../components/StellarGate'
 
 /** A payment you sent, read back as the transfer that was signed. */
 function paidTransfer(e: TimelineItem) {
@@ -17,10 +20,13 @@ function paidTransfer(e: TimelineItem) {
 /** Timeline kinds that move money out of the wallet. */
 const OUT_KINDS = new Set(['transfer', 'bill', 'cashout', 'bridge'])
 
-interface Row {
+export interface Row {
   id: string
   dir: 'in' | 'out'
   title: string
+  /** Who or what, for the avatar and the row's main line. */
+  name: string
+  kind: string
   at: number
   status: string
   tx: string | null
@@ -29,6 +35,8 @@ interface Row {
   amount?: string
   asset?: string
   party?: string
+  /** Naira, when the event says it (bills, cash-outs). */
+  ngn?: number
 }
 
 const csvCell = (v: string | number | undefined | null) => {
@@ -54,73 +62,26 @@ function downloadCsv(rows: Row[], filter: Filter) {
 
 type Filter = 'all' | 'in' | 'out'
 
-/** "History" beside the balance on Home. Opens a drawer with money in and out. /app?history=1 opens it directly. */
-export function HistoryButton({ className }: { className?: string }) {
-  const [params, setParams] = useSearchParams()
-  const open = params.get('history') !== null
-  const set = (on: boolean) =>
-    setParams(
-      (p) => {
-        if (on) p.set('history', params.get('history') || 'all')
-        else p.delete('history')
-        return p
-      },
-      { replace: !on },
-    )
+/** "History" beside the balance on Home: opens the history page. */
+export function HistoryButton({ className, filter }: { className?: string; filter?: Filter }) {
   return (
-    <>
-      <button onClick={() => set(true)} className={cx('flex h-9 items-center gap-1.5 rounded-full border border-line px-3.5 text-sm font-medium hover:border-acid', className)}>
-        <History className="size-4" /> History
-      </button>
-      <AnimatePresence>{open && <HistoryDrawer initial={(params.get('history') as Filter) || 'all'} onClose={() => set(false)} />}</AnimatePresence>
-    </>
+    <Link to={`/app/history${filter && filter !== 'all' ? `?filter=${filter}` : ''}`} className={cx('flex h-9 items-center gap-1.5 rounded-full border border-line px-3.5 text-sm font-medium transition-colors hover:border-line-strong hover:bg-raise', className)}>
+      <History className="size-4" /> History
+    </Link>
   )
 }
 
-function HistoryDrawer({ initial, onClose }: { initial: Filter; onClose: () => void }) {
-  const [filter, setFilter] = useState<Filter>(['all', 'in', 'out'].includes(initial) ? initial : 'all')
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
-    window.addEventListener('keydown', k)
-    return () => window.removeEventListener('keydown', k)
-  }, [onClose])
-  return (
-    <>
-      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} className="fixed inset-0 z-40 bg-ink/60 backdrop-blur-sm" />
-      <motion.aside
-        role="dialog"
-        aria-modal
-        aria-label="Transaction history"
-        initial={{ x: '100%' }}
-        animate={{ x: 0 }}
-        exit={{ x: '100%' }}
-        transition={{ type: 'spring', stiffness: 320, damping: 34 }}
-        className="card fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col rounded-none sm:inset-y-3 sm:right-3 sm:rounded-[24px]"
-      >
-        <div className="flex items-center justify-between p-5 pb-3">
-          <h2 className="font-display text-xl font-semibold">Transaction history</h2>
-          <button onClick={onClose} className="grid size-9 place-items-center rounded-full bg-raise" aria-label="Close">
-            <X className="size-4" />
-          </button>
-        </div>
-        <div className="mx-5 flex gap-1 rounded-full bg-raise p-1">
-          {(['all', 'in', 'out'] as const).map((f) => (
-            <button key={f} onClick={() => setFilter(f)} className={cx('flex flex-1 items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-sm', filter === f ? 'bg-panel text-fg shadow-sm' : 'text-dim')}>
-              {f === 'in' && <ArrowDownLeft className="size-3.5 text-mint" />}
-              {f === 'out' && <ArrowUpRight className="size-3.5" />}
-              {f === 'all' ? 'All' : f === 'in' ? 'Money in' : 'Money out'}
-            </button>
-          ))}
-        </div>
-        <div className="min-h-0 flex-1 overflow-y-auto p-5 pt-3">
-          <HistoryList filter={filter} />
-        </div>
-      </motion.aside>
-    </>
-  )
+/** Naira per unit of each token (null until prices load). */
+function useNgnPrices() {
+  const w = useWorth({ USDC: 1, XLM: 1 })
+  return (asset?: string) => {
+    const r = w.rows.find((x) => x.symbol === asset)
+    return r?.price && w.rate ? r.price * w.rate : null
+  }
 }
 
-function HistoryList({ filter }: { filter: Filter }) {
+/** Every payment in and out, newest first: the account's timeline plus transfers read from the chain. */
+export function useHistory() {
   const address = useStore((s) => s.stellar?.address)
   const contacts = useStore((s) => s.contacts)
   const tl = usePrivate((a) => stellar.timeline(a))
@@ -143,76 +104,154 @@ function HistoryList({ filter }: { filter: Filter }) {
       const t = paidTransfer(e)
       if (e.kind === 'deposit') {
         const m = /([\d.]+)\s+(USDC|XLM)/.exec(e.title)
-        out.push({ id: e.id, dir: 'in', title: e.title, at: Date.parse(e.at), status: e.status, tx: e.tx, amount: m?.[1], asset: m?.[2], party: (e.detail as { from?: string } | null)?.from })
+        const from = (e.detail as { from?: string } | null)?.from
+        out.push({ id: e.id, dir: 'in', kind: 'deposit', name: from ? who(from) : 'Deposit', title: e.title, at: Date.parse(e.at), status: e.status, tx: e.tx, amount: m?.[1], asset: m?.[2], party: from })
         if (e.tx) seen.add(e.tx)
       } else if (OUT_KINDS.has(e.kind)) {
-        out.push({ id: e.id, dir: 'out', title: t ? `${t.amount} ${t.asset} to ${who(t.to)}` : e.title, at: Date.parse(e.at), status: e.status, tx: e.tx, again: t && e.status === 'confirmed' ? payLink({ to: t.to, amount: t.amount, unit: t.asset as 'USDC' | 'XLM' }) : undefined, amount: t?.amount, asset: t?.asset, party: t?.to })
+        const naira = /₦\s?([\d,]+(?:\.\d+)?)/.exec(e.title)
+        const name = t ? who(t.to) : e.kind === 'bill' ? e.title.split(/ delivered| failed|:/)[0] : e.kind === 'cashout' ? 'Cash out to bank' : e.kind === 'bridge' ? 'Sent to another chain' : e.title
+        out.push({ id: e.id, dir: 'out', kind: e.kind, name, title: e.title, at: Date.parse(e.at), status: e.status, tx: e.tx, again: t && e.status === 'confirmed' ? payLink({ to: t.to, amount: t.amount, unit: t.asset as 'USDC' | 'XLM' }) : undefined, amount: t?.amount, asset: t?.asset, party: t?.to, ngn: !t && naira ? Number(naira[1].replace(/,/g, '')) : undefined })
         if (e.tx) seen.add(e.tx)
       }
     }
     for (const i of incoming ?? []) {
       if (seen.has(i.tx)) continue
       seen.add(i.tx)
-      out.push({ id: `in-${i.tx}-${i.from}`, dir: 'in', title: `${i.amount.replace(/\.?0+$/, '')} ${i.asset} from ${who(i.from)}`, at: Date.parse(i.at), status: 'confirmed', tx: i.tx, amount: i.amount.replace(/\.?0+$/, ''), asset: i.asset, party: i.from })
+      const amount = i.amount.replace(/\.?0+$/, '')
+      out.push({ id: `in-${i.tx}-${i.from}`, dir: 'in', kind: 'transfer', name: who(i.from), title: `${amount} ${i.asset} from ${who(i.from)}`, at: Date.parse(i.at), status: 'confirmed', tx: i.tx, amount, asset: i.asset, party: i.from })
     }
     return out.sort((a, b) => b.at - a.at)
   }, [tl.data, incoming, contacts])
+  return { rows, tl }
+}
 
-  if (tl.needsSignIn) return <SignInPrompt onSignIn={tl.signIn} what="your transaction history" />
-  if (tl.error && !tl.data) return <p className="text-sm text-bad">{tl.error}</p>
-  if (!tl.data) return <SkeletonLines lines={6} />
-  const list = rows.filter((r) => filter === 'all' || r.dir === filter)
-  if (list.length === 0)
-    return (
-      <Empty icon={<History className="size-5" />} title={filter === 'in' ? 'No money in yet' : filter === 'out' ? 'No money out yet' : 'Nothing yet'}>
-        Payments you send and receive show up here.
-      </Empty>
-    )
+const dayLabel = (t: number) => {
+  const d = new Date(t)
+  const today = new Date()
+  const y = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1)
+  if (d.toDateString() === today.toDateString()) return 'Today'
+  if (d.toDateString() === y.toDateString()) return 'Yesterday'
+  if (today.getTime() - t < 6 * 86_400_000) return d.toLocaleDateString(undefined, { weekday: 'long' })
+  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' })
+}
 
-  const dayOf = (t: number) => new Date(t).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+/** Payment rows grouped by day: a face, who, when, and the amount in naira. */
+export function HistoryRows({ rows, actions = true }: { rows: Row[]; actions?: boolean }) {
+  const price = useNgnPrices()
   return (
-    <>
-    <div className="flex items-center justify-between gap-2 pb-1">
-      <p className="text-xs text-dim">
-        {list.length} transaction{list.length === 1 ? '' : 's'}
-      </p>
-      <button onClick={() => downloadCsv(list, filter)} className="flex items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-xs font-medium hover:border-acid">
-        <Download className="size-3.5" /> Download CSV
-      </button>
-    </div>
     <ul>
-      {list.map((r, i) => {
-        const day = dayOf(r.at)
-        const head = i === 0 || dayOf(list[i - 1].at) !== day
+      {rows.map((r, i) => {
+        const day = dayLabel(r.at)
+        const head = i === 0 || dayLabel(rows[i - 1].at) !== day
+        const per = price(r.asset)
+        const ngn = r.ngn ?? (r.amount && per ? Number(r.amount) * per : null)
+        const sub = r.amount && r.asset ? `${r.dir === 'out' ? '−' : '+'}${r.amount} ${r.asset}` : undefined
+        const icon = r.kind === 'bill' ? <Receipt className="size-4" /> : r.kind === 'cashout' ? <Banknote className="size-4" /> : null
         return (
           <li key={r.id}>
-            {head && <p className="pt-3 pb-1 text-xs font-medium text-faint">{day}</p>}
-            <div className="flex items-center gap-3 py-2.5">
-              <span className={cx('grid size-9 shrink-0 place-items-center rounded-full', r.status === 'failed' ? 'bg-bad/15 text-bad' : r.dir === 'in' ? 'bg-mint/15 text-mint' : 'bg-raise text-dim')}>
-                {r.dir === 'in' ? <ArrowDownLeft className="size-4" /> : <ArrowUpRight className="size-4" />}
+            {head && <p className="px-1 pt-4 pb-1.5 text-xs font-medium text-faint first:pt-1">{day}</p>}
+            <div className="group flex items-center gap-3 rounded-2xl px-1 py-2 transition-colors">
+              <span className="relative">
+                {icon ? <span className="grid size-10 place-items-center rounded-full bg-raise text-dim">{icon}</span> : <Avatar seed={r.party ?? r.name} name={r.name} />}
+                <span className={cx('absolute -right-0.5 -bottom-0.5 grid size-4.5 place-items-center rounded-full border-2 border-[var(--k-panel)]', r.status === 'failed' ? 'bg-bad text-white' : r.dir === 'in' ? 'bg-mint text-white' : 'bg-fg text-ink')}>
+                  {r.dir === 'in' ? <ArrowDownLeft className="size-2.5" strokeWidth={3} /> : <ArrowUpRight className="size-2.5" strokeWidth={3} />}
+                </span>
               </span>
               <span className="min-w-0 flex-1">
-                <span className={cx('block truncate text-sm', r.status === 'failed' && 'text-bad')}>{r.title}</span>
-                <span className="block text-xs text-dim">
-                  {r.dir === 'in' ? 'In' : 'Out'} · {new Date(r.at).toLocaleTimeString(undefined, { timeStyle: 'short' })}
+                <span className={cx('block truncate text-sm font-medium', r.status === 'failed' && 'text-bad')}>{r.name}</span>
+                <span className="block truncate text-xs text-dim">
+                  {new Date(r.at).toLocaleTimeString(undefined, { timeStyle: 'short' })} · {r.dir === 'in' ? 'Received' : r.kind === 'bill' ? 'Bill' : r.kind === 'cashout' ? 'Cash out' : 'Sent'}
                   {r.status === 'failed' ? ' · failed' : r.status === 'pending' ? ' · pending' : ''}
-                  {r.tx && r.dir === 'out' && r.status === 'confirmed' && (
-                    <Link to={`/receipt/${r.tx}`} className="ml-2 inline-flex items-center gap-0.5 text-acid-ink">
-                      <ReceiptText className="size-3" /> receipt
+                  {actions && r.tx && r.dir === 'out' && r.status === 'confirmed' && (
+                    <Link to={`/receipt/${r.tx}`} className="ml-1.5 inline-flex items-center gap-0.5 text-fg hover:underline">
+                      · <ReceiptText className="size-3" /> Receipt
                     </Link>
                   )}
                 </span>
               </span>
-              {r.again && (
-                <Link to={r.again} className="flex shrink-0 items-center gap-1 rounded-full border border-line px-3 py-1.5 text-xs font-medium hover:border-acid">
-                  <Repeat className="size-3.5" /> Pay again
+              {actions && r.again && (
+                <Link to={r.again} className="hidden shrink-0 items-center gap-1 rounded-full border border-line px-3 py-1.5 text-xs font-medium hover:bg-raise sm:flex" aria-label={`Pay ${r.name} again`}>
+                  <Repeat className="size-3.5" /> Again
                 </Link>
               )}
+              {ngn !== null || sub ? <Amount ngn={ngn} sub={ngn !== null ? sub : undefined} dir={r.dir} size="sm" /> : <span className="max-w-[40%] truncate text-right text-xs text-dim">{r.title}</span>}
             </div>
           </li>
         )
       })}
     </ul>
+  )
+}
+
+/** Nothing to show yet: a drawing and the one thing to do next. */
+export function HistoryEmpty({ filter = 'all' }: { filter?: Filter }) {
+  const nav = useNavigate()
+  return (
+    <div className="flex flex-col items-center px-6 py-10 text-center text-dim">
+      <EmptyArt kind="receipt" />
+      <p className="mt-3 font-medium text-fg">{filter === 'in' ? 'No money in yet' : filter === 'out' ? 'No payments yet' : 'Nothing here yet'}</p>
+      <p className="mt-1 max-w-xs text-sm">{filter === 'in' ? 'Share your code or @username and payments appear here.' : 'Payments you send and receive show up here.'}</p>
+      <Button variant="primary" className="mt-4" onClick={() => nav(filter === 'in' ? '/app/receive' : '/app/pay')}>
+        {filter === 'in' ? 'Add money' : 'Make your first payment'}
+      </Button>
+    </div>
+  )
+}
+
+/** The history page: centred, filters, download, and a way back to Home. */
+export default function HistoryPage() {
+  const [params, setParams] = useSearchParams()
+  const f = params.get('filter')
+  const filter: Filter = f === 'in' || f === 'out' ? f : 'all'
+  return (
+    <div className="mx-auto max-w-2xl">
+      <Link to="/app" className="mb-4 inline-flex items-center gap-1.5 rounded-full py-1.5 pr-3 text-sm font-medium text-dim hover:text-fg">
+        <ArrowLeft className="size-4" /> Home
+      </Link>
+      <h1 className="font-display text-2xl font-semibold tracking-tight sm:text-3xl">History</h1>
+      <StellarGate>
+        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="card mt-5 rounded-[24px] p-3 sm:p-5">
+          <div className="flex gap-1 rounded-full bg-raise p-1">
+            {(['all', 'in', 'out'] as const).map((x) => (
+              <button
+                key={x}
+                onClick={() => setParams(x === 'all' ? {} : { filter: x }, { replace: true })}
+                className={cx('relative flex flex-1 items-center justify-center gap-1.5 rounded-full px-3 py-2 text-sm font-medium transition-colors', filter === x ? 'text-fg' : 'text-dim hover:text-fg')}
+              >
+                {filter === x && <motion.span layoutId="history-filter" className="absolute inset-0 rounded-full bg-panel shadow-[var(--k-shadow)]" transition={{ type: 'spring', stiffness: 460, damping: 36 }} />}
+                <span className="relative flex items-center gap-1.5">
+                  {x === 'in' && <ArrowDownLeft className="size-3.5 text-mint" />}
+                  {x === 'out' && <ArrowUpRight className="size-3.5" />}
+                  {x === 'all' ? 'All' : x === 'in' ? 'Money in' : 'Money out'}
+                </span>
+              </button>
+            ))}
+          </div>
+          <HistoryList filter={filter} />
+        </motion.div>
+      </StellarGate>
+    </div>
+  )
+}
+
+function HistoryList({ filter }: { filter: Filter }) {
+  const { rows, tl } = useHistory()
+  if (tl.needsSignIn) return <div className="pt-4"><SignInPrompt onSignIn={tl.signIn} what="your transaction history" /></div>
+  if (tl.error && !tl.data) return <p className="pt-4 text-sm text-bad">{tl.error}</p>
+  if (!tl.data) return <SkeletonLines lines={6} className="pt-4" />
+  const list = rows.filter((r) => filter === 'all' || r.dir === filter)
+  if (list.length === 0) return <HistoryEmpty filter={filter} />
+  return (
+    <>
+      <div className="flex items-center justify-between gap-2 px-1 pt-4">
+        <p className="text-xs text-dim">
+          {list.length} transaction{list.length === 1 ? '' : 's'}
+        </p>
+        <button onClick={() => downloadCsv(list, filter)} className="flex items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-xs font-medium hover:bg-raise">
+          <Download className="size-3.5" /> Download CSV
+        </button>
+      </div>
+      <HistoryRows rows={list} />
     </>
   )
 }

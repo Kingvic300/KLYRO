@@ -93,7 +93,7 @@ export function QrScanner({ onResult, auto = false }: { onResult: (text: string)
           <Button variant="primary" className="flex-1" onClick={() => (setError(''), setOn(true))}>
             <Camera className="size-4" /> Scan QR
           </Button>
-          <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-full border border-line-strong px-4 text-sm hover:border-acid">
+          <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-full border border-line-strong px-4 text-sm hover:border-line-strong">
             <ImageUp className="size-4" /> Photo
             <input
               type="file"

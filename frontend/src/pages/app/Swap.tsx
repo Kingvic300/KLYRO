@@ -69,6 +69,10 @@ function TokenSheet({ side, current, onPick, onClose }: { side: 'pay' | 'receive
         initial={{ opacity: 0, y: 24 }}
         animate={{ opacity: 1, y: 0 }}
         exit={{ opacity: 0, y: 24 }}
+        drag={matchMedia('(max-width: 639px)').matches ? 'y' : false}
+        dragConstraints={{ top: 0, bottom: 0 }}
+        dragElastic={{ top: 0, bottom: 0.6 }}
+        onDragEnd={(_, i) => i.offset.y > 100 && onClose()}
         className="card fixed inset-x-0 bottom-0 z-50 max-h-[80dvh] overflow-y-auto rounded-b-none rounded-t-[28px] p-4 sm:inset-x-auto sm:top-[12vh] sm:bottom-auto sm:left-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:rounded-[24px]"
       >
         <div className="mb-2 flex items-center justify-between px-2">
@@ -115,7 +119,7 @@ function Side({ label, asset, value, balance, dark, onPick }: { label: string; a
         <button
           onClick={onPick}
           aria-label={`${label}: ${asset}. Change token`}
-          className="flex h-12 shrink-0 items-center gap-2 rounded-full border border-line bg-panel py-1 pr-3 pl-1.5 font-display font-semibold text-fg shadow-[var(--k-shadow)] transition-colors hover:border-acid"
+          className="flex h-12 shrink-0 items-center gap-2 rounded-full border border-line bg-panel py-1 pr-3 pl-1.5 font-display font-semibold text-fg shadow-[var(--k-shadow)] transition-colors hover:border-line-strong"
         >
           <TokenBadge symbol={asset} />
           {asset}

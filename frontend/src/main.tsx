@@ -1,3 +1,5 @@
+import Home from './pages/app/Home'
+import HistoryPage from './pages/app/StellarActivity'
 import { StrictMode } from 'react'
 import { listenForInstall } from './lib/install'
 import { createRoot } from 'react-dom/client'
@@ -67,12 +69,13 @@ const router = createBrowserRouter([
     element: <AppShell />,
     errorElement: <RouteError />,
     children: [
-      { index: true, element: <Portfolio /> },
+      { index: true, element: <Home /> },
+      { path: 'history', element: <HistoryPage /> },
       { path: 'send', element: <Send /> },
       { path: 'receive', element: <ReceiveStellar /> },
-      { path: 'tokens', element: <Navigate to="/app" replace /> },
+      { path: 'tokens', element: <Navigate to="/app/portfolio" replace /> },
       { path: 'swap', element: <Swap /> },
-      { path: 'activity', element: <Navigate to="/app?history=all" replace /> },
+      { path: 'activity', element: <Navigate to="/app/history" replace /> },
       { path: 'buy', element: <BuyNaira /> },
       { path: 'cash-out', element: <CashOut /> },
       { path: 'bills', element: <StellarBills /> },

@@ -600,7 +600,7 @@ export default function Developers() {
             <Playground />
             <p className="mt-10 text-sm text-dim">
               Want to see the full wallet built on this?{' '}
-              <Link to="/app" className="font-medium text-fg underline decoration-acid decoration-2 underline-offset-4">
+              <Link to="/app" className="font-medium text-fg underline decoration-line-strong decoration-1 underline-offset-4 hover:decoration-fg">
                 Open the app
               </Link>
             </p>
