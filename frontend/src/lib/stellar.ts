@@ -277,8 +277,12 @@ export const bills = {
 /** Klyro usernames: pay @name instead of an address. */
 export const usernames = {
   resolve: (name: string) => call<{ name: string; address: string }>('GET', `/v1/stellar/usernames/${encodeURIComponent(name.replace(/^@/, '').toLowerCase())}`),
-  of: (address: string) => call<{ name: string | null }>('GET', `/v1/stellar/usernames?address=${address}`),
-  set: (address: string, name: string) => call<{ name: string; address: string }>('PUT', `/v1/stellar/accounts/${address}/username`, { name }, true),
+  of: (address: string) => call<{ name: string | null; expiresAt: string | null; graceDays: number; priceUsdc: string }>('GET', `/v1/stellar/usernames?address=${address}`),
+  quote: (address: string, name: string) =>
+    call<{ name: string; available: boolean; renew?: boolean; reason?: string; priceUsdc: string }>('GET', `/v1/stellar/accounts/${address}/username/quote?name=${encodeURIComponent(name)}`, undefined, true),
+  /** Opens an order; pay `action` with `requestId` and the name is granted when it confirms. */
+  order: (address: string, name: string) =>
+    call<{ orderId: string; name: string; kind: 'buy' | 'renew'; priceUsdc: string; requestId: string; action: StellarAction }>('POST', `/v1/stellar/accounts/${address}/username/order`, { name }, true),
   remove: (address: string) => call<{ ok: true }>('DELETE', `/v1/stellar/accounts/${address}/username`, undefined, true),
 }
 /** What can be a username (the server has the full rules). */

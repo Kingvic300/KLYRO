@@ -74,6 +74,8 @@ const Env = z.object({
   LINQ_MAX_NGN: int.default(500_000),
   /** Klyro's cash-out fee in basis points of the USDC sent (50 = 0.5%), paid to the paymaster with the deposit. */
   STELLAR_CASHOUT_FEE_BPS: int.max(500).default(50),
+  /** Price of a Klyro @username for one year, in USDC, paid to the paymaster. */
+  USERNAME_PRICE_USDC: z.string().regex(/^\d{1,6}(\.\d{1,7})?$/).default('10'),
   /** Buying USDC with naira (Linq onramp). Needs cash-out's settings too; set 0 to keep only cash-out. */
   STELLAR_ONRAMP_ENABLED: bool.default(true),
   /** The shared G account people deposit to with a wallet's memo (holds a USDC trustline; never the paymaster). Off when unset. */

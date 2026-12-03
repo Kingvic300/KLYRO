@@ -9,6 +9,7 @@ import { setState, useStore } from '../../lib/store'
 import { COINGECKO, market, short, stellar } from '../../lib/stellar'
 import { fmtNgn, useNgnRate } from '../../lib/worth'
 import { SetupChecklist } from '../../components/SetupChecklist'
+import { UsernameRenewal } from '../../components/Username'
 import { HistoryButton } from './StellarActivity'
 
 const NAMES: Record<string, string> = { stellar: 'Stellar (XLM)', 'usd-coin': 'USD Coin', bitcoin: 'Bitcoin', ethereum: 'Ethereum', solana: 'Solana', starknet: 'Starknet', sui: 'Sui' }
@@ -110,6 +111,7 @@ function Inner() {
 
   return (
     <motion.div initial="hidden" animate="show" className="grid gap-5 lg:grid-cols-3">
+      <UsernameRenewal />
       <SetupChecklist />
       <Panel className="lg:col-span-2" label="Net worth" aside={<Wallet className="size-3.5 text-dim" />}>
         <div className="p-5">

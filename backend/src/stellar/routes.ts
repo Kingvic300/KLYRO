@@ -35,7 +35,7 @@ import { developerRoutes } from '../connect/access'
 import { closeRoutes } from './close'
 import { lastUpkeep } from './upkeep'
 import { merchantRoutes, verifiedMerchants } from './merchants'
-import { usernameRoutes } from './usernames'
+import { fulfilUsername, usernameRoutes } from './usernames'
 import { devAppRoutes, meter } from '../connect/connect'
 import { encryptSecret } from './secrets'
 import { enqueueWebhook, safeWebhookUrl } from './webhooks'
@@ -784,6 +784,16 @@ async function markPaid(ctx: Ctx, n: StellarDeployment, id: string, payer: strin
   if (co) await event(ctx, { address: payer, kind: 'cashout', title: co.status === 'deposited' ? `Cash-out started: ₦${co.order.amount_ngn} to ${co.order.bank_name} ••${co.order.account_last4}` : 'Cash-out could not start; refunded', detail: { orderId: co.order.id }, txHash: co.order.deposit_tx, status: co.status === 'deposited' ? 'confirmed' : 'failed' })
   const br = await fundBridge(ctx, id, payer)
   if (br) await event(ctx, { address: payer, kind: 'bridge', title: br.status === 'deposited' ? `Bridge started: ${br.order.amount_in} ${br.order.asset}` : 'Bridge could not start; refunded', detail: { orderId: br.order.id, recipient: br.order.recipient }, txHash: br.order.deposit_tx, status: br.status === 'deposited' ? 'confirmed' : 'failed' })
+  // A username bought or renewed: grant it now, or refund.
+  const un = await fulfilUsername(ctx, id, payer)
+  if (un)
+    await event(ctx, {
+      address: payer,
+      kind: 'username',
+      title: un.status === 'granted' ? `@${un.name} ${un.kind === 'renew' ? 'renewed' : 'is yours'} until ${un.expiresAt.toISOString().slice(0, 10)}` : `@${un.name} could not be granted; ${un.status === 'refunded' ? 'refunded' : 'refund pending'}`,
+      detail: un,
+      status: un.status === 'granted' ? 'confirmed' : 'failed',
+    })
   // A bill order: buy it now, or refund.
   const bill = await fulfilBill(ctx, id, payer)
   if (bill)
