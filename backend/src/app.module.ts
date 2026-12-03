@@ -66,6 +66,8 @@ import { RecoveryService } from './service/recovery.service'
 import { RelayService } from './service/relay.service'
 import { SponsorService } from './service/sponsor.service'
 import { StellarService } from './service/stellar.service'
+import { StellarEmailService } from './service/stellar-email.service'
+import { StellarEmailController } from './controller/stellar-email.controller'
 import { SuiService } from './service/sui.service'
 import { SystemService } from './service/system.service'
 import { UsernamesService } from './service/usernames.service'
@@ -84,6 +86,7 @@ export class AppModule {
         controllers: [
         HealthController,
         StellarController,
+        StellarEmailController,
         BillsController,
         BridgeController,
         CashoutController,
@@ -121,6 +124,7 @@ export class AppModule {
         { provide: CTX, useValue: ctx },
         HealthService,
         StellarService,
+        StellarEmailService,
         BillsService,
         BridgeService,
         CashoutService,

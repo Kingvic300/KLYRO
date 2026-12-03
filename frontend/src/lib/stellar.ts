@@ -300,6 +300,14 @@ export const bills = {
   list: (address: string) => call<{ items: BillOrder[] }>('GET', `/v1/stellar/accounts/${address}/bills`, undefined, true),
 }
 
+/** The wallet's email for security alerts (new-device sign-ins, passkey changes, recovery, lock). */
+export const stellarEmail = {
+  get: (address: string) => call<{ email: string | null; verified: boolean }>('GET', `/v1/stellar/accounts/${address}/email`, undefined, true),
+  start: (address: string, email: string) => call<{ sent: true; to: string }>('POST', `/v1/stellar/accounts/${address}/email/start`, { email }, true),
+  verify: (address: string, code: string) => call<{ verified: true; email: string }>('POST', `/v1/stellar/accounts/${address}/email/verify`, { code }, true),
+  remove: (address: string) => call<{ ok: true }>('DELETE', `/v1/stellar/accounts/${address}/email`, undefined, true),
+}
+
 /** Klyro usernames: pay @name instead of an address. */
 export const usernames = {
   resolve: (name: string) => call<{ name: string; address: string }>('GET', `/v1/stellar/usernames/${encodeURIComponent(name.replace(/^@/, '').toLowerCase())}`),

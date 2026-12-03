@@ -1,22 +1,23 @@
+import { Modal } from '../../components/Modal'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { Bell, ChevronRight, Download, Eye, EyeOff, Fingerprint, KeyRound, Loader2, Lock, Mail, Monitor, Moon, ShieldCheck, SlidersHorizontal, Smartphone, Sun, Timer, Trash2, Usb, Wallet, X, Zap } from 'lucide-react'
+import { Bell, ChevronRight, Download, Eye, EyeOff, Fingerprint, Info, KeyRound, Loader2, Lock, Mail, Monitor, Moon, ShieldCheck, SlidersHorizontal, Smartphone, Sun, Timer, Trash2, Usb, Wallet, Zap } from 'lucide-react'
 import { approve } from '../../components/Approval'
 import { toast } from '../../components/Toast'
 import { Button, CopyText, Field, Segmented, cx, ease, rise, useTheme } from '../../components/ui'
-import { email as emailApi, explainApiError, useFeatures } from '../../lib/api'
+import { explainApiError, useFeatures } from '../../lib/api'
 import { downloadBackup } from '../../lib/backup'
 import { BalanceEye } from '../../components/Privacy'
-import { Avatar } from '../../components/Pro'
+import { Avatar, haptic } from '../../components/Pro'
 import { UsernameEditor } from '../../components/Username'
 import { PhoneEditor } from '../../components/Phone'
 import { capabilities, createPasskey, explainPasskeyError, type Capabilities } from '../../lib/passkey'
-import { BROWSER_CAP, addSignerPlan, emailGuardianPlan } from '../../lib/plan'
+import { BROWSER_CAP, addSignerPlan } from '../../lib/plan'
 import { ago } from '../../components/ui'
 import { lock, resetDevice, setState, useStore } from '../../lib/store'
 import { short } from '../../lib/bytes'
-import { cachedDeposit, myAddress } from '../../lib/stellar'
+import { StellarError, cachedDeposit, ensureSignedIn, myAddress, signedInHere, stellarEmail } from '../../lib/stellar'
 import { tapToPay } from '../../lib/tapToPay'
 import { UNLOCK_PIN_DIGITS, hasUnlockPin, removeUnlockPin, setUnlockPin } from '../../lib/unlockPin'
 import { pinProblem } from '../../lib/walletPin'
@@ -131,95 +132,117 @@ function HardwareGuide() {
 /* ---------------------------------------------------------------- email */
 
 function EmailCard() {
-  const account = useStore((s) => s.account)!
+  const stellarAddr = useStore((s) => s.stellar?.address)
   const mail = useStore((s) => s.email)
   const [addr, setAddr] = useState(mail?.address ?? '')
   const [code, setCode] = useState('')
   const [sent, setSent] = useState(false)
   const [busy, setBusy] = useState(false)
   const live = !!useFeatures()?.email
-  const valid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addr)
+  const valid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addr.trim())
+  const save = (address: string, verified: boolean) => setState((s) => ({ ...s, email: { address, verified } }))
+  const fail = (e: unknown) => {
+    const x = e instanceof StellarError ? { title: 'Could not do that', body: e.message } : explainApiError(e)
+    toast.error(x.title, x.body)
+  }
+
+  // The server is the truth: a verified address shows as verified on every device.
+  useEffect(() => {
+    if (!stellarAddr || !signedInHere()) return
+    stellarEmail.get(stellarAddr).then(
+      (r) => {
+        if (r.email) (save(r.email, r.verified), setAddr((a) => a || r.email!))
+      },
+      () => {},
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stellarAddr])
 
   async function send() {
+    if (!stellarAddr) return
     setBusy(true)
-    setState((s) => ({ ...s, email: { address: addr.trim(), verified: false } }))
     try {
-      if (!live) {
-        toast.info('Email saved on this device', 'Verification codes are sent by the Klyro server, which this deployment doesn’t have yet.')
-        return
-      }
-      await emailApi.start(addr.trim(), account.address)
+      if (!live) return toast.info('Email isn’t available yet', 'This Klyro server can’t send emails right now. Try again later.')
+      await ensureSignedIn()
+      const r = await stellarEmail.start(stellarAddr, addr.trim())
+      save(r.to, false)
       setSent(true)
-      toast.success('Code sent', `Check ${addr.trim()} for a 6-digit code.`)
+      haptic()
+      toast.success('Code sent', `Check ${r.to} for a 6-digit code.`)
     } catch (e) {
-      const x = explainApiError(e)
-      toast.error(x.title, x.body)
+      fail(e)
     } finally {
       setBusy(false)
     }
   }
 
   async function verify() {
+    if (!stellarAddr) return
     setBusy(true)
     try {
-      await emailApi.verify(addr.trim(), account.address, code)
-      setState((s) => ({ ...s, email: { address: addr.trim(), verified: true } }))
+      const r = await stellarEmail.verify(stellarAddr, code)
+      save(r.email, true)
       setSent(false)
-      toast.success('Email verified', 'You’ll get an email if anyone starts a recovery.')
+      setCode('')
+      haptic('success')
+      toast.success('Email verified', 'We’ll email you if someone signs in on a new device or starts a recovery.')
     } catch (e) {
-      const x = explainApiError(e)
-      toast.error(x.title, x.body)
+      fail(e)
     } finally {
       setBusy(false)
     }
   }
 
-  async function guardian() {
+  async function remove() {
+    if (!stellarAddr) return
     setBusy(true)
     try {
-      const g = await emailApi.guardian(account.address)
-      await approve(emailGuardianPlan(mail!.address, g.guardian))
+      await ensureSignedIn()
+      await stellarEmail.remove(stellarAddr)
+      setState((s) => ({ ...s, email: null }))
+      setAddr('')
+      toast.success('Email removed')
     } catch (e) {
-      const x = explainApiError(e)
-      toast.error(x.title, x.body)
+      fail(e)
     } finally {
       setBusy(false)
     }
   }
 
+  const same = mail && mail.address === addr.trim().toLowerCase()
   return (
     <div className="space-y-4 p-5">
-      <p className="text-sm leading-relaxed text-dim">
-        Your email gets an alert when someone starts a recovery. Once verified, you can also make it a guardian: the Klyro server approves a recovery only after you enter a
-        code sent to this address, and the timelock still applies.
-      </p>
+      <p className="text-sm leading-relaxed text-dim">We email you when someone signs in on a new device, changes your passkeys, locks the wallet or starts a recovery, so you can act fast.</p>
       {mail && (
-        <p className="flex items-center gap-2 text-sm">
-          <Mail className="size-4 text-dim" /> {mail.address}
-          <span className={cx('rounded-full px-2 py-0.5 text-xs font-medium', mail.verified ? 'bg-mint/15 text-mint' : 'bg-warn/15 text-warn')}>{mail.verified ? 'Verified' : 'Not verified'}</span>
-        </p>
+        <div className="flex items-center gap-3 rounded-2xl border border-line px-4 py-3">
+          <Mail className="size-4 shrink-0 text-dim" />
+          <span className="min-w-0 flex-1 truncate text-sm font-medium">{mail.address}</span>
+          <span className={cx('shrink-0 rounded-full px-2 py-0.5 text-xs font-medium', mail.verified ? 'bg-mint/15 text-mint' : 'bg-warn/15 text-warn')}>{mail.verified ? 'Verified' : 'Not verified'}</span>
+          {mail.verified && (
+            <button onClick={remove} disabled={busy} className="shrink-0 text-xs text-dim underline-offset-2 hover:text-bad hover:underline">
+              Remove
+            </button>
+          )}
+        </div>
       )}
-      <div className="flex gap-2">
-        <Field label="Email" type="email" value={addr} onChange={(e) => setAddr(e.target.value)} placeholder="you@example.com" className="flex-1" />
-        <Button variant={sent ? 'ghost' : 'primary'} className="mt-6 h-11" disabled={!valid || busy} onClick={send}>
-          {sent ? 'Resend' : 'Send code'}
-        </Button>
-      </div>
+      {!(mail?.verified && same) && (
+        <div className="flex items-end gap-2">
+          <Field label={mail?.verified ? 'Change email' : 'Email'} type="email" value={addr} onChange={(e) => setAddr(e.target.value)} placeholder="you@example.com" className="flex-1" autoComplete="email" />
+          <Button variant={sent ? 'ghost' : 'primary'} className="h-11" disabled={!valid || busy} onClick={send}>
+            {busy && !sent ? <Loader2 className="size-4 animate-spin" /> : sent ? 'Resend' : 'Send code'}
+          </Button>
+        </div>
+      )}
       <AnimatePresence>
         {sent && (
-          <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="flex gap-2 overflow-hidden">
-            <Field label="6-digit code" value={code} maxLength={6} inputMode="numeric" onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} className="flex-1" />
-            <Button variant="primary" className="mt-6 h-11" disabled={code.length !== 6 || busy} onClick={verify}>
+          <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="flex items-end gap-2 overflow-hidden">
+            <Field label="6-digit code" value={code} maxLength={6} inputMode="numeric" autoComplete="one-time-code" autoFocus onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} className="flex-1" />
+            <Button variant="primary" className="h-11" disabled={code.length !== 6 || busy} onClick={verify}>
               Verify
             </Button>
           </motion.div>
         )}
       </AnimatePresence>
-      {mail?.verified && !mail.guardian && (
-        <Button className="w-full" disabled={busy} onClick={guardian}>
-          Make email a guardian
-        </Button>
-      )}
     </div>
   )
 }
@@ -228,38 +251,20 @@ function EmailCard() {
 
 /* ---------------------------------------------------------------- side panel */
 
+const SHEETS: Record<string, { icon: React.ReactNode; sub: string }> = {
+  Signers: { icon: <Fingerprint />, sub: 'The keys that can approve payments from this wallet.' },
+  Email: { icon: <Mail />, sub: 'Recovery alerts, and an optional email guardian.' },
+  'Backup file': { icon: <Download />, sub: 'Open this wallet in another browser.' },
+  'Unlock PIN': { icon: <KeyRound />, sub: 'A quick way back in after the wallet locks itself.' },
+  'Account details': { icon: <Info />, sub: 'Addresses and keys, for support or developers.' },
+}
+
+/** Every Settings action opens in the same content-sized dialog (a bottom sheet on phones). */
 function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
-    window.addEventListener('keydown', k)
-    document.body.style.overflow = 'hidden'
-    return () => {
-      window.removeEventListener('keydown', k)
-      document.body.style.overflow = ''
-    }
-  }, [onClose])
   return (
-    <>
-      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} className="fixed inset-0 z-50 bg-ink/60 backdrop-blur-sm" />
-      <motion.aside
-        role="dialog"
-        aria-modal
-        aria-label={title}
-        initial={{ x: '100%' }}
-        animate={{ x: 0 }}
-        exit={{ x: '100%' }}
-        transition={{ type: 'spring', stiffness: 320, damping: 34 }}
-        className="fixed inset-y-0 right-0 z-50 flex w-full max-w-xl flex-col border-l border-line bg-panel shadow-2xl"
-      >
-        <header className="flex h-16 shrink-0 items-center justify-between border-b border-line px-6">
-          <h2 className="font-display text-lg font-semibold">{title}</h2>
-          <button onClick={onClose} className="grid size-9 place-items-center rounded-full bg-raise text-dim hover:text-fg" aria-label="Close">
-            <X className="size-4" />
-          </button>
-        </header>
-        <div className="flex-1 overflow-y-auto">{children}</div>
-      </motion.aside>
-    </>
+    <Modal title={title} sub={SHEETS[title]?.sub} icon={SHEETS[title]?.icon} onClose={onClose}>
+      {children}
+    </Modal>
   )
 }
 
@@ -508,7 +513,7 @@ export default function Settings() {
       <AnimatePresence>
         {panel === 'signers' && (
           <Sheet key="signers" title="Signers" onClose={() => setPanel(null)}>
-            <ul className="divide-y divide-line border-b border-line">
+            <ul className="divide-y divide-line border-y border-line">
               {signers.map((k, i) => (
                 <li key={k.credentialId} className="flex items-center gap-3 px-6 py-4">
                   <span className={cx('grid size-11 place-items-center rounded-xl', i === 0 ? 'bg-acid text-on-acid' : 'bg-raise text-dim')}>
@@ -537,14 +542,14 @@ export default function Settings() {
         )}
         {panel === 'email' && (
           <Sheet key="email" title="Email" onClose={() => setPanel(null)}>
-            <div className="[&>div]:px-6 [&>div]:py-6">
+            <div className="[&>div]:px-6 [&>div]:pt-2 [&>div]:pb-6">
               <EmailCard />
             </div>
           </Sheet>
         )}
         {panel === 'backup' && (
           <Sheet key="backup" title="Backup file" onClose={() => setPanel(null)}>
-            <div className="space-y-5 p-6">
+            <div className="space-y-5 px-6 pt-2 pb-6">
               <p className="leading-relaxed text-dim">
                 {browser
                   ? 'The file holds your browser key, encrypted with your PIN. Anyone who has it can try to guess the PIN, so keep it somewhere private, like a password manager.'
@@ -566,7 +571,7 @@ export default function Settings() {
         )}
         {panel === 'details' && (
           <Sheet key="details" title="Account details" onClose={() => setPanel(null)}>
-            <dl className="divide-y divide-line">
+            <dl className="divide-y divide-line border-t border-line">
               {[
                 ['Deposit address (Stellar)', dep ? dep.address : 'Open Receive to see it'],
                 ...(dep ? [['Deposit memo (required)', dep.memo]] : []),
@@ -609,7 +614,7 @@ function UnlockPinPanel({ credentialId, isSet, onChange }: { credentialId: strin
   const problem = pin ? pinProblem(pin) : null
   const ready = !problem && pin.length === UNLOCK_PIN_DIGITS && pin === pin2
   return (
-    <div className="space-y-5 p-6">
+    <div className="space-y-5 px-6 pt-2 pb-6">
       <p className="leading-relaxed text-dim">
         When Klyro locks itself (after a while without use, or when your sign-in time runs out), reopen it with this PIN instead of your passkey. After you close the browser or lock it yourself, Klyro still asks for your passkey. The PIN only opens the app: sending money still needs your passkey.
       </p>

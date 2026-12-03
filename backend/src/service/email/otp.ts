@@ -17,23 +17,29 @@ export const SENDS_PER_HOUR = 3
 
 const digest = (pepper: string, id: string, code: string) => createHmac('sha256', pepper).update(`${id}:${code}`).digest()
 
-export async function issueCode(ctx: Ctx, o: { accountId: number; address: string; purpose: Purpose; recoveryId?: string }) {
+/** Who a code belongs to: a Solana account (by id) or a Stellar wallet (by address). */
+type Owner = { accountId: number; stellar?: undefined } | { accountId?: undefined; stellar: string }
+const ownerCol = (o: Owner) => (o.stellar ? 'stellar_address' : 'account_id')
+const ownerVal = (o: Owner) => o.stellar ?? o.accountId!
+
+export async function issueCode(ctx: Ctx, o: Owner & { address: string; purpose: Purpose; recoveryId?: string }) {
   if (!ctx.email) throw new ApiError(503, 'not_configured', 'Email is not configured on this deployment.')
   const code = String(randomInt(0, 1_000_000)).padStart(6, '0')
   const id = randomUUID()
   await tx(ctx.db, async (c) => {
     // Serialize sends per account so the hourly count cannot be raced.
-    await c.query('select pg_advisory_xact_lock($1)', [o.accountId])
-    const { rows } = await c.query(`select count(*)::int as n, min(created_at) as first from email_codes where account_id = $1 and purpose = $2 and created_at > now() - interval '1 hour'`, [o.accountId, o.purpose])
+    if (o.stellar) await c.query('select pg_advisory_xact_lock(hashtext($1))', [o.stellar])
+    else await c.query('select pg_advisory_xact_lock($1)', [o.accountId])
+    const { rows } = await c.query(`select count(*)::int as n, min(created_at) as first from email_codes where ${ownerCol(o)} = $1 and purpose = $2 and created_at > now() - interval '1 hour'`, [ownerVal(o), o.purpose])
     if (rows[0].n >= SENDS_PER_HOUR) {
       const wait = Math.max(1, Math.ceil((new Date(rows[0].first).getTime() + 3_600_000 - Date.now()) / 1000))
       throw new ApiError(429, 'veil_rate_limited', 'Too many codes sent. Wait before asking for another.', { retryAfterSeconds: wait })
     }
     // A new code replaces any earlier one for the same purpose.
-    await c.query(`update email_codes set consumed_at = now() where account_id = $1 and purpose = $2 and recovery_id is not distinct from $3 and consumed_at is null`, [o.accountId, o.purpose, o.recoveryId ?? null])
+    await c.query(`update email_codes set consumed_at = now() where ${ownerCol(o)} = $1 and purpose = $2 and recovery_id is not distinct from $3 and consumed_at is null`, [ownerVal(o), o.purpose, o.recoveryId ?? null])
     await c.query(
-      `insert into email_codes (id, account_id, address, purpose, recovery_id, code_hash, expires_at) values ($1,$2,$3,$4,$5,$6, now() + make_interval(secs => $7))`,
-      [id, o.accountId, o.address, o.purpose, o.recoveryId ?? null, digest(ctx.cfg.OTP_PEPPER, id, code), CODE_TTL_SEC],
+      `insert into email_codes (id, account_id, stellar_address, address, purpose, recovery_id, code_hash, expires_at) values ($1,$2,$3,$4,$5,$6,$7, now() + make_interval(secs => $8))`,
+      [id, o.accountId ?? null, o.stellar ?? null, o.address, o.purpose, o.recoveryId ?? null, digest(ctx.cfg.OTP_PEPPER, id, code), CODE_TTL_SEC],
     )
   })
   const subject = o.purpose === 'verify_email' ? 'Your Klyro verification code' : 'Klyro: approve an account recovery'
@@ -52,14 +58,14 @@ export async function issueCode(ctx: Ctx, o: { accountId: number; address: strin
 }
 
 /** Checks a code and consumes it. Returns the address the code was sent to. */
-export async function verifyCode(ctx: Ctx, o: { accountId: number; purpose: Purpose; recoveryId?: string; code: string }): Promise<string> {
+export async function verifyCode(ctx: Ctx, o: Owner & { purpose: Purpose; recoveryId?: string; code: string }): Promise<string> {
   if (!/^\d{6}$/.test(o.code)) throw new ApiError(400, 'invalid_code', 'Codes are 6 digits.')
   const out = await tx(ctx.db, async (c) => {
     const { rows } = await c.query(
       `select id, address, code_hash, attempts, expires_at from email_codes
-        where account_id = $1 and purpose = $2 and recovery_id is not distinct from $3 and consumed_at is null
+        where ${ownerCol(o)} = $1 and purpose = $2 and recovery_id is not distinct from $3 and consumed_at is null
         order by created_at desc limit 1 for update`,
-      [o.accountId, o.purpose, o.recoveryId ?? null],
+      [ownerVal(o), o.purpose, o.recoveryId ?? null],
     )
     const r = rows[0]
     if (!r || new Date(r.expires_at) <= new Date()) return { err: new ApiError(400, 'code_expired', 'That code has expired or was already used. Ask for a new one.') }
