@@ -204,7 +204,7 @@ export default function HistoryPage() {
   const f = params.get('filter')
   const filter: Filter = f === 'in' || f === 'out' ? f : 'all'
   return (
-    <div className="mx-auto max-w-2xl">
+    <div>
       <Link to="/app" className="mb-4 inline-flex items-center gap-1.5 rounded-full py-1.5 pr-3 text-sm font-medium text-dim hover:text-fg">
         <ArrowLeft className="size-4" /> Home
       </Link>
