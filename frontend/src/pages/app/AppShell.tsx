@@ -418,7 +418,6 @@ export default function AppShell() {
               </button>
               <ScanButton className="grid size-10 place-items-center rounded-full text-dim hover:bg-raise hover:text-fg" />
               <span className="mx-1 hidden h-6 w-px bg-line sm:block" />
-              <BalanceEye className="size-10" />
               <AccountMenu />
             </div>
           </header>
