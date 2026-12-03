@@ -7,13 +7,15 @@ import { ReceiveIcon, SendIcon } from '../../components/NavIcons'
 import { BalanceEye, Money } from '../../components/Privacy'
 import { Amount, PullToRefresh, haptic } from '../../components/Pro'
 import { SetupChecklist } from '../../components/SetupChecklist'
+import { Tour } from '../../components/Tour'
 import { StellarGate, useStellarState } from '../../components/StellarGate'
 import { UsernameRenewal } from '../../components/Username'
 import { Panel, Skeleton, SkeletonLines, cx, rise } from '../../components/ui'
 import { useStore } from '../../lib/store'
-import { useWorth } from '../../lib/worth'
+import { useWorth, type Worth } from '../../lib/worth'
 import { ngn as ngnFmt, token, usd } from '../../lib/format'
-import { HistoryButton, HistoryEmpty, HistoryRows, useHistory } from './StellarActivity'
+import { HistoryButton, HistoryEmpty, HistoryRows, useHistory, type Row } from './StellarActivity'
+import { Sparkline } from '../../components/Charts'
 
 /** Home: the balance and what to do with it, what needs you, then recent payments. */
 export default function Home() {
@@ -35,6 +37,12 @@ const ACTIONS = [
   { to: '/app/bills', label: 'Bills', icon: Receipt },
 ]
 
+const TOUR = [
+  { target: 'balance', title: 'This is your balance', body: 'Shown in naira, with your dollars and tokens underneath. It counts up when money arrives.' },
+  { target: 'pay', title: 'Pay anyone', body: 'Send to an @username, a phone number, a saved contact, or scan their code.' },
+  { target: 'hide', title: 'Hide your balance', body: 'Tap the eye when someone is looking over your shoulder. Tap again to show it.' },
+]
+
 function Inner() {
   const { state, reload } = useStellarState()
   const history = useHistory()
@@ -44,7 +52,7 @@ function Inner() {
   return (
     <PullToRefresh onRefresh={refresh}>
       <motion.div initial="hidden" animate="show" className="grid gap-5 lg:grid-cols-3">
-        <BalanceCard balances={state?.balances} />
+        <BalanceCard balances={state?.balances} rows={history.tl.data ? history.rows : null} />
         <AsksForYou />
         <BillReminders />
         <InsightsCard />
@@ -77,12 +85,13 @@ function Inner() {
         <MonthCard />
         <TokensCard balances={state?.balances} />
       </motion.div>
+      <Tour ready={!!state} steps={TOUR} />
     </PullToRefresh>
   )
 }
 
 /** The balance in naira, kobo smaller, and the four things people do most. */
-function BalanceCard({ balances }: { balances?: Record<string, string> }) {
+function BalanceCard({ balances, rows }: { balances?: Record<string, string>; rows: Row[] | null }) {
   const w = useWorth(balances)
   const name = useStore((s) => s.account?.passkey.label)
   const hidden = useStore((s) => s.hideBalance)
@@ -97,12 +106,14 @@ function BalanceCard({ balances }: { balances?: Record<string, string> }) {
         <div className="min-w-0">
           <p className="flex items-center gap-2 text-sm text-dim">
             {name ? `${name}'s balance` : 'Balance'}
-            <BalanceEye className="size-7" />
+            <span data-tour="hide" className="inline-flex rounded-full">
+              <BalanceEye className="size-7" />
+            </span>
           </p>
           <p className="sr-only" aria-live="polite" aria-atomic>
             {balances && !hidden && ngn !== null ? `Balance ${ngnFmt(ngn)}` : ''}
           </p>
-          <div className="mt-2" aria-hidden={!!balances && !hidden && ngn !== null}>
+          <div className="mt-2" data-tour="balance" aria-hidden={!!balances && !hidden && ngn !== null}>
             {balances ? (
               <Money dots={<span className="font-display text-5xl font-semibold sm:text-6xl">₦••••••</span>}>
                 <Amount ngn={ngn} size="xl" align="left" rolling sub={w.usd !== null ? `${usd(w.usd)} · ${token(usdc, 'USDC')}${xlm ? ` · ${token(xlm, 'XLM', 2)}` : ''}` : undefined} />
@@ -114,9 +125,10 @@ function BalanceCard({ balances }: { balances?: Record<string, string> }) {
         </div>
         <HistoryButton className="shrink-0 border-line bg-raise/60" />
       </div>
+      <Trend now={ngn} rows={rows} worth={w} />
       <div className="relative mt-6 grid grid-cols-4 gap-2 sm:max-w-md sm:gap-4">
         {ACTIONS.map((a) => (
-          <Link key={a.to} to={a.to} onClick={() => haptic()} className="group flex flex-col items-center gap-2 text-xs font-medium sm:text-sm">
+          <Link key={a.to} to={a.to} onClick={() => haptic()} data-tour={a.primary ? 'pay' : undefined} className="group flex flex-col items-center gap-2 text-xs font-medium sm:text-sm">
             <span className={cx('grid size-13 place-items-center rounded-full transition-transform group-hover:-translate-y-0.5 group-active:scale-95 sm:size-14', a.primary ? 'bg-acid text-on-acid shadow-[0_10px_24px_-10px] shadow-acid/60' : 'bg-raise text-fg')}>
               <a.icon className="size-5" strokeWidth={2} />
             </span>
@@ -145,5 +157,47 @@ function TokensCard({ balances }: { balances?: Record<string, string> }) {
           ))}
       </ul>
     </Panel>
+  )
+}
+
+/**
+ * The last 7 days of the balance, worked back from today's balance and the payments in history
+ * (valued at today's prices), with the change over the week. Hidden until history has loaded,
+ * and while balances are hidden.
+ */
+function Trend({ now, rows, worth }: { now: number | null; rows: Row[] | null; worth: Worth }) {
+  const hidden = useStore((s) => s.hideBalance)
+  if (now === null || !rows || hidden || !worth.rate) return null
+  const perAsset = (asset?: string) => {
+    const p = worth.rows.find((r) => r.symbol === asset)?.price ?? (asset === 'USDC' ? 1 : null)
+    return p !== null && worth.rate ? p * worth.rate : null
+  }
+  const valueOf = (r: Row) => {
+    if (r.status === 'failed') return 0
+    const per = perAsset(r.asset)
+    const v = r.amount && per ? Number(r.amount) * per : (r.ngn ?? 0)
+    return r.dir === 'in' ? v : -v
+  }
+  const end = new Date()
+  end.setHours(24, 0, 0, 0)
+  const DAY = 86_400_000
+  // Balance at the end of each of the last 7 days, oldest first, then now.
+  const points = Array.from({ length: 7 }, (_, i) => {
+    const cut = end.getTime() - (7 - i) * DAY
+    return now - rows.filter((r) => r.at >= cut).reduce((n, r) => n + valueOf(r), 0)
+  }).concat(now)
+  const change = now - points[0]
+  if (points.every((p) => Math.abs(p - points[0]) < 1)) return null
+  return (
+    <div className="relative mt-4 flex items-center gap-3" title="Worked out from your payments at today's prices">
+      <span className="[&_svg]:h-8 [&_svg]:w-28">
+        <Sparkline values={points.map((p) => Math.max(0, p))} up={change >= 0} />
+      </span>
+      <span className={cx('text-sm font-medium tabular-nums', change >= 0 ? 'text-mint' : 'text-bad')}>
+        {change >= 0 ? '+' : '−'}
+        {ngnFmt(Math.abs(change))}
+        <span className="ml-1 font-normal text-dim">this week</span>
+      </span>
+    </div>
   )
 }

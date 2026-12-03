@@ -32,6 +32,7 @@ import { HandoffApprover } from '../../components/HandoffApprover'
 import { ApprovalInbox } from '../../components/ApprovalInbox'
 import { ScanButton } from '../../components/ScanSheet'
 import { CommandPalette, type Command } from '../../components/CommandPalette'
+import { OfflineBar } from '../../components/OfflineBar'
 import { BalanceEye, Money } from '../../components/Privacy'
 import { fmtNgn, useWorth } from '../../lib/worth'
 import { Mark } from '../../components/Logo'
@@ -45,6 +46,7 @@ import { SHORTCUTS, typing } from '../../lib/shortcuts'
 import { toast } from '../../components/Toast'
 import LockScreen from './LockScreen'
 import { useIncomingAlerts } from '../../lib/incomingAlerts'
+import { useAppBadge } from '../../lib/appBadge'
 import { PENDING_CLAIM } from '../Claim'
 import Onboard from './Onboard'
 import { Rail } from './Rail'
@@ -363,6 +365,7 @@ export default function AppShell() {
   useIdleLock(autoLock, !!account && !locked)
   useSessionExpiry(!!account && !locked)
   useIncomingAlerts(!!account && !locked)
+  useAppBadge(!!account && !locked)
   // Someone opened a claim link, then made a wallet to claim it: go back to the link.
   const stellarReady = useStore((s) => !!s.stellar?.address)
   useEffect(() => {
@@ -390,6 +393,7 @@ export default function AppShell() {
       <Rail collapsed={collapsed} onToggle={toggle} pathname={pathname} />
 
       <div className="min-w-0 flex-1 pb-28 lg:pb-0">
+        <OfflineBar />
         <div className="sticky top-0 z-30 px-3 pt-3 sm:px-5 2xl:px-13">
           <header className="flex h-16 items-center gap-3 rounded-[20px] border border-line bg-panel/80 pr-2 pl-3 shadow-[var(--k-shadow)] backdrop-blur-xl sm:pl-4">
             <span className="lg:hidden">

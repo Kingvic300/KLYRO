@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { SendSuccess } from '../../components/SendSuccess'
 import { addRecentSend } from '../../lib/recentSends'
+import { useOnline } from '../../lib/online'
+import { Keypad, touchScreen } from '../../components/Keypad'
+
+/** ₦1k, ₦5k, ₦20k: short labels for the quick-amount chips. */
+const ngnCompactShort = (n: number) => `₦${n >= 1000 ? `${n / 1000}k` : n}`
 import { ngn as ngnFmt, token } from '../../lib/format'
 import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
@@ -181,6 +186,8 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
   const [ngn, setNgn] = useState(prefill.ngn ?? '')
   const [done, setDone] = useState<{ sent: Sent; amount: string } | null>(null)
   const [feeUsdc, setFeeUsdc] = useState(false)
+  const online = useOnline()
+  const [touch] = useState(touchScreen)
   const worth = useWorth({ USDC: 1, XLM: 1 })
   const price = worth.rows.find((r) => r.symbol === asset)?.price ?? null
   const ngnPerUnit = worth.rate !== null && price !== null ? worth.rate * price : null
@@ -436,8 +443,8 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
               <div className="flex items-end gap-3">
                 {naira && <span className="mb-1 font-display text-5xl font-semibold text-dim">₦</span>}
                 <input
-                  autoFocus
-                  inputMode="decimal"
+                  autoFocus={!touch}
+                  inputMode={touch ? 'none' : 'decimal'}
                   aria-label={naira ? 'Amount in naira' : `Amount in ${asset}`}
                   value={naira ? ngn : amount}
                   readOnly={fixed}
@@ -449,6 +456,14 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   {asset}
                 </button>
               </div>
+              {touch && !fixed && (
+                <Keypad
+                  value={naira ? ngn : amount}
+                  onChange={naira ? setNgn : setAmount}
+                  decimals={naira ? 0 : asset === 'USDC' ? 2 : 4}
+                  quick={naira ? [1000, 5000, 10000, 20000].map((n) => ({ label: ngnCompactShort(n), value: String(n) })) : ['5', '10', '20', '50'].map((n) => ({ label: `${n} ${asset}`, value: n }))}
+                />
+              )}
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-dim">
                 <span className="tabular-nums">{other}</span>
                 {!fixed && (
@@ -477,7 +492,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
               <Button
                 variant="primary"
                 className="h-12 w-full text-base"
-                disabled={!(Number(sendAmount) > 0)}
+                disabled={!(Number(sendAmount) > 0) || !online}
                 onClick={async () => {
                   const r = await reviewStellar({ type: 'transfer', asset, to: target.to, amount: sendAmount, memo: target.memo }, { requestId: target.requestId, feeMode: feeUsdc ? 'usdc' : 'auto' })
                   if (r) {
@@ -487,7 +502,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   }
                 }}
               >
-                Review payment{naira && sendAmount ? ` · ${sendAmount} ${asset}` : ''}
+                {online ? `Review payment${naira && sendAmount ? ` · ${sendAmount} ${asset}` : ''}` : 'Offline: payments paused'}
               </Button>
             </div>
           </Panel>

@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { motion } from 'motion/react'
-import { ArrowDownLeft, ArrowLeft, ArrowUpRight, Banknote, Download, History, Receipt, ReceiptText, Repeat } from 'lucide-react'
+import { motion, useMotionValue, useTransform } from 'motion/react'
+import { ArrowDownLeft, ArrowLeft, ArrowUpRight, Banknote, Check, Download, History, Receipt, ReceiptText, Repeat, Search } from 'lucide-react'
 import { SignInPrompt, usePrivate } from '../../components/StellarGate'
 import { Button, SkeletonLines, cx } from '../../components/ui'
 import { Amount, Avatar, EmptyArt, PullToRefresh, haptic } from '../../components/Pro'
@@ -10,7 +10,7 @@ import { nameFor, payLink } from '../../lib/payees'
 import { short, stellar, type StellarAction, type TimelineItem } from '../../lib/stellar'
 import { useStore } from '../../lib/store'
 import { useRecentSends } from '../../lib/recentSends'
-import { txTransitionName } from '../../lib/viewTransition'
+import { TxSheet } from '../../components/TxSheet'
 import { StellarGate } from '../../components/StellarGate'
 
 /** A payment you sent, read back as the transfer that was signed. */
@@ -144,66 +144,105 @@ const dayLabel = (t: number) => {
   return d.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' })
 }
 
-/** Payment rows grouped by day: a face, who, when, and the amount in naira. */
+/** Payment rows grouped by day: a face, who, when, and the amount in naira. Tap a row for its details. */
 export function HistoryRows({ rows, actions = true }: { rows: Row[]; actions?: boolean }) {
   const price = useNgnPrices()
+  const [open, setOpen] = useState<Row | null>(null)
+  const ngnOf = (r: Row) => {
+    const per = price(r.asset)
+    return r.ngn ?? (r.amount && per ? Number(r.amount) * per : null)
+  }
+  const close = useCallback(() => setOpen(null), [])
   return (
-    <ul>
-      {rows.map((r, i) => {
-        const day = dayLabel(r.at)
-        const head = i === 0 || dayLabel(rows[i - 1].at) !== day
-        const per = price(r.asset)
-        const ngn = r.ngn ?? (r.amount && per ? Number(r.amount) * per : null)
-        const sub = r.amount && r.asset ? `${r.dir === 'out' ? '−' : '+'}${r.amount} ${r.asset}` : undefined
-        const icon = r.kind === 'bill' ? <Receipt className="size-4" /> : r.kind === 'cashout' ? <Banknote className="size-4" /> : null
-        return (
-          <li key={r.id}>
-            {head && <p className="px-1 pt-4 pb-1.5 text-xs font-medium text-faint first:pt-1">{day}</p>}
-            <div className="group flex items-center gap-3 rounded-2xl px-1 py-2 transition-colors">
-              <RowMain r={r} icon={icon} link={actions && !!r.tx && r.status === 'confirmed'} />
-              {actions && r.again && (
-                <Link to={r.again} className="hidden shrink-0 items-center gap-1 rounded-full border border-line px-3 py-1.5 text-xs font-medium hover:bg-raise sm:flex" aria-label={`Pay ${r.name} again`}>
-                  <Repeat className="size-3.5" /> Again
-                </Link>
-              )}
-              {ngn !== null || sub ? <Amount ngn={ngn} sub={ngn !== null ? sub : undefined} dir={r.dir} size="sm" /> : <span className="max-w-[40%] truncate text-right text-xs text-dim">{r.title}</span>}
-            </div>
-          </li>
-        )
-      })}
-    </ul>
+    <>
+      <ul>
+        {rows.map((r, i) => {
+          const day = dayLabel(r.at)
+          const head = i === 0 || dayLabel(rows[i - 1].at) !== day
+          const ngn = ngnOf(r)
+          const sub = r.amount && r.asset ? `${r.dir === 'out' ? '−' : '+'}${r.amount} ${r.asset}` : undefined
+          return (
+            <li key={r.id}>
+              {head && <p className="px-1 pt-4 pb-1.5 text-xs font-medium text-faint first:pt-1">{day}</p>}
+              <SwipeRow r={r} onOpen={() => setOpen(r)}>
+                <button type="button" onClick={() => (haptic(), setOpen(r))} className="flex min-w-0 flex-1 items-center gap-3 rounded-xl text-left" aria-label={`${r.name}, ${r.title}. Show details`}>
+                  <RowFace r={r} />
+                  <span className="min-w-0 flex-1">
+                    <span className={cx('block truncate text-sm font-medium', r.status === 'failed' && 'text-bad')}>{r.name}</span>
+                    <span className="block truncate text-xs text-dim">
+                      {new Date(r.at).toLocaleTimeString(undefined, { timeStyle: 'short' })} · {r.dir === 'in' ? 'Received' : r.kind === 'bill' ? 'Bill' : r.kind === 'cashout' ? 'Cash out' : 'Sent'}
+                      {r.status === 'failed' ? ' · failed' : r.status === 'pending' ? ' · pending' : ''}
+                    </span>
+                  </span>
+                </button>
+                {actions && r.again && (
+                  <Link to={r.again} className="hidden shrink-0 items-center gap-1 rounded-full border border-line px-3 py-1.5 text-xs font-medium hover:bg-raise sm:flex" aria-label={`Pay ${r.name} again`}>
+                    <Repeat className="size-3.5" /> Again
+                  </Link>
+                )}
+                {ngn !== null || sub ? <Amount ngn={ngn} sub={ngn !== null ? sub : undefined} dir={r.dir} size="sm" /> : <span className="max-w-[40%] truncate text-right text-xs text-dim">{r.title}</span>}
+              </SwipeRow>
+            </li>
+          )
+        })}
+      </ul>
+      <TxSheet row={open} ngn={open ? ngnOf(open) : null} onClose={close} />
+    </>
   )
 }
 
-/** Face, who and when. With a receipt, the whole block opens it with a view transition. */
-function RowMain({ r, icon, link }: { r: Row; icon: ReactNode; link: boolean }) {
-  const body = (
-    <>
-      <span className="relative" style={link && r.tx ? { viewTransitionName: txTransitionName(r.tx) } : undefined}>
-        {icon ? <span className="grid size-10 place-items-center rounded-full bg-raise text-dim">{icon}</span> : <Avatar seed={r.party ?? r.name} name={r.name} />}
-        <span className={cx('absolute -right-0.5 -bottom-0.5 grid size-4.5 place-items-center rounded-full border-2 border-[var(--k-panel)]', r.status === 'failed' ? 'bg-bad text-white' : r.dir === 'in' ? 'bg-mint text-white' : 'bg-fg text-ink')}>
-          {r.dir === 'in' ? <ArrowDownLeft className="size-2.5" strokeWidth={3} /> : <ArrowUpRight className="size-2.5" strokeWidth={3} />}
-        </span>
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className={cx('block truncate text-sm font-medium', r.status === 'failed' && 'text-bad')}>{r.name}</span>
-        <span className="block truncate text-xs text-dim">
-          {new Date(r.at).toLocaleTimeString(undefined, { timeStyle: 'short' })} · {r.dir === 'in' ? 'Received' : r.kind === 'bill' ? 'Bill' : r.kind === 'cashout' ? 'Cash out' : 'Sent'}
-          {r.status === 'failed' ? ' · failed' : r.status === 'pending' ? ' · pending' : ''}
-          {link && (
-            <span className="ml-1.5 inline-flex items-center gap-0.5 text-fg group-hover/main:underline">
-              · <ReceiptText className="size-3" /> Receipt
-            </span>
-          )}
-        </span>
-      </span>
-    </>
-  )
-  if (!link || !r.tx) return <span className="flex min-w-0 flex-1 items-center gap-3">{body}</span>
+function RowFace({ r }: { r: Row }) {
+  const icon = r.kind === 'bill' ? <Receipt className="size-4" /> : r.kind === 'cashout' ? <Banknote className="size-4" /> : null
   return (
-    <Link to={`/receipt/${r.tx}`} viewTransition onClick={() => haptic()} className="group/main -my-1 -ml-1 flex min-w-0 flex-1 items-center gap-3 rounded-xl py-1 pl-1" aria-label={`${r.name}, ${r.title}. Open receipt`}>
-      {body}
-    </Link>
+    <span className="relative">
+      {icon ? <span className="grid size-10 place-items-center rounded-full bg-raise text-dim">{icon}</span> : <Avatar seed={r.party ?? r.name} name={r.name} />}
+      <span className={cx('absolute -right-0.5 -bottom-0.5 grid size-4.5 place-items-center rounded-full border-2 border-[var(--k-panel)]', r.status === 'failed' ? 'bg-bad text-white' : r.dir === 'in' ? 'bg-mint text-white' : 'bg-fg text-ink')}>
+        {r.dir === 'in' ? <ArrowDownLeft className="size-2.5" strokeWidth={3} /> : <ArrowUpRight className="size-2.5" strokeWidth={3} />}
+      </span>
+    </span>
+  )
+}
+
+const SWIPE = 72
+const coarse = () => typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
+
+/**
+ * On touch screens a row slides sideways: swipe left to pay the same person again, swipe right
+ * to open the details. Mouse users get the same actions from the row and its buttons.
+ */
+function SwipeRow({ r, onOpen, children }: { r: Row; onOpen: () => void; children: ReactNode }) {
+  const nav = useNavigate()
+  const x = useMotionValue(0)
+  const leftOpacity = useTransform(x, [0, SWIPE], [0, 1])
+  const rightOpacity = useTransform(x, [-SWIPE, 0], [1, 0])
+  const [touch] = useState(coarse)
+  const row = <div className="flex items-center gap-3 rounded-2xl bg-panel px-1 py-2">{children}</div>
+  if (!touch) return row
+  return (
+    <div className="relative overflow-hidden rounded-2xl">
+      <motion.span style={{ opacity: leftOpacity }} aria-hidden className="absolute inset-y-0 left-0 flex items-center gap-1.5 pl-4 text-xs font-medium text-dim">
+        <ReceiptText className="size-4" /> Details
+      </motion.span>
+      {r.again && (
+        <motion.span style={{ opacity: rightOpacity }} aria-hidden className="absolute inset-y-0 right-0 flex items-center gap-1.5 pr-4 text-xs font-medium text-acid-ink">
+          Pay again <Repeat className="size-4" />
+        </motion.span>
+      )}
+      <motion.div
+        style={{ x }}
+        drag="x"
+        dragDirectionLock
+        dragConstraints={{ left: 0, right: 0 }}
+        dragElastic={{ left: r.again ? 0.5 : 0.08, right: 0.5 }}
+        onDragEnd={(_, i) => {
+          if (i.offset.x > SWIPE) (haptic(), onOpen())
+          else if (i.offset.x < -SWIPE && r.again) (haptic(), nav(r.again))
+        }}
+        className="relative"
+      >
+        {row}
+      </motion.div>
+    </div>
   )
 }
 
@@ -258,24 +297,91 @@ export default function HistoryPage() {
   )
 }
 
+const startOfWeek = () => {
+  const d = new Date()
+  d.setHours(0, 0, 0, 0)
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7))
+  return d.getTime()
+}
+const startOfMonth = () => {
+  const d = new Date()
+  return new Date(d.getFullYear(), d.getMonth(), 1).getTime()
+}
+
+/** Quick filters. All the ones that are on must match. */
+const CHIPS: { id: string; label: string; dir?: 'in' | 'out'; test: (r: Row) => boolean }[] = [
+  { id: 'week', label: 'This week', test: (r) => r.at >= startOfWeek() },
+  { id: 'month', label: 'This month', test: (r) => r.at >= startOfMonth() },
+  { id: 'bills', label: 'Bills', dir: 'out', test: (r) => r.kind === 'bill' },
+  { id: 'cashout', label: 'Cash out', dir: 'out', test: (r) => r.kind === 'cashout' },
+  { id: 'failed', label: 'Failed', test: (r) => r.status === 'failed' },
+]
+
+/** Free-text search across who, what, amount, asset and address. "5000" finds ₦5,000 too. */
+function matches(r: Row, q: string) {
+  const t = q.trim().toLowerCase()
+  if (!t) return true
+  const digits = t.replace(/[₦,\s]/g, '')
+  const hay = [r.name, r.title, r.amount, r.asset, r.party, r.ngn !== undefined ? String(Math.round(r.ngn)) : ''].join(' ').toLowerCase()
+  return hay.includes(t) || (/^[\d.]+$/.test(digits) && hay.replace(/,/g, '').includes(digits))
+}
+
 function HistoryList({ filter }: { filter: Filter }) {
   const { rows, tl } = useHistory()
+  const [q, setQ] = useState('')
+  const [chips, setChips] = useState<string[]>([])
   if (tl.needsSignIn) return <div className="pt-4"><SignInPrompt onSignIn={tl.signIn} what="your transaction history" /></div>
   if (tl.error && !tl.data) return <p className="pt-4 text-sm text-bad">{tl.error}</p>
   if (!tl.data) return <SkeletonLines lines={6} className="pt-4" />
-  const list = rows.filter((r) => filter === 'all' || r.dir === filter)
-  if (list.length === 0) return <HistoryEmpty filter={filter} />
+  const base = rows.filter((r) => filter === 'all' || r.dir === filter)
+  if (base.length === 0) return <HistoryEmpty filter={filter} />
+  const list = base.filter((r) => matches(r, q) && CHIPS.filter((c) => chips.includes(c.id)).every((c) => c.test(r)))
+  const toggle = (id: string) => setChips((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]))
   return (
     <PullToRefresh onRefresh={tl.reload}>
-      <div className="flex items-center justify-between gap-2 px-1 pt-4">
-        <p className="text-xs text-dim">
+      <div className="space-y-2.5 pt-4">
+        <label className="flex h-11 items-center gap-2.5 rounded-full border border-line bg-ink px-4 focus-within:border-acid-ink">
+          <Search className="size-4 shrink-0 text-faint" />
+          <input
+            type="search"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search name, amount or note"
+            aria-label="Search history"
+            className="h-full w-full min-w-0 bg-transparent text-sm placeholder:text-faint focus:outline-none"
+          />
+        </label>
+        <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none]" role="group" aria-label="Filters">
+          {CHIPS.filter((c) => !c.dir || filter === 'all' || c.dir === filter).map((c) => {
+            const on = chips.includes(c.id)
+            return (
+              <button key={c.id} type="button" aria-pressed={on} onClick={() => toggle(c.id)} className={cx('flex shrink-0 items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors', on ? 'border-fg bg-fg text-ink' : 'border-line text-dim hover:text-fg')}>
+                {on && <Check className="size-3" strokeWidth={3} />}
+                {c.label}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+      <div className="flex items-center justify-between gap-2 px-1 pt-3">
+        <p className="text-xs text-dim" aria-live="polite">
           {list.length} transaction{list.length === 1 ? '' : 's'}
+          {list.length !== base.length && ` of ${base.length}`}
         </p>
         <button onClick={() => downloadCsv(list, filter)} className="flex items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-xs font-medium hover:bg-raise">
           <Download className="size-3.5" /> Download CSV
         </button>
       </div>
-      <HistoryRows rows={list} />
+      {list.length ? (
+        <HistoryRows rows={list} />
+      ) : (
+        <div className="py-10 text-center text-sm text-dim">
+          Nothing matches.{' '}
+          <button onClick={() => (setQ(''), setChips([]))} className="font-medium text-fg underline underline-offset-2">
+            Clear filters
+          </button>
+        </div>
+      )}
     </PullToRefresh>
   )
 }
