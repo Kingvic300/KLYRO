@@ -1,65 +1,105 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowDownUp, ArrowRightLeft } from 'lucide-react'
+import { ArrowDownUp, Check, ChevronDown, X } from 'lucide-react'
 import { Button, PageHead, Panel, Segmented, cx, Skeleton } from '../../components/ui'
-import { stellarSwap, type Asset, type SwapQuoteStellar } from '../../lib/stellar'
+import { bridge, stellarSwap, type Asset, type BridgeDestination, type SwapQuoteStellar } from '../../lib/stellar'
 import { StellarGate, useStellarState } from '../../components/StellarGate'
 import { reviewStellar } from '../../components/StellarReview'
 import { toast } from '../../components/Toast'
 
 
-type Chain = 'stellar' | 'solana' | 'cross'
-
-function SolanaSoon() {
-  return (
-    <Panel label="Solana">
-      <p className="p-5 text-sm text-dim">Swaps on Solana are coming soon. Swap XLM and USDC on Stellar today.</p>
-    </Panel>
-  )
-}
-
 export default function Swap() {
-  const [chain, setChain] = useState<Chain>('stellar')
   return (
     <>
-      <PageHead title="Swap">Swap on each chain Klyro supports, or move tokens from one chain to another.</PageHead>
-      <div className="mb-5">
-        <Segmented
-          value={chain}
-          onChange={setChain}
-          options={[
-            { value: 'stellar', label: 'Stellar' },
-            { value: 'solana', label: 'Solana (soon)' },
-            { value: 'cross', label: 'Across chains' },
-          ]}
-        />
-      </div>
-      {chain === 'stellar' ? (
-        <StellarGate>
-          <StellarSwap />
-        </StellarGate>
-      ) : chain === 'solana' ? (
-        <SolanaSoon />
-      ) : (
-        <Panel label="Across chains" aside={<ArrowRightLeft className="size-3.5 text-dim" />}>
-          <div className="space-y-3 p-5 text-sm">
-            <p className="text-dim">
-              Send USDC or XLM from your Klyro account and receive USDC, USDT, ETH, SOL, SUI or STRK on Ethereum, Base, Arbitrum, Solana, Sui or Starknet. It runs through NEAR Intents, on Stellar mainnet.
-            </p>
-            <Link to="/app/networks" className="inline-flex h-10 items-center gap-2 rounded-full bg-fg px-4 font-medium text-ink">
-              Open the bridge <ArrowRightLeft className="size-4" />
-            </Link>
-          </div>
-        </Panel>
-      )}
+      <PageHead title="Swap">Swap XLM and USDC, or pick a token on another chain to move your money there.</PageHead>
+      <StellarGate>
+        <StellarSwap />
+      </StellarGate>
     </>
   )
 }
 
-const STELLAR_TONE: Record<Asset, string> = { XLM: 'bg-fg text-ink', USDC: 'bg-acid text-on-acid' }
+/** Token logos: the asset's own colours, as a round badge. */
+const TOKEN_TONE: Record<string, string> = {
+  XLM: 'bg-fg text-ink',
+  USDC: 'bg-acid text-on-acid',
+  USDT: 'bg-[#26a17b] text-white',
+  ETH: 'bg-[#627eea] text-white',
+  SOL: 'bg-[#14f195] text-black',
+  SUI: 'bg-[#4da2ff] text-white',
+  STRK: 'bg-[#ec796b] text-white',
+}
+export function TokenBadge({ symbol, className }: { symbol: string; className?: string }) {
+  return <span className={cx('grid size-8 shrink-0 place-items-center rounded-full font-display text-[10px] font-bold', TOKEN_TONE[symbol] ?? 'bg-raise text-fg', className)}>{symbol.slice(0, 4)}</span>
+}
 
-function Side({ label, asset, value, balance, dark }: { label: string; asset: Asset; value: ReactNode; balance?: string; dark?: boolean }) {
+/** Pick a token: XLM or USDC on Stellar, or (for what you receive) a token on another chain, which opens the bridge. */
+function TokenSheet({ side, current, onPick, onClose }: { side: 'pay' | 'receive'; current: Asset; onPick: (a: Asset) => void; onClose: () => void }) {
+  const [dests, setDests] = useState<BridgeDestination[] | null>(side === 'receive' ? null : [])
+  const nav = useNavigate()
+  useEffect(() => {
+    if (side !== 'receive') return
+    bridge.options().then((o) => setDests(o.available ? o.destinations : []), () => setDests([]))
+  }, [side])
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  }, [onClose])
+  const row = (key: string, symbol: string, sub: string, on: boolean, go: () => void) => (
+    <li key={key}>
+      <button onClick={go} className={cx('flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left hover:bg-raise', on && 'bg-raise')}>
+        <TokenBadge symbol={symbol} className="size-10" />
+        <span className="min-w-0 flex-1">
+          <span className="block font-medium">{symbol}</span>
+          <span className="block text-xs text-dim">{sub}</span>
+        </span>
+        {on && <Check className="size-4 text-acid-ink" />}
+      </button>
+    </li>
+  )
+  return (
+    <>
+      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} className="fixed inset-0 z-50 bg-ink/60 backdrop-blur-sm" />
+      <motion.div
+        role="dialog"
+        aria-modal
+        aria-label={side === 'pay' ? 'Token to pay with' : 'Token to receive'}
+        initial={{ opacity: 0, y: 24 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: 24 }}
+        className="card fixed inset-x-0 bottom-0 z-50 max-h-[80dvh] overflow-y-auto rounded-b-none rounded-t-[28px] p-4 sm:inset-x-auto sm:top-[12vh] sm:bottom-auto sm:left-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:rounded-[24px]"
+      >
+        <div className="mb-2 flex items-center justify-between px-2">
+          <h2 className="font-display text-lg font-semibold">{side === 'pay' ? 'You pay' : 'You receive'}</h2>
+          <button onClick={onClose} className="grid size-9 place-items-center rounded-full bg-raise" aria-label="Close">
+            <X className="size-4" />
+          </button>
+        </div>
+        <p className="px-3 pt-2 pb-1 text-xs font-medium text-faint">On Stellar</p>
+        <ul>
+          {row('XLM', 'XLM', 'Stellar Lumens', current === 'XLM', () => onPick('XLM'))}
+          {row('USDC', 'USDC', 'USD Coin', current === 'USDC', () => onPick('USDC'))}
+        </ul>
+        {side === 'receive' && (
+          <>
+            <p className="px-3 pt-4 pb-1 text-xs font-medium text-faint">On other chains</p>
+            {dests === null ? (
+              <Skeleton className="mx-3 h-12" />
+            ) : dests.length === 0 ? (
+              <p className="px-3 py-2 text-sm text-dim">Moving to other chains is not available right now.</p>
+            ) : (
+              <ul>{dests.map((d) => row(d.assetId, d.symbol, `On ${d.chainName}`, false, () => nav(`/app/networks?bridge=${encodeURIComponent(d.assetId)}`)))}</ul>
+            )}
+          </>
+        )}
+      </motion.div>
+    </>
+  )
+}
+
+function Side({ label, asset, value, balance, dark, onPick }: { label: string; asset: Asset; value: ReactNode; balance?: string; dark?: boolean; onPick: () => void }) {
   return (
     <div className={cx('rounded-3xl p-5 sm:p-6', dark ? 'theme-dark bg-panel text-fg' : 'bg-raise')}>
       <div className="flex items-center justify-between gap-3">
@@ -72,10 +112,15 @@ function Side({ label, asset, value, balance, dark }: { label: string; asset: As
       </div>
       <div className="mt-2 flex items-center gap-3">
         {value}
-        <span className="flex h-12 shrink-0 items-center gap-2 rounded-full border border-line bg-panel py-1 pr-4 pl-1.5 font-display font-semibold text-fg shadow-[var(--k-shadow)]">
-          <span className={cx('grid size-8 place-items-center rounded-full font-display text-[10px] font-bold', STELLAR_TONE[asset])}>{asset}</span>
+        <button
+          onClick={onPick}
+          aria-label={`${label}: ${asset}. Change token`}
+          className="flex h-12 shrink-0 items-center gap-2 rounded-full border border-line bg-panel py-1 pr-3 pl-1.5 font-display font-semibold text-fg shadow-[var(--k-shadow)] transition-colors hover:border-acid"
+        >
+          <TokenBadge symbol={asset} />
           {asset}
-        </span>
+          <ChevronDown className="size-4 text-dim" />
+        </button>
       </div>
     </div>
   )
@@ -94,6 +139,13 @@ function StellarSwap() {
   const [sending, setSending] = useState(false)
   const [turn, setTurn] = useState(0)
   const [nonce, setNonce] = useState(0)
+  const [picking, setPicking] = useState<'pay' | 'receive' | null>(null)
+  /** Choosing the token already on the other side swaps the two. */
+  const pick = (side: 'pay' | 'receive', a: Asset) => {
+    setPicking(null)
+    const nextFrom = side === 'pay' ? a : a === 'XLM' ? 'USDC' : 'XLM'
+    if (nextFrom !== from) (setFrom(nextFrom), setTurn((n) => n + 1))
+  }
   const valid = /^\d{1,15}(\.\d{1,7})?$/.test(amount) && Number(amount) > 0
 
   useEffect(() => {
@@ -138,11 +190,13 @@ function StellarSwap() {
 
   return (
     <div className="grid gap-5 xl:grid-cols-[1.4fr_1fr]">
+      <AnimatePresence>{picking && <TokenSheet side={picking} current={picking === 'pay' ? from : to} onPick={(a) => pick(picking, a)} onClose={() => setPicking(null)} />}</AnimatePresence>
       <Panel>
         <div className="p-5 sm:p-7">
           <Side
             label="You pay"
             asset={from}
+            onPick={() => setPicking('pay')}
             balance={state?.balances[from]}
             value={
               <input
@@ -170,6 +224,7 @@ function StellarSwap() {
             dark
             label="You receive"
             asset={to}
+            onPick={() => setPicking('receive')}
             balance={state?.balances[to]}
             value={
               <span className={cx('min-w-0 flex-1 truncate font-display text-6xl font-semibold tracking-tight', !quote && 'text-faint')}>

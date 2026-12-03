@@ -6,7 +6,7 @@ import { Button, CopyText, Dot, Empty, Field, PageHead, Panel, Segmented, Skelet
 import { reviewStellar } from '../../components/StellarReview'
 import { setState, uid, useStore } from '../../lib/store'
 import { CHAINS, bridge, cachedDeposit, detectChains, market, myAddress, short, evm, signSuiChallenge, stellar, sui, type BridgeDestination, type BridgeOrder, type ChainId } from '../../lib/stellar'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { toast } from '../../components/Toast'
 
 export default function Chains() {
@@ -354,9 +354,11 @@ const BRIDGE_DONE = new Set<BridgeOrder['status']>(['success', 'refunded', 'fail
 function Bridge() {
   const address = myAddress()
   const [opts, setOpts] = useState<{ available: boolean; reason?: string; destinations: BridgeDestination[] } | null | 'failed'>(null)
+  // Swap hands over the token picked on another chain: /app/networks?bridge=<assetId>
+  const [params] = useSearchParams()
   const [asset, setAsset] = useState<'USDC' | 'XLM'>('USDC')
   const [amount, setAmount] = useState('')
-  const [dest, setDest] = useState('')
+  const [dest, setDest] = useState(params.get('bridge') ?? '')
   const [recipient, setRecipient] = useState('')
   const [orders, setOrders] = useState<BridgeOrder[]>([])
   const [busy, setBusy] = useState(false)
