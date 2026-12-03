@@ -28,6 +28,7 @@
 @theme {
   --animate-pulse-ring: pulse-ring 2.6s cubic-bezier(0.2, 0.7, 0.2, 1) infinite;
   --animate-scan: scan 2.4s ease-in-out infinite;
+  --animate-qr-scan: qr-scan 2.8s ease-in-out infinite;
   --animate-float: float 6s ease-in-out infinite;
   --animate-blink: blink 4.2s ease-in-out infinite;
   --animate-look: look 8.4s ease-in-out infinite;
@@ -73,6 +74,15 @@
     100% {
       transform: scale(1.6);
       opacity: 0;
+    }
+  }
+  @keyframes qr-scan {
+    0%,
+    100% {
+      top: 4%;
+    }
+    50% {
+      top: 94%;
     }
   }
   @keyframes scan {
