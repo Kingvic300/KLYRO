@@ -1,0 +1,102 @@
+import { Injectable } from '@nestjs/common'
+import { InjectCtx } from '../../common/ctx'
+import type { Reader } from '../../common/decorators/params'
+import { z } from 'zod'
+import type { Ctx } from '../../context'
+import { bad, notFound, unavailable } from '../../lib/errors'
+import { rateLimit } from '../../lib/ratelimit'
+import { randomToken } from '../../lib/encoding'
+import { fromUnits, toUnits } from '../../stellar/actions'
+import { stellarNet, type StellarDeployment } from '../../stellar/net'
+import { bankFields, banks, cashoutFee, cashoutOff, linq, openPayout, publicOrder, refresh } from '../../stellar/cashout'
+import { event } from '../../stellar/events'
+
+/** Helpers shared by this service's routes. */
+const helpers = (ctx: Ctx) => {
+  const record = (address: string, title: string, detail: unknown) => event(ctx, { address, kind: 'cashout', title, detail })
+
+  const on = (): StellarDeployment => {
+    const why = cashoutOff(ctx)
+    if (why) throw unavailable(why, 'cashout_off')
+    return stellarNet(ctx)!
+  }
+  return { record, on }
+}
+
+@Injectable()
+export class CashoutService {
+  constructor(@InjectCtx() private readonly ctx: Ctx) {}
+
+  async getCashoutOptions() {
+    const ctx = this.ctx
+    const why = cashoutOff(ctx)
+    if (why) return ({ enabled: false, reason: why, banks: [], rate: null, feeBps: ctx.cfg.STELLAR_CASHOUT_FEE_BPS })
+    const [list, rate] = await Promise.all([banks(ctx), linq<{ rate?: number }>(ctx, '/b2b/rate', { auth: false }).catch(() => null)])
+    return { enabled: true, banks: list, rate: typeof rate?.rate === 'number' ? rate.rate : null, feeBps: ctx.cfg.STELLAR_CASHOUT_FEE_BPS }
+  }
+
+  async postAccountsByAddressCashoutVerifyBank(wallet: string, body: Reader) {
+    const ctx = this.ctx
+    const { on } = helpers(ctx)
+    on()
+    await rateLimit(ctx.redis, `cashout:vb:${wallet}`, 20, 3600)
+    const i = body(z.object(bankFields))
+    const v = await linq<{ accountName?: string; bankName?: string }>(ctx, '/b2b/verifybank', { method: 'POST', body: { bankCode: i.bankCode, accountNumber: i.accountNumber } })
+    if (!v.accountName) throw bad('The bank did not recognise that account.', 'bank_not_found')
+    return { accountName: v.accountName, bankName: v.bankName ?? null }
+  }
+
+  async postAccountsByAddressCashout(wallet: string, body: Reader) {
+    const ctx = this.ctx
+    const { on } = helpers(ctx)
+    const address = wallet
+    const n = on()
+    await rateLimit(ctx.redis, `cashout:q:${address}`, 10, 3600)
+    const i = body(z.object({ ...bankFields, amountNgn: z.number().min(100).max(ctx.cfg.LINQ_MAX_NGN) }))
+    const opened = await openPayout(ctx, { bankCode: i.bankCode, accountNumber: i.accountNumber, amountNgn: i.amountNgn, owner: address })
+    const usdc = opened.amount_usdc as string
+    const fee = cashoutFee(ctx, usdc)
+    const total = fromUnits(toUnits(usdc) + (fee ? toUnits(fee) : 0n))
+    // The user pays Klyro the amount and the fee, tied to this order; Klyro then funds Linq.
+    const requestId = randomToken(9)
+    await ctx.db.query(`insert into payment_requests (id, network, to_address, asset, amount, memo, expires_at) values ($1,$2,$3,'USDC',$4,$5,$6)`, [requestId, n.name, n.paymaster.publicKey(), total, `Klyro cash-out ${opened.id}`, opened.deadline ?? new Date(Date.now() + 30 * 60_000)])
+    const row = (await ctx.db.query(`update cashout_orders set fee_usdc = $2, request_id = $3 where id = $1 returning *`, [opened.id, fee, requestId])).rows[0]
+    return { order: publicOrder(row), klyroFee: fee ? { asset: 'USDC', amount: fee, bps: ctx.cfg.STELLAR_CASHOUT_FEE_BPS } : null, requestId, action: { type: 'transfer', asset: 'USDC', to: n.paymaster.publicKey(), amount: total } }
+  }
+
+  async postAccountsByAddressCashoutByIdDeposit(id: string, wallet: string, body: Reader) {
+    const ctx = this.ctx
+    const { record, on } = helpers(ctx)
+    const address = wallet
+    on()
+    const i = body(z.object({ txHash: z.string().regex(/^[0-9a-f]{64}$/) }))
+    const { rows } = await ctx.db.query('select * from cashout_orders where id = $1 and address = $2 and app_id is null', [id, address])
+    const o = rows[0]
+    if (!o) throw notFound()
+    // Paid to Klyro: Klyro recorded the deposit itself when it funded Linq.
+    if (o.status !== 'awaiting_deposit' || o.request_id) return ({ order: publicOrder(o) })
+    // Only a confirmed transfer from this account, of this amount, to this order's address counts.
+    const paid = await ctx.db.query(
+      `select 1 from stellar_events where tx_hash = $1 and address = $2 and status = 'confirmed' and detail->'action'->>'to' = $3 and detail->'action'->>'amount' = $4 and detail->'action'->>'asset' = 'USDC'`,
+      [i.txHash, address, o.pay_to, o.amount_usdc],
+    )
+    if (!paid.rowCount) throw bad('That transaction is not this cash-out deposit.', 'not_deposit')
+    const up = await ctx.db.query(`update cashout_orders set status = 'deposited', deposit_tx = $2, updated_at = now() where id = $1 and status = 'awaiting_deposit' returning *`, [o.id, i.txHash])
+    await record(address, `Cash-out started: ₦${o.amount_ngn} to ${o.bank_name} ••${o.account_last4}`, { orderId: o.id, tx: i.txHash })
+    return { order: publicOrder(up.rows[0] ?? o) }
+  }
+
+  async getAccountsByAddressCashout(wallet: string) {
+    const ctx = this.ctx
+    const { rows } = await ctx.db.query('select * from cashout_orders where address = $1 and app_id is null order by created_at desc limit 50', [wallet])
+    return { items: rows.map(publicOrder) }
+  }
+
+  async getAccountsByAddressCashoutById(id: string, wallet: string) {
+    const ctx = this.ctx
+    const { rows } = await ctx.db.query('select * from cashout_orders where id = $1 and address = $2 and app_id is null', [id, wallet])
+    if (!rows[0]) throw notFound()
+    const o = cashoutOff(ctx) ? rows[0] : await refresh(ctx, rows[0]).catch(() => rows[0])
+    return { order: publicOrder(o) }
+  }
+}

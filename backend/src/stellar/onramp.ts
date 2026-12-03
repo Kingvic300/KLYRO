@@ -14,14 +14,9 @@
  * Mainnet only, every order moves real money. Off unless cash-out is on (LINQ_ENABLED=1, a key,
  * Stellar mainnet) and STELLAR_ONRAMP_ENABLED is not 0.
  */
-import { Router } from '../http/router'
-import type { MiddlewareHandler } from '../http/context'
 import { createHash } from 'node:crypto'
-import { z } from 'zod'
 import type { Ctx } from '../context'
-import { ApiError, bad, notFound, unavailable } from '../lib/errors'
-import { body } from '../lib/http'
-import { rateLimit } from '../lib/ratelimit'
+import { ApiError, bad, unavailable } from '../lib/errors'
 import { randomToken } from '../lib/encoding'
 import { paymasterTransfer } from './core'
 import { fromUnits, toUnits } from './actions'
@@ -39,7 +34,7 @@ export function onrampOff(ctx: Ctx): string | null {
 }
 
 /** Klyro's reference for an account at Linq: stable, and reveals nothing about the address. */
-const customerRef = (address: string) => `kly_${createHash('sha256').update(address).digest('hex').slice(0, 24)}`
+export const customerRef = (address: string) => `kly_${createHash('sha256').update(address).digest('hex').slice(0, 24)}`
 
 /** Klyro's fee on `usdc` delivered, in base units. */
 const feeUnits = (ctx: Ctx, usdc: bigint) => (usdc * BigInt(ctx.cfg.STELLAR_ONRAMP_FEE_BPS)) / 10_000n
@@ -240,77 +235,3 @@ export async function onrampRate(ctx: Ctx) {
   return v
 }
 
-export function onrampRoutes(ctx: Ctx, requireStellar: MiddlewareHandler, record: (address: string, title: string, detail: unknown) => Promise<void>) {
-  const r = new Router<{ Variables: { stellarAddress: string; ipHash: string } }>()
-  const on = () => {
-    const why = onrampOff(ctx)
-    if (why) throw unavailable(why, 'onramp_off')
-  }
-
-  r.get('/onramp/options', async (c) => {
-    const why = onrampOff(ctx)
-    if (why) return c.json({ enabled: false, reason: why, rate: null, feeBps: ctx.cfg.STELLAR_ONRAMP_FEE_BPS, minNgn: ctx.cfg.LINQ_ONRAMP_MIN_NGN, maxNgn: ctx.cfg.LINQ_MAX_NGN })
-    const rate = await onrampRate(ctx).catch(() => null)
-    return c.json({ enabled: true, rate, feeBps: ctx.cfg.STELLAR_ONRAMP_FEE_BPS, minNgn: ctx.cfg.LINQ_ONRAMP_MIN_NGN, maxNgn: ctx.cfg.LINQ_MAX_NGN })
-  })
-
-  r.get('/accounts/:address/onramp/customer', requireStellar, async (c) => {
-    const { rows } = await ctx.db.query('select first_name, last_name, email, phone, verified_at from linq_customers where address = $1', [c.get('stellarAddress')])
-    const x = rows[0]
-    return c.json({ customer: x ? { firstName: x.first_name, lastName: x.last_name, email: x.email, phone: x.phone, verified: !!x.verified_at } : null })
-  })
-
-  r.post('/accounts/:address/onramp/customer', requireStellar, async (c) => {
-    const address = c.get('stellarAddress')
-    on()
-    await rateLimit(ctx.redis, `onramp:kyc:${address}`, 5, 3600)
-    const i = await body(
-      c,
-      z.object({
-        firstName: z.string().trim().min(1).max(60),
-        lastName: z.string().trim().min(1).max(60),
-        email: z.string().trim().email().max(120),
-        phone: z.string().trim().regex(/^(\+?234|0)[789][01]\d{8}$/, 'Use a Nigerian phone number, e.g. 08012345678.'),
-        nin: z.string().regex(/^\d{11}$/, 'A NIN is 11 digits.'),
-      }),
-    )
-    const ref = customerRef(address)
-    await ctx.db.query(
-      `insert into linq_customers (address, customer_ref, first_name, last_name, email, phone) values ($1,$2,$3,$4,$5,$6)
-       on conflict (address) do update set first_name = $3, last_name = $4, email = $5, phone = $6, updated_at = now()`,
-      [address, ref, i.firstName, i.lastName, i.email, i.phone],
-    )
-    await verifyCustomer(ctx, ref, i, i.nin)
-    await ctx.db.query('update linq_customers set verified_at = now(), updated_at = now() where address = $1', [address])
-    await record(address, 'NIN verified for buying with naira', {})
-    return c.json({ verified: true })
-  })
-
-  r.post('/accounts/:address/onramp', requireStellar, async (c) => {
-    const address = c.get('stellarAddress')
-    on()
-    const n = stellarNet(ctx)!
-    await rateLimit(ctx.redis, `onramp:q:${address}`, 10, 3600)
-    const i = await body(c, z.object({ amountNgn: z.number().min(ctx.cfg.LINQ_ONRAMP_MIN_NGN).max(ctx.cfg.LINQ_MAX_NGN) }))
-    const cust = (await ctx.db.query('select customer_ref, verified_at from linq_customers where address = $1', [address])).rows[0]
-    if (!cust?.verified_at) throw new ApiError(400, 'customer_not_verified', 'Verify your NIN before buying with naira.')
-    void n
-    const row = await openOrder(ctx, { linqRef: cust.customer_ref, amountNgn: i.amountNgn, deliverTo: address })
-    await record(address, `Buying ${row.deliver_usdc} USDC with ₦${row.amount_ngn}`, { orderId: row.id })
-    return c.json({ order: publicOrder(row) }, 201)
-  })
-
-  r.get('/accounts/:address/onramp', requireStellar, async (c) => {
-    const { rows } = await ctx.db.query('select * from onramp_orders where address = $1 and app_id is null order by created_at desc limit 50', [c.get('stellarAddress')])
-    return c.json({ items: rows.map(publicOrder) })
-  })
-
-  r.get('/accounts/:address/onramp/:id', requireStellar, async (c) => {
-    const { rows } = await ctx.db.query('select * from onramp_orders where id = $1 and address = $2 and app_id is null', [c.req.param('id'), c.get('stellarAddress')])
-    if (!rows[0]) throw notFound()
-    const o = onrampOff(ctx) ? rows[0] : await refresh(ctx, rows[0]).catch(() => rows[0])
-    return c.json({ order: publicOrder(o) })
-  })
-
-  return r
-}

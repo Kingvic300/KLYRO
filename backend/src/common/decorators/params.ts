@@ -50,3 +50,16 @@ export const ZBody = (schema: z.ZodType) => createParamDecorator((_: unknown, h:
 export const ZQuery = (schema: z.ZodType) => createParamDecorator((_: unknown, h: ExecutionContext) => parseQuery(req(h), schema))()
 /** The raw body as text (webhooks verify signatures over the exact bytes). */
 export const RawText = createParamDecorator((_: unknown, h: ExecutionContext) => rawBody(req(h))?.toString('utf8') ?? '')
+
+/** Reads and validates the body or query on demand, for handlers that must check something first. */
+export type Reader = <T extends z.ZodType>(schema: T) => z.infer<T>
+/** `@BodyReader() body: Reader`, then `body(schema)` where the handler is ready for it. */
+export const BodyReader = createParamDecorator((_: unknown, h: ExecutionContext): Reader => (schema) => parseBody(req(h), schema))
+/** `@QueryReader() query: Reader`, then `query(schema)`. */
+export const QueryReader = createParamDecorator((_: unknown, h: ExecutionContext): Reader => (schema) => parseQuery(req(h), schema))
+/** One query value (the first, when repeated), or undefined. */
+export const QueryValue = createParamDecorator((name: string, h: ExecutionContext) => {
+  const v = (req(h).query as Record<string, unknown>)[name]
+  const f = Array.isArray(v) ? v[0] : v
+  return typeof f === 'string' ? f : undefined
+})

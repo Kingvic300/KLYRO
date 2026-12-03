@@ -1,45 +1,23 @@
 /**
  * The Klyro HTTP server on NestJS (Express platform).
  *
- * Every feature is a Nest module with its own controller (built from the feature's route table),
- * mounted in a fixed order so the first matching route wins, as before. Cross-cutting behaviour
- * lives here: request ids and logging, CORS, the origin allow-list, a 64 KiB body limit (the raw
- * body is kept for webhook signatures), and one exception filter that turns errors into the
- * `{ error, code }` JSON every client expects.
+ * AppModule holds every feature module. Cross-cutting behaviour is set up here: request ids and
+ * logging, CORS, the origin allow-list, a 64 KiB body limit (the raw body is kept for webhook
+ * signatures), and one exception filter that turns errors into the `{ error, code }` JSON every
+ * client expects.
  */
 import 'reflect-metadata'
 import { createServer, type RequestListener, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { Module, type Type } from '@nestjs/common'
 import { NestFactory } from '@nestjs/core'
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { Ctx } from '../context'
 import { ApiErrorFilter } from '../common/filters/api-error.filter'
 import { originGuard, rawBody, requestLog } from '../common/middleware/http.middleware'
-import { controllerFor, type FlatRoute } from '../http/router'
 import { AppModule } from '../app.module'
 
-export interface Feature {
-  name: string
-  routes: FlatRoute[]
-}
-
-function named<T extends Type>(cls: T, name: string): T {
-  Object.defineProperty(cls, 'name', { value: name })
-  return cls
-}
-
-/** One module serving route tables, one controller per table, in order. */
-function appModuleFor(features: Feature[]) {
-  const M = named(class {}, 'RouteTablesModule')
-  Module({ controllers: features.map((f) => controllerFor(f.name, f.routes)) })(M)
-  return M
-}
-
-export async function createNest(ctx: Ctx, features: Feature[]) {
-  // Route tables not yet moved into their own module are served by one adapter module, after the rest.
-  const legacy = features.length ? [appModuleFor(features)] : []
-  const app = await NestFactory.create<NestExpressApplication>(AppModule.forRoot(ctx, legacy), { logger: false, bodyParser: false })
+export async function createNest(ctx: Ctx) {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule.forRoot(ctx), { logger: false, bodyParser: false })
   const origins = ctx.cfg.CORS_ALLOWED_ORIGINS
   app.disable('x-powered-by')
   app.use(requestLog(ctx))
@@ -62,10 +40,10 @@ export async function createNest(ctx: Ctx, features: Feature[]) {
  * host, `listen()` for a long-running process, and `request()` for tests (a real HTTP round trip
  * to a private port, returning a fetch Response).
  */
-export function klyroServer(ctx: Ctx, features: () => Feature[]) {
+export function klyroServer(ctx: Ctx) {
   let ready: Promise<NestExpressApplication> | null = null
   let testServer: Promise<Server> | null = null
-  const init = () => (ready ??= createNest(ctx, features()))
+  const init = () => (ready ??= createNest(ctx))
   const listener = async () => (await init()).getHttpAdapter().getInstance() as RequestListener
   return {
     init,

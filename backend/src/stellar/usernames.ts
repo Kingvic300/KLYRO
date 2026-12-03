@@ -5,21 +5,14 @@
  * that runs out stays with its wallet for a 30-day grace period (still payable, renewable only by
  * that wallet), then anyone may buy it. Looking a name up is public, like an address.
  */
-import { Router } from '../http/router'
-import type { MiddlewareHandler } from '../http/context'
-import { z } from 'zod'
 import type { Ctx } from '../context'
-import { ApiError, bad, notFound, unavailable } from '../lib/errors'
-import { body, query } from '../lib/http'
-import { rateLimit } from '../lib/ratelimit'
-import { randomToken } from '../lib/encoding'
-import { stellarAddress, toUnits } from './actions'
+import { toUnits } from './actions'
 import { paymasterTransfer } from './core'
 import { stellarNet } from './net'
 
 export const GRACE_DAYS = 30
 /** How long a name is held for a buyer while they pay. */
-const HOLD_MINUTES = 30
+export const HOLD_MINUTES = 30
 
 /** Names that would let someone pose as Klyro or a role. */
 const RESERVED = new Set([
@@ -39,12 +32,12 @@ export function normalizeUsername(input: string): { ok: true; name: string } | {
 }
 
 /** SQL for "still belongs to its wallet": not past expiry plus the grace period. */
-const LIVE = `expires_at + interval '${GRACE_DAYS} days' > now()`
+export const LIVE = `expires_at + interval '${GRACE_DAYS} days' > now()`
 
 type Availability = { available: true; renew: boolean } | { available: false; reason: string }
 
 /** Whether `address` may buy (or renew) `name` now. */
-async function availability(ctx: Ctx, name: string, address: string): Promise<Availability> {
+export async function availability(ctx: Ctx, name: string, address: string): Promise<Availability> {
   const owned = (await ctx.db.query(`select address from stellar_usernames where name = $1 and ${LIVE}`, [name])).rows[0]
   if (owned && owned.address !== address) return { available: false, reason: 'Someone already has that username.' }
   if (owned) return { available: true, renew: true }
@@ -102,72 +95,3 @@ async function refundUsername(ctx: Ctx, o: Record<string, any>, error: string) {
   }
 }
 
-export function usernameRoutes(ctx: Ctx, requireStellar: MiddlewareHandler) {
-  const r = new Router<{ Variables: { stellarAddress: string; ipHash: string } }>()
-  const price = () => ctx.cfg.USERNAME_PRICE_USDC
-
-  /** The wallet behind @name. */
-  r.get('/usernames/:name', async (c) => {
-    await rateLimit(ctx.redis, `un:get:${c.get('ipHash')}`, 120, 60)
-    const n = normalizeUsername(c.req.param('name'))
-    if (!n.ok) throw notFound('No Klyro user has that username.')
-    const { rows } = await ctx.db.query(`select name, address from stellar_usernames where name = $1 and ${LIVE}`, [n.name])
-    if (!rows[0]) throw notFound('No Klyro user has that username.')
-    return c.json({ name: rows[0].name as string, address: rows[0].address as string })
-  })
-
-  /** The username of a wallet, if it has one, and when it runs out. */
-  r.get('/usernames', async (c) => {
-    await rateLimit(ctx.redis, `un:rev:${c.get('ipHash')}`, 120, 60)
-    const q = query(c, z.object({ address: stellarAddress }))
-    const { rows } = await ctx.db.query(`select name, expires_at from stellar_usernames where address = $1 and ${LIVE}`, [q.address])
-    return c.json({ name: (rows[0]?.name as string | undefined) ?? null, expiresAt: rows[0]?.expires_at ?? null, graceDays: GRACE_DAYS, priceUsdc: price() })
-  })
-
-  /** Whether this wallet can buy a name, and the price. */
-  r.get('/accounts/:address/username/quote', requireStellar, async (c) => {
-    await rateLimit(ctx.redis, `un:q:${c.get('stellarAddress')}`, 120, 60)
-    const q = query(c, z.object({ name: z.string().max(40) }))
-    const n = normalizeUsername(q.name)
-    if (!n.ok) return c.json({ name: q.name, available: false, reason: n.reason, priceUsdc: price() })
-    const a = await availability(ctx, n.name, c.get('stellarAddress'))
-    return c.json({ name: n.name, ...a, priceUsdc: price(), years: 1 })
-  })
-
-  /**
-   * Opens an order for a name (a new one, or renewing this wallet's own): the wallet pays Klyro
-   * the year's price through a payment request, and the name is granted when that confirms.
-   */
-  r.post('/accounts/:address/username/order', requireStellar, async (c) => {
-    const address = c.get('stellarAddress')
-    const net = stellarNet(ctx)
-    if (!net) throw unavailable('Usernames need the Stellar network.', 'stellar_off')
-    await rateLimit(ctx.redis, `un:o:${address}`, 20, 3600)
-    const i = await body(c, z.object({ name: z.string().max(40) }))
-    const n = normalizeUsername(i.name)
-    if (!n.ok) throw bad(n.reason, 'invalid_username')
-    const a = await availability(ctx, n.name, address)
-    if (!a.available) throw new ApiError(409, 'username_taken', a.reason)
-    const id = `un_${randomToken(8)}`
-    const requestId = randomToken(9)
-    const amount = price()
-    await ctx.db.query(`insert into payment_requests (id, network, to_address, asset, amount, memo, expires_at) values ($1,$2,$3,'USDC',$4,$5, now() + make_interval(mins => $6))`, [
-      requestId,
-      net.name,
-      net.paymaster.publicKey(),
-      amount,
-      `Klyro username @${n.name}, 1 year`,
-      HOLD_MINUTES,
-    ])
-    await ctx.db.query(`insert into username_orders (id, address, name, kind, price_usdc, request_id) values ($1,$2,$3,$4,$5,$6)`, [id, address, n.name, a.renew ? 'renew' : 'buy', amount, requestId])
-    return c.json({ orderId: id, name: n.name, kind: a.renew ? 'renew' : 'buy', priceUsdc: amount, requestId, action: { type: 'transfer', asset: 'USDC', to: net.paymaster.publicKey(), amount } }, 201)
-  })
-
-  /** Gives the name up now (no refund for the rest of the year). */
-  r.delete('/accounts/:address/username', requireStellar, async (c) => {
-    await ctx.db.query('delete from stellar_usernames where address = $1', [c.get('stellarAddress')])
-    return c.json({ ok: true })
-  })
-
-  return r
-}

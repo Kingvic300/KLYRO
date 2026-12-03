@@ -3,11 +3,10 @@
  * Scopes: relay (sponsor this app's users' fees), sponsor:read (usage), sponsor:admin (policy, keys).
  * A key identifies the paying app. It never stands in for a user's session or passkey signature.
  */
-import type { MiddlewareHandler } from '../http/context'
 import { randomUUID } from 'node:crypto'
-import type { AppKeyInfo, Ctx, Env } from '../context'
+import type { AppKeyInfo, Ctx } from '../context'
 import { b64url, randomToken, sha256 } from '../lib/encoding'
-import { ApiError, unauthorized } from '../lib/errors'
+import { unauthorized } from '../lib/errors'
 
 export type Scope = 'relay' | 'sponsor:read' | 'sponsor:admin'
 
@@ -29,30 +28,6 @@ export async function lookupAppKey(ctx: Ctx, key: string): Promise<AppKeyInfo | 
     [Buffer.from(sha256(key))],
   )
   return rows[0] ? { id: rows[0].id, sponsorId: Number(rows[0].sponsor_id), scopes: rows[0].scopes } : null
-}
-
-/** Resolves X-Klyro-App-Key (if present). A bad key is an error, never a silent fallback to the default sponsor. */
-export function appKey(ctx: Ctx, required?: Scope): MiddlewareHandler<Env> {
-  return async (c, next) => {
-    const h = c.req.header('x-klyro-app-key')
-    let info: AppKeyInfo | null = null
-    if (h) {
-      info = await lookupAppKey(ctx, h)
-      // Legacy sponsor.api_key_hash keys (Part 1) keep working for relay only.
-      if (!info) {
-        const legacy = (await ctx.db.query('select id from sponsors where api_key_hash = $1', [Buffer.from(sha256(h))])).rows[0]
-        if (legacy) info = { id: 'legacy', sponsorId: Number(legacy.id), scopes: ['relay'] }
-      }
-      if (!info) throw new ApiError(401, 'unauthorized', 'Unknown, expired or revoked app key.')
-    }
-    if (required) {
-      if (!info) throw new ApiError(401, 'unauthorized', 'This route needs an app key (X-Klyro-App-Key).')
-      const ok = info.scopes.includes(required) || (required === 'sponsor:read' && info.scopes.includes('sponsor:admin'))
-      if (!ok) throw new ApiError(403, 'unauthorized', `This app key lacks the ${required} scope.`)
-    }
-    c.set('appKey', info)
-    await next()
-  }
 }
 
 export const requireAppScope = (info: AppKeyInfo | null, scope: Scope) => {

@@ -5,7 +5,7 @@ import { prepare, sessionSignature, submit } from './core'
 import { build, describe, effects } from './actions'
 import { stellarNet } from './net'
 import { decryptSecret } from './secrets'
-import { event, explainChainError } from './routes'
+import { event, explainChainError } from './wallet'
 import { tierRisks } from './kyc'
 
 export async function recurringTick(ctx: Ctx) {

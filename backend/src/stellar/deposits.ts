@@ -9,11 +9,8 @@
  * which must never be mistaken for a user's deposit. Unknown memos and unsupported assets are kept
  * as 'unmatched' for a person to resolve. A failed forward is never retried by itself.
  */
-import { Router } from '../http/router'
-import type { MiddlewareHandler } from '../http/context'
 import { Keypair } from '@stellar/stellar-sdk'
 import type { Ctx } from '../context'
-import { unavailable } from '../lib/errors'
 import { paymasterTransfer } from './core'
 import { muxed, toUnits } from './actions'
 import { stellarNet, tokens, type StellarDeployment } from './net'
@@ -131,13 +128,3 @@ async function handleOrder(ctx: Ctx, kp: Keypair, opId: string, txHash: string, 
   }
 }
 
-export function depositRoutes(ctx: Ctx, requireStellar: MiddlewareHandler) {
-  const r = new Router<{ Variables: { stellarAddress: string } }>()
-  /** Where to send XLM or USDC from an exchange or any wallet: the G address and this wallet's memo. */
-  r.get('/accounts/:address/deposit', requireStellar, async (c) => {
-    const d = await depositFor(ctx, c.get('stellarAddress'))
-    if (!d) throw unavailable('Deposits by address and memo are not set up on this deployment.', 'deposit_off')
-    return c.json(d)
-  })
-  return r
-}

@@ -2,7 +2,20 @@
 
 # Klyro backend
 
-The Klyro server. It registers passkey accounts, issues sessions, relays signed actions to the Klyro program, pays their fees from a paymaster, coordinates guardian recovery and sends email. It holds every secret the browser must never see. Built with NestJS (Express platform) on Node.js (run with `tsx`), Postgres and Redis. Each feature is a Nest module whose controller is built from its route table (`src/http/router.ts`); `src/nest/server.ts` holds the cross-cutting pieces: request ids and logging, CORS, the origin allow-list, the 64 KiB body limit and the error filter.
+The Klyro server. It registers passkey accounts, issues sessions, relays signed actions to the Klyro program, pays their fees from a paymaster, coordinates guardian recovery and sends email. It holds every secret the browser must never see. Built with NestJS (Express platform) on Node.js (run with `tsx`), Postgres and Redis. It uses the standard Nest layout:
+
+```
+src/
+  app.module.ts          every feature module, in match order
+  core/core.module.ts    provides the shared context (config, Postgres, Redis, chains) as CTX
+  common/                guards (network, session, Stellar sign-in, staff, app keys, rate limits),
+                         parameter decorators (session, network, validated body and query),
+                         the error filter and the request middleware
+  modules/<feature>/     <feature>.module.ts, <feature>.controller.ts, <feature>.service.ts
+  nest/server.ts         bootstrap: middleware, CORS, error filter; listen() and request() for tests
+```
+
+Controllers only map HTTP onto service calls; services hold the logic and get the context with `@InjectCtx()`. Domain code that is not HTTP (chains, sessions, workers, providers) stays in its own folders (`src/stellar`, `src/auth`, `src/relayer`, ...).
 
 It cannot move funds on its own: every action is signed by the user's passkey over a `KLYRO_V1` message, and the program rebuilds and checks that message on-chain.
 

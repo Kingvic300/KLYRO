@@ -1,0 +1,116 @@
+import { Controller, Get, HttpCode, Inject, Param, Post, Res, UseGuards } from '@nestjs/common'
+import type { Response } from 'express'
+import { BodyReader, IpHash, QueryReader, Var, type Reader } from '../../common/decorators/params'
+import { ConnectKeyGuard } from './connect-key.guard'
+import type { DevApp } from '../../connect/connect'
+import { ConnectService } from './connect.service'
+
+@Controller('v1/connect')
+export class ConnectController {
+  constructor(@Inject(ConnectService) private readonly svc: ConnectService) {}
+
+  @Get('apps/:id')
+  getAppsById(@Param('id') id: string, @IpHash() ipHash: string) {
+    return this.svc.getAppsById(id, ipHash)
+  }
+
+  @Post('apps/:id/events')
+  @HttpCode(200)
+  postAppsByIdEvents(@Param('id') id: string, @IpHash() ipHash: string, @BodyReader() body: Reader) {
+    return this.svc.postAppsByIdEvents(id, ipHash, body)
+  }
+
+  @Post('payment-requests')
+  @UseGuards(ConnectKeyGuard)
+  postPaymentRequests(@Var('devApp') devApp: DevApp, @BodyReader() body: Reader) {
+    return this.svc.postPaymentRequests(devApp, body)
+  }
+
+  @Get('payment-requests/:id')
+  @UseGuards(ConnectKeyGuard)
+  getPaymentRequestsById(@Param('id') id: string, @Var('devApp') devApp: DevApp) {
+    return this.svc.getPaymentRequestsById(id, devApp)
+  }
+
+  @Get('naira/rate')
+  @UseGuards(ConnectKeyGuard)
+  getNairaRate() {
+    return this.svc.getNairaRate()
+  }
+
+  @Post('naira/customers')
+  @HttpCode(200)
+  @UseGuards(ConnectKeyGuard)
+  postNairaCustomers(@Var('devApp') devApp: DevApp, @BodyReader() body: Reader) {
+    return this.svc.postNairaCustomers(devApp, body)
+  }
+
+  @Get('naira/customers/:ref')
+  @UseGuards(ConnectKeyGuard)
+  getNairaCustomersByRef(@Param('ref') ref: string, @Var('devApp') devApp: DevApp) {
+    return this.svc.getNairaCustomersByRef(ref, devApp)
+  }
+
+  @Post('naira/orders')
+  @HttpCode(200)
+  @UseGuards(ConnectKeyGuard)
+  postNairaOrders(@Var('devApp') devApp: DevApp, @BodyReader() body: Reader, @Res({ passthrough: true }) res: Response) {
+    return this.svc.postNairaOrders(devApp, body, res)
+  }
+
+  @Get('naira/orders/:id')
+  @UseGuards(ConnectKeyGuard)
+  getNairaOrdersById(@Param('id') id: string, @Var('devApp') devApp: DevApp) {
+    return this.svc.getNairaOrdersById(id, devApp)
+  }
+
+  @Get('naira/orders')
+  @UseGuards(ConnectKeyGuard)
+  getNairaOrders(@Var('devApp') devApp: DevApp, @QueryReader() query: Reader) {
+    return this.svc.getNairaOrders(devApp, query)
+  }
+
+  @Get('naira/banks')
+  @UseGuards(ConnectKeyGuard)
+  getNairaBanks() {
+    return this.svc.getNairaBanks()
+  }
+
+  @Post('naira/verify-bank')
+  @HttpCode(200)
+  @UseGuards(ConnectKeyGuard)
+  postNairaVerifyBank(@Var('devApp') devApp: DevApp, @BodyReader() body: Reader) {
+    return this.svc.postNairaVerifyBank(devApp, body)
+  }
+
+  @Post('naira/payouts')
+  @HttpCode(200)
+  @UseGuards(ConnectKeyGuard)
+  postNairaPayouts(@Var('devApp') devApp: DevApp, @BodyReader() body: Reader, @Res({ passthrough: true }) res: Response) {
+    return this.svc.postNairaPayouts(devApp, body, res)
+  }
+
+  @Get('naira/payouts/:id')
+  @UseGuards(ConnectKeyGuard)
+  getNairaPayoutsById(@Param('id') id: string, @Var('devApp') devApp: DevApp) {
+    return this.svc.getNairaPayoutsById(id, devApp)
+  }
+
+  @Get('naira/payouts')
+  @UseGuards(ConnectKeyGuard)
+  getNairaPayouts(@Var('devApp') devApp: DevApp, @QueryReader() query: Reader) {
+    return this.svc.getNairaPayouts(devApp, query)
+  }
+
+  @Post('verify-message')
+  @HttpCode(200)
+  @UseGuards(ConnectKeyGuard)
+  postVerifyMessage(@Var('devApp') devApp: DevApp, @BodyReader() body: Reader) {
+    return this.svc.postVerifyMessage(devApp, body)
+  }
+
+  @Get('message-challenge')
+  getMessageChallenge(@QueryReader() query: Reader) {
+    return this.svc.getMessageChallenge(query)
+  }
+}

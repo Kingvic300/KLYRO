@@ -10,14 +10,10 @@
  * so nothing reaches the network through Klyro above the tier). The account's own on-chain
  * limits still apply on top. NIN and BVN are never stored, only a keyed hash and the last 4.
  */
-import { Router } from '../http/router'
-import type { MiddlewareHandler } from '../http/context'
 import { createHmac } from 'node:crypto'
 import { z } from 'zod'
 import type { Ctx } from '../context'
-import { ApiError, bad, notFound, unauthorized, unavailable } from '../lib/errors'
-import { body } from '../lib/http'
-import { rateLimit } from '../lib/ratelimit'
+import { unavailable } from '../lib/errors'
 import { usdPrice } from '../market/market'
 import { tokenOf, type StellarAction } from './actions'
 import type { StellarDeployment } from './net'
@@ -46,7 +42,7 @@ interface Identity {
   dob: string | null
 }
 
-async function lookup(ctx: Ctx, kind: 'nin' | 'bvn', number: string): Promise<Identity | null> {
+export async function lookup(ctx: Ctx, kind: 'nin' | 'bvn', number: string): Promise<Identity | null> {
   if (ctx.cfg.KYC_PROVIDER === 'none') throw unavailable('Identity checks are not enabled on this deployment.', 'not_configured')
   if (ctx.cfg.KYC_PROVIDER === 'mock') {
     // Development: numbers starting 000 are "not found"; anything else matches the name given.
@@ -66,13 +62,13 @@ function toIsoDate(s: string) {
   const d = new Date(s)
   return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10)
 }
-const norm = (s: string) => s.normalize('NFKD').replace(/[^a-z]/gi, '').toLowerCase()
-function matches(id: Identity, first: string, last: string, dob: string) {
+export const norm = (s: string) => s.normalize('NFKD').replace(/[^a-z]/gi, '').toLowerCase()
+export function matches(id: Identity, first: string, last: string, dob: string) {
   if (id.firstName === '*') return true
   const names = [norm(id.firstName), norm(id.lastName)]
   return names.includes(norm(first)) && names.includes(norm(last)) && (!id.dob || id.dob === dob)
 }
-const hash = (ctx: Ctx, kind: string, n: string) => createHmac('sha256', ctx.cfg.KYC_HASH_SECRET).update(`${kind}:${n}`).digest('hex')
+export const hash = (ctx: Ctx, kind: string, n: string) => createHmac('sha256', ctx.cfg.KYC_HASH_SECRET).update(`${kind}:${n}`).digest('hex')
 
 /* ---------------------------------------------------------------- enforcement */
 
@@ -126,98 +122,7 @@ export async function tierRisks(ctx: Ctx, n: StellarDeployment, address: string,
 
 /* ---------------------------------------------------------------- routes */
 
-const name = z.string().trim().min(1).max(60)
-const dob = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
-const eleven = z.string().regex(/^\d{11}$/, 'must be 11 digits')
+export const name = z.string().trim().min(1).max(60)
+export const dob = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+export const eleven = z.string().regex(/^\d{11}$/, 'must be 11 digits')
 
-export function kycRoutes(ctx: Ctx, requireStellar: MiddlewareHandler, record: (address: string, title: string, detail?: unknown, status?: 'confirmed' | 'failed') => Promise<void>) {
-  const r = new Router<{ Variables: { stellarAddress: string; ipHash: string } }>()
-
-  const view = async (address: string) => {
-    const k = await tierOf(ctx, address)
-    const tier = k?.tier ?? 0
-    return {
-      tier,
-      tiers: TIERS.map((t) => ({ ...t, perTxNgn: Math.round(t.perTxUsd * ctx.cfg.NGN_PER_USD), dailyNgn: Math.round(t.dailyUsd * ctx.cfg.NGN_PER_USD) })),
-      name: k?.first_name ? `${k.first_name} ${k.last_name}` : null,
-      nin: k?.nin_last4 ? { last4: k.nin_last4, at: k.nin_at } : null,
-      bvn: k?.bvn_last4 ? { last4: k.bvn_last4, at: k.bvn_at } : null,
-      tier3: { status: k?.tier3_status ?? 'none', note: k?.tier3_note ?? null },
-      provider: ctx.cfg.KYC_PROVIDER,
-    }
-  }
-
-  r.get('/accounts/:address/kyc', requireStellar, async (c) => c.json(await view(c.get('stellarAddress'))))
-
-  const verify = (kind: 'nin' | 'bvn') =>
-    r.post(`/accounts/:address/kyc/${kind}`, requireStellar, async (c) => {
-      const address = c.get('stellarAddress')
-      await rateLimit(ctx.redis, `kyc:${address}`, 5, 3600)
-      const i = await body(c, z.object({ number: eleven, firstName: name, lastName: name, dob }))
-      const k = await tierOf(ctx, address)
-      if (kind === 'bvn' && (k?.tier ?? 0) < 1) throw bad('Verify your NIN first.', 'tier_order')
-      const id = await lookup(ctx, kind, i.number)
-      if (!id || !matches(id, i.firstName, i.lastName, i.dob)) {
-        await record(address, `${kind.toUpperCase()} verification failed`, { last4: i.number.slice(-4) }, 'failed')
-        throw new ApiError(422, 'kyc_mismatch', `That ${kind.toUpperCase()} does not match the name and date of birth you entered.`)
-      }
-      if (k?.first_name && kind === 'bvn' && (norm(k.first_name) !== norm(i.firstName) || norm(k.last_name) !== norm(i.lastName))) throw new ApiError(422, 'kyc_mismatch', 'The BVN name must match the name on your NIN.')
-      const h = hash(ctx, kind, i.number)
-      try {
-        await ctx.db.query(
-          `insert into kyc (address, tier, first_name, last_name, dob, ${kind}_hash, ${kind}_last4, ${kind}_at) values ($1, $2, $3, $4, $5, $6, $7, now())
-           on conflict (address) do update set tier = greatest(kyc.tier, excluded.tier), first_name = coalesce(kyc.first_name, excluded.first_name), last_name = coalesce(kyc.last_name, excluded.last_name),
-             dob = coalesce(kyc.dob, excluded.dob), ${kind}_hash = excluded.${kind}_hash, ${kind}_last4 = excluded.${kind}_last4, ${kind}_at = now(), updated_at = now()`,
-          [address, kind === 'nin' ? 1 : 2, i.firstName, i.lastName, i.dob, h, i.number.slice(-4)],
-        )
-      } catch (e) {
-        if ((e as { code?: string }).code === '23505') throw new ApiError(409, 'kyc_in_use', `That ${kind.toUpperCase()} already verifies another Klyro account.`)
-        throw e
-      }
-      await record(address, `${kind.toUpperCase()} verified: now ${TIERS[kind === 'nin' ? 1 : 2].name}`, { last4: i.number.slice(-4) })
-      return c.json(await view(address))
-    })
-  verify('nin')
-  verify('bvn')
-
-  r.post('/accounts/:address/kyc/address', requireStellar, async (c) => {
-    const address = c.get('stellarAddress')
-    const i = await body(
-      c,
-      z.object({
-        street: z.string().trim().min(3).max(120),
-        city: z.string().trim().min(2).max(60),
-        state: z.string().trim().min(2).max(40),
-        idType: z.enum(['drivers_licence', 'international_passport', 'voters_card']),
-        idNumber: z.string().trim().regex(/^[A-Z0-9-]{6,20}$/i),
-      }),
-    )
-    const k = await tierOf(ctx, address)
-    if ((k?.tier ?? 0) < 2) throw bad('Verify your BVN first.', 'tier_order')
-    if (k.tier3_status === 'pending') throw bad('Your address is already being reviewed.', 'pending')
-    await ctx.db.query(`update kyc set address_json = $2, id_type = $3, id_last4 = $4, tier3_status = 'pending', tier3_note = null, updated_at = now() where address = $1`, [
-      address,
-      JSON.stringify({ street: i.street, city: i.city, state: i.state }),
-      i.idType,
-      i.idNumber.slice(-4),
-    ])
-    await record(address, 'Address and ID sent for Tier 3 review', { idType: i.idType })
-    return c.json(await view(address))
-  })
-
-  /** Tier 3 review (staff). Bearer ADMIN_TOKEN. */
-  r.post('/admin/kyc/:address/review', async (c) => {
-    const { staffOf } = await import('../admin/admin')
-    if (!(await staffOf(ctx, c.req.header('authorization')))) throw unauthorized('Staff only.')
-    const i = await body(c, z.object({ approve: z.boolean(), note: z.string().max(200).optional() }))
-    const address = c.req.param('address')
-    const { rowCount } = await ctx.db.query(
-      `update kyc set tier3_status = $2, tier = case when $2 = 'approved' then 3 else tier end, tier3_note = $3, updated_at = now() where address = $1 and tier3_status = 'pending'`,
-      [address, i.approve ? 'approved' : 'rejected', i.note ?? null],
-    )
-    if (!rowCount) throw notFound('No pending review for that account.')
-    await record(address, i.approve ? 'Tier 3 approved' : 'Tier 3 review declined', { note: i.note ?? null }, i.approve ? 'confirmed' : 'failed')
-    return c.json({ ok: true })
-  })
-  return r
-}

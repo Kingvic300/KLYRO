@@ -15,18 +15,14 @@
  * Linq is mainnet only and every order moves real money. Off unless LINQ_ENABLED=1, LINQ_API_KEY
  * is set and Stellar runs on mainnet. The browser never talks to Linq.
  */
-import { Router } from '../http/router'
-import type { MiddlewareHandler } from '../http/context'
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
 import type { Ctx } from '../context'
-import { ApiError, bad, notFound, unavailable } from '../lib/errors'
-import { body } from '../lib/http'
-import { rateLimit } from '../lib/ratelimit'
+import { ApiError, bad, unavailable } from '../lib/errors'
 import { randomToken } from '../lib/encoding'
 import { paymasterTransfer } from './core'
 import { fromUnits, toUnits } from './actions'
-import { stellarNet, tokens, type StellarDeployment } from './net'
+import { stellarNet, tokens } from './net'
 
 type Status = 'awaiting_deposit' | 'deposited' | 'processing' | 'success' | 'refund_due' | 'refunding' | 'refunded' | 'failed' | 'expired'
 const FINAL = new Set<Status>(['success', 'refunded', 'failed', 'expired'])
@@ -81,7 +77,7 @@ export const dec = (n: unknown, dp: number) => {
 }
 
 let banksCache: { at: number; list: { name: string; code: string }[] } | null = null
-async function banks(ctx: Ctx) {
+export async function banks(ctx: Ctx) {
   if (banksCache && Date.now() - banksCache.at < 24 * 3600_000) return banksCache.list
   let list: { name: string; code: string }[] = []
   try {
@@ -378,79 +374,5 @@ export function cashoutFee(ctx: Ctx, amount: string): string | null {
   return units > 0n ? fromUnits(units) : null
 }
 
-const bankFields = { bankCode: z.string().regex(/^\d{3,6}$/), accountNumber: z.string().regex(/^\d{10}$/, 'Account numbers are 10 digits.') }
+export const bankFields = { bankCode: z.string().regex(/^\d{3,6}$/), accountNumber: z.string().regex(/^\d{10}$/, 'Account numbers are 10 digits.') }
 
-export function cashoutRoutes(ctx: Ctx, requireStellar: MiddlewareHandler, record: (address: string, title: string, detail: unknown) => Promise<void>) {
-  const r = new Router<{ Variables: { stellarAddress: string; ipHash: string } }>()
-  const on = (): StellarDeployment => {
-    const why = cashoutOff(ctx)
-    if (why) throw unavailable(why, 'cashout_off')
-    return stellarNet(ctx)!
-  }
-
-  r.get('/cashout/options', async (c) => {
-    const why = cashoutOff(ctx)
-    if (why) return c.json({ enabled: false, reason: why, banks: [], rate: null, feeBps: ctx.cfg.STELLAR_CASHOUT_FEE_BPS })
-    const [list, rate] = await Promise.all([banks(ctx), linq<{ rate?: number }>(ctx, '/b2b/rate', { auth: false }).catch(() => null)])
-    return c.json({ enabled: true, banks: list, rate: typeof rate?.rate === 'number' ? rate.rate : null, feeBps: ctx.cfg.STELLAR_CASHOUT_FEE_BPS })
-  })
-
-  r.post('/accounts/:address/cashout/verify-bank', requireStellar, async (c) => {
-    on()
-    await rateLimit(ctx.redis, `cashout:vb:${c.get('stellarAddress')}`, 20, 3600)
-    const i = await body(c, z.object(bankFields))
-    const v = await linq<{ accountName?: string; bankName?: string }>(ctx, '/b2b/verifybank', { method: 'POST', body: { bankCode: i.bankCode, accountNumber: i.accountNumber } })
-    if (!v.accountName) throw bad('The bank did not recognise that account.', 'bank_not_found')
-    return c.json({ accountName: v.accountName, bankName: v.bankName ?? null })
-  })
-
-  r.post('/accounts/:address/cashout', requireStellar, async (c) => {
-    const address = c.get('stellarAddress')
-    const n = on()
-    await rateLimit(ctx.redis, `cashout:q:${address}`, 10, 3600)
-    const i = await body(c, z.object({ ...bankFields, amountNgn: z.number().min(100).max(ctx.cfg.LINQ_MAX_NGN) }))
-    const opened = await openPayout(ctx, { bankCode: i.bankCode, accountNumber: i.accountNumber, amountNgn: i.amountNgn, owner: address })
-    const usdc = opened.amount_usdc as string
-    const fee = cashoutFee(ctx, usdc)
-    const total = fromUnits(toUnits(usdc) + (fee ? toUnits(fee) : 0n))
-    // The user pays Klyro the amount and the fee, tied to this order; Klyro then funds Linq.
-    const requestId = randomToken(9)
-    await ctx.db.query(`insert into payment_requests (id, network, to_address, asset, amount, memo, expires_at) values ($1,$2,$3,'USDC',$4,$5,$6)`, [requestId, n.name, n.paymaster.publicKey(), total, `Klyro cash-out ${opened.id}`, opened.deadline ?? new Date(Date.now() + 30 * 60_000)])
-    const row = (await ctx.db.query(`update cashout_orders set fee_usdc = $2, request_id = $3 where id = $1 returning *`, [opened.id, fee, requestId])).rows[0]
-    return c.json({ order: publicOrder(row), klyroFee: fee ? { asset: 'USDC', amount: fee, bps: ctx.cfg.STELLAR_CASHOUT_FEE_BPS } : null, requestId, action: { type: 'transfer', asset: 'USDC', to: n.paymaster.publicKey(), amount: total } }, 201)
-  })
-
-  r.post('/accounts/:address/cashout/:id/deposit', requireStellar, async (c) => {
-    const address = c.get('stellarAddress')
-    on()
-    const i = await body(c, z.object({ txHash: z.string().regex(/^[0-9a-f]{64}$/) }))
-    const { rows } = await ctx.db.query('select * from cashout_orders where id = $1 and address = $2 and app_id is null', [c.req.param('id'), address])
-    const o = rows[0]
-    if (!o) throw notFound()
-    // Paid to Klyro: Klyro recorded the deposit itself when it funded Linq.
-    if (o.status !== 'awaiting_deposit' || o.request_id) return c.json({ order: publicOrder(o) })
-    // Only a confirmed transfer from this account, of this amount, to this order's address counts.
-    const paid = await ctx.db.query(
-      `select 1 from stellar_events where tx_hash = $1 and address = $2 and status = 'confirmed' and detail->'action'->>'to' = $3 and detail->'action'->>'amount' = $4 and detail->'action'->>'asset' = 'USDC'`,
-      [i.txHash, address, o.pay_to, o.amount_usdc],
-    )
-    if (!paid.rowCount) throw bad('That transaction is not this cash-out deposit.', 'not_deposit')
-    const up = await ctx.db.query(`update cashout_orders set status = 'deposited', deposit_tx = $2, updated_at = now() where id = $1 and status = 'awaiting_deposit' returning *`, [o.id, i.txHash])
-    await record(address, `Cash-out started: ₦${o.amount_ngn} to ${o.bank_name} ••${o.account_last4}`, { orderId: o.id, tx: i.txHash })
-    return c.json({ order: publicOrder(up.rows[0] ?? o) })
-  })
-
-  r.get('/accounts/:address/cashout', requireStellar, async (c) => {
-    const { rows } = await ctx.db.query('select * from cashout_orders where address = $1 and app_id is null order by created_at desc limit 50', [c.get('stellarAddress')])
-    return c.json({ items: rows.map(publicOrder) })
-  })
-
-  r.get('/accounts/:address/cashout/:id', requireStellar, async (c) => {
-    const { rows } = await ctx.db.query('select * from cashout_orders where id = $1 and address = $2 and app_id is null', [c.req.param('id'), c.get('stellarAddress')])
-    if (!rows[0]) throw notFound()
-    const o = cashoutOff(ctx) ? rows[0] : await refresh(ctx, rows[0]).catch(() => rows[0])
-    return c.json({ order: publicOrder(o) })
-  })
-
-  return r
-}

@@ -116,17 +116,17 @@ export class AppKeyGuard implements CanActivate {
 /* ------------------------------------------------------------------ rate limits */
 
 /**
- * A rate-limit guard: `${name}:${ipHash}` or `${name}:a${accountId}` in Redis. List it in
+ * A rate-limit guard: `${name}:${ipHash}`, `${name}:a${accountId}` or `${name}:${stellarAddress}` (by 'wallet', after StellarAuthGuard) in Redis. List it in
  * @UseGuards where it should run, e.g. @UseGuards(NetworkGuard, SessionGuard, RateLimit('contacts', 120, 60, 'account')).
  */
-export function RateLimit(name: string, max: number, windowSec: number, by: 'ip' | 'account' = 'ip'): Type<CanActivate> {
+export function RateLimit(name: string, max: number | ((ctx: Ctx) => number), windowSec: number, by: 'ip' | 'account' | 'wallet' = 'ip'): Type<CanActivate> {
   @Injectable()
   class LimitGuard implements CanActivate {
     constructor(@InjectCtx() readonly ctx: Ctx) {}
     async canActivate(h: ExecutionContext) {
       const v = vars(http(h))
-      const who = by === 'account' ? `a${(v.get('session') as { accountId: number }).accountId}` : (v.get('ipHash') as string)
-      await rateLimit(this.ctx.redis, `${name}:${who}`, max, windowSec)
+      const who = by === 'account' ? `a${(v.get('session') as { accountId: number }).accountId}` : by === 'wallet' ? (v.get('stellarAddress') as string) : (v.get('ipHash') as string)
+      await rateLimit(this.ctx.redis, `${name}:${who}`, typeof max === 'function' ? max(this.ctx) : max, windowSec)
       return true
     }
   }
