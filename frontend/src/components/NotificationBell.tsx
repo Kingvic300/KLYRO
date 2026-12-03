@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { AnimatePresence, motion } from 'motion/react'
+import { AnimatePresence, motion, useDragControls } from 'motion/react'
 import { AtSign, Bell, BellOff, CheckCheck, ReceiptText, ShieldCheck, TrendingUp, Wallet, type LucideIcon } from 'lucide-react'
 import { ago, cx, ease } from './ui'
 import { Avatar, haptic } from './Pro'
@@ -16,6 +17,19 @@ const TABS = [
 type Tab = (typeof TABS)[number]['id']
 const inTab = (n: Note, t: Tab) => t === 'all' || (t === 'money' ? n.kind === 'money' || n.kind === 'request' : t === 'security' ? n.kind === 'security' : n.kind === 'bill' || n.kind === 'username' || n.kind === 'rate')
 
+/** True below Tailwind's sm breakpoint, following resizes and rotation. */
+function usePhone() {
+  const q = '(max-width: 639.98px)'
+  const [phone, setPhone] = useState(() => typeof window !== 'undefined' && window.matchMedia(q).matches)
+  useEffect(() => {
+    const m = window.matchMedia(q)
+    const f = () => setPhone(m.matches)
+    m.addEventListener('change', f)
+    return () => m.removeEventListener('change', f)
+  }, [])
+  return phone
+}
+
 /** The bell in the header: a dot for unread, and the inbox (a dropdown, or a bottom sheet on phones). */
 export function NotificationBell() {
   const n = useNotifications()
@@ -23,7 +37,11 @@ export function NotificationBell() {
   const [tab, setTab] = useState<Tab>('all')
   const nav = useNavigate()
   const { pathname } = useLocation()
-  const phone = typeof window !== 'undefined' && window.innerWidth < 640
+  const phone = usePhone()
+  const drag = useDragControls()
+  // The header's backdrop blur makes it the containing block for `fixed` children, so on phones the
+  // sheet would be pinned to the header, not the screen: render it on <body> instead.
+  const layer = (x: ReactNode) => (phone ? createPortal(x, document.body) : x)
   useEffect(() => setOpen(false), [pathname])
   useEffect(() => {
     if (!open) return
@@ -52,6 +70,7 @@ export function NotificationBell() {
           </motion.span>
         )}
       </button>
+      {layer(
       <AnimatePresence>
         {open && (
           <>
@@ -64,14 +83,19 @@ export function NotificationBell() {
               exit={phone ? { y: '100%' } : { opacity: 0, y: -8, scale: 0.97 }}
               transition={{ duration: 0.25, ease }}
               drag={phone ? 'y' : false}
+              dragListener={false}
+              dragControls={drag}
               dragConstraints={{ top: 0, bottom: 0 }}
               dragElastic={{ top: 0, bottom: 0.6 }}
               onDragEnd={(_, i) => i.offset.y > 100 && setOpen(false)}
               style={{ transformOrigin: 'top right' }}
               className="fixed inset-x-0 bottom-0 z-50 flex max-h-[85dvh] flex-col rounded-t-[26px] border border-line bg-panel text-fg shadow-[0_24px_60px_-20px_rgb(0_0_0/0.5)] sm:absolute sm:inset-x-auto sm:top-12 sm:right-0 sm:bottom-auto sm:max-h-[min(640px,80dvh)] sm:w-[400px] sm:rounded-[22px]"
             >
-              <span aria-hidden className="mx-auto mt-2.5 h-1.5 w-10 rounded-full bg-line-strong sm:hidden" />
-              <div className="flex items-center justify-between px-5 pt-4 pb-3">
+              {/* Only the handle and title drag the sheet down, so the list underneath scrolls normally. */}
+              <div aria-hidden onPointerDown={(e) => drag.start(e)} className="flex shrink-0 touch-none justify-center pt-2.5 pb-1 sm:hidden">
+                <span className="h-1.5 w-10 rounded-full bg-line-strong" />
+              </div>
+              <div onPointerDown={(e) => phone && drag.start(e)} className="flex shrink-0 touch-none items-center justify-between px-5 pt-3 pb-3 sm:touch-auto sm:pt-4">
                 <p className="font-display text-lg font-semibold">Notifications</p>
                 {n.unread > 0 && (
                   <button onClick={() => n.markRead(n.items.map((x) => x.id))} className="flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs text-dim hover:bg-raise hover:text-fg">
@@ -79,9 +103,9 @@ export function NotificationBell() {
                   </button>
                 )}
               </div>
-              <div className="flex gap-1 border-b border-line px-4">
+              <div className="flex shrink-0 gap-1 overflow-x-auto border-b border-line px-4 [scrollbar-width:none]">
                 {TABS.map((t) => (
-                  <button key={t.id} onClick={() => setTab(t.id)} className={cx('relative px-2.5 pb-2.5 text-sm font-medium transition-colors', tab === t.id ? 'text-fg' : 'text-dim hover:text-fg')}>
+                  <button key={t.id} onClick={() => setTab(t.id)} className={cx('relative shrink-0 px-2.5 pb-2.5 text-sm font-medium whitespace-nowrap transition-colors', tab === t.id ? 'text-fg' : 'text-dim hover:text-fg')}>
                     {t.label}
                     {tab === t.id && <motion.span layoutId="bell-tab" className="absolute inset-x-1.5 -bottom-px h-[3px] rounded-full bg-acid" />}
                   </button>
@@ -135,7 +159,8 @@ export function NotificationBell() {
             </motion.div>
           </>
         )}
-      </AnimatePresence>
+      </AnimatePresence>,
+      )}
     </div>
   )
 }
