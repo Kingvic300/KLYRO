@@ -1,0 +1,135 @@
+/**
+ * Guards: who may call a route. Apply them with @UseGuards in the order they must run, e.g.
+ * @UseGuards(NetworkGuard, SessionGuard, RateLimitGuard). Each one stores what it learned on the
+ * request (network, session, stellarAddress, appKey), read by the param decorators in ../decorators.
+ */
+import { Inject, Injectable, SetMetadata, type CanActivate, type ExecutionContext, type Type } from '@nestjs/common'
+import { Reflector } from '@nestjs/core'
+import { createHash } from 'node:crypto'
+import type { Request } from 'express'
+import type { Ctx } from '../../context'
+import type { NetworkName } from '../../config'
+import { ApiError, bad, unauthorized } from '../../lib/errors'
+import { authenticate } from '../../auth/sessions'
+import { rateLimit } from '../../lib/ratelimit'
+import { lookupAppKey, type Scope } from '../../sponsor/appkeys'
+import { staffOf } from '../../admin/admin'
+import { sha256 } from '../../lib/encoding'
+import { InjectCtx } from '../ctx'
+import { vars } from '../request'
+
+const http = (h: ExecutionContext) => h.switchToHttp().getRequest<Request>()
+
+/** Picks one of the server-configured Solana networks from X-Network. The header never supplies an RPC, program or key. */
+@Injectable()
+export class NetworkGuard implements CanActivate {
+  constructor(@InjectCtx() private readonly ctx: Ctx) {}
+  canActivate(h: ExecutionContext) {
+    const req = http(h)
+    const n = (req.get('x-network') ?? 'devnet').toLowerCase()
+    if (n !== 'devnet' && n !== 'mainnet') throw bad('X-Network must be devnet or mainnet.', 'invalid_request')
+    if (!this.ctx.chains[n as NetworkName]) throw new ApiError(400, 'not_configured', `${n} is not enabled on this deployment.`)
+    vars(req).set('network', n)
+    return true
+  }
+}
+
+/** A Solana-account session (Bearer token) on the request's network. Needs NetworkGuard first. */
+@Injectable()
+export class SessionGuard implements CanActivate {
+  constructor(@InjectCtx() private readonly ctx: Ctx) {}
+  async canActivate(h: ExecutionContext) {
+    const req = http(h)
+    const m = /^Bearer (\S+)$/.exec(req.get('authorization') ?? '')
+    if (!m) throw unauthorized('Sign in first.')
+    const s = await authenticate(this.ctx.db, m[1])
+    if (!s) throw unauthorized()
+    if (s.network !== vars(req).get('network')) throw unauthorized('This sign-in belongs to another network.')
+    vars(req).set('session', s)
+    return true
+  }
+}
+
+/** A Stellar wallet signed in with its passkey. A route's :address must be that wallet. */
+@Injectable()
+export class StellarAuthGuard implements CanActivate {
+  constructor(@InjectCtx() private readonly ctx: Ctx) {}
+  async canActivate(h: ExecutionContext) {
+    const req = http(h)
+    const m = /^Bearer (\S+)$/.exec(req.get('authorization') ?? '')
+    if (!m) throw unauthorized('Sign in with your passkey first.')
+    const address = await this.ctx.redis.get(`st:tok:${createHash('sha256').update(m[1]).digest('hex')}`)
+    if (!address) throw unauthorized()
+    const p = (req.params as Record<string, string>).address
+    if (p && p !== address) throw new ApiError(403, 'forbidden', 'This sign-in is for another account.')
+    vars(req).set('stellarAddress', address)
+    return true
+  }
+}
+
+/** Staff only: the ADMIN_TOKEN, or a staff wallet signed in with its passkey. */
+@Injectable()
+export class StaffGuard implements CanActivate {
+  constructor(@InjectCtx() private readonly ctx: Ctx) {}
+  async canActivate(h: ExecutionContext) {
+    if (!(await staffOf(this.ctx, http(h).get('authorization')))) throw unauthorized('Staff only.')
+    return true
+  }
+}
+
+/* ------------------------------------------------------------------ app keys */
+
+const APP_KEY_SCOPE = 'klyro:appKeyScope'
+/** Requires an app key with this scope (X-Klyro-App-Key). Without it, a key is optional but must be valid. */
+export const AppKeyScope = (scope: Scope) => SetMetadata(APP_KEY_SCOPE, scope)
+
+@Injectable()
+export class AppKeyGuard implements CanActivate {
+  constructor(
+    @InjectCtx() private readonly ctx: Ctx,
+    @Inject(Reflector) private readonly reflector: Reflector,
+  ) {}
+  async canActivate(h: ExecutionContext) {
+    const req = http(h)
+    const required = this.reflector.getAllAndOverride<Scope | undefined>(APP_KEY_SCOPE, [h.getHandler(), h.getClass()])
+    const key = req.get('x-klyro-app-key')
+    let info = null as Awaited<ReturnType<typeof lookupAppKey>>
+    if (key) {
+      info = await lookupAppKey(this.ctx, key)
+      // Legacy sponsor.api_key_hash keys (Part 1) keep working for relay only.
+      if (!info) {
+        const legacy = (await this.ctx.db.query('select id from sponsors where api_key_hash = $1', [Buffer.from(sha256(key))])).rows[0]
+        if (legacy) info = { id: 'legacy', sponsorId: Number(legacy.id), scopes: ['relay'] }
+      }
+      if (!info) throw new ApiError(401, 'unauthorized', 'Unknown, expired or revoked app key.')
+    }
+    if (required) {
+      if (!info) throw new ApiError(401, 'unauthorized', 'This route needs an app key (X-Klyro-App-Key).')
+      const ok = info.scopes.includes(required) || (required === 'sponsor:read' && info.scopes.includes('sponsor:admin'))
+      if (!ok) throw new ApiError(403, 'unauthorized', `This app key lacks the ${required} scope.`)
+    }
+    vars(req).set('appKey', info)
+    return true
+  }
+}
+
+/* ------------------------------------------------------------------ rate limits */
+
+/**
+ * A rate-limit guard: `${name}:${ipHash}` or `${name}:a${accountId}` in Redis. List it in
+ * @UseGuards where it should run, e.g. @UseGuards(NetworkGuard, SessionGuard, RateLimit('contacts', 120, 60, 'account')).
+ */
+export function RateLimit(name: string, max: number, windowSec: number, by: 'ip' | 'account' = 'ip'): Type<CanActivate> {
+  @Injectable()
+  class LimitGuard implements CanActivate {
+    constructor(@InjectCtx() readonly ctx: Ctx) {}
+    async canActivate(h: ExecutionContext) {
+      const v = vars(http(h))
+      const who = by === 'account' ? `a${(v.get('session') as { accountId: number }).accountId}` : (v.get('ipHash') as string)
+      await rateLimit(this.ctx.redis, `${name}:${who}`, max, windowSec)
+      return true
+    }
+  }
+  Object.defineProperty(LimitGuard, 'name', { value: `RateLimit_${name.replace(/\W/g, '_')}_${by}` })
+  return LimitGuard
+}

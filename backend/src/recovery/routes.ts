@@ -1,4 +1,4 @@
-import { Hono } from 'hono'
+import { Router } from '../http/router'
 import { z } from 'zod'
 import type { Ctx, Env } from '../context'
 import { assertionSchema, body, limit, requireSession } from '../lib/http'
@@ -20,7 +20,7 @@ const key33 = z.string().refine((s) => {
 }, 'must be a 33-byte compressed P-256 key')
 
 export function recoveryRoutes(ctx: Ctx) {
-  const r = new Hono<Env>()
+  const r = new Router<Env>()
   const load = async (id: string): Promise<RecoveryRow> => {
     const row = await getRecovery(ctx, id)
     if (!row) throw notFound('No such recovery request.')

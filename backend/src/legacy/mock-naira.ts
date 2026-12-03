@@ -3,7 +3,7 @@
  * same paths, request shapes, response shapes and { error, code } replies as backend/src/ngn.
  * Nothing here moves money. Rates are fixed test values. Works on any network, unlike the real rails.
  */
-import { Hono } from 'hono'
+import { Router } from '../http/router'
 import { z } from 'zod'
 import type { Ctx, Env } from '../context'
 import { body, requireSession } from '../lib/http'
@@ -55,7 +55,7 @@ const catalog: Record<string, { id: string; provider: string; name: string; amou
 }
 
 export function mockNgnRoutes(ctx: Ctx) {
-  const r = new Hono<Env>()
+  const r = new Router<Env>()
   r.use('/ngn/*', requireSession(ctx))
   r.use('/offramp/*', requireSession(ctx))
   const me = (c: { get: (k: 'session') => { accountId: number } }) => c.get('session').accountId

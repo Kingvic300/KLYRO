@@ -5,8 +5,9 @@
  * and bridge orders stay, because the law requires payment records to be kept.
  * The wallet contract itself lives on the blockchain and cannot be removed.
  */
+import { Router } from '../http/router'
+import type { MiddlewareHandler } from '../http/context'
 import { createHash } from 'node:crypto'
-import { Hono, type MiddlewareHandler } from 'hono'
 import type { Ctx } from '../context'
 import { ApiError } from '../lib/errors'
 import { stellarNet } from './net'
@@ -41,7 +42,7 @@ export async function blockersFor(ctx: Ctx, address: string) {
 }
 
 export function closeRoutes(ctx: Ctx, requireStellar: MiddlewareHandler) {
-  const r = new Hono<{ Variables: { stellarAddress: string } }>()
+  const r = new Router<{ Variables: { stellarAddress: string } }>()
 
   /** What still stops this account from being deleted. */
   r.get('/accounts/:address/close', requireStellar, async (c) => c.json(await blockersFor(ctx, c.get('stellarAddress'))))

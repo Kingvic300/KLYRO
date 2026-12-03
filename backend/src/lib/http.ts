@@ -1,4 +1,5 @@
-import type { Context, MiddlewareHandler } from 'hono'
+import type { Context, MiddlewareHandler } from '../http/context'
+import type { Request } from 'express'
 import { z } from 'zod'
 import type { Ctx, Env } from '../context'
 import type { NetworkName } from '../config'
@@ -25,13 +26,17 @@ export function query<T extends z.ZodType>(c: Context, schema: T): z.infer<T> {
   return r.data
 }
 
-export function clientIp(ctx: Ctx, c: Context<Env>) {
+export function clientIp(ctx: Ctx, req: Request) {
   if (ctx.cfg.TRUST_PROXY) {
-    const f = c.req.header('x-forwarded-for')?.split(',')[0]?.trim()
+    const f = req.get('x-forwarded-for')?.split(',')[0]?.trim()
     if (f) return f
   }
-  const inc = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming
-  return inc?.socket?.remoteAddress ?? (ctx.cfg.NODE_ENV === 'test' ? c.req.header('x-test-ip') : undefined) ?? 'local'
+  // Tests speak to a real local socket; they name the client they are pretending to be.
+  if (ctx.cfg.NODE_ENV === 'test') {
+    const t = req.get('x-test-ip')
+    if (t) return t
+  }
+  return req.socket?.remoteAddress ?? 'local'
 }
 
 /** Picks one of the server-configured networks. The header can never supply an RPC, program or key. */
@@ -41,7 +46,7 @@ export function withNetwork(ctx: Ctx): MiddlewareHandler<Env> {
     if (h !== 'devnet' && h !== 'mainnet') throw bad('X-Network must be devnet or mainnet.', 'invalid_request')
     if (!ctx.chains[h as NetworkName]) throw new ApiError(400, 'not_configured', `${h} is not enabled on this deployment.`)
     c.set('network', h as NetworkName)
-    c.set('ipHash', hmacHex(ctx.cfg.IP_HASH_SECRET, clientIp(ctx, c)))
+    c.set('ipHash', hmacHex(ctx.cfg.IP_HASH_SECRET, clientIp(ctx, c.raw)))
     await next()
   }
 }

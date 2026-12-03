@@ -1,15 +1,12 @@
-import { Hono } from 'hono'
-import { cors } from 'hono/cors'
-import { bodyLimit } from 'hono/body-limit'
-import { randomUUID } from 'node:crypto'
+import { Router, type FlatRoute } from './http/router'
+import { klyroServer, type Feature } from './nest/server'
 import { PublicKey } from '@solana/web3.js'
 import type { Ctx, Env } from './context'
 import { ApiError } from './lib/errors'
-import { clientIp, limit, requireSession, withNetwork, query } from './lib/http'
-import { hmacHex, jsonSafe } from './lib/encoding'
+import { limit, requireSession, withNetwork, query } from './lib/http'
+import { jsonSafe } from './lib/encoding'
 import { authRoutes } from './auth/routes'
 import { accountRoutes } from './accounts/routes'
-import { contactRoutes } from './contacts/routes'
 import { relay, relaySchema, getJob, publicJob, reconcileJob } from './relayer/relayer'
 import { tickAll } from './workers'
 import { body } from './lib/http'
@@ -84,40 +81,9 @@ async function deps(ctx: Ctx) {
 
 /* ---------------------------------------------------------------- app */
 
-export function createApp(ctx: Ctx) {
-  const app = new Hono<Env>()
-  const origins = ctx.cfg.CORS_ALLOWED_ORIGINS
-
-  app.use('*', async (c, next) => {
-    const id = randomUUID()
-    const t = performance.now()
-    c.set('requestId', id)
-    c.set('ipHash', hmacHex(ctx.cfg.IP_HASH_SECRET, clientIp(ctx, c)))
-    c.header('X-Request-Id', id)
-    c.header('Cache-Control', 'no-store')
-    await next()
-    c.res.headers.set('Cache-Control', 'no-store')
-    c.res.headers.set('X-Request-Id', id)
-    const s = c.get('session')
-    ctx.log.info({ requestId: id, method: c.req.method, path: c.req.path, status: c.res.status, ms: Math.round(performance.now() - t), account: s?.address, network: c.get('network') }, 'request')
-  })
-  app.use(
-    '*',
-    cors({
-      origin: (o) => (origins.includes(o) ? o : null),
-      allowMethods: ['GET', 'POST', 'PUT', 'DELETE'],
-      allowHeaders: ['content-type', 'authorization', 'x-network', 'x-klyro-app-key', 'x-klyro-key'],
-      exposeHeaders: ['x-request-id'],
-      maxAge: 600,
-    }),
-  )
-  // Browsers on other origins never reach a handler.
-  app.use('*', async (c, next) => {
-    const o = c.req.header('origin')
-    if (o && !origins.includes(o)) throw new ApiError(403, 'origin_not_allowed', 'This origin may not call the Klyro server.')
-    await next()
-  })
-  app.use('*', bodyLimit({ maxSize: 64 * 1024, onError: () => { throw new ApiError(413, 'invalid_request', 'Request body too large.') } }))
+/** Every route, grouped into features in match order. */
+export function routeTable(ctx: Ctx): Feature[] {
+  const app = new Router<Env>()
 
   /** Which features this deployment can actually serve right now (not merely which routes exist). */
   app.get('/health', async (c) => {
@@ -142,7 +108,7 @@ export function createApp(ctx: Ctx) {
     return c.json({ ok, ...d, networks: nets }, ok ? 200 : 503)
   })
 
-  const v1 = new Hono<Env>()
+  const v1 = new Router<Env>()
   v1.get('/price/sol', limit(ctx, 'price', 120, 60), async (c) => c.json(await solPrice(ctx)))
   const spec = openapi()
   v1.get('/openapi.json', (c) => c.json(spec))
@@ -186,7 +152,6 @@ export function createApp(ctx: Ctx) {
   })
   v1.route('/auth', authRoutes(ctx))
   v1.route('/accounts', accountRoutes(ctx))
-  v1.route('/contacts', contactRoutes(ctx))
   v1.route('/recovery', recoveryRoutes(ctx))
   v1.post('/assistant/chat', requireSession(ctx), assistantRoute(ctx))
   v1.route('/', emailRoutes(ctx))
@@ -229,26 +194,45 @@ export function createApp(ctx: Ctx) {
       }),
     )
   })
-  // Stellar and market routes pick no Solana network, so they sit outside withNetwork.
-  app.route('/v1/stellar', stellarRoutes(ctx))
-  app.route('/v1/market', marketRoutes(ctx))
-  app.route('/v1/admin', adminRoutes(ctx))
-  app.route('/v1/connect', accessRoutes(ctx))
-  app.route('/v1/connect', connectRoutes(ctx))
-  app.route('/v1/sui', suiRoutes(ctx))
-  app.route('/v1/evm', evmRoutes(ctx))
-  app.route('/v1', v1)
-
   // The path the frontend already uses, now with the same session requirement.
-  app.post('/assistant/chat', withNetwork(ctx), requireSession(ctx), assistantRoute(ctx))
-  mountLegacy(app, ctx)
-  app.notFound((c) => c.json({ error: 'No such route.', code: 'not_found' }, 404))
-  app.onError((err, c) => {
-    c.header('Cache-Control', 'no-store')
-    if (err instanceof ApiError) return c.json({ error: err.message, code: err.code, ...jsonSafe(err.extra) as object }, err.status as 400)
-    ctx.log.error({ requestId: c.get('requestId'), err: { message: err.message, stack: err.stack } }, 'unhandled error')
-    if (process.env.DEBUG_ERRORS === '1') console.error(err)
-    return c.json({ error: 'Something failed on the server.', code: 'internal_error' }, 500)
-  })
-  return app
+  const legacy = new Router<Env>()
+  legacy.post('/assistant/chat', withNetwork(ctx), requireSession(ctx), assistantRoute(ctx))
+  mountLegacy(legacy, ctx)
+
+  // Mount order is match order: the first route that matches a request serves it.
+  // Stellar and market routes pick no Solana network, so they sit outside withNetwork.
+  const features: Feature[] = [
+    { name: 'Health', routes: app.flatten() },
+    { name: 'Stellar', routes: stellarRoutes(ctx).flatten('/v1/stellar') },
+    { name: 'Market', routes: marketRoutes(ctx).flatten('/v1/market') },
+    { name: 'Admin', routes: adminRoutes(ctx).flatten('/v1/admin') },
+    { name: 'ConnectAccess', routes: accessRoutes(ctx).flatten('/v1/connect') },
+    { name: 'Connect', routes: connectRoutes(ctx).flatten('/v1/connect') },
+    { name: 'Sui', routes: suiRoutes(ctx).flatten('/v1/sui') },
+    { name: 'Evm', routes: evmRoutes(ctx).flatten('/v1/evm') },
+    ...byArea(v1.flatten('/v1')),
+    { name: 'Legacy', routes: legacy.flatten() },
+  ]
+  return features
+}
+
+/** Splits /v1 routes into one feature per area (/v1/auth, /v1/accounts, ...), keeping their order. */
+function byArea(routes: FlatRoute[]): Feature[] {
+  const out: Feature[] = []
+  for (const r of routes) {
+    const seg = r.path.split('/')[2] || 'root'
+    const name = `V1${seg.replace(/(^|[-_:])(\w)/g, (_, __, ch: string) => ch.toUpperCase()).replace(/\W/g, '')}`
+    const last = out[out.length - 1]
+    if (last?.name.replace(/_\d+$/, '') === name) last.routes.push(r)
+    else {
+      const n = out.filter((f) => f.name.replace(/_\d+$/, '') === name).length
+      out.push({ name: n ? `${name}_${n}` : name, routes: [r] })
+    }
+  }
+  return out
+}
+
+/** The NestJS server for this context. Nothing starts until it is first used. */
+export function createApp(ctx: Ctx) {
+  return klyroServer(ctx, () => routeTable(ctx))
 }

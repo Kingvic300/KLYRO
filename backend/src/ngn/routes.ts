@@ -1,4 +1,4 @@
-import { Hono } from 'hono'
+import { Router } from '../http/router'
 import { z } from 'zod'
 import type { Ctx, Env } from '../context'
 import { body, requireSession } from '../lib/http'
@@ -6,7 +6,7 @@ import { createOrder, customerStatus, ensureCustomer, guard, liveAdapter, quote,
 
 /** /v1/ngn/*, /v1/offramp/* (the Linq webhook is in app.ts, before the network middleware). Every route passes guard() first: mainnet only, then explicitly enabled with a verified adapter. */
 export function ngnRoutes(ctx: Ctx) {
-  const r = new Hono<Env>()
+  const r = new Router<Env>()
   const adapter = liveAdapter(ctx)
   const g = (c: { get: (k: 'network') => string }) => guard(ctx, c.get('network'), adapter)
   const vault = (c: { get: (k: 'session') => import('../context').SessionInfo }) => c.get('session')

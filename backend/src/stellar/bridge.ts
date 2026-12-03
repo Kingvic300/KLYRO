@@ -11,7 +11,8 @@
  *
  * 1Click runs on mainnet only, so this is off on testnet. The browser never talks to 1Click.
  */
-import { Hono, type MiddlewareHandler } from 'hono'
+import { Router } from '../http/router'
+import type { MiddlewareHandler } from '../http/context'
 import { z } from 'zod'
 import type { Ctx } from '../context'
 import { ApiError, bad, notFound, unavailable } from '../lib/errors'
@@ -241,7 +242,7 @@ export async function bridgeTick(ctx: Ctx) {
 }
 
 export function bridgeRoutes(ctx: Ctx, requireStellar: MiddlewareHandler, record: (address: string, title: string, detail: unknown) => Promise<void>) {
-  const r = new Hono<{ Variables: { stellarAddress: string; ipHash: string } }>()
+  const r = new Router<{ Variables: { stellarAddress: string; ipHash: string } }>()
   const on = () => {
     const why = bridgeOff(ctx)
     if (why) throw unavailable(why, 'bridge_off')

@@ -3,7 +3,8 @@
  * it. Paying a verified merchant shows its name and badge instead of a raw address, and the
  * risk checks treat it as known. Unverified or rejected entries are never shown to payers.
  */
-import { Hono, type MiddlewareHandler } from 'hono'
+import { Router } from '../http/router'
+import type { MiddlewareHandler } from '../http/context'
 import { z } from 'zod'
 import type { Ctx } from '../context'
 import { ApiError, notFound, unauthorized } from '../lib/errors'
@@ -32,7 +33,7 @@ export async function verifiedMerchants(ctx: Ctx, addresses: string[]) {
 export const CATEGORIES = ['food', 'retail', 'transport', 'services', 'education', 'health', 'utilities', 'online', 'other'] as const
 
 export function merchantRoutes(ctx: Ctx, requireStellar: MiddlewareHandler) {
-  const r = new Hono<{ Variables: { stellarAddress: string; ipHash: string } }>()
+  const r = new Router<{ Variables: { stellarAddress: string; ipHash: string } }>()
 
   r.get('/merchants', async (c) => {
     await rateLimit(ctx.redis, `mer:l:${c.get('ipHash')}`, 60, 60)

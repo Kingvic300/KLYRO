@@ -9,7 +9,7 @@
  * points elsewhere, the contact is flagged (nameOwnerChanged); its address is never changed.
  * Chains: a contact is on one chain (default solana); its address must be valid there.
  */
-import { Hono } from 'hono'
+import { Router } from '../http/router'
 import { z } from 'zod'
 import type { Ctx, Env } from '../context'
 import { body, limit, query, requireSession } from '../lib/http'
@@ -90,7 +90,7 @@ const putSchema = z.object({
 })
 
 export function contactRoutes(ctx: Ctx) {
-  const r = new Hono<Env>()
+  const r = new Router<Env>()
   r.use('*', requireSession(ctx))
   r.use('*', limit(ctx, 'contacts', 120, 60, 'account'))
 

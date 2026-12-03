@@ -2,7 +2,7 @@
  * Market data for portfolio, watchlist and net-worth history (CoinGecko, cached in Redis),
  * and watch-only balances on other chains through public RPCs. Nothing here signs anything.
  */
-import { Hono } from 'hono'
+import { Router } from '../http/router'
 import { z } from 'zod'
 import type { Ctx, Env } from '../context'
 import { query } from '../lib/http'
@@ -125,7 +125,7 @@ async function ping(ctx: Ctx, chain: ChainId) {
 }
 
 export function marketRoutes(ctx: Ctx) {
-  const r = new Hono<Env>()
+  const r = new Router<Env>()
   r.use('*', async (c, next) => {
     await rateLimit(ctx.redis, `mkt:${c.get('ipHash')}`, 120, 60)
     await next()

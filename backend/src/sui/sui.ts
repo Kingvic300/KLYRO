@@ -11,9 +11,9 @@
  * Limits, lock and allowlist live in this relayer for Sui (a native passkey address has no
  * on-chain policy), so they bind only transactions Klyro sponsors.
  */
+import { Router } from '../http/router'
 import { blake2b } from '@noble/hashes/blake2.js'
 import { p256 } from '@noble/curves/nist.js'
-import { Hono } from 'hono'
 import { z } from 'zod'
 import { SuiGrpcClient } from '@mysten/sui/grpc'
 import { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519'
@@ -112,7 +112,7 @@ export const challengeFor = (txBytes: Uint8Array) => blake2b(messageWithIntent('
 const suiAddr = z.string().regex(/^0x[0-9a-fA-F]{64}$/, 'must be a Sui address (0x + 64 hex)')
 
 export function suiRoutes(ctx: Ctx) {
-  const r = new Hono<Env>()
+  const r = new Router<Env>()
   const net = () => {
     const n = suiNet(ctx)
     if (!n) throw unavailable('Sui is not enabled on this deployment.', 'not_configured')

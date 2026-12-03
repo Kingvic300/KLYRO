@@ -7,9 +7,9 @@
  * needs a bundler and gas (a funded paymaster, or ETH in the wallet); this deployment has
  * neither configured, so send is not offered.
  */
+import { Router } from '../http/router'
 import { keccak_256 } from '@noble/hashes/sha3.js'
 import { p256 } from '@noble/curves/nist.js'
-import { Hono } from 'hono'
 import { z } from 'zod'
 import type { Ctx, Env } from '../context'
 import { query } from '../lib/http'
@@ -46,7 +46,7 @@ async function rpc(ctx: Ctx, url: string, method: string, params: unknown[]) {
 }
 
 export function evmRoutes(ctx: Ctx) {
-  const r = new Hono<Env>()
+  const r = new Router<Env>()
   r.get('/account', async (c) => {
     await rateLimit(ctx.redis, `evm:${c.get('ipHash')}`, 60, 60)
     const q = query(c, z.object({ publicKey: z.string().min(40).max(100) }))

@@ -5,7 +5,8 @@
  * that runs out stays with its wallet for a 30-day grace period (still payable, renewable only by
  * that wallet), then anyone may buy it. Looking a name up is public, like an address.
  */
-import { Hono, type MiddlewareHandler } from 'hono'
+import { Router } from '../http/router'
+import type { MiddlewareHandler } from '../http/context'
 import { z } from 'zod'
 import type { Ctx } from '../context'
 import { ApiError, bad, notFound, unavailable } from '../lib/errors'
@@ -102,7 +103,7 @@ async function refundUsername(ctx: Ctx, o: Record<string, any>, error: string) {
 }
 
 export function usernameRoutes(ctx: Ctx, requireStellar: MiddlewareHandler) {
-  const r = new Hono<{ Variables: { stellarAddress: string; ipHash: string } }>()
+  const r = new Router<{ Variables: { stellarAddress: string; ipHash: string } }>()
   const price = () => ctx.cfg.USERNAME_PRICE_USDC
 
   /** The wallet behind @name. */

@@ -13,7 +13,7 @@
  *   approves with a passkey. Nothing here can sign, relay or reach a key.
  * - Logs carry tool names and timings, never message text.
  */
-import type { Context } from 'hono'
+import type { Context } from '../http/context'
 import { PublicKey } from '@solana/web3.js'
 import { z } from 'zod'
 import type { Ctx, Env } from '../context'

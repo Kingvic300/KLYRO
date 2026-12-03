@@ -4,7 +4,7 @@
  * preferences and sessions. Relay jobs, activity, audit and naira order records are kept for
  * reconciliation and legal retention; public blockchain history cannot be erased by anyone.
  */
-import { Hono } from 'hono'
+import { Router } from './http/router'
 import type { Ctx, Env } from './context'
 import { limit, requireSession } from './lib/http'
 import { ApiError } from './lib/errors'
@@ -13,7 +13,7 @@ import { audit } from './lib/audit'
 import { tx } from './lib/db'
 
 export function privacyRoutes(ctx: Ctx) {
-  const r = new Hono<Env>()
+  const r = new Router<Env>()
   r.use('/account/*', requireSession(ctx))
   r.get('/account/export', limit(ctx, 'export', 10, 3600, 'account'), async (c) => {
     const s = c.get('session')

@@ -6,6 +6,7 @@
     "moduleResolution": "bundler",
     "types": ["node"],
     "strict": true,
+    "experimentalDecorators": true,
     "noUnusedLocals": true,
     "skipLibCheck": true,
     "noEmit": true

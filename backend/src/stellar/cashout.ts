@@ -15,8 +15,9 @@
  * Linq is mainnet only and every order moves real money. Off unless LINQ_ENABLED=1, LINQ_API_KEY
  * is set and Stellar runs on mainnet. The browser never talks to Linq.
  */
+import { Router } from '../http/router'
+import type { MiddlewareHandler } from '../http/context'
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
-import { Hono, type MiddlewareHandler } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../context'
 import { ApiError, bad, notFound, unavailable } from '../lib/errors'
@@ -380,7 +381,7 @@ export function cashoutFee(ctx: Ctx, amount: string): string | null {
 const bankFields = { bankCode: z.string().regex(/^\d{3,6}$/), accountNumber: z.string().regex(/^\d{10}$/, 'Account numbers are 10 digits.') }
 
 export function cashoutRoutes(ctx: Ctx, requireStellar: MiddlewareHandler, record: (address: string, title: string, detail: unknown) => Promise<void>) {
-  const r = new Hono<{ Variables: { stellarAddress: string; ipHash: string } }>()
+  const r = new Router<{ Variables: { stellarAddress: string; ipHash: string } }>()
   const on = (): StellarDeployment => {
     const why = cashoutOff(ctx)
     if (why) throw unavailable(why, 'cashout_off')

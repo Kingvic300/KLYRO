@@ -10,8 +10,9 @@
  *
  * The browser never talks to the provider: only this server does.
  */
+import { Router } from '../http/router'
+import type { MiddlewareHandler } from '../http/context'
 import { randomBytes } from 'node:crypto'
-import { Hono, type MiddlewareHandler } from 'hono'
 import { z } from 'zod'
 import { textLinkedPhone } from './phones'
 import type { Ctx } from '../context'
@@ -325,7 +326,7 @@ export async function billsTick(ctx: Ctx) {
 const category = z.enum(['airtime', 'data', 'electricity', 'tv'])
 
 export function billsRoutes(ctx: Ctx, requireStellar: MiddlewareHandler, record: (address: string, title: string, detail: unknown) => Promise<void>) {
-  const r = new Hono<{ Variables: { stellarAddress: string; ipHash: string } }>()
+  const r = new Router<{ Variables: { stellarAddress: string; ipHash: string } }>()
   const provider = () => {
     const p = billsProvider(ctx)
     if (!p || !stellarNet(ctx)) throw unavailable('Bills are not enabled on this deployment.', 'not_configured')

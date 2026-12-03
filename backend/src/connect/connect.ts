@@ -7,8 +7,9 @@
  *   verification. The popup flow (/connect in the web app) handles connect, pay, sign and
  *   session requests; it only answers origins the app registered.
  */
+import { Router } from '../http/router'
+import type { MiddlewareHandler } from '../http/context'
 import { createHash } from 'node:crypto'
-import { Hono, type MiddlewareHandler } from 'hono'
 import { z } from 'zod'
 import type { Ctx, Env } from '../context'
 import { ApiError, bad, notFound, unauthorized, unavailable } from '../lib/errors'
@@ -84,7 +85,7 @@ async function checkSettlement(ctx: Ctx, address: string) {
 
 /** Dashboard routes, mounted inside /v1/stellar behind the passkey sign-in. */
 export function devAppRoutes(ctx: Ctx, requireStellar: MiddlewareHandler) {
-  const r = new Hono<AEnv>()
+  const r = new Router<AEnv>()
   const own = async (id: string, owner: string) => {
     const { rows } = await ctx.db.query('select * from dev_apps where id = $1 and owner = $2 and revoked_at is null', [id, owner])
     if (!rows[0]) throw notFound('No such app.')
@@ -176,7 +177,7 @@ export function devAppRoutes(ctx: Ctx, requireStellar: MiddlewareHandler) {
 
 /** Public and API-key routes under /v1/connect. */
 export function connectRoutes(ctx: Ctx) {
-  const r = new Hono<AEnv>()
+  const r = new Router<AEnv>()
 
   const apiKey: MiddlewareHandler<AEnv> = async (c, next) => {
     const k = c.req.header('x-klyro-key') ?? ''

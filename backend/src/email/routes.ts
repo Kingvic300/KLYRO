@@ -1,4 +1,4 @@
-import { Hono } from 'hono'
+import { Router } from '../http/router'
 import { z } from 'zod'
 import type { Ctx, Env } from '../context'
 import { body, limit, requireSession } from '../lib/http'
@@ -12,7 +12,7 @@ const emailSchema = z.string().trim().toLowerCase().max(254).regex(/^[^\s@]+@[^\
 
 /** /v1/auth/email/* and /v1/guardians/email. Session required: the address belongs to the signed-in account. */
 export function emailRoutes(ctx: Ctx) {
-  const r = new Hono<Env>()
+  const r = new Router<Env>()
   for (const path of ['/auth/email', '/auth/email/*', '/guardians/email', '/notifications/*']) r.use(path, requireSession(ctx))
 
   const current = async (accountId: number) => (await ctx.db.query('select address, verified_at, guardian_key_ref, guardian_pubkey from emails where account_id = $1', [accountId])).rows[0]

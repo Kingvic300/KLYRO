@@ -3,8 +3,9 @@
  * Scopes: relay (sponsor this app's users' fees), sponsor:read (usage), sponsor:admin (policy, keys).
  * A key identifies the paying app. It never stands in for a user's session or passkey signature.
  */
+import { Router } from '../http/router'
+import type { MiddlewareHandler } from '../http/context'
 import { randomUUID } from 'node:crypto'
-import { Hono, type MiddlewareHandler } from 'hono'
 import { z } from 'zod'
 import type { AppKeyInfo, Ctx, Env } from '../context'
 import { b64url, randomToken, sha256 } from '../lib/encoding'
@@ -62,7 +63,7 @@ const LIMITS = { maxFeeLamports: 1_000_000, dailyTxPerUser: 1_000, dailyTxPerApp
 
 /** /v1/sponsor: each app sees and changes only its own sponsor. */
 export function sponsorRoutes(ctx: Ctx) {
-  const r = new Hono<Env>()
+  const r = new Router<Env>()
   r.use('*', limit(ctx, 'sponsor-admin', 60, 60))
   const sid = (c: { get: (k: 'appKey') => AppKeyInfo | null }) => c.get('appKey')!.sponsorId
 

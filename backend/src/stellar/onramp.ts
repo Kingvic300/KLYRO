@@ -14,8 +14,9 @@
  * Mainnet only, every order moves real money. Off unless cash-out is on (LINQ_ENABLED=1, a key,
  * Stellar mainnet) and STELLAR_ONRAMP_ENABLED is not 0.
  */
+import { Router } from '../http/router'
+import type { MiddlewareHandler } from '../http/context'
 import { createHash } from 'node:crypto'
-import { Hono, type MiddlewareHandler } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../context'
 import { ApiError, bad, notFound, unavailable } from '../lib/errors'
@@ -240,7 +241,7 @@ export async function onrampRate(ctx: Ctx) {
 }
 
 export function onrampRoutes(ctx: Ctx, requireStellar: MiddlewareHandler, record: (address: string, title: string, detail: unknown) => Promise<void>) {
-  const r = new Hono<{ Variables: { stellarAddress: string; ipHash: string } }>()
+  const r = new Router<{ Variables: { stellarAddress: string; ipHash: string } }>()
   const on = () => {
     const why = onrampOff(ctx)
     if (why) throw unavailable(why, 'onramp_off')

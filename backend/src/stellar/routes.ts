@@ -8,7 +8,8 @@
  *
  * The paymaster is the source of every transaction, so users never hold XLM for fees.
  */
-import { Hono, type MiddlewareHandler } from 'hono'
+import { Router } from '../http/router'
+import type { MiddlewareHandler } from '../http/context'
 import { createHash, randomBytes } from 'node:crypto'
 import { Address, Keypair, StrKey, nativeToScVal, rpc, scValToNative, xdr } from '@stellar/stellar-sdk'
 import { z } from 'zod'
@@ -132,7 +133,7 @@ async function knownRecipients(ctx: Ctx, address: string) {
 }
 
 export function stellarRoutes(ctx: Ctx) {
-  const r = new Hono<SEnv>()
+  const r = new Router<SEnv>()
 
   const ipLimit = (name: string, max: number, windowSec: number) => async (c: { get: (k: 'ipHash') => string }, next: () => Promise<void>) => {
     await rateLimit(ctx.redis, `st:${name}:${c.get('ipHash')}`, max, windowSec)

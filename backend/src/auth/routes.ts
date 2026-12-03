@@ -1,4 +1,4 @@
-import { Hono } from 'hono'
+import { Router } from '../http/router'
 import { z } from 'zod'
 import type { Ctx, Env } from '../context'
 import { assertionSchema, body, limit, requireSession } from '../lib/http'
@@ -18,7 +18,7 @@ export const toAssertion = (a: z.infer<typeof assertionSchema>): AssertionInput 
 })
 
 /** Sign-in with a passkey (known or discoverable credential). Shared by /auth/session and /accounts/lookup. */
-export async function passkeySignIn(ctx: Ctx, c: import('hono').Context<Env>, purposes: ('session' | 'lookup')[]) {
+export async function passkeySignIn(ctx: Ctx, c: import('../http/context').Context<Env>, purposes: ('session' | 'lookup')[]) {
   const network = c.get('network')
   const b = await body(c, z.object({ challengeId: z.string(), purpose: z.enum(['session', 'lookup']).optional(), assertion: assertionSchema }))
   const purpose = b.purpose ?? purposes[0]
@@ -38,7 +38,7 @@ export async function passkeySignIn(ctx: Ctx, c: import('hono').Context<Env>, pu
 }
 
 export function authRoutes(ctx: Ctx) {
-  const r = new Hono<Env>()
+  const r = new Router<Env>()
 
   r.post('/challenge', limit(ctx, 'challenge', 30, 60), async (c) => {
     const b = await body(c, z.object({ purpose: z.enum(['session', 'register', 'lookup']), credentialId: z.string().regex(/^[A-Za-z0-9_-]{1,1024}$/).optional() }))

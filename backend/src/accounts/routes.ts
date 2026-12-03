@@ -1,4 +1,4 @@
-import { Hono } from 'hono'
+import { Router } from '../http/router'
 import { z } from 'zod'
 import { encodeCreateMessage, createAccountIx, deriveSmartAccount, secp256r1Ix, type Policy } from '@klyro/sdk/protocol'
 import type { Ctx, Env } from '../context'
@@ -35,7 +35,7 @@ export const createSchema = z.object({
 })
 
 export function accountRoutes(ctx: Ctx) {
-  const r = new Hono<Env>()
+  const r = new Router<Env>()
 
   /**
    * Bootstrap: create (or adopt) the smart account for a brand-new passkey and sign in.

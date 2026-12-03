@@ -25,7 +25,8 @@ await build({
   format: 'esm',
   target: 'node22',
   // Optional native add-ons that their packages load inside try/catch.
-  external: ['pg-native', 'bufferutil', 'utf-8-validate'],
+  // Nest loads these optional packages only when an app uses them (microservices, websockets, validation).
+  external: ['pg-native', 'bufferutil', 'utf-8-validate', '@nestjs/microservices', '@nestjs/microservices/*', '@nestjs/websockets', '@nestjs/websockets/*', 'class-transformer', 'class-transformer/*', 'class-validator'],
   banner: { js: "import { createRequire as __klyroRequire } from 'node:module'; const require = __klyroRequire(import.meta.url);" },
   logLevel: 'warning',
 })

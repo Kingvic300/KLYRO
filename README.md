@@ -50,7 +50,7 @@ browser (frontend/)  --passkey-signed KLYRO_V1 action-->  backend/  --transactio
 | Folder | What it is |
 | --- | --- |
 | [`frontend/`](frontend/README.md) | The web app (React 19, Vite, Tailwind 4): landing page, developer docs and the wallet under `/app`. |
-| [`backend/`](backend/README.md) | The Klyro server (Hono, Postgres, Redis): sessions, account registry, relayer, paymaster, recovery, email, assistant, app keys. Holds every secret the browser must never see. |
+| [`backend/`](backend/README.md) | The Klyro server (NestJS, Postgres, Redis): sessions, account registry, relayer, paymaster, recovery, email, assistant, app keys. Holds every secret the browser must never see. |
 | [`contracts/`](contracts/README.md) | The Klyro Solana program (Anchor 1.2): passkey smart accounts verified with the secp256r1 precompile, spending limits and guardian recovery. |
 | [`sdk/`](sdk/README.md) | `@klyro/sdk`: the `KLYRO_V1` protocol, instruction builders, passkey helpers and `KlyroClient` for the backend API. |
 | [`docs/`](docs/) | Design and evidence, listed below. |

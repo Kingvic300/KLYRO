@@ -10,7 +10,6 @@
  *   npm run migrate
  *   npm run demo       # writes docs/evidence/part1-demo.json
  */
-import { serve } from '@hono/node-server'
 import { mkdirSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -74,8 +73,7 @@ const cfg = loadConfig()
 const ctx = await buildCtx(cfg, { fetch: demoFetch })
 const { db, redis, chains } = ctx
 const stop = startWorkers(ctx, { relayMs: 500, indexMs: 2_000 })
-const server = serve({ fetch: createApp(ctx).fetch, port: 0, hostname: '127.0.0.1' })
-await new Promise((r) => server.once('listening', r))
+const server = await createApp(ctx).listen(0, '127.0.0.1')
 const BASE = `http://127.0.0.1:${(server.address() as { port: number }).port}`
 const paymaster = chains.devnet!.paymaster!.publicKey.toBase58()
 

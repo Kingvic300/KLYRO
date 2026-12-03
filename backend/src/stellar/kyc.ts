@@ -10,8 +10,9 @@
  * so nothing reaches the network through Klyro above the tier). The account's own on-chain
  * limits still apply on top. NIN and BVN are never stored, only a keyed hash and the last 4.
  */
+import { Router } from '../http/router'
+import type { MiddlewareHandler } from '../http/context'
 import { createHmac } from 'node:crypto'
-import { Hono, type MiddlewareHandler } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../context'
 import { ApiError, bad, notFound, unauthorized, unavailable } from '../lib/errors'
@@ -130,7 +131,7 @@ const dob = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 const eleven = z.string().regex(/^\d{11}$/, 'must be 11 digits')
 
 export function kycRoutes(ctx: Ctx, requireStellar: MiddlewareHandler, record: (address: string, title: string, detail?: unknown, status?: 'confirmed' | 'failed') => Promise<void>) {
-  const r = new Hono<{ Variables: { stellarAddress: string; ipHash: string } }>()
+  const r = new Router<{ Variables: { stellarAddress: string; ipHash: string } }>()
 
   const view = async (address: string) => {
     const k = await tierOf(ctx, address)

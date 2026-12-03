@@ -4,8 +4,9 @@
  * the code in the developer console unlocks it for that Klyro wallet: only then can it create apps.
  * Codes are stored hashed, expire after 30 days and work once.
  */
+import { Router } from '../http/router'
+import type { MiddlewareHandler } from '../http/context'
 import { createHash, randomInt } from 'node:crypto'
-import { Hono, type MiddlewareHandler } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../context'
 import { bad, notFound, unauthorized } from '../lib/errors'
@@ -47,7 +48,7 @@ async function mail(ctx: Ctx, to: string, subject: string, text: string) {
 
 /** Public application and staff review, mounted at /v1/connect. */
 export function accessRoutes(ctx: Ctx) {
-  const r = new Hono<{ Variables: { ipHash: string } }>()
+  const r = new Router<{ Variables: { ipHash: string } }>()
   // The admin token, or a staff wallet signed in with its passkey.
   const admin: MiddlewareHandler = async (c, next) => {
     const { staffOf } = await import('../admin/admin')
@@ -113,7 +114,7 @@ export function accessRoutes(ctx: Ctx) {
 
 /** Redeeming an invite code for a Klyro wallet, mounted inside /v1/stellar behind the passkey sign-in. */
 export function developerRoutes(ctx: Ctx, requireStellar: MiddlewareHandler) {
-  const r = new Hono<{ Variables: { stellarAddress: string } }>()
+  const r = new Router<{ Variables: { stellarAddress: string } }>()
   r.get('/accounts/:address/developer', requireStellar, async (c) => {
     const { rows } = await ctx.db.query('select company, approved_at from dev_accounts where address = $1', [c.get('stellarAddress')])
     return c.json({ approved: !!rows[0], company: rows[0]?.company ?? null, since: rows[0]?.approved_at ?? null })

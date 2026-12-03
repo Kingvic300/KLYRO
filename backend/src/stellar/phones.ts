@@ -5,8 +5,9 @@
  * Klyro wallet and is rate-limited, so the list of numbers cannot be scraped; the answer is the
  * wallet address and @username, never anything else about the person.
  */
+import { Router } from '../http/router'
+import type { MiddlewareHandler } from '../http/context'
 import { createHmac, randomInt, randomUUID, timingSafeEqual } from 'node:crypto'
-import { Hono, type MiddlewareHandler } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../context'
 import { ApiError, bad, notFound, unavailable } from '../lib/errors'
@@ -58,7 +59,7 @@ export async function textLinkedPhone(ctx: Ctx, address: string, text: string) {
 }
 
 export function phoneRoutes(ctx: Ctx, requireStellar: MiddlewareHandler) {
-  const r = new Hono<{ Variables: { stellarAddress: string; ipHash: string } }>()
+  const r = new Router<{ Variables: { stellarAddress: string; ipHash: string } }>()
   const phoneField = z.string().max(20)
 
   /** This wallet's number, if linked. */

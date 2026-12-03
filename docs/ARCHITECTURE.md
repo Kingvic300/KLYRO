@@ -1,7 +1,7 @@
 # Architecture (Part 1)
 
 ```
-browser / SDK ──HTTPS──▶ Hono app (backend/src/app.ts)  ── one process, modular
+browser / SDK ──HTTPS──▶ NestJS app (backend/src/app.ts)  ── one process, modular
                           ├ auth/       challenges · WebAuthn verify · sessions
                           ├ accounts/   bootstrap create · registry · lookup · /me
                           ├ relayer/    validate → verify → simulate → reserve → sign → persist → send

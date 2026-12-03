@@ -4,8 +4,9 @@
  * few actions that need a person: forwarding or resolving a deposit, revoking an app. Reviews of
  * merchants and identity use their existing routes; developer requests live in connect/access.ts.
  */
+import { Router } from '../http/router'
+import type { MiddlewareHandler } from '../http/context'
 import { createHash } from 'node:crypto'
-import { Hono, type MiddlewareHandler } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../context'
 import { bad, notFound, unauthorized } from '../lib/errors'
@@ -56,7 +57,7 @@ export const requireStaff = (ctx: Ctx): MiddlewareHandler => async (c, next) => 
 }
 
 export function adminRoutes(ctx: Ctx) {
-  const r = new Hono()
+  const r = new Router()
 
   /** Makes a Klyro wallet staff, once, with the ADMIN_TOKEN. After that the wallet signs in with its passkey. */
   r.post('/staff', async (c) => {
