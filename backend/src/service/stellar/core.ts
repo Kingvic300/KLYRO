@@ -59,6 +59,33 @@ export interface Sent {
 }
 
 /**
+ * The inclusion fee (stroops) to bid. A bid at the 100-stroop minimum is accepted as PENDING but never
+ * included once the network is busier than that, and the transaction silently expires. The network
+ * charges the ledger's clearing fee, not the bid, so bid high: the recent maximum, at least 1 000
+ * stroops, doubling on each retry, capped at 100 000 (0.01 XLM).
+ */
+export async function inclusionFee(s: rpc.Server, attempt = 0) {
+  const stats = await s.getFeeStats().catch(() => null)
+  const max = Number(stats?.sorobanInclusionFee.max ?? 0) || 0
+  return String(Math.min(Math.max(1_000, max) * 2 ** attempt, 100_000))
+}
+
+/**
+ * Waits for a sent transaction. If the RPC still has no record of it after its time bound has passed,
+ * it can never be included: returns EXPIRED, so the caller may safely build and send a new one.
+ */
+async function settle(s: rpc.Server, hash: string, maxTime: number) {
+  for (;;) {
+    const done = await s.pollTransaction(hash, { attempts: 40 })
+    if (done.status !== rpc.Api.GetTransactionStatus.NOT_FOUND) return done
+    if (!maxTime || Date.now() / 1000 > maxTime + 10) {
+      const last = await s.getTransaction(hash)
+      return last.status === rpc.Api.GetTransactionStatus.NOT_FOUND ? ({ status: 'EXPIRED' } as const) : last
+    }
+  }
+}
+
+/**
  * Every paymaster transaction in this process goes through one queue: they share the
  * paymaster's sequence number, so sending two at once would make one fail with txBAD_SEQ.
  * (Several server instances need a channel account each, or a shared lock.)
@@ -99,7 +126,7 @@ function send(n: StellarNet, op: xdr.Operation, maxFeeStroops = Number(process.e
     const s = server(n)
     for (let attempt = 0; ; attempt++) {
       const source = await paymasterAccount(n, s)
-      const tx = new TransactionBuilder(source, { fee: '100', networkPassphrase: n.passphrase }).addOperation(op).setTimeout(60).build()
+      const tx = new TransactionBuilder(source, { fee: await inclusionFee(s, attempt), networkPassphrase: n.passphrase }).addOperation(op).setTimeout(60).build()
       const sim = await s.simulateTransaction(tx)
       if (rpc.Api.isSimulationError(sim)) throw new Error(`simulation failed: ${sim.error}`)
       // A dormant account's storage may be archived: restore it first, then simulate again.
@@ -118,8 +145,10 @@ function send(n: StellarNet, op: xdr.Operation, maxFeeStroops = Number(process.e
         continue
       }
       if (sent.status === 'ERROR' || sent.status === 'TRY_AGAIN_LATER') throw new Error(`send failed: ${sent.status} ${sent.errorResult?.toXDR('base64') ?? ''}`)
-      const done = await s.pollTransaction(sent.hash, { attempts: 40 })
-      if (done.status !== 'SUCCESS') throw new Error(`transaction ${sent.hash} ended as ${done.status}`)
+      const done = await settle(s, sent.hash, Number(ready.timeBounds?.maxTime ?? 0))
+      // Never included and now past its time bound: nothing happened on chain, so bid higher and resend.
+      if (done.status === 'EXPIRED' && attempt < 3) continue
+      if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) throw new Error(`transaction ${sent.hash} ended as ${done.status}`)
       const fee = done.resultXdr?.feeCharged.toString() ?? '0'
       return { hash: sent.hash, ledger: done.ledger, feeCharged: fee, returnValue: done.returnValue ? scValToNative(done.returnValue) : undefined }
     }
@@ -128,7 +157,7 @@ function send(n: StellarNet, op: xdr.Operation, maxFeeStroops = Number(process.e
 
 /** Sends a RestoreFootprint for the archived entries a simulation reported (paymaster pays). */
 async function restore(n: StellarNet, s: rpc.Server, preamble: { minResourceFee: string; transactionData: import('@stellar/stellar-sdk').SorobanDataBuilder }) {
-  const fee = String(Number(preamble.minResourceFee) + 100)
+  const fee = String(Number(preamble.minResourceFee) + Number(await inclusionFee(s)))
   const tx = new TransactionBuilder(await paymasterAccount(n, s), { fee, networkPassphrase: n.passphrase })
     .setSorobanData(preamble.transactionData.build())
     .addOperation(Operation.restoreFootprint({}))
@@ -159,7 +188,7 @@ export function extendTtl(n: StellarNet, keys: xdr.LedgerKey[], ledgers: number)
   return serial(async () => {
     const s = server(n)
     const data = new SorobanDataBuilder().setReadOnly(keys).build()
-    const tx = new TransactionBuilder(await paymasterAccount(n, s), { fee: '100', networkPassphrase: n.passphrase })
+    const tx = new TransactionBuilder(await paymasterAccount(n, s), { fee: await inclusionFee(s), networkPassphrase: n.passphrase })
       .setSorobanData(data)
       .addOperation(Operation.extendFootprintTtl({ extendTo: ledgers }))
       .setTimeout(60)
