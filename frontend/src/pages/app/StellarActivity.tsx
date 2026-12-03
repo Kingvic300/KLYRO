@@ -216,13 +216,13 @@ export default function HistoryPage() {
               <button
                 key={x}
                 onClick={() => setParams(x === 'all' ? {} : { filter: x }, { replace: true })}
-                className={cx('relative flex flex-1 items-center justify-center gap-1.5 rounded-full px-3 py-2 text-sm font-medium transition-colors', filter === x ? 'text-fg' : 'text-dim hover:text-fg')}
+                className={cx('relative flex flex-1 items-center justify-center gap-1.5 rounded-full px-2 py-2 text-sm font-medium whitespace-nowrap transition-colors sm:px-3', filter === x ? 'text-fg' : 'text-dim hover:text-fg')}
               >
                 {filter === x && <motion.span layoutId="history-filter" className="absolute inset-0 rounded-full bg-panel shadow-[var(--k-shadow)]" transition={{ type: 'spring', stiffness: 460, damping: 36 }} />}
                 <span className="relative flex items-center gap-1.5">
                   {x === 'in' && <ArrowDownLeft className="size-3.5 text-mint" />}
                   {x === 'out' && <ArrowUpRight className="size-3.5" />}
-                  {x === 'all' ? 'All' : x === 'in' ? 'Money in' : 'Money out'}
+                  {x === 'all' ? 'All' : x === 'in' ? <><span className="sm:hidden">In</span><span className="hidden sm:inline">Money in</span></> : <><span className="sm:hidden">Out</span><span className="hidden sm:inline">Money out</span></>}
                 </span>
               </button>
             ))}

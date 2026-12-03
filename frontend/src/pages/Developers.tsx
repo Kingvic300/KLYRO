@@ -473,7 +473,7 @@ function Playground() {
   ]
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,300px)_1fr]">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,300px)_1fr]">
       <ul className="space-y-1.5">
         {examples.map((x) => (
           <li key={x.id}>
@@ -553,7 +553,7 @@ export default function Developers() {
         </div>
       </header>
 
-      <div className={`${wrap} grid gap-10 border-t border-line pt-10 lg:grid-cols-[200px_minmax(0,1fr)]`}>
+      <div className={`${wrap} grid grid-cols-[minmax(0,1fr)] gap-10 border-t border-line pt-10 lg:grid-cols-[200px_minmax(0,1fr)]`}>
         <aside className="hidden lg:block">
           <nav className="sticky top-28 space-y-5" aria-label="SDK reference">
             {groups.map((g) => (
@@ -579,7 +579,7 @@ export default function Developers() {
 
         <main className="min-w-0 pb-20">
           {sections.map((s) => (
-            <section key={s.id} id={s.id} className="grid scroll-mt-28 gap-6 border-b border-line py-10 first:pt-0 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] xl:gap-10">
+            <section key={s.id} id={s.id} className="grid scroll-mt-28 grid-cols-[minmax(0,1fr)] gap-6 border-b border-line py-10 first:pt-0 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] xl:gap-10">
               <div className="min-w-0 text-[15.5px] leading-relaxed text-dim [&_code]:rounded-md [&_code]:bg-raise [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[13px] [&_code]:text-fg">
                 <p className="text-xs font-medium text-faint">{s.group}</p>
                 <h2 className="mt-1 mb-4 font-display text-2xl font-semibold tracking-tight text-fg sm:text-3xl">{s.title}</h2>

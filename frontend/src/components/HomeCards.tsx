@@ -44,7 +44,7 @@ export function AsksForYou() {
           return (
             <motion.li key={r.id} layout initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="flex flex-wrap items-center gap-3 px-5 py-3.5">
               <Avatar seed={r.from} name={who} />
-              <span className="min-w-0 flex-1">
+              <span className="min-w-0 flex-1 basis-48">
                 <span className="block text-sm">
                   <span className="font-semibold">{who}</span> asked for{' '}
                   <span className="font-semibold">
@@ -54,7 +54,7 @@ export function AsksForYou() {
                 </span>
                 {r.memo && <span className="block truncate text-xs text-dim">{r.memo}</span>}
               </span>
-              <span className="flex gap-2">
+              <span className="ml-auto flex gap-2">
                 <Button
                   variant="quiet"
                   disabled={busy === r.id}
@@ -130,19 +130,21 @@ export function BillReminders() {
     <Panel className="lg:col-span-3" label="Bills due" aside={<Receipt className="size-3.5 text-dim" />}>
       <ul className="divide-y divide-line">
         {due.map(({ b, d }) => (
-          <li key={b.id} className="flex items-center gap-3 px-5 py-3">
-            <span className="min-w-0 flex-1">
+          <li key={b.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3">
+            <span className="min-w-0 flex-1 basis-48">
               <span className="block text-sm font-medium">{b.label}</span>
               <span className="block text-xs text-dim">
                 {b.productName} · {b.customerId} · {d.label}
               </span>
             </span>
-            <button onClick={() => setState((s) => ({ ...s, billers: s.billers.map((x) => (x.id === b.id ? { ...x, lastPaidAt: now } : x)) }))} className="text-xs text-dim hover:text-fg">
-              Paid already
-            </button>
-            <Button variant="primary" onClick={() => nav(`/app/bills?biller=${b.id}`)}>
-              Pay {naira(b.amountNgn)}
-            </Button>
+            <span className="ml-auto flex items-center gap-3">
+              <button onClick={() => setState((s) => ({ ...s, billers: s.billers.map((x) => (x.id === b.id ? { ...x, lastPaidAt: now } : x)) }))} className="text-xs text-dim hover:text-fg">
+                Paid already
+              </button>
+              <Button variant="primary" onClick={() => nav(`/app/bills?biller=${b.id}`)}>
+                Pay {naira(b.amountNgn)}
+              </Button>
+            </span>
           </li>
         ))}
       </ul>

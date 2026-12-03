@@ -9,11 +9,11 @@ export function RouteError() {
   if (import.meta.env.DEV) console.error(err)
   return (
     <div className="grid min-h-dvh place-items-center px-5">
-      <div className="flex max-w-md flex-col items-center text-center">
+      <div className="flex w-full max-w-md min-w-0 flex-col items-center text-center">
         <Mark className="size-10" />
-        <h1 className="mt-6 font-display text-3xl font-semibold tracking-tight">This page hit an error</h1>
+        <h1 className="mt-6 font-display text-2xl font-semibold tracking-tight sm:text-3xl">This page hit an error</h1>
         <p className="mt-2 text-dim">Your wallet and keys are safe. Reload the page, or go back to the overview.</p>
-        <code className="mt-5 max-w-full truncate rounded-xl bg-raise px-3 py-2 font-mono text-xs text-dim">{msg}</code>
+        <code className="mt-5 block w-full max-w-full truncate rounded-xl bg-raise px-3 py-2 font-mono text-xs text-dim">{msg}</code>
         <div className="mt-6 flex gap-2">
           <button onClick={() => location.reload()} className="inline-flex h-10 items-center gap-2 rounded-full bg-acid px-5 text-sm font-medium text-on-acid">
             <RotateCcw className="size-4" /> Reload
