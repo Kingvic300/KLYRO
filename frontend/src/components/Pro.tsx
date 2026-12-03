@@ -28,21 +28,90 @@ export function initials(name: string) {
 }
 
 /**
- * The same coloured circle for the same person every time, from their address or username.
- * Colours stay in a soft range so text on them is always readable.
+ * Everyone's own Klyro face: the keyhole mark, drawn from their address or username so the same
+ * person always gets the same one. Background colours, eye shape, eye colour, where they look,
+ * brows and a small topper all come from the seed. Pass children to show something else instead.
  */
 export function Avatar({ seed, name, size = 40, className, children }: { seed: string; name: string; size?: number; className?: string; children?: ReactNode }) {
   const h = hash(seed || name)
   const hue = h % 360
   const hue2 = (hue + 40 + ((h >> 9) % 60)) % 360
+  const bg = `linear-gradient(135deg, hsl(${hue} 78% 78%), hsl(${hue2} 72% 66%))`
+  if (children)
+    return (
+      <span aria-hidden className={cx('grid shrink-0 place-items-center rounded-full font-display font-semibold text-[#1a1a1f] select-none', className)} style={{ width: size, height: size, fontSize: Math.round(size * 0.36), background: bg }}>
+        {children}
+      </span>
+    )
   return (
-    <span
-      aria-hidden
-      className={cx('grid shrink-0 place-items-center rounded-full font-display font-semibold text-[#1a1a1f] select-none', className)}
-      style={{ width: size, height: size, fontSize: Math.round(size * 0.36), background: `linear-gradient(135deg, hsl(${hue} 78% 78%), hsl(${hue2} 72% 66%))` }}
-    >
-      {children ?? initials(name)}
+    <span aria-hidden className={cx('block shrink-0 overflow-hidden rounded-full select-none', className)} style={{ width: size, height: size, background: bg }}>
+      <KlyroFace h={h} hue={hue} />
     </span>
+  )
+}
+
+const EYE_COLOURS = ['#ffd23f', '#7dd3fc', '#86efac', '#f9a8d4', '#fdba74', '#c4b5fd', '#fde68a', '#5eead4']
+const HEAD = '#1a1a1f'
+
+/** The keyhole face itself, in a 40×40 box. Each trait reads different bits of the hash. */
+function KlyroFace({ h, hue }: { h: number; hue: number }) {
+  const pick = (shift: number, n: number) => (h >>> shift) % n
+  const eye = EYE_COLOURS[pick(3, EYE_COLOURS.length)]
+  const shape = pick(7, 5) // 0 almond, 1 round, 2 sleepy, 3 happy, 4 wide
+  const dx = [-2, -1, 0, 1, 2][pick(11, 5)]
+  const dy = [-1, 0, 0, 1][pick(14, 4)]
+  const brow = pick(17, 4) // 0 none, 1 flat, 2 raised, 3 angled
+  const top = pick(20, 6) // 0 none, 1 tuft, 2 antenna, 3 cap, 4 halo, 5 bow
+  const light = `hsl(${hue} 90% 88%)`
+  const tilt = (pick(24, 5) - 2) * 3
+  const cx = 20
+  const cy = 18
+  return (
+    <svg viewBox="0 0 40 40" className="size-full" aria-hidden>
+      <g transform={`rotate(${tilt} 20 26)`}>
+        {/* toppers sit behind and above the head */}
+        {top === 2 && (
+          <>
+            <path d="M20 8V3.5" stroke={HEAD} strokeWidth="1.6" strokeLinecap="round" />
+            <circle cx="20" cy="3.2" r="1.9" fill={eye} />
+          </>
+        )}
+        {top === 4 && <ellipse cx="20" cy="5.2" rx="7" ry="1.9" fill="none" stroke="#fff6c2" strokeWidth="1.4" opacity="0.95" />}
+        {/* head and keyhole body */}
+        <circle cx={cx} cy={cy} r="10.5" fill={HEAD} />
+        <path d="M15.2 25.6 13 36.5A2.2 2.2 0 0 0 15.2 39h9.6a2.2 2.2 0 0 0 2.2-2.5l-2.2-10.9Z" fill={HEAD} />
+        {top === 1 && <path d="M17 8.6c.6-2.4 2-3.6 3-3.8-.3 1.1-.2 2.2.4 3.2.6-1.2 1.6-2 2.8-2.2-.7 1-1 2-.8 3" fill={HEAD} />}
+        {top === 3 && (
+          <>
+            <path d="M10 15.5a10 10 0 0 1 20 0Z" fill={eye} />
+            <path d="M28.5 15.5h4.2a1 1 0 0 1 0 2H28" fill={eye} />
+          </>
+        )}
+        {top === 5 && (
+          <g fill={eye}>
+            <path d="M20 8.4 16.2 6a.9.9 0 0 0-1.3.8v3.3a.9.9 0 0 0 1.3.8Z" />
+            <path d="M20 8.4 23.8 6a.9.9 0 0 1 1.3.8v3.3a.9.9 0 0 1-1.3.8Z" />
+            <circle cx="20" cy="8.4" r="1.3" />
+          </g>
+        )}
+        {/* brows */}
+        {brow === 1 && <path d="M15 12.2h10" stroke={light} strokeWidth="1.4" strokeLinecap="round" />}
+        {brow === 2 && <path d="M15 12.6q5-3 10 0" stroke={light} strokeWidth="1.4" strokeLinecap="round" fill="none" />}
+        {brow === 3 && <path d="M15 11.6l10 1.4" stroke={light} strokeWidth="1.4" strokeLinecap="round" />}
+        {/* the eye */}
+        {shape === 3 ? (
+          <path d={`M14.6 ${cy + 1.4}q5.4-6.4 10.8 0`} stroke={eye} strokeWidth="2.4" strokeLinecap="round" fill="none" />
+        ) : (
+          <>
+            {shape === 1 ? <circle cx={cx} cy={cy} r="5" fill={eye} /> : <path d={shape === 4 ? `M12.8 ${cy}C16.5 ${cy - 6.2} 23.5 ${cy - 6.2} 27.2 ${cy} 23.5 ${cy + 6.2} 16.5 ${cy + 6.2} 12.8 ${cy}Z` : `M13.6 ${cy}C16.8 ${cy - 4.6} 23.2 ${cy - 4.6} 26.4 ${cy} 23.2 ${cy + 4.6} 16.8 ${cy + 4.6} 13.6 ${cy}Z`} fill={eye} />}
+            <circle cx={cx + dx} cy={cy + dy} r={shape === 1 ? 2.5 : 2.3} fill="#111114" />
+            <circle cx={cx + dx + 0.9} cy={cy + dy - 0.9} r="0.75" fill="#fff" opacity="0.9" />
+            {shape === 2 && <path d={`M12.8 ${cy - 6}h14.4v${5.6}H12.8Z`} fill={HEAD} />}
+            {shape === 2 && <path d={`M13.8 ${cy - 0.4}h12.4`} stroke={eye} strokeWidth="1" strokeLinecap="round" opacity="0.6" />}
+          </>
+        )}
+      </g>
+    </svg>
   )
 }
 
