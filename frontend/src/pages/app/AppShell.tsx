@@ -8,10 +8,10 @@ import {
   PieChart,
   QrCode,
   BookUser,
-  ChevronDown,
   History,
   Gift,
   AtSign,
+  Users,
   ChevronRight,
   Bot,
   LayoutGrid,
@@ -54,7 +54,7 @@ type Item = { to: string; label: string; icon: LucideIcon; end?: boolean; match?
 /** The four things people do most. Everything else sits under More. */
 const primary: Item[] = [
   { to: '/app', end: true, label: 'Home', icon: HomeIcon, match: ['/app/portfolio', '/app/networks'] },
-  { to: '/app/pay', label: 'Pay', icon: SendIcon, match: ['/app/requests', '/app/recurring', '/app/send'] },
+  { to: '/app/pay', label: 'Pay', icon: SendIcon, match: ['/app/requests', '/app/split', '/app/recurring', '/app/send'] },
   { to: '/app/receive', label: 'Receive', icon: ReceiveIcon },
   { to: '/app/buy', label: 'Naira', icon: Banknote, match: ['/app/cash-out', '/app/bills', '/app/stellar-bills'] },
 ]
@@ -88,6 +88,7 @@ const commands: Command[] = [
   { id: '/app/verify', label: 'Account tiers (NIN, BVN)', group: 'Pages', icon: ShieldCheck, to: '/app/verify', keywords: 'kyc nin bvn limits verify' },
   { id: '/app/requests', label: 'Request money', group: 'Pages', icon: QrCode, to: '/app/requests', keywords: 'payment link invoice' },
   { id: '/app/recurring', label: 'Recurring payments', group: 'Pages', icon: QrCode, to: '/app/recurring', keywords: 'subscription schedule' },
+  { id: '/app/split', label: 'Split a bill', group: 'Pages', icon: Users, to: '/app/split', keywords: 'share divide dinner group friends request' },
   { id: 'pay-link', label: 'Send money in a link', group: 'Pages', icon: Gift, to: '/app/pay?mode=link', keywords: 'claim gift link whatsapp share first person' },
   { id: 'username', label: 'Your @username', group: 'Pages', icon: AtSign, to: '/app/settings', keywords: 'name handle username pay me' },
   { id: 'history', label: 'Transaction history', group: 'Pages', icon: History, to: '/app?history=all', keywords: 'activity transactions payments money in out received sent pay again' },
@@ -100,6 +101,7 @@ const sections: { label: string; to: string }[][] = [
   [
     { label: 'Pay', to: '/app/pay' },
     { label: 'Request', to: '/app/requests' },
+    { label: 'Split a bill', to: '/app/split' },
     { label: 'Recurring', to: '/app/recurring' },
   ],
   [
@@ -336,7 +338,6 @@ export default function AppShell() {
   const nav = useNavigate()
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('klyro.rail') === 'mini')
   const [more, setMore] = useState(false)
-  const [moreOpen, setMoreOpen] = useState(() => localStorage.getItem('klyro.more') === '1')
   const [palette, setPalette] = useState(false)
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
@@ -370,12 +371,6 @@ export default function AppShell() {
   const toggle = () => {
     localStorage.setItem('klyro.rail', collapsed ? 'full' : 'mini')
     setCollapsed(!collapsed)
-  }
-  // More stays open while you are on one of its pages.
-  const railOpen = moreOpen || secondary.some(isActive)
-  const toggleRail = () => {
-    localStorage.setItem('klyro.more', railOpen ? '0' : '1')
-    setMoreOpen(!railOpen)
   }
   const railLink = (n: Item) => {
     const active = isActive(n)
@@ -422,36 +417,14 @@ export default function AppShell() {
           </div>
 
           {/* Rows shrink with the window so every item fits without scrolling. */}
-          <nav className="mt-1 flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-3 [scrollbar-width:none]" style={{ '--row': `clamp(30px, calc((100dvh - 270px) / ${railOpen ? all.length + 1 : primary.length + 1}), 48px)` } as CSSProperties}>
+          <nav className="mt-1 flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-3 [scrollbar-width:none]" style={{ '--row': `clamp(30px, calc((100dvh - 300px) / ${all.length}), 48px)` } as CSSProperties}>
             {primary.map((n) => railLink(n))}
-            <button
-              onClick={toggleRail}
-              aria-expanded={railOpen}
-              title={collapsed ? 'More' : undefined}
-              className={cx('group mt-1 flex h-[var(--row)] items-center gap-3 rounded-2xl text-[15px] font-medium text-dim transition-colors hover:text-fg', collapsed ? 'justify-center' : 'px-1.5')}
-            >
-              <span className="relative grid size-[min(36px,max(26px,calc(var(--row)-10px)))] shrink-0 place-items-center rounded-xl transition-all group-hover:bg-raise">
-                <MoreHorizontal className="size-[19px]" strokeWidth={1.7} />
-              </span>
-              {!collapsed && (
-                <>
-                  <span>More</span>
-                  <ChevronDown className={cx('mr-2 ml-auto size-4 transition-transform', railOpen && 'rotate-180')} />
-                </>
-              )}
-            </button>
-            <AnimatePresence initial={false}>
-              {railOpen && (
-                <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.22, ease }} className="overflow-hidden">
-                  {groups.map((g) => (
-                    <div key={g.name} className="mt-2">
-                      {!collapsed && <p className="px-2 pt-1 pb-1 text-[11px] font-medium text-faint">{g.name}</p>}
-                      {g.items.map((n) => railLink(n))}
-                    </div>
-                  ))}
-                </motion.div>
-              )}
-            </AnimatePresence>
+            {groups.map((g) => (
+              <div key={g.name} className="mt-3">
+                {!collapsed && <p className="px-2 pt-1 pb-1 text-[11px] font-medium text-faint">{g.name}</p>}
+                {g.items.map((n) => railLink(n))}
+              </div>
+            ))}
           </nav>
 
           <div className={cx('flex shrink-0 items-center gap-1.5 border-t border-line p-3', collapsed ? 'flex-col' : 'justify-between')}>

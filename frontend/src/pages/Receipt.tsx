@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { CheckCircle2, ExternalLink, Share2, XCircle } from 'lucide-react'
+import { CheckCircle2, ExternalLink, ImageDown, Loader2, MessageCircle, XCircle } from 'lucide-react'
 import { Mark } from '../components/Logo'
 import { Button, CopyText, SkeletonPanel } from '../components/ui'
 import { short, stellar } from '../lib/stellar'
+import { shareReceipt } from '../lib/receiptImage'
+import { toast } from '../components/Toast'
 
 type R = Awaited<ReturnType<typeof stellar.receipt>>
 
@@ -12,6 +14,7 @@ export default function Receipt() {
   const { hash = '' } = useParams()
   const [r, setR] = useState<R | null>(null)
   const [error, setError] = useState('')
+  const [drawing, setDrawing] = useState(false)
   useEffect(() => {
     stellar.receipt(hash).then(setR, (e: Error) => setError(e.message))
   }, [hash])
@@ -65,17 +68,35 @@ export default function Receipt() {
                 </dd>
               </div>
             </dl>
+            <Button
+              variant="primary"
+              className="h-12 w-full text-base"
+              disabled={drawing}
+              onClick={async () => {
+                setDrawing(true)
+                try {
+                  const how = await shareReceipt(r, location.href)
+                  if (how === 'downloaded') toast.success('Receipt image saved', 'Attach it in WhatsApp, or send the link.')
+                } catch (e) {
+                  toast.error('Could not make the image', (e as Error).message)
+                } finally {
+                  setDrawing(false)
+                }
+              }}
+            >
+              {drawing ? <Loader2 className="size-4 animate-spin" /> : <ImageDown className="size-4" />} Share receipt image
+            </Button>
             <div className="flex gap-2">
-              <a href={r.explorer} target="_blank" rel="noreferrer" className="flex-1">
+              <a href={`https://wa.me/?text=${encodeURIComponent(`Klyro receipt: ${r.title}. ${location.href}`)}`} target="_blank" rel="noreferrer" className="flex-1">
                 <Button className="w-full">
-                  Verify on Stellar Expert <ExternalLink className="size-3.5" />
+                  <MessageCircle className="size-4" /> Send link on WhatsApp
                 </Button>
               </a>
-              {'share' in navigator && (
-                <Button onClick={() => navigator.share({ title: 'Klyro receipt', url: location.href }).catch(() => {})}>
-                  <Share2 className="size-4" />
+              <a href={r.explorer} target="_blank" rel="noreferrer" className="flex-1">
+                <Button className="w-full">
+                  Verify <ExternalLink className="size-3.5" />
                 </Button>
-              )}
+              </a>
             </div>
           </div>
         )}

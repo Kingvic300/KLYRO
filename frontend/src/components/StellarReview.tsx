@@ -3,14 +3,14 @@
  * pays the fee. Built from the server's simulation of the exact invocation, not from what the
  * page asked for. Blocked actions cannot be signed.
  */
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { AlertTriangle, ArrowUpRight, Ban, CheckCircle2, ExternalLink, Info, KeyRound, Loader2, ReceiptText, Smartphone, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { capabilities, explainPasskeyError } from '../lib/passkey'
 import { WALLET_PIN_DIGITS, openWalletPin, walletPin, type WalletPin } from '../lib/walletPin'
 import { QrCode } from './QrCode'
-import { approvals, myAddress, myPasskey, sessionState, short, signAndSubmit, stellar, StellarError, submitWithSession, type FeeMode, type Prepared, type Risk, type Sent, type StellarAction } from '../lib/stellar'
+import { approvals, myAddress, myPasskey, sessionState, short, signPrepared, signWithSession, stellar, StellarError, type FeeMode, type Prepared, type Risk, type Sent, type StellarAction } from '../lib/stellar'
 import { Button, cx, Skeleton, SkeletonLines } from './ui'
 import { toast } from './Toast'
 
@@ -46,9 +46,38 @@ const tone: Record<Risk['level'], { icon: typeof Info; cls: string }> = {
   info: { icon: Info, cls: 'border-line bg-raise text-dim' },
 }
 
+const UNDO_SECS = 5
+
 function Sheet({ job: j }: { job: Job }) {
   const [p, setP] = useState<Prepared | null>(null)
-  const [phase, setPhase] = useState<'loading' | 'review' | 'signing' | 'phone' | 'done' | 'error'>('loading')
+  const [phase, setPhase] = useState<'loading' | 'review' | 'signing' | 'undo' | 'phone' | 'done' | 'error'>('loading')
+  // Signed payments wait UNDO_SECS before they are sent, so a mistake can still be stopped.
+  const [left, setLeft] = useState(0)
+  const undo = useRef<(() => void) | null>(null)
+  const moves = j.action.type === 'transfer' || j.action.type === 'batch'
+  useEffect(() => () => undo.current?.(), [])
+  /** Waits out the undo window (payments only). Resolves false if the user pressed Undo. */
+  const holdBack = () =>
+    new Promise<boolean>((resolve) => {
+      if (!moves) return resolve(true)
+      setPhase('undo')
+      setLeft(UNDO_SECS)
+      let n = UNDO_SECS
+      const t = setInterval(() => {
+        n -= 1
+        setLeft(n)
+        if (n <= 0) {
+          clearInterval(t)
+          undo.current = null
+          resolve(true)
+        }
+      }, 1000)
+      undo.current = () => {
+        clearInterval(t)
+        undo.current = null
+        resolve(false)
+      }
+    })
   const [error, setError] = useState('')
   const [sent, setSent] = useState<Sent | null>(null)
   const [ack, setAck] = useState(false)
@@ -145,7 +174,10 @@ function Sheet({ job: j }: { job: Job }) {
     if (!p || !rec) return
     setPhase('signing')
     try {
-      const r = await signAndSubmit(p, rec)
+      const send = await signPrepared(p, rec)
+      if (!(await holdBack())) return undone()
+      setPhase('signing')
+      const r = await send()
       setSent(r)
       setPhase('done')
       toast.success(`${p.preview.title}: confirmed`, 'Network fee paid by Klyro.')
@@ -154,6 +186,12 @@ function Sheet({ job: j }: { job: Job }) {
       setError(msg)
       setPhase('error')
     }
+  }
+
+  function undone() {
+    setPin('')
+    setPhase('review')
+    toast.info('Payment stopped', 'Nothing was sent. The signature was thrown away.')
   }
 
   async function onPhone() {
@@ -174,8 +212,11 @@ function Sheet({ job: j }: { job: Job }) {
     setPhase('signing')
     try {
       const secret = await openWalletPin(pinPay.w, pin)
-      const r = await submitWithSession(p, pinPay.w.sessionKey, secret)
+      const send = signWithSession(p, pinPay.w.sessionKey, secret)
       secret.fill(0)
+      if (!(await holdBack())) return undone()
+      setPhase('signing')
+      const r = await send()
       setSent(r)
       setPhase('done')
       toast.success(`${p.preview.title}: confirmed`, 'Paid with your wallet PIN.')
@@ -360,7 +401,15 @@ function Sheet({ job: j }: { job: Job }) {
         </div>
 
         <footer className="flex gap-2 border-t border-line px-5 py-4">
-          {phase === 'done' ? (
+          {phase === 'undo' ? (
+            <div className="relative flex flex-1 items-center gap-3 overflow-hidden rounded-full bg-raise py-1.5 pr-1.5 pl-4">
+              <motion.span className="absolute inset-y-0 left-0 bg-acid/25" initial={{ width: '0%' }} animate={{ width: '100%' }} transition={{ duration: UNDO_SECS, ease: 'linear' }} />
+              <span className="relative flex-1 text-sm font-medium tabular-nums">Sending in {left}s…</span>
+              <Button variant="primary" className="relative" onClick={() => undo.current?.()} autoFocus>
+                Undo
+              </Button>
+            </div>
+          ) : phase === 'done' ? (
             <Button variant="primary" className="flex-1" onClick={() => close(sent)}>
               Close
             </Button>

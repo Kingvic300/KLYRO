@@ -27,6 +27,7 @@ import BuyNaira from './pages/app/BuyNaira'
 import Receipt from './pages/Receipt'
 import PayLink from './pages/PayLink'
 import Claim from './pages/Claim'
+import SplitPage from './pages/app/Split'
 import ConnectPopup from './pages/ConnectPopup'
 import DevApply from './pages/dev/Apply'
 import Console from './pages/dev/Console'
@@ -88,6 +89,7 @@ const router = createBrowserRouter([
       { path: 'verify', element: <Verify /> },
       { path: 'pay', element: <Pay /> },
       { path: 'requests', element: <Requests /> },
+      { path: 'split', element: <SplitPage /> },
       { path: 'recurring', element: <RecurringPage /> },
       { path: 'portfolio', element: <Portfolio /> },
       { path: 'networks', element: <Chains /> },

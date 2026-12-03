@@ -81,6 +81,8 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     return { blocked: false as const, preview: p.json.preview, status: s.status, result: s.json }
   }
 
+  // Texts "sent" through the fake Termii.
+  const sms: { to: string; sms: string; api_key: string; channel: string }[] = []
   // A stand-in for Linq (it has no sandbox). Deposits go to a real testnet account with a USDC trustline.
   const linq = { deposit: Keypair.random(), orders: [] as any[], status: {} as Record<string, string>, keys: [] as string[], onramps: [] as any[], onrampStatus: {} as Record<string, string>, customers: [] as any[], verified: new Set<string>(), bills: [] as any[], billStatus: {} as Record<string, string> }
   const fakeLinq = async (url: string, init?: RequestInit) => {
@@ -169,6 +171,8 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
       LOG_LEVEL: process.env.E2E_LOG ?? 'silent',
       DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgres://localhost/klyro_test',
       USERNAME_PRICE_USDC: '1', // testnet USDC is scarce
+      TERMII_API_KEY: 'termii-test-key',
+      TERMII_BASE_URL: 'http://termii.test',
       REDIS_URL: process.env.TEST_REDIS_URL ?? 'redis://127.0.0.1:6391/14',
       CORS_ALLOWED_ORIGINS: 'http://localhost:5180',
       WEBAUTHN_RP_ID: 'localhost',
@@ -194,7 +198,7 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     } as NodeJS.ProcessEnv)
     // XLM priced at $0.40; everything else goes to the network (testnet RPC, the local webhook server).
     const fetcher = (async (url: string | URL | Request, init?: RequestInit) =>
-      String(url).includes('coingecko') ? new Response(JSON.stringify({ stellar: { usd: 0.4 } })) : String(url).startsWith('http://oneclick.test') ? fakeOneClick(String(url), init) : String(url).startsWith('http://linq.test') ? fakeLinq(String(url), init) : fetch(url, init)) as typeof fetch
+      String(url).startsWith('http://termii.test') ? (sms.push(JSON.parse(String(init?.body))), new Response(JSON.stringify({ message_id: 'm1', message: 'Successfully Sent' }))) : String(url).includes('coingecko') ? new Response(JSON.stringify({ stellar: { usd: 0.4 } })) : String(url).startsWith('http://oneclick.test') ? fakeOneClick(String(url), init) : String(url).startsWith('http://linq.test') ? fakeLinq(String(url), init) : fetch(url, init)) as typeof fetch
     ctx = await buildCtx(cfg, { fetch: fetcher, email: null })
     await resetTestDb(ctx.db)
     await migrate(ctx.db)
@@ -688,6 +692,29 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     expect((await call('GET', `/v1/stellar/usernames/${name}_2`)).json.address).toBe(address)
     await ctx.db.query(`update stellar_usernames set expires_at = now() - interval '31 days' where address = $1`, [address])
     expect((await call('GET', `/v1/stellar/usernames/${name}_2`)).status).toBe(404)
+  })
+
+  it('links a phone number by SMS code, then finds the wallet by that number', async () => {
+    const phone = '0803 555 0' + String(Date.now()).slice(-3)
+    const start = await call('POST', `/v1/stellar/accounts/${address}/phone/start`, { phone })
+    expect(start.json).toMatchObject({ sentTo: expect.stringMatching(/^0803•••/) })
+    const text = sms.at(-1)!
+    expect(text).toMatchObject({ to: expect.stringMatching(/^2348035550\d{3}$/), api_key: 'termii-test-key', channel: 'dnd' })
+    const code = /(\d{6})/.exec(text.sms)![1]
+    // Not linked until the code is right; a wrong code counts against the tries.
+    const wrong = code === '000000' ? '111111' : '000000'
+    expect((await call('POST', `/v1/stellar/accounts/${address}/phone/verify`, { phone, code: wrong })).json.code).toBe('code_wrong')
+    expect((await call('GET', `/v1/stellar/accounts/${address}/phone-lookup?phone=${encodeURIComponent(phone)}`)).status).toBe(404)
+    expect((await call('POST', `/v1/stellar/accounts/${address}/phone/verify`, { phone, code })).status).toBe(200)
+    // Any way of writing the number finds the wallet.
+    const intl = '+234' + phone.replace(/\s/g, '').slice(1)
+    expect((await call('GET', `/v1/stellar/accounts/${address}/phone-lookup?phone=${encodeURIComponent(intl)}`)).json).toMatchObject({ address })
+    // A code works once.
+    expect((await call('POST', `/v1/stellar/accounts/${address}/phone/verify`, { phone, code })).json.code).toBe('code_expired')
+    // Looking numbers up needs a signed-in wallet.
+    expect((await call('GET', `/v1/stellar/accounts/${address}/phone-lookup?phone=${encodeURIComponent(phone)}`, undefined, false)).status).toBe(401)
+    expect((await call('DELETE', `/v1/stellar/accounts/${address}/phone`)).status).toBe(200)
+    expect((await call('GET', `/v1/stellar/accounts/${address}/phone-lookup?phone=${encodeURIComponent(phone)}`)).status).toBe(404)
   })
 
   it('takes deposits at a G address with a memo and forwards them to the wallet, once', async () => {

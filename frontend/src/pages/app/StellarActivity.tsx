@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowDownLeft, ArrowUpRight, History, ReceiptText, Repeat, X } from 'lucide-react'
+import { ArrowDownLeft, ArrowUpRight, Download, History, ReceiptText, Repeat, X } from 'lucide-react'
 import { SignInPrompt, usePrivate } from '../../components/StellarGate'
 import { Empty, SkeletonLines, cx } from '../../components/ui'
 import { nameFor, payLink } from '../../lib/payees'
@@ -25,6 +25,31 @@ interface Row {
   status: string
   tx: string | null
   again?: string
+  /** For the download: amount, asset and the other party, when known. */
+  amount?: string
+  asset?: string
+  party?: string
+}
+
+const csvCell = (v: string | number | undefined | null) => {
+  const s = v === undefined || v === null ? '' : String(v)
+  // Quote everything; neutralise cells a spreadsheet would run as a formula.
+  return `"${(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`
+}
+
+/** Saves the rows as a CSV file (opens in Excel, Google Sheets or Numbers). */
+function downloadCsv(rows: Row[], filter: Filter) {
+  const head = ['Date', 'Time', 'Direction', 'Description', 'Amount', 'Asset', 'Counterparty', 'Status', 'Transaction']
+  const lines = rows.map((r) => {
+    const d = new Date(r.at)
+    return [d.toISOString().slice(0, 10), d.toISOString().slice(11, 19) + ' UTC', r.dir === 'in' ? 'In' : 'Out', r.title, r.dir === 'out' && r.amount ? `-${r.amount}` : r.amount, r.asset, r.party, r.status, r.tx].map(csvCell).join(',')
+  })
+  const blob = new Blob([[head.map(csvCell).join(','), ...lines].join('\r\n')], { type: 'text/csv;charset=utf-8' })
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = `klyro-history-${filter === 'all' ? '' : `${filter}-`}${new Date().toISOString().slice(0, 10)}.csv`
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
 
 type Filter = 'all' | 'in' | 'out'
@@ -117,17 +142,18 @@ function HistoryList({ filter }: { filter: Filter }) {
     for (const e of tl.data?.items ?? []) {
       const t = paidTransfer(e)
       if (e.kind === 'deposit') {
-        out.push({ id: e.id, dir: 'in', title: e.title, at: Date.parse(e.at), status: e.status, tx: e.tx })
+        const m = /([\d.]+)\s+(USDC|XLM)/.exec(e.title)
+        out.push({ id: e.id, dir: 'in', title: e.title, at: Date.parse(e.at), status: e.status, tx: e.tx, amount: m?.[1], asset: m?.[2], party: (e.detail as { from?: string } | null)?.from })
         if (e.tx) seen.add(e.tx)
       } else if (OUT_KINDS.has(e.kind)) {
-        out.push({ id: e.id, dir: 'out', title: t ? `${t.amount} ${t.asset} to ${who(t.to)}` : e.title, at: Date.parse(e.at), status: e.status, tx: e.tx, again: t && e.status === 'confirmed' ? payLink({ to: t.to, amount: t.amount, unit: t.asset as 'USDC' | 'XLM' }) : undefined })
+        out.push({ id: e.id, dir: 'out', title: t ? `${t.amount} ${t.asset} to ${who(t.to)}` : e.title, at: Date.parse(e.at), status: e.status, tx: e.tx, again: t && e.status === 'confirmed' ? payLink({ to: t.to, amount: t.amount, unit: t.asset as 'USDC' | 'XLM' }) : undefined, amount: t?.amount, asset: t?.asset, party: t?.to })
         if (e.tx) seen.add(e.tx)
       }
     }
     for (const i of incoming ?? []) {
       if (seen.has(i.tx)) continue
       seen.add(i.tx)
-      out.push({ id: `in-${i.tx}-${i.from}`, dir: 'in', title: `${i.amount.replace(/\.?0+$/, '')} ${i.asset} from ${who(i.from)}`, at: Date.parse(i.at), status: 'confirmed', tx: i.tx })
+      out.push({ id: `in-${i.tx}-${i.from}`, dir: 'in', title: `${i.amount.replace(/\.?0+$/, '')} ${i.asset} from ${who(i.from)}`, at: Date.parse(i.at), status: 'confirmed', tx: i.tx, amount: i.amount.replace(/\.?0+$/, ''), asset: i.asset, party: i.from })
     }
     return out.sort((a, b) => b.at - a.at)
   }, [tl.data, incoming, contacts])
@@ -145,6 +171,15 @@ function HistoryList({ filter }: { filter: Filter }) {
 
   const dayOf = (t: number) => new Date(t).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
   return (
+    <>
+    <div className="flex items-center justify-between gap-2 pb-1">
+      <p className="text-xs text-dim">
+        {list.length} transaction{list.length === 1 ? '' : 's'}
+      </p>
+      <button onClick={() => downloadCsv(list, filter)} className="flex items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-xs font-medium hover:border-acid">
+        <Download className="size-3.5" /> Download CSV
+      </button>
+    </div>
     <ul>
       {list.map((r, i) => {
         const day = dayOf(r.at)
@@ -178,5 +213,6 @@ function HistoryList({ filter }: { filter: Filter }) {
         )
       })}
     </ul>
+    </>
   )
 }

@@ -9,6 +9,7 @@ import { email as emailApi, explainApiError, useFeatures } from '../../lib/api'
 import { downloadBackup } from '../../lib/backup'
 import { BalanceEye } from '../../components/Privacy'
 import { UsernameEditor } from '../../components/Username'
+import { PhoneEditor } from '../../components/Phone'
 import { capabilities, createPasskey, explainPasskeyError, type Capabilities } from '../../lib/passkey'
 import { BROWSER_CAP, addSignerPlan, emailGuardianPlan } from '../../lib/plan'
 import { ago } from '../../components/ui'
@@ -392,6 +393,7 @@ export default function Settings() {
 
           <Group title="Account">
             <UsernameEditor />
+            <PhoneEditor />
             <Row icon={Wallet} title="Account details" sub="Smart account, vault and signer keys" onClick={() => setPanel('details')} />
           </Group>
         </div>

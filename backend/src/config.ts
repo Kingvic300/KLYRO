@@ -74,6 +74,12 @@ const Env = z.object({
   LINQ_MAX_NGN: int.default(500_000),
   /** Klyro's cash-out fee in basis points of the USDC sent (50 = 0.5%), paid to the paymaster with the deposit. */
   STELLAR_CASHOUT_FEE_BPS: int.max(500).default(50),
+  /** Termii (Nigerian SMS) for phone-number verification. Pay-by-phone is off when unset. */
+  TERMII_API_KEY: z.string().min(10).optional(),
+  /** The base URL shown on the Termii dashboard (it differs per account). */
+  TERMII_BASE_URL: z.string().url().default('https://api.ng.termii.com'),
+  /** A sender ID approved by Termii. */
+  TERMII_SENDER_ID: z.string().max(11).default('Klyro'),
   /** Price of a Klyro @username for one year, in USDC, paid to the paymaster. */
   USERNAME_PRICE_USDC: z.string().regex(/^\d{1,6}(\.\d{1,7})?$/).default('10'),
   /** Buying USDC with naira (Linq onramp). Needs cash-out's settings too; set 0 to keep only cash-out. */

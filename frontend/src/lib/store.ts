@@ -101,6 +101,17 @@ export interface State {
   claimLinks: ClaimLink[]
   /** The unit last used to type a payment amount. */
   payUnit: 'asset' | 'NGN'
+  /** Bills split on this device: one payment request per person. */
+  splits: Split[]
+}
+
+export interface Split {
+  id: string
+  title: string
+  asset: 'USDC' | 'XLM'
+  total: string
+  createdAt: number
+  parts: { name: string; amount: string; requestId: string }[]
 }
 
 export interface ClaimLink {
@@ -154,6 +165,7 @@ const initial: State = {
   stellarContacts: [],
   claimLinks: [],
   payUnit: 'asset',
+  splits: [],
 }
 
 const SESSION_FLAG = 'klyro.session'

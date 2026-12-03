@@ -285,6 +285,22 @@ export const usernames = {
     call<{ orderId: string; name: string; kind: 'buy' | 'renew'; priceUsdc: string; requestId: string; action: StellarAction }>('POST', `/v1/stellar/accounts/${address}/username/order`, { name }, true),
   remove: (address: string) => call<{ ok: true }>('DELETE', `/v1/stellar/accounts/${address}/username`, undefined, true),
 }
+/** Pay by phone: link this wallet's number with an SMS code; find a wallet by number. */
+export const phones = {
+  mine: (address: string) => call<{ phone: string | null; verifiedAt: string | null; enabled: boolean }>('GET', `/v1/stellar/accounts/${address}/phone`, undefined, true),
+  start: (address: string, phone: string) => call<{ sentTo: string; expiresInMinutes: number }>('POST', `/v1/stellar/accounts/${address}/phone/start`, { phone }, true),
+  verify: (address: string, phone: string, code: string) => call<{ phone: string }>('POST', `/v1/stellar/accounts/${address}/phone/verify`, { phone, code }, true),
+  remove: (address: string) => call<{ ok: true }>('DELETE', `/v1/stellar/accounts/${address}/phone`, undefined, true),
+  lookup: (address: string, phone: string) => call<{ address: string; name: string | null }>('GET', `/v1/stellar/accounts/${address}/phone-lookup?phone=${encodeURIComponent(phone)}`, undefined, true),
+}
+/** A Nigerian mobile number in any usual form (the server has the same rule). */
+export const looksLikePhone = (s: string) => /^(?:\+?234|0)[789][01]\d{8}$/.test(s.replace(/[\s()-]/g, ''))
+/** 0803 123 4567 */
+export const prettyPhone = (s: string) => {
+  const d = s.replace(/[\s()-]/g, '').replace(/^\+?234/, '0')
+  return d.length === 11 ? `${d.slice(0, 4)} ${d.slice(4, 7)} ${d.slice(7)}` : s
+}
+
 /** What can be a username (the server has the full rules). */
 export const looksLikeUsername = (s: string) => /^@?[a-z0-9_]{3,20}$/i.test(s.trim())
 
@@ -546,9 +562,14 @@ export async function ensureSignedIn() {
 
 /** Signs a prepared action with this device's passkey and submits it. */
 export async function signAndSubmit(p: Prepared, rec: PasskeyRecord) {
+  return (await signPrepared(p, rec))()
+}
+
+/** Signs with the passkey now; the returned function submits it (so a payment can wait for an undo window). */
+export async function signPrepared(p: Prepared, rec: PasskeyRecord): Promise<() => Promise<Sent>> {
   if (!p.id || !p.payload) throw new StellarError('This action was blocked.', 'blocked', 400)
   const a = await signChallenge(rec, fromB64url(p.payload))
-  return stellar.submit(p.id, rec.publicKey, assertionWire(a))
+  return () => stellar.submit(p.id!, rec.publicKey, assertionWire(a))
 }
 
 /* ---------------------------------------------------------------- keys */
@@ -671,9 +692,14 @@ export const sessionPublicKey = (secret: string) => strkey(6 << 3, ed25519.getPu
 
 /** Signs a prepared payment with a session key (a computer's wallet PIN) and submits it. */
 export function submitWithSession(p: Prepared, sessionKey: string, secret: Uint8Array) {
+  return signWithSession(p, sessionKey, secret)()
+}
+
+/** Signs with a session key now; the returned function submits it. */
+export function signWithSession(p: Prepared, sessionKey: string, secret: Uint8Array): () => Promise<Sent> {
   if (!p.id || !p.payload) throw new StellarError('This action was blocked.', 'blocked', 400)
   const signature = ed25519.sign(fromB64url(p.payload), secret)
-  return call<Sent>('POST', '/v1/stellar/submit-session', { id: p.id, sessionKey, signature: toB64url(signature) })
+  return () => call<Sent>('POST', '/v1/stellar/submit-session', { id: p.id, sessionKey, signature: toB64url(signature) })
 }
 
 export interface ApprovalRequest {

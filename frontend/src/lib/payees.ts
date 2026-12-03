@@ -6,7 +6,7 @@
 import { useMemo } from 'react'
 import { usePrivate } from '../components/StellarGate'
 import { getState, useStore, type State } from './store'
-import { isStellarAddress, looksLikeUsername, short, stellar, type Asset, type StellarAction } from './stellar'
+import { isStellarAddress, looksLikePhone, looksLikeUsername, prettyPhone, short, stellar, type Asset, type StellarAction } from './stellar'
 
 export interface Payee {
   address: string
@@ -104,6 +104,8 @@ export function parseQuickPay(text: string): QuickPay | null {
   const unit: QuickPay['unit'] = m[1] === '₦' || m[1]?.toLowerCase() === 'n' || word === 'naira' || word === 'ngn' ? 'NGN' : word === 'xlm' ? 'XLM' : 'USDC'
   const who = m[5].replace(/^to\s+/i, '')
   if (isStellarAddress(who)) return { amount, unit, who, to: who, name: nameFor(who) ?? null }
+  // A phone number: Pay finds the Klyro wallet linked to it.
+  if (looksLikePhone(who)) return { amount, unit, who, to: who.replace(/[\s()-]/g, ''), name: prettyPhone(who) }
   const c = who.startsWith('@') ? null : findContact(who)
   if (c) return { amount, unit, who, to: c.address, name: c.name }
   // Not a contact: Pay looks it up as a Klyro @username.

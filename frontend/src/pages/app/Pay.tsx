@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { AlertTriangle, ArrowLeft, ArrowUpDown, BadgeCheck, CheckCircle2, Clock, Plus, ReceiptText, Search, Store, Trash2, Users, Wallet } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, ArrowUpDown, BadgeCheck, BookUser, CheckCircle2, Clock, Plus, ReceiptText, Search, Store, Trash2, Users, Wallet } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { QrScanner } from '../../components/QrScanner'
 import { reviewStellar } from '../../components/StellarReview'
@@ -11,7 +11,7 @@ import { useStore, setState, uid } from '../../lib/store'
 import { LinkMode } from './ClaimLinks'
 import { findContact, rememberPayee, useRecentPayees } from '../../lib/payees'
 import { fmtNgn, useWorth } from '../../lib/worth'
-import { isStellarAddress, looksLikeUsername, merchants, parsePayment, short, stellar, usernames, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent } from '../../lib/stellar'
+import { ensureSignedIn, isStellarAddress, looksLikePhone, looksLikeUsername, merchants, myAddress, parsePayment, phones, prettyPhone, short, stellar, usernames, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent } from '../../lib/stellar'
 
 /** Send was the same flow as Pay under another name: old links land on Pay with their details. */
 export function Send() {
@@ -118,6 +118,9 @@ function PaySide({ onPick }: { onPick: (address: string) => void }) {
 }
 
 /** Rounds a converted amount to what the asset is usually shown in. */
+/** Android Chrome can open the phone's contact list (the Contact Picker API). */
+const canPickContact = typeof navigator !== 'undefined' && 'contacts' in navigator && typeof window !== 'undefined' && 'ContactsManager' in window
+
 const roundFor = (asset: Asset, n: number) => (n > 0 ? String(Number(n.toFixed(asset === 'USDC' ? 2 : 4))) : '')
 
 function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill }) {
@@ -137,7 +140,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
   // The amount can be typed in naira; it is converted to the asset at today's rate.
   const payUnit = useStore((s) => s.payUnit)
   const [inNgn, setInNgn] = useState(prefill.ngn ? true : prefill.amount ? false : payUnit === 'NGN')
-  // The Klyro @username behind the recipient, when paid by name.
+  // How the recipient was found: @username or phone number, for display.
   const [handle, setHandle] = useState<string | null>(null)
   const nav = useNavigate()
   const [ngn, setNgn] = useState(prefill.ngn ?? '')
@@ -157,6 +160,19 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
       // A saved contact's name works as well as an address; "@name" is always a Klyro username.
       const c = t.startsWith('@') ? null : findContact(t)
       if (c) return setTarget({ to: c.address })
+      // A Nigerian mobile number: the Klyro wallet linked to it.
+      if (looksLikePhone(t)) {
+        const me = myAddress()
+        if (!me) return setProblem('Your wallet is still being set up.')
+        try {
+          await ensureSignedIn()
+          const w = await phones.lookup(me, t)
+          setHandle(w.name ? `@${w.name}` : prettyPhone(t))
+          return setTarget({ to: w.address })
+        } catch (e) {
+          return setProblem(e instanceof Error && /not linked/.test(e.message) ? `${prettyPhone(t)} is not on Klyro yet. Send them money in a link instead: they can claim it without a wallet.` : (e as Error).message)
+        }
+      }
       // A 10-digit Nigerian account number: pay it in naira through Cash out.
       const digits = t.replace(/\s/g, '')
       if (/^\d{10}$/.test(digits)) {
@@ -167,7 +183,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
       if (looksLikeUsername(t)) {
         try {
           const u = await usernames.resolve(t)
-          setHandle(u.name)
+          setHandle(`@${u.name}`)
           return setTarget({ to: u.address })
         } catch {
           return setProblem(t.startsWith('@') ? `No Klyro user is called ${t}.` : `No saved contact or Klyro user called “${t}”. Paste their address, or add them in Contacts.`)
@@ -245,8 +261,8 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
           <p className="font-display text-2xl font-semibold">
             {done.amount} {asset} sent
           </p>
-          <p className="text-sm text-dim">to {name ?? (handle ? `@${handle}` : short(target!.to))}</p>
-          {!request && !saved.some((c) => c.chain === 'stellar' && c.address === target!.to) && <SaveContact address={target!.to} suggestion={handle ?? ''} />}
+          <p className="text-sm text-dim">to {name ?? handle ?? short(target!.to)}</p>
+          {!request && !saved.some((c) => c.chain === 'stellar' && c.address === target!.to) && <SaveContact address={target!.to} suggestion={handle?.startsWith('@') ? handle.slice(1) : ''} />}
           <div className="mt-2 flex gap-2">
             <Link to={`/receipt/${done.sent.hash}`}>
               <Button>
@@ -286,7 +302,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                 <Field
                   className="flex-1"
                   label="Who are you paying?"
-                  placeholder="A name, @username, G… address, link or bank account number"
+                  placeholder="A name, @username, phone number, address, link or account number"
                   value={raw}
                   onChange={(e) => setRaw(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && raw.trim() && read(raw)}
@@ -295,6 +311,22 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   Next
                 </Button>
               </div>
+              {canPickContact && (
+                <button
+                  onClick={async () => {
+                    try {
+                      const [c] = await (navigator as unknown as { contacts: { select: (p: string[], o: { multiple: boolean }) => Promise<{ name?: string[]; tel?: string[] }[]> } }).contacts.select(['name', 'tel'], { multiple: false })
+                      const tel = c?.tel?.find((x) => looksLikePhone(x)) ?? c?.tel?.[0]
+                      if (tel) (setRaw(tel), read(tel))
+                    } catch {
+                      /* closed without picking */
+                    }
+                  }}
+                  className="flex items-center gap-1.5 text-sm font-medium text-fg underline decoration-acid decoration-2 underline-offset-4"
+                >
+                  <BookUser className="size-4" /> Pick from my phone's contacts
+                </button>
+              )}
               {problem && (
                 <p className="flex gap-2 rounded-xl border border-warn/40 bg-warn/10 px-3.5 py-3 text-sm text-warn">
                   <AlertTriangle className="mt-0.5 size-4 shrink-0" /> {problem}
@@ -327,7 +359,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                 <p className="micro">Paying</p>
                 <p className="mt-1 flex items-center gap-2 text-lg">
                   {merchant?.logoUrl && <img src={merchant.logoUrl} alt="" className="size-6 rounded-full" />}
-                  {merchant?.name ?? name ?? (handle ? `@${handle}` : short(target.to))}
+                  {merchant?.name ?? name ?? handle ?? short(target.to)}
                   {merchant && (
                     <span className="flex items-center gap-1 rounded-full bg-mint/15 px-2 py-0.5 text-[11px] text-mint">
                       <BadgeCheck className="size-3" /> Verified merchant

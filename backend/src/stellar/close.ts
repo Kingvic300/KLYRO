@@ -63,6 +63,7 @@ export function closeRoutes(ctx: Ctx, requireStellar: MiddlewareHandler) {
         'delete from stellar_deposit_memos where address = $1',
         'delete from stellar_devices where address = $1',
         'delete from stellar_usernames where address = $1', // frees the username
+        'delete from stellar_phones where address = $1', // unlinks the phone number
         'delete from kyc where address = $1', // frees the NIN and BVN for another wallet
         'delete from linq_customers where address = $1',
         `delete from merchants where owner = $1 and status <> 'verified'`,
