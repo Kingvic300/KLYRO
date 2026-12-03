@@ -1,7 +1,7 @@
 /** npm run sponsor -- <name>   Creates a sponsor (default caps) and prints its first admin+relay key ONCE. */
-import { loadConfig } from '../src/config'
-import { createDb } from '../src/lib/db'
-import { createAppKey } from '../src/sponsor/appkeys'
+import { loadConfig } from '../src/configuration/config'
+import { createDb } from '../src/data/db'
+import { createAppKey } from '../src/service/sponsor/appkeys'
 
 const name = process.argv[2]
 if (!name || !/^[a-z0-9-]{3,40}$/.test(name)) throw new Error('usage: npm run sponsor -- <name: a-z 0-9 ->')

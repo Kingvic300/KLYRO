@@ -1,8 +1,8 @@
-import { loadConfig } from './config'
-import { buildCtx } from './bootstrap'
-import { log } from './lib/log'
+import { loadConfig } from './configuration/config'
+import { buildCtx } from './configuration/bootstrap'
+import { log } from './utils/log'
 import { createApp } from './app'
-import { startWorkers } from './workers'
+import { startWorkers } from './service/workers'
 
 export async function main() {
   const cfg = loadConfig()

@@ -1,38 +1,157 @@
-import { Module, type DynamicModule, type Type } from '@nestjs/common'
-import type { Ctx } from './context'
-import { CoreModule } from './core/core.module'
-import { AccountsModule } from './modules/accounts/accounts.module'
-import { AuthModule } from './modules/auth/auth.module'
-import { ContactsModule } from './modules/contacts/contacts.module'
-import { EmailModule } from './modules/email/email.module'
-import { PrivacyModule } from './modules/privacy/privacy.module'
-import { RecoveryModule } from './modules/recovery/recovery.module'
-import { SponsorModule } from './modules/sponsor/sponsor.module'
-import { HealthModule } from './modules/health/health.module'
-import { SystemModule } from './modules/system/system.module'
-import { WebhooksModule } from './modules/webhooks/webhooks.module'
-import { RelayModule } from './modules/relay/relay.module'
-import { AssistantModule } from './modules/assistant/assistant.module'
-import { LegacyModule } from './modules/legacy/legacy.module'
-import { MarketModule } from './modules/market/market.module'
-import { EvmModule } from './modules/evm/evm.module'
-import { SuiModule } from './modules/sui/sui.module'
-import { AdminModule } from './modules/admin/admin.module'
-import { ConnectModule } from './modules/connect/connect.module'
-import { StellarModule } from './modules/stellar/stellar.module'
-import { NgnModule } from './modules/ngn/ngn.module'
-import { legacyFlags } from './legacy/legacy'
+import { Module, type DynamicModule } from '@nestjs/common'
+import type { Ctx } from './configuration/context'
+import { CTX } from './configuration/ctx'
+import { legacyFlags } from './service/legacy/legacy'
+import { AccessController } from './controller/access.controller'
+import { AccountsController } from './controller/accounts.controller'
+import { AdminController, AdminSetupController } from './controller/admin.controller'
+import { AssistantController } from './controller/assistant.controller'
+import { AuthController } from './controller/auth.controller'
+import { BillsController } from './controller/bills.controller'
+import { BridgeController } from './controller/bridge.controller'
+import { CashoutController } from './controller/cashout.controller'
+import { CloseController } from './controller/close.controller'
+import { ConnectController } from './controller/connect.controller'
+import { ContactsController } from './controller/contacts.controller'
+import { DepositsController } from './controller/deposits.controller'
+import { DevAppsController } from './controller/dev-apps.controller'
+import { DeveloperController } from './controller/developer.controller'
+import { EmailController } from './controller/email.controller'
+import { EvmController } from './controller/evm.controller'
+import { HealthController } from './controller/health.controller'
+import { KycController } from './controller/kyc.controller'
+import { LegacyController } from './controller/legacy.controller'
+import { MarketController } from './controller/market.controller'
+import { MerchantsController } from './controller/merchants.controller'
+import { MockNgnController } from './controller/mock-ngn.controller'
+import { NgnController } from './controller/ngn.controller'
+import { OnrampController } from './controller/onramp.controller'
+import { PhonesController } from './controller/phones.controller'
+import { PrivacyController } from './controller/privacy.controller'
+import { RecoveryController } from './controller/recovery.controller'
+import { RelayController } from './controller/relay.controller'
+import { SponsorController } from './controller/sponsor.controller'
+import { StellarController } from './controller/stellar.controller'
+import { SuiController } from './controller/sui.controller'
+import { SystemController } from './controller/system.controller'
+import { UsernamesController } from './controller/usernames.controller'
+import { WebhooksController } from './controller/webhooks.controller'
+import { ConnectKeyGuard } from './guards/connect-key.guard'
+import { AccessService } from './service/access.service'
+import { AccountsService } from './service/accounts.service'
+import { AdminService } from './service/admin.service'
+import { AssistantService } from './service/assistant.service'
+import { AuthService } from './service/auth.service'
+import { BillsService } from './service/bills.service'
+import { BridgeService } from './service/bridge.service'
+import { CashoutService } from './service/cashout.service'
+import { CloseService } from './service/close.service'
+import { ConnectService } from './service/connect.service'
+import { ContactsService } from './service/contacts.service'
+import { DepositsService } from './service/deposits.service'
+import { DevAppsService } from './service/dev-apps.service'
+import { DeveloperService } from './service/developer.service'
+import { EmailService } from './service/email.service'
+import { EvmService } from './service/evm.service'
+import { HealthService } from './service/health.service'
+import { KycService } from './service/kyc.service'
+import { MarketService } from './service/market.service'
+import { MerchantsService } from './service/merchants.service'
+import { MockNgnService } from './service/mock-ngn.service'
+import { NgnAvailableGuard, NgnService } from './service/ngn.service'
+import { OnrampService } from './service/onramp.service'
+import { PhonesService } from './service/phones.service'
+import { PrivacyService } from './service/privacy.service'
+import { RecoveryService } from './service/recovery.service'
+import { RelayService } from './service/relay.service'
+import { SponsorService } from './service/sponsor.service'
+import { StellarService } from './service/stellar.service'
+import { SuiService } from './service/sui.service'
+import { SystemService } from './service/system.service'
+import { UsernamesService } from './service/usernames.service'
 
 /**
- * Feature modules in match order: when two routes could match a request, the one in the module
- * listed first serves it.
+ * The whole API in one module. Controllers are listed in match order: when two routes could match
+ * a request, the controller listed first serves it. The legacy root paths are wildcards, so they
+ * come last. Naira test mode (NAIRA_MOCK) swaps in a stand-in controller with the same routes.
  */
-export const features = (ctx: Ctx): (Type | DynamicModule)[] => [HealthModule, StellarModule, SystemModule, WebhooksModule, AssistantModule, AuthModule, AccountsModule, ContactsModule, RecoveryModule, EmailModule, NgnModule.forRoot(legacyFlags(ctx).naira), PrivacyModule, SponsorModule, RelayModule, MarketModule, AdminModule, ConnectModule, SuiModule, EvmModule]
-
 @Module({})
 export class AppModule {
   static forRoot(ctx: Ctx): DynamicModule {
-    // The legacy root paths are wildcards, so they come last.
-    return { module: AppModule, imports: [CoreModule.forRoot(ctx), ...features(ctx), LegacyModule] }
+    const mockNaira = legacyFlags(ctx).naira
+    return {
+        module: AppModule,
+        controllers: [
+        HealthController,
+        StellarController,
+        BillsController,
+        BridgeController,
+        CashoutController,
+        DepositsController,
+        CloseController,
+        OnrampController,
+        MerchantsController,
+        UsernamesController,
+        PhonesController,
+        KycController,
+        SystemController,
+        WebhooksController,
+        AssistantController,
+        AuthController,
+        AccountsController,
+        ContactsController,
+        RecoveryController,
+        EmailController,
+        ...(mockNaira ? [MockNgnController] : [NgnController]),
+        PrivacyController,
+        SponsorController,
+        RelayController,
+        MarketController,
+        AdminSetupController,
+        AdminController,
+        AccessController,
+        ConnectController,
+        DeveloperController,
+        DevAppsController,
+        SuiController,
+        EvmController,
+        LegacyController,
+        ],
+        providers: [
+        { provide: CTX, useValue: ctx },
+        HealthService,
+        StellarService,
+        BillsService,
+        BridgeService,
+        CashoutService,
+        DepositsService,
+        CloseService,
+        OnrampService,
+        MerchantsService,
+        UsernamesService,
+        PhonesService,
+        KycService,
+        SystemService,
+        AssistantService,
+        AuthService,
+        AccountsService,
+        ContactsService,
+        RecoveryService,
+        EmailService,
+        PrivacyService,
+        SponsorService,
+        RelayService,
+        MarketService,
+        AdminService,
+        AccessService,
+        ConnectService,
+        DeveloperService,
+        DevAppsService,
+        ConnectKeyGuard,
+        SuiService,
+        EvmService,
+        ...(mockNaira ? [MockNgnService] : [NgnService, NgnAvailableGuard]),
+        ],
+    }
   }
 }

@@ -13,9 +13,9 @@ import { execFileSync } from 'node:child_process'
 import { ed25519 } from '@noble/curves/ed25519.js'
 import { Address, Keypair, Networks, StrKey, nativeToScVal } from '@stellar/stellar-sdk'
 import { VirtualPasskey } from '../test/virtual-passkey'
-import { normalizeSignature } from '../src/auth/webauthn'
-import { decodeB64 } from '../src/lib/encoding'
-import { balance, batchCalls, createAccount, nativeSac, passkeySignature, paymasterTransfer, prepare, sessionSignature, submit, type StellarNet } from '../src/stellar/core'
+import { normalizeSignature } from '../src/service/auth/webauthn'
+import { decodeB64 } from '../src/utils/encoding'
+import { balance, batchCalls, createAccount, nativeSac, passkeySignature, paymasterTransfer, prepare, sessionSignature, submit, type StellarNet } from '../src/service/stellar/core'
 
 const secret = process.env.STELLAR_PAYMASTER_SECRET ?? execFileSync('stellar', ['keys', 'show', process.env.STELLAR_PAYMASTER_IDENTITY ?? 'klyro-testnet'], { encoding: 'utf8' }).trim()
 const net: StellarNet = {

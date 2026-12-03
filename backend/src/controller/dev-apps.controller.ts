@@ -1,0 +1,53 @@
+import { Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, UseGuards } from '@nestjs/common'
+import { BodyReader, StellarAddress, type Reader } from '../decorators/params.decorator'
+import { StellarAuthGuard } from '../guards/auth.guards'
+import { DevAppsService } from '../service/dev-apps.service'
+
+@Controller('v1/stellar')
+export class DevAppsController {
+  constructor(@Inject(DevAppsService) private readonly svc: DevAppsService) {}
+
+  @Get('accounts/:address/apps')
+  @UseGuards(StellarAuthGuard)
+  getAccountsByAddressApps(@StellarAddress() wallet: string) {
+    return this.svc.getAccountsByAddressApps(wallet)
+  }
+
+  @Post('accounts/:address/apps')
+  @UseGuards(StellarAuthGuard)
+  postAccountsByAddressApps(@StellarAddress() wallet: string, @BodyReader() body: Reader) {
+    return this.svc.postAccountsByAddressApps(wallet, body)
+  }
+
+  @Put('accounts/:address/apps/:id')
+  @UseGuards(StellarAuthGuard)
+  putAccountsByAddressAppsById(@Param('id') id: string, @StellarAddress() wallet: string, @BodyReader() body: Reader) {
+    return this.svc.putAccountsByAddressAppsById(id, wallet, body)
+  }
+
+  @Post('accounts/:address/apps/:id/rotate')
+  @HttpCode(200)
+  @UseGuards(StellarAuthGuard)
+  postAccountsByAddressAppsByIdRotate(@Param('id') id: string, @StellarAddress() wallet: string) {
+    return this.svc.postAccountsByAddressAppsByIdRotate(id, wallet)
+  }
+
+  @Delete('accounts/:address/apps/:id')
+  @HttpCode(200)
+  @UseGuards(StellarAuthGuard)
+  deleteAccountsByAddressAppsById(@Param('id') id: string, @StellarAddress() wallet: string) {
+    return this.svc.deleteAccountsByAddressAppsById(id, wallet)
+  }
+
+  @Get('accounts/:address/developer/billing')
+  @UseGuards(StellarAuthGuard)
+  getAccountsByAddressDeveloperBilling(@StellarAddress() wallet: string) {
+    return this.svc.getAccountsByAddressDeveloperBilling(wallet)
+  }
+
+  @Get('accounts/:address/apps/:id/usage')
+  @UseGuards(StellarAuthGuard)
+  getAccountsByAddressAppsByIdUsage(@Param('id') id: string, @StellarAddress() wallet: string) {
+    return this.svc.getAccountsByAddressAppsByIdUsage(id, wallet)
+  }
+}

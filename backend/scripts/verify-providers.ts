@@ -3,10 +3,10 @@
  * Sends only public identifiers (the SOL mint, a public .sol name). Nothing user-specific.
  *   npx tsx scripts/verify-providers.ts [name.sol]
  */
-import { loadConfig } from '../src/config'
-import { buildCtx } from '../src/bootstrap'
-import { solPrice } from '../src/prices/prices'
-import { resolveName } from '../src/names/names'
+import { loadConfig } from '../src/configuration/config'
+import { buildCtx } from '../src/configuration/bootstrap'
+import { solPrice } from '../src/gateway/prices'
+import { resolveName } from '../src/service/names/names'
 
 const cfg = loadConfig({ ...process.env, DATABASE_URL: process.env.DATABASE_URL ?? 'postgres://localhost/klyro_dev', LOG_LEVEL: 'silent' })
 const ctx = await buildCtx(cfg, { email: null })

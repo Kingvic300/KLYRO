@@ -1,0 +1,59 @@
+import { Injectable } from '@nestjs/common'
+import { InjectCtx } from '../configuration/ctx'
+import { createHash } from 'node:crypto'
+import type { Ctx } from '../configuration/context'
+import { ApiError } from '../exception/errors'
+import { blockersFor } from './stellar/close'
+
+@Injectable()
+export class CloseService {
+  constructor(@InjectCtx() private readonly ctx: Ctx) {}
+
+  /** What still stops this account from being deleted. */
+  async getAccountsByAddressClose(wallet: string) {
+    const ctx = this.ctx
+    return await blockersFor(ctx, wallet)
+  }
+
+  async deleteAccountsByAddress(authorizationH: string | undefined, wallet: string) {
+    const ctx = this.ctx
+    const address = wallet
+    const b = await blockersFor(ctx, address)
+    if (!b.ok) throw new ApiError(409, 'not_empty', b.why.join(' '))
+    const db = await ctx.db.connect()
+    try {
+      await db.query('begin')
+      // Orders not yet paid can't be paid any more.
+      await db.query(`update cashout_orders set status = 'expired', updated_at = now() where address = $1 and status = 'awaiting_deposit'`, [address])
+      await db.query(`update onramp_orders set status = 'expired', updated_at = now() where address = $1 and status = 'awaiting_payment'`, [address])
+      await db.query(`update bridge_orders set status = 'expired', updated_at = now() where address = $1 and status = 'awaiting_deposit'`, [address])
+      for (const sql of [
+        'delete from stellar_events where address = $1',
+        'delete from stellar_recurring where address = $1',
+        'delete from stellar_deposit_memos where address = $1',
+        'delete from stellar_devices where address = $1',
+        'delete from stellar_usernames where address = $1', // frees the username
+        'delete from stellar_phones where address = $1', // unlinks the phone number
+        'delete from stellar_incoming where address = $1', // the money-in record kept for the monthly summary
+        'delete from kyc where address = $1', // frees the NIN and BVN for another wallet
+        'delete from linq_customers where address = $1',
+        `delete from merchants where owner = $1 and status <> 'verified'`,
+        'delete from dev_accounts where address = $1',
+        'delete from staff_wallets where address = $1',
+        'delete from stellar_accounts where address = $1',
+      ])
+        await db.query(sql, [address])
+      await db.query('commit')
+    } catch (e) {
+      await db.query('rollback').catch(() => {})
+      throw e
+    } finally {
+      db.release()
+    }
+    // End this sign-in at once.
+    const tok = /^Bearer (\S+)$/.exec(authorizationH ?? '')?.[1]
+    if (tok) await ctx.redis.del(`st:tok:${createHash('sha256').update(tok).digest('hex')}`).catch(() => {})
+    ctx.log.info({ address }, 'stellar account deleted')
+    return { deleted: true }
+  }
+}

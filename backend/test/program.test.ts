@@ -32,10 +32,10 @@ import {
   type Envelope,
   type Ix,
 } from '@klyro/sdk/protocol'
-import { toIx } from '../src/chain/solana'
-import { normalizeSignature } from '../src/auth/webauthn'
+import { toIx } from '../src/gateway/solana/solana'
+import { normalizeSignature } from '../src/service/auth/webauthn'
 import { conn, defaultPolicy, fundSol, fundToken, mintAuthority, tokenBalance, VirtualPasskey } from './helpers'
-import { decodeB64, sha256 } from '../src/lib/encoding'
+import { decodeB64, sha256 } from '../src/utils/encoding'
 
 const PROGRAM = inject('programId')
 const MINT = inject('mint')

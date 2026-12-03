@@ -1,0 +1,93 @@
+import { Injectable } from '@nestjs/common'
+import type { Request } from 'express'
+import { p256 } from '@noble/curves/nist.js'
+import { z } from 'zod'
+import { normalizeSuiAddress, toBase64 } from '@mysten/sui/utils'
+import type { Ctx } from '../configuration/context'
+import { InjectCtx } from '../configuration/ctx'
+import { parseBody } from '../decorators/params.decorator'
+import { ApiError, bad, unavailable } from '../exception/errors'
+import { b64Field } from '../dtos/common.dto'
+import { b64url, decodeB64, randomToken } from '../utils/encoding'
+import { normalizeSignature, verifyAssertion } from './auth/webauthn'
+import { COIN, balances, buildTransfer, challengeFor, fromUnits, passkeySignature, sameType, suiAddr, suiAddress, suiNet, toUnits } from '../gateway/sui'
+
+export const accountQuery = z.object({ publicKey: z.string().min(40).max(100) })
+const prepareSchema = z.object({ publicKey: z.string().min(40).max(100), to: suiAddr, asset: z.enum(['SUI', 'USDC']), amount: z.string().regex(/^\d{1,12}(\.\d{1,9})?$/) })
+const submitSchema = z.object({ id: z.string().max(64), publicKey: z.string().min(40).max(100), assertion: z.object({ credentialId: z.string().max(1024), authenticatorData: b64Field, clientDataJSON: b64Field, signature: b64Field }) })
+
+/** Sui sends from a passkey address, gas paid by Klyro's sponsor. Prepare, then submit the signed bytes. */
+@Injectable()
+export class SuiService {
+  constructor(@InjectCtx() private readonly ctx: Ctx) {}
+
+  private net() {
+    const n = suiNet(this.ctx)
+    if (!n) throw unavailable('Sui is not enabled on this deployment.', 'not_configured')
+    return n
+  }
+
+  config() {
+    const n = suiNet(this.ctx)
+    return n ? { enabled: true, network: n.name, sponsor: n.sponsor.toSuiAddress(), usdc: n.usdc } : { enabled: false }
+  }
+
+  async account(q: z.infer<typeof accountQuery>) {
+    const address = suiAddress(decodeB64(q.publicKey))
+    return { address, balances: await balances(this.net(), address) }
+  }
+
+  /** The body is read after the network check, so a disabled deployment says so first. */
+  async prepare(req: Request) {
+    const ctx = this.ctx
+    const n = this.net()
+    const i = parseBody(req, prepareSchema)
+    const sender = suiAddress(decodeB64(i.publicKey))
+    const risks: { level: 'info' | 'warn' | 'block'; code: string; title: string; explain: string }[] = []
+    if (i.to.toLowerCase() === sender.toLowerCase()) risks.push({ level: 'block', code: 'self', title: 'Sending to yourself', explain: 'The recipient is this same account.' })
+    const units = toUnits(i.amount, i.asset === 'SUI' ? 9 : 6)
+    if (units <= 0n) throw bad('Enter an amount.')
+    const bal = await balances(n, sender)
+    if (toUnits(bal[i.asset], i.asset === 'SUI' ? 9 : 6) < units) risks.push({ level: 'block', code: 'balance', title: `Not enough ${i.asset}`, explain: `The account holds ${bal[i.asset]} ${i.asset}.` })
+    const preview = { title: `Send ${i.amount} ${i.asset}`, summary: `You're sending ${i.amount} ${i.asset} to ${i.to.slice(0, 6)}…${i.to.slice(-4)} on Sui ${n.name}. Klyro pays the gas.`, network: `sui-${n.name}`, risks, effects: [] as { asset: string; delta: string }[], feePaidBy: 'Klyro' }
+    if (risks.some((x) => x.level === 'block')) return ({ id: null, challenge: null, preview, blocked: true })
+    const bytes = await buildTransfer(n, sender, i.to, i.asset, units)
+    // A real dry run: the balance changes the network reports, not ones we infer.
+    const dry = await n.client.simulateTransaction({ transaction: bytes, include: { balanceChanges: true } })
+    if (dry.$kind !== 'Transaction' || !dry.Transaction.status.success) {
+      const st = dry.Transaction?.status ?? dry.FailedTransaction?.status
+      preview.risks.push({ level: 'block', code: 'simulation', title: 'The network would refuse this', explain: st && !st.success ? st.error.message : 'Simulation failed.' })
+      return ({ id: null, challenge: null, preview, blocked: true })
+    }
+    preview.effects = (dry.Transaction.balanceChanges ?? [])
+      .filter((b) => normalizeSuiAddress(b.address) === normalizeSuiAddress(sender))
+      .map((b) => ({ asset: sameType(b.coinType, COIN.SUI.type) ? 'SUI' : sameType(b.coinType, n.usdc) ? 'USDC' : b.coinType.split('::').pop()!, delta: fromUnits(BigInt(b.amount), sameType(b.coinType, COIN.SUI.type) ? 9 : 6) }))
+    const id = randomToken(16)
+    const challenge = challengeFor(bytes)
+    await ctx.redis.set(`sui:prep:${id}`, JSON.stringify({ bytes: toBase64(bytes), sender, challenge: b64url(challenge) }), 'EX', 300)
+    return ({ id, challenge: b64url(challenge), preview, blocked: false })
+  }
+
+  async submit(req: Request) {
+    const ctx = this.ctx
+    const n = this.net()
+    const i = parseBody(req, submitSchema)
+    const raw = await ctx.redis.getdel(`sui:prep:${i.id}`)
+    if (!raw) throw bad('This request expired. Review it again.', 'expired')
+    const prep = JSON.parse(raw) as { bytes: string; sender: string; challenge: string }
+    const key = decodeB64(i.publicKey)
+    const compressed = key.length === 33 ? key : p256.Point.fromHex(Buffer.from(key).toString('hex')).toBytes(true)
+    if (suiAddress(compressed) !== prep.sender) throw bad('That passkey is not the sender.')
+    const a = { credentialId: i.assertion.credentialId, authenticatorData: decodeB64(i.assertion.authenticatorData), clientDataJSON: decodeB64(i.assertion.clientDataJSON), signature: decodeB64(i.assertion.signature) }
+    const v = verifyAssertion(a, { publicKey: compressed, challenge: decodeB64(prep.challenge), origins: ctx.cfg.webauthnOrigins, rpId: ctx.cfg.WEBAUTHN_RP_ID, storedSignCount: 0 })
+    if (!v.ok) throw new ApiError(401, 'unauthorized', `The passkey signature was refused: ${v.reason}.`)
+    const bytes = decodeB64(prep.bytes)
+    const userSig = passkeySignature(compressed, a.authenticatorData, a.clientDataJSON, normalizeSignature(a.signature)!)
+    const sponsorSig = (await n.sponsor.signTransaction(bytes)).signature
+    const res = await n.client.executeTransaction({ transaction: bytes, signatures: [userSig, sponsorSig] })
+    const t = res.Transaction ?? res.FailedTransaction!
+    if (res.$kind !== 'Transaction' || !t.status.success) throw new ApiError(422, 'refused', !t.status.success ? t.status.error.message : 'Sui refused the transaction.')
+    await n.client.waitForTransaction({ digest: t.digest })
+    return { digest: t.digest, explorer: `https://suiscan.xyz/${n.name}/tx/${t.digest}` }
+  }
+}

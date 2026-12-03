@@ -1,0 +1,241 @@
+import { Controller, Delete, Get, Headers, HttpCode, Inject, Param, Post, Res, UseGuards } from '@nestjs/common'
+import type { Response } from 'express'
+import { BodyReader, IpHash, QueryReader, StellarAddress, type Reader } from '../decorators/params.decorator'
+import { RateLimit, StellarAuthGuard } from '../guards/auth.guards'
+import { StellarService } from '../service/stellar.service'
+
+@Controller('v1/stellar')
+export class StellarController {
+  constructor(@Inject(StellarService) private readonly svc: StellarService) {}
+
+  @Get('swap/quote')
+  @UseGuards(RateLimit('st:swapq', 60, 60))
+  getSwapQuote(@QueryReader() query: Reader) {
+    return this.svc.getSwapQuote(query)
+  }
+
+  @Get('config')
+  getConfig(@Res({ passthrough: true }) res: Response) {
+    return this.svc.getConfig(res)
+  }
+
+  @Get('health')
+  getHealth() {
+    return this.svc.getHealth()
+  }
+
+  @Post('accounts')
+  @UseGuards(RateLimit('st:create', (ctx) => ctx.cfg.STELLAR_CREATE_PER_IP_PER_DAY, 86_400))
+  postAccounts(@IpHash() ipHash: string, @BodyReader() body: Reader) {
+    return this.svc.postAccounts(ipHash, body)
+  }
+
+  @Get('accounts/lookup')
+  @UseGuards(RateLimit('st:lookup', 60, 60))
+  getAccountsLookup(@QueryReader() query: Reader) {
+    return this.svc.getAccountsLookup(query)
+  }
+
+  @Get('accounts/:address/state')
+  @UseGuards(RateLimit('st:state', 120, 60))
+  getAccountsByAddressState(@Param('address') addressParam: string) {
+    return this.svc.getAccountsByAddressState(addressParam)
+  }
+
+  @Post('auth/challenge')
+  @HttpCode(200)
+  @UseGuards(RateLimit('st:challenge', 30, 60))
+  postAuthChallenge(@BodyReader() body: Reader) {
+    return this.svc.postAuthChallenge(body)
+  }
+
+  @Post('auth/discover')
+  @HttpCode(200)
+  @UseGuards(RateLimit('st:challenge', 30, 60))
+  postAuthDiscover() {
+    return this.svc.postAuthDiscover()
+  }
+
+  @Post('auth/discover/verify')
+  @HttpCode(200)
+  @UseGuards(RateLimit('st:verify', 30, 60))
+  postAuthDiscoverVerify(@IpHash() ipHash: string, @BodyReader() body: Reader) {
+    return this.svc.postAuthDiscoverVerify(ipHash, body)
+  }
+
+  @Post('handoff')
+  @HttpCode(200)
+  @UseGuards(RateLimit('st:handoff', 20, 3600))
+  postHandoff(@Headers('user-agent') userAgentH: string | undefined) {
+    return this.svc.postHandoff(userAgentH)
+  }
+
+  @Get('handoff/:id')
+  @UseGuards(RateLimit('st:handoffpoll', 120, 60))
+  getHandoffById(@Param('id') id: string) {
+    return this.svc.getHandoffById(id)
+  }
+
+  @Get('handoff/:id/info')
+  getHandoffByIdInfo(@Param('id') id: string) {
+    return this.svc.getHandoffByIdInfo(id)
+  }
+
+  @Post('accounts/:address/handoff/:id/approve')
+  @HttpCode(200)
+  @UseGuards(StellarAuthGuard)
+  postAccountsByAddressHandoffByIdApprove(@Param('id') id: string, @StellarAddress() wallet: string, @IpHash() ipHash: string, @BodyReader() body: Reader) {
+    return this.svc.postAccountsByAddressHandoffByIdApprove(id, wallet, ipHash, body)
+  }
+
+  @Post('auth/verify')
+  @HttpCode(200)
+  @UseGuards(RateLimit('st:verify', 30, 60))
+  postAuthVerify(@IpHash() ipHash: string, @BodyReader() body: Reader) {
+    return this.svc.postAuthVerify(ipHash, body)
+  }
+
+  @Post('prepare')
+  @HttpCode(200)
+  @UseGuards(RateLimit('st:prepare', 60, 60))
+  postPrepare(@BodyReader() body: Reader, @Res({ passthrough: true }) res: Response) {
+    return this.svc.postPrepare(body, res)
+  }
+
+  @Post('accounts/:address/approvals')
+  @UseGuards(StellarAuthGuard)
+  postAccountsByAddressApprovals(@Headers('user-agent') userAgentH: string | undefined, @StellarAddress() wallet: string, @BodyReader() body: Reader) {
+    return this.svc.postAccountsByAddressApprovals(userAgentH, wallet, body)
+  }
+
+  @Get('accounts/:address/approvals')
+  @UseGuards(StellarAuthGuard)
+  getAccountsByAddressApprovals(@StellarAddress() wallet: string) {
+    return this.svc.getAccountsByAddressApprovals(wallet)
+  }
+
+  @Get('accounts/:address/approvals/:id')
+  @UseGuards(StellarAuthGuard)
+  getAccountsByAddressApprovalsById(@Param('id') id: string, @StellarAddress() wallet: string) {
+    return this.svc.getAccountsByAddressApprovalsById(id, wallet)
+  }
+
+  @Post('accounts/:address/approvals/:id/decline')
+  @HttpCode(200)
+  @UseGuards(StellarAuthGuard)
+  postAccountsByAddressApprovalsByIdDecline(@Param('id') idParam: string, @StellarAddress() wallet: string) {
+    return this.svc.postAccountsByAddressApprovalsByIdDecline(idParam, wallet)
+  }
+
+  @Post('submit')
+  @HttpCode(200)
+  @UseGuards(RateLimit('st:submit', 30, 60))
+  postSubmit(@IpHash() ipHash: string, @BodyReader() body: Reader) {
+    return this.svc.postSubmit(ipHash, body)
+  }
+
+  @Post('submit-session')
+  @HttpCode(200)
+  @UseGuards(RateLimit('st:submit', 30, 60))
+  postSubmitSession(@IpHash() ipHash: string, @BodyReader() body: Reader) {
+    return this.svc.postSubmitSession(ipHash, body)
+  }
+
+  @Get('accounts/:address/timeline')
+  @UseGuards(StellarAuthGuard)
+  getAccountsByAddressTimeline(@StellarAddress() wallet: string, @QueryReader() query: Reader) {
+    return this.svc.getAccountsByAddressTimeline(wallet, query)
+  }
+
+  @Get('accounts/:address/insights')
+  @UseGuards(StellarAuthGuard)
+  getAccountsByAddressInsights(@StellarAddress() wallet: string) {
+    return this.svc.getAccountsByAddressInsights(wallet)
+  }
+
+  @Get('accounts/:address/search')
+  @UseGuards(StellarAuthGuard)
+  getAccountsByAddressSearch(@StellarAddress() wallet: string, @QueryReader() query: Reader) {
+    return this.svc.getAccountsByAddressSearch(wallet, query)
+  }
+
+  @Get('accounts/:address/incoming')
+  @UseGuards(RateLimit('st:incoming', 30, 60))
+  getAccountsByAddressIncoming(@Param('address') addressParam: string) {
+    return this.svc.getAccountsByAddressIncoming(addressParam)
+  }
+
+  @Get('accounts/:address/sessions/:key')
+  @UseGuards(RateLimit('st:session', 60, 60))
+  getAccountsByAddressSessionsByKey(@Param('key') key: string, @Param('address') address: string) {
+    return this.svc.getAccountsByAddressSessionsByKey(key, address)
+  }
+
+  @Post('pay/requests')
+  @UseGuards(RateLimit('st:payreq', 30, 3600))
+  postPayRequests(@BodyReader() body: Reader) {
+    return this.svc.postPayRequests(body)
+  }
+
+  @Get('pay/requests/:id')
+  @UseGuards(RateLimit('st:payreq-get', 120, 60))
+  getPayRequestsById(@Param('id') id: string) {
+    return this.svc.getPayRequestsById(id)
+  }
+
+  @Get('pay/requests')
+  @UseGuards(RateLimit('st:payreq-list', 60, 60))
+  getPayRequests(@QueryReader() query: Reader) {
+    return this.svc.getPayRequests(query)
+  }
+
+  @Post('accounts/:address/asks')
+  @UseGuards(StellarAuthGuard)
+  postAccountsByAddressAsks(@StellarAddress() wallet: string, @BodyReader() body: Reader) {
+    return this.svc.postAccountsByAddressAsks(wallet, body)
+  }
+
+  @Get('accounts/:address/asks/incoming')
+  @UseGuards(StellarAuthGuard)
+  getAccountsByAddressAsksIncoming(@StellarAddress() wallet: string) {
+    return this.svc.getAccountsByAddressAsksIncoming(wallet)
+  }
+
+  @Post('accounts/:address/asks/:id/decline')
+  @HttpCode(200)
+  @UseGuards(StellarAuthGuard)
+  postAccountsByAddressAsksByIdDecline(@Param('id') id: string, @StellarAddress() wallet: string) {
+    return this.svc.postAccountsByAddressAsksByIdDecline(id, wallet)
+  }
+
+  @Get('accounts/:address/month')
+  @UseGuards(StellarAuthGuard)
+  getAccountsByAddressMonth(@StellarAddress() wallet: string, @QueryReader() query: Reader) {
+    return this.svc.getAccountsByAddressMonth(wallet, query)
+  }
+
+  @Get('receipts/:hash')
+  @UseGuards(RateLimit('st:receipt', 120, 60))
+  getReceiptsByHash(@Param('hash') hash: string) {
+    return this.svc.getReceiptsByHash(hash)
+  }
+
+  @Get('accounts/:address/recurring')
+  @UseGuards(StellarAuthGuard)
+  getAccountsByAddressRecurring(@StellarAddress() wallet: string) {
+    return this.svc.getAccountsByAddressRecurring(wallet)
+  }
+
+  @Post('accounts/:address/recurring')
+  @UseGuards(StellarAuthGuard)
+  postAccountsByAddressRecurring(@StellarAddress() wallet: string, @IpHash() ipHash: string, @BodyReader() body: Reader) {
+    return this.svc.postAccountsByAddressRecurring(wallet, ipHash, body)
+  }
+
+  @Delete('accounts/:address/recurring/:id')
+  @HttpCode(200)
+  @UseGuards(StellarAuthGuard)
+  deleteAccountsByAddressRecurringById(@Param('id') id: string, @StellarAddress() wallet: string, @IpHash() ipHash: string) {
+    return this.svc.deleteAccountsByAddressRecurringById(id, wallet, ipHash)
+  }
+}

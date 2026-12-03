@@ -1,0 +1,68 @@
+/** In-process background loops: relay reconciliation (2 s) and indexing (10 s). Stop waits for the current tick. */
+import type { Ctx } from '../configuration/context'
+import { relayTick } from './relayer/relayer'
+import { indexTick } from './activity/activity'
+import { recoveryTick } from './recovery/recovery'
+import { notifyTick } from './notify/notify'
+import { recurringTick } from './stellar/recurring'
+import { webhookTick } from './stellar/webhooks'
+import { bridgeTick } from './stellar/bridge'
+import { cashoutTick } from './stellar/cashout'
+import { onrampTick } from './stellar/onramp'
+import { billsTick } from './stellar/bills'
+import { depositTick } from './stellar/deposits'
+import { upkeepTick } from './stellar/upkeep'
+
+/** Expired challenges and long-dead sessions. */
+export const cleanupTick = (ctx: Ctx) =>
+  ctx.db.query(`delete from auth_challenges where expires_at < now() - interval '1 day'; delete from sessions_auth where refresh_expires_at < now() - interval '30 days'; delete from email_codes where expires_at < now() - interval '1 day'; delete from cancel_links where expires_at < now()`)
+
+/** One pass of every worker, for hosts without background processes (GET /v1/cron/tick). */
+export async function tickAll(ctx: Ctx) {
+  const out: Record<string, string> = {}
+  for (const [name, fn] of [['relay', relayTick], ['recovery', recoveryTick], ['notify', notifyTick], ['indexer', indexTick], ['recurring', recurringTick], ['webhooks', webhookTick], ['bridge', bridgeTick], ['cashout', cashoutTick], ['onramp', onrampTick], ['bills', billsTick], ['deposits', depositTick], ['stellar-upkeep', upkeepTick], ['cleanup', cleanupTick]] as const) {
+    try {
+      await (fn as (c: Ctx) => Promise<unknown>)(ctx)
+      out[name] = 'ok'
+    } catch (e) {
+      ctx.log.warn({ worker: name, err: (e as Error).message }, 'cron tick failed')
+      out[name] = 'failed'
+    }
+  }
+  return out
+}
+
+export function startWorkers(ctx: Ctx, opts: { relayMs?: number; indexMs?: number; recoveryMs?: number; notifyMs?: number } = {}) {
+  let stopped = false
+  const running: Promise<unknown>[] = []
+  const loop = (name: string, ms: number, fn: () => Promise<unknown>) => {
+    const p = (async () => {
+      while (!stopped) {
+        try {
+          await fn()
+        } catch (e) {
+          ctx.log.warn({ worker: name, err: (e as Error).message }, 'worker tick failed')
+        }
+        await new Promise((r) => setTimeout(r, ms))
+      }
+    })()
+    running.push(p)
+  }
+  loop('relay', opts.relayMs ?? 2_000, () => relayTick(ctx))
+  loop('indexer', opts.indexMs ?? 10_000, () => indexTick(ctx))
+  loop('recovery', opts.recoveryMs ?? 3_000, () => recoveryTick(ctx))
+  loop('notify', opts.notifyMs ?? 5_000, () => notifyTick(ctx))
+  loop('recurring', 15_000, () => recurringTick(ctx))
+  loop('webhooks', 5_000, () => webhookTick(ctx))
+  loop('bridge', 20_000, () => bridgeTick(ctx))
+  loop('cashout', 20_000, () => cashoutTick(ctx))
+  loop('onramp', 20_000, () => onrampTick(ctx))
+  loop('bills', 20_000, () => billsTick(ctx))
+  loop('deposits', 15_000, () => depositTick(ctx))
+  loop('stellar-upkeep', 3_600_000, () => upkeepTick(ctx))
+  loop('cleanup', 3_600_000, () => cleanupTick(ctx))
+  return async () => {
+    stopped = true
+    await Promise.race([Promise.all(running), new Promise((r) => setTimeout(r, 15_000))])
+  }
+}

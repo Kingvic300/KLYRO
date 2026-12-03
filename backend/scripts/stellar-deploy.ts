@@ -18,7 +18,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { Account, Address, Asset, Keypair, Networks, Operation, SorobanDataBuilder, StrKey, TransactionBuilder, rpc, xdr } from '@stellar/stellar-sdk'
-import { codeKey, instanceKey, liveUntil } from '../src/stellar/core'
+import { codeKey, instanceKey, liveUntil } from '../src/service/stellar/core'
 
 const NET = (process.env.STELLAR_NETWORK ?? 'testnet') as 'testnet' | 'mainnet'
 if (NET !== 'testnet' && NET !== 'mainnet') throw new Error('STELLAR_NETWORK must be testnet or mainnet')

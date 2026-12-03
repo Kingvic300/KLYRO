@@ -2,20 +2,26 @@
 
 # Klyro backend
 
-The Klyro server. It registers passkey accounts, issues sessions, relays signed actions to the Klyro program, pays their fees from a paymaster, coordinates guardian recovery and sends email. It holds every secret the browser must never see. Built with NestJS (Express platform) on Node.js (run with `tsx`), Postgres and Redis. It uses the standard Nest layout:
+The Klyro server. It registers passkey accounts, issues sessions, relays signed actions to the Klyro program, pays their fees from a paymaster, coordinates guardian recovery and sends email. It holds every secret the browser must never see. Built with NestJS (Express platform) on Node.js (run with `tsx`), Postgres and Redis. The code is grouped by layer:
 
 ```
 src/
-  app.module.ts          every feature module, in match order
-  core/core.module.ts    provides the shared context (config, Postgres, Redis, chains) as CTX
-  common/                guards (network, session, Stellar sign-in, staff, app keys, rate limits),
-                         parameter decorators (session, network, validated body and query),
-                         the error filter and the request middleware
-  modules/<feature>/     <feature>.module.ts, <feature>.controller.ts, <feature>.service.ts
-  nest/server.ts         bootstrap: middleware, CORS, error filter; listen() and request() for tests
+  main.ts              starts the server and the workers
+  app.module.ts        the one Nest module: every controller (in match order) and provider
+  app.ts               createApp(ctx), used by main, the Vercel handler and the tests
+  configuration/       config, the runtime context (CTX), bootstrap, server setup, OpenAPI spec
+  controller/          HTTP only: routes, guards and parameters, then a service call
+  service/             the logic behind each controller (*.service.ts), plus domain code by
+                       area (stellar/, auth/, relayer/, recovery/, connect/, ...) and workers.ts
+  gateway/             outside systems: Solana, Sui, EVM, Starknet, Linq naira, email, prices
+  data/                Postgres, Redis, migrations runner, audit log
+  dtos/                shared request schemas (zod)
+  guards/              network, session, Stellar sign-in, staff, app keys, API keys, rate limits
+  decorators/          session, network, IP hash, validated body and query
+  exception/           ApiError and the filter that turns errors into { error, code }
+  middleware/          request ids and logging, origin allow-list, body limit
+  utils/               encoding, metrics, rate limiting, logging, request variables
 ```
-
-Controllers only map HTTP onto service calls; services hold the logic and get the context with `@InjectCtx()`. Domain code that is not HTTP (chains, sessions, workers, providers) stays in its own folders (`src/stellar`, `src/auth`, `src/relayer`, ...).
 
 It cannot move funds on its own: every action is signed by the user's passkey over a `KLYRO_V1` message, and the program rebuilds and checks that message on-chain.
 
@@ -109,21 +115,22 @@ Check it locally: `node scripts/vercel-build.mjs` writes `.vercel/output/functio
 | Path | What |
 | --- | --- |
 | `index.ts`, `src/main.ts` | Entry point. |
-| `src/app.ts` | Middleware, health, route wiring. |
-| `src/config.ts`, `src/bootstrap.ts`, `src/context.ts` | Settings (validated, fail closed) and service wiring. |
-| `src/auth/` | Challenges, WebAuthn verification, sessions. |
-| `src/accounts/` | Registration, registry, lookup. |
-| `src/relayer/` | The relayer and its reconciliation worker. |
-| `src/sponsor/` | Caps, reservations, paymaster float, app keys. |
-| `src/chain/` | RPC, transaction building and simulation, service signers (dev key file or AWS KMS). |
-| `src/activity/`, `src/contacts/`, `src/names/`, `src/prices/` | Feed and indexer, contacts sync, `.sol` names, SOL price. |
-| `src/recovery/` | Recovery coordination and worker. |
-| `src/email/`, `src/notify/` | Email codes, email guardian, notifications (Resend, console, memory). |
-| `src/assistant/` | Session-bound Groq assistant. |
-| `src/ngn/` | Naira order infrastructure (disabled; fixture adapter for tests). |
-| `src/privacy.ts`, `src/openapi.ts`, `src/lib/` | Export and delete, OpenAPI, DB, Redis, rate limits, logging, metrics. |
-| `src/legacy/` | Root routes kept for the frontend, and the simulated naira mode. |
-| `src/workers.ts` | Relay, recovery and notification loops (`WORKERS=1`). |
+| `src/app.module.ts`, `src/app.ts` | The Nest module (controllers in match order) and `createApp(ctx)`. |
+| `src/configuration/` | Settings (validated, fail closed), runtime context, bootstrap, server setup, OpenAPI. |
+| `src/controller/` | One controller per area: routes, guards, parameters. |
+| `src/service/*.service.ts` | The logic behind each controller. |
+| `src/service/auth/` | Challenges, WebAuthn verification, sessions. |
+| `src/service/accounts/`, `src/service/activity/`, `src/service/names/` | Registry and lookup, feed and indexer, `.sol` names. |
+| `src/service/relayer/`, `src/service/recovery/` | The relayer and recovery coordination, with their workers. |
+| `src/service/sponsor/` | Caps, reservations, paymaster float, app keys. |
+| `src/service/stellar/` | Stellar wallets, bills, cash-out, deposits, usernames, KYC, webhooks. |
+| `src/service/connect/`, `src/service/admin/` | Klyro Connect, developer access and metering; staff tools. |
+| `src/service/email/`, `src/service/notify/` | Email codes, email guardian, notifications. |
+| `src/service/legacy/` | Root routes kept for the frontend, and the simulated naira mode. |
+| `src/service/workers.ts` | Background loops (`WORKERS=1`). |
+| `src/gateway/` | Solana RPC and signers, Sui, EVM, Starknet, Linq naira, email providers, prices, market data. |
+| `src/data/` | Postgres, Redis, migrations runner, audit log. |
+| `src/dtos/`, `src/guards/`, `src/decorators/`, `src/exception/`, `src/middleware/`, `src/utils/` | Shared schemas, guards, parameter decorators, errors and filter, HTTP middleware, helpers. |
 | `migrations/` | SQL migrations. |
 | `scripts/` | Local stack, migrations, sponsor setup, demo, live provider check. |
 | `test/` | Vitest suites; `global-setup.ts` starts the validator and deploys the program if needed. |

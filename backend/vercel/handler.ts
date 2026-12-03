@@ -3,8 +3,8 @@
  * instance; there are no background loops on serverless hosts (see config SERVERLESS).
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { loadConfig } from '../src/config'
-import { buildCtx } from '../src/bootstrap'
+import { loadConfig } from '../src/configuration/config'
+import { buildCtx } from '../src/configuration/bootstrap'
 import { createApp } from '../src/app'
 
 type Listener = (req: IncomingMessage, res: ServerResponse) => void

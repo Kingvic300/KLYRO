@@ -17,7 +17,7 @@ import { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey } from '@solana/web3.j
 import { createMint, getOrCreateAssociatedTokenAccount, mintTo } from '@solana/spl-token'
 import { challengeFor, encodeActionMessage, encodeCreateMessage, type Action, type Policy } from '@klyro/sdk/protocol'
 import { VirtualPasskey, ORIGIN } from '../test/virtual-passkey'
-import { b64url, sha256 } from '../src/lib/encoding'
+import { b64url, sha256 } from '../src/utils/encoding'
 import { ed25519 } from '@noble/curves/ed25519.js'
 import { KlyroClient } from '@klyro/sdk'
 import { encodeInitRecoveryMessage, executeRecoveryIx } from '@klyro/sdk/protocol'
@@ -65,10 +65,10 @@ const demoFetch: typeof fetch = async (input, init) => {
 }
 
 // Start the real server with workers.
-const { loadConfig } = await import('../src/config')
-const { buildCtx } = await import('../src/bootstrap')
+const { loadConfig } = await import('../src/configuration/config')
+const { buildCtx } = await import('../src/configuration/bootstrap')
 const { createApp } = await import('../src/app')
-const { startWorkers } = await import('../src/workers')
+const { startWorkers } = await import('../src/service/workers')
 const cfg = loadConfig()
 const ctx = await buildCtx(cfg, { fetch: demoFetch })
 const { db, redis, chains } = ctx
@@ -209,7 +209,7 @@ try {
   check(aiJob.status === 'confirmed', 'approved payment confirmed')
 
   /* ---------------- J. Developer SDK sponsored transaction (real HTTP) ---------------- */
-  const { createAppKey } = await import('../src/sponsor/appkeys')
+  const { createAppKey } = await import('../src/service/sponsor/appkeys')
   const sid = (await db.query(`insert into sponsors (name, max_fee_lamports, daily_tx_per_user, daily_tx_per_app, daily_lamports_per_app) values ($1, 50000, 25, 100, 500000000) returning id`, [`demo-app-${Date.now()}`])).rows[0].id
   const appKey = (await createAppKey(db, Number(sid), ['relay', 'sponsor:read'], 'demo')).key
   const sdk = new KlyroClient({ apiUrl: BASE, network: 'devnet', appKey, fetch: (i, o) => fetch(i, { ...o, headers: { ...(o?.headers as Record<string, string>), origin: ORIGIN } }) })
@@ -226,7 +226,7 @@ try {
 
   /* ---------------- K. Naira adapter readiness (live rails disabled) ---------------- */
   const naira = await call('GET', '/v1/ngn/onramp/rate?amountUsdc=1000000', undefined, tokenNow)
-  const { FixtureLinqAdapter, ensureCustomer, quote } = await import('../src/ngn/ngn')
+  const { FixtureLinqAdapter, ensureCustomer, quote } = await import('../src/gateway/ngn')
   const fx = new FixtureLinqAdapter()
   const acctId = Number((await db.query('select id from accounts where address = $1', [address])).rows[0].id)
   await ensureCustomer(ctx, fx, acctId, { firstName: 'Demo', lastName: 'User', email: 'demo@example.test', phone: '+2340000000000' })

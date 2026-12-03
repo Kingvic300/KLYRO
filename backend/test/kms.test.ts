@@ -8,10 +8,10 @@ import { readFileSync } from 'node:fs'
 import { Keypair } from '@solana/web3.js'
 import { ed25519 } from '@noble/curves/ed25519.js'
 import { CreateKeyCommand, GetPublicKeyCommand, SignCommand } from '@aws-sdk/client-kms'
-import { AwsKmsGuardianStore, AwsKmsSigner, SignerError, type KmsLike } from '../src/chain/signer'
-import { loadConfig } from '../src/config'
+import { AwsKmsGuardianStore, AwsKmsSigner, SignerError, type KmsLike } from '../src/gateway/solana/signer'
+import { loadConfig } from '../src/configuration/config'
 import { createApp } from '../src/app'
-import type { Ctx } from '../src/context'
+import type { Ctx } from '../src/configuration/context'
 import { Api, closeCtx, fundSol, newAccount, signedRelay, testCtx, testEnv, waitFor } from './helpers'
 
 const SPKI = Uint8Array.from([0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00])

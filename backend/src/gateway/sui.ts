@@ -1,0 +1,108 @@
+/**
+ * Klyro on Sui. Sui supports passkeys natively (signature scheme 0x06), so a person's Klyro
+ * passkey already controls a Sui address: no contract to deploy. Klyro sponsors gas: the
+ * transaction's gas owner is Klyro's sponsor, which signs only after the passkey has signed
+ * a transaction the server built, dry-ran and checked.
+ *
+ *   prepare  {publicKey, to, asset, amount} -> dry run (real balance changes), checks, and
+ *            the challenge blake2b(intent || tx bytes) for the passkey
+ *   submit   the WebAuthn assertion -> passkey signature + sponsor signature -> executed
+ *
+ * Limits, lock and allowlist live in this relayer for Sui (a native passkey address has no
+ * on-chain policy), so they bind only transactions Klyro sponsors.
+ */
+import { blake2b } from '@noble/hashes/blake2.js'
+import { p256 } from '@noble/curves/nist.js'
+import { z } from 'zod'
+import { SuiGrpcClient } from '@mysten/sui/grpc'
+import { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519'
+import { PasskeyPublicKey } from '@mysten/sui/keypairs/passkey'
+import { Transaction } from '@mysten/sui/transactions'
+import { messageWithIntent } from '@mysten/sui/cryptography'
+import { bcs } from '@mysten/sui/bcs'
+import { normalizeStructTag, toBase64 } from '@mysten/sui/utils'
+import type { Ctx } from '../configuration/context'
+import { bad, unavailable } from '../exception/errors'
+
+export const SUI_USDC = { devnet: '', testnet: '0xa1ec7fc00a6f40db9693ad1415d0c193ad3906494428cf252621037bd7117e29::usdc::USDC', mainnet: '0xdba34672e30cb065b1f93e3ab55318768fd6fef66c15942c9f7cb846e2f900e7::usdc::USDC' }
+// The network reports types in long form (0x000…0002::sui::SUI): always compare normalized tags.
+export const COIN = { SUI: { type: normalizeStructTag('0x2::sui::SUI'), decimals: 9 }, USDC: { decimals: 6 } }
+export const sameType = (a: string, b: string) => !!a && !!b && normalizeStructTag(a) === normalizeStructTag(b)
+
+export interface SuiNet {
+  name: 'devnet' | 'testnet' | 'mainnet'
+  client: SuiGrpcClient
+  sponsor: Ed25519Keypair
+  usdc: string
+}
+
+let cached: { key: string; net: SuiNet | null } | null = null
+export function suiNet(ctx: Ctx): SuiNet | null {
+  const secret = ctx.cfg.SUI_SPONSOR_SECRET
+  const key = `${ctx.cfg.SUI_NETWORK}|${secret ? 'k' : ''}`
+  if (cached?.key === key) return cached.net
+  const name = ctx.cfg.SUI_NETWORK
+  const net = secret
+    ? { name, client: new SuiGrpcClient({ network: name, baseUrl: ctx.cfg.SUI_RPC_URL ?? `https://fullnode.${name}.sui.io:443` }), sponsor: Ed25519Keypair.fromSecretKey(secret), usdc: SUI_USDC[name] }
+    : null
+  cached = { key, net }
+  return net
+}
+
+/** The Sui address of a passkey (33-byte compressed P-256 key). */
+export const suiAddress = (publicKey: Uint8Array) => new PasskeyPublicKey(publicKey.length === 33 ? publicKey : p256.Point.fromHex(Buffer.from(publicKey).toString('hex')).toBytes(true)).toSuiAddress()
+
+export const toUnits = (amount: string, decimals: number) => {
+  const [w, f = ''] = amount.split('.')
+  return BigInt(w) * 10n ** BigInt(decimals) + BigInt((f + '0'.repeat(decimals)).slice(0, decimals) || '0')
+}
+export const fromUnits = (v: bigint, decimals: number) => {
+  const neg = v < 0n
+  const a = neg ? -v : v
+  const f = (a % 10n ** BigInt(decimals)).toString().padStart(decimals, '0').replace(/0+$/, '')
+  return `${neg ? '-' : ''}${a / 10n ** BigInt(decimals)}${f ? '.' + f : ''}`
+}
+
+export async function balances(n: SuiNet, owner: string) {
+  const { balances: all } = await n.client.listBalances({ owner })
+  const out: Record<string, string> = { SUI: '0', USDC: '0' }
+  for (const b of all) {
+    if (sameType(b.coinType, COIN.SUI.type)) out.SUI = fromUnits(BigInt(b.balance), 9)
+    if (sameType(b.coinType, n.usdc)) out.USDC = fromUnits(BigInt(b.balance), 6)
+  }
+  return out
+}
+
+/** A sponsored transfer from `sender`; gas comes from the sponsor's coins. */
+export async function buildTransfer(n: SuiNet, sender: string, to: string, asset: 'SUI' | 'USDC', amount: bigint) {
+  const tx = new Transaction()
+  tx.setSender(sender)
+  tx.setGasOwner(n.sponsor.toSuiAddress())
+  // The sender's own coins of that type (never the sponsor's gas coin).
+  if (asset === 'USDC' && !n.usdc) throw bad('USDC is not on this Sui network.', 'unsupported')
+  const { objects: coins } = await n.client.listCoins({ owner: sender, coinType: asset === 'SUI' ? COIN.SUI.type : n.usdc })
+  if (!coins.length) throw bad(`No ${asset} in this account.`, 'balance')
+  const [first, ...rest] = coins.map((c) => tx.object(c.objectId))
+  if (rest.length) tx.mergeCoins(first, rest)
+  tx.transferObjects([tx.splitCoins(first, [amount])], to)
+  const { objects: gas } = await n.client.listCoins({ owner: n.sponsor.toSuiAddress(), coinType: COIN.SUI.type })
+  if (!gas.length) throw unavailable('Klyro cannot sponsor Sui gas right now.', 'sponsor_empty')
+  tx.setGasPayment(gas.slice(0, 1).map((c) => ({ objectId: c.objectId, version: c.version, digest: c.digest })))
+  tx.setGasBudget(20_000_000)
+  return tx.build({ client: n.client })
+}
+
+/** The passkey signature in Sui's wire format: 0x06 || bcs(PasskeyAuthenticator). */
+export function passkeySignature(publicKey: Uint8Array, authenticatorData: Uint8Array, clientDataJSON: Uint8Array, rawSig: Uint8Array) {
+  const user = new Uint8Array(1 + 64 + 33)
+  user[0] = 0x02 // Secp256r1
+  user.set(rawSig, 1)
+  user.set(publicKey, 65)
+  const auth = bcs.PasskeyAuthenticator.serialize({ authenticatorData, clientDataJson: new TextDecoder().decode(clientDataJSON), userSignature: user }).toBytes()
+  return toBase64(new Uint8Array([0x06, ...auth]))
+}
+
+export const challengeFor = (txBytes: Uint8Array) => blake2b(messageWithIntent('TransactionData', txBytes), { dkLen: 32 })
+
+export const suiAddr = z.string().regex(/^0x[0-9a-fA-F]{64}$/, 'must be a Sui address (0x + 64 hex)')
+

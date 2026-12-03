@@ -5,7 +5,7 @@
  */
 import { randomBytes } from 'node:crypto'
 import { p256 } from '@noble/curves/nist.js'
-import { b64url, sha256 } from '../src/lib/encoding'
+import { b64url, sha256 } from '../src/utils/encoding'
 
 export const ORIGIN = 'http://localhost:5180'
 export const RP_ID = 'localhost'

@@ -6,8 +6,8 @@ import { afterAll, beforeAll, describe, expect, it, inject } from 'vitest'
 import { Keypair, PublicKey, TransactionMessage, VersionedTransaction } from '@solana/web3.js'
 import { decodeSession, deriveSession, sessionTransferIx } from '@klyro/sdk/protocol'
 import { createApp } from '../src/app'
-import type { Ctx } from '../src/context'
-import { toIx } from '../src/chain/solana'
+import type { Ctx } from '../src/configuration/context'
+import { toIx } from '../src/gateway/solana/solana'
 import { Api, closeCtx, conn, fundSol, mintAuthority, newAccount, signedRelay, testCtx, waitFor } from './helpers'
 
 const PROGRAM = inject('programId')

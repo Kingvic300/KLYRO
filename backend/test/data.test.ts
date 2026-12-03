@@ -3,9 +3,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Keypair, PublicKey } from '@solana/web3.js'
 import { randomUUID } from 'node:crypto'
 import { createApp } from '../src/app'
-import type { Ctx } from '../src/context'
-import { indexTick } from '../src/activity/activity'
-import { nameAccount } from '../src/names/names'
+import type { Ctx } from '../src/configuration/context'
+import { indexTick } from '../src/service/activity/activity'
+import { nameAccount } from '../src/service/names/names'
 import { waitFor, Api, closeCtx, fundSol, newAccount, signIn, signedRelay, testCtx, VirtualPasskey } from './helpers'
 
 /** Simulated providers (clearly fake): SNS RPC and Jupiter. */

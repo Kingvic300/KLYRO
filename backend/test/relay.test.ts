@@ -8,13 +8,13 @@ import { Keypair, PublicKey, SystemProgram, TransactionInstruction } from '@sola
 import { randomUUID } from 'node:crypto'
 import { actionIx, challengeFor, encodeActionMessage, secp256r1Ix, type Action } from '@klyro/sdk/protocol'
 import { createApp } from '../src/app'
-import type { Ctx } from '../src/context'
-import { relayTick } from '../src/relayer/relayer'
-import { buildAndSimulate } from '../src/chain/tx'
-import { toIx } from '../src/chain/solana'
-import { normalizeSignature } from '../src/auth/webauthn'
-import { decodeB64, sha256 } from '../src/lib/encoding'
-import { clearBalanceCache } from '../src/sponsor/sponsor'
+import type { Ctx } from '../src/configuration/context'
+import { relayTick } from '../src/service/relayer/relayer'
+import { buildAndSimulate } from '../src/gateway/solana/tx'
+import { toIx } from '../src/gateway/solana/solana'
+import { normalizeSignature } from '../src/service/auth/webauthn'
+import { decodeB64, sha256 } from '../src/utils/encoding'
+import { clearBalanceCache } from '../src/service/sponsor/sponsor'
 import { Api, closeCtx, conn, fundSol, fundToken, newAccount, signedRelay, testCtx, tokenBalance, VirtualPasskey } from './helpers'
 
 const MINT = inject('mint')
@@ -313,7 +313,7 @@ describe('failure recovery', () => {
     const env = { chainId: 3, programId: inject('programId'), smartAccount: address, signer: pk.publicKey, nonce: BigInt(me.nonce), expiresAt: BigInt(Math.floor(Date.now() / 1000) + 300), vaultFee: 0n, action: { type: 'transfer_sol', recipient, lamports: 1n } as Action }
     const a = pk.assert(Buffer.from(challengeFor(encodeActionMessage(env)), 'base64url'), { raw: true })
     const proof = { authenticatorData: decodeB64(a.authenticatorData), clientDataJSON: decodeB64(a.clientDataJSON) }
-    const { buildAndSimulate: b, signAsPayer } = await import('../src/chain/tx')
+    const { buildAndSimulate: b, signAsPayer } = await import('../src/gateway/solana/tx')
     const built = await b(chain, [secp256r1Ix(pk.publicKey, normalizeSignature(decodeB64(a.signature))!, proof.authenticatorData, proof.clientDataJSON), actionIx(env, 0, proof, chain.paymaster!.publicKey.toBase58())].map(toIx), { maxFee: 50_000n, payerAllowance: 0n, maxPriorityMicroLamports: 0 })
     if (!built.ok) throw new Error(built.error)
     const signed = await signAsPayer(chain, built.built.tx)
@@ -347,7 +347,7 @@ describe('failure recovery', () => {
     const env = { chainId: 3, programId: inject('programId'), smartAccount: address, signer: pk.publicKey, nonce: BigInt(me.nonce), expiresAt: BigInt(Math.floor(Date.now() / 1000) + 300), vaultFee: 0n, action: { type: 'transfer_sol', recipient, lamports: 1n } as Action }
     const a = pk.assert(Buffer.from(challengeFor(encodeActionMessage(env)), 'base64url'), { raw: true })
     const proof = { authenticatorData: decodeB64(a.authenticatorData), clientDataJSON: decodeB64(a.clientDataJSON) }
-    const { buildAndSimulate: b, signAsPayer } = await import('../src/chain/tx')
+    const { buildAndSimulate: b, signAsPayer } = await import('../src/gateway/solana/tx')
     const built = await b(chain, [secp256r1Ix(pk.publicKey, normalizeSignature(decodeB64(a.signature))!, proof.authenticatorData, proof.clientDataJSON), actionIx(env, 0, proof, chain.paymaster!.publicKey.toBase58())].map(toIx), { maxFee: 50_000n, payerAllowance: 0n, maxPriorityMicroLamports: 0 })
     if (!built.ok) throw new Error(built.error)
     await c.confirmTransaction(await c.sendRawTransaction((await signAsPayer(chain, built.built.tx)).raw), 'confirmed')

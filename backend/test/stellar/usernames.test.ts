@@ -1,6 +1,6 @@
 /** Username rules (offline). */
 import { describe, expect, it } from 'vitest'
-import { normalizeUsername } from '../../src/stellar/usernames'
+import { normalizeUsername } from '../../src/service/stellar/usernames'
 
 describe('usernames', () => {
   it('lowercases and strips a leading @', () => {

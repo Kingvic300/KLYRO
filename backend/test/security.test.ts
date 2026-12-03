@@ -3,9 +3,9 @@ import { afterAll, beforeAll, describe, expect, it, inject } from 'vitest'
 import { PublicKey } from '@solana/web3.js'
 import { randomUUID } from 'node:crypto'
 import { createApp } from '../src/app'
-import type { Ctx } from '../src/context'
-import { buildAndSimulate } from '../src/chain/tx'
-import { signPersistSend, FAILED_LANDED_PER_DAY } from '../src/relayer/relayer'
+import type { Ctx } from '../src/configuration/context'
+import { buildAndSimulate } from '../src/gateway/solana/tx'
+import { signPersistSend, FAILED_LANDED_PER_DAY } from '../src/service/relayer/relayer'
 import { Api, closeCtx, derive, newAccount, register, signedRelay, testCtx, VirtualPasskey } from './helpers'
 
 const MINT = inject('mint')

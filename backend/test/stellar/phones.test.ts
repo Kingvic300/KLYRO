@@ -1,6 +1,6 @@
 /** Nigerian phone numbers (offline). */
 import { describe, expect, it } from 'vitest'
-import { maskPhone, normalizePhone } from '../../src/stellar/phones'
+import { maskPhone, normalizePhone } from '../../src/service/stellar/phones'
 
 describe('phone numbers', () => {
   it('reads the usual ways of writing a Nigerian mobile number', () => {

@@ -9,14 +9,14 @@ import { randomUUID } from 'node:crypto'
 import { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction, sendAndConfirmTransaction } from '@solana/web3.js'
 import { getOrCreateAssociatedTokenAccount, mintTo } from '@solana/spl-token'
 import { challengeFor, deriveSmartAccount, encodeActionMessage, encodeCreateMessage, type Action, type Policy } from '@klyro/sdk/protocol'
-import { loadConfig } from '../src/config'
-import { buildCtx } from '../src/bootstrap'
-import { MemoryProvider, type EmailProvider } from '../src/notify/email'
-import type { KmsLike } from '../src/chain/signer'
+import { loadConfig } from '../src/configuration/config'
+import { buildCtx } from '../src/configuration/bootstrap'
+import { MemoryProvider, type EmailProvider } from '../src/gateway/email'
+import type { KmsLike } from '../src/gateway/solana/signer'
 import { createApp } from '../src/app'
-import type { Ctx } from '../src/context'
-import { b64url, sha256 } from '../src/lib/encoding'
-import { clearBalanceCache } from '../src/sponsor/sponsor'
+import type { Ctx } from '../src/configuration/context'
+import { b64url, sha256 } from '../src/utils/encoding'
+import { clearBalanceCache } from '../src/service/sponsor/sponsor'
 
 export const ORIGIN = 'http://localhost:5180'
 export const RP_ID = 'localhost'
@@ -187,7 +187,7 @@ export async function newAccount(api: Api, pk = new VirtualPasskey()) {
 
 /** Runs the relay worker until the job reaches `status` (or a terminal state), with real waiting between ticks. */
 export async function waitFor(ctx: Ctx, api: Api, id: string, status = 'confirmed', ms = 30_000) {
-  const { relayTick } = await import('../src/relayer/relayer')
+  const { relayTick } = await import('../src/service/relayer/relayer')
   const end = Date.now() + ms
   for (;;) {
     const j = (await api.get(`/v1/relay/${id}`)).body

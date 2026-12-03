@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { Keypair, Networks, StrKey } from '@stellar/stellar-sdk'
-import { build, describe as explain, effects, fromUnits, stellarAction, toUnits } from '../../src/stellar/actions'
-import { assess } from '../../src/stellar/risk'
-import { nativeSac } from '../../src/stellar/core'
-import type { StellarDeployment } from '../../src/stellar/net'
-import type { AccountState } from '../../src/stellar/state'
+import { build, describe as explain, effects, fromUnits, stellarAction, toUnits } from '../../src/service/stellar/actions'
+import { assess } from '../../src/service/stellar/risk'
+import { nativeSac } from '../../src/service/stellar/core'
+import type { StellarDeployment } from '../../src/service/stellar/net'
+import type { AccountState } from '../../src/service/stellar/state'
 
 const C = (seed: number) => StrKey.encodeContract(Buffer.alloc(32, seed))
 const n: StellarDeployment = {
@@ -130,7 +130,7 @@ describe('risk checks', () => {
 })
 
 describe('natural-language search', async () => {
-  const { parseQuery } = await import('../../src/stellar/insights')
+  const { parseQuery } = await import('../../src/service/stellar/insights')
   const now = new Date('2026-11-18T12:00:00Z') // a Wednesday
   it('reads "every payment I made last month over $20"', () => {
     expect(parseQuery('Show me every payment I made last month over $20', now)).toEqual({ kinds: ['transfer'], minUsd: 20, from: '2026-10-01T00:00:00.000Z', to: '2026-11-01T00:00:00.000Z' })
@@ -144,7 +144,7 @@ describe('natural-language search', async () => {
 })
 
 describe('EVM smart wallet address', async () => {
-  const { getAddressCalldata, passkeyOwner } = await import('../../src/evm/evm')
+  const { getAddressCalldata, passkeyOwner } = await import('../../src/gateway/evm')
   const { p256 } = await import('@noble/curves/nist.js')
   it('encodes factory.getAddress([abi.encode(x, y)], 0) for a passkey', async () => {
     const sk = p256.utils.randomSecretKey()

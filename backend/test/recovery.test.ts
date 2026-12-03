@@ -4,11 +4,11 @@ import { Keypair } from '@solana/web3.js'
 import { ed25519 } from '@noble/curves/ed25519.js'
 import { encodeInitRecoveryMessage } from '@klyro/sdk/protocol'
 import { createApp } from '../src/app'
-import type { Ctx } from '../src/context'
-import { recoveryTick } from '../src/recovery/recovery'
-import { notifyTick } from '../src/notify/notify'
-import { MemoryProvider } from '../src/notify/email'
-import { b64url, sha256 } from '../src/lib/encoding'
+import type { Ctx } from '../src/configuration/context'
+import { recoveryTick } from '../src/service/recovery/recovery'
+import { notifyTick } from '../src/service/notify/notify'
+import { MemoryProvider } from '../src/gateway/email'
+import { b64url, sha256 } from '../src/utils/encoding'
 import { Api, closeCtx, fundSol, newAccount, signIn, signedRelay, testCtx, VirtualPasskey, waitFor } from './helpers'
 
 let ctx: Ctx
@@ -222,7 +222,7 @@ describe('email codes', () => {
     const to = `retry-${address.slice(0, 6)}@example.test`.toLowerCase()
     await verifyEmail(api, to)
     const { rows } = await ctx.db.query('select id from accounts where address = $1', [address])
-    const { enqueue } = await import('../src/notify/notify')
+    const { enqueue } = await import('../src/service/notify/notify')
     while ((await notifyTick(ctx)) > 0);
     await enqueue(ctx.db, { accountId: Number(rows[0].id), kind: 'signer_added', dedupeKey: `t:${address}`, data: { kind: 'webauthn' } })
     mail.fail = 1

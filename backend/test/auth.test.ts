@@ -1,9 +1,9 @@
 /** Authentication, sessions, bootstrap registration and new-device lookup, through the HTTP API with real Postgres, Redis and Solana. */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app'
-import type { Ctx } from '../src/context'
+import type { Ctx } from '../src/configuration/context'
 import { waitFor, Api, closeCtx, derive, newAccount, register, signIn, signedRelay, testCtx, VirtualPasskey } from './helpers'
-import { sha256 } from '../src/lib/encoding'
+import { sha256 } from '../src/utils/encoding'
 
 let ctx: Ctx
 let app: ReturnType<typeof createApp>

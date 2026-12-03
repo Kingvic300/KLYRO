@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process'
 import { Connection, Keypair, PublicKey } from '@solana/web3.js'
 import { challengeFor, encodeActionMessage, encodeCreateMessage } from '@klyro/sdk/protocol'
 import { VirtualPasskey, ORIGIN } from '../test/virtual-passkey'
-import { b64url, sha256 } from '../src/lib/encoding'
+import { b64url, sha256 } from '../src/utils/encoding'
 
 const API = process.env.KLYRO_API ?? 'http://127.0.0.1:8787'
 const RPC = process.env.DEVNET_RPC_URL ?? 'https://api.devnet.solana.com'

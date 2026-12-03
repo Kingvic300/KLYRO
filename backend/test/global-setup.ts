@@ -11,7 +11,7 @@ import { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey } from '@solana/web3.j
 import { createMint } from '@solana/spl-token'
 import type { TestProject } from 'vitest/node'
 import pg from 'pg'
-import { migrate, resetTestDb, seedDefaultSponsor } from '../src/lib/migrate'
+import { migrate, resetTestDb, seedDefaultSponsor } from '../src/data/migrate'
 
 const ROOT = join(import.meta.dirname, '..')
 const KEYS = join(ROOT, '.keys')

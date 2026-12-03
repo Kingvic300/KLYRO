@@ -1,7 +1,7 @@
 /** npm run migrate [-- --reset]   (reset only works on *_test databases) */
-import { loadConfig } from '../src/config'
-import { createDb } from '../src/lib/db'
-import { migrate, resetTestDb, seedDefaultSponsor } from '../src/lib/migrate'
+import { loadConfig } from '../src/configuration/config'
+import { createDb } from '../src/data/db'
+import { migrate, resetTestDb, seedDefaultSponsor } from '../src/data/migrate'
 
 const cfg = loadConfig()
 const db = createDb(cfg.DATABASE_URL)

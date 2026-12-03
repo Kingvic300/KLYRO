@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Keypair, PublicKey } from '@solana/web3.js'
 import { createApp } from '../src/app'
-import type { Ctx } from '../src/context'
+import type { Ctx } from '../src/configuration/context'
 import { Api, closeCtx, conn, fundSol, newAccount, signedRelay, testCtx } from './helpers'
 
 let ctx: Ctx
@@ -46,7 +46,7 @@ describe('serverless mode', () => {
   })
 
   it('refuses file-based guardian keys on a serverless host', async () => {
-    const { loadConfig } = await import('../src/config')
+    const { loadConfig } = await import('../src/configuration/config')
     expect(() => loadConfig({ SERVERLESS: '1', GUARDIAN_SIGNER: 'local' })).toThrow(/GUARDIAN_SIGNER=local/)
     expect(() => loadConfig({ VERCEL: '1', GUARDIAN_SIGNER: 'none' })).not.toThrow()
     expect(loadConfig({ NODE_ENV: 'production', KLYRO_ENV: 'development' }).NODE_ENV).toBe('development')
