@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { motion } from 'motion/react'
-import { BadgeCheck, CheckCircle2, Clock, Loader2, Phone, Plug, ShieldCheck, Tv, Wifi } from 'lucide-react'
+import { BadgeCheck, Check, CheckCircle2, Clock, Loader2, Phone, Plug, RotateCcw, ShieldCheck, Tv, Wifi } from 'lucide-react'
 import { reviewStellar } from '../../components/StellarReview'
 import { SignInPrompt, StellarGate, usePrivate } from '../../components/StellarGate'
-import { Button, CopyText, Dot, Field, PageHead, Panel, ago, cx } from '../../components/ui'
+import { Button, CopyText, Dot, PageHead, Panel, Skeleton, ago, cx } from '../../components/ui'
 import { toast } from '../../components/Toast'
 import { useStore } from '../../lib/store'
-import { bills, ensureSignedIn, onramp, type BillProduct } from '../../lib/stellar'
+import { bills, ensureSignedIn, onramp, phones, type BillOrder, type BillProduct } from '../../lib/stellar'
 
 const CATS = [
   { id: 'airtime', label: 'Airtime', icon: Phone },
@@ -15,6 +15,34 @@ const CATS = [
   { id: 'electricity', label: 'Electricity', icon: Plug },
   { id: 'tv', label: 'TV', icon: Tv },
 ] as const
+
+/** Brand colours, so each provider is recognisable at a glance. */
+const BRAND: Record<string, string> = {
+  MTN: 'bg-[#ffcc00] text-black',
+  Airtel: 'bg-[#e40000] text-white',
+  Glo: 'bg-[#50b848] text-white',
+  '9mobile': 'bg-[#006e53] text-white',
+  DStv: 'bg-[#0a7cc1] text-white',
+  GOtv: 'bg-[#6cbe45] text-white',
+}
+/** Nigerian mobile prefixes, so the network is picked from the number. */
+const PREFIX: [string, string[]][] = [
+  ['MTN', ['0703', '0704', '0706', '0707', '0803', '0806', '0810', '0813', '0814', '0816', '0903', '0906', '0913', '0916']],
+  ['Airtel', ['0701', '0708', '0802', '0808', '0812', '0901', '0902', '0904', '0907', '0911', '0912']],
+  ['Glo', ['0705', '0805', '0807', '0811', '0815', '0905', '0915']],
+  ['9mobile', ['0809', '0817', '0818', '0908', '0909']],
+]
+const networkOf = (n: string) => (n.length >= 4 ? PREFIX.find(([, ps]) => ps.includes(n.slice(0, 4)))?.[0] : undefined)
+const QUICK: Record<string, number[]> = { airtime: [100, 200, 500, 1000, 2000, 5000], electricity: [1000, 2000, 5000, 10000, 20000] }
+const naira = (n: number) => `₦${n.toLocaleString()}`
+/** "+2348031234567" → "08031234567". */
+const local = (p: string) => (p.startsWith('+234') ? `0${p.slice(4)}` : p)
+const short = (name: string) => name.replace(/\s*\(.*\)$/, '').replace(/ Electric$/, '')
+const PHONE_CATS = ['airtime', 'data']
+
+function ProviderMark({ name, className }: { name: string; className?: string }) {
+  return <span className={cx('grid size-9 shrink-0 place-items-center rounded-full font-display text-[11px] font-bold', BRAND[name] ?? 'bg-fg text-ink', className)}>{name.replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase()}</span>
+}
 
 const statusTone = { delivered: 'acid', paid: 'warn', awaiting_payment: 'dim', failed: 'bad', refunded: 'dim' } as const
 const statusLabel = { delivered: 'Delivered', paid: 'Processing', awaiting_payment: 'Not paid', failed: 'Failed', refunded: 'Refunded' } as const
@@ -42,6 +70,10 @@ function Inner() {
   // Linq bills need the NIN check from Buy with naira, once.
   const verified = usePrivate((a) => (needsCustomer ? onramp.customer(a).then((r) => !!r.customer?.verified) : Promise.resolve(true)), [needsCustomer])
   const [productId, setProductId] = useState('')
+  const [pick, setPick] = useState('')
+  const [manual, setManual] = useState(false)
+  const mine = usePrivate((a) => phones.mine(a).catch(() => null))
+  const myPhone = mine.data?.phone ? local(mine.data.phone) : ''
   const [customer, setCustomer] = useState('')
   const [name, setName] = useState('')
   const [amount, setAmount] = useState('')
@@ -57,6 +89,8 @@ function Inner() {
         setProvider(r.provider)
         setNeedsCustomer(!!r.needsCustomer)
         setProductId(r.items[0]?.id ?? '')
+        setPick(r.items[0]?.provider ?? '')
+        setManual(false)
         setOff('')
         setLoaded(true)
       },
@@ -74,11 +108,40 @@ function Inner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [processing])
 
-  const product = items.find((p) => p.id === productId)
+  const providers = [...new Set(items.map((p) => p.provider))]
+  const plans = items.filter((p) => p.provider === pick)
+  const fixed = plans.some((p) => p.amountNgn)
+  const product = fixed ? plans.find((p) => p.id === productId) : plans[0]
+  const byPhone = cat === 'airtime' || cat === 'data'
+  const choose = (prov: string) => {
+    setPick(prov)
+    setProductId(items.find((p) => p.provider === prov)?.id ?? '')
+    setName('')
+  }
+  const typeCustomer = (v: string) => {
+    const d = v.replace(/\D/g, '').slice(0, 13)
+    setCustomer(d)
+    setName('')
+    // Follow the number's network until the person picks one themselves.
+    const net = byPhone ? networkOf(d) : undefined
+    if (net && !manual && providers.includes(net)) choose(net)
+  }
+  const again = (o: BillOrder) => {
+    const p = items.find((x) => x.name === o.product)
+    if (!p) return toast.error('Not available', `${o.product} is not on sale right now.`)
+    choose(p.provider)
+    setProductId(p.id)
+    setCustomer(o.customerId)
+    if (!p.amountNgn) setAmount(String(o.amountNgn))
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
   const ngn = product?.amountNgn ?? Number(amount)
   const usdc = ngn && rate ? (Math.ceil((ngn / rate) * 100) / 100).toFixed(2) : ''
-  const customerLabel = product?.customer === 'meter' ? 'Meter number' : product?.customer === 'smartcard' ? 'Smartcard / IUC number' : 'Phone number'
+  const customerLabel = product?.customer === 'meter' ? 'Meter number' : product?.customer === 'smartcard' ? 'Smartcard or IUC number' : 'Phone number'
+
   const needsName = product && product.customer !== 'phone'
+  const min = provider === 'linq' ? 100 : 50
+  const ready = !!product && customer.length >= 6 && ngn >= min && !(needsName && !name)
 
   async function buy() {
     if (!product) return
@@ -105,16 +168,34 @@ function Inner() {
     <div className="grid gap-5 lg:grid-cols-2">
       <Panel>
         <div className="space-y-4 p-5">
-          <div className="grid grid-cols-4 gap-2">
+          <div role="tablist" className="grid grid-cols-4 gap-1 rounded-full bg-raise p-1">
             {CATS.map((c) => (
-              <button key={c.id} onClick={() => setCat(c.id)} className={cx('flex flex-col items-center gap-1.5 rounded-2xl border py-3 text-xs', cat === c.id ? 'border-acid bg-acid/15 text-acid-ink' : 'border-line text-dim hover:text-fg')}>
-                <c.icon className="size-5" /> {c.label}
+              <button
+                key={c.id}
+                role="tab"
+                aria-selected={cat === c.id}
+                onClick={() => {
+                  // A phone number carries over between airtime and data, not into a meter or smartcard field.
+                  if (PHONE_CATS.includes(c.id) !== PHONE_CATS.includes(cat)) setCustomer('')
+                  setAmount('')
+                  setCat(c.id)
+                }}
+                className={cx('relative flex h-10 items-center justify-center gap-1.5 rounded-full text-sm font-medium transition-colors', cat === c.id ? 'text-fg' : 'text-dim hover:text-fg')}
+              >
+                {cat === c.id && <motion.span layoutId="bill-cat" className="absolute inset-0 rounded-full bg-panel shadow-[var(--k-shadow)]" transition={{ type: 'spring', stiffness: 460, damping: 36 }} />}
+                <c.icon className="relative size-4" />
+                <span className="relative hidden sm:inline">{c.label}</span>
               </button>
             ))}
           </div>
-          {off ? (
+          {!loaded ? (
+            <div className="space-y-3">
+              <Skeleton className="h-16" />
+              <Skeleton className="h-14" />
+            </div>
+          ) : off ? (
             <p className="rounded-xl bg-raise px-4 py-3 text-sm text-dim">{off}</p>
-          ) : loaded && items.length === 0 ? (
+          ) : items.length === 0 ? (
             <div className="space-y-2 rounded-xl bg-raise px-4 py-4">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-panel px-2.5 py-1 text-xs text-dim"><Clock className="size-3.5" /> Coming soon</span>
               <p className="text-sm text-dim">{CATS.find((c) => c.id === cat)?.label} payments are coming soon. Airtime works today.</p>
@@ -127,48 +208,125 @@ function Inner() {
             </div>
           ) : (
           <>
-          <label className="block">
-            <span className="micro mb-1.5 block">{cat === 'airtime' ? 'Network' : cat === 'electricity' ? 'Distribution company' : 'Plan'}</span>
-            <select value={productId} onChange={(e) => (setProductId(e.target.value), setName(''))} className="h-11 w-full rounded-xl border border-line-strong bg-ink px-3 text-sm">
-              {items.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                  {p.amountNgn ? ` · ₦${p.amountNgn.toLocaleString()}` : ''}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="flex items-end gap-2">
-            <Field className="flex-1" label={customerLabel} inputMode="numeric" value={customer} onChange={(e) => (setCustomer(e.target.value.replace(/[^\d]/g, '')), setName(''))} />
-            {needsName && (
-              <Button
-                className="mb-0.5"
-                disabled={customer.length < 6}
-                onClick={() =>
-                  bills.verify(productId, customer).then(
-                    (r) => setName(r.name),
-                    (e: Error) => toast.error('Not found', e.message),
-                  )
-                }
-              >
-                Check
-              </Button>
-            )}
+          {/* 1. Who it's for. For airtime and data the number comes first and picks the network. */}
+          {byPhone && (
+            <div>
+              <label htmlFor="bill-customer" className="micro mb-1.5 block">{customerLabel}</label>
+              <div className="flex items-center rounded-2xl border border-line-strong bg-ink pr-1.5 focus-within:border-acid-ink">
+                <Phone className="ml-3.5 size-4 shrink-0 text-faint" />
+                <input id="bill-customer" type="tel" inputMode="tel" autoComplete="tel" placeholder="0803 123 4567" value={customer} onChange={(e) => typeCustomer(e.target.value)} className="h-12 w-full min-w-0 bg-transparent px-3 font-mono text-base tracking-wide focus:outline-none" />
+                {myPhone && customer !== myPhone && (
+                  <button onClick={() => typeCustomer(myPhone)} className="h-8 shrink-0 rounded-full bg-raise px-3 text-xs font-medium text-dim hover:text-fg">
+                    My number
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* 2. Network, company or provider. */}
+          <div>
+            <p className="micro mb-1.5">{byPhone ? 'Network' : cat === 'electricity' ? 'Electricity company' : 'Provider'}</p>
+            <div className={cx('grid gap-2', providers.length <= 4 ? 'grid-cols-4' : 'grid-cols-2 sm:grid-cols-3')}>
+              {providers.map((prov) => {
+                const on = prov === pick
+                return (
+                  <button
+                    key={prov}
+                    onClick={() => {
+                      choose(prov)
+                      setManual(true)
+                    }}
+                    aria-pressed={on}
+                    className={cx(
+                      'relative flex items-center gap-2 rounded-2xl border p-2 text-left text-sm transition-colors',
+                      providers.length <= 4 && 'flex-col py-3 text-center',
+                      on ? 'border-acid-ink bg-acid/10 font-semibold' : 'border-line text-dim hover:border-line-strong hover:text-fg',
+                    )}
+                  >
+                    <ProviderMark name={prov} />
+                    <span className="min-w-0 truncate">{short(prov)}</span>
+                    {on && <Check className="absolute top-1.5 right-1.5 size-3.5 text-acid-ink" strokeWidth={3} />}
+                  </button>
+                )
+              })}
+            </div>
+            {byPhone && !manual && networkOf(customer) === pick && <p className="mt-1.5 text-xs text-dim">Picked from the number. Tap another if they've ported.</p>}
           </div>
-          {name && (
-            <p className="flex items-center gap-2 text-sm text-mint">
-              <BadgeCheck className="size-4" /> {name}
-            </p>
+
+          {/* Meter and smartcard: the number after the company, checked against the provider. */}
+          {!byPhone && (
+            <div>
+              <label htmlFor="bill-customer" className="micro mb-1.5 block">{customerLabel}</label>
+              <div className="flex items-center rounded-2xl border border-line-strong bg-ink pr-1.5 focus-within:border-acid-ink">
+                <input id="bill-customer" inputMode="numeric" value={customer} onChange={(e) => typeCustomer(e.target.value)} className="h-12 w-full min-w-0 bg-transparent px-3.5 font-mono text-base tracking-wide focus:outline-none" />
+                {needsName && !name && (
+                  <Button
+                    disabled={customer.length < 6}
+                    onClick={() =>
+                      bills.verify(productId || product!.id, customer).then(
+                        (r) => setName(r.name),
+                        (e: Error) => toast.error('Not found', e.message),
+                      )
+                    }
+                  >
+                    Check
+                  </Button>
+                )}
+              </div>
+              {name && (
+                <p className="mt-2 flex items-center gap-2 text-sm text-mint">
+                  <BadgeCheck className="size-4" /> {name}
+                </p>
+              )}
+            </div>
           )}
-          {!product?.amountNgn && <Field label="Amount" inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ''))} suffix="NGN" />}
-          {usdc && (
-            <p className="text-sm text-dim">
-              You pay <span className="font-mono text-fg">{usdc} USDC</span> at ₦{rate.toLocaleString()} per dollar. No other fees.
-            </p>
+
+          {/* 3. Plan (fixed prices) or amount. */}
+          {fixed ? (
+            <div>
+              <p className="micro mb-1.5">Plan</p>
+              <div className="grid max-h-64 grid-cols-2 gap-2 overflow-y-auto pr-0.5 sm:grid-cols-3">
+                {plans.map((p) => {
+                  const on = p.id === productId
+                  return (
+                    <button key={p.id} onClick={() => setProductId(p.id)} aria-pressed={on} className={cx('rounded-2xl border p-3 text-left transition-colors', on ? 'border-acid-ink bg-acid/10' : 'border-line hover:border-line-strong')}>
+                      <span className="block font-display text-lg font-semibold">{naira(p.amountNgn!)}</span>
+                      <span className="line-clamp-2 text-xs text-dim">{p.name.replace(new RegExp(`^${p.provider}\\s*`), '')}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          ) : (
+            <div>
+              <label htmlFor="bill-amount" className="micro mb-1.5 block">Amount</label>
+              <div className="flex items-baseline gap-1 rounded-2xl border border-line-strong bg-ink px-4 focus-within:border-acid-ink">
+                <span className="font-display text-3xl font-semibold text-dim">₦</span>
+                <input id="bill-amount" inputMode="numeric" placeholder="0" value={amount ? Number(amount).toLocaleString() : ''} onChange={(e) => setAmount(e.target.value.replace(/\D/g, '').slice(0, 7))} className="h-16 w-full min-w-0 bg-transparent font-display text-3xl font-semibold focus:outline-none" />
+              </div>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {(QUICK[cat] ?? []).map((q) => (
+                  <button key={q} onClick={() => setAmount(String(q))} className={cx('h-8 rounded-full border px-3 text-xs font-medium transition-colors', Number(amount) === q ? 'border-acid-ink bg-acid/15 text-fg' : 'border-line text-dim hover:text-fg')}>
+                    {naira(q)}
+                  </button>
+                ))}
+              </div>
+            </div>
           )}
-          <Button variant="primary" className="w-full" disabled={busy || !product || customer.length < 6 || !(ngn >= (provider === 'linq' ? 100 : 50)) || (!!needsName && !name)} onClick={buy}>
-            {busy && <Loader2 className="size-4 animate-spin" />} Pay {product?.provider ?? ''}
-          </Button>
+
+          {/* Summary and pay. */}
+          <div className="rounded-2xl bg-raise p-4">
+            <div className="flex items-center justify-between gap-3 text-sm">
+              <span className="text-dim">You pay</span>
+              <span className="font-display text-xl font-semibold">{usdc ? `${usdc} USDC` : '—'}</span>
+            </div>
+            <p className="mt-0.5 text-right text-xs text-dim">{rate ? `₦${rate.toLocaleString()} per dollar · no other fees` : ''}</p>
+            <Button variant="primary" className="mt-3 h-12 w-full text-base" disabled={busy || !ready} onClick={buy}>
+              {busy && <Loader2 className="size-4 animate-spin" />}
+              {ready ? `Buy ${naira(ngn)} ${cat === 'airtime' ? `${pick} airtime` : cat === 'data' ? `${pick} data` : short(pick)}` : !customer ? `Enter the ${customerLabel.toLowerCase()}` : ngn < min ? `Minimum ${naira(min)}` : needsName && !name ? 'Check the number first' : 'Continue'}
+            </Button>
+          </div>
           {provider === 'mock' && <p className="text-xs text-warn">Test mode: nothing is really bought. Numbers ending 999 fail, so you can see the refund.</p>}
           </>
           )}
@@ -199,6 +357,11 @@ function Inner() {
                   </p>
                 )}
                 {o.status === 'refunded' && <p className="mt-1 text-xs text-dim">Refunded in full. {o.error}</p>}
+                {o.category === cat && (o.status === 'delivered' || o.status === 'refunded') && (
+                  <button onClick={() => again(o)} className="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-dim hover:text-fg">
+                    <RotateCcw className="size-3" /> Buy again
+                  </button>
+                )}
               </motion.li>
             ))}
           </ul>

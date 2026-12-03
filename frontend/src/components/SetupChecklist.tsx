@@ -9,16 +9,21 @@ import { useStore } from '../lib/store'
 
 const HIDDEN = 'klyro.setup.hidden'
 
-/** What is left to set up, why each step matters, and how far along you are. Gone once every step is done. */
-export function SetupChecklist() {
+export interface SetupStep {
+  done: boolean
+  title: string
+  why: string
+  to: string
+}
+
+/** The setup steps and which are done (null until the wallet's state has loaded). */
+export function useSetupSteps(): SetupStep[] | null {
   const account = useStore((s) => s.account)
   const { state } = useStellarState()
   const kyc = usePrivate((a) => stellar.kyc(a))
-  const [hidden, setHidden] = useState(() => localStorage.getItem(HIDDEN) === '1')
-  if (!state || hidden) return null
-
+  if (!state) return null
   const signers = [account?.passkey, ...(account?.signers ?? [])]
-  const steps = [
+  const steps: SetupStep[] = [
     {
       done: (kyc.data?.tier ?? 0) >= 1,
       title: 'Verify your NIN',
@@ -44,6 +49,14 @@ export function SetupChecklist() {
       to: '/app/receive',
     },
   ]
+  return steps
+}
+
+/** What is left to set up, why each step matters, and how far along you are. Gone once every step is done. */
+export function SetupChecklist() {
+  const steps = useSetupSteps()
+  const [hidden, setHidden] = useState(() => localStorage.getItem(HIDDEN) === '1')
+  if (!steps || hidden) return null
   const count = steps.filter((s) => s.done).length
   if (count === steps.length) return null
   const next = steps.find((s) => !s.done)!
@@ -65,7 +78,7 @@ export function SetupChecklist() {
             <span className="font-semibold">
               {count} of {steps.length} done.
             </span>{' '}
-            <span className="text-dim">Next: {next.title.toLowerCase()}.</span>
+            <span className="text-dim">Next: {next.title.charAt(0).toLowerCase() + next.title.slice(1)}.</span>
           </p>
         </div>
         <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-raise" role="progressbar" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={count} aria-label="Setup progress">

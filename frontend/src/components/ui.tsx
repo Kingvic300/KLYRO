@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
+import { useEffect, useId, useState, useSyncExternalStore, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
 import { animate, motion, useMotionValue, useTransform, type Variants } from 'motion/react'
 import { Check, Copy } from 'lucide-react'
 import { EyeGlyph } from './EyeGlyph'
@@ -215,18 +215,49 @@ export function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boo
   )
 }
 
+const isDark = () => document.documentElement.dataset.theme === 'dark'
+/** Every toggle on the page follows the <html data-theme> attribute, so they never disagree. */
+function watchTheme(cb: () => void) {
+  const o = new MutationObserver(cb)
+  o.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+  return () => o.disconnect()
+}
+
+function applyTheme(next: boolean) {
+  const root = document.documentElement
+  if (next) root.dataset.theme = 'dark'
+  else delete root.dataset.theme
+  localStorage.setItem('klyro.theme', next ? 'dark' : 'light')
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', next ? '#0e0e12' : '#f6f7f9')
+}
+
+/**
+ * Switches light and dark. The new theme grows as a circle from where you clicked (or the
+ * middle of the screen) and washes over the whole page. Browsers without view transitions,
+ * and people who ask for reduced motion, get a short colour fade instead.
+ */
 export function useTheme() {
-  const [dark, setDark] = useState(() => document.documentElement.dataset.theme === 'dark')
-  function toggle() {
-    const next = !dark
+  const dark = useSyncExternalStore(watchTheme, isDark)
+  function toggle(from?: { clientX: number; clientY: number }) {
+    const next = !isDark()
     const root = document.documentElement
-    root.classList.add('theme-swap')
-    if (next) root.dataset.theme = 'dark'
-    else delete root.dataset.theme
-    localStorage.setItem('klyro.theme', next ? 'dark' : 'light')
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', next ? '#0e0e12' : '#f6f7f9')
-    setDark(next)
-    setTimeout(() => root.classList.remove('theme-swap'), 400)
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+    const vt = (document as Document & { startViewTransition?: (f: () => void) => { ready: Promise<void> } }).startViewTransition
+    if (!vt || still) {
+      root.classList.add('theme-swap')
+      applyTheme(next)
+      setTimeout(() => root.classList.remove('theme-swap'), 400)
+      return
+    }
+    const x = from?.clientX || innerWidth / 2
+    const y = from?.clientY || innerHeight / 2
+    const r = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y))
+    vt.call(document, () => applyTheme(next)).ready.then(() => {
+      root.animate(
+        { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${r}px at ${x}px ${y}px)`] },
+        { duration: 650, easing: 'cubic-bezier(0.65, 0, 0.35, 1)', pseudoElement: '::view-transition-new(root)' },
+      )
+    }, () => {})
   }
   return { dark, toggle }
 }
@@ -237,7 +268,7 @@ export function ThemeToggle({ className }: { className?: string }) {
   return (
     <button
       type="button"
-      onClick={toggle}
+      onClick={(e) => toggle(e)}
       className={cx('grid size-9 shrink-0 place-items-center rounded-full border border-line bg-raise transition-[transform,border-color] hover:scale-105 hover:border-line-strong active:scale-95', className)}
       aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
       title={dark ? 'Light mode' : 'Dark mode'}

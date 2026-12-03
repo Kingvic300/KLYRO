@@ -409,7 +409,7 @@ export default function Settings() {
                     { on: !dark, label: 'Light' },
                     { on: dark, label: 'Dark' },
                   ].map((t) => (
-                    <button key={t.label} onClick={() => !t.on && toggle()} className={cx('relative h-8 rounded-full px-4 text-xs font-medium', t.on ? 'text-on-acid' : 'text-dim hover:text-fg')}>
+                    <button key={t.label} onClick={(e) => !t.on && toggle(e)} className={cx('relative h-8 rounded-full px-4 text-xs font-medium', t.on ? 'text-on-acid' : 'text-dim hover:text-fg')}>
                       {t.on && <motion.span layoutId="theme-pill" className="absolute inset-0 rounded-full bg-acid" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
                       <span className="relative">{t.label}</span>
                     </button>

@@ -161,6 +161,15 @@
   input[type='number']::-webkit-inner-spin-button {
     -webkit-appearance: none;
   }
+  /* Light/dark switch: the new theme is revealed by a growing circle (see useTheme). */
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none;
+    mix-blend-mode: normal;
+  }
+  ::view-transition-new(root) {
+    z-index: 2;
+  }
   html.theme-swap,
   html.theme-swap * {
     transition:

@@ -27,7 +27,7 @@ export function CommandPalette({ open, onClose, pages }: { open: boolean; onClos
   const actions: Command[] = useMemo(
     () => [
       ...pages,
-      { id: 'a-theme', label: 'Switch light or dark', group: 'Actions', icon: Search, run: toggle, keywords: 'theme dark light appearance' },
+      { id: 'a-theme', label: 'Switch light or dark', group: 'Actions', icon: Search, run: () => toggle(), keywords: 'theme dark light appearance' },
       { id: 'a-hide', label: 'Hide or show balances', group: 'Actions', icon: Search, run: () => setState((s) => ({ ...s, hideBalance: !s.hideBalance })), keywords: 'privacy eye balance' },
       { id: 'a-lock', label: 'Lock wallet', group: 'Actions', icon: Search, run: lock, keywords: 'lock sign out' },
     ],

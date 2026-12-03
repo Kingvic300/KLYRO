@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react'
+import { useEffect, useState } from 'react'
 import { NavLink, useLocation, useNavigate, useOutlet } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import {
@@ -17,8 +17,6 @@ import {
   LayoutGrid,
   Lock,
   MoreHorizontal,
-  PanelLeftClose,
-  PanelLeftOpen,
   Search,
   Settings,
   ShieldCheck,
@@ -36,12 +34,11 @@ import { ScanButton } from '../../components/ScanSheet'
 import { CommandPalette, type Command } from '../../components/CommandPalette'
 import { BalanceEye, Money } from '../../components/Privacy'
 import { fmtNgn, useWorth } from '../../lib/worth'
-import { Logo, Mark } from '../../components/Logo'
-import { AnimatedNumber, CopyText, ThemeToggle, cx, ease, stagger } from '../../components/ui'
+import { Mark } from '../../components/Logo'
+import { AnimatedNumber, CopyText, cx, ease, stagger } from '../../components/ui'
 import { short } from '../../lib/bytes'
 import { useStellarState } from '../../components/StellarGate'
 import { cachedDeposit } from '../../lib/stellar'
-import { SoonTag } from '../../components/ComingSoon'
 import { fmtUsd } from '../../lib/solana'
 import { getState, lock, sessionExpired, useStore } from '../../lib/store'
 import { toast } from '../../components/Toast'
@@ -49,6 +46,7 @@ import LockScreen from './LockScreen'
 import { useIncomingAlerts } from '../../lib/incomingAlerts'
 import { PENDING_CLAIM } from '../Claim'
 import Onboard from './Onboard'
+import { Rail } from './Rail'
 
 type Item = { to: string; label: string; icon: LucideIcon; end?: boolean; match?: string[]; soon?: boolean }
 /** The four things people do most. Everything else sits under More. */
@@ -372,75 +370,11 @@ export default function AppShell() {
     localStorage.setItem('klyro.rail', collapsed ? 'full' : 'mini')
     setCollapsed(!collapsed)
   }
-  const railLink = (n: Item) => {
-    const active = isActive(n)
-    return (
-      <NavLink
-        key={n.to}
-        to={n.to}
-        end={n.end}
-        title={collapsed ? n.label : undefined}
-        className={cx(
-          'group relative mb-0.5 flex h-[var(--row)] items-center gap-3 rounded-2xl text-[15px] transition-colors',
-          collapsed ? 'justify-center' : 'px-1.5',
-          active ? 'font-semibold text-fg' : 'font-medium text-dim hover:text-fg',
-        )}
-      >
-        {active && <motion.span layoutId="rail-active" className="absolute inset-0 rounded-2xl bg-raise" transition={{ type: 'spring', stiffness: 460, damping: 36 }} />}
-        <span
-          className={cx(
-            'relative grid size-[min(36px,max(26px,calc(var(--row)-10px)))] shrink-0 place-items-center rounded-xl transition-all duration-300',
-            active ? 'bg-acid text-on-acid shadow-[0_8px_18px_-8px] shadow-acid-ink/60' : 'group-hover:-translate-y-0.5 group-hover:bg-raise',
-          )}
-        >
-          <n.icon className="size-[19px]" strokeWidth={active ? 2.1 : 1.7} />
-        </span>
-        {!collapsed && <span className="relative truncate">{n.label}</span>}
-        {!collapsed && n.soon && !active && <SoonTag />}
-        {!collapsed && active && <motion.span layoutId="rail-dot" className="relative mr-2 ml-auto size-1.5 rounded-full bg-acid-ink" />}
-      </NavLink>
-    )
-  }
 
   return (
     <div className="min-h-dvh lg:flex">
       {/* Desktop rail */}
-      <motion.aside animate={{ width: collapsed ? 100 : 300 }} transition={{ type: 'spring', stiffness: 320, damping: 34 }} className="sticky top-0 hidden h-dvh shrink-0 p-3 lg:block">
-        <div className="card flex h-full flex-col overflow-hidden rounded-[24px]">
-          <div className={cx('flex h-16 shrink-0 items-center px-4', collapsed ? 'justify-center' : 'justify-between')}>
-            {collapsed ? <Mark /> : <Logo to="/app" />}
-            {!collapsed && (
-              <button onClick={toggle} className="grid size-8 place-items-center rounded-lg text-faint hover:bg-raise hover:text-fg" aria-label="Collapse sidebar">
-                <PanelLeftClose className="size-4" />
-              </button>
-            )}
-          </div>
-
-          {/* Rows shrink with the window so every item fits without scrolling. */}
-          <nav className="mt-1 flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-3 [scrollbar-width:none]" style={{ '--row': `clamp(30px, calc((100dvh - 300px) / ${all.length}), 48px)` } as CSSProperties}>
-            {primary.map((n) => railLink(n))}
-            {groups.map((g) => (
-              <div key={g.name} className="mt-3">
-                {!collapsed && <p className="px-2 pt-1 pb-1 text-[11px] font-medium text-faint">{g.name}</p>}
-                {g.items.map((n) => railLink(n))}
-              </div>
-            ))}
-          </nav>
-
-          <div className={cx('flex shrink-0 items-center gap-1.5 border-t border-line p-3', collapsed ? 'flex-col' : 'justify-between')}>
-            {collapsed && (
-              <button onClick={toggle} className="grid size-9 place-items-center rounded-full text-faint hover:bg-raise hover:text-fg" aria-label="Expand sidebar">
-                <PanelLeftOpen className="size-4" />
-              </button>
-            )}
-            <ThemeToggle />
-            <button onClick={lock} className={cx('flex h-9 items-center justify-center gap-2 rounded-full text-sm text-dim transition-colors hover:bg-raise hover:text-fg', collapsed ? 'w-9' : 'px-3')} aria-label="Lock wallet">
-              <Lock className="size-4" strokeWidth={1.7} />
-              {!collapsed && 'Lock'}
-            </button>
-          </div>
-        </div>
-      </motion.aside>
+      <Rail collapsed={collapsed} onToggle={toggle} pathname={pathname} />
 
       <div className="min-w-0 flex-1 pb-28 lg:pb-0">
         <div className="sticky top-0 z-30 px-3 pt-3 sm:px-5 2xl:px-13">
