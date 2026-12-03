@@ -8,6 +8,8 @@ import {
   PieChart,
   QrCode,
   BookUser,
+  ChevronDown,
+  History,
   ChevronRight,
   Bot,
   LayoutGrid,
@@ -45,37 +47,35 @@ import LockScreen from './LockScreen'
 import Onboard from './Onboard'
 
 type Item = { to: string; label: string; icon: LucideIcon; end?: boolean; match?: string[]; soon?: boolean }
+/** The four things people do most. Everything else sits under More. */
+const primary: Item[] = [
+  { to: '/app', end: true, label: 'Home', icon: HomeIcon, match: ['/app/portfolio', '/app/networks'] },
+  { to: '/app/pay', label: 'Pay', icon: SendIcon, match: ['/app/requests', '/app/recurring', '/app/send'] },
+  { to: '/app/receive', label: 'Receive', icon: ReceiveIcon },
+  { to: '/app/buy', label: 'Naira', icon: Banknote, match: ['/app/cash-out', '/app/bills', '/app/stellar-bills'] },
+]
 const groups: { name: string; items: Item[] }[] = [
-  {
-    name: 'Wallet',
-    items: [
-      { to: '/app', end: true, label: 'Home', icon: HomeIcon, match: ['/app/portfolio', '/app/networks'] },
-      { to: '/app/pay', label: 'Pay', icon: QrCode, match: ['/app/requests', '/app/recurring', '/app/stellar-bills'] },
-      { to: '/app/send', label: 'Send', icon: SendIcon },
-      { to: '/app/receive', label: 'Receive', icon: ReceiveIcon },
-      { to: '/app/swap', label: 'Swap', icon: ArrowLeftRight },
-    ],
-  },
   {
     name: 'Apps',
     items: [
-      { to: '/app/buy', label: 'Naira', icon: Banknote, match: ['/app/cash-out', '/app/bills'] },
+      { to: '/app/swap', label: 'Swap', icon: ArrowLeftRight },
       { to: '/app/earn', label: 'Earn', icon: TrendingUp },
       { to: '/app/dapps', label: 'dApps', icon: LayoutGrid },
       { to: '/app/assistant', label: 'Assistant', icon: Bot },
-      { to: '/app/connect', label: 'Connect', icon: Code2, match: ['/app/dev'] },
     ],
   },
   {
     name: 'Account',
     items: [
-      { to: '/app/security', label: 'Security', icon: ShieldCheck, match: ['/app/verify'] },
       { to: '/app/contacts', label: 'Contacts', icon: BookUser },
+      { to: '/app/security', label: 'Security', icon: ShieldCheck, match: ['/app/verify'] },
       { to: '/app/settings', label: 'Settings', icon: Settings },
+      { to: '/app/connect', label: 'Developers', icon: Code2, match: ['/app/dev'] },
     ],
   },
 ]
-const all = groups.flatMap((g) => g.items)
+const secondary = groups.flatMap((g) => g.items)
+const all = [...primary, ...secondary]
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 const commands: Command[] = [
   ...all.map((n) => ({ id: n.to, label: n.label, group: 'Pages', icon: n.icon, to: n.to })),
@@ -84,6 +84,7 @@ const commands: Command[] = [
   { id: '/app/verify', label: 'Account tiers (NIN, BVN)', group: 'Pages', icon: ShieldCheck, to: '/app/verify', keywords: 'kyc nin bvn limits verify' },
   { id: '/app/requests', label: 'Request money', group: 'Pages', icon: QrCode, to: '/app/requests', keywords: 'payment link invoice' },
   { id: '/app/recurring', label: 'Recurring payments', group: 'Pages', icon: QrCode, to: '/app/recurring', keywords: 'subscription schedule' },
+  { id: 'history', label: 'Transaction history', group: 'Pages', icon: History, to: '/app?history=all', keywords: 'activity transactions payments money in out received sent pay again' },
   { id: '/app/portfolio', label: 'Portfolio', group: 'Pages', icon: PieChart, to: '/app/portfolio', keywords: 'balances holdings' },
   { id: '/app/networks', label: 'Networks', group: 'Pages', icon: PieChart, to: '/app/networks', keywords: 'chains ethereum solana sui starknet base health' },
 ]
@@ -94,7 +95,6 @@ const sections: { label: string; to: string }[][] = [
     { label: 'Pay', to: '/app/pay' },
     { label: 'Request', to: '/app/requests' },
     { label: 'Recurring', to: '/app/recurring' },
-    { label: 'Airtime and bills', to: '/app/stellar-bills' },
   ],
   [
     { label: 'Portfolio', to: '/app' },
@@ -115,37 +115,6 @@ const sections: { label: string; to: string }[][] = [
   ],
 
 ]
-
-/** One short, dismissable tip about the most useful next security step. */
-function Nudge() {
-  const account = useStore((s) => s.account)!
-  const guardians = useStore((s) => s.guardians)
-  const [hidden, setHidden] = useState(() => sessionStorage.getItem('klyro.nudge') === '1')
-  const tip =
-    account.passkey.kind === 'browser'
-      ? { title: 'Add a hardware passkey', body: 'Lifts the 100 USDC browser-key cap.', to: '/app/settings' }
-      : guardians.length < 2
-        ? { title: 'Add two guardians', body: 'So you can recover without a backup file.', to: '/app/recovery' }
-        : null
-  if (!tip || hidden) return null
-  return (
-    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="relative mb-3 overflow-hidden rounded-[20px] bg-acid/20 p-4">
-      <button
-        onClick={() => (sessionStorage.setItem('klyro.nudge', '1'), setHidden(true))}
-        className="absolute top-2.5 right-2.5 grid size-6 place-items-center rounded-full text-dim hover:bg-acid/30 hover:text-fg"
-        aria-label="Dismiss tip"
-      >
-        <X className="size-3.5" />
-      </button>
-      <ShieldCheck className="size-5 text-acid-ink" strokeWidth={1.8} />
-      <p className="mt-2 pr-4 text-sm font-semibold">{tip.title}</p>
-      <p className="mt-0.5 text-xs leading-relaxed text-dim">{tip.body}</p>
-      <NavLink to={tip.to} className="mt-3 inline-flex h-8 items-center rounded-full bg-fg px-3.5 text-xs font-medium text-ink">
-        Set it up
-      </NavLink>
-    </motion.div>
-  )
-}
 
 function PageTitle({ item, pathname }: { item?: Item; pathname: string }) {
   if (!item) return <span className="hidden lg:block" />
@@ -193,7 +162,6 @@ function SectionTabs({ pathname }: { pathname: string }) {
   )
 }
 
-const tabs = ['/app', '/app/pay', '/app/swap', '/app/security']
 
 /** Locks when the sign-in reaches its time limit, even if the page is in use. */
 function useSessionExpiry(active: boolean) {
@@ -314,7 +282,7 @@ function AccountMenu() {
                   { to: '/app/pay', icon: SendIcon, label: 'Pay' },
                   { to: '/app/requests', icon: ReceiveIcon, label: 'Request' },
                   { to: '/app/swap', icon: ArrowLeftRight, label: 'Swap' },
-                  { to: '/app/stellar-bills', icon: ShoppingCart, label: 'Bills' },
+                  { to: '/app/bills', icon: ShoppingCart, label: 'Bills' },
                 ].map((q, i) => (
                   <motion.button
                     key={q.to}
@@ -362,6 +330,7 @@ export default function AppShell() {
   const nav = useNavigate()
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('klyro.rail') === 'mini')
   const [more, setMore] = useState(false)
+  const [moreOpen, setMoreOpen] = useState(() => localStorage.getItem('klyro.more') === '1')
   const [palette, setPalette] = useState(false)
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
@@ -385,6 +354,41 @@ export default function AppShell() {
     localStorage.setItem('klyro.rail', collapsed ? 'full' : 'mini')
     setCollapsed(!collapsed)
   }
+  // More stays open while you are on one of its pages.
+  const railOpen = moreOpen || secondary.some(isActive)
+  const toggleRail = () => {
+    localStorage.setItem('klyro.more', railOpen ? '0' : '1')
+    setMoreOpen(!railOpen)
+  }
+  const railLink = (n: Item) => {
+    const active = isActive(n)
+    return (
+      <NavLink
+        key={n.to}
+        to={n.to}
+        end={n.end}
+        title={collapsed ? n.label : undefined}
+        className={cx(
+          'group relative mb-0.5 flex h-[var(--row)] items-center gap-3 rounded-2xl text-[15px] transition-colors',
+          collapsed ? 'justify-center' : 'px-1.5',
+          active ? 'font-semibold text-fg' : 'font-medium text-dim hover:text-fg',
+        )}
+      >
+        {active && <motion.span layoutId="rail-active" className="absolute inset-0 rounded-2xl bg-raise" transition={{ type: 'spring', stiffness: 460, damping: 36 }} />}
+        <span
+          className={cx(
+            'relative grid size-[min(36px,max(26px,calc(var(--row)-10px)))] shrink-0 place-items-center rounded-xl transition-all duration-300',
+            active ? 'bg-acid text-on-acid shadow-[0_8px_18px_-8px] shadow-acid-ink/60' : 'group-hover:-translate-y-0.5 group-hover:bg-raise',
+          )}
+        >
+          <n.icon className="size-[19px]" strokeWidth={active ? 2.1 : 1.7} />
+        </span>
+        {!collapsed && <span className="relative truncate">{n.label}</span>}
+        {!collapsed && n.soon && !active && <SoonTag />}
+        {!collapsed && active && <motion.span layoutId="rail-dot" className="relative mr-2 ml-auto size-1.5 rounded-full bg-acid-ink" />}
+      </NavLink>
+    )
+  }
 
   return (
     <div className="min-h-dvh lg:flex">
@@ -401,57 +405,36 @@ export default function AppShell() {
           </div>
 
           {/* Rows shrink with the window so every item fits without scrolling. */}
-          <nav className="mt-1 flex min-h-0 flex-1 flex-col overflow-hidden px-3 pb-3" style={{ '--row': `clamp(26px, calc((100dvh - 270px) / ${all.length}), 48px)` } as CSSProperties}>
-            {groups.map((g) => {
-              const tray = g.name === 'Account'
-              return (
-                <div key={g.name} className={cx(g.name === 'Apps' && 'mt-[min(20px,1.5dvh)]', tray && 'mt-auto pt-[min(20px,1.5dvh)]')}>
-                  {tray && !collapsed && (
-                    <div className="hidden [@media(min-height:1100px)]:block">
-                      <Nudge />
+          <nav className="mt-1 flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-3 [scrollbar-width:none]" style={{ '--row': `clamp(30px, calc((100dvh - 270px) / ${railOpen ? all.length + 1 : primary.length + 1}), 48px)` } as CSSProperties}>
+            {primary.map((n) => railLink(n))}
+            <button
+              onClick={toggleRail}
+              aria-expanded={railOpen}
+              title={collapsed ? 'More' : undefined}
+              className={cx('group mt-1 flex h-[var(--row)] items-center gap-3 rounded-2xl text-[15px] font-medium text-dim transition-colors hover:text-fg', collapsed ? 'justify-center' : 'px-1.5')}
+            >
+              <span className="relative grid size-[min(36px,max(26px,calc(var(--row)-10px)))] shrink-0 place-items-center rounded-xl transition-all group-hover:bg-raise">
+                <MoreHorizontal className="size-[19px]" strokeWidth={1.7} />
+              </span>
+              {!collapsed && (
+                <>
+                  <span>More</span>
+                  <ChevronDown className={cx('mr-2 ml-auto size-4 transition-transform', railOpen && 'rotate-180')} />
+                </>
+              )}
+            </button>
+            <AnimatePresence initial={false}>
+              {railOpen && (
+                <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.22, ease }} className="overflow-hidden">
+                  {groups.map((g) => (
+                    <div key={g.name} className="mt-2">
+                      {!collapsed && <p className="px-2 pt-1 pb-1 text-[11px] font-medium text-faint">{g.name}</p>}
+                      {g.items.map((n) => railLink(n))}
                     </div>
-                  )}
-                  <div className={cx(tray && 'rounded-[20px] bg-raise/70 p-1.5')}>
-                    {g.items.map((n) => {
-                      const active = isActive(n)
-                      return (
-                        <NavLink
-                          key={n.to}
-                          to={n.to}
-                          end={n.end}
-                          title={collapsed ? n.label : undefined}
-                          className={cx(
-                            'group relative flex h-[var(--row)] items-center gap-3 rounded-2xl text-[15px] transition-colors',
-                            !tray && 'mb-0.5',
-                            collapsed ? 'justify-center' : 'px-1.5',
-                            active ? 'font-semibold text-fg' : 'font-medium text-dim hover:text-fg',
-                          )}
-                        >
-                          {active && (
-                            <motion.span
-                              layoutId="rail-active"
-                              className={cx('absolute inset-0 rounded-2xl', tray ? 'bg-panel shadow-[var(--k-shadow)]' : 'bg-raise')}
-                              transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                            />
-                          )}
-                          <span
-                            className={cx(
-                              'relative grid size-[min(36px,max(26px,calc(var(--row)-10px)))] shrink-0 place-items-center rounded-xl transition-all duration-300',
-                              active ? 'bg-acid text-on-acid shadow-[0_8px_18px_-8px] shadow-acid-ink/60' : 'group-hover:-translate-y-0.5 group-hover:bg-raise',
-                            )}
-                          >
-                            <n.icon className="size-[19px]" strokeWidth={active ? 2.1 : 1.7} />
-                          </span>
-                          {!collapsed && <span className="relative truncate">{n.label}</span>}
-                          {!collapsed && n.soon && !active && <SoonTag />}
-                          {!collapsed && active && <motion.span layoutId="rail-dot" className="relative mr-2 ml-auto size-1.5 rounded-full bg-acid-ink" />}
-                        </NavLink>
-                      )
-                    })}
-                  </div>
-                </div>
-              )
-            })}
+                  ))}
+                </motion.div>
+              )}
+            </AnimatePresence>
           </nav>
 
           <div className={cx('flex shrink-0 items-center gap-1.5 border-t border-line p-3', collapsed ? 'flex-col' : 'justify-between')}>
@@ -509,8 +492,7 @@ export default function AppShell() {
 
       {/* Mobile tab bar */}
       <nav className="fixed inset-x-3 bottom-3 z-30 grid grid-cols-5 rounded-2xl border border-line bg-panel/90 p-1.5 shadow-[var(--k-shadow)] backdrop-blur-xl lg:hidden" style={{ marginBottom: 'env(safe-area-inset-bottom)' }}>
-        {tabs.map((t) => {
-          const n = all.find((x) => x.to === t)!
+        {primary.map((n) => {
           const active = isActive(n)
           return (
             <NavLink key={n.to} to={n.to} end={n.end} className={cx('relative flex h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-medium', active ? 'text-on-acid' : 'text-dim')}>
@@ -520,7 +502,7 @@ export default function AppShell() {
             </NavLink>
           )
         })}
-        <button onClick={() => setMore(true)} className={cx('relative flex h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-medium', !tabs.some((t) => pathname === t) ? 'bg-fg text-ink' : 'text-dim')}>
+        <button onClick={() => setMore(true)} className={cx('relative flex h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-medium', secondary.some(isActive) ? 'bg-fg text-ink' : 'text-dim')}>
           <MoreHorizontal className="size-5" strokeWidth={1.7} />
           More
         </button>

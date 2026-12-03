@@ -1,31 +1,34 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Navigate, useLocation, useSearchParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { AlertTriangle, ArrowLeft, BadgeCheck, CheckCircle2, Plus, ReceiptText, Search, Store, Trash2, Users, Wallet } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, ArrowUpDown, BadgeCheck, CheckCircle2, Clock, Plus, ReceiptText, Search, Store, Trash2, Users, Wallet } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { QrScanner } from '../../components/QrScanner'
 import { reviewStellar } from '../../components/StellarReview'
 import { StellarGate, useStellarState } from '../../components/StellarGate'
 import { Button, Field, PageHead, Panel, cx, rise, SkeletonLines } from '../../components/ui'
-import { useStore, setState, uid } from '../../lib/store'
+import { useStore, setState } from '../../lib/store'
+import { findContact, rememberPayee, useRecentPayees } from '../../lib/payees'
+import { fmtNgn, useWorth } from '../../lib/worth'
 import { isStellarAddress, merchants, parsePayment, short, stellar, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent } from '../../lib/stellar'
 
-/** Send: the same flow as Pay, under its own name (paste or scan an address, amount, review). */
+/** Send was the same flow as Pay under another name: old links land on Pay with their details. */
 export function Send() {
-  return (
-    <>
-      <PageHead title="Send">Send XLM or USDC from your Klyro wallet. Paste or scan an address, enter the amount, confirm. Klyro pays the network fee.</PageHead>
-      <StellarGate>
-        <PayFlow />
-      </StellarGate>
-    </>
-  )
+  const { search } = useLocation()
+  return <Navigate to={`/app/pay${search}`} replace />
+}
+
+/** Details a link or the command palette can fill in: /app/pay?to=…&amount=…&asset=… or &ngn=… */
+interface Prefill {
+  amount?: string
+  asset?: Asset
+  ngn?: string
 }
 
 export default function Pay() {
   return (
     <>
-      <PageHead title="Pay">Scan, enter the amount, confirm with your passkey. No network IDs, no gas: Klyro pays the fee.</PageHead>
+      <PageHead title="Pay">Pick someone, scan a code or paste an address or link. Enter the amount in naira or USDC and confirm with your passkey. Klyro pays the fee.</PageHead>
       <StellarGate>
         <PayFlow />
       </StellarGate>
@@ -37,6 +40,10 @@ function PayFlow() {
   const [params] = useSearchParams()
   const [mode, setMode] = useState<'one' | 'many' | 'shops'>('one')
   const [shopTo, setShopTo] = useState('')
+  const asset = params.get('asset')?.toUpperCase()
+  const prefill: Prefill = shopTo
+    ? {}
+    : { amount: params.get('amount') ?? undefined, asset: asset === 'XLM' || asset === 'USDC' ? asset : undefined, ngn: params.get('ngn') ?? undefined }
   return (
     <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(18rem,1fr)]">
     <div className="min-w-0 space-y-4">
@@ -48,7 +55,7 @@ function PayFlow() {
         ))}
       </div>
       {mode === 'one' ? (
-        <Single key={shopTo} initial={shopTo || (params.get('request') ? `/pay/${params.get('request')}` : (params.get('to') ?? ''))} />
+        <Single key={shopTo + params.toString()} initial={shopTo || (params.get('request') ? `/pay/${params.get('request')}` : (params.get('to') ?? ''))} prefill={prefill} />
       ) : mode === 'many' ? (
         <Batch />
       ) : (
@@ -107,26 +114,42 @@ function PaySide({ onPick }: { onPick: (address: string) => void }) {
   )
 }
 
-function Single({ initial }: { initial: string }) {
+/** Rounds a converted amount to what the asset is usually shown in. */
+const roundFor = (asset: Asset, n: number) => (n > 0 ? String(Number(n.toFixed(asset === 'USDC' ? 2 : 4))) : '')
+
+function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill }) {
   const { state, reload } = useStellarState()
   // Saved Stellar contacts first, then recent payees.
   const saved = useStore((s) => s.contacts)
-  const recent = useStore((s) => s.stellarContacts)
-  const contacts = [...saved.filter((c) => c.chain === 'stellar'), ...recent].filter((c, i, all) => all.findIndex((x) => x.address === c.address) === i)
+  const local = useStore((s) => s.stellarContacts)
+  const contacts = [...saved.filter((c) => c.chain === 'stellar'), ...local].filter((c, i, all) => all.findIndex((x) => x.address === c.address) === i)
+  const recent = useRecentPayees(5)
+  const savedOnly = saved.filter((c) => c.chain === 'stellar' && !recent.some((r) => r.address === c.address))
   const [raw, setRaw] = useState(initial)
   const [target, setTarget] = useState<PayTarget | null>(null)
   const [request, setRequest] = useState<PayRequest | null>(null)
   const [problem, setProblem] = useState('')
-  const [asset, setAsset] = useState<Asset>('USDC')
-  const [amount, setAmount] = useState('')
-  const [done, setDone] = useState<Sent | null>(null)
+  const [asset, setAsset] = useState<Asset>(prefill.asset ?? 'USDC')
+  const [amount, setAmount] = useState(prefill.amount ?? '')
+  // The amount can be typed in naira; it is converted to the asset at today's rate.
+  const [inNgn, setInNgn] = useState(!!prefill.ngn)
+  const [ngn, setNgn] = useState(prefill.ngn ?? '')
+  const [done, setDone] = useState<{ sent: Sent; amount: string } | null>(null)
   const [feeUsdc, setFeeUsdc] = useState(false)
+  const worth = useWorth({ USDC: 1, XLM: 1 })
+  const price = worth.rows.find((r) => r.symbol === asset)?.price ?? null
+  const ngnPerUnit = worth.rate !== null && price !== null ? worth.rate * price : null
 
   const read = useCallback(async (text: string) => {
     setProblem('')
     setRequest(null)
     const r = parsePayment(text)
-    if (!r.ok) return setProblem(r.reason)
+    if (!r.ok) {
+      // A saved contact's name works as well as an address.
+      const c = findContact(text)
+      if (c) return setTarget({ to: c.address })
+      return setProblem(/^[a-z][a-z .'-]{0,40}$/i.test(text.trim()) ? `No saved contact called “${text.trim()}”. Paste their address, or add them in Contacts.` : r.reason)
+    }
     if (r.target.requestId) {
       try {
         const q = await stellar.request(r.target.requestId)
@@ -134,6 +157,7 @@ function Single({ initial }: { initial: string }) {
         setRequest(q)
         setAsset(q.asset)
         setAmount(q.amount ?? '')
+        if (q.amount) setInNgn(false)
         setTarget({ to: q.to, asset: q.asset, amount: q.amount ?? undefined, memo: q.memo ?? undefined, requestId: q.id })
       } catch (e) {
         setProblem((e as Error).message)
@@ -141,7 +165,7 @@ function Single({ initial }: { initial: string }) {
       return
     }
     if (r.target.asset) setAsset(r.target.asset)
-    if (r.target.amount) setAmount(r.target.amount)
+    if (r.target.amount) (setAmount(r.target.amount), setInNgn(false))
     setTarget(r.target)
   }, [])
 
@@ -150,7 +174,7 @@ function Single({ initial }: { initial: string }) {
   }, [initial, read])
 
   // Start in the asset the account actually holds.
-  const [picked, setPicked] = useState(false)
+  const [picked, setPicked] = useState(!!prefill.asset)
   if (state && !picked && !target?.asset) {
     setPicked(true)
     if (Number(state.balances.USDC ?? 0) === 0 && Number(state.balances.XLM ?? 0) > 0) setAsset('XLM')
@@ -162,6 +186,28 @@ function Single({ initial }: { initial: string }) {
   }, [target?.to])
   const balance = state?.balances[asset]
   const name = target ? contacts.find((c) => c.address === target.to)?.name : undefined
+  const fixed = !!request?.amount
+  const naira = inNgn && !fixed
+  // What is actually sent, in the asset.
+  const sendAmount = naira ? (ngnPerUnit ? roundFor(asset, Number(ngn) / ngnPerUnit) : '') : amount
+  const other = naira
+    ? ngnPerUnit === null
+      ? 'Loading the naira rate…'
+      : sendAmount
+        ? `≈ ${Number(sendAmount).toLocaleString(undefined, { maximumFractionDigits: 4 })} ${asset}`
+        : `₦${ngnPerUnit.toLocaleString('en-NG', { maximumFractionDigits: 2 })} per ${asset}`
+    : ngnPerUnit !== null && Number(amount) > 0
+      ? `≈ ${fmtNgn(Number(amount) * ngnPerUnit)}`
+      : ''
+  const switchUnit = () => {
+    if (naira) {
+      setAmount(sendAmount)
+      setInNgn(false)
+    } else {
+      if (ngnPerUnit && Number(amount) > 0) setNgn(String(Math.round(Number(amount) * ngnPerUnit)))
+      setInNgn(true)
+    }
+  }
 
   if (done)
     return (
@@ -169,16 +215,16 @@ function Single({ initial }: { initial: string }) {
         <motion.div initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="flex flex-col items-center gap-3 p-8 text-center">
           <CheckCircle2 className="size-12 text-mint" />
           <p className="font-display text-2xl font-semibold">
-            {amount} {asset} sent
+            {done.amount} {asset} sent
           </p>
           <p className="text-sm text-dim">to {name ?? short(target!.to)}</p>
           <div className="mt-2 flex gap-2">
-            <Link to={`/receipt/${done.hash}`}>
+            <Link to={`/receipt/${done.sent.hash}`}>
               <Button>
                 <ReceiptText className="size-4" /> Receipt
               </Button>
             </Link>
-            <Button variant="primary" onClick={() => (setDone(null), setTarget(null), setRaw(''), setAmount(''), reload())}>
+            <Button variant="primary" onClick={() => (setDone(null), setTarget(null), setRaw(''), setAmount(''), setNgn(''), reload())}>
               Pay again
             </Button>
           </div>
@@ -192,9 +238,30 @@ function Single({ initial }: { initial: string }) {
         <motion.div key="scan" variants={rise} initial="hidden" animate="show" exit="hidden">
           <Panel>
             <div className="space-y-4 p-5">
-              <QrScanner onResult={(t) => (setRaw(t), read(t))} />
+              {recent.length > 0 && (
+                <div>
+                  <p className="micro mb-2 flex items-center gap-1.5">
+                    <Clock className="size-3" /> Recent
+                  </p>
+                  <div className="-mx-1 flex gap-1 overflow-x-auto pb-1 [scrollbar-width:none]">
+                    {recent.map((p) => (
+                      <button key={p.address} onClick={() => read(p.address)} className="flex w-[4.5rem] shrink-0 flex-col items-center gap-1.5 rounded-2xl px-1 py-2 hover:bg-raise" title={p.address}>
+                        <span className="grid size-11 place-items-center rounded-full bg-acid font-display font-bold text-on-acid">{p.name[0]?.toUpperCase()}</span>
+                        <span className="w-full truncate text-center text-xs">{p.name}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
               <div className="flex gap-2">
-                <Field className="flex-1" label="Or paste an address or payment link" placeholder="A G… or M… address, or a payment link" value={raw} onChange={(e) => setRaw(e.target.value)} />
+                <Field
+                  className="flex-1"
+                  label="Who are you paying?"
+                  placeholder="A contact's name, a G… or M… address, or a payment link"
+                  value={raw}
+                  onChange={(e) => setRaw(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && raw.trim() && read(raw)}
+                />
                 <Button className="mt-6" disabled={!raw.trim()} onClick={() => read(raw)}>
                   Next
                 </Button>
@@ -204,11 +271,11 @@ function Single({ initial }: { initial: string }) {
                   <AlertTriangle className="mt-0.5 size-4 shrink-0" /> {problem}
                 </p>
               )}
-              {contacts.length > 0 && (
+              {savedOnly.length > 0 && (
                 <div>
                   <p className="micro mb-2">Saved</p>
                   <div className="flex flex-wrap gap-2">
-                    {contacts.map((c) => (
+                    {savedOnly.map((c) => (
                       <button key={c.id} onClick={() => read(c.address)} className="rounded-full border border-line px-3 py-1.5 text-sm hover:border-acid">
                         {c.name}
                       </button>
@@ -216,6 +283,7 @@ function Single({ initial }: { initial: string }) {
                   </div>
                 </div>
               )}
+              <QrScanner onResult={(t) => (setRaw(t), read(t))} />
             </div>
           </Panel>
         </motion.div>
@@ -240,23 +308,33 @@ function Single({ initial }: { initial: string }) {
                 {request?.memo && <p className="text-sm text-dim">“{request.memo}”</p>}
               </div>
               <div className="flex items-end gap-3">
+                {naira && <span className="mb-1 font-display text-5xl font-semibold text-dim">₦</span>}
                 <input
                   autoFocus
                   inputMode="decimal"
-                  value={amount}
-                  readOnly={!!request?.amount}
-                  onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))}
-                  placeholder="0.00"
+                  aria-label={naira ? 'Amount in naira' : `Amount in ${asset}`}
+                  value={naira ? ngn : amount}
+                  readOnly={fixed}
+                  onChange={(e) => (naira ? setNgn : setAmount)(e.target.value.replace(/[^\d.]/g, ''))}
+                  placeholder={naira ? '0' : '0.00'}
                   className="w-full min-w-0 bg-transparent font-display text-5xl font-semibold tracking-tight placeholder:text-faint focus:outline-none"
                 />
-                <button disabled={!!request} onClick={() => setAsset(asset === 'USDC' ? 'XLM' : 'USDC')} className="mb-2 rounded-full border border-line px-3 py-1 font-mono text-sm disabled:opacity-60">
+                <button disabled={!!request} onClick={() => setAsset(asset === 'USDC' ? 'XLM' : 'USDC')} className="mb-2 rounded-full border border-line px-3 py-1 font-mono text-sm disabled:opacity-60" aria-label="Change asset">
                   {asset}
                 </button>
               </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-dim">
+                <span className="tabular-nums">{other}</span>
+                {!fixed && (
+                  <button onClick={switchUnit} className="flex items-center gap-1 rounded-full border border-line px-2.5 py-1 hover:text-fg">
+                    <ArrowUpDown className="size-3" /> Type in {naira ? asset : 'naira'}
+                  </button>
+                )}
+              </div>
               <p className="text-xs text-dim">
                 Balance {balance ?? '…'} {asset}
-                {balance && !request?.amount && (
-                  <button className="ml-2 text-acid-ink" onClick={() => setAmount(balance)}>
+                {balance && !fixed && (
+                  <button className="ml-2 text-acid-ink" onClick={() => (setInNgn(false), setAmount(balance))}>
                     Max
                   </button>
                 )}
@@ -268,17 +346,16 @@ function Single({ initial }: { initial: string }) {
               <Button
                 variant="primary"
                 className="h-12 w-full text-base"
-                disabled={!(Number(amount) > 0)}
+                disabled={!(Number(sendAmount) > 0)}
                 onClick={async () => {
-                  const r = await reviewStellar({ type: 'transfer', asset, to: target.to, amount, memo: target.memo }, { requestId: target.requestId, feeMode: feeUsdc ? 'usdc' : 'auto' })
+                  const r = await reviewStellar({ type: 'transfer', asset, to: target.to, amount: sendAmount, memo: target.memo }, { requestId: target.requestId, feeMode: feeUsdc ? 'usdc' : 'auto' })
                   if (r) {
-                    setDone(r)
-                    if (!contacts.some((c) => c.address === target.to) && !request)
-                      setState((s) => ({ ...s, stellarContacts: [...s.stellarContacts, { id: uid(), name: short(target.to), address: target.to }].slice(-20) }))
+                    setDone({ sent: r, amount: sendAmount })
+                    if (!request) setState(() => rememberPayee(target.to))
                   }
                 }}
               >
-                Review payment
+                Review payment{naira && sendAmount ? ` · ${sendAmount} ${asset}` : ''}
               </Button>
             </div>
           </Panel>

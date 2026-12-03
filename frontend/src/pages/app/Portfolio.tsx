@@ -7,6 +7,8 @@ import { AnimatedNumber, Empty, Field, PageHead, Panel, cx, rise, SkeletonLines 
 import { setState, useStore } from '../../lib/store'
 import { COINGECKO, market, short, stellar } from '../../lib/stellar'
 import { fmtNgn, useNgnRate } from '../../lib/worth'
+import { SetupChecklist } from '../../components/SetupChecklist'
+import { HistoryButton } from './StellarActivity'
 
 const NAMES: Record<string, string> = { stellar: 'Stellar (XLM)', 'usd-coin': 'USD Coin', bitcoin: 'Bitcoin', ethereum: 'Ethereum', solana: 'Solana', starknet: 'Starknet', sui: 'Sui' }
 const ORDER = ['XLM', 'USDC', 'SOL', 'ETH', 'STRK', 'SUI']
@@ -95,11 +97,15 @@ function Inner() {
 
   return (
     <motion.div initial="hidden" animate="show" className="grid gap-5 lg:grid-cols-3">
+      <SetupChecklist />
       <Panel className="lg:col-span-2" label="Net worth" aside={<Wallet className="size-3.5 text-dim" />}>
         <div className="p-5">
-          <p className="font-display text-4xl font-semibold tracking-tight tabular-nums">
-            {rate ? <AnimatedNumber value={total * rate} format={fmtNgn} /> : <AnimatedNumber value={total} format={usd} />}
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="font-display text-4xl font-semibold tracking-tight tabular-nums">
+              {rate ? <AnimatedNumber value={total * rate} format={fmtNgn} /> : <AnimatedNumber value={total} format={usd} />}
+            </p>
+            <HistoryButton />
+          </div>
           <p className="mt-1 text-sm text-dim tabular-nums">
             {rate ? <>{usd(total)} · ₦{rate.toLocaleString('en-NG', { maximumFractionDigits: 2 })} per $1</> : 'Naira rate loading…'}
           </p>

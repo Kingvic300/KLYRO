@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { CornerDownLeft, Search } from 'lucide-react'
+import { CornerDownLeft, Search, Send } from 'lucide-react'
 import { cx, ease, useTheme } from './ui'
 import { lock, setState } from '../lib/store'
+import { parseQuickPay, payLink } from '../lib/payees'
 
 export interface Command {
   id: string
@@ -32,7 +33,20 @@ export function CommandPalette({ open, onClose, pages }: { open: boolean; onClos
     ],
     [pages, toggle],
   )
-  const list = actions.filter((c) => (c.label + ' ' + (c.keywords ?? '') + ' ' + c.group).toLowerCase().includes(q.toLowerCase().trim()))
+  // "send 20 to tolu" or "pay ₦5000 to Mum" becomes one action that opens Pay with everything filled in.
+  const quick = parseQuickPay(q)
+  const quickCmd: Command[] = quick
+    ? [
+        {
+          id: 'quick-pay',
+          group: 'Pay',
+          icon: Send,
+          label: `Pay ${quick.unit === 'NGN' ? `₦${Number(quick.amount).toLocaleString('en-NG')}` : `${quick.amount} ${quick.unit}`} to ${quick.name ?? quick.who}${quick.to ? '' : ' (not a saved contact)'}`,
+          to: payLink({ to: quick.to ?? quick.who, amount: quick.amount, unit: quick.unit }),
+        },
+      ]
+    : []
+  const list = [...quickCmd, ...actions.filter((c) => (c.label + ' ' + (c.keywords ?? '') + ' ' + c.group).toLowerCase().includes(q.toLowerCase().trim()))]
 
   useEffect(() => {
     if (open) {
@@ -78,7 +92,7 @@ export function CommandPalette({ open, onClose, pages }: { open: boolean; onClos
                   if (e.key === 'Enter') go(list[i])
                   if (e.key === 'Escape') onClose()
                 }}
-                placeholder="Go to a page or run an action"
+                placeholder="Go to a page, or type “send 20 to Tolu”"
                 className="h-14 w-full bg-transparent text-[15px] focus:outline-none"
                 aria-label="Search pages and actions"
               />
