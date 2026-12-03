@@ -1,6 +1,7 @@
 /**
  * What a wallet is worth: every asset priced in US dollars, then in naira. Prices and the naira
- * rate are shared across the app and refreshed at most once a minute.
+ * rate are one live snapshot shared by every screen (so the sidebar and Home always agree), and
+ * refreshed once a minute while anything shows them.
  */
 import { useEffect, useState } from 'react'
 import { COINGECKO, market } from './stellar'
@@ -11,12 +12,29 @@ let prices: { at: number; ids: string; p: Promise<Prices> } | null = null
 let ngn: { at: number; p: Promise<{ rate: number; source: 'linq' | 'market' }> } | null = null
 const FRESH = 60_000
 
+/** The latest known values, merged across requests; every hook reads these. */
+let livePrices: Prices = {}
+let knownRate: number | null = null
+const subs = new Set<() => void>()
+const notify = () => subs.forEach((f) => f())
+function useLive() {
+  const [, rerender] = useState(0)
+  useEffect(() => {
+    const f = () => rerender((n) => n + 1)
+    subs.add(f)
+    return () => void subs.delete(f)
+  }, [])
+}
+
 function loadPrices(ids: string[]) {
   const key = [...ids].sort().join(',')
   if (!prices || prices.ids !== key || Date.now() - prices.at > FRESH) {
     const p = market.prices(ids)
     prices = { at: Date.now(), ids: key, p }
-    p.catch(() => (prices = null))
+    p.then(
+      (x) => ((livePrices = { ...livePrices, ...x }), notify()),
+      () => (prices = null),
+    )
   }
   return prices.p
 }
@@ -24,22 +42,33 @@ export function loadNgn() {
   if (!ngn || Date.now() - ngn.at > FRESH) {
     const p = !API_URL ? Promise.reject(new Error('no server')) : fetch(`${API_URL.replace(/\/$/, '')}/v1/market/ngn`, { signal: AbortSignal.timeout(15_000) }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`rate ${r.status}`))))
     ngn = { at: Date.now(), p }
-    p.catch(() => (ngn = null))
+    p.then(
+      (r: { rate: number }) => {
+        if (r.rate !== knownRate) (knownRate = r.rate), notify()
+      },
+      () => (ngn = null),
+    )
   }
   return ngn.p
 }
 
+/** Runs `fn` now and once a minute while the tab is visible. */
+function useEveryMinute(fn: () => void, deps: unknown[]) {
+  useEffect(() => {
+    fn()
+    const t = setInterval(() => !document.hidden && fn(), FRESH)
+    const vis = () => !document.hidden && fn()
+    document.addEventListener('visibilitychange', vis)
+    return () => (clearInterval(t), document.removeEventListener('visibilitychange', vis))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps)
+}
+
 /** Naira per dollar (null until known). */
 export function useNgnRate() {
-  const [rate, setRate] = useState<number | null>(null)
-  useEffect(() => {
-    let live = true
-    loadNgn().then((r) => live && setRate(r.rate), () => {})
-    return () => {
-      live = false
-    }
-  }, [])
-  return rate
+  useLive()
+  useEveryMinute(() => void loadNgn().catch(() => {}), [])
+  return knownRate
 }
 
 export interface Worth {
@@ -56,18 +85,13 @@ export interface Worth {
 export function useWorth(holdings: Record<string, number | string> | null | undefined): Worth {
   const rate = useNgnRate()
   const symbols = Object.keys(holdings ?? {}).filter((s) => COINGECKO[s])
-  const [p, setP] = useState<Prices>({})
-  useEffect(() => {
+  useEveryMinute(() => {
     if (!symbols.length) return
-    let live = true
     let tries = 0
-    const go = () => loadPrices(symbols.map((s) => COINGECKO[s])).then((x) => live && setP(x), () => live && ++tries < 3 && setTimeout(go, 4000 * tries))
+    const go = () => loadPrices(symbols.map((s) => COINGECKO[s])).catch(() => ++tries < 3 && setTimeout(go, 4000 * tries))
     go()
-    return () => {
-      live = false
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbols.join()])
+  const p = livePrices
   if (!holdings) return { rows: [], usd: null, ngn: null, rate, dayUsd: 0 }
   const rows = Object.entries(holdings).map(([symbol, a]) => {
     const amount = Number(a) || 0
