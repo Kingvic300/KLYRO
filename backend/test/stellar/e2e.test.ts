@@ -628,6 +628,44 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     expect((await sessionPay('0.1', Keypair.random())).status).toBe(401) // not the session's key
   })
 
+  it('pays out a claim link once: the first claimer takes the allowance, later claims and cancelled links fail', async () => {
+    // The link's key: any recipient, exactly 0.4 XLM, approved once by the passkey.
+    const link = Keypair.random()
+    expect((await signAndSend({ type: 'create_session', sessionKey: link.publicKey(), asset: 'XLM', limit: '0.4', expiresAt: Math.floor(Date.now() / 1000) + 86_400, recipient: null, label: 'Claim link' })).status).toBe(200)
+    const st = await call('GET', `/v1/stellar/accounts/${address}/sessions/${link.publicKey()}`)
+    expect(st.json).toMatchObject({ limit: '0.4', spent: '0', asset: 'XLM', recipient: null })
+    // The claimer is a stranger: no sign-in, just the key from the link.
+    const claimTo = async (to: string, amount: string) => {
+      const q = await call('POST', '/v1/stellar/prepare', { account: address, action: { type: 'transfer', asset: 'XLM', to, amount }, feeMode: 'sponsored' })
+      return call('POST', '/v1/stellar/submit-session', { id: q.json.id, sessionKey: link.publicKey(), signature: b64(link.sign(Buffer.from(decodeB64(q.json.payload)))) })
+    }
+    const before = await balance(stellarNet(ctx)!, stellarNet(ctx)!.xlmSac, payee)
+    expect((await claimTo(payee, '0.4')).status).toBe(200)
+    expect(await balance(stellarNet(ctx)!, stellarNet(ctx)!.xlmSac, payee)).toBe(before + 4_000_000n)
+    expect((await call('GET', `/v1/stellar/accounts/${address}/sessions/${link.publicKey()}`)).json.spent).toBe('0.4')
+    // A second person opening the same link finds nothing left.
+    expect((await claimTo(payee, '0.4')).json.code).toBe('session_limit')
+
+    // A cancelled link is gone from the contract, so it cannot be claimed.
+    const other = Keypair.random()
+    expect((await signAndSend({ type: 'create_session', sessionKey: other.publicKey(), asset: 'XLM', limit: '0.2', expiresAt: Math.floor(Date.now() / 1000) + 86_400, recipient: null, label: 'Claim link' })).status).toBe(200)
+    expect((await signAndSend({ type: 'revoke_session', sessionKey: other.publicKey() })).status).toBe(200)
+    expect((await call('GET', `/v1/stellar/accounts/${address}/sessions/${other.publicKey()}`)).status).toBe(404)
+  })
+
+  it('gives a wallet one @username that anyone can pay, and frees it when dropped', async () => {
+    const name = `t${Date.now().toString(36).slice(-8)}`
+    expect((await call('PUT', `/v1/stellar/accounts/${address}/username`, { name: `@${name.toUpperCase()}` })).json).toEqual({ name, address })
+    expect((await call('GET', `/v1/stellar/usernames/@${name}`)).json).toEqual({ name, address })
+    expect((await call('GET', `/v1/stellar/usernames?address=${address}`)).json).toEqual({ name })
+    expect((await call('PUT', `/v1/stellar/accounts/${address}/username`, { name: 'klyro_help' })).json.code).toBe('invalid_username')
+    // Renaming keeps one name per wallet.
+    expect((await call('PUT', `/v1/stellar/accounts/${address}/username`, { name: `${name}_2` })).status).toBe(200)
+    expect((await call('GET', `/v1/stellar/usernames/${name}`)).status).toBe(404)
+    expect((await call('DELETE', `/v1/stellar/accounts/${address}/username`)).status).toBe(200)
+    expect((await call('GET', `/v1/stellar/usernames?address=${address}`)).json).toEqual({ name: null })
+  })
+
   it('takes deposits at a G address with a memo and forwards them to the wallet, once', async () => {
     const n = stellarNet(ctx)!
     const s = server(n)

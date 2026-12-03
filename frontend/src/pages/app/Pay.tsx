@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Navigate, useLocation, useSearchParams } from 'react-router-dom'
+import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { AlertTriangle, ArrowLeft, ArrowUpDown, BadgeCheck, CheckCircle2, Clock, Plus, ReceiptText, Search, Store, Trash2, Users, Wallet } from 'lucide-react'
 import { Link } from 'react-router-dom'
@@ -7,10 +7,11 @@ import { QrScanner } from '../../components/QrScanner'
 import { reviewStellar } from '../../components/StellarReview'
 import { StellarGate, useStellarState } from '../../components/StellarGate'
 import { Button, Field, PageHead, Panel, cx, rise, SkeletonLines } from '../../components/ui'
-import { useStore, setState } from '../../lib/store'
+import { useStore, setState, uid } from '../../lib/store'
+import { LinkMode } from './ClaimLinks'
 import { findContact, rememberPayee, useRecentPayees } from '../../lib/payees'
 import { fmtNgn, useWorth } from '../../lib/worth'
-import { isStellarAddress, merchants, parsePayment, short, stellar, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent } from '../../lib/stellar'
+import { isStellarAddress, looksLikeUsername, merchants, parsePayment, short, stellar, usernames, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent } from '../../lib/stellar'
 
 /** Send was the same flow as Pay under another name: old links land on Pay with their details. */
 export function Send() {
@@ -38,7 +39,7 @@ export default function Pay() {
 
 function PayFlow() {
   const [params] = useSearchParams()
-  const [mode, setMode] = useState<'one' | 'many' | 'shops'>('one')
+  const [mode, setMode] = useState<'one' | 'link' | 'many' | 'shops'>(params.get('mode') === 'link' ? 'link' : 'one')
   const [shopTo, setShopTo] = useState('')
   const asset = params.get('asset')?.toUpperCase()
   const prefill: Prefill = shopTo
@@ -48,14 +49,16 @@ function PayFlow() {
     <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(18rem,1fr)]">
     <div className="min-w-0 space-y-4">
       <div className="flex gap-1 rounded-full bg-raise p-1">
-        {(['one', 'many', 'shops'] as const).map((m) => (
+        {(['one', 'link', 'many', 'shops'] as const).map((m) => (
           <button key={m} onClick={() => setMode(m)} className={cx('flex-1 rounded-full px-3 py-1.5 text-sm', mode === m ? 'bg-panel text-fg shadow-sm' : 'text-dim')}>
-            {m === 'one' ? 'One person' : m === 'many' ? 'Several' : 'Merchants'}
+            {m === 'one' ? 'Person' : m === 'link' ? 'Link' : m === 'many' ? 'Several' : 'Merchants'}
           </button>
         ))}
       </div>
       {mode === 'one' ? (
         <Single key={shopTo + params.toString()} initial={shopTo || (params.get('request') ? `/pay/${params.get('request')}` : (params.get('to') ?? ''))} prefill={prefill} />
+      ) : mode === 'link' ? (
+        <LinkMode />
       ) : mode === 'many' ? (
         <Batch />
       ) : (
@@ -132,7 +135,11 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
   const [asset, setAsset] = useState<Asset>(prefill.asset ?? 'USDC')
   const [amount, setAmount] = useState(prefill.amount ?? '')
   // The amount can be typed in naira; it is converted to the asset at today's rate.
-  const [inNgn, setInNgn] = useState(!!prefill.ngn)
+  const payUnit = useStore((s) => s.payUnit)
+  const [inNgn, setInNgn] = useState(prefill.ngn ? true : prefill.amount ? false : payUnit === 'NGN')
+  // The Klyro @username behind the recipient, when paid by name.
+  const [handle, setHandle] = useState<string | null>(null)
+  const nav = useNavigate()
   const [ngn, setNgn] = useState(prefill.ngn ?? '')
   const [done, setDone] = useState<{ sent: Sent; amount: string } | null>(null)
   const [feeUsdc, setFeeUsdc] = useState(false)
@@ -143,12 +150,30 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
   const read = useCallback(async (text: string) => {
     setProblem('')
     setRequest(null)
-    const r = parsePayment(text)
+    setHandle(null)
+    const t = text.trim()
+    const r = parsePayment(t)
     if (!r.ok) {
-      // A saved contact's name works as well as an address.
-      const c = findContact(text)
+      // A saved contact's name works as well as an address; "@name" is always a Klyro username.
+      const c = t.startsWith('@') ? null : findContact(t)
       if (c) return setTarget({ to: c.address })
-      return setProblem(/^[a-z][a-z .'-]{0,40}$/i.test(text.trim()) ? `No saved contact called “${text.trim()}”. Paste their address, or add them in Contacts.` : r.reason)
+      // A 10-digit Nigerian account number: pay it in naira through Cash out.
+      const digits = t.replace(/\s/g, '')
+      if (/^\d{10}$/.test(digits)) {
+        const q = new URLSearchParams({ account: digits })
+        if (prefill.ngn) q.set('ngn', prefill.ngn)
+        return nav(`/app/cash-out?${q}`)
+      }
+      if (looksLikeUsername(t)) {
+        try {
+          const u = await usernames.resolve(t)
+          setHandle(u.name)
+          return setTarget({ to: u.address })
+        } catch {
+          return setProblem(t.startsWith('@') ? `No Klyro user is called ${t}.` : `No saved contact or Klyro user called “${t}”. Paste their address, or add them in Contacts.`)
+        }
+      }
+      return setProblem(/^[a-z][a-z .'-]{0,40}$/i.test(t) ? `No saved contact called “${t}”. Paste their address, or add them in Contacts.` : r.reason)
     }
     if (r.target.requestId) {
       try {
@@ -167,6 +192,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
     if (r.target.asset) setAsset(r.target.asset)
     if (r.target.amount) (setAmount(r.target.amount), setInNgn(false))
     setTarget(r.target)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   useEffect(() => {
@@ -207,6 +233,8 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
       if (ngnPerUnit && Number(amount) > 0) setNgn(String(Math.round(Number(amount) * ngnPerUnit)))
       setInNgn(true)
     }
+    // Remembered for next time.
+    setState((s) => ({ ...s, payUnit: naira ? 'asset' : 'NGN' }))
   }
 
   if (done)
@@ -217,7 +245,8 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
           <p className="font-display text-2xl font-semibold">
             {done.amount} {asset} sent
           </p>
-          <p className="text-sm text-dim">to {name ?? short(target!.to)}</p>
+          <p className="text-sm text-dim">to {name ?? (handle ? `@${handle}` : short(target!.to))}</p>
+          {!request && !saved.some((c) => c.chain === 'stellar' && c.address === target!.to) && <SaveContact address={target!.to} suggestion={handle ?? ''} />}
           <div className="mt-2 flex gap-2">
             <Link to={`/receipt/${done.sent.hash}`}>
               <Button>
@@ -257,7 +286,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                 <Field
                   className="flex-1"
                   label="Who are you paying?"
-                  placeholder="A contact's name, a G… or M… address, or a payment link"
+                  placeholder="A name, @username, G… address, link or bank account number"
                   value={raw}
                   onChange={(e) => setRaw(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && raw.trim() && read(raw)}
@@ -298,13 +327,14 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                 <p className="micro">Paying</p>
                 <p className="mt-1 flex items-center gap-2 text-lg">
                   {merchant?.logoUrl && <img src={merchant.logoUrl} alt="" className="size-6 rounded-full" />}
-                  {merchant?.name ?? name ?? short(target.to)}
+                  {merchant?.name ?? name ?? (handle ? `@${handle}` : short(target.to))}
                   {merchant && (
                     <span className="flex items-center gap-1 rounded-full bg-mint/15 px-2 py-0.5 text-[11px] text-mint">
                       <BadgeCheck className="size-3" /> Verified merchant
                     </span>
                   )}
                 </p>
+                {(handle || name) && !merchant && <p className="font-mono text-xs text-dim">{short(target.to)}</p>}
                 {request?.memo && <p className="text-sm text-dim">“{request.memo}”</p>}
               </div>
               <div className="flex items-end gap-3">
@@ -362,6 +392,29 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
         </motion.div>
       )}
     </AnimatePresence>
+  )
+}
+
+/** After paying someone new: give them a name so they show up by name next time. */
+function SaveContact({ address, suggestion }: { address: string; suggestion: string }) {
+  const [name, setName] = useState(suggestion)
+  const [done, setDone] = useState(false)
+  if (done) return <p className="text-sm text-mint">Saved to your contacts.</p>
+  return (
+    <form
+      className="mt-1 flex w-full max-w-xs items-end gap-2 text-left"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (!name.trim()) return
+        setState((s) => ({ ...s, contacts: [{ id: uid(), name: name.trim(), chain: 'stellar', address, addedAt: Date.now() }, ...s.contacts] }))
+        setDone(true)
+      }}
+    >
+      <Field className="flex-1" label="Save as contact?" placeholder="Their name" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} />
+      <Button type="submit" disabled={!name.trim()}>
+        Save
+      </Button>
+    </form>
   )
 }
 

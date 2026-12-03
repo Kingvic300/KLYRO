@@ -274,6 +274,16 @@ export const bills = {
   list: (address: string) => call<{ items: BillOrder[] }>('GET', `/v1/stellar/accounts/${address}/bills`, undefined, true),
 }
 
+/** Klyro usernames: pay @name instead of an address. */
+export const usernames = {
+  resolve: (name: string) => call<{ name: string; address: string }>('GET', `/v1/stellar/usernames/${encodeURIComponent(name.replace(/^@/, '').toLowerCase())}`),
+  of: (address: string) => call<{ name: string | null }>('GET', `/v1/stellar/usernames?address=${address}`),
+  set: (address: string, name: string) => call<{ name: string; address: string }>('PUT', `/v1/stellar/accounts/${address}/username`, { name }, true),
+  remove: (address: string) => call<{ ok: true }>('DELETE', `/v1/stellar/accounts/${address}/username`, undefined, true),
+}
+/** What can be a username (the server has the full rules). */
+export const looksLikeUsername = (s: string) => /^@?[a-z0-9_]{3,20}$/i.test(s.trim())
+
 export const merchants = {
   list: (q?: string) => call<{ items: Merchant[] }>('GET', `/v1/stellar/merchants${q ? `?q=${encodeURIComponent(q)}` : ''}`),
   lookup: (address: string) => call<{ merchant: Merchant | null }>('GET', `/v1/stellar/merchants/lookup?address=${address}`),
@@ -652,6 +662,8 @@ export const COINGECKO: Record<string, string> = { XLM: 'stellar', USDC: 'usd-co
 
 /** The raw 32 bytes of an Ed25519 secret strkey (S…). */
 export const secretBytes = (s: string) => strkeyDecode(s).slice(1)
+/** The G… public key of an S… session secret. */
+export const sessionPublicKey = (secret: string) => strkey(6 << 3, ed25519.getPublicKey(secretBytes(secret)))
 
 /** Signs a prepared payment with a session key (a computer's wallet PIN) and submits it. */
 export function submitWithSession(p: Prepared, sessionKey: string, secret: Uint8Array) {

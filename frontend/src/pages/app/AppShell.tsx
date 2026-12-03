@@ -10,6 +10,8 @@ import {
   BookUser,
   ChevronDown,
   History,
+  Gift,
+  AtSign,
   ChevronRight,
   Bot,
   LayoutGrid,
@@ -44,6 +46,8 @@ import { fmtUsd } from '../../lib/solana'
 import { getState, lock, sessionExpired, useStore } from '../../lib/store'
 import { toast } from '../../components/Toast'
 import LockScreen from './LockScreen'
+import { useIncomingAlerts } from '../../lib/incomingAlerts'
+import { PENDING_CLAIM } from '../Claim'
 import Onboard from './Onboard'
 
 type Item = { to: string; label: string; icon: LucideIcon; end?: boolean; match?: string[]; soon?: boolean }
@@ -84,6 +88,8 @@ const commands: Command[] = [
   { id: '/app/verify', label: 'Account tiers (NIN, BVN)', group: 'Pages', icon: ShieldCheck, to: '/app/verify', keywords: 'kyc nin bvn limits verify' },
   { id: '/app/requests', label: 'Request money', group: 'Pages', icon: QrCode, to: '/app/requests', keywords: 'payment link invoice' },
   { id: '/app/recurring', label: 'Recurring payments', group: 'Pages', icon: QrCode, to: '/app/recurring', keywords: 'subscription schedule' },
+  { id: 'pay-link', label: 'Send money in a link', group: 'Pages', icon: Gift, to: '/app/pay?mode=link', keywords: 'claim gift link whatsapp share first person' },
+  { id: 'username', label: 'Your @username', group: 'Pages', icon: AtSign, to: '/app/settings', keywords: 'name handle username pay me' },
   { id: 'history', label: 'Transaction history', group: 'Pages', icon: History, to: '/app?history=all', keywords: 'activity transactions payments money in out received sent pay again' },
   { id: '/app/portfolio', label: 'Portfolio', group: 'Pages', icon: PieChart, to: '/app/portfolio', keywords: 'balances holdings' },
   { id: '/app/networks', label: 'Networks', group: 'Pages', icon: PieChart, to: '/app/networks', keywords: 'chains ethereum solana sui starknet base health' },
@@ -344,6 +350,17 @@ export default function AppShell() {
   }, [])
   useIdleLock(autoLock, !!account && !locked)
   useSessionExpiry(!!account && !locked)
+  useIncomingAlerts(!!account && !locked)
+  // Someone opened a claim link, then made a wallet to claim it: go back to the link.
+  const stellarReady = useStore((s) => !!s.stellar?.address)
+  useEffect(() => {
+    if (!account || locked || !stellarReady) return
+    const hash = localStorage.getItem(PENDING_CLAIM)
+    if (hash) {
+      localStorage.removeItem(PENDING_CLAIM)
+      nav(`/claim${hash}`)
+    }
+  }, [account, locked, stellarReady, nav])
   useEffect(() => setMore(false), [pathname])
 
   if (!account) return <Onboard />

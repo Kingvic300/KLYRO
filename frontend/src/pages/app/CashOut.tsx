@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { BadgeCheck, Banknote } from 'lucide-react'
 import { reviewStellar } from '../../components/StellarReview'
 import { StellarGate, useStellarState } from '../../components/StellarGate'
@@ -34,11 +35,13 @@ export default function CashOut() {
 function CashOutFlow() {
   const { address, state, reload } = useStellarState()
   const [opts, setOpts] = useState<Awaited<ReturnType<typeof cashout.options>> | null>(null)
+  // Pay hands over a bank account number (and a naira amount) typed there.
+  const [params] = useSearchParams()
   const [bankCode, setBankCode] = useState('')
-  const [account, setAccount] = useState('')
+  const [account, setAccount] = useState(/^\d{10}$/.test(params.get('account') ?? '') ? params.get('account')! : '')
   const [name, setName] = useState<string | null>(null)
   const [checking, setChecking] = useState(false)
-  const [amount, setAmount] = useState('')
+  const [amount, setAmount] = useState(params.get('ngn')?.replace(/[^\d.]/g, '') ?? '')
   const [busy, setBusy] = useState(false)
   const [orders, setOrders] = useState<CashoutOrder[]>([])
 

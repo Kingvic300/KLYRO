@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { motion } from 'motion/react'
-import { Eye, Plus, Search, Sparkles, Star, Trash2, TrendingDown, TrendingUp, Wallet } from 'lucide-react'
+import { ArrowDownLeft, ArrowRight, Banknote, Eye, Link2, Plus, Search, Sparkles, Star, Trash2, TrendingDown, TrendingUp, Wallet } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { Allocation, Bars, LineChart, Sparkline } from '../../components/Charts'
 import { SignInPrompt, StellarGate, usePrivate, useStellarState } from '../../components/StellarGate'
 import { AnimatedNumber, Empty, Field, PageHead, Panel, cx, rise, SkeletonLines } from '../../components/ui'
@@ -51,6 +52,7 @@ export function useHoldings() {
 
 function Inner() {
   const holdings = useHoldings()
+  const { state } = useStellarState()
   const costBasis = useStore((s) => s.costBasis)
   const snapshots = useStore((s) => s.netWorth)
   const symbols = ORDER.filter((s) => holdings[s] !== undefined)
@@ -94,6 +96,17 @@ function Inner() {
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbols.join(), JSON.stringify(holdings)])
+
+  // A new wallet with nothing in it gets one clear next step instead of empty charts.
+  const fresh = !!state && Object.values(holdings).every((v) => !v)
+  if (fresh)
+    return (
+      <motion.div initial="hidden" animate="show" className="grid gap-5 lg:grid-cols-3">
+        <AddMoney />
+        <SetupChecklist />
+        <Watchlist />
+      </motion.div>
+    )
 
   return (
     <motion.div initial="hidden" animate="show" className="grid gap-5 lg:grid-cols-3">
@@ -183,6 +196,39 @@ function Inner() {
       <Watchlist />
       <ActivitySearch />
     </motion.div>
+  )
+}
+
+const WAYS = [
+  { to: '/app/buy', icon: Banknote, title: 'Buy with naira', body: 'Bank transfer from any Nigerian bank. Arrives as USDC.' },
+  { to: '/app/receive', icon: ArrowDownLeft, title: 'From a wallet or exchange', body: 'Your Stellar deposit address for USDC or XLM.' },
+  { to: '/app/requests', icon: Link2, title: 'Ask someone to pay you', body: 'Send a payment link on WhatsApp.' },
+]
+
+/** Home for a wallet with no money yet. */
+function AddMoney() {
+  return (
+    <Panel className="lg:col-span-3" aside={<HistoryButton />} label="Your wallet is ready">
+      <div className="p-5 sm:p-8">
+        <p className="font-display text-4xl font-semibold tracking-tight">Add money to start</p>
+        <p className="mt-2 max-w-lg text-sm text-dim">Pay anyone by name, send money in a link, buy airtime and cash out to your bank. Klyro pays the network fees.</p>
+        <div className="mt-6 grid gap-3 sm:grid-cols-3">
+          {WAYS.map((w, i) => (
+            <Link key={w.to} to={w.to} className={cx('group flex flex-col gap-3 rounded-2xl border p-5 transition-colors', i === 0 ? 'border-acid bg-acid/10' : 'border-line hover:border-acid')}>
+              <span className={cx('grid size-11 place-items-center rounded-xl', i === 0 ? 'bg-acid text-on-acid' : 'bg-raise')}>
+                <w.icon className="size-5" />
+              </span>
+              <span>
+                <span className="flex items-center gap-1 font-medium">
+                  {w.title} <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
+                </span>
+                <span className="mt-1 block text-sm text-dim">{w.body}</span>
+              </span>
+            </Link>
+          ))}
+        </div>
+      </div>
+    </Panel>
   )
 }
 

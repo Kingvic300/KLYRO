@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import QRCode from 'qrcode'
-import { Link2, Share2 } from 'lucide-react'
+import { Link2 } from 'lucide-react'
 import { StellarGate } from '../../components/StellarGate'
 import { Button, CopyText, Dot, Empty, Field, PageHead, Panel, ago } from '../../components/ui'
+import { ShareButtons } from '../../components/ShareButtons'
 import { toast } from '../../components/Toast'
 import { useStore } from '../../lib/store'
 import { stellar, type Asset, type PayRequest } from '../../lib/stellar'
@@ -25,7 +26,7 @@ function RequestsInner() {
   const [asset, setAsset] = useState<Asset>('USDC')
   const [amount, setAmount] = useState('')
   const [memo, setMemo] = useState('')
-  const [made, setMade] = useState<{ url: string; qr: string } | null>(null)
+  const [made, setMade] = useState<{ url: string; qr: string; text: string } | null>(null)
   const [list, setList] = useState<PayRequest[]>([])
   const load = () => stellar.requests(address).then((r) => setList(r.items), () => {})
   useEffect(() => {
@@ -53,7 +54,8 @@ function RequestsInner() {
               try {
                 const r = await stellar.createRequest({ to: address, asset, amount: amount || undefined, memo: memo || undefined })
                 const url = `${location.origin}/pay/${r.id}`
-                setMade({ url, qr: await QRCode.toString(url, { type: 'svg', margin: 0, color: { dark: '#111114', light: '#0000' } }) })
+                const text = `Please pay me ${amount ? `${amount} ${asset}` : `in ${asset}`}${memo ? ` for ${memo}` : ''} with Klyro: ${url}`
+                setMade({ url, text, qr: await QRCode.toString(url, { type: 'svg', margin: 0, color: { dark: '#111114', light: '#0000' } }) })
                 setAmount('')
                 setMemo('')
                 load()
@@ -68,11 +70,7 @@ function RequestsInner() {
             <div className="flex flex-col items-center gap-3 rounded-2xl border border-line p-4">
               <div className="size-44 rounded-2xl bg-white p-3 [&_svg]:size-full" dangerouslySetInnerHTML={{ __html: made.qr }} />
               <CopyText value={made.url} className="max-w-full" />
-              {'share' in navigator && (
-                <Button onClick={() => navigator.share({ title: 'Pay me with Klyro', url: made.url }).catch(() => {})}>
-                  <Share2 className="size-4" /> Share
-                </Button>
-              )}
+              <ShareButtons url={made.url} text={made.text} />
             </div>
           )}
         </div>

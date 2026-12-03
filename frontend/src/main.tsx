@@ -26,6 +26,7 @@ import CashOut from './pages/app/CashOut'
 import BuyNaira from './pages/app/BuyNaira'
 import Receipt from './pages/Receipt'
 import PayLink from './pages/PayLink'
+import Claim from './pages/Claim'
 import ConnectPopup from './pages/ConnectPopup'
 import DevApply from './pages/dev/Apply'
 import Console from './pages/dev/Console'
@@ -33,7 +34,6 @@ import AdminShell from './pages/admin/AdminShell'
 import AdminDevelopers from './pages/admin/Developers'
 import { Apps as AdminApps, Deposits as AdminDeposits, Identity as AdminIdentity, Merchants as AdminMerchants, Naira as AdminNaira, Overview as AdminOverview } from './pages/admin/Sections'
 import { Toaster } from './components/Toast'
-import { ComingSoon } from './components/ComingSoon'
 import { RouteError } from './components/RouteError'
 
 const router = createBrowserRouter([
@@ -57,6 +57,7 @@ const router = createBrowserRouter([
   },
   { path: '/recover', element: <Recover />, errorElement: <RouteError /> },
   { path: '/pay/:id', element: <PayLink />, errorElement: <RouteError /> },
+  { path: '/claim', element: <Claim />, errorElement: <RouteError /> },
   { path: '/receipt/:hash', element: <Receipt />, errorElement: <RouteError /> },
   { path: '/connect', element: <ConnectPopup />, errorElement: <RouteError /> },
   {
@@ -67,7 +68,7 @@ const router = createBrowserRouter([
       { index: true, element: <Portfolio /> },
       { path: 'send', element: <Send /> },
       { path: 'receive', element: <ReceiveStellar /> },
-      { path: 'tokens', element: <ComingSoon title="Tokens" /> },
+      { path: 'tokens', element: <Navigate to="/app" replace /> },
       { path: 'swap', element: <Swap /> },
       { path: 'activity', element: <Navigate to="/app?history=all" replace /> },
       { path: 'buy', element: <BuyNaira /> },
@@ -76,11 +77,11 @@ const router = createBrowserRouter([
       { path: 'assistant', element: <Assistant /> },
       { path: 'earn', element: <Earn /> },
       { path: 'dapps', element: <DApps /> },
-      { path: 'names', element: <ComingSoon title="Names" /> },
+      { path: 'names', element: <Navigate to="/app/settings" replace /> },
       { path: 'contacts', element: <Contacts /> },
-      { path: 'recovery', element: <ComingSoon title="Wallet recovery" /> },
-      { path: 'sessions', element: <ComingSoon title="Wallet sessions" /> },
-      { path: 'controls', element: <ComingSoon title="Wallet limits" /> },
+      { path: 'recovery', element: <Navigate to="/app/security" replace /> },
+      { path: 'sessions', element: <Navigate to="/app/security" replace /> },
+      { path: 'controls', element: <Navigate to="/app/security" replace /> },
       { path: 'settings', element: <Settings /> },
       { path: 'delete-account', element: <DeleteAccount /> },
       { path: 'security', element: <Security /> },

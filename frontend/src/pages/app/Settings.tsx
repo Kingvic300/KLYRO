@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { ChevronRight, Download, Eye, EyeOff, Fingerprint, KeyRound, Loader2, Lock, Mail, Monitor, Moon, ShieldCheck, SlidersHorizontal, Smartphone, Sun, Timer, Trash2, Usb, Wallet, X } from 'lucide-react'
+import { Bell, ChevronRight, Download, Eye, EyeOff, Fingerprint, KeyRound, Loader2, Lock, Mail, Monitor, Moon, ShieldCheck, SlidersHorizontal, Smartphone, Sun, Timer, Trash2, Usb, Wallet, X } from 'lucide-react'
 import { approve } from '../../components/Approval'
 import { toast } from '../../components/Toast'
 import { Button, CopyText, Field, Segmented, cx, ease, rise, useTheme } from '../../components/ui'
 import { email as emailApi, explainApiError, useFeatures } from '../../lib/api'
 import { downloadBackup } from '../../lib/backup'
 import { BalanceEye } from '../../components/Privacy'
+import { UsernameEditor } from '../../components/Username'
 import { capabilities, createPasskey, explainPasskeyError, type Capabilities } from '../../lib/passkey'
 import { BROWSER_CAP, addSignerPlan, emailGuardianPlan } from '../../lib/plan'
 import { ago } from '../../components/ui'
@@ -323,6 +324,23 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
   )
 }
 
+/** System notifications when money arrives while Klyro is in another tab. In-app alerts are always on. */
+function AlertsRow() {
+  const supported = typeof Notification !== 'undefined'
+  const [perm, setPerm] = useState(supported ? Notification.permission : 'denied')
+  if (!supported) return null
+  return (
+    <Row
+      icon={Bell}
+      title="Payment alerts"
+      sub={perm === 'denied' ? 'Blocked in your browser settings' : 'A notification when money arrives, even in another tab'}
+      value={perm === 'granted' ? 'On' : perm === 'denied' ? 'Blocked' : 'Off'}
+      tone={perm === 'granted' ? 'ok' : undefined}
+      onClick={perm === 'default' ? () => Notification.requestPermission().then(setPerm) : undefined}
+    />
+  )
+}
+
 type Panel = 'signers' | 'email' | 'backup' | 'details' | 'pin' | null
 
 export default function Settings() {
@@ -373,6 +391,7 @@ export default function Settings() {
           </Group>
 
           <Group title="Account">
+            <UsernameEditor />
             <Row icon={Wallet} title="Account details" sub="Smart account, vault and signer keys" onClick={() => setPanel('details')} />
           </Group>
         </div>
@@ -396,6 +415,7 @@ export default function Settings() {
                 </div>
               }
             />
+            <AlertsRow />
             <Row icon={hidden ? EyeOff : Eye} title="Hide balances" sub="Or use the eye-slash button on Home and Tokens" control={<BalanceEye className="size-10" />} />
             <Row
               icon={Timer}

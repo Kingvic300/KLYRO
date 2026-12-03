@@ -35,6 +35,7 @@ import { developerRoutes } from '../connect/access'
 import { closeRoutes } from './close'
 import { lastUpkeep } from './upkeep'
 import { merchantRoutes, verifiedMerchants } from './merchants'
+import { usernameRoutes } from './usernames'
 import { devAppRoutes, meter } from '../connect/connect'
 import { encryptSecret } from './secrets'
 import { enqueueWebhook, safeWebhookUrl } from './webhooks'
@@ -745,6 +746,7 @@ export function stellarRoutes(ctx: Ctx) {
   r.route('/', closeRoutes(ctx, requireStellar as MiddlewareHandler))
   r.route('/', onrampRoutes(ctx, requireStellar as MiddlewareHandler, (address, title, detail) => event(ctx, { address, kind: 'onramp', title, detail })))
   r.route('/', merchantRoutes(ctx, requireStellar as MiddlewareHandler))
+  r.route('/', usernameRoutes(ctx, requireStellar as MiddlewareHandler))
   r.route('/', devAppRoutes(ctx, requireStellar as MiddlewareHandler))
   r.route(
     '/',

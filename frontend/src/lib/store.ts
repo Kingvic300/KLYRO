@@ -97,6 +97,23 @@ export interface State {
   stellarPasskey?: PasskeyRecord
   /** Saved recipients on Stellar, for one-tap payments. */
   stellarContacts: { id: string; name: string; address: string }[]
+  /** Claim links made on this device. The secret is kept so the link can be shared again. */
+  claimLinks: ClaimLink[]
+  /** The unit last used to type a payment amount. */
+  payUnit: 'asset' | 'NGN'
+}
+
+export interface ClaimLink {
+  /** The session key's public key (G…), also the link's id. */
+  key: string
+  secret: string
+  asset: 'XLM' | 'USDC'
+  amount: string
+  note?: string
+  createdAt: number
+  /** Unix seconds, as the contract stores it. */
+  expiresAt: number
+  cancelled?: boolean
 }
 
 export interface PendingNgnOrder {
@@ -135,6 +152,8 @@ const initial: State = {
   costBasis: {},
   netWorth: [],
   stellarContacts: [],
+  claimLinks: [],
+  payUnit: 'asset',
 }
 
 const SESSION_FLAG = 'klyro.session'
