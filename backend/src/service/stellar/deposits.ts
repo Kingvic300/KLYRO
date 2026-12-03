@@ -51,6 +51,16 @@ function incoming(r: Rec, to: string, n: StellarDeployment): { asset: 'XLM' | 'U
   return []
 }
 
+/**
+ * Money in for the monthly summary, recorded as the forward lands. Same key as the transfer-event
+ * scan (forward tx, from the deposit account), so the two never count a deposit twice.
+ */
+export async function recordIncoming(ctx: Ctx, address: string, tx: string, asset: string, from: string, amount: string) {
+  await ctx.db
+    .query(`insert into stellar_incoming (address, tx, asset, from_address, amount, at) values ($1,$2,$3,$4,$5, now()) on conflict do nothing`, [address, tx, asset, from, amount.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '')])
+    .catch((e: Error) => ctx.log.warn({ err: e.message }, 'incoming save failed'))
+}
+
 /** Reads new payments to the deposit account and forwards them (worker). */
 export async function depositTick(ctx: Ctx) {
   const n = stellarNet(ctx)
@@ -87,6 +97,7 @@ async function handle(ctx: Ctx, n: StellarDeployment, kp: Keypair, opId: string,
   try {
     const sent = await paymasterTransfer({ ...n, paymaster: kp }, tokens(n)[d.asset!].contract, address!, toUnits(d.amount))
     await ctx.db.query(`update stellar_deposits set status = 'forwarded', forward_tx = $2, updated_at = now() where op_id = $1`, [opId, sent.hash])
+    await recordIncoming(ctx, address!, sent.hash, d.asset!, kp.publicKey(), d.amount)
     await ctx.db.query(
       `insert into stellar_events (address, kind, title, detail, tx_hash, status) values ($1, 'deposit', $2, $3, $4, 'confirmed')`,
       [address, `Received ${d.amount.replace(/\.?0+$/, '')} ${d.asset}`, JSON.stringify({ from: d.from, depositTx: txHash, memo: d.memo, feeMode: 'deposit' }) /* not one of the account's free transactions */, sent.hash],

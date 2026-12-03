@@ -189,8 +189,10 @@ export class StellarService {
     const ctx = this.ctx
     const n = net(ctx)
     const address = stellarAddress.parse(addressParam)
-    const s = await readAccount(n, address)
-    const { rows } = await ctx.db.query('select public_key, label, credential_id, added_at, last_used_at, removed_at from stellar_devices where address = $1', [address])
+    const [s, { rows }] = await Promise.all([
+      readAccount(n, address),
+      ctx.db.query('select public_key, label, credential_id, added_at, last_used_at, removed_at from stellar_devices where address = $1', [address]),
+    ])
     const labels = new Map(rows.map((d) => [Buffer.from(d.public_key).toString('base64'), d]))
     return ({
       ...s,
@@ -569,37 +571,69 @@ export class StellarService {
     return await search(ctx, wallet, q.q)
   }
 
-  /** Payments received in the RPC's retention window (about 7 days), from token transfer events. */
+  /**
+   * Payments received in the last 7 days. Read from stellar_incoming, which this keeps up to date
+   * from token transfer events. Public RPCs refuse an event query over more than a few thousand
+   * ledgers ("exceeded processing limit"), so it scans in slices of SLICE ledgers, carrying on from
+   * where the last scan for this wallet stopped (Redis cursor).
+   */
   async getAccountsByAddressIncoming(addressParam: string) {
     const ctx = this.ctx
     const n = net(ctx)
     const address = stellarAddress.parse(addressParam)
-    const s = server(n)
-    const latest = (await s.getLatestLedger()).sequence
-    const start = Math.max(latest - 120_000, 1)
-    const to = new Address(address).toScVal().toXDR('base64')
-    const transfer = xdr.ScVal.scvSymbol('transfer').toXDR('base64')
-    const items: { token: string; asset: string; from: string; amount: string; ledger: number; at: string; tx: string }[] = []
-    try {
-      const ev = await s.getEvents({ startLedger: start, filters: [{ type: 'contract', contractIds: [n.xlmSac, n.usdcSac], topics: [[transfer, '*', to, '*']] }], limit: 100 })
-      for (const e of ev.events) {
-        const from = scValToNative(e.topic[1]) as string
-        const v = scValToNative(e.value) as bigint | { amount: bigint }
-        const amt = typeof v === 'bigint' ? v : v.amount
-        items.push({ token: e.contractId?.toString() ?? '', asset: tokenOf(n, e.contractId?.toString() ?? '').symbol, from, amount: fromUnits(amt), ledger: e.ledger, at: e.ledgerClosedAt, tx: e.txHash })
+    const SLICE = 1_000 // larger slices start failing under load on public RPCs
+    const MAX_SLICES = 24 // first scan for a wallet: about 33 hours
+    const PARALLEL = 4
+    const CURSOR = `st:in:${address}`
+    // Several screens ask at once: only one of them scans, the rest read what is saved.
+    const scanning = await ctx.redis.set(`${CURSOR}:lock`, '1', 'EX', 60, 'NX').catch(() => null)
+    if (scanning) {
+      try {
+        const s = server(n)
+        const latest = (await s.getLatestLedger()).sequence
+        const last = Number(await ctx.redis.get(CURSOR).catch(() => null)) || 0
+        // A new wallet, or one not checked for a long time, starts from the most recent slices.
+        const first = Math.max(last + 1, latest - SLICE * MAX_SLICES + 1)
+        const to = new Address(address).toScVal().toXDR('base64')
+        const transfer = xdr.ScVal.scvSymbol('transfer').toXDR('base64')
+        const filters = [{ type: 'contract' as const, contractIds: [n.xlmSac, n.usdcSac], topics: [[transfer, '*', to, '*']] }]
+        type In = { asset: string; from: string; amount: string; at: string; tx: string }
+        const slice = async (start: number, end: number) => {
+          const items: In[] = []
+          let page = await s.getEvents({ startLedger: start, endLedger: end, filters, limit: 100 }) // endLedger is exclusive
+          for (;;) {
+            for (const e of page.events) {
+              const v = scValToNative(e.value) as bigint | { amount: bigint }
+              items.push({ asset: tokenOf(n, e.contractId?.toString() ?? '').symbol, from: scValToNative(e.topic[1]) as string, amount: fromUnits(typeof v === 'bigint' ? v : v.amount), at: e.ledgerClosedAt, tx: e.txHash })
+            }
+            if (page.events.length < 100) return items
+            page = await s.getEvents({ cursor: page.cursor, filters, limit: 100 })
+          }
+        }
+        const ranges: [number, number][] = []
+        for (let f = first; f <= latest; f += SLICE) ranges.push([f, Math.min(f + SLICE, latest + 1)])
+        for (let i = 0; i < ranges.length; i += PARALLEL) {
+          const batch = ranges.slice(i, i + PARALLEL)
+          const items = (await Promise.all(batch.map(([a, b]) => slice(a, b)))).flat()
+          if (items.length)
+            await ctx.db.query(
+              `insert into stellar_incoming (address, tx, asset, from_address, amount, at) select $1, * from unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::timestamptz[]) on conflict do nothing`,
+              [address, items.map((x) => x.tx), items.map((x) => x.asset), items.map((x) => x.from), items.map((x) => x.amount), items.map((x) => x.at)],
+            )
+          // Only past a batch once it is saved, so a failure retries it next time.
+          await ctx.redis.set(CURSOR, String(batch[batch.length - 1][1] - 1), 'EX', 30 * 86_400)
+        }
+      } catch (e) {
+        ctx.log.warn({ err: (e as Error).message }, 'incoming events failed')
+      } finally {
+        await ctx.redis.del(`${CURSOR}:lock`).catch(() => {})
       }
-    } catch (e) {
-      ctx.log.warn({ err: (e as Error).message }, 'incoming events failed')
     }
-    // The network keeps about a week of events: remember what arrived for the monthly summary.
-    if (items.length)
-      await ctx.db
-        .query(
-          `insert into stellar_incoming (address, tx, asset, from_address, amount, at) select $1, * from unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::timestamptz[]) on conflict do nothing`,
-          [address, items.map((x) => x.tx), items.map((x) => x.asset), items.map((x) => x.from), items.map((x) => x.amount), items.map((x) => x.at)],
-        )
-        .catch((e: Error) => ctx.log.warn({ err: e.message }, 'incoming save failed'))
-    return { items: items.reverse() }
+    const { rows } = await ctx.db.query<{ asset: string; from_address: string; amount: string; at: Date; tx: string }>(
+      `select asset, from_address, amount, at, tx from stellar_incoming where address = $1 and at > now() - interval '7 days' order by at desc limit 100`,
+      [address],
+    )
+    return { items: rows.map((r) => ({ asset: r.asset, from: r.from_address, amount: r.amount, at: new Date(r.at).toISOString(), tx: r.tx })) }
   }
 
   /** A session key's live state, read from the contract. */
