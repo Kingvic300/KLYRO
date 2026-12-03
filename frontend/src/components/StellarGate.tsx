@@ -16,20 +16,82 @@ export function useStellarConfig() {
   return c
 }
 
-/** Live account state from the contract; `reload` after an action. */
+/**
+ * One shared copy of the account state for every screen that shows it, so the balance on Home, the
+ * sidebar and Pay never disagree. Polled every POLL ms while the app is visible and anything shows
+ * it, and refetched as soon as the tab comes back, so a deposit shows up without a manual refresh.
+ */
+const POLL = 10_000
+const live: { address: string | null; state: AccountState | null; json: string; error: string; inflight: Promise<void> | null } = { address: null, state: null, json: '', error: '', inflight: null }
+const subs = new Set<() => void>()
+let timer: ReturnType<typeof setInterval> | null = null
+const emit = () => subs.forEach((f) => f())
+
+function fetchState(address: string): Promise<void> {
+  if (live.address !== address) Object.assign(live, { address, state: null, json: '', error: '', inflight: null })
+  if (live.inflight) return live.inflight
+  const p = stellar.state(address).then(
+    (s) => {
+      if (live.address !== address) return
+      const json = JSON.stringify(s)
+      // Same data: keep the old object so nothing re-renders.
+      if (json !== live.json) Object.assign(live, { state: s, json })
+      live.error = ''
+    },
+    (e: Error) => {
+      if (live.address === address) live.error = e.message
+    },
+  )
+  live.inflight = p.finally(() => {
+    if (live.inflight === q) live.inflight = null
+    emit()
+  })
+  const q = live.inflight
+  return q
+}
+
+function poll() {
+  if (!document.hidden && live.address) fetchState(live.address)
+}
+const onVisible = () => !document.hidden && poll()
+
+function subscribe(f: () => void) {
+  subs.add(f)
+  if (subs.size === 1) {
+    timer = setInterval(poll, POLL)
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('focus', onVisible)
+    window.addEventListener('online', onVisible)
+  }
+  return () => {
+    subs.delete(f)
+    if (subs.size === 0) {
+      if (timer) clearInterval(timer)
+      timer = null
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('focus', onVisible)
+      window.removeEventListener('online', onVisible)
+    }
+  }
+}
+
+/** Live account state from the contract; `reload` after an action (every screen gets the result). */
 export function useStellarState() {
   const address = useStore((s) => s.stellar?.address)
-  const [state, setState] = useState<AccountState | null>(null)
-  const [error, setError] = useState('')
+  const [, rerender] = useState(0)
+  useEffect(() => subscribe(() => rerender((n) => n + 1)), [])
   const reload = useCallback(() => {
     if (!address) return
-    stellar.state(address).then(
-      (s) => (setState(s), setError('')),
-      (e: Error) => setError(e.message),
-    )
+    // A fetch already under way may predate the action that asked for this: queue a fresh one.
+    const pending = live.address === address ? live.inflight : null
+    if (pending) pending.then(() => fetchState(address))
+    else fetchState(address)
   }, [address])
-  useEffect(reload, [reload])
-  return { address, state, error, reload }
+  useEffect(() => {
+    if (address && (live.address !== address || !live.state)) fetchState(address)
+  }, [address])
+  const mine = !!address && live.address === address
+  return { address, state: mine ? live.state : null, error: mine ? live.error : '', reload }
 }
 
 /** Data from a private route: signs in with the passkey once per tab, on demand. */
