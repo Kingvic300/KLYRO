@@ -32,16 +32,35 @@ export class MarketService {
       if (typeof rate !== 'number' || rate < 100) throw unavailable('The naira rate is not available right now.', 'rate_unavailable')
       return { rate, source: 'market' as const }
     })
+    await ctx.db
+      .query('insert into ngn_rates (day, rate, source) values (current_date, $1, $2) on conflict (day) do update set rate = excluded.rate, source = excluded.source, updated_at = now()', [v.rate, v.source])
+      .catch(() => {})
     return v
   }
 
-  /** Daily market price of a dollar (USDC) in naira, for the rate chart. */
+  /**
+   * Daily price of a dollar (USDC) in naira, for the rate chart. One year is fetched from the
+   * market price service at most every six hours and sliced for shorter ranges; the last good
+   * copy is kept, and Klyro's own daily record of the rate fills in when the service refuses.
+   */
   async ngnHistory(q: z.infer<typeof historyQuery>) {
     const ctx = this.ctx
-    return cached(ctx, `mkt:ngnh:${q.days}`, 900, async () => {
-      const j = await gecko<{ prices: [number, number][] }>(ctx, `/coins/usd-coin/market_chart?vs_currency=ngn&days=${q.days}&interval=daily`)
-      return { prices: j.prices.filter(([, v]) => v > 100) }
-    })
+    const since = Date.now() - q.days * 86_400_000
+    const slice = (prices: [number, number][]) => ({ prices: prices.filter(([t, v]) => t >= since - 86_400_000 && v > 100) })
+    try {
+      const year = await cached(ctx, 'mkt:ngnh:365', 6 * 3600, async () => {
+        const j = await gecko<{ prices: [number, number][] }>(ctx, '/coins/usd-coin/market_chart?vs_currency=ngn&days=365&interval=daily')
+        await ctx.redis.set('mkt:ngnh:last', JSON.stringify(j.prices)).catch(() => {})
+        return j.prices
+      })
+      return slice(year)
+    } catch (e) {
+      const last = await ctx.redis.get('mkt:ngnh:last').catch(() => null)
+      if (last) return slice(JSON.parse(last) as [number, number][])
+      const { rows } = await ctx.db.query<{ day: Date; rate: string }>('select day, rate from ngn_rates where day >= current_date - $1::int order by day', [q.days])
+      if (rows.length >= 2) return { prices: rows.map((r) => [new Date(r.day).getTime(), Number(r.rate)] as [number, number]) }
+      throw e
+    }
   }
 
   /** Spot prices in USD and 24h change. */
