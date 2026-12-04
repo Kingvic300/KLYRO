@@ -1,6 +1,6 @@
 # Klyro on Stellar
 
-Stellar is Klyro's first network. People sign in with a passkey. Klyro deploys a smart account on Stellar (Soroban) for that passkey and pays every network fee.
+Stellar is Klyro's first network. People sign in with a passkey. Klyro gives that passkey a smart account address on Stellar (Soroban) at once, and deploys the account at its first outgoing transaction, once it holds money (Klyro pays for that). Klyro pays the network fee of 3 transactions a day, cash-outs and bridges; past that, users pay in USDC.
 
 ## How a payment works
 
@@ -28,7 +28,7 @@ browser ──passkey signs the payload──▶ /v1/stellar/submit ──paymas
 | | Security timeline | Sign-ins, devices, settings, lock, sessions, recovery, verification, transfers |
 | Smart account | Session keys (amount, token, expiry, optional fixed recipient) | Enforced by the contract; voided by a recovery and by the lock |
 | | Guardian recovery with a timelock the owner can cancel | Enforced by the contract |
-| | Gas sponsorship | Every transaction; users never hold XLM for fees |
+| | Gas sponsorship | Account creation, 3 transactions a day, cash-outs and bridges; users never hold XLM for fees |
 | | Batching (up to 10 calls, all or nothing) | `execute`, each call held to the same rules |
 | | Account upgrade | `upgrade(wasm_hash)`, owner only; API action only, no screen yet |
 | | Multi-device | Several passkeys on one account |
@@ -55,7 +55,7 @@ browser ──passkey signs the payload──▶ /v1/stellar/submit ──paymas
 | Starknet | A passkey account in Cairo with sponsored execution, a lock and daily limits (`contracts/starknet`, 4 snforge tests with real WebAuthn signatures). **Not deployed:** Sepolia refuses Sierra 1.9.5 from Cairo 2.21; it needs a Cairo 2.12 build. |
 | Bridging out | USDC and XLM to Ethereum, Base, Arbitrum, Solana, Sui and Starknet through NEAR Intents 1Click (Networks page). Soroban transactions can't carry a memo, so the account pays 1Click's deposit address as a muxed M address with the memo as its ID. 1Click won't refund to a contract, so refunds go to `STELLAR_BRIDGE_REFUND_TO` (default: the paymaster) and the worker pays the user back once. Off unless `STELLAR_BRIDGE_ENABLED=1`; mainnet only, because 1Click has no testnet. Tested on testnet against a stand-in for 1Click: the muxed deposit, tracking and refund. **A real mainnet bridge has not been run.** |
 | Swaps | XLM ⇄ USDC from the account through the Soroswap router (`STELLAR_SWAP_ROUTER`, defaults to Soroswap's deployment). The router pulls the input through the account's own authorization, so limits, lock and allowlist apply; a minimum out from a fresh quote is signed, or nothing is swapped. Tested on testnet with a real passkey-signed swap. |
-| Mainnet operations | `scripts/stellar-deploy.ts` deploys in one command (dry run first, re-runnable). An hourly upkeep renews the shared code and factory rent, restores archived accounts when used, watches the paymaster's XLM and USDC and pauses new accounts when XLM is critically low. `GET /v1/stellar/health` shows all of it. Deploy and upkeep tested on testnet. |
+| Mainnet operations | `scripts/stellar-deploy.ts` deploys in one command (dry run first, re-runnable). An hourly upkeep renews the shared code and factory rent, restores archived accounts when used, watches the paymaster's XLM and USDC and warns when they run low (sign-ups are never paused). `GET /v1/stellar/health` shows all of it. Deploy and upkeep tested on testnet. |
 | Muxed (M) addresses | Transfers accept M addresses. A SEP-7 link with a numeric memo (`MEMO_ID`) is paid to the M address. A text or hash memo is refused, because a Klyro account can't send one. |
 | Base (EVM) | The passkey's Coinbase Smart Wallet address on Base and Base Sepolia (from the live factory), with balances. Receive only: sending needs a bundler and gas. |
 
@@ -77,7 +77,7 @@ browser ──passkey signs the payload──▶ /v1/stellar/submit ──paymas
 - `KYC_PROVIDER=mock` is for development only: numbers starting `000` fail, and production refuses to start with it.
 - If `KYC_PROVIDER` is unset, development uses `mock` and production uses `none`. With `none`, tier limits are off.
 - Tier 3 reviews: `POST /v1/stellar/admin/kyc/:address/review` with `Authorization: Bearer $ADMIN_TOKEN` and a body of `{ "approve": true }`.
-- The limits are enforced by the relayer, because Klyro pays every fee. Someone who submits transactions to the contract themselves, paying their own fees, is held only to the contract's limits. To make a tier binding on-chain, also set matching contract limits.
+- The limits are enforced by the relayer, because Klyro relays every transaction. Someone who submits transactions to the contract themselves, paying their own fees, is held only to the contract's limits. To make a tier binding on-chain, also set matching contract limits.
 
 ## Webhooks
 

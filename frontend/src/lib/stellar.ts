@@ -129,6 +129,8 @@ export interface AccountState {
   recovery: { newKey: string; approvals: string[]; executableAt: number } | null
   balances: Record<string, string>
   wasmHash: string | null
+  /** USDC in fees that will be added to the next payment (settings changes, swaps and the like past the free ones). */
+  feesOwed?: string
 }
 export type RiskLevel = 'info' | 'warn' | 'block'
 export interface Risk {
@@ -286,8 +288,8 @@ export const stellarConfig = () =>
 export const stellar = {
   health: () => call<{ ok: boolean; latencyMs: number; ledger: number | null; status: string; network: string }>('GET', '/v1/stellar/health'),
   state: (address: string) => call<AccountState>('GET', `/v1/stellar/accounts/${address}/state`),
-  lookup: (publicKey: string) => call<{ address: string; exists: boolean }>('GET', `/v1/stellar/accounts/lookup?publicKey=${encodeURIComponent(publicKey)}`),
-  create: (publicKey: string, credentialId: string, label: string, ref?: string) => call<{ address: string; tx: string; explorer: string }>('POST', '/v1/stellar/accounts', { publicKey, credentialId, label, ...(ref ? { ref } : {}) }),
+  lookup: (publicKey: string) => call<{ address: string; exists: boolean; deployed: boolean }>('GET', `/v1/stellar/accounts/lookup?publicKey=${encodeURIComponent(publicKey)}`),
+  create: (publicKey: string, credentialId: string, label: string, ref?: string) => call<{ address: string; tx: string | null; explorer: string | null; deployed: boolean }>('POST', '/v1/stellar/accounts', { publicKey, credentialId, label, ...(ref ? { ref } : {}) }),
   /** People who created a wallet from this wallet's invite link. */
   referrals: (address: string) => call<{ count: number; items: { name: string | null; joinedAt: string }[] }>('GET', `/v1/stellar/accounts/${address}/referrals`, undefined, true),
   prepare: (account: string, action: StellarAction, requestId?: string, feeMode: FeeMode = 'auto') => call<Prepared>('POST', '/v1/stellar/prepare', { account, action, requestId, feeMode }),

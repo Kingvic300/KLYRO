@@ -40,7 +40,7 @@
 <div class="cards">
   <div class="card hi"><div class="k">To launch and run year one</div><div class="v">222 XLM + 50 USDC</div><div class="s">about $77.34 before user growth</div></div>
   <div class="card"><div class="k">Of which actually spent</div><div class="v">$14.73</div><div class="s">the rest is balances that stay yours</div></div>
-  <div class="card"><div class="k">Each new user</div><div class="v">up to $0.09</div><div class="s">0.75 XLM, one time, paid by Klyro</div></div>
+  <div class="card"><div class="k">Each new user</div><div class="v">up to $0.09</div><div class="s">0.75 XLM, once, only when they first transact</div></div>
 </div>
 
 <h2>1. The launch budget</h2>
@@ -74,7 +74,7 @@
 <p>Users never need XLM. Klyro's fee account pays the network, and the user pays Klyro back in USDC once past the free allowance:</p>
 <table>
   <tr><th>Transaction</th><th>Who pays the network fee</th></tr>
-  <tr><td>Creating the account</td><td>Klyro, always. It never uses up a free transaction.</td></tr>
+  <tr><td>Creating the account</td><td>Klyro, always, at the account's first outgoing transaction once it holds money. It never uses up a free transaction.</td></tr>
   <tr><td>The first 3 transactions of each day (UTC)</td><td>Klyro.</td></tr>
   <tr><td>Cash-outs to a bank and bridges to other chains</td><td>Klyro, always, and they never count toward the 3. Klyro's cash-out and bridge fee already covers it.</td></tr>
   <tr><td>A payment past the 3</td><td>The user, in USDC, inside the same transaction.</td></tr>
@@ -93,7 +93,7 @@
 <h2>3. Running costs as you grow</h2>
 <table>
   <tr><th>Per user or action</th><th class="n">XLM</th><th class="n">USD</th><th>When, and who pays</th></tr>
-  <tr><td>New user account</td><td class="n">up to 0.75</td><td class="n">$0.09</td><td>Once per user. Klyro.</td></tr>
+  <tr><td>New user account</td><td class="n">up to 0.75</td><td class="n">$0.09</td><td>Once per user, at their first transaction. Klyro. Sign-ups that never transact cost nothing.</td></tr>
   <tr><td>Storage renewal per active account</td><td class="n">0.14/month</td><td class="n">$0.02</td><td>After its first 120 days, only while used. Part of the user's own transactions.</td></tr>
   <tr><td>Payment, swap or settings change</td><td class="n">0.0012</td><td class="n">$0.0001</td><td>Each transaction. Klyro pays for 3 a day per user; after that the user pays in USDC.</td></tr>
   <tr><td>App session key (subscriptions, games)</td><td class="n">0.3</td><td class="n">$0.04</td><td>Each session created. Klyro only when it is one of the 3 free that day; otherwise the user.</td></tr>
@@ -109,15 +109,15 @@
   <tr><td>1,000</td><td class="n">750</td><td class="n">700</td><td class="n">144</td><td class="n">1,594</td><td class="n">$196</td></tr>
   <tr><td>10,000</td><td class="n">7,500</td><td class="n">7,000</td><td class="n">1,440</td><td class="n">15,940</td><td class="n">$1,961</td></tr>
 </table>
-<p class="note">Assumes sign-ups spread evenly over the year, each user active about six months on average with 20 transactions a month. Add the launch budget from section 1. Account cost uses the upper bound; real accounts are often cheaper. At 20 transactions a month, every one fits inside the 3 free a day, so the Transactions column is the most Klyro pays: heavier users pay their own fees past the 3.</p>
-<p>The fee account's 100 XLM starting balance covers about 133 sign-ups. The hourly upkeep warns below 100 XLM and pauses new sign-ups below 50 XLM, so you are never surprised by an empty fee account.</p>
+<p class="note">Counts every sign-up as transacting, so it is an upper bound. Assumes sign-ups spread evenly over the year, each user active about six months on average with 20 transactions a month. Add the launch budget from section 1. Account cost uses the upper bound; real accounts are often cheaper. At 20 transactions a month, every one fits inside the 3 free a day, so the Transactions column is the most Klyro pays: heavier users pay their own fees past the 3.</p>
+<p>The fee account's 100 XLM starting balance covers about 133 sign-ups. The hourly upkeep warns below 100 XLM, so you are never surprised by an empty fee account. Sign-ups are never paused.</p>
 </div>
 
 <h2>4. The developer SDK (Klyro Connect)</h2>
 <p>Klyro Connect lets other apps use people's Klyro accounts. Each SDK call has a different cost to Klyro:</p>
 <table>
   <tr><th>SDK call</th><th>What it costs Klyro on-chain</th></tr>
-  <tr><td><code>connect()</code></td><td>Nothing for an existing user. Up to 0.75 XLM ($0.09) when it creates a new account in the popup.</td></tr>
+  <tr><td><code>connect()</code></td><td>Nothing. A new user gets an address at once; their account (up to 0.75 XLM, $0.09) is created only at their first transaction.</td></tr>
   <tr><td><code>pay(requestId)</code></td><td>One transaction: 0.0012 XLM, inside the user's 3 free a day; after that the user pays it.</td></tr>
   <tr><td><code>signMessage()</code></td><td>Nothing: a passkey signature, never sent to the network.</td></tr>
   <tr><td><code>requestSession()</code></td><td>0.3 XLM ($0.04) per session key, then 0.011 XLM per payment it makes; the user pays past the 3 free a day.</td></tr>
@@ -138,7 +138,7 @@
 
 <h2>5. How to bring the cost down</h2>
 <ul>
-  <li><b>Create accounts lazily.</b> Every user's account address is known before the account exists. If deposits to that address work before deployment (Stellar's token contracts should allow it; not yet tested in Klyro), Klyro could deploy only at a user's first outgoing transaction, so sign-ups that never transact would cost nothing. This is the largest possible saving.</li>
+  <li><b>Create accounts lazily.</b> Done. A sign-up gets its address at once and can receive money there; the account is deployed only at its first outgoing transaction, and only once it holds money. Tested on testnet on 4 December 2026: USDC and XLM sent to an address before its account existed were there after deployment. Sign-ups that never transact, including fake ones, cost nothing.</li>
   <li><b>Users pay past the free allowance.</b> Done: past 3 transactions a day, users pay every network fee in USDC. A small USDC charge on the first deposit would also move part of the account cost to users.</li>
   <li><b>Price session keys</b> in Klyro Connect, since each one prepays 120 days of storage.</li>
   <li><b>Shrink the account contract.</b> Rent is per byte; every KB removed from the 24.7 KB contract lowers the code rent for good.</li>

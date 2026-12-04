@@ -32,7 +32,7 @@ type Method = 'passkey' | 'phone'
 const promises = [
   { title: 'Nothing to write down', body: 'Your key lives in your device or browser, never in a phrase you have to store.' },
   { title: 'Recover without a phrase', body: 'Add guardians later. They can restore access after a timelock you control.' },
-  { title: 'No gas tokens needed to start', body: 'Network fees are sponsored, so you can act before you hold XLM, SOL or any other gas token.' },
+  { title: 'No gas tokens needed to start', body: 'Klyro pays the network fee for your first 3 transactions each day; after that you pay a tiny fee in USDC. You never need XLM, SOL or any other gas token.' },
 ]
 
 export default function Onboard() {

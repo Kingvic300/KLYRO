@@ -142,21 +142,27 @@ export class StellarService {
     const ctx = this.ctx
     const n = net(ctx)
     const i = body(z.object({ publicKey: pubKeyField, credentialId: z.string().min(1).max(1024), label: z.string().min(1).max(60).default('First device'), ref: z.string().trim().max(60).optional() }))
-    if ((await lastUpkeep(ctx))?.paymaster.paused) throw unavailable('Klyro is not creating new Stellar accounts for a moment. Try again later.', 'paymaster_low')
     const key = uncompressed(decodeB64(i.publicKey))
-    let created
+    /*
+     * Lazy creation: the address is derived from the passkey and can receive money at once, but
+     * the contract is deployed (paid by Klyro) only at the first outgoing transaction, and only
+     * once the account holds money. A sign-up that never transacts costs Klyro nothing, which
+     * also makes fake sign-ups free to ignore.
+     */
+    let address
     try {
-      created = await createAccount(n, key, ctx.cfg.WEBAUTHN_RP_ID)
+      address = await accountAddress(n, key, ctx.cfg.WEBAUTHN_RP_ID)
     } catch (e) {
-      ctx.log.warn({ err: (e as Error).message }, 'stellar create failed')
-      if (process.env.DEBUG_ERRORS === '1') console.error('stellar create failed:', e)
-      throw unavailable('Could not create the account on Stellar right now. Try again in a minute.')
+      ctx.log.warn({ err: (e as Error).message }, 'stellar address failed')
+      throw unavailable('Could not reach Stellar right now. Try again in a minute.')
     }
-    await ctx.db.query('insert into stellar_accounts (address, network, public_key, credential_id) values ($1,$2,$3,$4) on conflict (address) do nothing', [created.address, n.name, Buffer.from(key), i.credentialId])
-    await ctx.db.query('insert into stellar_devices (address, public_key, credential_id, label) values ($1,$2,$3,$4) on conflict do nothing', [created.address, Buffer.from(key), i.credentialId, i.label])
-    if (i.ref) await this.recordReferral(created.address, i.ref).catch((e) => ctx.log.warn({ err: (e as Error).message }, 'referral not recorded'))
-    await event(ctx, { address: created.address, kind: 'account', title: 'Account created', detail: { device: i.label, feeMode: 'creation' }, txHash: created.hash, ipHash: ipHash })
-    return { address: created.address, tx: created.hash, explorer: explorerTx(n, created.hash) }
+    const fresh = await ctx.db.query('insert into stellar_accounts (address, network, public_key, credential_id) values ($1,$2,$3,$4) on conflict (address) do nothing returning address', [address, n.name, Buffer.from(key), i.credentialId])
+    await ctx.db.query('insert into stellar_devices (address, public_key, credential_id, label) values ($1,$2,$3,$4) on conflict do nothing', [address, Buffer.from(key), i.credentialId, i.label])
+    if (fresh.rowCount) {
+      if (i.ref) await this.recordReferral(address, i.ref).catch((e) => ctx.log.warn({ err: (e as Error).message }, 'referral not recorded'))
+      await event(ctx, { address, kind: 'account', title: 'Account created', detail: { device: i.label, feeMode: 'creation' }, ipHash: ipHash })
+    }
+    return { address, tx: null, explorer: null, deployed: await accountExists(n, address) }
   }
 
   /**
@@ -196,23 +202,32 @@ export class StellarService {
     const n = net(ctx)
     const q = query(z.object({ publicKey: pubKeyField }))
     const address = await accountAddress(n, uncompressed(decodeB64(q.publicKey)), ctx.cfg.WEBAUTHN_RP_ID)
-    return { address, exists: await accountExists(n, address) }
+    const deployed = await accountExists(n, address)
+    // `exists`: Klyro knows this account (it may not be deployed yet: see postAccounts).
+    const known = deployed || (await ctx.db.query('select 1 from stellar_accounts where address = $1', [address])).rowCount! > 0
+    return { address, exists: known, deployed }
   }
 
   async getAccountsByAddressState(addressParam: string) {
     const ctx = this.ctx
     const n = net(ctx)
     const address = stellarAddress.parse(addressParam)
-    const [s, { rows }] = await Promise.all([
+    const [s, { rows }, owed] = await Promise.all([
       readAccount(n, address),
       ctx.db.query('select public_key, label, credential_id, added_at, last_used_at, removed_at from stellar_devices where address = $1', [address]),
+      feesOwed(ctx, address),
     ])
     const labels = new Map(rows.map((d) => [Buffer.from(d.public_key).toString('base64'), d]))
+    // Not deployed yet (lazy creation): its one passkey is the one it was created with.
+    const passkeys = s.exists ? s.passkeys : rows.filter((d) => !d.removed_at).map((d) => Buffer.from(d.public_key).toString('base64'))
     return ({
       ...s,
+      passkeys,
+      /** USDC in fees added to this account's next payment (settings changes, swaps and the like past the free ones). */
+      feesOwed: fromUnits(owed),
       limits: Object.fromEntries(Object.entries(s.limits).map(([k, v]) => [tokenOf(n, k).symbol, { contract: k, perTx: fromUnits(v.perTx), daily: fromUnits(v.daily), spentToday: fromUnits(v.spentToday) }])),
       balances: Object.fromEntries(Object.entries(s.balances).map(([k, v]) => [k, fromUnits(v)])),
-      devices: s.passkeys.map((k) => {
+      devices: passkeys.map((k) => {
         const d = labels.get(k)
         return { publicKey: k, label: d?.label ?? 'Unnamed passkey', credentialId: d?.credential_id ?? null, addedAt: d?.added_at ?? null, lastUsedAt: d?.last_used_at ?? null }
       }),
@@ -259,7 +274,8 @@ export class StellarService {
       const v = verifyAssertion(assertion, { publicKey: key, challenge: decodeB64(challenge), origins: ctx.cfg.webauthnOrigins, rpId: ctx.cfg.WEBAUTHN_RP_ID, storedSignCount: 0 })
       if (!v.ok) continue
       const st = await readAccount(n, d.address)
-      if (!st.passkeys.includes(Buffer.from(key).toString('base64'))) continue
+      // Not deployed yet: the address is derived from its first passkey, so that proves it.
+      if (st.exists ? !st.passkeys.includes(Buffer.from(key).toString('base64')) : (await accountAddress(n, key, ctx.cfg.WEBAUTHN_RP_ID)) !== d.address) continue
       const token = randomToken(32)
       await ctx.redis.set(`st:tok:${createHash('sha256').update(token).digest('hex')}`, d.address, 'EX', TOKEN_TTL)
       await ctx.db.query('update stellar_devices set last_used_at = now() where address = $1 and public_key = $2', [d.address, Buffer.from(key)])
@@ -341,12 +357,45 @@ export class StellarService {
       throw unauthorized('The passkey signature did not verify.')
     }
     const s = await readAccount(n, ch.address)
-    if (!s.passkeys.includes(Buffer.from(key).toString('base64'))) throw unauthorized('That passkey is not on this account.')
+    // Not deployed yet: the address itself is derived from its first passkey, so that proves it.
+    const onAccount = s.exists ? s.passkeys.includes(Buffer.from(key).toString('base64')) : (await accountAddress(n, key, ctx.cfg.WEBAUTHN_RP_ID)) === ch.address
+    if (!onAccount) throw unauthorized('That passkey is not on this account.')
     const token = randomToken(32)
     await ctx.redis.set(`st:tok:${createHash('sha256').update(token).digest('hex')}`, ch.address, 'EX', TOKEN_TTL)
     await ctx.db.query('update stellar_devices set last_used_at = now() where address = $1 and public_key = $2', [ch.address, Buffer.from(key)])
     await event(ctx, { address: ch.address, kind: 'sign_in', title: 'Signed in', detail: { device: i.assertion.credentialId.slice(0, 12) }, ipHash: ipHash })
     return { token, address: ch.address, expiresIn: TOKEN_TTL }
+  }
+
+  /**
+   * Deploys an account at its first outgoing transaction (Klyro pays: the one creation fee).
+   * Refused while the account holds nothing, so only funded accounts ever cost Klyro anything.
+   * Returns a blocked review when it refuses, null once the account is live.
+   */
+  private async activate(address: string) {
+    const ctx = this.ctx
+    const n = net(ctx)
+    const row = (await ctx.db.query<{ public_key: Buffer }>('select public_key from stellar_accounts where address = $1', [address])).rows[0]
+    if (!row) throw notFound('No Klyro account at that address.')
+    const s = await readAccount(n, address)
+    if (!Object.values(s.balances).some((b) => BigInt(b) > 0n)) {
+      const preview = { kind: 'account', title: 'Add money first', summary: 'Your account goes live on Stellar with its first payment. Add money to it first.', network: n.name, effects: [], risks: [{ level: 'block' as const, code: 'fund_first', title: 'Add money first', explain: 'Receive or deposit any amount. Klyro then creates your account on Stellar for free with your first transaction.' }], feePaidBy: 'Klyro' as const, fee: null }
+      return { id: null, payload: null, preview, blocked: true }
+    }
+    // One deploy at a time per account; the factory returns the existing account if it raced.
+    const lock = `st:activate:${address}`
+    if (!(await ctx.redis.set(lock, '1', 'EX', 120, 'NX'))) throw unavailable('Your account is being set up. Try again in a few seconds.', 'activating')
+    try {
+      const created = await createAccount(n, uncompressed(row.public_key), ctx.cfg.WEBAUTHN_RP_ID)
+      if (created.address !== address) throw new Error(`factory returned ${created.address}`)
+      await event(ctx, { address, kind: 'account', title: 'Account activated on Stellar', detail: { feeMode: 'creation' }, txHash: created.hash })
+    } catch (e) {
+      ctx.log.warn({ err: (e as Error).message, address }, 'stellar activate failed')
+      throw unavailable('Could not set up your account on Stellar right now. Try again in a minute.')
+    } finally {
+      await ctx.redis.del(lock)
+    }
+    return null
   }
 
   async postPrepare(body: Reader, res: Response) {
@@ -355,6 +404,10 @@ export class StellarService {
     const i = body(z.object({ account: stellarAddress, action: stellarAction, requestId: z.string().max(40).optional(), feeMode: z.enum(['auto', 'sponsored', 'usdc']).default('auto') }))
     const original = i.action
     if (i.requestId) await checkRequest(ctx, i.requestId, original)
+    if (!(await accountExists(n, i.account))) {
+      const first = await this.activate(i.account)
+      if (first) return first
+    }
     // Cash-outs and bridges are paid to Klyro (amount + fee) through a payment request; say so.
     const bridgeFees: { asset: 'XLM' | 'USDC'; amount: string; kind: 'bridge' | 'cash-out' }[] = []
     // What the person is really doing when the payment goes to Klyro: cashing out, or bridging.

@@ -216,6 +216,8 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     expect(c.status).toBe(201)
     address = c.json.address
     expect(address).toMatch(/^C/)
+    // Lazy creation: an address only, no contract and no cost to Klyro until the first transaction.
+    expect(c.json).toMatchObject({ tx: null, deployed: false })
     const n = stellarNet(ctx)!
     // A payee of our own (not the paymaster, which Klyro never flags as a new recipient).
     const kp = Keypair.random()
@@ -227,12 +229,41 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     const v = await call('POST', '/v1/stellar/auth/verify', { id: ch.json.id, publicKey: pub, assertion: pk.assert(decodeB64(ch.json.challenge)) })
     expect(v.status).toBe(200)
     token = v.json.token
-    const lookup = await call('GET', `/v1/stellar/accounts/lookup?publicKey=${encodeURIComponent(pub)}`)
-    expect(lookup.json).toEqual({ address, exists: true })
+    let lookup = await call('GET', `/v1/stellar/accounts/lookup?publicKey=${encodeURIComponent(pub)}`)
+    expect(lookup.json).toEqual({ address, exists: true, deployed: false })
+    const before = await call('GET', `/v1/stellar/accounts/${address}/state`)
+    expect(before.json).toMatchObject({ exists: false, balances: { XLM: '20' }, feesOwed: '0' })
+    expect(before.json.passkeys).toHaveLength(1)
+    // The first transaction deploys it (the 20 XLM received before is there), then reviews as usual.
+    const first = await call('POST', '/v1/stellar/prepare', { account: address, action: { type: 'set_allowlist', on: false } })
+    expect(first.json.blocked).toBe(false)
+    lookup = await call('GET', `/v1/stellar/accounts/lookup?publicKey=${encodeURIComponent(pub)}`)
+    expect(lookup.json).toEqual({ address, exists: true, deployed: true })
     const st = await call('GET', `/v1/stellar/accounts/${address}/state`)
+    expect(st.json.balances.XLM).toBe('20')
     const cfg = await call('GET', '/v1/stellar/config')
     expect(st.json.wasmHash).toMatch(/^[0-9a-f]{64}$/)
     expect(st.json.wasmHash).toBe(cfg.json.latestWasm) // a new account runs the latest version
+  })
+
+  it('never deploys an account that holds nothing', async () => {
+    const other = new VirtualPasskey()
+    const otherPub = b64(other.publicKey)
+    const c = await call('POST', '/v1/stellar/accounts', { publicKey: otherPub, credentialId: other.credentialId, label: 'Empty' })
+    expect(c.json.deployed).toBe(false)
+    const ch = await call('POST', '/v1/stellar/auth/challenge', { address: c.json.address })
+    const v = await call('POST', '/v1/stellar/auth/verify', { id: ch.json.id, publicKey: otherPub, assertion: other.assert(decodeB64(ch.json.challenge)) })
+    expect(v.status).toBe(200) // signs in before it exists: the address is derived from the passkey
+    const saved = token
+    token = v.json.token
+    try {
+      const p = await call('POST', '/v1/stellar/prepare', { account: c.json.address, action: { type: 'lock' } })
+      expect(p.json.blocked).toBe(true)
+      expect(p.json.preview.risks.map((r: { code: string }) => r.code)).toEqual(['fund_first'])
+      expect((await call('GET', `/v1/stellar/accounts/lookup?publicKey=${encodeURIComponent(otherPub)}`)).json.deployed).toBe(false)
+    } finally {
+      token = saved
+    }
   })
 
   it('signs a computer in from the phone: QR request, passkey-approved on the phone, picked up once', async () => {
@@ -1013,7 +1044,7 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     expect(p1.json.payout).toMatchObject({ amountNgn: '1500', status: 'awaiting_deposit', customerRef: 'user_42', refundTo: address, metadata: { withdrawal: 'w_9' }, bank: { accountName: 'ADA OBI', accountLast4: '7890' } })
     expect((await k('POST', '/v1/connect/naira/payouts', { bankCode: '033', accountNumber: '1234567890', amountNgn: 1500, idempotencyKey: 'payout-0001' })).json).toMatchObject({ replayed: true, payout: { id: p1.json.payout.id } })
     // Linq asked to refund failures to the paymaster (a G account), never to the app's contract.
-    expect(linq.orders[linq.orders.length - 1]).toMatchObject({ refundAddress: n.paymaster.publicKey(), manualDeposit: true, customerRef: expect.stringMatching(/^app_\w+:user_42$/) })
+    expect(linq.orders[linq.orders.length - 1]).toMatchObject({ refundAddress: n.paymaster.publicKey(), manualDeposit: true, customerRef: expect.stringMatching(/^app_[\w-]+:user_42$/) })
     // The app pays from its own Stellar account (here: the paymaster stands in), with the memo.
     const appPays = async (memo: string, amount: string) => {
       const t = new TransactionBuilder(await s.getAccount(n.paymaster.publicKey()), { fee: '1000', networkPassphrase: n.passphrase })

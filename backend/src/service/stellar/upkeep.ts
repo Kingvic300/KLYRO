@@ -4,8 +4,8 @@
  *     the factory are shared: if their rent ran out, no account could run. They are renewed here
  *     (paid by the paymaster) once fewer than STELLAR_RENEW_BELOW_DAYS remain.
  *   - The paymaster. It pays every fee, every new account and refunds, so its XLM and USDC are
- *     checked against STELLAR_PAYMASTER_MIN_XLM / _USDC. Below half the XLM minimum, new account
- *     creation pauses (payments keep working) until it is topped up.
+ *     checked against STELLAR_PAYMASTER_MIN_XLM / _USDC and logged as an error when low. Sign-ups
+ *     are never paused: a low balance only warns.
  * The last result is cached for GET /v1/stellar/health.
  */
 import { Address } from '@stellar/stellar-sdk'
@@ -23,7 +23,7 @@ const KEY = 'st:upkeep'
 export interface Upkeep {
   at: string
   rent: { name: string; daysLeft: number | null; renewed?: string }[]
-  paymaster: { address: string; xlm: string; usdc: string; lowXlm: boolean; lowUsdc: boolean; paused: boolean }
+  paymaster: { address: string; xlm: string; usdc: string; lowXlm: boolean; lowUsdc: boolean }
 }
 
 const addr = (a: string) => new Address(a).toScVal()
@@ -51,7 +51,6 @@ export async function paymasterFunds(ctx: Ctx, n: StellarDeployment) {
     usdc: fromUnits(BigInt(usdc as bigint)),
     lowXlm: x < ctx.cfg.STELLAR_PAYMASTER_MIN_XLM,
     lowUsdc: u < ctx.cfg.STELLAR_PAYMASTER_MIN_USDC,
-    paused: x < ctx.cfg.STELLAR_PAYMASTER_MIN_XLM / 2,
   }
 }
 export async function upkeepTick(ctx: Ctx): Promise<Upkeep | null> {
@@ -85,7 +84,7 @@ export async function upkeepTick(ctx: Ctx): Promise<Upkeep | null> {
   for (const x of rent) if (x.daysLeft === null || x.daysLeft < 14) ctx.log.error({ entry: x.name, daysLeft: x.daysLeft }, 'stellar contract rent is about to run out')
 
   const paymaster = await paymasterFunds(ctx, n)
-  if (paymaster.lowXlm) ctx.log.error({ ...paymaster }, paymaster.paused ? 'stellar paymaster XLM critically low: new accounts paused' : 'stellar paymaster XLM low')
+  if (paymaster.lowXlm) ctx.log.error({ ...paymaster }, 'stellar paymaster XLM low: top it up')
   if (paymaster.lowUsdc) ctx.log.warn({ usdc: paymaster.usdc }, 'stellar paymaster USDC low')
   const out: Upkeep = { at: new Date().toISOString(), rent, paymaster }
   await ctx.redis.set(KEY, JSON.stringify(out), 'EX', 3 * 3600).catch(() => {})

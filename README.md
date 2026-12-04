@@ -4,7 +4,7 @@
 
 <h1 align="center">Klyro</h1>
 
-<p align="center">A passkey smart wallet for Stellar and Solana. No seed phrase, no gas needed for fees.</p>
+<p align="center">A passkey smart wallet for Stellar and Solana. No seed phrase, and no gas token needed: fees are free for 3 transactions a day, then paid in USDC.</p>
 
 ---
 
@@ -14,7 +14,7 @@ People sign in with Face ID, a fingerprint, a security key or a PIN-locked brows
 
 ## Stellar first
 
-Klyro launches on **Stellar**. The passkey account is a Soroban contract (`contracts/stellar/`) deployed on testnet through the factory `CBIXE5WOXU3KLGXKUOCBL7DVB6IIS6FABDTYDCYQDFJC4JVXO4QZ3KMZ`. It enforces spending limits, an address allowlist, an emergency lock, session keys, batching and guardian recovery itself, and Klyro pays every fee. On top of it, the app has:
+Klyro launches on **Stellar**. The passkey account is a Soroban contract (`contracts/stellar/`). Its factory is deployed on mainnet at `CAP37H4DZN2RE4DYCKXWRJ4XTD5OVAAP2H6YV7RDLSVWHJIQD4DUSQ5Q` and on testnet at `CBIXE5WOXU3KLGXKUOCBL7DVB6IIS6FABDTYDCYQDFJC4JVXO4QZ3KMZ`. The contract is not audited, and the mainnet fee account is not funded for launch yet. It enforces spending limits, an address allowlist, an emergency lock, session keys, batching and guardian recovery itself. The account is created on Stellar at its first transaction, once it holds money, and Klyro pays for that. Klyro also pays the fees of 3 transactions a day, cash-outs and bridges; past that, the user pays in USDC. On top of it, the app has:
 
 - a review of every action, built from the server's simulation, with risk checks;
 - KYC tiers like Nigerian banks: NIN, then BVN, then address and ID;

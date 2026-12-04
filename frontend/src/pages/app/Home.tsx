@@ -52,7 +52,7 @@ function Inner() {
   return (
     <PullToRefresh onRefresh={refresh}>
       <motion.div initial="hidden" animate="show" className="grid gap-5 lg:grid-cols-3">
-        <BalanceCard balances={state?.balances} rows={history.tl.data ? history.rows : null} />
+        <BalanceCard balances={state?.balances} feesOwed={state?.feesOwed} rows={history.tl.data ? history.rows : null} />
         <AsksForYou />
         <BillReminders />
         <InsightsCard />
@@ -91,7 +91,7 @@ function Inner() {
 }
 
 /** The balance in naira, kobo smaller, and the four things people do most. */
-function BalanceCard({ balances, rows }: { balances?: Record<string, string>; rows: Row[] | null }) {
+function BalanceCard({ balances, feesOwed, rows }: { balances?: Record<string, string>; feesOwed?: string; rows: Row[] | null }) {
   const w = useWorth(balances)
   const name = useStore((s) => s.account?.passkey.label)
   const hidden = useStore((s) => s.hideBalance)
@@ -126,6 +126,7 @@ function BalanceCard({ balances, rows }: { balances?: Record<string, string>; ro
         <HistoryButton className="shrink-0 border-line bg-raise/60" />
       </div>
       <Trend now={ngn} rows={rows} worth={w} />
+      {Number(feesOwed ?? 0) > 0 && <p className="relative mt-3 text-xs text-dim">{feesOwed} USDC in fees will be added to your next payment.</p>}
       <div className="relative mt-6 grid grid-cols-4 gap-2 sm:max-w-md sm:gap-4">
         {ACTIONS.map((a) => (
           <Link key={a.to} to={a.to} onClick={() => haptic()} data-tour={a.primary ? 'pay' : undefined} className="group flex flex-col items-center gap-2 text-xs font-medium sm:text-sm">
