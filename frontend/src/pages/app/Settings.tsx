@@ -4,7 +4,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { Bell, ChevronRight, Shuffle, Smile, Download, Eye, EyeOff, Fingerprint, Info, KeyRound, Loader2, Lock, Mail, Monitor, Moon, ShieldCheck, SlidersHorizontal, Smartphone, Sun, Timer, Trash2, Usb, Wallet, Zap } from 'lucide-react'
 import { approve } from '../../components/Approval'
-import { toast } from '../../components/Toast'
+import { toast, ErrorToast } from '../../components/Toast'
 import { Button, CopyText, Field, Segmented, cx, ease, rise, useTheme } from '../../components/ui'
 import { explainApiError, useFeatures } from '../../lib/api'
 import { downloadBackup } from '../../lib/backup'
@@ -688,8 +688,8 @@ function UnlockPinPanel({ credentialId, isSet, onChange }: { credentialId: strin
         <Field label={`${isSet ? 'New' : ''} PIN (${UNLOCK_PIN_DIGITS} digits)`.trim()} type="password" inputMode="numeric" autoComplete="new-password" value={pin} onChange={(e) => setPin(digitsOnly(e.target.value))} />
         <Field label="Confirm PIN" type="password" inputMode="numeric" autoComplete="new-password" value={pin2} onChange={(e) => setPin2(digitsOnly(e.target.value))} />
       </div>
-      {problem && <p className="text-sm text-bad">{problem}</p>}
-      {pin2.length === UNLOCK_PIN_DIGITS && pin !== pin2 && <p className="text-sm text-bad">The PINs don't match.</p>}
+      <ErrorToast message={problem} title="Choose another PIN" settle={600} />
+      <ErrorToast message={pin2.length === UNLOCK_PIN_DIGITS && pin !== pin2 && "The PINs don't match."} title="Check your PIN" settle={600} />
       <Button
         variant="primary"
         className="h-12 w-full"

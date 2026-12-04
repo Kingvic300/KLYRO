@@ -7,7 +7,7 @@ import { reviewStellar } from '../../components/StellarReview'
 import { setState, uid, useStore } from '../../lib/store'
 import { CHAINS, bridge, cachedDeposit, detectChains, market, myAddress, short, evm, signSuiChallenge, stellar, sui, type BridgeDestination, type BridgeOrder, type ChainId } from '../../lib/stellar'
 import { Link, useSearchParams } from 'react-router-dom'
-import { toast } from '../../components/Toast'
+import { toast, ErrorToast } from '../../components/Toast'
 
 export default function Chains() {
   return (
@@ -156,7 +156,7 @@ function AddWallet() {
             </button>
           ))}
         </div>
-        {address.trim() && fits.length === 0 && <p className="text-xs text-bad">That doesn't look like an address on any supported network.</p>}
+        <ErrorToast message={address.trim() && fits.length === 0 && "That doesn't look like an address on any supported network."} title="Check the address" settle={800} />
         {fits.length > 1 && !chain && <p className="text-xs text-dim">This format is used by {fits.map((f) => CHAINS[f].name).join(' and ')}. Pick the network.</p>}
         {mismatch && (
           <p className="flex gap-2 rounded-xl border border-warn/40 bg-warn/10 px-3 py-2 text-xs text-warn">

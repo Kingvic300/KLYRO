@@ -57,7 +57,7 @@ function Sheet({ plan }: { plan: Plan }) {
   const [phase, setPhase] = useState<Phase>('review')
   const [checks, setChecks] = useState<Check[]>([])
   const [shown, setShown] = useState(0)
-  const [error, setError] = useState('')
+  const [, setError] = useState('')
   const [sig, setSig] = useState('')
   const [relay, setRelay] = useState<{ state: string; job?: Job } | null>(null)
   const isBlocked = blocked(plan)
@@ -252,12 +252,6 @@ function Sheet({ plan }: { plan: Plan }) {
             </>
           ) : (
             <div className="mt-6">
-              {error && phase === 'error' && (
-                <p className="mb-4 flex gap-2 rounded-xl bg-bad/10 px-3 py-2.5 text-sm text-bad">
-                  <XCircle className="mt-0.5 size-4 shrink-0" />
-                  {error}
-                </p>
-              )}
               {checks.length > 0 && (
                 <>
                   <p className="micro mb-2">On-chain verification, run locally</p>

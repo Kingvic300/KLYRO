@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { AlertTriangle, CheckCircle2, Info, X } from 'lucide-react'
 import { cx, ease } from './ui'
@@ -33,6 +33,19 @@ export const toast = {
   success: (title: string, body?: string) => push('success', title, body),
   error: (title: string, body?: string) => (haptic('warn'), push('error', title, body)),
   info: (title: string, body?: string) => push('info', title, body),
+}
+
+/**
+ * Errors are toasts, never inline text. Shows `message` as an error toast when it appears or
+ * changes (null clears nothing). `settle` waits that long first, so a check on a field being
+ * typed into speaks once the typing stops, not on every key.
+ */
+export function useErrorToast(message: string | null | undefined | false, title = 'Check this', settle = 0) {
+  useEffect(() => {
+    if (!message) return
+    const t = setTimeout(() => toast.error(title, message), settle)
+    return () => clearTimeout(t)
+  }, [message, title, settle])
 }
 
 const icons = { success: CheckCircle2, error: AlertTriangle, info: Info }
@@ -86,4 +99,10 @@ export function Toaster() {
       </AnimatePresence>
     </div>
   )
+}
+
+/** Drop-in for an inline error: renders nothing, says `message` as a toast instead. */
+export function ErrorToast({ message, title, settle }: { message: string | null | undefined | false; title?: string; settle?: number }) {
+  useErrorToast(message, title, settle)
+  return null
 }

@@ -4,7 +4,7 @@ import { SuccessScreen } from '../../components/SuccessScreen'
 import { BadgeCheck, Landmark, ShoppingCart } from 'lucide-react'
 import { StellarGate, useStellarState } from '../../components/StellarGate'
 import { Button, CopyText, Dot, Field, PageHead, Panel, Skeleton, SkeletonPanel } from '../../components/ui'
-import { toast } from '../../components/Toast'
+import { toast, ErrorToast } from '../../components/Toast'
 import { onramp, type OnrampOrder } from '../../lib/stellar'
 
 const LABEL: Record<OnrampOrder['status'], string> = {
@@ -207,7 +207,7 @@ function Amount({ address, opts, onOrder }: { address: string; opts: { rate: num
             </span>
           </p>
         )}
-        {ngn > 0 && ngn < opts.minNgn && <p className="text-xs text-bad">The smallest purchase is {naira(opts.minNgn)}.</p>}
+        <ErrorToast message={ngn > 0 && ngn < opts.minNgn && `The smallest purchase is ${naira(opts.minNgn)}.`} title="Amount too small" settle={800} />
         <Button variant="primary" className="w-full" disabled={!ok || busy} onClick={go}>
           {busy ? 'Getting bank details…' : 'Get bank details'}
         </Button>

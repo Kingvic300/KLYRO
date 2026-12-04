@@ -10,6 +10,7 @@ import { usePortfolio } from '../../lib/hooks'
 import { BROWSER_CAP, transferPlan, type Asset } from '../../lib/plan'
 import { fmtUsd } from '../../lib/solana'
 import { useStore } from '../../lib/store'
+import { useErrorToast } from '../../components/Toast'
 
 export default function Send() {
   const account = useStore((s) => s.account)!
@@ -25,6 +26,7 @@ export default function Send() {
   const [memo, setMemo] = useState('')
 
   const addrOk = isBase58Address(to)
+  useErrorToast(to && !addrOk && 'Not a valid Solana address.', 'Check the address', 800)
   const amt = Number(amount)
   const ready = addrOk && amt > 0
   const have = asset === 'USDC' ? h.usdc : h.lamports !== null ? h.lamports / 1e9 : null
@@ -63,7 +65,7 @@ export default function Send() {
               onChange={(e) => setTo(e.target.value)}
               spellCheck={false}
               autoComplete="off"
-              hint={to && !addrOk ? <span className="text-bad">Not a valid Solana address.</span> : undefined}
+
             />
 
             <div className="rounded-2xl bg-raise p-5">

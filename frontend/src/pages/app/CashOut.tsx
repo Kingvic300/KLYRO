@@ -4,7 +4,7 @@ import { BadgeCheck, Banknote } from 'lucide-react'
 import { reviewStellarLater } from '../../components/StellarReview'
 import { StellarGate, useStellarState } from '../../components/StellarGate'
 import { Button, Dot, Field, PageHead, Panel, Skeleton, SkeletonPanel } from '../../components/ui'
-import { toast } from '../../components/Toast'
+import { toast, ErrorToast } from '../../components/Toast'
 import { cashout, type CashoutOrder } from '../../lib/stellar'
 
 const LABEL: Record<CashoutOrder['status'], string> = {
@@ -146,7 +146,7 @@ function CashOutFlow() {
               About {usdcEst.toFixed(2)} USDC at {naira(opts.rate!)} per dollar{feeEst ? `, plus a Klyro fee of about ${feeEst.toFixed(4)} USDC (${opts.feeBps / 100}%)` : ''}. The exact amount is fixed when you continue.
             </p>
           )}
-          {short && <p className="text-xs text-bad">Your account holds {usdcHeld} USDC, which is not enough.</p>}
+          <ErrorToast message={short && `Your account holds ${usdcHeld} USDC, which is not enough.`} title="Not enough USDC" settle={800} />
           <Button variant="primary" className="w-full" disabled={!ready} onClick={go}>
             {busy ? 'Working…' : 'Continue to review'}
           </Button>

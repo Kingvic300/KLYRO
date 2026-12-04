@@ -76,7 +76,7 @@ export default function LockScreen() {
       setWait(pinWaitSeconds())
       setPin('')
       shake.start({ x: [0, -14, 12, -8, 6, 0], transition: { duration: 0.45 } })
-      if (!usesPin) toast.error(x.title, x.body)
+      toast.error(x.title, x.body)
     },
     [shake, usesPin],
   )
@@ -200,16 +200,14 @@ export default function LockScreen() {
               })}
             </motion.div>
 
-            <p className={cx('mt-4 h-5 text-sm', err || wait ? 'text-bad' : 'text-dim')}>
+            <p className="mt-4 h-5 text-sm text-dim">
               {busy ? (
                 <span className="inline-flex items-center gap-2 text-dim">
                   <Loader2 className="size-4 animate-spin" /> Checking
                 </span>
               ) : wait ? (
                 `Too many tries. Wait ${wait < 60 ? `${wait}s` : `${Math.ceil(wait / 60)} min`}.`
-              ) : (
-                err
-              )}
+              ) : null}
             </p>
 
             <div className="mt-6 grid w-full grid-cols-3 gap-3">

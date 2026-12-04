@@ -4,7 +4,7 @@ import { Activity, AppWindow, Zap, ArrowUpCircle, Cpu, Fingerprint, KeyRound, Li
 import { reviewStellar } from '../../components/StellarReview'
 import { SignInPrompt, StellarGate, usePrivate, useStellarConfig, useStellarState } from '../../components/StellarGate'
 import { Button, CopyText, Dot, Empty, Field, PageHead, Panel, Segmented, Toggle, ago, cx, SkeletonLines, SkeletonPanel } from '../../components/ui'
-import { toast } from '../../components/Toast'
+import { toast, ErrorToast } from '../../components/Toast'
 import { capabilities, createPasskey, explainPasskeyError } from '../../lib/passkey'
 import { WALLET_PIN_DIGITS, forgetWalletPin, pinProblem, saveWalletPin, walletPin } from '../../lib/walletPin'
 import { useStore } from '../../lib/store'
@@ -31,7 +31,7 @@ function SecurityCenter() {
     if (r) reload()
     return r
   }
-  if (error) return <Panel label="Could not read the account"><p className="p-5 text-sm text-bad">{error}</p></Panel>
+  if (error) return <Panel label="Security"><ErrorToast message={error} title="Could not read the account" /><p className="p-5 text-sm text-dim">Nothing to show right now.</p></Panel>
   if (!state)
     return (
       <div className="grid gap-5 lg:grid-cols-2">
@@ -562,8 +562,8 @@ function WalletPinPanel({ act }: { act: (a: StellarAction) => Promise<unknown> }
               <Field label={`New PIN (${WALLET_PIN_DIGITS} digits)`} type="password" inputMode="numeric" autoComplete="new-password" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, WALLET_PIN_DIGITS))} />
               <Field label="Confirm PIN" type="password" inputMode="numeric" autoComplete="new-password" value={pin2} onChange={(e) => setPin2(e.target.value.replace(/\D/g, '').slice(0, WALLET_PIN_DIGITS))} />
             </div>
-            {problem && <p className="text-xs text-bad">{problem}</p>}
-            {pin2.length === WALLET_PIN_DIGITS && pin !== pin2 && <p className="text-xs text-bad">The PINs don't match.</p>}
+            <ErrorToast message={problem} title="Choose another PIN" settle={600} />
+            <ErrorToast message={pin2.length === WALLET_PIN_DIGITS && pin !== pin2 && "The PINs don't match."} title="Check your PIN" settle={600} />
             <Button variant="primary" disabled={!ready || busy} onClick={set}>
               {busy ? 'Waiting for your phone…' : 'Set wallet PIN'}
             </Button>

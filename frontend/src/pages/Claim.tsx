@@ -7,6 +7,7 @@ import { Button, Field } from '../components/ui'
 import { claim, claimStatus, readClaimFragment, type ClaimStatus } from '../lib/claim'
 import { isStellarAddress, looksLikeUsername, sessionPublicKey, short, usernames, type Sent } from '../lib/stellar'
 import { useStore } from '../lib/store'
+import { ErrorToast } from '../components/Toast'
 
 export const PENDING_CLAIM = 'klyro.pendingClaim'
 
@@ -85,7 +86,7 @@ export default function Claim() {
             </div>
           </motion.div>
         ) : !status ? (
-          error ? <p className="text-sm text-bad">{error}</p> : <Loader2 className="mx-auto size-6 animate-spin text-dim" />
+          error ? <><ErrorToast message={error} title="Claim link" /><p className="text-sm text-dim">Nothing to claim here.</p></> : <Loader2 className="mx-auto size-6 animate-spin text-dim" />
         ) : status.state !== 'open' ? (
           <div className="space-y-2">
             <Gift className="mx-auto size-10 text-faint" />

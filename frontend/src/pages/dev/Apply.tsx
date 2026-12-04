@@ -4,6 +4,7 @@ import { ArrowDownToLine, Banknote, Check, CheckCircle2, Wallet } from 'lucide-r
 import { DevShell } from './DevShell'
 import { Button, Field, Panel, cx } from '../../components/ui'
 import { developer } from '../../lib/stellar'
+import { ErrorToast } from '../../components/Toast'
 
 const PRODUCTS = [
   { id: 'collect', short: 'Collect naira', title: 'Collect naira', icon: ArrowDownToLine, text: 'Users pay by bank transfer inside your app. You receive USDC on Stellar and a signed webhook to credit them.' },
@@ -150,7 +151,7 @@ export default function Apply() {
                 />
               </label>
 
-              {err && <p className="rounded-xl bg-bad/10 px-4 py-3 text-sm text-bad">{err}</p>}
+              <ErrorToast message={err} title="Could not send" />
 
               <div className="flex flex-col gap-6 border-t border-line pt-6 lg:flex-row lg:items-end lg:justify-between">
                 <fieldset>

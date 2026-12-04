@@ -6,6 +6,7 @@ import { haptic } from '../lib/haptic'
 import { useEffect, useRef, useState } from 'react'
 import { Camera, ImageUp } from 'lucide-react'
 import { Button } from './ui'
+import { ErrorToast } from './Toast'
 
 type Detector = { detect: (src: CanvasImageSource | ImageBitmap) => Promise<{ rawValue: string }[]> }
 const getDetector = (): Detector | null => {
@@ -112,7 +113,7 @@ export function QrScanner({ onResult, auto = false }: { onResult: (text: string)
           </label>
         </div>
       )}
-      {error && <p className="text-xs text-bad">{error}</p>}
+      <ErrorToast message={error} title="Scanner" />
     </div>
   )
 }

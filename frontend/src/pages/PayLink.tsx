@@ -5,6 +5,7 @@ import { CheckCircle2 } from 'lucide-react'
 import { Mark } from '../components/Logo'
 import { Button } from '../components/ui'
 import { short, stellar, type PayRequest } from '../lib/stellar'
+import { ErrorToast } from '../components/Toast'
 
 /** Public page for a payment link: who is asking, how much, and a way to pay. */
 export default function PayLink() {
@@ -26,7 +27,8 @@ export default function PayLink() {
           <Mark className="size-7" blink={false} />
           <span className="font-display font-semibold">Klyro Pay</span>
         </Link>
-        {error && <p className="text-sm text-bad">{error}</p>}
+        <ErrorToast message={error} title="Payment link" />
+        {error && !r && <p className="text-sm text-dim">Nothing to show for this link.</p>}
         {r && (
           <div className="space-y-4">
             <p className="text-sm text-dim">{short(r.to)} is requesting</p>

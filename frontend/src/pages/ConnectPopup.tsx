@@ -4,7 +4,7 @@
  * origins, and answers only that origin once the user has confirmed with their passkey.
  */
 import { useEffect, useRef, useState } from 'react'
-import { AlertTriangle, CheckCircle2, KeyRound, Loader2, ShieldCheck } from 'lucide-react'
+import { CheckCircle2, KeyRound, Loader2, ShieldCheck } from 'lucide-react'
 import { Mark } from '../components/Logo'
 import { StellarReviewHost, reviewStellar } from '../components/StellarReview'
 import { Button } from '../components/ui'
@@ -13,6 +13,7 @@ import { enc, sha256, toB64url } from '../lib/bytes'
 import { createPasskey, explainPasskeyError, signChallenge } from '../lib/passkey'
 import { setState, useStore } from '../lib/store'
 import { connectStellar, ensureSignedIn, myPasskey, short, stellar, stellarConfig, type PayRequest } from '../lib/stellar'
+import { ErrorToast } from '../components/Toast'
 
 type Req =
   | { action: 'connect' }
@@ -136,9 +137,10 @@ export default function ConnectPopup() {
             <CheckCircle2 className="size-5" /> Done. Returning to {app?.name}…
           </p>
         ) : error ? (
-          <p className="flex gap-2 text-sm text-bad">
-            <AlertTriangle className="size-4 shrink-0" /> {error}
-          </p>
+          <>
+            <ErrorToast message={error} title="Could not connect" />
+            <p className="text-sm text-dim">Nothing more to do here. You can close this window.</p>
+          </>
         ) : !app || !req ? (
           <p className="flex items-center gap-2 text-sm text-dim">
             <Loader2 className="size-4 animate-spin" /> Waiting for the app…

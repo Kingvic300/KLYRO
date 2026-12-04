@@ -5,7 +5,7 @@ import { Mark } from '../components/Logo'
 import { Button, CopyText, SkeletonPanel } from '../components/ui'
 import { short, stellar } from '../lib/stellar'
 import { shareReceipt } from '../lib/receiptImage'
-import { toast } from '../components/Toast'
+import { toast, ErrorToast } from '../components/Toast'
 import { txTransitionName } from '../lib/viewTransition'
 
 type R = Awaited<ReturnType<typeof stellar.receipt>>
@@ -26,7 +26,8 @@ export default function Receipt() {
           <Mark className="size-7" blink={false} />
           <span className="font-display font-semibold">Klyro receipt</span>
         </Link>
-        {error && <p className="text-sm text-bad">{error}</p>}
+        <ErrorToast message={error} title="Receipt" />
+        {error && <p className="text-sm text-dim">No receipt to show.</p>}
         {!r && !error && <SkeletonPanel rows={4} />}
         {r && (
           <div className="space-y-5">

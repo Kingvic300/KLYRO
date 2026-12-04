@@ -7,7 +7,7 @@ import { Button, SkeletonLines, cx } from '../../components/ui'
 import { Amount, Avatar, PullToRefresh, haptic } from '../../components/Pro'
 import { KlyroEmpty } from '../../components/KlyroEmpty'
 import { useMyUsername } from '../../components/Username'
-import { toast } from '../../components/Toast'
+import { toast, ErrorToast } from '../../components/Toast'
 import { useWorth } from '../../lib/worth'
 import { nameFor, payLink } from '../../lib/payees'
 import { short, stellar, type StellarAction, type TimelineItem } from '../../lib/stellar'
@@ -361,7 +361,7 @@ function HistoryList({ filter }: { filter: Filter }) {
   const [q, setQ] = useState('')
   const [chips, setChips] = useState<string[]>([])
   if (tl.needsSignIn) return <div className="pt-4"><SignInPrompt onSignIn={tl.signIn} what="your transaction history" /></div>
-  if (tl.error && !tl.data) return <p className="pt-4 text-sm text-bad">{tl.error}</p>
+  if (tl.error && !tl.data) return <><ErrorToast message={tl.error} title="History" /><p className="pt-4 text-sm text-dim">Nothing to show right now.</p></>
   if (!tl.data) return <SkeletonLines lines={6} className="pt-4" />
   const base = rows.filter((r) => filter === 'all' || r.dir === filter)
   if (base.length === 0) return <HistoryEmpty filter={filter} />

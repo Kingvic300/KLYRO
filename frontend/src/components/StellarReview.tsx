@@ -18,7 +18,7 @@ import { AnimatedNumber, Button, cx, Skeleton, SkeletonLines } from './ui'
 import { haptic } from './Pro'
 import { nameFor } from '../lib/payees'
 import { useWorth } from '../lib/worth'
-import { toast } from './Toast'
+import { toast, ErrorToast } from './Toast'
 
 interface Job {
   action: StellarAction
@@ -543,7 +543,7 @@ function Sheet({ job: j }: { job: Job }) {
             </div>
           )}
 
-          {phase === 'error' && <p className="rounded-xl border border-bad/40 bg-bad/10 px-3.5 py-3 text-sm text-bad">{error}</p>}
+          <ErrorToast message={phase === 'error' && error} title="Not sent" />
         </div>
 
         <footer className="flex shrink-0 gap-2 border-t border-line bg-panel px-5 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
