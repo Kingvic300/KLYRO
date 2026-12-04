@@ -8,6 +8,7 @@ import { rateLimit } from '../utils/ratelimit'
 import { stellarNet } from './stellar/net'
 import { customerRef, onrampOff, onrampRate, openOrder, publicOrder, refresh, verifyCustomer } from './stellar/onramp'
 import { event } from './stellar/events'
+import { hash, TIERS } from './stellar/kyc'
 
 /** Helpers shared by this service's routes. */
 const helpers = (ctx: Ctx) => {
@@ -53,6 +54,10 @@ export class OnrampService {
         nin: z.string().regex(/^\d{11}$/, 'A NIN is 11 digits.'),
       }),
     )
+    // One NIN raises one Klyro account's tier: refuse before Linq sees it if another account holds it.
+    const ninHash = hash(ctx, 'nin', i.nin)
+    const taken = (await ctx.db.query('select 1 from kyc where nin_hash = $1 and address <> $2', [ninHash, address])).rowCount
+    if (taken) throw new ApiError(409, 'kyc_in_use', 'That NIN already verifies another Klyro account.')
     const ref = customerRef(address)
     await ctx.db.query(
       `insert into linq_customers (address, customer_ref, first_name, last_name, email, phone) values ($1,$2,$3,$4,$5,$6)
@@ -61,7 +66,21 @@ export class OnrampService {
     )
     await verifyCustomer(ctx, ref, i, i.nin)
     await ctx.db.query('update linq_customers set verified_at = now(), updated_at = now() where address = $1', [address])
-    await record(address, 'NIN verified for buying with naira', {})
+    // Linq checked the NIN against the name: that is Tier 1, the same as a NIN checked through KYC.
+    let tierUp = true
+    try {
+      await ctx.db.query(
+        `insert into kyc (address, tier, first_name, last_name, nin_hash, nin_last4, nin_at) values ($1, 1, $2, $3, $4, $5, now())
+         on conflict (address) do update set tier = greatest(kyc.tier, 1), first_name = coalesce(kyc.first_name, excluded.first_name), last_name = coalesce(kyc.last_name, excluded.last_name),
+           nin_hash = coalesce(kyc.nin_hash, excluded.nin_hash), nin_last4 = coalesce(kyc.nin_last4, excluded.nin_last4), nin_at = coalesce(kyc.nin_at, now()), updated_at = now()`,
+        [address, i.firstName, i.lastName, ninHash, i.nin.slice(-4)],
+      )
+    } catch (e) {
+      // Another account took this NIN between the check and now: Linq is verified, the tier stays.
+      if ((e as { code?: string }).code !== '23505') throw e
+      tierUp = false
+    }
+    await record(address, tierUp ? `NIN verified with Linq: now at least ${TIERS[1].name}` : 'NIN verified for buying with naira', {})
     return { verified: true }
   }
 

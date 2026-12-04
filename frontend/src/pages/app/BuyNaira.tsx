@@ -115,7 +115,7 @@ function Verify({ address, onDone }: { address: string; onDone: () => void }) {
     setBusy(true)
     try {
       await onramp.verify(address, { ...f, firstName: f.firstName.trim(), lastName: f.lastName.trim(), email: f.email.trim(), phone: f.phone.trim() })
-      toast.success('NIN verified', 'You can buy with naira now.')
+      toast.success('NIN verified', 'You can buy with naira now, and your account is at least Tier 1.')
       onDone()
     } catch (e) {
       toast.error('Could not verify', (e as Error).message)
