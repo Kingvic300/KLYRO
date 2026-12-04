@@ -149,7 +149,8 @@ export interface Preview {
   cashout?: { amountNgn: string; bankName: string; accountLast4: string; accountName: string } | null
   risks: Risk[]
   feePaidBy: 'Klyro' | 'you'
-  fee: { asset: string; amount: string } | null
+  /** The USDC the user pays. `owed`: the part that settles earlier fees. `later`: added to the next payment, not taken now. */
+  fee: { asset: string; amount: string; owed?: string | null; later?: boolean } | null
   sponsored?: { used: number; perDay: number }
 }
 export interface Prepared {

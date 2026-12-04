@@ -121,8 +121,10 @@ const Env = z.object({
   STELLAR_DENYLIST: csv.default([]),
   /** Max fee in stroops the paymaster pays for one transaction. */
   STELLAR_MAX_FEE_STROOPS: int.default(10_000_000),
-  /** Transactions per account per day whose fee Klyro pays; after that, transfers pay their fee in USDC. */
+  /** Transactions per account per day whose fee Klyro pays (account creation, cash-outs and bridges never count). After that the user pays every fee in USDC. */
   STELLAR_SPONSORED_PER_DAY: int.default(3),
+  /** USDC a wallet may owe for fees added to its next payment before further actions are refused until it pays. Lock and unlock always go through. */
+  STELLAR_FEES_OWED_CAP: z.coerce.number().nonnegative().default(0.05),
   /** NEAR Intents 1Click API, used to bridge XLM and USDC from Stellar to other chains (mainnet only). */
   ONECLICK_URL: z.string().url().default('https://1click.chaindefuser.com'),
   /** Optional 1Click partner JWT (without one, 1Click adds its own fee). */

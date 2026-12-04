@@ -193,7 +193,7 @@ function Sheet({ job: j }: { job: Job }) {
     if (!remote || !address || !w || !p || p.blocked) return
     if (a.type !== 'transfer') return setPinWhy('Your wallet PIN only sends payments. Approve this on your phone.')
     if (a.asset !== w.asset) return setPinWhy(`Your wallet PIN allowance is for ${w.asset}. Approve this ${a.asset} payment on your phone.`)
-    if (p.preview.fee) return setPinWhy("Today's free transactions are used up, so this fee is paid in USDC, which only your phone can approve.")
+    if (p.preview.fee) return setPinWhy(p.preview.fee.owed ? 'This payment also settles earlier fees in USDC, which only your phone can approve.' : "Today's free transactions are used up, so this fee is paid in USDC, which only your phone can approve.")
     let live = true
     ;(async () => {
       // Right after a PIN is set, the network may not show the allowance for a few seconds: ask again.
@@ -272,7 +272,7 @@ function Sheet({ job: j }: { job: Job }) {
       const r = await send()
       setSent(r)
       setPhase('done')
-      toast.success(`${p.preview.title}: confirmed`, 'Network fee paid by Klyro.')
+      toast.success(`${p.preview.title}: confirmed`, p.preview.fee?.later ? `Fee of ${p.preview.fee.amount} USDC added to your next payment.` : p.preview.fee ? `Fee paid: ${p.preview.fee.amount} USDC.` : 'Network fee paid by Klyro.')
     } catch (e) {
       const msg = e instanceof StellarError ? e.message : explainPasskeyError(e).title
       setError(msg)
@@ -416,7 +416,7 @@ function Sheet({ job: j }: { job: Job }) {
                       </li>
                     ))}
                     <li className="flex items-center justify-between px-4 py-2.5 text-sm">
-                      <span className="text-dim">Network fee</span>
+                      <span className="text-dim">{p.preview.fee?.owed ? 'Fees' : 'Network fee'}</span>
                       {p.preview.fee ? (
                         <span className="font-mono text-bad">
                           -{p.preview.fee.amount} {p.preview.fee.asset}
@@ -429,11 +429,13 @@ function Sheet({ job: j }: { job: Job }) {
                 </div>
               )}
 
-              {p.preview.fee && (
+              {p.preview.fee && !p.preview.fee.later && (
                 <p className="text-xs text-dim">
-                  {p.preview.sponsored && p.preview.sponsored.used >= p.preview.sponsored.perDay
-                    ? `Klyro paid the fee for your ${p.preview.sponsored.perDay} free transactions today, so this one's fee is paid in USDC. No XLM needed.`
-                    : 'You chose to pay this fee in USDC. No XLM needed.'}{' '}
+                  {p.preview.feePaidBy === 'Klyro'
+                    ? `Klyro pays this network fee. The ${p.preview.fee.owed} USDC settles fees from earlier actions.`
+                    : p.preview.sponsored && p.preview.sponsored.used >= p.preview.sponsored.perDay
+                      ? `Klyro paid the fee for your ${p.preview.sponsored.perDay} free transactions today, so this one's fee is paid in USDC${p.preview.fee.owed ? `, with ${p.preview.fee.owed} USDC of fees from earlier actions` : ''}. No XLM needed.`
+                      : 'You chose to pay this fee in USDC. No XLM needed.'}{' '}
                   It goes to Klyro's fee account in the same transaction.
                 </p>
               )}
@@ -629,7 +631,7 @@ function Success({ sent, to, amount, asset, cashout, onDone }: { sent: Sent; to:
       sub={w.ngn !== null ? `${+amount} ${asset}` : undefined}
       chip={{ label: 'To', name: nameFor(to) ?? short(to), seed: to }}
       receiptHash={sent.hash}
-      footer={`Confirmed in ledger ${sent.ledger.toLocaleString()} · fee paid by Klyro`}
+      footer={`Confirmed in ledger ${sent.ledger.toLocaleString()}`}
       onDone={onDone}
     />
   )

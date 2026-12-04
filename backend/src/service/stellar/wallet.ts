@@ -72,20 +72,39 @@ export async function accountExists(n: StellarDeployment, a: string): Promise<bo
   }
 }
 
-/** Transactions Klyro paid the fee for today (UTC). */
+/**
+ * Transactions Klyro paid the fee for today (UTC). Only `feeMode: 'sponsored'` counts: account
+ * creation, cash-outs, bridges, deposits and anything the user paid for never use a free one.
+ */
 export async function sponsoredToday(ctx: Ctx, address: string) {
   const { rows } = await ctx.db.query(
-    `select count(*)::int as n from stellar_events where address = $1 and tx_hash is not null and coalesce(detail->>'feeMode', 'sponsored') = 'sponsored' and at >= date_trunc('day', now() at time zone 'utc') at time zone 'utc'`,
+    `select count(*)::int as n from stellar_events where address = $1 and tx_hash is not null and kind <> 'account' and coalesce(detail->>'feeMode', 'sponsored') = 'sponsored' and at >= date_trunc('day', now() at time zone 'utc') at time zone 'utc'`,
     [address],
   )
   return rows[0].n as number
 }
 
-/** The fee in USDC for a transaction with this resource fee: XLM cost at the DEX price, plus the inclusion fee, 50% margin, at least 0.01. */
+/** The fee in USDC for a transaction with this resource fee: XLM cost at the DEX price, plus the inclusion fee, 50% margin, at least 0.001. */
 export async function usdcFee(ctx: Ctx, resourceStroops: bigint) {
   const xlm = (await usdPrice(ctx, 'stellar')) ?? 0.5
   const usd = (Number(resourceStroops + 200_000n) / 1e7) * xlm * 1.5
-  return Math.max(0.01, Math.ceil(usd * 1e4) / 1e4).toFixed(4).replace(/0+$/, '').replace(/\.$/, '')
+  return Math.max(0.001, Math.ceil(usd * 1e4) / 1e4).toFixed(4).replace(/0+$/, '').replace(/\.$/, '')
+}
+
+/** USDC fees this wallet owes, in 7-decimal units: added to its next payment. */
+export async function feesOwed(ctx: Ctx, address: string): Promise<bigint> {
+  const { rows } = await ctx.db.query<{ u: string }>(`select (usdc * 10000000)::bigint::text as u from stellar_fees_owed where address = $1`, [address])
+  return rows[0] ? BigInt(rows[0].u) : 0n
+}
+
+/** Adds (positive) or settles (negative) fees owed. Settling never goes below zero. */
+export async function changeFeesOwed(ctx: Ctx, address: string, units: bigint) {
+  if (units === 0n) return
+  await ctx.db.query(
+    `insert into stellar_fees_owed (address, usdc) values ($1, greatest($2::numeric / 10000000, 0))
+     on conflict (address) do update set usdc = greatest(stellar_fees_owed.usdc + $2::numeric / 10000000, 0), updated_at = now()`,
+    [address, units.toString()],
+  )
 }
 
 export async function knownRecipients(ctx: Ctx, address: string) {

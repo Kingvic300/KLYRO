@@ -363,7 +363,7 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     const p = await call('POST', '/v1/stellar/prepare', { account: address, action: { type: 'transfer', asset: 'XLM', to: payee, amount: '1' }, feeMode: 'usdc' })
     expect(p.json.preview.feePaidBy).toBe('you')
     expect(p.json.preview.fee).toMatchObject({ asset: 'USDC' })
-    expect(Number(p.json.preview.fee.amount)).toBeGreaterThanOrEqual(0.01)
+    expect(Number(p.json.preview.fee.amount)).toBeGreaterThanOrEqual(0.001)
     expect(p.json.preview.effects).toEqual([{ asset: 'XLM', delta: '-1', counterparty: payee }])
     expect(p.json.preview.risks.map((r: { code: string }) => r.code)).toContain('balance') // the account holds no USDC
     const free = await call('POST', '/v1/stellar/prepare', { account: address, action: { type: 'transfer', asset: 'XLM', to: payee, amount: '1' } })
@@ -396,6 +396,39 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     expect(r.status).toBe(200)
     const fee = toUnits(r.preview.fee.amount)
     expect(await balance(n, n.usdcSac, address)).toBe(before - fee)
+  })
+
+  it('adds the fee of a settings change to the next payment, which settles it', async () => {
+    const n = stellarNet(ctx)!
+    await ctx.db.query('delete from stellar_fees_owed where address = $1', [address])
+    const owed = async () => (await ctx.db.query<{ usdc: string }>('select usdc::text from stellar_fees_owed where address = $1', [address])).rows[0]?.usdc ?? '0'
+    const s = await signAndSend({ type: 'set_allowlist', on: false }, pk, undefined, 'usdc')
+    expect(s.status).toBe(200)
+    expect(s.preview).toMatchObject({ feePaidBy: 'you', fee: { asset: 'USDC', later: true } })
+    expect(s.preview.risks.map((r: { code: string }) => r.code)).toContain('fee_later')
+    expect(Number(await owed())).toBe(Number(s.preview.fee.amount))
+    // The next payment, still inside the free ones, carries the earlier fee and nothing else.
+    const before = await balance(n, n.usdcSac, address)
+    const r = await signAndSend({ type: 'transfer', asset: 'XLM', to: payee, amount: '0.1' })
+    expect(r.status).toBe(200)
+    expect(r.preview).toMatchObject({ feePaidBy: 'Klyro', fee: { owed: s.preview.fee.amount, amount: s.preview.fee.amount } })
+    expect(r.preview.risks.map((x: { code: string }) => x.code)).toContain('fees_owed')
+    expect(await balance(n, n.usdcSac, address)).toBe(before - toUnits(s.preview.fee.amount))
+    expect(Number(await owed())).toBe(0)
+  })
+
+  it('refuses more unpaid fees past the cap, but never refuses the lock', async () => {
+    await ctx.db.query(`insert into stellar_fees_owed (address, usdc) values ($1, 1) on conflict (address) do update set usdc = 1`, [address])
+    try {
+      const blocked = await call('POST', '/v1/stellar/prepare', { account: address, action: { type: 'set_allowlist', on: false }, feeMode: 'usdc' })
+      expect(blocked.json.blocked).toBe(true)
+      expect(blocked.json.preview.risks.map((r: { code: string }) => r.code)).toContain('fees_owed_cap')
+      const lock = await call('POST', '/v1/stellar/prepare', { account: address, action: { type: 'lock' }, feeMode: 'usdc' })
+      expect(lock.json.blocked).toBe(false)
+      expect(lock.json.preview.fee).toMatchObject({ later: true })
+    } finally {
+      await ctx.db.query('delete from stellar_fees_owed where address = $1', [address])
+    }
   })
 
   it('swaps XLM for USDC through Soroswap, signed by the passkey', async () => {
