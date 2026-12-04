@@ -75,6 +75,20 @@ const helpers = (ctx: Ctx) => {
   return { HANDOFF_TTL, apKey, settleApproval, readApproval }
 }
 
+/**
+ * Checked again just before sending: a request can lapse while its review is open (a cash-out's
+ * Linq order lasts 10 minutes), and paying a lapsed one would send money nobody will pay out.
+ */
+async function requestStillOpen(ctx: Ctx, id: string) {
+  const { rows } = await ctx.db.query(
+    `select p.status, p.expires_at, c.status as cashout_status from payment_requests p left join cashout_orders c on c.request_id = p.id where p.id = $1`,
+    [id],
+  )
+  const r = rows[0]
+  const lapsed = !r || r.status !== 'open' || (r.expires_at && new Date(r.expires_at) < new Date()) || (r.cashout_status && r.cashout_status !== 'awaiting_deposit')
+  if (lapsed) throw bad(r?.cashout_status ? 'This cash-out timed out before it was sent, so nothing was taken. Start the cash-out again.' : 'This payment request has closed, so nothing was sent.', 'request_closed')
+}
+
 @Injectable()
 export class StellarService {
   constructor(@InjectCtx() private readonly ctx: Ctx) {}
@@ -511,6 +525,7 @@ export class StellarService {
     if (!compact) throw bad('Bad signature encoding.')
     const what = describe(n, prep.action)
     const detail = { action: prep.action, effects: effects(n, prep.action), counterparties: counterparties(prep.action), feeMode: prep.fee ? 'usdc' : 'sponsored', feeUsdc: prep.fee?.amount ?? null }
+    if (prep.requestId) await requestStillOpen(ctx, prep.requestId)
     if (prep.requestId) await ctx.db.query(`update payment_requests set status = 'pending' where id = $1 and status = 'open'`, [prep.requestId])
     let sent
     try {
@@ -555,6 +570,7 @@ export class StellarService {
     if (BigInt(sess.limit) - BigInt(sess.spent) < toUnits(a.amount)) throw bad(`This is more than your wallet PIN allowance has left (${fromUnits(BigInt(sess.limit) - BigInt(sess.spent))} ${a.asset}). Approve it on your phone.`, 'session_limit')
     const what = describe(n, prep.action)
     const detail = { action: prep.action, effects: effects(n, prep.action), counterparties: counterparties(prep.action), feeMode: 'sponsored', signer: 'wallet_pin' }
+    if (prep.requestId) await requestStillOpen(ctx, prep.requestId)
     if (prep.requestId) await ctx.db.query(`update payment_requests set status = 'pending' where id = $1 and status = 'open'`, [prep.requestId])
     let sent
     try {

@@ -23,6 +23,7 @@ import { randomToken } from '../../utils/encoding'
 import { paymasterTransfer } from './core'
 import { fromUnits, toUnits } from './actions'
 import { stellarNet, tokens } from './net'
+import { event } from './events'
 
 type Status = 'awaiting_deposit' | 'deposited' | 'processing' | 'success' | 'refund_due' | 'refunding' | 'refunded' | 'failed' | 'expired'
 const FINAL = new Set<Status>(['success', 'refunded', 'failed', 'expired'])
@@ -226,7 +227,12 @@ export async function fundCashout(ctx: Ctx, requestId: string, payer: string) {
   // Claim it so it is funded once.
   const { rows } = await ctx.db.query(`update cashout_orders set deposit_tx = 'sending', updated_at = now() where request_id = $1 and status = 'awaiting_deposit' and deposit_tx is null returning *`, [requestId])
   const o = rows[0]
-  if (!o) return null
+  if (!o) {
+    // Paid after the order lapsed (Linq's window is 10 minutes): Linq will not pay it out, so the
+    // USDC must go straight back rather than sit with the paymaster.
+    const late = await refundLapsed(ctx, requestId)
+    return late ? { status: 'failed' as const, order: late } : null
+  }
   try {
     const sent = await paymasterTransfer(n, tokens(n).USDC.contract, o.pay_to, toUnits(o.amount_usdc))
     const up = await ctx.db.query(`update cashout_orders set status = 'deposited', deposit_tx = $2, updated_at = now() where id = $1 returning *`, [o.id, sent.hash])
@@ -270,8 +276,44 @@ export async function fundAppPayout(ctx: Ctx, kp: import('@stellar/stellar-sdk')
 }
 
 /** Follows open orders (worker). */
+/**
+ * A cash-out paid after its order lapsed: nothing went to Linq, so everything paid (amount and fee)
+ * goes back to whoever paid. Claimed once (refund_tx = 'sending'), so it can never be paid back twice.
+ */
+async function refundLapsed(ctx: Ctx, requestId: string) {
+  const n = stellarNet(ctx)
+  if (!n) return null
+  const { rows } = await ctx.db.query(
+    `update cashout_orders c set status = 'refunding', refund_tx = 'sending', updated_at = now()
+       from payment_requests p
+      where c.request_id = $1 and p.id = c.request_id and p.status = 'paid' and p.paid_by is not null
+        and c.status in ('expired', 'failed') and c.deposit_tx is null and c.refund_tx is null
+      returning c.*, p.amount as paid_amount, p.paid_by`,
+    [requestId],
+  )
+  const o = rows[0]
+  if (!o) return null
+  try {
+    const sent = await paymasterTransfer(n, tokens(n).USDC.contract, o.paid_by, toUnits(o.paid_amount))
+    const up = await ctx.db.query(`update cashout_orders set status = 'refunded', refund_amount = $2, refund_tx = $3, error = 'Paid after the cash-out timed out; refunded.', updated_at = now() where id = $1 returning *`, [o.id, o.paid_amount, sent.hash])
+    await event(ctx, { address: o.paid_by, kind: 'cashout', title: `Cash-out timed out: ${o.paid_amount} USDC refunded`, detail: { orderId: o.id }, txHash: sent.hash, status: 'failed' })
+    return up.rows[0]
+  } catch (e) {
+    // Unknown whether it went out: a person checks before anything is sent again.
+    ctx.log.error({ order: o.id, err: (e as Error).message }, 'refunding a lapsed cash-out failed; needs a manual check')
+    const up = await ctx.db.query(`update cashout_orders set status = 'failed', error = $2, updated_at = now() where id = $1 returning *`, [o.id, `lapsed cash-out refund failed: ${(e as Error).message.slice(0, 150)}`])
+    return up.rows[0]
+  }
+}
+
 export async function cashoutTick(ctx: Ctx) {
   if (cashoutOff(ctx)) return
+  // Paid after the order lapsed (including any paid before this check existed): pay them back.
+  const lapsed = await ctx.db.query(
+    `select c.request_id from cashout_orders c join payment_requests p on p.id = c.request_id
+      where c.status = 'expired' and c.deposit_tx is null and c.refund_tx is null and p.status = 'paid' limit 20`,
+  )
+  for (const r of lapsed.rows) await refundLapsed(ctx, r.request_id).catch((e) => ctx.log.warn({ request: r.request_id, err: (e as Error).message }, 'lapsed cash-out refund failed'))
   const { rows } = await ctx.db.query(
     `select * from cashout_orders where status in ('deposited', 'processing', 'refund_due') or (status = 'refunding' and refund_tx is null) or (status = 'awaiting_deposit' and deadline < now()) order by updated_at limit 20`,
   )
