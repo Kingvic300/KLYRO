@@ -99,6 +99,8 @@ export interface StellarConfig {
   explorer?: string
   latestWasm?: string | null
   sponsoredPerDay?: number
+  /** Klyro's paymaster: forwards naira purchases (and refunds), so it is never a person. */
+  paymaster?: string
 }
 export interface Device {
   publicKey: string

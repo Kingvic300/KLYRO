@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { motion, useMotionValue, useTransform } from 'motion/react'
 import { ArrowDownLeft, ArrowLeft, ArrowUpRight, Banknote, Check, Download, FileText, History, Receipt, ReceiptText, Repeat, Search } from 'lucide-react'
-import { SignInPrompt, usePrivate } from '../../components/StellarGate'
+import { SignInPrompt, usePrivate, useStellarConfig } from '../../components/StellarGate'
 import { Button, SkeletonLines, cx } from '../../components/ui'
 import { Amount, Avatar, PullToRefresh, haptic } from '../../components/Pro'
 import { KlyroEmpty } from '../../components/KlyroEmpty'
@@ -42,6 +42,8 @@ export interface Row {
   party?: string
   /** Naira, when the event says it (bills, cash-outs). */
   ngn?: number
+  /** USDC bought with naira: forwarded by Klyro's paymaster, so no person's face. */
+  naira?: boolean
 }
 
 const csvCell = (v: string | number | undefined | null) => {
@@ -102,6 +104,7 @@ export function useHistory() {
     }
   }, [address])
 
+  const paymaster = useStellarConfig()?.paymaster
   const rows = useMemo(() => {
     const who = (a: string) => nameFor(a, { contacts, stellarContacts: [] }) ?? short(a)
     const out: Row[] = []
@@ -124,6 +127,10 @@ export function useHistory() {
       if (seen.has(i.tx)) continue
       seen.add(i.tx)
       const amount = i.amount.replace(/\.?0+$/, '')
+      if (paymaster && i.from === paymaster) {
+        out.push({ id: `in-${i.tx}-${i.from}`, dir: 'in', kind: 'transfer', name: 'Bought with naira', title: `${amount} ${i.asset} bought with naira`, at: Date.parse(i.at), status: 'confirmed', tx: i.tx, amount, asset: i.asset, party: i.from, naira: true })
+        continue
+      }
       out.push({ id: `in-${i.tx}-${i.from}`, dir: 'in', kind: 'transfer', name: who(i.from), title: `${amount} ${i.asset} from ${who(i.from)}`, at: Date.parse(i.at), status: 'confirmed', tx: i.tx, amount, asset: i.asset, party: i.from })
     }
     // Just sent from this tab: show it now, until the timeline lists it.
@@ -133,7 +140,7 @@ export function useHistory() {
       out.push({ id: `sent-${r.hash}`, dir: 'out', kind: 'transfer', name, title: `${r.amount} ${r.asset} to ${name}`, at: r.at, status: 'confirmed', tx: r.hash, again: payLink({ to: r.to, amount: r.amount, unit: r.asset }), amount: r.amount, asset: r.asset, party: r.to })
     }
     return out.sort((a, b) => b.at - a.at)
-  }, [tl.data, incoming, contacts, recent])
+  }, [tl.data, incoming, contacts, recent, paymaster])
   return { rows, tl }
 }
 
@@ -195,7 +202,7 @@ export function HistoryRows({ rows, actions = true }: { rows: Row[]; actions?: b
 }
 
 function RowFace({ r }: { r: Row }) {
-  const icon = r.kind === 'bill' ? <Receipt className="size-4" /> : r.kind === 'cashout' ? <Banknote className="size-4" /> : null
+  const icon = r.kind === 'bill' ? <Receipt className="size-4" /> : r.kind === 'cashout' || r.naira ? <Banknote className="size-4" /> : null
   return (
     <span className="relative">
       {icon ? <span className="grid size-10 place-items-center rounded-full bg-raise text-dim">{icon}</span> : <Avatar seed={r.party ?? r.name} name={r.name} />}

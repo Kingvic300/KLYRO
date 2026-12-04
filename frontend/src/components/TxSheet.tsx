@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { Check, ExternalLink, Flag, Repeat, Share2, X } from 'lucide-react'
+import { Banknote, Check, ExternalLink, Flag, Repeat, Share2, X } from 'lucide-react'
 import { Amount, Avatar } from './Pro'
 import { Button, CopyText, Skeleton, cx } from './ui'
 import { toast } from './Toast'
@@ -94,11 +94,17 @@ function Body({ row, ngn }: { row: Row; ngn: number | null }) {
     <div className="space-y-5">
       <div className="flex flex-col items-center pt-2 text-center">
         <span style={row.tx ? { viewTransitionName: txTransitionName(row.tx) } : undefined}>
-          <Avatar seed={row.party ?? row.name} name={row.name} size={56} />
+          {row.naira ? (
+            <span className="grid size-14 place-items-center rounded-full bg-raise text-dim">
+              <Banknote className="size-6" />
+            </span>
+          ) : (
+            <Avatar seed={row.party ?? row.name} name={row.name} size={56} />
+          )}
         </span>
         <p className="mt-3 text-sm text-dim">
-          {row.dir === 'in' ? 'From ' : 'To '}
-          {row.party && row.kind !== 'deposit' && /^G[A-Z2-7]{55}$/.test(row.party) ? (
+          {row.naira ? 'Bought with naira through Linq' : row.dir === 'in' ? 'From ' : 'To '}
+          {row.naira ? null : row.party && row.kind !== 'deposit' && /^G[A-Z2-7]{55}$/.test(row.party) ? (
             <Link to={`/app/people/${row.party}`} className="font-medium text-fg underline decoration-line-strong underline-offset-4 hover:decoration-fg">
               {row.name}
             </Link>
