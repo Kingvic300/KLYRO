@@ -618,6 +618,20 @@ export async function ensureSignedIn() {
   sessionStorage.setItem(TOKEN_KEY, v.token)
 }
 
+/** Saves the face this wallet picked (0: back to the default), for everyone who sees it. */
+export async function saveAvatar(variant: number) {
+  const address = myAddress()
+  if (!address) throw new StellarError('Sign in to Klyro first.', 'no_account', 400)
+  await ensureSignedIn()
+  return call<{ variant: number }>('PUT', `/v1/stellar/accounts/${address}/avatar`, { variant }, true)
+}
+
+/** A fresh server sign-in even when this tab has a token: the unlock prompt, so unlocking also signs in. */
+export async function signInFresh() {
+  sessionStorage.removeItem(TOKEN_KEY)
+  await ensureSignedIn()
+}
+
 /** Signs a prepared action with this device's passkey and submits it. */
 export async function signAndSubmit(p: Prepared, rec: PasskeyRecord) {
   return (await signPrepared(p, rec))()

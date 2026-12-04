@@ -10,6 +10,7 @@ import { PhoneHandoff } from '../../components/PhoneHandoff'
 import { markUnlocked, signOut, useStore, wasAutoLocked } from '../../lib/store'
 import { UNLOCK_PIN_DIGITS, checkUnlockPin, hasUnlockPin } from '../../lib/unlockPin'
 import { relayReady, serverSignIn } from '../../lib/backend'
+import { myAddress, signInFresh, StellarError } from '../../lib/stellar'
 
 /** The Klyro keyhole whose eye stays shut while the wallet is locked. */
 function SleepingKeyhole({ open, busy }: { open: boolean; busy: boolean }) {
@@ -103,7 +104,21 @@ export default function LockScreen() {
   async function tryPasskey() {
     setBusy(true)
     try {
-      if (await relayReady()) {
+      // Wallet on Stellar: the one unlock prompt signs the Stellar server's challenge, so private
+      // routes (history, requests, settings) don't ask for the passkey again right after.
+      const stellarDone =
+        !!myAddress() &&
+        (await signInFresh().then(
+          () => true,
+          (e) => {
+            // Server down or not configured: unlock on this device below. Anything else (cancelled, refused) fails.
+            if (e instanceof StellarError && e.status >= 500) return false
+            throw e
+          },
+        ))
+      if (stellarDone) {
+        /* signed in and verified by the server */
+      } else if (await relayReady()) {
         // The same single prompt signs the server's challenge, so unlocking also signs in.
         await serverSignIn(account.passkey)
       } else {
