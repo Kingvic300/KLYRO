@@ -336,7 +336,7 @@ function Sheet({ job: j }: { job: Job }) {
                     {p.preview.effects.map((e, i) => (
                       <li key={i} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
                         <span className="flex min-w-0 items-center gap-2 text-dim">
-                          <ArrowUpRight className="size-3.5 shrink-0" /> to <span className="truncate font-mono text-fg">{short(e.counterparty)}</span>
+                          <ArrowUpRight className="size-3.5 shrink-0" /> to {p.preview.names?.[e.counterparty] ? <span className="truncate font-medium text-fg">{p.preview.names[e.counterparty]}</span> : <span className="truncate font-mono text-fg">{short(e.counterparty)}</span>}
                         </span>
                         <span className="font-mono text-bad">
                           {e.delta} {e.asset}

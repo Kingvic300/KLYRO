@@ -25,7 +25,7 @@ import { normalizeSignature, verifyAssertion } from './auth/webauthn'
 import { accountAddress, createAccount, passkeySignature, prepare, read, server, sessionSignature, submit, uncompressed } from './stellar/core'
 import { explorerTx, stellarNet, tokens } from './stellar/net'
 import { readAccount, readSession, health, view } from './stellar/state'
-import { build, counterparties, describe, effects, fromUnits, stellarAction, stellarAddress, amount as amountField, toUnits, tokenOf, type StellarAction } from './stellar/actions'
+import { build, counterparties, describe, effects, fromUnits, short, stellarAction, stellarAddress, amount as amountField, toUnits, tokenOf, type StellarAction } from './stellar/actions'
 import { assess } from './stellar/risk'
 import { tierRisks } from './stellar/kyc'
 import { insights, monthSummary, search } from './stellar/insights'
@@ -362,13 +362,31 @@ export class StellarService {
     }
     // Cash-outs and bridges are paid to Klyro (amount + fee) through a payment request; say so.
     const bridgeFees: { asset: 'XLM' | 'USDC'; amount: string; kind: 'bridge' | 'cash-out' }[] = []
+    // What the person is really doing when the payment goes to Klyro: cashing out, or bridging.
+    let toKlyro: { title: string; summary: string; name: string } | null = null
     if (i.requestId) {
       const [co, br] = await Promise.all([
-        ctx.db.query(`select 'USDC' as asset, fee_usdc as fee from cashout_orders where request_id = $1`, [i.requestId]),
-        ctx.db.query(`select asset, fee from bridge_orders where request_id = $1`, [i.requestId]),
+        ctx.db.query(`select 'USDC' as asset, fee_usdc as fee, amount_ngn, bank_name, account_last4, account_name from cashout_orders where request_id = $1`, [i.requestId]),
+        ctx.db.query(`select asset, fee, dest_chain, dest_symbol, recipient from bridge_orders where request_id = $1`, [i.requestId]),
       ])
-      if (co.rows[0]?.fee) bridgeFees.push({ asset: 'USDC', amount: co.rows[0].fee, kind: 'cash-out' })
-      if (br.rows[0]?.fee) bridgeFees.push({ asset: br.rows[0].asset, amount: br.rows[0].fee, kind: 'bridge' })
+      const c = co.rows[0]
+      const b = br.rows[0]
+      if (c?.fee) bridgeFees.push({ asset: 'USDC', amount: c.fee, kind: 'cash-out' })
+      if (b?.fee) bridgeFees.push({ asset: b.asset, amount: b.fee, kind: 'bridge' })
+      if (c) {
+        const ngn = `₦${Number(c.amount_ngn).toLocaleString('en-NG', { maximumFractionDigits: 2 })}`
+        toKlyro = {
+          title: `Cash out ${ngn}`,
+          summary: `Klyro pays ${ngn} into ${c.account_name}, ${c.bank_name} ••${c.account_last4}. Your USDC goes to Klyro, which makes the bank payment; if it fails, you get it all back. Klyro pays the network fee.`,
+          name: 'Klyro cash-out',
+        }
+      } else if (b) {
+        toKlyro = {
+          title: `Send ${b.dest_symbol} to ${b.dest_chain}`,
+          summary: `Your ${b.asset} goes to Klyro, which delivers ${b.dest_symbol} to ${short(b.recipient)} on ${b.dest_chain}; if it fails, you get it all back. Klyro pays the network fee.`,
+          name: 'Klyro bridge',
+        }
+      }
     }
     const [state, known, exists] = await Promise.all([
       readAccount(n, i.account),
@@ -380,6 +398,9 @@ export class StellarService {
     for (const m of merchants.keys()) known.add(m)
     const risks = [
       ...[...merchants.values()].map((m) => ({ level: 'info' as const, code: 'verified_merchant', title: `Verified merchant: ${m.name}`, explain: 'Klyro checked that this address belongs to this business.' })),...(await tierRisks(ctx, n, i.account, original)), ...assess({ n, account: i.account, state, action: a, knownRecipients: known, exists })]
+    // Paying Klyro for your own cash-out or bridge: the "large transfer" and "no limit" nudges are
+    // about strangers' addresses. The review names the bank account or destination instead.
+    if (toKlyro) for (let j = risks.length - 1; j >= 0; j--) if (risks[j].code === 'large' || risks[j].code === 'no_limit') risks.splice(j, 1)
     for (const f of bridgeFees)
       risks.push({ level: 'info' as const, code: f.kind === 'bridge' ? 'bridge_fee' : 'cashout_fee', title: `Klyro ${f.kind} fee: ${f.amount} ${f.asset}`, explain: `Klyro charges ${(f.kind === 'bridge' ? ctx.cfg.STELLAR_BRIDGE_FEE_BPS : ctx.cfg.STELLAR_CASHOUT_FEE_BPS) / 100}% on ${f.kind === 'bridge' ? 'bridges' : 'cash-outs'}. It is included in this payment to Klyro, which sends the rest on. If it fails, you get all of it back.` })
     if (overBudget && !payInUsdc && canPayFee && i.feeMode === 'sponsored')
@@ -387,6 +408,9 @@ export class StellarService {
     const what = describe(n, original)
     const preview = {
       ...what,
+      ...(toKlyro ? { title: toKlyro.title, summary: toKlyro.summary } : {}),
+      /** Names for addresses the review would otherwise show raw. */
+      names: toKlyro ? { [n.paymaster.publicKey()]: toKlyro.name } : ({} as Record<string, string>),
       network: n.name,
       effects: effects(n, original),
       risks,

@@ -143,6 +143,8 @@ export interface Preview {
   summary: string
   network: string
   effects: { asset: string; delta: string; counterparty: string }[]
+  /** Names for addresses (Klyro cash-out, Klyro bridge) instead of the raw address. */
+  names?: Record<string, string>
   risks: Risk[]
   feePaidBy: 'Klyro' | 'you'
   fee: { asset: string; amount: string } | null
