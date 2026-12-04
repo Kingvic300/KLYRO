@@ -97,11 +97,11 @@ async function handle(ctx: Ctx, n: StellarDeployment, kp: Keypair, opId: string,
   try {
     const sent = await paymasterTransfer({ ...n, paymaster: kp }, tokens(n)[d.asset!].contract, address!, toUnits(d.amount))
     await ctx.db.query(`update stellar_deposits set status = 'forwarded', forward_tx = $2, updated_at = now() where op_id = $1`, [opId, sent.hash])
-    await recordIncoming(ctx, address!, sent.hash, d.asset!, kp.publicKey(), d.amount)
     await ctx.db.query(
       `insert into stellar_events (address, kind, title, detail, tx_hash, status) values ($1, 'deposit', $2, $3, $4, 'confirmed')`,
       [address, `Received ${d.amount.replace(/\.?0+$/, '')} ${d.asset}`, JSON.stringify({ from: d.from, depositTx: txHash, memo: d.memo, feeMode: 'deposit' }) /* not one of the account's free transactions */, sent.hash],
     )
+    await recordIncoming(ctx, address!, sent.hash, d.asset!, kp.publicKey(), d.amount)
   } catch (e) {
     // A forward that may have gone through must be checked by a person, not retried.
     await ctx.db.query(`update stellar_deposits set status = 'failed', error = $2, updated_at = now() where op_id = $1`, [opId, (e as Error).message.slice(0, 300)])

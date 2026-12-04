@@ -117,13 +117,13 @@ export class AdminService {
     try {
       const sent = await paymasterTransfer({ ...n, paymaster: kp }, tokens(n)[d.asset as 'XLM' | 'USDC'].contract, i.wallet, toUnits(d.amount))
       await ctx.db.query(`update stellar_deposits set status = 'forwarded', forward_tx = $2, error = null, updated_at = now() where op_id = $1`, [d.op_id, sent.hash])
-      await recordIncoming(ctx, i.wallet, sent.hash, d.asset, kp.publicKey(), String(d.amount))
       await ctx.db.query(`insert into stellar_events (address, kind, title, detail, tx_hash, status) values ($1, 'deposit', $2, $3, $4, 'confirmed')`, [
         i.wallet,
         `Received ${String(d.amount).replace(/\.?0+$/, '')} ${d.asset}`,
         JSON.stringify({ from: d.from_address, depositTx: d.tx_hash, matchedBy: 'staff', feeMode: 'deposit' }),
         sent.hash,
       ])
+      await recordIncoming(ctx, i.wallet, sent.hash, d.asset, kp.publicKey(), String(d.amount))
       return ({ ok: true, tx: sent.hash })
     } catch (e) {
       await ctx.db.query(`update stellar_deposits set status = 'failed', error = $2, updated_at = now() where op_id = $1`, [d.op_id, (e as Error).message.slice(0, 300)])

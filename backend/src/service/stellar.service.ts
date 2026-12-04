@@ -629,8 +629,13 @@ export class StellarService {
         await ctx.redis.del(`${CURSOR}:lock`).catch(() => {})
       }
     }
+    // A forwarded deposit arrives from Klyro's deposit account: name the person who actually paid,
+    // as the deposit's own timeline entry does, so the two never show different senders.
     const { rows } = await ctx.db.query<{ asset: string; from_address: string; amount: string; at: Date; tx: string }>(
-      `select asset, from_address, amount, at, tx from stellar_incoming where address = $1 and at > now() - interval '7 days' order by at desc limit 100`,
+      `select i.asset, coalesce(d.from_address, i.from_address) as from_address, i.amount, i.at, i.tx
+         from stellar_incoming i
+         left join lateral (select from_address from stellar_deposits where forward_tx = i.tx and address = i.address and from_address is not null limit 1) d on true
+        where i.address = $1 and i.at > now() - interval '7 days' order by i.at desc limit 100`,
       [address],
     )
     return { items: rows.map((r) => ({ asset: r.asset, from: r.from_address, amount: r.amount, at: new Date(r.at).toISOString(), tx: r.tx })) }
