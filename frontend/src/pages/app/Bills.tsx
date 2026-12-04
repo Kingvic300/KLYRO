@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { motion } from 'motion/react'
 import { BadgeCheck, Bookmark, Check, CheckCircle2, Clock, Loader2, Phone, Plug, RotateCcw, ShieldCheck, Tv, Wifi, X } from 'lucide-react'
-import { reviewStellar } from '../../components/StellarReview'
+import { reviewStellarLater } from '../../components/StellarReview'
 import { SignInPrompt, StellarGate, usePrivate } from '../../components/StellarGate'
 import { Button, CopyText, Dot, Empty, PageHead, Panel, Skeleton, ago, cx } from '../../components/ui'
 import { toast } from '../../components/Toast'
@@ -193,8 +193,11 @@ function Inner() {
     setBusy(true)
     try {
       await ensureSignedIn()
-      const o = await bills.order(address, { productId: product.id, customerId: customer.trim(), amountNgn: product.amountNgn ? undefined : ngn })
-      const sent = await reviewStellar({ type: 'transfer', asset: 'USDC', to: o.to, amount: o.amountUsdc }, { requestId: o.requestId })
+      // The review opens at once and fills in when the order is ready.
+      const sent = await reviewStellarLater(async () => {
+        const o = await bills.order(address, { productId: product.id, customerId: customer.trim(), amountNgn: product.amountNgn ? undefined : ngn })
+        return { action: { type: 'transfer', asset: 'USDC', to: o.to, amount: o.amountUsdc }, requestId: o.requestId }
+      })
       if (sent) {
         await history.reload()
         toast.success('Bill paid', provider === 'linq' ? 'Your airtime usually arrives within a minute.' : product.category === 'electricity' ? 'Your token is below. If your number is linked in Settings, it is texted to you too.' : 'Delivered.')

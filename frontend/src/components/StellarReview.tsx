@@ -5,16 +5,17 @@
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { AnimatePresence, motion, useDragControls } from 'motion/react'
-import { AlertTriangle, ArrowUpRight, Ban, CheckCircle2, ExternalLink, Info, KeyRound, Loader2, ReceiptText, Smartphone, X, Zap } from 'lucide-react'
+import { SuccessScreen } from './SuccessScreen'
+import { AlertTriangle, ArrowUpRight, Ban, CheckCircle2, ExternalLink, Info, KeyRound, Landmark, Loader2, ReceiptText, Smartphone, X, Zap } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { capabilities, explainPasskeyError } from '../lib/passkey'
 import { WALLET_PIN_DIGITS, openWalletPin, walletPin, type WalletPin } from '../lib/walletPin'
 import { PAID_ONCE } from '../lib/install'
 import { openTapToPay, tapToPay, type TapToPay } from '../lib/tapToPay'
 import { QrCode } from './QrCode'
-import { approvals, myAddress, myPasskey, sessionState, short, signPrepared, signWithSession, stellar, StellarError, type FeeMode, type Prepared, type Risk, type Sent, type StellarAction } from '../lib/stellar'
+import { approvals, myAddress, myPasskey, sessionState, short, signPrepared, signWithSession, stellar, StellarError, type FeeMode, type Prepared, type Preview, type Risk, type Sent, type StellarAction } from '../lib/stellar'
 import { AnimatedNumber, Button, cx, Skeleton, SkeletonLines } from './ui'
-import { Avatar, haptic } from './Pro'
+import { haptic } from './Pro'
 import { nameFor } from '../lib/payees'
 import { useWorth } from '../lib/worth'
 import { toast } from './Toast'
@@ -24,10 +25,15 @@ interface Job {
   requestId?: string
   feeMode?: FeeMode
   resolve: (r: Sent | null) => void
+  /** Already on screen as the loading sheet: don't slide in again. */
+  shown?: boolean
 }
 let job: Job | null = null
+/** The sheet is open while the action is still being prepared (reviewStellarLater). */
+let preparing: { cancelled: boolean } | null = null
 const subs = new Set<() => void>()
 const emit = () => subs.forEach((f) => f())
+const PREPARING = 'preparing' as const
 
 /** Prepares `action`, shows the review, signs with the passkey and submits. Resolves null if cancelled or refused. */
 export function reviewStellar(action: StellarAction, opts: { requestId?: string; feeMode?: FeeMode } = {}): Promise<Sent | null> {
@@ -37,12 +43,70 @@ export function reviewStellar(action: StellarAction, opts: { requestId?: string;
   })
 }
 
+/**
+ * Like reviewStellar, for an action the server must set up first (a cash-out, a bill): the sheet
+ * opens at once in its loading state instead of after that request. Closing it early cancels.
+ */
+export async function reviewStellarLater(load: () => Promise<{ action: StellarAction; requestId?: string }>, opts: { feeMode?: FeeMode } = {}): Promise<Sent | null> {
+  const mine = { cancelled: false }
+  preparing = mine
+  emit()
+  try {
+    const r = await load()
+    if (mine.cancelled) return null
+    return await new Promise<Sent | null>((resolve) => {
+      job = { action: r.action, requestId: r.requestId, feeMode: opts.feeMode, resolve, shown: true }
+      emit()
+    })
+  } finally {
+    if (preparing === mine) preparing = null
+    emit()
+  }
+}
+
 export function StellarReviewHost() {
   const j = useSyncExternalStore(
     (f) => (subs.add(f), () => subs.delete(f)),
-    () => job,
+    () => job ?? (preparing ? PREPARING : null),
   )
-  return <AnimatePresence>{j && <Sheet key={JSON.stringify(j.action)} job={j} />}</AnimatePresence>
+  // One key for the loading sheet and the sheet that replaces it, so it never slides out and back.
+  return <AnimatePresence>{j === PREPARING ? <PreparingSheet key="review" /> : j && <Sheet key={j.shown ? 'review' : JSON.stringify(j.action)} job={j} />}</AnimatePresence>
+}
+
+function PreparingSheet() {
+  const cancel = () => {
+    if (preparing) preparing.cancelled = true
+    preparing = null
+    emit()
+  }
+  return (
+    <motion.div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/50 p-0 backdrop-blur-sm sm:items-center sm:p-6" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+      <motion.div role="dialog" aria-modal="true" aria-label="Review" className="card flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-b-none sm:rounded-b-[24px]" initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ type: 'spring', stiffness: 260, damping: 26 }}>
+        <div className="shrink-0 pt-2 pb-1 sm:hidden">
+          <div aria-hidden className="mx-auto h-1.5 w-10 rounded-full bg-line-strong" />
+        </div>
+        <header className="flex shrink-0 items-center justify-between border-b border-line px-5 py-3">
+          <span className="font-display text-[15px] font-semibold">Review</span>
+          <button onClick={cancel} className="grid size-8 place-items-center rounded-full text-dim hover:bg-raise hover:text-fg" aria-label="Close">
+            <X className="size-4" />
+          </button>
+        </header>
+        <div role="status" aria-label="Preparing" className="space-y-4 p-5">
+          <Skeleton className="h-3 w-24" />
+          <Skeleton className="h-7 w-3/4" />
+          <SkeletonLines lines={3} />
+        </div>
+        <footer className="flex shrink-0 gap-2 border-t border-line px-5 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+          <Button variant="quiet" onClick={cancel}>
+            Cancel
+          </Button>
+          <Button variant="primary" className="flex-1" disabled>
+            <Loader2 className="size-4 animate-spin" /> Preparing…
+          </Button>
+        </footer>
+      </motion.div>
+    </motion.div>
+  )
 }
 
 const tone: Record<Risk['level'], { icon: typeof Info; cls: string }> = {
@@ -285,19 +349,19 @@ function Sheet({ job: j }: { job: Job }) {
 
   // A payment that went through gets the full-screen confirmation.
   const a = j.action
-  if (phase === 'done' && sent && a.type === 'transfer') return <Success sent={sent} to={a.to} amount={a.amount} asset={String(a.asset)} onDone={() => close(sent)} />
+  if (phase === 'done' && sent && a.type === 'transfer') return <Success sent={sent} to={a.to} amount={a.amount} asset={String(a.asset)} cashout={p?.preview.cashout} onDone={() => close(sent)} />
   // Swipe the sheet down to cancel (not while signing).
   const draggable = phase === 'review' || phase === 'error' || phase === 'loading'
   const startDrag = (e: React.PointerEvent) => draggable && dragControls.start(e)
 
   return (
-    <motion.div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/50 p-0 backdrop-blur-sm sm:items-center sm:p-6" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+    <motion.div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/50 p-0 backdrop-blur-sm sm:items-center sm:p-6" initial={j.shown ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
       <motion.div
         role="dialog"
         aria-modal="true"
         aria-label="Review"
         className="card flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-b-none sm:rounded-b-[24px]"
-        initial={{ y: 40, opacity: 0 }}
+        initial={j.shown ? false : { y: 40, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         exit={{ y: 40, opacity: 0 }}
         transition={{ type: 'spring', stiffness: 260, damping: 26 }}
@@ -544,50 +608,29 @@ function Sheet({ job: j }: { job: Job }) {
   )
 }
 
-/** After a payment: a check that draws itself, the amount counting up, who it went to. */
-function Success({ sent, to, amount, asset, onDone }: { sent: Sent; to: string; amount: string; asset: string; onDone: () => void }) {
+/** After a payment: the success screen, saying where a cash-out went rather than Klyro's address. */
+function Success({ sent, to, amount, asset, cashout, onDone }: { sent: Sent; to: string; amount: string; asset: string; cashout?: Preview['cashout']; onDone: () => void }) {
   const w = useWorth({ [asset]: amount })
-  const name = nameFor(to) ?? short(to)
-  useEffect(() => haptic('success'), [])
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => (e.key === 'Escape' || e.key === 'Enter') && onDone()
-    window.addEventListener('keydown', k)
-    return () => window.removeEventListener('keydown', k)
-  }, [onDone])
+  if (cashout)
+    return (
+      <SuccessScreen
+        verb="Cashing out"
+        big={`₦${Number(cashout.amountNgn).toLocaleString('en-NG', { maximumFractionDigits: 2 })}`}
+        sub={`${+amount} ${asset} sent`}
+        chip={{ label: 'To', name: cashout.accountName, sub: `${cashout.bankName} ••${cashout.accountLast4}`, icon: <Landmark className="size-4" /> }}
+        footer="Your bank usually gets it within a few minutes. If the payout fails, your USDC comes back."
+        onDone={onDone}
+      />
+    )
   return (
-    <motion.div role="dialog" aria-modal="true" aria-label="Payment sent" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="theme-dark fixed inset-0 z-[70] flex flex-col items-center justify-center bg-panel px-6 text-center text-fg">
-      <div aria-hidden className="pointer-events-none absolute top-1/4 left-1/2 size-96 -translate-x-1/2 rounded-full bg-mint/15 blur-3xl" />
-      <motion.svg viewBox="0 0 96 96" className="relative size-24" initial={{ scale: 0.6 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 260, damping: 16 }}>
-        <motion.circle cx="48" cy="48" r="44" fill="none" stroke="var(--color-mint, #34d399)" strokeWidth="5" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.5, ease: 'easeOut' }} />
-        <motion.path d="M30 50l12 12 25-27" fill="none" stroke="var(--color-mint, #34d399)" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ delay: 0.4, duration: 0.35, ease: 'easeOut' }} />
-      </motion.svg>
-      <motion.p initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.5 }} className="mt-6 text-sm text-dim">
-        Sent
-      </motion.p>
-      <motion.p initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.55 }} className="font-display text-5xl font-semibold tracking-tight tabular-nums">
-        {w.ngn !== null ? <AnimatedNumber value={w.ngn} format={(n) => `₦${n.toLocaleString('en-NG', { maximumFractionDigits: 0 })}`} /> : `${+amount} ${asset}`}
-      </motion.p>
-      {w.ngn !== null && (
-        <p className="mt-1 text-sm text-dim tabular-nums">
-          {+amount} {asset}
-        </p>
-      )}
-      <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.7 }} className="mt-8 flex items-center gap-3 rounded-full bg-raise py-2 pr-5 pl-2">
-        <Avatar seed={to} name={name} size={36} />
-        <span className="text-left text-sm">
-          <span className="block text-xs text-dim">To</span>
-          <span className="block font-medium">{name}</span>
-        </span>
-      </motion.div>
-      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.85 }} className="mt-10 flex w-full max-w-xs flex-col gap-2">
-        <Button variant="primary" className="h-12 text-base" onClick={onDone} autoFocus>
-          Done
-        </Button>
-        <Link to={`/receipt/${sent.hash}`} onClick={onDone} className="flex h-12 items-center justify-center gap-2 rounded-full bg-raise text-sm font-medium hover:bg-line">
-          <ReceiptText className="size-4" /> Share receipt
-        </Link>
-      </motion.div>
-      <p className="absolute bottom-6 text-xs text-faint">Confirmed in ledger {sent.ledger.toLocaleString()} · fee paid by Klyro</p>
-    </motion.div>
+    <SuccessScreen
+      verb="Sent"
+      big={w.ngn !== null ? <AnimatedNumber value={w.ngn} format={(n) => `₦${n.toLocaleString('en-NG', { maximumFractionDigits: 0 })}`} /> : `${+amount} ${asset}`}
+      sub={w.ngn !== null ? `${+amount} ${asset}` : undefined}
+      chip={{ label: 'To', name: nameFor(to) ?? short(to), seed: to }}
+      receiptHash={sent.hash}
+      footer={`Confirmed in ledger ${sent.ledger.toLocaleString()} · fee paid by Klyro`}
+      onDone={onDone}
+    />
   )
 }

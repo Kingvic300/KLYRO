@@ -378,6 +378,7 @@ export class StellarService {
     const bridgeFees: { asset: 'XLM' | 'USDC'; amount: string; kind: 'bridge' | 'cash-out' }[] = []
     // What the person is really doing when the payment goes to Klyro: cashing out, or bridging.
     let toKlyro: { title: string; summary: string; name: string } | null = null
+    let cashoutInfo: { amountNgn: string; bankName: string; accountLast4: string; accountName: string } | null = null
     if (i.requestId) {
       const [co, br] = await Promise.all([
         ctx.db.query(`select 'USDC' as asset, fee_usdc as fee, amount_ngn, bank_name, account_last4, account_name from cashout_orders where request_id = $1`, [i.requestId]),
@@ -389,6 +390,7 @@ export class StellarService {
       if (b?.fee) bridgeFees.push({ asset: b.asset, amount: b.fee, kind: 'bridge' })
       if (c) {
         const ngn = `₦${Number(c.amount_ngn).toLocaleString('en-NG', { maximumFractionDigits: 2 })}`
+        cashoutInfo = { amountNgn: String(c.amount_ngn), bankName: c.bank_name, accountLast4: c.account_last4, accountName: c.account_name }
         toKlyro = {
           title: `Cash out ${ngn}`,
           summary: `Klyro pays ${ngn} into ${c.account_name}, ${c.bank_name} ••${c.account_last4}. Your USDC goes to Klyro, which makes the bank payment; if it fails, you get it all back. Klyro pays the network fee.`,
@@ -425,6 +427,8 @@ export class StellarService {
       ...(toKlyro ? { title: toKlyro.title, summary: toKlyro.summary } : {}),
       /** Names for addresses the review would otherwise show raw. */
       names: toKlyro ? { [n.paymaster.publicKey()]: toKlyro.name } : ({} as Record<string, string>),
+      /** A cash-out: the naira and the bank account it goes to, for the review and the success screen. */
+      cashout: cashoutInfo,
       network: n.name,
       effects: effects(n, original),
       risks,

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { BadgeCheck, Banknote } from 'lucide-react'
-import { reviewStellar } from '../../components/StellarReview'
+import { reviewStellarLater } from '../../components/StellarReview'
 import { StellarGate, useStellarState } from '../../components/StellarGate'
 import { Button, Dot, Field, PageHead, Panel, Skeleton, SkeletonPanel } from '../../components/ui'
 import { toast } from '../../components/Toast'
@@ -97,11 +97,15 @@ function CashOutFlow() {
   const go = async () => {
     setBusy(true)
     try {
-      const q = await cashout.create(address, { bankCode, accountNumber: account, amountNgn: ngn })
-      toast.info(`${naira(q.order.amountNgn)} to ${q.order.bank.accountName}`, `Send ${q.order.amountUsdc} USDC${q.klyroFee ? ` plus a ${q.klyroFee.amount} USDC fee` : ''}. Review it next; the rate is held for 10 minutes.`)
-      // Paid to Klyro with the fee; Klyro sends the USDC on to the payout provider.
-      const sent = await reviewStellar(q.action, { requestId: q.requestId })
-      if (!sent) return
+      // The review opens at once; Klyro checks the bank and prices it meanwhile. Linq hears of the
+      // cash-out only after the passkey payment reaches Klyro.
+      const got: { q?: Awaited<ReturnType<typeof cashout.create>> } = {}
+      const sent = await reviewStellarLater(async () => {
+        const q = (got.q = await cashout.create(address, { bankCode, accountNumber: account, amountNgn: ngn }))
+        return { action: q.action, requestId: q.requestId }
+      })
+      const q = got.q
+      if (!sent || !q) return
       await cashout.deposit(address, q.order.id, sent.hash)
       toast.success('Cash-out started', `${naira(q.order.amountNgn)} to ${q.order.bank.name}`)
       setAmount('')

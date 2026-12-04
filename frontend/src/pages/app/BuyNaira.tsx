@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { AnimatePresence } from 'motion/react'
+import { SuccessScreen } from '../../components/SuccessScreen'
 import { BadgeCheck, Landmark, ShoppingCart } from 'lucide-react'
 import { StellarGate, useStellarState } from '../../components/StellarGate'
 import { Button, CopyText, Dot, Field, PageHead, Panel, Skeleton, SkeletonPanel } from '../../components/ui'
@@ -34,6 +36,8 @@ function BuyFlow() {
   const [opts, setOpts] = useState<Awaited<ReturnType<typeof onramp.options>> | null>(null)
   const [verified, setVerified] = useState<boolean | null>(null)
   const [orders, setOrders] = useState<OnrampOrder[] | null>(null)
+  // A purchase that landed while this page was open: the full-screen moment, like a payment.
+  const [landed, setLanded] = useState<OnrampOrder | null>(null)
 
   const refresh = () => {
     if (address) onramp.list(address).then((r) => setOrders(r.items), () => setOrders([]))
@@ -52,7 +56,11 @@ function BuyFlow() {
       () =>
         Promise.all(open.map((o) => onramp.get(address, o.id))).then(
           (r) => {
-            if (r.some((x) => x.order.status === 'delivered')) reload()
+            const done = r.find((x) => x.order.status === 'delivered')
+            if (done) {
+              reload()
+              setLanded(done.order)
+            }
             refresh()
           },
           () => {},
@@ -77,7 +85,24 @@ function BuyFlow() {
       </Panel>
     )
   const live = open.find((o) => o.status === 'awaiting_payment' && Date.parse(o.expiresAt) > Date.now())
+  const celebrate = (
+    <AnimatePresence>
+      {landed && (
+        <SuccessScreen
+          verb="Added to your balance"
+          big={`+${+landed.deliverUsdc} USDC`}
+          sub={`₦${Number(landed.amountNgn).toLocaleString('en-NG', { maximumFractionDigits: 2 })} from your bank`}
+          chip={{ label: 'From', name: 'Bought with naira', sub: 'through Linq', icon: <Landmark className="size-4" /> }}
+          footer={`Klyro's fee: ${+landed.feeUsdc} USDC`}
+          receiptHash={landed.deliveredTx ?? undefined}
+          onDone={() => setLanded(null)}
+        />
+      )}
+    </AnimatePresence>
+  )
   return (
+    <>
+    {celebrate}
     <div className="grid gap-5 lg:grid-cols-[1.2fr_1fr]">
       {!verified ? <Verify address={address} onDone={() => setVerified(true)} /> : live ? <PayIn order={live} /> : <Amount address={address} opts={opts} onOrder={refresh} />}
       <Panel label="Recent purchases">
@@ -103,6 +128,7 @@ function BuyFlow() {
         </div>
       </Panel>
     </div>
+    </>
   )
 }
 
