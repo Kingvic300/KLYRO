@@ -6,6 +6,7 @@ import { Button, Empty, Field, PageHead, Panel, until } from '../../components/u
 import { toast } from '../../components/Toast'
 import { useStore } from '../../lib/store'
 import { ensureSignedIn, isStellarAddress, newStellarSessionKey, short, stellar, type Asset } from '../../lib/stellar'
+import { AssetPicker } from '../../components/AssetPicker'
 
 const EVERY = [
   { label: 'Daily', secs: 86_400 },
@@ -46,9 +47,7 @@ function Inner() {
           <Field label="Name" placeholder="Rent, Netflix, allowance" value={label} onChange={(e) => setLabel(e.target.value)} />
           <div className="grid grid-cols-[1fr_auto] items-end gap-2">
             <Field label="Amount each time" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} />
-            <button onClick={() => setAsset(asset === 'USDC' ? 'XLM' : 'USDC')} className="mb-1 h-10 rounded-full border border-line px-4 font-mono text-sm">
-              {asset}
-            </button>
+            <AssetPicker value={asset} onChange={setAsset} className="mb-1 h-10 px-4" />
           </div>
           <div className="flex flex-wrap gap-2">
             {EVERY.map((e) => (

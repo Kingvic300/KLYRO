@@ -6,6 +6,7 @@ import { Button, Field, PageHead, Panel } from '../../components/ui'
 import { API_URL } from '../../lib/api'
 import { useStore } from '../../lib/store'
 import { merchants, stellar, type Asset } from '../../lib/stellar'
+import { AssetPicker } from '../../components/AssetPicker'
 
 const api = (API_URL ?? 'https://api.klyro.app').replace(/\/$/, '')
 
@@ -142,9 +143,7 @@ export default function Connect() {
               <>
                 <div className="grid grid-cols-[1fr_auto] items-end gap-2">
                   <Field label="Request to your account" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} />
-                  <button onClick={() => setAsset(asset === 'USDC' ? 'XLM' : 'USDC')} className="mb-1 h-10 rounded-full border border-line px-4 font-mono text-sm">
-                    {asset}
-                  </button>
+                  <AssetPicker value={asset} onChange={setAsset} className="mb-1 h-10 px-4" />
                 </div>
                 <Button
                   variant="primary"

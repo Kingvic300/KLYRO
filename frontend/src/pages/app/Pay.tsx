@@ -22,6 +22,7 @@ import { findContact, pasteTarget, rememberPayee, useRecentPayees } from '../../
 import { fmtNgn, useWorth } from '../../lib/worth'
 import { ensureSignedIn, isStellarAddress, looksLikePhone, looksLikeUsername, merchants, myAddress, parsePayment, phones, prettyPhone, short, stellar, usernames, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent } from '../../lib/stellar'
 import { Avatar } from '../../components/Pro'
+import { AssetPicker } from '../../components/AssetPicker'
 
 /** Send was the same flow as Pay under another name: old links land on Pay with their details. */
 export function Send() {
@@ -452,9 +453,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   placeholder={naira ? '0' : '0.00'}
                   className="w-full min-w-0 bg-transparent font-display text-5xl font-semibold tracking-tight placeholder:text-faint focus:outline-none"
                 />
-                <button disabled={!!request} onClick={() => setAsset(asset === 'USDC' ? 'XLM' : 'USDC')} className="mb-2 rounded-full border border-line px-3 py-1 font-mono text-sm disabled:opacity-60" aria-label="Change asset">
-                  {asset}
-                </button>
+                <AssetPicker value={asset} onChange={setAsset} disabled={!!request} className="mb-2 px-3 py-1" />
               </div>
               {touch && !fixed && (
                 <Keypad
@@ -557,9 +556,7 @@ function Batch() {
           <Button variant="quiet" disabled={rows.length >= 10} onClick={() => setRows([...rows, { to: '', amount: '' }])}>
             <Plus className="size-4" /> Add recipient
           </Button>
-          <button onClick={() => setAsset(asset === 'USDC' ? 'XLM' : 'USDC')} className="rounded-full border border-line px-3 py-1 font-mono text-sm">
-            {asset}
-          </button>
+          <AssetPicker value={asset} onChange={setAsset} className="px-3 py-1" />
         </div>
         <Button
           variant="primary"

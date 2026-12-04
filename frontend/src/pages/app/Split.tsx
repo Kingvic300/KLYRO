@@ -8,6 +8,7 @@ import { Button, Empty, Field, PageHead, Panel, cx } from '../../components/ui'
 import { ensureSignedIn, looksLikePhone, stellar, type Asset, type PayRequest } from '../../lib/stellar'
 import { findContact, resolveWho } from '../../lib/payees'
 import { setState, uid, useStore, type Split } from '../../lib/store'
+import { AssetPicker } from '../../components/AssetPicker'
 
 export default function SplitPage() {
   return (
@@ -92,9 +93,7 @@ function NewSplit() {
         <Field label="What for" placeholder="Dinner at Yellow Chilli" maxLength={40} value={title} onChange={(e) => setTitle(e.target.value)} />
         <div className="grid grid-cols-[1fr_auto] items-end gap-2">
           <Field label="Total" inputMode="decimal" placeholder="0.00" value={total} onChange={(e) => setTotal(e.target.value.replace(/[^\d.]/g, ''))} />
-          <button onClick={() => setAsset(asset === 'USDC' ? 'XLM' : 'USDC')} className="mb-1 h-10 rounded-full border border-line px-4 font-mono text-sm">
-            {asset}
-          </button>
+          <AssetPicker value={asset} onChange={setAsset} className="mb-1 h-10 px-4" />
         </div>
         <div>
           <form

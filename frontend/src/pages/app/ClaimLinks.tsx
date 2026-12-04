@@ -10,6 +10,7 @@ import { claimStatus, claimUrl, type ClaimStatus } from '../../lib/claim'
 import { newStellarSessionKey, type Asset } from '../../lib/stellar'
 import { setState, useStore, type ClaimLink } from '../../lib/store'
 import { fmtNgn, useWorth } from '../../lib/worth'
+import { AssetPicker } from '../../components/AssetPicker'
 
 const DAYS = [1, 7, 30] as const
 /** The contract allows 30 days; keep an hour of margin for clock drift. */
@@ -70,9 +71,7 @@ export function LinkMode() {
                   placeholder="0.00"
                   className="w-full min-w-0 bg-transparent font-display text-5xl font-semibold tracking-tight placeholder:text-faint focus:outline-none"
                 />
-                <button onClick={() => setAsset(asset === 'USDC' ? 'XLM' : 'USDC')} className="mb-2 rounded-full border border-line px-3 py-1 font-mono text-sm" aria-label="Change asset">
-                  {asset}
-                </button>
+                <AssetPicker value={asset} onChange={setAsset} className="mb-2 px-3 py-1" />
               </div>
               <p className="text-xs text-dim">
                 {worth.ngn !== null && Number(amount) > 0 ? `≈ ${fmtNgn(worth.ngn)} · ` : ''}Balance {balance ?? '…'} {asset}

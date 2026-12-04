@@ -11,6 +11,7 @@ import { useStore } from '../../lib/store'
 import { forgetTapToPay, saveTapToPay, tapToPay } from '../../lib/tapToPay'
 import { useNgnRate } from '../../lib/worth'
 import { isStellarAddress, myAddress, newStellarSessionKey, sessionState, short, stellar, type AccountState, type Asset, type StellarAction, type TimelineItem } from '../../lib/stellar'
+import { AssetPicker } from '../../components/AssetPicker'
 
 export default function Security() {
   return (
@@ -269,7 +270,7 @@ function SessionsPanel({ act }: { act: Act }) {
         )}
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="App name" placeholder="Chess game" value={label} onChange={(e) => setLabel(e.target.value)} />
-          <Field label="Can spend up to" inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value.replace(/[^\d.]/g, ''))} suffix={<button onClick={() => setAsset(asset === 'USDC' ? 'XLM' : 'USDC')}>{asset}</button>} />
+          <Field label="Can spend up to" inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value.replace(/[^\d.]/g, ''))} suffix={<AssetPicker value={asset} onChange={setAsset} className="px-2.5 py-0.5" />} />
           <Field label="For (hours, max 720)" inputMode="numeric" value={hours} onChange={(e) => setHours(e.target.value.replace(/\D/g, ''))} />
           <Field label="Only to (optional)" placeholder="G… or C…" value={recipient} onChange={(e) => setRecipient(e.target.value)} hint={!okRecipient ? 'Not a valid address.' : undefined} />
         </div>

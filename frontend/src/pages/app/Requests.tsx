@@ -9,6 +9,7 @@ import { toast } from '../../components/Toast'
 import { useStore } from '../../lib/store'
 import { ensureSignedIn, short, stellar, type Asset, type PayRequest } from '../../lib/stellar'
 import { nameFor, resolveWho } from '../../lib/payees'
+import { AssetPicker } from '../../components/AssetPicker'
 
 export default function Requests() {
   return (
@@ -47,9 +48,7 @@ function RequestsInner() {
         <div className="space-y-4 p-5">
           <div className="grid grid-cols-[1fr_auto] items-end gap-2">
             <Field label="Amount (leave empty to let them choose)" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} />
-            <button onClick={() => setAsset(asset === 'USDC' ? 'XLM' : 'USDC')} className="mb-1 h-10 rounded-full border border-line px-4 font-mono text-sm">
-              {asset}
-            </button>
+            <AssetPicker value={asset} onChange={setAsset} className="mb-1 h-10 px-4" />
           </div>
           <Field label="What for" placeholder="Lunch on Friday" maxLength={80} value={memo} onChange={(e) => setMemo(e.target.value)} />
           <Field
