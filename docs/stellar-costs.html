@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Klyro on Stellar: what it costs and why</title>
+<style>
+  @page { size: A4; margin: 18mm 16mm; }
+  * { box-sizing: border-box; }
+  body { font-family: Inter, "Helvetica Neue", Arial, sans-serif; color: #111; font-size: 10.5pt; line-height: 1.5; margin: 0; }
+  h1 { font-size: 24pt; margin: 0 0 6px; letter-spacing: -0.02em; }
+  h2 { font-size: 14pt; margin: 22px 0 10px; padding-top: 14px; border-top: 2px solid #111; }
+  h3 { font-size: 11pt; margin: 16px 0 4px; }
+  p { margin: 6px 0; }
+  .lede { color: #555; margin-bottom: 18px; }
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 6px; }
+  .card { border: 1px solid #ddd; border-radius: 10px; padding: 12px 14px; }
+  .card.hi { background: #fcd34d; border-color: #fcd34d; }
+  .card .k { font-size: 8.5pt; text-transform: uppercase; letter-spacing: 0.04em; color: #444; }
+  .card .v { font-size: 14.5pt; font-weight: 700; margin: 4px 0 2px; }
+  .card .s { font-size: 9pt; color: #555; }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 9.5pt; }
+  th { text-align: left; font-weight: 600; color: #555; border-bottom: 2px solid #111; padding: 6px 6px; }
+  td { border-bottom: 1px solid #e5e5e5; padding: 5px 6px; vertical-align: top; }
+  td.n, th.n { text-align: right; white-space: nowrap; }
+  tr.total td { font-weight: 700; border-bottom: none; }
+  ul { margin: 6px 0; padding-left: 18px; }
+  li { margin: 3px 0; }
+  code { font-family: "JetBrains Mono", Menlo, monospace; font-size: 9pt; }
+  .note { font-size: 8.5pt; color: #666; }
+  .box { background: #f4f4f5; border-radius: 10px; padding: 12px 14px; margin: 10px 0; }
+  .box table { margin: 6px 0 4px; }
+    .avoid { break-inside: avoid; }
+</style>
+</head>
+<body>
+
+<h1>Klyro on Stellar: what it costs and why</h1>
+<p class="lede">Launch budget, running costs per user, who pays which fee, and what the developer SDK (Klyro Connect) costs and earns. Prices: 1 XLM = $0.123 (30 November 2026). Network costs are measured, not guessed; sources on the last page. Updated 4 December 2026 for the new fee rule.</p>
+
+<div class="cards">
+  <div class="card hi"><div class="k">To launch and run year one</div><div class="v">222 XLM + 50 USDC</div><div class="s">about $77.34 before user growth</div></div>
+  <div class="card"><div class="k">Of which actually spent</div><div class="v">$14.73</div><div class="s">the rest is balances that stay yours</div></div>
+  <div class="card"><div class="k">Each new user</div><div class="v">up to $0.09</div><div class="s">0.75 XLM, one time, paid by Klyro</div></div>
+</div>
+
+<h2>1. The launch budget</h2>
+<table>
+  <tr><th>Item</th><th class="n">XLM</th><th class="n">USD</th><th>What happens to it</th></tr>
+  <tr><td>Upload the account contract code (24.7 KB)</td><td class="n">31.94</td><td class="n">$3.93</td><td>Spent. Mostly 120 days of storage rent, prepaid.</td></tr>
+  <tr><td>Upload the factory contract code (1.7 KB)</td><td class="n">3.84</td><td class="n">$0.47</td><td>Spent.</td></tr>
+  <tr><td>Deploy the factory</td><td class="n">1.00</td><td class="n">$0.12</td><td>Spent. Upper estimate.</td></tr>
+  <tr><td>Minimum balances: deployer, fee account, USDC trustline</td><td class="n">2.50</td><td class="n">$0.31</td><td>Held, not spent. Returned if the accounts are closed.</td></tr>
+  <tr><td>Keep the shared contract code stored for year one</td><td class="n">83.00</td><td class="n">$10.21</td><td>Spent. Renewed automatically by the hourly upkeep.</td></tr>
+  <tr><td>Fee account starting XLM</td><td class="n">100.00</td><td class="n">$12.30</td><td>Working balance. Spent as users sign up and transact.</td></tr>
+  <tr><td>Fee account starting USDC (refunds for bills and bridges)</td><td class="n">—</td><td class="n">$50.00</td><td>Working balance. Refilled by USDC fees and bill payments.</td></tr>
+  <tr class="total"><td>Total</td><td class="n">222.28</td><td class="n">$77.34</td><td>incl. USDC</td></tr>
+</table>
+<p>Only about <b>$14.73</b> of that is gone for good: putting the code on the network and keeping it there for a year. The deployment alone, without year-one upkeep or a working balance, is <b>39.3 XLM ($4.83)</b>.</p>
+
+<h2>2. Why it costs this much</h2>
+<h3>Stellar charges rent for anything stored on it</h3>
+<p>Smart contracts on Stellar (Soroban) pay <b>rent</b> for every byte they keep on the ledger, the way a server bills for disk. Payments themselves are almost free (about 0.0012 XLM, a tenth of a US cent). Storage is what costs money, and Klyro stores two kinds of things:</p>
+<ul>
+  <li><b>The contract code</b>, once for everyone. The account contract is 24.7 KB: passkey (P-256) signature checks, spending limits, allowlist, emergency lock, session keys, guardian recovery and batching all live in it. More features means more bytes, and rent is charged per byte.</li>
+  <li><b>One smart account per user.</b> Each user is a small contract of their own holding their passkeys and rules. This is what makes Klyro safe (rules are enforced by the network, not by Klyro's server), and it is also why each user costs storage.</li>
+</ul>
+<h3>Mainnet makes you prepay 120 days</h3>
+<p>Every new entry on mainnet must be paid for at least <b>120 days</b> up front (2,073,600 ledgers). Testnet only asks for <b>7 days</b>. That single setting is why a user account costs about <b>0.0247 XLM on testnet but up to 0.75 XLM on mainnet</b>, and why the code upload is 31.94 XLM rather than a few cents.</p>
+<h3>Rent rises as the network fills up</h3>
+<p>Stellar raises the rent rate as total contract storage grows towards its target size, which on mainnet is 3 GB (7 GB on testnet). Mainnet storage is busier, so the same bytes cost more there. This is why the figures can drift: re-run <code>stellar-budget.ts</code> before deploying.</p>
+
+<div class="avoid">
+<h3>Who pays which fee</h3>
+<p>Users never need XLM. Klyro's fee account pays the network, and the user pays Klyro back in USDC once past the free allowance:</p>
+<table>
+  <tr><th>Transaction</th><th>Who pays the network fee</th></tr>
+  <tr><td>Creating the account</td><td>Klyro, always. It never uses up a free transaction.</td></tr>
+  <tr><td>The first 3 transactions of each day (UTC)</td><td>Klyro.</td></tr>
+  <tr><td>Cash-outs to a bank and bridges to other chains</td><td>Klyro, always, and they never count toward the 3. Klyro's cash-out and bridge fee already covers it.</td></tr>
+  <tr><td>A payment past the 3</td><td>The user, in USDC, inside the same transaction.</td></tr>
+  <tr><td>A settings change, swap, approval, wallet-PIN or recurring payment past the 3</td><td>The user, in USDC, added to their next payment. Past 0.05 USDC owed, further actions wait for a payment; lock and unlock never wait.</td></tr>
+</table>
+<p>The USDC fee is the network cost at the current XLM price plus 50%, at least 0.001 USDC: about a tenth of a US cent for a normal payment.</p>
+</div>
+
+<h3>Some of it isn't really a cost</h3>
+<ul>
+  <li><b>Reserves</b> (2.5 XLM) are deposits the network requires an account to hold. They come back if the account is closed.</li>
+  <li><b>The fee account balance</b> (100 XLM and 50 USDC) is working money, like a till float. It is spent only as users sign up and transact, and USDC fees refill it.</li>
+</ul>
+
+<div class="avoid">
+<h2>3. Running costs as you grow</h2>
+<table>
+  <tr><th>Per user or action</th><th class="n">XLM</th><th class="n">USD</th><th>When, and who pays</th></tr>
+  <tr><td>New user account</td><td class="n">up to 0.75</td><td class="n">$0.09</td><td>Once per user. Klyro.</td></tr>
+  <tr><td>Storage renewal per active account</td><td class="n">0.14/month</td><td class="n">$0.02</td><td>After its first 120 days, only while used. Part of the user's own transactions.</td></tr>
+  <tr><td>Payment, swap or settings change</td><td class="n">0.0012</td><td class="n">$0.0001</td><td>Each transaction. Klyro pays for 3 a day per user; after that the user pays in USDC.</td></tr>
+  <tr><td>App session key (subscriptions, games)</td><td class="n">0.3</td><td class="n">$0.04</td><td>Each session created. Klyro only when it is one of the 3 free that day; otherwise the user.</td></tr>
+  <tr><td>Payment made by a session key</td><td class="n">0.011</td><td class="n">$0.0014</td><td>Each. Same rule: past the 3, added to the user's next payment.</td></tr>
+</table>
+</div>
+
+<div class="avoid">
+<h3>Year one by number of users</h3>
+<table>
+  <tr><th>Users signing up in year one</th><th class="n">Accounts</th><th class="n">Renewals</th><th class="n">Transactions</th><th class="n">Total XLM</th><th class="n">Total USD</th></tr>
+  <tr><td>100</td><td class="n">75</td><td class="n">70</td><td class="n">14</td><td class="n">159</td><td class="n">$19.61</td></tr>
+  <tr><td>1,000</td><td class="n">750</td><td class="n">700</td><td class="n">144</td><td class="n">1,594</td><td class="n">$196</td></tr>
+  <tr><td>10,000</td><td class="n">7,500</td><td class="n">7,000</td><td class="n">1,440</td><td class="n">15,940</td><td class="n">$1,961</td></tr>
+</table>
+<p class="note">Assumes sign-ups spread evenly over the year, each user active about six months on average with 20 transactions a month. Add the launch budget from section 1. Account cost uses the upper bound; real accounts are often cheaper. At 20 transactions a month, every one fits inside the 3 free a day, so the Transactions column is the most Klyro pays: heavier users pay their own fees past the 3.</p>
+<p>The fee account's 100 XLM starting balance covers about 133 sign-ups. The hourly upkeep warns below 100 XLM and pauses new sign-ups below 50 XLM, so you are never surprised by an empty fee account.</p>
+</div>
+
+<h2>4. The developer SDK (Klyro Connect)</h2>
+<p>Klyro Connect lets other apps use people's Klyro accounts. Each SDK call has a different cost to Klyro:</p>
+<table>
+  <tr><th>SDK call</th><th>What it costs Klyro on-chain</th></tr>
+  <tr><td><code>connect()</code></td><td>Nothing for an existing user. Up to 0.75 XLM ($0.09) when it creates a new account in the popup.</td></tr>
+  <tr><td><code>pay(requestId)</code></td><td>One transaction: 0.0012 XLM, inside the user's 3 free a day; after that the user pays it.</td></tr>
+  <tr><td><code>signMessage()</code></td><td>Nothing: a passkey signature, never sent to the network.</td></tr>
+  <tr><td><code>requestSession()</code></td><td>0.3 XLM ($0.04) per session key, then 0.011 XLM per payment it makes; the user pays past the 3 free a day.</td></tr>
+  <tr><td>Server API (<code>createPaymentRequest</code>, <code>getPaymentRequest</code>, <code>verifyMessage</code>, webhooks)</td><td>Nothing on-chain: only Klyro's own server time.</td></tr>
+</table>
+<h3>What developers pay Klyro (current price list)</h3>
+<p>1,000 API calls a month free, then <b>$2 per 1,000 calls</b>, plus <b>0.5% of payment volume</b> through Connect. Usage is metered per app in the developer dashboard. <b>Billing is metered but not charged yet</b>: no payment processor is connected.</p>
+<div class="box avoid">
+  <p><b>Example: one app, one month.</b> 500 new users, 5,000 payments averaging $10 ($50,000 volume), 200 session keys making 2,000 payments, 20,000 API calls.</p>
+  <table>
+    <tr><td>Klyro's network cost (upper bound: every transaction inside the free 3)</td><td class="n">463 XLM</td><td class="n">$56.95</td></tr>
+    <tr><td>Revenue: API calls ((20,000 − 1,000) × $2 / 1,000)</td><td class="n"></td><td class="n">$38.00</td></tr>
+    <tr><td>Revenue: 0.5% of $50,000</td><td class="n"></td><td class="n">$250</td></tr>
+    <tr class="total"><td>Margin</td><td class="n"></td><td class="n">$231</td></tr>
+  </table>
+  <p class="note">New users are the big cost here; once billing is switched on, the payment fee covers them many times over. Session keys are the one expensive feature per use: worth a price of their own if apps create many.</p>
+</div>
+
+<h2>5. How to bring the cost down</h2>
+<ul>
+  <li><b>Create accounts lazily.</b> Every user's account address is known before the account exists. If deposits to that address work before deployment (Stellar's token contracts should allow it; not yet tested in Klyro), Klyro could deploy only at a user's first outgoing transaction, so sign-ups that never transact would cost nothing. This is the largest possible saving.</li>
+  <li><b>Users pay past the free allowance.</b> Done: past 3 transactions a day, users pay every network fee in USDC. A small USDC charge on the first deposit would also move part of the account cost to users.</li>
+  <li><b>Price session keys</b> in Klyro Connect, since each one prepays 120 days of storage.</li>
+  <li><b>Shrink the account contract.</b> Rent is per byte; every KB removed from the 24.7 KB contract lowers the code rent for good.</li>
+  <li><b>Turn on Connect billing</b> so developer usage pays for the users it brings in.</li>
+</ul>
+
+<div class="avoid">
+<h2>Sources</h2>
+<table>
+  <tr><th>Figure</th><th>How it was measured</th></tr>
+  <tr><td>Code uploads: 31.94 and 3.84 XLM</td><td>Upload transactions simulated against Stellar mainnet on 30 Nov 2026 (no funds spent): <code>backend/scripts/stellar-budget.ts</code></td></tr>
+  <tr><td>120-day minimum rent, rent rate, 3 GB target</td><td>Mainnet network settings read on 30 Nov 2026 (<code>state_archival</code>, <code>contract_ledger_cost_v0</code>)</td></tr>
+  <tr><td>Per-user and per-action costs</td><td>Testnet charges from 414 real Klyro transactions, scaled by mainnet's rent settings: <code>contracts/stellar/README.md</code>, "Mainnet budget"</td></tr>
+  <tr><td>Testnet account: 0.0247 XLM</td><td>A real account created through a freshly deployed factory on 30 Nov 2026</td></tr>
+  <tr><td>Who pays which fee</td><td><code>STELLAR_SPONSORED_PER_DAY</code> (3), <code>STELLAR_FEES_OWED_CAP</code> (0.05 USDC) and <code>usdcFee</code> in <code>backend/src/service/stellar/wallet.ts</code></td></tr>
+  <tr><td>Connect prices</td><td><code>backend/src/connect/connect.ts</code> (<code>PRICING</code>)</td></tr>
+  <tr><td>XLM price</td><td>CoinGecko, 30 Nov 2026: $0.123</td></tr>
+</table>
+<p class="note">XLM's price moves; XLM amounts are the stable figures. Rent depends on how full the network is, so re-run the budget script and the deploy script's dry run (it prices every step and spends nothing) right before launch.</p>
+</div>
+
+</body>
+</html>
