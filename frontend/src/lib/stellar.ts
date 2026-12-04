@@ -8,7 +8,7 @@ import { ed25519 } from '@noble/curves/ed25519.js'
 import { base32 } from '@scure/base'
 import { API_URL } from './api'
 import { fromB64, fromB64url, toB64url } from './bytes'
-import { discoverAssertion, signChallenge, type PasskeyRecord } from './passkey'
+import { capabilities, discoverAssertion, signChallenge, type PasskeyRecord } from './passkey'
 import { getState, markUnlocked, setState, type Account } from './store'
 import { deriveSmartAccount, deriveVault } from './solana'
 
@@ -22,8 +22,15 @@ const TOKEN_TTL_MS = 12 * 3600_000 - 5 * 60_000 // the server keeps it 12 hours;
  */
 function readToken(): string | null {
   try {
-    const raw = localStorage.getItem(TOKEN_KEY)
-    if (!raw) return null
+    let raw = localStorage.getItem(TOKEN_KEY)
+    if (!raw) {
+      // A sign-in from before the token moved out of the tab: carry it over (the server still decides).
+      const old = sessionStorage.getItem(TOKEN_KEY)
+      if (!old) return null
+      sessionStorage.removeItem(TOKEN_KEY)
+      raw = JSON.stringify({ token: old, exp: Date.now() + TOKEN_TTL_MS, address: getState().stellar?.address ?? null })
+      localStorage.setItem(TOKEN_KEY, raw)
+    }
     const t = JSON.parse(raw) as { token: string; exp: number; address?: string | null }
     const mine = getState().stellar?.address ?? null
     if (Date.now() > t.exp || (t.address && mine && t.address !== mine)) {
@@ -653,12 +660,31 @@ export async function signInWithAnyPasskey() {
   return v
 }
 
+/**
+ * Signing in from the phone instead, on a computer with no built-in passkey (the passkey is on
+ * the phone): AppShell's PhoneConfirmHost shows the QR code and resolves once the phone approves.
+ */
+let phoneConfirm: (() => Promise<void>) | null = null
+let confirming: Promise<void> | null = null
+export function setPhoneConfirm(f: () => Promise<void>) {
+  phoneConfirm = f
+  return () => {
+    if (phoneConfirm === f) phoneConfirm = null
+  }
+}
+const noBuiltInPasskey = () => capabilities().then((c) => !c.webauthn || !c.platform, () => false)
+
 /** A server sign-in for the private routes (timeline, KYC, recurring): one passkey prompt, 12 hours. */
 export async function ensureSignedIn() {
   if (readToken()) return
   const rec = myPasskey()
   const address = myAddress()
   if (!rec || !address) throw new StellarError('Sign in to Klyro first.', 'no_account', 400)
+  // This computer can't show the passkey: approve from the phone, once for every card that asked.
+  if (phoneConfirm && rec.kind !== 'browser' && (await noBuiltInPasskey())) {
+    confirming ??= phoneConfirm().finally(() => (confirming = null))
+    return confirming
+  }
   const ch = await call<{ id: string; challenge: string }>('POST', '/v1/stellar/auth/challenge', { address })
   const a = await signChallenge(rec, fromB64url(ch.challenge))
   const v = await call<{ token: string }>('POST', '/v1/stellar/auth/verify', { id: ch.id, publicKey: rec.publicKey, assertion: assertionWire(a) })

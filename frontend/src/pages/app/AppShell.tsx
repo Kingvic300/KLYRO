@@ -31,6 +31,7 @@ import { HomeIcon, ReceiveIcon, SendIcon } from '../../components/NavIcons'
 import { ApprovalHost } from '../../components/Approval'
 import { StellarReviewHost } from '../../components/StellarReview'
 import { HandoffApprover } from '../../components/HandoffApprover'
+import { PhoneConfirmHost } from '../../components/PhoneConfirm'
 import { ApprovalInbox } from '../../components/ApprovalInbox'
 import { ScanButton } from '../../components/ScanSheet'
 import { CommandPalette, type Command } from '../../components/CommandPalette'
@@ -520,6 +521,7 @@ export default function AppShell() {
       <ApprovalHost />
       <StellarReviewHost />
       <HandoffApprover />
+      <PhoneConfirmHost />
       <ApprovalInbox />
     </div>
   )
