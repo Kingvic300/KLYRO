@@ -4,7 +4,7 @@
  * page asked for. Blocked actions cannot be signed.
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { AnimatePresence, motion } from 'motion/react'
+import { AnimatePresence, motion, useDragControls } from 'motion/react'
 import { AlertTriangle, ArrowUpRight, Ban, CheckCircle2, ExternalLink, Info, KeyRound, Loader2, ReceiptText, Smartphone, X, Zap } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { capabilities, explainPasskeyError } from '../lib/passkey'
@@ -56,6 +56,8 @@ const UNDO_SECS = 5
 function Sheet({ job: j }: { job: Job }) {
   const [p, setP] = useState<Prepared | null>(null)
   const [phase, setPhase] = useState<'loading' | 'review' | 'signing' | 'undo' | 'phone' | 'done' | 'error'>('loading')
+  // Dragged down by its handle or header only, so a swipe on the details scrolls them.
+  const dragControls = useDragControls()
   // Signed payments wait UNDO_SECS before they are sent, so a mistake can still be stopped.
   const [left, setLeft] = useState(0)
   const undo = useRef<(() => void) | null>(null)
@@ -286,6 +288,7 @@ function Sheet({ job: j }: { job: Job }) {
   if (phase === 'done' && sent && a.type === 'transfer') return <Success sent={sent} to={a.to} amount={a.amount} asset={String(a.asset)} onDone={() => close(sent)} />
   // Swipe the sheet down to cancel (not while signing).
   const draggable = phase === 'review' || phase === 'error' || phase === 'loading'
+  const startDrag = (e: React.PointerEvent) => draggable && dragControls.start(e)
 
   return (
     <motion.div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/50 p-0 backdrop-blur-sm sm:items-center sm:p-6" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
@@ -293,25 +296,30 @@ function Sheet({ job: j }: { job: Job }) {
         role="dialog"
         aria-modal="true"
         aria-label="Review"
-        className="card max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-b-none sm:rounded-b-[24px]"
+        className="card flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-b-none sm:rounded-b-[24px]"
         initial={{ y: 40, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         exit={{ y: 40, opacity: 0 }}
         transition={{ type: 'spring', stiffness: 260, damping: 26 }}
         drag={draggable && matchMedia('(max-width: 639px)').matches ? 'y' : false}
+        dragControls={dragControls}
+        dragListener={false}
         dragConstraints={{ top: 0, bottom: 0 }}
         dragElastic={{ top: 0, bottom: 0.6 }}
         onDragEnd={(_, i) => i.offset.y > 120 && close(null)}
       >
-        <div aria-hidden className="mx-auto mt-2 h-1.5 w-10 rounded-full bg-line-strong sm:hidden" />
-        <header className="flex items-center justify-between border-b border-line px-5 py-3">
+        <div onPointerDown={startDrag} className="shrink-0 touch-none pt-2 pb-1 sm:hidden">
+          <div aria-hidden className="mx-auto h-1.5 w-10 rounded-full bg-line-strong" />
+        </div>
+        <header onPointerDown={startDrag} className="flex shrink-0 touch-none items-center justify-between border-b border-line px-5 py-3 sm:touch-auto">
           <span className="font-display text-[15px] font-semibold">{phase === 'done' ? 'Done' : 'Review'}</span>
           <button onClick={() => close(sent)} disabled={phase === 'signing'} className="grid size-8 place-items-center rounded-full text-dim hover:bg-raise hover:text-fg" aria-label="Close">
             <X className="size-4" />
           </button>
         </header>
 
-        <div className="space-y-4 p-5">
+        {/* Only the details scroll: the confirm button stays in view, above the phone's toolbar. */}
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-5">
           {phase === 'loading' && (
             <div role="status" aria-label="Checking the transaction against your rules" className="space-y-4 py-2">
               <Skeleton className="h-3 w-24" />
@@ -474,7 +482,7 @@ function Sheet({ job: j }: { job: Job }) {
           {phase === 'error' && <p className="rounded-xl border border-bad/40 bg-bad/10 px-3.5 py-3 text-sm text-bad">{error}</p>}
         </div>
 
-        <footer className="flex gap-2 border-t border-line px-5 py-4">
+        <footer className="flex shrink-0 gap-2 border-t border-line bg-panel px-5 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
           {phase === 'undo' ? (
             <div className="relative flex flex-1 items-center gap-3 overflow-hidden rounded-full bg-raise py-1.5 pr-1.5 pl-4">
               <motion.span className="absolute inset-y-0 left-0 bg-acid/25" initial={{ width: '0%' }} animate={{ width: '100%' }} transition={{ duration: UNDO_SECS, ease: 'linear' }} />
