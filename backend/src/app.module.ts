@@ -35,6 +35,7 @@ import { StellarController } from './controller/stellar.controller'
 import { SuiController } from './controller/sui.controller'
 import { SystemController } from './controller/system.controller'
 import { UsernamesController } from './controller/usernames.controller'
+import { AvatarsController } from './controller/avatars.controller'
 import { WebhooksController } from './controller/webhooks.controller'
 import { ConnectKeyGuard } from './guards/connect-key.guard'
 import { AccessService } from './service/access.service'
@@ -71,6 +72,7 @@ import { StellarEmailController } from './controller/stellar-email.controller'
 import { SuiService } from './service/sui.service'
 import { SystemService } from './service/system.service'
 import { UsernamesService } from './service/usernames.service'
+import { AvatarsService } from './service/avatars.service'
 
 /**
  * The whole API in one module. Controllers are listed in match order: when two routes could match
@@ -95,6 +97,7 @@ export class AppModule {
         OnrampController,
         MerchantsController,
         UsernamesController,
+        AvatarsController,
         PhonesController,
         KycController,
         SystemController,
@@ -133,6 +136,7 @@ export class AppModule {
         OnrampService,
         MerchantsService,
         UsernamesService,
+        AvatarsService,
         PhonesService,
         KycService,
         SystemService,

@@ -2,7 +2,7 @@ import { Modal } from '../../components/Modal'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { Bell, ChevronRight, Download, Eye, EyeOff, Fingerprint, Info, KeyRound, Loader2, Lock, Mail, Monitor, Moon, ShieldCheck, SlidersHorizontal, Smartphone, Sun, Timer, Trash2, Usb, Wallet, Zap } from 'lucide-react'
+import { Bell, ChevronRight, Shuffle, Smile, Download, Eye, EyeOff, Fingerprint, Info, KeyRound, Loader2, Lock, Mail, Monitor, Moon, ShieldCheck, SlidersHorizontal, Smartphone, Sun, Timer, Trash2, Usb, Wallet, Zap } from 'lucide-react'
 import { approve } from '../../components/Approval'
 import { toast } from '../../components/Toast'
 import { Button, CopyText, Field, Segmented, cx, ease, rise, useTheme } from '../../components/ui'
@@ -17,7 +17,8 @@ import { BROWSER_CAP, addSignerPlan } from '../../lib/plan'
 import { ago } from '../../components/ui'
 import { lock, resetDevice, setState, useStore } from '../../lib/store'
 import { short } from '../../lib/bytes'
-import { StellarError, cachedDeposit, ensureSignedIn, myAddress, signedInHere, stellarEmail } from '../../lib/stellar'
+import { StellarError, cachedDeposit, ensureSignedIn, myAddress, saveAvatar, signedInHere, stellarEmail } from '../../lib/stellar'
+import { rememberAvatar, useAvatarVariant } from '../../lib/avatars'
 import { tapToPay } from '../../lib/tapToPay'
 import { UNLOCK_PIN_DIGITS, hasUnlockPin, removeUnlockPin, setUnlockPin } from '../../lib/unlockPin'
 import { pinProblem } from '../../lib/walletPin'
@@ -349,7 +350,7 @@ function AlertsRow() {
   )
 }
 
-type Panel = 'signers' | 'email' | 'backup' | 'details' | 'pin' | null
+type Panel = 'signers' | 'email' | 'backup' | 'details' | 'pin' | 'face' | null
 
 export default function Settings() {
   const account = useStore((s) => s.account)!
@@ -378,7 +379,9 @@ export default function Settings() {
       <motion.div variants={rise} className="theme-dark relative mb-8 overflow-hidden rounded-[28px] bg-panel p-6 text-fg sm:p-8">
         <div className="grid-field pointer-events-none absolute inset-0 opacity-60 [mask-image:radial-gradient(ellipse_at_90%_0%,black,transparent_70%)]" />
         <div className="relative flex flex-wrap items-center gap-5">
-          <Avatar seed={stellarAddress ?? account.passkey.label} name={account.passkey.label} size={64} />
+          <button type="button" onClick={() => stellarAddress && setPanel('face')} disabled={!stellarAddress} aria-label="Choose your face" className="rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-acid enabled:cursor-pointer">
+            <Avatar seed={stellarAddress ?? account.passkey.label} name={account.passkey.label} size={64} />
+          </button>
           <div className="min-w-0 flex-1">
             <h1 className="font-display text-3xl font-semibold tracking-tight">{account.passkey.label}</h1>
             {dep ? <CopyText value={dep.address} display={`${short(dep.address, 8)} · memo ${dep.memo}`} className="mt-1 text-sm text-dim" /> : <Link to="/app/receive" className="mt-1 block text-sm text-dim underline underline-offset-2">Your deposit address</Link>}
@@ -400,6 +403,7 @@ export default function Settings() {
           </Group>
 
           <Group title="Account">
+            {stellarAddress && <Row icon={Smile} title="Your face" sub="The face people see when you pay them" onClick={() => setPanel('face')} />}
             <UsernameEditor />
             <PhoneEditor />
             <Row icon={Wallet} title="Account details" sub="Smart account, vault and signer keys" onClick={() => setPanel('details')} />
@@ -569,6 +573,11 @@ export default function Settings() {
             <UnlockPinPanel credentialId={account.passkey.credentialId} isSet={pinSet} onChange={(v) => (setPinSet(v), setPanel(null))} />
           </Sheet>
         )}
+        {panel === 'face' && stellarAddress && (
+          <Sheet key="face" title="Your face" onClose={() => setPanel(null)}>
+            <FacePicker address={stellarAddress} name={account.passkey.label} onDone={() => setPanel(null)} />
+          </Sheet>
+        )}
         {panel === 'details' && (
           <Sheet key="details" title="Account details" onClose={() => setPanel(null)}>
             <dl className="divide-y divide-line border-t border-line">
@@ -606,6 +615,63 @@ export default function Settings() {
 }
 
 /** Set, change or remove this device's unlock PIN (only a hash is kept, on this device). */
+const FACES_PER_PAGE = 12
+
+/** Pick one of the faces drawn from your address. Everyone who sees your address sees this one. */
+function FacePicker({ address, name, onDone }: { address: string; name: string; onDone: () => void }) {
+  const current = useAvatarVariant(address)
+  const [choice, setChoice] = useState(current)
+  // Page 0 starts with your default face (variant 0); "More faces" shows the next twelve.
+  const [page, setPage] = useState(() => Math.floor(current / FACES_PER_PAGE))
+  const [busy, setBusy] = useState(false)
+  const variants = Array.from({ length: FACES_PER_PAGE }, (_, i) => page * FACES_PER_PAGE + i).filter((v) => v <= 9999)
+  const save = async () => {
+    setBusy(true)
+    try {
+      await saveAvatar(choice)
+      rememberAvatar(address, choice)
+      haptic('success')
+      toast.success('Face saved', 'People you pay will see it.')
+      onDone()
+    } catch (e) {
+      toast.error('Could not save your face', e instanceof StellarError ? e.message : explainPasskeyError(e).title)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="space-y-5 px-6 pt-2 pb-6">
+      <div className="flex items-center gap-4">
+        <Avatar seed={address} name={name} variant={choice} size={72} />
+        <p className="leading-relaxed text-dim">Pick the face people see next to your name when you pay them or they pay you.</p>
+      </div>
+      <div role="radiogroup" aria-label="Faces" className="grid grid-cols-4 gap-3 sm:grid-cols-6">
+        {variants.map((v) => (
+          <button
+            key={v}
+            type="button"
+            role="radio"
+            aria-checked={choice === v}
+            aria-label={v === 0 ? 'Your first face' : `Face ${v + 1}`}
+            onClick={() => (haptic('tap'), setChoice(v))}
+            className={cx('grid place-items-center rounded-full p-1 ring-2 transition', choice === v ? 'ring-acid' : 'ring-transparent hover:ring-line')}
+          >
+            <Avatar seed={address} name={name} variant={v} size={52} />
+          </button>
+        ))}
+      </div>
+      <div className="flex gap-3">
+        <Button variant="ghost" className="h-12 flex-1" onClick={() => setPage((p) => (p + 1) * FACES_PER_PAGE > 9999 ? 0 : p + 1)}>
+          <Shuffle className="size-4" /> More faces
+        </Button>
+        <Button variant="primary" className="h-12 flex-1" disabled={busy || choice === current} onClick={save}>
+          {busy ? 'Saving…' : 'Save'}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
 function UnlockPinPanel({ credentialId, isSet, onChange }: { credentialId: string; isSet: boolean; onChange: (set: boolean) => void }) {
   const [pin, setPin] = useState('')
   const [pin2, setPin2] = useState('')

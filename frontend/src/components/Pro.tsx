@@ -8,6 +8,7 @@ import { RefreshCw } from 'lucide-react'
 import { cx, ease } from './ui'
 import { haptic } from '../lib/haptic'
 import { ngnParts } from '../lib/format'
+import { faceSeed, useAvatarVariant } from '../lib/avatars'
 
 export { haptic }
 
@@ -30,10 +31,13 @@ export function initials(name: string) {
 /**
  * Everyone's own Klyro face: the keyhole mark, drawn from their address or username so the same
  * person always gets the same one. Background colours, eye shape, eye colour, where they look,
- * brows and a small topper all come from the seed. Pass children to show something else instead.
+ * brows and a small topper all come from the seed. A wallet can pick another of its faces in
+ * Settings, and everyone then sees that one. Pass children to show something else instead.
  */
-export function Avatar({ seed, name, size = 40, className, children }: { seed: string; name: string; size?: number; className?: string; children?: ReactNode }) {
-  const h = hash(seed || name)
+export function Avatar({ seed, name, size = 40, className, children, variant }: { seed: string; name: string; size?: number; className?: string; children?: ReactNode; variant?: number }) {
+  // A wallet address shows the face its owner picked; `variant` overrides it (the picker's previews).
+  const picked = useAvatarVariant(seed || name)
+  const h = hash(faceSeed(seed || name, variant ?? picked))
   const hue = h % 360
   const hue2 = (hue + 40 + ((h >> 9) % 60)) % 360
   const bg = `linear-gradient(135deg, hsl(${hue} 78% 78%), hsl(${hue2} 72% 66%))`
