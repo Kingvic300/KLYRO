@@ -307,16 +307,24 @@ async function refundLapsed(ctx: Ctx, requestId: string) {
   }
 }
 
-export async function cashoutTick(ctx: Ctx) {
-  if (cashoutOff(ctx)) return
-  // Paid but never forwarded to Linq (lapsed, or skipped because Linq's "processing" was misread
-  // before the fix): pay them back. Only after the deadline, so a payment being forwarded right now is left alone.
+/**
+ * Paid but never forwarded to Linq: pay them back. The payment itself normally forwards or refunds
+ * at once; this catches what it missed, 30 seconds after payment (a forward in progress holds
+ * deposit_tx = 'sending', so it is never refunded too). `address` narrows it to one wallet.
+ */
+export async function refundStranded(ctx: Ctx, address?: string) {
   const lapsed = await ctx.db.query(
     `select c.request_id from cashout_orders c join payment_requests p on p.id = c.request_id
       where c.status in ('awaiting_deposit', 'expired', 'failed', 'processing', 'refund_due') and c.deposit_tx is null and c.refund_tx is null
-        and p.status = 'paid' and c.deadline < now() - interval '2 minutes' limit 20`,
+        and p.status = 'paid' and p.paid_at < now() - interval '30 seconds' and ($1::text is null or c.address = $1) limit 20`,
+    [address ?? null],
   )
-  for (const r of lapsed.rows) await refundLapsed(ctx, r.request_id).catch((e) => ctx.log.warn({ request: r.request_id, err: (e as Error).message }, 'lapsed cash-out refund failed'))
+  for (const r of lapsed.rows) await refundLapsed(ctx, r.request_id).catch((e) => ctx.log.warn({ request: r.request_id, err: (e as Error).message }, 'stranded cash-out refund failed'))
+}
+
+export async function cashoutTick(ctx: Ctx) {
+  if (cashoutOff(ctx)) return
+  await refundStranded(ctx)
   // Never paid, but shown as paying out (Linq's "processing" misread before the fix): they lapsed.
   await ctx.db.query(
     `update cashout_orders c set status = 'expired', error = null, updated_at = now()

@@ -8,7 +8,7 @@ import { rateLimit } from '../utils/ratelimit'
 import { randomToken } from '../utils/encoding'
 import { fromUnits, toUnits } from './stellar/actions'
 import { stellarNet, type StellarDeployment } from './stellar/net'
-import { bankFields, banks, cashoutFee, cashoutOff, linq, openPayout, publicOrder, refresh } from './stellar/cashout'
+import { bankFields, banks, cashoutFee, cashoutOff, linq, openPayout, publicOrder, refresh, refundStranded } from './stellar/cashout'
 import { event } from './stellar/events'
 
 /** Helpers shared by this service's routes. */
@@ -88,6 +88,8 @@ export class CashoutService {
 
   async getAccountsByAddressCashout(wallet: string) {
     const ctx = this.ctx
+    // Opening the list settles a stranded cash-out at once, even if the worker was asleep.
+    if (!cashoutOff(ctx)) await refundStranded(ctx, wallet).catch((e) => ctx.log.warn({ err: (e as Error).message }, 'stranded cash-out check failed'))
     const { rows } = await ctx.db.query('select * from cashout_orders where address = $1 and app_id is null order by created_at desc limit 50', [wallet])
     return { items: rows.map(publicOrder) }
   }
