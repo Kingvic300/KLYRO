@@ -13,6 +13,51 @@ import { getState, markUnlocked, setState, type Account } from './store'
 import { deriveSmartAccount, deriveVault } from './solana'
 
 const TOKEN_KEY = 'klyro.stellarToken'
+const TOKEN_TTL_MS = 12 * 3600_000 - 5 * 60_000 // the server keeps it 12 hours; stop a little early
+
+/**
+ * The server sign-in (12 hours), kept with the wallet on this device rather than in the tab:
+ * iOS drops a tab's storage whenever it reclaims memory, which asked for the passkey again.
+ * Locking the wallet yourself or signing out clears it (store.ts).
+ */
+function readToken(): string | null {
+  try {
+    const raw = localStorage.getItem(TOKEN_KEY)
+    if (!raw) return null
+    const t = JSON.parse(raw) as { token: string; exp: number; address?: string | null }
+    const mine = getState().stellar?.address ?? null
+    if (Date.now() > t.exp || (t.address && mine && t.address !== mine)) {
+      localStorage.removeItem(TOKEN_KEY)
+      return null
+    }
+    return t.token
+  } catch {
+    return null
+  }
+}
+const signInSubs = new Set<() => void>()
+function writeToken(token: string, address?: string | null) {
+  try {
+    localStorage.setItem(TOKEN_KEY, JSON.stringify({ token, exp: Date.now() + TOKEN_TTL_MS, address: address ?? getState().stellar?.address ?? null }))
+  } catch {
+    /* storage blocked: private routes will ask again */
+  }
+  signInSubs.forEach((f) => f())
+}
+const clearToken = () => {
+  try {
+    localStorage.removeItem(TOKEN_KEY)
+  } catch {
+    /* ignore */
+  }
+}
+/** The server sign-in's bearer token, if this device has a live one. */
+export const stellarToken = readToken
+/** Runs `f` whenever this device signs in to the server, so every screen waiting on it reloads. */
+export function onSignedIn(f: () => void) {
+  signInSubs.add(f)
+  return () => void signInSubs.delete(f)
+}
 
 export class StellarError extends Error {
   code: string
@@ -29,7 +74,7 @@ async function call<T>(method: string, path: string, body?: unknown, auth = fals
   const headers: Record<string, string> = {}
   if (body !== undefined) headers['content-type'] = 'application/json'
   if (auth) {
-    const t = sessionStorage.getItem(TOKEN_KEY)
+    const t = readToken()
     if (t) headers.authorization = `Bearer ${t}`
   }
   let res: Response
@@ -39,7 +84,7 @@ async function call<T>(method: string, path: string, body?: unknown, auth = fals
     throw new StellarError('Could not reach the Klyro server.', 'unreachable', 502)
   }
   const data = await res.json().catch(() => ({}))
-  if (res.status === 401 && auth) sessionStorage.removeItem(TOKEN_KEY)
+  if (res.status === 401 && auth) clearToken()
   if (!res.ok) throw new StellarError(data.error ?? `Request failed (${res.status})`, data.code ?? 'error', res.status)
   return data as T
 }
@@ -563,7 +608,7 @@ export interface StellarSession {
   label: string
 }
 export function adoptStellarSession(v: StellarSession) {
-  sessionStorage.setItem(TOKEN_KEY, v.token)
+  writeToken(v.token, v.address)
   const known = getState().registry[v.credentialId]
   const [address, bump] = deriveSmartAccount(fromB64(v.publicKey))
   const acct: Account = known ?? {
@@ -587,7 +632,7 @@ export const handoff = {
     const rec = myPasskey()
     if (!rec) throw new StellarError('Sign in on this phone first.', 'no_account', 400)
     const address = myAddress() ?? (await connectStellar(rec))
-    sessionStorage.removeItem(TOKEN_KEY) // always ask for the passkey again: this hands out a session
+    clearToken() // always ask for the passkey again: this hands out a session
     await ensureSignedIn()
     return call<{ approved: boolean; device: string }>('POST', `/v1/stellar/accounts/${address}/handoff/${encodeURIComponent(id)}/approve`, { publicKey: rec.publicKey }, true)
   },
@@ -601,21 +646,21 @@ export async function signInWithAnyPasskey() {
   const ch = await call<{ id: string; challenge: string }>('POST', '/v1/stellar/auth/discover', {})
   const assertion = await discoverAssertion(fromB64url(ch.challenge))
   const v = await call<{ token: string; address: string; publicKey: string; credentialId: string; label: string }>('POST', '/v1/stellar/auth/discover/verify', { id: ch.id, assertion })
-  sessionStorage.setItem(TOKEN_KEY, v.token)
   setState((s) => ({ ...s, stellar: { address: v.address, createdAt: Date.now() } }))
+  writeToken(v.token, v.address)
   return v
 }
 
 /** A server sign-in for the private routes (timeline, KYC, recurring): one passkey prompt, 12 hours. */
 export async function ensureSignedIn() {
-  if (sessionStorage.getItem(TOKEN_KEY)) return
+  if (readToken()) return
   const rec = myPasskey()
   const address = myAddress()
   if (!rec || !address) throw new StellarError('Sign in to Klyro first.', 'no_account', 400)
   const ch = await call<{ id: string; challenge: string }>('POST', '/v1/stellar/auth/challenge', { address })
   const a = await signChallenge(rec, fromB64url(ch.challenge))
   const v = await call<{ token: string }>('POST', '/v1/stellar/auth/verify', { id: ch.id, publicKey: rec.publicKey, assertion: assertionWire(a) })
-  sessionStorage.setItem(TOKEN_KEY, v.token)
+  writeToken(v.token, address)
 }
 
 /** Saves the face this wallet picked (0: back to the default), for everyone who sees it. */
@@ -628,7 +673,7 @@ export async function saveAvatar(variant: number) {
 
 /** A fresh server sign-in even when this tab has a token: the unlock prompt, so unlocking also signs in. */
 export async function signInFresh() {
-  sessionStorage.removeItem(TOKEN_KEY)
+  clearToken()
   await ensureSignedIn()
 }
 
@@ -791,7 +836,7 @@ export const approvals = {
   decline: (address: string, id: string) => call<{ status: string }>('POST', `/v1/stellar/accounts/${address}/approvals/${encodeURIComponent(id)}/decline`, {}, true),
 }
 /** Whether this tab holds a server sign-in, so background checks never prompt for the passkey. */
-export const signedInHere = () => !!sessionStorage.getItem(TOKEN_KEY)
+export const signedInHere = () => !!readToken()
 /** A session key's live state on the contract (what a wallet PIN can still spend). */
 export const sessionState = (address: string, key: string) =>
   call<{ limit: string; spent: string; asset: string; expiresAt: number; recipient: string | null }>('GET', `/v1/stellar/accounts/${address}/sessions/${key}`)

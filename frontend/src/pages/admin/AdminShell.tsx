@@ -5,6 +5,7 @@ import { Logo } from '../../components/Logo'
 import { Button, Field, Panel, ThemeToggle, cx } from '../../components/ui'
 import { toast } from '../../components/Toast'
 import { useStore } from '../../lib/store'
+import { stellarToken } from '../../lib/stellar'
 import { adminSignIn, adminToken, adminWithToken, setAdminToken, type Me } from '../../lib/admin'
 
 const NAV = [
@@ -23,7 +24,7 @@ export default function AdminShell() {
   const [checking, setChecking] = useState(true)
   // Already signed in this tab (a wallet session or the token)? Check quietly, without a passkey prompt.
   useEffect(() => {
-    if (!adminToken() && !sessionStorage.getItem('klyro.stellarToken')) return setChecking(false)
+    if (!adminToken() && !stellarToken()) return setChecking(false)
     adminSignIn().then(setMe, () => {}).finally(() => setChecking(false))
   }, [])
   const signOut = () => (setAdminToken(null), setMe(null))

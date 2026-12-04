@@ -263,10 +263,14 @@ export function log(a: Omit<Activity, 'id' | 'at'>) {
   setState((s) => ({ ...s, activity: [{ ...a, id: uid(), at: Date.now() }, ...s.activity].slice(0, 60) }))
 }
 
+/** The Stellar server sign-in (lib/stellar.ts keeps it); dropped when the wallet is locked by hand or signed out. */
+const STELLAR_TOKEN = 'klyro.stellarToken'
+
 export function signOut() {
   import('./backend').then((b) => b.signOutServer()).catch(() => {})
   try {
     sessionStorage.removeItem(SESSION_FLAG)
+    localStorage.removeItem(STELLAR_TOKEN)
   } catch {
     /* ignore */
   }
@@ -287,6 +291,8 @@ export function lock(reason?: unknown) {
   try {
     sessionStorage.removeItem(SESSION_FLAG)
     sessionStorage.setItem(AUTO_LOCKED, reason === 'auto' ? '1' : '0')
+    // An automatic lock keeps the server sign-in, so the unlock PIN reopens everything; locking by hand ends it.
+    if (reason !== 'auto') localStorage.removeItem(STELLAR_TOKEN)
   } catch {
     /* ignore */
   }

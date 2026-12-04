@@ -3,16 +3,15 @@
  * the admin token is a fallback, kept in this tab only. Every call uses whichever is present.
  */
 import { API_URL } from './api'
-import { StellarError, ensureSignedIn, myAddress, myPasskey, signInWithAnyPasskey } from './stellar'
+import { StellarError, ensureSignedIn, myAddress, myPasskey, signInWithAnyPasskey, stellarToken } from './stellar'
 
 const ADMIN_TOKEN = 'klyro.adminToken'
-const SESSION = 'klyro.stellarToken'
 export const adminToken = () => sessionStorage.getItem(ADMIN_TOKEN)
 export const setAdminToken = (t: string | null) => (t ? sessionStorage.setItem(ADMIN_TOKEN, t) : sessionStorage.removeItem(ADMIN_TOKEN))
 
 async function call<T>(method: string, path: string, body?: unknown, auth?: string): Promise<T> {
   if (!API_URL) throw new StellarError('This deployment has no Klyro server configured.', 'not_configured', 503)
-  const bearer = auth ?? adminToken() ?? sessionStorage.getItem(SESSION)
+  const bearer = auth ?? adminToken() ?? stellarToken()
   const res = await fetch(API_URL.replace(/\/$/, '') + path, {
     method,
     headers: { ...(bearer ? { authorization: `Bearer ${bearer}` } : {}), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
@@ -29,7 +28,7 @@ export type Me = { staff: true; by: 'token' } | { staff: true; by: 'wallet'; add
 
 /** Signs in to Admin: the token if this tab has one, otherwise a passkey (one prompt; the wallet need not be unlocked). */
 export async function adminSignIn(): Promise<Me> {
-  if (!adminToken() && !sessionStorage.getItem(SESSION)) {
+  if (!adminToken() && !stellarToken()) {
     if (myPasskey() && myAddress()) await ensureSignedIn()
     else await signInWithAnyPasskey()
   }

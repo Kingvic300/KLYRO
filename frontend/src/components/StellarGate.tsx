@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Smartphone, Sparkles } from 'lucide-react'
 import { explainPasskeyError } from '../lib/passkey'
 import { useStore } from '../lib/store'
-import { connectStellar, ensureSignedIn, stellar, stellarConfig, StellarError, type AccountState, type StellarConfig } from '../lib/stellar'
+import { connectStellar, ensureSignedIn, onSignedIn, signedInHere, stellar, stellarConfig, StellarError, type AccountState, type StellarConfig } from '../lib/stellar'
 import { Button, Panel, SkeletonPanel } from './ui'
 import { PhoneHandoff } from './PhoneHandoff'
 import { toast } from './Toast'
@@ -140,10 +140,13 @@ export function usePrivate<T>(load: (address: string) => Promise<T>, deps: unkno
   useEffect(() => {
     run()
   }, [run])
+  // Confirming on one card signs in the whole device: every card waiting on it loads too.
+  useEffect(() => onSignedIn(() => void run()), [run])
   const signIn = async () => {
     try {
+      const was = signedInHere()
       await ensureSignedIn()
-      await run()
+      if (was) await run() // already signed in (another card got there first): nothing announced it
     } catch (e) {
       toast.error('Sign-in failed', e instanceof StellarError ? e.message : explainPasskeyError(e).title)
     }
@@ -154,7 +157,7 @@ export function usePrivate<T>(load: (address: string) => Promise<T>, deps: unkno
 export function SignInPrompt({ onSignIn, what }: { onSignIn: () => void; what: string }) {
   return (
     <div className="flex flex-col items-start gap-3 p-5">
-      <p className="text-sm text-dim">Confirm it's you to see {what}. One passkey check, valid for 12 hours in this tab.</p>
+      <p className="text-sm text-dim">Confirm it's you to see {what}. One passkey check, valid for 12 hours on this device.</p>
       <Button variant="primary" onClick={onSignIn}>
         Confirm with passkey
       </Button>
