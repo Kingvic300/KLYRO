@@ -114,16 +114,17 @@ export function publicOrder(o: Record<string, any>) {
 }
 
 /** Linq's status string → order status. Linq's states are free text; anything unknown leaves the order as it is. */
-function next(o: { status: Status; deposit_tx: string | null }, linqStatus: string): Status | null {
+export function next(o: { status: Status; deposit_tx: string | null }, linqStatus: string): Status | null {
   const s = linqStatus.trim().toLowerCase()
-  // Funds may be at Linq once the user reported a deposit or Linq saw one.
-  const funded = !!o.deposit_tx || o.status === 'deposited' || o.status === 'processing'
+  // Funds are at Linq only once Klyro sent them (a real deposit hash, not the 'sending' claim).
+  // Linq says "processing: wallet worker on it.." from the moment an order opens, while it waits
+  // for the deposit: before Klyro has paid, that is not a payout, and the order stays waiting.
+  const funded = (!!o.deposit_tx && o.deposit_tx !== 'sending') || o.status === 'deposited' || o.status === 'processing'
   if (s === 'disbursed' || s === 'settled in treasury') return 'success'
+  if (!funded) return s.startsWith('timeout') || s === 'failed' ? 'expired' : null
   if (s.startsWith('processing')) return 'processing'
-  if (s.startsWith('timeout')) return funded ? 'refund_due' : 'expired'
-  // A failure may come after a deposit Klyro never saw (between two checks, or an app paying directly):
-  // watch for Linq's refund. The worker gives up after a day if none arrives.
-  if (s === 'failed') return 'refund_due'
+  // Funded and then failed or timed out: watch for Linq's refund. The worker gives up after a day.
+  if (s.startsWith('timeout') || s === 'failed') return 'refund_due'
   return null
 }
 
@@ -287,7 +288,7 @@ async function refundLapsed(ctx: Ctx, requestId: string) {
     `update cashout_orders c set status = 'refunding', refund_tx = 'sending', updated_at = now()
        from payment_requests p
       where c.request_id = $1 and p.id = c.request_id and p.status = 'paid' and p.paid_by is not null
-        and c.status in ('expired', 'failed') and c.deposit_tx is null and c.refund_tx is null
+        and c.status in ('awaiting_deposit', 'expired', 'failed', 'processing', 'refund_due') and c.deposit_tx is null and c.refund_tx is null
       returning c.*, p.amount as paid_amount, p.paid_by`,
     [requestId],
   )
@@ -308,12 +309,20 @@ async function refundLapsed(ctx: Ctx, requestId: string) {
 
 export async function cashoutTick(ctx: Ctx) {
   if (cashoutOff(ctx)) return
-  // Paid after the order lapsed (including any paid before this check existed): pay them back.
+  // Paid but never forwarded to Linq (lapsed, or skipped because Linq's "processing" was misread
+  // before the fix): pay them back. Only after the deadline, so a payment being forwarded right now is left alone.
   const lapsed = await ctx.db.query(
     `select c.request_id from cashout_orders c join payment_requests p on p.id = c.request_id
-      where c.status = 'expired' and c.deposit_tx is null and c.refund_tx is null and p.status = 'paid' limit 20`,
+      where c.status in ('awaiting_deposit', 'expired', 'failed', 'processing', 'refund_due') and c.deposit_tx is null and c.refund_tx is null
+        and p.status = 'paid' and c.deadline < now() - interval '2 minutes' limit 20`,
   )
   for (const r of lapsed.rows) await refundLapsed(ctx, r.request_id).catch((e) => ctx.log.warn({ request: r.request_id, err: (e as Error).message }, 'lapsed cash-out refund failed'))
+  // Never paid, but shown as paying out (Linq's "processing" misread before the fix): they lapsed.
+  await ctx.db.query(
+    `update cashout_orders c set status = 'expired', error = null, updated_at = now()
+      where c.status in ('processing', 'refund_due') and c.deposit_tx is null and c.refund_tx is null and c.deadline < now()
+        and not exists (select 1 from payment_requests p where p.id = c.request_id and p.status in ('paid', 'pending'))`,
+  )
   const { rows } = await ctx.db.query(
     `select * from cashout_orders where status in ('deposited', 'processing', 'refund_due') or (status = 'refunding' and refund_tx is null) or (status = 'awaiting_deposit' and deadline < now()) order by updated_at limit 20`,
   )
