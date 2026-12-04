@@ -8,7 +8,7 @@ import { rateLimit } from '../utils/ratelimit'
 import { randomToken } from '../utils/encoding'
 import { fromUnits, toUnits } from './stellar/actions'
 import { stellarNet, type StellarDeployment } from './stellar/net'
-import { bankFields, banks, cashoutFee, cashoutOff, linq, openPayout, publicOrder, refresh, refundStranded } from './stellar/cashout'
+import { bankFields, banks, cashoutFee, cashoutOff, linq, publicOrder, quotePayout, refresh, refundStranded } from './stellar/cashout'
 import { event } from './stellar/events'
 
 /** Helpers shared by this service's routes. */
@@ -53,7 +53,8 @@ export class CashoutService {
     const n = on()
     await rateLimit(ctx.redis, `cashout:q:${address}`, 10, 3600)
     const i = body(z.object({ ...bankFields, amountNgn: z.number().min(100).max(ctx.cfg.LINQ_MAX_NGN) }))
-    const opened = await openPayout(ctx, { bankCode: i.bankCode, accountNumber: i.accountNumber, amountNgn: i.amountNgn, owner: address })
+    // Priced only: Linq hears of it once the user has paid (fundCashout).
+    const opened = await quotePayout(ctx, { bankCode: i.bankCode, accountNumber: i.accountNumber, amountNgn: i.amountNgn, owner: address })
     const usdc = opened.amount_usdc as string
     const fee = cashoutFee(ctx, usdc)
     const total = fromUnits(toUnits(usdc) + (fee ? toUnits(fee) : 0n))
@@ -90,7 +91,13 @@ export class CashoutService {
     const ctx = this.ctx
     // Opening the list settles a stranded cash-out at once, even if the worker was asleep.
     if (!cashoutOff(ctx)) await refundStranded(ctx, wallet).catch((e) => ctx.log.warn({ err: (e as Error).message }, 'stranded cash-out check failed'))
-    const { rows } = await ctx.db.query('select * from cashout_orders where address = $1 and app_id is null order by created_at desc limit 50', [wallet])
+    // A cash-out that was never paid (closed at review) is not a cash-out: leave it out.
+    const { rows } = await ctx.db.query(
+      `select * from cashout_orders where address = $1 and app_id is null
+         and not (status in ('awaiting_deposit', 'expired') and deposit_tx is null and refund_tx is null)
+       order by created_at desc limit 50`,
+      [wallet],
+    )
     return { items: rows.map(publicOrder) }
   }
 

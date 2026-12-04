@@ -2,12 +2,12 @@
  * Cashing out USDC from a Klyro account on Stellar to a Nigerian bank account, through Linq
  * for Business (B2B offramp, https://switch.uselinq.xyz/llms-full.txt).
  *
- *   1. POST /accounts/:address/cashout: Klyro checks the bank account with Linq, then creates a
- *      Linq order for an exact naira amount. Linq answers with a fresh G deposit account and the
- *      USDC to send; the order lapses after 10 minutes.
- *   2. The user sends that transfer like any other: review, passkey, Klyro's rules and limits.
- *      /prepare adds Klyro's cash-out fee to the same batch.
- *   3. POST /accounts/:address/cashout/:id/deposit tells Klyro the transaction hash.
+ *   1. POST /accounts/:address/cashout: Klyro checks the bank account and prices the naira at
+ *      Linq's rate. No Linq order yet: Linq hears of a cash-out only once the user has paid.
+ *   2. The user pays Klyro the amount and fee (a payment request): review, passkey, Klyro's rules.
+ *   3. Paid: Klyro opens the Linq order and sends Linq's USDC to its deposit account at once
+ *      (fundCashout); any failure there pays the user back in full. Connect apps' payouts still
+ *      open the Linq order first (openPayout) and deposit to Klyro's deposit account.
  *   4. The worker (and Linq's signed webhook at POST /v1/webhooks/linq) follow the order. Linq refunds a failed payout to a
  *      G account (a contract account can't receive it there): Klyro's paymaster, which already
  *      holds a USDC trustline. Klyro then pays the user back once.
@@ -151,6 +151,16 @@ export function appPayout(o: Record<string, any>) {
 
 async function advance(ctx: Ctx, o: Record<string, any>): Promise<Record<string, any>> {
   if (FINAL.has(o.status)) return o
+  if (o.status === 'awaiting_deposit' && !o.linq_order_id && !o.deposit_tx && new Date(o.deadline).getTime() < Date.now()) {
+    // A quote nobody paid: Linq never heard of it. Close it and its payment request.
+    const { rows } = await ctx.db.query(
+      `update cashout_orders c set status = 'expired', updated_at = now() where c.id = $1 and c.status = 'awaiting_deposit' and c.deposit_tx is null
+         and not exists (select 1 from payment_requests p where p.id = c.request_id and p.status in ('paid', 'pending')) returning *`,
+      [o.id],
+    )
+    if (rows[0]?.request_id) await ctx.db.query(`update payment_requests set status = 'expired' where id = $1 and status = 'open'`, [rows[0].request_id])
+    return rows[0] ?? o
+  }
   if (o.status === 'awaiting_deposit' && o.linq_order_id && new Date(o.deadline).getTime() + 5 * 60_000 < Date.now()) {
     // Well past Linq's window: ask once more, then let it lapse.
     const s = await linq<{ status?: string }>(ctx, `/b2b/status?id=${encodeURIComponent(o.linq_order_id)}`).catch(() => null)
@@ -234,17 +244,32 @@ export async function fundCashout(ctx: Ctx, requestId: string, payer: string) {
     const late = await refundLapsed(ctx, requestId)
     return late ? { status: 'failed' as const, order: late } : null
   }
+  // Everything the user paid, worked out before Linq's answer can change the order's amount.
+  const total = toUnits(o.amount_usdc) + (o.fee_usdc ? toUnits(o.fee_usdc) : 0n)
+  let order = o
+  let sentHash: string | null = null
   try {
-    const sent = await paymasterTransfer(n, tokens(n).USDC.contract, o.pay_to, toUnits(o.amount_usdc))
+    // Only now, with the user's USDC in hand, does Linq hear of this cash-out.
+    if (!order.linq_order_id) order = await placeLinqOrder(ctx, order)
+    const sent = await paymasterTransfer(n, tokens(n).USDC.contract, order.pay_to, toUnits(order.amount_usdc))
+    sentHash = sent.hash
     const up = await ctx.db.query(`update cashout_orders set status = 'deposited', deposit_tx = $2, updated_at = now() where id = $1 returning *`, [o.id, sent.hash])
+    // Linq asked for less than the quote (the rate moved in the user's favour): the rest goes back.
+    const extra = toUnits(o.amount_usdc) - toUnits(order.amount_usdc)
+    if (extra > 0n) await paymasterTransfer(n, tokens(n).USDC.contract, payer, extra).catch((e) => ctx.log.error({ order: o.id, err: (e as Error).message }, 'returning the cash-out difference failed'))
     return { status: 'deposited' as const, order: up.rows[0] }
   } catch (e) {
+    if (sentHash) {
+      // The USDC reached Linq; only the bookkeeping failed. Never refund money Linq is paying out.
+      ctx.log.error({ order: o.id, tx: sentHash, err: (e as Error).message }, 'cash-out funded but not recorded; needs a manual check')
+      return { status: 'deposited' as const, order: { ...order, deposit_tx: sentHash } }
+    }
     ctx.log.error({ order: o.id, err: (e as Error).message }, 'funding the cash-out failed; paying the user back')
-    const total = toUnits(o.amount_usdc) + (o.fee_usdc ? toUnits(o.fee_usdc) : 0n)
     const back = await paymasterTransfer(n, tokens(n).USDC.contract, payer, total).catch(() => null)
+    const why = e instanceof ApiError ? e.message : 'Could not reach the payout provider.'
     const up = await ctx.db.query(
       `update cashout_orders set status = $2, deposit_tx = null, refund_amount = $3, refund_tx = $4, error = $5, updated_at = now() where id = $1 returning *`,
-      [o.id, back ? 'refunded' : 'failed', fromUnits(total), back?.hash ?? null, back ? 'Could not reach the payout provider; refunded.' : `funding failed and the refund failed too: ${(e as Error).message.slice(0, 150)}`],
+      [o.id, back ? 'refunded' : 'failed', fromUnits(total), back?.hash ?? null, back ? `${why} Refunded.` : `funding failed and the refund failed too: ${(e as Error).message.slice(0, 150)}`],
     )
     return { status: 'failed' as const, order: up.rows[0] }
   }
@@ -388,6 +413,70 @@ export async function verifyBank(ctx: Ctx, bankCode: string, accountNumber: stri
  * order with a fresh deposit address for the USDC (10 minutes). Payout follows what actually arrives.
  * A failed payout's USDC comes back to the paymaster, and Klyro sends it on to `owner`.
  */
+/** Where a quote keeps the full account number until it is paid: never in the database. */
+const ACCT = (id: string) => `cashout:acct:${id}`
+const QUOTE_MINUTES = 30
+
+/**
+ * A user's cash-out before anything reaches Linq: the bank account is checked (the name comes
+ * from the bank) and the naira priced at Linq's rate. Linq gets the order once the user has paid.
+ */
+export async function quotePayout(ctx: Ctx, p: { bankCode: string; accountNumber: string; amountNgn: number; owner: string }) {
+  const n = stellarNet(ctx)!
+  const amountNgn = Math.round(p.amountNgn * 100) / 100
+  const bank = (await banks(ctx)).find((b) => b.code === p.bankCode)
+  if (!bank) throw bad('Klyro cannot pay out to that bank.')
+  const [accountName, r] = await Promise.all([verifyBank(ctx, p.bankCode, p.accountNumber), linq<{ rate?: number }>(ctx, '/b2b/rate', { auth: false })])
+  const rate = r.rate
+  if (typeof rate !== 'number' || rate < 100 || rate > 100_000) throw unavailable('The naira rate is not available right now.', 'cashout_unavailable')
+  // USDC that buys the naira at this rate, rounded up so Linq is never short.
+  const units = BigInt(Math.ceil((amountNgn / rate) * 1e7))
+  if (units <= 0n) throw bad('That amount is too small.')
+  const id = `cso_${randomToken(8)}`
+  const { rows } = await ctx.db.query(
+    `insert into cashout_orders (id, address, network, amount_ngn, amount_usdc, rate, bank_code, bank_name, account_last4, account_name, pay_to, deadline)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'', now() + make_interval(mins => $11)) returning *`,
+    [id, p.owner, n.name, dec(amountNgn, 2), fromUnits(units), dec(rate, 2), p.bankCode, bank.name, p.accountNumber.slice(-4), accountName, QUOTE_MINUTES],
+  )
+  await ctx.redis.set(ACCT(id), p.accountNumber, 'EX', QUOTE_MINUTES * 60 + 3600)
+  return rows[0]
+}
+
+/** Opens the Linq order for a paid quote. Throws (and the caller refunds) if Linq wants more than was paid. */
+async function placeLinqOrder(ctx: Ctx, o: Record<string, any>) {
+  const n = stellarNet(ctx)!
+  const accountNumber = await ctx.redis.get(ACCT(o.id))
+  if (!accountNumber) throw unavailable('The bank details for this cash-out expired.', 'cashout_unavailable')
+  const l = await linq<{ id?: string; walletAddress?: string; coinType?: string; chain?: string; amountStableCoin?: number; amountNGN?: number; rate?: number }>(ctx, '/b2b/offramp', {
+    method: 'POST',
+    body: {
+      amountNGN: Number(o.amount_ngn),
+      chain: 'stellar',
+      coin: 'usdc',
+      manualDeposit: true,
+      bankAccount: accountNumber,
+      bankCode: o.bank_code,
+      bankName: o.bank_name,
+      accountName: o.account_name,
+      currency: 'NGN',
+      refundAddress: n.paymaster.publicKey(),
+      customerRef: o.address,
+      idempotencyKey: o.id,
+    },
+  })
+  if (l.chain !== 'stellar' || l.coinType !== `USDC:${n.usdcIssuer}` || !l.id || !l.walletAddress || !/^G[A-Z2-7]{55}$/.test(l.walletAddress))
+    throw unavailable('The naira payment provider answered with a deposit Klyro cannot pay safely.', 'cashout_unavailable')
+  const need = toUnits(dec(l.amountStableCoin, 7))
+  if (need <= 0n) throw unavailable('The naira payment provider gave an unusable amount.', 'cashout_unavailable')
+  if (need > toUnits(o.amount_usdc)) throw unavailable('The naira rate moved before your cash-out reached the bank.', 'rate_moved')
+  const { rows } = await ctx.db.query(
+    `update cashout_orders set linq_order_id = $2, pay_to = $3, amount_usdc = $4, rate = $5, deadline = now() + interval '10 minutes', updated_at = now() where id = $1 returning *`,
+    [o.id, l.id, l.walletAddress, fromUnits(need), dec(l.rate ?? o.rate, 2)],
+  )
+  await ctx.redis.del(ACCT(o.id)).catch(() => {})
+  return rows[0]
+}
+
 export async function openPayout(ctx: Ctx, p: { bankCode: string; accountNumber: string; amountNgn: number; owner: string; appId?: string; appCustomerRef?: string; metadata?: unknown; idempotencyKey?: string }) {
   const n = stellarNet(ctx)!
   const amountNgn = Math.round(p.amountNgn * 100) / 100
