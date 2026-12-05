@@ -303,6 +303,34 @@ export async function paymasterTransfer(n: StellarNet, sac: string, to: string, 
   return send(n, op)
 }
 
+/**
+ * Creates a classic G account funded with `amount` stroops of XLM from the paymaster (create_account).
+ * A classic operation: no simulation. Shares the paymaster's queue with every other transaction.
+ */
+export function paymasterCreateAccount(n: StellarNet, destination: string, amount: bigint): Promise<Sent> {
+  const whole = amount / 10_000_000n
+  const frac = (amount % 10_000_000n).toString().padStart(7, '0').replace(/0+$/, '')
+  const op = Operation.createAccount({ destination, startingBalance: frac ? `${whole}.${frac}` : String(whole) })
+  return serial(async () => {
+    const s = server(n)
+    for (let attempt = 0; ; attempt++) {
+      const tx = new TransactionBuilder(await paymasterAccount(n, s), { fee: await inclusionFee(s, attempt), networkPassphrase: n.passphrase }).addOperation(op).setTimeout(60).build()
+      tx.sign(n.paymaster)
+      const sent = await s.sendTransaction(tx)
+      const stale = sent.status === 'ERROR' && /txBadSeq|AAAAAAAAAAD\/\/\/\/7/.test(sent.errorResult?.toXDR('base64') ?? '')
+      if ((sent.status === 'TRY_AGAIN_LATER' || stale) && attempt < 3) {
+        await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)))
+        continue
+      }
+      if (sent.status === 'ERROR' || sent.status === 'TRY_AGAIN_LATER') throw new Error(`send failed: ${sent.status} ${sent.errorResult?.toXDR('base64') ?? ''}`)
+      const done = await settle(s, sent.hash, Number(tx.timeBounds?.maxTime ?? 0))
+      if (done.status === 'EXPIRED' && attempt < 3) continue
+      if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) throw new Error(`transaction ${sent.hash} ended as ${done.status}`)
+      return { hash: sent.hash, ledger: done.ledger, feeCharged: done.resultXdr?.feeCharged.toString() ?? '0', returnValue: undefined }
+    }
+  })
+}
+
 /** Calls a read-only contract function by simulation (nothing is sent) and returns its value. */
 export async function read(n: StellarNet, contract: string, fn: string, args: xdr.ScVal[]) {
   const s = server(n)

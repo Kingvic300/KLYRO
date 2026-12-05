@@ -29,6 +29,7 @@ import { explorerTx, stellarNet, tokens } from './stellar/net'
 import { readAccount, readSession, health, view } from './stellar/state'
 import { build, counterparties, describe, effects, fromUnits, short, stellarAction, stellarAddress, amount as amountField, toUnits, tokenOf, type StellarAction } from './stellar/actions'
 import { assess } from './stellar/risk'
+import { MIN_STARTING_XLM, openActivation } from './stellar/activations'
 import { tierRisks } from './stellar/kyc'
 import { insights, monthSummary, search } from './stellar/insights'
 import { lastUpkeep } from './stellar/upkeep'
@@ -407,7 +408,8 @@ export class StellarService {
     // appFeeFrom 'balance': charge an app's payment fee to its developer balance instead of taking it
     // from the payment, so the payment stays one plain transfer (what a wallet PIN can sign).
     const i = body(z.object({ account: stellarAddress, action: stellarAction, requestId: z.string().max(40).optional(), feeMode: z.enum(['auto', 'sponsored', 'usdc']).default('auto'), appFeeFrom: z.enum(['payment', 'balance']).default('payment') }))
-    const original = i.action
+    let original = i.action
+    let requestId = i.requestId ?? null
     if (i.requestId) await checkRequest(ctx, i.requestId, original)
     if (!(await accountExists(n, i.account))) {
       const first = await this.activate(i.account)
@@ -441,6 +443,25 @@ export class StellarService {
           summary: `Your ${b.asset} goes to Klyro, which delivers ${b.dest_symbol} to ${short(b.recipient)} on ${b.dest_chain}; if it fails, you get it all back. Klyro pays the network fee.`,
           name: 'Klyro bridge',
         }
+      }
+    }
+    /*
+     * XLM to a G account that does not exist yet. A contract cannot create accounts, so the XLM goes
+     * to Klyro, and Klyro creates the account with all of it (or pays it back): see activations.ts.
+     * Not under 1 XLM (Stellar's minimum), to a known drainer, or with the allowlist on (the
+     * account would refuse paying Klyro): those keep the plain transfer, which the checks block.
+     */
+    let activation: { recipient: string; amount: string } | null = null
+    if (!requestId && original.type === 'transfer' && original.asset === 'XLM' && /^G[A-Z2-7]{55}$/.test(original.to) && toUnits(original.amount) >= toUnits(MIN_STARTING_XLM) && !n.denylist.has(original.to) && !(await accountExists(n, original.to)) && !(await readAccount(n, i.account)).allowlistOn) {
+      const { to, amount } = original
+      const o = await openActivation(ctx, n, i.account, to, amount)
+      activation = { recipient: to, amount }
+      requestId = o.requestId
+      original = { type: 'transfer', asset: 'XLM', to: n.paymaster.publicKey(), amount, ...(original.memo ? { memo: original.memo } : {}) }
+      toKlyro = {
+        title: `Send ${amount} XLM to a new account`,
+        summary: `${short(to)} does not exist on Stellar yet. Your XLM goes to Klyro, which creates the account with all ${amount} XLM in it; if that fails, you get it back. Klyro pays the network fee.`,
+        name: `New account ${short(to)}`,
       }
     }
     /*
@@ -515,7 +536,9 @@ export class StellarService {
       ...[...merchants.values()].map((m) => ({ level: 'info' as const, code: 'verified_merchant', title: `Verified merchant: ${m.name}`, explain: 'Klyro checked that this address belongs to this business.' })),...(await tierRisks(ctx, n, i.account, original)), ...assess({ n, account: i.account, state, action: a, knownRecipients: known, exists, feeTo: n.paymaster.publicKey() })]
     // Paying Klyro for your own cash-out or bridge: the "large transfer" and "no limit" nudges are
     // about strangers' addresses. The review names the bank account or destination instead.
-    if (toKlyro) for (let j = risks.length - 1; j >= 0; j--) if (risks[j].code === 'large' || risks[j].code === 'no_limit') risks.splice(j, 1)
+    if (activation)
+      risks.push({ level: 'warn', code: 'new_account', title: `This creates ${short(activation.recipient)} on Stellar`, explain: 'Nobody has used this address on Stellar yet. Check every character: XLM sent to a mistyped address cannot be recovered.' })
+    if (toKlyro && !activation) for (let j = risks.length - 1; j >= 0; j--) if (risks[j].code === 'large' || risks[j].code === 'no_limit') risks.splice(j, 1)
     for (const f of bridgeFees)
       risks.push({ level: 'info' as const, code: f.kind === 'bridge' ? 'bridge_fee' : 'cashout_fee', title: `Klyro ${f.kind} fee: ${f.amount} ${f.asset}`, explain: `Klyro charges ${(f.kind === 'bridge' ? ctx.cfg.STELLAR_BRIDGE_FEE_BPS : ctx.cfg.STELLAR_CASHOUT_FEE_BPS) / 100}% on ${f.kind === 'bridge' ? 'bridges' : 'cash-outs'}. It is included in this payment to Klyro, which sends the rest on. If it fails, you get all of it back.` })
     if (overBudget && i.feeMode === 'sponsored')
@@ -566,7 +589,7 @@ export class StellarService {
     const id = randomToken(16)
     await ctx.redis.set(
       `st:prep:${id}`,
-      JSON.stringify({ account: i.account, action: original, sent: a, fee, feeMode, owedPaid: (payOwed ? owed : 0n).toString(), feeLater: later.toString(), func: p.func, entry: p.entry, validUntil: p.validUntil, payload: b64url(p.payload), requestId: i.requestId ?? null, appFee, preview }),
+      JSON.stringify({ account: i.account, action: original, sent: a, fee, feeMode, owedPaid: (payOwed ? owed : 0n).toString(), feeLater: later.toString(), func: p.func, entry: p.entry, validUntil: p.validUntil, payload: b64url(p.payload), requestId, appFee, preview }),
       'EX',
       PREP_TTL,
     )

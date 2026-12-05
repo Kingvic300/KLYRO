@@ -9,11 +9,12 @@ import { bad, notFound, unavailable } from '../../exception/errors'
 import { decodeB64 } from '../../utils/encoding'
 import { classicAccountExists, server, uncompressed } from './core'
 import { stellarNet, type StellarDeployment } from './net'
-import { baseAccount, fromUnits, toUnits, type StellarAction } from './actions'
+import { baseAccount, fromUnits, short, toUnits, type StellarAction } from './actions'
 import { webhookRequest } from '../connect/amounts'
 import { usdPrice } from '../../gateway/market'
 import { fulfilBill } from './bills'
 import { fundBridge } from './bridge'
+import { fundActivation } from './activations'
 import { fundCashout } from './cashout'
 import { fulfilUsername } from './usernames'
 import { meter } from '../connect/connect'
@@ -155,6 +156,17 @@ export async function markPaid(ctx: Ctx, n: StellarDeployment, id: string, payer
   if (co) await event(ctx, { address: payer, kind: 'cashout', title: co.status === 'deposited' ? `Cash-out started: ₦${co.order.amount_ngn} to ${co.order.bank_name} ••${co.order.account_last4}` : 'Cash-out could not start; refunded', detail: { orderId: co.order.id }, txHash: co.order.deposit_tx, status: co.status === 'deposited' ? 'confirmed' : 'failed' })
   const br = await fundBridge(ctx, id, payer)
   if (br) await event(ctx, { address: payer, kind: 'bridge', title: br.status === 'deposited' ? `Bridge started: ${br.order.amount_in} ${br.order.asset}` : 'Bridge could not start; refunded', detail: { orderId: br.order.id, recipient: br.order.recipient }, txHash: br.order.deposit_tx, status: br.status === 'deposited' ? 'confirmed' : 'failed' })
+  // XLM to an account that did not exist: create it with that XLM now, or pay it back.
+  const act = await fundActivation(ctx, id, payer)
+  if (act)
+    await event(ctx, {
+      address: payer,
+      kind: 'transfer',
+      title: act.status === 'created' ? `Created ${short(act.order.recipient)} with ${act.order.amount} XLM` : act.status === 'refunded' ? `Could not create ${short(act.order.recipient)}; ${act.order.amount} XLM refunded` : `Creating ${short(act.order.recipient)}: Klyro is checking what happened`,
+      detail: { activationId: act.order.id, recipient: act.order.recipient },
+      txHash: act.order.created_tx ?? act.order.refund_tx ?? null,
+      status: act.status === 'created' ? 'confirmed' : act.status === 'unknown' ? 'pending' : 'failed',
+    })
   // A username bought or renewed: grant it now, or refund.
   const un = await fulfilUsername(ctx, id, payer)
   if (un)
