@@ -29,6 +29,7 @@ import { cashoutTick } from '../../src/service/stellar/cashout'
 import { onrampTick } from '../../src/service/stellar/onramp'
 import { billsTick } from '../../src/service/stellar/bills'
 import { depositTick } from '../../src/service/stellar/deposits'
+import { createStaffSession } from '../../src/service/admin/admin'
 
 const run = process.env.STELLAR_E2E === '1'
 const FACTORY = process.env.STELLAR_FACTORY_ID ?? 'CBIXE5WOXU3KLGXKUOCBL7DVB6IIS6FABDTYDCYQDFJC4JVXO4QZ3KMZ'
@@ -185,7 +186,7 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
       STELLAR_PAYMASTER_SECRET: secret,
       STELLAR_CREATE_PER_IP_PER_DAY: '100',
       BILLS_PROVIDER: 'mock',
-      ADMIN_TOKEN: 'test-admin-token-0123456789abcdef',
+      STAFF_EMAILS: 'ops@klyro.test',
       STELLAR_BRIDGE_ENABLED: '1',
       ONECLICK_URL: 'http://oneclick.test',
       LINQ_ENABLED: '1',
@@ -878,7 +879,7 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
   })
 
   it('gives developer access by invitation: apply, staff approve, invite code unlocks the console once', async () => {
-    const adminH = { 'content-type': 'application/json', authorization: 'Bearer test-admin-token-0123456789abcdef', 'x-test-ip': '10.0.0.4' }
+    const adminH = { 'content-type': 'application/json', authorization: `Bearer ${await createStaffSession(ctx, 'ops@klyro.test')}`, 'x-test-ip': '10.0.0.4' }
     // Without access, a wallet can't create apps.
     const no = await call('POST', `/v1/stellar/accounts/${address}/apps`, { name: 'Too early' })
     expect([no.status, no.json.code]).toEqual([403, 'developer_access_required'])
@@ -1167,44 +1168,53 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     expect((await app.request(`/v1/stellar/accounts/${address}`, { method: 'DELETE' })).status).toBe(401)
   })
 
-  it('runs Klyro Admin: a staff wallet signs in by passkey, sees what needs attention, forwards a lost deposit', async () => {
+  it('runs Klyro Admin: staff sign in by email, see what needs attention, forward a lost deposit', async () => {
     const n = stellarNet(ctx)!
-    const tokenH = { 'content-type': 'application/json', authorization: 'Bearer test-admin-token-0123456789abcdef', 'x-test-ip': '10.0.0.6' }
-    const walletH = { 'content-type': 'application/json', authorization: `Bearer ${token}`, 'x-test-ip': '10.0.0.6' }
+    const opsH = { 'content-type': 'application/json', authorization: `Bearer ${await createStaffSession(ctx, 'ops@klyro.test')}`, 'x-test-ip': '10.0.0.6' }
+    const userH = { 'content-type': 'application/json', authorization: `Bearer ${token}`, 'x-test-ip': '10.0.0.6' }
     const req = async (h: Record<string, string>, method: string, path: string, b?: unknown) => {
       const r = await app.request(path, { method, headers: h, body: b === undefined ? undefined : JSON.stringify(b) })
       return { status: r.status, json: (await r.json()) as Record<string, any> }
     }
-    // A wallet isn't staff until the token adds it; then its passkey session is enough.
-    expect((await req(walletH, 'GET', '/v1/admin/me')).status).toBe(401)
-    expect((await req(walletH, 'POST', '/v1/admin/staff', { address })).status).toBe(401)
-    expect((await req(tokenH, 'POST', '/v1/admin/staff', { address })).json).toEqual({ ok: true })
-    expect((await req(walletH, 'GET', '/v1/admin/me')).json).toMatchObject({ staff: true, by: 'wallet', address })
-    // Staff wallets work for the developer review too.
-    expect((await req(walletH, 'GET', '/v1/connect/admin/access-requests')).status).toBe(200)
+    // A wallet session is never staff; only a staff email's session is.
+    expect((await req(userH, 'GET', '/v1/admin/me')).status).toBe(401)
+    expect((await req(userH, 'POST', '/v1/admin/staff', { email: 'eve@example.com' })).status).toBe(401)
+    expect((await req(opsH, 'GET', '/v1/admin/me')).json).toMatchObject({ staff: true, email: 'ops@klyro.test' })
+    // Staff add a teammate by email; their session works until they are removed.
+    expect((await req(opsH, 'POST', '/v1/admin/staff', { email: 'Ada@Klyro.test' })).json).toEqual({ ok: true })
+    const adaH = { ...opsH, authorization: `Bearer ${await createStaffSession(ctx, 'ada@klyro.test')}` }
+    expect((await req(adaH, 'GET', '/v1/connect/admin/access-requests')).status).toBe(200)
+    expect((await req(adaH, 'DELETE', '/v1/admin/staff/ops@klyro.test')).status).toBe(400) // fixed on the server
+    expect((await req(opsH, 'DELETE', '/v1/admin/staff/ada@klyro.test')).json).toEqual({ ok: true })
+    expect((await req(adaH, 'GET', '/v1/admin/me')).status).toBe(401)
+    // The browser and user page read every table; staff actions are audited.
+    expect((await req(opsH, 'GET', '/v1/admin/catalog')).json.resources.length).toBeGreaterThan(20)
+    expect((await req(opsH, 'GET', `/v1/admin/browse/events?address=${address}`)).json.total).toBeGreaterThan(0)
+    expect((await req(opsH, 'GET', `/v1/admin/users/${address}`)).json.account).toMatchObject({ address })
+    expect((await req(opsH, 'GET', '/v1/admin/browse/audit?q=ada@klyro.test')).json.total).toBeGreaterThanOrEqual(2)
 
-    const ov = await req(walletH, 'GET', '/v1/admin/overview')
+    const ov = await req(opsH, 'GET', '/v1/admin/overview')
     expect(ov.json.counts.wallets).toBeGreaterThanOrEqual(1)
     expect(ov.json.attention.depUnmatched).toBeGreaterThanOrEqual(1) // the deposit with an unknown memo
     expect(ov.json.accounts.paymaster).toMatchObject({ address: n.paymaster.publicKey(), exists: true })
 
     // Forward the deposit that arrived with an unknown memo to the wallet it was meant for.
-    const lost = (await req(walletH, 'GET', '/v1/admin/deposits?status=unmatched')).json.items.find((d: { memo: string }) => d.memo === '999')
+    const lost = (await req(opsH, 'GET', '/v1/admin/deposits?status=unmatched')).json.items.find((d: { memo: string }) => d.memo === '999')
     expect(lost).toMatchObject({ asset: 'XLM', status: 'unmatched' })
     const before = await balance(n, n.xlmSac, address)
-    const f = await req(walletH, 'POST', `/v1/admin/deposits/${encodeURIComponent(lost.opId)}/forward`, { wallet: address, note: 'Customer sent the wrong memo' })
+    const f = await req(opsH, 'POST', `/v1/admin/deposits/${encodeURIComponent(lost.opId)}/forward`, { wallet: address, note: 'Customer sent the wrong memo' })
     expect(f.json.ok).toBe(true)
     expect(await balance(n, n.xlmSac, address)).toBe(before + 1_000_000n)
-    expect((await req(walletH, 'POST', `/v1/admin/deposits/${encodeURIComponent(lost.opId)}/forward`, { wallet: address })).status).toBe(404) // never twice
-    expect((await req(walletH, 'POST', `/v1/admin/deposits/${encodeURIComponent(lost.opId)}/resolve`, { note: 'done' })).status).toBe(404) // already forwarded
+    expect((await req(opsH, 'POST', `/v1/admin/deposits/${encodeURIComponent(lost.opId)}/forward`, { wallet: address })).status).toBe(404) // never twice
+    expect((await req(opsH, 'POST', `/v1/admin/deposits/${encodeURIComponent(lost.opId)}/resolve`, { note: 'done' })).status).toBe(404) // already forwarded
 
     // Naira orders and apps.
-    expect((await req(walletH, 'GET', '/v1/admin/orders?type=cashout&filter=all')).json.items.length).toBeGreaterThan(0)
-    const apps = (await req(walletH, 'GET', '/v1/admin/apps')).json.items
+    expect((await req(opsH, 'GET', '/v1/admin/orders?type=cashout&filter=all')).json.items.length).toBeGreaterThan(0)
+    const apps = (await req(opsH, 'GET', '/v1/admin/apps')).json.items
     const one = apps.find((a: { revoked: boolean }) => !a.revoked)
     expect(one).toMatchObject({ company: 'StakeSync' })
-    expect((await req(walletH, 'POST', `/v1/admin/apps/${one.id}/revoke`, {})).json).toEqual({ ok: true })
-    expect((await req(walletH, 'GET', '/v1/admin/apps')).json.items.find((a: { id: string }) => a.id === one.id).revoked).toBe(true)
+    expect((await req(opsH, 'POST', `/v1/admin/apps/${one.id}/revoke`, {})).json).toEqual({ ok: true })
+    expect((await req(opsH, 'GET', '/v1/admin/apps')).json.items.find((a: { id: string }) => a.id === one.id).revoked).toBe(true)
   })
 
   it('shows a verified merchant by name once Klyro verifies it', async () => {
@@ -1212,7 +1222,7 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     expect(reg.status).toBe(201)
     expect((await call('GET', `/v1/stellar/merchants/lookup?address=${payee}`)).json.merchant).toBeNull() // pending: never shown
     const mine = await call('GET', `/v1/stellar/accounts/${address}/merchant`)
-    const res = await app.request(`/v1/stellar/admin/merchants/${mine.json.items[0].id}/review`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer test-admin-token-0123456789abcdef' }, body: JSON.stringify({ approve: true }) })
+    const res = await app.request(`/v1/stellar/admin/merchants/${mine.json.items[0].id}/review`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${await createStaffSession(ctx, 'ops@klyro.test')}` }, body: JSON.stringify({ approve: true }) })
     expect(res.status).toBe(200)
     expect((await call('GET', `/v1/stellar/merchants/lookup?address=${payee}`)).json.merchant).toMatchObject({ name: 'Mama Put Kitchen' })
     const p = await call('POST', '/v1/stellar/prepare', { account: address, action: { type: 'transfer', asset: 'XLM', to: payee, amount: '0.1' } })

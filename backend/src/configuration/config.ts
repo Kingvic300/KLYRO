@@ -16,6 +16,8 @@ const Env = z.object({
   PORT: z.coerce.number().int().default(8787),
   HOST: z.string().default('127.0.0.1'),
   CORS_ALLOWED_ORIGINS: csv.default(['http://localhost:5180']),
+  /** Origins of the separate Klyro Admin app. Allowed by CORS, but never as passkey origins. */
+  ADMIN_ORIGINS: csv.default(['http://localhost:5190']),
   /** Origins accepted inside WebAuthn clientDataJSON. Defaults to CORS_ALLOWED_ORIGINS. */
   WEBAUTHN_ORIGINS: csv.optional(),
   WEBAUTHN_RP_ID: z.string().default('localhost'),
@@ -163,8 +165,8 @@ const Env = z.object({
   SUI_NETWORK: z.enum(['devnet', 'testnet', 'mainnet']).default('testnet'),
   SUI_RPC_URL: z.string().url().optional(),
   SUI_SPONSOR_SECRET: z.string().regex(/^suiprivkey1[0-9a-z]+$/).optional(),
-  /** Bearer token for admin routes (Tier 3 review). Unset = admin routes off. */
-  ADMIN_TOKEN: z.string().min(24).optional(),
+  /** Staff who can sign in to Klyro Admin with an email code (comma-separated). Staff add more from the app. */
+  STAFF_EMAILS: csv.default([]),
   /** Where new developer access requests are emailed for review (optional). */
   ADMIN_EMAIL: z.string().email().optional(),
   /** Naira per US dollar, for showing tier limits in naira. */

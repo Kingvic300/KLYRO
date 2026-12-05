@@ -1,6 +1,6 @@
 /**
  * Developer access by invitation (like Linq's): a developer applies, Klyro staff review the request
- * (Bearer ADMIN_TOKEN), and an approved applicant receives a one-time invite code by email. Entering
+ * (a signed-in staff member), and an approved applicant receives a one-time invite code by email. Entering
  * the code in the developer console unlocks it for that Klyro wallet: only then can it create apps.
  * Codes are stored hashed, expire after 30 days and work once.
  */

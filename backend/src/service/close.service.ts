@@ -40,7 +40,6 @@ export class CloseService {
         'delete from linq_customers where address = $1',
         `delete from merchants where owner = $1 and status <> 'verified'`,
         'delete from dev_accounts where address = $1',
-        'delete from staff_wallets where address = $1',
         'delete from stellar_accounts where address = $1',
       ])
         await db.query(sql, [address])

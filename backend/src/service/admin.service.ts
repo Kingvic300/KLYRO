@@ -9,14 +9,15 @@ import { z } from 'zod'
 import type { Ctx } from '../configuration/context'
 import { InjectCtx } from '../configuration/ctx'
 import { parseBody } from '../decorators/params.decorator'
-import { bad, notFound, unauthorized } from '../exception/errors'
+import { bad, notFound } from '../exception/errors'
 import { stellarNet, tokens } from './stellar/net'
 import { paymasterTransfer } from './stellar/core'
 import { stellarAddress, toUnits } from './stellar/actions'
 import { depositAccount, recordIncoming } from './stellar/deposits'
-import { balances, n0, staffOf } from './admin/admin'
+import { balances, endStaffSession, n0, normEmail, staffOf, startStaffLogin, verifyStaffLogin } from './admin/admin'
+import { audit } from '../data/audit'
+import { rateLimit } from '../utils/ratelimit'
 
-export const staffSchema = z.object({ address: stellarAddress })
 export const merchantsQuery = z.object({ status: z.enum(['pending', 'verified', 'rejected']).optional() })
 export const depositsQuery = z.object({ status: z.enum(['unmatched', 'failed', 'forwarded', 'resolved', 'forwarding']).optional() })
 const forwardSchema = z.object({ wallet: stellarAddress, confirmFailed: z.boolean().default(false), note: z.string().max(300).optional() })
@@ -27,18 +28,56 @@ export const ordersQuery = z.object({ type: z.enum(['cashout', 'onramp']).defaul
 export class AdminService {
   constructor(@InjectCtx() private readonly ctx: Ctx) {}
 
-  /** Makes a Klyro wallet staff, once, with the ADMIN_TOKEN. After that the wallet signs in with its passkey. */
-  async addStaff(authorization: string | undefined, req: Request) {
-    const who = await staffOf(this.ctx, authorization)
-    if (who?.by !== 'token') throw unauthorized('Adding staff needs the admin token.')
-    const i = parseBody(req, staffSchema)
-    await this.ctx.db.query('insert into staff_wallets (address) values ($1) on conflict do nothing', [i.address])
+  /** Step 1: email a sign-in code (only if the address is staff; the reply is the same either way). */
+  async login(email: string, ip: string) {
+    await rateLimit(this.ctx.redis, `adm:login:ip:${ip}`, 10, 3600)
+    await rateLimit(this.ctx.redis, `adm:login:em:${normEmail(email)}`, 5, 3600)
+    await startStaffLogin(this.ctx, email)
+    return { ok: true }
+  }
+
+  /** Step 2: the code becomes a 12-hour session token. */
+  async verify(email: string, code: string, ip: string) {
+    await rateLimit(this.ctx.redis, `adm:verify:ip:${ip}`, 20, 3600)
+    const out = await verifyStaffLogin(this.ctx, email, code)
+    await audit(this.ctx.db, { actor: `staff:${out.email}`, action: 'admin sign-in', ipHash: ip })
+    return out
+  }
+
+  async logout(authorization: string | undefined) {
+    await endStaffSession(this.ctx, authorization)
     return { ok: true }
   }
 
   /** Who is signed in to Admin. */
   async me(authorization: string | undefined) {
     return { staff: true, ...(await staffOf(this.ctx, authorization)) }
+  }
+
+  /** Staff emails: the fixed ones from STAFF_EMAILS, then the ones added in the app. */
+  async staff() {
+    const fixed = this.ctx.cfg.STAFF_EMAILS.map(normEmail)
+    const { rows } = await this.ctx.db.query('select email, added_by, added_at from staff_emails order by added_at')
+    return {
+      items: [...fixed.map((email) => ({ email, fixed: true, addedBy: null, addedAt: null })), ...rows.filter((r) => !fixed.includes(r.email)).map((r) => ({ email: r.email, fixed: false, addedBy: r.added_by, addedAt: r.added_at }))],
+    }
+  }
+
+  async addStaff(email: string, authorization: string | undefined) {
+    const who = await staffOf(this.ctx, authorization)
+    await this.ctx.db.query('insert into staff_emails (email, added_by) values ($1, $2) on conflict do nothing', [normEmail(email), who?.email ?? null])
+    return { ok: true }
+  }
+
+  /** Removing yourself, or someone in STAFF_EMAILS, is refused (so nobody locks staff out by accident). */
+  async removeStaff(email: string, authorization: string | undefined) {
+    const e = normEmail(email)
+    const who = await staffOf(this.ctx, authorization)
+    if (who?.email === e) throw bad('You cannot remove yourself. Ask another staff member.')
+    if (this.ctx.cfg.STAFF_EMAILS.map(normEmail).includes(e)) throw bad('This email is set in STAFF_EMAILS on the server. Remove it there.')
+    const { rowCount } = await this.ctx.db.query('delete from staff_emails where email = $1', [e])
+    if (!rowCount) throw notFound('That email is not staff.')
+    return { ok: true }
   }
 
   /** Counts, balances and what needs a person. */

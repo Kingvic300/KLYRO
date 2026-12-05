@@ -41,9 +41,6 @@ import Rates from './pages/app/Rates'
 import Statement from './pages/app/Statement'
 import DevApply from './pages/dev/Apply'
 import Console from './pages/dev/Console'
-import AdminShell from './pages/admin/AdminShell'
-import AdminDevelopers from './pages/admin/Developers'
-import { Apps as AdminApps, Deposits as AdminDeposits, Merchants as AdminMerchants, Naira as AdminNaira, Overview as AdminOverview } from './pages/admin/Sections'
 import { Toaster } from './components/Toast'
 import { RouteError } from './components/RouteError'
 
@@ -54,19 +51,6 @@ const router = createBrowserRouter([
   { path: '/brand', element: <Brand />, errorElement: <RouteError /> },
   { path: '/developers/apply', element: <DevApply />, errorElement: <RouteError /> },
   { path: '/console', element: <Console />, errorElement: <RouteError /> },
-  {
-    path: '/admin',
-    element: <AdminShell />,
-    errorElement: <RouteError />,
-    children: [
-      { index: true, element: <AdminOverview /> },
-      { path: 'developers', element: <AdminDevelopers /> },
-      { path: 'merchants', element: <AdminMerchants /> },
-      { path: 'deposits', element: <AdminDeposits /> },
-      { path: 'naira', element: <AdminNaira /> },
-      { path: 'apps', element: <AdminApps /> },
-    ],
-  },
   { path: '/recover', element: <Recover />, errorElement: <RouteError /> },
   { path: '/pay/:id', element: <PayLink />, errorElement: <RouteError /> },
   { path: '/claim', element: <Claim />, errorElement: <RouteError /> },

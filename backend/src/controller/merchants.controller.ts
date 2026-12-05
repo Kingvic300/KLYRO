@@ -1,4 +1,5 @@
-import { Controller, Get, Headers, HttpCode, Inject, Param, Post, UseGuards } from '@nestjs/common'
+import { Controller, Get, Headers, HttpCode, Inject, Param, Post, UseGuards, UseInterceptors } from '@nestjs/common'
+import { StaffAuditInterceptor } from '../interceptors/staff-audit.interceptor'
 import { BodyReader, IpHash, QueryReader, StellarAddress, type Reader } from '../decorators/params.decorator'
 import { StellarAuthGuard } from '../guards/auth.guards'
 import { MerchantsService } from '../service/merchants.service'
@@ -30,6 +31,7 @@ export class MerchantsController {
   }
 
   @Post('admin/merchants/:id/review')
+  @UseInterceptors(StaffAuditInterceptor)
   @HttpCode(200)
   postAdminMerchantsByIdReview(@Param('id') id: string, @Headers('authorization') authorizationH: string | undefined, @BodyReader() body: Reader) {
     return this.svc.postAdminMerchantsByIdReview(id, authorizationH, body)

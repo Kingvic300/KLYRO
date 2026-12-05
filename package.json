@@ -6,13 +6,15 @@
   "workspaces": [
     "sdk",
     "frontend",
+    "admin",
     "backend"
   ],
   "scripts": {
     "dev": "npm run build -w sdk && npm run dev -w frontend",
     "server": "npm run build -w sdk && npm run dev -w backend",
-    "build": "npm run build -w frontend && npm run typecheck -w backend",
+    "build": "npm run build -w frontend && npm run build -w admin && npm run typecheck -w backend",
     "test": "npm test -w sdk",
-    "lint": "npm run lint -w frontend"
+    "lint": "npm run lint -w frontend && npm run lint -w admin",
+    "admin": "npm run dev -w admin"
   }
 }

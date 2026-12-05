@@ -1,4 +1,5 @@
-import { Controller, Get, HttpCode, Inject, Param, Post, UseGuards } from '@nestjs/common'
+import { Controller, Get, HttpCode, Inject, Param, Post, UseGuards, UseInterceptors } from '@nestjs/common'
+import { StaffAuditInterceptor } from '../interceptors/staff-audit.interceptor'
 import { BodyReader, IpHash, QueryReader, type Reader } from '../decorators/params.decorator'
 import { StaffGuard } from '../guards/auth.guards'
 import { AccessService } from '../service/access.service'
@@ -14,6 +15,7 @@ export class AccessController {
 
   @Get('admin/access-requests')
   @UseGuards(StaffGuard)
+  @UseInterceptors(StaffAuditInterceptor)
   getAdminAccessRequests(@QueryReader() query: Reader) {
     return this.svc.getAdminAccessRequests(query)
   }
@@ -21,6 +23,7 @@ export class AccessController {
   @Post('admin/access-requests/:id/approve')
   @HttpCode(200)
   @UseGuards(StaffGuard)
+  @UseInterceptors(StaffAuditInterceptor)
   postAdminAccessRequestsByIdApprove(@Param('id') id: string, @BodyReader() body: Reader) {
     return this.svc.postAdminAccessRequestsByIdApprove(id, body)
   }
@@ -28,6 +31,7 @@ export class AccessController {
   @Post('admin/access-requests/:id/reject')
   @HttpCode(200)
   @UseGuards(StaffGuard)
+  @UseInterceptors(StaffAuditInterceptor)
   postAdminAccessRequestsByIdReject(@Param('id') id: string, @BodyReader() body: Reader) {
     return this.svc.postAdminAccessRequestsByIdReject(id, body)
   }

@@ -18,7 +18,7 @@ import { AppModule } from '../app.module'
 
 export async function createNest(ctx: Ctx) {
   const app = await NestFactory.create<NestExpressApplication>(AppModule.forRoot(ctx), { logger: false, bodyParser: false })
-  const origins = ctx.cfg.CORS_ALLOWED_ORIGINS
+  const origins = [...ctx.cfg.CORS_ALLOWED_ORIGINS, ...ctx.cfg.ADMIN_ORIGINS]
   app.disable('x-powered-by')
   app.use(requestLog(ctx))
   app.enableCors({

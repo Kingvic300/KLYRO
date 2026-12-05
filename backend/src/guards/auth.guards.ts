@@ -70,7 +70,7 @@ export class StellarAuthGuard implements CanActivate {
   }
 }
 
-/** Staff only: the ADMIN_TOKEN, or a staff wallet signed in with its passkey. */
+/** Staff only: a session from the email sign-in (see service/admin/admin.ts). */
 @Injectable()
 export class StaffGuard implements CanActivate {
   constructor(@InjectCtx() private readonly ctx: Ctx) {}

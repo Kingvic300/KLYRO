@@ -1,0 +1,107 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/space-grotesk';
+@import '@fontsource-variable/geist';
+@import '@fontsource-variable/geist-mono';
+
+@theme inline {
+  --font-display: 'Space Grotesk Variable', system-ui, sans-serif;
+  --font-sans: 'Geist Variable', system-ui, sans-serif;
+  --font-mono: 'Geist Mono Variable', ui-monospace, monospace;
+  --color-ink: var(--k-ink);
+  --color-panel: var(--k-panel);
+  --color-raise: var(--k-raise);
+  --color-line: var(--k-line);
+  --color-line-strong: var(--k-line-strong);
+  --color-fg: var(--k-fg);
+  --color-dim: var(--k-dim);
+  --color-faint: var(--k-faint);
+  --color-acid: var(--k-accent);
+  --color-acid-ink: var(--k-accent-ink);
+  --color-acid-hi: var(--k-accent-hi);
+  --color-on-acid: var(--k-on-accent);
+  --color-mint: var(--k-mint);
+  --color-warn: var(--k-warn);
+  --color-bad: var(--k-bad);
+}
+
+/* The Klyro palette, the same as the wallet. Light by default. */
+:root {
+  color-scheme: light;
+  --k-ink: #f6f7f9;
+  --k-panel: #ffffff;
+  --k-raise: #eff1f5;
+  --k-line: rgb(16 16 28 / 0.08);
+  --k-line-strong: rgb(16 16 28 / 0.16);
+  --k-fg: #101018;
+  --k-dim: #5a5f6e;
+  --k-faint: #969cab;
+  --k-accent: #ffd23f;
+  --k-accent-hi: #f5c211;
+  --k-accent-ink: #8a5a00;
+  --k-on-accent: #111114;
+  --k-mint: #0b9b6c;
+  --k-warn: #b45309;
+  --k-bad: #d92d2d;
+  --k-shadow: 0 1px 2px rgb(16 16 28 / 0.04), 0 8px 24px -12px rgb(16 16 28 / 0.12);
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --k-ink: #0e0e12;
+  --k-panel: #15151b;
+  --k-raise: #1d1d25;
+  --k-line: rgb(255 255 255 / 0.07);
+  --k-line-strong: rgb(255 255 255 / 0.15);
+  --k-fg: #f5f6f8;
+  --k-dim: #a0a3b1;
+  --k-faint: #696c7a;
+  --k-accent: #ffd23f;
+  --k-accent-hi: #ffe27a;
+  --k-accent-ink: #ffd23f;
+  --k-on-accent: #111114;
+  --k-mint: #34e0a1;
+  --k-warn: #ffb547;
+  --k-bad: #ff6b6b;
+  --k-shadow: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 12px 32px -16px rgb(0 0 0 / 0.6);
+}
+
+@layer base {
+  html {
+    background: var(--k-ink);
+    color: var(--k-fg);
+    -webkit-font-smoothing: antialiased;
+  }
+  /* Nothing scrolls sideways on a phone; tables scroll inside their own box. */
+  html,
+  body {
+    overflow-x: hidden;
+    overflow-x: clip;
+  }
+  body {
+    font-family: var(--font-sans);
+    min-height: 100dvh;
+  }
+  ::selection {
+    background: var(--k-accent);
+    color: var(--k-on-accent);
+  }
+  :focus-visible {
+    outline: 2px solid var(--k-accent-ink);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .card {
+    background: var(--k-panel);
+    border: 1px solid var(--k-line);
+    border-radius: 20px;
+    box-shadow: var(--k-shadow);
+  }
+  .micro {
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--k-dim);
+    font-weight: 500;
+  }
+}

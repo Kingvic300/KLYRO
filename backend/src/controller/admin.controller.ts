@@ -1,31 +1,64 @@
-import { Controller, Get, Headers, HttpCode, Inject, Param, Post, Req, UseGuards } from '@nestjs/common'
+import { Controller, Delete, Get, Headers, HttpCode, Inject, Param, Post, Req, UseGuards, UseInterceptors } from '@nestjs/common'
+import { StaffAuditInterceptor } from '../interceptors/staff-audit.interceptor'
 import type { Request } from 'express'
-import type { z } from 'zod'
-import { ZBody, ZQuery } from '../decorators/params.decorator'
+import { z } from 'zod'
+import { IpHash, ZBody, ZQuery } from '../decorators/params.decorator'
 import { StaffGuard } from '../guards/auth.guards'
 import { AdminService, depositsQuery, merchantsQuery, ordersQuery, resolveSchema } from '../service/admin.service'
 
-/** Adding the first staff wallet needs the ADMIN_TOKEN itself, so it sits outside the staff guard. */
+const emailSchema = z.object({ email: z.string().trim().email().max(200) })
+const verifySchema = z.object({ email: z.string().trim().email().max(200), code: z.string().trim().regex(/^\d{6}$/, 'The code is 6 digits.') })
+
+/** Signing in: outside the staff guard. Rate limited per IP and per email. */
 @Controller('v1/admin')
-export class AdminSetupController {
+export class AdminLoginController {
   constructor(@Inject(AdminService) private readonly admin: AdminService) {}
 
-  @Post('staff')
+  @Post('login')
   @HttpCode(200)
-  addStaff(@Headers('authorization') auth: string | undefined, @Req() req: Request) {
-    return this.admin.addStaff(auth, req)
+  login(@ZBody(emailSchema) b: z.infer<typeof emailSchema>, @IpHash() ip: string) {
+    return this.admin.login(b.email, ip)
+  }
+
+  @Post('login/verify')
+  @HttpCode(200)
+  verify(@ZBody(verifySchema) b: z.infer<typeof verifySchema>, @IpHash() ip: string) {
+    return this.admin.verify(b.email, b.code, ip)
+  }
+
+  @Post('logout')
+  @HttpCode(200)
+  logout(@Headers('authorization') auth?: string) {
+    return this.admin.logout(auth)
   }
 }
 
-/** Staff routes: Bearer ADMIN_TOKEN, or a staff wallet signed in with its passkey. */
+/** Staff routes: Bearer <staff session token from the email-code sign-in>. */
 @Controller('v1/admin')
 @UseGuards(StaffGuard)
+@UseInterceptors(StaffAuditInterceptor)
 export class AdminController {
   constructor(@Inject(AdminService) private readonly admin: AdminService) {}
 
   @Get('me')
   me(@Headers('authorization') auth?: string) {
     return this.admin.me(auth)
+  }
+
+  @Get('staff')
+  staff() {
+    return this.admin.staff()
+  }
+
+  @Post('staff')
+  @HttpCode(200)
+  addStaff(@ZBody(emailSchema) b: z.infer<typeof emailSchema>, @Headers('authorization') auth?: string) {
+    return this.admin.addStaff(b.email, auth)
+  }
+
+  @Delete('staff/:email')
+  removeStaff(@Param('email') email: string, @Headers('authorization') auth?: string) {
+    return this.admin.removeStaff(email, auth)
   }
 
   @Get('overview')

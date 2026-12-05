@@ -4,7 +4,8 @@ import { CTX } from './configuration/ctx'
 import { legacyFlags } from './service/legacy/legacy'
 import { AccessController } from './controller/access.controller'
 import { AccountsController } from './controller/accounts.controller'
-import { AdminController, AdminSetupController } from './controller/admin.controller'
+import { AdminController, AdminLoginController } from './controller/admin.controller'
+import { AdminConsoleController } from './controller/admin-console.controller'
 import { AssistantController } from './controller/assistant.controller'
 import { AuthController } from './controller/auth.controller'
 import { BillsController } from './controller/bills.controller'
@@ -40,6 +41,7 @@ import { ConnectKeyGuard } from './guards/connect-key.guard'
 import { AccessService } from './service/access.service'
 import { AccountsService } from './service/accounts.service'
 import { AdminService } from './service/admin.service'
+import { AdminConsoleService } from './service/admin-console.service'
 import { AssistantService } from './service/assistant.service'
 import { AuthService } from './service/auth.service'
 import { BillsService } from './service/bills.service'
@@ -110,8 +112,9 @@ export class AppModule {
         SponsorController,
         RelayController,
         MarketController,
-        AdminSetupController,
+        AdminLoginController,
         AdminController,
+        AdminConsoleController,
         AccessController,
         ConnectController,
         DeveloperController,
@@ -147,6 +150,7 @@ export class AppModule {
         RelayService,
         MarketService,
         AdminService,
+        AdminConsoleService,
         AccessService,
         ConnectService,
         DeveloperService,
