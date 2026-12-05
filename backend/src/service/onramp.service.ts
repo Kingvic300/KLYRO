@@ -50,7 +50,8 @@ export class OnrampService {
         firstName: z.string().trim().min(1).max(60),
         lastName: z.string().trim().min(1).max(60),
         email: z.string().trim().email().max(120),
-        phone: z.string().trim().regex(/^(\+?234|0)[789][01]\d{8}$/, 'Use a Nigerian phone number, e.g. 08012345678.'),
+        // 0801 234 5678, +234 801 234 5678 and 2348012345678 all become 08012345678.
+        phone: z.string().transform((v) => { const d = v.replace(/\D/g, ''); return d.startsWith('234') && d.length === 13 ? `0${d.slice(3)}` : d }).pipe(z.string().regex(/^0[789][01]\d{8}$/, 'Use a Nigerian mobile number, e.g. 08012345678.')),
         nin: z.string().regex(/^\d{11}$/, 'A NIN is 11 digits.'),
       }),
     )

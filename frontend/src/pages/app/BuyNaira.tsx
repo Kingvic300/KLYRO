@@ -140,16 +140,33 @@ function Verify({ address, onDone }: { address: string; onDone: () => void }) {
   )
 }
 
+/** 0801 234 5678, +234 801 234 5678 and 2348012345678 all become 08012345678. */
+export const normalPhone = (v: string) => {
+  const d = v.replace(/[^\d+]/g, '').replace(/^\+/, '')
+  return d.startsWith('234') && d.length === 13 ? `0${d.slice(3)}` : d
+}
+
 /** The one-time NIN check naira payments need: name, email, phone and NIN, checked by Linq. */
 export function VerifyForm({ address, onDone, className }: { address: string; onDone: () => void; className?: string }) {
   const [f, setF] = useState({ firstName: '', lastName: '', email: '', phone: '', nin: '' })
   const [busy, setBusy] = useState(false)
+  const [tried, setTried] = useState(false)
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: k === 'nin' ? e.target.value.replace(/\D/g, '').slice(0, 11) : e.target.value })
-  const ready = f.firstName.trim() && f.lastName.trim() && /\S+@\S+\.\S+/.test(f.email) && /^(\+?234|0)[789][01]\d{8}$/.test(f.phone.trim()) && /^\d{11}$/.test(f.nin)
+  const phone = normalPhone(f.phone)
+  const errors = {
+    firstName: f.firstName.trim() ? null : 'Enter your first name.',
+    lastName: f.lastName.trim() ? null : 'Enter your last name.',
+    email: /^\S+@\S+\.\S+$/.test(f.email.trim()) ? null : 'Enter a valid email address.',
+    phone: /^0[789][01]\d{8}$/.test(phone) ? null : 'Enter a Nigerian mobile number, e.g. 0801 234 5678.',
+    nin: f.nin.length === 11 ? null : `A NIN is 11 digits${f.nin ? ` (you have ${f.nin.length})` : ''}.`,
+  }
+  const ready = Object.values(errors).every((e) => !e)
+  const err = (k: keyof typeof errors) => (tried && errors[k] ? <span className="text-bad">{errors[k]}</span> : undefined)
   const go = async () => {
+    if (!ready) return setTried(true)
     setBusy(true)
     try {
-      await onramp.verify(address, { ...f, firstName: f.firstName.trim(), lastName: f.lastName.trim(), email: f.email.trim(), phone: f.phone.trim() })
+      await onramp.verify(address, { firstName: f.firstName.trim(), lastName: f.lastName.trim(), email: f.email.trim(), phone, nin: f.nin })
       toast.success('NIN verified', 'You can buy with naira now.')
       onDone()
     } catch (e) {
@@ -161,13 +178,13 @@ export function VerifyForm({ address, onDone, className }: { address: string; on
   return (
       <div className={cx('space-y-3', className)}>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="First name" value={f.firstName} onChange={set('firstName')} autoComplete="given-name" />
-          <Field label="Last name" value={f.lastName} onChange={set('lastName')} autoComplete="family-name" />
+          <Field label="First name" value={f.firstName} onChange={set('firstName')} autoComplete="given-name" hint={err('firstName')} />
+          <Field label="Last name" value={f.lastName} onChange={set('lastName')} autoComplete="family-name" hint={err('lastName')} />
         </div>
-        <Field label="Email" type="email" value={f.email} onChange={set('email')} autoComplete="email" />
-        <Field label="Phone" inputMode="tel" placeholder="08012345678" value={f.phone} onChange={set('phone')} autoComplete="tel" />
-        <Field label="NIN" inputMode="numeric" value={f.nin} onChange={set('nin')} />
-        <Button variant="primary" className="w-full" disabled={!ready || busy} onClick={go}>
+        <Field label="Email" type="email" value={f.email} onChange={set('email')} autoComplete="email" hint={err('email')} />
+        <Field label="Phone" type="tel" inputMode="tel" placeholder="08012345678" value={f.phone} onChange={set('phone')} autoComplete="tel" hint={err('phone')} />
+        <Field label="NIN" inputMode="numeric" value={f.nin} onChange={set('nin')} hint={err('nin')} />
+        <Button variant="primary" className="w-full" disabled={busy} onClick={go}>
           {busy ? 'Verifying…' : 'Verify NIN'}
         </Button>
         <p className="text-xs text-dim">Nigerian rules require identity checks for naira payments. Your NIN goes to Linq, the licensed provider, to be checked against your name. Klyro never stores it.</p>
