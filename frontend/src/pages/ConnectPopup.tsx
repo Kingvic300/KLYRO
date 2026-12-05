@@ -3,16 +3,17 @@
  * the opener, receives one request, checks the opener's origin against the app's registered
  * origins, and answers only that origin once the user has confirmed with their passkey.
  */
-import { useEffect, useRef, useState } from 'react'
-import { CheckCircle2, KeyRound, Loader2, ShieldCheck } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { CheckCircle2, KeyRound, Loader2, LogIn, ShieldCheck, Wallet } from 'lucide-react'
 import { Mark } from '../components/Logo'
 import { StellarReviewHost, reviewStellar } from '../components/StellarReview'
-import { Button } from '../components/ui'
+import { Button, Field } from '../components/ui'
+import { ConnectTopUp, balanceOf } from '../components/ConnectTopUp'
 import { API_URL } from '../lib/api'
 import { enc, sha256, toB64url } from '../lib/bytes'
 import { createPasskey, explainPasskeyError, signChallenge } from '../lib/passkey'
 import { setState, useStore } from '../lib/store'
-import { connectStellar, ensureSignedIn, myPasskey, short, stellar, stellarConfig, type PayRequest } from '../lib/stellar'
+import { adoptStellarSession, connectStellar, ensureSignedIn, myPasskey, short, signInWithAnyPasskey, stellar, stellarConfig, StellarError, type PayRequest } from '../lib/stellar'
 import { ErrorToast } from '../components/Toast'
 
 type Req =
@@ -31,6 +32,10 @@ export default function ConnectPopup() {
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState(false)
   const [payReq, setPayReq] = useState<PayRequest | null>(null)
+  // Paying: the amount (typed in when the request leaves it open), and the top-up step when short.
+  const [amount, setAmount] = useState('')
+  const [topUp, setTopUp] = useState<number | null>(null)
+  const [balance, setBalance] = useState<number | null>(null)
   const origin = useRef<string>('')
   const address = useStore((s) => s.stellar?.address)
   const rec = useStore((s) => s.account?.passkey ?? s.stellarPasskey)
@@ -47,7 +52,15 @@ export default function ConnectPopup() {
           origin.current = e.origin
           const { type: _t, ...r } = e.data
           setReq(r as Req)
-          if (r.action === 'pay') stellar.request(r.requestId).then(setPayReq, (x: Error) => setError(x.message))
+          if (r.action === 'pay')
+            stellar.request(r.requestId).then(
+              (p) => {
+                if (p.status !== 'open') return setError(p.status === 'paid' ? 'This payment was already made.' : `This payment request is ${p.status}.`)
+                setPayReq(p)
+                if (p.amount) setAmount(p.amount)
+              },
+              (x: Error) => setError(x.message),
+            )
         }
         window.addEventListener('message', onMessage)
         window.opener.postMessage({ type: 'klyro:ready' }, '*') // carries no data; the reply goes only to a registered origin
@@ -62,6 +75,25 @@ export default function ConnectPopup() {
     setTimeout(() => window.close(), 900)
   }
   const meter = (kind: string) => fetch(`${api}/v1/connect/apps/${appId}/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind }) }).catch(() => {})
+
+  // The balance of the requested asset, shown before paying.
+  useEffect(() => {
+    if (!address || !payReq) return
+    balanceOf(address, payReq.asset).then(setBalance, () => {})
+  }, [address, payReq, topUp])
+
+  /** "I have a Klyro wallet": sign in with a passkey made on another device or browser and synced here. */
+  async function signIn() {
+    setBusy(true)
+    try {
+      const st = await signInWithAnyPasskey()
+      adoptStellarSession(st)
+    } catch (e) {
+      setError(e instanceof StellarError && e.status === 401 ? 'No Klyro wallet uses that passkey. Create one instead.' : explainPasskeyError(e).title)
+    } finally {
+      setBusy(false)
+    }
+  }
 
   async function createWallet() {
     setBusy(true)
@@ -87,8 +119,13 @@ export default function ConnectPopup() {
         await meter('connect')
         reply({ address: me, network: (await stellarConfig()).network })
       } else if (req.action === 'pay') {
-        if (!payReq) return
-        const sent = await reviewStellar({ type: 'transfer', asset: payReq.asset, to: payReq.to, amount: payReq.amount ?? '0', memo: payReq.memo ?? undefined }, { requestId: payReq.id })
+        if (!payReq || !(Number(amount) > 0)) return
+        // Not enough in the wallet: add the difference here first, then this runs again.
+        // USDC payments keep a cent spare for a network fee past the free transactions.
+        const required = Number(amount) + (payReq.asset === 'USDC' ? 0.01 : 0)
+        const have = await balanceOf(me, payReq.asset).catch(() => null)
+        if (have !== null && have < required) return setTopUp(required)
+        const sent = await reviewStellar({ type: 'transfer', asset: payReq.asset, to: payReq.to, amount, memo: payReq.memo ?? undefined }, { requestId: payReq.id })
         if (sent) reply({ hash: sent.hash, address: me, requestId: payReq.id })
       } else if (req.action === 'sign') {
         const challenge = sha256(enc.encode(`KLYRO_MESSAGE_V1\napp:${app.id}\n${req.message}`))
@@ -111,6 +148,12 @@ export default function ConnectPopup() {
     }
   }
 
+  // Money arrived during the top-up: go straight on to the payment.
+  const funded = useCallback(() => {
+    setTopUp(null)
+    setTimeout(() => document.getElementById('klyro-approve')?.click(), 400)
+  }, [])
+
   const what =
     !req || !app
       ? null
@@ -118,7 +161,7 @@ export default function ConnectPopup() {
         ? `${app.name} wants to know your Klyro address. It can't move funds or see your keys.`
         : req.action === 'pay'
           ? payReq
-            ? `${app.name} asks you to pay ${payReq.amount ?? 'any amount of'} ${payReq.asset} to ${short(payReq.to)}${payReq.memo ? ` for “${payReq.memo}”` : ''}.`
+            ? `${app.name} asks you to pay ${payReq.amount ? `${payReq.amount} ${payReq.asset}` : `in ${payReq.asset}`} to ${short(payReq.to)}${payReq.memo ? ` for “${payReq.memo}”` : ''}.`
             : 'Loading the payment…'
           : req.action === 'sign'
             ? `${app.name} asks you to sign this message. Signing moves no funds.`
@@ -147,23 +190,51 @@ export default function ConnectPopup() {
           </p>
         ) : !rec ? (
           <div className="space-y-4">
-            <p className="text-sm">{app.name} uses Klyro for payments. Create a wallet with a passkey: no seed phrase, no fees to pay.</p>
-            <Button variant="primary" className="w-full" disabled={busy} onClick={createWallet}>
-              {busy ? <Loader2 className="size-4 animate-spin" /> : <KeyRound className="size-4" />} Create wallet with passkey
-            </Button>
+            <p className="text-sm">{app.name} uses Klyro{req.action === 'pay' ? ' for this payment' : ''}. Do you have a Klyro wallet?</p>
+            <div className="grid gap-2">
+              <Button variant="primary" className="w-full" disabled={busy} onClick={signIn}>
+                {busy ? <Loader2 className="size-4 animate-spin" /> : <LogIn className="size-4" />} Yes, sign in with my passkey
+              </Button>
+              <Button className="w-full" disabled={busy} onClick={createWallet}>
+                <KeyRound className="size-4" /> No, create one
+              </Button>
+            </div>
+            <p className="text-xs text-dim">A Klyro wallet uses Face ID, your fingerprint or a security key: no seed phrase, no gas token.{req.action === 'pay' ? ' You can add money to it with naira or USDC in the next step.' : ''}</p>
+          </div>
+        ) : topUp !== null && address && payReq ? (
+          <div className="space-y-4">
+            <p className="text-sm leading-relaxed">{what}</p>
+            <ConnectTopUp address={address} asset={payReq.asset} required={topUp} appName={app.name} onFunded={funded} />
+            <div className="flex gap-2">
+              <Button variant="quiet" onClick={() => setTopUp(null)}>
+                Back
+              </Button>
+              <Button variant="quiet" className="ml-auto" onClick={() => reply(undefined, { message: 'The user declined.', code: 'declined' })}>
+                Cancel payment
+              </Button>
+            </div>
           </div>
         ) : (
           <div className="space-y-4">
             <p className="micro">{origin.current}</p>
             <p className="text-sm leading-relaxed">{what}</p>
+            {req.action === 'pay' && payReq && !payReq.amount && (
+              <Field label={`Amount (${payReq.asset})`} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} suffix={payReq.asset} autoFocus />
+            )}
+            {req.action === 'pay' && payReq && address && balance !== null && (
+              <p className="flex items-center gap-2 text-xs text-dim">
+                <Wallet className="size-3.5" /> Your balance: {+balance.toFixed(7)} {payReq.asset}
+                {Number(amount) > balance && <span className="text-warn">· you can add money in the next step</span>}
+              </p>
+            )}
             {req.action === 'sign' && <pre className="max-h-40 overflow-auto rounded-xl bg-raise p-3 text-xs whitespace-pre-wrap">{req.message}</pre>}
             {address && <p className="text-xs text-dim">Signed in with your Klyro wallet</p>}
             <div className="flex gap-2">
               <Button variant="quiet" onClick={() => reply(undefined, { message: 'The user declined.', code: 'declined' })}>
                 Decline
               </Button>
-              <Button variant="primary" className="flex-1" disabled={busy || (req.action === 'pay' && !payReq)} onClick={approve}>
-                {busy ? <Loader2 className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />} Approve with passkey
+              <Button id="klyro-approve" variant="primary" className="flex-1" disabled={busy || (req.action === 'pay' && (!payReq || !(Number(amount) > 0)))} onClick={approve}>
+                {busy ? <Loader2 className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />} {req.action === 'pay' && payReq && balance !== null && Number(amount) + (payReq.asset === 'USDC' ? 0.01 : 0) > balance ? 'Add money and pay' : 'Approve with passkey'}
               </Button>
             </div>
           </div>

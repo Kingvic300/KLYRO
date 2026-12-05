@@ -3,7 +3,7 @@ import { AnimatePresence } from 'motion/react'
 import { SuccessScreen } from '../../components/SuccessScreen'
 import { BadgeCheck, Landmark, ShoppingCart } from 'lucide-react'
 import { StellarGate, useStellarState } from '../../components/StellarGate'
-import { Button, CopyText, Dot, Field, PageHead, Panel, Skeleton, SkeletonPanel } from '../../components/ui'
+import { Button, CopyText, Dot, Field, PageHead, Panel, Skeleton, SkeletonPanel, cx } from '../../components/ui'
 import { toast, ErrorToast } from '../../components/Toast'
 import { onramp, type OnrampOrder } from '../../lib/stellar'
 
@@ -18,7 +18,7 @@ const LABEL: Record<OnrampOrder['status'], string> = {
   refunded: 'Naira refunded',
 }
 const DONE = new Set<OnrampOrder['status']>(['delivered', 'failed', 'expired', 'refunded'])
-const naira = (n: number | string) => `₦${Number(n).toLocaleString(undefined, { maximumFractionDigits: 2 })}`
+export const naira = (n: number | string) => `₦${Number(n).toLocaleString(undefined, { maximumFractionDigits: 2 })}`
 
 export default function BuyNaira() {
   return (
@@ -133,6 +133,15 @@ function BuyFlow() {
 }
 
 function Verify({ address, onDone }: { address: string; onDone: () => void }) {
+  return (
+    <Panel label="Verify your identity once" aside={<BadgeCheck className="size-3.5 text-dim" />}>
+      <VerifyForm address={address} onDone={onDone} className="p-5" />
+    </Panel>
+  )
+}
+
+/** The one-time NIN check naira payments need: name, email, phone and NIN, checked by Linq. */
+export function VerifyForm({ address, onDone, className }: { address: string; onDone: () => void; className?: string }) {
   const [f, setF] = useState({ firstName: '', lastName: '', email: '', phone: '', nin: '' })
   const [busy, setBusy] = useState(false)
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: k === 'nin' ? e.target.value.replace(/\D/g, '').slice(0, 11) : e.target.value })
@@ -150,8 +159,7 @@ function Verify({ address, onDone }: { address: string; onDone: () => void }) {
     }
   }
   return (
-    <Panel label="Verify your identity once" aside={<BadgeCheck className="size-3.5 text-dim" />}>
-      <div className="space-y-3 p-5">
+      <div className={cx('space-y-3', className)}>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="First name" value={f.firstName} onChange={set('firstName')} autoComplete="given-name" />
           <Field label="Last name" value={f.lastName} onChange={set('lastName')} autoComplete="family-name" />
@@ -164,7 +172,6 @@ function Verify({ address, onDone }: { address: string; onDone: () => void }) {
         </Button>
         <p className="text-xs text-dim">Nigerian rules require identity checks for naira payments. Your NIN goes to Linq, the licensed provider, to be checked against your name. Klyro never stores it.</p>
       </div>
-    </Panel>
   )
 }
 
@@ -217,6 +224,15 @@ function Amount({ address, opts, onOrder }: { address: string; opts: { rate: num
 }
 
 function PayIn({ order }: { order: OnrampOrder }) {
+  return (
+    <Panel label="Transfer naira to this account" aside={<Landmark className="size-3.5 text-dim" />}>
+      <PayInDetails order={order} className="p-5" />
+    </Panel>
+  )
+}
+
+/** The bank account, exact amount and countdown for a naira purchase waiting for its transfer. */
+export function PayInDetails({ order, className }: { order: OnrampOrder; className?: string }) {
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000)
@@ -224,8 +240,7 @@ function PayIn({ order }: { order: OnrampOrder }) {
   }, [])
   const left = Math.max(0, Math.floor((Date.parse(order.expiresAt) - now) / 1000))
   return (
-    <Panel label="Transfer naira to this account" aside={<Landmark className="size-3.5 text-dim" />}>
-      <div className="space-y-4 p-5">
+      <div className={cx('space-y-4', className)}>
         <div className="rounded-2xl bg-raise p-5">
           <p className="micro">Amount, exactly</p>
           <p className="font-display text-4xl font-semibold tabular-nums">{naira(order.amountNgn)}</p>
@@ -253,6 +268,5 @@ function PayIn({ order }: { order: OnrampOrder }) {
           Send exactly this amount from your bank app. When it arrives, {order.deliverUsdc} USDC goes to your Klyro account; this page updates by itself. If the purchase can't complete, Linq refunds your naira.
         </p>
       </div>
-    </Panel>
   )
 }
