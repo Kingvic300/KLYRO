@@ -5,11 +5,12 @@
  * calls `onFunded` once it covers the payment.
  */
 import { useEffect, useRef, useState } from 'react'
-import { Landmark, Loader2, Send } from 'lucide-react'
+import { ArrowLeftRight, Landmark, Loader2, Send } from 'lucide-react'
 import { Button, CopyText, Segmented } from './ui'
 import { toast } from './Toast'
 import { VerifyForm, PayInDetails, naira } from '../pages/app/BuyNaira'
-import { depositInfo, ensureSignedIn, onramp, stellar, type DepositInfo, type OnrampOrder } from '../lib/stellar'
+import { reviewStellar } from './StellarReview'
+import { depositInfo, ensureSignedIn, onramp, stellar, stellarSwap, type Asset, type DepositInfo, type OnrampOrder } from '../lib/stellar'
 
 type Opts = Awaited<ReturnType<typeof onramp.options>>
 
@@ -30,11 +31,39 @@ export function nairaFor(usdc: number, o: Opts) {
   return Math.min(Math.max(ngn, o.minNgn), o.maxNgn)
 }
 
+const SLIPPAGE_BPS = 100
+/** USDC kept back when swapping USDC away: the network fee past the free transactions is paid in USDC. */
+const USDC_SPARE = 0.01
+const fix7 = (n: number) => (Math.floor(n * 1e7) / 1e7).toFixed(7).replace(/\.?0+$/, '')
+
+/**
+ * How much of `from` to swap so at least `need` of `to` arrives (Soroswap quotes are exact-in):
+ * scale from a quote of everything spendable, then check and nudge up. Null when even all of it is short.
+ */
+export async function swapToCover(from: Asset, to: Asset, need: number, spendable: number) {
+  if (spendable <= 0) return null
+  const all = await stellarSwap.quote(from, to, fix7(spendable), SLIPPAGE_BPS)
+  if (Number(all.minOut) < need) return { enough: false as const, all }
+  let amount = Math.min(spendable, (spendable * need) / Number(all.minOut) * 1.01)
+  for (let i = 0; i < 4; i++) {
+    const q = await stellarSwap.quote(from, to, fix7(amount), SLIPPAGE_BPS)
+    if (Number(q.minOut) >= need) return { enough: true as const, amount: fix7(amount), quote: q }
+    if (amount >= spendable) break
+    amount = Math.min(spendable, amount * 1.02)
+  }
+  return { enough: true as const, amount: fix7(spendable), quote: all }
+}
+
 /** `required`: what the wallet must hold of `asset` for the payment to go through. */
 export function ConnectTopUp({ address, asset, required, appName, onFunded }: { address: string; asset: string; required: number; appName: string; onFunded: () => void }) {
   const [opts, setOpts] = useState<Opts | null>(null)
   const nairaOk = asset === 'USDC' && !!opts?.enabled && !!opts.rate
-  const [how, setHow] = useState<'naira' | 'send'>('naira')
+  const [how, setHow] = useState<'swap' | 'naira' | 'send'>('naira')
+  const other: Asset = asset === 'USDC' ? 'XLM' : 'USDC'
+  // What the wallet holds of the other asset, if anything: then a swap can cover the payment.
+  const [otherHave, setOtherHave] = useState<number | null>(null)
+  const spendable = Math.max(0, (otherHave ?? 0) - (other === 'USDC' ? USDC_SPARE : 0))
+  const canSwap = (asset === 'USDC' || asset === 'XLM') && spendable > 0
   const [have, setHave] = useState<number | null>(null)
   const need = Math.max(0, required - (have ?? 0))
   const funded = useRef(onFunded)
@@ -43,10 +72,14 @@ export function ConnectTopUp({ address, asset, required, appName, onFunded }: { 
   useEffect(() => {
     onramp.options().then(setOpts, () => setOpts({ enabled: false, rate: null, feeBps: 0, minNgn: 0, maxNgn: 0 }))
   }, [])
-  // Naira isn't available (an XLM payment, or naira is off): sending is the only way.
   useEffect(() => {
-    if (opts && !nairaOk) setHow('send')
-  }, [opts, nairaOk])
+    balanceOf(address, other).then(setOtherHave, () => setOtherHave(0))
+  }, [address, other])
+  // Holding the other asset: offer the swap first. Else naira when it can be used, else sending.
+  useEffect(() => {
+    if (!opts || otherHave === null) return
+    setHow(canSwap ? 'swap' : nairaOk ? 'naira' : 'send')
+  }, [opts, otherHave, canSwap, nairaOk])
 
   // Watch the balance until it covers the payment.
   useEffect(() => {
@@ -81,21 +114,24 @@ export function ConnectTopUp({ address, asset, required, appName, onFunded }: { 
         </p>
       </div>
 
-      {nairaOk && (
+      {(nairaOk || canSwap) && (
         <Segmented
           value={how}
           onChange={setHow}
           options={[
-            { value: 'naira', label: 'Naira (bank transfer)' },
-            { value: 'send', label: `Send ${asset}` },
+            ...(canSwap ? [{ value: 'swap' as const, label: `Swap ${other}` }] : []),
+            ...(nairaOk ? [{ value: 'naira' as const, label: 'Naira' }] : []),
+            { value: 'send' as const, label: `Send ${asset}` },
           ]}
         />
       )}
 
-      {!opts ? (
+      {!opts || otherHave === null ? (
         <p className="flex items-center gap-2 text-sm text-dim">
           <Loader2 className="size-4 animate-spin" /> Loading…
         </p>
+      ) : how === 'swap' && canSwap ? (
+        have === null ? null : <SwapTopUp from={other} to={asset as Asset} need={need} spendable={spendable} />
       ) : how === 'naira' && nairaOk ? (
         have === null ? null : <NairaTopUp address={address} usdc={need} opts={opts} />
       ) : (
@@ -219,6 +255,71 @@ function SendTopUp({ address, asset }: { address: string; asset: string }) {
         <CopyText value={d.muxed} display={`${d.muxed.slice(0, 12)}…${d.muxed.slice(-12)}`} className="mt-1 text-xs" />
       </details>
       <p className="text-xs text-dim">Only {asset} on the Stellar network is credited. Don't send from other networks.</p>
+    </div>
+  )
+}
+
+/** Swap some of the other asset this wallet holds into what the payment needs, in one passkey confirmation. */
+function SwapTopUp({ from, to, need, spendable }: { from: Asset; to: Asset; need: number; spendable: number }) {
+  const [plan, setPlan] = useState<Awaited<ReturnType<typeof swapToCover>> | 'error' | undefined>(undefined)
+  const [busy, setBusy] = useState(false)
+  const [sent, setSent] = useState(false)
+  useEffect(() => {
+    if (need <= 0) return
+    setPlan(undefined)
+    swapToCover(from, to, need, spendable).then(setPlan, () => setPlan('error'))
+  }, [from, to, need, spendable])
+
+  if (plan === undefined)
+    return (
+      <p className="flex items-center gap-2 text-sm text-dim">
+        <Loader2 className="size-4 animate-spin" /> Getting a price…
+      </p>
+    )
+  if (plan === 'error' || plan === null) return <p className="text-sm text-dim">Swapping isn't available right now. Use another way below.</p>
+  if (!plan.enough)
+    return (
+      <p className="text-sm text-dim">
+        All your {from} ({fix7(spendable)}) swaps to about {+Number(plan.all.amountOut).toFixed(4)} {to}, which isn't enough. Add money with naira or send {to} instead, or swap it all first in the Swap page.
+      </p>
+    )
+  const go = async () => {
+    setBusy(true)
+    try {
+      // A fresh quote right before signing, so the minimum reflects the current price.
+      const q = await stellarSwap.quote(from, to, plan.amount, SLIPPAGE_BPS)
+      if (Number(q.minOut) < need) {
+        setPlan(await swapToCover(from, to, need, spendable))
+        return toast.info('Price moved', 'Check the new amount and try again.')
+      }
+      const r = await reviewStellar({ type: 'swap', from, to, amount: plan.amount, minOut: q.minOut, deadline: q.deadline })
+      if (r) setSent(true)
+    } catch (e) {
+      toast.error('Not swapped', (e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  if (sent)
+    return (
+      <p className="flex items-center gap-2 text-sm">
+        <Loader2 className="size-4 animate-spin" /> Swapped. Waiting for your {to} to show up…
+      </p>
+    )
+  return (
+    <div className="space-y-3">
+      <div className="rounded-xl border border-line px-4 py-3 text-sm">
+        <p>
+          Swap <span className="font-semibold">{plan.amount} {from}</span> for at least <span className="font-semibold">{+Number(plan.quote.minOut).toFixed(7)} {to}</span>
+        </p>
+        <p className="mt-0.5 text-xs text-dim">
+          About {+Number(plan.quote.amountOut).toFixed(4)} {to} at today's price through Soroswap; at most {SLIPPAGE_BPS / 100}% less if the price moves. You keep {fix7(spendable - Number(plan.amount))} {from}.
+        </p>
+      </div>
+      <Button variant="primary" className="w-full" disabled={busy} onClick={go}>
+        {busy ? <Loader2 className="size-4 animate-spin" /> : <ArrowLeftRight className="size-4" />} Swap and continue
+      </Button>
+      <p className="text-xs text-dim">You confirm the swap with your passkey, then confirm the payment.</p>
     </div>
   )
 }
