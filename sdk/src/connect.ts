@@ -26,6 +26,15 @@ export interface SignedMessage {
   assertion: { credentialId: string; authenticatorData: string; clientDataJSON: string; signature: string }
 }
 
+/** A cash-out that started: `naira` to the bank, `usdc` sent from the wallet (Klyro's fee included). */
+export interface CashOutResult {
+  status: 'submitted'
+  orderId: string
+  naira: string
+  usdc: string
+  txHash: string
+}
+
 export class KlyroConnectError extends Error {
   readonly code: string
   constructor(message: string, code: string) {
@@ -70,10 +79,14 @@ export class KlyroConnect {
   /**
    * Opens the user's own Klyro cash-out screen (bank, amount, passkey). `amount` (USDC) pre-fills the
    * naira for about that much, Klyro's fee included; the user can change it. Resolves once the
-   * cash-out has started; the user follows it in Klyro. Rejects with code `declined` (the user pressed Cancel) or `cancelled` (they closed the window).
+   * cash-out has started (the USDC is sent), while Klyro still shows its success screen; the user
+   * follows it in Klyro, and cashout.<status> webhooks report the payout. Rejects with a
+   * KlyroConnectError whose code is `cancelled` (closed or cancelled before paying), `declined` (the
+   * passkey prompt was declined), `payout_refunded` / `payout_failed` (paid, but the cash-out could
+   * not start: Klyro refunded the USDC), `bank_lookup_failed`, or the server's own code.
    */
   cashOut(o: { amount?: string; asset?: 'USDC' } = {}) {
-    return this.open<{ status: string; orderId: string }>({ action: 'cashout', ...o })
+    return this.open<CashOutResult>({ action: 'cashout', ...o })
   }
   requestSession(s: { sessionKey: string; asset: 'XLM' | 'USDC'; limit: string; hours: number; recipient?: string; label?: string }) {
     return this.open<{ address: string; expiresAt: number }>({ action: 'session', ...s })

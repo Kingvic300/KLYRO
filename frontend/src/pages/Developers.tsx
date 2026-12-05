@@ -141,7 +141,7 @@ const sections: Section[] = [
           rows={[
             ['connect()', '{ address, network }', 'Asks to connect. Creates a passkey account in place if the user has none.'],
             ['pay(requestId)', '{ hash, address, requestId }', 'Pays a payment request your server created. Amount and recipient are fixed by the request.'],
-            ['cashOut({ amount? })', '{ status, orderId }', "Opens the user's own Klyro cash-out screen (bank, amount, passkey). amount (USDC) pre-fills the naira. The order is the user's: they follow it in Klyro."],
+            ['cashOut({ amount? })', "{ status: 'submitted', orderId, naira, usdc, txHash }", "Opens the user's own Klyro cash-out screen (bank, amount, passkey). amount (USDC) pre-fills the naira. Resolves as soon as the USDC is sent, while Klyro shows its success screen. Rejects with code cancelled, declined, payout_refunded, bank_lookup_failed or another error code. Every Connect call answers exactly once."],
             ['signMessage(message)', 'SignedMessage', 'A passkey signature over your message, bound to your app. Check it on your server with verifyMessage.'],
             ['requestSession(s)', '{ address, expiresAt }', '{ sessionKey, asset, limit, hours, recipient?, label? }: a key your app holds that can spend up to limit of one asset for that many hours, optionally to one recipient only.'],
           ]}

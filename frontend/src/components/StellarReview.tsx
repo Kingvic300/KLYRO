@@ -27,6 +27,15 @@ interface Job {
   resolve: (r: Sent | null) => void
   /** Already on screen as the loading sheet: don't slide in again. */
   shown?: boolean
+  /** As soon as it is confirmed (the success screen shows), before the person taps Done. */
+  onSent?: (r: Sent) => void
+  /** A signing attempt failed (the passkey prompt was declined, the network refused): the sheet stays open. */
+  onSignError?: (e: unknown) => void
+}
+/** Hooks for a caller that must report before the person taps Done (Klyro Connect). */
+export interface ReviewHooks {
+  onSent?: (r: Sent) => void
+  onSignError?: (e: unknown) => void
 }
 let job: Job | null = null
 /** The sheet is open while the action is still being prepared (reviewStellarLater). */
@@ -36,9 +45,9 @@ const emit = () => subs.forEach((f) => f())
 const PREPARING = 'preparing' as const
 
 /** Prepares `action`, shows the review, signs with the passkey and submits. Resolves null if cancelled or refused. */
-export function reviewStellar(action: StellarAction, opts: { requestId?: string; feeMode?: FeeMode } = {}): Promise<Sent | null> {
+export function reviewStellar(action: StellarAction, opts: { requestId?: string; feeMode?: FeeMode } & ReviewHooks = {}): Promise<Sent | null> {
   return new Promise((resolve) => {
-    job = { action, requestId: opts.requestId, feeMode: opts.feeMode, resolve }
+    job = { action, requestId: opts.requestId, feeMode: opts.feeMode, resolve, onSent: opts.onSent, onSignError: opts.onSignError }
     emit()
   })
 }
@@ -47,7 +56,7 @@ export function reviewStellar(action: StellarAction, opts: { requestId?: string;
  * Like reviewStellar, for an action the server must set up first (a cash-out, a bill): the sheet
  * opens at once in its loading state instead of after that request. Closing it early cancels.
  */
-export async function reviewStellarLater(load: () => Promise<{ action: StellarAction; requestId?: string }>, opts: { feeMode?: FeeMode } = {}): Promise<Sent | null> {
+export async function reviewStellarLater(load: () => Promise<{ action: StellarAction; requestId?: string }>, opts: { feeMode?: FeeMode } & ReviewHooks = {}): Promise<Sent | null> {
   const mine = { cancelled: false }
   preparing = mine
   emit()
@@ -55,7 +64,7 @@ export async function reviewStellarLater(load: () => Promise<{ action: StellarAc
     const r = await load()
     if (mine.cancelled) return null
     return await new Promise<Sent | null>((resolve) => {
-      job = { action: r.action, requestId: r.requestId, feeMode: opts.feeMode, resolve, shown: true }
+      job = { action: r.action, requestId: r.requestId, feeMode: opts.feeMode, resolve, shown: true, onSent: opts.onSent, onSignError: opts.onSignError }
       emit()
     })
   } finally {
@@ -151,6 +160,10 @@ function Sheet({ job: j }: { job: Job }) {
     })
   const [error, setError] = useState('')
   const [sent, setSent] = useState<Sent | null>(null)
+  // Tell the caller the moment it is confirmed, once, not only when Done closes the sheet.
+  useEffect(() => {
+    if (phase === 'done' && sent) j.onSent?.(sent)
+  }, [phase, sent, j])
   const [ack, setAck] = useState(false)
   // No built-in passkey here (Firefox on Linux, many desktops): approve on the phone, or with a wallet PIN.
   const [remote, setRemote] = useState(false)
@@ -226,6 +239,7 @@ function Sheet({ job: j }: { job: Job }) {
         setPhase('done')
         toast.success(`${p?.preview.title ?? 'Payment'}: confirmed`, 'Approved on your phone.')
       } else {
+        j.onSignError?.(Object.assign(new Error('You declined this on your phone.'), { name: r.status === 'declined' ? 'NotAllowedError' : 'Error' }))
         setError(r.status === 'declined' ? 'You declined this on your phone.' : r.status === 'expired' ? 'The request expired. Review it again.' : (r.error ?? 'Your phone could not complete this.'))
         setPhase('error')
       }
@@ -274,6 +288,7 @@ function Sheet({ job: j }: { job: Job }) {
       setPhase('done')
       toast.success(`${p.preview.title}: confirmed`, p.preview.fee?.later ? `Fee of ${p.preview.fee.amount} USDC added to your next payment.` : p.preview.fee ? `Fee paid: ${p.preview.fee.amount} USDC.` : 'Network fee paid by Klyro.')
     } catch (e) {
+      j.onSignError?.(e)
       const msg = e instanceof StellarError ? e.message : explainPasskeyError(e).title
       setError(msg)
       setPhase('error')

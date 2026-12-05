@@ -6,6 +6,7 @@ import { StellarGate, useStellarState } from '../../components/StellarGate'
 import { Button, Dot, Field, PageHead, Panel, Skeleton, SkeletonPanel } from '../../components/ui'
 import { toast, ErrorToast } from '../../components/Toast'
 import { cashout, type CashoutOrder } from '../../lib/stellar'
+import { problemOf, type ConnectProblem } from '../../lib/connectResult'
 
 const LABEL: Record<CashoutOrder['status'], string> = {
   awaiting_deposit: 'Waiting for your transfer',
@@ -32,11 +33,29 @@ export default function CashOut() {
   )
 }
 
+/** What a Connect app hears about its cash-out. */
+export interface CashOutSubmitted {
+  status: 'submitted'
+  orderId: string
+  naira: string
+  usdc: string
+  txHash: string
+}
+export type CashOutProblem = ConnectProblem
+
 /**
  * `embedded`: inside the Klyro Connect popup, opened by an app's cashOut(). `usdc` pre-fills the
- * naira for about that much USDC (Klyro's fee included); `onStarted` hands the order back to the app.
+ * naira for about that much USDC (Klyro's fee included).
+ *   onSubmitted  the USDC is sent and the cash-out started: as the success screen appears
+ *   onFailed     paid, but the cash-out could not start (Klyro refunded it): as that screen appears
+ *   onProblem    an attempt failed before anything was sent (bank lookup, quote, passkey); the person may retry
+ *   onDone       the person tapped Done
  */
-export function CashOutFlow({ embedded }: { embedded?: { usdc?: string; appId?: string; onStarted: (o: CashoutOrder) => void } } = {}) {
+export function CashOutFlow({
+  embedded,
+}: {
+  embedded?: { usdc?: string; appId?: string; onSubmitted: (r: CashOutSubmitted) => void; onFailed: (p: CashOutProblem) => void; onProblem: (p: CashOutProblem) => void; onDone: () => void }
+} = {}) {
   const { address, state, reload } = useStellarState()
   const [opts, setOpts] = useState<Awaited<ReturnType<typeof cashout.options>> | null>(null)
   // Pay hands over a bank account number (and a naira amount) typed there.
@@ -85,7 +104,11 @@ export function CashOutFlow({ embedded }: { embedded?: { usdc?: string; appId?: 
       .verifyBank(address, { bankCode, accountNumber: account })
       .then(
         (r) => live && setName(r.accountName),
-        (e: Error) => live && toast.error('Account not found', e.message),
+        (e: Error) => {
+          if (!live) return
+          embedded?.onProblem({ code: 'bank_lookup_failed', message: e.message })
+          toast.error('Account not found', e.message)
+        },
       )
       .finally(() => live && setChecking(false))
     return () => {
@@ -117,20 +140,34 @@ export function CashOutFlow({ embedded }: { embedded?: { usdc?: string; appId?: 
       // The review opens at once; Klyro checks the bank and prices it meanwhile. Linq hears of the
       // cash-out only after the passkey payment reaches Klyro.
       const got: { q?: Awaited<ReturnType<typeof cashout.create>> } = {}
-      const sent = await reviewStellarLater(async () => {
-        const q = (got.q = await cashout.create(address, { bankCode, accountNumber: account, amountNgn: ngn, viaApp: embedded?.appId }))
-        return { action: q.action, requestId: q.requestId }
-      })
+      const sent = await reviewStellarLater(
+        async () => {
+          const q = (got.q = await cashout.create(address, { bankCode, accountNumber: account, amountNgn: ngn, viaApp: embedded?.appId }))
+          return { action: q.action, requestId: q.requestId }
+        },
+        {
+          // Report as soon as it is confirmed, while the success screen shows: not when Done is tapped.
+          onSent: (r) => {
+            const q = got.q
+            if (!embedded || !q) return
+            if (r.outcome && !r.outcome.ok)
+              embedded.onFailed({ code: r.outcome.status === 'refunded' ? 'payout_refunded' : 'payout_failed', message: r.outcome.error ?? 'The cash-out could not start. Nothing was paid to the bank.' })
+            else embedded.onSubmitted({ status: 'submitted', orderId: q.order.id, naira: String(q.order.amountNgn), usdc: q.action.type === 'transfer' ? q.action.amount : String(q.order.amountUsdc), txHash: r.hash })
+          },
+          onSignError: (e) => embedded?.onProblem(problemOf(e, 'cashout_failed')),
+        },
+      )
       const q = got.q
       if (!sent || !q) return
+      if (embedded) return embedded.onDone()
       const started = await cashout.deposit(address, q.order.id, sent.hash)
       if (started.order.status === 'refunded' || started.order.status === 'failed') toast.error('Cash-out did not start', started.order.error ?? 'Nothing was paid to the bank.')
       else toast.success('Cash-out started', `${naira(q.order.amountNgn)} to ${q.order.bank.name}`)
-      if (embedded) return embedded.onStarted(started.order)
       setAmount('')
       reload()
       refresh()
     } catch (e) {
+      embedded?.onProblem(problemOf(e, 'cashout_failed'))
       toast.error('Cannot cash out', (e as Error).message)
     } finally {
       setBusy(false)
@@ -198,3 +235,4 @@ export function CashOutFlow({ embedded }: { embedded?: { usdc?: string; appId?: 
     </div>
   )
 }
+

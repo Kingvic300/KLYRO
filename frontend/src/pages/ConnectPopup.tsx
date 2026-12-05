@@ -16,6 +16,7 @@ import { createPasskey, explainPasskeyError, signChallenge } from '../lib/passke
 import { setState, useStore } from '../lib/store'
 import { adoptStellarSession, connectStellar, ensureSignedIn, myPasskey, short, signInWithAnyPasskey, stellar, stellarConfig, StellarError, type PayRequest } from '../lib/stellar'
 import { ErrorToast } from '../components/Toast'
+import { problemOf, type ConnectProblem } from '../lib/connectResult'
 
 type Req =
   | { action: 'connect' }
@@ -64,11 +65,18 @@ export default function ConnectPopup() {
           if (r.action === 'pay')
             stellar.request(r.requestId).then(
               (p) => {
-                if (p.status !== 'open') return setError(p.status === 'paid' ? 'This payment was already made.' : `This payment request is ${p.status}.`)
+                if (p.status !== 'open') {
+                  const message = p.status === 'paid' ? 'This payment was already made.' : `This payment request is ${p.status}.`
+                  post(undefined, { code: `request_${p.status}`, message })
+                  return setError(message)
+                }
                 setPayReq(p)
                 if (p.amount) setAmount(p.amount)
               },
-              (x: Error) => setError(x.message),
+              (x: Error) => {
+                post(undefined, problemOf(x, 'request_not_found'))
+                setError(x.message)
+              },
             )
         }
         window.addEventListener('message', onMessage)
@@ -77,12 +85,37 @@ export default function ConnectPopup() {
       .catch((e: Error) => setError(e.message))
   }, [appId])
 
+  /**
+   * Answers the app: exactly once per request, only to its registered origin (origin.current is set
+   * only after that check), and always before the window closes.
+   */
+  const posted = useRef(false)
+  const post = (result?: unknown, err?: { message: string; code: string }) => {
+    if (posted.current || !origin.current) return false
+    posted.current = true
+    window.opener?.postMessage({ type: 'klyro:result', result, error: err }, origin.current)
+    return true
+  }
   const reply = (result?: unknown, err?: { message: string; code: string }) => {
     if (!origin.current) return
-    window.opener?.postMessage({ type: 'klyro:result', result, error: err }, origin.current)
+    post(result, err) // no-op if already answered (a cash-out answers before its Done)
     setDone(true)
     setTimeout(() => window.close(), 900)
   }
+  /** Why the request ends if the person leaves now: the last failed attempt, else "cancelled". */
+  const lastProblem = useRef<ConnectProblem | null>(null)
+  const backedOut = () => lastProblem.current ?? { code: 'cancelled', message: 'The user closed Klyro Connect without finishing.' }
+  // Closing the window (or navigating away) before answering still answers, before it goes.
+  useEffect(() => {
+    const leaving = () => post(undefined, backedOut())
+    window.addEventListener('pagehide', leaving)
+    window.addEventListener('beforeunload', leaving)
+    return () => {
+      window.removeEventListener('pagehide', leaving)
+      window.removeEventListener('beforeunload', leaving)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   const meter = (kind: string) => fetch(`${api}/v1/connect/apps/${appId}/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind }) }).catch(() => {})
 
   // The balance of the requested asset, shown before paying.
@@ -98,7 +131,10 @@ export default function ConnectPopup() {
       const st = await signInWithAnyPasskey()
       adoptStellarSession(st)
     } catch (e) {
-      setError(e instanceof StellarError && e.status === 401 ? 'No Klyro wallet uses that passkey. Create one instead.' : explainPasskeyError(e).title)
+      const none = e instanceof StellarError && e.status === 401
+      // Sign-in is retried from this same screen only by reopening: the request ends here.
+      post(undefined, none ? { code: 'no_wallet', message: 'No Klyro wallet uses that passkey.' } : problemOf(e, 'sign_in_failed'))
+      setError(none ? 'No Klyro wallet uses that passkey. Create one instead.' : explainPasskeyError(e).title)
     } finally {
       setBusy(false)
     }
@@ -111,6 +147,7 @@ export default function ConnectPopup() {
       setState((s) => ({ ...s, stellarPasskey: p }))
       await connectStellar(p)
     } catch (e) {
+      post(undefined, problemOf(e, 'wallet_creation_failed'))
       setError(explainPasskeyError(e).title)
     } finally {
       setBusy(false)
@@ -134,7 +171,11 @@ export default function ConnectPopup() {
         const required = Number(amount) + payerFee(payReq, amount) + (payReq.asset === 'USDC' ? 0.01 : 0)
         const have = await balanceOf(me, payReq.asset).catch(() => null)
         if (have !== null && have < required) return setTopUp(required)
-        const sent = await reviewStellar({ type: 'transfer', asset: payReq.asset, to: payReq.to, amount, memo: payReq.memo ?? undefined }, { requestId: payReq.id })
+        // Answer the moment it is confirmed (the success screen), not when Done is tapped.
+        const sent = await reviewStellar(
+          { type: 'transfer', asset: payReq.asset, to: payReq.to, amount, memo: payReq.memo ?? undefined },
+          { requestId: payReq.id, onSent: (r) => post({ hash: r.hash, address: me, requestId: payReq.id }), onSignError: (e) => (lastProblem.current = problemOf(e)) },
+        )
         if (sent) reply({ hash: sent.hash, address: me, requestId: payReq.id })
       } else if (req.action === 'cashout') {
         await ensureSignedIn()
@@ -147,13 +188,21 @@ export default function ConnectPopup() {
         reply({ address: me, message: req.message, publicKey: p.publicKey, assertion: { credentialId: a.credentialId, authenticatorData: toB64url(a.authenticatorData), clientDataJSON: toB64url(a.clientDataJSON), signature: toB64url(a.signatureDer) } })
       } else if (req.action === 'session') {
         const expiresAt = Math.floor(Date.now() / 1000) + Math.min(720, req.hours) * 3600
-        const sent = await reviewStellar({ type: 'create_session', sessionKey: req.sessionKey, asset: req.asset, limit: req.limit, expiresAt, recipient: req.recipient ?? null, label: app.name })
-        if (sent) {
-          await meter('session')
-          reply({ address: me, expiresAt })
-        }
+        const sent = await reviewStellar(
+          { type: 'create_session', sessionKey: req.sessionKey, asset: req.asset, limit: req.limit, expiresAt, recipient: req.recipient ?? null, label: app.name },
+          {
+            onSent: () => {
+              meter('session')
+              post({ address: me, expiresAt })
+            },
+            onSignError: (e) => (lastProblem.current = problemOf(e)),
+          },
+        )
+        if (sent) reply({ address: me, expiresAt })
       }
     } catch (e) {
+      // connect, sign, or setting up a cash-out failed (a declined passkey prompt included): that ends the request.
+      post(undefined, problemOf(e))
       setError((e as Error).message)
     } finally {
       setBusy(false)
@@ -219,8 +268,18 @@ export default function ConnectPopup() {
           </div>
         ) : cashing && address && req.action === 'cashout' ? (
           <div className="space-y-4">
-            <CashOutFlow embedded={{ usdc: req.asset === 'XLM' ? undefined : req.amount, appId: app.id, onStarted: (o) => reply({ status: o.status, orderId: o.id }) }} />
-            <Button variant="quiet" className="w-full" onClick={() => reply(undefined, { message: 'The user declined.', code: 'declined' })}>
+            <CashOutFlow
+              embedded={{
+                usdc: req.asset === 'XLM' ? undefined : req.amount,
+                appId: app.id,
+                // Posted while the success screen shows; Done then only closes the window.
+                onSubmitted: (r) => post(r),
+                onFailed: (p) => post(undefined, p),
+                onProblem: (p) => (lastProblem.current = p),
+                onDone: () => window.close(),
+              }}
+            />
+            <Button variant="quiet" className="w-full" onClick={() => reply(undefined, lastProblem.current ?? { message: 'The user cancelled the cash-out.', code: 'cancelled' })}>
               Cancel
             </Button>
           </div>
@@ -232,7 +291,7 @@ export default function ConnectPopup() {
               <Button variant="quiet" onClick={() => setTopUp(null)}>
                 Back
               </Button>
-              <Button variant="quiet" className="ml-auto" onClick={() => reply(undefined, { message: 'The user declined.', code: 'declined' })}>
+              <Button variant="quiet" className="ml-auto" onClick={() => reply(undefined, lastProblem.current ?? { message: 'The user cancelled the payment.', code: 'cancelled' })}>
                 Cancel payment
               </Button>
             </div>
