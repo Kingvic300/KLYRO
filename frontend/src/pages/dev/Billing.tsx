@@ -4,7 +4,7 @@
  * memo), pricing, and how to call the API.
  */
 import { useState } from 'react'
-import { AlertTriangle, ArrowDownToLine, BookOpen, Bot, FileText, Wallet } from 'lucide-react'
+import { AlertTriangle, ArrowDownToLine, BookOpen, Bot, FileText, Landmark, Wallet } from 'lucide-react'
 import { reviewStellar } from '../../components/StellarReview'
 import { Button, CopyText, Field, Panel, Segmented, cx } from '../../components/ui'
 import { toast } from '../../components/Toast'
@@ -175,6 +175,8 @@ export function QuickStart() {
   const links = [
     { href: '/developers', label: 'Developer docs', icon: BookOpen },
     { href: 'https://github.com/Kingvic300/KLYRO/blob/main/docs/CONNECT_NAIRA.md', label: 'Naira guide', icon: FileText },
+    // Linq pays out Klyro's naira cash-outs; its API reference explains payout statuses and timings.
+    { href: 'https://switch.uselinq.xyz/llms-full.txt', label: 'Linq payout docs', icon: Landmark },
     { href: '/llms.txt', label: 'llms.txt for AI assistants', icon: Bot },
   ]
   return (
