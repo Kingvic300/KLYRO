@@ -202,7 +202,9 @@ export default function ConnectPopup() {
           <p className="flex items-center gap-2 text-sm text-dim">
             <Loader2 className="size-4 animate-spin" /> Waiting for the app…
           </p>
-        ) : !rec ? (
+        ) : !rec || !address ? (
+          // Not signed in to a Klyro wallet in this browser (even if it holds a passkey or an old PIN
+          // login): ask first, so connect() always starts with "Do you have a Klyro wallet?".
           <div className="space-y-4">
             <p className="text-sm">{app.name} uses Klyro{req.action === 'pay' ? ' for this payment' : ''}. Do you have a Klyro wallet?</p>
             <div className="grid gap-2">
