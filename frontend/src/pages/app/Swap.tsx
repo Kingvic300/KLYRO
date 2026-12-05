@@ -255,7 +255,7 @@ function StellarSwap() {
           />
           {err && <p className="mt-4 rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">{err}</p>}
           {over && <p className="mt-4 rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">You have {have} {from}.</p>}
-          <Button variant="primary" disabled={!quote || over || sending} onClick={go} className="mt-6 h-13 w-full text-base">
+          <Button variant="primary" disabled={sending} why={!(Number(amount) > 0) ? 'Enter an amount.' : over ? `You have ${have} ${from}.` : !quote ? (err ?? 'Getting a price…') : null} onClick={go} className="mt-6 h-13 w-full text-base">
             {sending ? 'Working…' : 'Review swap'}
           </Button>
           <p className="mt-3 text-center text-xs text-dim">Your passkey signs. Your limits, lock and allowlist apply, and Klyro pays the network fee.</p>

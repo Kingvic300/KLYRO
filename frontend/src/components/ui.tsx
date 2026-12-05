@@ -69,16 +69,33 @@ export function SkeletonPanel({ rows = 3, className }: { rows?: number; classNam
 }
 
 type Variant = 'primary' | 'ghost' | 'danger' | 'quiet'
+/**
+ * `why`: the reason it can't go ahead yet, in words. The button then stays tappable (looking
+ * muted) and says why when tapped, rather than sitting greyed out with no explanation.
+ */
 export function Button({
   variant = 'ghost',
   className,
   children,
+  why,
+  onClick,
   ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; why?: string | false | null }) {
+  const blocked = !!why && !rest.disabled
   return (
     <button
       {...rest}
+      aria-disabled={blocked || undefined}
+      onClick={(e) => {
+        if (blocked) {
+          e.preventDefault()
+          toast.info(why as string)
+          return
+        }
+        onClick?.(e)
+      }}
       className={cx(
+        blocked && 'opacity-60',
         'inline-flex h-10 items-center justify-center gap-2 rounded-full px-5 text-sm font-medium transition-[background-color,border-color,color,transform] duration-200 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100',
         variant === 'primary' && 'bg-acid text-on-acid hover:bg-acid-hi',
         variant === 'ghost' && 'border border-line-strong bg-panel text-fg hover:border-line-strong hover:text-acid-ink',

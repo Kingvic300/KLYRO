@@ -491,7 +491,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
               <Button
                 variant="primary"
                 className="h-12 w-full text-base"
-                disabled={!(Number(sendAmount) > 0) || !online}
+                why={!online ? "You're offline. Reconnect to pay." : !(Number(sendAmount) > 0) ? 'Enter an amount.' : null}
                 onClick={async () => {
                   const r = await reviewStellar({ type: 'transfer', asset, to: target.to, amount: sendAmount, memo: target.memo }, { requestId: target.requestId, feeMode: feeUsdc ? 'usdc' : 'auto' })
                   if (r) {

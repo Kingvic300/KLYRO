@@ -186,7 +186,17 @@ function Inner() {
 
   const needsName = product && product.customer !== 'phone'
   const min = provider === 'linq' ? 100 : 50
-  const ready = !!product && customer.length >= 6 && ngn >= min && !(needsName && !name)
+  const why = !product
+    ? 'Pick what to pay for.'
+    : customer.length < 6
+      ? `Enter the ${customerLabel.toLowerCase()}.`
+      : needsName && !name
+        ? `Checking the ${customerLabel.toLowerCase()}…`
+        : !(ngn >= min)
+          ? `The smallest payment is ₦${min}.`
+          : !rate
+            ? "Getting today's naira rate…"
+            : null
 
   async function buy() {
     if (!product) return
@@ -431,9 +441,9 @@ function Inner() {
               <span className="font-display text-xl font-semibold">{usdc ? `${usdc} USDC` : '—'}</span>
             </div>
             <p className="mt-0.5 text-right text-xs text-dim">{rate ? `₦${rate.toLocaleString()} per dollar · no other fees` : ''}</p>
-            <Button variant="primary" className="mt-3 h-12 w-full text-base" disabled={busy || !ready} onClick={buy}>
+            <Button variant="primary" className="mt-3 h-12 w-full text-base" disabled={busy} why={why} onClick={buy}>
               {busy && <Loader2 className="size-4 animate-spin" />}
-              {ready ? `Buy ${naira(ngn)} ${cat === 'airtime' ? `${pick} airtime` : cat === 'data' ? `${pick} data` : short(pick)}` : !customer ? `Enter the ${customerLabel.toLowerCase()}` : ngn < min ? `Minimum ${naira(min)}` : needsName && !name ? 'Check the number first' : 'Continue'}
+              {!why ? `Buy ${naira(ngn)} ${cat === 'airtime' ? `${pick} airtime` : cat === 'data' ? `${pick} data` : short(pick)}` : !customer ? `Enter the ${customerLabel.toLowerCase()}` : ngn < min ? `Minimum ${naira(min)}` : needsName && !name ? 'Check the number first' : 'Continue'}
             </Button>
           </div>
           {provider === 'mock' && <p className="text-xs text-warn">Test mode: nothing is really bought. Numbers ending 999 fail, so you can see the refund.</p>}

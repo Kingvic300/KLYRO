@@ -28,7 +28,7 @@ export default function Send() {
   const addrOk = isBase58Address(to)
   useErrorToast(to && !addrOk && 'Not a valid Solana address.', 'Check the address', 800)
   const amt = Number(amount)
-  const ready = addrOk && amt > 0
+  const why = !to.trim() ? 'Enter who to send to.' : !addrOk ? 'That address is not valid.' : !(amt > 0) ? 'Enter an amount.' : null
   const have = asset === 'USDC' ? h.usdc : h.lamports !== null ? h.lamports / 1e9 : null
   const usd = asset === 'USDC' ? amt : h.price !== null ? amt * h.price : null
   const browser = account.passkey.kind === 'browser'
@@ -55,7 +55,7 @@ export default function Send() {
             className="space-y-5 p-5 sm:p-6"
             onSubmit={(e) => {
               e.preventDefault()
-              if (ready) submit()
+              if (!why) submit()
             }}
           >
             <Field
@@ -114,7 +114,7 @@ export default function Send() {
               <span className="text-sm text-dim">
                 Fee <span className={sponsor.enabled ? 'font-medium text-mint' : 'text-fg'}>{sponsor.enabled ? 'sponsored' : 'about 0.000005 SOL'}</span>
               </span>
-              <Button variant="primary" type="submit" disabled={!ready}>
+              <Button variant="primary" type="submit" why={why}>
                 Review <ArrowRight className="size-4" />
               </Button>
             </div>

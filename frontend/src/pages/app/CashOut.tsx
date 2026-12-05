@@ -132,7 +132,21 @@ export function CashOutFlow({
   const usdc = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 4 })
   // The app asked for more than the wallet holds: most likely its withdrawal to Klyro is still on its way.
   const askedMore = embedded?.usdc && usdcHeld !== null && Number(embedded.usdc) > usdcHeld ? Number(embedded.usdc) : null
-  const ready = !!name && ngn >= 100 && !busy && !short
+  const why = !bankCode
+    ? 'Pick your bank.'
+    : !/^\d{10}$/.test(account)
+      ? 'Enter your 10-digit account number.'
+      : checking
+        ? 'Checking the account name…'
+        : !name
+          ? "That account wasn't found. Check the bank and number."
+          : !opts.rate
+            ? "Getting today's naira rate…"
+            : !(ngn >= 100)
+              ? 'The smallest cash-out is ₦100.'
+              : short
+                ? `Not enough USDC: you have ${usdc(usdcHeld!)}, this needs about ${usdc(usdcEst! + feeEst!)}.`
+                : null
 
   const go = async () => {
     setBusy(true)
@@ -208,7 +222,7 @@ export function CashOutFlow({
             </p>
           )}
           <ErrorToast message={short && askedMore === null && `Your Klyro wallet holds ${usdc(usdcHeld!)} USDC; this needs about ${usdc(usdcEst! + feeEst!)} USDC.`} title="Not enough USDC" settle={800} />
-          <Button variant="primary" className="w-full" disabled={!ready} onClick={go}>
+          <Button variant="primary" className="w-full" disabled={busy} why={why} onClick={go}>
             {busy ? 'Working…' : 'Continue to review'}
           </Button>
           <p className="text-xs text-dim">Paid out by Linq. Your passkey signs a normal Klyro transfer, so your limits and lock still apply. If the bank payout fails, the USDC comes back to this account.</p>
