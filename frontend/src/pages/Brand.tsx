@@ -23,7 +23,7 @@ export default function Brand() {
   return (
     <div className="relative">
       <SiteNav />
-      <main className="mx-auto w-full max-w-4xl px-5 pt-10 pb-24 sm:px-8">
+      <main className="w-full px-5 pt-10 pb-24 sm:px-8 2xl:px-16">
         <h1 className="font-display text-4xl font-bold tracking-[-0.03em] sm:text-5xl">Brand kit</h1>
         <p className="mt-4 max-w-2xl text-dim">For apps that use Klyro: the official mark, colors and a "Pay with Klyro" button. Use them as they are, so people recognise Klyro wherever they meet it.</p>
 
@@ -31,7 +31,7 @@ export default function Brand() {
         <div className="mt-4 grid gap-4 sm:grid-cols-3">
           {MARKS.map((m) => (
             <div key={m.file} className="card overflow-hidden">
-              <div className={`grid h-40 place-items-center ${m.bg}`}>
+              <div className={`grid h-40 place-items-center lg:h-56 ${m.bg}`}>
                 <img src={`/logo/${m.file}.svg`} alt={m.name} className="size-20" />
               </div>
               <div className="space-y-2 p-4">
@@ -52,7 +52,7 @@ export default function Brand() {
         </p>
 
         <h2 className="mt-12 font-display text-2xl font-semibold">Colors</h2>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {COLORS.map((c) => (
             <div key={c.hex} className="card flex items-center gap-4 p-4">
               <span className="size-12 shrink-0 rounded-xl border border-line" style={{ background: c.hex }} />

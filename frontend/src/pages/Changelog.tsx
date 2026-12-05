@@ -15,10 +15,10 @@ export default function Changelog() {
   return (
     <div className="relative">
       <SiteNav />
-      <main className="mx-auto w-full max-w-3xl px-5 pt-10 pb-24 sm:px-8">
+      <main className="w-full px-5 pt-10 pb-24 sm:px-8 2xl:px-16">
         <h1 className="font-display text-4xl font-bold tracking-[-0.03em] sm:text-5xl">Changelog</h1>
         <p className="mt-4 text-dim">Changes to the Klyro Connect API, webhooks and popup, newest first.</p>
-        <ul className="mt-6 space-y-1.5 rounded-2xl border border-line bg-panel p-5 text-sm">
+        <ul className="mt-6 grid gap-x-8 gap-y-1.5 rounded-2xl border border-line bg-panel p-5 text-sm lg:grid-cols-3">
           {POLICY.map((p) => (
             <li key={p} className="flex gap-2">
               <span className="mt-2 size-1 shrink-0 rounded-full bg-dim" /> {p}
@@ -26,11 +26,12 @@ export default function Changelog() {
           ))}
         </ul>
         {CHANGELOG.map((e) => (
-          <section key={e.date} id={e.date} className="mt-12">
-            <h2 className="font-mono text-sm text-dim">
+          // Wide screens: the date in its own column, the changes two across.
+          <section key={e.date} id={e.date} className="mt-12 border-t border-line pt-8 lg:grid lg:grid-cols-[12rem_1fr] lg:gap-8">
+            <h2 className="font-mono text-sm text-dim lg:sticky lg:top-24 lg:self-start">
               <a href={`#${e.date}`}>{new Date(`${e.date}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })}</a>
             </h2>
-            <ul className="mt-4 space-y-5">
+            <ul className="mt-4 grid gap-x-10 gap-y-6 lg:mt-0 xl:grid-cols-2">
               {e.items.map((i) => (
                 <li key={i.title}>
                   <p className="flex flex-wrap items-center gap-2 font-medium">
