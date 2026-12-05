@@ -451,8 +451,9 @@ export async function quotePayout(ctx: Ctx, p: { bankCode: string; accountNumber
   const [accountName, r] = await Promise.all([verifyBank(ctx, p.bankCode, p.accountNumber), linq<{ rate?: number }>(ctx, '/b2b/rate', { auth: false })])
   const rate = r.rate
   if (typeof rate !== 'number' || rate < 100 || rate > 100_000) throw unavailable('The naira rate is not available right now.', 'cashout_unavailable')
-  // USDC that buys the naira at this rate, rounded up so Linq is never short.
-  const units = BigInt(Math.ceil((amountNgn / rate) * 1e7))
+  // USDC that buys the naira at this rate, rounded up to whole cents: Linq prices orders in cents
+  // and rounds up, so a 7-place quote fell just short of what it asked for (and the cash-out was refunded).
+  const units = BigInt(Math.ceil((amountNgn / rate) * 100)) * 100_000n
   if (units <= 0n) throw bad('That amount is too small.')
   const id = `cso_${randomToken(8)}`
   const { rows } = await ctx.db.query(
@@ -490,10 +491,16 @@ async function placeLinqOrder(ctx: Ctx, o: Record<string, any>) {
     throw unavailable('The naira payment provider answered with a deposit Klyro cannot pay safely.', 'cashout_unavailable')
   const need = toUnits(dec(l.amountStableCoin, 7))
   if (need <= 0n) throw unavailable('The naira payment provider gave an unusable amount.', 'cashout_unavailable')
-  if (need > toUnits(o.amount_usdc)) throw unavailable('The naira rate moved before your cash-out reached the bank.', 'rate_moved')
+  // A few cents' difference (Linq's own rounding, a tiny rate move) comes out of Klyro's fee rather
+  // than cancelling the cash-out. More than the fee covers means the rate really moved.
+  if (need > toUnits(o.amount_usdc) + (o.fee_usdc ? toUnits(o.fee_usdc) : 0n)) throw unavailable('The naira rate moved before your cash-out reached the bank.', 'rate_moved')
+  // What Klyro covered comes off its fee, so amount + fee is still exactly what the user paid
+  // (and what a refund returns).
+  const short = need > toUnits(o.amount_usdc) ? need - toUnits(o.amount_usdc) : 0n
+  const fee = o.fee_usdc ? toUnits(o.fee_usdc) - short : 0n
   const { rows } = await ctx.db.query(
-    `update cashout_orders set linq_order_id = $2, pay_to = $3, amount_usdc = $4, rate = $5, deadline = now() + interval '10 minutes', updated_at = now() where id = $1 returning *`,
-    [o.id, l.id, l.walletAddress, fromUnits(need), dec(l.rate ?? o.rate, 2)],
+    `update cashout_orders set linq_order_id = $2, pay_to = $3, amount_usdc = $4, rate = $5, fee_usdc = $6, deadline = now() + interval '10 minutes', updated_at = now() where id = $1 returning *`,
+    [o.id, l.id, l.walletAddress, fromUnits(need), dec(l.rate ?? o.rate, 2), o.fee_usdc ? (fee > 0n ? fromUnits(fee) : null) : null],
   )
   await ctx.redis.del(ACCT(o.id)).catch(() => {})
   return rows[0]

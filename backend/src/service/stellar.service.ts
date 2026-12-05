@@ -705,8 +705,8 @@ export class StellarService {
     // Fees owed: this payment settled the earlier ones it carried, or this action adds its own.
     await changeFeesOwed(ctx, prep.account, BigInt(prep.feeLater ?? '0') - BigInt(prep.owedPaid ?? '0'))
     await event(ctx, { address: prep.account, kind: what.kind, title: what.title, detail: { ...detail, feeStroops: sent.feeCharged, ledger: sent.ledger }, txHash: sent.hash, ipHash: ipHash })
-    if (prep.requestId) await markPaid(ctx, n, prep.requestId, prep.account, sent.hash, prep.appFee?.transfer ?? (prep.action.type === 'transfer' ? prep.action.amount : null), prep.appFee?.amount ?? null)
-    const result = { hash: sent.hash, ledger: sent.ledger, feeStroops: sent.feeCharged, explorer: explorerTx(n, sent.hash), receipt: `/v1/stellar/receipts/${sent.hash}` }
+    const outcome = prep.requestId ? await markPaid(ctx, n, prep.requestId, prep.account, sent.hash, prep.appFee?.transfer ?? (prep.action.type === 'transfer' ? prep.action.amount : null), prep.appFee?.amount ?? null) : null
+    const result = { hash: sent.hash, ledger: sent.ledger, feeStroops: sent.feeCharged, explorer: explorerTx(n, sent.hash), receipt: `/v1/stellar/receipts/${sent.hash}`, outcome }
     await settleApproval(i.id, { status: 'approved', result })
     return (result)
   }
@@ -748,8 +748,8 @@ export class StellarService {
     }
     await afterSuccess(ctx, n, prep.account, prep.action, pk)
     await event(ctx, { address: prep.account, kind: what.kind, title: `${what.title} (wallet PIN)`, detail: { ...detail, feeStroops: sent.feeCharged, ledger: sent.ledger }, txHash: sent.hash, ipHash: ipHash })
-    if (prep.requestId) await markPaid(ctx, n, prep.requestId, prep.account, sent.hash, prep.action.type === 'transfer' ? prep.action.amount : null)
-    return { hash: sent.hash, ledger: sent.ledger, feeStroops: sent.feeCharged, explorer: explorerTx(n, sent.hash), receipt: `/v1/stellar/receipts/${sent.hash}` }
+    const outcome = prep.requestId ? await markPaid(ctx, n, prep.requestId, prep.account, sent.hash, prep.action.type === 'transfer' ? prep.action.amount : null) : null
+    return { hash: sent.hash, ledger: sent.ledger, feeStroops: sent.feeCharged, explorer: explorerTx(n, sent.hash), receipt: `/v1/stellar/receipts/${sent.hash}`, outcome }
   }
 
   async getAccountsByAddressTimeline(wallet: string, query: Reader) {

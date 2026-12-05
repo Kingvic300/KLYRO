@@ -631,6 +631,19 @@ function Sheet({ job: j }: { job: Job }) {
 /** After a payment: the success screen, saying where a cash-out went rather than Klyro's address. */
 function Success({ sent, to, amount, asset, cashout, onDone }: { sent: Sent; to: string; amount: string; asset: string; cashout?: Preview['cashout']; onDone: () => void }) {
   const w = useWorth({ [asset]: amount })
+  // Paid Klyro, but the cash-out could not start (Linq refused it, say): Klyro already sent the USDC back.
+  if (cashout && sent.outcome && !sent.outcome.ok)
+    return (
+      <SuccessScreen
+        failed
+        verb={sent.outcome.status === 'refunded' ? 'Cash-out refunded' : 'Cash-out did not start'}
+        big={`₦${Number(cashout.amountNgn).toLocaleString('en-NG', { maximumFractionDigits: 2 })}`}
+        sub={sent.outcome.status === 'refunded' ? `${+amount} ${asset} is back in your account` : 'Klyro is checking what happened to your USDC'}
+        chip={{ label: 'To', name: cashout.accountName, sub: `${cashout.bankName} ••${cashout.accountLast4}`, icon: <Landmark className="size-4" /> }}
+        footer={sent.outcome.error ?? 'Nothing was paid to the bank. Try again in a few minutes.'}
+        onDone={onDone}
+      />
+    )
   if (cashout)
     return (
       <SuccessScreen

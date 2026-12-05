@@ -18,8 +18,10 @@ export interface SuccessChip {
   icon?: ReactNode
 }
 
-export function SuccessScreen({ verb, big, sub, chip, footer, receiptHash, onDone }: { verb: string; big: ReactNode; sub?: string; chip?: SuccessChip; footer?: string; receiptHash?: string; onDone: () => void }) {
-  useEffect(() => haptic('success'), [])
+/** `failed`: the payment went through but what it paid for did not (a refunded cash-out): a cross, not a check. */
+export function SuccessScreen({ verb, big, sub, chip, footer, receiptHash, failed, onDone }: { verb: string; big: ReactNode; sub?: string; chip?: SuccessChip; footer?: string; receiptHash?: string; failed?: boolean; onDone: () => void }) {
+  useEffect(() => haptic(failed ? 'warn' : 'success'), [failed])
+  const tone = failed ? 'var(--color-bad)' : 'var(--color-mint, #34d399)'
   useEffect(() => {
     const k = (e: KeyboardEvent) => (e.key === 'Escape' || e.key === 'Enter') && onDone()
     window.addEventListener('keydown', k)
@@ -27,10 +29,10 @@ export function SuccessScreen({ verb, big, sub, chip, footer, receiptHash, onDon
   }, [onDone])
   return (
     <motion.div role="dialog" aria-modal="true" aria-label={verb} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="theme-dark fixed inset-0 z-[70] flex flex-col items-center justify-center bg-panel px-6 text-center text-fg">
-      <div aria-hidden className="pointer-events-none absolute top-1/4 left-1/2 size-96 -translate-x-1/2 rounded-full bg-mint/15 blur-3xl" />
+      <div aria-hidden className={`pointer-events-none absolute top-1/4 left-1/2 size-96 -translate-x-1/2 rounded-full blur-3xl ${failed ? 'bg-bad/15' : 'bg-mint/15'}`} />
       <motion.svg viewBox="0 0 96 96" className="relative size-24" initial={{ scale: 0.6 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 260, damping: 16 }}>
-        <motion.circle cx="48" cy="48" r="44" fill="none" stroke="var(--color-mint, #34d399)" strokeWidth="5" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.5, ease: 'easeOut' }} />
-        <motion.path d="M30 50l12 12 25-27" fill="none" stroke="var(--color-mint, #34d399)" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ delay: 0.4, duration: 0.35, ease: 'easeOut' }} />
+        <motion.circle cx="48" cy="48" r="44" fill="none" stroke={tone} strokeWidth="5" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.5, ease: 'easeOut' }} />
+        <motion.path d={failed ? 'M34 34l28 28M62 34L34 62' : 'M30 50l12 12 25-27'} fill="none" stroke={tone} strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ delay: 0.4, duration: 0.35, ease: 'easeOut' }} />
       </motion.svg>
       <motion.p initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.5 }} className="mt-6 text-sm text-dim">
         {verb}

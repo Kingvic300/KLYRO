@@ -141,7 +141,16 @@ export async function checkRequest(ctx: Ctx, id: string, a: StellarAction) {
  * the amount open. The webhook's `memo` is the request's own memo: payments from Klyro wallets are
  * Soroban transactions, which carry no on-chain memo.
  */
-export async function markPaid(ctx: Ctx, n: StellarDeployment, id: string, payer: string, hash: string, transfer: string | null = null, klyroFee: string | null = null) {
+/** What Klyro did with a payment made to it (a cash-out, bridge or new account), for the success screen. */
+export interface PaidOutcome {
+  kind: 'cashout' | 'bridge' | 'activation'
+  status: string
+  ok: boolean
+  error: string | null
+}
+
+export async function markPaid(ctx: Ctx, n: StellarDeployment, id: string, payer: string, hash: string, transfer: string | null = null, klyroFee: string | null = null): Promise<PaidOutcome | null> {
+  let outcome: PaidOutcome | null = null
   // `transfer`: what reached `to`; `klyroFee`: Klyro's fee sent alongside it (null: none, the developer balance pays).
   const paidTotal = transfer ? fromUnits(toUnits(transfer) + (klyroFee ? toUnits(klyroFee) : 0n)) : null
   const { rows } = await ctx.db.query(`update payment_requests set status = 'paid', paid_tx = $2, paid_by = $3, paid_at = now(), paid_amount = coalesce($4, amount), klyro_fee = $5 where id = $1 returning *`, [id, hash, payer, paidTotal, klyroFee])
@@ -153,11 +162,14 @@ export async function markPaid(ctx: Ctx, n: StellarDeployment, id: string, payer
   await event(ctx, { address: baseAccount(p.to_address), kind: 'request', title: `Payment request paid: ${paid ?? ''} ${p.asset}`.replace('  ', ' '), detail: { requestId: id, from: payer }, txHash: hash })
   // A cash-out or bridge paid to Klyro: send the amount on now (or pay the user back).
   const co = await fundCashout(ctx, id, payer)
+  if (co) outcome = { kind: 'cashout', status: co.order.status, ok: co.status === 'deposited', error: co.status === 'deposited' ? null : (co.order.error ?? null) }
   if (co) await event(ctx, { address: payer, kind: 'cashout', title: co.status === 'deposited' ? `Cash-out started: ₦${co.order.amount_ngn} to ${co.order.bank_name} ••${co.order.account_last4}` : 'Cash-out could not start; refunded', detail: { orderId: co.order.id }, txHash: co.order.deposit_tx, status: co.status === 'deposited' ? 'confirmed' : 'failed' })
   const br = await fundBridge(ctx, id, payer)
+  if (br) outcome = { kind: 'bridge', status: br.order.status, ok: br.status === 'deposited', error: br.status === 'deposited' ? null : (br.order.error ?? null) }
   if (br) await event(ctx, { address: payer, kind: 'bridge', title: br.status === 'deposited' ? `Bridge started: ${br.order.amount_in} ${br.order.asset}` : 'Bridge could not start; refunded', detail: { orderId: br.order.id, recipient: br.order.recipient }, txHash: br.order.deposit_tx, status: br.status === 'deposited' ? 'confirmed' : 'failed' })
   // XLM to an account that did not exist: create it with that XLM now, or pay it back.
   const act = await fundActivation(ctx, id, payer)
+  if (act) outcome = { kind: 'activation', status: act.order.status, ok: act.status === 'created', error: act.status === 'created' ? null : (act.order.error ?? null) }
   if (act)
     await event(ctx, {
       address: payer,
@@ -187,6 +199,7 @@ export async function markPaid(ctx: Ctx, n: StellarDeployment, id: string, payer
       detail: bill,
       status: bill.status === 'delivered' ? 'confirmed' : bill.status === 'processing' ? 'pending' : 'failed',
     })
+  return outcome
 }
 
 export { keyB64 }

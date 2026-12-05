@@ -178,6 +178,8 @@ export interface Sent {
   ledger: number
   feeStroops: string
   explorer: string
+  /** A payment to Klyro for a cash-out, bridge or new account: whether Klyro could carry it out. */
+  outcome?: { kind: 'cashout' | 'bridge' | 'activation'; status: string; ok: boolean; error: string | null } | null
 }
 export interface TimelineItem {
   id: string

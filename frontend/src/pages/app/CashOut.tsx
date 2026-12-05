@@ -124,7 +124,8 @@ export function CashOutFlow({ embedded }: { embedded?: { usdc?: string; appId?: 
       const q = got.q
       if (!sent || !q) return
       const started = await cashout.deposit(address, q.order.id, sent.hash)
-      toast.success('Cash-out started', `${naira(q.order.amountNgn)} to ${q.order.bank.name}`)
+      if (started.order.status === 'refunded' || started.order.status === 'failed') toast.error('Cash-out did not start', started.order.error ?? 'Nothing was paid to the bank.')
+      else toast.success('Cash-out started', `${naira(q.order.amountNgn)} to ${q.order.bank.name}`)
       if (embedded) return embedded.onStarted(started.order)
       setAmount('')
       reload()
