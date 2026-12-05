@@ -19,6 +19,7 @@ import { stellarNet, tokens } from './net'
 import { enqueueWebhook } from './webhooks'
 import { event } from './events'
 import { LIVE } from './usernames'
+import { webhookRequest } from '../connect/amounts'
 
 export const PAYOUT_HOURS = 24
 
@@ -36,6 +37,7 @@ export async function findKlyroWallet(ctx: Ctx, network: string, who: string): P
 export function publicPayout(o: Record<string, any>) {
   return {
     id: o.id as string,
+    requestId: (o.request_id as string | null) ?? null,
     to: o.to_address as string,
     username: (o.username as string | null) ?? null,
     asset: o.asset as string,
@@ -86,8 +88,9 @@ export async function fundKlyroPayout(ctx: Ctx, kp: Keypair, o: Record<string, a
     const sent = await paymasterTransfer(from, tokens(n)[o.asset as 'XLM' | 'USDC'].contract, o.to_address, need)
     const up = await ctx.db.query(`update klyro_payouts set status = 'delivered', delivered_tx = $2, updated_at = now() where id = $1 returning *`, [o.id, sent.hash])
     const app = (await ctx.db.query('select name from dev_apps where id = $1', [o.app_id])).rows[0]?.name ?? 'An app'
-    await event(ctx, { address: o.to_address, kind: 'deposit', title: `Received ${o.amount} ${o.asset} from ${app}`, detail: { from: app, payout: o.id, depositTx: txHash, feeMode: 'deposit' }, txHash: sent.hash })
+    await event(ctx, { address: o.to_address, kind: 'deposit', title: o.request_id ? `Refund of ${o.amount} ${o.asset} from ${app}` : `Received ${o.amount} ${o.asset} from ${app}`, detail: { from: app, payout: o.id, requestId: o.request_id ?? null, depositTx: txHash, feeMode: 'deposit' }, txHash: sent.hash })
     await notify(ctx, up.rows[0]).catch(() => {})
+    if (o.request_id) await refunded(ctx, o).catch((e: Error) => ctx.log.error({ payout: o.id, err: e.message }, 'recording a refund failed'))
     const extra = got - need
     const extraTx = extra > 0n ? await back(extra).catch((e: Error) => (ctx.log.error({ payout: o.id, err: e.message }, 'returning a payout overpayment failed'), null)) : null
     return { forwarded: true, tx: sent.hash, note: extra > 0n ? `overpaid ${fromUnits(extra)}; ${extraTx ? 'sent back' : 'could not send back'}` : null }
@@ -97,6 +100,18 @@ export async function fundKlyroPayout(ctx: Ctx, kp: Keypair, o: Record<string, a
     await notify(ctx, up.rows[0]).catch(() => {})
     throw e
   }
+}
+
+/** A refund reached the payer: add it to the request, mark the request refunded once it's all back, and tell the app. */
+async function refunded(ctx: Ctx, o: Record<string, any>) {
+  const { rows } = await ctx.db.query(
+    `update payment_requests set refunded_amount = (refunded_amount::numeric + $2::numeric)::text,
+       status = case when refunded_amount::numeric + $2::numeric >= coalesce(paid_amount, amount)::numeric then 'refunded' else status end
+     where id = $1 returning *`,
+    [o.request_id, o.amount],
+  )
+  const p = rows[0]
+  if (p?.webhook_url) await enqueueWebhook(ctx, p.webhook_url, p.webhook_secret, 'payment.refunded', { ...webhookRequest(p, o.network), refund: publicPayout(o) })
 }
 
 /** Payouts nothing arrived for (worker). A deposit that comes later is sent back. */

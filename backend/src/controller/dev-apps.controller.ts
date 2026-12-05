@@ -32,6 +32,20 @@ export class DevAppsController {
     return this.svc.postAccountsByAddressAppsByIdRotate(id, wallet)
   }
 
+  @Post('accounts/:address/apps/:id/read-key')
+  @HttpCode(200)
+  @UseGuards(StellarAuthGuard)
+  postAccountsByAddressAppsByIdReadKey(@Param('id') id: string, @StellarAddress() wallet: string) {
+    return this.svc.postAccountsByAddressAppsByIdReadKey(id, wallet)
+  }
+
+  @Delete('accounts/:address/apps/:id/read-key')
+  @HttpCode(200)
+  @UseGuards(StellarAuthGuard)
+  deleteAccountsByAddressAppsByIdReadKey(@Param('id') id: string, @StellarAddress() wallet: string) {
+    return this.svc.deleteAccountsByAddressAppsByIdReadKey(id, wallet)
+  }
+
   @Get('accounts/:address/apps/:id/webhook-secret')
   @UseGuards(StellarAuthGuard)
   getAccountsByAddressAppsByIdWebhookSecret(@Param('id') id: string, @StellarAddress() wallet: string) {

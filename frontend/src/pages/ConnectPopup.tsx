@@ -215,7 +215,7 @@ export default function ConnectPopup() {
           </div>
         ) : cashing && address && req.action === 'cashout' ? (
           <div className="space-y-4">
-            <CashOutFlow embedded={{ usdc: req.asset === 'XLM' ? undefined : req.amount, onStarted: (o) => reply({ status: o.status, orderId: o.id }) }} />
+            <CashOutFlow embedded={{ usdc: req.asset === 'XLM' ? undefined : req.amount, appId: app.id, onStarted: (o) => reply({ status: o.status, orderId: o.id }) }} />
             <Button variant="quiet" className="w-full" onClick={() => reply(undefined, { message: 'The user declined.', code: 'declined' })}>
               Cancel
             </Button>

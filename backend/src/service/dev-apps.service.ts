@@ -76,6 +76,22 @@ export class DevAppsService {
     return { apiKey: key }
   }
 
+  /** A new read-only API key (GET calls only), replacing any earlier one. Shown once. */
+  async postAccountsByAddressAppsByIdReadKey(id: string, wallet: string) {
+    const ctx = this.ctx
+    const a = await helpers(ctx).own(id, wallet)
+    const key = `klyro_${ctx.cfg.STELLAR_NETWORK === 'mainnet' ? 'live' : 'test'}_ro_${randomToken(24)}`
+    await ctx.db.query('update dev_apps set read_key_hash = $2, read_key_prefix = $3 where id = $1', [a.id, hashKey(key), key.slice(0, 17)])
+    return { apiKey: key }
+  }
+
+  async deleteAccountsByAddressAppsByIdReadKey(id: string, wallet: string) {
+    const ctx = this.ctx
+    const a = await helpers(ctx).own(id, wallet)
+    await ctx.db.query('update dev_apps set read_key_hash = null, read_key_prefix = null where id = $1', [a.id])
+    return { ok: true }
+  }
+
   /** The webhook secret, for the owner: Klyro keeps it to sign webhooks, so it can be shown again. */
   async getAccountsByAddressAppsByIdWebhookSecret(id: string, wallet: string) {
     const ctx = this.ctx

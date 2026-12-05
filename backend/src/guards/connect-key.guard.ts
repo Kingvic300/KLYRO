@@ -16,8 +16,11 @@ export class ConnectKeyGuard implements CanActivate {
     const req = h.switchToHttp().getRequest<Request>()
     const k = req.get('x-klyro-key') ?? ''
     if (!/^klyro_(test|live)_[A-Za-z0-9_-]{20,}$/.test(k)) throw unauthorized('Send your API key in the x-klyro-key header.')
-    const { rows } = await ctx.db.query('select id, owner, webhook_url, webhook_secret from dev_apps where key_hash = $1 and revoked_at is null', [hashKey(k)])
+    // The app's full key, or its read-only key (lookups and status reads: GET only).
+    const kh = hashKey(k)
+    const { rows } = await ctx.db.query(`select id, owner, webhook_url, webhook_secret, case when key_hash = $1 then 'full' else 'read' end as scope from dev_apps where (key_hash = $1 or read_key_hash = $1) and revoked_at is null`, [kh])
     if (!rows[0]) throw unauthorized('Unknown or revoked API key.')
+    if (rows[0].scope === 'read' && req.method !== 'GET') throw new ApiError(403, 'read_only_key', 'This is a read-only API key. Use the app\'s full key to create or change anything.')
     await rateLimit(ctx.redis, `ck:${rows[0].id}`, 600, 60)
     // Past the free calls, each call needs prepaid balance.
     if ((await monthCalls(ctx, rows[0].id)) >= PRICING.freeCallsPerMonth && (await devBalance(ctx, rows[0].owner)) < USD_PER_CALL)

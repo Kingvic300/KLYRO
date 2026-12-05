@@ -28,6 +28,7 @@ const status = async (id: string) => (await db.query('select * from klyro_payout
 beforeAll(async () => {
   await migrate(db)
   await db.query('delete from klyro_payouts where app_id = $1', [APP])
+  await db.query('delete from payment_requests where app_id = $1', [APP])
   await db.query('delete from stellar_usernames where address = $1', [W])
   await db.query('delete from stellar_accounts where address = $1', [W])
   await db.query(`insert into dev_apps (id, owner, name, origins, key_hash, key_prefix, webhook_secret) values ($1, 'GOWNER', 'Stake', '{}', $2, 'klyro_test_x', 'whsec_x') on conflict (id) do nothing`, [APP, 'h' + Math.random()])
@@ -37,6 +38,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await db.query('delete from stellar_events where address = $1', [W])
   await db.query('delete from klyro_payouts where app_id = $1', [APP])
+  await db.query('delete from payment_requests where app_id = $1', [APP])
   await db.query('delete from stellar_usernames where address = $1', [W])
   await db.query('delete from stellar_accounts where address = $1', [W])
   await db.query('delete from dev_apps where id = $1', [APP])
@@ -76,5 +78,17 @@ describe('paying a Klyro user', () => {
     sent.length = 0
     expect((await fundKlyroPayout(ctx, kp, late, { asset: 'USDC', amount: '5', from: 'GTREASURY' }, 'dep_late')).forwarded).toBe(false)
     expect(sent).toEqual([{ to: 'GTREASURY', amount: 50_000_000n }])
+  })
+
+  it('a delivered refund adds up on its request, which is refunded once it is all back', async () => {
+    await db.query(`insert into payment_requests (id, network, to_address, asset, amount, status, paid_tx, paid_by, paid_amount, app_id) values ('rq_kpo', 'testnet', 'GSHOP', 'USDC', '10', 'paid', 'ptx', $1, '10', $2)`, [W, APP])
+    const refund = async (id: string, amount: string) =>
+      (await db.query(`insert into klyro_payouts (id, app_id, network, to_address, asset, amount, idempotency_key, request_id, expires_at) values ($1,$2,'testnet',$3,'USDC',$4,$1,'rq_kpo', now() + interval '1 hour') returning *`, [id, APP, W, amount])).rows[0]
+    sent.length = 0
+    await fundKlyroPayout(ctx, kp, await refund('rfd_1', '4'), { asset: 'USDC', amount: '4', from: 'GSHOP' }, 'd_r1')
+    expect(sent).toEqual([{ to: W, amount: 40_000_000n }])
+    expect((await db.query(`select status, refunded_amount from payment_requests where id = 'rq_kpo'`)).rows[0]).toEqual({ status: 'paid', refunded_amount: '4' })
+    await fundKlyroPayout(ctx, kp, await refund('rfd_2', '6'), { asset: 'USDC', amount: '6', from: 'GSHOP' }, 'd_r2')
+    expect((await db.query(`select status, refunded_amount from payment_requests where id = 'rq_kpo'`)).rows[0]).toEqual({ status: 'refunded', refunded_amount: '10' })
   })
 })

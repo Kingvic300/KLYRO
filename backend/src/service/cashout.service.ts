@@ -52,7 +52,9 @@ export class CashoutService {
     const address = wallet
     const n = on()
     await rateLimit(ctx.redis, `cashout:q:${address}`, 10, 3600)
-    const i = body(z.object({ ...bankFields, amountNgn: z.number().min(100).max(ctx.cfg.LINQ_MAX_NGN) }))
+    // viaApp: opened from that app's cashOut() popup; the app then gets cashout.<status> webhooks.
+    const i = body(z.object({ ...bankFields, amountNgn: z.number().min(100).max(ctx.cfg.LINQ_MAX_NGN), viaApp: z.string().regex(/^app_[\w-]{1,40}$/).optional() }))
+    const viaApp = i.viaApp ? ((await ctx.db.query('select id from dev_apps where id = $1 and revoked_at is null', [i.viaApp])).rows[0]?.id ?? null) : null
     // Priced only: Linq hears of it once the user has paid (fundCashout).
     const opened = await quotePayout(ctx, { bankCode: i.bankCode, accountNumber: i.accountNumber, amountNgn: i.amountNgn, owner: address })
     const usdc = opened.amount_usdc as string
@@ -61,7 +63,7 @@ export class CashoutService {
     // The user pays Klyro the amount and the fee, tied to this order; Klyro then funds Linq.
     const requestId = randomToken(9)
     await ctx.db.query(`insert into payment_requests (id, network, to_address, asset, amount, memo, expires_at) values ($1,$2,$3,'USDC',$4,$5,$6)`, [requestId, n.name, n.paymaster.publicKey(), total, `Klyro cash-out ${opened.id}`, opened.deadline ?? new Date(Date.now() + 30 * 60_000)])
-    const row = (await ctx.db.query(`update cashout_orders set fee_usdc = $2, request_id = $3 where id = $1 returning *`, [opened.id, fee, requestId])).rows[0]
+    const row = (await ctx.db.query(`update cashout_orders set fee_usdc = $2, request_id = $3, via_app_id = $4 where id = $1 returning *`, [opened.id, fee, requestId, viaApp])).rows[0]
     return { order: publicOrder(row), klyroFee: fee ? { asset: 'USDC', amount: fee, bps: ctx.cfg.STELLAR_CASHOUT_FEE_BPS } : null, requestId, action: { type: 'transfer', asset: 'USDC', to: n.paymaster.publicKey(), amount: total } }
   }
 

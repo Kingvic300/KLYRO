@@ -56,7 +56,7 @@ export function DevApps() {
             />
           )}
           {apps.map((a) => (
-            <AppCard key={a.id} app={a} address={address} onChange={list.reload} onKey={(key) => setSecret({ title: `New key for ${a.name}`, key })} />
+            <AppCard key={a.id} app={a} address={address} onChange={list.reload} onKey={(key, kind) => setSecret({ title: kind === 'read' ? `Read-only key for ${a.name}` : `New key for ${a.name}`, key })} />
           ))}
         </>
       )}
@@ -155,7 +155,7 @@ function NewApp({ first, address, onCancel, onCreated }: { first: boolean; addre
   )
 }
 
-function AppCard({ app, address, onChange, onKey }: { app: DevApp; address: string; onChange: () => void; onKey: (key: string) => void }) {
+function AppCard({ app, address, onChange, onKey }: { app: DevApp; address: string; onChange: () => void; onKey: (key: string, kind?: 'read') => void }) {
   const [orig, setOrig] = useState(app.origins.join(', '))
   const [hook, setHook] = useState(app.webhookUrl ?? '')
   // Empty means the default: this developer's own Klyro wallet.
@@ -179,6 +179,31 @@ function AppCard({ app, address, onChange, onKey }: { app: DevApp; address: stri
           <Field label="Allowed origins" value={orig} onChange={(e) => setOrig(e.target.value)} />
           <Field label="Webhook URL" value={hook} onChange={(e) => setHook(e.target.value)} />
           <WebhookSecret app={app} address={address} />
+          <div className="space-y-1.5">
+            <p className="micro">Read-only key</p>
+            <div className="flex items-center gap-2 rounded-xl border border-line px-3 py-2">
+              <span className="flex-1 font-mono text-xs text-dim">{app.readKeyPrefix ? `${app.readKeyPrefix}…` : 'None yet'}</span>
+              <button
+                type="button"
+                onClick={() =>
+                  (!app.readKeyPrefix || confirm(`Replace ${app.name}'s read-only key? The current one stops working at once.`)) &&
+                  devApps.readKey(address, app.id).then(
+                    (r) => (onKey(r.apiKey, 'read'), onChange()),
+                    (e: Error) => toast.error('No key made', e.message),
+                  )
+                }
+                className="inline-flex items-center gap-1 text-xs text-dim hover:text-fg"
+              >
+                <RefreshCw className="size-3.5" /> {app.readKeyPrefix ? 'Replace' : 'Create'}
+              </button>
+              {app.readKeyPrefix && (
+                <button type="button" onClick={() => confirm('Remove the read-only key? It stops working at once.') && devApps.removeReadKey(address, app.id).then(onChange, (e: Error) => toast.error('Not removed', e.message))} className="inline-flex items-center gap-1 text-xs text-dim hover:text-fg">
+                  <Trash2 className="size-3.5" /> Remove
+                </button>
+              )}
+            </div>
+            <p className="text-xs text-faint">GET calls only: lookups and status reads. Safe for a service that should never create requests or payouts.</p>
+          </div>
           <label className="block">
             <span className="micro mb-1.5 block">Klyro's 0.5% on payments</span>
             <select

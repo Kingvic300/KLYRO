@@ -323,6 +323,60 @@ export class ConnectService {
     return (res.status(rows[0] ? 201 : 200), { payout: publicPayout(row), deposit: payoutDeposit(kp, row), replayed: !rows[0] })
   }
 
+  /**
+   * Refunds a paid request to whoever paid it: a Klyro payout to the payer's wallet, funded by the app
+   * like any payout. Up to what was paid, in parts if wanted. Klyro's fee isn't returned.
+   */
+  async postPaymentRequestsRefunds(id: string, devApp: DevApp, body: Reader, res: Response) {
+    const ctx = this.ctx
+    const n = stellarNet(ctx)
+    const { depositAccount } = await import('./stellar/deposits')
+    const kp = depositAccount(ctx)
+    if (!n || !kp) throw unavailable('Refunds are not set up on this deployment yet.', 'payouts_unavailable')
+    const i = body(z.object({ amount: amountField.optional(), idempotencyKey: z.string().trim().min(8).max(100), metadata: z.record(z.string(), z.unknown()).optional() }))
+    const { payoutDeposit, publicPayout, PAYOUT_HOURS } = await import('./stellar/klyro-payouts')
+    const prior = (await ctx.db.query('select * from klyro_payouts where app_id = $1 and idempotency_key = $2', [devApp.id, i.idempotencyKey])).rows[0]
+    if (prior) {
+      if (prior.request_id !== id) throw bad('That idempotencyKey was used for something else.', 'idempotency_conflict')
+      return { refund: publicPayout(prior), deposit: payoutDeposit(kp, prior), replayed: true }
+    }
+    const p = (await ctx.db.query('select * from payment_requests where id = $1 and app_id = $2', [id, devApp.id])).rows[0]
+    if (!p) throw notFound('No such payment request for this app.')
+    if (!p.paid_tx || !p.paid_by || !['paid', 'refunded'].includes(p.status)) throw bad('Only a paid request can be refunded.', 'not_paid')
+    // What's left to refund: paid, less refunds delivered or still waiting for their deposit.
+    const open = (await ctx.db.query(`select coalesce(sum(amount::numeric), 0)::text as s from klyro_payouts where request_id = $1 and status in ('awaiting_deposit', 'delivering', 'delivered')`, [id])).rows[0].s as string
+    const left = toUnits(p.paid_amount ?? p.amount) - toUnits(open)
+    const amount = i.amount ?? (left > 0n ? fromUnits(left) : '0')
+    if (toUnits(amount) <= 0n || toUnits(amount) > left) throw bad(`At most ${fromUnits(left > 0n ? left : 0n)} ${p.asset} can still be refunded on this request.`, 'refund_too_large')
+    if (i.metadata && JSON.stringify(i.metadata).length > 2000) throw bad('metadata is limited to 2,000 characters.')
+    const { rows } = await ctx.db.query(
+      `insert into klyro_payouts (id, app_id, network, to_address, asset, amount, idempotency_key, metadata, request_id, expires_at)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9, now() + make_interval(hours => $10)) returning *`,
+      [`rfd_${randomToken(9)}`, devApp.id, n.name, p.paid_by, p.asset, amount, i.idempotencyKey, i.metadata === undefined ? null : JSON.stringify(i.metadata), id, PAYOUT_HOURS],
+    )
+    await meter(ctx, devApp.id, 'refund')
+    res.status(201)
+    return { refund: publicPayout(rows[0]), deposit: payoutDeposit(kp, rows[0]), replayed: false }
+  }
+
+  async getPaymentRequestsRefunds(id: string, devApp: DevApp) {
+    const ctx = this.ctx
+    const { publicPayout } = await import('./stellar/klyro-payouts')
+    const { rows } = await ctx.db.query('select * from klyro_payouts where request_id = $1 and app_id = $2 order by created_at', [id, devApp.id])
+    await meter(ctx, devApp.id, 'read')
+    return { items: rows.map(publicPayout) }
+  }
+
+  /** A user's cash-out this app opened with cashOut(): its status, without the bank account's name or number. */
+  async getCashoutsById(id: string, devApp: DevApp) {
+    const ctx = this.ctx
+    const { viaAppCashout } = await import('./stellar/cashout')
+    const o = (await ctx.db.query('select * from cashout_orders where id = $1 and via_app_id = $2', [id, devApp.id])).rows[0]
+    if (!o) throw notFound('No cash-out opened by this app with that id.')
+    await meter(ctx, devApp.id, 'read')
+    return { cashout: viaAppCashout(o) }
+  }
+
   async getKlyroPayoutsById(id: string, devApp: DevApp) {
     const ctx = this.ctx
     const { publicPayout, payoutDeposit } = await import('./stellar/klyro-payouts')

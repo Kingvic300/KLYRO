@@ -133,7 +133,26 @@ export async function refresh(ctx: Ctx, o: Record<string, any>): Promise<Record<
   const before = o.status
   const after = await advance(ctx, o)
   if (after.app_id && after.status !== before) await notifyApp(ctx, after).catch((e) => ctx.log.warn({ order: after.id, err: (e as Error).message }, 'app webhook enqueue failed'))
+  if (after.status !== before) await notifyVia(ctx, after)
   return after
+}
+
+/** A user's cash-out opened from an app's cashOut(), as that app may see it: no account name or number. */
+export function viaAppCashout(o: Record<string, any>) {
+  return { id: o.id as string, status: o.status as Status, amountNgn: o.amount_ngn, amountUsdc: o.amount_usdc, bank: { name: o.bank_name, accountLast4: o.account_last4 }, paidNgn: o.paid_ngn ?? null, refunded: !!o.refund_tx, error: o.error ?? null, createdAt: o.created_at, updatedAt: o.updated_at }
+}
+
+/** Tells the app that opened this user's cash-out (cashOut()) about its new status: cashout.<status>. */
+export async function notifyVia(ctx: Ctx, o: Record<string, any>) {
+  if (!o?.via_app_id) return
+  try {
+    const { rows } = await ctx.db.query('select webhook_url, webhook_secret from dev_apps where id = $1 and revoked_at is null', [o.via_app_id])
+    if (!rows[0]?.webhook_url) return
+    const { enqueueWebhook } = await import('./webhooks')
+    await enqueueWebhook(ctx, rows[0].webhook_url, rows[0].webhook_secret, `cashout.${o.status}`, viaAppCashout(o))
+  } catch (e) {
+    ctx.log.warn({ order: o.id, err: (e as Error).message }, 'cashout webhook enqueue failed')
+  }
 }
 
 /** Tells a Connect app its payout changed (signed webhook, retried by the webhook worker). */
@@ -254,6 +273,7 @@ export async function fundCashout(ctx: Ctx, requestId: string, payer: string) {
     const sent = await paymasterTransfer(n, tokens(n).USDC.contract, order.pay_to, toUnits(order.amount_usdc))
     sentHash = sent.hash
     const up = await ctx.db.query(`update cashout_orders set status = 'deposited', deposit_tx = $2, updated_at = now() where id = $1 returning *`, [o.id, sent.hash])
+    await notifyVia(ctx, up.rows[0])
     // Linq asked for less than the quote (the rate moved in the user's favour): the rest goes back.
     const extra = toUnits(o.amount_usdc) - toUnits(order.amount_usdc)
     if (extra > 0n) await paymasterTransfer(n, tokens(n).USDC.contract, payer, extra).catch((e) => ctx.log.error({ order: o.id, err: (e as Error).message }, 'returning the cash-out difference failed'))
@@ -271,6 +291,7 @@ export async function fundCashout(ctx: Ctx, requestId: string, payer: string) {
       `update cashout_orders set status = $2, deposit_tx = null, refund_amount = $3, refund_tx = $4, error = $5, updated_at = now() where id = $1 returning *`,
       [o.id, back ? 'refunded' : 'failed', fromUnits(total), back?.hash ?? null, back ? `${why} Refunded.` : `funding failed and the refund failed too: ${(e as Error).message.slice(0, 150)}`],
     )
+    await notifyVia(ctx, up.rows[0])
     return { status: 'failed' as const, order: up.rows[0] }
   }
 }
@@ -363,6 +384,7 @@ export async function cashoutTick(ctx: Ctx) {
   // No refund a day after a failure: nothing was deposited (or a person must look). Stop watching.
   const stale = await ctx.db.query(`update cashout_orders set status = 'failed', error = coalesce(error, 'no refund arrived within a day'), updated_at = now() where status = 'refund_due' and updated_at < now() - interval '1 day' returning *`)
   for (const o of stale.rows) if (o.app_id) await notifyApp(ctx, o).catch(() => {})
+  for (const o of stale.rows) await notifyVia(ctx, o)
 }
 
 /**

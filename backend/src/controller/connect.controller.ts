@@ -32,6 +32,19 @@ export class ConnectController {
     return this.svc.getPaymentRequests(devApp, query)
   }
 
+  @Post('payment-requests/:id/refunds')
+  @HttpCode(200)
+  @UseGuards(ConnectKeyGuard)
+  postPaymentRequestsRefunds(@Param('id') id: string, @Var('devApp') devApp: DevApp, @BodyReader() body: Reader, @Res({ passthrough: true }) res: Response) {
+    return this.svc.postPaymentRequestsRefunds(id, devApp, body, res)
+  }
+
+  @Get('payment-requests/:id/refunds')
+  @UseGuards(ConnectKeyGuard)
+  getPaymentRequestsRefunds(@Param('id') id: string, @Var('devApp') devApp: DevApp) {
+    return this.svc.getPaymentRequestsRefunds(id, devApp)
+  }
+
   @Get('payment-requests/:id')
   @UseGuards(ConnectKeyGuard)
   getPaymentRequestsById(@Param('id') id: string, @Var('devApp') devApp: DevApp) {
@@ -113,6 +126,12 @@ export class ConnectController {
   @UseGuards(ConnectKeyGuard)
   getKlyroPayoutsById(@Param('id') id: string, @Var('devApp') devApp: DevApp) {
     return this.svc.getKlyroPayoutsById(id, devApp)
+  }
+
+  @Get('cashouts/:id')
+  @UseGuards(ConnectKeyGuard)
+  getCashoutsById(@Param('id') id: string, @Var('devApp') devApp: DevApp) {
+    return this.svc.getCashoutsById(id, devApp)
   }
 
   @Get('accounts/:address')

@@ -59,7 +59,7 @@ export async function meter(ctx: Ctx, appId: string, metric: string, amount = 0,
 }
 
 /** The app an API key belongs to (set by ConnectKeyGuard). */
-export type DevApp = { id: string; owner: string; webhook_url: string | null; webhook_secret: string }
+export type DevApp = { id: string; owner: string; webhook_url: string | null; webhook_secret: string; scope?: 'full' | 'read' }
 
 /** The message a Klyro account signs for an app: bound to the app, so it can't be replayed elsewhere. */
 export const messageChallenge = (appId: string, message: string) => sha256(`KLYRO_MESSAGE_V1\napp:${appId}\n${message}`)

@@ -448,6 +448,8 @@ export const devApps = {
   update: (address: string, id: string, body: { name?: string; origins?: string[]; webhookUrl?: string | null; settlementAddress?: string | null; feePaidBy?: 'merchant' | 'payer' }) => call<{ ok: true }>('PUT', `/v1/stellar/accounts/${address}/apps/${id}`, body, true),
   rotate: (address: string, id: string) => call<{ apiKey: string }>('POST', `/v1/stellar/accounts/${address}/apps/${id}/rotate`, undefined, true),
   remove: (address: string, id: string) => call<{ ok: true }>('DELETE', `/v1/stellar/accounts/${address}/apps/${id}`, undefined, true),
+  readKey: (address: string, id: string) => call<{ apiKey: string }>('POST', `/v1/stellar/accounts/${address}/apps/${id}/read-key`, undefined, true),
+  removeReadKey: (address: string, id: string) => call<{ ok: true }>('DELETE', `/v1/stellar/accounts/${address}/apps/${id}/read-key`, undefined, true),
   webhookSecret: (address: string, id: string) => call<{ webhookSecret: string }>('GET', `/v1/stellar/accounts/${address}/apps/${id}/webhook-secret`, undefined, true),
   rotateWebhookSecret: (address: string, id: string) => call<{ webhookSecret: string }>('POST', `/v1/stellar/accounts/${address}/apps/${id}/webhook-secret/rotate`, undefined, true),
   usage: (address: string, id: string) =>
@@ -523,7 +525,7 @@ export interface CashoutOrder {
 export const cashout = {
   options: () => call<{ enabled: boolean; reason?: string; banks: { name: string; code: string }[]; rate: number | null; feeBps: number }>('GET', '/v1/stellar/cashout/options'),
   verifyBank: (address: string, body: { bankCode: string; accountNumber: string }) => call<{ accountName: string; bankName: string | null }>('POST', `/v1/stellar/accounts/${address}/cashout/verify-bank`, body, true),
-  create: (address: string, body: { bankCode: string; accountNumber: string; amountNgn: number }) =>
+  create: (address: string, body: { bankCode: string; accountNumber: string; amountNgn: number; viaApp?: string }) =>
     call<{ order: CashoutOrder; klyroFee: { asset: 'USDC'; amount: string; bps: number } | null; requestId: string; action: StellarAction }>('POST', `/v1/stellar/accounts/${address}/cashout`, body, true),
   deposit: (address: string, id: string, txHash: string) => call<{ order: CashoutOrder }>('POST', `/v1/stellar/accounts/${address}/cashout/${id}/deposit`, { txHash }, true),
   list: (address: string) => call<{ items: CashoutOrder[] }>('GET', `/v1/stellar/accounts/${address}/cashout`, undefined, true),

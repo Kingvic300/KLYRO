@@ -36,7 +36,7 @@ export default function CashOut() {
  * `embedded`: inside the Klyro Connect popup, opened by an app's cashOut(). `usdc` pre-fills the
  * naira for about that much USDC (Klyro's fee included); `onStarted` hands the order back to the app.
  */
-export function CashOutFlow({ embedded }: { embedded?: { usdc?: string; onStarted: (o: CashoutOrder) => void } } = {}) {
+export function CashOutFlow({ embedded }: { embedded?: { usdc?: string; appId?: string; onStarted: (o: CashoutOrder) => void } } = {}) {
   const { address, state, reload } = useStellarState()
   const [opts, setOpts] = useState<Awaited<ReturnType<typeof cashout.options>> | null>(null)
   // Pay hands over a bank account number (and a naira amount) typed there.
@@ -112,7 +112,7 @@ export function CashOutFlow({ embedded }: { embedded?: { usdc?: string; onStarte
       // cash-out only after the passkey payment reaches Klyro.
       const got: { q?: Awaited<ReturnType<typeof cashout.create>> } = {}
       const sent = await reviewStellarLater(async () => {
-        const q = (got.q = await cashout.create(address, { bankCode, accountNumber: account, amountNgn: ngn }))
+        const q = (got.q = await cashout.create(address, { bankCode, accountNumber: account, amountNgn: ngn, viaApp: embedded?.appId }))
         return { action: q.action, requestId: q.requestId }
       })
       const q = got.q
