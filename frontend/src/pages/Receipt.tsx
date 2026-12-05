@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
-import { CheckCircle2, ExternalLink, ImageDown, Loader2, MessageCircle, XCircle } from 'lucide-react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { ArrowLeft, CheckCircle2, ExternalLink, ImageDown, Loader2, MessageCircle, XCircle } from 'lucide-react'
 import { Mark } from '../components/Logo'
 import { Button, CopyText, SkeletonPanel } from '../components/ui'
-import { short, stellar } from '../lib/stellar'
+import { myAddress, short, stellar } from '../lib/stellar'
 import { shareReceipt } from '../lib/receiptImage'
 import { toast, ErrorToast } from '../components/Toast'
 import { txTransitionName } from '../lib/viewTransition'
@@ -19,13 +19,21 @@ export default function Receipt() {
   useEffect(() => {
     stellar.receipt(hash).then(setR, (e: Error) => setError(e.message))
   }, [hash])
+  const navigate = useNavigate()
+  // Came from inside Klyro: back to that screen. Opened from a shared link: the wallet, or the home page.
+  const back = () => ((window.history.state?.idx ?? 0) > 0 ? navigate(-1) : navigate(myAddress() ? '/app' : '/'))
   return (
     <main className="grid min-h-dvh place-items-center bg-ink p-6">
       <div className="card w-full max-w-md p-6">
-        <Link to="/" className="mb-6 inline-flex items-center gap-2">
-          <Mark className="size-7" blink={false} />
-          <span className="font-display font-semibold">Klyro receipt</span>
-        </Link>
+        <div className="mb-6 flex items-center justify-between gap-3">
+          <Link to="/" className="inline-flex items-center gap-2">
+            <Mark className="size-7" blink={false} />
+            <span className="font-display font-semibold">Klyro receipt</span>
+          </Link>
+          <button type="button" onClick={back} className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-sm text-dim transition-colors hover:bg-raise hover:text-fg">
+            <ArrowLeft className="size-4" /> Back
+          </button>
+        </div>
         <ErrorToast message={error} title="Receipt" />
         {error && <p className="text-sm text-dim">No receipt to show.</p>}
         {!r && !error && <SkeletonPanel rows={4} />}
