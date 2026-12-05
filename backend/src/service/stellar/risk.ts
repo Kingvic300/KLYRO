@@ -72,8 +72,10 @@ export function assess(i: RiskInput): Risk[] {
     const bal = BigInt(state.balances[tok.symbol] ?? '0')
     const sent = sentByToken[contract] ?? 0n
     if (total > bal) add('block', 'balance', `Not enough ${tok.symbol}`, `The account holds ${fromUnits(bal)} ${tok.symbol}.`)
-    else if (bal > 0n && sent > 0n && sent * 2n >= bal) add('warn', 'large', `This is ${Number((sent * 100n) / bal)}% of your ${tok.symbol}`, 'Large transfers are what attackers aim for. Make sure you meant this amount.')
-    if (!limit && sent > 0n) add('info', 'no_limit', `No ${tok.symbol} limit is set`, 'Set a per-transfer and daily limit in Security so a mistake or a stolen session cannot empty the account.')
+    // A swap keeps the value in this account (it comes back as the other token): the "large" and
+    // "no limit" nudges are about money leaving for someone else. Limits still block it if exceeded.
+    else if (a.type !== 'swap' && bal > 0n && sent > 0n && sent * 2n >= bal) add('warn', 'large', `This is ${Number((sent * 100n) / bal)}% of your ${tok.symbol}`, 'Large transfers are what attackers aim for. Make sure you meant this amount.')
+    if (a.type !== 'swap' && !limit && sent > 0n) add('info', 'no_limit', `No ${tok.symbol} limit is set`, 'Set a per-transfer and daily limit in Security so a mistake or a stolen session cannot empty the account.')
   }
 
   switch (a.type) {

@@ -436,7 +436,7 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     const s = await signAndSend({ type: 'set_allowlist', on: false }, pk, undefined, 'usdc')
     expect(s.status).toBe(200)
     expect(s.preview).toMatchObject({ feePaidBy: 'you', fee: { asset: 'USDC', later: true } })
-    expect(s.preview.risks.map((r: { code: string }) => r.code)).toContain('fee_later')
+    expect(s.preview.risks.map((r: { code: string }) => r.code)).not.toContain('fee_later') // the fee row says "next payment"
     expect(Number(await owed())).toBe(Number(s.preview.fee.amount))
     // The next payment, still inside the free ones, carries the earlier fee and nothing else.
     const before = await balance(n, n.usdcSac, address)

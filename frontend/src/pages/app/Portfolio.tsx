@@ -98,7 +98,7 @@ function Inner() {
   }, [symbols.join(), JSON.stringify(holdings)])
 
   // A new wallet with nothing in it gets one clear next step instead of empty charts.
-  const fresh = !!state && Object.values(holdings).every((v) => !v)
+  const fresh = !!state && Object.values(holdings ?? {}).every((v) => !v)
   if (fresh)
     return (
       <motion.div initial="hidden" animate="show" className="grid gap-5 lg:grid-cols-3">

@@ -228,6 +228,8 @@ function load(): State {
     if (Array.isArray(saved.sessions))
       saved.sessions = saved.sessions.map((x: SessionKey) => (x.revokedAt || x.expiresAt <= Date.now() ? { ...x, secretKey: undefined } : x))
     const merged: State = { ...initial, ...saved }
+    // A saved null (an older version, or a cleared field) must not replace a default: screens read these as objects.
+    for (const k of Object.keys(initial) as (keyof State)[]) if (merged[k] == null && initial[k] != null) (merged as unknown as Record<string, unknown>)[k] = initial[k]
     // A new browser session, or an expired sign-in, always starts locked.
     if (merged.account && (!sessionAlive() || sessionExpired(merged))) merged.locked = true
     return merged

@@ -43,7 +43,7 @@ export function useSetupSteps(): SetupStep[] | null {
       to: '/app/security',
     },
     {
-      done: Object.values(state.balances).some((v) => Number(v) > 0),
+      done: Object.values(state.balances ?? {}).some((v) => Number(v) > 0),
       title: 'Make your first deposit',
       why: 'Add USDC or XLM, or buy with naira, to start paying.',
       to: '/app/receive',

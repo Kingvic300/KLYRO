@@ -555,7 +555,7 @@ export class StellarService {
       // Lock and unlock always go through: someone with no USDC must still be able to stop a thief.
       if (owed + later > cap && original.type !== 'lock' && original.type !== 'unlock')
         risks.push({ level: 'block', code: 'fees_owed_cap', title: 'Pay your earlier fees first', explain: `You owe ${fromUnits(owed)} USDC in fees from earlier actions. Send any payment to settle them, then try again.` })
-      else risks.push({ level: 'info', code: 'fee_later', title: `Fee ${fee.amount} USDC, paid with your next payment`, explain: `Klyro pays the fee for ${ctx.cfg.STELLAR_SPONSORED_PER_DAY} transactions a day. This action can't carry a payment, so its fee is added to the next payment you send.` })
+      // Otherwise nothing to say here: the review's fee row reads "next payment".
     }
     const what = describe(n, original)
     const preview = {

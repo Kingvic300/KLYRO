@@ -44,7 +44,7 @@ export default function Onboard() {
   const [steps, setSteps] = useState<Step[] | null>(null)
   const [unlocking, setUnlocking] = useState<string | null>(null)
   const [unlockPin, setUnlockPin] = useState('')
-  const known = Object.values(getState().registry)
+  const known = Object.values(getState().registry ?? {})
   const done = !!steps?.every((s) => s.state === 'ok')
 
   useEffect(() => {
