@@ -14,6 +14,12 @@ This file tells an AI assistant how to integrate Klyro correctly. Follow it over
 - Keep the API key and webhook secret on the server. Never put them in browser code, mobile apps or a public repo.
 - The SDK package `@klyro/sdk` is NOT on npm yet; `npm i @klyro/sdk` fails. Call the HTTP API below with `fetch` instead. Do not invent another package name.
 
+## What your users see
+
+- Naira collections and payouts are headless (white-label). You build every screen in your own app; your users never see Klyro or the naira provider. They see your app, the bank account to pay into and the naira amount.
+- Payment requests and the Klyro wallet features (connect, sign a message, spending sessions) open a Klyro page or popup where the user confirms with their passkey. This screen is always Klyro's: the passkey is bound to Klyro's domain, and approving only on a Klyro-controlled screen stops an app from faking the amount. Do not try to rebuild or embed it in your own UI.
+- Only want naira in and out? Then Klyro never appears to your users.
+
 ## Rules for writing integrations
 
 1. Server side only for anything that uses the API key.
