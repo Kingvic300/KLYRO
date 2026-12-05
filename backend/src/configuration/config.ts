@@ -133,6 +133,11 @@ const Env = z.object({
   STELLAR_BRIDGE_ENABLED: bool.default(false),
   /** Klyro's fee on a bridge, in basis points of the amount sent (30 = 0.3%). Paid to the paymaster in the same batch as the deposit. */
   STELLAR_BRIDGE_FEE_BPS: int.max(500).default(30),
+  /** Web Push (VAPID) keys: a phone gets a notification when a computer asks it to approve. Unset: no notifications. Make with `npx web-push generate-vapid-keys`. */
+  WEB_PUSH_PUBLIC_KEY: z.string().min(40).optional(),
+  WEB_PUSH_PRIVATE_KEY: z.string().min(20).optional(),
+  /** Contact the push services may use: a mailto: or https: URL. */
+  WEB_PUSH_SUBJECT: z.string().regex(/^(mailto:|https:\/\/)/).optional(),
   /** Where 1Click returns a failed bridge's funds: a G account holding the trustlines (default: the paymaster). Klyro then pays the user back. */
   STELLAR_BRIDGE_REFUND_TO: z.string().regex(/^G[A-Z2-7]{55}$/).optional(),
   /** Soroswap router to swap through (defaults to Soroswap's deployment on the network). */

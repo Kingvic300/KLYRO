@@ -1,4 +1,4 @@
-import { Controller, Delete, Get, Headers, HttpCode, Inject, Param, Post, Res, UseGuards } from '@nestjs/common'
+import { Controller, Delete, Get, Headers, HttpCode, Inject, Param, Post, Put, Res, UseGuards } from '@nestjs/common'
 import type { Response } from 'express'
 import { BodyReader, IpHash, QueryReader, StellarAddress, type Reader } from '../decorators/params.decorator'
 import { RateLimit, StellarAuthGuard } from '../guards/auth.guards'
@@ -106,6 +106,23 @@ export class StellarController {
   @UseGuards(StellarAuthGuard)
   postAccountsByAddressApprovals(@Headers('user-agent') userAgentH: string | undefined, @StellarAddress() wallet: string, @BodyReader() body: Reader) {
     return this.svc.postAccountsByAddressApprovals(userAgentH, wallet, body)
+  }
+
+  @Get('push/key')
+  getPushKey() {
+    return this.svc.getPushKey()
+  }
+
+  @Put('accounts/:address/push')
+  @UseGuards(StellarAuthGuard, RateLimit('st:push', 20, 3600))
+  putAccountsByAddressPush(@Headers('user-agent') userAgentH: string | undefined, @StellarAddress() wallet: string, @BodyReader() body: Reader) {
+    return this.svc.putAccountsByAddressPush(userAgentH, wallet, body)
+  }
+
+  @Delete('accounts/:address/push')
+  @UseGuards(StellarAuthGuard)
+  deleteAccountsByAddressPush(@StellarAddress() wallet: string, @BodyReader() body: Reader) {
+    return this.svc.deleteAccountsByAddressPush(wallet, body)
   }
 
   @Get('accounts/:address/approvals')

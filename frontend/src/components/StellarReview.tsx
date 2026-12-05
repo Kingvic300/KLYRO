@@ -475,7 +475,7 @@ function Sheet({ job: j }: { job: Job }) {
             <div className="flex flex-col items-center gap-4 rounded-2xl bg-raise p-5 text-center">
               <QrCode url={`${location.origin}/app?approve=${approval}`} />
               <p className="font-medium">Approve on your phone</p>
-              <p className="text-sm text-dim">Open Klyro on your phone: the request appears there. Or scan this code. Confirm with Face ID, your fingerprint or your phone's PIN.</p>
+              <p className="text-sm text-dim">Your phone gets a notification if you turned on Approval requests in its Settings. Or open Klyro on your phone, or scan this code. Confirm with Face ID, your fingerprint or your phone's PIN.</p>
               <p className="flex items-center gap-2 text-xs text-dim">
                 <Loader2 className="size-3.5 animate-spin" /> Waiting for your phone…
               </p>

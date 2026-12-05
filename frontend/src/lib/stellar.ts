@@ -880,6 +880,12 @@ export const approvals = {
   get: (address: string, id: string) => call<ApprovalRequest>('GET', `/v1/stellar/accounts/${address}/approvals/${encodeURIComponent(id)}`, undefined, true),
   decline: (address: string, id: string) => call<{ status: string }>('POST', `/v1/stellar/accounts/${address}/approvals/${encodeURIComponent(id)}/decline`, {}, true),
 }
+/** Approval notifications for this browser (Web Push). */
+export const push = {
+  key: () => call<{ key: string | null }>('GET', '/v1/stellar/push/key'),
+  save: (address: string, sub: { endpoint: string; keys: { p256dh: string; auth: string } }) => call<{ ok: true }>('PUT', `/v1/stellar/accounts/${address}/push`, sub, true),
+  remove: (address: string, endpoint: string) => call<{ ok: true }>('DELETE', `/v1/stellar/accounts/${address}/push`, { endpoint }, true),
+}
 /** Whether this tab holds a server sign-in, so background checks never prompt for the passkey. */
 export const signedInHere = () => !!readToken()
 /** A session key's live state on the contract (what a wallet PIN can still spend). */

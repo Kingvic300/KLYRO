@@ -1,4 +1,5 @@
 import { Modal } from '../../components/Modal'
+import { disablePush, enablePush, pushOn, pushSupported } from '../../lib/push'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
@@ -350,6 +351,40 @@ function AlertsRow() {
   )
 }
 
+/** Web Push: approval requests from a computer reach this phone even with Klyro closed. */
+function ApprovalPushRow() {
+  const [on, setOn] = useState(pushOn())
+  const [busy, setBusy] = useState(false)
+  if (!pushSupported()) return null
+  const flip = async () => {
+    setBusy(true)
+    try {
+      if (on) {
+        await disablePush()
+        setOn(false)
+      } else {
+        await enablePush()
+        setOn(true)
+        toast.success('Approval notifications on', 'When your computer asks, this device gets a notification.')
+      }
+    } catch (e) {
+      toast.error('Could not turn on notifications', (e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Row
+      icon={Smartphone}
+      title="Approval requests"
+      sub={on ? 'A notification here when your computer asks you to approve' : 'Get a notification when your computer needs you to approve'}
+      value={busy ? 'Working…' : on ? 'On' : 'Off'}
+      tone={on ? 'ok' : undefined}
+      onClick={busy ? undefined : flip}
+    />
+  )
+}
+
 type Panel = 'signers' | 'email' | 'backup' | 'details' | 'pin' | 'face' | null
 
 export default function Settings() {
@@ -430,6 +465,7 @@ export default function Settings() {
               }
             />
             <AlertsRow />
+            <ApprovalPushRow />
             <Row icon={hidden ? EyeOff : Eye} title="Hide balances" sub="Or use the eye-slash button on Home and Tokens" control={<BalanceEye className="size-10" />} />
             <Row
               icon={Timer}

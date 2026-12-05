@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { refreshPush } from '../lib/push'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { AlertTriangle, Fingerprint, Monitor } from 'lucide-react'
@@ -53,6 +54,20 @@ export function ApprovalInbox() {
       .finally(dropParam)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fromQr, linked])
+  // Notifications: keep this browser's push address current, and open a tapped request here.
+  useEffect(() => {
+    if (!linked) return
+    refreshPush()
+    if (!('serviceWorker' in navigator)) return
+    const onMsg = (e: MessageEvent) => {
+      if (e.data?.type !== 'klyro:open' || typeof e.data.url !== 'string') return
+      const u = new URL(e.data.url, location.origin)
+      if (u.origin === location.origin) nav(u.pathname + u.search)
+    }
+    navigator.serviceWorker.addEventListener('message', onMsg)
+    return () => navigator.serviceWorker.removeEventListener('message', onMsg)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linked])
   // While Klyro is open and signed in here, look for requests every few seconds (never prompts).
   useEffect(() => {
     if (!linked) return

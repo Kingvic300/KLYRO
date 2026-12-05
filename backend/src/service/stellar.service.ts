@@ -34,6 +34,7 @@ import { verifiedMerchants } from './stellar/merchants'
 import { encryptSecret } from './stellar/secrets'
 import { event } from './stellar/events'
 import { safeWebhookUrl } from './stellar/webhooks'
+import { pushEnabled, pushTo, removePushSubscription, savePushSubscription } from './stellar/push'
 import { PREP_TTL, TOKEN_TTL, accountExists, afterSuccess, checkRequest, describeAgent, explainChainError, knownRecipients, markPaid, net, pubKeyField, sponsoredToday, usdcFee, feesOwed, changeFeesOwed } from './stellar/wallet'
 
 /** A computer's payment waiting for the phone's approval. */
@@ -555,7 +556,28 @@ export class StellarService {
     await ctx.redis.set(`st:appr:prep:${i.prepId}`, id, 'EX', ttl)
     await ctx.redis.zadd(`st:appr:list:${address}`, Date.now(), id)
     await ctx.redis.expire(`st:appr:list:${address}`, PREP_TTL)
+    const title = (prep.preview as { title?: string } | undefined)?.title ?? 'A transaction'
+    await pushTo(ctx, address, { title: 'Approve in Klyro', body: `${title}, from ${a.device}. Tap to review.`, url: `/app?approve=${id}`, tag: `approve-${id}`, ttl })
     return { id, expiresIn: ttl }
+  }
+
+  getPushKey() {
+    const ctx = this.ctx
+    return { key: pushEnabled(ctx) ? ctx.cfg.WEB_PUSH_PUBLIC_KEY! : null }
+  }
+
+  async putAccountsByAddressPush(userAgentH: string | undefined, wallet: string, body: Reader) {
+    const ctx = this.ctx
+    if (!pushEnabled(ctx)) throw new ApiError(503, 'push_off', 'Notifications are not set up on this server.')
+    const i = body(z.object({ endpoint: z.string().url().max(1024), keys: z.object({ p256dh: z.string().min(20).max(200), auth: z.string().min(8).max(100) }) }))
+    await savePushSubscription(ctx, wallet, { endpoint: i.endpoint, p256dh: i.keys.p256dh, auth: i.keys.auth, device: describeAgent(userAgentH ?? '') })
+    return { ok: true as const }
+  }
+
+  async deleteAccountsByAddressPush(wallet: string, body: Reader) {
+    const i = body(z.object({ endpoint: z.string().max(1024) }))
+    await removePushSubscription(this.ctx, wallet, i.endpoint)
+    return { ok: true as const }
   }
 
   async getAccountsByAddressApprovals(wallet: string) {
