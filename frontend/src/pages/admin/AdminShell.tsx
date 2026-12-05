@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, NavLink, Outlet } from 'react-router-dom'
-import { AppWindow, Banknote, Fingerprint, Inbox, LayoutDashboard, LogOut, ShieldCheck, Store, UserCheck, Users } from 'lucide-react'
+import { AppWindow, Banknote, Fingerprint, Inbox, LayoutDashboard, LogOut, ShieldCheck, Store, Users } from 'lucide-react'
 import { Logo } from '../../components/Logo'
 import { Button, Field, Panel, ThemeToggle, cx } from '../../components/ui'
 import { toast } from '../../components/Toast'
@@ -12,7 +12,6 @@ const NAV = [
   { to: '/admin', label: 'Overview', icon: LayoutDashboard, end: true },
   { to: '/admin/developers', label: 'Developers', icon: Users },
   { to: '/admin/merchants', label: 'Merchants', icon: Store },
-  { to: '/admin/identity', label: 'Identity', icon: UserCheck },
   { to: '/admin/deposits', label: 'Deposits', icon: Inbox },
   { to: '/admin/naira', label: 'Naira', icon: Banknote },
   { to: '/admin/apps', label: 'Apps', icon: AppWindow },
@@ -124,7 +123,7 @@ function SignIn({ checking, onIn }: { checking: boolean; onIn: (m: Me) => void }
         </div>
         <div>
           <h1 className="font-display text-4xl font-semibold tracking-tight">Klyro Admin</h1>
-          <p className="mt-2 text-dim">For Klyro staff: developers, merchants, identity reviews, deposits, naira orders and apps.</p>
+          <p className="mt-2 text-dim">For Klyro staff: developers, merchants, deposits, naira orders and apps.</p>
         </div>
         {checking ? (
           <Panel>

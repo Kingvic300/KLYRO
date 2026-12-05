@@ -1,8 +1,8 @@
 /**
  * Klyro Admin: staff routes for running Klyro day to day, under /v1/admin, Bearer ADMIN_TOKEN.
- * Lists what needs attention (merchants, tier-3 identity, deposits, naira orders, apps) and the
+ * Lists what needs attention (merchants, deposits, naira orders, apps) and the
  * few actions that need a person: forwarding or resolving a deposit, revoking an app. Reviews of
- * merchants and identity use their existing routes; developer requests live in connect/access.ts.
+ * merchants use their existing routes; developer requests live in connect/access.ts.
  */
 import { createHash } from 'node:crypto'
 import type { Ctx } from '../../configuration/context'

@@ -1,6 +1,6 @@
 /**
  * Klyro Admin: staff routes for running Klyro day to day, under /v1/admin.
- * Lists what needs attention (merchants, tier-3 identity, deposits, naira orders, apps) and the
+ * Lists what needs attention (merchants, deposits, naira orders, apps) and the
  * few actions that need a person: forwarding or resolving a deposit, revoking an app.
  */
 import { Injectable } from '@nestjs/common'
@@ -18,7 +18,6 @@ import { balances, n0, staffOf } from './admin/admin'
 
 export const staffSchema = z.object({ address: stellarAddress })
 export const merchantsQuery = z.object({ status: z.enum(['pending', 'verified', 'rejected']).optional() })
-export const kycQuery = z.object({ status: z.enum(['pending', 'approved', 'rejected']).default('pending') })
 export const depositsQuery = z.object({ status: z.enum(['unmatched', 'failed', 'forwarded', 'resolved', 'forwarding']).optional() })
 const forwardSchema = z.object({ wallet: stellarAddress, confirmFailed: z.boolean().default(false), note: z.string().max(300).optional() })
 export const resolveSchema = z.object({ note: z.string().min(3).max(300) })
@@ -48,14 +47,13 @@ export class AdminService {
     const q = (sql: string) => ctx.db.query(sql).then(n0, () => 0)
     const n = stellarNet(ctx)
     const dep = depositAccount(ctx)
-    const [wallets, wallets7d, developers, apps, devPending, merchantsPending, kycPending, depUnmatched, depFailed, cashoutStuck, cashoutRefundDue, onrampStuck, paymaster, deposit] = await Promise.all([
+    const [wallets, wallets7d, developers, apps, devPending, merchantsPending, depUnmatched, depFailed, cashoutStuck, cashoutRefundDue, onrampStuck, paymaster, deposit] = await Promise.all([
       q('select count(*)::int as n from stellar_accounts'),
       q(`select count(*)::int as n from stellar_accounts where created_at > now() - interval '7 days'`),
       q('select count(*)::int as n from dev_accounts'),
       q('select count(*)::int as n from dev_apps where revoked_at is null'),
       q(`select count(*)::int as n from dev_access_requests where status = 'pending'`),
       q(`select count(*)::int as n from merchants where status = 'pending'`),
-      q(`select count(*)::int as n from kyc where tier3_status = 'pending'`),
       q(`select count(*)::int as n from stellar_deposits where status = 'unmatched'`),
       q(`select count(*)::int as n from stellar_deposits where status = 'failed'`),
       q(`select count(*)::int as n from cashout_orders where (status in ('deposited', 'processing') and updated_at < now() - interval '1 hour') or (error is not null and status not in ('success', 'refunded', 'expired'))`),
@@ -67,7 +65,7 @@ export class AdminService {
     return ({
       network: n?.name ?? null,
       counts: { wallets, wallets7d, developers, apps },
-      attention: { devPending, merchantsPending, kycPending, depUnmatched, depFailed, cashoutStuck, cashoutRefundDue, onrampStuck },
+      attention: { devPending, merchantsPending, depUnmatched, depFailed, cashoutStuck, cashoutRefundDue, onrampStuck },
       accounts: {
         paymaster: n ? { address: n.paymaster.publicKey(), ...paymaster } : null,
         deposit: dep ? { address: dep.publicKey(), ...deposit } : null,
@@ -80,14 +78,6 @@ export class AdminService {
     const ctx = this.ctx
     const { rows } = await ctx.db.query('select * from merchants where ($1::text is null or status = $1) order by created_at desc limit 200', [s.status ?? null])
     return ({ items: rows.map((m) => ({ id: m.id, owner: m.owner, address: m.address, name: m.name, category: m.category, website: m.website, status: m.status, note: m.note, createdAt: m.created_at })) })
-  }
-
-  async kyc(s: z.infer<typeof kycQuery>) {
-    const ctx = this.ctx
-    const { rows } = await ctx.db.query('select address, tier, first_name, last_name, dob, nin_last4, bvn_last4, address_json, id_type, id_last4, tier3_status, tier3_note, updated_at from kyc where tier3_status = $1 order by updated_at desc limit 200', [s.status])
-    return ({
-      items: rows.map((k) => ({ address: k.address, tier: k.tier, name: [k.first_name, k.last_name].filter(Boolean).join(' '), dob: k.dob, ninLast4: k.nin_last4, bvnLast4: k.bvn_last4, homeAddress: k.address_json, idType: k.id_type, idLast4: k.id_last4, status: k.tier3_status, note: k.tier3_note, updatedAt: k.updated_at })),
-    })
   }
 
   async deposits(s: z.infer<typeof depositsQuery>) {

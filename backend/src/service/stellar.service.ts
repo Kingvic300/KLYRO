@@ -30,7 +30,6 @@ import { readAccount, readSession, health, view } from './stellar/state'
 import { build, counterparties, describe, effects, fromUnits, short, stellarAction, stellarAddress, amount as amountField, toUnits, tokenOf, type StellarAction } from './stellar/actions'
 import { assess } from './stellar/risk'
 import { MIN_STARTING_XLM, openActivation } from './stellar/activations'
-import { tierRisks } from './stellar/kyc'
 import { insights, monthSummary, search } from './stellar/insights'
 import { lastUpkeep } from './stellar/upkeep'
 import { verifiedMerchants } from './stellar/merchants'
@@ -533,7 +532,7 @@ export class StellarService {
     const merchants = await verifiedMerchants(ctx, counterparties(a))
     for (const m of merchants.keys()) known.add(m)
     const risks = [
-      ...[...merchants.values()].map((m) => ({ level: 'info' as const, code: 'verified_merchant', title: `Verified merchant: ${m.name}`, explain: 'Klyro checked that this address belongs to this business.' })),...(await tierRisks(ctx, n, i.account, original)), ...assess({ n, account: i.account, state, action: a, knownRecipients: known, exists, feeTo: n.paymaster.publicKey() })]
+      ...[...merchants.values()].map((m) => ({ level: 'info' as const, code: 'verified_merchant', title: `Verified merchant: ${m.name}`, explain: 'Klyro checked that this address belongs to this business.' })),...assess({ n, account: i.account, state, action: a, knownRecipients: known, exists, feeTo: n.paymaster.publicKey() })]
     // Paying Klyro for your own cash-out or bridge: the "large transfer" and "no limit" nudges are
     // about strangers' addresses. The review names the bank account or destination instead.
     if (activation)

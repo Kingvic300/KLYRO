@@ -1,6 +1,6 @@
 /**
- * The Stellar API end to end against Stellar testnet: account creation, passkey sign-in, KYC
- * tiers, risk-checked prepare, passkey submit, receipts, payment requests with a signed
+ * The Stellar API end to end against Stellar testnet: account creation, passkey sign-in,
+ * risk-checked prepare, passkey submit, receipts, payment requests with a signed
  * webhook, the emergency lock, devices and a recurring payment run by a session key.
  *
  *   STELLAR_E2E=1 TEST_DATABASE_URL=... npx vitest run -c vitest.stellar.config.ts
@@ -183,7 +183,6 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
       // One test account sends many transactions: keep them all within the free daily budget.
       STELLAR_SPONSORED_PER_DAY: '50',
       STELLAR_PAYMASTER_SECRET: secret,
-      KYC_PROVIDER: 'mock',
       STELLAR_CREATE_PER_IP_PER_DAY: '100',
       BILLS_PROVIDER: 'mock',
       ADMIN_TOKEN: 'test-admin-token-0123456789abcdef',
@@ -303,25 +302,13 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     expect((await call('POST', '/v1/stellar/auth/discover/verify', { id: d3.json.id, assertion: pk.assert(decodeB64(d3.json.challenge), { tamper: true }) }, false)).status).toBe(401)
   })
 
-  it('tier 0 cannot send; a verified NIN unlocks tier 1 and its limits', async () => {
-    const blocked = await signAndSend({ type: 'transfer', asset: 'XLM', to: payee, amount: '1' })
-    expect(blocked.blocked).toBe(true)
-    expect(blocked.preview.risks.map((r: { code: string }) => r.code)).toContain('tier_0')
-    const bad = await call('POST', `/v1/stellar/accounts/${address}/kyc/nin`, { number: '00012345678', firstName: 'Ada', lastName: 'Obi', dob: '1990-01-01' })
-    expect(bad.status).toBe(422)
-    const ok = await call('POST', `/v1/stellar/accounts/${address}/kyc/nin`, { number: '12345678901', firstName: 'Ada', lastName: 'Obi', dob: '1990-01-01' })
-    expect(ok.json).toMatchObject({ tier: 1, nin: { last4: '8901' } })
-    // 200 XLM at $0.40 = $80, over tier 1's $50 per transfer.
-    const over = await signAndSend({ type: 'transfer', asset: 'XLM', to: payee, amount: '150' })
-    expect(over.preview.risks.map((r: { code: string }) => r.code)).toContain('tier_per_tx')
-  })
-
   it('previews, signs and sends a payment, with a public receipt', async () => {
     const r = await signAndSend({ type: 'transfer', asset: 'XLM', to: payee, amount: '1' })
+    // No identity check is needed to send: there are no tier limits.
     expect(r.blocked).toBe(false)
     expect(r.preview.summary).toMatch(/sending 1 XLM/)
     expect(r.preview.effects).toEqual([{ asset: 'XLM', delta: '-1', counterparty: payee }])
-    expect(r.preview.risks.map((x: { code: string }) => x.code)).toEqual(expect.arrayContaining(['new_recipient', 'tier_ok']))
+    expect(r.preview.risks.map((x: { code: string }) => x.code)).toEqual(expect.arrayContaining(['new_recipient']))
     expect(r.status).toBe(200)
     const receipt = await call('GET', `/v1/stellar/receipts/${r.result!.hash}`, undefined, false)
     expect(receipt.json).toMatchObject({ from: address, status: 'confirmed', payments: [{ asset: 'XLM', delta: '-1' }] })
@@ -1304,8 +1291,6 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
   })
 
   it('runs a recurring payment with a session key fixed to the payee', async () => {
-    const bvn = await call('POST', `/v1/stellar/accounts/${address}/kyc/bvn`, { number: '22345678901', firstName: 'Ada', lastName: 'Obi', dob: '1990-01-01' })
-    expect(bvn.json.tier).toBe(2)
     const session = Keypair.random()
     const s = await signAndSend({ type: 'create_session', sessionKey: session.publicKey(), asset: 'XLM', limit: '3', expiresAt: Math.floor(Date.now() / 1000) + 3 * 86_400, recipient: payee, label: 'Rent' })
     expect(s.status).toBe(200)
@@ -1316,7 +1301,7 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     expect(list.json.items[0]).toMatchObject({ runs: 1, lastError: null, active: true })
     const timeline = await call('GET', `/v1/stellar/accounts/${address}/timeline?limit=200`)
     const titles = timeline.json.items.map((e: { title: string }) => e.title)
-    expect(titles).toEqual(expect.arrayContaining(['Account created', 'Signed in', 'Emergency lock', 'Unlock the account', 'Add device "Test phone"', 'NIN verified: now Tier 1', 'BVN verified: now Tier 2']))
+    expect(titles).toEqual(expect.arrayContaining(['Account created', 'Signed in', 'Emergency lock', 'Unlock the account', 'Add device "Test phone"']))
     expect(titles.some((t: string) => /recurring: Rent/.test(t))).toBe(true)
   })
 })

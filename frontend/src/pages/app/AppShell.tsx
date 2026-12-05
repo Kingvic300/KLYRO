@@ -82,7 +82,7 @@ const groups: { name: string; items: Item[] }[] = [
     items: [
       { to: '/app/contacts', label: 'Contacts', icon: BookUser, match: ['/app/people'] },
       { to: '/app/invite', label: 'Invite friends', icon: Gift },
-      { to: '/app/security', label: 'Security', icon: ShieldCheck, match: ['/app/verify'] },
+      { to: '/app/security', label: 'Security', icon: ShieldCheck },
       { to: '/app/settings', label: 'Settings', icon: Settings },
       { to: '/app/connect', label: 'Developers', icon: Code2, match: ['/app/dev'] },
     ],
@@ -95,7 +95,6 @@ const commands: Command[] = [
   ...all.map((n) => ({ id: n.to, label: n.label, group: 'Pages', icon: n.icon, to: n.to })),
   { id: '/app/cash-out', label: 'Cash out', group: 'Pages', icon: Banknote, to: '/app/cash-out', keywords: 'naira bank offramp' },
   { id: '/app/bills', label: 'Bills and airtime', group: 'Pages', icon: Banknote, to: '/app/bills', keywords: 'naira electricity data tv' },
-  { id: '/app/verify', label: 'Account tiers (NIN, BVN)', group: 'Pages', icon: ShieldCheck, to: '/app/verify', keywords: 'kyc nin bvn limits verify' },
   { id: '/app/requests', label: 'Request money', group: 'Pages', icon: QrCode, to: '/app/requests', keywords: 'payment link invoice' },
   { id: '/app/recurring', label: 'Recurring payments', group: 'Pages', icon: QrCode, to: '/app/recurring', keywords: 'subscription schedule' },
   { id: '/app/split', label: 'Split a bill', group: 'Pages', icon: Users, to: '/app/split', keywords: 'share divide dinner group friends request' },
@@ -126,7 +125,6 @@ const sections: { label: string; to: string }[][] = [
   ],
   [
     { label: 'Security', to: '/app/security' },
-    { label: 'Account tiers', to: '/app/verify' },
   ],
   [
     { label: 'Buy', to: '/app/buy' },

@@ -32,7 +32,7 @@ const explore: RailItem[] = [
 ]
 const tray: RailItem[] = [
   { to: '/app/contacts', label: 'Contacts', icon: BookUser, match: ['/app/people'] },
-  { to: '/app/security', label: 'Security', icon: ShieldCheck, match: ['/app/verify'] },
+  { to: '/app/security', label: 'Security', icon: ShieldCheck },
   { to: '/app/settings', label: 'Settings', icon: Settings },
 ]
 const PAY_PATHS = ['/app/pay', '/app/requests', '/app/split', '/app/recurring', '/app/send']

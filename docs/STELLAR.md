@@ -11,7 +11,7 @@ browser ──passkey signs the payload──▶ /v1/stellar/submit ──paymas
 ```
 
 - The browser only ever talks to the Klyro backend. It never talks to Linq, price APIs, other chains' RPCs or the contract directly.
-- The backend builds the only invocation an action maps to, simulates it, explains it, and checks it against the account's rules and the user's KYC tier. A blocked action is never offered for signing.
+- The backend builds the only invocation an action maps to, simulates it, explains it, and checks it against the account's rules. A blocked action is never offered for signing.
 - On submit, the backend checks the WebAuthn origin (the contract cannot see it), then sends the transaction. The contract then checks the passkey signature and its own rules again.
 
 ## Features and state
@@ -37,7 +37,7 @@ browser ──passkey signs the payload──▶ /v1/stellar/submit ──paymas
 | | Receipts | Public page per transaction hash |
 | | Recurring payments | A session key fixed to the payee and capped at the total; up to 30 days per schedule |
 | | Status tracking | open, pending, paid, failed, expired (refunded is reserved) |
-| KYC tiers | Tier 0 receive only; Tier 1 NIN; Tier 2 BVN; Tier 3 address and ID with staff review | Enforced by the backend before it signs; limits shown in naira |
+| NIN | Checked by Linq when a wallet first buys or cashes out with naira | No account tiers or Klyro-side transfer limits; the account's own on-chain limits apply |
 | Portfolio | Net worth and 30-day history, allocation, P&L (from the average entry price you enter), spending insights, watchlist, plain-words activity search | Working |
 | Networks | Watch-only balances on Solana, Ethereum, Base, Starknet and Sui; network-mismatch warnings; RPC health; token discovery | Working, read-only |
 | Developers | Payment request API, signed webhooks, session permissions, testnet sandbox | Working; see the Connect page in the app |
@@ -64,21 +64,11 @@ browser ──passkey signs the payload──▶ /v1/stellar/submit ──paymas
 
 - **Starknet deployment** and **EVM sending**. See the table above for what each needs.
 
-## KYC tiers
+## NIN
 
-| Tier | Needs | Per transfer | Per day |
-| --- | --- | --- | --- |
-| 0 | Nothing | Receive only | Receive only |
-| 1 | NIN (name and date of birth must match) | $50 | $200 |
-| 2 | BVN (same name as the NIN) | $500 | $2,000 |
-| 3 | Address and a government ID, reviewed by staff | $5,000 | $25,000 |
-
-- NIN and BVN numbers are never stored, only an HMAC (keyed with `KYC_HASH_SECRET`) and the last 4 digits. The HMAC stops one identity from verifying many accounts.
-- `KYC_PROVIDER=dojah` uses Dojah's NIN and BVN lookups. It was written from Dojah's documentation and has not been run against their live API.
-- `KYC_PROVIDER=mock` is for development only: numbers starting `000` fail, and production refuses to start with it.
-- If `KYC_PROVIDER` is unset, development uses `mock` and production uses `none`. With `none`, tier limits are off.
-- Tier 3 reviews: `POST /v1/stellar/admin/kyc/:address/review` with `Authorization: Bearer $ADMIN_TOKEN` and a body of `{ "approve": true }`.
-- The limits are enforced by the relayer, because Klyro relays every transaction. Someone who submits transactions to the contract themselves, paying their own fees, is held only to the contract's limits. To make a tier binding on-chain, also set matching contract limits.
+- There are no account tiers and no Klyro-side transfer limits. The account's own on-chain limits still apply.
+- Linq checks the NIN when a wallet sets up naira payments (`POST /v1/stellar/accounts/:address/onramp/customer`).
+- The NIN is never stored, only an HMAC (keyed with `KYC_HASH_SECRET`) and the last 4 digits. The HMAC stops one NIN from verifying many wallets.
 
 ## Webhooks
 
@@ -87,7 +77,7 @@ browser ──passkey signs the payload──▶ /v1/stellar/submit ──paymas
 ## Run and test
 
 ```sh
-# backend/.env: STELLAR_FACTORY_ID, STELLAR_PAYMASTER_SECRET, KYC_PROVIDER=mock (see .env.example)
+# backend/.env: STELLAR_FACTORY_ID, STELLAR_PAYMASTER_SECRET (see .env.example)
 npm run migrate -w backend && npm run server
 npm run test:stellar -w backend                                # unit tests (offline)
 STELLAR_E2E=1 npm run test:stellar -w backend                  # the API end to end on testnet

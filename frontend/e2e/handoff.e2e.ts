@@ -123,14 +123,6 @@ async function main() {
 
     // 6. A payment from the computer is approved on the phone.
     await paymasterTransfer(net, nativeSac(net.passphrase), pcWallet!, 100_000_000n) // 10 XLM to spend
-    // Tier 1 (NIN) to send; the test server checks NINs with a mock. The computer is already signed in.
-    await computer.goto('/app/verify')
-    await computer.getByLabel('NIN').fill(`2${String(Math.floor(Math.random() * 1e6)).padStart(6, '0')}8902`)
-    await computer.getByLabel('First name').first().fill('Ada')
-    await computer.getByLabel('Last name').first().fill('Obi')
-    await computer.getByLabel('Date of birth').first().fill('1990-01-01')
-    await computer.getByRole('button', { name: 'Verify NIN' }).click()
-    await computer.getByText(/Verified \(NIN ending 8902\)/).waitFor({ timeout: 30_000 })
     const payee = net.paymaster.publicKey()
     let sheetPc = await startPayment(computer, payee, '0.5')
     await sheetPc.getByText('Set a wallet PIN').waitFor() // no PIN yet: offered next to the phone

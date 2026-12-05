@@ -2,9 +2,8 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { motion } from 'motion/react'
 import { Check, ChevronRight, ListChecks, X } from 'lucide-react'
-import { usePrivate, useStellarState } from './StellarGate'
+import { useStellarState } from './StellarGate'
 import { Panel, cx } from './ui'
-import { stellar } from '../lib/stellar'
 import { useStore } from '../lib/store'
 
 const HIDDEN = 'klyro.setup.hidden'
@@ -20,16 +19,9 @@ export interface SetupStep {
 export function useSetupSteps(): SetupStep[] | null {
   const account = useStore((s) => s.account)
   const { state } = useStellarState()
-  const kyc = usePrivate((a) => stellar.kyc(a))
   if (!state) return null
   const signers = [account?.passkey, ...(account?.signers ?? [])]
   const steps: SetupStep[] = [
-    {
-      done: (kyc.data?.tier ?? 0) >= 1,
-      title: 'Verify your NIN',
-      why: 'Unlocks sending and raises your daily limit.',
-      to: '/app/verify',
-    },
     {
       done: signers.some((p) => p && p.kind !== 'browser'),
       title: 'Add a hardware passkey',

@@ -46,12 +46,11 @@ export async function adminWithToken(token: string) {
 export interface Overview {
   network: string | null
   counts: { wallets: number; wallets7d: number; developers: number; apps: number }
-  attention: { devPending: number; merchantsPending: number; kycPending: number; depUnmatched: number; depFailed: number; cashoutStuck: number; cashoutRefundDue: number; onrampStuck: number }
+  attention: { devPending: number; merchantsPending: number; depUnmatched: number; depFailed: number; cashoutStuck: number; cashoutRefundDue: number; onrampStuck: number }
   accounts: { paymaster: { address: string; exists: boolean | null; xlm: string | null; usdc: string | null } | null; deposit: { address: string; exists: boolean | null; xlm: string | null; usdc: string | null } | null }
   thresholds: { paymasterMinXlm: number }
 }
 export interface AdminMerchant { id: string; owner: string; address: string; name: string; category: string; website: string | null; status: 'pending' | 'verified' | 'rejected'; note: string | null; createdAt: string }
-export interface AdminKyc { address: string; tier: number; name: string; dob: string | null; ninLast4: string | null; bvnLast4: string | null; homeAddress: Record<string, string> | null; idType: string | null; idLast4: string | null; status: string; note: string | null; updatedAt: string }
 export interface AdminDeposit { opId: string; tx: string; from: string | null; asset: string; amount: string; memo: string | null; wallet: string | null; status: 'forwarding' | 'forwarded' | 'unmatched' | 'failed' | 'resolved'; forwardTx: string | null; error: string | null; staffNote: string | null; at: string }
 export interface AdminOrder { id: string; app: string | null; wallet: string; status: string; providerStatus: string | null; amountNgn: string; amountUsdc: string; bank: string; linqOrder: string | null; refund: { amount: string; tx: string | null } | null; delivered: string | null; error: string | null; createdAt: string; updatedAt: string }
 export interface AdminApp { id: string; name: string; company: string | null; owner: string; keyPrefix: string; webhookUrl: string | null; settlement: string; calls30d: number; revoked: boolean; createdAt: string }
@@ -60,8 +59,6 @@ export const admin = {
   overview: () => call<Overview>('GET', '/v1/admin/overview'),
   merchants: (status?: AdminMerchant['status']) => call<{ items: AdminMerchant[] }>('GET', `/v1/admin/merchants${status ? `?status=${status}` : ''}`),
   reviewMerchant: (id: string, approve: boolean, note?: string) => call<{ ok: boolean }>('POST', `/v1/stellar/admin/merchants/${id}/review`, { approve, note }),
-  kyc: (status: 'pending' | 'approved' | 'rejected' = 'pending') => call<{ items: AdminKyc[] }>('GET', `/v1/admin/kyc?status=${status}`),
-  reviewKyc: (address: string, approve: boolean, note?: string) => call<{ ok: boolean }>('POST', `/v1/stellar/admin/kyc/${address}/review`, { approve, note }),
   deposits: (status?: AdminDeposit['status']) => call<{ items: AdminDeposit[] }>('GET', `/v1/admin/deposits${status ? `?status=${status}` : ''}`),
   forwardDeposit: (opId: string, wallet: string, confirmFailed = false, note?: string) => call<{ ok: boolean; tx: string }>('POST', `/v1/admin/deposits/${encodeURIComponent(opId)}/forward`, { wallet, confirmFailed, note }),
   resolveDeposit: (opId: string, note: string) => call<{ ok: boolean }>('POST', `/v1/admin/deposits/${encodeURIComponent(opId)}/resolve`, { note }),

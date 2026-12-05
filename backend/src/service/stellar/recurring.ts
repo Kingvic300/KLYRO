@@ -7,7 +7,6 @@ import { stellarNet } from './net'
 import { decryptSecret } from './secrets'
 import { changeFeesOwed, event, explainChainError, sponsoredToday, usdcFee } from './wallet'
 import { toUnits } from './actions'
-import { tierRisks } from './kyc'
 
 export async function recurringTick(ctx: Ctx) {
   const n = stellarNet(ctx)
@@ -23,8 +22,6 @@ export async function recurringTick(ctx: Ctx) {
     const action = { type: 'transfer' as const, asset: r.asset, to: r.to_address, amount: r.amount }
     const what = describe(n, action)
     try {
-      const tier = (await tierRisks(ctx, n, r.address, action)).find((x) => x.level === 'block')
-      if (tier) throw new Error(`tier: ${tier.title}`)
       const kp = Keypair.fromSecret(decryptSecret(ctx, r.session_secret_enc))
       const b = build(n, r.address, action)
       const p = await prepare(n, r.address, b.contract, b.fn, b.args)
@@ -37,7 +34,7 @@ export async function recurringTick(ctx: Ctx) {
       await event(ctx, { address: r.address, kind: 'transfer', title: `${what.title} (recurring${r.label ? `: ${r.label}` : ''})`, detail: { action, effects: effects(n, action), counterparties: [r.to_address], recurringId: r.id, feeStroops: sent.feeCharged, feeMode: later ? 'later' : 'sponsored', feeUsdc: later }, txHash: sent.hash })
     } catch (e) {
       const raw = (e as Error).message
-      const msg = raw.startsWith('tier: ') ? raw.slice(6) : explainChainError(raw)
+      const msg = explainChainError(raw)
       await ctx.db.query(`update stellar_recurring set last_error = $2, next_at = now() + interval '1 hour' where id = $1`, [r.id, msg])
       await event(ctx, { address: r.address, kind: 'transfer', title: `${what.title} (recurring, refused)`, detail: { action, error: msg, recurringId: r.id }, status: 'failed' })
     }

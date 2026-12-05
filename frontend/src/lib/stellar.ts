@@ -213,24 +213,6 @@ export type StellarAction =
   | { type: 'cancel_recovery' }
   | { type: 'upgrade'; wasmHash: string }
 
-export interface Tier {
-  tier: number
-  name: string
-  requirement: string
-  perTxUsd: number
-  dailyUsd: number
-  perTxNgn: number
-  dailyNgn: number
-}
-export interface Kyc {
-  tier: number
-  tiers: Tier[]
-  name: string | null
-  nin: { last4: string; at: string } | null
-  bvn: { last4: string; at: string } | null
-  tier3: { status: 'none' | 'pending' | 'approved' | 'rejected'; note: string | null }
-  provider: string
-}
 export interface PayRequest {
   id: string
   network: string
@@ -322,9 +304,6 @@ export const stellar = {
       undefined,
       true,
     ),
-  kyc: (address: string) => call<Kyc>('GET', `/v1/stellar/accounts/${address}/kyc`, undefined, true),
-  verifyId: (address: string, kind: 'nin' | 'bvn', body: { number: string; firstName: string; lastName: string; dob: string }) => call<Kyc>('POST', `/v1/stellar/accounts/${address}/kyc/${kind}`, body, true),
-  verifyAddress: (address: string, body: { street: string; city: string; state: string; idType: string; idNumber: string }) => call<Kyc>('POST', `/v1/stellar/accounts/${address}/kyc/address`, body, true),
   createRequest: (body: { to: string; asset: Asset; amount?: string; memo?: string }) => call<{ id: string; url: string }>('POST', '/v1/stellar/pay/requests', body),
   request: (id: string) => call<PayRequest>('GET', `/v1/stellar/pay/requests/${encodeURIComponent(id)}`),
   requests: (to: string) => call<{ items: PayRequest[] }>('GET', `/v1/stellar/pay/requests?to=${to}`),
@@ -714,7 +693,7 @@ export function setPhoneConfirm(f: () => Promise<void>) {
 }
 const noBuiltInPasskey = () => capabilities().then((c) => !c.webauthn || !c.platform, () => false)
 
-/** A server sign-in for the private routes (timeline, KYC, recurring): one passkey prompt, then 30 days from the last use. */
+/** A server sign-in for the private routes (timeline, recurring): one passkey prompt, then 30 days from the last use. */
 export async function ensureSignedIn() {
   if (readToken()) return
   const rec = myPasskey()

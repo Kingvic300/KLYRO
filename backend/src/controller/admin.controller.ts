@@ -3,7 +3,7 @@ import type { Request } from 'express'
 import type { z } from 'zod'
 import { ZBody, ZQuery } from '../decorators/params.decorator'
 import { StaffGuard } from '../guards/auth.guards'
-import { AdminService, depositsQuery, kycQuery, merchantsQuery, ordersQuery, resolveSchema } from '../service/admin.service'
+import { AdminService, depositsQuery, merchantsQuery, ordersQuery, resolveSchema } from '../service/admin.service'
 
 /** Adding the first staff wallet needs the ADMIN_TOKEN itself, so it sits outside the staff guard. */
 @Controller('v1/admin')
@@ -36,11 +36,6 @@ export class AdminController {
   @Get('merchants')
   merchants(@ZQuery(merchantsQuery) q: z.infer<typeof merchantsQuery>) {
     return this.admin.merchants(q)
-  }
-
-  @Get('kyc')
-  kyc(@ZQuery(kycQuery) q: z.infer<typeof kycQuery>) {
-    return this.admin.kyc(q)
   }
 
   @Get('deposits')

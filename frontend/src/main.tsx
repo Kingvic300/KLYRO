@@ -19,7 +19,6 @@ import Settings from './pages/app/Settings'
 import DeleteAccount from './pages/app/DeleteAccount'
 import Recover from './pages/app/Recover'
 import Security from './pages/app/Security'
-import Verify from './pages/app/Verify'
 import Pay, { Send } from './pages/app/Pay'
 import ReceiveStellar from './pages/app/ReceiveStellar'
 import { DApps, Earn } from './pages/app/Directory'
@@ -44,7 +43,7 @@ import DevApply from './pages/dev/Apply'
 import Console from './pages/dev/Console'
 import AdminShell from './pages/admin/AdminShell'
 import AdminDevelopers from './pages/admin/Developers'
-import { Apps as AdminApps, Deposits as AdminDeposits, Identity as AdminIdentity, Merchants as AdminMerchants, Naira as AdminNaira, Overview as AdminOverview } from './pages/admin/Sections'
+import { Apps as AdminApps, Deposits as AdminDeposits, Merchants as AdminMerchants, Naira as AdminNaira, Overview as AdminOverview } from './pages/admin/Sections'
 import { Toaster } from './components/Toast'
 import { RouteError } from './components/RouteError'
 
@@ -63,7 +62,6 @@ const router = createBrowserRouter([
       { index: true, element: <AdminOverview /> },
       { path: 'developers', element: <AdminDevelopers /> },
       { path: 'merchants', element: <AdminMerchants /> },
-      { path: 'identity', element: <AdminIdentity /> },
       { path: 'deposits', element: <AdminDeposits /> },
       { path: 'naira', element: <AdminNaira /> },
       { path: 'apps', element: <AdminApps /> },
@@ -104,7 +102,6 @@ const router = createBrowserRouter([
       { path: 'settings', element: <Settings /> },
       { path: 'delete-account', element: <DeleteAccount /> },
       { path: 'security', element: <Security /> },
-      { path: 'verify', element: <Verify /> },
       { path: 'pay', element: <Pay /> },
       { path: 'requests', element: <Requests /> },
       { path: 'split', element: <SplitPage /> },

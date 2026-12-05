@@ -3,7 +3,7 @@
  * testnet, driven by Playwright Chromium with Chrome's virtual WebAuthn authenticator (browser
  * automation, not a physical authenticator).
  *
- * Needs the app running (npm run server with STELLAR_* and KYC_PROVIDER=mock set, and npm run dev):
+ * Needs the app running (npm run server with STELLAR_* set, and npm run dev):
  *   KLYRO_WEB=http://localhost:5180 STELLAR_PAYMASTER_SECRET=S... npx tsx e2e/stellar.e2e.ts
  */
 import { execFileSync } from 'node:child_process'
@@ -91,19 +91,6 @@ async function main() {
     await page.getByRole('dialog').getByRole('button', { name: 'Close' }).last().click()
     await page.getByText(/0 \/ 8 XLM/).waitFor({ timeout: 30_000 })
     step('XLM limit set on-chain')
-
-    /* Tier 1 with a NIN (mock provider). */
-    await page.goto('/app/verify')
-    await page.getByRole('button', { name: 'Confirm with passkey' }).click()
-    // A fresh NIN each run: one identity can verify only one account.
-    await page.getByLabel('NIN').fill(`1${String(Math.floor(Math.random() * 1e6)).padStart(6, '0')}8901`)
-    await page.getByLabel('First name').first().fill('Ada')
-    await page.getByLabel('Last name').first().fill('Obi')
-    await page.getByLabel('Date of birth').first().fill('1990-01-01')
-    await page.getByRole('button', { name: 'Verify NIN' }).click()
-    await page.getByText(/Verified \(NIN ending 8901\)/).waitFor({ timeout: 30_000 })
-    await shot(page, '3-tiers')
-    step('NIN verified, tier 1')
 
     /* Pay: paste, amount, review (with the risks), passkey, receipt. */
     await page.goto('/app/pay')

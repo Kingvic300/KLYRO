@@ -1,10 +1,10 @@
-/** Klyro Admin sections: overview, merchants, identity, deposits, naira orders and apps. */
+/** Klyro Admin sections: overview, merchants, deposits, naira orders and apps. */
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, AppWindow, Banknote, CheckCircle2, ExternalLink, Inbox, RefreshCw, Store, UserCheck, Users, Wallet } from 'lucide-react'
+import { AlertTriangle, AppWindow, Banknote, CheckCircle2, ExternalLink, Inbox, RefreshCw, Store, Users, Wallet } from 'lucide-react'
 import { Button, CopyText, Field, Panel, Skeleton, cx } from '../../components/ui'
 import { toast } from '../../components/Toast'
-import { admin, type AdminApp, type AdminDeposit, type AdminKyc, type AdminMerchant, type AdminOrder, type Overview as OverviewData } from '../../lib/admin'
+import { admin, type AdminApp, type AdminDeposit, type AdminMerchant, type AdminOrder, type Overview as OverviewData } from '../../lib/admin'
 
 const short = (a: string | null | undefined, n = 6) => (a ? `${a.slice(0, n)}…${a.slice(-n)}` : '—')
 const when = (iso: string) => new Date(iso).toLocaleString()
@@ -82,7 +82,6 @@ export function Overview() {
     ? [
         { n: a.devPending, label: 'developer requests waiting', to: '/admin/developers', icon: Users },
         { n: a.merchantsPending, label: 'merchants to verify', to: '/admin/merchants', icon: Store },
-        { n: a.kycPending, label: 'identity reviews (tier 3)', to: '/admin/identity', icon: UserCheck },
         { n: a.depUnmatched, label: 'deposits without a matching memo', to: '/admin/deposits', icon: Inbox },
         { n: a.depFailed, label: 'deposit forwards that failed', to: '/admin/deposits', icon: AlertTriangle },
         { n: a.cashoutRefundDue, label: 'cash-outs waiting on a refund', to: '/admin/naira', icon: Banknote },
@@ -251,52 +250,6 @@ function Review({ title, status, rows, pending, approveLabel, onDecide }: { titl
         )}
       </div>
     </Panel>
-  )
-}
-
-/* ---------------------------------------------------------------- Identity */
-
-export function Identity() {
-  const [status, setStatus] = useState<'pending' | 'approved' | 'rejected'>('pending')
-  const { data, load } = useLoad(() => admin.kyc(status), [status])
-  const decide = async (k: AdminKyc, approve: boolean, note: string) => {
-    try {
-      await admin.reviewKyc(k.address, approve, note || undefined)
-      toast.success(approve ? 'Tier 3 approved' : 'Declined', k.name)
-      load()
-    } catch (e) {
-      toast.error('Not saved', (e as Error).message)
-    }
-  }
-  return (
-    <>
-      <Head title="Identity" sub="Tier 3 reviews: home address and ID, checked by a person." onRefresh={load}>
-        <Tabs value={status} onChange={setStatus} options={[{ value: 'pending', label: 'Waiting' }, { value: 'approved', label: 'Approved' }, { value: 'rejected', label: 'Declined' }]} />
-      </Head>
-      {!data ? <Loading /> : data.items.length === 0 ? <Empty icon={UserCheck} text="No identity reviews here." /> : (
-        <div className="grid gap-5 lg:grid-cols-2 2xl:grid-cols-3">
-          {data.items.map((k) => (
-            <Review
-              key={k.address}
-              title={k.name || 'Unnamed'}
-              status={<Pill tone={k.status === 'pending' ? 'warn' : k.status === 'approved' ? 'ok' : 'bad'}>Tier {k.tier}</Pill>}
-              rows={[
-                ['Wallet', <CopyText key="w" value={k.address} display={short(k.address)} className="font-mono text-xs" />],
-                ['Date of birth', k.dob ? new Date(k.dob).toLocaleDateString() : '—'],
-                ['NIN / BVN', `••${k.ninLast4 ?? '—'} / ••${k.bvnLast4 ?? '—'}`],
-                ['ID', k.idType ? `${k.idType} ••${k.idLast4 ?? ''}` : '—'],
-                ['Home address', k.homeAddress ? Object.values(k.homeAddress).filter(Boolean).join(', ') : '—'],
-                ['Updated', when(k.updatedAt)],
-                ...(k.note ? [['Note', k.note] as [string, ReactNode]] : []),
-              ]}
-              pending={k.status === 'pending'}
-              approveLabel="Approve tier 3"
-              onDecide={(ok, note) => decide(k, ok, note)}
-            />
-          ))}
-        </div>
-      )}
-    </>
   )
 }
 

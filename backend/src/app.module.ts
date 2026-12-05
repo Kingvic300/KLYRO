@@ -19,7 +19,6 @@ import { DeveloperController } from './controller/developer.controller'
 import { EmailController } from './controller/email.controller'
 import { EvmController } from './controller/evm.controller'
 import { HealthController } from './controller/health.controller'
-import { KycController } from './controller/kyc.controller'
 import { LegacyController } from './controller/legacy.controller'
 import { MarketController } from './controller/market.controller'
 import { MerchantsController } from './controller/merchants.controller'
@@ -55,7 +54,6 @@ import { DeveloperService } from './service/developer.service'
 import { EmailService } from './service/email.service'
 import { EvmService } from './service/evm.service'
 import { HealthService } from './service/health.service'
-import { KycService } from './service/kyc.service'
 import { MarketService } from './service/market.service'
 import { MerchantsService } from './service/merchants.service'
 import { MockNgnService } from './service/mock-ngn.service'
@@ -99,7 +97,6 @@ export class AppModule {
         UsernamesController,
         AvatarsController,
         PhonesController,
-        KycController,
         SystemController,
         WebhooksController,
         AssistantController,
@@ -138,7 +135,6 @@ export class AppModule {
         UsernamesService,
         AvatarsService,
         PhonesService,
-        KycService,
         SystemService,
         AssistantService,
         AuthService,
