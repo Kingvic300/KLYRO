@@ -80,6 +80,18 @@ export async function capabilities(): Promise<Capabilities> {
 
 const rpId = () => location.hostname
 
+/** True on a phone or tablet: it uses its own passkey. Every other device scans a QR code with a phone. */
+export function isPhone(): boolean {
+  const nav = (globalThis as { navigator?: Navigator & { userAgentData?: { mobile?: boolean } } }).navigator
+  if (!nav) return false
+  if (nav.userAgentData?.mobile) return true
+  const ua = nav.userAgent ?? ''
+  // iPadOS reports a Mac user agent; touch gives it away.
+  return /Android|iPhone|iPad|iPod|Mobile/i.test(ua) || (/Macintosh/.test(ua) && (nav.maxTouchPoints ?? 0) > 1)
+}
+/** Phones use their own passkey; other devices are pointed at the phone QR flow. */
+const hints = () => (isPhone() ? ['client-device'] : ['hybrid'])
+
 function compress(uncompressed: Uint8Array) {
   // 0x04 || X(32) || Y(32)  ->  (0x02 | Y parity) || X
   const x = uncompressed.slice(1, 33)
@@ -168,9 +180,9 @@ export async function createPasskey(label: string): Promise<PasskeyRecord> {
     user: { id: crypto.getRandomValues(new Uint8Array(16)), name: label, displayName: label },
     challenge: crypto.getRandomValues(new Uint8Array(32)),
     pubKeyCredParams: [{ type: 'public-key', alg: -7 }], // ES256 / P-256 only
-    authenticatorSelection: { authenticatorAttachment: 'cross-platform', residentKey: 'preferred', requireResidentKey: false, userVerification: 'required' },
-    // Always make the passkey on a phone: the browser shows a QR code to scan, on any device.
-    hints: ['hybrid'],
+    authenticatorSelection: { authenticatorAttachment: isPhone() ? 'platform' : 'cross-platform', residentKey: 'preferred', requireResidentKey: false, userVerification: 'required' },
+    // Always make the passkey on a phone: on the phone itself, or by scanning a QR code from any other device.
+    hints: hints(),
     attestation: 'none',
     timeout: 120_000,
     extensions: { credProps: true },
@@ -178,6 +190,17 @@ export async function createPasskey(label: string): Promise<PasskeyRecord> {
   const cred = (await navigator.credentials.create({ publicKey: options })) as PublicKeyCredential | null
   if (!cred) throw new Error('Passkey creation was cancelled.')
   const resp = cred.response as AuthenticatorAttestationResponse
+  // Off a phone, only accept a passkey made on a phone over the QR flow. A password manager
+  // (Chrome's own or an extension) can answer instead and ignore the request, so check what came back.
+  if (!isPhone()) {
+    const transports = typeof resp.getTransports === 'function' ? resp.getTransports() : null
+    const attachment = (cred as PublicKeyCredential & { authenticatorAttachment?: string | null }).authenticatorAttachment
+    if (attachment === 'platform' || (transports && !transports.includes('hybrid'))) {
+      const err = new Error('The passkey was saved in a password manager, not on your phone.')
+      err.name = 'NotOnPhone'
+      throw err
+    }
+  }
 
   let raw: Uint8Array
   const spkiBuf = typeof resp.getPublicKey === 'function' ? resp.getPublicKey() : null
@@ -206,7 +229,7 @@ export async function discoverAssertion(challenge: Uint8Array) {
     challenge: new Uint8Array(challenge),
     rpId: rpId(),
     userVerification: 'required',
-    hints: ['hybrid'],
+    hints: hints(),
     timeout: 120_000,
   }
   const cred = (await navigator.credentials.get({ publicKey: options })) as PublicKeyCredential | null
@@ -226,7 +249,7 @@ export async function discoverPasskey(): Promise<string> {
     challenge: crypto.getRandomValues(new Uint8Array(32)),
     rpId: rpId(),
     userVerification: 'required',
-    hints: ['hybrid'],
+    hints: hints(),
     timeout: 120_000,
   }
   const cred = (await navigator.credentials.get({ publicKey: options })) as PublicKeyCredential | null
@@ -374,7 +397,7 @@ export async function signChallenge(rec: PasskeyRecord, challenge: Uint8Array, p
     rpId: rec.rpId,
     allowCredentials: [{ type: 'public-key', id: new Uint8Array(fromB64url(rec.credentialId)) }],
     userVerification: 'required',
-    hints: ['hybrid'],
+    hints: hints(),
     timeout: 120_000,
   }
   const cred = (await navigator.credentials.get({ publicKey: options })) as PublicKeyCredential | null
@@ -460,10 +483,15 @@ export function explainPasskeyError(e: unknown): { title: string; body?: string 
       return { title: 'Wrong PIN', body: msg }
     case 'PinLocked':
       return { title: 'PIN locked for now', body: msg }
+    case 'NotOnPhone':
+      return {
+        title: 'Use your phone',
+        body: 'A password manager answered instead of your phone. In the prompt choose “Use a phone or tablet” and scan the QR code. If a password-manager extension opens instead, cancel it or turn off its passkey option for this site. Then delete the passkey it just saved.',
+      }
     case 'NotAllowedError':
       return {
         title: 'Passkey prompt closed',
-        body: 'The prompt was dismissed or timed out. Scan the QR code with your phone and keep Bluetooth on for both devices, or use a browser key with a PIN.',
+        body: 'The prompt was dismissed or timed out. On a computer, scan the QR code with your phone and keep Bluetooth on for both devices, or use a browser key with a PIN.',
       }
     case 'SecurityError':
       return /^[\d.]+$|^\[.*\]$/.test(location.hostname)

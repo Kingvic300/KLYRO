@@ -17,6 +17,7 @@ import {
   createPasskey,
   discoverPasskey,
   explainPasskeyError,
+  isPhone,
   unlockBrowserKey,
   type Capabilities,
   type PasskeyRecord,
@@ -193,7 +194,9 @@ export default function Onboard() {
     ? 'Checking this device…'
     : !caps.webauthn
       ? 'This browser can’t use passkeys.'
-      : 'Your browser shows a QR code: scan it with your phone. Keep Bluetooth on for both devices.'
+      : isPhone()
+        ? 'Face ID, your fingerprint or your screen lock.'
+        : 'Your browser shows a QR code: scan it with your phone. Keep Bluetooth on for both devices.'
 
   return (
     <div className="flex min-h-dvh flex-col">
@@ -211,7 +214,7 @@ export default function Onboard() {
         <motion.section initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease }} className="flex items-center justify-center px-2 py-10 sm:px-8">
           <div className="w-full max-w-md">
             <h1 className="font-display text-4xl leading-[1.05] font-semibold tracking-tight sm:text-5xl">Create your wallet</h1>
-            <p className="mt-4 text-lg leading-relaxed text-dim">{method === 'phone' ? 'Use your phone: Face ID or your fingerprint protects your wallet.' : 'Scan a QR code with your phone: Face ID or your fingerprint protects your wallet. No password, no seed phrase.'}</p>
+            <p className="mt-4 text-lg leading-relaxed text-dim">{method === 'phone' ? 'Use your phone: Face ID or your fingerprint protects your wallet.' : isPhone() ? 'Face ID or your fingerprint protects your wallet. No password, no seed phrase.' : 'Scan a QR code with your phone: Face ID or your fingerprint protects your wallet. No password, no seed phrase.'}</p>
 
             <AnimatePresence mode="wait">
               {steps ? (
