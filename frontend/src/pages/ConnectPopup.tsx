@@ -9,6 +9,7 @@ import { Mark } from '../components/Logo'
 import { StellarReviewHost, reviewStellar } from '../components/StellarReview'
 import { Button, Field } from '../components/ui'
 import { ConnectTopUp, balanceOf } from '../components/ConnectTopUp'
+import { CashOutFlow } from './app/CashOut'
 import { API_URL } from '../lib/api'
 import { enc, sha256, toB64url } from '../lib/bytes'
 import { createPasskey, explainPasskeyError, signChallenge } from '../lib/passkey'
@@ -21,6 +22,7 @@ type Req =
   | { action: 'pay'; requestId: string }
   | { action: 'sign'; message: string }
   | { action: 'session'; sessionKey: string; asset: 'XLM' | 'USDC'; limit: string; hours: number; recipient?: string; label?: string }
+  | { action: 'cashout'; amount?: string; asset?: 'USDC' | 'XLM' }
 
 const api = (API_URL ?? '').replace(/\/$/, '')
 
@@ -36,6 +38,8 @@ export default function ConnectPopup() {
   const [amount, setAmount] = useState('')
   const [topUp, setTopUp] = useState<number | null>(null)
   const [balance, setBalance] = useState<number | null>(null)
+  // cashOut(): the user's own cash-out screen, once they're signed in.
+  const [cashing, setCashing] = useState(false)
   const origin = useRef<string>('')
   const address = useStore((s) => s.stellar?.address)
   const rec = useStore((s) => s.account?.passkey ?? s.stellarPasskey)
@@ -127,6 +131,9 @@ export default function ConnectPopup() {
         if (have !== null && have < required) return setTopUp(required)
         const sent = await reviewStellar({ type: 'transfer', asset: payReq.asset, to: payReq.to, amount, memo: payReq.memo ?? undefined }, { requestId: payReq.id })
         if (sent) reply({ hash: sent.hash, address: me, requestId: payReq.id })
+      } else if (req.action === 'cashout') {
+        await ensureSignedIn()
+        setCashing(true)
       } else if (req.action === 'sign') {
         const challenge = sha256(enc.encode(`KLYRO_MESSAGE_V1\napp:${app.id}\n${req.message}`))
         const p = myPasskey()!
@@ -163,6 +170,8 @@ export default function ConnectPopup() {
           ? payReq
             ? `${app.name} asks you to pay ${payReq.amount ? `${payReq.amount} ${payReq.asset}` : `in ${payReq.asset}`} to ${short(payReq.to)}${payReq.memo ? ` for “${payReq.memo}”` : ''}.`
             : 'Loading the payment…'
+          : req.action === 'cashout'
+            ? `${app.name} wants to help you cash out${req.amount ? ` about ${req.amount} USDC` : ''} from your Klyro wallet to your bank. You choose the bank and the amount, then confirm with your passkey. ${app.name} only learns that a cash-out started.`
           : req.action === 'sign'
             ? `${app.name} asks you to sign this message. Signing moves no funds.`
             : `${app.name} asks to spend up to ${req.limit} ${req.asset} for ${Math.min(720, req.hours)} hours${req.recipient ? `, only to ${short(req.recipient)}` : ''}, without asking you each time. You can revoke it in Security.`
@@ -201,6 +210,13 @@ export default function ConnectPopup() {
             </div>
             <p className="text-xs text-dim">A Klyro wallet uses Face ID, your fingerprint or a security key: no seed phrase, no gas token.{req.action === 'pay' ? ' You can add money to it with naira or USDC in the next step.' : ''}</p>
           </div>
+        ) : cashing && address && req.action === 'cashout' ? (
+          <div className="space-y-4">
+            <CashOutFlow embedded={{ usdc: req.asset === 'XLM' ? undefined : req.amount, onStarted: (o) => reply({ status: o.status, orderId: o.id }) }} />
+            <Button variant="quiet" className="w-full" onClick={() => reply(undefined, { message: 'The user declined.', code: 'declined' })}>
+              Cancel
+            </Button>
+          </div>
         ) : topUp !== null && address && payReq ? (
           <div className="space-y-4">
             <p className="text-sm leading-relaxed">{what}</p>
@@ -234,7 +250,7 @@ export default function ConnectPopup() {
                 Decline
               </Button>
               <Button id="klyro-approve" variant="primary" className="flex-1" disabled={busy || (req.action === 'pay' && (!payReq || !(Number(amount) > 0)))} onClick={approve}>
-                {busy ? <Loader2 className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />} {req.action === 'pay' && payReq && balance !== null && Number(amount) + (payReq.asset === 'USDC' ? 0.01 : 0) > balance ? 'Add money and pay' : 'Approve with passkey'}
+                {busy ? <Loader2 className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />} {req.action === 'pay' && payReq && balance !== null && Number(amount) + (payReq.asset === 'USDC' ? 0.01 : 0) > balance ? 'Add money and pay' : req.action === 'cashout' ? 'Continue' : 'Approve with passkey'}
               </Button>
             </div>
           </div>

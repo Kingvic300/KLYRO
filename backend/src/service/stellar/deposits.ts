@@ -67,6 +67,7 @@ export async function depositTick(ctx: Ctx) {
   const kp = depositAccount(ctx)
   if (!n || !kp) return
   const to = kp.publicKey()
+  await import('./klyro-payouts').then((m) => m.expireKlyroPayouts(ctx)).catch((e: Error) => ctx.log.warn({ err: e.message }, 'expiring klyro payouts failed'))
   for (let page = 0; page < 5; page++) {
     const cursor = (await ctx.redis.get(CURSOR)) ?? '0'
     const r = await ctx.fetch(`${HORIZON[n.name]}/accounts/${to}/payments?order=asc&limit=50&cursor=${encodeURIComponent(cursor)}&join=transactions`, { signal: AbortSignal.timeout(20_000) }).catch(() => null)
@@ -109,8 +110,25 @@ async function handle(ctx: Ctx, n: StellarDeployment, kp: Keypair, opId: string,
   }
 }
 
-/** A payment for an app payout or a developer top-up (memos from ORDER_MEMOS up). USDC only. */
+/** A payment for an app payout or a developer top-up (memos from ORDER_MEMOS up). USDC only, except payouts to Klyro users. */
 async function handleOrder(ctx: Ctx, kp: Keypair, opId: string, txHash: string, d: { asset: 'XLM' | 'USDC' | null; amount: string; memo: string | null; from: string | null }) {
+  const kpo = (await ctx.db.query('select * from klyro_payouts where deposit_memo = $1', [d.memo])).rows[0]
+  if (kpo) {
+    const claim = await ctx.db.query(
+      `insert into stellar_deposits (op_id, tx_hash, from_address, asset, amount, memo, address, status, error) values ($1,$2,$3,$4,$5,$6,$7,'forwarding',null) on conflict (op_id) do nothing returning op_id`,
+      [opId, txHash, d.from, d.asset ?? 'other', d.amount, d.memo, kpo.to_address],
+    )
+    if (!claim.rowCount) return
+    try {
+      const { fundKlyroPayout } = await import('./klyro-payouts')
+      const r = await fundKlyroPayout(ctx, kp, kpo, d, txHash)
+      await ctx.db.query(`update stellar_deposits set status = $2, forward_tx = $3, staff_note = $4, updated_at = now() where op_id = $1`, [opId, r.forwarded ? 'forwarded' : 'resolved', r.tx, `klyro payout ${kpo.id}${r.note ? `: ${r.note}` : ''}`])
+    } catch (e) {
+      await ctx.db.query(`update stellar_deposits set status = 'failed', error = $2, updated_at = now() where op_id = $1`, [opId, `klyro payout ${kpo.id}: ${(e as Error).message.slice(0, 250)}`])
+      ctx.log.error({ opId, payout: kpo.id, err: (e as Error).message }, 'klyro payout delivery failed')
+    }
+    return
+  }
   const [payout, topup] = await Promise.all([
     ctx.db.query('select * from cashout_orders where deposit_memo = $1', [d.memo]),
     ctx.db.query('select owner from dev_balances where topup_memo = $1', [d.memo]),

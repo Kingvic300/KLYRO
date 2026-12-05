@@ -10,7 +10,7 @@ import { b64Field } from '../dtos/common.dto'
 import { rateLimit } from '../utils/ratelimit'
 import { b64url, decodeB64, randomToken } from '../utils/encoding'
 import { verifyAssertion } from './auth/webauthn'
-import { stellarAddress, recipientAddress, amount as amountField, fromUnits, muxed, toUnits } from './stellar/actions'
+import { stellarAddress, recipientAddress, amount as amountField, baseAccount, fromUnits, muxed, toUnits } from './stellar/actions'
 import { stellarNet } from './stellar/net'
 import { readAccount } from './stellar/state'
 import { uncompressed } from './stellar/core'
@@ -281,6 +281,91 @@ export class ConnectService {
     const row = (await ctx.db.query(`update cashout_orders set fee_usdc = $2, deposit_memo = nextval('order_deposit_memo_seq') where id = $1 returning *`, [opened.id, cashoutFee(ctx, opened.amount_usdc)])).rows[0]
     await meter(ctx, app.id, 'naira_payout', Number(row.amount_usdc))
     return (res.status(201), { payout: appPayout(row), deposit: deposit(row), replayed: false })
+  }
+
+  /** Pays a Klyro user (by wallet address or username): the app funds Klyro's deposit account, Klyro delivers. */
+  async postKlyroPayouts(devApp: DevApp, body: Reader, res: Response) {
+    const ctx = this.ctx
+    const n = stellarNet(ctx)
+    const { depositAccount } = await import('./stellar/deposits')
+    const kp = depositAccount(ctx)
+    if (!n || !kp) throw unavailable('Payouts to Klyro users are not set up on this deployment yet.', 'payouts_unavailable')
+    const i = body(
+      z.object({
+        to: z.string().trim().min(3).max(69),
+        asset: z.enum(['USDC', 'XLM']),
+        amount: amountField,
+        idempotencyKey: z.string().trim().min(8).max(100),
+        customerRef: z.string().regex(/^[\w.:@-]{1,64}$/).optional(),
+        metadata: z.record(z.string(), z.unknown()).optional(),
+      }),
+    )
+    const { findKlyroWallet, payoutDeposit, publicPayout, PAYOUT_HOURS } = await import('./stellar/klyro-payouts')
+    const prior = (await ctx.db.query('select * from klyro_payouts where app_id = $1 and idempotency_key = $2', [devApp.id, i.idempotencyKey])).rows[0]
+    if (prior) return { payout: publicPayout(prior), deposit: payoutDeposit(kp, prior), replayed: true }
+    if (i.metadata && JSON.stringify(i.metadata).length > 2000) throw bad('metadata is limited to 2,000 characters.')
+    if (toUnits(i.amount) <= 0n) throw bad('amount must be more than 0.')
+    await rateLimit(ctx.redis, `kpo:${devApp.id}`, 600, 3600)
+    const w = await findKlyroWallet(ctx, n.name, i.to)
+    if (!w) throw new ApiError(404, 'not_klyro', 'That is not a Klyro wallet or username. Check it with GET /v1/connect/accounts/:address first.')
+    const id = `kpo_${randomToken(9)}`
+    const { rows } = await ctx.db.query(
+      `insert into klyro_payouts (id, app_id, network, to_address, username, asset, amount, idempotency_key, customer_ref, metadata, expires_at)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, now() + make_interval(hours => $11)) on conflict (app_id, idempotency_key) do nothing returning *`,
+      [id, devApp.id, n.name, w.address, w.username, i.asset, i.amount, i.idempotencyKey, i.customerRef ?? null, i.metadata === undefined ? null : JSON.stringify(i.metadata), PAYOUT_HOURS],
+    )
+    // Raced with the same key: return the one that won.
+    const row = rows[0] ?? (await ctx.db.query('select * from klyro_payouts where app_id = $1 and idempotency_key = $2', [devApp.id, i.idempotencyKey])).rows[0]
+    await meter(ctx, devApp.id, 'klyro_payout')
+    return (res.status(rows[0] ? 201 : 200), { payout: publicPayout(row), deposit: payoutDeposit(kp, row), replayed: !rows[0] })
+  }
+
+  async getKlyroPayoutsById(id: string, devApp: DevApp) {
+    const ctx = this.ctx
+    const { publicPayout, payoutDeposit } = await import('./stellar/klyro-payouts')
+    const { depositAccount } = await import('./stellar/deposits')
+    const o = (await ctx.db.query('select * from klyro_payouts where id = $1 and app_id = $2', [id, devApp.id])).rows[0]
+    if (!o) throw notFound('No such payout.')
+    await meter(ctx, devApp.id, 'read')
+    const kp = depositAccount(ctx)
+    return { payout: publicPayout(o), deposit: o.status === 'awaiting_deposit' && kp ? payoutDeposit(kp, o) : null }
+  }
+
+  async getKlyroPayouts(devApp: DevApp, query: Reader) {
+    const ctx = this.ctx
+    const q = query(z.object({ customerRef: z.string().max(64).optional() }))
+    const { publicPayout } = await import('./stellar/klyro-payouts')
+    const { rows } = await ctx.db.query('select * from klyro_payouts where app_id = $1 and ($2::text is null or customer_ref = $2) order by created_at desc limit 50', [devApp.id, q.customerRef ?? null])
+    await meter(ctx, devApp.id, 'read')
+    return { items: rows.map(publicPayout) }
+  }
+
+  /**
+   * Is this address (or username) a Klyro wallet, and can it receive USDC and XLM? Klyro wallets are
+   * contract accounts: they hold any Stellar token through its contract, with no trustline. For other
+   * G addresses Klyro asks the network (an account must exist, and hold a USDC trustline for USDC).
+   */
+  async getAccountsByAddress(address: string, devApp: DevApp) {
+    const ctx = this.ctx
+    const n = stellarNet(ctx)
+    if (!n) throw unavailable('Stellar is not enabled on this deployment.')
+    const { findKlyroWallet } = await import('./stellar/klyro-payouts')
+    const who = address.trim()
+    const base = /^M[A-Z2-7]{68}$/.test(who) ? baseAccount(who) : who
+    await meter(ctx, devApp.id, 'read')
+    const w = await findKlyroWallet(ctx, n.name, base)
+    if (w) return { address: w.address, isKlyro: true, username: w.username, canReceive: { USDC: true, XLM: true } }
+    if (/^G[A-Z2-7]{55}$/.test(base)) {
+      const { HORIZON } = await import('./stellar/cashout')
+      const r = await ctx.fetch(`${HORIZON[n.name]}/accounts/${base}`, { signal: AbortSignal.timeout(10_000) }).catch(() => null)
+      if (r?.status === 404) return { address: base, isKlyro: false, username: null, canReceive: { USDC: false, XLM: false }, note: 'This account does not exist on Stellar yet. A payment of at least 1 XLM (create_account) would create it.' }
+      if (!r?.ok) throw unavailable('Could not reach the Stellar network to check this account. Try again.')
+      const acct = (await r.json()) as { balances?: { asset_type: string; asset_code?: string; asset_issuer?: string; is_authorized?: boolean }[] }
+      const usdc = (acct.balances ?? []).some((b) => b.asset_code === 'USDC' && b.asset_issuer === n.usdcIssuer && b.is_authorized !== false)
+      return { address: base, isKlyro: false, username: null, canReceive: { USDC: usdc, XLM: true } }
+    }
+    if (/^C[A-Z2-7]{55}$/.test(base)) return { address: base, isKlyro: false, username: null, canReceive: { USDC: null, XLM: null }, note: 'A contract that is not a Klyro wallet. Token contracts can pay it, but Klyro cannot tell whether it can use the funds.' }
+    throw notFound('No Klyro wallet with that username, and it is not a Stellar address.')
   }
 
   async getNairaPayoutsById(id: string, devApp: DevApp) {

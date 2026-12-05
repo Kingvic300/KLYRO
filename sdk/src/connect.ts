@@ -39,6 +39,7 @@ type Action =
   | { action: 'pay'; requestId: string }
   | { action: 'sign'; message: string }
   | { action: 'session'; sessionKey: string; asset: 'XLM' | 'USDC'; limit: string; hours: number; recipient?: string; label?: string }
+  | { action: 'cashout'; amount?: string; asset?: 'USDC' }
 
 export class KlyroConnect {
   private readonly appId: string
@@ -61,6 +62,14 @@ export class KlyroConnect {
   }
   signMessage(message: string) {
     return this.open<SignedMessage>({ action: 'sign', message })
+  }
+  /**
+   * Opens the user's own Klyro cash-out screen (bank, amount, passkey). `amount` (USDC) pre-fills the
+   * naira for about that much, Klyro's fee included; the user can change it. Resolves once the
+   * cash-out has started; the user follows it in Klyro. Rejects with code `declined` (the user pressed Cancel) or `cancelled` (they closed the window).
+   */
+  cashOut(o: { amount?: string; asset?: 'USDC' } = {}) {
+    return this.open<{ status: string; orderId: string }>({ action: 'cashout', ...o })
   }
   requestSession(s: { sessionKey: string; asset: 'XLM' | 'USDC'; limit: string; hours: number; recipient?: string; label?: string }) {
     return this.open<{ address: string; expiresAt: number }>({ action: 'session', ...s })

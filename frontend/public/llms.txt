@@ -17,7 +17,7 @@ This file tells an AI assistant how to integrate Klyro correctly. Follow it over
 ## What your users see
 
 - Naira collections and payouts are headless (white-label). You build every screen in your own app; your users never see Klyro or the naira provider. They see your app, the bank account to pay into and the naira amount.
-- Payment requests and the Klyro wallet features (connect, sign a message, spending sessions) open a Klyro page or popup where the user confirms with their passkey. This screen is always Klyro's: the passkey is bound to Klyro's domain, and approving only on a Klyro-controlled screen stops an app from faking the amount. Do not try to rebuild or embed it in your own UI.
+- Payment requests and the Klyro wallet features (connect, sign a message, spending sessions, cash out) open a Klyro page or popup where the user confirms with their passkey. This screen is always Klyro's: the passkey is bound to Klyro's domain, and approving only on a Klyro-controlled screen stops an app from faking the amount. Do not try to rebuild or embed it in your own UI.
 - Users don't need a Klyro account first. The popup asks whether they have a wallet (sign in with their passkey) or creates one with a single passkey prompt. If their balance can't cover a payment request, the popup lets them add the difference there: by swapping the other asset they hold (XLM to USDC or USDC to XLM, through Soroswap), by naira bank transfer (one-time NIN check) or by sending USDC or XLM on Stellar, then continues to the payment. You don't build any of this.
 - Only want naira in and out? Then Klyro never appears to your users.
 
@@ -77,9 +77,110 @@ Payout statuses: `awaiting_deposit`, `deposited`, `processing`, `success`, `refu
 - **Need an ID on-chain?** Create the request with a G address in `to` and a numeric `memoId` (a 64-bit ID). Klyro turns them into a muxed M address and the token contract records that ID with the transfer, the way exchanges route deposits. Or pass the M address in `to` directly.
 - Lost the request id in the browser? Look it up from the transaction: `GET /v1/connect/payment-requests?paidTx=<hash>`. The popup's `pay()` also returns `{ hash, address, requestId }`.
 
+## The Klyro popup (connect, pay, cashOut)
+
+The SDK isn't on npm, so open the popup yourself; it's a few lines. From a click handler:
+
+```ts
+const KLYRO = 'https://klyro-w48l.vercel.app'
+function klyroPopup<T>(appId: string, request: Record<string, unknown>): Promise<T> {
+  const popup = window.open(`${KLYRO}/connect?app=${encodeURIComponent(appId)}`, 'klyro-connect', 'popup,width=440,height=680')
+  if (!popup) return Promise.reject(Object.assign(new Error('Popup blocked'), { code: 'popup_blocked' }))
+  return new Promise((resolve, reject) => {
+    const finish = (f: () => void) => (window.removeEventListener('message', onMessage), clearInterval(watch), f())
+    const onMessage = (e: MessageEvent) => {
+      if (e.origin !== KLYRO || e.source !== popup) return
+      if (e.data?.type === 'klyro:ready') popup.postMessage({ type: 'klyro:request', ...request }, KLYRO)
+      if (e.data?.type === 'klyro:result') finish(() => (e.data.error ? reject(Object.assign(new Error(e.data.error.message), { code: e.data.error.code })) : resolve(e.data.result)))
+    }
+    const watch = setInterval(() => popup.closed && finish(() => reject(Object.assign(new Error('Closed'), { code: 'cancelled' }))), 500)
+    window.addEventListener('message', onMessage)
+  })
+}
+```
+
+Your page's origin must be in the app's allowed origins (console), or the popup won't answer. Requests:
+
+| `request` | Result |
+| --- | --- |
+| `{ action: 'connect' }` | `{ address, network }`: the user's Klyro wallet, a C... contract address |
+| `{ action: 'pay', requestId }` | `{ hash, address, requestId }` |
+| `{ action: 'sign', message }` | `{ address, message, publicKey, assertion }` |
+| `{ action: 'session', sessionKey, asset, limit, hours, recipient?, label? }` | `{ address, expiresAt }` |
+| `{ action: 'cashout', amount?, asset?: 'USDC' }` | `{ status, orderId }` |
+
+Errors reject with `code`: `declined` (the user said no), `cancelled` (they closed the window), `popup_blocked`.
+
+### Cash out inside your app: `{ action: 'cashout' }`
+
+Opens the user's own Klyro cash-out screen: they choose the bank and naira amount, Klyro shows the account holder's name, and they confirm with their passkey. `amount` (USDC) pre-fills the naira for about that much, Klyro's 0.2% cash-out fee included; the user can change it. Cash-out is from USDC only. It resolves once the cash-out has started (`status` is usually `deposited`); the naira then reaches the bank, usually within minutes. The order belongs to the user: you don't get its webhooks and can't read it with your API key, and the user follows it in Klyro. If the bank payout fails, the USDC goes back to their Klyro wallet.
+
+## Paying Klyro users (winnings, withdrawals, refunds)
+
+A Klyro wallet is a Stellar contract account: the C... address `connect()` returns. Check an address before you send:
+
+| Call | Returns |
+| --- | --- |
+| GET /v1/connect/accounts/:addressOrUsername | `{ address, isKlyro, username, canReceive: { USDC, XLM }, note? }` |
+
+- Takes a G, C or M address, or a Klyro username (with or without `@`). For a username, `address` is the wallet it points to.
+- A Klyro wallet can always receive USDC and XLM: no trustline, and the user's lock, limits and allowlist only restrict what leaves it.
+- For other G addresses Klyro asks the network: `XLM` is false when the account doesn't exist yet, `USDC` is false without a USDC trustline. For a C address that isn't a Klyro wallet both are `null` (Klyro can't tell).
+
+There are two ways to pay one.
+
+### 1. Directly from your G account (no Klyro call needed)
+
+A classic `payment` operation can't send to a C address. Call the token's Stellar Asset Contract instead: `transfer(from, to, amount)`, as an `invoke_host_function` transaction signed by your account.
+
+- USDC contract (mainnet): `CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75` (Circle's USDC, issuer `GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN`). XLM contract (mainnet): `CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA`.
+- `amount` is an i128 in the token's smallest unit: 7 decimals, so 1 USDC is `10000000`.
+- Your G account needs the USDC (it already has a trustline if it holds USDC) and some XLM for the fee. The Klyro wallet needs nothing.
+- The transaction must be simulated first (`prepareTransaction`) to get its resource fee. It holds one operation, so it's one transfer per transaction; send several transactions (one source account, sequential) for many users. It can't carry a memo: keep your own record of the hash, or use way 2.
+- It's final. Check the address first; there's no reversing a transfer to the wrong contract.
+
+```ts
+import { Address, Contract, Horizon, Keypair, Networks, TransactionBuilder, nativeToScVal, rpc } from '@stellar/stellar-sdk'
+
+const RPC = new rpc.Server('https://mainnet.sorobanrpc.com') // or your RPC provider
+const USDC = 'CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75'
+
+export async function payKlyroWallet(treasury: Keypair, to: string, usdc: string) {
+  const units = BigInt(Math.round(Number(usdc) * 1e7)) // or parse the decimal string exactly
+  const source = await RPC.getAccount(treasury.publicKey())
+  const op = new Contract(USDC).call('transfer', new Address(treasury.publicKey()).toScVal(), new Address(to).toScVal(), nativeToScVal(units, { type: 'i128' }))
+  const tx = new TransactionBuilder(source, { fee: '100000', networkPassphrase: Networks.PUBLIC }).addOperation(op).setTimeout(60).build()
+  const prepared = await RPC.prepareTransaction(tx) // simulates; adds the resource fee and auth
+  prepared.sign(treasury)
+  const sent = await RPC.sendTransaction(prepared)
+  if (sent.status === 'ERROR') throw new Error('Refused: ' + JSON.stringify(sent.errorResult))
+  for (;;) {
+    const r = await RPC.getTransaction(sent.hash)
+    if (r.status === 'SUCCESS') return sent.hash
+    if (r.status === 'FAILED') throw new Error('Failed on-chain: ' + sent.hash)
+    await new Promise((x) => setTimeout(x, 1500))
+  }
+}
+```
+
+### 2. Through Klyro, from any wallet (classic payment, idempotent, with webhooks)
+
+| Call | Body or query | Returns |
+| --- | --- | --- |
+| POST /v1/connect/payouts/klyro | `{ to, asset: "USDC" or "XLM", amount, idempotencyKey, customerRef?, metadata? }` | `{ payout, deposit, replayed }` |
+| GET /v1/connect/payouts/klyro/:id | | `{ payout, deposit }` (`deposit` only while it waits) |
+| GET /v1/connect/payouts/klyro?customerRef= | | Your latest 50 |
+
+- `to` is the user's Klyro wallet (C..., or M with its base) or Klyro username. Anything else answers `404` with code `not_klyro`.
+- Fund it: send exactly `deposit.amount` of `deposit.asset` on Stellar to `deposit.address` with `deposit.memo` as an ID memo (or to `deposit.muxed`, which carries the memo), before `deposit.expiresAt` (24 hours). A classic payment from your G account works.
+- Klyro delivers `amount` to the user and the payout becomes `delivered`, usually within a minute. Klyro pays the delivery network fee and charges nothing beyond the API call.
+- Any extra is sent back to the address that paid. Too little, the wrong asset, or a deposit after it expired is all sent back, and the payout is `failed` or `expired`. Pay from an address that can receive it back (for USDC, it has the trustline).
+- Same `idempotencyKey` returns the same payout (`replayed: true`); derive it from your own record, e.g. `withdrawal-${id}`.
+- Statuses: `awaiting_deposit`, `delivering`, `delivered`, `failed`, `expired`. Webhooks: `klyro.payout.delivered`, `klyro.payout.failed`, `klyro.payout.expired`, with the payout as `data`. Treat `delivered` as done; a `failed` payout with no `refundTx` is one Klyro is checking by hand.
+
 ## Webhooks
 
-Set an https webhook URL for the app in the console. Events: `naira.order.<status>`, `naira.payout.<status>`, `payment.confirmed`. A `payment.confirmed` body's `data` has `requestId`, `network`, `to`, `from`, `asset`, `amount` (what the payer paid), `fee` (Klyro's 0.5% taken from it, "0" if charged to your balance), `received` (what reached you), `requestedAmount`, `memo` (the request's memo; always the request's, since the transaction has none), `tx` and `paidAt`. The body is JSON `{ "event": "...", "data": { ... }, "sentAt": "<ISO time>" }`, with the headers `X-Klyro-Event` and `X-Klyro-Delivery` (a delivery ID; use it to ignore repeats). Failed deliveries are retried with backoff.
+Set an https webhook URL for the app in the console. Events: `naira.order.<status>`, `naira.payout.<status>`, `klyro.payout.<status>`, `payment.confirmed`. A `payment.confirmed` body's `data` has `requestId`, `network`, `to`, `from`, `asset`, `amount` (what the payer paid), `fee` (Klyro's 0.5% taken from it, "0" if charged to your balance), `received` (what reached you), `requestedAmount`, `memo` (the request's memo; always the request's, since the transaction has none), `tx` and `paidAt`. The body is JSON `{ "event": "...", "data": { ... }, "sentAt": "<ISO time>" }`, with the headers `X-Klyro-Event` and `X-Klyro-Delivery` (a delivery ID; use it to ignore repeats). Failed deliveries are retried with backoff.
 
 Each request has the header `X-Klyro-Signature: t=<unix seconds>,v1=<hex>`, where `v1` is the HMAC-SHA256 of the string `<t>.<raw body>` keyed with the webhook secret. Reject it when the signature does not match (compare in constant time) or `t` is more than 5 minutes from now.
 

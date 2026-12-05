@@ -141,6 +141,7 @@ const sections: Section[] = [
           rows={[
             ['connect()', '{ address, network }', 'Asks to connect. Creates a passkey account in place if the user has none.'],
             ['pay(requestId)', '{ hash, address, requestId }', 'Pays a payment request your server created. Amount and recipient are fixed by the request.'],
+            ['cashOut({ amount? })', '{ status, orderId }', "Opens the user's own Klyro cash-out screen (bank, amount, passkey). amount (USDC) pre-fills the naira. The order is the user's: they follow it in Klyro."],
             ['signMessage(message)', 'SignedMessage', 'A passkey signature over your message, bound to your app. Check it on your server with verifyMessage.'],
             ['requestSession(s)', '{ address, expiresAt }', '{ sessionKey, asset, limit, hours, recipient?, label? }: a key your app holds that can spend up to limit of one asset for that many hours, optionally to one recipient only.'],
           ]}
@@ -175,6 +176,8 @@ await fetch('/login', { method: 'POST', body: JSON.stringify(signed) })`,
             ['createPaymentRequest', 'PaymentRequest', '{ to, memoId?, asset, amount?, memo?, expiresInSecs? }: a request your customer pays in the popup, or by opening its url. asset is XLM or USDC. Payments from Klyro wallets carry no on-chain memo: match by id or paidTx, or set memoId (with a G address) to have the 64-bit ID recorded on-chain through a muxed M address.'],
             ['getPaymentRequest', 'PaymentRequestDetail', '(id): to, asset, amount, memo, status (open, pending, paid, failed, expired, refunded), paidTx, paidBy, paidAmount, klyroFee (0.5%, taken from the payment), receivedAmount (what reached you), paidAt.'],
             ['findPaymentRequestByTx', 'PaymentRequestDetail | null', '(paidTx): the request a transaction paid, if it was yours. For when your page lost the request id.'],
+            ['lookupAccount', 'KlyroAccount', '(address or username): isKlyro, username, canReceive { USDC, XLM }. Check a withdrawal address before you send.'],
+            ['createKlyroPayout', '{ payout, deposit }', '{ to, asset, amount, idempotencyKey, customerRef?, metadata? }: pay a Klyro user. Send deposit.amount to deposit.address with deposit.memo; Klyro delivers it. Webhooks klyro.payout.<status>.'],
             ['verifyMessage', 'boolean', '(signed): true when the signature came from a passkey on that account, for your app and that exact message.'],
             ['verifyWebhook', 'boolean', '(rawBody, header, secret): checks X-Klyro-Signature on payment.confirmed webhooks (HMAC-SHA256, 5 minute tolerance).'],
           ]}

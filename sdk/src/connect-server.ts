@@ -36,6 +36,39 @@ export interface PaymentRequestDetail extends PaymentRequest {
   paidAt: string | null
 }
 
+export interface KlyroAccount {
+  address: string
+  isKlyro: boolean
+  username: string | null
+  /** null: Klyro can't tell (a contract that isn't a Klyro wallet). */
+  canReceive: { USDC: boolean | null; XLM: boolean | null }
+  note?: string
+}
+export interface KlyroPayout {
+  id: string
+  to: string
+  username: string | null
+  asset: 'USDC' | 'XLM'
+  amount: string
+  status: 'awaiting_deposit' | 'delivering' | 'delivered' | 'failed' | 'expired'
+  customerRef: string | null
+  metadata: Record<string, unknown> | null
+  depositTx: string | null
+  deliveredTx: string | null
+  refundTx: string | null
+  error: string | null
+  expiresAt: string
+  createdAt: string
+}
+export interface KlyroPayoutDeposit {
+  address: string
+  memo: string
+  muxed: string
+  asset: 'USDC' | 'XLM'
+  amount: string
+  expiresAt: string
+}
+
 /** A naira payment one of your users makes by bank transfer; you receive USDC at your settlement address. */
 export interface NairaOrder {
   id: string
@@ -100,6 +133,21 @@ export class KlyroServer {
   /** The request a transaction paid, if it was one of yours (empty otherwise). */
   async findPaymentRequestByTx(paidTx: string) {
     return (await this.req<{ items: PaymentRequestDetail[] }>('GET', `/v1/connect/payment-requests?paidTx=${encodeURIComponent(paidTx)}`)).items[0] ?? null
+  }
+  /* ------------------------------------------------ Klyro users */
+  /** Whether an address (G/C/M) or username is a Klyro wallet, and whether it can receive USDC and XLM. Check before you send. */
+  lookupAccount(addressOrUsername: string) {
+    return this.req<KlyroAccount>('GET', `/v1/connect/accounts/${encodeURIComponent(addressOrUsername)}`)
+  }
+  /** Pays a Klyro user: fund `deposit` (send exactly deposit.amount of deposit.asset with deposit.memo) and Klyro delivers it. */
+  createKlyroPayout(p: { to: string; asset: 'USDC' | 'XLM'; amount: string; idempotencyKey: string; customerRef?: string; metadata?: Record<string, unknown> }) {
+    return this.req<{ payout: KlyroPayout; deposit: KlyroPayoutDeposit; replayed: boolean }>('POST', '/v1/connect/payouts/klyro', p)
+  }
+  getKlyroPayout(id: string) {
+    return this.req<{ payout: KlyroPayout; deposit: KlyroPayoutDeposit | null }>('GET', `/v1/connect/payouts/klyro/${encodeURIComponent(id)}`)
+  }
+  listKlyroPayouts(customerRef?: string) {
+    return this.req<{ items: KlyroPayout[] }>('GET', `/v1/connect/payouts/klyro${customerRef ? `?customerRef=${encodeURIComponent(customerRef)}` : ''}`)
   }
   /* ------------------------------------------------ naira collections */
 

@@ -96,6 +96,31 @@ export class ConnectController {
     return this.svc.postNairaPayouts(devApp, body, res)
   }
 
+  @Post('payouts/klyro')
+  @HttpCode(200)
+  @UseGuards(ConnectKeyGuard)
+  postKlyroPayouts(@Var('devApp') devApp: DevApp, @BodyReader() body: Reader, @Res({ passthrough: true }) res: Response) {
+    return this.svc.postKlyroPayouts(devApp, body, res)
+  }
+
+  @Get('payouts/klyro')
+  @UseGuards(ConnectKeyGuard)
+  getKlyroPayouts(@Var('devApp') devApp: DevApp, @QueryReader() query: Reader) {
+    return this.svc.getKlyroPayouts(devApp, query)
+  }
+
+  @Get('payouts/klyro/:id')
+  @UseGuards(ConnectKeyGuard)
+  getKlyroPayoutsById(@Param('id') id: string, @Var('devApp') devApp: DevApp) {
+    return this.svc.getKlyroPayoutsById(id, devApp)
+  }
+
+  @Get('accounts/:address')
+  @UseGuards(ConnectKeyGuard)
+  getAccountsByAddress(@Param('address') address: string, @Var('devApp') devApp: DevApp) {
+    return this.svc.getAccountsByAddress(address, devApp)
+  }
+
   @Get('naira/payouts/:id')
   @UseGuards(ConnectKeyGuard)
   getNairaPayoutsById(@Param('id') id: string, @Var('devApp') devApp: DevApp) {

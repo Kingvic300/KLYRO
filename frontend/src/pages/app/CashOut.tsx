@@ -32,7 +32,11 @@ export default function CashOut() {
   )
 }
 
-function CashOutFlow() {
+/**
+ * `embedded`: inside the Klyro Connect popup, opened by an app's cashOut(). `usdc` pre-fills the
+ * naira for about that much USDC (Klyro's fee included); `onStarted` hands the order back to the app.
+ */
+export function CashOutFlow({ embedded }: { embedded?: { usdc?: string; onStarted: (o: CashoutOrder) => void } } = {}) {
   const { address, state, reload } = useStellarState()
   const [opts, setOpts] = useState<Awaited<ReturnType<typeof cashout.options>> | null>(null)
   // Pay hands over a bank account number (and a naira amount) typed there.
@@ -53,6 +57,13 @@ function CashOutFlow() {
     refresh()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [address])
+  // An app asked to cash out about this much USDC: the naira for it, after Klyro's fee, rounded down.
+  useEffect(() => {
+    const usdc = Number(embedded?.usdc)
+    if (!opts?.rate || !(usdc > 0) || amount) return
+    setAmount(String(Math.floor(((usdc / (1 + opts.feeBps / 10_000)) * opts.rate) / 100) * 100))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opts])
   // Follow orders in flight.
   const open = orders.filter((o) => !DONE.has(o.status))
   useEffect(() => {
@@ -79,7 +90,7 @@ function CashOutFlow() {
     }
   }, [address, bankCode, account])
 
-  if (!address || !opts) return <div className="grid gap-5 lg:grid-cols-[1.2fr_1fr]"><SkeletonPanel rows={4} /><SkeletonPanel rows={3} /></div>
+  if (!address || !opts) return embedded ? <SkeletonPanel rows={4} /> : <div className="grid gap-5 lg:grid-cols-[1.2fr_1fr]"><SkeletonPanel rows={4} /><SkeletonPanel rows={3} /></div>
   if (!opts.enabled)
     return (
       <Panel label="Cash out" aside={<Banknote className="size-3.5 text-dim" />}>
@@ -106,8 +117,9 @@ function CashOutFlow() {
       })
       const q = got.q
       if (!sent || !q) return
-      await cashout.deposit(address, q.order.id, sent.hash)
+      const started = await cashout.deposit(address, q.order.id, sent.hash)
       toast.success('Cash-out started', `${naira(q.order.amountNgn)} to ${q.order.bank.name}`)
+      if (embedded) return embedded.onStarted(started.order)
       setAmount('')
       reload()
       refresh()
@@ -119,7 +131,7 @@ function CashOutFlow() {
   }
 
   return (
-    <div className="grid gap-5 lg:grid-cols-[1.2fr_1fr]">
+    <div className={embedded ? 'space-y-4' : 'grid gap-5 lg:grid-cols-[1.2fr_1fr]'}>
       <Panel label="To a bank account" aside={<Banknote className="size-3.5 text-dim" />}>
         <div className="space-y-3 p-5">
           <label className="block">
@@ -153,7 +165,7 @@ function CashOutFlow() {
           <p className="text-xs text-dim">Paid out by Linq. Your passkey signs a normal Klyro transfer, so your limits and lock still apply. If the bank payout fails, the USDC comes back to this account.</p>
         </div>
       </Panel>
-      <Panel label="Recent cash-outs">
+      {!embedded && <Panel label="Recent cash-outs">
         <div className="space-y-2 p-5 text-sm">
           {orders.length === 0 && <p className="text-dim">No cash-outs yet. Each one shows here until the money reaches the bank.</p>}
           {orders.slice(0, 8).map((o) => (
@@ -170,7 +182,7 @@ function CashOutFlow() {
             </div>
           ))}
         </div>
-      </Panel>
+      </Panel>}
     </div>
   )
 }
