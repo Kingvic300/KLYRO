@@ -42,7 +42,7 @@ describe('serverless mode', () => {
     expect((await api.get('/v1/cron/tick', { authorization: 'Bearer wrong-secret-0000000000' })).status).toBe(401)
     const ok = await api.get('/v1/cron/tick', { authorization: `Bearer ${SECRET}` })
     expect(ok.status).toBe(200)
-    expect(ok.body.ran).toEqual({ relay: 'ok', recovery: 'ok', notify: 'ok', indexer: 'ok', cleanup: 'ok', bridge: 'ok', recurring: 'ok', 'stellar-upkeep': 'ok', webhooks: 'ok' })
+    expect(ok.body.ran).toEqual({ relay: 'ok', recovery: 'ok', notify: 'ok', indexer: 'ok', recurring: 'ok', webhooks: 'ok', bridge: 'ok', cashout: 'ok', onramp: 'ok', bills: 'ok', deposits: 'ok', 'stellar-upkeep': 'ok', cleanup: 'ok' })
   })
 
   it('refuses file-based guardian keys on a serverless host', async () => {
