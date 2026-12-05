@@ -152,7 +152,7 @@ export function TopUp({ d, onSent }: { d: DevBilling; onSent: () => void }) {
 export function Pricing({ d }: { d: DevBilling }) {
   const rows: [string, string][] = [
     ['API calls', `${d.pricing.freeCallsPerMonth.toLocaleString()} free a month per app, then $${d.pricing.usdPer1kCalls} per 1,000`],
-    ['Klyro users paying your app', `${d.pricing.paymentFeeBps / 100}% of each payment, taken from the payment: you receive the rest. Your balance pays it only when a payer's wallet can't split it off (allowlist on, or paying with a wallet PIN).`],
+    ['Klyro users paying your app', `${d.pricing.paymentFeeBps / 100}% of each payment. You choose who pays it (feePaidBy): taken from the payment, or added on top for the payer. Your balance pays it only when a payer's wallet can't carry it (allowlist on, or a wallet PIN).`],
     ['Naira collections and payouts', "Klyro's fee is taken inside each payment"],
     ['Testnet', 'Never billed'],
   ]

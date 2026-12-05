@@ -9,6 +9,8 @@ import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom'
 import './index.css'
 import Landing from './pages/Landing'
 import Developers from './pages/Developers'
+import Changelog from './pages/Changelog'
+import Brand from './pages/Brand'
 import AppShell from './pages/app/AppShell'
 import Swap from './pages/app/Swap'
 import Assistant from './pages/app/Assistant'
@@ -49,6 +51,8 @@ import { RouteError } from './components/RouteError'
 const router = createBrowserRouter([
   { path: '/', element: <Landing />, errorElement: <RouteError /> },
   { path: '/developers', element: <Developers />, errorElement: <RouteError /> },
+  { path: '/changelog', element: <Changelog />, errorElement: <RouteError /> },
+  { path: '/brand', element: <Brand />, errorElement: <RouteError /> },
   { path: '/developers/apply', element: <DevApply />, errorElement: <RouteError /> },
   { path: '/console', element: <Console />, errorElement: <RouteError /> },
   {

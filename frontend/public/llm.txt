@@ -67,15 +67,34 @@ Payout statuses: `awaiting_deposit`, `deposited`, `processing`, `success`, `refu
 
 | Call | Body or query | Returns |
 | --- | --- | --- |
-| POST /v1/connect/payment-requests | `{ to, memoId?, asset: "USDC" or "XLM", amount?, memo? (up to 80 chars), expiresInSecs? (300 to 7,776,000; default 86,400) }` | `{ id, url, status, to }` |
-| GET /v1/connect/payment-requests/:id | | `{ id, to, asset, amount, memo, status, expiresAt, paidTx, paidBy, paidAmount, klyroFee, receivedAmount, paidAt }` |
+| POST /v1/connect/payment-requests | `{ to, memoId?, asset: "USDC" or "XLM", amount?, memo? (up to 80 chars), expiresInSecs? (300 to 7,776,000; default 86,400), feePaidBy?: "merchant" or "payer", idempotencyKey?, metadata? }` | The request (below) plus `url` and `replayed` |
+| GET /v1/connect/payment-requests/:id | | The request |
 | GET /v1/connect/payment-requests?paidTx=<hash> | | `{ items: [...] }`: the request a transaction paid, if it was one of yours |
+| POST /v1/connect/payment-requests/:id/refunds | `{ amount?, idempotencyKey, metadata? }` | `{ refund, deposit, replayed }` |
+| GET /v1/connect/payment-requests/:id/refunds | | `{ items: [...] }` |
+
+A request: `{ id, to, asset, requestedAmount, paidAmount, fee, receivedAmount, feePaidBy, refundedAmount, memo, metadata, status, expiresAt, paidTx, paidBy, paidAt, createdAt }`.
 
 - `to` is a Stellar G, C or M address. Send the user to `url`, or open it with the Klyro popup: Klyro shows the payment, they confirm with their passkey, and you get a `payment.confirmed` webhook.
-- Statuses: `open`, `pending`, `paid`, `failed`, `expired`, `refunded`. `amount` is what you asked (null means any amount); `paidAmount` is what the payer paid; `klyroFee` is Klyro's 0.5% taken from it; `receivedAmount` is what reached `to`. Fulfil orders on `paidAmount` (the customer paid in full); book `receivedAmount` as your revenue.
+- Statuses: `open`, `pending`, `paid`, `failed`, `expired`, `refunded`.
+- **Amounts, named the same in the API and the webhook:**
+  - `requestedAmount`: what you asked (null: any amount).
+  - `paidAmount`: what the payer paid in total.
+  - `fee`: Klyro's 0.5% taken in the payment ("0" if it was charged to your prepaid balance instead).
+  - `receivedAmount`: what reached `to`. Always `paidAmount - fee`.
+  - Fulfil the order when `status` is `paid`; book `receivedAmount` as revenue. Don't compute the fee yourself.
+- **Who pays Klyro's 0.5% (`feePaidBy`):**
+  - `merchant`: taken from the payment. The payer pays 10, you receive 9.95.
+  - `payer`: added on top. The payer pays 10.05, you receive exactly 10. Use this if you check that the exact amount arrived.
+  - Left out, the app's default (console) applies; new apps default to `merchant`.
+  - If the payer's wallet can't carry the fee (their allowlist is on without Klyro on it, or they pay with a wallet PIN), it's charged to your prepaid balance instead: you receive the full amount and `fee` is "0", under either setting.
+- `idempotencyKey`: a retry with the same key returns the same request (`replayed: true`), whatever else the body says. Derive it from your order, e.g. `order-${order.id}`.
+- `metadata`: your JSON, up to 2,000 characters, returned by the API and in every webhook for the request. Use it for your own reference instead of `memo`, which the payer sees.
+- **Refunds:** POST /refunds sends money back to the wallet that paid, as a Klyro payout you fund. The response's `deposit` says what to send where (see "Paying Klyro users"). `amount` defaults to everything not yet refunded; refund in parts if you like, up to `paidAmount`. Each delivered refund adds to `refundedAmount` and sends `payment.refunded`; the request becomes `refunded` once it's all back. Klyro's fee isn't returned.
 - **No on-chain memo.** Payments from Klyro wallets are Soroban transactions (invoke_host_function from a C... contract wallet), and the Stellar protocol does not allow a transaction memo on them. The request's `memo` is kept by Klyro and returned by the API and the webhook, but it is not on the transaction. Match payments by the request `id` or by `paidTx`.
 - **Need an ID on-chain?** Create the request with a G address in `to` and a numeric `memoId` (a 64-bit ID). Klyro turns them into a muxed M address and the token contract records that ID with the transfer, the way exchanges route deposits. Or pass the M address in `to` directly.
 - Lost the request id in the browser? Look it up from the transaction: `GET /v1/connect/payment-requests?paidTx=<hash>`. The popup's `pay()` also returns `{ hash, address, requestId }`.
+- Deprecated, still sent until at least 2027-03-05: `amount` (= `requestedAmount`) and `klyroFee` (= `fee`).
 
 ## The Klyro popup (connect, pay, cashOut)
 
@@ -99,7 +118,21 @@ function klyroPopup<T>(appId: string, request: Record<string, unknown>): Promise
 }
 ```
 
-Your page's origin must be in the app's allowed origins (console), or the popup won't answer. Requests:
+Your page's origin must be in the app's allowed origins (console), or the popup won't answer.
+
+**Open it first, send the request later.** Browsers block popups opened after an `await`, so open the popup in the click handler and send the request when your server answers. The popup waits (it shows "Waiting for the app…") until it gets `klyro:request`, and it's only sent after `klyro:ready`, so the order doesn't matter:
+
+```ts
+button.onclick = () => {
+  // No await before this line: the click opens the popup.
+  const request = fetch('/api/checkout', { method: 'POST' }).then((r) => r.json()).then((j) => ({ action: 'pay', requestId: j.requestId }))
+  klyroPopup(APP_ID, request).then(onPaid, onError)
+}
+// In klyroPopup, accept a promise and post it once both are ready:
+//   if (e.data?.type === 'klyro:ready') Promise.resolve(request).then((r) => popup.postMessage({ type: 'klyro:request', ...r }, KLYRO), () => popup.close())
+```
+
+Requests:
 
 | `request` | Result |
 | --- | --- |
@@ -113,7 +146,9 @@ Errors reject with `code`: `declined` (the user said no), `cancelled` (they clos
 
 ### Cash out inside your app: `{ action: 'cashout' }`
 
-Opens the user's own Klyro cash-out screen: they choose the bank and naira amount, Klyro shows the account holder's name, and they confirm with their passkey. `amount` (USDC) pre-fills the naira for about that much, Klyro's 0.2% cash-out fee included; the user can change it. Cash-out is from USDC only. It resolves once the cash-out has started (`status` is usually `deposited`); the naira then reaches the bank, usually within minutes. The order belongs to the user: you don't get its webhooks and can't read it with your API key, and the user follows it in Klyro. If the bank payout fails, the USDC goes back to their Klyro wallet.
+Opens the user's own Klyro cash-out screen: they choose the bank and naira amount, Klyro shows the account holder's name, and they confirm with their passkey. `amount` (USDC) pre-fills the naira for about that much, Klyro's 0.2% cash-out fee included; the user can change it. Cash-out is from USDC only. It resolves once the cash-out has started (`status` is usually `deposited`); the naira then reaches the bank, usually within minutes. If the bank payout fails, the USDC goes back to their Klyro wallet.
+
+Follow it to tell the user when the naira arrives: your app gets `cashout.<status>` webhooks for cash-outs opened from it, and `GET /v1/connect/cashouts/:orderId` reads one. Both give `{ id, status, amountNgn, amountUsdc, bank: { name, accountLast4 }, paidNgn, refunded, error, createdAt, updatedAt }`, never the account holder's name or full number. Statuses: `awaiting_deposit`, `deposited`, `processing`, `success` (the naira is in the bank), `refund_due`, `refunding`, `refunded`, `failed`, `expired`.
 
 ## Paying Klyro users (winnings, withdrawals, refunds)
 
@@ -180,7 +215,18 @@ export async function payKlyroWallet(treasury: Keypair, to: string, usdc: string
 
 ## Webhooks
 
-Set an https webhook URL for the app in the console. Events: `naira.order.<status>`, `naira.payout.<status>`, `klyro.payout.<status>`, `payment.confirmed`. A `payment.confirmed` body's `data` has `requestId`, `network`, `to`, `from`, `asset`, `amount` (what the payer paid), `fee` (Klyro's 0.5% taken from it, "0" if charged to your balance), `received` (what reached you), `requestedAmount`, `memo` (the request's memo; always the request's, since the transaction has none), `tx` and `paidAt`. The body is JSON `{ "event": "...", "data": { ... }, "sentAt": "<ISO time>" }`, with the headers `X-Klyro-Event` and `X-Klyro-Delivery` (a delivery ID; use it to ignore repeats). Failed deliveries are retried with backoff.
+Set an https webhook URL for the app in the console. The body is JSON `{ "event": "...", "data": { ... }, "sentAt": "<ISO time>" }`, with the headers `X-Klyro-Event` and `X-Klyro-Delivery` (a delivery ID; use it to ignore repeats). Failed deliveries are retried with backoff. Events:
+
+| Event | `data` |
+| --- | --- |
+| `payment.confirmed` | `{ requestId, network, to, from, asset, requestedAmount, paidAmount, fee, receivedAmount, feePaidBy, refundedAmount, memo, metadata, status, tx, paidAt }` |
+| `payment.refunded` | The same, plus `refund` (the refund payout) |
+| `naira.order.<status>` | The naira order |
+| `naira.payout.<status>` | The naira payout |
+| `klyro.payout.<status>` | The payout to a Klyro user (refunds too: `requestId` is set) |
+| `cashout.<status>` | A cash-out opened from your app's `cashOut()` |
+
+`memo` is always the request's own (the transaction has none). Deprecated in `payment.confirmed`, still sent until at least 2027-03-05: `amount` (= `paidAmount`: it meant what was paid here, unlike the API) and `received` (= `receivedAmount`). New fields and events can appear at any time; ignore what you don't know.
 
 Each request has the header `X-Klyro-Signature: t=<unix seconds>,v1=<hex>`, where `v1` is the HMAC-SHA256 of the string `<t>.<raw body>` keyed with the webhook secret. Reject it when the signature does not match (compare in constant time) or `t` is more than 5 minutes from now.
 
@@ -239,18 +285,68 @@ app.post('/klyro/webhook', express.raw({ type: 'application/json' }), (req, res)
 - Naira orders and payouts: from ₦1,000 to ₦500,000 each. Split larger amounts into several orders.
 - Klyro's fee on naira collections and payouts: 0.2% of the USDC, taken inside the payment. Read the live value from `feeBps` on /naira/rate instead of hard-coding it.
 - Each app gets 500 free API calls a month, then $0.002 per call, paid from the app's prepaid USDC balance (topped up in the console).
-- Payments Klyro users make to your app through payment requests cost 0.5%, taken from the payment itself in the same transaction: the payer pays the requested amount and you receive it less 0.5% (10 USDC paid, 9.95 received). Read `klyroFee` and `receivedAmount` instead of computing them. When a payer's wallet can't split the fee off (their allowlist is on without Klyro on it, or they pay with a wallet PIN), you receive the full amount, `klyroFee` is "0" and the 0.5% is charged to your prepaid balance instead.
+- Payment requests: Klyro's 0.5% per payment, paid as `feePaidBy` says (above). Payouts to Klyro users: no fee beyond the API call.
 - When an app is past its free calls and its balance is empty, every call answers `402` with code `balance_required` until it is topped up.
 
-## Common error codes
+## API keys
 
-- `customer_not_verified`, `nin_not_verified`: verify the customer first with POST /naira/customers.
-- `nin_in_use`: that NIN is already verified elsewhere with the naira provider.
-- `naira_off`: naira is not enabled on this deployment.
-- `onramp_unavailable`: the provider is busy; retry shortly with the same idempotencyKey.
-- `balance_required` (402): top up the app's balance in the console.
+- Each app has a full key (`klyro_live_...`) and can have a read-only key (`klyro_live_ro_...`), made in the console. The read-only key can only make GET calls (lookups and status reads); anything else answers `403 read_only_key`. Give services that should never create requests or payouts the read-only key.
+- Both are shown once. Rotating either stops the old one at once.
+
+## Rate limits
+
+Per app, counted in fixed windows. Over a limit, the API answers `429` with code `veil_rate_limited` (the name is historical and won't change), a `Retry-After` header in seconds and `retryAfterSeconds` in the body. Wait that long, then retry with the same idempotency key.
+
+| What | Limit |
+| --- | --- |
+| All calls with an API key | 600 a minute |
+| POST /naira/customers | 60 an hour |
+| POST /naira/orders | 120 an hour |
+| POST /naira/verify-bank | 120 an hour |
+| POST /naira/payouts | 120 an hour |
+| POST /payouts/klyro | 600 an hour |
+
+## Errors
+
+Every error is JSON `{ "error": "<for people>", "code": "<for code>" }` with a matching HTTP status; some add fields (e.g. `retryAfterSeconds`). Branch on `code`; codes are never renamed.
+
+| Status | `code` | Meaning |
+| --- | --- | --- |
+| 400 | `invalid_request` | The body or query is wrong; `error` says which field |
+| 400 | `bad_memo_id` | `memoId` isn't a whole number below 2^64, or `to` isn't a G address |
+| 400 | `customer_not_verified` | Verify the customer with POST /naira/customers first |
+| 400 | `bank_not_found` | No such bank account |
+| 400 | `request_closed` | The payment request is paid, expired or otherwise closed |
+| 400 | `request_mismatch` | The payment doesn't match its request |
+| 400 | `not_paid` | Only a paid request can be refunded |
+| 400 | `refund_too_large` | More than is left to refund; `error` says how much is left |
+| 400 | `idempotency_conflict` | That idempotency key was used for something else |
+| 401 | `unauthorized` | Missing, unknown or revoked API key |
+| 402 | `balance_required` | Past the free calls with an empty balance; top up in the console |
+| 403 | `read_only_key` | A read-only key tried to create or change something |
+| 404 | `not_found` | No such route, or no such object for this app |
+| 404 | `not_klyro` | That address or username isn't a Klyro wallet |
+| 409 | `nin_in_use` | That NIN is already verified elsewhere with the naira provider |
+| 422 | `nin_not_verified` | The NIN didn't match the name |
+| 429 | `veil_rate_limited` | Over a rate limit; see `Retry-After` |
+| 500 | `internal_error` | Klyro failed; retry with the same idempotency key, and tell us if it keeps happening |
+| 503 | `naira_off` | Naira isn't enabled on this deployment |
+| 503 | `onramp_unavailable`, `cashout_unavailable` | The naira provider is busy or answered something unusable; retry shortly with the same idempotency key |
+| 503 | `rate_moved` | The naira rate moved before a cash-out reached the bank; the USDC is returned |
+| 503 | `payouts_unavailable` | Payouts aren't set up on this deployment |
+| 503 | `not_configured`, `unavailable` | Stellar or a dependency isn't reachable; retry shortly |
+
+Popup errors (the promise rejects with `code`): `declined` (the user said no), `cancelled` (they closed the window), `popup_blocked` (open it from a click), `request_failed` (your request promise rejected, SDK only). A request the popup can't carry out (an unknown app or origin, a closed payment request) shows the reason in the popup; the user closes it, so you get `cancelled`.
+
+## Changelog and brand
+
+- Dated changes to amounts, fees, fields and webhooks: https://klyro-w48l.vercel.app/changelog. Changes to amounts, fees or what a field means are announced there at least 30 days ahead; deprecated fields keep working for at least 90 days.
+- Latest (2026-12-05): Klyro's 0.5% moved from the prepaid balance into the payment without notice (now chosen with `feePaidBy`); amount fields renamed to requestedAmount / paidAmount / fee / receivedAmount (old names deprecated); added idempotencyKey and metadata on payment requests, refunds, `cashout.<status>` webhooks, payouts to Klyro users, account lookup, read-only keys and Retry-After.
+- Logo, colors and a "Pay with Klyro" button: https://klyro-w48l.vercel.app/brand. Use the files as they are; don't redraw the mark.
 
 ## More
 
 - Naira guide: https://github.com/Kingvic300/KLYRO/blob/main/docs/CONNECT_NAIRA.md
 - Developer docs: https://klyro-w48l.vercel.app/developers
+- Changelog: https://klyro-w48l.vercel.app/changelog
+- Brand kit: https://klyro-w48l.vercel.app/brand

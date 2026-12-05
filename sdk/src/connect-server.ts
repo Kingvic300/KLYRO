@@ -21,18 +21,27 @@ export interface PaymentRequest {
 export interface PaymentRequestDetail extends PaymentRequest {
   asset: 'XLM' | 'USDC'
   /** What was asked; null when any amount is accepted. */
+  requestedAmount: string | null
+  /** What the payer paid in total. */
+  paidAmount: string | null
+  /** Klyro's fee taken in the payment ("0" when it was charged to your balance). */
+  fee: string | null
+  /** What reached `to`: paidAmount less fee. */
+  receivedAmount: string | null
+  /** 'merchant': fee taken from the payment. 'payer': added on top. */
+  feePaidBy: 'merchant' | 'payer'
+  refundedAmount: string
+  metadata: Record<string, unknown> | null
+  createdAt: string | null
+  /** @deprecated since 2026-12-05: use requestedAmount. */
   amount: string | null
   /** The request's memo, kept by Klyro (not on-chain). */
   memo: string | null
   expiresAt: string | null
   paidTx: string | null
   paidBy: string | null
-  /** What the payer paid. */
-  paidAmount: string | null
-  /** Klyro's fee (0.5%), taken from the payment. "0" when it was charged to your balance instead. */
+  /** @deprecated since 2026-12-05: use fee. */
   klyroFee: string | null
-  /** What reached `to`: paidAmount less klyroFee. */
-  receivedAmount: string | null
   paidAt: string | null
 }
 
@@ -46,6 +55,8 @@ export interface KlyroAccount {
 }
 export interface KlyroPayout {
   id: string
+  /** Set on refunds: the payment request refunded. */
+  requestId: string | null
   to: string
   username: string | null
   asset: 'USDC' | 'XLM'
@@ -124,8 +135,19 @@ export class KlyroServer {
     return j
   }
   /** A request your customer pays in the Klyro popup (or by opening `url`). */
-  createPaymentRequest(r: { to: string; memoId?: string; asset: 'XLM' | 'USDC'; amount?: string; memo?: string; expiresInSecs?: number }) {
-    return this.req<PaymentRequest & { url: string }>('POST', '/v1/connect/payment-requests', r)
+  createPaymentRequest(r: { to: string; memoId?: string; asset: 'XLM' | 'USDC'; amount?: string; memo?: string; expiresInSecs?: number; feePaidBy?: 'merchant' | 'payer'; idempotencyKey?: string; metadata?: Record<string, unknown> }) {
+    return this.req<PaymentRequestDetail & { url: string; replayed: boolean }>('POST', '/v1/connect/payment-requests', r)
+  }
+  /** Refunds a paid request to the payer: fund `deposit` and Klyro delivers it. `amount` defaults to everything not yet refunded. */
+  refundPaymentRequest(id: string, r: { amount?: string; idempotencyKey: string; metadata?: Record<string, unknown> }) {
+    return this.req<{ refund: KlyroPayout; deposit: KlyroPayoutDeposit; replayed: boolean }>('POST', `/v1/connect/payment-requests/${encodeURIComponent(id)}/refunds`, r)
+  }
+  listRefunds(id: string) {
+    return this.req<{ items: KlyroPayout[] }>('GET', `/v1/connect/payment-requests/${encodeURIComponent(id)}/refunds`)
+  }
+  /** A cash-out your app opened with cashOut(): its status (no bank account name or number). */
+  getCashout(id: string) {
+    return this.req<{ cashout: { id: string; status: string; amountNgn: string; amountUsdc: string; bank: { name: string; accountLast4: string }; paidNgn: string | null; refunded: boolean; error: string | null; createdAt: string; updatedAt: string } }>('GET', `/v1/connect/cashouts/${encodeURIComponent(id)}`)
   }
   getPaymentRequest(id: string) {
     return this.req<PaymentRequestDetail>('GET', `/v1/connect/payment-requests/${encodeURIComponent(id)}`)

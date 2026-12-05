@@ -56,9 +56,13 @@ export class KlyroConnect {
   connect() {
     return this.open<{ address: string; network: string }>({ action: 'connect' })
   }
-  /** Pays a payment request. `hash` is the transaction; `requestId` comes back so you can match it even if your page lost it. */
-  pay(requestId: string) {
-    return this.open<{ hash: string; address: string; requestId: string }>({ action: 'pay', requestId })
+  /**
+   * Pays a payment request. `hash` is the transaction; `requestId` comes back so you can match it even
+   * if your page lost it. Pass a promise to open the popup at once (inside the click, so it isn't
+   * blocked) while your server creates the request: `klyro.pay(createRequestOnServer())`.
+   */
+  pay(requestId: string | Promise<string>) {
+    return this.open<{ hash: string; address: string; requestId: string }>(Promise.resolve(requestId).then((id) => ({ action: 'pay' as const, requestId: id })))
   }
   signMessage(message: string) {
     return this.open<SignedMessage>({ action: 'sign', message })
@@ -75,7 +79,8 @@ export class KlyroConnect {
     return this.open<{ address: string; expiresAt: number }>({ action: 'session', ...s })
   }
 
-  private open<T>(req: Action): Promise<T> {
+  /** Opens the popup now; sends the request once both the popup is ready and `req` has resolved. */
+  private open<T>(req: Action | Promise<Action>): Promise<T> {
     const left = Math.max(0, (window.screen.width - this.size.width) / 2)
     const top = Math.max(0, (window.screen.height - this.size.height) / 2)
     const popup = window.open(`${this.url}/connect?app=${encodeURIComponent(this.appId)}`, 'klyro-connect', `popup,width=${this.size.width},height=${this.size.height},left=${left},top=${top}`)
@@ -90,7 +95,11 @@ export class KlyroConnect {
       const onMessage = (e: MessageEvent) => {
         if (e.origin !== origin || e.source !== popup) return
         const d = e.data as { type?: string; result?: T; error?: { message: string; code: string } }
-        if (d?.type === 'klyro:ready') popup.postMessage({ type: 'klyro:request', ...req }, origin)
+        if (d?.type === 'klyro:ready')
+          Promise.resolve(req).then(
+            (r) => popup.postMessage({ type: 'klyro:request', ...r }, origin),
+            (err: Error) => done(() => (popup.close(), reject(new KlyroConnectError(err?.message ?? 'The request could not be created.', 'request_failed')))),
+          )
         else if (d?.type === 'klyro:result') done(() => (d.error ? reject(new KlyroConnectError(d.error.message, d.error.code)) : resolve(d.result as T)))
       }
       const watch = setInterval(() => popup.closed && done(() => reject(new KlyroConnectError('The user closed the Klyro window.', 'cancelled'))), 500)
