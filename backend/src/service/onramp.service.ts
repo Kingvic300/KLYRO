@@ -29,7 +29,7 @@ export class OnrampService {
     const ctx = this.ctx
     const why = onrampOff(ctx)
     if (why) return ({ enabled: false, reason: why, rate: null, feeBps: ctx.cfg.STELLAR_ONRAMP_FEE_BPS, minNgn: ctx.cfg.LINQ_ONRAMP_MIN_NGN, maxNgn: ctx.cfg.LINQ_MAX_NGN })
-    const rate = await onrampRate(ctx).catch(() => null)
+    const rate = await onrampRate(ctx, { cached: true }).catch(() => null)
     return { enabled: true, rate, feeBps: ctx.cfg.STELLAR_ONRAMP_FEE_BPS, minNgn: ctx.cfg.LINQ_ONRAMP_MIN_NGN, maxNgn: ctx.cfg.LINQ_MAX_NGN }
   }
 

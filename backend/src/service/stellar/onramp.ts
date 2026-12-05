@@ -228,10 +228,23 @@ export function appOrder(o: Record<string, any>) {
 }
 
 /** Linq's NGN per USD for an onramp (Paycrest's USDC rate plus Linq's markup). */
-export async function onrampRate(ctx: Ctx) {
-  const r = await linq<unknown>(ctx, '/onramprate', { auth: false })
-  const v = typeof r === 'number' ? r : typeof r === 'object' && r && typeof (r as { rate?: unknown }).rate === 'number' ? (r as { rate: number }).rate : NaN
-  if (!Number.isFinite(v) || v < 100 || v > 100_000) throw unavailable('The naira rate is not available right now.', 'onramp_unavailable')
-  return v
+/**
+ * Linq's naira rate. For a preview (`cached`), a slow or failed lookup falls back to the last good
+ * rate from the past 15 minutes; an order always prices at the live rate.
+ */
+export async function onrampRate(ctx: Ctx, { cached = false } = {}) {
+  const KEY = 'onramp:rate'
+  try {
+    const r = await linq<unknown>(ctx, '/onramprate', { auth: false })
+    const v = typeof r === 'number' ? r : typeof r === 'object' && r && typeof (r as { rate?: unknown }).rate === 'number' ? (r as { rate: number }).rate : NaN
+    if (!Number.isFinite(v) || v < 100 || v > 100_000) throw unavailable('The naira rate is not available right now.', 'onramp_unavailable')
+    await ctx.redis.set(KEY, String(v), 'EX', 900).catch(() => {})
+    return v
+  } catch (e) {
+    if (!cached) throw e
+    const last = Number(await ctx.redis.get(KEY).catch(() => null))
+    if (last > 0) return last
+    throw e
+  }
 }
 

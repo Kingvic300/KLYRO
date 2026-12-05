@@ -4,7 +4,7 @@ import { SuccessScreen } from '../../components/SuccessScreen'
 import { BadgeCheck, Landmark, ShoppingCart } from 'lucide-react'
 import { StellarGate, useStellarState } from '../../components/StellarGate'
 import { Button, CopyText, Dot, Field, PageHead, Panel, Skeleton, SkeletonPanel, cx } from '../../components/ui'
-import { toast, ErrorToast } from '../../components/Toast'
+import { toast } from '../../components/Toast'
 import { onramp, type OnrampOrder } from '../../lib/stellar'
 
 const LABEL: Record<OnrampOrder['status'], string> = {
@@ -42,8 +42,16 @@ function BuyFlow() {
   const refresh = () => {
     if (address) onramp.list(address).then((r) => setOrders(r.items), () => setOrders([]))
   }
+  const loadOpts = () => onramp.options().then(setOpts, () => setOpts({ enabled: false, reason: 'The Klyro server is not reachable.', rate: null, feeBps: 0, minNgn: 0, maxNgn: 0 }))
+  // No rate yet (the server was waking up, or the provider was slow): keep asking until there is one.
   useEffect(() => {
-    onramp.options().then(setOpts, () => setOpts({ enabled: false, reason: 'The Klyro server is not reachable.', rate: null, feeBps: 0, minNgn: 0, maxNgn: 0 }))
+    if (!opts?.enabled || opts.rate) return
+    const t = setTimeout(loadOpts, 4_000)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opts])
+  useEffect(() => {
+    loadOpts()
     if (address) onramp.customer(address).then((r) => setVerified(!!r.customer?.verified), () => setVerified(false))
     refresh()
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -104,7 +112,7 @@ function BuyFlow() {
     <>
     {celebrate}
     <div className="grid gap-5 lg:grid-cols-[1.2fr_1fr]">
-      {!verified ? <Verify address={address} onDone={() => setVerified(true)} /> : live ? <PayIn order={live} /> : <Amount address={address} opts={opts} onOrder={refresh} />}
+      {!verified ? <Verify address={address} onDone={() => setVerified(true)} /> : live ? <PayIn order={live} /> : <Amount address={address} opts={opts} onOrder={refresh} onRetry={loadOpts} />}
       <Panel label="Recent purchases">
         <div className="space-y-2 p-5 text-sm">
           {!orders ? (
@@ -192,14 +200,29 @@ export function VerifyForm({ address, onDone, className }: { address: string; on
   )
 }
 
-function Amount({ address, opts, onOrder }: { address: string; opts: { rate: number | null; feeBps: number; minNgn: number; maxNgn: number }; onOrder: () => void }) {
+function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { rate: number | null; feeBps: number; minNgn: number; maxNgn: number }; onOrder: () => void; onRetry: () => void }) {
   const [amount, setAmount] = useState('')
   const [busy, setBusy] = useState(false)
+  const [tried, setTried] = useState(false)
   const ngn = Number(amount)
   const usdc = opts.rate && ngn > 0 ? Math.floor((ngn / opts.rate) * 100) / 100 : null
   const fee = usdc !== null ? (usdc * opts.feeBps) / 10_000 : null
-  const ok = ngn >= opts.minNgn && ngn <= opts.maxNgn && !!usdc && usdc > 0
+  // Why the purchase can't go ahead yet, in words; null when it can.
+  const why = !opts.rate
+    ? "Getting today's naira rate…"
+    : !(ngn > 0)
+      ? 'Enter how much naira you want to pay.'
+      : ngn < opts.minNgn
+        ? `The smallest purchase is ${naira(opts.minNgn)}.`
+        : ngn > opts.maxNgn
+          ? `The largest purchase is ${naira(opts.maxNgn)}.`
+          : null
   const go = async () => {
+    if (why) {
+      setTried(true)
+      if (!opts.rate) onRetry()
+      return
+    }
     setBusy(true)
     try {
       const r = await onramp.create(address, ngn)
@@ -231,8 +254,8 @@ function Amount({ address, opts, onOrder }: { address: string; opts: { rate: num
             </span>
           </p>
         )}
-        <ErrorToast message={ngn > 0 && ngn < opts.minNgn && `The smallest purchase is ${naira(opts.minNgn)}.`} title="Amount too small" settle={800} />
-        <Button variant="primary" className="w-full" disabled={!ok || busy} onClick={go}>
+        {why && (tried || !opts.rate || (ngn > 0 && why !== 'Enter how much naira you want to pay.')) && <p className={cx('text-sm', opts.rate ? 'text-bad' : 'text-dim')}>{why}</p>}
+        <Button variant="primary" className="w-full" disabled={busy} onClick={go}>
           {busy ? 'Getting bank details…' : 'Get bank details'}
         </Button>
       </div>
