@@ -27,8 +27,12 @@ export interface PaymentRequestDetail extends PaymentRequest {
   expiresAt: string | null
   paidTx: string | null
   paidBy: string | null
-  /** What was actually paid. */
+  /** What the payer paid. */
   paidAmount: string | null
+  /** Klyro's fee (0.5%), taken from the payment. "0" when it was charged to your balance instead. */
+  klyroFee: string | null
+  /** What reached `to`: paidAmount less klyroFee. */
+  receivedAmount: string | null
   paidAt: string | null
 }
 

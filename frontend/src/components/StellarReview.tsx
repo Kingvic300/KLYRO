@@ -299,12 +299,18 @@ function Sheet({ job: j }: { job: Job }) {
     }
   }
 
+  /**
+   * A wallet PIN or tap to pay signs only one plain transfer. A payment to an app whose fee would be
+   * split off it is prepared again with the fee charged to the app's developer instead.
+   */
+  const forSession = async (x: Prepared) => (x.preview.appFee ? stellar.prepare(myAddress()!, j.action, j.requestId, j.feeMode, 'balance') : x)
+
   async function withPin() {
     if (!p || !pinPay) return
     setPhase('signing')
     try {
       const secret = await openWalletPin(pinPay.w, pin)
-      const send = signWithSession(p, pinPay.w.sessionKey, secret)
+      const send = signWithSession(await forSession(p), pinPay.w.sessionKey, secret)
       secret.fill(0)
       if (!(await holdBack())) return undone()
       setPhase('signing')
@@ -325,7 +331,7 @@ function Sheet({ job: j }: { job: Job }) {
     setPhase('signing')
     try {
       const secret = await openTapToPay(address, tap.t)
-      const send = signWithSession(p, tap.t.sessionKey, secret)
+      const send = signWithSession(await forSession(p), tap.t.sessionKey, secret)
       secret.fill(0)
       if (!(await holdBack())) return undone()
       setPhase('signing')

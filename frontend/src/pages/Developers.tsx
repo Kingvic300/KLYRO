@@ -173,7 +173,7 @@ await fetch('/login', { method: 'POST', body: JSON.stringify(signed) })`,
         <Params
           rows={[
             ['createPaymentRequest', 'PaymentRequest', '{ to, memoId?, asset, amount?, memo?, expiresInSecs? }: a request your customer pays in the popup, or by opening its url. asset is XLM or USDC. Payments from Klyro wallets carry no on-chain memo: match by id or paidTx, or set memoId (with a G address) to have the 64-bit ID recorded on-chain through a muxed M address.'],
-            ['getPaymentRequest', 'PaymentRequestDetail', '(id): to, asset, amount, memo, status (open, pending, paid, failed, expired, refunded), paidTx, paidBy, paidAmount, paidAt.'],
+            ['getPaymentRequest', 'PaymentRequestDetail', '(id): to, asset, amount, memo, status (open, pending, paid, failed, expired, refunded), paidTx, paidBy, paidAmount, klyroFee (0.5%, taken from the payment), receivedAmount (what reached you), paidAt.'],
             ['findPaymentRequestByTx', 'PaymentRequestDetail | null', '(paidTx): the request a transaction paid, if it was yours. For when your page lost the request id.'],
             ['verifyMessage', 'boolean', '(signed): true when the signature came from a passkey on that account, for your app and that exact message.'],
             ['verifyWebhook', 'boolean', '(rawBody, header, secret): checks X-Klyro-Signature on payment.confirmed webhooks (HMAC-SHA256, 5 minute tolerance).'],

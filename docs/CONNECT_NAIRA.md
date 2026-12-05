@@ -125,9 +125,10 @@ Errors are JSON: `{ "error": "…", "code": "…" }`. Common codes: `customer_no
 
 ## Prepaid balance
 
-Each app gets **500 free API calls a month**. After that each call costs **$0.002** ($2 per 1,000), and
-payments Klyro users make to your apps through payment requests cost **0.5%**. Both come out of your
-prepaid USDC balance. Top up in the [console](https://klyro-w48l.vercel.app/console): from your Klyro
+Each app gets **500 free API calls a month**. After that each call costs **$0.002** ($2 per 1,000),
+taken from your prepaid USDC balance. Payments Klyro users make to your apps through payment requests
+cost **0.5%**, taken from the payment itself: on a 10 USDC payment you receive 9.95. Your balance pays
+it only when the payer's wallet can't split it off (their allowlist is on, or they pay with a wallet PIN). Top up in the [console](https://klyro-w48l.vercel.app/console): from your Klyro
 wallet, or by sending USDC to the address and memo shown there.
 
 When an app is past its free calls and the balance can't pay the next call, the API answers

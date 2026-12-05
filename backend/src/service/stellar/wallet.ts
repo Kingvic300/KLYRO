@@ -9,7 +9,7 @@ import { bad, notFound, unavailable } from '../../exception/errors'
 import { decodeB64 } from '../../utils/encoding'
 import { classicAccountExists, server, uncompressed } from './core'
 import { stellarNet, type StellarDeployment } from './net'
-import { baseAccount, toUnits, type StellarAction } from './actions'
+import { baseAccount, fromUnits, toUnits, type StellarAction } from './actions'
 import { usdPrice } from '../../gateway/market'
 import { fulfilBill } from './bills'
 import { fundBridge } from './bridge'
@@ -139,12 +139,14 @@ export async function checkRequest(ctx: Ctx, id: string, a: StellarAction) {
  * the amount open. The webhook's `memo` is the request's own memo: payments from Klyro wallets are
  * Soroban transactions, which carry no on-chain memo.
  */
-export async function markPaid(ctx: Ctx, n: StellarDeployment, id: string, payer: string, hash: string, amount: string | null = null) {
-  const { rows } = await ctx.db.query(`update payment_requests set status = 'paid', paid_tx = $2, paid_by = $3, paid_at = now(), paid_amount = coalesce($4, amount) where id = $1 returning *`, [id, hash, payer, amount])
+export async function markPaid(ctx: Ctx, n: StellarDeployment, id: string, payer: string, hash: string, amount: string | null = null, klyroFee: string | null = null) {
+  const { rows } = await ctx.db.query(`update payment_requests set status = 'paid', paid_tx = $2, paid_by = $3, paid_at = now(), paid_amount = coalesce($4, amount), klyro_fee = $5 where id = $1 returning *`, [id, hash, payer, amount, klyroFee])
   const p = rows[0]
   const paid = p?.paid_amount ?? p?.amount ?? null
-  if (p?.app_id) await meter(ctx, p.app_id, 'payment', p.asset === 'USDC' ? Number(paid ?? 0) : Number(paid ?? 0) * ((await usdPrice(ctx, 'stellar')) ?? 0))
-  if (p?.webhook_url) await enqueueWebhook(ctx, p.webhook_url, p.webhook_secret, 'payment.confirmed', { requestId: p.id, network: n.name, to: p.to_address, from: payer, asset: p.asset, amount: paid, requestedAmount: p.amount, memo: p.memo, tx: hash, paidAt: p.paid_at })
+  // Klyro's fee came out of the payment, or (allowlist, wallet PIN) is charged to the developer's balance.
+  if (p?.app_id) await meter(ctx, p.app_id, 'payment', p.asset === 'USDC' ? Number(paid ?? 0) : Number(paid ?? 0) * ((await usdPrice(ctx, 'stellar')) ?? 0), { feeTaken: !!klyroFee })
+  const received = paid && klyroFee ? fromUnits(toUnits(paid) - toUnits(klyroFee)) : paid
+  if (p?.webhook_url) await enqueueWebhook(ctx, p.webhook_url, p.webhook_secret, 'payment.confirmed', { requestId: p.id, network: n.name, to: p.to_address, from: payer, asset: p.asset, amount: paid, fee: klyroFee ?? '0', received, requestedAmount: p.amount, memo: p.memo, tx: hash, paidAt: p.paid_at })
   await event(ctx, { address: baseAccount(p.to_address), kind: 'request', title: `Payment request paid: ${paid ?? ''} ${p.asset}`.replace('  ', ' '), detail: { requestId: id, from: payer }, txHash: hash })
   // A cash-out or bridge paid to Klyro: send the amount on now (or pay the user back).
   const co = await fundCashout(ctx, id, payer)

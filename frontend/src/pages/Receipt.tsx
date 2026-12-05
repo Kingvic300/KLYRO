@@ -82,6 +82,14 @@ export default function Receipt() {
                 <dt className="text-dim">Fee</dt>
                 <dd>Paid by {r.feePaidBy}</dd>
               </div>
+              {r.appFee && (
+                <div className="flex justify-between gap-3 px-4 py-2.5">
+                  <dt className="text-dim">Merchant fee</dt>
+                  <dd className="text-right">
+                    {+r.appFee.amount} {r.appFee.asset} <span className="text-dim">paid by {r.appFee.app}</span>
+                  </dd>
+                </div>
+              )}
               <div className="flex justify-between gap-3 px-4 py-2.5">
                 <dt className="text-dim">Transaction</dt>
                 <dd>

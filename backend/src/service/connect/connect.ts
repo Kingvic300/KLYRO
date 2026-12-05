@@ -45,7 +45,8 @@ export async function devBalance(ctx: Ctx, owner: string) {
 export const hashKey = (k: string) => createHash('sha256').update(k).digest('hex')
 export const origin = z.string().regex(/^https?:\/\/[a-z0-9.-]+(:\d{1,5})?$/i, 'an origin like https://game.example')
 
-export async function meter(ctx: Ctx, appId: string, metric: string, amount = 0) {
+/** `feeTaken`: a payment whose fee already came out of the payment itself (counted for volume, not charged). */
+export async function meter(ctx: Ctx, appId: string, metric: string, amount = 0, opts: { feeTaken?: boolean } = {}) {
   await ctx.db.query(
     `insert into dev_usage (app_id, day, metric, count, amount) values ($1, (now() at time zone 'utc')::date, $2, 1, $3)
      on conflict (app_id, day, metric) do update set count = dev_usage.count + 1, amount = dev_usage.amount + excluded.amount`,
@@ -53,7 +54,7 @@ export async function meter(ctx: Ctx, appId: string, metric: string, amount = 0)
   )
   // Charged: every API call ('call', counted once per request by the key check) and payments to the app.
   // Other metrics only describe the call for the dashboard.
-  if (metric === 'payment') return charge(ctx, appId, (amount * PRICING.paymentFeeBps) / 10_000)
+  if (metric === 'payment') return opts.feeTaken ? undefined : charge(ctx, appId, (amount * PRICING.paymentFeeBps) / 10_000)
   if (metric === 'call' && (await monthCalls(ctx, appId)) > PRICING.freeCallsPerMonth) await charge(ctx, appId, USD_PER_CALL)
 }
 

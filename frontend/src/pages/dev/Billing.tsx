@@ -35,7 +35,7 @@ export function Overview({ d, onTopUp }: { d: DevBilling; onTopUp: () => void })
           <p className="micro">Balance</p>
           <p className={cx('font-display text-4xl font-semibold tracking-tight tabular-nums', d.balanceUsd < 0 && 'text-bad')}>{usd(d.balanceUsd)}</p>
           <div className="mt-auto flex items-center justify-between gap-3">
-            <p className="text-xs text-dim">Pays the {d.pricing.paymentFeeBps / 100}% on payments, and calls past the free {d.pricing.freeCallsPerMonth.toLocaleString()}</p>
+            <p className="text-xs text-dim">Pays for calls past the free {d.pricing.freeCallsPerMonth.toLocaleString()} a month</p>
             <Button variant="quiet" className="h-8 shrink-0 px-3 text-xs" onClick={onTopUp}>
               <ArrowDownToLine className="size-3.5" /> Top up
             </Button>
@@ -152,7 +152,7 @@ export function TopUp({ d, onSent }: { d: DevBilling; onSent: () => void }) {
 export function Pricing({ d }: { d: DevBilling }) {
   const rows: [string, string][] = [
     ['API calls', `${d.pricing.freeCallsPerMonth.toLocaleString()} free a month per app, then $${d.pricing.usdPer1kCalls} per 1,000`],
-    ['Klyro users paying your app', `${d.pricing.paymentFeeBps / 100}% of each payment`],
+    ['Klyro users paying your app', `${d.pricing.paymentFeeBps / 100}% of each payment, taken from the payment: you receive the rest. Your balance pays it only when a payer's wallet can't split it off (allowlist on, or paying with a wallet PIN).`],
     ['Naira collections and payouts', "Klyro's fee is taken inside each payment"],
     ['Testnet', 'Never billed'],
   ]

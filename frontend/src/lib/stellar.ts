@@ -163,6 +163,8 @@ export interface Preview {
   feePaidBy: 'Klyro' | 'you'
   /** The USDC the user pays. `owed`: the part that settles earlier fees. `later`: added to the next payment, not taken now. */
   fee: { asset: string; amount: string; owed?: string | null; later?: boolean } | null
+  /** Paying an app's request: Klyro's fee, taken from the payment (the app receives the rest). */
+  appFee?: { asset: string; amount: string; app: string } | null
   sponsored?: { used: number; perDay: number }
 }
 export interface Prepared {
@@ -302,7 +304,9 @@ export const stellar = {
   create: (publicKey: string, credentialId: string, label: string, ref?: string) => call<{ address: string; tx: string | null; explorer: string | null; deployed: boolean }>('POST', '/v1/stellar/accounts', { publicKey, credentialId, label, ...(ref ? { ref } : {}) }),
   /** People who created a wallet from this wallet's invite link. */
   referrals: (address: string) => call<{ count: number; items: { name: string | null; joinedAt: string }[] }>('GET', `/v1/stellar/accounts/${address}/referrals`, undefined, true),
-  prepare: (account: string, action: StellarAction, requestId?: string, feeMode: FeeMode = 'auto') => call<Prepared>('POST', '/v1/stellar/prepare', { account, action, requestId, feeMode }),
+  /** `appFeeFrom: 'balance'`: an app's payment fee is charged to its developer instead of split off the payment (keeps it one transfer, for a wallet PIN). */
+  prepare: (account: string, action: StellarAction, requestId?: string, feeMode: FeeMode = 'auto', appFeeFrom: 'payment' | 'balance' = 'payment') =>
+    call<Prepared>('POST', '/v1/stellar/prepare', { account, action, requestId, feeMode, appFeeFrom }),
   submit: (id: string, publicKey: string, assertion: Record<string, string>) => call<Sent>('POST', '/v1/stellar/submit', { id, publicKey, assertion }),
   timeline: (address: string, kind?: string) => call<{ items: TimelineItem[] }>('GET', `/v1/stellar/accounts/${address}/timeline?limit=100${kind ? `&kind=${kind}` : ''}`, undefined, true),
   incoming: (address: string) => call<{ items: { asset: string; from: string; amount: string; at: string; tx: string }[] }>('GET', `/v1/stellar/accounts/${address}/incoming`),
@@ -326,7 +330,7 @@ export const stellar = {
   declineAsk: (address: string, id: string) => call<{ ok: true }>('POST', `/v1/stellar/accounts/${address}/asks/${encodeURIComponent(id)}/decline`, {}, true),
   month: (address: string, month?: string) => call<MonthSummary>('GET', `/v1/stellar/accounts/${address}/month${month ? `?month=${month}` : ''}`, undefined, true),
   receipt: (hash: string) =>
-    call<{ hash: string; network: string; from: string; title: string; payments: { asset: string; delta: string; counterparty: string }[]; status: string; at: string; feePaidBy: string; explorer: string }>('GET', `/v1/stellar/receipts/${hash}`),
+    call<{ hash: string; network: string; from: string; title: string; payments: { asset: string; delta: string; counterparty: string }[]; status: string; at: string; feePaidBy: string; appFee?: { asset: string; amount: string; app: string } | null; explorer: string }>('GET', `/v1/stellar/receipts/${hash}`),
   recurring: (address: string) => call<{ items: Recurring[] }>('GET', `/v1/stellar/accounts/${address}/recurring`, undefined, true),
   schedule: (address: string, body: { to: string; asset: Asset; amount: string; everySecs: number; label?: string; sessionSecret: string; firstAt?: number }) =>
     call<{ id: string }>('POST', `/v1/stellar/accounts/${address}/recurring`, body, true),

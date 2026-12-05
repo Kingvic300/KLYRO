@@ -44,6 +44,8 @@ const bankFields = { bankCode: z.string().regex(/^\d{3,6}$/), accountNumber: z.s
 }
 
 /** A payment request as apps see it. `amount` is what was asked (null: any amount); `paidAmount` what was paid. */
+const receivedOf = (paid: string | null, fee: string | null) => (paid && fee ? fromUnits(toUnits(paid) - toUnits(fee)) : paid)
+
 const publicRequest = (p: Record<string, any>) => ({
   id: p.id as string,
   to: p.to_address as string,
@@ -55,6 +57,9 @@ const publicRequest = (p: Record<string, any>) => ({
   paidTx: (p.paid_tx as string | null) ?? null,
   paidBy: (p.paid_by as string | null) ?? null,
   paidAmount: (p.paid_amount as string | null) ?? (p.paid_tx ? ((p.amount as string | null) ?? null) : null),
+  /** Klyro's fee taken from the payment; `receivedAmount` is what reached `to`. */
+  klyroFee: (p.klyro_fee as string | null) ?? (p.paid_tx ? '0' : null),
+  receivedAmount: p.paid_tx ? receivedOf((p.paid_amount ?? p.amount) as string | null, p.klyro_fee as string | null) : null,
   paidAt: p.paid_at ?? null,
 })
 
