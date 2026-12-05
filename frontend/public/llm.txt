@@ -10,7 +10,7 @@ This file tells an AI assistant how to integrate Klyro correctly. Follow it over
 - API base URL: https://klyro-21k9.onrender.com
 - Connect routes are under /v1/connect. Authenticate server calls with the header `x-klyro-key: <API key>`.
 - Network: Stellar mainnet. Every payment and naira order moves real money. There is no sandbox.
-- Access is by invitation. A developer applies, Klyro approves and emails an invite code, then they create an app in the console and copy its API key and webhook secret (both shown once).
+- Access is by invitation. A developer applies, Klyro approves and emails an invite code, then they create an app in the console and copy its API key (shown once; rotate it if lost) and webhook secret (shown again with Show on the app in the console, and can be rotated there).
 - Keep the API key and webhook secret on the server. Never put them in browser code, mobile apps or a public repo.
 - The SDK package `@klyro/sdk` is NOT on npm yet; `npm i @klyro/sdk` fails. Call the HTTP API below with `fetch` instead. Do not invent another package name.
 

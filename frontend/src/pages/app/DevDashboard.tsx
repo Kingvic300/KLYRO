@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { KeyRound, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { Eye, EyeOff, KeyRound, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { Bars } from '../../components/Charts'
 import { SignInPrompt, StellarGate, usePrivate } from '../../components/StellarGate'
 import { Button, CopyText, Field, PageHead, Panel, SkeletonPanel } from '../../components/ui'
@@ -178,6 +178,7 @@ function AppCard({ app, address, onChange, onKey }: { app: DevApp; address: stri
           </p>
           <Field label="Allowed origins" value={orig} onChange={(e) => setOrig(e.target.value)} />
           <Field label="Webhook URL" value={hook} onChange={(e) => setHook(e.target.value)} />
+          <WebhookSecret app={app} address={address} />
           <Field label="Naira payouts go to (USDC)" placeholder="Your Klyro wallet (default), or a G… address with a USDC trustline" value={settle} onChange={(e) => setSettle(e.target.value.trim())} />
           <div className="flex flex-wrap gap-2">
             <Button
@@ -221,5 +222,42 @@ function AppCard({ app, address, onChange, onKey }: { app: DevApp; address: stri
         </div>
       </div>
     </Panel>
+  )
+}
+
+/** The webhook secret: hidden until asked for; rotating replaces it at once. */
+function WebhookSecret({ app, address }: { app: DevApp; address: string }) {
+  const [secret, setSecret] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const run = async (f: () => Promise<{ webhookSecret: string }>, fail: string) => {
+    setBusy(true)
+    try {
+      setSecret((await f()).webhookSecret)
+      return true
+    } catch (e) {
+      toast.error(fail, (e as Error).message)
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+  const rotate = () => {
+    if (!confirm(`Replace ${app.name}'s webhook secret? Webhooks are signed with the new one from now on, so update your server right away.`)) return
+    run(() => devApps.rotateWebhookSecret(address, app.id), 'Not rotated').then((ok) => ok && toast.success('New webhook secret', 'Put it in your server now.'))
+  }
+  return (
+    <div className="space-y-1.5">
+      <p className="micro">Webhook secret</p>
+      <div className="flex items-center gap-2 rounded-xl border border-line px-3 py-2">
+        {secret ? <CopyText value={secret} className="min-w-0 flex-1 font-mono text-xs break-all" /> : <span className="flex-1 font-mono text-xs text-dim">whsec_••••••••••••••••</span>}
+        <button type="button" disabled={busy} onClick={() => (secret ? setSecret(null) : run(() => devApps.webhookSecret(address, app.id), 'Could not show it'))} className="inline-flex items-center gap-1 text-xs text-dim hover:text-fg">
+          {secret ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />} {secret ? 'Hide' : 'Show'}
+        </button>
+        <button type="button" disabled={busy} onClick={rotate} className="inline-flex items-center gap-1 text-xs text-dim hover:text-fg">
+          <RefreshCw className="size-3.5" /> Rotate
+        </button>
+      </div>
+      <p className="text-xs text-faint">Verifies the X-Klyro-Signature header on webhooks. Keep it on your server.</p>
+    </div>
   )
 }

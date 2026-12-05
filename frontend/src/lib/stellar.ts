@@ -438,6 +438,8 @@ export const devApps = {
   update: (address: string, id: string, body: { name?: string; origins?: string[]; webhookUrl?: string | null; settlementAddress?: string | null }) => call<{ ok: true }>('PUT', `/v1/stellar/accounts/${address}/apps/${id}`, body, true),
   rotate: (address: string, id: string) => call<{ apiKey: string }>('POST', `/v1/stellar/accounts/${address}/apps/${id}/rotate`, undefined, true),
   remove: (address: string, id: string) => call<{ ok: true }>('DELETE', `/v1/stellar/accounts/${address}/apps/${id}`, undefined, true),
+  webhookSecret: (address: string, id: string) => call<{ webhookSecret: string }>('GET', `/v1/stellar/accounts/${address}/apps/${id}/webhook-secret`, undefined, true),
+  rotateWebhookSecret: (address: string, id: string) => call<{ webhookSecret: string }>('POST', `/v1/stellar/accounts/${address}/apps/${id}/webhook-secret/rotate`, undefined, true),
   usage: (address: string, id: string) =>
     call<{ days: { day: string; metric: string; count: number; amount: number }[]; month: { calls: number; paymentVolumeUsd: number; estimateUsd: number }; pricing: Pricing }>('GET', `/v1/stellar/accounts/${address}/apps/${id}/usage`, undefined, true),
 }

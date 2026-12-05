@@ -75,6 +75,25 @@ export class DevAppsService {
     return { apiKey: key }
   }
 
+  /** The webhook secret, for the owner: Klyro keeps it to sign webhooks, so it can be shown again. */
+  async getAccountsByAddressAppsByIdWebhookSecret(id: string, wallet: string) {
+    const ctx = this.ctx
+    const a = await helpers(ctx).own(id, wallet)
+    await rateLimit(ctx.redis, `whsec:${wallet}`, 30, 3600)
+    return { webhookSecret: a.webhook_secret as string }
+  }
+
+  /** A new webhook secret. Webhooks still waiting to go out, and open payment requests, are signed with it from now on. */
+  async postAccountsByAddressAppsByIdWebhookSecretRotate(id: string, wallet: string) {
+    const ctx = this.ctx
+    const a = await helpers(ctx).own(id, wallet)
+    const secret = `whsec_${randomToken(24)}`
+    await ctx.db.query('update dev_apps set webhook_secret = $2 where id = $1', [a.id, secret])
+    await ctx.db.query(`update payment_requests set webhook_secret = $2 where app_id = $1 and webhook_secret is not null and status in ('open', 'pending')`, [a.id, secret])
+    await ctx.db.query(`update webhook_deliveries set secret = $2 where secret = $1 and status = 'pending'`, [a.webhook_secret, secret])
+    return { webhookSecret: secret }
+  }
+
   async deleteAccountsByAddressAppsById(id: string, wallet: string) {
     const ctx = this.ctx
     const { own } = helpers(ctx)

@@ -32,6 +32,19 @@ export class DevAppsController {
     return this.svc.postAccountsByAddressAppsByIdRotate(id, wallet)
   }
 
+  @Get('accounts/:address/apps/:id/webhook-secret')
+  @UseGuards(StellarAuthGuard)
+  getAccountsByAddressAppsByIdWebhookSecret(@Param('id') id: string, @StellarAddress() wallet: string) {
+    return this.svc.getAccountsByAddressAppsByIdWebhookSecret(id, wallet)
+  }
+
+  @Post('accounts/:address/apps/:id/webhook-secret/rotate')
+  @HttpCode(200)
+  @UseGuards(StellarAuthGuard)
+  postAccountsByAddressAppsByIdWebhookSecretRotate(@Param('id') id: string, @StellarAddress() wallet: string) {
+    return this.svc.postAccountsByAddressAppsByIdWebhookSecretRotate(id, wallet)
+  }
+
   @Delete('accounts/:address/apps/:id')
   @HttpCode(200)
   @UseGuards(StellarAuthGuard)
