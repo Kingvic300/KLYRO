@@ -24,6 +24,8 @@ export interface RiskInput {
   knownRecipients: Set<string>
   /** Whether each counterparty exists on-chain (G accounts) or is a deployed contract (C). */
   exists: Record<string, boolean>
+  /** Klyro's fee account: transfers to it are fees, so they count toward balance and limits but not toward "large" or "no limit". */
+  feeTo?: string
 }
 
 const UNLIMITED = 1n << 100n
@@ -43,7 +45,7 @@ export function assess(i: RiskInput): Risk[] {
     if (to === account) add('block', 'self', 'Sending to yourself', 'The recipient is this same account.')
     if (state.allowlistOn && !state.allowlist.includes(to)) add('block', 'not_allowlisted', `${short(to)} is not on your allowlist`, 'Your allowlist is on, so the account will refuse this. Add the address first if you trust it.')
     if (i.exists[to] === false)
-      add(to.startsWith('C') ? 'warn' : 'block', 'missing', `${short(to)} does not exist on ${n.name}`, !to.startsWith('C') ? 'Stellar refuses payments to accounts that have not been created. Check the address, and the network.' : 'No contract is deployed at this address.')
+      add(to.startsWith('C') ? 'warn' : 'block', 'missing', `${short(to)} does not exist on ${n.name}`, !to.startsWith('C') ? 'Stellar refuses payments to accounts that have not been created, and a Klyro wallet cannot create one. Check the address and the network. If it is right, the owner must first activate it with at least 1 XLM from an exchange or another Stellar wallet.' : 'No contract is deployed at this address.')
     else if (!i.knownRecipients.has(to) && !state.allowlist.includes(to)) add('warn', 'new_recipient', 'First payment to this address', `You have not sent to ${short(to)} from Klyro before. Scammers often swap an address you copied; check every character.`)
     if (to.startsWith('C') && to !== n.xlmSac && to !== n.usdcSac && a.type !== 'approve') add('warn', 'contract_recipient', 'The recipient is a contract', 'Funds sent to a smart contract can only be moved by that contract\'s code. Make sure it is meant to receive them.')
   }
@@ -53,10 +55,12 @@ export function assess(i: RiskInput): Risk[] {
   // A swap's input leaves through a token transfer the account authorizes, so limits and balance apply to it.
   const transfers = a.type === 'transfer' ? [a] : a.type === 'batch' ? a.transfers : a.type === 'swap' ? [{ asset: a.from, amount: a.amount }] : []
   const byToken: Record<string, bigint> = {}
+  const sentByToken: Record<string, bigint> = {} // without fees
   for (const t of transfers) {
     const tok = tokenOf(n, t.asset)
     const amt = toUnits(t.amount)
     byToken[tok.contract] = (byToken[tok.contract] ?? 0n) + amt
+    if (!('to' in t) || t.to !== i.feeTo) sentByToken[tok.contract] = (sentByToken[tok.contract] ?? 0n) + amt
     const limit = state.limits[tok.contract]
     if (limit && amt > BigInt(limit.perTx)) add('block', 'per_tx_limit', `Over your ${tok.symbol} per-transfer limit`, `Your limit is ${fromUnits(limit.perTx)} ${tok.symbol} per transfer; the account will refuse ${t.amount}.`)
   }
@@ -66,9 +70,10 @@ export function assess(i: RiskInput): Risk[] {
     if (limit && BigInt(limit.spentToday) + total > BigInt(limit.daily))
       add('block', 'daily_limit', `Over your ${tok.symbol} daily limit`, `You have sent ${fromUnits(limit.spentToday)} of ${fromUnits(limit.daily)} ${tok.symbol} today. The limit resets at 00:00 UTC.`)
     const bal = BigInt(state.balances[tok.symbol] ?? '0')
+    const sent = sentByToken[contract] ?? 0n
     if (total > bal) add('block', 'balance', `Not enough ${tok.symbol}`, `The account holds ${fromUnits(bal)} ${tok.symbol}.`)
-    else if (bal > 0n && total * 2n >= bal) add('warn', 'large', `This is ${Number((total * 100n) / bal)}% of your ${tok.symbol}`, 'Large transfers are what attackers aim for. Make sure you meant this amount.')
-    if (!limit && total > 0n) add('info', 'no_limit', `No ${tok.symbol} limit is set`, 'Set a per-transfer and daily limit in Security so a mistake or a stolen session cannot empty the account.')
+    else if (bal > 0n && sent > 0n && sent * 2n >= bal) add('warn', 'large', `This is ${Number((sent * 100n) / bal)}% of your ${tok.symbol}`, 'Large transfers are what attackers aim for. Make sure you meant this amount.')
+    if (!limit && sent > 0n) add('info', 'no_limit', `No ${tok.symbol} limit is set`, 'Set a per-transfer and daily limit in Security so a mistake or a stolen session cannot empty the account.')
   }
 
   switch (a.type) {

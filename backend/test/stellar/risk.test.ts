@@ -102,6 +102,15 @@ describe('risk checks', () => {
     const r = run({ type: 'transfer', asset: 'XLM', to: friend, amount: '60' }, state(), [])
     expect(codes(r)).toEqual(expect.arrayContaining(['new_recipient', 'large', 'no_limit']))
   })
+  it('counts a USDC fee toward the balance but not as a large transfer or a missing limit', () => {
+    const fee = n.paymaster.publicKey()
+    const a = stellarAction.parse({ type: 'batch', transfers: [{ asset: 'XLM', to: friend, amount: '3' }, { asset: 'USDC', to: fee, amount: '0.0051' }] })
+    const s = state({ balances: { XLM: String(toUnits('100')), USDC: String(toUnits('0.0064')) } })
+    const r = assess({ n, account, state: s, action: a, knownRecipients: new Set([friend, fee]), exists: { [friend]: true, [fee]: true }, feeTo: fee })
+    expect(r.filter((x) => x.title.includes('USDC')).map((x) => x.code)).toEqual([])
+    const broke = assess({ n, account, state: state({ balances: { XLM: String(toUnits('100')), USDC: '0' } }), action: a, knownRecipients: new Set([friend, fee]), exists: { [friend]: true, [fee]: true }, feeTo: fee })
+    expect(codes(broke, 'block')).toContain('balance')
+  })
   it('blocks what the contract would refuse: lock, allowlist, limits, balance', () => {
     expect(codes(run({ type: 'transfer', asset: 'XLM', to: friend, amount: '1' }, state({ lock: { by: account, at: 1, byGuardian: false } })), 'block')).toContain('locked')
     expect(codes(run({ type: 'transfer', asset: 'XLM', to: friend, amount: '1' }, state({ allowlistOn: true })), 'block')).toContain('not_allowlisted')
