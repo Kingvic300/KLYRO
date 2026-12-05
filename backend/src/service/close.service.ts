@@ -36,7 +36,7 @@ export class CloseService {
         'delete from stellar_phones where address = $1', // unlinks the phone number
         'delete from stellar_avatars where address = $1',
         'delete from stellar_incoming where address = $1', // the money-in record kept for the monthly summary
-        'delete from kyc where address = $1', // frees the NIN and BVN for another wallet
+        'delete from kyc where address = $1', // frees the NIN for another wallet
         'delete from linq_customers where address = $1',
         `delete from merchants where owner = $1 and status <> 'verified'`,
         'delete from dev_accounts where address = $1',

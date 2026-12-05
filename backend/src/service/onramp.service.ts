@@ -69,8 +69,8 @@ export class OnrampService {
     // Remember the NIN's hash so it cannot verify another wallet.
     try {
       await ctx.db.query(
-        `insert into kyc (address, tier, first_name, last_name, nin_hash, nin_last4, nin_at) values ($1, 1, $2, $3, $4, $5, now())
-         on conflict (address) do update set tier = greatest(kyc.tier, 1), first_name = coalesce(kyc.first_name, excluded.first_name), last_name = coalesce(kyc.last_name, excluded.last_name),
+        `insert into kyc (address, first_name, last_name, nin_hash, nin_last4, nin_at) values ($1, $2, $3, $4, $5, now())
+         on conflict (address) do update set first_name = coalesce(kyc.first_name, excluded.first_name), last_name = coalesce(kyc.last_name, excluded.last_name),
            nin_hash = coalesce(kyc.nin_hash, excluded.nin_hash), nin_last4 = coalesce(kyc.nin_last4, excluded.nin_last4), nin_at = coalesce(kyc.nin_at, now()), updated_at = now()`,
         [address, i.firstName, i.lastName, ninHash, i.nin.slice(-4)],
       )
