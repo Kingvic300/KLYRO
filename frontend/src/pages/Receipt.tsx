@@ -41,14 +41,25 @@ export default function Receipt() {
               </div>
             </div>
             <dl className="divide-y divide-line rounded-xl border border-line text-sm">
-              {r.payments.map((p, i) => (
-                <div key={i} className="flex justify-between gap-3 px-4 py-2.5">
-                  <dt className="text-dim">To {short(p.counterparty)}</dt>
-                  <dd className="font-mono">
-                    {p.delta.replace('-', '')} {p.asset}
-                  </dd>
-                </div>
-              ))}
+              {r.payments.map((p, i) => {
+                const n = r.payments.length > 1 ? ` ${i + 1}` : ''
+                return (
+                  <div key={i} className="divide-y divide-line">
+                    <div className="flex justify-between gap-3 px-4 py-2.5">
+                      <dt className="text-dim">Amount{n}</dt>
+                      <dd className="font-mono font-medium">
+                        {p.delta.replace('-', '')} {p.asset}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-3 px-4 py-2.5">
+                      <dt className="text-dim">To{n}</dt>
+                      <dd>
+                        <CopyText value={p.counterparty} display={short(p.counterparty)} />
+                      </dd>
+                    </div>
+                  </div>
+                )
+              })}
               <div className="flex justify-between px-4 py-2.5">
                 <dt className="text-dim">From</dt>
                 <dd>

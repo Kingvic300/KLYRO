@@ -88,7 +88,10 @@ export async function receiptPng(r: ReceiptData, url: string): Promise<Blob> {
 
   // Details.
   const rows: [string, string][] = [
-    ...r.payments.map((p): [string, string] => [`To ${short(p.counterparty)}`, `${p.delta.replace('-', '')} ${p.asset}`]),
+    // One payment: its amount is the headline above, so the row names who got it. Several: one row each.
+    ...(r.payments.length === 1
+      ? [['To', short(r.payments[0].counterparty)] as [string, string]]
+      : r.payments.map((p): [string, string] => [`To ${short(p.counterparty)}`, `${p.delta.replace('-', '')} ${p.asset}`])),
     ['From', short(r.from)] as [string, string],
     ['Date', new Date(r.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })] as [string, string],
     ['Network', `Stellar ${r.network}`] as [string, string],
