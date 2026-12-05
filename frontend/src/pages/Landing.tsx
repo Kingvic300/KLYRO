@@ -570,25 +570,25 @@ export default function Landing() {
       <section className='border-t border-line'>
         <div className={cx(wrap, 'grid gap-12 py-16 sm:py-32 lg:grid-cols-[0.8fr_1.2fr] lg:items-center')}>
           <motion.div {...rise}>
-            <h2 className='font-display text-4xl font-bold tracking-[-0.03em] sm:text-6xl'>Ten lines to a wallet.</h2>
+            <h2 className='font-display text-4xl font-bold tracking-[-0.03em] sm:text-6xl'>Take naira in a few lines.</h2>
             <p className='mt-5 max-w-md text-lg leading-relaxed text-dim'>
-              Give your users passkey sign-in, sponsored fees and readable approvals without building wallet infrastructure yourself.
+              Your users pay by bank transfer and you receive USDC, with a signed webhook when it lands. One HTTP call to open an order.
             </p>
             <Link to='/developers' className='mt-8 inline-flex items-center gap-2 text-lg font-semibold underline decoration-line-strong decoration-[3px] underline-offset-[6px] hover:decoration-line-strong-ink'>
-              Read the SDK guide <ArrowRight className='size-5' />
+              Read the developer docs <ArrowRight className='size-5' />
             </Link>
           </motion.div>
           <motion.div {...rise}>
             <Snippet
               file='checkout.ts'
-              code={`import { Klyro } from '@klyro/sdk'
-
-const klyro = new Klyro({ cluster: 'devnet', sponsor: 'my-app' })
-const wallet = await klyro.connect({ create: true })   // Face ID
-
-const tx = await wallet.prepare.transfer({ to: merchant, amount: 25, asset: 'USDC' })
-console.log(tx.explain())   // plain summary + risks
-await wallet.approve(tx)     // passkey, then relay`}
+              code={`const r = await fetch('https://klyro-21k9.onrender.com/v1/connect/naira/orders', {
+  method: 'POST',
+  headers: { 'content-type': 'application/json', 'x-klyro-key': process.env.KLYRO_API_KEY },
+  body: JSON.stringify({ customerRef: user.id, amountNgn: 5000, idempotencyKey: \`buy-\${order.id}\` }),
+})
+const { order } = await r.json()
+// Show order.payTo: bank, account number and the exact amount
+// You get USDC and a naira.order.delivered webhook when it's paid`}
             />
           </motion.div>
         </div>

@@ -88,17 +88,23 @@ const sections: Section[] = [
   {
     id: 'install',
     group: 'Start',
-    title: 'Install',
+    title: 'Get started',
     body: (
       <>
-        <p>One package, three small dependencies (noble curves and hashes, scure base). Runs in any browser with WebAuthn, and the server helpers run in Node 20 or any runtime with WebCrypto.</p>
+        <p>
+          The <code>@klyro/sdk</code> package is <b>coming soon</b>: it isn’t on npm yet, so <code>npm i @klyro/sdk</code> won’t work today. The examples below show what it will look like.
+        </p>
         <p className="mt-3">
-          It has two parts. <code>@klyro/sdk/connect</code> lets people use their Klyro account inside your app (Stellar, live on mainnet). The root <code>@klyro/sdk</code> export is the Solana SDK, coming soon: the Klyro program isn’t deployed yet, so
-          approvals come back fully verified and signed, and are posted to your relayer when you set one.
+          Use the HTTP API now. Every route is under <code>https://klyro-21k9.onrender.com/v1/connect</code>, with your app’s API key in the <code>x-klyro-key</code> header. Get a key from the developer console once your access is approved. Using an AI assistant? Point it at{' '}
+          <a href="/llms.txt" className="underline">/llms.txt</a>.
         </p>
       </>
     ),
-    code: { file: 'shell', code: `npm i @klyro/sdk` },
+    code: {
+      file: 'shell',
+      code: `curl https://klyro-21k9.onrender.com/v1/connect/naira/rate \\
+  -H "x-klyro-key: $KLYRO_API_KEY"`,
+    },
   },
   {
     id: 'networks',
@@ -526,19 +532,19 @@ export default function Developers() {
 
       <header className={`${wrap} relative pt-6 pb-14 sm:pt-12`}>
         <p className="inline-flex items-center gap-2 rounded-full border border-line bg-panel px-3 py-1 font-mono text-xs text-dim">
-          <span className="size-1.5 rounded-full bg-mint" /> @klyro/sdk 0.1.0
+          <span className="size-1.5 rounded-full bg-mint" /> HTTP API live · SDK coming soon
         </p>
         <h1 className="mt-5 max-w-4xl font-display text-5xl leading-[0.95] font-bold tracking-[-0.04em] sm:text-7xl">Passkey wallets in your app.</h1>
         <p className="mt-6 max-w-2xl text-lg leading-relaxed text-dim">
-          One TypeScript package for passkey accounts on Stellar, Solana and more: connect people’s Klyro accounts to your app, prepare readable transactions, approve them with a passkey, and relay them with sponsored fees.
+          Take naira by bank transfer and get USDC, pay naira out to any Nigerian bank, and let Klyro users pay your app, all through the Klyro HTTP API. A TypeScript package for passkey accounts is coming soon.
         </p>
         <div className="mt-8 flex flex-wrap items-center gap-3">
           <button
-            onClick={() => navigator.clipboard.writeText('npm i @klyro/sdk')}
+            onClick={() => navigator.clipboard.writeText('https://klyro-21k9.onrender.com/v1/connect')}
             className="group inline-flex h-12 items-center gap-3 rounded-full bg-fg pr-5 pl-5 font-mono text-sm text-ink"
-            title="Copy"
+            title="Copy the API address"
           >
-            <span className="text-faint">$</span> npm i @klyro/sdk
+            klyro-21k9.onrender.com/v1/connect
             <Copy className="size-4 opacity-60 transition-opacity group-hover:opacity-100" />
           </button>
           <Link to="/developers/apply" className="inline-flex h-12 items-center gap-2 rounded-full bg-acid px-5 font-medium text-on-acid">
