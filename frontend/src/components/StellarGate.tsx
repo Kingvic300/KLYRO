@@ -1,9 +1,9 @@
 /** Shows its children once this wallet has a Klyro account on Stellar; offers to create one otherwise. */
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { Smartphone, Sparkles } from 'lucide-react'
+import { KeyRound, Loader2, Smartphone, Sparkles } from 'lucide-react'
 import { explainPasskeyError } from '../lib/passkey'
 import { useStore } from '../lib/store'
-import { connectStellar, ensureSignedIn, onSignedIn, signedInHere, stellar, stellarConfig, StellarError, type AccountState, type StellarConfig } from '../lib/stellar'
+import { adoptStellarSession, connectStellar, ensureSignedIn, onSignedIn, signInWithAnyPasskey, signedInHere, stellar, stellarConfig, StellarError, type AccountState, type StellarConfig } from '../lib/stellar'
 import { Button, Panel, SkeletonPanel } from './ui'
 import { PhoneHandoff } from './PhoneHandoff'
 import { toast } from './Toast'
@@ -216,10 +216,29 @@ export function StellarGate({ children }: { children: ReactNode }) {
 }
 
 function ContinueOnPhone() {
+  const [busy, setBusy] = useState(false)
+  // Macs with Touch ID, Windows Hello and the like: the wallet's passkey may be synced here (iCloud
+  // Keychain, Google Password Manager), and the browser's prompt can also use the phone by QR code.
+  const usePasskey = async () => {
+    setBusy(true)
+    try {
+      adoptStellarSession(await signInWithAnyPasskey())
+      toast.success('Signed in with your passkey')
+    } catch (e) {
+      if (e instanceof StellarError && e.status === 401) toast.info('No Klyro wallet uses that passkey', 'Use the passkey you made your wallet with, or sign in on your phone below.')
+      else toast.error('Not signed in', explainPasskeyError(e).title)
+    } finally {
+      setBusy(false)
+    }
+  }
   return (
-    <Panel label="Continue on your phone" aside={<Smartphone className="size-3.5 text-dim" />}>
+    <Panel label="Sign in with your passkey" aside={<Smartphone className="size-3.5 text-dim" />}>
       <div className="space-y-4 p-5">
-        <p className="font-medium">Your Klyro wallet needs a passkey: Face ID, fingerprint or a security key.</p>
+        <p className="font-medium">Your Klyro wallet needs a passkey: Face ID, Touch ID, fingerprint or a security key.</p>
+        <Button variant="primary" className="w-full" disabled={busy} onClick={usePasskey}>
+          {busy ? <Loader2 className="size-4 animate-spin" /> : <KeyRound className="size-4" />} Use my passkey
+        </Button>
+        <p className="text-xs text-dim">Works with Touch ID if your passkey is synced to this computer, or choose "Use a phone" in the browser's prompt and scan the code. Or:</p>
         <PhoneHandoff intro="This browser signed you in with a PIN, which can't hold money safely. Sign in on your phone instead: the passkey stays on your phone, nobody can copy it, and this browser signs in by itself." />
       </div>
     </Panel>

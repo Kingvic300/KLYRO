@@ -614,8 +614,14 @@ export const inviteLink = (address: string, name?: string | null) => `${location
 /* ---------------------------------------------------------------- account and sign-in */
 
 export const myAddress = () => getState().stellar?.address ?? null
-/** The passkey that signs for the Stellar account on this device. */
-export const myPasskey = () => getState().account?.passkey ?? getState().stellarPasskey ?? null
+/**
+ * The passkey that signs for the Stellar account on this device. A browser key (PIN) can't sign for a
+ * Stellar wallet, so it's skipped: an older PIN account on a computer falls through to a real passkey.
+ */
+export const myPasskey = () => {
+  const own = getState().account?.passkey
+  return (own && own.kind !== 'browser' ? own : getState().stellarPasskey) ?? null
+}
 
 /** Finds (or creates, paid by Klyro) the Stellar account for this wallet's passkey. One at a time per passkey. */
 const connecting = new Map<string, Promise<string>>()

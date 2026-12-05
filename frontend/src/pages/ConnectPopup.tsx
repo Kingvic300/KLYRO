@@ -45,7 +45,9 @@ export default function ConnectPopup() {
   const [cashing, setCashing] = useState(false)
   const origin = useRef<string>('')
   const address = useStore((s) => s.stellar?.address)
-  const rec = useStore((s) => s.account?.passkey ?? s.stellarPasskey)
+  // A real passkey only: an older PIN (browser key) account can't sign for a Klyro wallet, so it gets
+  // the "Do you have a Klyro wallet?" choice (sign in with a passkey, or the phone by QR) instead.
+  const rec = useStore((s) => (s.account?.passkey && s.account.passkey.kind !== 'browser' ? s.account.passkey : s.stellarPasskey))
 
   useEffect(() => {
     if (!window.opener) return setError('Open Klyro Connect from an app.')
