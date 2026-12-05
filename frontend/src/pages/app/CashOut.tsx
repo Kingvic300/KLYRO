@@ -58,12 +58,15 @@ export function CashOutFlow({ embedded }: { embedded?: { usdc?: string; appId?: 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [address])
   // An app asked to cash out about this much USDC: the naira for it, after Klyro's fee, rounded down.
+  // Never more than the wallet holds: the app's own withdrawal may not have arrived yet.
+  const held = state ? Number(state.balances.USDC ?? 0) : null
   useEffect(() => {
-    const usdc = Number(embedded?.usdc)
-    if (!opts?.rate || !(usdc > 0) || amount) return
-    setAmount(String(Math.floor(((usdc / (1 + opts.feeBps / 10_000)) * opts.rate) / 100) * 100))
+    const asked = Number(embedded?.usdc)
+    if (!opts?.rate || !(asked > 0) || held === null || amount) return
+    const ngn = Math.floor(((Math.min(asked, held) / (1 + opts.feeBps / 10_000)) * opts.rate) / 100) * 100
+    if (ngn >= 100) setAmount(String(ngn))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [opts])
+  }, [opts, held === null])
   // Follow orders in flight.
   const open = orders.filter((o) => !DONE.has(o.status))
   useEffect(() => {
@@ -101,8 +104,11 @@ export function CashOutFlow({ embedded }: { embedded?: { usdc?: string; appId?: 
   const ngn = Number(amount)
   const usdcEst = opts.rate && ngn > 0 ? ngn / opts.rate : null
   const feeEst = usdcEst !== null ? (usdcEst * opts.feeBps) / 10_000 : null
-  const usdcHeld = state ? Number(state.balances.USDC ?? 0) : null
+  const usdcHeld = held
   const short = usdcEst !== null && feeEst !== null && usdcHeld !== null && usdcEst + feeEst > usdcHeld
+  const usdc = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 4 })
+  // The app asked for more than the wallet holds: most likely its withdrawal to Klyro is still on its way.
+  const askedMore = embedded?.usdc && usdcHeld !== null && Number(embedded.usdc) > usdcHeld ? Number(embedded.usdc) : null
   const ready = !!name && ngn >= 100 && !busy && !short
 
   const go = async () => {
@@ -158,7 +164,12 @@ export function CashOutFlow({ embedded }: { embedded?: { usdc?: string; appId?: 
               About {usdcEst.toFixed(2)} USDC at {naira(opts.rate!)} per dollar{feeEst ? `, plus a Klyro fee of about ${feeEst.toFixed(4)} USDC (${opts.feeBps / 100}%)` : ''}. The exact amount is fixed when you continue.
             </p>
           )}
-          <ErrorToast message={short && `Your account holds ${usdcHeld} USDC, which is not enough.`} title="Not enough USDC" settle={800} />
+          {askedMore !== null && (
+            <p className="rounded-xl bg-raise px-4 py-3 text-sm text-dim">
+              The app asked to cash out {usdc(askedMore)} USDC, but your Klyro wallet holds {usdc(usdcHeld!)} USDC. If you just withdrew from the app and it is still waiting for review, cash out here once the USDC arrives.
+            </p>
+          )}
+          <ErrorToast message={short && askedMore === null && `Your Klyro wallet holds ${usdc(usdcHeld!)} USDC; this needs about ${usdc(usdcEst! + feeEst!)} USDC.`} title="Not enough USDC" settle={800} />
           <Button variant="primary" className="w-full" disabled={!ready} onClick={go}>
             {busy ? 'Working…' : 'Continue to review'}
           </Button>
