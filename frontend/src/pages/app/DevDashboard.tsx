@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
-import { KeyRound, LayoutDashboard, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { KeyRound, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { Bars } from '../../components/Charts'
 import { SignInPrompt, StellarGate, usePrivate } from '../../components/StellarGate'
-import { Button, CopyText, Empty, Field, PageHead, Panel, SkeletonPanel } from '../../components/ui'
+import { Button, CopyText, Field, PageHead, Panel, SkeletonPanel } from '../../components/ui'
 import { toast } from '../../components/Toast'
 import { useStore } from '../../lib/store'
 import { devApps, type DevApp } from '../../lib/stellar'
@@ -23,87 +23,135 @@ const origins = (s: string) => s.split(/[\s,]+/).map((x) => x.trim().replace(/\/
 export function DevApps() {
   const address = useStore((s) => s.stellar!.address)
   const list = usePrivate((a) => devApps.list(a))
+  const [creating, setCreating] = useState(false)
+  const [secret, setSecret] = useState<{ title: string; key: string; webhookSecret?: string; appId?: string } | null>(null)
+  if (list.needsSignIn) return <Panel label="Your apps"><SignInPrompt onSignIn={list.signIn} what="your apps" /></Panel>
+  const apps = list.data?.items
+  const showForm = creating || apps?.length === 0
+  return (
+    <section className="space-y-4" aria-label="Your apps">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="font-display text-xl font-semibold tracking-tight">Apps</h2>
+        {!!apps?.length && !creating && (
+          <Button variant="primary" className="h-9 px-4 text-sm" onClick={() => setCreating(true)}>
+            <Plus className="size-4" /> New app
+          </Button>
+        )}
+      </div>
+      {secret && <Secrets s={secret} onDone={() => setSecret(null)} />}
+      {!apps ? (
+        <SkeletonPanel rows={2} />
+      ) : (
+        <>
+          {showForm && (
+            <NewApp
+              first={apps.length === 0}
+              address={address}
+              onCancel={apps.length ? () => setCreating(false) : undefined}
+              onCreated={(r) => {
+                setSecret(r)
+                setCreating(false)
+                list.reload()
+              }}
+            />
+          )}
+          {apps.map((a) => (
+            <AppCard key={a.id} app={a} address={address} onChange={list.reload} onKey={(key) => setSecret({ title: `New key for ${a.name}`, key })} />
+          ))}
+        </>
+      )}
+    </section>
+  )
+}
+
+/** The app id, API key and webhook secret, shown once. */
+function Secrets({ s, onDone }: { s: { title: string; key: string; webhookSecret?: string; appId?: string }; onDone: () => void }) {
+  const rows: [string, string | undefined][] = [
+    ['App id', s.appId],
+    ['API key', s.key],
+    ['Webhook secret', s.webhookSecret],
+  ]
+  return (
+    <section className="card overflow-hidden border-acid/60">
+      <header className="flex items-center justify-between gap-3 border-b border-line bg-acid/10 px-5 py-3">
+        <span className="flex items-center gap-2 font-display text-[15px] font-semibold">
+          <KeyRound className="size-4" /> {s.title}
+        </span>
+      </header>
+      <div className="space-y-4 p-5">
+        <p className="text-sm text-warn">Copy these now. Klyro keeps only a hash of the key and can't show it again.</p>
+        <dl className="divide-y divide-line rounded-xl border border-line">
+          {rows
+            .filter(([, v]) => v)
+            .map(([k, v]) => (
+              <div key={k} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-3">
+                <dt className="micro">{k}</dt>
+                <dd className="min-w-0 max-w-full">
+                  <CopyText value={v!} className="max-w-full text-xs" />
+                </dd>
+              </div>
+            ))}
+        </dl>
+        <Button variant="primary" onClick={onDone}>
+          I've saved them
+        </Button>
+      </div>
+    </section>
+  )
+}
+
+/** Creates an app: its name, the sites allowed to open the Klyro popup, and an optional webhook. */
+function NewApp({ first, address, onCancel, onCreated }: { first: boolean; address: string; onCancel?: () => void; onCreated: (s: { title: string; key: string; webhookSecret?: string; appId?: string }) => void }) {
   const [name, setName] = useState('')
   const [orig, setOrig] = useState('')
   const [hook, setHook] = useState('')
-  const [secret, setSecret] = useState<{ title: string; key: string; webhookSecret?: string; appId?: string } | null>(null)
-  if (list.needsSignIn) return <Panel label="Your apps"><SignInPrompt onSignIn={list.signIn} what="your apps" /></Panel>
-  const pricing = list.data?.pricing
+  const [busy, setBusy] = useState(false)
+  const create = async () => {
+    setBusy(true)
+    try {
+      const r = await devApps.create(address, { name: name.trim(), origins: origins(orig), webhookUrl: hook.trim() || undefined })
+      onCreated({ title: `${name.trim()} is ready`, key: r.apiKey, webhookSecret: r.webhookSecret, appId: r.id })
+    } catch (e) {
+      toast.error('Not created', (e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
   return (
-    <div className="space-y-5">
-      {secret && (
-        <Panel label={secret.title}>
-          <div className="space-y-2 p-5 text-sm">
-            <p className="text-warn">Copy these now. Klyro stores only a hash and can't show the key again.</p>
-            {secret.appId && (
-              <p>
-                App id <CopyText value={secret.appId} />
-              </p>
-            )}
-            <p>
-              API key <CopyText value={secret.key} />
-            </p>
-            {secret.webhookSecret && (
-              <p>
-                Webhook secret <CopyText value={secret.webhookSecret} />
-              </p>
-            )}
-            <Button variant="quiet" className="px-0" onClick={() => setSecret(null)}>
-              I've saved them
+    <Panel label={first ? 'Create your first app' : 'New app'} aside={<Plus className="size-3.5 text-dim" />}>
+      <form
+        className="grid gap-6 p-5 md:grid-cols-[minmax(0,1fr)_14rem]"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (name.trim().length >= 2 && !busy) create()
+        }}
+      >
+        <div className="space-y-3">
+          <Field label="Name" placeholder="Chess Arena" value={name} onChange={(e) => setName(e.target.value)} autoFocus={!first} />
+          <Field label="Allowed origins" placeholder="https://chess.example, http://localhost:3000" value={orig} onChange={(e) => setOrig(e.target.value)} hint="Only these sites can open the Klyro popup. Not needed for naira only." />
+          <Field label="Webhook URL (optional)" placeholder="https://chess.example/klyro" value={hook} onChange={(e) => setHook(e.target.value)} />
+          <div className="flex gap-2 pt-1">
+            <Button type="submit" variant="primary" disabled={busy || name.trim().length < 2}>
+              {busy ? 'Creating…' : 'Create app'}
             </Button>
+            {onCancel && (
+              <Button type="button" variant="quiet" onClick={onCancel}>
+                Cancel
+              </Button>
+            )}
           </div>
-        </Panel>
-      )}
-      <div className="grid gap-5 lg:grid-cols-[1fr_22rem]">
-        <div className="space-y-5">
-          {!list.data ? (
-            <SkeletonPanel rows={2} />
-          ) : list.data.items.length === 0 ? (
-            <Panel>
-              <Empty icon={<LayoutDashboard className="size-5" />} title="No apps yet">
-                Create one to get an API key and an app id for the popup.
-              </Empty>
-            </Panel>
-          ) : (
-            list.data.items.map((a) => <AppCard key={a.id} app={a} address={address} onChange={list.reload} onKey={(key) => setSecret({ title: `New key for ${a.name}`, key })} />)
-          )}
         </div>
-        <Panel label="New app" aside={<Plus className="size-3.5 text-dim" />}>
-          <div className="space-y-3 p-5">
-            <Field label="Name" placeholder="Chess Arena" value={name} onChange={(e) => setName(e.target.value)} />
-            <Field label="Allowed origins" placeholder="https://chess.example, http://localhost:3000" value={orig} onChange={(e) => setOrig(e.target.value)} hint="Only these sites can open the Klyro popup for this app." />
-            <Field label="Webhook URL (optional)" placeholder="https://chess.example/klyro" value={hook} onChange={(e) => setHook(e.target.value)} />
-            <Button
-              variant="primary"
-              className="w-full"
-              disabled={name.trim().length < 2}
-              onClick={async () => {
-                try {
-                  const r = await devApps.create(address, { name: name.trim(), origins: origins(orig), webhookUrl: hook.trim() || undefined })
-                  setSecret({ title: `${name.trim()} is ready`, key: r.apiKey, webhookSecret: r.webhookSecret, appId: r.id })
-                  setName('')
-                  setOrig('')
-                  setHook('')
-                  list.reload()
-                } catch (e) {
-                  toast.error('Not created', (e as Error).message)
-                }
-              }}
-            >
-              Create app
-            </Button>
-            {pricing && (
-              <div className="border-t border-line pt-3 text-xs text-dim">
-                <p className="font-medium text-fg">Pricing</p>
-                <p className="mt-1">
-                  {pricing.freeCallsPerMonth.toLocaleString()} API calls a month free, then ${pricing.usdPer1kCalls} per 1,000. Payments through your requests: {pricing.paymentFeeBps / 100}% where permitted. Testnet use is never billed.
-                </p>
-              </div>
-            )}
-          </div>
-        </Panel>
-      </div>
-    </div>
+        <div className="space-y-2 self-start rounded-xl bg-raise p-4 text-sm">
+          <p className="font-medium">You get</p>
+          <ul className="space-y-1.5 text-dim">
+            <li>An API key for your server</li>
+            <li>An app id for the Klyro popup</li>
+            <li>A webhook secret to check events</li>
+          </ul>
+          <p className="pt-1 text-xs text-faint">The key is shown once.</p>
+        </div>
+      </form>
+    </Panel>
   )
 }
 

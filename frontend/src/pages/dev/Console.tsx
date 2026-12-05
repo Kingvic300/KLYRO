@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { BadgeCheck, KeyRound } from 'lucide-react'
 import { DevShell } from './DevShell'
@@ -8,7 +8,7 @@ import { Button, Field, Panel, SkeletonPanel } from '../../components/ui'
 import { toast } from '../../components/Toast'
 import { useStore } from '../../lib/store'
 import { developer, myAddress } from '../../lib/stellar'
-import { Billing } from './Billing'
+import { Overview, Pricing, QuickStart, TopUp } from './Billing'
 
 /**
  * The developer console: the developer's own area, outside the wallet app. Signed in with a Klyro
@@ -20,7 +20,7 @@ export default function Console() {
   return (
     <DevShell wide>
       <h1 className="font-display text-4xl font-semibold tracking-tight">Developer console</h1>
-      <p className="mt-2 mb-8 max-w-2xl text-dim">Your apps, API keys, webhooks and where naira payouts go.</p>
+      <p className="mt-2 mb-8 max-w-2xl text-dim">Your apps, API keys, webhooks, balance and where naira payouts go.</p>
       {!account || locked ? (
         <Panel label="Sign in">
           <div className="flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
@@ -51,13 +51,33 @@ function Gate() {
     )
   if (!status.data) return <SkeletonPanel rows={3} />
   if (!status.data.approved) return <Redeem onDone={status.reload} />
+  return <Approved company={status.data.company} />
+}
+
+function Approved({ company }: { company: string | null }) {
+  const billing = usePrivate((a) => developer.billing(a))
+  const topUp = useRef<HTMLDivElement>(null)
+  const d = billing.data
+  if (billing.needsSignIn)
+    return (
+      <Panel label="Developer console">
+        <SignInPrompt onSignIn={billing.signIn} what="your balance and apps" />
+      </Panel>
+    )
   return (
-    <div className="space-y-5">
-      <p className="flex items-center gap-2 text-sm text-dim">
-        <BadgeCheck className="size-4 text-acid-ink" /> Developer access{status.data.company ? ` for ${status.data.company}` : ''}
+    <div className="space-y-6">
+      <p className="inline-flex items-center gap-2 rounded-full border border-line bg-panel px-3 py-1 text-sm text-dim">
+        <BadgeCheck className="size-4 text-acid-ink" /> Developer access{company ? ` for ${company}` : ''}
       </p>
-      <Billing />
-      <DevApps />
+      {d ? <Overview d={d} onTopUp={() => topUp.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })} /> : <SkeletonPanel rows={2} />}
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
+        <DevApps />
+        <aside className="space-y-5">
+          <div ref={topUp} className="scroll-mt-6">{d ? <TopUp d={d} onSent={billing.reload} /> : <SkeletonPanel rows={3} />}</div>
+          {d && <Pricing d={d} />}
+          <QuickStart />
+        </aside>
+      </div>
     </div>
   )
 }
