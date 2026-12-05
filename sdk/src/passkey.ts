@@ -172,9 +172,9 @@ export async function createPasskey(label: string): Promise<PasskeyRecord> {
     user: { id: crypto.getRandomValues(new Uint8Array(16)), name: label, displayName: label },
     challenge: crypto.getRandomValues(new Uint8Array(32)),
     pubKeyCredParams: [{ type: 'public-key', alg: -7 }], // ES256 / P-256 only
-    authenticatorSelection: { residentKey: 'preferred', requireResidentKey: false, userVerification: 'required' },
-    // Prefer this device and USB keys over the phone/QR flow that needs Bluetooth.
-    hints: ['client-device', 'security-key'],
+    authenticatorSelection: { authenticatorAttachment: 'cross-platform', residentKey: 'preferred', requireResidentKey: false, userVerification: 'required' },
+    // Always make the passkey on a phone: the browser shows a QR code to scan, on any device.
+    hints: ['hybrid'],
     attestation: 'none',
     timeout: 120_000,
     extensions: { credProps: true },
@@ -210,7 +210,7 @@ export async function discoverPasskey(): Promise<string> {
     challenge: crypto.getRandomValues(new Uint8Array(32)),
     rpId: rpId(),
     userVerification: 'required',
-    hints: ['client-device', 'security-key'],
+    hints: ['hybrid'],
     timeout: 120_000,
   }
   const cred = (await navigator.credentials.get({ publicKey: options })) as PublicKeyCredential | null
@@ -359,7 +359,7 @@ export async function signChallenge(rec: PasskeyRecord, challenge: Uint8Array, p
     rpId: rec.rpId,
     allowCredentials: [{ type: 'public-key', id: new Uint8Array(fromB64url(rec.credentialId)) }],
     userVerification: 'required',
-    hints: ['client-device', 'security-key'],
+    hints: ['hybrid'],
     timeout: 120_000,
   }
   const cred = (await navigator.credentials.get({ publicKey: options })) as PublicKeyCredential | null
@@ -452,7 +452,7 @@ export function explainPasskeyError(e: unknown): { title: string; body?: string 
     case 'NotAllowedError':
       return {
         title: 'Passkey prompt closed',
-        body: 'The prompt was dismissed or timed out. If it asked for Bluetooth, choose “This device”, a security key, or use a browser key with a PIN.',
+        body: 'The prompt was dismissed or timed out. Scan the QR code with your phone and keep Bluetooth on for both devices, or use a browser key with a PIN.',
       }
     case 'SecurityError':
       return /^[\d.]+$|^\[.*\]$/.test(loc()?.hostname ?? '')
