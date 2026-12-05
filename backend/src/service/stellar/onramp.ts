@@ -127,7 +127,15 @@ async function deliver(ctx: Ctx, o: Record<string, any>) {
           toUnits(String(p.amount)) === want,
       )
       .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))[0]
-    if (!hit) return o
+    if (!hit) {
+      // Linq says it's done but no payment of exactly this amount came (a different amount was
+      // transferred, say): flag it for staff instead of waiting quietly forever.
+      if (!o.error && Date.now() - new Date(o.updated_at).getTime() > 2 * 3600_000) {
+        const { rows } = await ctx.db.query(`update onramp_orders set error = $2 where id = $1 and error is null returning *`, [o.id, `Linq reports this order complete, but no USDC payment of exactly ${o.amount_usdc} reached Klyro. Check the paymaster's payments for a different amount and forward it by hand.`])
+        return rows[0] ?? o
+      }
+      return o
+    }
     const { rows } = await ctx.db
       .query(`update onramp_orders set received_tx = $2, updated_at = now() where id = $1 and received_tx is null returning *`, [o.id, hit.transaction_hash])
       .catch(() => ({ rows: [] as Record<string, any>[] })) // another order claimed it first (unique)

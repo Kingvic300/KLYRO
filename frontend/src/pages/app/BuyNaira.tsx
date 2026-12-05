@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AnimatePresence } from 'motion/react'
 import { SuccessScreen } from '../../components/SuccessScreen'
-import { BadgeCheck, Landmark, ShoppingCart } from 'lucide-react'
+import { BadgeCheck, Check, Landmark, Loader2, ShoppingCart } from 'lucide-react'
 import { StellarGate, useStellarState } from '../../components/StellarGate'
 import { Button, CopyText, Dot, Field, PageHead, Panel, Skeleton, SkeletonPanel, cx } from '../../components/ui'
 import { toast } from '../../components/Toast'
@@ -18,6 +18,17 @@ const LABEL: Record<OnrampOrder['status'], string> = {
   refunded: 'Naira refunded',
 }
 const DONE = new Set<OnrampOrder['status']>(['delivered', 'failed', 'expired', 'refunded'])
+/** Orders the person said they've paid, so the confirmation screen survives a reload. */
+const SENT = 'klyro.onramp.sent'
+const sentIds = (): string[] => {
+  try {
+    return JSON.parse(localStorage.getItem(SENT) ?? '[]')
+  } catch {
+    return []
+  }
+}
+const markSent = (id: string) => localStorage.setItem(SENT, JSON.stringify([...sentIds().filter((x) => x !== id), id].slice(-20)))
+
 export const naira = (n: number | string) => `₦${Number(n).toLocaleString(undefined, { maximumFractionDigits: 2 })}`
 
 export default function BuyNaira() {
@@ -38,6 +49,7 @@ function BuyFlow() {
   const [orders, setOrders] = useState<OnrampOrder[] | null>(null)
   // A purchase that landed while this page was open: the full-screen moment, like a payment.
   const [landed, setLanded] = useState<OnrampOrder | null>(null)
+  const [sent, setSent] = useState(sentIds)
 
   const refresh = () => {
     if (address) onramp.list(address).then((r) => setOrders(r.items), () => setOrders([]))
@@ -93,6 +105,8 @@ function BuyFlow() {
       </Panel>
     )
   const live = open.find((o) => o.status === 'awaiting_payment' && Date.parse(o.expiresAt) > Date.now())
+  // Paid (or the person says so): follow it on the confirmation screen until it's done.
+  const tracking = open.find((o) => o.status !== 'awaiting_payment' || sent.includes(o.id))
   const celebrate = (
     <AnimatePresence>
       {landed && (
@@ -112,7 +126,7 @@ function BuyFlow() {
     <>
     {celebrate}
     <div className="grid gap-5 lg:grid-cols-[1.2fr_1fr]">
-      {!verified ? <Verify address={address} onDone={() => setVerified(true)} /> : live ? <PayIn order={live} /> : <Amount address={address} opts={opts} onOrder={refresh} onRetry={loadOpts} />}
+      {!verified ? <Verify address={address} onDone={() => setVerified(true)} /> : tracking ? <Confirming order={tracking} onBack={() => (localStorage.setItem(SENT, JSON.stringify(sentIds().filter((x) => x !== tracking.id))), setSent(sentIds()))} /> : live ? <PayIn order={live} onSent={() => (markSent(live.id), setSent(sentIds()))} /> : <Amount address={address} opts={opts} onOrder={refresh} onRetry={loadOpts} />}
       <Panel label="Recent purchases">
         <div className="space-y-2 p-5 text-sm">
           {!orders ? (
@@ -263,10 +277,70 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
   )
 }
 
-function PayIn({ order }: { order: OnrampOrder }) {
+function PayIn({ order, onSent }: { order: OnrampOrder; onSent: () => void }) {
   return (
     <Panel label="Transfer naira to this account" aside={<Landmark className="size-3.5 text-dim" />}>
       <PayInDetails order={order} className="p-5" />
+      <div className="px-5 pb-5">
+        <Button variant="primary" className="h-12 w-full text-base" onClick={onSent}>
+          I've sent {naira(order.amountNgn)}
+        </Button>
+      </div>
+    </Panel>
+  )
+}
+
+const STEPS: { label: string; done: OnrampOrder['status'][] }[] = [
+  { label: 'You sent the transfer', done: ['awaiting_payment', 'processing', 'received', 'delivered'] },
+  { label: 'Linq received your naira', done: ['processing', 'received', 'delivered'] },
+  { label: 'USDC bought and on its way', done: ['received', 'delivered'] },
+  { label: 'USDC in your Klyro account', done: ['delivered'] },
+]
+
+/** After "I've sent it": each step of the purchase, updated as the order moves. */
+function Confirming({ order, onBack }: { order: OnrampOrder; onBack: () => void }) {
+  const bad = ['failed', 'expired', 'refunding', 'refunded'].includes(order.status)
+  const current = STEPS.findIndex((s) => !s.done.includes(order.status))
+  return (
+    <Panel label="Confirming your payment" aside={<Landmark className="size-3.5 text-dim" />}>
+      <div className="space-y-5 p-5">
+        <div>
+          <p className="font-display text-3xl font-semibold tabular-nums">{naira(order.amountNgn)}</p>
+          <p className="mt-1 text-sm text-dim">
+            For {order.deliverUsdc} USDC · {LABEL[order.status]}
+          </p>
+        </div>
+        {bad ? (
+          <p className="rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">
+            {order.status === 'expired'
+              ? 'No transfer for this order arrived in time. If you did send money, Linq refunds it to your bank.'
+              : order.status === 'failed'
+                ? `This purchase failed${order.error ? `: ${order.error}` : ''}. If your naira arrived, Linq refunds it to your bank.`
+                : LABEL[order.status] + '. It goes back to the account you paid from.'}
+          </p>
+        ) : (
+          <ol className="space-y-3">
+            {STEPS.map((s, i) => {
+              const done = s.done.includes(order.status)
+              const now = i === current
+              return (
+                <li key={s.label} className="flex items-center gap-3 text-sm">
+                  <span className={cx('grid size-6 shrink-0 place-items-center rounded-full', done ? 'bg-mint/20 text-mint' : now ? 'bg-acid/20 text-acid-ink' : 'bg-raise text-faint')}>
+                    {done ? <Check className="size-3.5" /> : now ? <Loader2 className="size-3.5 animate-spin" /> : <span className="size-1.5 rounded-full bg-current" />}
+                  </span>
+                  <span className={cx(done ? 'text-fg' : now ? 'font-medium text-fg' : 'text-dim')}>{s.label}</span>
+                </li>
+              )
+            })}
+          </ol>
+        )}
+        <p className="text-xs text-dim">Bank transfers usually show up within a few minutes. This screen updates by itself; you can leave it and come back.</p>
+        {order.status === 'awaiting_payment' && (
+          <Button variant="quiet" className="w-full" onClick={onBack}>
+            I haven't sent it yet: show the bank details
+          </Button>
+        )}
+      </div>
     </Panel>
   )
 }
@@ -283,7 +357,7 @@ export function PayInDetails({ order, className }: { order: OnrampOrder; classNa
       <div className={cx('space-y-4', className)}>
         <div className="rounded-2xl bg-raise p-5">
           <p className="micro">Amount, exactly</p>
-          <p className="font-display text-4xl font-semibold tabular-nums">{naira(order.amountNgn)}</p>
+          <CopyText value={String(Number(order.amountNgn))} display={naira(order.amountNgn)} className="font-display text-4xl font-semibold tabular-nums" />
           <dl className="mt-4 space-y-2 text-sm">
             <div className="flex justify-between gap-3">
               <dt className="text-dim">Bank</dt>
@@ -304,8 +378,11 @@ export function PayInDetails({ order, className }: { order: OnrampOrder; classNa
         <p className="flex items-center gap-2 text-sm">
           <Dot tone="warn" /> Waiting for your transfer · {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')} left
         </p>
+        <p className="rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">
+          Send exactly {naira(order.amountNgn)}, in one transfer. A different amount can't be matched to this order: it may be refunded or held up.
+        </p>
         <p className="text-xs text-dim">
-          Send exactly this amount from your bank app. When it arrives, {order.deliverUsdc} USDC goes to your Klyro account; this page updates by itself. If the purchase can't complete, Linq refunds your naira.
+          Send it from your bank app. When it arrives, {order.deliverUsdc} USDC goes to your Klyro account; this page updates by itself. If the purchase can't complete, Linq refunds your naira.
         </p>
       </div>
   )
