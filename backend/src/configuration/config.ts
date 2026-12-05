@@ -72,8 +72,8 @@ const Env = z.object({
   LINQ_BANKS_URL: z.string().url().default('https://switch.uselinq.xyz/nigerian-banks.json'),
   /** Largest single cash-out, in naira. */
   LINQ_MAX_NGN: int.default(500_000),
-  /** Klyro's cash-out fee in basis points of the USDC sent (50 = 0.5%), paid to the paymaster with the deposit. */
-  STELLAR_CASHOUT_FEE_BPS: int.max(500).default(50),
+  /** Klyro's cash-out fee in basis points of the USDC sent (20 = 0.2%), paid to the paymaster with the deposit. */
+  STELLAR_CASHOUT_FEE_BPS: int.max(500).default(20),
   /** Termii (Nigerian SMS) for phone-number verification. Pay-by-phone is off when unset. */
   TERMII_API_KEY: z.string().min(10).optional(),
   /** The base URL shown on the Termii dashboard (it differs per account). */
@@ -86,8 +86,8 @@ const Env = z.object({
   STELLAR_ONRAMP_ENABLED: bool.default(true),
   /** The shared G account people deposit to with a wallet's memo (holds a USDC trustline; never the paymaster). Off when unset. */
   STELLAR_DEPOSIT_SECRET: z.string().regex(/^S[A-Z2-7]{55}$/).optional(),
-  /** Klyro's onramp fee in basis points, taken from the USDC delivered (50 = 0.5%). */
-  STELLAR_ONRAMP_FEE_BPS: int.max(500).default(50),
+  /** Klyro's onramp fee in basis points, taken from the USDC delivered (20 = 0.2%). */
+  STELLAR_ONRAMP_FEE_BPS: int.max(500).default(20),
   /** Smallest naira purchase. */
   LINQ_ONRAMP_MIN_NGN: int.default(1_000),
   SPONSOR_MAX_FEE_LAMPORTS: int.default(50_000),
