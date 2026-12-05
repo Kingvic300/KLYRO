@@ -157,7 +157,7 @@ export function usePrivate<T>(load: (address: string) => Promise<T>, deps: unkno
 export function SignInPrompt({ onSignIn, what }: { onSignIn: () => void; what: string }) {
   return (
     <div className="flex flex-col items-start gap-3 p-5">
-      <p className="text-sm text-dim">Confirm it's you to see {what}. One passkey check, valid for 12 hours on this device.</p>
+      <p className="text-sm text-dim">Confirm it's you to see {what}. One passkey check: after that, unlocking the app is enough.</p>
       <Button variant="primary" onClick={onSignIn}>
         Confirm with passkey
       </Button>

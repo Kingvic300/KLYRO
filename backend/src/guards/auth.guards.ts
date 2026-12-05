@@ -17,6 +17,7 @@ import { staffOf } from '../service/admin/admin'
 import { sha256 } from '../utils/encoding'
 import { InjectCtx } from '../configuration/ctx'
 import { vars } from '../utils/request'
+import { TOKEN_TTL } from '../service/stellar/wallet'
 
 const http = (h: ExecutionContext) => h.switchToHttp().getRequest<Request>()
 
@@ -58,8 +59,10 @@ export class StellarAuthGuard implements CanActivate {
     const req = http(h)
     const m = /^Bearer (\S+)$/.exec(req.get('authorization') ?? '')
     if (!m) throw unauthorized('Sign in with your passkey first.')
-    const address = await this.ctx.redis.get(`st:tok:${createHash('sha256').update(m[1]).digest('hex')}`)
+    const key = `st:tok:${createHash('sha256').update(m[1]).digest('hex')}`
+    const address = await this.ctx.redis.get(key)
     if (!address) throw unauthorized()
+    await this.ctx.redis.expire(key, TOKEN_TTL) // sliding: every use keeps the sign-in alive
     const p = (req.params as Record<string, string>).address
     if (p && p !== address) throw new ApiError(403, 'forbidden', 'This sign-in is for another account.')
     vars(req).set('stellarAddress', address)

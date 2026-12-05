@@ -13,10 +13,10 @@ import { getState, markUnlocked, setState, type Account } from './store'
 import { deriveSmartAccount, deriveVault } from './solana'
 
 const TOKEN_KEY = 'klyro.stellarToken'
-const TOKEN_TTL_MS = 12 * 3600_000 - 5 * 60_000 // the server keeps it 12 hours; stop a little early
+const TOKEN_TTL_MS = 30 * 24 * 3600_000 - 5 * 60_000 // the server keeps it 30 days from the last use; stop a little early
 
 /**
- * The server sign-in (12 hours), kept with the wallet on this device rather than in the tab:
+ * The server sign-in (30 days from the last use), kept with the wallet on this device rather than in the tab:
  * iOS drops a tab's storage whenever it reclaims memory, which asked for the passkey again.
  * Locking the wallet yourself or signing out clears it (store.ts).
  */
@@ -50,6 +50,15 @@ function writeToken(token: string, address?: string | null) {
     /* storage blocked: private routes will ask again */
   }
   signInSubs.forEach((f) => f())
+}
+/** The server extends a sign-in each time it is used: keep this copy in step. */
+function slideToken() {
+  try {
+    const raw = localStorage.getItem(TOKEN_KEY)
+    if (raw) localStorage.setItem(TOKEN_KEY, JSON.stringify({ ...JSON.parse(raw), exp: Date.now() + TOKEN_TTL_MS }))
+  } catch {
+    /* storage blocked: nothing to extend */
+  }
 }
 const clearToken = () => {
   try {
@@ -92,6 +101,7 @@ async function call<T>(method: string, path: string, body?: unknown, auth = fals
   }
   const data = await res.json().catch(() => ({}))
   if (res.status === 401 && auth) clearToken()
+  else if (res.ok && auth) slideToken()
   if (!res.ok) throw new StellarError(data.error ?? `Request failed (${res.status})`, data.code ?? 'error', res.status)
   return data as T
 }
@@ -681,7 +691,7 @@ export function setPhoneConfirm(f: () => Promise<void>) {
 }
 const noBuiltInPasskey = () => capabilities().then((c) => !c.webauthn || !c.platform, () => false)
 
-/** A server sign-in for the private routes (timeline, KYC, recurring): one passkey prompt, 12 hours. */
+/** A server sign-in for the private routes (timeline, KYC, recurring): one passkey prompt, then 30 days from the last use. */
 export async function ensureSignedIn() {
   if (readToken()) return
   const rec = myPasskey()

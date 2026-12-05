@@ -21,7 +21,8 @@ export { event }
 import { enqueueWebhook } from './webhooks'
 
 export const PREP_TTL = 600
-export const TOKEN_TTL = 12 * 3600
+/** A sign-in lasts 30 days from the last use: the app lock (passkey or PIN) guards the device in between. */
+export const TOKEN_TTL = 30 * 24 * 3600
 export const pubKeyField = z.string().min(40).max(100)
 
 export function net(ctx: Ctx): StellarDeployment {

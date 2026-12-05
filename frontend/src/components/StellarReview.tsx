@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { AnimatePresence, motion, useDragControls } from 'motion/react'
 import { SuccessScreen } from './SuccessScreen'
-import { AlertTriangle, ArrowUpRight, Ban, CheckCircle2, ExternalLink, Info, KeyRound, Landmark, Loader2, ReceiptText, Smartphone, X, Zap } from 'lucide-react'
+import { AlertTriangle, ArrowLeftRight, ArrowUpRight, Ban, CheckCircle2, ExternalLink, Info, KeyRound, Landmark, Loader2, ReceiptText, Smartphone, X, Zap } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { capabilities, explainPasskeyError } from '../lib/passkey'
 import { WALLET_PIN_DIGITS, openWalletPin, walletPin, type WalletPin } from '../lib/walletPin'
@@ -349,6 +349,17 @@ function Sheet({ job: j }: { job: Job }) {
 
   // A payment that went through gets the full-screen confirmation.
   const a = j.action
+  if (phase === 'done' && sent && a.type === 'swap')
+    return (
+      <SuccessScreen
+        verb="Swapped"
+        big={`+${+a.minOut} ${a.to}`}
+        sub={`at least, for ${+a.amount} ${a.from}`}
+        chip={{ label: 'You paid', name: `${+a.amount} ${a.from}`, sub: 'Through Soroswap on Stellar', icon: <ArrowLeftRight className="size-4" /> }}
+        footer={`Confirmed in ledger ${sent.ledger.toLocaleString()}. The exact amount you got is in your history.`}
+        onDone={() => close(sent)}
+      />
+    )
   if (phase === 'done' && sent && a.type === 'transfer') return <Success sent={sent} to={a.to} amount={a.amount} asset={String(a.asset)} cashout={p?.preview.cashout} onDone={() => close(sent)} />
   // Swipe the sheet down to cancel (not while signing).
   const draggable = phase === 'review' || phase === 'error' || phase === 'loading'
@@ -457,12 +468,6 @@ function Sheet({ job: j }: { job: Job }) {
                 </ul>
               )}
 
-              {phase === 'review' && !p.blocked && needsAck && (
-                <label className="flex items-start gap-3 text-sm">
-                  <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} className="mt-1 accent-[var(--k-accent)]" />
-                  <span>I have read the warnings above and want to continue.</span>
-                </label>
-              )}
             </>
           )}
 
@@ -548,6 +553,13 @@ function Sheet({ job: j }: { job: Job }) {
           <ErrorToast message={phase === 'error' && error} title="Not sent" />
         </div>
 
+        {/* Next to the buttons, so it's never scrolled out of sight while the button waits on it. */}
+        {phase === 'review' && p && !p.blocked && needsAck && (
+          <label className="flex shrink-0 cursor-pointer items-start gap-3 border-t border-line bg-panel px-5 pt-3 text-sm">
+            <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} className="mt-1 size-4 accent-[var(--k-accent)]" />
+            <span>I have read the warnings above and want to continue.</span>
+          </label>
+        )}
         <footer className="flex shrink-0 gap-2 border-t border-line bg-panel px-5 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
           {phase === 'undo' ? (
             <div className="relative flex flex-1 items-center gap-3 overflow-hidden rounded-full bg-raise py-1.5 pr-1.5 pl-4">
