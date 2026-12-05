@@ -1245,7 +1245,16 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     expect(pr.status).toBe(201)
     const paid = await signAndSend({ type: 'transfer', asset: 'XLM', to: payee, amount: '0.2' }, pk, pr.json.id)
     expect(paid.status).toBe(200)
-    expect((await withKey('GET', `/v1/connect/payment-requests/${pr.json.id}`)).json).toMatchObject({ status: 'paid', paidBy: address })
+    expect((await withKey('GET', `/v1/connect/payment-requests/${pr.json.id}`)).json).toMatchObject({ status: 'paid', paidBy: address, to: payee, asset: 'XLM', amount: '0.2', memo: 'Tournament entry', paidTx: paid.result!.hash, paidAmount: '0.2', paidAt: expect.any(String) })
+    // From the transaction back to the request (the browser lost the id).
+    expect((await withKey('GET', `/v1/connect/payment-requests?paidTx=${paid.result!.hash}`)).json.items).toMatchObject([{ id: pr.json.id, memo: 'Tournament entry' }])
+    expect((await withKey('GET', `/v1/connect/payment-requests?paidTx=${'0'.repeat(64)}`)).json.items).toEqual([])
+    // Any amount: what was paid is recorded. A memoId makes the request pay a muxed M address, whose ID goes on-chain.
+    const open = await withKey('POST', '/v1/connect/payment-requests', { to: payee, memoId: '42', asset: 'XLM', memo: 'Tip' })
+    expect(open.json.to).toMatch(/^M/)
+    expect((await signAndSend({ type: 'transfer', asset: 'XLM', to: open.json.to, amount: '0.15' }, pk, open.json.id)).status).toBe(200)
+    expect((await withKey('GET', `/v1/connect/payment-requests/${open.json.id}`)).json).toMatchObject({ status: 'paid', amount: null, paidAmount: '0.15' })
+    expect((await withKey('POST', '/v1/connect/payment-requests', { to: open.json.to, memoId: '1', asset: 'XLM' })).json.code).toBe('bad_memo_id')
 
     const message = 'Log in to Chess Arena, nonce 42'
     const a = pk.assert(messageChallenge(id, message))

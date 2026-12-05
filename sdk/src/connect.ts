@@ -55,8 +55,9 @@ export class KlyroConnect {
   connect() {
     return this.open<{ address: string; network: string }>({ action: 'connect' })
   }
+  /** Pays a payment request. `hash` is the transaction; `requestId` comes back so you can match it even if your page lost it. */
   pay(requestId: string) {
-    return this.open<{ hash: string; address: string }>({ action: 'pay', requestId })
+    return this.open<{ hash: string; address: string; requestId: string }>({ action: 'pay', requestId })
   }
   signMessage(message: string) {
     return this.open<SignedMessage>({ action: 'sign', message })

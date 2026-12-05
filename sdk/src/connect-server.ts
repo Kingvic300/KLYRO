@@ -7,12 +7,29 @@ import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex } from '@noble/hashes/utils.js'
 import type { SignedMessage } from './connect.js'
 
+/**
+ * A payment request. Payments from Klyro wallets carry no on-chain memo (they are Soroban
+ * transactions): match them by `id` or `paidTx`, or give `to` as a muxed M address (or `memoId`),
+ * whose 64-bit ID the token contract records with the transfer.
+ */
 export interface PaymentRequest {
   id: string
-  url: string
   status: 'open' | 'pending' | 'paid' | 'failed' | 'expired' | 'refunded'
-  paidTx?: string | null
-  paidBy?: string | null
+  /** The address paid: an M address when the request was made with `memoId`. */
+  to: string
+}
+export interface PaymentRequestDetail extends PaymentRequest {
+  asset: 'XLM' | 'USDC'
+  /** What was asked; null when any amount is accepted. */
+  amount: string | null
+  /** The request's memo, kept by Klyro (not on-chain). */
+  memo: string | null
+  expiresAt: string | null
+  paidTx: string | null
+  paidBy: string | null
+  /** What was actually paid. */
+  paidAmount: string | null
+  paidAt: string | null
 }
 
 /** A naira payment one of your users makes by bank transfer; you receive USDC at your settlement address. */
@@ -70,11 +87,15 @@ export class KlyroServer {
     return j
   }
   /** A request your customer pays in the Klyro popup (or by opening `url`). */
-  createPaymentRequest(r: { to: string; asset: 'XLM' | 'USDC'; amount?: string; memo?: string; expiresInSecs?: number }) {
-    return this.req<PaymentRequest>('POST', '/v1/connect/payment-requests', r)
+  createPaymentRequest(r: { to: string; memoId?: string; asset: 'XLM' | 'USDC'; amount?: string; memo?: string; expiresInSecs?: number }) {
+    return this.req<PaymentRequest & { url: string }>('POST', '/v1/connect/payment-requests', r)
   }
   getPaymentRequest(id: string) {
-    return this.req<PaymentRequest & { to: string; asset: string; amount: string | null }>('GET', `/v1/connect/payment-requests/${encodeURIComponent(id)}`)
+    return this.req<PaymentRequestDetail>('GET', `/v1/connect/payment-requests/${encodeURIComponent(id)}`)
+  }
+  /** The request a transaction paid, if it was one of yours (empty otherwise). */
+  async findPaymentRequestByTx(paidTx: string) {
+    return (await this.req<{ items: PaymentRequestDetail[] }>('GET', `/v1/connect/payment-requests?paidTx=${encodeURIComponent(paidTx)}`)).items[0] ?? null
   }
   /* ------------------------------------------------ naira collections */
 

@@ -89,7 +89,7 @@ export default function ConnectPopup() {
       } else if (req.action === 'pay') {
         if (!payReq) return
         const sent = await reviewStellar({ type: 'transfer', asset: payReq.asset, to: payReq.to, amount: payReq.amount ?? '0', memo: payReq.memo ?? undefined }, { requestId: payReq.id })
-        if (sent) reply({ hash: sent.hash, address: me })
+        if (sent) reply({ hash: sent.hash, address: me, requestId: payReq.id })
       } else if (req.action === 'sign') {
         const challenge = sha256(enc.encode(`KLYRO_MESSAGE_V1\napp:${app.id}\n${req.message}`))
         const p = myPasskey()!

@@ -26,6 +26,12 @@ export class ConnectController {
     return this.svc.postPaymentRequests(devApp, body)
   }
 
+  @Get('payment-requests')
+  @UseGuards(ConnectKeyGuard)
+  getPaymentRequests(@Var('devApp') devApp: DevApp, @QueryReader() query: Reader) {
+    return this.svc.getPaymentRequests(devApp, query)
+  }
+
   @Get('payment-requests/:id')
   @UseGuards(ConnectKeyGuard)
   getPaymentRequestsById(@Param('id') id: string, @Var('devApp') devApp: DevApp) {

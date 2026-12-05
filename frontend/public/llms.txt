@@ -64,16 +64,21 @@ Payout statuses: `awaiting_deposit`, `deposited`, `processing`, `success`, `refu
 
 ## Payment requests (a Klyro user pays you in USDC or XLM)
 
-| Call | Body | Returns |
+| Call | Body or query | Returns |
 | --- | --- | --- |
-| POST /v1/connect/payment-requests | `{ to, asset: "USDC" or "XLM", amount?, memo? (up to 80 chars), expiresInSecs? (300 to 7,776,000; default 86,400) }` | `{ id, url, status }` |
-| GET /v1/connect/payment-requests/:id | | `{ id, url, status, paidTx, paidBy }` |
+| POST /v1/connect/payment-requests | `{ to, memoId?, asset: "USDC" or "XLM", amount?, memo? (up to 80 chars), expiresInSecs? (300 to 7,776,000; default 86,400) }` | `{ id, url, status, to }` |
+| GET /v1/connect/payment-requests/:id | | `{ id, to, asset, amount, memo, status, expiresAt, paidTx, paidBy, paidAmount, paidAt }` |
+| GET /v1/connect/payment-requests?paidTx=<hash> | | `{ items: [...] }`: the request a transaction paid, if it was one of yours |
 
-`to` is your Stellar address (G... or C...). Send the user to `url`: Klyro shows the payment, they confirm with their passkey, and you get a `payment.confirmed` webhook. Statuses: `open`, `pending`, `paid`, `failed`, `expired`, `refunded`.
+- `to` is a Stellar G, C or M address. Send the user to `url`, or open it with the Klyro popup: Klyro shows the payment, they confirm with their passkey, and you get a `payment.confirmed` webhook.
+- Statuses: `open`, `pending`, `paid`, `failed`, `expired`, `refunded`. `amount` is what you asked (null means any amount); `paidAmount` is what was paid.
+- **No on-chain memo.** Payments from Klyro wallets are Soroban transactions (invoke_host_function from a C... contract wallet), and the Stellar protocol does not allow a transaction memo on them. The request's `memo` is kept by Klyro and returned by the API and the webhook, but it is not on the transaction. Match payments by the request `id` or by `paidTx`.
+- **Need an ID on-chain?** Create the request with a G address in `to` and a numeric `memoId` (a 64-bit ID). Klyro turns them into a muxed M address and the token contract records that ID with the transfer, the way exchanges route deposits. Or pass the M address in `to` directly.
+- Lost the request id in the browser? Look it up from the transaction: `GET /v1/connect/payment-requests?paidTx=<hash>`. The popup's `pay()` also returns `{ hash, address, requestId }`.
 
 ## Webhooks
 
-Set an https webhook URL for the app in the console. Events: `naira.order.<status>`, `naira.payout.<status>`, `payment.confirmed`. The body is JSON `{ "event": "...", "data": { ... }, "sentAt": "<ISO time>" }`, with the headers `X-Klyro-Event` and `X-Klyro-Delivery` (a delivery ID; use it to ignore repeats). Failed deliveries are retried with backoff.
+Set an https webhook URL for the app in the console. Events: `naira.order.<status>`, `naira.payout.<status>`, `payment.confirmed`. A `payment.confirmed` body's `data` has `requestId`, `network`, `to`, `from`, `asset`, `amount` (what was paid), `requestedAmount`, `memo` (the request's memo; always the request's, since the transaction has none), `tx` and `paidAt`. The body is JSON `{ "event": "...", "data": { ... }, "sentAt": "<ISO time>" }`, with the headers `X-Klyro-Event` and `X-Klyro-Delivery` (a delivery ID; use it to ignore repeats). Failed deliveries are retried with backoff.
 
 Each request has the header `X-Klyro-Signature: t=<unix seconds>,v1=<hex>`, where `v1` is the HMAC-SHA256 of the string `<t>.<raw body>` keyed with the webhook secret. Reject it when the signature does not match (compare in constant time) or `t` is more than 5 minutes from now.
 

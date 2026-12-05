@@ -140,7 +140,7 @@ const sections: Section[] = [
         <Params
           rows={[
             ['connect()', '{ address, network }', 'Asks to connect. Creates a passkey account in place if the user has none.'],
-            ['pay(requestId)', '{ hash, address }', 'Pays a payment request your server created. Amount and recipient are fixed by the request.'],
+            ['pay(requestId)', '{ hash, address, requestId }', 'Pays a payment request your server created. Amount and recipient are fixed by the request.'],
             ['signMessage(message)', 'SignedMessage', 'A passkey signature over your message, bound to your app. Check it on your server with verifyMessage.'],
             ['requestSession(s)', '{ address, expiresAt }', '{ sessionKey, asset, limit, hours, recipient?, label? }: a key your app holds that can spend up to limit of one asset for that many hours, optionally to one recipient only.'],
           ]}
@@ -172,8 +172,9 @@ await fetch('/login', { method: 'POST', body: JSON.stringify(signed) })`,
         <p>Keep the API key on your server. It creates payment requests, reads their status, checks signed messages, and verifies webhooks.</p>
         <Params
           rows={[
-            ['createPaymentRequest', 'PaymentRequest', '{ to, asset, amount?, memo?, expiresInSecs? }: a request your customer pays in the popup, or by opening its url. asset is XLM or USDC.'],
-            ['getPaymentRequest', 'PaymentRequest', '(id): status open, pending, paid, failed, expired or refunded, with paidTx and paidBy.'],
+            ['createPaymentRequest', 'PaymentRequest', '{ to, memoId?, asset, amount?, memo?, expiresInSecs? }: a request your customer pays in the popup, or by opening its url. asset is XLM or USDC. Payments from Klyro wallets carry no on-chain memo: match by id or paidTx, or set memoId (with a G address) to have the 64-bit ID recorded on-chain through a muxed M address.'],
+            ['getPaymentRequest', 'PaymentRequestDetail', '(id): to, asset, amount, memo, status (open, pending, paid, failed, expired, refunded), paidTx, paidBy, paidAmount, paidAt.'],
+            ['findPaymentRequestByTx', 'PaymentRequestDetail | null', '(paidTx): the request a transaction paid, if it was yours. For when your page lost the request id.'],
             ['verifyMessage', 'boolean', '(signed): true when the signature came from a passkey on that account, for your app and that exact message.'],
             ['verifyWebhook', 'boolean', '(rawBody, header, secret): checks X-Klyro-Signature on payment.confirmed webhooks (HMAC-SHA256, 5 minute tolerance).'],
           ]}
