@@ -35,7 +35,7 @@ export function Overview({ d, onTopUp }: { d: DevBilling; onTopUp: () => void })
           <p className="micro">Balance</p>
           <p className={cx('font-display text-4xl font-semibold tracking-tight tabular-nums', d.balanceUsd < 0 && 'text-bad')}>{usd(d.balanceUsd)}</p>
           <div className="mt-auto flex items-center justify-between gap-3">
-            <p className="text-xs text-dim">Used once an app is past its free calls</p>
+            <p className="text-xs text-dim">Pays the {d.pricing.paymentFeeBps / 100}% on payments, and calls past the free {d.pricing.freeCallsPerMonth.toLocaleString()}</p>
             <Button variant="quiet" className="h-8 shrink-0 px-3 text-xs" onClick={onTopUp}>
               <ArrowDownToLine className="size-3.5" /> Top up
             </Button>
