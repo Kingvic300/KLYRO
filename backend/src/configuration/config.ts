@@ -74,8 +74,6 @@ const Env = z.object({
   LINQ_MAX_NGN: int.default(500_000),
   /** Klyro's cash-out fee in basis points of the USDC sent (50 = 0.5%), paid to the paymaster with the deposit. */
   STELLAR_CASHOUT_FEE_BPS: int.max(500).default(50),
-  /** The most Klyro's cash-out fee can be on one order, in USDC, whatever the size. */
-  STELLAR_CASHOUT_FEE_MAX_USDC: z.string().regex(/^\d{1,6}(\.\d{1,7})?$/).default('3'),
   /** Termii (Nigerian SMS) for phone-number verification. Pay-by-phone is off when unset. */
   TERMII_API_KEY: z.string().min(10).optional(),
   /** The base URL shown on the Termii dashboard (it differs per account). */
@@ -90,8 +88,6 @@ const Env = z.object({
   STELLAR_DEPOSIT_SECRET: z.string().regex(/^S[A-Z2-7]{55}$/).optional(),
   /** Klyro's onramp fee in basis points, taken from the USDC delivered (50 = 0.5%). */
   STELLAR_ONRAMP_FEE_BPS: int.max(500).default(50),
-  /** The most Klyro's naira-deposit fee can be on one order, in USDC, whatever the size. */
-  STELLAR_ONRAMP_FEE_MAX_USDC: z.string().regex(/^\d{1,6}(\.\d{1,7})?$/).default('3'),
   /** Smallest naira purchase. */
   LINQ_ONRAMP_MIN_NGN: int.default(1_000),
   SPONSOR_MAX_FEE_LAMPORTS: int.default(50_000),

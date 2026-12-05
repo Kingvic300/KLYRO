@@ -30,9 +30,9 @@ export class CashoutService {
   async getCashoutOptions() {
     const ctx = this.ctx
     const why = cashoutOff(ctx)
-    if (why) return ({ enabled: false, reason: why, banks: [], rate: null, feeBps: ctx.cfg.STELLAR_CASHOUT_FEE_BPS, feeMaxUsdc: ctx.cfg.STELLAR_CASHOUT_FEE_MAX_USDC })
+    if (why) return ({ enabled: false, reason: why, banks: [], rate: null, feeBps: ctx.cfg.STELLAR_CASHOUT_FEE_BPS })
     const [list, rate] = await Promise.all([banks(ctx), linq<{ rate?: number }>(ctx, '/b2b/rate', { auth: false }).catch(() => null)])
-    return { enabled: true, banks: list, rate: typeof rate?.rate === 'number' ? rate.rate : null, feeBps: ctx.cfg.STELLAR_CASHOUT_FEE_BPS, feeMaxUsdc: ctx.cfg.STELLAR_CASHOUT_FEE_MAX_USDC }
+    return { enabled: true, banks: list, rate: typeof rate?.rate === 'number' ? rate.rate : null, feeBps: ctx.cfg.STELLAR_CASHOUT_FEE_BPS }
   }
 
   async postAccountsByAddressCashoutVerifyBank(wallet: string, body: Reader) {

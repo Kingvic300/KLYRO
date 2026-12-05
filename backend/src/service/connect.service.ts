@@ -96,7 +96,7 @@ export class ConnectService {
     const { nairaOn } = helpers(ctx)
     await nairaOn()
     const { onrampRate } = await import('./stellar/onramp')
-    return { rate: await onrampRate(ctx), currency: 'NGN', per: 'USDC', feeBps: ctx.cfg.STELLAR_ONRAMP_FEE_BPS, feeMaxUsdc: ctx.cfg.STELLAR_ONRAMP_FEE_MAX_USDC, minNgn: ctx.cfg.LINQ_ONRAMP_MIN_NGN, maxNgn: ctx.cfg.LINQ_MAX_NGN }
+    return { rate: await onrampRate(ctx), currency: 'NGN', per: 'USDC', feeBps: ctx.cfg.STELLAR_ONRAMP_FEE_BPS, minNgn: ctx.cfg.LINQ_ONRAMP_MIN_NGN, maxNgn: ctx.cfg.LINQ_MAX_NGN }
   }
 
   /** Registers one of the app's users and checks their NIN with Linq (once). The NIN is never stored. */

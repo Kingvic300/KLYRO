@@ -28,9 +28,9 @@ export class OnrampService {
   async getOnrampOptions() {
     const ctx = this.ctx
     const why = onrampOff(ctx)
-    if (why) return ({ enabled: false, reason: why, rate: null, feeBps: ctx.cfg.STELLAR_ONRAMP_FEE_BPS, feeMaxUsdc: ctx.cfg.STELLAR_ONRAMP_FEE_MAX_USDC, minNgn: ctx.cfg.LINQ_ONRAMP_MIN_NGN, maxNgn: ctx.cfg.LINQ_MAX_NGN })
+    if (why) return ({ enabled: false, reason: why, rate: null, feeBps: ctx.cfg.STELLAR_ONRAMP_FEE_BPS, minNgn: ctx.cfg.LINQ_ONRAMP_MIN_NGN, maxNgn: ctx.cfg.LINQ_MAX_NGN })
     const rate = await onrampRate(ctx).catch(() => null)
-    return { enabled: true, rate, feeBps: ctx.cfg.STELLAR_ONRAMP_FEE_BPS, feeMaxUsdc: ctx.cfg.STELLAR_ONRAMP_FEE_MAX_USDC, minNgn: ctx.cfg.LINQ_ONRAMP_MIN_NGN, maxNgn: ctx.cfg.LINQ_MAX_NGN }
+    return { enabled: true, rate, feeBps: ctx.cfg.STELLAR_ONRAMP_FEE_BPS, minNgn: ctx.cfg.LINQ_ONRAMP_MIN_NGN, maxNgn: ctx.cfg.LINQ_MAX_NGN }
   }
 
   async getAccountsByAddressOnrampCustomer(wallet: string) {
