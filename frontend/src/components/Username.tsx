@@ -42,22 +42,29 @@ export function useMyUsername() {
 /** Days until the name runs out (negative once it has: the grace period). */
 export const daysLeft = (me: MyUsername) => (me.expiresAt === null ? null : Math.ceil((me.expiresAt - Date.now()) / DAY))
 
-/** Pays for a name (new or renewal) and waits for it to be granted. */
-async function buy(address: string, name: string) {
+/** How many months one payment can cover. */
+const MONTHS = [1, 3, 6, 12] as const
+const span = (m: number) => `${m} month${m === 1 ? '' : 's'}`
+/** The rent for `m` months, exact (prices have at most 7 decimals). */
+const rentFor = (monthly: string, m: number) => +(Number(monthly) * m).toFixed(7)
+
+/** Pays rent for a name (new or renewal) and waits for it to be granted. */
+async function buy(address: string, name: string, months: number) {
   await ensureSignedIn()
-  const o = await usernames.order(address, name)
+  const o = await usernames.order(address, name, months)
   const sent = await reviewStellar(o.action, { requestId: o.requestId })
   if (!sent) return null
   return o
 }
 
-/** Buy, renew or change the @username people can pay this wallet by. */
+/** Rent, renew or change the @username people can pay this wallet by. */
 export function UsernameEditor() {
   const address = useStore((s) => s.stellar?.address)
   const [me, reload] = useMyUsername()
   const [draft, setDraft] = useState('')
   const [editing, setEditing] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [months, setMonths] = useState<number>(1)
   const [quote, setQuote] = useState<{ name: string; available: boolean; reason?: string } | null>(null)
 
   // Checks the name as it is typed.
@@ -75,21 +82,22 @@ export function UsernameEditor() {
   }, [draft, editing, address])
 
   if (!address) return null
-  const price = me?.priceUsdc ?? '10'
+  const price = me?.priceUsdc ?? '0.99'
   const left = me ? daysLeft(me) : null
-  const due = left !== null && left <= 30
+  const due = left !== null && left <= 7
+  const total = rentFor(price, months)
 
   async function pay(name: string) {
     setBusy(true)
     try {
-      const o = await buy(address!, name)
+      const o = await buy(address!, name, months)
       if (!o) return
       await reload()
       setEditing(false)
       setDraft('')
-      toast.success(o.kind === 'renew' ? `@${o.name} renewed` : `You are @${o.name}`, o.kind === 'renew' ? 'Another year added.' : 'People can pay you by typing that name in Pay.')
+      toast.success(o.kind === 'renew' ? `@${o.name} renewed` : `You are @${o.name}`, o.kind === 'renew' ? `${span(o.months)} added.` : `Yours for ${span(o.months)}. People can pay you by typing that name in Pay.`)
     } catch (e) {
-      toast.error('Username not bought', e instanceof StellarError ? e.message : (e as Error).message)
+      toast.error('Username not rented', e instanceof StellarError ? e.message : (e as Error).message)
     } finally {
       setBusy(false)
     }
@@ -110,11 +118,11 @@ export function UsernameEditor() {
               <>
                 <CopyText value={`@${me.name}`} display={`@${me.name}`} />
                 <span className={cx('block', due && 'text-warn')}>
-                  {left! < 0 ? `Expired. Renew within ${me.graceDays + left!} days to keep it.` : `Renews ${new Date(me.expiresAt!).toLocaleDateString()} · $${price}/year`}
+                  {left! < 0 ? `Expired. Renew within ${Math.max(0, me.graceDays + left!)} days to keep it.` : `Paid until ${new Date(me.expiresAt!).toLocaleDateString()} · $${+price}/month`}
                 </span>
               </>
             ) : (
-              `Let people pay you by name instead of your address. $${price}/year.`
+              `Let people pay you by name instead of your address. $${+price}/month.`
             )}
           </span>
         </span>
@@ -122,7 +130,7 @@ export function UsernameEditor() {
           <span className="flex gap-2">
             {me.name && (
               <Button variant={due ? 'primary' : 'quiet'} disabled={busy} onClick={() => pay(me.name!)}>
-                {busy && <Loader2 className="size-4 animate-spin" />} Renew
+                {busy && <Loader2 className="size-4 animate-spin" />} Renew · {span(months)} · ${total}
               </Button>
             )}
             <Button variant={me.name ? 'quiet' : 'primary'} onClick={() => setEditing(true)}>
@@ -131,6 +139,23 @@ export function UsernameEditor() {
           </span>
         )}
       </div>
+      {me && (me.name || editing) && (
+        <div role="radiogroup" aria-label="How many months" className="mt-3 flex flex-wrap items-center gap-2">
+          <span className="text-xs text-dim">Pay for</span>
+          {MONTHS.map((m) => (
+            <button
+              key={m}
+              type="button"
+              role="radio"
+              aria-checked={months === m}
+              onClick={() => setMonths(m)}
+              className={cx('h-8 rounded-full px-3 text-xs font-medium transition-colors', months === m ? 'bg-acid text-on-acid' : 'bg-raise text-dim hover:text-fg')}
+            >
+              {span(m)} · ${rentFor(price, m)}
+            </button>
+          ))}
+        </div>
+      )}
       {editing && (
         <form
           className="mt-3 space-y-2"
@@ -142,7 +167,7 @@ export function UsernameEditor() {
           <div className="flex items-end gap-2">
             <Field className="flex-1" label="3 to 20 letters, digits or _" placeholder="tolu" maxLength={21} autoFocus value={draft} onChange={(e) => setDraft(e.target.value.replace(/^@/, '').toLowerCase())} />
             <Button type="submit" variant="primary" disabled={busy || !quote?.available}>
-              {busy && <Loader2 className="size-4 animate-spin" />} Buy · ${price}/year
+              {busy && <Loader2 className="size-4 animate-spin" />} Rent · ${total}
             </Button>
             <Button type="button" variant="quiet" onClick={() => (setEditing(false), setDraft(''))}>
               Cancel
@@ -154,27 +179,27 @@ export function UsernameEditor() {
               {quote.available ? `@${quote.name} is available.` : quote.reason}
             </p>
           )}
-          {me?.name && <p className="text-xs text-dim">Buying a new name releases @{me.name}, and its remaining time is not carried over.</p>}
+          {me?.name && <p className="text-xs text-dim">Renting a new name releases @{me.name}, and its remaining time is not carried over.</p>}
         </form>
       )}
     </div>
   )
 }
 
-/** On Home: a reminder when the username runs out within 14 days, or has run out. */
+/** On Home: a reminder when the username runs out within 7 days, or has run out. */
 export function UsernameRenewal() {
   const [me] = useMyUsername()
   if (!me?.name) return null
   const left = daysLeft(me)
-  if (left === null || left > 14) return null
+  if (left === null || left > 7) return null
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-warn/40 bg-warn/10 px-4 py-3 text-sm lg:col-span-3">
       <AlertTriangle className="size-4 shrink-0 text-warn" />
       <span className="flex-1">
-        {left < 0 ? `@${me.name} has expired. Renew within ${me.graceDays + left} days or someone else can buy it.` : `@${me.name} runs out in ${left} day${left === 1 ? '' : 's'}.`}
+        {left < 0 ? `@${me.name} has expired. Renew within ${Math.max(0, me.graceDays + left)} days or someone else can rent it.` : `@${me.name} runs out in ${left} day${left === 1 ? '' : 's'}.`}
       </span>
       <Link to="/app/settings" className="font-medium text-fg underline decoration-warn decoration-2 underline-offset-4">
-        Renew for ${me.priceUsdc}
+        Renew from ${+me.priceUsdc}/month
       </Link>
     </div>
   )

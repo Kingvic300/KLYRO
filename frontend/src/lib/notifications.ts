@@ -121,14 +121,14 @@ async function gather(address: string) {
   }
   if (name?.name && name.expiresAt) {
     const left = Math.ceil((Date.parse(name.expiresAt) - Date.now()) / DAY)
-    if (left <= 30) {
+    if (left <= 7) {
       const ends = Date.parse(name.expiresAt)
       out.push({
         id: `name:${name.name}:${name.expiresAt}`,
         kind: 'username',
         title: left > 0 ? `@${name.name} runs out in ${left} day${left === 1 ? '' : 's'}` : `@${name.name} has run out`,
-        body: left > 0 ? `Renew it for ${+name.priceUsdc} USDC a year` : `Renew within ${name.graceDays} days to keep it`,
-        at: Math.min(Date.now(), ends - 30 * DAY),
+        body: left > 0 ? `Renew it from ${+name.priceUsdc} USDC a month` : `Renew within ${Math.max(0, name.graceDays + left)} days to keep it`,
+        at: Math.min(Date.now(), ends - 7 * DAY),
         to: '/app/settings',
       })
     }

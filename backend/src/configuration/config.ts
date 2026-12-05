@@ -80,8 +80,8 @@ const Env = z.object({
   TERMII_BASE_URL: z.string().url().default('https://api.ng.termii.com'),
   /** A sender ID approved by Termii. */
   TERMII_SENDER_ID: z.string().max(11).default('Klyro'),
-  /** Price of a Klyro @username for one year, in USDC, paid to the paymaster. */
-  USERNAME_PRICE_USDC: z.string().regex(/^\d{1,6}(\.\d{1,7})?$/).default('10'),
+  /** Rent of a Klyro @username for one month, in USDC, paid to the paymaster. People pay 1 to 12 months at a time. */
+  USERNAME_MONTHLY_USDC: z.string().regex(/^\d{1,6}(\.\d{1,7})?$/).default('0.99'),
   /** Buying USDC with naira (Linq onramp). Needs cash-out's settings too; set 0 to keep only cash-out. */
   STELLAR_ONRAMP_ENABLED: bool.default(true),
   /** The shared G account people deposit to with a wallet's memo (holds a USDC trustline; never the paymaster). Off when unset. */

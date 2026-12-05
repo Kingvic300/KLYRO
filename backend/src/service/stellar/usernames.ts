@@ -1,16 +1,19 @@
 /**
  * Klyro usernames. Each Stellar wallet may hold one public name (3 to 20 letters, digits or _),
- * so it can be paid as @name. A name is bought for a year at USERNAME_PRICE_USDC, paid to Klyro
- * through a payment request, and granted when that payment confirms. Renewing adds a year. A name
- * that runs out stays with its wallet for a 30-day grace period (still payable, renewable only by
- * that wallet), then anyone may buy it. Looking a name up is public, like an address.
+ * so it can be paid as @name. A name is rented by the month at USERNAME_MONTHLY_USDC: an order pays
+ * for 1 to 12 months to Klyro through a payment request, and the name is granted when that payment
+ * confirms. Renewing adds the months paid for. A name that runs out stays with its wallet for a
+ * 7-day grace period (still payable, renewable only by that wallet), then anyone may rent it.
+ * Looking a name up is public, like an address.
  */
 import type { Ctx } from '../../configuration/context'
 import { toUnits } from './actions'
 import { paymasterTransfer } from './core'
 import { stellarNet } from './net'
 
-export const GRACE_DAYS = 30
+export const GRACE_DAYS = 7
+/** How many months one order may pay for. */
+export const RENT_MONTHS = [1, 3, 6, 12] as const
 /** How long a name is held for a buyer while they pay. */
 export const HOLD_MINUTES = 30
 
@@ -63,16 +66,16 @@ export async function fulfilUsername(ctx: Ctx, requestId: string, payer: string)
     const cur = (await db.query(`select * from stellar_usernames where name = $1 for update`, [o.name])).rows[0]
     if (cur && cur.address !== o.address && new Date(cur.expires_at).getTime() + GRACE_DAYS * 86_400_000 > Date.now()) throw new Error('Someone else got that username first.')
     if (cur && cur.address === o.address) {
-      // Renewal: a year from the later of now and the current end.
-      await db.query(`update stellar_usernames set expires_at = greatest(expires_at, now()) + interval '1 year', updated_at = now() where name = $1`, [o.name])
+      // Renewal: the months paid for, from the later of now and the current end.
+      await db.query(`update stellar_usernames set expires_at = greatest(expires_at, now()) + make_interval(months => $2), updated_at = now() where name = $1`, [o.name, o.months])
     } else {
       if (cur) await db.query('delete from stellar_usernames where name = $1', [o.name]) // lapsed past its grace period
       await db.query('delete from stellar_usernames where address = $1', [o.address]) // one name per wallet
-      await db.query(`insert into stellar_usernames (name, address, expires_at) values ($1, $2, now() + interval '1 year')`, [o.name, o.address])
+      await db.query(`insert into stellar_usernames (name, address, expires_at) values ($1, $2, now() + make_interval(months => $3))`, [o.name, o.address, o.months])
     }
     await db.query('commit')
     const e = (await ctx.db.query('select expires_at from stellar_usernames where name = $1', [o.name])).rows[0]
-    return { status: 'granted' as const, name: o.name as string, kind: o.kind as 'buy' | 'renew', expiresAt: e?.expires_at as Date }
+    return { status: 'granted' as const, name: o.name as string, kind: o.kind as 'buy' | 'renew', months: o.months as number, expiresAt: e?.expires_at as Date }
   } catch (err) {
     await db.query('rollback').catch(() => {})
     return refundUsername(ctx, o, (err as Error).message)

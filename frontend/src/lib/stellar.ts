@@ -385,9 +385,10 @@ export const usernames = {
   of: (address: string) => call<{ name: string | null; expiresAt: string | null; graceDays: number; priceUsdc: string }>('GET', `/v1/stellar/usernames?address=${address}`),
   quote: (address: string, name: string) =>
     call<{ name: string; available: boolean; renew?: boolean; reason?: string; priceUsdc: string }>('GET', `/v1/stellar/accounts/${address}/username/quote?name=${encodeURIComponent(name)}`, undefined, true),
-  /** Opens an order; pay `action` with `requestId` and the name is granted when it confirms. */
-  order: (address: string, name: string) =>
-    call<{ orderId: string; name: string; kind: 'buy' | 'renew'; priceUsdc: string; requestId: string; action: StellarAction }>('POST', `/v1/stellar/accounts/${address}/username/order`, { name }, true),
+  /** Pay `action` with `requestId` and the name is granted when it confirms. */
+  /** Opens an order for `months` of rent (1, 3, 6 or 12). */
+  order: (address: string, name: string, months: number) =>
+    call<{ orderId: string; name: string; kind: 'buy' | 'renew'; months: number; priceUsdc: string; requestId: string; action: StellarAction }>('POST', `/v1/stellar/accounts/${address}/username/order`, { name, months }, true),
   remove: (address: string) => call<{ ok: true }>('DELETE', `/v1/stellar/accounts/${address}/username`, undefined, true),
 }
 /** Pay by phone: link this wallet's number with an SMS code; find a wallet by number. */
