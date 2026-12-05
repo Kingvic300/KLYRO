@@ -166,11 +166,11 @@ function SectionTabs({ pathname }: { pathname: string }) {
   const set = sections.find((g) => g.some((t) => t.to === pathname))
   if (!set) return null
   return (
-    <div className="-mx-5 mb-6 flex gap-1 overflow-x-auto border-b border-line px-5 [scrollbar-width:none] sm:mx-0 sm:px-0">
+    <div className="mb-6 flex flex-wrap gap-x-1 border-b border-line">
       {set.map((t) => {
         const on = t.to === pathname
         return (
-          <NavLink key={t.to} to={t.to} end className={cx('relative shrink-0 px-3 pb-3 pt-1 text-sm font-medium whitespace-nowrap transition-colors sm:px-4 sm:text-[15px]', on ? 'text-fg' : 'text-dim hover:text-fg')}>
+          <NavLink key={t.to} to={t.to} end className={cx('relative shrink-0 px-2.5 pb-3 pt-1 text-sm font-medium whitespace-nowrap transition-colors sm:px-4 sm:text-[15px]', on ? 'text-fg' : 'text-dim hover:text-fg')}>
             {t.label}
             {on && <motion.span layoutId="section-tab" className="absolute inset-x-2 -bottom-px h-[3px] rounded-full bg-acid" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
           </NavLink>

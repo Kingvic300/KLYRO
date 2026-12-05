@@ -314,7 +314,7 @@ export default function ConnectPopup() {
                 {Number(amount) > balance && <span className="text-warn">· you can add money in the next step</span>}
               </p>
             )}
-            {req.action === 'sign' && <pre className="max-h-40 overflow-auto rounded-xl bg-raise p-3 text-xs whitespace-pre-wrap">{req.message}</pre>}
+            {req.action === 'sign' && <pre className="max-h-40 overflow-y-auto rounded-xl bg-raise p-3 text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{req.message}</pre>}
             {address && <p className="text-xs text-dim">Signed in with your Klyro wallet</p>}
             <div className="flex gap-2">
               <Button variant="quiet" onClick={() => reply(undefined, { message: 'The user declined.', code: 'declined' })}>

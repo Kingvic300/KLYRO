@@ -44,7 +44,7 @@ const p = await fetch('${api}/v1/stellar/prepare', { method: 'POST', body: JSON.
 // recipients (if fixed), over the limit, after expiry, or while the account is locked.`
 
 function Code({ children }: { children: string }) {
-  return <pre className="overflow-x-auto rounded-xl bg-ink p-4 font-mono text-[12px] leading-relaxed text-fg">{children}</pre>
+  return <pre className="rounded-xl bg-ink p-4 font-mono text-[12px] leading-relaxed text-fg whitespace-pre-wrap [overflow-wrap:anywhere]">{children}</pre>
 }
 
 const CATS = ['food', 'retail', 'transport', 'services', 'education', 'health', 'utilities', 'online', 'other']

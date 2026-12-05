@@ -260,7 +260,7 @@ function Inner() {
           {billers.length > 0 && (
             <div>
               <p className="micro mb-1.5">Saved</p>
-              <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]">
+              <div className="flex flex-wrap gap-2 pb-1">
                 {billers.map((b) => (
                   <span key={b.id} className="group flex shrink-0 items-center rounded-full border border-line bg-panel pr-1 transition-colors hover:border-acid-ink">
                     <button onClick={() => openBiller(b)} className="flex items-center gap-2 py-1 pr-1 pl-1">

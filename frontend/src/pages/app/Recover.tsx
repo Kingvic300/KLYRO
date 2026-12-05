@@ -30,7 +30,7 @@ function GuardianApprove({ id }: { id: string }) {
         Account <span className="font-mono">{view.account.slice(0, 8)}…</span> wants to move to a new {view.newSigner.kind === 'browser' ? 'browser key' : 'passkey'}. {view.approvals}/{view.threshold} guardians approved · {view.status}.
       </p>
       <p className="rounded-xl bg-warn/10 p-3 text-sm text-warn">Only approve if the owner asked you directly, outside this page. Approving lets the new key take over after the timelock unless the owner cancels.</p>
-      {view.approvalMessage && <pre className="overflow-x-auto rounded-xl bg-raise p-3 font-mono text-[11px] text-dim">{view.approvalMessage.text}</pre>}
+      {view.approvalMessage && <pre className="rounded-xl bg-raise p-3 font-mono text-[11px] text-dim whitespace-pre-wrap [overflow-wrap:anywhere]">{view.approvalMessage.text}</pre>}
       <Button
         variant="primary"
         className="h-12 w-full"

@@ -381,7 +381,7 @@ function HistoryList({ filter }: { filter: Filter }) {
             className="h-full w-full min-w-0 bg-transparent text-sm placeholder:text-faint focus:outline-none"
           />
         </label>
-        <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none]" role="group" aria-label="Filters">
+        <div className="flex flex-wrap gap-1.5 pb-0.5" role="group" aria-label="Filters">
           {CHIPS.filter((c) => !c.dir || filter === 'all' || c.dir === filter).map((c) => {
             const on = chips.includes(c.id)
             return (

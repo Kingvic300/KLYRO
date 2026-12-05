@@ -173,8 +173,8 @@ function StatementInner() {
               {inMonth.length === 0 ? (
                 <KlyroEmpty title={`No payments in ${label(m)}`}>Pick another month above.</KlyroEmpty>
               ) : (
-                <div className="-mx-2 overflow-x-auto">
-                  <table className="w-full min-w-[640px] text-sm">
+                <div className="-mx-2">
+                  <table className="stack-table w-full text-sm sm:min-w-[640px]">
                     <thead>
                       <tr className="border-b border-line text-left text-xs text-dim">
                         <th className="px-2 py-2 font-medium">Date</th>
@@ -187,14 +187,14 @@ function StatementInner() {
                     <tbody className="divide-y divide-line">
                       {inMonth.map((r) => (
                         <tr key={r.id} className={cx(r.status === 'failed' && 'text-faint line-through')}>
-                          <td className="px-2 py-2.5 whitespace-nowrap tabular-nums">{new Date(r.at).toLocaleDateString(undefined, { day: '2-digit', month: 'short' })}</td>
-                          <td className="px-2 py-2.5">
+                          <td data-label="Date" className="px-2 py-2.5 whitespace-nowrap tabular-nums">{new Date(r.at).toLocaleDateString(undefined, { day: '2-digit', month: 'short' })}</td>
+                          <td data-label="Description" className="px-2 py-2.5">
                             {r.title}
                             {r.status !== 'confirmed' && <span className="ml-1.5 text-xs text-dim">({r.status})</span>}
                           </td>
-                          <td className="px-2 py-2.5 font-mono text-xs text-dim">{r.party ? short(r.party) : '—'}</td>
-                          <td className="px-2 py-2.5 text-right whitespace-nowrap tabular-nums text-mint">{r.dir === 'in' && r.amount ? `+${r.amount} ${r.asset}` : ''}</td>
-                          <td className="px-2 py-2.5 text-right whitespace-nowrap tabular-nums">{r.dir === 'out' ? (r.amount ? `−${r.amount} ${r.asset}` : r.ngn ? `₦${r.ngn.toLocaleString()}` : '') : ''}</td>
+                          <td data-label="Counterparty" className="px-2 py-2.5 font-mono text-xs text-dim">{r.party ? short(r.party) : '—'}</td>
+                          <td data-label="Money in" className="px-2 py-2.5 text-right whitespace-nowrap tabular-nums text-mint">{r.dir === 'in' && r.amount ? `+${r.amount} ${r.asset}` : ''}</td>
+                          <td data-label="Money out" className="px-2 py-2.5 text-right whitespace-nowrap tabular-nums">{r.dir === 'out' ? (r.amount ? `−${r.amount} ${r.asset}` : r.ngn ? `₦${r.ngn.toLocaleString()}` : '') : ''}</td>
                         </tr>
                       ))}
                     </tbody>

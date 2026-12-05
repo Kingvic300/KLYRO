@@ -103,7 +103,7 @@ export function NotificationBell() {
                   </button>
                 )}
               </div>
-              <div className="flex shrink-0 gap-1 overflow-x-auto border-b border-line px-4 [scrollbar-width:none]">
+              <div className="flex shrink-0 flex-wrap gap-1 border-b border-line px-4">
                 {TABS.map((t) => (
                   <button key={t.id} onClick={() => setTab(t.id)} className={cx('relative shrink-0 px-2.5 pb-2.5 text-sm font-medium whitespace-nowrap transition-colors', tab === t.id ? 'text-fg' : 'text-dim hover:text-fg')}>
                     {t.label}

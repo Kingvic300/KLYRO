@@ -141,8 +141,8 @@ function Inner() {
       </Panel>
 
       <Panel className="lg:col-span-3" label="Holdings and profit">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] text-sm">
+        <div>
+          <table className="stack-table w-full text-sm sm:min-w-[640px]">
             <thead>
               <tr className="micro border-b border-line text-left">
                 <th className="px-5 py-2 font-normal">Asset</th>
@@ -157,12 +157,12 @@ function Inner() {
             <tbody className="divide-y divide-line">
               {rows.map((r) => (
                 <tr key={r.s}>
-                  <td className="px-5 py-2.5 font-medium">{r.s}</td>
-                  <td className="px-3 py-2.5 text-right font-mono">{r.amount.toLocaleString(undefined, { maximumFractionDigits: 4 })}</td>
-                  <td className="px-3 py-2.5 text-right font-mono">{usd(r.p)}</td>
-                  <td className="px-3 py-2.5 text-right font-mono">{usd(r.value)}</td>
-                  <td className="px-3 py-2.5 text-right font-mono">{rate ? fmtNgn(r.value * rate) : '…'}</td>
-                  <td className="px-3 py-2.5 text-right">
+                  <td data-label="Asset" className="px-5 py-2.5 font-medium">{r.s}</td>
+                  <td data-label="Amount" className="px-3 py-2.5 text-right font-mono">{r.amount.toLocaleString(undefined, { maximumFractionDigits: 4 })}</td>
+                  <td data-label="Price" className="px-3 py-2.5 text-right font-mono">{usd(r.p)}</td>
+                  <td data-label="Value" className="px-3 py-2.5 text-right font-mono">{usd(r.value)}</td>
+                  <td data-label="In naira" className="px-3 py-2.5 text-right font-mono">{rate ? fmtNgn(r.value * rate) : '…'}</td>
+                  <td data-label="Avg entry" className="px-3 py-2.5 text-right">
                     <input
                       inputMode="decimal"
                       aria-label={`Average entry price of ${r.s}`}
@@ -180,7 +180,7 @@ function Inner() {
                       className="w-20 rounded-lg border border-line bg-ink px-2 py-1 text-right font-mono text-xs"
                     />
                   </td>
-                  <td className={cx('px-5 py-2.5 text-right font-mono', r.pnl === null ? 'text-faint' : r.pnl >= 0 ? 'text-mint' : 'text-bad')}>
+                  <td data-label="Unrealized" className={cx('px-5 py-2.5 text-right font-mono', r.pnl === null ? 'text-faint' : r.pnl >= 0 ? 'text-mint' : 'text-bad')}>
                     {r.pnl === null ? '—' : `${r.pnl >= 0 ? '+' : ''}${usd(r.pnl)} (${(((r.p - r.basis!) / r.basis!) * 100).toFixed(1)}%)`}
                   </td>
                 </tr>

@@ -101,7 +101,7 @@ export function DevShell({ children }: { children: ReactNode; wide?: boolean }) 
             <ThemeToggle />
           </div>
         </div>
-        <nav className="flex gap-1 overflow-x-auto px-3 pb-2">
+        <nav className="flex flex-wrap gap-1 px-3 pb-2">
           {NAV.map((n) => (
             <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => cx('shrink-0 rounded-full px-3 py-1.5 text-sm', isActive ? 'bg-fg text-ink' : 'text-dim')}>
               {n.label}

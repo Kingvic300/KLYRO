@@ -100,7 +100,7 @@ export default function Assistant() {
       </div>
 
       <div className="sticky bottom-20 mt-8 lg:bottom-6">
-        <div className="mb-2 flex gap-1.5 overflow-x-auto pb-1">
+        <div className="mb-2 flex flex-wrap gap-1.5 pb-1">
           {examples.map((e) => (
             <button key={e} onClick={() => setInput(e.replace('…', ''))} className="shrink-0 rounded-full border border-line bg-panel px-3 py-1.5 text-xs text-dim transition-colors hover:border-fg hover:text-fg">
               {e}

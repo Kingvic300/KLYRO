@@ -4,6 +4,7 @@ import { ArrowRight, Loader2, Play } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { Check, Copy } from 'lucide-react'
 import { Footer, SiteNav } from './Landing'
+import { cx } from '../components/ui'
 import { Klyro, memoryStorage, type Wallet } from '@klyro/sdk'
 
 /** Tiny highlighter: strings, comments, keywords. */
@@ -39,7 +40,7 @@ export function Snippet({ code, file }: { code: string; file?: string }) {
           {done ? <Check className="size-3.5 text-acid-ink" /> : <Copy className="size-3.5" />}
         </button>
       </div>
-      <pre className="overflow-x-auto p-4 font-mono text-[12.5px] leading-[1.7] text-fg">
+      <pre className="p-4 font-mono text-[12.5px] leading-[1.7] text-fg whitespace-pre-wrap [overflow-wrap:anywhere]">
         <code>{highlight(code)}</code>
       </pre>
     </div>
@@ -51,8 +52,8 @@ type Param = [string, string, string]
 /** `prose` sets the middle column as text instead of a type. */
 function Params({ rows, head = ['Name', 'Type', 'What it does'], prose = false }: { rows: Param[]; head?: [string, string, string]; prose?: boolean }) {
   return (
-    <div className="mt-5 overflow-x-auto rounded-2xl border border-line">
-      <table className="w-full min-w-[520px] text-left text-sm">
+    <div className="mt-5 overflow-hidden rounded-2xl border border-line">
+      <table className="stack-table w-full text-left text-sm sm:min-w-[520px]">
         <thead className="bg-raise text-dim">
           <tr>
             {head.map((h) => (
@@ -65,9 +66,9 @@ function Params({ rows, head = ['Name', 'Type', 'What it does'], prose = false }
         <tbody>
           {rows.map(([n, t, d]) => (
             <tr key={n} className="border-t border-line align-top">
-              <td className="px-4 py-3 font-mono text-[13px] font-medium whitespace-nowrap">{n}</td>
-              <td className={prose ? 'px-4 py-3 text-dim' : 'px-4 py-3 font-mono text-[12.5px] text-dim'}>{t}</td>
-              <td className="px-4 py-3 text-dim">{d}</td>
+              <td data-label={head[0]} className="stack-block px-4 py-3 font-mono text-[13px] font-medium sm:whitespace-nowrap">{n}</td>
+              <td data-label={head[1]} className={cx('stack-block px-4 py-3 text-dim', !prose && 'font-mono text-[12.5px]')}>{t}</td>
+              <td data-label={head[2]} className="stack-block px-4 py-3 text-dim">{d}</td>
             </tr>
           ))}
         </tbody>
@@ -508,7 +509,7 @@ function Playground() {
           <span>output</span>
           {wallet && <span className="truncate">wallet {wallet.address.slice(0, 6)}…</span>}
         </div>
-        <motion.pre key={out} initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="max-h-[420px] overflow-auto p-4 font-mono text-[12.5px] leading-[1.7]">
+        <motion.pre key={out} initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="max-h-[420px] overflow-y-auto p-4 font-mono text-[12.5px] leading-[1.7] whitespace-pre-wrap [overflow-wrap:anywhere]">
           {out}
         </motion.pre>
       </div>
@@ -547,11 +548,11 @@ export default function Developers() {
         <div className="mt-8 flex flex-wrap items-center gap-3">
           <button
             onClick={() => navigator.clipboard.writeText('https://klyro-21k9.onrender.com/v1/connect')}
-            className="group inline-flex h-12 items-center gap-3 rounded-full bg-fg pr-5 pl-5 font-mono text-sm text-ink"
+            className="group inline-flex h-12 max-w-full min-w-0 items-center gap-3 rounded-full bg-fg pr-5 pl-5 font-mono text-sm text-ink"
             title="Copy the API address"
           >
-            klyro-21k9.onrender.com/v1/connect
-            <Copy className="size-4 opacity-60 transition-opacity group-hover:opacity-100" />
+            <span className="truncate">klyro-21k9.onrender.com/v1/connect</span>
+            <Copy className="size-4 shrink-0 opacity-60 transition-opacity group-hover:opacity-100" />
           </button>
           <Link to="/developers/apply" className="inline-flex h-12 items-center gap-2 rounded-full bg-acid px-5 font-medium text-on-acid">
             Request access <ArrowRight className="size-4" />

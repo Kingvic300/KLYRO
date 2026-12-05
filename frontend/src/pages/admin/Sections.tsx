@@ -351,8 +351,8 @@ export function Naira() {
       </div>
       {!data ? <Loading /> : data.items.length === 0 ? <Empty icon={Banknote} text={filter === 'attention' ? 'Nothing stuck. Every order is moving or done.' : 'No orders here.'} /> : (
         <Panel>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[56rem] text-sm">
+          <div>
+            <table className="stack-table w-full text-sm sm:min-w-[56rem]">
               <thead>
                 <tr className="border-b border-line text-left text-xs text-dim">
                   {['Order', 'Status', 'Naira', 'USDC', type === 'cashout' ? 'Bank' : 'Pay-in bank', 'Wallet', 'Updated', ''].map((h) => (
@@ -363,20 +363,20 @@ export function Naira() {
               <tbody className="divide-y divide-line">
                 {data.items.map((o: AdminOrder) => (
                   <tr key={o.id} className="align-top">
-                    <td className="px-4 py-3">
+                    <td data-label="Order" className="px-4 py-3">
                       <span className="font-mono text-xs">{o.id}</span>
                       {o.app && <span className="mt-1 block text-xs text-dim">App {o.app}</span>}
                     </td>
-                    <td className="px-4 py-3">
+                    <td data-label="Status" className="px-4 py-3">
                       <Pill tone={/success|delivered|refunded/.test(o.status) ? 'ok' : /failed/.test(o.status) || o.error ? 'bad' : /expired/.test(o.status) ? 'dim' : 'warn'}>{o.status}</Pill>
                       {o.providerStatus && <span className="mt-1 block text-xs text-dim">Linq: {o.providerStatus}</span>}
                     </td>
-                    <td className="px-4 py-3 tabular-nums">₦{num(o.amountNgn)}</td>
-                    <td className="px-4 py-3 tabular-nums">{num(o.amountUsdc)}</td>
-                    <td className="px-4 py-3">{o.bank}</td>
-                    <td className="px-4 py-3"><CopyText value={o.wallet} display={short(o.wallet, 4)} className="font-mono text-xs" /></td>
-                    <td className="px-4 py-3 text-xs text-dim">{when(o.updatedAt)}</td>
-                    <td className="max-w-[16rem] px-4 py-3 text-xs">
+                    <td data-label="Naira" className="px-4 py-3 tabular-nums">₦{num(o.amountNgn)}</td>
+                    <td data-label="USDC" className="px-4 py-3 tabular-nums">{num(o.amountUsdc)}</td>
+                    <td data-label="Bank" className="px-4 py-3">{o.bank}</td>
+                    <td data-label="Wallet" className="px-4 py-3"><CopyText value={o.wallet} display={short(o.wallet, 4)} className="font-mono text-xs" /></td>
+                    <td data-label="Updated" className="px-4 py-3 text-xs text-dim">{when(o.updatedAt)}</td>
+                    <td data-label="" className="max-w-[16rem] px-4 py-3 text-xs">
                       {o.error && <span className="text-bad">{o.error}</span>}
                       {o.refund && <span className="block text-dim">Refund {o.refund.amount} USDC{o.refund.tx && o.refund.tx !== 'sending' ? ` · ${short(o.refund.tx, 4)}` : ''}</span>}
                       {o.linqOrder && <span className="block text-faint">Linq {o.linqOrder}</span>}
@@ -411,8 +411,8 @@ export function Apps() {
       <Head title="Apps" sub="Every Klyro Connect app, who owns it and how much it's used." onRefresh={load} />
       {!data ? <Loading /> : data.items.length === 0 ? <Empty icon={AppWindow} text="No apps yet." /> : (
         <Panel>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[52rem] text-sm">
+          <div>
+            <table className="stack-table w-full text-sm sm:min-w-[52rem]">
               <thead>
                 <tr className="border-b border-line text-left text-xs text-dim">
                   {['App', 'Company', 'Key', 'Calls (30 days)', 'Payouts to', 'Created', ''].map((h) => <th key={h} className="px-4 py-3 font-medium">{h}</th>)}
@@ -421,16 +421,16 @@ export function Apps() {
               <tbody className="divide-y divide-line">
                 {data.items.map((a) => (
                   <tr key={a.id} className={cx(a.revoked && 'opacity-50')}>
-                    <td className="px-4 py-3">
+                    <td data-label="App" className="px-4 py-3">
                       <span className="font-medium">{a.name}</span>
                       <span className="block font-mono text-xs text-dim">{a.id}</span>
                     </td>
-                    <td className="px-4 py-3">{a.company ?? '—'}</td>
-                    <td className="px-4 py-3 font-mono text-xs">{a.keyPrefix}…</td>
-                    <td className="px-4 py-3 tabular-nums">{a.calls30d.toLocaleString()}</td>
-                    <td className="px-4 py-3"><CopyText value={a.settlement} display={short(a.settlement, 4)} className="font-mono text-xs" /></td>
-                    <td className="px-4 py-3 text-xs text-dim">{when(a.createdAt)}</td>
-                    <td className="px-4 py-3 text-right">{a.revoked ? <Pill tone="dim">Revoked</Pill> : <Button variant="danger" className="h-8" onClick={() => revoke(a)}>Revoke</Button>}</td>
+                    <td data-label="Company" className="px-4 py-3">{a.company ?? '—'}</td>
+                    <td data-label="Key" className="px-4 py-3 font-mono text-xs">{a.keyPrefix}…</td>
+                    <td data-label="Calls (30 days)" className="px-4 py-3 tabular-nums">{a.calls30d.toLocaleString()}</td>
+                    <td data-label="Payouts to" className="px-4 py-3"><CopyText value={a.settlement} display={short(a.settlement, 4)} className="font-mono text-xs" /></td>
+                    <td data-label="Created" className="px-4 py-3 text-xs text-dim">{when(a.createdAt)}</td>
+                    <td data-label="" className="px-4 py-3 text-right">{a.revoked ? <Pill tone="dim">Revoked</Pill> : <Button variant="danger" className="h-8" onClick={() => revoke(a)}>Revoke</Button>}</td>
                   </tr>
                 ))}
               </tbody>

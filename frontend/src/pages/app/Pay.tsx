@@ -338,7 +338,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   <p className="micro mb-2 flex items-center gap-1.5">
                     <Clock className="size-3" /> Recent
                   </p>
-                  <div className="-mx-1 flex gap-1 overflow-x-auto pb-1 [scrollbar-width:none]">
+                  <div className="-mx-1 flex flex-wrap gap-1 pb-1">
                     {recent.map((p) => (
                       <button key={p.address} onClick={() => read(p.address)} className="flex w-[4.5rem] shrink-0 flex-col items-center gap-1.5 rounded-2xl px-1 py-2 hover:bg-raise" title={p.address}>
                         <Avatar seed={p.address} name={p.name} size={44} />
