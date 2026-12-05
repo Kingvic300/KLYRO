@@ -28,6 +28,12 @@ function Tiers() {
   if (k.needsSignIn) return <Panel label="Verification"><SignInPrompt onSignIn={k.signIn} what="your verification" /></Panel>
   if (!k.data) return k.error ? <><ErrorToast message={k.error} title="Verification" /><p className="text-sm text-dim">Nothing to show right now.</p></> : <SkeletonPanel rows={3} />
   const d = k.data
+  if (d.provider === 'none')
+    return (
+      <Panel label="Verification">
+        <p className="text-sm text-dim">Identity checks are turned off on this server, so there are no tier limits: you can send without verifying your NIN or BVN.</p>
+      </Panel>
+    )
   return (
     <motion.div initial="hidden" animate="show" className="space-y-5">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
