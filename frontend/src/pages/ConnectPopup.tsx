@@ -26,6 +26,9 @@ type Req =
 
 const api = (API_URL ?? '').replace(/\/$/, '')
 
+/** Klyro's fee the payer adds on top, when the app chose feePaidBy 'payer' (rounded down to 7 decimals, as the server does). */
+const payerFee = (p: PayRequest, amount: string) => (p.appFee?.paidBy === 'payer' ? Math.floor((Math.round(Number(amount) * 1e7) * p.appFee.bps) / 10_000) / 1e7 : 0)
+
 export default function ConnectPopup() {
   const appId = new URLSearchParams(location.search).get('app') ?? ''
   const [app, setApp] = useState<{ id: string; name: string; origins: string[] } | null>(null)
@@ -126,7 +129,7 @@ export default function ConnectPopup() {
         if (!payReq || !(Number(amount) > 0)) return
         // Not enough in the wallet: add the difference here first, then this runs again.
         // USDC payments keep a cent spare for a network fee past the free transactions.
-        const required = Number(amount) + (payReq.asset === 'USDC' ? 0.01 : 0)
+        const required = Number(amount) + payerFee(payReq, amount) + (payReq.asset === 'USDC' ? 0.01 : 0)
         const have = await balanceOf(me, payReq.asset).catch(() => null)
         if (have !== null && have < required) return setTopUp(required)
         const sent = await reviewStellar({ type: 'transfer', asset: payReq.asset, to: payReq.to, amount, memo: payReq.memo ?? undefined }, { requestId: payReq.id })
@@ -237,6 +240,11 @@ export default function ConnectPopup() {
             {req.action === 'pay' && payReq && !payReq.amount && (
               <Field label={`Amount (${payReq.asset})`} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} suffix={payReq.asset} autoFocus />
             )}
+            {req.action === 'pay' && payReq && payerFee(payReq, amount) > 0 && (
+              <p className="text-xs text-dim">
+                Plus Klyro's {payReq.appFee!.bps / 100}% fee ({+payerFee(payReq, amount).toFixed(7)} {payReq.asset}): you pay {+(Number(amount) + payerFee(payReq, amount)).toFixed(7)} {payReq.asset} in total.
+              </p>
+            )}
             {req.action === 'pay' && payReq && address && balance !== null && (
               <p className="flex items-center gap-2 text-xs text-dim">
                 <Wallet className="size-3.5" /> Your balance: {+balance.toFixed(7)} {payReq.asset}
@@ -250,7 +258,7 @@ export default function ConnectPopup() {
                 Decline
               </Button>
               <Button id="klyro-approve" variant="primary" className="flex-1" disabled={busy || (req.action === 'pay' && (!payReq || !(Number(amount) > 0)))} onClick={approve}>
-                {busy ? <Loader2 className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />} {req.action === 'pay' && payReq && balance !== null && Number(amount) + (payReq.asset === 'USDC' ? 0.01 : 0) > balance ? 'Add money and pay' : req.action === 'cashout' ? 'Continue' : 'Approve with passkey'}
+                {busy ? <Loader2 className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />} {req.action === 'pay' && payReq && balance !== null && Number(amount) + payerFee(payReq, amount) + (payReq.asset === 'USDC' ? 0.01 : 0) > balance ? 'Add money and pay' : req.action === 'cashout' ? 'Continue' : 'Approve with passkey'}
               </Button>
             </div>
           </div>

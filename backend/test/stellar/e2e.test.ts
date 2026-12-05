@@ -1258,6 +1258,13 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     expect((await signAndSend({ type: 'transfer', asset: 'XLM', to: open.json.to, amount: '0.15' }, pk, open.json.id)).status).toBe(200)
     expect((await withKey('GET', `/v1/connect/payment-requests/${open.json.id}`)).json).toMatchObject({ status: 'paid', amount: null, paidAmount: '0.15', klyroFee: '0.00075', receivedAmount: '0.14925' })
     expect((await withKey('POST', '/v1/connect/payment-requests', { to: open.json.to, memoId: '1', asset: 'XLM' })).json.code).toBe('bad_memo_id')
+    // feePaidBy 'payer': the fee is added on top and the app receives the full amount. Retries with the same key replay.
+    const body = { to: payee, asset: 'XLM', amount: '0.2', feePaidBy: 'payer', idempotencyKey: 'order-payer-1', metadata: { orderId: 7 } }
+    const pp = await withKey('POST', '/v1/connect/payment-requests', body)
+    expect(pp.json).toMatchObject({ feePaidBy: 'payer', requestedAmount: '0.2', metadata: { orderId: 7 }, replayed: false })
+    expect((await withKey('POST', '/v1/connect/payment-requests', body)).json).toMatchObject({ id: pp.json.id, replayed: true })
+    expect((await signAndSend({ type: 'transfer', asset: 'XLM', to: payee, amount: '0.2' }, pk, pp.json.id)).status).toBe(200)
+    expect((await withKey('GET', `/v1/connect/payment-requests/${pp.json.id}`)).json).toMatchObject({ status: 'paid', requestedAmount: '0.2', paidAmount: '0.201', fee: '0.001', receivedAmount: '0.2', metadata: { orderId: 7 } })
 
     const message = 'Log in to Chess Arena, nonce 42'
     const a = pk.assert(messageChallenge(id, message))

@@ -179,6 +179,22 @@ function AppCard({ app, address, onChange, onKey }: { app: DevApp; address: stri
           <Field label="Allowed origins" value={orig} onChange={(e) => setOrig(e.target.value)} />
           <Field label="Webhook URL" value={hook} onChange={(e) => setHook(e.target.value)} />
           <WebhookSecret app={app} address={address} />
+          <label className="block">
+            <span className="micro mb-1.5 block">Klyro's 0.5% on payments</span>
+            <select
+              value={app.feePaidBy}
+              onChange={(e) =>
+                devApps.update(address, app.id, { feePaidBy: e.target.value as 'merchant' | 'payer' }).then(
+                  () => (toast.success('Saved', 'New payment requests use this. A request can still set feePaidBy.'), onChange()),
+                  (err: Error) => toast.error('Not saved', err.message),
+                )
+              }
+              className="h-11 w-full rounded-xl border border-line-strong bg-ink px-3 text-sm"
+            >
+              <option value="merchant">You pay it: taken from each payment (you receive 99.5%)</option>
+              <option value="payer">The payer pays it: added on top (you receive 100%)</option>
+            </select>
+          </label>
           <Field label="Naira payouts go to (USDC)" placeholder="Your Klyro wallet (default), or a G… address with a USDC trustline" value={settle} onChange={(e) => setSettle(e.target.value.trim())} />
           <div className="flex flex-wrap gap-2">
             <Button

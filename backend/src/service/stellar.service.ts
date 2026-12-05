@@ -23,6 +23,7 @@ import { rateLimit } from '../utils/ratelimit'
 import { b64url, decodeB64, randomToken } from '../utils/encoding'
 import { normalizeSignature, verifyAssertion } from './auth/webauthn'
 import { PRICING } from './connect/connect'
+import { feeOn, hasFee, type FeePaidBy } from './connect/amounts'
 import { accountAddress, createAccount, passkeySignature, prepare, read, server, sessionSignature, submit, uncompressed } from './stellar/core'
 import { explorerTx, stellarNet, tokens } from './stellar/net'
 import { readAccount, readSession, health, view } from './stellar/state'
@@ -483,18 +484,22 @@ export class StellarService {
      * same transaction. Not when the payer's allowlist is on without Klyro on it (the contract would
      * refuse the fee transfer): then it's charged to the developer's balance, as with appFeeFrom 'balance'.
      */
-    let appFee: { asset: string; amount: string; app: string } | null = null
+    // feePaidBy 'payer' (the request's choice): the fee is added on top and the app receives the full amount.
+    let appFee: { asset: string; amount: string; app: string; mode: FeePaidBy; transfer: string } | null = null
     if (i.requestId && original.type === 'transfer' && i.appFeeFrom === 'payment') {
-      const { rows } = await ctx.db.query<{ name: string }>('select a.name from payment_requests r join dev_apps a on a.id = r.app_id where r.id = $1', [i.requestId])
-      const units = (toUnits(original.amount) * BigInt(PRICING.paymentFeeBps)) / 10_000n
+      const { rows } = await ctx.db.query<{ name: string; fee_paid_by: FeePaidBy }>('select a.name, r.fee_paid_by from payment_requests r join dev_apps a on a.id = r.app_id where r.id = $1', [i.requestId])
       const fenced = state.allowlistOn && !state.allowlist.includes(n.paymaster.publicKey())
-      if (rows[0] && units > 0n && !fenced) appFee = { asset: original.asset, amount: fromUnits(units), app: rows[0].name }
+      if (rows[0] && hasFee(original.amount) && !fenced) {
+        const fee = feeOn(original.amount)
+        const mode = rows[0].fee_paid_by
+        appFee = { asset: original.asset, amount: fee, app: rows[0].name, mode, transfer: mode === 'payer' ? original.amount : fromUnits(toUnits(original.amount) - toUnits(fee)) }
+      }
     }
     let a: StellarAction = original
     if (carried > 0n || appFee) {
       const transfers = original.type === 'transfer' ? [{ asset: original.asset, to: original.to, amount: original.amount, ...(original.memo ? { memo: original.memo } : {}) }] : original.type === 'batch' ? [...original.transfers] : []
       if (appFee) {
-        transfers[0] = { ...transfers[0], amount: fromUnits(toUnits(transfers[0].amount) - toUnits(appFee.amount)) }
+        transfers[0] = { ...transfers[0], amount: appFee.transfer }
         transfers.push({ asset: appFee.asset, to: n.paymaster.publicKey(), amount: appFee.amount })
       }
       a = { type: 'batch', transfers: [...transfers, ...(carried > 0n ? [{ asset: 'USDC', to: n.paymaster.publicKey(), amount: fromUnits(carried) }] : [])] }
@@ -516,7 +521,11 @@ export class StellarService {
     if (overBudget && i.feeMode === 'sponsored')
       risks.push({ level: 'block', code: 'sponsor_budget', title: 'Free transactions used up for today', explain: `Klyro pays the fee for ${ctx.cfg.STELLAR_SPONSORED_PER_DAY} transactions a day. Pay this fee in USDC, or wait until 00:00 UTC.` })
     if (appFee && original.type === 'transfer')
-      risks.push({ level: 'info', code: 'app_fee', title: `${appFee.app} receives ${fromUnits(toUnits(original.amount) - toUnits(appFee.amount))} ${appFee.asset}`, explain: `You pay ${original.amount} ${appFee.asset}. Klyro's ${PRICING.paymentFeeBps / 100}% (${appFee.amount} ${appFee.asset}) is ${appFee.app}'s fee, taken from this payment; it costs you nothing extra.` })
+      risks.push(
+        appFee.mode === 'payer'
+          ? { level: 'info', code: 'app_fee', title: `You pay ${fromUnits(toUnits(original.amount) + toUnits(appFee.amount))} ${appFee.asset} in total`, explain: `${appFee.app} receives ${original.amount} ${appFee.asset}. Klyro's ${PRICING.paymentFeeBps / 100}% fee (${appFee.amount} ${appFee.asset}) is added to this payment: ${appFee.app} chose to have the payer cover it.` }
+          : { level: 'info', code: 'app_fee', title: `${appFee.app} receives ${appFee.transfer} ${appFee.asset}`, explain: `You pay ${original.amount} ${appFee.asset}. Klyro's ${PRICING.paymentFeeBps / 100}% (${appFee.amount} ${appFee.asset}) is ${appFee.app}'s fee, taken from this payment; it costs you nothing extra.` },
+      )
     if (fee?.owed) risks.push({ level: 'info', code: 'fees_owed', title: `Includes ${fee.owed} USDC of earlier fees`, explain: 'Fees for earlier settings changes, swaps or approvals are paid with your next payment. This payment settles them.' })
     if (fee?.later) {
       const cap = toUnits(String(ctx.cfg.STELLAR_FEES_OWED_CAP))
@@ -646,7 +655,7 @@ export class StellarService {
     const i = body(z.object({ id: z.string().max(64), publicKey: pubKeyField, assertion: z.object({ credentialId: z.string().max(1024), authenticatorData: b64Field, clientDataJSON: b64Field, signature: b64Field }) }))
     const raw = await ctx.redis.getdel(`st:prep:${i.id}`)
     if (!raw) throw bad('This request expired. Review it again.', 'expired')
-    const prep = JSON.parse(raw) as { account: string; action: StellarAction; fee: { asset: string; amount: string } | null; feeMode?: string; owedPaid?: string; feeLater?: string; func: string; entry: string; validUntil: number; payload: string; requestId: string | null; appFee?: { amount: string } | null }
+    const prep = JSON.parse(raw) as { account: string; action: StellarAction; fee: { asset: string; amount: string } | null; feeMode?: string; owedPaid?: string; feeLater?: string; func: string; entry: string; validUntil: number; payload: string; requestId: string | null; appFee?: { amount: string; transfer: string } | null }
     const key = uncompressed(decodeB64(i.publicKey))
     const sig = { credentialId: i.assertion.credentialId, authenticatorData: decodeB64(i.assertion.authenticatorData), clientDataJSON: decodeB64(i.assertion.clientDataJSON), signature: decodeB64(i.assertion.signature) }
     // The contract does not see the origin; check it here so a phishing site's signature is refused before it is sent.
@@ -673,7 +682,7 @@ export class StellarService {
     // Fees owed: this payment settled the earlier ones it carried, or this action adds its own.
     await changeFeesOwed(ctx, prep.account, BigInt(prep.feeLater ?? '0') - BigInt(prep.owedPaid ?? '0'))
     await event(ctx, { address: prep.account, kind: what.kind, title: what.title, detail: { ...detail, feeStroops: sent.feeCharged, ledger: sent.ledger }, txHash: sent.hash, ipHash: ipHash })
-    if (prep.requestId) await markPaid(ctx, n, prep.requestId, prep.account, sent.hash, prep.action.type === 'transfer' ? prep.action.amount : null, prep.appFee?.amount ?? null)
+    if (prep.requestId) await markPaid(ctx, n, prep.requestId, prep.account, sent.hash, prep.appFee?.transfer ?? (prep.action.type === 'transfer' ? prep.action.amount : null), prep.appFee?.amount ?? null)
     const result = { hash: sent.hash, ledger: sent.ledger, feeStroops: sent.feeCharged, explorer: explorerTx(n, sent.hash), receipt: `/v1/stellar/receipts/${sent.hash}` }
     await settleApproval(i.id, { status: 'approved', result })
     return (result)
@@ -845,7 +854,9 @@ export class StellarService {
     const { rows } = await ctx.db.query('select * from payment_requests where id = $1', [id])
     const p = rows[0]
     if (!p) throw notFound('No such payment request.')
-    return { id: p.id, network: p.network, to: p.to_address, asset: p.asset, amount: p.amount, memo: p.memo, status: p.status, paidTx: p.paid_tx, paidBy: p.paid_by, createdAt: p.created_at, expiresAt: p.expires_at, paidAt: p.paid_at }
+    // A Connect app's request: who pays Klyro's fee, so the payer sees (and is checked for) the right total.
+    const appFee = p.app_id ? { paidBy: p.fee_paid_by ?? 'merchant', bps: PRICING.paymentFeeBps } : null
+    return { id: p.id, network: p.network, to: p.to_address, asset: p.asset, amount: p.amount, memo: p.memo, status: p.status, paidTx: p.paid_tx, paidBy: p.paid_by, createdAt: p.created_at, expiresAt: p.expires_at, paidAt: p.paid_at, appFee }
   }
 
   async getPayRequests(query: Reader) {

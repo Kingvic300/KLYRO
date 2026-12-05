@@ -19,6 +19,8 @@ export class ApiErrorFilter implements ExceptionFilter {
     const res = http.getResponse<Response>()
     const req = http.getRequest<Request>()
     if (res.headersSent) return
+    // 429 and 503 that say when to come back carry the standard header too.
+    if (err instanceof ApiError && typeof err.extra?.retryAfterSeconds === 'number') res.setHeader('Retry-After', String(Math.ceil(err.extra.retryAfterSeconds)))
     if (err instanceof ApiError) return sendJson(res, err.status, { error: err.message, code: err.code, ...(jsonSafe(err.extra) as object) })
     if (err instanceof NotFoundException) return sendJson(res, 404, { error: 'No such route.', code: 'not_found' })
     if (err instanceof HttpException && err.getStatus() < 500) return sendJson(res, err.getStatus(), { error: err.message, code: 'invalid_request' })

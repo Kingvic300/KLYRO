@@ -15,6 +15,7 @@ import { stellarNet } from './stellar/net'
 import { readAccount } from './stellar/state'
 import { uncompressed } from './stellar/core'
 import { messageChallenge, meter } from './connect/connect'
+import { publicRequest, type FeePaidBy } from './connect/amounts'
 import type { DevApp } from './connect/connect'
 
 /** Helpers shared by this service's routes. */
@@ -44,25 +45,6 @@ const bankFields = { bankCode: z.string().regex(/^\d{3,6}$/), accountNumber: z.s
 }
 
 /** A payment request as apps see it. `amount` is what was asked (null: any amount); `paidAmount` what was paid. */
-const receivedOf = (paid: string | null, fee: string | null) => (paid && fee ? fromUnits(toUnits(paid) - toUnits(fee)) : paid)
-
-const publicRequest = (p: Record<string, any>) => ({
-  id: p.id as string,
-  to: p.to_address as string,
-  asset: p.asset as string,
-  amount: (p.amount as string | null) ?? null,
-  memo: (p.memo as string | null) ?? null,
-  status: (p.status === 'open' && p.expires_at && p.expires_at < new Date() ? 'expired' : p.status) as string,
-  expiresAt: p.expires_at ?? null,
-  paidTx: (p.paid_tx as string | null) ?? null,
-  paidBy: (p.paid_by as string | null) ?? null,
-  paidAmount: (p.paid_amount as string | null) ?? (p.paid_tx ? ((p.amount as string | null) ?? null) : null),
-  /** Klyro's fee taken from the payment; `receivedAmount` is what reached `to`. */
-  klyroFee: (p.klyro_fee as string | null) ?? (p.paid_tx ? '0' : null),
-  receivedAmount: p.paid_tx ? receivedOf((p.paid_amount ?? p.amount) as string | null, p.klyro_fee as string | null) : null,
-  paidAt: p.paid_at ?? null,
-})
-
 @Injectable()
 export class ConnectService {
   constructor(@InjectCtx() private readonly ctx: Ctx) {}
@@ -93,7 +75,24 @@ export class ConnectService {
     if (!n) throw new ApiError(503, 'not_configured', 'Stellar is not enabled.')
     // `to` may be a muxed M address, or a G address with `memoId`: Klyro wallets pay through Soroban,
     // which carries no transaction memo, but the token contract records a muxed address's 64-bit ID.
-    const i = body(z.object({ to: recipientAddress, memoId: z.string().regex(/^\d{1,20}$/).optional(), asset: z.enum(['XLM', 'USDC']), amount: amountField.optional(), memo: z.string().max(80).optional(), expiresInSecs: z.number().int().min(300).max(90 * 86_400).default(86_400) }))
+    const i = body(
+      z.object({
+        to: recipientAddress,
+        memoId: z.string().regex(/^\d{1,20}$/).optional(),
+        asset: z.enum(['XLM', 'USDC']),
+        amount: amountField.optional(),
+        memo: z.string().max(80).optional(),
+        expiresInSecs: z.number().int().min(300).max(90 * 86_400).default(86_400),
+        // Who pays Klyro's fee; the app's default (console) when left out.
+        feePaidBy: z.enum(['merchant', 'payer']).optional(),
+        idempotencyKey: z.string().trim().min(8).max(100).optional(),
+        metadata: z.record(z.string(), z.unknown()).optional(),
+      }),
+    )
+    if (i.metadata && JSON.stringify(i.metadata).length > 2000) throw bad('metadata is limited to 2,000 characters.')
+    // A retry with the same key gets the same request back, whatever else it says.
+    const prior = i.idempotencyKey ? (await ctx.db.query('select * from payment_requests where app_id = $1 and idempotency_key = $2', [app.id, i.idempotencyKey])).rows[0] : null
+    if (prior) return { ...publicRequest(prior), url: `${ctx.cfg.APP_URL}/pay/${prior.id}`, replayed: true }
     let to = i.to
     if (i.memoId) {
       if (!to.startsWith('G')) throw bad('memoId needs a G address in `to` (an M address already carries its ID).', 'bad_memo_id')
@@ -104,12 +103,16 @@ export class ConnectService {
       }
     }
     const id = randomToken(9)
-    await ctx.db.query(
-      `insert into payment_requests (id, network, to_address, asset, amount, memo, webhook_url, webhook_secret, expires_at, app_id) values ($1,$2,$3,$4,$5,$6,$7,$8, now() + make_interval(secs => $9), $10)`,
-      [id, n.name, to, i.asset, i.amount ?? null, i.memo ?? null, app.webhook_url, app.webhook_url ? app.webhook_secret : null, i.expiresInSecs, app.id],
+    const feePaidBy: FeePaidBy = i.feePaidBy ?? (await ctx.db.query('select fee_paid_by from dev_apps where id = $1', [app.id])).rows[0]?.fee_paid_by ?? 'merchant'
+    const { rows } = await ctx.db.query(
+      `insert into payment_requests (id, network, to_address, asset, amount, memo, webhook_url, webhook_secret, expires_at, app_id, fee_paid_by, idempotency_key, metadata)
+       values ($1,$2,$3,$4,$5,$6,$7,$8, now() + make_interval(secs => $9), $10, $11, $12, $13) on conflict (app_id, idempotency_key) where idempotency_key is not null do nothing returning *`,
+      [id, n.name, to, i.asset, i.amount ?? null, i.memo ?? null, app.webhook_url, app.webhook_url ? app.webhook_secret : null, i.expiresInSecs, app.id, feePaidBy, i.idempotencyKey ?? null, i.metadata === undefined ? null : JSON.stringify(i.metadata)],
     )
-    await meter(ctx, app.id, 'payment_request')
-    return { id, url: `${ctx.cfg.APP_URL}/pay/${id}`, status: 'open', to }
+    // Raced with the same key: the other one won.
+    const row = rows[0] ?? (await ctx.db.query('select * from payment_requests where app_id = $1 and idempotency_key = $2', [app.id, i.idempotencyKey])).rows[0]
+    if (rows[0]) await meter(ctx, app.id, 'payment_request')
+    return { ...publicRequest(row), url: `${ctx.cfg.APP_URL}/pay/${row.id}`, replayed: !rows[0] }
   }
 
   async getPaymentRequestsById(id: string, devApp: DevApp) {

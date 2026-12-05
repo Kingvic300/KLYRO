@@ -17,7 +17,7 @@ const own = async (id: string, owner: string) => {
   if (!rows[0]) throw notFound('No such app.')
   return rows[0]
 }
-const view = (a: Record<string, any>) => ({ id: a.id, name: a.name, origins: a.origins, keyPrefix: a.key_prefix, webhookUrl: a.webhook_url, settlementAddress: a.settlement_address ?? a.owner, createdAt: a.created_at })
+const view = (a: Record<string, any>) => ({ id: a.id, name: a.name, origins: a.origins, keyPrefix: a.key_prefix, webhookUrl: a.webhook_url, settlementAddress: a.settlement_address ?? a.owner, feePaidBy: a.fee_paid_by ?? 'merchant', readKeyPrefix: a.read_key_prefix ?? null, createdAt: a.created_at })
   return { own, view }
 }
 
@@ -52,10 +52,11 @@ export class DevAppsService {
     const ctx = this.ctx
     const { own } = helpers(ctx)
     const a = await own(id, wallet)
-    const i = body(z.object({ name: z.string().trim().min(2).max(60).optional(), origins: z.array(origin).max(10).optional(), webhookUrl: z.string().url().max(500).nullable().optional(), settlementAddress: stellarAddress.nullable().optional() }))
+    const i = body(z.object({ name: z.string().trim().min(2).max(60).optional(), origins: z.array(origin).max(10).optional(), webhookUrl: z.string().url().max(500).nullable().optional(), settlementAddress: stellarAddress.nullable().optional(), feePaidBy: z.enum(['merchant', 'payer']).optional() }))
     if (i.webhookUrl && !safeWebhookUrl(ctx, i.webhookUrl)) throw bad('Webhook URLs must be https and not point at a private address.')
     if (i.settlementAddress) await checkSettlement(ctx, i.settlementAddress)
     if (i.settlementAddress !== undefined) await ctx.db.query('update dev_apps set settlement_address = $2 where id = $1', [a.id, i.settlementAddress])
+    if (i.feePaidBy) await ctx.db.query('update dev_apps set fee_paid_by = $2 where id = $1', [a.id, i.feePaidBy])
     await ctx.db.query('update dev_apps set name = coalesce($2, name), origins = coalesce($3, origins), webhook_url = case when $5 then $4 else webhook_url end where id = $1', [
       a.id,
       i.name ?? null,
