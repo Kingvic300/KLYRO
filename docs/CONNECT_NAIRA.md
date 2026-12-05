@@ -120,7 +120,7 @@ Errors are JSON: `{ "error": "…", "code": "…" }`. Common codes: `customer_no
 ## Limits and fees
 
 - From ₦1,000 to ₦500,000 per order.
-- Klyro's fee on collections and payouts: 0.5% of the USDC (`feeBps` from `/naira/rate`), taken inside
+- Klyro's fee on collections and payouts: 0.5% of the USDC (`feeBps` from `/naira/rate`), never more than 3 USDC an order (`feeMaxUsdc`), taken inside
   the payment. The provider may add a small naira fee, included in `amountNgn`.
 
 ## Prepaid balance

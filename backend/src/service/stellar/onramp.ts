@@ -36,8 +36,12 @@ export function onrampOff(ctx: Ctx): string | null {
 /** Klyro's reference for an account at Linq: stable, and reveals nothing about the address. */
 export const customerRef = (address: string) => `kly_${createHash('sha256').update(address).digest('hex').slice(0, 24)}`
 
-/** Klyro's fee on `usdc` delivered, in base units. */
-const feeUnits = (ctx: Ctx, usdc: bigint) => (usdc * BigInt(ctx.cfg.STELLAR_ONRAMP_FEE_BPS)) / 10_000n
+/** Klyro's fee on `usdc` delivered, in base units: STELLAR_ONRAMP_FEE_BPS, at most STELLAR_ONRAMP_FEE_MAX_USDC. */
+const feeUnits = (ctx: Ctx, usdc: bigint) => {
+  const fee = (usdc * BigInt(ctx.cfg.STELLAR_ONRAMP_FEE_BPS)) / 10_000n
+  const max = toUnits(ctx.cfg.STELLAR_ONRAMP_FEE_MAX_USDC)
+  return fee > max ? max : fee
+}
 
 export function publicOrder(o: Record<string, any>) {
   return {
