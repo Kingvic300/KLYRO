@@ -103,16 +103,22 @@ function TokenSheet({ side, current, onPick, onClose }: { side: 'pay' | 'receive
   )
 }
 
-function Side({ label, asset, value, balance, dark, onPick }: { label: string; asset: Asset; value: ReactNode; balance?: string; dark?: boolean; onPick: () => void }) {
+/** `onMax`: the balance becomes a button that puts all of it in. */
+function Side({ label, asset, value, balance, dark, onPick, onMax }: { label: string; asset: Asset; value: ReactNode; balance?: string; dark?: boolean; onPick: () => void; onMax?: () => void }) {
   return (
     <div className={cx('rounded-3xl p-5 sm:p-6', dark ? 'theme-dark bg-panel text-fg' : 'bg-raise')}>
       <div className="flex items-center justify-between gap-3">
         <p className="micro">{label}</p>
-        {balance !== undefined && (
-          <p className="text-xs text-dim">
-            Balance {balance} {asset}
-          </p>
-        )}
+        {balance !== undefined &&
+          (onMax ? (
+            <button type="button" onClick={onMax} className="text-xs text-dim hover:text-fg" aria-label={`Use all ${balance} ${asset}`}>
+              Balance {balance} {asset} · <span className="font-semibold text-acid-ink">Max</span>
+            </button>
+          ) : (
+            <p className="text-xs text-dim">
+              Balance {balance} {asset}
+            </p>
+          ))}
       </div>
       <div className="mt-2 flex items-center gap-3">
         {value}
@@ -172,6 +178,12 @@ function StellarSwap() {
 
   const have = state?.balances[from]
   const over = have !== undefined && Number(amount) > Number(have)
+  /** Never more than the balance: asking for more shows what you have instead. */
+  const cap = (v: string) => (have !== undefined && Number(v) > Number(have) ? have : v)
+  // The default, a flip or another token can ask for more than you hold: show the most you can swap.
+  useEffect(() => {
+    if (have !== undefined) setAmount((a) => (Number(a) > Number(have) ? have : a))
+  }, [have, from])
   const fmt = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: n < 1 ? 7 : 4 })
 
   async function go() {
@@ -202,10 +214,11 @@ function StellarSwap() {
             asset={from}
             onPick={() => setPicking('pay')}
             balance={state?.balances[from]}
+            onMax={have !== undefined && Number(have) > 0 ? () => setAmount(have) : undefined}
             value={
               <input
                 value={amount}
-                onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))}
+                onChange={(e) => setAmount(cap(e.target.value.replace(/[^\d.]/g, '')))}
                 inputMode="decimal"
                 aria-label={`Amount of ${from}`}
                 className="w-full min-w-0 bg-transparent font-display text-6xl font-semibold tracking-tight focus:outline-none"
