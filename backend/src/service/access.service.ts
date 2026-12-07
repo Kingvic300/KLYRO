@@ -7,6 +7,7 @@ import { notFound } from '../exception/errors'
 import { rateLimit } from '../utils/ratelimit'
 import { randomToken } from '../utils/encoding'
 import { hashCode, mail, newCode, view } from './connect/access'
+import { mails } from './email/messages'
 
 @Injectable()
 export class AccessService {
@@ -26,8 +27,8 @@ export class AccessService {
     )
     const id = `dar_${randomToken(9)}`
     await ctx.db.query('insert into dev_access_requests (id, name, company, email, website, use_case, volume) values ($1,$2,$3,$4,$5,$6,$7)', [id, i.name, i.company, i.email.toLowerCase(), i.website ?? null, i.useCase, i.volume ?? null])
-    await mail(ctx, i.email, 'We received your Klyro developer request', `Hi ${i.name},\n\nThanks for applying for Klyro developer access for ${i.company}. We review every request and will email you an invite code once you're approved.\n\nKlyro`)
-    if (ctx.cfg.ADMIN_EMAIL) await mail(ctx, ctx.cfg.ADMIN_EMAIL, `Developer request: ${i.company}`, `${i.name} <${i.email}> from ${i.company}${i.website ? ` (${i.website})` : ''}\n\nUse case:\n${i.useCase}\n\nVolume: ${i.volume ?? 'not given'}\n\nRequest ${id}`)
+    await mail(ctx, i.email, mails.devReceived(ctx.cfg.APP_URL, i.name, i.company))
+    if (ctx.cfg.ADMIN_EMAIL) await mail(ctx, ctx.cfg.ADMIN_EMAIL, mails.devRequestForStaff(ctx.cfg.APP_URL, ctx.cfg.ADMIN_ORIGINS[0], { id, name: i.name, email: i.email, company: i.company, website: i.website, useCase: i.useCase, volume: i.volume }))
     return { id, status: 'pending' }
   }
 
@@ -50,12 +51,7 @@ export class AccessService {
     )
     const r0 = rows[0]
     if (!r0) throw notFound('No such request, or it was already used.')
-    const emailed = await mail(
-      ctx,
-      r0.email,
-      'Your Klyro developer access is approved',
-      `Hi ${r0.name},\n\nYour Klyro developer access for ${r0.company} is approved.\n\nYour invite code: ${code}\n\nOpen ${ctx.cfg.APP_URL}/console, sign in with your Klyro wallet and enter the code. It works once and expires in 30 days.${i.note ? `\n\n${i.note}` : ''}\n\nKlyro`,
-    )
+    const emailed = await mail(ctx, r0.email, mails.devApproved(ctx.cfg.APP_URL, r0.name, r0.company, code, i.note))
     return { request: view(r0), code, emailed }
   }
 
@@ -64,7 +60,7 @@ export class AccessService {
     const i = body(z.object({ note: z.string().max(300).optional() }))
     const { rows } = await ctx.db.query(`update dev_access_requests set status = 'rejected', note = $2, code_hash = null, reviewed_at = now() where id = $1 and status in ('pending', 'approved') returning *`, [id, i.note ?? null])
     if (!rows[0]) throw notFound('No such request, or it was already used.')
-    await mail(ctx, rows[0].email, 'Your Klyro developer request', `Hi ${rows[0].name},\n\nThanks for your interest in Klyro. We can't offer developer access for ${rows[0].company} right now.${i.note ? `\n\n${i.note}` : ''}\n\nKlyro`)
+    await mail(ctx, rows[0].email, mails.devRejected(ctx.cfg.APP_URL, rows[0].name, rows[0].company, i.note))
     return { request: view(rows[0]) }
   }
 }

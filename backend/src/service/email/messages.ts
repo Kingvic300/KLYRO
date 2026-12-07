@@ -1,0 +1,230 @@
+/**
+ * Every email Klyro sends, as content for the shared template (./template.ts). Keep the wording
+ * here so all messages read as one product.
+ */
+import { renderMail, type RenderedMail } from './template'
+
+const short = (a: string) => (a.length > 12 ? `${a.slice(0, 4)}…${a.slice(-4)}` : a)
+const WALLET_REASON = 'You get this because this email is verified on a Klyro wallet.'
+
+export const mails = {
+  /** Staff sign-in code for Klyro Admin. */
+  adminCode: (app: string, code: string): RenderedMail =>
+    renderMail(
+      {
+        subject: `Klyro Admin sign-in code: ${code}`,
+        preheader: 'Your code works once, for 10 minutes.',
+        tag: { text: 'Klyro Admin', tone: 'info' },
+        title: 'Your sign-in code',
+        code: { value: code, note: 'Works once, for 10 minutes' },
+        body: ["Enter this code on the Klyro Admin sign-in page. If you didn't ask for it, ignore this email: nobody can sign in without it."],
+        reason: 'You get this because this address is on the Klyro staff list.',
+      },
+      app,
+    ),
+
+  /** Code that proves a person owns the email they added to their wallet. */
+  verifyEmail: (app: string, code: string): RenderedMail =>
+    renderMail(
+      {
+        subject: 'Your Klyro verification code',
+        preheader: `${code} is your code. It expires in 10 minutes.`,
+        title: 'Confirm your email',
+        code: { value: code, note: 'Expires in 10 minutes' },
+        body: ['Enter this code in Klyro to add this email to your wallet. We use it for security alerts and recovery.', "If you didn't ask for it, ignore this email."],
+        reason: 'You get this because someone entered this address in Klyro.',
+      },
+      app,
+    ),
+
+  /** Email guardian: a code to approve a recovery. */
+  recoveryCode: (app: string, code: string, recoveryId: string): RenderedMail =>
+    renderMail(
+      {
+        subject: 'Klyro: approve an account recovery',
+        preheader: 'Only use this code if you are recovering your own account.',
+        tag: { text: 'Account recovery', tone: 'warn' },
+        title: 'Approve your account recovery',
+        code: { value: code, note: 'Expires in 10 minutes' },
+        body: ["Someone asked Klyro's email guardian to approve a recovery of your account."],
+        rows: [['Recovery', recoveryId]],
+        callout: { tone: 'bad', text: "**Only enter this code if you are recovering your account.** If not, ignore this email and cancel the recovery from the app. Never share this code, not even with Klyro staff." },
+        reason: 'You get this because this email is a guardian on a Klyro account.',
+      },
+      app,
+    ),
+
+  /** Something happened on a wallet that could mean someone else is in it. */
+  securityAlert: (app: string, title: string, address: string, at: Date): RenderedMail =>
+    renderMail(
+      {
+        subject: `Klyro security alert: ${title}`,
+        preheader: 'If this was you, there is nothing to do.',
+        tag: { text: 'Security alert', tone: 'bad' },
+        title,
+        body: ['We saw this on your Klyro wallet.'],
+        rows: [
+          ['Wallet', short(address)],
+          ['When', at.toUTCString()],
+        ],
+        callout: { tone: 'warn', text: "**If this was you, there is nothing to do.** If it wasn't, open Klyro now and lock your wallet from Security." },
+        button: { label: 'Open Klyro', url: `${app.replace(/\/$/, '')}/app` },
+        reason: WALLET_REASON,
+      },
+      app,
+    ),
+
+  /** Queued account notifications (recovery, signers, limits, guardians). */
+  notification: (app: string, kind: string, d: Record<string, any>): RenderedMail => {
+    const acct: [string, string][] = d.account ? [['Account', String(d.account)]] : []
+    const reason = 'You get this because this email is verified on your Klyro account.'
+    const m = (c: Omit<Parameters<typeof renderMail>[0], 'reason'>) => renderMail({ ...c, reason }, app)
+    switch (kind) {
+      case 'recovery_started':
+        return m({
+          subject: 'Klyro: account recovery started',
+          preheader: 'If this was not you, cancel it now.',
+          tag: { text: 'Account recovery', tone: 'bad' },
+          title: 'A recovery of your account started',
+          body: ['Someone started a recovery that would replace your passkeys with a new signer.', `It can complete after **${d.timelockHours ?? '?'} hours** of timelock and enough guardian approvals.`],
+          rows: acct,
+          callout: { tone: 'bad', text: '**If this was not you, cancel it now.** The link only opens the request; cancelling still needs your passkey.' },
+          button: d.cancelUrl ? { label: 'Cancel this recovery', url: String(d.cancelUrl) } : undefined,
+        })
+      case 'recovery_approved':
+        return m({
+          subject: 'Klyro: a guardian approved a recovery',
+          preheader: `${d.approvals}/${d.threshold} approvals so far.`,
+          tag: { text: 'Account recovery', tone: 'warn' },
+          title: 'A guardian approved a recovery',
+          body: ['One of your guardians approved a recovery of your account.'],
+          rows: [...acct, ['Guardian', String(d.guardian)], ['Approvals', `${d.approvals} of ${d.threshold}`], ['Recovery', String(d.requestId)]],
+          callout: { tone: 'warn', text: "If you didn't start this recovery, cancel it from the app now." },
+        })
+      case 'recovery_completed':
+        return m({
+          subject: 'Klyro: recovery completed',
+          preheader: 'Previous signers were removed and every session was signed out.',
+          tag: { text: 'Account recovery', tone: 'ok' },
+          title: 'Your recovery is complete',
+          body: ['All previous signers were removed and every session was signed out. Your new signer is now the only way in.'],
+          rows: [...acct, ['Recovery', String(d.requestId)]],
+        })
+      case 'recovery_cancelled':
+        return m({
+          subject: 'Klyro: recovery cancelled',
+          preheader: 'Nothing changed on your account.',
+          tag: { text: 'Account recovery', tone: 'ok' },
+          title: 'The recovery was cancelled',
+          body: ['Nothing changed on your account. Your passkeys still work as before.'],
+          rows: [...acct, ['Recovery', String(d.requestId)]],
+        })
+      case 'signer_added':
+        return m({
+          subject: 'Klyro: new signer added',
+          preheader: 'If this was not you, start a recovery.',
+          tag: { text: 'Security', tone: 'warn' },
+          title: 'A new signer was added',
+          body: [`A **${d.kind}** signer can now approve actions on your account.`],
+          rows: acct,
+          callout: { tone: 'warn', text: "If this wasn't you, start a recovery from the app now." },
+        })
+      case 'signer_removed':
+        return m({
+          subject: 'Klyro: signer removed',
+          preheader: 'Its sessions were signed out.',
+          tag: { text: 'Security', tone: 'info' },
+          title: 'A signer was removed',
+          body: ['A signer was removed from your account and its sessions were signed out.'],
+          rows: acct,
+        })
+      case 'limits_raised':
+        return m({
+          subject: 'Klyro: spending limits raised',
+          preheader: String(d.summary ?? ''),
+          tag: { text: 'Security', tone: 'warn' },
+          title: 'Your spending limits went up',
+          body: ['The spending limits on your account were raised.'],
+          rows: [...acct, ['New limits', String(d.summary)]],
+          callout: { tone: 'warn', text: "If this wasn't you, lock your wallet from Security in the app." },
+        })
+      case 'guardians_changed':
+        return m({
+          subject: 'Klyro: guardians changed',
+          preheader: 'Pending recoveries were voided.',
+          tag: { text: 'Security', tone: 'info' },
+          title: 'Your guardians changed',
+          body: ['Your recovery guardians were updated. Any pending recovery was voided.'],
+          rows: [...acct, ['Guardians', String(d.count)], ['Approvals needed', String(d.threshold)], ['Timelock', `${d.timelockHours} hours`]],
+        })
+      default:
+        return m({ subject: 'Klyro notification', preheader: kind, title: 'Something changed on your account', body: [kind], rows: acct })
+    }
+  },
+
+  /** Developer access: request received. */
+  devReceived: (app: string, name: string, company: string): RenderedMail =>
+    renderMail(
+      {
+        subject: 'We received your Klyro developer request',
+        preheader: "We'll email you an invite code once you're approved.",
+        tag: { text: 'Developers', tone: 'info' },
+        title: `Thanks, ${name}`,
+        body: [`We got your request for Klyro developer access for **${company}**.`, "We review every request by hand and will email you an invite code once you're approved."],
+        reason: 'You get this because you applied for Klyro developer access.',
+      },
+      app,
+    ),
+
+  /** Developer access: approved, with the invite code. */
+  devApproved: (app: string, name: string, company: string, code: string, note?: string): RenderedMail =>
+    renderMail(
+      {
+        subject: 'Your Klyro developer access is approved',
+        preheader: 'Your invite code is inside. It expires in 30 days.',
+        tag: { text: 'Developers', tone: 'ok' },
+        title: `You're in, ${name}`,
+        code: { value: code, note: 'Works once · expires in 30 days' },
+        body: [`Your Klyro developer access for **${company}** is approved.`, 'Open the console, sign in with your Klyro wallet and enter the code.', ...(note ? [note] : [])],
+        button: { label: 'Open the console', url: `${app.replace(/\/$/, '')}/console` },
+        reason: 'You get this because you applied for Klyro developer access.',
+      },
+      app,
+    ),
+
+  /** Developer access: declined. */
+  devRejected: (app: string, name: string, company: string, note?: string): RenderedMail =>
+    renderMail(
+      {
+        subject: 'Your Klyro developer request',
+        preheader: "We can't offer developer access right now.",
+        tag: { text: 'Developers', tone: 'info' },
+        title: `Hi ${name}`,
+        body: [`Thanks for your interest in Klyro. We can't offer developer access for **${company}** right now.`, ...(note ? [note] : [])],
+        reason: 'You get this because you applied for Klyro developer access.',
+      },
+      app,
+    ),
+
+  /** To staff: a new developer request to review. */
+  devRequestForStaff: (app: string, adminUrl: string, r: { id: string; name: string; email: string; company: string; website?: string | null; useCase: string; volume?: string | null }): RenderedMail =>
+    renderMail(
+      {
+        subject: `Developer request: ${r.company}`,
+        preheader: `${r.name} from ${r.company} wants developer access.`,
+        tag: { text: 'Needs review', tone: 'warn' },
+        title: `${r.company} wants developer access`,
+        body: [r.useCase],
+        rows: [
+          ['Name', r.name],
+          ['Email', r.email],
+          ...(r.website ? ([['Website', r.website]] as [string, string][]) : []),
+          ['Volume', r.volume ?? 'not given'],
+          ['Request', r.id],
+        ],
+        button: { label: 'Review in Klyro Admin', url: `${adminUrl.replace(/\/$/, '')}/r/dev_requests` },
+        reason: 'You get this because this address is Klyro’s admin email.',
+      },
+      app,
+    ),
+}

@@ -31,9 +31,9 @@ export const view = (r: Record<string, any>) => ({
   redeemedAt: r.redeemed_at,
 })
 
-export async function mail(ctx: Ctx, to: string, subject: string, text: string) {
+export async function mail(ctx: Ctx, to: string, m: { subject: string; text: string; html?: string }) {
   if (!ctx.email) return false
-  return ctx.email.send({ to, subject, text }).then(
+  return ctx.email.send({ to, ...m }).then(
     () => true,
     (e: Error) => (ctx.log.warn({ err: e.message }, 'developer access email failed'), false),
   )

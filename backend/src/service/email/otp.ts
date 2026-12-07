@@ -9,6 +9,7 @@ import type { Ctx } from '../../configuration/context'
 import { tx } from '../../data/db'
 import { ApiError } from '../../exception/errors'
 import { metrics } from '../../utils/metrics'
+import { mails } from './messages'
 
 export type Purpose = 'verify_email' | 'recovery_approval'
 export const CODE_TTL_SEC = 600
@@ -42,13 +43,9 @@ export async function issueCode(ctx: Ctx, o: Owner & { address: string; purpose:
       [id, o.accountId ?? null, o.stellar ?? null, o.address, o.purpose, o.recoveryId ?? null, digest(ctx.cfg.OTP_PEPPER, id, code), CODE_TTL_SEC],
     )
   })
-  const subject = o.purpose === 'verify_email' ? 'Your Klyro verification code' : 'Klyro: approve an account recovery'
-  const text =
-    o.purpose === 'verify_email'
-      ? `Your Klyro code is ${code}. It expires in 10 minutes. If you did not ask for it, ignore this email.`
-      : `Someone asked Klyro's email guardian to approve recovery ${o.recoveryId} of your account. Your code is ${code} (10 minutes).\n\nOnly enter it if YOU are recovering your account. If not, ignore this email and cancel the recovery from the app.`
+  const mail = o.purpose === 'verify_email' ? mails.verifyEmail(ctx.cfg.APP_URL, code) : mails.recoveryCode(ctx.cfg.APP_URL, code, String(o.recoveryId))
   try {
-    await ctx.email.send({ to: o.address, subject, text })
+    await ctx.email.send({ to: o.address, ...mail })
     metrics.inc('email_codes_sent_total', { purpose: o.purpose })
   } catch {
     await ctx.db.query('update email_codes set consumed_at = now() where id = $1', [id])

@@ -10,6 +10,7 @@ import { unauthorized, unavailable } from '../../exception/errors'
 import type { Ctx } from '../../configuration/context'
 import { safeEqual } from '../../utils/encoding'
 import { stellarNet } from '../stellar/net'
+import { mails } from '../email/messages'
 
 export const HORIZON = { mainnet: 'https://horizon.stellar.org', testnet: 'https://horizon-testnet.stellar.org' } as const
 export const n0 = (r: { rows: { n: number }[] }) => r.rows[0]?.n ?? 0
@@ -54,7 +55,7 @@ export async function startStaffLogin(ctx: Ctx, email: string) {
   if (!ctx.email) throw unavailable('Email is not set up on this server, so staff codes cannot be sent.', 'email_off')
   const code = String(randomInt(0, 1_000_000)).padStart(6, '0')
   await ctx.redis.set(`adm:code:${sha(e)}`, JSON.stringify({ h: sha(`${e}:${code}`), tries: 0 }), 'EX', CODE_TTL)
-  await ctx.email.send({ to: e, subject: `Klyro Admin sign-in code: ${code}`, text: `Your Klyro Admin sign-in code is ${code}.\n\nIt works once, for 10 minutes. If you didn't ask for it, ignore this email.` })
+  await ctx.email.send({ to: e, ...mails.adminCode(ctx.cfg.APP_URL, code) })
 }
 
 /** Checks the code (5 tries) and returns a session token for 12 hours. */

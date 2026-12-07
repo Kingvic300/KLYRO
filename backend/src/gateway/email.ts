@@ -1,6 +1,6 @@
 /**
  * Email delivery. ResendProvider calls the Resend REST API (POST https://api.resend.com/emails,
- * Bearer key, JSON {from, to, subject, text}). Without EMAIL_API_KEY it is never constructed, and
+ * Bearer key, JSON {from, to, subject, text, html}). Without EMAIL_API_KEY it is never constructed, and
  * live delivery is unverified. ConsoleProvider prints mail to stdout and is refused in production.
  * BrevoProvider calls Brevo's transactional API (POST https://api.brevo.com/v3/smtp/email, api-key
  * header). MemoryProvider is for tests.
@@ -9,6 +9,8 @@ export interface Email {
   to: string
   subject: string
   text: string
+  /** Optional HTML version; clients that cannot show it fall back to `text`. */
+  html?: string
 }
 export interface EmailProvider {
   readonly name: 'resend' | 'brevo' | 'console' | 'memory'
@@ -37,7 +39,7 @@ export class ResendProvider implements EmailProvider {
       res = await this.f('https://api.resend.com/emails', {
         method: 'POST',
         headers: { authorization: `Bearer ${this.apiKey}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ from: this.from, to: [m.to], subject: m.subject, text: m.text }),
+        body: JSON.stringify({ from: this.from, to: [m.to], subject: m.subject, text: m.text, ...(m.html ? { html: m.html } : {}) }),
         signal: AbortSignal.timeout(15_000),
       })
     } catch {
@@ -68,7 +70,7 @@ export class BrevoProvider implements EmailProvider {
       res = await this.f('https://api.brevo.com/v3/smtp/email', {
         method: 'POST',
         headers: { 'api-key': this.apiKey, 'content-type': 'application/json', accept: 'application/json' },
-        body: JSON.stringify({ sender: parseFrom(this.from), to: [{ email: m.to }], subject: m.subject, textContent: m.text }),
+        body: JSON.stringify({ sender: parseFrom(this.from), to: [{ email: m.to }], subject: m.subject, textContent: m.text, ...(m.html ? { htmlContent: m.html } : {}) }),
         signal: AbortSignal.timeout(15_000),
       })
     } catch {

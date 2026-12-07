@@ -9,6 +9,7 @@ import type { Db, Tx } from '../../data/db'
 import { randomToken, sha256 } from '../../utils/encoding'
 import { metrics } from '../../utils/metrics'
 import { EmailError } from '../../gateway/email'
+import { mails } from '../email/messages'
 
 export type NotificationKind =
   | 'recovery_started'
@@ -50,33 +51,6 @@ export async function cancelLink(db: Db | Tx, appUrl: string, requestId: string,
   return `${appUrl.replace(/\/$/, '')}/app/recovery#cancel=${token}`
 }
 
-function render(kind: string, d: Record<string, any>): { subject: string; text: string } {
-  const acct = d.account ? `Account ${d.account}` : 'Your Klyro account'
-  switch (kind) {
-    case 'recovery_started':
-      return {
-        subject: 'Klyro: account recovery started',
-        text: `${acct}: someone started a recovery that would replace your passkeys with a new signer.\n\nIf this was not you, cancel it now with your passkey: ${d.cancelUrl}\n\nThe link only opens the request; cancelling still needs your passkey. After ${d.timelockHours ?? '?'} h of timelock and enough guardian approvals, the recovery can complete.`,
-      }
-    case 'recovery_approved':
-      return { subject: 'Klyro: a guardian approved a recovery', text: `${acct}: guardian ${d.guardian} approved recovery ${d.requestId} (${d.approvals}/${d.threshold}).` }
-    case 'recovery_completed':
-      return { subject: 'Klyro: recovery completed', text: `${acct}: recovery ${d.requestId} completed. All previous signers were removed and every session was signed out.` }
-    case 'recovery_cancelled':
-      return { subject: 'Klyro: recovery cancelled', text: `${acct}: recovery ${d.requestId} was cancelled.` }
-    case 'signer_added':
-      return { subject: 'Klyro: new signer added', text: `${acct}: a ${d.kind} signer was added. If this was not you, start a recovery.` }
-    case 'signer_removed':
-      return { subject: 'Klyro: signer removed', text: `${acct}: a signer was removed and its sessions were signed out.` }
-    case 'limits_raised':
-      return { subject: 'Klyro: spending limits raised', text: `${acct}: spending limits were raised (${d.summary}).` }
-    case 'guardians_changed':
-      return { subject: 'Klyro: guardians changed', text: `${acct}: guardians are now ${d.count} with threshold ${d.threshold} and a ${d.timelockHours} h timelock. Pending recoveries were voided.` }
-    default:
-      return { subject: 'Klyro notification', text: `${acct}: ${kind}` }
-  }
-}
-
 export async function notifyTick(ctx: Ctx) {
   const { rows } = await ctx.db.query(
     `update notifications set attempts = attempts + 1, next_attempt_at = now() + interval '60 seconds'
@@ -91,7 +65,7 @@ export async function notifyTick(ctx: Ctx) {
       continue
     }
     try {
-      await ctx.email.send({ to, ...render(n.kind, n.data) })
+      await ctx.email.send({ to, ...mails.notification(ctx.cfg.APP_URL, n.kind, n.data) })
       await ctx.db.query(`update notifications set status = 'sent', sent_at = now(), last_error = null where id = $1`, [n.id])
       metrics.inc('notifications_total', { status: 'sent' })
       metrics.gauge('notification_latency_seconds', (Date.now() - new Date(n.created_at).getTime()) / 1000, { kind: n.kind })

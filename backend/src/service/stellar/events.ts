@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { Ctx } from '../../configuration/context'
+import { mails } from '../email/messages'
 
 /** Events worth an email to the wallet's verified address: someone may be in the account. */
 const ALERT = (e: { kind: string; title: string; status?: string }) =>
@@ -9,8 +10,7 @@ async function alert(ctx: Ctx, e: { address: string; title: string }) {
   if (!ctx.email) return
   const r = (await ctx.db.query<{ email: string }>('select email from stellar_emails where address = $1 and verified_at is not null', [e.address])).rows[0]
   if (!r) return
-  const text = `${e.title} on your Klyro wallet ${e.address.slice(0, 4)}…${e.address.slice(-4)} at ${new Date().toUTCString()}.\n\nIf this was you, there is nothing to do. If not, open Klyro now and lock your wallet from Security.`
-  await ctx.email.send({ to: r.email, subject: `Klyro security alert: ${e.title}`, text })
+  await ctx.email.send({ to: r.email, ...mails.securityAlert(ctx.cfg.APP_URL, e.title, e.address, new Date()) })
 }
 
 /** One line on a Stellar wallet's timeline. */
