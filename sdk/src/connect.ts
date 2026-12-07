@@ -58,7 +58,7 @@ export class KlyroConnect {
   constructor(o: ConnectOptions) {
     if (!/^app_[A-Za-z0-9_-]+$/.test(o.appId)) throw new KlyroConnectError('appId looks wrong; copy it from the Klyro developer dashboard.', 'bad_app')
     this.appId = o.appId
-    this.url = (o.url ?? 'https://klyro-w48l.vercel.app').replace(/\/$/, '')
+    this.url = (o.url ?? 'https://klyro.usestakesync.xyz').replace(/\/$/, '')
     this.size = { width: o.width ?? 440, height: o.height ?? 680 }
   }
 

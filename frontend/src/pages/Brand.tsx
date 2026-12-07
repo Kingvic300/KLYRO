@@ -15,7 +15,7 @@ const COLORS = [
   { name: 'Pupil', hex: '#111114', use: 'Text on Klyro yellow' },
 ]
 const BUTTON = `<button style="display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 20px;border:0;border-radius:999px;background:#FFD23F;color:#111114;font:600 15px/1 system-ui,sans-serif;cursor:pointer">
-  <img src="https://klyro-w48l.vercel.app/logo/logo.svg" alt="" width="22" height="22"> Pay with Klyro
+  <img src="https://klyro.usestakesync.xyz/logo/logo.svg" alt="" width="22" height="22"> Pay with Klyro
 </button>`
 
 /** Logos, colors and a ready "Pay with Klyro" button for partners. */
