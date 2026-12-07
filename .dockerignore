@@ -1,0 +1,14 @@
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+.git
+.github
+backend/.keys
+backend/.localnet
+backend/.vercel
+**/.vercel
+contracts
+docs
+**/e2e
+*.pdf
