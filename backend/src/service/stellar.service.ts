@@ -21,7 +21,7 @@ import { ApiError, bad, notFound, unauthorized, unavailable } from '../exception
 import { b64Field } from '../dtos/common.dto'
 import { rateLimit } from '../utils/ratelimit'
 import { b64url, decodeB64, randomToken } from '../utils/encoding'
-import { normalizeSignature, verifyAssertion } from './auth/webauthn'
+import { matchRpId, normalizeSignature, verifyAssertion } from './auth/webauthn'
 import { PRICING } from './connect/connect'
 import { feeOn, hasFee, type FeePaidBy } from './connect/amounts'
 import { accountAddress, createAccount, passkeySignature, prepare, read, server, sessionSignature, submit, uncompressed } from './stellar/core'
@@ -204,11 +204,18 @@ export class StellarService {
     const ctx = this.ctx
     const n = net(ctx)
     const q = query(z.object({ publicKey: pubKeyField }))
-    const address = await accountAddress(n, uncompressed(decodeB64(q.publicKey)), ctx.cfg.WEBAUTHN_RP_ID)
-    const deployed = await accountExists(n, address)
-    // `exists`: Klyro knows this account (it may not be deployed yet: see postAccounts).
-    const known = deployed || (await ctx.db.query('select 1 from stellar_accounts where address = $1', [address])).rowCount! > 0
-    return { address, exists: known, deployed }
+    const key = uncompressed(decodeB64(q.publicKey))
+    // The current relying party first, then legacy ones (a wallet restored from a backup made on the old domain).
+    let first: { address: string; exists: boolean; deployed: boolean } | null = null
+    for (const rp of ctx.cfg.rpIds) {
+      const address = await accountAddress(n, key, rp)
+      const deployed = await accountExists(n, address)
+      // `exists`: Klyro knows this account (it may not be deployed yet: see postAccounts).
+      const known = deployed || (await ctx.db.query('select 1 from stellar_accounts where address = $1', [address])).rowCount! > 0
+      if (known) return { address, exists: true, deployed }
+      first ??= { address, exists: false, deployed }
+    }
+    return first!
   }
 
   async getAccountsByAddressState(addressParam: string) {
@@ -274,11 +281,12 @@ export class StellarService {
     const assertion = { credentialId: i.assertion.credentialId, authenticatorData: decodeB64(i.assertion.authenticatorData), clientDataJSON: decodeB64(i.assertion.clientDataJSON), signature: decodeB64(i.assertion.signature) }
     for (const d of rows) {
       const key = new Uint8Array(d.public_key)
-      const v = verifyAssertion(assertion, { publicKey: key, challenge: decodeB64(challenge), origins: ctx.cfg.webauthnOrigins, rpId: ctx.cfg.WEBAUTHN_RP_ID, storedSignCount: 0 })
+      const rpId = matchRpId(assertion.authenticatorData, ctx.cfg.rpIds)
+      const v = verifyAssertion(assertion, { publicKey: key, challenge: decodeB64(challenge), origins: ctx.cfg.webauthnOrigins, rpId, storedSignCount: 0 })
       if (!v.ok) continue
       const st = await readAccount(n, d.address)
       // Not deployed yet: the address is derived from its first passkey, so that proves it.
-      if (st.exists ? !st.passkeys.includes(Buffer.from(key).toString('base64')) : (await accountAddress(n, key, ctx.cfg.WEBAUTHN_RP_ID)) !== d.address) continue
+      if (st.exists ? !st.passkeys.includes(Buffer.from(key).toString('base64')) : (await accountAddress(n, key, rpId)) !== d.address) continue
       const token = randomToken(32)
       await ctx.redis.set(`st:tok:${createHash('sha256').update(token).digest('hex')}`, d.address, 'EX', TOKEN_TTL)
       await ctx.db.query('update stellar_devices set last_used_at = now() where address = $1 and public_key = $2', [d.address, Buffer.from(key)])
@@ -351,9 +359,11 @@ export class StellarService {
     if (!raw) throw unauthorized('That sign-in request expired. Try again.')
     const ch = JSON.parse(raw) as { address: string; challenge: string }
     const key = uncompressed(decodeB64(i.publicKey))
+    const authenticatorData = decodeB64(i.assertion.authenticatorData)
+    const rpId = matchRpId(authenticatorData, ctx.cfg.rpIds)
     const v = verifyAssertion(
-      { credentialId: i.assertion.credentialId, authenticatorData: decodeB64(i.assertion.authenticatorData), clientDataJSON: decodeB64(i.assertion.clientDataJSON), signature: decodeB64(i.assertion.signature) },
-      { publicKey: key, challenge: decodeB64(ch.challenge), origins: ctx.cfg.webauthnOrigins, rpId: ctx.cfg.WEBAUTHN_RP_ID, storedSignCount: 0 },
+      { credentialId: i.assertion.credentialId, authenticatorData, clientDataJSON: decodeB64(i.assertion.clientDataJSON), signature: decodeB64(i.assertion.signature) },
+      { publicKey: key, challenge: decodeB64(ch.challenge), origins: ctx.cfg.webauthnOrigins, rpId, storedSignCount: 0 },
     )
     if (!v.ok) {
       await event(ctx, { address: ch.address, kind: 'sign_in', title: 'Sign-in refused', detail: { reason: v.reason }, status: 'failed', ipHash: ipHash })
@@ -361,7 +371,7 @@ export class StellarService {
     }
     const s = await readAccount(n, ch.address)
     // Not deployed yet: the address itself is derived from its first passkey, so that proves it.
-    const onAccount = s.exists ? s.passkeys.includes(Buffer.from(key).toString('base64')) : (await accountAddress(n, key, ctx.cfg.WEBAUTHN_RP_ID)) === ch.address
+    const onAccount = s.exists ? s.passkeys.includes(Buffer.from(key).toString('base64')) : (await accountAddress(n, key, rpId)) === ch.address
     if (!onAccount) throw unauthorized('That passkey is not on this account.')
     const token = randomToken(32)
     await ctx.redis.set(`st:tok:${createHash('sha256').update(token).digest('hex')}`, ch.address, 'EX', TOKEN_TTL)
@@ -389,7 +399,11 @@ export class StellarService {
     const lock = `st:activate:${address}`
     if (!(await ctx.redis.set(lock, '1', 'EX', 120, 'NX'))) throw unavailable('Your account is being set up. Try again in a few seconds.', 'activating')
     try {
-      const created = await createAccount(n, uncompressed(row.public_key), ctx.cfg.WEBAUTHN_RP_ID)
+      // Deploy with the relying party the address was derived from (a legacy one for a restored old wallet).
+      const key = uncompressed(row.public_key)
+      let rp = ctx.cfg.rpIds[0]!
+      for (const r of ctx.cfg.rpIds) if ((await accountAddress(n, key, r)) === address) { rp = r; break }
+      const created = await createAccount(n, key, rp)
       if (created.address !== address) throw new Error(`factory returned ${created.address}`)
       await event(ctx, { address, kind: 'account', title: 'Account activated on Stellar', detail: { feeMode: 'creation' }, txHash: created.hash })
     } catch (e) {
@@ -681,7 +695,7 @@ export class StellarService {
     const key = uncompressed(decodeB64(i.publicKey))
     const sig = { credentialId: i.assertion.credentialId, authenticatorData: decodeB64(i.assertion.authenticatorData), clientDataJSON: decodeB64(i.assertion.clientDataJSON), signature: decodeB64(i.assertion.signature) }
     // The contract does not see the origin; check it here so a phishing site's signature is refused before it is sent.
-    const v = verifyAssertion(sig, { publicKey: key, challenge: decodeB64(prep.payload), origins: ctx.cfg.webauthnOrigins, rpId: ctx.cfg.WEBAUTHN_RP_ID, storedSignCount: 0, onchainShape: true })
+    const v = verifyAssertion(sig, { publicKey: key, challenge: decodeB64(prep.payload), origins: ctx.cfg.webauthnOrigins, rpId: matchRpId(sig.authenticatorData, ctx.cfg.rpIds), storedSignCount: 0, onchainShape: true })
     if (!v.ok) throw unauthorized(`The passkey signature was refused: ${v.reason}.`)
     const compact = normalizeSignature(sig.signature)
     if (!compact) throw bad('Bad signature encoding.')

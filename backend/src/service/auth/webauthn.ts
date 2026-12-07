@@ -37,6 +37,15 @@ export type VerifyResult =
 
 const fail = (reason: string): VerifyResult => ({ ok: false, reason })
 
+/**
+ * The accepted relying-party id this assertion was made for (its rpIdHash), or the first
+ * (current) one when none matches, which then fails verification as rp_id_mismatch.
+ */
+export function matchRpId(authenticatorData: Uint8Array, rpIds: string[]): string {
+  const h = authenticatorData.slice(0, 32)
+  return rpIds.find((r) => h.length === 32 && safeEqual(h, sha256(r))) ?? rpIds[0]!
+}
+
 /** Low-S compact (r‖s) form, as the secp256r1 precompile requires. */
 export function normalizeSignature(sig: Uint8Array): Uint8Array | null {
   try {

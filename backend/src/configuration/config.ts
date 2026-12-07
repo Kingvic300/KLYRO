@@ -21,6 +21,13 @@ const Env = z.object({
   /** Origins accepted inside WebAuthn clientDataJSON. Defaults to CORS_ALLOWED_ORIGINS. */
   WEBAUTHN_ORIGINS: csv.optional(),
   WEBAUTHN_RP_ID: z.string().default('localhost'),
+  /**
+   * Earlier relying-party ids whose wallets still sign in (e.g. klyro-w48l.vercel.app after the move
+   * to klyro.usestakesync.xyz). Only PIN (browser-key) wallets can use one on the new domain: they
+   * sign with the rpId saved at creation, and the account contract checks that hash, not the origin.
+   * New accounts always use WEBAUTHN_RP_ID. Remove an entry once nobody needs it.
+   */
+  WEBAUTHN_LEGACY_RP_IDS: csv.default([]),
   /** Trust X-Forwarded-For (only behind a proxy you control). */
   TRUST_PROXY: bool.default(false),
   DATABASE_URL: z.string().default('postgres://localhost:5432/klyro_dev'),
@@ -236,7 +243,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
   if ((e.EMAIL_PROVIDER === 'resend' || e.EMAIL_PROVIDER === 'brevo') && !e.EMAIL_API_KEY) throw new Error(`EMAIL_PROVIDER=${e.EMAIL_PROVIDER} needs EMAIL_API_KEY`)
   // A serverless filesystem is read-only and per-instance: file-based guardian keys would be lost.
   if (e.SERVERLESS && e.GUARDIAN_SIGNER === 'local') throw new Error('GUARDIAN_SIGNER=local stores keys on disk, which serverless hosts lose. Use GUARDIAN_SIGNER=aws-kms or none.')
-  return { ...e, webauthnOrigins: e.WEBAUTHN_ORIGINS ?? e.CORS_ALLOWED_ORIGINS, networks }
+  return { ...e, webauthnOrigins: e.WEBAUTHN_ORIGINS ?? e.CORS_ALLOWED_ORIGINS, rpIds: [e.WEBAUTHN_RP_ID, ...e.WEBAUTHN_LEGACY_RP_IDS.filter((r) => r !== e.WEBAUTHN_RP_ID)], networks }
 }
 
 export type Config = ReturnType<typeof loadConfig>
