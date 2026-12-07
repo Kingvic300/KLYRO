@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { api } from '../lib/api'
 import { when } from '../lib/format'
 import { useAdmin } from '../lib/context'
-import { Button, Card, ErrorBox, Input, Loading, Pill, toast, useLoad } from '../components/ui'
+import { Button, Card, ErrorBox, Input, Pill, SkList, toast, useLoad } from '../components/ui'
 import { PageHead } from './Shell'
 
 /** Who can sign in. Emails set on the server (STAFF_EMAILS) can only be changed there. */
@@ -46,7 +46,7 @@ export default function Staff() {
           {list.error ? (
             <ErrorBox error={list.error} onRetry={list.reload} />
           ) : !list.data ? (
-            <Loading />
+            <SkList rows={3} />
           ) : (
             <ul className="divide-y divide-line">
               {list.data.items.map((s) => (

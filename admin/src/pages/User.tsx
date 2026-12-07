@@ -5,7 +5,7 @@ import { api } from '../lib/api'
 import { explorer, num } from '../lib/format'
 import { useAdmin } from '../lib/context'
 import { DataTable } from '../components/DataTable'
-import { Card, CopyText, ErrorBox, Loading, cx, useLoad } from '../components/ui'
+import { Card, CopyText, ErrorBox, Sk, SkCard, SkTable, cx, useLoad } from '../components/ui'
 import { Fields } from '../components/Value'
 
 /** One wallet: who it is, what it holds, and every record that mentions it, by table. */
@@ -25,7 +25,19 @@ export default function User() {
       {u.error ? (
         <ErrorBox error={u.error} onRetry={u.reload} />
       ) : !u.data ? (
-        <Loading />
+        <div className="space-y-6" role="status" aria-label="Loading">
+          <div>
+            <Sk className="h-8 w-56" />
+            <Sk className="mt-3 h-3.5 w-80 max-w-full" />
+          </div>
+          <div className="grid gap-6 lg:grid-cols-2">
+            <SkCard />
+            <SkCard />
+          </div>
+          <SkCard>
+            <SkTable cols={4} rows={5} />
+          </SkCard>
+        </div>
       ) : (
         <div className="space-y-6">
           <div className="min-w-0">

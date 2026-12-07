@@ -1,6 +1,6 @@
 import { api } from '../lib/api'
 import { when } from '../lib/format'
-import { Card, ErrorBox, Loading, Pill, useLoad } from '../components/ui'
+import { Card, ErrorBox, Pill, SkCard, SkRows, SkTable, useLoad } from '../components/ui'
 import { Value } from '../components/Value'
 import { PageHead } from './Shell'
 
@@ -8,7 +8,21 @@ import { PageHead } from './Shell'
 export default function System() {
   const s = useLoad(() => api.system(), [])
   if (s.error) return <ErrorBox error={s.error} onRetry={s.reload} />
-  if (!s.data) return <Loading />
+  if (!s.data)
+    return (
+      <>
+        <PageHead title="Server and database" sub="Health, settings and sizes. Secrets are never shown here." />
+        <div className="grid gap-6 lg:grid-cols-2">
+          <SkCard />
+          <SkCard>
+            <SkRows rows={6} />
+          </SkCard>
+          <SkCard className="lg:col-span-2">
+            <SkTable cols={4} rows={6} />
+          </SkCard>
+        </div>
+      </>
+    )
   const d = s.data
   return (
     <>

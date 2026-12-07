@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
-import { Banknote, Code2, Gauge, LogOut, Menu, Moon, Server, Sun, Users, Wallet, X, Clock, ShieldCheck } from 'lucide-react'
+import { Banknote, ChevronRight, Code2, Search, Gauge, LogOut, Menu, Moon, Server, Sun, Users, Wallet, X, Boxes, ShieldCheck } from 'lucide-react'
 import { api, setSession } from '../lib/api'
 import { useAdmin } from '../lib/context'
 import { cx } from '../components/ui'
 
-const GROUP_ICON: Record<string, typeof Users> = { People: Users, Money: Wallet, Naira: Banknote, Developers: Code2, System: Server, 'Solana (earlier)': Clock }
+const GROUP_ICON: Record<string, typeof Users> = { People: Users, Money: Wallet, Naira: Banknote, Developers: Code2, System: Server, Solana: Boxes }
 
 function useTheme() {
   const [dark, setDark] = useState(() => document.documentElement.dataset.theme === 'dark')
@@ -23,79 +23,146 @@ export default function Shell() {
   const loc = useLocation()
   useEffect(() => setMenu(false), [loc.pathname])
   const groups = [...new Set(resources.map((r) => r.group))]
+  const [query, setQuery] = useState('')
+  const searchRef = useRef<HTMLInputElement>(null)
+  // Groups start folded; the one holding the current page is always open.
+  const [opened, setOpened] = useState<string[]>(() => JSON.parse(localStorage.getItem('klyro.admin.opened') ?? '[]'))
+  const toggle = (g: string) =>
+    setOpened((c) => {
+      const next = c.includes(g) ? c.filter((x) => x !== g) : [...c, g]
+      localStorage.setItem('klyro.admin.opened', JSON.stringify(next))
+      return next
+    })
+  useEffect(() => setQuery(''), [loc.pathname])
+  // "/" focuses the filter from anywhere except a text field.
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement
+      if (e.key !== '/' || t.closest('input,textarea,select,[contenteditable]')) return
+      e.preventDefault()
+      if (window.matchMedia('(min-width: 1024px)').matches) searchRef.current?.focus()
+      else setMenu(true)
+    }
+    addEventListener('keydown', on)
+    return () => removeEventListener('keydown', on)
+  }, [])
   const signOut = async () => {
     await api.logout().catch(() => {})
     setSession(null)
   }
-  const link = ({ isActive }: { isActive: boolean }) => cx('flex items-center gap-2.5 rounded-xl px-3 py-1.5 text-sm transition-colors', isActive ? 'bg-fg font-medium text-ink' : 'text-dim hover:bg-raise hover:text-fg')
+  const row = ({ isActive }: { isActive: boolean }) =>
+    cx(
+      'relative flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-[13px] transition-colors',
+      isActive
+        ? 'bg-raise font-medium text-fg before:absolute before:inset-y-1.5 before:-left-[10px] before:w-[3px] before:rounded-r-full before:bg-acid'
+        : 'text-dim hover:bg-raise/60 hover:text-fg',
+    )
+
+  // Links per group, filtered by the search box.
+  const needle = query.trim().toLowerCase()
+  const items = (g: string) => {
+    const list = resources.filter((r) => r.group === g).map((r) => ({ to: `/r/${r.key}`, label: r.label, icon: null as ReactNode }))
+    if (g === 'System')
+      list.push({ to: '/staff', label: 'Manage staff', icon: <ShieldCheck className="size-3.5" /> }, { to: '/system', label: 'Server and database', icon: <Server className="size-3.5" /> })
+    return needle ? list.filter((i) => i.label.toLowerCase().includes(needle)) : list
+  }
+  const activeGroup = groups.find((g) => items(g).some((i) => loc.pathname === i.to))
 
   const nav = (
-    <nav className="space-y-5 px-3 pb-6" aria-label="Admin">
-      <div className="space-y-0.5">
-        <NavLink to="/" end className={link}>
-          <Gauge className="size-4" /> Overview
-        </NavLink>
+    <nav className="px-3 pb-6" aria-label="Admin">
+      <div className="relative mb-3">
+        <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-faint" />
+        <input
+          ref={searchRef}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => e.key === 'Escape' && (setQuery(''), e.currentTarget.blur())}
+          placeholder="Jump to…"
+          aria-label="Filter pages"
+          className="h-8 w-full rounded-lg border border-line bg-ink pr-8 pl-8 text-[13px] text-fg placeholder:text-faint focus:border-acid-ink focus:outline-none"
+        />
+        <kbd className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rounded border border-line px-1 font-mono text-[10px] text-faint">/</kbd>
       </div>
-      {groups.map((g) => {
-        const Icon = GROUP_ICON[g] ?? Server
-        return (
-          <div key={g}>
-            <p className="micro mb-1.5 flex items-center gap-1.5 px-3">
-              <Icon className="size-3" /> {g}
-            </p>
-            <div className="space-y-0.5">
-              {resources
-                .filter((r) => r.group === g)
-                .map((r) => (
-                  <NavLink key={r.key} to={`/r/${r.key}`} className={link}>
-                    {r.label}
-                  </NavLink>
-                ))}
-              {g === 'System' && (
-                <>
-                  <NavLink to="/staff" className={link}>
-                    <ShieldCheck className="size-4" /> Manage staff
-                  </NavLink>
-                  <NavLink to="/system" className={link}>
-                    <Server className="size-4" /> Server and database
-                  </NavLink>
-                </>
+
+      {!needle && (
+        <NavLink to="/" end className={row}>
+          <Gauge className="size-3.5" /> Overview
+        </NavLink>
+      )}
+
+      <div className="mt-2 space-y-1">
+        {groups.map((g) => {
+          const list = items(g)
+          if (needle && !list.length) return null
+          const Icon = GROUP_ICON[g] ?? Server
+          const open = !!needle || g === activeGroup || opened.includes(g)
+          return (
+            <div key={g}>
+              <button
+                type="button"
+                onClick={() => toggle(g)}
+                aria-expanded={open}
+                className="group flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-[11px] font-semibold tracking-[0.06em] text-faint uppercase hover:text-dim"
+              >
+                <Icon className="size-3.5" />
+                <span className="flex-1 text-left">{g}</span>
+                <span className="font-mono text-[10px] font-normal tracking-normal opacity-0 group-hover:opacity-100">{list.length}</span>
+                <ChevronRight className={cx('size-3.5 transition-transform', open && 'rotate-90')} />
+              </button>
+              {open && (
+                <div className="mb-2 ml-[17px] space-y-px border-l border-line pl-2">
+                  {list.map((i) => (
+                    <NavLink key={i.to} to={i.to} className={row}>
+                      {i.icon} <span className="truncate">{i.label}</span>
+                    </NavLink>
+                  ))}
+                </div>
               )}
             </div>
-          </div>
-        )
-      })}
+          )
+        })}
+        {needle && groups.every((g) => !items(g).length) && <p className="px-2.5 py-2 text-[13px] text-faint">Nothing matches “{query.trim()}”.</p>}
+      </div>
     </nav>
   )
 
   const brand = (
-    <div className="flex items-center gap-2">
-      <img src="/favicon.svg" alt="" className="size-7" />
-      <span className="font-display font-semibold">Klyro Admin</span>
-      {network && <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-semibold', network === 'mainnet' ? 'bg-bad/12 text-bad' : 'bg-raise text-dim')}>{network}</span>}
+    <div className="flex min-w-0 items-center gap-2.5">
+      <img src="/favicon.svg" alt="" className="size-7 shrink-0" />
+      <div className="min-w-0 leading-tight">
+        <p className="font-display text-[15px] font-semibold">Klyro Admin</p>
+        {network && (
+          <p className="flex items-center gap-1.5 text-[11px] text-dim">
+            <span className={cx('size-1.5 rounded-full', network === 'mainnet' ? 'bg-mint' : 'bg-warn')} />
+            Stellar {network}
+          </p>
+        )}
+      </div>
     </div>
   )
   const foot = (
-    <div className="space-y-2 border-t border-line p-3">
-      <p className="truncate px-3 text-xs text-dim" title={email}>
-        {email}
-      </p>
-      <div className="flex gap-1">
-        <button onClick={() => setDark(!dark)} className="flex flex-1 items-center gap-2 rounded-xl px-3 py-1.5 text-sm text-dim hover:bg-raise hover:text-fg">
-          {dark ? <Sun className="size-4" /> : <Moon className="size-4" />} {dark ? 'Light' : 'Dark'}
-        </button>
-        <button onClick={signOut} className="flex flex-1 items-center gap-2 rounded-xl px-3 py-1.5 text-sm text-dim hover:bg-raise hover:text-fg">
-          <LogOut className="size-4" /> Sign out
-        </button>
+    <div className="flex items-center gap-2 border-t border-line p-3">
+      <span className="grid size-8 shrink-0 place-items-center rounded-full bg-acid font-display text-sm font-semibold text-on-acid uppercase">{email?.[0] ?? '?'}</span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[13px] font-medium" title={email}>
+          {email?.split('@')[0]}
+        </p>
+        <p className="truncate text-[11px] text-faint">{email?.split('@')[1]}</p>
       </div>
+      <button onClick={() => setDark(!dark)} title={dark ? 'Light theme' : 'Dark theme'} aria-label={dark ? 'Light theme' : 'Dark theme'} className="grid size-8 place-items-center rounded-lg text-dim hover:bg-raise hover:text-fg">
+        {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+      </button>
+      <button onClick={signOut} title="Sign out" aria-label="Sign out" className="grid size-8 place-items-center rounded-lg text-dim hover:bg-raise hover:text-bad">
+        <LogOut className="size-4" />
+      </button>
     </div>
   )
 
   return (
-    <div className="min-h-dvh lg:grid lg:grid-cols-[16rem_1fr]">
+    <div className="min-h-dvh lg:grid lg:grid-cols-[15rem_1fr]">
       {/* Desktop sidebar */}
       <aside className="sticky top-0 hidden h-dvh flex-col border-r border-line bg-panel lg:flex">
-        <div className="px-6 py-5">{brand}</div>
+        <div className="px-5 py-4">{brand}</div>
         <div className="min-h-0 flex-1 overflow-y-auto">{nav}</div>
         {foot}
       </aside>
@@ -128,7 +195,7 @@ export default function Shell() {
   )
 }
 
-export function PageHead({ title, sub, children }: { title: string; sub?: string; children?: React.ReactNode }) {
+export function PageHead({ title, sub, children }: { title: string; sub?: string; children?: ReactNode }) {
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
       <div className="min-w-0">

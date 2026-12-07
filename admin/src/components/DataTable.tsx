@@ -4,7 +4,7 @@ import { ArrowDownUp, ChevronLeft, ChevronRight, Download, RefreshCw, Search, X 
 import { api, type ResourceInfo, type Row } from '../lib/api'
 import { download, label, toCsv } from '../lib/format'
 import { Actions, hasActions } from './Actions'
-import { Button, Drawer, Empty, ErrorBox, Input, Loading, Select, useLoad } from './ui'
+import { Button, Drawer, Empty, ErrorBox, Input, Select, SkTable, useLoad } from './ui'
 import { Fields, Value } from './Value'
 
 const PAGE = 50
@@ -106,7 +106,7 @@ export function DataTable({ info, address, network, urlState = true, columns = 6
       {page.error ? (
         <ErrorBox error={page.error} onRetry={page.reload} />
       ) : !page.data ? (
-        <Loading />
+        <SkTable cols={Math.min(shown.length || 5, 6)} />
       ) : page.data.items.length === 0 ? (
         <Empty text={anyFilter ? 'Nothing matches these filters.' : `No ${info.label.toLowerCase()} yet.`} />
       ) : (

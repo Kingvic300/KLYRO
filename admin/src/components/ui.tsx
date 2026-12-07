@@ -1,5 +1,5 @@
 import { useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
-import { Check, Copy, Loader2, X } from 'lucide-react'
+import { Check, Copy, X } from 'lucide-react'
 import type { Tone } from '../lib/format'
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
@@ -19,7 +19,7 @@ export function Button({ variant = 'ghost', className, busy, children, ...rest }
         className,
       )}
     >
-      {busy && <Loader2 className="size-4 animate-spin" />}
+      {busy && <Spinner className="size-4" />}
       {children}
     </button>
   )
@@ -75,10 +75,120 @@ export function Card({ title, aside, children, className }: { title?: ReactNode;
   )
 }
 
-export function Loading({ text = 'Loading…' }: { text?: string }) {
+/** Ring spinner: a faint full track with a turning arc in the current text colour. */
+export function Spinner({ className }: { className?: string }) {
   return (
-    <div role="status" className="flex items-center justify-center gap-2 p-10 text-sm text-dim">
-      <Loader2 className="size-4 animate-spin" /> {text}
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden className={cx('shrink-0 animate-spin [animation-duration:700ms]', className)}>
+      <circle cx="12" cy="12" r="9.5" stroke="currentColor" strokeOpacity="0.18" strokeWidth="2.5" />
+      <path d="M21.5 12A9.5 9.5 0 0 0 12 2.5" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+export function Loading({ text = 'Loading…', full }: { text?: string; full?: boolean }) {
+  return (
+    <div role="status" className={cx('flex flex-col items-center justify-center gap-3 text-sm text-dim', full ? 'min-h-dvh' : 'min-h-48 p-10')}>
+      <Spinner className="size-7 text-acid-ink" />
+      <span>{text}</span>
+    </div>
+  )
+}
+
+/** One grey placeholder bar with a soft shimmer. Size it with classes. */
+export function Sk({ className }: { className?: string }) {
+  return <span aria-hidden className={cx('sk block rounded-md', className)} />
+}
+const W = ['w-3/4', 'w-1/2', 'w-2/3', 'w-5/6', 'w-2/5']
+
+/** Table placeholder: a header row and `rows` lines; phones get stacked cards. */
+export function SkTable({ cols = 5, rows = 8 }: { cols?: number; rows?: number }) {
+  return (
+    <div role="status" aria-label="Loading">
+      <div className="hidden md:block">
+        <div className="grid gap-4 border-b border-line px-5 py-3" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0,1fr))` }}>
+          {Array.from({ length: cols }, (_, c) => <Sk key={c} className="h-2.5 w-16" />)}
+        </div>
+        {Array.from({ length: rows }, (_, r) => (
+          <div key={r} className="grid gap-4 border-b border-line px-5 py-3.5 last:border-0" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0,1fr))` }}>
+            {Array.from({ length: cols }, (_, c) => <Sk key={c} className={cx('h-3.5', W[(r + c) % W.length])} />)}
+          </div>
+        ))}
+      </div>
+      <div className="divide-y divide-line md:hidden">
+        {Array.from({ length: Math.min(rows, 5) }, (_, r) => (
+          <div key={r} className="space-y-2.5 px-4 py-4">
+            {Array.from({ length: 4 }, (_, c) => (
+              <div key={c} className="flex justify-between gap-6">
+                <Sk className="h-3 w-16" />
+                <Sk className={cx('h-3', c % 2 ? 'w-20' : 'w-28')} />
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/** List placeholder: rows with an avatar, two text lines and a trailing pill. */
+export function SkList({ rows = 4, avatar = true }: { rows?: number; avatar?: boolean }) {
+  return (
+    <ul role="status" aria-label="Loading" className="divide-y divide-line">
+      {Array.from({ length: rows }, (_, r) => (
+        <li key={r} className="flex items-center gap-3 px-5 py-3.5">
+          {avatar && <Sk className="size-9 shrink-0 rounded-full" />}
+          <div className="min-w-0 flex-1 space-y-2">
+            <Sk className={cx('h-3.5', W[r % W.length])} />
+            <Sk className="h-2.5 w-1/3" />
+          </div>
+          <Sk className="h-6 w-16 rounded-full" />
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** Label/value rows, as in a details card. */
+export function SkRows({ rows = 4 }: { rows?: number }) {
+  return (
+    <div role="status" aria-label="Loading" className="divide-y divide-line">
+      {Array.from({ length: rows }, (_, r) => (
+        <div key={r} className="flex items-center justify-between gap-6 px-5 py-3.5">
+          <Sk className="h-3 w-24" />
+          <Sk className={cx('h-3', r % 2 ? 'w-20' : 'w-32')} />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** A card with a title bar and `body` inside. */
+export function SkCard({ children, className }: { children?: ReactNode; className?: string }) {
+  return (
+    <div className={cx('card overflow-hidden', className)}>
+      <div className="border-b border-line px-5 py-4">
+        <Sk className="h-4 w-32" />
+      </div>
+      {children ?? <SkRows />}
+    </div>
+  )
+}
+
+/** Small chart cards. */
+export function SkCharts({ n = 6 }: { n?: number }) {
+  return (
+    <div role="status" aria-label="Loading" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      {Array.from({ length: n }, (_, i) => (
+        <div key={i} className="card p-5">
+          <Sk className="h-3 w-24" />
+          <Sk className="mt-2 h-6 w-16" />
+          <div className="mt-5 flex h-24 items-end gap-1">
+            {Array.from({ length: 18 }, (_, b) => (
+              <span key={b} className="sk flex-1 rounded-sm" style={{ height: `${25 + ((b * 37 + i * 13) % 70)}%` }} />
+            ))}
+          </div>
+        </div>
+      ))}
     </div>
   )
 }

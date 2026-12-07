@@ -97,6 +97,24 @@
     border-radius: 20px;
     box-shadow: var(--k-shadow);
   }
+  /* Skeleton placeholder: a grey block with a light band sweeping across. */
+  .sk {
+    background: var(--k-raise);
+    background-image: linear-gradient(90deg, transparent 0, rgb(255 255 255 / 0.55) 50%, transparent 100%);
+    background-size: 200% 100%;
+    background-repeat: no-repeat;
+    animation: sk 1.4s ease-in-out infinite;
+  }
+  :root[data-theme='dark'] .sk {
+    background-image: linear-gradient(90deg, transparent 0, rgb(255 255 255 / 0.05) 50%, transparent 100%);
+  }
+  @keyframes sk {
+    from { background-position: 150% 0; }
+    to { background-position: -50% 0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .sk { animation: none; background-image: none; }
+  }
   .micro {
     font-size: 11px;
     letter-spacing: 0.06em;

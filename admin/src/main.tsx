@@ -4,7 +4,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import './index.css'
 import { api, onSession, session, setSession, type ResourceInfo } from './lib/api'
 import { AdminProvider } from './lib/context'
-import { ErrorBox, Loading, Toaster } from './components/ui'
+import { ErrorBox, Sk, SkCard, SkList, Toaster } from './components/ui'
 import Login from './pages/Login'
 import Shell from './pages/Shell'
 import Overview from './pages/Overview'
@@ -38,7 +38,7 @@ function App() {
         </button>
       </div>
     )
-  if (!ready) return <Loading text="Opening Klyro Admin…" />
+  if (!ready) return <BootSkeleton />
   return (
     <AdminProvider value={ready}>
       <Routes>
@@ -52,6 +52,38 @@ function App() {
         </Route>
       </Routes>
     </AdminProvider>
+  )
+}
+
+/** The admin's shape while the catalog loads: sidebar on the left, a page on the right. */
+function BootSkeleton() {
+  return (
+    <div role="status" aria-label="Opening Klyro Admin" className="min-h-dvh lg:grid lg:grid-cols-[15rem_1fr]">
+      <aside className="hidden h-dvh flex-col border-r border-line bg-panel lg:flex">
+        <div className="flex items-center gap-2.5 px-5 py-4">
+          <img src="/favicon.svg" alt="" className="size-7" />
+          <div className="space-y-1.5">
+            <Sk className="h-3.5 w-24" />
+            <Sk className="h-2.5 w-16" />
+          </div>
+        </div>
+        <div className="space-y-3 px-3">
+          <Sk className="h-8 w-full rounded-lg" />
+          {Array.from({ length: 7 }, (_, i) => (
+            <Sk key={i} className={i % 3 ? 'ml-2.5 h-3 w-28' : 'ml-2.5 h-3 w-20'} />
+          ))}
+        </div>
+      </aside>
+      <main className="space-y-6 px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
+        <div>
+          <Sk className="h-8 w-44" />
+          <Sk className="mt-3 h-3.5 w-96 max-w-full" />
+        </div>
+        <SkCard>
+          <SkList rows={3} avatar={false} />
+        </SkCard>
+      </main>
+    </div>
   )
 }
 

@@ -1,7 +1,7 @@
-import { useState } from 'react'
-import { Mail } from 'lucide-react'
+import { useRef, useState, type ReactNode } from 'react'
+import { ArrowLeft, ArrowRight, Clock, Mail, ScrollText, ShieldCheck } from 'lucide-react'
 import { api, setSession } from '../lib/api'
-import { Button, Input } from '../components/ui'
+import { Button, cx } from '../components/ui'
 
 /** Sign in: your staff email, then the 6-digit code sent to it. */
 export default function Login() {
@@ -40,56 +40,185 @@ export default function Login() {
   }
 
   return (
-    <main className="grid min-h-dvh place-items-center px-5 py-10">
-      <div className="w-full max-w-sm">
-        <div className="mb-8 flex items-center gap-2">
+    <main className="grid min-h-dvh lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+      {/* Brand side: always dark, whatever the theme. Hidden on phones. */}
+      <aside className="relative hidden flex-col justify-between overflow-hidden bg-[#0e0e12] p-10 text-[#f5f6f8] lg:flex xl:p-14">
+        <div className="flex items-center gap-2.5">
           <img src="/favicon.svg" alt="" className="size-8" />
-          <span className="font-display text-xl font-semibold">Klyro Admin</span>
+          <span className="font-display text-lg font-semibold">Klyro Admin</span>
         </div>
-        <form
-          className="card space-y-4 p-6"
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (sent) void verify()
-            else void send()
-          }}
-        >
-          {!sent ? (
-            <>
-              <div>
-                <h1 className="font-display text-2xl font-semibold">Sign in</h1>
-                <p className="mt-1 text-sm text-dim">We'll email you a code. Only Klyro staff emails get one.</p>
-              </div>
-              <Input label="Work email" type="email" autoComplete="email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@klyro.app" />
-              <Button variant="primary" type="submit" className="w-full" busy={busy}>
-                <Mail className="size-4" /> Email me a code
-              </Button>
-            </>
-          ) : (
-            <>
-              <div>
-                <h1 className="font-display text-2xl font-semibold">Check your email</h1>
-                <p className="mt-1 text-sm text-dim">
-                  If <span className="font-medium text-fg">{email.trim()}</span> is a staff email, a 6-digit code is on its way. It works for 10 minutes.
+
+        <div className="max-w-md">
+          <p className="micro !text-[#ffd23f]">Staff only</p>
+          <h2 className="mt-4 font-display text-4xl leading-[1.1] font-semibold tracking-tight xl:text-5xl">
+            The console behind every Klyro wallet.
+          </h2>
+          <p className="mt-4 text-[15px] leading-relaxed text-[#a0a3b1]">Users, orders, payouts and system health in one place.</p>
+        </div>
+
+        <ul className="grid gap-4 border-t border-white/10 pt-6 text-sm text-[#a0a3b1] xl:grid-cols-3">
+          <Fact icon={<Mail className="size-4" />} title="No passwords">A one-time code goes to your staff email.</Fact>
+          <Fact icon={<Clock className="size-4" />} title="12-hour sessions">You sign in again after that.</Fact>
+          <Fact icon={<ScrollText className="size-4" />} title="Audited">Every sign-in and change is logged.</Fact>
+        </ul>
+
+        {/* Quiet grid texture, top right. */}
+        <div
+          aria-hidden
+          className="pointer-events-none absolute -top-10 -right-10 size-80 opacity-[0.07] [mask-image:radial-gradient(circle_at_top_right,black,transparent_70%)]"
+          style={{ backgroundImage: 'linear-gradient(#fff 1px,transparent 1px),linear-gradient(90deg,#fff 1px,transparent 1px)', backgroundSize: '32px 32px' }}
+        />
+      </aside>
+
+      {/* Form side. */}
+      <section className="flex flex-col px-5 py-8 sm:px-10">
+        <div className="flex items-center gap-2.5 lg:hidden">
+          <img src="/favicon.svg" alt="" className="size-8" />
+          <span className="font-display text-lg font-semibold">Klyro Admin</span>
+        </div>
+
+        <div className="flex flex-1 items-center justify-center py-12">
+          <form
+            className="w-full max-w-sm"
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (sent) void verify()
+              else void send()
+            }}
+          >
+            <Steps step={sent ? 2 : 1} />
+
+            {!sent ? (
+              <>
+                <h1 className="mt-6 font-display text-3xl font-semibold tracking-tight">Sign in</h1>
+                <p className="mt-2 text-sm leading-relaxed text-dim">Enter your staff email and we'll send you a 6-digit code.</p>
+
+                <label className="mt-8 block">
+                  <span className="mb-2 block text-sm font-medium">Work email</span>
+                  <div className="relative">
+                    <Mail className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-faint" />
+                    <input
+                      type="email"
+                      autoComplete="email"
+                      autoFocus
+                      value={email}
+                      onChange={(e) => (setEmail(e.target.value), setError(null))}
+                      placeholder="you@klyro.app"
+                      aria-invalid={!!error}
+                      className="h-12 w-full rounded-xl border border-line-strong bg-panel pr-3 pl-10 text-[15px] text-fg placeholder:text-faint focus:border-acid-ink focus:ring-4 focus:ring-acid/25 focus:outline-none"
+                    />
+                  </div>
+                </label>
+
+                <Button variant="primary" type="submit" className="mt-4 !h-12 w-full text-[15px]" busy={busy}>
+                  Send code {!busy && <ArrowRight className="size-4" />}
+                </Button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="mt-6 inline-flex items-center gap-1.5 text-sm text-dim hover:text-fg"
+                  onClick={() => (setSent(false), setCode(''), setError(null))}
+                >
+                  <ArrowLeft className="size-4" /> Use another email
+                </button>
+                <h1 className="mt-3 font-display text-3xl font-semibold tracking-tight">Check your email</h1>
+                <p className="mt-2 text-sm leading-relaxed text-dim">
+                  If <span className="font-medium break-all text-fg">{email.trim()}</span> is a staff email, a code is on its way. It works for 10 minutes.
                 </p>
-              </div>
-              <Input label="Code" inputMode="numeric" autoComplete="one-time-code" autoFocus value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="123456" className="[&_input]:text-center [&_input]:font-mono [&_input]:text-lg [&_input]:tracking-[0.4em]" />
-              <Button variant="primary" type="submit" className="w-full" busy={busy}>
-                Sign in
-              </Button>
-              <div className="flex justify-between text-sm">
-                <button type="button" className="text-dim hover:text-fg" onClick={() => (setSent(false), setCode(''), setError(null))}>
-                  Use another email
-                </button>
-                <button type="button" className="text-dim hover:text-fg" onClick={send} disabled={busy}>
-                  Send a new code
-                </button>
-              </div>
-            </>
-          )}
-          {error && <p className="rounded-xl bg-bad/10 px-3 py-2 text-sm text-bad">{error}</p>}
-        </form>
-      </div>
+
+                <CodeInput value={code} onChange={(v) => (setCode(v), setError(null))} invalid={!!error} />
+
+                <Button variant="primary" type="submit" className="mt-4 !h-12 w-full text-[15px]" busy={busy} disabled={code.length !== 6}>
+                  {!busy && <ShieldCheck className="size-4" />} Sign in
+                </Button>
+                <p className="mt-4 text-center text-sm text-dim">
+                  No email?{' '}
+                  <button type="button" className="font-medium text-fg underline decoration-line-strong underline-offset-4 hover:decoration-fg" onClick={send} disabled={busy}>
+                    Send a new code
+                  </button>
+                </p>
+              </>
+            )}
+
+            {error && (
+              <p role="alert" className="mt-4 rounded-xl border border-bad/20 bg-bad/10 px-3.5 py-2.5 text-sm text-bad">
+                {error}
+              </p>
+            )}
+          </form>
+        </div>
+
+        <p className="text-center text-xs text-faint">Only Klyro staff emails can sign in. Every sign-in is recorded.</p>
+      </section>
     </main>
+  )
+}
+
+function Fact({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
+  return (
+    <li>
+      <div className="flex items-center gap-2 font-medium text-[#f5f6f8]">
+        <span className="text-[#ffd23f]">{icon}</span>
+        {title}
+      </div>
+      <p className="mt-1 leading-snug">{children}</p>
+    </li>
+  )
+}
+
+function Steps({ step }: { step: 1 | 2 }) {
+  return (
+    <div className="flex items-center gap-3 text-xs font-medium text-dim">
+      <span>Step {step} of 2</span>
+      <div className="flex gap-1.5">
+        {[1, 2].map((n) => (
+          <span key={n} className={cx('h-1 w-8 rounded-full transition-colors', n <= step ? 'bg-acid' : 'bg-line-strong')} />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/** Six boxes drawn over one real input, so paste and one-time-code autofill keep working. */
+function CodeInput({ value, onChange, invalid }: { value: string; onChange: (v: string) => void; invalid: boolean }) {
+  const ref = useRef<HTMLInputElement>(null)
+  const [focused, setFocused] = useState(true)
+  return (
+    <label className="mt-8 block">
+      <span className="mb-2 block text-sm font-medium">6-digit code</span>
+      <div className="relative" onClick={() => ref.current?.focus()}>
+        <input
+          ref={ref}
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          autoFocus
+          maxLength={6}
+          value={value}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, 6))}
+          aria-invalid={invalid}
+          className="absolute inset-0 z-10 w-full cursor-text opacity-0"
+        />
+        <div aria-hidden className="grid grid-cols-6 gap-2">
+          {Array.from({ length: 6 }, (_, i) => {
+            const active = focused && (i === value.length || (i === 5 && value.length === 6))
+            return (
+              <div
+                key={i}
+                className={cx(
+                  'grid h-14 place-items-center rounded-xl border bg-panel font-mono text-2xl font-medium transition-[border-color,box-shadow]',
+                  invalid ? 'border-bad/50' : active ? 'border-acid-ink ring-4 ring-acid/25' : value[i] ? 'border-line-strong' : 'border-line',
+                )}
+              >
+                {value[i] ?? (active ? <span className="h-6 w-px animate-pulse bg-fg" /> : '')}
+              </div>
+            )
+          })}
+        </div>
+      </div>
+    </label>
   )
 }

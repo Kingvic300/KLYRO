@@ -5,7 +5,7 @@ import { api } from '../lib/api'
 import { num } from '../lib/format'
 import { useAdmin } from '../lib/context'
 import { Bars } from '../components/Chart'
-import { Button, Card, ErrorBox, Loading, Select, cx, useLoad } from '../components/ui'
+import { Button, Card, ErrorBox, Select, SkCard, SkCharts, SkList, cx, useLoad } from '../components/ui'
 import { Value } from '../components/Value'
 import { PageHead } from './Shell'
 
@@ -37,7 +37,15 @@ export default function Overview() {
       {ov.error ? (
         <ErrorBox error={ov.error} onRetry={ov.reload} />
       ) : !ov.data ? (
-        <Loading />
+        <div className="space-y-6">
+          <SkCard>
+            <SkList rows={3} avatar={false} />
+          </SkCard>
+          <div className="grid gap-6 lg:grid-cols-2">
+            <SkCard />
+            <SkCard />
+          </div>
+        </div>
       ) : (
         <div className="space-y-6">
           <Card title="Needs attention">
@@ -127,7 +135,7 @@ export default function Overview() {
       {st.error ? (
         <ErrorBox error={st.error} onRetry={st.reload} />
       ) : !st.data ? (
-        <Loading />
+        <SkCharts />
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           <Bars title="New wallets" series={st.data.wallets} />
