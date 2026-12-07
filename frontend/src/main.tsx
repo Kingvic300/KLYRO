@@ -10,6 +10,7 @@ import './index.css'
 import Landing from './pages/Landing'
 import Developers from './pages/Developers'
 import Changelog from './pages/Changelog'
+import Move from './pages/Move'
 import Brand from './pages/Brand'
 import AppShell from './pages/app/AppShell'
 import Swap from './pages/app/Swap'
@@ -43,11 +44,13 @@ import DevApply from './pages/dev/Apply'
 import Console from './pages/dev/Console'
 import { Toaster } from './components/Toast'
 import { RouteError } from './components/RouteError'
+import { MovedBanner } from './components/MovedBanner'
 
 const router = createBrowserRouter([
   { path: '/', element: <Landing />, errorElement: <RouteError /> },
   { path: '/developers', element: <Developers />, errorElement: <RouteError /> },
   { path: '/changelog', element: <Changelog />, errorElement: <RouteError /> },
+  { path: '/move', element: <Move />, errorElement: <RouteError /> },
   { path: '/brand', element: <Brand />, errorElement: <RouteError /> },
   { path: '/developers/apply', element: <DevApply />, errorElement: <RouteError /> },
   { path: '/console', element: <Console />, errorElement: <RouteError /> },
@@ -106,6 +109,7 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     {/* Motion's own (JS) animations follow the OS reduced-motion setting too, not just CSS ones. */}
     <MotionConfig reducedMotion="user">
+      <MovedBanner />
       <RouterProvider router={router} />
       <Toaster />
     </MotionConfig>
