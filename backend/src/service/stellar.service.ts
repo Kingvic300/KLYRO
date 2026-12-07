@@ -34,7 +34,7 @@ import { insights, monthSummary, search } from './stellar/insights'
 import { lastUpkeep } from './stellar/upkeep'
 import { verifiedMerchants } from './stellar/merchants'
 import { encryptSecret } from './stellar/secrets'
-import { event } from './stellar/events'
+import { event, seenDevice } from './stellar/events'
 import { safeWebhookUrl } from './stellar/webhooks'
 import { pushEnabled, pushTo, removePushSubscription, savePushSubscription } from './stellar/push'
 import { PREP_TTL, TOKEN_TTL, accountExists, afterSuccess, checkRequest, describeAgent, explainChainError, knownRecipients, markPaid, net, pubKeyField, sponsoredToday, usdcFee, feesOwed, changeFeesOwed } from './stellar/wallet'
@@ -147,7 +147,7 @@ export class StellarService {
     // the current rpId while its passkey belongs to the old one: it could never sign. Refuse it.
     if (isLegacyOrigin(origin, ctx.cfg.rpIds)) throw bad(`Klyro has moved. Create your wallet at https://${ctx.cfg.WEBAUTHN_RP_ID}.`, 'moved')
     const n = net(ctx)
-    const i = body(z.object({ publicKey: pubKeyField, credentialId: z.string().min(1).max(1024), label: z.string().min(1).max(60).default('First device'), ref: z.string().trim().max(60).optional() }))
+    const i = body(z.object({ publicKey: pubKeyField, credentialId: z.string().min(1).max(1024), label: z.string().min(1).max(60).default('First device'), ref: z.string().trim().max(60).optional(), device: z.string().min(8).max(64).optional() }))
     const key = uncompressed(decodeB64(i.publicKey))
     /*
      * Lazy creation: the address is derived from the passkey and can receive money at once, but
@@ -168,6 +168,7 @@ export class StellarService {
       if (i.ref) await this.recordReferral(address, i.ref).catch((e) => ctx.log.warn({ err: (e as Error).message }, 'referral not recorded'))
       await event(ctx, { address, kind: 'account', title: 'Account created', detail: { device: i.label, feeMode: 'creation' }, ipHash: ipHash })
     }
+    await seenDevice(ctx, address, i.device)
     return { address, tx: null, explorer: null, deployed: await accountExists(n, address) }
   }
 
@@ -270,7 +271,7 @@ export class StellarService {
   async postAuthDiscoverVerify(ipHash: string, body: Reader) {
     const ctx = this.ctx
     const n = net(ctx)
-    const i = body(z.object({ id: z.string().max(64), assertion: z.object({ credentialId: z.string().min(1).max(1024), authenticatorData: b64Field, clientDataJSON: b64Field, signature: b64Field }) }))
+    const i = body(z.object({ id: z.string().max(64), assertion: z.object({ credentialId: z.string().min(1).max(1024), authenticatorData: b64Field, clientDataJSON: b64Field, signature: b64Field }), device: z.string().min(8).max(64).optional() }))
     const challenge = await ctx.redis.getdel(`st:dch:${i.id}`)
     if (!challenge) throw unauthorized('That sign-in request expired. Try again.')
     // Credential IDs were stored as the browser sent them: accept base64url or base64, padded or not.
@@ -293,7 +294,10 @@ export class StellarService {
       const token = randomToken(32)
       await ctx.redis.set(`st:tok:${createHash('sha256').update(token).digest('hex')}`, d.address, 'EX', TOKEN_TTL)
       await ctx.db.query('update stellar_devices set last_used_at = now() where address = $1 and public_key = $2', [d.address, Buffer.from(key)])
-      await event(ctx, { address: d.address, kind: 'sign_in', title: 'Signed in on a new device', detail: { device: i.assertion.credentialId.slice(0, 12) }, ipHash: ipHash })
+      // The passkey can be synced to this browser, or this browser can be one that signed out: only a
+      // browser the wallet has never seen counts as a new device (and gets the security email).
+      const known = await seenDevice(ctx, d.address, i.device)
+      await event(ctx, { address: d.address, kind: 'sign_in', title: known ? 'Signed in' : 'Signed in on a new device', detail: { device: i.assertion.credentialId.slice(0, 12) }, ipHash: ipHash })
       // The app keeps passkeys as compressed P-256 points (33 bytes): 02/03 by y's parity, then x.
       const compressed = Buffer.concat([Buffer.from([key[64] & 1 ? 3 : 2]), Buffer.from(key.slice(1, 33))])
       return ({ token, address: d.address, publicKey: compressed.toString('base64'), credentialId: d.credential_id, label: d.label, expiresIn: TOKEN_TTL })
@@ -357,7 +361,7 @@ export class StellarService {
   async postAuthVerify(ipHash: string, body: Reader) {
     const ctx = this.ctx
     const n = net(ctx)
-    const i = body(z.object({ id: z.string().max(64), publicKey: pubKeyField, assertion: z.object({ credentialId: z.string().max(1024), authenticatorData: b64Field, clientDataJSON: b64Field, signature: b64Field }) }))
+    const i = body(z.object({ id: z.string().max(64), publicKey: pubKeyField, assertion: z.object({ credentialId: z.string().max(1024), authenticatorData: b64Field, clientDataJSON: b64Field, signature: b64Field }), device: z.string().min(8).max(64).optional() }))
     const raw = await ctx.redis.getdel(`st:ch:${i.id}`)
     if (!raw) throw unauthorized('That sign-in request expired. Try again.')
     const ch = JSON.parse(raw) as { address: string; challenge: string }
@@ -379,6 +383,7 @@ export class StellarService {
     const token = randomToken(32)
     await ctx.redis.set(`st:tok:${createHash('sha256').update(token).digest('hex')}`, ch.address, 'EX', TOKEN_TTL)
     await ctx.db.query('update stellar_devices set last_used_at = now() where address = $1 and public_key = $2', [ch.address, Buffer.from(key)])
+    await seenDevice(ctx, ch.address, i.device)
     await event(ctx, { address: ch.address, kind: 'sign_in', title: 'Signed in', detail: { device: i.assertion.credentialId.slice(0, 12) }, ipHash: ipHash })
     return { token, address: ch.address, expiresIn: TOKEN_TTL }
   }

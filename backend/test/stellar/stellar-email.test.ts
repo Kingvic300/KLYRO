@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createHash } from 'node:crypto'
 import { createApp } from '../../src/app'
 import { MemoryProvider } from '../../src/gateway/email'
-import { event } from '../../src/service/stellar/events'
+import { event, seenDevice } from '../../src/service/stellar/events'
 import { ORIGIN, closeCtx, testCtx } from '../helpers'
 import type { Ctx } from '../../src/configuration/context'
 
@@ -54,6 +54,16 @@ describe('Stellar wallet email', () => {
     await new Promise((r) => setTimeout(r, 50))
     expect(mail.sent.length).toBe(before + 1)
     expect(mail.sent.at(-1)!.subject).toBe('Klyro security alert: Signed in on a new device')
+  })
+
+  it('knows a browser that used the wallet before, so its sign-in is not a new device', async () => {
+    await ctx.redis.del(`st:devices:${A}`, `st:devices:G${'F'.repeat(55)}`)
+    expect(await seenDevice(ctx, A, 'browser-one-0001')).toBe(false)
+    expect(await seenDevice(ctx, A, 'browser-one-0001')).toBe(true)
+    expect(await seenDevice(ctx, A, 'browser-two-0002')).toBe(false)
+    // An app too old to send an id: treated as unseen, as before.
+    expect(await seenDevice(ctx, A, undefined)).toBe(false)
+    expect(await seenDevice(ctx, 'G' + 'F'.repeat(55), 'browser-one-0001')).toBe(false)
   })
 
   it('removes the email', async () => {

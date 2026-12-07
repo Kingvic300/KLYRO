@@ -85,6 +85,23 @@ export class StellarError extends Error {
   }
 }
 
+/**
+ * A random id for this browser, kept across sign-ins. The server remembers which ids signed in to a
+ * wallet, so it flags (and emails about) a sign-in only from a browser it has not seen before.
+ */
+function deviceId(): string | undefined {
+  try {
+    let id = localStorage.getItem('klyro.device')
+    if (!id) {
+      id = crypto.randomUUID()
+      localStorage.setItem('klyro.device', id)
+    }
+    return id
+  } catch {
+    return undefined
+  }
+}
+
 async function call<T>(method: string, path: string, body?: unknown, auth = false): Promise<T> {
   if (!API_URL) throw new StellarError('This deployment has no Klyro server configured.', 'not_configured', 503)
   const headers: Record<string, string> = {}
@@ -287,7 +304,7 @@ export const stellar = {
   health: () => call<{ ok: boolean; latencyMs: number; ledger: number | null; status: string; network: string }>('GET', '/v1/stellar/health'),
   state: (address: string) => call<AccountState>('GET', `/v1/stellar/accounts/${address}/state`),
   lookup: (publicKey: string) => call<{ address: string; exists: boolean; deployed: boolean }>('GET', `/v1/stellar/accounts/lookup?publicKey=${encodeURIComponent(publicKey)}`),
-  create: (publicKey: string, credentialId: string, label: string, ref?: string) => call<{ address: string; tx: string | null; explorer: string | null; deployed: boolean }>('POST', '/v1/stellar/accounts', { publicKey, credentialId, label, ...(ref ? { ref } : {}) }),
+  create: (publicKey: string, credentialId: string, label: string, ref?: string) => call<{ address: string; tx: string | null; explorer: string | null; deployed: boolean }>('POST', '/v1/stellar/accounts', { publicKey, credentialId, label, device: deviceId(), ...(ref ? { ref } : {}) }),
   /** People who created a wallet from this wallet's invite link. */
   referrals: (address: string) => call<{ count: number; items: { name: string | null; joinedAt: string }[] }>('GET', `/v1/stellar/accounts/${address}/referrals`, undefined, true),
   /** `appFeeFrom: 'balance'`: an app's payment fee is charged to its developer instead of split off the payment (keeps it one transfer, for a wallet PIN). */
@@ -673,7 +690,7 @@ export const handoff = {
 export async function signInWithAnyPasskey() {
   const ch = await call<{ id: string; challenge: string }>('POST', '/v1/stellar/auth/discover', {})
   const assertion = await discoverAssertion(fromB64url(ch.challenge))
-  const v = await call<{ token: string; address: string; publicKey: string; credentialId: string; label: string }>('POST', '/v1/stellar/auth/discover/verify', { id: ch.id, assertion })
+  const v = await call<{ token: string; address: string; publicKey: string; credentialId: string; label: string }>('POST', '/v1/stellar/auth/discover/verify', { id: ch.id, assertion, device: deviceId() })
   setState((s) => ({ ...s, stellar: { address: v.address, createdAt: Date.now() } }))
   writeToken(v.token, v.address)
   return v
@@ -706,7 +723,7 @@ export async function ensureSignedIn() {
   }
   const ch = await call<{ id: string; challenge: string }>('POST', '/v1/stellar/auth/challenge', { address })
   const a = await signChallenge(rec, fromB64url(ch.challenge))
-  const v = await call<{ token: string }>('POST', '/v1/stellar/auth/verify', { id: ch.id, publicKey: rec.publicKey, assertion: assertionWire(a) })
+  const v = await call<{ token: string }>('POST', '/v1/stellar/auth/verify', { id: ch.id, publicKey: rec.publicKey, assertion: assertionWire(a), device: deviceId() })
   writeToken(v.token, address)
 }
 

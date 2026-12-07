@@ -117,6 +117,13 @@ async function gather(address: string) {
   for (const e of timeline?.items ?? []) {
     const label = SECURITY[e.kind]
     if (!label) continue
+    // An ordinary unlock is on the timeline but is no news: only a new device or a refused sign-in is,
+    // and the server's title says which.
+    if (e.kind === 'sign_in') {
+      if (e.title === 'Signed in') continue
+      out.push({ id: `sec:${e.id}`, kind: 'security', title: e.title, at: Date.parse(e.at), to: '/app/security' })
+      continue
+    }
     out.push({ id: `sec:${e.id}`, kind: 'security', title: label, body: e.title === label ? undefined : e.title, at: Date.parse(e.at), to: '/app/security' })
   }
   if (name?.name && name.expiresAt) {

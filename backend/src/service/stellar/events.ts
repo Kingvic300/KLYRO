@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import type { Ctx } from '../../configuration/context'
 
 /** Events worth an email to the wallet's verified address: someone may be in the account. */
@@ -25,4 +26,14 @@ export async function event(ctx: Ctx, e: { address: string; kind: string; title:
   ])
   // Best effort: a mail outage never blocks the action itself.
   if (ALERT(e)) alert(ctx, e).catch((err) => ctx.log.warn({ err: (err as Error).message }, 'security alert email failed'))
+}
+
+/**
+ * Records that a browser (the random id it keeps, see the app's deviceId) has used this wallet, and
+ * says whether it had before. No id (an older app) counts as not seen.
+ */
+export async function seenDevice(ctx: Ctx, address: string, device: string | undefined): Promise<boolean> {
+  if (!device) return false
+  const id = createHash('sha256').update(device).digest('hex').slice(0, 32)
+  return (await ctx.redis.sadd(`st:devices:${address}`, id)) === 0
 }
