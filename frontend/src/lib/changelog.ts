@@ -16,6 +16,16 @@ export const POLICY = [
 
 export const CHANGELOG: Entry[] = [
   {
+    date: '2026-12-07',
+    items: [
+      {
+        kind: 'breaking',
+        title: 'Klyro moved to klyro.usestakesync.xyz',
+        body: 'The app and popup moved from klyro-w48l.vercel.app to https://klyro.usestakesync.xyz, and the API from klyro-21k9.onrender.com to https://api.klyro.usestakesync.xyz. The old hosts are being retired. Update the popup URL, your event.origin check (or popup results are ignored) and your API base URL. API keys, webhook secrets, app ids, registered origins and webhook signatures did not change.',
+      },
+    ],
+  },
+  {
     date: '2026-12-05',
     items: [
       {
