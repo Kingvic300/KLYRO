@@ -38,9 +38,12 @@ export const RESOURCES = {
       left join stellar_emails e on e.address = a.address
       left join lateral (select phone from stellar_phones p where p.address = a.address and p.verified_at is not null limit 1) p on true
       left join kyc k on k.address = a.address
-      left join stellar_fees_owed f on f.address = a.address`,
+      left join stellar_fees_owed f on f.address = a.address
+      left join lateral (select concat_ws(' ', first_name, last_name) as name from onramp_orders o where o.address = a.address order by o.created_at desc limit 1) o on true`,
     cols: {
       address: 'a.address',
+      // The owner's name: from their NIN check, else from their latest naira purchase.
+      name: "coalesce(nullif(trim(concat_ws(' ', k.first_name, k.last_name)), ''), o.name)",
       username: 'u.name',
       email: 'e.email',
       phone: 'p.phone',
@@ -52,7 +55,7 @@ export const RESOURCES = {
       nin_verified_at: 'k.nin_at',
       created_at: 'a.created_at',
     },
-    search: ['a.address', 'u.name', 'e.email', 'p.phone'],
+    search: ['a.address', "coalesce(nullif(trim(concat_ws(' ', k.first_name, k.last_name)), ''), o.name)", 'u.name', 'e.email', 'p.phone'],
     filters: { network: 'a.network' },
     address: 'a.address',
     time: 'a.created_at',
@@ -519,7 +522,7 @@ export const RESOURCES = {
   /* ------------------------------------------------------------ solana (earlier version) */
   sol_accounts: r({
     label: 'Solana accounts',
-    group: 'Solana (earlier)',
+    group: 'Solana',
     from: 'accounts',
     cols: { id: 'id', address: 'address', vault: 'vault', network: 'network', program_id: 'program_id', verified_at: 'verified_at', created_at: 'created_at' },
     search: ['address', 'vault'],
@@ -529,7 +532,7 @@ export const RESOURCES = {
   }),
   relay_jobs: r({
     label: 'Relay jobs',
-    group: 'Solana (earlier)',
+    group: 'Solana',
     from: 'relay_jobs',
     cols: { id: 'id', created_at: 'created_at', account_id: 'account_id', kind: 'kind', action_type: 'action_type', status: 'status', signature: 'signature', fee_lamports: 'fee_lamports', error: 'error', error_code: 'error_code', attempts: 'attempts', network: 'network', confirmed_at: 'confirmed_at' },
     search: ['id::text', 'signature', 'error'],
@@ -539,7 +542,7 @@ export const RESOURCES = {
   }),
   recoveries: r({
     label: 'Recoveries',
-    group: 'Solana (earlier)',
+    group: 'Solana',
     from: 'recovery_requests',
     cols: { id: 'id', created_at: 'created_at', account_id: 'account_id', kind: 'kind', status: 'status', approvals: 'approvals', threshold: 'threshold', executable_at: 'executable_at', error: 'error', network: 'network' },
     search: ['id::text'],
@@ -549,7 +552,7 @@ export const RESOURCES = {
   }),
   sponsors: r({
     label: 'Sponsors',
-    group: 'Solana (earlier)',
+    group: 'Solana',
     from: 'sponsors',
     cols: { id: 'id', name: 'name', enabled: 'enabled', is_default: 'is_default', max_fee_lamports: 'max_fee_lamports', daily_tx_per_user: 'daily_tx_per_user', daily_tx_per_app: 'daily_tx_per_app', daily_lamports_per_app: 'daily_lamports_per_app', created_at: 'created_at' },
     search: ['name'],
