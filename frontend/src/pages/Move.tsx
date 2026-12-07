@@ -16,7 +16,7 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
 }
 
 const A = ({ href, children }: { href: string; children: React.ReactNode }) => (
-  <a href={href} className="font-medium text-fg underline underline-offset-4">
+  <a href={href} {...(href.startsWith('https://wa.me') ? { target: '_blank', rel: 'noreferrer' } : {})} className="font-medium text-fg underline underline-offset-4">
     {children}
   </a>
 )
@@ -106,7 +106,8 @@ export default function Move() {
             </Step>
             <Step n={5} title="Ask us to carry over your details">
               <p>
-                Send the Klyro team your old and new wallet addresses. We move your username, verified NIN, email, photo, history and developer apps to the new wallet. Your NIN can't be verified
+                Send your old and new wallet addresses to the Klyro team on WhatsApp at{' '}
+                <A href={`https://wa.me/2348144782521?text=${encodeURIComponent('Hi Klyro, please move my wallet details.\nOld wallet: \nNew wallet: ')}`}>0814 478 2521</A>. We move your username, verified NIN, email, photo, history and developer apps to the new wallet. Your NIN can't be verified
                 twice, so this is how it reaches the new wallet.
               </p>
             </Step>
