@@ -103,3 +103,15 @@ export function verifyAssertion(a: AssertionInput, p: VerifyParams): VerifyResul
   if ((signCount !== 0 || p.storedSignCount !== 0) && signCount <= p.storedSignCount) return fail('counter_regression')
   return { ok: true, signCount, compactSignature: compact, flags }
 }
+
+/** True when the request comes from a page on one of the legacy rpIds (rpIds[0] is the current one). */
+export function isLegacyOrigin(origin: string | undefined, rpIds: string[]): boolean {
+  if (!origin) return false
+  let host: string
+  try {
+    host = new URL(origin).hostname
+  } catch {
+    return false
+  }
+  return rpIds.slice(1).some((r) => host === r || host.endsWith(`.${r}`))
+}

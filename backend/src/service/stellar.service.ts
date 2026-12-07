@@ -21,7 +21,7 @@ import { ApiError, bad, notFound, unauthorized, unavailable } from '../exception
 import { b64Field } from '../dtos/common.dto'
 import { rateLimit } from '../utils/ratelimit'
 import { b64url, decodeB64, randomToken } from '../utils/encoding'
-import { matchRpId, normalizeSignature, verifyAssertion } from './auth/webauthn'
+import { isLegacyOrigin, matchRpId, normalizeSignature, verifyAssertion } from './auth/webauthn'
 import { PRICING } from './connect/connect'
 import { feeOn, hasFee, type FeePaidBy } from './connect/amounts'
 import { accountAddress, createAccount, passkeySignature, prepare, read, server, sessionSignature, submit, uncompressed } from './stellar/core'
@@ -141,8 +141,11 @@ export class StellarService {
     return { network: net(ctx).name, ...(await health(net(ctx))), upkeep: up ? { at: up.at, rent: up.rent, paymaster: up.paymaster } : null }
   }
 
-  async postAccounts(ipHash: string, body: Reader) {
+  async postAccounts(ipHash: string, body: Reader, origin?: string) {
     const ctx = this.ctx
+    // A legacy domain still signs for its existing wallets, but a wallet made there would be bound to
+    // the current rpId while its passkey belongs to the old one: it could never sign. Refuse it.
+    if (isLegacyOrigin(origin, ctx.cfg.rpIds)) throw bad(`Klyro has moved. Create your wallet at https://${ctx.cfg.WEBAUTHN_RP_ID}.`, 'moved')
     const n = net(ctx)
     const i = body(z.object({ publicKey: pubKeyField, credentialId: z.string().min(1).max(1024), label: z.string().min(1).max(60).default('First device'), ref: z.string().trim().max(60).optional() }))
     const key = uncompressed(decodeB64(i.publicKey))

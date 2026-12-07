@@ -26,8 +26,8 @@ export class StellarController {
 
   @Post('accounts')
   @UseGuards(RateLimit('st:create', (ctx) => ctx.cfg.STELLAR_CREATE_PER_IP_PER_DAY, 86_400))
-  postAccounts(@IpHash() ipHash: string, @BodyReader() body: Reader) {
-    return this.svc.postAccounts(ipHash, body)
+  postAccounts(@IpHash() ipHash: string, @BodyReader() body: Reader, @Headers('origin') origin: string | undefined) {
+    return this.svc.postAccounts(ipHash, body, origin)
   }
 
   @Get('accounts/lookup')

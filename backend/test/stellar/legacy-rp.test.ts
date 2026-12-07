@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest'
 import { randomBytes } from 'node:crypto'
 import { loadConfig } from '../../src/configuration/config'
-import { matchRpId, verifyAssertion } from '../../src/service/auth/webauthn'
+import { isLegacyOrigin, matchRpId, verifyAssertion } from '../../src/service/auth/webauthn'
 import { decodeB64 } from '../../src/utils/encoding'
 import { VirtualPasskey } from '../virtual-passkey'
 
@@ -49,5 +49,12 @@ describe('legacy relying parties', () => {
   it('refuses an unknown rpId and a foreign origin', () => {
     expect(check(new VirtualPasskey({ rpId: 'evil.example', origin: ORIGIN })).v).toEqual({ ok: false, reason: 'rp_id_mismatch' })
     expect(check(new VirtualPasskey({ rpId: OLD, origin: 'https://evil.example' })).v.ok).toBe(false)
+  })
+  it('spots pages on a legacy domain, so no new wallet is made there', () => {
+    expect(isLegacyOrigin(`https://${OLD}`, cfg.rpIds)).toBe(true)
+    expect(isLegacyOrigin(ORIGIN, cfg.rpIds)).toBe(false)
+    expect(isLegacyOrigin(undefined, cfg.rpIds)).toBe(false)
+    expect(isLegacyOrigin('not a url', cfg.rpIds)).toBe(false)
+    expect(isLegacyOrigin(`https://${OLD}`, [NEW])).toBe(false)
   })
 })
