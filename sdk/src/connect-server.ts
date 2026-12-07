@@ -126,7 +126,7 @@ export class KlyroServer {
   private readonly api: string
   constructor(o: { apiKey: string; apiUrl?: string }) {
     this.key = o.apiKey
-    this.api = (o.apiUrl ?? 'https://klyro-21k9.onrender.com').replace(/\/$/, '')
+    this.api = (o.apiUrl ?? 'https://api.klyro.usestakesync.xyz').replace(/\/$/, '')
   }
   private async req<T>(method: string, path: string, body?: unknown): Promise<T> {
     const r = await fetch(`${this.api}${path}`, { method, headers: { 'content-type': 'application/json', 'x-klyro-key': this.key }, body: body === undefined ? undefined : JSON.stringify(body) })

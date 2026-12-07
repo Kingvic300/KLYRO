@@ -581,7 +581,7 @@ export default function Landing() {
           <motion.div {...rise}>
             <Snippet
               file='checkout.ts'
-              code={`const r = await fetch('https://klyro-21k9.onrender.com/v1/connect/naira/orders', {
+              code={`const r = await fetch('https://api.klyro.usestakesync.xyz/v1/connect/naira/orders', {
   method: 'POST',
   headers: { 'content-type': 'application/json', 'x-klyro-key': process.env.KLYRO_API_KEY },
   body: JSON.stringify({ customerRef: user.id, amountNgn: 5000, idempotencyKey: \`buy-\${order.id}\` }),

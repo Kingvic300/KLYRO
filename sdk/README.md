@@ -5,7 +5,7 @@ Passkey wallets and naira payments for your app, on Stellar.
 - **Klyro Connect (browser):** let people connect their Klyro wallet, pay, sign messages and approve spending sessions in a Klyro popup. Passkey, no seed phrase, fees covered.
 - **Naira (server):** your users pay in naira by bank transfer and you receive USDC; or pay naira out to any Nigerian bank account. Signed webhooks for every step.
 
-Server features need an API key from the [developer console](https://klyro-w48l.vercel.app/console). Access is by invitation: [request access](https://klyro-w48l.vercel.app/developers/apply).
+Server features need an API key from the [developer console](https://klyro.usestakesync.xyz/console). Access is by invitation: [request access](https://klyro.usestakesync.xyz/developers/apply).
 
 ## Install
 

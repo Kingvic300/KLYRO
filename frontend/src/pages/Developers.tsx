@@ -96,14 +96,14 @@ const sections: Section[] = [
           The <code>@klyro/sdk</code> package is <b>coming soon</b>: it isn’t on npm yet, so <code>npm i @klyro/sdk</code> won’t work today. The examples below show what it will look like.
         </p>
         <p className="mt-3">
-          Use the HTTP API now. Every route is under <code>https://klyro-21k9.onrender.com/v1/connect</code>, with your app’s API key in the <code>x-klyro-key</code> header. Get a key from the developer console once your access is approved. Using an AI assistant? Point it at{' '}
+          Use the HTTP API now. Every route is under <code>https://api.klyro.usestakesync.xyz/v1/connect</code>, with your app’s API key in the <code>x-klyro-key</code> header. Get a key from the developer console once your access is approved. Using an AI assistant? Point it at{' '}
           <a href="/llms.txt" className="underline">/llms.txt</a>.
         </p>
       </>
     ),
     code: {
       file: 'shell',
-      code: `curl https://klyro-21k9.onrender.com/v1/connect/naira/rate \\
+      code: `curl https://api.klyro.usestakesync.xyz/v1/connect/naira/rate \\
   -H "x-klyro-key: $KLYRO_API_KEY"`,
     },
   },
@@ -547,11 +547,11 @@ export default function Developers() {
         </p>
         <div className="mt-8 flex flex-wrap items-center gap-3">
           <button
-            onClick={() => navigator.clipboard.writeText('https://klyro-21k9.onrender.com/v1/connect')}
+            onClick={() => navigator.clipboard.writeText('https://api.klyro.usestakesync.xyz/v1/connect')}
             className="group inline-flex h-12 max-w-full min-w-0 items-center gap-3 rounded-full bg-fg pr-5 pl-5 font-mono text-sm text-ink"
             title="Copy the API address"
           >
-            <span className="truncate">klyro-21k9.onrender.com/v1/connect</span>
+            <span className="truncate">api.klyro.usestakesync.xyz/v1/connect</span>
             <Copy className="size-4 shrink-0 opacity-60 transition-opacity group-hover:opacity-100" />
           </button>
           <Link to="/developers/apply" className="inline-flex h-12 items-center gap-2 rounded-full bg-acid px-5 font-medium text-on-acid">

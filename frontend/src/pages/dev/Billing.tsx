@@ -10,7 +10,7 @@ import { Button, CopyText, Field, Panel, Segmented, cx } from '../../components/
 import { toast } from '../../components/Toast'
 import type { DevBilling } from '../../lib/stellar'
 
-export const API_BASE = 'https://klyro-21k9.onrender.com/v1/connect'
+export const API_BASE = 'https://api.klyro.usestakesync.xyz/v1/connect'
 const usd = (n: number) => `${n < 0 ? '−' : ''}$${Math.abs(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`
 
 /** Balance, calls this month and apps, side by side; the warning when the API is paused. */

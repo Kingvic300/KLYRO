@@ -33,7 +33,7 @@ Keep the API key on your server. It goes in the `x-klyro-key` header.
 ```ts
 import { KlyroServer, verifyWebhook } from '@klyro/sdk/connect/server'
 
-const klyro = new KlyroServer({ apiKey: process.env.KLYRO_API_KEY!, apiUrl: 'https://klyro-21k9.onrender.com' })
+const klyro = new KlyroServer({ apiKey: process.env.KLYRO_API_KEY!, apiUrl: 'https://api.klyro.usestakesync.xyz' })
 
 // Once per user.
 await klyro.verifyNairaCustomer({ customerRef: user.id, firstName, lastName, email, phone, nin })
@@ -62,7 +62,7 @@ app.post('/klyro/webhook', express.raw({ type: 'application/json' }), (req, res)
 
 ## HTTP API
 
-All under `https://klyro-21k9.onrender.com/v1/connect`, with `x-klyro-key: <your key>`.
+All under `https://api.klyro.usestakesync.xyz/v1/connect`, with `x-klyro-key: <your key>`.
 
 | Call | What it does |
 | --- | --- |
@@ -130,7 +130,7 @@ taken from your prepaid USDC balance. Payments Klyro users make to your apps thr
 cost **0.5%**. Each request's `feePaidBy` decides who pays it: `merchant` (taken from the payment: on
 10 USDC you receive 9.95) or `payer` (added on top: the payer pays 10.05 and you receive 10). Your
 balance pays it only when the payer's wallet can't carry it (their allowlist is on, or they pay with a
-wallet PIN). Dated changes: [changelog](https://klyro-w48l.vercel.app/changelog). Top up in the [console](https://klyro-w48l.vercel.app/console): from your Klyro
+wallet PIN). Dated changes: [changelog](https://klyro.usestakesync.xyz/changelog). Top up in the [console](https://klyro.usestakesync.xyz/console): from your Klyro
 wallet, or by sending USDC to the address and memo shown there.
 
 When an app is past its free calls and the balance can't pay the next call, the API answers
