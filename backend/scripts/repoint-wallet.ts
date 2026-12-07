@@ -37,6 +37,13 @@ const ONE_PER_WALLET: [table: string, col: string][] = [
   ['dev_balances', 'owner'],
 ]
 
+/** One-per-wallet rows where the new wallet's row may be replaced when it is unverified and the
+ * old one is verified. The SQL says when a row (`$row`) counts as verified. */
+const UNVERIFIED_REPLACEABLE: [table: string, verified: string][] = [
+  ['linq_customers', '$row.verified_at is not null'],
+  ['kyc', '($row.nin_hash is not null or $row.nin_at is not null)'],
+]
+
 /** Plain references: every row moves. */
 const MANY: [table: string, col: string, where?: string][] = [
   ['username_orders', 'address'],
@@ -79,6 +86,17 @@ try {
 
   await db.query('begin')
   const report: string[] = []
+  // NIN identity: a failed verification attempt on the new wallet leaves an unverified row behind,
+  // and the NIN can never verify the new wallet (Klyro keeps one NIN per wallet; Linq refuses a NIN
+  // already on another customer_ref). The verified row wins: it carries the customer_ref Linq knows.
+  for (const [t, verified] of UNVERIFIED_REPLACEABLE) {
+    const r = await db.query(
+      `delete from ${q(t)} n where n.address = $2 and not (${verified.replaceAll('$row', 'n')})
+         and exists (select 1 from ${q(t)} o where o.address = $1 and ${verified.replaceAll('$row', 'o')})`,
+      [OLD, NEW],
+    )
+    if (r.rowCount) report.push(`replaced the new wallet's unverified ${t} row with the verified one`)
+  }
   for (const [t, c] of ONE_PER_WALLET) {
     const has = await db.query(`select 1 from ${q(t)} where ${q(c)} = $1`, [NEW])
     if (has.rowCount) {
