@@ -102,6 +102,9 @@ function deviceId(): string | undefined {
   }
 }
 
+/** Waits between retries while the server restarts: about 20 seconds in all. */
+const RETRY_MS = [500, 1000, 2000, 3000, 5000, 8000]
+
 async function call<T>(method: string, path: string, body?: unknown, auth = false): Promise<T> {
   if (!API_URL) throw new StellarError('This deployment has no Klyro server configured.', 'not_configured', 503)
   const headers: Record<string, string> = {}
@@ -110,11 +113,21 @@ async function call<T>(method: string, path: string, body?: unknown, auth = fals
     const t = readToken()
     if (t) headers.authorization = `Bearer ${t}`
   }
-  let res: Response
-  try {
-    res = await fetch(API_URL.replace(/\/$/, '') + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(60_000) })
-  } catch {
-    throw new StellarError('Could not reach the Klyro server.', 'unreachable', 502)
+  // A deploy restarts the server for a few seconds. Ride through it instead of telling people the
+  // server is unreachable: GETs retry on any network error or 502/503/504; other methods only on
+  // 502/503 from the proxy, which means the request never reached the server.
+  const safe = method === 'GET'
+  let res: Response | null = null
+  for (let attempt = 0; ; attempt++) {
+    const last = attempt >= RETRY_MS.length
+    try {
+      res = await fetch(API_URL.replace(/\/$/, '') + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(60_000) })
+      const busy = res.status === 502 || res.status === 503 || (safe && res.status === 504)
+      if (!busy || last) break
+    } catch {
+      if (!safe || last) throw new StellarError('Could not reach the Klyro server.', 'unreachable', 502)
+    }
+    await new Promise((r) => setTimeout(r, RETRY_MS[attempt]))
   }
   const data = await res.json().catch(() => ({}))
   if (res.status === 401 && auth) clearToken()
