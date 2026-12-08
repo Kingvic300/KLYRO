@@ -138,10 +138,20 @@ const sections: { label: string; to: string; soon?: boolean }[][] = [
 
 ]
 
-function PageTitle({ item, pathname }: { item?: Item; pathname: string }) {
+function PageTitle({ item, pathname, scrolled }: { item?: Item; pathname: string; scrolled?: boolean }) {
   if (!item) return <span className="hidden lg:block" />
   const sub = sections.find((g) => g.some((t) => t.to === pathname))?.find((t) => t.to === pathname)?.label
   return (
+    <>
+    {/* Phones: one quiet title, like an iOS navigation bar. Home shows the mark instead. */}
+    <span className="lg:hidden">
+      {item.to === '/app' ? (
+        <Mark />
+      ) : (
+        // The page's own large heading names it; this small one fades in once that scrolls away (iOS).
+        <span className={cx('block truncate text-[17px] font-semibold tracking-tight transition-opacity duration-200', scrolled ? 'opacity-100' : 'opacity-0')}>{item.label}</span>
+      )}
+    </span>
     <AnimatePresence mode="wait" initial={false}>
       <motion.div
         key={pathname}
@@ -163,6 +173,7 @@ function PageTitle({ item, pathname }: { item?: Item; pathname: string }) {
         )}
       </motion.div>
     </AnimatePresence>
+    </>
   )
 }
 
@@ -170,7 +181,7 @@ function SectionTabs({ pathname }: { pathname: string }) {
   const set = sections.find((g) => g.some((t) => t.to === pathname))
   if (!set) return null
   return (
-    <div className="mb-6 flex flex-wrap gap-x-1 border-b border-line">
+    <div className="-mx-5 mb-6 flex gap-x-1 overflow-x-auto border-b border-line px-5 [scrollbar-width:none] sm:mx-0 sm:px-0 [&::-webkit-scrollbar]:hidden">
       {set.map((t) => {
         const on = t.to === pathname
         return (
@@ -251,7 +262,7 @@ function AccountMenu() {
         onClick={() => setOpen(!open)}
         aria-expanded={open}
         aria-haspopup="dialog"
-        className={cx('flex h-10 items-center gap-2.5 rounded-full border pr-3.5 pl-1 transition-colors', open ? 'border-fg bg-panel' : 'border-line bg-panel hover:border-line-strong')}
+        className={cx('flex h-10 items-center gap-2.5 rounded-full transition-colors max-sm:size-10 max-sm:justify-center sm:border sm:pr-3.5 sm:pl-1', open ? 'sm:border-fg sm:bg-panel max-sm:ring-2 max-sm:ring-fg/20' : 'sm:border-line sm:bg-panel sm:hover:border-line-strong')}
       >
         <Avatar seed={stellarAddress ?? account.passkey.label} name={account.passkey.label} size={32} />
         <span className="hidden text-left leading-tight sm:block">
@@ -387,6 +398,14 @@ export default function AppShell() {
   const nav = useNavigate()
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('klyro.rail') === 'mini')
   const [more, setMore] = useState(false)
+  // Phones: the top bar turns to glass once content scrolls under it.
+  const [scrolled, setScrolled] = useState(false)
+  useEffect(() => {
+    const on = () => setScrolled(window.scrollY > 6)
+    on()
+    window.addEventListener('scroll', on, { passive: true })
+    return () => window.removeEventListener('scroll', on)
+  }, [])
   const [palette, setPalette] = useState(false)
   const [help, setHelp] = useState(false)
   useEffect(() => {
@@ -442,13 +461,17 @@ export default function AppShell() {
 
       <div className="min-w-0 flex-1 pb-28 lg:pb-0">
         <OfflineBar />
-        <div className="sticky top-0 z-30 px-3 pt-3 sm:px-5 2xl:px-13">
-          <header className="flex h-16 items-center gap-3 rounded-[20px] border border-line bg-panel/80 pr-2 pl-3 shadow-[var(--k-shadow)] backdrop-blur-xl sm:pl-4">
-            <span className="lg:hidden">
-              <Mark />
-            </span>
-            <span className="min-w-0 lg:flex-1">
-              <PageTitle item={all.find(isActive)} pathname={pathname} />
+        <div
+          className={cx(
+            'sticky top-0 z-30 transition-[background-color,border-color,backdrop-filter] duration-300 lg:px-5 lg:pt-3 2xl:px-13',
+            // Phones: a full-width bar that turns to frosted glass once the page scrolls under it.
+            'max-lg:border-b max-lg:pt-[env(safe-area-inset-top)]',
+            scrolled ? 'max-lg:border-line max-lg:bg-panel/72 max-lg:backdrop-blur-2xl max-lg:backdrop-saturate-150' : 'max-lg:border-transparent',
+          )}
+        >
+          <header className="flex h-14 items-center gap-3 px-4 sm:px-5 lg:h-16 lg:rounded-[20px] lg:border lg:border-line lg:bg-panel/80 lg:pr-2 lg:pl-4 lg:shadow-[var(--k-shadow)] lg:backdrop-blur-xl">
+            <span className="min-w-0 flex-1 lg:flex-1">
+              <PageTitle item={all.find(isActive)} pathname={pathname} scrolled={scrolled} />
             </span>
             <button
               onClick={() => setPalette(true)}
@@ -458,13 +481,21 @@ export default function AppShell() {
               <span className="flex-1 text-left">Search pages and actions</span>
               <kbd className="rounded-md border border-line bg-panel px-1.5 py-0.5 font-mono text-[11px]">{isMac ? '⌘' : 'Ctrl'} K</kbd>
             </button>
-            <div className="ml-auto flex items-center gap-1.5 lg:flex-1 lg:justify-end">
-              <button onClick={() => setPalette(true)} className="grid size-10 place-items-center rounded-full text-dim hover:bg-raise md:hidden" aria-label="Search">
-                <Search className="size-[18px]" />
-              </button>
-              <ScanButton className="grid size-10 place-items-center rounded-full text-dim hover:bg-raise hover:text-fg" />
-              <span className="mx-1 hidden h-6 w-px bg-line sm:block" />
-              <NotificationBell />
+            <div className="ml-auto flex shrink-0 items-center gap-1 lg:flex-1 lg:justify-end lg:gap-1.5">
+              {/* Phones: the round buttons sit together in one glass capsule. */}
+              <span className="flex items-center max-lg:rounded-full max-lg:border max-lg:border-line max-lg:bg-panel/70 max-lg:p-0.5 max-lg:backdrop-blur-xl">
+                <button onClick={() => setPalette(true)} className="grid size-9 place-items-center rounded-full text-fg/80 hover:bg-raise md:hidden" aria-label="Search">
+                  <Search className="size-[18px]" />
+                </button>
+                <ScanButton className="grid size-9 place-items-center rounded-full text-fg/80 hover:bg-raise hover:text-fg lg:size-10 lg:text-dim" />
+                <span className="lg:hidden">
+                  <NotificationBell />
+                </span>
+              </span>
+              <span className="mx-1 hidden h-6 w-px bg-line lg:block" />
+              <span className="hidden lg:block">
+                <NotificationBell />
+              </span>
               <AccountMenu />
             </div>
           </header>
@@ -479,32 +510,40 @@ export default function AppShell() {
         </main>
       </div>
 
-      {/* Mobile tab bar: Pay raised in the middle. */}
-      <nav className="fixed inset-x-3 bottom-3 z-30 grid grid-cols-5 items-end rounded-2xl border border-line bg-panel/90 p-1.5 shadow-[var(--k-shadow)] backdrop-blur-xl lg:hidden" style={{ marginBottom: 'env(safe-area-inset-bottom)' }}>
-        {[primary[0], primary[2], primary[1], primary[3]].map((n, i) => {
-          const active = isActive(n)
-          if (i === 2)
+      {/* Mobile tab bar: a floating glass capsule, and Pay as its own round button beside it. */}
+      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex items-end gap-2.5 px-4 pb-[max(env(safe-area-inset-bottom),0.75rem)] lg:hidden">
+        <nav className="pointer-events-auto relative grid h-[62px] flex-1 grid-cols-4 items-center rounded-full border border-white/10 bg-panel/70 p-1 shadow-[0_12px_40px_-12px_rgb(0_0_0/0.35),inset_0_1px_0_rgb(255_255_255/0.08)] backdrop-blur-2xl backdrop-saturate-150">
+          {[primary[0], primary[2], primary[3]].map((n) => {
+            const active = isActive(n)
             return (
-              <NavLink key={n.to} to={n.to} onClick={() => haptic()} className="flex flex-col items-center gap-0.5 text-[10px] font-semibold" aria-label="Pay">
-                <span className={cx('-mt-7 grid size-14 place-items-center rounded-full border-4 border-[var(--k-ink)] bg-acid text-on-acid shadow-[0_10px_24px_-8px] shadow-acid/70 transition-transform active:scale-95', active && 'ring-2 ring-fg')}>
-                  <n.icon className="size-6" strokeWidth={2.1} />
-                </span>
-                <span className={active ? 'text-fg' : 'text-dim'}>Pay</span>
+              <NavLink key={n.to} to={n.to} end={n.end} onClick={() => haptic()} className={cx('relative flex h-full flex-col items-center justify-center gap-0.5 rounded-full text-[10px] font-medium transition-colors', active ? 'text-fg' : 'text-dim')}>
+                {active && <motion.span layoutId="tab-active" className="absolute inset-0 rounded-full bg-fg/[0.07]" transition={{ type: 'spring', stiffness: 520, damping: 38 }} />}
+                <n.icon className={cx('relative size-[22px]', active && 'text-acid-ink')} strokeWidth={active ? 2.2 : 1.7} />
+                <span className="relative">{n.label}</span>
               </NavLink>
             )
-          return (
-            <NavLink key={n.to} to={n.to} end={n.end} className={cx('relative flex h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-medium', active ? 'text-fg' : 'text-dim')}>
-              {active && <motion.span layoutId="tab-active" className="absolute inset-0 rounded-xl bg-raise" transition={{ type: 'spring', stiffness: 460, damping: 36 }} />}
-              <n.icon className={cx('relative size-5', active && 'text-acid-ink')} strokeWidth={active ? 2.1 : 1.7} />
-              <span className="relative">{n.label}</span>
-            </NavLink>
-          )
-        })}
-        <button onClick={() => setMore(true)} className={cx('relative flex h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-medium', secondary.some(isActive) ? 'bg-raise text-fg' : 'text-dim')}>
-          <MoreHorizontal className="size-5" strokeWidth={1.7} />
-          More
-        </button>
-      </nav>
+          })}
+          <button onClick={() => (haptic(), setMore(true))} className={cx('relative flex h-full flex-col items-center justify-center gap-0.5 rounded-full text-[10px] font-medium', secondary.some(isActive) ? 'text-fg' : 'text-dim')}>
+            {secondary.some(isActive) && <span className="absolute inset-0 rounded-full bg-fg/[0.07]" />}
+            <MoreHorizontal className="relative size-[22px]" strokeWidth={1.7} />
+            <span className="relative">More</span>
+          </button>
+        </nav>
+        <NavLink
+          to={primary[1].to}
+          onClick={() => haptic()}
+          aria-label="Pay"
+          className={cx(
+            'pointer-events-auto grid size-[62px] shrink-0 place-items-center rounded-full bg-acid text-on-acid shadow-[0_12px_30px_-10px] shadow-acid/70 transition-transform active:scale-95',
+            isActive(primary[1]) && 'ring-2 ring-fg/80 ring-offset-2 ring-offset-[var(--k-ink)]',
+          )}
+        >
+          <span className="flex flex-col items-center gap-0.5">
+            <SendIcon className="size-[22px]" strokeWidth={2.2} />
+            <span className="text-[10px] font-semibold">Pay</span>
+          </span>
+        </NavLink>
+      </div>
 
       <AnimatePresence>
         {more && (
