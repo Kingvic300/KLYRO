@@ -7,6 +7,7 @@ import { API_URL } from '../../lib/api'
 import { useStore } from '../../lib/store'
 import { merchants, stellar, type Asset } from '../../lib/stellar'
 import { AssetPicker } from '../../components/AssetPicker'
+import { Select } from '../../components/Select'
 
 const api = (API_URL ?? 'https://api.klyro.app').replace(/\/$/, '')
 
@@ -75,14 +76,7 @@ function MerchantSignup() {
         ) : (
           <>
             <Field label="Business name" value={name} onChange={(e) => setName(e.target.value)} />
-            <label className="block">
-              <span className="micro mb-1.5 block">Category</span>
-              <select value={category} onChange={(e) => setCategory(e.target.value)} className="h-11 w-full rounded-xl border border-line-strong bg-ink px-3 text-sm capitalize">
-                {CATS.map((c) => (
-                  <option key={c}>{c}</option>
-                ))}
-              </select>
-            </label>
+            <Select label="Category" value={category} onChange={setCategory} options={CATS.map((c) => ({ value: c, label: c.charAt(0).toUpperCase() + c.slice(1) }))} />
             <Field label="Website (optional)" placeholder="https://" value={website} onChange={(e) => setWebsite(e.target.value)} />
             <Button
               variant="primary"

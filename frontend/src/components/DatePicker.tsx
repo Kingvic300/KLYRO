@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react'
 import { cx, ease } from './ui'
+import { usePopover } from './popover'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const DAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su']
@@ -101,11 +103,14 @@ export function DatePicker({
   const [open, setOpen] = useState(false)
   const [view, setView] = useState(() => (picked ? { y: picked.y, m: picked.m } : { y: hi.y, m: hi.m }))
   const box = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const pop = useRef<HTMLDivElement>(null)
+  const place = usePopover(trigger, open, 340, 300)
 
   useEffect(() => {
     if (!open) return
     if (picked) setView({ y: picked.y, m: picked.m })
-    const out = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false)
+    const out = (e: PointerEvent) => !box.current?.contains(e.target as Node) && !pop.current?.contains(e.target as Node) && setOpen(false)
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
     document.addEventListener('pointerdown', out)
     document.addEventListener('keydown', esc)
@@ -136,6 +141,7 @@ export function DatePicker({
     <div ref={box} className={cx('relative block', className)}>
       <span className="micro mb-1.5 block">{label}</span>
       <button
+        ref={trigger}
         type="button"
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -149,16 +155,19 @@ export function DatePicker({
         <CalendarDays className="size-4 text-dim" />
       </button>
       {hint && <span className="mt-1.5 block text-xs text-dim">{hint}</span>}
+      {createPortal(
       <AnimatePresence>
         {open && (
           <motion.div
+            ref={pop}
+            style={{ ...place, width: 300, maxWidth: 'calc(100vw - 1rem)', maxHeight: undefined }}
             role="dialog"
             aria-label={label}
             initial={{ opacity: 0, y: -6, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -6, scale: 0.98 }}
             transition={{ duration: 0.16, ease }}
-            className="absolute top-[calc(100%+6px)] left-0 z-30 w-[300px] max-w-[calc(100vw-2rem)] rounded-2xl border border-line bg-panel p-3 shadow-xl"
+            className="rounded-2xl border border-line bg-panel p-3 shadow-xl"
           >
             <div className="mb-2 flex items-center justify-between">
               <div className="flex items-center">
@@ -203,7 +212,9 @@ export function DatePicker({
             </div>
           </motion.div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>,
+      document.body,
+      )}
     </div>
   )
 }

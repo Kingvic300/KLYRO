@@ -6,6 +6,7 @@ import { Button, CopyText, Field, PageHead, Panel, SkeletonPanel } from '../../c
 import { toast } from '../../components/Toast'
 import { useStore } from '../../lib/store'
 import { devApps, type DevApp } from '../../lib/stellar'
+import { Select } from '../../components/Select'
 
 export default function DevDashboard() {
   return (
@@ -204,22 +205,20 @@ function AppCard({ app, address, onChange, onKey }: { app: DevApp; address: stri
             </div>
             <p className="text-xs text-faint">GET calls only: lookups and status reads. Safe for a service that should never create requests or payouts.</p>
           </div>
-          <label className="block">
-            <span className="micro mb-1.5 block">Klyro's 0.5% on payments</span>
-            <select
-              value={app.feePaidBy}
-              onChange={(e) =>
-                devApps.update(address, app.id, { feePaidBy: e.target.value as 'merchant' | 'payer' }).then(
-                  () => (toast.success('Saved', 'New payment requests use this. A request can still set feePaidBy.'), onChange()),
-                  (err: Error) => toast.error('Not saved', err.message),
-                )
-              }
-              className="h-11 w-full rounded-xl border border-line-strong bg-ink px-3 text-sm"
-            >
-              <option value="merchant">You pay it: taken from each payment (you receive 99.5%)</option>
-              <option value="payer">The payer pays it: added on top (you receive 100%)</option>
-            </select>
-          </label>
+          <Select
+            label="Klyro's 0.5% on payments"
+            value={app.feePaidBy}
+            onChange={(feePaidBy) =>
+              devApps.update(address, app.id, { feePaidBy }).then(
+                () => (toast.success('Saved', 'New payment requests use this. A request can still set feePaidBy.'), onChange()),
+                (err: Error) => toast.error('Not saved', err.message),
+              )
+            }
+            options={[
+              { value: 'merchant' as const, label: 'You pay it: taken from each payment (you receive 99.5%)' },
+              { value: 'payer' as const, label: 'The payer pays it: added on top (you receive 100%)' },
+            ]}
+          />
           <Field label="Naira payouts go to (USDC)" placeholder="Your Klyro wallet (default), or a G… address with a USDC trustline" value={settle} onChange={(e) => setSettle(e.target.value.trim())} />
           <div className="flex flex-wrap gap-2">
             <Button

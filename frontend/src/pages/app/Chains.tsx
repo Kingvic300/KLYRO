@@ -8,6 +8,7 @@ import { setState, uid, useStore } from '../../lib/store'
 import { CHAINS, bridge, cachedDeposit, detectChains, market, myAddress, short, evm, signSuiChallenge, stellar, sui, type BridgeDestination, type BridgeOrder, type ChainId } from '../../lib/stellar'
 import { Link, useSearchParams } from 'react-router-dom'
 import { toast, ErrorToast } from '../../components/Toast'
+import { Select } from '../../components/Select'
 
 export default function Chains() {
   return (
@@ -412,16 +413,7 @@ function Bridge() {
         <div className="space-y-3">
           <Segmented value={asset} options={[{ value: 'USDC', label: 'USDC' }, { value: 'XLM', label: 'XLM' }]} onChange={setAsset} />
           <Field label="Amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} suffix={asset} />
-          <label className="block">
-            <span className="micro mb-1.5 block">Receive</span>
-            <select value={dest} onChange={(e) => setDest(e.target.value)} className="h-11 w-full rounded-xl border border-line-strong bg-ink px-3 text-sm">
-              {opts.destinations.map((x) => (
-                <option key={x.assetId} value={x.assetId}>
-                  {x.symbol} on {x.chainName}
-                </option>
-              ))}
-            </select>
-          </label>
+          <Select label="Receive" value={dest} onChange={setDest} options={opts.destinations.map((x) => ({ value: x.assetId, label: `${x.symbol} on ${x.chainName}` }))} />
           <Field label={`${d?.chainName ?? ''} address`} placeholder={d?.chain === 'sol' ? 'Solana address' : '0x…'} value={recipient} onChange={(e) => setRecipient(e.target.value)} />
           <Button variant="primary" className="w-full" disabled={busy || !d || !(Number(amount) > 0) || recipient.trim().length < 20} onClick={go}>
             {busy ? 'Working…' : 'Get quote and review'}

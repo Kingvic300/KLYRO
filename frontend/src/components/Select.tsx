@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { Check, ChevronDown, Search } from 'lucide-react'
 import { cx, ease } from './ui'
+import { usePopover } from './popover'
 
 export interface SelectOption<T extends string> {
   value: T
@@ -38,6 +40,8 @@ export function Select<T extends string>({
   const list = useRef<HTMLUListElement>(null)
   const search = useRef<HTMLInputElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
+  const pop = useRef<HTMLDivElement>(null)
+  const place = usePopover(trigger, open, withSearchHeight(options.length), 200)
   const withSearch = searchable ?? options.length > 10
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase()
@@ -53,7 +57,7 @@ export function Select<T extends string>({
       if (withSearch) search.current?.focus()
       list.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: 'center' })
     })
-    const out = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false)
+    const out = (e: PointerEvent) => !box.current?.contains(e.target as Node) && !pop.current?.contains(e.target as Node) && setOpen(false)
     document.addEventListener('pointerdown', out)
     return () => document.removeEventListener('pointerdown', out)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -97,14 +101,17 @@ export function Select<T extends string>({
         <ChevronDown className={cx('size-4 shrink-0 text-dim transition-transform', open && 'rotate-180')} />
       </button>
       {hint && <span className="mt-1.5 block text-xs text-dim">{hint}</span>}
+      {createPortal(
       <AnimatePresence>
         {open && (
           <motion.div
+            ref={pop}
+            style={place}
             initial={{ opacity: 0, y: -6, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -6, scale: 0.98 }}
             transition={{ duration: 0.16, ease }}
-            className="absolute top-[calc(100%+6px)] left-0 z-30 w-full min-w-[200px] overflow-hidden rounded-2xl border border-line bg-panel shadow-xl"
+            className="flex flex-col overflow-hidden rounded-2xl border border-line bg-panel shadow-xl"
           >
             {withSearch && (
               <div className="flex items-center gap-2 border-b border-line px-3">
@@ -119,7 +126,7 @@ export function Select<T extends string>({
                 />
               </div>
             )}
-            <ul ref={list} role="listbox" aria-label={label} className="max-h-64 overflow-y-auto p-1">
+            <ul ref={list} role="listbox" aria-label={label} className="max-h-64 min-h-0 flex-1 overflow-y-auto p-1">
               {shown.length === 0 && <li className="px-3 py-2.5 text-sm text-dim">Nothing matches “{q}”.</li>}
               {shown.map((o, i) => (
                 <li key={o.value}>
@@ -143,7 +150,11 @@ export function Select<T extends string>({
             </ul>
           </motion.div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>,
+      document.body,
+      )}
     </div>
   )
 }
+
+const withSearchHeight = (n: number) => Math.min(n, 7) * 36 + (n > 10 ? 52 : 0) + 8

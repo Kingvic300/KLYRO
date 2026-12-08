@@ -8,6 +8,7 @@ import { ApiError, useFeatures, useMock, explainApiError, linq, usdcToBase, base
 import { setState, useStore, type PendingNgnOrder } from '../../lib/store'
 import { usePortfolio } from '../../lib/hooks'
 import { fmtUsd } from '../../lib/solana'
+import { Select } from '../../components/Select'
 
 const ngn = (n: number) => `₦${n.toLocaleString(undefined, { maximumFractionDigits: 2 })}`
 const ngnShort = (n: number) => `₦${n.toLocaleString(undefined, { notation: 'compact', maximumFractionDigits: 1 })}`
@@ -592,21 +593,7 @@ export function CashOut() {
             {!order && (
               <>
                 <div className="mt-6 grid gap-4 sm:grid-cols-2">
-                  <label className="block">
-                    <span className="micro mb-1.5 block">Bank</span>
-                    <select
-                      value={bank}
-                      onChange={(e) => setBank(e.target.value)}
-                      className="h-11 w-full rounded-xl border border-line-strong bg-ink px-3 text-[14px] focus:border-acid-ink focus:outline-none"
-                    >
-                      <option value="">Choose your bank</option>
-                      {BANKS.map((b) => (
-                        <option key={b.code} value={b.code}>
-                          {b.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  <Select label="Bank" placeholder="Choose your bank" value={bank} onChange={setBank} options={BANKS.map((b) => ({ value: b.code, label: b.name }))} />
                   <Field label="Account number" value={acct} maxLength={10} onChange={(e) => setAcct(e.target.value.replace(/\D/g, ''))} placeholder="10 digits" inputMode="numeric" />
                 </div>
                 <AnimatePresence>
