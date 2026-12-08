@@ -108,7 +108,7 @@ const commands: Command[] = [
 ]
 
 /** Pages that share one sidebar item show these tabs at the top. */
-const sections: { label: string; to: string }[][] = [
+const sections: { label: string; to: string; soon?: boolean }[][] = [
   [
     { label: 'Pay', to: '/app/pay' },
     { label: 'Request', to: '/app/requests' },
@@ -129,7 +129,7 @@ const sections: { label: string; to: string }[][] = [
   [
     { label: 'Buy', to: '/app/buy' },
     { label: 'Cash out', to: '/app/cash-out' },
-    { label: 'Bills and airtime', to: '/app/bills' },
+    { label: 'Bills and airtime', to: '/app/bills', soon: true },
   ],
 
 ]
@@ -172,6 +172,7 @@ function SectionTabs({ pathname }: { pathname: string }) {
         return (
           <NavLink key={t.to} to={t.to} end className={cx('relative shrink-0 px-2.5 pb-3 pt-1 text-sm font-medium whitespace-nowrap transition-colors sm:px-4 sm:text-[15px]', on ? 'text-fg' : 'text-dim hover:text-fg')}>
             {t.label}
+            {t.soon && <span className="ml-1.5 rounded-full bg-raise px-1.5 py-px align-middle text-[10px] font-medium text-faint">Soon</span>}
             {on && <motion.span layoutId="section-tab" className="absolute inset-x-2 -bottom-px h-[3px] rounded-full bg-acid" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
           </NavLink>
         )

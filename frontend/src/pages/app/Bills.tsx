@@ -294,7 +294,16 @@ function Inner() {
               <Skeleton className="h-14" />
             </div>
           ) : off ? (
-            <p className="rounded-xl bg-raise px-4 py-3 text-sm text-dim">{off}</p>
+            /not enabled/i.test(off) ? (
+              <div className="flex flex-col items-start gap-2 rounded-xl bg-raise px-4 py-4">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-panel px-2.5 py-0.5 text-xs font-medium text-dim">
+                  <Clock className="size-3.5" /> Coming soon
+                </span>
+                <p className="text-sm text-dim">Airtime, data, electricity and TV, paid straight from your Klyro balance. We're switching this on soon.</p>
+              </div>
+            ) : (
+              <p className="rounded-xl bg-raise px-4 py-3 text-sm text-dim">{off}</p>
+            )
           ) : items.length === 0 ? (
             <div className="space-y-2 rounded-xl bg-raise px-4 py-4">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-panel px-2.5 py-1 text-xs text-dim"><Clock className="size-3.5" /> Coming soon</span>
