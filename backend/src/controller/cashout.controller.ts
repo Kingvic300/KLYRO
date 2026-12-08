@@ -1,5 +1,5 @@
 import { Controller, Get, HttpCode, Inject, Param, Post, UseGuards } from '@nestjs/common'
-import { BodyReader, StellarAddress, type Reader } from '../decorators/params.decorator'
+import { BodyReader, QueryReader, StellarAddress, type Reader } from '../decorators/params.decorator'
 import { StellarAuthGuard } from '../guards/auth.guards'
 import { CashoutService } from '../service/cashout.service'
 
@@ -34,8 +34,8 @@ export class CashoutController {
 
   @Get('accounts/:address/cashout')
   @UseGuards(StellarAuthGuard)
-  getAccountsByAddressCashout(@StellarAddress() wallet: string) {
-    return this.svc.getAccountsByAddressCashout(wallet)
+  getAccountsByAddressCashout(@StellarAddress() wallet: string, @QueryReader() query: Reader) {
+    return this.svc.getAccountsByAddressCashout(wallet, query)
   }
 
   @Get('accounts/:address/cashout/:id')

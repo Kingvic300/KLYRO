@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { ArrowLeftRight, BadgeCheck, Banknote } from 'lucide-react'
+import { ArrowLeftRight, BadgeCheck, Banknote, Check, Clock3, Undo2, X } from 'lucide-react'
 import { reviewStellarLater } from '../../components/StellarReview'
 import { StellarGate, useStellarState } from '../../components/StellarGate'
-import { Button, Dot, Field, PageHead, Panel, Skeleton, SkeletonPanel } from '../../components/ui'
+import { Button, Field, PageHead, Panel, Segmented, Skeleton, SkeletonPanel, cx } from '../../components/ui'
 import { toast, ErrorToast } from '../../components/Toast'
 import { cashout, type CashoutOrder } from '../../lib/stellar'
 import { problemOf, type ConnectProblem } from '../../lib/connectResult'
@@ -20,7 +20,6 @@ const LABEL: Record<CashoutOrder['status'], string> = {
   failed: 'Failed',
   expired: 'Expired',
 }
-const DONE = new Set<CashoutOrder['status']>(['success', 'refunded', 'failed', 'expired'])
 const naira = (n: number | string) => `₦${Number(n).toLocaleString(undefined, { maximumFractionDigits: 2 })}`
 
 export default function CashOut() {
@@ -67,14 +66,10 @@ export function CashOutFlow({
   const [checking, setChecking] = useState(false)
   const [amount, setAmount] = useState(params.get('ngn')?.replace(/[^\d.]/g, '') ?? '')
   const [busy, setBusy] = useState(false)
-  const [orders, setOrders] = useState<CashoutOrder[]>([])
-
-  const refresh = () => {
-    if (address) cashout.list(address).then((r) => setOrders(r.items), () => {})
-  }
+  const [historyKey, setHistoryKey] = useState(0)
+  const refresh = () => setHistoryKey((k) => k + 1)
   useEffect(() => {
     cashout.options().then(setOpts, () => setOpts({ enabled: false, reason: 'The Klyro server is not reachable.', banks: [], rate: null, feeBps: 0 }))
-    refresh()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [address])
   // An app asked to cash out about this much USDC: the naira for it, after Klyro's fee, rounded down.
@@ -87,14 +82,6 @@ export function CashOutFlow({
     if (ngn >= 100) setAmount(String(ngn))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opts, held === null])
-  // Follow orders in flight.
-  const open = orders.filter((o) => !DONE.has(o.status))
-  useEffect(() => {
-    if (!address || !open.length) return
-    const t = setInterval(() => Promise.all(open.map((o) => cashout.get(address, o.id))).then(() => refresh(), () => {}), 10_000)
-    return () => clearInterval(t)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [address, open.map((o) => o.id + o.status).join()])
   // The bank's name for the account, as soon as all 10 digits are in.
   useEffect(() => {
     setName(null)
@@ -235,25 +222,165 @@ export function CashOutFlow({
           <p className="text-xs text-dim">Paid out by Paycrest. Your passkey signs a normal Klyro transfer, so your limits and lock still apply. If the bank payout fails, the USDC comes back to this account.</p>
         </div>
       </Panel>
-      {!embedded && <Panel label="Recent cash-outs">
-        <div className="space-y-2 p-5 text-sm">
-          {orders.length === 0 && <p className="text-dim">No cash-outs yet. Each one shows here until the money reaches the bank.</p>}
-          {orders.slice(0, 8).map((o) => (
-            <div key={o.id} className="rounded-xl border border-line px-4 py-3">
-              <p className="font-medium">
-                {naira(o.amountNgn)} to {o.bank.name} ••{o.bank.accountLast4}
-              </p>
-              <p className="flex items-center gap-2 text-xs text-dim">
-                <Dot tone={o.status === 'success' || o.status === 'refunded' ? 'acid' : o.status === 'failed' ? 'bad' : o.status === 'expired' ? 'dim' : 'warn'} />
-                {LABEL[o.status]}
-                {o.status === 'refunded' && o.refund ? ` · ${o.refund.amount} USDC` : ` · ${o.amountUsdc} USDC`}
-              </p>
-              {o.error && <p className="text-xs text-bad">{o.error}</p>}
-            </div>
-          ))}
-        </div>
-      </Panel>}
+      {!embedded && <CashoutHistory address={address} reloadKey={historyKey} />}
     </div>
   )
 }
 
+
+type Filter = 'all' | 'active' | 'paid' | 'refunded'
+const PAGE = 20
+const TONE: Record<CashoutOrder['status'], 'ok' | 'wait' | 'back' | 'bad'> = {
+  awaiting_deposit: 'wait',
+  deposited: 'wait',
+  processing: 'wait',
+  refund_due: 'wait',
+  refunding: 'wait',
+  success: 'ok',
+  refunded: 'back',
+  failed: 'bad',
+  expired: 'back',
+}
+const CHIP = {
+  ok: { cls: 'bg-mint/12 text-mint', Icon: Check },
+  wait: { cls: 'bg-warn/12 text-warn', Icon: Clock3 },
+  back: { cls: 'bg-raise text-dim', Icon: Undo2 },
+  bad: { cls: 'bg-bad/12 text-bad', Icon: X },
+}
+const monthOf = (d: string) => new Date(d).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
+const when = (d: string) => {
+  const t = new Date(d)
+  const today = new Date()
+  const sameDay = t.toDateString() === today.toDateString()
+  return sameDay ? `Today, ${t.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : t.toLocaleDateString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
+}
+
+/** Every cash-out, newest first, a page at a time, grouped by month. Follows the ones in flight. */
+export function CashoutHistory({ address, reloadKey }: { address: string; reloadKey: number }) {
+  const [filter, setFilter] = useState<Filter>('all')
+  const [items, setItems] = useState<CashoutOrder[] | null>(null)
+  const [cursor, setCursor] = useState<string | null>(null)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [tick, setTick] = useState(0)
+  const query = (before?: string) => `?limit=${PAGE}${filter === 'all' ? '' : `&status=${filter}`}${before ? `&before=${encodeURIComponent(before)}` : ''}`
+
+  // The first page: on open, on a new filter, after a cash-out, and every 10s while one is in flight.
+  useEffect(() => {
+    let live = true
+    cashout.list(address, query()).then(
+      (r) => {
+        if (!live) return
+        // Keep pages already loaded below the first.
+        setItems((old) => {
+          if (!old || tick === 0) return r.items
+          const ids = new Set(r.items.map((o) => o.id))
+          return [...r.items, ...old.filter((o) => !ids.has(o.id) && o.createdAt < r.items[r.items.length - 1]?.createdAt)]
+        })
+        if (tick === 0) setCursor(r.nextCursor)
+      },
+      () => live && setItems((old) => old ?? []),
+    )
+    return () => {
+      live = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [address, filter, reloadKey, tick])
+  useEffect(() => setTick(0), [filter, reloadKey])
+  const inFlight = !!items?.some((o) => TONE[o.status] === 'wait')
+  useEffect(() => {
+    if (!inFlight) return
+    const t = setInterval(() => setTick((n) => n + 1), 10_000)
+    return () => clearInterval(t)
+  }, [inFlight])
+
+  const more = async () => {
+    if (!cursor) return
+    setLoadingMore(true)
+    try {
+      const r = await cashout.list(address, query(cursor))
+      setItems((old) => [...(old ?? []), ...r.items.filter((o) => !old?.some((x) => x.id === o.id))])
+      setCursor(r.nextCursor)
+    } catch (e) {
+      toast.error('Could not load more', (e as Error).message)
+    } finally {
+      setLoadingMore(false)
+    }
+  }
+
+  const groups: { month: string; rows: CashoutOrder[] }[] = []
+  for (const o of items ?? []) {
+    const m = monthOf(o.createdAt)
+    if (groups[groups.length - 1]?.month !== m) groups.push({ month: m, rows: [] })
+    groups[groups.length - 1].rows.push(o)
+  }
+
+  return (
+    <Panel label="Cash-outs" aside={<Banknote className="size-3.5 text-dim" />}>
+      <div className="border-b border-line px-5 py-3">
+        <Segmented<Filter>
+          value={filter}
+          onChange={(f) => (setItems(null), setFilter(f))}
+          options={[
+            { value: 'all', label: 'All' },
+            { value: 'active', label: 'In progress' },
+            { value: 'paid', label: 'Paid' },
+            { value: 'refunded', label: 'Refunded' },
+          ]}
+        />
+      </div>
+      <div className="max-h-[640px] overflow-y-auto">
+        {items === null && (
+          <div className="space-y-3 p-5">
+            {[0, 1, 2].map((i) => (
+              <Skeleton key={i} className="h-12 w-full" />
+            ))}
+          </div>
+        )}
+        {items?.length === 0 && (
+          <p className="p-5 text-sm text-dim">{filter === 'all' ? 'No cash-outs yet. Each one shows here until the money reaches the bank.' : 'Nothing here.'}</p>
+        )}
+        {groups.map((g) => (
+          <section key={g.month}>
+            <p className="sticky top-0 z-[1] bg-panel/95 px-5 pt-4 pb-2 text-xs font-medium text-faint backdrop-blur">{g.month}</p>
+            <ul className="divide-y divide-line">
+              {g.rows.map((o) => {
+                const tone = TONE[o.status]
+                const { cls, Icon } = CHIP[tone]
+                const usdc = o.status === 'refunded' && o.refund ? o.refund.amount : o.amountUsdc
+                return (
+                  <li key={o.id} className="flex items-start gap-3 px-5 py-3">
+                    <span className={cx('mt-0.5 grid size-8 shrink-0 place-items-center rounded-full', cls)}>
+                      <Icon className="size-4" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-baseline justify-between gap-3">
+                        <p className="truncate text-sm font-medium">
+                          {naira(o.amountNgn)} <span className="font-normal text-dim">to {o.bank.name} ••{o.bank.accountLast4}</span>
+                        </p>
+                        <p className={cx('shrink-0 font-mono text-xs', tone === 'back' ? 'text-dim' : tone === 'ok' ? 'text-fg' : 'text-dim')}>
+                          {tone === 'back' ? '+' : '−'}
+                          {Number(usdc).toLocaleString(undefined, { maximumFractionDigits: 4 })} USDC
+                        </p>
+                      </div>
+                      <p className="mt-0.5 text-xs text-dim">
+                        <span className={cx(tone === 'wait' && 'text-warn', tone === 'bad' && 'text-bad', tone === 'ok' && 'text-mint')}>{LABEL[o.status]}</span> · {when(o.createdAt)}
+                      </p>
+                      {o.error && <p className={cx('mt-1 text-xs', tone === 'bad' ? 'text-bad' : 'text-faint')}>{o.error}</p>}
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+          </section>
+        ))}
+        {cursor && (
+          <div className="p-4">
+            <Button className="w-full" disabled={loadingMore} onClick={more}>
+              {loadingMore ? 'Loading…' : 'Load more'}
+            </Button>
+          </div>
+        )}
+      </div>
+    </Panel>
+  )
+}

@@ -90,18 +90,24 @@ export class CashoutService {
     return { order: publicOrder(up.rows[0] ?? o) }
   }
 
-  async getAccountsByAddressCashout(wallet: string) {
+  /** Newest first, a page at a time: `before` is the previous page's nextCursor. */
+  async getAccountsByAddressCashout(wallet: string, query?: Reader) {
     const ctx = this.ctx
+    const q = query ? query(z.object({ limit: z.coerce.number().int().min(1).max(100).default(20), before: z.string().max(40).refine((v) => !Number.isNaN(Date.parse(v.replace(' ', 'T'))), 'Not a cursor.').optional(), status: z.enum(['active', 'paid', 'refunded']).optional() })) : { limit: 50, before: undefined, status: undefined }
+    const statuses = q.status === 'active' ? ['awaiting_deposit', 'deposited', 'processing', 'refund_due', 'refunding'] : q.status === 'paid' ? ['success'] : q.status === 'refunded' ? ['refunded', 'failed', 'expired'] : null
     // Opening the list settles a stranded cash-out at once, even if the worker was asleep.
     if (!cashoutOff(ctx)) await refundStranded(ctx, wallet).catch((e) => ctx.log.warn({ err: (e as Error).message }, 'stranded cash-out check failed'))
     // A cash-out that was never paid (closed at review) is not a cash-out: leave it out.
     const { rows } = await ctx.db.query(
-      `select * from cashout_orders where address = $1 and app_id is null
+      `select *, created_at::text as cursor_at from cashout_orders where address = $1 and app_id is null
          and not (status in ('awaiting_deposit', 'expired') and deposit_tx is null and refund_tx is null)
-       order by created_at desc limit 50`,
-      [wallet],
+         and ($2::timestamptz is null or created_at < $2) and ($3::text[] is null or status = any($3))
+       order by created_at desc limit $4`,
+      [wallet, q.before ?? null, statuses, q.limit + 1],
     )
-    return { items: rows.map(publicOrder) }
+    const more = rows.length > q.limit
+    const page = rows.slice(0, q.limit)
+    return { items: page.map(publicOrder), nextCursor: more ? (page[page.length - 1].cursor_at as string) : null }
   }
 
   async getAccountsByAddressCashoutById(id: string, wallet: string) {

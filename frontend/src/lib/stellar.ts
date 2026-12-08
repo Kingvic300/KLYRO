@@ -526,7 +526,7 @@ export const cashout = {
   create: (address: string, body: { bankCode: string; accountNumber: string; amountNgn: number; viaApp?: string }) =>
     call<{ order: CashoutOrder; klyroFee: { asset: 'USDC'; amount: string; bps: number } | null; requestId: string; action: StellarAction }>('POST', `/v1/stellar/accounts/${address}/cashout`, body, true),
   deposit: (address: string, id: string, txHash: string) => call<{ order: CashoutOrder }>('POST', `/v1/stellar/accounts/${address}/cashout/${id}/deposit`, { txHash }, true),
-  list: (address: string) => call<{ items: CashoutOrder[] }>('GET', `/v1/stellar/accounts/${address}/cashout`, undefined, true),
+  list: (address: string, query = '') => call<{ items: CashoutOrder[]; nextCursor: string | null }>('GET', `/v1/stellar/accounts/${address}/cashout${query}`, undefined, true),
   get: (address: string, id: string) => call<{ order: CashoutOrder }>('GET', `/v1/stellar/accounts/${address}/cashout/${id}`, undefined, true),
 }
 
