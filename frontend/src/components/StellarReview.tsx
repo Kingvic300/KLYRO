@@ -286,7 +286,7 @@ function Sheet({ job: j }: { job: Job }) {
       const r = await send()
       setSent(r)
       setPhase('done')
-      toast.success(`${p.preview.title}: confirmed`, p.preview.fee?.later ? `Fee of ${p.preview.fee.amount} USDC added to your next payment.` : p.preview.fee ? `Fee paid: ${p.preview.fee.amount} USDC.` : 'Network fee paid by Klyro.')
+      toast.success(`${p.preview.title}: confirmed`, p.preview.fee ? `Fee paid: ${p.preview.fee.amount} USDC.` : 'Network fee paid by Klyro.')
     } catch (e) {
       j.onSignError?.(e)
       const msg = e instanceof StellarError ? e.message : explainPasskeyError(e).title
@@ -452,7 +452,6 @@ function Sheet({ job: j }: { job: Job }) {
                       {p.preview.fee ? (
                         <span className="font-mono text-bad">
                           -{p.preview.fee.amount} {p.preview.fee.asset}
-                          {p.preview.fee.later && <span className="ml-1.5 font-sans text-xs text-dim">· with your next payment</span>}
                         </span>
                       ) : (
                         <span className="font-mono text-mint">0 · Klyro covers the network fee</span>
@@ -462,7 +461,7 @@ function Sheet({ job: j }: { job: Job }) {
                 </div>
               )}
 
-              {p.preview.fee && !p.preview.fee.later && (
+              {p.preview.fee && (
                 <p className="text-xs text-dim">
                   {p.preview.feePaidBy === 'Klyro'
                     ? `Klyro pays this network fee. The ${p.preview.fee.owed} USDC settles fees from earlier actions.`

@@ -95,6 +95,28 @@ export interface Built {
   args: xdr.ScVal[]
 }
 
+/** A token transfer the server adds to an action: Klyro's fee or a network fee paid in USDC. */
+export interface FeeTransfer {
+  asset: string
+  to: string
+  amount: string
+}
+
+/**
+ * The action with fee transfers in the same transaction: one `execute` batch runs the fees, then
+ * the action. `swapFee` comes out of a swap's amount (the router gets the rest). Only actions that
+ * call another contract can carry fees: the account refuses batched calls back into itself.
+ */
+export function buildWithFees(n: StellarDeployment, account: string, a: StellarAction, fees: FeeTransfer[], swapFee = 0n): Built {
+  const action: StellarAction = a.type === 'swap' && swapFee > 0n ? { ...a, amount: fromUnits(toUnits(a.amount) - swapFee) } : a
+  if (!fees.length) return build(n, account, action)
+  if (action.type === 'batch') return build(n, account, { type: 'batch', transfers: [...action.transfers, ...fees] })
+  const b = build(n, account, action)
+  if (b.contract === account) throw new Error(`${a.type} cannot carry a fee`)
+  const pay = fees.map((t) => ({ contract: tokenOf(n, t.asset).contract, func: 'transfer', args: [addr(account), addr(t.to), i128(toUnits(t.amount))] }))
+  return { contract: account, fn: 'execute', args: [batchCalls([...pay, { contract: b.contract, func: b.fn, args: b.args }])] }
+}
+
 /** The one invocation an action maps to. */
 export function build(n: StellarDeployment, account: string, a: StellarAction): Built {
   const self = (fn: string, args: xdr.ScVal[] = []) => ({ contract: account, fn, args })

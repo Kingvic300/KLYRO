@@ -87,6 +87,18 @@ export async function sponsoredToday(ctx: Ctx, address: string) {
   return rows[0].n as number
 }
 
+/** Settings changes today whose fee Klyro paid (feeMode 'settings'). */
+export async function settingsToday(ctx: Ctx, address: string) {
+  const { rows } = await ctx.db.query(
+    `select count(*)::int as n from stellar_events where address = $1 and tx_hash is not null and detail->>'feeMode' = 'settings' and at >= date_trunc('day', now() at time zone 'utc') at time zone 'utc'`,
+    [address],
+  )
+  return rows[0].n as number
+}
+
+/** Klyro's swap fee on `amount` units: STELLAR_SWAP_FEE_BPS of it, rounded up, at least one unit. */
+export const swapFeeOn = (ctx: Ctx, amount: bigint) => (ctx.cfg.STELLAR_SWAP_FEE_BPS > 0 ? (amount * BigInt(ctx.cfg.STELLAR_SWAP_FEE_BPS) + 9_999n) / 10_000n : 0n)
+
 /** The fee in USDC for a transaction with this resource fee: XLM cost at the DEX price, plus the inclusion fee, 50% margin, at least 0.001. */
 export async function usdcFee(ctx: Ctx, resourceStroops: bigint) {
   const xlm = (await usdPrice(ctx, 'stellar')) ?? 0.5
@@ -94,7 +106,7 @@ export async function usdcFee(ctx: Ctx, resourceStroops: bigint) {
   return Math.max(0.001, Math.ceil(usd * 1e4) / 1e4).toFixed(4).replace(/0+$/, '').replace(/\.$/, '')
 }
 
-/** USDC fees this wallet owes, in 7-decimal units: added to its next payment. */
+/** USDC fees this wallet owes from before fees were taken on the spot, in 7-decimal units: its next payment settles them. */
 export async function feesOwed(ctx: Ctx, address: string): Promise<bigint> {
   const { rows } = await ctx.db.query<{ u: string }>(`select (usdc * 10000000)::bigint::text as u from stellar_fees_owed where address = $1`, [address])
   return rows[0] ? BigInt(rows[0].u) : 0n

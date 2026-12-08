@@ -169,7 +169,7 @@ export interface AccountState {
   recovery: { newKey: string; approvals: string[]; executableAt: number } | null
   balances: Record<string, string>
   wasmHash: string | null
-  /** USDC in fees that will be added to the next payment (settings changes, swaps and the like past the free ones). */
+  /** USDC in fees owed from before fees were taken on the spot: the next payment settles them. */
   feesOwed?: string
 }
 export type RiskLevel = 'info' | 'warn' | 'block'
@@ -191,8 +191,10 @@ export interface Preview {
   cashout?: { amountNgn: string; bankName: string; accountLast4: string; accountName: string } | null
   risks: Risk[]
   feePaidBy: 'Klyro' | 'you'
-  /** The USDC the user pays. `owed`: the part that settles earlier fees. `later`: added to the next payment, not taken now. */
-  fee: { asset: string; amount: string; owed?: string | null; later?: boolean } | null
+  /** The USDC the user pays in this transaction. `owed`: the part that settles earlier fees. */
+  fee: { asset: string; amount: string; owed?: string | null } | null
+  /** Klyro's swap fee, in the swap's input token, taken in the same transaction. */
+  swapFee?: { asset: string; amount: string; bps: number } | null
   /** Paying an app's request: Klyro's fee, taken from the payment (the app receives the rest). */
   appFee?: { asset: string; amount: string; app: string } | null
   sponsored?: { used: number; perDay: number }
@@ -471,6 +473,9 @@ export interface SwapQuoteStellar {
   from: Asset
   to: Asset
   amount: string
+  /** Klyro's swap fee, in the input token, taken from `amount`. */
+  fee: string
+  feeBps: number
   amountOut: string
   minOut: string
   slippageBps: number
