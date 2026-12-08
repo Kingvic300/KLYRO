@@ -4,7 +4,8 @@ import { motion } from 'motion/react'
 import { AlertTriangle, Check, CheckCircle2, ChevronRight, Copy, Loader2, Share2 } from 'lucide-react'
 import { QrCode } from '../../components/QrCode'
 import { SignInPrompt, StellarGate, usePrivate } from '../../components/StellarGate'
-import { Button, CopyText, PageHead, Panel, Segmented, SkeletonPanel, cx } from '../../components/ui'
+import { Button, CopyText, PageHead, Panel, Segmented, SkeletonLines, SkeletonPanel, cx } from '../../components/ui'
+import { HistoryRows, useHistory } from './StellarActivity'
 import { toast } from '../../components/Toast'
 import { cachedDeposit, depositInfo, depositUri, myAddress, short, stellar, type PayRequest } from '../../lib/stellar'
 import { setState, useStore } from '../../lib/store'
@@ -36,8 +37,9 @@ function ReceiveCard() {
       ? navigator.share({ title: 'My Klyro deposit details', text: both }).catch(() => {})
       : navigator.clipboard.writeText(both).then(() => toast.success('Address and memo copied'), () => toast.error('Could not copy', 'Your browser blocked clipboard access.'))
   return (
-    <div className="mx-auto max-w-4xl space-y-5">
-      <div className="flex justify-center">
+    <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
+    <div className="min-w-0 space-y-4">
+      <div className="flex">
         <Segmented<'any' | 'set'> value={mode} onChange={setMode} options={[{ value: 'any', label: 'Any amount' }, { value: 'set', label: 'Set an amount' }]} />
       </div>
       {mode === 'set' ? (
@@ -51,7 +53,7 @@ function ReceiveCard() {
         <Panel>
           <div className="grid md:grid-cols-[auto_minmax(0,1fr)]">
             {/* The code */}
-            <div className="flex flex-col items-center gap-3 border-b border-line bg-raise/40 p-6 md:border-r md:border-b-0 md:p-8">
+            <div className="flex flex-col items-center justify-center gap-3 border-b border-line bg-raise/40 p-6 md:border-r md:border-b-0 md:p-8">
               <QrCode url={depositUri(info)} className="rounded-3xl ring-1 ring-line [&>div]:size-48 sm:[&>div]:size-52" />
               <p className="max-w-[15rem] text-center text-xs text-dim">Scan with any Stellar wallet. The address and memo fill in for you.</p>
               <div className="flex flex-wrap justify-center gap-1.5">
@@ -98,6 +100,31 @@ function ReceiveCard() {
         </Panel>
       )}
     </div>
+      <MoneyIn />
+    </div>
+  )
+}
+
+/** What arrived lately, so a deposit can be seen landing without leaving the page. */
+function MoneyIn() {
+  const history = useHistory()
+  const rows = history.rows.filter((r) => r.dir === 'in')
+  return (
+    <Panel label="Money in" aside={<Link to="/app/history?filter=in" className="text-xs font-medium text-dim hover:text-fg">See all</Link>}>
+      <div className="px-3 pb-3 sm:px-4">
+        {history.tl.needsSignIn ? (
+          <button onClick={history.tl.signIn} className="w-full py-6 text-sm text-dim underline underline-offset-2">
+            Confirm it's you to see what arrived
+          </button>
+        ) : !history.tl.data ? (
+          <SkeletonLines lines={4} className="py-4" />
+        ) : rows.length === 0 ? (
+          <p className="px-2 py-6 text-sm text-dim">Nothing received yet. Deposits show here about a minute after they're sent.</p>
+        ) : (
+          <HistoryRows rows={rows.slice(0, 6)} actions={false} />
+        )}
+      </div>
+    </Panel>
   )
 }
 
