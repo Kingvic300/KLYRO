@@ -303,6 +303,11 @@ export async function paymasterTransfer(n: StellarNet, sac: string, to: string, 
   return send(n, op)
 }
 
+/** The paymaster calls `fn` on `contract` (it signs as the source; simulation sets the footprint). */
+export function paymasterInvoke(n: StellarNet, contract: string, fn: string, args: xdr.ScVal[]) {
+  return send(n, new Contract(contract).call(fn, ...args))
+}
+
 /**
  * Creates a classic G account funded with `amount` stroops of XLM from the paymaster (create_account).
  * A classic operation: no simulation. Shares the paymaster's queue with every other transaction.

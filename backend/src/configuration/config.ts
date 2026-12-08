@@ -72,6 +72,15 @@ const Env = z.object({
   APP_URL: z.string().url().default('http://localhost:5180'),
   /** Bearer token for GET /v1/metrics. Unset = metrics endpoint off. */
   METRICS_TOKEN: z.string().min(16).optional(),
+  /** Naira rails through Paycrest (mainnet only: every order moves real money), settled in USDC on Base. */
+  PAYCREST_ENABLED: bool.default(false),
+  PAYCREST_API_URL: z.string().url().default('https://api.paycrest.io'),
+  /** Klyro's settlement wallet on Base (0x + 64 hex): receives Paycrest's USDC and pays Paycrest. Holds a little ETH for gas. */
+  PAYCREST_BASE_SETTLEMENT_KEY: z.string().regex(/^0x[0-9a-fA-F]{64}$/).optional(),
+  /** Base JSON-RPC URL. Defaults to the public endpoint of the Base network paired with STELLAR_NETWORK. */
+  BASE_RPC_URL: z.string().url().optional(),
+  /** Warn (health and logs) when the settlement wallet's ETH falls below this, in wei (default 0.0002 ETH). */
+  BASE_MIN_ETH_WEI: big.default(200_000_000_000_000n),
   /** Naira rails. Every live rail stays off unless explicitly enabled AND a verified provider adapter exists. */
   LINQ_ENABLED: bool.default(false),
   LINQ_WEBHOOK_SECRET: z.string().optional(),
@@ -183,6 +192,8 @@ const Env = z.object({
   GROQ_MODEL: z.string().default('llama-3.3-70b-versatile'),
   GROQ_MODELS: z.string().optional(),
   LINQ_API_KEY: z.string().optional(),
+  PAYCREST_API_KEY: z.string().optional(),
+  PAYCREST_API_SECRET: z.string().optional(),
   EMAIL_API_KEY: z.string().optional(),
   MOCK: bool.default(false),
   NAIRA_MOCK: bool.default(false),
