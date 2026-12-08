@@ -29,7 +29,7 @@ const ERC20 = parseAbi(['function balanceOf(address) view returns (uint256)', 'f
 const MESSENGER = parseAbi(['function depositForBurnWithHook(uint256 amount, uint32 destinationDomain, bytes32 mintRecipient, address burnToken, bytes32 destinationCaller, uint256 maxFee, uint32 minFinalityThreshold, bytes hookData)'])
 const TRANSMITTER = parseAbi(['function receiveMessage(bytes message, bytes attestation) returns (bool)', 'function usedNonces(bytes32) view returns (uint256)'])
 
-export type BaseWallet = ReturnType<typeof baseWallet>
+export type BaseWallet = ReturnType<typeof build>
 
 let cached: { key: string; w: ReturnType<typeof build> | null } | null = null
 

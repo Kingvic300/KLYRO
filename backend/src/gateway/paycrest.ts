@@ -111,13 +111,14 @@ export async function paycrestAccountName(ctx: Ctx, institution: string, account
   return typeof name === 'string' && name.trim() && name.trim() !== 'OK' ? name.trim() : null
 }
 
-/** USDC on Base → naira in a bank account. Klyro then sends `providerAccount.amountToTransfer` to `receiveAddress`. */
-export function paycrestOfframp(ctx: Ctx, o: { amountUsdc: string; reference: string; refundAddress: string; bank: { institution: string; accountNumber: string; accountName: string }; memo: string }) {
+/** USDC on Base → naira in a bank account. Klyro then sends `providerAccount.amountToTransfer` USDC to `receiveAddress`. */
+export function paycrestOfframp(ctx: Ctx, o: { amountNgn: string; reference: string; refundAddress: string; bank: { institution: string; accountNumber: string; accountName: string }; memo: string }) {
   return paycrest<PaycrestOrder>(ctx, '/v2/sender/orders', {
     method: 'POST',
     body: {
-      amount: o.amountUsdc,
-      amountIn: 'crypto',
+      // Priced in naira so the bank receives exactly what the user was quoted; Paycrest works out the USDC.
+      amount: o.amountNgn,
+      amountIn: 'fiat',
       reference: o.reference,
       senderFee: '0',
       source: { type: 'crypto', currency: PAYCREST_TOKEN, network: PAYCREST_NETWORK, refundAddress: o.refundAddress },

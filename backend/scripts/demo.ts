@@ -231,7 +231,7 @@ try {
   const acctId = Number((await db.query('select id from accounts where address = $1', [address])).rows[0].id)
   await ensureCustomer(ctx, fx, acctId, { firstName: 'Demo', lastName: 'User', email: 'demo@example.test', phone: '+2340000000000' })
   const fxQuote = await quote(ctx, fx, acctId, 'onramp', 10_000_000n)
-  log('K naira readiness', { liveRoute: [naira.status, naira.body.code], linqEnabled: cfg.LINQ_ENABLED, fixture: fx.name, fixtureQuote: fxQuote, note: 'SYNTHETIC fixture data. No Linq request was made and no money moved. Linq docs and Solana USDC support are unverified.' })
+  log('K naira readiness', { liveRoute: [naira.status, naira.body.code], fixture: fx.name, fixtureQuote: fxQuote, note: 'SYNTHETIC fixture data. No Linq request was made and no money moved. Linq docs and Solana USDC support are unverified.' })
   check(naira.body.code === 'mainnet_only', 'naira refused off mainnet')
 
   /* ---------------- F/G. Guardian recovery and old-signer rejection ---------------- */

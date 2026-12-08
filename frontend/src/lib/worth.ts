@@ -9,7 +9,7 @@ import { API_URL } from './api'
 
 type Prices = Record<string, { usd: number; usd_24h_change?: number }>
 let prices: { at: number; ids: string; p: Promise<Prices> } | null = null
-let ngn: { at: number; p: Promise<{ rate: number; source: 'linq' | 'market' }> } | null = null
+let ngn: { at: number; p: Promise<{ rate: number; source: 'paycrest' | 'market' }> } | null = null
 const FRESH = 60_000
 
 /** The latest known values, merged across requests; every hook reads these. */

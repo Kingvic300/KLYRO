@@ -8,7 +8,6 @@
 import { createServer } from 'node:http'
 import { execFileSync } from 'node:child_process'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { createHmac } from 'node:crypto'
 import { Asset, Keypair, Memo, Operation, TransactionBuilder } from '@stellar/stellar-sdk'
 import { loadConfig } from '../../src/configuration/config'
 import { buildCtx } from '../../src/configuration/bootstrap'
@@ -25,9 +24,6 @@ import { stellarNet } from '../../src/service/stellar/net'
 import { webhookTick, signWebhook } from '../../src/service/stellar/webhooks'
 import { recurringTick } from '../../src/service/stellar/recurring'
 import { bridgeTick } from '../../src/service/stellar/bridge'
-import { cashoutTick } from '../../src/service/stellar/cashout'
-import { onrampTick } from '../../src/service/stellar/onramp'
-import { billsTick } from '../../src/service/stellar/bills'
 import { depositTick } from '../../src/service/stellar/deposits'
 import { createStaffSession } from '../../src/service/admin/admin'
 
@@ -84,61 +80,6 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
 
   // Texts "sent" through the fake Termii.
   const sms: { to: string; sms: string; api_key: string; channel: string }[] = []
-  // A stand-in for Linq (it has no sandbox). Deposits go to a real testnet account with a USDC trustline.
-  const linq = { deposit: Keypair.random(), orders: [] as any[], status: {} as Record<string, string>, keys: [] as string[], onramps: [] as any[], onrampStatus: {} as Record<string, string>, customers: [] as any[], verified: new Set<string>(), bills: [] as any[], billStatus: {} as Record<string, string> }
-  const fakeLinq = async (url: string, init?: RequestInit) => {
-    const u = new URL(url)
-    const j = (x: unknown, status = 200) => new Response(JSON.stringify(x), { status, headers: { 'content-type': 'application/json' } })
-    linq.keys.push(String((init?.headers as Record<string, string> | undefined)?.['x-api-key'] ?? ''))
-    if (u.pathname === '/nigerian-banks.json') return j({ data: [{ name: 'United Bank for Africa', bank_code: '033' }, { name: 'OPay', bank_code: '100004' }] })
-    if (u.pathname === '/b2b/rate') return j({ rate: 1500, currency: 'NGN', coin: 'USD', appliesTo: ['USDC'] })
-    if (u.pathname === '/b2b/verifybank') {
-      const b = JSON.parse(String(init?.body))
-      return b.accountNumber === '0000000000' ? j({ message: 'account not found' }, 400) : j({ accountName: 'ADA OBI', bankName: 'United Bank for Africa', accountNumber: b.accountNumber, bankCode: b.bankCode })
-    }
-    if (u.pathname === '/b2b/offramp') {
-      const b = JSON.parse(String(init?.body))
-      const id = `linq-${linq.orders.length + 1}`
-      linq.orders.push(b)
-      linq.status[id] = 'initiated'
-      return j({ id, walletAddress: linq.deposit.publicKey(), coinType: `USDC:${stellarNet(ctx)!.usdcIssuer}`, coin: 'usdc', chain: 'stellar', amountStableCoin: Math.ceil((b.amountNGN / 1500) * 100) / 100, amountNGN: b.amountNGN, rate: 1500, currency: 'NGN', status: 'initiated', depositDigest: '' }, 201)
-    }
-    if (u.pathname === '/onramprate') return j(1500)
-    if (u.pathname === '/b2b/customers') {
-      const b = JSON.parse(String(init?.body))
-      linq.customers.push(b)
-      return j({ customerRef: b.customerRef, verified: linq.verified.has(b.customerRef), created: true })
-    }
-    if (u.pathname === '/b2b/customers/kyc') {
-      const b = JSON.parse(String(init?.body))
-      if (b.nin === '33333333333') return j({ message: 'This NIN has already been used for verification' }, 400) // another customer's
-      // Verified at Linq, but the answer is lost: Klyro only sees "already used" on the retry.
-      if (b.nin === '44444444444') return (linq.verified.add(b.customerRef), j({ message: 'This NIN has already been used for verification' }, 400))
-      if (b.nin !== '00000000000') linq.verified.add(b.customerRef)
-      return j({ customerRef: b.customerRef, verified: b.nin !== '00000000000', status: b.nin !== '00000000000' ? 'verified' : 'failed' })
-    }
-    if (u.pathname === '/b2b/onramp') {
-      const b = JSON.parse(String(init?.body))
-      const id = `onr-linq-${linq.onramps.length + 1}`
-      linq.onramps.push(b)
-      linq.onrampStatus[id] = 'awaiting payment'
-      return j({ orderId: id, customerRef: b.customerRef, accountNumber: '9876543210', bankName: 'Wema Bank', amountNgn: b.amountStableCoin * b.rate + 50, amountStableCoin: b.amountStableCoin, fee: 50, expiresAt: new Date(Date.now() + 1800_000).toISOString(), status: 'awaiting payment', accountName: 'Linq Onramp Payment' })
-    }
-    if (u.pathname === '/b2b/bills/pay') {
-      const b = JSON.parse(String(init?.body))
-      const id = `bill-linq-${linq.bills.length + 1}`
-      linq.bills.push(b)
-      linq.billStatus[id] = 'awaiting crypto'
-      return j({ id, customerRef: b.customerRef, wallet: linq.deposit.publicKey(), status: 'initiated' })
-    }
-    if (u.pathname === '/b2b/bills/status') return j({ orderId: u.searchParams.get('orderId'), status: linq.billStatus[u.searchParams.get('orderId')!], description: linq.billStatus[u.searchParams.get('orderId')!] === 'failed' ? 'Biller rejected the payment' : 'ok' })
-    if (u.pathname === '/b2b/onramp/status') return j({ orderId: u.searchParams.get('orderId'), status: linq.onrampStatus[u.searchParams.get('orderId')!] })
-    if (u.pathname === '/b2b/status') {
-      const id = u.searchParams.get('id')!
-      return j({ id, status: linq.status[id], amountStableCoin: 1, amountNGN: 1500, currency: 'NGN' })
-    }
-    return j({ message: 'not found' }, 404)
-  }
 
   // A stand-in for NEAR Intents 1Click (it has no testnet). Deposits go to a real testnet account.
   const BASE_USDC = 'nep141:base-0x833589fcd6edb6e08f4c7c32d4f71b54bda02913.omft.near'
@@ -189,16 +130,11 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
       STAFF_EMAILS: 'ops@klyro.test',
       STELLAR_BRIDGE_ENABLED: '1',
       ONECLICK_URL: 'http://oneclick.test',
-      LINQ_ENABLED: '1',
-      LINQ_API_KEY: 'biz_test_key',
-      LINQ_API_URL: 'http://linq.test',
-      LINQ_BANKS_URL: 'http://linq.test/nigerian-banks.json',
-      LINQ_WEBHOOK_SECRET: 'whsec-test-secret',
       STELLAR_DEPOSIT_SECRET: depositKp.secret(),
     } as NodeJS.ProcessEnv)
     // XLM priced at $0.40; everything else goes to the network (testnet RPC, the local webhook server).
     const fetcher = (async (url: string | URL | Request, init?: RequestInit) =>
-      String(url).startsWith('http://termii.test') ? (sms.push(JSON.parse(String(init?.body))), new Response(JSON.stringify({ message_id: 'm1', message: 'Successfully Sent' }))) : String(url).includes('coingecko') ? new Response(JSON.stringify({ stellar: { usd: 0.4 } })) : String(url).startsWith('http://oneclick.test') ? fakeOneClick(String(url), init) : String(url).startsWith('http://linq.test') ? fakeLinq(String(url), init) : fetch(url, init)) as typeof fetch
+      String(url).startsWith('http://termii.test') ? (sms.push(JSON.parse(String(init?.body))), new Response(JSON.stringify({ message_id: 'm1', message: 'Successfully Sent' }))) : String(url).includes('coingecko') ? new Response(JSON.stringify({ stellar: { usd: 0.4 } })) : String(url).includes('horizon.stellar.org/order_book') ? new Response(JSON.stringify({ bids: [{ price: '0.399' }], asks: [{ price: '0.401' }] })) : String(url).startsWith('http://oneclick.test') ? fakeOneClick(String(url), init) : fetch(url, init)) as typeof fetch
     ctx = await buildCtx(cfg, { fetch: fetcher, email: null })
     await resetTestDb(ctx.db)
     await migrate(ctx.db)
@@ -495,158 +431,6 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     expect(await balance(n, n.usdcSac, address)).toBe(before) // paid, then refunded in full
   })
 
-  it('cashes out USDC to a bank through Linq, with the Klyro fee, and pays back a failed payout', async () => {
-    const n = stellarNet(ctx)!
-    const s = server(n)
-    // Linq's deposit account: a real testnet account holding a USDC trustline.
-    await createClassic(n, linq.deposit.publicKey())
-    const dep = await s.getAccount(linq.deposit.publicKey())
-    const trust = new TransactionBuilder(dep, { fee: '1000', networkPassphrase: n.passphrase }).addOperation(Operation.changeTrust({ asset: new Asset('USDC', n.usdcIssuer) })).setTimeout(60).build()
-    trust.sign(linq.deposit)
-    const tsent = await s.sendTransaction(trust)
-    expect((await s.pollTransaction(tsent.hash, { attempts: 30 })).status).toBe('SUCCESS')
-
-    const opts = await call('GET', '/v1/stellar/cashout/options', undefined, false)
-    expect(opts.json).toMatchObject({ enabled: true, rate: 1500, feeBps: 20, banks: [{ name: 'OPay', code: '100004' }, { name: 'United Bank for Africa', code: '033' }] })
-    const vb = await call('POST', `/v1/stellar/accounts/${address}/cashout/verify-bank`, { bankCode: '033', accountNumber: '1234567890' })
-    expect(vb.json).toMatchObject({ accountName: 'ADA OBI' })
-    expect((await call('POST', `/v1/stellar/accounts/${address}/cashout/verify-bank`, { bankCode: '033', accountNumber: '0000000000' })).status).toBe(422)
-
-    const order = async () => {
-      const q = await call('POST', `/v1/stellar/accounts/${address}/cashout`, { bankCode: '033', accountNumber: '1234567890', amountNgn: 1500 })
-      expect(q.status).toBe(201)
-      expect(q.json.order).toMatchObject({ amountNgn: '1500', amountUsdc: '1', rate: '1500', status: 'awaiting_deposit', bank: { name: 'United Bank for Africa', accountLast4: '7890', accountName: 'ADA OBI' } })
-      expect(q.json.klyroFee).toEqual({ asset: 'USDC', amount: '0.002', bps: 20 })
-      // The user pays Klyro the amount plus the fee; Linq's deposit address is never shown.
-      expect(q.json.action).toEqual({ type: 'transfer', asset: 'USDC', to: n.paymaster.publicKey(), amount: '1.002' })
-      expect(JSON.stringify(q.json)).not.toContain(linq.deposit.publicKey())
-      // Paying Klyro any other amount is refused before signing.
-      expect((await call('POST', '/v1/stellar/prepare', { account: address, action: { ...q.json.action, amount: '1' }, requestId: q.json.requestId })).status).toBeGreaterThanOrEqual(400)
-      const sent = await signAndSend(q.json.action, pk, q.json.requestId)
-      expect(sent.blocked ? sent.preview.risks.filter((r: { level: string }) => r.level === 'block') : []).toEqual([])
-      expect(sent.preview.risks.map((r: { code: string }) => r.code)).toContain('cashout_fee')
-      expect(sent.status).toBe(200)
-      const d = await call('POST', `/v1/stellar/accounts/${address}/cashout/${q.json.order.id}/deposit`, { txHash: sent.result!.hash })
-      expect(d.json.order.status).toBe('deposited')
-      return { id: q.json.order.id as string, hash: sent.result!.hash as string }
-    }
-    // What Klyro asked Linq for: exact naira, Stellar USDC, payout follows the deposit, refunds to the paymaster.
-    const a = await order()
-    expect(linq.orders[0]).toMatchObject({ amountNGN: 1500, chain: 'stellar', coin: 'usdc', manualDeposit: true, bankAccount: '1234567890', bankCode: '033', bankName: 'United Bank for Africa', accountName: 'ADA OBI', currency: 'NGN', refundAddress: n.paymaster.publicKey(), customerRef: address, idempotencyKey: a.id })
-    expect(linq.keys.filter((k) => k).every((k) => k === 'biz_test_key')).toBe(true)
-    // Klyro sent Linq exactly the order's 1 USDC and kept its 0.5% fee.
-    expect(await balance(n, n.usdcSac, linq.deposit.publicKey())).toBe(10_000_000n)
-    expect((await ctx.db.query('select deposit_tx, fee_usdc from cashout_orders where id = $1', [a.id])).rows[0]).toMatchObject({ fee_usdc: '0.002' })
-
-    linq.status['linq-1'] = 'processing: in bank queue'
-    await cashoutTick(ctx)
-    expect((await call('GET', `/v1/stellar/accounts/${address}/cashout/${a.id}`)).json.order.status).toBe('processing')
-    linq.status['linq-1'] = 'disbursed'
-    // Linq's signed webhook moves it on; a forged one is refused.
-    const raw = JSON.stringify({ event: 'order.completed', orderId: 'linq-1', amountNGN: 1500 })
-    const bad = await app.request('/v1/webhooks/linq', { method: 'POST', headers: { 'content-type': 'application/json', 'x-linq-signature': 'sha256=' + '0'.repeat(64) }, body: raw })
-    expect(bad.status).toBe(401)
-    const good = await app.request('/v1/webhooks/linq', { method: 'POST', headers: { 'content-type': 'application/json', 'x-linq-signature': 'sha256=' + createHmac('sha256', 'whsec-test-secret').update(raw).digest('hex') }, body: raw })
-    expect(good.status).toBe(200)
-    const done = await call('GET', `/v1/stellar/accounts/${address}/cashout`)
-    expect(done.json.items[0]).toMatchObject({ id: a.id, status: 'success', paidNgn: '1500', klyroFeeUsdc: '0.002' })
-    expect(done.json.items[0].depositTx).toMatch(/^[0-9a-f]{64}$/) // Klyro's transfer to Linq
-
-    // A payout that fails: Linq returns the USDC to the paymaster, and Klyro pays the user back once.
-    const b = await order()
-    const before = await balance(n, n.usdcSac, address)
-    linq.status['linq-2'] = 'failed'
-    await cashoutTick(ctx)
-    expect((await call('GET', `/v1/stellar/accounts/${address}/cashout/${b.id}`)).json.order.status).toBe('refund_due')
-    const back = new TransactionBuilder(await s.getAccount(linq.deposit.publicKey()), { fee: '1000', networkPassphrase: n.passphrase })
-      .addOperation(Operation.payment({ destination: n.paymaster.publicKey(), asset: new Asset('USDC', n.usdcIssuer), amount: '1' }))
-      .setTimeout(60)
-      .build()
-    back.sign(linq.deposit)
-    const bsent = await s.sendTransaction(back)
-    expect((await s.pollTransaction(bsent.hash, { attempts: 30 })).status).toBe('SUCCESS')
-    let refunded: any = null
-    for (let i = 0; i < 10 && refunded?.status !== 'refunded'; i++) {
-      await new Promise((r) => setTimeout(r, 2000))
-      await cashoutTick(ctx)
-      refunded = (await call('GET', `/v1/stellar/accounts/${address}/cashout/${b.id}`)).json.order
-    }
-    // Linq's 1 USDC plus Klyro's fee: a failed cash-out costs the user nothing.
-    expect(refunded).toMatchObject({ status: 'refunded', refund: { amount: '1.002' } })
-    expect(refunded.refund.tx).toMatch(/^[0-9a-f]{64}$/)
-    expect(await balance(n, n.usdcSac, address)).toBe(before + 10_050_000n)
-    await cashoutTick(ctx) // never twice
-    expect(await balance(n, n.usdcSac, address)).toBe(before + 10_050_000n)
-  })
-
-  it('buys USDC with naira through Linq: NIN once, bank transfer, delivered via the paymaster only once it arrives', async () => {
-    const n = stellarNet(ctx)!
-    const s = server(n)
-    const opts = await call('GET', '/v1/stellar/onramp/options', undefined, false)
-    expect(opts.json).toMatchObject({ enabled: true, rate: 1500, feeBps: 20, minNgn: 1000 })
-    expect((await call('GET', `/v1/stellar/accounts/${address}/onramp/customer`)).json.customer).toBeNull()
-    expect((await call('POST', `/v1/stellar/accounts/${address}/onramp`, { amountNgn: 1500 })).json.code).toBe('customer_not_verified')
-    const who = { firstName: 'Ada', lastName: 'Obi', email: 'ada@example.com', phone: '08012345678' }
-    expect((await call('POST', `/v1/stellar/accounts/${address}/onramp/customer`, { ...who, nin: '00000000000' })).json.code).toBe('nin_not_verified')
-    // A NIN already verified on someone else's wallet: said plainly, not as a provider error.
-    const taken = await call('POST', `/v1/stellar/accounts/${address}/onramp/customer`, { ...who, nin: '33333333333' })
-    expect([taken.status, taken.json.code]).toEqual([409, 'nin_in_use'])
-    // Verified at Linq but the answer was lost: "already used" on the retry counts as verified.
-    const ok = await call('POST', `/v1/stellar/accounts/${address}/onramp/customer`, { ...who, nin: '44444444444' })
-    expect(ok.json).toEqual({ verified: true })
-    // Verifying again later skips the NIN step: Linq already knows this customer.
-    expect((await call('POST', `/v1/stellar/accounts/${address}/onramp/customer`, { ...who, nin: '55555555555' })).json).toEqual({ verified: true })
-    expect((await call('GET', `/v1/stellar/accounts/${address}/onramp/customer`)).json.customer).toMatchObject({ ...who, verified: true })
-    expect(JSON.stringify((await ctx.db.query('select * from linq_customers')).rows)).not.toContain('44444444444') // the NIN is never stored
-
-    const o = await call('POST', `/v1/stellar/accounts/${address}/onramp`, { amountNgn: 1500 })
-    expect(o.status).toBe(201)
-    expect(o.json.order).toMatchObject({ amountUsdc: '1', feeUsdc: '0.002', deliverUsdc: '0.998', amountNgn: '1550', linqFeeNgn: '50', rate: '1500', status: 'awaiting_payment', payTo: { bank: 'Wema Bank', accountNumber: '9876543210' } })
-    // Linq delivers to the paymaster (a G account); the customer reference hides the address.
-    expect(linq.onramps[0]).toMatchObject({ amountStableCoin: 1, currency: 'NGN', walletAddress: n.paymaster.publicKey(), rate: 1500, coin: { stellar: true } })
-    expect(linq.onramps[0].customerRef).toMatch(/^kly_[0-9a-f]{24}$/)
-    const id = o.json.order.id
-    linq.onrampStatus['onr-linq-1'] = 'fiat received'
-    await onrampTick(ctx)
-    expect((await call('GET', `/v1/stellar/accounts/${address}/onramp/${id}`)).json.order.status).toBe('processing')
-    // Linq says completed, but nothing has reached the paymaster yet: nothing is delivered.
-    const before = await balance(n, n.usdcSac, address)
-    linq.onrampStatus['onr-linq-1'] = 'completed'
-    await onrampTick(ctx)
-    expect((await call('GET', `/v1/stellar/accounts/${address}/onramp/${id}`)).json.order).toMatchObject({ status: 'received', deliveredTx: null })
-    expect(await balance(n, n.usdcSac, address)).toBe(before)
-
-    // Linq's treasury (a stand-in G account holding USDC) pays the paymaster 1 USDC.
-    const treasury = Keypair.random()
-    await createClassic(n, treasury.publicKey())
-    const t1 = new TransactionBuilder(await s.getAccount(treasury.publicKey()), { fee: '1000', networkPassphrase: n.passphrase }).addOperation(Operation.changeTrust({ asset: new Asset('USDC', n.usdcIssuer) })).setTimeout(60).build()
-    t1.sign(treasury)
-    expect((await s.pollTransaction((await s.sendTransaction(t1)).hash, { attempts: 30 })).status).toBe('SUCCESS')
-    await paymasterTransfer(n, n.usdcSac, treasury.publicKey(), 10_000_000n)
-    const pay = new TransactionBuilder(await s.getAccount(treasury.publicKey()), { fee: '1000', networkPassphrase: n.passphrase })
-      .addOperation(Operation.payment({ destination: n.paymaster.publicKey(), asset: new Asset('USDC', n.usdcIssuer), amount: '1' }))
-      .setTimeout(60)
-      .build()
-    pay.sign(treasury)
-    expect((await s.pollTransaction((await s.sendTransaction(pay)).hash, { attempts: 30 })).status).toBe('SUCCESS')
-    let got: any = null
-    for (let i = 0; i < 10 && got?.status !== 'delivered'; i++) {
-      await new Promise((r) => setTimeout(r, 2000))
-      await onrampTick(ctx)
-      got = (await call('GET', `/v1/stellar/accounts/${address}/onramp/${id}`)).json.order
-    }
-    expect(got).toMatchObject({ status: 'delivered', deliverUsdc: '0.998' })
-    expect(got.deliveredTx).toMatch(/^[0-9a-f]{64}$/)
-    expect(await balance(n, n.usdcSac, address)).toBe(before + 9_950_000n)
-    await onrampTick(ctx) // never twice
-    expect(await balance(n, n.usdcSac, address)).toBe(before + 9_950_000n)
-    // A second order for the same amount cannot claim the payment the first one used.
-    const o2 = await call('POST', `/v1/stellar/accounts/${address}/onramp`, { amountNgn: 1500 })
-    linq.onrampStatus['onr-linq-2'] = 'completed'
-    await onrampTick(ctx)
-    expect((await call('GET', `/v1/stellar/accounts/${address}/onramp/${o2.json.order.id}`)).json.order).toMatchObject({ status: 'received', deliveredTx: null })
-  })
-
   it('approves a computer payment on the phone, and pays small amounts with a wallet PIN session key', async () => {
     const pcHeaders = { 'content-type': 'application/json', 'x-test-ip': '10.0.0.1', authorization: `Bearer ${token}`, 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0' }
     const fileApproval = async (prepId: string) => (await (await app.request(`/v1/stellar/accounts/${address}/approvals`, { method: 'POST', headers: pcHeaders, body: JSON.stringify({ prepId }) })).json()) as { id: string }
@@ -900,210 +684,6 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     const after = await (await app.request('/v1/connect/admin/access-requests?status=redeemed', { headers: adminH })).json() as { items: { id: string }[] }
     expect(after.items.map((x) => x.id)).toContain(ap.json.id)
     expect((await call('POST', `/v1/stellar/accounts/${address}/apps`, { name: 'Now allowed' })).status).toBe(201)
-  })
-
-  it('buys airtime through Linq: USDC to Linq at the locked rate, delivered when Linq completes, refunded when it fails', async () => {
-    const n = stellarNet(ctx)!
-    const cfg = ctx.cfg as { BILLS_PROVIDER?: string }
-    cfg.BILLS_PROVIDER = 'linq'
-    try {
-      const cat = await call('GET', '/v1/stellar/bills/catalog?category=airtime')
-      expect(cat.json).toMatchObject({ provider: 'linq', ngnPerUsd: 1500, needsCustomer: true })
-      expect(cat.json.items.map((x: { id: string }) => x.id)).toEqual(['linq-airtime:MTN', 'linq-airtime:Airtel', 'linq-airtime:Glo', 'linq-airtime:9mobile'])
-      expect((await call('GET', '/v1/stellar/bills/catalog?category=data')).json.items).toEqual([]) // not yet documented by Linq
-      expect((await call('POST', `/v1/stellar/accounts/${address}/bills`, { productId: 'linq-airtime:MTN', customerId: '08031234567', amountNgn: 50 })).status).toBe(400)
-
-      const linqBefore = await balance(n, n.usdcSac, linq.deposit.publicKey())
-      const o = await call('POST', `/v1/stellar/accounts/${address}/bills`, { productId: 'linq-airtime:MTN', customerId: '08031234567', amountNgn: 500 })
-      expect(o.status).toBe(201)
-      expect(o.json.amountUsdc).toBe('0.34') // ₦500 at ₦1,500 per dollar, rounded up to the cent
-      const paid = await signAndSend({ type: 'transfer', asset: 'USDC', to: o.json.to, amount: '0.34' }, pk, o.json.requestId)
-      expect(paid.status).toBe(200)
-      // Klyro opened the Linq order with its customer, the paymaster as refund address, and a rate that pays exactly ₦500.
-      expect(linq.bills.at(-1)).toMatchObject({ billCategory: 'airtime', provider: 'MTN', customerId: '08031234567', amountNgn: 500, amountStableCoin: 0.34, refundAddress: n.paymaster.publicKey() })
-      expect(linq.bills.at(-1).customerRef).toMatch(/\S/)
-      expect(linq.bills.at(-1).rate * 0.34).toBeGreaterThanOrEqual(499.99)
-      expect(linq.bills.at(-1).rate * 0.34).toBeLessThanOrEqual(500)
-      expect(await balance(n, n.usdcSac, linq.deposit.publicKey())).toBe(linqBefore + toUnits('0.34'))
-      let list = await call('GET', `/v1/stellar/accounts/${address}/bills`)
-      expect(list.json.items[0]).toMatchObject({ id: o.json.orderId, status: 'paid' })
-      await billsTick(ctx) // Linq still working: nothing changes
-      expect((await call('GET', `/v1/stellar/accounts/${address}/bills`)).json.items[0].status).toBe('paid')
-      linq.billStatus[`bill-linq-${linq.bills.length}`] = 'completed'
-      await billsTick(ctx)
-      list = await call('GET', `/v1/stellar/accounts/${address}/bills`)
-      expect(list.json.items[0]).toMatchObject({ id: o.json.orderId, status: 'delivered' })
-
-      // Linq fails the next one: the user gets the USDC back from Klyro.
-      const before = await balance(n, n.usdcSac, address)
-      const f = await call('POST', `/v1/stellar/accounts/${address}/bills`, { productId: 'linq-airtime:Glo', customerId: '08051234567', amountNgn: 300 })
-      expect((await signAndSend({ type: 'transfer', asset: 'USDC', to: f.json.to, amount: f.json.amountUsdc }, pk, f.json.requestId)).status).toBe(200)
-      linq.billStatus[`bill-linq-${linq.bills.length}`] = 'failed'
-      await billsTick(ctx)
-      list = await call('GET', `/v1/stellar/accounts/${address}/bills`)
-      expect(list.json.items[0]).toMatchObject({ id: f.json.orderId, status: 'refunded', error: 'Biller rejected the payment' })
-      expect(await balance(n, n.usdcSac, address)).toBe(before)
-      await billsTick(ctx) // never refunded twice
-      expect(await balance(n, n.usdcSac, address)).toBe(before)
-    } finally {
-      cfg.BILLS_PROVIDER = 'mock'
-    }
-  })
-
-  it('lets a Connect app collect naira from its users: verify once, order, USDC to the app, signed webhook', async () => {
-    const n = stellarNet(ctx)!
-    const s = server(n)
-    const port = (globalThis as { hookPort?: number }).hookPort
-    const made = await call('POST', `/v1/stellar/accounts/${address}/apps`, { name: 'StakeSync', webhookUrl: `http://localhost:${port}/naira` })
-    expect(made.status).toBe(201)
-    const { apiKey, webhookSecret } = made.json
-    const k = async (method: string, path: string, b?: unknown) => {
-      const r = await app.request(path, { method, headers: { 'content-type': 'application/json', 'x-klyro-key': apiKey, 'x-test-ip': '10.0.0.3' }, body: b === undefined ? undefined : JSON.stringify(b) })
-      return { status: r.status, json: (await r.json()) as Record<string, any> }
-    }
-    expect((await k('GET', '/v1/connect/naira/rate')).json).toMatchObject({ rate: 1500, per: 'USDC', feeBps: 20, minNgn: 1000 })
-    expect((await app.request('/v1/connect/naira/rate')).status).toBe(401) // the API key is required
-    // An order for a user the app has not verified is refused.
-    const early = await k('POST', '/v1/connect/naira/orders', { customerRef: 'user_42', amountNgn: 3000, idempotencyKey: 'credits-0001' })
-    expect([early.status, early.json.code]).toEqual([400, 'customer_not_verified'])
-    const v = await k('POST', '/v1/connect/naira/customers', { customerRef: 'user_42', firstName: 'Tobi', lastName: 'Ade', email: 'tobi@example.com', phone: '08098765432', nin: '66666666666' })
-    expect(v.json).toEqual({ customerRef: 'user_42', verified: true })
-    expect((await k('GET', '/v1/connect/naira/customers/user_42')).json).toEqual({ customerRef: 'user_42', verified: true })
-
-    const o = await k('POST', '/v1/connect/naira/orders', { customerRef: 'user_42', amountNgn: 3000, idempotencyKey: 'credits-0001', metadata: { credits: 300 } })
-    expect(o.status).toBe(201)
-    expect(o.json.order).toMatchObject({ customerRef: 'user_42', amountUsdc: '2', feeUsdc: '0.01', deliverUsdc: '1.99', status: 'awaiting_payment', settleTo: address, metadata: { credits: 300 }, payTo: { bank: 'Wema Bank' } })
-    const again = await k('POST', '/v1/connect/naira/orders', { customerRef: 'user_42', amountNgn: 3000, idempotencyKey: 'credits-0001' })
-    expect(again.json).toMatchObject({ replayed: true, order: { id: o.json.order.id } }) // same key, same order
-    // The app's order never shows up as the developer's own purchase.
-    expect((await call('GET', `/v1/stellar/accounts/${address}/onramp`)).json.items.map((x: { id: string }) => x.id)).not.toContain(o.json.order.id)
-
-    // The user pays; Linq completes and sends 2 USDC to the paymaster; Klyro forwards 1.99 to the app.
-    const linqId = `onr-linq-${linq.onramps.length}`
-    linq.onrampStatus[linqId] = 'completed'
-    const treasury = Keypair.random()
-    await createClassic(n, treasury.publicKey())
-    const t1 = new TransactionBuilder(await s.getAccount(treasury.publicKey()), { fee: '1000', networkPassphrase: n.passphrase }).addOperation(Operation.changeTrust({ asset: new Asset('USDC', n.usdcIssuer) })).setTimeout(60).build()
-    t1.sign(treasury)
-    expect((await s.pollTransaction((await s.sendTransaction(t1)).hash, { attempts: 30 })).status).toBe('SUCCESS')
-    await paymasterTransfer(n, n.usdcSac, treasury.publicKey(), 20_000_000n)
-    const before = await balance(n, n.usdcSac, address)
-    const pay = new TransactionBuilder(await s.getAccount(treasury.publicKey()), { fee: '1000', networkPassphrase: n.passphrase })
-      .addOperation(Operation.payment({ destination: n.paymaster.publicKey(), asset: new Asset('USDC', n.usdcIssuer), amount: '2' }))
-      .setTimeout(60)
-      .build()
-    pay.sign(treasury)
-    expect((await s.pollTransaction((await s.sendTransaction(pay)).hash, { attempts: 30 })).status).toBe('SUCCESS')
-    let got: any = null
-    for (let i = 0; i < 10 && got?.status !== 'delivered'; i++) {
-      await new Promise((r) => setTimeout(r, 2000))
-      await onrampTick(ctx)
-      got = (await k('GET', `/v1/connect/naira/orders/${o.json.order.id}`)).json.order
-    }
-    expect(got).toMatchObject({ status: 'delivered', deliverUsdc: '1.99' })
-    expect(await balance(n, n.usdcSac, address)).toBe(before + 19_900_000n)
-    // The app hears about it, signed with its webhook secret, with its own metadata to credit the user.
-    hooks.length = 0
-    await webhookTick(ctx)
-    const h = hooks.find((x) => JSON.parse(x.body).event === 'naira.order.delivered')!
-    expect(h).toBeTruthy()
-    const [ts, v1] = String(h.headers['x-klyro-signature']).split(',').map((x) => x.split('=')[1])
-    expect(v1).toBe(signWebhook(webhookSecret, Number(ts), h.body))
-    expect(JSON.parse(h.body).data).toMatchObject({ id: o.json.order.id, customerRef: 'user_42', status: 'delivered', metadata: { credits: 300 } })
-    expect((await k('GET', '/v1/connect/naira/orders?customerRef=user_42')).json.items).toHaveLength(1)
-  })
-
-  it('lets a Connect app pay naira into bank accounts: the app pays Klyro with a memo, Klyro funds Linq and keeps its fee, refunds come back to it', async () => {
-    const n = stellarNet(ctx)!
-    const s = server(n)
-    const port = (globalThis as { hookPort?: number }).hookPort
-    const made = await call('POST', `/v1/stellar/accounts/${address}/apps`, { name: 'StakeSync payouts', webhookUrl: `http://localhost:${port}/payouts` })
-    const { apiKey, webhookSecret } = made.json
-    const k = async (method: string, path: string, b?: unknown) => {
-      const r = await app.request(path, { method, headers: { 'content-type': 'application/json', 'x-klyro-key': apiKey, 'x-test-ip': '10.0.0.5' }, body: b === undefined ? undefined : JSON.stringify(b) })
-      return { status: r.status, json: (await r.json()) as Record<string, any> }
-    }
-    expect((await k('GET', '/v1/connect/naira/banks')).json.items).toContainEqual({ name: 'OPay', code: '100004' })
-    expect((await k('POST', '/v1/connect/naira/verify-bank', { bankCode: '033', accountNumber: '1234567890' })).json).toEqual({ accountName: 'ADA OBI' })
-    const p1 = await k('POST', '/v1/connect/naira/payouts', { bankCode: '033', accountNumber: '1234567890', amountNgn: 1500, idempotencyKey: 'payout-0001', customerRef: 'user_42', metadata: { withdrawal: 'w_9' } })
-    expect(p1.status).toBe(201)
-    // The app pays Klyro's deposit account (amount + 0.5%) with this payout's memo; never Linq directly.
-    expect(p1.json.deposit).toMatchObject({ address: depositKp.publicKey(), asset: 'USDC', amount: '1.002', payoutUsdc: '1', klyroFeeUsdc: '0.002', memo: expect.stringMatching(/^\d{16,}$/) })
-    expect(p1.json.deposit.muxed).toMatch(/^M/)
-    expect(JSON.stringify(p1.json)).not.toContain(linq.deposit.publicKey())
-    expect(p1.json.payout).toMatchObject({ amountNgn: '1500', status: 'awaiting_deposit', customerRef: 'user_42', refundTo: address, metadata: { withdrawal: 'w_9' }, bank: { accountName: 'ADA OBI', accountLast4: '7890' } })
-    expect((await k('POST', '/v1/connect/naira/payouts', { bankCode: '033', accountNumber: '1234567890', amountNgn: 1500, idempotencyKey: 'payout-0001' })).json).toMatchObject({ replayed: true, payout: { id: p1.json.payout.id } })
-    // Linq asked to refund failures to the paymaster (a G account), never to the app's contract.
-    expect(linq.orders[linq.orders.length - 1]).toMatchObject({ refundAddress: n.paymaster.publicKey(), manualDeposit: true, customerRef: expect.stringMatching(/^app_[\w-]+:user_42$/) })
-    // The app pays from its own Stellar account (here: the paymaster stands in), with the memo.
-    const appPays = async (memo: string, amount: string) => {
-      const t = new TransactionBuilder(await s.getAccount(n.paymaster.publicKey()), { fee: '1000', networkPassphrase: n.passphrase })
-        .addOperation(Operation.payment({ destination: depositKp.publicKey(), asset: new Asset('USDC', n.usdcIssuer), amount }))
-        .addMemo(Memo.id(memo))
-        .setTimeout(60)
-        .build()
-      t.sign(n.paymaster)
-      expect((await s.pollTransaction((await s.sendTransaction(t)).hash, { attempts: 30 })).status).toBe('SUCCESS')
-      for (let i = 0; i < 10; i++) {
-        await new Promise((r) => setTimeout(r, 1500))
-        await depositTick(ctx)
-        if ((await ctx.db.query(`select 1 from stellar_deposits where memo = $1 and status <> 'forwarding'`, [memo])).rowCount) return
-      }
-    }
-    const linqBefore = await balance(n, n.usdcSac, linq.deposit.publicKey())
-    const depBefore = await balance(n, n.usdcSac, depositKp.publicKey())
-    await appPays(p1.json.deposit.memo, '1.002')
-    expect((await k('GET', `/v1/connect/naira/payouts/${p1.json.payout.id}`)).json.payout.status).toBe('deposited')
-    // Linq got exactly the payout; Klyro kept its 0.5%.
-    expect(await balance(n, n.usdcSac, linq.deposit.publicKey())).toBe(linqBefore + 10_000_000n)
-    expect(await balance(n, n.usdcSac, depositKp.publicKey())).toBe(depBefore + 50_000n)
-    const l1 = `linq-${linq.orders.length}`
-    linq.status[l1] = 'processing: in bank queue'
-    await cashoutTick(ctx)
-    linq.status[l1] = 'disbursed'
-    await cashoutTick(ctx)
-    expect((await k('GET', `/v1/connect/naira/payouts/${p1.json.payout.id}`)).json.payout.status).toBe('success')
-
-    // Paying too little is sent straight back to the app, and the payout stops.
-    const short = await k('POST', '/v1/connect/naira/payouts', { bankCode: '033', accountNumber: '1234567890', amountNgn: 1500, idempotencyKey: 'payout-short' })
-    const appBefore = await balance(n, n.usdcSac, address)
-    await appPays(short.json.deposit.memo, '1')
-    expect((await k('GET', `/v1/connect/naira/payouts/${short.json.payout.id}`)).json.payout).toMatchObject({ status: 'failed', error: expect.stringMatching(/1.002 was due/) })
-    expect(await balance(n, n.usdcSac, address)).toBe(appBefore + 10_000_000n)
-
-    // A payout that fails after Klyro funded it: Linq refunds to the paymaster, Klyro returns it and its fee to the app.
-    const p2 = await k('POST', '/v1/connect/naira/payouts', { bankCode: '033', accountNumber: '1234567890', amountNgn: 1500, idempotencyKey: 'payout-0002' })
-    await appPays(p2.json.deposit.memo, '1.002')
-    const l2 = `linq-${linq.orders.length}`
-    linq.status[l2] = 'failed'
-    await cashoutTick(ctx)
-    expect((await k('GET', `/v1/connect/naira/payouts/${p2.json.payout.id}`)).json.payout.status).toBe('refund_due')
-    const before = await balance(n, n.usdcSac, address)
-    const back = new TransactionBuilder(await s.getAccount(linq.deposit.publicKey()), { fee: '1000', networkPassphrase: n.passphrase })
-      .addOperation(Operation.payment({ destination: n.paymaster.publicKey(), asset: new Asset('USDC', n.usdcIssuer), amount: '1' }))
-      .setTimeout(60)
-      .build()
-    back.sign(linq.deposit)
-    expect((await s.pollTransaction((await s.sendTransaction(back)).hash, { attempts: 30 })).status).toBe('SUCCESS')
-    let got: any = null
-    for (let i = 0; i < 10 && got?.status !== 'refunded'; i++) {
-      await new Promise((r) => setTimeout(r, 2000))
-      await cashoutTick(ctx)
-      got = (await k('GET', `/v1/connect/naira/payouts/${p2.json.payout.id}`)).json.payout
-    }
-    expect(got).toMatchObject({ status: 'refunded', refund: { amount: '1.002' } })
-    expect(await balance(n, n.usdcSac, address)).toBe(before + 10_050_000n)
-    // Signed webhooks for each step, with the app's own metadata.
-    hooks.length = 0
-    await webhookTick(ctx)
-    const events = hooks.map((h) => JSON.parse(h.body)).filter((b) => b.event.startsWith('naira.payout.'))
-    expect(events.map((e) => e.event)).toEqual(expect.arrayContaining(['naira.payout.success', 'naira.payout.refunded']))
-    const h = hooks.find((x) => JSON.parse(x.body).event === 'naira.payout.success')!
-    const [ts, v1] = String(h.headers['x-klyro-signature']).split(',').map((x) => x.split('=')[1])
-    expect(v1).toBe(signWebhook(webhookSecret, Number(ts), h.body))
-    expect(JSON.parse(h.body).data).toMatchObject({ id: p1.json.payout.id, metadata: { withdrawal: 'w_9' } })
-    // App payouts never show up as the developer's own cash-outs.
-    expect((await call('GET', `/v1/stellar/accounts/${address}/cashout`)).json.items.map((x: { id: string }) => x.id)).not.toContain(p1.json.payout.id)
   })
 
   it('charges developers from a prepaid USDC balance: top up by memo, calls past the free 500 cost $0.002, the API stops at zero', async () => {

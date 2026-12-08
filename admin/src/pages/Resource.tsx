@@ -13,10 +13,10 @@ const SUB: Record<string, string> = {
   apps: 'Every Klyro Connect app. Open one to revoke its key.',
   webhooks: 'Webhooks Klyro sent to apps. Open a failed one to send it again.',
   recurring: 'Scheduled payments. Open an active one to stop it.',
-  onramp: 'People buying USDC with naira through Linq.',
-  cashout: 'People cashing USDC out to Nigerian banks through Linq.',
+  onramp: 'People buying USDC with naira through Paycrest (settled on Base, bridged to Stellar by Circle CCTP).',
+  cashout: 'People cashing USDC out to Nigerian banks through Paycrest (bridged to Base by Circle CCTP).',
   audit: 'Every staff action and sign-in. It cannot be edited.',
-  nin: 'NINs checked by Linq for naira payments. The NIN itself is never stored.',
+  nin: 'NINs checked for naira payments before Paycrest. The NIN itself is never stored.',
 }
 
 export default function Resource() {

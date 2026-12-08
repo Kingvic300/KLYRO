@@ -18,11 +18,14 @@ import { messageChallenge, meter } from './connect/connect'
 import { publicRequest, type FeePaidBy } from './connect/amounts'
 import type { DevApp } from './connect/connect'
 
+/** The naira profile of a Connect app's customer. */
+const nairaProfileKey = (appId: string, customerRef: string) => `app:${appId}:${customerRef}`
+
 /** Helpers shared by this service's routes. */
 const helpers = (ctx: Ctx) => {
-/* ---------------------------------------------------------- naira collections (Linq) */
-// An app's users pay naira by bank transfer; Linq converts it; Klyro forwards the USDC (less its
-// fee) to the app's settlement address and sends a signed webhook. Same pipeline as Klyro's own Buy.
+/* ---------------------------------------------------------- naira collections (Paycrest) */
+// An app's users pay naira by bank transfer; Paycrest converts it on Base; Klyro bridges the USDC
+// (less its fee) to the app's settlement address on Stellar and sends a signed webhook. Same pipeline as Klyro's own Buy.
 const nairaOn = async () => {
   const { onrampOff } = await import('./stellar/onramp')
   const why = onrampOff(ctx)
@@ -31,16 +34,16 @@ const nairaOn = async () => {
 const linqRefFor = (appId: string, customerRef: string) => `kla_${createHash('sha256').update(`${appId}:${customerRef}`).digest('hex').slice(0, 24)}`
 const customerRefField = z.string().trim().min(1).max(64).regex(/^[\w.:@-]+$/, 'letters, digits and . _ : @ - only')
 
-/* ---------------------------------------------------------- naira payouts (Linq) */
-// The app pays naira into a bank account: Klyro checks the account and opens the Linq order; the
-// app sends the USDC from its own Stellar wallet to the order's deposit address within 10 minutes.
-// Klyro never holds the app's funds. A failed payout's USDC comes back to the app's settlement address.
+/* ---------------------------------------------------------- naira payouts (Paycrest) */
+// The app pays naira into a bank account: Klyro checks the account and quotes it; the app deposits
+// the USDC with the order's memo within 30 minutes. Klyro bridges it to Base and pays Paycrest.
+// A failed payout's USDC comes back to the app's settlement address.
 const payoutsOn = async () => {
   const { cashoutOff } = await import('./stellar/cashout')
   const why = cashoutOff(ctx)
   if (why) throw new ApiError(503, 'naira_off', why.replace('Cash-out to a bank', 'Naira payouts'))
 }
-const bankFields = { bankCode: z.string().regex(/^\d{3,6}$/), accountNumber: z.string().regex(/^\d{10}$/, '10 digits') }
+const bankFields = { bankCode: z.string().regex(/^[A-Z0-9]{4,12}$/, 'a bank code from GET /v1/connect/naira/banks'), accountNumber: z.string().regex(/^\d{10}$/, '10 digits') }
   return { nairaOn, linqRefFor, customerRefField, payoutsOn, bankFields }
 }
 
@@ -139,36 +142,31 @@ export class ConnectService {
     const { nairaOn } = helpers(ctx)
     await nairaOn()
     const { onrampRate } = await import('./stellar/onramp')
-    return { rate: await onrampRate(ctx, { cached: true }), currency: 'NGN', per: 'USDC', feeBps: ctx.cfg.STELLAR_ONRAMP_FEE_BPS, minNgn: ctx.cfg.LINQ_ONRAMP_MIN_NGN, maxNgn: ctx.cfg.LINQ_MAX_NGN }
+    return { rate: await onrampRate(ctx, { cached: true }), currency: 'NGN', per: 'USDC', feeBps: ctx.cfg.STELLAR_ONRAMP_FEE_BPS, minNgn: ctx.cfg.NAIRA_MIN_NGN, maxNgn: ctx.cfg.NAIRA_MAX_NGN }
   }
 
-  /** Registers one of the app's users and checks their NIN with Linq (once). The NIN is never stored. */
+  /**
+   * Registers one of the app's users for naira payments: date of birth, BVN or NIN, and a refund
+   * bank account in their own name (Paycrest's KYC). The legal name is the one the bank holds.
+   * The ID and account number are stored sealed; only their last four digits are readable.
+   */
   async postNairaCustomers(devApp: DevApp, body: Reader) {
     const ctx = this.ctx
     const { nairaOn, linqRefFor, customerRefField } = helpers(ctx)
     const app = devApp
     await nairaOn()
     await rateLimit(ctx.redis, `cnk:${app.id}`, 60, 3600)
-    const i = body(z.object({
-        customerRef: customerRefField,
-        firstName: z.string().trim().min(1).max(60),
-        lastName: z.string().trim().min(1).max(60),
-        email: z.string().trim().email().max(120),
-        phone: z.string().trim().regex(/^(\+?234|0)[789][01]\d{8}$/, 'a Nigerian phone number, e.g. 08012345678'),
-        nin: z.string().regex(/^\d{11}$/, '11 digits'),
-      }),
-    )
-    const ref = linqRefFor(app.id, i.customerRef)
+    const { profileFields } = await import('./stellar/naira-fields')
+    const i = body(profileFields.and(z.object({ customerRef: customerRefField })))
+    const { saveProfile } = await import('./stellar/onramp')
+    const p = await saveProfile(ctx, nairaProfileKey(app.id, i.customerRef), i)
     await ctx.db.query(
-      `insert into connect_naira_customers (app_id, customer_ref, linq_ref, first_name, last_name, email, phone) values ($1,$2,$3,$4,$5,$6,$7)
-       on conflict (app_id, customer_ref) do update set first_name = $4, last_name = $5, email = $6, phone = $7, updated_at = now()`,
-      [app.id, i.customerRef, ref, i.firstName, i.lastName, i.email, i.phone],
+      `insert into connect_naira_customers (app_id, customer_ref, linq_ref, first_name, last_name, email, phone, verified_at) values ($1,$2,$3,$4,'',$5,$6, now())
+       on conflict (app_id, customer_ref) do update set first_name = $4, email = $5, phone = $6, verified_at = now(), updated_at = now()`,
+      [app.id, i.customerRef, linqRefFor(app.id, i.customerRef), p.full_name, i.email ?? '', i.phone ?? ''],
     )
-    const { verifyCustomer } = await import('./stellar/onramp')
-    await verifyCustomer(ctx, ref, i, i.nin)
-    await ctx.db.query('update connect_naira_customers set verified_at = coalesce(verified_at, now()), updated_at = now() where app_id = $1 and customer_ref = $2', [app.id, i.customerRef])
     await meter(ctx, app.id, 'naira_customer')
-    return { customerRef: i.customerRef, verified: true }
+    return { customerRef: i.customerRef, verified: true, fullName: p.full_name }
   }
 
   async getNairaCustomersByRef(ref: string, devApp: DevApp) {
@@ -187,7 +185,7 @@ export class ConnectService {
     await nairaOn()
     const i = body(z.object({
         customerRef: customerRefField,
-        amountNgn: z.number().min(ctx.cfg.LINQ_ONRAMP_MIN_NGN).max(ctx.cfg.LINQ_MAX_NGN),
+        amountNgn: z.number().min(ctx.cfg.NAIRA_MIN_NGN).max(ctx.cfg.NAIRA_MAX_NGN),
         idempotencyKey: z.string().trim().min(8).max(100),
         metadata: z.record(z.string(), z.unknown()).optional(),
       }),
@@ -198,10 +196,10 @@ export class ConnectService {
     if (prior) return ({ order: appOrder(prior), replayed: true })
     if (i.metadata && JSON.stringify(i.metadata).length > 2000) throw bad('metadata is limited to 2,000 characters.')
     await rateLimit(ctx.redis, `cno:${app.id}`, 120, 3600)
-    const cust = (await ctx.db.query('select linq_ref, verified_at from connect_naira_customers where app_id = $1 and customer_ref = $2', [app.id, i.customerRef])).rows[0]
+    const cust = (await ctx.db.query('select verified_at from connect_naira_customers where app_id = $1 and customer_ref = $2', [app.id, i.customerRef])).rows[0]
     if (!cust?.verified_at) throw new ApiError(400, 'customer_not_verified', 'Register and verify this customer first (POST /v1/connect/naira/customers).')
     const settle = (await ctx.db.query('select coalesce(settlement_address, owner) as s from dev_apps where id = $1', [app.id])).rows[0].s as string
-    const row = await openOrder(ctx, { linqRef: cust.linq_ref, amountNgn: i.amountNgn, deliverTo: settle, appId: app.id, appCustomerRef: i.customerRef, metadata: i.metadata, idempotencyKey: i.idempotencyKey })
+    const row = await openOrder(ctx, { profileKey: nairaProfileKey(app.id, i.customerRef), amountNgn: i.amountNgn, deliverTo: settle, appId: app.id, appCustomerRef: i.customerRef, metadata: i.metadata, idempotencyKey: i.idempotencyKey })
     await meter(ctx, app.id, 'naira_order', Number(row.amount_usdc))
     return (res.status(201), { order: appOrder(row), replayed: false })
   }
@@ -253,7 +251,7 @@ export class ConnectService {
     await payoutsOn()
     const i = body(z.object({
         ...bankFields,
-        amountNgn: z.number().min(100).max(ctx.cfg.LINQ_MAX_NGN),
+        amountNgn: z.number().min(100).max(ctx.cfg.NAIRA_MAX_NGN),
         idempotencyKey: z.string().trim().min(8).max(100),
         customerRef: customerRefField.optional(),
         metadata: z.record(z.string(), z.unknown()).optional(),

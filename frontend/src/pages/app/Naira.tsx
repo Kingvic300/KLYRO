@@ -27,7 +27,7 @@ const STATUS_TEXT: Record<NgnKind, Record<NgnStatus, string>> = {
     completed: 'USDC delivered',
     failed: 'Failed',
     expired: 'Expired',
-    unknown: 'Checking with Linq…',
+    unknown: 'Checking with the naira provider…',
   },
   offramp: {
     created: 'Order created',
@@ -37,7 +37,7 @@ const STATUS_TEXT: Record<NgnKind, Record<NgnStatus, string>> = {
     completed: 'Bank paid',
     failed: 'Failed',
     expired: 'Expired',
-    unknown: 'Checking with Linq…',
+    unknown: 'Checking with the naira provider…',
   },
 }
 const SETTLED: NgnStatus[] = ['completed', 'failed', 'expired']
@@ -124,7 +124,7 @@ function Rows({ rows }: { rows: [string, React.ReactNode][] }) {
 
 function PayIn({ payIn }: { payIn?: Record<string, string> }) {
   const entries = Object.entries(payIn ?? {})
-  if (!entries.length) return <p className="px-5 py-3.5 text-sm text-dim">Linq hasn’t sent payment instructions yet. They appear here as soon as it does.</p>
+  if (!entries.length) return <p className="px-5 py-3.5 text-sm text-dim">The naira provider hasn’t sent payment instructions yet. They appear here as soon as it does.</p>
   return <Rows rows={entries.map(([k, v]) => [label(k), COPYABLE.has(k) ? <CopyText value={v} className="text-base font-semibold" /> : v])} />
 }
 
@@ -153,7 +153,7 @@ function useNairaVerified(live: boolean) {
 
 /* ---------------------------------------------------------------- Buy */
 
-/** One-time customer record and NIN check that Linq needs before the first purchase. */
+/** One-time customer record and NIN check that the naira provider needs before the first purchase. */
 function VerifyIdentity() {
   const mail = useStore((s) => s.email)
   const [first, setFirst] = useState('')
@@ -208,7 +208,7 @@ export function Buy() {
   const [quote, setQuote] = useState<Locked | null>(null)
   const [key, setKey] = useState('')
   const [busy, setBusy] = useState(false)
-  const live = !!useFeatures()?.linq
+  const live = !!useFeatures()?.naira
   const verified = useNairaVerified(live)
   const test = !!useMock()?.naira
   const left = useCountdown(quote?.expiresAt ?? null)
@@ -325,7 +325,7 @@ export function Buy() {
           </dl>
         }
       >
-        Pay by bank transfer in naira. Linq converts it and sends USDC to your wallet.
+        Pay by bank transfer in naira. The naira provider converts it and sends USDC to your wallet.
       </PageHead>
       <ServerNotice />
       <div className="grid gap-5 xl:grid-cols-[1.4fr_1fr]">
@@ -439,7 +439,7 @@ export function Buy() {
 
 /* ---------------------------------------------------------------- Cash out */
 
-/** NIBSS bank codes. The server confirms the account name with Linq before any order. */
+/** NIBSS bank codes. The server confirms the account name with the naira provider before any order. */
 const BANKS = [
   { code: '044', name: 'Access Bank' },
   { code: '058', name: 'GTBank' },
@@ -473,7 +473,7 @@ export function CashOut() {
   const [quote, setQuote] = useState<Locked | null>(null)
   const [key, setKey] = useState('')
   const [busy, setBusy] = useState(false)
-  const live = !!useFeatures()?.linq
+  const live = !!useFeatures()?.naira
   const verified = useNairaVerified(live)
   const test = !!useMock()?.naira
   const base = usdcToBase(amount)
@@ -482,7 +482,7 @@ export function CashOut() {
 
   const { pending: order, status } = useOpenOrder('offramp', (s) => {
     if (s === 'completed') toast.success('Bank paid', `${ngn(koboToNgn(order!.amountNgnKobo))} is on its way to ${order!.bank ?? 'your bank'}.`)
-    else toast.error(s === 'expired' ? 'Order expired' : 'Order failed', 'Linq did not pay out. Contact support with the reference if you already sent USDC.')
+    else toast.error(s === 'expired' ? 'Order expired' : 'Order failed', 'The naira provider did not pay out. Contact support with the reference if you already sent USDC.')
   })
 
   useEffect(() => {
@@ -542,7 +542,7 @@ export function CashOut() {
 
   const settled = !!status && SETTLED.includes(status)
   const step = order ? (status === 'completed' ? 3 : status === 'processing' ? 2 : 1) : 0
-  const timeline = ['Rate locked for your amount', 'You send USDC from your wallet', 'Linq pays the bank account']
+  const timeline = ['Rate locked for your amount', 'You send USDC from your wallet', 'The naira provider pays the bank account']
   const receive = order ? koboToNgn(order.amountNgnKobo) : quote ? koboToNgn(quote.amountNgnKobo) : null
 
   return (
@@ -697,7 +697,7 @@ export function Bills() {
   const [customer, setCustomer] = useState('')
   const [amount, setAmount] = useState('')
   const [busy, setBusy] = useState(false)
-  const live = !!useFeatures()?.linq
+  const live = !!useFeatures()?.naira
 
   useEffect(() => {
     setItems(null)
@@ -731,7 +731,7 @@ export function Bills() {
           {!live ? (
             <div className="flex flex-col items-center p-10 text-center text-dim">
               <C.icon className="size-8" strokeWidth={1.4} />
-              <p className="mt-3">Providers load from Linq once a server is set.</p>
+              <p className="mt-3">Providers load from the naira provider once a server is set.</p>
             </div>
           ) : !items ? (
             <div className="grid place-items-center p-10 text-dim">

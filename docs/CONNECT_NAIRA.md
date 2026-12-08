@@ -7,15 +7,17 @@ anything else you price in naira.
 
 ## How it works
 
-1. **Verify a user once.** Send their name, email, phone and NIN. Klyro checks the NIN with Linq,
-   our licensed naira provider. Klyro never stores the NIN.
+1. **Register a user once.** Send their date of birth, BVN or NIN, and a bank account in their own
+   name (for refunds). The bank gives the account holder's legal name, which is the name used for
+   identity checks. Klyro stores the ID and account number encrypted and shows only their last four
+   digits. Paycrest, the naira provider, receives these details with each order.
 2. **Open an order** for an amount in naira. You get a bank account, the exact amount and an expiry.
    Show these to your user.
 3. **Your user transfers the naira** from their bank app.
 4. **You receive USDC** at your settlement address (your Klyro wallet by default), minus Klyro's fee,
    and a signed `naira.order.delivered` webhook with the `metadata` you attached. Credit the user then.
 
-Klyro only forwards the USDC once Linq reports the order complete **and** the USDC has actually
+Klyro only forwards the USDC once Paycrest reports the order settled **and** the USDC has actually
 arrived on-chain, and each payment can be used by one order only.
 
 ## Set up
@@ -36,7 +38,7 @@ import { KlyroServer, verifyWebhook } from '@klyro/sdk/connect/server'
 const klyro = new KlyroServer({ apiKey: process.env.KLYRO_API_KEY!, apiUrl: 'https://api.klyro.usestakesync.xyz' })
 
 // Once per user.
-await klyro.verifyNairaCustomer({ customerRef: user.id, firstName, lastName, email, phone, nin })
+await klyro.verifyNairaCustomer({ customerRef: user.id, birthDate: '1990-05-01', idType: 'BVN', idNumber, bankCode, accountNumber })
 
 // Each purchase. Reuse the same idempotencyKey on retries: you get the same order back.
 const { order } = await klyro.createNairaOrder({
@@ -67,7 +69,7 @@ All under `https://api.klyro.usestakesync.xyz/v1/connect`, with `x-klyro-key: <y
 | Call | What it does |
 | --- | --- |
 | `GET /naira/rate` | Naira per USDC now, Klyro's fee (`feeBps`), `minNgn` and `maxNgn` |
-| `POST /naira/customers` | `{ customerRef, firstName, lastName, email, phone, nin }`: register and verify a user (once) |
+| `POST /naira/customers` | `{ customerRef, birthDate, idType: 'BVN' \| 'NIN', idNumber, bankCode, accountNumber, email?, phone? }`: register a user (once); the answer carries `fullName` from the bank |
 | `GET /naira/customers/:customerRef` | `{ verified }` |
 | `POST /naira/orders` | `{ customerRef, amountNgn, idempotencyKey, metadata? }`: open an order |
 | `GET /naira/orders/:id` | The order, with its latest status |
@@ -114,12 +116,16 @@ Each event is retried with backoff if your endpoint fails.
 ## Errors
 
 Errors are JSON: `{ "error": "…", "code": "…" }`. Common codes: `customer_not_verified`,
-`nin_not_verified`, `nin_in_use` (the NIN is already verified elsewhere with Linq),
+`kyc_in_use` (the BVN or NIN already belongs to another customer), `too_young` (under 18),
+`bank_not_found` (the bank did not confirm the refund account),
 `naira_off` (not enabled on this deployment), `onramp_unavailable` (try again shortly).
 
 ## Limits and fees
 
 - From ₦1,000 to ₦500,000 per order.
+- Bank codes are Paycrest institution codes (for example `GTBINGLA`) from `GET /naira/banks`.
+- The user must pay from the bank account registered in their name. Naira from another person's
+  account is sent back (`refunded`).
 - Klyro's fee on collections and payouts: 0.2% of the USDC (`feeBps` from `/naira/rate`), taken inside
   the payment. The provider may add a small naira fee, included in `amountNgn`.
 

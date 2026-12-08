@@ -1,6 +1,6 @@
 /**
- * Client for the Klyro server. Anything that moves fiat (Linq) or sends email
- * runs there: the Linq API key creates orders that move real naira and must
+ * Client for the Klyro server. Anything that moves fiat (naira payments) or sends email
+ * runs there: the naira provider's API key creates orders that move real naira and must
  * never ship in a browser bundle. Routes and the error shape mirror Veil's
  * wraith service: every failure is { error, code }.
  */
@@ -10,7 +10,7 @@ export const API_URL: string | undefined = import.meta.env.VITE_KLYRO_API || und
 
 export interface Features {
   assistant: boolean
-  linq: boolean
+  naira: boolean
   email: boolean
   /** Server can relay signed actions to the Klyro program right now. */
   relay: boolean
@@ -25,7 +25,7 @@ export interface MockFlags {
   email: boolean
   relay: boolean
 }
-const NONE: Features = { assistant: false, linq: false, email: false, relay: false, accounts: false, recovery: false, emailGuardian: false }
+const NONE: Features = { assistant: false, naira: false, email: false, relay: false, accounts: false, recovery: false, emailGuardian: false }
 const NO_MOCK: MockFlags = { naira: false, email: false, relay: false }
 let mock: MockFlags = NO_MOCK
 let features: Features | null = null
@@ -63,7 +63,7 @@ export function useMock(): MockFlags | null {
 }
 
 /** True only when the server answered and has a key for this feature. */
-export const apiConfigured = (feature: keyof Features = 'linq') => !!features?.[feature]
+export const apiConfigured = (feature: keyof Features = 'naira') => !!features?.[feature]
 
 export class ApiError extends Error {
   code: string
@@ -98,7 +98,7 @@ export const email = {
   guardian: (_account?: string) => v1<{ guardian: string }>('POST', '/v1/guardians/email'),
 }
 
-/* ---------------------------------------------------------------- Linq naira rails */
+/* ---------------------------------------------------------------- Naira rails (legacy Solana) */
 /*
  * Session-bound /v1 routes (backend/src/ngn/routes.ts). Money crosses the wire as integer strings:
  * USDC in base units (6 decimals) and naira in kobo. Every order spends a locked quote.
@@ -177,7 +177,7 @@ export function explainApiError(e: unknown): { title: string; body?: string } {
     case 'not_configured':
       return { title: 'Not set up on the server', body: e.message }
     case 'mainnet_only':
-      return { title: 'Mainnet only', body: 'Linq has no sandbox, so naira rails refuse to run on devnet.' }
+      return { title: 'Mainnet only', body: 'The naira provider has no sandbox, so naira rails refuse to run on devnet.' }
     case 'rate_limited':
     case 'veil_rate_limited':
       return { title: 'Too many requests', body: e.retryAfterSeconds ? `Try again in ${e.retryAfterSeconds}s.` : 'Wait a moment and try again.' }
@@ -191,7 +191,7 @@ export function explainApiError(e: unknown): { title: string; body?: string } {
     case 'idempotency_conflict':
       return { title: 'Order already placed', body: 'Get a new quote to place another order.' }
     case 'provider_timeout':
-      return { title: 'Waiting on Linq', body: e.message }
+      return { title: 'Waiting on the naira provider', body: e.message }
     case 'unauthorized':
       return { title: 'Sign in again', body: e.message }
     default:

@@ -1,40 +1,42 @@
 /**
- * Buying USDC with naira for a Klyro account on Stellar, through Linq for Business (B2B onramp,
- * https://switch.uselinq.xyz/llms-full.txt).
+ * Buying USDC with naira for a Klyro account on Stellar, through Paycrest (settled on Base) and
+ * Circle CCTP.
  *
- *   1. Once per account: POST /accounts/:address/onramp/customer provisions a Linq customer and
- *      verifies the NIN with Linq. The NIN goes to Linq and is never stored or logged here.
- *   2. POST /accounts/:address/onramp: an order for an amount of USDC at Linq's NGN-per-USD rate.
- *      Linq answers with a bank account to pay the naira into, valid until expiresAt.
- *   3. Linq can only deliver to a G account, and a Klyro account is a contract, so Linq delivers
- *      to the paymaster. Klyro forwards the USDC (less its fee) to the account only once Linq
- *      reports the order completed AND a matching, unclaimed USDC payment has reached the
- *      paymaster on-chain. Each payment can be claimed by one order only.
+ *   1. Once per account: a naira profile (naira_profiles). Paycrest needs the buyer's legal name,
+ *      date of birth and BVN or NIN on every order, plus a refund bank account in the same name.
+ *      The name is the one the bank holds for that account. The ID and account number are sealed.
+ *   2. POST /accounts/:address/onramp: a Paycrest order for an amount of USDC, delivered to
+ *      Klyro's Base wallet. Paycrest answers with a bank account to pay and the exact naira.
+ *   3. Paycrest settles: the Base wallet burns the USDC less Klyro's fee over CCTP, with Circle's
+ *      CctpForwarder on Stellar as recipient and the account in the hook. Once Circle attests,
+ *      the paymaster calls mint_and_forward and the USDC lands in the account.
  *
- * Mainnet only, every order moves real money. Off unless cash-out is on (LINQ_ENABLED=1, a key,
- * Stellar mainnet) and STELLAR_ONRAMP_ENABLED is not 0.
+ * Paycrest sells stablecoins only: buying XLM waits for a swap step (Soroswap).
+ * Mainnet only, every order moves real money. Off unless PAYCREST_ENABLED=1, the keys, a Base
+ * settlement key, Stellar mainnet, and STELLAR_ONRAMP_ENABLED is not 0.
  */
-import { createHash } from 'node:crypto'
 import type { Ctx } from '../../configuration/context'
 import { ApiError, bad, unavailable } from '../../exception/errors'
 import { randomToken } from '../../utils/encoding'
-import { paymasterTransfer } from './core'
+import { baseWallet } from '../../gateway/base'
+import { paycrestOnramp, paycrestOrder, paycrestRate, type OnrampKyc, type PaycrestStatus } from '../../gateway/paycrest'
+import { completeToStellar, sendToStellar, toCctp, toStellar } from '../cctp/cctp'
 import { fromUnits, toUnits } from './actions'
-import { stellarNet, tokens } from './net'
-import { HORIZON, cashoutOff, dec, linq } from './cashout'
+import { stellarNet } from './net'
+import { banks, cashoutOff, dec, verifyBank } from './cashout'
+import { hash } from './kyc'
+import { decryptSecret, encryptSecret } from './secrets'
 
+export type OnrampAsset = 'USDC'
 type Status = 'awaiting_payment' | 'processing' | 'received' | 'delivered' | 'failed' | 'expired' | 'refunding' | 'refunded'
 const FINAL = new Set<Status>(['delivered', 'failed', 'expired', 'refunded'])
 
 export function onrampOff(ctx: Ctx): string | null {
   const why = cashoutOff(ctx)
-  if (why) return why.replace('Cash-out to a bank', 'Buying with naira')
+  if (why) return why.replace('Cash-out to a bank', 'Buying with naira').replace('Cash-out runs', 'Buying with naira runs')
   if (!ctx.cfg.STELLAR_ONRAMP_ENABLED) return 'Buying with naira is not enabled on this deployment.'
   return null
 }
-
-/** Klyro's reference for an account at Linq: stable, and reveals nothing about the address. */
-export const customerRef = (address: string) => `kly_${createHash('sha256').update(address).digest('hex').slice(0, 24)}`
 
 /** Klyro's fee on `usdc` delivered, in base units. */
 const feeUnits = (ctx: Ctx, usdc: bigint) => (usdc * BigInt(ctx.cfg.STELLAR_ONRAMP_FEE_BPS)) / 10_000n
@@ -42,11 +44,11 @@ const feeUnits = (ctx: Ctx, usdc: bigint) => (usdc * BigInt(ctx.cfg.STELLAR_ONRA
 export function publicOrder(o: Record<string, any>) {
   return {
     id: o.id,
+    asset: 'USDC' as OnrampAsset,
     amountUsdc: o.amount_usdc,
     feeUsdc: o.fee_usdc,
     deliverUsdc: o.deliver_usdc,
     amountNgn: o.amount_ngn,
-    linqFeeNgn: o.linq_fee_ngn,
     rate: o.rate,
     payTo: { bank: o.pay_bank, accountNumber: o.pay_account, accountName: o.pay_account_name },
     expiresAt: o.expires_at,
@@ -57,18 +59,82 @@ export function publicOrder(o: Record<string, any>) {
   }
 }
 
-/** Linq's onramp status (free text) → order status; null leaves the order as it is. */
-function next(s: string): Status | null {
-  const v = s.trim().toLowerCase()
-  if (v === 'completed') return 'received'
-  if (v === 'fiat received' || v.startsWith('processing: in crypto') || v.startsWith('processing: sending') || v === 'crypto confirmed') return 'processing'
-  if (v === 'failed') return 'failed'
-  if (v === 'expired') return 'expired'
-  if (v.includes('fiat refund')) return v === 'fiat refunded' ? 'refunded' : 'refunding'
+// ---------------------------------------------------------------- naira profile
+
+export interface NairaProfileInput {
+  birthDate: string
+  idType: 'BVN' | 'NIN'
+  idNumber: string
+  bankCode: string
+  accountNumber: string
+  email?: string
+  phone?: string
+}
+interface Sealed {
+  birthDate: string
+  idNumber: string
+  bankCode: string
+  accountNumber: string
+  email?: string
+  phone?: string
+}
+
+/** A profile as its owner sees it: nothing that identifies them beyond last four digits. */
+export const publicProfile = (p: Record<string, any> | undefined) =>
+  p ? { fullName: p.full_name, idType: p.id_type, idLast4: p.id_last4, refundBank: p.refund_bank, refundAccountLast4: p.refund_last4, verified: true } : null
+
+/**
+ * Saves the naira profile for `key` (a wallet address, or app:<id>:<customerRef> for a Connect
+ * customer). The legal name is the one the bank holds for the refund account. One BVN or NIN
+ * serves one profile.
+ */
+export async function saveProfile(ctx: Ctx, key: string, i: NairaProfileInput) {
+  const age = (Date.now() - Date.parse(i.birthDate)) / (365.25 * 86400_000)
+  if (!Number.isFinite(age) || age < 18 || age > 120) throw bad('You must be 18 or older to buy with naira.', 'too_young')
+  const idHash = hash(ctx, i.idType.toLowerCase(), i.idNumber)
+  const taken = (await ctx.db.query('select 1 from naira_profiles where id_hash = $1 and address <> $2', [idHash, key])).rowCount
+  if (taken) throw new ApiError(409, 'kyc_in_use', `That ${i.idType} is already used by another Klyro account.`)
+  const bank = (await banks(ctx)).find((b) => b.code === i.bankCode)
+  if (!bank) throw bad('Choose a bank from the list.')
+  const fullName = await verifyBank(ctx, i.bankCode, i.accountNumber)
+  const sealed: Sealed = { birthDate: i.birthDate, idNumber: i.idNumber, bankCode: i.bankCode, accountNumber: i.accountNumber, email: i.email, phone: i.phone }
+  const { rows } = await ctx.db
+    .query(
+      `insert into naira_profiles (address, full_name, id_type, id_last4, id_hash, refund_bank, refund_last4, sealed) values ($1,$2,$3,$4,$5,$6,$7,$8)
+       on conflict (address) do update set full_name = $2, id_type = $3, id_last4 = $4, id_hash = $5, refund_bank = $6, refund_last4 = $7, sealed = $8, updated_at = now() returning *`,
+      [key, fullName, i.idType, i.idNumber.slice(-4), idHash, bank.name, i.accountNumber.slice(-4), encryptSecret(ctx, JSON.stringify(sealed))],
+    )
+    .catch((e) => {
+      if ((e as { code?: string }).code === '23505') throw new ApiError(409, 'kyc_in_use', `That ${i.idType} is already used by another Klyro account.`)
+      throw e
+    })
+  return rows[0]
+}
+
+export async function loadProfile(ctx: Ctx, key: string) {
+  return (await ctx.db.query('select * from naira_profiles where address = $1', [key])).rows[0] as Record<string, any> | undefined
+}
+
+// ---------------------------------------------------------------- orders
+
+/** Paycrest's status → order status; null leaves the order as it is. */
+function next(s: PaycrestStatus): Status | null {
+  if (s === 'settled') return 'received'
+  if (s === 'pending' || s === 'fulfilling' || s === 'fulfilled' || s === 'validated' || s === 'settling' || s === 'deposited') return 'processing'
+  if (s === 'expired') return 'expired'
+  if (s === 'cancelled') return 'failed'
+  if (s === 'refunding') return 'refunding'
+  if (s === 'refunded') return 'refunded'
   return null
 }
 
-/** Reads Linq's view of an order, then delivers the USDC once it has really arrived. */
+const set = async (ctx: Ctx, id: string, cols: Record<string, unknown>, where = '') => {
+  const keys = Object.keys(cols)
+  const { rows } = await ctx.db.query(`update onramp_orders set ${keys.map((k, i) => `${k} = $${i + 2}`).join(', ')}, updated_at = now() where id = $1 ${where} returning *`, [id, ...keys.map((k) => cols[k])])
+  return rows[0] as Record<string, any> | undefined
+}
+
+/** Reads Paycrest's view of an order, then delivers the USDC over CCTP once it has settled on Base. */
 export async function refresh(ctx: Ctx, o: Record<string, any>): Promise<Record<string, any>> {
   const before = o.status
   const after = await advance(ctx, o)
@@ -78,82 +144,51 @@ export async function refresh(ctx: Ctx, o: Record<string, any>): Promise<Record<
 
 async function advance(ctx: Ctx, o: Record<string, any>): Promise<Record<string, any>> {
   if (FINAL.has(o.status)) return o
-  if (['awaiting_payment', 'processing', 'refunding'].includes(o.status) && o.linq_order_id) {
-    const s = await linq<{ status?: string }>(ctx, `/b2b/onramp/status?customerRef=${encodeURIComponent(o.customer_ref)}&orderId=${encodeURIComponent(o.linq_order_id)}`)
-    const to = s.status ? next(s.status) : null
-    if (s.status && (to || s.status !== o.linq_status)) {
-      const { rows } = await ctx.db.query(
-        `update onramp_orders set status = coalesce($2, status), linq_status = $3, updated_at = now() where id = $1 and status in ('awaiting_payment', 'processing', 'refunding') returning *`,
-        [o.id, to, s.status],
-      )
-      o = rows[0] ?? o
-    }
-    // Linq never confirmed a payment and the window has long passed.
-    if (o.status === 'awaiting_payment' && new Date(o.expires_at).getTime() + 30 * 60_000 < Date.now()) {
-      const { rows } = await ctx.db.query(`update onramp_orders set status = 'expired', updated_at = now() where id = $1 and status = 'awaiting_payment' returning *`, [o.id])
-      o = rows[0] ?? o
+  if (['awaiting_payment', 'processing', 'refunding'].includes(o.status) && o.paycrest_order_id) {
+    const p = await paycrestOrder(ctx, o.paycrest_order_id)
+    const to = next(p.status)
+    if (to !== null || p.status !== o.paycrest_status) {
+      const error = p.refundReason === 'payer_mismatch' ? 'The naira came from a bank account in another name, so it was sent back. Pay from your own account.' : null
+      o = (await set(ctx, o.id, { status: to ?? o.status, paycrest_status: p.status, ...(error ? { error } : {}) }, `and status in ('awaiting_payment', 'processing', 'refunding')`)) ?? o
     }
   }
   if (o.status === 'received') return deliver(ctx, o)
   return o
 }
 
-/** Finds Linq's USDC payment for this order at the paymaster, claims it, and forwards it to the account. */
+/** Burns the order's USDC (less Klyro's fee) on Base to the account, then mints it on Stellar. Each step is claimed once. */
 async function deliver(ctx: Ctx, o: Record<string, any>) {
   const n = stellarNet(ctx)
-  if (!n || o.delivered_tx) return o
-  if (!o.received_tx) {
-    const r = await ctx.fetch(`${HORIZON[n.name]}/accounts/${n.paymaster.publicKey()}/payments?order=desc&limit=200`, { signal: AbortSignal.timeout(20_000) }).catch(() => null)
-    if (!r?.ok) return o
-    const j = (await r.json().catch(() => null)) as { _embedded?: { records?: Record<string, any>[] } } | null
-    const want = toUnits(o.amount_usdc)
-    const since = new Date(o.created_at).getTime() - 60_000
-    // Payments already claimed by another onramp order, or refunds of a cash-out, are never matched.
-    const claimed = new Set<string>(
-      (await ctx.db.query(`select received_tx as tx from onramp_orders where received_tx is not null union select refund_from_tx from cashout_orders where refund_from_tx is not null`)).rows.map((x) => x.tx),
-    )
-    const cashoutDeposits = new Set<string>((await ctx.db.query(`select pay_to from cashout_orders where created_at > now() - interval '30 days'`)).rows.map((x) => x.pay_to))
-    const hit = (j?._embedded?.records ?? [])
-      .filter(
-        (p) =>
-          p.type === 'payment' &&
-          p.to === n.paymaster.publicKey() &&
-          p.asset_code === 'USDC' &&
-          p.asset_issuer === n.usdcIssuer &&
-          p.transaction_successful !== false &&
-          !claimed.has(p.transaction_hash) &&
-          !cashoutDeposits.has(p.from) &&
-          Date.parse(p.created_at) >= since &&
-          toUnits(String(p.amount)) === want,
-      )
-      .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))[0]
-    if (!hit) {
-      // Linq says it's done but no payment of exactly this amount came (a different amount was
-      // transferred, say): flag it for staff instead of waiting quietly forever.
-      if (!o.error && Date.now() - new Date(o.updated_at).getTime() > 2 * 3600_000) {
-        const { rows } = await ctx.db.query(`update onramp_orders set error = $2 where id = $1 and error is null returning *`, [o.id, `Linq reports this order complete, but no USDC payment of exactly ${o.amount_usdc} reached Klyro. Check the paymaster's payments for a different amount and forward it by hand.`])
-        return rows[0] ?? o
-      }
+  const w = baseWallet(ctx)
+  if (!n || !w) return o
+  if (!o.bridge_tx) {
+    const units = toCctp(toUnits(o.deliver_usdc))
+    // Paycrest says settled; make sure the USDC is really on Base before sending it on.
+    if ((await w.usdcBalance()) < units) {
+      if (!o.error && Date.now() - new Date(o.updated_at).getTime() > 2 * 3600_000)
+        return (await set(ctx, o.id, { error: `Paycrest reports this order settled, but Klyro's Base wallet holds less than ${o.deliver_usdc} USDC. Check the wallet and deliver by hand.` }, `and error is null`)) ?? o
       return o
     }
-    const { rows } = await ctx.db
-      .query(`update onramp_orders set received_tx = $2, updated_at = now() where id = $1 and received_tx is null returning *`, [o.id, hit.transaction_hash])
-      .catch(() => ({ rows: [] as Record<string, any>[] })) // another order claimed it first (unique)
-    if (!rows[0]) return o
-    o = rows[0]
+    const claimed = await set(ctx, o.id, { bridge_tx: 'sending' }, `and bridge_tx is null and status = 'received'`)
+    if (!claimed) return o
+    try {
+      return (await set(ctx, o.id, { bridge_tx: await sendToStellar(w, n, units, o.address) })) ?? o
+    } catch (e) {
+      // Unknown whether the burn went out: a person checks before anything is sent again.
+      ctx.log.error({ order: o.id, err: (e as Error).message }, 'onramp burn on Base failed; needs a manual check')
+      return (await set(ctx, o.id, { error: `sending from Base failed: ${(e as Error).message.slice(0, 200)}` })) ?? o
+    }
   }
-  // Claim the delivery first so two workers can never pay it twice.
-  const { rows } = await ctx.db.query(`update onramp_orders set delivered_tx = 'sending', updated_at = now() where id = $1 and status = 'received' and delivered_tx is null returning *`, [o.id])
-  if (!rows[0]) return o
+  if (o.bridge_tx === 'sending' || o.delivered_tx) return o
+  const claimed = await set(ctx, o.id, { delivered_tx: 'sending' }, `and delivered_tx is null`)
+  if (!claimed) return o
   try {
-    const sent = await paymasterTransfer(n, tokens(n).USDC.contract, o.address, toUnits(o.deliver_usdc))
-    const done = await ctx.db.query(`update onramp_orders set status = 'delivered', delivered_tx = $2, updated_at = now() where id = $1 returning *`, [o.id, sent.hash])
-    return done.rows[0]
+    const done = await completeToStellar(ctx, n, o.bridge_tx)
+    if (!done) return (await set(ctx, o.id, { delivered_tx: null })) ?? o
+    return (await set(ctx, o.id, { status: 'delivered', delivered_tx: done.hash, deliver_usdc: fromUnits(done.stellarUnits), error: null })) ?? o
   } catch (e) {
-    // Leave it claimed: a payment that may have gone through must be checked by a person, not retried.
-    const done = await ctx.db.query(`update onramp_orders set error = $2, updated_at = now() where id = $1 returning *`, [o.id, `delivery to the account failed: ${(e as Error).message.slice(0, 200)}`])
-    ctx.log.error({ order: o.id, err: (e as Error).message }, 'onramp delivery failed')
-    return done.rows[0]
+    ctx.log.error({ order: o.id, err: (e as Error).message }, 'onramp mint on Stellar failed; needs a manual check')
+    return (await set(ctx, o.id, { error: `minting on Stellar failed: ${(e as Error).message.slice(0, 200)}` })) ?? o
   }
 }
 
@@ -161,61 +196,51 @@ async function deliver(ctx: Ctx, o: Record<string, any>) {
 export async function onrampTick(ctx: Ctx) {
   if (onrampOff(ctx)) return
   const { rows } = await ctx.db.query(
-    `select * from onramp_orders where status in ('awaiting_payment', 'processing', 'refunding') or (status = 'received' and (delivered_tx is null)) order by updated_at limit 20`,
+    `select * from onramp_orders
+      where paycrest_order_id is not null and (status in ('awaiting_payment', 'processing', 'refunding') or (status = 'received' and (bridge_tx is null or bridge_tx <> 'sending') and delivered_tx is null))
+      order by updated_at limit 20`,
   )
   for (const o of rows) await refresh(ctx, o).catch((e) => ctx.log.warn({ order: o.id, err: (e as Error).message }, 'onramp refresh failed'))
 }
 
-/** For the Linq webhook: the onramp order with this Linq order ID, refreshed. True when found. */
-export async function onrampWebhook(ctx: Ctx, linqOrderId: string) {
-  const { rows } = await ctx.db.query('select * from onramp_orders where linq_order_id = $1', [linqOrderId])
+/** For the Paycrest webhook: the onramp order with this Paycrest order ID, refreshed. True when found. */
+export async function onrampWebhook(ctx: Ctx, paycrestId: string) {
+  const { rows } = await ctx.db.query('select * from onramp_orders where paycrest_order_id = $1', [paycrestId])
   if (!rows[0]) return false
   if (!onrampOff(ctx)) await refresh(ctx, rows[0]).catch((e) => ctx.log.warn({ order: rows[0].id, err: (e as Error).message }, 'onramp webhook refresh failed'))
   return true
 }
 
 /**
- * Provisions a Linq customer and verifies the NIN (once). Provisioning is idempotent and reports
- * whether Linq already verified this customer, so a lost answer on an earlier try is recovered.
+ * Opens a naira purchase for the holder of `profileKey`'s profile: Paycrest shows a bank account to
+ * pay, settles USDC on Base, and Klyro sends it (less its fee) to `deliverTo` on Stellar. For a
+ * Connect app's order, appId, metadata and the app's idempotency key ride along.
  */
-export async function verifyCustomer(ctx: Ctx, ref: string, p: { firstName: string; lastName: string; email: string; phone: string }, nin: string) {
-  const provision = () => linq<{ verified?: boolean }>(ctx, '/b2b/customers', { method: 'POST', body: { customerRef: ref, firstName: p.firstName, lastName: p.lastName, email: p.email, phone: p.phone } })
-  if ((await provision()).verified) return
-  const k = await linq<{ verified?: boolean; status?: string }>(ctx, '/b2b/customers/kyc', { method: 'POST', body: { customerRef: ref, nin } }).catch(async (e: ApiError) => {
-    if (!/already been used|already used|already verified/i.test(e.message)) throw e
-    // An earlier attempt may have verified this very customer at Linq while its answer was lost
-    // (Linq's host sleeps; a first call can time out). If so, that NIN is this customer's.
-    if ((await provision()).verified) return { verified: true }
-    throw new ApiError(409, 'nin_in_use', 'This NIN is already verified with Linq, our naira provider, for another account: an earlier Klyro wallet or another app that uses Linq. Sign in with that Klyro wallet, or ask Linq support to release the NIN, then try again.')
-  })
-  if (!k.verified) throw new ApiError(422, 'nin_not_verified', 'Linq could not verify that NIN against the name given. Check both and try again.')
-}
-
-/**
- * Opens a naira purchase: Linq shows a bank account to pay, delivers USDC to the paymaster, and
- * Klyro forwards it (less its fee) to `deliverTo` once it has arrived. For a Connect app's order,
- * appId, metadata and the app's idempotency key ride along.
- */
-export async function openOrder(ctx: Ctx, o: { linqRef: string; amountNgn: number; deliverTo: string; appId?: string; appCustomerRef?: string; metadata?: unknown; idempotencyKey?: string }) {
+export async function openOrder(ctx: Ctx, o: { profileKey: string; amountNgn: number; deliverTo: string; appId?: string; appCustomerRef?: string; metadata?: unknown; idempotencyKey?: string }) {
   const n = stellarNet(ctx)!
-  const rate = await onrampRate(ctx)
-  // Whole cents of USDC that the naira buys at this rate (rounded down: never promise more).
+  const w = baseWallet(ctx)!
+  const profile = await loadProfile(ctx, o.profileKey)
+  if (!profile) throw new ApiError(400, 'customer_not_verified', 'Add your details before buying with naira.')
+  const s = JSON.parse(decryptSecret(ctx, profile.sealed)) as Sealed
+  const { rate } = await onrampQuote(ctx, o.amountNgn)
+  // Whole cents of USDC the naira buys at this rate (rounded down: never promise more).
   const usdc = toUnits((Math.floor((o.amountNgn / rate) * 100) / 100).toFixed(2))
   if (usdc <= 0n) throw bad('That amount is too small.')
   const fee = feeUnits(ctx, usdc)
+  // CCTP carries 6 decimals; keep the delivery whole in them.
+  const deliver = toStellar(toCctp(usdc - fee))
   const id = `onr_${randomToken(8)}`
-  // Not retried: the onramp endpoint takes no idempotency key, so a retry could open a second order.
-  const l = await linq<{ orderId?: string; accountNumber?: string; bankName?: string; accountName?: string; amountNgn?: number; amountStableCoin?: number; fee?: number; expiresAt?: string; status?: string }>(ctx, '/b2b/onramp', {
-    method: 'POST',
-    body: { customerRef: o.linqRef, amountStableCoin: Number(fromUnits(usdc)), currency: 'NGN', walletAddress: n.paymaster.publicKey(), rate, coin: { stellar: true } },
-  })
-  if (!l.orderId || !l.accountNumber || !l.bankName || typeof l.amountNgn !== 'number' || (typeof l.amountStableCoin === 'number' && toUnits(dec(l.amountStableCoin, 7)) !== usdc))
-    throw unavailable('The naira provider answered with an order Klyro cannot use.', 'onramp_unavailable')
-  const expires = l.expiresAt && !Number.isNaN(Date.parse(l.expiresAt)) ? new Date(l.expiresAt) : new Date(Date.now() + 30 * 60_000)
+  const kyc: OnrampKyc = { fullName: profile.full_name, birthDate: s.birthDate, idType: profile.id_type, idNumber: s.idNumber, email: s.email, phone: s.phone }
+  // Not retried: a retry could open a second order.
+  const p = await paycrestOnramp(ctx, { amountUsdc: fromUnits(usdc), reference: id, deliverTo: w.address, refund: { institution: s.bankCode, accountNumber: s.accountNumber, accountName: profile.full_name }, kyc })
+  const pa = p.providerAccount
+  if (!p.id || !pa?.accountIdentifier || !pa.amountToTransfer || (pa.currency && pa.currency !== 'NGN')) throw unavailable('The naira provider answered with an order Klyro cannot use.', 'onramp_unavailable')
+  const bankName = pa.institution ? ((await banks(ctx).catch(() => [])).find((b) => b.code === pa.institution)?.name ?? pa.institution) : 'Bank'
+  const expires = pa.validUntil && !Number.isNaN(Date.parse(pa.validUntil)) ? new Date(pa.validUntil) : new Date(Date.now() + 30 * 60_000)
   const { rows } = await ctx.db.query(
-    `insert into onramp_orders (id, address, network, customer_ref, linq_order_id, amount_usdc, fee_usdc, deliver_usdc, amount_ngn, linq_fee_ngn, rate, pay_bank, pay_account, pay_account_name, expires_at, linq_status, app_id, metadata, idempotency_key, app_customer_ref)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) returning *`,
-    [id, o.deliverTo, n.name, o.linqRef, l.orderId, fromUnits(usdc), fromUnits(fee), fromUnits(usdc - fee), dec(l.amountNgn, 2), typeof l.fee === 'number' ? dec(l.fee, 2) : null, dec(rate, 2), l.bankName, l.accountNumber, l.accountName ?? 'Linq', expires, l.status ?? null, o.appId ?? null, o.metadata === undefined ? null : JSON.stringify(o.metadata), o.idempotencyKey ?? null, o.appCustomerRef ?? null],
+    `insert into onramp_orders (id, address, network, customer_ref, paycrest_order_id, paycrest_status, amount_usdc, fee_usdc, deliver_usdc, amount_ngn, rate, pay_bank, pay_account, pay_account_name, expires_at, app_id, metadata, idempotency_key, app_customer_ref, asset)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,'USDC') returning *`,
+    [id, o.deliverTo, n.name, o.profileKey, p.id, p.status, fromUnits(usdc), fromUnits(usdc - deliver), fromUnits(deliver), dec(pa.amountToTransfer, 2), dec(p.rate ?? rate, 2), bankName, pa.accountIdentifier, pa.accountName ?? 'Paycrest', expires, o.appId ?? null, o.metadata === undefined ? null : JSON.stringify(o.metadata), o.idempotencyKey ?? null, o.appCustomerRef ?? null],
   )
   return rows[0]
 }
@@ -235,24 +260,23 @@ export function appOrder(o: Record<string, any>) {
   return { ...rest, customerRef: o.app_customer_ref ?? null, settleTo: o.address, payTo, metadata: o.metadata ?? null }
 }
 
-/** Linq's NGN per USD for an onramp (Paycrest's USDC rate plus Linq's markup). */
 /**
- * Linq's naira rate. For a preview (`cached`), a slow or failed lookup falls back to the last good
- * rate from the past 15 minutes; an order always prices at the live rate.
+ * Paycrest's naira per USDC for buying `amountNgn`' worth. For a preview (`cached`), a slow or
+ * failed lookup falls back to the last good rate from the past 15 minutes; an order always prices live.
  */
-export async function onrampRate(ctx: Ctx, { cached = false } = {}) {
+export async function onrampQuote(ctx: Ctx, amountNgn = 10_000, { cached = false } = {}) {
   const KEY = 'onramp:rate'
   try {
-    const r = await linq<unknown>(ctx, '/onramprate', { auth: false })
-    const v = typeof r === 'number' ? r : typeof r === 'object' && r && typeof (r as { rate?: unknown }).rate === 'number' ? (r as { rate: number }).rate : NaN
-    if (!Number.isFinite(v) || v < 100 || v > 100_000) throw unavailable('The naira rate is not available right now.', 'onramp_unavailable')
-    await ctx.redis.set(KEY, String(v), 'EX', 900).catch(() => {})
-    return v
+    const q = await paycrestRate(ctx, 'buy', amountNgn / 1500)
+    await ctx.redis.set(KEY, String(q.rate), 'EX', 900).catch(() => {})
+    return q
   } catch (e) {
     if (!cached) throw e
     const last = Number(await ctx.redis.get(KEY).catch(() => null))
-    if (last > 0) return last
+    if (last > 0) return { rate: last, providerIds: [] as string[] }
     throw e
   }
 }
 
+/** Naira per USDC (a number), for previews and Connect. */
+export const onrampRate = async (ctx: Ctx, opts: { cached?: boolean } = {}) => (await onrampQuote(ctx, 10_000, opts)).rate

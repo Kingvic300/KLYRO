@@ -8,7 +8,8 @@ import { rateLimit } from '../utils/ratelimit'
 import { randomToken } from '../utils/encoding'
 import { fromUnits, toUnits } from './stellar/actions'
 import { stellarNet, type StellarDeployment } from './stellar/net'
-import { bankFields, banks, cashoutFee, cashoutOff, linq, publicOrder, quotePayout, refresh, refundStranded } from './stellar/cashout'
+import { bankFields, banks, cashoutFee, cashoutOff, publicOrder, quotePayout, refresh, refundStranded, verifyBank } from './stellar/cashout'
+import { paycrestRate } from '../gateway/paycrest'
 import { event } from './stellar/events'
 
 /** Helpers shared by this service's routes. */
@@ -31,8 +32,8 @@ export class CashoutService {
     const ctx = this.ctx
     const why = cashoutOff(ctx)
     if (why) return ({ enabled: false, reason: why, banks: [], rate: null, feeBps: ctx.cfg.STELLAR_CASHOUT_FEE_BPS })
-    const [list, rate] = await Promise.all([banks(ctx), linq<{ rate?: number }>(ctx, '/b2b/rate', { auth: false }).catch(() => null)])
-    return { enabled: true, banks: list, rate: typeof rate?.rate === 'number' ? rate.rate : null, feeBps: ctx.cfg.STELLAR_CASHOUT_FEE_BPS }
+    const [list, rate] = await Promise.all([banks(ctx), paycrestRate(ctx, 'sell', 10).catch(() => null)])
+    return { enabled: true, banks: list, rate: rate?.rate ?? null, feeBps: ctx.cfg.STELLAR_CASHOUT_FEE_BPS }
   }
 
   async postAccountsByAddressCashoutVerifyBank(wallet: string, body: Reader) {
@@ -41,9 +42,9 @@ export class CashoutService {
     on()
     await rateLimit(ctx.redis, `cashout:vb:${wallet}`, 20, 3600)
     const i = body(z.object(bankFields))
-    const v = await linq<{ accountName?: string; bankName?: string }>(ctx, '/b2b/verifybank', { method: 'POST', body: { bankCode: i.bankCode, accountNumber: i.accountNumber } })
-    if (!v.accountName) throw bad('The bank did not recognise that account.', 'bank_not_found')
-    return { accountName: v.accountName, bankName: v.bankName ?? null }
+    const accountName = await verifyBank(ctx, i.bankCode, i.accountNumber)
+    const bank = (await banks(ctx)).find((b) => b.code === i.bankCode)
+    return { accountName, bankName: bank?.name ?? null }
   }
 
   async postAccountsByAddressCashout(wallet: string, body: Reader) {
@@ -53,14 +54,14 @@ export class CashoutService {
     const n = on()
     await rateLimit(ctx.redis, `cashout:q:${address}`, 10, 3600)
     // viaApp: opened from that app's cashOut() popup; the app then gets cashout.<status> webhooks.
-    const i = body(z.object({ ...bankFields, amountNgn: z.number().min(100).max(ctx.cfg.LINQ_MAX_NGN), viaApp: z.string().regex(/^app_[\w-]{1,40}$/).optional() }))
+    const i = body(z.object({ ...bankFields, amountNgn: z.number().min(100).max(ctx.cfg.NAIRA_MAX_NGN), viaApp: z.string().regex(/^app_[\w-]{1,40}$/).optional() }))
     const viaApp = i.viaApp ? ((await ctx.db.query('select id from dev_apps where id = $1 and revoked_at is null', [i.viaApp])).rows[0]?.id ?? null) : null
-    // Priced only: Linq hears of it once the user has paid (fundCashout).
+    // Priced only: Paycrest hears of it once the USDC has reached Base (after fundCashout).
     const opened = await quotePayout(ctx, { bankCode: i.bankCode, accountNumber: i.accountNumber, amountNgn: i.amountNgn, owner: address })
     const usdc = opened.amount_usdc as string
     const fee = cashoutFee(ctx, usdc)
     const total = fromUnits(toUnits(usdc) + (fee ? toUnits(fee) : 0n))
-    // The user pays Klyro the amount and the fee, tied to this order; Klyro then funds Linq.
+    // The user pays Klyro the amount and the fee, tied to this order; Klyro then sends it on to Paycrest.
     const requestId = randomToken(9)
     await ctx.db.query(`insert into payment_requests (id, network, to_address, asset, amount, memo, expires_at) values ($1,$2,$3,'USDC',$4,$5,$6)`, [requestId, n.name, n.paymaster.publicKey(), total, `Klyro cash-out ${opened.id}`, opened.deadline ?? new Date(Date.now() + 30 * 60_000)])
     const row = (await ctx.db.query(`update cashout_orders set fee_usdc = $2, request_id = $3, via_app_id = $4 where id = $1 returning *`, [opened.id, fee, requestId, viaApp])).rows[0]
@@ -76,7 +77,7 @@ export class CashoutService {
     const { rows } = await ctx.db.query('select * from cashout_orders where id = $1 and address = $2 and app_id is null', [id, address])
     const o = rows[0]
     if (!o) throw notFound()
-    // Paid to Klyro: Klyro recorded the deposit itself when it funded Linq.
+    // Paid to Klyro: Klyro recorded the deposit itself when it sent it on.
     if (o.status !== 'awaiting_deposit' || o.request_id) return ({ order: publicOrder(o) })
     // Only a confirmed transfer from this account, of this amount, to this order's address counts.
     const paid = await ctx.db.query(

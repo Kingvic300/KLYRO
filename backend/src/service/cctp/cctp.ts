@@ -19,6 +19,7 @@
 import { Address, StrKey, nativeToScVal, xdr } from '@stellar/stellar-sdk'
 import { bytesToHex, hexToBytes, pad, type Hex } from 'viem'
 import type { Ctx } from '../../configuration/context'
+import type { BaseWallet } from '../../gateway/base'
 import { paymasterInvoke, server } from '../stellar/core'
 import type { StellarDeployment } from '../stellar/net'
 
@@ -148,4 +149,36 @@ export function mintAndForward(n: StellarDeployment, a: Pick<Attested, 'message'
 export function burnToStellarArgs(n: StellarDeployment, cctpUnits: bigint, recipient: string) {
   const fwd = contractBytes32(STELLAR_CCTP[n.name].forwarder)
   return { units: cctpUnits, domain: DOMAIN.stellar, mintRecipient: fwd, destinationCaller: fwd, maxFee: 0n, minFinality: STANDARD, hookData: forwarderHook(recipient) }
+}
+
+/**
+ * The settlement wallet sends `cctpUnits` (6 decimals) from Base to `recipient` on Stellar.
+ * Returns the Base burn hash; finish with completeToStellar once Circle attests.
+ */
+export async function sendToStellar(w: BaseWallet, n: StellarDeployment, cctpUnits: bigint, recipient: string) {
+  if (cctpUnits <= 0n) throw new Error('nothing to send')
+  return w.burn(burnToStellarArgs(n, cctpUnits, recipient))
+}
+
+/** Mints a Base → Stellar transfer on Stellar. Null while Circle has not attested yet. */
+export async function completeToStellar(ctx: Ctx, n: StellarDeployment, baseBurnTx: string) {
+  const a = await attestation(ctx, n.name, DOMAIN.base, baseBurnTx)
+  if (!a) return null
+  if (a.parsed.destinationDomain !== DOMAIN.stellar || a.parsed.mintRecipient !== contractBytes32(STELLAR_CCTP[n.name].forwarder)) throw new Error(`attested message for ${baseBurnTx} is not a transfer to Klyro on Stellar`)
+  const sent = await mintAndForward(n, a)
+  return { hash: sent.hash, stellarUnits: toStellar(a.parsed.amount - a.parsed.feeExecuted) }
+}
+
+/**
+ * Receives a Stellar → Base transfer into the settlement wallet. Null while Circle has not
+ * attested yet. `cctpUnits` is what arrived (6 decimals).
+ */
+export async function completeToBase(ctx: Ctx, w: BaseWallet, n: StellarDeployment, stellarBurnTx: string) {
+  const a = await attestation(ctx, n.name, DOMAIN.stellar, stellarBurnTx)
+  if (!a) return null
+  if (a.parsed.destinationDomain !== DOMAIN.base || a.parsed.mintRecipient !== evmBytes32(w.address)) throw new Error(`attested message for ${stellarBurnTx} does not pay Klyro's Base wallet`)
+  const cctpUnits = a.parsed.amount - a.parsed.feeExecuted
+  // Someone may already have relayed it (receiveMessage is open to anyone when destinationCaller is zero).
+  if (await w.nonceUsed(a.parsed.nonce)) return { hash: 'relayed', cctpUnits }
+  return { hash: await w.receive(a.message, a.attestation), cctpUnits }
 }

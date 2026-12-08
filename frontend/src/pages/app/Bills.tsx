@@ -69,7 +69,7 @@ function Inner() {
   const [needsCustomer, setNeedsCustomer] = useState(false)
   const [loaded, setLoaded] = useState(false)
   const [off, setOff] = useState('')
-  // Linq bills need the NIN check from Buy with naira, once.
+  // The naira provider bills need the NIN check from Buy with naira, once.
   const verified = usePrivate((a) => (needsCustomer ? onramp.customer(a).then((r) => !!r.customer?.verified) : Promise.resolve(true)), [needsCustomer])
   const [productId, setProductId] = useState('')
   const [pick, setPick] = useState('')

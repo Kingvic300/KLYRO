@@ -519,7 +519,7 @@ export interface CashoutOrder {
   createdAt: string
 }
 
-/** Cash out USDC to a Nigerian bank account (Linq). */
+/** Cash out USDC to a Nigerian bank account (Paycrest). */
 export const cashout = {
   options: () => call<{ enabled: boolean; reason?: string; banks: { name: string; code: string }[]; rate: number | null; feeBps: number }>('GET', '/v1/stellar/cashout/options'),
   verifyBank: (address: string, body: { bankCode: string; accountNumber: string }) => call<{ accountName: string; bankName: string | null }>('POST', `/v1/stellar/accounts/${address}/cashout/verify-bank`, body, true),
@@ -530,13 +530,25 @@ export const cashout = {
   get: (address: string, id: string) => call<{ order: CashoutOrder }>('GET', `/v1/stellar/accounts/${address}/cashout/${id}`, undefined, true),
 }
 
+/** The details naira purchases use, as their owner sees them. */
+export interface NairaProfile {
+  fullName: string
+  idType: 'BVN' | 'NIN'
+  idLast4: string
+  refundBank: string
+  refundAccountLast4: string
+  verified: boolean
+}
+
+export type OnrampAsset = 'USDC' | 'XLM'
 export interface OnrampOrder {
   id: string
+  /** What the naira buys; the *Usdc amounts are in this asset. */
+  asset: OnrampAsset
   amountUsdc: string
   feeUsdc: string
   deliverUsdc: string
   amountNgn: string
-  linqFeeNgn: string | null
   rate: string
   payTo: { bank: string; accountNumber: string; accountName: string }
   expiresAt: string
@@ -546,12 +558,12 @@ export interface OnrampOrder {
   createdAt: string
 }
 
-/** Buy USDC with naira (Linq). */
+/** Buy USDC with naira (Paycrest). */
 export const onramp = {
-  options: () => call<{ enabled: boolean; reason?: string; rate: number | null; feeBps: number; minNgn: number; maxNgn: number }>('GET', '/v1/stellar/onramp/options'),
-  customer: (address: string) => call<{ customer: { firstName: string; lastName: string; email: string; phone: string; verified: boolean } | null }>('GET', `/v1/stellar/accounts/${address}/onramp/customer`, undefined, true),
-  verify: (address: string, body: { firstName: string; lastName: string; email: string; phone: string; nin: string }) => call<{ verified: boolean }>('POST', `/v1/stellar/accounts/${address}/onramp/customer`, body, true),
-  create: (address: string, amountNgn: number) => call<{ order: OnrampOrder }>('POST', `/v1/stellar/accounts/${address}/onramp`, { amountNgn }, true),
+  options: () => call<{ enabled: boolean; reason?: string; rate: number | null; xlmRate: number | null; feeBps: number; minNgn: number; maxNgn: number }>('GET', '/v1/stellar/onramp/options'),
+  customer: (address: string) => call<{ customer: NairaProfile | null }>('GET', `/v1/stellar/accounts/${address}/onramp/customer`, undefined, true),
+  verify: (address: string, body: { birthDate: string; idType: 'BVN' | 'NIN'; idNumber: string; bankCode: string; accountNumber: string; email?: string; phone?: string }) => call<{ verified: boolean; customer: NairaProfile | null }>('POST', `/v1/stellar/accounts/${address}/onramp/customer`, body, true),
+  create: (address: string, amountNgn: number, asset: OnrampAsset = 'USDC') => call<{ order: OnrampOrder }>('POST', `/v1/stellar/accounts/${address}/onramp`, { amountNgn, asset }, true),
   list: (address: string) => call<{ items: OnrampOrder[] }>('GET', `/v1/stellar/accounts/${address}/onramp`, undefined, true),
   get: (address: string, id: string) => call<{ order: OnrampOrder }>('GET', `/v1/stellar/accounts/${address}/onramp/${id}`, undefined, true),
 }

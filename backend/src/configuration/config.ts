@@ -79,17 +79,12 @@ const Env = z.object({
   PAYCREST_BASE_SETTLEMENT_KEY: z.string().regex(/^0x[0-9a-fA-F]{64}$/).optional(),
   /** Base JSON-RPC URL. Defaults to the public endpoint of the Base network paired with STELLAR_NETWORK. */
   BASE_RPC_URL: z.string().url().optional(),
+  /** Added to Klyro's cash-out fee to cover Paycrest's network fee on Base, in USDC. */
+  NAIRA_CASHOUT_NETWORK_USDC: z.string().regex(/^\d{1,3}(\.\d{1,6})?$/).default('0.1'),
   /** Warn (health and logs) when the settlement wallet's ETH falls below this, in wei (default 0.0002 ETH). */
   BASE_MIN_ETH_WEI: big.default(200_000_000_000_000n),
-  /** Naira rails. Every live rail stays off unless explicitly enabled AND a verified provider adapter exists. */
-  LINQ_ENABLED: bool.default(false),
-  LINQ_WEBHOOK_SECRET: z.string().optional(),
-  /** Linq for Business API (mainnet only, no sandbox). */
-  LINQ_API_URL: z.string().url().default('https://confidential-brianna-uselinq-52e2b233.koyeb.app'),
-  /** Linq's list of supported Nigerian banks. */
-  LINQ_BANKS_URL: z.string().url().default('https://switch.uselinq.xyz/nigerian-banks.json'),
-  /** Largest single cash-out, in naira. */
-  LINQ_MAX_NGN: int.default(500_000),
+  /** Largest single naira order (buy or cash-out), in naira. */
+  NAIRA_MAX_NGN: int.default(500_000),
   /** Klyro's cash-out fee in basis points of the USDC sent (20 = 0.2%), paid to the paymaster with the deposit. */
   STELLAR_CASHOUT_FEE_BPS: int.max(500).default(20),
   /** Termii (Nigerian SMS) for phone-number verification. Pay-by-phone is off when unset. */
@@ -100,14 +95,14 @@ const Env = z.object({
   TERMII_SENDER_ID: z.string().max(11).default('Klyro'),
   /** Rent of a Klyro @username for one month, in USDC, paid to the paymaster. People pay 1 to 12 months at a time. */
   USERNAME_MONTHLY_USDC: z.string().regex(/^\d{1,6}(\.\d{1,7})?$/).default('0.99'),
-  /** Buying USDC with naira (Linq onramp). Needs cash-out's settings too; set 0 to keep only cash-out. */
+  /** Buying USDC with naira (Paycrest). Needs cash-out's settings too; set 0 to keep only cash-out. */
   STELLAR_ONRAMP_ENABLED: bool.default(true),
   /** The shared G account people deposit to with a wallet's memo (holds a USDC trustline; never the paymaster). Off when unset. */
   STELLAR_DEPOSIT_SECRET: z.string().regex(/^S[A-Z2-7]{55}$/).optional(),
   /** Klyro's onramp fee in basis points, taken from the USDC delivered (20 = 0.2%). */
   STELLAR_ONRAMP_FEE_BPS: int.max(500).default(20),
   /** Smallest naira purchase. */
-  LINQ_ONRAMP_MIN_NGN: int.default(1_000),
+  NAIRA_MIN_NGN: int.default(1_000),
   SPONSOR_MAX_FEE_LAMPORTS: int.default(50_000),
   SPONSOR_DAILY_TX_PER_USER: int.default(25),
   SPONSOR_DAILY_TX_PER_APP: int.default(1000),
@@ -169,10 +164,10 @@ const Env = z.object({
   /** Sponsored Stellar account creations allowed per IP per day. */
   STELLAR_CREATE_PER_IP_PER_DAY: int.default(5),
   PRICE_API_URL: z.string().url().default('https://api.coingecko.com/api/v3'),
-  /** Keys the hash of each NIN verified through Linq (the number itself is never stored). */
+  /** Keys the hash of each NIN, BVN and naira ID (the numbers themselves are never stored readable). */
   KYC_HASH_SECRET: z.string().min(16).default('dev-only-kyc-hash-secret-change-me'),
-  /** Airtime, data, electricity and TV on Stellar: linq = Linq B2B bills (airtime for now); vtpass = VTpass API; mock = development only; none = off. Default: mock in development; in production linq when Linq is on, otherwise none. */
-  BILLS_PROVIDER: z.enum(['linq', 'vtpass', 'mock', 'none']).optional(),
+  /** Airtime, data, electricity and TV on Stellar: vtpass = VTpass API; mock = development only; none = off. Default: mock in development, none in production. */
+  BILLS_PROVIDER: z.enum(['vtpass', 'mock', 'none']).optional(),
   VTPASS_BASE_URL: z.string().url().default('https://sandbox.vtpass.com'),
   VTPASS_API_KEY: z.string().optional(),
   VTPASS_SECRET_KEY: z.string().optional(),
@@ -191,7 +186,6 @@ const Env = z.object({
   GROQ_API_KEY: z.string().optional(),
   GROQ_MODEL: z.string().default('llama-3.3-70b-versatile'),
   GROQ_MODELS: z.string().optional(),
-  LINQ_API_KEY: z.string().optional(),
   PAYCREST_API_KEY: z.string().optional(),
   PAYCREST_API_SECRET: z.string().optional(),
   EMAIL_API_KEY: z.string().optional(),
@@ -220,7 +214,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     throw new Error(`Invalid configuration: ${issues}`)
   }
   const prod = parsed.data.NODE_ENV === 'production'
-  const e = { ...parsed.data, BILLS_PROVIDER: parsed.data.BILLS_PROVIDER ?? (prod ? (parsed.data.LINQ_ENABLED && parsed.data.LINQ_API_KEY ? 'linq' : 'none') : 'mock') }
+  const e = { ...parsed.data, BILLS_PROVIDER: parsed.data.BILLS_PROVIDER ?? (prod ? 'none' : 'mock') }
   const networks: Partial<Record<NetworkName, NetworkConfig>> = {}
   if (e.DEVNET_RPC_URL && e.DEVNET_PROGRAM_ID) {
     networks.devnet = {
@@ -246,10 +240,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     if (e.IP_HASH_SECRET.startsWith('dev-only')) throw new Error('Set IP_HASH_SECRET in production')
     if (e.OTP_PEPPER.startsWith('dev-only')) throw new Error('Set OTP_PEPPER in production')
     if (e.STELLAR_PAYMASTER_SECRET && e.STELLAR_KEY_SECRET.startsWith('dev-only')) throw new Error('Set STELLAR_KEY_SECRET in production')
-    if (e.BILLS_PROVIDER === 'mock') throw new Error('Refusing to start: BILLS_PROVIDER=mock is development-only (use linq, vtpass or none)')
+    if (e.BILLS_PROVIDER === 'mock') throw new Error('Refusing to start: BILLS_PROVIDER=mock is development-only (use vtpass or none)')
   }
   if (e.PAYMASTER_SIGNER === 'aws-kms' && Object.values(networks).some((n) => n && !n.paymasterKmsKeyId)) throw new Error('PAYMASTER_SIGNER=aws-kms needs <NETWORK>_PAYMASTER_KMS_KEY_ID for every enabled network')
-  if (e.BILLS_PROVIDER === 'linq' && (!e.LINQ_ENABLED || !e.LINQ_API_KEY)) throw new Error('BILLS_PROVIDER=linq needs LINQ_ENABLED=1 and LINQ_API_KEY')
   if (e.BILLS_PROVIDER === 'vtpass' && (!e.VTPASS_API_KEY || !e.VTPASS_SECRET_KEY || !e.VTPASS_PUBLIC_KEY)) throw new Error('BILLS_PROVIDER=vtpass needs VTPASS_API_KEY, VTPASS_SECRET_KEY and VTPASS_PUBLIC_KEY')
   if ((e.EMAIL_PROVIDER === 'resend' || e.EMAIL_PROVIDER === 'brevo') && !e.EMAIL_API_KEY) throw new Error(`EMAIL_PROVIDER=${e.EMAIL_PROVIDER} needs EMAIL_API_KEY`)
   // A serverless filesystem is read-only and per-instance: file-based guardian keys would be lost.

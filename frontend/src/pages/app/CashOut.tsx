@@ -151,7 +151,7 @@ export function CashOutFlow({
   const go = async () => {
     setBusy(true)
     try {
-      // The review opens at once; Klyro checks the bank and prices it meanwhile. Linq hears of the
+      // The review opens at once; Klyro checks the bank and prices it meanwhile. Paycrest hears of the
       // cash-out only after the passkey payment reaches Klyro.
       const got: { q?: Awaited<ReturnType<typeof cashout.create>> } = {}
       const sent = await reviewStellarLater(
@@ -225,7 +225,7 @@ export function CashOutFlow({
           <Button variant="primary" className="w-full" disabled={busy} why={why} onClick={go}>
             {busy ? 'Working…' : 'Continue to review'}
           </Button>
-          <p className="text-xs text-dim">Paid out by Linq. Your passkey signs a normal Klyro transfer, so your limits and lock still apply. If the bank payout fails, the USDC comes back to this account.</p>
+          <p className="text-xs text-dim">Paid out by Paycrest. Your passkey signs a normal Klyro transfer, so your limits and lock still apply. If the bank payout fails, the USDC comes back to this account.</p>
         </div>
       </Panel>
       {!embedded && <Panel label="Recent cash-outs">
