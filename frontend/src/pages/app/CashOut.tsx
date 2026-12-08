@@ -7,6 +7,7 @@ import { Button, Dot, Field, PageHead, Panel, Skeleton, SkeletonPanel } from '..
 import { toast, ErrorToast } from '../../components/Toast'
 import { cashout, type CashoutOrder } from '../../lib/stellar'
 import { problemOf, type ConnectProblem } from '../../lib/connectResult'
+import { Select } from '../../components/Select'
 
 const LABEL: Record<CashoutOrder['status'], string> = {
   awaiting_deposit: 'Waiting for your transfer',
@@ -195,17 +196,7 @@ export function CashOutFlow({
     <div className={embedded ? 'space-y-4' : 'grid gap-5 lg:grid-cols-[1.2fr_1fr]'}>
       <Panel label="To a bank account" aside={<Banknote className="size-3.5 text-dim" />}>
         <div className="space-y-3 p-5">
-          <label className="block">
-            <span className="micro mb-1.5 block">Bank</span>
-            <select value={bankCode} onChange={(e) => setBankCode(e.target.value)} className="h-11 w-full rounded-xl border border-line-strong bg-ink px-3 text-sm">
-              <option value="">Choose a bank</option>
-              {opts.banks.map((b) => (
-                <option key={b.code} value={b.code}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <Select label="Bank" placeholder="Choose a bank" value={bankCode} onChange={setBankCode} options={opts.banks.map((b) => ({ value: b.code, label: b.name }))} />
           <Field label="Account number" inputMode="numeric" maxLength={10} value={account} onChange={(e) => setAccount(e.target.value.replace(/\D/g, '').slice(0, 10))} />
           {checking && <Skeleton className="h-5 w-48" />}
           {name && (

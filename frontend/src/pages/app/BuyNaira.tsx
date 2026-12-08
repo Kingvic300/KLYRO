@@ -7,6 +7,7 @@ import { Button, CopyText, Dot, Field, PageHead, Panel, Skeleton, SkeletonPanel,
 import { toast } from '../../components/Toast'
 import { cashout, onramp, type OnrampAsset, type OnrampOrder } from '../../lib/stellar'
 import { DatePicker } from '../../components/DatePicker'
+import { Select } from '../../components/Select'
 
 const LABELS = (a: OnrampAsset): Record<OnrampOrder['status'], string> => ({
   awaiting_payment: 'Waiting for your bank transfer',
@@ -217,27 +218,10 @@ export function VerifyForm({ address, onDone, className }: { address: string; on
     <div className={cx('space-y-3', className)}>
       <DatePicker label="Date of birth" value={f.birthDate} onChange={(birthDate) => setF((x) => ({ ...x, birthDate }))} max={adultMax} placeholder="Choose your date of birth" hint={err('birthDate')} />
       <div className="grid gap-3 sm:grid-cols-[auto_1fr]">
-        <label className="block">
-          <span className="micro mb-1.5 block">ID</span>
-          <select value={f.idType} onChange={set('idType')} className="h-11 w-full rounded-xl border border-line-strong bg-ink px-3 text-sm">
-            <option value="BVN">BVN</option>
-            <option value="NIN">NIN</option>
-          </select>
-        </label>
+        <Select label="ID" className="sm:w-28" value={f.idType} onChange={(idType) => setF((x) => ({ ...x, idType }))} options={[{ value: 'BVN', label: 'BVN' }, { value: 'NIN', label: 'NIN' }]} />
         <Field label={`${f.idType} number`} inputMode="numeric" value={f.idNumber} onChange={set('idNumber')} hint={err('idNumber')} />
       </div>
-      <label className="block">
-        <span className="micro mb-1.5 block">Your bank, for refunds</span>
-        <select value={f.bankCode} onChange={set('bankCode')} className="h-11 w-full rounded-xl border border-line-strong bg-ink px-3 text-sm">
-          <option value="">Choose a bank</option>
-          {banks.map((b) => (
-            <option key={b.code} value={b.code}>
-              {b.name}
-            </option>
-          ))}
-        </select>
-        {err('bankCode') && <span className="mt-1 block text-xs">{err('bankCode')}</span>}
-      </label>
+      <Select label="Your bank, for refunds" placeholder="Choose a bank" value={f.bankCode} onChange={(bankCode) => setF((x) => ({ ...x, bankCode }))} options={banks.map((b) => ({ value: b.code, label: b.name }))} hint={err('bankCode')} />
       <Field label="Account number" inputMode="numeric" value={f.accountNumber} onChange={set('accountNumber')} hint={err('accountNumber') ?? 'In your own name. Pay for purchases from this account.'} />
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Email (optional)" type="email" value={f.email} onChange={set('email')} autoComplete="email" hint={err('email')} />
