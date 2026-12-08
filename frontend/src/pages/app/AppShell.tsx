@@ -466,7 +466,7 @@ export default function AppShell() {
             'sticky top-0 z-30 transition-[background-color,border-color,backdrop-filter] duration-300 lg:px-5 lg:pt-3 2xl:px-13',
             // Phones: a full-width bar that turns to frosted glass once the page scrolls under it.
             'max-lg:border-b max-lg:pt-[env(safe-area-inset-top)]',
-            scrolled ? 'max-lg:border-line max-lg:bg-panel/72 max-lg:backdrop-blur-2xl max-lg:backdrop-saturate-150' : 'max-lg:border-transparent',
+            scrolled ? 'glass-m max-lg:border-line' : 'max-lg:border-transparent',
           )}
         >
           <header className="flex h-14 items-center gap-3 px-4 sm:px-5 lg:h-16 lg:rounded-[20px] lg:border lg:border-line lg:bg-panel/80 lg:pr-2 lg:pl-4 lg:shadow-[var(--k-shadow)] lg:backdrop-blur-xl">
@@ -483,7 +483,7 @@ export default function AppShell() {
             </button>
             <div className="ml-auto flex shrink-0 items-center gap-1 lg:flex-1 lg:justify-end lg:gap-1.5">
               {/* Phones: the round buttons sit together in one glass capsule. */}
-              <span className="flex items-center max-lg:rounded-full max-lg:border max-lg:border-line max-lg:bg-panel/70 max-lg:p-0.5 max-lg:backdrop-blur-xl">
+              <span className="glass-m flex items-center max-lg:rounded-full max-lg:p-0.5">
                 <button onClick={() => setPalette(true)} className="grid size-9 place-items-center rounded-full text-fg/80 hover:bg-raise md:hidden" aria-label="Search">
                   <Search className="size-[18px]" />
                 </button>
@@ -512,12 +512,12 @@ export default function AppShell() {
 
       {/* Mobile tab bar: a floating glass capsule, and Pay as its own round button beside it. */}
       <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex items-end gap-2.5 px-4 pb-[max(env(safe-area-inset-bottom),0.75rem)] lg:hidden">
-        <nav className="pointer-events-auto relative grid h-[62px] flex-1 grid-cols-4 items-center rounded-full border border-white/10 bg-panel/70 p-1 shadow-[0_12px_40px_-12px_rgb(0_0_0/0.35),inset_0_1px_0_rgb(255_255_255/0.08)] backdrop-blur-2xl backdrop-saturate-150">
+        <nav className="glass pointer-events-auto grid h-[62px] flex-1 grid-cols-4 items-center rounded-full p-1">
           {[primary[0], primary[2], primary[3]].map((n) => {
             const active = isActive(n)
             return (
               <NavLink key={n.to} to={n.to} end={n.end} onClick={() => haptic()} className={cx('relative flex h-full flex-col items-center justify-center gap-0.5 rounded-full text-[10px] font-medium transition-colors', active ? 'text-fg' : 'text-dim')}>
-                {active && <motion.span layoutId="tab-active" className="absolute inset-0 rounded-full bg-fg/[0.07]" transition={{ type: 'spring', stiffness: 520, damping: 38 }} />}
+                {active && <motion.span layoutId="tab-active" className="glass glass-pill absolute inset-0 rounded-full" transition={{ type: 'spring', stiffness: 520, damping: 38 }} />}
                 <n.icon className={cx('relative size-[22px]', active && 'text-acid-ink')} strokeWidth={active ? 2.2 : 1.7} />
                 <span className="relative">{n.label}</span>
               </NavLink>
@@ -534,7 +534,7 @@ export default function AppShell() {
           onClick={() => haptic()}
           aria-label="Pay"
           className={cx(
-            'pointer-events-auto grid size-[62px] shrink-0 place-items-center rounded-full bg-acid text-on-acid shadow-[0_12px_30px_-10px] shadow-acid/70 transition-transform active:scale-95',
+            'glass glass-accent pointer-events-auto grid size-[62px] shrink-0 place-items-center rounded-full text-on-acid transition-transform active:scale-95',
             isActive(primary[1]) && 'ring-2 ring-fg/80 ring-offset-2 ring-offset-[var(--k-ink)]',
           )}
         >
@@ -558,7 +558,7 @@ export default function AppShell() {
               dragConstraints={{ top: 0, bottom: 0 }}
               dragElastic={{ top: 0, bottom: 0.6 }}
               onDragEnd={(_, i) => i.offset.y > 100 && setMore(false)}
-              className="card fixed inset-x-0 bottom-0 z-50 max-h-[80dvh] overflow-y-auto rounded-b-none rounded-t-[28px] p-5 pb-10 lg:hidden"
+              className="glass fixed! inset-x-0 bottom-0 z-50 max-h-[80dvh] overflow-y-auto rounded-t-[32px] p-5 pb-[max(env(safe-area-inset-bottom),2.5rem)] [--k-glass-tint:color-mix(in_oklab,var(--k-panel)_78%,transparent)] lg:hidden"
             >
               <div className="mx-auto mb-4 h-1.5 w-10 rounded-full bg-line-strong" />
               <button onClick={() => setMore(false)} className="absolute top-4 right-4 grid size-9 place-items-center rounded-full bg-raise" aria-label="Close">
