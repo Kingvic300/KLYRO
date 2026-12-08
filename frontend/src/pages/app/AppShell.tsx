@@ -273,37 +273,63 @@ function AccountMenu() {
               style={{ transformOrigin: 'top right' }}
               className="theme-dark absolute top-12 right-0 z-50 w-[300px] rounded-[22px] border border-line bg-panel p-4 text-fg shadow-[0_24px_60px_-20px_rgb(0_0_0/0.5)]"
             >
+              {/* Who */}
               <div className="flex items-center gap-3">
                 <Avatar seed={stellarAddress ?? account.passkey.label} name={account.passkey.label} />
-                <span className="min-w-0">
+                <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{account.passkey.label}</span>
-                  {!stellarAddress ? (
-                    <span className="block text-xs text-dim">Setting up your wallet…</span>
-                  ) : dep ? (
-                    <CopyText value={dep.address} display={`${short(dep.address, 6)} · memo ${dep.memo}`} className="text-xs text-dim" />
-                  ) : (
-                    <button onClick={() => nav('/app/receive')} className="block text-xs text-dim underline underline-offset-2">Your deposit address</button>
-                  )}
+                  <span className="mt-0.5 inline-flex items-center gap-1.5 text-xs text-dim">
+                    <span className="size-1.5 rounded-full bg-mint" /> Stellar wallet
+                  </span>
                 </span>
-              </div>
-              <div className="mt-5 flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-xs text-dim">Total balance</p>
-                  <p className="mt-1 truncate font-display text-3xl leading-none font-semibold tabular-nums">
-                    <Money dots='₦••••••'>{bal}</Money>
-                  </p>
-                  <p className="mt-1.5 text-xs text-dim tabular-nums">
-                    <Money dots='$••••'>{usdLine}</Money>
-                    {worth.rows.filter((r) => r.amount > 0).map((r) => (
-                      <span key={r.symbol}> · <Money dots='••••'>{r.amount.toLocaleString(undefined, { maximumFractionDigits: r.symbol === 'USDC' ? 2 : 4 })}</Money> {r.symbol}</span>
-                    ))}
-                  </p>
-                </div>
                 <BalanceEye tone="dark" />
               </div>
-              <div className="mt-5 grid grid-cols-4 gap-1">
+
+              {/* Balance */}
+              <div className="mt-4 rounded-2xl bg-raise/70 p-4">
+                <p className="text-xs text-dim">Total balance</p>
+                <p className="mt-1 truncate font-display text-[32px] leading-none font-semibold tabular-nums">
+                  <Money dots="₦••••••">{bal}</Money>
+                </p>
+                <p className="mt-1 text-xs text-dim tabular-nums">
+                  <Money dots="$••••">{usdLine}</Money>
+                </p>
+                {worth.rows.some((r) => r.amount > 0) && (
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    {worth.rows
+                      .filter((r) => r.amount > 0)
+                      .map((r) => (
+                        <span key={r.symbol} className="inline-flex items-center gap-1.5 rounded-full bg-panel px-2 py-1 text-xs tabular-nums">
+                          <span className={cx('grid size-4 place-items-center rounded-full text-[6px] font-bold', r.symbol === 'USDC' ? 'bg-[#2775ca] text-white' : 'bg-fg text-ink')}>{r.symbol.slice(0, 4)}</span>
+                          <Money dots="••••">{r.amount.toLocaleString(undefined, { maximumFractionDigits: r.symbol === 'USDC' ? 2 : 4 })}</Money> {r.symbol}
+                        </span>
+                      ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Deposit details */}
+              {stellarAddress && (
+                <div className="mt-2 flex items-center justify-between gap-2 rounded-2xl border border-line px-3.5 py-2.5">
+                  <span className="min-w-0">
+                    <span className="block text-[11px] text-faint">Deposit address</span>
+                    {dep ? (
+                      <CopyText value={`${dep.address}`} display={`${short(dep.address, 6)} · memo ${dep.memo}`} className="text-xs text-fg" />
+                    ) : (
+                      <span className="block text-xs text-dim">Loading…</span>
+                    )}
+                  </span>
+                  <button onClick={() => nav('/app/receive')} className="shrink-0 rounded-full bg-raise px-2.5 py-1 text-[11px] font-medium text-dim hover:text-fg">
+                    Show QR
+                  </button>
+                </div>
+              )}
+              {!stellarAddress && <p className="mt-2 text-xs text-dim">Setting up your wallet…</p>}
+
+              {/* Shortcuts */}
+              <div className="mt-4 grid grid-cols-4 gap-1">
                 {[
-                  { to: '/app/pay', icon: SendIcon, label: 'Pay' },
+                  { to: '/app/pay', icon: SendIcon, label: 'Pay', primary: true },
                   { to: '/app/requests', icon: ReceiveIcon, label: 'Request' },
                   { to: '/app/swap', icon: ArrowLeftRight, label: 'Swap' },
                   { to: '/app/bills', icon: ShoppingCart, label: 'Bills' },
@@ -314,21 +340,28 @@ function AccountMenu() {
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ delay: 0.05 + i * 0.04 }}
                     onClick={() => nav(q.to)}
-                    className="group flex flex-col items-center gap-1.5 rounded-xl py-2 text-[11px] text-dim hover:bg-raise hover:text-fg"
+                    className="group flex flex-col items-center gap-1.5 rounded-xl py-2 text-[11px] font-medium text-dim hover:text-fg"
                   >
-                    <span className="grid size-10 place-items-center rounded-full bg-acid text-on-acid transition-transform group-hover:scale-110 group-active:scale-95">
+                    <span className={cx('grid size-11 place-items-center rounded-full transition-transform group-hover:-translate-y-0.5 group-active:scale-95', q.primary ? 'bg-acid text-on-acid' : 'bg-raise text-fg')}>
                       <q.icon className="size-[18px]" strokeWidth={2} />
                     </span>
                     {q.label}
                   </motion.button>
                 ))}
               </div>
-              <div className="mt-4 flex gap-2 border-t border-line pt-4">
-                <button onClick={() => nav('/app/settings')} className="flex h-9 flex-1 items-center justify-center gap-2 rounded-full bg-raise text-sm hover:text-fg">
-                  <Settings className="size-4" /> Settings
-                </button>
-                <button onClick={lock} className="flex h-9 flex-1 items-center justify-center gap-2 rounded-full bg-raise text-sm hover:text-fg">
-                  <Lock className="size-4" /> Lock
+
+              {/* Menu */}
+              <div className="mt-3 border-t border-line pt-2">
+                {[
+                  { icon: Settings, label: 'Settings', onClick: () => nav('/app/settings') },
+                  { icon: ShieldCheck, label: 'Security', onClick: () => nav('/app/security') },
+                ].map((m) => (
+                  <button key={m.label} onClick={m.onClick} className="flex h-10 w-full items-center gap-3 rounded-xl px-2 text-sm text-dim hover:bg-raise hover:text-fg">
+                    <m.icon className="size-4" /> <span className="flex-1 text-left">{m.label}</span> <ChevronRight className="size-4 text-faint" />
+                  </button>
+                ))}
+                <button onClick={lock} className="flex h-10 w-full items-center gap-3 rounded-xl px-2 text-sm text-dim hover:bg-raise hover:text-fg">
+                  <Lock className="size-4" /> <span className="flex-1 text-left">Lock Klyro on this device</span>
                 </button>
               </div>
             </motion.div>
