@@ -6,6 +6,7 @@ import { StellarGate, useStellarState } from '../../components/StellarGate'
 import { Button, CopyText, Dot, Field, PageHead, Panel, Skeleton, SkeletonPanel, cx } from '../../components/ui'
 import { toast } from '../../components/Toast'
 import { cashout, onramp, type OnrampAsset, type OnrampOrder } from '../../lib/stellar'
+import { DatePicker } from '../../components/DatePicker'
 
 const LABELS = (a: OnrampAsset): Record<OnrampOrder['status'], string> => ({
   awaiting_payment: 'Waiting for your bank transfer',
@@ -184,9 +185,13 @@ export function VerifyForm({ address, onDone, className }: { address: string; on
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) =>
     setF({ ...f, [k]: k === 'idNumber' ? e.target.value.replace(/\D/g, '').slice(0, 11) : k === 'accountNumber' ? e.target.value.replace(/\D/g, '').slice(0, 10) : e.target.value })
   const phone = normalPhone(f.phone)
-  const age = f.birthDate ? (Date.now() - Date.parse(f.birthDate)) / (365.25 * 86400_000) : NaN
+  // The youngest allowed birth date: 18 today.
+  const adultMax = (() => {
+    const d = new Date()
+    return `${d.getFullYear() - 18}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  })()
   const errors = {
-    birthDate: !f.birthDate ? 'Enter your date of birth.' : age >= 18 ? null : 'You must be 18 or older.',
+    birthDate: !f.birthDate ? 'Enter your date of birth.' : f.birthDate <= adultMax ? null : 'You must be 18 or older.',
     idNumber: f.idNumber.length === 11 ? null : `A ${f.idType} is 11 digits${f.idNumber ? ` (you have ${f.idNumber.length})` : ''}.`,
     bankCode: f.bankCode ? null : 'Choose your bank.',
     accountNumber: f.accountNumber.length === 10 ? null : 'Account numbers are 10 digits.',
@@ -210,7 +215,7 @@ export function VerifyForm({ address, onDone, className }: { address: string; on
   }
   return (
     <div className={cx('space-y-3', className)}>
-      <Field label="Date of birth" type="date" value={f.birthDate} onChange={set('birthDate')} autoComplete="bday" hint={err('birthDate')} />
+      <DatePicker label="Date of birth" value={f.birthDate} onChange={(birthDate) => setF((x) => ({ ...x, birthDate }))} max={adultMax} placeholder="Choose your date of birth" hint={err('birthDate')} />
       <div className="grid gap-3 sm:grid-cols-[auto_1fr]">
         <label className="block">
           <span className="micro mb-1.5 block">ID</span>
