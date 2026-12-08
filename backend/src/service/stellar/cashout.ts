@@ -179,22 +179,22 @@ async function advance(ctx: Ctx, o: Record<string, any>): Promise<Record<string,
     const claimed = await set(ctx, o.id, { paycrest_order_id: `creating:${o.id}` }, `and paycrest_order_id is null`)
     if (!claimed) return o
     const accountNumber = await ctx.redis.get(ACCT(o.id))
-    if (!accountNumber) return giveBack(ctx, { ...o, paycrest_order_id: null }, 'The bank details for this cash-out expired before it reached the bank. Refunded.')
+    if (!accountNumber) return giveBack(ctx, { ...o, paycrest_order_id: null }, 'The bank details for this cash-out expired before it reached the bank.')
     let p
     try {
       p = await paycrestOfframp(ctx, { amountNgn: dec(o.amount_ngn, 2), reference: o.id, refundAddress: w.address, bank: { institution: o.bank_code, accountNumber, accountName: o.account_name }, memo: `Klyro ${o.id}` })
     } catch (e) {
-      return giveBack(ctx, o, `${e instanceof ApiError ? e.message : 'The payout provider could not take this cash-out.'} Refunded.`)
+      return giveBack(ctx, o, `${e instanceof ApiError ? e.message : 'The payout provider could not take this cash-out.'}`)
     }
     const pa = p.providerAccount
     const need = pa?.amountToTransfer ? baseUnits(dec(pa.amountToTransfer, 6)) : 0n
     if (!p.id || !pa?.receiveAddress || !/^0x[0-9a-fA-F]{40}$/.test(pa.receiveAddress) || (pa.network && pa.network !== 'base') || need <= 0n) {
-      return giveBack(ctx, { ...o, paycrest_order_id: p.id ?? null }, 'The payout provider answered with a deposit Klyro cannot pay safely. Refunded.')
+      return giveBack(ctx, { ...o, paycrest_order_id: p.id ?? null }, 'The payout provider answered with a deposit Klyro cannot pay safely.')
     }
     o = (await set(ctx, o.id, { paycrest_order_id: p.id, paycrest_status: p.status, rate: dec(p.rate, 2) })) ?? o
     const have = baseUnits(o.base_received_usdc ?? '0')
     // More than reached Base: the rate moved against the user by more than Klyro's fee covers.
-    if (need > have) return giveBack(ctx, o, 'The naira rate moved before your cash-out reached the bank. Refunded.')
+    if (need > have) return giveBack(ctx, o, 'The naira rate moved before your cash-out reached the bank.')
     const sendClaim = await set(ctx, o.id, { base_send_tx: 'sending' }, `and base_send_tx is null`)
     if (!sendClaim) return o
     try {
@@ -221,7 +221,7 @@ async function advance(ctx: Ctx, o: Record<string, any>): Promise<Record<string,
     if (p.status === 'refunded') {
       const returned = p.amountReturned && Number(p.amountReturned) > 0 ? baseUnits(dec(p.amountReturned, 6)) : baseUnits(o.amount_usdc)
       const keep = baseUnits(o.base_received_usdc ?? '0') - baseUnits(o.amount_usdc)
-      return giveBack(ctx, o, 'The bank payout failed. Refunded.', returned + (keep > 0n ? keep : 0n))
+      return giveBack(ctx, o, 'The bank payout failed.', returned + (keep > 0n ? keep : 0n))
     }
     if (p.status === 'refunding') return (await set(ctx, o.id, { status: 'refund_due' }, `and status = 'processing'`)) ?? o
   }
@@ -230,7 +230,7 @@ async function advance(ctx: Ctx, o: Record<string, any>): Promise<Record<string,
     if (p.status === 'refunded') {
       const returned = p.amountReturned && Number(p.amountReturned) > 0 ? baseUnits(dec(p.amountReturned, 6)) : baseUnits(o.amount_usdc)
       const keep = baseUnits(o.base_received_usdc ?? '0') - baseUnits(o.amount_usdc)
-      return giveBack(ctx, o, 'The bank payout failed. Refunded.', returned + (keep > 0n ? keep : 0n))
+      return giveBack(ctx, o, 'The bank payout failed.', returned + (keep > 0n ? keep : 0n))
     }
     if (p.status === 'settled' || p.status === 'validated') return (await set(ctx, o.id, { status: 'success', paid_ngn: o.amount_ngn }, `and status = 'refund_due'`)) ?? o
   }

@@ -14,7 +14,7 @@ const LABEL: Record<CashoutOrder['status'], string> = {
   deposited: 'Sent, waiting for the bank',
   processing: 'Paying your bank',
   success: 'Paid to your bank',
-  refund_due: 'Payout failed, refund on its way',
+  refund_due: 'Payout failed, refunding',
   refunding: 'Refunding to your account',
   refunded: 'Refunded',
   failed: 'Failed',
@@ -365,6 +365,11 @@ export function CashoutHistory({ address, reloadKey }: { address: string; reload
                       <p className="mt-0.5 text-xs text-dim">
                         <span className={cx(tone === 'wait' && 'text-warn', tone === 'bad' && 'text-bad', tone === 'ok' && 'text-mint')}>{LABEL[o.status]}</span> · {when(o.createdAt)}
                       </p>
+                      {(o.status === 'refund_due' || o.status === 'refunding') && (
+                        <p className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-warn/10 px-2.5 py-0.5 text-xs font-medium text-warn">
+                          <Clock3 className="size-3" /> Back in your account in about 1–6 hours. Nothing to do.
+                        </p>
+                      )}
                       {o.error && <p className={cx('mt-1 text-xs', tone === 'bad' ? 'text-bad' : 'text-faint')}>{o.error}</p>}
                     </div>
                   </li>
