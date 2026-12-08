@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
-import { BadgeCheck, Banknote } from 'lucide-react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { ArrowLeftRight, BadgeCheck, Banknote } from 'lucide-react'
 import { reviewStellarLater } from '../../components/StellarReview'
 import { StellarGate, useStellarState } from '../../components/StellarGate'
 import { Button, Dot, Field, PageHead, Panel, Skeleton, SkeletonPanel } from '../../components/ui'
@@ -129,6 +129,9 @@ export function CashOutFlow({
   const feeEst = usdcEst !== null ? (usdcEst * opts.feeBps) / 10_000 : null
   const usdcHeld = held
   const short = usdcEst !== null && feeEst !== null && usdcHeld !== null && usdcEst + feeEst > usdcHeld
+  const xlmHeld = state ? Number(state.balances.XLM ?? 0) : 0
+  // Cash-outs pay out USDC only. With little or no USDC, point them to Swap (XLM → USDC) first.
+  const needSwap = usdcHeld !== null && (usdcHeld < 0.01 || short)
   const usdc = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 4 })
   // The app asked for more than the wallet holds: most likely its withdrawal to Klyro is still on its way.
   const askedMore = embedded?.usdc && usdcHeld !== null && Number(embedded.usdc) > usdcHeld ? Number(embedded.usdc) : null
@@ -145,7 +148,7 @@ export function CashOutFlow({
             : !(ngn >= 100)
               ? 'The smallest cash-out is ₦100.'
               : short
-                ? `Not enough USDC: you have ${usdc(usdcHeld!)}, this needs about ${usdc(usdcEst! + feeEst!)}.`
+                ? `Not enough USDC: you have ${usdc(usdcHeld!)}, this needs about ${usdc(usdcEst! + feeEst!)}. Swap to USDC first.`
                 : null
 
   const go = async () => {
@@ -221,7 +224,20 @@ export function CashOutFlow({
               The app asked to cash out {usdc(askedMore)} USDC, but your Klyro wallet holds {usdc(usdcHeld!)} USDC. If you just withdrew from the app and it is still waiting for review, cash out here once the USDC arrives.
             </p>
           )}
-          <ErrorToast message={short && askedMore === null && `Your Klyro wallet holds ${usdc(usdcHeld!)} USDC; this needs about ${usdc(usdcEst! + feeEst!)} USDC.`} title="Not enough USDC" settle={800} />
+          {needSwap && askedMore === null && (
+            <div className="rounded-xl bg-raise px-4 py-3 text-sm text-dim">
+              <p>
+                Cash-outs are paid from USDC, and your Klyro wallet holds {usdc(usdcHeld!)} USDC.{' '}
+                {xlmHeld > 1 ? `Swap some of your ${usdc(xlmHeld)} XLM to USDC first, then come back here.` : 'Swap another token to USDC, or add USDC to your wallet first.'}
+              </p>
+              {!embedded && (
+                <Link to="/app/swap" className="mt-2 inline-flex h-9 items-center gap-2 rounded-full bg-fg px-4 text-sm font-medium text-ink">
+                  <ArrowLeftRight className="size-4" /> Swap to USDC
+                </Link>
+              )}
+            </div>
+          )}
+          <ErrorToast message={short && askedMore === null && !needSwap && `Your Klyro wallet holds ${usdc(usdcHeld!)} USDC; this needs about ${usdc(usdcEst! + feeEst!)} USDC.`} title="Not enough USDC" settle={800} />
           <Button variant="primary" className="w-full" disabled={busy} why={why} onClick={go}>
             {busy ? 'Working…' : 'Continue to review'}
           </Button>
