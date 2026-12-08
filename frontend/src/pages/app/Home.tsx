@@ -82,7 +82,6 @@ function Inner() {
           </div>
         </Panel>
         <PotsCard />
-        <TokensCard balances={state?.balances} />
       </motion.div>
       <Tour ready={!!state} steps={TOUR} />
     </PullToRefresh>
@@ -140,29 +139,43 @@ function BalanceCard({ balances, feesOwed, rows }: { balances?: Record<string, s
         ))}
       </div>
       </div>
-      <MonthSummary className="relative min-w-0 border-t border-line pt-5 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8" />
+      <div className="relative min-w-0 space-y-5 border-t border-line pt-5 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8">
+        <MonthSummary />
+        <Tokens balances={balances} />
+      </div>
       </div>
     </motion.section>
   )
 }
 
-/** Tokens at a glance; charts, profit and allocation live on the Tokens page. */
-function TokensCard({ balances }: { balances?: Record<string, string> }) {
+/** Tokens at a glance, inside the balance card; charts, profit and allocation live on the Tokens page. */
+function Tokens({ balances }: { balances?: Record<string, string> }) {
   const w = useWorth(balances)
+  const rows = w.rows.filter((r) => r.amount > 0 || r.symbol === 'USDC')
   return (
-    <Panel label="Tokens" aside={<Link to="/app/portfolio" className="text-xs font-medium text-dim hover:text-fg">Charts and profit</Link>}>
-      <ul className="divide-y divide-line">
-        {w.rows
-          .filter((r) => r.amount > 0 || r.symbol === 'USDC')
-          .map((r) => (
-            <li key={r.symbol} className="flex items-center gap-3 px-5 py-3">
-              <span className={cx('grid size-9 place-items-center rounded-full font-display text-[10px] font-bold', r.symbol === 'USDC' ? 'bg-[#2775ca] text-white' : 'bg-fg text-ink')}>{r.symbol}</span>
-              <span className="min-w-0 flex-1 text-sm font-medium">{r.symbol === 'USDC' ? 'USD Coin' : r.symbol === 'XLM' ? 'Stellar Lumens' : r.symbol}</span>
-              <Amount ngn={r.usd !== null && w.rate ? r.usd * w.rate : null} sub={`${+r.amount.toFixed(4)} ${r.symbol}`} size="sm" />
+    <div>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm text-dim">Tokens</p>
+        <Link to="/app/portfolio" className="text-xs font-medium text-dim hover:text-fg">
+          Charts and profit
+        </Link>
+      </div>
+      {!balances ? (
+        <Skeleton className="mt-2 h-24" />
+      ) : (
+        <ul className="mt-2 space-y-2">
+          {rows.map((r) => (
+            <li key={r.symbol}>
+              <Link to="/app/portfolio" className="flex items-center gap-3 rounded-2xl bg-raise/60 px-3.5 py-2.5 transition-colors hover:bg-raise">
+                <span className={cx('grid size-8 shrink-0 place-items-center rounded-full font-display text-[9px] font-bold', r.symbol === 'USDC' ? 'bg-[#2775ca] text-white' : 'bg-fg text-ink')}>{r.symbol}</span>
+                <span className="min-w-0 flex-1 truncate text-sm font-medium">{r.symbol === 'USDC' ? 'USD Coin' : r.symbol === 'XLM' ? 'Stellar Lumens' : r.symbol}</span>
+                <Amount ngn={r.usd !== null && w.rate ? r.usd * w.rate : null} sub={`${+r.amount.toFixed(4)} ${r.symbol}`} size="sm" />
+              </Link>
             </li>
           ))}
-      </ul>
-    </Panel>
+        </ul>
+      )}
+    </div>
   )
 }
 
