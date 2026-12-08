@@ -111,7 +111,7 @@ export function Select<T extends string>({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -6, scale: 0.98 }}
             transition={{ duration: 0.16, ease }}
-            className="flex flex-col overflow-hidden rounded-2xl border border-line bg-panel shadow-xl"
+            className="glass glass-thick flex flex-col overflow-hidden rounded-2xl"
           >
             {withSearch && (
               <div className="flex items-center gap-2 border-b border-line px-3">

@@ -175,6 +175,14 @@
   --k-glass-pill: rgb(255 255 255 / 0.1);
 }
 
+/* Thick glass for panes that hold reading: dialogs, sheets, menus. The same rim and sheen, a denser
+   tint so text stays crisp over anything. Outside the layers on purpose, so it also wins inside a
+   .theme-dark pane (whose own glass tint is set at this level). */
+.glass-thick {
+  --k-glass-tint: color-mix(in oklab, var(--k-panel) 86%, transparent);
+  --k-glass-blur: 28px;
+}
+
 @layer base {
   html {
     background: var(--k-ink);
@@ -238,7 +246,8 @@
    * a thin rim lit from the top-left, a soft specular sheen, and an inner glow at the bottom edge.
    */
   .glass,
-  .glass-m {
+  .glass-m,
+  .glass-d {
     position: relative;
     isolation: isolate;
     background: var(--k-glass-tint);
@@ -252,7 +261,8 @@
   }
   /* The sheen: light catching the top of the pane. */
   .glass::before,
-  .glass-m::before {
+  .glass-m::before,
+  .glass-d::before {
     content: '';
     position: absolute;
     inset: 0;
@@ -272,6 +282,18 @@
       box-shadow: none;
     }
     .glass-m::before {
+      display: none;
+    }
+  }
+  /* Glass on wide screens only: phones draw their own bar. */
+  @media (max-width: 1023.98px) {
+    .glass-d {
+      background: none;
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+      box-shadow: none;
+    }
+    .glass-d::before {
       display: none;
     }
   }

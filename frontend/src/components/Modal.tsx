@@ -41,7 +41,7 @@ export function Modal({ title, sub, icon, onClose, children, wide }: { title: st
         dragConstraints={{ top: 0, bottom: 0 }}
         dragElastic={{ top: 0, bottom: 0.6 }}
         onDragEnd={(_, i) => i.offset.y > 100 && (haptic(), onClose())}
-        className={`relative flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-t-[28px] border border-line bg-panel text-fg shadow-[0_30px_80px_-20px_rgb(0_0_0/0.45)] sm:rounded-[28px] ${wide ? 'sm:max-w-2xl' : 'sm:max-w-lg'}`}
+        className={`relative flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-t-[28px] glass glass-thick text-fg sm:rounded-[28px] ${wide ? 'sm:max-w-2xl' : 'sm:max-w-lg'}`}
       >
         <span aria-hidden className="mx-auto mt-2.5 h-1.5 w-10 shrink-0 rounded-full bg-line-strong sm:hidden" />
         <header className="flex shrink-0 items-start gap-3 px-6 pt-5 pb-2 sm:pt-6">

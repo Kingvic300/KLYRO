@@ -118,7 +118,7 @@ export function ApprovalInbox() {
             animate={{ y: 0 }}
             exit={{ y: '100%' }}
             transition={{ type: 'spring', stiffness: 320, damping: 34 }}
-            className="card fixed inset-x-0 bottom-0 z-[60] mx-auto max-h-[88dvh] max-w-md overflow-y-auto rounded-b-none rounded-t-[28px] p-6 pb-10 sm:bottom-6 sm:rounded-[28px]"
+            className="glass glass-thick fixed! inset-x-0 bottom-0 z-[60] mx-auto max-h-[88dvh] max-w-md overflow-y-auto rounded-b-none rounded-t-[28px] p-6 pb-10 sm:bottom-6 sm:rounded-[28px]"
           >
             <p className="flex items-center gap-2 text-sm text-dim">
               <Monitor className="size-4" /> From {req.device}

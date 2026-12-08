@@ -67,7 +67,7 @@ export function Rail({ collapsed, onToggle, pathname }: { collapsed: boolean; on
 
   return (
     <motion.aside animate={{ width: collapsed ? 100 : 300 }} transition={{ type: 'spring', stiffness: 320, damping: 34 }} className="sticky top-0 hidden h-dvh shrink-0 p-3 lg:block">
-      <div className="card flex h-full flex-col overflow-hidden rounded-[24px]">
+      <div className="glass flex h-full flex-col overflow-hidden rounded-[24px]">
         <div className={cx('flex h-16 shrink-0 items-center px-4', collapsed ? 'justify-center' : 'justify-between')}>
           {collapsed ? <Mark /> : <Logo to="/app" />}
           <button onClick={onToggle} className={cx('grid size-8 place-items-center rounded-lg text-faint hover:bg-raise hover:text-fg', collapsed && 'hidden')} aria-label="Collapse sidebar">

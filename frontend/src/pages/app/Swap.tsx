@@ -73,7 +73,7 @@ function TokenSheet({ side, current, onPick, onClose }: { side: 'pay' | 'receive
         dragConstraints={{ top: 0, bottom: 0 }}
         dragElastic={{ top: 0, bottom: 0.6 }}
         onDragEnd={(_, i) => i.offset.y > 100 && onClose()}
-        className="card fixed inset-x-0 bottom-0 z-50 max-h-[80dvh] overflow-y-auto rounded-b-none rounded-t-[28px] p-4 sm:inset-x-auto sm:top-[12vh] sm:bottom-auto sm:left-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:rounded-[24px]"
+        className="glass glass-thick fixed! inset-x-0 bottom-0 z-50 max-h-[80dvh] overflow-y-auto rounded-b-none rounded-t-[28px] p-4 sm:inset-x-auto sm:top-[12vh] sm:bottom-auto sm:left-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:rounded-[24px]"
       >
         <div className="mb-2 flex items-center justify-between px-2">
           <h2 className="font-display text-lg font-semibold">{side === 'pay' ? 'You pay' : 'You receive'}</h2>

@@ -90,7 +90,7 @@ export function CommandPalette({ open, onClose, pages, help = false }: { open: b
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -12, scale: 0.97 }}
             transition={{ duration: 0.2, ease }}
-            className="card fixed top-[12vh] left-1/2 z-50 w-[calc(100%-2rem)] max-w-xl -translate-x-1/2 overflow-hidden rounded-[22px]"
+            className="glass glass-thick fixed! top-[12vh] left-1/2 z-50 w-[calc(100%-2rem)] max-w-xl -translate-x-1/2 overflow-hidden rounded-[22px]"
           >
             <label className="flex items-center gap-3 border-b border-line px-5">
               <Search className="size-5 text-faint" />

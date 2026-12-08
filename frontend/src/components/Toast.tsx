@@ -74,7 +74,7 @@ export function Toaster() {
               exit={{ opacity: 0, x: 40, transition: { duration: 0.2 } }}
               transition={{ duration: 0.35, ease }}
               role={t.tone === 'error' ? 'alert' : 'status'}
-              className="card pointer-events-auto flex w-full max-w-sm items-start gap-3 p-4 pr-3"
+              className="glass glass-thick pointer-events-auto flex w-full max-w-sm rounded-[20px] items-start gap-3 p-4 pr-3"
             >
               <span
                 className={cx(

@@ -46,7 +46,7 @@ function Menu<T extends number>({ value, options, label, onPick }: { value: T; o
         <ChevronDown className={cx('size-3.5 text-dim transition-transform', open && 'rotate-180')} />
       </button>
       {open && (
-        <ul ref={list} role="listbox" aria-label={label} className="absolute top-9 left-0 z-20 max-h-56 min-w-full overflow-y-auto rounded-xl border border-line bg-panel p-1 shadow-lg">
+        <ul ref={list} role="listbox" aria-label={label} className="glass glass-thick absolute! top-9 left-0 z-20 max-h-56 min-w-full overflow-y-auto rounded-xl p-1">
           {options.map((o) => (
             <li key={o.v}>
               <button
@@ -167,7 +167,7 @@ export function DatePicker({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -6, scale: 0.98 }}
             transition={{ duration: 0.16, ease }}
-            className="rounded-2xl border border-line bg-panel p-3 shadow-xl"
+            className="glass glass-thick rounded-2xl p-3"
           >
             <div className="mb-2 flex items-center justify-between">
               <div className="flex items-center">

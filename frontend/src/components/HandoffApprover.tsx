@@ -65,7 +65,7 @@ export function HandoffApprover() {
             animate={{ y: 0 }}
             exit={{ y: '100%' }}
             transition={{ type: 'spring', stiffness: 320, damping: 34 }}
-            className="card fixed inset-x-0 bottom-0 z-50 mx-auto max-w-md rounded-b-none rounded-t-[28px] p-6 pb-10 sm:bottom-6 sm:rounded-[28px]"
+            className="glass glass-thick fixed! inset-x-0 bottom-0 z-50 mx-auto max-w-md rounded-b-none rounded-t-[28px] p-6 pb-10 sm:bottom-6 sm:rounded-[28px]"
           >
             <span className="grid size-12 place-items-center rounded-2xl bg-acid text-on-acid">
               <Monitor className="size-6" />

@@ -89,7 +89,7 @@ export function NotificationBell() {
               dragElastic={{ top: 0, bottom: 0.6 }}
               onDragEnd={(_, i) => i.offset.y > 100 && setOpen(false)}
               style={{ transformOrigin: 'top right' }}
-              className="fixed inset-x-0 bottom-0 z-50 flex max-h-[85dvh] flex-col rounded-t-[26px] border border-line bg-panel text-fg shadow-[0_24px_60px_-20px_rgb(0_0_0/0.5)] sm:absolute sm:inset-x-auto sm:top-12 sm:right-0 sm:bottom-auto sm:max-h-[min(640px,80dvh)] sm:w-[400px] sm:rounded-[22px]"
+              className="fixed inset-x-0 bottom-0 z-50 flex max-h-[85dvh] flex-col rounded-t-[26px] glass glass-thick fixed! text-fg sm:absolute! sm:inset-x-auto sm:top-12 sm:right-0 sm:bottom-auto sm:max-h-[min(640px,80dvh)] sm:w-[400px] sm:rounded-[22px]"
             >
               {/* Only the handle and title drag the sheet down, so the list underneath scrolls normally. */}
               <div aria-hidden onPointerDown={(e) => drag.start(e)} className="flex shrink-0 touch-none justify-center pt-2.5 pb-1 sm:hidden">

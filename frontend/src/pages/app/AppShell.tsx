@@ -282,7 +282,7 @@ function AccountMenu() {
               exit={{ opacity: 0, y: -8, scale: 0.96 }}
               transition={{ duration: 0.2, ease }}
               style={{ transformOrigin: 'top right' }}
-              className="theme-dark absolute top-12 right-0 z-50 w-[300px] rounded-[22px] border border-line bg-panel p-4 text-fg shadow-[0_24px_60px_-20px_rgb(0_0_0/0.5)]"
+              className="theme-dark glass glass-thick absolute! top-12 right-0 z-50 w-[300px] rounded-[24px] p-4 text-fg"
             >
               {/* Who */}
               <div className="flex items-center gap-3">
@@ -469,7 +469,7 @@ export default function AppShell() {
             scrolled ? 'glass-m max-lg:border-line' : 'max-lg:border-transparent',
           )}
         >
-          <header className="flex h-14 items-center gap-3 px-4 sm:px-5 lg:h-16 lg:rounded-[20px] lg:border lg:border-line lg:bg-panel/80 lg:pr-2 lg:pl-4 lg:shadow-[var(--k-shadow)] lg:backdrop-blur-xl">
+          <header className="flex h-14 items-center gap-3 px-4 sm:px-5 glass-d lg:h-16 lg:rounded-[20px] lg:pr-2 lg:pl-4">
             <span className="min-w-0 flex-1 lg:flex-1">
               <PageTitle item={all.find(isActive)} pathname={pathname} scrolled={scrolled} />
             </span>
@@ -558,7 +558,7 @@ export default function AppShell() {
               dragConstraints={{ top: 0, bottom: 0 }}
               dragElastic={{ top: 0, bottom: 0.6 }}
               onDragEnd={(_, i) => i.offset.y > 100 && setMore(false)}
-              className="glass fixed! inset-x-0 bottom-0 z-50 max-h-[80dvh] overflow-y-auto rounded-t-[32px] p-5 pb-[max(env(safe-area-inset-bottom),2.5rem)] [--k-glass-tint:color-mix(in_oklab,var(--k-panel)_78%,transparent)] lg:hidden"
+              className="glass glass-thick fixed! inset-x-0 bottom-0 z-50 max-h-[80dvh] overflow-y-auto rounded-t-[32px] p-5 pb-[max(env(safe-area-inset-bottom),2.5rem)] lg:hidden"
             >
               <div className="mx-auto mb-4 h-1.5 w-10 rounded-full bg-line-strong" />
               <button onClick={() => setMore(false)} className="absolute top-4 right-4 grid size-9 place-items-center rounded-full bg-raise" aria-label="Close">
