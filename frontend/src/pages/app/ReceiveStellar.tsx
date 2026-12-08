@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { motion } from 'motion/react'
-import { AlertTriangle, CheckCircle2, Loader2, QrCode as QrIcon } from 'lucide-react'
+import { AlertTriangle, Check, CheckCircle2, ChevronRight, Copy, Loader2, Share2 } from 'lucide-react'
 import { QrCode } from '../../components/QrCode'
 import { SignInPrompt, StellarGate, usePrivate } from '../../components/StellarGate'
-import { Button, CopyText, PageHead, Panel, SkeletonPanel, cx } from '../../components/ui'
+import { Button, CopyText, PageHead, Panel, Segmented, SkeletonPanel, cx } from '../../components/ui'
 import { toast } from '../../components/Toast'
 import { cachedDeposit, depositInfo, depositUri, myAddress, short, stellar, type PayRequest } from '../../lib/stellar'
 import { setState, useStore } from '../../lib/store'
@@ -26,67 +26,103 @@ function ReceiveCard() {
   const cached = cachedDeposit(myAddress())
   const d = usePrivate((a) => depositInfo(a))
   const info = d.data ?? cached
-  if (!info && d.needsSignIn) return <Panel label="Your deposit address"><SignInPrompt onSignIn={d.signIn} what="your deposit address" /></Panel>
-  if (!info && d.error) return <Panel label="Your deposit address"><p className="p-5 text-sm text-dim">{d.error}</p></Panel>
-  if (!info) return <div className="grid gap-5 lg:grid-cols-2"><SkeletonPanel rows={3} /><SkeletonPanel rows={4} /></div>
+  const [mode, setMode] = useState<'any' | 'set'>('any')
+  if (!info && d.needsSignIn) return <Panel label="Receive"><SignInPrompt onSignIn={d.signIn} what="your deposit address" /></Panel>
+  if (!info && d.error) return <Panel label="Receive"><p className="p-5 text-sm text-dim">{d.error}</p></Panel>
+  if (!info) return <SkeletonPanel rows={5} />
+  const both = `Stellar address: ${info.address}\nMemo: ${info.memo}`
+  const share = () =>
+    navigator.share
+      ? navigator.share({ title: 'My Klyro deposit details', text: both }).catch(() => {})
+      : navigator.clipboard.writeText(both).then(() => toast.success('Address and memo copied'), () => toast.error('Could not copy', 'Your browser blocked clipboard access.'))
   return (
-    <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
-      <ScanToPay any={depositUri(info)} />
-      <Panel label="Your deposit address">
-        <div className="space-y-4 p-6">
-          <div>
-            <p className="micro">Address</p>
-            <CopyText value={info.address} display={`${info.address.slice(0, 12)}…${info.address.slice(-12)}`} className="font-mono text-sm" />
+    <div className="mx-auto max-w-4xl space-y-5">
+      <div className="flex justify-center">
+        <Segmented<'any' | 'set'> value={mode} onChange={setMode} options={[{ value: 'any', label: 'Any amount' }, { value: 'set', label: 'Set an amount' }]} />
+      </div>
+      {mode === 'set' ? (
+        <Panel>
+          <div className="flex flex-col items-center gap-4 px-5 py-8 text-center sm:px-8">
+            <p className="max-w-sm text-sm text-dim">Type a price and show the code. The payer only confirms, and it turns green here when they pay.</p>
+            <SetAmount />
           </div>
-          <div>
-            <p className="micro">Memo (required)</p>
-            <CopyText value={info.memo} className="font-mono text-2xl font-semibold" />
+        </Panel>
+      ) : (
+        <Panel>
+          <div className="grid md:grid-cols-[auto_minmax(0,1fr)]">
+            {/* The code */}
+            <div className="flex flex-col items-center gap-3 border-b border-line bg-raise/40 p-6 md:border-r md:border-b-0 md:p-8">
+              <QrCode url={depositUri(info)} className="rounded-3xl ring-1 ring-line [&>div]:size-48 sm:[&>div]:size-52" />
+              <p className="max-w-[15rem] text-center text-xs text-dim">Scan with any Stellar wallet. The address and memo fill in for you.</p>
+              <div className="flex flex-wrap justify-center gap-1.5">
+                {['XLM', 'USDC'].map((a) => (
+                  <span key={a} className="rounded-full bg-panel px-2.5 py-0.5 text-xs font-medium ring-1 ring-line">{a}</span>
+                ))}
+                <span className="rounded-full bg-panel px-2.5 py-0.5 text-xs text-dim ring-1 ring-line">Stellar network</span>
+              </div>
+            </div>
+
+            {/* The details */}
+            <div className="space-y-5 p-5 sm:p-7">
+              <Detail step={1} label="Address" value={info.address}>
+                <span className="block font-mono text-[13px] leading-relaxed break-all">{info.address}</span>
+              </Detail>
+              <Detail step={2} label="Memo" tag="Required" value={info.memo}>
+                <span className="font-mono text-3xl font-semibold tracking-wide">{info.memo}</span>
+              </Detail>
+              <p className="flex gap-2 text-xs text-warn">
+                <AlertTriangle className="mt-px size-3.5 shrink-0" />
+                <span>Without the memo Klyro can't tell the money is yours, and the deposit has to be matched by hand.</span>
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="primary" onClick={share}>
+                  <Share2 className="size-4" /> Share address and memo
+                </Button>
+                <Link to="/app/requests" className="inline-flex h-10 items-center rounded-full border border-line px-4 text-sm font-medium hover:border-line-strong">
+                  Request a set amount
+                </Link>
+              </div>
+              <div className="space-y-2 border-t border-line pt-4 text-xs text-dim">
+                <p>Send only XLM or USDC on the Stellar network; coins sent on another network are lost. Deposits arrive in about a minute.</p>
+                <details className="group">
+                  <summary className="cursor-pointer list-none font-medium text-fg">
+                    <ChevronRight className="mr-1 inline size-3.5 transition-transform group-open:rotate-90" />
+                    Wallet asks for one address with no memo?
+                  </summary>
+                  <p className="mt-2">Use this M address. It carries the memo inside it.</p>
+                  <CopyText value={info.muxed} display={`${info.muxed.slice(0, 14)}…${info.muxed.slice(-14)}`} className="mt-1 text-xs" />
+                </details>
+              </div>
+            </div>
           </div>
-          <p className="flex gap-2 rounded-xl bg-warn/10 px-3 py-2 text-sm text-warn">
-            <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-            <span>Always include the memo. It's how Klyro knows the money is yours. Without it, the deposit has to be matched by hand.</span>
-          </p>
-          <ul className="space-y-1 text-sm text-dim">
-            <li>· Send only XLM or USDC on the Stellar network. Coins sent on another network are lost.</li>
-            <li>· Deposits reach your wallet within about a minute.</li>
-          </ul>
-          <details className="text-sm">
-            <summary className="cursor-pointer text-dim">Wallet asks for one address with no memo?</summary>
-            <p className="mt-2 text-dim">Use this M address: it carries the memo inside it.</p>
-            <CopyText value={info.muxed} display={`${info.muxed.slice(0, 12)}…${info.muxed.slice(-12)}`} className="font-mono text-xs" />
-          </details>
-          <Link to="/app/requests" className="inline-block text-sm font-medium text-fg underline decoration-line-strong decoration-1 underline-offset-4 hover:decoration-fg">
-            Request a set amount instead
-          </Link>
-        </div>
-      </Panel>
+        </Panel>
+      )}
     </div>
   )
 }
 
-/** The QR to show a payer: any amount (the deposit address), or a set amount they only confirm. */
-function ScanToPay({ any }: { any: string }) {
-  const [fixed, setFixed] = useState(false)
+/** One numbered thing to copy: the whole row copies. */
+function Detail({ step, label, tag, value, children }: { step: number; label: string; tag?: string; value: string; children: React.ReactNode }) {
+  const [done, setDone] = useState(false)
+  const copy = () =>
+    navigator.clipboard.writeText(value).then(
+      () => (setDone(true), toast.success(`${label} copied`), setTimeout(() => setDone(false), 1400)),
+      () => toast.error('Could not copy', 'Your browser blocked clipboard access.'),
+    )
   return (
-    <Panel label="Scan to pay" aside={<QrIcon className="size-3.5 text-dim" />}>
-      <div className="flex flex-col items-center gap-4 p-6 text-center">
-        <div className="flex w-full max-w-xs gap-1 rounded-full bg-raise p-1">
-          {[false, true].map((f) => (
-            <button key={String(f)} onClick={() => setFixed(f)} className={cx('flex-1 rounded-full px-3 py-1.5 text-sm', fixed === f ? 'bg-panel text-fg shadow-sm' : 'text-dim')}>
-              {f ? 'Set an amount' : 'Any amount'}
-            </button>
-          ))}
-        </div>
-        {fixed ? (
-          <SetAmount />
-        ) : (
-          <>
-            <QrCode url={any} />
-            <p className="text-xs text-dim">Wallets that scan Stellar payment codes fill in the address and memo for you.</p>
-          </>
-        )}
-      </div>
-    </Panel>
+    <div>
+      <p className="mb-1.5 flex items-center gap-2 text-xs font-medium text-dim">
+        <span className="grid size-5 place-items-center rounded-full bg-fg text-[11px] font-semibold text-ink">{step}</span>
+        {label}
+        {tag && <span className="rounded-full bg-warn/12 px-2 py-px text-[10px] font-semibold text-warn">{tag}</span>}
+      </p>
+      <button type="button" onClick={copy} className="group flex w-full items-center gap-3 rounded-2xl border border-line bg-ink px-4 py-3 text-left transition-colors hover:border-line-strong">
+        <span className="min-w-0 flex-1">{children}</span>
+        <span className={cx('inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium', done ? 'bg-mint/12 text-mint' : 'bg-raise text-dim group-hover:text-fg')}>
+          {done ? <Check className="size-3.5" /> : <Copy className="size-3.5" />} {done ? 'Copied' : 'Copy'}
+        </span>
+      </button>
+    </div>
   )
 }
 

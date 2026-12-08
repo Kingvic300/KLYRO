@@ -163,8 +163,11 @@ const KINDS: { k: MonthKind; label: string; tone: string }[] = [
   { k: 'other', label: 'Other', tone: 'bg-line-strong' },
 ]
 
-/** "November: ₦84k in, ₦61k out", with where the money went. */
-export function MonthCard() {
+/**
+ * "December: ₦84k in, ₦61k out", with where the money went, month by month. Sits inside the
+ * balance card on Home; `compact` drops the footnote for tight spaces.
+ */
+export function MonthSummary({ className }: { className?: string }) {
   const [offset, setOffset] = useState(0)
   const [first] = useState(() => {
     const d = new Date()
@@ -178,59 +181,62 @@ export function MonthCard() {
   const s = sum.data
   const name = d.toLocaleDateString(undefined, { month: 'long', year: offset > 10 ? 'numeric' : undefined, timeZone: 'UTC' })
   return (
-    <Panel
-      className="lg:col-span-2"
-      label="This month"
-      aside={
+    <div className={className}>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm text-dim">{offset === 0 ? 'This month' : name}</p>
         <span className="flex items-center gap-1">
-          <button onClick={() => setOffset(offset + 1)} disabled={offset >= 11} className="grid size-6 place-items-center rounded-full text-dim hover:bg-raise hover:text-fg disabled:opacity-30" aria-label="Previous month">
-            <ChevronLeft className="size-3.5" />
+          <button onClick={() => setOffset(offset + 1)} disabled={offset >= 11} className="grid size-7 place-items-center rounded-full text-dim hover:bg-raise hover:text-fg disabled:opacity-30" aria-label="Previous month">
+            <ChevronLeft className="size-4" />
           </button>
-          <button onClick={() => setOffset(offset - 1)} disabled={offset === 0} className="grid size-6 place-items-center rounded-full text-dim hover:bg-raise hover:text-fg disabled:opacity-30" aria-label="Next month">
-            <ChevronRight className="size-3.5" />
+          <button onClick={() => setOffset(offset - 1)} disabled={offset === 0} className="grid size-7 place-items-center rounded-full text-dim hover:bg-raise hover:text-fg disabled:opacity-30" aria-label="Next month">
+            <ChevronRight className="size-4" />
           </button>
         </span>
-      }
-    >
-      <div className="p-5">
-        {sum.needsSignIn ? (
-          <button onClick={sum.signIn} className="text-sm text-dim underline underline-offset-2">
-            Confirm it's you to see your month
-          </button>
-        ) : !s ? (
-          <Skeleton className="h-24" />
-        ) : (
-          <>
-            <p className="font-display text-lg">
-              <span className="font-semibold">{name}:</span> <span className="text-mint">{money(s.inUsd)} in</span>, <span>{money(s.outUsd)} out</span>
-            </p>
-            <div className="mt-4 flex h-3 overflow-hidden rounded-full bg-raise" role="img" aria-label="Money out by kind">
-              {KINDS.map(({ k, tone }) => (s.outUsd ? <motion.span key={k} className={cx('h-full', tone)} initial={{ width: 0 }} animate={{ width: `${(s.out[k].usd / s.outUsd) * 100}%` }} transition={{ duration: 0.6 }} /> : null))}
-            </div>
-            <ul className="mt-4 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
-              {KINDS.filter(({ k }) => s.out[k].count).map(({ k, label, tone }) => (
-                <li key={k} className="flex items-center gap-2">
-                  <span className={cx('size-2.5 shrink-0 rounded-full', tone)} />
-                  <span className="flex-1 text-dim">
-                    {label} <span className="text-xs">· {s.out[k].count}</span>
-                  </span>
-                  <span className="font-medium tabular-nums">{money(s.out[k].usd)}</span>
-                </li>
-              ))}
-              {!s.outUsd && <li className="text-dim">Nothing sent this month.</li>}
-            </ul>
-            <div className="mt-4 flex gap-4 text-sm">
-              <Link to="/app/history?filter=in" className="font-medium hover:underline">
-                Money in
-              </Link>
-              <Link to="/app/history?filter=out" className="font-medium hover:underline">
-                Money out
-              </Link>
-            </div>
-            <p className="mt-3 text-xs text-faint">Values use today's prices. Money in counts what arrived while Klyro was checking.</p>
-          </>
-        )}
       </div>
+      {sum.needsSignIn ? (
+        <button onClick={sum.signIn} className="mt-2 text-sm text-dim underline underline-offset-2">
+          Confirm it's you to see your month
+        </button>
+      ) : !s ? (
+        <Skeleton className="mt-3 h-24" />
+      ) : (
+        <>
+          <div className="mt-2 grid grid-cols-2 gap-3">
+            <Link to="/app/history?filter=in" className="rounded-2xl bg-raise/60 px-3.5 py-3 transition-colors hover:bg-raise">
+              <p className="text-xs text-dim">Money in</p>
+              <p className="mt-0.5 truncate font-display text-xl font-semibold text-mint tabular-nums">{money(s.inUsd)}</p>
+            </Link>
+            <Link to="/app/history?filter=out" className="rounded-2xl bg-raise/60 px-3.5 py-3 transition-colors hover:bg-raise">
+              <p className="text-xs text-dim">Money out</p>
+              <p className="mt-0.5 truncate font-display text-xl font-semibold tabular-nums">{money(s.outUsd)}</p>
+            </Link>
+          </div>
+          <div className="mt-4 flex h-2 overflow-hidden rounded-full bg-raise" role="img" aria-label="Money out by kind">
+            {KINDS.map(({ k, tone }) => (s.outUsd ? <motion.span key={k} className={cx('h-full', tone)} initial={{ width: 0 }} animate={{ width: `${(s.out[k].usd / s.outUsd) * 100}%` }} transition={{ duration: 0.6 }} /> : null))}
+          </div>
+          <ul className="mt-3 space-y-1.5 text-sm">
+            {KINDS.filter(({ k }) => s.out[k].count).map(({ k, label, tone }) => (
+              <li key={k} className="flex items-center gap-2">
+                <span className={cx('size-2 shrink-0 rounded-full', tone)} />
+                <span className="flex-1 truncate text-dim">
+                  {label} <span className="text-xs">· {s.out[k].count}</span>
+                </span>
+                <span className="font-medium tabular-nums">{money(s.out[k].usd)}</span>
+              </li>
+            ))}
+            {!s.outUsd && <li className="text-dim">Nothing sent {offset === 0 ? 'this month' : `in ${name}`}.</li>}
+          </ul>
+        </>
+      )}
+    </div>
+  )
+}
+
+/** The month summary on its own card, for pages without the balance card. */
+export function MonthCard() {
+  return (
+    <Panel className="lg:col-span-2" label="This month">
+      <MonthSummary className="p-5" />
     </Panel>
   )
 }

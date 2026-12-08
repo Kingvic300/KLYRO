@@ -2,7 +2,7 @@ import { useCallback } from 'react'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { motion } from 'motion/react'
 import { ArrowRight, Plus, Receipt } from 'lucide-react'
-import { AsksForYou, BillReminders, InsightsCard, InstallCard, MonthCard, PotsCard } from '../../components/HomeCards'
+import { AsksForYou, BillReminders, InsightsCard, InstallCard, MonthSummary, PotsCard } from '../../components/HomeCards'
 import { ReceiveIcon, SendIcon } from '../../components/NavIcons'
 import { BalanceEye, Money } from '../../components/Privacy'
 import { Amount, PullToRefresh, haptic } from '../../components/Pro'
@@ -82,7 +82,6 @@ function Inner() {
           </div>
         </Panel>
         <PotsCard />
-        <MonthCard />
         <TokensCard balances={state?.balances} />
       </motion.div>
       <Tour ready={!!state} steps={TOUR} />
@@ -102,6 +101,9 @@ function BalanceCard({ balances, feesOwed, rows }: { balances?: Record<string, s
   return (
     <motion.section variants={rise} className="theme-dark relative overflow-hidden rounded-[28px] bg-panel p-5 text-fg shadow-[var(--k-shadow)] sm:p-7 lg:col-span-3">
       <div aria-hidden className="pointer-events-none absolute -top-24 -right-20 size-72 rounded-full bg-acid/10 blur-3xl" />
+      {/* Balance and actions on the left; the month beside them on wide screens, under them on phones. */}
+      <div className="relative grid gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:gap-8">
+      <div className="min-w-0">
       <div className="relative flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="flex items-center gap-2 text-sm text-dim">
@@ -136,6 +138,9 @@ function BalanceCard({ balances, feesOwed, rows }: { balances?: Record<string, s
             {a.label}
           </Link>
         ))}
+      </div>
+      </div>
+      <MonthSummary className="relative min-w-0 border-t border-line pt-5 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8" />
       </div>
     </motion.section>
   )
