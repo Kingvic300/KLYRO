@@ -430,8 +430,8 @@ export default function Settings() {
             <Row icon={Fingerprint} title="Signers" sub={`${signers.length} key${signers.length > 1 ? 's' : ''} can approve transactions`} value={browser ? 'Browser key' : 'Hardware passkey'} tone={browser ? 'warn' : 'ok'} onClick={() => setPanel('signers')} />
             <Row icon={Mail} title="Email" sub={mail?.address ?? 'Alerts when a recovery starts'} value={mail?.verified ? 'Verified' : 'Not set'} tone={mail?.verified ? 'ok' : 'warn'} onClick={() => setPanel('email')} />
             <Row icon={KeyRound} title="Unlock PIN" sub="Reopen Klyro with a PIN after it locks itself" value={pinSet ? 'On' : 'Off'} tone={pinSet ? 'ok' : undefined} onClick={() => setPanel('pin')} />
-            <Row icon={Zap} title="Tap to pay" sub={tapToPay(myAddress()) ? 'On: small payments skip the passkey' : 'Pay small amounts without Face ID or fingerprint'} to="/app/security#tap-to-pay" />
-            {noBuiltIn && <Row icon={Lock} title="Wallet PIN for payments" sub="Pay small amounts from this computer without your phone" to="/app/security#wallet-pin" />}
+            <Row icon={Zap} title="Tap to pay" sub={tapToPay(myAddress()) ? 'On: small payments skip the passkey' : 'Pay small amounts without Face ID or fingerprint'} to="/app/security/paying" />
+            {noBuiltIn && <Row icon={Lock} title="Wallet PIN for payments" sub="Pay small amounts from this computer without your phone" to="/app/security/paying" />}
             <Row icon={ShieldCheck} title="Guardians and recovery" sub="People who can move your wallet to a new key" to="/app/security" />
             <Row icon={SlidersHorizontal} title="Limits" sub="Per-transfer and daily limits, enforced on-chain" to="/app/security" />
             <Row icon={Download} title="Backup file" sub="Restore this wallet in another browser" onClick={() => setPanel('backup')} />

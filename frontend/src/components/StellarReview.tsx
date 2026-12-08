@@ -544,7 +544,7 @@ function Sheet({ job: j }: { job: Job }) {
                 <p className="flex items-start gap-2 rounded-2xl border border-line px-4 py-3 text-sm text-dim">
                   <KeyRound className="mt-0.5 size-4 shrink-0" />
                   <span>
-                    <Link to="/app/security#wallet-pin" onClick={() => close(null)} className="font-medium text-fg underline decoration-line-strong decoration-1 underline-offset-4 hover:decoration-fg">
+                    <Link to="/app/security/paying" onClick={() => close(null)} className="font-medium text-fg underline decoration-line-strong decoration-1 underline-offset-4 hover:decoration-fg">
                       Set a wallet PIN
                     </Link>{' '}
                     to pay small amounts from this computer without your phone.

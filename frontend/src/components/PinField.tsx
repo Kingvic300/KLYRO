@@ -9,12 +9,15 @@ export function PinField({
   onChange,
   autoFocus,
   hint,
+  digits = 4,
 }: {
   label: string
   value: string
   onChange: (v: string) => void
   autoFocus?: boolean
   hint?: string
+  /** How many digits the PIN has: the dots and the length follow it. */
+  digits?: number
 }) {
   const [show, setShow] = useState(false)
   return (
@@ -26,14 +29,14 @@ export function PinField({
           inputMode="numeric"
           autoComplete="off"
           autoFocus={autoFocus}
-          maxLength={4}
+          maxLength={digits}
           value={value}
-          onChange={(e) => onChange(e.target.value.replace(/\D/g, ''))}
+          onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, digits))}
           className={cx('peer h-12 w-full bg-transparent px-4 font-mono text-lg tracking-[0.4em] text-fg focus:outline-none', !show && 'text-transparent caret-fg selection:bg-transparent selection:text-transparent')}
         />
         {!show && (
           <span className="pointer-events-none absolute left-4 flex gap-2" aria-hidden>
-            {Array.from({ length: Math.max(4, value.length) }).map((_, i) => (
+            {Array.from({ length: Math.max(digits, value.length) }).map((_, i) => (
               <span key={i} className={cx('size-2.5 rounded-full transition-colors', i < value.length ? 'bg-fg' : 'bg-line-strong')} />
             ))}
           </span>

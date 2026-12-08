@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useLocation, useParams } from 'react-router-dom'
 import { motion } from 'motion/react'
-import { Activity, AppWindow, Zap, ArrowUpCircle, Cpu, Fingerprint, KeyRound, ListChecks, Lock, LockOpen, Plus, ShieldAlert, ShieldCheck, SlidersHorizontal, Trash2, Users } from 'lucide-react'
+import { Activity, AppWindow, Zap, ArrowUpCircle, Cpu, Fingerprint, KeyRound, ListChecks, Lock, LockOpen, Plus, ShieldAlert, Smartphone, ShieldCheck, SlidersHorizontal, Trash2, Users } from 'lucide-react'
 import { reviewStellar } from '../../components/StellarReview'
 import { SignInPrompt, StellarGate, usePrivate, useStellarConfig, useStellarState } from '../../components/StellarGate'
 import { Button, CopyText, Dot, Empty, Field, PageHead, Panel, Segmented, Toggle, ago, cx, SkeletonLines, SkeletonPanel } from '../../components/ui'
+import { PinField } from '../../components/PinField'
 import { toast, ErrorToast } from '../../components/Toast'
 import { capabilities, createPasskey, explainPasskeyError } from '../../lib/passkey'
 import { WALLET_PIN_DIGITS, forgetWalletPin, pinProblem, saveWalletPin, walletPin } from '../../lib/walletPin'
@@ -24,8 +26,15 @@ export default function Security() {
   )
 }
 
+type Tab = 'lock' | 'paying' | 'devices' | 'recovery' | 'activity'
+const TABS: Tab[] = ['lock', 'paying', 'devices', 'recovery', 'activity']
+
 function SecurityCenter() {
   const { state, reload, error } = useStellarState()
+  const { tab: raw } = useParams()
+  const { hash } = useLocation()
+  // Old links (/app/security#wallet-pin) still land on the right tab.
+  const tab: Tab = TABS.includes(raw as Tab) ? (raw as Tab) : hash === '#wallet-pin' || hash === '#tap-to-pay' ? 'paying' : 'lock'
   const act = async (a: StellarAction) => {
     const r = await reviewStellar(a)
     if (r) reload()
@@ -40,17 +49,39 @@ function SecurityCenter() {
       </div>
     )
   return (
-    <motion.div initial="hidden" animate="show" className="grid gap-5 lg:grid-cols-2">
-      <TapToPayPanel act={act} />
-      <WalletPinPanel act={act} />
-      <LockPanel state={state} act={act} />
-      <LimitsPanel state={state} act={act} />
-      <AllowlistPanel state={state} act={act} />
-      <DevicesPanel state={state} act={act} />
-      <SessionsPanel act={act} />
-      <GuardiansPanel state={state} act={act} />
-      <UpgradePanel state={state} act={act} />
-      <Timeline />
+    <motion.div key={tab} initial="hidden" animate="show" className="grid gap-5 lg:grid-cols-2">
+      {tab === 'paying' && (
+        <>
+          <TapToPayPanel act={act} />
+          <WalletPinPanel act={act} />
+        </>
+      )}
+      {tab === 'devices' && (
+        <>
+          <DevicesPanel state={state} act={act} />
+          <SessionsPanel act={act} />
+        </>
+      )}
+      {tab === 'recovery' && (
+        <div className="lg:col-span-2">
+          <GuardiansPanel state={state} act={act} />
+        </div>
+      )}
+      {tab === 'activity' && (
+        <>
+          <div className="lg:col-span-2">
+            <UpgradePanel state={state} act={act} />
+          </div>
+          <Timeline />
+        </>
+      )}
+      {tab === 'lock' && (
+        <>
+          <LockPanel state={state} act={act} />
+          <LimitsPanel state={state} act={act} />
+          <AllowlistPanel state={state} act={act} />
+        </>
+      )}
     </motion.div>
   )
 }
@@ -545,28 +576,71 @@ function WalletPinPanel({ act }: { act: (a: StellarAction) => Promise<unknown> }
             </Button>
           </div>
         ) : (
-          <div className="space-y-3 p-5">
-            <p className="text-sm text-dim">This computer has no passkey, so payments go to your phone. A wallet PIN lets you pay small amounts here instead: you choose an allowance, your phone approves it once, and the wallet itself refuses anything above it.</p>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div>
-                <span className="micro mb-1.5 block">Token</span>
-                <Segmented value={asset} onChange={setAsset} options={[{ value: 'USDC', label: 'USDC' }, { value: 'XLM', label: 'XLM' }]} />
-              </div>
-              <Field label="Allowance" inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value.replace(/[^\d.]/g, ''))} suffix={asset} />
-              <div>
-                <span className="micro mb-1.5 block">Lasts</span>
-                <Segmented value={days} onChange={setDays} options={[{ value: 7, label: '7 days' }, { value: 30, label: '30 days' }]} />
+          <div className="grid lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+            {/* How it works, and what this allowance means */}
+            <div className="space-y-5 border-b border-line bg-raise/40 p-5 sm:p-6 lg:border-r lg:border-b-0">
+              <p className="text-sm text-dim">This computer has no passkey, so every payment goes to your phone. A wallet PIN lets you pay small amounts right here.</p>
+              <ol className="space-y-3 text-sm">
+                {[
+                  ['Choose an allowance', 'A token, a cap and how long it lasts.'],
+                  ['Approve it once on your phone', 'Your wallet records the cap itself.'],
+                  ['Pay here with your PIN', 'Anything above the cap still goes to your phone.'],
+                ].map(([t, d], i) => (
+                  <li key={t} className="flex gap-3">
+                    <span className="grid size-6 shrink-0 place-items-center rounded-full bg-fg text-xs font-semibold text-ink">{i + 1}</span>
+                    <span>
+                      <span className="block font-medium">{t}</span>
+                      <span className="text-dim">{d}</span>
+                    </span>
+                  </li>
+                ))}
+              </ol>
+              <div className="rounded-2xl border border-line bg-panel p-4">
+                <p className="micro">This computer could spend</p>
+                <p className="mt-1 font-display text-3xl font-semibold tabular-nums">
+                  {Number(limit) > 0 ? Number(limit).toLocaleString() : '0'} <span className="text-lg text-dim">{asset}</span>
+                </p>
+                <p className="mt-1 text-xs text-dim">until {new Date(Date.now() + days * 86_400_000).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}, then it stops by itself.</p>
               </div>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field label={`New PIN (${WALLET_PIN_DIGITS} digits)`} type="password" inputMode="numeric" autoComplete="new-password" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, WALLET_PIN_DIGITS))} />
-              <Field label="Confirm PIN" type="password" inputMode="numeric" autoComplete="new-password" value={pin2} onChange={(e) => setPin2(e.target.value.replace(/\D/g, '').slice(0, WALLET_PIN_DIGITS))} />
+
+            {/* The form */}
+            <div className="space-y-5 p-5 sm:p-6">
+              <div className="space-y-3">
+                <p className="text-sm font-medium">Allowance</p>
+                <div className="flex flex-wrap items-center gap-3">
+                  <Segmented value={asset} onChange={setAsset} options={[{ value: 'USDC', label: 'USDC' }, { value: 'XLM', label: 'XLM' }]} />
+                  <Segmented value={days} onChange={setDays} options={[{ value: 7, label: '7 days' }, { value: 30, label: '30 days' }]} />
+                </div>
+                <Field label="Up to" inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value.replace(/[^\d.]/g, ''))} suffix={asset} />
+                <div className="flex flex-wrap gap-2">
+                  {(asset === 'USDC' ? ['10', '25', '50', '100'] : ['50', '100', '250', '500']).map((v) => (
+                    <button key={v} type="button" onClick={() => setLimit(v)} className={cx('h-8 rounded-full border px-3 text-xs font-medium transition-colors', limit === v ? 'border-acid-ink bg-acid/15 text-fg' : 'border-line text-dim hover:border-line-strong hover:text-fg')}>
+                      {v} {asset}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="space-y-3 border-t border-line pt-5">
+                <p className="text-sm font-medium">Your PIN</p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <PinField label={`New PIN (${WALLET_PIN_DIGITS} digits)`} digits={WALLET_PIN_DIGITS} value={pin} onChange={setPin} />
+                  <PinField label="Confirm PIN" digits={WALLET_PIN_DIGITS} value={pin2} onChange={setPin2} />
+                </div>
+                <ErrorToast message={problem} title="Choose another PIN" settle={600} />
+                <ErrorToast message={pin2.length === WALLET_PIN_DIGITS && pin !== pin2 && "The PINs don't match."} title="Check your PIN" settle={600} />
+                <p className="text-xs text-dim">Only this computer knows the PIN. If you forget it, remove it here and set a new one.</p>
+              </div>
+              <Button variant="primary" className="h-12 w-full text-base" disabled={!ready || busy} onClick={set}>
+                {busy ? (
+                  <>
+                    <Smartphone className="size-4" /> Approve on your phone…
+                  </>
+                ) : (
+                  'Set wallet PIN'
+                )}
+              </Button>
             </div>
-            <ErrorToast message={problem} title="Choose another PIN" settle={600} />
-            <ErrorToast message={pin2.length === WALLET_PIN_DIGITS && pin !== pin2 && "The PINs don't match."} title="Check your PIN" settle={600} />
-            <Button variant="primary" disabled={!ready || busy} onClick={set}>
-              {busy ? 'Waiting for your phone…' : 'Set wallet PIN'}
-            </Button>
           </div>
         )}
       </Panel>

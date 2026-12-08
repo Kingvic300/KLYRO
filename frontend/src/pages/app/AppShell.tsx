@@ -124,7 +124,11 @@ const sections: { label: string; to: string; soon?: boolean }[][] = [
     { label: 'Developer console', to: '/console' },
   ],
   [
-    { label: 'Security', to: '/app/security' },
+    { label: 'Lock and limits', to: '/app/security' },
+    { label: 'Paying', to: '/app/security/paying' },
+    { label: 'Devices and apps', to: '/app/security/devices' },
+    { label: 'Recovery', to: '/app/security/recovery' },
+    { label: 'Activity', to: '/app/security/activity' },
   ],
   [
     { label: 'Buy', to: '/app/buy' },
