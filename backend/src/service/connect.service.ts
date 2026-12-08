@@ -166,7 +166,7 @@ export class ConnectService {
       [app.id, i.customerRef, linqRefFor(app.id, i.customerRef), p.full_name, i.email ?? '', i.phone ?? ''],
     )
     await meter(ctx, app.id, 'naira_customer')
-    return { customerRef: i.customerRef, verified: true, fullName: p.full_name }
+    return { customerRef: i.customerRef, verified: true, fullName: p.full_name, nameMatches: p.name_match !== false }
   }
 
   async getNairaCustomersByRef(ref: string, devApp: DevApp) {

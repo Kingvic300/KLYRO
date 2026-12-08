@@ -184,16 +184,25 @@ describe('cash-out through Paycrest', () => {
 })
 
 describe('buying USDC with naira through Paycrest', () => {
-  const details = { birthDate: '1990-05-01', idType: 'BVN' as const, idNumber: '22233344455', bankCode: 'GTBINGLA', accountNumber: '0123456789' }
+  const details = { birthDate: '1990-05-01', idType: 'BVN' as const, idNumber: '22233344455', idName: 'Obi Ada', bankCode: 'GTBINGLA', accountNumber: '0123456789' }
 
   it('keeps a profile sealed, with the name from the bank, one ID per wallet', async () => {
     const p = await saveProfile(ctx, A, details)
-    expect(p).toMatchObject({ full_name: 'ADA OBI', id_type: 'BVN', id_last4: '4455', refund_bank: 'GTBank', refund_last4: '6789' })
+    expect(p).toMatchObject({ full_name: 'ADA OBI', id_type: 'BVN', id_last4: '4455', refund_bank: 'GTBank', refund_last4: '6789', id_name: 'Obi Ada', name_match: true, flagged_at: null })
     expect(p.sealed).not.toContain('22233344455')
     expect(p.sealed).not.toContain('0123456789')
     await expect(saveProfile(ctx, B, details)).rejects.toMatchObject({ code: 'kyc_in_use' })
     await expect(saveProfile(ctx, B, { ...details, idNumber: '99988877766', birthDate: '2015-01-01' })).rejects.toMatchObject({ code: 'too_young' })
     await expect(saveProfile(ctx, B, { ...details, idNumber: '99988877766', accountNumber: '0000000000' })).rejects.toMatchObject({ code: 'bank_not_found' })
+  })
+
+  it('flags a profile whose ID name does not match the bank, and clears the flag once it does', async () => {
+    const C = 'GCFLAGGEDNAMEPROFILE'
+    const bad = await saveProfile(ctx, C, { ...details, idNumber: '55566677788', idName: 'Chidi Okeke' })
+    expect(bad).toMatchObject({ name_match: false, id_name: 'Chidi Okeke' })
+    expect(bad.flagged_at).toBeInstanceOf(Date)
+    const good = await saveProfile(ctx, C, { ...details, idNumber: '55566677788', idName: 'Ada Obi' })
+    expect(good).toMatchObject({ name_match: true, flagged_at: null })
   })
 
   it('orders from Paycrest with the KYC, then bridges the USDC less the fee to the account', async () => {

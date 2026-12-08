@@ -538,6 +538,8 @@ export interface NairaProfile {
   refundBank: string
   refundAccountLast4: string
   verified: boolean
+  /** False when the name on the ID did not match the bank's name: flagged for review. */
+  nameMatches?: boolean
 }
 
 export type OnrampAsset = 'USDC' | 'XLM'
@@ -562,7 +564,7 @@ export interface OnrampOrder {
 export const onramp = {
   options: () => call<{ enabled: boolean; reason?: string; rate: number | null; xlmRate: number | null; feeBps: number; minNgn: number; maxNgn: number }>('GET', '/v1/stellar/onramp/options'),
   customer: (address: string) => call<{ customer: NairaProfile | null }>('GET', `/v1/stellar/accounts/${address}/onramp/customer`, undefined, true),
-  verify: (address: string, body: { birthDate: string; idType: 'BVN' | 'NIN'; idNumber: string; bankCode: string; accountNumber: string; email?: string; phone?: string }) => call<{ verified: boolean; customer: NairaProfile | null }>('POST', `/v1/stellar/accounts/${address}/onramp/customer`, body, true),
+  verify: (address: string, body: { birthDate: string; idType: 'BVN' | 'NIN'; idNumber: string; idName: string; bankCode: string; accountNumber: string; email?: string; phone?: string }) => call<{ verified: boolean; customer: NairaProfile | null }>('POST', `/v1/stellar/accounts/${address}/onramp/customer`, body, true),
   create: (address: string, amountNgn: number, asset: OnrampAsset = 'USDC') => call<{ order: OnrampOrder }>('POST', `/v1/stellar/accounts/${address}/onramp`, { amountNgn, asset }, true),
   list: (address: string) => call<{ items: OnrampOrder[] }>('GET', `/v1/stellar/accounts/${address}/onramp`, undefined, true),
   get: (address: string, id: string) => call<{ order: OnrampOrder }>('GET', `/v1/stellar/accounts/${address}/onramp/${id}`, undefined, true),

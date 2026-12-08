@@ -38,7 +38,7 @@ import { KlyroServer, verifyWebhook } from '@klyro/sdk/connect/server'
 const klyro = new KlyroServer({ apiKey: process.env.KLYRO_API_KEY!, apiUrl: 'https://api.klyro.usestakesync.xyz' })
 
 // Once per user.
-await klyro.verifyNairaCustomer({ customerRef: user.id, birthDate: '1990-05-01', idType: 'BVN', idNumber, bankCode, accountNumber })
+await klyro.verifyNairaCustomer({ customerRef: user.id, birthDate: '1990-05-01', idType: 'BVN', idNumber, idName: 'Ada Obi', bankCode, accountNumber })
 
 // Each purchase. Reuse the same idempotencyKey on retries: you get the same order back.
 const { order } = await klyro.createNairaOrder({
@@ -69,7 +69,7 @@ All under `https://api.klyro.usestakesync.xyz/v1/connect`, with `x-klyro-key: <y
 | Call | What it does |
 | --- | --- |
 | `GET /naira/rate` | Naira per USDC now, Klyro's fee (`feeBps`), `minNgn` and `maxNgn` |
-| `POST /naira/customers` | `{ customerRef, birthDate, idType: 'BVN' \| 'NIN', idNumber, bankCode, accountNumber, email?, phone? }`: register a user (once); the answer carries `fullName` from the bank |
+| `POST /naira/customers` | `{ customerRef, birthDate, idType: 'BVN' \| 'NIN', idNumber, idName, bankCode, accountNumber, email?, phone? }`: register a user (once). `idName` is the full name on the BVN or NIN. The answer carries `fullName` from the bank and `nameMatches`: false when the two names differ, which flags the customer for review |
 | `GET /naira/customers/:customerRef` | `{ verified }` |
 | `POST /naira/orders` | `{ customerRef, amountNgn, idempotencyKey, metadata? }`: open an order |
 | `GET /naira/orders/:id` | The order, with its latest status |

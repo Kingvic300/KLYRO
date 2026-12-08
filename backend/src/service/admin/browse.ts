@@ -275,6 +275,29 @@ export const RESOURCES = {
   }),
 
   /* ------------------------------------------------------------ naira */
+  naira_profiles: r({
+    label: 'Naira profiles',
+    group: 'Naira',
+    from: 'naira_profiles',
+    cols: {
+      address: 'address',
+      full_name: 'full_name',
+      id_name: 'id_name',
+      name_match: 'name_match',
+      flagged_at: 'flagged_at',
+      id_type: 'id_type',
+      id_last4: 'id_last4',
+      refund_bank: 'refund_bank',
+      refund_last4: 'refund_last4',
+      created_at: 'created_at',
+      updated_at: 'updated_at',
+    },
+    search: ['address', 'full_name', 'id_name'],
+    filters: { name_match: 'name_match::text', id_type: 'id_type' },
+    address: 'address',
+    time: 'created_at',
+    id: 'address',
+  }),
   onramp: r({
     label: 'Naira purchases',
     group: 'Naira',

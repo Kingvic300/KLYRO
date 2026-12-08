@@ -176,7 +176,7 @@ export const normalPhone = (v: string) => {
  * and a bank account in your own name for refunds. Your legal name is the one your bank holds.
  */
 export function VerifyForm({ address, onDone, className }: { address: string; onDone: () => void; className?: string }) {
-  const [f, setF] = useState({ birthDate: '', idType: 'BVN' as 'BVN' | 'NIN', idNumber: '', bankCode: '', accountNumber: '', email: '', phone: '' })
+  const [f, setF] = useState({ birthDate: '', idType: 'BVN' as 'BVN' | 'NIN', idNumber: '', idName: '', bankCode: '', accountNumber: '', email: '', phone: '' })
   const [banks, setBanks] = useState<{ name: string; code: string }[]>([])
   const [busy, setBusy] = useState(false)
   const [tried, setTried] = useState(false)
@@ -193,6 +193,7 @@ export function VerifyForm({ address, onDone, className }: { address: string; on
   })()
   const errors = {
     birthDate: !f.birthDate ? 'Enter your date of birth.' : f.birthDate <= adultMax ? null : 'You must be 18 or older.',
+    idName: f.idName.trim().split(/\s+/).length >= 2 ? null : `Enter your full name as it is on your ${f.idType}: first name and surname.`,
     idNumber: f.idNumber.length === 11 ? null : `A ${f.idType} is 11 digits${f.idNumber ? ` (you have ${f.idNumber.length})` : ''}.`,
     bankCode: f.bankCode ? null : 'Choose your bank.',
     accountNumber: f.accountNumber.length === 10 ? null : 'Account numbers are 10 digits.',
@@ -205,8 +206,9 @@ export function VerifyForm({ address, onDone, className }: { address: string; on
     if (!ready) return setTried(true)
     setBusy(true)
     try {
-      const r = await onramp.verify(address, { birthDate: f.birthDate, idType: f.idType, idNumber: f.idNumber, bankCode: f.bankCode, accountNumber: f.accountNumber, ...(f.email.trim() ? { email: f.email.trim() } : {}), ...(f.phone.trim() ? { phone } : {}) })
-      toast.success('Details saved', r.customer ? `Buying as ${r.customer.fullName}.` : 'You can buy with naira now.')
+      const r = await onramp.verify(address, { birthDate: f.birthDate, idType: f.idType, idNumber: f.idNumber, idName: f.idName.trim(), bankCode: f.bankCode, accountNumber: f.accountNumber, ...(f.email.trim() ? { email: f.email.trim() } : {}), ...(f.phone.trim() ? { phone } : {}) })
+      if (r.customer?.nameMatches === false) toast.error('Names do not match', `Your bank says ${r.customer.fullName}, which does not match the name on your ${f.idType}. Your details are saved and will be reviewed.`)
+      else toast.success('Details saved', r.customer ? `Buying as ${r.customer.fullName}.` : 'You can buy with naira now.')
       onDone()
     } catch (e) {
       toast.error('Could not save your details', (e as Error).message)
@@ -216,6 +218,7 @@ export function VerifyForm({ address, onDone, className }: { address: string; on
   }
   return (
     <div className={cx('space-y-3', className)}>
+      <Field label={`Full name on your ${f.idType}`} value={f.idName} onChange={set('idName')} autoComplete="name" placeholder="As it is on your ID" hint={err('idName') ?? 'It must match the name on your bank account below.'} />
       <DatePicker label="Date of birth" value={f.birthDate} onChange={(birthDate) => setF((x) => ({ ...x, birthDate }))} max={adultMax} placeholder="Choose your date of birth" hint={err('birthDate')} />
       <div className="grid gap-3 sm:grid-cols-[auto_1fr]">
         <Select label="ID" className="sm:w-28" value={f.idType} onChange={(idType) => setF((x) => ({ ...x, idType }))} options={[{ value: 'BVN', label: 'BVN' }, { value: 'NIN', label: 'NIN' }]} />

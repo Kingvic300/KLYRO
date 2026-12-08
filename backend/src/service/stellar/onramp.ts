@@ -25,6 +25,7 @@ import { fromUnits, toUnits } from './actions'
 import { stellarNet } from './net'
 import { banks, cashoutOff, dec, verifyBank } from './cashout'
 import { hash } from './kyc'
+import { namesMatch } from './names'
 import { decryptSecret, encryptSecret } from './secrets'
 
 export type OnrampAsset = 'USDC'
@@ -65,6 +66,8 @@ export interface NairaProfileInput {
   birthDate: string
   idType: 'BVN' | 'NIN'
   idNumber: string
+  /** The full name as it is on the BVN or NIN. */
+  idName: string
   bankCode: string
   accountNumber: string
   email?: string
@@ -81,7 +84,7 @@ interface Sealed {
 
 /** A profile as its owner sees it: nothing that identifies them beyond last four digits. */
 export const publicProfile = (p: Record<string, any> | undefined) =>
-  p ? { fullName: p.full_name, idType: p.id_type, idLast4: p.id_last4, refundBank: p.refund_bank, refundAccountLast4: p.refund_last4, verified: true } : null
+  p ? { fullName: p.full_name, idType: p.id_type, idLast4: p.id_last4, refundBank: p.refund_bank, refundAccountLast4: p.refund_last4, verified: true, nameMatches: p.name_match !== false } : null
 
 /**
  * Saves the naira profile for `key` (a wallet address, or app:<id>:<customerRef> for a Connect
@@ -97,12 +100,17 @@ export async function saveProfile(ctx: Ctx, key: string, i: NairaProfileInput) {
   const bank = (await banks(ctx)).find((b) => b.code === i.bankCode)
   if (!bank) throw bad('Choose a bank from the list.')
   const fullName = await verifyBank(ctx, i.bankCode, i.accountNumber)
+  // No paid BVN/NIN lookup: the person types the name on their ID, and a mismatch with the bank's
+  // name flags the profile for review (it does not block them).
+  const match = namesMatch(i.idName, fullName)
   const sealed: Sealed = { birthDate: i.birthDate, idNumber: i.idNumber, bankCode: i.bankCode, accountNumber: i.accountNumber, email: i.email, phone: i.phone }
   const { rows } = await ctx.db
     .query(
-      `insert into naira_profiles (address, full_name, id_type, id_last4, id_hash, refund_bank, refund_last4, sealed) values ($1,$2,$3,$4,$5,$6,$7,$8)
-       on conflict (address) do update set full_name = $2, id_type = $3, id_last4 = $4, id_hash = $5, refund_bank = $6, refund_last4 = $7, sealed = $8, updated_at = now() returning *`,
-      [key, fullName, i.idType, i.idNumber.slice(-4), idHash, bank.name, i.accountNumber.slice(-4), encryptSecret(ctx, JSON.stringify(sealed))],
+      `insert into naira_profiles (address, full_name, id_type, id_last4, id_hash, refund_bank, refund_last4, sealed, id_name, name_match, flagged_at)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, case when $10 then null else now() end)
+       on conflict (address) do update set full_name = $2, id_type = $3, id_last4 = $4, id_hash = $5, refund_bank = $6, refund_last4 = $7, sealed = $8,
+         id_name = $9, name_match = $10, flagged_at = case when $10 then null else coalesce(naira_profiles.flagged_at, now()) end, updated_at = now() returning *`,
+      [key, fullName, i.idType, i.idNumber.slice(-4), idHash, bank.name, i.accountNumber.slice(-4), encryptSecret(ctx, JSON.stringify(sealed)), i.idName, match],
     )
     .catch((e) => {
       if ((e as { code?: string }).code === '23505') throw new ApiError(409, 'kyc_in_use', `That ${i.idType} is already used by another Klyro account.`)
