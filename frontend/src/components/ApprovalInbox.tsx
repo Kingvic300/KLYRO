@@ -5,7 +5,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { AlertTriangle, Fingerprint, Monitor } from 'lucide-react'
 import { Button, cx } from './ui'
 import { toast } from './Toast'
-import { explainPasskeyError } from '../lib/passkey'
+import { explainPasskeyError, isPhone } from '../lib/passkey'
 import { useStore } from '../lib/store'
 import { approvals, ensureSignedIn, myAddress, myPasskey, signAndSubmit, signedInHere, short, type Preview } from '../lib/stellar'
 
@@ -27,6 +27,9 @@ export function ApprovalInbox() {
   const nav = useNavigate()
   // True once this device has a wallet to approve with.
   const linked = useStore((s) => !!s.stellar?.address && !!(s.account?.passkey ?? s.stellarPasskey))
+  // Requests are approved on a phone only: a computer never pops up its own (or another computer's)
+  // request. A QR code opened here (?approve=) still works on any device that scanned it.
+  const [phone] = useState(isPhone)
   const [req, setReq] = useState<Pending | null>(null)
   const [busy, setBusy] = useState(false)
   const fromQr = new URLSearchParams(search).get('approve')
@@ -56,7 +59,7 @@ export function ApprovalInbox() {
   }, [fromQr, linked])
   // Notifications: keep this browser's push address current, and open a tapped request here.
   useEffect(() => {
-    if (!linked) return
+    if (!linked || !phone) return
     refreshPush()
     if (!('serviceWorker' in navigator)) return
     const onMsg = (e: MessageEvent) => {
@@ -68,9 +71,9 @@ export function ApprovalInbox() {
     return () => navigator.serviceWorker.removeEventListener('message', onMsg)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [linked])
-  // While Klyro is open and signed in here, look for requests every few seconds (never prompts).
+  // While Klyro is open and signed in on a phone, look for requests every few seconds (never prompts).
   useEffect(() => {
-    if (!linked) return
+    if (!linked || !phone) return
     const t = setInterval(async () => {
       const address = myAddress()
       if (req || !address || !signedInHere() || document.hidden) return
@@ -79,7 +82,7 @@ export function ApprovalInbox() {
     }, 5000)
     return () => clearInterval(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [linked, req])
+  }, [linked, phone, req])
 
   const approve = async () => {
     const rec = myPasskey()

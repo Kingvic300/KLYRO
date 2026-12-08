@@ -4,6 +4,7 @@ import type { Reader } from '../decorators/params.decorator'
 import { z } from 'zod'
 import type { Ctx } from '../configuration/context'
 import { notFound, unavailable } from '../exception/errors'
+import { paycrestPaused } from '../gateway/paycrest'
 import { rateLimit } from '../utils/ratelimit'
 import { loadProfile, onrampOff, onrampRate, openOrder, publicOrder, publicProfile, refresh, saveProfile } from './stellar/onramp'
 import { profileFields } from './stellar/naira-fields'
@@ -26,7 +27,7 @@ export class OnrampService {
 
   async getOnrampOptions() {
     const ctx = this.ctx
-    const why = onrampOff(ctx)
+    const why = onrampOff(ctx) ?? (await paycrestPaused(ctx))
     if (why) return { enabled: false, reason: why, rate: null, xlmRate: null, feeBps: ctx.cfg.STELLAR_ONRAMP_FEE_BPS, minNgn: ctx.cfg.NAIRA_MIN_NGN, maxNgn: ctx.cfg.NAIRA_MAX_NGN }
     const rate = await onrampRate(ctx, { cached: true }).catch(() => null)
     // Paycrest sells stablecoins only: XLM can't be bought with naira until a swap step exists.

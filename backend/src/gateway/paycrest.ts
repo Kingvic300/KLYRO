@@ -73,8 +73,15 @@ export async function paycrest<T>(ctx: Ctx, path: string, init?: { method?: 'GET
   const j = (await r.json().catch(() => null)) as { status?: string; message?: string; data?: unknown } | null
   if (!r.ok || !j || j.status === 'error') {
     const detail = Array.isArray(j?.data) ? (j!.data as { message?: string }[]).map((d) => d.message).filter(Boolean).join('; ') : typeof (j?.data as { message?: string })?.message === 'string' ? (j!.data as { message: string }).message : ''
-    const msg = [j?.message, detail].filter(Boolean).join(': ').slice(0, 240) || `HTTP ${r.status}`
+    // Paycrest often repeats its message in data.message: say it once.
+    const msg = [...new Set([j?.message, detail].filter(Boolean))].join(': ').slice(0, 240) || `HTTP ${r.status}`
     if (r.status === 401 || r.status === 403) ctx.log.error({ status: r.status, msg }, 'Paycrest refused the request')
+    // The account itself can't trade (inactive, suspended, KYB): pause naira so nobody pays into a
+    // cash-out that can only be refunded. Lifts by itself; the next refusal sets it again.
+    if (/inactive|suspend|cannot create orders|not (?:yet )?(?:approved|verified)|kyb/i.test(msg)) {
+      ctx.log.error({ status: r.status, msg }, 'Paycrest account cannot trade; naira paused')
+      await ctx.redis.set(PAUSE_KEY, msg, 'EX', 15 * 60).catch(() => {})
+    }
     throw new ApiError(r.status >= 500 || r.status === 401 || r.status === 403 || !j ? 503 : r.status === 429 ? 429 : 422, 'naira_refused', `The naira payment provider refused this: ${msg}`)
   }
   return j.data as T
@@ -112,6 +119,16 @@ export async function paycrestAccountName(ctx: Ctx, institution: string, account
 }
 
 /** USDC on Base → naira in a bank account. Klyro then sends `providerAccount.amountToTransfer` USDC to `receiveAddress`. */
+const PAUSE_KEY = 'paycrest:paused'
+/**
+ * Why naira is paused right now (Paycrest refused Klyro's account), or null. Checked before anyone
+ * pays, so a cash-out never starts while Paycrest won't take orders.
+ */
+export async function paycrestPaused(ctx: Ctx): Promise<string | null> {
+  const why = await ctx.redis.get(PAUSE_KEY).catch(() => null)
+  return why ? 'Naira payments are paused for a short while. Your money is safe; try again later.' : null
+}
+
 export function paycrestOfframp(ctx: Ctx, o: { amountNgn: string; reference: string; refundAddress: string; bank: { institution: string; accountNumber: string; accountName: string }; memo: string }) {
   return paycrest<PaycrestOrder>(ctx, '/v2/sender/orders', {
     method: 'POST',

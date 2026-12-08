@@ -9,7 +9,7 @@ import { randomToken } from '../utils/encoding'
 import { fromUnits, toUnits } from './stellar/actions'
 import { stellarNet, type StellarDeployment } from './stellar/net'
 import { bankFields, banks, cashoutFee, cashoutOff, publicOrder, quotePayout, refresh, refundStranded, verifyBank } from './stellar/cashout'
-import { paycrestRate } from '../gateway/paycrest'
+import { paycrestPaused, paycrestRate } from '../gateway/paycrest'
 import { event } from './stellar/events'
 
 /** Helpers shared by this service's routes. */
@@ -30,7 +30,7 @@ export class CashoutService {
 
   async getCashoutOptions() {
     const ctx = this.ctx
-    const why = cashoutOff(ctx)
+    const why = cashoutOff(ctx) ?? (await paycrestPaused(ctx))
     if (why) return ({ enabled: false, reason: why, banks: [], rate: null, feeBps: ctx.cfg.STELLAR_CASHOUT_FEE_BPS })
     const [list, rate] = await Promise.all([banks(ctx), paycrestRate(ctx, 'sell', 10).catch(() => null)])
     return { enabled: true, banks: list, rate: rate?.rate ?? null, feeBps: ctx.cfg.STELLAR_CASHOUT_FEE_BPS }
@@ -53,6 +53,8 @@ export class CashoutService {
     const address = wallet
     const n = on()
     await rateLimit(ctx.redis, `cashout:q:${address}`, 10, 3600)
+    const paused = await paycrestPaused(ctx)
+    if (paused) throw unavailable(paused, 'naira_paused')
     // viaApp: opened from that app's cashOut() popup; the app then gets cashout.<status> webhooks.
     const i = body(z.object({ ...bankFields, amountNgn: z.number().min(100).max(ctx.cfg.NAIRA_MAX_NGN), viaApp: z.string().regex(/^app_[\w-]{1,40}$/).optional() }))
     const viaApp = i.viaApp ? ((await ctx.db.query('select id from dev_apps where id = $1 and revoked_at is null', [i.viaApp])).rows[0]?.id ?? null) : null
