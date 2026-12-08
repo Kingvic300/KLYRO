@@ -40,6 +40,15 @@ export function baseWallet(ctx: Ctx) {
   return cached.w
 }
 
+/**
+ * A Base call that never left Klyro: the simulation reverted (or the RPC refused it) before the
+ * transaction was signed and sent. Safe to retry; anything else may have gone out.
+ */
+export class NotSent extends Error {
+  readonly notSent = true
+}
+export const notSent = (e: unknown) => !!(e as { notSent?: boolean })?.notSent
+
 function build(ctx: Ctx) {
   const net = ctx.cfg.STELLAR_NETWORK === 'mainnet' ? 'mainnet' : 'testnet'
   const c = BASE_CCTP[net]
@@ -58,7 +67,10 @@ function build(ctx: Ctx) {
   /** Sends a contract call and waits for it; throws when it reverts. */
   const write = (req: Parameters<typeof wallet.writeContract>[0]) =>
     serial(async () => {
-      const { request } = await pub.simulateContract({ ...(req as any), account })
+      const sim = await pub.simulateContract({ ...(req as any), account }).catch((e: Error) => {
+        throw new NotSent(e.message)
+      })
+      const { request } = sim
       const hash = await wallet.writeContract(request as any)
       const r = await pub.waitForTransactionReceipt({ hash, timeout: 180_000 })
       if (r.status !== 'success') throw new Error(`Base transaction ${hash} reverted`)
@@ -77,7 +89,16 @@ function build(ctx: Ctx) {
     /** Burns USDC on Base for minting on another CCTP domain. Approves the messenger first when needed. */
     burn: async (p: { units: bigint; domain: number; mintRecipient: Hex; destinationCaller: Hex; maxFee: bigint; minFinality: number; hookData: Hex }) => {
       const allowance = await pub.readContract({ address: c.usdc, abi: ERC20, functionName: 'allowance', args: [account.address, c.tokenMessenger] })
-      if (allowance < p.units) await write({ address: c.usdc, abi: ERC20, functionName: 'approve', args: [c.tokenMessenger, 2n ** 255n] } as any)
+      if (allowance < p.units) {
+        await write({ address: c.usdc, abi: ERC20, functionName: 'approve', args: [c.tokenMessenger, 2n ** 255n] } as any)
+        // Base's public RPC balances across nodes: wait until the node we simulate on sees the
+        // approval, or the burn's simulation reverts with "transfer amount exceeds allowance".
+        for (let i = 0; i < 15; i++) {
+          const seen = await pub.readContract({ address: c.usdc, abi: ERC20, functionName: 'allowance', args: [account.address, c.tokenMessenger] }).catch(() => 0n)
+          if (seen >= p.units) break
+          await new Promise((r) => setTimeout(r, 2_000))
+        }
+      }
       return write({ address: c.tokenMessenger, abi: MESSENGER, functionName: 'depositForBurnWithHook', args: [p.units, p.domain, p.mintRecipient, c.usdc, p.destinationCaller, p.maxFee, p.minFinality, p.hookData] } as any)
     },
     /** Completes a CCTP transfer into Base (mints to the message's mintRecipient). */

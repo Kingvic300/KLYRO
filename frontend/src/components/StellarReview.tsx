@@ -455,7 +455,7 @@ function Sheet({ job: j }: { job: Job }) {
                           {p.preview.fee.later && <span className="ml-1.5 font-sans text-xs text-dim">· with your next payment</span>}
                         </span>
                       ) : (
-                        <span className="font-mono text-mint">0 · paid by Klyro</span>
+                        <span className="font-mono text-mint">0 · Klyro covers the network fee</span>
                       )}
                     </li>
                   </ul>

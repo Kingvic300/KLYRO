@@ -18,7 +18,7 @@
 import type { Ctx } from '../../configuration/context'
 import { ApiError, bad, unavailable } from '../../exception/errors'
 import { randomToken } from '../../utils/encoding'
-import { baseWallet } from '../../gateway/base'
+import { baseWallet, notSent } from '../../gateway/base'
 import { paycrestOnramp, paycrestOrder, paycrestRate, type OnrampKyc, type PaycrestStatus } from '../../gateway/paycrest'
 import { completeToStellar, sendToStellar, toCctp, toStellar } from '../cctp/cctp'
 import { fromUnits, toUnits } from './actions'
@@ -180,8 +180,12 @@ async function deliver(ctx: Ctx, o: Record<string, any>) {
     const claimed = await set(ctx, o.id, { bridge_tx: 'sending' }, `and bridge_tx is null and status = 'received'`)
     if (!claimed) return o
     try {
-      return (await set(ctx, o.id, { bridge_tx: await sendToStellar(w, n, units, o.address) })) ?? o
+      return (await set(ctx, o.id, { bridge_tx: await sendToStellar(w, n, units, o.address), error: null })) ?? o
     } catch (e) {
+      if (notSent(e)) {
+        ctx.log.warn({ order: o.id, err: (e as Error).message }, 'onramp burn on Base not sent; retrying')
+        return (await set(ctx, o.id, { bridge_tx: null, error: `sending from Base will retry: ${(e as Error).message.slice(0, 200)}` })) ?? o
+      }
       // Unknown whether the burn went out: a person checks before anything is sent again.
       ctx.log.error({ order: o.id, err: (e as Error).message }, 'onramp burn on Base failed; needs a manual check')
       return (await set(ctx, o.id, { error: `sending from Base failed: ${(e as Error).message.slice(0, 200)}` })) ?? o

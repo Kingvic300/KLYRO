@@ -21,7 +21,7 @@ import type { Hex } from 'viem'
 import type { Ctx } from '../../configuration/context'
 import { ApiError, bad, unavailable } from '../../exception/errors'
 import { randomToken } from '../../utils/encoding'
-import { baseWallet } from '../../gateway/base'
+import { baseWallet, notSent } from '../../gateway/base'
 import { paycrestAccountName, paycrestBanks, paycrestOff, paycrestOfframp, paycrestOrder, paycrestRate, paycrestSignatureOk } from '../../gateway/paycrest'
 import { burnFromStellar, completeToBase, completeToStellar, sendToStellar, toCctp, toStellar } from '../cctp/cctp'
 import { paymasterTransfer } from './core'
@@ -200,8 +200,12 @@ async function advance(ctx: Ctx, o: Record<string, any>): Promise<Record<string,
     try {
       const hash = await w.transferUsdc(pa.receiveAddress as Hex, need)
       await ctx.redis.del(ACCT(o.id)).catch(() => {})
-      return (await set(ctx, o.id, { base_send_tx: hash, status: 'processing', amount_usdc: fromBase(need) })) ?? o
+      return (await set(ctx, o.id, { base_send_tx: hash, status: 'processing', amount_usdc: fromBase(need), error: null })) ?? o
     } catch (e) {
+      if (notSent(e)) {
+        ctx.log.warn({ order: o.id, err: (e as Error).message }, 'paying Paycrest from Base not sent; retrying')
+        return (await set(ctx, o.id, { base_send_tx: null, error: `paying Paycrest from Base will retry: ${(e as Error).message.slice(0, 200)}` })) ?? o
+      }
       // Unknown whether it went out: a person checks before anything is sent again.
       ctx.log.error({ order: o.id, err: (e as Error).message }, 'paying Paycrest from Base failed; needs a manual check')
       return (await set(ctx, o.id, { error: `paying Paycrest from Base failed: ${(e as Error).message.slice(0, 200)}` })) ?? o
@@ -248,6 +252,11 @@ async function payBack(ctx: Ctx, n: StellarDeployment, o: Record<string, any>) {
       const hash = await sendToStellar(w, n, units, o.address)
       return (await set(ctx, o.id, { refund_bridge_tx: hash })) ?? o
     } catch (e) {
+      // Never sent (the simulation reverted): release the claim so the next tick tries again.
+      if (notSent(e)) {
+        ctx.log.warn({ order: o.id, err: (e as Error).message }, 'cash-out refund burn on Base not sent; retrying')
+        return (await set(ctx, o.id, { refund_bridge_tx: null })) ?? o
+      }
       ctx.log.error({ order: o.id, err: (e as Error).message }, 'cash-out refund burn on Base failed; needs a manual check')
       return (await set(ctx, o.id, { error: `refund from Base failed: ${(e as Error).message.slice(0, 200)}` })) ?? o
     }
