@@ -9,7 +9,7 @@ import { useSetupSteps } from '../../components/SetupChecklist'
 import { Avatar } from '../../components/Pro'
 import { useStellarState } from '../../components/StellarGate'
 import { daysLeft, useMyUsername } from '../../components/Username'
-import { AnimatedNumber, ThemeToggle, cx } from '../../components/ui'
+import { AnimatedNumber, cx } from '../../components/ui'
 import { fmtUsd } from '../../lib/solana'
 import { lock, useStore } from '../../lib/store'
 import { fmtNgn, useWorth } from '../../lib/worth'
@@ -82,7 +82,6 @@ export function Rail({ collapsed, onToggle, pathname }: { collapsed: boolean; on
                 <PanelLeftOpen className="size-4" />
               </button>
             )}
-            <ThemeToggle />
             <button onClick={lock} className={cx('flex h-9 items-center justify-center gap-2 rounded-full text-sm text-dim transition-colors hover:bg-raise hover:text-fg', collapsed ? 'w-9' : 'px-3')} aria-label="Lock wallet">
               <Lock className="size-4" strokeWidth={1.7} />
               {!collapsed && 'Lock'}

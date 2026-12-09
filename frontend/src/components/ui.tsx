@@ -1,7 +1,6 @@
 import { useEffect, useId, useState, useSyncExternalStore, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
 import { AnimatePresence, animate, motion, useMotionValue, useTransform, type Variants } from 'motion/react'
-import { Check, Copy, Info } from 'lucide-react'
-import { EyeGlyph } from './EyeGlyph'
+import { Check, Copy, Info, Moon, Sun } from 'lucide-react'
 import { toast } from './Toast'
 import { KlyroEmpty } from './KlyroEmpty'
 
@@ -303,18 +302,23 @@ export function useTheme() {
   return { dark, toggle }
 }
 
-/** Theme switch drawn as the keyhole eye: open in light mode, shut (asleep) in dark mode. */
+/** Light and dark switch: shows the mode it switches to (a moon in light mode, a sun in dark). */
 export function ThemeToggle({ className }: { className?: string }) {
   const { dark, toggle } = useTheme()
+  const Icon = dark ? Sun : Moon
   return (
     <button
       type="button"
       onClick={(e) => toggle(e)}
-      className={cx('grid size-9 shrink-0 place-items-center rounded-full border border-line bg-raise transition-[transform,border-color] hover:scale-105 hover:border-line-strong active:scale-95', className)}
+      className={cx('grid size-9 shrink-0 place-items-center overflow-hidden rounded-full text-dim transition-colors hover:bg-raise hover:text-fg active:scale-95', className)}
       aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
       title={dark ? 'Light mode' : 'Dark mode'}
     >
-      <EyeGlyph shut={dark} />
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.span key={dark ? 'sun' : 'moon'} initial={{ rotate: -90, opacity: 0, scale: 0.6 }} animate={{ rotate: 0, opacity: 1, scale: 1 }} exit={{ rotate: 90, opacity: 0, scale: 0.6 }} transition={{ duration: 0.2, ease }} className="grid place-items-center">
+          <Icon className="size-[18px]" strokeWidth={1.8} />
+        </motion.span>
+      </AnimatePresence>
     </button>
   )
 }

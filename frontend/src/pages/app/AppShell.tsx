@@ -32,7 +32,7 @@ import { OfflineBar } from '../../components/OfflineBar'
 import { BalanceEye, Money } from '../../components/Privacy'
 import { fmtNgn, useWorth } from '../../lib/worth'
 import { Mark } from '../../components/Logo'
-import { AnimatedNumber, CopyText, cx, ease, stagger } from '../../components/ui'
+import { AnimatedNumber, CopyText, ThemeToggle, cx, ease, stagger } from '../../components/ui'
 import { short } from '../../lib/bytes'
 import { useStellarState } from '../../components/StellarGate'
 import { cachedDeposit } from '../../lib/stellar'
@@ -445,11 +445,15 @@ export default function AppShell() {
                 </button>
                 {/* Scanning needs a phone camera: hidden on laptops and desktops (mouse or trackpad). */}
                 <ScanButton className="grid size-9 place-items-center rounded-full text-fg/80 hover:bg-raise hover:text-fg pointer-fine:hidden lg:size-10 lg:text-dim" />
+                <ThemeToggle className="text-fg/80 lg:hidden" />
                 <span className="lg:hidden">
                   <NotificationBell />
                 </span>
               </span>
               <span className="mx-1 hidden h-6 w-px bg-line lg:block" />
+              <span className="hidden lg:block">
+                <ThemeToggle className="lg:size-10" />
+              </span>
               <span className="hidden lg:block">
                 <NotificationBell />
               </span>
