@@ -79,6 +79,10 @@ const Env = z.object({
   PAYCREST_BASE_SETTLEMENT_KEY: z.string().regex(/^0x[0-9a-fA-F]{64}$/).optional(),
   /** Klyro's relayer on Base (0x + 64 hex): completes CCTP transfers into Base (receiveMessage) and pays the gas. Holds ETH only, never USDC. Falls back to PAYCREST_BASE_SETTLEMENT_KEY. */
   BASE_RELAYER_KEY: z.string().regex(/^0x[0-9a-fA-F]{64}$/).optional(),
+  /** CCTP destinations switched on, comma-separated (base, ethereum, arbitrum, optimism, polygon, avalanche, unichain, linea, sonic). Fund the relayer's gas on each first. */
+  CCTP_CHAINS: z.string().default('base'),
+  /** RPCs per chain for CCTP relaying: `ethereum=https://…,arbitrum=https://…`. Public endpoints otherwise. */
+  CCTP_RPC_URLS: z.string().optional(),
   /** Cross-chain USDC by Circle CCTP (Stellar → Base). Off by default; needs BASE_RELAYER_KEY with ETH for gas. */
   CCTP_ENABLED: bool.default(false),
   /** Klyro's fee on a CCTP transfer, in basis points of the amount (it covers Base gas). */

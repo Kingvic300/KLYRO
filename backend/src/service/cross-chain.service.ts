@@ -4,10 +4,12 @@ import type { Ctx } from '../configuration/context'
 import { InjectCtx } from '../configuration/ctx'
 import { notFound } from '../exception/errors'
 import { rateLimit } from '../utils/ratelimit'
-import { createTransfer, networks, publicTransfer, routes } from './cctp/transfers'
+import { createTransfer, networkFee, networks, publicTransfer, routeFor, routes } from './cctp/transfers'
 import { stellarNet } from './stellar/net'
+import { EVM_CHAINS, type EvmChain } from '../gateway/base'
+import { cached } from '../gateway/market'
 
-export const crossChainCreate = z.object({ to: z.literal('base'), recipient: z.string().trim().max(64), amount: z.string().trim().max(20) })
+export const crossChainCreate = z.object({ to: z.enum(EVM_CHAINS as [EvmChain, ...EvmChain[]]), recipient: z.string().trim().max(64), amount: z.string().trim().max(20) })
 
 /** Cross-chain USDC: networks, routes, and a wallet's transfers (src/service/cctp/transfers.ts). */
 @Injectable()
@@ -20,6 +22,12 @@ export class CrossChainService {
 
   routes(q: { from?: string; to?: string }) {
     return { routes: routes(this.ctx).filter((r) => (!q.from || r.from === q.from) && (!q.to || r.to === q.to)) }
+  }
+
+  /** The destination's gas in USDC right now, as a transfer would be charged it. */
+  async fee(to: string) {
+    routeFor(this.ctx, 'stellar', to, 'USDC')
+    return { to, networkFee: await cached(this.ctx, `xc:fee:${to}`, 30, () => networkFee(this.ctx, to as EvmChain)), feeBps: this.ctx.cfg.CCTP_FEE_BPS }
   }
 
   async create(address: string, b: z.infer<typeof crossChainCreate>) {

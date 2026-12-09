@@ -18,6 +18,11 @@ export class CrossChainController {
   routes(@Query('from') from?: string, @Query('to') to?: string) {
     return this.svc.routes({ from, to })
   }
+
+  @Get('fee')
+  fee(@Query('to') to = '') {
+    return this.svc.fee(to.slice(0, 20))
+  }
 }
 
 /** A signed-in wallet's cross-chain transfers. */

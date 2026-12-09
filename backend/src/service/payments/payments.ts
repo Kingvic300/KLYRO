@@ -276,7 +276,7 @@ export function deriveCctp(o: Row): Projection {
     legs.push({ step: 'burn', rail: 'chain', network: 'stellar', status: real(o.burn_tx) ? 'confirmed' : o.status === 'refunded' ? 'failed' : 'pending', txHash: real(o.burn_tx) ? o.burn_tx : null, amount: o.amount, asset: 'USDC' })
     if (real(o.burn_tx)) {
       legs.push({ step: 'attestation', rail: 'provider', network: 'circle', status: o.message_nonce ? 'confirmed' : 'pending', providerRef: o.message_nonce ?? null })
-      legs.push({ step: 'mint', rail: 'chain', network: 'base', status: o.status === 'completed' ? 'confirmed' : 'pending', txHash: o.mint_tx ?? null, amount: o.minted_units ? String(Number(o.minted_units) / 1e6) : o.amount, asset: 'USDC' })
+      legs.push({ step: 'mint', rail: 'chain', network: o.to_chain, status: o.status === 'completed' ? 'confirmed' : 'pending', txHash: o.mint_tx ?? null, amount: o.minted_units ? String(Number(o.minted_units) / 1e6) : o.amount, asset: 'USDC' })
     }
   }
   if (real(o.refund_tx)) legs.push({ step: 'refund', rail: 'chain', network: 'stellar', status: 'confirmed', txHash: o.refund_tx, amount: o.refund_amount, asset: 'USDC' })

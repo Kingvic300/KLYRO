@@ -169,13 +169,13 @@ export function deriveCctp(o: Row): Journal[] {
   const amt = units(o.amount)
   const fee = units(o.fee)
   if (!real(o.paid_tx)) return out
-  add('paid', `Paid Klyro ${amount(amt + fee)} USDC to send to Base`, move(user, A.settlement, amt + fee), o.paid_tx)
-  add('fee', `Klyro's cross-chain fee`, move(A.settlement, A.fees, fee))
+  add('paid', `Paid Klyro ${amount(amt + fee)} USDC to send to ${o.to_chain}`, move(user, A.settlement, amt + fee), o.paid_tx)
+  add('fee', `Klyro's cross-chain fee and destination gas`, move(A.settlement, A.fees, fee))
   if (real(o.burn_tx)) {
-    add('burned', `Burned ${amount(amt)} USDC on Stellar for Base`, move(A.settlement, A.cctpInFlight, amt), o.burn_tx)
+    add('burned', `Burned ${amount(amt)} USDC on Stellar for ${o.to_chain}`, move(A.settlement, A.cctpInFlight, amt), o.burn_tx)
     if (o.status === 'completed' && real(o.mint_tx)) {
       const minted = o.minted_units ? BigInt(o.minted_units) * 10n : amt // CCTP units are 6-decimal
-      add('minted', `Minted ${amount(minted)} USDC on Base to ${o.recipient}`, [...move(A.cctpInFlight, A.base, minted), ...move(A.cctpInFlight, A.cctpFee, amt - minted)], o.mint_tx)
+      add('minted', `Minted ${amount(minted)} USDC on ${o.to_chain} to ${o.recipient}`, [...move(A.cctpInFlight, A.base, minted), ...move(A.cctpInFlight, A.cctpFee, amt - minted)], o.mint_tx)
     }
   } else if (o.status === 'refunded' && real(o.refund_tx)) {
     add('fee_reversed', `Cross-chain fee returned`, move(A.fees, A.settlement, fee))

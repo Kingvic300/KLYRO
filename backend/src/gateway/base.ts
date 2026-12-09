@@ -7,38 +7,74 @@
  */
 import { createPublicClient, createWalletClient, http, parseAbi, type Hex } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
-import { base, baseSepolia } from 'viem/chains'
+import { arbitrum, arbitrumSepolia, avalanche, avalancheFuji, base, baseSepolia, linea, lineaSepolia, mainnet as ethereum, optimism, optimismSepolia, polygon, polygonAmoy, sepolia, sonic, sonicTestnet, unichain, unichainSepolia, type Chain } from 'viem/chains'
 import type { Ctx } from '../configuration/context'
 
+/** Circle CCTP V2 contracts: the same addresses on every EVM chain (one set for mainnets, one for testnets). */
+const V2 = {
+  mainnet: { tokenMessenger: '0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d', messageTransmitter: '0x81D40F21F12A8F0E3252Bccb954D722d4c464B64' },
+  testnet: { tokenMessenger: '0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA', messageTransmitter: '0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275' },
+} as const
+
+type Side = { chain: Chain; usdc: Hex; rpc?: string; explorer: string }
+/**
+ * Every EVM chain a Stellar USDC burn can mint on. Checked on-chain (2026-12-09): each chain's
+ * MessageTransmitterV2 reports this `domain`; its TokenMinterV2 maps Stellar USDC to this `usdc`
+ * (Circle's native USDC, 6 decimals); and Stellar's TokenMessengerMinter accepts the domain
+ * (BNB Chain, domain 17, is refused there with #7106, so it is not listed).
+ */
+export const EVM_CCTP = {
+  ethereum: { name: 'Ethereum', domain: 0, gas: { symbol: 'ETH', gecko: 'ethereum' }, mainnet: { chain: ethereum, usdc: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48', rpc: 'https://ethereum-rpc.publicnode.com', explorer: 'https://etherscan.io' }, testnet: { chain: sepolia, usdc: '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238', rpc: 'https://ethereum-sepolia-rpc.publicnode.com', explorer: 'https://sepolia.etherscan.io' } },
+  avalanche: { name: 'Avalanche', domain: 1, gas: { symbol: 'AVAX', gecko: 'avalanche-2' }, mainnet: { chain: avalanche, usdc: '0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E', rpc: 'https://avalanche-c-chain-rpc.publicnode.com', explorer: 'https://snowtrace.io' }, testnet: { chain: avalancheFuji, usdc: '0x5425890298aed601595a70AB815c96711a31Bc65', explorer: 'https://testnet.snowtrace.io' } },
+  optimism: { name: 'Optimism', domain: 2, gas: { symbol: 'ETH', gecko: 'ethereum' }, mainnet: { chain: optimism, usdc: '0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85', rpc: 'https://optimism-rpc.publicnode.com', explorer: 'https://optimistic.etherscan.io' }, testnet: { chain: optimismSepolia, usdc: '0x5fd84259d66Cd46123540766Be93DFE6D43130D7', explorer: 'https://sepolia-optimism.etherscan.io' } },
+  arbitrum: { name: 'Arbitrum', domain: 3, gas: { symbol: 'ETH', gecko: 'ethereum' }, mainnet: { chain: arbitrum, usdc: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831', rpc: 'https://arbitrum-one-rpc.publicnode.com', explorer: 'https://arbiscan.io' }, testnet: { chain: arbitrumSepolia, usdc: '0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d', explorer: 'https://sepolia.arbiscan.io' } },
+  base: { name: 'Base', domain: 6, gas: { symbol: 'ETH', gecko: 'ethereum' }, mainnet: { chain: base, usdc: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', explorer: 'https://basescan.org' }, testnet: { chain: baseSepolia, usdc: '0x036CbD53842c5426634e7929541eC2318f3dCF7e', explorer: 'https://sepolia.basescan.org' } },
+  polygon: { name: 'Polygon', domain: 7, gas: { symbol: 'POL', gecko: 'polygon-ecosystem-token' }, mainnet: { chain: polygon, usdc: '0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359', rpc: 'https://polygon-bor-rpc.publicnode.com', explorer: 'https://polygonscan.com' }, testnet: { chain: polygonAmoy, usdc: '0x41E94Eb019C0762f9Bfcf9Fb1E58725BfB0e7582', rpc: 'https://polygon-amoy-bor-rpc.publicnode.com', explorer: 'https://amoy.polygonscan.com' } },
+  unichain: { name: 'Unichain', domain: 10, gas: { symbol: 'ETH', gecko: 'ethereum' }, mainnet: { chain: unichain, usdc: '0x078D782b760474a361dDA0AF3839290b0EF57AD6', explorer: 'https://uniscan.xyz' }, testnet: { chain: unichainSepolia, usdc: '0x31d0220469e10c4E71834a79b1f276d740d3768F', explorer: 'https://sepolia.uniscan.xyz' } },
+  linea: { name: 'Linea', domain: 11, gas: { symbol: 'ETH', gecko: 'ethereum' }, mainnet: { chain: linea, usdc: '0x176211869cA2b568f2A7D4EE941E073a821EE1ff', explorer: 'https://lineascan.build' }, testnet: { chain: lineaSepolia, usdc: '0xFEce4462D57bD51A6A552365A011b95f0E16d9B7', explorer: 'https://sepolia.lineascan.build' } },
+  sonic: { name: 'Sonic', domain: 13, gas: { symbol: 'S', gecko: 'sonic-3' }, mainnet: { chain: sonic, usdc: '0x29219dd400f2Bf60E5a23d13Be72B486D4038894', explorer: 'https://sonicscan.org' }, testnet: { chain: sonicTestnet, usdc: '0x0BA304580ee7c9a980CF72e55f5Ed2E9fd30Bc51', explorer: 'https://testnet.sonicscan.org' } },
+} as const satisfies Record<string, { name: string; domain: number; gas: { symbol: string; gecko: string }; mainnet: Side; testnet: Side }>
+export type EvmChain = keyof typeof EVM_CCTP
+export const EVM_CHAINS = Object.keys(EVM_CCTP) as EvmChain[]
+
+/** Base's side, for the code written for Base alone. */
 export const BASE_CCTP = {
-  mainnet: {
-    chain: base,
-    usdc: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
-    tokenMessenger: '0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d',
-    messageTransmitter: '0x81D40F21F12A8F0E3252Bccb954D722d4c464B64',
-  },
-  testnet: {
-    chain: baseSepolia,
-    usdc: '0x036CbD53842c5426634e7929541eC2318f3dCF7e',
-    tokenMessenger: '0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA',
-    messageTransmitter: '0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275',
-  },
-} as const satisfies Record<string, { chain: unknown; usdc: Hex; tokenMessenger: Hex; messageTransmitter: Hex }>
+  mainnet: { ...EVM_CCTP.base.mainnet, ...V2.mainnet },
+  testnet: { ...EVM_CCTP.base.testnet, ...V2.testnet },
+}
 
 const ERC20 = parseAbi(['function balanceOf(address) view returns (uint256)', 'function transfer(address to, uint256 amount) returns (bool)', 'function allowance(address owner, address spender) view returns (uint256)', 'function approve(address spender, uint256 amount) returns (bool)'])
 const MESSENGER = parseAbi(['function depositForBurnWithHook(uint256 amount, uint32 destinationDomain, bytes32 mintRecipient, address burnToken, bytes32 destinationCaller, uint256 maxFee, uint32 minFinalityThreshold, bytes hookData)'])
 const TRANSMITTER = parseAbi(['function receiveMessage(bytes message, bytes attestation) returns (bool)', 'function usedNonces(bytes32) view returns (uint256)'])
 
 export type BaseWallet = ReturnType<typeof build>
+export type EvmWallet = BaseWallet
 
-let cached: { key: string; w: ReturnType<typeof build> | null } | null = null
+const cached = new Map<EvmChain, { key: string; w: BaseWallet | null }>()
 
-/** The settlement wallet, or null when no key is configured. */
-export function baseWallet(ctx: Ctx) {
+/** Klyro's relayer on `chain` (the same key on every EVM chain), or null when no key is configured. */
+export function evmWallet(ctx: Ctx, chain: EvmChain) {
   const pk = baseKey(ctx)
-  const key = `${ctx.cfg.STELLAR_NETWORK}|${ctx.cfg.BASE_RPC_URL ?? ''}|${ctx.cfg.BASE_RELAYER_KEY ? 'relayer' : pk ? 'settlement' : ''}`
-  if (cached?.key !== key) cached = { key, w: pk ? build(ctx) : null }
-  return cached.w
+  const key = `${ctx.cfg.STELLAR_NETWORK}|${rpcOverride(ctx, chain) ?? ''}|${ctx.cfg.BASE_RELAYER_KEY ? 'relayer' : pk ? 'settlement' : ''}`
+  const hit = cached.get(chain)
+  if (hit?.key === key) return hit.w
+  const w = pk ? build(ctx, chain) : null
+  cached.set(chain, { key, w })
+  return w
+}
+
+/** The settlement wallet on Base, or null when no key is configured. */
+export function baseWallet(ctx: Ctx) {
+  return evmWallet(ctx, 'base')
+}
+
+/** An RPC set for one chain: BASE_RPC_URL for Base, CCTP_RPC_URLS (`chain=url,…`) for any. */
+function rpcOverride(ctx: Ctx, chain: EvmChain) {
+  const listed = (ctx.cfg.CCTP_RPC_URLS ?? '')
+    .split(',')
+    .map((x) => x.trim().split('='))
+    .find(([k]) => k === chain)?.[1]
+  return listed || (chain === 'base' ? ctx.cfg.BASE_RPC_URL : undefined)
 }
 
 /**
@@ -53,10 +89,11 @@ export class NotSent extends Error {
 }
 export const notSent = (e: unknown) => !!(e as { notSent?: boolean })?.notSent
 
-function build(ctx: Ctx) {
+function build(ctx: Ctx, id: EvmChain = 'base') {
   const net = ctx.cfg.STELLAR_NETWORK === 'mainnet' ? 'mainnet' : 'testnet'
-  const c = BASE_CCTP[net]
-  const transport = http(ctx.cfg.BASE_RPC_URL ?? c.chain.rpcUrls.default.http[0], { timeout: 30_000, retryCount: 2 })
+  const side: Side = EVM_CCTP[id][net]
+  const c = { ...side, ...V2[net] }
+  const transport = http(rpcOverride(ctx, id) ?? side.rpc ?? c.chain.rpcUrls.default.http[0], { timeout: 30_000, retryCount: 2 })
   const account = privateKeyToAccount(baseKey(ctx) as Hex)
   const pub = createPublicClient({ chain: c.chain, transport })
   const wallet = createWalletClient({ chain: c.chain, transport, account })
@@ -83,10 +120,13 @@ function build(ctx: Ctx) {
 
   return {
     net,
+    chain: id,
     contracts: c,
     address: account.address,
-    explorerTx: (hash: string) => `https://${net === 'mainnet' ? '' : 'sepolia.'}basescan.org/tx/${hash}`,
+    explorerTx: (hash: string) => `${side.explorer}/tx/${hash}`,
     ethBalance: () => pub.getBalance({ address: account.address }),
+    /** Current gas price on this chain, in wei. */
+    gasPrice: () => pub.getGasPrice(),
     usdcBalance: () => pub.readContract({ address: c.usdc, abi: ERC20, functionName: 'balanceOf', args: [account.address] }),
     /** USDC (6-decimal units) to `to`. */
     transferUsdc: (to: Hex, units: bigint) => write({ address: c.usdc, abi: ERC20, functionName: 'transfer', args: [to, units] } as any),
@@ -105,9 +145,9 @@ function build(ctx: Ctx) {
       }
       return write({ address: c.tokenMessenger, abi: MESSENGER, functionName: 'depositForBurnWithHook', args: [p.units, p.domain, p.mintRecipient, c.usdc, p.destinationCaller, p.maxFee, p.minFinality, p.hookData] } as any)
     },
-    /** Completes a CCTP transfer into Base (mints to the message's mintRecipient). */
+    /** Completes a CCTP transfer into this chain (mints to the message's mintRecipient). */
     receive: (message: Hex, attestation: Hex) => write({ address: c.messageTransmitter, abi: TRANSMITTER, functionName: 'receiveMessage', args: [message, attestation] } as any),
-    /** True once a CCTP nonce has been received on Base. */
+    /** True once a CCTP nonce has been received on this chain. */
     nonceUsed: async (nonce: Hex) => (await pub.readContract({ address: c.messageTransmitter, abi: TRANSMITTER, functionName: 'usedNonces', args: [nonce] })) > 0n,
   }
 }

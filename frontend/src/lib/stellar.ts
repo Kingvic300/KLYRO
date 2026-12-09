@@ -574,6 +574,8 @@ export interface CrossChainTransfer {
   recipient: string
   amount: string
   fee: string
+  networkFee: string
+  toName: string
   status: CrossChainStatus
   stages: { paid: string | null; burned: string | null; attested: boolean; minted: string | null }
   received: string | null
@@ -622,7 +624,8 @@ export const receiveCrypto = {
 /** Cross-chain USDC by Circle CCTP (Stellar → Base), through Klyro. */
 export const crossChain = {
   routes: () => call<{ routes: CrossChainRoute[] }>('GET', '/v1/cross-chain/routes'),
-  create: (address: string, body: { to: 'base'; recipient: string; amount: string }) =>
+  fee: (to: string) => call<{ to: string; networkFee: string; feeBps: number }>('GET', `/v1/cross-chain/fee?to=${to}`),
+  create: (address: string, body: { to: string; recipient: string; amount: string }) =>
     call<{ transfer: CrossChainTransfer; requestId: string; action: StellarAction }>('POST', `/v1/stellar/accounts/${address}/cross-chain`, body, true),
   list: (address: string) => call<{ items: CrossChainTransfer[] }>('GET', `/v1/stellar/accounts/${address}/cross-chain`, undefined, true),
 }

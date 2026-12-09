@@ -17,7 +17,8 @@
  */
 import type { Hex } from 'viem'
 import type { Ctx } from '../../configuration/context'
-import { baseWallet, notSent } from '../../gateway/base'
+import { EVM_CCTP, EVM_CHAINS, evmWallet, notSent, type EvmChain, type EvmWallet } from '../../gateway/base'
+import { usdPrice } from '../../gateway/market'
 import { bad, unavailable } from '../../exception/errors'
 import { randomToken } from '../../utils/encoding'
 import { fromUnits, toUnits } from '../stellar/actions'
@@ -25,28 +26,52 @@ import { paymasterTransfer } from '../stellar/core'
 import { event } from '../stellar/events'
 import { stellarNet, tokens, type StellarDeployment } from '../stellar/net'
 import { DOMAIN, STELLAR_CCTP, attestation, burnFromStellar, evmBytes32, toCctp } from './cctp'
-import { BASE_CCTP } from '../../gateway/base'
 import { CHAINS, bridgeOff } from '../stellar/bridge'
 
 /** How long a transfer waits to be paid. */
 const PAY_WITHIN_MIN = 30
 /** No attestation after this long: a person should look (the worker keeps trying). */
 const LATE_HOURS = 6
+/** Gas a receiveMessage takes, with headroom: what the network fee is priced on. */
+const MINT_GAS = 250_000n
 
-export function cctpOff(ctx: Ctx): string | null {
+const isEvm = (c: string): c is EvmChain => c in EVM_CCTP
+/** CCTP destinations switched on (CCTP_CHAINS). */
+export const enabledChains = (ctx: Ctx) => new Set(ctx.cfg.CCTP_CHAINS.split(',').map((x) => x.trim()).filter(isEvm))
+const netOf = (ctx: Ctx): 'mainnet' | 'testnet' => (stellarNet(ctx)?.name === 'testnet' ? 'testnet' : 'mainnet')
+
+/** Null when the CCTP route to `chain` can be offered, else why not. */
+export function cctpOff(ctx: Ctx, chain: EvmChain = 'base'): string | null {
   if (!ctx.cfg.CCTP_ENABLED) return 'Cross-chain transfers are switched off.'
   if (!stellarNet(ctx)) return 'Stellar is not configured.'
-  if (!baseWallet(ctx)) return 'No Base relayer key is configured (BASE_RELAYER_KEY).'
+  if (!evmWallet(ctx, chain)) return 'No relayer key is configured (BASE_RELAYER_KEY).'
+  if (!enabledChains(ctx).has(chain)) return `${EVM_CCTP[chain].name} is not switched on yet: its relayer needs ${EVM_CCTP[chain].gas.symbol} for gas first.`
   return null
 }
 
 /** Networks Klyro knows, and what a Klyro account can do on each. */
 export function networks(ctx: Ctx) {
-  const net = stellarNet(ctx)?.name ?? 'mainnet'
+  const net = netOf(ctx)
   return [
     { id: 'stellar', name: 'Stellar', cctpDomain: DOMAIN.stellar, usdc: { native: true, contract: stellarNet(ctx) ? tokens(stellarNet(ctx)!).USDC.contract : null }, klyroAccount: { canSend: true, canReceive: true } },
-    { id: 'base', name: 'Base', cctpDomain: DOMAIN.base, usdc: { native: true, contract: BASE_CCTP[net].usdc }, klyroAccount: { canSend: false, canReceive: true, note: 'Klyro Base wallets can receive but cannot send yet.' } },
+    ...EVM_CHAINS.map((c) => ({ id: c, name: EVM_CCTP[c].name, cctpDomain: EVM_CCTP[c].domain, usdc: { native: true, contract: EVM_CCTP[c][net].usdc }, klyroAccount: { canSend: false, canReceive: true, note: `Klyro can deliver USDC to any ${EVM_CCTP[c].name} address but cannot send from one yet.` } })),
   ]
+}
+
+/**
+ * What Klyro's relayer spends to mint on `chain`, in USDC (6 decimals, rounded up to the cent): the
+ * live gas price times a receiveMessage's gas, at the gas token's price. Refuses when the relayer
+ * hasn't the gas to mint, so nothing is burned that can't be delivered.
+ */
+export async function networkFee(ctx: Ctx, chain: EvmChain): Promise<string> {
+  const w = evmWallet(ctx, chain)!
+  const [gasPrice, balance, usd] = await Promise.all([w.gasPrice(), w.ethBalance(), usdPrice(ctx, EVM_CCTP[chain].gas.gecko)]).catch(() => [null, null, null] as const)
+  if (gasPrice === null || balance === null) throw unavailable(`${EVM_CCTP[chain].name} is not answering. Try again shortly.`, 'route_unavailable')
+  const cost = gasPrice * MINT_GAS
+  if (balance < cost * 2n) throw unavailable(`Klyro's relayer is low on ${EVM_CCTP[chain].gas.symbol} on ${EVM_CCTP[chain].name}. Try another network, or try later.`, 'route_unavailable')
+  if (!usd) throw unavailable(`No price for ${EVM_CCTP[chain].gas.symbol} right now, so the network fee can't be quoted.`, 'route_unavailable')
+  const cents = Math.max(1, Math.ceil((Number(cost) / 1e18) * usd * 100))
+  return fromUnits(BigInt(cents) * 100_000n)
 }
 
 export interface Route {
@@ -68,38 +93,40 @@ export interface Route {
 
 /** Every route Klyro can or cannot take, with the reason when it can't. Nothing here is guessed. */
 export function routes(ctx: Ctx): Route[] {
-  const off = cctpOff(ctx)
   const bridge = bridgeOff(ctx)
-  const out: Route[] = [
-    {
+  const out: Route[] = []
+  for (const chain of EVM_CHAINS) {
+    const off = cctpOff(ctx, chain)
+    const name = EVM_CCTP[chain].name
+    out.push({
       from: 'stellar',
-      to: 'base',
+      to: chain,
       token: 'USDC',
       protocol: 'cctp',
       nativeUsdc: true,
       available: !off,
       reason: off,
-      fees: { klyroBps: ctx.cfg.CCTP_FEE_BPS, protocol: '0', network: 'Paid by Klyro (Stellar and Base gas)' },
+      fees: { klyroBps: ctx.cfg.CCTP_FEE_BPS, protocol: '0', network: `${name} gas, quoted live and shown before you sign. Stellar's is paid by Klyro.` },
       limits: { minUsdc: ctx.cfg.CCTP_MIN_USDC, maxUsdc: ctx.cfg.CCTP_MAX_USDC },
       etaSecs: null,
       etaNote: 'Circle publishes no fixed time for Stellar: a standard transfer is minted once Circle attests the finalized burn.',
-      notes: ['Circle CCTP V2, standard transfer: Circle takes no fee (Klyro sets maxFee to 0).', 'Klyro holds the USDC for the seconds between your payment and the burn.', 'Amounts are in whole cents and smaller units down to 6 decimals; Base USDC has 6.'],
-    },
-    {
-      from: 'base',
-      to: 'stellar',
-      token: 'USDC',
-      protocol: 'cctp',
-      nativeUsdc: true,
-      available: false,
-      reason: 'Klyro Base wallets cannot send yet.',
-      fees: { klyroBps: null, protocol: null, network: 'n/a' },
-      limits: null,
-      etaSecs: null,
-      etaNote: null,
-      notes: [],
-    },
-  ]
+      notes: ['Circle CCTP V2, standard transfer: Circle takes no fee (Klyro sets maxFee to 0).', 'Klyro holds the USDC for the seconds between your payment and the burn.', `Up to 6 decimals: USDC on ${name} has 6.`],
+    })
+  }
+  out.push({
+    from: 'evm',
+    to: 'stellar',
+    token: 'USDC',
+    protocol: 'cctp',
+    nativeUsdc: true,
+    available: false,
+    reason: 'Klyro wallets on other chains cannot send yet.',
+    fees: { klyroBps: null, protocol: null, network: 'n/a' },
+    limits: null,
+    etaSecs: null,
+    etaNote: null,
+    notes: [],
+  })
   // The NEAR Intents bridge: a solver network, not Circle. Quoted per transfer.
   for (const [chain, c] of Object.entries(CHAINS))
     out.push({
@@ -136,7 +163,7 @@ export function cctpFee(ctx: Ctx, amount: string) {
 }
 
 export function publicTransfer(o: Record<string, any>, n?: StellarDeployment | null) {
-  const base = BASE_CCTP[(o.network as 'mainnet' | 'testnet') ?? 'mainnet']
+  const dest = isEvm(o.to_chain) ? EVM_CCTP[o.to_chain][(o.network as 'mainnet' | 'testnet') ?? 'mainnet'] : null
   return {
     id: o.id as string,
     from: o.from_chain as string,
@@ -144,6 +171,8 @@ export function publicTransfer(o: Record<string, any>, n?: StellarDeployment | n
     recipient: o.recipient as string,
     amount: o.amount as string,
     fee: o.fee as string,
+    networkFee: (o.network_fee as string) ?? '0',
+    toName: isEvm(o.to_chain) ? EVM_CCTP[o.to_chain].name : o.to_chain,
     status: o.status as string,
     stages: {
       paid: o.paid_tx ?? null,
@@ -156,9 +185,9 @@ export function publicTransfer(o: Record<string, any>, n?: StellarDeployment | n
     error: o.error ?? null,
     explorer: {
       burn: o.burn_tx && n ? `https://stellar.expert/explorer/${n.name === 'mainnet' ? 'public' : 'testnet'}/tx/${o.burn_tx}` : null,
-      mint: o.mint_tx && /^0x[0-9a-f]{64}$/i.test(o.mint_tx) ? `https://${o.network === 'mainnet' ? '' : 'sepolia.'}basescan.org/tx/${o.mint_tx}` : null,
+      mint: o.mint_tx && dest && /^0x[0-9a-f]{64}$/i.test(o.mint_tx) ? `${dest.explorer}/tx/${o.mint_tx}` : null,
     },
-    usdcOnBase: base.usdc,
+    usdcOnDestination: dest?.usdc ?? null,
     deadline: new Date(o.deadline).toISOString(),
     createdAt: new Date(o.created_at).toISOString(),
     updatedAt: new Date(o.updated_at).toISOString(),
@@ -168,21 +197,24 @@ export function publicTransfer(o: Record<string, any>, n?: StellarDeployment | n
 /** Opens a transfer: the order and the payment the user signs to start it. */
 export async function createTransfer(ctx: Ctx, address: string, i: { to: string; recipient: string; amount: string }) {
   routeFor(ctx, 'stellar', i.to, 'USDC')
+  const chain = i.to as EvmChain
+  const name = EVM_CCTP[chain].name
   const n = stellarNet(ctx)!
-  if (!/^0x[0-9a-fA-F]{40}$/.test(i.recipient)) throw bad('That is not a Base address (0x and 40 hex characters).')
+  if (!/^0x[0-9a-fA-F]{40}$/.test(i.recipient)) throw bad(`That is not a ${name} address (0x and 40 hex characters).`)
   if (/^0x0{40}$/i.test(i.recipient)) throw bad('That address would burn the USDC for good.')
-  if (!/^\d{1,9}(\.\d{1,6})?$/.test(i.amount)) throw bad('Up to 6 decimals: Base USDC has no smaller unit.')
+  if (!/^\d{1,9}(\.\d{1,6})?$/.test(i.amount)) throw bad(`Up to 6 decimals: USDC on ${name} has no smaller unit.`)
   const v = Number(i.amount)
   if (v < ctx.cfg.CCTP_MIN_USDC || v > ctx.cfg.CCTP_MAX_USDC) throw bad(`Send between ${ctx.cfg.CCTP_MIN_USDC} and ${ctx.cfg.CCTP_MAX_USDC} USDC.`)
-  const fee = cctpFee(ctx, i.amount)
+  const gas = await networkFee(ctx, chain)
+  const fee = fromUnits(toUnits(cctpFee(ctx, i.amount)) + toUnits(gas))
   const total = fromUnits(toUnits(i.amount) + toUnits(fee))
   const id = `xc_${randomToken(10)}`
   const requestId = randomToken(9)
   const deadline = new Date(Date.now() + PAY_WITHIN_MIN * 60_000)
-  await ctx.db.query(`insert into payment_requests (id, network, to_address, asset, amount, memo, expires_at) values ($1,$2,$3,'USDC',$4,$5,$6)`, [requestId, n.name, n.paymaster.publicKey(), total, `Klyro to Base ${id}`, deadline])
+  await ctx.db.query(`insert into payment_requests (id, network, to_address, asset, amount, memo, expires_at) values ($1,$2,$3,'USDC',$4,$5,$6)`, [requestId, n.name, n.paymaster.publicKey(), total, `Klyro to ${name} ${id}`, deadline])
   const { rows } = await ctx.db.query(
-    `insert into cctp_transfers (id, address, network, from_chain, to_chain, recipient, amount, fee, request_id, deadline) values ($1,$2,$3,'stellar',$4,$5,$6,$7,$8,$9) returning *`,
-    [id, address, n.name, i.to, i.recipient.toLowerCase(), i.amount.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, ''), fee, requestId, deadline],
+    `insert into cctp_transfers (id, address, network, from_chain, to_chain, recipient, amount, fee, network_fee, request_id, deadline) values ($1,$2,$3,'stellar',$4,$5,$6,$7,$8,$9,$10) returning *`,
+    [id, address, n.name, chain, i.recipient.toLowerCase(), i.amount.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, ''), fee, gas, requestId, deadline],
   )
   return { transfer: publicTransfer(rows[0], n), requestId, action: { type: 'transfer' as const, asset: 'USDC', to: n.paymaster.publicKey(), amount: total, memo: `To Base ${id}` } }
 }
@@ -199,9 +231,9 @@ export async function fundCctp(ctx: Ctx, requestId: string, payer: string) {
   const o = rows[0]
   if (!o) return null
   try {
-    const sent = await burnFromStellar(n, toUnits(o.amount), o.recipient as Hex)
+    const sent = await burnFromStellar(n, toUnits(o.amount), o.recipient as Hex, EVM_CCTP[o.to_chain as EvmChain].domain)
     const up = await ctx.db.query(`update cctp_transfers set status = 'burned', burn_tx = $2, error = null, updated_at = now() where id = $1 returning *`, [o.id, sent.hash])
-    await event(ctx, { address: o.address, kind: 'cross_chain', title: `Sending ${o.amount} USDC to Base`, detail: { transferId: o.id, recipient: o.recipient }, txHash: sent.hash, status: 'pending' })
+    await event(ctx, { address: o.address, kind: 'cross_chain', title: `Sending ${o.amount} USDC to ${EVM_CCTP[o.to_chain as EvmChain]?.name ?? o.to_chain}`, detail: { transferId: o.id, recipient: o.recipient }, txHash: sent.hash, status: 'pending' })
     return { status: 'burned' as const, order: up.rows[0] }
   } catch (e) {
     const msg = (e as Error).message.slice(0, 200)
@@ -219,7 +251,7 @@ export async function fundCctp(ctx: Ctx, requestId: string, payer: string) {
       back?.hash ?? null,
       back ? 'Could not burn on Stellar; refunded in full.' : `The burn failed and the refund failed too: ${msg}`,
     ])
-    await event(ctx, { address: o.address, kind: 'cross_chain', title: back ? `Transfer to Base could not start; ${fromUnits(total)} USDC refunded` : 'Transfer to Base could not start; refund pending', detail: { transferId: o.id }, txHash: back?.hash ?? null, status: 'failed' })
+    await event(ctx, { address: o.address, kind: 'cross_chain', title: back ? `Transfer to ${EVM_CCTP[o.to_chain as EvmChain]?.name ?? o.to_chain} could not start; ${fromUnits(total)} USDC refunded` : 'Cross-chain transfer could not start; refund pending', detail: { transferId: o.id }, txHash: back?.hash ?? null, status: 'failed' })
     return { status: 'failed' as const, order: up.rows[0] }
   }
 }
@@ -227,19 +259,23 @@ export async function fundCctp(ctx: Ctx, requestId: string, payer: string) {
 /** Follows burned transfers to their mint on Base, and expires unpaid ones (worker). */
 export async function cctpTick(ctx: Ctx) {
   const n = stellarNet(ctx)
-  const w = baseWallet(ctx)
   await ctx.db.query(`update cctp_transfers set status = 'expired', updated_at = now() where status = 'awaiting_payment' and deadline < now()`)
-  if (!n || !w) return 0
+  if (!n) return 0
   const { rows } = await ctx.db.query(
     `select * from cctp_transfers
       where status in ('burned', 'attested') or (status = 'requires_attention' and burn_tx is not null and mint_tx is null and message_nonce is null and error like 'Circle%')
       order by updated_at limit 20`,
   )
-  for (const o of rows) await advance(ctx, n, w, o).catch((e) => ctx.log.warn({ transfer: o.id, err: (e as Error).message }, 'cctp advance failed'))
+  for (const o of rows) {
+    // Each transfer mints with the relayer on its own destination chain.
+    const w = isEvm(o.to_chain) ? evmWallet(ctx, o.to_chain) : null
+    if (!w) continue
+    await advance(ctx, n, w, o).catch((e) => ctx.log.warn({ transfer: o.id, err: (e as Error).message }, 'cctp advance failed'))
+  }
   return rows.length
 }
 
-async function advance(ctx: Ctx, n: StellarDeployment, w: NonNullable<ReturnType<typeof baseWallet>>, o: Record<string, any>) {
+async function advance(ctx: Ctx, n: StellarDeployment, w: EvmWallet, o: Record<string, any>) {
   const a = await attestation(ctx, n.name, DOMAIN.stellar, o.burn_tx)
   if (!a) {
     if (Date.now() - new Date(o.updated_at).getTime() > LATE_HOURS * 3600_000 && o.status !== 'requires_attention')
@@ -249,21 +285,21 @@ async function advance(ctx: Ctx, n: StellarDeployment, w: NonNullable<ReturnType
   // Only ever mint exactly what this transfer burned, to exactly its recipient.
   const p = a.parsed
   const want = toCctp(toUnits(o.amount))
-  if (p.destinationDomain !== DOMAIN.base || p.mintRecipient.toLowerCase() !== evmBytes32(o.recipient).toLowerCase() || p.amount !== want) {
+  if (p.destinationDomain !== EVM_CCTP[o.to_chain as EvmChain].domain || p.mintRecipient.toLowerCase() !== evmBytes32(o.recipient).toLowerCase() || p.amount !== want) {
     await ctx.db.query(`update cctp_transfers set status = 'requires_attention', message_nonce = $2, error = $3, updated_at = now() where id = $1`, [o.id, p.nonce, 'The attested message does not match this transfer. A person must check it.'])
     ctx.log.error({ transfer: o.id, parsed: { ...p, amount: p.amount.toString(), feeExecuted: p.feeExecuted.toString() } }, 'cctp message mismatch')
     return
   }
   if (o.status !== 'attested') await ctx.db.query(`update cctp_transfers set status = 'attested', message_nonce = $2, error = null, updated_at = now() where id = $1`, [o.id, p.nonce])
   const minted = (p.amount - p.feeExecuted).toString()
-  // Already received on Base (by us on an earlier try, or by anyone: receiveMessage is open).
+  // Already received there (by us on an earlier try, or by anyone: receiveMessage is open).
   if (await w.nonceUsed(p.nonce)) return finish(ctx, o, 'relayed', minted)
   try {
     const hash = await w.receive(a.message, a.attestation)
     return finish(ctx, o, hash, minted)
   } catch (e) {
     // Safe to try again next pass: the nonce check above stops a second mint.
-    await ctx.db.query(`update cctp_transfers set attempts = attempts + 1, error = $2, updated_at = now() where id = $1`, [o.id, `Minting on Base failed${notSent(e) ? ' before sending' : ''}: ${(e as Error).message.slice(0, 160)}. Retrying.`])
+    await ctx.db.query(`update cctp_transfers set attempts = attempts + 1, error = $2, updated_at = now() where id = $1`, [o.id, `Minting on ${EVM_CCTP[o.to_chain as EvmChain].name} failed${notSent(e) ? ' before sending' : ''}: ${(e as Error).message.slice(0, 160)}. Retrying.`])
     if (o.attempts + 1 >= 10) await ctx.db.query(`update cctp_transfers set status = 'requires_attention' where id = $1`, [o.id])
   }
 }
@@ -271,7 +307,7 @@ async function advance(ctx: Ctx, n: StellarDeployment, w: NonNullable<ReturnType
 async function finish(ctx: Ctx, o: Record<string, any>, mintTx: string, mintedUnits: string) {
   const { rowCount } = await ctx.db.query(`update cctp_transfers set status = 'completed', mint_tx = $2, minted_units = $3, error = null, updated_at = now() where id = $1 and status <> 'completed'`, [o.id, mintTx, mintedUnits])
   if (rowCount)
-    await event(ctx, { address: o.address, kind: 'cross_chain', title: `${fromUnits(BigInt(mintedUnits) * 10n)} USDC arrived on Base`, detail: { transferId: o.id, recipient: o.recipient, mintTx }, txHash: o.burn_tx, status: 'confirmed' })
+    await event(ctx, { address: o.address, kind: 'cross_chain', title: `${fromUnits(BigInt(mintedUnits) * 10n)} USDC arrived on ${EVM_CCTP[o.to_chain as EvmChain]?.name ?? o.to_chain}`, detail: { transferId: o.id, recipient: o.recipient, mintTx }, txHash: o.burn_tx, status: 'confirmed' })
 }
 
 export { STELLAR_CCTP }

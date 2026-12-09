@@ -171,13 +171,19 @@ money is a leg with its own status, and every status change is kept in `history`
 | `GET /v1/connect/payments`, `/v1/connect/payments/:id` | app server key | The same, for payments the app created. |
 | `GET /v1/admin/payments`, `/v1/admin/payments/:id` | staff | All accounts; `?status=requires_attention` is the unresolved queue. The detail adds the ledger journals. |
 
-## Cross-chain USDC (Circle CCTP V2, Stellar → Base)
+## Cross-chain USDC (Circle CCTP V2, Stellar → EVM chains)
 
 Off unless `CCTP_ENABLED=1` and a Base relayer key (`BASE_RELAYER_KEY`, else `PAYCREST_BASE_SETTLEMENT_KEY`)
 is set. Klyro's fee is `CCTP_FEE_BPS` (default 10), limits `CCTP_MIN_USDC`..`CCTP_MAX_USDC`.
 
-1. `POST /v1/stellar/accounts/:address/cross-chain {to:"base", recipient:"0x…", amount}` → `{ transfer, requestId, action }`.
-   The user signs `action` (USDC to Klyro's paymaster, amount + fee) as a normal payment with `requestId`:
+Destinations, each checked on-chain (contract code, domain, and the token a Stellar burn mints): `ethereum` (0),
+`avalanche` (1), `optimism` (2), `arbitrum` (3), `base` (6), `polygon` (7), `unichain` (10), `linea` (11), `sonic` (13).
+BNB Chain (17) is refused by Stellar's contract. `CCTP_CHAINS` switches each on once its relayer has gas
+(one key, the same address on every chain; `CCTP_RPC_URLS` sets RPCs per chain).
+
+1. `POST /v1/stellar/accounts/:address/cross-chain {to, recipient:"0x…", amount}` → `{ transfer, requestId, action }`.
+   `fee` is Klyro's `CCTP_FEE_BPS` plus `networkFee`, the destination's mint gas at live prices; a transfer is
+   refused when the relayer can't pay that gas. The user signs `action` (USDC to Klyro's paymaster, amount + fee) as a normal payment with `requestId`:
    the account's limits, allowlist and lock apply. Unpaid transfers expire after 30 minutes.
 2. When paid, Klyro burns `amount` on Stellar (`deposit_for_burn`, Circle maxFee 0) to mint to `recipient`.
    A burn that surely failed is refunded in full. A burn whose outcome is unknown becomes
@@ -191,6 +197,7 @@ Statuses: `awaiting_payment`, `paid`, `burned`, `attested`, `completed`, `refund
 | Method and path | Auth | Purpose |
 | --- | --- | --- |
 | `GET /v1/cross-chain/networks` | none | Networks and what a Klyro account can do on each. |
+| `GET /v1/cross-chain/fee?to=` | none | `{ networkFee, feeBps }`: the destination's gas in USDC now. |
 | `GET /v1/cross-chain/routes?from=&to=` | none | Every route, `protocol` (`cctp` or `near_intents`), `nativeUsdc`, `available` and `reason`, fees, limits. No ETA is invented: `etaSecs` is null where Circle publishes none. |
 | `POST /v1/stellar/accounts/:address/cross-chain` | wallet session | Opens a transfer (above). `route_unsupported` 400, `route_unavailable` 503. |
 | `GET /v1/stellar/accounts/:address/cross-chain[/:id]` | wallet session | Transfers with stages, explorer links, refund. Each also has a payment record (`kind: cross_chain`) and ledger journals (source `cctp`). |
