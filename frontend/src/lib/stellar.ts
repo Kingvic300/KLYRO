@@ -230,8 +230,8 @@ export type StellarAction =
   | { type: 'transfer'; asset: Asset | string; to: string; amount: string; memo?: string }
   | { type: 'swap'; from: Asset; to: Asset; amount: string; minOut: string; deadline: number }
   | { type: 'batch'; transfers: { asset: Asset | string; to: string; amount: string }[] }
-  | { type: 'set_limit'; asset: Asset; perTx: string; daily: string }
-  | { type: 'remove_limit'; asset: Asset }
+  | { type: 'set_limit'; asset: Asset | 'STRK' | 'ETH'; perTx: string; daily: string }
+  | { type: 'remove_limit'; asset: Asset | 'STRK' | 'ETH' }
   | { type: 'set_allowlist'; on: boolean }
   | { type: 'allow'; address: string; label?: string }
   | { type: 'disallow'; address: string }
@@ -244,6 +244,7 @@ export type StellarAction =
   | { type: 'set_recovery'; guardians: string[]; threshold: number; timelockSecs: number }
   | { type: 'cancel_recovery' }
   | { type: 'upgrade'; wasmHash: string }
+  | { type: 'approve'; asset: Asset | string; spender: string; amount: string }
 
 export interface PayRequest {
   id: string
@@ -345,7 +346,7 @@ export const stellar = {
   declineAsk: (address: string, id: string) => call<{ ok: true }>('POST', `/v1/stellar/accounts/${address}/asks/${encodeURIComponent(id)}/decline`, {}, true),
   month: (address: string, month?: string) => call<MonthSummary>('GET', `/v1/stellar/accounts/${address}/month${month ? `?month=${month}` : ''}`, undefined, true),
   receipt: (hash: string) =>
-    call<{ hash: string; network: string; from: string; title: string; payments: { asset: string; delta: string; counterparty: string }[]; status: string; at: string; feePaidBy: string; appFee?: { asset: string; amount: string; app: string } | null; explorer: string }>('GET', `/v1/stellar/receipts/${hash}`),
+    call<{ hash: string; network: string; from: string; title: string; payments: { asset: string; delta: string; counterparty: string }[]; status: string; at: string; feePaidBy: string; appFee?: { asset: string; amount: string; app: string } | null; explorer: string }>('GET', hash.startsWith('0x') ? `/v1/starknet/receipts/${hash}` : `/v1/stellar/receipts/${hash}`),
   recurring: (address: string) => call<{ items: Recurring[] }>('GET', `/v1/stellar/accounts/${address}/recurring`, undefined, true),
   schedule: (address: string, body: { to: string; asset: Asset; amount: string; everySecs: number; label?: string; sessionSecret: string; firstAt?: number }) =>
     call<{ id: string }>('POST', `/v1/stellar/accounts/${address}/recurring`, body, true),
@@ -779,10 +780,75 @@ export async function signAndSubmit(p: Prepared, rec: PasskeyRecord) {
 }
 
 /** Signs with the passkey now; the returned function submits it (so a payment can wait for an undo window). */
-export async function signPrepared(p: Prepared, rec: PasskeyRecord): Promise<() => Promise<Sent>> {
+export async function signPrepared(p: Prepared, rec: PasskeyRecord, network: Network = 'stellar'): Promise<() => Promise<Sent>> {
   if (!p.id || !p.payload) throw new StellarError('This action was blocked.', 'blocked', 400)
   const a = await signChallenge(rec, fromB64url(p.payload))
-  return () => stellar.submit(p.id!, rec.publicKey, assertionWire(a))
+  return () => (network === 'starknet' ? starknet.submit : stellar.submit)(p.id!, rec.publicKey, assertionWire(a))
+}
+
+/* ---------------------------------------------------------------- Starknet, inside the same wallet */
+
+/**
+ * Every Klyro wallet also has an account on Starknet, made from the same passkey. The app treats it
+ * as part of the one wallet: balances add up, a 0x… recipient is paid from it, and protections are
+ * set on both. The server API has the same shape as Stellar's (prepare, then the passkey signs the
+ * payload, then submit), so the review sheet serves both.
+ */
+export type Network = 'stellar' | 'starknet'
+/** A Starknet address (0x and up to 64 hex digits). A 0x address of 40 hex digits is Ethereum, not this. */
+export const isStarknetAddress = (s: string) => /^0x[0-9a-fA-F]{1,64}$/.test(s.trim()) && s.trim().length !== 42
+export interface StarknetConfig {
+  enabled: boolean
+  network?: 'sepolia' | 'mainnet'
+  relayer?: string
+  tokens?: { symbol: string; name: string; contract: string; decimals: number }[]
+  sponsoredPerDay?: number
+  explorer?: string
+}
+export interface StarknetState extends AccountState {
+  network: string
+  explorer: string
+  nonce: string
+  classHash: string | null
+}
+let snConfig: Promise<StarknetConfig> | null = null
+export const starknetConfig = () =>
+  (snConfig ??= call<StarknetConfig>('GET', '/v1/starknet/config').catch((): StarknetConfig => {
+    snConfig = null
+    return { enabled: false }
+  }))
+export const starknet = {
+  state: (wallet: string) => call<StarknetState>('GET', `/v1/starknet/wallets/${wallet}`),
+  incoming: (wallet: string) => call<{ items: { asset: string; from: string; amount: string; at: string | null; tx: string; explorer: string }[] }>('GET', `/v1/starknet/wallets/${wallet}/incoming`),
+  timeline: (wallet: string, kind?: string) => call<{ items: TimelineItem[] }>('GET', `/v1/starknet/wallets/${wallet}/timeline?limit=100${kind ? `&kind=${kind}` : ''}`, undefined, true),
+  prepare: (wallet: string, action: StellarAction, feeMode: FeeMode = 'auto', publicKey?: string) => call<Prepared>('POST', '/v1/starknet/prepare', { wallet, action, feeMode, ...(publicKey ? { publicKey } : {}) }),
+  submit: (id: string, publicKey: string, assertion: Record<string, string>) => call<Sent>('POST', '/v1/starknet/submit', { id, publicKey, assertion }),
+}
+
+/** Which part of the wallet an action runs on: a 0x… counterparty means Starknet. */
+export function networkOf(a: StellarAction): Network {
+  const to = a.type === 'transfer' ? a.to : a.type === 'batch' ? a.transfers[0]?.to : a.type === 'approve' ? a.spender : a.type === 'allow' || a.type === 'disallow' ? a.address : a.type === 'set_recovery' ? a.guardians[0] : a.type === 'set_limit' || a.type === 'remove_limit' ? (a.asset === 'STRK' || a.asset === 'ETH' ? '0x' : '') : ''
+  return to && to.startsWith('0x') ? 'starknet' : 'stellar'
+}
+
+/** Two balance lists as one: amounts of the same asset add up (USDC on both networks is one USDC). */
+export function mergeBalances(...lists: (Record<string, string> | undefined | null)[]): Record<string, string> | undefined {
+  const have = lists.filter((l): l is Record<string, string> => !!l)
+  if (!have.length) return undefined
+  const out: Record<string, string> = {}
+  for (const l of have) for (const [k, v] of Object.entries(l)) out[k] = addDecimal(out[k] ?? '0', v)
+  return out
+}
+/** Adds two decimal strings exactly (up to 18 places). */
+function addDecimal(a: string, b: string) {
+  const units = (s: string) => {
+    const [w, f = ''] = s.split('.')
+    return BigInt(w || '0') * 10n ** 18n + BigInt((f + '0'.repeat(18)).slice(0, 18))
+  }
+  const t = units(a) + units(b)
+  const w = t / 10n ** 18n
+  const f = (t % 10n ** 18n).toString().padStart(18, '0').replace(/0+$/, '')
+  return f ? `${w}.${f}` : `${w}`
 }
 
 /* ---------------------------------------------------------------- keys */
@@ -889,8 +955,10 @@ export function parsePayment(raw: string): { ok: true; target: PayTarget } | { o
     return { ok: true, target: { to, asset: code as Asset, amount: q.get('amount') ?? undefined } }
   }
   if (isStellarAddress(s)) return { ok: true, target: { to: s } }
-  const other = detectChains(s).filter((c) => c !== 'stellar')
-  if (other.length) return { ok: false, reason: `That looks like a ${other.map((c) => CHAINS[c].name).join(' or ')} address. Klyro Pay sends on Stellar; sending there would lose the funds.` }
+  // Klyro sends on Starknet too, from the same wallet.
+  if (isStarknetAddress(s)) return { ok: true, target: { to: s.toLowerCase() } }
+  const other = detectChains(s).filter((c) => c !== 'stellar' && c !== 'starknet')
+  if (other.length) return { ok: false, reason: `That looks like a ${other.map((c) => CHAINS[c].name).join(' or ')} address. Klyro can't send there; sending to it would lose the funds.` }
   if (/^[GC][A-Z2-7]{55}$/.test(s)) return { ok: false, reason: 'That Stellar address has a typo (its checksum does not match).' }
   return { ok: false, reason: 'Not a payment code Klyro understands.' }
 }
@@ -985,8 +1053,15 @@ export interface AccessRequest {
 }
 
 /** Deleting a Klyro account: what still blocks it, then the deletion itself (signed in). */
+/** Something the wallet holds, and on which network (each is sent out to its own address). */
+export interface Holding {
+  network: Network
+  asset: string
+  amount: string
+  from: string
+}
 export const closeAccount = {
-  check: (address: string) => call<{ ok: boolean; why: string[]; left: Record<string, string> }>('GET', `/v1/stellar/accounts/${address}/close`, undefined, true),
+  check: (address: string) => call<{ ok: boolean; why: string[]; left: Record<string, string>; holdings?: Holding[] }>('GET', `/v1/stellar/accounts/${address}/close`, undefined, true),
   remove: (address: string) => call<{ deleted: true }>('DELETE', `/v1/stellar/accounts/${address}`, undefined, true),
 }
 

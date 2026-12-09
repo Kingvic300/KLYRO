@@ -9,6 +9,7 @@ import { Amount, PullToRefresh, haptic } from '../../components/Pro'
 import { SetupChecklist } from '../../components/SetupChecklist'
 import { Tour } from '../../components/Tour'
 import { StellarGate, useStellarState } from '../../components/StellarGate'
+import { useWalletBalances } from '../../components/StarknetState'
 import { UsernameRenewal } from '../../components/Username'
 import { Panel, Skeleton, SkeletonLines, cx, rise } from '../../components/ui'
 import { useStore } from '../../lib/store'
@@ -44,7 +45,9 @@ const TOUR = [
 ]
 
 function Inner() {
-  const { state, reload } = useStellarState()
+  const { state } = useStellarState()
+  // One wallet: Stellar and Starknet balances together.
+  const { balances, reload } = useWalletBalances()
   const history = useHistory()
   const refresh = useCallback(async () => {
     await Promise.all([Promise.resolve(reload()), history.tl.reload()])
@@ -52,7 +55,7 @@ function Inner() {
   return (
     <PullToRefresh onRefresh={refresh}>
       <motion.div initial="hidden" animate="show" className="grid gap-5 lg:grid-cols-3">
-        <BalanceCard balances={state?.balances} feesOwed={state?.feesOwed} rows={history.tl.data ? history.rows : null} />
+        <BalanceCard balances={state ? balances : undefined} feesOwed={state?.feesOwed} rows={history.tl.data ? history.rows : null} />
         <AsksForYou />
         <BillReminders />
         <InsightsCard />
@@ -148,6 +151,8 @@ function BalanceCard({ balances, feesOwed, rows }: { balances?: Record<string, s
   )
 }
 
+const TOKEN_NAMES: Record<string, string> = { USDC: 'USD Coin', XLM: 'Stellar Lumens', STRK: 'Starknet', ETH: 'Ether' }
+
 /** Tokens at a glance, inside the balance card; charts, profit and allocation live on the Tokens page. */
 function Tokens({ balances }: { balances?: Record<string, string> }) {
   const w = useWorth(balances)
@@ -168,7 +173,7 @@ function Tokens({ balances }: { balances?: Record<string, string> }) {
             <li key={r.symbol}>
               <Link to="/app/portfolio" className="flex items-center gap-3 rounded-2xl bg-raise/60 px-3.5 py-2.5 transition-colors hover:bg-raise">
                 <span className={cx('grid size-8 shrink-0 place-items-center rounded-full font-display text-[9px] font-bold', r.symbol === 'USDC' ? 'bg-[#2775ca] text-white' : 'bg-fg text-ink')}>{r.symbol}</span>
-                <span className="min-w-0 flex-1 truncate text-sm font-medium">{r.symbol === 'USDC' ? 'USD Coin' : r.symbol === 'XLM' ? 'Stellar Lumens' : r.symbol}</span>
+                <span className="min-w-0 flex-1 truncate text-sm font-medium">{TOKEN_NAMES[r.symbol] ?? r.symbol}</span>
                 <Amount ngn={r.usd !== null && w.rate ? r.usd * w.rate : null} sub={`${+r.amount.toFixed(4)} ${r.symbol}`} size="sm" />
               </Link>
             </li>

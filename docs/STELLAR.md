@@ -60,6 +60,27 @@ browser ──passkey signs the payload──▶ /v1/stellar/submit ──paymas
 | Muxed (M) addresses | Transfers accept M addresses. A SEP-7 link with a numeric memo (`MEMO_ID`) is paid to the M address. A text or hash memo is refused, because a Klyro account can't send one. |
 | Base (EVM) | The passkey's Coinbase Smart Wallet address on Base and Base Sepolia (from the live factory), with balances. Receive only: sending needs a bundler and gas. |
 
+## Starknet inside the same wallet
+
+Every Klyro wallet also has a Starknet account (`contracts/starknet`), derived from the passkey that
+created the wallet. The user sees one wallet:
+
+- Home and Pay show the balances of both accounts added together (USDC, XLM, STRK, ETH).
+- Paying a `0x…` address uses the Starknet account and its balance; any other address uses Stellar.
+- Receive offers both addresses. The Starknet one needs no memo.
+- History and receipts list both.
+- Lock, unlock, limits, allowlist and devices apply to both accounts. A change made in Security is made
+  on Starknet too, with a second passkey check, once the Starknet account holds money.
+- Free transactions are shared: 3 a day across the wallet, then a small USDC fee.
+- Delete account lists every holding on each network, and the user enters a separate address for each one.
+
+The backend is `/v1/starknet` (`backend/src/service/starknet*`), the same prepare/submit flow as
+Stellar: simulation, risk checks, the relayer, and deployment at the first outgoing transaction.
+
+Not built on Starknet: naira, bills, swap and bridge. USDC is shown merged, but a payment uses the
+balance on the recipient's network. Nothing moves money between the two networks yet. A device added
+before Starknet was turned on must be added again (Security does it) before it can sign there.
+
 ## Still not built
 
 - **Starknet deployment** and **EVM sending**. See the table above for what each needs.

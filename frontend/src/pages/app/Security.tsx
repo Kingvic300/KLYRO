@@ -4,6 +4,7 @@ import { motion } from 'motion/react'
 import { Activity, AppWindow, Zap, ArrowUpCircle, Cpu, Fingerprint, KeyRound, ListChecks, Lock, LockOpen, Plus, ShieldAlert, Smartphone, ShieldCheck, SlidersHorizontal, Trash2, Users } from 'lucide-react'
 import { reviewStellar } from '../../components/StellarReview'
 import { SignInPrompt, StellarGate, usePrivate, useStellarConfig, useStellarState } from '../../components/StellarGate'
+import { useStarknetState } from '../../components/StarknetState'
 import { Button, CopyText, Dot, Empty, Field, PageHead, Panel, Segmented, Toggle, ago, cx, SkeletonLines, SkeletonPanel } from '../../components/ui'
 import { PinField } from '../../components/PinField'
 import { toast, ErrorToast } from '../../components/Toast'
@@ -12,7 +13,7 @@ import { WALLET_PIN_DIGITS, forgetWalletPin, pinProblem, saveWalletPin, walletPi
 import { useStore } from '../../lib/store'
 import { forgetTapToPay, saveTapToPay, tapToPay } from '../../lib/tapToPay'
 import { useNgnRate } from '../../lib/worth'
-import { isStellarAddress, myAddress, newStellarSessionKey, sessionState, short, stellar, type AccountState, type Asset, type StellarAction, type TimelineItem } from '../../lib/stellar'
+import { isStarknetAddress, isStellarAddress, myAddress, networkOf, newStellarSessionKey, sessionState, short, stellar, type AccountState, type Asset, type StellarAction, type TimelineItem } from '../../lib/stellar'
 import { AssetPicker } from '../../components/AssetPicker'
 
 export default function Security() {
@@ -35,9 +36,23 @@ function SecurityCenter() {
   const { hash } = useLocation()
   // Old links (/app/security#wallet-pin) still land on the right tab.
   const tab: Tab = TABS.includes(raw as Tab) ? (raw as Tab) : hash === '#wallet-pin' || hash === '#tap-to-pay' ? 'paying' : 'lock'
+  const sn = useStarknetState()
+  /*
+   * One wallet, one set of protections: a change made on Stellar is made on the wallet's Starknet
+   * account too, once that account is live (it holds money). That takes a second passkey check,
+   * because each account checks its own signature. Guardians, sessions and upgrades stay per account.
+   */
   const act = async (a: StellarAction) => {
     const r = await reviewStellar(a)
     if (r) reload()
+    const s = sn.state
+    const live = !!s && (s.exists || Object.values(s.balances).some((v) => Number(v) > 0))
+    const mirrors = MIRRORED.has(a.type) && networkOf(a) === 'stellar' && !((a.type === 'set_limit' || a.type === 'remove_limit') && a.asset === 'XLM')
+    if (r && live && mirrors && !(a.type === 'remove_passkey' && !s.passkeys.includes(a.publicKey)) && !(a.type === 'add_passkey' && s.passkeys.includes(a.publicKey))) {
+      toast.info('One more check', 'Confirm again to apply this to the rest of your wallet.')
+      await reviewStellar(a, { network: 'starknet' })
+      sn.reload()
+    }
     return r
   }
   if (error) return <Panel label="Security"><ErrorToast message={error} title="Could not read the account" /><p className="p-5 text-sm text-dim">Nothing to show right now.</p></Panel>
@@ -79,7 +94,7 @@ function SecurityCenter() {
         <>
           <LockPanel state={state} act={act} />
           <LimitsPanel state={state} act={act} />
-          <AllowlistPanel state={state} act={act} />
+          <AllowlistPanel state={{ ...state, allowlist: [...state.allowlist, ...(sn.state?.allowlist ?? [])] }} act={act} />
         </>
       )}
     </motion.div>
@@ -87,6 +102,8 @@ function SecurityCenter() {
 }
 
 type Act = (a: StellarAction) => Promise<unknown>
+/** Settings that apply to the whole wallet (Stellar and Starknet). */
+const MIRRORED = new Set(['lock', 'unlock', 'add_passkey', 'remove_passkey', 'set_allowlist', 'set_limit', 'remove_limit'])
 
 function LockPanel({ state, act }: { state: AccountState; act: Act }) {
   const locked = !!state.lock
@@ -175,7 +192,7 @@ function LimitsPanel({ state, act }: { state: AccountState; act: Act }) {
 function AllowlistPanel({ state, act }: { state: AccountState; act: Act }) {
   const [addr, setAddr] = useState('')
   const [label, setLabel] = useState('')
-  const ok = isStellarAddress(addr.trim())
+  const ok = isStellarAddress(addr.trim()) || isStarknetAddress(addr.trim())
   return (
     <Panel label="Address allowlist" aside={<ListChecks className="size-3.5 text-dim" />}>
       <div className="space-y-4 p-5">
@@ -198,7 +215,7 @@ function AllowlistPanel({ state, act }: { state: AccountState; act: Act }) {
           ))}
         </ul>
         <div className="grid gap-2 sm:grid-cols-[1fr_9rem]">
-          <Field label="Address" placeholder="G… or C…" value={addr} onChange={(e) => setAddr(e.target.value)} hint={addr && !ok ? 'Not a valid Stellar address.' : undefined} />
+          <Field label="Address" placeholder="G…, C… or 0x…" value={addr} onChange={(e) => setAddr(e.target.value)} hint={addr && !ok ? 'Not an address Klyro can send to.' : undefined} />
           <Field label="Name" placeholder="Mum" value={label} onChange={(e) => setLabel(e.target.value)} />
         </div>
         <Button className="w-full" disabled={!ok} onClick={async () => (await act({ type: 'allow', address: addr.trim(), label: label || undefined })) && (setAddr(''), setLabel(''))}>

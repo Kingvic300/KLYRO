@@ -14,13 +14,14 @@ import { Link } from 'react-router-dom'
 import { QrScanner } from '../../components/QrScanner'
 import { reviewStellar } from '../../components/StellarReview'
 import { StellarGate, useStellarState } from '../../components/StellarGate'
+import { useStarknetState, useWalletBalances } from '../../components/StarknetState'
 import { Button, Field, PageHead, Panel, cx, rise, SkeletonLines } from '../../components/ui'
 import { useStore, setState, uid } from '../../lib/store'
 import { LinkMode } from './ClaimLinks'
 import { inPots } from '../../lib/pots'
 import { findContact, pasteTarget, rememberPayee, useRecentPayees } from '../../lib/payees'
 import { fmtNgn, useWorth } from '../../lib/worth'
-import { ensureSignedIn, isStellarAddress, looksLikePhone, looksLikeUsername, merchants, myAddress, parsePayment, phones, prettyPhone, short, stellar, usernames, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent } from '../../lib/stellar'
+import { ensureSignedIn, isStarknetAddress, isStellarAddress, looksLikePhone, looksLikeUsername, merchants, myAddress, parsePayment, phones, prettyPhone, short, stellar, usernames, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent } from '../../lib/stellar'
 import { Avatar } from '../../components/Pro'
 import { AssetPicker } from '../../components/AssetPicker'
 
@@ -84,16 +85,18 @@ function PayFlow() {
 /** Beside the form on wide screens (below it on phones): what you hold, who you pay often, and how fees work. */
 function PaySide({ onPick }: { onPick: (address: string) => void }) {
   const { state } = useStellarState()
+  const { balances } = useWalletBalances()
+  const shown = ['USDC', 'XLM', ...Object.keys(balances ?? {}).filter((k) => k !== 'USDC' && k !== 'XLM' && Number(balances![k]) > 0)]
   const contacts = useStore((s) => s.contacts).filter((c) => c.chain === 'stellar').slice(0, 8)
   const fmt = (v?: string) => (v === undefined ? '…' : Number(v).toLocaleString(undefined, { maximumFractionDigits: 4 }))
   return (
     <div className="space-y-5">
       <Panel label="Your balance" aside={<Wallet className="size-3.5 text-dim" />}>
         <dl className="grid grid-cols-2 divide-x divide-line">
-          {(['USDC', 'XLM'] as const).map((a) => (
+          {shown.map((a) => (
             <div key={a} className="p-5">
               <dt className="micro">{a}</dt>
-              <dd className="mt-1 font-display text-2xl font-semibold tabular-nums">{state ? fmt(state.balances[a] ?? '0') : <SkeletonLines lines={1} />}</dd>
+              <dd className="mt-1 font-display text-2xl font-semibold tabular-nums">{state ? fmt(balances?.[a] ?? '0') : <SkeletonLines lines={1} />}</dd>
             </div>
           ))}
         </dl>
@@ -189,7 +192,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
   const [feeUsdc, setFeeUsdc] = useState(false)
   const online = useOnline()
   const [touch] = useState(touchScreen)
-  const worth = useWorth({ USDC: 1, XLM: 1 })
+  const worth = useWorth({ USDC: 1, XLM: 1, STRK: 1, ETH: 1 })
   const price = worth.rows.find((r) => r.symbol === asset)?.price ?? null
   const ngnPerUnit = worth.rate !== null && price !== null ? worth.rate * price : null
 
@@ -269,7 +272,12 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
     setMerchant(null)
     if (target?.to) merchants.lookup(target.to).then((r) => setMerchant(r.merchant), () => {})
   }, [target?.to])
-  const balance = state?.balances[asset]
+  // A 0x… address is paid from the wallet's Starknet account, in what it holds there.
+  const onStarknet = !!target && isStarknetAddress(target.to)
+  const sn = useStarknetState().state
+  const snAssets = ['USDC', 'STRK', 'ETH'] as const
+  if (onStarknet && !(snAssets as readonly string[]).includes(asset)) setAsset('USDC' as Asset)
+  const balance = onStarknet ? sn?.balances[asset] : state?.balances[asset]
   const potsUsdc = inPots(useStore((s) => s.pots))
   const name = target ? contacts.find((c) => c.address === target.to)?.name : undefined
   const fixed = !!request?.amount
@@ -453,7 +461,11 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   placeholder={naira ? '0' : '0.00'}
                   className="w-full min-w-0 bg-transparent font-display text-5xl font-semibold tracking-tight placeholder:text-faint focus:outline-none"
                 />
-                <AssetPicker value={asset} onChange={setAsset} disabled={!!request} className="mb-2 px-3 py-1" />
+                {onStarknet ? (
+                  <AssetPicker<string> value={asset} onChange={(a) => setAsset(a as Asset)} assets={snAssets} balances={sn?.balances} className="mb-2 px-3 py-1" />
+                ) : (
+                  <AssetPicker value={asset} onChange={setAsset} disabled={!!request} className="mb-2 px-3 py-1" />
+                )}
               </div>
               {touch && !fixed && (
                 <Keypad

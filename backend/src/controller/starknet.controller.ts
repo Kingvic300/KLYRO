@@ -36,6 +36,12 @@ export class StarknetController {
     return this.svc.timeline(wallet, query)
   }
 
+  @Get('receipts/:hash')
+  @UseGuards(RateLimit('sn:receipt', 120, 60))
+  receipt(@Param('hash') hash: string) {
+    return this.svc.receipt(hash)
+  }
+
   @Post('prepare')
   @HttpCode(200)
   @UseGuards(RateLimit('sn:prepare', 60, 60))

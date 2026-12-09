@@ -7,6 +7,7 @@ import { SignInPrompt, StellarGate, usePrivate } from '../../components/StellarG
 import { Button, CopyText, PageHead, Panel, Segmented, SkeletonLines, SkeletonPanel, cx } from '../../components/ui'
 import { HistoryRows, useHistory } from './StellarActivity'
 import { toast } from '../../components/Toast'
+import { useStarknetState } from '../../components/StarknetState'
 import { cachedDeposit, depositInfo, depositUri, myAddress, short, stellar, type PayRequest } from '../../lib/stellar'
 import { setState, useStore } from '../../lib/store'
 import { fmtNgn, useNgnRate } from '../../lib/worth'
@@ -15,7 +16,7 @@ import { fmtNgn, useNgnRate } from '../../lib/worth'
 export default function Receive() {
   return (
     <>
-      <PageHead title="Receive">Get XLM or USDC on Stellar from an exchange or any wallet. To ask for a set amount, send a payment request instead.</PageHead>
+      <PageHead title="Receive">Get money in from an exchange or any wallet. To ask for a set amount, send a payment request instead.</PageHead>
       <StellarGate>
         <ReceiveCard />
       </StellarGate>
@@ -28,6 +29,9 @@ function ReceiveCard() {
   const d = usePrivate((a) => depositInfo(a))
   const info = d.data ?? cached
   const [mode, setMode] = useState<'any' | 'set'>('any')
+  // Where the sender sends from: an exchange must be told the network, or the coins are lost.
+  const sn = useStarknetState().state
+  const [net, setNet] = useState<'stellar' | 'starknet'>('stellar')
   if (!info && d.needsSignIn) return <Panel label="Receive"><SignInPrompt onSignIn={d.signIn} what="your deposit address" /></Panel>
   if (!info && d.error) return <Panel label="Receive"><p className="p-5 text-sm text-dim">{d.error}</p></Panel>
   if (!info) return <SkeletonPanel rows={5} />
@@ -39,10 +43,13 @@ function ReceiveCard() {
   return (
     <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
     <div className="min-w-0 space-y-4">
-      <div className="flex">
+      <div className="flex flex-wrap gap-2">
         <Segmented<'any' | 'set'> value={mode} onChange={setMode} options={[{ value: 'any', label: 'Any amount' }, { value: 'set', label: 'Set an amount' }]} />
+        {sn && mode === 'any' && <Segmented<'stellar' | 'starknet'> value={net} onChange={setNet} options={[{ value: 'stellar', label: 'XLM · USDC on Stellar' }, { value: 'starknet', label: 'USDC · STRK · ETH on Starknet' }]} />}
       </div>
-      {mode === 'set' ? (
+      {mode === 'any' && net === 'starknet' && sn ? (
+        <StarknetReceive address={sn.address} />
+      ) : mode === 'set' ? (
         <Panel>
           <div className="flex flex-col items-center gap-4 px-5 py-8 text-center sm:px-8">
             <p className="max-w-sm text-sm text-dim">Type a price and show the code. The payer only confirms, and it turns green here when they pay.</p>
@@ -102,6 +109,44 @@ function ReceiveCard() {
     </div>
       <MoneyIn />
     </div>
+  )
+}
+
+/** The wallet's Starknet address: one plain address, no memo (it is the wallet's own account). */
+function StarknetReceive({ address }: { address: string }) {
+  const share = () =>
+    navigator.share
+      ? navigator.share({ title: 'My Klyro address on Starknet', text: address }).catch(() => {})
+      : navigator.clipboard.writeText(address).then(() => toast.success('Address copied'), () => toast.error('Could not copy', 'Your browser blocked clipboard access.'))
+  return (
+    <Panel>
+      <div className="grid md:grid-cols-[auto_minmax(0,1fr)]">
+        <div className="flex flex-col items-center justify-center gap-3 border-b border-line bg-raise/40 p-6 md:border-r md:border-b-0 md:p-8">
+          <QrCode url={address} className="rounded-3xl ring-1 ring-line [&>div]:size-48 sm:[&>div]:size-52" />
+          <div className="flex flex-wrap justify-center gap-1.5">
+            {['USDC', 'STRK', 'ETH'].map((a) => (
+              <span key={a} className="rounded-full bg-panel px-2.5 py-0.5 text-xs font-medium ring-1 ring-line">{a}</span>
+            ))}
+            <span className="rounded-full bg-panel px-2.5 py-0.5 text-xs text-dim ring-1 ring-line">Starknet network</span>
+          </div>
+        </div>
+        <div className="space-y-5 p-5 sm:p-7">
+          <Detail step={1} label="Address" value={address}>
+            <span className="block font-mono text-[13px] leading-relaxed break-all">{address}</span>
+          </Detail>
+          <Button variant="primary" onClick={share}>
+            <Share2 className="size-4" /> Share address
+          </Button>
+          <div className="space-y-2 border-t border-line pt-4 text-xs text-dim">
+            <p className="flex gap-2 text-warn">
+              <AlertTriangle className="mt-px size-3.5 shrink-0" />
+              <span>Send only USDC, STRK or ETH on the Starknet network to this address. Coins sent on another network (Ethereum, Base, Stellar) are lost.</span>
+            </p>
+            <p>No memo needed: this address is yours alone. It shows in your balance with everything else.</p>
+          </div>
+        </div>
+      </div>
+    </Panel>
   )
 }
 

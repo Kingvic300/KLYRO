@@ -10,7 +10,7 @@ import { useMyUsername } from '../../components/Username'
 import { toast, ErrorToast } from '../../components/Toast'
 import { useWorth } from '../../lib/worth'
 import { nameFor, payLink } from '../../lib/payees'
-import { short, stellar, type StellarAction, type TimelineItem } from '../../lib/stellar'
+import { short, starknet, starknetConfig, stellar, type StellarAction, type TimelineItem } from '../../lib/stellar'
 import { useStore } from '../../lib/store'
 import { useRecentSends } from '../../lib/recentSends'
 import { TxSheet } from '../../components/TxSheet'
@@ -19,8 +19,11 @@ import { StellarGate } from '../../components/StellarGate'
 /** A payment you sent, read back as the transfer that was signed. */
 function paidTransfer(e: TimelineItem) {
   const a = (e.detail as { action?: StellarAction } | null)?.action
-  return e.kind === 'transfer' && a?.type === 'transfer' && (a.asset === 'USDC' || a.asset === 'XLM') ? a : null
+  return e.kind === 'transfer' && a?.type === 'transfer' && ['USDC', 'XLM', 'STRK', 'ETH'].includes(a.asset) ? a : null
 }
+
+/** The Starknet part of the wallet's history: nothing (not an error) when Starknet is off. */
+const starknetTimeline = async (a: string) => ((await starknetConfig()).enabled ? starknet.timeline(a) : { items: [] as TimelineItem[] })
 
 /** Timeline kinds that move money out of the wallet. */
 const OUT_KINDS = new Set(['transfer', 'bill', 'cashout', 'bridge'])
@@ -91,14 +94,21 @@ export function useNgnPrices() {
 export function useHistory() {
   const address = useStore((s) => s.stellar?.address)
   const contacts = useStore((s) => s.contacts)
-  const tl = usePrivate((a) => stellar.timeline(a))
+  // One history for the whole wallet: Stellar and Starknet together.
+  const tl = usePrivate(async (a) => {
+    const [st, sn] = await Promise.all([stellar.timeline(a), starknetTimeline(a).catch(() => ({ items: [] as TimelineItem[] }))])
+    return { items: [...st.items, ...sn.items.map((x) => ({ ...x, id: `sn-${x.id}` }))] }
+  })
   const recent = useRecentSends()
   // Payments straight to the wallet (not through the deposit address) are read from the chain.
   const [incoming, setIncoming] = useState<{ asset: string; from: string; amount: string; at: string; tx: string }[] | null>(null)
   useEffect(() => {
     if (!address) return
     let live = true
-    stellar.incoming(address).then((r) => live && setIncoming(r.items), () => live && setIncoming([]))
+    Promise.all([
+      stellar.incoming(address).then((r) => r.items, () => []),
+      starknetConfig().then((c) => (c.enabled ? starknet.incoming(address).then((r) => r.items.filter((x) => x.at).map((x) => ({ ...x, at: x.at! })), () => []) : [])),
+    ]).then(([a, b]) => live && setIncoming([...a, ...b]))
     return () => {
       live = false
     }

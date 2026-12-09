@@ -10,17 +10,20 @@ import { cx } from './ui'
 import { useStellarState } from './StellarGate'
 
 export type PickAsset = 'USDC' | 'XLM'
-const ASSETS: { id: PickAsset; name: string }[] = [
-  { id: 'USDC', name: 'USD Coin' },
-  { id: 'XLM', name: 'Stellar Lumens' },
-]
+const NAMES: Record<string, string> = { USDC: 'USD Coin', XLM: 'Stellar Lumens', STRK: 'Starknet', ETH: 'Ether' }
 
-export function AssetPicker({ value, onChange, disabled, className }: { value: PickAsset; onChange: (a: PickAsset) => void; disabled?: boolean; className?: string }) {
+/**
+ * `assets` and `balances` override the defaults (USDC and XLM, with the Stellar balances): paying a
+ * 0x… address offers what the wallet holds there instead.
+ */
+export function AssetPicker<T extends string = PickAsset>({ value, onChange, disabled, className, assets, balances: given }: { value: T; onChange: (a: T) => void; disabled?: boolean; className?: string; assets?: readonly T[]; balances?: Record<string, string | undefined> }) {
+  const ASSETS = (assets ?? (['USDC', 'XLM'] as unknown as readonly T[])).map((id) => ({ id, name: NAMES[id] ?? id }))
   const [open, setOpen] = useState(false)
   const [at, setAt] = useState<{ top: number; left: number; up: boolean } | null>(null)
   const button = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLUListElement>(null)
-  const balances = useStellarState().state?.balances as Record<string, string | undefined> | undefined
+  const stellarBalances = useStellarState().state?.balances as Record<string, string | undefined> | undefined
+  const balances = given ?? stellarBalances
 
   // Fixed to the viewport, so a panel's overflow never clips it; opens upward near the bottom.
   useLayoutEffect(() => {
@@ -53,7 +56,7 @@ export function AssetPicker({ value, onChange, disabled, className }: { value: P
     }
   }, [open, at])
 
-  const pick = (a: PickAsset) => {
+  const pick = (a: T) => {
     setOpen(false)
     if (a !== value) onChange(a)
     button.current?.focus()

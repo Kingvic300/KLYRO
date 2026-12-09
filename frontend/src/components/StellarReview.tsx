@@ -13,7 +13,8 @@ import { WALLET_PIN_DIGITS, openWalletPin, walletPin, type WalletPin } from '../
 import { PAID_ONCE } from '../lib/install'
 import { openTapToPay, tapToPay, type TapToPay } from '../lib/tapToPay'
 import { QrCode } from './QrCode'
-import { approvals, myAddress, myPasskey, sessionState, short, signPrepared, signWithSession, stellar, StellarError, type FeeMode, type Prepared, type Preview, type Risk, type Sent, type StellarAction } from '../lib/stellar'
+import { approvals, myAddress, myPasskey, networkOf, sessionState, short, signPrepared, signWithSession, starknet, stellar, StellarError, type FeeMode, type Network, type Prepared, type Preview, type Risk, type Sent, type StellarAction } from '../lib/stellar'
+import { refreshStarknet } from './StarknetState'
 import { AnimatedNumber, Button, cx, Skeleton, SkeletonLines } from './ui'
 import { haptic } from './Pro'
 import { nameFor } from '../lib/payees'
@@ -22,6 +23,8 @@ import { toast, ErrorToast } from './Toast'
 
 interface Job {
   action: StellarAction
+  /** Which part of the wallet runs it: Starknet for a 0x… counterparty, else Stellar. Same sheet either way. */
+  network: Network
   requestId?: string
   feeMode?: FeeMode
   resolve: (r: Sent | null) => void
@@ -45,9 +48,9 @@ const emit = () => subs.forEach((f) => f())
 const PREPARING = 'preparing' as const
 
 /** Prepares `action`, shows the review, signs with the passkey and submits. Resolves null if cancelled or refused. */
-export function reviewStellar(action: StellarAction, opts: { requestId?: string; feeMode?: FeeMode } & ReviewHooks = {}): Promise<Sent | null> {
+export function reviewStellar(action: StellarAction, opts: { requestId?: string; feeMode?: FeeMode; network?: Network } & ReviewHooks = {}): Promise<Sent | null> {
   return new Promise((resolve) => {
-    job = { action, requestId: opts.requestId, feeMode: opts.feeMode, resolve, onSent: opts.onSent, onSignError: opts.onSignError }
+    job = { action, network: opts.network ?? networkOf(action), requestId: opts.requestId, feeMode: opts.feeMode, resolve, onSent: opts.onSent, onSignError: opts.onSignError }
     emit()
   })
 }
@@ -64,7 +67,7 @@ export async function reviewStellarLater(load: () => Promise<{ action: StellarAc
     const r = await load()
     if (mine.cancelled) return null
     return await new Promise<Sent | null>((resolve) => {
-      job = { action: r.action, requestId: r.requestId, feeMode: opts.feeMode, resolve, shown: true, onSent: opts.onSent, onSignError: opts.onSignError }
+      job = { action: r.action, network: networkOf(r.action), requestId: r.requestId, feeMode: opts.feeMode, resolve, shown: true, onSent: opts.onSent, onSignError: opts.onSignError }
       emit()
     })
   } finally {
@@ -180,6 +183,7 @@ function Sheet({ job: j }: { job: Job }) {
     const t = tapToPay(address)
     const a = j.action
     setTap(null)
+    if (j.network === 'starknet') return // tap to pay is a Stellar session key
     if (!address || !t || !p || p.blocked || p.preview.fee || a.type !== 'transfer' || a.asset !== t.asset || Number(a.amount) > Number(t.perPay)) return
     let live = true
     sessionState(address, t.sessionKey).then(
@@ -194,7 +198,8 @@ function Sheet({ job: j }: { job: Job }) {
     }
   }, [p, j.action])
   useEffect(() => {
-    capabilities().then((c) => setRemote(!c.webauthn || !c.platform), () => {})
+    // Approving on the phone and the wallet PIN are Stellar session flows; Starknet always uses the passkey (a phone's passkey works through the browser's QR).
+    if (j.network !== 'starknet') capabilities().then((c) => setRemote(!c.webauthn || !c.platform), () => {})
   }, [])
   // Can this payment go out with the wallet PIN? Only a single transfer of the PIN's token, fee paid by Klyro, within what is left.
   useEffect(() => {
@@ -263,8 +268,7 @@ function Sheet({ job: j }: { job: Job }) {
       return
     }
     let live = true
-    stellar
-      .prepare(address, j.action, j.requestId, j.feeMode)
+    ;(j.network === 'starknet' ? starknet.prepare(address, j.action, j.feeMode, myPasskey()?.publicKey) : stellar.prepare(address, j.action, j.requestId, j.feeMode))
       .then((x) => live && (setP(x), setPhase('review')))
       .catch((e: StellarError) => live && (setError(e.message), setPhase('error')))
     return () => {
@@ -280,10 +284,11 @@ function Sheet({ job: j }: { job: Job }) {
     if (!p || !rec) return
     setPhase('signing')
     try {
-      const send = await signPrepared(p, rec)
+      const send = await signPrepared(p, rec, j.network)
       if (!(await holdBack())) return undone()
       setPhase('signing')
       const r = await send()
+      if (j.network === 'starknet') refreshStarknet()
       setSent(r)
       setPhase('done')
       toast.success(`${p.preview.title}: confirmed`, p.preview.fee ? `Fee paid: ${p.preview.fee.amount} USDC.` : 'Network fee paid by Klyro.')
@@ -428,7 +433,7 @@ function Sheet({ job: j }: { job: Job }) {
           {p && phase !== 'loading' && (
             <>
               <div>
-                <p className="micro">{p.preview.network === 'mainnet' ? 'Stellar' : 'Stellar testnet'}</p>
+                <p className="micro">{/mainnet$/.test(p.preview.network) ? 'Klyro wallet' : 'Klyro wallet · test network'}</p>
                 <h2 className="mt-1 font-display text-2xl font-semibold tracking-tight">{p.preview.title}</h2>
                 <p className="mt-2 text-sm leading-relaxed text-dim">{p.preview.summary}</p>
               </div>

@@ -18,7 +18,7 @@ import type { Ctx } from '../configuration/context'
 import { InjectCtx } from '../configuration/ctx'
 import type { Reader } from '../decorators/params.decorator'
 import { b64Field } from '../dtos/common.dto'
-import { ApiError, bad, unauthorized } from '../exception/errors'
+import { ApiError, bad, notFound, unauthorized } from '../exception/errors'
 import { b64url, decodeB64, randomToken } from '../utils/encoding'
 import { challengeBytes, normalize, point, sessionHash, signingHash, webauthnCalldata, type SnCall } from '../gateway/starknet'
 import { matchRpId, normalizeSignature, verifyAssertion } from './auth/webauthn'
@@ -259,6 +259,18 @@ export class StarknetService {
     )
     const n = starknetNet(this.ctx)
     return { items: rows.map((r) => ({ ...r, network: 'starknet', explorer: r.tx && n ? explorerTx(n, r.tx) : null })) }
+  }
+
+  /** A public receipt for a Starknet payment, the same shape as /v1/stellar/receipts. */
+  async receipt(hashParam: string) {
+    const ctx = this.ctx
+    const n = net(ctx)
+    if (!/^0x[0-9a-fA-F]{1,64}$/.test(hashParam)) throw bad('Bad transaction hash.')
+    const h = normalize(hashParam)
+    const { rows } = await ctx.db.query(`select wallet, kind, title, detail, status, at, tx_hash from starknet_events where (tx_hash = $1 or tx_hash = $2) and kind = 'transfer' order by id limit 1`, [h, hashParam.toLowerCase()])
+    const e = rows[0]
+    if (!e) throw notFound('No Klyro payment with that hash.')
+    return { hash: e.tx_hash, network: n.name, from: e.wallet, title: e.title, payments: e.detail?.effects ?? [], status: e.status, at: e.at.toISOString(), feePaidBy: e.detail?.feeMode === 'usdc' ? 'you' : 'Klyro', appFee: null, explorer: explorerTx(n, e.tx_hash) }
   }
 
   /** Money in: token Transfer events to the account over recent blocks (cached for 30 s). */
