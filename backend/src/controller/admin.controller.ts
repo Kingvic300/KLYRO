@@ -4,7 +4,7 @@ import type { Request } from 'express'
 import { z } from 'zod'
 import { IpHash, ZBody, ZQuery } from '../decorators/params.decorator'
 import { StaffGuard } from '../guards/auth.guards'
-import { AdminService, depositsQuery, merchantsQuery, ordersQuery, resolveSchema } from '../service/admin.service'
+import { AdminService, depositsQuery, ledgerReconcileQuery, ledgerTrailParams, merchantsQuery, ordersQuery, resolveSchema } from '../service/admin.service'
 
 const emailSchema = z.object({ email: z.string().trim().email().max(200) })
 const verifySchema = z.object({ email: z.string().trim().email().max(200), code: z.string().trim().regex(/^\d{6}$/, 'The code is 6 digits.') })
@@ -86,6 +86,24 @@ export class AdminController {
   @HttpCode(200)
   resolve(@Param('opId') opId: string, @ZBody(resolveSchema) b: z.infer<typeof resolveSchema>) {
     return this.admin.resolve(opId, b)
+  }
+
+  /** The books: balance of every ledger account. */
+  @Get('ledger/balances')
+  ledgerBalances() {
+    return this.admin.ledgerBalances()
+  }
+
+  /** The books against the orders; with linq=1 also against Linq (slow: reads each recent order back). */
+  @Get('ledger/reconcile')
+  ledgerReconcile(@ZQuery(ledgerReconcileQuery) q: z.infer<typeof ledgerReconcileQuery>) {
+    return this.admin.ledgerReconcile(q)
+  }
+
+  /** One order's journals: its audit trail. */
+  @Get('ledger/:source/:id')
+  ledgerTrail(@Param('source') source: string, @Param('id') id: string) {
+    return this.admin.ledgerTrail(ledgerTrailParams.parse({ source, id }))
   }
 
   @Get('orders')

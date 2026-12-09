@@ -3,6 +3,7 @@
  * Lists what needs attention (merchants, deposits, naira orders, apps) and the
  * few actions that need a person: forwarding or resolving a deposit, revoking an app.
  */
+import * as ledger from './ledger/ledger'
 import { Injectable } from '@nestjs/common'
 import type { Request } from 'express'
 import { z } from 'zod'
@@ -23,6 +24,9 @@ export const depositsQuery = z.object({ status: z.enum(['unmatched', 'failed', '
 const forwardSchema = z.object({ wallet: stellarAddress, confirmFailed: z.boolean().default(false), note: z.string().max(300).optional() })
 export const resolveSchema = z.object({ note: z.string().min(3).max(300) })
 export const ordersQuery = z.object({ type: z.enum(['cashout', 'onramp']).default('cashout'), filter: z.enum(['attention', 'open', 'all']).default('attention') })
+
+export const ledgerReconcileQuery = z.object({ linq: z.enum(['0', '1']).optional(), days: z.coerce.number().int().min(1).max(90).optional() })
+export const ledgerTrailParams = z.object({ source: z.enum(['cashout', 'onramp', 'bill']), id: z.string().min(1).max(100) })
 
 @Injectable()
 export class AdminService {
@@ -169,6 +173,16 @@ export class AdminService {
   }
 
   /** Naira orders: cash-outs and app payouts (cashout), purchases and app collections (onramp). */
+  ledgerBalances() {
+    return ledger.balances(this.ctx)
+  }
+  ledgerReconcile(q: z.infer<typeof ledgerReconcileQuery>) {
+    return ledger.reconcile(this.ctx, { linq: q.linq === '1', days: q.days })
+  }
+  ledgerTrail(p: z.infer<typeof ledgerTrailParams>) {
+    return ledger.trail(this.ctx, p.source, p.id)
+  }
+
   async orders(s: z.infer<typeof ordersQuery>) {
     const ctx = this.ctx
     const table = s.type === 'cashout' ? 'cashout_orders' : 'onramp_orders'
