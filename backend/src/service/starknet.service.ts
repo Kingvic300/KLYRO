@@ -22,6 +22,7 @@ import { ApiError, bad, notFound, unauthorized } from '../exception/errors'
 import { b64url, decodeB64, randomToken } from '../utils/encoding'
 import { bytesToBig, challengeBytes, normalize, point, sessionHash, signingHash, webauthnCalldata, type SnCall } from '../gateway/starknet'
 import { jointChallenge } from '../gateway/joint'
+import { settleApproval } from './approvals'
 import { matchRpId, normalizeSignature, verifyAssertion } from './auth/webauthn'
 import { uncompressed } from './stellar/core'
 import { build, counterparties, describe, effects, fromUnits, isSettings, starknetAction, starknetAddress, toUnits, unitsOf, type FeeTransfer, type StarknetAction } from './starknet/actions'
@@ -225,6 +226,7 @@ export class StarknetService {
     } catch (e) {
       const msg = (e as Error).message
       await event(ctx, { address: prep.address, wallet: prep.wallet, kind: what.kind, title: `${what.title} (refused)`, detail: { ...detail, error: explainChainError(msg) }, status: 'failed', ipHash })
+      await settleApproval(ctx, i.id, { status: 'failed', error: explainChainError(msg) })
       throw new ApiError(422, 'refused', explainChainError(msg), { simulation: msg.slice(0, 300) })
     }
     if (prep.deploy) {
@@ -233,13 +235,33 @@ export class StarknetService {
     }
     await ctx.db.query('update stellar_devices set last_used_at = now() where address = $1 and public_key = $2', [prep.wallet, Buffer.from(key)]).catch(() => {})
     await event(ctx, { address: prep.address, wallet: prep.wallet, kind: what.kind, title: what.title, detail: { ...detail, feeFri: sent.feeFri, block: sent.block }, txHash: sent.hash, ipHash })
-    return { hash: sent.hash, ledger: sent.block ?? 0, feeStroops: '0', feeFri: sent.feeFri, explorer: explorerTx(n, sent.hash), network: `starknet-${n.name}`, receipt: null, outcome: null }
+    const result = { hash: sent.hash, ledger: sent.block ?? 0, feeStroops: '0', feeFri: sent.feeFri, explorer: explorerTx(n, sent.hash), network: `starknet-${n.name}`, receipt: null, outcome: null }
+    await settleApproval(ctx, i.id, { status: 'approved', result })
+    return result
   }
 
   /**
    * A transfer signed by a session key (Stark curve) instead of the passkey, within the session's
    * token, cap, expiry and recipient, which the contract enforces. Klyro pays the fee.
    */
+  /**
+   * What a session key (a wallet PIN, tap to pay) signs for one transfer: the account's session hash
+   * for this recipient and amount, valid for 5 minutes. Not secret: it is public chain data.
+   */
+  async sessionHashFor(body: Reader) {
+    const ctx = this.ctx
+    const n = net(ctx)
+    const i = body(z.object({ wallet, sessionKey: z.string().regex(/^0x[0-9a-fA-F]{1,64}$/), to: starknetAddress, amount: z.string().regex(/^\d{1,30}(\.\d{1,18})?$/) }))
+    const a = await walletAccount(ctx, n, i.wallet)
+    const key = normalize(i.sessionKey)
+    const sess = await readSession(n, a.address, key)
+    if (!sess) throw unauthorized('That session key is not set up on this account.')
+    const t = tokenOf(n, sess.token)
+    const expiresAt = Math.floor(Date.now() / 1000) + 300
+    const h = sessionHash(n.chainId, a.address, key, sess.nonce, sess.token, i.to, toUnits(i.amount, t.decimals), BigInt(expiresAt))
+    return { hash: '0x' + h.toString(16), expiresAt, asset: t.symbol, left: fromUnits(sess.limit - sess.spent, t.decimals) }
+  }
+
   async submitSession(ipHash: string, body: Reader) {
     const ctx = this.ctx
     const n = net(ctx)

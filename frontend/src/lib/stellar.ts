@@ -5,6 +5,9 @@
  * account contract, which checks the signature and its own rules again.
  */
 import { ed25519 } from '@noble/curves/ed25519.js'
+import { sha256 } from '@noble/hashes/sha2.js'
+import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
+import { getStarkKey, grindKey, sign as starkSign } from '@scure/starknet'
 import { base32 } from '@scure/base'
 import { API_URL } from './api'
 import { fromB64, fromB64url, toB64url } from './bytes'
@@ -845,6 +848,36 @@ export async function signJoint(joint: { id: string; payload: string }, rec: Pas
   return async () => (await walletJoint.submit(joint.id, rec.publicKey, assertionWire(a))).results
 }
 
+/*
+ * A wallet PIN or tap to pay is one session key for the whole wallet. Its Stellar key is Ed25519; its
+ * Starknet key (Stark curve) is derived from the same secret, so one setup covers both accounts and
+ * nothing more is stored.
+ */
+export function starkSessionKey(seed: Uint8Array) {
+  const privateKey = grindKey(bytesToHex(sha256(new Uint8Array([...utf8ToBytes('KLYRO_SN_SESSION'), ...seed]))))
+  return { privateKey, publicKey: getStarkKey(privateKey) }
+}
+/** The Starknet form of a session action (same allowance, the derived key); null for XLM, which is Stellar only. */
+export function starknetSessionAction(a: StellarAction, seed: Uint8Array): StellarAction | null {
+  const key = starkSessionKey(seed).publicKey
+  if (a.type === 'create_session') return a.asset === 'XLM' ? null : { ...a, sessionKey: key, recipient: a.recipient && isStarknetAddress(a.recipient) ? a.recipient : null }
+  if (a.type === 'revoke_session') return { ...a, sessionKey: key }
+  return null
+}
+/** Pays a 0x… recipient with the wallet's session key (PIN, tap to pay): signs the account's session hash. */
+export async function payStarknetWithSession(wallet: string, seed: Uint8Array, to: string, amount: string): Promise<Sent> {
+  const k = starkSessionKey(seed)
+  const h = await call<{ hash: string; expiresAt: number }>('POST', '/v1/starknet/session-hash', { wallet, sessionKey: k.publicKey, to, amount })
+  const sig = starkSign(h.hash, k.privateKey)
+  return call<Sent>('POST', '/v1/starknet/submit-session', { wallet, sessionKey: k.publicKey, to, amount, expiresAt: h.expiresAt, r: '0x' + sig.r.toString(16), s: '0x' + sig.s.toString(16) })
+}
+
+/** What the wallet's Starknet session (`starkKey`) can still pay, in whole tokens, and its token. */
+export async function starknetSessionLeft(wallet: string, starkKey: string, to: string, amount: string) {
+  const h = await call<{ left: string; asset: string }>('POST', '/v1/starknet/session-hash', { wallet, sessionKey: starkKey, to, amount })
+  return { left: Number(h.left), asset: h.asset }
+}
+
 /** Which part of the wallet an action runs on: a 0x… counterparty means Starknet. */
 export function networkOf(a: StellarAction): Network {
   const to = a.type === 'transfer' ? a.to : a.type === 'batch' ? a.transfers[0]?.to : a.type === 'approve' ? a.spender : a.type === 'allow' || a.type === 'disallow' ? a.address : a.type === 'set_recovery' ? a.guardians[0] : a.type === 'set_limit' || a.type === 'remove_limit' ? (a.asset === 'STRK' || a.asset === 'ETH' ? '0x' : '') : ''
@@ -1005,6 +1038,9 @@ export function signWithSession(p: Prepared, sessionKey: string, secret: Uint8Ar
 
 export interface ApprovalRequest {
   status: 'pending' | 'approved' | 'declined' | 'failed' | 'expired'
+  /** Which network signs it, or `joint`: one challenge for every account of the wallet. */
+  kind?: 'stellar' | 'starknet' | 'joint'
+  jointId?: string | null
   device?: string
   preview?: Preview | null
   prepId?: string
@@ -1014,7 +1050,7 @@ export interface ApprovalRequest {
 }
 /** Payments a computer asks the phone to approve. */
 export const approvals = {
-  create: (address: string, prepId: string) => call<{ id: string; expiresIn: number }>('POST', `/v1/stellar/accounts/${address}/approvals`, { prepId }, true),
+  create: (address: string, prepId: string, o: { network?: Network; joint?: string } = {}) => call<{ id: string; expiresIn: number }>('POST', `/v1/stellar/accounts/${address}/approvals`, { prepId, ...o }, true),
   list: (address: string) => call<{ items: { id: string; device: string; at: string; preview: Preview | null }[] }>('GET', `/v1/stellar/accounts/${address}/approvals`, undefined, true),
   get: (address: string, id: string) => call<ApprovalRequest>('GET', `/v1/stellar/accounts/${address}/approvals/${encodeURIComponent(id)}`, undefined, true),
   decline: (address: string, id: string) => call<{ status: string }>('POST', `/v1/stellar/accounts/${address}/approvals/${encodeURIComponent(id)}/decline`, {}, true),

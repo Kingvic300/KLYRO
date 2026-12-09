@@ -13,7 +13,7 @@ import { WALLET_PIN_DIGITS, forgetWalletPin, pinProblem, saveWalletPin, walletPi
 import { useStore } from '../../lib/store'
 import { forgetTapToPay, saveTapToPay, tapToPay } from '../../lib/tapToPay'
 import { useNgnRate } from '../../lib/worth'
-import { isStarknetAddress, isStellarAddress, myAddress, networkOf, newStellarSessionKey, sessionState, short, stellar, type AccountState, type Asset, type StellarAction, type TimelineItem } from '../../lib/stellar'
+import { isStarknetAddress, isStellarAddress, myAddress, networkOf, secretBytes, starknetSessionAction, type Sent, newStellarSessionKey, sessionState, short, stellar, type AccountState, type Asset, type StellarAction, type TimelineItem } from '../../lib/stellar'
 import { AssetPicker } from '../../components/AssetPicker'
 
 export default function Security() {
@@ -41,9 +41,9 @@ function SecurityCenter() {
    * One wallet, one set of protections: the wallet has an account on each network from the day it
    * is created, and a change made here is made on all of them with one passkey confirmation.
    */
-  const act = async (a: StellarAction) => {
-    const whole = MIRRORED.has(a.type) && networkOf(a) === 'stellar' && !((a.type === 'set_limit' || a.type === 'remove_limit') && a.asset === 'XLM')
-    const r = await reviewStellar(a, whole ? { everywhere: true } : {})
+  const act: Act = async (a, starknetForm) => {
+    const whole = starknetForm ?? (MIRRORED.has(a.type) && networkOf(a) === 'stellar' && !((a.type === 'set_limit' || a.type === 'remove_limit') && a.asset === 'XLM') ? true : undefined)
+    const r = await reviewStellar(a, whole ? { everywhere: whole } : {})
     if (r) (reload(), sn.reload())
     return r
   }
@@ -93,7 +93,8 @@ function SecurityCenter() {
   )
 }
 
-type Act = (a: StellarAction) => Promise<unknown>
+/** Reviews and signs `a`. `starknetForm`: also make it on Starknet in this form (a session's derived key). */
+type Act = (a: StellarAction, starknetForm?: StellarAction) => Promise<Sent | null>
 /** Settings that apply to the whole wallet (Stellar and Starknet). */
 const MIRRORED = new Set(['lock', 'unlock', 'add_passkey', 'remove_passkey', 'set_allowlist', 'set_limit', 'remove_limit'])
 
@@ -505,7 +506,7 @@ export function Timeline() {
  * A wallet PIN for this computer, which has no passkey of its own: an allowance (one token, a cap,
  * an expiry) the phone approves once, spent here with a PIN. Only shown on such computers.
  */
-function WalletPinPanel({ act }: { act: (a: StellarAction) => Promise<unknown> }) {
+function WalletPinPanel({ act }: { act: Act }) {
   const address = myAddress()
   const [show, setShow] = useState(false)
   const [w, setW] = useState(() => walletPin(address))
@@ -545,9 +546,11 @@ function WalletPinPanel({ act }: { act: (a: StellarAction) => Promise<unknown> }
       const key = newStellarSessionKey()
       const expiresAt = sessionEnd(days * 86_400)
       // Approved on the phone (this computer has no passkey); only then is the PIN saved here.
-      const r = await act({ type: 'create_session', sessionKey: key.publicKey, asset, limit, expiresAt, recipient: null, label: 'Wallet PIN (computer)' })
+      const a: StellarAction = { type: 'create_session', sessionKey: key.publicKey, asset, limit, expiresAt, recipient: null, label: 'Wallet PIN (computer)' }
+      const sn = starknetSessionAction(a, secretBytes(key.secret))
+      const r = await act(a, sn ?? undefined)
       if (!r) return
-      await saveWalletPin(address, pin, { sessionKey: key.publicKey, secret: key.secret, asset, limit, expiresAt })
+      await saveWalletPin(address, pin, { sessionKey: key.publicKey, starkKey: sn?.type === 'create_session' ? sn.sessionKey : undefined, secret: key.secret, asset, limit, expiresAt })
       setW(walletPin(address))
       setPin('')
       setPin2('')
@@ -564,7 +567,7 @@ function WalletPinPanel({ act }: { act: (a: StellarAction) => Promise<unknown> }
       forgetWalletPin(address)
       return setW(null)
     }
-    const r = await act({ type: 'revoke_session', sessionKey: w.sessionKey })
+    const r = await act({ type: 'revoke_session', sessionKey: w.sessionKey }, w.starkKey ? { type: 'revoke_session', sessionKey: w.starkKey } : undefined)
     if (r) {
       forgetWalletPin(address)
       setW(null)
@@ -672,7 +675,7 @@ const PER_PAY = [2_000, 5_000, 10_000]
 const TOTAL = [20_000, 50_000, 100_000]
 
 /** Tap to pay: small payments from this device skip the passkey, inside an allowance the wallet enforces. */
-function TapToPayPanel({ act }: { act: (a: StellarAction) => Promise<unknown> }) {
+function TapToPayPanel({ act }: { act: Act }) {
   const address = myAddress()
   const rate = useNgnRate()
   const [t, setT] = useState(() => tapToPay(address))
@@ -707,9 +710,11 @@ function TapToPayPanel({ act }: { act: (a: StellarAction) => Promise<unknown> })
       const key = newStellarSessionKey()
       const expiresAt = sessionEnd(days * 86_400)
       const limit = usdc(total)
-      const r = await act({ type: 'create_session', sessionKey: key.publicKey, asset: 'USDC', limit, expiresAt, recipient: null, label: 'Tap to pay (this device)' })
+      const a: StellarAction = { type: 'create_session', sessionKey: key.publicKey, asset: 'USDC', limit, expiresAt, recipient: null, label: 'Tap to pay (this device)' }
+      const sn = starknetSessionAction(a, secretBytes(key.secret))
+      const r = await act(a, sn ?? undefined)
       if (!r) return
-      await saveTapToPay(address, { sessionKey: key.publicKey, secret: key.secret, asset: 'USDC', limit, perPay: usdc(per), expiresAt })
+      await saveTapToPay(address, { sessionKey: key.publicKey, starkKey: sn?.type === 'create_session' ? sn.sessionKey : undefined, secret: key.secret, asset: 'USDC', limit, perPay: usdc(per), expiresAt })
       setT(tapToPay(address))
       toast.success('Tap to pay is on', `Payments up to ₦${per.toLocaleString()} go without your passkey.`)
     } catch (e) {
@@ -721,7 +726,7 @@ function TapToPayPanel({ act }: { act: (a: StellarAction) => Promise<unknown> })
   const turnOff = async () => {
     if (!t) return
     if (left !== 'missing') {
-      const r = await act({ type: 'revoke_session', sessionKey: t.sessionKey })
+      const r = await act({ type: 'revoke_session', sessionKey: t.sessionKey }, t.starkKey ? { type: 'revoke_session', sessionKey: t.starkKey } : undefined)
       if (!r) return
     }
     await forgetTapToPay(address)

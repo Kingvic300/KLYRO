@@ -7,7 +7,7 @@ import { Button, cx } from './ui'
 import { toast } from './Toast'
 import { explainPasskeyError, isPhone } from '../lib/passkey'
 import { useStore } from '../lib/store'
-import { approvals, ensureSignedIn, myAddress, myPasskey, signAndSubmit, signedInHere, short, type Preview } from '../lib/stellar'
+import { approvals, ensureSignedIn, myAddress, myPasskey, signAndSubmit, signJoint, signPrepared, signedInHere, short, type Preview } from '../lib/stellar'
 
 interface Pending {
   id: string
@@ -15,6 +15,8 @@ interface Pending {
   preview: Preview
   prepId: string
   payload: string
+  kind: 'stellar' | 'starknet' | 'joint'
+  jointId: string | null
 }
 
 /**
@@ -38,7 +40,7 @@ export function ApprovalInbox() {
     const address = myAddress()
     if (!address) return
     const r = await approvals.get(address, id)
-    if (r.status === 'pending' && r.preview && r.prepId && r.payload) setReq({ id, device: r.device ?? 'your computer', preview: r.preview, prepId: r.prepId, payload: r.payload })
+    if (r.status === 'pending' && r.preview && r.prepId && r.payload) setReq({ id, device: r.device ?? 'your computer', preview: r.preview, prepId: r.prepId, payload: r.payload, kind: r.kind ?? 'stellar', jointId: r.jointId ?? null })
     else if (fromQr === id) toast.info('Nothing to approve', r.status === 'expired' ? 'That request expired.' : 'That request was already answered.')
   }
   const dropParam = () => {
@@ -89,7 +91,10 @@ export function ApprovalInbox() {
     if (!req || !rec) return
     setBusy(true)
     try {
-      await signAndSubmit({ id: req.prepId, payload: req.payload, preview: req.preview, blocked: false }, rec)
+      const prepared = { id: req.prepId, payload: req.payload, preview: req.preview, blocked: false }
+      if (req.kind === 'joint' && req.jointId) await (await signJoint({ id: req.jointId, payload: req.payload }, rec))()
+      else if (req.kind === 'starknet') await (await signPrepared(prepared, rec, 'starknet'))()
+      else await signAndSubmit(prepared, rec)
       toast.success(`${req.preview.title}: confirmed`, `Approved for ${req.device}.`)
       setReq(null)
     } catch (e) {

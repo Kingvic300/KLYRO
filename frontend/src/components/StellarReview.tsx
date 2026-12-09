@@ -13,7 +13,7 @@ import { WALLET_PIN_DIGITS, openWalletPin, walletPin, type WalletPin } from '../
 import { PAID_ONCE } from '../lib/install'
 import { openTapToPay, tapToPay, type TapToPay } from '../lib/tapToPay'
 import { QrCode } from './QrCode'
-import { approvals, myAddress, myPasskey, networkOf, sessionState, short, signJoint, signPrepared, signWithSession, starknet, starknetConfig, stellar, walletJoint, StellarError, type FeeMode, type Network, type Prepared, type Preview, type Risk, type Sent, type StellarAction } from '../lib/stellar'
+import { approvals, myAddress, myPasskey, networkOf, sessionState, short, payStarknetWithSession, signJoint, signPrepared, signWithSession, starknet, starknetConfig, starknetSessionLeft, stellar, walletJoint, StellarError, type FeeMode, type Network, type Prepared, type Preview, type Risk, type Sent, type StellarAction } from '../lib/stellar'
 import { refreshStarknet } from './StarknetState'
 import { AnimatedNumber, Button, cx, Skeleton, SkeletonLines } from './ui'
 import { haptic } from './Pro'
@@ -190,10 +190,11 @@ function Sheet({ job: j }: { job: Job }) {
     const t = tapToPay(address)
     const a = j.action
     setTap(null)
-    if (j.network === 'starknet') return // tap to pay is a Stellar session key
     if (!address || !t || !p || p.blocked || p.preview.fee || a.type !== 'transfer' || a.asset !== t.asset || Number(a.amount) > Number(t.perPay)) return
+    // On Starknet, the same allowance under the key derived from the same secret.
+    if (j.network === 'starknet' && !t.starkKey) return
     let live = true
-    sessionState(address, t.sessionKey).then(
+    ;(j.network === 'starknet' ? starknetSessionLeft(address, t.starkKey!, a.to, a.amount).then((x) => ({ limit: String(x.left), spent: '0', expiresAt: t.expiresAt })) : sessionState(address, t.sessionKey)).then(
       (st) => {
         const left = Number(st.limit) - Number(st.spent)
         if (live && st.expiresAt * 1000 > Date.now() && left >= Number(a.amount)) setTap({ t, left })
@@ -205,8 +206,7 @@ function Sheet({ job: j }: { job: Job }) {
     }
   }, [p, j.action])
   useEffect(() => {
-    // Approving on the phone and the wallet PIN are Stellar session flows; Starknet always uses the passkey (a phone's passkey works through the browser's QR).
-    if (j.network !== 'starknet') capabilities().then((c) => setRemote(!c.webauthn || !c.platform), () => {})
+    capabilities().then((c) => setRemote(!c.webauthn || !c.platform), () => {})
   }, [])
   // Can this payment go out with the wallet PIN? Only a single transfer of the PIN's token, fee paid by Klyro, within what is left.
   useEffect(() => {
@@ -223,7 +223,12 @@ function Sheet({ job: j }: { job: Job }) {
     ;(async () => {
       // Right after a PIN is set, the network may not show the allowance for a few seconds: ask again.
       for (let i = 0; i < 4 && live; i++) {
-        const st = await sessionState(address, w.sessionKey).catch(() => null)
+        const st =
+          j.network === 'starknet'
+            ? w.starkKey
+              ? await starknetSessionLeft(address, w.starkKey, a.to, a.amount).then((x) => ({ limit: String(x.left), spent: '0', expiresAt: w.expiresAt }), () => null)
+              : null
+            : await sessionState(address, w.sessionKey).catch(() => null)
         if (st) {
           const left = Number(st.limit) - Number(st.spent) // whole tokens
           if (st.expiresAt * 1000 <= Date.now()) return live && setPinWhy('Your wallet PIN allowance expired. Set it again in Security.')
@@ -336,7 +341,7 @@ function Sheet({ job: j }: { job: Job }) {
     const address = myAddress()
     if (!p?.id || !address) return
     try {
-      const a = await approvals.create(address, p.id)
+      const a = await approvals.create(address, p.id, { network: j.network, joint: joint?.id })
       setApproval(a.id)
       setPhase('phone')
     } catch (e) {
@@ -349,6 +354,11 @@ function Sheet({ job: j }: { job: Job }) {
    * A wallet PIN or tap to pay signs only one plain transfer. A payment to an app whose fee would be
    * split off it is prepared again with the fee charged to the app's developer instead.
    */
+  /** A Starknet payment with the wallet's session: the secret is used now (it is wiped right after), sent later. */
+  const starknetSessionSend = (wallet: string, secret: Uint8Array, to: string, amount: string) => {
+    const seed = secret.slice()
+    return () => payStarknetWithSession(wallet, seed, to, amount).finally(() => seed.fill(0))
+  }
   const forSession = async (x: Prepared) => (x.preview.appFee ? stellar.prepare(myAddress()!, j.action, j.requestId, j.feeMode, 'balance') : x)
 
   async function withPin() {
@@ -356,7 +366,8 @@ function Sheet({ job: j }: { job: Job }) {
     setPhase('signing')
     try {
       const secret = await openWalletPin(pinPay.w, pin)
-      const send = signWithSession(await forSession(p), pinPay.w.sessionKey, secret)
+      const a = j.action
+      const send = j.network === 'starknet' && a.type === 'transfer' ? starknetSessionSend(myAddress()!, secret, a.to, a.amount) : signWithSession(await forSession(p), pinPay.w.sessionKey, secret)
       secret.fill(0)
       if (!(await holdBack())) return undone()
       setPhase('signing')
@@ -377,7 +388,8 @@ function Sheet({ job: j }: { job: Job }) {
     setPhase('signing')
     try {
       const secret = await openTapToPay(address, tap.t)
-      const send = signWithSession(await forSession(p), tap.t.sessionKey, secret)
+      const a = j.action
+      const send = j.network === 'starknet' && a.type === 'transfer' ? starknetSessionSend(address, secret, a.to, a.amount) : signWithSession(await forSession(p), tap.t.sessionKey, secret)
       secret.fill(0)
       if (!(await holdBack())) return undone()
       setPhase('signing')

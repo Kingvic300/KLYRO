@@ -34,6 +34,7 @@ import { insights, monthSummary, search } from './stellar/insights'
 import { lastUpkeep } from './stellar/upkeep'
 import { createStarknetAccount, walletAccount } from './starknet/wallet'
 import { jointChallenge } from '../gateway/joint'
+import { approvalKey, settleApproval as settleShared } from './approvals'
 import { starknetNet } from './starknet/net'
 import { verifiedMerchants } from './stellar/merchants'
 import { encryptSecret } from './stellar/secrets'
@@ -43,7 +44,7 @@ import { pushEnabled, pushTo, removePushSubscription, savePushSubscription } fro
 import { PREP_TTL, TOKEN_TTL, accountExists, afterSuccess, checkRequest, describeAgent, explainChainError, knownRecipients, markPaid, net, pubKeyField, sponsoredToday, settingsToday, swapFeeOn, usdcFee, feesOwed, changeFeesOwed } from './stellar/wallet'
 
 /** A computer's payment waiting for the phone's approval. */
-type Approval = { address: string; prepId: string; status: 'pending' | 'approved' | 'declined' | 'failed'; device: string; at: number; preview: unknown; payload: string; validUntil: number; result?: unknown; error?: string }
+type Approval = { address: string; prepId: string; kind?: 'stellar' | 'starknet' | 'joint'; jointId?: string; status: 'pending' | 'approved' | 'declined' | 'failed'; device: string; at: number; preview: unknown; payload: string; validUntil: number; result?: unknown; error?: string }
 
 /** Helpers shared by this service's routes. */
 const helpers = (ctx: Ctx) => {
@@ -62,15 +63,8 @@ const helpers = (ctx: Ctx) => {
    * server's own preview, signs the exact payload with its passkey and submits it through /submit,
    * which records the outcome. The computer only learns what /submit actually did.
    */
-  const apKey = (id: string) => `st:appr:${id}`
-  async function settleApproval(prepId: string, out: { status: 'approved' | 'failed'; result?: unknown; error?: string }) {
-    const id = await ctx.redis.get(`st:appr:prep:${prepId}`)
-    if (!id) return
-    const raw = await ctx.redis.get(apKey(id))
-    if (!raw) return
-    const ttl = await ctx.redis.ttl(apKey(id))
-    await ctx.redis.set(apKey(id), JSON.stringify({ ...(JSON.parse(raw) as Approval), ...out }), 'EX', Math.max(120, ttl))
-  }
+  const apKey = approvalKey
+  const settleApproval = (prepId: string, out: { status: 'approved' | 'failed'; result?: unknown; error?: string }) => settleShared(ctx, prepId, out)
   async function readApproval(address: string, id: string) {
     const raw = await ctx.redis.get(apKey(id))
     if (!raw) return null
@@ -652,14 +646,25 @@ export class StellarService {
     const ctx = this.ctx
     const { apKey } = helpers(ctx)
     const address = wallet
-    const i = body(z.object({ prepId: z.string().max(64) }))
-    const raw = await ctx.redis.get(`st:prep:${i.prepId}`)
+    // A request on one network (Stellar or Starknet), or a change to the whole wallet (`joint`: one
+    // challenge over every network's part, filed under its first part's id).
+    const i = body(z.object({ prepId: z.string().max(64), network: z.enum(['stellar', 'starknet']).default('stellar'), joint: z.string().max(64).optional() }))
+    const prepKey = i.network === 'starknet' ? `sn:prep:${i.prepId}` : `st:prep:${i.prepId}`
+    const raw = await ctx.redis.get(prepKey)
     if (!raw) throw bad('This request expired. Review it again.', 'expired')
-    const prep = JSON.parse(raw) as { account: string; payload: string; validUntil: number; preview?: unknown }
-    if (prep.account !== address) throw new ApiError(403, 'forbidden', 'That payment is for another account.')
+    const prep = JSON.parse(raw) as { account?: string; wallet?: string; payload: string; validUntil?: number; expiresAt?: number; preview?: unknown }
+    if ((prep.wallet ?? prep.account) !== address) throw new ApiError(403, 'forbidden', 'That payment is for another account.')
+    let payload = prep.payload
+    if (i.joint) {
+      const j = await ctx.redis.get(`jn:${i.joint}`)
+      if (!j) throw bad('This request expired. Review it again.', 'expired')
+      const jt = JSON.parse(j) as { parts: { network: string; id: string }[]; payload: string }
+      if (!jt.parts.some((x) => x.id === i.prepId && x.network === i.network)) throw bad('That request is not part of this change.')
+      payload = jt.payload
+    }
     const id = randomToken(12)
-    const ttl = Math.max(60, await ctx.redis.ttl(`st:prep:${i.prepId}`))
-    const a: Approval = { address, prepId: i.prepId, status: 'pending', device: describeAgent(userAgentH ?? ''), at: Date.now(), preview: prep.preview ?? null, payload: prep.payload, validUntil: prep.validUntil }
+    const ttl = Math.max(60, await ctx.redis.ttl(prepKey))
+    const a: Approval = { address, prepId: i.prepId, kind: i.joint ? 'joint' : i.network, jointId: i.joint, status: 'pending', device: describeAgent(userAgentH ?? ''), at: Date.now(), preview: prep.preview ?? null, payload, validUntil: prep.validUntil ?? prep.expiresAt ?? 0 }
     await ctx.redis.set(apKey(id), JSON.stringify(a), 'EX', ttl)
     await ctx.redis.set(`st:appr:prep:${i.prepId}`, id, 'EX', ttl)
     await ctx.redis.zadd(`st:appr:list:${address}`, Date.now(), id)
@@ -707,7 +712,7 @@ export class StellarService {
     const { readApproval } = helpers(ctx)
     const a = await readApproval(wallet, id)
     if (!a) return ({ status: 'expired' })
-    return { status: a.status, device: a.device, preview: a.preview, prepId: a.prepId, payload: a.payload, validUntil: a.validUntil, result: a.result ?? null, error: a.error ?? null }
+    return { status: a.status, kind: a.kind ?? 'stellar', jointId: a.jointId ?? null, device: a.device, preview: a.preview, prepId: a.prepId, payload: a.payload, validUntil: a.validUntil, result: a.result ?? null, error: a.error ?? null }
   }
 
   async postAccountsByAddressApprovalsByIdDecline(idParam: string, wallet: string) {

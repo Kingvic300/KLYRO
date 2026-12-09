@@ -13,6 +13,8 @@ import { secretBytes } from './stellar'
 
 export interface TapToPay {
   sessionKey: string
+  /** The same allowance on the wallet's Starknet account (a key derived from the same secret). */
+  starkKey?: string
   asset: 'USDC' | 'XLM'
   /** Total the wallet will let this key spend, in whole tokens. */
   limit: string
@@ -57,12 +59,12 @@ export function tapToPay(address: string | null): TapToPay | null {
   }
 }
 
-export async function saveTapToPay(address: string, s: { sessionKey: string; secret: string; asset: 'USDC' | 'XLM'; limit: string; perPay: string; expiresAt: number }) {
+export async function saveTapToPay(address: string, s: { sessionKey: string; starkKey?: string; secret: string; asset: 'USDC' | 'XLM'; limit: string; perPay: string; expiresAt: number }) {
   const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
   await idb('readwrite', (st) => st.put(key, `tap:${address}`))
   const iv = crypto.getRandomValues(new Uint8Array(12))
   const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(s.secret)))
-  const t: TapToPay = { sessionKey: s.sessionKey, asset: s.asset, limit: s.limit, perPay: s.perPay, expiresAt: s.expiresAt, iv: b64(iv), secret: b64(ct) }
+  const t: TapToPay = { sessionKey: s.sessionKey, starkKey: s.starkKey, asset: s.asset, limit: s.limit, perPay: s.perPay, expiresAt: s.expiresAt, iv: b64(iv), secret: b64(ct) }
   localStorage.setItem(meta(address), JSON.stringify(t))
   emit()
 }

@@ -51,8 +51,9 @@ export class WalletService {
     if (new Set(loaded.map((x) => x!.wallet)).size !== 1) throw bad('Every part must belong to the same wallet.')
     const hashes = loaded.map((x) => x!.payload)
     const id = randomToken(16)
-    await this.ctx.redis.set(`jn:${id}`, JSON.stringify({ parts, hashes: hashes.map((h) => b64url(h)) }), 'EX', TTL)
-    return { id, payload: b64url(jointChallenge(hashes)) }
+    const payload = b64url(jointChallenge(hashes))
+    await this.ctx.redis.set(`jn:${id}`, JSON.stringify({ parts, hashes: hashes.map((h) => b64url(h)), payload }), 'EX', TTL)
+    return { id, payload }
   }
 
   /** Verifies the one assertion and submits every part, in chain order. Reports each part's result. */

@@ -56,6 +56,13 @@ export class StarknetController {
     return this.svc.submit(ipHash, body)
   }
 
+  @Post('session-hash')
+  @HttpCode(200)
+  @UseGuards(RateLimit('sn:prepare', 60, 60))
+  sessionHash(@BodyReader() body: Reader) {
+    return this.svc.sessionHashFor(body)
+  }
+
   @Post('submit-session')
   @HttpCode(200)
   @UseGuards(RateLimit('sn:submit', 30, 60))

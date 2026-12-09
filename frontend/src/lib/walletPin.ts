@@ -16,6 +16,8 @@ const key = (address: string) => `klyro.walletPin.${address}`
 
 export interface WalletPin {
   sessionKey: string
+  /** The same allowance on the wallet's Starknet account (a key derived from the same secret). */
+  starkKey?: string
   asset: 'USDC' | 'XLM'
   limit: string
   expiresAt: number
@@ -49,11 +51,11 @@ async function aes(pin: string, salt: Uint8Array) {
 }
 
 /** Encrypts the session key's secret (S…) with the PIN and keeps it on this computer. */
-export async function saveWalletPin(address: string, pin: string, s: { sessionKey: string; secret: string; asset: 'USDC' | 'XLM'; limit: string; expiresAt: number }) {
+export async function saveWalletPin(address: string, pin: string, s: { sessionKey: string; starkKey?: string; secret: string; asset: 'USDC' | 'XLM'; limit: string; expiresAt: number }) {
   const salt = crypto.getRandomValues(new Uint8Array(16))
   const iv = crypto.getRandomValues(new Uint8Array(12))
   const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await aes(pin, salt), enc.encode(s.secret)))
-  const w: WalletPin = { sessionKey: s.sessionKey, asset: s.asset, limit: s.limit, expiresAt: s.expiresAt, salt: toB64(salt), iv: toB64(iv), secret: toB64(ct) }
+  const w: WalletPin = { sessionKey: s.sessionKey, starkKey: s.starkKey, asset: s.asset, limit: s.limit, expiresAt: s.expiresAt, salt: toB64(salt), iv: toB64(iv), secret: toB64(ct) }
   localStorage.setItem(key(address), JSON.stringify(w))
 }
 
