@@ -5,6 +5,7 @@ import { indexTick } from './activity/activity'
 import { recoveryTick } from './recovery/recovery'
 import { notifyTick } from './notify/notify'
 import { recurringTick } from './stellar/recurring'
+import { automationTick } from './stellar/automations'
 import { webhookTick } from './stellar/webhooks'
 import { bridgeTick } from './stellar/bridge'
 import { moveTick } from './wallet/move'
@@ -22,7 +23,7 @@ export const cleanupTick = (ctx: Ctx) =>
 /** One pass of every worker, for hosts without background processes (GET /v1/cron/tick). */
 export async function tickAll(ctx: Ctx) {
   const out: Record<string, string> = {}
-  for (const [name, fn] of [['relay', relayTick], ['recovery', recoveryTick], ['notify', notifyTick], ['indexer', indexTick], ['recurring', recurringTick], ['webhooks', webhookTick], ['bridge', bridgeTick], ['moves', moveTick], ['cashout', cashoutTick], ['onramp', onrampTick], ['bills', billsTick], ['deposits', depositTick], ['ledger', ledgerTick], ['stellar-upkeep', upkeepTick], ['cleanup', cleanupTick]] as const) {
+  for (const [name, fn] of [['relay', relayTick], ['recovery', recoveryTick], ['notify', notifyTick], ['indexer', indexTick], ['recurring', recurringTick], ['automations', automationTick], ['webhooks', webhookTick], ['bridge', bridgeTick], ['moves', moveTick], ['cashout', cashoutTick], ['onramp', onrampTick], ['bills', billsTick], ['deposits', depositTick], ['ledger', ledgerTick], ['stellar-upkeep', upkeepTick], ['cleanup', cleanupTick]] as const) {
     try {
       await (fn as (c: Ctx) => Promise<unknown>)(ctx)
       out[name] = 'ok'
@@ -55,6 +56,7 @@ export function startWorkers(ctx: Ctx, opts: { relayMs?: number; indexMs?: numbe
   loop('recovery', opts.recoveryMs ?? 3_000, () => recoveryTick(ctx))
   loop('notify', opts.notifyMs ?? 5_000, () => notifyTick(ctx))
   loop('recurring', 15_000, () => recurringTick(ctx))
+  loop('automations', 20_000, () => automationTick(ctx))
   loop('webhooks', 5_000, () => webhookTick(ctx))
   loop('bridge', 20_000, () => bridgeTick(ctx))
   loop('moves', 15_000, () => moveTick(ctx))

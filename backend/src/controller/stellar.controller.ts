@@ -255,6 +255,25 @@ export class StellarController {
     return this.svc.postAccountsByAddressRecurring(wallet, ipHash, body)
   }
 
+  @Get('accounts/:address/automations')
+  @UseGuards(StellarAuthGuard)
+  getAccountsByAddressAutomations(@StellarAddress() wallet: string) {
+    return this.svc.getAccountsByAddressAutomations(wallet)
+  }
+
+  @Post('accounts/:address/automations')
+  @UseGuards(StellarAuthGuard)
+  postAccountsByAddressAutomations(@StellarAddress() wallet: string, @IpHash() ipHash: string, @BodyReader() body: Reader) {
+    return this.svc.postAccountsByAddressAutomations(wallet, ipHash, body)
+  }
+
+  @Delete('accounts/:address/automations/:id')
+  @HttpCode(200)
+  @UseGuards(StellarAuthGuard)
+  deleteAccountsByAddressAutomationsById(@Param('id') id: string, @StellarAddress() wallet: string, @IpHash() ipHash: string) {
+    return this.svc.deleteAccountsByAddressAutomationsById(id, wallet, ipHash)
+  }
+
   @Delete('accounts/:address/recurring/:id')
   @HttpCode(200)
   @UseGuards(StellarAuthGuard)

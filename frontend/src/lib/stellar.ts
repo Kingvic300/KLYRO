@@ -286,6 +286,35 @@ export interface MonthSummary {
   outUsd: number
   out: Record<MonthKind, { usd: number; count: number }>
 }
+export type AutomationInput = { kind: 'split_incoming'; percent: number } | { kind: 'sweep_above'; keep: string } | { kind: 'price_trigger'; priceOp: 'above' | 'below'; priceUsd: number; amount: string }
+export interface AutomationRule {
+  id: string
+  kind: AutomationInput['kind']
+  asset: Asset
+  to: string
+  label: string | null
+  percent: number | null
+  keep: string | null
+  priceOp: 'above' | 'below' | null
+  priceUsd: number | null
+  amount: string | null
+  sessionKey: string
+  summary: string
+  active: boolean
+  runs: number
+  lastTx: string | null
+  lastError: string | null
+  endsAt: string
+  createdAt: string
+}
+export interface AutomationRun {
+  ruleId: string
+  amount: string
+  status: 'sending' | 'sent' | 'failed'
+  tx: string | null
+  error: string | null
+  at: string
+}
 export interface Recurring {
   id: string
   to: string
@@ -353,6 +382,10 @@ export const stellar = {
   receipt: (hash: string) =>
     call<{ hash: string; network: string; from: string; title: string; payments: { asset: string; delta: string; counterparty: string }[]; status: string; at: string; feePaidBy: string; appFee?: { asset: string; amount: string; app: string } | null; explorer: string }>('GET', hash.startsWith('0x') ? `/v1/starknet/receipts/${hash}` : `/v1/stellar/receipts/${hash}`),
   recurring: (address: string) => call<{ items: Recurring[] }>('GET', `/v1/stellar/accounts/${address}/recurring`, undefined, true),
+  automations: (address: string) => call<{ items: AutomationRule[]; runs: AutomationRun[] }>('GET', `/v1/stellar/accounts/${address}/automations`, undefined, true),
+  createAutomation: (address: string, body: AutomationInput & { to: string; asset: Asset; label?: string; sessionSecret: string }) =>
+    call<{ rule: AutomationRule }>('POST', `/v1/stellar/accounts/${address}/automations`, body, true),
+  stopAutomation: (address: string, id: string) => call<{ ok: true; sessionKey: string }>('DELETE', `/v1/stellar/accounts/${address}/automations/${id}`, undefined, true),
   schedule: (address: string, body: { to: string; asset: Asset; amount: string; everySecs: number; label?: string; sessionSecret: string; firstAt?: number }) =>
     call<{ id: string }>('POST', `/v1/stellar/accounts/${address}/recurring`, body, true),
   stopRecurring: (address: string, id: string) => call<{ ok: true }>('DELETE', `/v1/stellar/accounts/${address}/recurring/${id}`, undefined, true),

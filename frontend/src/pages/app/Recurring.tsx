@@ -1,12 +1,14 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { CalendarClock, Pause } from 'lucide-react'
 import { reviewStellar } from '../../components/StellarReview'
 import { SignInPrompt, StellarGate, usePrivate } from '../../components/StellarGate'
-import { Button, Empty, Field, PageHead, Panel, until } from '../../components/ui'
+import { Button, Empty, Field, PageHead, Panel, Segmented, until } from '../../components/ui'
+import { useSearchParams } from 'react-router-dom'
+import { Rules } from './AutomationRules'
 import { toast } from '../../components/Toast'
 import { useStore } from '../../lib/store'
-import { ensureSignedIn, isStellarAddress, looksLikePhone, looksLikeUsername, myAddress, newStellarSessionKey, phones, prettyPhone, short, stellar, usernames, type Asset } from '../../lib/stellar'
-import { findContact } from '../../lib/payees'
+import { ensureSignedIn, newStellarSessionKey, short, stellar, type Asset } from '../../lib/stellar'
+import { times, usePayee } from '../../lib/automation'
 import { AssetPicker } from '../../components/AssetPicker'
 
 const EVERY = [
@@ -15,51 +17,43 @@ const EVERY = [
   { label: 'Every 2 weeks', secs: 14 * 86_400 },
 ]
 
-/** "1.5" × 3 → "4.5", exactly: amounts are 7-decimal fixed point, never floats. */
-const SCALE = 10_000_000n
-function times(amount: string, n: number): string | null {
-  const m = /^(\d*)(?:\.(\d{0,7}))?$/.exec(amount.trim())
-  if (!m || (!m[1] && !m[2])) return null
-  const u = BigInt((m[1] || '0') + (m[2] ?? '').padEnd(7, '0')) * BigInt(n)
-  const frac = (u % SCALE).toString().padStart(7, '0').replace(/0+$/, '')
-  return `${u / SCALE}${frac ? `.${frac}` : ''}`
-}
-
 /** The first payment runs a minute after scheduling; the key stops a minute before the end. */
 const FIRST_IN = 60
 const END_EARLY = 60
 /** Payments that fall inside the key's life: every one of them must fit in its limit. */
 const paymentsIn = (days: number, every: number) => Math.max(1, Math.ceil((days * 86_400 - END_EARLY - FIRST_IN) / every))
 
-/** Who to pay: a Stellar address, a saved recipient, an @username or a phone number on Klyro. */
-async function resolvePayee(text: string): Promise<{ address: string; name: string | null }> {
-  const t = text.trim()
-  if (isStellarAddress(t)) return { address: t, name: null }
-  const c = findContact(t)
-  if (c && isStellarAddress(c.address)) return { address: c.address, name: c.name }
-  if (looksLikePhone(t)) {
-    const w = await phones.lookup(myAddress()!, t).catch(() => null)
-    if (!w) throw new Error(`${prettyPhone(t)} is not on Klyro yet.`)
-    return { address: w.address, name: w.name ? `@${w.name}` : prettyPhone(t) }
-  }
-  if (looksLikeUsername(t)) {
-    const u = await usernames.resolve(t).catch(() => null)
-    if (!u) throw new Error(`No Klyro user or saved recipient called ${t}.`)
-    return { address: u.address, name: `@${u.name}` }
-  }
-  throw new Error('Enter a Stellar address, an @username, a phone number or a saved recipient.')
-}
-
 export default function RecurringPage() {
   return (
     <>
       <PageHead title="Automations">
-        Payments that run by themselves: rent, savings, allowances, subscriptions. Each one runs with its own session key that the contract fixes to one recipient and one total, so it can never pay anyone else or more than you approved.
+        Money that moves by itself: split what comes in, keep a balance, pay at a price, or pay on a schedule. Each one runs with its own session key that the contract fixes to one recipient and one total, so it can never pay anyone else or more than you approved.
       </PageHead>
       <StellarGate>
-        <Inner />
+        <Tabs />
       </StellarGate>
     </>
+  )
+}
+
+/** Rules react to what happens (money in, a balance, a price); schedules run on the calendar. */
+function Tabs() {
+  const [params, setParams] = useSearchParams()
+  const tab = params.get('tab') === 'schedules' ? 'schedules' : 'rules'
+  return (
+    <div className="space-y-5">
+      <div className="max-w-sm">
+        <Segmented
+          value={tab}
+          options={[
+            { value: 'rules', label: 'Rules' },
+            { value: 'schedules', label: 'Schedules' },
+          ]}
+          onChange={(t) => setParams(t === 'rules' ? {} : { tab: t }, { replace: true })}
+        />
+      </div>
+      {tab === 'rules' ? <Rules /> : <Inner />}
+    </div>
   )
 }
 
@@ -72,24 +66,10 @@ function Inner() {
   const [asset, setAsset] = useState<Asset>('USDC')
   const [every, setEvery] = useState(EVERY[1].secs)
   const [days, setDays] = useState('30')
-  const [payee, setPayee] = useState<{ address: string; name: string | null } | null>(null)
-  const [payeeError, setPayeeError] = useState<string | null>(null)
+  const { payee, error: payeeError } = usePayee(to)
   const [busy, setBusy] = useState(false)
   const runs = paymentsIn(Number(days) || 1, every)
   const total = Number(amount) > 0 ? times(amount, runs) : null
-  // Look the recipient up as it is typed, quietly; the button shows who it will pay.
-  useEffect(() => {
-    setPayee(null)
-    setPayeeError(null)
-    const t = to.trim()
-    if (!t) return
-    let live = true
-    const timer = setTimeout(() => resolvePayee(t).then((p) => live && setPayee(p), (e: Error) => live && setPayeeError(e.message)), 400)
-    return () => {
-      live = false
-      clearTimeout(timer)
-    }
-  }, [to])
 
   return (
     <div className="grid gap-5 lg:grid-cols-2">

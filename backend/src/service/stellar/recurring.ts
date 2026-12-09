@@ -3,9 +3,21 @@ import { Keypair } from '@stellar/stellar-sdk'
 import type { Ctx } from '../../configuration/context'
 import { prepare, sessionSignature, submit } from './core'
 import { build, describe, effects } from './actions'
-import { stellarNet } from './net'
+import { stellarNet, type StellarDeployment } from './net'
 import { decryptSecret } from './secrets'
 import { event, explainChainError } from './wallet'
+
+/**
+ * Sends one transfer from `address`, signed by a stored session key. Klyro pays the network fee: a
+ * session key fixed to one recipient cannot carry a fee, and fees are never put off to a later
+ * payment. It counts as one of the day's free transactions.
+ */
+export async function sendWithSession(ctx: Ctx, n: StellarDeployment, address: string, secretEnc: string, action: { type: 'transfer'; asset: string; to: string; amount: string }) {
+  const kp = Keypair.fromSecret(decryptSecret(ctx, secretEnc))
+  const b = build(n, address, action)
+  const p = await prepare(n, address, b.contract, b.fn, b.args)
+  return submit(n, p, sessionSignature(kp.rawPublicKey(), kp.sign(Buffer.from(p.payload))), ctx.cfg.STELLAR_MAX_FEE_STROOPS)
+}
 
 export async function recurringTick(ctx: Ctx) {
   const n = stellarNet(ctx)
@@ -21,13 +33,7 @@ export async function recurringTick(ctx: Ctx) {
     const action = { type: 'transfer' as const, asset: r.asset, to: r.to_address, amount: r.amount }
     const what = describe(n, action)
     try {
-      const kp = Keypair.fromSecret(decryptSecret(ctx, r.session_secret_enc))
-      const b = build(n, r.address, action)
-      const p = await prepare(n, r.address, b.contract, b.fn, b.args)
-      // Klyro pays the network fee: a recurring session key can only pay its one recipient, so it
-      // cannot carry a fee, and fees are never put off to a later payment. It counts as one of
-      // the day's free transactions.
-      const sent = await submit(n, p, sessionSignature(kp.rawPublicKey(), kp.sign(Buffer.from(p.payload))), ctx.cfg.STELLAR_MAX_FEE_STROOPS)
+      const sent = await sendWithSession(ctx, n, r.address, r.session_secret_enc, action)
       await ctx.db.query(`update stellar_recurring set runs = runs + 1, last_tx = $2, last_error = null, next_at = now() + make_interval(secs => every_secs) where id = $1`, [r.id, sent.hash])
       await event(ctx, { address: r.address, kind: 'transfer', title: `${what.title} (recurring${r.label ? `: ${r.label}` : ''})`, detail: { action, effects: effects(n, action), counterparties: [r.to_address], recurringId: r.id, feeStroops: sent.feeCharged, feeMode: 'sponsored', feeUsdc: null }, txHash: sent.hash })
     } catch (e) {
