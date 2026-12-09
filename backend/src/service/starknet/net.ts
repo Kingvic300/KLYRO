@@ -41,10 +41,10 @@ let cached: { key: string; net: StarknetDeployment | null } | null = null
 
 export function starknetNet(ctx: Ctx): StarknetDeployment | null {
   const c = ctx.cfg
-  const key = `${c.STARKNET_NETWORK}|${c.STARKNET_FACTORY}|${c.STARKNET_ACCOUNT_CLASS}|${c.STARKNET_RPC_URL}|${c.STARKNET_RELAYER_ADDRESS}`
+  const key = `${c.STARKNET_ENABLED}|${c.STARKNET_NETWORK}|${c.STARKNET_FACTORY}|${c.STARKNET_ACCOUNT_CLASS}|${c.STARKNET_RPC_URL}|${c.STARKNET_RELAYER_ADDRESS}`
   if (cached?.key === key) return cached.net
   let net: StarknetDeployment | null = null
-  if (c.STARKNET_FACTORY && c.STARKNET_ACCOUNT_CLASS && c.STARKNET_RELAYER_ADDRESS && c.STARKNET_RELAYER_KEY) {
+  if (c.STARKNET_ENABLED && c.STARKNET_FACTORY && c.STARKNET_ACCOUNT_CLASS && c.STARKNET_RELAYER_ADDRESS && c.STARKNET_RELAYER_KEY) {
     const name = c.STARKNET_NETWORK
     const provider = new RpcProvider({ nodeUrl: c.STARKNET_RPC_URL ?? RPC[name] })
     net = {
