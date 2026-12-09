@@ -5,7 +5,7 @@ export type NavItem = { to: string; label: string; icon: LucideIcon; end?: boole
 
 /**
  * One map of the app, shared by the desktop rail, the phone tabs and the command palette.
- * Money first, then the controls that make the account programmable, then the extras.
+ * Money first, then what you manage (recipients, automations, security), then the extras.
  */
 export const overview: NavItem = { to: '/app', end: true, label: 'Overview', icon: HomeIcon, match: ['/app/portfolio', '/app/networks', '/app/statement'] }
 export const pay: NavItem = { to: '/app/pay', label: 'Pay', icon: SendIcon, match: ['/app/requests', '/app/split', '/app/send'] }
@@ -19,15 +19,17 @@ export const developers: NavItem = { to: '/app/connect', label: 'Developers', ic
 export const settings: NavItem = { to: '/app/settings', label: 'Settings', icon: Settings, match: ['/app/delete-account'] }
 
 export const groups: { name: string; items: NavItem[] }[] = [
-  { name: 'Money', items: [overview, pay, receive, recipients, naira, activity] },
-  { name: 'Control', items: [security, automations, developers] },
+  // What people do every day, most used first.
+  { name: 'Money', items: [overview, activity, pay, receive, naira, { to: '/app/swap', label: 'Swap', icon: ArrowLeftRight }] },
+  // Who you pay, what runs by itself, and the rules that protect it all.
+  { name: 'Manage', items: [recipients, automations, security] },
   {
-    name: 'Apps',
+    name: 'Explore',
     items: [
-      { to: '/app/swap', label: 'Swap', icon: ArrowLeftRight },
       { to: '/app/earn', label: 'Earn', icon: TrendingUp },
       { to: '/app/rates', label: 'Dollar rate', icon: LineChart },
       { to: '/app/dapps', label: 'dApps', icon: LayoutGrid },
+      developers,
       { to: '/app/invite', label: 'Invite friends', icon: Gift },
     ],
   },

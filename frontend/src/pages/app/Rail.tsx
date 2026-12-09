@@ -15,7 +15,7 @@ import { lock, useStore } from '../../lib/store'
 import { fmtNgn, useWorth } from '../../lib/worth'
 
 /**
- * Desktop sidebar: the account at the top, then the app in three groups (Money, Control, Apps).
+ * Desktop sidebar: the account at the top, then the app in three groups (Money, Manage, Explore).
  * The active row gets a bar on its left edge; nothing else is filled, so the page stays the loud part.
  */
 export function Rail({ collapsed, onToggle, pathname }: { collapsed: boolean; onToggle: () => void; pathname: string }) {
@@ -59,7 +59,7 @@ export function Rail({ collapsed, onToggle, pathname }: { collapsed: boolean; on
         </div>
 
         {/* Rows shrink with the window so everything fits without scrolling. */}
-        <nav aria-label="Main" className="mt-3 flex min-h-0 flex-1 flex-col overflow-y-auto px-3 [scrollbar-width:none]" style={{ '--row': `clamp(30px, calc((100dvh - 400px) / ${rows}), 40px)` } as CSSProperties}>
+        <nav aria-label="Main" className="mt-3 flex min-h-0 flex-1 flex-col overflow-y-auto px-3 [scrollbar-width:none]" style={{ '--row': `clamp(28px, calc((100dvh - 420px) / ${rows}), 38px)` } as CSSProperties}>
           {groups.map((g) => (
             <div key={g.name} className="mt-3 first:mt-0">
               {collapsed ? <div className="mx-auto mb-1 h-px w-6 bg-line" /> : <p className="px-3 pb-1 text-[11px] font-semibold tracking-[0.08em] text-faint uppercase">{g.name}</p>}
@@ -67,7 +67,8 @@ export function Rail({ collapsed, onToggle, pathname }: { collapsed: boolean; on
             </div>
           ))}
           {!collapsed && (
-            <div className="mt-auto pt-4">
+            // Short screens keep every row in view instead.
+            <div className="mt-auto pt-4 [@media(max-height:900px)]:hidden">
               <RailPrompt />
             </div>
           )}
@@ -108,24 +109,17 @@ function AccountCard({ collapsed }: { collapsed: boolean }) {
     )
   const bal = worth.ngn === null ? (worth.usd === null ? '—' : `$${fmtUsd(worth.usd)}`) : <AnimatedNumber value={worth.ngn} format={fmtNgn} />
   return (
-    <div className="rounded-xl border border-line p-3">
-      <Link to="/app/settings" className="flex items-center gap-2.5">
-        <Avatar seed={address ?? account.passkey.label} name={account.passkey.label} size={36} />
+    <div className="flex items-center gap-2.5 rounded-xl border border-line p-2.5">
+      <Link to="/app/settings" className="flex min-w-0 flex-1 items-center gap-2.5" title={me?.name ? `@${me.name}` : 'Settings'}>
+        <Avatar seed={address ?? account.passkey.label} name={account.passkey.label} size={34} />
         <span className="min-w-0 flex-1 leading-tight">
           <span className="block truncate text-sm font-semibold">{account.passkey.label}</span>
-          <span className="block truncate text-xs text-dim">{me?.name ? `@${me.name}` : 'Get a @username'}</span>
-        </span>
-        <ChevronRight className="size-4 shrink-0 text-faint" />
-      </Link>
-      <div className="mt-3 flex items-end justify-between gap-2">
-        <span className="min-w-0">
-          <span className="block text-[11px] text-dim">Balance</span>
-          <span className="block truncate font-display text-xl font-semibold tabular-nums">
+          <span className="block truncate font-display text-[13px] text-dim tabular-nums">
             <Money dots="₦••••••">{bal}</Money>
           </span>
         </span>
-        <BalanceEye className="size-8" />
-      </div>
+      </Link>
+      <BalanceEye className="size-8 shrink-0" />
     </div>
   )
 }
