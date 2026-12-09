@@ -34,7 +34,7 @@ export function ServerNotice() {
   if (!f || f.linq) return null
   return (
     <Notice tone="warn" icon={<Server className="size-4" />}>
-      Naira payments run through Linq on a Klyro server, which holds the Linq key. Linq has no sandbox, so every order moves real money. The server has no <code className="font-mono">LINQ_API_KEY</code>, so quotes and orders are off.
+      Naira payments run through Linq on a Klyro server, which holds the Linq key. Linq has no sandbox, so every order moves real money. Naira payments are not switched on for this server (<code className="font-mono">LINQ_ENABLED</code> and <code className="font-mono">LINQ_API_KEY</code>, on Stellar mainnet), so quotes and orders are off.
     </Notice>
   )
 }
