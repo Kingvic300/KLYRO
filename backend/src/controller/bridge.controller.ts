@@ -36,4 +36,29 @@ export class BridgeController {
   getAccountsByAddressBridgeById(@Param('id') id: string, @StellarAddress() wallet: string) {
     return this.svc.getAccountsByAddressBridgeById(id, wallet)
   }
+
+  /** Receiving BTC, USDT and USDC from other chains, as USDC in the account. */
+  @Get('receive/options')
+  getReceiveOptions() {
+    return this.svc.getReceiveOptions()
+  }
+
+  @Post('accounts/:address/receive')
+  @HttpCode(201)
+  @UseGuards(StellarAuthGuard)
+  postReceive(@StellarAddress() wallet: string, @BodyReader() body: Reader) {
+    return this.svc.postReceive(wallet, body)
+  }
+
+  @Get('accounts/:address/receive')
+  @UseGuards(StellarAuthGuard)
+  listReceive(@StellarAddress() wallet: string) {
+    return this.svc.listReceive(wallet)
+  }
+
+  @Get('accounts/:address/receive/:id')
+  @UseGuards(StellarAuthGuard)
+  getReceive(@Param('id') id: string, @StellarAddress() wallet: string) {
+    return this.svc.getReceive(id, wallet)
+  }
 }

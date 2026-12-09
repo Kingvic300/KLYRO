@@ -16,13 +16,24 @@ import { ApiError, unavailable } from '../../exception/errors'
 import { paymasterTransfer } from './core'
 import { fromUnits, toUnits } from './actions'
 import { stellarNet, tokens, type StellarDeployment } from './net'
+import { EXTRA_FORMATS } from '../../gateway/chains'
 
 /** Chains people can bridge to, and how a recipient address looks on each. */
-export const CHAINS: Record<string, { name: string; address: RegExp }> = {
-  eth: { name: 'Ethereum', address: /^0x[0-9a-fA-F]{40}$/ },
-  base: { name: 'Base', address: /^0x[0-9a-fA-F]{40}$/ },
-  arb: { name: 'Arbitrum', address: /^0x[0-9a-fA-F]{40}$/ },
+const EVM = /^0x[0-9a-fA-F]{40}$/
+/** 1Click's chain IDs Klyro bridges with, and how an address looks on each (with checksums for Bitcoin and Tron). */
+export const CHAINS: Record<string, { name: string; address: { test(a: string): boolean } }> = {
+  btc: { name: 'Bitcoin', address: { test: EXTRA_FORMATS.bitcoin } },
+  eth: { name: 'Ethereum', address: EVM },
+  base: { name: 'Base', address: EVM },
+  arb: { name: 'Arbitrum', address: EVM },
+  op: { name: 'Optimism', address: EVM },
+  pol: { name: 'Polygon', address: EVM },
+  bsc: { name: 'BNB Chain', address: EVM },
+  avax: { name: 'Avalanche', address: EVM },
+  tron: { name: 'Tron', address: { test: EXTRA_FORMATS.tron } },
   sol: { name: 'Solana', address: /^[1-9A-HJ-NP-Za-km-z]{32,44}$/ },
+  ton: { name: 'TON', address: /^(?:[EUk0]Q[A-Za-z0-9_-]{46}|-?[01]:[0-9a-fA-F]{64})$/ },
+  aptos: { name: 'Aptos', address: /^0x[0-9a-fA-F]{1,64}$/ },
   sui: { name: 'Sui', address: /^0x[0-9a-fA-F]{64}$/ },
   starknet: { name: 'Starknet', address: /^0x[0-9a-fA-F]{1,64}$/ },
 }
@@ -32,7 +43,7 @@ export function bridgeFee(ctx: Ctx, amount: string): string | null {
   return units > 0n ? fromUnits(units) : null
 }
 
-const SYMBOLS = new Set(['USDC', 'USDT', 'ETH', 'SOL', 'SUI', 'STRK'])
+const SYMBOLS = new Set(['USDC', 'USDT', 'BTC', 'ETH', 'SOL', 'SUI', 'STRK'])
 
 interface OcToken {
   assetId: string
@@ -110,10 +121,11 @@ export async function catalog(ctx: Ctx) {
   const origin: Record<'XLM' | 'USDC', string | null> = { XLM: null, USDC: null }
   for (const t of list) if (t.blockchain === 'stellar' && (t.symbol === 'XLM' || t.symbol === 'USDC')) origin[t.symbol] = t.assetId
   const destinations: Destination[] = list
-    .filter((t) => t.blockchain in CHAINS && SYMBOLS.has(t.symbol))
+    // BTC only on Bitcoin itself: wrapped BTC elsewhere is a different token.
+    .filter((t) => t.blockchain in CHAINS && SYMBOLS.has(t.symbol) && (t.symbol !== 'BTC' || t.blockchain === 'btc'))
     .map((t) => ({ assetId: t.assetId, chain: t.blockchain, chainName: CHAINS[t.blockchain].name, symbol: t.symbol, decimals: t.decimals }))
     .sort((a, b) => a.chainName.localeCompare(b.chainName) || a.symbol.localeCompare(b.symbol))
-  return { origin, destinations }
+  return { origin, destinations, all: list }
 }
 
 const fmt = (units: string, decimals: number) => {

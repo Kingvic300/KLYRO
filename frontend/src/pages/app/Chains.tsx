@@ -421,7 +421,7 @@ export function Bridge() {
           <Segmented value={asset} options={[{ value: 'USDC', label: 'USDC' }, { value: 'XLM', label: 'XLM' }]} onChange={setAsset} />
           <Field label="Amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} suffix={asset} />
           <Select label="Receive" value={dest} onChange={setDest} options={opts.destinations.map((x) => ({ value: x.assetId, label: `${x.symbol} on ${x.chainName}` }))} />
-          <Field label={`${d?.chainName ?? ''} address`} placeholder={d?.chain === 'sol' ? 'Solana address' : '0x…'} value={recipient} onChange={(e) => setRecipient(e.target.value)} />
+          <Field label={`${d?.chainName ?? ''} address`} placeholder={{ sol: 'Solana address', btc: 'bc1… or 1… / 3…', tron: 'T…', ton: 'UQ… or EQ…', sui: '0x… (64 hex)' }[d?.chain ?? ''] ?? '0x…'} value={recipient} onChange={(e) => setRecipient(e.target.value)} />
           <Button variant="primary" className="w-full" disabled={busy || !d || !(Number(amount) > 0) || recipient.trim().length < 20} onClick={go}>
             {busy ? 'Working…' : 'Get quote and review'}
           </Button>

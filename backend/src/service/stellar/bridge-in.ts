@@ -1,0 +1,226 @@
+/**
+ * Receiving BTC, USDT and USDC from other chains into a Klyro account, as USDC on Stellar, through
+ * NEAR Intents 1Click (a solver network, not Circle CCTP).
+ *
+ *   1. quoteIn: a real 1Click quote. 1Click answers with a one-time deposit address on the source
+ *      chain. The sender also gives their own address there: 1Click refunds a failed swap to it,
+ *      so Klyro never holds the source coin.
+ *   2. The sender pays the deposit address from any wallet or exchange.
+ *   3. bridgeInTick follows the swap. 1Click delivers USDC to Klyro's paymaster and names the Stellar
+ *      transaction. Klyro reads that exact transaction from Horizon for the USDC the paymaster really
+ *      received (never 1Click's number alone), then pays the account that minus Klyro's fee.
+ *
+ * Crediting is claimed before it is sent and never repeated when its outcome is unknown. A delivery
+ * transaction can back only one order (unique `dest_tx`). Matching is by transaction, never by memo,
+ * so nothing else the paymaster receives can be mistaken for a deposit.
+ */
+import type { Ctx } from '../../configuration/context'
+import { bad, unavailable } from '../../exception/errors'
+import { randomToken } from '../../utils/encoding'
+import { fromUnits } from './actions'
+import { CHAINS, bridgeOff, catalog, oc } from './bridge'
+import { paymasterTransfer } from './core'
+import { event } from './events'
+import { stellarNet, tokens, type StellarDeployment } from './net'
+
+const HORIZON = { mainnet: 'https://horizon.stellar.org', testnet: 'https://horizon-testnet.stellar.org' } as const
+const USDC_ISSUER = { mainnet: 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN', testnet: 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5' } as const
+/** What can be received: native BTC, and the two dollar stablecoins wherever 1Click carries them. */
+const SOURCES = new Set(['BTC', 'USDT', 'USDC'])
+/** Bitcoin needs confirmations; stablecoin chains settle in minutes. */
+const deadlineFor = (chain: string) => new Date(Date.now() + (chain === 'btc' ? 6 : 2) * 3600_000)
+/** After the deadline, 1Click may still see a late deposit (and refund it): keep looking this long. */
+const GRACE_MS = 24 * 3600_000
+
+type Status = 'awaiting_deposit' | 'deposited' | 'processing' | 'incomplete' | 'received' | 'credited' | 'refunded' | 'failed' | 'expired' | 'requires_attention'
+const FROM_1CLICK: Record<string, Status> = { PENDING_DEPOSIT: 'awaiting_deposit', KNOWN_DEPOSIT_TX: 'deposited', PROCESSING: 'processing', INCOMPLETE_DEPOSIT: 'incomplete', REFUNDED: 'refunded', FAILED: 'failed' }
+
+export interface Source {
+  assetId: string
+  chain: string
+  chainName: string
+  symbol: string
+  decimals: number
+}
+
+/** Everything that can be received, as 1Click lists it now. BTC only from Bitcoin itself, never a wrapped copy. */
+export async function sources(ctx: Ctx): Promise<Source[]> {
+  const list = await catalog(ctx).then((c) => c.all)
+  return list
+    .filter((t) => t.blockchain in CHAINS && SOURCES.has(t.symbol) && (t.symbol !== 'BTC' || t.blockchain === 'btc'))
+    .map((t) => ({ assetId: t.assetId, chain: t.blockchain, chainName: CHAINS[t.blockchain].name, symbol: t.symbol, decimals: t.decimals }))
+    .sort((a, b) => (a.symbol === 'BTC' ? -1 : b.symbol === 'BTC' ? 1 : 0) || a.symbol.localeCompare(b.symbol) || a.chainName.localeCompare(b.chainName))
+}
+
+/** Decimal string → integer units, exactly (no floats). */
+function toBase(amount: string, decimals: number) {
+  if (!/^\d+(\.\d+)?$/.test(amount)) throw bad('Enter an amount like 0.005 or 150.')
+  const [w, f = ''] = amount.split('.')
+  if (f.length > decimals) throw bad(`At most ${decimals} decimals.`)
+  return BigInt(w + f.padEnd(decimals, '0'))
+}
+const fmt = (units: string | bigint, decimals: number) => {
+  const s = BigInt(units).toString().padStart(decimals + 1, '0')
+  const f = s.slice(-decimals).replace(/0+$/, '')
+  return f ? `${s.slice(0, -decimals)}.${f}` : s.slice(0, -decimals)
+}
+
+export function publicIn(o: Record<string, any>) {
+  const fee = o.fee_units ? BigInt(o.fee_units) : null
+  return {
+    id: o.id as string,
+    from: { chain: o.origin_chain as string, chainName: CHAINS[o.origin_chain]?.name ?? o.origin_chain, symbol: o.origin_symbol as string },
+    amount: o.amount_in as string,
+    // Where the sender pays, and exactly how much.
+    deposit: { address: o.deposit_address as string, memo: (o.deposit_memo as string | null) ?? null },
+    refundTo: o.refund_to as string,
+    expectedUsdc: fmt(o.amount_out, 7),
+    minUsdc: fmt(o.min_amount_out, 7),
+    klyroFeeBps: o.fee_bps as number,
+    status: o.status as Status,
+    received: o.received_units ? fmt(o.received_units, 7) : null,
+    credited: o.received_units && fee !== null ? fmt(BigInt(o.received_units) - fee, 7) : null,
+    originTx: o.origin_tx ?? null,
+    destTx: o.dest_tx ?? null,
+    creditTx: o.credit_tx && o.credit_tx !== 'sending' ? o.credit_tx : null,
+    error: o.error ?? null,
+    deadline: new Date(o.deadline).toISOString(),
+    createdAt: new Date(o.created_at).toISOString(),
+  }
+}
+
+/** A quote and a deposit address for receiving `amount` of `sourceAsset` into `address`. */
+export async function quoteIn(ctx: Ctx, address: string, i: { sourceAsset: string; amount: string; refundTo: string }) {
+  const why = bridgeOff(ctx)
+  if (why) throw unavailable(why, 'bridge_off')
+  const n = stellarNet(ctx)!
+  const src = (await sources(ctx)).find((s) => s.assetId === i.sourceAsset)
+  if (!src) throw bad('Klyro cannot receive that token.')
+  if (!CHAINS[src.chain].address.test(i.refundTo)) throw bad(`The refund address must be your own ${src.chainName} address: if the swap fails, 1Click sends the ${src.symbol} back there.`)
+  const usdc = (await catalog(ctx)).origin.USDC
+  if (!usdc) throw unavailable('The bridge does not offer USDC on Stellar right now.', 'bridge_unavailable')
+  const units = toBase(i.amount, src.decimals)
+  if (units <= 0n) throw bad('Enter an amount above zero.')
+  const deadline = deadlineFor(src.chain)
+  const q = await oc<{ quote: { amountIn: string; amountOut: string; minAmountOut: string; depositAddress?: string; depositMemo?: string; deadline?: string; timeEstimate?: number } }>(ctx, '/v0/quote', {
+    method: 'POST',
+    body: {
+      dry: false,
+      depositMode: 'SIMPLE',
+      swapType: 'EXACT_INPUT',
+      slippageTolerance: 100,
+      originAsset: src.assetId,
+      depositType: 'ORIGIN_CHAIN',
+      destinationAsset: usdc,
+      amount: units.toString(),
+      refundTo: i.refundTo,
+      refundType: 'ORIGIN_CHAIN',
+      recipient: n.paymaster.publicKey(),
+      recipientType: 'DESTINATION_CHAIN',
+      deadline: deadline.toISOString(),
+      referral: 'klyro',
+    },
+  })
+  if (!q.quote.depositAddress) throw unavailable('The bridge gave no deposit address.', 'bridge_unavailable')
+  const id = `bin_${randomToken(8)}`
+  const { rows } = await ctx.db.query(
+    `insert into bridge_in_orders (id, address, network, origin_asset, origin_chain, origin_symbol, origin_decimals, amount_in, refund_to, deposit_address, deposit_memo, amount_out, min_amount_out, fee_bps, deadline)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) returning *`,
+    [id, address, n.name, src.assetId, src.chain, src.symbol, src.decimals, fmt(units, src.decimals), i.refundTo, q.quote.depositAddress, q.quote.depositMemo ?? null, q.quote.amountOut, q.quote.minAmountOut, ctx.cfg.STELLAR_BRIDGE_FEE_BPS, q.quote.deadline ?? deadline.toISOString()],
+  )
+  return { order: publicIn(rows[0]), timeEstimateSecs: q.quote.timeEstimate ?? null }
+}
+
+/** USDC (7-decimal units) the paymaster received in Stellar transaction `hash`, read from Horizon. */
+export async function receivedIn(ctx: Ctx, n: StellarDeployment, hash: string): Promise<bigint> {
+  const r = await ctx.fetch(`${HORIZON[n.name as 'mainnet' | 'testnet']}/transactions/${hash}/effects?limit=200`, { signal: AbortSignal.timeout(15_000) })
+  if (r.status === 404) return 0n
+  if (!r.ok) throw new Error(`Horizon answered ${r.status}`)
+  const j = (await r.json()) as { _embedded: { records: { type: string; account?: string; amount?: string; asset_code?: string; asset_issuer?: string }[] } }
+  const me = n.paymaster.publicKey()
+  const issuer = USDC_ISSUER[n.name as 'mainnet' | 'testnet']
+  let total = 0n
+  for (const e of j._embedded.records)
+    if (e.type === 'account_credited' && e.account === me && e.asset_code === 'USDC' && e.asset_issuer === issuer && e.amount) {
+      const [w, f = ''] = e.amount.split('.')
+      total += BigInt(w + f.padEnd(7, '0').slice(0, 7))
+    }
+  return total
+}
+
+/** A send error after which the credit surely did not land. */
+const surelyNotSent = (e: unknown) => /simulation|send failed|ended as (FAILED|EXPIRED|NOT_FOUND)/i.test((e as Error).message ?? '')
+
+/** Pays the account what arrived, minus Klyro's fee, once. */
+async function credit(ctx: Ctx, n: StellarDeployment, o: Record<string, any>) {
+  const { rows } = await ctx.db.query(`update bridge_in_orders set credit_tx = 'sending', updated_at = now() where id = $1 and status = 'received' and credit_tx is null returning *`, [o.id])
+  if (!rows[0]) return o
+  const received = BigInt(o.received_units)
+  const fee = (received * BigInt(o.fee_bps)) / 10_000n
+  try {
+    const sent = await paymasterTransfer(n, tokens(n).USDC.contract, o.address, received - fee)
+    const up = await ctx.db.query(`update bridge_in_orders set status = 'credited', credit_tx = $2, fee_units = $3, error = null, updated_at = now() where id = $1 returning *`, [o.id, sent.hash, fee.toString()])
+    await event(ctx, { address: o.address, kind: 'bridge', title: `Received ${fromUnits(received - fee)} USDC from ${o.amount_in} ${o.origin_symbol} on ${CHAINS[o.origin_chain]?.name ?? o.origin_chain}`, detail: { orderId: o.id, from: o.origin_chain }, txHash: sent.hash, status: 'confirmed' })
+    return up.rows[0]
+  } catch (e) {
+    const msg = (e as Error).message.slice(0, 160)
+    if (surelyNotSent(e)) {
+      // Nothing went out: free the claim, and the next pass tries again.
+      const up = await ctx.db.query(`update bridge_in_orders set credit_tx = null, error = $2, updated_at = now() where id = $1 returning *`, [o.id, `Crediting failed, retrying: ${msg}`])
+      return up.rows[0]
+    }
+    ctx.log.error({ order: o.id, err: msg }, 'bridge-in credit outcome unknown: a person must check before anything else happens')
+    const up = await ctx.db.query(`update bridge_in_orders set status = 'requires_attention', error = $2, updated_at = now() where id = $1 returning *`, [o.id, `The USDC arrived, but crediting your account had an unknown outcome (${msg}). Klyro is checking; nothing will be paid twice.`])
+    return up.rows[0]
+  }
+}
+
+interface OcStatus {
+  status: string
+  swapDetails?: { originChainTxHashes?: { hash: string }[]; destinationChainTxHashes?: { hash: string }[]; refundReason?: string }
+}
+
+/** Moves an order on from 1Click's view, verifies the delivery on Stellar, and credits it. */
+export async function refreshIn(ctx: Ctx, o: Record<string, any>): Promise<Record<string, any>> {
+  const n = stellarNet(ctx)
+  if (!n || ['credited', 'refunded', 'failed', 'expired', 'requires_attention'].includes(o.status)) return o
+  if (o.status === 'received') return credit(ctx, n, o)
+  const s = await oc<OcStatus>(ctx, `/v0/status?depositAddress=${encodeURIComponent(o.deposit_address)}${o.deposit_memo ? `&depositMemo=${encodeURIComponent(o.deposit_memo)}` : ''}`)
+  const originTx = s.swapDetails?.originChainTxHashes?.[0]?.hash ?? null
+  if (s.status === 'SUCCESS') {
+    const destTx = s.swapDetails?.destinationChainTxHashes?.[0]?.hash
+    if (!destTx) return o // 1Click names the transaction shortly after
+    const got = await receivedIn(ctx, n, destTx)
+    if (got <= 0n) {
+      await ctx.db.query(`update bridge_in_orders set error = $2, updated_at = now() where id = $1`, [o.id, 'The bridge reports delivery; waiting to see the USDC on Stellar.'])
+      return o
+    }
+    try {
+      const up = await ctx.db.query(`update bridge_in_orders set status = 'received', dest_tx = $2, received_units = $3, origin_tx = coalesce($4, origin_tx), error = null, updated_at = now() where id = $1 and status not in ('received', 'credited') returning *`, [o.id, destTx, got.toString(), originTx])
+      return up.rows[0] ? credit(ctx, n, up.rows[0]) : o
+    } catch {
+      // That delivery already backs another order: never pay it twice.
+      const up = await ctx.db.query(`update bridge_in_orders set status = 'requires_attention', error = $2, updated_at = now() where id = $1 returning *`, [o.id, 'The bridge named a delivery that another order already used. A person must check it.'])
+      return up.rows[0]
+    }
+  }
+  let next: Status = FROM_1CLICK[s.status] ?? o.status
+  // 1Click can briefly say "pending" after it has seen the deposit: never move back.
+  if (next === 'awaiting_deposit' && o.status !== 'awaiting_deposit') next = o.status
+  if (next === 'awaiting_deposit' && Date.now() > new Date(o.deadline).getTime() + GRACE_MS) next = 'expired'
+  if (next === o.status && (!originTx || originTx === o.origin_tx)) return o
+  const error = s.status === 'REFUNDED' ? `Refunded by the bridge to ${o.refund_to}${s.swapDetails?.refundReason ? `: ${s.swapDetails.refundReason}` : ''}.` : s.status === 'INCOMPLETE_DEPOSIT' ? `Less than ${o.amount_in} ${o.origin_symbol} arrived. Send the rest, or the bridge refunds it to ${o.refund_to}.` : s.status === 'FAILED' ? 'The swap failed. The bridge refunds the deposit to your refund address.' : null
+  const { rows } = await ctx.db.query(`update bridge_in_orders set status = $2, origin_tx = coalesce($3, origin_tx), error = coalesce($4, error), updated_at = now() where id = $1 returning *`, [o.id, next, originTx, error])
+  return rows[0] ?? o
+}
+
+/** Follows open orders (worker). */
+export async function bridgeInTick(ctx: Ctx) {
+  if (bridgeOff(ctx)) return 0
+  // Oldest check first, so every open order gets its turn.
+  const { rows } = await ctx.db.query(
+    `update bridge_in_orders set checked_at = now() where id in (select id from bridge_in_orders where status in ('awaiting_deposit', 'deposited', 'processing', 'incomplete', 'received') order by checked_at limit 25) returning *`,
+  )
+  for (const o of rows) await refreshIn(ctx, o).catch((e) => ctx.log.warn({ order: o.id, err: (e as Error).message }, 'bridge-in refresh failed'))
+  return rows.length
+}

@@ -14,7 +14,7 @@ import { tx } from '../../data/db'
 import { randomToken } from '../../utils/encoding'
 
 export type Status = 'created' | 'processing' | 'source_confirmed' | 'awaiting_destination' | 'completed' | 'refunded' | 'failed' | 'expired' | 'requires_attention'
-export type Source = 'cashout' | 'onramp' | 'bill' | 'bridge' | 'cctp'
+export type Source = 'cashout' | 'onramp' | 'bill' | 'bridge' | 'cctp' | 'bridge_in'
 export const FINAL: Status[] = ['completed', 'refunded', 'failed', 'expired']
 
 export interface Leg {
@@ -28,7 +28,7 @@ export interface Leg {
   asset?: string | null
 }
 export interface Projection {
-  kind: 'cash_out' | 'buy' | 'bill' | 'bridge' | 'cross_chain'
+  kind: 'cash_out' | 'buy' | 'bill' | 'bridge' | 'cross_chain' | 'receive_crypto'
   address: string
   appId: string | null
   status: Status
@@ -219,6 +219,43 @@ export function deriveBridge(o: Row): Projection {
   }
 }
 
+/** Received from another chain through 1Click: completed only once the account is credited on Stellar. */
+export function deriveBridgeIn(o: Row): Projection {
+  const status: Status = (
+    {
+      awaiting_deposit: 'created',
+      deposited: 'source_confirmed',
+      processing: 'awaiting_destination',
+      incomplete: 'requires_attention',
+      received: 'awaiting_destination',
+      credited: 'completed',
+      refunded: 'refunded',
+      failed: 'failed',
+      expired: 'expired',
+      requires_attention: 'requires_attention',
+    } as Record<string, Status>
+  )[o.status]
+  const seen = !!o.origin_tx || !['awaiting_deposit', 'expired'].includes(o.status)
+  const legs: Leg[] = [{ step: 'deposit', rail: 'chain', network: o.origin_chain, status: seen ? 'confirmed' : o.status === 'expired' ? 'skipped' : 'pending', txHash: o.origin_tx ?? null, amount: o.amount_in, asset: o.origin_symbol }]
+  if (seen) legs.push({ step: 'swap', rail: 'bridge', network: 'near_intents', status: o.dest_tx ? 'confirmed' : ['refunded', 'failed'].includes(o.status) ? 'failed' : 'pending', txHash: o.dest_tx ?? null, amount: o.received_units ? String(Number(o.received_units) / 1e7) : null, asset: 'USDC' })
+  if (o.dest_tx) legs.push({ step: 'credit', rail: 'chain', network: 'stellar', status: o.status === 'credited' ? 'confirmed' : 'pending', txHash: o.credit_tx && o.credit_tx !== 'sending' ? o.credit_tx : null, amount: o.received_units && o.fee_units ? String((Number(o.received_units) - Number(o.fee_units)) / 1e7) : null, asset: 'USDC' })
+  return {
+    kind: 'receive_crypto',
+    address: o.address,
+    appId: null,
+    status,
+    asset: o.origin_symbol,
+    amount: o.amount_in,
+    fiatAmount: null,
+    fromNetwork: o.origin_chain,
+    toNetwork: 'stellar',
+    destination: o.address,
+    error: o.error ?? null,
+    createdAt: new Date(o.created_at),
+    legs,
+  }
+}
+
 /** Circle CCTP, Stellar → Base: completed only when the mint on Base is confirmed. */
 export function deriveCctp(o: Row): Projection {
   const status: Status = (
@@ -266,10 +303,10 @@ async function load(c: Q, source: Source, id: string): Promise<Projection | null
     const o = (await c.query(`select b.*, r.paid_tx from bill_orders b left join payment_requests r on r.id = b.request_id where b.id = $1`, [id])).rows[0]
     return o ? deriveBill(o) : null
   }
-  const table = { cashout: 'cashout_orders', onramp: 'onramp_orders', bridge: 'bridge_orders', cctp: 'cctp_transfers' }[source]
+  const table = { cashout: 'cashout_orders', onramp: 'onramp_orders', bridge: 'bridge_orders', cctp: 'cctp_transfers', bridge_in: 'bridge_in_orders' }[source]
   const o = (await c.query(`select * from ${table} where id = $1`, [id])).rows[0]
   if (!o) return null
-  return source === 'cashout' ? deriveCashout(o) : source === 'onramp' ? deriveOnramp(o) : source === 'cctp' ? deriveCctp(o) : deriveBridge(o)
+  return source === 'cashout' ? deriveCashout(o) : source === 'onramp' ? deriveOnramp(o) : source === 'cctp' ? deriveCctp(o) : source === 'bridge_in' ? deriveBridgeIn(o) : deriveBridge(o)
 }
 
 /** Brings one payment up to date with its order. Returns whether its status changed. */

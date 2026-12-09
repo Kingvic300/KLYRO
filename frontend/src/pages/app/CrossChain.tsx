@@ -5,26 +5,29 @@
  */
 import { useEffect, useState } from 'react'
 import { motion } from 'motion/react'
-import { ArrowRight, Check, CircleDot, ExternalLink, Loader2, Route as RouteIcon, Send, TriangleAlert } from 'lucide-react'
+import { ArrowDownToLine, ArrowRight, Check, CircleDot, ExternalLink, Loader2, Route as RouteIcon, Send, TriangleAlert } from 'lucide-react'
 import { reviewStellar } from '../../components/StellarReview'
-import { Button, Empty, Field, PageHead, Panel, SkeletonPanel, ago, cx } from '../../components/ui'
+import { Button, CopyText, Empty, Field, PageHead, Panel, SkeletonPanel, ago, cx } from '../../components/ui'
+import { QrCode } from '../../components/QrCode'
+import { Select } from '../../components/Select'
 import { toast } from '../../components/Toast'
 import { useStore } from '../../lib/store'
-import { crossChain, evm, myAddress, short, type CrossChainRoute, type CrossChainStatus, type CrossChainTransfer } from '../../lib/stellar'
+import { crossChain, evm, myAddress, receiveCrypto, short, type CrossChainRoute, type CrossChainStatus, type CrossChainTransfer, type ReceiveOrder, type ReceiveSource, type ReceiveStatus } from '../../lib/stellar'
 import { Bridge } from './Chains'
 
-const NAME: Record<string, string> = { stellar: 'Stellar', base: 'Base', eth: 'Ethereum', arb: 'Arbitrum', sol: 'Solana', sui: 'Sui', starknet: 'Starknet' }
+const NAME: Record<string, string> = { stellar: 'Stellar', base: 'Base', eth: 'Ethereum', arb: 'Arbitrum', op: 'Optimism', pol: 'Polygon', bsc: 'BNB Chain', avax: 'Avalanche', btc: 'Bitcoin', tron: 'Tron', ton: 'TON', aptos: 'Aptos', sol: 'Solana', sui: 'Sui', starknet: 'Starknet' }
 const OPEN: CrossChainStatus[] = ['awaiting_payment', 'paid', 'burned', 'attested']
 
 export default function CrossChainPage() {
   return (
     <>
       <PageHead title="Cross-chain">
-        Move USDC between networks. Stellar to Base goes through Circle's CCTP: the USDC is burned on Stellar and Circle's own USDC is minted on Base, never a wrapped copy. Every other chain goes through the
-        NEAR Intents bridge, labelled as such.
+        Move money between networks. Stellar to Base goes through Circle's CCTP: the USDC is burned on Stellar and Circle's own USDC is minted on Base, never a wrapped copy. Bitcoin, USDT and every other chain go
+        through the NEAR Intents bridge, labelled as such.
       </PageHead>
       <motion.div initial="hidden" animate="show" className="grid gap-5 lg:grid-cols-3">
         <SendToBase />
+        <ReceiveCrypto />
         <Routes />
         <Bridge />
       </motion.div>
@@ -245,6 +248,150 @@ function Routes() {
           </li>
         ))}
       </ul>
+    </Panel>
+  )
+}
+
+const IN_TONE: Record<ReceiveStatus, { label: string; cls: string }> = {
+  awaiting_deposit: { label: 'Waiting for the deposit', cls: 'bg-raise text-dim' },
+  deposited: { label: 'Deposit seen', cls: 'bg-warn/15 text-warn' },
+  processing: { label: 'Swapping', cls: 'bg-warn/15 text-warn' },
+  incomplete: { label: 'Not enough arrived', cls: 'bg-bad/15 text-bad' },
+  received: { label: 'Crediting', cls: 'bg-warn/15 text-warn' },
+  credited: { label: 'Received', cls: 'bg-mint/15 text-mint' },
+  refunded: { label: 'Refunded to sender', cls: 'bg-raise text-fg' },
+  failed: { label: 'Failed', cls: 'bg-bad/15 text-bad' },
+  expired: { label: 'Expired', cls: 'bg-raise text-faint' },
+  requires_attention: { label: 'Klyro is checking', cls: 'bg-bad/15 text-bad' },
+}
+const IN_OPEN: ReceiveStatus[] = ['awaiting_deposit', 'deposited', 'processing', 'incomplete', 'received']
+/** What a wallet should scan: a BIP-21 link for Bitcoin (address and amount), the address elsewhere. */
+const payUri = (o: ReceiveOrder) => (o.from.chain === 'btc' ? `bitcoin:${o.deposit.address}?amount=${o.amount}` : o.deposit.address)
+
+/** Receive BTC, USDT or USDC from another chain; it arrives as USDC in this account. */
+function ReceiveCrypto() {
+  const address = myAddress()
+  const [opts, setOpts] = useState<{ available: boolean; reason?: string; sources: ReceiveSource[]; feeBps?: number } | null | 'failed'>(null)
+  const [src, setSrc] = useState('')
+  const [amount, setAmount] = useState('')
+  const [refund, setRefund] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [items, setItems] = useState<ReceiveOrder[]>([])
+  const [shown, setShown] = useState<string | null>(null)
+  const load = () => {
+    if (address) receiveCrypto.list(address).then((r) => setItems(r.items), () => {})
+  }
+  useEffect(() => {
+    receiveCrypto.options().then((o) => (setOpts(o), setSrc((s) => s || o.sources[0]?.assetId || '')), () => setOpts('failed'))
+    load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [address])
+  const open = items.filter((o) => IN_OPEN.includes(o.status))
+  useEffect(() => {
+    if (!address || !open.length) return
+    // Asking for one order also moves it on, server side.
+    const t = setInterval(() => Promise.all(open.map((o) => receiveCrypto.get(address, o.id))).then(load, () => {}), 15_000)
+    return () => clearInterval(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [address, open.map((o) => o.id + o.status).join()])
+
+  if (!address || opts === 'failed') return null
+  if (!opts) return <SkeletonPanel className="lg:col-span-3" rows={3} />
+  const label = 'Receive BTC or USDT from another chain'
+  if (!opts.available)
+    return (
+      <Panel className="lg:col-span-3" label={label} aside={<ArrowDownToLine className="size-3.5 text-dim" />}>
+        <p className="p-5 text-sm text-dim">{opts.reason}</p>
+      </Panel>
+    )
+  const s = opts.sources.find((x) => x.assetId === src)
+  const current = shown === 'new' ? undefined : (items.find((o) => o.id === shown) ?? open.find((o) => o.status === 'awaiting_deposit'))
+  const go = async () => {
+    setBusy(true)
+    try {
+      const r = await receiveCrypto.create(address, { sourceAsset: src, amount: amount.trim(), refundTo: refund.trim() })
+      setShown(r.order.id)
+      setItems((x) => [r.order, ...x])
+      setAmount('')
+    } catch (e) {
+      toast.error('No deposit address', (e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Panel className="lg:col-span-3" label={label} aside={<ArrowDownToLine className="size-3.5 text-dim" />}>
+      <div className="grid gap-5 p-5 md:grid-cols-2">
+        {current && current.status === 'awaiting_deposit' ? (
+          <div className="space-y-3">
+            <p className="text-sm">
+              Send exactly{' '}
+              <span className="font-mono font-semibold">
+                {current.amount} {current.from.symbol}
+              </span>{' '}
+              on <b>{current.from.chainName}</b> to:
+            </p>
+            <div className="flex flex-col items-center gap-3 rounded-2xl border border-line p-4 sm:flex-row sm:items-start">
+              <QrCode url={payUri(current)} />
+              <div className="w-full min-w-0 space-y-2 text-sm">
+                <p className="break-all font-mono text-xs">{current.deposit.address}</p>
+                <CopyText value={current.deposit.address} display="Copy address" className="text-xs" />
+                {current.deposit.memo && (
+                  <p className="text-xs">
+                    Memo, required: <CopyText value={current.deposit.memo} className="font-mono" />
+                  </p>
+                )}
+                <p className="text-xs text-dim">
+                  About <span className="font-mono">{current.expectedUsdc}</span> USDC arrives, at least <span className="font-mono">{current.minUsdc}</span>, less Klyro's {(current.klyroFeeBps / 100).toFixed(2)}%.
+                </p>
+                <p className="text-xs text-dim">Use this address once, before {new Date(current.deadline).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.</p>
+              </div>
+            </div>
+            <p className="flex gap-2 rounded-xl border border-warn/40 bg-warn/10 px-3 py-2 text-xs text-warn">
+              <TriangleAlert className="size-4 shrink-0" /> Only {current.from.symbol} on {current.from.chainName}. Another token or network is lost or refunded to {short(current.refundTo)}, not to Klyro.
+            </p>
+            <Button className="w-full" onClick={() => setShown('new')}>
+              New deposit address
+            </Button>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <Select label="Send from" value={src} onChange={setSrc} options={opts.sources.map((x) => ({ value: x.assetId, label: `${x.symbol} on ${x.chainName}` }))} />
+            <Field label="Amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} suffix={s?.symbol} hint="The bridge sets a minimum; it currently asks for about $100." />
+            <Field
+              label={`Your ${s?.chainName ?? ''} address, for refunds`}
+              placeholder={s?.chain === 'btc' ? 'bc1…' : s?.chain === 'tron' ? 'T…' : 'Your address there'}
+              value={refund}
+              onChange={(e) => setRefund(e.target.value)}
+              hint="If the swap can't complete, the bridge sends it back here. Use an address you control, not an exchange deposit address."
+            />
+            <Button variant="primary" className="w-full" disabled={busy || !s || !(Number(amount) > 0) || refund.trim().length < 20} onClick={go}>
+              {busy ? 'Getting an address…' : 'Get deposit address'}
+            </Button>
+            <p className="text-xs text-dim">
+              Through NEAR Intents, a swap network, not Circle. It arrives as USDC in this account, checked on Stellar before Klyro credits it. Klyro's fee is {((opts.feeBps ?? 0) / 100).toFixed(2)}%.
+            </p>
+          </div>
+        )}
+        <div className="space-y-2 text-sm">
+          <p className="micro">Received from other chains</p>
+          {items.length === 0 && <p className="text-dim">None yet.</p>}
+          {items.slice(0, 6).map((o) => (
+            <button key={o.id} onClick={() => setShown(o.id)} className={cx('block w-full rounded-xl border px-4 py-3 text-left', o.id === current?.id ? 'border-line-strong' : 'border-line hover:border-line-strong')}>
+              <span className="flex items-center justify-between gap-3">
+                <span className="font-medium">
+                  <span className="font-mono">{o.amount}</span> {o.from.symbol} · {o.from.chainName}
+                </span>
+                <span className={cx('rounded-full px-2 py-0.5 text-xs font-medium', IN_TONE[o.status].cls)}>{IN_TONE[o.status].label}</span>
+              </span>
+              <span className="block text-xs text-dim">
+                {o.credited ? `${o.credited} USDC credited` : `~${o.expectedUsdc} USDC`} · {ago(Date.parse(o.createdAt))}
+              </span>
+              {o.error && <span className="block text-xs text-bad">{o.error}</span>}
+            </button>
+          ))}
+        </div>
+      </div>
     </Panel>
   )
 }

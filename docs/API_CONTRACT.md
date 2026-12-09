@@ -197,6 +197,30 @@ Statuses: `awaiting_payment`, `paid`, `burned`, `attested`, `completed`, `refund
 
 Outside the code: Circle's terms for relaying, and whether moving USDC across chains for users needs a licence.
 
+## Bitcoin, USDT and other chains (NEAR Intents 1Click, not CCTP)
+
+Needs `STELLAR_BRIDGE_ENABLED=1` (mainnet only: 1Click has no testnet). Prices come from each quote;
+1Click currently sets a minimum of about $100 per swap.
+
+**Paying out** (`POST /v1/stellar/accounts/:address/bridge`): USDC or XLM from the account to
+BTC on Bitcoin (native, never wrapped), USDT or USDC on Tron, Ethereum, BNB Chain, Polygon, Optimism,
+Avalanche, Arbitrum, Base, Solana, TON or Aptos. Bitcoin and Tron recipients are checked by checksum.
+
+**Receiving**, as USDC in the account:
+
+| Method and path | Auth | Purpose |
+| --- | --- | --- |
+| `GET /v1/stellar/receive/options` | none | `{ available, sources: [{ assetId, chain, chainName, symbol, decimals }], feeBps }`: native BTC, and USDT/USDC on every chain above. |
+| `POST /v1/stellar/accounts/:address/receive` | wallet session | `{ sourceAsset, amount, refundTo }` → `{ order, timeEstimateSecs }` with a one-time `deposit.address`. `refundTo` is the sender's own address on the source chain: 1Click refunds a failed swap there. |
+| `GET /v1/stellar/accounts/:address/receive[/:id]` | wallet session | Orders; reading one also moves it on. |
+
+1Click delivers to Klyro's paymaster and names the Stellar transaction. Klyro reads that transaction
+from Horizon for the USDC actually received, then credits the account that amount less
+`STELLAR_BRIDGE_FEE_BPS`, once. One delivery backs one order. A credit whose outcome is unknown goes
+to `requires_attention` and is never repeated. Statuses: `awaiting_deposit`, `deposited`, `processing`,
+`incomplete`, `received`, `credited`, `refunded` (to the sender), `failed`, `expired`, `requires_attention`.
+Each order has a payment record (`kind: receive_crypto`).
+
 ### Idempotency-Key (Connect writes)
 
 Any `POST /v1/connect/...` accepts `Idempotency-Key: <8–128 of [A-Za-z0-9._:-]>`. The first request

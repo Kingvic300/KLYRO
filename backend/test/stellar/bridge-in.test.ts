@@ -1,0 +1,145 @@
+/** Receiving BTC and USDT into a Klyro account: credited once, only what Stellar shows arrived. */
+import { Keypair } from '@stellar/stellar-sdk'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { closeCtx, testCtx } from '../helpers'
+import type { Ctx } from '../../src/configuration/context'
+
+const PM = vi.hoisted(() => ({ kp: null as unknown as { publicKey(): string } }))
+const sent = vi.hoisted(() => ({ list: [] as { to: string; units: bigint }[], error: null as Error | null }))
+vi.mock('../../src/service/stellar/net', async (orig) => {
+  const { Keypair } = await import('@stellar/stellar-sdk')
+  PM.kp = Keypair.random()
+  return { ...(await orig<object>()), stellarNet: () => ({ name: 'testnet', xlmSac: 'CXLM', usdcSac: 'CUSDC', paymaster: PM.kp }) }
+})
+vi.mock('../../src/service/stellar/core', async (orig) => ({
+  ...(await orig<object>()),
+  paymasterTransfer: async (_n: unknown, _sac: string, to: string, units: bigint) => {
+    if (sent.error) throw sent.error
+    sent.list.push({ to, units })
+    return { hash: `credit${sent.list.length}` }
+  },
+}))
+
+const { bridgeInTick, quoteIn, sources } = await import('../../src/service/stellar/bridge-in')
+const { paymentsTick } = await import('../../src/service/payments/payments')
+
+const ME = Keypair.random().publicKey()
+const ISSUER = 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5'
+const TOKENS = [
+  { assetId: 'nep141:btc.omft.near', blockchain: 'btc', symbol: 'BTC', decimals: 8 },
+  { assetId: 'nep141:aptos-btc', blockchain: 'aptos', symbol: 'BTC', decimals: 8 },
+  { assetId: 'nep141:tron-usdt', blockchain: 'tron', symbol: 'USDT', decimals: 6 },
+  { assetId: 'nep245:stellar-usdc', blockchain: 'stellar', symbol: 'USDC', decimals: 7 },
+  { assetId: 'nep141:stellar-xlm', blockchain: 'stellar', symbol: 'XLM', decimals: 7 },
+]
+
+/** 1Click and Horizon, as the order sees them. */
+const world = { status: 'PENDING_DEPOSIT', destTx: null as string | null, credited: [] as { account: string; amount: string; code: string; issuer: string }[], quotes: [] as any[] }
+const fakeFetch = (async (url: string, init?: RequestInit) => {
+  const u = String(url)
+  const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } })
+  if (u.endsWith('/v0/tokens')) return json(TOKENS)
+  if (u.endsWith('/v0/quote')) {
+    world.quotes.push(JSON.parse(String(init!.body)))
+    return json({ quote: { amountIn: '300000', amountOut: '1495656374', minAmountOut: '1480699810', depositAddress: `bc1qdeposit${world.quotes.length}`, timeEstimate: 820 } })
+  }
+  if (u.includes('/v0/status')) return json({ status: world.status, swapDetails: { originChainTxHashes: world.status === 'PENDING_DEPOSIT' ? [] : [{ hash: 'btctx' }], destinationChainTxHashes: world.destTx ? [{ hash: world.destTx }] : [] } })
+  if (u.includes('/effects')) return json({ _embedded: { records: world.credited.map((c) => ({ type: 'account_credited', account: c.account, amount: c.amount, asset_code: c.code, asset_issuer: c.issuer })) } })
+  return json({ message: 'not found' }, 404)
+}) as typeof fetch
+
+describe('receiving from other chains', () => {
+  let ctx: Ctx
+  beforeAll(async () => {
+    ctx = await testCtx({ STELLAR_BRIDGE_ENABLED: '1', ONECLICK_URL: 'http://oneclick.test', STELLAR_BRIDGE_FEE_BPS: '30' }, { fetch: fakeFetch })
+  })
+  afterAll(async () => {
+    if (ctx) await closeCtx(ctx)
+  })
+  beforeEach(async () => {
+    Object.assign(world, { status: 'PENDING_DEPOSIT', destTx: null, credited: [], quotes: [] })
+    Object.assign(sent, { list: [], error: null })
+    await ctx.db.query('delete from bridge_in_orders where address = $1', [ME])
+    await ctx.redis.del(`rl:bridge:in:${ME}`).catch(() => {})
+  })
+  const row = async (id: string) => (await ctx.db.query('select * from bridge_in_orders where id = $1', [id])).rows[0]
+  const btc = () => quoteIn(ctx, ME, { sourceAsset: 'nep141:btc.omft.near', amount: '0.003', refundTo: 'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh' })
+
+  it('offers native BTC and USDT, never wrapped BTC', async () => {
+    const s = await sources(ctx)
+    expect(s.map((x) => `${x.symbol}@${x.chain}`)).toEqual(['BTC@btc', 'USDT@tron'])
+  })
+
+  it('quotes to the paymaster with the sender as refund address; refuses a bad refund address', async () => {
+    await expect(quoteIn(ctx, ME, { sourceAsset: 'nep141:btc.omft.near', amount: '0.003', refundTo: 'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlp' })).rejects.toThrow(/refund address/)
+    const q = await btc()
+    expect(world.quotes[0]).toMatchObject({ recipient: PM.kp.publicKey(), refundTo: 'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh', amount: '300000', destinationAsset: 'nep245:stellar-usdc' })
+    expect(q.order).toMatchObject({ amount: '0.003', deposit: { address: 'bc1qdeposit1' }, expectedUsdc: '149.5656374', status: 'awaiting_deposit' })
+  })
+
+  it('credits only what Stellar shows arrived, minus the fee, once', async () => {
+    const { order } = await btc()
+    world.status = 'PROCESSING'
+    await bridgeInTick(ctx)
+    expect((await row(order.id)).status).toBe('processing')
+
+    // 1Click says success, but the USDC is not on Stellar yet: nothing is credited.
+    world.status = 'SUCCESS'
+    world.destTx = 'stellardelivery'
+    await bridgeInTick(ctx)
+    expect(sent.list).toHaveLength(0)
+
+    // Arrived: 149 USDC to the paymaster (less than quoted), plus noise that must be ignored.
+    world.credited = [
+      { account: PM.kp.publicKey(), amount: '149.0000000', code: 'USDC', issuer: ISSUER },
+      { account: PM.kp.publicKey(), amount: '5.0000000', code: 'USDC', issuer: 'GFAKEISSUER' },
+      { account: ME, amount: '9.0000000', code: 'USDC', issuer: ISSUER },
+    ]
+    await bridgeInTick(ctx)
+    await bridgeInTick(ctx)
+    expect(sent.list).toEqual([{ to: ME, units: 1_490_000_000n - 4_470_000n }]) // 0.30% fee
+    expect(await row(order.id)).toMatchObject({ status: 'credited', received_units: '1490000000', fee_units: '4470000', credit_tx: 'credit1' })
+
+    await paymentsTick(ctx)
+    const p = (await ctx.db.query(`select status, kind from payment_intents where source = 'bridge_in' and source_id = $1`, [order.id])).rows[0]
+    expect(p).toEqual({ status: 'completed', kind: 'receive_crypto' })
+  })
+
+  it('one delivery can never credit two orders', async () => {
+    const a = await btc()
+    const b = await btc()
+    world.status = 'SUCCESS'
+    world.destTx = 'samedelivery'
+    world.credited = [{ account: PM.kp.publicKey(), amount: '10.0000000', code: 'USDC', issuer: ISSUER }]
+    await bridgeInTick(ctx)
+    expect(sent.list).toHaveLength(1)
+    const statuses = [(await row(a.order.id)).status, (await row(b.order.id)).status].sort()
+    expect(statuses).toEqual(['credited', 'requires_attention'])
+  })
+
+  it('a credit with an unknown outcome is never retried; one that surely failed is', async () => {
+    const { order } = await btc()
+    world.status = 'SUCCESS'
+    world.destTx = 'd1'
+    world.credited = [{ account: PM.kp.publicKey(), amount: '10.0000000', code: 'USDC', issuer: ISSUER }]
+    sent.error = new Error('send failed: TRY_AGAIN_LATER')
+    await bridgeInTick(ctx)
+    expect(await row(order.id)).toMatchObject({ status: 'received', credit_tx: null })
+    sent.error = new Error('fetch failed')
+    await bridgeInTick(ctx)
+    expect((await row(order.id)).status).toBe('requires_attention')
+    sent.error = null
+    await bridgeInTick(ctx)
+    expect(sent.list).toHaveLength(0)
+  })
+
+  it('a refund by the bridge goes to the sender; Klyro credits nothing', async () => {
+    const { order } = await btc()
+    world.status = 'REFUNDED'
+    await bridgeInTick(ctx)
+    const o = await row(order.id)
+    expect(o.status).toBe('refunded')
+    expect(o.error).toMatch(/bc1qxy2k/)
+    expect(sent.list).toHaveLength(0)
+  })
+})

@@ -584,6 +584,41 @@ export interface CrossChainTransfer {
   createdAt: string
   updatedAt: string
 }
+export interface ReceiveSource {
+  assetId: string
+  chain: string
+  chainName: string
+  symbol: string
+  decimals: number
+}
+export type ReceiveStatus = 'awaiting_deposit' | 'deposited' | 'processing' | 'incomplete' | 'received' | 'credited' | 'refunded' | 'failed' | 'expired' | 'requires_attention'
+export interface ReceiveOrder {
+  id: string
+  from: { chain: string; chainName: string; symbol: string }
+  amount: string
+  deposit: { address: string; memo: string | null }
+  refundTo: string
+  expectedUsdc: string
+  minUsdc: string
+  klyroFeeBps: number
+  status: ReceiveStatus
+  received: string | null
+  credited: string | null
+  originTx: string | null
+  destTx: string | null
+  creditTx: string | null
+  error: string | null
+  deadline: string
+  createdAt: string
+}
+/** Receiving BTC, USDT and USDC from other chains as USDC in the account (NEAR Intents 1Click). */
+export const receiveCrypto = {
+  options: () => call<{ available: boolean; reason?: string; sources: ReceiveSource[]; feeBps?: number }>('GET', '/v1/stellar/receive/options'),
+  create: (address: string, body: { sourceAsset: string; amount: string; refundTo: string }) => call<{ order: ReceiveOrder; timeEstimateSecs: number | null }>('POST', `/v1/stellar/accounts/${address}/receive`, body, true),
+  list: (address: string) => call<{ items: ReceiveOrder[] }>('GET', `/v1/stellar/accounts/${address}/receive`, undefined, true),
+  get: (address: string, id: string) => call<{ order: ReceiveOrder }>('GET', `/v1/stellar/accounts/${address}/receive/${id}`, undefined, true),
+}
+
 /** Cross-chain USDC by Circle CCTP (Stellar → Base), through Klyro. */
 export const crossChain = {
   routes: () => call<{ routes: CrossChainRoute[] }>('GET', '/v1/cross-chain/routes'),

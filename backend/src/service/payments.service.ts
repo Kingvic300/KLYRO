@@ -7,7 +7,7 @@ import { getPayment, listPayments, type Owner } from './payments/payments'
 
 export const paymentsList = z.object({
   status: z.enum(['created', 'processing', 'source_confirmed', 'awaiting_destination', 'completed', 'refunded', 'failed', 'expired', 'requires_attention']).optional(),
-  kind: z.enum(['cash_out', 'buy', 'bill', 'bridge', 'cross_chain']).optional(),
+  kind: z.enum(['cash_out', 'buy', 'bill', 'bridge', 'cross_chain', 'receive_crypto']).optional(),
   cursor: z.string().max(300).optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
 })

@@ -10,6 +10,7 @@ import { amount as amountField, fromUnits, muxed, toUnits } from './stellar/acti
 import { stellarNet } from './stellar/net'
 import { CHAINS, bridgeFee, bridgeOff, catalog, oc, publicOrder, refresh, refundTo } from './stellar/bridge'
 import { event } from './stellar/events'
+import { publicIn, quoteIn, refreshIn, sources } from './stellar/bridge-in'
 
 /** Helpers shared by this service's routes. */
 const helpers = (ctx: Ctx) => {
@@ -129,5 +130,30 @@ export class BridgeService {
     if (!rows[0]) throw notFound()
     const o = bridgeOff(ctx) ? rows[0] : await refresh(ctx, rows[0]).catch(() => rows[0])
     return { order: publicOrder(o) }
+  }
+
+  /** What can be received from other chains (BTC, USDT, USDC), as USDC in the account. */
+  async getReceiveOptions() {
+    const why = bridgeOff(this.ctx)
+    if (why) return { available: false, reason: why, sources: [] }
+    return { available: true, sources: await sources(this.ctx), into: 'USDC', feeBps: this.ctx.cfg.STELLAR_BRIDGE_FEE_BPS }
+  }
+
+  async postReceive(wallet: string, body: Reader) {
+    await rateLimit(this.ctx.redis, `bridge:in:${wallet}`, 20, 3600)
+    const i = body(z.object({ sourceAsset: z.string().max(200), amount: z.string().trim().max(30), refundTo: z.string().trim().max(120) }))
+    return quoteIn(this.ctx, wallet, i)
+  }
+
+  async listReceive(wallet: string) {
+    const { rows } = await this.ctx.db.query('select * from bridge_in_orders where address = $1 order by created_at desc limit 50', [wallet])
+    return { items: rows.map(publicIn) }
+  }
+
+  async getReceive(id: string, wallet: string) {
+    const { rows } = await this.ctx.db.query('select * from bridge_in_orders where id = $1 and address = $2', [id, wallet])
+    if (!rows[0]) throw notFound()
+    const o = bridgeOff(this.ctx) ? rows[0] : await refreshIn(this.ctx, rows[0]).catch(() => rows[0])
+    return { order: publicIn(o) }
   }
 }

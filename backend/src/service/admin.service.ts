@@ -191,7 +191,7 @@ export class AdminService {
   async payment(id: string) {
     const p = await getPayment(this.ctx, null, id)
     if (!p) throw notFound()
-    return { ...p, ledger: p.order.source === 'bridge' ? [] : await ledger.trail(this.ctx, p.order.source, p.order.id) }
+    return { ...p, ledger: p.order.source === 'bridge' || p.order.source === 'bridge_in' ? [] : await ledger.trail(this.ctx, p.order.source, p.order.id) }
   }
 
   ledgerBalances() {
