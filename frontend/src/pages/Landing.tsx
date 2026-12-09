@@ -345,7 +345,7 @@ const phases = [
   { p: 'Phase 1', t: 'Smart wallet foundation', now: true },
   { p: 'Phase 2', t: 'Guardians, timelocks, session keys' },
   { p: 'Phase 3', t: 'SDK, docs and sponsored fees' },
-  { p: 'Phase 4', t: 'Assistant and wallet policies' },
+  { p: 'Phase 4', t: 'Wallet policies' },
 ]
 
 function useSolPrice() {
