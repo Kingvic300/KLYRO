@@ -82,7 +82,8 @@ export class OnrampService {
     const bankAccountName = await verifyBank(ctx, i.bankCode, i.accountNumber)
     // A name that differs from the bank's does not block the purchase: it flags the customer for review.
     const match = namesMatch(`${i.firstName} ${i.lastName}`, bankAccountName)
-    const ref = customerRef(address)
+    // Keep the customer Linq already knows: a wallet moved from an older address carries that address's ref.
+    const ref = (await ctx.db.query('select customer_ref from linq_customers where address = $1', [address])).rows[0]?.customer_ref ?? customerRef(address)
     await ctx.db.query(
       `insert into linq_customers (address, customer_ref, first_name, last_name, email, phone, bank_name, account_last4, bank_account_name, name_match, flagged_at)
        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, case when $10 then null else now() end)
