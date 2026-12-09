@@ -38,17 +38,16 @@ function SecurityCenter() {
   const tab: Tab = TABS.includes(raw as Tab) ? (raw as Tab) : hash === '#wallet-pin' || hash === '#tap-to-pay' ? 'paying' : 'lock'
   const sn = useStarknetState()
   /*
-   * One wallet, one set of protections: a change made on Stellar is made on the wallet's Starknet
-   * account too, once that account is live (it holds money). That takes a second passkey check,
-   * because each account checks its own signature. Guardians, sessions and upgrades stay per account.
+   * One wallet, one set of protections: the wallet has a Stellar and a Starknet account from the day
+   * it is created, and a change made here is made on both. Each account checks its own signature,
+   * so the passkey confirms twice.
    */
   const act = async (a: StellarAction) => {
     const r = await reviewStellar(a)
     if (r) reload()
     const s = sn.state
-    const live = !!s && (s.exists || Object.values(s.balances).some((v) => Number(v) > 0))
     const mirrors = MIRRORED.has(a.type) && networkOf(a) === 'stellar' && !((a.type === 'set_limit' || a.type === 'remove_limit') && a.asset === 'XLM')
-    if (r && live && mirrors && !(a.type === 'remove_passkey' && !s.passkeys.includes(a.publicKey)) && !(a.type === 'add_passkey' && s.passkeys.includes(a.publicKey))) {
+    if (r && s && mirrors && !(a.type === 'remove_passkey' && !s.passkeys.includes(a.publicKey)) && !(a.type === 'add_passkey' && s.passkeys.includes(a.publicKey))) {
       toast.info('One more check', 'Confirm again to apply this to the rest of your wallet.')
       await reviewStellar(a, { network: 'starknet' })
       sn.reload()
@@ -73,7 +72,7 @@ function SecurityCenter() {
       )}
       {tab === 'devices' && (
         <>
-          <DevicesPanel state={state} act={act} />
+          <DevicesPanel state={state} act={act} missing={sn.state ? state.devices.filter((d) => !sn.state!.passkeys.includes(d.publicKey)) : []} onSynced={sn.reload} />
           <SessionsPanel act={act} />
         </>
       )}
@@ -226,12 +225,23 @@ function AllowlistPanel({ state, act }: { state: AccountState; act: Act }) {
   )
 }
 
-function DevicesPanel({ state, act }: { state: AccountState; act: Act }) {
+function DevicesPanel({ state, act, missing, onSynced }: { state: AccountState; act: Act; missing: AccountState['devices']; onSynced: () => void }) {
   const mine = useStore((s) => s.account?.passkey.credentialId)
   const [label, setLabel] = useState('')
+  // Devices added before the wallet had its Starknet account: add them there too, once.
+  const finish = async () => {
+    for (const d of missing) if (!(await reviewStellar({ type: 'add_passkey', publicKey: d.publicKey, credentialId: d.credentialId ?? undefined, label: d.label }, { network: 'starknet' }))) break
+    onSynced()
+  }
   return (
     <Panel label="Devices and passkeys" aside={<Fingerprint className="size-3.5 text-dim" />}>
       <div className="space-y-4 p-5">
+        {missing.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">
+            <span>{missing.length === 1 ? `${missing[0]!.label} can't use all of your wallet yet.` : `${missing.length} devices can't use all of your wallet yet.`}</span>
+            <Button className="h-8 px-3 text-xs" onClick={finish}>Finish setting up</Button>
+          </div>
+        )}
         <ul className="divide-y divide-line rounded-xl border border-line">
           {state.devices.map((d) => (
             <li key={d.publicKey} className="flex items-center justify-between gap-3 px-4 py-3">

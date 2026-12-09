@@ -62,15 +62,17 @@ browser ──passkey signs the payload──▶ /v1/stellar/submit ──paymas
 
 ## Starknet inside the same wallet
 
-Every Klyro wallet also has a Starknet account (`contracts/starknet`), derived from the passkey that
-created the wallet. The user sees one wallet:
+Creating a Klyro wallet creates two accounts: the Stellar one and a Starknet one
+(`contracts/starknet`), both owned by the same passkey. Klyro deploys the Starknet account at sign-up
+(paid by the relayer), so every device and protection added later lands on both. A wallet made before
+Starknet was turned on gets its account the first time it is opened. The user sees one wallet:
 
 - Home and Pay show the balances of both accounts added together (USDC, XLM, STRK, ETH).
 - Paying a `0x…` address uses the Starknet account and its balance; any other address uses Stellar.
 - Receive offers both addresses. The Starknet one needs no memo.
 - History and receipts list both.
 - Lock, unlock, limits, allowlist and devices apply to both accounts. A change made in Security is made
-  on Starknet too, with a second passkey check, once the Starknet account holds money.
+  on both, with a passkey check for each.
 - Free transactions are shared: 3 a day across the wallet, then a small USDC fee.
 - Delete account lists every holding on each network, and the user enters a separate address for each one.
 
@@ -78,8 +80,8 @@ The backend is `/v1/starknet` (`backend/src/service/starknet*`), the same prepar
 Stellar: simulation, risk checks, the relayer, and deployment at the first outgoing transaction.
 
 Not built on Starknet: naira, bills, swap and bridge. USDC is shown merged, but a payment uses the
-balance on the recipient's network. Nothing moves money between the two networks yet. A device added
-before Starknet was turned on must be added again (Security does it) before it can sign there.
+balance on the recipient's network. Nothing moves money between the two networks yet. Devices added
+before Starknet was turned on are added there from Security ("Finish setting up").
 
 ## Still not built
 

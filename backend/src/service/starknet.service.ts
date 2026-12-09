@@ -28,7 +28,7 @@ import { dryRun, executeSession, executeSigned, feeFri, health, isDeployed, view
 import { explorerAddress, explorerTx, starknetNet, tokenOf } from './starknet/net'
 import { assess } from './starknet/risk'
 import { readAccount, readSession } from './starknet/state'
-import { PREP_TTL, event, explainChainError, knownRecipients, markDeployed, net, settingsToday, sponsoredToday, usdcFee, walletAccount } from './starknet/wallet'
+import { PREP_TTL, createStarknetAccount, event, explainChainError, knownRecipients, markDeployed, net, settingsToday, sponsoredToday, usdcFee, walletAccount } from './starknet/wallet'
 
 const wallet = z.string().regex(/^[GC][A-Z2-7]{55}$/, 'must be a Klyro wallet address')
 const pubKey = z.string().min(40).max(100)
@@ -82,6 +82,8 @@ export class StarknetService {
     const a = await walletAccount(ctx, n, w)
     const s = await readAccount(n, a.address)
     if (s.exists && !a.deployed) await markDeployed(ctx, a.address)
+    // A wallet made before Starknet was on (or whose deploy failed) gets its account now.
+    if (!s.exists) void createStarknetAccount(ctx, w).catch((e) => ctx.log.warn({ err: (e as Error).message, wallet: w }, 'starknet deploy failed'))
     const { rows } = await ctx.db.query('select public_key, label, credential_id, added_at, last_used_at from stellar_devices where address = $1 and removed_at is null', [w])
     const labels = new Map(rows.map((d) => [Buffer.from(uncompressed(d.public_key)).toString('base64'), d]))
     const passkeys = s.exists ? s.passkeys : [Buffer.from(a.publicKey).toString('base64')]

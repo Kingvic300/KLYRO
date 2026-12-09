@@ -9,7 +9,7 @@ import { usdPrice } from '../../gateway/market'
 import { rpIdHash, uncompressed, accountAddress as stellarAccountAddress } from '../stellar/core'
 import { stellarNet } from '../stellar/net'
 import { starknetNet, type StarknetDeployment } from './net'
-import type { Owner } from './core'
+import { deployCall, isDeployed, send, type Owner } from './core'
 
 export const PREP_TTL = 600
 
@@ -56,6 +56,30 @@ export async function walletAccount(ctx: Ctx, n: StarknetDeployment, wallet: str
 function owner(_n: StarknetDeployment, wallet: string, address: string, publicKey: Buffer, rpId: string, deployed: boolean): SnAccount {
   const p = point(publicKey)
   return { address, wallet, rpId, publicKey, deployed, x: p.x, y: p.y, rpIdHash: bytesToBig(rpIdHash(rpId)) }
+}
+
+/**
+ * Creating a Klyro wallet creates both accounts: the Stellar one and this one. Klyro deploys the
+ * Starknet account right away (the factory is permissionless and needs no signature), so every
+ * device and protection added later lands on both from the start. Safe to call again: it registers
+ * the account if needed and deploys only what is not deployed yet. Returns the address, or null when
+ * Starknet is off.
+ */
+export async function createStarknetAccount(ctx: Ctx, wallet: string): Promise<string | null> {
+  const n = starknetNet(ctx)
+  if (!n) return null
+  const a = await walletAccount(ctx, n, wallet)
+  if (a.deployed) return a.address
+  // One deploy per account at a time, across tabs and server instances.
+  const lock = await ctx.redis.set(`sn:deploy:${a.address}`, '1', 'EX', 300, 'NX').catch(() => 'OK')
+  if (!lock) return a.address
+  // On failure the lock stays until it expires: a retry at most every 5 minutes.
+  if (!(await isDeployed(n, a.address))) {
+    const sent = await send(n, [deployCall(n, a)])
+    await event(ctx, { address: a.address, wallet, kind: 'account', title: 'Account created', detail: { feeMode: 'creation' }, txHash: sent.hash })
+  }
+  await markDeployed(ctx, a.address)
+  return a.address
 }
 
 export async function markDeployed(ctx: Ctx, address: string) {

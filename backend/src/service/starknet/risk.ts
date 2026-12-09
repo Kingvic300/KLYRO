@@ -41,9 +41,8 @@ export function assess(i: RiskInput): Risk[] {
   if (state.exists && i.signer && !state.passkeys.includes(i.signer))
     add('block', 'device_not_added', 'This device is not set up for this', 'Approve it from the device you set Klyro up with, or add this device in Security first.')
   if (state.lock && external) add('block', 'locked', 'The account is locked', `It was locked by ${state.lock.byGuardian ? `a guardian (${short(state.lock.by)})` : 'you'}. Unlock it with your passkey before sending.`)
-  // Not deployed and empty: there is nothing to protect yet, and Klyro deploys only accounts that hold money.
-  if (!state.exists && !Object.values(state.balances).some((b) => BigInt(b) > 0n))
-    add('block', 'not_live', isSettings(a) ? 'Nothing to change yet' : 'Add money first', isSettings(a) ? 'This part of your wallet goes live once it holds money. Your settings apply to it from then on.' : 'Receive or deposit any amount first.')
+  // The account is deployed when the wallet is created; a payment from an empty one has nothing to send.
+  if (!state.exists && external && !Object.values(state.balances).some((b) => BigInt(b) > 0n)) add('block', 'not_live', 'Add money first', 'Receive or deposit any amount first.')
 
   for (const to of counterparties(a)) {
     if (n.denylist.has(to)) add('block', 'denylisted', `${short(to)} is a known drainer`, "This address is on Klyro's list of addresses that steal funds. Nothing will be signed.")

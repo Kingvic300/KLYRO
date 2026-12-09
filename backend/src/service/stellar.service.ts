@@ -32,6 +32,8 @@ import { assess } from './stellar/risk'
 import { MIN_STARTING_XLM, openActivation } from './stellar/activations'
 import { insights, monthSummary, search } from './stellar/insights'
 import { lastUpkeep } from './stellar/upkeep'
+import { createStarknetAccount, walletAccount } from './starknet/wallet'
+import { starknetNet } from './starknet/net'
 import { verifiedMerchants } from './stellar/merchants'
 import { encryptSecret } from './stellar/secrets'
 import { event, seenDevice } from './stellar/events'
@@ -173,7 +175,24 @@ export class StellarService {
       await event(ctx, { address, kind: 'account', title: 'Account created', detail: { device: i.label, feeMode: 'creation' }, ipHash: ipHash })
     }
     await seenDevice(ctx, address, i.device)
-    return { address, tx: null, explorer: null, deployed: await accountExists(n, address) }
+    // One Klyro wallet, two accounts: the Starknet one is registered now and deployed in the background.
+    let starknet: string | null = null
+    try {
+      starknet = await this.starknetFor(address)
+    } catch (e) {
+      ctx.log.warn({ err: (e as Error).message, address }, 'starknet account not registered')
+    }
+    return { address, starknet, tx: null, explorer: null, deployed: await accountExists(n, address) }
+  }
+
+  /** Registers the wallet's Starknet account and deploys it without waiting (retried on later reads). */
+  private async starknetFor(wallet: string) {
+    const ctx = this.ctx
+    const sn = starknetNet(ctx)
+    if (!sn) return null
+    const a = await walletAccount(ctx, sn, wallet)
+    if (!a.deployed) void createStarknetAccount(ctx, wallet).catch((e) => ctx.log.warn({ err: (e as Error).message, wallet }, 'starknet deploy failed'))
+    return a.address
   }
 
   /**
