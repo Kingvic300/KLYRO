@@ -36,7 +36,7 @@ export const scannerSupported = () => typeof navigator !== 'undefined' && !!navi
  */
 async function decode(src: HTMLVideoElement | ImageBitmap, detector: Detector | null, canvas: HTMLCanvasElement, pass = 0): Promise<string | null> {
   if (detector) {
-    const codes = await detector.detect(src).catch(() => [])
+    const codes = await detector.detect(src)
     return codes[0]?.rawValue ?? null
   }
   const w = src instanceof HTMLVideoElement ? src.videoWidth : src.width
@@ -67,6 +67,25 @@ const nextFrame = (v: HTMLVideoElement) =>
     else requestAnimationFrame(() => r())
   })
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+/**
+ * The camera, retried: a phone often refuses a camera that was released a moment ago (the scanner
+ * just closed, or another tab let go) with NotReadableError or AbortError. Too strict a request on
+ * an old camera falls back to any camera.
+ */
+async function openCamera(isStopped: () => boolean): Promise<MediaStream> {
+  const wanted: MediaStreamConstraints = { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } }
+  for (let i = 0; ; i++) {
+    try {
+      return await navigator.mediaDevices.getUserMedia(i >= 2 ? { video: true } : wanted)
+    } catch (e) {
+      const name = (e as DOMException).name
+      if (name === 'NotAllowedError' || name === 'SecurityError' || i >= 3 || isStopped()) throw e
+      await sleep(250 * (i + 1))
+    }
+  }
+}
+
 export function QrScanner({ onResult, auto = false }: { onResult: (text: string) => void; auto?: boolean }) {
   const video = useRef<HTMLVideoElement>(null)
   const canvas = useRef<HTMLCanvasElement | null>(null)
@@ -76,6 +95,9 @@ export function QrScanner({ onResult, auto = false }: { onResult: (text: string)
   const getDecoder = () => (detector.current ??= getDetector())
   const [supported] = useState(scannerSupported)
   const pad = () => (canvas.current ??= document.createElement('canvas'))
+  // The latest handler, without restarting the camera when the parent re-renders with a new one.
+  const result = useRef(onResult)
+  result.current = onResult
 
   useEffect(() => {
     if (!on) return
@@ -84,9 +106,7 @@ export function QrScanner({ onResult, auto = false }: { onResult: (text: string)
     ;(async () => {
       try {
         const ready = getDecoder().then((d) => (d ? d : (loadJsQr(), null))) // load the decoder while the camera starts
-        const got = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
-        })
+        const got = await openCamera(() => stop)
         // Closed or restarted while the camera was starting: release it and let the newer start win.
         if (stop || !video.current) return got.getTracks().forEach((t) => t.stop())
         stream = got
@@ -95,23 +115,39 @@ export function QrScanner({ onResult, auto = false }: { onResult: (text: string)
         const caps = (track?.getCapabilities?.() ?? {}) as { focusMode?: string[] }
         if (caps.focusMode?.includes('continuous')) track.applyConstraints({ advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet] }).catch(() => {})
         video.current.srcObject = stream
-        await video.current.play()
-        const d = await ready
+        // play() is interrupted (AbortError) when the video is re-attached; the stream still plays.
+        await video.current.play().catch((e: DOMException) => {
+          if (e.name !== 'AbortError') throw e
+        })
+        let d = await ready
+        let detectorFails = 0
         // One frame at a time, as fast as the decoder allows: no fixed wait between tries.
         for (let pass = 0; !stop; pass++) {
           await nextFrame(video.current)
           if (stop) return
-          const text = await decode(video.current, d, pad(), pass).catch(() => null)
+          if (!video.current) return
+          const text = await decode(video.current, d, pad(), pass).catch(() => {
+            // Some builds ship a BarcodeDetector that throws on every frame: read with jsQR instead.
+            if (d && ++detectorFails >= 5) (d = null), loadJsQr()
+            return null
+          })
           if (text) {
             haptic('success')
-            onResult(text)
+            result.current(text)
             setOn(false)
             return
           }
         }
-      } catch {
+      } catch (e) {
         if (stop) return // interrupted by a restart, not a camera problem
-        setError('Camera not available. Allow camera access, or upload a photo of the code.')
+        const name = (e as DOMException).name
+        setError(
+          name === 'NotAllowedError' || name === 'SecurityError'
+            ? 'Camera access is blocked. Allow the camera for this site in your browser settings, or upload a photo of the code.'
+            : name === 'NotFoundError'
+              ? 'No camera found. Upload a photo of the code instead.'
+              : 'The camera is busy or did not start. Close other apps using it and tap Scan QR again, or upload a photo.',
+        )
         setOn(false)
       }
     })()
@@ -119,7 +155,7 @@ export function QrScanner({ onResult, auto = false }: { onResult: (text: string)
       stop = true
       stream?.getTracks().forEach((t) => t.stop())
     }
-  }, [on, onResult])
+  }, [on])
 
   if (!supported) return <p className="text-xs text-dim">This browser can't use the camera. Paste the address or link instead.</p>
   return (
@@ -146,7 +182,9 @@ export function QrScanner({ onResult, auto = false }: { onResult: (text: string)
               onChange={async (e) => {
                 const f = e.target.files?.[0]
                 if (!f) return
-                const text = await decode(await createImageBitmap(f), await getDecoder(), pad()).catch(() => null)
+                const bmp = await createImageBitmap(f).catch(() => null)
+                const text = bmp && (await decode(bmp, await getDecoder(), pad()).catch(() => decode(bmp, null, pad()).catch(() => null)))
+                e.target.value = '' // the same photo again still fires a change
                 if (text) (haptic('success'), onResult(text))
                 else setError('No QR code found in that photo.')
               }}
