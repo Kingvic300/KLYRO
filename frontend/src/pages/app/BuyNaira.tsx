@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react'
 import { AnimatePresence } from 'motion/react'
 import { SuccessScreen } from '../../components/SuccessScreen'
 import { BadgeCheck, Check, Landmark, Loader2, ShoppingCart } from 'lucide-react'
-import { StellarGate, useStellarState } from '../../components/StellarGate'
-import { Button, CopyText, Dot, Field, PageHead, Panel, Skeleton, SkeletonPanel, cx } from '../../components/ui'
+import { useStellarState } from '../../components/StellarGate'
+import { Button, CopyText, Dot, Field, Panel, SkeletonPanel, cx } from '../../components/ui'
+import { nairaChanged } from '../../lib/nairaStatus'
 import { toast } from '../../components/Toast'
 import { cashout, onramp, type OnrampOrder } from '../../lib/stellar'
 import { DatePicker } from '../../components/DatePicker'
@@ -33,18 +34,8 @@ const markSent = (id: string) => localStorage.setItem(SENT, JSON.stringify([...s
 
 export const naira = (n: number | string) => `₦${Number(n).toLocaleString(undefined, { maximumFractionDigits: 2 })}`
 
-export default function BuyNaira() {
-  return (
-    <>
-      <PageHead title="Buy">Pay naira by bank transfer and get USDC in your Klyro account. Verify your NIN once, then every purchase is one transfer.</PageHead>
-      <StellarGate>
-        <BuyFlow />
-      </StellarGate>
-    </>
-  )
-}
-
-function BuyFlow() {
+/** Naira in: verify once, then pick an amount, transfer it, and follow it until the USDC lands. */
+export function BuyFlow() {
   const { address, reload } = useStellarState()
   const [opts, setOpts] = useState<Awaited<ReturnType<typeof onramp.options>> | null>(null)
   const [verified, setVerified] = useState<boolean | null>(null)
@@ -55,6 +46,7 @@ function BuyFlow() {
 
   const refresh = () => {
     if (address) onramp.list(address).then((r) => setOrders(r.items), () => setOrders([]))
+    nairaChanged()
   }
   const loadOpts = () => onramp.options().then(setOpts, () => setOpts({ enabled: false, reason: 'The Klyro server is not reachable.', rate: null, feeBps: 0, minNgn: 0, maxNgn: 0 }))
   // No rate yet (the server was waking up, or the provider was slow): keep asking until there is one.
@@ -95,10 +87,7 @@ function BuyFlow() {
 
   if (!address || !opts || verified === null)
     return (
-      <div className="grid gap-5 lg:grid-cols-[1.2fr_1fr]">
-        <SkeletonPanel rows={4} />
-        <SkeletonPanel rows={3} />
-      </div>
+      <SkeletonPanel rows={4} />
     )
   if (!opts.enabled)
     return (
@@ -127,31 +116,7 @@ function BuyFlow() {
   return (
     <>
     {celebrate}
-    <div className="grid gap-5 lg:grid-cols-[1.2fr_1fr]">
       {!verified ? <Verify address={address} onDone={() => setVerified(true)} /> : tracking ? <Confirming order={tracking} onBack={() => (localStorage.setItem(SENT, JSON.stringify(sentIds().filter((x) => x !== tracking.id))), setSent(sentIds()))} /> : live ? <PayIn order={live} onSent={() => (markSent(live.id), setSent(sentIds()))} /> : <Amount address={address} opts={opts} onOrder={refresh} onRetry={loadOpts} />}
-      <Panel label="Recent purchases">
-        <div className="space-y-2 p-5 text-sm">
-          {!orders ? (
-            <Skeleton className="h-14 w-full" />
-          ) : orders.length === 0 ? (
-            <p className="text-dim">No purchases yet. Your first one shows up here with its status.</p>
-          ) : (
-            orders.slice(0, 8).map((o) => (
-              <div key={o.id} className="rounded-xl border border-line px-4 py-3">
-                <p className="font-medium">
-                  {o.deliverUsdc} USDC for {naira(o.amountNgn)}
-                </p>
-                <p className="flex items-center gap-2 text-xs text-dim">
-                  <Dot tone={o.status === 'delivered' || o.status === 'refunded' ? 'acid' : o.status === 'failed' ? 'bad' : o.status === 'expired' ? 'dim' : 'warn'} />
-                  {LABEL[o.status]}
-                </p>
-                {o.error && <p className="text-xs text-bad">{o.error}</p>}
-              </div>
-            ))
-          )}
-        </div>
-      </Panel>
-    </div>
     </>
   )
 }
@@ -273,7 +238,7 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
     }
   }
   return (
-    <Panel label="Buy USDC" aside={<ShoppingCart className="size-3.5 text-dim" />}>
+    <Panel label="Add naira" aside={<ShoppingCart className="size-3.5 text-dim" />}>
       <div className="space-y-3 p-5">
         <Field label="You pay" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} suffix="NGN" />
         <div className="flex flex-wrap gap-2">

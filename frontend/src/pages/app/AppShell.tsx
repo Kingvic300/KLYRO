@@ -93,11 +93,6 @@ const sections: { label: string; to: string; soon?: boolean }[][] = [
     { label: 'Recovery', to: '/app/security/recovery' },
     { label: 'Activity', to: '/app/security/activity' },
   ],
-  [
-    { label: 'Buy', to: '/app/buy' },
-    { label: 'Cash out', to: '/app/cash-out' },
-    { label: 'Bills and airtime', to: '/app/bills', soon: true },
-  ],
 
 ]
 

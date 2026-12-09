@@ -30,8 +30,7 @@ import Portfolio from './pages/app/Portfolio'
 import Chains from './pages/app/Chains'
 import Connect from './pages/app/Connect'
 import StellarBills from './pages/app/Bills'
-import CashOut from './pages/app/CashOut'
-import BuyNaira from './pages/app/BuyNaira'
+import NairaAccount from './pages/app/NairaAccount'
 import Receipt from './pages/Receipt'
 import PayLink from './pages/PayLink'
 import Claim from './pages/Claim'
@@ -73,8 +72,8 @@ const router = createBrowserRouter([
       { path: 'tokens', element: <Navigate to="/app/portfolio" replace /> },
       { path: 'swap', element: <Swap /> },
       { path: 'activity', element: <Navigate to="/app/history" replace /> },
-      { path: 'buy', element: <BuyNaira /> },
-      { path: 'cash-out', element: <CashOut /> },
+      { path: 'buy', element: <NairaAccount dir="in" /> },
+      { path: 'cash-out', element: <NairaAccount dir="out" /> },
       { path: 'bills', element: <StellarBills /> },
       { path: 'earn', element: <Earn /> },
       { path: 'dapps', element: <DApps /> },
