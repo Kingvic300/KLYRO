@@ -204,6 +204,12 @@ const Env = z.object({
   /** Warn when the relayer holds less STRK than this. */
   STARKNET_RELAYER_MIN_STRK: int.default(50),
   STARKNET_DENYLIST: csv.default([]),
+  /** AVNU, the swap aggregator for STRK, ETH and USDC on Starknet. Defaults follow STARKNET_NETWORK. */
+  STARKNET_SWAP_API: z.string().url().optional(),
+  /** AVNU's exchange contract: the only contract a swap may call (and approve). */
+  STARKNET_SWAP_EXCHANGE: z.string().regex(/^0x[0-9a-fA-F]{1,64}$/).optional(),
+  /** Klyro's fee on a Starknet swap, in basis points of the amount sold. Taken in the same transaction. */
+  STARKNET_SWAP_FEE_BPS: z.coerce.number().int().min(0).max(500).default(20),
   /** Staff who can sign in to Klyro Admin with an email code (comma-separated). Staff add more from the app. */
   STAFF_EMAILS: csv.default([]),
   /** Where new developer access requests are emailed for review (optional). */

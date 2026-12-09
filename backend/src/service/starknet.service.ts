@@ -20,9 +20,10 @@ import type { Reader } from '../decorators/params.decorator'
 import { b64Field } from '../dtos/common.dto'
 import { ApiError, bad, notFound, unauthorized } from '../exception/errors'
 import { b64url, decodeB64, randomToken } from '../utils/encoding'
-import { bytesToBig, challengeBytes, normalize, point, sessionHash, signingHash, webauthnCalldata, type SnCall } from '../gateway/starknet'
+import { bytesToBig, challengeBytes, normalize, point, selector, sessionHash, signingHash, u256, webauthnCalldata, type SnCall } from '../gateway/starknet'
 import { jointChallenge } from '../gateway/joint'
 import { settleApproval } from './approvals'
+import { swapCalls, swapQuote as avnuQuote } from '../gateway/avnu'
 import { matchRpId, normalizeSignature, verifyAssertion } from './auth/webauthn'
 import { uncompressed } from './stellar/core'
 import { build, counterparties, describe, effects, fromUnits, isSettings, starknetAction, starknetAddress, toUnits, unitsOf, type FeeTransfer, type StarknetAction } from './starknet/actions'
@@ -108,6 +109,22 @@ export class StarknetService {
     }
   }
 
+  /** A swap quote through AVNU, for the amount after Klyro's swap fee: what arrives, and at least what. */
+  async swapQuote(query: Reader) {
+    const ctx = this.ctx
+    const n = net(ctx)
+    const q = query(z.object({ wallet, from: z.string().max(80), to: z.string().max(80), amount: z.string().regex(/^\d{1,30}(\.\d{1,18})?$/) }))
+    const a = await walletAccount(ctx, n, q.wallet)
+    const from = tokenOf(n, q.from)
+    const to = tokenOf(n, q.to)
+    if (from.contract === to.contract) throw bad('Pick two different tokens.')
+    const sold = unitsOf(n, q.from, q.amount)
+    const fee = (sold * BigInt(ctx.cfg.STARKNET_SWAP_FEE_BPS)) / 10_000n
+    const r = await avnuQuote(ctx, n.name, from.contract, to.contract, sold - fee, a.address)
+    const minOut = (r.buyAmount * 99n) / 100n
+    return { quoteId: r.quoteId, from: from.symbol, to: to.symbol, amount: q.amount, out: fromUnits(r.buyAmount, to.decimals), minOut: fromUnits(minOut, to.decimals), fee: fee > 0n ? { asset: from.symbol, amount: fromUnits(fee, from.decimals) } : null }
+  }
+
   async prepare(body: Reader) {
     const ctx = this.ctx
     const n = net(ctx)
@@ -116,7 +133,16 @@ export class StarknetService {
     const state = await readAccount(n, a.address)
     const original = i.action
     const settings = isSettings(original)
-    const canCarryFee = original.type === 'transfer' || original.type === 'batch' || original.type === 'approve'
+    const canCarryFee = original.type === 'transfer' || original.type === 'batch' || original.type === 'approve' || original.type === 'swap'
+    // A swap: AVNU's route for the amount after Klyro's swap fee, checked call by call, fee first.
+    let route: SnCall[] = []
+    if (original.type === 'swap') {
+      const from = tokenOf(n, original.from)
+      const sold = unitsOf(n, original.from, original.amount)
+      const fee = (sold * BigInt(ctx.cfg.STARKNET_SWAP_FEE_BPS)) / 10_000n
+      const calls = await swapCalls(ctx, n.name, original.quoteId, a.address, from.contract, sold - fee, 0.01)
+      route = [...(fee > 0n ? [{ to: from.contract, selector: selector('transfer'), calldata: [n.relayerAddress, ...u256(fee)] }] : []), ...calls]
+    }
     const deploy = state.exists ? null : a
     /*
      * Who pays: Klyro pays the deploy, settings changes (STARKNET_SETTINGS_PER_DAY a day; they can't
@@ -129,13 +155,13 @@ export class StarknetService {
     const userPays = canCarryFee && (i.feeMode === 'usdc' || (i.feeMode === 'auto' && overBudget))
     let check: StarknetAction = original
     try {
-      build(n, a.address, original) // too many decimal places for a token, and the like
+      build(n, a.address, original, [], route) // too many decimal places for a token, and the like
     } catch (e) {
       throw bad((e as Error).message)
     }
     const fees: FeeTransfer[] = []
     if (userPays) {
-      const dry = await dryRun(n, a.address, deploy, build(n, a.address, original))
+      const dry = await dryRun(n, a.address, deploy, build(n, a.address, original, [], route))
       const fee = await usdcFee(ctx, feeFri(dry.ok ? dry.feeFri : 10n ** 16n))
       fees.push({ asset: 'USDC', to: n.relayerAddress, amount: fee })
       if (original.type === 'transfer' || original.type === 'batch') {
@@ -167,7 +193,7 @@ export class StarknetService {
       sponsored: { used, perDay },
     }
     if (risks.some((x) => x.level === 'block')) return { id: null, payload: null, preview, blocked: true }
-    const calls = build(n, a.address, original, fees)
+    const calls = build(n, a.address, original, fees, route)
     const dry = await dryRun(n, a.address, deploy, calls)
     if (!dry.ok) {
       preview.risks.push({ level: 'block', code: 'simulation', title: 'The network would refuse this', explain: explainChainError(dry.error) })

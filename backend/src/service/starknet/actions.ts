@@ -38,6 +38,8 @@ export const starknetAction = z.discriminatedUnion('type', [
   // As a guardian: approve moving a friend's account (`ward`, their Starknet account) to a new passkey.
   z.object({ type: z.literal('guardian_approve'), ward: starknetAddress, newKey: b64key }),
   z.object({ type: z.literal('approve'), asset, spender: starknetAddress, amount: z.string().regex(/^\d{1,40}(\.\d{1,18})?$/) }),
+  // Through AVNU: `quoteId` from GET /v1/starknet/swap/quote. The server fetches and checks the route's calls.
+  z.object({ type: z.literal('swap'), from: asset, to: asset, amount, minOut: amount, quoteId: z.string().min(1).max(200) }),
   z.object({ type: z.literal('upgrade'), classHash: z.string().regex(/^0x[0-9a-fA-F]{1,64}$/) }),
 ])
 export type StarknetAction = z.infer<typeof starknetAction>
@@ -77,7 +79,8 @@ export interface FeeTransfer {
 }
 
 /** The calls an action maps to, with fee transfers first (payments only: settings ride alone). */
-export function build(n: StarknetDeployment, account: string, a: StarknetAction, fees: FeeTransfer[] = []): SnCall[] {
+/** `route`: a swap's checked calls (gateway/avnu.ts), with Klyro's swap fee first. */
+export function build(n: StarknetDeployment, account: string, a: StarknetAction, fees: FeeTransfer[] = [], route: SnCall[] = []): SnCall[] {
   const self = (fn: string, calldata: string[] = []): SnCall[] => [{ to: account, selector: selector(fn), calldata }]
   const pay = (t: { asset: string; to: string; amount: string }): SnCall => ({ to: tokenOf(n, t.asset).contract, selector: selector('transfer'), calldata: [normalize(t.to), ...u256(unitsOf(n, t.asset, t.amount))] })
   if (fees.length && isSettings(a)) throw new Error(`${a.type} cannot carry a fee`)
@@ -85,6 +88,9 @@ export function build(n: StarknetDeployment, account: string, a: StarknetAction,
   switch (a.type) {
     case 'transfer':
       return [...feeCalls, pay(a)]
+    case 'swap':
+      if (!route.length) throw new Error('a swap needs its route')
+      return [...feeCalls, ...route]
     case 'batch':
       return [...feeCalls, ...a.transfers.map(pay)]
     case 'approve':
@@ -133,6 +139,11 @@ export interface Effect {
 export function effects(n: StarknetDeployment, a: StarknetAction): Effect[] {
   if (a.type === 'transfer') return [{ asset: tokenOf(n, a.asset).symbol, delta: `-${a.amount}`, counterparty: a.to }]
   if (a.type === 'batch') return a.transfers.map((t) => ({ asset: tokenOf(n, t.asset).symbol, delta: `-${t.amount}`, counterparty: t.to }))
+  if (a.type === 'swap')
+    return [
+      { asset: tokenOf(n, a.from).symbol, delta: `-${a.amount}`, counterparty: 'AVNU' },
+      { asset: tokenOf(n, a.to).symbol, delta: `+${a.minOut}`, counterparty: 'AVNU' },
+    ]
   return []
 }
 
@@ -140,6 +151,8 @@ export function effects(n: StarknetDeployment, a: StarknetAction): Effect[] {
 export function describe(n: StarknetDeployment, a: StarknetAction): { title: string; summary: string; kind: string } {
   const sym = (s: string) => tokenOf(n, s).symbol
   switch (a.type) {
+    case 'swap':
+      return { kind: 'swap', title: `Swap ${a.amount} ${sym(a.from)} for ${sym(a.to)}`, summary: `You're swapping ${a.amount} ${sym(a.from)} for at least ${a.minOut} ${sym(a.to)}. If the price moves past that before it runs, nothing is swapped.` }
     case 'transfer':
       return { kind: 'transfer', title: `Send ${a.amount} ${sym(a.asset)}`, summary: `You're sending ${a.amount} ${sym(a.asset)} to ${short(a.to)}. Klyro pays the network fee.` }
     case 'batch': {

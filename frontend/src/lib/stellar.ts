@@ -247,6 +247,7 @@ export type StellarAction =
   | { type: 'set_recovery'; guardians: string[]; threshold: number; timelockSecs: number }
   | { type: 'cancel_recovery' }
   | { type: 'guardian_approve'; ward: string; newKey: string }
+  | { type: 'swap'; from: string; to: string; amount: string; minOut: string; quoteId: string }
   | { type: 'upgrade'; wasmHash: string }
   | { type: 'approve'; asset: Asset | string; spender: string; amount: string }
 
@@ -936,6 +937,12 @@ export async function usdcShortfall(wallet: string, network: Network, amount: st
   // A little extra covers rounding and a USDC network fee on the payment itself.
   const ask = Math.ceil((need + 0.05) * 100) / 100
   return there >= ask * 1.02 ? ask.toFixed(2) : null
+}
+
+/** Swaps of STRK, ETH and USDC in the wallet (through AVNU, on the wallet's Starknet account). */
+export const starknetSwap = {
+  quote: (wallet: string, from: string, to: string, amount: string) =>
+    call<{ quoteId: string; from: string; to: string; amount: string; out: string; minOut: string; fee: { asset: string; amount: string } | null }>('GET', `/v1/starknet/swap/quote?wallet=${wallet}&from=${from}&to=${to}&amount=${amount}`),
 }
 
 /** Which part of the wallet an action runs on: a 0x… counterparty means Starknet. */

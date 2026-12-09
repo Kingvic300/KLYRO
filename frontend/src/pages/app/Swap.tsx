@@ -3,8 +3,9 @@ import { useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { ArrowDownUp, Check, ChevronDown, X } from 'lucide-react'
 import { Button, PageHead, Panel, Segmented, cx, Skeleton } from '../../components/ui'
-import { bridge, stellarSwap, type Asset, type BridgeDestination, type SwapQuoteStellar } from '../../lib/stellar'
-import { StellarGate, useStellarState } from '../../components/StellarGate'
+import { bridge, myAddress, starknetSwap, stellarSwap, type BridgeDestination } from '../../lib/stellar'
+import { StellarGate } from '../../components/StellarGate'
+import { refreshStarknet, useStarknetConfig, useWalletBalances } from '../../components/StarknetState'
 import { reviewStellar } from '../../components/StellarReview'
 import { toast } from '../../components/Toast'
 
@@ -12,7 +13,7 @@ import { toast } from '../../components/Toast'
 export default function Swap() {
   return (
     <>
-      <PageHead title="Swap">Swap XLM and USDC, or pick a token on another chain to move your money there.</PageHead>
+      <PageHead title="Swap">Swap between the tokens in your wallet, or pick a token on another chain to move your money there.</PageHead>
       <StellarGate>
         <StellarSwap />
       </StellarGate>
@@ -35,7 +36,7 @@ export function TokenBadge({ symbol, className }: { symbol: string; className?: 
 }
 
 /** Pick a token: XLM or USDC on Stellar, or (for what you receive) a token on another chain, which opens the bridge. */
-function TokenSheet({ side, current, onPick, onClose }: { side: 'pay' | 'receive'; current: Asset; onPick: (a: Asset) => void; onClose: () => void }) {
+function TokenSheet({ side, current, tokens, onPick, onClose }: { side: 'pay' | 'receive'; current: Tok; tokens: Tok[]; onPick: (a: Tok) => void; onClose: () => void }) {
   const [dests, setDests] = useState<BridgeDestination[] | null>(side === 'receive' ? null : [])
   const nav = useNavigate()
   useEffect(() => {
@@ -81,11 +82,8 @@ function TokenSheet({ side, current, onPick, onClose }: { side: 'pay' | 'receive
             <X className="size-4" />
           </button>
         </div>
-        <p className="px-3 pt-2 pb-1 text-xs font-medium text-faint">On Stellar</p>
-        <ul>
-          {row('XLM', 'XLM', 'Stellar Lumens', current === 'XLM', () => onPick('XLM'))}
-          {row('USDC', 'USDC', 'USD Coin', current === 'USDC', () => onPick('USDC'))}
-        </ul>
+        <p className="px-3 pt-2 pb-1 text-xs font-medium text-faint">In your wallet</p>
+        <ul>{tokens.map((t) => row(t, t, NAMES[t], current === t, () => onPick(t)))}</ul>
         {side === 'receive' && (
           <>
             <p className="px-3 pt-4 pb-1 text-xs font-medium text-faint">On other chains</p>
@@ -104,7 +102,7 @@ function TokenSheet({ side, current, onPick, onClose }: { side: 'pay' | 'receive
 }
 
 /** `onMax`: the balance becomes a button that puts all of it in. */
-function Side({ label, asset, value, balance, dark, onPick, onMax }: { label: string; asset: Asset; value: ReactNode; balance?: string; dark?: boolean; onPick: () => void; onMax?: () => void }) {
+function Side({ label, asset, value, balance, dark, onPick, onMax }: { label: string; asset: Tok; value: ReactNode; balance?: string; dark?: boolean; onPick: () => void; onMax?: () => void }) {
   return (
     <div className={cx('rounded-3xl p-5 sm:p-6', dark ? 'theme-dark bg-panel text-fg' : 'bg-raise')}>
       <div className="flex items-center justify-between gap-3">
@@ -136,39 +134,78 @@ function Side({ label, asset, value, balance, dark, onPick, onMax }: { label: st
   )
 }
 
-/** XLM ⇄ USDC from the Klyro account through Soroswap. Limits, lock and allowlist apply. */
+/**
+ * The wallet's tokens. XLM swaps with USDC on Stellar (Soroswap); STRK and ETH swap with each other
+ * and USDC on Starknet (AVNU). One screen: the route follows the pair.
+ */
+type Tok = 'XLM' | 'USDC' | 'STRK' | 'ETH'
+const NAMES: Record<Tok, string> = { XLM: 'Stellar Lumens', USDC: 'USD Coin', STRK: 'Starknet', ETH: 'Ether' }
+const onStarknet = (a: Tok, b: Tok) => a === 'STRK' || a === 'ETH' || b === 'STRK' || b === 'ETH'
+/** What `a` can be swapped for. */
+const partners = (a: Tok, sn: boolean): Tok[] => (a === 'XLM' ? ['USDC'] : a === 'USDC' ? (sn ? ['XLM', 'STRK', 'ETH'] : ['XLM']) : (['USDC', 'STRK', 'ETH'] as Tok[]).filter((x) => x !== a))
+interface Quote {
+  amountOut: string
+  minOut: string
+  price: number
+  fee: string
+  feeBps: number
+  network: string
+  /** Stellar: the swap's deadline. Starknet: the route to swap with. */
+  deadline?: number
+  quoteId?: string
+}
+
 function StellarSwap() {
-  const { state, reload } = useStellarState()
-  const [from, setFrom] = useState<Asset>('XLM')
-  const to: Asset = from === 'XLM' ? 'USDC' : 'XLM'
+  const { byNetwork, reload } = useWalletBalances()
+  const snOn = !!useStarknetConfig()?.enabled
+  const [from, setFrom] = useState<Tok>('XLM')
+  const [to, setTo] = useState<Tok>('USDC')
   const [amount, setAmount] = useState('10')
   const [slip, setSlip] = useState(50)
-  const [quote, setQuote] = useState<SwapQuoteStellar | null>(null)
+  const [quote, setQuote] = useState<Quote | null>(null)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   const [sending, setSending] = useState(false)
   const [turn, setTurn] = useState(0)
   const [nonce, setNonce] = useState(0)
   const [picking, setPicking] = useState<'pay' | 'receive' | null>(null)
-  /** Choosing the token already on the other side swaps the two. */
-  const pick = (side: 'pay' | 'receive', a: Asset) => {
+  const sn = onStarknet(from, to)
+  const tokens: Tok[] = snOn ? ['USDC', 'XLM', 'STRK', 'ETH'] : ['USDC', 'XLM']
+  /** Choosing the token already on the other side swaps the two; a token that can't pair picks one that can. */
+  const pick = (side: 'pay' | 'receive', a: Tok) => {
     setPicking(null)
-    const nextFrom = side === 'pay' ? a : a === 'XLM' ? 'USDC' : 'XLM'
-    if (nextFrom !== from) (setFrom(nextFrom), setTurn((n) => n + 1))
+    if (side === 'pay') {
+      if (a === to) return (setFrom(to), setTo(from), setTurn((n) => n + 1))
+      setFrom(a)
+      if (!partners(a, snOn).includes(to)) setTo(partners(a, snOn)[0]!)
+    } else {
+      if (a === from) return (setFrom(to), setTo(from), setTurn((n) => n + 1))
+      setTo(a)
+      if (!partners(a, snOn).includes(from)) setFrom(partners(a, snOn)[0]!)
+    }
   }
   const valid = /^\d{1,15}(\.\d{1,7})?$/.test(amount) && Number(amount) > 0
+
+  const getQuote = async (): Promise<Quote> => {
+    if (!sn) {
+      const q = await stellarSwap.quote(from as 'XLM' | 'USDC', to as 'XLM' | 'USDC', amount, slip)
+      return { amountOut: q.amountOut, minOut: q.minOut, price: q.price, fee: q.fee, feeBps: q.feeBps, network: q.network, deadline: q.deadline }
+    }
+    const q = await starknetSwap.quote(myAddress()!, from, to, amount)
+    return { amountOut: q.out, minOut: q.minOut, price: Number(q.out) / Number(amount), fee: q.fee?.amount ?? '0', feeBps: 20, network: 'starknet', quoteId: q.quoteId }
+  }
 
   useEffect(() => {
     if (!valid) return setQuote(null)
     setBusy(true)
     const t = setTimeout(() => {
-      stellarSwap
-        .quote(from, to, amount, slip)
+      getQuote()
         .then((q) => (setQuote(q), setErr('')))
         .catch((e: Error) => (setQuote(null), setErr(e.message)))
         .finally(() => setBusy(false))
     }, 350)
     return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [amount, from, to, slip, valid, nonce])
   // Prices move: refresh every 15 s.
   useEffect(() => {
@@ -176,7 +213,9 @@ function StellarSwap() {
     return () => clearInterval(t)
   }, [])
 
-  const have = state?.balances[from]
+  // What this swap can spend: the token on the account the swap runs on.
+  const side = (sn ? byNetwork.starknet : byNetwork.stellar) as Record<string, string> | undefined
+  const have = side?.[from]
   const over = have !== undefined && Number(amount) > Number(have)
   /** Never more than the balance: asking for more shows what you have instead. */
   const cap = (v: string) => (have !== undefined && Number(v) > Number(have) ? have : v)
@@ -191,11 +230,14 @@ function StellarSwap() {
     setSending(true)
     try {
       // A fresh quote right before signing, so the minimum reflects the current price.
-      const q = await stellarSwap.quote(from, to, amount, slip)
-      const sent = await reviewStellar({ type: 'swap', from, to, amount, minOut: q.minOut, deadline: q.deadline })
+      const q = await getQuote()
+      const sent = sn
+        ? await reviewStellar({ type: 'swap', from, to, amount, minOut: q.minOut, quoteId: q.quoteId! }, { network: 'starknet' })
+        : await reviewStellar({ type: 'swap', from: from as 'XLM' | 'USDC', to: to as 'XLM' | 'USDC', amount, minOut: q.minOut, deadline: q.deadline! })
       if (sent) {
         toast.success('Swapped', `${amount} ${from} for at least ${q.minOut} ${to}`)
         reload()
+        refreshStarknet()
       }
     } catch (e) {
       toast.error('Not swapped', (e as Error).message)
@@ -203,17 +245,16 @@ function StellarSwap() {
       setSending(false)
     }
   }
-
   return (
     <div className="grid gap-5 xl:grid-cols-[1.4fr_1fr]">
-      <AnimatePresence>{picking && <TokenSheet side={picking} current={picking === 'pay' ? from : to} onPick={(a) => pick(picking, a)} onClose={() => setPicking(null)} />}</AnimatePresence>
+      <AnimatePresence>{picking && <TokenSheet side={picking} current={picking === 'pay' ? from : to} tokens={tokens} onPick={(a) => pick(picking, a)} onClose={() => setPicking(null)} />}</AnimatePresence>
       <Panel>
         <div className="p-5 sm:p-7">
           <Side
             label="You pay"
             asset={from}
             onPick={() => setPicking('pay')}
-            balance={state?.balances[from]}
+            balance={side?.[from]}
             onMax={have !== undefined && Number(have) > 0 ? () => setAmount(have) : undefined}
             value={
               <input
@@ -230,7 +271,7 @@ function StellarSwap() {
               animate={{ rotate: turn * 180 }}
               transition={{ type: 'spring', stiffness: 260, damping: 18 }}
               whileHover={{ scale: 1.08 }}
-              onClick={() => (setFrom(to), setAmount(quote ? String(+Number(quote.amountOut).toFixed(4)) : amount), setTurn((n) => n + 1))}
+              onClick={() => (setFrom(to), setTo(from), setAmount(quote ? String(+Number(quote.amountOut).toFixed(4)) : amount), setTurn((n) => n + 1))}
               className="grid size-12 place-items-center rounded-full border-4 border-panel bg-acid text-on-acid"
               aria-label="Flip tokens"
             >
@@ -242,7 +283,7 @@ function StellarSwap() {
             label="You receive"
             asset={to}
             onPick={() => setPicking('receive')}
-            balance={state?.balances[to]}
+            balance={side?.[to]}
             value={
               <span className={cx('min-w-0 flex-1 truncate font-display text-6xl font-semibold tracking-tight', !quote && 'text-faint')}>
                 <AnimatePresence mode="popLayout">
@@ -261,12 +302,12 @@ function StellarSwap() {
           <p className="mt-3 text-center text-xs text-dim">Your passkey signs. Your limits, lock and allowlist apply, and Klyro pays the network fee.</p>
         </div>
       </Panel>
-      <Panel label={`Quote · Soroswap on Stellar ${quote?.network === 'mainnet' ? '' : 'testnet'}`}>
+      <Panel label="Quote">
         <dl className="divide-y divide-line">
           {[
             ['Rate', quote ? `1 ${from} = ${fmt(quote.price)} ${to}` : '—'],
             ['Minimum received', quote ? `${quote.minOut} ${to}` : '—'],
-            ['Route', `${from} → Soroswap pool → ${to}`],
+            ['Route', sn ? `${from} → AVNU → ${to}` : `${from} → Soroswap pool → ${to}`],
             ['Klyro fee', quote ? `${quote.fee} ${from} (${quote.feeBps / 100}%)` : '—'],
             ['Network fee', 'Free for your first 3 a day, then paid in USDC with the swap'],
           ].map(([k, v]) => (
@@ -276,7 +317,7 @@ function StellarSwap() {
             </div>
           ))}
         </dl>
-        <div className="flex items-center justify-between gap-4 border-t border-line px-5 py-3.5">
+        <div className={cx('flex items-center justify-between gap-4 border-t border-line px-5 py-3.5', sn && 'hidden')}>
           <span className="text-dim">Slippage</span>
           <Segmented value={slip} onChange={setSlip} options={[{ value: 50, label: '0.5%' }, { value: 100, label: '1%' }, { value: 300, label: '3%' }]} />
         </div>

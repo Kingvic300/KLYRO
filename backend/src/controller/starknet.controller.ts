@@ -42,6 +42,12 @@ export class StarknetController {
     return this.svc.receipt(hash)
   }
 
+  @Get('swap/quote')
+  @UseGuards(RateLimit('sn:swapq', 60, 60))
+  swapQuote(@QueryReader() query: Reader) {
+    return this.svc.swapQuote(query)
+  }
+
   @Post('prepare')
   @HttpCode(200)
   @UseGuards(RateLimit('sn:prepare', 60, 60))
