@@ -6,7 +6,7 @@ import { AccessController } from './controller/access.controller'
 import { AccountsController } from './controller/accounts.controller'
 import { AdminController, AdminLoginController } from './controller/admin.controller'
 import { AdminConsoleController } from './controller/admin-console.controller'
-import { AssistantController } from './controller/assistant.controller'
+import { AssistantController, StellarAssistantController } from './controller/assistant.controller'
 import { AuthController } from './controller/auth.controller'
 import { BillsController } from './controller/bills.controller'
 import { BridgeController } from './controller/bridge.controller'
@@ -106,6 +106,7 @@ export class AppModule {
         SystemController,
         WebhooksController,
         AssistantController,
+        StellarAssistantController,
         AuthController,
         AccountsController,
         ContactsController,

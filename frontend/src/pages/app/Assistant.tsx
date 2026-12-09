@@ -10,12 +10,19 @@ import { toast } from '../../components/Toast'
 import { usePortfolio } from '../../lib/hooks'
 import { blocked, type Plan } from '../../lib/plan'
 import { useStore } from '../../lib/store'
+import AssistantStellar from './AssistantStellar'
 
 type Msg = { id: number; from: 'you' | 'klyro'; text: string; plan?: Plan; status?: 'open' | 'signed' | 'dismissed' }
 
 const examples = ['what’s my balance', 'send 20 USDC to …', 'give Tensor a session key for 25 USDC for 2 days', 'set daily limit to 300 USDC', 'turn off sponsorship']
 
+/** Stellar wallets get the Stellar assistant; the older Solana wallet keeps its own. */
 export default function Assistant() {
+  const stellar = useStore((s) => !!s.stellar?.address)
+  return stellar ? <AssistantStellar /> : <SolanaAssistant />
+}
+
+function SolanaAssistant() {
   const account = useStore((s) => s.account)!
   const holdings = usePortfolio(account.vault)
   const [msgs, setMsgs] = useState<Msg[]>([
