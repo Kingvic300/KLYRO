@@ -28,7 +28,7 @@ export const ordersQuery = z.object({ type: z.enum(['cashout', 'onramp']).defaul
 
 export const ledgerReconcileQuery = z.object({ linq: z.enum(['0', '1']).optional(), days: z.coerce.number().int().min(1).max(90).optional() })
 export const paymentsQuery = z.object({ status: z.enum(['created', 'processing', 'source_confirmed', 'awaiting_destination', 'completed', 'refunded', 'failed', 'expired', 'requires_attention']).optional(), cursor: z.string().max(200).optional() })
-export const ledgerTrailParams = z.object({ source: z.enum(['cashout', 'onramp', 'bill']), id: z.string().min(1).max(100) })
+export const ledgerTrailParams = z.object({ source: z.enum(['cashout', 'onramp', 'bill', 'cctp']), id: z.string().min(1).max(100) })
 
 @Injectable()
 export class AdminService {

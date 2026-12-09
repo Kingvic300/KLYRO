@@ -1,0 +1,277 @@
+/**
+ * Cross-chain USDC by Circle CCTP V2: Stellar → Base, through Klyro (route A).
+ *
+ *   1. createTransfer: the order and a payment request to Klyro's paymaster for amount + fee. The
+ *      user pays it like any payment, so the account's limits, allowlist and lock apply.
+ *   2. fundCctp (when the request is paid): the paymaster burns `amount` on Stellar for minting to
+ *      the user's Base address. A burn that surely did not go out is refunded; one whose outcome is
+ *      unknown goes to `requires_attention`, never retried, so a burn can never happen twice.
+ *   3. cctpTick: waits for Circle's attestation, checks the message is exactly this transfer, then
+ *      Klyro's relayer calls receiveMessage on Base. Base accepts a message once (its nonce), and
+ *      anyone may relay it, so retrying the mint is always safe: the nonce is checked first.
+ *
+ * `completed` only once the mint on Base is confirmed. Why route A: the account contract refuses
+ * `approve` of a token with a spending limit (so limits can't be side-stepped), and Circle's
+ * TokenMessengerMinter on Stellar draws on an allowance (a mainnet simulation without one fails with
+ * the token's AllowanceError). Klyro holds the USDC for the seconds between payment and burn.
+ */
+import type { Hex } from 'viem'
+import type { Ctx } from '../../configuration/context'
+import { baseWallet, notSent } from '../../gateway/base'
+import { bad, unavailable } from '../../exception/errors'
+import { randomToken } from '../../utils/encoding'
+import { fromUnits, toUnits } from '../stellar/actions'
+import { paymasterTransfer } from '../stellar/core'
+import { event } from '../stellar/events'
+import { stellarNet, tokens, type StellarDeployment } from '../stellar/net'
+import { DOMAIN, STELLAR_CCTP, attestation, burnFromStellar, evmBytes32, toCctp } from './cctp'
+import { BASE_CCTP } from '../../gateway/base'
+import { CHAINS, bridgeOff } from '../stellar/bridge'
+
+/** How long a transfer waits to be paid. */
+const PAY_WITHIN_MIN = 30
+/** No attestation after this long: a person should look (the worker keeps trying). */
+const LATE_HOURS = 6
+
+export function cctpOff(ctx: Ctx): string | null {
+  if (!ctx.cfg.CCTP_ENABLED) return 'Cross-chain transfers are switched off.'
+  if (!stellarNet(ctx)) return 'Stellar is not configured.'
+  if (!baseWallet(ctx)) return 'No Base relayer key is configured (BASE_RELAYER_KEY).'
+  return null
+}
+
+/** Networks Klyro knows, and what a Klyro account can do on each. */
+export function networks(ctx: Ctx) {
+  const net = stellarNet(ctx)?.name ?? 'mainnet'
+  return [
+    { id: 'stellar', name: 'Stellar', cctpDomain: DOMAIN.stellar, usdc: { native: true, contract: stellarNet(ctx) ? tokens(stellarNet(ctx)!).USDC.contract : null }, klyroAccount: { canSend: true, canReceive: true } },
+    { id: 'base', name: 'Base', cctpDomain: DOMAIN.base, usdc: { native: true, contract: BASE_CCTP[net].usdc }, klyroAccount: { canSend: false, canReceive: true, note: 'Klyro Base wallets can receive but cannot send yet.' } },
+  ]
+}
+
+export interface Route {
+  from: string
+  to: string
+  token: 'USDC'
+  protocol: 'cctp' | 'near_intents'
+  /** True when the token that arrives is the destination chain's native USDC, issued by Circle. */
+  nativeUsdc: boolean
+  available: boolean
+  reason: string | null
+  fees: { klyroBps: number | null; protocol: string | null; network: string }
+  limits: { minUsdc: number; maxUsdc: number } | null
+  /** Seconds, only where there is a reliable figure; otherwise null and a note. */
+  etaSecs: number | null
+  etaNote: string | null
+  notes: string[]
+}
+
+/** Every route Klyro can or cannot take, with the reason when it can't. Nothing here is guessed. */
+export function routes(ctx: Ctx): Route[] {
+  const off = cctpOff(ctx)
+  const bridge = bridgeOff(ctx)
+  const out: Route[] = [
+    {
+      from: 'stellar',
+      to: 'base',
+      token: 'USDC',
+      protocol: 'cctp',
+      nativeUsdc: true,
+      available: !off,
+      reason: off,
+      fees: { klyroBps: ctx.cfg.CCTP_FEE_BPS, protocol: '0', network: 'Paid by Klyro (Stellar and Base gas)' },
+      limits: { minUsdc: ctx.cfg.CCTP_MIN_USDC, maxUsdc: ctx.cfg.CCTP_MAX_USDC },
+      etaSecs: null,
+      etaNote: 'Circle publishes no fixed time for Stellar: a standard transfer is minted once Circle attests the finalized burn.',
+      notes: ['Circle CCTP V2, standard transfer: Circle takes no fee (Klyro sets maxFee to 0).', 'Klyro holds the USDC for the seconds between your payment and the burn.', 'Amounts are in whole cents and smaller units down to 6 decimals; Base USDC has 6.'],
+    },
+    {
+      from: 'base',
+      to: 'stellar',
+      token: 'USDC',
+      protocol: 'cctp',
+      nativeUsdc: true,
+      available: false,
+      reason: 'Klyro Base wallets cannot send yet.',
+      fees: { klyroBps: null, protocol: null, network: 'n/a' },
+      limits: null,
+      etaSecs: null,
+      etaNote: null,
+      notes: [],
+    },
+  ]
+  // The NEAR Intents bridge: a solver network, not Circle. Quoted per transfer.
+  for (const [chain, c] of Object.entries(CHAINS))
+    out.push({
+      from: 'stellar',
+      to: chain,
+      token: 'USDC',
+      protocol: 'near_intents',
+      nativeUsdc: false,
+      available: !bridge,
+      reason: bridge,
+      fees: { klyroBps: ctx.cfg.STELLAR_BRIDGE_FEE_BPS, protocol: 'In the quote', network: 'Paid by Klyro on Stellar' },
+      limits: null,
+      etaSecs: null,
+      etaNote: 'The quote gives an estimate.',
+      notes: [`Bridged by NEAR Intents 1Click to ${c.name}, not by Circle CCTP. What arrives is the token named in the quote.`],
+    })
+  return out
+}
+
+/** The route for a request, or an error saying why it can't go, before anything is signed. */
+export function routeFor(ctx: Ctx, from: string, to: string, token: string): Route {
+  if (token !== 'USDC') throw bad('Only USDC moves between networks with Klyro.')
+  const r = routes(ctx).find((x) => x.from === from && x.to === to && x.protocol === 'cctp')
+  if (!r) throw bad(`Klyro has no CCTP route from ${from} to ${to}.`, 'route_unsupported')
+  if (!r.available) throw unavailable(r.reason ?? 'This route is not available.', 'route_unavailable')
+  return r
+}
+
+/** Klyro's fee for `amount`, rounded up to 6 decimals. */
+export function cctpFee(ctx: Ctx, amount: string) {
+  const u = toUnits(amount)
+  const raw = (u * BigInt(ctx.cfg.CCTP_FEE_BPS) + 9_999n) / 10_000n
+  return fromUnits(((raw + 9n) / 10n) * 10n)
+}
+
+export function publicTransfer(o: Record<string, any>, n?: StellarDeployment | null) {
+  const base = BASE_CCTP[(o.network as 'mainnet' | 'testnet') ?? 'mainnet']
+  return {
+    id: o.id as string,
+    from: o.from_chain as string,
+    to: o.to_chain as string,
+    recipient: o.recipient as string,
+    amount: o.amount as string,
+    fee: o.fee as string,
+    status: o.status as string,
+    stages: {
+      paid: o.paid_tx ?? null,
+      burned: o.burn_tx ?? null,
+      attested: !!o.message_nonce,
+      minted: o.mint_tx ?? null,
+    },
+    received: o.minted_units ? fromUnits(BigInt(o.minted_units) * 10n) : null,
+    refund: o.refund_tx ? { amount: o.refund_amount, tx: o.refund_tx } : null,
+    error: o.error ?? null,
+    explorer: {
+      burn: o.burn_tx && n ? `https://stellar.expert/explorer/${n.name === 'mainnet' ? 'public' : 'testnet'}/tx/${o.burn_tx}` : null,
+      mint: o.mint_tx && /^0x[0-9a-f]{64}$/i.test(o.mint_tx) ? `https://${o.network === 'mainnet' ? '' : 'sepolia.'}basescan.org/tx/${o.mint_tx}` : null,
+    },
+    usdcOnBase: base.usdc,
+    deadline: new Date(o.deadline).toISOString(),
+    createdAt: new Date(o.created_at).toISOString(),
+    updatedAt: new Date(o.updated_at).toISOString(),
+  }
+}
+
+/** Opens a transfer: the order and the payment the user signs to start it. */
+export async function createTransfer(ctx: Ctx, address: string, i: { to: string; recipient: string; amount: string }) {
+  routeFor(ctx, 'stellar', i.to, 'USDC')
+  const n = stellarNet(ctx)!
+  if (!/^0x[0-9a-fA-F]{40}$/.test(i.recipient)) throw bad('That is not a Base address (0x and 40 hex characters).')
+  if (/^0x0{40}$/i.test(i.recipient)) throw bad('That address would burn the USDC for good.')
+  if (!/^\d{1,9}(\.\d{1,6})?$/.test(i.amount)) throw bad('Up to 6 decimals: Base USDC has no smaller unit.')
+  const v = Number(i.amount)
+  if (v < ctx.cfg.CCTP_MIN_USDC || v > ctx.cfg.CCTP_MAX_USDC) throw bad(`Send between ${ctx.cfg.CCTP_MIN_USDC} and ${ctx.cfg.CCTP_MAX_USDC} USDC.`)
+  const fee = cctpFee(ctx, i.amount)
+  const total = fromUnits(toUnits(i.amount) + toUnits(fee))
+  const id = `xc_${randomToken(10)}`
+  const requestId = randomToken(9)
+  const deadline = new Date(Date.now() + PAY_WITHIN_MIN * 60_000)
+  await ctx.db.query(`insert into payment_requests (id, network, to_address, asset, amount, memo, expires_at) values ($1,$2,$3,'USDC',$4,$5,$6)`, [requestId, n.name, n.paymaster.publicKey(), total, `Klyro to Base ${id}`, deadline])
+  const { rows } = await ctx.db.query(
+    `insert into cctp_transfers (id, address, network, from_chain, to_chain, recipient, amount, fee, request_id, deadline) values ($1,$2,$3,'stellar',$4,$5,$6,$7,$8,$9) returning *`,
+    [id, address, n.name, i.to, i.recipient.toLowerCase(), i.amount.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, ''), fee, requestId, deadline],
+  )
+  return { transfer: publicTransfer(rows[0], n), requestId, action: { type: 'transfer' as const, asset: 'USDC', to: n.paymaster.publicKey(), amount: total, memo: `To Base ${id}` } }
+}
+
+/** A send error after which the burn surely did not land (simulation, refused, failed or expired). */
+const surelyNotSent = (e: unknown) => /simulation|send failed|ended as (FAILED|EXPIRED|NOT_FOUND)/i.test((e as Error).message ?? '')
+
+/** Burns once the user has paid Klyro. Returns null when the request is not a CCTP transfer. */
+export async function fundCctp(ctx: Ctx, requestId: string, payer: string) {
+  const n = stellarNet(ctx)
+  if (!n) return null
+  const paidTx = (await ctx.db.query<{ paid_tx: string }>('select paid_tx from payment_requests where id = $1', [requestId])).rows[0]?.paid_tx ?? null
+  const { rows } = await ctx.db.query(`update cctp_transfers set status = 'paid', paid_tx = $2, updated_at = now() where request_id = $1 and status = 'awaiting_payment' returning *`, [requestId, paidTx])
+  const o = rows[0]
+  if (!o) return null
+  try {
+    const sent = await burnFromStellar(n, toUnits(o.amount), o.recipient as Hex)
+    const up = await ctx.db.query(`update cctp_transfers set status = 'burned', burn_tx = $2, error = null, updated_at = now() where id = $1 returning *`, [o.id, sent.hash])
+    await event(ctx, { address: o.address, kind: 'cross_chain', title: `Sending ${o.amount} USDC to Base`, detail: { transferId: o.id, recipient: o.recipient }, txHash: sent.hash, status: 'pending' })
+    return { status: 'burned' as const, order: up.rows[0] }
+  } catch (e) {
+    const msg = (e as Error).message.slice(0, 200)
+    if (!surelyNotSent(e)) {
+      ctx.log.error({ transfer: o.id, err: msg }, 'cctp burn outcome unknown: a person must check before anything else happens')
+      const up = await ctx.db.query(`update cctp_transfers set status = 'requires_attention', error = $2, updated_at = now() where id = $1 returning *`, [o.id, `The burn's outcome is unknown (${msg}). Klyro is checking; nothing will be sent twice.`])
+      return { status: 'requires_attention' as const, order: up.rows[0] }
+    }
+    const total = toUnits(o.amount) + toUnits(o.fee)
+    const back = await paymasterTransfer(n, tokens(n).USDC.contract, payer, total).catch(() => null)
+    const up = await ctx.db.query(`update cctp_transfers set status = $2, refund_amount = $3, refund_tx = $4, error = $5, updated_at = now() where id = $1 returning *`, [
+      o.id,
+      back ? 'refunded' : 'requires_attention',
+      fromUnits(total),
+      back?.hash ?? null,
+      back ? 'Could not burn on Stellar; refunded in full.' : `The burn failed and the refund failed too: ${msg}`,
+    ])
+    await event(ctx, { address: o.address, kind: 'cross_chain', title: back ? `Transfer to Base could not start; ${fromUnits(total)} USDC refunded` : 'Transfer to Base could not start; refund pending', detail: { transferId: o.id }, txHash: back?.hash ?? null, status: 'failed' })
+    return { status: 'failed' as const, order: up.rows[0] }
+  }
+}
+
+/** Follows burned transfers to their mint on Base, and expires unpaid ones (worker). */
+export async function cctpTick(ctx: Ctx) {
+  const n = stellarNet(ctx)
+  const w = baseWallet(ctx)
+  await ctx.db.query(`update cctp_transfers set status = 'expired', updated_at = now() where status = 'awaiting_payment' and deadline < now()`)
+  if (!n || !w) return 0
+  const { rows } = await ctx.db.query(
+    `select * from cctp_transfers
+      where status in ('burned', 'attested') or (status = 'requires_attention' and burn_tx is not null and mint_tx is null and message_nonce is null and error like 'Circle%')
+      order by updated_at limit 20`,
+  )
+  for (const o of rows) await advance(ctx, n, w, o).catch((e) => ctx.log.warn({ transfer: o.id, err: (e as Error).message }, 'cctp advance failed'))
+  return rows.length
+}
+
+async function advance(ctx: Ctx, n: StellarDeployment, w: NonNullable<ReturnType<typeof baseWallet>>, o: Record<string, any>) {
+  const a = await attestation(ctx, n.name, DOMAIN.stellar, o.burn_tx)
+  if (!a) {
+    if (Date.now() - new Date(o.updated_at).getTime() > LATE_HOURS * 3600_000 && o.status !== 'requires_attention')
+      await ctx.db.query(`update cctp_transfers set status = 'requires_attention', error = $2, updated_at = now() where id = $1`, [o.id, `Circle has not attested the burn after ${LATE_HOURS} hours. Klyro keeps checking; the USDC is not lost.`])
+    return
+  }
+  // Only ever mint exactly what this transfer burned, to exactly its recipient.
+  const p = a.parsed
+  const want = toCctp(toUnits(o.amount))
+  if (p.destinationDomain !== DOMAIN.base || p.mintRecipient.toLowerCase() !== evmBytes32(o.recipient).toLowerCase() || p.amount !== want) {
+    await ctx.db.query(`update cctp_transfers set status = 'requires_attention', message_nonce = $2, error = $3, updated_at = now() where id = $1`, [o.id, p.nonce, 'The attested message does not match this transfer. A person must check it.'])
+    ctx.log.error({ transfer: o.id, parsed: { ...p, amount: p.amount.toString(), feeExecuted: p.feeExecuted.toString() } }, 'cctp message mismatch')
+    return
+  }
+  if (o.status !== 'attested') await ctx.db.query(`update cctp_transfers set status = 'attested', message_nonce = $2, error = null, updated_at = now() where id = $1`, [o.id, p.nonce])
+  const minted = (p.amount - p.feeExecuted).toString()
+  // Already received on Base (by us on an earlier try, or by anyone: receiveMessage is open).
+  if (await w.nonceUsed(p.nonce)) return finish(ctx, o, 'relayed', minted)
+  try {
+    const hash = await w.receive(a.message, a.attestation)
+    return finish(ctx, o, hash, minted)
+  } catch (e) {
+    // Safe to try again next pass: the nonce check above stops a second mint.
+    await ctx.db.query(`update cctp_transfers set attempts = attempts + 1, error = $2, updated_at = now() where id = $1`, [o.id, `Minting on Base failed${notSent(e) ? ' before sending' : ''}: ${(e as Error).message.slice(0, 160)}. Retrying.`])
+    if (o.attempts + 1 >= 10) await ctx.db.query(`update cctp_transfers set status = 'requires_attention' where id = $1`, [o.id])
+  }
+}
+
+async function finish(ctx: Ctx, o: Record<string, any>, mintTx: string, mintedUnits: string) {
+  const { rowCount } = await ctx.db.query(`update cctp_transfers set status = 'completed', mint_tx = $2, minted_units = $3, error = null, updated_at = now() where id = $1 and status <> 'completed'`, [o.id, mintTx, mintedUnits])
+  if (rowCount)
+    await event(ctx, { address: o.address, kind: 'cross_chain', title: `${fromUnits(BigInt(mintedUnits) * 10n)} USDC arrived on Base`, detail: { transferId: o.id, recipient: o.recipient, mintTx }, txHash: o.burn_tx, status: 'confirmed' })
+}
+
+export { STELLAR_CCTP }

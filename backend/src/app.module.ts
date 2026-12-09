@@ -70,6 +70,8 @@ import { StellarService } from './service/stellar.service'
 import { StellarEmailService } from './service/stellar-email.service'
 import { StellarEmailController } from './controller/stellar-email.controller'
 import { PaymentsService } from './service/payments.service'
+import { CrossChainService } from './service/cross-chain.service'
+import { CrossChainController, WalletCrossChainController } from './controller/cross-chain.controller'
 import { ConnectPaymentsController, WalletPaymentsController } from './controller/payments.controller'
 import { SuiService } from './service/sui.service'
 import { StarknetService } from './service/starknet.service'
@@ -95,6 +97,8 @@ export class AppModule {
         StellarEmailController,
         WalletPaymentsController,
         ConnectPaymentsController,
+        CrossChainController,
+        WalletCrossChainController,
         BillsController,
         BridgeController,
         CashoutController,
@@ -136,6 +140,7 @@ export class AppModule {
         StellarService,
         StellarEmailService,
         PaymentsService,
+        CrossChainService,
         BillsService,
         BridgeService,
         CashoutService,

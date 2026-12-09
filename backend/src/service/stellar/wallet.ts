@@ -14,6 +14,7 @@ import { webhookRequest } from '../connect/amounts'
 import { usdPrice } from '../../gateway/market'
 import { fulfilBill } from './bills'
 import { fundBridge } from './bridge'
+import { fundCctp } from '../cctp/transfers'
 import { fundActivation } from './activations'
 import { fundCashout } from './cashout'
 import { fulfilUsername } from './usernames'
@@ -155,7 +156,7 @@ export async function checkRequest(ctx: Ctx, id: string, a: StellarAction) {
  */
 /** What Klyro did with a payment made to it (a cash-out, bridge or new account), for the success screen. */
 export interface PaidOutcome {
-  kind: 'cashout' | 'bridge' | 'activation'
+  kind: 'cashout' | 'bridge' | 'activation' | 'cross_chain'
   status: string
   ok: boolean
   error: string | null
@@ -179,6 +180,9 @@ export async function markPaid(ctx: Ctx, n: StellarDeployment, id: string, payer
   const br = await fundBridge(ctx, id, payer)
   if (br) outcome = { kind: 'bridge', status: br.order.status, ok: br.status === 'deposited', error: br.status === 'deposited' ? null : (br.order.error ?? null) }
   if (br) await event(ctx, { address: payer, kind: 'bridge', title: br.status === 'deposited' ? `Bridge started: ${br.order.amount_in} ${br.order.asset}` : 'Bridge could not start; refunded', detail: { orderId: br.order.id, recipient: br.order.recipient }, txHash: br.order.deposit_tx, status: br.status === 'deposited' ? 'confirmed' : 'failed' })
+  // USDC to Base by Circle CCTP: burn now (or pay back).
+  const xc = await fundCctp(ctx, id, payer)
+  if (xc) outcome = { kind: 'cross_chain', status: xc.order.status, ok: xc.status === 'burned', error: xc.status === 'burned' ? null : (xc.order.error ?? null) }
   // XLM to an account that did not exist: create it with that XLM now, or pay it back.
   const act = await fundActivation(ctx, id, payer)
   if (act) outcome = { kind: 'activation', status: act.order.status, ok: act.status === 'created', error: act.status === 'created' ? null : (act.order.error ?? null) }

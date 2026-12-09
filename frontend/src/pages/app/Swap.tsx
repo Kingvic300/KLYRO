@@ -92,7 +92,7 @@ function TokenSheet({ side, current, tokens, onPick, onClose }: { side: 'pay' | 
             ) : dests.length === 0 ? (
               <p className="px-3 py-2 text-sm text-dim">Moving to other chains is not available right now.</p>
             ) : (
-              <ul>{dests.map((d) => row(d.assetId, d.symbol, `On ${d.chainName}`, false, () => nav(`/app/networks?bridge=${encodeURIComponent(d.assetId)}`)))}</ul>
+              <ul>{dests.map((d) => row(d.assetId, d.symbol, `On ${d.chainName}`, false, () => nav(`/app/cross-chain?bridge=${encodeURIComponent(d.assetId)}`)))}</ul>
             )}
           </>
         )}

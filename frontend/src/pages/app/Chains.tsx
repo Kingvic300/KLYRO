@@ -17,7 +17,6 @@ export default function Chains() {
         Your Klyro account lives on Stellar. Watch wallets on Solana, Ethereum, Base, Starknet and Sui to see everything in one place. Watched wallets are read-only: Klyro never holds their keys.
       </PageHead>
       <motion.div initial="hidden" animate="show" className="grid gap-5 lg:grid-cols-3">
-        <Bridge />
         <SuiAccount />
         <BaseAccount />
         <Unified />
@@ -352,10 +351,10 @@ const BRIDGE_LABEL: Record<BridgeOrder['status'], string> = {
 const BRIDGE_DONE = new Set<BridgeOrder['status']>(['success', 'refunded', 'failed', 'expired', 'awaiting_deposit'])
 
 /** Moves USDC or XLM from the Klyro account to another chain, through NEAR Intents 1Click. */
-function Bridge() {
+export function Bridge() {
   const address = myAddress()
   const [opts, setOpts] = useState<{ available: boolean; reason?: string; destinations: BridgeDestination[] } | null | 'failed'>(null)
-  // Swap hands over the token picked on another chain: /app/networks?bridge=<assetId>
+  // Swap hands over the token picked on another chain: /app/cross-chain?bridge=<assetId>
   const [params] = useSearchParams()
   const [asset, setAsset] = useState<'USDC' | 'XLM'>('USDC')
   const [amount, setAmount] = useState('')
@@ -384,7 +383,7 @@ function Bridge() {
   if (!opts) return <SkeletonPanel className="lg:col-span-3" rows={3} />
   if (!opts.available)
     return (
-      <Panel className="lg:col-span-3" label="Bridge to another chain" aside={<ArrowRightLeft className="size-3.5 text-dim" />}>
+      <Panel className="lg:col-span-3" label="Other chains · NEAR Intents bridge" aside={<ArrowRightLeft className="size-3.5 text-dim" />}>
         <p className="p-5 text-sm text-dim">{opts.reason}</p>
       </Panel>
     )
@@ -408,7 +407,7 @@ function Bridge() {
     }
   }
   return (
-    <Panel className="lg:col-span-3" label="Bridge to another chain" aside={<ArrowRightLeft className="size-3.5 text-dim" />}>
+    <Panel className="lg:col-span-3" label="Other chains · NEAR Intents bridge" aside={<ArrowRightLeft className="size-3.5 text-dim" />}>
       <div className="grid gap-5 p-5 md:grid-cols-2">
         <div className="space-y-3">
           <Segmented value={asset} options={[{ value: 'USDC', label: 'USDC' }, { value: 'XLM', label: 'XLM' }]} onChange={setAsset} />

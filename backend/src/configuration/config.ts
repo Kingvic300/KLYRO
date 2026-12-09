@@ -77,6 +77,15 @@ const Env = z.object({
   PAYCREST_API_URL: z.string().url().default('https://api.paycrest.io'),
   /** Klyro's settlement wallet on Base (0x + 64 hex): receives Paycrest's USDC and pays Paycrest. Holds a little ETH for gas. */
   PAYCREST_BASE_SETTLEMENT_KEY: z.string().regex(/^0x[0-9a-fA-F]{64}$/).optional(),
+  /** Klyro's relayer on Base (0x + 64 hex): completes CCTP transfers into Base (receiveMessage) and pays the gas. Holds ETH only, never USDC. Falls back to PAYCREST_BASE_SETTLEMENT_KEY. */
+  BASE_RELAYER_KEY: z.string().regex(/^0x[0-9a-fA-F]{64}$/).optional(),
+  /** Cross-chain USDC by Circle CCTP (Stellar → Base). Off by default; needs BASE_RELAYER_KEY with ETH for gas. */
+  CCTP_ENABLED: bool.default(false),
+  /** Klyro's fee on a CCTP transfer, in basis points of the amount (it covers Base gas). */
+  CCTP_FEE_BPS: int.max(500).default(10),
+  /** Smallest and largest CCTP transfer, in USDC. Klyro holds a transfer for seconds between the payment and the burn. */
+  CCTP_MIN_USDC: z.coerce.number().positive().default(1),
+  CCTP_MAX_USDC: z.coerce.number().positive().default(10_000),
   /** Base JSON-RPC URL. Defaults to the public endpoint of the Base network paired with STELLAR_NETWORK. */
   BASE_RPC_URL: z.string().url().optional(),
   /** Warn (health and logs) when the settlement wallet's ETH falls below this, in wei (default 0.0002 ETH). */

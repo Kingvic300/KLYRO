@@ -552,6 +552,46 @@ export interface BridgeOrder {
   deadline: string
   createdAt: string
 }
+export interface CrossChainRoute {
+  from: string
+  to: string
+  token: 'USDC'
+  protocol: 'cctp' | 'near_intents'
+  nativeUsdc: boolean
+  available: boolean
+  reason: string | null
+  fees: { klyroBps: number | null; protocol: string | null; network: string }
+  limits: { minUsdc: number; maxUsdc: number } | null
+  etaSecs: number | null
+  etaNote: string | null
+  notes: string[]
+}
+export type CrossChainStatus = 'awaiting_payment' | 'paid' | 'burned' | 'attested' | 'completed' | 'refunded' | 'failed' | 'expired' | 'requires_attention'
+export interface CrossChainTransfer {
+  id: string
+  from: string
+  to: string
+  recipient: string
+  amount: string
+  fee: string
+  status: CrossChainStatus
+  stages: { paid: string | null; burned: string | null; attested: boolean; minted: string | null }
+  received: string | null
+  refund: { amount: string; tx: string } | null
+  error: string | null
+  explorer: { burn: string | null; mint: string | null }
+  deadline: string
+  createdAt: string
+  updatedAt: string
+}
+/** Cross-chain USDC by Circle CCTP (Stellar → Base), through Klyro. */
+export const crossChain = {
+  routes: () => call<{ routes: CrossChainRoute[] }>('GET', '/v1/cross-chain/routes'),
+  create: (address: string, body: { to: 'base'; recipient: string; amount: string }) =>
+    call<{ transfer: CrossChainTransfer; requestId: string; action: StellarAction }>('POST', `/v1/stellar/accounts/${address}/cross-chain`, body, true),
+  list: (address: string) => call<{ items: CrossChainTransfer[] }>('GET', `/v1/stellar/accounts/${address}/cross-chain`, undefined, true),
+}
+
 export const bridge = {
   options: () => call<{ available: boolean; reason?: string; destinations: BridgeDestination[] }>('GET', '/v1/stellar/bridge/options'),
   quote: (address: string, body: { asset: 'XLM' | 'USDC'; amount: string; destAsset: string; recipient: string }) =>

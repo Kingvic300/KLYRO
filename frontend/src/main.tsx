@@ -28,6 +28,7 @@ import Requests from './pages/app/Requests'
 import RecurringPage from './pages/app/Recurring'
 import Portfolio from './pages/app/Portfolio'
 import Chains from './pages/app/Chains'
+import CrossChain from './pages/app/CrossChain'
 import Connect from './pages/app/Connect'
 import StellarBills from './pages/app/Bills'
 import NairaAccount from './pages/app/NairaAccount'
@@ -97,6 +98,7 @@ const router = createBrowserRouter([
       { path: 'recurring', element: <RecurringPage /> },
       { path: 'portfolio', element: <Portfolio /> },
       { path: 'networks', element: <Chains /> },
+      { path: 'cross-chain', element: <CrossChain /> },
       { path: 'connect', element: <Connect /> },
       { path: 'stellar-bills', element: <Navigate to="/app/bills" replace /> },
       { path: 'dev', element: <Navigate to="/console" replace /> },

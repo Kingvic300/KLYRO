@@ -14,7 +14,7 @@ import { tx } from '../../data/db'
 import { randomToken } from '../../utils/encoding'
 
 export type Status = 'created' | 'processing' | 'source_confirmed' | 'awaiting_destination' | 'completed' | 'refunded' | 'failed' | 'expired' | 'requires_attention'
-export type Source = 'cashout' | 'onramp' | 'bill' | 'bridge'
+export type Source = 'cashout' | 'onramp' | 'bill' | 'bridge' | 'cctp'
 export const FINAL: Status[] = ['completed', 'refunded', 'failed', 'expired']
 
 export interface Leg {
@@ -28,7 +28,7 @@ export interface Leg {
   asset?: string | null
 }
 export interface Projection {
-  kind: 'cash_out' | 'buy' | 'bill' | 'bridge'
+  kind: 'cash_out' | 'buy' | 'bill' | 'bridge' | 'cross_chain'
   address: string
   appId: string | null
   status: Status
@@ -219,16 +219,57 @@ export function deriveBridge(o: Row): Projection {
   }
 }
 
+/** Circle CCTP, Stellar → Base: completed only when the mint on Base is confirmed. */
+export function deriveCctp(o: Row): Projection {
+  const status: Status = (
+    {
+      awaiting_payment: 'created',
+      paid: 'processing',
+      burned: 'source_confirmed',
+      attested: 'awaiting_destination',
+      completed: 'completed',
+      refunded: 'refunded',
+      failed: 'failed',
+      expired: 'expired',
+      requires_attention: 'requires_attention',
+    } as Record<string, Status>
+  )[o.status]
+  const legs: Leg[] = [{ step: 'payment', rail: 'chain', network: 'stellar', status: real(o.paid_tx) ? 'confirmed' : o.status === 'expired' ? 'skipped' : 'pending', txHash: real(o.paid_tx) ? o.paid_tx : null, amount: o.amount, asset: 'USDC' }]
+  if (real(o.paid_tx)) {
+    legs.push({ step: 'burn', rail: 'chain', network: 'stellar', status: real(o.burn_tx) ? 'confirmed' : o.status === 'refunded' ? 'failed' : 'pending', txHash: real(o.burn_tx) ? o.burn_tx : null, amount: o.amount, asset: 'USDC' })
+    if (real(o.burn_tx)) {
+      legs.push({ step: 'attestation', rail: 'provider', network: 'circle', status: o.message_nonce ? 'confirmed' : 'pending', providerRef: o.message_nonce ?? null })
+      legs.push({ step: 'mint', rail: 'chain', network: 'base', status: o.status === 'completed' ? 'confirmed' : 'pending', txHash: o.mint_tx ?? null, amount: o.minted_units ? String(Number(o.minted_units) / 1e6) : o.amount, asset: 'USDC' })
+    }
+  }
+  if (real(o.refund_tx)) legs.push({ step: 'refund', rail: 'chain', network: 'stellar', status: 'confirmed', txHash: o.refund_tx, amount: o.refund_amount, asset: 'USDC' })
+  return {
+    kind: 'cross_chain',
+    address: o.address,
+    appId: null,
+    status,
+    asset: 'USDC',
+    amount: o.amount,
+    fiatAmount: null,
+    fromNetwork: o.from_chain,
+    toNetwork: o.to_chain,
+    destination: o.recipient,
+    error: o.error ?? null,
+    createdAt: new Date(o.created_at),
+    legs,
+  }
+}
+
 type Q = { query: Ctx['db']['query'] }
 async function load(c: Q, source: Source, id: string): Promise<Projection | null> {
   if (source === 'bill') {
     const o = (await c.query(`select b.*, r.paid_tx from bill_orders b left join payment_requests r on r.id = b.request_id where b.id = $1`, [id])).rows[0]
     return o ? deriveBill(o) : null
   }
-  const table = { cashout: 'cashout_orders', onramp: 'onramp_orders', bridge: 'bridge_orders' }[source]
+  const table = { cashout: 'cashout_orders', onramp: 'onramp_orders', bridge: 'bridge_orders', cctp: 'cctp_transfers' }[source]
   const o = (await c.query(`select * from ${table} where id = $1`, [id])).rows[0]
   if (!o) return null
-  return source === 'cashout' ? deriveCashout(o) : source === 'onramp' ? deriveOnramp(o) : deriveBridge(o)
+  return source === 'cashout' ? deriveCashout(o) : source === 'onramp' ? deriveOnramp(o) : source === 'cctp' ? deriveCctp(o) : deriveBridge(o)
 }
 
 /** Brings one payment up to date with its order. Returns whether its status changed. */

@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Banknote, BookUser, Code2, Gift, History, LayoutGrid, LineChart, Repeat, Settings, ShieldCheck, TrendingUp, type LucideIcon } from 'lucide-react'
+import { ArrowLeftRight, Banknote, Waypoints, BookUser, Code2, Gift, History, LayoutGrid, LineChart, Repeat, Settings, ShieldCheck, TrendingUp, type LucideIcon } from 'lucide-react'
 import { HomeIcon, ReceiveIcon, SendIcon } from '../../components/NavIcons'
 
 export type NavItem = { to: string; label: string; icon: LucideIcon; end?: boolean; match?: string[]; soon?: boolean }
@@ -12,6 +12,7 @@ export const pay: NavItem = { to: '/app/pay', label: 'Pay', icon: SendIcon, matc
 export const recipients: NavItem = { to: '/app/contacts', label: 'Recipients', icon: BookUser, match: ['/app/people'] }
 export const receive: NavItem = { to: '/app/receive', label: 'Receive', icon: ReceiveIcon }
 export const naira: NavItem = { to: '/app/buy', label: 'Naira', icon: Banknote, match: ['/app/cash-out', '/app/bills', '/app/stellar-bills'] }
+export const crossChain: NavItem = { to: '/app/cross-chain', label: 'Cross-chain', icon: Waypoints }
 export const activity: NavItem = { to: '/app/history', label: 'Activity', icon: History }
 export const security: NavItem = { to: '/app/security', label: 'Security', icon: ShieldCheck, match: ['/app/guardian'] }
 export const automations: NavItem = { to: '/app/recurring', label: 'Automations', icon: Repeat }
@@ -20,7 +21,7 @@ export const settings: NavItem = { to: '/app/settings', label: 'Settings', icon:
 
 export const groups: { name: string; items: NavItem[] }[] = [
   // What people do every day, most used first.
-  { name: 'Money', items: [overview, activity, pay, receive, naira, { to: '/app/swap', label: 'Swap', icon: ArrowLeftRight }] },
+  { name: 'Money', items: [overview, activity, pay, receive, naira, crossChain, { to: '/app/swap', label: 'Swap', icon: ArrowLeftRight }] },
   // Who you pay, what runs by itself, and the rules that protect it all.
   { name: 'Manage', items: [recipients, automations, security] },
   {

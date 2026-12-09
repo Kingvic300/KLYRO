@@ -35,8 +35,9 @@ let cached: { key: string; w: ReturnType<typeof build> | null } | null = null
 
 /** The settlement wallet, or null when no key is configured. */
 export function baseWallet(ctx: Ctx) {
-  const key = `${ctx.cfg.STELLAR_NETWORK}|${ctx.cfg.BASE_RPC_URL ?? ''}|${ctx.cfg.PAYCREST_BASE_SETTLEMENT_KEY ? 'k' : ''}`
-  if (cached?.key !== key) cached = { key, w: ctx.cfg.PAYCREST_BASE_SETTLEMENT_KEY ? build(ctx) : null }
+  const pk = baseKey(ctx)
+  const key = `${ctx.cfg.STELLAR_NETWORK}|${ctx.cfg.BASE_RPC_URL ?? ''}|${ctx.cfg.BASE_RELAYER_KEY ? 'relayer' : pk ? 'settlement' : ''}`
+  if (cached?.key !== key) cached = { key, w: pk ? build(ctx) : null }
   return cached.w
 }
 
@@ -44,6 +45,9 @@ export function baseWallet(ctx: Ctx) {
  * A Base call that never left Klyro: the simulation reverted (or the RPC refused it) before the
  * transaction was signed and sent. Safe to retry; anything else may have gone out.
  */
+/** The Base key: the relayer's, else the (dormant) Paycrest settlement wallet's. */
+const baseKey = (ctx: Ctx) => ctx.cfg.BASE_RELAYER_KEY ?? ctx.cfg.PAYCREST_BASE_SETTLEMENT_KEY
+
 export class NotSent extends Error {
   readonly notSent = true
 }
@@ -53,7 +57,7 @@ function build(ctx: Ctx) {
   const net = ctx.cfg.STELLAR_NETWORK === 'mainnet' ? 'mainnet' : 'testnet'
   const c = BASE_CCTP[net]
   const transport = http(ctx.cfg.BASE_RPC_URL ?? c.chain.rpcUrls.default.http[0], { timeout: 30_000, retryCount: 2 })
-  const account = privateKeyToAccount(ctx.cfg.PAYCREST_BASE_SETTLEMENT_KEY as Hex)
+  const account = privateKeyToAccount(baseKey(ctx) as Hex)
   const pub = createPublicClient({ chain: c.chain, transport })
   const wallet = createWalletClient({ chain: c.chain, transport, account })
 

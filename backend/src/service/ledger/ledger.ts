@@ -22,7 +22,7 @@
 import type { Ctx } from '../../configuration/context'
 import { tx } from '../../data/db'
 
-export type Source = 'cashout' | 'onramp' | 'bill'
+export type Source = 'cashout' | 'onramp' | 'bill' | 'cctp'
 export type Currency = 'USDC' | 'XLM' | 'NGN'
 export interface Posting {
   account: string
@@ -67,6 +67,9 @@ export const A = {
   bank: 'bank:external',
   bills: 'bills:provider',
   linqLoss: 'expense:linq',
+  cctpInFlight: 'cctp:in_flight',
+  base: 'external:base',
+  cctpFee: 'expense:cctp',
 } as const
 
 /** A transaction hash that really went out ('sending' is only a claim). */
@@ -156,8 +159,33 @@ export function deriveBill(o: Row): Journal[] {
   return out
 }
 
-const TABLE: Record<Source, string> = { cashout: 'cashout_orders', onramp: 'onramp_orders', bill: 'bill_orders' }
-const DERIVE: Record<Source, (o: Row) => Journal[]> = { cashout: deriveCashout, onramp: deriveOnramp, bill: deriveBill }
+/**
+ * Cross-chain USDC (Circle CCTP, Stellar → Base): paid to Klyro, burned on Stellar (in flight),
+ * minted on Base to the user's address. What Circle kept (fast transfers only) is an expense.
+ */
+export function deriveCctp(o: Row): Journal[] {
+  const { out, add } = journals('cctp', o.id)
+  const user = A.user(o.address)
+  const amt = units(o.amount)
+  const fee = units(o.fee)
+  if (!real(o.paid_tx)) return out
+  add('paid', `Paid Klyro ${amount(amt + fee)} USDC to send to Base`, move(user, A.settlement, amt + fee), o.paid_tx)
+  add('fee', `Klyro's cross-chain fee`, move(A.settlement, A.fees, fee))
+  if (real(o.burn_tx)) {
+    add('burned', `Burned ${amount(amt)} USDC on Stellar for Base`, move(A.settlement, A.cctpInFlight, amt), o.burn_tx)
+    if (o.status === 'completed' && real(o.mint_tx)) {
+      const minted = o.minted_units ? BigInt(o.minted_units) * 10n : amt // CCTP units are 6-decimal
+      add('minted', `Minted ${amount(minted)} USDC on Base to ${o.recipient}`, [...move(A.cctpInFlight, A.base, minted), ...move(A.cctpInFlight, A.cctpFee, amt - minted)], o.mint_tx)
+    }
+  } else if (o.status === 'refunded' && real(o.refund_tx)) {
+    add('fee_reversed', `Cross-chain fee returned`, move(A.fees, A.settlement, fee))
+    add('refunded', `Refunded ${amount(amt + fee)} USDC: the burn did not go out`, move(A.settlement, user, amt + fee), o.refund_tx)
+  }
+  return out
+}
+
+const TABLE: Record<Source, string> = { cashout: 'cashout_orders', onramp: 'onramp_orders', bill: 'bill_orders', cctp: 'cctp_transfers' }
+const DERIVE: Record<Source, (o: Row) => Journal[]> = { cashout: deriveCashout, onramp: deriveOnramp, bill: deriveBill, cctp: deriveCctp }
 
 /** Posts what an order implies and is not posted yet. Returns how many journals were new. */
 async function postOrder(c: import('../../data/db').Tx, source: Source, id: string) {
@@ -220,6 +248,7 @@ const FINAL: Record<Source, string[]> = {
   cashout: ['success', 'refunded', 'failed', 'expired'],
   onramp: ['delivered', 'failed', 'expired', 'refunded'],
   bill: ['delivered', 'refunded', 'failed'],
+  cctp: ['completed', 'refunded', 'failed', 'expired'],
 }
 
 export interface Discrepancy {
