@@ -544,17 +544,6 @@ export interface CashoutOrder {
 }
 
 /** Cash out USDC to a Nigerian bank account (Linq). */
-/** A proposal from the assistant: the app turns it into a filled-in screen; nothing is signed here. */
-export type AssistantCall = { function: { name: 'send' | 'open_page'; arguments: string } }
-
-/** The assistant for a Klyro wallet on Stellar (Groq, through the Klyro server). Signs in once if needed. */
-export const assistant = {
-  chat: async (messages: { role: 'user' | 'assistant'; content: string }[]) => {
-    await ensureSignedIn()
-    return call<{ choices: { message: { content: string; tool_calls: AssistantCall[] } }[] }>('POST', '/v1/stellar/assistant/chat', { messages }, true)
-  },
-}
-
 export const cashout = {
   options: () => call<{ enabled: boolean; reason?: string; banks: { name: string; code: string }[]; rate: number | null; feeBps: number }>('GET', '/v1/stellar/cashout/options'),
   verifyBank: (address: string, body: { bankCode: string; accountNumber: string }) => call<{ accountName: string; bankName: string | null }>('POST', `/v1/stellar/accounts/${address}/cashout/verify-bank`, body, true),

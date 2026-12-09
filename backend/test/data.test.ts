@@ -280,8 +280,5 @@ describe('infrastructure', () => {
   it('keeps the legacy routes the frontend already calls', async () => {
     const naira = await new Api(app).get('/ngn/onramp/rate')
     expect([naira.status, naira.body.code]).toEqual([503, 'not_configured'])
-    // Part 2: the assistant now requires a signed-in session on both paths.
-    const chat = await new Api(app).post('/assistant/chat', { messages: [{ role: 'user', content: 'hi' }] })
-    expect([chat.status, chat.body.code]).toEqual([401, 'unauthorized'])
   })
 })

@@ -6,7 +6,6 @@ import { AccessController } from './controller/access.controller'
 import { AccountsController } from './controller/accounts.controller'
 import { AdminController, AdminLoginController } from './controller/admin.controller'
 import { AdminConsoleController } from './controller/admin-console.controller'
-import { AssistantController, StellarAssistantController } from './controller/assistant.controller'
 import { AuthController } from './controller/auth.controller'
 import { BillsController } from './controller/bills.controller'
 import { BridgeController } from './controller/bridge.controller'
@@ -44,7 +43,6 @@ import { AccessService } from './service/access.service'
 import { AccountsService } from './service/accounts.service'
 import { AdminService } from './service/admin.service'
 import { AdminConsoleService } from './service/admin-console.service'
-import { AssistantService } from './service/assistant.service'
 import { AuthService } from './service/auth.service'
 import { BillsService } from './service/bills.service'
 import { BridgeService } from './service/bridge.service'
@@ -105,8 +103,6 @@ export class AppModule {
         PhonesController,
         SystemController,
         WebhooksController,
-        AssistantController,
-        StellarAssistantController,
         AuthController,
         AccountsController,
         ContactsController,
@@ -146,7 +142,6 @@ export class AppModule {
         AvatarsService,
         PhonesService,
         SystemService,
-        AssistantService,
         AuthService,
         AccountsService,
         ContactsService,

@@ -224,9 +224,6 @@ const Env = z.object({
   /** Naira per US dollar, for showing tier limits in naira. */
   NGN_PER_USD: z.coerce.number().positive().default(1550),
 
-  GROQ_API_KEY: z.string().optional(),
-  GROQ_MODEL: z.string().default('llama-3.3-70b-versatile'),
-  GROQ_MODELS: z.string().optional(),
   LINQ_API_KEY: z.string().optional(),
   PAYCREST_API_KEY: z.string().optional(),
   PAYCREST_API_SECRET: z.string().optional(),

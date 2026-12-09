@@ -13,7 +13,6 @@ import {
   AtSign,
   Users,
   ChevronRight,
-  Bot,
   LayoutGrid,
   Lock,
   MoreHorizontal,
@@ -74,7 +73,6 @@ const groups: { name: string; items: Item[] }[] = [
       { to: '/app/earn', label: 'Earn', icon: TrendingUp },
       { to: '/app/dapps', label: 'dApps', icon: LayoutGrid },
       { to: '/app/rates', label: 'Dollar rate', icon: LineChart },
-      { to: '/app/assistant', label: 'Assistant', icon: Bot },
     ],
   },
   {

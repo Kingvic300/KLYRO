@@ -330,7 +330,6 @@ const features = [
   { name: 'Guardians', body: 'People or devices you trust can move your wallet to a new key after a timelock. You get an email the moment they start.' },
   { name: 'Sponsored fees', body: 'Klyro or the app pays the network fee, so you never need a gas token to get started.' },
   { name: 'Session keys', body: 'Let a game or a trading app act within a USDC limit for a few hours, then revoke it in one tap.' },
-  { name: 'Assistant', body: 'Type “send 20 USDC to Tola”. It prepares the transfer, explains the risks and waits for your passkey.' },
   { name: 'Naira', body: 'Buy USDC by bank transfer, cash out to any Nigerian bank, pay for airtime and electricity.' },
 ]
 

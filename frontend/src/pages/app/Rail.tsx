@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react'
 import { Link, NavLink } from 'react-router-dom'
 import { motion } from 'motion/react'
-import { AlertTriangle, ArrowLeftRight, Banknote, BookUser, Bot, ChevronRight, Code2, Gift, LayoutGrid, LineChart, ListChecks, Lock, PanelLeftClose, PanelLeftOpen, Settings, ShieldCheck, TrendingUp, type LucideIcon } from 'lucide-react'
+import { AlertTriangle, ArrowLeftRight, Banknote, BookUser, ChevronRight, Code2, Gift, LayoutGrid, LineChart, ListChecks, Lock, PanelLeftClose, PanelLeftOpen, Settings, ShieldCheck, TrendingUp, type LucideIcon } from 'lucide-react'
 import { HomeIcon, ReceiveIcon, SendIcon } from '../../components/NavIcons'
 import { Logo, Mark } from '../../components/Logo'
 import { BalanceEye, Money } from '../../components/Privacy'
@@ -27,7 +27,6 @@ const main: RailItem[] = [
 ]
 const explore: RailItem[] = [
   { to: '/app/dapps', label: 'dApps', icon: LayoutGrid },
-  { to: '/app/assistant', label: 'Assistant', icon: Bot },
   { to: '/app/invite', label: 'Invite friends', icon: Gift },
 ]
 const tray: RailItem[] = [

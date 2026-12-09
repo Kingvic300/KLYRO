@@ -12,7 +12,6 @@ Minimal changes; no redesign. Verified by `npm run e2e -w frontend` (Playwright 
 | `src/pages/app/Contacts.tsx` | Browser only | Synced; version-checked deletes | `/v1/contacts` |
 | `src/pages/app/Activity.tsx` | Local log + raw signatures | Indexer feed (deduplicated) | `GET /v1/activity` |
 | `src/pages/Recover.tsx`, `src/pages/app/Recovery.tsx` | Request code, local drill | Real request (new key signs), status polling, guardian approval with wallet `signMessage`, owner cancel with passkey | `/v1/recovery/*` |
-| `src/lib/llm.ts` | Client prompt + tools, unauthenticated | Session-bound, server prompt and tools | `POST /v1/assistant/chat` |
 | `src/lib/api.ts`, Settings | Unauthenticated email stubs, dev code in response | Session-bound email and email-guardian routes | `/v1/auth/email/*`, `/v1/guardians/email` |
 | `src/lib/solana.ts` | Placeholder program id, Jupiter / mainnet RPC directly | Real program id; USDC mint from `/v1/protocol`; server price and names; balances at `confirmed` | `/v1/price/sol`, `/v1/names/:name` |
 | `.env.development`, `vite.config.ts` | — | Local validator RPC 8929; configurable proxy target and port | — |

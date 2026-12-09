@@ -14,7 +14,6 @@ import Move from './pages/Move'
 import Brand from './pages/Brand'
 import AppShell from './pages/app/AppShell'
 import Swap from './pages/app/Swap'
-import Assistant from './pages/app/Assistant'
 import Contacts from './pages/app/Contacts'
 import Settings from './pages/app/Settings'
 import DeleteAccount from './pages/app/DeleteAccount'
@@ -77,7 +76,6 @@ const router = createBrowserRouter([
       { path: 'buy', element: <BuyNaira /> },
       { path: 'cash-out', element: <CashOut /> },
       { path: 'bills', element: <StellarBills /> },
-      { path: 'assistant', element: <Assistant /> },
       { path: 'earn', element: <Earn /> },
       { path: 'dapps', element: <DApps /> },
       { path: 'names', element: <Navigate to="/app/settings" replace /> },

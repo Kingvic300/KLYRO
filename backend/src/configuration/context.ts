@@ -13,7 +13,7 @@ export interface Ctx {
   redis: RedisClient
   chains: Partial<Record<NetworkName, Chain>>
   log: Logger
-  /** Fetch for third-party providers (Jupiter, name RPC, Groq). Swappable in tests. */
+  /** Fetch for third-party providers (Jupiter, name RPC). Swappable in tests. */
   fetch: typeof fetch
   /** Email-guardian key store, or null when the email guardian is off. */
   guardians: GuardianKeyStore | null

@@ -89,7 +89,6 @@ Management ops (4, 5, 6, 7) need a passkey (`webauthn`) signer. Browser-key sign
 | `DELETE /v1/contacts?confirm=all` | session | Delete all (tombstones kept for sync). |
 | `GET /v1/names/:name` | session, 60/min | `.sol` owner, 1-h cache, `stale` flag. |
 | `GET /v1/price/sol` | none, 120/min/IP | `{ price, currency: "USD", source, retrievedAt, ageSeconds, fresh, stale }`. 60-s cache; never fabricated. |
-| `POST /v1/assistant/chat` (and `/assistant/chat`) | session, 20/min/account | `{ messages: [{role: user\|assistant, content}], model? }` → `{ choices:[{message:{content, tool_calls}}], proposalOnly: true }`. Tools: transfer, add_guardian, set_limits. |
 | `GET /v1/recovery/state?account=` | none | `{ epoch, guardians, threshold, timelockSecs, programId, chainId, rpId }` |
 | `POST /v1/recovery` | none, 5/h/IP, 5/day/account | `{ account, newSigner: { publicKey, kind, credentialId }, expiresAt, assertion }` (assertion by the NEW key over the init message) → recovery view |
 | `GET /v1/recovery/:id` | none (unguessable id) | `{ id, status, approvals, threshold, executableAt, guardians[{index,address,approved}], approvalMessage: {text, base64}, signatures }` |

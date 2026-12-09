@@ -46,7 +46,6 @@ const ops: Record<string, Record<string, Op>> = {
   '/v1/recovery/{id}/email/approve': { post: { summary: 'Email guardian: approve with code', tag: 'recovery', auth: 'none', body: js(z.object({ code: z.string() })) } },
   '/v1/recovery/{id}/cancel': { post: { summary: 'Owner cancels (passkey-signed cancel_recovery)', tag: 'recovery', auth: 'session', body: js(relaySchema) } },
   '/v1/recovery/cancel-link/{token}': { get: { summary: 'Resolve an emailed cancel link (read-only)', tag: 'recovery', auth: 'none' } },
-  '/v1/assistant/chat': { post: { summary: 'Groq assistant: proposes actions only', tag: 'assistant', auth: 'session' } },
   '/v1/sponsor/usage': { get: { summary: 'Sponsor usage (sponsor:read)', tag: 'sponsor', auth: 'appKey' } },
   '/v1/sponsor/policy': { get: { summary: 'Sponsor caps (sponsor:read)', tag: 'sponsor', auth: 'appKey' }, put: { summary: 'Set caps (sponsor:admin)', tag: 'sponsor', auth: 'appKey' } },
   '/v1/sponsor/keys': { get: { summary: 'List app keys (sponsor:admin)', tag: 'sponsor', auth: 'appKey' }, post: { summary: 'Create/rotate an app key (sponsor:admin)', tag: 'sponsor', auth: 'appKey' } },

@@ -56,7 +56,6 @@ Production environment (see `backend/.env.example` for every variable):
 | `IP_HASH_SECRET`, `OTP_PEPPER`, `METRICS_TOKEN` | random, ≥ 32 characters each |
 | `APP_URL` | public app URL (cancel links in emails) |
 | `TRUST_PROXY=1` | only behind a proxy you control |
-| `GROQ_API_KEY`, `GROQ_MODEL` | optional assistant |
 | `LINQ_ENABLED` | leave `0`. No verified Linq adapter exists. |
 
 **KMS verification still required:** the AWS KMS adapter was tested against a simulated KMS only. Before relying on it: create the key, run the backend against devnet, and confirm a sponsored transaction lands. The adapter refuses to start if the key is not Ed25519 or does not offer `ED25519_SHA_512`, and it verifies every signature locally before use.

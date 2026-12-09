@@ -12,7 +12,7 @@ export async function main() {
   const stopWorkers = cfg.WORKERS ? startWorkers(ctx) : async () => {}
   const server = await app.listen(cfg.PORT, cfg.HOST)
   const nets = Object.values(chains).map((c) => `${c.net.name}(${c.net.programId.slice(0, 6)}…, paymaster=${c.paymaster?.kind ?? 'none'})`).join(' ')
-  log.info(`klyro server (NestJS) on http://${cfg.HOST}:${cfg.PORT} networks=[${nets || 'none'}] assistant=${cfg.GROQ_API_KEY ? cfg.GROQ_MODEL : 'off'} mock=${cfg.MOCK ? 'ON' : 'off'} workers=${cfg.WORKERS}`)
+  log.info(`klyro server (NestJS) on http://${cfg.HOST}:${cfg.PORT} networks=[${nets || 'none'}] mock=${cfg.MOCK ? 'ON' : 'off'} workers=${cfg.WORKERS}`)
   let closing = false
   const shutdown = async (sig: string) => {
     if (closing) return

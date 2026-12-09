@@ -9,7 +9,6 @@ import { useEffect, useState } from 'react'
 export const API_URL: string | undefined = import.meta.env.VITE_KLYRO_API || undefined
 
 export interface Features {
-  assistant: boolean
   linq: boolean
   email: boolean
   /** Server can relay signed actions to the Klyro program right now. */
@@ -25,7 +24,7 @@ export interface MockFlags {
   email: boolean
   relay: boolean
 }
-const NONE: Features = { assistant: false, linq: false, email: false, relay: false, accounts: false, recovery: false, emailGuardian: false }
+const NONE: Features = { linq: false, email: false, relay: false, accounts: false, recovery: false, emailGuardian: false }
 const NO_MOCK: MockFlags = { naira: false, email: false, relay: false }
 let mock: MockFlags = NO_MOCK
 let features: Features | null = null

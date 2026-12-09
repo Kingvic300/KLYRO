@@ -54,23 +54,13 @@ process.env.DEVNET_PROGRAM_ID = PROGRAM
 process.env.DEVNET_CHAIN ??= 'localnet'
 process.env.DEVNET_PAYMASTER_KEYPAIR ??= join(ROOT, '.keys/paymaster-devnet.json')
 process.env.LOG_LEVEL ??= 'warn'
-// Assistant: a real Groq call when GROQ_API_KEY is set; otherwise a SIMULATED Groq response (labelled in the evidence).
-const groqLive = !!process.env.GROQ_API_KEY
-if (!groqLive) process.env.GROQ_API_KEY = 'simulated-groq-no-key'
-const demoFetch: typeof fetch = async (input, init) => {
-  if (!groqLive && String(input).startsWith('https://api.groq.com/')) {
-    return new Response(JSON.stringify({ choices: [{ message: { content: 'Here is the payment for you to review.', tool_calls: [{ type: 'function', function: { name: 'transfer', arguments: JSON.stringify({ to: 'Recipient', amount: 1, asset: 'USDC' }) } }] } }] }), { status: 200 })
-  }
-  return globalThis.fetch(input, init)
-}
-
 // Start the real server with workers.
 const { loadConfig } = await import('../src/configuration/config')
 const { buildCtx } = await import('../src/configuration/bootstrap')
 const { createApp } = await import('../src/app')
 const { startWorkers } = await import('../src/service/workers')
 const cfg = loadConfig()
-const ctx = await buildCtx(cfg, { fetch: demoFetch })
+const ctx = await buildCtx(cfg)
 const { db, redis, chains } = ctx
 const stop = startWorkers(ctx, { relayMs: 500, indexMs: 2_000 })
 const server = await createApp(ctx).listen(0, '127.0.0.1')
@@ -195,18 +185,7 @@ try {
   log('16 second client', { status: second.status, account: second.body.account, contacts: contacts.contacts.map((c: any) => ({ name: c.name, address: c.address, paidBefore: c.paidBefore })), note: 'Automated reuse of the same credential in a second client context; no physical device sync was tested.' })
   check(second.body.account.address === address && contacts.contacts.length === 1, 'second client sees account and contacts')
 
-  /* ---------------- I. AI-assisted payment preparation, then explicit passkey approval ---------------- */
-  const jobsBefore = (await db.query('select count(*)::int as n from relay_jobs')).rows[0].n
-  const chat = await call('POST', '/v1/assistant/chat', { messages: [{ role: 'user', content: 'pay Recipient 1 usdc' }] }, second.body.session.accessToken)
-  const jobsAfter = (await db.query('select count(*)::int as n from relay_jobs')).rows[0].n
-  const proposal = JSON.parse(chat.body.choices[0].message.tool_calls[0].function.arguments)
-  check(jobsAfter === jobsBefore, 'the assistant created no transaction')
   const tokenNow = second.body.session.accessToken
-  const r1 = await signed(pk, tokenNow, { ...pay, amount: BigInt(proposal.amount * 1e6) } as Action, { ...payJson, amount: String(proposal.amount * 1e6) })
-  const approved = await call('POST', '/v1/relay', r1, tokenNow)
-  const aiJob = await waitJob(approved.body.id, tokenNow)
-  log('I assistant proposes, user approves', { provider: groqLive ? 'Groq (live)' : 'SIMULATED Groq response (no GROQ_API_KEY available)', proposal, proposalOnly: chat.body.proposalOnly, relayJobsCreatedByAssistant: jobsAfter - jobsBefore, userSignedJob: aiJob.id, status: aiJob.status, signature: aiJob.signature, recipientTokens: await tokens(recipient) })
-  check(aiJob.status === 'confirmed', 'approved payment confirmed')
 
   /* ---------------- J. Developer SDK sponsored transaction (real HTTP) ---------------- */
   const { createAppKey } = await import('../src/service/sponsor/appkeys')
