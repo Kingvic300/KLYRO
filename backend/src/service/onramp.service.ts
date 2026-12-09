@@ -3,12 +3,12 @@ import { InjectCtx } from '../configuration/ctx'
 import type { Reader } from '../decorators/params.decorator'
 import { z } from 'zod'
 import type { Ctx } from '../configuration/context'
-import { notFound, unavailable } from '../exception/errors'
-import { paycrestPaused } from '../gateway/paycrest'
+import { ApiError, notFound, unavailable } from '../exception/errors'
 import { rateLimit } from '../utils/ratelimit'
-import { loadProfile, onrampOff, onrampRate, openOrder, publicOrder, publicProfile, refresh, saveProfile } from './stellar/onramp'
-import { profileFields } from './stellar/naira-fields'
+import { stellarNet } from './stellar/net'
+import { customerRef, onrampOff, onrampRate, openOrder, publicOrder, refresh, verifyCustomer } from './stellar/onramp'
 import { event } from './stellar/events'
+import { hash } from './stellar/kyc'
 
 /** Helpers shared by this service's routes. */
 const helpers = (ctx: Ctx) => {
@@ -27,15 +27,17 @@ export class OnrampService {
 
   async getOnrampOptions() {
     const ctx = this.ctx
-    const why = onrampOff(ctx) ?? (await paycrestPaused(ctx))
-    if (why) return { enabled: false, reason: why, rate: null, xlmRate: null, feeBps: ctx.cfg.STELLAR_ONRAMP_FEE_BPS, minNgn: ctx.cfg.NAIRA_MIN_NGN, maxNgn: ctx.cfg.NAIRA_MAX_NGN }
+    const why = onrampOff(ctx)
+    if (why) return ({ enabled: false, reason: why, rate: null, feeBps: ctx.cfg.STELLAR_ONRAMP_FEE_BPS, minNgn: ctx.cfg.LINQ_ONRAMP_MIN_NGN, maxNgn: ctx.cfg.LINQ_MAX_NGN })
     const rate = await onrampRate(ctx, { cached: true }).catch(() => null)
-    // Paycrest sells stablecoins only: XLM can't be bought with naira until a swap step exists.
-    return { enabled: true, rate, xlmRate: null, feeBps: ctx.cfg.STELLAR_ONRAMP_FEE_BPS, minNgn: ctx.cfg.NAIRA_MIN_NGN, maxNgn: ctx.cfg.NAIRA_MAX_NGN }
+    return { enabled: true, rate, feeBps: ctx.cfg.STELLAR_ONRAMP_FEE_BPS, minNgn: ctx.cfg.LINQ_ONRAMP_MIN_NGN, maxNgn: ctx.cfg.LINQ_MAX_NGN }
   }
 
   async getAccountsByAddressOnrampCustomer(wallet: string) {
-    return { customer: publicProfile(await loadProfile(this.ctx, wallet)) }
+    const ctx = this.ctx
+    const { rows } = await ctx.db.query('select first_name, last_name, email, phone, verified_at from linq_customers where address = $1', [wallet])
+    const x = rows[0]
+    return { customer: x ? { firstName: x.first_name, lastName: x.last_name, email: x.email, phone: x.phone, verified: !!x.verified_at } : null }
   }
 
   async postAccountsByAddressOnrampCustomer(wallet: string, body: Reader) {
@@ -44,10 +46,41 @@ export class OnrampService {
     const address = wallet
     on()
     await rateLimit(ctx.redis, `onramp:kyc:${address}`, 5, 3600)
-    const i = body(profileFields)
-    const p = await saveProfile(ctx, address, i)
-    await record(address, `Naira details saved (${p.id_type} ••${p.id_last4})`, {})
-    return { verified: true, customer: publicProfile(p) }
+    const i = body(z.object({
+        firstName: z.string().trim().min(1).max(60),
+        lastName: z.string().trim().min(1).max(60),
+        email: z.string().trim().email().max(120),
+        // 0801 234 5678, +234 801 234 5678 and 2348012345678 all become 08012345678.
+        phone: z.string().transform((v) => { const d = v.replace(/\D/g, ''); return d.startsWith('234') && d.length === 13 ? `0${d.slice(3)}` : d }).pipe(z.string().regex(/^0[789][01]\d{8}$/, 'Use a Nigerian mobile number, e.g. 08012345678.')),
+        nin: z.string().regex(/^\d{11}$/, 'A NIN is 11 digits.'),
+      }),
+    )
+    // One NIN verifies one Klyro account: refuse before Linq sees it if another account holds it.
+    const ninHash = hash(ctx, 'nin', i.nin)
+    const taken = (await ctx.db.query('select 1 from kyc where nin_hash = $1 and address <> $2', [ninHash, address])).rowCount
+    if (taken) throw new ApiError(409, 'kyc_in_use', 'That NIN already verifies another Klyro account.')
+    const ref = customerRef(address)
+    await ctx.db.query(
+      `insert into linq_customers (address, customer_ref, first_name, last_name, email, phone) values ($1,$2,$3,$4,$5,$6)
+       on conflict (address) do update set first_name = $3, last_name = $4, email = $5, phone = $6, updated_at = now()`,
+      [address, ref, i.firstName, i.lastName, i.email, i.phone],
+    )
+    await verifyCustomer(ctx, ref, i, i.nin)
+    await ctx.db.query('update linq_customers set verified_at = now(), updated_at = now() where address = $1', [address])
+    // Remember the NIN's hash so it cannot verify another wallet.
+    try {
+      await ctx.db.query(
+        `insert into kyc (address, first_name, last_name, nin_hash, nin_last4, nin_at) values ($1, $2, $3, $4, $5, now())
+         on conflict (address) do update set first_name = coalesce(kyc.first_name, excluded.first_name), last_name = coalesce(kyc.last_name, excluded.last_name),
+           nin_hash = coalesce(kyc.nin_hash, excluded.nin_hash), nin_last4 = coalesce(kyc.nin_last4, excluded.nin_last4), nin_at = coalesce(kyc.nin_at, now()), updated_at = now()`,
+        [address, i.firstName, i.lastName, ninHash, i.nin.slice(-4)],
+      )
+    } catch (e) {
+      // Another account took this NIN between the check and now: Linq already verified this one.
+      if ((e as { code?: string }).code !== '23505') throw e
+    }
+    await record(address, 'NIN verified with Linq', {})
+    return { verified: true }
   }
 
   async postAccountsByAddressOnramp(wallet: string, body: Reader) {
@@ -55,9 +88,13 @@ export class OnrampService {
     const { record, on } = helpers(ctx)
     const address = wallet
     on()
+    const n = stellarNet(ctx)!
     await rateLimit(ctx.redis, `onramp:q:${address}`, 10, 3600)
-    const i = body(z.object({ amountNgn: z.number().min(ctx.cfg.NAIRA_MIN_NGN).max(ctx.cfg.NAIRA_MAX_NGN), asset: z.literal('USDC').default('USDC') }))
-    const row = await openOrder(ctx, { profileKey: address, amountNgn: i.amountNgn, deliverTo: address })
+    const i = body(z.object({ amountNgn: z.number().min(ctx.cfg.LINQ_ONRAMP_MIN_NGN).max(ctx.cfg.LINQ_MAX_NGN) }))
+    const cust = (await ctx.db.query('select customer_ref, verified_at from linq_customers where address = $1', [address])).rows[0]
+    if (!cust?.verified_at) throw new ApiError(400, 'customer_not_verified', 'Verify your NIN before buying with naira.')
+    void n
+    const row = await openOrder(ctx, { linqRef: cust.customer_ref, amountNgn: i.amountNgn, deliverTo: address })
     await record(address, `Buying ${row.deliver_usdc} USDC with ₦${row.amount_ngn}`, { orderId: row.id })
     return { order: publicOrder(row) }
   }

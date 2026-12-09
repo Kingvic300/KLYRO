@@ -5,21 +5,18 @@ import { BadgeCheck, Check, Landmark, Loader2, ShoppingCart } from 'lucide-react
 import { StellarGate, useStellarState } from '../../components/StellarGate'
 import { Button, CopyText, Dot, Field, PageHead, Panel, Skeleton, SkeletonPanel, cx } from '../../components/ui'
 import { toast } from '../../components/Toast'
-import { cashout, onramp, type OnrampAsset, type OnrampOrder } from '../../lib/stellar'
-import { DatePicker } from '../../components/DatePicker'
-import { Select } from '../../components/Select'
+import { onramp, type OnrampOrder } from '../../lib/stellar'
 
-const LABELS = (a: OnrampAsset): Record<OnrampOrder['status'], string> => ({
+const LABEL: Record<OnrampOrder['status'], string> = {
   awaiting_payment: 'Waiting for your bank transfer',
-  processing: `Naira received, buying ${a}`,
-  received: `${a} on its way to your account`,
-  delivered: `${a} in your account`,
+  processing: 'Naira received, buying USDC',
+  received: 'USDC on its way to your account',
+  delivered: 'USDC in your account',
   failed: 'Failed',
   expired: 'Expired: no transfer arrived in time',
   refunding: 'Refunding your naira',
   refunded: 'Naira refunded',
-})
-const label = (o: OnrampOrder) => LABELS(o.asset ?? 'USDC')[o.status]
+}
 const DONE = new Set<OnrampOrder['status']>(['delivered', 'failed', 'expired', 'refunded'])
 /** Orders the person said they've paid, so the confirmation screen survives a reload. */
 const SENT = 'klyro.onramp.sent'
@@ -37,7 +34,7 @@ export const naira = (n: number | string) => `₦${Number(n).toLocaleString(unde
 export default function BuyNaira() {
   return (
     <>
-      <PageHead title="Buy">Pay naira by bank transfer and get USDC in your Klyro account. Add your details once, then every purchase is one transfer from your own bank account.</PageHead>
+      <PageHead title="Buy">Pay naira by bank transfer and get USDC in your Klyro account. Verify your NIN once, then every purchase is one transfer.</PageHead>
       <StellarGate>
         <BuyFlow />
       </StellarGate>
@@ -57,7 +54,7 @@ function BuyFlow() {
   const refresh = () => {
     if (address) onramp.list(address).then((r) => setOrders(r.items), () => setOrders([]))
   }
-  const loadOpts = () => onramp.options().then(setOpts, () => setOpts({ enabled: false, reason: 'The Klyro server is not reachable.', rate: null, xlmRate: null, feeBps: 0, minNgn: 0, maxNgn: 0 }))
+  const loadOpts = () => onramp.options().then(setOpts, () => setOpts({ enabled: false, reason: 'The Klyro server is not reachable.', rate: null, feeBps: 0, minNgn: 0, maxNgn: 0 }))
   // No rate yet (the server was waking up, or the provider was slow): keep asking until there is one.
   useEffect(() => {
     if (!opts?.enabled || opts.rate) return
@@ -115,10 +112,10 @@ function BuyFlow() {
       {landed && (
         <SuccessScreen
           verb="Added to your balance"
-          big={`+${+landed.deliverUsdc} ${landed.asset ?? 'USDC'}`}
+          big={`+${+landed.deliverUsdc} USDC`}
           sub={`₦${Number(landed.amountNgn).toLocaleString('en-NG', { maximumFractionDigits: 2 })} from your bank`}
-          chip={{ label: 'From', name: 'Bought with naira', sub: 'through Paycrest', icon: <Landmark className="size-4" /> }}
-          footer={`Klyro's fee: ${+landed.feeUsdc} ${landed.asset ?? 'USDC'}`}
+          chip={{ label: 'From', name: 'Bought with naira', sub: 'through Linq', icon: <Landmark className="size-4" /> }}
+          footer={`Klyro's fee: ${+landed.feeUsdc} USDC`}
           receiptHash={landed.deliveredTx ?? undefined}
           onDone={() => setLanded(null)}
         />
@@ -140,11 +137,11 @@ function BuyFlow() {
             orders.slice(0, 8).map((o) => (
               <div key={o.id} className="rounded-xl border border-line px-4 py-3">
                 <p className="font-medium">
-                  {o.deliverUsdc} {o.asset ?? 'USDC'} for {naira(o.amountNgn)}
+                  {o.deliverUsdc} USDC for {naira(o.amountNgn)}
                 </p>
                 <p className="flex items-center gap-2 text-xs text-dim">
                   <Dot tone={o.status === 'delivered' || o.status === 'refunded' ? 'acid' : o.status === 'failed' ? 'bad' : o.status === 'expired' ? 'dim' : 'warn'} />
-                  {label(o)}
+                  {LABEL[o.status]}
                 </p>
                 {o.error && <p className="text-xs text-bad">{o.error}</p>}
               </div>
@@ -171,34 +168,19 @@ export const normalPhone = (v: string) => {
   return d.startsWith('234') && d.length === 13 ? `0${d.slice(3)}` : d
 }
 
-/**
- * The one-time details naira payments need (Paycrest's identity check): date of birth, BVN or NIN,
- * and a bank account in your own name for refunds. Your legal name is the one your bank holds.
- */
+/** The one-time NIN check naira payments need: name, email, phone and NIN, checked by Linq. */
 export function VerifyForm({ address, onDone, className }: { address: string; onDone: () => void; className?: string }) {
-  const [f, setF] = useState({ birthDate: '', idType: 'BVN' as 'BVN' | 'NIN', idNumber: '', idName: '', bankCode: '', accountNumber: '', email: '', phone: '' })
-  const [banks, setBanks] = useState<{ name: string; code: string }[]>([])
+  const [f, setF] = useState({ firstName: '', lastName: '', email: '', phone: '', nin: '' })
   const [busy, setBusy] = useState(false)
   const [tried, setTried] = useState(false)
-  useEffect(() => {
-    cashout.options().then((o) => setBanks(o.banks), () => setBanks([]))
-  }, [])
-  const set = (k: keyof typeof f) => (e: { target: { value: string } }) =>
-    setF({ ...f, [k]: k === 'idNumber' ? e.target.value.replace(/\D/g, '').slice(0, 11) : k === 'accountNumber' ? e.target.value.replace(/\D/g, '').slice(0, 10) : e.target.value })
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: k === 'nin' ? e.target.value.replace(/\D/g, '').slice(0, 11) : e.target.value })
   const phone = normalPhone(f.phone)
-  // The youngest allowed birth date: 18 today.
-  const adultMax = (() => {
-    const d = new Date()
-    return `${d.getFullYear() - 18}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-  })()
   const errors = {
-    birthDate: !f.birthDate ? 'Enter your date of birth.' : f.birthDate <= adultMax ? null : 'You must be 18 or older.',
-    idName: f.idName.trim().split(/\s+/).length >= 2 ? null : `Enter your full name as it is on your ${f.idType}: first name and surname.`,
-    idNumber: f.idNumber.length === 11 ? null : `A ${f.idType} is 11 digits${f.idNumber ? ` (you have ${f.idNumber.length})` : ''}.`,
-    bankCode: f.bankCode ? null : 'Choose your bank.',
-    accountNumber: f.accountNumber.length === 10 ? null : 'Account numbers are 10 digits.',
-    email: !f.email.trim() || /^\S+@\S+\.\S+$/.test(f.email.trim()) ? null : 'Enter a valid email address.',
-    phone: !f.phone.trim() || /^0[789][01]\d{8}$/.test(phone) ? null : 'Enter a Nigerian mobile number, e.g. 0801 234 5678.',
+    firstName: f.firstName.trim() ? null : 'Enter your first name.',
+    lastName: f.lastName.trim() ? null : 'Enter your last name.',
+    email: /^\S+@\S+\.\S+$/.test(f.email.trim()) ? null : 'Enter a valid email address.',
+    phone: /^0[789][01]\d{8}$/.test(phone) ? null : 'Enter a Nigerian mobile number, e.g. 0801 234 5678.',
+    nin: f.nin.length === 11 ? null : `A NIN is 11 digits${f.nin ? ` (you have ${f.nin.length})` : ''}.`,
   }
   const ready = Object.values(errors).every((e) => !e)
   const err = (k: keyof typeof errors) => (tried && errors[k] ? <span className="text-bad">{errors[k]}</span> : undefined)
@@ -206,55 +188,42 @@ export function VerifyForm({ address, onDone, className }: { address: string; on
     if (!ready) return setTried(true)
     setBusy(true)
     try {
-      const r = await onramp.verify(address, { birthDate: f.birthDate, idType: f.idType, idNumber: f.idNumber, idName: f.idName.trim(), bankCode: f.bankCode, accountNumber: f.accountNumber, ...(f.email.trim() ? { email: f.email.trim() } : {}), ...(f.phone.trim() ? { phone } : {}) })
-      if (r.customer?.nameMatches === false) toast.error('Names do not match', `Your bank says ${r.customer.fullName}, which does not match the name on your ${f.idType}. Your details are saved and will be reviewed.`)
-      else toast.success('Details saved', r.customer ? `Buying as ${r.customer.fullName}.` : 'You can buy with naira now.')
+      await onramp.verify(address, { firstName: f.firstName.trim(), lastName: f.lastName.trim(), email: f.email.trim(), phone, nin: f.nin })
+      toast.success('NIN verified', 'You can buy with naira now.')
       onDone()
     } catch (e) {
-      toast.error('Could not save your details', (e as Error).message)
+      toast.error('Could not verify', (e as Error).message)
     } finally {
       setBusy(false)
     }
   }
   return (
-    <div className={cx('space-y-3', className)}>
-      <Field label={`Full name on your ${f.idType}`} value={f.idName} onChange={set('idName')} autoComplete="name" placeholder="As it is on your ID" hint={err('idName') ?? 'It must match the name on your bank account below.'} />
-      <DatePicker label="Date of birth" value={f.birthDate} onChange={(birthDate) => setF((x) => ({ ...x, birthDate }))} max={adultMax} placeholder="Choose your date of birth" hint={err('birthDate')} />
-      <div className="grid gap-3 sm:grid-cols-[auto_1fr]">
-        <Select label="ID" className="sm:w-28" value={f.idType} onChange={(idType) => setF((x) => ({ ...x, idType }))} options={[{ value: 'BVN', label: 'BVN' }, { value: 'NIN', label: 'NIN' }]} />
-        <Field label={`${f.idType} number`} inputMode="numeric" value={f.idNumber} onChange={set('idNumber')} hint={err('idNumber')} />
+      <div className={cx('space-y-3', className)}>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="First name" value={f.firstName} onChange={set('firstName')} autoComplete="given-name" hint={err('firstName')} />
+          <Field label="Last name" value={f.lastName} onChange={set('lastName')} autoComplete="family-name" hint={err('lastName')} />
+        </div>
+        <Field label="Email" type="email" value={f.email} onChange={set('email')} autoComplete="email" hint={err('email')} />
+        <Field label="Phone" type="tel" inputMode="tel" placeholder="08012345678" value={f.phone} onChange={set('phone')} autoComplete="tel" hint={err('phone')} />
+        <Field label="NIN" inputMode="numeric" value={f.nin} onChange={set('nin')} hint={err('nin')} />
+        <Button variant="primary" className="w-full" disabled={busy} onClick={go}>
+          {busy ? 'Verifying…' : 'Verify NIN'}
+        </Button>
+        <p className="text-xs text-dim">Nigerian rules require identity checks for naira payments. Your NIN goes to Linq, the licensed provider, to be checked against your name. Klyro never stores it.</p>
       </div>
-      <Select label="Your bank, for refunds" placeholder="Choose a bank" value={f.bankCode} onChange={(bankCode) => setF((x) => ({ ...x, bankCode }))} options={banks.map((b) => ({ value: b.code, label: b.name }))} hint={err('bankCode')} />
-      <Field label="Account number" inputMode="numeric" value={f.accountNumber} onChange={set('accountNumber')} hint={err('accountNumber') ?? 'In your own name. Pay for purchases from this account.'} />
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Email (optional)" type="email" value={f.email} onChange={set('email')} autoComplete="email" hint={err('email')} />
-        <Field label="Phone (optional)" type="tel" inputMode="tel" placeholder="08012345678" value={f.phone} onChange={set('phone')} autoComplete="tel" hint={err('phone')} />
-      </div>
-      <Button variant="primary" className="w-full" disabled={busy} onClick={go}>
-        {busy ? 'Checking with your bank…' : 'Save details'}
-      </Button>
-      <p className="text-xs text-dim">
-        Nigerian rules require identity checks for naira payments. Your details go to Paycrest, the payment provider, with each purchase. Klyro keeps your {f.idType} and account number encrypted, and shows only their last four digits. Naira paid from an account in someone else's name is sent back.
-      </p>
-    </div>
   )
 }
 
-function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { rate: number | null; xlmRate: number | null; feeBps: number; minNgn: number; maxNgn: number }; onOrder: () => void; onRetry: () => void }) {
+function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { rate: number | null; feeBps: number; minNgn: number; maxNgn: number }; onOrder: () => void; onRetry: () => void }) {
   const [amount, setAmount] = useState('')
-  const [asset, setAsset] = useState<OnrampAsset>('USDC')
   const [busy, setBusy] = useState(false)
   const [tried, setTried] = useState(false)
   const ngn = Number(amount)
-  // Naira per one unit of what is being bought.
-  const rate = asset === 'XLM' ? opts.xlmRate : opts.rate
-  const got = rate && ngn > 0 ? Math.floor((ngn / rate) * 100) / 100 : null
-  const fee = got !== null ? (got * opts.feeBps) / 10_000 : null
+  const usdc = opts.rate && ngn > 0 ? Math.floor((ngn / opts.rate) * 100) / 100 : null
+  const fee = usdc !== null ? (usdc * opts.feeBps) / 10_000 : null
   // Why the purchase can't go ahead yet, in words; null when it can.
-  const why = !rate
-    ? asset === 'XLM' && opts.rate
-      ? "The XLM price isn't available right now. Try again in a minute, or buy USDC."
-      : "Getting today's naira rate…"
+  const why = !opts.rate
+    ? "Getting today's naira rate…"
     : !(ngn > 0)
       ? 'Enter how much naira you want to pay.'
       : ngn < opts.minNgn
@@ -265,12 +234,12 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
   const go = async () => {
     if (why) {
       setTried(true)
-      if (!rate) onRetry()
+      if (!opts.rate) onRetry()
       return
     }
     setBusy(true)
     try {
-      const r = await onramp.create(address, ngn, asset)
+      const r = await onramp.create(address, ngn)
       toast.info('Bank details ready', `Transfer ${naira(r.order.amountNgn)} to ${r.order.payTo.bank} before it expires.`)
       onOrder()
     } catch (e) {
@@ -280,24 +249,8 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
     }
   }
   return (
-    <Panel label={`Buy ${asset}`} aside={<ShoppingCart className="size-3.5 text-dim" />}>
+    <Panel label="Buy USDC" aside={<ShoppingCart className="size-3.5 text-dim" />}>
       <div className="space-y-3 p-5">
-        {opts.xlmRate !== null && (
-        <div role="radiogroup" aria-label="What to buy" className="grid grid-cols-2 gap-1 rounded-xl bg-raise p-1">
-          {(['USDC', 'XLM'] as const).map((a) => (
-            <button
-              key={a}
-              role="radio"
-              aria-checked={asset === a}
-              onClick={() => setAsset(a)}
-              className={cx('rounded-lg px-3 py-2 text-left transition-colors', asset === a ? 'bg-panel shadow-sm' : 'text-dim hover:text-fg')}
-            >
-              <span className="block text-sm font-semibold">{a}</span>
-              <span className="block text-xs text-dim">{a === 'USDC' ? 'Dollars, steady value' : 'Stellar lumens, price moves'}</span>
-            </button>
-          ))}
-        </div>
-        )}
         <Field label="You pay" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} suffix="NGN" />
         <div className="flex flex-wrap gap-2">
           {[5_000, 20_000, 50_000, 100_000].filter((x) => x <= opts.maxNgn).map((x) => (
@@ -306,16 +259,16 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
             </button>
           ))}
         </div>
-        {got !== null && (
+        {usdc !== null && (
           <p className="text-sm">
-            You get about <span className="font-semibold">{Math.max(0, got - (fee ?? 0)).toFixed(2)} {asset}</span>
+            You get about <span className="font-semibold">{Math.max(0, usdc - (fee ?? 0)).toFixed(2)} USDC</span>
             <span className="text-dim">
               {' '}
-              at {naira(rate!)} per {asset === 'XLM' ? 'XLM' : 'dollar'}, after Klyro's {opts.feeBps / 100}% fee. {asset === 'XLM' ? "XLM's price is locked when you get the bank details." : ''} The bank may add a small transfer fee.
+              at {naira(opts.rate!)} per dollar, after Klyro's {opts.feeBps / 100}% fee. The bank may add a small transfer fee.
             </span>
           </p>
         )}
-        {why && (tried || !rate || (ngn > 0 && why !== 'Enter how much naira you want to pay.')) && <p className={cx('text-sm', rate ? 'text-bad' : 'text-dim')}>{why}</p>}
+        {why && (tried || !opts.rate || (ngn > 0 && why !== 'Enter how much naira you want to pay.')) && <p className={cx('text-sm', opts.rate ? 'text-bad' : 'text-dim')}>{why}</p>}
         <Button variant="primary" className="w-full" disabled={busy} onClick={go}>
           {busy ? 'Getting bank details…' : 'Get bank details'}
         </Button>
@@ -337,17 +290,16 @@ function PayIn({ order, onSent }: { order: OnrampOrder; onSent: () => void }) {
   )
 }
 
-const steps = (a: OnrampAsset): { label: string; done: OnrampOrder['status'][] }[] => [
+const STEPS: { label: string; done: OnrampOrder['status'][] }[] = [
   { label: 'You sent the transfer', done: ['awaiting_payment', 'processing', 'received', 'delivered'] },
-  { label: 'Paycrest received your naira', done: ['processing', 'received', 'delivered'] },
-  { label: `${a} bought and on its way`, done: ['received', 'delivered'] },
-  { label: `${a} in your Klyro account`, done: ['delivered'] },
+  { label: 'Linq received your naira', done: ['processing', 'received', 'delivered'] },
+  { label: 'USDC bought and on its way', done: ['received', 'delivered'] },
+  { label: 'USDC in your Klyro account', done: ['delivered'] },
 ]
 
 /** After "I've sent it": each step of the purchase, updated as the order moves. */
 function Confirming({ order, onBack }: { order: OnrampOrder; onBack: () => void }) {
   const bad = ['failed', 'expired', 'refunding', 'refunded'].includes(order.status)
-  const STEPS = steps(order.asset ?? 'USDC')
   const current = STEPS.findIndex((s) => !s.done.includes(order.status))
   return (
     <Panel label="Confirming your payment" aside={<Landmark className="size-3.5 text-dim" />}>
@@ -355,16 +307,16 @@ function Confirming({ order, onBack }: { order: OnrampOrder; onBack: () => void 
         <div>
           <p className="font-display text-3xl font-semibold tabular-nums">{naira(order.amountNgn)}</p>
           <p className="mt-1 text-sm text-dim">
-            For {order.deliverUsdc} {order.asset ?? 'USDC'} · {label(order)}
+            For {order.deliverUsdc} USDC · {LABEL[order.status]}
           </p>
         </div>
         {bad ? (
           <p className="rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">
             {order.status === 'expired'
-              ? 'No transfer for this order arrived in time. If you did send money, Paycrest refunds it to your bank.'
+              ? 'No transfer for this order arrived in time. If you did send money, Linq refunds it to your bank.'
               : order.status === 'failed'
-                ? `This purchase failed${order.error ? `: ${order.error}` : ''}. If your naira arrived, Paycrest refunds it to your bank.`
-                : label(order) + '. It goes back to the account you paid from.'}
+                ? `This purchase failed${order.error ? `: ${order.error}` : ''}. If your naira arrived, Linq refunds it to your bank.`
+                : LABEL[order.status] + '. It goes back to the account you paid from.'}
           </p>
         ) : (
           <ol className="space-y-3">
@@ -430,7 +382,7 @@ export function PayInDetails({ order, className }: { order: OnrampOrder; classNa
           Send exactly {naira(order.amountNgn)}, in one transfer. A different amount can't be matched to this order: it may be refunded or held up.
         </p>
         <p className="text-xs text-dim">
-          Send it from your bank app. When it arrives, {order.deliverUsdc} {order.asset ?? 'USDC'} goes to your Klyro account; this page updates by itself. If the purchase can't complete, your naira goes back to your bank account.
+          Send it from your bank app. When it arrives, {order.deliverUsdc} USDC goes to your Klyro account; this page updates by itself. If the purchase can't complete, Linq refunds your naira.
         </p>
       </div>
   )

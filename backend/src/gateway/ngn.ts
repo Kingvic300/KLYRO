@@ -6,8 +6,8 @@
  * No Linq HTTP adapter exists: nothing here can reach Linq or move money. The only adapter is
  * FixtureLinqAdapter, synthetic data for contract tests, which config cannot select.
  *
- * Guards, in order: network must be mainnet (mainnet_only); a real adapter must be configured
- * (not_configured), and none exists. Live naira payments run on Stellar through Paycrest. A client header alone can never enable a rail.
+ * Guards, in order: network must be mainnet (mainnet_only); LINQ_ENABLED must be set AND a real
+ * adapter must be configured (not_configured). A client header alone can never enable a rail.
  *
  * Privacy: NIN, BVN and bank account numbers are passed to the provider and never stored or logged.
  */
@@ -63,7 +63,7 @@ export function liveAdapter(_ctx: Ctx): LinqAdapter | null {
 
 export function guard(ctx: Ctx, network: string, adapter: LinqAdapter | null) {
   if (network !== 'mainnet') throw new ApiError(400, 'mainnet_only', 'Naira rails only run on mainnet: Linq has no sandbox.')
-  if (!adapter) throw new ApiError(503, 'not_configured', 'Naira rails are disabled on this deployment (no verified provider and no legal sign-off).')
+  if (!ctx.cfg.LINQ_ENABLED || !adapter) throw new ApiError(503, 'not_configured', 'Naira rails are disabled on this deployment (no verified provider and no legal sign-off).')
 }
 
 const STATUS_ORDER = ['created', 'awaiting_payment', 'awaiting_deposit', 'processing', 'completed', 'failed', 'expired']
@@ -192,7 +192,8 @@ async function advance(ctx: Ctx, o: { id: string; status: string }, status: stri
  * scheme before enabling. Webhook amounts are never trusted: completion is confirmed by
  * re-querying the provider for the stored order.
  */
-export async function handleWebhook(ctx: Ctx, a: LinqAdapter, raw: string, headers: { signature?: string; timestamp?: string }, secret?: string) {
+export async function handleWebhook(ctx: Ctx, a: LinqAdapter, raw: string, headers: { signature?: string; timestamp?: string }) {
+  const secret = ctx.cfg.LINQ_WEBHOOK_SECRET
   if (!secret) throw new ApiError(503, 'not_configured', 'Webhooks are not configured.')
   const ts = Number(headers.timestamp)
   if (!Number.isFinite(ts) || Math.abs(Date.now() / 1000 - ts) > 300) throw new ApiError(401, 'unauthorized', 'Stale or missing webhook timestamp.')

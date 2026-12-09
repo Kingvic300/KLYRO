@@ -771,7 +771,7 @@ function Sheet({ job: j }: { job: Job }) {
 /** After a payment: the success screen, saying where a cash-out went rather than Klyro's address. */
 function Success({ sent, to, amount, asset, cashout, onDone }: { sent: Sent; to: string; amount: string; asset: string; cashout?: Preview['cashout']; onDone: () => void }) {
   const w = useWorth({ [asset]: amount })
-  // Paid Klyro, but the cash-out could not start (the payout provider refused it, say): Klyro already sent the USDC back.
+  // Paid Klyro, but the cash-out could not start (Linq refused it, say): Klyro already sent the USDC back.
   if (cashout && sent.outcome && !sent.outcome.ok)
     return (
       <SuccessScreen

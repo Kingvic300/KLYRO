@@ -175,8 +175,8 @@ export function QuickStart() {
   const links = [
     { href: '/developers', label: 'Developer docs', icon: BookOpen },
     { href: 'https://github.com/Kingvic300/KLYRO/blob/main/docs/CONNECT_NAIRA.md', label: 'Naira guide', icon: FileText },
-    // Paycrest pays out Klyro's naira cash-outs; its docs explain payout statuses and timings.
-    { href: 'https://docs.paycrest.io', label: 'Paycrest payout docs', icon: Landmark },
+    // Linq pays out Klyro's naira cash-outs; its API reference explains payout statuses and timings.
+    { href: 'https://switch.uselinq.xyz/llms-full.txt', label: 'Linq payout docs', icon: Landmark },
     { href: '/llms.txt', label: 'llms.txt for AI assistants', icon: Bot },
   ]
   return (

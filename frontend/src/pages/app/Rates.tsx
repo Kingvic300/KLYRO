@@ -19,7 +19,7 @@ const RANGES = [
 
 /** The dollar in naira: today's rate, how it moved, a quick converter, and alerts. */
 export default function Rates() {
-  const [rate, setRate] = useState<{ rate: number; source: 'paycrest' | 'market' } | null>(null)
+  const [rate, setRate] = useState<{ rate: number; source: 'linq' | 'market' } | null>(null)
   const [days, setDays] = useState(30)
   const [hist, setHist] = useState<[number, number][] | null>(null)
   const [histErr, setHistErr] = useState(false)
@@ -64,7 +64,7 @@ export default function Rates() {
                     </span>
                   )}
                   {change !== null && <span>over {RANGES.find((r) => r.value === days)?.label}</span>}
-                  {rate && <span>· {rate.source === 'paycrest' ? 'Cash-out rate' : 'Market rate'}</span>}
+                  {rate && <span>· {rate.source === 'linq' ? 'Cash-out rate' : 'Market rate'}</span>}
                 </p>
               </div>
               <Segmented value={days} options={RANGES} onChange={setDays} />

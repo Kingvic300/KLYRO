@@ -560,7 +560,7 @@ export default function Landing() {
                   <p className='text-sm text-dim'>{d}</p>
                 </motion.div>
               ))}
-              <p className='pt-2 text-xs text-faint'>Powered by Paycrest. Mainnet only; rolling out after regulatory review.</p>
+              <p className='pt-2 text-xs text-faint'>Powered by Linq. Mainnet only; rolling out after regulatory review.</p>
             </div>
           </div>
         </motion.div>

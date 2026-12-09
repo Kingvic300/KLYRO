@@ -16,16 +16,16 @@ export class MarketService {
   constructor(@InjectCtx() private readonly ctx: Ctx) {}
 
   /**
-   * Naira per US dollar (USDC), for showing balances in naira: Paycrest's cash-out rate when naira
-   * payments are on (what the user would actually get), otherwise the market price of USDC in naira.
+   * Naira per US dollar (USDC), for showing balances in naira: Linq's cash-out rate when Linq is on
+   * (what the user would actually get), otherwise the market price of USDC in naira.
    */
   async ngn() {
     const ctx = this.ctx
     const v = await cached(ctx, 'mkt:ngn', 120, async () => {
-      if (ctx.cfg.PAYCREST_ENABLED) {
-        const { paycrestRate } = await import('../gateway/paycrest')
-        const p = await paycrestRate(ctx, 'sell', 10).catch(() => null)
-        if (p) return { rate: p.rate, source: 'paycrest' as const }
+      if (ctx.cfg.LINQ_ENABLED) {
+        const { linq } = await import('./stellar/cashout')
+        const l = await linq<{ rate?: number }>(ctx, '/b2b/rate', { auth: false }).catch(() => null)
+        if (typeof l?.rate === 'number' && l.rate > 100 && l.rate < 100_000) return { rate: l.rate, source: 'linq' as const }
       }
       const g = await gecko<{ 'usd-coin'?: { ngn?: number } }>(ctx, '/simple/price?ids=usd-coin&vs_currencies=ngn')
       const rate = g['usd-coin']?.ngn

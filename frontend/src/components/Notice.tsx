@@ -27,14 +27,14 @@ export function ServerNotice() {
   if (f && mock?.naira)
     return (
       <Notice tone="warn" icon={<FlaskConical className="size-4" />}>
-        <strong className="font-semibold">Test mode.</strong> The Klyro server is simulating naira payments: rates, bank details, identity checks and orders are pretend values, and no
+        <strong className="font-semibold">Test mode.</strong> The Klyro server is simulating Linq: rates, bank details, NIN checks and orders are pretend values, and no
         real money moves. Don’t transfer naira or send USDC to anything shown here.
       </Notice>
     )
-  if (!f || f.naira) return null
+  if (!f || f.linq) return null
   return (
     <Notice tone="warn" icon={<Server className="size-4" />}>
-      Naira payments run through Paycrest on a Klyro server, which holds the Paycrest key. Paycrest has no sandbox, so every order moves real money. Naira payments are not switched on for this server, so quotes and orders are off.
+      Naira payments run through Linq on a Klyro server, which holds the Linq key. Linq has no sandbox, so every order moves real money. The server has no <code className="font-mono">LINQ_API_KEY</code>, so quotes and orders are off.
     </Notice>
   )
 }

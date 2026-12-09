@@ -7,6 +7,6 @@ import type { Ctx } from '../../configuration/context'
 
 export const legacyFlags = (ctx: Ctx) => {
   const e = ctx.cfg
-  const naira = (e.MOCK || e.NAIRA_MOCK) && !e.PAYCREST_ENABLED
+  const naira = (e.MOCK || e.NAIRA_MOCK) && !e.LINQ_API_KEY
   return { naira, mock: e.MOCK }
 }

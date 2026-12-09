@@ -177,15 +177,9 @@ export class KlyroServer {
   nairaRate() {
     return this.req<{ rate: number; currency: 'NGN'; per: 'USDC'; feeBps: number; minNgn: number; maxNgn: number }>('GET', '/v1/connect/naira/rate')
   }
-  /**
-   * Registers one of your users for naira payments, once: date of birth, BVN or NIN, and a bank
-   * account in their own name (for refunds; its holder's name becomes their legal name).
-   * `customerRef` is your own ID for them. `bankCode` is a code from nairaBanks(). `idName` is the
-   * full name on the BVN or NIN; `nameMatches` is false when it differs from the bank's name, which
-   * flags them for review.
-   */
-  verifyNairaCustomer(c: { customerRef: string; birthDate: string; idType: 'BVN' | 'NIN'; idNumber: string; idName: string; bankCode: string; accountNumber: string; email?: string; phone?: string }) {
-    return this.req<{ customerRef: string; verified: boolean; fullName: string; nameMatches: boolean }>('POST', '/v1/connect/naira/customers', c)
+  /** Registers one of your users and checks their NIN, once. `customerRef` is your own ID for them. */
+  verifyNairaCustomer(c: { customerRef: string; firstName: string; lastName: string; email: string; phone: string; nin: string }) {
+    return this.req<{ customerRef: string; verified: boolean }>('POST', '/v1/connect/naira/customers', c)
   }
   getNairaCustomer(customerRef: string) {
     return this.req<{ customerRef: string; verified: boolean }>('GET', `/v1/connect/naira/customers/${encodeURIComponent(customerRef)}`)

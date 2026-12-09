@@ -3,7 +3,7 @@ import { PublicKey } from '@solana/web3.js'
 import type { Ctx } from '../configuration/context'
 import { InjectCtx } from '../configuration/ctx'
 import { legacyFlags } from './legacy/legacy'
-import { cashoutOff } from './stellar/cashout'
+import { liveAdapter } from '../gateway/ngn'
 import { paymasterBalance } from './sponsor/sponsor'
 import { stellarNet } from './stellar/net'
 
@@ -62,7 +62,7 @@ export class HealthService {
     const d = await deps(ctx)
     return {
       ok: true,
-      features: { assistant: !!ctx.cfg.GROQ_API_KEY, naira: f.naira || cashoutOff(ctx) === null, email: !!ctx.email && d.db, emailGuardian: !!ctx.email && !!ctx.guardians, relay: relayReady && d.db && d.redis, swap: false, accounts: d.db && d.redis && relayReady, contacts: d.db && d.redis, recovery: relayReady && d.db && d.redis },
+      features: { assistant: !!ctx.cfg.GROQ_API_KEY, linq: f.naira || (ctx.cfg.LINQ_ENABLED && !!liveAdapter(ctx)), email: !!ctx.email && d.db, emailGuardian: !!ctx.email && !!ctx.guardians, relay: relayReady && d.db && d.redis, swap: false, accounts: d.db && d.redis && relayReady, contacts: d.db && d.redis, recovery: relayReady && d.db && d.redis },
       mock: { naira: f.naira, email: false, relay: false, swap: false },
       providers: { email: ctx.email?.name ?? null, keyStore: ctx.guardians?.kind ?? null, paymasterSigner: Object.values(nets)[0]?.paymaster.kind ?? null },
       model: ctx.cfg.GROQ_API_KEY ? ctx.cfg.GROQ_MODEL : null,

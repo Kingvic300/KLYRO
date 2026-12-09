@@ -103,7 +103,7 @@ function Body({ row, ngn }: { row: Row; ngn: number | null }) {
           )}
         </span>
         <p className="mt-3 text-sm text-dim">
-          {row.naira ? 'Bought with naira through Paycrest' : row.dir === 'in' ? 'From ' : 'To '}
+          {row.naira ? 'Bought with naira through Linq' : row.dir === 'in' ? 'From ' : 'To '}
           {row.naira ? null : row.party && row.kind !== 'deposit' && /^G[A-Z2-7]{55}$/.test(row.party) ? (
             <Link to={`/app/people/${row.party}`} className="font-medium text-fg underline decoration-line-strong underline-offset-4 hover:decoration-fg">
               {row.name}

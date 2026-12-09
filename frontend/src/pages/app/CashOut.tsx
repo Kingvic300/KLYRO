@@ -142,7 +142,7 @@ export function CashOutFlow({
   const go = async () => {
     setBusy(true)
     try {
-      // The review opens at once; Klyro checks the bank and prices it meanwhile. Paycrest hears of the
+      // The review opens at once; Klyro checks the bank and prices it meanwhile. Linq hears of the
       // cash-out only after the passkey payment reaches Klyro.
       const got: { q?: Awaited<ReturnType<typeof cashout.create>> } = {}
       const sent = await reviewStellarLater(
@@ -219,7 +219,7 @@ export function CashOutFlow({
           <Button variant="primary" className="w-full" disabled={busy} why={why} onClick={go}>
             {busy ? 'Working…' : 'Continue to review'}
           </Button>
-          <p className="text-xs text-dim">Paid out by Paycrest. Your passkey signs a normal Klyro transfer, so your limits and lock still apply. If the bank payout fails, the USDC comes back to this account.</p>
+          <p className="text-xs text-dim">Paid out by Linq. Your passkey signs a normal Klyro transfer, so your limits and lock still apply. If the bank payout fails, the USDC comes back to this account.</p>
         </div>
       </Panel>
       {!embedded && <CashoutHistory address={address} reloadKey={historyKey} />}
@@ -367,7 +367,7 @@ export function CashoutHistory({ address, reloadKey }: { address: string; reload
                       </p>
                       {(o.status === 'refund_due' || o.status === 'refunding') && (
                         <p className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-warn/10 px-2.5 py-0.5 text-xs font-medium text-warn">
-                          <Clock3 className="size-3" /> Back in your account in about 1–6 hours. Nothing to do.
+                          <Clock3 className="size-3" /> Back in your account shortly. Nothing to do.
                         </p>
                       )}
                       {o.error && <p className={cx('mt-1 text-xs', tone === 'bad' ? 'text-bad' : 'text-faint')}>{o.error}</p>}

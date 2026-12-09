@@ -154,8 +154,72 @@ export function vtpassProvider(ctx: Ctx): BillsProvider {
 
 /* ---------------------------------------------------------------- Linq */
 
+const LINQ_NETWORKS = [
+  ['mtn', 'MTN'],
+  ['airtel', 'Airtel'],
+  ['glo', 'Glo'],
+  ['9mobile', '9mobile'],
+] as const
+
+/**
+ * Linq B2B bills (POST /b2b/bills/pay), paid in Stellar USDC. Airtime only for now: Linq has not
+ * yet documented the fields for data, electricity and TV, nor lists of plans and discos.
+ * Klyro holds the user's USDC (paid to the paymaster), opens the Linq order with the paymaster as
+ * refund address, sends the USDC to Linq's deposit wallet, then polls until Linq says completed.
+ */
+export function linqBillsProvider(ctx: Ctx): BillsProvider {
+  const linqCall = async <T>(path: string, init?: { method?: string; body?: unknown; auth?: boolean }) => (await import('./cashout')).linq<T>(ctx, path, init)
+  return {
+    name: 'linq',
+    needsCustomer: true,
+    async catalog(category) {
+      if (category !== 'airtime') return []
+      return LINQ_NETWORKS.map(([id, n]) => ({ id: `linq-airtime:${n}`, category, name: `${n} airtime`, provider: n, amountNgn: null, customer: 'phone' as const }))
+    },
+    async verify(_p, customerId) {
+      return /^0[789][01]\d{8}$/.test(customerId) ? customerId : null
+    },
+    async rate() {
+      const r = await linqCall<{ rate?: number }>('/b2b/rate', { auth: false })
+      if (typeof r.rate !== 'number' || r.rate < 100 || r.rate > 100_000) throw unavailable('The naira rate is not available right now.', 'bills_unavailable')
+      return r.rate
+    },
+    async purchase(p, o) {
+      const n = stellarNet(ctx)
+      if (!n || !o.customerRef) return { ok: false, error: 'Verify your identity for naira payments first.' }
+      const usdc = Number(o.amountUsdc)
+      // Linq pays amountReceived × rate: this rate makes that exactly the naira the user bought.
+      const rate = Math.floor((o.amountNgn / usdc) * 10_000) / 10_000
+      let order: { id?: string; wallet?: string }
+      try {
+        order = await linqCall('/b2b/bills/pay', {
+          method: 'POST',
+          body: { customerRef: o.customerRef, billCategory: p.category, provider: p.provider, customerId: o.customerId, amountNgn: o.amountNgn, amountStableCoin: usdc, rate, refundAddress: n.paymaster.publicKey() },
+        })
+      } catch (e) {
+        return { ok: false, error: (e as Error).message.slice(0, 200) }
+      }
+      if (!order.id || !order.wallet || !/^G[A-Z2-7]{55}$/.test(order.wallet)) return { ok: false, error: 'The bills provider did not return a deposit address.' }
+      try {
+        await paymasterTransfer(n, n.usdcSac, order.wallet, toUnits(o.amountUsdc))
+      } catch (e) {
+        // Nothing reached Linq: its order times out on its own.
+        return { ok: false, error: `Could not fund the bill: ${(e as Error).message.slice(0, 150)}` }
+      }
+      return { ok: true, ref: order.id, pending: true }
+    },
+    async status(ref, customerRef) {
+      const s = await linqCall<{ status?: string; description?: string }>(`/b2b/bills/status?customerRef=${encodeURIComponent(customerRef)}&orderId=${encodeURIComponent(ref)}`)
+      // Linq's states are raw strings: only 'completed' is success.
+      if (s.status === 'completed') return { state: 'delivered' }
+      if (s.status === 'failed' || s.status === 'refunded' || s.status === 'timeout: no deposit received') return { state: 'failed', error: s.description || `The provider could not deliver (${s.status}).` }
+      return { state: 'pending' }
+    },
+  }
+}
 
 export function billsProvider(ctx: Ctx): BillsProvider | null {
+  if (ctx.cfg.BILLS_PROVIDER === 'linq') return linqBillsProvider(ctx)
   if (ctx.cfg.BILLS_PROVIDER === 'vtpass') return vtpassProvider(ctx)
   if (ctx.cfg.BILLS_PROVIDER === 'mock') return mockProvider
   return null

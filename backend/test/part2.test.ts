@@ -35,7 +35,7 @@ const fakeFetch: typeof fetch = async (input, init) => {
 let ctx: Ctx
 let app: ReturnType<typeof createApp>
 beforeAll(async () => {
-  ctx = await testCtx({ GROQ_API_KEY: 'gsk_test_not_real', GROQ_MODELS: 'llama-3.3-70b-versatile', METRICS_TOKEN: 'metrics-token-for-tests-123' }, { fetch: fakeFetch })
+  ctx = await testCtx({ GROQ_API_KEY: 'gsk_test_not_real', GROQ_MODELS: 'llama-3.3-70b-versatile', METRICS_TOKEN: 'metrics-token-for-tests-123', LINQ_ENABLED: '1', LINQ_WEBHOOK_SECRET: 'whsec_test_1234567890' }, { fetch: fakeFetch })
   await ctx.redis.flushdb()
   app = createApp(ctx)
 })
@@ -217,8 +217,8 @@ describe('naira rails (synthetic fixtures; live rails disabled)', () => {
       const r = await api.req(m, p, m === 'POST' ? {} : undefined)
       expect([r.status, r.body.code]).toEqual([400, 'mainnet_only'])
     }
-    // The one Paycrest webhook URL: refused without a configured secret or a valid signature.
-    expect([401, 503]).toContain((await api.post('/v1/webhooks/paycrest', {})).status)
+    // The one Linq webhook URL: an unsigned call is refused whatever the rail.
+    expect((await api.post('/v1/webhooks/linq', {})).body.code).toBe('unauthorized')
   })
 
   it('provisions once, never stores the NIN, locks quotes, settles to the vault token account, and reconciles webhooks safely', async () => {
@@ -253,7 +253,7 @@ describe('naira rails (synthetic fixtures; live rails disabled)', () => {
     const send = (ev: unknown, o2: { secret?: string; ts?: number } = {}) => {
       const raw = JSON.stringify(ev)
       const ts = String(o2.ts ?? Math.floor(Date.now() / 1000))
-      return handleWebhook(ctx, fx, raw, { timestamp: ts, signature: createHmac('sha256', o2.secret ?? 'whsec_test_1234567890').update(`${ts}.${raw}`).digest('hex') }, 'whsec_test_1234567890')
+      return handleWebhook(ctx, fx, raw, { timestamp: ts, signature: createHmac('sha256', o2.secret ?? 'whsec_test_1234567890').update(`${ts}.${raw}`).digest('hex') })
     }
     await expect(send({ id: 'e1', data: { reference: ref, status: 'processing' } }, { secret: 'wrong' })).rejects.toMatchObject({ code: 'unauthorized' })
     await expect(send({ id: 'e1', data: { reference: ref, status: 'processing' } }, { ts: Math.floor(Date.now() / 1000) - 3600 })).rejects.toMatchObject({ code: 'unauthorized' })

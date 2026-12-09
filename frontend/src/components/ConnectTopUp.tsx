@@ -70,7 +70,7 @@ export function ConnectTopUp({ address, asset, required, appName, onFunded }: { 
   funded.current = onFunded
 
   useEffect(() => {
-    onramp.options().then(setOpts, () => setOpts({ enabled: false, rate: null, xlmRate: null, feeBps: 0, minNgn: 0, maxNgn: 0 }))
+    onramp.options().then(setOpts, () => setOpts({ enabled: false, rate: null, feeBps: 0, minNgn: 0, maxNgn: 0 }))
   }, [])
   useEffect(() => {
     balanceOf(address, other).then(setOtherHave, () => setOtherHave(0))
