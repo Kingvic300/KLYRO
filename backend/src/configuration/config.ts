@@ -186,7 +186,7 @@ const Env = z.object({
    * address fixed by its passkey. Off unless the factory, account class and relayer are set.
    */
   /** Off: the wallet runs on Stellar only, even when the Starknet settings below are set. */
-  STARKNET_ENABLED: bool.default('true'),
+  STARKNET_ENABLED: bool.default(true),
   STARKNET_NETWORK: z.enum(['sepolia', 'mainnet']).default('sepolia'),
   STARKNET_RPC_URL: z.string().url().optional(),
   STARKNET_FACTORY: z.string().regex(/^0x[0-9a-fA-F]{1,64}$/).optional(),
