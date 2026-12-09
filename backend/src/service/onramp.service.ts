@@ -9,6 +9,15 @@ import { stellarNet } from './stellar/net'
 import { customerRef, onrampOff, onrampRate, openOrder, publicOrder, refresh, verifyCustomer } from './stellar/onramp'
 import { event } from './stellar/events'
 import { hash } from './stellar/kyc'
+import { banks, verifyBank } from './stellar/cashout'
+import { namesMatch } from './stellar/names'
+
+/** True when someone born on `ymd` (YYYY-MM-DD) is 18 or older today. */
+const isAdult = (ymd: string) => {
+  const d = new Date()
+  const adultMax = `${d.getFullYear() - 18}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  return !Number.isNaN(Date.parse(ymd)) && ymd >= '1900-01-01' && ymd <= adultMax
+}
 
 /** Helpers shared by this service's routes. */
 const helpers = (ctx: Ctx) => {
@@ -35,9 +44,13 @@ export class OnrampService {
 
   async getAccountsByAddressOnrampCustomer(wallet: string) {
     const ctx = this.ctx
-    const { rows } = await ctx.db.query('select first_name, last_name, email, phone, verified_at from linq_customers where address = $1', [wallet])
+    const { rows } = await ctx.db.query('select first_name, last_name, email, phone, verified_at, bank_name, account_last4, bank_account_name, name_match from linq_customers where address = $1', [wallet])
     const x = rows[0]
-    return { customer: x ? { firstName: x.first_name, lastName: x.last_name, email: x.email, phone: x.phone, verified: !!x.verified_at } : null }
+    return {
+      customer: x
+        ? { firstName: x.first_name, lastName: x.last_name, email: x.email, phone: x.phone, verified: !!x.verified_at, bankName: x.bank_name, accountLast4: x.account_last4, bankAccountName: x.bank_account_name, nameMatches: x.name_match !== false }
+        : null,
+    }
   }
 
   async postAccountsByAddressOnrampCustomer(wallet: string, body: Reader) {
@@ -53,17 +66,29 @@ export class OnrampService {
         // 0801 234 5678, +234 801 234 5678 and 2348012345678 all become 08012345678.
         phone: z.string().transform((v) => { const d = v.replace(/\D/g, ''); return d.startsWith('234') && d.length === 13 ? `0${d.slice(3)}` : d }).pipe(z.string().regex(/^0[789][01]\d{8}$/, 'Use a Nigerian mobile number, e.g. 08012345678.')),
         nin: z.string().regex(/^\d{11}$/, 'A NIN is 11 digits.'),
+        // Checked here (18 or older) and not stored.
+        birthDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter your date of birth.').refine((v) => isAdult(v), 'You must be 18 or older.'),
+        // An account in the buyer's own name: its holder's name is checked against the name given.
+        bankCode: z.string().regex(/^\d{3,6}$/, 'Choose a bank from the list.'),
+        accountNumber: z.string().regex(/^\d{10}$/, 'Account numbers are 10 digits.'),
       }),
     )
     // One NIN verifies one Klyro account: refuse before Linq sees it if another account holds it.
     const ninHash = hash(ctx, 'nin', i.nin)
     const taken = (await ctx.db.query('select 1 from kyc where nin_hash = $1 and address <> $2', [ninHash, address])).rowCount
     if (taken) throw new ApiError(409, 'kyc_in_use', 'That NIN already verifies another Klyro account.')
+    const bank = (await banks(ctx)).find((b) => b.code === i.bankCode)
+    if (!bank) throw new ApiError(400, 'bad_request', 'Choose a bank from the list.')
+    const bankAccountName = await verifyBank(ctx, i.bankCode, i.accountNumber)
+    // A name that differs from the bank's does not block the purchase: it flags the customer for review.
+    const match = namesMatch(`${i.firstName} ${i.lastName}`, bankAccountName)
     const ref = customerRef(address)
     await ctx.db.query(
-      `insert into linq_customers (address, customer_ref, first_name, last_name, email, phone) values ($1,$2,$3,$4,$5,$6)
-       on conflict (address) do update set first_name = $3, last_name = $4, email = $5, phone = $6, updated_at = now()`,
-      [address, ref, i.firstName, i.lastName, i.email, i.phone],
+      `insert into linq_customers (address, customer_ref, first_name, last_name, email, phone, bank_name, account_last4, bank_account_name, name_match, flagged_at)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, case when $10 then null else now() end)
+       on conflict (address) do update set first_name = $3, last_name = $4, email = $5, phone = $6, bank_name = $7, account_last4 = $8, bank_account_name = $9,
+         name_match = $10, flagged_at = case when $10 then null else coalesce(linq_customers.flagged_at, now()) end, updated_at = now()`,
+      [address, ref, i.firstName, i.lastName, i.email, i.phone, bank.name, i.accountNumber.slice(-4), bankAccountName, match],
     )
     await verifyCustomer(ctx, ref, i, i.nin)
     await ctx.db.query('update linq_customers set verified_at = now(), updated_at = now() where address = $1', [address])
@@ -79,8 +104,8 @@ export class OnrampService {
       // Another account took this NIN between the check and now: Linq already verified this one.
       if ((e as { code?: string }).code !== '23505') throw e
     }
-    await record(address, 'NIN verified with Linq', {})
-    return { verified: true }
+    await record(address, match ? 'NIN verified with Linq' : 'NIN verified with Linq; name differs from the bank, flagged for review', {})
+    return { verified: true, nameMatches: match, bankAccountName }
   }
 
   async postAccountsByAddressOnramp(wallet: string, body: Reader) {

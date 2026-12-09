@@ -5,7 +5,9 @@ import { BadgeCheck, Check, Landmark, Loader2, ShoppingCart } from 'lucide-react
 import { StellarGate, useStellarState } from '../../components/StellarGate'
 import { Button, CopyText, Dot, Field, PageHead, Panel, Skeleton, SkeletonPanel, cx } from '../../components/ui'
 import { toast } from '../../components/Toast'
-import { onramp, type OnrampOrder } from '../../lib/stellar'
+import { cashout, onramp, type OnrampOrder } from '../../lib/stellar'
+import { DatePicker } from '../../components/DatePicker'
+import { Select } from '../../components/Select'
 
 const LABEL: Record<OnrampOrder['status'], string> = {
   awaiting_payment: 'Waiting for your bank transfer',
@@ -168,19 +170,35 @@ export const normalPhone = (v: string) => {
   return d.startsWith('234') && d.length === 13 ? `0${d.slice(3)}` : d
 }
 
-/** The one-time NIN check naira payments need: name, email, phone and NIN, checked by Linq. */
+/**
+ * The one-time NIN check naira payments need: name, date of birth, email, phone and NIN, checked by
+ * Linq, and a bank account in your own name whose holder's name is checked against the name given.
+ */
 export function VerifyForm({ address, onDone, className }: { address: string; onDone: () => void; className?: string }) {
-  const [f, setF] = useState({ firstName: '', lastName: '', email: '', phone: '', nin: '' })
+  const [f, setF] = useState({ firstName: '', lastName: '', birthDate: '', email: '', phone: '', nin: '', bankCode: '', accountNumber: '' })
+  const [banks, setBanks] = useState<{ name: string; code: string }[]>([])
   const [busy, setBusy] = useState(false)
   const [tried, setTried] = useState(false)
-  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: k === 'nin' ? e.target.value.replace(/\D/g, '').slice(0, 11) : e.target.value })
+  useEffect(() => {
+    cashout.options().then((o) => setBanks(o.banks), () => setBanks([]))
+  }, [])
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) =>
+    setF({ ...f, [k]: k === 'nin' ? e.target.value.replace(/\D/g, '').slice(0, 11) : k === 'accountNumber' ? e.target.value.replace(/\D/g, '').slice(0, 10) : e.target.value })
   const phone = normalPhone(f.phone)
+  // The youngest allowed birth date: 18 today.
+  const adultMax = (() => {
+    const d = new Date()
+    return `${d.getFullYear() - 18}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  })()
   const errors = {
-    firstName: f.firstName.trim() ? null : 'Enter your first name.',
-    lastName: f.lastName.trim() ? null : 'Enter your last name.',
+    firstName: f.firstName.trim() ? null : 'Enter your first name as it is on your NIN.',
+    lastName: f.lastName.trim() ? null : 'Enter your surname as it is on your NIN.',
+    birthDate: !f.birthDate ? 'Enter your date of birth.' : f.birthDate <= adultMax ? null : 'You must be 18 or older.',
     email: /^\S+@\S+\.\S+$/.test(f.email.trim()) ? null : 'Enter a valid email address.',
     phone: /^0[789][01]\d{8}$/.test(phone) ? null : 'Enter a Nigerian mobile number, e.g. 0801 234 5678.',
     nin: f.nin.length === 11 ? null : `A NIN is 11 digits${f.nin ? ` (you have ${f.nin.length})` : ''}.`,
+    bankCode: f.bankCode ? null : 'Choose your bank.',
+    accountNumber: f.accountNumber.length === 10 ? null : 'Account numbers are 10 digits.',
   }
   const ready = Object.values(errors).every((e) => !e)
   const err = (k: keyof typeof errors) => (tried && errors[k] ? <span className="text-bad">{errors[k]}</span> : undefined)
@@ -188,8 +206,9 @@ export function VerifyForm({ address, onDone, className }: { address: string; on
     if (!ready) return setTried(true)
     setBusy(true)
     try {
-      await onramp.verify(address, { firstName: f.firstName.trim(), lastName: f.lastName.trim(), email: f.email.trim(), phone, nin: f.nin })
-      toast.success('NIN verified', 'You can buy with naira now.')
+      const r = await onramp.verify(address, { firstName: f.firstName.trim(), lastName: f.lastName.trim(), email: f.email.trim(), phone, nin: f.nin, birthDate: f.birthDate, bankCode: f.bankCode, accountNumber: f.accountNumber })
+      if (!r.nameMatches) toast.error('Names do not match', `Your bank says ${r.bankAccountName}, which does not match the name on your NIN. Your NIN is verified and your details will be reviewed.`)
+      else toast.success('NIN verified', 'You can buy with naira now.')
       onDone()
     } catch (e) {
       toast.error('Could not verify', (e as Error).message)
@@ -198,19 +217,24 @@ export function VerifyForm({ address, onDone, className }: { address: string; on
     }
   }
   return (
-      <div className={cx('space-y-3', className)}>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="First name" value={f.firstName} onChange={set('firstName')} autoComplete="given-name" hint={err('firstName')} />
-          <Field label="Last name" value={f.lastName} onChange={set('lastName')} autoComplete="family-name" hint={err('lastName')} />
-        </div>
+    <div className={cx('space-y-3', className)}>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="First name on your NIN" value={f.firstName} onChange={set('firstName')} autoComplete="given-name" hint={err('firstName')} />
+        <Field label="Surname on your NIN" value={f.lastName} onChange={set('lastName')} autoComplete="family-name" hint={err('lastName')} />
+      </div>
+      <DatePicker label="Date of birth" value={f.birthDate} onChange={(birthDate) => setF((x) => ({ ...x, birthDate }))} max={adultMax} placeholder="Choose your date of birth" hint={err('birthDate')} />
+      <Field label="NIN" inputMode="numeric" value={f.nin} onChange={set('nin')} hint={err('nin')} />
+      <Select label="Your bank" placeholder="Choose a bank" searchable value={f.bankCode} onChange={(bankCode) => setF((x) => ({ ...x, bankCode }))} options={banks.map((b) => ({ value: b.code, label: b.name }))} hint={err('bankCode')} />
+      <Field label="Account number" inputMode="numeric" value={f.accountNumber} onChange={set('accountNumber')} hint={err('accountNumber') ?? 'In your own name: it must match the name on your NIN.'} />
+      <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Email" type="email" value={f.email} onChange={set('email')} autoComplete="email" hint={err('email')} />
         <Field label="Phone" type="tel" inputMode="tel" placeholder="08012345678" value={f.phone} onChange={set('phone')} autoComplete="tel" hint={err('phone')} />
-        <Field label="NIN" inputMode="numeric" value={f.nin} onChange={set('nin')} hint={err('nin')} />
-        <Button variant="primary" className="w-full" disabled={busy} onClick={go}>
-          {busy ? 'Verifying…' : 'Verify NIN'}
-        </Button>
-        <p className="text-xs text-dim">Nigerian rules require identity checks for naira payments. Your NIN goes to Linq, the licensed provider, to be checked against your name. Klyro never stores it.</p>
       </div>
+      <Button variant="primary" className="w-full" disabled={busy} onClick={go}>
+        {busy ? 'Verifying…' : 'Verify NIN'}
+      </Button>
+      <p className="text-xs text-dim">Nigerian rules require identity checks for naira payments. Your NIN goes to Linq, the licensed provider, to be checked against your name. Klyro never stores your NIN or date of birth, and keeps only the last four digits of your account number.</p>
+    </div>
   )
 }
 

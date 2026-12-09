@@ -573,8 +573,11 @@ export interface OnrampOrder {
 /** Buy USDC with naira (Linq). */
 export const onramp = {
   options: () => call<{ enabled: boolean; reason?: string; rate: number | null; feeBps: number; minNgn: number; maxNgn: number }>('GET', '/v1/stellar/onramp/options'),
-  customer: (address: string) => call<{ customer: { firstName: string; lastName: string; email: string; phone: string; verified: boolean } | null }>('GET', `/v1/stellar/accounts/${address}/onramp/customer`, undefined, true),
-  verify: (address: string, body: { firstName: string; lastName: string; email: string; phone: string; nin: string }) => call<{ verified: boolean }>('POST', `/v1/stellar/accounts/${address}/onramp/customer`, body, true),
+  customer: (address: string) =>
+    call<{ customer: { firstName: string; lastName: string; email: string; phone: string; verified: boolean; bankName: string | null; accountLast4: string | null; bankAccountName: string | null; nameMatches: boolean } | null }>('GET', `/v1/stellar/accounts/${address}/onramp/customer`, undefined, true),
+  /** nameMatches is false when the bank's name for the account differs from the name given: flagged for review, not blocked. */
+  verify: (address: string, body: { firstName: string; lastName: string; email: string; phone: string; nin: string; birthDate: string; bankCode: string; accountNumber: string }) =>
+    call<{ verified: boolean; nameMatches: boolean; bankAccountName: string }>('POST', `/v1/stellar/accounts/${address}/onramp/customer`, body, true),
   create: (address: string, amountNgn: number) => call<{ order: OnrampOrder }>('POST', `/v1/stellar/accounts/${address}/onramp`, { amountNgn }, true),
   list: (address: string) => call<{ items: OnrampOrder[] }>('GET', `/v1/stellar/accounts/${address}/onramp`, undefined, true),
   get: (address: string, id: string) => call<{ order: OnrampOrder }>('GET', `/v1/stellar/accounts/${address}/onramp/${id}`, undefined, true),
