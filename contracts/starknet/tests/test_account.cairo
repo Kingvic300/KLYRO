@@ -235,3 +235,20 @@ fn factory_deploys_at_the_predicted_address() {
     assert(acct.get_rp_id_hash() == vectors::RP_ID_HASH, 'bound to the relying party');
     assert(factory.latest_class() == *account_class.class_hash, 'latest class');
 }
+
+/// One passkey confirmation for the wallet's Stellar and Starknet accounts at once.
+#[test]
+#[feature("safe_dispatcher")]
+fn a_joint_signature_authorizes_exactly_its_own_part() {
+    let (acct, safe, token) = setup();
+    let (h, s) = signed(vectors::joint_transfer_10(), false);
+    let hashes = array![vectors::JOINT_STELLAR, h.into()];
+    // Wrong index, a changed list, or the assertion used alone: refused.
+    assert(err(safe.execute_joint(transfer(10), 0, 1000, s.clone(), hashes.clone(), 0).unwrap_err()) == 'klyro: bad signature', 'own hash at index');
+    assert(err(safe.execute_joint(transfer(10), 0, 1000, s.clone(), array![vectors::JOINT_STELLAR + 1, h.into()], 1).unwrap_err()) == 'klyro: bad signature', 'list is signed');
+    assert(err(safe.execute_signed(transfer(10), 0, 1000, s.clone()).unwrap_err()) == 'klyro: bad signature', 'not a plain signature');
+    assert(err(safe.execute_joint(transfer(11), 0, 1000, s.clone(), hashes.clone(), 1).unwrap_err()) == 'klyro: bad signature', 'other calls refused');
+    acct.execute_joint(transfer(10), 0, 1000, s, hashes, 1);
+    assert(token.balance_of(addr(0x999)) == 10, 'joint transfer ran');
+    assert(acct.get_nonce() == 1, 'nonce bumped');
+}

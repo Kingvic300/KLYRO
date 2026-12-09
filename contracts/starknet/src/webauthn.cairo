@@ -67,6 +67,17 @@ pub fn contains(hay: @ByteArray, needle: @ByteArray) -> bool {
     false
 }
 
+/// sha256("KLYRO_JOINT_V1" || hashes[0] || ... || hashes[n-1]), each as 32 bytes big-endian: the
+/// challenge of one passkey assertion that authorizes several accounts of a wallet at once (Stellar,
+/// Starknet, any chain added later), each hash computed by that account's own rules.
+pub fn joint_challenge(hashes: Span<u256>) -> u256 {
+    let mut b: ByteArray = "KLYRO_JOINT_V1";
+    for h in hashes {
+        append_u256_be(ref b, *h);
+    };
+    words_to_u256(compute_sha256_byte_array(@b))
+}
+
 /// True when `sig` is a user-verified WebAuthn assertion over `challenge` by key (x, y) for the relying party.
 pub fn verify(challenge: u256, sig: @WebAuthnSignature, x: u256, y: u256, rp_id_hash: u256) -> bool {
     let ad = sig.authenticator_data;

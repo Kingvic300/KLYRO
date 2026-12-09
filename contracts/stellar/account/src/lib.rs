@@ -168,11 +168,29 @@ pub struct SessionSignature {
     pub signature: BytesN<64>,
 }
 
+/// One passkey assertion that authorizes this account together with the wallet's accounts on other
+/// networks (Starknet, and any added later). The WebAuthn challenge is
+/// `sha256("KLYRO_JOINT_V1" || hashes[0] || ... || hashes[n-1])`: one signing hash per account, each
+/// computed by that account's own rules. This account checks that `hashes[index]` is its own Soroban
+/// payload, so the assertion only ever authorizes what each account itself would have signed.
+#[contracttype]
+#[derive(Clone)]
+pub struct JointSignature {
+    pub passkey: WebAuthnSignature,
+    pub hashes: Vec<BytesN<32>>,
+    pub index: u32,
+}
+
+/// Most accounts one joint signature may cover.
+pub const MAX_JOINT: u32 = 8;
+pub const JOINT_DOMAIN: &[u8; 14] = b"KLYRO_JOINT_V1";
+
 #[contracttype]
 #[derive(Clone)]
 pub enum Signature {
     Passkey(WebAuthnSignature),
     Session(SessionSignature),
+    Joint(JointSignature),
 }
 
 #[contracttype]
@@ -538,11 +556,22 @@ impl CustomAccountInterface for KlyroAccount {
     fn __check_auth(env: Env, payload: Hash<32>, signature: Signature, contexts: Vec<Context>) -> Result<(), Error> {
         bump(&env);
         match signature {
-            Signature::Passkey(s) => {
+            Signature::Passkey(_) | Signature::Joint(_) => {
+                let (s, challenge) = match signature {
+                    Signature::Passkey(s) => (s, payload.to_array()),
+                    Signature::Joint(j) => {
+                        let n = j.hashes.len();
+                        if n < 2 || n > MAX_JOINT || j.index >= n || j.hashes.get_unchecked(j.index).to_array() != payload.to_array() {
+                            return Err(Error::ChallengeMismatch);
+                        }
+                        (j.passkey, joint_challenge(&env, &j.hashes))
+                    }
+                    Signature::Session(_) => unreachable!(),
+                };
                 if !passkeys(&env).contains(&s.key) {
                     return Err(Error::UnknownSigner);
                 }
-                verify_webauthn(&env, &payload, &s)?;
+                verify_webauthn(&env, &challenge, &s)?;
                 for ctx in contexts.iter() {
                     if let Context::Contract(c) = ctx {
                         guard(&env, &c)?;
@@ -674,7 +703,16 @@ fn charge_limits(env: &Env, c: &ContractContext) -> Result<(), Error> {
     Ok(())
 }
 
-fn verify_webauthn(env: &Env, payload: &Hash<32>, s: &WebAuthnSignature) -> Result<(), Error> {
+/// sha256("KLYRO_JOINT_V1" || hashes...): the challenge of a joint signature.
+pub fn joint_challenge(env: &Env, hashes: &Vec<BytesN<32>>) -> [u8; 32] {
+    let mut b = Bytes::from_slice(env, JOINT_DOMAIN);
+    for h in hashes.iter() {
+        b.append(&Bytes::from(h));
+    }
+    env.crypto().sha256(&b).to_array()
+}
+
+fn verify_webauthn(env: &Env, challenge: &[u8; 32], s: &WebAuthnSignature) -> Result<(), Error> {
     let ad = &s.authenticator_data;
     if ad.len() < 37 {
         return Err(Error::BadAuthenticatorData);
@@ -701,7 +739,7 @@ fn verify_webauthn(env: &Env, payload: &Hash<32>, s: &WebAuthnSignature) -> Resu
     }
     let mut needle = [0u8; 13 + 43 + 1];
     needle[..13].copy_from_slice(br#""challenge":""#);
-    b64url(&payload.to_array(), &mut needle[13..56]);
+    b64url(challenge, &mut needle[13..56]);
     needle[56] = b'"';
     if !contains(json, &needle) {
         return Err(Error::ChallengeMismatch);

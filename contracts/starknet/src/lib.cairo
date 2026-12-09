@@ -58,6 +58,10 @@ pub struct Recovery {
 pub trait IKlyroAccount<T> {
     fn execute_signed(ref self: T, calls: Array<starknet::account::Call>, nonce: felt252, expires_at: u64, signature: WebAuthnSignature) -> Array<Span<felt252>>;
     /// A session key's transfer of its token. `expires_at` bounds this one signature.
+    /// execute_signed, with one passkey assertion shared with the wallet's other accounts: the
+    /// challenge is sha256('KLYRO_JOINT_V1' || hashes...), and hashes[index] must be this call's
+    /// signing hash.
+    fn execute_joint(ref self: T, calls: Array<starknet::account::Call>, nonce: felt252, expires_at: u64, signature: WebAuthnSignature, hashes: Array<u256>, index: u32) -> Array<Span<felt252>>;
     fn execute_session(ref self: T, key: felt252, recipient: starknet::ContractAddress, amount: u256, expires_at: u64, r: felt252, s: felt252);
     /// Runs the calls under the account's rules, then always fails with 'klyro: simulated' (so
     /// nothing it did is kept). For the relayer to dry-run an action before the passkey signs it.
@@ -113,9 +117,11 @@ pub mod KlyroAccount {
     use starknet::secp256r1::Secp256r1Point;
     use starknet::{ClassHash, ContractAddress, SyscallResultTrait, get_block_timestamp, get_caller_address, get_contract_address, get_tx_info};
     use super::{LockState, Recovery, Session, WebAuthnSignature};
-    use super::webauthn::verify;
+    use super::webauthn::{joint_challenge, verify};
 
     const DOMAIN: felt252 = 'KLYRO_SN_V1';
+    /// Most accounts one joint signature may cover.
+    const MAX_JOINT: u32 = 8;
     const SESSION_DOMAIN: felt252 = 'KLYRO_SN_SESSION';
     const DAY: u64 = 86400;
     const MAX_PASSKEYS: u32 = 5;
@@ -379,19 +385,35 @@ pub mod KlyroAccount {
         out
     }
 
+    fn execute_with(ref self: ContractState, calls: Array<Call>, nonce: felt252, expires_at: u64, signature: WebAuthnSignature, joint: Option<(Span<u256>, u32)>) -> Array<Span<felt252>> {
+        check_batch(calls.span());
+        assert(nonce == self.nonce.read(), Errors::BAD_NONCE);
+        assert(get_block_timestamp() <= expires_at, Errors::EXPIRED);
+        assert(self.pk_pos.read(key_id(signature.x, signature.y)) != 0, Errors::NOT_SIGNER);
+        let h: u256 = signing_hash(calls.span(), nonce, expires_at).into();
+        let challenge = match joint {
+            Option::Some((hashes, index)) => {
+                assert(hashes.len() >= 2 && hashes.len() <= MAX_JOINT && index < hashes.len(), Errors::BAD_SIGNATURE);
+                assert(*hashes.at(index) == h, Errors::BAD_SIGNATURE);
+                joint_challenge(hashes)
+            },
+            Option::None => h,
+        };
+        assert(verify(challenge, @signature, signature.x, signature.y, self.rp_id_hash.read()), Errors::BAD_SIGNATURE);
+        self.nonce.write(nonce + 1);
+        let out = run(ref self, calls.span());
+        self.emit(Executed { nonce, calls: calls.len() });
+        out
+    }
+
     #[abi(embed_v0)]
     impl KlyroAccountImpl of super::IKlyroAccount<ContractState> {
         fn execute_signed(ref self: ContractState, calls: Array<Call>, nonce: felt252, expires_at: u64, signature: WebAuthnSignature) -> Array<Span<felt252>> {
-            check_batch(calls.span());
-            assert(nonce == self.nonce.read(), Errors::BAD_NONCE);
-            assert(get_block_timestamp() <= expires_at, Errors::EXPIRED);
-            assert(self.pk_pos.read(key_id(signature.x, signature.y)) != 0, Errors::NOT_SIGNER);
-            let h = signing_hash(calls.span(), nonce, expires_at);
-            assert(verify(h.into(), @signature, signature.x, signature.y, self.rp_id_hash.read()), Errors::BAD_SIGNATURE);
-            self.nonce.write(nonce + 1);
-            let out = run(ref self, calls.span());
-            self.emit(Executed { nonce, calls: calls.len() });
-            out
+            execute_with(ref self, calls, nonce, expires_at, signature, Option::None)
+        }
+
+        fn execute_joint(ref self: ContractState, calls: Array<Call>, nonce: felt252, expires_at: u64, signature: WebAuthnSignature, hashes: Array<u256>, index: u32) -> Array<Span<felt252>> {
+            execute_with(ref self, calls, nonce, expires_at, signature, Option::Some((hashes.span(), index)))
         }
 
         fn execute_session(ref self: ContractState, key: felt252, recipient: ContractAddress, amount: u256, expires_at: u64, r: felt252, s: felt252) {

@@ -10,6 +10,7 @@ import { ec, shortString } from 'starknet'
 import { VirtualPasskey } from '../test/virtual-passkey'
 import { decodeB64, sha256 } from '../src/utils/encoding'
 import { normalizeSignature } from '../src/service/auth/webauthn'
+import { be32, jointChallenge } from '../src/gateway/joint'
 import { challengeBytes, point, selector, sessionHash, signingHash, u256, type SnCall } from '../src/gateway/starknet'
 
 const ACCOUNT = '0x1234'
@@ -68,6 +69,19 @@ for (const [name, calls, nonce, signer] of cases) {
   out += `
 pub fn ${name}() -> (felt252, Array<u8>, Array<u8>, u256, u256) {
     (${h}, ${bytesLit(decodeB64(a.authenticatorData))}, ${bytesLit(decodeB64(a.clientDataJSON))}, ${r}_u256, ${s}_u256)
+}
+`
+}
+// One confirmation for the Stellar and Starknet accounts: a transfer of 10 at nonce 0 (a fresh account).
+{
+  const STELLAR_PAYLOAD = 0x11n * (2n ** 248n) + 0xabcdefn
+  const h = signingHash(CHAIN, ACCOUNT, 0n, 1000n, [transfer(10n)])
+  const a = k1.assert(jointChallenge([be32(STELLAR_PAYLOAD), be32(h)]), { raw: true })
+  const sig = normalizeSignature(decodeB64(a.signature))!
+  out += `
+pub const JOINT_STELLAR: u256 = ${STELLAR_PAYLOAD}_u256;
+pub fn joint_transfer_10() -> (felt252, Array<u8>, Array<u8>, u256, u256) {
+    (${h}, ${bytesLit(decodeB64(a.authenticatorData))}, ${bytesLit(decodeB64(a.clientDataJSON))}, ${BigInt('0x' + Buffer.from(sig.slice(0, 32)).toString('hex'))}_u256, ${BigInt('0x' + Buffer.from(sig.slice(32)).toString('hex'))}_u256)
 }
 `
 }

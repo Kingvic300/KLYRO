@@ -428,3 +428,39 @@ fn batch_runs_every_call_under_the_same_rules() {
     }
     assert_eq!(s.client.try_execute(&many), Err(Ok(Error::BadBatch)));
 }
+
+#[test]
+fn joint_signature_covers_this_payload_and_the_other_accounts() {
+    let s = setup();
+    let p = [3u8; 32];
+    let other = [4u8; 32];
+    let third = [8u8; 32];
+    let none = Vec::new(&s.env);
+    let joint = |challenge: [u8; 32], hashes: &[[u8; 32]], index: u32| {
+        let Signature::Passkey(w) = s.owner.sign(&s.env, &p, SignOpts { challenge: Some(challenge), ..Default::default() }) else { unreachable!() };
+        let mut v = Vec::new(&s.env);
+        for h in hashes {
+            v.push_back(BytesN::from_array(&s.env, h));
+        }
+        Signature::Joint(JointSignature { passkey: w, hashes: v, index })
+    };
+    let challenge = |hs: &[[u8; 32]]| -> [u8; 32] {
+        let mut pre = std::vec::Vec::from(&JOINT_DOMAIN[..]);
+        for h in hs {
+            pre.extend_from_slice(h);
+        }
+        Sha256::digest(&pre).into()
+    };
+    let c = challenge(&[p, other]);
+    assert_eq!(check(&s, p, joint(c, &[p, other], 0), none.clone()), Ok(()));
+    // Any position, and more than two accounts (a chain added later).
+    let c3 = challenge(&[other, third, p]);
+    assert_eq!(check(&s, p, joint(c3, &[other, third, p], 2), none.clone()), Ok(()));
+    // Its own hash must be at `index`; the list must match what was signed.
+    assert_eq!(check(&s, p, joint(c, &[p, other], 1), none.clone()), Err(Error::ChallengeMismatch));
+    assert_eq!(check(&s, p, joint(c, &[p, [5u8; 32]], 0), none.clone()), Err(Error::ChallengeMismatch));
+    assert_eq!(check(&s, [6u8; 32], joint(c, &[p, other], 0), none.clone()), Err(Error::ChallengeMismatch));
+    assert_eq!(check(&s, p, joint(challenge(&[p]), &[p], 0), none.clone()), Err(Error::ChallengeMismatch));
+    // A plain assertion over the joint challenge is not one over this payload.
+    assert_eq!(check(&s, p, s.owner.sign(&s.env, &c, SignOpts::default()), none), Err(Error::ChallengeMismatch));
+}
