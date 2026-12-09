@@ -6,7 +6,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { Bell, ChevronRight, Shuffle, Smile, Download, Eye, EyeOff, Fingerprint, Info, KeyRound, Loader2, Lock, Mail, Monitor, Moon, ShieldCheck, Smartphone, Sun, Timer, Trash2, Usb, Wallet } from 'lucide-react'
 import { approve } from '../../components/Approval'
 import { toast, ErrorToast } from '../../components/Toast'
-import { Button, CopyText, Field, Segmented, cx, ease, rise, useTheme } from '../../components/ui'
+import { Button, CopyText, Field, Segmented, Toggle, cx, ease, rise, useTheme } from '../../components/ui'
 import { explainApiError, useFeatures } from '../../lib/api'
 import { downloadBackup } from '../../lib/backup'
 import { BalanceEye } from '../../components/Privacy'
@@ -139,6 +139,7 @@ function EmailCard() {
   const [code, setCode] = useState('')
   const [sent, setSent] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [receipts, setReceipts] = useState<boolean | null>(null)
   const live = !!useFeatures()?.email
   const valid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addr.trim())
   const save = (address: string, verified: boolean) => setState((s) => ({ ...s, email: { address, verified } }))
@@ -153,6 +154,7 @@ function EmailCard() {
     stellarEmail.get(stellarAddr).then(
       (r) => {
         if (r.email) (save(r.email, r.verified), setAddr((a) => a || r.email!))
+        setReceipts(r.receipts)
       },
       () => {},
     )
@@ -213,7 +215,7 @@ function EmailCard() {
   const same = mail && mail.address === addr.trim().toLowerCase()
   return (
     <div className="space-y-4 p-5">
-      <p className="text-sm leading-relaxed text-dim">We email you when someone signs in on a new device, changes your passkeys, locks the wallet or starts a recovery, so you can act fast.</p>
+      <p className="text-sm leading-relaxed text-dim">We email you a receipt when money arrives, and an alert when someone signs in on a new device, changes your passkeys, locks the wallet or starts a recovery.</p>
       {mail && (
         <div className="flex items-center gap-3 rounded-2xl border border-line px-4 py-3">
           <Mail className="size-4 shrink-0 text-dim" />
@@ -224,6 +226,27 @@ function EmailCard() {
               Remove
             </button>
           )}
+        </div>
+      )}
+      {mail?.verified && receipts !== null && stellarAddr && (
+        <div className="flex items-center gap-3 rounded-2xl border border-line px-4 py-3">
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-medium">Receipts for money received</span>
+            <span className="block text-xs text-dim">An email each time a payment lands in your wallet.</span>
+          </span>
+          <Toggle
+            on={receipts}
+            label="Email receipts for money received"
+            onChange={async (on) => {
+              setReceipts(on)
+              try {
+                await stellarEmail.receipts(stellarAddr, on)
+              } catch (e) {
+                setReceipts(!on)
+                fail(e)
+              }
+            }}
+          />
         </div>
       )}
       {!(mail?.verified && same) && (

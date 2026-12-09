@@ -429,9 +429,10 @@ export const bills = {
   list: (address: string) => call<{ items: BillOrder[] }>('GET', `/v1/stellar/accounts/${address}/bills`, undefined, true),
 }
 
-/** The wallet's email for security alerts (new-device sign-ins, passkey changes, recovery, lock). */
+/** The wallet's email for security alerts (new-device sign-ins, passkey changes, recovery, lock) and receipts for money received. */
 export const stellarEmail = {
-  get: (address: string) => call<{ email: string | null; verified: boolean }>('GET', `/v1/stellar/accounts/${address}/email`, undefined, true),
+  get: (address: string) => call<{ email: string | null; verified: boolean; receipts: boolean }>('GET', `/v1/stellar/accounts/${address}/email`, undefined, true),
+  receipts: (address: string, on: boolean) => call<{ receipts: boolean }>('PUT', `/v1/stellar/accounts/${address}/email/receipts`, { on }, true),
   start: (address: string, email: string) => call<{ sent: true; to: string }>('POST', `/v1/stellar/accounts/${address}/email/start`, { email }, true),
   verify: (address: string, code: string) => call<{ verified: true; email: string }>('POST', `/v1/stellar/accounts/${address}/email/verify`, { code }, true),
   remove: (address: string) => call<{ ok: true }>('DELETE', `/v1/stellar/accounts/${address}/email`, undefined, true),

@@ -74,6 +74,28 @@ export const mails = {
       app,
     ),
 
+  /** Receipt for money that arrived in a wallet. */
+  paymentReceived: (app: string, r: { amount: string; asset: string; from: string; fromName: string | null; address: string; at: Date; tx: string; explorer: string }): RenderedMail =>
+    renderMail(
+      {
+        subject: `You received ${r.amount} ${r.asset}`,
+        preheader: `From ${r.fromName ?? short(r.from)}, on ${r.at.toUTCString()}.`,
+        tag: { text: 'Payment received', tone: 'ok' },
+        title: `${r.amount} ${r.asset} received`,
+        body: ['This money is in your Klyro wallet now. Keep this email as your receipt.'],
+        rows: [
+          ['Amount', `${r.amount} ${r.asset}`],
+          ['From', r.fromName ? `${r.fromName} (${short(r.from)})` : short(r.from)],
+          ['To', short(r.address)],
+          ['When', r.at.toUTCString()],
+          ['Transaction', short(r.tx)],
+        ],
+        button: { label: 'View on the network', url: r.explorer },
+        reason: `${WALLET_REASON} Turn receipts off in Settings, Email.`,
+      },
+      app,
+    ),
+
   /** Queued account notifications (recovery, signers, limits, guardians). */
   notification: (app: string, kind: string, d: Record<string, any>): RenderedMail => {
     const acct: [string, string][] = d.account ? [['Account', String(d.account)]] : []
