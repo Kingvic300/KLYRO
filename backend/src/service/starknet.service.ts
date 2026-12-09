@@ -20,11 +20,12 @@ import type { Reader } from '../decorators/params.decorator'
 import { b64Field } from '../dtos/common.dto'
 import { ApiError, bad, notFound, unauthorized } from '../exception/errors'
 import { b64url, decodeB64, randomToken } from '../utils/encoding'
-import { challengeBytes, normalize, point, sessionHash, signingHash, webauthnCalldata, type SnCall } from '../gateway/starknet'
+import { bytesToBig, challengeBytes, normalize, point, sessionHash, signingHash, webauthnCalldata, type SnCall } from '../gateway/starknet'
+import { jointChallenge } from '../gateway/joint'
 import { matchRpId, normalizeSignature, verifyAssertion } from './auth/webauthn'
 import { uncompressed } from './stellar/core'
 import { build, counterparties, describe, effects, fromUnits, isSettings, starknetAction, starknetAddress, toUnits, unitsOf, type FeeTransfer, type StarknetAction } from './starknet/actions'
-import { dryRun, executeSession, executeSigned, feeFri, health, isDeployed, view } from './starknet/core'
+import { dryRun, executeJoint, executeSession, executeSigned, feeFri, health, isDeployed, view } from './starknet/core'
 import { explorerAddress, explorerTx, starknetNet, tokenOf } from './starknet/net'
 import { assess } from './starknet/risk'
 import { readAccount, readSession } from './starknet/state'
@@ -181,16 +182,31 @@ export class StarknetService {
   }
 
   async submit(ipHash: string, body: Reader) {
+    const i = body(z.object({ id: z.string().max(64), publicKey: pubKey, assertion: z.object({ credentialId: z.string().max(1024), authenticatorData: b64Field, clientDataJSON: b64Field, signature: b64Field }) }))
+    return this.submitPrepared(ipHash, i)
+  }
+
+  /** The 32-byte hash a prepared Starknet action signs, for a joint confirmation (null when expired). */
+  async preparedPayload(id: string): Promise<{ payload: Uint8Array; wallet: string } | null> {
+    const raw = await this.ctx.redis.get(`sn:prep:${id}`)
+    if (!raw) return null
+    const p = JSON.parse(raw) as Prep
+    return { payload: decodeB64(p.payload), wallet: p.wallet }
+  }
+
+  /** Submits a prepared action; with `joint`, the assertion covers every account's hash (gateway/joint.ts). */
+  async submitPrepared(ipHash: string, i: { id: string; publicKey: string; assertion: { credentialId: string; authenticatorData: string; clientDataJSON: string; signature: string } }, joint?: { hashes: Uint8Array[]; index: number }) {
     const ctx = this.ctx
     const n = net(ctx)
-    const i = body(z.object({ id: z.string().max(64), publicKey: pubKey, assertion: z.object({ credentialId: z.string().max(1024), authenticatorData: b64Field, clientDataJSON: b64Field, signature: b64Field }) }))
     const raw = await ctx.redis.getdel(`sn:prep:${i.id}`)
     if (!raw) throw bad('This request expired. Review it again.', 'expired')
     const prep = JSON.parse(raw) as Prep
     const key = uncompressed(decodeB64(i.publicKey))
     const sig = { credentialId: i.assertion.credentialId, authenticatorData: decodeB64(i.assertion.authenticatorData), clientDataJSON: decodeB64(i.assertion.clientDataJSON), signature: decodeB64(i.assertion.signature) }
     // The contract does not see the origin; check it here so a phishing site's signature is refused before it is sent.
-    const v = verifyAssertion(sig, { publicKey: key, challenge: decodeB64(prep.payload), origins: ctx.cfg.webauthnOrigins, rpId: matchRpId(sig.authenticatorData, ctx.cfg.rpIds), storedSignCount: 0, onchainShape: true })
+    const own = decodeB64(prep.payload)
+    if (joint && !(joint.hashes[joint.index] && Buffer.from(joint.hashes[joint.index]!).equals(Buffer.from(own)))) throw bad('This confirmation does not cover this request.', 'joint_mismatch')
+    const v = verifyAssertion(sig, { publicKey: key, challenge: joint ? jointChallenge(joint.hashes) : own, origins: ctx.cfg.webauthnOrigins, rpId: matchRpId(sig.authenticatorData, ctx.cfg.rpIds), storedSignCount: 0, onchainShape: true })
     if (!v.ok) throw unauthorized(`The passkey signature was refused: ${v.reason}.`)
     const compact = normalizeSignature(sig.signature)
     if (!compact) throw bad('Bad signature encoding.')
@@ -202,7 +218,10 @@ export class StarknetService {
     const deploy = prep.deploy && !(await isDeployed(n, prep.address)) ? a : null
     let sent
     try {
-      sent = await executeSigned(n, prep.address, deploy, prep.calls, BigInt(prep.nonce), BigInt(prep.expiresAt), webauthnCalldata(p.x, p.y, sig.authenticatorData, sig.clientDataJSON, compact))
+      const signature = webauthnCalldata(p.x, p.y, sig.authenticatorData, sig.clientDataJSON, compact)
+      sent = joint
+        ? await executeJoint(n, prep.address, deploy, prep.calls, BigInt(prep.nonce), BigInt(prep.expiresAt), signature, joint.hashes.map(bytesToBig), joint.index)
+        : await executeSigned(n, prep.address, deploy, prep.calls, BigInt(prep.nonce), BigInt(prep.expiresAt), signature)
     } catch (e) {
       const msg = (e as Error).message
       await event(ctx, { address: prep.address, wallet: prep.wallet, kind: what.kind, title: `${what.title} (refused)`, detail: { ...detail, error: explainChainError(msg) }, status: 'failed', ipHash })

@@ -271,11 +271,23 @@ export async function prepare(n: StellarNet, account: string, contractId: string
 
 /** The contract's `Signature::Passkey(WebAuthnSignature { .. })` as an ScVal (fields in key order). */
 export function passkeySignature(key: Uint8Array, authenticatorData: Uint8Array, clientDataJSON: Uint8Array, signatureRaw: Uint8Array) {
+  return xdr.ScVal.scvVec([sym('Passkey'), webauthnStruct(key, authenticatorData, clientDataJSON, signatureRaw)])
+}
+
+/** The contract's `WebAuthnSignature { authenticator_data, client_data_json, key, signature }`. */
+function webauthnStruct(key: Uint8Array, authenticatorData: Uint8Array, clientDataJSON: Uint8Array, signatureRaw: Uint8Array) {
   const field = (k: string, v: xdr.ScVal) => new xdr.ScMapEntry({ key: sym(k), val: v })
-  return xdr.ScVal.scvVec([
-    sym('Passkey'),
-    xdr.ScVal.scvMap([field('authenticator_data', bytes(authenticatorData)), field('client_data_json', bytes(clientDataJSON)), field('key', bytes(uncompressed(key))), field('signature', bytes(signatureRaw))]),
-  ])
+  return xdr.ScVal.scvMap([field('authenticator_data', bytes(authenticatorData)), field('client_data_json', bytes(clientDataJSON)), field('key', bytes(uncompressed(key))), field('signature', bytes(signatureRaw))])
+}
+
+/**
+ * The contract's `Signature::Joint(JointSignature { hashes, index, passkey })`: one passkey assertion
+ * over every account of the wallet (see gateway/joint.ts). Fields in key order.
+ */
+export function jointSignature(key: Uint8Array, authenticatorData: Uint8Array, clientDataJSON: Uint8Array, signatureRaw: Uint8Array, hashes: Uint8Array[], index: number) {
+  const field = (k: string, v: xdr.ScVal) => new xdr.ScMapEntry({ key: sym(k), val: v })
+  const passkey = webauthnStruct(key, authenticatorData, clientDataJSON, signatureRaw)
+  return xdr.ScVal.scvVec([sym('Joint'), xdr.ScVal.scvMap([field('hashes', xdr.ScVal.scvVec(hashes.map((h) => bytes(h)))), field('index', xdr.ScVal.scvU32(index)), field('passkey', passkey)])])
 }
 
 /** The contract's `Vec<Call>` for `execute`: each `Call { args, contract, func }` (fields in key order). */

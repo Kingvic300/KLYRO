@@ -34,6 +34,7 @@ import { SponsorController } from './controller/sponsor.controller'
 import { StellarController } from './controller/stellar.controller'
 import { SuiController } from './controller/sui.controller'
 import { StarknetController } from './controller/starknet.controller'
+import { WalletController } from './controller/wallet.controller'
 import { SystemController } from './controller/system.controller'
 import { UsernamesController } from './controller/usernames.controller'
 import { AvatarsController } from './controller/avatars.controller'
@@ -72,6 +73,7 @@ import { StellarEmailService } from './service/stellar-email.service'
 import { StellarEmailController } from './controller/stellar-email.controller'
 import { SuiService } from './service/sui.service'
 import { StarknetService } from './service/starknet.service'
+import { WalletService } from './service/wallet.service'
 import { SystemService } from './service/system.service'
 import { UsernamesService } from './service/usernames.service'
 import { AvatarsService } from './service/avatars.service'
@@ -123,6 +125,7 @@ export class AppModule {
         DevAppsController,
         SuiController,
         StarknetController,
+        WalletController,
         EvmController,
         LegacyController,
         ],
@@ -161,6 +164,7 @@ export class AppModule {
         ConnectKeyGuard,
         SuiService,
         StarknetService,
+        WalletService,
         EvmService,
         ...(mockNaira ? [MockNgnService] : [NgnService, NgnAvailableGuard]),
         ],

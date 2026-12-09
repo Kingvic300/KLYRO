@@ -825,6 +825,26 @@ export const starknet = {
   submit: (id: string, publicKey: string, assertion: Record<string, string>) => call<Sent>('POST', '/v1/starknet/submit', { id, publicKey, assertion }),
 }
 
+/**
+ * One passkey confirmation for every account of the wallet: each network prepares its own part, the
+ * server combines their hashes into one challenge, and one assertion is submitted to all of them.
+ */
+export interface JointResult {
+  network: Network
+  ok: boolean
+  result?: Sent
+  error?: string
+}
+export const walletJoint = {
+  prepare: (parts: { network: Network; id: string }[]) => call<{ id: string; payload: string }>('POST', '/v1/wallet/joint', { parts }),
+  submit: (id: string, publicKey: string, assertion: Record<string, string>) => call<{ results: JointResult[] }>('POST', '/v1/wallet/joint/submit', { id, publicKey, assertion }),
+}
+/** Signs a joint challenge once with the passkey; the returned function submits it to every network. */
+export async function signJoint(joint: { id: string; payload: string }, rec: PasskeyRecord): Promise<() => Promise<JointResult[]>> {
+  const a = await signChallenge(rec, fromB64url(joint.payload))
+  return async () => (await walletJoint.submit(joint.id, rec.publicKey, assertionWire(a))).results
+}
+
 /** Which part of the wallet an action runs on: a 0x… counterparty means Starknet. */
 export function networkOf(a: StellarAction): Network {
   const to = a.type === 'transfer' ? a.to : a.type === 'batch' ? a.transfers[0]?.to : a.type === 'approve' ? a.spender : a.type === 'allow' || a.type === 'disallow' ? a.address : a.type === 'set_recovery' ? a.guardians[0] : a.type === 'set_limit' || a.type === 'remove_limit' ? (a.asset === 'STRK' || a.asset === 'ETH' ? '0x' : '') : ''

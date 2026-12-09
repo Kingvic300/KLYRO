@@ -13,7 +13,7 @@ import { WALLET_PIN_DIGITS, openWalletPin, walletPin, type WalletPin } from '../
 import { PAID_ONCE } from '../lib/install'
 import { openTapToPay, tapToPay, type TapToPay } from '../lib/tapToPay'
 import { QrCode } from './QrCode'
-import { approvals, myAddress, myPasskey, networkOf, sessionState, short, signPrepared, signWithSession, starknet, stellar, StellarError, type FeeMode, type Network, type Prepared, type Preview, type Risk, type Sent, type StellarAction } from '../lib/stellar'
+import { approvals, myAddress, myPasskey, networkOf, sessionState, short, signJoint, signPrepared, signWithSession, starknet, starknetConfig, stellar, walletJoint, StellarError, type FeeMode, type Network, type Prepared, type Preview, type Risk, type Sent, type StellarAction } from '../lib/stellar'
 import { refreshStarknet } from './StarknetState'
 import { AnimatedNumber, Button, cx, Skeleton, SkeletonLines } from './ui'
 import { haptic } from './Pro'
@@ -34,6 +34,11 @@ interface Job {
   onSent?: (r: Sent) => void
   /** A signing attempt failed (the passkey prompt was declined, the network refused): the sheet stays open. */
   onSignError?: (e: unknown) => void
+  /**
+   * A change to the whole wallet (a protection, a device, a PIN): made on every account with one
+   * passkey confirmation. An action here is the Starknet form when it differs (a session key).
+   */
+  everywhere?: true | StellarAction
 }
 /** Hooks for a caller that must report before the person taps Done (Klyro Connect). */
 export interface ReviewHooks {
@@ -48,9 +53,9 @@ const emit = () => subs.forEach((f) => f())
 const PREPARING = 'preparing' as const
 
 /** Prepares `action`, shows the review, signs with the passkey and submits. Resolves null if cancelled or refused. */
-export function reviewStellar(action: StellarAction, opts: { requestId?: string; feeMode?: FeeMode; network?: Network } & ReviewHooks = {}): Promise<Sent | null> {
+export function reviewStellar(action: StellarAction, opts: { requestId?: string; feeMode?: FeeMode; network?: Network; everywhere?: true | StellarAction } & ReviewHooks = {}): Promise<Sent | null> {
   return new Promise((resolve) => {
-    job = { action, network: opts.network ?? networkOf(action), requestId: opts.requestId, feeMode: opts.feeMode, resolve, onSent: opts.onSent, onSignError: opts.onSignError }
+    job = { action, network: opts.network ?? networkOf(action), requestId: opts.requestId, feeMode: opts.feeMode, resolve, onSent: opts.onSent, onSignError: opts.onSignError, everywhere: opts.everywhere }
     emit()
   })
 }
@@ -131,6 +136,8 @@ const UNDO_SECS = 5
 
 function Sheet({ job: j }: { job: Job }) {
   const [p, setP] = useState<Prepared | null>(null)
+  // Set when this change covers every account of the wallet: the one challenge the passkey signs.
+  const [joint, setJoint] = useState<{ id: string; payload: string } | null>(null)
   const [phase, setPhase] = useState<'loading' | 'review' | 'signing' | 'undo' | 'phone' | 'done' | 'error'>('loading')
   // Dragged down by its handle or header only, so a swipe on the details scrolls them.
   const dragControls = useDragControls()
@@ -268,8 +275,17 @@ function Sheet({ job: j }: { job: Job }) {
       return
     }
     let live = true
-    ;(j.network === 'starknet' ? starknet.prepare(address, j.action, j.feeMode, myPasskey()?.publicKey) : stellar.prepare(address, j.action, j.requestId, j.feeMode))
-      .then((x) => live && (setP(x), setPhase('review')))
+    const one = j.network === 'starknet' ? starknet.prepare(address, j.action, j.feeMode, myPasskey()?.publicKey) : stellar.prepare(address, j.action, j.requestId, j.feeMode)
+    // A change to the whole wallet: prepare it on every account, then one challenge covers them all.
+    // An account where it is already so (or not possible) is left out; the rest still go together.
+    const all = !j.everywhere
+      ? one.then((x) => ({ x, joint: null }))
+      : Promise.all([one, starknetConfig().then((c) => (c.enabled ? starknet.prepare(address, j.everywhere === true ? j.action : j.everywhere!, j.feeMode, myPasskey()?.publicKey).catch(() => null) : null))]).then(async ([x, sn]) => ({
+          x,
+          joint: x.id && sn?.id && !sn.blocked ? await walletJoint.prepare([{ network: 'stellar', id: x.id }, { network: 'starknet', id: sn.id }]) : null,
+        }))
+    all
+      .then(({ x, joint }) => live && (setP(x), setJoint(joint), setPhase('review')))
       .catch((e: StellarError) => live && (setError(e.message), setPhase('error')))
     return () => {
       live = false
@@ -284,7 +300,17 @@ function Sheet({ job: j }: { job: Job }) {
     if (!p || !rec) return
     setPhase('signing')
     try {
-      const send = await signPrepared(p, rec, j.network)
+      let send: () => Promise<Sent>
+      if (joint) {
+        const all = await signJoint(joint, rec)
+        send = async () => {
+          const results = await all()
+          refreshStarknet()
+          const failed = results.filter((x) => !x.ok)
+          if (failed.length) toast.error('Not applied everywhere', `${failed.map((x) => x.error).join(' ')} Try it again from Security.`)
+          return results.find((x) => x.ok)!.result!
+        }
+      } else send = await signPrepared(p, rec, j.network)
       if (!(await holdBack())) return undone()
       setPhase('signing')
       const r = await send()

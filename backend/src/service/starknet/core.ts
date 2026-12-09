@@ -131,6 +131,11 @@ export function executeSigned(n: StarknetDeployment, account: string, deploy: Ow
   return send(n, [...(deploy ? [deployCall(n, deploy)] : []), asCall(account, 'execute_signed', [...callsCalldata(calls), nonce.toString(), expiresAt.toString(), ...signature])])
 }
 
+/** account.execute_joint(calls, nonce, expires_at, signature, hashes, index): one confirmation for several accounts. */
+export function executeJoint(n: StarknetDeployment, account: string, deploy: Owner | null, calls: SnCall[], nonce: bigint, expiresAt: bigint, signature: string[], hashes: bigint[], index: number) {
+  return send(n, [...(deploy ? [deployCall(n, deploy)] : []), asCall(account, 'execute_joint', [...callsCalldata(calls), nonce.toString(), expiresAt.toString(), ...signature, hashes.length.toString(), ...hashes.flatMap((h) => u256(h)), index.toString()])])
+}
+
 /** account.execute_session(key, recipient, amount, expires_at, r, s). */
 export function executeSession(n: StarknetDeployment, account: string, key: string, recipient: string, amount: bigint, expiresAt: bigint, r: string, s: string) {
   return send(n, [asCall(account, 'execute_session', [key, recipient, ...u256(amount), expiresAt.toString(), r, s])])

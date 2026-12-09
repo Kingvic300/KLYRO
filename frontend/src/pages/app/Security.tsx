@@ -38,20 +38,13 @@ function SecurityCenter() {
   const tab: Tab = TABS.includes(raw as Tab) ? (raw as Tab) : hash === '#wallet-pin' || hash === '#tap-to-pay' ? 'paying' : 'lock'
   const sn = useStarknetState()
   /*
-   * One wallet, one set of protections: the wallet has a Stellar and a Starknet account from the day
-   * it is created, and a change made here is made on both. Each account checks its own signature,
-   * so the passkey confirms twice.
+   * One wallet, one set of protections: the wallet has an account on each network from the day it
+   * is created, and a change made here is made on all of them with one passkey confirmation.
    */
   const act = async (a: StellarAction) => {
-    const r = await reviewStellar(a)
-    if (r) reload()
-    const s = sn.state
-    const mirrors = MIRRORED.has(a.type) && networkOf(a) === 'stellar' && !((a.type === 'set_limit' || a.type === 'remove_limit') && a.asset === 'XLM')
-    if (r && s && mirrors && !(a.type === 'remove_passkey' && !s.passkeys.includes(a.publicKey)) && !(a.type === 'add_passkey' && s.passkeys.includes(a.publicKey))) {
-      toast.info('One more check', 'Confirm again to apply this to the rest of your wallet.')
-      await reviewStellar(a, { network: 'starknet' })
-      sn.reload()
-    }
+    const whole = MIRRORED.has(a.type) && networkOf(a) === 'stellar' && !((a.type === 'set_limit' || a.type === 'remove_limit') && a.asset === 'XLM')
+    const r = await reviewStellar(a, whole ? { everywhere: true } : {})
+    if (r) (reload(), sn.reload())
     return r
   }
   if (error) return <Panel label="Security"><ErrorToast message={error} title="Could not read the account" /><p className="p-5 text-sm text-dim">Nothing to show right now.</p></Panel>

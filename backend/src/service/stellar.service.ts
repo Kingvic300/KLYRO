@@ -24,7 +24,7 @@ import { b64url, decodeB64, randomToken } from '../utils/encoding'
 import { isLegacyOrigin, matchRpId, normalizeSignature, verifyAssertion } from './auth/webauthn'
 import { PRICING } from './connect/connect'
 import { feeOn, hasFee, type FeePaidBy } from './connect/amounts'
-import { accountAddress, createAccount, passkeySignature, prepare, read, server, sessionSignature, submit, uncompressed } from './stellar/core'
+import { accountAddress, createAccount, jointSignature, passkeySignature, prepare, read, server, sessionSignature, submit, uncompressed } from './stellar/core'
 import { explorerTx, stellarNet, tokens } from './stellar/net'
 import { readAccount, readSession, health, view } from './stellar/state'
 import { build, buildWithFees, counterparties, describe, effects, fromUnits, short, stellarAction, stellarAddress, amount as amountField, toUnits, tokenOf, type FeeTransfer, type StellarAction } from './stellar/actions'
@@ -33,6 +33,7 @@ import { MIN_STARTING_XLM, openActivation } from './stellar/activations'
 import { insights, monthSummary, search } from './stellar/insights'
 import { lastUpkeep } from './stellar/upkeep'
 import { createStarknetAccount, walletAccount } from './starknet/wallet'
+import { jointChallenge } from '../gateway/joint'
 import { starknetNet } from './starknet/net'
 import { verifiedMerchants } from './stellar/merchants'
 import { encryptSecret } from './stellar/secrets'
@@ -723,27 +724,47 @@ export class StellarService {
   }
 
   async postSubmit(ipHash: string, body: Reader) {
+    const i = body(z.object({ id: z.string().max(64), publicKey: pubKeyField, assertion: z.object({ credentialId: z.string().max(1024), authenticatorData: b64Field, clientDataJSON: b64Field, signature: b64Field }) }))
+    return this.submitPrepared(ipHash, i)
+  }
+
+  /** The 32-byte payload a prepared Stellar action signs, for a joint confirmation (null when expired). */
+  async preparedPayload(id: string): Promise<{ payload: Uint8Array; wallet: string } | null> {
+    const raw = await this.ctx.redis.get(`st:prep:${id}`)
+    if (!raw) return null
+    const p = JSON.parse(raw) as { account: string; payload: string }
+    return { payload: decodeB64(p.payload), wallet: p.account }
+  }
+
+  /**
+   * Submits a prepared action with the passkey's assertion. With `joint`, the assertion is one
+   * confirmation for several accounts of the wallet: its challenge covers every account's hash, and
+   * this account's payload must be at `index` (see gateway/joint.ts).
+   */
+  async submitPrepared(ipHash: string, i: { id: string; publicKey: string; assertion: { credentialId: string; authenticatorData: string; clientDataJSON: string; signature: string } }, joint?: { hashes: Uint8Array[]; index: number }) {
     const ctx = this.ctx
     const { settleApproval } = helpers(ctx)
     const n = net(ctx)
-    const i = body(z.object({ id: z.string().max(64), publicKey: pubKeyField, assertion: z.object({ credentialId: z.string().max(1024), authenticatorData: b64Field, clientDataJSON: b64Field, signature: b64Field }) }))
     const raw = await ctx.redis.getdel(`st:prep:${i.id}`)
     if (!raw) throw bad('This request expired. Review it again.', 'expired')
     const prep = JSON.parse(raw) as { account: string; action: StellarAction; fee: { asset: string; amount: string } | null; feeMode?: string; owedPaid?: string; swapFee?: string | null; func: string; entry: string; validUntil: number; payload: string; requestId: string | null; appFee?: { amount: string; transfer: string } | null }
     const key = uncompressed(decodeB64(i.publicKey))
     const sig = { credentialId: i.assertion.credentialId, authenticatorData: decodeB64(i.assertion.authenticatorData), clientDataJSON: decodeB64(i.assertion.clientDataJSON), signature: decodeB64(i.assertion.signature) }
     // The contract does not see the origin; check it here so a phishing site's signature is refused before it is sent.
-    const v = verifyAssertion(sig, { publicKey: key, challenge: decodeB64(prep.payload), origins: ctx.cfg.webauthnOrigins, rpId: matchRpId(sig.authenticatorData, ctx.cfg.rpIds), storedSignCount: 0, onchainShape: true })
+    const own = decodeB64(prep.payload)
+    if (joint && !(joint.hashes[joint.index] && Buffer.from(joint.hashes[joint.index]!).equals(Buffer.from(own)))) throw bad('This confirmation does not cover this request.', 'joint_mismatch')
+    const v = verifyAssertion(sig, { publicKey: key, challenge: joint ? jointChallenge(joint.hashes) : own, origins: ctx.cfg.webauthnOrigins, rpId: matchRpId(sig.authenticatorData, ctx.cfg.rpIds), storedSignCount: 0, onchainShape: true })
     if (!v.ok) throw unauthorized(`The passkey signature was refused: ${v.reason}.`)
     const compact = normalizeSignature(sig.signature)
     if (!compact) throw bad('Bad signature encoding.')
+    const signature = joint ? jointSignature(key, sig.authenticatorData, sig.clientDataJSON, compact, joint.hashes, joint.index) : passkeySignature(key, sig.authenticatorData, sig.clientDataJSON, compact)
     const what = describe(n, prep.action)
     const detail = { action: prep.action, effects: effects(n, prep.action), counterparties: counterparties(prep.action), feeMode: prep.feeMode ?? (prep.fee ? 'usdc' : 'sponsored'), feeUsdc: prep.fee?.amount ?? null, swapFee: prep.swapFee ?? null, appFee: prep.appFee ?? null }
     if (prep.requestId) await requestStillOpen(ctx, prep.requestId)
     if (prep.requestId) await ctx.db.query(`update payment_requests set status = 'pending' where id = $1 and status = 'open'`, [prep.requestId])
     let sent
     try {
-      sent = await submit(n, prep, passkeySignature(key, sig.authenticatorData, sig.clientDataJSON, compact), ctx.cfg.STELLAR_MAX_FEE_STROOPS)
+      sent = await submit(n, prep, signature, ctx.cfg.STELLAR_MAX_FEE_STROOPS)
     } catch (e) {
       const msg = (e as Error).message
       await event(ctx, { address: prep.account, kind: what.kind, title: `${what.title} (refused)`, detail: { ...detail, error: explainChainError(msg) }, status: 'failed', ipHash: ipHash })
