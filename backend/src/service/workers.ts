@@ -16,15 +16,16 @@ import { billsTick } from './stellar/bills'
 import { depositTick } from './stellar/deposits'
 import { upkeepTick } from './stellar/upkeep'
 import { ledgerTick, reconcileTick } from './ledger/ledger'
+import { paymentsTick } from './payments/payments'
 
 /** Expired challenges and long-dead sessions. */
 export const cleanupTick = (ctx: Ctx) =>
-  ctx.db.query(`delete from auth_challenges where expires_at < now() - interval '1 day'; delete from sessions_auth where refresh_expires_at < now() - interval '30 days'; delete from email_codes where expires_at < now() - interval '1 day'; delete from cancel_links where expires_at < now()`)
+  ctx.db.query(`delete from auth_challenges where expires_at < now() - interval '1 day'; delete from sessions_auth where refresh_expires_at < now() - interval '30 days'; delete from email_codes where expires_at < now() - interval '1 day'; delete from cancel_links where expires_at < now(); delete from idempotency_keys where created_at < now() - interval '24 hours'`)
 
 /** One pass of every worker, for hosts without background processes (GET /v1/cron/tick). */
 export async function tickAll(ctx: Ctx) {
   const out: Record<string, string> = {}
-  for (const [name, fn] of [['relay', relayTick], ['recovery', recoveryTick], ['notify', notifyTick], ['indexer', indexTick], ['recurring', recurringTick], ['automations', automationTick], ['receipts', receiptTick], ['webhooks', webhookTick], ['bridge', bridgeTick], ['moves', moveTick], ['cashout', cashoutTick], ['onramp', onrampTick], ['bills', billsTick], ['deposits', depositTick], ['ledger', ledgerTick], ['stellar-upkeep', upkeepTick], ['cleanup', cleanupTick]] as const) {
+  for (const [name, fn] of [['relay', relayTick], ['recovery', recoveryTick], ['notify', notifyTick], ['indexer', indexTick], ['recurring', recurringTick], ['automations', automationTick], ['receipts', receiptTick], ['webhooks', webhookTick], ['bridge', bridgeTick], ['moves', moveTick], ['cashout', cashoutTick], ['onramp', onrampTick], ['bills', billsTick], ['deposits', depositTick], ['ledger', ledgerTick], ['payments', paymentsTick], ['stellar-upkeep', upkeepTick], ['cleanup', cleanupTick]] as const) {
     try {
       await (fn as (c: Ctx) => Promise<unknown>)(ctx)
       out[name] = 'ok'
@@ -67,6 +68,7 @@ export function startWorkers(ctx: Ctx, opts: { relayMs?: number; indexMs?: numbe
   loop('bills', 20_000, () => billsTick(ctx))
   loop('deposits', 5_000, () => depositTick(ctx))
   loop('ledger', 10_000, () => ledgerTick(ctx))
+  loop('payments', 10_000, () => paymentsTick(ctx))
   // Daily: the books against the orders and against Linq. Logged; staff see it at /v1/admin/ledger/reconcile.
   loop('ledger-reconcile', 86_400_000, () => reconcileTick(ctx))
   loop('stellar-upkeep', 3_600_000, () => upkeepTick(ctx))

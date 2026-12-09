@@ -4,6 +4,7 @@
  * few actions that need a person: forwarding or resolving a deposit, revoking an app.
  */
 import * as ledger from './ledger/ledger'
+import { getPayment } from './payments/payments'
 import { Injectable } from '@nestjs/common'
 import type { Request } from 'express'
 import { z } from 'zod'
@@ -26,6 +27,7 @@ export const resolveSchema = z.object({ note: z.string().min(3).max(300) })
 export const ordersQuery = z.object({ type: z.enum(['cashout', 'onramp']).default('cashout'), filter: z.enum(['attention', 'open', 'all']).default('attention') })
 
 export const ledgerReconcileQuery = z.object({ linq: z.enum(['0', '1']).optional(), days: z.coerce.number().int().min(1).max(90).optional() })
+export const paymentsQuery = z.object({ status: z.enum(['created', 'processing', 'source_confirmed', 'awaiting_destination', 'completed', 'refunded', 'failed', 'expired', 'requires_attention']).optional(), cursor: z.string().max(200).optional() })
 export const ledgerTrailParams = z.object({ source: z.enum(['cashout', 'onramp', 'bill']), id: z.string().min(1).max(100) })
 
 @Injectable()
@@ -173,6 +175,25 @@ export class AdminService {
   }
 
   /** Naira orders: cash-outs and app payouts (cashout), purchases and app collections (onramp). */
+  /** Payments across every account, newest first; status=requires_attention is the unresolved queue. */
+  async payments(q: z.infer<typeof paymentsQuery>) {
+    const args: unknown[] = []
+    const conds: string[] = []
+    if (q.status) conds.push(`status = $${args.push(q.status)}`)
+    if (q.cursor) conds.push(`updated_at < $${args.push(q.cursor)}::timestamptz`)
+    const { rows } = await this.ctx.db.query(
+      `select id, kind, status, address, app_id, asset, amount, fiat_amount, to_network, destination, error, source, source_id, created_at, updated_at::text as updated
+         from payment_intents ${conds.length ? `where ${conds.join(' and ')}` : ''} order by updated_at desc limit 100`,
+      args,
+    )
+    return { items: rows, nextCursor: rows.length === 100 ? rows[99].updated : null }
+  }
+  async payment(id: string) {
+    const p = await getPayment(this.ctx, null, id)
+    if (!p) throw notFound()
+    return { ...p, ledger: p.order.source === 'bridge' ? [] : await ledger.trail(this.ctx, p.order.source, p.order.id) }
+  }
+
   ledgerBalances() {
     return ledger.balances(this.ctx)
   }

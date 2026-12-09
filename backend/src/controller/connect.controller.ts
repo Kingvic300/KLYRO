@@ -1,11 +1,14 @@
-import { Controller, Get, HttpCode, Inject, Param, Post, Res, UseGuards } from '@nestjs/common'
+import { Controller, Get, HttpCode, Inject, Param, Post, Res, UseGuards, UseInterceptors } from '@nestjs/common'
+import { IdempotencyInterceptor } from '../interceptors/idempotency.interceptor'
 import type { Response } from 'express'
 import { BodyReader, IpHash, QueryReader, Var, type Reader } from '../decorators/params.decorator'
 import { ConnectKeyGuard } from '../guards/connect-key.guard'
 import type { DevApp } from '../service/connect/connect'
 import { ConnectService } from '../service/connect.service'
 
+/** Writes take an optional Idempotency-Key header (see IdempotencyInterceptor). */
 @Controller('v1/connect')
+@UseInterceptors(IdempotencyInterceptor)
 export class ConnectController {
   constructor(@Inject(ConnectService) private readonly svc: ConnectService) {}
 

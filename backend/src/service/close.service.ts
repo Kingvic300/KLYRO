@@ -32,6 +32,8 @@ export class CloseService {
         'delete from starknet_events where wallet = $1',
         'delete from starknet_accounts where wallet = $1',
         'delete from stellar_recurring where address = $1',
+        'delete from automation_rules where address = $1', // holds encrypted session keys
+        'delete from stellar_receipts where address = $1',
         'delete from stellar_deposit_memos where address = $1',
         'delete from stellar_devices where address = $1',
         'delete from stellar_usernames where address = $1', // frees the username

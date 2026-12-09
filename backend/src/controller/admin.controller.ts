@@ -4,7 +4,7 @@ import type { Request } from 'express'
 import { z } from 'zod'
 import { IpHash, ZBody, ZQuery } from '../decorators/params.decorator'
 import { StaffGuard } from '../guards/auth.guards'
-import { AdminService, depositsQuery, ledgerReconcileQuery, ledgerTrailParams, merchantsQuery, ordersQuery, resolveSchema } from '../service/admin.service'
+import { AdminService, depositsQuery, paymentsQuery, ledgerReconcileQuery, ledgerTrailParams, merchantsQuery, ordersQuery, resolveSchema } from '../service/admin.service'
 
 const emailSchema = z.object({ email: z.string().trim().email().max(200) })
 const verifySchema = z.object({ email: z.string().trim().email().max(200), code: z.string().trim().regex(/^\d{6}$/, 'The code is 6 digits.') })
@@ -86,6 +86,18 @@ export class AdminController {
   @HttpCode(200)
   resolve(@Param('opId') opId: string, @ZBody(resolveSchema) b: z.infer<typeof resolveSchema>) {
     return this.admin.resolve(opId, b)
+  }
+
+  /** Payments across accounts; ?status=requires_attention is the queue of unresolved ones. */
+  @Get('payments')
+  payments(@ZQuery(paymentsQuery) q: z.infer<typeof paymentsQuery>) {
+    return this.admin.payments(q)
+  }
+
+  /** One payment: legs, status history and its ledger journals. */
+  @Get('payments/:id')
+  payment(@Param('id') id: string) {
+    return this.admin.payment(id)
   }
 
   /** The books: balance of every ledger account. */

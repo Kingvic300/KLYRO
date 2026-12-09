@@ -148,6 +148,37 @@ Relay errors on submit: `400 signature_mismatch` (assertion does not cover this 
 
 **Vault-fee fallback.** When sponsorship is refused, the client can sign the same action with `vaultFee ≥ vaultFeeLamports`. The program then pays that amount from the vault to the fee payer, and only that amount (the program caps it at 100,000 lamports).
 
+## Payments (one record per payment)
+
+Every cash-out, naira purchase, bill and bridge has one payment record with one status, projected
+from its order within about 10 seconds of any change (`src/service/payments`). Each step that moves
+money is a leg with its own status, and every status change is kept in `history`.
+
+| Status | Meaning |
+| --- | --- |
+| `created` | Nothing has moved yet: waiting for the deposit or bank transfer. |
+| `processing` | Klyro or the provider is working on it. |
+| `source_confirmed` | The first leg is final on its chain. |
+| `awaiting_destination` | Left the source, not yet delivered at the destination. |
+| `completed` | The **last** leg is confirmed: the bank paid, tokens delivered, bridge delivered. |
+| `refunded`, `failed`, `expired` | Final. `failed`/`expired` only when no money was left behind. |
+| `requires_attention` | Money may be stuck (a refund is due, a bridge is incomplete, funds arrived for an order that failed). Staff resolve it. |
+
+| Method and path | Auth | Purpose |
+| --- | --- | --- |
+| `GET /v1/stellar/accounts/:address/payments` | wallet session | `?status=&kind=cash_out\|buy\|bill\|bridge&cursor=&limit=` → `{ items, nextCursor }`, newest first. |
+| `GET /v1/stellar/accounts/:address/payments/:id` | wallet session | `{ payment }` with `legs` and `history`. |
+| `GET /v1/connect/payments`, `/v1/connect/payments/:id` | app server key | The same, for payments the app created. |
+| `GET /v1/admin/payments`, `/v1/admin/payments/:id` | staff | All accounts; `?status=requires_attention` is the unresolved queue. The detail adds the ledger journals. |
+
+### Idempotency-Key (Connect writes)
+
+Any `POST /v1/connect/...` accepts `Idempotency-Key: <8–128 of [A-Za-z0-9._:-]>`. The first request
+runs and its response is stored for 24 hours. A retry with the same key, path and body gets the
+stored response with `Idempotent-Replayed: true`, without running again. The same key with another
+request gets `422 idempotency_conflict`; while the first is still running, `409 idempotency_in_progress`.
+A request that fails frees its key. Routes that take `idempotencyKey` in the body still honour it.
+
 ## Frontend integration sequence
 
 1. **New account.** `POST /v1/auth/challenge {purpose:"register"}` → `navigator.credentials.create` (unchanged) → `encodeCreateMessage({…, serverNonce: challenge})` → `navigator.credentials.get` with `challenge = sha256(message)` and `allowCredentials=[new id]` → `POST /v1/accounts`. Store the returned session. Two prompts are needed, because WebAuthn creation does not give a usable assertion over our message.

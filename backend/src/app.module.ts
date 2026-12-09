@@ -69,6 +69,8 @@ import { SponsorService } from './service/sponsor.service'
 import { StellarService } from './service/stellar.service'
 import { StellarEmailService } from './service/stellar-email.service'
 import { StellarEmailController } from './controller/stellar-email.controller'
+import { PaymentsService } from './service/payments.service'
+import { ConnectPaymentsController, WalletPaymentsController } from './controller/payments.controller'
 import { SuiService } from './service/sui.service'
 import { StarknetService } from './service/starknet.service'
 import { WalletService } from './service/wallet.service'
@@ -91,6 +93,8 @@ export class AppModule {
         HealthController,
         StellarController,
         StellarEmailController,
+        WalletPaymentsController,
+        ConnectPaymentsController,
         BillsController,
         BridgeController,
         CashoutController,
@@ -131,6 +135,7 @@ export class AppModule {
         HealthService,
         StellarService,
         StellarEmailService,
+        PaymentsService,
         BillsService,
         BridgeService,
         CashoutService,

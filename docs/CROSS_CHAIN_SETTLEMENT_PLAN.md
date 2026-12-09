@@ -1,7 +1,11 @@
 # Cross-chain USDC, naira settlement and payment orchestration: audit and plan
 
 Written 2026-12-09 against `main` at `6ea851c`. This maps the cross-chain and settlement brief onto what
-Klyro already has. Nothing in it is built yet unless the audit says so.
+Klyro already has.
+
+**Progress:** Paycrest switched off explicitly (`PAYCREST_ENABLED=0`; naira is Linq only). Phase 1 shipped:
+payment records projected from every order, legs and status history, `Idempotency-Key` on Connect
+writes, wallet, app and staff routes (see `API_CONTRACT.md`, Payments). Decisions: keep today's palette.
 
 ## 1. What exists today
 
@@ -62,7 +66,7 @@ with a passkey, so limits, allowlist and lock apply. API keys never sign: an app
 
 | Phase | Scope | Needs from outside |
 | --- | --- | --- |
-| 1. Foundation | `payment_intents` and `payment_legs`, state machine, `Idempotency-Key` on public writes, ledger journals for legs, unified Activity filter | Nothing |
+| 1. Foundation (done) | `payment_intents` and `payment_legs`, state machine, `Idempotency-Key` on public writes, ledger journals for legs, unified Activity filter | Nothing |
 | 2. Stellar → Base by CCTP | Route discovery (Stellar and Base only, the pair already proven in code), user signs the burn, Circle attestation, Klyro relays `receiveMessage` on Base, tracking and recovery (a burned-but-unminted message can always be minted later: show it, let anyone retry the mint, never re-burn) | A funded Base relayer key (`PAYCREST_BASE_SETTLEMENT_KEY` or a new `BASE_RELAYER_KEY`), `BASE_RPC_URL` |
 | 3. Base → Stellar and more chains | Needs a user account that can sign on the source chain. EVM `canSend` is false today, so this waits for EVM sending; each extra chain is checked against Circle's published CCTP V2 domain list first | EVM send support; per-chain verification |
 | 4. Naira through the engine | Linq cash-out and purchase as fiat adapters with separate fiat and chain statuses; Paycrest adapter re-enabled if approved | Paycrest account approval (refused so far) |
