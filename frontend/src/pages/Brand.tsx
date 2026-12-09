@@ -48,7 +48,7 @@ export default function Brand() {
           ))}
         </div>
         <p className="mt-4 text-sm text-dim">
-          The wordmark is <span className="font-display font-bold tracking-[-0.04em] text-fg">klyro</span>, always lowercase, set in Space Grotesk Bold with tight tracking (−0.04em), to the right of the mark.
+          The wordmark is <span className="font-display font-bold tracking-[-0.04em] text-fg">klyro</span>, always lowercase, set in Sora Bold with tight tracking (−0.04em), to the right of the mark.
         </p>
 
         <h2 className="mt-12 font-display text-2xl font-semibold">Colors</h2>

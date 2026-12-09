@@ -33,8 +33,8 @@ export async function receiptPng(r: ReceiptData, url: string): Promise<Blob> {
   c.width = W
   c.height = H
   const g = c.getContext('2d')!
-  const display = "'Space Grotesk Variable', 'Space Grotesk', system-ui, sans-serif"
-  const body = "'Geist Variable', 'Geist', system-ui, sans-serif"
+  const display = "'Sora Variable', 'Sora', system-ui, sans-serif"
+  const body = "'Manrope Variable', 'Manrope', system-ui, sans-serif"
   const mono = "'Geist Mono Variable', 'Geist Mono', ui-monospace, monospace"
   const ok = r.status === 'confirmed'
 
