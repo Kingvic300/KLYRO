@@ -27,7 +27,7 @@ export class CrossChainService {
   /** The destination's gas in USDC right now, as a transfer would be charged it. */
   async fee(to: string) {
     routeFor(this.ctx, 'stellar', to, 'USDC')
-    return { to, networkFee: await cached(this.ctx, `xc:fee:${to}`, 30, () => networkFee(this.ctx, to as EvmChain)), feeBps: this.ctx.cfg.CCTP_FEE_BPS }
+    return { to, networkFee: await cached(this.ctx, `xc:fee:${to}`, 30, () => networkFee(this.ctx, to as EvmChain)), feeBps: this.ctx.cfg.CCTP_FEE_BPS, flatUsdc: this.ctx.cfg.CROSS_CHAIN_FLAT_FEE_USDC }
   }
 
   async create(address: string, b: z.infer<typeof crossChainCreate>) {

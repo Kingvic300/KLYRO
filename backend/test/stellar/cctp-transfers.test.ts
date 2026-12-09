@@ -103,9 +103,9 @@ describe('cross-chain transfers', () => {
 
   it('pays, burns once, waits for Circle, mints once on Base, then completes', async () => {
     const t = await createTransfer(ctx, ME, { to: 'base', recipient: TO, amount: '25' })
-    // 0.10% fee (0.025) + Base gas: 250k gas at 1 gwei = 0.00025 ETH = $0.50.
-    expect(t.action).toMatchObject({ type: 'transfer', asset: 'USDC', amount: '25.525' })
-    expect(t.transfer).toMatchObject({ fee: '0.525', networkFee: '0.5' })
+    // 0.10% fee (0.025) + Base gas: 250k gas at 1 gwei = 0.00025 ETH = $0.50 + Klyro's flat 0.09.
+    expect(t.action).toMatchObject({ type: 'transfer', asset: 'USDC', amount: '25.615' })
+    expect(t.transfer).toMatchObject({ fee: '0.615', networkFee: '0.5' })
     const f = await pay(t.requestId)
     expect(f?.status).toBe('burned')
     expect(chain.burns).toEqual([{ units: 250_000_000n, to: TO, domain: 6 }])
@@ -164,7 +164,7 @@ describe('cross-chain transfers', () => {
     const a = await createTransfer(ctx, ME, { to: 'base', recipient: TO, amount: '10' })
     chain.burnError = new Error('deposit_for_burn simulation failed: HostError')
     expect((await pay(a.requestId))?.status).toBe('failed')
-    expect(chain.refunds).toEqual([{ to: ME, units: 105_100_000n }])
+    expect(chain.refunds).toEqual([{ to: ME, units: 106_000_000n }])
     expect((await row(a.transfer.id)).status).toBe('refunded')
 
     const b = await createTransfer(ctx, ME, { to: 'base', recipient: TO, amount: '10' })

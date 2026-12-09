@@ -560,7 +560,7 @@ export interface CrossChainRoute {
   nativeUsdc: boolean
   available: boolean
   reason: string | null
-  fees: { klyroBps: number | null; protocol: string | null; network: string }
+  fees: { klyroBps: number | null; flatUsdc?: number; protocol: string | null; network: string }
   limits: { minUsdc: number; maxUsdc: number } | null
   etaSecs: number | null
   etaNote: string | null
@@ -603,6 +603,7 @@ export interface ReceiveOrder {
   expectedUsdc: string
   minUsdc: string
   klyroFeeBps: number
+  klyroFlatUsdc: string
   status: ReceiveStatus
   received: string | null
   credited: string | null
@@ -615,7 +616,7 @@ export interface ReceiveOrder {
 }
 /** Receiving BTC, USDT and USDC from other chains as USDC in the account (NEAR Intents 1Click). */
 export const receiveCrypto = {
-  options: () => call<{ available: boolean; reason?: string; sources: ReceiveSource[]; feeBps?: number }>('GET', '/v1/stellar/receive/options'),
+  options: () => call<{ available: boolean; reason?: string; sources: ReceiveSource[]; feeBps?: number; flatUsdc?: number }>('GET', '/v1/stellar/receive/options'),
   create: (address: string, body: { sourceAsset: string; amount: string; refundTo: string }) => call<{ order: ReceiveOrder; timeEstimateSecs: number | null }>('POST', `/v1/stellar/accounts/${address}/receive`, body, true),
   list: (address: string) => call<{ items: ReceiveOrder[] }>('GET', `/v1/stellar/accounts/${address}/receive`, undefined, true),
   get: (address: string, id: string) => call<{ order: ReceiveOrder }>('GET', `/v1/stellar/accounts/${address}/receive/${id}`, undefined, true),

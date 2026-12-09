@@ -176,6 +176,9 @@ money is a leg with its own status, and every status change is kept in `history`
 Off unless `CCTP_ENABLED=1` and a Base relayer key (`BASE_RELAYER_KEY`, else `PAYCREST_BASE_SETTLEMENT_KEY`)
 is set. Klyro's fee is `CCTP_FEE_BPS` (default 10), limits `CCTP_MIN_USDC`..`CCTP_MAX_USDC`.
 
+Every cross-chain transfer (CCTP, bridge payouts, received BTC/USDT) also carries Klyro's flat
+`CROSS_CHAIN_FLAT_FEE_USDC` (default 0.09 USDC; for XLM bridge payouts, its XLM value at the live price), shown before signing.
+
 Destinations, each checked on-chain (contract code, domain, and the token a Stellar burn mints): `ethereum` (0),
 `avalanche` (1), `optimism` (2), `arbitrum` (3), `base` (6), `polygon` (7), `unichain` (10), `linea` (11), `sonic` (13).
 BNB Chain (17) is refused by Stellar's contract. `CCTP_CHAINS` switches each on once its relayer has gas

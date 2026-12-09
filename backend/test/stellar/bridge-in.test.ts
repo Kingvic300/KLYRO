@@ -97,8 +97,8 @@ describe('receiving from other chains', () => {
     ]
     await bridgeInTick(ctx)
     await bridgeInTick(ctx)
-    expect(sent.list).toEqual([{ to: ME, units: 1_490_000_000n - 4_470_000n }]) // 0.30% fee
-    expect(await row(order.id)).toMatchObject({ status: 'credited', received_units: '1490000000', fee_units: '4470000', credit_tx: 'credit1' })
+    expect(sent.list).toEqual([{ to: ME, units: 1_490_000_000n - 4_470_000n - 900_000n }]) // 0.30% + flat 0.09 USDC
+    expect(await row(order.id)).toMatchObject({ status: 'credited', received_units: '1490000000', fee_units: '5370000', credit_tx: 'credit1' })
 
     await paymentsTick(ctx)
     const p = (await ctx.db.query(`select status, kind from payment_intents where source = 'bridge_in' and source_id = $1`, [order.id])).rows[0]

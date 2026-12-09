@@ -8,7 +8,7 @@ import { rateLimit } from '../utils/ratelimit'
 import { randomToken } from '../utils/encoding'
 import { amount as amountField, fromUnits, muxed, toUnits } from './stellar/actions'
 import { stellarNet } from './stellar/net'
-import { CHAINS, bridgeFee, bridgeOff, catalog, oc, publicOrder, refresh, refundTo } from './stellar/bridge'
+import { CHAINS, bridgeFee, bridgeOff, catalog, flatFeeIn, oc, publicOrder, refresh, refundTo } from './stellar/bridge'
 import { event } from './stellar/events'
 import { publicIn, quoteIn, refreshIn, sources } from './stellar/bridge-in'
 
@@ -83,7 +83,7 @@ export class BridgeService {
       [id, address, n.name, i.asset, i.amount, dest.assetId, dest.chain, dest.symbol, i.recipient, depositAddress, depositMemo, payTo, q.quote.amountOut, q.quote.minAmountOut, dest.decimals, q.quote.deadline ?? new Date(Date.now() + 3600_000).toISOString()],
     )
     // The user pays Klyro the amount and the fee, tied to this order; Klyro then pays the bridge.
-    const fee = bridgeFee(ctx, i.amount)
+    const fee = bridgeFee(ctx, i.amount, await flatFeeIn(ctx, i.asset))
     const total = fromUnits(toUnits(i.amount) + (fee ? toUnits(fee) : 0n))
     const requestId = randomToken(9)
     await ctx.db.query(`insert into payment_requests (id, network, to_address, asset, amount, memo, expires_at) values ($1,$2,$3,$4,$5,$6,$7)`, [requestId, n.name, n.paymaster.publicKey(), i.asset, total, `Klyro bridge ${id}`, rows[0].deadline])
@@ -136,7 +136,7 @@ export class BridgeService {
   async getReceiveOptions() {
     const why = bridgeOff(this.ctx)
     if (why) return { available: false, reason: why, sources: [] }
-    return { available: true, sources: await sources(this.ctx), into: 'USDC', feeBps: this.ctx.cfg.STELLAR_BRIDGE_FEE_BPS }
+    return { available: true, sources: await sources(this.ctx), into: 'USDC', feeBps: this.ctx.cfg.STELLAR_BRIDGE_FEE_BPS, flatUsdc: this.ctx.cfg.CROSS_CHAIN_FLAT_FEE_USDC }
   }
 
   async postReceive(wallet: string, body: Reader) {

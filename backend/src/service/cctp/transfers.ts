@@ -83,7 +83,7 @@ export interface Route {
   nativeUsdc: boolean
   available: boolean
   reason: string | null
-  fees: { klyroBps: number | null; protocol: string | null; network: string }
+  fees: { klyroBps: number | null; flatUsdc?: number; protocol: string | null; network: string }
   limits: { minUsdc: number; maxUsdc: number } | null
   /** Seconds, only where there is a reliable figure; otherwise null and a note. */
   etaSecs: number | null
@@ -106,7 +106,7 @@ export function routes(ctx: Ctx): Route[] {
       nativeUsdc: true,
       available: !off,
       reason: off,
-      fees: { klyroBps: ctx.cfg.CCTP_FEE_BPS, protocol: '0', network: `${name} gas, quoted live and shown before you sign. Stellar's is paid by Klyro.` },
+      fees: { klyroBps: ctx.cfg.CCTP_FEE_BPS, flatUsdc: ctx.cfg.CROSS_CHAIN_FLAT_FEE_USDC, protocol: '0', network: `${name} gas, quoted live and shown before you sign. Stellar's is paid by Klyro.` },
       limits: { minUsdc: ctx.cfg.CCTP_MIN_USDC, maxUsdc: ctx.cfg.CCTP_MAX_USDC },
       etaSecs: null,
       etaNote: 'Circle publishes no fixed time for Stellar: a standard transfer is minted once Circle attests the finalized burn.',
@@ -137,7 +137,7 @@ export function routes(ctx: Ctx): Route[] {
       nativeUsdc: false,
       available: !bridge,
       reason: bridge,
-      fees: { klyroBps: ctx.cfg.STELLAR_BRIDGE_FEE_BPS, protocol: 'In the quote', network: 'Paid by Klyro on Stellar' },
+      fees: { klyroBps: ctx.cfg.STELLAR_BRIDGE_FEE_BPS, flatUsdc: ctx.cfg.CROSS_CHAIN_FLAT_FEE_USDC, protocol: 'In the quote', network: 'Paid by Klyro on Stellar' },
       limits: null,
       etaSecs: null,
       etaNote: 'The quote gives an estimate.',
@@ -154,6 +154,9 @@ export function routeFor(ctx: Ctx, from: string, to: string, token: string): Rou
   if (!r.available) throw unavailable(r.reason ?? 'This route is not available.', 'route_unavailable')
   return r
 }
+
+/** Klyro's flat cross-chain fee, in Stellar USDC units (7 decimals). */
+export const flatFee = (ctx: Ctx) => BigInt(Math.round(ctx.cfg.CROSS_CHAIN_FLAT_FEE_USDC * 1e6)) * 10n
 
 /** Klyro's fee for `amount`, rounded up to 6 decimals. */
 export function cctpFee(ctx: Ctx, amount: string) {
@@ -206,7 +209,7 @@ export async function createTransfer(ctx: Ctx, address: string, i: { to: string;
   const v = Number(i.amount)
   if (v < ctx.cfg.CCTP_MIN_USDC || v > ctx.cfg.CCTP_MAX_USDC) throw bad(`Send between ${ctx.cfg.CCTP_MIN_USDC} and ${ctx.cfg.CCTP_MAX_USDC} USDC.`)
   const gas = await networkFee(ctx, chain)
-  const fee = fromUnits(toUnits(cctpFee(ctx, i.amount)) + toUnits(gas))
+  const fee = fromUnits(toUnits(cctpFee(ctx, i.amount)) + toUnits(gas) + flatFee(ctx))
   const total = fromUnits(toUnits(i.amount) + toUnits(fee))
   const id = `xc_${randomToken(10)}`
   const requestId = randomToken(9)

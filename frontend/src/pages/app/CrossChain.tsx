@@ -93,7 +93,8 @@ function SendCctp() {
   const okAmount = /^\d{1,9}(\.\d{1,6})?$/.test(amount) && route.limits && Number(amount) >= route.limits.minUsdc && Number(amount) <= route.limits.maxUsdc
   const okTo = /^0x[0-9a-fA-F]{40}$/.test(to.trim())
   // As the server computes them: basis points rounded up to 6 decimals, plus the destination's gas.
-  const fee = okAmount && route.fees.klyroBps != null ? Math.ceil(((Number(amount) * route.fees.klyroBps) / 10_000) * 1e6) / 1e6 : null
+  const flat = route.fees.flatUsdc ?? 0
+  const fee = okAmount && route.fees.klyroBps != null ? +(Math.ceil(((Number(amount) * route.fees.klyroBps) / 10_000) * 1e6) / 1e6 + flat).toFixed(6) : null
   const gasFee = typeof gas === 'string' ? Number(gas) : null
   const total = fee != null && gasFee != null ? +(Number(amount) + fee + gasFee).toFixed(6) : null
   const send = async () => {
@@ -138,7 +139,7 @@ function SendCctp() {
             <dl className="divide-y divide-line rounded-2xl border border-line text-sm">
               <Line k="Route" v={<span className="inline-flex items-center gap-1.5">Stellar <ArrowRight className="size-3.5 text-faint" /> {name}</span>} />
               <Line k="Arrives" v={okAmount ? `${amount} USDC on ${name}, Circle's native USDC` : '—'} />
-              <Line k="Klyro fee" v={fee != null ? `${fee} USDC (${(route.fees.klyroBps! / 100).toFixed(2)}%)` : '—'} />
+              <Line k="Klyro fee" v={fee != null ? `${fee} USDC (${(route.fees.klyroBps! / 100).toFixed(2)}%${flat ? ` + ${flat}` : ''})` : '—'} />
               <Line k={`${name} gas`} v={gas instanceof Error ? <span className="text-bad">{gas.message}</span> : gas == null ? <Loader2 className="ml-auto size-4 animate-spin text-dim" /> : `${gas} USDC, live`} />
               <Line k="Circle fee" v={`${route.fees.protocol} (standard transfer)`} />
               <Line k="You pay" v={total != null ? <span className="font-mono">{total} USDC</span> : '—'} />
@@ -291,7 +292,7 @@ const payUri = (o: ReceiveOrder) => (o.from.chain === 'btc' ? `bitcoin:${o.depos
 /** Receive BTC, USDT or USDC from another chain; it arrives as USDC in this account. */
 function ReceiveCrypto() {
   const address = myAddress()
-  const [opts, setOpts] = useState<{ available: boolean; reason?: string; sources: ReceiveSource[]; feeBps?: number } | null | 'failed'>(null)
+  const [opts, setOpts] = useState<{ available: boolean; reason?: string; sources: ReceiveSource[]; feeBps?: number; flatUsdc?: number } | null | 'failed'>(null)
   const [src, setSrc] = useState('')
   const [amount, setAmount] = useState('')
   const [refund, setRefund] = useState('')
@@ -362,7 +363,7 @@ function ReceiveCrypto() {
                   </p>
                 )}
                 <p className="text-xs text-dim">
-                  About <span className="font-mono">{current.expectedUsdc}</span> USDC arrives, at least <span className="font-mono">{current.minUsdc}</span>, less Klyro's {(current.klyroFeeBps / 100).toFixed(2)}%.
+                  About <span className="font-mono">{current.expectedUsdc}</span> USDC arrives, at least <span className="font-mono">{current.minUsdc}</span>, less Klyro's {(current.klyroFeeBps / 100).toFixed(2)}%{Number(current.klyroFlatUsdc) ? ` + ${current.klyroFlatUsdc} USDC` : ''}.
                 </p>
                 <p className="text-xs text-dim">Use this address once, before {new Date(current.deadline).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.</p>
               </div>
@@ -389,7 +390,7 @@ function ReceiveCrypto() {
               {busy ? 'Getting an address…' : 'Get deposit address'}
             </Button>
             <p className="text-xs text-dim">
-              Through NEAR Intents, a swap network, not Circle. It arrives as USDC in this account, checked on Stellar before Klyro credits it. Klyro's fee is {((opts.feeBps ?? 0) / 100).toFixed(2)}%.
+              Through NEAR Intents, a swap network, not Circle. It arrives as USDC in this account, checked on Stellar before Klyro credits it. Klyro's fee is {((opts.feeBps ?? 0) / 100).toFixed(2)}%{opts.flatUsdc ? ` + ${opts.flatUsdc} USDC` : ''}.
             </p>
           </div>
         )}

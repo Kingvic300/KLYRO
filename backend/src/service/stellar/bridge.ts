@@ -17,6 +17,7 @@ import { paymasterTransfer } from './core'
 import { fromUnits, toUnits } from './actions'
 import { stellarNet, tokens, type StellarDeployment } from './net'
 import { EXTRA_FORMATS } from '../../gateway/chains'
+import { usdPrice } from '../../gateway/market'
 
 /** Chains people can bridge to, and how a recipient address looks on each. */
 const EVM = /^0x[0-9a-fA-F]{40}$/
@@ -38,9 +39,19 @@ export const CHAINS: Record<string, { name: string; address: { test(a: string): 
   starknet: { name: 'Starknet', address: /^0x[0-9a-fA-F]{1,64}$/ },
 }
 /** Klyro's fee on a bridge of `amount` (decimal string), as a decimal string; null when it rounds to nothing. */
-export function bridgeFee(ctx: Ctx, amount: string): string | null {
-  const units = (toUnits(amount) * BigInt(ctx.cfg.STELLAR_BRIDGE_FEE_BPS)) / 10_000n
+export function bridgeFee(ctx: Ctx, amount: string, flatUnits = 0n): string | null {
+  const units = (toUnits(amount) * BigInt(ctx.cfg.STELLAR_BRIDGE_FEE_BPS)) / 10_000n + flatUnits
   return units > 0n ? fromUnits(units) : null
+}
+
+/** Klyro's flat cross-chain fee in `asset` (7-decimal units): USDC as set, XLM at the live price. */
+export async function flatFeeIn(ctx: Ctx, asset: 'USDC' | 'XLM'): Promise<bigint> {
+  const usd = ctx.cfg.CROSS_CHAIN_FLAT_FEE_USDC
+  if (!usd) return 0n
+  if (asset === 'USDC') return BigInt(Math.round(usd * 1e6)) * 10n
+  const xlm = await usdPrice(ctx, 'stellar')
+  if (!xlm) throw unavailable('No XLM price right now, so the fee cannot be quoted. Try USDC, or try again shortly.', 'price_unavailable')
+  return BigInt(Math.ceil((usd / xlm) * 1e7))
 }
 
 const SYMBOLS = new Set(['USDC', 'USDT', 'BTC', 'ETH', 'SOL', 'SUI', 'STRK'])

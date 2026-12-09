@@ -77,6 +77,7 @@ export function publicIn(o: Record<string, any>) {
     expectedUsdc: fmt(o.amount_out, 7),
     minUsdc: fmt(o.min_amount_out, 7),
     klyroFeeBps: o.fee_bps as number,
+    klyroFlatUsdc: fmt(o.flat_fee_units ?? '0', 7),
     status: o.status as Status,
     received: o.received_units ? fmt(o.received_units, 7) : null,
     credited: o.received_units && fee !== null ? fmt(BigInt(o.received_units) - fee, 7) : null,
@@ -124,9 +125,9 @@ export async function quoteIn(ctx: Ctx, address: string, i: { sourceAsset: strin
   if (!q.quote.depositAddress) throw unavailable('The bridge gave no deposit address.', 'bridge_unavailable')
   const id = `bin_${randomToken(8)}`
   const { rows } = await ctx.db.query(
-    `insert into bridge_in_orders (id, address, network, origin_asset, origin_chain, origin_symbol, origin_decimals, amount_in, refund_to, deposit_address, deposit_memo, amount_out, min_amount_out, fee_bps, deadline)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) returning *`,
-    [id, address, n.name, src.assetId, src.chain, src.symbol, src.decimals, fmt(units, src.decimals), i.refundTo, q.quote.depositAddress, q.quote.depositMemo ?? null, q.quote.amountOut, q.quote.minAmountOut, ctx.cfg.STELLAR_BRIDGE_FEE_BPS, q.quote.deadline ?? deadline.toISOString()],
+    `insert into bridge_in_orders (id, address, network, origin_asset, origin_chain, origin_symbol, origin_decimals, amount_in, refund_to, deposit_address, deposit_memo, amount_out, min_amount_out, fee_bps, deadline, flat_fee_units)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) returning *`,
+    [id, address, n.name, src.assetId, src.chain, src.symbol, src.decimals, fmt(units, src.decimals), i.refundTo, q.quote.depositAddress, q.quote.depositMemo ?? null, q.quote.amountOut, q.quote.minAmountOut, ctx.cfg.STELLAR_BRIDGE_FEE_BPS, q.quote.deadline ?? deadline.toISOString(), (BigInt(Math.round(ctx.cfg.CROSS_CHAIN_FLAT_FEE_USDC * 1e6)) * 10n).toString()],
   )
   return { order: publicIn(rows[0]), timeEstimateSecs: q.quote.timeEstimate ?? null }
 }
@@ -156,7 +157,8 @@ async function credit(ctx: Ctx, n: StellarDeployment, o: Record<string, any>) {
   const { rows } = await ctx.db.query(`update bridge_in_orders set credit_tx = 'sending', updated_at = now() where id = $1 and status = 'received' and credit_tx is null returning *`, [o.id])
   if (!rows[0]) return o
   const received = BigInt(o.received_units)
-  const fee = (received * BigInt(o.fee_bps)) / 10_000n
+  // The percentage and the flat fee fixed at quote time; never more than what arrived.
+  const fee = [(received * BigInt(o.fee_bps)) / 10_000n + BigInt(o.flat_fee_units ?? '0')].map((f) => (f > received ? received : f))[0]
   try {
     const sent = await paymasterTransfer(n, tokens(n).USDC.contract, o.address, received - fee)
     const up = await ctx.db.query(`update bridge_in_orders set status = 'credited', credit_tx = $2, fee_units = $3, error = null, updated_at = now() where id = $1 returning *`, [o.id, sent.hash, fee.toString()])
