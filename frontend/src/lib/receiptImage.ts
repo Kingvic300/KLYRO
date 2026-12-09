@@ -35,7 +35,7 @@ export async function receiptPng(r: ReceiptData, url: string): Promise<Blob> {
   const g = c.getContext('2d')!
   const display = "'Sora Variable', 'Sora', system-ui, sans-serif"
   const body = "'Manrope Variable', 'Manrope', system-ui, sans-serif"
-  const mono = "'Geist Mono Variable', 'Geist Mono', ui-monospace, monospace"
+  const mono = "'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, monospace"
   const ok = r.status === 'confirmed'
 
   // Background and card.

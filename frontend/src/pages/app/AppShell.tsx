@@ -278,10 +278,17 @@ function AccountMenu() {
               {/* Deposit details */}
               {stellarAddress && (
                 <div className="mt-2 flex items-center justify-between gap-2 rounded-2xl border border-line px-3.5 py-2.5">
-                  <span className="min-w-0">
+                  {/* Address and memo apart, each copied on its own: a deposit without the memo can't be matched. */}
+                  <span className="min-w-0 flex-1 space-y-1">
                     <span className="block text-[11px] text-faint">Deposit address</span>
                     {dep ? (
-                      <CopyText value={`${dep.address}`} display={`${short(dep.address, 6)} · memo ${dep.memo}`} className="text-xs text-fg" />
+                      <>
+                        <CopyText value={dep.address} display={short(dep.address, 6)} className="max-w-full text-xs text-fg" />
+                        <span className="flex min-w-0 items-center gap-1.5 text-[11px] text-faint">
+                          Memo, required
+                          <CopyText value={dep.memo} className="max-w-full text-xs text-fg" />
+                        </span>
+                      </>
                     ) : (
                       <span className="block text-xs text-dim">Loading…</span>
                     )}
