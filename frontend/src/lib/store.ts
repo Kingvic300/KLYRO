@@ -86,7 +86,7 @@ export interface State {
   /** The Klyro account on Stellar for this wallet's passkey. */
   stellar: { address: string; createdAt: number } | null
   /** Watch-only addresses on other chains, for unified balances. */
-  watchWallets: { id: string; chain: 'stellar' | 'solana' | 'ethereum' | 'base' | 'starknet' | 'sui'; address: string; label: string }[]
+  watchWallets: { id: string; chain: import('./stellar').ChainId | 'evm'; address: string; label: string }[]
   /** CoinGecko ids the user follows without holding them. */
   watchlist: string[]
   /** Average entry price in USD per asset symbol, for unrealized P&L. */

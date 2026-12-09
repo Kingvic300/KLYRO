@@ -9,6 +9,7 @@
  * points elsewhere, the contact is flagged (nameOwnerChanged); its address is never changed.
  * Chains: a contact is on one chain (default solana); its address must be valid there.
  */
+import { EVM as EVM_NETS, EXTRA_CHAINS, EXTRA_FORMATS } from '../gateway/chains'
 import { Injectable } from '@nestjs/common'
 import { z } from 'zod'
 import type { Ctx, SessionInfo } from '../configuration/context'
@@ -57,7 +58,7 @@ const view = (r: Row) => ({
   deletedAt: r.deleted_at?.toISOString() ?? null,
 })
 
-export const CHAINS = ['solana', 'stellar', 'ethereum', 'base', 'starknet', 'sui'] as const
+export const CHAINS = ['solana', 'stellar', 'ethereum', 'base', 'starknet', 'sui', ...EXTRA_CHAINS] as const
 type Chain = (typeof CHAINS)[number]
 const EVM = /^0x[0-9a-fA-F]{40}$/
 /** Whether `a` is a valid address on `chain`. */
@@ -74,9 +75,11 @@ export function validOn(chain: Chain, a: string) {
       return /^0x[0-9a-fA-F]{64}$/.test(a)
     case 'starknet':
       return /^0x[0-9a-fA-F]{1,64}$/.test(a)
+    default:
+      return EXTRA_FORMATS[chain](a)
   }
 }
-const NAMES: Record<Chain, string> = { solana: 'Solana', stellar: 'Stellar', ethereum: 'Ethereum', base: 'Base', starknet: 'Starknet', sui: 'Sui' }
+const NAMES: Record<Chain, string> = { solana: 'Solana', stellar: 'Stellar', ethereum: 'Ethereum', base: 'Base', starknet: 'Starknet', sui: 'Sui', bitcoin: 'Bitcoin', tron: 'Tron', aptos: 'Aptos', ...Object.fromEntries(Object.entries(EVM_NETS).map(([k, v]) => [k, v.name])) } as Record<Chain, string>
 
 export const uuid = z.string().uuid()
 export const putSchema = z.object({

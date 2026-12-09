@@ -682,7 +682,7 @@ export const market = {
   prices: (ids: string[]) => call<Record<string, { usd: number; usd_24h_change?: number }>>('GET', `/v1/market/prices?ids=${ids.join(',')}`),
   history: (id: string, days = 30) => call<{ id: string; prices: [number, number][] }>('GET', `/v1/market/history/${id}?days=${days}`),
   search: (q: string) => call<{ coins: { id: string; name: string; symbol: string; rank: number | null; thumb: string; verified: boolean }[] }>('GET', `/v1/market/search?q=${encodeURIComponent(q)}`),
-  balances: (chain: ChainId, address: string) => call<{ holdings: { symbol: string; amount: number; coingeckoId: string }[] }>('GET', `/v1/market/balances?chain=${chain}&address=${encodeURIComponent(address)}`),
+  balances: (chain: ChainId | 'evm', address: string) => call<{ holdings: { symbol: string; amount: number; coingeckoId: string; network?: string }[]; unavailable: string[] }>('GET', `/v1/market/balances?chain=${chain}&address=${encodeURIComponent(address)}`),
   health: () => call<{ chains: { chain: ChainId; ok: boolean; latencyMs: number; degraded?: boolean; error?: string }[] }>('GET', '/v1/market/chains/health'),
   /** Daily market price of a dollar in naira. */
   ngnHistory: (days = 30) => call<{ prices: [number, number][] }>('GET', `/v1/market/ngn/history?days=${days}`),
@@ -1084,7 +1084,9 @@ export function muxedAddress(g: string, id: string) {
 
 /* ---------------------------------------------------------------- chains and parsing */
 
-export type ChainId = 'stellar' | 'solana' | 'ethereum' | 'base' | 'starknet' | 'sui'
+export type ChainId = 'stellar' | 'solana' | 'ethereum' | 'base' | 'starknet' | 'sui' | 'bitcoin' | 'bnb' | 'tron' | 'arbitrum' | 'polygon' | 'optimism' | 'avalanche' | 'aptos'
+/** EVM networks: one 0x address works on all of them. */
+export const EVM_CHAINS: ChainId[] = ['ethereum', 'base', 'bnb', 'arbitrum', 'polygon', 'optimism', 'avalanche']
 export const CHAINS: Record<ChainId, { name: string; why: string }> = {
   stellar: { name: 'Stellar', why: 'Your Klyro account: passkey payments, limits and lock, fees paid by Klyro.' },
   solana: { name: 'Solana', why: 'Fast, low-cost transfers, swaps and app sessions.' },
@@ -1092,17 +1094,29 @@ export const CHAINS: Record<ChainId, { name: string; why: string }> = {
   base: { name: 'Base', why: 'Low-fee Ethereum layer 2 with USDC.' },
   starknet: { name: 'Starknet', why: 'Native account abstraction and the Cairo ecosystem.' },
   sui: { name: 'Sui', why: 'Object-based assets, games and Move apps.' },
+  bitcoin: { name: 'Bitcoin', why: 'Watch only: BTC balance, confirmed and pending. Klyro holds no Bitcoin keys and cannot send BTC.' },
+  bnb: { name: 'BNB Chain', why: 'Watch only: BNB and Binance-Peg USDC (bridged by Binance, not issued by Circle).' },
+  tron: { name: 'Tron', why: 'Watch only: TRX and USDT, the stablecoin most used on Tron.' },
+  arbitrum: { name: 'Arbitrum', why: 'Watch only: ETH and native USDC on Arbitrum One.' },
+  polygon: { name: 'Polygon', why: 'Watch only: POL and native USDC on Polygon PoS.' },
+  optimism: { name: 'Optimism', why: 'Watch only: ETH and native USDC on OP Mainnet.' },
+  avalanche: { name: 'Avalanche', why: 'Watch only: AVAX and native USDC on the C-Chain.' },
+  aptos: { name: 'Aptos', why: 'Watch only: APT and native USDC.' },
 }
 
 /** Which chains an address could belong to, from its format alone. */
 export function detectChains(a: string): ChainId[] {
   const s = a.trim()
   if (/^[GC][A-Z2-7]{55}$/.test(s) || /^M[A-Z2-7]{68}$/.test(s)) return ['stellar']
-  if (/^0x[0-9a-fA-F]{40}$/.test(s)) return ['ethereum', 'base']
-  if (/^0x[0-9a-fA-F]{64}$/.test(s)) return ['sui', 'starknet']
-  if (/^0x[0-9a-fA-F]{1,63}$/.test(s)) return ['starknet']
-  if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s)) return ['solana']
-  return []
+  if (/^0x[0-9a-fA-F]{40}$/.test(s)) return EVM_CHAINS
+  if (/^0x[0-9a-fA-F]{64}$/.test(s)) return ['sui', 'starknet', 'aptos']
+  if (/^0x[0-9a-fA-F]{1,63}$/.test(s)) return ['starknet', 'aptos']
+  if (/^(bc1|BC1)[02-9ac-hj-np-zAC-HJ-NP-Z]{8,87}$/.test(s)) return ['bitcoin']
+  if (/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(s)) return ['tron']
+  const out: ChainId[] = []
+  if (/^[13][1-9A-HJ-NP-Za-km-z]{25,34}$/.test(s)) out.push('bitcoin')
+  if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s)) out.push('solana')
+  return out
 }
 
 export interface PayTarget {

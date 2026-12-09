@@ -5,7 +5,7 @@ import { useStellarState } from '../../components/StellarGate'
 import { Button, CopyText, Dot, Empty, Field, PageHead, Panel, Segmented, SkeletonPanel, cx } from '../../components/ui'
 import { reviewStellar } from '../../components/StellarReview'
 import { setState, uid, useStore } from '../../lib/store'
-import { CHAINS, bridge, cachedDeposit, detectChains, market, myAddress, short, evm, signSuiChallenge, stellar, sui, type BridgeDestination, type BridgeOrder, type ChainId } from '../../lib/stellar'
+import { CHAINS, EVM_CHAINS, bridge, cachedDeposit, detectChains, market, myAddress, short, evm, signSuiChallenge, stellar, sui, type BridgeDestination, type BridgeOrder, type ChainId } from '../../lib/stellar'
 import { Link, useSearchParams } from 'react-router-dom'
 import { toast, ErrorToast } from '../../components/Toast'
 import { Select } from '../../components/Select'
@@ -14,7 +14,7 @@ export default function Chains() {
   return (
     <>
       <PageHead title="Networks">
-        Your Klyro account lives on Stellar. Watch wallets on Solana, Ethereum, Base, Starknet and Sui to see everything in one place. Watched wallets are read-only: Klyro never holds their keys.
+        Your Klyro account lives on Stellar. Watch wallets on Bitcoin, Ethereum and every EVM network, Solana, Tron, Sui, Aptos and Starknet to see everything in one place. Watched wallets are read-only: Klyro never holds their keys.
       </PageHead>
       <motion.div initial="hidden" animate="show" className="grid gap-5 lg:grid-cols-3">
         <SuiAccount />
@@ -31,7 +31,7 @@ export default function Chains() {
 function Unified() {
   const wallets = useStore((s) => s.watchWallets)
   const { address, state } = useStellarState()
-  const [rows, setRows] = useState<Record<string, { symbol: string; amount: number }[] | 'error'>>({})
+  const [rows, setRows] = useState<Record<string, { symbol: string; amount: number; network?: string }[] | 'error'>>({})
   useEffect(() => {
     wallets.forEach((w) => market.balances(w.chain, w.address).then((r) => setRows((x) => ({ ...x, [w.id]: r.holdings })), () => setRows((x) => ({ ...x, [w.id]: 'error' }))))
   }, [wallets])
@@ -63,7 +63,7 @@ function Unified() {
             <li key={w.id} className="flex items-start justify-between gap-3 px-5 py-3">
               <div className="min-w-0">
                 <p className="text-sm font-medium">
-                  {w.label} · {CHAINS[w.chain].name} <span className="text-xs font-normal text-dim">watch-only</span>
+                  {w.label} · {w.chain === 'evm' ? 'Every EVM network' : CHAINS[w.chain].name} <span className="text-xs font-normal text-dim">watch-only</span>
                 </p>
                 <CopyText value={w.address} display={short(w.address)} className="text-xs" />
               </div>
@@ -77,8 +77,9 @@ function Unified() {
                     <span className="text-dim">empty</span>
                   ) : (
                     r.map((h) => (
-                      <span key={h.symbol} className="block">
+                      <span key={h.symbol + (h.network ?? '')} className="block">
                         {h.amount.toLocaleString(undefined, { maximumFractionDigits: 4 })} {h.symbol}
+                        {h.network && <span className="font-sans text-xs text-dim"> · {h.network}</span>}
                       </span>
                     ))
                   )}
@@ -136,16 +137,23 @@ function Health() {
 
 function AddWallet() {
   const [address, setAddress] = useState('')
-  const [chain, setChain] = useState<ChainId | ''>('')
+  const [chain, setChain] = useState<ChainId | 'evm' | ''>('')
   const [label, setLabel] = useState('')
   const fits = detectChains(address)
-  const effective = chain || (fits.length === 1 ? fits[0] : '')
-  const mismatch = address.trim() && chain && !fits.includes(chain)
+  const evmAddr = fits.includes('ethereum')
+  // An 0x address reads on every EVM network at once unless one is picked.
+  const effective = chain || (fits.length === 1 ? fits[0] : evmAddr ? 'evm' : '')
+  const mismatch = address.trim() && chain && (chain === 'evm' ? !evmAddr : !fits.includes(chain))
   return (
     <Panel className="lg:col-span-2" label="Watch a wallet" aside={<Plus className="size-3.5 text-dim" />}>
       <div className="space-y-3 p-5">
-        <Field label="Address" placeholder="0x…, G…, or a Solana address" value={address} onChange={(e) => setAddress(e.target.value)} />
+        <Field label="Address" placeholder="0x…, bc1…, T…, G… or a Solana address" value={address} onChange={(e) => setAddress(e.target.value)} />
         <div className="flex flex-wrap gap-1.5">
+          {evmAddr && (
+            <button onClick={() => setChain(chain === 'evm' ? '' : 'evm')} className={cx('rounded-full border px-3 py-1 text-xs', effective === 'evm' ? 'border-acid bg-acid/15 text-acid-ink' : 'border-line-strong text-fg')}>
+              Every EVM network
+            </button>
+          )}
           {(Object.keys(CHAINS) as ChainId[]).map((c) => (
             <button
               key={c}
@@ -157,19 +165,19 @@ function AddWallet() {
           ))}
         </div>
         <ErrorToast message={address.trim() && fits.length === 0 && "That doesn't look like an address on any supported network."} title="Check the address" settle={800} />
-        {fits.length > 1 && !chain && <p className="text-xs text-dim">This format is used by {fits.map((f) => CHAINS[f].name).join(' and ')}. Pick the network.</p>}
+        {fits.length > 1 && !chain && !evmAddr && <p className="text-xs text-dim">This format is used by {fits.map((f) => CHAINS[f].name).join(' and ')}. Pick the network.</p>}
         {mismatch && (
           <p className="flex gap-2 rounded-xl border border-warn/40 bg-warn/10 px-3 py-2 text-xs text-warn">
-            <AlertTriangle className="size-4 shrink-0" /> Network mismatch: that is not a {CHAINS[chain as ChainId].name} address. Sending tokens to an address on the wrong network usually loses them.
+            <AlertTriangle className="size-4 shrink-0" /> Network mismatch: that is not {chain === 'evm' ? 'an EVM' : `a ${CHAINS[chain as ChainId].name}`} address. Sending tokens to an address on the wrong network usually loses them.
           </p>
         )}
-        {effective && <p className="text-xs text-dim">{CHAINS[effective].why}</p>}
+        {effective && <p className="text-xs text-dim">{effective === 'evm' ? `One 0x address is the same on ${EVM_CHAINS.map((c) => CHAINS[c].name).join(', ')}. Klyro reads them all and shows what is there.` : CHAINS[effective].why}</p>}
         <Field label="Name" placeholder="Ledger, MetaMask, savings…" value={label} onChange={(e) => setLabel(e.target.value)} />
         <Button
           className="w-full"
           disabled={!effective || !!mismatch}
           onClick={() => {
-            setState((s) => ({ ...s, watchWallets: [...s.watchWallets, { id: uid(), chain: effective as ChainId, address: address.trim(), label: label.trim() || CHAINS[effective as ChainId].name }].slice(-20) }))
+            setState((s) => ({ ...s, watchWallets: [...s.watchWallets, { id: uid(), chain: effective as ChainId | 'evm', address: address.trim(), label: label.trim() || (effective === 'evm' ? 'EVM wallet' : CHAINS[effective as ChainId].name) }].slice(-20) }))
             setAddress('')
             setLabel('')
             setChain('')

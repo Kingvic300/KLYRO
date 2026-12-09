@@ -5,6 +5,7 @@
 import { z } from 'zod'
 import type { Ctx } from '../configuration/context'
 import { bad, unavailable } from '../exception/errors'
+import { EXTRA_CHAINS, EXTRA_FORMATS, allEvmBalances, extraBalances, extraPing, isExtra, type ExtraChain } from './chains'
 
 export const id = z.string().regex(/^[a-z0-9-]{1,60}$/)
 
@@ -24,8 +25,11 @@ export async function gecko<T>(ctx: Ctx, path: string): Promise<T> {
 
 /* ---------------------------------------------------------------- other chains (watch-only) */
 
-export type ChainId = 'stellar' | 'solana' | 'ethereum' | 'base' | 'starknet' | 'sui'
-const RPCS: Record<Exclude<ChainId, 'stellar'>, string> = {
+type CoreChain = 'stellar' | 'solana' | 'ethereum' | 'base' | 'starknet' | 'sui'
+export type ChainId = CoreChain | ExtraChain
+/** Every network Klyro reads, in rollout order (src/gateway/chains.ts). */
+export const CHAIN_IDS: ChainId[] = ['stellar', 'solana', 'ethereum', 'base', 'starknet', 'sui', ...EXTRA_CHAINS]
+const RPCS: Record<Exclude<CoreChain, 'stellar'>, string> = {
   solana: 'https://api.mainnet-beta.solana.com',
   ethereum: 'https://ethereum-rpc.publicnode.com',
   base: 'https://base-rpc.publicnode.com',
@@ -38,7 +42,7 @@ const STARK_TOKENS = { ETH: '0x049d36570d4e46f48e99674bd3fcc84644ddd6b96f7c741b1
 const STARK_BALANCE_OF = '0x2e4263afad30923c891518314c3c95dbe830a16874e8abc5777a9a20b54c76e'
 const SUI_USDC = '0xdba34672e30cb065b1f93e3ab55318768fd6fef66c15942c9f7cb846e2f900e7::usdc::USDC'
 
-export const ADDRESS_FORMATS: Record<ChainId, RegExp> = {
+const CORE_FORMATS: Record<CoreChain, RegExp> = {
   stellar: /^[GC][A-Z2-7]{55}$/,
   solana: /^[1-9A-HJ-NP-Za-km-z]{32,44}$/,
   ethereum: /^0x[0-9a-fA-F]{40}$/,
@@ -46,6 +50,7 @@ export const ADDRESS_FORMATS: Record<ChainId, RegExp> = {
   starknet: /^0x[0-9a-fA-F]{1,64}$/,
   sui: /^0x[0-9a-fA-F]{64}$/,
 }
+export const validAddress = (chain: ChainId, a: string) => (isExtra(chain) ? EXTRA_FORMATS[chain](a) : CORE_FORMATS[chain].test(a))
 
 async function jsonRpc(ctx: Ctx, url: string, method: string, params: unknown) {
   const r = await ctx.fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(10_000) })
@@ -55,14 +60,12 @@ async function jsonRpc(ctx: Ctx, url: string, method: string, params: unknown) {
 }
 const units = (raw: bigint, decimals: number) => Number(raw) / 10 ** decimals
 
-export interface Holding {
-  symbol: string
-  amount: number
-  coingeckoId: string
-}
+export type { Holding } from './chains'
+import type { Holding } from './chains'
 
 export async function chainBalances(ctx: Ctx, chain: ChainId, address: string): Promise<Holding[]> {
-  if (!ADDRESS_FORMATS[chain].test(address)) throw bad(`That is not a ${chain} address.`, 'network_mismatch')
+  if (!validAddress(chain, address)) throw bad(`That is not a ${chain} address.`, 'network_mismatch')
+  if (isExtra(chain)) return extraBalances(ctx, chain, address)
   switch (chain) {
     case 'stellar': {
       const r = await ctx.fetch(`${HORIZON}/accounts/${address}`, { signal: AbortSignal.timeout(10_000) })
@@ -104,6 +107,12 @@ export async function chainBalances(ctx: Ctx, chain: ChainId, address: string): 
   }
 }
 
+/** One 0x address on every EVM network at once. */
+export function evmEverywhere(ctx: Ctx, address: string) {
+  if (!/^0x[0-9a-fA-F]{40}$/.test(address)) throw bad('That is not an EVM (0x) address.', 'network_mismatch')
+  return allEvmBalances(ctx, address, (c) => chainBalances(ctx, c, address))
+}
+
 export async function ping(ctx: Ctx, chain: ChainId) {
   const t = Date.now()
   try {
@@ -111,6 +120,10 @@ export async function ping(ctx: Ctx, chain: ChainId) {
       const r = await ctx.fetch(HORIZON, { signal: AbortSignal.timeout(8_000) })
       const j = (await r.json()) as { history_latest_ledger: number; core_latest_ledger: number }
       return { chain, ok: r.ok && j.core_latest_ledger - j.history_latest_ledger < 10, latencyMs: Date.now() - t }
+    }
+    if (isExtra(chain)) {
+      await extraPing(ctx, chain)
+      return { chain, ok: true, latencyMs: Date.now() - t, degraded: Date.now() - t > 2_500 }
     }
     const method = { solana: 'getHealth', ethereum: 'eth_blockNumber', base: 'eth_blockNumber', starknet: 'starknet_blockNumber', sui: 'sui_getLatestCheckpointSequenceNumber' }[chain]
     await jsonRpc(ctx, RPCS[chain], method, [])

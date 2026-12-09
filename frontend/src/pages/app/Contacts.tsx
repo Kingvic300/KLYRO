@@ -9,6 +9,7 @@ import { setState, useStore } from '../../lib/store'
 import { client, contacts as serverContacts, type ServerContact } from '../../lib/backend'
 import { CHAINS, detectChains, isStellarAddress, type ChainId } from '../../lib/stellar'
 import { Avatar } from '../../components/Pro'
+import { Select } from '../../components/Select'
 
 /** Chains an address is valid on (checksums where the chain has them). */
 function chainsFor(a: string): ChainId[] {
@@ -149,14 +150,18 @@ export default function Contacts() {
               label="Address"
               value={addr}
               onChange={(e) => setAddr(e.target.value)}
-              placeholder="Stellar, Solana, Ethereum, Base, Sui or Starknet"
+              placeholder="Stellar, Solana, Bitcoin, Tron, 0x… or any supported network"
               spellCheck={false}
               hint={addr.trim() && !options.length ? 'Not a valid address on any chain Klyro supports.' : options.length === 1 ? `${CHAINS[options[0]].name} address` : undefined}
             />
             {options.length > 1 && (
               <div>
                 <p className="micro mb-1.5">This address works on more than one chain. Which one?</p>
-                <Segmented value={chain!} options={options.map((c) => ({ value: c, label: CHAINS[c].name }))} onChange={setPicked} />
+                {options.length > 3 ? (
+                  <Select label="Network" value={chain!} options={options.map((c) => ({ value: c, label: CHAINS[c].name }))} onChange={setPicked} />
+                ) : (
+                  <Segmented value={chain!} options={options.map((c) => ({ value: c, label: CHAINS[c].name }))} onChange={setPicked} />
+                )}
               </div>
             )}
             <Button variant="primary" type="submit" disabled={!ok} className="w-full">

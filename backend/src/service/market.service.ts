@@ -3,12 +3,12 @@ import { z } from 'zod'
 import type { Ctx } from '../configuration/context'
 import { InjectCtx } from '../configuration/ctx'
 import { unavailable } from '../exception/errors'
-import { cached, chainBalances, gecko, ping, usdPrice, type ChainId } from '../gateway/market'
+import { CHAIN_IDS, cached, chainBalances, evmEverywhere, gecko, ping, usdPrice, type ChainId } from '../gateway/market'
 
 export const pricesQuery = z.object({ ids: z.string().regex(/^[a-z0-9,-]{1,400}$/) })
 export const historyQuery = z.object({ days: z.coerce.number().int().min(1).max(365).default(30) })
 export const searchQuery = z.object({ q: z.string().min(1).max(40) })
-export const balancesQuery = z.object({ chain: z.enum(['stellar', 'solana', 'ethereum', 'base', 'starknet', 'sui']), address: z.string().min(10).max(80) })
+export const balancesQuery = z.object({ chain: z.enum([...(CHAIN_IDS as [ChainId, ...ChainId[]]), 'evm']), address: z.string().min(10).max(80) })
 
 /** Prices, naira rate, token search and watch-only balances. Public, cached in Redis. */
 @Injectable()
@@ -104,14 +104,18 @@ export class MarketService {
   /** Watch-only balances of an address on another chain. */
   async balances(q: z.infer<typeof balancesQuery>) {
     const ctx = this.ctx
-    const holdings = await cached(ctx, `mkt:b:${q.chain}:${q.address}`, 30, () => chainBalances(ctx, q.chain, q.address))
-    return { chain: q.chain, address: q.address, holdings }
+    if (q.chain === 'evm') {
+      const v = await cached(ctx, `mkt:b:evm:${q.address.toLowerCase()}`, 30, () => evmEverywhere(ctx, q.address))
+      return { chain: q.chain, address: q.address, ...v }
+    }
+    const holdings = await cached(ctx, `mkt:b:${q.chain}:${q.address}`, 30, () => chainBalances(ctx, q.chain as ChainId, q.address))
+    return { chain: q.chain, address: q.address, holdings, unavailable: [] as string[] }
   }
 
   /** RPC health of every chain the app reads. */
   async health() {
     const ctx = this.ctx
-    const v = await cached(ctx, 'mkt:health', 30, () => Promise.all((['stellar', 'solana', 'ethereum', 'base', 'starknet', 'sui'] as ChainId[]).map((x) => ping(ctx, x))))
+    const v = await cached(ctx, 'mkt:health', 30, () => Promise.all(CHAIN_IDS.map((x) => ping(ctx, x))))
     return { chains: v }
   }
 }
