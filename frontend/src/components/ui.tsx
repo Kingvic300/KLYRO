@@ -265,7 +265,7 @@ function applyTheme(next: boolean) {
   if (next) root.dataset.theme = 'dark'
   else delete root.dataset.theme
   localStorage.setItem('klyro.theme', next ? 'dark' : 'light')
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', next ? '#0e0e12' : '#f6f7f9')
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', next ? '#121110' : '#f4f2ee')
 }
 
 /**

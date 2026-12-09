@@ -108,22 +108,22 @@
 /* Light is the default theme. */
 :root {
   color-scheme: light;
-  --k-ink: #f6f7f9;
-  --k-panel: #ffffff;
-  --k-raise: #eff1f5;
-  --k-line: rgb(16 16 28 / 0.08);
-  --k-line-strong: rgb(16 16 28 / 0.16);
-  --k-fg: #101018;
-  --k-dim: #5a5f6e;
-  --k-faint: #969cab;
-  --k-accent: #ffd23f;
-  --k-accent-hi: #f5c211;
-  --k-accent-ink: #8a5a00;
-  --k-on-accent: #111114;
+  --k-ink: #f4f2ee;
+  --k-panel: #fdfcfa;
+  --k-raise: #ece8e1;
+  --k-line: rgb(28 22 16 / 0.09);
+  --k-line-strong: rgb(28 22 16 / 0.18);
+  --k-fg: #17130f;
+  --k-dim: #5f584f;
+  --k-faint: #9a9287;
+  --k-accent: #ff5b2e;
+  --k-accent-hi: #f04a1c;
+  --k-accent-ink: #c2390f;
+  --k-on-accent: #1a0b05;
   --k-mint: #0b9b6c;
   --k-warn: #b45309;
   --k-bad: #d92d2d;
-  --k-grid: rgb(16 16 28 / 0.045);
+  --k-grid: rgb(28 22 16 / 0.045);
   --k-shadow: 0 1px 2px rgb(16 16 28 / 0.04), 0 8px 24px -12px rgb(16 16 28 / 0.12);
   /* Three elevations: resting cards, raised controls, floating sheets and dialogs. */
   --k-shadow-1: 0 1px 2px rgb(16 16 28 / 0.04), 0 2px 8px -4px rgb(16 16 28 / 0.06);
@@ -143,18 +143,18 @@
 :root[data-theme='dark'],
 .theme-dark {
   color-scheme: dark;
-  --k-ink: #0e0e12;
-  --k-panel: #15151b;
-  --k-raise: #1d1d25;
+  --k-ink: #121110;
+  --k-panel: #1a1816;
+  --k-raise: #24211e;
   --k-line: rgb(255 255 255 / 0.07);
   --k-line-strong: rgb(255 255 255 / 0.15);
-  --k-fg: #f5f6f8;
-  --k-dim: #a0a3b1;
-  --k-faint: #696c7a;
-  --k-accent: #ffd23f;
-  --k-accent-hi: #ffe27a;
-  --k-accent-ink: #ffd23f;
-  --k-on-accent: #111114;
+  --k-fg: #f6f3ee;
+  --k-dim: #a8a197;
+  --k-faint: #6f6960;
+  --k-accent: #ff6a3d;
+  --k-accent-hi: #ff8a63;
+  --k-accent-ink: #ff7a52;
+  --k-on-accent: #170a05;
   --k-mint: #34e0a1;
   --k-warn: #ffb547;
   --k-bad: #ff6b6b;
@@ -163,7 +163,7 @@
   --k-shadow-1: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 4px 12px -8px rgb(0 0 0 / 0.5);
   --k-shadow-2: var(--k-shadow);
   --k-shadow-3: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 28px 64px -16px rgb(0 0 0 / 0.75);
-  --k-glass-tint: rgb(30 30 38 / 0.5);
+  --k-glass-tint: rgb(34 31 28 / 0.5);
   --k-glass-blur: 20px;
   --k-glass-bright: 0.95;
   --k-glass-rim: rgb(255 255 255 / 0.22);

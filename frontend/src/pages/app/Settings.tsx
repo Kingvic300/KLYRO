@@ -3,7 +3,7 @@ import { disablePush, enablePush, pushOn, pushSupported } from '../../lib/push'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { Bell, ChevronRight, Shuffle, Smile, Download, Eye, EyeOff, Fingerprint, Info, KeyRound, Loader2, Lock, Mail, Monitor, Moon, ShieldCheck, SlidersHorizontal, Smartphone, Sun, Timer, Trash2, Usb, Wallet, Zap } from 'lucide-react'
+import { Bell, ChevronRight, Shuffle, Smile, Download, Eye, EyeOff, Fingerprint, Info, KeyRound, Loader2, Lock, Mail, Monitor, Moon, ShieldCheck, Smartphone, Sun, Timer, Trash2, Usb, Wallet } from 'lucide-react'
 import { approve } from '../../components/Approval'
 import { toast, ErrorToast } from '../../components/Toast'
 import { Button, CopyText, Field, Segmented, cx, ease, rise, useTheme } from '../../components/ui'
@@ -18,9 +18,8 @@ import { BROWSER_CAP, addSignerPlan } from '../../lib/plan'
 import { ago } from '../../components/ui'
 import { lock, resetDevice, setState, useStore } from '../../lib/store'
 import { short } from '../../lib/bytes'
-import { StellarError, cachedDeposit, ensureSignedIn, myAddress, saveAvatar, signedInHere, stellarEmail } from '../../lib/stellar'
+import { StellarError, cachedDeposit, ensureSignedIn, saveAvatar, signedInHere, stellarEmail } from '../../lib/stellar'
 import { rememberAvatar, useAvatarVariant } from '../../lib/avatars'
-import { tapToPay } from '../../lib/tapToPay'
 import { UNLOCK_PIN_DIGITS, hasUnlockPin, removeUnlockPin, setUnlockPin } from '../../lib/unlockPin'
 import { pinProblem } from '../../lib/walletPin'
 
@@ -385,7 +384,7 @@ function ApprovalPushRow() {
   )
 }
 
-type Panel = 'signers' | 'email' | 'backup' | 'details' | 'pin' | 'face' | null
+type Panel = 'details' | 'face' | null
 
 export default function Settings() {
   const account = useStore((s) => s.account)!
@@ -393,20 +392,12 @@ export default function Settings() {
   const dep = cachedDeposit(stellarAddress ?? null)
   const autoLock = useStore((s) => s.autoLockMinutes)
   const sessionMinutes = useStore((s) => s.sessionMinutes)
-  const mail = useStore((s) => s.email)
   const hidden = useStore((s) => s.hideBalance)
-  const signers = [account.passkey, ...(account.signers ?? [])]
   const confirmRef = useRef(false)
   const nav = useNavigate()
   const [armed, setArmed] = useState(false)
   const [panel, setPanel] = useState<Panel>(null)
   const { dark, toggle } = useTheme()
-  const browser = account.passkey.kind === 'browser'
-  const [pinSet, setPinSet] = useState(() => hasUnlockPin(account.passkey.credentialId))
-  const [noBuiltIn, setNoBuiltIn] = useState(false)
-  useEffect(() => {
-    capabilities().then((c) => setNoBuiltIn(!c.webauthn || !c.platform), () => {})
-  }, [])
 
   return (
     <>
@@ -427,14 +418,7 @@ export default function Settings() {
       <div className="grid gap-8 xl:grid-cols-2 xl:items-start">
         <div className="min-w-0 space-y-8">
           <Group title="Security">
-            <Row icon={Fingerprint} title="Signers" sub={`${signers.length} key${signers.length > 1 ? 's' : ''} can approve transactions`} value={browser ? 'Browser key' : 'Hardware passkey'} tone={browser ? 'warn' : 'ok'} onClick={() => setPanel('signers')} />
-            <Row icon={Mail} title="Email" sub={mail?.address ?? 'Alerts when a recovery starts'} value={mail?.verified ? 'Verified' : 'Not set'} tone={mail?.verified ? 'ok' : 'warn'} onClick={() => setPanel('email')} />
-            <Row icon={KeyRound} title="Unlock PIN" sub="Reopen Klyro with a PIN after it locks itself" value={pinSet ? 'On' : 'Off'} tone={pinSet ? 'ok' : undefined} onClick={() => setPanel('pin')} />
-            <Row icon={Zap} title="Tap to pay" sub={tapToPay(myAddress()) ? 'On: small payments skip the passkey' : 'Pay small amounts without Face ID or fingerprint'} to="/app/security/paying" />
-            {noBuiltIn && <Row icon={Lock} title="Wallet PIN for payments" sub="Pay small amounts from this computer without your phone" to="/app/security/paying" />}
-            <Row icon={ShieldCheck} title="Guardians and recovery" sub="People who can move your wallet to a new key" to="/app/security" />
-            <Row icon={SlidersHorizontal} title="Limits" sub="Per-transfer and daily limits, enforced on-chain" to="/app/security" />
-            <Row icon={Download} title="Backup file" sub="Restore this wallet in another browser" onClick={() => setPanel('backup')} />
+            <Row icon={ShieldCheck} title="Security" sub="Limits, lock, devices, guardians, sign-in keys and backup" to="/app/security" />
           </Group>
 
           <Group title="Account">
@@ -551,64 +535,6 @@ export default function Settings() {
       </div>
 
       <AnimatePresence>
-        {panel === 'signers' && (
-          <Sheet key="signers" title="Signers" onClose={() => setPanel(null)}>
-            <ul className="divide-y divide-line border-y border-line">
-              {signers.map((k, i) => (
-                <li key={k.credentialId} className="flex items-center gap-3 px-6 py-4">
-                  <span className={cx('grid size-11 place-items-center rounded-xl', i === 0 ? 'bg-acid text-on-acid' : 'bg-raise text-dim')}>
-                    {k.kind === 'browser' ? <KeyRound className="size-5" /> : <Fingerprint className="size-5" />}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium">{k.label}</span>
-                    <span className="block text-sm text-dim">
-                      {k.kind === 'browser' ? 'Browser key with PIN' : 'Hardware passkey'}, added {ago(k.createdAt)}
-                    </span>
-                  </span>
-                  {i === 0 && <span className="rounded-full bg-mint/12 px-2.5 py-1 text-xs font-medium text-mint">Signs now</span>}
-                </li>
-              ))}
-            </ul>
-            {browser && (
-              <p className="border-b border-line bg-warn/10 px-6 py-3 text-sm text-warn">
-                Browser keys can send up to {BROWSER_CAP.perTx} USDC at a time and {BROWSER_CAP.daily} USDC a day.
-              </p>
-            )}
-            <p className="px-6 pt-6 font-display text-lg font-semibold">Add a hardware passkey</p>
-            <div className="[&>div]:px-6">
-              <HardwareGuide />
-            </div>
-          </Sheet>
-        )}
-        {panel === 'email' && (
-          <Sheet key="email" title="Email" onClose={() => setPanel(null)}>
-            <div className="[&>div]:px-6 [&>div]:pt-2 [&>div]:pb-6">
-              <EmailCard />
-            </div>
-          </Sheet>
-        )}
-        {panel === 'backup' && (
-          <Sheet key="backup" title="Backup file" onClose={() => setPanel(null)}>
-            <div className="space-y-5 px-6 pt-2 pb-6">
-              <p className="leading-relaxed text-dim">
-                {browser
-                  ? 'The file holds your browser key, encrypted with your PIN. Anyone who has it can try to guess the PIN, so keep it somewhere private, like a password manager.'
-                  : 'Your passkey never leaves your authenticator. The file only tells another browser which wallet your synced passkey belongs to.'}
-              </p>
-              <Button variant="primary" className="h-12 w-full" onClick={() => (downloadBackup(account), toast.success('Backup downloaded'))}>
-                <Download className="size-4" /> Download backup
-              </Button>
-              <p className="text-sm text-dim">
-                Restore it from the sign-in screen under “Recover a wallet”.
-              </p>
-            </div>
-          </Sheet>
-        )}
-        {panel === 'pin' && (
-          <Sheet key="pin" title="Unlock PIN" onClose={() => setPanel(null)}>
-            <UnlockPinPanel credentialId={account.passkey.credentialId} isSet={pinSet} onChange={(v) => (setPinSet(v), setPanel(null))} />
-          </Sheet>
-        )}
         {panel === 'face' && stellarAddress && (
           <Sheet key="face" title="Your face" onClose={() => setPanel(null)}>
             <FacePicker address={stellarAddress} name={account.passkey.label} onDone={() => setPanel(null)} />
@@ -746,5 +672,87 @@ function UnlockPinPanel({ credentialId, isSet, onChange }: { credentialId: strin
         </Button>
       )}
     </div>
+  )
+}
+
+type SignInPanel = 'signers' | 'email' | 'backup' | 'pin' | null
+
+/** Keys that sign, recovery email, unlock PIN and backup: the sign-in half of Security. */
+export function SignInSecurity() {
+  const account = useStore((s) => s.account)!
+  const mail = useStore((s) => s.email)
+  const signers = [account.passkey, ...(account.signers ?? [])]
+  const browser = account.passkey.kind === 'browser'
+  const [panel, setPanel] = useState<SignInPanel>(null)
+  const [pinSet, setPinSet] = useState(() => hasUnlockPin(account.passkey.credentialId))
+  return (
+    <>
+      <Group title="Sign-in and backup">
+        <Row icon={Fingerprint} title="Signers" sub={`${signers.length} key${signers.length > 1 ? 's' : ''} can approve transactions`} value={browser ? 'Browser key' : 'Hardware passkey'} tone={browser ? 'warn' : 'ok'} onClick={() => setPanel('signers')} />
+        <Row icon={Mail} title="Email" sub={mail?.address ?? 'Alerts when a recovery starts'} value={mail?.verified ? 'Verified' : 'Not set'} tone={mail?.verified ? 'ok' : 'warn'} onClick={() => setPanel('email')} />
+        <Row icon={KeyRound} title="Unlock PIN" sub="Reopen Klyro with a PIN after it locks itself" value={pinSet ? 'On' : 'Off'} tone={pinSet ? 'ok' : undefined} onClick={() => setPanel('pin')} />
+        <Row icon={Download} title="Backup file" sub="Restore this wallet in another browser" onClick={() => setPanel('backup')} />
+      </Group>
+      <AnimatePresence>
+        {panel === 'signers' && (
+          <Sheet key="signers" title="Signers" onClose={() => setPanel(null)}>
+            <ul className="divide-y divide-line border-y border-line">
+              {signers.map((k, i) => (
+                <li key={k.credentialId} className="flex items-center gap-3 px-6 py-4">
+                  <span className={cx('grid size-11 place-items-center rounded-xl', i === 0 ? 'bg-acid text-on-acid' : 'bg-raise text-dim')}>
+                    {k.kind === 'browser' ? <KeyRound className="size-5" /> : <Fingerprint className="size-5" />}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium">{k.label}</span>
+                    <span className="block text-sm text-dim">
+                      {k.kind === 'browser' ? 'Browser key with PIN' : 'Hardware passkey'}, added {ago(k.createdAt)}
+                    </span>
+                  </span>
+                  {i === 0 && <span className="rounded-full bg-mint/12 px-2.5 py-1 text-xs font-medium text-mint">Signs now</span>}
+                </li>
+              ))}
+            </ul>
+            {browser && (
+              <p className="border-b border-line bg-warn/10 px-6 py-3 text-sm text-warn">
+                Browser keys can send up to {BROWSER_CAP.perTx} USDC at a time and {BROWSER_CAP.daily} USDC a day.
+              </p>
+            )}
+            <p className="px-6 pt-6 font-display text-lg font-semibold">Add a hardware passkey</p>
+            <div className="[&>div]:px-6">
+              <HardwareGuide />
+            </div>
+          </Sheet>
+        )}
+        {panel === 'email' && (
+          <Sheet key="email" title="Email" onClose={() => setPanel(null)}>
+            <div className="[&>div]:px-6 [&>div]:pt-2 [&>div]:pb-6">
+              <EmailCard />
+            </div>
+          </Sheet>
+        )}
+        {panel === 'backup' && (
+          <Sheet key="backup" title="Backup file" onClose={() => setPanel(null)}>
+            <div className="space-y-5 px-6 pt-2 pb-6">
+              <p className="leading-relaxed text-dim">
+                {browser
+                  ? 'The file holds your browser key, encrypted with your PIN. Anyone who has it can try to guess the PIN, so keep it somewhere private, like a password manager.'
+                  : 'Your passkey never leaves your authenticator. The file only tells another browser which wallet your synced passkey belongs to.'}
+              </p>
+              <Button variant="primary" className="h-12 w-full" onClick={() => (downloadBackup(account), toast.success('Backup downloaded'))}>
+                <Download className="size-4" /> Download backup
+              </Button>
+              <p className="text-sm text-dim">
+                Restore it from the sign-in screen under “Recover a wallet”.
+              </p>
+            </div>
+          </Sheet>
+        )}
+        {panel === 'pin' && (
+          <Sheet key="pin" title="Unlock PIN" onClose={() => setPanel(null)}>
+            <UnlockPinPanel credentialId={account.passkey.credentialId} isSet={pinSet} onChange={(v) => (setPinSet(v), setPanel(null))} />
+          </Sheet>
+        )}
+      </AnimatePresence>
+    </>
   )
 }

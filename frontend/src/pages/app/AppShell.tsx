@@ -4,29 +4,23 @@ import { AnimatePresence, motion } from 'motion/react'
 import {
   ArrowLeftRight,
   Banknote,
-  Code2,
   PieChart,
   QrCode,
-  BookUser,
-  History,
   Gift,
   AtSign,
   Users,
   ChevronRight,
-  LayoutGrid,
   Lock,
-  MoreHorizontal,
+  UserRound,
   Search,
   Settings,
   ShieldCheck,
   ShoppingCart,
-  TrendingUp,
   X,
   LineChart,
   FileText,
 } from 'lucide-react'
-import type { LucideIcon } from 'lucide-react'
-import { HomeIcon, ReceiveIcon, SendIcon } from '../../components/NavIcons'
+import { ReceiveIcon, SendIcon } from '../../components/NavIcons'
 import { ApprovalHost } from '../../components/Approval'
 import { StellarReviewHost } from '../../components/StellarReview'
 import { HandoffApprover } from '../../components/HandoffApprover'
@@ -54,53 +48,24 @@ import { useAppBadge } from '../../lib/appBadge'
 import { PENDING_CLAIM } from '../Claim'
 import Onboard from './Onboard'
 import { Rail } from './Rail'
+import { allItems, current, groups, settings, tabs, type NavItem } from './nav'
 import { Avatar, haptic } from '../../components/Pro'
 import { useMyUsername } from '../../components/Username'
 
-type Item = { to: string; label: string; icon: LucideIcon; end?: boolean; match?: string[]; soon?: boolean }
-/** The four things people do most. Everything else sits under More. */
-const primary: Item[] = [
-  { to: '/app', end: true, label: 'Home', icon: HomeIcon, match: ['/app/portfolio', '/app/networks', '/app/history', '/app/statement'] },
-  { to: '/app/pay', label: 'Pay', icon: SendIcon, match: ['/app/requests', '/app/split', '/app/recurring', '/app/send'] },
-  { to: '/app/receive', label: 'Receive', icon: ReceiveIcon },
-  { to: '/app/buy', label: 'Naira', icon: Banknote, match: ['/app/cash-out', '/app/bills', '/app/stellar-bills'] },
-]
-const groups: { name: string; items: Item[] }[] = [
-  {
-    name: 'Apps',
-    items: [
-      { to: '/app/swap', label: 'Swap', icon: ArrowLeftRight },
-      { to: '/app/earn', label: 'Earn', icon: TrendingUp },
-      { to: '/app/dapps', label: 'dApps', icon: LayoutGrid },
-      { to: '/app/rates', label: 'Dollar rate', icon: LineChart },
-    ],
-  },
-  {
-    name: 'Account',
-    items: [
-      { to: '/app/contacts', label: 'Contacts', icon: BookUser, match: ['/app/people'] },
-      { to: '/app/invite', label: 'Invite friends', icon: Gift },
-      { to: '/app/security', label: 'Security', icon: ShieldCheck },
-      { to: '/app/settings', label: 'Settings', icon: Settings },
-      { to: '/app/connect', label: 'Developers', icon: Code2, match: ['/app/dev'] },
-    ],
-  },
-]
-const secondary = groups.flatMap((g) => g.items)
-const all = [...primary, ...secondary]
+type Item = NavItem
+const all = allItems
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 const commands: Command[] = [
   ...all.map((n) => ({ id: n.to, label: n.label, group: 'Pages', icon: n.icon, to: n.to })),
+  { id: '/app/security/signin', label: 'Sign-in keys and backup', group: 'Pages', icon: ShieldCheck, to: '/app/security/signin', keywords: 'signers passkey email pin backup file' },
   { id: '/app/cash-out', label: 'Cash out', group: 'Pages', icon: Banknote, to: '/app/cash-out', keywords: 'naira bank offramp' },
   { id: '/app/bills', label: 'Bills and airtime', group: 'Pages', icon: Banknote, to: '/app/bills', keywords: 'naira electricity data tv' },
   { id: '/app/requests', label: 'Request money', group: 'Pages', icon: QrCode, to: '/app/requests', keywords: 'payment link invoice' },
-  { id: '/app/recurring', label: 'Recurring payments', group: 'Pages', icon: QrCode, to: '/app/recurring', keywords: 'subscription schedule' },
   { id: '/app/split', label: 'Split a bill', group: 'Pages', icon: Users, to: '/app/split', keywords: 'share divide dinner group friends request' },
   { id: 'pay-link', label: 'Send money in a link', group: 'Pages', icon: Gift, to: '/app/pay?mode=link', keywords: 'claim gift link whatsapp share first person' },
   { id: 'username', label: 'Your @username', group: 'Pages', icon: AtSign, to: '/app/settings', keywords: 'name handle username pay me' },
   { id: '/app/statement', label: 'Monthly statement', group: 'Pages', icon: FileText, to: '/app/statement', keywords: 'statement pdf csv bank landlord visa export month download' },
   { id: 'rate-alert', label: 'Dollar rate alert', group: 'Pages', icon: LineChart, to: '/app/rates', keywords: 'naira dollar exchange rate alert usd ngn' },
-  { id: 'history', label: 'Transaction history', group: 'Pages', icon: History, to: '/app/history', keywords: 'activity transactions payments money in out received sent pay again' },
   { id: '/app/portfolio', label: 'Tokens', group: 'Pages', icon: PieChart, to: '/app/portfolio', keywords: 'portfolio balances holdings profit allocation charts' },
   { id: '/app/networks', label: 'Networks', group: 'Pages', icon: PieChart, to: '/app/networks', keywords: 'chains ethereum solana sui starknet base health' },
 ]
@@ -111,7 +76,6 @@ const sections: { label: string; to: string; soon?: boolean }[][] = [
     { label: 'Pay', to: '/app/pay' },
     { label: 'Request', to: '/app/requests' },
     { label: 'Split a bill', to: '/app/split' },
-    { label: 'Recurring', to: '/app/recurring' },
   ],
   [
     { label: 'Tokens', to: '/app/portfolio' },
@@ -125,6 +89,7 @@ const sections: { label: string; to: string; soon?: boolean }[][] = [
     { label: 'Lock and limits', to: '/app/security' },
     { label: 'Paying', to: '/app/security/paying' },
     { label: 'Devices and apps', to: '/app/security/devices' },
+    { label: 'Sign-in and backup', to: '/app/security/signin' },
     { label: 'Recovery', to: '/app/security/recovery' },
     { label: 'Activity', to: '/app/security/activity' },
   ],
@@ -159,9 +124,7 @@ function PageTitle({ item, pathname, scrolled }: { item?: Item; pathname: string
         transition={{ duration: 0.2, ease }}
         className="hidden items-center gap-3 lg:flex"
       >
-        <span className="grid size-9 place-items-center rounded-xl bg-acid text-on-acid">
-          <item.icon className="size-[18px]" strokeWidth={2} />
-        </span>
+        <item.icon className="size-5 text-acid-ink" strokeWidth={2} />
         <span className="font-display text-lg font-semibold tracking-tight">{item.label}</span>
         {sub && sub !== item.label && sub !== 'Overview' && (
           <>
@@ -446,7 +409,7 @@ export default function AppShell() {
   if (!account) return <Onboard />
   if (locked) return <LockScreen />
 
-  const isActive = (n: Item) => (n.end ? pathname === n.to : pathname.startsWith(n.to)) || !!n.match?.some((m) => pathname.startsWith(m))
+  const here = current(pathname)
   const toggle = () => {
     localStorage.setItem('klyro.rail', collapsed ? 'full' : 'mini')
     setCollapsed(!collapsed)
@@ -469,7 +432,7 @@ export default function AppShell() {
         >
           <header className="flex h-14 items-center gap-3 px-4 sm:px-5 glass-d lg:h-16 lg:rounded-[20px] lg:pr-2 lg:pl-4">
             <span className="min-w-0 flex-1 lg:flex-1">
-              <PageTitle item={all.find(isActive)} pathname={pathname} scrolled={scrolled} />
+              <PageTitle item={here} pathname={pathname} scrolled={scrolled} />
             </span>
             <button
               onClick={() => setPalette(true)}
@@ -509,40 +472,42 @@ export default function AppShell() {
         </main>
       </div>
 
-      {/* Mobile tab bar: a floating glass capsule, and Pay as its own round button beside it. */}
-      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex items-end gap-2.5 px-4 pb-[max(env(safe-area-inset-bottom),0.75rem)] lg:hidden">
-        <nav className="glass pointer-events-auto grid h-[62px] flex-1 grid-cols-4 items-center rounded-full p-1">
-          {[primary[0], primary[2], primary[3]].map((n) => {
-            const active = isActive(n)
+      {/* Phones: four tabs in one bar. Pay is the filled one; Account opens everything else. */}
+      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-panel/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-lg lg:hidden">
+        <div className="mx-auto grid h-16 max-w-md grid-cols-4 items-center px-2">
+          {tabs.map((n) => {
+            const active = here?.to === n.to
+            const payTab = n.to === '/app/pay'
             return (
-              <NavLink key={n.to} to={n.to} end={n.end} onClick={() => haptic()} className={cx('relative flex h-full flex-col items-center justify-center gap-0.5 rounded-full text-[10px] font-medium transition-colors', active ? 'text-fg' : 'text-dim')}>
-                {active && <motion.span layoutId="tab-active" className="glass glass-pill absolute inset-0 rounded-full" transition={{ type: 'spring', stiffness: 520, damping: 38 }} />}
-                <n.icon className={cx('relative size-[22px]', active && 'text-acid-ink')} strokeWidth={active ? 2.2 : 1.7} />
-                <span className="relative">{n.label}</span>
+              <NavLink key={n.to} to={n.to} end={n.end} onClick={() => haptic()} aria-current={active ? 'page' : undefined} className={cx('relative flex h-full flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors', active ? 'text-fg' : 'text-dim')}>
+                {payTab ? (
+                  <span className={cx('grid h-7 w-12 place-items-center rounded-full bg-acid text-on-acid', active && 'ring-2 ring-fg/70 ring-offset-2 ring-offset-[var(--k-panel)]')}>
+                    <n.icon className="size-[18px]" strokeWidth={2.2} />
+                  </span>
+                ) : (
+                  <span className="grid h-7 place-items-center">
+                    <n.icon className={cx('size-[22px]', active && 'text-acid-ink')} strokeWidth={active ? 2.2 : 1.7} />
+                  </span>
+                )}
+                <span>{n.label}</span>
+                {active && !payTab && <motion.span layoutId="tab-active" className="absolute top-0 h-[3px] w-8 rounded-b-full bg-acid" transition={{ type: 'spring', stiffness: 520, damping: 38 }} />}
               </NavLink>
             )
           })}
-          <button onClick={() => (haptic(), setMore(true))} className={cx('relative flex h-full flex-col items-center justify-center gap-0.5 rounded-full text-[10px] font-medium', secondary.some(isActive) ? 'text-fg' : 'text-dim')}>
-            {secondary.some(isActive) && <span className="absolute inset-0 rounded-full bg-fg/[0.07]" />}
-            <MoreHorizontal className="relative size-[22px]" strokeWidth={1.7} />
-            <span className="relative">More</span>
-          </button>
-        </nav>
-        <NavLink
-          to={primary[1].to}
-          onClick={() => haptic()}
-          aria-label="Pay"
-          className={cx(
-            'glass glass-accent pointer-events-auto grid size-[62px] shrink-0 place-items-center rounded-full text-on-acid transition-transform active:scale-95',
-            isActive(primary[1]) && 'ring-2 ring-fg/80 ring-offset-2 ring-offset-[var(--k-ink)]',
-          )}
-        >
-          <span className="flex flex-col items-center gap-0.5">
-            <SendIcon className="size-[22px]" strokeWidth={2.2} />
-            <span className="text-[10px] font-semibold">Pay</span>
-          </span>
-        </NavLink>
-      </div>
+          {(() => {
+            const onAccount = !!here && !tabs.some((t) => t.to === here.to)
+            return (
+              <button onClick={() => (haptic(), setMore(true))} aria-label="Account and more" className={cx('relative flex h-full flex-col items-center justify-center gap-1 text-[11px] font-medium', onAccount ? 'text-fg' : 'text-dim')}>
+                <span className="grid h-7 place-items-center">
+                  <UserRound className={cx('size-[22px]', onAccount && 'text-acid-ink')} strokeWidth={onAccount ? 2.2 : 1.7} />
+                </span>
+                <span>Account</span>
+                {onAccount && <span className="absolute top-0 h-[3px] w-8 rounded-b-full bg-acid" />}
+              </button>
+            )
+          })()}
+        </div>
+      </nav>
 
       <AnimatePresence>
         {more && (
@@ -563,7 +528,7 @@ export default function AppShell() {
               <button onClick={() => setMore(false)} className="absolute top-4 right-4 grid size-9 place-items-center rounded-full bg-raise" aria-label="Close">
                 <X className="size-4" />
               </button>
-              {groups.map((g, gi) => (
+              {[...groups.map((g) => ({ ...g, items: g.items.filter((n) => !tabs.some((t) => t.to === n.to)) })), { name: 'Account', items: [settings] }].map((g, gi) => (
                 <div key={g.name} className="mt-4 first:mt-0">
                   <p className="mb-2 text-xs font-medium text-faint">{g.name}</p>
                   <div className="grid grid-cols-4 gap-2">
@@ -574,7 +539,7 @@ export default function AppShell() {
                         animate={{ opacity: 1, y: 0 }}
                         transition={{ delay: 0.03 * (gi * 4 + i) }}
                         onClick={() => nav(n.to)}
-                        className={cx('flex flex-col items-center gap-1.5 rounded-2xl p-2 text-center text-[11px]', isActive(n) ? 'bg-acid text-on-acid' : 'bg-raise')}
+                        className={cx('flex flex-col items-center gap-1.5 rounded-2xl p-2 text-center text-[11px]', here?.to === n.to ? 'bg-acid text-on-acid' : 'bg-raise')}
                       >
                         <n.icon className="size-5" strokeWidth={1.7} />
                         <span className="leading-tight">{n.label}</span>

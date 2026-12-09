@@ -36,18 +36,18 @@ export interface RenderedMail {
 }
 
 const C = {
-  page: '#f6f7f9',
+  page: '#f4f2ee',
   card: '#ffffff',
-  line: '#e7e8ec',
-  fg: '#101018',
-  dim: '#5a5f6e',
-  faint: '#969cab',
-  accent: '#ffd23f',
-  onAccent: '#111114',
-  raise: '#f2f3f6',
+  line: '#e6e1d9',
+  fg: '#17130f',
+  dim: '#5f584f',
+  faint: '#9a9287',
+  accent: '#ff5b2e',
+  onAccent: '#1a0b05',
+  raise: '#f1ede7',
 }
 const TONE: Record<Tone, { fg: string; bg: string; border: string }> = {
-  info: { fg: '#8a5a00', bg: '#fff8dc', border: '#f5e3a3' },
+  info: { fg: '#c2390f', bg: '#fff1ec', border: '#ffd2c2' },
   warn: { fg: '#b45309', bg: '#fff4e6', border: '#fbd9b0' },
   bad: { fg: '#c42424', bg: '#fdeeee', border: '#f6c9c9' },
   ok: { fg: '#0b7a56', bg: '#e9f8f1', border: '#bde8d6' },

@@ -15,20 +15,27 @@ import { forgetTapToPay, saveTapToPay, tapToPay } from '../../lib/tapToPay'
 import { useNgnRate } from '../../lib/worth'
 import { isStarknetAddress, isStellarAddress, myAddress, networkOf, secretBytes, walletRecovery, starknetSessionAction, type Sent, newStellarSessionKey, sessionState, short, stellar, type AccountState, type Asset, type StellarAction, type TimelineItem } from '../../lib/stellar'
 import { AssetPicker } from '../../components/AssetPicker'
+import { SignInSecurity } from './Settings'
 
 export default function Security() {
+  const { tab } = useParams()
   return (
     <>
-      <PageHead title="Security">Rules your Klyro wallet enforces on-chain for every key that signs: limits, allowlist, emergency lock, devices, app sessions and guardians.</PageHead>
-      <StellarGate>
-        <SecurityCenter />
-      </StellarGate>
+      <PageHead title="Security">Your account's policies. The contract enforces them on every key that signs: limits, allowlist, emergency lock, devices, app sessions, sign-in keys and guardians.</PageHead>
+      {/* Sign-in keys and backup live on this device: they show even before the chain answers. */}
+      {tab === 'signin' ? (
+        <SignInSecurity />
+      ) : (
+        <StellarGate>
+          <SecurityCenter />
+        </StellarGate>
+      )}
     </>
   )
 }
 
-type Tab = 'lock' | 'paying' | 'devices' | 'recovery' | 'activity'
-const TABS: Tab[] = ['lock', 'paying', 'devices', 'recovery', 'activity']
+type Tab = 'lock' | 'paying' | 'devices' | 'signin' | 'recovery' | 'activity'
+const TABS: Tab[] = ['lock', 'paying', 'devices', 'signin', 'recovery', 'activity']
 
 function SecurityCenter() {
   const { state, reload, error } = useStellarState()

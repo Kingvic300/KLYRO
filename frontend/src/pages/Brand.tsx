@@ -4,17 +4,17 @@ import { Mark } from '../components/Logo'
 import { CopyText } from '../components/ui'
 
 const MARKS = [
-  { name: 'Mark, for light backgrounds', file: 'logo', bg: 'bg-white', text: 'text-[#101018]' },
-  { name: 'Mark, for dark backgrounds', file: 'logo-dark', bg: 'bg-[#0e0e12]', text: 'text-[#f5f6f8]' },
-  { name: 'App icon', file: 'logo-icon', bg: 'bg-[#f6f7f9]', text: 'text-[#101018]' },
+  { name: 'Mark, for light backgrounds', file: 'logo', bg: 'bg-white', text: 'text-[#17130f]' },
+  { name: 'Mark, for dark backgrounds', file: 'logo-dark', bg: 'bg-[#121110]', text: 'text-[#f6f3ee]' },
+  { name: 'App icon', file: 'logo-icon', bg: 'bg-[#f4f2ee]', text: 'text-[#17130f]' },
 ]
 const COLORS = [
-  { name: 'Klyro yellow', hex: '#FFD23F', use: 'The eye, buttons, the app icon' },
-  { name: 'Ink', hex: '#101018', use: 'The mark and text on light backgrounds' },
-  { name: 'Paper', hex: '#F5F6F8', use: 'The mark and text on dark backgrounds' },
-  { name: 'Pupil', hex: '#111114', use: 'Text on Klyro yellow' },
+  { name: 'Klyro persimmon', hex: '#FF5B2E', use: 'The eye, buttons, the app icon' },
+  { name: 'Ink', hex: '#17130F', use: 'The mark and text on light backgrounds' },
+  { name: 'Paper', hex: '#F6F3EE', use: 'The mark and text on dark backgrounds' },
+  { name: 'Pupil', hex: '#1A0B05', use: 'Text on Klyro persimmon' },
 ]
-const BUTTON = `<button style="display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 20px;border:0;border-radius:999px;background:#FFD23F;color:#111114;font:600 15px/1 system-ui,sans-serif;cursor:pointer">
+const BUTTON = `<button style="display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 20px;border:0;border-radius:999px;background:#FF5B2E;color:#1A0B05;font:600 15px/1 system-ui,sans-serif;cursor:pointer">
   <img src="https://klyro.usestakesync.xyz/logo/logo.svg" alt="" width="22" height="22"> Pay with Klyro
 </button>`
 
@@ -68,7 +68,7 @@ export default function Brand() {
         <h2 className="mt-12 font-display text-2xl font-semibold">"Pay with Klyro" button</h2>
         <div className="mt-4 card space-y-4 p-5">
           <div className="flex items-center gap-4">
-            <button className="inline-flex h-11 items-center gap-2 rounded-full bg-[#FFD23F] px-5 text-[15px] font-semibold text-[#111114]">
+            <button className="inline-flex h-11 items-center gap-2 rounded-full bg-[#FF5B2E] px-5 text-[15px] font-semibold text-[#1A0B05]">
               <Mark className="size-[22px]" blink={false} /> Pay with Klyro
             </button>
             <span className="text-sm text-dim">Open the Klyro popup from its click handler.</span>

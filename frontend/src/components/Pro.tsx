@@ -54,7 +54,7 @@ export function Avatar({ seed, name, size = 40, className, children, variant }: 
   )
 }
 
-const EYE_COLOURS = ['#ffd23f', '#7dd3fc', '#86efac', '#f9a8d4', '#fdba74', '#c4b5fd', '#fde68a', '#5eead4']
+const EYE_COLOURS = ['#ff5b2e', '#7dd3fc', '#86efac', '#f9a8d4', '#fdba74', '#c4b5fd', '#fde68a', '#5eead4']
 const HEAD = '#1a1a1f'
 
 /** The keyhole face itself, in a 40×40 box. Each trait reads different bits of the hash. */

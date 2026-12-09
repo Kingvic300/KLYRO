@@ -4,8 +4,8 @@
   "description": "Klyro: pay people, bills and banks in Nigeria from a passkey wallet",
   "start_url": "/app",
   "display": "standalone",
-  "background_color": "#f6f7f9",
-  "theme_color": "#ffd23f",
+  "background_color": "#f4f2ee",
+  "theme_color": "#ff5b2e",
   "icons": [
     {
       "src": "/logo/logo-icon-192.png",
