@@ -185,8 +185,8 @@ const Env = z.object({
    * Starknet: every Klyro wallet also has a passkey account on Starknet (contracts/starknet), at an
    * address fixed by its passkey. Off unless the factory, account class and relayer are set.
    */
-  /** Off: the wallet runs on Stellar only, even when the Starknet settings below are set. */
-  STARKNET_ENABLED: bool.default(true),
+  /** Off by default: the wallet runs on Stellar only until this is true and the settings below are set. */
+  STARKNET_ENABLED: bool.default(false),
   STARKNET_NETWORK: z.enum(['sepolia', 'mainnet']).default('sepolia'),
   STARKNET_RPC_URL: z.string().url().optional(),
   STARKNET_FACTORY: z.string().regex(/^0x[0-9a-fA-F]{1,64}$/).optional(),
