@@ -246,6 +246,7 @@ export type StellarAction =
   | { type: 'revoke_session'; sessionKey: string }
   | { type: 'set_recovery'; guardians: string[]; threshold: number; timelockSecs: number }
   | { type: 'cancel_recovery' }
+  | { type: 'guardian_approve'; ward: string; newKey: string }
   | { type: 'upgrade'; wasmHash: string }
   | { type: 'approve'; asset: Asset | string; spender: string; amount: string }
 
@@ -876,6 +877,29 @@ export async function payStarknetWithSession(wallet: string, seed: Uint8Array, t
 export async function starknetSessionLeft(wallet: string, starkKey: string, to: string, amount: string) {
   const h = await call<{ left: string; asset: string }>('POST', '/v1/starknet/session-hash', { wallet, sessionKey: starkKey, to, amount })
   return { left: Number(h.left), asset: h.asset }
+}
+
+/** Recovering a whole wallet (every network) with guardians. */
+export interface RecoveryPart {
+  guardians: string[]
+  threshold: number
+  timelockSecs: number
+  newKey: string | null
+  approvals: string[]
+  executableAt: number
+}
+export interface WalletRecovery {
+  wallet: string
+  starknet: string | null
+  pending: { publicKey: string; at: number } | null
+  networks: { stellar: RecoveryPart | null; starknet: RecoveryPart | null }
+}
+export const walletRecovery = {
+  /** Each wallet's Starknet account (null when the address is not a Klyro wallet). */
+  accounts: (wallets: string[]) => call<{ items: { wallet: string; klyro: boolean; starknet: string | null }[] }>('GET', `/v1/wallet/accounts?wallets=${encodeURIComponent(wallets.join(','))}`),
+  start: (wallet: string, publicKey: string, credentialId: string) => call<WalletRecovery>('POST', '/v1/wallet/recovery', { wallet, publicKey, credentialId }),
+  get: (wallet: string) => call<WalletRecovery>('GET', `/v1/wallet/recovery/${wallet}`),
+  execute: (wallet: string) => call<WalletRecovery & { done: string[]; errors: Record<string, string> }>('POST', `/v1/wallet/recovery/${wallet}/execute`, {}),
 }
 
 /** Which part of the wallet an action runs on: a 0x… counterparty means Starknet. */

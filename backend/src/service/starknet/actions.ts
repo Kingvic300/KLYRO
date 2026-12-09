@@ -35,13 +35,15 @@ export const starknetAction = z.discriminatedUnion('type', [
   z.object({ type: z.literal('revoke_session'), sessionKey: starkKey }),
   z.object({ type: z.literal('set_recovery'), guardians: z.array(starknetAddress).max(7), threshold: z.number().int().min(0).max(7), timelockSecs: z.number().int().min(600).max(30 * 86_400) }),
   z.object({ type: z.literal('cancel_recovery') }),
+  // As a guardian: approve moving a friend's account (`ward`, their Starknet account) to a new passkey.
+  z.object({ type: z.literal('guardian_approve'), ward: starknetAddress, newKey: b64key }),
   z.object({ type: z.literal('approve'), asset, spender: starknetAddress, amount: z.string().regex(/^\d{1,40}(\.\d{1,18})?$/) }),
   z.object({ type: z.literal('upgrade'), classHash: z.string().regex(/^0x[0-9a-fA-F]{1,64}$/) }),
 ])
 export type StarknetAction = z.infer<typeof starknetAction>
 
 /** Settings changes: calls into the account itself. They ride alone and can't carry a fee. */
-export const SETTINGS = ['set_limit', 'remove_limit', 'set_allowlist', 'allow', 'disallow', 'lock', 'unlock', 'add_passkey', 'remove_passkey', 'create_session', 'revoke_session', 'set_recovery', 'cancel_recovery', 'upgrade'] as const
+export const SETTINGS = ['set_limit', 'remove_limit', 'set_allowlist', 'allow', 'disallow', 'lock', 'unlock', 'add_passkey', 'remove_passkey', 'create_session', 'revoke_session', 'set_recovery', 'cancel_recovery', 'guardian_approve', 'upgrade'] as const
 export const isSettings = (a: StarknetAction) => (SETTINGS as readonly string[]).includes(a.type)
 
 export function toUnits(s: string, decimals: number) {
@@ -113,6 +115,8 @@ export function build(n: StarknetDeployment, account: string, a: StarknetAction,
       return self('set_recovery', [String(a.guardians.length), ...a.guardians, String(a.threshold), String(a.timelockSecs)])
     case 'cancel_recovery':
       return self('cancel_recovery')
+    case 'guardian_approve':
+      return [{ to: normalize(a.ward), selector: selector('approve_recovery'), calldata: keyCd(a.newKey) }]
     case 'upgrade':
       return self('upgrade', [normalize(a.classHash)])
   }
@@ -187,6 +191,8 @@ export function describe(n: StarknetDeployment, a: StarknetAction): { title: str
       }
     case 'cancel_recovery':
       return { kind: 'recovery', title: 'Cancel recovery', summary: 'The pending recovery request will be discarded. Your passkeys stay as they are.' }
+    case 'guardian_approve':
+      return { kind: 'recovery', title: 'Approve a recovery', summary: `As a guardian, you approve moving the account ${short(a.ward)} to a new passkey. Only approve if its owner asked you directly.` }
     case 'approve':
       return { kind: 'approval', title: `Approve ${short(a.spender)}`, summary: `${short(a.spender)} will be able to take up to ${a.amount} ${sym(a.asset)} from this account, without asking you again, until you set the approval back to 0.` }
     case 'upgrade':

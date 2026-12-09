@@ -325,7 +325,7 @@ export default function Onboard() {
 
             <p className="mt-8 text-sm text-dim">
               Lost your device?{' '}
-              <Link to="/recover" className="font-medium text-fg underline decoration-line-strong decoration-1 underline-offset-4 hover:decoration-fg hover:decoration-line-strong-ink">
+              <Link to="/recover-wallet" className="font-medium text-fg underline decoration-line-strong decoration-1 underline-offset-4 hover:decoration-fg hover:decoration-line-strong-ink">
                 Recover a wallet
               </Link>
             </p>

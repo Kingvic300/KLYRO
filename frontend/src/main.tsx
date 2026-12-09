@@ -19,6 +19,8 @@ import Contacts from './pages/app/Contacts'
 import Settings from './pages/app/Settings'
 import DeleteAccount from './pages/app/DeleteAccount'
 import Recover from './pages/app/Recover'
+import RecoverWallet from './pages/RecoverWallet'
+import GuardianApprove from './pages/app/GuardianApprove'
 import Security from './pages/app/Security'
 import Pay, { Send } from './pages/app/Pay'
 import ReceiveStellar from './pages/app/ReceiveStellar'
@@ -55,6 +57,7 @@ const router = createBrowserRouter([
   { path: '/developers/apply', element: <DevApply />, errorElement: <RouteError /> },
   { path: '/console', element: <Console />, errorElement: <RouteError /> },
   { path: '/recover', element: <Recover />, errorElement: <RouteError /> },
+  { path: '/recover-wallet', element: <RecoverWallet />, errorElement: <RouteError /> },
   { path: '/pay/:id', element: <PayLink />, errorElement: <RouteError /> },
   { path: '/claim', element: <Claim />, errorElement: <RouteError /> },
   { path: '/receipt/:hash', element: <Receipt />, errorElement: <RouteError /> },
@@ -89,6 +92,7 @@ const router = createBrowserRouter([
       { path: 'settings', element: <Settings /> },
       { path: 'delete-account', element: <DeleteAccount /> },
       { path: 'security', element: <Security /> },
+      { path: 'guardian', element: <GuardianApprove /> },
       { path: 'security/:tab', element: <Security /> },
       { path: 'pay', element: <Pay /> },
       { path: 'requests', element: <Requests /> },

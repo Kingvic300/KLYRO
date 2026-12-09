@@ -227,6 +227,9 @@ export class StellarService {
     const n = net(ctx)
     const q = query(z.object({ publicKey: pubKeyField }))
     const key = uncompressed(decodeB64(q.publicKey))
+    // A device added to a wallet (or the passkey a wallet was recovered to) finds that wallet.
+    const device = (await ctx.db.query<{ address: string }>('select address from stellar_devices where public_key = $1 and removed_at is null order by added_at desc limit 1', [Buffer.from(key)])).rows[0]
+    if (device) return { address: device.address, exists: true, deployed: await accountExists(n, device.address) }
     // The current relying party first, then legacy ones (a wallet restored from a backup made on the old domain).
     let first: { address: string; exists: boolean; deployed: boolean } | null = null
     for (const rp of ctx.cfg.rpIds) {

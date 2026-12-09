@@ -140,6 +140,9 @@ const Env = z.object({
   STELLAR_SWAP_FEE_BPS: int.max(500).default(20),
   /** Settings changes per account per day whose fee Klyro pays (they cannot carry a fee). Past this, more are refused until 00:00 UTC; lock and unlock always go through. */
   STELLAR_SETTINGS_PER_DAY: int.default(20),
+  // Account WASM hashes (hex, comma-separated) that accept one passkey confirmation for every
+  // network (Signature::Joint). Older accounts confirm once per network until they upgrade.
+  STELLAR_JOINT_WASMS: z.string().default(''),
   /** NEAR Intents 1Click API, used to bridge XLM and USDC from Stellar to other chains (mainnet only). */
   ONECLICK_URL: z.string().url().default('https://1click.chaindefuser.com'),
   /** Optional 1Click partner JWT (without one, 1Click adds its own fee). */

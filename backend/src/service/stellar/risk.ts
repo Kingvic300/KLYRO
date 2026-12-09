@@ -34,7 +34,7 @@ export function assess(i: RiskInput): Risk[] {
   const { n, state, action: a, account } = i
   const out: Risk[] = []
   const add = (level: RiskLevel, code: string, title: string, explain: string) => out.push({ level, code, title, explain })
-  const external = !['set_limit', 'remove_limit', 'set_allowlist', 'allow', 'disallow', 'lock', 'unlock', 'add_passkey', 'remove_passkey', 'create_session', 'revoke_session', 'set_recovery', 'cancel_recovery', 'upgrade'].includes(a.type)
+  const external = !['set_limit', 'remove_limit', 'set_allowlist', 'allow', 'disallow', 'lock', 'unlock', 'add_passkey', 'remove_passkey', 'create_session', 'revoke_session', 'set_recovery', 'cancel_recovery', 'guardian_approve', 'upgrade'].includes(a.type)
 
   if (!state.exists) add('block', 'no_account', 'This account is not on the network', 'The smart account has not been created yet, or its storage expired.')
   if (state.lock && external)

@@ -138,6 +138,8 @@ function Sheet({ job: j }: { job: Job }) {
   const [p, setP] = useState<Prepared | null>(null)
   // Set when this change covers every account of the wallet: the one challenge the passkey signs.
   const [joint, setJoint] = useState<{ id: string; payload: string } | null>(null)
+  // Without joint confirmations: the Starknet part, confirmed right after the Stellar one.
+  const [after, setAfter] = useState<Prepared | null>(null)
   const [phase, setPhase] = useState<'loading' | 'review' | 'signing' | 'undo' | 'phone' | 'done' | 'error'>('loading')
   // Dragged down by its handle or header only, so a swipe on the details scrolls them.
   const dragControls = useDragControls()
@@ -284,13 +286,15 @@ function Sheet({ job: j }: { job: Job }) {
     // A change to the whole wallet: prepare it on every account, then one challenge covers them all.
     // An account where it is already so (or not possible) is left out; the rest still go together.
     const all = !j.everywhere
-      ? one.then((x) => ({ x, joint: null }))
-      : Promise.all([one, starknetConfig().then((c) => (c.enabled ? starknet.prepare(address, j.everywhere === true ? j.action : j.everywhere!, j.feeMode, myPasskey()?.publicKey).catch(() => null) : null))]).then(async ([x, sn]) => ({
-          x,
-          joint: x.id && sn?.id && !sn.blocked ? await walletJoint.prepare([{ network: 'stellar', id: x.id }, { network: 'starknet', id: sn.id }]) : null,
-        }))
+      ? one.then((x) => ({ x, joint: null, after: null as Prepared | null }))
+      : Promise.all([one, starknetConfig().then((c) => (c.enabled ? starknet.prepare(address, j.everywhere === true ? j.action : j.everywhere!, j.feeMode, myPasskey()?.publicKey).catch(() => null) : null))]).then(async ([x, sn]) => {
+          const both = x.id && sn?.id && !sn.blocked ? sn : null
+          // A wallet whose account code predates joint confirmations confirms each network in turn.
+          const joint = both ? await walletJoint.prepare([{ network: 'stellar', id: x.id! }, { network: 'starknet', id: both.id! }]).catch(() => null) : null
+          return { x, joint, after: both && !joint ? both : null }
+        })
     all
-      .then(({ x, joint }) => live && (setP(x), setJoint(joint), setPhase('review')))
+      .then(({ x, joint, after }) => live && (setP(x), setJoint(joint), setAfter(after ?? null), setPhase('review')))
       .catch((e: StellarError) => live && (setError(e.message), setPhase('error')))
     return () => {
       live = false
@@ -314,6 +318,15 @@ function Sheet({ job: j }: { job: Job }) {
           const failed = results.filter((x) => !x.ok)
           if (failed.length) toast.error('Not applied everywhere', `${failed.map((x) => x.error).join(' ')} Try it again from Security.`)
           return results.find((x) => x.ok)!.result!
+        }
+      } else if (after) {
+        const first = await signPrepared(p, rec, j.network)
+        send = async () => {
+          const r = await first()
+          toast.info('One more check', 'Confirm again to apply this to the rest of your wallet.')
+          await (await signPrepared(after, rec, 'starknet'))().catch((e) => toast.error('Not applied everywhere', `${(e as Error).message} Try it again from Security.`))
+          refreshStarknet()
+          return r
         }
       } else send = await signPrepared(p, rec, j.network)
       if (!(await holdBack())) return undone()

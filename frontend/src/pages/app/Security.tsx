@@ -13,7 +13,7 @@ import { WALLET_PIN_DIGITS, forgetWalletPin, pinProblem, saveWalletPin, walletPi
 import { useStore } from '../../lib/store'
 import { forgetTapToPay, saveTapToPay, tapToPay } from '../../lib/tapToPay'
 import { useNgnRate } from '../../lib/worth'
-import { isStarknetAddress, isStellarAddress, myAddress, networkOf, secretBytes, starknetSessionAction, type Sent, newStellarSessionKey, sessionState, short, stellar, type AccountState, type Asset, type StellarAction, type TimelineItem } from '../../lib/stellar'
+import { isStarknetAddress, isStellarAddress, myAddress, networkOf, secretBytes, walletRecovery, starknetSessionAction, type Sent, newStellarSessionKey, sessionState, short, stellar, type AccountState, type Asset, type StellarAction, type TimelineItem } from '../../lib/stellar'
 import { AssetPicker } from '../../components/AssetPicker'
 
 export default function Security() {
@@ -374,12 +374,12 @@ function GuardiansPanel({ state, act }: { state: AccountState; act: Act }) {
               {state.recovery.approvals.length} approval(s).{' '}
               {state.recovery.executableAt ? `Can run after ${new Date(state.recovery.executableAt * 1000).toLocaleString()}.` : 'Threshold not met yet.'} If this wasn't you, cancel it now.
             </p>
-            <Button variant="danger" className="mt-3" onClick={() => act({ type: 'cancel_recovery' })}>
+            <Button variant="danger" className="mt-3" onClick={() => act({ type: 'cancel_recovery' }, { type: 'cancel_recovery' })}>
               Cancel recovery
             </Button>
           </div>
         )}
-        <p className="text-sm text-dim">Trusted people or your other wallets. Enough of them together can move the account to a new passkey after a wait you can cancel. Any one can lock it in an emergency.</p>
+        <p className="text-sm text-dim">Trusted people on Klyro, or your other wallets. Enough of them together can move your whole wallet to a new passkey after a wait you can cancel. Any one can lock it in an emergency. If you lose your passkey, start at {location.host}/recover-wallet.</p>
         <ul className="divide-y divide-line rounded-xl border border-line">
           {list.length === 0 && <li className="px-4 py-3 text-sm text-dim">No guardians.</li>}
           {list.map((g) => (
@@ -405,7 +405,13 @@ function GuardiansPanel({ state, act }: { state: AccountState; act: Act }) {
           variant="primary"
           className="w-full"
           disabled={Number(hours) < 1 || Number(hours) > 720}
-          onClick={() => act({ type: 'set_recovery', guardians: list, threshold: list.length ? t : 0, timelockSecs: Math.max(600, Number(hours) * 3600) })}
+          onClick={async () => {
+            const timelockSecs = Math.max(600, Number(hours) * 3600)
+            // Guardians who are Klyro wallets guard the Starknet account too, with their own.
+            const map = list.length ? await walletRecovery.accounts(list).catch(() => null) : { items: [] }
+            const sn = (map?.items ?? []).map((x) => x.starknet).filter((x): x is string => !!x)
+            await act({ type: 'set_recovery', guardians: list, threshold: list.length ? t : 0, timelockSecs }, { type: 'set_recovery', guardians: sn, threshold: sn.length ? Math.min(t, sn.length) : 0, timelockSecs })
+          }}
         >
           Save guardians
         </Button>

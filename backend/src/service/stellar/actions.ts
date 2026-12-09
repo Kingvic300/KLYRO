@@ -61,6 +61,8 @@ export const stellarAction = z.discriminatedUnion('type', [
   z.object({ type: z.literal('revoke_session'), sessionKey: z.string().regex(/^G[A-Z2-7]{55}$/) }),
   z.object({ type: z.literal('set_recovery'), guardians: z.array(stellarAddress).max(7), threshold: z.number().int().min(0).max(7), timelockSecs: z.number().int().min(600).max(30 * 86_400) }),
   z.object({ type: z.literal('cancel_recovery') }),
+  // As a guardian: approve moving a friend's wallet (`ward`) to the passkey they recover with.
+  z.object({ type: z.literal('guardian_approve'), ward: stellarAddress, newKey: b64key }),
   z.object({ type: z.literal('approve'), asset, spender: stellarAddress, amount: z.string().regex(/^\d{1,40}(\.\d{1,7})?$/), expirationLedger: z.number().int().positive() }),
   z.object({ type: z.literal('upgrade'), wasmHash: z.string().regex(/^[0-9a-f]{64}$/) }),
 ])
@@ -164,6 +166,8 @@ export function build(n: StellarDeployment, account: string, a: StellarAction): 
       return self('set_recovery', [xdr.ScVal.scvVec(a.guardians.map(addr)), xdr.ScVal.scvU32(a.threshold), nativeToScVal(BigInt(a.timelockSecs), { type: 'u64' })])
     case 'cancel_recovery':
       return self('cancel_recovery')
+    case 'guardian_approve':
+      return { contract: a.ward, fn: 'approve_recovery', args: [addr(account), bytes(uncompressed(Buffer.from(a.newKey, 'base64')))] }
     case 'approve':
       return { contract: tokenOf(n, a.asset).contract, fn: 'approve', args: [addr(account), addr(a.spender), i128(toUnits(a.amount)), xdr.ScVal.scvU32(a.expirationLedger)] }
     case 'upgrade':
@@ -242,6 +246,8 @@ export function describe(n: StellarDeployment, a: StellarAction): { title: strin
       }
     case 'cancel_recovery':
       return { kind: 'recovery', title: 'Cancel recovery', summary: 'The pending recovery request will be discarded. Your passkeys stay as they are.' }
+    case 'guardian_approve':
+      return { kind: 'recovery', title: 'Approve a recovery', summary: `As a guardian, you approve moving the wallet ${short(a.ward)} to a new passkey. Only approve if its owner asked you directly: whoever holds that passkey gets the wallet once enough guardians approve and the wait is over.` }
     case 'approve':
       return { kind: 'approval', title: `Approve ${short(a.spender)}`, summary: `${short(a.spender)} will be able to take up to ${a.amount} ${tokenOf(n, a.asset).symbol} from this account until ledger ${a.expirationLedger}, without asking you again.` }
     case 'upgrade':

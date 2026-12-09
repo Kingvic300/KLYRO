@@ -21,6 +21,18 @@ import { JOINT_ORDER, MAX_JOINT, jointChallenge, type JointChain } from '../gate
 import { b64url, decodeB64, randomToken } from '../utils/encoding'
 import { StarknetService } from './starknet.service'
 import { StellarService } from './stellar.service'
+import { notFound } from '../exception/errors'
+import { paymasterInvoke, uncompressed } from './stellar/core'
+import { stellarNet } from './stellar/net'
+import { readAccount as readStellar } from './stellar/state'
+import { starknetNet } from './starknet/net'
+import { readAccount as readStarknet } from './starknet/state'
+import { send as starknetSend } from './starknet/core'
+import { walletAccount } from './starknet/wallet'
+
+const walletAddress = z.string().regex(/^[GC][A-Z2-7]{55}$/)
+const pubKey = z.string().min(40).max(100)
+const RECOVERY_TTL = 30 * 86_400
 
 type Assertion = { credentialId: string; authenticatorData: string; clientDataJSON: string; signature: string }
 interface ChainPart {
@@ -49,11 +61,26 @@ export class WalletService {
     const loaded = await Promise.all(parts.map((p) => this.chains[p.network].preparedPayload(p.id)))
     if (loaded.some((x) => !x)) throw bad('This request expired. Review it again.', 'expired')
     if (new Set(loaded.map((x) => x!.wallet)).size !== 1) throw bad('Every part must belong to the same wallet.')
+    if (parts.some((p) => p.network === 'stellar') && !(await this.stellarJoint(loaded[0]!.wallet)))
+      throw bad('This wallet needs the latest account update (Security, Upgrade) to confirm everything at once.', 'joint_unsupported')
     const hashes = loaded.map((x) => x!.payload)
     const id = randomToken(16)
     const payload = b64url(jointChallenge(hashes))
     await this.ctx.redis.set(`jn:${id}`, JSON.stringify({ parts, hashes: hashes.map((h) => b64url(h)), payload }), 'EX', TTL)
     return { id, payload }
+  }
+
+  /** Whether the wallet's Stellar account runs code that accepts a joint signature. */
+  private async stellarJoint(wallet: string) {
+    const ok = this.ctx.cfg.STELLAR_JOINT_WASMS.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean)
+    if (!ok.length) return false
+    const n = stellarNet(this.ctx)
+    if (!n) return false
+    const s = await readStellar(n, wallet)
+    if (s.exists) return !!s.wasmHash && ok.includes(s.wasmHash)
+    // Not deployed yet: it will be deployed with the factory's current code.
+    const latest = await this.ctx.redis.get('st:latestWasm').catch(() => null)
+    return !!latest && ok.includes(latest)
   }
 
   /** Verifies the one assertion and submits every part, in chain order. Reports each part's result. */
@@ -75,5 +102,99 @@ export class WalletService {
       }
     }
     return { results }
+  }
+
+  /* ------------------------------------------------------------ recovery of the whole wallet */
+
+  /**
+   * Each wallet's account on every network, for guardians: a guardian who is a Klyro wallet guards
+   * the friend's Starknet account with their own Starknet account. Null for an address that is not
+   * a Klyro wallet (it can only guard on Stellar).
+   */
+  async accounts(query: Reader) {
+    const q = query(z.object({ wallets: z.string().max(2000) }))
+    const list = [...new Set(q.wallets.split(',').map((x) => x.trim()).filter(Boolean))].slice(0, 20)
+    const sn = starknetNet(this.ctx)
+    const items = await Promise.all(
+      list.map(async (w) => {
+        const known = walletAddress.safeParse(w).success && (await this.ctx.db.query('select 1 from stellar_accounts where address = $1', [w])).rowCount! > 0
+        return { wallet: w, klyro: known, starknet: known && sn ? (await walletAccount(this.ctx, sn, w)).address : null }
+      }),
+    )
+    return { items }
+  }
+
+  /**
+   * A new device asks to take over a wallet whose passkey is lost. It only records the new key so
+   * guardians can see what they approve; nothing changes until enough guardians approve on-chain
+   * and the timelock passes. Then anyone may finish it (execute).
+   */
+  async startRecovery(body: Reader) {
+    const i = body(z.object({ wallet: walletAddress, publicKey: pubKey, credentialId: z.string().max(1024) }))
+    if (!(await this.ctx.db.query('select 1 from stellar_accounts where address = $1', [i.wallet])).rowCount) throw notFound('No Klyro wallet at that address.')
+    await this.ctx.redis.set(`rc:${i.wallet}`, JSON.stringify({ publicKey: i.publicKey, credentialId: i.credentialId, at: Date.now() }), 'EX', RECOVERY_TTL)
+    return this.recovery(i.wallet)
+  }
+
+  /** Where a wallet's recovery stands, on every network: guardians, approvals, when it can finish. */
+  async recovery(walletParam: string) {
+    const wallet = walletAddress.parse(walletParam)
+    const st = stellarNet(this.ctx)
+    if (!st) throw notFound('Not available.')
+    const raw = await this.ctx.redis.get(`rc:${wallet}`)
+    const pending = raw ? (JSON.parse(raw) as { publicKey: string; credentialId: string; at: number }) : null
+    const s = await readStellar(st, wallet)
+    const sn = starknetNet(this.ctx)
+    const snAcct = sn ? await walletAccount(this.ctx, sn, wallet).catch(() => null) : null
+    const k = snAcct && sn ? await readStarknet(sn, snAcct.address).catch(() => null) : null
+    const part = (a: { recoveryConfig: { guardians: string[]; threshold: number; timelockSecs: number } | null; recovery: { newKey: string; approvals: string[]; executableAt: number } | null } | null) =>
+      a && { guardians: a.recoveryConfig?.guardians ?? [], threshold: a.recoveryConfig?.threshold ?? 0, timelockSecs: a.recoveryConfig?.timelockSecs ?? 0, newKey: a.recovery?.newKey ?? null, approvals: a.recovery?.approvals ?? [], executableAt: a.recovery?.executableAt ?? 0 }
+    return { wallet, starknet: snAcct?.address ?? null, pending: pending && { publicKey: pending.publicKey, at: pending.at }, networks: { stellar: part(s), starknet: k && k.exists ? part(k) : null } }
+  }
+
+  /**
+   * Finishes a recovery on every network where it is ready (permissionless on-chain: the guardians'
+   * approvals and the timelock are the authority), then records the new device so it can sign in.
+   */
+  async executeRecovery(walletParam: string) {
+    const wallet = walletAddress.parse(walletParam)
+    const ctx = this.ctx
+    const now = Math.floor(Date.now() / 1000)
+    const view = await this.recovery(wallet)
+    const done: string[] = []
+    const errors: Record<string, string> = {}
+    const st = stellarNet(ctx)!
+    const s = view.networks.stellar
+    if (s?.executableAt && s.executableAt <= now) {
+      try {
+        await paymasterInvoke(st, wallet, 'execute_recovery', [])
+        done.push('stellar')
+      } catch (e) {
+        errors.stellar = (e as Error).message.slice(0, 200)
+      }
+    }
+    const sn = starknetNet(ctx)
+    const k = view.networks.starknet
+    if (sn && view.starknet && k?.executableAt && k.executableAt <= now) {
+      try {
+        await starknetSend(sn, [{ contractAddress: view.starknet, entrypoint: 'execute_recovery', calldata: [] }])
+        done.push('starknet')
+      } catch (e) {
+        errors.starknet = (e as Error).message.slice(0, 200)
+      }
+    }
+    const pendingRaw = await ctx.redis.get(`rc:${wallet}`)
+    if (done.includes('stellar') && pendingRaw) {
+      const p = JSON.parse(pendingRaw) as { publicKey: string; credentialId: string }
+      const key = Buffer.from(uncompressed(decodeB64(p.publicKey)))
+      await ctx.db.query('update stellar_devices set removed_at = now() where address = $1 and removed_at is null', [wallet])
+      await ctx.db.query(
+        `insert into stellar_devices (address, public_key, credential_id, label) values ($1,$2,$3,'Recovered device')
+         on conflict (address, public_key) do update set removed_at = null, credential_id = excluded.credential_id`,
+        [wallet, key, p.credentialId],
+      )
+    }
+    if (!done.length && !Object.keys(errors).length) throw bad('Not ready yet: it needs enough guardian approvals and the waiting time to pass.', 'not_ready')
+    return { done, errors, ...(await this.recovery(wallet)) }
   }
 }
