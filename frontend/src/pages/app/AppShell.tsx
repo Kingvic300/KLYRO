@@ -487,7 +487,8 @@ export default function AppShell() {
                 <button onClick={() => setPalette(true)} className="grid size-9 place-items-center rounded-full text-fg/80 hover:bg-raise md:hidden" aria-label="Search">
                   <Search className="size-[18px]" />
                 </button>
-                <ScanButton className="grid size-9 place-items-center rounded-full text-fg/80 hover:bg-raise hover:text-fg lg:size-10 lg:text-dim" />
+                {/* Scanning needs a phone camera: hidden on laptops and desktops (mouse or trackpad). */}
+                <ScanButton className="grid size-9 place-items-center rounded-full text-fg/80 hover:bg-raise hover:text-fg pointer-fine:hidden lg:size-10 lg:text-dim" />
                 <span className="lg:hidden">
                   <NotificationBell />
                 </span>
