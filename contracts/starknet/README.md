@@ -21,6 +21,9 @@ merged, a `0x…` recipient is paid from here, and Security settings apply to bo
 - **Sessions:** Stark-curve keys with a token, a limit, an expiry (at most 30 days) and an optional
   fixed recipient (`execute_session`).
 - **Batches:** up to 10 calls. A call to the account itself must be alone in its batch.
+- **One confirmation for every network:** `execute_joint(calls, nonce, expires_at, signature, hashes, index)`
+  accepts an assertion over `sha256('KLYRO_JOINT_V1' || hashes...)`, where `hashes[index]` is this
+  call's signing hash. The wallet's Stellar account checks the same assertion with its own hash.
 - **Upgrade:** `upgrade(class_hash)` with `replace_class_syscall`.
 - **Dry runs:** `simulate(calls)` runs the calls with every rule and always reverts with
   `klyro: simulated`, so the backend can check an action before it is signed.
@@ -34,7 +37,7 @@ wallet's first outgoing transaction.
 
 ```sh
 npx tsx ../../backend/scripts/starknet-vectors.ts   # real WebAuthn assertions -> tests/vectors.cairo
-snforge test                                         # 5 tests
+snforge test                                         # 6 tests
 ```
 
 ## Deploy (Sepolia)

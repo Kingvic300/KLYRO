@@ -121,9 +121,11 @@ describe('Starknet risk checks', () => {
     expect(codes(run({ type: 'transfer', asset: 'USDC', to: bob, amount: '1' }, state(), { signer: 'other' }))).toContain('device_not_added')
   })
 
-  it('waits for money before the account goes live', () => {
+  it('applies settings from the start, and refuses a payment from an empty account', () => {
     const empty = state({ exists: false, passkeys: [], balances: { STRK: '0', ETH: '0', USDC: '0' } })
-    expect(codes(run({ type: 'lock' }, empty))).toContain('not_live')
+    // The account exists from sign-up: a protection set on the wallet lands here too.
+    expect(codes(run({ type: 'lock' }, empty), 'block')).toEqual([])
+    expect(codes(run({ type: 'transfer', asset: 'USDC', to: '0x999', amount: '1' }, empty))).toContain('not_live')
     expect(codes(run({ type: 'lock' }, state({ exists: false })), 'block')).toEqual([])
   })
 })

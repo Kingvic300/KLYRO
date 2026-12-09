@@ -60,28 +60,34 @@ browser ──passkey signs the payload──▶ /v1/stellar/submit ──paymas
 | Muxed (M) addresses | Transfers accept M addresses. A SEP-7 link with a numeric memo (`MEMO_ID`) is paid to the M address. A text or hash memo is refused, because a Klyro account can't send one. |
 | Base (EVM) | The passkey's Coinbase Smart Wallet address on Base and Base Sepolia (from the live factory), with balances. Receive only: sending needs a bundler and gas. |
 
-## Starknet inside the same wallet
+## One wallet, several networks
 
-Creating a Klyro wallet creates two accounts: the Stellar one and a Starknet one
-(`contracts/starknet`), both owned by the same passkey. Klyro deploys the Starknet account at sign-up
-(paid by the relayer), so every device and protection added later lands on both. A wallet made before
-Starknet was turned on gets its account the first time it is opened. The user sees one wallet:
+Creating a Klyro wallet creates two accounts: a Stellar one and a Starknet one (`contracts/starknet`),
+both owned by the same passkey. Klyro deploys the Starknet account at sign-up (the relayer pays), so
+everything set later lands on both. A wallet made before Starknet was turned on gets its account the
+first time it is opened. The user sees one wallet:
 
-- Home and Pay show the balances of both accounts added together (USDC, XLM, STRK, ETH).
-- Paying a `0x…` address uses the Starknet account and its balance; any other address uses Stellar.
-- Receive offers both addresses. The Starknet one needs no memo.
-- History and receipts list both.
-- Lock, unlock, limits, allowlist and devices apply to both accounts. A change made in Security is made
-  on both, with a passkey check for each.
-- Free transactions are shared: 3 a day across the wallet, then a small USDC fee.
-- Delete account lists every holding on each network, and the user enters a separate address for each one.
+- **Balances** add up across networks (USDC, XLM, STRK, ETH).
+- **Paying** a `0x…` address uses the Starknet account; any other address uses Stellar. When USDC on
+  that network is short, Klyro moves the difference over from the other account first (through 1Click,
+  `service/wallet/move.ts`). This also covers naira cash-outs, bills and bridges. Mainnet only.
+- **One confirmation for a change to the whole wallet**: lock, limits, devices, the wallet PIN, tap to
+  pay and guardians. Each network prepares its part. `POST /v1/wallet/joint` combines the parts into one
+  challenge, `sha256("KLYRO_JOINT_V1" || h[0] || ... || h[n-1])`, and the passkey signs it once. Each
+  account contract checks that its own hash is in the list (`gateway/joint.ts`, Stellar
+  `Signature::Joint`, Starknet `execute_joint`). Wallets whose Stellar code predates this (not in
+  `STELLAR_JOINT_WASMS`) confirm each network in turn until they upgrade.
+- **Wallet PIN and tap to pay** are one session. The Starknet key is derived from the same secret, so
+  they work for payments on both networks. Approving on the phone works for both too.
+- **Recovery** covers the whole wallet. Guardians who are Klyro wallets guard both accounts. A new
+  device starts at `/recover-wallet`, guardians approve at `/app/guardian` with one confirmation, and
+  after the wait `POST /v1/wallet/recovery/:wallet/execute` finishes it on every network.
+- **Swap** lists every token. XLM and USDC go through Soroswap; STRK, ETH and USDC through AVNU.
+- **Receive, history, receipts and Delete account** cover both networks. Delete account asks for a
+  separate address for each holding.
 
-The backend is `/v1/starknet` (`backend/src/service/starknet*`), the same prepare/submit flow as
-Stellar: simulation, risk checks, the relayer, and deployment at the first outgoing transaction.
-
-Not built on Starknet: naira, bills, swap and bridge. USDC is shown merged, but a payment uses the
-balance on the recipient's network. Nothing moves money between the two networks yet. Devices added
-before Starknet was turned on are added there from Security ("Finish setting up").
+**Adding a chain:** give its account contract the joint check, implement `preparedPayload` and
+`submitPrepared` in its service, register it in `WalletService.chains`, and add it to `JOINT_ORDER`.
 
 ## Still not built
 

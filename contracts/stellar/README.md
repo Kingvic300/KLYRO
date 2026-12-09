@@ -95,3 +95,11 @@ Measured on 2026-11-29; uploads re-measured on 2026-11-30. Uploads were simulate
 | Each active account's monthly rent renewal, after its first 120 days | about 0.14 |
 
 Rent depends on the network's total state size and changes over time: re-run `stellar-budget.ts` right before deploying.
+
+## One confirmation for every network
+
+`Signature::Joint { passkey, hashes, index }` lets one passkey assertion authorize this account and the
+wallet's accounts on other networks. The WebAuthn challenge is
+`sha256("KLYRO_JOINT_V1" || hashes[0] || ... || hashes[n-1])` (2 to 8 hashes), and `hashes[index]` must
+be this account's Soroban payload. Existing accounts get it with `upgrade`. After you deploy the new WASM,
+add its hash to `STELLAR_JOINT_WASMS`.
