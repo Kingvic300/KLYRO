@@ -33,6 +33,7 @@ import { RelayController } from './controller/relay.controller'
 import { SponsorController } from './controller/sponsor.controller'
 import { StellarController } from './controller/stellar.controller'
 import { SuiController } from './controller/sui.controller'
+import { StarknetController } from './controller/starknet.controller'
 import { SystemController } from './controller/system.controller'
 import { UsernamesController } from './controller/usernames.controller'
 import { AvatarsController } from './controller/avatars.controller'
@@ -70,6 +71,7 @@ import { StellarService } from './service/stellar.service'
 import { StellarEmailService } from './service/stellar-email.service'
 import { StellarEmailController } from './controller/stellar-email.controller'
 import { SuiService } from './service/sui.service'
+import { StarknetService } from './service/starknet.service'
 import { SystemService } from './service/system.service'
 import { UsernamesService } from './service/usernames.service'
 import { AvatarsService } from './service/avatars.service'
@@ -120,6 +122,7 @@ export class AppModule {
         DeveloperController,
         DevAppsController,
         SuiController,
+        StarknetController,
         EvmController,
         LegacyController,
         ],
@@ -157,6 +160,7 @@ export class AppModule {
         DevAppsService,
         ConnectKeyGuard,
         SuiService,
+        StarknetService,
         EvmService,
         ...(mockNaira ? [MockNgnService] : [NgnService, NgnAvailableGuard]),
         ],

@@ -29,6 +29,8 @@ export class CloseService {
       await db.query(`update bridge_orders set status = 'expired', updated_at = now() where address = $1 and status = 'awaiting_deposit'`, [address])
       for (const sql of [
         'delete from stellar_events where address = $1',
+        'delete from starknet_events where wallet = $1',
+        'delete from starknet_accounts where wallet = $1',
         'delete from stellar_recurring where address = $1',
         'delete from stellar_deposit_memos where address = $1',
         'delete from stellar_devices where address = $1',

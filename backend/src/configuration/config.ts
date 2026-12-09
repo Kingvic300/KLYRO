@@ -178,6 +178,29 @@ const Env = z.object({
   SUI_NETWORK: z.enum(['devnet', 'testnet', 'mainnet']).default('testnet'),
   SUI_RPC_URL: z.string().url().optional(),
   SUI_SPONSOR_SECRET: z.string().regex(/^suiprivkey1[0-9a-z]+$/).optional(),
+  /**
+   * Starknet: every Klyro wallet also has a passkey account on Starknet (contracts/starknet), at an
+   * address fixed by its passkey. Off unless the factory, account class and relayer are set.
+   */
+  STARKNET_NETWORK: z.enum(['sepolia', 'mainnet']).default('sepolia'),
+  STARKNET_RPC_URL: z.string().url().optional(),
+  STARKNET_FACTORY: z.string().regex(/^0x[0-9a-fA-F]{1,64}$/).optional(),
+  /** The KlyroAccount class hash the factory was deployed with (addresses depend on it). */
+  STARKNET_ACCOUNT_CLASS: z.string().regex(/^0x[0-9a-fA-F]{1,64}$/).optional(),
+  /** Klyro's relayer: a deployed Starknet account that submits every transaction and pays its STRK fee. */
+  STARKNET_RELAYER_ADDRESS: z.string().regex(/^0x[0-9a-fA-F]{1,64}$/).optional(),
+  STARKNET_RELAYER_KEY: z.string().regex(/^0x[0-9a-fA-F]{1,64}$/).optional(),
+  /** USDC on Starknet (defaults to Circle's native USDC on the network). */
+  STARKNET_USDC: z.string().regex(/^0x[0-9a-fA-F]{1,64}$/).optional(),
+  /** Transactions per wallet per day whose Starknet fee Klyro pays; past that the user pays in USDC. */
+  STARKNET_SPONSORED_PER_DAY: int.default(3),
+  /** Settings changes per wallet per day Klyro pays for on Starknet; lock and unlock always go through. */
+  STARKNET_SETTINGS_PER_DAY: int.default(20),
+  /** Most STRK (in FRI, 1e-18 STRK) the relayer pays for one transaction. */
+  STARKNET_MAX_FEE_FRI: big.default(20n * 10n ** 18n),
+  /** Warn when the relayer holds less STRK than this. */
+  STARKNET_RELAYER_MIN_STRK: int.default(50),
+  STARKNET_DENYLIST: csv.default([]),
   /** Staff who can sign in to Klyro Admin with an email code (comma-separated). Staff add more from the app. */
   STAFF_EMAILS: csv.default([]),
   /** Where new developer access requests are emailed for review (optional). */
