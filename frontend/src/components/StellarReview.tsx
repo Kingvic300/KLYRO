@@ -13,7 +13,7 @@ import { WALLET_PIN_DIGITS, openWalletPin, walletPin, type WalletPin } from '../
 import { PAID_ONCE } from '../lib/install'
 import { openTapToPay, tapToPay, type TapToPay } from '../lib/tapToPay'
 import { QrCode } from './QrCode'
-import { approvals, myAddress, myPasskey, networkOf, sessionState, short, payStarknetWithSession, signJoint, signPrepared, signWithSession, starknet, starknetConfig, starknetSessionLeft, stellar, walletJoint, StellarError, type FeeMode, type Network, type Prepared, type Preview, type Risk, type Sent, type StellarAction } from '../lib/stellar'
+import { approvals, myAddress, myPasskey, networkOf, sessionState, short, payStarknetWithSession, signJoint, signPrepared, signWithSession, starknet, starknetConfig, starknetSessionLeft, usdcShortfall, walletMoves, stellar, walletJoint, StellarError, type FeeMode, type Network, type Prepared, type Preview, type Risk, type Sent, type StellarAction } from '../lib/stellar'
 import { refreshStarknet } from './StarknetState'
 import { AnimatedNumber, Button, cx, Skeleton, SkeletonLines } from './ui'
 import { haptic } from './Pro'
@@ -140,7 +140,11 @@ function Sheet({ job: j }: { job: Job }) {
   const [joint, setJoint] = useState<{ id: string; payload: string } | null>(null)
   // Without joint confirmations: the Starknet part, confirmed right after the Stellar one.
   const [after, setAfter] = useState<Prepared | null>(null)
-  const [phase, setPhase] = useState<'loading' | 'review' | 'signing' | 'undo' | 'phone' | 'done' | 'error'>('loading')
+  const [phase, setPhase] = useState<'loading' | 'topup' | 'moving' | 'review' | 'signing' | 'undo' | 'phone' | 'done' | 'error'>('loading')
+  // USDC to bring over from the wallet's other account before this payment, and whether that is settled.
+  const [shortfall, setShortfall] = useState<string | null>(null)
+  const [moved, setMoved] = useState(false)
+  const [moveText, setMoveText] = useState('')
   // Dragged down by its handle or header only, so a swipe on the details scrolls them.
   const dragControls = useDragControls()
   // Signed payments wait UNDO_SECS before they are sent, so a mistake can still be stopped.
@@ -282,6 +286,18 @@ function Sheet({ job: j }: { job: Job }) {
       return
     }
     let live = true
+    // A USDC payment bigger than this network holds: move the rest of the wallet's USDC over first.
+    if (!j.everywhere && !moved && j.action.type === 'transfer' && j.action.asset === 'USDC') {
+      const amount = j.action.amount
+      Promise.all([walletMoves.info().catch(() => ({ available: false })), usdcShortfall(address, j.network, amount).catch(() => null)]).then(([info, short]) => {
+        if (!live) return
+        if (info.available && short) (setShortfall(short), setPhase('topup'))
+        else setMoved(true) // nothing to move: prepare as usual
+      })
+      return () => {
+        live = false
+      }
+    }
     const one = j.network === 'starknet' ? starknet.prepare(address, j.action, j.feeMode, myPasskey()?.publicKey) : stellar.prepare(address, j.action, j.requestId, j.feeMode)
     // A change to the whole wallet: prepare it on every account, then one challenge covers them all.
     // An account where it is already so (or not possible) is left out; the rest still go together.
@@ -299,7 +315,38 @@ function Sheet({ job: j }: { job: Job }) {
     return () => {
       live = false
     }
-  }, [j])
+  }, [j, moved])
+
+  /** Moves `shortfall` USDC from the wallet's other account to this payment's network, then prepares the payment. */
+  async function moveThenPay() {
+    const address = myAddress()
+    const rec = myPasskey()
+    if (!address || !rec || !shortfall) return
+    setPhase('moving')
+    try {
+      const q = await walletMoves.quote(address, j.network, shortfall)
+      setMoveText(`Moving ${q.move.amountOut} USDC across your wallet…`)
+      const prep = q.network === 'starknet' ? await starknet.prepare(address, q.action, 'auto', rec.publicKey) : await stellar.prepare(address, q.action, undefined, 'auto')
+      if (prep.blocked || !prep.id) throw new Error(prep.preview.risks.find((r) => r.level === 'block')?.explain ?? 'Your wallet refused to move this money.')
+      const sentMove = await (await signPrepared(prep, rec, q.network))()
+      await walletMoves.deposit(address, q.move.id, sentMove.hash)
+      // Usually about a minute; give it up to 15.
+      for (let i = 0; i < 180; i++) {
+        await new Promise((r) => setTimeout(r, 5000))
+        const m = await walletMoves.get(address, q.move.id).catch(() => null)
+        if (m?.status === 'success') break
+        if (m && ['refunded', 'failed', 'expired'].includes(m.status)) throw new Error(m.status === 'refunded' ? 'The move was refunded: the money is back where it was.' : (m.error ?? 'The move did not go through.'))
+        if (i === 179) throw new Error('Moving the money is taking longer than usual. It will arrive; try the payment again in a few minutes.')
+      }
+      refreshStarknet()
+      setShortfall(null)
+      setPhase('loading')
+      setMoved(true)
+    } catch (e) {
+      setError(e instanceof StellarError ? e.message : (e as Error).message)
+      setPhase('error')
+    }
+  }
 
   const warns = p?.preview.risks.filter((r) => r.level === 'warn') ?? []
   const needsAck = warns.length > 0 && !p?.blocked
@@ -481,7 +528,29 @@ function Sheet({ job: j }: { job: Job }) {
             </div>
           )}
 
-          {p && phase !== 'loading' && (
+          {phase === 'topup' && shortfall && (
+            <div className="space-y-4">
+              <div>
+                <p className="micro">Klyro wallet</p>
+                <h2 className="mt-1 font-display text-2xl font-semibold tracking-tight">Getting your USDC ready</h2>
+                <p className="mt-2 text-sm leading-relaxed text-dim">
+                  Part of your USDC sits elsewhere in your wallet. Klyro moves {shortfall} USDC over first. It takes about a minute and costs a small bridge fee. Then you confirm the payment.
+                </p>
+              </div>
+              <Button variant="primary" className="h-12 w-full text-base" onClick={moveThenPay}>
+                Move {shortfall} USDC and continue
+              </Button>
+            </div>
+          )}
+          {phase === 'moving' && (
+            <div role="status" className="space-y-3 py-4 text-center">
+              <Loader2 className="mx-auto size-6 animate-spin text-dim" />
+              <p className="text-sm text-dim">{moveText || 'Confirm with your passkey to move the money…'}</p>
+              <p className="text-xs text-faint">You can leave this open. The payment comes next.</p>
+            </div>
+          )}
+
+          {p && phase !== 'loading' && phase !== 'topup' && phase !== 'moving' && (
             <>
               <div>
                 <p className="micro">{/mainnet$/.test(p.preview.network) ? 'Klyro wallet' : 'Klyro wallet · test network'}</p>

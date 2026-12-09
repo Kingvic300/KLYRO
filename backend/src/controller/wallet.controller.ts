@@ -1,6 +1,6 @@
 import { Controller, Get, HttpCode, Inject, Param, Post, UseGuards } from '@nestjs/common'
-import { BodyReader, IpHash, QueryReader, type Reader } from '../decorators/params.decorator'
-import { RateLimit } from '../guards/auth.guards'
+import { BodyReader, IpHash, QueryReader, StellarAddress, type Reader } from '../decorators/params.decorator'
+import { RateLimit, StellarAuthGuard } from '../guards/auth.guards'
 import { WalletService } from '../service/wallet.service'
 
 /** The whole Klyro wallet, across its chains: one confirmation for several accounts. */
@@ -46,5 +46,30 @@ export class WalletController {
   @UseGuards(RateLimit('wl:recovery:exec', 10, 600))
   executeRecovery(@Param('wallet') wallet: string) {
     return this.svc.executeRecovery(wallet)
+  }
+
+  @Get('moves')
+  moveInfo() {
+    return this.svc.moveInfo()
+  }
+
+  @Post('accounts/:address/moves')
+  @HttpCode(200)
+  @UseGuards(StellarAuthGuard, RateLimit('wl:move', 30, 3600))
+  quoteMove(@StellarAddress() wallet: string, @BodyReader() body: Reader) {
+    return this.svc.quoteMove(wallet, body)
+  }
+
+  @Post('accounts/:address/moves/:id/deposit')
+  @HttpCode(200)
+  @UseGuards(StellarAuthGuard)
+  depositMove(@StellarAddress() wallet: string, @Param('id') id: string, @BodyReader() body: Reader) {
+    return this.svc.depositMove(wallet, id, body)
+  }
+
+  @Get('accounts/:address/moves/:id')
+  @UseGuards(StellarAuthGuard)
+  getMove(@StellarAddress() wallet: string, @Param('id') id: string) {
+    return this.svc.getMove(wallet, id)
   }
 }

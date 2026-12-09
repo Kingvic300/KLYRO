@@ -902,6 +902,42 @@ export const walletRecovery = {
   execute: (wallet: string) => call<WalletRecovery & { done: string[]; errors: Record<string, string> }>('POST', `/v1/wallet/recovery/${wallet}/execute`, {}),
 }
 
+/**
+ * One balance across networks: USDC on the wallet's other account is moved over (through 1Click)
+ * when a payment needs more than its own network holds.
+ */
+export interface WalletMove {
+  id: string
+  from: Network
+  to: Network
+  asset: string
+  amountIn: string
+  amountOut: string
+  status: string
+  error: string | null
+}
+export const walletMoves = {
+  info: () => call<{ available: boolean; reason: string | null }>('GET', '/v1/wallet/moves'),
+  quote: (wallet: string, to: Network, amount: string) => call<{ move: WalletMove; timeEstimateSecs: number | null; network: Network; action: StellarAction }>('POST', `/v1/wallet/accounts/${wallet}/moves`, { to, amount }, true),
+  deposit: (wallet: string, id: string, txHash: string) => call<WalletMove>('POST', `/v1/wallet/accounts/${wallet}/moves/${id}/deposit`, { txHash }, true),
+  get: (wallet: string, id: string) => call<WalletMove>('GET', `/v1/wallet/accounts/${wallet}/moves/${id}`, undefined, true),
+}
+/**
+ * How much USDC must move to `network` before paying `amount` there: null when it already holds
+ * enough, or when the other account can't cover the difference (the payment then reports the shortfall).
+ */
+export async function usdcShortfall(wallet: string, network: Network, amount: string): Promise<string | null> {
+  if (!(await starknetConfig()).enabled) return null
+  const [st, sn] = await Promise.all([stellar.state(wallet).catch(() => null), starknet.state(wallet).catch(() => null)])
+  const here = Number((network === 'starknet' ? sn : st)?.balances.USDC ?? 0)
+  const there = Number((network === 'starknet' ? st : sn)?.balances.USDC ?? 0)
+  const need = Number(amount) - here
+  if (!(need > 0)) return null
+  // A little extra covers rounding and a USDC network fee on the payment itself.
+  const ask = Math.ceil((need + 0.05) * 100) / 100
+  return there >= ask * 1.02 ? ask.toFixed(2) : null
+}
+
 /** Which part of the wallet an action runs on: a 0x… counterparty means Starknet. */
 export function networkOf(a: StellarAction): Network {
   const to = a.type === 'transfer' ? a.to : a.type === 'batch' ? a.transfers[0]?.to : a.type === 'approve' ? a.spender : a.type === 'allow' || a.type === 'disallow' ? a.address : a.type === 'set_recovery' ? a.guardians[0] : a.type === 'set_limit' || a.type === 'remove_limit' ? (a.asset === 'STRK' || a.asset === 'ETH' ? '0x' : '') : ''

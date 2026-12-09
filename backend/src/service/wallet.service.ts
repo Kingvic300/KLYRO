@@ -29,6 +29,7 @@ import { starknetNet } from './starknet/net'
 import { readAccount as readStarknet } from './starknet/state'
 import { send as starknetSend } from './starknet/core'
 import { walletAccount } from './starknet/wallet'
+import { depositMove, getMove, moveOff, quoteMove } from './wallet/move'
 
 const walletAddress = z.string().regex(/^[GC][A-Z2-7]{55}$/)
 const pubKey = z.string().min(40).max(100)
@@ -196,5 +197,28 @@ export class WalletService {
     }
     if (!done.length && !Object.keys(errors).length) throw bad('Not ready yet: it needs enough guardian approvals and the waiting time to pass.', 'not_ready')
     return { done, errors, ...(await this.recovery(wallet)) }
+  }
+
+  /* ------------------------------------------------------------ one balance across networks */
+
+  /** Whether USDC can be moved between the wallet's accounts here. */
+  moveInfo() {
+    const why = moveOff(this.ctx)
+    return { available: !why, reason: why }
+  }
+
+  /** A quote to have `amount` USDC arrive on `to`, and the transfer the wallet signs on the other network. */
+  quoteMove(wallet: string, body: Reader) {
+    const i = body(z.object({ to: z.enum(['stellar', 'starknet']), amount: z.string().regex(/^\d{1,12}(\.\d{1,6})?$/) }))
+    return quoteMove(this.ctx, wallet, i.to, i.amount)
+  }
+
+  depositMove(wallet: string, id: string, body: Reader) {
+    const i = body(z.object({ txHash: z.string().regex(/^(0x)?[0-9a-fA-F]{1,64}$/) }))
+    return depositMove(this.ctx, wallet, id, i.txHash)
+  }
+
+  getMove(wallet: string, id: string) {
+    return getMove(this.ctx, wallet, id)
   }
 }
