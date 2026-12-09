@@ -64,9 +64,10 @@ export default function LockScreen() {
     return () => clearInterval(t)
   }, [wait])
 
-  const succeed = () => {
+  /** Shows the tick at once; opens the wallet after a short beat and once `pending` (a sign-in) settles. */
+  const succeed = (pending?: Promise<unknown>) => {
     setOk(true)
-    setTimeout(markUnlocked, 650)
+    Promise.all([new Promise((r) => setTimeout(r, 300)), pending?.catch(() => {})]).then(markUnlocked)
   }
 
   const fail = useCallback(
@@ -87,9 +88,10 @@ export default function LockScreen() {
       setErr('')
       try {
         if (browserKey) {
-          await unlockBrowserKey(account.passkey, value)
-          // Best effort: also sign in to the server with the same PIN key (no extra prompt for the user).
-          if (await relayReady()) await serverSignIn(account.passkey, value).catch(() => {})
+          const key = await unlockBrowserKey(account.passkey, value)
+          // Best effort: also sign in to the server with the key just unwrapped (no second PIN derivation),
+          // while the tick shows.
+          return succeed(relayReady().then((r) => (r ? serverSignIn(account.passkey, value, key) : undefined)))
         } else if (!(await checkUnlockPin(account.passkey.credentialId, value))) throw new Error('No unlock PIN is set on this device.')
         succeed()
       } catch (e) {
@@ -147,7 +149,7 @@ export default function LockScreen() {
   // Submit once, when the fourth digit lands (outside the state updater, which React may run twice).
   useEffect(() => {
     if (pin.length !== digits || busy || ok) return
-    const t = setTimeout(() => tryPin(pin), 120)
+    const t = setTimeout(() => tryPin(pin), 30)
     return () => clearTimeout(t)
   }, [pin, busy, ok, tryPin])
 

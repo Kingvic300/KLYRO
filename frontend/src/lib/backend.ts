@@ -59,11 +59,11 @@ export async function relayReady() {
 }
 
 const wire = (a: Assertion): WireAssertion => ({ credentialId: a.credentialId, authenticatorData: toB64url(a.authenticatorData), clientDataJSON: toB64url(a.clientDataJSON), signature: toB64url(a.signatureRaw) })
-const signerFor = (rec: PasskeyRecord, pin?: string) => ({
+const signerFor = (rec: PasskeyRecord, pin?: string, unlocked?: CryptoKey) => ({
   publicKey: fromB64(rec.publicKey),
   credentialId: rec.credentialId,
   kind: rec.kind ?? 'webauthn',
-  sign: async (challenge: Uint8Array) => wire(await signChallenge(rec, challenge, pin)),
+  sign: async (challenge: Uint8Array) => wire(await signChallenge(rec, challenge, pin, unlocked)),
 })
 
 /** Default on-chain policy for a new account, from the app's USDC limits. */
@@ -113,8 +113,9 @@ export async function ensureSession(rec: PasskeyRecord, pin?: string) {
 }
 
 /** A fresh server sign-in: the passkey (or PIN key) signs the server's challenge. One prompt. */
-export async function serverSignIn(rec: PasskeyRecord, pin?: string) {
-  await client!.signIn(signerFor(rec, pin))
+/** `unlocked`: a browser key already unwrapped with `pin`, so signing in does not derive it again. */
+export async function serverSignIn(rec: PasskeyRecord, pin?: string, unlocked?: CryptoKey) {
+  await client!.signIn(signerFor(rec, pin, unlocked))
   saveSession(client!.session)
 }
 

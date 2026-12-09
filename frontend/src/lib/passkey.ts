@@ -357,8 +357,9 @@ export async function unlockBrowserKey(rec: PasskeyRecord, pin: string) {
 }
 
 /** Builds the same authenticatorData / clientDataJSON a WebAuthn authenticator returns. */
-async function signWithBrowserKey(rec: PasskeyRecord, challenge: Uint8Array, pin: string): Promise<Assertion> {
-  const priv = await unlockBrowserKey(rec, pin)
+async function signWithBrowserKey(rec: PasskeyRecord, challenge: Uint8Array, pin: string, unlocked?: CryptoKey): Promise<Assertion> {
+  // A key the caller just unwrapped with this PIN skips a second (slow, memory-hard) derivation.
+  const priv = unlocked ?? (await unlockBrowserKey(rec, pin))
   const count = rec.signCount + 1
   const counter = new Uint8Array(4)
   new DataView(counter.buffer).setUint32(0, count)
@@ -388,9 +389,9 @@ export async function signWithPasskey(rec: PasskeyRecord, message: Uint8Array, p
   return signChallenge(rec, sha256(message), pin)
 }
 
-/** Sign a raw challenge (a server sign-in challenge). Browser keys need the PIN. */
-export async function signChallenge(rec: PasskeyRecord, challenge: Uint8Array, pin?: string): Promise<Assertion> {
-  if (rec.kind === 'browser') return signWithBrowserKey(rec, challenge, pin ?? '')
+/** Sign a raw challenge (a server sign-in challenge). Browser keys need the PIN, or the key unlockBrowserKey returned for it. */
+export async function signChallenge(rec: PasskeyRecord, challenge: Uint8Array, pin?: string, unlocked?: CryptoKey): Promise<Assertion> {
+  if (rec.kind === 'browser') return signWithBrowserKey(rec, challenge, pin ?? '', unlocked)
 
   const options: PublicKeyCredentialRequestOptions & { hints?: string[] } = {
     challenge: new Uint8Array(challenge),
