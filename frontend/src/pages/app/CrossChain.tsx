@@ -1,37 +1,106 @@
 /**
- * Cross-chain: send USDC from Stellar to EVM chains by Circle CCTP (native USDC, through Klyro), every
- * route Klyro knows and why each is or isn't available, transfer tracking stage by stage, and the
- * NEAR Intents bridge for other chains.
+ * Cross-chain: money between Stellar and other networks, laid out like the naira account. Two
+ * directions on the left (send out, bring in), one activity list on the right.
+ *
+ * Sending picks the route itself: USDC to a chain Circle's CCTP reaches goes through CCTP (burned on
+ * Stellar, Circle's own USDC minted there); every other token or chain goes through the NEAR Intents
+ * bridge. Bringing in (BTC, USDT, USDC from elsewhere) always arrives as USDC on Stellar.
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { motion } from 'motion/react'
-import { ArrowDownToLine, ArrowRight, Check, CircleDot, ExternalLink, Loader2, Route as RouteIcon, Send, TriangleAlert } from 'lucide-react'
+import { ArrowDownLeft, ArrowRight, ArrowUpRight, ExternalLink, Loader2, Route as RouteIcon, TriangleAlert } from 'lucide-react'
 import { reviewStellar } from '../../components/StellarReview'
-import { Button, CopyText, Empty, Field, PageHead, Panel, SkeletonPanel, ago, cx } from '../../components/ui'
+import { Button, CopyText, Field, PageHead, Panel, Segmented, Skeleton, ago, cx } from '../../components/ui'
 import { QrCode } from '../../components/QrCode'
 import { Select } from '../../components/Select'
 import { toast } from '../../components/Toast'
 import { useStore } from '../../lib/store'
-import { crossChain, evm, myAddress, receiveCrypto, short, type CrossChainRoute, type CrossChainStatus, type CrossChainTransfer, type ReceiveOrder, type ReceiveSource, type ReceiveStatus } from '../../lib/stellar'
-import { Bridge } from './Chains'
+import {
+  bridge,
+  crossChain,
+  evm,
+  myAddress,
+  receiveCrypto,
+  short,
+  type BridgeDestination,
+  type BridgeOrder,
+  type CrossChainRoute,
+  type CrossChainStatus,
+  type CrossChainTransfer,
+  type ReceiveOrder,
+  type ReceiveSource,
+  type ReceiveStatus,
+} from '../../lib/stellar'
 
-const NAME: Record<string, string> = { stellar: 'Stellar', base: 'Base', ethereum: 'Ethereum', arbitrum: 'Arbitrum', optimism: 'Optimism', polygon: 'Polygon', avalanche: 'Avalanche', unichain: 'Unichain', linea: 'Linea', sonic: 'Sonic', evm: 'Other chains', eth: 'Ethereum', arb: 'Arbitrum', op: 'Optimism', pol: 'Polygon', bsc: 'BNB Chain', avax: 'Avalanche', btc: 'Bitcoin', tron: 'Tron', ton: 'TON', aptos: 'Aptos', sol: 'Solana', sui: 'Sui', starknet: 'Starknet' }
-const OPEN: CrossChainStatus[] = ['awaiting_payment', 'paid', 'burned', 'attested']
+const NAME: Record<string, string> = { stellar: 'Stellar', base: 'Base', ethereum: 'Ethereum', arbitrum: 'Arbitrum', optimism: 'Optimism', polygon: 'Polygon', avalanche: 'Avalanche', unichain: 'Unichain', linea: 'Linea', sonic: 'Sonic', bsc: 'BNB Chain', btc: 'Bitcoin', tron: 'Tron', ton: 'TON', aptos: 'Aptos', sol: 'Solana', sui: 'Sui', starknet: 'Starknet' }
+/** The bridge names some chains differently from CCTP: one id per chain on this page. */
+const CHAIN_ID: Record<string, string> = { eth: 'ethereum', arb: 'arbitrum', op: 'optimism', pol: 'polygon', avax: 'avalanche' }
+const chainOf = (bridgeChain: string) => CHAIN_ID[bridgeChain] ?? bridgeChain
+const nameOf = (chain: string, fallback?: string) => NAME[chain] ?? fallback ?? chain
+const PLACEHOLDER: Record<string, string> = { sol: 'Solana address', btc: 'bc1… or 1… / 3…', tron: 'T…', ton: 'UQ… or EQ…', sui: '0x… (64 hex)', aptos: '0x…' }
+/** Tells the activity list (and the balance) that something was just sent or ordered. */
+const CHANGED = 'klyro:cross-chain-changed'
+const changed = () => window.dispatchEvent(new Event(CHANGED))
+
+type Dir = 'out' | 'in'
 
 export default function CrossChainPage() {
+  const [params, setParams] = useSearchParams()
+  const dir: Dir = params.get('dir') === 'in' ? 'in' : 'out'
+  const setDir = (d: Dir) =>
+    setParams(
+      (p) => {
+        const n = new URLSearchParams(p)
+        if (d === 'in') n.set('dir', 'in')
+        else n.delete('dir')
+        return n
+      },
+      { replace: true },
+    )
+  if (!myAddress()) return <PageHead title="Cross-chain">Sign in to move money between networks.</PageHead>
   return (
     <>
-      <PageHead title="Cross-chain">
-        Move money between networks. USDC to Ethereum, Base, Arbitrum, Optimism, Polygon, Avalanche, Unichain, Linea and Sonic goes through Circle's CCTP: it is burned on Stellar and Circle's own USDC is minted there, never a wrapped copy. Bitcoin, USDT and every other chain go
-        through the NEAR Intents bridge, labelled as such.
-      </PageHead>
-      <motion.div initial="hidden" animate="show" className="grid gap-5 lg:grid-cols-3">
-        <SendCctp />
-        <ReceiveCrypto />
-        <Routes />
-        <Bridge />
+      <PageHead title="Cross-chain">Send your dollars or XLM to another network, or bring crypto in from one as USDC. Every transfer shows on the right until it lands.</PageHead>
+      <motion.div initial="hidden" animate="show" className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+        <div className="min-w-0 space-y-4">
+          <DirectionSwitch dir={dir} onChange={setDir} />
+          {dir === 'out' ? <SendFlow /> : <ReceiveFlow />}
+        </div>
+        <div className="min-w-0 space-y-4">
+          <Activity />
+          <RoutesCard />
+        </div>
       </motion.div>
     </>
+  )
+}
+
+function DirectionSwitch({ dir, onChange }: { dir: Dir; onChange: (d: Dir) => void }) {
+  const opt = (d: Dir, Icon: typeof ArrowDownLeft, title: string, sub: string) => {
+    const on = d === dir
+    return (
+      <button
+        role="tab"
+        aria-selected={on}
+        onClick={() => onChange(d)}
+        className={cx('flex min-w-0 items-center gap-3 rounded-xl border p-3.5 text-left transition-colors', on ? 'border-acid bg-acid/8' : 'border-line hover:border-line-strong')}
+      >
+        <span className={cx('grid size-9 shrink-0 place-items-center rounded-lg', on ? 'bg-acid text-on-acid' : 'bg-raise text-dim')}>
+          <Icon className="size-[18px]" strokeWidth={2} />
+        </span>
+        <span className="min-w-0">
+          <span className="block font-semibold">{title}</span>
+          <span className="block truncate text-xs text-dim">{sub}</span>
+        </span>
+      </button>
+    )
+  }
+  return (
+    <div role="tablist" aria-label="Direction" className="grid grid-cols-2 gap-2">
+      {opt('out', ArrowUpRight, 'Send out', 'To another chain')}
+      {opt('in', ArrowDownLeft, 'Bring in', 'Arrives as USDC')}
+    </div>
   )
 }
 
@@ -44,68 +113,98 @@ function useBaseAddress() {
   return addr
 }
 
-/** Send USDC from Stellar to any EVM chain Circle's CCTP reaches from Stellar. */
-function SendCctp() {
-  const address = myAddress()
+/* ------------------------------------------------------------------ send out */
+
+type Dest = { chain: string; name: string; tokens: { symbol: string; cctp: boolean; assetId: string | null }[] }
+
+/** Every chain the account can send to, each with the tokens it can receive there and how. */
+function destinations(cctp: CrossChainRoute[], bridged: BridgeDestination[]): Dest[] {
+  const by = new Map<string, Dest>()
+  const get = (chain: string, name: string) => by.get(chain) ?? (by.set(chain, { chain, name, tokens: [] }), by.get(chain)!)
+  for (const r of cctp) if (r.available) get(r.to, nameOf(r.to)).tokens.push({ symbol: 'USDC', cctp: true, assetId: null })
+  for (const b of bridged) {
+    const d = get(chainOf(b.chain), nameOf(chainOf(b.chain), b.chainName))
+    const t = d.tokens.find((x) => x.symbol === b.symbol)
+    if (t) t.assetId ??= b.assetId
+    else d.tokens.push({ symbol: b.symbol, cctp: false, assetId: b.assetId })
+  }
+  // Circle's chains first (cheapest for dollars), then by name.
+  return [...by.values()].sort((a, b) => Number(b.tokens.some((t) => t.cctp)) - Number(a.tokens.some((t) => t.cctp)) || a.name.localeCompare(b.name))
+}
+
+function SendFlow() {
+  const address = myAddress()!
   const mine = useBaseAddress()
-  const [routes, setRoutes] = useState<CrossChainRoute[] | null | 'failed'>(null)
-  const [dest, setDest] = useState('base')
+  const [params] = useSearchParams()
+  const [cctp, setCctp] = useState<CrossChainRoute[] | null>(null)
+  const [bridged, setBridged] = useState<{ available: boolean; reason?: string; destinations: BridgeDestination[] } | null>(null)
+  const [asset, setAsset] = useState<'USDC' | 'XLM'>('USDC')
+  const [picked, setChain] = useState('')
+  const [token, setToken] = useState(() => '')
   const [amount, setAmount] = useState('')
   const [to, setTo] = useState('')
   const [busy, setBusy] = useState(false)
-  const [items, setItems] = useState<CrossChainTransfer[] | null>(null)
-  // The destination's gas in USDC right now; null while loading, an Error when it can't be quoted.
+  // The destination's gas in USDC (CCTP only); null while loading, an Error when it can't be quoted.
   const [gas, setGas] = useState<string | null | Error>(null)
 
-  const load = () => {
-    if (address) crossChain.list(address).then((r) => setItems(r.items.filter((t) => t.status !== 'awaiting_payment' || Date.parse(t.deadline) > Date.now())), () => setItems([]))
-  }
   useEffect(() => {
-    crossChain.routes().then((r) => {
-      const cctp = r.routes.filter((x) => x.protocol === 'cctp' && x.from === 'stellar')
-      setRoutes(cctp.length ? cctp : 'failed')
-      // Start on Base, else the first chain that is switched on.
-      setDest((d) => (cctp.find((x) => x.to === d && x.available) ? d : (cctp.find((x) => x.available)?.to ?? d)))
-    }, () => setRoutes('failed'))
-    load()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [address])
-  const route = Array.isArray(routes) ? routes.find((x) => x.to === dest) : undefined
+    crossChain.routes().then((r) => setCctp(r.routes.filter((x) => x.protocol === 'cctp' && x.from === 'stellar')), () => setCctp([]))
+    bridge.options().then(setBridged, () => setBridged({ available: false, reason: 'The bridge is not answering.', destinations: [] }))
+  }, [])
+  const dests = useMemo(() => (cctp && bridged ? destinations(cctp, bridged.available ? bridged.destinations : []) : null), [cctp, bridged])
+  // Until one is picked: what Swap handed over (?bridge=<assetId>), else Base, else the first chain.
+  const handed = bridged?.destinations.find((b) => b.assetId === params.get('bridge'))
+  const chain = picked || (handed ? chainOf(handed.chain) : (dests?.find((d) => d.chain === 'base')?.chain ?? dests?.[0]?.chain ?? ''))
+  const dest = dests?.find((d) => d.chain === chain)
+  const want = token || (handed && !picked ? handed.symbol : 'USDC')
+  const tok = dest?.tokens.find((t) => t.symbol === want) ?? dest?.tokens[0]
+  // Circle when it is dollars in and dollars out on a chain CCTP reaches; the bridge otherwise.
+  const viaCctp = !!tok?.cctp && asset === 'USDC'
+  const assetId = viaCctp ? null : (tok?.assetId ?? null)
+  const route = viaCctp ? cctp?.find((r) => r.to === chain) : undefined
   useEffect(() => {
-    if (!route?.available) return
+    if (!viaCctp) return
     setGas(null)
-    crossChain.fee(dest).then((r) => setGas(r.networkFee), (e) => setGas(e as Error))
-  }, [dest, route?.available])
-  // Follow transfers in flight.
-  const live = (items ?? []).some((t) => OPEN.includes(t.status) && t.status !== 'awaiting_payment')
-  useEffect(() => {
-    if (!live) return
-    const t = setInterval(load, 10_000)
-    return () => clearInterval(t)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [live])
+    crossChain.fee(chain).then((r) => setGas(r.networkFee), (e) => setGas(e as Error))
+  }, [chain, viaCctp])
 
-  if (!address || routes === 'failed') return null
-  if (!routes || !route) return <SkeletonPanel className="lg:col-span-3" rows={4} />
+  if (!dests) return <Skeleton className="h-96 w-full rounded-2xl" />
+  if (!dests.length)
+    return (
+      <Panel label="Send to another chain">
+        <p className="p-5 text-sm text-dim">{bridged?.reason ?? cctp?.[0]?.reason ?? 'Sending to other chains is not switched on yet.'}</p>
+      </Panel>
+    )
 
-  const name = NAME[dest] ?? dest
-  const on = routes.filter((x) => x.available)
-  const okAmount = /^\d{1,9}(\.\d{1,6})?$/.test(amount) && route.limits && Number(amount) >= route.limits.minUsdc && Number(amount) <= route.limits.maxUsdc
-  const okTo = /^0x[0-9a-fA-F]{40}$/.test(to.trim())
-  // As the server computes them: basis points rounded up to 6 decimals, plus the destination's gas.
-  const flat = route.fees.flatUsdc ?? 0
-  const fee = okAmount && route.fees.klyroBps != null ? +(Math.ceil(((Number(amount) * route.fees.klyroBps) / 10_000) * 1e6) / 1e6 + flat).toFixed(6) : null
+  const name = dest?.name ?? chain
+  const evmChain = viaCctp || /^0x/.test(PLACEHOLDER[chain] ?? '0x')
+  const limits = route?.limits
+  const okAmount = viaCctp ? /^\d{1,9}(\.\d{1,6})?$/.test(amount) && !!limits && Number(amount) >= limits.minUsdc && Number(amount) <= limits.maxUsdc : /^\d{1,9}(\.\d{1,7})?$/.test(amount) && Number(amount) > 0
+  const okTo = viaCctp ? /^0x[0-9a-fA-F]{40}$/.test(to.trim()) : to.trim().length >= 20
+  // As the server computes them: basis points rounded up to 6 decimals, plus the flat fee and gas.
+  const flat = route?.fees.flatUsdc ?? 0
+  const fee = viaCctp && okAmount && route?.fees.klyroBps != null ? +(Math.ceil(((Number(amount) * route.fees.klyroBps) / 10_000) * 1e6) / 1e6 + flat).toFixed(6) : null
   const gasFee = typeof gas === 'string' ? Number(gas) : null
   const total = fee != null && gasFee != null ? +(Number(amount) + fee + gasFee).toFixed(6) : null
+  const ready = okAmount && okTo && !busy && (viaCctp ? typeof gas === 'string' : !!assetId)
+
   const send = async () => {
     setBusy(true)
     try {
-      const r = await crossChain.create(address, { to: dest, recipient: to.trim(), amount })
-      const sent = await reviewStellar(r.action, { requestId: r.requestId })
-      if (!sent) return
-      toast.success(`On its way to ${name}`, `${amount} USDC: Klyro burns it on Stellar now, and it is minted on ${name} once Circle attests.`)
+      if (viaCctp) {
+        const r = await crossChain.create(address, { to: chain, recipient: to.trim(), amount })
+        if (!(await reviewStellar(r.action, { requestId: r.requestId }))) return
+        toast.success(`On its way to ${name}`, `${amount} USDC: burned on Stellar now, minted on ${name} once Circle attests.`)
+      } else {
+        const q = await bridge.quote(address, { asset, amount, destAsset: assetId!, recipient: to.trim() })
+        toast.info(`About ${q.order.expectedOut} ${q.order.to.symbol} on ${q.order.to.chainName}`, `At least ${q.order.minOut}. Review the payment next.`)
+        const sent = await reviewStellar(q.action, { requestId: q.requestId })
+        if (!sent) return
+        await bridge.deposit(address, q.order.id, sent.hash)
+        toast.success('On its way', `${amount} ${asset} to ${q.order.to.symbol} on ${q.order.to.chainName}`)
+      }
       setAmount('')
-      load()
+      changed()
     } catch (e) {
       toast.error('Not sent', (e as Error).message)
     } finally {
@@ -114,226 +213,171 @@ function SendCctp() {
   }
 
   return (
-    <Panel className="lg:col-span-3" label="Send USDC to another chain · Circle CCTP" aside={<Send className="size-3.5 text-dim" />}>
-      <div className="grid gap-5 p-5 md:grid-cols-2">
-        {on.length ? (
-          <div className="space-y-3">
-            <Select label="To" value={dest} onChange={setDest} options={on.map((x) => ({ value: x.to, label: NAME[x.to] ?? x.to }))} />
-            <Field label="Amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} suffix="USDC" hint={route.limits ? `${route.limits.minUsdc} to ${route.limits.maxUsdc.toLocaleString()} USDC, up to 6 decimals.` : undefined} />
-            <Field
-              label={`${name} address`}
-              placeholder="0x…"
-              value={to}
-              onChange={(e) => setTo(e.target.value)}
-              hint={
-                dest === 'base' && mine && to.trim().toLowerCase() !== mine.toLowerCase() ? (
-                  <button type="button" className="text-acid-ink underline-offset-2 hover:underline" onClick={() => setTo(mine)}>
-                    Use my Klyro Base wallet ({short(mine)})
-                  </button>
-                ) : to && !okTo ? (
-                  <span className="text-bad">An address on {name} is 0x and 40 hex characters.</span>
-                ) : undefined
-              }
-            />
-            {/* The whole route, before anything is signed. */}
-            <dl className="divide-y divide-line rounded-2xl border border-line text-sm">
-              <Line k="Route" v={<span className="inline-flex items-center gap-1.5">Stellar <ArrowRight className="size-3.5 text-faint" /> {name}</span>} />
-              <Line k="Arrives" v={okAmount ? `${amount} USDC on ${name}, Circle's native USDC` : '—'} />
-              <Line k="Klyro fee" v={fee != null ? `${fee} USDC (${(route.fees.klyroBps! / 100).toFixed(2)}%${flat ? ` + ${flat}` : ''})` : '—'} />
-              <Line k={`${name} gas`} v={gas instanceof Error ? <span className="text-bad">{gas.message}</span> : gas == null ? <Loader2 className="ml-auto size-4 animate-spin text-dim" /> : `${gas} USDC, live`} />
-              <Line k="Circle fee" v={`${route.fees.protocol} (standard transfer)`} />
-              <Line k="You pay" v={total != null ? <span className="font-mono">{total} USDC</span> : '—'} />
-              <Line k="Time" v={<span className="text-dim">{route.etaNote}</span>} />
-            </dl>
-            <Button variant="primary" className="w-full" disabled={busy || !okAmount || !okTo || typeof gas !== 'string'} onClick={send}>
-              {busy ? 'Working…' : 'Review and send'}
-            </Button>
-            <p className="text-xs text-dim">Your passkey signs a normal payment to Klyro, so your limits, approved addresses and lock still apply. Klyro burns it on Stellar within seconds. If the burn can't go out, you get everything back.</p>
+    <Panel label="Send to another chain" aside={<RoutePill cctp={viaCctp} />}>
+      <div className="space-y-4 p-5">
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-sm text-dim">You send</span>
+            <Segmented value={asset} options={[{ value: 'USDC', label: 'USDC' }, { value: 'XLM', label: 'XLM' }]} onChange={setAsset} />
           </div>
-        ) : (
-          <div className="space-y-2 text-sm">
-            <p className="font-medium">Not available on this Klyro server</p>
-            <p className="text-dim">{route.reason}</p>
-          </div>
-        )}
-        <Transfers items={items} />
+          <Field
+            label="Amount"
+            inputMode="decimal"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))}
+            suffix={asset}
+            hint={viaCctp && limits ? `${limits.minUsdc} to ${limits.maxUsdc.toLocaleString()} USDC, up to 6 decimals.` : undefined}
+          />
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Select label="To network" value={chain} onChange={(c) => (setChain(c), setToken(''), setTo(''))} options={dests.map((d) => ({ value: d.chain, label: d.name }))} />
+          <Select label="They receive" value={tok?.symbol ?? ''} onChange={setToken} options={(dest?.tokens ?? []).map((t) => ({ value: t.symbol, label: t.symbol }))} />
+        </div>
+
+        <Field
+          label={`${name} address`}
+          placeholder={PLACEHOLDER[chain] ?? '0x…'}
+          value={to}
+          onChange={(e) => setTo(e.target.value)}
+          hint={
+            chain === 'base' && mine && to.trim().toLowerCase() !== mine.toLowerCase() ? (
+              <button type="button" className="text-acid-ink underline-offset-2 hover:underline" onClick={() => setTo(mine)}>
+                Use my Klyro Base wallet ({short(mine)})
+              </button>
+            ) : to && !okTo ? (
+              <span className="text-bad">{evmChain ? `An address on ${name} is 0x and 40 hex characters.` : `That doesn't look like a ${name} address.`}</span>
+            ) : undefined
+          }
+        />
+
+        {/* The whole route, before anything is signed. */}
+        <dl className="divide-y divide-line rounded-2xl bg-raise/60 text-sm">
+          <Line k="Route" v={<span className="inline-flex items-center gap-1.5">Stellar <ArrowRight className="size-3.5 text-faint" /> {name}</span>} />
+          {viaCctp ? (
+            <>
+              <Line k="They get" v={okAmount ? `${amount} USDC, Circle's own` : '—'} />
+              <Line k="Fees" v={fee == null ? '—' : gas instanceof Error ? <span className="text-bad">{gas.message}</span> : gasFee == null ? <Loader2 className="ml-auto size-4 animate-spin text-dim" /> : `${+(fee + gasFee).toFixed(6)} USDC`} sub={route?.fees.klyroBps != null ? `Klyro ${(route.fees.klyroBps / 100).toFixed(2)}%${flat ? ` + ${flat}` : ''} · ${name} gas, live · Circle ${route.fees.protocol}` : undefined} />
+              <Line k="You pay" v={total != null ? <span className="font-display text-base font-semibold tabular-nums">{total} USDC</span> : '—'} />
+              <Line k="Time" v={<span className="font-normal text-dim">Minutes, once Circle confirms</span>} />
+            </>
+          ) : (
+            <>
+              <Line k="They get" v={tok ? `${tok.symbol} on ${name}` : '—'} />
+              <Line k="Price and fees" v={<span className="font-normal text-dim">Quoted before you sign</span>} />
+            </>
+          )}
+        </dl>
+
+        <Button variant="primary" className="w-full" disabled={!ready} onClick={send}>
+          {busy ? 'Working…' : viaCctp ? 'Review and send' : 'Get quote and review'}
+        </Button>
+        <p className="text-xs text-dim">
+          {viaCctp
+            ? "Your passkey signs a normal payment to Klyro, so your limits, approved addresses and lock still apply. Klyro burns it on Stellar within seconds; if that can't happen, you get everything back."
+            : "Through the NEAR Intents bridge, a swap network. Your passkey signs a normal payment, so your limits and lock still apply. If the bridge can't deliver, the money comes back to this account."}
+        </p>
       </div>
     </Panel>
   )
 }
 
-const Line = ({ k, v }: { k: string; v: React.ReactNode }) => (
+const RoutePill = ({ cctp }: { cctp: boolean }) => (
+  <span className={cx('shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium', cctp ? 'bg-mint/15 text-mint' : 'bg-raise text-dim')}>
+    {cctp ? (
+      <>
+        Circle CCTP<span className="hidden sm:inline"> · native USDC</span>
+      </>
+    ) : (
+      <>
+        <span className="sm:hidden">Bridge</span>
+        <span className="hidden sm:inline">NEAR Intents bridge</span>
+      </>
+    )}
+  </span>
+)
+
+const Line = ({ k, v, sub }: { k: string; v: React.ReactNode; sub?: string }) => (
   <div className="flex items-start justify-between gap-4 px-4 py-2.5">
     <dt className="shrink-0 text-dim">{k}</dt>
-    <dd className="min-w-0 text-right font-medium">{v}</dd>
+    <dd className="min-w-0 text-right font-medium">
+      {v}
+      {sub && <span className="block text-xs font-normal text-faint">{sub}</span>}
+    </dd>
   </div>
 )
 
-const STAGES: { key: keyof CrossChainTransfer['stages']; label: string }[] = [
-  { key: 'paid', label: 'Paid' },
-  { key: 'burned', label: 'Burned on Stellar' },
-  { key: 'attested', label: 'Circle attested' },
-  { key: 'minted', label: 'Minted' },
-]
-const TONE: Record<CrossChainStatus, { label: string; cls: string }> = {
-  awaiting_payment: { label: 'Waiting for your payment', cls: 'bg-raise text-dim' },
-  paid: { label: 'Burning', cls: 'bg-warn/15 text-warn' },
-  burned: { label: 'Waiting for Circle', cls: 'bg-warn/15 text-warn' },
-  attested: { label: 'Minting', cls: 'bg-warn/15 text-warn' },
-  completed: { label: 'Completed', cls: 'bg-mint/15 text-mint' },
-  refunded: { label: 'Refunded', cls: 'bg-raise text-fg' },
-  failed: { label: 'Failed', cls: 'bg-bad/15 text-bad' },
-  expired: { label: 'Expired', cls: 'bg-raise text-faint' },
-  requires_attention: { label: 'Klyro is checking', cls: 'bg-bad/15 text-bad' },
-}
+/* ------------------------------------------------------------------ bring in */
 
-function Transfers({ items }: { items: CrossChainTransfer[] | null }) {
-  if (!items) return <div className="grid place-items-center text-dim"><Loader2 className="size-4 animate-spin" /></div>
-  return (
-    <div className="space-y-2 text-sm">
-      <p className="micro">Your transfers</p>
-      {items.length === 0 ? (
-        <Empty icon={<RouteIcon className="size-5" />} title="No transfers yet">
-          A transfer shows every stage here, from your payment to the mint on the other chain.
-        </Empty>
-      ) : (
-        items.slice(0, 6).map((t) => {
-          const done = STAGES.map((s) => !!t.stages[s.key])
-          return (
-            <div key={t.id} className="space-y-2 rounded-xl border border-line px-4 py-3">
-              <div className="flex items-center justify-between gap-3">
-                <p className="font-medium">
-                  <span className="font-mono">{t.amount}</span> USDC → {t.toName}
-                </p>
-                <span className={cx('rounded-full px-2 py-0.5 text-xs font-medium', TONE[t.status].cls)}>{TONE[t.status].label}</span>
-              </div>
-              {/* The stages, in order: never "completed" before the mint on the destination. */}
-              <ol className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px]">
-                {STAGES.map((s, i) => (
-                  <li key={s.key} className={cx('inline-flex items-center gap-1', done[i] ? 'text-fg' : 'text-faint')}>
-                    {done[i] ? <Check className="size-3 text-mint" /> : <CircleDot className="size-3" />}
-                    {s.label}
-                    {i < STAGES.length - 1 && <ArrowRight className="size-3 text-faint" />}
-                  </li>
-                ))}
-              </ol>
-              <p className="truncate font-mono text-xs text-dim">
-                to {short(t.recipient)} · {ago(Date.parse(t.createdAt))}
-              </p>
-              {t.refund && <p className="text-xs">Refunded {t.refund.amount} USDC to your account.</p>}
-              {t.error && (
-                <p className="flex items-start gap-1.5 text-xs text-bad">
-                  <TriangleAlert className="mt-0.5 size-3 shrink-0" /> {t.error}
-                </p>
-              )}
-              <div className="flex gap-3 text-xs">
-                {t.explorer.burn && (
-                  <a className="inline-flex items-center gap-1 text-dim hover:text-fg" href={t.explorer.burn} target="_blank" rel="noreferrer">
-                    Burn <ExternalLink className="size-3" />
-                  </a>
-                )}
-                {t.explorer.mint && (
-                  <a className="inline-flex items-center gap-1 text-dim hover:text-fg" href={t.explorer.mint} target="_blank" rel="noreferrer">
-                    Mint <ExternalLink className="size-3" />
-                  </a>
-                )}
-              </div>
-            </div>
-          )
-        })
-      )}
-    </div>
-  )
-}
-
-function Routes() {
-  const [routes, setRoutes] = useState<CrossChainRoute[] | null>(null)
-  useEffect(() => {
-    crossChain.routes().then((r) => setRoutes(r.routes), () => setRoutes([]))
-  }, [])
-  if (!routes) return <SkeletonPanel className="lg:col-span-3" rows={3} />
-  return (
-    <Panel className="lg:col-span-3" label="Routes" aside={<RouteIcon className="size-3.5 text-dim" />}>
-      <ul className="divide-y divide-line">
-        {routes.map((r) => (
-          <li key={`${r.protocol}-${r.from}-${r.to}`} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-5 py-3 text-sm">
-            <span className="inline-flex items-center gap-1.5 font-medium">
-              {NAME[r.from] ?? r.from} <ArrowRight className="size-3.5 text-faint" /> {NAME[r.to] ?? r.to}
-            </span>
-            <span className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="rounded-full bg-raise px-2 py-0.5">{r.protocol === 'cctp' ? 'Circle CCTP' : 'NEAR Intents bridge'}</span>
-              <span className={cx('rounded-full px-2 py-0.5', r.nativeUsdc ? 'bg-mint/15 text-mint' : 'bg-raise text-dim')}>{r.nativeUsdc ? 'Native USDC' : 'Token per quote'}</span>
-              <span className={cx('rounded-full px-2 py-0.5', r.available ? 'bg-acid/15 text-acid-ink' : 'bg-raise text-faint')}>{r.available ? 'Available' : 'Unavailable'}</span>
-            </span>
-            {!r.available && r.reason && <p className="w-full text-xs text-dim">{r.reason}</p>}
-          </li>
-        ))}
-      </ul>
-    </Panel>
-  )
-}
-
-const IN_TONE: Record<ReceiveStatus, { label: string; cls: string }> = {
-  awaiting_deposit: { label: 'Waiting for the deposit', cls: 'bg-raise text-dim' },
-  deposited: { label: 'Deposit seen', cls: 'bg-warn/15 text-warn' },
-  processing: { label: 'Swapping', cls: 'bg-warn/15 text-warn' },
-  incomplete: { label: 'Not enough arrived', cls: 'bg-bad/15 text-bad' },
-  received: { label: 'Crediting', cls: 'bg-warn/15 text-warn' },
-  credited: { label: 'Received', cls: 'bg-mint/15 text-mint' },
-  refunded: { label: 'Refunded to sender', cls: 'bg-raise text-fg' },
-  failed: { label: 'Failed', cls: 'bg-bad/15 text-bad' },
-  expired: { label: 'Expired', cls: 'bg-raise text-faint' },
-  requires_attention: { label: 'Klyro is checking', cls: 'bg-bad/15 text-bad' },
-}
-const IN_OPEN: ReceiveStatus[] = ['awaiting_deposit', 'deposited', 'processing', 'incomplete', 'received']
 /** What a wallet should scan: a BIP-21 link for Bitcoin (address and amount), the address elsewhere. */
 const payUri = (o: ReceiveOrder) => (o.from.chain === 'btc' ? `bitcoin:${o.deposit.address}?amount=${o.amount}` : o.deposit.address)
 
-/** Receive BTC, USDT or USDC from another chain; it arrives as USDC in this account. */
-function ReceiveCrypto() {
-  const address = myAddress()
-  const [opts, setOpts] = useState<{ available: boolean; reason?: string; sources: ReceiveSource[]; feeBps?: number; flatUsdc?: number } | null | 'failed'>(null)
+function ReceiveFlow() {
+  const address = myAddress()!
+  const [opts, setOpts] = useState<{ available: boolean; reason?: string; sources: ReceiveSource[]; feeBps?: number; flatUsdc?: number } | null>(null)
   const [src, setSrc] = useState('')
   const [amount, setAmount] = useState('')
   const [refund, setRefund] = useState('')
   const [busy, setBusy] = useState(false)
-  const [items, setItems] = useState<ReceiveOrder[]>([])
-  const [shown, setShown] = useState<string | null>(null)
-  const load = () => {
-    if (address) receiveCrypto.list(address).then((r) => setItems(r.items), () => {})
-  }
+  const [order, setOrder] = useState<ReceiveOrder | null>(null)
   useEffect(() => {
-    receiveCrypto.options().then((o) => (setOpts(o), setSrc((s) => s || o.sources[0]?.assetId || '')), () => setOpts('failed'))
-    load()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    receiveCrypto.options().then((o) => (setOpts(o), setSrc((s) => s || o.sources[0]?.assetId || '')), () => setOpts({ available: false, reason: 'The bridge is not answering.', sources: [] }))
+    // Pick up an address already handed out and still waiting.
+    receiveCrypto.list(address).then((r) => setOrder(r.items.find((o) => o.status === 'awaiting_deposit' && Date.parse(o.deadline) > Date.now()) ?? null), () => {})
   }, [address])
-  const open = items.filter((o) => IN_OPEN.includes(o.status))
-  useEffect(() => {
-    if (!address || !open.length) return
-    // Asking for one order also moves it on, server side.
-    const t = setInterval(() => Promise.all(open.map((o) => receiveCrypto.get(address, o.id))).then(load, () => {}), 15_000)
-    return () => clearInterval(t)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [address, open.map((o) => o.id + o.status).join()])
 
-  if (!address || opts === 'failed') return null
-  if (!opts) return <SkeletonPanel className="lg:col-span-3" rows={3} />
-  const label = 'Receive BTC or USDT from another chain'
+  if (!opts) return <Skeleton className="h-80 w-full rounded-2xl" />
   if (!opts.available)
     return (
-      <Panel className="lg:col-span-3" label={label} aside={<ArrowDownToLine className="size-3.5 text-dim" />}>
+      <Panel label="Bring crypto in">
         <p className="p-5 text-sm text-dim">{opts.reason}</p>
       </Panel>
     )
+  if (order)
+    return (
+      <Panel label={`Send ${order.from.symbol} on ${order.from.chainName}`} aside={<RoutePill cctp={false} />}>
+        <div className="space-y-4 p-5">
+          <p className="text-sm">
+            Send exactly{' '}
+            <span className="font-mono font-semibold">
+              {order.amount} {order.from.symbol}
+            </span>{' '}
+            on <b>{order.from.chainName}</b> to this address, once, before {new Date(order.deadline).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.
+          </p>
+          <div className="flex flex-col items-center gap-4 rounded-2xl bg-raise/60 p-4 sm:flex-row sm:items-start">
+            <QrCode url={payUri(order)} />
+            <div className="w-full min-w-0 space-y-2 text-sm">
+              <p className="break-all font-mono text-xs">{order.deposit.address}</p>
+              <CopyText value={order.deposit.address} display="Copy address" className="text-xs" />
+              {order.deposit.memo && (
+                <p className="text-xs">
+                  Memo, required: <CopyText value={order.deposit.memo} className="font-mono" />
+                </p>
+              )}
+            </div>
+          </div>
+          <dl className="divide-y divide-line rounded-2xl bg-raise/60 text-sm">
+            <Line k="You get" v={<span className="font-display text-base font-semibold tabular-nums">≈ {order.expectedUsdc} USDC</span>} sub={`At least ${order.minUsdc}, after Klyro's ${(order.klyroFeeBps / 100).toFixed(2)}%${Number(order.klyroFlatUsdc) ? ` + ${order.klyroFlatUsdc} USDC` : ''}`} />
+            <Line k="Refunds go to" v={<span className="font-mono text-xs">{short(order.refundTo)}</span>} />
+          </dl>
+          <p className="flex gap-2 rounded-xl border border-warn/40 bg-warn/10 px-3 py-2 text-xs text-warn">
+            <TriangleAlert className="size-4 shrink-0" /> Only {order.from.symbol} on {order.from.chainName}. Another token or network is lost, or refunded to {short(order.refundTo)}, not to Klyro.
+          </p>
+          <Button className="w-full" onClick={() => setOrder(null)}>
+            New deposit address
+          </Button>
+        </div>
+      </Panel>
+    )
+
   const s = opts.sources.find((x) => x.assetId === src)
-  const current = shown === 'new' ? undefined : (items.find((o) => o.id === shown) ?? open.find((o) => o.status === 'awaiting_deposit'))
   const go = async () => {
     setBusy(true)
     try {
       const r = await receiveCrypto.create(address, { sourceAsset: src, amount: amount.trim(), refundTo: refund.trim() })
-      setShown(r.order.id)
-      setItems((x) => [r.order, ...x])
+      setOrder(r.order)
       setAmount('')
+      changed()
     } catch (e) {
       toast.error('No deposit address', (e as Error).message)
     } finally {
@@ -341,77 +385,254 @@ function ReceiveCrypto() {
     }
   }
   return (
-    <Panel className="lg:col-span-3" label={label} aside={<ArrowDownToLine className="size-3.5 text-dim" />}>
-      <div className="grid gap-5 p-5 md:grid-cols-2">
-        {current && current.status === 'awaiting_deposit' ? (
-          <div className="space-y-3">
-            <p className="text-sm">
-              Send exactly{' '}
-              <span className="font-mono font-semibold">
-                {current.amount} {current.from.symbol}
-              </span>{' '}
-              on <b>{current.from.chainName}</b> to:
-            </p>
-            <div className="flex flex-col items-center gap-3 rounded-2xl border border-line p-4 sm:flex-row sm:items-start">
-              <QrCode url={payUri(current)} />
-              <div className="w-full min-w-0 space-y-2 text-sm">
-                <p className="break-all font-mono text-xs">{current.deposit.address}</p>
-                <CopyText value={current.deposit.address} display="Copy address" className="text-xs" />
-                {current.deposit.memo && (
-                  <p className="text-xs">
-                    Memo, required: <CopyText value={current.deposit.memo} className="font-mono" />
-                  </p>
-                )}
-                <p className="text-xs text-dim">
-                  About <span className="font-mono">{current.expectedUsdc}</span> USDC arrives, at least <span className="font-mono">{current.minUsdc}</span>, less Klyro's {(current.klyroFeeBps / 100).toFixed(2)}%{Number(current.klyroFlatUsdc) ? ` + ${current.klyroFlatUsdc} USDC` : ''}.
-                </p>
-                <p className="text-xs text-dim">Use this address once, before {new Date(current.deadline).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.</p>
-              </div>
-            </div>
-            <p className="flex gap-2 rounded-xl border border-warn/40 bg-warn/10 px-3 py-2 text-xs text-warn">
-              <TriangleAlert className="size-4 shrink-0" /> Only {current.from.symbol} on {current.from.chainName}. Another token or network is lost or refunded to {short(current.refundTo)}, not to Klyro.
-            </p>
-            <Button className="w-full" onClick={() => setShown('new')}>
-              New deposit address
-            </Button>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            <Select label="Send from" value={src} onChange={setSrc} options={opts.sources.map((x) => ({ value: x.assetId, label: `${x.symbol} on ${x.chainName}` }))} />
-            <Field label="Amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} suffix={s?.symbol} hint="The bridge sets a minimum; it currently asks for about $100." />
-            <Field
-              label={`Your ${s?.chainName ?? ''} address, for refunds`}
-              placeholder={s?.chain === 'btc' ? 'bc1…' : s?.chain === 'tron' ? 'T…' : 'Your address there'}
-              value={refund}
-              onChange={(e) => setRefund(e.target.value)}
-              hint="If the swap can't complete, the bridge sends it back here. Use an address you control, not an exchange deposit address."
-            />
-            <Button variant="primary" className="w-full" disabled={busy || !s || !(Number(amount) > 0) || refund.trim().length < 20} onClick={go}>
-              {busy ? 'Getting an address…' : 'Get deposit address'}
-            </Button>
-            <p className="text-xs text-dim">
-              Through NEAR Intents, a swap network, not Circle. It arrives as USDC in this account, checked on Stellar before Klyro credits it. Klyro's fee is {((opts.feeBps ?? 0) / 100).toFixed(2)}%{opts.flatUsdc ? ` + ${opts.flatUsdc} USDC` : ''}.
-            </p>
-          </div>
-        )}
-        <div className="space-y-2 text-sm">
-          <p className="micro">Received from other chains</p>
-          {items.length === 0 && <p className="text-dim">None yet.</p>}
-          {items.slice(0, 6).map((o) => (
-            <button key={o.id} onClick={() => setShown(o.id)} className={cx('block w-full rounded-xl border px-4 py-3 text-left', o.id === current?.id ? 'border-line-strong' : 'border-line hover:border-line-strong')}>
-              <span className="flex items-center justify-between gap-3">
-                <span className="font-medium">
-                  <span className="font-mono">{o.amount}</span> {o.from.symbol} · {o.from.chainName}
-                </span>
-                <span className={cx('rounded-full px-2 py-0.5 text-xs font-medium', IN_TONE[o.status].cls)}>{IN_TONE[o.status].label}</span>
-              </span>
-              <span className="block text-xs text-dim">
-                {o.credited ? `${o.credited} USDC credited` : `~${o.expectedUsdc} USDC`} · {ago(Date.parse(o.createdAt))}
-              </span>
-              {o.error && <span className="block text-xs text-bad">{o.error}</span>}
-            </button>
+    <Panel label="Bring crypto in" aside={<RoutePill cctp={false} />}>
+      <div className="space-y-4 p-5">
+        <p className="text-sm text-dim">Send BTC, USDT or USDC from another network. It arrives here as USDC on Stellar.</p>
+        <Select label="Send from" value={src} onChange={setSrc} options={opts.sources.map((x) => ({ value: x.assetId, label: `${x.symbol} on ${x.chainName}` }))} />
+        <Field label="Amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} suffix={s?.symbol} hint="The bridge sets a minimum, currently about $100." />
+        <Field
+          label={`Your ${s?.chainName ?? ''} address, for refunds`}
+          placeholder={s?.chain === 'btc' ? 'bc1…' : s?.chain === 'tron' ? 'T…' : 'Your address there'}
+          value={refund}
+          onChange={(e) => setRefund(e.target.value)}
+          hint="If the swap can't complete, it goes back here. Use an address you control, not an exchange deposit address."
+        />
+        <Button variant="primary" className="w-full" disabled={busy || !s || !(Number(amount) > 0) || refund.trim().length < 20} onClick={go}>
+          {busy ? 'Getting an address…' : 'Get deposit address'}
+        </Button>
+        <p className="text-xs text-dim">
+          Through the NEAR Intents bridge. Checked on Stellar before Klyro credits it. Klyro's fee is {((opts.feeBps ?? 0) / 100).toFixed(2)}%{opts.flatUsdc ? ` + ${opts.flatUsdc} USDC` : ''}.
+        </p>
+      </div>
+    </Panel>
+  )
+}
+
+/* ------------------------------------------------------------------ activity */
+
+type Tone = 'done' | 'moving' | 'bad' | 'idle'
+type Entry = { id: string; dir: Dir; title: string; detail: string; amount: string; status: string; tone: Tone; at: string; error: string | null; links: { label: string; href: string }[]; steps?: boolean[] }
+
+const CCTP_STATUS: Record<CrossChainStatus, [string, Tone]> = {
+  awaiting_payment: ['Waiting for your payment', 'idle'],
+  paid: ['Burning on Stellar', 'moving'],
+  burned: ['Waiting for Circle', 'moving'],
+  attested: ['Minting', 'moving'],
+  completed: ['Delivered', 'done'],
+  refunded: ['Refunded', 'done'],
+  failed: ['Failed', 'bad'],
+  expired: ['Expired', 'idle'],
+  requires_attention: ['Klyro is checking', 'bad'],
+}
+const BRIDGE_STATUS: Record<BridgeOrder['status'], [string, Tone]> = {
+  awaiting_deposit: ['Not paid', 'idle'],
+  deposited: ['Payment received', 'moving'],
+  processing: ['Bridging', 'moving'],
+  success: ['Delivered', 'done'],
+  incomplete: ['Too small, refund pending', 'bad'],
+  refunding: ['Refunding', 'moving'],
+  refunded: ['Refunded', 'done'],
+  failed: ['Failed', 'bad'],
+  expired: ['Expired', 'idle'],
+}
+const IN_STATUS: Record<ReceiveStatus, [string, Tone]> = {
+  awaiting_deposit: ['Waiting for the deposit', 'idle'],
+  deposited: ['Deposit seen', 'moving'],
+  processing: ['Swapping', 'moving'],
+  incomplete: ['Not enough arrived', 'bad'],
+  received: ['Crediting', 'moving'],
+  credited: ['Received', 'done'],
+  refunded: ['Refunded to sender', 'done'],
+  failed: ['Failed', 'bad'],
+  expired: ['Expired', 'idle'],
+  requires_attention: ['Klyro is checking', 'bad'],
+}
+const TONE_CLS: Record<Tone, string> = { done: 'text-mint', moving: 'text-warn', bad: 'text-bad', idle: 'text-faint' }
+
+const fromCctp = (t: CrossChainTransfer): Entry => {
+  const [status, tone] = CCTP_STATUS[t.status]
+  return {
+    id: `c-${t.id}`,
+    dir: 'out',
+    title: `USDC to ${t.toName}`,
+    detail: `to ${short(t.recipient)} · Circle`,
+    amount: t.refund ? `+${t.refund.amount} USDC` : `−${t.amount} USDC`,
+    status,
+    tone,
+    at: t.createdAt,
+    error: t.error,
+    links: [t.explorer.burn && { label: 'Burn', href: t.explorer.burn }, t.explorer.mint && { label: 'Mint', href: t.explorer.mint }].filter(Boolean) as Entry['links'],
+    steps: tone === 'moving' ? [!!t.stages.paid, !!t.stages.burned, t.stages.attested, !!t.stages.minted] : undefined,
+  }
+}
+const fromBridge = (o: BridgeOrder): Entry => {
+  const [status, tone] = BRIDGE_STATUS[o.status]
+  return {
+    id: `b-${o.id}`,
+    dir: 'out',
+    title: `${o.asset} to ${o.to.symbol} on ${o.to.chainName}`,
+    detail: `to ${short(o.to.recipient)} · bridge${o.status === 'success' ? '' : ` · ~${o.expectedOut} ${o.to.symbol}`}`,
+    amount: o.status === 'refunded' && o.refund ? `+${o.refund.amount} ${o.asset}` : `−${o.amount} ${o.asset}`,
+    status,
+    tone,
+    at: o.createdAt,
+    error: o.error,
+    links: [],
+  }
+}
+const fromReceive = (o: ReceiveOrder): Entry => {
+  const [status, tone] = IN_STATUS[o.status]
+  return {
+    id: `r-${o.id}`,
+    dir: 'in',
+    title: `${o.from.symbol} from ${o.from.chainName}`,
+    detail: `${o.amount} ${o.from.symbol} · bridge`,
+    amount: o.credited ? `+${o.credited} USDC` : `~${o.expectedUsdc} USDC`,
+    status,
+    tone,
+    at: o.createdAt,
+    error: o.error,
+    links: [],
+  }
+}
+
+function Activity() {
+  const address = myAddress()!
+  const [items, setItems] = useState<Entry[] | null>(null)
+  const [open, setOpen] = useState<{ bridge: string[]; receive: string[] }>({ bridge: [], receive: [] })
+  const [tick, setTick] = useState(0)
+  useEffect(() => {
+    const on = () => setTick((n) => n + 1)
+    window.addEventListener(CHANGED, on)
+    return () => window.removeEventListener(CHANGED, on)
+  }, [])
+  useEffect(() => {
+    let live = true
+    const none = { items: [] as never[] }
+    Promise.all([crossChain.list(address).catch(() => none), bridge.list(address).catch(() => none), receiveCrypto.list(address).catch(() => none)]).then(([c, b, r]) => {
+      if (!live) return
+      const cctp = c.items.filter((t) => t.status !== 'awaiting_payment' || Date.parse(t.deadline) > Date.now())
+      // Quotes never paid (cancelled at review) are not transfers.
+      const bridged = b.items.filter((o) => o.depositTx)
+      const received = r.items.filter((o) => o.status !== 'expired' || o.received)
+      setItems([...cctp.map(fromCctp), ...bridged.map(fromBridge), ...received.map(fromReceive)].sort((x, y) => Date.parse(y.at) - Date.parse(x.at)).slice(0, 25))
+      setOpen({ bridge: bridged.filter((o) => BRIDGE_STATUS[o.status][1] === 'moving').map((o) => o.id), receive: received.filter((o) => ['idle', 'moving'].includes(IN_STATUS[o.status][1]) && o.status !== 'expired').map((o) => o.id) })
+    })
+    return () => {
+      live = false
+    }
+  }, [address, tick])
+  const moving = !!items?.some((o) => o.tone === 'moving') || open.receive.length > 0
+  useEffect(() => {
+    if (!moving) return
+    // Asking for one bridge order or deposit also moves it on, server side.
+    const t = setInterval(
+      () => Promise.all([...open.bridge.map((id) => bridge.get(address, id)), ...open.receive.map((id) => receiveCrypto.get(address, id))]).finally(() => setTick((n) => n + 1)),
+      10_000,
+    )
+    return () => clearInterval(t)
+  }, [moving, open, address])
+
+  return (
+    <Panel label="Cross-chain activity" aside={moving ? <span className="text-xs font-medium text-warn">Updating</span> : undefined}>
+      {items === null ? (
+        <div className="space-y-3 p-5">
+          {[0, 1, 2].map((i) => (
+            <Skeleton key={i} className="h-12 w-full" />
           ))}
         </div>
+      ) : items.length === 0 ? (
+        <p className="p-5 text-sm text-dim">Nothing yet. Money you send to or bring in from other networks shows here, with where it is until it lands.</p>
+      ) : (
+        <ul className="max-h-[560px] divide-y divide-line overflow-y-auto">
+          {items.map((o) => {
+            const Icon = o.dir === 'in' ? ArrowDownLeft : ArrowUpRight
+            return (
+              <li key={o.id} className="flex items-start gap-3 px-5 py-3.5">
+                <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-raise text-dim">
+                  <Icon className="size-4" strokeWidth={2} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <p className="truncate font-medium">{o.title}</p>
+                    <p className={cx('shrink-0 font-mono text-xs', o.amount.startsWith('+') ? 'text-mint' : 'text-dim')}>{o.amount}</p>
+                  </div>
+                  <p className="truncate text-xs text-dim">
+                    <span className={cx('font-medium', TONE_CLS[o.tone])}>{o.status}</span> · {ago(Date.parse(o.at))} · {o.detail}
+                  </p>
+                  {o.steps && (
+                    <div className="mt-2 grid grid-cols-4 gap-1" aria-label="Paid, burned, attested, minted">
+                      {o.steps.map((d, i) => (
+                        <span key={i} className={cx('h-1 rounded-full', d ? 'bg-mint' : 'bg-raise')} />
+                      ))}
+                    </div>
+                  )}
+                  {o.error && (
+                    <p className="mt-1 flex items-start gap-1.5 text-xs text-bad">
+                      <TriangleAlert className="mt-0.5 size-3 shrink-0" /> {o.error}
+                    </p>
+                  )}
+                  {o.links.length > 0 && (
+                    <p className="mt-1 flex gap-3 text-xs">
+                      {o.links.map((l) => (
+                        <a key={l.label} className="inline-flex items-center gap-1 text-dim hover:text-fg" href={l.href} target="_blank" rel="noreferrer">
+                          {l.label} <ExternalLink className="size-3" />
+                        </a>
+                      ))}
+                    </p>
+                  )}
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </Panel>
+  )
+}
+
+/* ------------------------------------------------------------------ routes */
+
+/** What works today, briefly; what doesn't yet, folded away with the reason. */
+function RoutesCard() {
+  const [routes, setRoutes] = useState<CrossChainRoute[] | null>(null)
+  const [bridgeChains, setBridgeChains] = useState<number | null>(null)
+  useEffect(() => {
+    crossChain.routes().then((r) => setRoutes(r.routes.filter((x) => x.protocol === 'cctp')), () => setRoutes([]))
+    bridge.options().then((o) => setBridgeChains(o.available ? new Set(o.destinations.map((d) => d.chain)).size : 0), () => setBridgeChains(0))
+  }, [])
+  if (!routes) return null
+  const on = routes.filter((r) => r.available)
+  const off = routes.filter((r) => !r.available)
+  return (
+    <Panel label="Routes" aside={<RouteIcon className="size-3.5 text-dim" />}>
+      <div className="space-y-3 p-5 text-sm">
+        {on.map((r) => (
+          <p key={`${r.from}-${r.to}`} className="flex items-center justify-between gap-3">
+            <span className="inline-flex items-center gap-1.5 font-medium">
+              {nameOf(r.from)} <ArrowRight className="size-3.5 text-faint" /> {nameOf(r.to)}
+            </span>
+            <span className="text-xs text-dim">USDC by Circle · {(r.fees.klyroBps! / 100).toFixed(1)}%{r.fees.flatUsdc ? ` + ${r.fees.flatUsdc}` : ''}</span>
+          </p>
+        ))}
+        {!!bridgeChains && (
+          <p className="flex items-center justify-between gap-3">
+            <span className="font-medium">Stellar ⇄ {bridgeChains} more networks</span>
+            <span className="text-xs text-dim">Any listed token, by bridge</span>
+          </p>
+        )}
+        {off.length > 0 && (
+          <details className="group text-xs text-dim">
+            <summary className="cursor-pointer select-none hover:text-fg">Not switched on yet ({off.length})</summary>
+            <ul className="mt-2 space-y-1">
+              {off.map((r) => (
+                <li key={`${r.from}-${r.to}`}>
+                  <span className="text-fg">{nameOf(r.to)}</span>: {r.reason}
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
       </div>
     </Panel>
   )
