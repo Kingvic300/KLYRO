@@ -238,8 +238,9 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
     }
   }
   return (
-    <Panel label="Add naira" aside={<ShoppingCart className="size-3.5 text-dim" />}>
+    <Panel label="Buy USDC with naira" aside={<ShoppingCart className="size-3.5 text-dim" />}>
       <div className="space-y-3 p-5">
+        <p className="text-sm text-dim">Send naira from your bank and get USDC, a digital dollar (1 USDC = $1), in your Klyro wallet.</p>
         <Field label="You pay" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} suffix="NGN" />
         <div className="flex flex-wrap gap-2">
           {[5_000, 20_000, 50_000, 100_000].filter((x) => x <= opts.maxNgn).map((x) => (
@@ -248,13 +249,13 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
             </button>
           ))}
         </div>
-        {usdc !== null && (
-          <p className="text-sm">
-            You get about <span className="font-semibold">{Math.max(0, usdc - (fee ?? 0)).toFixed(2)} USDC</span>
-            <span className="text-dim">
-              {' '}
-              at {naira(opts.rate!)} per dollar, after Klyro's {opts.feeBps / 100}% fee. The bank may add a small transfer fee.
-            </span>
+        <div className="flex items-baseline justify-between gap-3 rounded-2xl bg-raise/60 px-4 py-3">
+          <span className="text-sm text-dim">You get</span>
+          <span className="font-display text-lg font-semibold tabular-nums">{usdc !== null ? `≈ ${Math.max(0, usdc - (fee ?? 0)).toFixed(2)}` : '0.00'} USDC</span>
+        </div>
+        {opts.rate && (
+          <p className="text-xs text-dim">
+            {naira(opts.rate)} per dollar, after Klyro's {opts.feeBps / 100}% fee. The bank may add a small transfer fee.
           </p>
         )}
         {why && (tried || !opts.rate || (ngn > 0 && why !== 'Enter how much naira you want to pay.')) && <p className={cx('text-sm', opts.rate ? 'text-bad' : 'text-dim')}>{why}</p>}

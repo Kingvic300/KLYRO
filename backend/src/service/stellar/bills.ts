@@ -211,8 +211,10 @@ export function linqBillsProvider(ctx: Ctx): BillsProvider {
     },
     async status(ref, customerRef) {
       const s = await linqCall<{ status?: string; description?: string }>(`/b2b/bills/status?customerRef=${encodeURIComponent(customerRef)}&orderId=${encodeURIComponent(ref)}`)
-      // Linq's states are raw strings: only 'completed' is success.
-      if (s.status === 'completed') return { state: 'delivered' }
+      // Linq's states are raw strings. 'completed' is success; a completed bill then moves on to
+      // 'Settled in treasury' once Linq sweeps the deposit, so that is success too (bills checked
+      // after the sweep would otherwise wait forever).
+      if (s.status === 'completed' || s.status === 'Settled in treasury') return { state: 'delivered' }
       if (s.status === 'failed' || s.status === 'refunded' || s.status === 'timeout: no deposit received') return { state: 'failed', error: s.description || `The provider could not deliver (${s.status}).` }
       return { state: 'pending' }
     },
