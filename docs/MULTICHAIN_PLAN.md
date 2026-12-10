@@ -605,6 +605,38 @@ Remaining limits:
 6. **Older app versions** keep signing the server's `challenge` until they reload. The frontend ships with
    the backend, so this lasts until the next page load.
 
+### M-2 status (2026-12-10): done
+
+- **Tables:** `identities`, `identity_passkeys` (with `alg`, COSE -7 today, for §16), `chain_accounts` (lifecycle
+  `derived → registered → active`, plus `suspended` and `unavailable`) and `chain_account_keys`. Migrations
+  `052_identities.sql` and `053_chain_accounts.sql` are additive. The only change to an existing table is a
+  nullable `stellar_accounts.identity_id`.
+- **Backfill:** one identity per existing Stellar account, keeping its creation time. Passkeys come from
+  `stellar_devices` (removed devices are `revoked`), and Stellar and Starknet chain accounts come with their keys.
+- **Kept in step by triggers** on `stellar_accounts`, `stellar_devices` and `starknet_accounts`. Sign-up,
+  device add and remove, recovery and account deletion all update the identity without changes to those
+  code paths. Deleting the account deletes the identity and everything under it.
+- **Service:** `service/identity.service.ts` provisions the Sui account (native address of the creating
+  passkey) at sign-up and on read, each chain on its own so a failure never blocks sign-up. It checks
+  Stellar deployment on-chain, at most once a minute per account.
+- **API:** `GET /v1/me/accounts` (signed in) returns the identity, its passkeys and every chain account with
+  status, key counts and whether this deployment runs that chain. Nothing existing changed.
+- **Tests:** `backend/test/stellar/identity.test.ts` (7) runs the migrations up to 051 on a separate database,
+  writes data the way the app did, then checks the backfill, the triggers, Sui provisioning, the endpoint and
+  deletion. Four deliberate breaks of the triggers were each caught. Stellar suite: 168 passed, 34 skipped.
+
+Deviations from §12, and what is left:
+
+1. **`chains` (kill switches) moved to M-3**, where the adapters read it. Nothing would read it in M-2.
+2. **EVM rows moved to M-3.** Today's EVM address takes an RPC call. M-3 derives it offline (CREATE2).
+3. **Solana legacy accounts are not linked** (`accounts.identity_id` not added). They are a separate devnet
+   registry; they join at M-13.
+4. **Sessions still map to the Stellar address.** The identity is one join away (`stellar_accounts.identity_id`).
+   Moving sessions to the identity waits until a chain other than Stellar can sign in on its own.
+5. **Starknet keys after creation are not tracked.** Only the creating key is recorded for Starknet. Key
+   changes on Starknet are recorded when device fan-out lands (M-5).
+6. **No UI yet.** M-4 builds the accounts screen on this endpoint.
+
 Phases 6 and 7 of the brief (more chains, public launch) start after M-11, M-12 and M-14. New chains start as
 `watch_only` adapters and are promoted only with testnet evidence.
 
