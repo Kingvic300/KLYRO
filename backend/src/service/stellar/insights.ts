@@ -157,7 +157,7 @@ export type MonthKind = 'people' | 'airtime' | 'bills' | 'cashout' | 'other'
 /**
  * One calendar month (UTC) of money in and out. Out comes from Klyro's own records of payments
  * this wallet made, sorted by what they paid for; in comes from transfers seen arriving (kept
- * by the incoming check, and by Klyro's refunds as it sends them) plus what the wallet's swaps bought.
+ * by the incoming check, and by Klyro's refunds as it sends them). Swaps count on neither side.
  */
 export async function monthSummary(ctx: Ctx, address: string, month?: string) {
   const start = month ? new Date(`${month}-01T00:00:00Z`) : new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1))
@@ -183,23 +183,16 @@ export async function monthSummary(ctx: Ctx, address: string, month?: string) {
     out[kind].usd += usd
     out[kind].count++
   }
-  const { rows: ins } = await ctx.db.query<{ tx: string; asset: string; amount: string }>(`select tx, asset, amount from stellar_incoming where address = $1 and at >= $2 and at < $3`, [address, start, end])
-  let inUsd = ins.reduce((n, r) => n + Number(r.amount) * (px[r.asset] ?? 0), 0)
-  let inCount = ins.length
-  // What a swap bought is money in too. The transfer-event scan records the exact amount when it
-  // sees the swap; until then (or if it never does) count the least the swap guaranteed.
-  const seen = new Set(ins.map((r) => `${r.tx}:${r.asset}`))
-  const { rows: swaps } = await ctx.db.query<{ tx_hash: string; detail: Row['detail'] }>(
-    `select tx_hash, detail from stellar_events where address = $1 and kind = 'swap' and status = 'confirmed' and tx_hash is not null and at >= $2 and at < $3`,
+  // A swap only changes the form of money already held: what it bought is not money in (and what
+  // it sold is not money out), even when the transfer-event scan saw the pool pay the wallet.
+  const { rows: ins } = await ctx.db.query<{ asset: string; amount: string }>(
+    `select i.asset, i.amount from stellar_incoming i
+      where i.address = $1 and i.at >= $2 and i.at < $3
+        and not exists (select 1 from stellar_events s where s.address = i.address and s.kind = 'swap' and s.tx_hash = i.tx)`,
     [address, start, end],
   )
-  for (const r of swaps) {
-    let usd = 0
-    for (const e of r.detail?.effects ?? []) if (Number(e.delta) > 0 && !seen.has(`${r.tx_hash}:${e.asset}`)) usd += Number(e.delta) * (px[e.asset] ?? 0)
-    if (!usd) continue
-    inUsd += usd
-    inCount++
-  }
+  const inUsd = ins.reduce((n, r) => n + Number(r.amount) * (px[r.asset] ?? 0), 0)
+  const inCount = ins.length
   return {
     month: start.toISOString().slice(0, 7),
     inUsd,

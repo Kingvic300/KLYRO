@@ -31,22 +31,18 @@ afterAll(async () => {
 })
 
 describe('money in for the month', () => {
-  it('counts refunds and what swaps bought', async () => {
+  it('counts refunds once, and swaps not at all', async () => {
     // A refund of 3 USDC, recorded as it is sent.
     await refundToWallet(ctx, n, 'CUSDC', W, 30_000_000n)
-    // A swap of 10 XLM for at least 4 USDC, not yet seen by the transfer-event scan.
+    // The scan sees the same refund under the same key: still once.
+    await db.query(`insert into stellar_incoming (address, tx, asset, from_address, amount, at) values ($1, 'refund_tx1', 'USDC', $2, '3', now()) on conflict do nothing`, [W, (n as { paymaster: Keypair }).paymaster.publicKey()])
+    // A swap of 10 XLM for 4.2 USDC, whose pool payment the scan also recorded.
     const swap = { effects: [{ asset: 'XLM', delta: '-10', counterparty: 'CROUTER' }, { asset: 'USDC', delta: '+4', counterparty: 'CROUTER' }] }
     await db.query(`insert into stellar_events (address, kind, title, detail, tx_hash, status) values ($1, 'swap', 'Swap', $2, 'swap_tx1', 'confirmed')`, [W, JSON.stringify(swap)])
-    let s = await monthSummary(ctx, W)
-    expect(s.inUsd).toBeCloseTo(7)
-    expect(s.inCount).toBe(2)
-    // The scan later sees the swap's actual 4.2 USDC: that replaces the estimate, never adds to it.
     await db.query(`insert into stellar_incoming (address, tx, asset, from_address, amount, at) values ($1, 'swap_tx1', 'USDC', 'CPAIR', '4.2', now())`, [W])
-    s = await monthSummary(ctx, W)
-    expect(s.inUsd).toBeCloseTo(7.2)
-    expect(s.inCount).toBe(2)
-    // A refund the scan also sees, under the same key, still counts once.
-    await db.query(`insert into stellar_incoming (address, tx, asset, from_address, amount, at) values ($1, 'refund_tx1', 'USDC', $2, '3', now()) on conflict do nothing`, [W, (n as { paymaster: Keypair }).paymaster.publicKey()])
-    expect((await monthSummary(ctx, W)).inUsd).toBeCloseTo(7.2)
+    const s = await monthSummary(ctx, W)
+    expect(s.inUsd).toBeCloseTo(3)
+    expect(s.inCount).toBe(1)
+    expect(s.outUsd).toBe(0)
   })
 })
