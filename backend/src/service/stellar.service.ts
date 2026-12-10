@@ -9,6 +9,7 @@
  * The paymaster is the source of every transaction, so users never hold XLM for fees.
  */
 
+import { loginChallenge } from './auth/login-challenge'
 import { Injectable } from '@nestjs/common'
 import type { Response } from 'express'
 import { InjectCtx } from '../configuration/ctx'
@@ -46,7 +47,7 @@ import { pushEnabled, pushTo, removePushSubscription, savePushSubscription } fro
 import { PREP_TTL, TOKEN_TTL, accountExists, afterSuccess, checkRequest, describeAgent, explainChainError, knownRecipients, markPaid, net, pubKeyField, sponsoredToday, settingsToday, swapFeeOn, usdcFee, feesOwed, changeFeesOwed } from './stellar/wallet'
 
 /** A computer's payment waiting for the phone's approval. */
-type Approval = { address: string; prepId: string; kind?: 'stellar' | 'starknet' | 'joint'; jointId?: string; status: 'pending' | 'approved' | 'declined' | 'failed'; device: string; at: number; preview: unknown; payload: string; validUntil: number; result?: unknown; error?: string }
+type Approval = { address: string; prepId: string; kind?: 'stellar' | 'starknet' | 'joint'; jointId?: string; status: 'pending' | 'approved' | 'declined' | 'failed'; device: string; at: number; preview: unknown; payload: string; validUntil: number; action?: unknown; entry?: string; result?: unknown; error?: string }
 
 /** Helpers shared by this service's routes. */
 const helpers = (ctx: Ctx) => {
@@ -274,10 +275,12 @@ export class StellarService {
   async postAuthChallenge(body: Reader) {
     const ctx = this.ctx
     const i = body(z.object({ address: stellarAddress }))
-    const challenge = randomBytes(32)
+    // The passkey signs sha256(KLYRO_LOGIN_V1 || nonce), never a raw server value (T-1).
+    const nonce = randomBytes(32)
+    const challenge = loginChallenge(nonce)
     const id = randomToken(16)
     await ctx.redis.set(`st:ch:${id}`, JSON.stringify({ address: i.address, challenge: b64url(challenge) }), 'EX', 300)
-    return { id, challenge: b64url(challenge) }
+    return { id, nonce: b64url(nonce), challenge: b64url(challenge) }
   }
 
   /** * Sign-in with a passkey this device has not seen (synced to a new browser or phone): no address
@@ -285,10 +288,11 @@ export class StellarService {
    * against the key stored at account creation, and checks the key is still on the account on-chain. */
   async postAuthDiscover() {
     const ctx = this.ctx
-    const challenge = randomBytes(32)
+    const nonce = randomBytes(32)
+    const challenge = loginChallenge(nonce)
     const id = randomToken(16)
     await ctx.redis.set(`st:dch:${id}`, b64url(challenge), 'EX', 300)
-    return { id, challenge: b64url(challenge) }
+    return { id, nonce: b64url(nonce), challenge: b64url(challenge) }
   }
 
   async postAuthDiscoverVerify(ipHash: string, body: Reader) {
@@ -644,7 +648,8 @@ export class StellarService {
       'EX',
       PREP_TTL,
     )
-    return { id, payload: b64url(p.payload), validUntil: p.validUntil, preview, blocked: false }
+    // `entry` and `validUntil` let the client recompute the payload and check the calls before signing (T-1).
+    return { id, payload: b64url(p.payload), entry: p.entry, validUntil: p.validUntil, preview, blocked: false }
   }
 
   async postAccountsByAddressApprovals(userAgentH: string | undefined, wallet: string, body: Reader) {
@@ -657,7 +662,7 @@ export class StellarService {
     const prepKey = i.network === 'starknet' ? `sn:prep:${i.prepId}` : `st:prep:${i.prepId}`
     const raw = await ctx.redis.get(prepKey)
     if (!raw) throw bad('This request expired. Review it again.', 'expired')
-    const prep = JSON.parse(raw) as { account?: string; wallet?: string; payload: string; validUntil?: number; expiresAt?: number; preview?: unknown }
+    const prep = JSON.parse(raw) as { account?: string; wallet?: string; payload: string; validUntil?: number; expiresAt?: number; preview?: unknown; action?: unknown; entry?: string }
     if ((prep.wallet ?? prep.account) !== address) throw new ApiError(403, 'forbidden', 'That payment is for another account.')
     let payload = prep.payload
     if (i.joint) {
@@ -669,7 +674,7 @@ export class StellarService {
     }
     const id = randomToken(12)
     const ttl = Math.max(60, await ctx.redis.ttl(prepKey))
-    const a: Approval = { address, prepId: i.prepId, kind: i.joint ? 'joint' : i.network, jointId: i.joint, status: 'pending', device: describeAgent(userAgentH ?? ''), at: Date.now(), preview: prep.preview ?? null, payload, validUntil: prep.validUntil ?? prep.expiresAt ?? 0 }
+    const a: Approval = { address, prepId: i.prepId, kind: i.joint ? 'joint' : i.network, jointId: i.joint, status: 'pending', device: describeAgent(userAgentH ?? ''), at: Date.now(), preview: prep.preview ?? null, payload, validUntil: prep.validUntil ?? prep.expiresAt ?? 0, ...(i.network === 'stellar' && !i.joint ? { action: prep.action, entry: prep.entry } : {}) }
     await ctx.redis.set(apKey(id), JSON.stringify(a), 'EX', ttl)
     await ctx.redis.set(`st:appr:prep:${i.prepId}`, id, 'EX', ttl)
     await ctx.redis.zadd(`st:appr:list:${address}`, Date.now(), id)
@@ -717,7 +722,7 @@ export class StellarService {
     const { readApproval } = helpers(ctx)
     const a = await readApproval(wallet, id)
     if (!a) return ({ status: 'expired' })
-    return { status: a.status, kind: a.kind ?? 'stellar', jointId: a.jointId ?? null, device: a.device, preview: a.preview, prepId: a.prepId, payload: a.payload, validUntil: a.validUntil, result: a.result ?? null, error: a.error ?? null }
+    return { status: a.status, kind: a.kind ?? 'stellar', jointId: a.jointId ?? null, device: a.device, preview: a.preview, prepId: a.prepId, payload: a.payload, validUntil: a.validUntil, action: a.action ?? null, entry: a.entry ?? null, result: a.result ?? null, error: a.error ?? null }
   }
 
   async postAccountsByAddressApprovalsByIdDecline(idParam: string, wallet: string) {

@@ -65,7 +65,8 @@ export class SuiService {
     const id = randomToken(16)
     const challenge = challengeFor(bytes)
     await ctx.redis.set(`sui:prep:${id}`, JSON.stringify({ bytes: toBase64(bytes), sender, challenge: b64url(challenge) }), 'EX', 300)
-    return ({ id, challenge: b64url(challenge), preview, blocked: false })
+    // `txBytes` lets the client recompute the challenge and check the transfer before signing (T-1).
+    return ({ id, challenge: b64url(challenge), txBytes: toBase64(bytes), preview, blocked: false })
   }
 
   async submit(req: Request) {

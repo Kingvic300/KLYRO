@@ -3,6 +3,7 @@ import type { Db } from '../../data/db'
 import type { NetworkName } from '../../configuration/config'
 import { b64url, decodeB64 } from '../../utils/encoding'
 import { unauthorized } from '../../exception/errors'
+import { loginChallenge } from './login-challenge'
 
 export type Purpose = 'session' | 'register' | 'lookup'
 export const CHALLENGE_TTL_SEC = 300
@@ -16,7 +17,10 @@ export async function createChallenge(db: Db, purpose: Purpose, network: Network
      values ($1,$2,$3,$4,$5, now() + make_interval(secs => $6)) returning expires_at`,
     [id, challenge, purpose, network, credentialId ?? null, CHALLENGE_TTL_SEC],
   )
-  return { challengeId: id, challenge, expiresAt: rows[0].expires_at.toISOString() }
+  // Sign-in and lookup: the passkey signs sha256(KLYRO_LOGIN_V1 || nonce), never the raw nonce (T-1).
+  // Registration embeds the nonce in the create message, which is domain-separated already.
+  if (purpose === 'register') return { challengeId: id, challenge, expiresAt: rows[0].expires_at.toISOString() }
+  return { challengeId: id, nonce: challenge, challenge: b64url(loginChallenge(bytes)), expiresAt: rows[0].expires_at.toISOString() }
 }
 
 /**
@@ -32,5 +36,6 @@ export async function consumeChallenge(db: Db, id: string, purpose: Purpose, net
     [id, purpose, network],
   )
   if (!rows[0]) throw unauthorized('That sign-in request expired or was already used. Start again.')
-  return { challenge: decodeB64(rows[0].challenge), credentialId: rows[0].credential_id }
+  const nonce = decodeB64(rows[0].challenge)
+  return { challenge: purpose === 'register' ? nonce : loginChallenge(nonce), credentialId: rows[0].credential_id }
 }

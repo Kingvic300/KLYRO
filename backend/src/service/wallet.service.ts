@@ -68,7 +68,8 @@ export class WalletService {
     const id = randomToken(16)
     const payload = b64url(jointChallenge(hashes))
     await this.ctx.redis.set(`jn:${id}`, JSON.stringify({ parts, hashes: hashes.map((h) => b64url(h)), payload }), 'EX', TTL)
-    return { id, payload }
+    // The parts and their hashes, in challenge order: the client checks its own parts are there (T-1).
+    return { id, payload, parts, hashes: hashes.map((h) => b64url(h)) }
   }
 
   /** Whether the wallet's Stellar account runs code that accepts a joint signature. */
