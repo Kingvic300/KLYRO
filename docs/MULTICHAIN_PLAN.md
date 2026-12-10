@@ -627,8 +627,8 @@ Remaining limits:
 
 Deviations from §12, and what is left:
 
-1. **`chains` (kill switches) moved to M-3**, where the adapters read it. Nothing would read it in M-2.
-2. **EVM rows moved to M-3.** Today's EVM address takes an RPC call. M-3 derives it offline (CREATE2).
+1. **`chains` (kill switches) moved to M-3**, where the adapters read it. Nothing would read it in M-2. Done in M-3.
+2. **EVM rows moved to M-3.** Today's EVM address takes an RPC call. M-3 derives it offline (CREATE2). Done in M-3.
 3. **Solana legacy accounts are not linked** (`accounts.identity_id` not added). They are a separate devnet
    registry; they join at M-13.
 4. **Sessions still map to the Stellar address.** The identity is one join away (`stellar_accounts.identity_id`).
@@ -636,6 +636,59 @@ Deviations from §12, and what is left:
 5. **Starknet keys after creation are not tracked.** Only the creating key is recorded for Starknet. Key
    changes on Starknet are recorded when device fan-out lands (M-5).
 6. **No UI yet.** M-4 builds the accounts screen on this endpoint.
+
+### M-3 status (2026-12-10): done
+
+- **Adapters:** `backend/src/chains/` registers one adapter per chain and network this deployment runs:
+  Stellar, Starknet, Sui, EVM (Base and Base Sepolia), the legacy Solana program, and watch-only chains
+  (Bitcoin, Tron, Aptos, BNB, Arbitrum, Polygon, Optimism, Avalanche). Each has a profile:
+  - **controller:** what controls the account;
+  - **capabilities:** `onchain`, `relayer` or `none` for each rule;
+  - **verified:** `live`, `testnet`, `local` or `unverified` for each capability;
+  - **`pqSigning: none`** (§16).
+
+  Profiles state today's facts, not the §6 target. For example, Sui has no second device, recovery or limits
+  (`none`), and EVM cannot send (`send: none`). An adapter also gives offline derivation, deployment checks and
+  balances, wrapping the existing code.
+- **Offline derivation:**
+  - **EVM:** CREATE2 over the factory's init-code hash. The factory and the hash are the same on Base, Base
+    Sepolia, Ethereum, Arbitrum, Optimism, Polygon, Avalanche and BNB (read 2026-12-10).
+  - **Stellar:** the factory's contract-id preimage.
+
+  Both equal the factories' own answers (`getAddress`, `address_of` on mainnet) for random keys. The live test
+  runs with `EVM_LIVE=1`.
+- **Kill switches:** `054_chain_registry.sql` adds `chains`. Staff set a switch with
+  `POST /v1/admin/chains/:chain/:network {enabled, reason}`, and the audit log records it. A paused chain
+  refuses every prepare and submit: Stellar (passkey, wallet PIN), Starknet (passkey, session key), Sui, and
+  joint confirmations. A joint confirmation is checked whole before any part is consumed, so a paused second
+  chain never leaves the first sent alone. Reads keep working. Switches are cached for 10 s per instance.
+- **API:** `GET /v1/chains` returns every profile with `enabled` and `pausedReason`. In `GET /v1/me/accounts`,
+  `available` is now false for a paused chain.
+- **Identity:** provisioning and deployment checks go through adapters. Every identity gets EVM rows
+  (`derived` until code is deployed at the address, then `active`).
+- **Tests:**
+  - `test/stellar/adapters.test.ts`: 7 tests, plus 1 live test.
+  - `identity.test.ts`: now 9 tests. EVM reads go to a stub, never to a public RPC.
+  - Eight deliberate breaks were each caught: the Sui check removed, the joint check removed, the switch
+    ignored, the switch cache never cleared, the CREATE2 prefix changed, the Stellar salt changed, EVM never
+    refreshed, and a pause not shown.
+  - Stellar suite: 177 passed, 35 skipped.
+
+Deviations and what is left:
+
+1. **Prepare and submit stay in each chain's service.** The adapter interface does not yet have `prepare`,
+   `submit`, `status` or `estimateFee` (§3.1). Adding them before they wrap working code would be placeholders.
+   They come with M-7 (EVM send), which is the first new send path.
+2. **The pause checks on Stellar and Starknet have no direct tests.** The Sui and joint checks are tested; the
+   Stellar and Starknet checks are the same one-line call, but this deployment's tests do not configure those
+   chains' send paths.
+3. **The Solana relayer (`/v1/relay`) is not paused by the switch.** It is the legacy devnet path (D-7), and it
+   rejoins at M-13.
+4. **Existing sign-up still derives the Stellar address over RPC.** Switching it to the offline formula is a
+   behaviour change. It waits for a release in which the two are compared in production logs.
+5. **Starknet derivation is offline but not checked against a deployed factory**, because none is deployed yet.
+6. **Profiles are code, not data.** Changing what a chain can do is a code change with tests, by design. Only
+   the on/off switch is data.
 
 Phases 6 and 7 of the brief (more chains, public launch) start after M-11, M-12 and M-14. New chains start as
 `watch_only` adapters and are promoted only with testnet evidence.

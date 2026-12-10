@@ -239,6 +239,23 @@ stored response with `Idempotent-Replayed: true`, without running again. The sam
 request gets `422 idempotency_conflict`; while the first is still running, `409 idempotency_in_progress`.
 A request that fails frees its key. Routes that take `idempotencyKey` in the body still honour it.
 
+## Chains and kill switches (M-3)
+
+`GET /v1/chains` (public) returns one entry per chain and network this deployment runs:
+
+```json
+{ "chains": [{ "chain": "sui", "network": "testnet", "name": "Sui", "controller": "native_passkey",
+  "capabilities": { "send": "onchain", "limits": "none", "...": "onchain | relayer | none" },
+  "verified": { "send": "testnet", "...": "live | testnet | local | unverified" },
+  "pqSigning": "none", "enabled": true, "pausedReason": null }] }
+```
+
+`relayer` means only Klyro enforces the rule; signing outside Klyro skips it. Word it that way in the UI.
+
+`POST /v1/admin/chains/:chain/:network` (staff) takes `{ "enabled": false, "reason": "..." }` and returns the
+updated entry. While a chain is paused, prepare and submit on it answer `503 chain_paused`, and so does a joint
+confirmation that includes it.
+
 ## Identity and chain accounts (M-2)
 
 `GET /v1/me/accounts` (Stellar session, `Authorization: Bearer`):
@@ -247,11 +264,11 @@ A request that fails frees its key. Routes that take `idempotencyKey` in the bod
 {
   "identity": { "id": "uuid", "status": "active", "createdAt": "…" },
   "passkeys": [{ "publicKey": "base64, 33-byte compressed", "alg": -7, "credentialId": "…", "label": "Phone", "status": "active | revoked", "addedAt": "…", "revokedAt": null, "lastUsedAt": "…" }],
-  "accounts": [{ "chain": "stellar | starknet | sui", "network": "…", "address": "…", "controller": "native_passkey | programmable_passkey | passkey_assisted | watch_only", "status": "derived | registered | active | suspended | unavailable", "deployedAt": null, "keys": { "active": 1, "revoked": 0 }, "available": true, "lastError": null }]
+  "accounts": [{ "chain": "stellar | starknet | sui | evm", "network": "…", "address": "…", "controller": "native_passkey | programmable_passkey | passkey_assisted | watch_only", "status": "derived | registered | active | suspended | unavailable", "deployedAt": null, "keys": { "active": 1, "revoked": 0 }, "available": true, "lastError": null }]
 }
 ```
 
-`available: false` means this deployment does not run that chain now. The address stays the user's.
+`available: false` means this deployment does not run that chain now, or staff paused it. The address stays the user's.
 `registered` accounts can receive; `active` means the account exists on-chain.
 
 ## Checked signing (M-1, T-1)
