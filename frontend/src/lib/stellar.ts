@@ -126,7 +126,9 @@ async function call<T>(method: string, path: string, body?: unknown, auth = fals
     const last = attempt >= RETRY_MS.length
     try {
       res = await fetch(API_URL.replace(/\/$/, '') + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(60_000) })
-      const busy = res.status === 502 || res.status === 503 || (safe && res.status === 504)
+      // A chain staff paused answers 503 too, but deliberately: say so at once instead of retrying.
+      const paused = res.status === 503 && (await res.clone().json().catch(() => null))?.code === 'chain_paused'
+      const busy = !paused && (res.status === 502 || res.status === 503 || (safe && res.status === 504))
       if (!busy || last) break
     } catch {
       if (!safe || last) throw new StellarError('Could not reach the Klyro server.', 'unreachable', 502)
@@ -789,6 +791,48 @@ async function checkStellar(p: Prepared, request = p.request) {
 export const evm = {
   account: (publicKey: string) =>
     call<{ wallet: string; canSend: boolean; networks: { network: string; name: string; address?: string; deployed?: boolean; balances?: Record<string, string>; explorer?: string; error?: string }[] }>('GET', `/v1/evm/account?publicKey=${encodeURIComponent(publicKey)}`),
+}
+
+/* ---------------------------------------------------------------- identity and chains (M-2, M-3) */
+
+export type Capability = 'derive' | 'deploy' | 'send' | 'simulate' | 'sponsor' | 'tokens' | 'multi_device' | 'recovery' | 'limits' | 'allowlist' | 'lock' | 'sessions' | 'batch' | 'joint_sign'
+/** Where a rule holds: the account itself, only Klyro's servers, or nowhere. */
+export type Enforced = 'onchain' | 'relayer' | 'none'
+export interface ChainProfile {
+  chain: string
+  network: string
+  name: string
+  controller: 'native_passkey' | 'programmable_passkey' | 'passkey_assisted' | 'watch_only'
+  capabilities: Partial<Record<Capability, Enforced>>
+  verified: Partial<Record<Capability, 'live' | 'testnet' | 'local' | 'unverified'>>
+  pqSigning: 'none' | 'hybrid' | 'native'
+  enabled: boolean
+  pausedReason: string | null
+}
+export type AccountStatus = 'derived' | 'registered' | 'active' | 'suspended' | 'unavailable'
+export interface ChainAccount {
+  chain: string
+  network: string
+  address: string
+  controller: ChainProfile['controller']
+  status: AccountStatus
+  deployedAt: string | null
+  keys: { active: number; revoked: number }
+  available: boolean
+  lastError: string | null
+}
+export interface MyAccounts {
+  identity: { id: string; status: string; createdAt: string }
+  passkeys: { publicKey: string; alg: number; credentialId: string | null; label: string; status: 'active' | 'revoked'; addedAt: string; revokedAt: string | null; lastUsedAt: string | null }[]
+  accounts: ChainAccount[]
+}
+
+export const chainProfiles = {
+  list: () => call<{ chains: ChainProfile[] }>('GET', '/v1/chains'),
+}
+/** The signed-in person's identity and every chain account (needs the server sign-in). */
+export const identity = {
+  accounts: () => call<MyAccounts>('GET', '/v1/me/accounts', undefined, true),
 }
 
 export const market = {

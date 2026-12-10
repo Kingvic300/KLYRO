@@ -9,14 +9,17 @@ import { CHAINS, EVM_CHAINS, bridge, cachedDeposit, detectChains, market, myAddr
 import { Link, useSearchParams } from 'react-router-dom'
 import { toast, ErrorToast } from '../../components/Toast'
 import { Select } from '../../components/Select'
+import { ChainAccounts } from '../../components/ChainAccounts'
+import { canSend, CAPABILITY_LABEL, profileOf, protections, useChainProfiles } from '../../lib/capabilities'
 
 export default function Chains() {
   return (
     <>
       <PageHead title="Networks">
-        Your Klyro account lives on Stellar. Watch wallets on Bitcoin, Ethereum and every EVM network, Solana, Tron, Sui, Aptos and Starknet to see everything in one place. Watched wallets are read-only: Klyro never holds their keys.
+        Your passkey controls an account on every network Klyro runs; each says below what it can do and what protects it. Watch other wallets on Bitcoin, Ethereum and every EVM network, Solana, Tron, Sui, Aptos and Starknet to see everything in one place. Watched wallets are read-only: Klyro never holds their keys.
       </PageHead>
       <motion.div initial="hidden" animate="show" className="grid gap-5 lg:grid-cols-3">
+        <ChainAccounts className="lg:col-span-3" />
         <SuiAccount />
         <BaseAccount />
         <Unified />
@@ -234,6 +237,8 @@ function SuiAccount() {
   const [amount, setAmount] = useState('')
   const [review, setReview] = useState<Awaited<ReturnType<typeof sui.prepare>> | null>(null)
   const [busy, setBusy] = useState(false)
+  const profiles = useChainProfiles()
+  const profile = profileOf(profiles, 'sui', cfg?.network)
   const load = () => rec && rec.kind !== 'browser' && sui.account(rec.publicKey).then(setAcct, () => {})
   useEffect(() => {
     sui.config().then(setCfg, () => setCfg({ enabled: false }))
@@ -251,9 +256,18 @@ function SuiAccount() {
           <p className="font-mono">
             {acct ? `${acct.balances.SUI} SUI${acct.balances.USDC !== '0' ? ` · ${acct.balances.USDC} USDC` : ''}` : '…'}
           </p>
-          <p className="text-xs text-dim">Limits, lock and allowlist apply on Sui only to transactions Klyro sponsors, because a native passkey address has no contract to enforce them.</p>
+          {profile && protections(profile).none.length > 0 && (
+            <p className="text-xs text-dim">
+              Not on Sui: {protections(profile).none.map((c) => CAPABILITY_LABEL[c].toLowerCase()).join(', ')}. A native passkey address has no contract to enforce them, and Klyro does not check them for Sui either.
+            </p>
+          )}
         </div>
-        <div className="space-y-3">
+        {profile && !canSend(profile) ? (
+          <p className="self-center text-sm text-dim" role="status">
+            {profile.enabled ? 'Sending from Sui is not available on this Klyro server.' : `Sending on Sui is paused by Klyro${profile.pausedReason ? `: ${profile.pausedReason}` : ''}. Your funds stay in this address.`}
+          </p>
+        ) : (
+          <div className="space-y-3">
           <Field label="Send SUI to" placeholder="0x… (64 hex)" value={to} onChange={(e) => setTo(e.target.value)} hint={to && !okTo ? (detectChains(to.trim()).length ? `That looks like a ${detectChains(to.trim()).map((c) => CHAINS[c].name).join(' or ')} address, not Sui.` : 'Not a Sui address.') : undefined} />
           <Field label="Amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} suffix="SUI" />
           {review ? (
@@ -303,7 +317,8 @@ function SuiAccount() {
               Review
             </Button>
           )}
-        </div>
+          </div>
+        )}
       </div>
     </Panel>
   )
@@ -312,6 +327,7 @@ function SuiAccount() {
 function BaseAccount() {
   const rec = useStore((s) => s.account?.passkey ?? s.stellarPasskey)
   const [data, setData] = useState<Awaited<ReturnType<typeof evm.account>> | null | 'failed'>(null)
+  const base = profileOf(useChainProfiles(), 'evm', 'base')
   useEffect(() => {
     if (rec && rec.kind !== 'browser') evm.account(rec.publicKey).then(setData, () => setData('failed'))
   }, [rec])
@@ -322,8 +338,8 @@ function BaseAccount() {
     <Panel className="lg:col-span-3" label="Your Base smart wallet" aside={<Globe className="size-3.5 text-dim" />}>
       <div className="space-y-3 p-5 text-sm">
         <p className="text-dim">
-          Your passkey also owns a {data.wallet} on Base: the same address on Base and Base Sepolia, known before it is deployed. You can receive ETH and USDC there now. Sending from it needs a bundler and gas, which this Klyro
-          server doesn't run yet.
+          Your passkey also owns a {data.wallet} on Base: the same address on Base and Base Sepolia, known before it is deployed. You can receive ETH and USDC there now.{' '}
+          {canSend(base) ? 'You can send from it with your passkey.' : "Sending from it needs a bundler and gas, which this Klyro server doesn't run yet."}
         </p>
         {first?.address && <CopyText value={first.address} />}
         <ul className="grid gap-2 sm:grid-cols-2">
