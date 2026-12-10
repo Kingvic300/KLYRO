@@ -571,6 +571,40 @@ priority.
 | M-13 | Solana | off `legacy` flags as an adapter; mainnet only after audit and secp256r1 verification | devnet E2E through the adapter |
 | M-14 | Compliance document | §8 with advisers | signed off by advisers |
 
+### M-1 status (2026-12-10): done
+
+- **Sign-in:** the passkey signs `sha256("KLYRO_LOGIN_V1" || nonce)`, computed on the device, for Stellar
+  sign-in, Stellar discover, and the Solana `session` and `lookup` challenges.
+- **Stellar payloads:** `@klyro/sdk/verify/stellar` recomputes the payload from the authorization entry and
+  checks every call against the action the device sent: recipient, amount, asset, swap pair and minimum,
+  every settings argument, no settings change smuggled into a payment, fees only to Klyro's address and
+  capped. It runs before passkey signing, wallet PIN and tap-to-pay session signing, payment-link claims,
+  and phone approvals.
+- **Sui:** `@klyro/sdk/verify/sui` recomputes the challenge and checks sender, sponsor-paid gas, the command
+  shape, the recipient and the amount, and the coin type against Mysten's public full node.
+- **Tests:** `backend/test/stellar/client-verify.test.ts` (13) and `client-verify-sui.test.ts` (6) build
+  payloads with this backend's own builders and stellar-sdk's `authorizeEntry`. Seventeen deliberate breaks
+  of the checks were each caught. Full Stellar suite: 161 passed, 34 skipped (they need live keys or
+  networks). Solana suite: 285 passed, 34 skipped, plus one stale test fixed (`serverless.test.ts` worker
+  list).
+
+Remaining limits:
+
+1. **Starknet payloads are not checked on the device.** Starknet is not deployed. Joint changes started
+   from a computer and approved on a phone are refused, because the phone has no Stellar part to check.
+   Both are planned for M-5.
+2. **The review screen still shows the server's preview text.** The checker returns the decoded outflows and
+   fees, but the screen does not show them yet. The check refuses any mismatch with the action the device
+   sent, so the summary can mislead only about details the action does not fix (the swap router).
+3. **Phone approvals check against the action the computer filed through the server.** A compromised
+   server could file a different action. The phone shows what it signs only through the server's preview.
+4. **Testnet fee address** comes from `VITE_STELLAR_FEE_COLLECTOR`, else from the server. On mainnet it is
+   pinned in the app.
+5. **Not tested in a real browser.** The bundle builds (two lazy chunks of about 32 KB gzipped each) and
+   the bundled checker runs without Node's `Buffer`. The browser E2E was not run.
+6. **Older app versions** keep signing the server's `challenge` until they reload. The frontend ships with
+   the backend, so this lasts until the next page load.
+
 Phases 6 and 7 of the brief (more chains, public launch) start after M-11, M-12 and M-14. New chains start as
 `watch_only` adapters and are promoted only with testnet evidence.
 

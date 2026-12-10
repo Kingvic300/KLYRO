@@ -239,6 +239,24 @@ stored response with `Idempotent-Replayed: true`, without running again. The sam
 request gets `422 idempotency_conflict`; while the first is still running, `409 idempotency_in_progress`.
 A request that fails frees its key. Routes that take `idempotencyKey` in the body still honour it.
 
+## Checked signing (M-1, T-1)
+
+Every passkey and session-key signature is checked on the user's device before it is made. All fields
+below are additions; no field was removed or changed.
+
+| Endpoint | New fields | What the client does with them |
+| --- | --- | --- |
+| `POST /v1/stellar/auth/challenge`, `POST /v1/stellar/auth/discover`, `POST /v1/auth/challenge` (`session`, `lookup`) | `nonce` (base64url, 32 bytes) | Signs `sha256("KLYRO_LOGIN_V1" \|\| nonce)` (`@klyro/sdk/login`). `challenge` still holds that same value for older clients. `register` is unchanged. |
+| `POST /v1/stellar/prepare` | `entry` (base64 XDR `SorobanAuthorizationEntry`) | Recomputes the payload with `validUntil`, decodes the calls and checks them against the action it sent (`@klyro/sdk/verify/stellar`). |
+| `GET /v1/stellar/accounts/:address/approvals/:id` | `action`, `entry` | The phone checks the payload against the action the computer asked for. |
+| `POST /v1/wallet/joint` | `parts`, `hashes` | Recomputes `sha256("KLYRO_JOINT_V1" \|\| hashes)` and checks the Stellar part's payload. |
+| `POST /v1/sui/prepare` | `txBytes` (base64) | Recomputes the challenge and checks the transfer (`@klyro/sdk/verify/sui`); coin types come from a public Sui node. |
+
+A check that fails throws `PayloadMismatch` (`payload_mismatch` in the app) and nothing is signed.
+Extra Stellar transfers are allowed only to Klyro's fee address (pinned in the app for mainnet;
+`VITE_STELLAR_FEE_COLLECTOR` or the server's `paymaster` on testnet), at most 1 USDC or 10 XLM plus 1% of
+the action's amount per token.
+
 ## Frontend integration sequence
 
 1. **New account.** `POST /v1/auth/challenge {purpose:"register"}` → `navigator.credentials.create` (unchanged) → `encodeCreateMessage({…, serverNonce: challenge})` → `navigator.credentials.get` with `challenge = sha256(message)` and `allowCredentials=[new id]` → `POST /v1/accounts`. Store the returned session. Two prompts are needed, because WebAuthn creation does not give a usable assertion over our message.
