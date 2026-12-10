@@ -35,6 +35,7 @@ import { SuiController } from './controller/sui.controller'
 import { StarknetController } from './controller/starknet.controller'
 import { WalletController } from './controller/wallet.controller'
 import { IdentityController } from './controller/identity.controller'
+import { ChainsController } from './controller/chains.controller'
 import { SystemController } from './controller/system.controller'
 import { UsernamesController } from './controller/usernames.controller'
 import { AvatarsController } from './controller/avatars.controller'
@@ -78,6 +79,7 @@ import { SuiService } from './service/sui.service'
 import { StarknetService } from './service/starknet.service'
 import { WalletService } from './service/wallet.service'
 import { IdentityService } from './service/identity.service'
+import { ChainsService } from './service/chains.service'
 import { SystemService } from './service/system.service'
 import { UsernamesService } from './service/usernames.service'
 import { AvatarsService } from './service/avatars.service'
@@ -134,12 +136,14 @@ export class AppModule {
         StarknetController,
         WalletController,
         IdentityController,
+        ChainsController,
         EvmController,
         LegacyController,
         ],
         providers: [
         { provide: CTX, useValue: ctx },
         IdentityService,
+        ChainsService,
         HealthService,
         StellarService,
         StellarEmailService,

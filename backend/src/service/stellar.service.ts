@@ -11,6 +11,7 @@
 
 import { loginChallenge } from './auth/login-challenge'
 import { provision } from './identity.service'
+import { assertChainEnabled } from '../chains/switches'
 import { Injectable } from '@nestjs/common'
 import type { Response } from 'express'
 import { InjectCtx } from '../configuration/ctx'
@@ -460,6 +461,7 @@ export class StellarService {
     // appFeeFrom 'balance': charge an app's payment fee to its developer balance instead of taking it
     // from the payment, so the payment stays one plain transfer (what a wallet PIN can sign).
     const i = body(z.object({ account: stellarAddress, action: stellarAction, requestId: z.string().max(40).optional(), feeMode: z.enum(['auto', 'sponsored', 'usdc']).default('auto'), appFeeFrom: z.enum(['payment', 'balance']).default('payment') }))
+    await assertChainEnabled(ctx, 'stellar', n.name)
     let original = i.action
     let requestId = i.requestId ?? null
     if (i.requestId) await checkRequest(ctx, i.requestId, original)
@@ -764,6 +766,7 @@ export class StellarService {
     const ctx = this.ctx
     const { settleApproval } = helpers(ctx)
     const n = net(ctx)
+    await assertChainEnabled(ctx, 'stellar', n.name)
     const raw = await ctx.redis.getdel(`st:prep:${i.id}`)
     if (!raw) throw bad('This request expired. Review it again.', 'expired')
     const prep = JSON.parse(raw) as { account: string; action: StellarAction; fee: { asset: string; amount: string } | null; feeMode?: string; owedPaid?: string; swapFee?: string | null; func: string; entry: string; validUntil: number; payload: string; requestId: string | null; appFee?: { amount: string; transfer: string } | null }
@@ -809,6 +812,7 @@ export class StellarService {
     const ctx = this.ctx
     const n = net(ctx)
     const i = body(z.object({ id: z.string().max(64), sessionKey: z.string().regex(/^G[A-Z2-7]{55}$/), signature: b64Field }))
+    await assertChainEnabled(ctx, 'stellar', n.name)
     const raw = await ctx.redis.getdel(`st:prep:${i.id}`)
     if (!raw) throw bad('This request expired. Review it again.', 'expired')
     const prep = JSON.parse(raw) as { account: string; action: StellarAction; sent: StellarAction; fee: { asset: string; amount: string } | null; func: string; entry: string; validUntil: number; payload: string; requestId: string | null }

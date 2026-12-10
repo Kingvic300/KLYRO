@@ -4,9 +4,9 @@
  * Migrations 052 and 053 keep identities, passkeys, and the Stellar and Starknet chain accounts in step
  * with the tables the app already writes (by triggers). This service adds what SQL cannot do:
  *
- *   provision   derives chain accounts that need code to compute (Sui: blake2b of the passkey), one chain
+ *   provision   derives chain accounts that need code to compute (Sui: blake2b of the passkey; EVM: CREATE2), one chain
  *               at a time, so one chain's failure never blocks another;
- *   refresh     checks on-chain whether a registered account is deployed yet (Stellar), throttled;
+ *   refresh     checks on-chain whether a registered or derived account is deployed yet, throttled;
  *   accounts    the identity, its passkeys and every chain account, for GET /v1/me/accounts.
  *
  * Every chain is independent: an error is logged and recorded on that chain's row, never thrown to the
@@ -16,10 +16,8 @@ import { Injectable } from '@nestjs/common'
 import type { Ctx } from '../configuration/context'
 import { InjectCtx } from '../configuration/ctx'
 import { notFound } from '../exception/errors'
-import { suiAddress, suiNet } from '../gateway/sui'
-import { starknetNet } from './starknet/net'
-import { stellarNet } from './stellar/net'
-import { accountExists } from './stellar/wallet'
+import { adapter, adapters } from '../chains/adapters'
+import { switches } from '../chains/switches'
 
 /** How often an account that is not yet live is checked on-chain, at most. */
 const RECHECK_MS = 60_000
@@ -46,46 +44,50 @@ export async function identityOf(ctx: Ctx, address: string): Promise<{ id: strin
 }
 
 /**
- * Records the chain accounts that are derived in code, for every chain enabled on this deployment.
- * Idempotent. Sui: the passkey the wallet was created with controls a native Sui address (one key per
- * address: see §1.3, finding T-2).
+ * Chains whose accounts Klyro derives in code (the others are recorded by triggers, migrations 052, 053).
+ * Sui: the passkey the wallet was created with controls a native address (one key per address, T-2), so it
+ * is live at once. EVM: the Coinbase Smart Wallet address, counterfactual until something deploys it.
  */
+const DERIVED: Record<string, { status: 'active' | 'derived' }> = { sui: { status: 'active' }, evm: { status: 'derived' } }
+
+/** Records the derived chain accounts for every chain this deployment runs. Idempotent; each chain on its own. */
 export async function provision(ctx: Ctx, address: string): Promise<void> {
   const who = await identityOf(ctx, address)
   if (!who) return
-  const sui = suiNet(ctx)
-  if (sui) {
+  for (const a of adapters(ctx)) {
+    const d = DERIVED[a.chain]
+    if (!d || !a.derive) continue
     try {
-      const a = suiAddress(new Uint8Array(who.publicKey))
+      const addr = a.derive(new Uint8Array(who.publicKey), ctx.cfg.WEBAUTHN_RP_ID)
       const { rows } = await ctx.db.query<{ id: string }>(
         `insert into chain_accounts (identity_id, chain, network, address, controller, status, checked_at)
-         values ($1, 'sui', $2, $3, 'native_passkey', 'active', now())
+         values ($1, $2, $3, $4, $5, $6, case when $6 = 'active' then now() end)
          on conflict (identity_id, chain, network) do update set last_error = null, updated_at = now()
            where chain_accounts.last_error is not null
          returning id`,
-        [who.id, sui.name, a],
+        [who.id, a.chain, a.network, addr, a.profile.controller, d.status],
       )
       if (rows[0]) await ctx.db.query('insert into chain_account_keys (chain_account_id, public_key) values ($1, $2) on conflict do nothing', [rows[0].id, who.publicKey])
     } catch (e) {
-      ctx.log.warn({ err: (e as Error).message, address }, 'sui account not provisioned')
+      ctx.log.warn({ err: (e as Error).message, address, chain: a.chain, network: a.network }, 'chain account not provisioned')
     }
   }
 }
 
-/** Checks registered accounts on-chain and marks those that are deployed active. Errors leave the row as it was. */
+/** Checks accounts that are not live yet on-chain and marks deployed ones active. Errors leave the row as it was. */
 async function refresh(ctx: Ctx, rows: ChainRow[]) {
-  const st = stellarNet(ctx)
   await Promise.all(
     rows.map(async (r) => {
-      if (r.status !== 'registered' || r.chain !== 'stellar' || !st || st.name !== r.network) return
+      if (r.status !== 'registered' && r.status !== 'derived') return
       if (r.checked_at && Date.now() - r.checked_at.getTime() < RECHECK_MS) return
+      const a = adapter(ctx, r.chain, r.network)
+      if (!a?.deployed) return
       try {
-        // accountExists reads false on an RPC error too, so "not deployed" is only ever a non-change.
-        const live = await accountExists(st, r.address)
+        const live = await a.deployed(r.address)
         const { rows: out } = await ctx.db.query<{ status: string; deployed_at: Date | null; checked_at: Date }>(
           `update chain_accounts set checked_at = now(), status = case when $2 then 'active' else status end,
                   deployed_at = case when $2 then coalesce(deployed_at, now()) else deployed_at end, updated_at = now()
-            where id = $1 and status = 'registered' returning status, deployed_at, checked_at`,
+            where id = $1 and status in ('registered', 'derived') returning status, deployed_at, checked_at`,
           [r.id, live],
         )
         if (out[0]) Object.assign(r, out[0])
@@ -125,7 +127,9 @@ export class IdentityService {
       ),
     ])
     await refresh(ctx, chains)
-    const enabled = { stellar: !!stellarNet(ctx), starknet: !!starknetNet(ctx), sui: !!suiNet(ctx) } as Record<string, boolean>
+    const sw = await switches(ctx)
+    const running = new Set(adapters(ctx).map((a) => `${a.chain}:${a.network}`))
+    const enabled = (chain: string, network: string) => running.has(`${chain}:${network}`) && sw.get(`${chain}:${network}`)?.enabled !== false
     return {
       identity: { id: identity.id, status: identity.status, createdAt: identity.created_at },
       passkeys: passkeys.map((p) => ({ publicKey: b64(compressed(p.public_key)), alg: p.alg, credentialId: p.credential_id, label: p.label, status: p.status, addedAt: p.added_at, revokedAt: p.revoked_at, lastUsedAt: p.last_used_at })),
@@ -137,8 +141,8 @@ export class IdentityService {
         status: c.status,
         deployedAt: c.deployed_at,
         keys: { active: c.keys_active, revoked: c.keys_revoked },
-        /** False when this deployment does not run the chain now: the address stays the user's. */
-        available: enabled[c.chain] ?? true,
+        /** False when this deployment does not run the chain now, or staff paused it: the address stays the user's. */
+        available: enabled(c.chain, c.network),
         lastError: c.last_error,
       })),
     }

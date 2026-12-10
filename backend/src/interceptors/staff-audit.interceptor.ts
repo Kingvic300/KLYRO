@@ -26,7 +26,7 @@ export class StaffAuditInterceptor implements NestInterceptor {
           if (b && typeof b === 'object') body = b
         } catch {}
         // Notes and decisions only: never the whole body.
-        const detail = Object.fromEntries(Object.entries(body).filter(([k]) => ['approve', 'note', 'wallet', 'confirmFailed', 'address', 'email'].includes(k)))
+        const detail = Object.fromEntries(Object.entries(body).filter(([k]) => ['approve', 'note', 'wallet', 'confirmFailed', 'address', 'email', 'enabled', 'reason'].includes(k)))
         await audit(this.ctx.db, { actor, action: `admin ${req.method} ${route}`, target: Object.values(params)[0], detail, ipHash: vars(req).get('ipHash') as string | undefined }).catch((e: Error) => this.ctx.log.warn({ err: e.message }, 'audit failed'))
       }),
     )

@@ -1,9 +1,13 @@
-import { Controller, Get, HttpCode, Inject, Param, Post, Query, UseGuards, UseInterceptors } from '@nestjs/common'
+import { Controller, Get, Headers, HttpCode, Inject, Param, Post, Query, UseGuards, UseInterceptors } from '@nestjs/common'
 import { z } from 'zod'
-import { ZQuery } from '../decorators/params.decorator'
+import { ZBody, ZQuery } from '../decorators/params.decorator'
 import { StaffGuard } from '../guards/auth.guards'
 import { StaffAuditInterceptor } from '../interceptors/staff-audit.interceptor'
 import { AdminConsoleService } from '../service/admin-console.service'
+import { staffOf } from '../service/admin/admin'
+import { ChainsService, switchBody } from '../service/chains.service'
+import type { Ctx } from '../configuration/context'
+import { InjectCtx } from '../configuration/ctx'
 
 const browseQuery = z.object({
   q: z.string().max(200).optional(),
@@ -22,7 +26,11 @@ const statsQuery = z.object({ days: z.coerce.number().int().min(7).max(180).defa
 @UseGuards(StaffGuard)
 @UseInterceptors(StaffAuditInterceptor)
 export class AdminConsoleController {
-  constructor(@Inject(AdminConsoleService) private readonly svc: AdminConsoleService) {}
+  constructor(
+    @Inject(AdminConsoleService) private readonly svc: AdminConsoleService,
+    @Inject(ChainsService) private readonly chains: ChainsService,
+    @InjectCtx() private readonly ctx: Ctx,
+  ) {}
 
   @Get('catalog')
   catalog() {
@@ -66,5 +74,13 @@ export class AdminConsoleController {
   @HttpCode(200)
   stopRecurring(@Param('id') id: string) {
     return this.svc.stopRecurring(id)
+  }
+
+  /** Kill switch: pause or resume one chain and network (migration 054). */
+  @Post('chains/:chain/:network')
+  @HttpCode(200)
+  async setChain(@Param('chain') chain: string, @Param('network') network: string, @ZBody(switchBody) b: z.infer<typeof switchBody>, @Headers('authorization') auth: string | undefined) {
+    const who = await staffOf(this.ctx, auth)
+    return this.chains.setSwitch(chain, network, b, `staff:${who?.email ?? 'unknown'}`)
   }
 }

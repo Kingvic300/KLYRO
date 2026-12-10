@@ -29,6 +29,7 @@ import { starknetNet } from './starknet/net'
 import { readAccount as readStarknet } from './starknet/state'
 import { send as starknetSend } from './starknet/core'
 import { walletAccount } from './starknet/wallet'
+import { assertChainEnabled } from '../chains/switches'
 import { depositMove, getMove, moveOff, quoteMove } from './wallet/move'
 
 const walletAddress = z.string().regex(/^[GC][A-Z2-7]{55}$/)
@@ -88,6 +89,13 @@ export class WalletService {
   /** Verifies the one assertion and submits every part, in chain order. Reports each part's result. */
   async submit(ipHash: string, body: Reader) {
     const i = body(z.object({ id: z.string().max(64), publicKey: z.string().max(200), assertion: z.object({ credentialId: z.string().max(1024), authenticatorData: b64Field, clientDataJSON: b64Field, signature: b64Field }) }))
+    const peek = await this.ctx.redis.get(`jn:${i.id}`)
+    if (!peek) throw bad('This request expired. Review it again.', 'expired')
+    // Every part's chain must be running before any part is sent: a paused second chain would leave the first done alone.
+    for (const p of (JSON.parse(peek) as { parts: { network: JointChain }[] }).parts) {
+      const n = p.network === 'stellar' ? stellarNet(this.ctx) : starknetNet(this.ctx)
+      if (n) await assertChainEnabled(this.ctx, p.network, n.name)
+    }
     const raw = await this.ctx.redis.getdel(`jn:${i.id}`)
     if (!raw) throw bad('This request expired. Review it again.', 'expired')
     const j = JSON.parse(raw) as { parts: { network: JointChain; id: string }[]; hashes: string[] }

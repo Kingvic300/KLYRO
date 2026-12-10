@@ -15,6 +15,7 @@ import { createApp } from '../../src/app'
 import type { Ctx } from '../../src/configuration/context'
 import { migrate } from '../../src/data/migrate'
 import { suiAddress } from '../../src/gateway/sui'
+import { smartWalletAddress } from '../../src/gateway/evm'
 import { provision } from '../../src/service/identity.service'
 import { VirtualPasskey } from '../virtual-passkey'
 
@@ -30,6 +31,8 @@ describe('identities and chain accounts', () => {
   let ctx: Ctx
   let app: ReturnType<typeof createApp>
   const oldKey = key()
+  const evmCalls: string[] = []
+  const deployedEvm = new Set<string>()
   const oldKey2 = key()
 
   beforeAll(async () => {
@@ -55,7 +58,14 @@ describe('identities and chain accounts', () => {
     await c.end()
 
     const cfg = loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'silent', REDIS_URL: process.env.TEST_REDIS_URL ?? 'redis://127.0.0.1:6391/12', WORKERS: '0', PAYMASTER_SIGNER: 'none', GUARDIAN_SIGNER: 'none', SUI_SPONSOR_SECRET: Ed25519Keypair.generate().getSecretKey(), SUI_NETWORK: 'testnet', DATABASE_URL: URL_ } as NodeJS.ProcessEnv)
-    ctx = await buildCtx(cfg, { email: null })
+    // EVM reads go to this stub, not a public RPC: no code anywhere until a test deploys one.
+    const evmFetch = (async (_url: string, init?: { body?: string }) => {
+      const b = JSON.parse(init?.body ?? '{}') as { method: string; params: [string] }
+      evmCalls.push(b.method)
+      const result = b.method === 'eth_getCode' ? (deployedEvm.has(b.params[0]) ? '0x6001' : '0x') : '0x0'
+      return new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result }))
+    }) as unknown as typeof fetch
+    ctx = await buildCtx(cfg, { email: null, fetch: evmFetch })
     await migrate(ctx.db)
     app = createApp(ctx)
   })
@@ -150,12 +160,46 @@ describe('identities and chain accounts', () => {
     expect(j.identity.id).toMatch(/^[0-9a-f-]{36}$/)
     expect(j.passkeys.every((p) => Buffer.from(p.publicKey, 'base64').length === 33)).toBe(true)
     expect(j.accounts.map((a) => [a.chain, a.status, a.available]).sort()).toEqual([
+      ['evm', 'derived', true],
+      ['evm', 'derived', true],
       ['starknet', 'active', false],
       ['stellar', 'registered', false],
       ['sui', 'active', true],
     ])
     expect(j.accounts.find((a) => a.chain === 'stellar')!.keys.active).toBe(2)
     expect((await app.request('/v1/me/accounts', { headers: { 'x-test-ip': '10.1.2.3' } })).status).toBe(401)
+  })
+
+  it('derives the EVM account offline and marks it active once code is deployed there', async () => {
+    const [a] = await q<{ public_key: Buffer; identity_id: string }>('select public_key, identity_id from stellar_accounts where address = $1', [addr('B')])
+    const rows = async () => q<{ network: string; address: string; status: string }>(`select network, address, status from chain_accounts where identity_id = $1 and chain = 'evm' order by network`, [a.identity_id])
+    const evm = smartWalletAddress(new Uint8Array(a.public_key))
+    expect(await rows()).toEqual([
+      { network: 'base', address: evm, status: 'derived' },
+      { network: 'base-sepolia', address: evm, status: 'derived' },
+    ])
+    expect(evmCalls.filter((m) => m === 'eth_getCode').length).toBe(2)
+    // Checked at most once a minute: a second read asks nothing.
+    const token = 'tok2-' + 'y'.repeat(40)
+    await ctx.redis.set(`st:tok:${createHash('sha256').update(token).digest('hex')}`, addr('B'), 'EX', 300)
+    await app.request('/v1/me/accounts', { headers: { authorization: `Bearer ${token}`, 'x-test-ip': '10.1.2.4' } })
+    expect(evmCalls.filter((m) => m === 'eth_getCode').length).toBe(2)
+    deployedEvm.add(evm)
+    await ctx.db.query(`update chain_accounts set checked_at = now() - interval '2 minutes' where identity_id = $1 and chain = 'evm' and network = 'base'`, [a.identity_id])
+    await app.request('/v1/me/accounts', { headers: { authorization: `Bearer ${token}`, 'x-test-ip': '10.1.2.4' } })
+    expect((await rows()).map((r) => r.status)).toEqual(['active', 'derived'])
+  })
+
+  it('a paused chain shows as unavailable to its owner', async () => {
+    await ctx.db.query(`insert into chains (chain, network, enabled, reason) values ('sui', 'testnet', false, 'incident')`)
+    const { forgetSwitches } = await import('../../src/chains/switches')
+    forgetSwitches()
+    const token = 'tok3-' + 'z'.repeat(40)
+    await ctx.redis.set(`st:tok:${createHash('sha256').update(token).digest('hex')}`, addr('B'), 'EX', 300)
+    const j = (await (await app.request('/v1/me/accounts', { headers: { authorization: `Bearer ${token}`, 'x-test-ip': '10.1.2.5' } })).json()) as { accounts: { chain: string; available: boolean }[] }
+    expect(j.accounts.find((a) => a.chain === 'sui')!.available).toBe(false)
+    await ctx.db.query(`delete from chains`)
+    forgetSwitches()
   })
 
   it('deleting the account deletes the identity and everything under it', async () => {

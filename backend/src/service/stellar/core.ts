@@ -11,7 +11,7 @@
  */
 import { p256 } from '@noble/curves/nist.js'
 import { sha256 } from '@noble/hashes/sha2.js'
-import { Account, Address, Asset, Contract, Keypair, Operation, SorobanDataBuilder, TransactionBuilder, authorizeEntry, nativeToScVal, rpc, scValToNative, xdr } from '@stellar/stellar-sdk'
+import { Account, Address, Asset, Contract, Keypair, Operation, SorobanDataBuilder, StrKey, TransactionBuilder, authorizeEntry, nativeToScVal, rpc, scValToNative, xdr } from '@stellar/stellar-sdk'
 
 export interface StellarNet {
   rpcUrl: string
@@ -213,6 +213,21 @@ export async function createAccount(n: StellarNet, passkey: Uint8Array, rpId: st
 }
 
 /** The account address for a passkey, without deploying it (read-only simulation). */
+/**
+ * The account address for a passkey, computed offline: the contract id the factory deploys to
+ * (deployer().with_current_contract(sha256(passkey || rpIdHash))). Checked against address_of on mainnet.
+ */
+export function accountAddressOffline(n: StellarNet, passkey: Uint8Array, rpId: string) {
+  const salt = sha256(new Uint8Array([...uncompressed(passkey), ...rpIdHash(rpId)]))
+  const preimage = xdr.HashIdPreimage.envelopeTypeContractId(
+    new xdr.HashIdPreimageContractId({
+      networkId: sha256(new TextEncoder().encode(n.passphrase)),
+      contractIdPreimage: xdr.ContractIdPreimage.contractIdPreimageFromAddress(new xdr.ContractIdPreimageFromAddress({ address: Address.fromString(n.factoryId).toScAddress(), salt })),
+    }),
+  )
+  return StrKey.encodeContract(sha256(preimage.toXdr()))
+}
+
 export async function accountAddress(n: StellarNet, passkey: Uint8Array, rpId: string) {
   const s = server(n)
   const source = await paymasterAccount(n, s)

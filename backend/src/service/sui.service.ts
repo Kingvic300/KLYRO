@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common'
+import { assertChainEnabled } from '../chains/switches'
 import type { Request } from 'express'
 import { p256 } from '@noble/curves/nist.js'
 import { z } from 'zod'
@@ -41,6 +42,7 @@ export class SuiService {
   async prepare(req: Request) {
     const ctx = this.ctx
     const n = this.net()
+    await assertChainEnabled(ctx, 'sui', n.name)
     const i = parseBody(req, prepareSchema)
     const sender = suiAddress(decodeB64(i.publicKey))
     const risks: { level: 'info' | 'warn' | 'block'; code: string; title: string; explain: string }[] = []
@@ -72,6 +74,7 @@ export class SuiService {
   async submit(req: Request) {
     const ctx = this.ctx
     const n = this.net()
+    await assertChainEnabled(ctx, 'sui', n.name)
     const i = parseBody(req, submitSchema)
     const raw = await ctx.redis.getdel(`sui:prep:${i.id}`)
     if (!raw) throw bad('This request expired. Review it again.', 'expired')

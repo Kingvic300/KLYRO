@@ -11,6 +11,7 @@
  * The relayer sends and pays every transaction, so users never hold STRK. The account is deployed
  * with its first transaction, once it holds money (Klyro pays for that).
  */
+import { assertChainEnabled } from '../chains/switches'
 import { Injectable } from '@nestjs/common'
 import { hash as snHash } from 'starknet'
 import { z } from 'zod'
@@ -129,6 +130,7 @@ export class StarknetService {
     const ctx = this.ctx
     const n = net(ctx)
     const i = body(z.object({ wallet, action: starknetAction, feeMode: z.enum(['auto', 'sponsored', 'usdc']).default('auto'), publicKey: pubKey.optional() }))
+    await assertChainEnabled(ctx, 'starknet', n.name)
     const a = await walletAccount(ctx, n, i.wallet)
     const state = await readAccount(n, a.address)
     const original = i.action
@@ -225,6 +227,7 @@ export class StarknetService {
   async submitPrepared(ipHash: string, i: { id: string; publicKey: string; assertion: { credentialId: string; authenticatorData: string; clientDataJSON: string; signature: string } }, joint?: { hashes: Uint8Array[]; index: number }) {
     const ctx = this.ctx
     const n = net(ctx)
+    await assertChainEnabled(ctx, 'starknet', n.name)
     const raw = await ctx.redis.getdel(`sn:prep:${i.id}`)
     if (!raw) throw bad('This request expired. Review it again.', 'expired')
     const prep = JSON.parse(raw) as Prep
@@ -292,6 +295,7 @@ export class StarknetService {
     const ctx = this.ctx
     const n = net(ctx)
     const i = body(z.object({ wallet, sessionKey: z.string().regex(/^0x[0-9a-fA-F]{1,64}$/), to: starknetAddress, amount: z.string().regex(/^\d{1,30}(\.\d{1,18})?$/), expiresAt: z.number().int().positive(), r: z.string().regex(/^0x[0-9a-fA-F]{1,64}$/), s: z.string().regex(/^0x[0-9a-fA-F]{1,64}$/) }))
+    await assertChainEnabled(ctx, 'starknet', n.name)
     const a = await walletAccount(ctx, n, i.wallet)
     const key = normalize(i.sessionKey)
     const sess = await readSession(n, a.address, key)

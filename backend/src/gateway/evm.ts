@@ -12,6 +12,12 @@ import { p256 } from '@noble/curves/nist.js'
 import type { Ctx } from '../configuration/context'
 
 export const CB_FACTORY = '0x0BA5ED0c6AA8c49038F819E587E2633c4A9F428a'
+/**
+ * factory.initCodeHash(): the ERC-1967 proxy to implementation 0x000100abaad02f1cfc8bbe32bd5a564817339e72.
+ * Read from the factory on Base, Base Sepolia, Ethereum, Arbitrum, Optimism, Polygon, Avalanche and BNB
+ * on 2026-12-10: the same on all eight, so the address is the same on every one of them.
+ */
+export const CB_INIT_CODE_HASH = '5153041b4b8e36c84ca233b2fb610f85b8831b5e56a365618f507f8784fe034e'
 export const NETS = {
   base: { name: 'Base', rpc: 'https://base-rpc.publicnode.com', usdc: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913', explorer: 'https://basescan.org/address/' },
   'base-sepolia': { name: 'Base Sepolia', rpc: 'https://sepolia.base.org', usdc: '0x036cbd53842c5426634e7929541ec2318f3dcf7e', explorer: 'https://sepolia.basescan.org/address/' },
@@ -31,6 +37,17 @@ export function passkeyOwner(publicKey: Uint8Array) {
 export function getAddressCalldata(publicKey: Uint8Array) {
   const owner = passkeyOwner(publicKey) // 64 bytes
   return '0x' + selector('getAddress(bytes[],uint256)') + word(0x40) + word(0) + word(1) + word(0x20) + word(64) + owner
+}
+
+/**
+ * The passkey's Coinbase Smart Wallet address, computed offline: CREATE2 from the factory with
+ * salt = keccak256(abi.encode(owners, nonce)), as the factory's getAddress does. Lower case, as eth_call
+ * returns it.
+ */
+export function smartWalletAddress(publicKey: Uint8Array) {
+  const salt = keccak_256(Buffer.from(getAddressCalldata(publicKey).slice(10), 'hex')) // abi.encode(owners, 0)
+  const h = keccak_256(Buffer.concat([Buffer.from([0xff]), Buffer.from(CB_FACTORY.slice(2), 'hex'), salt, Buffer.from(CB_INIT_CODE_HASH, 'hex')]))
+  return '0x' + hex(h.slice(12))
 }
 
 export async function rpc(ctx: Ctx, url: string, method: string, params: unknown[]) {
