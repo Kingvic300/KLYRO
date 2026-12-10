@@ -10,6 +10,7 @@
  */
 
 import { loginChallenge } from './auth/login-challenge'
+import { provision } from './identity.service'
 import { Injectable } from '@nestjs/common'
 import type { Response } from 'express'
 import { InjectCtx } from '../configuration/ctx'
@@ -173,6 +174,9 @@ export class StellarService {
       await event(ctx, { address, kind: 'account', title: 'Account created', detail: { device: i.label, feeMode: 'creation' }, ipHash: ipHash })
     }
     await seenDevice(ctx, address, i.device)
+    // The identity and its Stellar account were made by the insert above (migrations 052, 053); derive
+    // the rest. Never fails sign-up: each chain records its own trouble.
+    await provision(ctx, address).catch((e) => ctx.log.warn({ err: (e as Error).message, address }, 'provisioning failed'))
     // One Klyro wallet, two accounts: the Starknet one is registered now and deployed in the background.
     let starknet: string | null = null
     try {
