@@ -1,6 +1,6 @@
 /**
  * Builds the backend for the Docker image: compiles the SDK, then bundles index.ts into one ESM
- * file with esbuild (same externals as the Vercel build). Output: backend/dist/server.mjs.
+ * file with esbuild (same externals as the Vercel build). Output: backend/dist/server.mjs and backend/dist/migrate.mjs.
  */
 import { execFileSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
@@ -10,9 +10,11 @@ import { build } from 'esbuild'
 const here = join(dirname(fileURLToPath(import.meta.url)), '..')
 execFileSync('npx', ['tsc', '-p', join(here, '../sdk/tsconfig.json')], { stdio: 'inherit' })
 
+// The server, and the migration runner the deploy starts before it (dist/migrate.mjs).
+for (const [entry, out] of [['index.ts', 'server.mjs'], ['scripts/migrate.ts', 'migrate.mjs']])
 await build({
-  entryPoints: [join(here, 'index.ts')],
-  outfile: join(here, 'dist/server.mjs'),
+  entryPoints: [join(here, entry)],
+  outfile: join(here, 'dist', out),
   bundle: true,
   platform: 'node',
   format: 'esm',

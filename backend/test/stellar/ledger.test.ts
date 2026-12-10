@@ -49,6 +49,15 @@ describe('what a cash-out books', () => {
     expect(balanced(refunded)).toBe(true)
     expect(net(refunded)).toEqual({ [`user:${U} USDC`]: '-0.1', 'expense:linq USDC': '0.1' })
   })
+  it('a Paycrest-era payout refunded from Base by CCTP: the user gets everything back, nothing left at Linq', () => {
+    const js = deriveCashout({ ...cash, status: 'refunded', deposit_tx: 'dep', refund_bridge_tx: '0xburn', refund_amount: '50.5', refund_tx: 'mint' })
+    expect(js.map((j) => j.step)).toEqual(['paid', 'fee', 'deposited', 'returned', 'fee_reversed', 'refunded'])
+    expect(balanced(js)).toBe(true)
+    expect(net(js)).toEqual({})
+    // Less came back than was sent: the difference is what the route cost.
+    const short = deriveCashout({ ...cash, status: 'refunded', deposit_tx: 'dep', refund_bridge_tx: '0xburn', refund_amount: '50.4', refund_tx: 'mint' })
+    expect(net(short)).toEqual({ [`user:${U} USDC`]: '-0.1', 'expense:cctp USDC': '0.1' })
+  })
   it('paid but never forwarded: in and straight back out', () => {
     const js = deriveCashout({ ...cash, status: 'refunded', deposit_tx: null, refund_amount: '50.5', refund_tx: 'pay' })
     expect(js.map((j) => j.step)).toEqual(['paid', 'refunded'])

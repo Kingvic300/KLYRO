@@ -117,6 +117,17 @@ export function deriveCashout(o: Row): Journal[] {
         add('fee_reversed', `Cash-out fee returned`, move(A.fees, A.settlement, fee))
         add('refunded', `Refunded ${amount(back + fee)} USDC`, move(A.settlement, user, back + fee), o.refund_tx)
       }
+    } else if (o.status === 'refunded' && real(o.refund_bridge_tx) && real(o.refund_tx)) {
+      // Paycrest era (Dec 2026): the failed payout came back from Base by CCTP, minted straight to
+      // the user (refund_tx), fee included. No Linq refund to the paymaster, so no refund_from_tx.
+      const back = units(o.refund_amount) - fee
+      add('returned', `Returned ${amount(back)} USDC from Base by CCTP after a failed payout`, [
+        { account: A.offramp, currency: 'USDC', units: -amt },
+        { account: A.settlement, currency: 'USDC', units: back },
+        ...(amt - back === 0n ? [] : [{ account: A.cctpFee, currency: 'USDC' as const, units: amt - back }]),
+      ], o.refund_bridge_tx)
+      add('fee_reversed', `Cash-out fee returned`, move(A.fees, A.settlement, fee))
+      add('refunded', `Refunded ${amount(back + fee)} USDC`, move(A.settlement, user, back + fee), o.refund_tx)
     }
   } else if (o.status === 'refunded' && real(o.refund_tx)) {
     // Paid, never forwarded (the order lapsed, or Linq could not be reached): everything went back.

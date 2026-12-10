@@ -15,5 +15,9 @@ FROM gcr.io/distroless/nodejs24-debian12:nonroot
 WORKDIR /app
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=8787
 COPY --from=build /app/backend/dist/server.mjs ./server.mjs
+# Run before each new release by the deploy: node migrate.mjs (applies migrations/ once each).
+COPY --from=build /app/backend/dist/migrate.mjs ./migrate.mjs
+COPY --from=build /app/backend/migrations ./migrations
+ENV MIGRATIONS_DIR=/app/migrations
 EXPOSE 8787
 CMD ["server.mjs"]

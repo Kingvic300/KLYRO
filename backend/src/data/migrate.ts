@@ -2,7 +2,8 @@ import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Db } from './db'
 
-const DIR = join(import.meta.dirname, '../../migrations')
+// MIGRATIONS_DIR: the Docker image bundles this file, so the folder is not where the source has it.
+const DIR = process.env.MIGRATIONS_DIR ?? join(import.meta.dirname, '../../migrations')
 
 /** Applies migrations/NNN_*.sql in order, each in its own transaction, once. */
 export async function migrate(db: Db, log: (m: string) => void = () => {}) {
