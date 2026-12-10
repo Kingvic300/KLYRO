@@ -8,6 +8,7 @@
  *   it expires (the same idempotency key, so it can never run twice).
  */
 import { KlyroApiError, KlyroClient, type Session, type WireAssertion } from '@klyro/sdk'
+import { loginChallenge } from '@klyro/sdk/login'
 import { encodeCreateMessage, encodeInitRecoveryMessage, type Action, type Policy } from '@klyro/sdk/protocol'
 import { API_URL, loadFeatures } from './api'
 import { fromB64, fromB64url, sha256, toB64, toB64url } from './bytes'
@@ -81,8 +82,10 @@ export async function registerAccount(rec: PasskeyRecord, pin: string | undefine
 
 /** New-device sign-in: pick any synced passkey; the server returns its account after verifying it. */
 export async function lookupAccount() {
-  const ch = await client!.request<{ challengeId: string; challenge: string }>('POST', '/v1/auth/challenge', { purpose: 'lookup' }, { auth: false })
-  const assertion = await discoverAssertion(fromB64url(ch.challenge))
+  const ch = await client!.request<{ challengeId: string; nonce?: string }>('POST', '/v1/auth/challenge', { purpose: 'lookup' }, { auth: false })
+  // Sign sha256(KLYRO_LOGIN_V1 || nonce), computed here: never a raw value the server chose (T-1).
+  if (!ch.nonce) throw new KlyroApiError('Sign-in is unavailable: update Klyro and try again.', 'unsupported', 400)
+  const assertion = await discoverAssertion(loginChallenge(fromB64url(ch.nonce)))
   const out = await client!.request<{ account: { address: string; vault: string }; signer: { credentialId: string; kind: 'webauthn' | 'browser'; publicKey: string }; session: Session }>(
     'POST',
     '/v1/accounts/lookup',

@@ -14,6 +14,7 @@ import { fromB64, fromB64url, toB64url } from './bytes'
 import { capabilities, discoverAssertion, signChallenge, type PasskeyRecord } from './passkey'
 import { getState, markUnlocked, setState, type Account } from './store'
 import { deriveSmartAccount, deriveVault } from './solana'
+import { loginChallenge } from '@klyro/sdk/login'
 
 const TOKEN_KEY = 'klyro.stellarToken'
 const TOKEN_TTL_MS = 30 * 24 * 3600_000 - 5 * 60_000 // the server keeps it 30 days from the last use; stop a little early
@@ -144,6 +145,7 @@ async function call<T>(method: string, path: string, body?: unknown, auth = fals
 export interface StellarConfig {
   enabled: boolean
   network?: 'testnet' | 'mainnet'
+  usdcIssuer?: string
   factory?: string
   tokens?: { symbol: string; name: string; contract: string; decimals: number }[]
   explorer?: string
@@ -207,6 +209,11 @@ export interface Prepared {
   payload: string | null
   preview: Preview
   blocked: boolean
+  /** Stellar: the authorization entry and its expiry, so this device can check the payload before signing. */
+  entry?: string | null
+  validUntil?: number
+  /** What this device asked for (set here, never taken from the server's answer). */
+  request?: { account: string; action: StellarAction }
 }
 export interface Sent {
   hash: string
@@ -359,7 +366,7 @@ export const stellar = {
   referrals: (address: string) => call<{ count: number; items: { name: string | null; joinedAt: string }[] }>('GET', `/v1/stellar/accounts/${address}/referrals`, undefined, true),
   /** `appFeeFrom: 'balance'`: an app's payment fee is charged to its developer instead of split off the payment (keeps it one transfer, for a wallet PIN). */
   prepare: (account: string, action: StellarAction, requestId?: string, feeMode: FeeMode = 'auto', appFeeFrom: 'payment' | 'balance' = 'payment') =>
-    call<Prepared>('POST', '/v1/stellar/prepare', { account, action, requestId, feeMode, appFeeFrom }),
+    call<Prepared>('POST', '/v1/stellar/prepare', { account, action, requestId, feeMode, appFeeFrom }).then((p) => ({ ...p, request: { account, action } })),
   submit: (id: string, publicKey: string, assertion: Record<string, string>) => call<Sent>('POST', '/v1/stellar/submit', { id, publicKey, assertion }),
   timeline: (address: string, kind?: string) => call<{ items: TimelineItem[] }>('GET', `/v1/stellar/accounts/${address}/timeline?limit=100${kind ? `&kind=${kind}` : ''}`, undefined, true),
   incoming: (address: string) => call<{ items: { asset: string; from: string; amount: string; at: string; tx: string }[] }>('GET', `/v1/stellar/accounts/${address}/incoming`),
@@ -700,16 +707,83 @@ export const sui = {
   config: () => call<{ enabled: boolean; network?: string; sponsor?: string }>('GET', '/v1/sui/config'),
   account: (publicKey: string) => call<{ address: string; balances: Record<string, string> }>('GET', `/v1/sui/account?publicKey=${encodeURIComponent(publicKey)}`),
   prepare: (body: { publicKey: string; to: string; asset: 'SUI' | 'USDC'; amount: string }) =>
-    call<{ id: string | null; challenge: string | null; blocked: boolean; preview: { title: string; summary: string; effects: { asset: string; delta: string }[]; risks: Risk[] } }>('POST', '/v1/sui/prepare', body),
+    call<{ id: string | null; challenge: string | null; txBytes?: string; blocked: boolean; preview: { title: string; summary: string; effects: { asset: string; delta: string }[]; risks: Risk[] } }>('POST', '/v1/sui/prepare', body).then((r) => ({ ...r, request: body })),
   submit: (id: string, publicKey: string, assertion: Record<string, string>) => call<{ digest: string; explorer: string }>('POST', '/v1/sui/submit', { id, publicKey, assertion }),
 }
 
-/** Signs a Sui challenge with this device's passkey (Sui verifies the same WebAuthn assertion). */
-export async function signSuiChallenge(challenge: string) {
+/**
+ * Signs a prepared Sui transfer with this device's passkey (Sui verifies the same WebAuthn assertion),
+ * after checking here that the transaction is the transfer this device asked for (T-1). Coin types
+ * are read from a public Sui node, not from Klyro's server.
+ */
+export async function signSuiTransfer(review: { challenge: string | null; txBytes?: string; request: { publicKey: string; to: string; asset: 'SUI' | 'USDC'; amount: string } }) {
   const rec = myPasskey()
   if (!rec) throw new StellarError('No passkey on this device.', 'no_passkey', 400)
-  const a = await signChallenge(rec, fromB64url(challenge))
+  if (!review.challenge || !review.txBytes) throw new StellarError('This request cannot be checked on this device. Update Klyro and try again.', 'unverifiable', 400)
+  const [{ checkSuiTransfer, suiAddressOf }, cfg] = await Promise.all([import('@klyro/sdk/verify/sui'), sui.config()])
+  const network = cfg.network as 'devnet' | 'testnet' | 'mainnet' | undefined
+  if (!network) throw new StellarError('Sui is not available right now.', 'unavailable', 503)
+  const r = review.request
+  const decimals = r.asset === 'SUI' ? 9 : 6
+  const [w, f = ''] = r.amount.split('.')
+  const amount = BigInt(w) * 10n ** BigInt(decimals) + BigInt((f + '0'.repeat(decimals)).slice(0, decimals) || '0')
+  const challenge = fromB64url(review.challenge)
+  await checkSuiTransfer({
+    txBytes: fromB64(review.txBytes),
+    challenge,
+    sender: suiAddressOf(fromB64(rec.publicKey)),
+    to: r.to,
+    asset: r.asset,
+    amount,
+    network,
+    objectTypes: (ids) => suiObjectTypes(network, ids),
+  }).catch((e: Error) => {
+    throw new StellarError(e.message, 'payload_mismatch', 400)
+  })
+  const a = await signChallenge(rec, challenge)
   return { publicKey: rec.publicKey, assertion: assertionWire(a) }
+}
+
+/** Object types from Mysten's public full node: a source independent of Klyro's server. */
+async function suiObjectTypes(network: string, ids: string[]): Promise<Record<string, string>> {
+  const r = await fetch(`https://fullnode.${network}.sui.io:443`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'sui_multiGetObjects', params: [ids, { showType: true }] }),
+    signal: AbortSignal.timeout(10_000),
+  })
+  const j = (await r.json()) as { result?: { data?: { objectId: string; type?: string } }[] }
+  return Object.fromEntries((j.result ?? []).flatMap((o) => (o.data?.type ? [[o.data.objectId, o.data.type]] : [])))
+}
+
+/** Klyro's fee address on mainnet, pinned in the app so a compromised server cannot name another. */
+const MAINNET_FEE_COLLECTOR = 'GCPX2AGLVOZE3LLQMK2INQRB3TOFBXNY6F75MYGCWUPCNLESQOJ6WPPV'
+
+/**
+ * Checks on this device that a prepared Stellar payload authorizes exactly what this device asked
+ * for (plus capped fees to Klyro), before any key signs it (T-1). Throws a StellarError otherwise.
+ */
+async function checkStellar(p: Prepared, request = p.request) {
+  if (!p.payload || !p.entry || !request) throw new StellarError('This request cannot be checked on this device. Update Klyro and try again.', 'unverifiable', 400)
+  const [{ checkStellarPayload }, cfg] = await Promise.all([import('@klyro/sdk/verify/stellar'), stellarConfig()])
+  if (!cfg.network) throw new StellarError('Stellar is not available right now.', 'unavailable', 503)
+  // Mainnet's fee address is pinned in the app. Testnet takes it from the build, else from the server
+  // (a payload made for testnet is worthless on mainnet, so a lie there gains nothing).
+  const feeCollector = cfg.network === 'mainnet' ? MAINNET_FEE_COLLECTOR : ((import.meta.env.VITE_STELLAR_FEE_COLLECTOR as string | undefined) ?? cfg.paymaster ?? null)
+  try {
+    return checkStellarPayload({
+      entry: p.entry,
+      payload: fromB64url(p.payload),
+      account: request.account,
+      action: request.action as never,
+      network: cfg.network,
+      feeCollector,
+      validUntil: p.validUntil,
+      ...(cfg.network === 'testnet' && cfg.usdcIssuer ? { usdcIssuer: cfg.usdcIssuer } : {}),
+    })
+  } catch (e) {
+    throw new StellarError((e as Error).message, 'payload_mismatch', 400)
+  }
 }
 
 export const evm = {
@@ -823,13 +897,19 @@ export const handoff = {
   },
 }
 
+/** What a passkey signs to sign in: sha256(KLYRO_LOGIN_V1 || nonce), computed here, never the server's raw value (T-1). */
+function signInChallenge(nonce: string | undefined) {
+  if (!nonce) throw new StellarError('Sign-in is unavailable: update Klyro and try again.', 'unsupported', 400)
+  return loginChallenge(fromB64url(nonce))
+}
+
 /**
  * Sign-in with any passkey on this device, without knowing the account first: for a passkey made
  * on another browser or device and synced here. Signs in to the server and links the account.
  */
 export async function signInWithAnyPasskey() {
-  const ch = await call<{ id: string; challenge: string }>('POST', '/v1/stellar/auth/discover', {})
-  const assertion = await discoverAssertion(fromB64url(ch.challenge))
+  const ch = await call<{ id: string; nonce?: string }>('POST', '/v1/stellar/auth/discover', {})
+  const assertion = await discoverAssertion(signInChallenge(ch.nonce))
   const v = await call<{ token: string; address: string; publicKey: string; credentialId: string; label: string }>('POST', '/v1/stellar/auth/discover/verify', { id: ch.id, assertion, device: deviceId() })
   setState((s) => ({ ...s, stellar: { address: v.address, createdAt: Date.now() } }))
   writeToken(v.token, v.address)
@@ -861,8 +941,8 @@ export async function ensureSignedIn() {
     confirming ??= phoneConfirm().finally(() => (confirming = null))
     return confirming
   }
-  const ch = await call<{ id: string; challenge: string }>('POST', '/v1/stellar/auth/challenge', { address })
-  const a = await signChallenge(rec, fromB64url(ch.challenge))
+  const ch = await call<{ id: string; nonce?: string }>('POST', '/v1/stellar/auth/challenge', { address })
+  const a = await signChallenge(rec, signInChallenge(ch.nonce))
   const v = await call<{ token: string }>('POST', '/v1/stellar/auth/verify', { id: ch.id, publicKey: rec.publicKey, assertion: assertionWire(a), device: deviceId() })
   writeToken(v.token, address)
 }
@@ -889,6 +969,8 @@ export async function signAndSubmit(p: Prepared, rec: PasskeyRecord) {
 /** Signs with the passkey now; the returned function submits it (so a payment can wait for an undo window). */
 export async function signPrepared(p: Prepared, rec: PasskeyRecord, network: Network = 'stellar'): Promise<() => Promise<Sent>> {
   if (!p.id || !p.payload) throw new StellarError('This action was blocked.', 'blocked', 400)
+  // Starknet payloads are not yet checked on the device (docs/MULTICHAIN_PLAN.md, M-5).
+  if (network === 'stellar') await checkStellar(p)
   const a = await signChallenge(rec, fromB64url(p.payload))
   return () => (network === 'starknet' ? starknet.submit : stellar.submit)(p.id!, rec.publicKey, assertionWire(a))
 }
@@ -943,11 +1025,30 @@ export interface JointResult {
   error?: string
 }
 export const walletJoint = {
-  prepare: (parts: { network: Network; id: string }[]) => call<{ id: string; payload: string }>('POST', '/v1/wallet/joint', { parts }),
+  prepare: (parts: { network: Network; id: string }[]) => call<JointPrepared>('POST', '/v1/wallet/joint', { parts }),
   submit: (id: string, publicKey: string, assertion: Record<string, string>) => call<{ results: JointResult[] }>('POST', '/v1/wallet/joint/submit', { id, publicKey, assertion }),
 }
-/** Signs a joint challenge once with the passkey; the returned function submits it to every network. */
-export async function signJoint(joint: { id: string; payload: string }, rec: PasskeyRecord): Promise<() => Promise<JointResult[]>> {
+export interface JointPrepared {
+  id: string
+  payload: string
+  parts?: { network: Network; id: string }[]
+  hashes?: string[]
+}
+/**
+ * Signs a joint challenge once with the passkey; the returned function submits it to every network.
+ * Checked here first: the challenge is sha256(KLYRO_JOINT_V1 || hashes), and the Stellar part's hash
+ * is the payload of `stellarPart`, which is checked like any Stellar payload (T-1).
+ */
+export async function signJoint(joint: JointPrepared, rec: PasskeyRecord, stellarPart?: Prepared): Promise<() => Promise<JointResult[]>> {
+  const at = joint.parts?.findIndex((x) => x.network === 'stellar') ?? -1
+  if (!stellarPart || !joint.hashes || at < 0 || joint.hashes[at] !== stellarPart.payload) throw new StellarError('This change cannot be checked on this device. Confirm it from the device that started it.', 'unverifiable', 400)
+  const enc = new TextEncoder().encode('KLYRO_JOINT_V1')
+  const hashes = joint.hashes.map(fromB64url)
+  const msg = new Uint8Array(enc.length + 32 * hashes.length)
+  msg.set(enc)
+  hashes.forEach((h, i) => msg.set(h, enc.length + 32 * i))
+  if (toB64url(sha256(msg)) !== joint.payload.replace(/=+$/, '')) throw new StellarError('This request does not match what you asked for. Nothing was signed.', 'payload_mismatch', 400)
+  await checkStellar(stellarPart)
   const a = await signChallenge(rec, fromB64url(joint.payload))
   return async () => (await walletJoint.submit(joint.id, rec.publicKey, assertionWire(a))).results
 }
@@ -1208,13 +1309,14 @@ export const secretBytes = (s: string) => strkeyDecode(s).slice(1)
 export const sessionPublicKey = (secret: string) => strkey(6 << 3, ed25519.getPublicKey(secretBytes(secret)))
 
 /** Signs a prepared payment with a session key (a computer's wallet PIN) and submits it. */
-export function submitWithSession(p: Prepared, sessionKey: string, secret: Uint8Array) {
-  return signWithSession(p, sessionKey, secret)()
+export async function submitWithSession(p: Prepared, sessionKey: string, secret: Uint8Array) {
+  return (await signWithSession(p, sessionKey, secret))()
 }
 
-/** Signs with a session key now; the returned function submits it. */
-export function signWithSession(p: Prepared, sessionKey: string, secret: Uint8Array): () => Promise<Sent> {
+/** Signs with a session key now, after checking the payload on this device (T-1); the returned function submits it. */
+export async function signWithSession(p: Prepared, sessionKey: string, secret: Uint8Array): Promise<() => Promise<Sent>> {
   if (!p.id || !p.payload) throw new StellarError('This action was blocked.', 'blocked', 400)
+  await checkStellar(p)
   const signature = ed25519.sign(fromB64url(p.payload), secret)
   return () => call<Sent>('POST', '/v1/stellar/submit-session', { id: p.id, sessionKey, signature: toB64url(signature) })
 }
@@ -1228,6 +1330,10 @@ export interface ApprovalRequest {
   preview?: Preview | null
   prepId?: string
   payload?: string
+  /** Stellar: what the computer asked for and the authorization entry, checked on the phone before signing. */
+  validUntil?: number
+  action?: StellarAction | null
+  entry?: string | null
   result?: Sent | null
   error?: string | null
 }

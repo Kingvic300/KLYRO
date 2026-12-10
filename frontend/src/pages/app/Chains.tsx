@@ -5,7 +5,7 @@ import { useStellarState } from '../../components/StellarGate'
 import { Button, CopyText, Dot, Empty, Field, PageHead, Panel, Segmented, SkeletonPanel, cx } from '../../components/ui'
 import { reviewStellar } from '../../components/StellarReview'
 import { setState, uid, useStore } from '../../lib/store'
-import { CHAINS, EVM_CHAINS, bridge, cachedDeposit, detectChains, market, myAddress, short, evm, signSuiChallenge, stellar, sui, type BridgeDestination, type BridgeOrder, type ChainId } from '../../lib/stellar'
+import { CHAINS, EVM_CHAINS, bridge, cachedDeposit, detectChains, market, myAddress, short, evm, signSuiTransfer, stellar, sui, type BridgeDestination, type BridgeOrder, type ChainId } from '../../lib/stellar'
 import { Link, useSearchParams } from 'react-router-dom'
 import { toast, ErrorToast } from '../../components/Toast'
 import { Select } from '../../components/Select'
@@ -281,7 +281,7 @@ function SuiAccount() {
                   onClick={async () => {
                     setBusy(true)
                     try {
-                      const s = await signSuiChallenge(review.challenge!)
+                      const s = await signSuiTransfer(review)
                       const r = await sui.submit(review.id!, s.publicKey, s.assertion)
                       toast.success('Sent on Sui', r.digest)
                       setReview(null)

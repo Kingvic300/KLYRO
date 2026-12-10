@@ -13,7 +13,7 @@ import { WALLET_PIN_DIGITS, openWalletPin, walletPin, type WalletPin } from '../
 import { PAID_ONCE } from '../lib/install'
 import { openTapToPay, tapToPay, type TapToPay } from '../lib/tapToPay'
 import { QrCode } from './QrCode'
-import { approvals, myAddress, myPasskey, networkOf, sessionState, short, payStarknetWithSession, signJoint, signPrepared, signWithSession, starknet, starknetConfig, starknetSessionLeft, usdcShortfall, walletMoves, stellar, walletJoint, StellarError, type FeeMode, type Network, type Prepared, type Preview, type Risk, type Sent, type StellarAction } from '../lib/stellar'
+import { approvals, myAddress, myPasskey, networkOf, sessionState, short, payStarknetWithSession, signJoint, signPrepared, signWithSession, starknet, starknetConfig, starknetSessionLeft, usdcShortfall, walletMoves, stellar, walletJoint, StellarError, type FeeMode, type JointPrepared, type Network, type Prepared, type Preview, type Risk, type Sent, type StellarAction } from '../lib/stellar'
 import { refreshStarknet } from './StarknetState'
 import { AnimatedNumber, Button, cx, Skeleton, SkeletonLines } from './ui'
 import { haptic } from './Pro'
@@ -137,7 +137,7 @@ const UNDO_SECS = 5
 function Sheet({ job: j }: { job: Job }) {
   const [p, setP] = useState<Prepared | null>(null)
   // Set when this change covers every account of the wallet: the one challenge the passkey signs.
-  const [joint, setJoint] = useState<{ id: string; payload: string } | null>(null)
+  const [joint, setJoint] = useState<JointPrepared | null>(null)
   // Without joint confirmations: the Starknet part, confirmed right after the Stellar one.
   const [after, setAfter] = useState<Prepared | null>(null)
   const [phase, setPhase] = useState<'loading' | 'topup' | 'moving' | 'review' | 'signing' | 'undo' | 'phone' | 'done' | 'error'>('loading')
@@ -358,7 +358,7 @@ function Sheet({ job: j }: { job: Job }) {
     try {
       let send: () => Promise<Sent>
       if (joint) {
-        const all = await signJoint(joint, rec)
+        const all = await signJoint(joint, rec, p)
         send = async () => {
           const results = await all()
           refreshStarknet()
@@ -427,7 +427,7 @@ function Sheet({ job: j }: { job: Job }) {
     try {
       const secret = await openWalletPin(pinPay.w, pin)
       const a = j.action
-      const send = j.network === 'starknet' && a.type === 'transfer' ? starknetSessionSend(myAddress()!, secret, a.to, a.amount) : signWithSession(await forSession(p), pinPay.w.sessionKey, secret)
+      const send = j.network === 'starknet' && a.type === 'transfer' ? starknetSessionSend(myAddress()!, secret, a.to, a.amount) : await signWithSession(await forSession(p), pinPay.w.sessionKey, secret)
       secret.fill(0)
       if (!(await holdBack())) return undone()
       setPhase('signing')
@@ -449,7 +449,7 @@ function Sheet({ job: j }: { job: Job }) {
     try {
       const secret = await openTapToPay(address, tap.t)
       const a = j.action
-      const send = j.network === 'starknet' && a.type === 'transfer' ? starknetSessionSend(address, secret, a.to, a.amount) : signWithSession(await forSession(p), tap.t.sessionKey, secret)
+      const send = j.network === 'starknet' && a.type === 'transfer' ? starknetSessionSend(address, secret, a.to, a.amount) : await signWithSession(await forSession(p), tap.t.sessionKey, secret)
       secret.fill(0)
       if (!(await holdBack())) return undone()
       setPhase('signing')
