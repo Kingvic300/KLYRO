@@ -240,7 +240,7 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
   return (
     <Panel label="Buy USDC with naira" aside={<ShoppingCart className="size-3.5 text-dim" />}>
       <div className="space-y-3 p-5">
-        <p className="text-sm text-dim">Send naira from your bank and get USDC, a digital dollar (1 USDC = $1), in your Klyro wallet.</p>
+        <p className="text-sm text-dim">Send naira from your bank and get USDC, a digital dollar (1 USDC = $1), in your Klyro wallet on Stellar.</p>
         <Field label="You pay" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} suffix="NGN" />
         <div className="flex flex-wrap gap-2">
           {[5_000, 20_000, 50_000, 100_000].filter((x) => x <= opts.maxNgn).map((x) => (
