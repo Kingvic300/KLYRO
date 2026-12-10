@@ -1,0 +1,19 @@
+{
+  "environment": {
+    "browser": "Playwright Chromium, headless",
+    "authenticator": "CDP virtual WebAuthn authenticator (ctap2, internal, resident keys, UV) — not physical hardware",
+    "stellar": "testnet",
+    "sui": "testnet (address only)"
+  },
+  "wallet created with a passkey on Stellar testnet": {
+    "address": "CCTCCI6W22LD6BJ6IGG2PKXPEF5QMNL4EBO5VIAUDOEQJZGTAL4KWZA5"
+  },
+  "accounts listed with their lifecycle": {
+    "stellar": "Ready to receive",
+    "sui": "Active",
+    "evm": "Address ready · Receive only"
+  },
+  "protections worded by where they hold; Sui claims none it lacks": {},
+  "a paused chain shows as paused and hides its send form": {},
+  "resumed: the send form is back": {}
+}
