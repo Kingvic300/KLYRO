@@ -96,6 +96,28 @@ export const mails = {
       app,
     ),
 
+  /** Receipt for a swap the wallet made: what went in, what came back. */
+  swapDone: (app: string, r: { amountIn: string; assetIn: string; amountOut: string; assetOut: string; address: string; at: Date; tx: string; explorer: string }): RenderedMail =>
+    renderMail(
+      {
+        subject: `Swap successful: ${r.amountIn} ${r.assetIn} to ${r.amountOut} ${r.assetOut}`,
+        preheader: `You swapped ${r.amountIn} ${r.assetIn} to ${r.amountOut} ${r.assetOut}.`,
+        tag: { text: 'Swap successful', tone: 'ok' },
+        title: 'Swap successful',
+        body: [`You swapped ${r.amountIn} ${r.assetIn} to ${r.amountOut} ${r.assetOut}. The ${r.assetOut} is in your Klyro wallet now. Keep this email as your receipt.`],
+        rows: [
+          ['You swapped', `${r.amountIn} ${r.assetIn}`],
+          ['You got', `${r.amountOut} ${r.assetOut}`],
+          ['Wallet', short(r.address)],
+          ['When', r.at.toUTCString()],
+          ['Transaction', short(r.tx)],
+        ],
+        button: { label: 'View on the network', url: r.explorer },
+        reason: `${WALLET_REASON} Turn receipts off in Settings, Email.`,
+      },
+      app,
+    ),
+
   /** Queued account notifications (recovery, signers, limits, guardians). */
   notification: (app: string, kind: string, d: Record<string, any>): RenderedMail => {
     const acct: [string, string][] = d.account ? [['Account', String(d.account)]] : []

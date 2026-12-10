@@ -798,7 +798,7 @@ export class StellarService {
     await afterSuccess(ctx, n, prep.account, prep.action, key)
     // Fees owed from before: this transaction settled the ones it carried. Nothing is added: fees are paid on the spot.
     await changeFeesOwed(ctx, prep.account, -BigInt(prep.owedPaid ?? '0'))
-    await event(ctx, { address: prep.account, kind: what.kind, title: what.title, detail: { ...detail, feeStroops: sent.feeCharged, ledger: sent.ledger }, txHash: sent.hash, ipHash: ipHash })
+    await event(ctx, { address: prep.account, kind: what.kind, title: what.kind === 'swap' ? what.title.replace(/^Swap (.+) for (.+)$/, 'Swap successful: $1 to $2') : what.title, detail: { ...detail, feeStroops: sent.feeCharged, ledger: sent.ledger }, txHash: sent.hash, ipHash: ipHash })
     const outcome = prep.requestId ? await markPaid(ctx, n, prep.requestId, prep.account, sent.hash, prep.appFee?.transfer ?? (prep.action.type === 'transfer' ? prep.action.amount : null), prep.appFee?.amount ?? null) : null
     const result = { hash: sent.hash, ledger: sent.ledger, feeStroops: sent.feeCharged, explorer: explorerTx(n, sent.hash), receipt: `/v1/stellar/receipts/${sent.hash}`, outcome }
     await settleApproval(i.id, { status: 'approved', result })

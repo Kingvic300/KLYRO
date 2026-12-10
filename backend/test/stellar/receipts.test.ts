@@ -26,7 +26,7 @@ describe('payment receipts', () => {
   beforeEach(async () => {
     mail().sent.length = 0
     await ctx.redis.del('st:rcpt:seen')
-    for (const t of ['stellar_receipts', 'stellar_incoming', 'stellar_emails']) await ctx.db.query(`delete from ${t} where address = $1`, [ME])
+    for (const t of ['stellar_receipts', 'stellar_incoming', 'stellar_emails', 'stellar_events']) await ctx.db.query(`delete from ${t} where address = $1`, [ME])
   })
   const incoming = (tx: string, amount: string, at = 'now()') => ctx.db.query(`insert into stellar_incoming (address, tx, asset, from_address, amount, at) values ($1,$2,'USDC',$3,$4, ${at})`, [ME, tx, PAYER, amount])
   const verified = (receipts = true) => ctx.db.query(`insert into stellar_emails (address, email, verified_at, receipts, receipts_since) values ($1, 'ada@example.com', now(), $2, now() - interval '1 minute')`, [ME, receipts])
@@ -48,6 +48,15 @@ describe('payment receipts', () => {
       { tx: 'tx-1', status: 'sent' },
       { tx: 'tx-dust', status: 'skipped' },
     ])
+  })
+
+  it('mails a swap as "Swap successful", not as money received', async () => {
+    await verified()
+    await ctx.db.query(`insert into stellar_events (address, kind, title, detail, tx_hash) values ($1, 'swap', 'Swap successful: 10 XLM to USDC', $2, 'tx-swap')`, [ME, JSON.stringify({ action: { type: 'swap', from: 'XLM', to: 'USDC', amount: '10', minOut: '2.9' } })])
+    await incoming('tx-swap', '2.95')
+    await receiptTick(ctx)
+    expect(mine().map((m) => m.subject)).toEqual(['Swap successful: 10 XLM to 2.95 USDC'])
+    expect(mine()[0].text).toContain('You swapped 10 XLM to 2.95 USDC')
   })
 
   it('sends nothing when receipts are off or the email is unverified', async () => {

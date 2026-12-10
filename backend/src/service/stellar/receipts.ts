@@ -45,9 +45,12 @@ export async function receiptTick(ctx: Ctx) {
 
 async function mailNew(ctx: Ctx, n: NonNullable<ReturnType<typeof stellarNet>>, w: { address: string; email: string; since: Date }) {
   // A forwarded deposit arrives from Klyro's deposit account: name who actually paid, as the app does.
-  const { rows } = await ctx.db.query<{ tx: string; asset: string; from_address: string; payer: string; amount: string; at: Date; name: string | null }>(
-    `select i.tx, i.asset, i.from_address, coalesce(d.from_address, i.from_address) as payer, i.amount, i.at, u.name
+  // A swap's output also lands here: it gets a "Swap successful" receipt instead of "You received".
+  const { rows } = await ctx.db.query<{ tx: string; asset: string; from_address: string; payer: string; amount: string; at: Date; name: string | null; swap_in: string | null; swap_from: string | null }>(
+    `select i.tx, i.asset, i.from_address, coalesce(d.from_address, i.from_address) as payer, i.amount, i.at, u.name, s.amount as swap_in, s.from_asset as swap_from
        from stellar_incoming i
+       left join lateral (select detail->'action'->>'amount' as amount, detail->'action'->>'from' as from_asset from stellar_events
+                           where address = i.address and kind = 'swap' and tx_hash = i.tx and status = 'confirmed' limit 1) s on true
        left join lateral (select from_address from stellar_deposits where forward_tx = i.tx and address = i.address and from_address is not null limit 1) d on true
        left join lateral (select name from stellar_usernames where address = coalesce(d.from_address, i.from_address) and ${LIVE} limit 1) u on true
       where i.address = $1 and i.at >= $2
@@ -67,7 +70,9 @@ async function mailNew(ctx: Ctx, n: NonNullable<ReturnType<typeof stellarNet>>, 
     try {
       await ctx.email!.send({
         to: w.email,
-        ...mails.paymentReceived(ctx.cfg.APP_URL, { amount: r.amount, asset: r.asset, from: r.payer, fromName: r.name ? `@${r.name}` : null, address: w.address, at: new Date(r.at), tx: r.tx, explorer: explorerTx(n, r.tx) }),
+        ...(r.swap_in && r.swap_from
+          ? mails.swapDone(ctx.cfg.APP_URL, { amountIn: r.swap_in, assetIn: r.swap_from, amountOut: r.amount, assetOut: r.asset, address: w.address, at: new Date(r.at), tx: r.tx, explorer: explorerTx(n, r.tx) })
+          : mails.paymentReceived(ctx.cfg.APP_URL, { amount: r.amount, asset: r.asset, from: r.payer, fromName: r.name ? `@${r.name}` : null, address: w.address, at: new Date(r.at), tx: r.tx, explorer: explorerTx(n, r.tx) })),
       })
       await ctx.db.query(`update stellar_receipts set status = 'sent' where address = $1 and tx = $2 and asset = $3 and from_address = $4`, key)
       sent++

@@ -235,7 +235,7 @@ function StellarSwap() {
         ? await reviewStellar({ type: 'swap', from, to, amount, minOut: q.minOut, quoteId: q.quoteId! }, { network: 'starknet' })
         : await reviewStellar({ type: 'swap', from: from as 'XLM' | 'USDC', to: to as 'XLM' | 'USDC', amount, minOut: q.minOut, deadline: q.deadline! })
       if (sent) {
-        toast.success('Swapped', `${amount} ${from} for at least ${q.minOut} ${to}`)
+        toast.success('Swap successful', `You swapped ${amount} ${from} to at least ${q.minOut} ${to}`)
         reload()
         refreshStarknet()
       }

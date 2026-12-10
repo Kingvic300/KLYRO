@@ -263,7 +263,7 @@ export class StarknetService {
       if (deploy) await event(ctx, { address: prep.address, wallet: prep.wallet, kind: 'account', title: 'Account activated', detail: { feeMode: 'creation' }, txHash: sent.hash })
     }
     await ctx.db.query('update stellar_devices set last_used_at = now() where address = $1 and public_key = $2', [prep.wallet, Buffer.from(key)]).catch(() => {})
-    await event(ctx, { address: prep.address, wallet: prep.wallet, kind: what.kind, title: what.title, detail: { ...detail, feeFri: sent.feeFri, block: sent.block }, txHash: sent.hash, ipHash })
+    await event(ctx, { address: prep.address, wallet: prep.wallet, kind: what.kind, title: what.kind === 'swap' ? what.title.replace(/^Swap (.+) for (.+)$/, 'Swap successful: $1 to $2') : what.title, detail: { ...detail, feeFri: sent.feeFri, block: sent.block }, txHash: sent.hash, ipHash })
     const result = { hash: sent.hash, ledger: sent.block ?? 0, feeStroops: '0', feeFri: sent.feeFri, explorer: explorerTx(n, sent.hash), network: `starknet-${n.name}`, receipt: null, outcome: null }
     await settleApproval(ctx, i.id, { status: 'approved', result })
     return result

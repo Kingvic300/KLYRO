@@ -476,7 +476,7 @@ function Sheet({ job: j }: { job: Job }) {
   if (phase === 'done' && sent && a.type === 'swap')
     return (
       <SuccessScreen
-        verb="Swapped"
+        verb="Swap successful"
         big={`+${+a.minOut} ${a.to}`}
         sub={`at least, for ${+a.amount} ${a.from}`}
         chip={{ label: 'You paid', name: `${+a.amount} ${a.from}`, sub: 'Through Soroswap on Stellar', icon: <ArrowLeftRight className="size-4" /> }}
