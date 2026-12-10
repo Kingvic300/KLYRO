@@ -9,6 +9,7 @@
 import { toB64url, fromB64url, sha256 } from './bytes.js'
 import { signChallenge, type PasskeyRecord } from './passkey.js'
 import { encodeActionMessage, encodeCreateMessage, encodeInitRecoveryMessage, type Action, type Policy } from './protocol.js'
+import { loginChallenge } from './login.js'
 
 export interface WireAssertion {
   credentialId: string
@@ -156,7 +157,7 @@ export class KlyroClient {
   }
 
   private async challenge(purpose: 'session' | 'register' | 'lookup', credentialId?: string) {
-    return this.request<{ challengeId: string; challenge: string }>('POST', '/v1/auth/challenge', { purpose, credentialId }, { auth: false })
+    return this.request<{ challengeId: string; challenge: string; nonce?: string }>('POST', '/v1/auth/challenge', { purpose, credentialId }, { auth: false })
   }
 
   /** Creates (sponsored) the smart account for a brand-new signer and signs in. */
@@ -180,7 +181,9 @@ export class KlyroClient {
   /** Signs in with a known signer. `lookup: true` uses the discoverable (new device) flow. */
   async signIn(signer: AssertionSigner, opts: { lookup?: boolean } = {}) {
     const ch = await this.challenge(opts.lookup ? 'lookup' : 'session', opts.lookup ? undefined : signer.credentialId)
-    const assertion = await signer.sign(fromB64url(ch.challenge))
+    // Sign sha256(KLYRO_LOGIN_V1 || nonce), computed here: never a raw value the server chose (T-1).
+    if (!ch.nonce) throw new KlyroApiError('This server does not support safe sign-in challenges.', 'unsupported', 400)
+    const assertion = await signer.sign(loginChallenge(fromB64url(ch.nonce)))
     const out = await this.request('POST', opts.lookup ? '/v1/accounts/lookup' : '/v1/auth/session', { challengeId: ch.challengeId, assertion }, { auth: false })
     this.session = out.session
     return out as { account: { address: string; vault: string; network: string }; session: Session }

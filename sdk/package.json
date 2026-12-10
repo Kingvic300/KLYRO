@@ -25,6 +25,18 @@
     "./connect/server": {
       "types": "./dist/connect-server.d.ts",
       "import": "./dist/connect-server.js"
+    },
+    "./login": {
+      "types": "./dist/login.d.ts",
+      "import": "./dist/login.js"
+    },
+    "./verify/stellar": {
+      "types": "./dist/verify-stellar.d.ts",
+      "import": "./dist/verify-stellar.js"
+    },
+    "./verify/sui": {
+      "types": "./dist/verify-sui.d.ts",
+      "import": "./dist/verify-sui.js"
     }
   },
   "files": [
@@ -37,9 +49,11 @@
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
+    "@mysten/sui": "^3.0.1",
     "@noble/curves": "^2.4.0",
     "@noble/hashes": "^2.4.0",
-    "@scure/base": "^2.4.0"
+    "@scure/base": "^2.4.0",
+    "@stellar/stellar-sdk": "^17.4.0"
   },
   "license": "MIT",
   "devDependencies": {
