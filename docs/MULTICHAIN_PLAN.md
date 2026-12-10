@@ -690,6 +690,53 @@ Deviations and what is left:
 6. **Profiles are code, not data.** Changing what a chain can do is a code change with tests, by design. Only
    the on/off switch is data.
 
+### M-4 status (2026-12-10): done
+
+- **Accounts list:** `/app/networks` opens with "Your accounts on every network"
+  (`frontend/src/components/ChainAccounts.tsx`), drawn from `GET /v1/me/accounts` and `GET /v1/chains`. Each
+  chain account shows:
+  - its address and lifecycle (Address ready, Ready to receive, Active, Paused by Klyro, Not running here,
+    Suspended, Unavailable);
+  - what controls it and its key count;
+  - "Receive only" where the chain cannot send;
+  - "What protects this account", grouped by where each rule holds: enforced by the account itself, checked by
+    Klyro only when you send through Klyro, or not available on this network.
+
+  The list asks for the server sign-in only when the person taps "Show my accounts", so opening the page never
+  prompts for a passkey.
+- **Capability-driven screens:** `frontend/src/lib/capabilities.ts` holds the profiles and the wording.
+  - **Sui panel:** it hides its send form when Sui cannot send or is paused, and says why. Its protection text
+    now comes from the profile.
+  - **Base panel:** it takes its send wording from the profile.
+- **Fixed a false claim.** The Sui panel said "Limits, lock and allowlist apply on Sui only to transactions Klyro
+  sponsors". `sui.service` checks none of them, and now the panel says so.
+- **Paused chains fail fast.** The API client no longer retries a `503 chain_paused` for about 20 seconds; it
+  shows the reason at once.
+- **Browser E2E:** `frontend/e2e/accounts.e2e.ts` (`npm run e2e:accounts -w frontend`).
+  - **Setup:** the real frontend and backend, Postgres and Redis, Stellar testnet (the wallet is created by the
+    testnet factory) and Sui testnet. It runs in Playwright Chromium with Chrome's virtual WebAuthn
+    authenticator.
+  - **Checks:**
+    - the rows and their lifecycle;
+    - the protection wording on Stellar and Sui;
+    - that the Sui panel's old claim is gone;
+    - that a staff pause shows as "Paused by Klyro" and removes the Sui send form;
+    - that resuming brings the form back.
+  - **Result:** passed. Screenshots and `evidence.json` are in `docs/evidence/accounts-ui/`.
+
+Limits:
+
+1. **The E2E runs as a phone** (mobile Chromium). On a computer Klyro asks for a phone passkey over hybrid
+   transport, which a virtual authenticator cannot provide. The desktop layout of this panel was not driven by
+   the test.
+2. **A virtual authenticator is not hardware.** No physical device or synced passkey was tested.
+3. **Only `/app/networks` is driven by profiles.** Pay to a Starknet address, Receive on Starknet and the
+   Stellar-only features (cash-out, bills, automations) still decide from their own configuration. A paused
+   chain still refuses there (`503 chain_paused`, shown as an error), but the form is not hidden in advance.
+4. **The new Stellar account showed "Ready to receive"** within the first minute. Its on-chain status is checked
+   at most once a minute, so it turns Active on a later visit.
+5. **No new UI to add devices per chain.** Device fan-out comes in M-5.
+
 Phases 6 and 7 of the brief (more chains, public launch) start after M-11, M-12 and M-14. New chains start as
 `watch_only` adapters and are promoted only with testnet evidence.
 
