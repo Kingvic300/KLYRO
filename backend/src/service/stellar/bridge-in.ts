@@ -15,7 +15,7 @@
  * so nothing else the paymaster receives can be mistaken for a deposit.
  */
 import type { Ctx } from '../../configuration/context'
-import { bad, unavailable } from '../../exception/errors'
+import { ApiError, bad, unavailable } from '../../exception/errors'
 import { randomToken } from '../../utils/encoding'
 import { fromUnits } from './actions'
 import { CHAINS, bridgeOff, catalog, oc } from './bridge'
@@ -121,6 +121,11 @@ export async function quoteIn(ctx: Ctx, address: string, i: { sourceAsset: strin
       deadline: deadline.toISOString(),
       referral: 'klyro',
     },
+  }).catch((e: unknown) => {
+    // 1Click names its minimum in the coin's smallest units ("try at least 8300"): say it in the coin.
+    const m = e instanceof ApiError ? /too low.*?at least (\d+)/i.exec(e.message) : null
+    if (m) throw bad(`That is below the bridge's minimum. Send at least ${fmt(m[1], src.decimals)} ${src.symbol}.`)
+    throw e
   })
   if (!q.quote.depositAddress) throw unavailable('The bridge gave no deposit address.', 'bridge_unavailable')
   const id = `bin_${randomToken(8)}`

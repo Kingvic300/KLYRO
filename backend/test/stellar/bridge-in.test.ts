@@ -77,6 +77,17 @@ describe('receiving from other chains', () => {
     expect(q.order).toMatchObject({ amount: '0.003', deposit: { address: 'bc1qdeposit1' }, expectedUsdc: '149.5656374', status: 'awaiting_deposit' })
   })
 
+  it("says the bridge's minimum in the coin, not in raw units", async () => {
+    const real = ctx.fetch
+    ctx.fetch = (async (url: string, init?: RequestInit) =>
+      String(url).endsWith('/v0/quote') ? new Response(JSON.stringify({ message: 'Amount is too low for bridge, try at least 8300' }), { status: 400 }) : real(url, init)) as typeof fetch
+    try {
+      await expect(btc()).rejects.toThrow("That is below the bridge's minimum. Send at least 0.000083 BTC.")
+    } finally {
+      ctx.fetch = real
+    }
+  })
+
   it('credits only what Stellar shows arrived, minus the fee, once', async () => {
     const { order } = await btc()
     world.status = 'PROCESSING'

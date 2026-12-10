@@ -425,7 +425,7 @@ function ReceiveFlow() {
       <div className="space-y-4 p-5">
         <p className="text-sm text-dim">Send BTC, USDT or USDC from another network. It arrives here as USDC on Stellar.</p>
         <Select label="Send from" value={src} onChange={setSrc} options={opts.sources.map((x) => ({ value: x.assetId, label: `${x.symbol} on ${x.chainName}` }))} />
-        <Field label="Amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} suffix={s?.symbol} hint="The bridge sets a minimum, currently about $100." />
+        <Field label="Amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} suffix={s?.symbol} hint={s?.symbol === 'BTC' ? 'The bridge sets a minimum, about 0.000083 BTC (around $4) right now.' : 'The bridge sets a small minimum; it tells you if the amount is too low.'} />
         <Field
           label={`Your ${s?.chainName ?? ''} address, for refunds`}
           placeholder={s?.chain === 'btc' ? 'bc1…' : s?.chain === 'tron' ? 'T…' : 'Your address there'}
