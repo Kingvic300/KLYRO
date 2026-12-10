@@ -7,10 +7,11 @@
  * bridge. Bringing in (BTC, USDT, USDC from elsewhere) always arrives as USDC on Stellar.
  */
 import { useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { motion } from 'motion/react'
-import { ArrowDownLeft, ArrowRight, ArrowUpRight, ExternalLink, Loader2, Route as RouteIcon, TriangleAlert } from 'lucide-react'
+import { ArrowDownLeft, ArrowRight, ArrowUpRight, ExternalLink, Loader2, Route as RouteIcon, ShoppingCart, TriangleAlert } from 'lucide-react'
 import { reviewStellar } from '../../components/StellarReview'
+import { useStellarState } from '../../components/StellarGate'
 import { Button, CopyText, Field, PageHead, Panel, Segmented, Skeleton, ago, cx } from '../../components/ui'
 import { QrCode } from '../../components/QrCode'
 import { Select } from '../../components/Select'
@@ -135,6 +136,7 @@ function destinations(cctp: CrossChainRoute[], bridged: BridgeDestination[]): De
 function SendFlow() {
   const address = myAddress()!
   const mine = useBaseAddress()
+  const { state: wallet } = useStellarState()
   const [params] = useSearchParams()
   const [cctp, setCctp] = useState<CrossChainRoute[] | null>(null)
   const [bridged, setBridged] = useState<{ available: boolean; reason?: string; destinations: BridgeDestination[] } | null>(null)
@@ -186,7 +188,12 @@ function SendFlow() {
   const fee = viaCctp && okAmount && route?.fees.klyroBps != null ? +(Math.ceil(((Number(amount) * route.fees.klyroBps) / 10_000) * 1e6) / 1e6 + flat).toFixed(6) : null
   const gasFee = typeof gas === 'string' ? Number(gas) : null
   const total = fee != null && gasFee != null ? +(Number(amount) + fee + gasFee).toFixed(6) : null
-  const ready = okAmount && okTo && !busy && (viaCctp ? typeof gas === 'string' : !!assetId)
+  // What the account holds (null until the wallet has loaded): a send it can't cover is stopped here.
+  const have = wallet ? Number(wallet.balances[asset] ?? 0) : null
+  const empty = wallet ? !(Number(wallet.balances.USDC ?? 0) > 0) && !(Number(wallet.balances.XLM ?? 0) > 0) : false
+  const needs = okAmount ? (viaCctp ? total : Number(amount)) : null
+  const short_ = have != null && needs != null && needs > have
+  const ready = okAmount && okTo && !busy && !short_ && !empty && (viaCctp ? typeof gas === 'string' : !!assetId)
 
   const send = async () => {
     setBusy(true)
@@ -215,6 +222,7 @@ function SendFlow() {
   return (
     <Panel label="Send to another chain" aside={<RoutePill cctp={viaCctp} />}>
       <div className="space-y-4 p-5">
+        {empty && <BuyFirst />}
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-3">
             <span className="text-sm text-dim">You send</span>
@@ -226,7 +234,19 @@ function SendFlow() {
             value={amount}
             onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))}
             suffix={asset}
-            hint={viaCctp && limits ? `${limits.minUsdc} to ${limits.maxUsdc.toLocaleString()} USDC, up to 6 decimals.` : undefined}
+            hint={
+              short_ && !empty ? (
+                <span className="text-bad">
+                  Not enough {asset}: you have {+have!.toFixed(asset === 'USDC' ? 2 : 4)}
+                  {viaCctp ? ` and this needs ${total} with fees` : ''}.{' '}
+                  <Link to="/app/buy" className="font-medium underline underline-offset-2">
+                    Buy USDC with naira
+                  </Link>
+                </span>
+              ) : (
+                [have != null && `You have ${+have.toFixed(asset === 'USDC' ? 2 : 4)} ${asset}.`, viaCctp && limits && `${limits.minUsdc} to ${limits.maxUsdc.toLocaleString()} USDC.`].filter(Boolean).join(' ') || undefined
+              )
+            }
           />
         </div>
 
@@ -281,6 +301,22 @@ function SendFlow() {
     </Panel>
   )
 }
+
+/** Nothing to send yet: the way in is naira. */
+const BuyFirst = () => (
+  <div className="flex items-center gap-3 rounded-2xl border border-acid/40 bg-acid/8 p-3.5">
+    <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-acid text-on-acid">
+      <ShoppingCart className="size-[18px]" strokeWidth={2} />
+    </span>
+    <span className="min-w-0 flex-1 text-sm">
+      <span className="block font-semibold">You have no USDC or XLM to send yet</span>
+      <span className="block text-dim">Buy USDC with naira by bank transfer, then send it to any network from here.</span>
+    </span>
+    <Link to="/app/buy" className="shrink-0 rounded-full bg-acid px-3.5 py-2 text-xs font-semibold text-on-acid hover:opacity-90">
+      Buy with naira
+    </Link>
+  </div>
+)
 
 const RoutePill = ({ cctp }: { cctp: boolean }) => (
   <span className={cx('shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium', cctp ? 'bg-mint/15 text-mint' : 'bg-raise text-dim')}>
