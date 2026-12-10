@@ -16,6 +16,7 @@ import { textLinkedPhone } from './phones'
 import type { Ctx } from '../../configuration/context'
 import { unavailable } from '../../exception/errors'
 import { paymasterTransfer } from './core'
+import { refundToWallet } from './deposits'
 import { toUnits } from './actions'
 import { stellarNet } from './net'
 
@@ -279,7 +280,7 @@ async function refundBill(ctx: Ctx, o: Record<string, any>, error: string) {
   if (!rowCount) return { status: 'failed' as const, error } // someone else already handled it
   const n = stellarNet(ctx)!
   try {
-    const r = await paymasterTransfer(n, n.usdcSac, o.paid_by ?? o.address, toUnits(o.amount_usdc))
+    const r = await refundToWallet(ctx, n, n.usdcSac, o.paid_by ?? o.address, toUnits(o.amount_usdc))
     await ctx.db.query(`update bill_orders set status = 'refunded', refund_tx = $2, updated_at = now() where id = $1`, [o.id, r.hash])
     await ctx.db.query(`update payment_requests set status = 'refunded' where id = $1`, [o.request_id])
     return { status: 'refunded' as const, error }

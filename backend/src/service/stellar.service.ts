@@ -981,6 +981,8 @@ export class StellarService {
   async getAccountsByAddressMonth(wallet: string, query: Reader) {
     const ctx = this.ctx
     const q = query(z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional() }))
+    // This month: pick up money that arrived since the last look (refunds, swap proceeds, payments).
+    if (!q.month || q.month === new Date().toISOString().slice(0, 7)) await scanIncoming(ctx, net(ctx), wallet)
     return await monthSummary(ctx, wallet, q.month)
   }
 

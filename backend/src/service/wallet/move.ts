@@ -17,6 +17,7 @@ import { randomToken } from '../../utils/encoding'
 import { muxed } from '../stellar/actions'
 import { bridgeOff, oc, refundTo } from '../stellar/bridge'
 import { paymasterTransfer } from '../stellar/core'
+import { refundToWallet } from '../stellar/deposits'
 import { stellarNet, tokens } from '../stellar/net'
 import { starknetNet } from '../starknet/net'
 import { walletAccount } from '../starknet/wallet'
@@ -194,7 +195,7 @@ async function payBack(ctx: Ctx, m: Record<string, any>) {
   const { rows } = await ctx.db.query(`update wallet_moves set refund_tx = 'sending', updated_at = now() where id = $1 and status = 'refunding' and refund_tx is null returning *`, [m.id])
   if (!rows[0]) return m
   try {
-    const sent = await paymasterTransfer(n, tokens(n).USDC.contract, m.wallet, BigInt(m.refund_amount))
+    const sent = await refundToWallet(ctx, n, tokens(n).USDC.contract, m.wallet, BigInt(m.refund_amount))
     return (await ctx.db.query(`update wallet_moves set status = 'refunded', refund_tx = $2, updated_at = now() where id = $1 returning *`, [m.id, sent.hash])).rows[0]
   } catch (e) {
     return (await ctx.db.query(`update wallet_moves set error = $2, updated_at = now() where id = $1 returning *`, [m.id, `refund to the wallet failed: ${(e as Error).message.slice(0, 200)}`])).rows[0]

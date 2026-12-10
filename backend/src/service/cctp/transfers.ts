@@ -22,7 +22,7 @@ import { usdPrice } from '../../gateway/market'
 import { bad, unavailable } from '../../exception/errors'
 import { randomToken } from '../../utils/encoding'
 import { fromUnits, toUnits } from '../stellar/actions'
-import { paymasterTransfer } from '../stellar/core'
+import { refundToWallet } from '../stellar/deposits'
 import { event } from '../stellar/events'
 import { stellarNet, tokens, type StellarDeployment } from '../stellar/net'
 import { DOMAIN, STELLAR_CCTP, attestation, burnFromStellar, evmBytes32, toCctp } from './cctp'
@@ -246,7 +246,7 @@ export async function fundCctp(ctx: Ctx, requestId: string, payer: string) {
       return { status: 'requires_attention' as const, order: up.rows[0] }
     }
     const total = toUnits(o.amount) + toUnits(o.fee)
-    const back = await paymasterTransfer(n, tokens(n).USDC.contract, payer, total).catch(() => null)
+    const back = await refundToWallet(ctx, n, tokens(n).USDC.contract, payer, total).catch(() => null)
     const up = await ctx.db.query(`update cctp_transfers set status = $2, refund_amount = $3, refund_tx = $4, error = $5, updated_at = now() where id = $1 returning *`, [
       o.id,
       back ? 'refunded' : 'requires_attention',

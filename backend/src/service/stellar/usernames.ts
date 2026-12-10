@@ -8,7 +8,7 @@
  */
 import type { Ctx } from '../../configuration/context'
 import { toUnits } from './actions'
-import { paymasterTransfer } from './core'
+import { refundToWallet } from './deposits'
 import { stellarNet } from './net'
 
 export const GRACE_DAYS = 7
@@ -88,7 +88,7 @@ async function refundUsername(ctx: Ctx, o: Record<string, any>, error: string) {
   await ctx.db.query(`update username_orders set status = 'failed', error = $2, updated_at = now() where id = $1`, [o.id, error])
   const n = stellarNet(ctx)!
   try {
-    const r = await paymasterTransfer(n, n.usdcSac, o.paid_by ?? o.address, toUnits(o.price_usdc))
+    const r = await refundToWallet(ctx, n, n.usdcSac, o.paid_by ?? o.address, toUnits(o.price_usdc))
     await ctx.db.query(`update username_orders set status = 'refunded', refund_tx = $2, updated_at = now() where id = $1`, [o.id, r.hash])
     await ctx.db.query(`update payment_requests set status = 'refunded' where id = $1`, [o.request_id])
     return { status: 'refunded' as const, name: o.name as string, error }

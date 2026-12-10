@@ -12,7 +12,7 @@
 import { Keypair } from '@stellar/stellar-sdk'
 import type { Ctx } from '../../configuration/context'
 import { paymasterTransfer } from './core'
-import { muxed, toUnits } from './actions'
+import { fromUnits, muxed, toUnits } from './actions'
 import { stellarNet, tokens, type StellarDeployment } from './net'
 
 const HORIZON = { mainnet: 'https://horizon.stellar.org', testnet: 'https://horizon-testnet.stellar.org' } as const
@@ -59,6 +59,19 @@ export async function recordIncoming(ctx: Ctx, address: string, tx: string, asse
   await ctx.db
     .query(`insert into stellar_incoming (address, tx, asset, from_address, amount, at) values ($1,$2,$3,$4,$5, now()) on conflict do nothing`, [address, tx, asset, from, amount.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '')])
     .catch((e: Error) => ctx.log.warn({ err: e.message }, 'incoming save failed'))
+}
+
+/**
+ * Pays money back to a wallet (a refund, a returned difference) and counts it as money in for the
+ * monthly summary at once, rather than waiting for the transfer-event scan to notice it. Same key
+ * as that scan (tx, asset, the paying account), so it is never counted twice.
+ */
+export async function refundToWallet(ctx: Ctx, n: Parameters<typeof paymasterTransfer>[0], sac: string, to: string, amount: bigint) {
+  const sent = await paymasterTransfer(n, sac, to, amount)
+  const d = n as Partial<StellarDeployment>
+  const asset = sac === d.usdcSac ? 'USDC' : sac === d.xlmSac ? 'XLM' : null
+  if (asset) await recordIncoming(ctx, to, sent.hash, asset, n.paymaster.publicKey(), fromUnits(amount))
+  return sent
 }
 
 /** Reads new payments to the deposit account and forwards them (worker). */

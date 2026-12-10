@@ -21,6 +21,7 @@ import type { Ctx } from '../../configuration/context'
 import { ApiError, bad, unavailable } from '../../exception/errors'
 import { randomToken } from '../../utils/encoding'
 import { paymasterTransfer } from './core'
+import { refundToWallet } from './deposits'
 import { fromUnits, toUnits } from './actions'
 import { stellarNet, tokens } from './net'
 import { event } from './events'
@@ -235,7 +236,7 @@ async function payBack(ctx: Ctx, o: Record<string, any>) {
     // A failed payout costs the user nothing: Klyro's fee goes back with Linq's refund.
     // (Only when Klyro collected it: an order Klyro never funded had no fee paid.)
     const back = toUnits(o.refund_amount) + (o.fee_usdc && o.deposit_tx ? toUnits(o.fee_usdc) : 0n)
-    const sent = await paymasterTransfer(n, tokens(n).USDC.contract, o.address, back)
+    const sent = await refundToWallet(ctx, n, tokens(n).USDC.contract, o.address, back)
     const done = await ctx.db.query(`update cashout_orders set status = 'refunded', refund_amount = $3, refund_tx = $2, updated_at = now() where id = $1 returning *`, [o.id, sent.hash, fromUnits(back)])
     return done.rows[0]
   } catch (e) {
@@ -276,7 +277,7 @@ export async function fundCashout(ctx: Ctx, requestId: string, payer: string) {
     await notifyVia(ctx, up.rows[0])
     // Linq asked for less than the quote (the rate moved in the user's favour): the rest goes back.
     const extra = toUnits(o.amount_usdc) - toUnits(order.amount_usdc)
-    if (extra > 0n) await paymasterTransfer(n, tokens(n).USDC.contract, payer, extra).catch((e) => ctx.log.error({ order: o.id, err: (e as Error).message }, 'returning the cash-out difference failed'))
+    if (extra > 0n) await refundToWallet(ctx, n, tokens(n).USDC.contract, payer, extra).catch((e) => ctx.log.error({ order: o.id, err: (e as Error).message }, 'returning the cash-out difference failed'))
     return { status: 'deposited' as const, order: up.rows[0] }
   } catch (e) {
     if (sentHash) {
@@ -285,7 +286,7 @@ export async function fundCashout(ctx: Ctx, requestId: string, payer: string) {
       return { status: 'deposited' as const, order: { ...order, deposit_tx: sentHash } }
     }
     ctx.log.error({ order: o.id, err: (e as Error).message }, 'funding the cash-out failed; paying the user back')
-    const back = await paymasterTransfer(n, tokens(n).USDC.contract, payer, total).catch(() => null)
+    const back = await refundToWallet(ctx, n, tokens(n).USDC.contract, payer, total).catch(() => null)
     const why = e instanceof ApiError ? e.message : 'Could not reach the payout provider.'
     const up = await ctx.db.query(
       `update cashout_orders set status = $2, deposit_tx = null, refund_amount = $3, refund_tx = $4, error = $5, updated_at = now() where id = $1 returning *`,
@@ -341,7 +342,7 @@ async function refundLapsed(ctx: Ctx, requestId: string) {
   const o = rows[0]
   if (!o) return null
   try {
-    const sent = await paymasterTransfer(n, tokens(n).USDC.contract, o.paid_by, toUnits(o.paid_amount))
+    const sent = await refundToWallet(ctx, n, tokens(n).USDC.contract, o.paid_by, toUnits(o.paid_amount))
     const up = await ctx.db.query(`update cashout_orders set status = 'refunded', refund_amount = $2, refund_tx = $3, error = 'Paid after the cash-out timed out; refunded.', updated_at = now() where id = $1 returning *`, [o.id, o.paid_amount, sent.hash])
     await event(ctx, { address: o.paid_by, kind: 'cashout', title: `Cash-out timed out: ${o.paid_amount} USDC refunded`, detail: { orderId: o.id }, txHash: sent.hash, status: 'failed' })
     return up.rows[0]

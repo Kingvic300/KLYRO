@@ -14,7 +14,8 @@
  */
 import type { Ctx } from '../../configuration/context'
 import { randomToken } from '../../utils/encoding'
-import { paymasterCreateAccount, paymasterTransfer } from './core'
+import { paymasterCreateAccount } from './core'
+import { refundToWallet } from './deposits'
 import { toUnits } from './actions'
 import { stellarNet, type StellarDeployment } from './net'
 
@@ -56,7 +57,7 @@ export async function fundActivation(ctx: Ctx, requestId: string, payer: string)
       return { status: 'unknown' as const, order: up.rows[0] }
     }
     ctx.log.warn({ order: o.id, err: msg }, 'account activation refused; paying the sender back')
-    const back = await paymasterTransfer(n, n.xlmSac, payer, toUnits(o.amount)).catch(() => null)
+    const back = await refundToWallet(ctx, n, n.xlmSac, payer, toUnits(o.amount)).catch(() => null)
     const up = await ctx.db.query(`update account_activations set status = $2, refund_tx = $3, error = $4, updated_at = now() where id = $1 returning *`, [
       o.id,
       back ? 'refunded' : 'failed',

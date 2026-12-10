@@ -14,6 +14,7 @@
 import type { Ctx } from '../../configuration/context'
 import { ApiError, unavailable } from '../../exception/errors'
 import { paymasterTransfer } from './core'
+import { refundToWallet } from './deposits'
 import { fromUnits, toUnits } from './actions'
 import { stellarNet, tokens, type StellarDeployment } from './net'
 import { EXTRA_FORMATS } from '../../gateway/chains'
@@ -207,7 +208,7 @@ async function payBack(ctx: Ctx, o: Record<string, any>) {
   try {
     // Klyro's fee goes back with the bridge's refund.
     const back = BigInt(o.refund_amount) + (o.fee ? toUnits(o.fee) : 0n)
-    const sent = await paymasterTransfer(n, sac, o.address, back)
+    const sent = await refundToWallet(ctx, n, sac, o.address, back)
     const done = await ctx.db.query(`update bridge_orders set status = 'refunded', refund_amount = $3, refund_tx = $2, updated_at = now() where id = $1 returning *`, [o.id, sent.hash, back.toString()])
     return done.rows[0]
   } catch (e) {
@@ -240,7 +241,7 @@ export async function fundBridge(ctx: Ctx, requestId: string, payer: string) {
   } catch (e) {
     ctx.log.error({ order: o.id, err: (e as Error).message }, 'paying the bridge failed; paying the user back')
     const total = toUnits(o.amount_in) + (o.fee ? toUnits(o.fee) : 0n)
-    const back = await paymasterTransfer(n, sac, payer, total).catch(() => null)
+    const back = await refundToWallet(ctx, n, sac, payer, total).catch(() => null)
     const up = await ctx.db.query(
       `update bridge_orders set status = $2, deposit_tx = null, refund_amount = $3, refund_tx = $4, error = $5, updated_at = now() where id = $1 returning *`,
       [o.id, back ? 'refunded' : 'failed', total.toString(), back?.hash ?? null, back ? 'Could not reach the bridge; refunded.' : `paying the bridge failed and the refund failed too: ${(e as Error).message.slice(0, 150)}`],
