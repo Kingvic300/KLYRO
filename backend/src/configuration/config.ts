@@ -81,10 +81,14 @@ const Env = z.object({
   BASE_RELAYER_KEY: z.string().regex(/^0x[0-9a-fA-F]{64}$/).optional(),
   /**
    * Klyro smart wallets on Ethereum, Base and Monad (one Coinbase Smart Wallet per wallet, its passkeys as
-   * owners), with gas paid by Klyro's KlyroPaymaster. Off by default; needs BASE_RELAYER_KEY, which deploys
-   * the paymaster, signs what it sponsors and submits the operations.
+   * owners), with gas paid by Klyro's KlyroPaymaster. Off by default; needs EVM_RELAYER_KEY.
    */
   EVM_WALLETS_ENABLED: bool.default(false),
+  /**
+   * Klyro's EVM wallet relayer (0x + 64 hex): deploys KlyroPaymaster, signs what it sponsors and submits
+   * the operations. Its own key, apart from BASE_RELAYER_KEY, so CCTP keeps its own funded key.
+   */
+  EVM_RELAYER_KEY: z.string().regex(/^0x[0-9a-fA-F]{64}$/).optional(),
   /** Who owns the paymaster (can withdraw its deposit): 0x address. Part of its CREATE2 address. */
   EVM_PAYMASTER_OWNER: z.string().regex(/^0x[0-9a-fA-F]{40}$/).optional(),
   /** Sponsored operations per wallet per day, per chain. */

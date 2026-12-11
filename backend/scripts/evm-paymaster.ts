@@ -2,7 +2,7 @@
  * Deploys KlyroPaymaster and funds its deposit, on every EVM network of this deployment
  * (STELLAR_NETWORK=testnet: Sepolia, Base Sepolia; mainnet: Ethereum, Base, Monad).
  *
- * Dry run by default: prints the relayer (BASE_RELAYER_KEY) address, the paymaster's address (the same
+ * Dry run by default: prints the relayer (EVM_RELAYER_KEY) address, the paymaster's address (the same
  * on every chain), balances, and what is missing. Spends only with --send.
  *
  *   npx tsx --env-file=.env scripts/evm-paymaster.ts                       # dry run
@@ -23,7 +23,7 @@ const deposits = Object.fromEntries(
 )
 
 const from = relayer(ctx)
-if (!from) throw new Error('Set BASE_RELAYER_KEY in backend/.env first.')
+if (!from) throw new Error('Set EVM_RELAYER_KEY in backend/.env first.')
 if (!cfg.EVM_PAYMASTER_OWNER) throw new Error('Set EVM_PAYMASTER_OWNER (the 0x address that may withdraw the deposit) in backend/.env first.')
 const owner = cfg.EVM_PAYMASTER_OWNER as Address
 const pm = paymasterAddress(from.address, owner)

@@ -6,7 +6,7 @@
  *
  * Gas: KlyroPaymaster (contracts/evm) pays for operations Klyro's server built and signed, deployed by
  * CREATE2 at one address on every chain. Klyro submits them itself (EntryPoint.handleOps) from
- * BASE_RELAYER_KEY, which is refunded by the EntryPoint from the paymaster's deposit.
+ * EVM_RELAYER_KEY, which is refunded by the EntryPoint from the paymaster's deposit.
  *
  * Checked on-chain 2026-12-11: the factory 0x0BA5…428a, implementation 0x0001…9e72 (removeOwnerAtIndex
  * (uint256,bytes): v1.1) and EntryPoint v0.6 are deployed on Ethereum, Base, Monad, Sepolia and Base Sepolia.
@@ -83,9 +83,9 @@ export function publicClient(n: EvmNet) {
   return c
 }
 
-/** Klyro's relayer and paymaster signer (BASE_RELAYER_KEY), or null. */
+/** Klyro's relayer and paymaster signer (EVM_RELAYER_KEY), or null. */
 export function relayer(ctx: Ctx) {
-  return ctx.cfg.BASE_RELAYER_KEY ? privateKeyToAccount(ctx.cfg.BASE_RELAYER_KEY as Hex) : null
+  return ctx.cfg.EVM_RELAYER_KEY ? privateKeyToAccount(ctx.cfg.EVM_RELAYER_KEY as Hex) : null
 }
 
 /** The paymaster's deploy code: KlyroPaymaster(EntryPoint v0.6, signer, owner). */
