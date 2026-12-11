@@ -190,7 +190,7 @@ export function useHistory() {
       out.push({ id: `in-${i.tx}-${i.from}`, dir: 'in', kind: 'transfer', name: who(i.from), title: `${amount} ${i.asset} from ${who(i.from)}`, at: Date.parse(i.at), status: 'confirmed', tx: i.tx, amount, asset: i.asset, party: i.from })
     }
     for (const o of buys) {
-      if (o.stage === 'QUOTED' || o.stage === 'AWAITING_DEPOSIT') continue
+      if (o.stage === 'AWAITING_DEPOSIT') continue
       const amount = o.expectedOut ? String(+o.expectedOut) : undefined
       const status = o.stage === 'COMPLETED' ? 'confirmed' : o.stage === 'FAILED' || o.stage === 'REFUNDED' ? 'failed' : 'pending'
       out.push({ id: `buy-${o.id}`, dir: 'in', kind: 'transfer', name: 'Bought with naira', title: `${amount ?? ''} ${o.to.symbol} bought with naira`.trim(), via: `on ${o.to.chainName}`, at: Date.parse(o.createdAt), status, tx: null, amount, asset: o.to.symbol, party: o.to.recipient, naira: true, ngn: Number(o.amountNgn) })
