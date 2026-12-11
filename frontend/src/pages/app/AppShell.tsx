@@ -11,7 +11,7 @@ import {
   Users,
   ChevronRight,
   Lock,
-  UserRound,
+  Menu as MenuIcon,
   Search,
   Settings,
   ShieldCheck,
@@ -153,6 +153,96 @@ function SectionTabs({ pathname }: { pathname: string }) {
   )
 }
 
+
+const sectionLabel = 'mb-2.5 px-1 text-[12px] font-semibold tracking-[0.12em] text-dim uppercase'
+
+/** Phones: everything not in the tab bar. Money as big tiles, Manage as a list, Explore as chips. */
+function MenuSheet({ here, onGo, onClose }: { here?: Item; onGo: (to: string) => void; onClose: () => void }) {
+  const [money, manage, explore] = groups
+  const moneyItems = money.items.filter((n) => !tabs.some((t) => t.to === n.to))
+  const on = (n: Item) => here?.to === n.to
+  const rise = (i: number) => ({ initial: { opacity: 0, y: 10 }, animate: { opacity: 1, y: 0 }, transition: { delay: 0.025 * i } })
+  return (
+    <>
+      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} className="fixed inset-0 z-40 bg-ink/60 backdrop-blur-sm lg:hidden" />
+      <motion.div
+        role="dialog"
+        aria-label="Menu"
+        initial={{ y: '100%' }}
+        animate={{ y: 0 }}
+        exit={{ y: '100%' }}
+        transition={{ type: 'spring', stiffness: 320, damping: 34 }}
+        drag="y"
+        dragConstraints={{ top: 0, bottom: 0 }}
+        dragElastic={{ top: 0, bottom: 0.6 }}
+        onDragEnd={(_, i) => i.offset.y > 100 && onClose()}
+        className="fixed inset-x-0 bottom-0 z-50 max-h-[88dvh] overflow-y-auto rounded-t-[32px] bg-panel px-5 pt-3 pb-[max(env(safe-area-inset-bottom),1.5rem)] shadow-[0_-12px_40px_-16px_rgb(0_0_0/0.3)] lg:hidden"
+      >
+        <div className="mx-auto h-1.5 w-10 rounded-full bg-line-strong" />
+        <div className="flex justify-end">
+          <button onClick={onClose} className="grid size-10 place-items-center rounded-full bg-raise" aria-label="Close">
+            <X className="size-[18px]" />
+          </button>
+        </div>
+
+        <p className={sectionLabel}>{money.name}</p>
+        <div className="grid grid-cols-2 gap-2.5">
+          {moneyItems.map((n, i) => (
+            <motion.button
+              key={n.to}
+              {...rise(i)}
+              onClick={() => onGo(n.to)}
+              aria-current={on(n) ? 'page' : undefined}
+              className={cx('flex h-[84px] items-center gap-3 rounded-[22px] px-4 text-left text-[15px] font-semibold transition-colors', on(n) ? 'bg-acid text-on-acid' : 'bg-raise text-fg active:bg-line')}
+            >
+              <span className="grid size-11 shrink-0 place-items-center rounded-full bg-panel text-fg">
+                <n.icon className="size-5" strokeWidth={1.8} />
+              </span>
+              <span className="truncate">{n.label}</span>
+            </motion.button>
+          ))}
+        </div>
+
+        <p className={cx(sectionLabel, 'mt-6')}>{manage.name}</p>
+        <motion.div {...rise(moneyItems.length)} className="divide-y divide-line overflow-hidden rounded-[22px] bg-raise">
+          {[...manage.items, settings].map((n) => (
+            <button
+              key={n.to}
+              onClick={() => onGo(n.to)}
+              aria-current={on(n) ? 'page' : undefined}
+              className={cx('flex h-[60px] w-full items-center gap-3.5 px-5 text-left text-[15px] font-medium transition-colors', on(n) ? 'bg-acid/15 text-acid-ink' : 'active:bg-line')}
+            >
+              <n.icon className="size-5 shrink-0" strokeWidth={1.7} />
+              <span className="flex-1 truncate">{n.label}</span>
+              <ChevronRight className="size-4 shrink-0 text-dim" />
+            </button>
+          ))}
+        </motion.div>
+
+        <p className={cx(sectionLabel, 'mt-6')}>{explore.name}</p>
+        <div className="flex flex-wrap gap-2">
+          {explore.items.map((n, i) => (
+            <motion.button
+              key={n.to}
+              {...rise(moneyItems.length + 1 + i)}
+              onClick={() => onGo(n.to)}
+              aria-current={on(n) ? 'page' : undefined}
+              className={cx('flex h-11 items-center gap-2 rounded-full px-4 text-[15px] transition-colors', on(n) ? 'bg-acid text-on-acid' : 'bg-raise active:bg-line')}
+            >
+              <n.icon className="size-[18px]" strokeWidth={1.7} />
+              {n.label}
+              {n.soon && <span className="text-[10px] text-faint">Soon</span>}
+            </motion.button>
+          ))}
+        </div>
+
+        <button onClick={lock} className="mt-10 flex h-14 w-full items-center justify-center gap-2 rounded-full border border-line-strong text-[15px] font-medium">
+          <Lock className="size-[18px]" /> Lock wallet
+        </button>
+      </motion.div>
+    </>
+  )
+}
 
 /** Locks when the sign-in reaches its time limit, even if the page is in use. */
 function useSessionExpiry(active: boolean) {
@@ -479,37 +569,42 @@ export default function AppShell() {
         </main>
       </div>
 
-      {/* Phones: four tabs in one bar. Pay is the filled one; Account opens everything else. */}
-      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-panel/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-lg lg:hidden">
-        <div className="mx-auto grid h-16 max-w-md grid-cols-4 items-center px-2">
+      {/* Phones: a floating pill of four tabs. Pay is always filled; Menu opens everything else. */}
+      <nav aria-label="Main" className="fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+10px)] z-30 lg:hidden">
+        <div className="mx-auto grid h-[68px] max-w-md grid-cols-4 items-center gap-1 rounded-full border border-line bg-panel/95 p-1.5 shadow-[0_12px_32px_-12px_rgb(0_0_0/0.28)] backdrop-blur-lg">
           {tabs.map((n) => {
             const active = here?.to === n.to
             const payTab = n.to === '/app/pay'
             return (
-              <NavLink key={n.to} to={n.to} end={n.end} onClick={() => haptic()} aria-current={active ? 'page' : undefined} className={cx('relative flex h-full flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors', active ? 'text-fg' : 'text-dim')}>
-                {payTab ? (
-                  <span className={cx('grid h-7 w-12 place-items-center rounded-full bg-acid text-on-acid', active && 'ring-2 ring-fg/70 ring-offset-2 ring-offset-[var(--k-panel)]')}>
-                    <n.icon className="size-[18px]" strokeWidth={2.2} />
-                  </span>
-                ) : (
-                  <span className="grid h-7 place-items-center">
-                    <n.icon className={cx('size-[22px]', active && 'text-acid-ink')} strokeWidth={active ? 2.2 : 1.7} />
-                  </span>
+              <NavLink
+                key={n.to}
+                to={n.to}
+                end={n.end}
+                onClick={() => haptic()}
+                aria-current={active ? 'page' : undefined}
+                className={cx(
+                  'relative flex h-full flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-medium transition-colors',
+                  payTab ? 'bg-acid font-semibold text-on-acid' : active ? 'font-semibold text-acid-ink' : 'text-dim',
                 )}
-                <span>{n.label}</span>
-                {active && !payTab && <motion.span layoutId="tab-active" className="absolute top-0 h-[3px] w-8 rounded-b-full bg-acid" transition={{ type: 'spring', stiffness: 520, damping: 38 }} />}
+              >
+                {active && !payTab && <motion.span layoutId="tab-active" className="absolute inset-0 rounded-full bg-acid/15" transition={{ type: 'spring', stiffness: 520, damping: 38 }} />}
+                <n.icon className="relative size-[21px]" strokeWidth={active || payTab ? 2.1 : 1.7} />
+                <span className="relative">{n.label}</span>
               </NavLink>
             )
           })}
           {(() => {
-            const onAccount = !!here && !tabs.some((t) => t.to === here.to)
+            const onMenu = more || (!!here && !tabs.some((t) => t.to === here.to))
             return (
-              <button onClick={() => (haptic(), setMore(true))} aria-label="Account and more" className={cx('relative flex h-full flex-col items-center justify-center gap-1 text-[11px] font-medium', onAccount ? 'text-fg' : 'text-dim')}>
-                <span className="grid h-7 place-items-center">
-                  <UserRound className={cx('size-[22px]', onAccount && 'text-acid-ink')} strokeWidth={onAccount ? 2.2 : 1.7} />
-                </span>
-                <span>Account</span>
-                {onAccount && <span className="absolute top-0 h-[3px] w-8 rounded-b-full bg-acid" />}
+              <button
+                onClick={() => (haptic(), setMore(true))}
+                aria-label="Menu"
+                aria-expanded={more}
+                className={cx('relative flex h-full flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-medium', onMenu ? 'font-semibold text-acid-ink' : 'text-dim')}
+              >
+                {onMenu && <motion.span layoutId="tab-active" className="absolute inset-0 rounded-full bg-acid/15" transition={{ type: 'spring', stiffness: 520, damping: 38 }} />}
+                <MenuIcon className="relative size-[21px]" strokeWidth={onMenu ? 2.1 : 1.7} />
+                <span className="relative">Menu</span>
               </button>
             )
           })()}
@@ -517,51 +612,7 @@ export default function AppShell() {
       </nav>
 
       <AnimatePresence>
-        {more && (
-          <>
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setMore(false)} className="fixed inset-0 z-40 bg-ink/60 backdrop-blur-sm lg:hidden" />
-            <motion.div
-              initial={{ y: '100%' }}
-              animate={{ y: 0 }}
-              exit={{ y: '100%' }}
-              transition={{ type: 'spring', stiffness: 320, damping: 34 }}
-              drag="y"
-              dragConstraints={{ top: 0, bottom: 0 }}
-              dragElastic={{ top: 0, bottom: 0.6 }}
-              onDragEnd={(_, i) => i.offset.y > 100 && setMore(false)}
-              className="glass glass-thick fixed! inset-x-0 bottom-0 z-50 max-h-[80dvh] overflow-y-auto rounded-t-[32px] p-5 pb-[max(env(safe-area-inset-bottom),2.5rem)] lg:hidden"
-            >
-              <div className="mx-auto mb-4 h-1.5 w-10 rounded-full bg-line-strong" />
-              <button onClick={() => setMore(false)} className="absolute top-4 right-4 grid size-9 place-items-center rounded-full bg-raise" aria-label="Close">
-                <X className="size-4" />
-              </button>
-              {[...groups.map((g) => ({ ...g, items: g.items.filter((n) => !tabs.some((t) => t.to === n.to)) })), { name: 'Account', items: [settings] }].map((g, gi) => (
-                <div key={g.name} className="mt-4 first:mt-0">
-                  <p className="mb-2 text-xs font-medium text-faint">{g.name}</p>
-                  <div className="grid grid-cols-4 gap-2">
-                    {g.items.map((n, i) => (
-                      <motion.button
-                        key={n.to}
-                        initial={{ opacity: 0, y: 12 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ delay: 0.03 * (gi * 4 + i) }}
-                        onClick={() => nav(n.to)}
-                        className={cx('flex flex-col items-center gap-1.5 rounded-2xl p-2 text-center text-[11px]', here?.to === n.to ? 'bg-acid text-on-acid' : 'bg-raise')}
-                      >
-                        <n.icon className="size-5" strokeWidth={1.7} />
-                        <span className="leading-tight">{n.label}</span>
-                        {n.soon && <span className="text-[9px] text-faint">Soon</span>}
-                      </motion.button>
-                    ))}
-                  </div>
-                </div>
-              ))}
-              <button onClick={lock} className="mt-6 flex w-full items-center justify-center gap-2 rounded-full border border-line py-3 text-sm">
-                <Lock className="size-4" /> Lock wallet
-              </button>
-            </motion.div>
-          </>
-        )}
+        {more && <MenuSheet here={here} onGo={(to) => nav(to)} onClose={() => setMore(false)} />}
       </AnimatePresence>
       <CommandPalette open={palette} help={help} onClose={() => (setPalette(false), setHelp(false))} pages={commands} />
       <ApprovalHost />

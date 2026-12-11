@@ -36,7 +36,7 @@ export const groups: { name: string; items: NavItem[] }[] = [
   },
 ]
 
-/** Phones: four tabs. Everything else is under Account. */
+/** Phones: Home, Pay, Activity, then Menu, which opens everything else. */
 export const tabs: NavItem[] = [{ ...overview, label: 'Home' }, pay, activity]
 
 export const allItems: NavItem[] = [...groups.flatMap((g) => g.items), settings]
