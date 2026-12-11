@@ -1,8 +1,7 @@
-import type { CSSProperties } from 'react'
 import { Link, NavLink } from 'react-router-dom'
 import { motion } from 'motion/react'
 import { AlertTriangle, ChevronRight, ListChecks, Lock, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
-import { current, groups, settings, type NavItem } from './nav'
+import { current, groups, settings, tabs, type NavItem } from './nav'
 import { Logo, Mark } from '../../components/Logo'
 import { BalanceEye, Money } from '../../components/Privacy'
 import { useSetupSteps } from '../../components/SetupChecklist'
@@ -14,15 +13,25 @@ import { fmtUsd } from '../../lib/solana'
 import { lock, useStore } from '../../lib/store'
 import { fmtNgn, useWorth } from '../../lib/worth'
 
+const sectionLabel = 'px-1 pb-2 text-[11px] font-semibold tracking-[0.12em] text-dim uppercase'
+const spring = { type: 'spring', stiffness: 460, damping: 36 } as const
+
 /**
- * Desktop sidebar: the account at the top, then the app in three groups (Money, Manage, Explore).
- * The active row gets a bar on its left edge; nothing else is filled, so the page stays the loud part.
+ * Desktop sidebar, in the same language as the phone menu: Home, Pay and Activity on top (Pay filled),
+ * Money as tiles, Manage as one list, Explore as chips, and Lock wallet at the foot.
+ * Collapsed, every item is one round icon button.
  */
 export function Rail({ collapsed, onToggle, pathname }: { collapsed: boolean; onToggle: () => void; pathname: string }) {
   const here = current(pathname)
+  const on = (n: NavItem) => here?.to === n.to
+  const [money, manage, explore] = groups
+  const moneyItems = money.items.filter((n) => !tabs.some((t) => t.to === n.to))
+  const manageItems = [...manage.items, settings]
 
-  const row = (n: NavItem) => {
-    const active = here?.to === n.to
+  /** Top three: rounded pills; Pay is always filled. Collapsed: the same, icon only. */
+  const tab = (n: NavItem) => {
+    const active = on(n)
+    const payTab = n.to === '/app/pay'
     return (
       <NavLink
         key={n.to}
@@ -31,25 +40,43 @@ export function Rail({ collapsed, onToggle, pathname }: { collapsed: boolean; on
         title={collapsed ? n.label : undefined}
         aria-current={active ? 'page' : undefined}
         className={cx(
-          'group relative flex h-[var(--row)] items-center gap-3 rounded-lg text-[14px] transition-colors',
-          collapsed ? 'justify-center' : 'pr-2 pl-3',
-          active ? 'bg-raise font-semibold text-fg' : 'font-medium text-dim hover:bg-raise/60 hover:text-fg',
+          'relative flex h-11 items-center gap-3 rounded-full text-[14px] transition-colors',
+          collapsed ? 'mx-auto w-11 justify-center' : 'px-4',
+          payTab
+            ? cx('bg-acid font-semibold text-on-acid hover:bg-acid-hi', active && 'ring-2 ring-acid-ink/50 ring-offset-2 ring-offset-[var(--k-panel)]')
+            : active
+              ? 'font-semibold text-acid-ink'
+              : 'font-medium text-dim hover:bg-raise hover:text-fg',
         )}
       >
-        {active && <motion.span layoutId="rail-active" className="absolute top-1.5 bottom-1.5 left-0 w-[3px] rounded-full bg-acid" transition={{ type: 'spring', stiffness: 460, damping: 36 }} />}
-        <n.icon className={cx('size-[18px] shrink-0', active && 'text-acid-ink')} strokeWidth={active ? 2.1 : 1.7} />
-        {!collapsed && <span className="truncate">{n.label}</span>}
+        {active && !payTab && <motion.span layoutId="rail-active" className="absolute inset-0 rounded-full bg-acid/15" transition={spring} />}
+        <n.icon className="relative size-[18px] shrink-0" strokeWidth={active || payTab ? 2.1 : 1.7} />
+        {!collapsed && <span className="relative truncate">{n.label}</span>}
       </NavLink>
     )
   }
 
-  const rows = groups.reduce((k, g) => k + g.items.length, 0)
+  /** Collapsed rail: one round icon per page, the current one tinted. */
+  const icon = (n: NavItem) => (
+    <NavLink
+      key={n.to}
+      to={n.to}
+      title={n.label}
+      aria-label={n.label}
+      aria-current={on(n) ? 'page' : undefined}
+      className={cx('relative mx-auto grid size-10 place-items-center rounded-full transition-colors', on(n) ? 'text-acid-ink' : 'text-dim hover:bg-raise hover:text-fg')}
+    >
+      {on(n) && <motion.span layoutId="rail-active" className="absolute inset-0 rounded-full bg-acid/15" transition={spring} />}
+      <n.icon className="relative size-[18px]" strokeWidth={on(n) ? 2.1 : 1.7} />
+    </NavLink>
+  )
+
   return (
-    <motion.aside animate={{ width: collapsed ? 84 : 264 }} transition={{ type: 'spring', stiffness: 320, damping: 34 }} className="sticky top-0 hidden h-dvh shrink-0 border-r border-line bg-panel lg:block">
+    <motion.aside animate={{ width: collapsed ? 84 : 272 }} transition={{ type: 'spring', stiffness: 320, damping: 34 }} className="sticky top-0 hidden h-dvh shrink-0 border-r border-line bg-panel lg:block">
       <div className="flex h-full flex-col overflow-hidden">
         <div className={cx('flex h-16 shrink-0 items-center px-4', collapsed ? 'justify-center' : 'justify-between')}>
           {collapsed ? <Mark /> : <Logo to="/app" />}
-          <button onClick={onToggle} className={cx('grid size-8 place-items-center rounded-lg text-faint hover:bg-raise hover:text-fg', collapsed && 'hidden')} aria-label="Collapse sidebar">
+          <button onClick={onToggle} className={cx('grid size-9 place-items-center rounded-full text-faint hover:bg-raise hover:text-fg', collapsed && 'hidden')} aria-label="Collapse sidebar">
             <PanelLeftClose className="size-4" />
           </button>
         </div>
@@ -58,35 +85,92 @@ export function Rail({ collapsed, onToggle, pathname }: { collapsed: boolean; on
           <AccountCard collapsed={collapsed} />
         </div>
 
-        {/* Rows shrink with the window so everything fits without scrolling. */}
-        <nav aria-label="Main" className="mt-3 flex min-h-0 flex-1 flex-col overflow-y-auto px-3 [scrollbar-width:none]" style={{ '--row': `clamp(28px, calc((100dvh - 420px) / ${rows}), 38px)` } as CSSProperties}>
-          {groups.map((g) => (
-            <div key={g.name} className="mt-3 first:mt-0">
-              {collapsed ? <div className="mx-auto mb-1 h-px w-6 bg-line" /> : <p className="px-3 pb-1 text-[11px] font-semibold tracking-[0.08em] text-faint uppercase">{g.name}</p>}
-              <div className="space-y-px">{g.items.map(row)}</div>
-            </div>
-          ))}
-          {!collapsed && (
-            // Short screens keep every row in view instead.
-            <div className="mt-auto pt-4 [@media(max-height:900px)]:hidden">
-              <RailPrompt />
-            </div>
+        <nav aria-label="Main" className="mt-4 flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-3 [scrollbar-width:none]">
+          <div className={cx('space-y-1', collapsed && 'space-y-2')}>{tabs.map(tab)}</div>
+
+          {collapsed ? (
+            [moneyItems, manageItems, explore.items].map((items, i) => (
+              <div key={i} className="mt-3">
+                <div className="mx-auto mb-2 h-px w-6 bg-line" />
+                <div className="space-y-1">{items.map(icon)}</div>
+              </div>
+            ))
+          ) : (
+            <>
+              <p className={cx(sectionLabel, 'mt-5')}>{money.name}</p>
+              <div className="grid grid-cols-2 gap-2">
+                {moneyItems.map((n) => (
+                  <NavLink
+                    key={n.to}
+                    to={n.to}
+                    aria-current={on(n) ? 'page' : undefined}
+                    className={cx(
+                      'flex h-[60px] min-w-0 items-center gap-2.5 rounded-[18px] px-2.5 text-[13.5px] font-semibold transition-colors',
+                      on(n) ? 'bg-acid text-on-acid' : 'bg-raise text-fg hover:bg-line',
+                    )}
+                  >
+                    <span className="grid size-9 shrink-0 place-items-center rounded-full bg-panel text-fg">
+                      <n.icon className="size-[17px]" strokeWidth={1.8} />
+                    </span>
+                    <span className="truncate">{n.label}</span>
+                  </NavLink>
+                ))}
+              </div>
+
+              <p className={cx(sectionLabel, 'mt-5')}>{manage.name}</p>
+              <div className="divide-y divide-line overflow-hidden rounded-[18px] bg-raise">
+                {manageItems.map((n) => (
+                  <NavLink
+                    key={n.to}
+                    to={n.to}
+                    aria-current={on(n) ? 'page' : undefined}
+                    className={cx('flex h-11 items-center gap-3 px-3.5 text-[14px] font-medium transition-colors', on(n) ? 'bg-acid/15 font-semibold text-acid-ink' : 'hover:bg-line/60')}
+                  >
+                    <n.icon className="size-[18px] shrink-0" strokeWidth={on(n) ? 2.1 : 1.7} />
+                    <span className="flex-1 truncate">{n.label}</span>
+                    <ChevronRight className="size-4 shrink-0 text-dim" />
+                  </NavLink>
+                ))}
+              </div>
+
+              <p className={cx(sectionLabel, 'mt-5')}>{explore.name}</p>
+              <div className="flex flex-wrap gap-1.5">
+                {explore.items.map((n) => (
+                  <NavLink
+                    key={n.to}
+                    to={n.to}
+                    aria-current={on(n) ? 'page' : undefined}
+                    className={cx('flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] transition-colors', on(n) ? 'bg-acid font-semibold text-on-acid' : 'bg-raise hover:bg-line')}
+                  >
+                    <n.icon className="size-4" strokeWidth={1.7} />
+                    {n.label}
+                  </NavLink>
+                ))}
+              </div>
+
+              {/* Short screens keep the nav in view instead. */}
+              <div className="mt-auto pt-5 [@media(max-height:960px)]:hidden">
+                <RailPrompt />
+              </div>
+            </>
           )}
         </nav>
 
-        <div className="shrink-0 border-t border-line p-3">
-          <div style={{ '--row': '38px' } as CSSProperties}>{row(settings)}</div>
-          <div className={cx('mt-2 flex items-center gap-1', collapsed ? 'flex-col' : 'justify-between')}>
-            {collapsed && (
-              <button onClick={onToggle} className="grid size-9 place-items-center rounded-full text-faint hover:bg-raise hover:text-fg" aria-label="Expand sidebar">
-                <PanelLeftOpen className="size-4" />
-              </button>
-            )}
-            <button onClick={lock} className={cx('flex h-9 items-center justify-center gap-2 rounded-full text-sm text-dim transition-colors hover:bg-raise hover:text-fg', collapsed ? 'w-9' : 'px-3')} aria-label="Lock wallet">
-              <Lock className="size-4" strokeWidth={1.7} />
-              {!collapsed && 'Lock'}
+        <div className={cx('shrink-0 p-3', collapsed && 'flex flex-col items-center gap-2')}>
+          {collapsed && (
+            <button onClick={onToggle} className="grid size-10 place-items-center rounded-full text-faint hover:bg-raise hover:text-fg" aria-label="Expand sidebar">
+              <PanelLeftOpen className="size-4" />
             </button>
-          </div>
+          )}
+          <button
+            onClick={lock}
+            aria-label="Lock wallet"
+            title={collapsed ? 'Lock wallet' : undefined}
+            className={cx('flex h-11 items-center justify-center gap-2 rounded-full border border-line-strong text-sm font-medium transition-colors hover:bg-raise', collapsed ? 'w-11' : 'w-full')}
+          >
+            <Lock className="size-4" strokeWidth={1.8} />
+            {!collapsed && 'Lock wallet'}
+          </button>
         </div>
       </div>
     </motion.aside>
