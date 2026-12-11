@@ -8,6 +8,8 @@
  *      user's SUI cannot be spent as gas. One exception: when Klyro's sponsor is out of gas, the user's
  *      own SUI may pay it, but only up to MAX_SELF_GAS (0.01 SUI), shown on the review.
  *   3. The commands are only: merge the user's coins, split one amount, transfer it to one address.
+ *      With `fee`: the split is the amount plus Klyro's fee, the fee is split off it once and sent to
+ *      the fee address, both exactly as shown on the review.
  *      Funds held as an address balance may join through coin::redeem_funds (the sender's own, of the
  *      asked type, never more than the amount), with the rest returned by coin::send_funds to the
  *      sender or coin::destroy_zero. No other Move calls, publishes or upgrades. The amount and the
@@ -46,6 +48,8 @@ export interface SuiCheck {
   /** Base units (9 decimals for SUI, 6 for USDC). */
   amount: bigint
   network: 'devnet' | 'testnet' | 'mainnet'
+  /** Klyro's fee, paid in the same asset inside the transaction, as the review showed it (base units). */
+  fee?: { to: string; amount: bigint }
   /** Object id -> type, from a Sui node the caller trusts. */
   objectTypes?: (ids: string[]) => Promise<Record<string, string>>
 }
@@ -112,6 +116,12 @@ export async function checkSuiTransfer(c: SuiCheck): Promise<void> {
   let sent = false
   let base = ''
   let splitAt = -1
+  // The fee: split once off the first split's coin, sent once to the fee address.
+  const fee = c.fee && c.fee.amount > 0n ? c.fee : undefined
+  const total = c.amount + (fee?.amount ?? 0n)
+  let feeAt = -1
+  let feeSent = false
+  const isResult = (a: { $kind: string; NestedResult?: [number, number] }, at: number) => a.$kind === 'NestedResult' && a.NestedResult![0] === at && a.NestedResult![1] === 0
   for (const [k, cmd] of d.commands.entries()) {
     if (cmd.$kind === 'MoveCall') {
       // Only the three coin calls the SDK uses for address balances, on T alone.
@@ -139,22 +149,35 @@ export async function checkSuiTransfer(c: SuiCheck): Promise<void> {
       const s = cmd.SplitCoins!
       if (s.amounts.length !== 1) fail('more than one amount')
       coinSource(s.coin)
-      if (bcs.u64().parse(pure(s.amounts[0])) !== c.amount.toString()) fail('the amount changed')
+      if (bcs.u64().parse(pure(s.amounts[0])) !== total.toString()) fail('the amount changed')
       base = JSON.stringify(s.coin)
       splitAt = k
       split = true
-    } else if (cmd.$kind === 'TransferObjects' && split && !sent) {
+    } else if (cmd.$kind === 'SplitCoins' && split && fee && feeAt < 0) {
+      // The fee, split off the amount's coin.
+      const s = cmd.SplitCoins!
+      if (s.amounts.length !== 1 || !isResult(s.coin, splitAt)) fail('unexpected split')
+      if (bcs.u64().parse(pure(s.amounts[0])) !== fee.amount.toString()) fail('the fee changed')
+      feeAt = k
+    } else if (cmd.$kind === 'TransferObjects' && split && (!fee || feeAt >= 0)) {
       const t = cmd.TransferObjects!
-      if (t.objects.length !== 1 || t.objects[0].$kind !== 'NestedResult' || t.objects[0].NestedResult![0] !== splitAt || t.objects[0].NestedResult![1] !== 0) fail('it sends other coins')
-      if (normalizeSuiAddress(bcs.Address.parse(pure(t.address))) !== normalizeSuiAddress(c.to)) fail('another recipient')
-      sent = true
+      if (t.objects.length !== 1) fail('it sends other coins')
+      const dest = normalizeSuiAddress(bcs.Address.parse(pure(t.address)))
+      if (!sent && isResult(t.objects[0], splitAt)) {
+        if (dest !== normalizeSuiAddress(c.to)) fail('another recipient')
+        sent = true
+      } else if (fee && !feeSent && isResult(t.objects[0], feeAt)) {
+        if (dest !== normalizeSuiAddress(fee.to)) fail('the fee goes to someone else')
+        feeSent = true
+      } else fail('it sends other coins')
     } else fail(`an unexpected ${cmd.$kind} command`)
   }
   // Every withdrawal is the sender's own and comes back unless sent; still, never reserve more than the amount.
-  if (withdrawn > c.amount) fail('it withdraws more than the amount')
+  if (withdrawn > total) fail('it withdraws more than the amount')
   // Inputs used by nothing above (for example a withdrawal from the sponsor) are not allowed.
   if (d.inputs.some((i) => i.$kind === 'FundsWithdrawal' && i.FundsWithdrawal!.withdrawFrom.$kind !== 'Sender')) fail('unexpected withdrawal')
   if (!split || !sent) fail('it is not one transfer')
+  if (fee && !feeSent) fail('the fee is not paid as shown')
 
   if (c.objectTypes && coins.length) {
     const coinType = normalizeStructTag(`0x2::coin::Coin<${T}>`)

@@ -83,11 +83,13 @@ export async function balances(n: SuiNet, owner: string) {
  * `stableGas`: Klyro pays from its sponsor's address balance, with no gas coin, so the bytes stay valid
  * while several guardians sign them one by one (a gas coin changes with every other sponsored send).
  */
-export async function buildTransfer(n: SuiNet, sender: string, to: string, asset: 'SUI' | 'USDC', amount: bigint, opts: { stableGas?: boolean } = {}) {
+export async function buildTransfer(n: SuiNet, sender: string, to: string, asset: 'SUI' | 'USDC', amount: bigint, opts: { stableGas?: boolean; fee?: { to: string; amount: bigint } } = {}) {
   if (asset === 'USDC' && !n.usdc) throw bad('USDC is not on this Sui network.', 'unsupported')
   const type = asset === 'SUI' ? COIN.SUI.type : n.usdc
   const { balance } = await n.client.getBalance({ owner: sender, coinType: type })
-  if (BigInt(balance.balance) < amount) throw bad(BigInt(balance.balance) === 0n ? `No ${asset} in this account.` : `Not enough ${asset} in this account.`, 'balance')
+  const fee = opts.fee && opts.fee.amount > 0n ? opts.fee : undefined
+  const total = amount + (fee?.amount ?? 0n)
+  if (BigInt(balance.balance) < total) throw bad(BigInt(balance.balance) === 0n ? `No ${asset} in this account.` : `Not enough ${asset} in this account.`, 'balance')
   const sponsor = await n.client.getBalance({ owner: n.sponsor.toSuiAddress(), coinType: COIN.SUI.type })
   // Klyro pays the gas; when its sponsor is empty, the sender's own SUI may, capped at SELF_GAS_BUDGET.
   const selfGas = BigInt(sponsor.balance.balance) < GAS_BUDGET
@@ -96,7 +98,7 @@ export async function buildTransfer(n: SuiNet, sender: string, to: string, asset
     await sponsorAddressBalance(n, BigInt(sponsor.balance.addressBalance ?? '0'))
   } else if (selfGas) {
     const sui = asset === 'SUI' ? BigInt(balance.balance) : BigInt((await n.client.getBalance({ owner: sender, coinType: COIN.SUI.type })).balance.balance)
-    if (sui < (asset === 'SUI' ? amount : 0n) + SELF_GAS_BUDGET) throw unavailable('Klyro cannot pay Sui gas right now, and this account has too little SUI to pay its own (0.01 SUI).', 'sponsor_empty')
+    if (sui < (asset === 'SUI' ? total : 0n) + SELF_GAS_BUDGET) throw unavailable('Klyro cannot pay Sui gas right now, and this account has too little SUI to pay its own (0.01 SUI).', 'sponsor_empty')
   }
   const tx = new Transaction()
   tx.setSender(sender)
@@ -104,7 +106,13 @@ export async function buildTransfer(n: SuiNet, sender: string, to: string, asset
   tx.setGasBudget(selfGas ? SELF_GAS_BUDGET : GAS_BUDGET)
   if (opts.stableGas) tx.setGasPayment([])
   // useGasCoin: false, so the sender's SUI never comes from (or becomes) the sponsor's gas coin.
-  tx.transferObjects([coinWithBalance({ type, balance: amount, useGasCoin: false })], to)
+  const coin = tx.add(coinWithBalance({ type, balance: total, useGasCoin: false }))
+  if (fee) {
+    // Klyro's fee, in the same asset: split off the one coin, sent after the fee split (verify-sui checks this shape).
+    const [paid] = tx.splitCoins(coin, [fee.amount])
+    tx.transferObjects([coin], to)
+    tx.transferObjects([paid], fee.to)
+  } else tx.transferObjects([coin], to)
   return tx.build({ client: n.client })
 }
 

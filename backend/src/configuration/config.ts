@@ -227,6 +227,8 @@ const Env = z.object({
   SUI_NETWORK: z.enum(['devnet', 'testnet', 'mainnet']).default('testnet'),
   SUI_RPC_URL: z.string().url().optional(),
   SUI_SPONSOR_SECRET: z.string().regex(/^suiprivkey1[0-9a-z]+$/).optional(),
+  /** Where Sui send fees go (0x…). Defaults to the sponsor, so fees refill the gas it fronts. Markup and minimum: EVM_FEE_MARKUP_BPS, EVM_FEE_MIN_USD. */
+  SUI_FEE_COLLECTOR: z.string().regex(/^0x[0-9a-fA-F]{64}$/).optional(),
   /**
    * Starknet: every Klyro wallet also has a passkey account on Starknet (contracts/starknet), at an
    * address fixed by its passkey. Off unless the factory, account class and relayer are set.

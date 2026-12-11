@@ -71,4 +71,36 @@ describe('client-side Sui check (T-1)', () => {
     const b = await tx()
     await expect(checkSuiTransfer({ ...ask, txBytes: b, challenge: suiChallenge(b), objectTypes: async (ids) => Object.fromEntries(ids.map((i) => [i, '0x2::coin::Coin<0x2::sui::SUI>'])) })).rejects.toThrow(/another coin/)
   })
+
+  /** As buildTransfer with a fee: split amount + fee, split the fee off that coin, send each. */
+  async function feeTx(o: { total?: bigint; fee?: bigint; feeTo?: string; skipFee?: boolean } = {}) {
+    const t = new Transaction()
+    t.setSender(me)
+    t.setGasOwner(sponsor)
+    const a = t.object(ref('3'))
+    const [c] = t.splitCoins(a, [o.total ?? 5_020_000n])
+    const [f] = t.splitCoins(c, [o.fee ?? 20_000n])
+    t.transferObjects([c], bob)
+    if (!o.skipFee) t.transferObjects([f], o.feeTo ?? sponsor)
+    t.setGasPayment([{ objectId: addr('5'), version: '1', digest: '11111111111111111111111111111111' }])
+    t.setGasBudget(20_000_000)
+    t.setGasPrice(1000)
+    t.setExpiration({ None: true })
+    return t.build()
+  }
+  const fee = { to: sponsor, amount: 20_000n }
+
+  it('accepts Klyro’s fee exactly as the review showed it', async () => {
+    const b = await feeTx()
+    await checkSuiTransfer({ ...ask, fee, txBytes: b, challenge: suiChallenge(b) })
+  })
+
+  it('refuses a fee that changed, went elsewhere, was skipped, or is not expected', async () => {
+    for (const b of [await feeTx({ fee: 2_000_000n, total: 7_000_000n }), await feeTx({ feeTo: mallory }), await feeTx({ skipFee: true })]) {
+      await expect(checkSuiTransfer({ ...ask, fee, txBytes: b, challenge: suiChallenge(b) })).rejects.toThrow(PayloadMismatch)
+    }
+    // A fee the review never showed: the plain check refuses the extra split.
+    const b = await feeTx()
+    await expect(checkSuiTransfer({ ...ask, txBytes: b, challenge: suiChallenge(b) })).rejects.toThrow(PayloadMismatch)
+  })
 })

@@ -7,6 +7,7 @@ import { normalizeSuiAddress, toBase64 } from '@mysten/sui/utils'
 import { Transaction } from '@mysten/sui/transactions'
 import type { Ctx } from '../configuration/context'
 import { InjectCtx } from '../configuration/ctx'
+import { usdPrice } from '../gateway/market'
 import { parseBody } from '../decorators/params.decorator'
 import { ApiError, bad, unavailable } from '../exception/errors'
 import { b64Field } from '../dtos/common.dto'
@@ -120,7 +121,34 @@ export class SuiService {
     if (toUnits(bal[i.asset], i.asset === 'SUI' ? 9 : 6) < units) risks.push({ level: 'block', code: 'balance', title: `Not enough ${i.asset}`, explain: `The account holds ${bal[i.asset]} ${i.asset}.` })
     const preview = { title: `Send ${i.amount} ${i.asset}`, summary: `You're sending ${i.amount} ${i.asset} to ${i.to.slice(0, 6)}…${i.to.slice(-4)} on Sui ${n.name}. Klyro pays the gas.`, network: `sui-${n.name}`, risks, effects: [] as { asset: string; delta: string }[], feePaidBy: 'Klyro' }
     if (risks.some((x) => x.level === 'block')) return ({ id: null, challenge: null, preview, blocked: true })
-    const bytes = await buildTransfer(n, sender, i.to, i.asset, units)
+    // Klyro's fee on a send (not on recovery moves): the gas Klyro fronts, measured by a dry run, plus
+    // EVM_FEE_MARKUP_BPS, at least EVM_FEE_MIN_USD, in the asset sent and inside the same transaction.
+    let fee: { to: string; amount: bigint; usd: number } | undefined
+    if (i.from !== 'legacy') {
+      const probe = await buildTransfer(n, sender, i.to, i.asset, units)
+      if (!selfPaid(probe, sender)) {
+        const dry0 = await n.client.simulateTransaction({ transaction: probe, include: { effects: true } })
+        const g = dry0.Transaction?.effects?.gasUsed
+        const gasMist = g ? BigInt(g.computationCost) + BigInt(g.storageCost) - BigInt(g.storageRebate) : 3_000_000n
+        const suiUsd = await usdPrice(ctx, 'sui')
+        if (suiUsd === null) throw unavailable('Prices are unavailable, so the Sui fee can’t be worked out. Try again in a minute.', 'no_price')
+        const usd = Math.max(ctx.cfg.EVM_FEE_MIN_USD, (Number(gasMist > 0n ? gasMist : 0n) / 1e9) * suiUsd * (1 + ctx.cfg.EVM_FEE_MARKUP_BPS / 10_000))
+        const amount = i.asset === 'SUI' ? toUnits((usd / suiUsd).toFixed(9), 9) : toUnits(usd.toFixed(6), 6)
+        fee = { to: ctx.cfg.SUI_FEE_COLLECTOR ?? n.sponsor.toSuiAddress(), amount, usd }
+        const have = toUnits(bal[i.asset], i.asset === 'SUI' ? 9 : 6)
+        if (have < units + amount) {
+          preview.risks.push({ level: 'block', code: 'balance', title: `Not enough ${i.asset} for the fee`, explain: `The send plus Klyro's ${fromUnits(amount, i.asset === 'SUI' ? 9 : 6)} ${i.asset} fee is more than the ${bal[i.asset]} ${i.asset} this account holds.` })
+          return { id: null, challenge: null, preview, blocked: true }
+        }
+      }
+    }
+    const bytes = await buildTransfer(n, sender, i.to, i.asset, units, fee ? { fee } : {})
+    if (fee) {
+      const f = fromUnits(fee.amount, i.asset === 'SUI' ? 9 : 6)
+      preview.summary = preview.summary.replace('Klyro pays the gas.', `Fee: ${f} ${i.asset} (about $${fee.usd.toFixed(fee.usd < 0.1 ? 3 : 2)}), paid in this transaction.`)
+      ;(preview as Record<string, unknown>).fee = { amount: f, units: fee.amount.toString(), asset: i.asset, usd: Number(fee.usd.toFixed(4)), to: fee.to }
+      preview.feePaidBy = 'you'
+    }
     if (selfPaid(bytes, sender)) {
       preview.summary = preview.summary.replace('Klyro pays the gas.', 'Klyro cannot pay the gas right now, so this account pays it: at most 0.01 SUI.')
       preview.feePaidBy = 'you'
@@ -137,9 +165,9 @@ export class SuiService {
       .map((b) => ({ asset: sameType(b.coinType, COIN.SUI.type) ? 'SUI' : sameType(b.coinType, n.usdc) ? 'USDC' : b.coinType.split('::').pop()!, delta: fromUnits(BigInt(b.amount), sameType(b.coinType, COIN.SUI.type) ? 9 : 6) }))
     const id = randomToken(16)
     const challenge = challengeFor(bytes)
-    await ctx.redis.set(`sui:prep:${id}`, JSON.stringify({ bytes: toBase64(bytes), sender, challenge: b64url(challenge), request: { publicKey: i.publicKey, to: i.to, asset: i.asset, amount: i.amount, wallet: i.wallet, from: i.from, fromAddress: i.fromAddress }, preview, plan }), 'EX', 300)
+    await ctx.redis.set(`sui:prep:${id}`, JSON.stringify({ bytes: toBase64(bytes), sender, challenge: b64url(challenge), request: { publicKey: i.publicKey, to: i.to, asset: i.asset, amount: i.amount, wallet: i.wallet, from: i.from, fromAddress: i.fromAddress, ...(fee ? { fee: { to: fee.to, units: fee.amount.toString() } } : {}) }, preview, plan }), 'EX', 300)
     // `txBytes` lets the client recompute the challenge and check the transfer before signing (T-1).
-    return ({ id, challenge: b64url(challenge), txBytes: toBase64(bytes), preview, blocked: false, plan })
+    return ({ id, challenge: b64url(challenge), txBytes: toBase64(bytes), preview, blocked: false, plan, ...(fee ? { fee: { to: fee.to, units: fee.amount.toString() } } : {}) })
   }
 
   async submit(req: Request) {
