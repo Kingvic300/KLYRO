@@ -6,7 +6,7 @@ import { useStellarState } from '../../components/StellarGate'
 import { Button, CopyText, Dot, Field, Panel, SkeletonPanel, cx } from '../../components/ui'
 import { nairaChanged } from '../../lib/nairaStatus'
 import { toast } from '../../components/Toast'
-import { buy, cashout, onramp, type BuyDestination, type OnrampOrder } from '../../lib/stellar'
+import { buy, cashout, onramp, type BuyDestination, type BuyOrder, type OnrampOrder } from '../../lib/stellar'
 import { DatePicker } from '../../components/DatePicker'
 import { Select } from '../../components/Select'
 
@@ -43,11 +43,33 @@ export function BuyFlow() {
   // A purchase that landed while this page was open: the full-screen moment, like a payment.
   const [landed, setLanded] = useState<OnrampOrder | null>(null)
   const [sent, setSent] = useState(sentIds)
+  // Token purchases: the same naira orders, with where the token goes and one status to the end.
+  const [buys, setBuys] = useState<Record<string, BuyOrder>>({})
+  const [landedToken, setLandedToken] = useState<BuyOrder | null>(null)
 
   const refresh = () => {
     if (address) onramp.list(address).then((r) => setOrders(r.items), () => setOrders([]))
+    if (address) buy.list(address).then((r) => setBuys(Object.fromEntries(r.items.map((b) => [b.id, b]))), () => {})
     nairaChanged()
   }
+  const isToken = (id: string) => !!buys[id] && buys[id].to.chain !== 'stellar'
+  // A token purchase is still moving after Linq is done: bridging, then checked on the destination chain.
+  const settling = Object.values(buys).filter((b) => b.to.chain !== 'stellar' && (b.stage === 'PROCESSING' || b.stage === 'SETTLING'))
+  useEffect(() => {
+    if (!address || !settling.length) return
+    const t = setInterval(
+      () =>
+        buy.list(address).then((r) => {
+          const now = Object.fromEntries(r.items.map((b) => [b.id, b]))
+          const done = settling.find((b) => now[b.id]?.stage === 'COMPLETED')
+          if (done) setLandedToken(now[done.id])
+          setBuys(now)
+        }, () => {}),
+      10_000,
+    )
+    return () => clearInterval(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [address, settling.map((b) => b.id + b.stage).join()])
   const loadOpts = () => onramp.options().then(setOpts, () => setOpts({ enabled: false, reason: 'The Klyro server is not reachable.', rate: null, feeBps: 0, minNgn: 0, maxNgn: 0 }))
   // No rate yet (the server was waking up, or the provider was slow): keep asking until there is one.
   useEffect(() => {
@@ -70,7 +92,8 @@ export function BuyFlow() {
       () =>
         Promise.all(open.map((o) => onramp.get(address, o.id))).then(
           (r) => {
-            const done = r.find((x) => x.order.status === 'delivered')
+            // A token purchase is not done when Linq is: it lands when the token does (above).
+            const done = r.find((x) => x.order.status === 'delivered' && !isToken(x.order.id))
             if (done) {
               reload()
               setLanded(done.order)
@@ -97,7 +120,8 @@ export function BuyFlow() {
     )
   const live = open.find((o) => o.status === 'awaiting_payment' && Date.parse(o.expiresAt) > Date.now())
   // Paid (or the person says so): follow it on the confirmation screen until it's done.
-  const tracking = open.find((o) => o.status !== 'awaiting_payment' || sent.includes(o.id))
+  const tracking =
+    open.find((o) => o.status !== 'awaiting_payment' || sent.includes(o.id)) ?? (orders ?? []).find((o) => settling.some((b) => b.id === o.id))
   const celebrate = (
     <AnimatePresence>
       {landed && (
@@ -111,12 +135,21 @@ export function BuyFlow() {
           onDone={() => setLanded(null)}
         />
       )}
+      {landedToken && (
+        <SuccessScreen
+          verb={`In your ${landedToken.to.chainName} wallet`}
+          big={`+${landedToken.expectedOut ? +landedToken.expectedOut : ''} ${landedToken.to.symbol}`.replace('+ ', '+')}
+          sub={`₦${Number(landedToken.amountNgn).toLocaleString('en-NG', { maximumFractionDigits: 2 })} from your bank`}
+          chip={{ label: 'To', name: `Your Klyro ${landedToken.to.chainName} wallet`, sub: `${landedToken.to.recipient.slice(0, 6)}…${landedToken.to.recipient.slice(-4)}`, icon: <Landmark className="size-4" /> }}
+          onDone={() => setLandedToken(null)}
+        />
+      )}
     </AnimatePresence>
   )
   return (
     <>
     {celebrate}
-      {!verified ? <Verify address={address} onDone={() => setVerified(true)} /> : tracking ? <Confirming order={tracking} onBack={() => (localStorage.setItem(SENT, JSON.stringify(sentIds().filter((x) => x !== tracking.id))), setSent(sentIds()))} /> : live ? <PayIn order={live} onSent={() => (markSent(live.id), setSent(sentIds()))} /> : <Amount address={address} opts={opts} onOrder={refresh} onRetry={loadOpts} />}
+      {!verified ? <Verify address={address} onDone={() => setVerified(true)} /> : tracking ? <Confirming order={tracking} token={isToken(tracking.id) ? buys[tracking.id] : undefined} onBack={() => (localStorage.setItem(SENT, JSON.stringify(sentIds().filter((x) => x !== tracking.id))), setSent(sentIds()))} /> : live ? <PayIn order={live} onSent={() => (markSent(live.id), setSent(sentIds()))} /> : <Amount address={address} opts={opts} onOrder={refresh} onRetry={loadOpts} />}
     </>
   )
 }
@@ -346,29 +379,43 @@ const STEPS: { label: string; done: OnrampOrder['status'][] }[] = [
 ]
 
 /** After "I've sent it": each step of the purchase, updated as the order moves. */
-function Confirming({ order, onBack }: { order: OnrampOrder; onBack: () => void }) {
-  const bad = ['failed', 'expired', 'refunding', 'refunded'].includes(order.status)
-  const current = STEPS.findIndex((s) => !s.done.includes(order.status))
+function Confirming({ order, token, onBack }: { order: OnrampOrder; token?: BuyOrder; onBack: () => void }) {
+  // A token purchase: the last two steps are the token, bought and then seen in the wallet on its chain.
+  const steps = token
+    ? [
+        STEPS[0],
+        STEPS[1],
+        { label: `Buying ${token.to.symbol} on ${token.to.chainName}`, done: token.stage === 'COMPLETED' ? (['delivered'] as OnrampOrder['status'][]) : [] },
+        { label: `${token.to.symbol} in your Klyro ${token.to.chainName} wallet`, done: token.stage === 'COMPLETED' ? (['delivered'] as OnrampOrder['status'][]) : [] },
+      ]
+    : STEPS
+  const bad = ['failed', 'expired', 'refunding', 'refunded'].includes(order.status) || token?.stage === 'FAILED' || token?.stage === 'REFUNDED'
+  const current = steps.findIndex((s) => !s.done.includes(order.status))
   return (
     <Panel label="Confirming your payment" aside={<Landmark className="size-3.5 text-dim" />}>
       <div className="space-y-5 p-5">
         <div>
           <p className="font-display text-3xl font-semibold tabular-nums">{naira(order.amountNgn)}</p>
           <p className="mt-1 text-sm text-dim">
-            For {order.deliverUsdc} USDC · {LABEL[order.status]}
+            {token ? `For ${token.expectedOut ? `≈ ${+token.expectedOut} ` : ''}${token.to.symbol} on ${token.to.chainName}` : `For ${order.deliverUsdc} USDC · ${LABEL[order.status]}`}
           </p>
         </div>
         {bad ? (
           <p className="rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">
-            {order.status === 'expired'
+            {token?.stage === 'REFUNDED'
+              ? `The ${token.to.symbol} could not be bought, so ${token.refund?.usdc ?? 'the'} USDC went to your Stellar balance instead.`
+              : token?.stage === 'FAILED' && order.status === 'delivered'
+                ? `Buying ${token.to.symbol} failed${token.note ? `: ${token.note}` : ''}. Klyro is checking it; your money is safe.`
+                : order.status === 'expired'
               ? 'No transfer for this order arrived in time. If you did send money, Linq refunds it to your bank.'
               : order.status === 'failed'
                 ? `This purchase failed${order.error ? `: ${order.error}` : ''}. If your naira arrived, Linq refunds it to your bank.`
                 : LABEL[order.status] + '. It goes back to the account you paid from.'}
+            {token?.note && token.stage !== 'FAILED' ? ` ${token.note}` : ''}
           </p>
         ) : (
           <ol className="space-y-3">
-            {STEPS.map((s, i) => {
+            {steps.map((s, i) => {
               const done = s.done.includes(order.status)
               const now = i === current
               return (
