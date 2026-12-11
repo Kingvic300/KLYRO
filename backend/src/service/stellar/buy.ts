@@ -25,7 +25,7 @@ import { identityOf } from '../identity.service'
 import { paymasterTransfer } from './core'
 import { fromUnits, muxed, toUnits } from './actions'
 import { stellarNet, tokens, type StellarDeployment } from './net'
-import { CHAINS, bridgeFee, bridgeOff, catalog, flatFeeIn, oc, refundTo } from './bridge'
+import { CHAINS, bridgeFee, bridgeOff, catalog, oc, refundTo } from './bridge'
 import { onrampRate } from './onramp'
 
 /** NEAR Intents chain → Klyro chain, for chains where Klyro checks arrival itself. */
@@ -83,7 +83,8 @@ async function split(ctx: Ctx, amountNgn: number) {
   const usdc = toUnits((Math.floor((amountNgn / rate) * 100) / 100).toFixed(2))
   const onrampFee = (usdc * BigInt(ctx.cfg.STELLAR_ONRAMP_FEE_BPS)) / 10_000n
   const delivered = usdc - onrampFee
-  const bf = bridgeFee(ctx, fromUnits(delivered), await flatFeeIn(ctx, 'USDC'))
+  // A buy already pays the buy fee: no flat cross-chain charge on top (it was ~10% of a small buy).
+  const bf = bridgeFee(ctx, fromUnits(delivered))
   const bridgeIn = delivered - (bf ? toUnits(bf) : 0n)
   if (bridgeIn <= 0n) throw bad('That amount is too small to buy this token.')
   return { rate, usdc, onrampFee, bridgeFee: bf ? toUnits(bf) : 0n, bridgeIn }
@@ -159,7 +160,7 @@ export async function bridgeOut(ctx: Ctx, n: StellarDeployment, o: Record<string
   if (!rows[0]) return o
   const usdcSac = tokens(n).USDC.contract
   const deliver = toUnits(o.deliver_usdc)
-  const bf = bridgeFee(ctx, o.deliver_usdc, await flatFeeIn(ctx, 'USDC').catch(() => 0n))
+  const bf = bridgeFee(ctx, o.deliver_usdc)
   const amountIn = deliver - (bf ? toUnits(bf) : 0n)
   let q: Awaited<ReturnType<typeof ocQuote>> | null = null
   let payTo = ''
