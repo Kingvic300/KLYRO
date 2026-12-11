@@ -85,7 +85,7 @@ export function Rail({ collapsed, onToggle, pathname }: { collapsed: boolean; on
           <AccountCard collapsed={collapsed} />
         </div>
 
-        <nav aria-label="Main" className="mt-4 flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-3 [scrollbar-width:none]">
+        <nav aria-label="Main" className="mt-4 flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-3 [scrollbar-width:none] [&>*]:shrink-0">
           <div className={cx('space-y-1', collapsed && 'space-y-2')}>{tabs.map(tab)}</div>
 
           {collapsed ? (

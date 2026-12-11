@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { NavLink, useLocation, useNavigate, useOutlet } from 'react-router-dom'
-import { AnimatePresence, motion } from 'motion/react'
+import { AnimatePresence, motion, useDragControls } from 'motion/react'
 import {
   ArrowLeftRight,
   Banknote,
@@ -158,6 +158,7 @@ const sectionLabel = 'mb-2.5 px-1 text-[12px] font-semibold tracking-[0.12em] te
 
 /** Phones: everything not in the tab bar. Money as big tiles, Manage as a list, Explore as chips. */
 function MenuSheet({ here, onGo, onClose }: { here?: Item; onGo: (to: string) => void; onClose: () => void }) {
+  const drag = useDragControls()
   const [money, manage, explore] = groups
   const moneyItems = money.items.filter((n) => !tabs.some((t) => t.to === n.to))
   const on = (n: Item) => here?.to === n.to
@@ -172,13 +173,18 @@ function MenuSheet({ here, onGo, onClose }: { here?: Item; onGo: (to: string) =>
         animate={{ y: 0 }}
         exit={{ y: '100%' }}
         transition={{ type: 'spring', stiffness: 320, damping: 34 }}
+        // Dragged by its handle only, so a finger on the content scrolls it (iOS) instead of moving the sheet.
         drag="y"
+        dragControls={drag}
+        dragListener={false}
         dragConstraints={{ top: 0, bottom: 0 }}
         dragElastic={{ top: 0, bottom: 0.6 }}
         onDragEnd={(_, i) => i.offset.y > 100 && onClose()}
-        className="fixed inset-x-0 bottom-0 z-50 max-h-[88dvh] overflow-y-auto rounded-t-[32px] bg-panel px-5 pt-3 pb-[max(env(safe-area-inset-bottom),1.5rem)] shadow-[0_-12px_40px_-16px_rgb(0_0_0/0.3)] lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-50 max-h-[88dvh] overflow-y-auto overscroll-contain rounded-t-[32px] bg-panel px-5 pt-3 pb-[calc(env(safe-area-inset-bottom)+2rem)] shadow-[0_-12px_40px_-16px_rgb(0_0_0/0.3)] lg:hidden"
       >
-        <div className="mx-auto h-1.5 w-10 rounded-full bg-line-strong" />
+        <div onPointerDown={(e) => drag.start(e)} className="-mx-5 -mt-3 flex cursor-grab touch-none justify-center pt-3 pb-1">
+          <div className="h-1.5 w-10 rounded-full bg-line-strong" />
+        </div>
         <div className="flex justify-end">
           <button onClick={onClose} className="grid size-10 place-items-center rounded-full bg-raise" aria-label="Close">
             <X className="size-[18px]" />
