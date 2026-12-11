@@ -10,7 +10,7 @@ import { useMyUsername } from '../../components/Username'
 import { toast, ErrorToast } from '../../components/Toast'
 import { useWorth } from '../../lib/worth'
 import { nameFor, payLink } from '../../lib/payees'
-import { bridge, short, starknet, starknetConfig, stellar, type BridgeOrder, type StellarAction, type TimelineItem } from '../../lib/stellar'
+import { bridge, buy, short, starknet, starknetConfig, stellar, type BridgeOrder, type BuyOrder, type StellarAction, type TimelineItem } from '../../lib/stellar'
 import { useStore } from '../../lib/store'
 import { useRecentSends } from '../../lib/recentSends'
 import { TxSheet } from '../../components/TxSheet'
@@ -106,7 +106,10 @@ export function useHistory() {
   const [bridges, setBridges] = useState<Record<string, BridgeOrder>>({})
   useEffect(() => {
     if (address) bridge.list(address).then((r) => setBridges(Object.fromEntries(r.items.map((o) => [o.id, o]))), () => {})
+    if (address) buy.list(address).then((r) => setBuys(r.items.filter((o) => o.to.chain !== 'stellar')), () => {})
   }, [address])
+  // Tokens bought with naira that land on another chain: never on this account's timeline.
+  const [buys, setBuys] = useState<BuyOrder[]>([])
   // Payments straight to the wallet (not through the deposit address) are read from the chain.
   const [incoming, setIncoming] = useState<{ asset: string; from: string; amount: string; at: string; tx: string }[] | null>(null)
   useEffect(() => {
@@ -186,6 +189,12 @@ export function useHistory() {
       }
       out.push({ id: `in-${i.tx}-${i.from}`, dir: 'in', kind: 'transfer', name: who(i.from), title: `${amount} ${i.asset} from ${who(i.from)}`, at: Date.parse(i.at), status: 'confirmed', tx: i.tx, amount, asset: i.asset, party: i.from })
     }
+    for (const o of buys) {
+      if (o.stage === 'QUOTED' || o.stage === 'AWAITING_DEPOSIT') continue
+      const amount = o.expectedOut ? String(+o.expectedOut) : undefined
+      const status = o.stage === 'COMPLETED' ? 'confirmed' : o.stage === 'FAILED' || o.stage === 'REFUNDED' ? 'failed' : 'pending'
+      out.push({ id: `buy-${o.id}`, dir: 'in', kind: 'transfer', name: 'Bought with naira', title: `${amount ?? ''} ${o.to.symbol} bought with naira`.trim(), via: `on ${o.to.chainName}`, at: Date.parse(o.createdAt), status, tx: null, amount, asset: o.to.symbol, party: o.to.recipient, naira: true, ngn: Number(o.amountNgn) })
+    }
     // Just sent from this tab: show it now, until the timeline lists it.
     for (const r of recent) {
       if (seen.has(r.hash)) continue
@@ -193,7 +202,7 @@ export function useHistory() {
       out.push({ id: `sent-${r.hash}`, dir: 'out', kind: 'transfer', name, title: `${r.amount} ${r.asset} to ${name}`, at: r.at, status: 'confirmed', tx: r.hash, again: payLink({ to: r.to, amount: r.amount, unit: r.asset }), amount: r.amount, asset: r.asset, party: r.to })
     }
     return out.sort((a, b) => b.at - a.at)
-  }, [bridges, tl.data, incoming, contacts, recent, paymaster])
+  }, [bridges, buys, tl.data, incoming, contacts, recent, paymaster])
   return { rows, tl }
 }
 
