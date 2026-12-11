@@ -97,7 +97,8 @@ function BalanceCard({ balances, feesOwed, rows }: { balances?: Record<string, s
   const name = useStore((s) => s.account?.passkey.label)
   const hidden = useStore((s) => s.hideBalance)
   const usdc = Number(balances?.USDC ?? 0)
-  const xlm = Number(balances?.XLM ?? 0)
+  // Every other coin held, on any chain, largest in value first (dollars lead the line).
+  const others = w.rows.filter((r) => r.symbol !== 'USDC' && r.amount > 0).sort((a, b) => (b.usd ?? 0) - (a.usd ?? 0))
   // If a price is missing, show what is priced rather than nothing.
   const ngn = w.ngn ?? (w.rate ? w.rows.reduce((n, r) => n + (r.usd ?? 0), 0) * w.rate : null)
   return (
@@ -120,7 +121,7 @@ function BalanceCard({ balances, feesOwed, rows }: { balances?: Record<string, s
           <div className="mt-2" data-tour="balance" aria-hidden={!!balances && !hidden && ngn !== null}>
             {balances ? (
               <Money dots={<span className="font-display text-5xl font-semibold sm:text-6xl">₦••••••</span>}>
-                <Amount ngn={ngn} size="xl" align="left" rolling sub={w.usd !== null ? `${usd(w.usd)} · ${token(usdc, 'USDC')}${xlm ? ` · ${token(xlm, 'XLM', 2)}` : ''}` : undefined} />
+                <Amount ngn={ngn} size="xl" align="left" rolling sub={w.usd !== null ? [usd(w.usd), token(usdc, 'USDC'), ...others.slice(0, 3).map((r) => token(r.amount, r.symbol, r.amount >= 1 ? 2 : 4))].join(' · ') : undefined} />
               </Money>
             ) : (
               <Skeleton className="h-14 w-64" />
@@ -151,7 +152,7 @@ function BalanceCard({ balances, feesOwed, rows }: { balances?: Record<string, s
   )
 }
 
-const TOKEN_NAMES: Record<string, string> = { USDC: 'USD Coin', XLM: 'Stellar Lumens', STRK: 'Starknet', ETH: 'Ether' }
+const TOKEN_NAMES: Record<string, string> = { USDC: 'USD Coin', USDT: 'Tether', XLM: 'Stellar Lumens', STRK: 'Starknet', ETH: 'Ether', SUI: 'Sui', SOL: 'Solana', BNB: 'BNB', POL: 'Polygon', AVAX: 'Avalanche', BTC: 'Bitcoin', TRX: 'Tron', APT: 'Aptos' }
 
 /** Tokens at a glance, inside the balance card; charts, profit and allocation live on the Tokens page. */
 function Tokens({ balances }: { balances?: Record<string, string> }) {

@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useStore } from '../lib/store'
 import { mergeBalances, starknet, starknetConfig, type StarknetConfig, type StarknetState } from '../lib/stellar'
 import { useStellarState } from './StellarGate'
+import { useChainBalances } from './ChainBalances'
 
 const POLL = 15_000
 const live: { wallet: string | null; state: StarknetState | null; json: string; inflight: Promise<void> | null; loaded: boolean; enabled: boolean | null } = { wallet: null, state: null, json: '', inflight: null, loaded: false, enabled: null }
@@ -98,11 +99,12 @@ export function useStarknetConfig() {
 export function useWalletBalances() {
   const st = useStellarState()
   const sn = useStarknetState()
+  const other = useChainBalances()
   const reload = useCallback(() => {
     st.reload()
     sn.reload()
   }, [st.reload, sn.reload]) // eslint-disable-line react-hooks/exhaustive-deps
-  return { balances: mergeBalances(st.state?.balances, sn.state?.balances), byNetwork: { stellar: st.state?.balances, starknet: sn.state?.balances }, reload }
+  return { balances: mergeBalances(st.state?.balances, sn.state?.balances, other), byNetwork: { stellar: st.state?.balances, starknet: sn.state?.balances, other: other ?? undefined }, reload }
 }
 
 /** Fetches the Starknet state again now (after a Starknet action), for every screen showing it. */

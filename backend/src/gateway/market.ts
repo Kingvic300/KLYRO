@@ -6,6 +6,12 @@ import { z } from 'zod'
 import type { Ctx } from '../configuration/context'
 import { bad, unavailable } from '../exception/errors'
 import { EXTRA_CHAINS, EXTRA_FORMATS, allEvmBalances, extraBalances, extraPing, isExtra, type ExtraChain } from './chains'
+import { SuiGrpcClient } from '@mysten/sui/grpc'
+import { normalizeStructTag } from '@mysten/sui/utils'
+
+const SUI_TYPE = normalizeStructTag('0x2::sui::SUI')
+let suiClient: SuiGrpcClient | null = null
+const suiMainnet = () => (suiClient ??= new SuiGrpcClient({ network: 'mainnet', baseUrl: RPCS.sui }))
 
 export const id = z.string().regex(/^[a-z0-9-]{1,60}$/)
 
@@ -101,8 +107,12 @@ export async function chainBalances(ctx: Ctx, chain: ChainId, address: string): 
       return out
     }
     case 'sui': {
-      const r = (await jsonRpc(ctx, RPCS.sui, 'suix_getAllBalances', [address])) as { coinType: string; totalBalance: string }[]
-      return r.flatMap((b) => (b.coinType === '0x2::sui::SUI' ? [{ symbol: 'SUI', amount: units(BigInt(b.totalBalance), 9), coingeckoId: 'sui' }] : b.coinType === SUI_USDC ? [{ symbol: 'USDC', amount: units(BigInt(b.totalBalance), 6), coingeckoId: 'usd-coin' }] : []))
+      // Public full nodes dropped JSON-RPC: gRPC. Balances count coins and the address balance together.
+      const { balances } = await suiMainnet().listBalances({ owner: address })
+      return balances.flatMap((b) => {
+        const t = normalizeStructTag(b.coinType)
+        return t === SUI_TYPE ? [{ symbol: 'SUI', amount: units(BigInt(b.balance), 9), coingeckoId: 'sui' }] : t === normalizeStructTag(SUI_USDC) ? [{ symbol: 'USDC', amount: units(BigInt(b.balance), 6), coingeckoId: 'usd-coin' }] : []
+      })
     }
   }
 }
@@ -125,8 +135,8 @@ export async function ping(ctx: Ctx, chain: ChainId) {
       await extraPing(ctx, chain)
       return { chain, ok: true, latencyMs: Date.now() - t, degraded: Date.now() - t > 2_500 }
     }
-    const method = { solana: 'getHealth', ethereum: 'eth_blockNumber', base: 'eth_blockNumber', starknet: 'starknet_blockNumber', sui: 'sui_getLatestCheckpointSequenceNumber' }[chain]
-    await jsonRpc(ctx, RPCS[chain], method, [])
+    if (chain === 'sui') await suiMainnet().core.getChainIdentifier()
+    else await jsonRpc(ctx, RPCS[chain], { solana: 'getHealth', ethereum: 'eth_blockNumber', base: 'eth_blockNumber', starknet: 'starknet_blockNumber' }[chain], [])
     const ms = Date.now() - t
     return { chain, ok: true, latencyMs: ms, degraded: ms > 2_500 }
   } catch (e) {
