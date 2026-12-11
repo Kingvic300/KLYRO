@@ -41,7 +41,8 @@ export default function AddMoney() {
             <MoneyIn />
           </div>
         </div>
-        <DoneButton />
+        {/* The bank route shows its own Done once the account number is up. */}
+        {from !== 'bank' && <DoneButton />}
       </StellarGate>
     </>
   )

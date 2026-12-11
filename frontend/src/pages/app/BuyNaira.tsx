@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { DoneButton } from '../../components/DoneButton'
 import { AnimatePresence } from 'motion/react'
 import { SuccessScreen } from '../../components/SuccessScreen'
 import { BadgeCheck, Check, Landmark, Loader2, ShoppingCart } from 'lucide-react'
@@ -150,6 +151,8 @@ export function BuyFlow() {
     <>
     {celebrate}
       {!verified ? <Verify address={address} onDone={() => setVerified(true)} /> : tracking ? <Confirming order={tracking} token={isToken(tracking.id) ? buys[tracking.id] : undefined} onBack={() => (localStorage.setItem(SENT, JSON.stringify(sentIds().filter((x) => x !== tracking.id))), setSent(sentIds()))} /> : live ? <PayIn order={live} onSent={() => (markSent(live.id), setSent(sentIds()))} /> : <Amount address={address} opts={opts} onOrder={refresh} onRetry={loadOpts} />}
+      {/* Done only once there is something to wait on: the amount is chosen and the account number is showing. */}
+      {verified && (tracking || live) && <DoneButton />}
     </>
   )
 }

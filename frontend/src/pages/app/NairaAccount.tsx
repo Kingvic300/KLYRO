@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
-import { DoneButton } from '../../components/DoneButton'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowDownLeft, ArrowUpRight, BadgeCheck, ChevronRight, Receipt, ShieldAlert, Zap } from 'lucide-react'
+import { ArrowDownLeft, ArrowUpRight, BadgeCheck, Receipt, ShieldAlert, Zap } from 'lucide-react'
 import { StellarGate, useStellarState } from '../../components/StellarGate'
 import { PageHead, Panel, Skeleton, cx } from '../../components/ui'
 import { bills, cashout, onramp, type BillOrder, type CashoutOrder, type OnrampOrder } from '../../lib/stellar'
@@ -22,7 +21,6 @@ export default function NairaAccount({ dir }: { dir: Direction }) {
       <PageHead title="Buy">Pay with naira from any Nigerian bank and get dollars in your account, or cash out to a bank. Every order shows here until the money has settled.</PageHead>
       <StellarGate>
         <Hub dir={dir} />
-        <DoneButton />
       </StellarGate>
     </>
   )
@@ -40,16 +38,6 @@ function Hub({ dir }: { dir: Direction }) {
         </div>
         <div className="min-w-0 space-y-4">
           <NairaActivity />
-          <Link to="/app/bills" className="card group flex items-center gap-4 p-4 transition-colors hover:bg-raise/50">
-            <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-raise">
-              <Zap className="size-[18px]" strokeWidth={1.8} />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block font-medium">Airtime, data and bills</span>
-              <span className="block truncate text-sm text-dim">Pay Nigerian providers from your dollar balance</span>
-            </span>
-            <ChevronRight className="size-4 text-faint transition-transform group-hover:translate-x-0.5" />
-          </Link>
         </div>
       </div>
     </div>
@@ -130,9 +118,21 @@ function DirectionSwitch({ dir, onChange }: { dir: Direction; onChange: (d: Dire
     )
   }
   return (
-    <div role="tablist" aria-label="Direction" className="grid grid-cols-2 gap-2">
-      {opt('in', ArrowDownLeft, 'Buy', 'Pay with naira')}
-      {opt('out', ArrowUpRight, 'Cash out', 'Dollars to your bank')}
+    <div className="grid grid-cols-3 gap-2">
+      <div role="tablist" aria-label="Direction" className="col-span-2 grid grid-cols-2 gap-2">
+        {opt('in', ArrowDownLeft, 'Buy', 'Pay with naira')}
+        {opt('out', ArrowUpRight, 'Cash out', 'Dollars to your bank')}
+      </div>
+      {/* Airtime, data and bills: a third way to use naira, up here where it is seen. */}
+      <Link to="/app/bills" className="flex min-w-0 items-center gap-3 rounded-xl border border-line p-3.5 text-left transition-colors hover:border-line-strong">
+        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-warn/15 text-warn">
+          <Zap className="size-[18px]" strokeWidth={2} />
+        </span>
+        <span className="min-w-0">
+          <span className="block font-semibold">Bills</span>
+          <span className="block truncate text-xs text-dim">Airtime, data, power</span>
+        </span>
+      </Link>
     </div>
   )
 }
