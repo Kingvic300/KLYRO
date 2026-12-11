@@ -21,9 +21,10 @@ import { LinkMode } from './ClaimLinks'
 import { inPots } from '../../lib/pots'
 import { findContact, pasteTarget, rememberPayee, useRecentPayees } from '../../lib/payees'
 import { fmtNgn, useWorth } from '../../lib/worth'
-import { ensureSignedIn, isStarknetAddress, isStellarAddress, looksLikePhone, looksLikeUsername, merchants, myAddress, parsePayment, phones, prettyPhone, short, stellar, usernames, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent } from '../../lib/stellar'
+import { ensureSignedIn, isStarknetAddress, isStellarAddress, looksLikePhone, looksLikeUsername, market, merchants, myAddress, parsePayment, phones, prettyPhone, short, stellar, usernames, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent } from '../../lib/stellar'
 import { Avatar } from '../../components/Pro'
 import { AssetPicker } from '../../components/AssetPicker'
+import { SuiSend, useSuiHome, type SuiAsset } from '../../components/SuiSend'
 
 /** Send was the same flow as Pay under another name: old links land on Pay with their details. */
 export function Send() {
@@ -192,7 +193,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
   const [feeUsdc, setFeeUsdc] = useState(false)
   const online = useOnline()
   const [touch] = useState(touchScreen)
-  const worth = useWorth({ USDC: 1, XLM: 1, STRK: 1, ETH: 1 })
+  const worth = useWorth({ USDC: 1, XLM: 1, STRK: 1, ETH: 1, SUI: 1 })
   const price = worth.rows.find((r) => r.symbol === asset)?.price ?? null
   const ngnPerUnit = worth.rate !== null && price !== null ? worth.rate * price : null
 
@@ -272,12 +273,37 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
     setMerchant(null)
     if (target?.to) merchants.lookup(target.to).then((r) => setMerchant(r.merchant), () => {})
   }, [target?.to])
+  // A 0x + 64 hex address can be Sui or Starknet. A Starknet address is below 2^251 (first digit 0-7),
+  // so 8-f is Sui. Otherwise: whichever network the recipient already uses, or the payer picks: a
+  // payment on the wrong network is lost.
+  const { home: suiHome } = useSuiHome()
+  const [chain, setChain] = useState<'sui' | 'starknet' | null>(null)
+  const maybeSui = !!target && !!suiHome?.enabled && /^0x[0-9a-f]{64}$/i.test(target.to)
+  const onlySui = maybeSui && /^0x[89a-f]/i.test(target!.to)
+  useEffect(() => {
+    setChain(null)
+    if (!maybeSui || !target) return
+    if (onlySui) return setChain('sui')
+    let live = true
+    const used = (c: 'sui' | 'starknet') => market.balances(c, target.to).then((r) => r.holdings.some((h) => h.amount > 0), () => false)
+    Promise.all([used('sui'), used('starknet')]).then(([s, n]) => live && s !== n && setChain(s ? 'sui' : 'starknet'))
+    return () => {
+      live = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [target?.to, maybeSui])
+  const onSui = maybeSui && chain === 'sui'
+  const askChain = maybeSui && !onlySui
+  const suiAssets = ['SUI', 'USDC'] as const
+  if (onSui && !(suiAssets as readonly string[]).includes(asset)) setAsset((Number(suiHome?.balances.SUI ?? 0) > 0 ? 'SUI' : 'USDC') as Asset)
+  const [suiSending, setSuiSending] = useState<string | null>(null)
+  const [suiDone, setSuiDone] = useState<{ digest: string; explorer?: string; amount: string } | null>(null)
   // A 0x… address is paid from the wallet's Starknet account, in what it holds there.
-  const onStarknet = !!target && isStarknetAddress(target.to)
+  const onStarknet = !!target && isStarknetAddress(target.to) && !onSui && !(maybeSui && chain === null)
   const sn = useStarknetState().state
   const snAssets = ['USDC', 'STRK', 'ETH'] as const
   if (onStarknet && !(snAssets as readonly string[]).includes(asset)) setAsset('USDC' as Asset)
-  const balance = onStarknet ? sn?.balances[asset] : state?.balances[asset]
+  const balance = onSui ? suiHome?.balances[asset] : onStarknet ? sn?.balances[asset] : state?.balances[asset]
   const potsUsdc = inPots(useStore((s) => s.pots))
   const name = target ? contacts.find((c) => c.address === target.to)?.name : undefined
   const fixed = !!request?.amount
@@ -303,6 +329,34 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
     }
     // Remembered for next time.
     setState((s) => ({ ...s, payUnit: naira ? 'asset' : 'NGN' }))
+  }
+
+  if (suiDone) {
+    const nairaSent = ngnPerUnit ? Number(suiDone.amount) * ngnPerUnit : null
+    return (
+      <SendSuccess
+        title={nairaSent !== null ? `${ngnFmt(nairaSent)} sent` : `${suiDone.amount} ${asset} sent`}
+        detail={
+          <>
+            to <span className="font-medium text-fg">{name ?? handle ?? short(target!.to)}</span> on Sui
+            {nairaSent !== null && <span className="block text-xs tabular-nums">{token(Number(suiDone.amount), asset)}</span>}
+          </>
+        }
+      >
+        <div className="flex w-full gap-2">
+          {suiDone.explorer && (
+            <a href={suiDone.explorer} target="_blank" rel="noreferrer" className="flex-1">
+              <Button className="w-full">
+                <ReceiptText className="size-4" /> On Sui
+              </Button>
+            </a>
+          )}
+          <Button variant="primary" className="flex-1" onClick={() => (setSuiDone(null), setTarget(null), setRaw(''), setAmount(''), setNgn(''), reload())}>
+            Pay again
+          </Button>
+        </div>
+      </SendSuccess>
+    )
   }
 
   if (done) {
@@ -449,6 +503,25 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                 {(handle || name) && !merchant && <p className="font-mono text-xs text-dim">{short(target.to)}</p>}
                 {request?.memo && <p className="text-sm text-dim">“{request.memo}”</p>}
               </div>
+              {askChain && (
+                <div>
+                  <p className="micro mb-2">{chain ? 'Network' : 'Which network is this address on?'}</p>
+                  <div className="flex gap-2">
+                    {(['sui', 'starknet'] as const).map((c) => (
+                      <button key={c} onClick={() => setChain(c)} className={cx('rounded-full border px-3.5 py-1.5 text-sm', chain === c ? 'border-fg bg-fg text-ink' : 'border-line hover:border-line-strong')}>
+                        {c === 'sui' ? 'Sui' : 'Starknet'}
+                      </button>
+                    ))}
+                  </div>
+                  {!chain && <p className="mt-2 text-xs text-dim">This address works on both. Ask the person which network they use: money sent on the wrong one is lost.</p>}
+                </div>
+              )}
+              {onSui && suiHome && !suiHome.canSend && (
+                <p className="flex gap-2 rounded-xl border border-warn/40 bg-warn/10 px-3.5 py-3 text-sm text-warn">
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                  {suiHome.address ? 'Your Sui money can be sent only from the device you created your wallet on.' : 'Your Sui account is not set up yet.'}
+                </p>
+              )}
               <div className="flex items-end gap-3">
                 {naira && <span className="mb-1 font-display text-5xl font-semibold text-dim">₦</span>}
                 <input
@@ -461,7 +534,9 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   placeholder={naira ? '0' : '0.00'}
                   className="w-full min-w-0 bg-transparent font-display text-5xl font-semibold tracking-tight placeholder:text-faint focus:outline-none"
                 />
-                {onStarknet ? (
+                {onSui ? (
+                  <AssetPicker<string> value={asset} onChange={(a) => setAsset(a as Asset)} assets={suiAssets} balances={suiHome?.balances} className="mb-2 px-3 py-1" />
+                ) : onStarknet ? (
                   <AssetPicker<string> value={asset} onChange={(a) => setAsset(a as Asset)} assets={snAssets} balances={sn?.balances} className="mb-2 px-3 py-1" />
                 ) : (
                   <AssetPicker value={asset} onChange={setAsset} disabled={!!request} className="mb-2 px-3 py-1" />
@@ -496,6 +571,40 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   <AlertTriangle className="mt-0.5 size-4 shrink-0" /> This uses money set aside in your savings pots. Take it out of a pot on Home afterwards so the pots stay right.
                 </p>
               )}
+              {onSui && Number(sendAmount) > Number(balance ?? 0) && (
+                <p className="text-sm text-dim">
+                  Not enough {asset} on Sui.{' '}
+                  <Link to={`/app/cross-chain?to=${encodeURIComponent(target.to)}&chain=sui`} className="font-medium text-fg underline underline-offset-2">
+                    Send from your dollars instead
+                  </Link>
+                </p>
+              )}
+              {onSui && suiSending ? (
+                <SuiSend
+                  to={target.to}
+                  asset={asset as SuiAsset}
+                  amount={suiSending}
+                  onCancel={() => setSuiSending(null)}
+                  onSent={(r) => {
+                    setSuiSending(null)
+                    setSuiDone({ ...r, amount: sendAmount })
+                    if (!request) setState(() => rememberPayee(target.to))
+                  }}
+                />
+              ) : onSui ? (
+                <Button
+                  variant="primary"
+                  className="h-12 w-full text-base"
+                  why={!online ? "You're offline. Reconnect to pay." : !suiHome?.canSend ? 'Send from the device you created your wallet on.' : !(Number(sendAmount) > 0) ? 'Enter an amount.' : Number(sendAmount) > Number(balance ?? 0) ? `Not enough ${asset} on Sui.` : null}
+                  onClick={() => setSuiSending(sendAmount)}
+                >
+                  Review payment on Sui
+                </Button>
+              ) : askChain && !chain ? (
+                <Button variant="primary" className="h-12 w-full text-base" why="Pick the network first." onClick={() => {}}>
+                  Review payment
+                </Button>
+              ) : (<>
               <label className="flex items-center gap-2 text-xs text-dim">
                 <input type="checkbox" checked={feeUsdc} onChange={(e) => setFeeUsdc(e.target.checked)} className="accent-[var(--k-accent)]" />
                 Pay the network fee in USDC instead of using a free transaction
@@ -515,6 +624,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
               >
                 {online ? `Review payment${naira && sendAmount ? ` · ${sendAmount} ${asset}` : ''}` : 'Offline: payments paused'}
               </Button>
+              </>)}
             </div>
           </Panel>
         </motion.div>

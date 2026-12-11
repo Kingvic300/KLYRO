@@ -144,10 +144,11 @@ function SendFlow() {
   const [cctp, setCctp] = useState<CrossChainRoute[] | null>(null)
   const [bridged, setBridged] = useState<{ available: boolean; reason?: string; destinations: BridgeDestination[] } | null>(null)
   const [asset, setAsset] = useState<'USDC' | 'XLM'>('USDC')
-  const [picked, setChain] = useState('')
+  // Handed over from Pay (?chain=sui&to=0x…): the network and recipient, already chosen.
+  const [picked, setChain] = useState(() => params.get('chain') ?? '')
   const [token, setToken] = useState(() => '')
   const [amount, setAmount] = useState('')
-  const [to, setTo] = useState('')
+  const [to, setTo] = useState(() => cleanAddress(params.get('to') ?? ''))
   const [busy, setBusy] = useState(false)
   // The destination's gas in USDC (CCTP only); null while loading, an Error when it can't be quoted.
   const [gas, setGas] = useState<string | null | Error>(null)
