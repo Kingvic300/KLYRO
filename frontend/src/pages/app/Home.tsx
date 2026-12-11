@@ -152,9 +152,9 @@ function BalanceCard({ balances, feesOwed, rows }: { balances?: Record<string, s
   )
 }
 
-const TOKEN_NAMES: Record<string, string> = { USDC: 'USD Coin', USDT: 'Tether', XLM: 'Stellar Lumens', STRK: 'Starknet', ETH: 'Ether', SUI: 'Sui', SOL: 'Solana', BNB: 'BNB', POL: 'Polygon', AVAX: 'Avalanche', BTC: 'Bitcoin', TRX: 'Tron', APT: 'Aptos' }
+const TOKEN_NAMES: Record<string, string> = { USDC: 'USD Coin', USDT: 'Tether', XLM: 'Stellar Lumens', STRK: 'Starknet', ETH: 'Ether', SUI: 'Sui', SOL: 'Solana', BNB: 'BNB', POL: 'Polygon', AVAX: 'Avalanche', BTC: 'Bitcoin', TRX: 'Tron', APT: 'Aptos', MON: 'Monad' }
 
-const TOKEN_COLORS: Record<string, string> = { USDC: 'bg-[#2775ca] text-white', USDT: 'bg-[#26a17b] text-white', BTC: 'bg-[#f7931a] text-white', ETH: 'bg-[#627eea] text-white', SOL: 'bg-[#9945ff] text-white', SUI: 'bg-[#4da2ff] text-white', BNB: 'bg-[#f0b90b] text-black', POL: 'bg-[#8247e5] text-white', AVAX: 'bg-[#e84142] text-white', TRX: 'bg-[#eb0029] text-white', STRK: 'bg-[#0c0c4f] text-white' }
+const TOKEN_COLORS: Record<string, string> = { USDC: 'bg-[#2775ca] text-white', USDT: 'bg-[#26a17b] text-white', BTC: 'bg-[#f7931a] text-white', ETH: 'bg-[#627eea] text-white', SOL: 'bg-[#9945ff] text-white', SUI: 'bg-[#4da2ff] text-white', BNB: 'bg-[#f0b90b] text-black', POL: 'bg-[#8247e5] text-white', AVAX: 'bg-[#e84142] text-white', TRX: 'bg-[#eb0029] text-white', STRK: 'bg-[#0c0c4f] text-white', MON: 'bg-[#836ef9] text-white' }
 const SHOWN = 4
 
 /**

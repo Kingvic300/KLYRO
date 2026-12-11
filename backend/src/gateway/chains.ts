@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto'
 import type { Ctx } from '../configuration/context'
 
-export const EXTRA_CHAINS = ['bitcoin', 'bnb', 'tron', 'arbitrum', 'polygon', 'optimism', 'avalanche', 'aptos'] as const
+export const EXTRA_CHAINS = ['bitcoin', 'bnb', 'tron', 'arbitrum', 'polygon', 'optimism', 'avalanche', 'aptos', 'monad'] as const
 export type ExtraChain = (typeof EXTRA_CHAINS)[number]
 export const isExtra = (c: string): c is ExtraChain => (EXTRA_CHAINS as readonly string[]).includes(c)
 
@@ -74,6 +74,7 @@ export const EXTRA_FORMATS: Record<ExtraChain, (a: string) => boolean> = {
   aptos: (a) => /^0x[0-9a-fA-F]{1,64}$/.test(a),
   bnb: (a) => EVM_ADDR.test(a),
   arbitrum: (a) => EVM_ADDR.test(a),
+  monad: (a) => EVM_ADDR.test(a),
   polygon: (a) => EVM_ADDR.test(a),
   optimism: (a) => EVM_ADDR.test(a),
   avalanche: (a) => EVM_ADDR.test(a),
@@ -81,13 +82,15 @@ export const EXTRA_FORMATS: Record<ExtraChain, (a: string) => boolean> = {
 
 /* ---------------------------------------------------------------- balances */
 
-type EvmChain = 'bnb' | 'arbitrum' | 'polygon' | 'optimism' | 'avalanche'
+type EvmChain = 'bnb' | 'arbitrum' | 'polygon' | 'optimism' | 'avalanche' | 'monad'
 /** Native coin and USDC per EVM network. Decimals read from each USDC contract (BNB's is 18). */
 export const EVM: Record<EvmChain, { name: string; rpc: string; native: { symbol: string; gecko: string }; usdc: { address: string; decimals: number; symbol: string } }> = {
   bnb: { name: 'BNB Smart Chain', rpc: 'https://bsc-rpc.publicnode.com', native: { symbol: 'BNB', gecko: 'binancecoin' }, usdc: { address: '0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d', decimals: 18, symbol: 'USDC (Binance-Peg)' } },
   arbitrum: { name: 'Arbitrum One', rpc: 'https://arbitrum-one-rpc.publicnode.com', native: { symbol: 'ETH', gecko: 'ethereum' }, usdc: { address: '0xaf88d065e77c8cc2239327c5edb3a432268e5831', decimals: 6, symbol: 'USDC' } },
   polygon: { name: 'Polygon PoS', rpc: 'https://polygon-bor-rpc.publicnode.com', native: { symbol: 'POL', gecko: 'polygon-ecosystem-token' }, usdc: { address: '0x3c499c542cef5e3811e1192ce70d8cc03d5c3359', decimals: 6, symbol: 'USDC' } },
   optimism: { name: 'Optimism', rpc: 'https://optimism-rpc.publicnode.com', native: { symbol: 'ETH', gecko: 'ethereum' }, usdc: { address: '0x0b2c639c533813f4aa9d7837caf62653d097ff85', decimals: 6, symbol: 'USDC' } },
+  // Circle's native USDC on Monad mainnet (chain 143): symbol and 6 decimals read on-chain 2026-12-11.
+  monad: { name: 'Monad', rpc: 'https://rpc.monad.xyz', native: { symbol: 'MON', gecko: 'monad' }, usdc: { address: '0x754704bc059f8c67012fed69bc8a327a5aafb603', decimals: 6, symbol: 'USDC' } },
   avalanche: { name: 'Avalanche C-Chain', rpc: 'https://avalanche-c-chain-rpc.publicnode.com', native: { symbol: 'AVAX', gecko: 'avalanche-2' }, usdc: { address: '0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e', decimals: 6, symbol: 'USDC' } },
 }
 const TRON_RPC = 'https://tron-evm-rpc.publicnode.com'
