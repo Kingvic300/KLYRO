@@ -32,10 +32,10 @@ import { OfflineBar } from '../../components/OfflineBar'
 import { BalanceEye, Money } from '../../components/Privacy'
 import { fmtNgn, useWorth } from '../../lib/worth'
 import { Mark } from '../../components/Logo'
-import { AnimatedNumber, CopyText, ThemeToggle, cx, ease, stagger } from '../../components/ui'
-import { short } from '../../lib/bytes'
+import { AnimatedNumber, ThemeToggle, cx, ease, stagger } from '../../components/ui'
 import { useStellarState } from '../../components/StellarGate'
-import { cachedDeposit } from '../../lib/stellar'
+import { sui } from '../../lib/stellar'
+import { useStarknetState } from '../../components/StarknetState'
 import { fmtUsd } from '../../lib/solana'
 import { getState, lock, sessionExpired, setState, useStore } from '../../lib/store'
 import { SHORTCUTS, typing } from '../../lib/shortcuts'
@@ -291,11 +291,21 @@ function useIdleLock(minutes: number, active: boolean) {
   }, [minutes, active])
 }
 
+/** The networks this wallet can be paid on, for links into Receive. */
+function useReceiveNets() {
+  const sn = useStarknetState().state
+  const [suiOn, setSuiOn] = useState(false)
+  useEffect(() => {
+    sui.config().then((c) => setSuiOn(c.enabled), () => {})
+  }, [])
+  return [{ id: 'stellar', label: 'Stellar' }, ...(sn ? [{ id: 'starknet', label: 'Starknet' }] : []), ...(suiOn ? [{ id: 'sui', label: 'Sui' }] : [])]
+}
+
 function AccountMenu() {
   const account = useStore((s) => s.account)!
   const { address: stellarAddress, state } = useStellarState()
   const worth = useWorth(state?.balances)
-  const dep = cachedDeposit(stellarAddress ?? null)
+  const nets = useReceiveNets()
   const [me] = useMyUsername()
   const [open, setOpen] = useState(false)
   const nav = useNavigate()
@@ -345,7 +355,7 @@ function AccountMenu() {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{account.passkey.label}</span>
                   <span className="mt-0.5 inline-flex items-center gap-1.5 text-xs text-dim">
-                    <span className="size-1.5 rounded-full bg-mint" /> Stellar wallet
+                    <span className="size-1.5 rounded-full bg-mint" /> Klyro wallet
                   </span>
                 </span>
                 <BalanceEye tone="dark" />
@@ -374,27 +384,17 @@ function AccountMenu() {
                 )}
               </div>
 
-              {/* Deposit details */}
+              {/* Where money comes in: one row per network, each opening its own address on Receive. */}
               {stellarAddress && (
-                <div className="mt-2 flex items-center justify-between gap-2 rounded-2xl border border-line px-3.5 py-2.5">
-                  {/* Address and memo apart, each copied on its own: a deposit without the memo can't be matched. */}
-                  <span className="min-w-0 flex-1 space-y-1">
-                    <span className="block text-[11px] text-faint">Deposit address</span>
-                    {dep ? (
-                      <>
-                        <CopyText value={dep.address} display={short(dep.address, 6)} className="max-w-full text-xs text-fg" />
-                        <span className="flex min-w-0 items-center gap-1.5 text-[11px] text-faint">
-                          Memo, required
-                          <CopyText value={dep.memo} className="max-w-full text-xs text-fg" />
-                        </span>
-                      </>
-                    ) : (
-                      <span className="block text-xs text-dim">Loading…</span>
-                    )}
-                  </span>
-                  <button onClick={() => nav('/app/receive?from=wallet')} className="shrink-0 rounded-full bg-raise px-2.5 py-1 text-[11px] font-medium text-dim hover:text-fg">
-                    Show QR
-                  </button>
+                <div className="mt-2 rounded-2xl border border-line px-3.5 py-2.5">
+                  <span className="block text-[11px] text-faint">Receive on</span>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {nets.map((n) => (
+                      <button key={n.id} onClick={() => nav(`/app/receive?net=${n.id}`)} className="rounded-full bg-raise px-2.5 py-1 text-[11px] font-medium text-dim hover:text-fg">
+                        {n.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
               {!stellarAddress && <p className="mt-2 text-xs text-dim">Setting up your wallet…</p>}

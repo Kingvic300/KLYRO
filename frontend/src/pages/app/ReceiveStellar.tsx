@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { DoneButton } from '../../components/DoneButton'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { motion } from 'motion/react'
 import { AlertTriangle, Check, CheckCircle2, ChevronRight, Copy, Loader2, Share2 } from 'lucide-react'
 import { QrCode } from '../../components/QrCode'
@@ -9,6 +9,7 @@ import { Button, CopyText, PageHead, Panel, Segmented, SkeletonLines, SkeletonPa
 import { HistoryRows, useHistory } from './StellarActivity'
 import { toast } from '../../components/Toast'
 import { useStarknetState } from '../../components/StarknetState'
+import { useSuiHome } from '../../components/SuiSend'
 import { cachedDeposit, depositInfo, depositUri, myAddress, short, stellar, type PayRequest } from '../../lib/stellar'
 import { setState, useStore } from '../../lib/store'
 import { fmtNgn, useNgnRate } from '../../lib/worth'
@@ -26,20 +27,31 @@ export default function Receive() {
   )
 }
 
+type Net = 'stellar' | 'starknet' | 'sui'
+
 function ReceiveCard() {
   const [mode, setMode] = useState<'any' | 'set'>('any')
   // Where the sender sends from: an exchange must be told the network, or the coins are lost.
   const sn = useStarknetState().state
-  const [net, setNet] = useState<'stellar' | 'starknet'>('stellar')
+  const suiAddress = useSuiHome().home?.address
+  const [params] = useSearchParams()
+  const [net, setNet] = useState<Net>(() => (['stellar', 'starknet', 'sui'] as const).find((n) => n === params.get('net')) ?? 'stellar')
+  const nets = [
+    { value: 'stellar' as const, label: 'Stellar' },
+    ...(sn ? [{ value: 'starknet' as const, label: 'Starknet' }] : []),
+    ...(suiAddress ? [{ value: 'sui' as const, label: 'Sui' }] : []),
+  ]
   return (
     <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
     <div className="min-w-0 space-y-4">
       <div className="flex flex-wrap gap-2">
         <Segmented<'any' | 'set'> value={mode} onChange={setMode} options={[{ value: 'any', label: 'Any amount' }, { value: 'set', label: 'Set an amount' }]} />
-        {sn && mode === 'any' && <Segmented<'stellar' | 'starknet'> value={net} onChange={setNet} options={[{ value: 'stellar', label: 'XLM · USDC on Stellar' }, { value: 'starknet', label: 'USDC · STRK · ETH on Starknet' }]} />}
+        {nets.length > 1 && mode === 'any' && <Segmented<Net> value={net} onChange={setNet} options={nets} />}
       </div>
       {mode === 'any' && net === 'starknet' && sn ? (
         <StarknetReceive address={sn.address} />
+      ) : mode === 'any' && net === 'sui' && suiAddress ? (
+        <ChainReceive chain="Sui" address={suiAddress} assets={['SUI', 'USDC']} others="Ethereum, Base, Stellar" />
       ) : mode === 'set' ? (
         <AskAmount />
       ) : (
@@ -130,9 +142,14 @@ export function StellarDeposit() {
 
 /** The wallet's Starknet address: one plain address, no memo (it is the wallet's own account). */
 export function StarknetReceive({ address }: { address: string }) {
+  return <ChainReceive chain="Starknet" address={address} assets={['USDC', 'STRK', 'ETH']} others="Ethereum, Base, Stellar" />
+}
+
+/** A chain where the wallet has its own plain address (no memo): Starknet, Sui. */
+export function ChainReceive({ chain, address, assets, others }: { chain: string; address: string; assets: string[]; others: string }) {
   const share = () =>
     navigator.share
-      ? navigator.share({ title: 'My Klyro address on Starknet', text: address }).catch(() => {})
+      ? navigator.share({ title: `My Klyro address on ${chain}`, text: address }).catch(() => {})
       : navigator.clipboard.writeText(address).then(() => toast.success('Address copied'), () => toast.error('Could not copy', 'Your browser blocked clipboard access.'))
   return (
     <Panel>
@@ -140,10 +157,10 @@ export function StarknetReceive({ address }: { address: string }) {
         <div className="flex flex-col items-center justify-center gap-3 border-b border-line bg-raise/40 p-6 md:border-r md:border-b-0 md:p-8">
           <QrCode url={address} className="rounded-3xl ring-1 ring-line [&>div]:size-48 sm:[&>div]:size-52" />
           <div className="flex flex-wrap justify-center gap-1.5">
-            {['USDC', 'STRK', 'ETH'].map((a) => (
+            {assets.map((a) => (
               <span key={a} className="rounded-full bg-panel px-2.5 py-0.5 text-xs font-medium ring-1 ring-line">{a}</span>
             ))}
-            <span className="rounded-full bg-panel px-2.5 py-0.5 text-xs text-dim ring-1 ring-line">Starknet network</span>
+            <span className="rounded-full bg-panel px-2.5 py-0.5 text-xs text-dim ring-1 ring-line">{chain} network</span>
           </div>
         </div>
         <div className="space-y-5 p-5 sm:p-7">
@@ -156,7 +173,9 @@ export function StarknetReceive({ address }: { address: string }) {
           <div className="space-y-2 border-t border-line pt-4 text-xs text-dim">
             <p className="flex gap-2 text-warn">
               <AlertTriangle className="mt-px size-3.5 shrink-0" />
-              <span>Send only USDC, STRK or ETH on the Starknet network to this address. Coins sent on another network (Ethereum, Base, Stellar) are lost.</span>
+              <span>
+                Send only {assets.slice(0, -1).join(', ')} or {assets[assets.length - 1]} on the {chain} network to this address. Coins sent on another network ({others}) are lost.
+              </span>
             </p>
             <p>No memo needed: this address is yours alone. It shows in your balance with everything else.</p>
           </div>

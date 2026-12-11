@@ -12,7 +12,6 @@ import { daysLeft, useMyUsername } from '../../components/Username'
 import { AnimatedNumber, cx } from '../../components/ui'
 import { payLink } from '../../lib/payees'
 import { fmtUsd } from '../../lib/solana'
-import { short } from '../../lib/stellar'
 import { lock, useStore } from '../../lib/store'
 import { fmtNgn, useWorth } from '../../lib/worth'
 
@@ -241,12 +240,14 @@ function RailPrompt() {
   )
 }
 
-/** With nothing to set up: your @name or address, a pay link to copy, and Receive one tap away. */
+/**
+ * With nothing to set up: the @name (or Klyro link) any Klyro wallet pays, a link to copy, and Receive
+ * for other wallets and exchanges, one address per network. No chain address here: there is one per chain.
+ */
 function GetPaid({ name }: { name?: string | null }) {
   const address = useStore((s) => s.stellar?.address)
   const [copied, setCopied] = useState(false)
   if (!address) return null
-  const handle = name ? `@${name}` : short(address)
   const copy = async () => {
     await navigator.clipboard.writeText(`${location.origin}${payLink({ to: name ? `@${name}` : address })}`).catch(() => {})
     setCopied(true)
@@ -254,17 +255,20 @@ function GetPaid({ name }: { name?: string | null }) {
   }
   return (
     <div className="rounded-[20px] bg-raise p-3.5">
-      <p className="text-xs text-dim">Get paid to</p>
-      <p className="mt-0.5 truncate font-display text-base font-semibold">{handle}</p>
+      <p className="text-xs text-dim">Get paid</p>
+      <p className="mt-0.5 truncate font-display text-base font-semibold">{name ? `@${name}` : 'Your Klyro link'}</p>
       <div className="mt-3 flex gap-1.5">
         <button onClick={copy} className="flex h-9 flex-1 items-center justify-center gap-1.5 rounded-full bg-panel text-[13px] font-medium transition-colors hover:bg-line">
           {copied ? <Check className="size-4 text-mint" /> : <Copy className="size-4" strokeWidth={1.8} />}
           {copied ? 'Copied' : 'Copy pay link'}
         </button>
-        <Link to="/app/receive" title="Receive" aria-label="Receive" className="grid size-9 place-items-center rounded-full bg-panel transition-colors hover:bg-line">
+        <Link to="/app/receive" title="Addresses for every network" aria-label="Receive" className="grid size-9 place-items-center rounded-full bg-panel transition-colors hover:bg-line">
           <QrCode className="size-4" strokeWidth={1.8} />
         </Link>
       </div>
+      <Link to="/app/receive" className="mt-2 block text-[11px] text-dim hover:text-fg">
+        From an exchange? Stellar, Starknet, Sui addresses on Receive
+      </Link>
     </div>
   )
 }
