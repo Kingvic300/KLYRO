@@ -5,7 +5,8 @@
  *   1. The challenge is recomputed: blake2b-256(intent || tx bytes). The signature then authorizes
  *      exactly these bytes.
  *   2. The sender is the user's address, and gas is paid by another address (Klyro's sponsor), so the
- *      user's SUI cannot be spent as gas.
+ *      user's SUI cannot be spent as gas. One exception: when Klyro's sponsor is out of gas, the user's
+ *      own SUI may pay it, but only up to MAX_SELF_GAS (0.01 SUI), shown on the review.
  *   3. The commands are only: merge the user's coins, split one amount, transfer it to one address.
  *      Funds held as an address balance may join through coin::redeem_funds (the sender's own, of the
  *      asked type, never more than the amount), with the rest returned by coin::send_funds to the
@@ -47,6 +48,9 @@ export interface SuiCheck {
   objectTypes?: (ids: string[]) => Promise<Record<string, string>>
 }
 
+/** The most of the user's own SUI a transfer may spend on gas (when Klyro's sponsor is empty). */
+export const MAX_SELF_GAS = 10_000_000n
+
 const fail = (reason: string): never => {
   throw new PayloadMismatch(reason)
 }
@@ -67,7 +71,9 @@ export async function checkSuiTransfer(c: SuiCheck): Promise<void> {
   }
   const me = normalizeSuiAddress(c.sender)
   if (!d.sender || normalizeSuiAddress(d.sender) !== me) fail('another sender')
-  if (!d.gasData.owner || normalizeSuiAddress(d.gasData.owner) === me) fail('your own coins would pay the gas')
+  if (!d.gasData.owner) fail('no gas owner')
+  // The user's own SUI pays the gas only when capped: at most MAX_SELF_GAS can ever go to fees.
+  if (normalizeSuiAddress(d.gasData.owner!) === me && !(d.gasData.budget && BigInt(d.gasData.budget) <= MAX_SELF_GAS)) fail('your own coins would pay more than 0.01 SUI in gas')
 
   const input = (arg: { $kind: string; Input?: number }) => {
     if (arg.$kind !== 'Input' || arg.Input === undefined) return fail('unexpected argument')

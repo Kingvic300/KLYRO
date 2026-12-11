@@ -4,6 +4,7 @@ import type { Request } from 'express'
 import { p256 } from '@noble/curves/nist.js'
 import { z } from 'zod'
 import { normalizeSuiAddress, toBase64 } from '@mysten/sui/utils'
+import { Transaction } from '@mysten/sui/transactions'
 import type { Ctx } from '../configuration/context'
 import { InjectCtx } from '../configuration/ctx'
 import { parseBody } from '../decorators/params.decorator'
@@ -54,6 +55,10 @@ export class SuiService {
     const preview = { title: `Send ${i.amount} ${i.asset}`, summary: `You're sending ${i.amount} ${i.asset} to ${i.to.slice(0, 6)}…${i.to.slice(-4)} on Sui ${n.name}. Klyro pays the gas.`, network: `sui-${n.name}`, risks, effects: [] as { asset: string; delta: string }[], feePaidBy: 'Klyro' }
     if (risks.some((x) => x.level === 'block')) return ({ id: null, challenge: null, preview, blocked: true })
     const bytes = await buildTransfer(n, sender, i.to, i.asset, units)
+    if (selfPaid(bytes, sender)) {
+      preview.summary = preview.summary.replace('Klyro pays the gas.', 'Klyro cannot pay the gas right now, so this account pays it: at most 0.01 SUI.')
+      preview.feePaidBy = 'you'
+    }
     // A real dry run: the balance changes the network reports, not ones we infer.
     const dry = await n.client.simulateTransaction({ transaction: bytes, include: { balanceChanges: true } })
     if (dry.$kind !== 'Transaction' || !dry.Transaction.status.success) {
@@ -87,11 +92,17 @@ export class SuiService {
     if (!v.ok) throw new ApiError(401, 'unauthorized', `The passkey signature was refused: ${v.reason}.`)
     const bytes = decodeB64(prep.bytes)
     const userSig = passkeySignature(compressed, a.authenticatorData, a.clientDataJSON, normalizeSignature(a.signature)!)
-    const sponsorSig = (await n.sponsor.signTransaction(bytes)).signature
-    const res = await n.client.executeTransaction({ transaction: bytes, signatures: [userSig, sponsorSig] })
+    const signatures = selfPaid(bytes, prep.sender) ? [userSig] : [userSig, (await n.sponsor.signTransaction(bytes)).signature]
+    const res = await n.client.executeTransaction({ transaction: bytes, signatures })
     const t = res.Transaction ?? res.FailedTransaction!
     if (res.$kind !== 'Transaction' || !t.status.success) throw new ApiError(422, 'refused', !t.status.success ? t.status.error.message : 'Sui refused the transaction.')
     await n.client.waitForTransaction({ digest: t.digest })
     return { digest: t.digest, explorer: `https://suiscan.xyz/${n.name}/tx/${t.digest}` }
   }
+}
+
+/** True when the sender pays its own gas (Klyro's sponsor was empty when the transfer was built). */
+function selfPaid(bytes: Uint8Array, sender: string) {
+  const owner = Transaction.from(bytes).getData().gasData.owner
+  return !!owner && normalizeSuiAddress(owner) === normalizeSuiAddress(sender)
 }
