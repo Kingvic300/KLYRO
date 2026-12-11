@@ -13,7 +13,7 @@ import { baseAccount, fromUnits, short, toUnits, type StellarAction } from './ac
 import { webhookRequest } from '../connect/amounts'
 import { usdPrice } from '../../gateway/market'
 import { fulfilBill } from './bills'
-import { fundBridge } from './bridge'
+import { CHAINS, fundBridge } from './bridge'
 import { fundCctp } from '../cctp/transfers'
 import { fundActivation } from './activations'
 import { fundCashout } from './cashout'
@@ -179,7 +179,7 @@ export async function markPaid(ctx: Ctx, n: StellarDeployment, id: string, payer
   if (co) await event(ctx, { address: payer, kind: 'cashout', title: co.status === 'deposited' ? `Cash-out started: ₦${co.order.amount_ngn} to ${co.order.bank_name} ••${co.order.account_last4}` : 'Cash-out could not start; refunded', detail: { orderId: co.order.id }, txHash: co.order.deposit_tx, status: co.status === 'deposited' ? 'confirmed' : 'failed' })
   const br = await fundBridge(ctx, id, payer)
   if (br) outcome = { kind: 'bridge', status: br.order.status, ok: br.status === 'deposited', error: br.status === 'deposited' ? null : (br.order.error ?? null) }
-  if (br) await event(ctx, { address: payer, kind: 'bridge', title: br.status === 'deposited' ? `Bridge started: ${br.order.amount_in} ${br.order.asset}` : 'Bridge could not start; refunded', detail: { orderId: br.order.id, recipient: br.order.recipient }, txHash: br.order.deposit_tx, status: br.status === 'deposited' ? 'confirmed' : 'failed' })
+  if (br) await event(ctx, { address: payer, kind: 'bridge', title: br.status === 'deposited' ? `Sent ${br.order.amount_in} ${br.order.asset} to ${short(br.order.recipient)} on ${CHAINS[br.order.dest_chain]?.name ?? br.order.dest_chain}` : `Could not send to ${CHAINS[br.order.dest_chain]?.name ?? br.order.dest_chain}; refunded`, detail: { orderId: br.order.id, recipient: br.order.recipient, chain: br.order.dest_chain, chainName: CHAINS[br.order.dest_chain]?.name ?? br.order.dest_chain, symbol: br.order.dest_symbol }, txHash: br.order.deposit_tx, status: br.status === 'deposited' ? 'confirmed' : 'failed' })
   // USDC to Base by Circle CCTP: burn now (or pay back).
   const xc = await fundCctp(ctx, id, payer)
   if (xc) outcome = { kind: 'cross_chain', status: xc.order.status, ok: xc.status === 'burned', error: xc.status === 'burned' ? null : (xc.order.error ?? null) }

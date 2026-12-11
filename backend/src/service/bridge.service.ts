@@ -114,7 +114,7 @@ export class BridgeService {
     )
     const up = await ctx.db.query(`update bridge_orders set status = 'deposited', deposit_tx = $2, updated_at = now() where id = $1 and status = 'awaiting_deposit' returning *`, [o.id, i.txHash])
     const order = up.rows[0] ?? o
-    await record(address, `Bridge started: ${o.amount_in} ${o.asset} to ${CHAINS[o.dest_chain]?.name ?? o.dest_chain}`, { orderId: o.id, recipient: o.recipient, tx: i.txHash })
+    await record(address, `Sent ${o.amount_in} ${o.asset} to ${o.recipient.slice(0, 6)}…${o.recipient.slice(-4)} on ${CHAINS[o.dest_chain]?.name ?? o.dest_chain}`, { orderId: o.id, recipient: o.recipient, chain: o.dest_chain, chainName: CHAINS[o.dest_chain]?.name ?? o.dest_chain, symbol: o.dest_symbol, tx: i.txHash })
     return { order: publicOrder(order) }
   }
 

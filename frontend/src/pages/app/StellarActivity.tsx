@@ -10,7 +10,7 @@ import { useMyUsername } from '../../components/Username'
 import { toast, ErrorToast } from '../../components/Toast'
 import { useWorth } from '../../lib/worth'
 import { nameFor, payLink } from '../../lib/payees'
-import { short, starknet, starknetConfig, stellar, type StellarAction, type TimelineItem } from '../../lib/stellar'
+import { bridge, short, starknet, starknetConfig, stellar, type BridgeOrder, type StellarAction, type TimelineItem } from '../../lib/stellar'
 import { useStore } from '../../lib/store'
 import { useRecentSends } from '../../lib/recentSends'
 import { TxSheet } from '../../components/TxSheet'
@@ -100,6 +100,11 @@ export function useHistory() {
     return { items: [...st.items, ...sn.items.map((x) => ({ ...x, id: `sn-${x.id}` }))] }
   })
   const recent = useRecentSends()
+  // Cross-chain sends: where each went (chain, token, recipient), to name the row after it.
+  const [bridges, setBridges] = useState<Record<string, BridgeOrder>>({})
+  useEffect(() => {
+    if (address) bridge.list(address).then((r) => setBridges(Object.fromEntries(r.items.map((o) => [o.id, o]))), () => {})
+  }, [address])
   // Payments straight to the wallet (not through the deposit address) are read from the chain.
   const [incoming, setIncoming] = useState<{ asset: string; from: string; amount: string; at: string; tx: string }[] | null>(null)
   useEffect(() => {
@@ -119,8 +124,42 @@ export function useHistory() {
     const who = (a: string) => nameFor(a, { contacts, stellarContacts: [] }) ?? short(a)
     const out: Row[] = []
     const seen = new Set<string>()
+    // The payment to Klyro that funds a cross-chain send is part of that send, not a row of its own.
+    const bridgePaid = new Map<string, StellarAction>()
     for (const e of tl.data?.items ?? []) {
       const t = paidTransfer(e)
+      const id = t?.memo && /^Bridge (brg_\w+)$/.exec(t.memo)?.[1]
+      if (t && id) bridgePaid.set(id, t)
+    }
+    for (const e of tl.data?.items ?? []) {
+      const t = paidTransfer(e)
+      if (t?.memo && /^Bridge brg_\w+$/.test(t.memo)) {
+        if (e.tx) seen.add(e.tx)
+        continue
+      }
+      if (e.kind === 'bridge') {
+        const d = (e.detail ?? {}) as { orderId?: string; recipient?: string; chainName?: string; symbol?: string }
+        const o = d.orderId ? bridges[d.orderId] : undefined
+        const chain = o?.to.chainName ?? d.chainName
+        const to = o?.to.recipient ?? d.recipient
+        const paid = d.orderId ? bridgePaid.get(d.orderId) : undefined
+        const failed = e.status === 'failed'
+        out.push({
+          id: e.id,
+          dir: 'out',
+          kind: e.kind,
+          name: chain ? `${failed ? 'Not sent' : 'Sent'} to ${chain}` : e.title,
+          title: o ? `${o.expectedOut} ${o.to.symbol} to ${short(o.to.recipient)}` : to ? `To ${short(to)}` : e.title,
+          at: Date.parse(e.at),
+          status: e.status,
+          tx: e.tx,
+          amount: paid?.amount ?? o?.amount,
+          asset: paid?.asset ?? o?.asset,
+          party: to,
+        })
+        if (e.tx) seen.add(e.tx)
+        continue
+      }
       if (e.kind === 'deposit') {
         const m = /([\d.]+)\s+(USDC|XLM)/.exec(e.title)
         const from = (e.detail as { from?: string } | null)?.from
@@ -150,7 +189,7 @@ export function useHistory() {
       out.push({ id: `sent-${r.hash}`, dir: 'out', kind: 'transfer', name, title: `${r.amount} ${r.asset} to ${name}`, at: r.at, status: 'confirmed', tx: r.hash, again: payLink({ to: r.to, amount: r.amount, unit: r.asset }), amount: r.amount, asset: r.asset, party: r.to })
     }
     return out.sort((a, b) => b.at - a.at)
-  }, [tl.data, incoming, contacts, recent, paymaster])
+  }, [bridges, tl.data, incoming, contacts, recent, paymaster])
   return { rows, tl }
 }
 
