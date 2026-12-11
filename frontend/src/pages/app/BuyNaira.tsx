@@ -320,7 +320,7 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
             label="You get"
             value={want}
             onChange={setWant}
-            options={[{ value: USDC, label: 'Dollars (USDC)' }, ...dests.map((d) => ({ value: d.assetId, label: `${d.symbol} on ${d.chainName}` }))]}
+            options={[{ value: USDC, label: 'USDC on Stellar' }, ...dests.map((d) => ({ value: d.assetId, label: `${d.symbol} on ${d.chainName}` }))]}
           />
         )}
         <div className="flex items-baseline justify-between gap-3 rounded-2xl bg-raise/60 px-4 py-3">
