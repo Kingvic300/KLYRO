@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { TokenLogo } from '../../components/TokenLogo'
 import { NavLink, useLocation, useNavigate, useOutlet } from 'react-router-dom'
 import { AnimatePresence, motion, useDragControls } from 'motion/react'
 import {
@@ -363,7 +364,7 @@ function AccountMenu() {
                       .filter((r) => r.amount > 0)
                       .map((r) => (
                         <span key={r.symbol} className="inline-flex items-center gap-1.5 rounded-full bg-panel px-2 py-1 text-xs tabular-nums">
-                          <span className={cx('grid size-4 place-items-center rounded-full text-[6px] font-bold', r.symbol === 'USDC' ? 'bg-[#2775ca] text-white' : 'bg-fg text-ink')}>{r.symbol.slice(0, 4)}</span>
+                          <TokenLogo symbol={r.symbol} className="size-4" />
                           <Money dots="••••">{r.amount.toLocaleString(undefined, { maximumFractionDigits: r.symbol === 'USDC' ? 2 : 4 })}</Money> {r.symbol}
                         </span>
                       ))}

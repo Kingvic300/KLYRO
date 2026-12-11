@@ -1,0 +1,46 @@
+import { useState } from 'react'
+import { cx } from './ui'
+
+/**
+ * Token and network logos, bundled in /public/tokens (96px webp, from CoinGecko, 2026-12-11) so no
+ * third party sees who loads them. Unknown tokens fall back to a coloured circle with the symbol.
+ */
+const TOKEN_FILE: Record<string, string> = {
+  USDC: 'usdc', USDT: 'usdt', XLM: 'xlm', SUI: 'sui', ETH: 'eth', BTC: 'btc', SOL: 'sol', MON: 'mon',
+  STRK: 'strk', BNB: 'bnb', POL: 'pol', AVAX: 'avax', TRX: 'trx', APT: 'apt',
+}
+const NETWORK_FILE: Record<string, string> = {
+  stellar: 'xlm', sui: 'sui', ethereum: 'eth', base: 'base', monad: 'mon', solana: 'sol', starknet: 'strk',
+  arbitrum: 'arbitrum', optimism: 'optimism', polygon: 'pol', avalanche: 'avax', bnb: 'bnb', tron: 'trx',
+  aptos: 'apt', bitcoin: 'btc',
+}
+/** A token's home network: no badge is drawn for it there (SUI on Sui). */
+const HOME: Record<string, string> = { XLM: 'stellar', SUI: 'sui', ETH: 'ethereum', SOL: 'solana', MON: 'monad', STRK: 'starknet', BTC: 'bitcoin', BNB: 'bnb', POL: 'polygon', AVAX: 'avalanche', TRX: 'tron', APT: 'aptos' }
+/** Brand colours, for fallbacks and accents. */
+export const TOKEN_COLOR: Record<string, string> = {
+  USDC: '#2775ca', USDT: '#26a17b', XLM: '#1d1d1b', SUI: '#4da2ff', ETH: '#627eea', BTC: '#f7931a', SOL: '#9945ff',
+  MON: '#836ef9', STRK: '#ec796b', BNB: '#f0b90b', POL: '#8247e5', AVAX: '#e84142', TRX: '#eb0029', APT: '#06f7f7',
+}
+
+const networkKey = (n: string) => n.toLowerCase().replace(/^on /, '').replace(/ (one|pos|smart chain|c-chain)$/, '').trim()
+export const hasTokenLogo = (symbol: string) => symbol.toUpperCase() in TOKEN_FILE
+
+export function TokenLogo({ symbol, network, className }: { symbol: string; /** e.g. 'Stellar', 'sui', 'on Base' */ network?: string; className?: string }) {
+  const sym = symbol.toUpperCase()
+  const [broken, setBroken] = useState(false)
+  const file = TOKEN_FILE[sym]
+  const net = network ? networkKey(network) : undefined
+  const badge = net && NETWORK_FILE[net] && HOME[sym] !== net ? NETWORK_FILE[net] : undefined
+  return (
+    <span className={cx('relative inline-grid size-8 shrink-0', className)}>
+      {file && !broken ? (
+        <img src={`/tokens/${file}.webp`} alt="" draggable={false} onError={() => setBroken(true)} className="size-full rounded-full object-cover" />
+      ) : (
+        <span className="grid size-full place-items-center rounded-full font-display text-[9px] font-bold text-white" style={{ background: TOKEN_COLOR[sym] ?? 'var(--k-fg, #222)' }}>
+          {sym.slice(0, 4)}
+        </span>
+      )}
+      {badge && <img src={`/tokens/${badge}.webp`} alt="" draggable={false} className="absolute -right-0.5 -bottom-0.5 size-[42%] rounded-full object-cover ring-2 ring-ink" />}
+    </span>
+  )
+}

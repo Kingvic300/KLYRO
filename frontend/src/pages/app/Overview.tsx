@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { TokenLogo } from '../../components/TokenLogo'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import {
@@ -279,7 +280,7 @@ export default function Overview() {
           <ul className="divide-y divide-line">
             {assets.map((a) => (
               <li key={a.sym} className="flex items-center gap-4 px-5 py-4">
-                <span className={cx('grid size-11 place-items-center rounded-full font-display text-sm font-bold', a.sym === 'USDC' ? 'bg-acid text-on-acid' : 'bg-fg text-ink')}>{a.sym}</span>
+                <TokenLogo symbol={a.sym} className="size-11" />
                 <span className="min-w-0 flex-1">
                   <span className="block font-semibold">{a.name}</span>
                   <span className="block text-sm text-dim">

@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { TokenLogo, hasTokenLogo } from '../../components/TokenLogo'
 import { useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { ArrowDownUp, Check, ChevronDown, X } from 'lucide-react'
@@ -32,6 +33,7 @@ const TOKEN_TONE: Record<string, string> = {
   STRK: 'bg-[#ec796b] text-white',
 }
 export function TokenBadge({ symbol, className }: { symbol: string; className?: string }) {
+  if (hasTokenLogo(symbol)) return <TokenLogo symbol={symbol} className={className} />
   return <span className={cx('grid size-8 shrink-0 place-items-center rounded-full font-display text-[10px] font-bold', TOKEN_TONE[symbol] ?? 'bg-raise text-fg', className)}>{symbol.slice(0, 4)}</span>
 }
 

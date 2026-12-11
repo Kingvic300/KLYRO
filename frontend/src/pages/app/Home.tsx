@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react'
+import { TokenLogo } from '../../components/TokenLogo'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { motion } from 'motion/react'
 import { ArrowRight, Banknote, ChevronDown, Plus, Receipt } from 'lucide-react'
@@ -154,7 +155,6 @@ function BalanceCard({ balances, feesOwed, rows }: { balances?: Record<string, s
 
 const TOKEN_NAMES: Record<string, string> = { USDC: 'USD Coin', USDT: 'Tether', XLM: 'Stellar Lumens', STRK: 'Starknet', ETH: 'Ether', SUI: 'Sui', SOL: 'Solana', BNB: 'BNB', POL: 'Polygon', AVAX: 'Avalanche', BTC: 'Bitcoin', TRX: 'Tron', APT: 'Aptos', MON: 'Monad' }
 
-const TOKEN_COLORS: Record<string, string> = { USDC: 'bg-[#2775ca] text-white', USDT: 'bg-[#26a17b] text-white', BTC: 'bg-[#f7931a] text-white', ETH: 'bg-[#627eea] text-white', SOL: 'bg-[#9945ff] text-white', SUI: 'bg-[#4da2ff] text-white', BNB: 'bg-[#f0b90b] text-black', POL: 'bg-[#8247e5] text-white', AVAX: 'bg-[#e84142] text-white', TRX: 'bg-[#eb0029] text-white', STRK: 'bg-[#0c0c4f] text-white', MON: 'bg-[#836ef9] text-white' }
 const SHOWN = 4
 
 /**
@@ -188,7 +188,7 @@ function Tokens({ balances }: { balances?: Record<string, string> }) {
             {shown.map((r) => (
               <li key={r.symbol}>
                 <Link to="/app/portfolio" className="flex items-center gap-3 px-3.5 py-2.5 transition-colors hover:bg-raise">
-                  <span className={cx('grid size-8 shrink-0 place-items-center rounded-full font-display text-[9px] font-bold', TOKEN_COLORS[r.symbol] ?? 'bg-fg text-ink')}>{r.symbol}</span>
+                  <TokenLogo symbol={r.symbol} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium">{TOKEN_NAMES[r.symbol] ?? r.symbol}</span>
                     {r.change !== 0 && r.symbol !== 'USDC' && r.symbol !== 'USDT' && (

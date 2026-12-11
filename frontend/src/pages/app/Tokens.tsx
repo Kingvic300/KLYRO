@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { TokenLogo } from '../../components/TokenLogo'
 import { motion } from 'motion/react'
 import { Coins, RefreshCw } from 'lucide-react'
 import { BalanceEye, Money } from '../../components/Privacy'
@@ -52,7 +53,7 @@ export default function Tokens() {
           <ul className="divide-y divide-line">
             {rows.map((r, i) => (
               <motion.li key={r.key} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }} className="flex items-center gap-4 px-5 py-4">
-                <span className={cx('grid size-11 shrink-0 place-items-center rounded-full font-display text-sm font-bold', i === 0 ? 'bg-fg text-ink' : 'bg-acid text-on-acid')}>{r.symbol.slice(0, 4)}</span>
+                <TokenLogo symbol={r.symbol} network="solana" className="size-11" />
                 <span className="min-w-0 flex-1">
                   <span className="block font-semibold">{r.symbol}</span>
                   <span className="block truncate text-sm text-dim">{r.name}{r.mint !== 'native' && ` · ${short(r.mint, 4)}`}</span>

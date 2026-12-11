@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { TokenLogo, hasTokenLogo } from './TokenLogo'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { Check, ChevronDown, Search } from 'lucide-react'
@@ -103,8 +104,13 @@ function OptionCards<T extends string>({
                   : 'border-line-strong bg-ink hover:border-fg/30 hover:bg-raise/60',
               )}
             >
-              <span className="truncate pr-6 text-sm font-medium text-fg">{title}</span>
-              {sub && <span className="truncate pr-6 text-xs text-dim">{sub}</span>}
+              <span className="flex min-w-0 items-center gap-2.5 pr-6">
+                {hasTokenLogo(title) && <TokenLogo symbol={title} network={sub} className="size-7" />}
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-medium text-fg">{title}</span>
+                  {sub && <span className="block truncate text-xs text-dim">{sub}</span>}
+                </span>
+              </span>
               <span
                 className={cx(
                   'absolute top-2.5 right-2.5 grid size-4.5 place-items-center rounded-full border transition-colors',
