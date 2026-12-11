@@ -41,6 +41,8 @@ import { getState, lock, sessionExpired, setState, useStore } from '../../lib/st
 import { SHORTCUTS, typing } from '../../lib/shortcuts'
 import { toast } from '../../components/Toast'
 import LockScreen from './LockScreen'
+import CreatePin, { pinAsked } from './CreatePin'
+import { hasUnlockPin } from '../../lib/unlockPin'
 import { useIncomingAlerts } from '../../lib/incomingAlerts'
 import { useRateAlertWatcher } from '../../lib/rateAlerts'
 import { NotificationBell } from '../../components/NotificationBell'
@@ -453,6 +455,13 @@ export default function AppShell() {
   const account = useStore((s) => s.account)
   const locked = useStore((s) => s.locked)
   const autoLock = useStore((s) => s.autoLockMinutes)
+  // A new wallet's "Create your PIN" step: shown again until it is set or skipped.
+  const [, pinStep] = useState(0)
+  useEffect(() => {
+    const f = () => pinStep((x) => x + 1)
+    window.addEventListener('klyro:pin-asked', f)
+    return () => window.removeEventListener('klyro:pin-asked', f)
+  }, [])
   const { pathname } = useLocation()
   const outlet = useOutlet()
   const nav = useNavigate()
@@ -507,6 +516,7 @@ export default function AppShell() {
 
   if (!account) return <Onboard />
   if (locked) return <LockScreen />
+  if (account.passkey.kind !== 'browser' && pinAsked(account.passkey.credentialId) && !hasUnlockPin(account.passkey.credentialId)) return <CreatePin credentialId={account.passkey.credentialId} />
 
   const here = current(pathname)
   const toggle = () => {

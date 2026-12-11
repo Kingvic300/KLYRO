@@ -7,6 +7,7 @@ import { Core } from '../../components/Core'
 import { Logo } from '../../components/Logo'
 import { PinField } from '../../components/PinField'
 import { PhoneHandoff } from '../../components/PhoneHandoff'
+import { askForPin } from './CreatePin'
 import { toast } from '../../components/Toast'
 import { Button, Field, ThemeToggle, cx, ease } from '../../components/ui'
 import { Avatar } from '../../components/Pro'
@@ -33,7 +34,7 @@ type Method = 'passkey' | 'phone'
 const promises = [
   { title: 'Nothing to write down', body: 'Your key lives in your device or browser, never in a phrase you have to store.' },
   { title: 'Recover without a phrase', body: 'Add guardians later. They can restore access after a timelock you control.' },
-  { title: 'No gas tokens needed to start', body: 'Klyro pays the network fee for your first 3 transactions each day; after that you pay a tiny fee in USDC. You never need XLM, SOL or any other gas token.' },
+  { title: 'No gas tokens needed', body: 'Each payment carries its own small network fee (from $0.01), paid in USDC or the coin you send. You never need to buy SOL, ETH or any other gas token first.' },
 ]
 
 export default function Onboard() {
@@ -110,7 +111,10 @@ export default function Onboard() {
       { label: 'Derive your deposit address', state: 'wait' },
     ])
     try {
-      await finish(await createPasskey(name))
+      const rec = await createPasskey(name)
+      // A new wallet: "Create your PIN" comes next (a browser key already opens with its own PIN).
+      if (rec.kind !== 'browser') askForPin(rec.credentialId)
+      await finish(rec)
     } catch (e) {
       setSteps(null)
       fail(e)
