@@ -79,6 +79,16 @@ const Env = z.object({
   PAYCREST_BASE_SETTLEMENT_KEY: z.string().regex(/^0x[0-9a-fA-F]{64}$/).optional(),
   /** Klyro's relayer on Base (0x + 64 hex): completes CCTP transfers into Base (receiveMessage) and pays the gas. Holds ETH only, never USDC. Falls back to PAYCREST_BASE_SETTLEMENT_KEY. */
   BASE_RELAYER_KEY: z.string().regex(/^0x[0-9a-fA-F]{64}$/).optional(),
+  /**
+   * Klyro smart wallets on Ethereum, Base and Monad (one Coinbase Smart Wallet per wallet, its passkeys as
+   * owners), with gas paid by Klyro's KlyroPaymaster. Off by default; needs BASE_RELAYER_KEY, which deploys
+   * the paymaster, signs what it sponsors and submits the operations.
+   */
+  EVM_WALLETS_ENABLED: bool.default(false),
+  /** Who owns the paymaster (can withdraw its deposit): 0x address. Part of its CREATE2 address. */
+  EVM_PAYMASTER_OWNER: z.string().regex(/^0x[0-9a-fA-F]{40}$/).optional(),
+  /** Sponsored operations per wallet per day, per chain. */
+  EVM_SPONSOR_DAILY_OPS: int.max(1000).default(10),
   /** CCTP destinations switched on, comma-separated (base, ethereum, arbitrum, optimism, polygon, avalanche, unichain, linea, sonic). Fund the relayer's gas on each first. */
   CCTP_CHAINS: z.string().default('base'),
   /** Klyro's flat fee on every cross-chain transfer (CCTP, bridge out, bridge in), in USDC; on top of the percentage and gas. */

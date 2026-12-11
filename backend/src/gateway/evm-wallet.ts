@@ -1,0 +1,258 @@
+/**
+ * Klyro smart wallets on EVM: one Coinbase Smart Wallet (v1.1, ERC-4337 v0.6) per Klyro wallet, at the
+ * same address on Ethereum, Base and Monad. Its address comes from the wallet's first passkey alone
+ * (factory.createAccount([passkey0], 0)), so it never changes: the wallet's other passkeys are added
+ * as owners of the same account, and removed ones taken off, inside the next operation any owner signs.
+ *
+ * Gas: KlyroPaymaster (contracts/evm) pays for operations Klyro's server built and signed, deployed by
+ * CREATE2 at one address on every chain. Klyro submits them itself (EntryPoint.handleOps) from
+ * BASE_RELAYER_KEY, which is refunded by the EntryPoint from the paymaster's deposit.
+ *
+ * Checked on-chain 2026-12-11: the factory 0x0BA5…428a, implementation 0x0001…9e72 (removeOwnerAtIndex
+ * (uint256,bytes): v1.1) and EntryPoint v0.6 are deployed on Ethereum, Base, Monad, Sepolia and Base Sepolia.
+ */
+import {
+  createPublicClient,
+  createWalletClient,
+  encodeAbiParameters,
+  encodeDeployData,
+  encodeFunctionData,
+  getContractAddress,
+  http,
+  keccak256,
+  parseAbi,
+  concat,
+  toHex,
+  type Address,
+  type Hex,
+} from 'viem'
+import { entryPoint06Abi, entryPoint06Address, getUserOperationHash, type UserOperation } from 'viem/account-abstraction'
+import { privateKeyToAccount } from 'viem/accounts'
+import { base, baseSepolia, mainnet as ethereum, monad, sepolia, type Chain } from 'viem/chains'
+import { KLYRO_PAYMASTER as paymasterArtifact } from './klyro-paymaster.artifact'
+import type { Ctx } from '../configuration/context'
+import { CB_FACTORY, passkeyOwner, smartWalletAddress } from './evm'
+
+export type EvmNetId = 'ethereum' | 'base' | 'monad' | 'sepolia' | 'base-sepolia'
+export interface EvmNet {
+  id: EvmNetId
+  name: string
+  chain: Chain
+  rpc: string
+  usdc: Address
+  native: { symbol: string; gecko: string }
+  explorer: string
+}
+
+const NETS: Record<'mainnet' | 'testnet', EvmNet[]> = {
+  mainnet: [
+    { id: 'ethereum', name: 'Ethereum', chain: ethereum, rpc: 'https://ethereum-rpc.publicnode.com', usdc: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48', native: { symbol: 'ETH', gecko: 'ethereum' }, explorer: 'https://etherscan.io' },
+    { id: 'base', name: 'Base', chain: base, rpc: 'https://base-rpc.publicnode.com', usdc: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', native: { symbol: 'ETH', gecko: 'ethereum' }, explorer: 'https://basescan.org' },
+    { id: 'monad', name: 'Monad', chain: monad, rpc: 'https://rpc.monad.xyz', usdc: '0x754704Bc059F8C67012fEd69BC8A327a5aafb603', native: { symbol: 'MON', gecko: 'monad' }, explorer: 'https://monadscan.com' },
+  ],
+  // Monad's testnet has no Coinbase Smart Wallet factory, so testing runs on Ethereum's and Base's testnets.
+  testnet: [
+    { id: 'sepolia', name: 'Sepolia', chain: sepolia, rpc: 'https://ethereum-sepolia-rpc.publicnode.com', usdc: '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238', native: { symbol: 'ETH', gecko: 'ethereum' }, explorer: 'https://sepolia.etherscan.io' },
+    { id: 'base-sepolia', name: 'Base Sepolia', chain: baseSepolia, rpc: 'https://sepolia.base.org', usdc: '0x036CbD53842c5426634e7929541eC2318f3dCF7e', native: { symbol: 'ETH', gecko: 'ethereum' }, explorer: 'https://sepolia.basescan.org' },
+  ],
+}
+
+export const evmNets = (ctx: Ctx) => NETS[ctx.cfg.STELLAR_NETWORK === 'mainnet' ? 'mainnet' : 'testnet']
+export const evmNet = (ctx: Ctx, id: string) => evmNets(ctx).find((n) => n.id === id) ?? null
+
+export const WALLET_ABI = parseAbi([
+  'function execute(address target, uint256 value, bytes data)',
+  'function executeBatch((address target, uint256 value, bytes data)[] calls)',
+  'function addOwnerPublicKey(bytes32 x, bytes32 y)',
+  'function removeOwnerAtIndex(uint256 index, bytes owner)',
+  'function ownerAtIndex(uint256 index) view returns (bytes)',
+  'function nextOwnerIndex() view returns (uint256)',
+])
+const FACTORY_ABI = parseAbi(['function createAccount(bytes[] owners, uint256 nonce) payable returns (address)'])
+const ERC20_ABI = parseAbi(['function transfer(address to, uint256 amount) returns (bool)', 'function balanceOf(address) view returns (uint256)'])
+const PAYMASTER_ABI = parseAbi(['function senderNonce(address) view returns (uint256)', 'function getDeposit() view returns (uint256)', 'function deposit() payable'])
+
+/** The deterministic CREATE2 deployer (Arachnid's), present on every chain above. */
+export const CREATE2_DEPLOYER: Address = '0x4e59b44847b379578588920ca78fbf26c0b4956c'
+const PAYMASTER_SALT = keccak256(toHex('klyro.paymaster.v1'))
+
+const clients = new Map<string, ReturnType<typeof createPublicClient>>()
+export function publicClient(n: EvmNet) {
+  let c = clients.get(n.id)
+  if (!c) clients.set(n.id, (c = createPublicClient({ chain: n.chain, transport: http(n.rpc, { timeout: 20_000, retryCount: 2 }) })))
+  return c
+}
+
+/** Klyro's relayer and paymaster signer (BASE_RELAYER_KEY), or null. */
+export function relayer(ctx: Ctx) {
+  return ctx.cfg.BASE_RELAYER_KEY ? privateKeyToAccount(ctx.cfg.BASE_RELAYER_KEY as Hex) : null
+}
+
+/** The paymaster's deploy code: KlyroPaymaster(EntryPoint v0.6, signer, owner). */
+export function paymasterInitCode(signer: Address, owner: Address) {
+  return encodeDeployData({ abi: paymasterArtifact.abi, bytecode: paymasterArtifact.bytecode as Hex, args: [entryPoint06Address, signer, owner] })
+}
+/** Its address: the same on every chain, as CREATE2 from the deterministic deployer. */
+export function paymasterAddress(signer: Address, owner: Address): Address {
+  return getContractAddress({ opcode: 'CREATE2', from: CREATE2_DEPLOYER, salt: PAYMASTER_SALT, bytecode: paymasterInitCode(signer, owner) })
+}
+/** Calldata for the deterministic deployer: salt ‖ init code. */
+export const paymasterDeployData = (signer: Address, owner: Address) => concat([PAYMASTER_SALT, paymasterInitCode(signer, owner)])
+
+export interface Sponsor {
+  signer: ReturnType<typeof privateKeyToAccount>
+  paymaster: Address
+}
+export function sponsor(ctx: Ctx): Sponsor | null {
+  const signer = relayer(ctx)
+  if (!signer || !ctx.cfg.EVM_PAYMASTER_OWNER) return null
+  return { signer, paymaster: paymasterAddress(signer.address, ctx.cfg.EVM_PAYMASTER_OWNER as Address) }
+}
+
+/* ------------------------------------------------------------------ owners */
+
+/** A passkey as the wallet's owner bytes: abi.encode(x, y), 64 bytes. */
+export const ownerOf = (publicKey: Uint8Array): Hex => `0x${passkeyOwner(publicKey)}`
+export const walletAddressOf = (firstPasskey: Uint8Array) => smartWalletAddress(firstPasskey) as Address
+
+/** The wallet's owners on `n` by index (removed ones are '0x'), or null while it is not deployed there. */
+export async function ownersOn(n: EvmNet, address: Address): Promise<Hex[] | null> {
+  const c = publicClient(n)
+  const code = await c.getCode({ address })
+  if (!code || code === '0x') return null
+  const next = await c.readContract({ address, abi: WALLET_ABI, functionName: 'nextOwnerIndex' })
+  return Promise.all(Array.from({ length: Number(next) }, (_, i) => c.readContract({ address, abi: WALLET_ABI, functionName: 'ownerAtIndex', args: [BigInt(i)] })))
+}
+
+/**
+ * The calls that make the wallet's owners match `want` (the wallet's passkeys on Stellar): add the
+ * missing, remove the gone. Never removes `keep` (the passkey signing this very operation), so the
+ * wallet always has an owner.
+ */
+export function ownerSync(address: Address, current: Hex[], want: Hex[], keep: Hex) {
+  const lc = (h: Hex) => h.toLowerCase()
+  const have = new Set(current.filter((o) => o !== '0x').map(lc))
+  const calls: { to: Address; value: bigint; data: Hex }[] = []
+  for (const o of want) {
+    if (have.has(lc(o))) continue
+    calls.push({ to: address, value: 0n, data: encodeFunctionData({ abi: WALLET_ABI, functionName: 'addOwnerPublicKey', args: [`0x${o.slice(2, 66)}`, `0x${o.slice(66, 130)}`] }) })
+  }
+  const wanted = new Set(want.map(lc))
+  current.forEach((o, i) => {
+    if (o === '0x' || wanted.has(lc(o)) || lc(o) === lc(keep)) return
+    calls.push({ to: address, value: 0n, data: encodeFunctionData({ abi: WALLET_ABI, functionName: 'removeOwnerAtIndex', args: [BigInt(i), o] }) })
+  })
+  return calls
+}
+
+/* ------------------------------------------------------------------ operations */
+
+/** A v0.6 user operation with every field set, as handleOps takes it. */
+export interface Op06 {
+  sender: Address
+  nonce: bigint
+  initCode: Hex
+  callData: Hex
+  callGasLimit: bigint
+  verificationGasLimit: bigint
+  preVerificationGas: bigint
+  maxFeePerGas: bigint
+  maxPriorityFeePerGas: bigint
+  paymasterAndData: Hex
+  signature: Hex
+}
+
+export type Asset = 'native' | 'USDC'
+export const transferCall = (n: EvmNet, asset: Asset, to: Address, amount: bigint) =>
+  asset === 'native' ? { to, value: amount, data: '0x' as Hex } : { to: n.usdc, value: 0n, data: encodeFunctionData({ abi: ERC20_ABI, functionName: 'transfer', args: [to, amount] }) }
+
+export async function balancesOn(n: EvmNet, address: Address) {
+  const c = publicClient(n)
+  const [native, usdc] = await Promise.all([c.getBalance({ address }), c.readContract({ address: n.usdc, abi: ERC20_ABI, functionName: 'balanceOf', args: [address] }).catch(() => 0n)])
+  return { native, usdc }
+}
+
+/** Gas limits for one operation: generous, since unused gas is refunded to the paymaster (v0.6). */
+function limits(deploying: boolean, calls: { data: Hex }[]) {
+  const call = 40_000n + calls.reduce((s, c) => s + (c.data === '0x' ? 40_000n : 80_000n), 0n)
+  return { callGasLimit: call, verificationGasLimit: deploying ? 700_000n : 400_000n, preVerificationGas: 80_000n }
+}
+
+/**
+ * Builds the operation for `calls`, from the wallet at `address` (created by its first passkey `first`
+ * when not deployed yet), with Klyro's paymaster signature for `validSecs`. Returns it unsigned by the
+ * wallet, with the hash its passkey signs.
+ */
+export async function buildOperation(n: EvmNet, sp: Sponsor, address: Address, first: Hex, deployed: boolean, calls: { to: Address; value: bigint; data: Hex }[], validSecs = 300) {
+  const c = publicClient(n)
+  const callData = calls.length === 1 ? encodeFunctionData({ abi: WALLET_ABI, functionName: 'execute', args: [calls[0].to, calls[0].value, calls[0].data] }) : encodeFunctionData({ abi: WALLET_ABI, functionName: 'executeBatch', args: [calls.map((x) => ({ target: x.to, value: x.value, data: x.data }))] })
+  const initCode: Hex = deployed ? '0x' : concat([CB_FACTORY as Address, encodeFunctionData({ abi: FACTORY_ABI, functionName: 'createAccount', args: [[first], 0n] })])
+  const [nonce, fees, pmNonce] = await Promise.all([
+    c.readContract({ address: entryPoint06Address, abi: entryPoint06Abi, functionName: 'getNonce', args: [address, 0n] }),
+    c.estimateFeesPerGas(),
+    c.readContract({ address: sp.paymaster, abi: PAYMASTER_ABI, functionName: 'senderNonce', args: [address] }),
+  ])
+  const maxPriorityFeePerGas = fees.maxPriorityFeePerGas ?? 0n
+  const maxFeePerGas = ((fees.maxFeePerGas ?? fees.gasPrice ?? 0n) * 12n) / 10n
+  const op: Op06 = { sender: address, nonce, initCode, callData, ...limits(!deployed, calls), maxFeePerGas, maxPriorityFeePerGas, paymasterAndData: '0x' as Hex, signature: '0x' as Hex }
+  const now = Math.floor(Date.now() / 1000)
+  const validUntil = now + validSecs
+  const validAfter = now - 60
+  op.paymasterAndData = concat([sp.paymaster, encodeAbiParameters([{ type: 'uint48' }, { type: 'uint48' }], [validUntil, validAfter]), await sp.signer.signMessage({ message: { raw: paymasterHash(n, sp.paymaster, op, pmNonce, validUntil, validAfter) } })])
+  const hash = getUserOperationHash({ chainId: n.chain.id, entryPointAddress: entryPoint06Address, entryPointVersion: '0.6', userOperation: op as UserOperation<'0.6'> })
+  return { op, hash }
+}
+
+/** KlyroPaymaster.getHash, computed here (the contract checks the same). */
+export function paymasterHash(n: EvmNet, paymaster: Address, op: Omit<Op06, 'paymasterAndData' | 'signature'>, senderNonce: bigint, validUntil: number, validAfter: number) {
+  const inner = keccak256(
+    encodeAbiParameters(
+      ['address', 'uint256', 'bytes32', 'bytes32', 'uint256', 'uint256', 'uint256', 'uint256', 'uint256'].map((type) => ({ type })),
+      [op.sender, op.nonce, keccak256(op.initCode), keccak256(op.callData), op.callGasLimit, op.verificationGasLimit, op.preVerificationGas, op.maxFeePerGas, op.maxPriorityFeePerGas],
+    ),
+  )
+  return keccak256(encodeAbiParameters(['bytes32', 'uint256', 'address', 'uint256', 'uint48', 'uint48'].map((type) => ({ type })), [inner, BigInt(n.chain.id), paymaster, senderNonce, validUntil, validAfter]))
+}
+
+/**
+ * The wallet's signature for one passkey assertion: SignatureWrapper(ownerIndex, abi.encode(WebAuthnAuth)).
+ * `rs` is the 64-byte low-s signature (the contract refuses high s).
+ */
+export function walletSignature(ownerIndex: number, authenticatorData: Uint8Array, clientDataJSON: Uint8Array, rs: Uint8Array): Hex {
+  const json = new TextDecoder().decode(clientDataJSON)
+  const challengeIndex = json.indexOf('"challenge":"')
+  const typeIndex = json.indexOf('"type":"webauthn.get"')
+  if (challengeIndex < 0 || typeIndex < 0) throw new Error('That passkey response has no challenge or type.')
+  const auth = encodeAbiParameters(
+    [{ type: 'tuple', components: [{ name: 'authenticatorData', type: 'bytes' }, { name: 'clientDataJSON', type: 'string' }, { name: 'challengeIndex', type: 'uint256' }, { name: 'typeIndex', type: 'uint256' }, { name: 'r', type: 'uint256' }, { name: 's', type: 'uint256' }] }],
+    [{ authenticatorData: toHex(authenticatorData), clientDataJSON: json, challengeIndex: BigInt(challengeIndex), typeIndex: BigInt(typeIndex), r: BigInt(toHex(rs.slice(0, 32))), s: BigInt(toHex(rs.slice(32))) }],
+  )
+  return encodeAbiParameters([{ type: 'tuple', components: [{ name: 'ownerIndex', type: 'uint256' }, { name: 'signatureData', type: 'bytes' }] }], [{ ownerIndex: BigInt(ownerIndex), signatureData: auth }])
+}
+
+/** Submits a signed operation from Klyro's relayer and waits for it. Simulated first, so a bad one costs nothing. */
+export async function submitOperation(ctx: Ctx, n: EvmNet, op: Op06) {
+  const from = relayer(ctx)
+  if (!from) throw new Error('No relayer key.')
+  const c = publicClient(n)
+  const data = encodeFunctionData({ abi: entryPoint06Abi, functionName: 'handleOps', args: [[op], from.address] })
+  const gas = await c.estimateGas({ account: from, to: entryPoint06Address, data })
+  const w = createWalletClient({ account: from, chain: n.chain, transport: http(n.rpc, { timeout: 30_000 }) })
+  // Monad charges the gas limit, not the gas used: keep the margin small.
+  const hash = await w.sendTransaction({ to: entryPoint06Address, data, gas: (gas * 115n) / 100n })
+  const receipt = await c.waitForTransactionReceipt({ hash, timeout: 90_000 })
+  const event = receipt.logs.find((l) => l.address.toLowerCase() === entryPoint06Address.toLowerCase() && l.topics[0] === USER_OP_EVENT)
+  const success = event ? BigInt(`0x${event.data.slice(2 + 64 * 1, 2 + 64 * 2)}`) === 1n : false
+  return { hash, success: receipt.status === 'success' && success, explorer: `${n.explorer}/tx/${hash}` }
+}
+/** UserOperationEvent(bytes32 indexed userOpHash, address indexed sender, address indexed paymaster, uint256 nonce, bool success, uint256 actualGasCost, uint256 actualGasUsed) */
+const USER_OP_EVENT = keccak256(toHex('UserOperationEvent(bytes32,address,address,uint256,bool,uint256,uint256)'))
+
+/** The paymaster's deposit on `n` (what it can still pay), in wei; null when not deployed there. */
+export async function paymasterDeposit(n: EvmNet, paymaster: Address) {
+  const c = publicClient(n)
+  const code = await c.getCode({ address: paymaster })
+  if (!code || code === '0x') return null
+  return c.readContract({ address: paymaster, abi: PAYMASTER_ABI, functionName: 'getDeposit' })
+}
+
