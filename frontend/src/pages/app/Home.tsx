@@ -1,7 +1,7 @@
-import { useCallback } from 'react'
+import { useCallback, useState } from 'react'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { motion } from 'motion/react'
-import { ArrowRight, Banknote, Plus, Receipt } from 'lucide-react'
+import { ArrowRight, Banknote, ChevronDown, Plus, Receipt } from 'lucide-react'
 import { AsksForYou, BillReminders, InsightsCard, InstallCard, MonthSummary, PotsCard } from '../../components/HomeCards'
 import { SendIcon } from '../../components/NavIcons'
 import { BalanceEye, Money } from '../../components/Privacy'
@@ -154,14 +154,28 @@ function BalanceCard({ balances, feesOwed, rows }: { balances?: Record<string, s
 
 const TOKEN_NAMES: Record<string, string> = { USDC: 'USD Coin', USDT: 'Tether', XLM: 'Stellar Lumens', STRK: 'Starknet', ETH: 'Ether', SUI: 'Sui', SOL: 'Solana', BNB: 'BNB', POL: 'Polygon', AVAX: 'Avalanche', BTC: 'Bitcoin', TRX: 'Tron', APT: 'Aptos' }
 
-/** Tokens at a glance, inside the balance card; charts, profit and allocation live on the Tokens page. */
+const TOKEN_COLORS: Record<string, string> = { USDC: 'bg-[#2775ca] text-white', USDT: 'bg-[#26a17b] text-white', BTC: 'bg-[#f7931a] text-white', ETH: 'bg-[#627eea] text-white', SOL: 'bg-[#9945ff] text-white', SUI: 'bg-[#4da2ff] text-white', BNB: 'bg-[#f0b90b] text-black', POL: 'bg-[#8247e5] text-white', AVAX: 'bg-[#e84142] text-white', TRX: 'bg-[#eb0029] text-white', STRK: 'bg-[#0c0c4f] text-white' }
+const SHOWN = 4
+
+/**
+ * Tokens at a glance, inside the balance card; charts, profit and allocation live on the Tokens page.
+ * Built to hold many chains: largest first, a compact divided list, the top few shown and the rest
+ * behind "Show all".
+ */
 function Tokens({ balances }: { balances?: Record<string, string> }) {
   const w = useWorth(balances)
-  const rows = w.rows.filter((r) => r.amount > 0 || r.symbol === 'USDC')
+  const [all, setAll] = useState(false)
+  const rows = w.rows
+    .filter((r) => r.amount > 0 || r.symbol === 'USDC')
+    .sort((a, b) => (b.usd ?? 0) - (a.usd ?? 0) || a.symbol.localeCompare(b.symbol))
+  const shown = all ? rows : rows.slice(0, SHOWN)
+  const more = rows.length - SHOWN
   return (
     <div>
       <div className="flex items-center justify-between gap-2">
-        <p className="text-sm text-dim">Tokens</p>
+        <p className="text-sm text-dim">
+          Tokens{rows.length > 1 && <span className="ml-1.5 tabular-nums text-faint">{rows.length}</span>}
+        </p>
         <Link to="/app/portfolio" className="text-xs font-medium text-dim hover:text-fg">
           Charts and profit
         </Link>
@@ -169,17 +183,33 @@ function Tokens({ balances }: { balances?: Record<string, string> }) {
       {!balances ? (
         <Skeleton className="mt-2 h-24" />
       ) : (
-        <ul className="mt-2 space-y-2">
-          {rows.map((r) => (
-            <li key={r.symbol}>
-              <Link to="/app/portfolio" className="flex items-center gap-3 rounded-2xl bg-raise/60 px-3.5 py-2.5 transition-colors hover:bg-raise">
-                <span className={cx('grid size-8 shrink-0 place-items-center rounded-full font-display text-[9px] font-bold', r.symbol === 'USDC' ? 'bg-[#2775ca] text-white' : 'bg-fg text-ink')}>{r.symbol}</span>
-                <span className="min-w-0 flex-1 truncate text-sm font-medium">{TOKEN_NAMES[r.symbol] ?? r.symbol}</span>
-                <Amount ngn={r.usd !== null && w.rate ? r.usd * w.rate : null} sub={`${+r.amount.toFixed(4)} ${r.symbol}`} size="sm" />
-              </Link>
-            </li>
-          ))}
-        </ul>
+        <div className="mt-2 overflow-hidden rounded-2xl bg-raise/60">
+          <ul className="divide-y divide-line">
+            {shown.map((r) => (
+              <li key={r.symbol}>
+                <Link to="/app/portfolio" className="flex items-center gap-3 px-3.5 py-2.5 transition-colors hover:bg-raise">
+                  <span className={cx('grid size-8 shrink-0 place-items-center rounded-full font-display text-[9px] font-bold', TOKEN_COLORS[r.symbol] ?? 'bg-fg text-ink')}>{r.symbol}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium">{TOKEN_NAMES[r.symbol] ?? r.symbol}</span>
+                    {r.change !== 0 && r.symbol !== 'USDC' && r.symbol !== 'USDT' && (
+                      <span className={cx('block text-xs tabular-nums', r.change >= 0 ? 'text-mint' : 'text-bad')}>
+                        {r.change >= 0 ? '+' : '−'}
+                        {Math.abs(r.change).toFixed(2)}% today
+                      </span>
+                    )}
+                  </span>
+                  <Amount ngn={r.usd !== null && w.rate ? r.usd * w.rate : null} sub={`${+r.amount.toFixed(4)} ${r.symbol}`} size="sm" />
+                </Link>
+              </li>
+            ))}
+          </ul>
+          {more > 0 && (
+            <button type="button" onClick={() => setAll((a) => !a)} className="flex w-full items-center justify-center gap-1 border-t border-line py-2 text-xs font-medium text-dim hover:text-fg">
+              {all ? 'Show less' : `Show ${more} more`}
+              <ChevronDown className={cx('size-3.5 transition-transform', all && 'rotate-180')} />
+            </button>
+          )}
+        </div>
       )}
     </div>
   )

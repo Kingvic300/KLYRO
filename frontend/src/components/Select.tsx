@@ -8,13 +8,121 @@ import { usePopover } from './popover'
 export interface SelectOption<T extends string> {
   value: T
   label: string
+  /** A second line, shown on cards. */
+  description?: string
 }
 
 /**
+ * Short lists (4 options or fewer) show as option cards, all visible and one tap away; longer
+ * lists are a dropdown. Pass variant to force one.
+ *
  * A dropdown in Klyro's style, used in place of <select>. Long lists (over 10 options) get a search
  * box. Keyboard: arrows move, Enter picks, Esc closes, typing filters.
  */
 export function Select<T extends string>({
+  label,
+  value,
+  onChange,
+  options,
+  placeholder = 'Choose',
+  hint,
+  searchable,
+  className,
+  variant,
+}: {
+  label: string
+  value: T | ''
+  onChange: (v: T) => void
+  options: SelectOption<T>[]
+  placeholder?: string
+  hint?: ReactNode
+  searchable?: boolean
+  className?: string
+  variant?: 'cards' | 'dropdown'
+}) {
+  const cards = variant ? variant === 'cards' : options.length > 0 && options.length <= 4 && !searchable
+  if (cards) return <OptionCards label={label} value={value} onChange={onChange} options={options} hint={hint} className={className} />
+  return <Dropdown label={label} value={value} onChange={onChange} options={options} placeholder={placeholder} hint={hint} searchable={searchable} className={className} />
+}
+
+/** "USDC on Stellar" → title "USDC", subtitle "on Stellar", when no description is given. */
+const split = (o: { label: string; description?: string }) => {
+  if (o.description) return [o.label, o.description]
+  const i = o.label.indexOf(' on ')
+  return i > 0 ? [o.label.slice(0, i), o.label.slice(i + 1)] : [o.label, undefined]
+}
+
+function OptionCards<T extends string>({
+  label,
+  value,
+  onChange,
+  options,
+  hint,
+  className,
+}: {
+  label: string
+  value: T | ''
+  onChange: (v: T) => void
+  options: SelectOption<T>[]
+  hint?: ReactNode
+  className?: string
+}) {
+  const refs = useRef<(HTMLButtonElement | null)[]>([])
+  const at = Math.max(0, options.findIndex((o) => o.value === value))
+  const move = (e: React.KeyboardEvent, i: number) => {
+    const d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0
+    if (!d) return
+    e.preventDefault()
+    const n = (i + d + options.length) % options.length
+    onChange(options[n].value)
+    refs.current[n]?.focus()
+  }
+  return (
+    <div className={cx('block', className)}>
+      <span className="micro mb-1.5 block">{label}</span>
+      <div role="radiogroup" aria-label={label} className="grid grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-2">
+        {options.map((o, i) => {
+          const on = o.value === value
+          const [title, sub] = split(o)
+          return (
+            <button
+              key={o.value}
+              ref={(el) => {
+                refs.current[i] = el
+              }}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              tabIndex={i === at ? 0 : -1}
+              onClick={() => onChange(o.value)}
+              onKeyDown={(e) => move(e, i)}
+              className={cx(
+                'relative flex min-h-14 flex-col justify-center rounded-xl border px-3.5 py-2.5 text-left transition-[border-color,background-color,box-shadow]',
+                on
+                  ? 'border-acid-ink bg-acid/10 shadow-[0_0_0_3px_color-mix(in_oklab,var(--k-accent)_15%,transparent)]'
+                  : 'border-line-strong bg-ink hover:border-fg/30 hover:bg-raise/60',
+              )}
+            >
+              <span className="truncate pr-6 text-sm font-medium text-fg">{title}</span>
+              {sub && <span className="truncate pr-6 text-xs text-dim">{sub}</span>}
+              <span
+                className={cx(
+                  'absolute top-2.5 right-2.5 grid size-4.5 place-items-center rounded-full border transition-colors',
+                  on ? 'border-acid bg-acid text-on-acid' : 'border-line-strong',
+                )}
+              >
+                {on && <Check className="size-3" strokeWidth={3} />}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+      {hint && <span className="mt-1.5 block text-xs text-dim">{hint}</span>}
+    </div>
+  )
+}
+
+function Dropdown<T extends string>({
   label,
   value,
   onChange,

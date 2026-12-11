@@ -158,11 +158,13 @@ export default function Overview() {
 
   const checks = [
     { label: 'Hardware passkey signs', done: account.passkey.kind !== 'browser', to: '/app/settings' },
-    { label: 'Two or more guardians', done: guardians.length >= 2, to: '/app/recovery' },
+    { label: 'Guardians (recommended)', done: guardians.length >= 1, to: '/app/recovery', optional: true },
     { label: 'Recovery timelock of 24h or more', done: timelockHours >= 24, to: '/app/recovery' },
     { label: 'Email verified', done: !!mail?.verified, to: '/app/settings' },
   ]
-  const score = checks.filter((c) => c.done).length / checks.length
+  // Guardians are a recommendation: counted when added, never against you when not.
+  const scored = checks.filter((c) => !('optional' in c) || c.done)
+  const score = scored.filter((c) => c.done).length / scored.length
 
   const assets = [
     { sym: 'USDC', name: 'USD Coin', amount: h.usdc, usd: h.usdc, tone: 'bg-acid' },
@@ -335,7 +337,7 @@ export default function Overview() {
       <div className="grid gap-5 sm:grid-cols-3">
         {[
           { icon: Banknote, title: 'Naira', body: 'Buy USDC by bank transfer, or cash out to any Nigerian bank.', to: '/app/buy' },
-          { icon: TrendingUp, title: 'Earn', body: 'Stake SOL with a validator and earn each epoch.', to: '/app/earn' },
+          { icon: TrendingUp, title: 'Dollar rate', body: 'See what a dollar costs in naira today, and how it moved.', to: '/app/rates' },
           { icon: KeyRound, title: 'Sessions', body: live ? `${live} app${live > 1 ? 's' : ''} can act within limits right now.` : 'Let an app act within limits, without a prompt each time.', to: '/app/sessions' },
         ].map((t) => (
           <motion.div key={t.title} variants={rise}>

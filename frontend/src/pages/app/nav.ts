@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Banknote, Waypoints, BookUser, Code2, Gift, History, LineChart, Repeat, Settings, ShieldCheck, TrendingUp, type LucideIcon } from 'lucide-react'
+import { ArrowLeftRight, Banknote, Waypoints, BookUser, Code2, Gift, History, LineChart, Repeat, Settings, ShieldCheck, type LucideIcon } from 'lucide-react'
 import { HomeIcon, ReceiveIcon, SendIcon } from '../../components/NavIcons'
 
 export type NavItem = { to: string; label: string; icon: LucideIcon; end?: boolean; match?: string[]; soon?: boolean }
@@ -31,7 +31,6 @@ export const groups: { name: string; items: NavItem[] }[] = [
   {
     name: 'Explore',
     items: [
-      { to: '/app/earn', label: 'Earn', icon: TrendingUp },
       { to: '/app/rates', label: 'Dollar rate', icon: LineChart },
       developers,
       { to: '/app/invite', label: 'Invite friends', icon: Gift },

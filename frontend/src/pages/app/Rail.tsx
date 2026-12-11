@@ -205,7 +205,7 @@ function AccountCard({ collapsed }: { collapsed: boolean }) {
 /** One thing that needs doing, if any: an expiring username first, then setup. */
 function RailPrompt() {
   const [me] = useMyUsername()
-  const steps = useSetupSteps()
+  let steps = useSetupSteps()
   const left = me?.name ? daysLeft(me) : null
   if (me?.name && left !== null && left <= 14)
     return (
@@ -219,6 +219,8 @@ function RailPrompt() {
       </Link>
     )
   if (!steps) return null
+  // Guardians are only recommended: they never hold setup open.
+  steps = steps.filter((s) => !s.optional)
   const done = steps.filter((s) => s.done).length
   const next = steps.find((s) => !s.done)
   if (!next) return null

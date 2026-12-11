@@ -13,6 +13,8 @@ export interface SetupStep {
   title: string
   why: string
   to: string
+  /** Recommended, not required: never the "next" step, and setup counts as finished without it. */
+  optional?: boolean
 }
 
 /** The setup steps and which are done (null until the wallet's state has loaded). */
@@ -30,9 +32,10 @@ export function useSetupSteps(): SetupStep[] | null {
     },
     {
       done: (state.recoveryConfig?.guardians.length ?? 0) >= 2,
-      title: 'Add two guardians',
-      why: 'People or devices that can help you back in if you lose this one.',
+      title: 'Add guardians',
+      why: 'Optional. People or devices that can help you back in if you lose this one.',
       to: '/app/security',
+      optional: true,
     },
     {
       done: Object.values(state.balances ?? {}).some((v) => Number(v) > 0),
@@ -49,9 +52,10 @@ export function SetupChecklist() {
   const steps = useSetupSteps()
   const [hidden, setHidden] = useState(() => localStorage.getItem(HIDDEN) === '1')
   if (!steps || hidden) return null
-  const count = steps.filter((s) => s.done).length
-  if (count === steps.length) return null
-  const next = steps.find((s) => !s.done)!
+  const required = steps.filter((s) => !s.optional)
+  const count = required.filter((s) => s.done).length
+  if (count === required.length) return null
+  const next = required.find((s) => !s.done)!
 
   return (
     <Panel
@@ -73,8 +77,8 @@ export function SetupChecklist() {
             <span className="text-dim">Next: {next.title.charAt(0).toLowerCase() + next.title.slice(1)}.</span>
           </p>
         </div>
-        <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-raise" role="progressbar" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={count} aria-label="Setup progress">
-          <motion.div className="h-full rounded-full bg-acid" initial={{ width: 0 }} animate={{ width: `${(count / steps.length) * 100}%` }} transition={{ duration: 0.6 }} />
+        <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-raise" role="progressbar" aria-valuemin={0} aria-valuemax={required.length} aria-valuenow={count} aria-label="Setup progress">
+          <motion.div className="h-full rounded-full bg-acid" initial={{ width: 0 }} animate={{ width: `${(count / required.length) * 100}%` }} transition={{ duration: 0.6 }} />
         </div>
         <ul className="mt-4 grid gap-2 sm:grid-cols-2">
           {steps.map((s) => (
@@ -85,7 +89,10 @@ export function SetupChecklist() {
               >
                 <span className={cx('mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border', s.done ? 'border-mint bg-mint text-ink' : 'border-line-strong')}>{s.done && <Check className="size-3" strokeWidth={3} />}</span>
                 <span className="min-w-0 flex-1">
-                  <span className={cx('block text-sm font-medium', s.done && 'line-through')}>{s.title}</span>
+                  <span className={cx('block text-sm font-medium', s.done && 'line-through')}>
+                    {s.title}
+                    {s.optional && !s.done && <span className="ml-2 rounded-full bg-raise px-2 py-0.5 text-[10px] font-medium text-dim">Recommended</span>}
+                  </span>
                   <span className="block text-xs text-dim">{s.why}</span>
                 </span>
                 {!s.done && <ChevronRight className="mt-0.5 size-4 shrink-0 text-faint" />}
