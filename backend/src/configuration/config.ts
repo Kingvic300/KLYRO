@@ -83,7 +83,7 @@ const Env = z.object({
   CCTP_CHAINS: z.string().default('base'),
   /** Klyro's flat fee on every cross-chain transfer (CCTP, bridge out, bridge in), in USDC; on top of the percentage and gas. */
   CROSS_CHAIN_FLAT_FEE_USDC: z.coerce.number().min(0).max(10).default(0.09),
-  /** Klyro's fee for taking a naira purchase to another chain: flat, in USDC (about ₦90). */
+  /** The least Klyro charges to take a naira purchase to another chain, in USDC (about ₦90); above it, STELLAR_BRIDGE_FEE_BPS. */
   BUY_BRIDGE_FEE_USDC: z.coerce.number().min(0).max(10).default(0.06),
   /** RPCs per chain for CCTP relaying: `ethereum=https://…,arbitrum=https://…`. Public endpoints otherwise. */
   CCTP_RPC_URLS: z.string().optional(),

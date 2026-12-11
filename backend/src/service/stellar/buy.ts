@@ -77,8 +77,16 @@ function tokenOf(t: { blockchain: string; symbol: string; contractAddress?: stri
   return null
 }
 
-/** Klyro's flat fee to take a purchase to another chain (decimal USDC), or null when set to 0. */
-const buyBridgeFee = (ctx: Ctx) => (ctx.cfg.BUY_BRIDGE_FEE_USDC > 0 ? fromUnits(BigInt(Math.round(ctx.cfg.BUY_BRIDGE_FEE_USDC * 1e6)) * 10n) : null)
+/**
+ * Klyro's fee to take a purchase of `usdc` (decimal) to another chain: the bridge percentage, but never
+ * less than the minimum (about ₦90), so it grows with the purchase. Null when both are set to 0.
+ */
+function buyBridgeFee(ctx: Ctx, usdc: string) {
+  const min = BigInt(Math.round(ctx.cfg.BUY_BRIDGE_FEE_USDC * 1e6)) * 10n
+  const pct = (toUnits(usdc) * BigInt(ctx.cfg.STELLAR_BRIDGE_FEE_BPS)) / 10_000n
+  const fee = pct > min ? pct : min
+  return fee > 0n ? fromUnits(fee) : null
+}
 
 /** USDC the naira buys, Klyro's fees on it, and what goes into the bridge (all in 7-decimal units). */
 async function split(ctx: Ctx, amountNgn: number) {
@@ -86,7 +94,7 @@ async function split(ctx: Ctx, amountNgn: number) {
   const usdc = toUnits((Math.floor((amountNgn / rate) * 100) / 100).toFixed(2))
   const onrampFee = (usdc * BigInt(ctx.cfg.STELLAR_ONRAMP_FEE_BPS)) / 10_000n
   const delivered = usdc - onrampFee
-  const bf = buyBridgeFee(ctx)
+  const bf = buyBridgeFee(ctx, fromUnits(delivered))
   const bridgeIn = delivered - (bf ? toUnits(bf) : 0n)
   if (bridgeIn <= 0n) throw bad('That amount is too small to buy this token.')
   return { rate, usdc, onrampFee, bridgeFee: bf ? toUnits(bf) : 0n, bridgeIn }
@@ -162,7 +170,7 @@ export async function bridgeOut(ctx: Ctx, n: StellarDeployment, o: Record<string
   if (!rows[0]) return o
   const usdcSac = tokens(n).USDC.contract
   const deliver = toUnits(o.deliver_usdc)
-  const bf = buyBridgeFee(ctx)
+  const bf = buyBridgeFee(ctx, o.deliver_usdc)
   const amountIn = deliver - (bf ? toUnits(bf) : 0n)
   let q: Awaited<ReturnType<typeof ocQuote>> | null = null
   let payTo = ''
