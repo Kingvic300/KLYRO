@@ -1,6 +1,6 @@
 /**
- * The developer's prepaid balance and what it pays for: an overview strip (balance, calls this
- * month, apps), topping up (from the Klyro wallet, or USDC to Klyro's address with this developer's
+ * The developer's prepaid balance and what it pays for: an overview strip (balance, transactions
+ * this month, apps), topping up (from the Klyro wallet, or USDC to Klyro's address with this developer's
  * memo), pricing, and how to call the API.
  */
 import { useState } from 'react'
@@ -13,20 +13,19 @@ import type { DevBilling } from '../../lib/stellar'
 export const API_BASE = 'https://api.klyro.usestakesync.xyz/v1/connect'
 const usd = (n: number) => `${n < 0 ? '−' : ''}$${Math.abs(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`
 
-/** Balance, calls this month and apps, side by side; the warning when the API is paused. */
+/** Balance, transactions this month and apps, side by side; the warning when new requests are paused. */
 export function Overview({ d, onTopUp }: { d: DevBilling; onTopUp: () => void }) {
-  const free = d.pricing.freeCallsPerMonth
+  const txs = d.apps.reduce((s, a) => s + a.transactionsThisMonth, 0)
   const calls = d.apps.reduce((s, a) => s + a.callsThisMonth, 0)
-  const over = d.apps.filter((a) => a.callsThisMonth >= free)
-  const paused = d.balanceUsd < d.pricing.usdPerCall && over.length > 0
-  const busiest = d.apps.reduce((m, a) => Math.max(m, a.callsThisMonth), 0)
+  const paused = d.balanceUsd < 0 && d.apps.length > 0
+  const busiest = d.apps.reduce((m, a) => (a.transactionsThisMonth > (m?.transactionsThisMonth ?? -1) ? a : m), null as DevBilling['apps'][number] | null)
   return (
     <div className="space-y-3">
       {paused && (
         <p className="flex gap-2 rounded-2xl border border-bad/30 bg-bad/10 px-4 py-3 text-sm text-bad">
           <AlertTriangle className="mt-0.5 size-4 shrink-0" />
           <span>
-            {over.map((a) => a.name).join(', ')} {over.length === 1 ? 'has' : 'have'} used this month's free calls and the balance is empty, so the API answers <code>402</code>. Top up to continue.
+            Your balance is below zero, so the API answers <code>402</code> to anything new (reads still work). Top up to continue.
           </span>
         </p>
       )}
@@ -35,26 +34,23 @@ export function Overview({ d, onTopUp }: { d: DevBilling; onTopUp: () => void })
           <p className="micro">Balance</p>
           <p className={cx('font-display text-4xl font-semibold tracking-tight tabular-nums', d.balanceUsd < 0 && 'text-bad')}>{usd(d.balanceUsd)}</p>
           <div className="mt-auto flex items-center justify-between gap-3">
-            <p className="text-xs text-dim">Pays for calls past the free {d.pricing.freeCallsPerMonth.toLocaleString()} a month</p>
+            <p className="text-xs text-dim">Pays ${d.pricing.usdPerTransaction} for each transaction made through your apps</p>
             <Button variant="quiet" className="h-8 shrink-0 px-3 text-xs" onClick={onTopUp}>
               <ArrowDownToLine className="size-3.5" /> Top up
             </Button>
           </div>
         </div>
         <div className="flex flex-col gap-3 p-5">
-          <p className="micro">API calls this month</p>
-          <p className="font-display text-4xl font-semibold tracking-tight tabular-nums">{calls.toLocaleString()}</p>
-          <div className="mt-auto space-y-1.5">
-            <div className="h-1.5 overflow-hidden rounded-full bg-raise" aria-hidden>
-              <div className={cx('h-full rounded-full', busiest >= free ? 'bg-warn' : 'bg-acid')} style={{ width: `${Math.min(100, (busiest / free) * 100)}%` }} />
-            </div>
-            <p className="text-xs text-dim">{d.apps.length ? `Busiest app: ${busiest.toLocaleString()} of ${free.toLocaleString()} free` : `${free.toLocaleString()} free a month for each app`}</p>
-          </div>
+          <p className="micro">Transactions this month</p>
+          <p className="font-display text-4xl font-semibold tracking-tight tabular-nums">{txs.toLocaleString()}</p>
+          <p className="mt-auto text-xs text-dim">
+            {usd(txs * d.pricing.usdPerTransaction)} so far{busiest && busiest.transactionsThisMonth ? ` · busiest: ${busiest.name}` : ''} · {calls.toLocaleString()} API calls (free)
+          </p>
         </div>
         <div className="flex flex-col gap-3 p-5">
           <p className="micro">Apps</p>
           <p className="font-display text-4xl font-semibold tracking-tight tabular-nums">{d.apps.length}</p>
-          <p className="mt-auto text-xs text-dim">{d.apps.length ? `${over.length} past the free calls` : 'Create one below to get an API key'}</p>
+          <p className="mt-auto text-xs text-dim">{d.apps.length ? 'API calls are free; transactions are billed' : 'Create one below to get an API key'}</p>
         </div>
       </div>
     </div>
@@ -151,7 +147,7 @@ export function TopUp({ d, onSent }: { d: DevBilling; onSent: () => void }) {
 /** What the balance pays for, in one place. */
 export function Pricing({ d }: { d: DevBilling }) {
   const rows: [string, string][] = [
-    ['API calls', `${d.pricing.freeCallsPerMonth.toLocaleString()} free a month per app, then $${d.pricing.usdPer1kCalls} per 1,000`],
+    ['Transactions', `$${d.pricing.usdPerTransaction} each: payments to your app, naira orders and payouts made through it. API calls are free.`],
     ['Klyro users paying your app', `${d.pricing.paymentFeeBps / 100}% of each payment. You choose who pays it (feePaidBy): taken from the payment, or added on top for the payer. Your balance pays it only when a payer's wallet can't carry it (allowlist on, or a wallet PIN).`],
     ['Naira collections and payouts', "Klyro's fee is taken inside each payment"],
     ['Testnet', 'Never billed'],

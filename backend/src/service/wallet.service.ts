@@ -25,6 +25,8 @@ import { notFound } from '../exception/errors'
 import { paymasterInvoke, uncompressed } from './stellar/core'
 import { stellarNet } from './stellar/net'
 import { readAccount as readStellar } from './stellar/state'
+import { changeFeesOwed } from './stellar/wallet'
+import { toUnits } from './stellar/actions'
 import { starknetNet } from './starknet/net'
 import { readAccount as readStarknet } from './starknet/state'
 import { send as starknetSend } from './starknet/core'
@@ -204,6 +206,9 @@ export class WalletService {
         [wallet, key, p.credentialId],
       )
     }
+    // A completed recovery, on any network, owes one small fee (once, however many networks finish it),
+    // paid with the next payment approved on the phone: never in the way of getting the wallet back.
+    if (done.length && (await ctx.redis.set(`rc:fee:${wallet}`, '1', 'EX', 30 * 86_400, 'NX')) === 'OK') await changeFeesOwed(ctx, wallet, toUnits(String(ctx.cfg.RECOVERY_FEE_USDC)))
     if (!done.length && !Object.keys(errors).length) throw bad('Not ready yet: it needs enough guardian approvals and the waiting time to pass.', 'not_ready')
     return { done, errors, ...(await this.recovery(wallet)) }
   }

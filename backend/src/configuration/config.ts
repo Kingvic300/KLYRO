@@ -157,8 +157,14 @@ const Env = z.object({
   LINQ_MAX_NGN: int.default(500_000),
   /** Largest naira purchase (buying); LINQ_MAX_NGN still caps cash-outs. */
   LINQ_ONRAMP_MAX_NGN: int.default(5_000_000),
-  /** Klyro's cash-out fee in basis points of the USDC sent (20 = 0.2%), paid to the paymaster with the deposit. */
-  STELLAR_CASHOUT_FEE_BPS: int.max(500).default(20),
+  /** Klyro's cash-out fee in basis points of the USDC sent (50 = 0.5%), paid to the paymaster with the deposit, at most STELLAR_CASHOUT_FEE_MAX_USDC. */
+  STELLAR_CASHOUT_FEE_BPS: int.max(500).default(50),
+  STELLAR_CASHOUT_FEE_MAX_USDC: z.coerce.number().min(0).default(5),
+  /** Klyro's fee on payments to a verified merchant (75 = 0.75%), taken from what the merchant receives. */
+  MERCHANT_FEE_BPS: int.max(500).default(75),
+  /** Fees that can't ride in their own transaction (a wallet PIN payment, a recurring or automated run, a completed recovery): owed, and paid with the next payment approved on the phone. */
+  RUN_FEE_USDC: z.coerce.number().min(0).max(1).default(0.01),
+  RECOVERY_FEE_USDC: z.coerce.number().min(0).max(1).default(0.05),
   /** Termii (Nigerian SMS) for phone-number verification. Pay-by-phone is off when unset. */
   TERMII_API_KEY: z.string().min(10).optional(),
   /** The base URL shown on the Termii dashboard (it differs per account). */
@@ -206,8 +212,8 @@ const Env = z.object({
   STELLAR_DENYLIST: csv.default([]),
   /** Max fee in stroops the paymaster pays for one transaction. */
   STELLAR_MAX_FEE_STROOPS: int.default(10_000_000),
-  /** Transactions per account per day whose fee Klyro pays (account creation, cash-outs and bridges never count). After that the user pays every fee in USDC. */
-  STELLAR_SPONSORED_PER_DAY: int.default(3),
+  /** Transactions per account per day whose fee Klyro pays (account creation, cash-outs and bridges never count). Past that the user pays every fee, in USDC (or XLM without USDC). 0: every send pays. */
+  STELLAR_SPONSORED_PER_DAY: int.default(0),
   /** Klyro's fee on an XLM ⇄ USDC swap, in basis points of the amount swapped (20 = 0.2%). Taken from the input in the same transaction as the swap. */
   STELLAR_SWAP_FEE_BPS: int.max(500).default(20),
   /** Settings changes per account per day whose fee Klyro pays (they cannot carry a fee). Past this, more are refused until 00:00 UTC; lock and unlock always go through. */
@@ -272,7 +278,7 @@ const Env = z.object({
   /** USDC on Starknet (defaults to Circle's native USDC on the network). */
   STARKNET_USDC: z.string().regex(/^0x[0-9a-fA-F]{1,64}$/).optional(),
   /** Transactions per wallet per day whose Starknet fee Klyro pays; past that the user pays in USDC. */
-  STARKNET_SPONSORED_PER_DAY: int.default(3),
+  STARKNET_SPONSORED_PER_DAY: int.default(0),
   /** Settings changes per wallet per day Klyro pays for on Starknet; lock and unlock always go through. */
   STARKNET_SETTINGS_PER_DAY: int.default(20),
   /** Most STRK (in FRI, 1e-18 STRK) the relayer pays for one transaction. */

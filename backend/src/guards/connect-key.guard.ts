@@ -5,7 +5,7 @@ import { InjectCtx } from '../configuration/ctx'
 import { vars } from '../utils/request'
 import { ApiError, unauthorized } from '../exception/errors'
 import { rateLimit } from '../utils/ratelimit'
-import { PRICING, USD_PER_CALL, devBalance, hashKey, meter, monthCalls } from '../service/connect/connect'
+import { PRICING, devBalance, hashKey, meter } from '../service/connect/connect'
 
 /** An app's API key (x-klyro-key): rate-limited, metered, and refused once free calls and balance run out. */
 @Injectable()
@@ -22,9 +22,10 @@ export class ConnectKeyGuard implements CanActivate {
     if (!rows[0]) throw unauthorized('Unknown or revoked API key.')
     if (rows[0].scope === 'read' && req.method !== 'GET') throw new ApiError(403, 'read_only_key', 'This is a read-only API key. Use the app\'s full key to create or change anything.')
     await rateLimit(ctx.redis, `ck:${rows[0].id}`, 600, 60)
-    // Past the free calls, each call needs prepaid balance.
-    if ((await monthCalls(ctx, rows[0].id)) >= PRICING.freeCallsPerMonth && (await devBalance(ctx, rows[0].owner)) < USD_PER_CALL)
-      throw new ApiError(402, 'balance_required', `This app has used its ${PRICING.freeCallsPerMonth} free calls this month and the developer balance is empty. Top up USDC in the Klyro developer console.`)
+    // Calls are free; transactions are billed. An app whose balance is below zero can still read, but
+    // starts nothing new until the developer tops up.
+    if (req.method !== 'GET' && (await devBalance(ctx, rows[0].owner)) < 0)
+      throw new ApiError(402, 'balance_required', `This app's developer balance is below zero (each transaction costs $${PRICING.usdPerTransaction}). Top up USDC in the Klyro developer console.`)
     await meter(ctx, rows[0].id, 'call')
     vars(req).set('devApp', rows[0])
     return true

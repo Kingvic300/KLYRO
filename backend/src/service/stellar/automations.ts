@@ -22,7 +22,7 @@ import { stellarNet, type StellarDeployment } from './net'
 import { sendWithSession } from './recurring'
 import { encryptSecret } from './secrets'
 import { balancesOf, readSession } from './state'
-import { event, explainChainError } from './wallet'
+import { changeFeesOwed, event, explainChainError } from './wallet'
 
 /** Smallest amount a rule sends: below this a split or sweep is dust and waits. */
 const MIN_SEND = toUnits('0.01')
@@ -281,11 +281,13 @@ async function fire(ctx: Ctx, n: StellarDeployment, r: Record<string, any>, ref:
         ruleId: r.id,
         trigger: why,
         feeStroops: sent.feeCharged,
-        feeMode: 'sponsored',
-        feeUsdc: null,
+        feeMode: 'later',
+        feeUsdc: String(ctx.cfg.RUN_FEE_USDC),
       },
       txHash: sent.hash,
     })
+    // Owed, like a recurring run's: paid with the next payment approved on the phone.
+    await changeFeesOwed(ctx, r.address, toUnits(String(ctx.cfg.RUN_FEE_USDC)))
     return true
   } catch (e) {
     const msg = explainChainError((e as Error).message)

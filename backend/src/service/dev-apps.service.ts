@@ -8,7 +8,7 @@ import { rateLimit } from '../utils/ratelimit'
 import { randomToken } from '../utils/encoding'
 import { stellarAddress, muxed } from './stellar/actions'
 import { safeWebhookUrl } from './stellar/webhooks'
-import { PRICING, USD_PER_CALL, checkSettlement, hashKey, monthCalls, origin } from './connect/connect'
+import { PRICING, checkSettlement, hashKey, monthCalls, monthTransactions, origin, TX_METRICS } from './connect/connect'
 
 /** Helpers shared by this service's routes. */
 const helpers = (ctx: Ctx) => {
@@ -130,12 +130,12 @@ export class DevAppsService {
       [owner],
     )
     const apps = await ctx.db.query(`select id, name from dev_apps where owner = $1 and revoked_at is null order by created_at`, [owner])
-    const usage = await Promise.all(apps.rows.map(async (a) => ({ id: a.id, name: a.name, callsThisMonth: await monthCalls(ctx, a.id) })))
+    const usage = await Promise.all(apps.rows.map(async (a) => ({ id: a.id, name: a.name, callsThisMonth: await monthCalls(ctx, a.id), transactionsThisMonth: await monthTransactions(ctx, a.id) })))
     const topups = await ctx.db.query('select usd, tx_hash, created_at from dev_topups where owner = $1 order by created_at desc limit 20', [owner])
     return ({
       balanceUsd: Number(rows[0].usd),
       topUp: kp ? { address: kp.publicKey(), memo: rows[0].memo, muxed: muxed(kp.publicKey(), rows[0].memo), asset: 'USDC' } : null,
-      pricing: { ...PRICING, usdPerCall: USD_PER_CALL },
+      pricing: PRICING,
       apps: usage,
       topups: topups.rows.map((t) => ({ usd: Number(t.usd), tx: t.tx_hash, at: t.created_at })),
     })
@@ -149,7 +149,8 @@ export class DevAppsService {
     const month = rows.filter((x) => new Date(x.day).getUTCMonth() === new Date().getUTCMonth())
     const calls = month.filter((x) => x.metric === 'call').reduce((s, x) => s + Number(x.count), 0)
     const volume = month.filter((x) => x.metric === 'payment').reduce((s, x) => s + Number(x.amount), 0)
-    const estimate = Math.max(0, calls - PRICING.freeCallsPerMonth) / 1000 * PRICING.usdPer1kCalls + (volume * PRICING.paymentFeeBps) / 10_000
-    return { days: rows.map((x) => ({ day: new Date(x.day).toISOString().slice(0, 10), metric: x.metric, count: Number(x.count), amount: Number(x.amount) })), month: { calls, paymentVolumeUsd: volume, estimateUsd: Math.round(estimate * 100) / 100 }, pricing: PRICING }
+    const transactions = month.filter((x) => (TX_METRICS as readonly string[]).includes(x.metric)).reduce((s, x) => s + Number(x.count), 0)
+    const estimate = transactions * PRICING.usdPerTransaction + (volume * PRICING.paymentFeeBps) / 10_000
+    return { days: rows.map((x) => ({ day: new Date(x.day).toISOString().slice(0, 10), metric: x.metric, count: Number(x.count), amount: Number(x.amount) })), month: { calls, transactions, paymentVolumeUsd: volume, estimateUsd: Math.round(estimate * 100) / 100 }, pricing: PRICING }
   }
 }

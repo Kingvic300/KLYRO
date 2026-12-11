@@ -104,7 +104,7 @@ export const swapFeeOn = (ctx: Ctx, amount: bigint) => (ctx.cfg.STELLAR_SWAP_FEE
 export async function usdcFee(ctx: Ctx, resourceStroops: bigint) {
   const xlm = (await usdPrice(ctx, 'stellar')) ?? 0.5
   const usd = (Number(resourceStroops + 200_000n) / 1e7) * xlm * 1.5
-  return Math.max(0.001, Math.ceil(usd * 1e4) / 1e4).toFixed(4).replace(/0+$/, '').replace(/\.$/, '')
+  return Math.max(0.01, Math.ceil(usd * 1e4) / 1e4).toFixed(4).replace(/0+$/, '').replace(/\.$/, '')
 }
 
 /** USDC fees this wallet owes from before fees were taken on the spot, in 7-decimal units: its next payment settles them. */

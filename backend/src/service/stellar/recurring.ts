@@ -2,10 +2,10 @@
 import { Keypair } from '@stellar/stellar-sdk'
 import type { Ctx } from '../../configuration/context'
 import { prepare, sessionSignature, submit } from './core'
-import { build, describe, effects } from './actions'
+import { build, describe, effects, toUnits } from './actions'
 import { stellarNet, type StellarDeployment } from './net'
 import { decryptSecret } from './secrets'
-import { event, explainChainError } from './wallet'
+import { changeFeesOwed, event, explainChainError } from './wallet'
 
 /**
  * Sends one transfer from `address`, signed by a stored session key. Klyro pays the network fee: a
@@ -35,7 +35,9 @@ export async function recurringTick(ctx: Ctx) {
     try {
       const sent = await sendWithSession(ctx, n, r.address, r.session_secret_enc, action)
       await ctx.db.query(`update stellar_recurring set runs = runs + 1, last_tx = $2, last_error = null, next_at = now() + make_interval(secs => every_secs) where id = $1`, [r.id, sent.hash])
-      await event(ctx, { address: r.address, kind: 'transfer', title: `${what.title} (recurring${r.label ? `: ${r.label}` : ''})`, detail: { action, effects: effects(n, action), counterparties: [r.to_address], recurringId: r.id, feeStroops: sent.feeCharged, feeMode: 'sponsored', feeUsdc: null }, txHash: sent.hash })
+      await event(ctx, { address: r.address, kind: 'transfer', title: `${what.title} (recurring${r.label ? `: ${r.label}` : ''})`, detail: { action, effects: effects(n, action), counterparties: [r.to_address], recurringId: r.id, feeStroops: sent.feeCharged, feeMode: 'later', feeUsdc: String(ctx.cfg.RUN_FEE_USDC) }, txHash: sent.hash })
+      // A session key can't pay a fee: it is owed and rides with the next payment approved on the phone.
+      await changeFeesOwed(ctx, r.address, toUnits(String(ctx.cfg.RUN_FEE_USDC)))
     } catch (e) {
       const raw = (e as Error).message
       const msg = explainChainError(raw)

@@ -19,8 +19,18 @@ import { stellarNet } from '../stellar/net'
  * then $0.002 a call; payments from Klyro users to an app pay 0.5%. Naira collections and payouts
  * pay their fee inside the payment instead. The API stops when the balance can't pay the next call.
  */
-export const PRICING = { freeCallsPerMonth: 500, usdPer1kCalls: 2, paymentFeeBps: 50 }
-export const USD_PER_CALL = PRICING.usdPer1kCalls / 1000
+/**
+ * What a developer app pays Klyro: a flat fee for each transaction made through it (TX_METRICS) and a
+ * share of payments to it. API calls are free (rate limited, not billed).
+ */
+export const PRICING = { usdPerTransaction: 0.01, paymentFeeBps: 50 }
+export const TX_METRICS = ['payment', 'naira_order', 'naira_payout', 'klyro_payout'] as const
+
+/** Transactions made through the app this month (UTC). */
+export const monthTransactions = async (ctx: Ctx, appId: string) =>
+  Number(
+    (await ctx.db.query(`select coalesce(sum(count), 0) as n from dev_usage where app_id = $1 and metric = any($2) and day >= date_trunc('month', now() at time zone 'utc')::date`, [appId, TX_METRICS])).rows[0].n,
+  )
 
 export const monthCalls = async (ctx: Ctx, appId: string) =>
   Number(
@@ -52,10 +62,12 @@ export async function meter(ctx: Ctx, appId: string, metric: string, amount = 0,
      on conflict (app_id, day, metric) do update set count = dev_usage.count + 1, amount = dev_usage.amount + excluded.amount`,
     [appId, metric, amount],
   )
-  // Charged: every API call ('call', counted once per request by the key check) and payments to the app.
-  // Other metrics only describe the call for the dashboard.
-  if (metric === 'payment') return opts.feeTaken ? undefined : charge(ctx, appId, (amount * PRICING.paymentFeeBps) / 10_000)
-  if (metric === 'call' && (await monthCalls(ctx, appId)) > PRICING.freeCallsPerMonth) await charge(ctx, appId, USD_PER_CALL)
+  // Charged: each transaction made through the app (counted by the server when it happens, never on the
+  // app's or the popup's word), plus the share of a payment whose fee didn't come out of it. Calls and
+  // other metrics only describe use for the dashboard.
+  if (!(TX_METRICS as readonly string[]).includes(metric)) return
+  const share = metric === 'payment' && !opts.feeTaken ? (amount * PRICING.paymentFeeBps) / 10_000 : 0
+  await charge(ctx, appId, PRICING.usdPerTransaction + share)
 }
 
 /** The app an API key belongs to (set by ConnectKeyGuard). */

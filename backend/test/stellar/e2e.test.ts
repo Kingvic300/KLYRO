@@ -183,6 +183,8 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
       STELLAR_FACTORY_ID: FACTORY,
       // One test account sends many transactions: keep them all within the free daily budget.
       STELLAR_SPONSORED_PER_DAY: '50',
+      // The cash-out amounts below were worked out at 0.2% (production: 0.5%, at most $5).
+      STELLAR_CASHOUT_FEE_BPS: '20',
       STELLAR_PAYMASTER_SECRET: secret,
       STELLAR_CREATE_PER_IP_PER_DAY: '100',
       BILLS_PROVIDER: 'mock',
@@ -1110,11 +1112,11 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     expect((await call('GET', `/v1/stellar/accounts/${address}/cashout`)).json.items.map((x: { id: string }) => x.id)).not.toContain(p1.json.payout.id)
   })
 
-  it('charges developers from a prepaid USDC balance: top up by memo, calls past the free 500 cost $0.002, the API stops at zero', async () => {
+  it('charges developers from a prepaid USDC balance: top up by memo, calls are free, each transaction costs $0.01, new requests stop below zero', async () => {
     const n = stellarNet(ctx)!
     const s = server(n)
     const bill = await call('GET', `/v1/stellar/accounts/${address}/developer/billing`)
-    expect(bill.json).toMatchObject({ balanceUsd: 0, topUp: { address: depositKp.publicKey(), asset: 'USDC', memo: expect.stringMatching(/^\d{16,}$/) }, pricing: { freeCallsPerMonth: 500, usdPerCall: 0.002 } })
+    expect(bill.json).toMatchObject({ balanceUsd: 0, topUp: { address: depositKp.publicKey(), asset: 'USDC', memo: expect.stringMatching(/^\d{16,}$/) }, pricing: { usdPerTransaction: 0.01, paymentFeeBps: 50 } })
     expect(bill.json.topUp.muxed).toMatch(/^M/)
     const made = await call('POST', `/v1/stellar/accounts/${address}/apps`, { name: 'Billing test' })
     const key = made.json.apiKey
@@ -1123,11 +1125,13 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
       const r = await app.request('/v1/connect/naira/rate', { headers: { 'x-klyro-key': key, 'x-test-ip': '10.0.0.8' } })
       return { status: r.status, json: (await r.json()) as Record<string, any> }
     }
-    expect((await rate()).status).toBe(200) // inside the free calls
-    // Use up the free calls: the next call needs a balance, and there is none.
-    await ctx.db.query(`update dev_usage set count = 500 where app_id = $1 and metric = 'call'`, [appId])
-    const stop = await rate()
-    expect([stop.status, stop.json.code]).toEqual([402, 'balance_required'])
+    const request = async () => {
+      const r = await app.request('/v1/connect/payment-requests', { method: 'POST', headers: { 'x-klyro-key': key, 'x-test-ip': '10.0.0.8', 'content-type': 'application/json' }, body: JSON.stringify({ to: address, asset: 'USDC', amount: '1' }) })
+      return { status: r.status, json: (await r.json()) as Record<string, any> }
+    }
+    // Calls are free, however many: never billed, never stopped.
+    await ctx.db.query(`update dev_usage set count = 100000 where app_id = $1 and metric = 'call'`, [appId])
+    expect((await rate()).status).toBe(200)
 
     // Top up 0.01 USDC to the deposit account with the developer's memo.
     const t = new TransactionBuilder(await s.getAccount(n.paymaster.publicKey()), { fee: '1000', networkPassphrase: n.passphrase })
@@ -1148,16 +1152,18 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     await depositTick(ctx) // credited once
     expect((await call('GET', `/v1/stellar/accounts/${address}/developer/billing`)).json.balanceUsd).toBeCloseTo(0.01, 7)
 
-    // Each call past the free 500 costs $0.002.
     expect((await rate()).status).toBe(200)
-    expect((await call('GET', `/v1/stellar/accounts/${address}/developer/billing`)).json.balanceUsd).toBeCloseTo(0.008, 7)
-    // A Klyro user's $10 payment to the app costs the developer 0.5%: $0.05. Below zero, the API stops.
+    expect((await call('GET', `/v1/stellar/accounts/${address}/developer/billing`)).json.balanceUsd).toBeCloseTo(0.01, 7)
+    // A Klyro user's $10 payment to the app: $0.01 for the transaction plus 0.5% ($0.05). Below zero,
+    // the app can still read but starts nothing new.
     await meter(ctx, appId, 'payment', 10)
-    expect((await call('GET', `/v1/stellar/accounts/${address}/developer/billing`)).json.balanceUsd).toBeCloseTo(-0.042, 7)
-    expect((await rate()).status).toBe(402)
-    // Normally the fee comes out of the payment itself: counted as volume, the balance isn't touched.
+    expect((await call('GET', `/v1/stellar/accounts/${address}/developer/billing`)).json.balanceUsd).toBeCloseTo(-0.05, 7)
+    expect((await rate()).status).toBe(200)
+    const stop = await request()
+    expect([stop.status, stop.json.code]).toEqual([402, 'balance_required'])
+    // Normally the 0.5% comes out of the payment itself: only the $0.01 transaction fee is billed.
     await meter(ctx, appId, 'payment', 10, { feeTaken: true })
-    expect((await call('GET', `/v1/stellar/accounts/${address}/developer/billing`)).json.balanceUsd).toBeCloseTo(-0.042, 7)
+    expect((await call('GET', `/v1/stellar/accounts/${address}/developer/billing`)).json.balanceUsd).toBeCloseTo(-0.06, 7)
   })
 
   it('refuses to delete an account that still holds money, and says what to move', async () => {

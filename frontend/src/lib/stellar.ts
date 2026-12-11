@@ -204,6 +204,10 @@ export interface Preview {
   swapFee?: { asset: string; amount: string; bps: number } | null
   /** Paying an app's request: Klyro's fee, taken from the payment (the app receives the rest). */
   appFee?: { asset: string; amount: string; app: string } | null
+  /** Klyro's fee taken from what a verified merchant receives. */
+  merchantFee?: { asset: string; amount: string; merchant: string; transfer: string } | null
+  /** A wallet PIN payment's network fee: owed, paid with the next payment approved on the phone. */
+  feeLater?: { asset: string; amount: string } | null
   sponsored?: { used: number; perDay: number }
 }
 export interface Prepared {
@@ -237,7 +241,7 @@ export interface TimelineItem {
 }
 export type Asset = 'XLM' | 'USDC'
 /** auto: Klyro pays until the daily allowance is used, then transfers pay in USDC. */
-export type FeeMode = 'auto' | 'sponsored' | 'usdc'
+export type FeeMode = 'auto' | 'sponsored' | 'usdc' | 'later'
 export type StellarAction =
   | { type: 'transfer'; asset: Asset | string; to: string; amount: string; memo?: string }
   | { type: 'swap'; from: Asset; to: Asset; amount: string; minOut: string; deadline: number }
@@ -500,8 +504,7 @@ export interface DevApp {
   createdAt: string
 }
 export interface Pricing {
-  freeCallsPerMonth: number
-  usdPer1kCalls: number
+  usdPerTransaction: number
   paymentFeeBps: number
 }
 export const devApps = {
@@ -515,7 +518,7 @@ export const devApps = {
   webhookSecret: (address: string, id: string) => call<{ webhookSecret: string }>('GET', `/v1/stellar/accounts/${address}/apps/${id}/webhook-secret`, undefined, true),
   rotateWebhookSecret: (address: string, id: string) => call<{ webhookSecret: string }>('POST', `/v1/stellar/accounts/${address}/apps/${id}/webhook-secret/rotate`, undefined, true),
   usage: (address: string, id: string) =>
-    call<{ days: { day: string; metric: string; count: number; amount: number }[]; month: { calls: number; paymentVolumeUsd: number; estimateUsd: number }; pricing: Pricing }>('GET', `/v1/stellar/accounts/${address}/apps/${id}/usage`, undefined, true),
+    call<{ days: { day: string; metric: string; count: number; amount: number }[]; month: { calls: number; transactions: number; paymentVolumeUsd: number; estimateUsd: number }; pricing: Pricing }>('GET', `/v1/stellar/accounts/${address}/apps/${id}/usage`, undefined, true),
 }
 
 export interface SwapQuoteStellar {
@@ -1602,8 +1605,8 @@ export const developer = {
 export interface DevBilling {
   balanceUsd: number
   topUp: { address: string; memo: string; muxed: string; asset: 'USDC' } | null
-  pricing: { freeCallsPerMonth: number; usdPer1kCalls: number; paymentFeeBps: number; usdPerCall: number }
-  apps: { id: string; name: string; callsThisMonth: number }[]
+  pricing: Pricing
+  apps: { id: string; name: string; callsThisMonth: number; transactionsThisMonth: number }[]
   topups: { usd: number; tx: string; at: string }[]
 }
 

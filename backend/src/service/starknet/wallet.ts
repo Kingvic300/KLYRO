@@ -120,11 +120,11 @@ export async function settingsToday(ctx: Ctx, wallet: string) {
   return rows[0].n as number
 }
 
-/** The fee in USDC for a transaction costing `fri` (1e-18 STRK): at the STRK price, plus 50%, at least 0.001. */
+/** The fee in USDC for a transaction costing `fri` (1e-18 STRK): at the STRK price, plus 50%, at least 0.01. */
 export async function usdcFee(ctx: Ctx, fri: bigint) {
   const strk = (await usdPrice(ctx, 'starknet')) ?? 0.5
   const usd = (Number(fri) / 1e18) * strk * 1.5
-  return Math.max(0.001, Math.ceil(usd * 1e4) / 1e4).toFixed(4).replace(/0+$/, '').replace(/\.$/, '')
+  return Math.max(0.01, Math.ceil(usd * 1e4) / 1e4).toFixed(4).replace(/0+$/, '').replace(/\.$/, '')
 }
 
 export async function knownRecipients(ctx: Ctx, wallet: string) {

@@ -196,7 +196,7 @@ function Sheet({ job: j }: { job: Job }) {
     const t = tapToPay(address)
     const a = j.action
     setTap(null)
-    if (!address || !t || !p || p.blocked || p.preview.fee || a.type !== 'transfer' || a.asset !== t.asset || Number(a.amount) > Number(t.perPay)) return
+    if (!address || !t || !p || p.blocked || (j.network === 'starknet' && p.preview.fee) || a.type !== 'transfer' || a.asset !== t.asset || Number(a.amount) > Number(t.perPay)) return
     // On Starknet, the same allowance under the key derived from the same secret.
     if (j.network === 'starknet' && !t.starkKey) return
     let live = true
@@ -224,7 +224,8 @@ function Sheet({ job: j }: { job: Job }) {
     if (!remote || !address || !w || !p || p.blocked) return
     if (a.type !== 'transfer') return setPinWhy('Your wallet PIN only sends payments. Approve this on your phone.')
     if (a.asset !== w.asset) return setPinWhy(`Your wallet PIN allowance is for ${w.asset}. Approve this ${a.asset} payment on your phone.`)
-    if (p.preview.fee) return setPinWhy(p.preview.fee.owed ? 'This payment also settles earlier fees in USDC, which only your phone can approve.' : "Today's free transactions are used up, so this fee is paid in USDC, which only your phone can approve.")
+    // Stellar: the PIN payment is prepared again with its fee owed (forSession). Starknet can't yet.
+    if (j.network === 'starknet' && p.preview.fee) return setPinWhy("This payment's network fee is paid in USDC, which only your phone can approve.")
     let live = true
     ;(async () => {
       // Right after a PIN is set, the network may not show the allowance for a few seconds: ask again.
@@ -382,7 +383,7 @@ function Sheet({ job: j }: { job: Job }) {
       if (j.network === 'starknet') refreshStarknet()
       setSent(r)
       setPhase('done')
-      toast.success(`${p.preview.title}: confirmed`, p.preview.fee ? `Fee paid: ${p.preview.fee.amount} USDC.` : 'Network fee paid by Klyro.')
+      toast.success(`${p.preview.title}: confirmed`, p.preview.fee ? `Fee paid: ${p.preview.fee.amount} ${p.preview.fee.asset}.` : 'Network fee paid by Klyro.')
     } catch (e) {
       j.onSignError?.(e)
       const msg = e instanceof StellarError ? e.message : explainPasskeyError(e).title
@@ -419,7 +420,9 @@ function Sheet({ job: j }: { job: Job }) {
     const seed = secret.slice()
     return () => payStarknetWithSession(wallet, seed, to, amount).finally(() => seed.fill(0))
   }
-  const forSession = async (x: Prepared) => (x.preview.appFee ? stellar.prepare(myAddress()!, j.action, j.requestId, j.feeMode, 'balance') : x)
+  // A session key signs one plain transfer: an app's fee goes to the developer's balance, and the
+  // network fee is owed, paid with the next payment approved on the phone.
+  const forSession = async (x: Prepared) => (x.preview.appFee || x.preview.fee || x.preview.merchantFee ? stellar.prepare(myAddress()!, j.action, j.requestId, x.preview.fee ? 'later' : j.feeMode, x.preview.appFee ? 'balance' : 'payment') : x)
 
   async function withPin() {
     if (!p || !pinPay) return
@@ -591,8 +594,8 @@ function Sheet({ job: j }: { job: Job }) {
                   {p.preview.feePaidBy === 'Klyro'
                     ? `Klyro pays this network fee. The ${p.preview.fee.owed} USDC settles fees from earlier actions.`
                     : p.preview.sponsored && p.preview.sponsored.used >= p.preview.sponsored.perDay
-                      ? `Klyro paid the fee for your ${p.preview.sponsored.perDay} free transactions today, so this one's fee is paid in USDC${p.preview.fee.owed ? `, with ${p.preview.fee.owed} USDC of fees from earlier actions` : ''}. No XLM needed.`
-                      : 'You chose to pay this fee in USDC. No XLM needed.'}{' '}
+                      ? `${p.preview.sponsored.perDay ? `Klyro paid the fee for your ${p.preview.sponsored.perDay} free transactions today, so this one's` : "Every payment pays its own network fee: the network's cost plus 50%, at least $0.01. This one's"} is paid in ${p.preview.fee.asset}${p.preview.fee.owed ? `, with ${p.preview.fee.owed} USDC of fees from earlier actions` : ''}.${p.preview.fee.asset === 'USDC' ? ' No XLM needed.' : ''}`
+                      : `You chose to pay this fee in ${p.preview.fee.asset}.`}{' '}
                   It goes to Klyro's fee account in the same transaction.
                 </p>
               )}
