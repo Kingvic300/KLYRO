@@ -7,7 +7,7 @@
 import { Transaction, coinWithBalance } from '@mysten/sui/transactions'
 import { createWalletClient, encodeFunctionData, http, parseAbi, type Address, type Hex } from 'viem'
 import type { Ctx } from '../../configuration/context'
-import { evmNets, paymasterDeposit, publicClient, relayer, sponsor, type EvmNet } from '../../gateway/evm-wallet'
+import { evmNets, expectedGas, paymasterDeposit, publicClient, relayer, sponsor, type EvmNet } from '../../gateway/evm-wallet'
 import { COIN, suiNet } from '../../gateway/sui'
 import { muxed } from '../stellar/actions'
 import { balance, paymasterTransfer } from '../stellar/core'
@@ -32,6 +32,8 @@ export interface GasWallet {
   /** 1Click: Stellar deposits carry a memo (paid to a muxed address); the others don't. */
   depositMode: 'SIMPLE' | 'MEMO'
   read(): Promise<Holdings>
+  /** What one new user's first send costs Klyro there (it creates their wallet), in gas-coin base units. */
+  firstSend(): Promise<bigint>
   /** Pays `amount` of its gas coin or USDC to a 1Click deposit address; returns the transaction hash. */
   pay(asset: 'gas' | 'usdc', to: string, amount: bigint, memo?: string): Promise<string>
 }
@@ -63,6 +65,11 @@ function evmWallet(ctx: Ctx, n: EvmNet & { id: 'ethereum' | 'base' | 'monad' }):
       // The relayer keeps enough to submit a few operations itself (they are refunded from the deposit).
       const keep = (await c.estimateFeesPerGas().then((f) => f.maxFeePerGas ?? f.gasPrice ?? 0n)) * 3_000_000n
       return { gas: gas + (dep ?? 0n), movableGas: gas > keep ? gas - keep : 0n, locked: dep ?? 0n, usdc }
+    },
+    async firstSend() {
+      // Creates the wallet, pays the recipient and Klyro's fee: the same estimate the send itself prices.
+      const f = await c.estimateFeesPerGas()
+      return expectedGas(true, 2) * (f.maxFeePerGas ?? f.gasPrice ?? 0n)
     },
     async pay(asset, to, amount) {
       const w = createWalletClient({ account: from, chain: n.chain, transport: http(n.rpc) })
@@ -99,6 +106,8 @@ export function gasWallets(ctx: Ctx): GasWallet[] {
         const keep = 500_000_000n
         return { gas, movableGas: gas > keep ? gas - keep : 0n, locked: 0n, usdc: BigInt(u.balance.balance) }
       },
+      // A sponsored Sui send costs about 0.002 SUI; nothing is created (an address is just a key).
+      firstSend: async () => 3_000_000n,
       async pay(asset, to, amount) {
         const t = new Transaction()
         t.setSender(me)
@@ -130,6 +139,8 @@ export function gasWallets(ctx: Ctx): GasWallet[] {
         const float = BigInt(Math.round(ctx.cfg.TREASURY_STELLAR_USDC_FLOAT * 1e7))
         return { gas: xlm, movableGas: xlm > keep ? xlm - keep : 0n, locked: 0n, usdc: usdc > float ? usdc - float : 0n }
       },
+      // A sponsored contract call with its resource fee: under 0.1 XLM.
+      firstSend: async () => 1_000_000n,
       async pay(asset, to, amount, memo) {
         if (!memo) throw new Error('A Stellar deposit needs its memo.')
         const sent = await paymasterTransfer(st, asset === 'gas' ? tk.XLM.contract : tk.USDC.contract, muxed(to, memo), amount)

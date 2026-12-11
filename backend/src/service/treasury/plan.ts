@@ -2,10 +2,13 @@
  * The gas treasury's plan, as pure arithmetic (no I/O), so it can be tested on its own.
  *
  * Every chain's gas (what pays fees there) and fees (what users paid Klyro there, not yet gas) count
- * as one pool. Each chain's target is a floor (`minUsd`) plus a share of the rest in proportion to its
- * sponsored transactions over the window (equal shares while nothing ran). Chains under target are
- * filled, largest gap first: from their own fees first (a swap on the same chain), then other chains'
- * fees, then other chains' gas above their target.
+ * as one pool. Each chain's floor is enough for `lowUsers` new users' first sends (the costliest kind:
+ * it creates their wallet), and never under `minUsd`. Its target is that floor plus a share of the
+ * rest in proportion to its sponsored transactions over the window (equal shares while nothing ran).
+ *
+ * A chain under its floor is running low and is filled first, most short first, before any share by
+ * volume. Every gap is filled from fees first (its own, swapped on the same chain, then other chains'),
+ * then from other chains' gas above their target.
  */
 
 export interface ChainState {
@@ -18,6 +21,8 @@ export interface ChainState {
   feesUsd: number
   /** Sponsored transactions over the window. */
   ops: number
+  /** What one new user's first send costs there (it creates their wallet), in USD. */
+  firstSendUsd: number
   /** False while a move from or to this chain is still on its way: it is left out of this round. */
   idle: boolean
 }
@@ -32,49 +37,68 @@ export interface Move {
 
 export interface PlanOptions {
   minUsd: number
+  /** A chain that can't pay for this many new users' first sends is running low. */
+  lowUsers: number
   minMoveUsd: number
   maxMoveUsd: number
   /** Left of today's cap. */
   budgetUsd: number
 }
 
+/** Each chain's floor, in USD: `lowUsers` first sends, never under `minUsd`. */
+export const floor = (c: ChainState, o: Pick<PlanOptions, 'minUsd' | 'lowUsers'>) => Math.max(o.minUsd, c.firstSendUsd * o.lowUsers)
+
 /** Each chain's target, in USD. */
-export function targets(chains: ChainState[], minUsd: number): Record<string, number> {
+export function targets(chains: ChainState[], o: Pick<PlanOptions, 'minUsd' | 'lowUsers'>): Record<string, number> {
   const pool = chains.reduce((s, c) => s + c.gasUsd + c.feesUsd, 0)
-  const n = chains.length
-  if (!n) return {}
-  // Too little for every floor: equal shares.
-  if (pool <= minUsd * n) return Object.fromEntries(chains.map((c) => [c.chain, pool / n]))
+  if (!chains.length) return {}
+  const floors = chains.map((c) => floor(c, o))
+  const all = floors.reduce((s, f) => s + f, 0)
+  // Too little for every floor: shared in proportion to the floors.
+  if (pool <= all) return Object.fromEntries(chains.map((c, i) => [c.chain, (pool * floors[i]) / all]))
   const ops = chains.reduce((s, c) => s + Math.max(0, c.ops), 0)
-  const rest = pool - minUsd * n
-  return Object.fromEntries(chains.map((c) => [c.chain, minUsd + rest * (ops > 0 ? Math.max(0, c.ops) / ops : 1 / n)]))
+  const rest = pool - all
+  return Object.fromEntries(chains.map((c, i) => [c.chain, floors[i] + rest * (ops > 0 ? Math.max(0, c.ops) / ops : 1 / chains.length)]))
 }
 
 export function plan(chains: ChainState[], o: PlanOptions): { targets: Record<string, number>; moves: Move[] } {
-  const t = targets(chains, o.minUsd)
+  const t = targets(chains, o)
   const live = chains.filter((c) => c.idle)
   // What each chain can give: all its fees, and its movable gas above its target.
   const fees = new Map(live.map((c) => [c.chain, c.feesUsd]))
   const spare = new Map(live.map((c) => [c.chain, Math.max(0, Math.min(c.movableGasUsd, c.gasUsd - t[c.chain]))]))
-  const gaps = live.map((c) => ({ chain: c.chain, gap: t[c.chain] - c.gasUsd })).filter((g) => g.gap > 0).sort((a, b) => b.gap - a.gap)
+  // Running low first (up to the floor, most short first), then every gap to its target, largest first.
+  const low = live
+    .map((c) => ({ chain: c.chain, gap: Math.min(floor(c, o), t[c.chain]) - c.gasUsd, short: 1 - c.gasUsd / floor(c, o) }))
+    .filter((g) => g.gap > 0)
+    .sort((a, b) => b.short - a.short)
+  const filled = new Map(low.map((g) => [g.chain, 0]))
+  const gaps = [...low, ...live.map((c) => ({ chain: c.chain, gap: t[c.chain] - c.gasUsd, short: 0 })).filter((g) => g.gap > 0).sort((a, b) => b.gap - a.gap)]
   const moves: Move[] = []
   let budget = o.budgetUsd
+  const routes = new Map<string, number>()
   const take = (from: string, to: string, asset: Move['asset'], have: Map<string, number>, want: number) => {
-    const usd = Math.min(have.get(from) ?? 0, want, o.maxMoveUsd, budget)
+    // Moves on one route are merged into one, so the cap holds per route.
+    const route = `${from}>${to}:${asset}`
+    const usd = Math.min(have.get(from) ?? 0, want, o.maxMoveUsd - (routes.get(route) ?? 0), budget)
     if (usd <= 0 || usd < o.minMoveUsd) return 0
+    routes.set(route, (routes.get(route) ?? 0) + usd)
     have.set(from, (have.get(from) ?? 0) - usd)
     budget -= usd
     moves.push({ from, to, asset, usd: round(usd) })
     return usd
   }
   for (const g of gaps) {
-    let want = g.gap
+    // The second pass only adds what the low pass didn't.
+    let want = g.short > 0 ? g.gap : g.gap - (filled.get(g.chain) ?? 0)
+    const start = want
     // 1. Its own fees, swapped into gas on the same chain.
     want -= take(g.chain, g.chain, 'fees', fees, want)
     // 2. Other chains' fees, most first.
     for (const [from] of [...fees].filter(([k]) => k !== g.chain).sort((a, b) => b[1] - a[1])) if (want > 0) want -= take(from, g.chain, 'fees', fees, want)
     // 3. Other chains' gas above their targets, most first.
     for (const [from] of [...spare].filter(([k]) => k !== g.chain).sort((a, b) => b[1] - a[1])) if (want > 0) want -= take(from, g.chain, 'gas', spare, want)
+    if (g.short > 0) filled.set(g.chain, start - want)
   }
   // Fees nobody needed now: swapped into gas where they are, so they are ready next time.
   for (const [chain, usd] of fees) if (usd > 0) take(chain, chain, 'fees', fees, usd)

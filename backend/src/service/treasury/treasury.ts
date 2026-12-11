@@ -1,7 +1,8 @@
 /**
  * The gas treasury's worker: once an hour it follows moves still on their way, reads every gas
  * wallet, plans (plan.ts) and makes the moves through 1Click, then tops up EVM paymaster deposits from
- * their relayers. Off unless TREASURY_ENABLED. One worker at a time (a Redis lock); every move is a
+ * their relayers. A chain that can't pay for TREASURY_LOW_USERS new users is filled first, from fees.
+ * Off unless TREASURY_ENABLED. One worker at a time (a Redis lock); every move is a
  * row in treasury_moves before any money leaves, so a crash never sends twice.
  */
 import { createWalletClient, http, type Address } from 'viem'
@@ -59,6 +60,7 @@ async function round(ctx: Ctx) {
     }),
   )
   const ok = read.filter((x): x is { w: GasWallet; h: Holdings; price: number } => !!x)
+  const first = Object.fromEntries(await Promise.all(ok.map(async ({ w }) => [w.chain, await w.firstSend().catch(() => 0n)] as const)))
   const { rows: open } = await ctx.db.query<{ from_chain: string; to_chain: string }>(`select from_chain, to_chain from treasury_moves where status in ('quoted', 'sending', 'sent')`)
   const busy = new Set(open.flatMap((m) => [m.from_chain, m.to_chain]))
   const ops = await opsOver(ctx, ok.map((x) => x.w.chain), ctx.cfg.TREASURY_WINDOW_DAYS)
@@ -67,12 +69,13 @@ async function round(ctx: Ctx) {
     gasUsd: units(h.gas, w.gas.decimals) * price,
     movableGasUsd: units(h.movableGas, w.gas.decimals) * price,
     feesUsd: units(h.usdc, w.usdc.decimals),
+    firstSendUsd: units(first[w.chain] ?? 0n, w.gas.decimals) * price,
     ops: ops[w.chain] ?? 0,
     idle: !busy.has(w.chain),
   }))
   const { rows: spent } = await ctx.db.query<{ usd: string | null }>(`select sum(usd) as usd from treasury_moves where kind <> 'deposit' and created_at > now() - interval '1 day' and status not in ('failed')`)
   const budgetUsd = Math.max(0, ctx.cfg.TREASURY_DAILY_MAX_USD - Number(spent[0]?.usd ?? 0))
-  const p = plan(states, { minUsd: ctx.cfg.TREASURY_MIN_CHAIN_USD, minMoveUsd: ctx.cfg.TREASURY_MIN_MOVE_USD, maxMoveUsd: ctx.cfg.TREASURY_MAX_MOVE_USD, budgetUsd })
+  const p = plan(states, { minUsd: ctx.cfg.TREASURY_MIN_CHAIN_USD, lowUsers: ctx.cfg.TREASURY_LOW_USERS, minMoveUsd: ctx.cfg.TREASURY_MIN_MOVE_USD, maxMoveUsd: ctx.cfg.TREASURY_MAX_MOVE_USD, budgetUsd })
   ctx.log.info({ states, targets: p.targets, moves: p.moves }, 'treasury round')
 
   const by = new Map(ok.map((x) => [x.w.chain, x]))

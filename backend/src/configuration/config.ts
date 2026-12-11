@@ -113,6 +113,11 @@ const Env = z.object({
   TREASURY_WINDOW_DAYS: int.min(1).max(90).default(7),
   /** Every chain keeps at least this much gas (USD), however quiet it is. */
   TREASURY_MIN_CHAIN_USD: z.coerce.number().min(0).default(1),
+  /**
+   * A chain that can't pay for this many new users' first sends (they create the wallet, the costliest
+   * send) is running low: it is filled first, from fees, before any share by volume.
+   */
+  TREASURY_LOW_USERS: int.min(1).max(1000).default(10),
   /** Moves smaller than this (USD) are left for later; 0 moves any amount the bridge accepts. */
   TREASURY_MIN_MOVE_USD: z.coerce.number().min(0).default(0),
   /** Safety caps: the most one move, and all moves in a day, may carry (USD). */
