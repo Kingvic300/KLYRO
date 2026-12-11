@@ -17,7 +17,7 @@ import { DepositsController } from './controller/deposits.controller'
 import { DevAppsController } from './controller/dev-apps.controller'
 import { DeveloperController } from './controller/developer.controller'
 import { EmailController } from './controller/email.controller'
-import { EvmController } from './controller/evm.controller'
+import { EvmController, EvmWalletController, EvmWalletHomeController } from './controller/evm.controller'
 import { HealthController } from './controller/health.controller'
 import { LegacyController } from './controller/legacy.controller'
 import { MarketController } from './controller/market.controller'
@@ -58,6 +58,7 @@ import { DevAppsService } from './service/dev-apps.service'
 import { DeveloperService } from './service/developer.service'
 import { EmailService } from './service/email.service'
 import { EvmService } from './service/evm.service'
+import { EvmWalletService } from './service/evm-wallet.service'
 import { HealthService } from './service/health.service'
 import { MarketService } from './service/market.service'
 import { MerchantsService } from './service/merchants.service'
@@ -142,6 +143,8 @@ export class AppModule {
         IdentityController,
         ChainsController,
         EvmController,
+        EvmWalletController,
+        EvmWalletHomeController,
         LegacyController,
         ],
         providers: [
@@ -185,6 +188,7 @@ export class AppModule {
         StarknetService,
         WalletService,
         EvmService,
+        EvmWalletService,
         ...(mockNaira ? [MockNgnService] : [NgnService, NgnAvailableGuard]),
         ],
     }
