@@ -4,7 +4,7 @@ import { AlertTriangle, Globe, HeartPulse, Plus, Search, Star, Trash2 } from 'lu
 import { useStellarState } from '../../components/StellarGate'
 import { Button, CopyText, Dot, Empty, Field, PageHead, Panel, SkeletonPanel, cx } from '../../components/ui'
 import { setState, uid, useStore } from '../../lib/store'
-import { CHAINS, EVM_CHAINS, cachedDeposit, detectChains, market, short, evm, signSuiTransfer, stellar, sui, type ChainId } from '../../lib/stellar'
+import { CHAINS, EVM_CHAINS, cachedDeposit, detectChains, identity, market, short, evm, signSuiTransfer, stellar, sui, type ChainId } from '../../lib/stellar'
 import { Link } from 'react-router-dom'
 import { toast, ErrorToast } from '../../components/Toast'
 import { ChainAccounts } from '../../components/ChainAccounts'
@@ -237,14 +237,49 @@ function SuiAccount() {
   const [busy, setBusy] = useState(false)
   const profiles = useChainProfiles()
   const profile = profileOf(profiles, 'sui', cfg?.network)
-  const load = () => rec && rec.kind !== 'browser' && sui.account(rec.publicKey).then(setAcct, () => {})
+  // The account's Sui address, as the server records it (from the passkey the wallet was made with).
+  // Another device's passkey controls a different Sui address: there, show the account's and do not send.
+  const [home, setHome] = useState<{ address: string; balances: Record<string, string> } | null>(null)
+  const load = () => {
+    if (!rec || rec.kind === 'browser') return
+    sui.account(rec.publicKey).then(setAcct, () => {})
+    identity.accounts().then(
+      (me) => {
+        const a = me.accounts.find((x) => x.chain === 'sui' && x.network === cfg?.network)
+        if (!a) return setHome(null)
+        market.balances('sui', a.address).then(
+          (r) => setHome({ address: a.address, balances: Object.fromEntries(r.holdings.map((h) => [h.symbol, String(h.amount)])) }),
+          () => setHome({ address: a.address, balances: {} }),
+        )
+      },
+      () => {},
+    )
+  }
   useEffect(() => {
     sui.config().then(setCfg, () => setCfg({ enabled: false }))
+  }, [])
+  useEffect(() => {
+    if (!cfg?.enabled) return
     load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rec?.publicKey])
+  }, [rec?.publicKey, cfg?.enabled, cfg?.network])
   if (!cfg?.enabled || !rec || rec.kind === 'browser') return null
   const okTo = /^0x[0-9a-fA-F]{64}$/.test(to.trim())
+  const elsewhere = !!home && !!acct && home.address.toLowerCase() !== acct.address.toLowerCase()
+  if (elsewhere) {
+    const b = home.balances
+    return (
+      <Panel className="lg:col-span-3" label={`Your Sui account · ${cfg.network}`} aside={<Globe className="size-3.5 text-dim" />}>
+        <div className="space-y-2 p-5 text-sm">
+          <CopyText value={home.address} display={short(home.address)} />
+          <p className="font-mono">{Object.keys(b).length ? Object.entries(b).map(([k, v]) => `${+v} ${k}`).join(' · ') : '0 SUI'}</p>
+          <p className="text-dim" role="status">
+            Your Sui money can be sent only from the device you created your wallet on: a Sui address belongs to one passkey, and this device has its own. You can still receive here, and see your balance.
+          </p>
+        </div>
+      </Panel>
+    )
+  }
   return (
     <Panel className="lg:col-span-3" label={`Your Sui account · ${cfg.network}`} aside={<Globe className="size-3.5 text-dim" />}>
       <div className="grid gap-5 p-5 md:grid-cols-2">

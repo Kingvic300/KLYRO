@@ -4,8 +4,7 @@
  * every chain the person has an account on. One shared copy, polled while something shows it.
  */
 import { useEffect, useState } from 'react'
-import { identity, market, mergeBalances, myPasskey, type ChainId } from '../lib/stellar'
-import { fromB64 } from '../lib/bytes'
+import { identity, market, mergeBalances, type ChainId } from '../lib/stellar'
 
 const POLL = 60_000
 /** Klyro chain → the market service's chain id ('evm' reads one 0x address on every EVM network). */
@@ -15,24 +14,11 @@ let shared: Record<string, string> | null = null
 const subs = new Set<(b: Record<string, string> | null) => void>()
 let timer: ReturnType<typeof setInterval> | null = null
 
-/**
- * This device's passkey controls a native Sui address: worked out here, so it counts even when the
- * server has Sui switched off (and so has no Sui account on record).
- */
-async function mySuiAddress() {
-  const rec = myPasskey()
-  if (!rec || rec.kind === 'browser') return null
-  const { suiAddressOf } = await import('@klyro/sdk/verify/sui')
-  try {
-    return suiAddressOf(fromB64(rec.publicKey))
-  } catch {
-    return null
-  }
-}
-
 async function load() {
-  const [me, suiAddr] = await Promise.all([identity.accounts().catch(() => null), mySuiAddress()])
-  const accounts = [...(me?.accounts ?? []), ...(suiAddr ? [{ chain: 'sui', address: suiAddr }] : [])]
+  // The account's own addresses, as the server records them: one Sui address on every device, even
+  // one whose passkey controls a different Sui address (a native Sui address is one passkey's).
+  const me = await identity.accounts().catch(() => null)
+  const accounts = (me?.accounts ?? []).filter((a) => a.network === 'mainnet' || a.chain === 'evm')
   if (!accounts.length) return
   // One read per (chain, address): EVM networks share an address.
   const seen = new Set<string>()
