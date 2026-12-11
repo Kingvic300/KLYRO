@@ -13,7 +13,7 @@ import { AskAmount, MoneyIn, StarknetReceive, StellarDeposit } from './ReceiveSt
 type From = 'bank' | 'wallet' | 'friend'
 
 /**
- * Add money: one place for every way in. People pick where the money comes from, never a route:
+ * Receive: one place for every way money comes in. People pick where the money comes from, never a route:
  * a bank (naira), another wallet or exchange (any network), or a friend. It all lands as dollars (USDC).
  */
 export default function AddMoney() {
@@ -22,7 +22,7 @@ export default function AddMoney() {
   const setFrom = (f: From) => setParams({ from: f }, { replace: true })
   return (
     <>
-      <PageHead title="Add money">Pick where it's coming from. Whatever you send arrives in your account as dollars.</PageHead>
+      <PageHead title="Receive">Pick where it's coming from. Whatever you send arrives in your account as dollars.</PageHead>
       <StellarGate>
         <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
           <div className="min-w-0 space-y-4">

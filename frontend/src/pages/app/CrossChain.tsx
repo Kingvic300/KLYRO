@@ -351,7 +351,7 @@ const Line = ({ k, v, sub }: { k: string; v: React.ReactNode; sub?: string }) =>
 /** What a wallet should scan: a BIP-21 link for Bitcoin (address and amount), the address elsewhere. */
 const payUri = (o: ReceiveOrder) => (o.from.chain === 'btc' ? `bitcoin:${o.deposit.address}?amount=${o.amount}` : o.deposit.address)
 
-/** Bringing crypto in from another network. Given a `source`, the token is fixed and the route goes unnamed (Add money). */
+/** Bringing crypto in from another network. Given a `source`, the token is fixed and the route goes unnamed (the Receive page). */
 export function ReceiveFlow({ source }: { source?: string } = {}) {
   const address = myAddress()!
   const [opts, setOpts] = useState<{ available: boolean; reason?: string; sources: ReceiveSource[]; feeBps?: number; flatUsdc?: number } | null>(null)

@@ -384,7 +384,7 @@ function AccountMenu() {
                       <span className="block text-xs text-dim">Loading…</span>
                     )}
                   </span>
-                  <button onClick={() => nav('/app/add?from=wallet')} className="shrink-0 rounded-full bg-raise px-2.5 py-1 text-[11px] font-medium text-dim hover:text-fg">
+                  <button onClick={() => nav('/app/receive?from=wallet')} className="shrink-0 rounded-full bg-raise px-2.5 py-1 text-[11px] font-medium text-dim hover:text-fg">
                     Show QR
                   </button>
                 </div>
@@ -396,7 +396,7 @@ function AccountMenu() {
                 {[
                   { to: '/app/pay', icon: SendIcon, label: 'Pay', primary: true },
                   { to: '/app/requests', icon: ReceiveIcon, label: 'Request' },
-                  { to: '/app/add', icon: Banknote, label: 'Add money' },
+                  { to: '/app/receive', icon: Banknote, label: 'Receive' },
                   { to: '/app/bills', icon: ShoppingCart, label: 'Bills' },
                 ].map((q, i) => (
                   <motion.button
