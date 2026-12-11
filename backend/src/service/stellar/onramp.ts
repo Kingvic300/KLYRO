@@ -102,6 +102,8 @@ async function advance(ctx: Ctx, o: Record<string, any>): Promise<Record<string,
 async function deliver(ctx: Ctx, o: Record<string, any>) {
   const n = stellarNet(ctx)
   if (!n || o.delivered_tx) return o
+  // Buying another token: the USDC goes into the bridge instead (buy.ts), once it has arrived.
+  const bridged = o.dest_asset ? (await import('./buy')).bridgeOut : null
   if (!o.received_tx) {
     const r = await ctx.fetch(`${HORIZON[n.name]}/accounts/${n.paymaster.publicKey()}/payments?order=desc&limit=200`, { signal: AbortSignal.timeout(20_000) }).catch(() => null)
     if (!r?.ok) return o
@@ -142,6 +144,7 @@ async function deliver(ctx: Ctx, o: Record<string, any>) {
     if (!rows[0]) return o
     o = rows[0]
   }
+  if (bridged) return bridged(ctx, n, o)
   // Claim the delivery first so two workers can never pay it twice.
   const { rows } = await ctx.db.query(`update onramp_orders set delivered_tx = 'sending', updated_at = now() where id = $1 and status = 'received' and delivered_tx is null returning *`, [o.id])
   if (!rows[0]) return o

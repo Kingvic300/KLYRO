@@ -1,0 +1,283 @@
+/**
+ * Buying any token with naira: ₦ → Linq → USDC on Stellar → NEAR Intents → the buyer's Klyro account
+ * on the chain they chose.
+ *
+ *   1. Options: tokens NEAR Intents lists right now, on chains where the buyer has a Klyro account
+ *      that Klyro can send from and whose arrival Klyro can check itself (VERIFY). The recipient is
+ *      always that account: the buyer never types an address.
+ *   2. Quote: a dry 1Click quote for what the naira buys at Linq's live rate, less Klyro's fees.
+ *   3. Order: a normal naira order (onramp.ts) with the destination recorded. Linq delivers USDC to
+ *      the paymaster; nothing moves on until Linq says completed and that payment is found on-chain.
+ *   4. Then (bridgeOut, called by onramp.ts instead of forwarding): a live 1Click quote, so the price
+ *      is never one that expired while the naira was on its way; the paymaster pays the bridge. If no
+ *      route answers, the USDC goes to the buyer's Stellar account instead. A bridge that fails is
+ *      refunded by bridge.ts to the same Stellar account.
+ *   5. Completed only once the destination chain shows the token reaching the recipient (verifyTick).
+ *
+ * Linq's onramp settles only on Stellar: its other chain flags are refused (unsupported_chain).
+ */
+import type { Ctx } from '../../configuration/context'
+import { bad, unavailable } from '../../exception/errors'
+import { normalizeStructTag, normalizeSuiAddress } from '@mysten/sui/utils'
+import { adapters } from '../../chains/adapters'
+import { suiNet } from '../../gateway/sui'
+import { identityOf } from '../identity.service'
+import { paymasterTransfer } from './core'
+import { fromUnits, muxed, toUnits } from './actions'
+import { stellarNet, tokens, type StellarDeployment } from './net'
+import { CHAINS, bridgeFee, bridgeOff, catalog, flatFeeIn, oc, refundTo } from './bridge'
+import { onrampRate } from './onramp'
+
+/** NEAR Intents chain → Klyro chain, for chains where Klyro checks arrival itself. */
+const KLYRO_CHAIN: Record<string, string> = { sui: 'sui' }
+
+export interface BuyDestination {
+  assetId: string
+  chain: string
+  chainName: string
+  symbol: string
+  decimals: number
+  token: string | null
+  recipient: string
+  priceUsd: number | null
+}
+
+/** Null when buying other tokens is available, else why not. */
+export function buyOff(ctx: Ctx): string | null {
+  return bridgeOff(ctx)
+}
+
+/** What this buyer can buy, and where it lands: live from NEAR Intents, never a fixed list. */
+export async function buyDestinations(ctx: Ctx, address: string): Promise<BuyDestination[]> {
+  if (buyOff(ctx)) return []
+  const who = await identityOf(ctx, address)
+  if (!who) return []
+  // Chains this deployment runs on mainnet and can send from.
+  const live = new Map(adapters(ctx).filter((a) => a.network === 'mainnet' && a.profile.capabilities.send === 'onchain').map((a) => [a.chain, a]))
+  const { rows } = await ctx.db.query<{ chain: string; address: string }>(
+    `select chain, address from chain_accounts where identity_id = $1 and network = 'mainnet' and status in ('registered', 'active')`,
+    [who.id],
+  )
+  const mine = new Map(rows.filter((r) => live.has(r.chain)).map((r) => [r.chain, r.address]))
+  const { all } = await catalog(ctx)
+  return (all as { assetId: string; blockchain: string; symbol: string; decimals: number; price?: number; contractAddress?: string }[])
+    .flatMap((t) => {
+      const chain = KLYRO_CHAIN[t.blockchain]
+      const recipient = chain ? mine.get(chain) : undefined
+      if (!recipient || !CHAINS[t.blockchain]) return []
+      return [{ assetId: t.assetId, chain: t.blockchain, chainName: CHAINS[t.blockchain].name, symbol: t.symbol, decimals: t.decimals, token: tokenOf(t), recipient, priceUsd: t.price ?? null }]
+    })
+    .sort((a, b) => a.chainName.localeCompare(b.chainName) || a.symbol.localeCompare(b.symbol))
+}
+
+/** The on-chain type or contract of a NEAR Intents token, to match the delivery against. */
+function tokenOf(t: { blockchain: string; symbol: string; contractAddress?: string }) {
+  if (t.contractAddress) return t.contractAddress
+  if (t.blockchain === 'sui' && t.symbol === 'SUI') return '0x2::sui::SUI'
+  return null
+}
+
+/** USDC the naira buys, Klyro's fees on it, and what goes into the bridge (all in 7-decimal units). */
+async function split(ctx: Ctx, amountNgn: number) {
+  const rate = await onrampRate(ctx, { cached: true })
+  const usdc = toUnits((Math.floor((amountNgn / rate) * 100) / 100).toFixed(2))
+  const onrampFee = (usdc * BigInt(ctx.cfg.STELLAR_ONRAMP_FEE_BPS)) / 10_000n
+  const delivered = usdc - onrampFee
+  const bf = bridgeFee(ctx, fromUnits(delivered), await flatFeeIn(ctx, 'USDC'))
+  const bridgeIn = delivered - (bf ? toUnits(bf) : 0n)
+  if (bridgeIn <= 0n) throw bad('That amount is too small to buy this token.')
+  return { rate, usdc, onrampFee, bridgeFee: bf ? toUnits(bf) : 0n, bridgeIn }
+}
+
+const fmt = (units: string, decimals: number) => {
+  const s = units.padStart(decimals + 1, '0')
+  const w = s.slice(0, s.length - decimals)
+  const f = s.slice(s.length - decimals).replace(/0+$/, '')
+  return f ? `${w}.${f}` : w
+}
+
+async function ocQuote(ctx: Ctx, n: StellarDeployment, d: { assetId: string; recipient: string }, amount: bigint, dry: boolean) {
+  const { origin } = await catalog(ctx)
+  if (!origin.USDC) throw unavailable('The bridge does not offer USDC on Stellar right now.', 'bridge_unavailable')
+  return oc<{ quote: { amountOut: string; minAmountOut: string; depositAddress?: string; depositMemo?: string; deadline?: string; timeEstimate?: number } }>(ctx, '/v0/quote', {
+    method: 'POST',
+    body: {
+      dry,
+      depositMode: 'MEMO',
+      swapType: 'EXACT_INPUT',
+      slippageTolerance: 100,
+      originAsset: origin.USDC,
+      depositType: 'ORIGIN_CHAIN',
+      destinationAsset: d.assetId,
+      amount: amount.toString(),
+      refundTo: refundTo(ctx, n),
+      refundType: 'ORIGIN_CHAIN',
+      recipient: d.recipient,
+      recipientType: 'DESTINATION_CHAIN',
+      deadline: new Date(Date.now() + 3600_000).toISOString(),
+      referral: 'klyro',
+    },
+  })
+}
+
+export async function findDestination(ctx: Ctx, address: string, assetId: string) {
+  const d = (await buyDestinations(ctx, address)).find((x) => x.assetId === assetId)
+  if (!d) throw bad('Klyro cannot deliver that token to your account right now.', 'unsupported_destination')
+  return d
+}
+
+/** What ₦amount buys of a token, delivered to the buyer's account there. Nothing is ordered. */
+export async function buyQuote(ctx: Ctx, address: string, amountNgn: number, assetId: string) {
+  const n = stellarNet(ctx)!
+  const d = await findDestination(ctx, address, assetId)
+  const s = await split(ctx, amountNgn)
+  const q = await ocQuote(ctx, n, d, s.bridgeIn, true)
+  return {
+    amountNgn,
+    rate: s.rate,
+    usdc: fromUnits(s.usdc),
+    fees: { klyroUsdc: fromUnits(s.onrampFee + s.bridgeFee), bridgeUsdc: fromUnits(s.bridgeIn - toUnits(estimateUsd(q.quote.amountOut, d))) },
+    expectedOut: fmt(q.quote.amountOut, d.decimals),
+    minOut: fmt(q.quote.minAmountOut, d.decimals),
+    timeEstimateSecs: (q.quote.timeEstimate ?? 0) + 600,
+    to: { chain: d.chain, chainName: d.chainName, symbol: d.symbol, recipient: d.recipient },
+  }
+}
+
+/** The quote's output in USD (7 dp, as a string), to show the bridge's own cut; 0 when unpriced. */
+function estimateUsd(amountOut: string, d: BuyDestination) {
+  if (!d.priceUsd) return '0'
+  return ((Number(amountOut) / 10 ** d.decimals) * d.priceUsd).toFixed(7)
+}
+
+/**
+ * Linq's USDC for a buy order has reached the paymaster (onramp.ts checked it): quote live and pay the
+ * bridge from the paymaster, or deliver USDC on Stellar when no route answers. Claims the order first.
+ */
+export async function bridgeOut(ctx: Ctx, n: StellarDeployment, o: Record<string, any>) {
+  const { rows } = await ctx.db.query(`update onramp_orders set delivered_tx = 'bridging', updated_at = now() where id = $1 and status = 'received' and delivered_tx is null returning *`, [o.id])
+  if (!rows[0]) return o
+  const usdcSac = tokens(n).USDC.contract
+  const deliver = toUnits(o.deliver_usdc)
+  const bf = bridgeFee(ctx, o.deliver_usdc, await flatFeeIn(ctx, 'USDC').catch(() => 0n))
+  const amountIn = deliver - (bf ? toUnits(bf) : 0n)
+  let q: Awaited<ReturnType<typeof ocQuote>> | null = null
+  let payTo = ''
+  try {
+    if (amountIn <= 0n) throw new Error('amount too small for the bridge')
+    q = await ocQuote(ctx, n, { assetId: o.dest_asset, recipient: o.dest_recipient }, amountIn, false)
+    const { depositAddress, depositMemo } = q.quote
+    if (!depositAddress || !depositMemo || !/^G[A-Z2-7]{55}$/.test(depositAddress)) throw new Error('the bridge gave a deposit address Klyro cannot pay')
+    payTo = muxed(depositAddress, depositMemo)
+  } catch (e) {
+    // No route right now: the buyer still gets their dollars, on Stellar.
+    ctx.log.warn({ order: o.id, err: (e as Error).message }, 'buy: no bridge route; delivering USDC on Stellar')
+    try {
+      const sent = await paymasterTransfer(n, usdcSac, o.address, deliver)
+      const done = await ctx.db.query(`update onramp_orders set status = 'delivered', delivered_tx = $2, error = $3, updated_at = now() where id = $1 returning *`, [o.id, sent.hash, `No route to ${o.dest_symbol} on ${CHAINS[o.dest_chain]?.name ?? o.dest_chain} when your naira arrived, so it was delivered as USDC in your Stellar account.`])
+      return done.rows[0]
+    } catch (e2) {
+      const done = await ctx.db.query(`update onramp_orders set error = $2, updated_at = now() where id = $1 returning *`, [o.id, `no bridge route, and delivering USDC failed too: ${(e2 as Error).message.slice(0, 160)}`])
+      ctx.log.error({ order: o.id, err: (e2 as Error).message }, 'buy: fallback delivery failed')
+      return done.rows[0]
+    }
+  }
+  const id = `brg_${o.id.replace(/^onr_/, '')}`
+  const { rows: b } = await ctx.db.query(
+    `insert into bridge_orders (id, address, network, asset, amount_in, dest_asset, dest_chain, dest_symbol, recipient, deposit_address, deposit_memo, pay_to, amount_out, min_amount_out, dest_decimals, deadline, fee, deposit_tx)
+     values ($1,$2,$3,'USDC',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'sending') returning *`,
+    [id, o.address, n.name, fromUnits(amountIn), o.dest_asset, o.dest_chain, o.dest_symbol, o.dest_recipient, q.quote.depositAddress, q.quote.depositMemo, payTo, q.quote.amountOut, q.quote.minAmountOut, o.dest_decimals, q.quote.deadline ?? new Date(Date.now() + 3600_000).toISOString(), bf],
+  )
+  await ctx.db.query('update onramp_orders set bridge_id = $2 where id = $1', [o.id, b[0].id])
+  try {
+    const sent = await paymasterTransfer(n, usdcSac, payTo, amountIn)
+    await oc(ctx, '/v0/deposit/submit', { method: 'POST', body: { txHash: sent.hash, depositAddress: q.quote.depositAddress, memo: q.quote.depositMemo } }).catch((e) =>
+      ctx.log.warn({ order: id, err: (e as Error).message }, 'bridge deposit notice failed; 1Click also watches the chain'),
+    )
+    await ctx.db.query(`update bridge_orders set status = 'deposited', deposit_tx = $2, updated_at = now() where id = $1`, [id, sent.hash])
+    const done = await ctx.db.query(`update onramp_orders set status = 'delivered', delivered_tx = $2, updated_at = now() where id = $1 returning *`, [o.id, sent.hash])
+    return done.rows[0]
+  } catch (e) {
+    // Leave it claimed: a payment that may have gone through must be checked by a person, not retried.
+    await ctx.db.query(`update bridge_orders set error = $2, updated_at = now() where id = $1`, [id, `paying the bridge failed: ${(e as Error).message.slice(0, 160)}`])
+    const done = await ctx.db.query(`update onramp_orders set error = $2, updated_at = now() where id = $1 returning *`, [o.id, `paying the bridge failed: ${(e as Error).message.slice(0, 160)}`])
+    ctx.log.error({ order: o.id, err: (e as Error).message }, 'buy: paying the bridge failed')
+    return done.rows[0]
+  }
+}
+
+/** Arrival checks, per Klyro chain: did this transaction give the recipient the token? */
+const VERIFY: Record<string, (ctx: Ctx, tx: string, recipient: string, token: string | null) => Promise<boolean>> = {
+  async sui(ctx, tx, recipient, token) {
+    const n = suiNet(ctx)
+    if (!n || n.name !== 'mainnet') return false
+    const r = await n.client.getTransaction({ digest: tx, include: { balanceChanges: true } })
+    const t = r.$kind === 'Transaction' ? r.Transaction : null
+    if (!t?.status.success) return false
+    return (t.balanceChanges ?? []).some(
+      (c) => normalizeSuiAddress(c.address) === normalizeSuiAddress(recipient) && BigInt(c.amount) > 0n && (!token || normalizeStructTag(c.coinType) === normalizeStructTag(token)),
+    )
+  },
+}
+
+/** Marks bridged buys arrived once the destination chain confirms it (worker). */
+export async function buyVerifyTick(ctx: Ctx) {
+  const { rows } = await ctx.db.query(
+    `select b.id, b.dest_tx, b.recipient, o.dest_chain, o.dest_token from bridge_orders b join onramp_orders o on o.bridge_id = b.id
+      where b.status = 'success' and b.dest_tx is not null and b.dest_verified_at is null order by b.updated_at limit 20`,
+  )
+  for (const r of rows) {
+    const check = VERIFY[KLYRO_CHAIN[r.dest_chain] ?? '']
+    if (!check) continue
+    try {
+      if (await check(ctx, r.dest_tx, r.recipient, r.dest_token)) await ctx.db.query('update bridge_orders set dest_verified_at = now() where id = $1', [r.id])
+    } catch (e) {
+      ctx.log.warn({ order: r.id, err: (e as Error).message }, 'buy: arrival check failed; will retry')
+    }
+  }
+}
+
+export type BuyStage = 'AWAITING_DEPOSIT' | 'PROCESSING' | 'SETTLING' | 'COMPLETED' | 'REFUNDED' | 'FAILED'
+
+/** One status for the whole purchase, from the naira order and (if any) its bridge. */
+export function buyStage(o: Record<string, any>, b: Record<string, any> | null): BuyStage {
+  switch (o.status) {
+    case 'awaiting_payment':
+      return 'AWAITING_DEPOSIT'
+    case 'processing':
+    case 'received':
+    case 'refunding':
+      return 'PROCESSING'
+    case 'refunded':
+      return 'REFUNDED'
+    case 'failed':
+    case 'expired':
+      return 'FAILED'
+  }
+  // Delivered: to Stellar directly (done), or handed to the bridge.
+  if (!o.dest_asset || !b) return o.dest_asset && o.delivered_tx === 'bridging' ? 'PROCESSING' : 'COMPLETED'
+  if (b.status === 'success') return b.dest_verified_at ? 'COMPLETED' : 'SETTLING'
+  if (b.status === 'refunded') return 'REFUNDED'
+  if (b.status === 'failed' || b.status === 'expired') return 'FAILED'
+  return 'SETTLING'
+}
+
+/** A purchase as the buyer sees it. */
+export function publicBuy(o: Record<string, any>, b: Record<string, any> | null) {
+  return {
+    id: o.id,
+    stage: buyStage(o, b),
+    amountNgn: o.amount_ngn,
+    usdc: o.deliver_usdc,
+    payTo: { bank: o.pay_bank, accountNumber: o.pay_account, accountName: o.pay_account_name },
+    expiresAt: o.expires_at,
+    to: o.dest_asset
+      ? { chain: o.dest_chain, chainName: CHAINS[o.dest_chain]?.name ?? o.dest_chain, symbol: o.dest_symbol, recipient: o.dest_recipient }
+      : { chain: 'stellar', chainName: 'Stellar', symbol: 'USDC', recipient: o.address },
+    expectedOut: b ? fmt(b.amount_out, b.dest_decimals) : o.dest_asset ? null : o.deliver_usdc,
+    destTx: b?.dest_tx ?? null,
+    refund: b?.refund_amount ? { usdc: fromUnits(BigInt(b.refund_amount)), tx: b.refund_tx } : null,
+    note: o.error ?? b?.error ?? null,
+    createdAt: o.created_at,
+  }
+}

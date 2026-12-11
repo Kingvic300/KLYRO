@@ -1,0 +1,73 @@
+import { Injectable } from '@nestjs/common'
+import { InjectCtx } from '../configuration/ctx'
+import type { Reader } from '../decorators/params.decorator'
+import { z } from 'zod'
+import type { Ctx } from '../configuration/context'
+import { ApiError, notFound, unavailable } from '../exception/errors'
+import { rateLimit } from '../utils/ratelimit'
+import { event } from './stellar/events'
+import { onrampOff, openOrder, refresh } from './stellar/onramp'
+import { buyDestinations, buyOff, buyQuote, findDestination, publicBuy } from './stellar/buy'
+
+/** Buy any token with naira: options, a quote, the order, and its one status (service/stellar/buy.ts). */
+@Injectable()
+export class BuyService {
+  constructor(@InjectCtx() private readonly ctx: Ctx) {}
+
+  private on() {
+    const why = onrampOff(this.ctx)
+    if (why) throw unavailable(why, 'onramp_off')
+  }
+
+  /** What this account can buy: dollars on Stellar always, other tokens where a route is live. */
+  async options(address: string) {
+    const ctx = this.ctx
+    const why = onrampOff(ctx)
+    if (why) return { enabled: false, reason: why, destinations: [] }
+    const destinations = buyOff(ctx) ? [] : await buyDestinations(ctx, address).catch(() => [])
+    return { enabled: true, minNgn: ctx.cfg.LINQ_ONRAMP_MIN_NGN, maxNgn: ctx.cfg.LINQ_MAX_NGN, destinations: destinations.map(({ priceUsd: _p, token: _t, ...d }) => d) }
+  }
+
+  async quote(address: string, body: Reader) {
+    const ctx = this.ctx
+    this.on()
+    await rateLimit(ctx.redis, `buy:q:${address}`, 60, 3600)
+    const i = body(z.object({ amountNgn: z.number().min(ctx.cfg.LINQ_ONRAMP_MIN_NGN).max(ctx.cfg.LINQ_MAX_NGN), destAsset: z.string().max(200) }))
+    return buyQuote(ctx, address, i.amountNgn, i.destAsset)
+  }
+
+  async create(address: string, body: Reader) {
+    const ctx = this.ctx
+    this.on()
+    await rateLimit(ctx.redis, `onramp:q:${address}`, 10, 3600)
+    const i = body(z.object({ amountNgn: z.number().min(ctx.cfg.LINQ_ONRAMP_MIN_NGN).max(ctx.cfg.LINQ_MAX_NGN), destAsset: z.string().max(200) }))
+    const cust = (await ctx.db.query('select customer_ref, verified_at from linq_customers where address = $1', [address])).rows[0]
+    if (!cust?.verified_at) throw new ApiError(400, 'customer_not_verified', 'Verify your NIN before buying with naira.')
+    // Checked before the order opens: the token must be deliverable to this account now.
+    const d = await findDestination(ctx, address, i.destAsset)
+    const row = await openOrder(ctx, { linqRef: cust.customer_ref, amountNgn: i.amountNgn, deliverTo: address })
+    const { rows } = await ctx.db.query(
+      `update onramp_orders set dest_asset = $2, dest_chain = $3, dest_symbol = $4, dest_decimals = $5, dest_token = $6, dest_recipient = $7 where id = $1 returning *`,
+      [row.id, d.assetId, d.chain, d.symbol, d.decimals, d.token, d.recipient],
+    )
+    await event(ctx, { address, kind: 'onramp', title: `Buying ${d.symbol} on ${d.chainName} with ₦${row.amount_ngn}`, detail: { orderId: row.id, chain: d.chain, symbol: d.symbol, recipient: d.recipient } })
+    return { order: publicBuy(rows[0], null) }
+  }
+
+  async list(address: string) {
+    const { rows } = await this.ctx.db.query(
+      `select o.*, to_jsonb(b) as bridge from onramp_orders o left join bridge_orders b on b.id = o.bridge_id where o.address = $1 and o.app_id is null order by o.created_at desc limit 50`,
+      [address],
+    )
+    return { items: rows.map((r) => publicBuy(r, r.bridge)) }
+  }
+
+  async get(address: string, id: string) {
+    const ctx = this.ctx
+    const { rows } = await ctx.db.query('select * from onramp_orders where id = $1 and address = $2 and app_id is null', [id, address])
+    if (!rows[0]) throw notFound()
+    const o = onrampOff(ctx) ? rows[0] : await refresh(ctx, rows[0]).catch(() => rows[0])
+    const b = o.bridge_id ? (await ctx.db.query('select * from bridge_orders where id = $1', [o.bridge_id])).rows[0] ?? null : null
+    return { order: publicBuy(o, b) }
+  }
+}

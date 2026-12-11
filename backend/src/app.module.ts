@@ -25,6 +25,7 @@ import { MerchantsController } from './controller/merchants.controller'
 import { MockNgnController } from './controller/mock-ngn.controller'
 import { NgnController } from './controller/ngn.controller'
 import { OnrampController } from './controller/onramp.controller'
+import { BuyController } from './controller/buy.controller'
 import { PhonesController } from './controller/phones.controller'
 import { PrivacyController } from './controller/privacy.controller'
 import { RecoveryController } from './controller/recovery.controller'
@@ -63,6 +64,7 @@ import { MerchantsService } from './service/merchants.service'
 import { MockNgnService } from './service/mock-ngn.service'
 import { NgnAvailableGuard, NgnService } from './service/ngn.service'
 import { OnrampService } from './service/onramp.service'
+import { BuyService } from './service/buy.service'
 import { PhonesService } from './service/phones.service'
 import { PrivacyService } from './service/privacy.service'
 import { RecoveryService } from './service/recovery.service'
@@ -109,6 +111,7 @@ export class AppModule {
         DepositsController,
         CloseController,
         OnrampController,
+        BuyController,
         MerchantsController,
         UsernamesController,
         AvatarsController,
@@ -155,6 +158,7 @@ export class AppModule {
         DepositsService,
         CloseService,
         OnrampService,
+        BuyService,
         MerchantsService,
         UsernamesService,
         AvatarsService,
