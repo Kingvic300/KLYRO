@@ -105,10 +105,6 @@ export interface State {
   splits: Split[]
   /** Saved bills to pay again in one tap. */
   billers: Biller[]
-  /** Money set aside inside the balance, by goal. */
-  pots: Pot[]
-  /** Round each bill up to the next ₦100 and set the change aside in this pot. */
-  roundUpPot: string | null
 }
 
 export interface Biller {
@@ -125,16 +121,6 @@ export interface Biller {
   /** Remind on this day of the month (airtime, data, electricity), or when a TV plan runs out. */
   remindDay: number | null
   lastPaidAt: number | null
-}
-
-export interface Pot {
-  id: string
-  name: string
-  /** Goal in naira. */
-  goalNgn: number
-  /** Set aside, in USDC (what the money is held in). */
-  savedUsdc: number
-  createdAt: number
 }
 
 export interface Split {
@@ -200,8 +186,6 @@ const initial: State = {
   payUnit: 'asset',
   splits: [],
   billers: [],
-  pots: [],
-  roundUpPot: null,
 }
 
 const SESSION_FLAG = 'klyro.session'

@@ -7,7 +7,6 @@ import { SignInPrompt, StellarGate, usePrivate } from '../../components/StellarG
 import { Button, CopyText, Dot, Empty, PageHead, Panel, Skeleton, ago, cx } from '../../components/ui'
 import { toast } from '../../components/Toast'
 import { setState, uid, useStore, type Biller } from '../../lib/store'
-import { addRoundUp } from '../../lib/pots'
 import { bills, ensureSignedIn, onramp, phones, type BillOrder, type BillProduct } from '../../lib/stellar'
 
 const CATS = [
@@ -231,7 +230,6 @@ function Inner() {
           setSave(false)
           setSaveAs('')
         }
-        addRoundUp(ngn, rate)
         setCustomer('')
         setAmount('')
         setName('')

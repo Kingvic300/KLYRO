@@ -3,7 +3,7 @@ import { TokenLogo } from '../../components/TokenLogo'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { motion } from 'motion/react'
 import { ArrowRight, Banknote, ChevronDown, Plus, Receipt } from 'lucide-react'
-import { AsksForYou, BillReminders, InsightsCard, InstallCard, MonthSummary, PotsCard } from '../../components/HomeCards'
+import { AsksForYou, BillReminders, InsightsCard, InstallCard, MonthSummary } from '../../components/HomeCards'
 import { SendIcon } from '../../components/NavIcons'
 import { BalanceEye, Money } from '../../components/Privacy'
 import { Amount, PullToRefresh, haptic } from '../../components/Pro'
@@ -85,7 +85,6 @@ function Inner() {
             )}
           </div>
         </Panel>
-        <PotsCard />
       </motion.div>
       <Tour ready={!!state} steps={TOUR} />
     </PullToRefresh>

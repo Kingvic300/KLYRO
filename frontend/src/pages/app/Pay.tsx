@@ -18,7 +18,6 @@ import { useStarknetState, useWalletBalances } from '../../components/StarknetSt
 import { Button, Field, PageHead, Panel, cx, rise, SkeletonLines } from '../../components/ui'
 import { useStore, setState, uid } from '../../lib/store'
 import { LinkMode } from './ClaimLinks'
-import { inPots } from '../../lib/pots'
 import { findContact, pasteTarget, rememberPayee, useRecentPayees } from '../../lib/payees'
 import { fmtNgn, useWorth } from '../../lib/worth'
 import { ensureSignedIn, isStarknetAddress, isStellarAddress, looksLikePhone, looksLikeUsername, market, merchants, myAddress, parsePayment, phones, prettyPhone, short, stellar, usernames, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent } from '../../lib/stellar'
@@ -304,7 +303,6 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
   const snAssets = ['USDC', 'STRK', 'ETH'] as const
   if (onStarknet && !(snAssets as readonly string[]).includes(asset)) setAsset('USDC' as Asset)
   const balance = onSui ? suiHome?.balances[asset] : onStarknet ? sn?.balances[asset] : state?.balances[asset]
-  const potsUsdc = inPots(useStore((s) => s.pots))
   const name = target ? contacts.find((c) => c.address === target.to)?.name : undefined
   const fixed = !!request?.amount
   const naira = inNgn && !fixed
@@ -566,11 +564,6 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   </button>
                 )}
               </p>
-              {potsUsdc > 0 && asset === 'USDC' && balance && Number(sendAmount) > Number(balance) - potsUsdc && Number(sendAmount) <= Number(balance) && (
-                <p className="flex gap-2 rounded-xl border border-warn/40 bg-warn/10 px-3.5 py-3 text-sm text-warn">
-                  <AlertTriangle className="mt-0.5 size-4 shrink-0" /> This uses money set aside in your savings pots. Take it out of a pot on Home afterwards so the pots stay right.
-                </p>
-              )}
               {onSui && suiHome && suiHome.earlier.some((e) => Number(e.balances[asset] ?? 0) > 0) && (
                 <p className="text-sm text-dim">
                   {+suiHome.earlier.reduce((t, e) => t + Number(e.balances[asset] ?? 0), 0).toFixed(9)} {asset} is still at an earlier Sui address of yours.{' '}

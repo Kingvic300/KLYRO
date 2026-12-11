@@ -1,17 +1,16 @@
 /**
  * Small Home cards that each show up only when they have something to say: requests waiting for
- * you, bills due, this month's money in and out, savings pots and the home-screen install prompt.
+ * you, bills due, this month's money in and out and the home-screen install prompt.
  */
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { motion } from 'motion/react'
-import { BellRing, ChevronLeft, ChevronRight, Download, PiggyBank, Plus, Receipt, Share, Sparkles, Trash2, TrendingUp, X } from 'lucide-react'
+import { BellRing, ChevronLeft, ChevronRight, Download, PiggyBank, Receipt, Share, Sparkles, TrendingUp, X } from 'lucide-react'
 import { reviewStellar } from './StellarReview'
-import { usePrivate, useStellarState } from './StellarGate'
+import { usePrivate } from './StellarGate'
 import { toast } from './Toast'
 import { Button, Panel, Skeleton, cx } from './ui'
 import { nameFor } from '../lib/payees'
-import { inPots, movePot, newPot, removePot } from '../lib/pots'
 import { setState, useStore, type Biller } from '../lib/store'
 import { short, stellar, type MonthKind } from '../lib/stellar'
 import { useNgnRate } from '../lib/worth'
@@ -241,131 +240,6 @@ export function MonthCard() {
   )
 }
 
-/* ------------------------------------------------------------------ savings pots */
-
-export function PotsCard() {
-  const pots = useStore((s) => s.pots)
-  const roundUp = useStore((s) => s.roundUpPot)
-  const { state } = useStellarState()
-  const rate = useNgnRate()
-  const [adding, setAdding] = useState(false)
-  const [name, setName] = useState('')
-  const [goal, setGoal] = useState('')
-  const [moving, setMoving] = useState<{ id: string; dir: 1 | -1 } | null>(null)
-  const [amt, setAmt] = useState('')
-  const usdc = Number(state?.balances.USDC ?? 0)
-  const set = inPots(pots)
-  const free = usdc - set
-  const ngn = (u: number) => (rate ? naira(u * rate) : `${u.toFixed(2)} USDC`)
-
-  return (
-    <Panel label="Savings pots" aside={<PiggyBank className="size-3.5 text-dim" />}>
-      <div className="space-y-3 p-5">
-        {pots.length > 0 && (
-          <div className="flex items-baseline justify-between text-sm">
-            <span className="text-dim">Free to spend</span>
-            <span className={cx('font-display text-lg font-semibold', free < 0 && 'text-warn')}>{ngn(Math.max(0, free))}</span>
-          </div>
-        )}
-        {free < 0 && <p className="rounded-xl bg-warn/10 px-3 py-2 text-xs text-warn">Your pots add up to more than your USDC. Take some out, or add money.</p>}
-        <ul className="space-y-2.5">
-          {pots.map((p) => {
-            const savedNgn = rate ? p.savedUsdc * rate : 0
-            const pct = p.goalNgn && rate ? Math.min(100, (savedNgn / p.goalNgn) * 100) : 0
-            const open = moving?.id === p.id
-            return (
-              <li key={p.id} className="rounded-2xl border border-line p-3">
-                <div className="flex items-center justify-between gap-2 text-sm">
-                  <span className="font-medium">{p.name}</span>
-                  <span className="tabular-nums">
-                    {ngn(p.savedUsdc)} <span className="text-dim">/ {naira(p.goalNgn)}</span>
-                  </span>
-                </div>
-                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-raise">
-                  <motion.div className="h-full rounded-full bg-acid" initial={{ width: 0 }} animate={{ width: `${pct}%` }} transition={{ duration: 0.6 }} />
-                </div>
-                {open ? (
-                  <form
-                    className="mt-2 flex gap-2"
-                    onSubmit={(e) => {
-                      e.preventDefault()
-                      const n = Number(amt)
-                      if (!(n > 0) || !rate) return
-                      const u = n / rate
-                      if (moving.dir === 1 && u > free + 1e-9) return toast.error('Not enough free money', `You have ${ngn(Math.max(0, free))} free to put aside.`)
-                      movePot(p.id, moving.dir * u)
-                      setMoving(null)
-                      setAmt('')
-                    }}
-                  >
-                    <input autoFocus inputMode="numeric" value={amt} onChange={(e) => setAmt(e.target.value.replace(/\D/g, ''))} placeholder="₦" className="h-9 min-w-0 flex-1 rounded-xl border border-line-strong bg-ink px-3 text-sm" aria-label="Amount in naira" />
-                    <Button type="submit" variant="primary" disabled={!Number(amt) || !rate}>
-                      {moving.dir === 1 ? 'Add' : 'Take out'}
-                    </Button>
-                    <Button type="button" variant="quiet" onClick={() => setMoving(null)}>
-                      <X className="size-4" />
-                    </Button>
-                  </form>
-                ) : (
-                  <div className="mt-2 flex items-center gap-3 text-xs">
-                    <button onClick={() => setMoving({ id: p.id, dir: 1 })} className="font-medium hover:underline">
-                      Add money
-                    </button>
-                    {p.savedUsdc > 0 && (
-                      <button onClick={() => setMoving({ id: p.id, dir: -1 })} className="text-dim hover:text-fg">
-                        Take out
-                      </button>
-                    )}
-                    <label className="ml-auto flex items-center gap-1 text-dim">
-                      <input type="radio" name="roundup" checked={roundUp === p.id} onChange={() => setState((s) => ({ ...s, roundUpPot: p.id }))} onClick={() => roundUp === p.id && setState((s) => ({ ...s, roundUpPot: null }))} className="accent-[var(--k-accent)]" />
-                      Round-ups
-                    </label>
-                    <button onClick={() => removePot(p.id)} className="text-faint hover:text-bad" aria-label={`Remove ${p.name}`}>
-                      <Trash2 className="size-3.5" />
-                    </button>
-                  </div>
-                )}
-              </li>
-            )
-          })}
-        </ul>
-        {adding ? (
-          <form
-            className="space-y-2"
-            onSubmit={(e) => {
-              e.preventDefault()
-              if (!name.trim() || !(Number(goal) > 0)) return
-              const p = newPot(name, Number(goal))
-              if (!pots.length) setState((s) => ({ ...s, roundUpPot: p.id }))
-              setAdding(false)
-              setName('')
-              setGoal('')
-            }}
-          >
-            <input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={24} placeholder="Rent, Japa fund, New phone" className="h-10 w-full rounded-xl border border-line-strong bg-ink px-3 text-sm" aria-label="Pot name" />
-            <input inputMode="numeric" value={goal ? Number(goal).toLocaleString() : ''} onChange={(e) => setGoal(e.target.value.replace(/\D/g, '').slice(0, 10))} placeholder="Goal in ₦" className="h-10 w-full rounded-xl border border-line-strong bg-ink px-3 text-sm" aria-label="Goal in naira" />
-            <div className="flex gap-2">
-              <Button type="submit" variant="primary" className="flex-1" disabled={!name.trim() || !(Number(goal) > 0)}>
-                Create pot
-              </Button>
-              <Button type="button" variant="quiet" onClick={() => setAdding(false)}>
-                Cancel
-              </Button>
-            </div>
-          </form>
-        ) : (
-          <button onClick={() => setAdding(true)} className="flex w-full items-center justify-center gap-1.5 rounded-2xl border border-dashed border-line-strong py-2.5 text-sm text-dim hover:border-acid-ink hover:text-fg">
-            <Plus className="size-4" /> New pot
-          </button>
-        )}
-        <p className="text-xs text-faint">
-          Pots set money aside inside your USDC balance on this device. Nothing moves and nothing earns interest. With round-ups on, each bill rounds up to the next ₦100 and the change goes in.
-        </p>
-      </div>
-    </Panel>
-  )
-}
-
 /* ------------------------------------------------------------------ install */
 
 /** After the first payment: "Add Klyro to your home screen". */
@@ -421,11 +295,10 @@ const monthKey = (offset = 0) => {
 }
 
 /**
- * One or two things worth knowing, worked out from what the wallet already has: a pot close to
- * its goal, or spending running well ahead of last month. Shows nothing when there is nothing to say.
+ * One or two things worth knowing, worked out from what the wallet already has: spending running
+ * well ahead of last month. Shows nothing when there is nothing to say.
  */
 export function InsightsCard() {
-  const pots = useStore((s) => s.pots)
   const rate = useNgnRate()
   const now = useSum(monthKey())
   const last = useSum(monthKey(1))
@@ -437,15 +310,6 @@ export function InsightsCard() {
     }
   })
   const list: Insight[] = []
-
-  if (rate)
-    for (const p of pots) {
-      if (!p.goalNgn) continue
-      const saved = p.savedUsdc * rate
-      const pct = saved / p.goalNgn
-      if (pct >= 1) list.push({ id: `pot-done-${p.id}`, tone: 'good', text: `Your ${p.name} pot reached its ${naira(p.goalNgn)} goal.` })
-      else if (pct >= 0.8) list.push({ id: `pot-80-${p.id}-${Math.floor(pct * 10)}`, tone: 'good', text: `${p.name} pot is ${Math.floor(pct * 100)}% there: ${naira(p.goalNgn - saved)} to go.` })
-    }
 
   const day = new Date().getUTCDate()
   const daysInMonth = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + 1, 0)).getUTCDate()
