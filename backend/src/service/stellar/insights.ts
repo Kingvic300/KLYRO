@@ -191,8 +191,15 @@ export async function monthSummary(ctx: Ctx, address: string, month?: string) {
         and not exists (select 1 from stellar_events s where s.address = i.address and s.kind = 'swap' and s.tx_hash = i.tx)`,
     [address, start, end],
   )
-  const inUsd = ins.reduce((n, r) => n + Number(r.amount) * (px[r.asset] ?? 0), 0)
-  const inCount = ins.length
+  // A token bought with naira lands on another chain, never passing this account: still money in,
+  // counted (in dollars delivered) once it has arrived.
+  const { rows: buys } = await ctx.db.query<{ usdc: string }>(
+    `select o.deliver_usdc as usdc from onramp_orders o join bridge_orders b on b.id = o.bridge_id
+      where o.address = $1 and o.dest_asset is not null and b.status = 'success' and b.updated_at >= $2 and b.updated_at < $3`,
+    [address, start, end],
+  )
+  const inUsd = ins.reduce((n, r) => n + Number(r.amount) * (px[r.asset] ?? 0), 0) + buys.reduce((n, r) => n + Number(r.usdc) * (px.USDC ?? 1), 0)
+  const inCount = ins.length + buys.length
   return {
     month: start.toISOString().slice(0, 7),
     inUsd,
