@@ -63,7 +63,7 @@ function Inner() {
         <InstallCard />
         <UsernameRenewal />
         <SetupChecklist />
-        <Panel className="lg:col-span-2" label="Recent" aside={<HistoryButton className="h-7 border-0 px-2 text-xs" />}>
+        <Panel className="lg:col-span-3" label="Recent" aside={<HistoryButton className="h-7 border-0 px-2 text-xs" />}>
           <div className="px-3 pb-3 sm:px-4">
             {history.tl.needsSignIn ? (
               <button onClick={history.tl.signIn} className="w-full py-6 text-sm text-dim underline underline-offset-2">
