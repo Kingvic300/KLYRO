@@ -39,6 +39,12 @@ export class SuiController {
 export class SuiApprovalController {
   constructor(@Inject(SuiService) private readonly sui: SuiService) {}
 
+  @Get('accounts/:address/sui')
+  @UseGuards(StellarAuthGuard)
+  home(@StellarAddress() wallet: string) {
+    return this.sui.home(wallet)
+  }
+
   @Post('accounts/:address/sui/approvals')
   @UseGuards(StellarAuthGuard)
   approval(@StellarAddress() wallet: string, @Headers('user-agent') ua: string | undefined, @BodyReader() body: Reader) {

@@ -22,6 +22,7 @@ import { normalizeStructTag, normalizeSuiAddress } from '@mysten/sui/utils'
 import { adapters } from '../../chains/adapters'
 import { suiNet } from '../../gateway/sui'
 import { identityOf } from '../identity.service'
+import { suiHome } from '../sui/home'
 import { paymasterTransfer } from './core'
 import { fromUnits, muxed, toUnits } from './actions'
 import { stellarNet, tokens, type StellarDeployment } from './net'
@@ -52,6 +53,9 @@ export async function buyDestinations(ctx: Ctx, address: string): Promise<BuyDes
   if (buyOff(ctx)) return []
   const who = await identityOf(ctx, address)
   if (!who) return []
+  // A Sui purchase goes to the wallet's shared Sui account: record it as the Sui chain account first.
+  const sn = suiNet(ctx)
+  if (sn) await suiHome(ctx, sn, address).catch((e) => ctx.log.warn({ err: (e as Error).message }, 'buy: Sui account not refreshed'))
   // Chains this deployment runs on mainnet and can send from.
   const live = new Map(adapters(ctx).filter((a) => a.network === 'mainnet' && a.profile.capabilities.send === 'onchain').map((a) => [a.chain, a]))
   const { rows } = await ctx.db.query<{ chain: string; address: string }>(

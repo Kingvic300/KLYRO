@@ -1,15 +1,14 @@
 import { useEffect, useState } from 'react'
 import { motion } from 'motion/react'
-import { AlertTriangle, Globe, HeartPulse, Loader2, Plus, Search, Smartphone, Star, Trash2 } from 'lucide-react'
+import { AlertTriangle, Globe, HeartPulse, Plus, Search, Star, Trash2 } from 'lucide-react'
 import { useStellarState } from '../../components/StellarGate'
 import { Button, CopyText, Dot, Empty, Field, PageHead, Panel, SkeletonPanel, cx } from '../../components/ui'
 import { setState, uid, useStore } from '../../lib/store'
-import { CHAINS, EVM_CHAINS, approvals, cachedDeposit, detectChains, identity, market, myAddress, short, evm, signSuiTransfer, stellar, sui, type ChainId } from '../../lib/stellar'
+import { CHAINS, EVM_CHAINS, cachedDeposit, detectChains, market, short, evm, stellar, sui, type ChainId } from '../../lib/stellar'
 import { Link } from 'react-router-dom'
-import { toast, ErrorToast } from '../../components/Toast'
+import { ErrorToast } from '../../components/Toast'
 import { ChainAccounts } from '../../components/ChainAccounts'
-import { QrCode } from '../../components/QrCode'
-import { isPhone } from '../../lib/passkey'
+import { SuiSend, useSuiHome, type SuiAsset } from '../../components/SuiSend'
 import { canSend, CAPABILITY_LABEL, profileOf, protections, useChainProfiles } from '../../lib/capabilities'
 
 export default function Chains() {
@@ -230,181 +229,83 @@ function Discover() {
 }
 
 function SuiAccount() {
-  const rec = useStore((s) => s.account?.passkey ?? s.stellarPasskey)
-  const [cfg, setCfg] = useState<{ enabled: boolean; network?: string } | null>(null)
-  const [acct, setAcct] = useState<{ address: string; balances: Record<string, string> } | null>(null)
+  const { home, reload } = useSuiHome()
+  const [network, setNetwork] = useState<string | undefined>()
   const [to, setTo] = useState('')
   const [amount, setAmount] = useState('')
-  const [review, setReview] = useState<Awaited<ReturnType<typeof sui.prepare>> | null>(null)
-  const [busy, setBusy] = useState(false)
-  // On a computer: the transfer waits for the phone, which checks it and signs (like Pay).
-  const [approval, setApproval] = useState<string | null>(null)
-  const [phone] = useState(isPhone)
+  const [sending, setSending] = useState<{ to: string; asset: SuiAsset; amount: string; from: 'shared' | 'legacy' } | null>(null)
   const profiles = useChainProfiles()
-  const profile = profileOf(profiles, 'sui', cfg?.network)
+  const profile = profileOf(profiles, 'sui', network)
   useEffect(() => {
-    const wallet = myAddress()
-    if (!approval || !wallet) return
-    const t = setInterval(async () => {
-      const r = await approvals.get(wallet, approval).catch(() => null)
-      if (!r || r.status === 'pending') return
-      clearInterval(t)
-      setApproval(null)
-      setReview(null)
-      if (r.status === 'approved') {
-        toast.success('Sent on Sui', 'Approved on your phone.')
-        setAmount('')
-        load()
-      } else toast.error('Not sent', r.status === 'declined' ? 'You declined this on your phone.' : r.status === 'expired' ? 'The request expired. Review it again.' : (r.error ?? 'Your phone could not complete this.'))
-    }, 2000)
-    return () => clearInterval(t)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [approval])
-  const onPhone = async () => {
-    const wallet = myAddress()
-    if (!review?.id || !wallet) return
-    try {
-      setApproval((await sui.approve(wallet, review.id)).id)
-    } catch (e) {
-      toast.error('Cannot send', (e as Error).message)
-    }
-  }
-  // The account's Sui address, as the server records it (from the passkey the wallet was made with).
-  // Another device's passkey controls a different Sui address: there, show the account's and do not send.
-  const [home, setHome] = useState<{ address: string; balances: Record<string, string> } | null>(null)
-  const load = () => {
-    if (!rec || rec.kind === 'browser') return
-    sui.account(rec.publicKey).then(setAcct, () => {})
-    identity.accounts().then(
-      (me) => {
-        const a = me.accounts.find((x) => x.chain === 'sui' && x.network === cfg?.network)
-        if (!a) return setHome(null)
-        market.balances('sui', a.address).then(
-          (r) => setHome({ address: a.address, balances: Object.fromEntries(r.holdings.map((h) => [h.symbol, String(h.amount)])) }),
-          () => setHome({ address: a.address, balances: {} }),
-        )
-      },
-      () => {},
-    )
-  }
-  useEffect(() => {
-    sui.config().then(setCfg, () => setCfg({ enabled: false }))
+    sui.config().then((c) => setNetwork(c.network), () => {})
   }, [])
-  useEffect(() => {
-    if (!cfg?.enabled) return
-    load()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rec?.publicKey, cfg?.enabled, cfg?.network])
-  if (!cfg?.enabled || !rec || rec.kind === 'browser') return null
+  if (!home?.enabled || !home.address) return null
   const okTo = /^0x[0-9a-fA-F]{64}$/.test(to.trim())
-  const elsewhere = !!home && !!acct && home.address.toLowerCase() !== acct.address.toLowerCase()
-  if (elsewhere) {
-    const b = home.balances
-    return (
-      <Panel className="lg:col-span-3" label={`Your Sui account · ${cfg.network}`} aside={<Globe className="size-3.5 text-dim" />}>
-        <div className="space-y-2 p-5 text-sm">
-          <CopyText value={home.address} display={short(home.address)} />
-          <p className="font-mono">{Object.keys(b).length ? Object.entries(b).map(([k, v]) => `${+v} ${k}`).join(' · ') : '0 SUI'}</p>
-          <p className="text-dim" role="status">
-            Your Sui money can be sent only from the device you created your wallet on: a Sui address belongs to one passkey, and this device has its own. You can still receive here, and see your balance.
-          </p>
-        </div>
-      </Panel>
-    )
-  }
+  const b = home.balances
+  const left = home.legacy
+  // What is still at the old address, one asset at a time (each move is one plain transfer).
+  const toMove = left ? (['SUI', 'USDC'] as const).filter((a) => Number(left.balances[a]) > 0) : []
   return (
-    <Panel className="lg:col-span-3" label={`Your Sui account · ${cfg.network}`} aside={<Globe className="size-3.5 text-dim" />}>
+    <Panel className="lg:col-span-3" label={`Your Sui account · ${network ?? ''}`} aside={<Globe className="size-3.5 text-dim" />}>
       <div className="grid gap-5 p-5 md:grid-cols-2">
         <div className="space-y-2 text-sm">
-          <p className="text-dim">Sui accepts passkeys natively, so the passkey you use for Klyro already controls this Sui address. Klyro pays the gas.</p>
-          {acct && <CopyText value={acct.address} display={short(acct.address)} />}
+          <p className="text-dim">One Sui address for all your devices: each of your passkeys can send from it on its own. Klyro pays the gas.</p>
+          <CopyText value={home.address} display={short(home.address)} />
           <p className="font-mono">
-            {acct ? `${acct.balances.SUI} SUI${acct.balances.USDC !== '0' ? ` · ${acct.balances.USDC} USDC` : ''}` : '…'}
+            {+b.SUI} SUI{Number(b.USDC) > 0 ? ` · ${+b.USDC} USDC` : ''}
           </p>
+          {left && toMove.length > 0 && (
+            <div className="space-y-2 rounded-xl border border-acid/40 bg-acid/10 p-3">
+              <p>
+                {toMove.map((a) => `${+left.balances[a]} ${a}`).join(' and ')} {toMove.length > 1 ? 'are' : 'is'} still at your old Sui address ({short(left.address)}). Move it into this account.
+              </p>
+              {!sending && (
+                <div className="flex flex-wrap gap-2">
+                  {toMove.map((a) => (
+                    <Button key={a} variant="primary" onClick={() => setSending({ to: home.address!, asset: a, amount: left.balances[a], from: 'legacy' })}>
+                      Move {+left.balances[a]} {a}
+                    </Button>
+                  ))}
+                </div>
+              )}
+              <p className="text-xs text-dim">Only the device you created your wallet on can move it: the old address belongs to that passkey.</p>
+            </div>
+          )}
           {profile && protections(profile).none.length > 0 && (
             <p className="text-xs text-dim">
-              Not on Sui: {protections(profile).none.map((c) => CAPABILITY_LABEL[c].toLowerCase()).join(', ')}. A native passkey address has no contract to enforce them, and Klyro does not check them for Sui either.
+              Not on Sui: {protections(profile).none.map((c) => CAPABILITY_LABEL[c].toLowerCase()).join(', ')}. Klyro does not check them for Sui either.
             </p>
           )}
         </div>
-        {profile && !canSend(profile) ? (
+        {sending ? (
+          <SuiSend
+            to={sending.to}
+            asset={sending.asset}
+            amount={sending.amount}
+            from={sending.from}
+            onCancel={() => setSending(null)}
+            onSent={() => {
+              setSending(null)
+              setAmount('')
+              setTo('')
+              setTimeout(reload, 2000)
+            }}
+          />
+        ) : profile && !canSend(profile) ? (
           <p className="self-center text-sm text-dim" role="status">
             {profile.enabled ? 'Sending from Sui is not available on this Klyro server.' : `Sending on Sui is paused by Klyro${profile.pausedReason ? `: ${profile.pausedReason}` : ''}. Your funds stay in this address.`}
           </p>
+        ) : !home.canSend ? (
+          <p className="self-center text-sm text-dim" role="status">
+            This device's passkey is not one of your wallet's passkeys, so it cannot send from this account. You can still receive here.
+          </p>
         ) : (
           <div className="space-y-3">
-          <Field label="Send SUI to" placeholder="0x… (64 hex)" value={to} onChange={(e) => setTo(e.target.value)} hint={to && !okTo ? (detectChains(to.trim()).length ? `That looks like a ${detectChains(to.trim()).map((c) => CHAINS[c].name).join(' or ')} address, not Sui.` : 'Not a Sui address.') : undefined} />
-          <Field label="Amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} suffix="SUI" />
-          {review ? (
-            <div className="space-y-2 rounded-xl border border-line p-3 text-sm">
-              <p className="font-medium">{review.preview.title}</p>
-              <p className="text-dim">{review.preview.summary}</p>
-              {review.preview.effects.map((e) => (
-                <p key={e.asset} className="font-mono text-bad">
-                  {e.delta} {e.asset} <span className="text-xs text-dim">(simulated on Sui)</span>
-                </p>
-              ))}
-              {review.preview.risks.map((r) => (
-                <p key={r.code} className={r.level === 'block' ? 'text-bad' : 'text-warn'}>
-                  {r.title}: {r.explain}
-                </p>
-              ))}
-              {approval && (
-                <div className="flex flex-col items-center gap-3 rounded-xl bg-raise p-4 text-center">
-                  <QrCode url={`${location.origin}/app?approve=${approval}`} />
-                  <p className="font-medium">Approve on your phone</p>
-                  <p className="text-xs text-dim">Open Klyro on your phone, or scan this code. Your phone checks the transfer, then you confirm with Face ID, your fingerprint or your phone's PIN.</p>
-                  <p className="flex items-center gap-2 text-xs text-dim">
-                    <Loader2 className="size-3.5 animate-spin" /> Waiting for your phone…
-                  </p>
-                </div>
-              )}
-              <div className="flex gap-2">
-                <Button
-                  variant="quiet"
-                  onClick={() => {
-                    const wallet = myAddress()
-                    if (approval && wallet) approvals.decline(wallet, approval).catch(() => {}) // withdraw it from the phone
-                    setApproval(null)
-                    setReview(null)
-                  }}
-                >
-                  Cancel
-                </Button>
-                {!phone && !approval && !review.blocked && (
-                  <Button className="flex-1" onClick={onPhone}>
-                    <Smartphone className="size-4" /> Approve on your phone
-                  </Button>
-                )}
-                {!approval && <Button
-                  variant="primary"
-                  className="flex-1"
-                  disabled={review.blocked || busy}
-                  onClick={async () => {
-                    setBusy(true)
-                    try {
-                      const s = await signSuiTransfer(review)
-                      const r = await sui.submit(review.id!, s.publicKey, s.assertion)
-                      toast.success('Sent on Sui', r.digest)
-                      setReview(null)
-                      setAmount('')
-                      load()
-                    } catch (e) {
-                      toast.error('Not sent', (e as Error).message)
-                    } finally {
-                      setBusy(false)
-                    }
-                  }}
-                >
-                  {review.blocked ? 'Blocked' : phone ? 'Confirm with passkey' : 'Passkey on this computer'}
-                </Button>}
-              </div>
-            </div>
-          ) : (
-            <Button className="w-full" disabled={!okTo || !(Number(amount) > 0)} onClick={() => sui.prepare({ publicKey: rec.publicKey, to: to.trim(), asset: 'SUI', amount }).then(setReview, (e: Error) => toast.error('Cannot send', e.message))}>
+            <Field label="Send SUI to" placeholder="0x… (64 hex)" value={to} onChange={(e) => setTo(e.target.value)} hint={to && !okTo ? (detectChains(to.trim()).length ? `That looks like a ${detectChains(to.trim()).map((c) => CHAINS[c].name).join(' or ')} address, not Sui.` : 'Not a Sui address.') : undefined} />
+            <Field label="Amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} suffix="SUI" />
+            <Button className="w-full" disabled={!okTo || !(Number(amount) > 0)} onClick={() => setSending({ to: to.trim(), asset: 'SUI', amount, from: 'shared' })}>
               Review
             </Button>
-          )}
           </div>
         )}
       </div>

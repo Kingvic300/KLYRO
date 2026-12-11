@@ -519,7 +519,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
               {onSui && suiHome && !suiHome.canSend && (
                 <p className="flex gap-2 rounded-xl border border-warn/40 bg-warn/10 px-3.5 py-3 text-sm text-warn">
                   <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-                  {suiHome.address ? 'Your Sui money can be sent only from the device you created your wallet on.' : 'Your Sui account is not set up yet.'}
+                  {suiHome.address ? 'This device’s passkey is not one of your wallet’s passkeys, so it cannot send from your Sui account.' : 'Your Sui account is not set up yet.'}
                 </p>
               )}
               <div className="flex items-end gap-3">
@@ -571,6 +571,15 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   <AlertTriangle className="mt-0.5 size-4 shrink-0" /> This uses money set aside in your savings pots. Take it out of a pot on Home afterwards so the pots stay right.
                 </p>
               )}
+              {onSui && suiHome?.legacy && Number(suiHome.legacy.balances[asset] ?? 0) > 0 && (
+                <p className="text-sm text-dim">
+                  {+suiHome.legacy.balances[asset]} {asset} is still at your old Sui address.{' '}
+                  <Link to="/app/networks" className="font-medium text-fg underline underline-offset-2">
+                    Move it into your Sui account
+                  </Link>{' '}
+                  to spend it here.
+                </p>
+              )}
               {onSui && Number(sendAmount) > Number(balance ?? 0) && (
                 <p className="text-sm text-dim">
                   Not enough {asset} on Sui.{' '}
@@ -595,7 +604,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                 <Button
                   variant="primary"
                   className="h-12 w-full text-base"
-                  why={!online ? "You're offline. Reconnect to pay." : !suiHome?.canSend ? 'Send from the device you created your wallet on.' : !(Number(sendAmount) > 0) ? 'Enter an amount.' : Number(sendAmount) > Number(balance ?? 0) ? `Not enough ${asset} on Sui.` : null}
+                  why={!online ? "You're offline. Reconnect to pay." : !suiHome?.canSend ? 'This device cannot send from your Sui account.' : !(Number(sendAmount) > 0) ? 'Enter an amount.' : Number(sendAmount) > Number(balance ?? 0) ? `Not enough ${asset} on Sui.` : null}
                   onClick={() => setSuiSending(sendAmount)}
                 >
                   Review payment on Sui

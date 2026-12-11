@@ -11,32 +11,34 @@ import { toast } from './Toast'
 import { isPhone } from '../lib/passkey'
 import { fromB64 } from '../lib/bytes'
 import { useStore } from '../lib/store'
-import { approvals, identity, market, myAddress, signSuiTransfer, sui } from '../lib/stellar'
+import { approvals, myAddress, signSuiTransfer, sui, type SuiHome as SuiHomeData } from '../lib/stellar'
 
 export type SuiAsset = 'SUI' | 'USDC'
 
-/** The wallet's Sui account (as the server records it), its balances, and whether this device can send from it. */
+/**
+ * The wallet's shared Sui account (a multisig of its passkeys), its balances, anything left at the old
+ * address, and whether this device's passkey is one of the account's keys (so it can send).
+ */
 export function useSuiHome() {
   const rec = useStore((s) => s.account?.passkey ?? s.stellarPasskey)
-  const [home, setHome] = useState<{ enabled: boolean; address?: string; balances: Record<string, string>; canSend: boolean } | null>(null)
+  const [home, setHome] = useState<{ enabled: boolean; address?: string; balances: Record<string, string>; canSend: boolean; legacy: SuiHomeData['legacy'] } | null>(null)
   const load = async () => {
     const cfg = await sui.config().catch(() => null)
-    if (!cfg?.enabled) return setHome({ enabled: false, balances: {}, canSend: false })
-    const me = await identity.accounts().catch(() => null)
-    const a = me?.accounts.find((x) => x.chain === 'sui' && x.network === cfg.network)
-    if (!a) return setHome({ enabled: true, balances: {}, canSend: false })
-    const r = await market.balances('sui', a.address).catch(() => null)
-    const balances: Record<string, string> = { SUI: '0', USDC: '0', ...Object.fromEntries((r?.holdings ?? []).map((h) => [h.symbol, String(h.amount)])) }
+    const wallet = myAddress()
+    if (!cfg?.enabled || !wallet) return setHome({ enabled: false, balances: {}, canSend: false, legacy: null })
+    const h = await sui.home(wallet).catch(() => null)
+    if (!h) return setHome({ enabled: true, balances: {}, canSend: false, legacy: null })
     let canSend = false
     if (rec && rec.kind !== 'browser') {
-      const { suiAddressOf } = await import('@klyro/sdk/verify/sui')
+      const { suiMultisig } = await import('@klyro/sdk/verify/sui')
       try {
-        canSend = suiAddressOf(fromB64(rec.publicKey)).toLowerCase() === a.address.toLowerCase()
+        const mine = suiMultisig([fromB64(rec.publicKey)]).devices[0]
+        canSend = h.members.some((m) => toHex(fromB64(m)) === toHex(mine))
       } catch {
         canSend = false
       }
     }
-    setHome({ enabled: true, address: a.address, balances, canSend })
+    setHome({ enabled: true, address: h.address, balances: h.balances, canSend, legacy: h.legacy })
   }
   useEffect(() => {
     load()
@@ -45,8 +47,10 @@ export function useSuiHome() {
   return { home, reload: load }
 }
 
+const toHex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')
+
 /** Review, then confirm here or approve on the phone. `onSent` gets the Sui transaction digest. */
-export function SuiSend({ to, asset, amount, onSent, onCancel }: { to: string; asset: SuiAsset; amount: string; onSent: (r: { digest: string; explorer?: string }) => void; onCancel: () => void }) {
+export function SuiSend({ to, asset, amount, from = 'shared', onSent, onCancel }: { to: string; asset: SuiAsset; amount: string; from?: 'shared' | 'legacy'; onSent: (r: { digest: string; explorer?: string }) => void; onCancel: () => void }) {
   const rec = useStore((s) => s.account?.passkey ?? s.stellarPasskey)
   const [review, setReview] = useState<Awaited<ReturnType<typeof sui.prepare>> | null>(null)
   const [error, setError] = useState('')
@@ -54,9 +58,10 @@ export function SuiSend({ to, asset, amount, onSent, onCancel }: { to: string; a
   const [approval, setApproval] = useState<string | null>(null)
   const [phone] = useState(isPhone)
   useEffect(() => {
-    if (!rec) return
-    sui.prepare({ publicKey: rec.publicKey, to, asset, amount }).then(setReview, (e: Error) => setError(e.message))
-  }, [rec, to, asset, amount])
+    const wallet = myAddress()
+    if (!rec || !wallet) return
+    sui.prepare({ publicKey: rec.publicKey, to, asset, amount, wallet, from }).then(setReview, (e: Error) => setError(e.message))
+  }, [rec, to, asset, amount, from])
   // On a computer: follow the phone's answer.
   useEffect(() => {
     const wallet = myAddress()

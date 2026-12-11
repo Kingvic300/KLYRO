@@ -24,6 +24,8 @@ import { normalizeStructTag, normalizeSuiAddress } from '@mysten/sui/utils'
 import { PasskeyPublicKey } from '@mysten/sui/keypairs/passkey'
 import { p256 } from '@noble/curves/nist.js'
 import { PayloadMismatch } from './verify-stellar.js'
+import { MultiSigPublicKey } from '@mysten/sui/multisig'
+import { Address, scValToNative, xdr } from '@stellar/stellar-sdk/base'
 
 export const SUI_COIN_TYPES = {
   SUI: '0x2::sui::SUI',
@@ -162,4 +164,71 @@ export async function checkSuiTransfer(c: SuiCheck): Promise<void> {
       if (!t || normalizeStructTag(t) !== coinType) fail('it would send another coin')
     }
   }
+}
+
+/* ---------------------------------------------------------------- the shared Sui account (multisig) */
+
+/** Each of the wallet's passkeys can send alone; a guardian (phase 2) needs a second one. */
+export const SUI_DEVICE_WEIGHT = 2
+export const SUI_GUARDIAN_WEIGHT = 1
+export const SUI_THRESHOLD = 2
+
+const compressed = (k: Uint8Array) => (k.length === 33 ? k : p256.Point.fromBytes(k).toBytes(true))
+const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')
+
+/**
+ * The wallet's Sui account: a Sui multisig of its passkeys (and, later, guardians). Keys are
+ * de-duplicated and sorted, so the server and every device get the same address from the same keys.
+ */
+export function suiMultisig(passkeys: Uint8Array[], guardians: Uint8Array[] = []) {
+  const uniq = (ks: Uint8Array[]) => [...new Map(ks.map((k) => compressed(k)).map((k) => [hex(k), k])).entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, k]) => k)
+  const devices = uniq(passkeys)
+  const guards = uniq(guardians).filter((g) => !devices.some((d) => hex(d) === hex(g)))
+  if (!devices.length) throw new Error('no passkeys')
+  if (devices.length + guards.length > 10) throw new Error('a Sui multisig holds at most 10 keys')
+  const publicKey = MultiSigPublicKey.fromPublicKeys({
+    threshold: SUI_THRESHOLD,
+    publicKeys: [...devices.map((k) => ({ publicKey: new PasskeyPublicKey(k), weight: SUI_DEVICE_WEIGHT })), ...guards.map((k) => ({ publicKey: new PasskeyPublicKey(k), weight: SUI_GUARDIAN_WEIGHT }))],
+  })
+  return { address: publicKey.toSuiAddress(), publicKey, devices, guardians: guards }
+}
+
+/** Public Stellar RPC nodes (they answer browsers): read from one that is not Klyro's server. */
+export const PUBLIC_STELLAR_RPC = { mainnet: ['https://mainnet.sorobanrpc.com', 'https://rpc.lightsail.network', 'https://soroban-rpc.mainnet.stellar.gateway.fm'], testnet: ['https://soroban-testnet.stellar.org'] } as const
+
+/** The passkeys a Klyro wallet (a Stellar smart account) trusts, read from the chain itself. */
+export async function walletPasskeysOnChain(wallet: string, rpcs: readonly string[], fetcher: typeof fetch = fetch): Promise<Uint8Array[]> {
+  const X = xdr as unknown as Record<string, any>
+  const key = X.LedgerKey.contractData(new X.LedgerKeyContractData({ contract: Address.fromString(wallet).toScAddress(), key: X.ScVal.scvLedgerKeyContractInstance(), durability: X.ContractDataDurability.persistent })).toXDR('base64')
+  let last: unknown
+  for (const url of rpcs) {
+    try {
+      const r = (await (await fetcher(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getLedgerEntries', params: { keys: [key] } }) })).json()) as { result?: { entries?: { xdr: string }[] } }
+      const entry = r.result?.entries?.[0]
+      if (!entry) throw new Error('wallet not found on chain')
+      const d = X.LedgerEntryData.fromXDR(entry.xdr, 'base64')
+      for (const e of d.contractData.val.instance.storage ?? []) {
+        const k = scValToNative(e.key) as unknown
+        if (Array.isArray(k) && k[0] === 'Passkeys') return (scValToNative(e.val) as Uint8Array[]).map((b) => new Uint8Array(b))
+      }
+      return []
+    } catch (e) {
+      last = e
+    }
+  }
+  throw new Error(`could not read the wallet's passkeys from Stellar: ${(last as Error)?.message ?? 'no node answered'}`)
+}
+
+/**
+ * On the device, before its passkey signs for the shared Sui account: the account's members must be
+ * exactly the wallet's passkeys on Stellar (so the server cannot slip in another key), this device's
+ * passkey must be one of them, and the address is computed here, not taken from the server.
+ */
+export async function checkSuiMembers(c: { wallet: string; myPublicKey: Uint8Array; members: Uint8Array[]; rpcs: readonly string[]; fetcher?: typeof fetch }) {
+  const onChain = (await walletPasskeysOnChain(c.wallet, c.rpcs, c.fetcher)).map((k) => hex(compressed(k)))
+  const given = c.members.map((k) => hex(compressed(k)))
+  const same = new Set(onChain).size === new Set(given).size && given.every((k) => onChain.includes(k))
+  if (!same) fail('the Sui account’s keys are not your wallet’s passkeys')
+  if (!given.includes(hex(compressed(c.myPublicKey)))) fail('this device’s passkey is not one of the account’s keys')
+  return suiMultisig(c.members).address
 }

@@ -4,7 +4,7 @@
  * every chain the person has an account on. One shared copy, polled while something shows it.
  */
 import { useEffect, useState } from 'react'
-import { identity, market, mergeBalances, type ChainId } from '../lib/stellar'
+import { identity, market, mergeBalances, myAddress, sui, type ChainId } from '../lib/stellar'
 
 const POLL = 60_000
 /** Klyro chain → the market service's chain id ('evm' reads one 0x address on every EVM network). */
@@ -17,9 +17,12 @@ let timer: ReturnType<typeof setInterval> | null = null
 async function load() {
   // The account's own addresses, as the server records them: one Sui address on every device, even
   // one whose passkey controls a different Sui address (a native Sui address is one passkey's).
-  const me = await identity.accounts().catch(() => null)
-  const accounts = (me?.accounts ?? []).filter((a) => a.network === 'mainnet' || a.chain === 'evm')
-  if (!accounts.length) return
+  const wallet = myAddress()
+  const [me, suiHome] = await Promise.all([identity.accounts().catch(() => null), wallet ? sui.config().then((c) => (c.enabled && c.network === 'mainnet' ? sui.home(wallet) : null)).catch(() => null) : null])
+  // Sui: the shared account and anything still at the old address (read below, not from the account list).
+  const accounts = (me?.accounts ?? []).filter((a) => a.chain !== 'sui' && (a.network === 'mainnet' || a.chain === 'evm'))
+  const suiLists = suiHome ? [suiHome.balances, suiHome.legacy?.balances ?? null] : []
+  if (!accounts.length && !suiLists.length) return
   // One read per (chain, address): EVM networks share an address.
   const seen = new Set<string>()
   const reads = accounts.flatMap((a) => {
@@ -29,7 +32,8 @@ async function load() {
     seen.add(key)
     return [market.balances(chain, a.address).then((r) => Object.fromEntries(r.holdings.filter((h) => h.amount > 0).map((h) => [h.symbol, String(h.amount)])), () => null)]
   })
-  shared = mergeBalances(...(await Promise.all(reads))) ?? {}
+  const positive = (b: Record<string, string> | null) => (b ? Object.fromEntries(Object.entries(b).filter(([, v]) => Number(v) > 0)) : null)
+  shared = mergeBalances(...(await Promise.all(reads)), ...suiLists.map(positive)) ?? {}
   subs.forEach((f) => f(shared))
 }
 
