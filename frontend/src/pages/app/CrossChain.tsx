@@ -11,7 +11,7 @@ import { DoneButton } from '../../components/DoneButton'
 import { cleanAddress } from '../../lib/bytes'
 import { Link, useSearchParams } from 'react-router-dom'
 import { motion } from 'motion/react'
-import { ArrowDownLeft, ArrowRight, ArrowUpRight, ExternalLink, Loader2, Route as RouteIcon, ShoppingCart, TriangleAlert } from 'lucide-react'
+import { ArrowDownLeft, ArrowRight, ArrowUpRight, Check, CheckCircle2, ExternalLink, Loader2, Route as RouteIcon, ShoppingCart, TriangleAlert } from 'lucide-react'
 import { reviewStellar } from '../../components/StellarReview'
 import { useStellarState } from '../../components/StellarGate'
 import { Button, CopyText, Field, PageHead, Panel, Segmented, Skeleton, ago, cx } from '../../components/ui'
@@ -349,6 +349,52 @@ const Line = ({ k, v, sub }: { k: string; v: React.ReactNode; sub?: string }) =>
 
 /* ------------------------------------------------------------------ bring in */
 
+/** How long it usually takes: Bitcoin waits for confirmations, stablecoin chains settle in minutes. */
+const usualTime = (chain?: string) => (chain === 'btc' ? '20 to 60 minutes' : 'a few minutes')
+
+/** The route in three plain steps, before anything is asked. */
+function HowItWorks({ symbol = 'crypto', chainName = 'its network', chain }: { symbol?: string; chainName?: string; chain?: string }) {
+  const steps = [
+    ['Say how much', `Tell us how much ${symbol} you'll send. You get a one-time address for it.`],
+    ['Send it', `Send the ${symbol} on ${chainName} to that address, from any wallet or exchange.`],
+    ['Get dollars', `It's swapped for you and lands in your balance as USDC, usually in ${usualTime(chain)}.`],
+  ]
+  return (
+    <ol className="grid gap-2 sm:grid-cols-3">
+      {steps.map(([t, d], i) => (
+        <li key={t} className="rounded-2xl bg-raise/60 p-3">
+          <span className="grid size-6 place-items-center rounded-full bg-panel font-display text-xs font-semibold">{i + 1}</span>
+          <p className="mt-2 text-sm font-medium">{t}</p>
+          <p className="mt-0.5 text-xs text-dim">{d}</p>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+/** Where a one-time deposit is, in four steps, from the order's status. */
+const IN_STEP: Partial<Record<ReceiveStatus, number>> = { awaiting_deposit: 0, deposited: 1, incomplete: 1, processing: 2, received: 2, requires_attention: 2, credited: 3 }
+function InProgress({ o }: { o: ReceiveOrder }) {
+  const at = IN_STEP[o.status] ?? 0
+  const labels = [`Waiting for your ${o.from.symbol}`, `Seen on ${o.from.chainName}`, 'Swapping to USDC', 'In your balance']
+  return (
+    <ol className="space-y-2.5 rounded-2xl bg-raise/60 p-4">
+      {labels.map((l, i) => {
+        const done = i < at || o.status === 'credited'
+        const now = i === at && o.status !== 'credited'
+        return (
+          <li key={l} className={cx('flex items-center gap-2.5 text-sm', !done && !now && 'text-faint')}>
+            <span className={cx('grid size-5 shrink-0 place-items-center rounded-full', done ? 'bg-mint text-ink' : now ? 'bg-acid/20 text-acid-ink' : 'bg-panel')}>
+              {done ? <Check className="size-3" strokeWidth={3} /> : now ? <Loader2 className="size-3 animate-spin" /> : null}
+            </span>
+            <span className={cx(now && 'font-medium')}>{l}</span>
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
 /** What a wallet should scan: a BIP-21 link for Bitcoin (address and amount), the address elsewhere. */
 const payUri = (o: ReceiveOrder) => (o.from.chain === 'btc' ? `bitcoin:${o.deposit.address}?amount=${o.amount}` : o.deposit.address)
 
@@ -367,6 +413,14 @@ export function ReceiveFlow({ source }: { source?: string } = {}) {
     receiveCrypto.list(address).then((r) => setOrder(r.items.find((o) => o.status === 'awaiting_deposit' && Date.parse(o.deadline) > Date.now()) ?? null), () => {})
   }, [address, source])
 
+  // Follow the order so the steps move on their own.
+  const live = order && !['credited', 'refunded', 'failed', 'expired'].includes(order.status)
+  useEffect(() => {
+    if (!live || !order) return
+    const t = setInterval(() => receiveCrypto.get(address, order.id).then((r) => setOrder(r.order), () => {}), 15_000)
+    return () => clearInterval(t)
+  }, [live, order?.id, address]) // eslint-disable-line react-hooks/exhaustive-deps
+
   if (!opts) return <Skeleton className="h-80 w-full rounded-2xl" />
   if (!opts.available)
     return (
@@ -378,6 +432,20 @@ export function ReceiveFlow({ source }: { source?: string } = {}) {
     return (
       <Panel label={`Send ${order.from.symbol} on ${order.from.chainName}`} aside={source ? undefined : <RoutePill cctp={false} />}>
         <div className="space-y-4 p-5">
+          {order.status === 'credited' ? (
+            <p className="flex items-center gap-2 rounded-xl bg-mint/10 px-3.5 py-3 text-sm font-medium text-mint">
+              <CheckCircle2 className="size-5 shrink-0" /> {order.credited ?? order.expectedUsdc} USDC is in your balance.
+            </p>
+          ) : order.status in IN_STEP ? (
+            order.status !== 'awaiting_deposit' && <InProgress o={order} />
+          ) : (
+            <p className="rounded-xl bg-raise/60 px-3.5 py-3 text-sm">
+              <b>{IN_STATUS[order.status][0]}.</b>{' '}
+              {order.status === 'refunded' ? `The ${order.from.symbol} went back to ${short(order.refundTo)}.` : order.status === 'expired' ? 'Nothing arrived in time. Get a new address to try again.' : `Coins that can't be swapped go back to ${short(order.refundTo)}.`}
+            </p>
+          )}
+          {order.status === 'awaiting_deposit' && (
+          <>
           <p className="text-sm">
             Send exactly{' '}
             <span className="font-mono font-semibold">
@@ -404,6 +472,13 @@ export function ReceiveFlow({ source }: { source?: string } = {}) {
           <p className="flex gap-2 rounded-xl border border-warn/40 bg-warn/10 px-3 py-2 text-xs text-warn">
             <TriangleAlert className="size-4 shrink-0" /> Only {order.from.symbol} on {order.from.chainName}. Another token or network is lost, or refunded to {short(order.refundTo)}, not to Klyro.
           </p>
+          <p className="rounded-xl bg-raise/60 px-3 py-2 text-xs text-dim">
+            <b className="text-fg">Sending from an exchange?</b> Most take a withdrawal fee out of what you send. Add it on top so exactly {order.amount} {order.from.symbol} arrives, or the swap may stop and refund.
+          </p>
+          <InProgress o={order} />
+          <p className="text-center text-xs text-dim">This page updates by itself. Usually done in {usualTime(order.from.chain)} after you send.</p>
+          </>
+          )}
           <Button className="w-full" onClick={() => setOrder(null)}>
             New deposit address
           </Button>
@@ -428,7 +503,7 @@ export function ReceiveFlow({ source }: { source?: string } = {}) {
   return (
     <Panel label={source && s ? `${s.symbol} on ${s.chainName}` : 'Bring crypto in'} aside={source ? undefined : <RoutePill cctp={false} />}>
       <div className="space-y-4 p-5">
-        <p className="text-sm text-dim">{source ? 'Say how much you will send and get a one-time address. It arrives in your account as dollars (USDC).' : 'Send BTC, USDT or USDC from another network. It arrives here as USDC on Stellar.'}</p>
+        <HowItWorks symbol={s?.symbol} chainName={s?.chainName} chain={s?.chain} />
         {!source && <Select label="Send from" value={src} onChange={setSrc} options={opts.sources.map((x) => ({ value: x.assetId, label: `${x.symbol} on ${x.chainName}` }))} />}
         <Field label="Amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} suffix={s?.symbol} hint={s?.symbol === 'BTC' ? 'The bridge sets a minimum, about 0.000083 BTC (around $4) right now.' : 'The bridge sets a small minimum; it tells you if the amount is too low.'} />
         <Field
@@ -436,7 +511,7 @@ export function ReceiveFlow({ source }: { source?: string } = {}) {
           placeholder={s?.chain === 'btc' ? 'bc1…' : s?.chain === 'tron' ? 'T…' : 'Your address there'}
           value={refund}
           onChange={(e) => setRefund(cleanAddress(e.target.value))}
-          hint="If the swap can't complete, it goes back here. Use an address you control, not an exchange deposit address."
+          hint="Only used if something goes wrong: if the swap can't finish, the coins go back here. Use an address you control, not an exchange deposit address."
         />
         <Button variant="primary" className="w-full" disabled={busy || !s || !(Number(amount) > 0) || refund.trim().length < 20} onClick={go}>
           {busy ? 'Getting an address…' : 'Get deposit address'}
