@@ -17,7 +17,7 @@ import { z } from 'zod'
 import { SuiGrpcClient } from '@mysten/sui/grpc'
 import { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519'
 import { PasskeyPublicKey } from '@mysten/sui/keypairs/passkey'
-import { Transaction } from '@mysten/sui/transactions'
+import { Transaction, coinWithBalance } from '@mysten/sui/transactions'
 import { messageWithIntent } from '@mysten/sui/cryptography'
 import { bcs } from '@mysten/sui/bcs'
 import { normalizeStructTag, toBase64 } from '@mysten/sui/utils'
@@ -73,24 +73,29 @@ export async function balances(n: SuiNet, owner: string) {
   return out
 }
 
-/** A sponsored transfer from `sender`; gas comes from the sponsor's coins. */
+/**
+ * A sponsored transfer from `sender`. Sui now keeps funds either as coin objects or as a plain
+ * balance on the address; the SDK's coinWithBalance takes the amount from either (coins first, then
+ * `coin::redeem_funds`, any rest back to the sender with `coin::send_funds`). Gas is the sponsor's,
+ * from its coins or its address balance: the SDK picks.
+ */
 export async function buildTransfer(n: SuiNet, sender: string, to: string, asset: 'SUI' | 'USDC', amount: bigint) {
+  if (asset === 'USDC' && !n.usdc) throw bad('USDC is not on this Sui network.', 'unsupported')
+  const type = asset === 'SUI' ? COIN.SUI.type : n.usdc
+  const { balance } = await n.client.getBalance({ owner: sender, coinType: type })
+  if (BigInt(balance.balance) < amount) throw bad(BigInt(balance.balance) === 0n ? `No ${asset} in this account.` : `Not enough ${asset} in this account.`, 'balance')
+  const sponsor = await n.client.getBalance({ owner: n.sponsor.toSuiAddress(), coinType: COIN.SUI.type })
+  if (BigInt(sponsor.balance.balance) < GAS_BUDGET) throw unavailable('Klyro cannot sponsor Sui gas right now.', 'sponsor_empty')
   const tx = new Transaction()
   tx.setSender(sender)
   tx.setGasOwner(n.sponsor.toSuiAddress())
-  // The sender's own coins of that type (never the sponsor's gas coin).
-  if (asset === 'USDC' && !n.usdc) throw bad('USDC is not on this Sui network.', 'unsupported')
-  const { objects: coins } = await n.client.listCoins({ owner: sender, coinType: asset === 'SUI' ? COIN.SUI.type : n.usdc })
-  if (!coins.length) throw bad(`No ${asset} in this account.`, 'balance')
-  const [first, ...rest] = coins.map((c) => tx.object(c.objectId))
-  if (rest.length) tx.mergeCoins(first, rest)
-  tx.transferObjects([tx.splitCoins(first, [amount])], to)
-  const { objects: gas } = await n.client.listCoins({ owner: n.sponsor.toSuiAddress(), coinType: COIN.SUI.type })
-  if (!gas.length) throw unavailable('Klyro cannot sponsor Sui gas right now.', 'sponsor_empty')
-  tx.setGasPayment(gas.slice(0, 1).map((c) => ({ objectId: c.objectId, version: c.version, digest: c.digest })))
-  tx.setGasBudget(20_000_000)
+  tx.setGasBudget(GAS_BUDGET)
+  // useGasCoin: false, so the sender's SUI never comes from (or becomes) the sponsor's gas coin.
+  tx.transferObjects([coinWithBalance({ type, balance: amount, useGasCoin: false })], to)
   return tx.build({ client: n.client })
 }
+
+const GAS_BUDGET = 20_000_000n
 
 /** The passkey signature in Sui's wire format: 0x06 || bcs(PasskeyAuthenticator). */
 export function passkeySignature(publicKey: Uint8Array, authenticatorData: Uint8Array, clientDataJSON: Uint8Array, rawSig: Uint8Array) {

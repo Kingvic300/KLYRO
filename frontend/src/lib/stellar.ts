@@ -746,16 +746,22 @@ export async function signSuiTransfer(review: { challenge: string | null; txByte
   return { publicKey: rec.publicKey, assertion: assertionWire(a) }
 }
 
-/** Object types from Mysten's public full node: a source independent of Klyro's server. */
+/**
+ * Object types from Mysten's public Sui GraphQL service: a source independent of Klyro's server.
+ * (Public full nodes no longer answer JSON-RPC.) Keys are the ids in Sui's long form.
+ */
 async function suiObjectTypes(network: string, ids: string[]): Promise<Record<string, string>> {
-  const r = await fetch(`https://fullnode.${network}.sui.io:443`, {
+  const r = await fetch(`https://graphql.${network}.sui.io/graphql`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'sui_multiGetObjects', params: [ids, { showType: true }] }),
+    body: JSON.stringify({
+      query: 'query($keys:[ObjectKey!]!){ multiGetObjects(keys:$keys){ address asMoveObject { contents { type { repr } } } } }',
+      variables: { keys: ids.map((address) => ({ address })) },
+    }),
     signal: AbortSignal.timeout(10_000),
   })
-  const j = (await r.json()) as { result?: { data?: { objectId: string; type?: string } }[] }
-  return Object.fromEntries((j.result ?? []).flatMap((o) => (o.data?.type ? [[o.data.objectId, o.data.type]] : [])))
+  const j = (await r.json()) as { data?: { multiGetObjects?: ({ address: string; asMoveObject?: { contents?: { type?: { repr?: string } } } } | null)[] } }
+  return Object.fromEntries((j.data?.multiGetObjects ?? []).flatMap((o) => (o?.asMoveObject?.contents?.type?.repr ? [[o.address, o.asMoveObject.contents.type.repr]] : [])))
 }
 
 /** Klyro's fee address on mainnet, pinned in the app so a compromised server cannot name another. */
