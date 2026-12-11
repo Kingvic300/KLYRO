@@ -216,11 +216,6 @@ export interface Prepared {
   validUntil?: number
   /** What this device asked for (set here, never taken from the server's answer). */
   request?: { account: string; action: StellarAction }
-  /** Starknet: the account, calls, nonce and expiry the payload hashes, checked here before signing. */
-  account?: string
-  calls?: { to: string; selector: string; calldata: string[] }[]
-  nonce?: string
-  expiresAt?: number
 }
 export interface Sent {
   hash: string
@@ -926,28 +921,6 @@ async function checkStellar(p: Prepared, request = p.request) {
   }
 }
 
-/**
- * Klyro's Starknet fee address on mainnet, pinned in the app. Empty until Klyro runs Starknet mainnet:
- * until then a mainnet Starknet payload is refused rather than checked against the server's word.
- */
-const STARKNET_MAINNET_FEE_COLLECTOR = ''
-
-/** Checks a prepared Starknet action against what this device asked for (T-1). Throws when it does not match. */
-async function checkStarknet(p: Prepared, request = p.request) {
-  if (!p.payload || !p.calls || !p.account || p.nonce === undefined || p.expiresAt === undefined || !request) throw new StellarError('This request cannot be checked on this device. Update Klyro and try again.', 'unverifiable', 400)
-  const [{ checkStarknetPayload }, cfg] = await Promise.all([import('@klyro/sdk/verify/starknet'), starknetConfig()])
-  if (!cfg.enabled || !cfg.network) throw new StellarError('Starknet is not available right now.', 'unavailable', 503)
-  // The account and nonce come from the server: both are inside the signed hash, so a wrong one only makes the signature useless.
-  const feeCollector = cfg.network === 'mainnet' ? STARKNET_MAINNET_FEE_COLLECTOR : ((import.meta.env.VITE_STARKNET_FEE_COLLECTOR as string | undefined) ?? cfg.relayer ?? '')
-  if (!feeCollector) throw new StellarError('This request cannot be checked on this device yet. Update Klyro and try again.', 'unverifiable', 400)
-  const usdc = cfg.network === 'sepolia' ? cfg.tokens?.find((t) => t.symbol === 'USDC')?.contract : undefined
-  try {
-    return checkStarknetPayload({ calls: p.calls, payload: fromB64url(p.payload), account: p.account, network: cfg.network, nonce: p.nonce, expiresAt: p.expiresAt, action: request.action as never, feeCollector, ...(usdc ? { usdc } : {}) })
-  } catch (e) {
-    throw new StellarError((e as Error).message, 'payload_mismatch', 400)
-  }
-}
-
 export const evm = {
   account: (publicKey: string) =>
     call<{ wallet: string; canSend: boolean; networks: { network: string; name: string; address?: string; deployed?: boolean; balances?: Record<string, string>; explorer?: string; error?: string }[] }>('GET', `/v1/evm/account?publicKey=${encodeURIComponent(publicKey)}`),
@@ -1173,7 +1146,8 @@ export async function signAndSubmit(p: Prepared, rec: PasskeyRecord) {
 /** Signs with the passkey now; the returned function submits it (so a payment can wait for an undo window). */
 export async function signPrepared(p: Prepared, rec: PasskeyRecord, network: Network = 'stellar'): Promise<() => Promise<Sent>> {
   if (!p.id || !p.payload) throw new StellarError('This action was blocked.', 'blocked', 400)
-  await (network === 'starknet' ? checkStarknet(p) : checkStellar(p))
+  // Starknet payloads are not yet checked on the device (docs/MULTICHAIN_PLAN.md, M-5).
+  if (network === 'stellar') await checkStellar(p)
   const a = await signChallenge(rec, fromB64url(p.payload))
   return () => (network === 'starknet' ? starknet.submit : stellar.submit)(p.id!, rec.publicKey, assertionWire(a))
 }
@@ -1213,8 +1187,7 @@ export const starknet = {
   state: (wallet: string) => call<StarknetState>('GET', `/v1/starknet/wallets/${wallet}`),
   incoming: (wallet: string) => call<{ items: { asset: string; from: string; amount: string; at: string | null; tx: string; explorer: string }[] }>('GET', `/v1/starknet/wallets/${wallet}/incoming`),
   timeline: (wallet: string, kind?: string) => call<{ items: TimelineItem[] }>('GET', `/v1/starknet/wallets/${wallet}/timeline?limit=100${kind ? `&kind=${kind}` : ''}`, undefined, true),
-  prepare: (wallet: string, action: StellarAction, feeMode: FeeMode = 'auto', publicKey?: string) =>
-    call<Prepared>('POST', '/v1/starknet/prepare', { wallet, action, feeMode, ...(publicKey ? { publicKey } : {}) }).then((r) => ({ ...r, request: { account: wallet, action } })),
+  prepare: (wallet: string, action: StellarAction, feeMode: FeeMode = 'auto', publicKey?: string) => call<Prepared>('POST', '/v1/starknet/prepare', { wallet, action, feeMode, ...(publicKey ? { publicKey } : {}) }),
   submit: (id: string, publicKey: string, assertion: Record<string, string>) => call<Sent>('POST', '/v1/starknet/submit', { id, publicKey, assertion }),
 }
 
@@ -1240,23 +1213,19 @@ export interface JointPrepared {
 }
 /**
  * Signs a joint challenge once with the passkey; the returned function submits it to every network.
- * Checked here first: the challenge is sha256(KLYRO_JOINT_V1 || hashes), and every hash is the payload
- * of one of `parts`, each checked like any payload on its network (T-1).
+ * Checked here first: the challenge is sha256(KLYRO_JOINT_V1 || hashes), and the Stellar part's hash
+ * is the payload of `stellarPart`, which is checked like any Stellar payload (T-1).
  */
-export async function signJoint(joint: JointPrepared, rec: PasskeyRecord, parts: Prepared[]): Promise<() => Promise<JointResult[]>> {
-  // Every part of the challenge must be here and check out: nothing in it is signed unseen.
-  if (!joint.parts?.length || !joint.hashes || joint.hashes.length !== joint.parts.length) throw new StellarError('This change cannot be checked on this device. Confirm it from the device that started it.', 'unverifiable', 400)
+export async function signJoint(joint: JointPrepared, rec: PasskeyRecord, stellarPart?: Prepared): Promise<() => Promise<JointResult[]>> {
+  const at = joint.parts?.findIndex((x) => x.network === 'stellar') ?? -1
+  if (!stellarPart || !joint.hashes || at < 0 || joint.hashes[at] !== stellarPart.payload) throw new StellarError('This change cannot be checked on this device. Confirm it from the device that started it.', 'unverifiable', 400)
   const enc = new TextEncoder().encode('KLYRO_JOINT_V1')
   const hashes = joint.hashes.map(fromB64url)
   const msg = new Uint8Array(enc.length + 32 * hashes.length)
   msg.set(enc)
   hashes.forEach((h, i) => msg.set(h, enc.length + 32 * i))
   if (toB64url(sha256(msg)) !== joint.payload.replace(/=+$/, '')) throw new StellarError('This request does not match what you asked for. Nothing was signed.', 'payload_mismatch', 400)
-  for (const [k, part] of joint.parts.entries()) {
-    const p = parts.find((x) => x.id === part.id)
-    if (!p?.payload || p.payload.replace(/=+$/, '') !== joint.hashes[k]!.replace(/=+$/, '')) throw new StellarError('This change cannot be checked on this device. Confirm it from the device that started it.', 'unverifiable', 400)
-    await (part.network === 'starknet' ? checkStarknet(p) : checkStellar(p))
-  }
+  await checkStellar(stellarPart)
   const a = await signChallenge(rec, fromB64url(joint.payload))
   return async () => (await walletJoint.submit(joint.id, rec.publicKey, assertionWire(a))).results
 }
@@ -1543,9 +1512,6 @@ export interface ApprovalRequest {
   validUntil?: number
   action?: StellarAction | null
   entry?: string | null
-  /** Every part the approval covers, with what was built for it, so the phone checks each before signing. */
-  parts?: { network: Network; id: string; payload: string; action: StellarAction; entry?: string; validUntil?: number; account?: string; calls?: Prepared['calls']; nonce?: string; expiresAt?: number }[] | null
-  hashes?: string[] | null
   result?: Sent | null
   error?: string | null
 }
