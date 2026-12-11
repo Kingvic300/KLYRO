@@ -47,7 +47,7 @@ export function Select<T extends string>({
 }
 
 /** "USDC on Stellar" → title "USDC", subtitle "on Stellar", when no description is given. */
-const split = (o: { label: string; description?: string }) => {
+const split = (o: { label: string; description?: string }): [string, string | undefined] => {
   if (o.description) return [o.label, o.description]
   const i = o.label.indexOf(' on ')
   return i > 0 ? [o.label.slice(0, i), o.label.slice(i + 1)] : [o.label, undefined]
