@@ -34,8 +34,8 @@ import { fmtNgn, useWorth } from '../../lib/worth'
 import { Mark } from '../../components/Logo'
 import { AnimatedNumber, ThemeToggle, cx, ease, stagger } from '../../components/ui'
 import { useStellarState } from '../../components/StellarGate'
+import { useStarknetState, useWalletBalances } from '../../components/StarknetState'
 import { sui } from '../../lib/stellar'
-import { useStarknetState } from '../../components/StarknetState'
 import { fmtUsd } from '../../lib/solana'
 import { getState, lock, sessionExpired, setState, useStore } from '../../lib/store'
 import { SHORTCUTS, typing } from '../../lib/shortcuts'
@@ -303,8 +303,9 @@ function useReceiveNets() {
 
 function AccountMenu() {
   const account = useStore((s) => s.account)!
-  const { address: stellarAddress, state } = useStellarState()
-  const worth = useWorth(state?.balances)
+  const { address: stellarAddress } = useStellarState()
+  // Every chain added up, the same total Home shows.
+  const worth = useWorth(useWalletBalances().balances)
   const nets = useReceiveNets()
   const [me] = useMyUsername()
   const [open, setOpen] = useState(false)

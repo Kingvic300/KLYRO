@@ -7,7 +7,7 @@ import { Logo, Mark } from '../../components/Logo'
 import { BalanceEye, Money } from '../../components/Privacy'
 import { useSetupSteps } from '../../components/SetupChecklist'
 import { Avatar } from '../../components/Pro'
-import { useStellarState } from '../../components/StellarGate'
+import { useWalletBalances } from '../../components/StarknetState'
 import { daysLeft, useMyUsername } from '../../components/Username'
 import { AnimatedNumber, cx } from '../../components/ui'
 import { payLink } from '../../lib/payees'
@@ -176,8 +176,8 @@ export function Rail({ collapsed, onToggle, pathname }: { collapsed: boolean; on
 /** Who this wallet is and what it holds, in naira. Opens Settings (profile, username, phone). */
 function AccountCard({ collapsed }: { collapsed: boolean }) {
   const account = useStore((s) => s.account)!
-  const { state } = useStellarState()
-  const worth = useWorth(state?.balances)
+  // Every chain added up, the same total Home shows.
+  const worth = useWorth(useWalletBalances().balances)
   const [me] = useMyUsername()
   const address = useStore((s) => s.stellar?.address)
   if (collapsed)
