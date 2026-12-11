@@ -4,7 +4,7 @@
  * loads; what has been read is remembered on this device.
  */
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
-import { stellar, stellarConfig, short, usernames, StellarError } from './stellar'
+import { buy, stellar, stellarConfig, short, usernames, StellarError } from './stellar'
 import { getState, useStore } from './store'
 import { nameFor } from './payees'
 import { dueOf } from '../components/HomeCards'
@@ -88,14 +88,20 @@ async function settle<T>(p: Promise<T>): Promise<T | null> {
 async function gather(address: string) {
   const who = (a: string) => nameFor(a) ?? short(a)
   const paymaster = (await stellarConfig()).paymaster
-  const [incoming, asks, requests, timeline, name] = await Promise.all([
+  const [incoming, asks, requests, timeline, name, buys] = await Promise.all([
     settle(stellar.incoming(address)),
     settle(stellar.asksIncoming(address)),
     settle(stellar.requests(address)),
     settle(stellar.timeline(address)),
     settle(usernames.of(address)),
+    settle(buy.list(address)),
   ])
   const out: Note[] = []
+  // A token bought with naira lands on another chain: news once Klyro has seen it arrive there.
+  for (const o of buys?.items ?? []) {
+    if (o.to.chain === 'stellar' || o.stage !== 'COMPLETED') continue
+    out.push({ id: `buy:${o.id}`, kind: 'money', title: `Received ${o.expectedOut ? `${+o.expectedOut} ` : ''}${o.to.symbol}`, body: `Bought with naira · in your ${o.to.chainName} wallet`, at: Date.parse(o.createdAt), to: '/app/history?filter=in' })
+  }
   for (const i of incoming?.items ?? []) {
     const amount = i.amount.replace(/\.?0+$/, '')
     if (paymaster && i.from === paymaster) {
