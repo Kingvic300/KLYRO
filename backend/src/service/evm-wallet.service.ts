@@ -30,6 +30,7 @@ import {
 import { decodeB64, randomToken } from '../utils/encoding'
 import { normalizeSignature, verifyAssertion } from './auth/webauthn'
 import { identityOf } from './identity.service'
+import { countOp } from './treasury/volume'
 import { usdPrice } from '../gateway/market'
 import { stellarNet } from './stellar/net'
 import { readAccount } from './stellar/state'
@@ -213,6 +214,7 @@ export class EvmWalletService {
       ctx.log.warn({ err: (e as Error).message, network: n.id, wallet: prep.wallet }, 'evm operation refused')
       throw new ApiError(422, 'refused', `${n.name} refused the transaction. Nothing was sent.`)
     }
+    await countOp(ctx, n.id)
     const day = `evm:ops:${prep.wallet}:${n.id}:${today()}`
     await ctx.redis.multi().incr(day).expire(day, 2 * 86_400).exec()
     if (!res.success) throw new ApiError(422, 'refused', `The transaction ran on ${n.name} but did not go through. Nothing was sent. ${res.explorer}`)

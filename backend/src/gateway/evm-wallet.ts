@@ -57,7 +57,10 @@ const NETS: Record<'mainnet' | 'testnet', EvmNet[]> = {
   ],
 }
 
-export const evmNets = (ctx: Ctx) => NETS[ctx.cfg.STELLAR_NETWORK === 'mainnet' ? 'mainnet' : 'testnet']
+export const evmNets = (ctx: Ctx) => {
+  const on = new Set(ctx.cfg.EVM_WALLET_NETWORKS.split(',').map((x) => x.trim()))
+  return NETS[ctx.cfg.STELLAR_NETWORK === 'mainnet' ? 'mainnet' : 'testnet'].filter((n) => on.has(n.id))
+}
 export const evmNet = (ctx: Ctx, id: string) => evmNets(ctx).find((n) => n.id === id) ?? null
 
 export const WALLET_ABI = parseAbi([

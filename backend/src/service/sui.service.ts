@@ -8,6 +8,7 @@ import { Transaction } from '@mysten/sui/transactions'
 import type { Ctx } from '../configuration/context'
 import { InjectCtx } from '../configuration/ctx'
 import { usdPrice } from '../gateway/market'
+import { countOp } from './treasury/volume'
 import { parseBody } from '../decorators/params.decorator'
 import { ApiError, bad, unavailable } from '../exception/errors'
 import { b64Field } from '../dtos/common.dto'
@@ -200,6 +201,7 @@ export class SuiService {
       throw new ApiError(422, 'refused', why)
     }
     await n.client.waitForTransaction({ digest: t.digest })
+    if (!selfPaid(bytes, prep.sender)) await countOp(ctx, 'sui')
     const result = { digest: t.digest, explorer: `https://suiscan.xyz/${n.name}/tx/${t.digest}` }
     // Approved on a phone for a computer: the computer learns the outcome from the approval.
     await settleApproval(ctx, i.id, { status: 'approved', result })

@@ -89,6 +89,8 @@ const Env = z.object({
    * the operations. Its own key, apart from BASE_RELAYER_KEY, so CCTP keeps its own funded key.
    */
   EVM_RELAYER_KEY: z.string().regex(/^0x[0-9a-fA-F]{64}$/).optional(),
+  /** Which networks the wallets run on, comma-separated (mainnet: ethereum, base, monad). Ethereum is off until its gas float is funded. */
+  EVM_WALLET_NETWORKS: z.string().default('base,monad,sepolia,base-sepolia'),
   /** Who owns the paymaster (can withdraw its deposit): 0x address. Part of its CREATE2 address. */
   EVM_PAYMASTER_OWNER: z.string().regex(/^0x[0-9a-fA-F]{40}$/).optional(),
   /** Sponsored operations per wallet per day, per chain. */
@@ -101,6 +103,25 @@ const Env = z.object({
   EVM_FEE_MIN_USD: z.coerce.number().min(0).max(5).default(0.01),
   /** Where those fees go (0x). Defaults to the relayer, so fees refill the gas it fronts. */
   EVM_FEE_COLLECTOR: z.string().regex(/^0x[0-9a-fA-F]{40}$/).optional(),
+  /**
+   * The gas treasury: Klyro's gas money on Ethereum, Base, Monad, Sui and Stellar (relayers, paymaster
+   * deposits, the Sui sponsor, the Stellar fee account) and the fees users paid there, pooled and
+   * shared out by each chain's sponsored transactions over TREASURY_WINDOW_DAYS. Moves run through
+   * 1Click (NEAR Intents). Off by default.
+   */
+  TREASURY_ENABLED: bool.default(false),
+  TREASURY_WINDOW_DAYS: int.min(1).max(90).default(7),
+  /** Every chain keeps at least this much gas (USD), however quiet it is. */
+  TREASURY_MIN_CHAIN_USD: z.coerce.number().min(0).default(1),
+  /** Moves smaller than this (USD) are left for later; 0 moves any amount the bridge accepts. */
+  TREASURY_MIN_MOVE_USD: z.coerce.number().min(0).default(0),
+  /** Safety caps: the most one move, and all moves in a day, may carry (USD). */
+  TREASURY_MAX_MOVE_USD: z.coerce.number().positive().default(100),
+  TREASURY_DAILY_MAX_USD: z.coerce.number().positive().default(300),
+  /** USDC the Stellar fee account keeps for refunds, bills and bridges (never moved). */
+  TREASURY_STELLAR_USDC_FLOAT: z.coerce.number().min(0).default(50),
+  /** XLM the Stellar fee account keeps for reserves and new accounts, on top of its target (never moved). */
+  TREASURY_STELLAR_XLM_KEEP: z.coerce.number().min(0).default(20),
   /** CCTP destinations switched on, comma-separated (base, ethereum, arbitrum, optimism, polygon, avalanche, unichain, linea, sonic). Fund the relayer's gas on each first. */
   CCTP_CHAINS: z.string().default('base'),
   /** Klyro's flat fee on every cross-chain transfer (CCTP, bridge out, bridge in), in USDC; on top of the percentage and gas. */

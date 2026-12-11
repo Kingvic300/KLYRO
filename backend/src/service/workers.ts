@@ -9,6 +9,7 @@ import { automationTick } from './stellar/automations'
 import { receiptTick } from './stellar/receipts'
 import { webhookTick } from './stellar/webhooks'
 import { bridgeTick } from './stellar/bridge'
+import { treasuryTick } from './treasury/treasury'
 import { moveTick } from './wallet/move'
 import { cashoutTick } from './stellar/cashout'
 import { onrampTick } from './stellar/onramp'
@@ -28,7 +29,7 @@ export const cleanupTick = (ctx: Ctx) =>
 /** One pass of every worker, for hosts without background processes (GET /v1/cron/tick). */
 export async function tickAll(ctx: Ctx) {
   const out: Record<string, string> = {}
-  for (const [name, fn] of [['relay', relayTick], ['recovery', recoveryTick], ['notify', notifyTick], ['indexer', indexTick], ['recurring', recurringTick], ['automations', automationTick], ['receipts', receiptTick], ['webhooks', webhookTick], ['bridge', bridgeTick], ['moves', moveTick], ['cashout', cashoutTick], ['onramp', onrampTick], ['buy-verify', buyVerifyTick], ['bills', billsTick], ['deposits', depositTick], ['ledger', ledgerTick], ['payments', paymentsTick], ['cctp', cctpTick], ['bridge-in', bridgeInTick], ['stellar-upkeep', upkeepTick], ['cleanup', cleanupTick]] as const) {
+  for (const [name, fn] of [['relay', relayTick], ['recovery', recoveryTick], ['notify', notifyTick], ['indexer', indexTick], ['recurring', recurringTick], ['automations', automationTick], ['receipts', receiptTick], ['webhooks', webhookTick], ['bridge', bridgeTick], ['moves', moveTick], ['cashout', cashoutTick], ['onramp', onrampTick], ['buy-verify', buyVerifyTick], ['bills', billsTick], ['deposits', depositTick], ['ledger', ledgerTick], ['payments', paymentsTick], ['cctp', cctpTick], ['bridge-in', bridgeInTick], ['stellar-upkeep', upkeepTick], ['treasury', treasuryTick], ['cleanup', cleanupTick]] as const) {
     try {
       await (fn as (c: Ctx) => Promise<unknown>)(ctx)
       out[name] = 'ok'
@@ -78,6 +79,8 @@ export function startWorkers(ctx: Ctx, opts: { relayMs?: number; indexMs?: numbe
   // Daily: the books against the orders and against Linq. Logged; staff see it at /v1/admin/ledger/reconcile.
   loop('ledger-reconcile', 86_400_000, () => reconcileTick(ctx))
   loop('stellar-upkeep', 3_600_000, () => upkeepTick(ctx))
+  // Hourly: Klyro's gas money shared across chains by their use (off unless TREASURY_ENABLED).
+  loop('treasury', 3_600_000, () => treasuryTick(ctx))
   loop('cleanup', 3_600_000, () => cleanupTick(ctx))
   return async () => {
     stopped = true

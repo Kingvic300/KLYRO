@@ -37,6 +37,7 @@ export const CHAINS: Record<string, { name: string; address: { test(a: string): 
   btc: { name: 'Bitcoin', address: { test: EXTRA_FORMATS.bitcoin } },
   eth: { name: 'Ethereum', address: EVM },
   base: { name: 'Base', address: EVM },
+  monad: { name: 'Monad', address: EVM },
   arb: { name: 'Arbitrum', address: EVM },
   op: { name: 'Optimism', address: EVM },
   pol: { name: 'Polygon', address: EVM },
@@ -65,7 +66,7 @@ export async function flatFeeIn(ctx: Ctx, asset: 'USDC' | 'XLM'): Promise<bigint
   return BigInt(Math.ceil((usd / xlm) * 1e7))
 }
 
-const SYMBOLS = new Set(['USDC', 'USDT', 'BTC', 'ETH', 'SOL', 'SUI', 'STRK'])
+const SYMBOLS = new Set(['USDC', 'USDT', 'BTC', 'ETH', 'SOL', 'SUI', 'STRK', 'MON'])
 
 interface OcToken {
   assetId: string
