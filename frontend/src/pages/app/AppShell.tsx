@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { NavLink, useLocation, useNavigate, useOutlet } from 'react-router-dom'
 import { AnimatePresence, motion, useDragControls } from 'motion/react'
 import {
-  ArrowLeftRight,
   Banknote,
   PieChart,
   QrCode,

@@ -125,7 +125,7 @@ export function useHistory() {
     const out: Row[] = []
     const seen = new Set<string>()
     // The payment to Klyro that funds a cross-chain send is part of that send, not a row of its own.
-    const bridgePaid = new Map<string, StellarAction>()
+    const bridgePaid = new Map<string, { amount: string; asset: string }>()
     for (const e of tl.data?.items ?? []) {
       const t = paidTransfer(e)
       const id = t?.memo && /^Bridge (brg_\w+)$/.exec(t.memo)?.[1]
