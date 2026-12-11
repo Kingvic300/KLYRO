@@ -12,7 +12,7 @@ import type { Ctx } from '../../configuration/context'
 import { balances, suiAddress, type SuiNet } from '../../gateway/sui'
 import { identityOf } from '../identity.service'
 import { stellarNet } from '../stellar/net'
-import { readAccount } from '../stellar/state'
+import { readKeys } from '../stellar/state'
 
 /** A multisig's keys as base64 of 33-byte passkey keys. */
 export interface SuiPlan {
@@ -30,15 +30,12 @@ export const compressedB64 = (k: Uint8Array) => b64(suiMultisig([k]).devices[0])
 export async function walletPlan(ctx: Ctx, wallet: string): Promise<{ address: string; plan: SuiPlan } | null> {
   const n = stellarNet(ctx)
   if (!n) return null
-  const st = await readAccount(n, wallet)
+  const st = await readKeys(n, wallet)
   if (!st.passkeys.length) return null
   const threshold = Math.max(SUI_MIN_THRESHOLD, st.recoveryConfig?.threshold ?? 0)
-  const guardians: Uint8Array[] = []
-  for (const g of st.recoveryConfig?.guardians ?? []) {
-    if (!g.startsWith('C')) continue
-    const gs = await readAccount(n, g).catch(() => null)
-    if (gs?.passkeys[0]) guardians.push(dec(gs.passkeys[0]))
-  }
+  // Guardians in parallel, kept in their configured order.
+  const firsts = await Promise.all((st.recoveryConfig?.guardians ?? []).filter((g) => g.startsWith('C')).map((g) => readKeys(n, g).then((gs) => gs.passkeys[0] ?? null, () => null)))
+  const guardians = firsts.filter((k): k is string => !!k).map(dec)
   const ms = suiMultisig(st.passkeys.map(dec), guardians, threshold)
   return { address: ms.address, plan: { devices: ms.devices.map(b64), guardians: ms.guardians.map(b64), threshold: ms.threshold } }
 }
@@ -54,11 +51,13 @@ export async function suiHome(ctx: Ctx, n: SuiNet, wallet: string) {
   const now = await walletPlan(ctx, wallet)
   if (!now) return null
   const { address, plan } = now
-  await ctx.db.query(
-    `insert into sui_accounts (address, wallet, network, devices, guardians, threshold) values ($1, $2, $3, $4, $5, $6) on conflict (address) do nothing`,
-    [address, wallet, n.name, plan.devices, plan.guardians, plan.threshold],
-  )
-  const who = await identityOf(ctx, wallet)
+  const [, who] = await Promise.all([
+    ctx.db.query(
+      `insert into sui_accounts (address, wallet, network, devices, guardians, threshold) values ($1, $2, $3, $4, $5, $6) on conflict (address) do nothing`,
+      [address, wallet, n.name, plan.devices, plan.guardians, plan.threshold],
+    ),
+    identityOf(ctx, wallet),
+  ])
   if (who) await ctx.db.query(`update chain_accounts set address = $4, updated_at = now() where identity_id = $1 and chain = $2 and network = $3 and address <> $4`, [who.id, 'sui', n.name, address])
   const { rows } = await ctx.db.query<{ address: string; devices: string[]; guardians: string[]; threshold: number }>(
     `select address, devices, guardians, threshold from sui_accounts where wallet = $1 and network = $2 and address <> $3 order by created_at desc`,
@@ -85,11 +84,14 @@ export function moverOf(e: EarlierAccount, current: SuiPlan, nativeKey: string |
 export async function suiHomeView(ctx: Ctx, n: SuiNet, wallet: string) {
   const h = await suiHome(ctx, n, wallet)
   if (!h) return null
-  const [bal, ...olds] = await Promise.all([balances(n, h.address), ...h.earlier.map((e) => balances(n, e.address))])
-  const { rows: rescues } = await ctx.db.query<{ id: string; from_address: string; asset: string }>(
-    `select id, from_address, asset from sui_rescues where ward = $1 and status = 'collecting' and expires_at > now()`,
-    [wallet],
-  )
+  const [{ rows: rescues }, bal, ...olds] = await Promise.all([
+    ctx.db.query<{ id: string; from_address: string; asset: string }>(
+      `select id, from_address, asset from sui_rescues where ward = $1 and status = 'collecting' and expires_at > now()`,
+      [wallet],
+    ),
+    balances(n, h.address),
+    ...h.earlier.map((e) => balances(n, e.address)),
+  ])
   const earlier = h.earlier
     .map((e, i) => ({ ...e, balances: olds[i], mover: moverOf(e, h.plan, h.native), rescues: rescues.filter((r) => r.from_address === e.address).map((r) => ({ id: r.id, asset: r.asset })) }))
     .filter((e) => Number(e.balances.SUI) > 0 || Number(e.balances.USDC) > 0)

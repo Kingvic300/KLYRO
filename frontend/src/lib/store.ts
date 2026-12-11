@@ -257,6 +257,7 @@ export function signOut() {
   try {
     sessionStorage.removeItem(SESSION_FLAG)
     localStorage.removeItem(STELLAR_TOKEN)
+    localStorage.removeItem('klyro.chainBalances')
   } catch {
     /* ignore */
   }
@@ -298,6 +299,7 @@ export function markUnlocked() {
 
 export function resetDevice() {
   localStorage.removeItem(KEY)
+  localStorage.removeItem('klyro.chainBalances')
   state = initial
   listeners.forEach((l) => l())
 }

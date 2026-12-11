@@ -780,14 +780,26 @@ export interface SuiRescue {
   error: string | null
   expiresAt: number
 }
+type SuiConfig = { enabled: boolean; network?: string; sponsor?: string }
+let suiConfig: Promise<SuiConfig> | null = null
+/** One Sui home read per wallet at a time, reused for 5s: Pay, the Sui panel and the balance all ask at once. */
+const suiHomes = new Map<string, { at: number; p: Promise<SuiHome> }>()
 export const sui = {
-  config: () => call<{ enabled: boolean; network?: string; sponsor?: string }>('GET', '/v1/sui/config'),
+  /** Fixed per deployment: read once per page load (a failed read is retried next time). */
+  config: () => (suiConfig ??= call<SuiConfig>('GET', '/v1/sui/config').catch((e) => ((suiConfig = null), Promise.reject(e)))),
   account: (publicKey: string) => call<{ address: string; balances: Record<string, string> }>('GET', `/v1/sui/account?publicKey=${encodeURIComponent(publicKey)}`),
   prepare: (body: SuiRequest) =>
     call<{ id: string | null; challenge: string | null; txBytes?: string; plan?: SuiPlan | null; fee?: { to: string; units: string }; blocked: boolean; preview: { title: string; summary: string; effects: { asset: string; delta: string }[]; risks: Risk[] } }>('POST', '/v1/sui/prepare', body).then((r) => ({ ...r, request: body })),
   submit: (id: string, publicKey: string, assertion: Record<string, string>) => call<{ digest: string; explorer: string }>('POST', '/v1/sui/submit', { id, publicKey, assertion }),
   /** The wallet's shared Sui account (a multisig of its passkeys) and anything left at the old address. */
-  home: (wallet: string) => call<SuiHome>('GET', `/v1/stellar/accounts/${wallet}/sui`, undefined, true),
+  home: (wallet: string) => {
+    const hit = suiHomes.get(wallet)
+    if (hit && Date.now() - hit.at < 5_000) return hit.p
+    const p = call<SuiHome>('GET', `/v1/stellar/accounts/${wallet}/sui`, undefined, true)
+    p.catch(() => suiHomes.delete(wallet))
+    suiHomes.set(wallet, { at: Date.now(), p })
+    return p
+  },
   /** Sends a prepared transfer to the wallet's phone to approve (it shows in the phone's approvals). */
   approve: (wallet: string, prepId: string) => call<{ id: string; expiresIn: number }>('POST', `/v1/stellar/accounts/${wallet}/sui/approvals`, { prepId }, true),
   /** Asks the wallet's guardians to move one asset out of an earlier address (after a recovery). */

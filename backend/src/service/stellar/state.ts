@@ -89,6 +89,24 @@ export async function readAccount(n: StellarDeployment, address: string): Promis
   return out
 }
 
+/**
+ * Only the keys: passkeys and recovery config, from the contract instance alone (one ledger read, no
+ * balance simulations). For callers that need who controls the account, not what it holds.
+ */
+export async function readKeys(n: StellarDeployment, address: string): Promise<{ passkeys: string[]; recoveryConfig: AccountState['recoveryConfig'] }> {
+  const instance = await server(n).getContractInstance(address).catch(() => null)
+  const out: { passkeys: string[]; recoveryConfig: AccountState['recoveryConfig'] } = { passkeys: [], recoveryConfig: null }
+  for (const e of instance?.storage ?? []) {
+    const tag = (scValToNative(e.key) as unknown[])[0]
+    if (tag === 'Passkeys') out.passkeys = (scValToNative(e.val) as Buffer[]).map(b64)
+    else if (tag === 'RecoveryConfig') {
+      const r = scValToNative(e.val) as { guardians: string[]; threshold: number; timelock_secs: bigint }
+      out.recoveryConfig = { guardians: r.guardians, threshold: Number(r.threshold), timelockSecs: Number(r.timelock_secs) }
+    }
+  }
+  return out
+}
+
 /** Read-only call of a contract function by simulation. */
 export async function view(n: StellarDeployment, contract: string, fn: string, args: xdr.ScVal[] = []) {
   const s = server(n)

@@ -10,7 +10,26 @@ const POLL = 60_000
 /** Klyro chain → the market service's chain id ('evm' reads one 0x address on every EVM network). */
 const MARKET: Record<string, ChainId | 'evm'> = { sui: 'sui', evm: 'evm', solana: 'solana' }
 
-let shared: Record<string, string> | null = null
+/** Last balances per wallet, kept on this device so the total shows at once and updates when the read lands. */
+export const CHAIN_CACHE = 'klyro.chainBalances'
+const cached = (): Record<string, string> | null => {
+  try {
+    const c = JSON.parse(localStorage.getItem(CHAIN_CACHE) ?? 'null') as { wallet: string; b: Record<string, string> } | null
+    return c && c.wallet === myAddress() ? c.b : null
+  } catch {
+    return null
+  }
+}
+const keep = (b: Record<string, string>) => {
+  try {
+    const wallet = myAddress()
+    if (wallet) localStorage.setItem(CHAIN_CACHE, JSON.stringify({ wallet, b }))
+  } catch {
+    /* ignore */
+  }
+}
+
+let shared: Record<string, string> | null = cached()
 const subs = new Set<(b: Record<string, string> | null) => void>()
 let timer: ReturnType<typeof setInterval> | null = null
 let inflight: Promise<void> | null = null
@@ -38,14 +57,11 @@ async function read() {
   // The account's own addresses, as the server records them: one Sui address on every device, even
   // one whose passkey controls a different Sui address (a native Sui address is one passkey's).
   const wallet = myAddress()
-  const [me, suiHome] = await Promise.all([identity.accounts().catch(() => null), wallet ? sui.config().then((c) => (c.enabled && c.network === 'mainnet' ? sui.home(wallet) : null)).catch(() => null) : null])
+  // Sui runs alongside the account list and the market reads, not before them.
+  const suiP = wallet ? sui.config().then((c) => (c.enabled && c.network === 'mainnet' ? sui.home(wallet) : null)).catch(() => null) : Promise.resolve(null)
+  const me = await identity.accounts().catch(() => null)
   // Sui: the shared account and anything still at the old address (read below, not from the account list).
   const accounts = (me?.accounts ?? []).filter((a) => a.chain !== 'sui' && (a.network === 'mainnet' || a.chain === 'evm'))
-  const suiLists = suiHome ? [suiHome.balances, ...suiHome.earlier.map((e) => e.balances)] : []
-  if (!accounts.length && !suiLists.length) {
-    shared = {}
-    return
-  }
   // One read per (chain, address): EVM networks share an address.
   const seen = new Set<string>()
   const reads = accounts.flatMap((a) => {
@@ -56,7 +72,10 @@ async function read() {
     return [market.balances(chain, a.address).then((r) => Object.fromEntries(r.holdings.filter((h) => h.amount > 0).map((h) => [h.symbol, String(h.amount)])), () => null)]
   })
   const positive = (b: Record<string, string> | null) => (b ? Object.fromEntries(Object.entries(b).filter(([, v]) => Number(v) > 0)) : null)
-  shared = mergeBalances(...(await Promise.all(reads)), ...suiLists.map(positive)) ?? {}
+  const [suiHome, ...lists] = await Promise.all([suiP, ...reads])
+  const suiLists = suiHome ? [suiHome.balances, ...suiHome.earlier.map((e) => e.balances)] : []
+  shared = mergeBalances(...lists, ...suiLists.map(positive)) ?? {}
+  keep(shared)
 }
 
 export function useChainBalances() {
