@@ -44,3 +44,18 @@ export function TokenLogo({ symbol, network, className }: { symbol: string; /** 
     </span>
   )
 }
+
+/** A network's own logo (Base, Arbitrum, Stellar…), or its initial when there is none bundled. */
+export function NetworkLogo({ network, className }: { network: string; className?: string }) {
+  const file = NETWORK_FILE[networkKey(network)]
+  const [broken, setBroken] = useState(false)
+  return (
+    <span className={cx('inline-grid size-8 shrink-0', className)}>
+      {file && !broken ? (
+        <img src={`/tokens/${file}.webp`} alt="" draggable={false} onError={() => setBroken(true)} className="size-full rounded-full object-cover" />
+      ) : (
+        <span className="grid size-full place-items-center rounded-full bg-raise font-display text-[11px] font-bold text-dim">{network.charAt(0).toUpperCase()}</span>
+      )}
+    </span>
+  )
+}

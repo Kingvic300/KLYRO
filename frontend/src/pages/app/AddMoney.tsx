@@ -3,12 +3,14 @@ import { useSearchParams } from 'react-router-dom'
 import { DoneButton } from '../../components/DoneButton'
 import { StellarGate } from '../../components/StellarGate'
 import { useStarknetState } from '../../components/StarknetState'
-import { Select } from '../../components/Select'
-import { PageHead, Segmented } from '../../components/ui'
+import { useSuiHome } from '../../components/SuiSend'
+import { NetworkLogo, TokenLogo } from '../../components/TokenLogo'
+import { PageHead, Panel, Segmented, cx } from '../../components/ui'
+import { Check, Search } from 'lucide-react'
 import { receiveCrypto, type ReceiveSource } from '../../lib/stellar'
 import { BuyFlow } from './BuyNaira'
 import { ReceiveFlow } from './CrossChain'
-import { AskAmount, MoneyIn, StarknetReceive, StellarDeposit } from './ReceiveStellar'
+import { AskAmount, ChainReceive, MoneyIn, StarknetReceive, StellarDeposit } from './ReceiveStellar'
 
 type From = 'bank' | 'wallet' | 'friend'
 
@@ -18,7 +20,7 @@ type From = 'bank' | 'wallet' | 'friend'
  */
 export default function AddMoney() {
   const [params, setParams] = useSearchParams()
-  const from: From = params.get('from') === 'wallet' ? 'wallet' : params.get('from') === 'friend' ? 'friend' : 'bank'
+  const from: From = params.get('from') === 'wallet' || params.get('net') ? 'wallet' : params.get('from') === 'friend' ? 'friend' : 'bank'
   const setFrom = (f: From) => setParams({ from: f }, { replace: true })
   return (
     <>
@@ -48,26 +50,115 @@ export default function AddMoney() {
   )
 }
 
+interface Route {
+  /** 'stellar' | 'starknet' | 'sui' for the wallet's own addresses, else the converter's asset id. */
+  id: string
+  symbol: string
+  network: string
+  /** Lands as sent, in the wallet's own account on that network; otherwise converted to USDC on the way in. */
+  direct: boolean
+}
+
 /**
- * Another wallet or an exchange: say where it's sending from. Stellar and Starknet pay this account
- * directly; anything else gets a one-time address that converts it to dollars on the way in.
+ * Another wallet or an exchange: pick the coin, then the network it's sent on. Stellar, Starknet and Sui
+ * pay this account directly; anything else gets a one-time address that converts it to dollars on the way in.
  */
 function FromWallet() {
+  const [params] = useSearchParams()
   const sn = useStarknetState().state
+  const suiAddress = useSuiHome().home?.address
   const [sources, setSources] = useState<ReceiveSource[]>([])
-  const [pick, setPick] = useState('stellar')
   useEffect(() => {
     receiveCrypto.options().then((o) => setSources(o.available ? o.sources : []), () => {})
   }, [])
-  const options = [
-    { value: 'stellar', label: 'Stellar (XLM or USDC)' },
-    ...(sn ? [{ value: 'starknet', label: 'Starknet (USDC, STRK or ETH)' }] : []),
-    ...sources.map((s) => ({ value: s.assetId, label: `${s.symbol} on ${s.chainName}` })),
+  const routes: Route[] = [
+    ...['USDC', 'XLM'].map((symbol) => ({ id: 'stellar', symbol, network: 'Stellar', direct: true })),
+    ...(sn ? ['USDC', 'STRK', 'ETH'].map((symbol) => ({ id: 'starknet', symbol, network: 'Starknet', direct: true })) : []),
+    ...(suiAddress ? ['USDC', 'SUI'].map((symbol) => ({ id: 'sui', symbol, network: 'Sui', direct: true })) : []),
+    ...sources.map((s) => ({ id: s.assetId, symbol: s.symbol.toUpperCase(), network: s.chainName, direct: false })),
   ]
+  // Coins in a steady order: dollars first, then by how many networks carry them.
+  const count = (sym: string) => routes.filter((r) => r.symbol === sym).length
+  const coins = [...new Set(routes.map((r) => r.symbol))].sort((x, y) => (x === 'USDC' ? -1 : y === 'USDC' ? 1 : count(y) - count(x) || x.localeCompare(y)))
+
+  // ?net=sui (from the wallet menu) opens that network once it has loaded; USDC is on all three.
+  const [coin, setCoin] = useState('USDC')
+  const [pick, setPick] = useState(params.get('net') ?? 'stellar')
+  const [query, setQuery] = useState('')
+  const onCoin = routes.filter((r) => r.symbol === coin)
+  const chosen = onCoin.find((r) => r.id === pick) ?? onCoin[0]
+  const shown = onCoin.filter((r) => r.network.toLowerCase().includes(query.trim().toLowerCase()))
+  const chooseCoin = (c: string) => {
+    setCoin(c)
+    setQuery('')
+    setPick(routes.find((r) => r.symbol === c)?.id ?? 'stellar')
+  }
+
   return (
     <div className="space-y-4">
-      <Select label="Sending from" value={pick} onChange={setPick} options={options} />
-      {pick === 'stellar' ? <StellarDeposit /> : pick === 'starknet' && sn ? <StarknetReceive address={sn.address} /> : <ReceiveFlow key={pick} source={pick} />}
+      <Panel>
+        <div className="space-y-5 p-5 sm:p-6">
+          <div>
+            <p className="mb-2.5 text-sm font-medium">What are you sending?</p>
+            <div className="flex flex-wrap gap-2">
+              {coins.map((c) => (
+                <button
+                  key={c}
+                  onClick={() => chooseCoin(c)}
+                  aria-pressed={c === coin}
+                  className={cx('flex h-10 items-center gap-2 rounded-full border pr-3.5 pl-1.5 text-sm font-medium transition-colors', c === coin ? 'border-acid-ink bg-acid/10' : 'border-line hover:border-line-strong')}
+                >
+                  <TokenLogo symbol={c} className="size-7" />
+                  {c}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <div className="mb-2.5 flex items-center justify-between gap-3">
+              <p className="text-sm font-medium">On which network?</p>
+              {onCoin.length > 8 && (
+                <label className="flex h-8 w-40 items-center gap-1.5 rounded-full border border-line px-3 focus-within:border-acid-ink">
+                  <Search className="size-3.5 shrink-0 text-dim" />
+                  <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find" className="w-full min-w-0 bg-transparent text-xs focus:outline-none" aria-label="Find a network" />
+                </label>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              {shown.map((r) => {
+                const on = chosen?.id === r.id
+                return (
+                  <button
+                    key={r.id}
+                    onClick={() => setPick(r.id)}
+                    aria-pressed={on}
+                    className={cx('flex min-w-0 items-center gap-2.5 rounded-2xl border p-2.5 text-left transition-colors', on ? 'border-acid-ink bg-acid/10' : 'border-line hover:border-line-strong')}
+                  >
+                    <NetworkLogo network={r.network} className="size-8" />
+                    <span className="min-w-0 flex-1 leading-tight">
+                      <span className="block truncate text-sm font-medium">{r.network}</span>
+                      <span className={cx('block truncate text-[11px]', r.direct ? 'text-mint' : 'text-dim')}>{r.direct ? 'Direct' : r.symbol === 'USDC' ? 'Arrives as USDC' : 'Converted to USDC'}</span>
+                    </span>
+                    {on && <Check className="size-4 shrink-0 text-acid-ink" />}
+                  </button>
+                )
+              })}
+              {!shown.length && <p className="col-span-full py-3 text-sm text-dim">No network matches "{query}".</p>}
+            </div>
+          </div>
+        </div>
+      </Panel>
+
+      {!chosen ? null : chosen.id === 'stellar' ? (
+        <StellarDeposit />
+      ) : chosen.id === 'starknet' && sn ? (
+        <StarknetReceive address={sn.address} />
+      ) : chosen.id === 'sui' && suiAddress ? (
+        <ChainReceive chain="Sui" address={suiAddress} assets={['SUI', 'USDC']} others="Ethereum, Base, Stellar" />
+      ) : (
+        <ReceiveFlow key={chosen.id} source={chosen.id} />
+      )}
     </div>
   )
 }

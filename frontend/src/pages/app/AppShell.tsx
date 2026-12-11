@@ -391,7 +391,7 @@ function AccountMenu() {
                   <span className="block text-[11px] text-faint">Receive on</span>
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
                     {nets.map((n) => (
-                      <button key={n.id} onClick={() => nav(`/app/receive?net=${n.id}`)} className="rounded-full bg-raise px-2.5 py-1 text-[11px] font-medium text-dim hover:text-fg">
+                      <button key={n.id} onClick={() => nav(`/app/receive?from=wallet&net=${n.id}`)} className="rounded-full bg-raise px-2.5 py-1 text-[11px] font-medium text-dim hover:text-fg">
                         {n.label}
                       </button>
                     ))}
