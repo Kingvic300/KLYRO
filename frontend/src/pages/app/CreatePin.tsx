@@ -1,7 +1,7 @@
 /**
  * Right after a new wallet is created: choose the unlock PIN (lib/unlockPin), entered twice. It
- * reopens Klyro when it locks itself; sending money still needs the passkey. It can be skipped and
- * set later in Settings.
+ * reopens Klyro when it locks itself; sending money still needs the passkey. Compulsory: the wallet
+ * opens only once it is set (it can be changed later in Settings).
  */
 import { useState } from 'react'
 import { motion } from 'motion/react'
@@ -72,9 +72,6 @@ export default function CreatePin({ credentialId }: { credentialId: string }) {
             </Button>
           </>
         )}
-        <button type="button" onClick={finish} className="mx-auto block text-xs text-dim underline-offset-4 hover:text-fg hover:underline">
-          Skip for now (set it later in Settings)
-        </button>
       </motion.div>
     </div>
   )

@@ -20,7 +20,7 @@ import { lock, resetDevice, setState, useStore } from '../../lib/store'
 import { short } from '../../lib/bytes'
 import { StellarError, cachedDeposit, ensureSignedIn, saveAvatar, signedInHere, stellarEmail } from '../../lib/stellar'
 import { rememberAvatar, useAvatarVariant } from '../../lib/avatars'
-import { UNLOCK_PIN_DIGITS, hasUnlockPin, removeUnlockPin, setUnlockPin } from '../../lib/unlockPin'
+import { UNLOCK_PIN_DIGITS, hasUnlockPin, setUnlockPin } from '../../lib/unlockPin'
 import { pinProblem } from '../../lib/walletPin'
 
 /* ---------------------------------------------------------------- hardware passkey guide */
@@ -689,11 +689,6 @@ function UnlockPinPanel({ credentialId, isSet, onChange }: { credentialId: strin
       >
         {busy ? 'Saving…' : isSet ? 'Change PIN' : 'Set unlock PIN'}
       </Button>
-      {isSet && (
-        <Button className="h-12 w-full" onClick={() => (removeUnlockPin(credentialId), toast.success('Unlock PIN removed'), onChange(false))}>
-          Remove unlock PIN
-        </Button>
-      )}
     </div>
   )
 }
