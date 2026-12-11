@@ -25,7 +25,7 @@ import { identityOf } from '../identity.service'
 import { paymasterTransfer } from './core'
 import { fromUnits, muxed, toUnits } from './actions'
 import { stellarNet, tokens, type StellarDeployment } from './net'
-import { CHAINS, bridgeFee, bridgeOff, catalog, oc, refundTo } from './bridge'
+import { CHAINS, bridgeOff, catalog, oc, refundTo } from './bridge'
 import { onrampRate } from './onramp'
 
 /** NEAR Intents chain → Klyro chain, for chains where Klyro checks arrival itself. */
@@ -77,14 +77,16 @@ function tokenOf(t: { blockchain: string; symbol: string; contractAddress?: stri
   return null
 }
 
+/** Klyro's flat fee to take a purchase to another chain (decimal USDC), or null when set to 0. */
+const buyBridgeFee = (ctx: Ctx) => (ctx.cfg.BUY_BRIDGE_FEE_USDC > 0 ? fromUnits(BigInt(Math.round(ctx.cfg.BUY_BRIDGE_FEE_USDC * 1e6)) * 10n) : null)
+
 /** USDC the naira buys, Klyro's fees on it, and what goes into the bridge (all in 7-decimal units). */
 async function split(ctx: Ctx, amountNgn: number) {
   const rate = await onrampRate(ctx, { cached: true })
   const usdc = toUnits((Math.floor((amountNgn / rate) * 100) / 100).toFixed(2))
   const onrampFee = (usdc * BigInt(ctx.cfg.STELLAR_ONRAMP_FEE_BPS)) / 10_000n
   const delivered = usdc - onrampFee
-  // A buy already pays the buy fee: no flat cross-chain charge on top (it was ~10% of a small buy).
-  const bf = bridgeFee(ctx, fromUnits(delivered))
+  const bf = buyBridgeFee(ctx)
   const bridgeIn = delivered - (bf ? toUnits(bf) : 0n)
   if (bridgeIn <= 0n) throw bad('That amount is too small to buy this token.')
   return { rate, usdc, onrampFee, bridgeFee: bf ? toUnits(bf) : 0n, bridgeIn }
@@ -160,7 +162,7 @@ export async function bridgeOut(ctx: Ctx, n: StellarDeployment, o: Record<string
   if (!rows[0]) return o
   const usdcSac = tokens(n).USDC.contract
   const deliver = toUnits(o.deliver_usdc)
-  const bf = bridgeFee(ctx, o.deliver_usdc)
+  const bf = buyBridgeFee(ctx)
   const amountIn = deliver - (bf ? toUnits(bf) : 0n)
   let q: Awaited<ReturnType<typeof ocQuote>> | null = null
   let payTo = ''
