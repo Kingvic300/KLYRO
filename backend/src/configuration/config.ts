@@ -105,6 +105,8 @@ const Env = z.object({
   LINQ_BANKS_URL: z.string().url().default('https://switch.uselinq.xyz/nigerian-banks.json'),
   /** Largest single cash-out, in naira. */
   LINQ_MAX_NGN: int.default(500_000),
+  /** Largest naira purchase (buying); LINQ_MAX_NGN still caps cash-outs. */
+  LINQ_ONRAMP_MAX_NGN: int.default(5_000_000),
   /** Klyro's cash-out fee in basis points of the USDC sent (20 = 0.2%), paid to the paymaster with the deposit. */
   STELLAR_CASHOUT_FEE_BPS: int.max(500).default(20),
   /** Termii (Nigerian SMS) for phone-number verification. Pay-by-phone is off when unset. */

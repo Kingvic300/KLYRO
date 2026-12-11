@@ -37,9 +37,9 @@ export class OnrampService {
   async getOnrampOptions() {
     const ctx = this.ctx
     const why = onrampOff(ctx)
-    if (why) return ({ enabled: false, reason: why, rate: null, feeBps: ctx.cfg.STELLAR_ONRAMP_FEE_BPS, minNgn: ctx.cfg.LINQ_ONRAMP_MIN_NGN, maxNgn: ctx.cfg.LINQ_MAX_NGN })
+    if (why) return ({ enabled: false, reason: why, rate: null, feeBps: ctx.cfg.STELLAR_ONRAMP_FEE_BPS, minNgn: ctx.cfg.LINQ_ONRAMP_MIN_NGN, maxNgn: ctx.cfg.LINQ_ONRAMP_MAX_NGN })
     const rate = await onrampRate(ctx, { cached: true }).catch(() => null)
-    return { enabled: true, rate, feeBps: ctx.cfg.STELLAR_ONRAMP_FEE_BPS, minNgn: ctx.cfg.LINQ_ONRAMP_MIN_NGN, maxNgn: ctx.cfg.LINQ_MAX_NGN }
+    return { enabled: true, rate, feeBps: ctx.cfg.STELLAR_ONRAMP_FEE_BPS, minNgn: ctx.cfg.LINQ_ONRAMP_MIN_NGN, maxNgn: ctx.cfg.LINQ_ONRAMP_MAX_NGN }
   }
 
   async getAccountsByAddressOnrampCustomer(wallet: string) {
@@ -116,7 +116,7 @@ export class OnrampService {
     on()
     const n = stellarNet(ctx)!
     await rateLimit(ctx.redis, `onramp:q:${address}`, 10, 3600)
-    const i = body(z.object({ amountNgn: z.number().min(ctx.cfg.LINQ_ONRAMP_MIN_NGN).max(ctx.cfg.LINQ_MAX_NGN) }))
+    const i = body(z.object({ amountNgn: z.number().min(ctx.cfg.LINQ_ONRAMP_MIN_NGN).max(ctx.cfg.LINQ_ONRAMP_MAX_NGN) }))
     const cust = (await ctx.db.query('select customer_ref, verified_at from linq_customers where address = $1', [address])).rows[0]
     if (!cust?.verified_at) throw new ApiError(400, 'customer_not_verified', 'Verify your NIN before buying with naira.')
     void n

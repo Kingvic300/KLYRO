@@ -6,7 +6,7 @@ import { useStellarState } from '../../components/StellarGate'
 import { Button, CopyText, Dot, Field, Panel, SkeletonPanel, cx } from '../../components/ui'
 import { nairaChanged } from '../../lib/nairaStatus'
 import { toast } from '../../components/Toast'
-import { cashout, onramp, type OnrampOrder } from '../../lib/stellar'
+import { buy, cashout, onramp, type BuyDestination, type OnrampOrder } from '../../lib/stellar'
 import { DatePicker } from '../../components/DatePicker'
 import { Select } from '../../components/Select'
 
@@ -203,10 +203,19 @@ export function VerifyForm({ address, onDone, className }: { address: string; on
   )
 }
 
+const USDC = 'usdc'
+
 function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { rate: number | null; feeBps: number; minNgn: number; maxNgn: number }; onOrder: () => void; onRetry: () => void }) {
   const [amount, setAmount] = useState('')
   const [busy, setBusy] = useState(false)
   const [tried, setTried] = useState(false)
+  // What you get: dollars (USDC) on Stellar, or any token Klyro can deliver to your account on its chain.
+  const [dests, setDests] = useState<BuyDestination[]>([])
+  const [want, setWant] = useState(USDC)
+  useEffect(() => {
+    buy.options(address).then((o) => setDests(o.destinations), () => {})
+  }, [address])
+  const dest = dests.find((d) => d.assetId === want) ?? null
   const ngn = Number(amount)
   const usdc = opts.rate && ngn > 0 ? Math.floor((ngn / opts.rate) * 100) / 100 : null
   const fee = usdc !== null ? (usdc * opts.feeBps) / 10_000 : null
@@ -220,15 +229,38 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
         : ngn > opts.maxNgn
           ? `The largest purchase is ${naira(opts.maxNgn)}.`
           : null
+  // A live quote for a token, a moment after typing stops.
+  const [quote, setQuote] = useState<Awaited<ReturnType<typeof buy.quote>> | null>(null)
+  const [quoting, setQuoting] = useState(false)
+  const [quoteErr, setQuoteErr] = useState<string | null>(null)
+  useEffect(() => {
+    setQuote(null)
+    setQuoteErr(null)
+    if (!dest || why) return
+    setQuoting(true)
+    let live = true
+    const t = setTimeout(() => {
+      buy.quote(address, ngn, dest.assetId).then(
+        (q) => live && setQuote(q),
+        (e: Error) => live && setQuoteErr(e.message),
+      ).finally(() => live && setQuoting(false))
+    }, 500)
+    return () => {
+      live = false
+      clearTimeout(t)
+      setQuoting(false)
+    }
+  }, [address, dest, ngn, why])
+
   const go = async () => {
-    if (why) {
+    if (why || (dest && !quote)) {
       setTried(true)
       if (!opts.rate) onRetry()
       return
     }
     setBusy(true)
     try {
-      const r = await onramp.create(address, ngn)
+      const r = dest ? await buy.create(address, ngn, dest.assetId) : await onramp.create(address, ngn)
       toast.info('Bank details ready', `Transfer ${naira(r.order.amountNgn)} to ${r.order.payTo.bank} before it expires.`)
       onOrder()
     } catch (e) {
@@ -237,29 +269,55 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
       setBusy(false)
     }
   }
+  const mins = quote ? Math.max(1, Math.round(quote.timeEstimateSecs / 60)) : null
   return (
-    <Panel label="Buy USDC with naira" aside={<ShoppingCart className="size-3.5 text-dim" />}>
+    <Panel label="Buy with naira" aside={<ShoppingCart className="size-3.5 text-dim" />}>
       <div className="space-y-3 p-5">
-        <p className="text-sm text-dim">Send naira from your bank and get USDC, a digital dollar (1 USDC = $1), in your Klyro wallet on Stellar.</p>
+        <p className="text-sm text-dim">Pay from any Nigerian bank. Pick what you want: dollars, or another token delivered straight to your Klyro wallet on its network.</p>
         <Field label="You pay" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} suffix="NGN" />
         <div className="flex flex-wrap gap-2">
-          {[5_000, 20_000, 50_000, 100_000].filter((x) => x <= opts.maxNgn).map((x) => (
+          {[5_000, 20_000, 50_000, 100_000, 500_000, 1_000_000].filter((x) => x <= opts.maxNgn).map((x) => (
             <button key={x} onClick={() => setAmount(String(x))} className="rounded-full border border-line px-3 py-1 text-xs hover:border-line-strong">
               {naira(x)}
             </button>
           ))}
         </div>
+        {dests.length > 0 && (
+          <Select
+            label="You get"
+            value={want}
+            onChange={setWant}
+            options={[{ value: USDC, label: 'Dollars (USDC)' }, ...dests.map((d) => ({ value: d.assetId, label: `${d.symbol} on ${d.chainName}` }))]}
+          />
+        )}
         <div className="flex items-baseline justify-between gap-3 rounded-2xl bg-raise/60 px-4 py-3">
           <span className="text-sm text-dim">You get</span>
-          <span className="font-display text-lg font-semibold tabular-nums">{usdc !== null ? `≈ ${Math.max(0, usdc - (fee ?? 0)).toFixed(2)}` : '0.00'} USDC</span>
+          <span className="font-display text-lg font-semibold tabular-nums">
+            {dest
+              ? quote
+                ? `≈ ${+quote.expectedOut} ${dest.symbol}`
+                : quoting
+                  ? <Loader2 className="inline size-4 animate-spin text-dim" />
+                  : `— ${dest.symbol}`
+              : `${usdc !== null ? `≈ ${Math.max(0, usdc - (fee ?? 0)).toFixed(2)}` : '0.00'} USDC`}
+          </span>
         </div>
+        {dest && quote && (
+          <dl className="space-y-1.5 rounded-2xl border border-line px-4 py-3 text-sm">
+            <div className="flex justify-between gap-3"><dt className="text-dim">At least</dt><dd className="tabular-nums">{+quote.minOut} {dest.symbol}</dd></div>
+            <div className="flex justify-between gap-3"><dt className="text-dim">Fees</dt><dd className="tabular-nums">≈ ${(Number(quote.fees.klyroUsdc) + Math.max(0, Number(quote.fees.bridgeUsdc))).toFixed(2)}</dd></div>
+            <div className="flex justify-between gap-3"><dt className="text-dim">Arrives in</dt><dd>about {mins} min after your transfer</dd></div>
+            <div className="flex justify-between gap-3"><dt className="text-dim">Goes to</dt><dd className="truncate">Your Klyro {dest.chainName} wallet</dd></div>
+          </dl>
+        )}
+        {dest && quoteErr && <p className="text-sm text-bad">{quoteErr}</p>}
         {opts.rate && (
-          <p className="text-xs text-dim">
-            {naira(opts.rate)} per dollar, after Klyro's {opts.feeBps / 100}% fee. The bank may add a small transfer fee.
+          <p className="text-sm text-dim">
+            <span className="font-display text-[15px] font-semibold text-fg tabular-nums">{naira(opts.rate)}</span> per dollar, after Klyro's {opts.feeBps / 100}% fee. The bank may add a small transfer fee.
           </p>
         )}
         {why && (tried || !opts.rate || (ngn > 0 && why !== 'Enter how much naira you want to pay.')) && <p className={cx('text-sm', opts.rate ? 'text-bad' : 'text-dim')}>{why}</p>}
-        <Button variant="primary" className="w-full" disabled={busy} onClick={go}>
+        <Button variant="primary" className="w-full" disabled={busy || (!!dest && !why && !quote)} onClick={go}>
           {busy ? 'Getting bank details…' : 'Get bank details'}
         </Button>
       </div>

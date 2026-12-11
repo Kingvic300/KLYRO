@@ -25,14 +25,14 @@ export class BuyService {
     const why = onrampOff(ctx)
     if (why) return { enabled: false, reason: why, destinations: [] }
     const destinations = buyOff(ctx) ? [] : await buyDestinations(ctx, address).catch(() => [])
-    return { enabled: true, minNgn: ctx.cfg.LINQ_ONRAMP_MIN_NGN, maxNgn: ctx.cfg.LINQ_MAX_NGN, destinations: destinations.map(({ priceUsd: _p, token: _t, ...d }) => d) }
+    return { enabled: true, minNgn: ctx.cfg.LINQ_ONRAMP_MIN_NGN, maxNgn: ctx.cfg.LINQ_ONRAMP_MAX_NGN, destinations: destinations.map(({ priceUsd: _p, token: _t, ...d }) => d) }
   }
 
   async quote(address: string, body: Reader) {
     const ctx = this.ctx
     this.on()
     await rateLimit(ctx.redis, `buy:q:${address}`, 60, 3600)
-    const i = body(z.object({ amountNgn: z.number().min(ctx.cfg.LINQ_ONRAMP_MIN_NGN).max(ctx.cfg.LINQ_MAX_NGN), destAsset: z.string().max(200) }))
+    const i = body(z.object({ amountNgn: z.number().min(ctx.cfg.LINQ_ONRAMP_MIN_NGN).max(ctx.cfg.LINQ_ONRAMP_MAX_NGN), destAsset: z.string().max(200) }))
     return buyQuote(ctx, address, i.amountNgn, i.destAsset)
   }
 
@@ -40,7 +40,7 @@ export class BuyService {
     const ctx = this.ctx
     this.on()
     await rateLimit(ctx.redis, `onramp:q:${address}`, 10, 3600)
-    const i = body(z.object({ amountNgn: z.number().min(ctx.cfg.LINQ_ONRAMP_MIN_NGN).max(ctx.cfg.LINQ_MAX_NGN), destAsset: z.string().max(200) }))
+    const i = body(z.object({ amountNgn: z.number().min(ctx.cfg.LINQ_ONRAMP_MIN_NGN).max(ctx.cfg.LINQ_ONRAMP_MAX_NGN), destAsset: z.string().max(200) }))
     const cust = (await ctx.db.query('select customer_ref, verified_at from linq_customers where address = $1', [address])).rows[0]
     if (!cust?.verified_at) throw new ApiError(400, 'customer_not_verified', 'Verify your NIN before buying with naira.')
     // Checked before the order opens: the token must be deliverable to this account now.

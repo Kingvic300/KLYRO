@@ -705,6 +705,32 @@ export const onramp = {
   get: (address: string, id: string) => call<{ order: OnrampOrder }>('GET', `/v1/stellar/accounts/${address}/onramp/${id}`, undefined, true),
 }
 
+/** A token Klyro can buy with naira and deliver to your own account on its chain. */
+export interface BuyDestination { assetId: string; chain: string; chainName: string; symbol: string; decimals: number; recipient: string }
+export type BuyStage = 'AWAITING_DEPOSIT' | 'PROCESSING' | 'SETTLING' | 'COMPLETED' | 'REFUNDED' | 'FAILED'
+export interface BuyOrder {
+  id: string
+  stage: BuyStage
+  amountNgn: string
+  usdc: string
+  payTo: { bank: string; accountNumber: string; accountName: string }
+  expiresAt: string
+  to: { chain: string; chainName: string; symbol: string; recipient: string }
+  expectedOut: string | null
+  destTx: string | null
+  refund: { usdc: string; tx: string | null } | null
+  note: string | null
+  createdAt: string
+}
+/** Buy any token with naira (₦ → Linq → USDC → NEAR Intents → your account there). */
+export const buy = {
+  options: (address: string) => call<{ enabled: boolean; reason?: string; minNgn?: number; maxNgn?: number; destinations: BuyDestination[] }>('GET', `/v1/stellar/accounts/${address}/buy/options`, undefined, true),
+  quote: (address: string, amountNgn: number, destAsset: string) =>
+    call<{ amountNgn: number; rate: number; usdc: string; fees: { klyroUsdc: string; bridgeUsdc: string }; expectedOut: string; minOut: string; timeEstimateSecs: number; to: { chain: string; chainName: string; symbol: string; recipient: string } }>('POST', `/v1/stellar/accounts/${address}/buy/quote`, { amountNgn, destAsset }, true),
+  create: (address: string, amountNgn: number, destAsset: string) => call<{ order: BuyOrder }>('POST', `/v1/stellar/accounts/${address}/buy`, { amountNgn, destAsset }, true),
+  list: (address: string) => call<{ items: BuyOrder[] }>('GET', `/v1/stellar/accounts/${address}/buy`, undefined, true),
+}
+
 export const sui = {
   config: () => call<{ enabled: boolean; network?: string; sponsor?: string }>('GET', '/v1/sui/config'),
   account: (publicKey: string) => call<{ address: string; balances: Record<string, string> }>('GET', `/v1/sui/account?publicKey=${encodeURIComponent(publicKey)}`),

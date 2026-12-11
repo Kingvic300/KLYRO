@@ -17,7 +17,7 @@ const sectionLabel = 'px-1 pb-2 text-[11px] font-semibold tracking-[0.12em] text
 const spring = { type: 'spring', stiffness: 460, damping: 36 } as const
 
 /**
- * Desktop sidebar, in the same language as the phone menu: Home, Pay and Activity on top (Pay filled),
+ * Desktop sidebar, in the same language as the phone menu: Home, Pay and History on top (the current page filled),
  * Money as tiles, Manage as one list, Explore as chips, and Lock wallet at the foot.
  * Collapsed, every item is one round icon button.
  */
@@ -28,10 +28,9 @@ export function Rail({ collapsed, onToggle, pathname }: { collapsed: boolean; on
   const moneyItems = money.items.filter((n) => !tabs.some((t) => t.to === n.to))
   const manageItems = [...manage.items, settings]
 
-  /** Top three: rounded pills; Pay is always filled. Collapsed: the same, icon only. */
+  /** Top three: rounded pills. The page you are on is filled; the fill slides to it. */
   const tab = (n: NavItem) => {
     const active = on(n)
-    const payTab = n.to === '/app/pay'
     return (
       <NavLink
         key={n.to}
@@ -42,15 +41,11 @@ export function Rail({ collapsed, onToggle, pathname }: { collapsed: boolean; on
         className={cx(
           'relative flex h-11 items-center gap-3 rounded-full text-[14px] transition-colors',
           collapsed ? 'mx-auto w-11 justify-center' : 'px-4',
-          payTab
-            ? cx('bg-acid font-semibold text-on-acid hover:bg-acid-hi', active && 'ring-2 ring-acid-ink/50 ring-offset-2 ring-offset-[var(--k-panel)]')
-            : active
-              ? 'font-semibold text-acid-ink'
-              : 'font-medium text-dim hover:bg-raise hover:text-fg',
+          active ? 'font-semibold text-on-acid' : 'font-medium text-dim hover:bg-raise hover:text-fg',
         )}
       >
-        {active && !payTab && <motion.span layoutId="rail-active" className="absolute inset-0 rounded-full bg-acid/15" transition={spring} />}
-        <n.icon className="relative size-[18px] shrink-0" strokeWidth={active || payTab ? 2.1 : 1.7} />
+        {active && <motion.span layoutId="rail-active" className="absolute inset-0 rounded-full bg-acid" transition={spring} />}
+        <n.icon className="relative size-[18px] shrink-0" strokeWidth={active ? 2.1 : 1.7} />
         {!collapsed && <span className="relative truncate">{n.label}</span>}
       </NavLink>
     )
@@ -64,9 +59,9 @@ export function Rail({ collapsed, onToggle, pathname }: { collapsed: boolean; on
       title={n.label}
       aria-label={n.label}
       aria-current={on(n) ? 'page' : undefined}
-      className={cx('relative mx-auto grid size-10 place-items-center rounded-full transition-colors', on(n) ? 'text-acid-ink' : 'text-dim hover:bg-raise hover:text-fg')}
+      className={cx('relative mx-auto grid size-10 place-items-center rounded-full transition-colors', on(n) ? 'text-on-acid' : 'text-dim hover:bg-raise hover:text-fg')}
     >
-      {on(n) && <motion.span layoutId="rail-active" className="absolute inset-0 rounded-full bg-acid/15" transition={spring} />}
+      {on(n) && <motion.span layoutId="rail-active" className="absolute inset-0 rounded-full bg-acid" transition={spring} />}
       <n.icon className="relative size-[18px]" strokeWidth={on(n) ? 2.1 : 1.7} />
     </NavLink>
   )

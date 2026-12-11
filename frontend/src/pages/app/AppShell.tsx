@@ -574,12 +574,11 @@ export default function AppShell() {
         </main>
       </div>
 
-      {/* Phones: a floating pill of four tabs. Pay is always filled; Menu opens everything else. */}
+      {/* Phones: a floating pill of four tabs. The page you are on is filled; Menu opens everything else. */}
       <nav aria-label="Main" className="fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+10px)] z-30 lg:hidden">
         <div className="mx-auto grid h-[68px] max-w-md grid-cols-4 items-center gap-1 rounded-full border border-line bg-panel/95 p-1.5 shadow-[0_12px_32px_-12px_rgb(0_0_0/0.28)] backdrop-blur-lg">
           {tabs.map((n) => {
             const active = here?.to === n.to
-            const payTab = n.to === '/app/pay'
             return (
               <NavLink
                 key={n.to}
@@ -587,13 +586,10 @@ export default function AppShell() {
                 end={n.end}
                 onClick={() => haptic()}
                 aria-current={active ? 'page' : undefined}
-                className={cx(
-                  'relative flex h-full flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-medium transition-colors',
-                  payTab ? 'bg-acid font-semibold text-on-acid' : active ? 'font-semibold text-acid-ink' : 'text-dim',
-                )}
+                className={cx('relative flex h-full flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-medium transition-colors', active ? 'font-semibold text-on-acid' : 'text-dim')}
               >
-                {active && !payTab && <motion.span layoutId="tab-active" className="absolute inset-0 rounded-full bg-acid/15" transition={{ type: 'spring', stiffness: 520, damping: 38 }} />}
-                <n.icon className="relative size-[21px]" strokeWidth={active || payTab ? 2.1 : 1.7} />
+                {active && <motion.span layoutId="tab-active" className="absolute inset-0 rounded-full bg-acid" transition={{ type: 'spring', stiffness: 520, damping: 38 }} />}
+                <n.icon className="relative size-[21px]" strokeWidth={active ? 2.1 : 1.7} />
                 <span className="relative">{n.label}</span>
               </NavLink>
             )
@@ -605,9 +601,9 @@ export default function AppShell() {
                 onClick={() => (haptic(), setMore(true))}
                 aria-label="Menu"
                 aria-expanded={more}
-                className={cx('relative flex h-full flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-medium', onMenu ? 'font-semibold text-acid-ink' : 'text-dim')}
+                className={cx('relative flex h-full flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-medium', onMenu ? 'font-semibold text-on-acid' : 'text-dim')}
               >
-                {onMenu && <motion.span layoutId="tab-active" className="absolute inset-0 rounded-full bg-acid/15" transition={{ type: 'spring', stiffness: 520, damping: 38 }} />}
+                {onMenu && <motion.span layoutId="tab-active" className="absolute inset-0 rounded-full bg-acid" transition={{ type: 'spring', stiffness: 520, damping: 38 }} />}
                 <MenuIcon className="relative size-[21px]" strokeWidth={onMenu ? 2.1 : 1.7} />
                 <span className="relative">Menu</span>
               </button>
