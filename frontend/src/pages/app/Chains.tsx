@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react'
 import { motion } from 'motion/react'
-import { AlertTriangle, Globe, HeartPulse, Plus, Search, Star, Trash2 } from 'lucide-react'
+import { AlertTriangle, Globe, HeartPulse, Loader2, Plus, Search, Smartphone, Star, Trash2 } from 'lucide-react'
 import { useStellarState } from '../../components/StellarGate'
 import { Button, CopyText, Dot, Empty, Field, PageHead, Panel, SkeletonPanel, cx } from '../../components/ui'
 import { setState, uid, useStore } from '../../lib/store'
-import { CHAINS, EVM_CHAINS, cachedDeposit, detectChains, identity, market, short, evm, signSuiTransfer, stellar, sui, type ChainId } from '../../lib/stellar'
+import { CHAINS, EVM_CHAINS, approvals, cachedDeposit, detectChains, identity, market, myAddress, short, evm, signSuiTransfer, stellar, sui, type ChainId } from '../../lib/stellar'
 import { Link } from 'react-router-dom'
 import { toast, ErrorToast } from '../../components/Toast'
 import { ChainAccounts } from '../../components/ChainAccounts'
+import { QrCode } from '../../components/QrCode'
+import { isPhone } from '../../lib/passkey'
 import { canSend, CAPABILITY_LABEL, profileOf, protections, useChainProfiles } from '../../lib/capabilities'
 
 export default function Chains() {
@@ -235,8 +237,38 @@ function SuiAccount() {
   const [amount, setAmount] = useState('')
   const [review, setReview] = useState<Awaited<ReturnType<typeof sui.prepare>> | null>(null)
   const [busy, setBusy] = useState(false)
+  // On a computer: the transfer waits for the phone, which checks it and signs (like Pay).
+  const [approval, setApproval] = useState<string | null>(null)
+  const [phone] = useState(isPhone)
   const profiles = useChainProfiles()
   const profile = profileOf(profiles, 'sui', cfg?.network)
+  useEffect(() => {
+    const wallet = myAddress()
+    if (!approval || !wallet) return
+    const t = setInterval(async () => {
+      const r = await approvals.get(wallet, approval).catch(() => null)
+      if (!r || r.status === 'pending') return
+      clearInterval(t)
+      setApproval(null)
+      setReview(null)
+      if (r.status === 'approved') {
+        toast.success('Sent on Sui', 'Approved on your phone.')
+        setAmount('')
+        load()
+      } else toast.error('Not sent', r.status === 'declined' ? 'You declined this on your phone.' : r.status === 'expired' ? 'The request expired. Review it again.' : (r.error ?? 'Your phone could not complete this.'))
+    }, 2000)
+    return () => clearInterval(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [approval])
+  const onPhone = async () => {
+    const wallet = myAddress()
+    if (!review?.id || !wallet) return
+    try {
+      setApproval((await sui.approve(wallet, review.id)).id)
+    } catch (e) {
+      toast.error('Cannot send', (e as Error).message)
+    }
+  }
   // The account's Sui address, as the server records it (from the passkey the wallet was made with).
   // Another device's passkey controls a different Sui address: there, show the account's and do not send.
   const [home, setHome] = useState<{ address: string; balances: Record<string, string> } | null>(null)
@@ -317,11 +349,34 @@ function SuiAccount() {
                   {r.title}: {r.explain}
                 </p>
               ))}
+              {approval && (
+                <div className="flex flex-col items-center gap-3 rounded-xl bg-raise p-4 text-center">
+                  <QrCode url={`${location.origin}/app?approve=${approval}`} />
+                  <p className="font-medium">Approve on your phone</p>
+                  <p className="text-xs text-dim">Open Klyro on your phone, or scan this code. Your phone checks the transfer, then you confirm with Face ID, your fingerprint or your phone's PIN.</p>
+                  <p className="flex items-center gap-2 text-xs text-dim">
+                    <Loader2 className="size-3.5 animate-spin" /> Waiting for your phone…
+                  </p>
+                </div>
+              )}
               <div className="flex gap-2">
-                <Button variant="quiet" onClick={() => setReview(null)}>
+                <Button
+                  variant="quiet"
+                  onClick={() => {
+                    const wallet = myAddress()
+                    if (approval && wallet) approvals.decline(wallet, approval).catch(() => {}) // withdraw it from the phone
+                    setApproval(null)
+                    setReview(null)
+                  }}
+                >
                   Cancel
                 </Button>
-                <Button
+                {!phone && !approval && !review.blocked && (
+                  <Button className="flex-1" onClick={onPhone}>
+                    <Smartphone className="size-4" /> Approve on your phone
+                  </Button>
+                )}
+                {!approval && <Button
                   variant="primary"
                   className="flex-1"
                   disabled={review.blocked || busy}
@@ -341,8 +396,8 @@ function SuiAccount() {
                     }
                   }}
                 >
-                  {review.blocked ? 'Blocked' : 'Confirm with passkey'}
-                </Button>
+                  {review.blocked ? 'Blocked' : phone ? 'Confirm with passkey' : 'Passkey on this computer'}
+                </Button>}
               </div>
             </div>
           ) : (

@@ -1,8 +1,8 @@
-import { Controller, Get, HttpCode, Inject, Post, Req, UseGuards } from '@nestjs/common'
+import { Controller, Get, Headers, HttpCode, Inject, Post, Req, UseGuards } from '@nestjs/common'
 import type { Request } from 'express'
 import type { z } from 'zod'
-import { ZQuery } from '../decorators/params.decorator'
-import { RateLimit } from '../guards/auth.guards'
+import { BodyReader, StellarAddress, ZQuery, type Reader } from '../decorators/params.decorator'
+import { RateLimit, StellarAuthGuard } from '../guards/auth.guards'
 import { SuiService, accountQuery } from '../service/sui.service'
 
 @Controller('v1/sui')
@@ -30,5 +30,18 @@ export class SuiController {
   @HttpCode(200)
   submit(@Req() req: Request) {
     return this.sui.submit(req)
+  }
+}
+
+/** A computer's Sui transfer, sent to the wallet's phone to approve (with Stellar's approvals). */
+@Controller('v1/stellar')
+@UseGuards(RateLimit('sui', 120, 60))
+export class SuiApprovalController {
+  constructor(@Inject(SuiService) private readonly sui: SuiService) {}
+
+  @Post('accounts/:address/sui/approvals')
+  @UseGuards(StellarAuthGuard)
+  approval(@StellarAddress() wallet: string, @Headers('user-agent') ua: string | undefined, @BodyReader() body: Reader) {
+    return this.sui.approval(wallet, ua, body)
   }
 }

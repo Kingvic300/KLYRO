@@ -737,6 +737,19 @@ export const sui = {
   prepare: (body: { publicKey: string; to: string; asset: 'SUI' | 'USDC'; amount: string }) =>
     call<{ id: string | null; challenge: string | null; txBytes?: string; blocked: boolean; preview: { title: string; summary: string; effects: { asset: string; delta: string }[]; risks: Risk[] } }>('POST', '/v1/sui/prepare', body).then((r) => ({ ...r, request: body })),
   submit: (id: string, publicKey: string, assertion: Record<string, string>) => call<{ digest: string; explorer: string }>('POST', '/v1/sui/submit', { id, publicKey, assertion }),
+  /** Sends a prepared transfer to the wallet's phone to approve (it shows in the phone's approvals). */
+  approve: (wallet: string, prepId: string) => call<{ id: string; expiresIn: number }>('POST', `/v1/stellar/accounts/${wallet}/sui/approvals`, { prepId }, true),
+}
+
+/**
+ * On the phone: approves a computer's Sui transfer. The same check as signing here (what the
+ * computer asked for against the bytes the server built), then this passkey signs and it is sent.
+ */
+export async function approveSuiPart(part: unknown) {
+  const p = part as { id?: string; payload?: string; txBytes?: string; request?: { publicKey: string; to: string; asset: 'SUI' | 'USDC'; amount: string } }
+  if (!p?.id || !p.payload || !p.txBytes || !p.request) throw new StellarError('This request cannot be checked on this device. Update Klyro and try again.', 'unverifiable', 400)
+  const s = await signSuiTransfer({ challenge: p.payload, txBytes: p.txBytes, request: p.request })
+  return sui.submit(p.id, s.publicKey, s.assertion)
 }
 
 /**

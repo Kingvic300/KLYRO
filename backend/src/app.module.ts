@@ -32,7 +32,7 @@ import { RecoveryController } from './controller/recovery.controller'
 import { RelayController } from './controller/relay.controller'
 import { SponsorController } from './controller/sponsor.controller'
 import { StellarController } from './controller/stellar.controller'
-import { SuiController } from './controller/sui.controller'
+import { SuiApprovalController, SuiController } from './controller/sui.controller'
 import { StarknetController } from './controller/starknet.controller'
 import { WalletController } from './controller/wallet.controller'
 import { IdentityController } from './controller/identity.controller'
@@ -136,6 +136,7 @@ export class AppModule {
         DeveloperController,
         DevAppsController,
         SuiController,
+        SuiApprovalController,
         StarknetController,
         WalletController,
         IdentityController,
