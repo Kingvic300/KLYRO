@@ -13,8 +13,28 @@ const MARKET: Record<string, ChainId | 'evm'> = { sui: 'sui', evm: 'evm', solana
 let shared: Record<string, string> | null = null
 const subs = new Set<(b: Record<string, string> | null) => void>()
 let timer: ReturnType<typeof setInterval> | null = null
+let inflight: Promise<void> | null = null
 
-async function load() {
+/** Reads every chain again now: one read at a time, and a failed read still marks the balances loaded. */
+function load() {
+  inflight ??= read()
+    .catch(() => {
+      shared ??= {}
+    })
+    .then(() => subs.forEach((f) => f(shared)))
+    .finally(() => (inflight = null))
+  return inflight
+}
+
+let last = 0
+/** Re-reads Sui, EVM and Solana balances now, e.g. after a send or a pull to refresh (at most every 5s). */
+export const refreshChainBalances = () => {
+  if (Date.now() - last < 5_000) return inflight ?? Promise.resolve()
+  last = Date.now()
+  return load()
+}
+
+async function read() {
   // The account's own addresses, as the server records them: one Sui address on every device, even
   // one whose passkey controls a different Sui address (a native Sui address is one passkey's).
   const wallet = myAddress()
@@ -22,7 +42,10 @@ async function load() {
   // Sui: the shared account and anything still at the old address (read below, not from the account list).
   const accounts = (me?.accounts ?? []).filter((a) => a.chain !== 'sui' && (a.network === 'mainnet' || a.chain === 'evm'))
   const suiLists = suiHome ? [suiHome.balances, ...suiHome.earlier.map((e) => e.balances)] : []
-  if (!accounts.length && !suiLists.length) return
+  if (!accounts.length && !suiLists.length) {
+    shared = {}
+    return
+  }
   // One read per (chain, address): EVM networks share an address.
   const seen = new Set<string>()
   const reads = accounts.flatMap((a) => {
@@ -34,7 +57,6 @@ async function load() {
   })
   const positive = (b: Record<string, string> | null) => (b ? Object.fromEntries(Object.entries(b).filter(([, v]) => Number(v) > 0)) : null)
   shared = mergeBalances(...(await Promise.all(reads)), ...suiLists.map(positive)) ?? {}
-  subs.forEach((f) => f(shared))
 }
 
 export function useChainBalances() {

@@ -4,6 +4,7 @@
  * the approvals inbox. Only the device whose passkey controls the account's Sui address can send.
  */
 import { useEffect, useState } from 'react'
+import { refreshChainBalances } from './ChainBalances'
 import { Loader2, Smartphone } from 'lucide-react'
 import { Button } from './ui'
 import { QrCode } from './QrCode'
@@ -74,6 +75,7 @@ export function SuiSend({ to, asset, amount, from = 'shared', fromAddress, onSen
       if (r.status === 'approved') {
         const res = (r.result ?? {}) as unknown as { digest?: string; explorer?: string }
         toast.success('Sent on Sui', 'Approved on your phone.')
+        refreshChainBalances()
         onSent({ digest: res.digest ?? '', explorer: res.explorer })
       } else setError(r.status === 'declined' ? 'You declined this on your phone.' : r.status === 'expired' ? 'The request expired. Review it again.' : (r.error ?? 'Your phone could not complete this.'))
     }, 2000)
@@ -87,6 +89,7 @@ export function SuiSend({ to, asset, amount, from = 'shared', fromAddress, onSen
       const s = await signSuiTransfer(review)
       const r = await sui.submit(review.id, s.publicKey, s.assertion)
       toast.success('Sent on Sui', r.digest)
+      refreshChainBalances()
       onSent(r)
     } catch (e) {
       toast.error('Not sent', (e as Error).message)

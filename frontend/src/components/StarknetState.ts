@@ -7,7 +7,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useStore } from '../lib/store'
 import { mergeBalances, starknet, starknetConfig, type StarknetConfig, type StarknetState } from '../lib/stellar'
 import { useStellarState } from './StellarGate'
-import { useChainBalances } from './ChainBalances'
+import { refreshChainBalances, useChainBalances } from './ChainBalances'
 
 const POLL = 15_000
 const live: { wallet: string | null; state: StarknetState | null; json: string; inflight: Promise<void> | null; loaded: boolean; enabled: boolean | null } = { wallet: null, state: null, json: '', inflight: null, loaded: false, enabled: null }
@@ -103,8 +103,22 @@ export function useWalletBalances() {
   const reload = useCallback(() => {
     st.reload()
     sn.reload()
+    refreshChainBalances()
   }, [st.reload, sn.reload]) // eslint-disable-line react-hooks/exhaustive-deps
-  return { balances: mergeBalances(st.state?.balances, sn.state?.balances, other), byNetwork: { stellar: st.state?.balances, starknet: sn.state?.balances, other: other ?? undefined }, reload }
+  // One total: wait for the other chains too (up to a few seconds), so Sui and the rest come in with
+  // Stellar rather than jumping the balance a moment later.
+  const [waited, setWaited] = useState(false)
+  useEffect(() => {
+    const t = setTimeout(() => setWaited(true), 6_000)
+    return () => clearTimeout(t)
+  }, [])
+  // When Stellar's balance changes (a payment in or out), read the other chains again too.
+  const stKey = JSON.stringify(st.state?.balances ?? null)
+  useEffect(() => {
+    if (stKey !== 'null') refreshChainBalances()
+  }, [stKey])
+  const ready = st.state?.balances && (other !== null || waited)
+  return { balances: ready ? mergeBalances(st.state?.balances, sn.state?.balances, other) : undefined, byNetwork: { stellar: st.state?.balances, starknet: sn.state?.balances, other: other ?? undefined }, reload }
 }
 
 /** Fetches the Starknet state again now (after a Starknet action), for every screen showing it. */
