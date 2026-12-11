@@ -89,6 +89,14 @@ const Env = z.object({
   EVM_PAYMASTER_OWNER: z.string().regex(/^0x[0-9a-fA-F]{40}$/).optional(),
   /** Sponsored operations per wallet per day, per chain. */
   EVM_SPONSOR_DAILY_OPS: int.max(1000).default(10),
+  /**
+   * What a send pays Klyro, in the same transaction and the same asset: the network fee Klyro fronts,
+   * marked up by this many basis points (5000 = +50%), and never less than EVM_FEE_MIN_USD.
+   */
+  EVM_FEE_MARKUP_BPS: int.max(100_000).default(5000),
+  EVM_FEE_MIN_USD: z.coerce.number().min(0).max(5).default(0.01),
+  /** Where those fees go (0x). Defaults to the relayer, so fees refill the gas it fronts. */
+  EVM_FEE_COLLECTOR: z.string().regex(/^0x[0-9a-fA-F]{40}$/).optional(),
   /** CCTP destinations switched on, comma-separated (base, ethereum, arbitrum, optimism, polygon, avalanche, unichain, linea, sonic). Fund the relayer's gas on each first. */
   CCTP_CHAINS: z.string().default('base'),
   /** Klyro's flat fee on every cross-chain transfer (CCTP, bridge out, bridge in), in USDC; on top of the percentage and gas. */

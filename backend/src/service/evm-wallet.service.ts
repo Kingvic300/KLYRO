@@ -11,12 +11,14 @@ import { ApiError, bad, unavailable } from '../exception/errors'
 import {
   balancesOn,
   buildOperation,
+  expectedGas,
   evmNet,
   evmNets,
   ownerOf,
   ownersOn,
   ownerSync,
   paymasterDeposit,
+  publicClient,
   sponsor,
   submitOperation,
   transferCall,
@@ -28,6 +30,7 @@ import {
 import { decodeB64, randomToken } from '../utils/encoding'
 import { normalizeSignature, verifyAssertion } from './auth/webauthn'
 import { identityOf } from './identity.service'
+import { usdPrice } from '../gateway/market'
 import { stellarNet } from './stellar/net'
 import { readAccount } from './stellar/state'
 
@@ -48,6 +51,13 @@ const opIn = (o: Record<keyof Op06, string>): Op06 => ({ ...o, nonce: BigInt(o.n
 const compressed = (k: Uint8Array) => (k.length === 33 ? k : p256.Point.fromHex(Buffer.from(k).toString('hex')).toBytes(true))
 const sameKey = (a: Uint8Array, b: Uint8Array) => Buffer.from(compressed(a)).equals(Buffer.from(compressed(b)))
 const today = () => new Date().toISOString().slice(0, 10)
+/** '0.012300' → '0.0123' */
+const trim = (s: string) => (s.includes('.') ? s.replace(/0+$/, '').replace(/\.$/, '') : s)
+/** The max fee per gas an operation will carry (as buildOperation sets it). */
+async function publicClientFees(n: EvmNet) {
+  const f = await publicClient(n).estimateFeesPerGas()
+  return ((f.maxFeePerGas ?? f.gasPrice ?? 0n) * 12n) / 10n
+}
 
 /**
  * The wallet's smart wallet on Ethereum, Base and Monad: one address everywhere, its passkeys (from
@@ -144,14 +154,27 @@ export class EvmWalletService {
 
     // Devices added or removed on Stellar since the last operation: brought in line in this one.
     const sync = ownerSync(k.address, owners ?? [first], k.passkeys.map(ownerOf), me)
-    const calls = [...sync, transferCall(n, i.asset, to, units)]
+    // Klyro fronts the network fee and is paid back inside the same operation, in the asset sent:
+    // the expected network cost, marked up, never under the minimum. The first send also pays for the wallet's creation.
+    const fees = await publicClientFees(n)
+    const costWei = expectedGas(owners === null, sync.length + 2) * fees
+    const nativeUsd = await usdPrice(ctx, n.native.gecko)
+    if (nativeUsd === null) throw unavailable(`Prices are unavailable, so the ${n.name} fee can't be worked out. Try again in a minute.`, 'no_price')
+    const costUsd = (Number(costWei) / 1e18) * nativeUsd
+    const feeUsd = Math.max(ctx.cfg.EVM_FEE_MIN_USD, costUsd * (1 + ctx.cfg.EVM_FEE_MARKUP_BPS / 10_000))
+    const fee = i.asset === 'native' ? parseUnits((feeUsd / nativeUsd).toFixed(18), 18) : parseUnits(feeUsd.toFixed(6), 6)
+    if (have >= units && have < units + fee) risks.push({ level: 'block', code: 'balance', title: `Not enough ${symbol} for the fee`, explain: `The send plus Klyro's ${formatUnits(fee, decimals)} ${symbol} fee is more than the ${formatUnits(have, decimals)} ${symbol} this wallet holds on ${n.name}.` })
+    const collector = getAddress(ctx.cfg.EVM_FEE_COLLECTOR ?? sp.signer.address)
+    const calls = [...sync, transferCall(n, i.asset, to, units), transferCall(n, i.asset, collector, fee)]
+    const feeText = `${trim(formatUnits(fee, decimals))} ${symbol}`
     const preview = {
       title: `Send ${i.amount} ${symbol}`,
-      summary: `You're sending ${i.amount} ${symbol} to ${to.slice(0, 6)}…${to.slice(-4)} on ${n.name}. Klyro pays the network fee.${sync.length ? ` Your devices are brought up to date on ${n.name} too.` : ''}${owners ? '' : ` This first send also sets up your ${n.name} wallet.`}`,
+      summary: `You're sending ${i.amount} ${symbol} to ${to.slice(0, 6)}…${to.slice(-4)} on ${n.name}. Fee: ${feeText} (about $${feeUsd.toFixed(feeUsd < 0.1 ? 3 : 2)}), paid in this transaction.${sync.length ? ` Your devices are brought up to date on ${n.name} too.` : ''}${owners ? '' : ` This first send also sets up your ${n.name} wallet.`}`,
       network: n.id,
       risks,
-      effects: [{ asset: symbol, delta: `-${i.amount}` }],
-      feePaidBy: 'Klyro',
+      effects: [{ asset: symbol, delta: `-${trim(formatUnits(units + fee, decimals))}` }],
+      fee: { amount: trim(formatUnits(fee, decimals)), asset: symbol, usd: Number(feeUsd.toFixed(4)), to: collector },
+      feePaidBy: 'you',
     }
     if (risks.some((x) => x.level === 'block')) return { id: null, challenge: null, preview, blocked: true }
 

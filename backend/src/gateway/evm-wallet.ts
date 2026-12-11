@@ -172,6 +172,12 @@ export async function balancesOn(n: EvmNet, address: Address) {
   return { native, usdc }
 }
 
+/**
+ * The gas an operation is expected to use (not its limits), for the fee: measured on Sepolia and Base
+ * Sepolia 2026-12-11 (validation 267k–370k with the wallet's creation, then about 60k per call).
+ */
+export const expectedGas = (deploying: boolean, calls: number) => BigInt(deploying ? 450_000 : 250_000) + BigInt(calls) * 60_000n
+
 /** Gas limits for one operation: generous, since unused gas is refunded to the paymaster (v0.6). */
 function limits(deploying: boolean, calls: { data: Hex }[]) {
   const call = 40_000n + calls.reduce((s, c) => s + (c.data === '0x' ? 40_000n : 80_000n), 0n)
