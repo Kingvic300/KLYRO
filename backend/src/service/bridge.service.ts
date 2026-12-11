@@ -8,7 +8,7 @@ import { rateLimit } from '../utils/ratelimit'
 import { randomToken } from '../utils/encoding'
 import { amount as amountField, fromUnits, muxed, toUnits } from './stellar/actions'
 import { stellarNet } from './stellar/net'
-import { CHAINS, bridgeFee, bridgeOff, catalog, flatFeeIn, oc, publicOrder, refresh, refundTo } from './stellar/bridge'
+import { CHAINS, bridgeFee, cleanAddress, bridgeOff, catalog, flatFeeIn, oc, publicOrder, refresh, refundTo } from './stellar/bridge'
 import { event } from './stellar/events'
 import { publicIn, quoteIn, refreshIn, sources } from './stellar/bridge-in'
 
@@ -42,7 +42,7 @@ export class BridgeService {
     const address = wallet
     const n = on()
     await rateLimit(ctx.redis, `bridge:q:${address}`, 30, 3600)
-    const i = body(z.object({ asset: z.enum(['USDC', 'XLM']), amount: amountField, destAsset: z.string().max(200), recipient: z.string().trim().max(100) }))
+    const i = body(z.object({ asset: z.enum(['USDC', 'XLM']), amount: amountField, destAsset: z.string().max(200), recipient: z.string().max(200).transform(cleanAddress) }))
     const { origin, destinations } = await catalog(ctx)
     const dest = destinations.find((d) => d.assetId === i.destAsset)
     if (!dest) throw bad('Klyro does not bridge to that token.')

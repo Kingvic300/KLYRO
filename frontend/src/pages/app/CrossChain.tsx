@@ -7,6 +7,7 @@
  * bridge. Bringing in (BTC, USDT, USDC from elsewhere) always arrives as USDC on Stellar.
  */
 import { useEffect, useMemo, useState } from 'react'
+import { cleanAddress } from '../../lib/bytes'
 import { Link, useSearchParams } from 'react-router-dom'
 import { motion } from 'motion/react'
 import { ArrowDownLeft, ArrowRight, ArrowUpRight, ExternalLink, Loader2, Route as RouteIcon, ShoppingCart, TriangleAlert } from 'lucide-react'
@@ -259,7 +260,7 @@ function SendFlow() {
           label={`${name} address`}
           placeholder={PLACEHOLDER[chain] ?? '0x…'}
           value={to}
-          onChange={(e) => setTo(e.target.value)}
+          onChange={(e) => setTo(cleanAddress(e.target.value))}
           hint={
             chain === 'base' && mine && to.trim().toLowerCase() !== mine.toLowerCase() ? (
               <button type="button" className="text-acid-ink underline-offset-2 hover:underline" onClick={() => setTo(mine)}>

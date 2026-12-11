@@ -46,3 +46,13 @@ export function isBase58Address(s: string) {
     return false
   }
 }
+
+/**
+ * A pasted address, without what copying adds: invisible characters (zero-width, BOM, no-break space),
+ * whitespace, and quotes, backticks, brackets or sentence punctuation around it. A leading '-' stays (TON raw form).
+ */
+export const cleanAddress = (s: string) =>
+  s
+    .replace(/[\u200B-\u200D\u2060\uFEFF\u00A0\s]/g, '')
+    .replace(/^[`'"“”‘’(<[{]+/, '')
+    .replace(/[`'"“”‘’)>\]}.,;:!?]+$/, '')

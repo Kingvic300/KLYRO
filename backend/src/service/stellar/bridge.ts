@@ -22,6 +22,16 @@ import { usdPrice } from '../../gateway/market'
 
 /** Chains people can bridge to, and how a recipient address looks on each. */
 const EVM = /^0x[0-9a-fA-F]{40}$/
+/**
+ * A pasted address, without what copying adds: invisible characters (zero-width, BOM, no-break space),
+ * whitespace, and quotes, backticks, brackets or sentence punctuation around it. A leading '-' stays (TON raw form).
+ */
+export const cleanAddress = (s: string) =>
+  s
+    .replace(/[\u200B-\u200D\u2060\uFEFF\u00A0\s]/g, '')
+    .replace(/^[`'"“”‘’(<[{]+/, '')
+    .replace(/[`'"“”‘’)>\]}.,;:!?]+$/, '')
+
 /** 1Click's chain IDs Klyro bridges with, and how an address looks on each (with checksums for Bitcoin and Tron). */
 export const CHAINS: Record<string, { name: string; address: { test(a: string): boolean } }> = {
   btc: { name: 'Bitcoin', address: { test: EXTRA_FORMATS.bitcoin } },
