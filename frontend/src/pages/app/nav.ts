@@ -17,7 +17,7 @@ export const buy: NavItem = { to: '/app/buy', label: 'Buy', icon: Banknote, matc
 /** Power tools: out of the menus (Pay and Receive route through them), still in search and by link. */
 export const crossChain: NavItem = { to: '/app/cross-chain', label: 'Cross-chain', icon: Waypoints }
 export const swap: NavItem = { to: '/app/swap', label: 'Swap', icon: ArrowLeftRight }
-export const activity: NavItem = { to: '/app/history', label: 'Activity', icon: History }
+export const activity: NavItem = { to: '/app/history', label: 'History', icon: History }
 export const security: NavItem = { to: '/app/security', label: 'Security', icon: ShieldCheck, match: ['/app/guardian'] }
 export const automations: NavItem = { to: '/app/recurring', label: 'Automations', icon: Repeat }
 export const developers: NavItem = { to: '/app/connect', label: 'Developers', icon: Code2, match: ['/app/dev'] }
