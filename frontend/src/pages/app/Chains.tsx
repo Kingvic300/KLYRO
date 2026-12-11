@@ -4,11 +4,12 @@ import { AlertTriangle, Globe, HeartPulse, Plus, Search, Star, Trash2 } from 'lu
 import { useStellarState } from '../../components/StellarGate'
 import { Button, CopyText, Dot, Empty, Field, PageHead, Panel, SkeletonPanel, cx } from '../../components/ui'
 import { setState, uid, useStore } from '../../lib/store'
-import { CHAINS, EVM_CHAINS, cachedDeposit, detectChains, market, short, evm, stellar, sui, type ChainId } from '../../lib/stellar'
+import { CHAINS, EVM_CHAINS, cachedDeposit, detectChains, market, myAddress, short, evm, stellar, sui, type ChainId } from '../../lib/stellar'
 import { Link } from 'react-router-dom'
-import { ErrorToast } from '../../components/Toast'
+import { toast, ErrorToast } from '../../components/Toast'
 import { ChainAccounts } from '../../components/ChainAccounts'
 import { SuiSend, useSuiHome, type SuiAsset } from '../../components/SuiSend'
+import type { SuiHome } from '../../lib/stellar'
 import { canSend, CAPABILITY_LABEL, profileOf, protections, useChainProfiles } from '../../lib/capabilities'
 
 export default function Chains() {
@@ -233,7 +234,7 @@ function SuiAccount() {
   const [network, setNetwork] = useState<string | undefined>()
   const [to, setTo] = useState('')
   const [amount, setAmount] = useState('')
-  const [sending, setSending] = useState<{ to: string; asset: SuiAsset; amount: string; from: 'shared' | 'legacy' } | null>(null)
+  const [sending, setSending] = useState<{ to: string; asset: SuiAsset; amount: string; from: 'shared' | 'legacy'; fromAddress?: string } | null>(null)
   const profiles = useChainProfiles()
   const profile = profileOf(profiles, 'sui', network)
   useEffect(() => {
@@ -242,9 +243,6 @@ function SuiAccount() {
   if (!home?.enabled || !home.address) return null
   const okTo = /^0x[0-9a-fA-F]{64}$/.test(to.trim())
   const b = home.balances
-  const left = home.legacy
-  // What is still at the old address, one asset at a time (each move is one plain transfer).
-  const toMove = left ? (['SUI', 'USDC'] as const).filter((a) => Number(left.balances[a]) > 0) : []
   return (
     <Panel className="lg:col-span-3" label={`Your Sui account · ${network ?? ''}`} aside={<Globe className="size-3.5 text-dim" />}>
       <div className="grid gap-5 p-5 md:grid-cols-2">
@@ -254,23 +252,9 @@ function SuiAccount() {
           <p className="font-mono">
             {+b.SUI} SUI{Number(b.USDC) > 0 ? ` · ${+b.USDC} USDC` : ''}
           </p>
-          {left && toMove.length > 0 && (
-            <div className="space-y-2 rounded-xl border border-acid/40 bg-acid/10 p-3">
-              <p>
-                {toMove.map((a) => `${+left.balances[a]} ${a}`).join(' and ')} {toMove.length > 1 ? 'are' : 'is'} still at your old Sui address ({short(left.address)}). Move it into this account.
-              </p>
-              {!sending && (
-                <div className="flex flex-wrap gap-2">
-                  {toMove.map((a) => (
-                    <Button key={a} variant="primary" onClick={() => setSending({ to: home.address!, asset: a, amount: left.balances[a], from: 'legacy' })}>
-                      Move {+left.balances[a]} {a}
-                    </Button>
-                  ))}
-                </div>
-              )}
-              <p className="text-xs text-dim">Only the device you created your wallet on can move it: the old address belongs to that passkey.</p>
-            </div>
-          )}
+          {home.earlier.map((e) => (
+            <EarlierSui key={e.address} e={e} myKey={home.myKey} onMove={(asset, amount) => setSending({ to: home.address!, asset, amount, from: 'legacy', fromAddress: e.address })} />
+          ))}
           {profile && protections(profile).none.length > 0 && (
             <p className="text-xs text-dim">
               Not on Sui: {protections(profile).none.map((c) => CAPABILITY_LABEL[c].toLowerCase()).join(', ')}. Klyro does not check them for Sui either.
@@ -283,6 +267,7 @@ function SuiAccount() {
             asset={sending.asset}
             amount={sending.amount}
             from={sending.from}
+            fromAddress={sending.fromAddress}
             onCancel={() => setSending(null)}
             onSent={() => {
               setSending(null)
@@ -310,6 +295,69 @@ function SuiAccount() {
         )}
       </div>
     </Panel>
+  )
+}
+
+/**
+ * An earlier Sui address of the wallet (before a device or guardian changed) that still holds funds:
+ * moved into the current account by one of its devices, or after a recovery by its guardians together.
+ */
+function EarlierSui({ e, myKey, onMove }: { e: SuiHome['earlier'][number]; myKey: string | null; onMove: (asset: SuiAsset, amount: string) => void }) {
+  const [asking, setAsking] = useState<string | null>(null)
+  const [links, setLinks] = useState<Record<string, string>>(() => Object.fromEntries(e.rescues.map((r) => [r.asset, `${location.origin}/app/guardian?rescue=${r.id}`])))
+  const assets = (['SUI', 'USDC'] as const).filter((a) => Number(e.balances[a]) > 0)
+  // The first passkey's own address can be moved only by that passkey; a multisig by any of its devices.
+  const here = e.plan ? !!myKey && e.plan.devices.includes(myKey) : true
+  const ask = async (asset: SuiAsset) => {
+    const wallet = myAddress()
+    if (!wallet) return
+    setAsking(asset)
+    try {
+      const r = await sui.rescue(wallet, e.address, asset)
+      setLinks((l) => ({ ...l, [asset]: `${location.origin}/app/guardian?rescue=${r.id}` }))
+    } catch (err) {
+      toast.error('Not sent', (err as Error).message)
+    } finally {
+      setAsking(null)
+    }
+  }
+  return (
+    <div className="space-y-2 rounded-xl border border-acid/40 bg-acid/10 p-3">
+      <p>
+        {assets.map((a) => `${+e.balances[a]} ${a}`).join(' and ')} {assets.length > 1 ? 'are' : 'is'} still at an earlier Sui address of yours ({short(e.address)}).
+      </p>
+      {e.mover === 'device' ? (
+        here ? (
+          <div className="flex flex-wrap gap-2">
+            {assets.map((a) => (
+              <Button key={a} variant="primary" onClick={() => onMove(a, e.balances[a])}>
+                Move {+e.balances[a]} {a}
+              </Button>
+            ))}
+          </div>
+        ) : (
+          <p className="text-xs text-dim">{e.plan ? 'Move it from one of your other devices: this one was not yet part of that address.' : 'Only the device you created your wallet on can move it: the address belongs to that passkey.'}</p>
+        )
+      ) : e.mover === 'guardians' ? (
+        <div className="space-y-2">
+          <p className="text-xs text-dim">None of your devices can move it any more, so your guardians move it for you: {e.plan?.threshold} of them must approve. It can only go into your Sui account.</p>
+          {assets.map((a) =>
+            links[a] ? (
+              <div key={a} className="space-y-1">
+                <p className="text-xs">Send this link to your guardians ({a}):</p>
+                <CopyText value={links[a]} display={links[a].replace(/^https?:\/\//, '')} className="text-xs" />
+              </div>
+            ) : (
+              <Button key={a} variant="primary" disabled={asking === a} onClick={() => ask(a)}>
+                Ask guardians to move {+e.balances[a]} {a}
+              </Button>
+            ),
+          )}
+        </div>
+      ) : (
+        <p className="text-xs text-dim">No device or guardian of that address is still yours, so it cannot be moved.</p>
+      )}
+    </div>
   )
 }
 

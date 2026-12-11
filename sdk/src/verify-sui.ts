@@ -168,67 +168,131 @@ export async function checkSuiTransfer(c: SuiCheck): Promise<void> {
 
 /* ---------------------------------------------------------------- the shared Sui account (multisig) */
 
-/** Each of the wallet's passkeys can send alone; a guardian (phase 2) needs a second one. */
-export const SUI_DEVICE_WEIGHT = 2
-export const SUI_GUARDIAN_WEIGHT = 1
-export const SUI_THRESHOLD = 2
+/**
+ * A wallet's Sui account is a Sui multisig: each of its passkeys weighs `threshold` (any one device
+ * sends alone), each guardian weighs 1 (it takes `threshold` guardians to recover). The threshold is
+ * the wallet's Stellar recovery threshold, at least 2. Sui has no timelock: guardians can only ever
+ * move funds into the account the wallet's current passkeys control, which changes only through
+ * Stellar recovery, whose timelock the owner can cancel.
+ */
+export const SUI_MIN_THRESHOLD = 2
 
 const compressed = (k: Uint8Array) => (k.length === 33 ? k : p256.Point.fromBytes(k).toBytes(true))
 const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')
 
-/**
- * The wallet's Sui account: a Sui multisig of its passkeys (and, later, guardians). Keys are
- * de-duplicated and sorted, so the server and every device get the same address from the same keys.
- */
-export function suiMultisig(passkeys: Uint8Array[], guardians: Uint8Array[] = []) {
+export interface SuiPlan {
+  /** The wallet's passkeys (33-byte keys), sorted. */
+  devices: Uint8Array[]
+  /** One passkey per guardian wallet (33-byte keys), sorted; empty when too few guardians are Klyro wallets. */
+  guardians: Uint8Array[]
+  threshold: number
+}
+
+/** The Sui multisig of a plan. Keys are de-duplicated and sorted, so every party gets the same address. */
+export function suiMultisig(devicesIn: Uint8Array[], guardiansIn: Uint8Array[] = [], thresholdIn = SUI_MIN_THRESHOLD) {
   const uniq = (ks: Uint8Array[]) => [...new Map(ks.map((k) => compressed(k)).map((k) => [hex(k), k])).entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, k]) => k)
-  const devices = uniq(passkeys)
-  const guards = uniq(guardians).filter((g) => !devices.some((d) => hex(d) === hex(g)))
+  const devices = uniq(devicesIn)
+  let guardians = uniq(guardiansIn).filter((g) => !devices.some((d) => hex(d) === hex(g)))
+  const threshold = Math.max(SUI_MIN_THRESHOLD, thresholdIn)
+  // Fewer guardians than the threshold could never recover anything: leave them out.
+  if (guardians.length < threshold) guardians = []
   if (!devices.length) throw new Error('no passkeys')
-  if (devices.length + guards.length > 10) throw new Error('a Sui multisig holds at most 10 keys')
+  if (devices.length + guardians.length > 10) throw new Error('a Sui multisig holds at most 10 keys')
   const publicKey = MultiSigPublicKey.fromPublicKeys({
-    threshold: SUI_THRESHOLD,
-    publicKeys: [...devices.map((k) => ({ publicKey: new PasskeyPublicKey(k), weight: SUI_DEVICE_WEIGHT })), ...guards.map((k) => ({ publicKey: new PasskeyPublicKey(k), weight: SUI_GUARDIAN_WEIGHT }))],
+    threshold,
+    publicKeys: [...devices.map((k) => ({ publicKey: new PasskeyPublicKey(k), weight: threshold })), ...guardians.map((k) => ({ publicKey: new PasskeyPublicKey(k), weight: 1 }))],
   })
-  return { address: publicKey.toSuiAddress(), publicKey, devices, guardians: guards }
+  return { address: publicKey.toSuiAddress(), publicKey, devices, guardians, threshold }
 }
 
 /** Public Stellar RPC nodes (they answer browsers): read from one that is not Klyro's server. */
 export const PUBLIC_STELLAR_RPC = { mainnet: ['https://mainnet.sorobanrpc.com', 'https://rpc.lightsail.network', 'https://soroban-rpc.mainnet.stellar.gateway.fm'], testnet: ['https://soroban-testnet.stellar.org'] } as const
 
-/** The passkeys a Klyro wallet (a Stellar smart account) trusts, read from the chain itself. */
-export async function walletPasskeysOnChain(wallet: string, rpcs: readonly string[], fetcher: typeof fetch = fetch): Promise<Uint8Array[]> {
+/** What a Klyro wallet's Stellar contract holds that the Sui account depends on. */
+export interface WalletOnChain {
+  passkeys: Uint8Array[]
+  recovery: { guardians: string[]; threshold: number } | null
+}
+
+/** A Klyro wallet's passkeys and recovery settings, read from its Stellar contract on a public node. */
+export async function walletOnChain(wallet: string, rpcs: readonly string[], fetcher: typeof fetch = fetch): Promise<WalletOnChain | null> {
   const X = xdr as unknown as Record<string, any>
   const key = X.LedgerKey.contractData(new X.LedgerKeyContractData({ contract: Address.fromString(wallet).toScAddress(), key: X.ScVal.scvLedgerKeyContractInstance(), durability: X.ContractDataDurability.persistent })).toXDR('base64')
   let last: unknown
   for (const url of rpcs) {
     try {
       const r = (await (await fetcher(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getLedgerEntries', params: { keys: [key] } }) })).json()) as { result?: { entries?: { xdr: string }[] } }
-      const entry = r.result?.entries?.[0]
-      if (!entry) throw new Error('wallet not found on chain')
+      if (!r.result) throw new Error('no answer')
+      const entry = r.result.entries?.[0]
+      if (!entry) return null
       const d = X.LedgerEntryData.fromXDR(entry.xdr, 'base64')
+      const out: WalletOnChain = { passkeys: [], recovery: null }
       for (const e of d.contractData.val.instance.storage ?? []) {
         const k = scValToNative(e.key) as unknown
-        if (Array.isArray(k) && k[0] === 'Passkeys') return (scValToNative(e.val) as Uint8Array[]).map((b) => new Uint8Array(b))
+        if (!Array.isArray(k)) continue
+        if (k[0] === 'Passkeys') out.passkeys = (scValToNative(e.val) as Uint8Array[]).map((b) => new Uint8Array(b))
+        if (k[0] === 'RecoveryConfig') {
+          const v = scValToNative(e.val) as { guardians: string[]; threshold: number }
+          out.recovery = { guardians: v.guardians, threshold: Number(v.threshold) }
+        }
       }
-      return []
+      return out
     } catch (e) {
       last = e
     }
   }
-  throw new Error(`could not read the wallet's passkeys from Stellar: ${(last as Error)?.message ?? 'no node answered'}`)
+  throw new Error(`could not read the wallet from Stellar: ${(last as Error)?.message ?? 'no node answered'}`)
+}
+
+/** The passkeys a Klyro wallet trusts, read from the chain itself. */
+export async function walletPasskeysOnChain(wallet: string, rpcs: readonly string[], fetcher: typeof fetch = fetch): Promise<Uint8Array[]> {
+  return (await walletOnChain(wallet, rpcs, fetcher))?.passkeys ?? []
 }
 
 /**
- * On the device, before its passkey signs for the shared Sui account: the account's members must be
- * exactly the wallet's passkeys on Stellar (so the server cannot slip in another key), this device's
- * passkey must be one of them, and the address is computed here, not taken from the server.
+ * A wallet's Sui plan from the chain: its passkeys, and for guardians that are Klyro wallets, each
+ * one's first passkey (one key per guardian, so a guardian with two devices still counts once).
  */
-export async function checkSuiMembers(c: { wallet: string; myPublicKey: Uint8Array; members: Uint8Array[]; rpcs: readonly string[]; fetcher?: typeof fetch }) {
-  const onChain = (await walletPasskeysOnChain(c.wallet, c.rpcs, c.fetcher)).map((k) => hex(compressed(k)))
-  const given = c.members.map((k) => hex(compressed(k)))
-  const same = new Set(onChain).size === new Set(given).size && given.every((k) => onChain.includes(k))
-  if (!same) fail('the Sui account’s keys are not your wallet’s passkeys')
-  if (!given.includes(hex(compressed(c.myPublicKey)))) fail('this device’s passkey is not one of the account’s keys')
-  return suiMultisig(c.members).address
+export async function suiPlanOnChain(wallet: string, rpcs: readonly string[], fetcher: typeof fetch = fetch): Promise<SuiPlan> {
+  const w = await walletOnChain(wallet, rpcs, fetcher)
+  if (!w?.passkeys.length) throw new Error('that wallet has no passkeys on Stellar')
+  const threshold = Math.max(SUI_MIN_THRESHOLD, w.recovery?.threshold ?? 0)
+  const guardians: Uint8Array[] = []
+  for (const g of w.recovery?.guardians ?? []) {
+    if (!g.startsWith('C')) continue
+    const gw = await walletOnChain(g, rpcs, fetcher).catch(() => null)
+    if (gw?.passkeys[0]) guardians.push(gw.passkeys[0])
+  }
+  const ms = suiMultisig(w.passkeys, guardians, threshold)
+  return { devices: ms.devices, guardians: ms.guardians, threshold: ms.threshold }
+}
+
+/** A wallet's current Sui account, computed from the chain (as a guardian sees a friend's). */
+export async function suiAccountOnChain(wallet: string, rpcs: readonly string[], fetcher: typeof fetch = fetch) {
+  const plan = await suiPlanOnChain(wallet, rpcs, fetcher)
+  return suiMultisig(plan.devices, plan.guardians, plan.threshold).address
+}
+
+/**
+ * On the device, before its passkey signs for the wallet's Sui account: the account is computed here
+ * from the chain (not taken from the server), and this device's passkey must be one of its devices.
+ * Returns the account's address.
+ */
+export async function checkSuiAccount(c: { wallet: string; myPublicKey: Uint8Array; rpcs: readonly string[]; fetcher?: typeof fetch }) {
+  const plan = await suiPlanOnChain(c.wallet, c.rpcs, c.fetcher).catch((e: Error) => fail(e.message))
+  if (!plan.devices.some((k) => hex(k) === hex(compressed(c.myPublicKey)))) fail('this device’s passkey is not one of your wallet’s passkeys')
+  return suiMultisig(plan.devices, plan.guardians, plan.threshold).address
+}
+
+/**
+ * Moving funds out of an earlier address of a wallet (before a device or guardian changed): the
+ * address is computed here from the keys the server gave, and this passkey must be one of its
+ * devices (its owner's) or, for a guardian rescue, one of its guardians. Returns the address.
+ */
+export function checkSuiPrevious(c: { plan: { devices: Uint8Array[]; guardians: Uint8Array[]; threshold: number }; myPublicKey: Uint8Array; as: 'device' | 'guardian' }) {
+  const ms = suiMultisig(c.plan.devices, c.plan.guardians, c.plan.threshold)
+  const me = hex(compressed(c.myPublicKey))
+  const list = c.as === 'device' ? ms.devices : ms.guardians
+  if (!list.some((k) => hex(k) === me)) fail(c.as === 'device' ? 'this device is not one of that address’s keys' : 'you are not a guardian of that address')
+  return ms.address
 }

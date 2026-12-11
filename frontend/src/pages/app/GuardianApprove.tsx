@@ -9,7 +9,7 @@ import { reviewStellar } from '../../components/StellarReview'
 import { StellarGate } from '../../components/StellarGate'
 import { Button, CopyText, PageHead, Panel } from '../../components/ui'
 import { toast } from '../../components/Toast'
-import { myAddress, short, usernames, walletRecovery, type WalletRecovery } from '../../lib/stellar'
+import { myAddress, short, signSuiRescue, sui, usernames, walletRecovery, type SuiRescue, type WalletRecovery } from '../../lib/stellar'
 
 export default function GuardianApprove() {
   return (
@@ -23,6 +23,86 @@ export default function GuardianApprove() {
 }
 
 function Inner() {
+  const [q] = useSearchParams()
+  const rescue = q.get('rescue')
+  return rescue ? <SuiRescueApprove id={rescue} /> : <RecoveryApprove />
+}
+
+/**
+ * After a friend's recovery: move what is left at their earlier Sui address into their Sui account.
+ * This device checks the destination is the friend's current account (from Stellar) before signing.
+ */
+function SuiRescueApprove({ id }: { id: string }) {
+  const [r, setR] = useState<SuiRescue | null>(null)
+  const [name, setName] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    sui.getRescue(id).then(
+      (x) => {
+        setR(x)
+        usernames.of(x.ward).then((u) => setName(u.name), () => {})
+      },
+      (e) => toast.error('Not found', (e as Error).message),
+    )
+  }, [id])
+  const approve = async () => {
+    if (!r) return
+    setBusy(true)
+    try {
+      setR(await signSuiRescue(r))
+    } catch (e) {
+      toast.error('Not approved', (e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  if (!r) return null
+  const left = Math.max(0, r.plan.threshold - r.signed.length)
+  return (
+    <Panel>
+      <div className="space-y-4 p-5">
+        <div>
+          <p className="micro">Friend</p>
+          <p className="mt-1 text-lg">{name ? `@${name}` : short(r.ward)}</p>
+        </div>
+        <div>
+          <p className="micro">Move on Sui</p>
+          <p className="mt-1 text-lg">
+            {+r.amount} {r.asset}
+          </p>
+          <p className="text-xs text-dim">
+            From their earlier address {short(r.from)} into their Sui account {short(r.to)}. Your device checks that address is theirs before you approve.
+          </p>
+        </div>
+        {r.status === 'sent' ? (
+          <p className="flex items-center gap-2 text-sm text-mint">
+            <ShieldCheck className="size-4" /> Done: the money is in your friend’s Sui account.{' '}
+            {r.explorer && (
+              <a href={r.explorer} target="_blank" rel="noreferrer" className="underline underline-offset-2">
+                View
+              </a>
+            )}
+          </p>
+        ) : r.status === 'failed' ? (
+          <p className="text-sm text-warn">Sui refused the transfer{r.error ? `: ${r.error}` : ''}. Ask your friend to send a new request.</p>
+        ) : r.status === 'expired' ? (
+          <p className="text-sm text-dim">This request expired. Ask your friend for a new one.</p>
+        ) : (
+          <>
+            <p className="text-sm text-dim">
+              {r.signed.length} of {r.plan.threshold} guardians approved{left ? `; ${left} more needed` : ''}.
+            </p>
+            <Button variant="primary" className="h-11 w-full" disabled={busy || r.status !== 'collecting'} onClick={approve}>
+              Approve moving it
+            </Button>
+          </>
+        )}
+      </div>
+    </Panel>
+  )
+}
+
+function RecoveryApprove() {
   const [q] = useSearchParams()
   const ward = q.get('ward') ?? ''
   const key = q.get('key') ?? ''

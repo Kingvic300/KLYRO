@@ -21,7 +21,7 @@ async function load() {
   const [me, suiHome] = await Promise.all([identity.accounts().catch(() => null), wallet ? sui.config().then((c) => (c.enabled && c.network === 'mainnet' ? sui.home(wallet) : null)).catch(() => null) : null])
   // Sui: the shared account and anything still at the old address (read below, not from the account list).
   const accounts = (me?.accounts ?? []).filter((a) => a.chain !== 'sui' && (a.network === 'mainnet' || a.chain === 'evm'))
-  const suiLists = suiHome ? [suiHome.balances, suiHome.legacy?.balances ?? null] : []
+  const suiLists = suiHome ? [suiHome.balances, ...suiHome.earlier.map((e) => e.balances)] : []
   if (!accounts.length && !suiLists.length) return
   // One read per (chain, address): EVM networks share an address.
   const seen = new Set<string>()

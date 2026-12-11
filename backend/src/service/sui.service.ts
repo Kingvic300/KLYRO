@@ -16,8 +16,8 @@ import { approvalKey, settleApproval } from './approvals'
 import { pushTo } from './stellar/push'
 import { describeAgent } from './stellar/wallet'
 import type { Reader } from '../decorators/params.decorator'
-import { suiMultisig } from '@klyro/sdk/verify/sui'
-import { suiHome, suiHomeView } from './sui/home'
+import { compressedB64, planMultisig, suiHome, suiHomeView, type SuiPlan } from './sui/home'
+import { createRescue, getRescue, signRescue } from './sui/rescue'
 import { COIN, balances, buildTransfer, challengeFor, fromUnits, passkeySignature, sameType, suiAddr, suiAddress, suiNet, toUnits } from '../gateway/sui'
 
 export const accountQuery = z.object({ publicKey: z.string().min(40).max(100) })
@@ -26,9 +26,11 @@ const prepareSchema = z.object({
   to: suiAddr,
   asset: z.enum(['SUI', 'USDC']),
   amount: z.string().regex(/^\d{1,12}(\.\d{1,9})?$/),
-  /** The Klyro wallet: send from its shared Sui account ('shared'), or move what is left at this passkey's own address into it ('legacy'). */
+  /** The Klyro wallet: send from its Sui account ('shared'), or move what is left at an earlier address into it ('legacy'). */
   wallet: z.string().regex(/^C[A-Z2-7]{55}$/).optional(),
   from: z.enum(['shared', 'legacy']).optional(),
+  /** With 'legacy': the earlier address (default: this passkey's own address). */
+  fromAddress: suiAddr.optional(),
 })
 const submitSchema = z.object({ id: z.string().max(64), publicKey: z.string().min(40).max(100), assertion: z.object({ credentialId: z.string().max(1024), authenticatorData: b64Field, clientDataJSON: b64Field, signature: b64Field }) })
 
@@ -56,6 +58,25 @@ export class SuiService {
     return { network: n.name, ...h }
   }
 
+  /** Guardian rescue: the ward asks; each guardian reads it and signs (see sui/rescue). */
+  async rescue(ward: string, body: Reader) {
+    const n = this.net()
+    await assertChainEnabled(this.ctx, 'sui', n.name)
+    const i = body(z.object({ from: suiAddr, asset: z.enum(['SUI', 'USDC']) }))
+    return createRescue(this.ctx, n, ward, i.from, i.asset)
+  }
+
+  getRescue(id: string) {
+    return getRescue(this.ctx, this.net(), id)
+  }
+
+  async signRescue(guardian: string, id: string, body: Reader) {
+    const n = this.net()
+    await assertChainEnabled(this.ctx, 'sui', n.name)
+    const i = body(z.object({ publicKey: z.string().min(40).max(100), assertion: z.object({ credentialId: z.string().max(1024), authenticatorData: b64Field, clientDataJSON: b64Field, signature: b64Field }) }))
+    return signRescue(this.ctx, n, guardian, id, i)
+  }
+
   async account(q: z.infer<typeof accountQuery>) {
     const address = suiAddress(decodeB64(q.publicKey))
     return { address, balances: await balances(this.net(), address) }
@@ -68,19 +89,28 @@ export class SuiService {
     await assertChainEnabled(ctx, 'sui', n.name)
     const i = parseBody(req, prepareSchema)
     const mine = decodeB64(i.publicKey)
-    // The shared account: sent from its multisig address by one member's passkey. Moving out of the
-    // legacy address: only into the wallet's own shared account.
-    let members: Uint8Array[] | null = null
+    // The account: sent from its multisig address by one of its devices. Moving out of an earlier
+    // address: only into the wallet's current account, signed by one of that address's devices.
+    let plan: SuiPlan | null = null
     let sender = suiAddress(mine)
     if (i.wallet) {
       const h = await suiHome(ctx, n, i.wallet)
       if (!h) throw bad('That wallet has no passkeys on Stellar.')
-      const myHex = Buffer.from(suiCompressed(mine)).toString('hex')
-      if (!h.members.some((k) => Buffer.from(k).toString('hex') === myHex)) throw new ApiError(403, 'forbidden', 'This passkey is not one of the wallet’s.')
-      members = h.members
+      const me = compressedB64(mine)
       if (i.from === 'legacy') {
-        if (i.to.toLowerCase() !== h.address.toLowerCase()) throw bad('Funds at your old Sui address can only move to your Sui account.')
-      } else sender = h.address
+        if (i.to.toLowerCase() !== h.address.toLowerCase()) throw bad('Funds at an earlier Sui address can only move to your Sui account.')
+        const from = i.fromAddress ? h.earlier.find((e) => e.address.toLowerCase() === i.fromAddress!.toLowerCase()) : null
+        if (i.fromAddress && !from) throw bad('That is not one of your earlier Sui addresses.')
+        if (from?.plan) {
+          if (!from.plan.devices.includes(me)) throw new ApiError(403, 'forbidden', 'This passkey cannot move funds from that address. Your guardians can.')
+          plan = from.plan
+          sender = from.address
+        }
+      } else {
+        if (!h.plan.devices.includes(me)) throw new ApiError(403, 'forbidden', 'This passkey is not one of the wallet’s.')
+        plan = h.plan
+        sender = h.address
+      }
     }
     const risks: { level: 'info' | 'warn' | 'block'; code: string; title: string; explain: string }[] = []
     if (i.to.toLowerCase() === sender.toLowerCase()) risks.push({ level: 'block', code: 'self', title: 'Sending to yourself', explain: 'The recipient is this same account.' })
@@ -107,9 +137,9 @@ export class SuiService {
       .map((b) => ({ asset: sameType(b.coinType, COIN.SUI.type) ? 'SUI' : sameType(b.coinType, n.usdc) ? 'USDC' : b.coinType.split('::').pop()!, delta: fromUnits(BigInt(b.amount), sameType(b.coinType, COIN.SUI.type) ? 9 : 6) }))
     const id = randomToken(16)
     const challenge = challengeFor(bytes)
-    await ctx.redis.set(`sui:prep:${id}`, JSON.stringify({ bytes: toBase64(bytes), sender, challenge: b64url(challenge), request: { publicKey: i.publicKey, to: i.to, asset: i.asset, amount: i.amount, wallet: i.wallet, from: i.from }, preview, members: members ? members.map((k) => toBase64(k)) : null, shared: !!members && i.from !== 'legacy' }), 'EX', 300)
+    await ctx.redis.set(`sui:prep:${id}`, JSON.stringify({ bytes: toBase64(bytes), sender, challenge: b64url(challenge), request: { publicKey: i.publicKey, to: i.to, asset: i.asset, amount: i.amount, wallet: i.wallet, from: i.from, fromAddress: i.fromAddress }, preview, plan }), 'EX', 300)
     // `txBytes` lets the client recompute the challenge and check the transfer before signing (T-1).
-    return ({ id, challenge: b64url(challenge), txBytes: toBase64(bytes), preview, blocked: false, members: members ? members.map((k) => toBase64(k)) : null })
+    return ({ id, challenge: b64url(challenge), txBytes: toBase64(bytes), preview, blocked: false, plan })
   }
 
   async submit(req: Request) {
@@ -119,10 +149,10 @@ export class SuiService {
     const i = parseBody(req, submitSchema)
     const raw = await ctx.redis.getdel(`sui:prep:${i.id}`)
     if (!raw) throw bad('This request expired. Review it again.', 'expired')
-    const prep = JSON.parse(raw) as { bytes: string; sender: string; challenge: string; members?: string[] | null; shared?: boolean }
+    const prep = JSON.parse(raw) as { bytes: string; sender: string; challenge: string; plan?: SuiPlan | null }
     const key = decodeB64(i.publicKey)
     const compressed = key.length === 33 ? key : p256.Point.fromHex(Buffer.from(key).toString('hex')).toBytes(true)
-    const ms = prep.shared && prep.members ? suiMultisig(prep.members.map((k) => decodeB64(k))) : null
+    const ms = prep.plan ? planMultisig(prep.plan) : null
     if (ms) {
       if (ms.address !== prep.sender || !ms.devices.some((k) => Buffer.from(k).equals(Buffer.from(compressed)))) throw bad('That passkey is not one of the account’s keys.')
     } else if (suiAddress(compressed) !== prep.sender) throw bad('That passkey is not the sender.')
@@ -131,7 +161,7 @@ export class SuiService {
     if (!v.ok) throw new ApiError(401, 'unauthorized', `The passkey signature was refused: ${v.reason}.`)
     const bytes = decodeB64(prep.bytes)
     const own = passkeySignature(compressed, a.authenticatorData, a.clientDataJSON, normalizeSignature(a.signature)!)
-    // The shared account: one member's passkey signature, wrapped as the multisig's (a device's weight meets the threshold).
+    // A multisig account: one device's passkey signature, wrapped as the multisig's (a device's weight meets the threshold).
     const userSig = ms ? ms.publicKey.combinePartialSignatures([own]) : own
     const signatures = selfPaid(bytes, prep.sender) ? [userSig] : [userSig, (await n.sponsor.signTransaction(bytes)).signature]
     const res = await n.client.executeTransaction({ transaction: bytes, signatures })
@@ -161,11 +191,11 @@ export class SuiService {
     const key = `sui:prep:${i.prepId}`
     const raw = await ctx.redis.get(key)
     if (!raw) throw bad('This request expired. Review it again.', 'expired')
-    const prep = JSON.parse(raw) as { bytes: string; sender: string; challenge: string; request?: unknown; preview?: unknown; members?: string[] | null }
+    const prep = JSON.parse(raw) as { bytes: string; sender: string; challenge: string; request?: unknown; preview?: unknown; plan?: SuiPlan | null }
     if (!prep.request) throw bad('This request cannot be approved on a phone. Review it again.', 'expired')
-    // Only this wallet's own Sui account, or its old address while its funds move over.
+    // Only this wallet's own Sui account, or an earlier one while its funds move over.
     const h = await suiHome(ctx, n, wallet)
-    const own = [h?.address, h?.legacy].filter(Boolean).map((x) => x!.toLowerCase())
+    const own = h ? [h.address, ...h.earlier.map((e) => e.address)].map((x) => x.toLowerCase()) : []
     if (!own.includes(prep.sender.toLowerCase())) throw new ApiError(403, 'forbidden', 'That Sui account is not this wallet’s.')
     const id = randomToken(12)
     const ttl = Math.max(60, await ctx.redis.ttl(key))
@@ -180,7 +210,7 @@ export class SuiService {
       preview: prep.preview ?? null,
       payload: prep.challenge,
       validUntil: 0,
-      parts: [{ network: 'sui', id: i.prepId, payload: prep.challenge, txBytes: prep.bytes, request: prep.request, members: prep.members ?? null }],
+      parts: [{ network: 'sui', id: i.prepId, payload: prep.challenge, txBytes: prep.bytes, request: prep.request, plan: prep.plan ?? null }],
     }
     await ctx.redis.set(approvalKey(id), JSON.stringify(a), 'EX', ttl)
     await ctx.redis.set(`st:appr:prep:${i.prepId}`, id, 'EX', ttl)
@@ -197,5 +227,3 @@ function selfPaid(bytes: Uint8Array, sender: string) {
   const owner = Transaction.from(bytes).getData().gasData.owner
   return !!owner && normalizeSuiAddress(owner) === normalizeSuiAddress(sender)
 }
-
-const suiCompressed = (k: Uint8Array) => (k.length === 33 ? k : p256.Point.fromHex(Buffer.from(k).toString('hex')).toBytes(true))

@@ -1,4 +1,4 @@
-import { Controller, Get, Headers, HttpCode, Inject, Post, Req, UseGuards } from '@nestjs/common'
+import { Controller, Get, Headers, HttpCode, Inject, Param, Post, Req, UseGuards } from '@nestjs/common'
 import type { Request } from 'express'
 import type { z } from 'zod'
 import { BodyReader, StellarAddress, ZQuery, type Reader } from '../decorators/params.decorator'
@@ -31,6 +31,12 @@ export class SuiController {
   submit(@Req() req: Request) {
     return this.sui.submit(req)
   }
+
+  /** A guardian rescue (public: what it moves and where are on Sui anyway). */
+  @Get('rescues/:id')
+  rescue(@Param('id') id: string) {
+    return this.sui.getRescue(id.slice(0, 64))
+  }
 }
 
 /** A computer's Sui transfer, sent to the wallet's phone to approve (with Stellar's approvals). */
@@ -43,6 +49,20 @@ export class SuiApprovalController {
   @UseGuards(StellarAuthGuard)
   home(@StellarAddress() wallet: string) {
     return this.sui.home(wallet)
+  }
+
+  @Post('accounts/:address/sui/rescues')
+  @HttpCode(200)
+  @UseGuards(StellarAuthGuard)
+  rescue(@StellarAddress() ward: string, @BodyReader() body: Reader) {
+    return this.sui.rescue(ward, body)
+  }
+
+  @Post('accounts/:address/sui/rescues/:id/sign')
+  @HttpCode(200)
+  @UseGuards(StellarAuthGuard)
+  signRescue(@StellarAddress() guardian: string, @Param('id') id: string, @BodyReader() body: Reader) {
+    return this.sui.signRescue(guardian, id.slice(0, 64), body)
   }
 
   @Post('accounts/:address/sui/approvals')

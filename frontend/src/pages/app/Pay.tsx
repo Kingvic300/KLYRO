@@ -571,9 +571,9 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   <AlertTriangle className="mt-0.5 size-4 shrink-0" /> This uses money set aside in your savings pots. Take it out of a pot on Home afterwards so the pots stay right.
                 </p>
               )}
-              {onSui && suiHome?.legacy && Number(suiHome.legacy.balances[asset] ?? 0) > 0 && (
+              {onSui && suiHome && suiHome.earlier.some((e) => Number(e.balances[asset] ?? 0) > 0) && (
                 <p className="text-sm text-dim">
-                  {+suiHome.legacy.balances[asset]} {asset} is still at your old Sui address.{' '}
+                  {+suiHome.earlier.reduce((t, e) => t + Number(e.balances[asset] ?? 0), 0).toFixed(9)} {asset} is still at an earlier Sui address of yours.{' '}
                   <Link to="/app/networks" className="font-medium text-fg underline underline-offset-2">
                     Move it into your Sui account
                   </Link>{' '}
