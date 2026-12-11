@@ -11,8 +11,9 @@ export const overview: NavItem = { to: '/app', end: true, label: 'Overview', ico
 export const pay: NavItem = { to: '/app/pay', label: 'Pay', icon: SendIcon, match: ['/app/requests', '/app/split', '/app/send'] }
 export const recipients: NavItem = { to: '/app/contacts', label: 'Recipients', icon: BookUser, match: ['/app/people'] }
 /** Every way money comes in (bank, any wallet or network, a friend) is one page; the route is Klyro's job. */
-export const receive: NavItem = { to: '/app/receive', label: 'Receive', icon: ReceiveIcon, match: ['/app/add', '/app/buy'] }
-export const cashOut: NavItem = { to: '/app/cash-out', label: 'Cash out', icon: Banknote, match: ['/app/bills', '/app/stellar-bills'] }
+export const receive: NavItem = { to: '/app/receive', label: 'Receive', icon: ReceiveIcon, match: ['/app/add'] }
+/** Naira in and out: buy any token with naira, or cash out to a bank. */
+export const buy: NavItem = { to: '/app/buy', label: 'Buy', icon: Banknote, match: ['/app/cash-out', '/app/bills', '/app/stellar-bills'] }
 /** Power tools: out of the menus (Pay and Receive route through them), still in search and by link. */
 export const crossChain: NavItem = { to: '/app/cross-chain', label: 'Cross-chain', icon: Waypoints }
 export const swap: NavItem = { to: '/app/swap', label: 'Swap', icon: ArrowLeftRight }
@@ -24,7 +25,7 @@ export const settings: NavItem = { to: '/app/settings', label: 'Settings', icon:
 
 export const groups: { name: string; items: NavItem[] }[] = [
   // What people do every day, most used first.
-  { name: 'Money', items: [overview, activity, pay, receive, cashOut] },
+  { name: 'Money', items: [overview, activity, pay, receive, buy] },
   // Who you pay, what runs by itself, and the rules that protect it all.
   { name: 'Manage', items: [recipients, automations, security] },
   {

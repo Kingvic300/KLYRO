@@ -19,7 +19,7 @@ export type Direction = 'in' | 'out'
 export default function NairaAccount({ dir }: { dir: Direction }) {
   return (
     <>
-      <PageHead title="Naira">Your naira account. Add naira by bank transfer and hold it as dollars (USDC), or send dollars back out to any Nigerian bank. Every operation shows here until the money has settled.</PageHead>
+      <PageHead title="Buy">Pay with naira from any Nigerian bank and get dollars in your account, or cash out to a bank. Every order shows here until the money has settled.</PageHead>
       <StellarGate>
         <Hub dir={dir} />
         <DoneButton />
@@ -131,8 +131,8 @@ function DirectionSwitch({ dir, onChange }: { dir: Direction; onChange: (d: Dire
   }
   return (
     <div role="tablist" aria-label="Direction" className="grid grid-cols-2 gap-2">
-      {opt('in', ArrowDownLeft, 'Naira in', 'Bank → USDC')}
-      {opt('out', ArrowUpRight, 'Naira out', 'USDC → bank')}
+      {opt('in', ArrowDownLeft, 'Buy', 'Pay with naira')}
+      {opt('out', ArrowUpRight, 'Cash out', 'Dollars to your bank')}
     </div>
   )
 }

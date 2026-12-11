@@ -74,7 +74,7 @@ const router = createBrowserRouter([
       { path: 'tokens', element: <Navigate to="/app/portfolio" replace /> },
       { path: 'swap', element: <Swap /> },
       { path: 'activity', element: <Navigate to="/app/history" replace /> },
-      { path: 'buy', element: <Navigate to="/app/receive?from=bank" replace /> },
+      { path: 'buy', element: <NairaAccount dir="in" /> },
       { path: 'cash-out', element: <NairaAccount dir="out" /> },
       { path: 'bills', element: <StellarBills /> },
       { path: 'earn', element: <Earn /> },
