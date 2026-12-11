@@ -559,7 +559,7 @@ export default function Landing() {
                   <p className='text-sm text-dim'>{d}</p>
                 </motion.div>
               ))}
-              <p className='pt-2 text-xs text-faint'>Powered by Linq. Mainnet only; rolling out after regulatory review.</p>
+              <p className='pt-2 text-xs text-faint'>Mainnet only; rolling out after regulatory review.</p>
             </div>
           </div>
         </motion.div>
@@ -640,7 +640,7 @@ export function Footer() {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-8">
           <Logo />
           <nav className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-dim">
-            {[...links, { label: 'Changelog', href: '/changelog' }, { label: 'Brand', href: '/brand' }].map((l) => (
+            {[...links, { label: 'Changelog', href: '/changelog' }, { label: 'Brand', href: '/brand' }, { label: 'Terms', href: '/terms' }].map((l) => (
               <a key={l.label} href={l.href} className="hover:text-fg">
                 {l.label}
               </a>

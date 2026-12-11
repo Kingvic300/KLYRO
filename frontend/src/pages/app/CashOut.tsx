@@ -196,7 +196,7 @@ export function CashOutFlow({
           <Button variant="primary" className="w-full" disabled={busy} why={why} onClick={go}>
             {busy ? 'Working…' : 'Continue to review'}
           </Button>
-          <p className="text-xs text-dim">Paid out by Linq. Your passkey signs a normal Klyro transfer, so your limits and lock still apply. If the bank payout fails, the USDC comes back to this account.</p>
+          <p className="text-xs text-dim">Paid out to your bank. Your passkey signs a normal Klyro transfer, so your limits and lock still apply. If the bank payout fails, the USDC comes back to this account.</p>
         </div>
       </Panel>
     </div>

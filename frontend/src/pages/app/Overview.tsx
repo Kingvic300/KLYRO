@@ -28,7 +28,7 @@ import { log, useStore } from '../../lib/store'
 function TopUp({ onAirdrop, busy }: { onAirdrop: () => void; busy: boolean }) {
   const [open, setOpen] = useState(false)
   const options = [
-    { icon: ShoppingCart, title: 'Buy with naira', sub: 'Bank transfer, USDC delivered by Linq', to: '/app/buy' },
+    { icon: ShoppingCart, title: 'Buy with naira', sub: 'Bank transfer, USDC to your wallet', to: '/app/buy' },
     { icon: ReceiveIcon, title: 'Receive USDC', sub: 'Your address and QR code', to: '/app/receive' },
   ]
   return (

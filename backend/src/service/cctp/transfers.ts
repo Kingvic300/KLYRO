@@ -110,7 +110,7 @@ export function routes(ctx: Ctx): Route[] {
       limits: { minUsdc: ctx.cfg.CCTP_MIN_USDC, maxUsdc: ctx.cfg.CCTP_MAX_USDC },
       etaSecs: null,
       etaNote: 'Circle publishes no fixed time for Stellar: a standard transfer is minted once Circle attests the finalized burn.',
-      notes: ['Circle CCTP V2, standard transfer: Circle takes no fee (Klyro sets maxFee to 0).', 'Klyro holds the USDC for the seconds between your payment and the burn.', `Up to 6 decimals: USDC on ${name} has 6.`],
+      notes: ['Native USDC transfer: no transfer fee beyond Klyro’s.', 'Klyro holds the USDC for the seconds between your payment and the burn.', `Up to 6 decimals: USDC on ${name} has 6.`],
     })
   }
   out.push({
@@ -141,7 +141,7 @@ export function routes(ctx: Ctx): Route[] {
       limits: null,
       etaSecs: null,
       etaNote: 'The quote gives an estimate.',
-      notes: [`Bridged by NEAR Intents 1Click to ${c.name}, not by Circle CCTP. What arrives is the token named in the quote.`],
+      notes: [`Sent to ${c.name} through a cross-chain swap network. What arrives is the token named in the quote.`],
     })
   return out
 }

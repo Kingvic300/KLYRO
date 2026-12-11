@@ -204,7 +204,7 @@ function SendFlow() {
       if (viaCctp) {
         const r = await crossChain.create(address, { to: chain, recipient: to.trim(), amount })
         if (!(await reviewStellar(r.action, { requestId: r.requestId }))) return
-        toast.success(`On its way to ${name}`, `${amount} USDC: burned on Stellar now, minted on ${name} once Circle attests.`)
+        toast.success(`On its way to ${name}`, `${amount} USDC: burned on Stellar now, arrives on ${name} once confirmed.`)
       } else {
         const q = await bridge.quote(address, { asset, amount, destAsset: assetId!, recipient: to.trim() })
         toast.info(`About ${q.order.expectedOut} ${q.order.to.symbol} on ${q.order.to.chainName}`, `At least ${q.order.minOut}. Review the payment next.`)
@@ -279,10 +279,10 @@ function SendFlow() {
           <Line k="Route" v={<span className="inline-flex items-center gap-1.5">Stellar <ArrowRight className="size-3.5 text-faint" /> {name}</span>} />
           {viaCctp ? (
             <>
-              <Line k="They get" v={okAmount ? `${amount} USDC, Circle's own` : '—'} />
-              <Line k="Fees" v={fee == null ? '—' : gas instanceof Error ? <span className="text-bad">{gas.message}</span> : gasFee == null ? <Loader2 className="ml-auto size-4 animate-spin text-dim" /> : `${+(fee + gasFee).toFixed(6)} USDC`} sub={route?.fees.klyroBps != null ? `Klyro ${(route.fees.klyroBps / 100).toFixed(2)}%${flat ? ` + ${flat}` : ''} · ${name} gas, live · Circle ${route.fees.protocol}` : undefined} />
+              <Line k="They get" v={okAmount ? `${amount} USDC, native` : '—'} />
+              <Line k="Fees" v={fee == null ? '—' : gas instanceof Error ? <span className="text-bad">{gas.message}</span> : gasFee == null ? <Loader2 className="ml-auto size-4 animate-spin text-dim" /> : `${+(fee + gasFee).toFixed(6)} USDC`} sub={route?.fees.klyroBps != null ? `Klyro ${(route.fees.klyroBps / 100).toFixed(2)}%${flat ? ` + ${flat}` : ''} · ${name} gas, live · transfer ${route.fees.protocol}` : undefined} />
               <Line k="You pay" v={total != null ? <span className="font-display text-base font-semibold tabular-nums">{total} USDC</span> : '—'} />
-              <Line k="Time" v={<span className="font-normal text-dim">Minutes, once Circle confirms</span>} />
+              <Line k="Time" v={<span className="font-normal text-dim">Minutes, once confirmed</span>} />
             </>
           ) : (
             <>
@@ -298,7 +298,7 @@ function SendFlow() {
         <p className="text-xs text-dim">
           {viaCctp
             ? "Your passkey signs a normal payment to Klyro, so your limits, approved addresses and lock still apply. Klyro burns it on Stellar within seconds; if that can't happen, you get everything back."
-            : "Through the NEAR Intents bridge, a swap network. Your passkey signs a normal payment, so your limits and lock still apply. If the bridge can't deliver, the money comes back to this account."}
+            : "Through a cross-chain swap network. Your passkey signs a normal payment, so your limits and lock still apply. If the bridge can't deliver, the money comes back to this account."}
         </p>
       </div>
     </Panel>
@@ -325,12 +325,12 @@ const RoutePill = ({ cctp }: { cctp: boolean }) => (
   <span className={cx('shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium', cctp ? 'bg-mint/15 text-mint' : 'bg-raise text-dim')}>
     {cctp ? (
       <>
-        Circle CCTP<span className="hidden sm:inline"> · native USDC</span>
+        Native USDC
       </>
     ) : (
       <>
         <span className="sm:hidden">Bridge</span>
-        <span className="hidden sm:inline">NEAR Intents bridge</span>
+        <span className="hidden sm:inline">Swap network</span>
       </>
     )}
   </span>
@@ -441,7 +441,7 @@ export function ReceiveFlow({ source }: { source?: string } = {}) {
           {busy ? 'Getting an address…' : 'Get deposit address'}
         </Button>
         <p className="text-xs text-dim">
-          {!source && 'Through the NEAR Intents bridge. '}Checked on Stellar before Klyro credits it. Klyro's fee is {((opts.feeBps ?? 0) / 100).toFixed(2)}%{opts.flatUsdc ? ` + ${opts.flatUsdc} USDC` : ''}.
+          {!source && 'Through a cross-chain swap network. '}Checked on Stellar before Klyro credits it. Klyro's fee is {((opts.feeBps ?? 0) / 100).toFixed(2)}%{opts.flatUsdc ? ` + ${opts.flatUsdc} USDC` : ''}.
         </p>
       </div>
     </Panel>
@@ -456,7 +456,7 @@ type Entry = { id: string; dir: Dir; title: string; detail: string; amount: stri
 const CCTP_STATUS: Record<CrossChainStatus, [string, Tone]> = {
   awaiting_payment: ['Waiting for your payment', 'idle'],
   paid: ['Burning on Stellar', 'moving'],
-  burned: ['Waiting for Circle', 'moving'],
+  burned: ['Confirming', 'moving'],
   attested: ['Minting', 'moving'],
   completed: ['Delivered', 'done'],
   refunded: ['Refunded', 'done'],
@@ -495,7 +495,7 @@ const fromCctp = (t: CrossChainTransfer): Entry => {
     id: `c-${t.id}`,
     dir: 'out',
     title: `USDC to ${t.toName}`,
-    detail: `to ${short(t.recipient)} · Circle`,
+    detail: `to ${short(t.recipient)} · native USDC`,
     amount: t.refund ? `+${t.refund.amount} USDC` : `−${t.amount} USDC`,
     status,
     tone,
@@ -652,7 +652,7 @@ function RoutesCard() {
             <span className="inline-flex items-center gap-1.5 font-medium">
               {nameOf(r.from)} <ArrowRight className="size-3.5 text-faint" /> {nameOf(r.to)}
             </span>
-            <span className="text-xs text-dim">USDC by Circle · {(r.fees.klyroBps! / 100).toFixed(1)}%{r.fees.flatUsdc ? ` + ${r.fees.flatUsdc}` : ''}</span>
+            <span className="text-xs text-dim">Native USDC · {(r.fees.klyroBps! / 100).toFixed(1)}%{r.fees.flatUsdc ? ` + ${r.fees.flatUsdc}` : ''}</span>
           </p>
         ))}
         {!!bridgeChains && (

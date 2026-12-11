@@ -307,7 +307,7 @@ function StellarSwap() {
           {[
             ['Rate', quote ? `1 ${from} = ${fmt(quote.price)} ${to}` : '—'],
             ['Minimum received', quote ? `${quote.minOut} ${to}` : '—'],
-            ['Route', sn ? `${from} → AVNU → ${to}` : `${from} → Soroswap pool → ${to}`],
+            ['Route', sn ? `${from} → swap pool → ${to}` : `${from} → swap pool → ${to}`],
             ['Klyro fee', quote ? `${quote.fee} ${from} (${quote.feeBps / 100}%)` : '—'],
             ['Network fee', 'Free for your first 3 a day, then paid in USDC with the swap'],
           ].map(([k, v]) => (

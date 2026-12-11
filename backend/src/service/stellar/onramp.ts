@@ -133,7 +133,7 @@ async function deliver(ctx: Ctx, o: Record<string, any>) {
       // Linq says it's done but no payment of exactly this amount came (a different amount was
       // transferred, say): flag it for staff instead of waiting quietly forever.
       if (!o.error && Date.now() - new Date(o.updated_at).getTime() > 2 * 3600_000) {
-        const { rows } = await ctx.db.query(`update onramp_orders set error = $2 where id = $1 and error is null returning *`, [o.id, `Linq reports this order complete, but no USDC payment of exactly ${o.amount_usdc} reached Klyro. Check the paymaster's payments for a different amount and forward it by hand.`])
+        const { rows } = await ctx.db.query(`update onramp_orders set error = $2 where id = $1 and error is null returning *`, [o.id, `Your naira was received, but the USDC has not reached Klyro yet. Klyro support is checking it by hand; your money is safe.`])
         return rows[0] ?? o
       }
       return o
@@ -189,9 +189,9 @@ export async function verifyCustomer(ctx: Ctx, ref: string, p: { firstName: stri
     // An earlier attempt may have verified this very customer at Linq while its answer was lost
     // (Linq's host sleeps; a first call can time out). If so, that NIN is this customer's.
     if ((await provision()).verified) return { verified: true }
-    throw new ApiError(409, 'nin_in_use', 'This NIN is already verified with Linq, our naira provider, for another account: an earlier Klyro wallet or another app that uses Linq. Sign in with that Klyro wallet, or ask Linq support to release the NIN, then try again.')
+    throw new ApiError(409, 'nin_in_use', 'This NIN is already verified with our naira partner for another account: an earlier Klyro wallet or another app that uses Linq. Sign in with that Klyro wallet, or ask Klyro support to have the NIN released, then try again.')
   })
-  if (!k.verified) throw new ApiError(422, 'nin_not_verified', 'Linq could not verify that NIN against the name given. Check both and try again.')
+  if (!k.verified) throw new ApiError(422, 'nin_not_verified', 'That NIN could not be verified against the name given. Check both and try again.')
 }
 
 /**

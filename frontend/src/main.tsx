@@ -10,6 +10,7 @@ import './index.css'
 import Landing from './pages/Landing'
 import Developers from './pages/Developers'
 import Changelog from './pages/Changelog'
+import Terms from './pages/Terms'
 import Move from './pages/Move'
 import Brand from './pages/Brand'
 import AppShell from './pages/app/AppShell'
@@ -51,6 +52,7 @@ const router = createBrowserRouter([
   { path: '/', element: <Landing />, errorElement: <RouteError /> },
   { path: '/developers', element: <Developers />, errorElement: <RouteError /> },
   { path: '/changelog', element: <Changelog />, errorElement: <RouteError /> },
+  { path: '/terms', element: <Terms />, errorElement: <RouteError /> },
   { path: '/move', element: <Move />, errorElement: <RouteError /> },
   { path: '/brand', element: <Brand />, errorElement: <RouteError /> },
   { path: '/developers/apply', element: <DevApply />, errorElement: <RouteError /> },

@@ -201,7 +201,7 @@ export function describe(n: StellarDeployment, a: StellarAction): { title: strin
     case 'transfer':
       return { kind: 'transfer', title: `Send ${a.amount} ${tokenOf(n, a.asset).symbol}`, summary: `You're sending ${a.amount} ${tokenOf(n, a.asset).symbol} to ${short(a.to)} on ${net}. Klyro pays the network fee.` }
     case 'swap':
-      return { kind: 'swap', title: `Swap ${a.amount} ${a.from} for ${a.to}`, summary: `You're swapping ${a.amount} ${a.from} for at least ${a.minOut} ${a.to} through Soroswap on ${net}. If the price moves past that before it runs, nothing is swapped.` }
+      return { kind: 'swap', title: `Swap ${a.amount} ${a.from} for ${a.to}`, summary: `You're swapping ${a.amount} ${a.from} for at least ${a.minOut} ${a.to} on ${net}. If the price moves past that before it runs, nothing is swapped.` }
     case 'batch': {
       const total: Record<string, bigint> = {}
       for (const t of a.transfers) total[tokenOf(n, t.asset).symbol] = (total[tokenOf(n, t.asset).symbol] ?? 0n) + toUnits(t.amount)

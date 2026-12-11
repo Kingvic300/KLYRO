@@ -129,7 +129,7 @@ export function BuyFlow() {
           verb="Added to your balance"
           big={`+${+landed.deliverUsdc} USDC`}
           sub={`₦${Number(landed.amountNgn).toLocaleString('en-NG', { maximumFractionDigits: 2 })} from your bank`}
-          chip={{ label: 'From', name: 'Bought with naira', sub: 'through Linq', icon: <Landmark className="size-4" /> }}
+          chip={{ label: 'From', name: 'Bought with naira', sub: 'by bank transfer', icon: <Landmark className="size-4" /> }}
           footer={`Klyro's fee: ${+landed.feeUsdc} USDC`}
           receiptHash={landed.deliveredTx ?? undefined}
           onDone={() => setLanded(null)}
@@ -231,7 +231,7 @@ export function VerifyForm({ address, onDone, className }: { address: string; on
       <Button variant="primary" className="w-full" disabled={busy} onClick={go}>
         {busy ? 'Verifying…' : 'Verify NIN'}
       </Button>
-      <p className="text-xs text-dim">Nigerian rules require identity checks for naira payments. Your NIN goes to Linq, the licensed provider, to be checked against your name. Klyro never stores your NIN or date of birth, and keeps only the last four digits of your account number.</p>
+      <p className="text-xs text-dim">Nigerian rules require identity checks for naira payments. Your NIN goes to our licensed naira partner to be checked against your name. Klyro never stores your NIN or date of birth, and keeps only the last four digits of your account number.</p>
     </div>
   )
 }
@@ -373,7 +373,7 @@ function PayIn({ order, onSent }: { order: OnrampOrder; onSent: () => void }) {
 
 const STEPS: { label: string; done: OnrampOrder['status'][] }[] = [
   { label: 'You sent the transfer', done: ['awaiting_payment', 'processing', 'received', 'delivered'] },
-  { label: 'Linq received your naira', done: ['processing', 'received', 'delivered'] },
+  { label: 'Your naira arrived', done: ['processing', 'received', 'delivered'] },
   { label: 'USDC bought and on its way', done: ['received', 'delivered'] },
   { label: 'USDC in your Klyro account', done: ['delivered'] },
 ]
@@ -407,9 +407,9 @@ function Confirming({ order, token, onBack }: { order: OnrampOrder; token?: BuyO
               : token?.stage === 'FAILED' && order.status === 'delivered'
                 ? `Buying ${token.to.symbol} failed${token.note ? `: ${token.note}` : ''}. Klyro is checking it; your money is safe.`
                 : order.status === 'expired'
-              ? 'No transfer for this order arrived in time. If you did send money, Linq refunds it to your bank.'
+              ? 'No transfer for this order arrived in time. If you did send money, it is refunded to your bank.'
               : order.status === 'failed'
-                ? `This purchase failed${order.error ? `: ${order.error}` : ''}. If your naira arrived, Linq refunds it to your bank.`
+                ? `This purchase failed${order.error ? `: ${order.error}` : ''}. If your naira arrived, it is refunded to your bank.`
                 : LABEL[order.status] + '. It goes back to the account you paid from.'}
             {token?.note && token.stage !== 'FAILED' ? ` ${token.note}` : ''}
           </p>
@@ -477,7 +477,7 @@ export function PayInDetails({ order, className }: { order: OnrampOrder; classNa
           Send exactly {naira(order.amountNgn)}, in one transfer. A different amount can't be matched to this order: it may be refunded or held up.
         </p>
         <p className="text-xs text-dim">
-          Send it from your bank app. When it arrives, {order.deliverUsdc} USDC goes to your Klyro account; this page updates by itself. If the purchase can't complete, Linq refunds your naira.
+          Send it from your bank app. When it arrives, {order.deliverUsdc} USDC goes to your Klyro account; this page updates by itself. If the purchase can't complete, your naira is refunded.
         </p>
       </div>
   )

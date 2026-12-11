@@ -28,7 +28,7 @@ const STATUS_TEXT: Record<NgnKind, Record<NgnStatus, string>> = {
     completed: 'USDC delivered',
     failed: 'Failed',
     expired: 'Expired',
-    unknown: 'Checking with Linq…',
+    unknown: 'Checking…',
   },
   offramp: {
     created: 'Order created',
@@ -38,7 +38,7 @@ const STATUS_TEXT: Record<NgnKind, Record<NgnStatus, string>> = {
     completed: 'Bank paid',
     failed: 'Failed',
     expired: 'Expired',
-    unknown: 'Checking with Linq…',
+    unknown: 'Checking…',
   },
 }
 const SETTLED: NgnStatus[] = ['completed', 'failed', 'expired']
@@ -125,7 +125,7 @@ function Rows({ rows }: { rows: [string, React.ReactNode][] }) {
 
 function PayIn({ payIn }: { payIn?: Record<string, string> }) {
   const entries = Object.entries(payIn ?? {})
-  if (!entries.length) return <p className="px-5 py-3.5 text-sm text-dim">Linq hasn’t sent payment instructions yet. They appear here as soon as it does.</p>
+  if (!entries.length) return <p className="px-5 py-3.5 text-sm text-dim">Payment instructions haven’t arrived yet. They appear here as soon as they do.</p>
   return <Rows rows={entries.map(([k, v]) => [label(k), COPYABLE.has(k) ? <CopyText value={v} className="text-base font-semibold" /> : v])} />
 }
 
@@ -326,7 +326,7 @@ export function Buy() {
           </dl>
         }
       >
-        Pay by bank transfer in naira. Linq converts it and sends USDC to your wallet.
+        Pay by bank transfer in naira. It’s converted and sent to your wallet as USDC.
       </PageHead>
       <ServerNotice />
       <div className="grid gap-5 xl:grid-cols-[1.4fr_1fr]">
@@ -483,7 +483,7 @@ export function CashOut() {
 
   const { pending: order, status } = useOpenOrder('offramp', (s) => {
     if (s === 'completed') toast.success('Bank paid', `${ngn(koboToNgn(order!.amountNgnKobo))} is on its way to ${order!.bank ?? 'your bank'}.`)
-    else toast.error(s === 'expired' ? 'Order expired' : 'Order failed', 'Linq did not pay out. Contact support with the reference if you already sent USDC.')
+    else toast.error(s === 'expired' ? 'Order expired' : 'Order failed', 'The bank payout did not happen. Contact support with the reference if you already sent USDC.')
   })
 
   useEffect(() => {
@@ -543,7 +543,7 @@ export function CashOut() {
 
   const settled = !!status && SETTLED.includes(status)
   const step = order ? (status === 'completed' ? 3 : status === 'processing' ? 2 : 1) : 0
-  const timeline = ['Rate locked for your amount', 'You send USDC from your wallet', 'Linq pays the bank account']
+  const timeline = ['Rate locked for your amount', 'You send USDC from your wallet', 'Paid into your bank account']
   const receive = order ? koboToNgn(order.amountNgnKobo) : quote ? koboToNgn(quote.amountNgnKobo) : null
 
   return (
@@ -718,7 +718,7 @@ export function Bills() {
           {!live ? (
             <div className="flex flex-col items-center p-10 text-center text-dim">
               <C.icon className="size-8" strokeWidth={1.4} />
-              <p className="mt-3">Providers load from Linq once a server is set.</p>
+              <p className="mt-3">Providers load once a server is set.</p>
             </div>
           ) : !items ? (
             <div className="grid place-items-center p-10 text-dim">

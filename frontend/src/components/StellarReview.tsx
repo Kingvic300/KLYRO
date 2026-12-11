@@ -479,7 +479,7 @@ function Sheet({ job: j }: { job: Job }) {
         verb="Swap successful"
         big={`+${+a.minOut} ${a.to}`}
         sub={`at least, for ${+a.amount} ${a.from}`}
-        chip={{ label: 'You paid', name: `${+a.amount} ${a.from}`, sub: 'Through Soroswap on Stellar', icon: <ArrowLeftRight className="size-4" /> }}
+        chip={{ label: 'You paid', name: `${+a.amount} ${a.from}`, sub: 'Swapped on Stellar', icon: <ArrowLeftRight className="size-4" /> }}
         footer={`Confirmed in ledger ${sent.ledger.toLocaleString()}. The exact amount you got is in your history.`}
         onDone={() => close(sent)}
       />

@@ -62,7 +62,7 @@ export function liveAdapter(_ctx: Ctx): LinqAdapter | null {
 }
 
 export function guard(ctx: Ctx, network: string, adapter: LinqAdapter | null) {
-  if (network !== 'mainnet') throw new ApiError(400, 'mainnet_only', 'Naira rails only run on mainnet: Linq has no sandbox.')
+  if (network !== 'mainnet') throw new ApiError(400, 'mainnet_only', 'Naira payments only run on mainnet.')
   if (!ctx.cfg.LINQ_ENABLED || !adapter) throw new ApiError(503, 'not_configured', 'Naira rails are disabled on this deployment (no verified provider and no legal sign-off).')
 }
 

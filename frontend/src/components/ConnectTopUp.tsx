@@ -313,7 +313,7 @@ function SwapTopUp({ from, to, need, spendable }: { from: Asset; to: Asset; need
           Swap <span className="font-semibold">{plan.amount} {from}</span> for at least <span className="font-semibold">{+Number(plan.quote.minOut).toFixed(7)} {to}</span>
         </p>
         <p className="mt-0.5 text-xs text-dim">
-          About {+Number(plan.quote.amountOut).toFixed(4)} {to} at today's price through Soroswap; at most {SLIPPAGE_BPS / 100}% less if the price moves. You keep {fix7(spendable - Number(plan.amount))} {from}.
+          About {+Number(plan.quote.amountOut).toFixed(4)} {to} at today's price; at most {SLIPPAGE_BPS / 100}% less if the price moves. You keep {fix7(spendable - Number(plan.amount))} {from}.
         </p>
       </div>
       <Button variant="primary" className="w-full" disabled={busy} onClick={go}>
