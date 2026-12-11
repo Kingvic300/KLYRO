@@ -30,6 +30,8 @@ const OUT_KINDS = new Set(['transfer', 'bill', 'cashout', 'bridge'])
 
 export interface Row {
   id: string
+  /** A cross-chain send: where it went and what arrived there, for the subtitle. */
+  via?: string
   dir: 'in' | 'out'
   title: string
   /** Who or what, for the avatar and the row's main line. */
@@ -148,8 +150,10 @@ export function useHistory() {
           id: e.id,
           dir: 'out',
           kind: e.kind,
-          name: chain ? `${failed ? 'Not sent' : 'Sent'} to ${chain}` : e.title,
-          title: o ? `${o.expectedOut} ${o.to.symbol} to ${short(o.to.recipient)}` : to ? `To ${short(to)}` : e.title,
+          // Named after who got it, like any other send; the chain and what arrived go underneath.
+          name: to ? who(to) : chain ? `${failed ? 'Not sent' : 'Sent'} to ${chain}` : e.title,
+          title: o ? `${o.expectedOut} ${o.to.symbol} on ${o.to.chainName} to ${short(o.to.recipient)}` : to ? `To ${short(to)}${chain ? ` on ${chain}` : ''}` : e.title,
+          via: chain ? `on ${chain}${o ? ` · ${+o.expectedOut} ${o.to.symbol}` : ''}` : undefined,
           at: Date.parse(e.at),
           status: e.status,
           tx: e.tx,
@@ -230,6 +234,7 @@ export function HistoryRows({ rows, actions = true }: { rows: Row[]; actions?: b
                     <span className={cx('block truncate text-sm font-medium', r.status === 'failed' && 'text-bad')}>{r.name}</span>
                     <span className="block truncate text-xs text-dim">
                       {new Date(r.at).toLocaleTimeString(undefined, { timeStyle: 'short' })} · {r.dir === 'in' ? 'Received' : r.kind === 'bill' ? 'Bill' : r.kind === 'cashout' ? 'Cash out' : 'Sent'}
+                      {r.via ? ` ${r.via}` : ''}
                       {r.status === 'failed' ? ' · failed' : r.status === 'pending' ? ' · pending' : ''}
                     </span>
                   </span>
