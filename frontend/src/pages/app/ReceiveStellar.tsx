@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { DoneButton } from '../../components/DoneButton'
 import { Link } from 'react-router-dom'
 import { motion } from 'motion/react'
 import { AlertTriangle, Check, CheckCircle2, ChevronRight, Copy, Loader2, Share2 } from 'lucide-react'
@@ -19,27 +20,17 @@ export default function Receive() {
       <PageHead title="Receive">Get money in from an exchange or any wallet. To ask for a set amount, send a payment request instead.</PageHead>
       <StellarGate>
         <ReceiveCard />
+        <DoneButton />
       </StellarGate>
     </>
   )
 }
 
 function ReceiveCard() {
-  const cached = cachedDeposit(myAddress())
-  const d = usePrivate((a) => depositInfo(a))
-  const info = d.data ?? cached
   const [mode, setMode] = useState<'any' | 'set'>('any')
   // Where the sender sends from: an exchange must be told the network, or the coins are lost.
   const sn = useStarknetState().state
   const [net, setNet] = useState<'stellar' | 'starknet'>('stellar')
-  if (!info && d.needsSignIn) return <Panel label="Receive"><SignInPrompt onSignIn={d.signIn} what="your deposit address" /></Panel>
-  if (!info && d.error) return <Panel label="Receive"><p className="p-5 text-sm text-dim">{d.error}</p></Panel>
-  if (!info) return <SkeletonPanel rows={5} />
-  const both = `Stellar address: ${info.address}\nMemo: ${info.memo}`
-  const share = () =>
-    navigator.share
-      ? navigator.share({ title: 'My Klyro deposit details', text: both }).catch(() => {})
-      : navigator.clipboard.writeText(both).then(() => toast.success('Address and memo copied'), () => toast.error('Could not copy', 'Your browser blocked clipboard access.'))
   return (
     <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
     <div className="min-w-0 space-y-4">
@@ -50,61 +41,9 @@ function ReceiveCard() {
       {mode === 'any' && net === 'starknet' && sn ? (
         <StarknetReceive address={sn.address} />
       ) : mode === 'set' ? (
-        <Panel>
-          <div className="flex flex-col items-center gap-4 px-5 py-8 text-center sm:px-8">
-            <p className="max-w-sm text-sm text-dim">Type a price and show the code. The payer only confirms, and it turns green here when they pay.</p>
-            <SetAmount />
-          </div>
-        </Panel>
+        <AskAmount />
       ) : (
-        <Panel>
-          <div className="grid md:grid-cols-[auto_minmax(0,1fr)]">
-            {/* The code */}
-            <div className="flex flex-col items-center justify-center gap-3 border-b border-line bg-raise/40 p-6 md:border-r md:border-b-0 md:p-8">
-              <QrCode url={depositUri(info)} className="rounded-3xl ring-1 ring-line [&>div]:size-48 sm:[&>div]:size-52" />
-              <p className="max-w-[15rem] text-center text-xs text-dim">Scan with any Stellar wallet. The address and memo fill in for you.</p>
-              <div className="flex flex-wrap justify-center gap-1.5">
-                {['XLM', 'USDC'].map((a) => (
-                  <span key={a} className="rounded-full bg-panel px-2.5 py-0.5 text-xs font-medium ring-1 ring-line">{a}</span>
-                ))}
-                <span className="rounded-full bg-panel px-2.5 py-0.5 text-xs text-dim ring-1 ring-line">Stellar network</span>
-              </div>
-            </div>
-
-            {/* The details */}
-            <div className="space-y-5 p-5 sm:p-7">
-              <Detail step={1} label="Address" value={info.address}>
-                <span className="block font-mono text-[13px] leading-relaxed break-all">{info.address}</span>
-              </Detail>
-              <Detail step={2} label="Memo" tag="Required" value={info.memo}>
-                <span className="font-mono text-3xl font-semibold tracking-wide">{info.memo}</span>
-              </Detail>
-              <p className="flex gap-2 text-xs text-warn">
-                <AlertTriangle className="mt-px size-3.5 shrink-0" />
-                <span>Without the memo Klyro can't tell the money is yours, and the deposit has to be matched by hand.</span>
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <Button variant="primary" onClick={share}>
-                  <Share2 className="size-4" /> Share address and memo
-                </Button>
-                <Link to="/app/requests" className="inline-flex h-10 items-center rounded-full border border-line px-4 text-sm font-medium hover:border-line-strong">
-                  Request a set amount
-                </Link>
-              </div>
-              <div className="space-y-2 border-t border-line pt-4 text-xs text-dim">
-                <p>Send only XLM or USDC on the Stellar network; coins sent on another network are lost. Deposits arrive in about a minute.</p>
-                <details className="group">
-                  <summary className="cursor-pointer list-none font-medium text-fg">
-                    <ChevronRight className="mr-1 inline size-3.5 transition-transform group-open:rotate-90" />
-                    Wallet asks for one address with no memo?
-                  </summary>
-                  <p className="mt-2">Use this M address. It carries the memo inside it.</p>
-                  <CopyText value={info.muxed} display={`${info.muxed.slice(0, 14)}…${info.muxed.slice(-14)}`} className="mt-1 text-xs" />
-                </details>
-              </div>
-            </div>
-          </div>
-        </Panel>
+        <StellarDeposit />
       )}
     </div>
       <MoneyIn />
@@ -112,8 +51,85 @@ function ReceiveCard() {
   )
 }
 
+/** Type a price and show the code: the payer only confirms. */
+export function AskAmount() {
+  return (
+    <Panel>
+      <div className="flex flex-col items-center gap-4 px-5 py-8 text-center sm:px-8">
+        <p className="max-w-sm text-sm text-dim">Type a price and show the code. The payer only confirms, and it turns green here when they pay.</p>
+        <SetAmount />
+      </div>
+    </Panel>
+  )
+}
+
+/** This wallet's Stellar deposit address and memo, which every exchange and wallet can pay. */
+export function StellarDeposit() {
+  const cached = cachedDeposit(myAddress())
+  const d = usePrivate((a) => depositInfo(a))
+  const info = d.data ?? cached
+  if (!info && d.needsSignIn) return <Panel label="Receive"><SignInPrompt onSignIn={d.signIn} what="your deposit address" /></Panel>
+  if (!info && d.error) return <Panel label="Receive"><p className="p-5 text-sm text-dim">{d.error}</p></Panel>
+  if (!info) return <SkeletonPanel rows={5} />
+  const both = `Stellar address: ${info.address}\nMemo: ${info.memo}`
+  const share = () =>
+    navigator.share
+      ? navigator.share({ title: 'My Klyro deposit details', text: both }).catch(() => {})
+      : navigator.clipboard.writeText(both).then(() => toast.success('Address and memo copied'), () => toast.error('Could not copy', 'Your browser blocked clipboard access.'))
+  return (
+    <Panel>
+      <div className="grid md:grid-cols-[auto_minmax(0,1fr)]">
+        {/* The code */}
+        <div className="flex flex-col items-center justify-center gap-3 border-b border-line bg-raise/40 p-6 md:border-r md:border-b-0 md:p-8">
+          <QrCode url={depositUri(info)} className="rounded-3xl ring-1 ring-line [&>div]:size-48 sm:[&>div]:size-52" />
+          <p className="max-w-[15rem] text-center text-xs text-dim">Scan with any Stellar wallet. The address and memo fill in for you.</p>
+          <div className="flex flex-wrap justify-center gap-1.5">
+            {['XLM', 'USDC'].map((a) => (
+              <span key={a} className="rounded-full bg-panel px-2.5 py-0.5 text-xs font-medium ring-1 ring-line">{a}</span>
+            ))}
+            <span className="rounded-full bg-panel px-2.5 py-0.5 text-xs text-dim ring-1 ring-line">Stellar network</span>
+          </div>
+        </div>
+
+        {/* The details */}
+        <div className="space-y-5 p-5 sm:p-7">
+          <Detail step={1} label="Address" value={info.address}>
+            <span className="block font-mono text-[13px] leading-relaxed break-all">{info.address}</span>
+          </Detail>
+          <Detail step={2} label="Memo" tag="Required" value={info.memo}>
+            <span className="font-mono text-3xl font-semibold tracking-wide">{info.memo}</span>
+          </Detail>
+          <p className="flex gap-2 text-xs text-warn">
+            <AlertTriangle className="mt-px size-3.5 shrink-0" />
+            <span>Without the memo Klyro can't tell the money is yours, and the deposit has to be matched by hand.</span>
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="primary" onClick={share}>
+              <Share2 className="size-4" /> Share address and memo
+            </Button>
+            <Link to="/app/requests" className="inline-flex h-10 items-center rounded-full border border-line px-4 text-sm font-medium hover:border-line-strong">
+              Request a set amount
+            </Link>
+          </div>
+          <div className="space-y-2 border-t border-line pt-4 text-xs text-dim">
+            <p>Send only XLM or USDC on the Stellar network; coins sent on another network are lost. Deposits arrive in about a minute.</p>
+            <details className="group">
+              <summary className="cursor-pointer list-none font-medium text-fg">
+                <ChevronRight className="mr-1 inline size-3.5 transition-transform group-open:rotate-90" />
+                Wallet asks for one address with no memo?
+              </summary>
+              <p className="mt-2">Use this M address. It carries the memo inside it.</p>
+              <CopyText value={info.muxed} display={`${info.muxed.slice(0, 14)}…${info.muxed.slice(-14)}`} className="mt-1 text-xs" />
+            </details>
+          </div>
+        </div>
+      </div>
+    </Panel>
+  )
+}
+
 /** The wallet's Starknet address: one plain address, no memo (it is the wallet's own account). */
-function StarknetReceive({ address }: { address: string }) {
+export function StarknetReceive({ address }: { address: string }) {
   const share = () =>
     navigator.share
       ? navigator.share({ title: 'My Klyro address on Starknet', text: address }).catch(() => {})
@@ -151,7 +167,7 @@ function StarknetReceive({ address }: { address: string }) {
 }
 
 /** What arrived lately, so a deposit can be seen landing without leaving the page. */
-function MoneyIn() {
+export function MoneyIn() {
   const history = useHistory()
   const rows = history.rows.filter((r) => r.dir === 'in')
   return (

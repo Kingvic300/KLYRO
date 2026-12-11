@@ -1,7 +1,7 @@
 import { useCallback } from 'react'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { motion } from 'motion/react'
-import { ArrowRight, Plus, Receipt } from 'lucide-react'
+import { ArrowRight, Banknote, Plus, Receipt } from 'lucide-react'
 import { AsksForYou, BillReminders, InsightsCard, InstallCard, MonthSummary, PotsCard } from '../../components/HomeCards'
 import { ReceiveIcon, SendIcon } from '../../components/NavIcons'
 import { BalanceEye, Money } from '../../components/Privacy'
@@ -33,8 +33,8 @@ export default function Home() {
 
 const ACTIONS = [
   { to: '/app/pay', label: 'Pay', icon: SendIcon, primary: true },
-  { to: '/app/receive', label: 'Receive', icon: ReceiveIcon },
-  { to: '/app/buy', label: 'Add money', icon: Plus },
+  { to: '/app/add', label: 'Add money', icon: Plus },
+  { to: '/app/cash-out', label: 'Cash out', icon: Banknote },
   { to: '/app/bills', label: 'Bills', icon: Receipt },
 ]
 

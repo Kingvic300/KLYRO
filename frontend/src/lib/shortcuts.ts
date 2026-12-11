@@ -1,7 +1,7 @@
 /** Single-key shortcuts on desktop. They do nothing while typing in a field or with a modifier held. */
 export const SHORTCUTS: { key: string; label: string; to?: string; action?: 'palette' | 'help' | 'hide' }[] = [
   { key: 'P', label: 'Pay someone', to: '/app/pay' },
-  { key: 'R', label: 'Receive', to: '/app/receive' },
+  { key: 'R', label: 'Add money', to: '/app/add' },
   { key: 'H', label: 'History', to: '/app/history' },
   { key: 'B', label: 'Bills and airtime', to: '/app/bills' },
   { key: 'G', label: 'Go home', to: '/app' },

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { DoneButton } from '../../components/DoneButton'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowDownLeft, ArrowUpRight, BadgeCheck, ChevronRight, Receipt, ShieldAlert, Zap } from 'lucide-react'
 import { StellarGate, useStellarState } from '../../components/StellarGate'
@@ -21,6 +22,7 @@ export default function NairaAccount({ dir }: { dir: Direction }) {
       <PageHead title="Naira">Your naira account. Add naira by bank transfer and hold it as dollars (USDC), or send dollars back out to any Nigerian bank. Every operation shows here until the money has settled.</PageHead>
       <StellarGate>
         <Hub dir={dir} />
+        <DoneButton />
       </StellarGate>
     </>
   )

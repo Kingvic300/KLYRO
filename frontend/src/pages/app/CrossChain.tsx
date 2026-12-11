@@ -7,6 +7,7 @@
  * bridge. Bringing in (BTC, USDT, USDC from elsewhere) always arrives as USDC on Stellar.
  */
 import { useEffect, useMemo, useState } from 'react'
+import { DoneButton } from '../../components/DoneButton'
 import { cleanAddress } from '../../lib/bytes'
 import { Link, useSearchParams } from 'react-router-dom'
 import { motion } from 'motion/react'
@@ -74,6 +75,7 @@ export default function CrossChainPage() {
           <RoutesCard />
         </div>
       </motion.div>
+      <DoneButton />
     </>
   )
 }
@@ -349,7 +351,8 @@ const Line = ({ k, v, sub }: { k: string; v: React.ReactNode; sub?: string }) =>
 /** What a wallet should scan: a BIP-21 link for Bitcoin (address and amount), the address elsewhere. */
 const payUri = (o: ReceiveOrder) => (o.from.chain === 'btc' ? `bitcoin:${o.deposit.address}?amount=${o.amount}` : o.deposit.address)
 
-function ReceiveFlow() {
+/** Bringing crypto in from another network. Given a `source`, the token is fixed and the route goes unnamed (Add money). */
+export function ReceiveFlow({ source }: { source?: string } = {}) {
   const address = myAddress()!
   const [opts, setOpts] = useState<{ available: boolean; reason?: string; sources: ReceiveSource[]; feeBps?: number; flatUsdc?: number } | null>(null)
   const [src, setSrc] = useState('')
@@ -358,10 +361,10 @@ function ReceiveFlow() {
   const [busy, setBusy] = useState(false)
   const [order, setOrder] = useState<ReceiveOrder | null>(null)
   useEffect(() => {
-    receiveCrypto.options().then((o) => (setOpts(o), setSrc((s) => s || o.sources[0]?.assetId || '')), () => setOpts({ available: false, reason: 'The bridge is not answering.', sources: [] }))
+    receiveCrypto.options().then((o) => (setOpts(o), setSrc((s) => source || s || o.sources[0]?.assetId || '')), () => setOpts({ available: false, reason: 'The bridge is not answering.', sources: [] }))
     // Pick up an address already handed out and still waiting.
     receiveCrypto.list(address).then((r) => setOrder(r.items.find((o) => o.status === 'awaiting_deposit' && Date.parse(o.deadline) > Date.now()) ?? null), () => {})
-  }, [address])
+  }, [address, source])
 
   if (!opts) return <Skeleton className="h-80 w-full rounded-2xl" />
   if (!opts.available)
@@ -372,7 +375,7 @@ function ReceiveFlow() {
     )
   if (order)
     return (
-      <Panel label={`Send ${order.from.symbol} on ${order.from.chainName}`} aside={<RoutePill cctp={false} />}>
+      <Panel label={`Send ${order.from.symbol} on ${order.from.chainName}`} aside={source ? undefined : <RoutePill cctp={false} />}>
         <div className="space-y-4 p-5">
           <p className="text-sm">
             Send exactly{' '}
@@ -422,23 +425,23 @@ function ReceiveFlow() {
     }
   }
   return (
-    <Panel label="Bring crypto in" aside={<RoutePill cctp={false} />}>
+    <Panel label={source && s ? `${s.symbol} on ${s.chainName}` : 'Bring crypto in'} aside={source ? undefined : <RoutePill cctp={false} />}>
       <div className="space-y-4 p-5">
-        <p className="text-sm text-dim">Send BTC, USDT or USDC from another network. It arrives here as USDC on Stellar.</p>
-        <Select label="Send from" value={src} onChange={setSrc} options={opts.sources.map((x) => ({ value: x.assetId, label: `${x.symbol} on ${x.chainName}` }))} />
+        <p className="text-sm text-dim">{source ? 'Say how much you will send and get a one-time address. It arrives in your account as dollars (USDC).' : 'Send BTC, USDT or USDC from another network. It arrives here as USDC on Stellar.'}</p>
+        {!source && <Select label="Send from" value={src} onChange={setSrc} options={opts.sources.map((x) => ({ value: x.assetId, label: `${x.symbol} on ${x.chainName}` }))} />}
         <Field label="Amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} suffix={s?.symbol} hint={s?.symbol === 'BTC' ? 'The bridge sets a minimum, about 0.000083 BTC (around $4) right now.' : 'The bridge sets a small minimum; it tells you if the amount is too low.'} />
         <Field
           label={`Your ${s?.chainName ?? ''} address, for refunds`}
           placeholder={s?.chain === 'btc' ? 'bc1…' : s?.chain === 'tron' ? 'T…' : 'Your address there'}
           value={refund}
-          onChange={(e) => setRefund(e.target.value)}
+          onChange={(e) => setRefund(cleanAddress(e.target.value))}
           hint="If the swap can't complete, it goes back here. Use an address you control, not an exchange deposit address."
         />
         <Button variant="primary" className="w-full" disabled={busy || !s || !(Number(amount) > 0) || refund.trim().length < 20} onClick={go}>
           {busy ? 'Getting an address…' : 'Get deposit address'}
         </Button>
         <p className="text-xs text-dim">
-          Through the NEAR Intents bridge. Checked on Stellar before Klyro credits it. Klyro's fee is {((opts.feeBps ?? 0) / 100).toFixed(2)}%{opts.flatUsdc ? ` + ${opts.flatUsdc} USDC` : ''}.
+          {!source && 'Through the NEAR Intents bridge. '}Checked on Stellar before Klyro credits it. Klyro's fee is {((opts.feeBps ?? 0) / 100).toFixed(2)}%{opts.flatUsdc ? ` + ${opts.flatUsdc} USDC` : ''}.
         </p>
       </div>
     </Panel>

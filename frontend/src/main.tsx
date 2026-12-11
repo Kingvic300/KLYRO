@@ -22,7 +22,7 @@ import RecoverWallet from './pages/RecoverWallet'
 import GuardianApprove from './pages/app/GuardianApprove'
 import Security from './pages/app/Security'
 import Pay, { Send } from './pages/app/Pay'
-import ReceiveStellar from './pages/app/ReceiveStellar'
+import AddMoney from './pages/app/AddMoney'
 import { DApps, Earn } from './pages/app/Directory'
 import Requests from './pages/app/Requests'
 import RecurringPage from './pages/app/Recurring'
@@ -69,11 +69,12 @@ const router = createBrowserRouter([
       { index: true, element: <Home /> },
       { path: 'history', element: <HistoryPage /> },
       { path: 'send', element: <Send /> },
-      { path: 'receive', element: <ReceiveStellar /> },
+      { path: 'add', element: <AddMoney /> },
+      { path: 'receive', element: <Navigate to="/app/add?from=wallet" replace /> },
       { path: 'tokens', element: <Navigate to="/app/portfolio" replace /> },
       { path: 'swap', element: <Swap /> },
       { path: 'activity', element: <Navigate to="/app/history" replace /> },
-      { path: 'buy', element: <NairaAccount dir="in" /> },
+      { path: 'buy', element: <Navigate to="/app/add?from=bank" replace /> },
       { path: 'cash-out', element: <NairaAccount dir="out" /> },
       { path: 'bills', element: <StellarBills /> },
       { path: 'earn', element: <Earn /> },

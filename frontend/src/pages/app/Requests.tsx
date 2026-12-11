@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { DoneButton } from '../../components/DoneButton'
 import { useSearchParams } from 'react-router-dom'
 import QRCode from 'qrcode'
 import { BellRing, Link2 } from 'lucide-react'
@@ -17,6 +18,7 @@ export default function Requests() {
       <PageHead title="Request money">Create a payment link or QR code. Anyone with Klyro can pay it in a few taps, and you see it update to paid.</PageHead>
       <StellarGate>
         <RequestsInner />
+        <DoneButton />
       </StellarGate>
     </>
   )

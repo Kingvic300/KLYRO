@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { DoneButton } from '../../components/DoneButton'
 import { useSearchParams } from 'react-router-dom'
 import { CheckCircle2, Loader2, Plus, Split as SplitIcon, Trash2, X } from 'lucide-react'
 import { ShareButtons } from '../../components/ShareButtons'
@@ -19,6 +20,7 @@ export default function SplitPage() {
           <NewSplit />
           <Splits />
         </div>
+        <DoneButton />
       </StellarGate>
     </>
   )
