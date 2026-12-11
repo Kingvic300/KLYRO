@@ -23,7 +23,7 @@ import GuardianApprove from './pages/app/GuardianApprove'
 import Security from './pages/app/Security'
 import Pay, { Send } from './pages/app/Pay'
 import AddMoney from './pages/app/AddMoney'
-import { DApps, Earn } from './pages/app/Directory'
+import { Earn } from './pages/app/Directory'
 import Requests from './pages/app/Requests'
 import RecurringPage from './pages/app/Recurring'
 import Portfolio from './pages/app/Portfolio'
@@ -78,7 +78,7 @@ const router = createBrowserRouter([
       { path: 'cash-out', element: <NairaAccount dir="out" /> },
       { path: 'bills', element: <StellarBills /> },
       { path: 'earn', element: <Earn /> },
-      { path: 'dapps', element: <DApps /> },
+      { path: 'dapps', element: <Navigate to="/app" replace /> },
       { path: 'names', element: <Navigate to="/app/settings" replace /> },
       { path: 'contacts', element: <Contacts /> },
       { path: 'people/:who', element: <Person /> },
