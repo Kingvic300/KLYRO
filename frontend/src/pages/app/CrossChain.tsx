@@ -12,11 +12,13 @@ import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, Check, CheckCircle2, Loader2, ShoppingCart, TriangleAlert } from 'lucide-react'
 import { reviewStellar } from '../../components/StellarReview'
 import { useStellarState } from '../../components/StellarGate'
-import { Button, CopyText, Field, Panel, Segmented, Skeleton, cx } from '../../components/ui'
+import { Button, CopyText, Field, Panel, Skeleton, cx } from '../../components/ui'
 import { QrCode } from '../../components/QrCode'
 import { Select } from '../../components/Select'
 import { toast } from '../../components/Toast'
-import { useSuiHome } from '../../components/SuiSend'
+import { SuiSend, useSuiHome, type SuiAsset } from '../../components/SuiSend'
+import { useStarknetState } from '../../components/StarknetState'
+import { TokenLogo } from '../../components/TokenLogo'
 import { useStore } from '../../lib/store'
 import {
   bridge,
@@ -26,6 +28,7 @@ import {
   receiveCrypto,
   short,
   type BridgeDestination,
+  type BridgeOrigin,
   type CrossChainRoute,
   type ReceiveOrder,
   type ReceiveSource,
@@ -37,6 +40,8 @@ const NAME: Record<string, string> = { stellar: 'Stellar', base: 'Base', monad: 
 const CHAIN_ID: Record<string, string> = { eth: 'ethereum', arb: 'arbitrum', op: 'optimism', pol: 'polygon', avax: 'avalanche' }
 const chainOf = (bridgeChain: string) => CHAIN_ID[bridgeChain] ?? bridgeChain
 const nameOf = (chain: string, fallback?: string) => NAME[chain] ?? fallback ?? chain
+type OriginChain = BridgeOrigin['chain']
+const ORIGIN_NAME: Record<OriginChain, string> = { stellar: 'Stellar', sui: 'Sui', starknet: 'Starknet' }
 const PLACEHOLDER: Record<string, string> = { sol: 'Solana address', btc: 'bc1… or 1… / 3…', tron: 'T…', ton: 'UQ… or EQ…', sui: '0x… (64 hex)', aptos: '0x…' }
 /** Tells the activity list (and the balance) that something was just sent or ordered. */
 const CHANGED = 'klyro:cross-chain-changed'
@@ -99,11 +104,17 @@ function fits(chain: string, address: string) {
 export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn = '', onBack }: { to?: string; chain?: string; bridge?: string; onBack?: () => void }) {
   const address = myAddress()!
   const mine = useBaseAddress()
-  const suiHome = useSuiHome().home?.address ?? null
   const { state: wallet } = useStellarState()
   const [cctp, setCctp] = useState<CrossChainRoute[] | null>(null)
-  const [bridged, setBridged] = useState<{ available: boolean; reason?: string; destinations: BridgeDestination[] } | null>(null)
-  const [asset, setAsset] = useState<'USDC' | 'XLM'>('USDC')
+  const [bridged, setBridged] = useState<{ available: boolean; reason?: string; origins?: BridgeOrigin[]; destinations: BridgeDestination[] } | null>(null)
+  // Where the money comes from: a token in one of the wallet's own accounts (Stellar, Sui, Starknet).
+  const suiState = useSuiHome().home
+  const snState = useStarknetState().state
+  const [src, setSrc] = useState<{ chain: OriginChain; asset: string }>({ chain: 'stellar', asset: 'USDC' })
+  const asset = src.asset
+  const fromStellar = src.chain === 'stellar'
+  // Paying the bridge from Sui: the Sui review sheet, then the deposit is reported.
+  const [suiPay, setSuiPay] = useState<{ id: string; to: string; asset: SuiAsset; amount: string; label: string } | null>(null)
   // Handed over from Pay (?chain=sui&to=0x…): the network and recipient, already chosen.
   const [picked, setChain] = useState(chainIn)
   const [token, setToken] = useState(() => '')
@@ -126,7 +137,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
   const want = token || (handed && !picked ? handed.symbol : 'USDC')
   const tok = dest?.tokens.find((t) => t.symbol === want) ?? dest?.tokens[0]
   // Circle when it is dollars in and dollars out on a chain CCTP reaches; the bridge otherwise.
-  const viaCctp = !!tok?.cctp && asset === 'USDC'
+  const viaCctp = fromStellar && !!tok?.cctp && asset === 'USDC'
   const assetId = viaCctp ? null : (tok?.assetId ?? null)
   const route = viaCctp ? cctp?.find((r) => r.to === chain) : undefined
   useEffect(() => {
@@ -145,10 +156,14 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
 
   const name = dest?.name ?? chain
   // The account's own wallet on this chain, when Klyro holds one.
-  const own = chain === 'base' ? mine : chain === 'sui' ? suiHome : null
+  const own = chain === 'base' ? mine : chain === 'sui' ? (suiState?.address ?? null) : null
+  const balances: Record<OriginChain, Record<string, string> | undefined> = { stellar: wallet?.balances, sui: suiState?.balances, starknet: snState?.balances }
+  const sources = (bridged?.origins ?? [{ chain: 'stellar', assets: ['USDC', 'XLM'] }]).flatMap((o) => o.assets.map((a) => ({ chain: o.chain, asset: a, balance: Number(balances[o.chain]?.[a] ?? 0) }))).filter((x) => (x.chain === 'stellar' || x.balance > 0) && x.chain !== chain)
   const evmChain = viaCctp || /^0x/.test(PLACEHOLDER[chain] ?? '0x')
   const limits = route?.limits
-  const okAmount = viaCctp ? /^\d{1,9}(\.\d{1,6})?$/.test(amount) && !!limits && Number(amount) >= limits.minUsdc && Number(amount) <= limits.maxUsdc : /^\d{1,9}(\.\d{1,7})?$/.test(amount) && Number(amount) > 0
+  const okAmount = viaCctp
+    ? /^\d{1,9}(\.\d{1,6})?$/.test(amount) && !!limits && Number(amount) >= limits.minUsdc && Number(amount) <= limits.maxUsdc
+    : (fromStellar ? /^\d{1,9}(\.\d{1,7})?$/ : /^\d{1,12}(\.\d{1,9})?$/).test(amount) && Number(amount) > 0
   const okTo = viaCctp ? /^0x[0-9a-fA-F]{40}$/.test(to.trim()) : to.trim().length >= 20
   // As the server computes them: basis points rounded up to 6 decimals, plus the flat fee and gas.
   const flat = route?.fees.flatUsdc ?? 0
@@ -156,8 +171,8 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
   const gasFee = typeof gas === 'string' ? Number(gas) : null
   const total = fee != null && gasFee != null ? +(Number(amount) + fee + gasFee).toFixed(6) : null
   // What the account holds (null until the wallet has loaded): a send it can't cover is stopped here.
-  const have = wallet ? Number(wallet.balances[asset] ?? 0) : null
-  const empty = wallet ? !(Number(wallet.balances.USDC ?? 0) > 0) && !(Number(wallet.balances.XLM ?? 0) > 0) : false
+  const have = balances[src.chain] ? Number(balances[src.chain]![asset] ?? 0) : null
+  const empty = wallet ? sources.every((x) => !(x.balance > 0)) : false
   const needs = okAmount ? (viaCctp ? total : Number(amount)) : null
   const short_ = have != null && needs != null && needs > have
   const ready = okAmount && okTo && !busy && !short_ && !empty && (viaCctp ? typeof gas === 'string' : !!assetId)
@@ -169,10 +184,20 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
         const r = await crossChain.create(address, { to: chain, recipient: to.trim(), amount })
         if (!(await reviewStellar(r.action, { requestId: r.requestId }))) return
         toast.success(`On its way to ${name}`, `${amount} USDC: burned on Stellar now, arrives on ${name} once confirmed.`)
+      } else if (!fromStellar) {
+        const q = await bridge.quote(address, { from: src.chain, asset, amount, destAsset: assetId!, recipient: to.trim() })
+        // What the server asks the wallet to pay must be what was asked for, from this wallet's account.
+        if (!q.pay || q.pay.chain !== src.chain || q.pay.asset !== asset || q.pay.amount !== amount) throw new Error('The bridge quote does not match this send. Nothing was signed.')
+        const label = `${amount} ${asset} to ${q.order.to.symbol} on ${q.order.to.chainName}`
+        if (src.chain === 'sui') return setSuiPay({ id: q.order.id, to: q.pay.to, asset: asset as SuiAsset, amount, label })
+        const sent = await reviewStellar({ type: 'transfer', asset, to: q.pay.to, amount }, { network: 'starknet' })
+        if (!sent) return
+        await bridge.deposit(address, q.order.id, sent.hash)
+        toast.success('On its way', label)
       } else {
         const q = await bridge.quote(address, { asset, amount, destAsset: assetId!, recipient: to.trim() })
         toast.info(`About ${q.order.expectedOut} ${q.order.to.symbol} on ${q.order.to.chainName}`, `At least ${q.order.minOut}. Review the payment next.`)
-        const sent = await reviewStellar(q.action, { requestId: q.requestId })
+        const sent = await reviewStellar(q.action!, { requestId: q.requestId })
         if (!sent) return
         await bridge.deposit(address, q.order.id, sent.hash)
         toast.success('On its way', `${amount} ${asset} to ${q.order.to.symbol} on ${q.order.to.chainName}`)
@@ -186,6 +211,23 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
     }
   }
 
+  if (suiPay)
+    return (
+      <SuiSend
+        to={suiPay.to}
+        asset={suiPay.asset}
+        amount={suiPay.amount}
+        onCancel={() => setSuiPay(null)}
+        onSent={async (r) => {
+          setSuiPay(null)
+          await bridge.deposit(address, suiPay.id, r.digest).catch(() => {})
+          toast.success('On its way', suiPay.label)
+          setAmount('')
+          changed()
+        }}
+      />
+    )
+
   return (
     <Panel label="Send to another chain" aside={<RoutePill cctp={viaCctp} />}>
       <div className="space-y-4 p-5">
@@ -197,8 +239,29 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
         {empty && <BuyFirst />}
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-3">
-            <span className="text-sm text-dim">You send</span>
-            <Segmented value={asset} options={[{ value: 'USDC', label: 'USDC' }, { value: 'XLM', label: 'XLM' }]} onChange={setAsset} />
+            <span className="text-sm text-dim">From</span>
+          </div>
+          <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {sources.map((x) => {
+              const on = x.chain === src.chain && x.asset === src.asset
+              return (
+                <button
+                  key={`${x.chain}-${x.asset}`}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => setSrc({ chain: x.chain, asset: x.asset })}
+                  className={cx('flex shrink-0 items-center gap-2 rounded-2xl border py-1.5 pr-3 pl-1.5 text-left transition-colors', on ? 'border-fg bg-raise' : 'border-line hover:border-line-strong')}
+                >
+                  <TokenLogo symbol={x.asset} network={x.chain} className="size-8" />
+                  <span>
+                    <span className="block text-sm font-medium leading-tight">{x.asset}</span>
+                    <span className="block text-[11px] text-dim tabular-nums leading-tight">
+                      {ORIGIN_NAME[x.chain]} · {+x.balance.toFixed(x.asset === 'USDC' ? 2 : 4)}
+                    </span>
+                  </span>
+                </button>
+              )
+            })}
           </div>
           <Field
             label="Amount"
@@ -245,7 +308,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
 
         {/* The whole route, before anything is signed. */}
         <dl className="divide-y divide-line rounded-2xl bg-raise/60 text-sm">
-          <Line k="Route" v={<span className="inline-flex items-center gap-1.5">Stellar <ArrowRight className="size-3.5 text-faint" /> {name}</span>} />
+          <Line k="Route" v={<span className="inline-flex items-center gap-1.5">{ORIGIN_NAME[src.chain]} <ArrowRight className="size-3.5 text-faint" /> {name}</span>} />
           {viaCctp ? (
             <>
               <Line k="They get" v={okAmount ? `${amount} USDC, native` : '—'} />
@@ -261,6 +324,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
           )}
         </dl>
 
+        {!fromStellar && tok && !tok.assetId && <p className="text-sm text-dim">{tok.symbol} on {name} can't be sent from {ORIGIN_NAME[src.chain]}. Pick another token or send from Stellar.</p>}
         <Button variant="primary" className="w-full" disabled={!ready} onClick={send}>
           {busy ? 'Working…' : okAmount ? `Send ${amount} ${asset}` : 'Send'}
         </Button>

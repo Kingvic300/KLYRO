@@ -171,7 +171,8 @@ export function publicOrder(o: Record<string, any>) {
     status: o.status as Status,
     depositTx: o.deposit_tx,
     destTx: o.dest_tx,
-    refund: o.refund_amount ? { amount: fromUnits(BigInt(o.refund_amount)), tx: o.refund_tx } : null,
+    from: (o.origin_chain ?? 'stellar') as 'stellar' | 'sui' | 'starknet',
+    refund: o.refund_amount ? { amount: fmt(String(o.refund_amount), o.origin_decimals ?? 7), tx: o.refund_tx } : null,
     error: o.error,
     deadline: o.deadline,
     createdAt: o.created_at,
@@ -191,7 +192,7 @@ export async function refresh(ctx: Ctx, o: Record<string, any>): Promise<Record<
     return rows[0] ?? o
   }
   if (o.status !== 'refunding') {
-    const s = await oc<OcStatus>(ctx, `/v0/status?depositAddress=${encodeURIComponent(o.deposit_address)}&depositMemo=${encodeURIComponent(o.deposit_memo)}`)
+    const s = await oc<OcStatus>(ctx, `/v0/status?depositAddress=${encodeURIComponent(o.deposit_address)}${o.deposit_memo ? `&depositMemo=${encodeURIComponent(o.deposit_memo)}` : ''}`)
     // 1Click can still say "pending deposit" just after Klyro paid it: never move an order back.
     const next = STATUS[s.status] === 'awaiting_deposit' && o.status !== 'awaiting_deposit' ? o.status : (STATUS[s.status] ?? o.status)
     const destTx = s.swapDetails?.destinationChainTxHashes?.[0]?.hash ?? null
@@ -204,8 +205,14 @@ export async function refresh(ctx: Ctx, o: Record<string, any>): Promise<Record<
     )
     o = rows[0] ?? o
   }
-  if (o.status === 'refunding') return payBack(ctx, o)
+  if (o.status === 'refunding') return o.origin_chain && o.origin_chain !== 'stellar' ? refundedAtOrigin(ctx, o) : payBack(ctx, o)
   return o
+}
+
+/** Paid from the wallet's Sui or Starknet account: 1Click refunded that account itself, so Klyro only records it. */
+async function refundedAtOrigin(ctx: Ctx, o: Record<string, any>) {
+  const { rows } = await ctx.db.query(`update bridge_orders set status = 'refunded', updated_at = now() where id = $1 and status = 'refunding' returning *`, [o.id])
+  return rows[0] ?? o
 }
 
 /** 1Click returned the funds to Klyro's refund account; send them on to the user, once. */

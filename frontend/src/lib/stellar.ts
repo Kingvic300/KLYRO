@@ -541,6 +541,11 @@ export const stellarSwap = {
     call<SwapQuoteStellar>('GET', `/v1/stellar/swap/quote?from=${from}&to=${to}&amount=${encodeURIComponent(amount)}&slippageBps=${slippageBps}`),
 }
 
+/** A wallet account that can pay the bridge itself, and the tokens it pays in. */
+export interface BridgeOrigin {
+  chain: 'stellar' | 'sui' | 'starknet'
+  assets: string[]
+}
 export interface BridgeDestination {
   assetId: string
   chain: string
@@ -644,9 +649,10 @@ export const crossChain = {
 }
 
 export const bridge = {
-  options: () => call<{ available: boolean; reason?: string; destinations: BridgeDestination[] }>('GET', '/v1/stellar/bridge/options'),
-  quote: (address: string, body: { asset: 'XLM' | 'USDC'; amount: string; destAsset: string; recipient: string }) =>
-    call<{ order: BridgeOrder; timeEstimateSecs: number | null; klyroFee: { asset: string; amount: string; bps: number } | null; requestId: string; action: StellarAction }>('POST', `/v1/stellar/accounts/${address}/bridge`, body, true),
+  options: () => call<{ available: boolean; reason?: string; origins?: BridgeOrigin[]; destinations: BridgeDestination[] }>('GET', '/v1/stellar/bridge/options'),
+  /** From Stellar: a payment to Klyro (`action`). From Sui or Starknet: a transfer the wallet makes there (`pay`). */
+  quote: (address: string, body: { from?: BridgeOrigin['chain']; asset: string; amount: string; destAsset: string; recipient: string }) =>
+    call<{ order: BridgeOrder; timeEstimateSecs: number | null; klyroFee: { asset: string; amount: string; bps: number } | null; requestId?: string; action?: StellarAction; pay?: { chain: 'sui' | 'starknet'; from: string; to: string; asset: string; amount: string } }>('POST', `/v1/stellar/accounts/${address}/bridge`, body, true),
   deposit: (address: string, id: string, txHash: string) => call<{ order: BridgeOrder }>('POST', `/v1/stellar/accounts/${address}/bridge/${id}/deposit`, { txHash }, true),
   list: (address: string) => call<{ items: BridgeOrder[] }>('GET', `/v1/stellar/accounts/${address}/bridge`, undefined, true),
   get: (address: string, id: string) => call<{ order: BridgeOrder }>('GET', `/v1/stellar/accounts/${address}/bridge/${id}`, undefined, true),
