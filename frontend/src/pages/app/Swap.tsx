@@ -1,8 +1,8 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { TokenLogo, hasTokenLogo } from '../../components/TokenLogo'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { NetworkLogo, TokenLogo, hasTokenLogo } from '../../components/TokenLogo'
 import { useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowDownUp, Check, ChevronDown, X } from 'lucide-react'
+import { ArrowDownUp, ArrowUpRight, Check, ChevronDown, Search, X } from 'lucide-react'
 import { Button, PageHead, Panel, Segmented, cx, Skeleton } from '../../components/ui'
 import { bridge, myAddress, starknetSwap, stellarSwap, type BridgeDestination } from '../../lib/stellar'
 import { StellarGate } from '../../components/StellarGate'
@@ -37,9 +37,11 @@ export function TokenBadge({ symbol, className }: { symbol: string; className?: 
   return <span className={cx('grid size-8 shrink-0 place-items-center rounded-full font-display text-[10px] font-bold', TOKEN_TONE[symbol] ?? 'bg-raise text-fg', className)}>{symbol.slice(0, 4)}</span>
 }
 
-/** Pick a token: XLM or USDC on Stellar, or (for what you receive) a token on another chain, which opens the bridge. */
+/** Pick a token: one in your wallet, or (for what you receive) a token on another chain, which opens the bridge. Search and chain chips narrow the list. */
 function TokenSheet({ side, current, tokens, onPick, onClose }: { side: 'pay' | 'receive'; current: Tok; tokens: Tok[]; onPick: (a: Tok) => void; onClose: () => void }) {
   const [dests, setDests] = useState<BridgeDestination[] | null>(side === 'receive' ? null : [])
+  const [q, setQ] = useState('')
+  const [chain, setChain] = useState<string | null>(null)
   const nav = useNavigate()
   useEffect(() => {
     if (side !== 'receive') return
@@ -50,18 +52,40 @@ function TokenSheet({ side, current, tokens, onPick, onClose }: { side: 'pay' | 
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
   }, [onClose])
-  const row = (key: string, symbol: string, sub: string, on: boolean, go: () => void) => (
+  const chains = useMemo(() => [...new Map((dests ?? []).map((d) => [d.chain, d.chainName])).entries()], [dests])
+  const needle = q.trim().toLowerCase()
+  const hit = (...words: string[]) => !needle || words.some((w) => w.toLowerCase().includes(needle))
+  const mine = chain ? [] : tokens.filter((t) => hit(t, NAMES[t], HOME_NET[t]))
+  const others = (dests ?? []).filter((d) => (!chain || d.chain === chain) && hit(d.symbol, d.chainName))
+  const row = (key: string, symbol: string, network: string, title: ReactNode, sub: string, on: boolean, go: () => void, away?: boolean) => (
     <li key={key}>
-      <button onClick={go} className={cx('flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left hover:bg-raise', on && 'bg-raise')}>
-        <TokenBadge symbol={symbol} className="size-10" />
+      <button onClick={go} className={cx('flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors hover:bg-raise', on && 'bg-raise')}>
+        <TokenLogo symbol={symbol} network={network} className="size-10" />
         <span className="min-w-0 flex-1">
-          <span className="block font-medium">{symbol}</span>
-          <span className="block text-xs text-dim">{sub}</span>
+          <span className="block truncate font-medium">{title}</span>
+          <span className="block truncate text-xs text-dim">{sub}</span>
         </span>
-        {on && <Check className="size-4 text-acid-ink" />}
+        {on ? <Check className="size-4 text-acid-ink" /> : away && <ArrowUpRight className="size-4 text-faint" />}
       </button>
     </li>
   )
+  const chip = (key: string | null, label: string, logo?: string) => (
+    <button
+      key={key ?? 'all'}
+      type="button"
+      onClick={() => setChain(key)}
+      aria-pressed={chain === key}
+      className={cx(
+        'flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors',
+        chain === key ? 'border-fg bg-fg text-ink' : 'border-line text-dim hover:border-line-strong hover:text-fg',
+        logo && 'pl-1',
+      )}
+    >
+      {logo && <NetworkLogo network={logo} className="size-6" />}
+      {label}
+    </button>
+  )
+  const empty = mine.length === 0 && others.length === 0 && dests !== null
   return (
     <>
       <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} className="fixed inset-0 z-50 bg-ink/60 backdrop-blur-sm" />
@@ -76,28 +100,71 @@ function TokenSheet({ side, current, tokens, onPick, onClose }: { side: 'pay' | 
         dragConstraints={{ top: 0, bottom: 0 }}
         dragElastic={{ top: 0, bottom: 0.6 }}
         onDragEnd={(_, i) => i.offset.y > 100 && onClose()}
-        className="glass glass-thick fixed! inset-x-0 bottom-0 z-50 max-h-[80dvh] overflow-y-auto rounded-b-none rounded-t-[28px] p-4 sm:inset-x-auto sm:top-[12vh] sm:bottom-auto sm:left-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:rounded-[24px]"
+        className="glass glass-thick fixed! inset-x-0 bottom-0 z-50 flex max-h-[85dvh] flex-col overflow-hidden rounded-b-none rounded-t-[28px] sm:inset-x-auto sm:top-[10vh] sm:bottom-auto sm:left-1/2 sm:max-h-[78vh] sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:rounded-[24px]"
       >
-        <div className="mb-2 flex items-center justify-between px-2">
-          <h2 className="font-display text-lg font-semibold">{side === 'pay' ? 'You pay' : 'You receive'}</h2>
-          <button onClick={onClose} className="grid size-9 place-items-center rounded-full bg-raise" aria-label="Close">
-            <X className="size-4" />
-          </button>
+        <div className="shrink-0 space-y-3 border-b border-line p-4 pb-3">
+          <div className="flex items-center justify-between px-2">
+            <h2 className="font-display text-lg font-semibold">{side === 'pay' ? 'You pay' : 'You receive'}</h2>
+            <button onClick={onClose} className="grid size-9 place-items-center rounded-full bg-raise" aria-label="Close">
+              <X className="size-4" />
+            </button>
+          </div>
+          {side === 'receive' && (
+            <>
+              <label className="flex h-11 items-center gap-2 rounded-2xl bg-raise px-3 focus-within:ring-2 focus-within:ring-line-strong">
+                <Search className="size-4 shrink-0 text-faint" />
+                <input
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                  autoFocus={!matchMedia('(pointer: coarse)').matches}
+                  placeholder="Search a token or chain"
+                  aria-label="Search a token or chain"
+                  className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-faint"
+                />
+                {q && (
+                  <button type="button" onClick={() => setQ('')} className="grid size-6 place-items-center rounded-full text-faint hover:text-fg" aria-label="Clear search">
+                    <X className="size-3.5" />
+                  </button>
+                )}
+              </label>
+              {chains.length > 0 && (
+                <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                  {chip(null, 'All')}
+                  {chains.map(([k, name]) => chip(k, name, name))}
+                </div>
+              )}
+            </>
+          )}
         </div>
-        <p className="px-3 pt-2 pb-1 text-xs font-medium text-faint">In your wallet</p>
-        <ul>{tokens.map((t) => row(t, t, NAMES[t], current === t, () => onPick(t)))}</ul>
-        {side === 'receive' && (
-          <>
-            <p className="px-3 pt-4 pb-1 text-xs font-medium text-faint">On other chains</p>
-            {dests === null ? (
-              <Skeleton className="mx-3 h-12" />
-            ) : dests.length === 0 ? (
-              <p className="px-3 py-2 text-sm text-dim">Moving to other chains is not available right now.</p>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2 pb-4">
+          {mine.length > 0 && (
+            <>
+              <p className="px-3 pt-2 pb-1 text-xs font-medium text-faint">In your wallet</p>
+              <ul>{mine.map((t) => row(t, t, HOME_NET[t], t, NAMES[t], current === t, () => onPick(t)))}</ul>
+            </>
+          )}
+          {side === 'receive' &&
+            (dests === null ? (
+              <div className="space-y-2 px-3 pt-4">
+                <Skeleton className="h-12" />
+                <Skeleton className="h-12" />
+              </div>
+            ) : (dests ?? []).length === 0 ? (
+              <p className="px-3 py-4 text-sm text-dim">Moving to other chains is not available right now.</p>
             ) : (
-              <ul>{dests.map((d) => row(d.assetId, d.symbol, `On ${d.chainName}`, false, () => nav(`/app/cross-chain?bridge=${encodeURIComponent(d.assetId)}`)))}</ul>
-            )}
-          </>
-        )}
+              others.length > 0 && (
+                <>
+                  <p className="px-3 pt-4 pb-1 text-xs font-medium text-faint">{chain ? `On ${chains.find(([k]) => k === chain)?.[1]}` : 'On other chains'} · opens a cross-chain move</p>
+                  <ul>
+                    {others.map((d) =>
+                      row(d.assetId, d.symbol, d.chainName, d.symbol, `On ${d.chainName}`, false, () => nav(`/app/cross-chain?bridge=${encodeURIComponent(d.assetId)}`), true),
+                    )}
+                  </ul>
+                </>
+              )
+            ))}
+          {empty && (dests ?? []).length > 0 && <p className="px-3 py-8 text-center text-sm text-dim">Nothing matches “{q.trim()}”.</p>}
+        </div>
       </motion.div>
     </>
   )
@@ -141,6 +208,8 @@ function Side({ label, asset, value, balance, dark, onPick, onMax }: { label: st
  * and USDC on Starknet (AVNU). One screen: the route follows the pair.
  */
 type Tok = 'XLM' | 'USDC' | 'STRK' | 'ETH'
+/** The network each wallet token lives on, for its logo badge and search. */
+const HOME_NET: Record<Tok, string> = { XLM: 'Stellar', USDC: 'Stellar', STRK: 'Starknet', ETH: 'Starknet' }
 const NAMES: Record<Tok, string> = { XLM: 'Stellar Lumens', USDC: 'USD Coin', STRK: 'Starknet', ETH: 'Ether' }
 const onStarknet = (a: Tok, b: Tok) => a === 'STRK' || a === 'ETH' || b === 'STRK' || b === 'ETH'
 /** What `a` can be swapped for. */
