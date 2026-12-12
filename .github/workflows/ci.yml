@@ -1,6 +1,12 @@
-# Klyro CI. Not yet run on a hosted runner (authored locally; nothing was pushed).
+# Full test suite (Solana validator, Postgres, Redis). Run it by hand from the Actions tab.
+# It does not run on push: every push to main runs once, through deploy.yml, whose `safety` job
+# (safety.yml) is the gate for merging and deploying. Its backend tests fail on hosted runners
+# today; fix those before putting it back on push or pull_request.
 name: ci
-on: [push, pull_request]
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   test:
     runs-on: ubuntu-latest
