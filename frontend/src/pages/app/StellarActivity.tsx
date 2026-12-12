@@ -156,7 +156,7 @@ export function useHistory() {
           // Named after who got it, like any other send; the chain and what arrived go underneath.
           name: to ? who(to) : chain ? `${failed ? 'Not sent' : 'Sent'} to ${chain}` : e.title,
           title: o ? `${o.expectedOut} ${o.to.symbol} on ${o.to.chainName} to ${short(o.to.recipient)}` : to ? `To ${short(to)}${chain ? ` on ${chain}` : ''}` : e.title,
-          via: chain ? `to ${chain}${o ? ` · ${+o.expectedOut} ${o.to.symbol}` : ''}` : undefined,
+          via: chain ? `${chain}${to ? ` to ${short(to)}` : ''}` : undefined,
           at: Date.parse(e.at),
           status: e.status,
           tx: e.tx,
@@ -193,7 +193,7 @@ export function useHistory() {
       if (o.stage === 'AWAITING_DEPOSIT') continue
       const amount = o.expectedOut ? String(+o.expectedOut) : undefined
       const status = o.stage === 'COMPLETED' ? 'confirmed' : o.stage === 'FAILED' || o.stage === 'REFUNDED' ? 'failed' : 'pending'
-      out.push({ id: `buy-${o.id}`, dir: 'in', kind: 'transfer', name: 'Bought with naira', title: `${amount ?? ''} ${o.to.symbol} bought with naira`.trim(), via: `on ${o.to.chainName}`, at: Date.parse(o.createdAt), status, tx: null, amount, asset: o.to.symbol, party: o.to.recipient, naira: true, ngn: Number(o.amountNgn) })
+      out.push({ id: `buy-${o.id}`, dir: 'in', kind: 'transfer', name: 'Bought with naira', title: `${amount ?? ''} ${o.to.symbol} bought with naira`.trim(), via: o.to.chainName, at: Date.parse(o.createdAt), status, tx: null, amount, asset: o.to.symbol, party: o.to.recipient, naira: true, ngn: Number(o.amountNgn) })
     }
     // Just sent from this tab: show it now, until the timeline lists it.
     for (const r of recent) {
