@@ -488,6 +488,10 @@ export default function AppShell() {
   const { pathname } = useLocation()
   const outlet = useOutlet()
   const nav = useNavigate()
+  // A page you open starts at its top, not where the last page was scrolled to.
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
+  }, [pathname])
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('klyro.rail') === 'mini')
   const [more, setMore] = useState(false)
   // Phones: the top bar turns to glass once content scrolls under it.
