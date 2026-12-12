@@ -1,20 +1,18 @@
 /**
- * Cross-chain: money between Stellar and other networks, laid out like the naira account. Two
- * directions on the left (send out, bring in), one activity list on the right.
+ * Cross-chain pieces: SendFlow (used by Send for an address on another chain) and ReceiveFlow
+ * (used by Receive). The old /app/cross-chain page redirects to those.
  *
  * Sending picks the route itself: USDC to a chain Circle's CCTP reaches goes through CCTP (burned on
  * Stellar, Circle's own USDC minted there); every other token or chain goes through the NEAR Intents
  * bridge. Bringing in (BTC, USDT, USDC from elsewhere) always arrives as USDC on Stellar.
  */
 import { useEffect, useMemo, useState } from 'react'
-import { DoneButton } from '../../components/DoneButton'
 import { cleanAddress } from '../../lib/bytes'
-import { Link, useSearchParams } from 'react-router-dom'
-import { motion } from 'motion/react'
-import { ArrowDownLeft, ArrowRight, ArrowUpRight, Check, CheckCircle2, ExternalLink, Loader2, Route as RouteIcon, ShoppingCart, TriangleAlert } from 'lucide-react'
+import { Link, Navigate, useSearchParams } from 'react-router-dom'
+import { ArrowLeft, ArrowRight, Check, CheckCircle2, Loader2, ShoppingCart, TriangleAlert } from 'lucide-react'
 import { reviewStellar } from '../../components/StellarReview'
 import { useStellarState } from '../../components/StellarGate'
-import { Button, CopyText, Field, PageHead, Panel, Segmented, Skeleton, ago, cx } from '../../components/ui'
+import { Button, CopyText, Field, Panel, Segmented, Skeleton, cx } from '../../components/ui'
 import { QrCode } from '../../components/QrCode'
 import { Select } from '../../components/Select'
 import { toast } from '../../components/Toast'
@@ -28,10 +26,7 @@ import {
   receiveCrypto,
   short,
   type BridgeDestination,
-  type BridgeOrder,
   type CrossChainRoute,
-  type CrossChainStatus,
-  type CrossChainTransfer,
   type ReceiveOrder,
   type ReceiveSource,
   type ReceiveStatus,
@@ -47,66 +42,17 @@ const PLACEHOLDER: Record<string, string> = { sol: 'Solana address', btc: 'bc1�
 const CHANGED = 'klyro:cross-chain-changed'
 const changed = () => window.dispatchEvent(new Event(CHANGED))
 
-type Dir = 'out' | 'in'
 
+/** Sending to another chain is part of Send now; receiving from one is on Receive. Old links land there. */
 export default function CrossChainPage() {
-  const [params, setParams] = useSearchParams()
-  const dir: Dir = params.get('dir') === 'in' ? 'in' : 'out'
-  const setDir = (d: Dir) =>
-    setParams(
-      (p) => {
-        const n = new URLSearchParams(p)
-        if (d === 'in') n.set('dir', 'in')
-        else n.delete('dir')
-        return n
-      },
-      { replace: true },
-    )
-  if (!myAddress()) return <PageHead title="Cross-chain">Sign in to move money between networks.</PageHead>
-  return (
-    <>
-      <PageHead title="Cross-chain">Send your dollars or XLM to another network, or bring crypto in from one as USDC. Every transfer shows on the right until it lands.</PageHead>
-      <motion.div initial="hidden" animate="show" className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-        <div className="min-w-0 space-y-4">
-          <DirectionSwitch dir={dir} onChange={setDir} />
-          {dir === 'out' ? <SendFlow /> : <ReceiveFlow />}
-        </div>
-        <div className="min-w-0 space-y-4">
-          <Activity />
-          <RoutesCard />
-        </div>
-      </motion.div>
-      <DoneButton />
-    </>
-  )
-}
-
-function DirectionSwitch({ dir, onChange }: { dir: Dir; onChange: (d: Dir) => void }) {
-  const opt = (d: Dir, Icon: typeof ArrowDownLeft, title: string, sub: string) => {
-    const on = d === dir
-    return (
-      <button
-        role="tab"
-        aria-selected={on}
-        onClick={() => onChange(d)}
-        className={cx('flex min-w-0 items-center gap-3 rounded-xl border p-3.5 text-left transition-colors', on ? 'border-acid bg-acid/8' : 'border-line hover:border-line-strong')}
-      >
-        <span className={cx('grid size-9 shrink-0 place-items-center rounded-lg', on ? 'bg-acid text-on-acid' : 'bg-raise text-dim')}>
-          <Icon className="size-[18px]" strokeWidth={2} />
-        </span>
-        <span className="min-w-0">
-          <span className="block font-semibold">{title}</span>
-          <span className="block truncate text-xs text-dim">{sub}</span>
-        </span>
-      </button>
-    )
+  const [params] = useSearchParams()
+  if (params.get('dir') === 'in') return <Navigate to="/app/receive" replace />
+  const q = new URLSearchParams()
+  for (const k of ['to', 'chain', 'bridge']) {
+    const v = params.get(k)
+    if (v) q.set(k, v)
   }
-  return (
-    <div role="tablist" aria-label="Direction" className="grid grid-cols-2 gap-2">
-      {opt('out', ArrowUpRight, 'Send out', 'To another chain')}
-      {opt('in', ArrowDownLeft, 'Bring in', 'Arrives as USDC')}
-    </div>
-  )
+  return <Navigate to={`/app/pay${q.size ? `?${q}` : ''}`} replace />
 }
 
 function useBaseAddress() {
@@ -137,20 +83,32 @@ function destinations(cctp: CrossChainRoute[], bridged: BridgeDestination[]): De
   return [...by.values()].sort((a, b) => Number(b.tokens.some((t) => t.cctp)) - Number(a.tokens.some((t) => t.cctp)) || a.name.localeCompare(b.name))
 }
 
-function SendFlow() {
+/** Whether `address` can belong to `chain` (by format alone). EVM chains share 0x + 40 hex. */
+function fits(chain: string, address: string) {
+  const a = address.trim()
+  if (!a) return true
+  const re: Record<string, RegExp> = { sol: /^[1-9A-HJ-NP-Za-km-z]{32,44}$/, btc: /^(bc1|BC1|[13])[0-9A-Za-z]{20,90}$/, tron: /^T[1-9A-HJ-NP-Za-km-z]{33}$/, ton: /^(UQ|EQ)[\w-]{46}$/, sui: /^0x[0-9a-fA-F]{64}$/, aptos: /^0x[0-9a-fA-F]{1,64}$/, starknet: /^0x[0-9a-fA-F]{1,64}$/, stellar: /^[GCM][A-Z2-7]{55,68}$/ }
+  return (re[chain] ?? /^0x[0-9a-fA-F]{40}$/).test(a)
+}
+
+/**
+ * Send from the wallet's Stellar dollars or XLM to an address on another chain. The route (Circle's
+ * CCTP or the swap network) is picked here; the payer only sees network, amount and Send.
+ * `to`, `chain` and `bridge` (a bridge asset id) come from Send or Swap.
+ */
+export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn = '', onBack }: { to?: string; chain?: string; bridge?: string; onBack?: () => void }) {
   const address = myAddress()!
   const mine = useBaseAddress()
   const suiHome = useSuiHome().home?.address ?? null
   const { state: wallet } = useStellarState()
-  const [params] = useSearchParams()
   const [cctp, setCctp] = useState<CrossChainRoute[] | null>(null)
   const [bridged, setBridged] = useState<{ available: boolean; reason?: string; destinations: BridgeDestination[] } | null>(null)
   const [asset, setAsset] = useState<'USDC' | 'XLM'>('USDC')
   // Handed over from Pay (?chain=sui&to=0x…): the network and recipient, already chosen.
-  const [picked, setChain] = useState(() => params.get('chain') ?? '')
+  const [picked, setChain] = useState(chainIn)
   const [token, setToken] = useState(() => '')
   const [amount, setAmount] = useState('')
-  const [to, setTo] = useState(() => cleanAddress(params.get('to') ?? ''))
+  const [to, setTo] = useState(() => cleanAddress(toIn))
   const [busy, setBusy] = useState(false)
   // The destination's gas in USDC (CCTP only); null while loading, an Error when it can't be quoted.
   const [gas, setGas] = useState<string | null | Error>(null)
@@ -159,9 +117,10 @@ function SendFlow() {
     crossChain.routes().then((r) => setCctp(r.routes.filter((x) => x.protocol === 'cctp' && x.from === 'stellar')), () => setCctp([]))
     bridge.options().then(setBridged, () => setBridged({ available: false, reason: 'The bridge is not answering.', destinations: [] }))
   }, [])
-  const dests = useMemo(() => (cctp && bridged ? destinations(cctp, bridged.available ? bridged.destinations : []) : null), [cctp, bridged])
+  // Only the networks this address can be on: a payment on the wrong network is lost.
+  const dests = useMemo(() => (cctp && bridged ? destinations(cctp, bridged.available ? bridged.destinations : []).filter((d) => fits(d.chain, toIn)) : null), [cctp, bridged, toIn])
   // Until one is picked: what Swap handed over (?bridge=<assetId>), else Base, else the first chain.
-  const handed = bridged?.destinations.find((b) => b.assetId === params.get('bridge'))
+  const handed = bridged?.destinations.find((b) => b.assetId === bridgeIn && fits(chainOf(b.chain), toIn))
   const chain = (dests?.some((d) => d.chain === picked) ? picked : '') || (handed ? chainOf(handed.chain) : (dests?.find((d) => d.chain === 'base')?.chain ?? dests?.[0]?.chain ?? ''))
   const dest = dests?.find((d) => d.chain === chain)
   const want = token || (handed && !picked ? handed.symbol : 'USDC')
@@ -230,6 +189,11 @@ function SendFlow() {
   return (
     <Panel label="Send to another chain" aside={<RoutePill cctp={viaCctp} />}>
       <div className="space-y-4 p-5">
+        {onBack && (
+          <button type="button" onClick={onBack} className="flex items-center gap-1 text-sm text-dim hover:text-fg">
+            <ArrowLeft className="size-4" /> Back
+          </button>
+        )}
         {empty && <BuyFirst />}
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-3">
@@ -298,7 +262,7 @@ function SendFlow() {
         </dl>
 
         <Button variant="primary" className="w-full" disabled={!ready} onClick={send}>
-          {busy ? 'Working…' : viaCctp ? 'Review and send' : 'Get quote and review'}
+          {busy ? 'Working…' : okAmount ? `Send ${amount} ${asset}` : 'Send'}
         </Button>
         <p className="text-xs text-dim">
           {viaCctp
@@ -523,236 +487,6 @@ export function ReceiveFlow({ source }: { source?: string } = {}) {
         <p className="text-xs text-dim">
           {!source && 'Through a cross-chain swap network. '}Checked on Stellar before Klyro credits it. Klyro's fee is {((opts.feeBps ?? 0) / 100).toFixed(2)}%{opts.flatUsdc ? ` + ${opts.flatUsdc} USDC` : ''}.
         </p>
-      </div>
-    </Panel>
-  )
-}
-
-/* ------------------------------------------------------------------ activity */
-
-type Tone = 'done' | 'moving' | 'bad' | 'idle'
-type Entry = { id: string; dir: Dir; title: string; detail: string; amount: string; status: string; tone: Tone; at: string; error: string | null; links: { label: string; href: string }[]; steps?: boolean[] }
-
-const CCTP_STATUS: Record<CrossChainStatus, [string, Tone]> = {
-  awaiting_payment: ['Waiting for your payment', 'idle'],
-  paid: ['Burning on Stellar', 'moving'],
-  burned: ['Confirming', 'moving'],
-  attested: ['Minting', 'moving'],
-  completed: ['Delivered', 'done'],
-  refunded: ['Refunded', 'done'],
-  failed: ['Failed', 'bad'],
-  expired: ['Expired', 'idle'],
-  requires_attention: ['Klyro is checking', 'bad'],
-}
-const BRIDGE_STATUS: Record<BridgeOrder['status'], [string, Tone]> = {
-  awaiting_deposit: ['Not paid', 'idle'],
-  deposited: ['Payment received', 'moving'],
-  processing: ['Bridging', 'moving'],
-  success: ['Delivered', 'done'],
-  incomplete: ['Too small, refund pending', 'bad'],
-  refunding: ['Refunding', 'moving'],
-  refunded: ['Refunded', 'done'],
-  failed: ['Failed', 'bad'],
-  expired: ['Expired', 'idle'],
-}
-const IN_STATUS: Record<ReceiveStatus, [string, Tone]> = {
-  awaiting_deposit: ['Waiting for the deposit', 'idle'],
-  deposited: ['Deposit seen', 'moving'],
-  processing: ['Swapping', 'moving'],
-  incomplete: ['Not enough arrived', 'bad'],
-  received: ['Crediting', 'moving'],
-  credited: ['Received', 'done'],
-  refunded: ['Refunded to sender', 'done'],
-  failed: ['Failed', 'bad'],
-  expired: ['Expired', 'idle'],
-  requires_attention: ['Klyro is checking', 'bad'],
-}
-const TONE_CLS: Record<Tone, string> = { done: 'text-mint', moving: 'text-warn', bad: 'text-bad', idle: 'text-faint' }
-
-const fromCctp = (t: CrossChainTransfer): Entry => {
-  const [status, tone] = CCTP_STATUS[t.status]
-  return {
-    id: `c-${t.id}`,
-    dir: 'out',
-    title: `USDC to ${t.toName}`,
-    detail: `to ${short(t.recipient)} · native USDC`,
-    amount: t.refund ? `+${t.refund.amount} USDC` : `−${t.amount} USDC`,
-    status,
-    tone,
-    at: t.createdAt,
-    error: t.error,
-    links: [t.explorer.burn && { label: 'Burn', href: t.explorer.burn }, t.explorer.mint && { label: 'Mint', href: t.explorer.mint }].filter(Boolean) as Entry['links'],
-    steps: tone === 'moving' ? [!!t.stages.paid, !!t.stages.burned, t.stages.attested, !!t.stages.minted] : undefined,
-  }
-}
-const fromBridge = (o: BridgeOrder): Entry => {
-  const [status, tone] = BRIDGE_STATUS[o.status]
-  return {
-    id: `b-${o.id}`,
-    dir: 'out',
-    title: `${o.asset} to ${o.to.symbol} on ${o.to.chainName}`,
-    detail: `to ${short(o.to.recipient)} · bridge${o.status === 'success' ? '' : ` · ~${o.expectedOut} ${o.to.symbol}`}`,
-    amount: o.status === 'refunded' && o.refund ? `+${o.refund.amount} ${o.asset}` : `−${o.amount} ${o.asset}`,
-    status,
-    tone,
-    at: o.createdAt,
-    error: o.error,
-    links: [],
-  }
-}
-const fromReceive = (o: ReceiveOrder): Entry => {
-  const [status, tone] = IN_STATUS[o.status]
-  return {
-    id: `r-${o.id}`,
-    dir: 'in',
-    title: `${o.from.symbol} from ${o.from.chainName}`,
-    detail: `${o.amount} ${o.from.symbol} · bridge`,
-    amount: o.credited ? `+${o.credited} USDC` : `~${o.expectedUsdc} USDC`,
-    status,
-    tone,
-    at: o.createdAt,
-    error: o.error,
-    links: [],
-  }
-}
-
-function Activity() {
-  const address = myAddress()!
-  const [items, setItems] = useState<Entry[] | null>(null)
-  const [open, setOpen] = useState<{ bridge: string[]; receive: string[] }>({ bridge: [], receive: [] })
-  const [tick, setTick] = useState(0)
-  useEffect(() => {
-    const on = () => setTick((n) => n + 1)
-    window.addEventListener(CHANGED, on)
-    return () => window.removeEventListener(CHANGED, on)
-  }, [])
-  useEffect(() => {
-    let live = true
-    const none = { items: [] as never[] }
-    Promise.all([crossChain.list(address).catch(() => none), bridge.list(address).catch(() => none), receiveCrypto.list(address).catch(() => none)]).then(([c, b, r]) => {
-      if (!live) return
-      const cctp = c.items.filter((t) => t.status !== 'awaiting_payment' || Date.parse(t.deadline) > Date.now())
-      // Quotes never paid (cancelled at review) are not transfers.
-      const bridged = b.items.filter((o) => o.depositTx)
-      const received = r.items.filter((o) => o.status !== 'expired' || o.received)
-      setItems([...cctp.map(fromCctp), ...bridged.map(fromBridge), ...received.map(fromReceive)].sort((x, y) => Date.parse(y.at) - Date.parse(x.at)).slice(0, 25))
-      setOpen({ bridge: bridged.filter((o) => BRIDGE_STATUS[o.status][1] === 'moving').map((o) => o.id), receive: received.filter((o) => ['idle', 'moving'].includes(IN_STATUS[o.status][1]) && o.status !== 'expired').map((o) => o.id) })
-    })
-    return () => {
-      live = false
-    }
-  }, [address, tick])
-  const moving = !!items?.some((o) => o.tone === 'moving') || open.receive.length > 0
-  useEffect(() => {
-    if (!moving) return
-    // Asking for one bridge order or deposit also moves it on, server side.
-    const t = setInterval(
-      () => Promise.all([...open.bridge.map((id) => bridge.get(address, id)), ...open.receive.map((id) => receiveCrypto.get(address, id))]).finally(() => setTick((n) => n + 1)),
-      10_000,
-    )
-    return () => clearInterval(t)
-  }, [moving, open, address])
-
-  return (
-    <Panel label="Cross-chain activity" aside={moving ? <span className="text-xs font-medium text-warn">Updating</span> : undefined}>
-      {items === null ? (
-        <div className="space-y-3 p-5">
-          {[0, 1, 2].map((i) => (
-            <Skeleton key={i} className="h-12 w-full" />
-          ))}
-        </div>
-      ) : items.length === 0 ? (
-        <p className="p-5 text-sm text-dim">Nothing yet. Money you send to or bring in from other networks shows here, with where it is until it lands.</p>
-      ) : (
-        <ul className="max-h-[560px] divide-y divide-line overflow-y-auto">
-          {items.map((o) => {
-            const Icon = o.dir === 'in' ? ArrowDownLeft : ArrowUpRight
-            return (
-              <li key={o.id} className="flex items-start gap-3 px-5 py-3.5">
-                <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-raise text-dim">
-                  <Icon className="size-4" strokeWidth={2} />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-baseline justify-between gap-3">
-                    <p className="truncate font-medium">{o.title}</p>
-                    <p className={cx('shrink-0 font-mono text-xs', o.amount.startsWith('+') ? 'text-mint' : 'text-dim')}>{o.amount}</p>
-                  </div>
-                  <p className="truncate text-xs text-dim">
-                    <span className={cx('font-medium', TONE_CLS[o.tone])}>{o.status}</span> · {ago(Date.parse(o.at))} · {o.detail}
-                  </p>
-                  {o.steps && (
-                    <div className="mt-2 grid grid-cols-4 gap-1" aria-label="Paid, burned, attested, minted">
-                      {o.steps.map((d, i) => (
-                        <span key={i} className={cx('h-1 rounded-full', d ? 'bg-mint' : 'bg-raise')} />
-                      ))}
-                    </div>
-                  )}
-                  {o.error && (
-                    <p className="mt-1 flex items-start gap-1.5 text-xs text-bad">
-                      <TriangleAlert className="mt-0.5 size-3 shrink-0" /> {o.error}
-                    </p>
-                  )}
-                  {o.links.length > 0 && (
-                    <p className="mt-1 flex gap-3 text-xs">
-                      {o.links.map((l) => (
-                        <a key={l.label} className="inline-flex items-center gap-1 text-dim hover:text-fg" href={l.href} target="_blank" rel="noreferrer">
-                          {l.label} <ExternalLink className="size-3" />
-                        </a>
-                      ))}
-                    </p>
-                  )}
-                </div>
-              </li>
-            )
-          })}
-        </ul>
-      )}
-    </Panel>
-  )
-}
-
-/* ------------------------------------------------------------------ routes */
-
-/** What works today, briefly; what doesn't yet, folded away with the reason. */
-function RoutesCard() {
-  const [routes, setRoutes] = useState<CrossChainRoute[] | null>(null)
-  const [bridgeChains, setBridgeChains] = useState<number | null>(null)
-  useEffect(() => {
-    crossChain.routes().then((r) => setRoutes(r.routes.filter((x) => x.protocol === 'cctp')), () => setRoutes([]))
-    bridge.options().then((o) => setBridgeChains(o.available ? new Set(o.destinations.map((d) => d.chain)).size : 0), () => setBridgeChains(0))
-  }, [])
-  if (!routes) return null
-  const on = routes.filter((r) => r.available)
-  const off = routes.filter((r) => !r.available)
-  return (
-    <Panel label="Routes" aside={<RouteIcon className="size-3.5 text-dim" />}>
-      <div className="space-y-3 p-5 text-sm">
-        {on.map((r) => (
-          <p key={`${r.from}-${r.to}`} className="flex items-center justify-between gap-3">
-            <span className="inline-flex items-center gap-1.5 font-medium">
-              {nameOf(r.from)} <ArrowRight className="size-3.5 text-faint" /> {nameOf(r.to)}
-            </span>
-            <span className="text-xs text-dim">Native USDC · {(r.fees.klyroBps! / 100).toFixed(1)}%{r.fees.flatUsdc ? ` + ${r.fees.flatUsdc}` : ''}</span>
-          </p>
-        ))}
-        {!!bridgeChains && (
-          <p className="flex items-center justify-between gap-3">
-            <span className="font-medium">Stellar ⇄ {bridgeChains} more networks</span>
-            <span className="text-xs text-dim">Any listed token, by bridge</span>
-          </p>
-        )}
-        {off.length > 0 && (
-          <details className="group text-xs text-dim">
-            <summary className="cursor-pointer select-none hover:text-fg">Not switched on yet ({off.length})</summary>
-            <ul className="mt-2 space-y-1">
-              {off.map((r) => (
-                <li key={`${r.from}-${r.to}`}>
-                  <span className="text-fg">{nameOf(r.to)}</span>: {r.reason}
-                </li>
-              ))}
-            </ul>
-          </details>
-        )}
       </div>
     </Panel>
   )

@@ -24,6 +24,7 @@ import { detectChains, ensureSignedIn, isStarknetAddress, isStellarAddress, look
 import { Avatar } from '../../components/Pro'
 import { AssetPicker } from '../../components/AssetPicker'
 import { SuiSend, useSuiHome, type SuiAsset } from '../../components/SuiSend'
+import { SendFlow } from './CrossChain'
 
 /** Send was the same flow as Pay under another name: old links land on Pay with their details. */
 /** Cross-chain's name for the chain an address belongs to (EVM goes to Base; the network can be changed there). Bitcoin is left out: it is watch only. */
@@ -156,6 +157,8 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
   const savedOnly = saved.filter((c) => c.chain === 'stellar' && !recent.some((r) => r.address === c.address))
   const [raw, setRaw] = useState(initial)
   const [params] = useSearchParams()
+  // An address on another chain: sent from here, bridged behind the scenes.
+  const [cross, setCross] = useState<{ to: string; chain: string } | null>(null)
   // Something payable already copied: offer it as one chip. Read on its own only where the
   // browser already allows it; elsewhere a Paste button reads it when tapped.
   const [copied, setCopied] = useState<{ text: string; label: string } | null>(null)
@@ -213,7 +216,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
     const r = parsePayment(t)
     // An address on another chain: Klyro bridges it there, so hand it to the cross-chain send with the address in.
     const elsewhere = r.ok ? null : bridgeChainOf(t)
-    if (elsewhere) return nav(`/app/cross-chain?${new URLSearchParams({ chain: elsewhere, to: t })}`)
+    if (elsewhere) return setCross({ to: t, chain: params.get('chain') || elsewhere })
     if (!r.ok) {
       // A saved contact's name works as well as an address; "@name" is always a Klyro username.
       const c = t.startsWith('@') ? null : findContact(t)
@@ -340,6 +343,8 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
     // Remembered for next time.
     setState((s) => ({ ...s, payUnit: naira ? 'asset' : 'NGN' }))
   }
+
+  if (cross) return <SendFlow key={cross.to + cross.chain} to={cross.to} chain={cross.chain} bridge={params.get('bridge') ?? ''} onBack={() => (setCross(null), setRaw(''))} />
 
   if (suiDone) {
     const nairaSent = ngnPerUnit ? Number(suiDone.amount) * ngnPerUnit : null
@@ -588,9 +593,9 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
               {onSui && Number(sendAmount) > Number(balance ?? 0) && (
                 <p className="text-sm text-dim">
                   Not enough {asset} on Sui.{' '}
-                  <Link to={`/app/cross-chain?to=${encodeURIComponent(target.to)}&chain=sui`} className="font-medium text-fg underline underline-offset-2">
+                  <button type="button" onClick={() => setCross({ to: target.to, chain: 'sui' })} className="font-medium text-fg underline underline-offset-2">
                     Send from your dollars instead
-                  </Link>
+                  </button>
                 </p>
               )}
               {onSui && suiSending ? (

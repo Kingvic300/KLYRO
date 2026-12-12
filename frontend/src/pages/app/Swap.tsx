@@ -9,7 +9,6 @@ import { StellarGate } from '../../components/StellarGate'
 import { refreshStarknet, useStarknetConfig, useWalletBalances } from '../../components/StarknetState'
 import { reviewStellar } from '../../components/StellarReview'
 import { toast } from '../../components/Toast'
-import { useSuiHome } from '../../components/SuiSend'
 
 
 export default function Swap() {
@@ -44,11 +43,10 @@ function TokenSheet({ side, current, tokens, onPick, onClose }: { side: 'pay' | 
   const [q, setQ] = useState('')
   const [chain, setChain] = useState<string | null>(null)
   const nav = useNavigate()
-  // Klyro's own Sui wallet: its tokens are yours, so they list with the wallet and land there.
-  const suiHome = useSuiHome().home?.address
   useEffect(() => {
     if (side !== 'receive') return
-    bridge.options().then((o) => setDests(o.available ? o.destinations : []), () => setDests([]))
+    // Chains Klyro holds money on (Stellar, Sui, Starknet) are wallets, not destinations to swap into.
+    bridge.options().then((o) => setDests(o.available ? o.destinations.filter((d) => !KLYRO_CHAINS.test(d.chainName)) : []), () => setDests([]))
   }, [side])
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
@@ -60,10 +58,9 @@ function TokenSheet({ side, current, tokens, onPick, onClose }: { side: 'pay' | 
   const hit = (...words: string[]) => !needle || words.some((w) => w.toLowerCase().includes(needle))
   const mine = chain ? [] : tokens.filter((t) => hit(t, NAMES[t], HOME_NET[t]))
   const listed = (dests ?? []).filter((d) => (!chain || d.chain === chain) && hit(d.symbol, d.chainName))
-  const isSui = (d: BridgeDestination) => !!suiHome && /^sui$/i.test(d.chainName)
-  const onSui = listed.filter(isSui)
-  const others = listed.filter((d) => !isSui(d))
-  const toCross = (d: BridgeDestination, to?: string) => nav(`/app/cross-chain?bridge=${encodeURIComponent(d.assetId)}${to ? `&to=${encodeURIComponent(to)}` : ''}`)
+  const others = listed
+  // A token on another chain goes to someone's address there: that is a send.
+  const toSend = (d: BridgeDestination) => nav(`/app/pay?bridge=${encodeURIComponent(d.assetId)}`)
   const row = (key: string, symbol: string, network: string, title: ReactNode, sub: string, on: boolean, go: () => void, away?: boolean) => (
     <li key={key}>
       <button onClick={go} className={cx('flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors hover:bg-raise', on && 'bg-raise')}>
@@ -92,7 +89,7 @@ function TokenSheet({ side, current, tokens, onPick, onClose }: { side: 'pay' | 
       {label}
     </button>
   )
-  const empty = mine.length === 0 && onSui.length === 0 && others.length === 0 && dests !== null
+  const empty = mine.length === 0 && others.length === 0 && dests !== null
   return (
     <>
       <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} className="fixed inset-0 z-50 bg-ink/60 backdrop-blur-sm" />
@@ -150,12 +147,6 @@ function TokenSheet({ side, current, tokens, onPick, onClose }: { side: 'pay' | 
               <ul>{mine.map((t) => row(t, t, HOME_NET[t], t, NAMES[t], current === t, () => onPick(t)))}</ul>
             </>
           )}
-          {onSui.length > 0 && (
-            <>
-              <p className="px-3 pt-4 pb-1 text-xs font-medium text-faint">In your Sui wallet</p>
-              <ul>{onSui.map((d) => row(`sui-${d.assetId}`, d.symbol, 'Sui', d.symbol, `Into your Klyro Sui wallet · ${suiHome!.slice(0, 6)}…${suiHome!.slice(-4)}`, false, () => toCross(d, suiHome), true))}</ul>
-            </>
-          )}
           {side === 'receive' &&
             (dests === null ? (
               <div className="space-y-2 px-3 pt-4">
@@ -167,10 +158,10 @@ function TokenSheet({ side, current, tokens, onPick, onClose }: { side: 'pay' | 
             ) : (
               others.length > 0 && (
                 <>
-                  <p className="px-3 pt-4 pb-1 text-xs font-medium text-faint">{chain ? `On ${chains.find(([k]) => k === chain)?.[1]}` : 'On other chains'} · opens a cross-chain move</p>
+                  <p className="px-3 pt-4 pb-1 text-xs font-medium text-faint">{chain ? `On ${chains.find(([k]) => k === chain)?.[1]}` : 'On other chains'} · opens Send</p>
                   <ul>
                     {others.map((d) =>
-                      row(d.assetId, d.symbol, d.chainName, d.symbol, `On ${d.chainName}`, false, () => toCross(d), true),
+                      row(d.assetId, d.symbol, d.chainName, d.symbol, `On ${d.chainName}`, false, () => toSend(d), true),
                     )}
                   </ul>
                 </>
@@ -221,6 +212,7 @@ function Side({ label, asset, value, balance, dark, onPick, onMax }: { label: st
  * and USDC on Starknet (AVNU). One screen: the route follows the pair.
  */
 type Tok = 'XLM' | 'USDC' | 'STRK' | 'ETH'
+const KLYRO_CHAINS = /^(stellar|sui|starknet)$/i
 /** The network each wallet token lives on, for its logo badge and search. */
 const HOME_NET: Record<Tok, string> = { XLM: 'Stellar', USDC: 'Stellar', STRK: 'Starknet', ETH: 'Starknet' }
 const NAMES: Record<Tok, string> = { XLM: 'Stellar Lumens', USDC: 'USD Coin', STRK: 'Starknet', ETH: 'Ether' }

@@ -71,7 +71,7 @@ const commands: Command[] = [
   { id: 'rate-alert', label: 'Dollar rate alert', group: 'Pages', icon: LineChart, to: '/app/rates', keywords: 'naira dollar exchange rate alert usd ngn' },
   { id: '/app/portfolio', label: 'Tokens', group: 'Pages', icon: PieChart, to: '/app/portfolio', keywords: 'portfolio balances holdings profit allocation charts' },
   { id: '/app/networks', label: 'Networks', group: 'Pages', icon: PieChart, to: '/app/networks', keywords: 'chains ethereum solana sui starknet base health' },
-  { id: 'cross-chain-base', label: 'Send USDC to Base', group: 'Actions', icon: PieChart, to: '/app/cross-chain', keywords: 'cross-chain cctp circle bridge base ethereum transfer' },
+  { id: 'cross-chain-base', label: 'Send USDC to Base', group: 'Actions', icon: PieChart, to: '/app/pay', keywords: 'cross-chain cctp circle bridge base ethereum transfer' },
 ]
 
 /** Pages that share one sidebar item show these tabs at the top. */

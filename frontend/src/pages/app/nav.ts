@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Banknote, Waypoints, BookUser, Code2, Gift, History, LineChart, Repeat, Settings, ShieldCheck, type LucideIcon } from 'lucide-react'
+import { ArrowLeftRight, Banknote, BookUser, Code2, Gift, History, LineChart, Repeat, Settings, ShieldCheck, type LucideIcon } from 'lucide-react'
 import { HomeIcon, ReceiveIcon, SendIcon } from '../../components/NavIcons'
 
 export type NavItem = { to: string; label: string; icon: LucideIcon; end?: boolean; match?: string[]; soon?: boolean }
@@ -16,8 +16,6 @@ export const receive: NavItem = { to: '/app/receive', label: 'Receive', icon: Re
 export const buy: NavItem = { to: '/app/buy', label: 'Buy', icon: Banknote, match: ['/app/cash-out', '/app/bills', '/app/stellar-bills'] }
 /** Swap between the tokens in your wallet (Stellar and Starknet). */
 export const swap: NavItem = { to: '/app/swap', label: 'Swap', icon: ArrowLeftRight }
-/** Power tool: out of the menus (Pay and Receive route through it), still in search and by link. */
-export const crossChain: NavItem = { to: '/app/cross-chain', label: 'Cross-chain', icon: Waypoints }
 export const activity: NavItem = { to: '/app/history', label: 'History', icon: History }
 export const security: NavItem = { to: '/app/security', label: 'Security', icon: ShieldCheck, match: ['/app/guardian'] }
 export const automations: NavItem = { to: '/app/recurring', label: 'Automations', icon: Repeat }
@@ -42,7 +40,7 @@ export const groups: { name: string; items: NavItem[] }[] = [
 /** Phones: Home, Send, Activity, then Menu, which opens everything else. */
 export const tabs: NavItem[] = [{ ...overview, label: 'Home' }, pay, activity]
 
-export const allItems: NavItem[] = [...groups.flatMap((g) => g.items), settings, crossChain]
+export const allItems: NavItem[] = [...groups.flatMap((g) => g.items), settings]
 
 export const isActive = (n: NavItem, pathname: string) => (n.end ? pathname === n.to : pathname.startsWith(n.to)) || !!n.match?.some((m) => pathname.startsWith(m))
 
