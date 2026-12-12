@@ -8,7 +8,7 @@ export type NavItem = { to: string; label: string; icon: LucideIcon; end?: boole
  * Money first, then what you manage (recipients, automations, security), then the extras.
  */
 export const overview: NavItem = { to: '/app', end: true, label: 'Overview', icon: HomeIcon, match: ['/app/portfolio', '/app/networks', '/app/statement'] }
-export const pay: NavItem = { to: '/app/pay', label: 'Pay', icon: SendIcon, match: ['/app/requests', '/app/split', '/app/send'] }
+export const pay: NavItem = { to: '/app/pay', label: 'Send', icon: SendIcon, match: ['/app/requests', '/app/split', '/app/send'] }
 export const recipients: NavItem = { to: '/app/contacts', label: 'Recipients', icon: BookUser, match: ['/app/people'] }
 /** Every way money comes in (bank, any wallet or network, a friend) is one page; the route is Klyro's job. */
 export const receive: NavItem = { to: '/app/receive', label: 'Receive', icon: ReceiveIcon, match: ['/app/add'] }
@@ -39,7 +39,7 @@ export const groups: { name: string; items: NavItem[] }[] = [
   },
 ]
 
-/** Phones: Home, Pay, Activity, then Menu, which opens everything else. */
+/** Phones: Home, Send, Activity, then Menu, which opens everything else. */
 export const tabs: NavItem[] = [{ ...overview, label: 'Home' }, pay, activity]
 
 export const allItems: NavItem[] = [...groups.flatMap((g) => g.items), settings, crossChain]

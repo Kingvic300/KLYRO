@@ -33,7 +33,7 @@ export default function Home() {
 }
 
 const ACTIONS = [
-  { to: '/app/pay', label: 'Pay', icon: SendIcon, primary: true },
+  { to: '/app/pay', label: 'Send', icon: SendIcon, primary: true },
   { to: '/app/receive', label: 'Receive', icon: Plus },
   { to: '/app/buy', label: 'Buy', icon: Banknote },
   { to: '/app/bills', label: 'Bills', icon: Receipt },

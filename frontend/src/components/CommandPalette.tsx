@@ -50,7 +50,7 @@ export function CommandPalette({ open, onClose, pages, help = false }: { open: b
     ? [
         {
           id: 'quick-pay',
-          group: 'Pay',
+          group: 'Send',
           icon: Send,
           label: `Pay ${quick.unit === 'NGN' ? `₦${Number(quick.amount).toLocaleString('en-NG')}` : `${quick.amount} ${quick.unit}`} to ${quick.name ?? quick.who}${quick.to ? '' : ' (not a saved contact)'}`,
           to: payLink({ to: quick.to ?? quick.who, amount: quick.amount, unit: quick.unit }),

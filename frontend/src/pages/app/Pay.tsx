@@ -20,12 +20,21 @@ import { useStore, setState, uid } from '../../lib/store'
 import { LinkMode } from './ClaimLinks'
 import { findContact, pasteTarget, rememberPayee, useRecentPayees } from '../../lib/payees'
 import { fmtNgn, useWorth } from '../../lib/worth'
-import { ensureSignedIn, isStarknetAddress, isStellarAddress, looksLikePhone, looksLikeUsername, market, merchants, myAddress, parsePayment, phones, prettyPhone, short, stellar, usernames, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent } from '../../lib/stellar'
+import { detectChains, ensureSignedIn, isStarknetAddress, isStellarAddress, looksLikePhone, looksLikeUsername, market, merchants, myAddress, parsePayment, phones, prettyPhone, short, stellar, usernames, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent } from '../../lib/stellar'
 import { Avatar } from '../../components/Pro'
 import { AssetPicker } from '../../components/AssetPicker'
 import { SuiSend, useSuiHome, type SuiAsset } from '../../components/SuiSend'
 
 /** Send was the same flow as Pay under another name: old links land on Pay with their details. */
+/** Cross-chain's name for the chain an address belongs to (EVM goes to Base; the network can be changed there). Bitcoin is left out: it is watch only. */
+function bridgeChainOf(text: string): string | null {
+  const ids = detectChains(text).filter((c) => c !== 'stellar' && c !== 'starknet' && c !== 'bitcoin')
+  if (!ids.length) return null
+  if (ids.includes('base')) return 'base'
+  const id = ids[0]
+  return ({ solana: 'sol', bnb: 'bsc' } as Record<string, string>)[id] ?? id
+}
+
 export function Send() {
   const { search } = useLocation()
   return <Navigate to={`/app/pay${search}`} replace />
@@ -41,7 +50,7 @@ interface Prefill {
 export default function Pay() {
   return (
     <>
-      <PageHead title="Pay">Pick someone, scan a code or paste an address or link. Enter the amount in naira or USDC and confirm with your passkey. Klyro pays the fee.</PageHead>
+      <PageHead title="Send">Pick someone, scan a code or paste an address or link, on Stellar or any other chain. Enter the amount in naira or USDC and confirm with your passkey. Another chain is bridged for you.</PageHead>
       <StellarGate>
         <PayFlow />
       </StellarGate>
@@ -202,6 +211,9 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
     setHandle(null)
     const t = text.trim()
     const r = parsePayment(t)
+    // An address on another chain: Klyro bridges it there, so hand it to the cross-chain send with the address in.
+    const elsewhere = r.ok ? null : bridgeChainOf(t)
+    if (elsewhere) return nav(`/app/cross-chain?${new URLSearchParams({ chain: elsewhere, to: t })}`)
     if (!r.ok) {
       // A saved contact's name works as well as an address; "@name" is always a Klyro username.
       const c = t.startsWith('@') ? null : findContact(t)

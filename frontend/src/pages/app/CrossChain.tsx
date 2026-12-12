@@ -162,7 +162,7 @@ function SendFlow() {
   const dests = useMemo(() => (cctp && bridged ? destinations(cctp, bridged.available ? bridged.destinations : []) : null), [cctp, bridged])
   // Until one is picked: what Swap handed over (?bridge=<assetId>), else Base, else the first chain.
   const handed = bridged?.destinations.find((b) => b.assetId === params.get('bridge'))
-  const chain = picked || (handed ? chainOf(handed.chain) : (dests?.find((d) => d.chain === 'base')?.chain ?? dests?.[0]?.chain ?? ''))
+  const chain = (dests?.some((d) => d.chain === picked) ? picked : '') || (handed ? chainOf(handed.chain) : (dests?.find((d) => d.chain === 'base')?.chain ?? dests?.[0]?.chain ?? ''))
   const dest = dests?.find((d) => d.chain === chain)
   const want = token || (handed && !picked ? handed.symbol : 'USDC')
   const tok = dest?.tokens.find((t) => t.symbol === want) ?? dest?.tokens[0]
@@ -259,7 +259,7 @@ function SendFlow() {
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <Select label="To network" value={chain} onChange={(c) => (setChain(c), setToken(''), setTo(''))} options={dests.map((d) => ({ value: d.chain, label: d.name }))} />
+          <Select label="To network" value={chain} onChange={(c) => (setChain(c), setToken(''), setTo((t) => (/^0x[0-9a-fA-F]{40}$/.test(t) && !PLACEHOLDER[c] ? t : '')))} options={dests.map((d) => ({ value: d.chain, label: d.name }))} />
           <Select label="They receive" value={tok?.symbol ?? ''} onChange={setToken} options={(dest?.tokens ?? []).map((t) => ({ value: t.symbol, label: t.symbol }))} />
         </div>
 

@@ -78,7 +78,7 @@ const commands: Command[] = [
 /** `short` is the phone label, so a row of tabs fits a narrow screen. */
 const sections: { label: string; to: string; soon?: boolean; short?: string }[][] = [
   [
-    { label: 'Pay', to: '/app/pay' },
+    { label: 'Send', to: '/app/pay' },
     { label: 'Request', to: '/app/requests' },
     { label: 'Split a bill', to: '/app/split' },
   ],
@@ -426,7 +426,7 @@ function AccountMenu() {
               {/* Shortcuts */}
               <div className="mt-4 grid grid-cols-4 gap-1">
                 {[
-                  { to: '/app/pay', icon: SendIcon, label: 'Pay', primary: true },
+                  { to: '/app/pay', icon: SendIcon, label: 'Send', primary: true },
                   { to: '/app/requests', icon: ReceiveIcon, label: 'Request' },
                   { to: '/app/receive', icon: Banknote, label: 'Receive' },
                   { to: '/app/bills', icon: ShoppingCart, label: 'Bills' },

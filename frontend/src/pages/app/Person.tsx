@@ -94,7 +94,7 @@ function PersonInner() {
               {address && <CopyText value={address} display={short(address)} className="mt-1 text-xs text-dim" />}
               {since && <p className="mt-2 text-xs text-dim">Paying each other since {new Date(since).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</p>}
               <div className="mt-6 grid w-full grid-cols-3 gap-2">
-                <ActionLink to={address ? payLink({ to: address }) : '#'} icon={<Send className="size-[18px]" />} label="Pay" primary />
+                <ActionLink to={address ? payLink({ to: address }) : '#'} icon={<Send className="size-[18px]" />} label="Send" primary />
                 <ActionLink to={`/app/requests?who=${encodeURIComponent(requestWho)}`} icon={<ReceiptText className="size-[18px]" />} label="Request" />
                 <ActionLink to={splitWith ? `/app/split?with=${encodeURIComponent(splitWith)}` : '/app/split'} icon={<SplitIcon className="size-[18px]" />} label="Split" />
               </div>
