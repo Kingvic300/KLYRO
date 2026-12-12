@@ -9,7 +9,7 @@ const ngnCompactShort = (n: number) => `₦${n >= 1000 ? `${n / 1000}k` : n}`
 import { ngn as ngnFmt, token } from '../../lib/format'
 import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { AlertTriangle, ArrowLeft, ArrowUpDown, BadgeCheck, BookUser, ClipboardPaste, Clock, Plus, ReceiptText, Search, Store, Trash2, Users, Wallet } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, ArrowUpDown, BadgeCheck, BookUser, ClipboardPaste, Clock, Link2, Plus, ReceiptText, Search, Store, Trash2, UserRound, Users, Wallet } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { QrScanner } from '../../components/QrScanner'
 import { reviewStellar } from '../../components/StellarReview'
@@ -59,6 +59,14 @@ export default function Pay() {
   )
 }
 
+/** The four ways to send, as cards: what it is and, on wider screens, one line on when to use it. */
+const MODES = [
+  { id: 'one', label: 'Person', hint: 'Name, address or QR', Icon: UserRound },
+  { id: 'link', label: 'Link', hint: 'They claim it, no wallet', Icon: Link2 },
+  { id: 'many', label: 'Several', hint: 'Up to 10 at once', Icon: Users },
+  { id: 'shops', label: 'Merchants', hint: 'Verified shops', Icon: Store },
+] as const
+
 function PayFlow() {
   const [params] = useSearchParams()
   const [mode, setMode] = useState<'one' | 'link' | 'many' | 'shops'>(params.get('mode') === 'link' ? 'link' : 'one')
@@ -70,12 +78,31 @@ function PayFlow() {
   return (
     <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(18rem,1fr)]">
     <div className="min-w-0 space-y-4">
-      <div className="flex gap-1 rounded-full bg-raise p-1">
-        {(['one', 'link', 'many', 'shops'] as const).map((m) => (
-          <button key={m} onClick={() => setMode(m)} className={cx('flex-1 rounded-full px-3 py-1.5 text-sm', mode === m ? 'bg-panel text-fg shadow-sm' : 'text-dim')}>
-            {m === 'one' ? 'Person' : m === 'link' ? 'Link' : m === 'many' ? 'Several' : 'Merchants'}
-          </button>
-        ))}
+      <div role="tablist" aria-label="How to send" className="grid grid-cols-4 gap-1.5">
+        {MODES.map(({ id, label, hint, Icon }) => {
+          const on = mode === id
+          return (
+            <button
+              key={id}
+              role="tab"
+              aria-selected={on}
+              onClick={() => setMode(id)}
+              className={cx(
+                'relative flex min-w-0 flex-col items-center gap-1.5 rounded-2xl border px-2 py-3 text-center transition-colors sm:flex-row sm:items-center sm:gap-3 sm:px-3.5 sm:text-left',
+                on ? 'border-transparent text-fg' : 'border-line text-dim hover:border-line-strong hover:text-fg',
+              )}
+            >
+              {on && <motion.span layoutId="send-mode" className="absolute inset-0 rounded-2xl border border-fg/80 bg-panel shadow-[var(--k-shadow)]" transition={{ type: 'spring', stiffness: 480, damping: 38 }} />}
+              <span className={cx('relative grid size-9 shrink-0 place-items-center rounded-xl transition-colors', on ? 'bg-acid text-on-acid' : 'bg-raise')}>
+                <Icon className="size-[18px]" strokeWidth={1.9} />
+              </span>
+              <span className="relative min-w-0">
+                <span className="block truncate text-xs font-semibold sm:text-sm">{label}</span>
+                <span className="hidden truncate text-xs text-dim sm:block">{hint}</span>
+              </span>
+            </button>
+          )
+        })}
       </div>
       {mode === 'one' ? (
         <Single key={shopTo + params.toString()} initial={shopTo || (params.get('request') ? `/pay/${params.get('request')}` : (params.get('to') ?? ''))} prefill={prefill} />
