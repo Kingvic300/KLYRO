@@ -166,7 +166,7 @@ export function Rail({ collapsed, onToggle, pathname }: { collapsed: boolean; on
                 ))}
               </div>
 
-              <div ref={promptRef} className={cx('mt-auto pt-3.5', !fits && 'invisible absolute inset-x-3 top-0')} aria-hidden={!fits || undefined}>
+              <div ref={promptRef} className={cx('pt-4', !fits && 'invisible absolute inset-x-3 top-0')} aria-hidden={!fits || undefined}>
                 <RailPrompt />
               </div>
             </>
