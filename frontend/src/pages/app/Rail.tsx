@@ -15,7 +15,7 @@ import { fmtUsd } from '../../lib/solana'
 import { lock, useStore } from '../../lib/store'
 import { fmtNgn, useWorth } from '../../lib/worth'
 
-const sectionLabel = 'px-1 pb-2 text-[11px] font-semibold tracking-[0.12em] text-dim uppercase'
+const sectionLabel = 'px-1 pb-1.5 text-[11px] font-semibold tracking-[0.12em] text-dim uppercase'
 const spring = { type: 'spring', stiffness: 460, damping: 36 } as const
 
 /**
@@ -41,8 +41,8 @@ export function Rail({ collapsed, onToggle, pathname }: { collapsed: boolean; on
         title={collapsed ? n.label : undefined}
         aria-current={active ? 'page' : undefined}
         className={cx(
-          'relative flex h-11 items-center gap-3 rounded-full text-[14px] transition-colors',
-          collapsed ? 'mx-auto w-11 justify-center' : 'px-4',
+          'relative flex h-9 items-center gap-3 rounded-full text-[14px] transition-colors',
+          collapsed ? 'mx-auto w-10 justify-center' : 'px-4',
           active ? 'font-semibold text-on-acid' : 'font-medium text-dim hover:bg-raise hover:text-fg',
         )}
       >
@@ -71,7 +71,7 @@ export function Rail({ collapsed, onToggle, pathname }: { collapsed: boolean; on
   return (
     <motion.aside animate={{ width: collapsed ? 84 : 272 }} transition={{ type: 'spring', stiffness: 320, damping: 34 }} className="sticky top-0 hidden h-dvh shrink-0 border-r border-line bg-panel lg:block">
       <div className="flex h-full flex-col overflow-hidden">
-        <div className={cx('flex h-16 shrink-0 items-center px-4', collapsed ? 'justify-center' : 'justify-between')}>
+        <div className={cx('flex h-14 shrink-0 items-center px-4', collapsed ? 'justify-center' : 'justify-between')}>
           {collapsed ? <Mark /> : <Logo to="/app" />}
           <button onClick={onToggle} className={cx('grid size-9 place-items-center rounded-full text-faint hover:bg-raise hover:text-fg', collapsed && 'hidden')} aria-label="Collapse sidebar">
             <PanelLeftClose className="size-4" />
@@ -82,8 +82,8 @@ export function Rail({ collapsed, onToggle, pathname }: { collapsed: boolean; on
           <AccountCard collapsed={collapsed} />
         </div>
 
-        <nav aria-label="Main" className="mt-4 flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-3 [scrollbar-width:none] [&>*]:shrink-0">
-          <div className={cx('space-y-1', collapsed && 'space-y-2')}>{tabs.map(tab)}</div>
+        <nav aria-label="Main" className="mt-3 flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-2 [scrollbar-width:none] [&>*]:shrink-0">
+          <div className={cx('space-y-0.5', collapsed && 'space-y-2')}>{tabs.map(tab)}</div>
 
           {collapsed ? (
             [moneyItems, manageItems, explore.items].map((items, i) => (
@@ -94,7 +94,7 @@ export function Rail({ collapsed, onToggle, pathname }: { collapsed: boolean; on
             ))
           ) : (
             <>
-              <p className={cx(sectionLabel, 'mt-5')}>{money.name}</p>
+              <p className={cx(sectionLabel, 'mt-3.5')}>{money.name}</p>
               <div className="grid grid-cols-2 gap-2">
                 {moneyItems.map((n, i) => (
                   <NavLink
@@ -102,21 +102,21 @@ export function Rail({ collapsed, onToggle, pathname }: { collapsed: boolean; on
                     to={n.to}
                     aria-current={on(n) ? 'page' : undefined}
                     className={cx(
-                      'flex h-12 min-w-0 items-center gap-2 rounded-[14px] px-2 text-[13px] font-semibold transition-colors',
+                      'flex h-10 min-w-0 items-center gap-2 rounded-[14px] px-1.5 text-[13px] font-semibold transition-colors',
                       // An odd last item (Swap) sits centred under the pair above, at the same width.
                       moneyItems.length % 2 === 1 && i === moneyItems.length - 1 && 'col-span-2 w-[calc(50%-4px)] justify-self-center',
                       on(n) ? 'bg-acid text-on-acid' : 'bg-raise text-fg hover:bg-line',
                     )}
                   >
                     <span className="grid size-7 shrink-0 place-items-center rounded-full bg-panel text-fg">
-                      <n.icon className="size-[15px]" strokeWidth={1.8} />
+                      <n.icon className="size-[14px]" strokeWidth={1.8} />
                     </span>
                     <span className="truncate">{n.label}</span>
                   </NavLink>
                 ))}
               </div>
 
-              <p className={cx(sectionLabel, 'mt-5')}>{manage.name}</p>
+              <p className={cx(sectionLabel, 'mt-3.5')}>{manage.name}</p>
               <div className="divide-y divide-line overflow-hidden rounded-[14px] bg-raise">
                 {manageItems.map((n) => (
                   <NavLink
@@ -132,29 +132,30 @@ export function Rail({ collapsed, onToggle, pathname }: { collapsed: boolean; on
                 ))}
               </div>
 
-              <p className={cx(sectionLabel, 'mt-5')}>{explore.name}</p>
+              <p className={cx(sectionLabel, 'mt-3.5')}>{explore.name}</p>
               <div className="flex flex-wrap gap-1.5">
                 {explore.items.map((n) => (
                   <NavLink
                     key={n.to}
                     to={n.to}
                     aria-current={on(n) ? 'page' : undefined}
-                    className={cx('flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] transition-colors', on(n) ? 'bg-acid font-semibold text-on-acid' : 'bg-raise hover:bg-line')}
+                    className={cx('flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[12.5px] transition-colors', on(n) ? 'bg-acid font-semibold text-on-acid' : 'bg-raise hover:bg-line')}
                   >
-                    <n.icon className="size-4" strokeWidth={1.7} />
+                    <n.icon className="size-3.5" strokeWidth={1.7} />
                     {n.label}
                   </NavLink>
                 ))}
               </div>
 
-              <div className="mt-auto pt-5">
+              {/* Short screens drop the prompt rather than scroll the sidebar. */}
+              <div className="mt-auto pt-3.5 [@media(max-height:780px)]:hidden">
                 <RailPrompt />
               </div>
             </>
           )}
         </nav>
 
-        <div className={cx('shrink-0 p-3', collapsed && 'flex flex-col items-center gap-2')}>
+        <div className={cx('shrink-0 px-3 pt-1 pb-3', collapsed && 'flex flex-col items-center gap-2')}>
           {collapsed && (
             <button onClick={onToggle} className="grid size-10 place-items-center rounded-full text-faint hover:bg-raise hover:text-fg" aria-label="Expand sidebar">
               <PanelLeftOpen className="size-4" />
@@ -164,7 +165,7 @@ export function Rail({ collapsed, onToggle, pathname }: { collapsed: boolean; on
             onClick={lock}
             aria-label="Lock wallet"
             title={collapsed ? 'Lock wallet' : undefined}
-            className={cx('flex h-11 items-center justify-center gap-2 rounded-full border border-line-strong text-sm font-medium transition-colors hover:bg-raise', collapsed ? 'w-11' : 'w-full')}
+            className={cx('flex h-10 items-center justify-center gap-2 rounded-full border border-line-strong text-sm font-medium transition-colors hover:bg-raise', collapsed ? 'w-10' : 'w-full')}
           >
             <Lock className="size-4" strokeWidth={1.8} />
             {!collapsed && 'Lock wallet'}
@@ -190,9 +191,9 @@ function AccountCard({ collapsed }: { collapsed: boolean }) {
     )
   const bal = worth.ngn === null ? (worth.usd === null ? '—' : `$${fmtUsd(worth.usd)}`) : <AnimatedNumber value={worth.ngn} format={fmtNgn} />
   return (
-    <div className="flex items-center gap-2.5 rounded-xl border border-line p-2.5">
+    <div className="flex items-center gap-2.5 rounded-xl border border-line p-2">
       <Link to="/app/settings" className="flex min-w-0 flex-1 items-center gap-2.5" title={me?.name ? `@${me.name}` : 'Settings'}>
-        <Avatar seed={address ?? account.passkey.label} name={account.passkey.label} size={34} />
+        <Avatar seed={address ?? account.passkey.label} name={account.passkey.label} size={30} />
         <span className="min-w-0 flex-1 leading-tight">
           <span className="block truncate text-sm font-semibold">{account.passkey.label}</span>
           <span className="block truncate font-display text-[13px] text-dim tabular-nums">
@@ -212,7 +213,7 @@ function RailPrompt() {
   const left = me?.name ? daysLeft(me) : null
   if (me?.name && left !== null && left <= 14)
     return (
-      <Link to="/app/settings" className="block rounded-[20px] border border-warn/40 bg-warn/10 p-3.5">
+      <Link to="/app/settings" className="block rounded-[16px] border border-warn/40 bg-warn/10 p-3">
         <p className="flex items-center gap-1.5 text-sm font-semibold">
           <AlertTriangle className="size-4 text-warn" /> @{me.name} {left < 0 ? 'has expired' : `ends in ${left}d`}
         </p>
@@ -228,7 +229,7 @@ function RailPrompt() {
   const next = steps.find((s) => !s.done)
   if (!next) return <GetPaid name={me?.name} />
   return (
-    <Link to={next.to} className="block rounded-[20px] bg-acid/15 p-3.5 transition-colors hover:bg-acid/25">
+    <Link to={next.to} className="block rounded-[16px] bg-acid/15 p-3 transition-colors hover:bg-acid/25">
       <p className="flex items-center gap-1.5 text-sm font-semibold">
         <ListChecks className="size-4 text-acid-ink" /> {done} of {steps.length} set up
       </p>
@@ -256,21 +257,18 @@ function GetPaid({ name }: { name?: string | null }) {
     setTimeout(() => setCopied(false), 1600)
   }
   return (
-    <div className="rounded-[20px] bg-raise p-3.5">
+    <div className="rounded-[16px] bg-raise p-3">
       <p className="text-xs text-dim">Get paid</p>
       <p className="mt-0.5 truncate font-display text-base font-semibold">{name ? `@${name}` : 'Your Klyro link'}</p>
-      <div className="mt-3 flex gap-1.5">
-        <button onClick={copy} className="flex h-9 flex-1 items-center justify-center gap-1.5 rounded-full bg-panel text-[13px] font-medium transition-colors hover:bg-line">
+      <div className="mt-2 flex gap-1.5">
+        <button onClick={copy} className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-full bg-panel text-[13px] font-medium transition-colors hover:bg-line">
           {copied ? <Check className="size-4 text-mint" /> : <Copy className="size-4" strokeWidth={1.8} />}
           {copied ? 'Copied' : 'Copy pay link'}
         </button>
-        <Link to="/app/receive" title="Addresses for every network" aria-label="Receive" className="grid size-9 place-items-center rounded-full bg-panel transition-colors hover:bg-line">
+        <Link to="/app/receive" title="Addresses for every network" aria-label="Receive" className="grid size-8 place-items-center rounded-full bg-panel transition-colors hover:bg-line">
           <QrCode className="size-4" strokeWidth={1.8} />
         </Link>
       </div>
-      <Link to="/app/receive" className="mt-2 block text-[11px] text-dim hover:text-fg">
-        From an exchange? Stellar, Starknet, Sui addresses on Receive
-      </Link>
     </div>
   )
 }
