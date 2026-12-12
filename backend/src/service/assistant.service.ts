@@ -49,9 +49,15 @@ export class AssistantService {
       .catch(() => null)
     if (!res) throw unavailable('The assistant is not reachable right now. Try again in a moment.')
     if (res.status === 429) throw new ApiError(429, 'rate_limited', 'The assistant is busy. Try again in a minute.')
-    const j = (await res.json().catch(() => null)) as { choices?: { message?: { content?: string } }[] } | null
+    const j = (await res.json().catch(() => null)) as { choices?: { message?: { content?: string } }[]; error?: { message?: string; code?: string } } | null
     const reply = j?.choices?.[0]?.message?.content?.trim()
-    if (!res.ok || !reply) throw unavailable('The assistant could not answer just now. Try again in a moment.')
+    if (!res.ok || !reply) {
+      // Groq's own reason, so a revoked key or a retired model shows in the logs instead of a generic error.
+      this.ctx.log.warn({ status: res.status, code: j?.error?.code, error: j?.error?.message?.slice(0, 300), model: this.ctx.cfg.GROQ_MODEL }, 'assistant: groq refused')
+      if (res.status === 401 || j?.error?.code === 'invalid_api_key') throw unavailable('The assistant is switched off right now: its key needs renewing. Klyro has been told.', 'assistant_key')
+      if (j?.error?.code === 'model_decommissioned' || j?.error?.code === 'model_not_found') throw unavailable('The assistant is being updated. Try again later.', 'assistant_model')
+      throw unavailable('The assistant could not answer just now. Try again in a moment.')
+    }
     return { reply }
   }
 }
