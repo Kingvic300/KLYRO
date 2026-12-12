@@ -1,7 +1,7 @@
 import { Link, NavLink } from 'react-router-dom'
 import { motion } from 'motion/react'
 import { AlertTriangle, Check, ChevronRight, Copy, ListChecks, Lock, PanelLeftClose, PanelLeftOpen, QrCode } from 'lucide-react'
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { current, groups, settings, tabs, type NavItem } from './nav'
 import { Logo, Mark } from '../../components/Logo'
 import { BalanceEye, Money } from '../../components/Privacy'
@@ -29,6 +29,25 @@ export function Rail({ collapsed, onToggle, pathname }: { collapsed: boolean; on
   const [money, manage, explore] = groups
   const moneyItems = money.items.filter((n) => !tabs.some((t) => t.to === n.to))
   const manageItems = [...manage.items, settings]
+
+  // The prompt card shows only when it fits: on a short screen it hides instead of making the sidebar scroll.
+  const navRef = useRef<HTMLElement>(null)
+  const lastRef = useRef<HTMLDivElement>(null)
+  const promptRef = useRef<HTMLDivElement>(null)
+  const [fits, setFits] = useState(true)
+  useLayoutEffect(() => {
+    const nav = navRef.current
+    const last = lastRef.current
+    const prompt = promptRef.current
+    if (!nav || !last || !prompt) return
+    // Where the menu ends, plus the prompt's height (measured even while hidden), against the room there is.
+    const check = () => setFits(last.offsetTop + last.offsetHeight + prompt.offsetHeight + 8 <= nav.clientHeight)
+    check()
+    const ro = new ResizeObserver(check)
+    ro.observe(nav)
+    ro.observe(prompt)
+    return () => ro.disconnect()
+  }, [collapsed])
 
   /** Top three: rounded pills. The page you are on is filled; the fill slides to it. */
   const tab = (n: NavItem) => {
@@ -82,7 +101,7 @@ export function Rail({ collapsed, onToggle, pathname }: { collapsed: boolean; on
           <AccountCard collapsed={collapsed} />
         </div>
 
-        <nav aria-label="Main" className="mt-3 flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-2 [scrollbar-width:none] [&>*]:shrink-0">
+        <nav ref={navRef} aria-label="Main" className="relative mt-3 flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-2 [scrollbar-width:none] [&>*]:shrink-0">
           <div className={cx('space-y-0.5', collapsed && 'space-y-2')}>{tabs.map(tab)}</div>
 
           {collapsed ? (
@@ -133,7 +152,7 @@ export function Rail({ collapsed, onToggle, pathname }: { collapsed: boolean; on
               </div>
 
               <p className={cx(sectionLabel, 'mt-3.5')}>{explore.name}</p>
-              <div className="flex flex-wrap gap-1.5">
+              <div ref={lastRef} className="flex flex-wrap gap-1.5">
                 {explore.items.map((n) => (
                   <NavLink
                     key={n.to}
@@ -147,8 +166,7 @@ export function Rail({ collapsed, onToggle, pathname }: { collapsed: boolean; on
                 ))}
               </div>
 
-              {/* Short screens drop the prompt rather than scroll the sidebar. */}
-              <div className="mt-auto pt-3.5 [@media(max-height:780px)]:hidden">
+              <div ref={promptRef} className={cx('mt-auto pt-3.5', !fits && 'invisible absolute inset-x-3 top-0')} aria-hidden={!fits || undefined}>
                 <RailPrompt />
               </div>
             </>
