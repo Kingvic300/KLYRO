@@ -34,14 +34,16 @@ export function Rail({ collapsed, onToggle, pathname }: { collapsed: boolean; on
   const navRef = useRef<HTMLElement>(null)
   const lastRef = useRef<HTMLDivElement>(null)
   const promptRef = useRef<HTMLDivElement>(null)
+  const lockRef = useRef<HTMLDivElement>(null)
   const [fits, setFits] = useState(true)
   useLayoutEffect(() => {
     const nav = navRef.current
     const last = lastRef.current
     const prompt = promptRef.current
-    if (!nav || !last || !prompt) return
-    // Where the menu ends, plus the prompt's height (measured even while hidden), against the room there is.
-    const check = () => setFits(last.offsetTop + last.offsetHeight + prompt.offsetHeight + 8 <= nav.clientHeight)
+    const lockBtn = lockRef.current
+    if (!nav || !last || !prompt || !lockBtn) return
+    // Where the menu ends, plus the prompt (measured even while hidden) and Lock wallet, against the room there is.
+    const check = () => setFits(last.offsetTop + last.offsetHeight + prompt.offsetHeight + lockBtn.offsetHeight + 8 <= nav.clientHeight)
     check()
     const ro = new ResizeObserver(check)
     ro.observe(nav)
@@ -169,26 +171,32 @@ export function Rail({ collapsed, onToggle, pathname }: { collapsed: boolean; on
               <div ref={promptRef} className={cx('pt-4', !fits && 'invisible absolute inset-x-3 top-0')} aria-hidden={!fits || undefined}>
                 <RailPrompt />
               </div>
+
+              {/* Lock wallet follows the menu directly, so nothing leaves a gap above it. */}
+              <div ref={lockRef} className="pt-3">
+                <button
+                  onClick={lock}
+                  aria-label="Lock wallet"
+                  className="flex h-10 w-full items-center justify-center gap-2 rounded-full border border-line-strong text-sm font-medium transition-colors hover:bg-raise"
+                >
+                  <Lock className="size-4" strokeWidth={1.8} />
+                  Lock wallet
+                </button>
+              </div>
             </>
           )}
         </nav>
 
-        <div className={cx('shrink-0 px-3 pt-1 pb-3', collapsed && 'flex flex-col items-center gap-2')}>
-          {collapsed && (
+        {collapsed && (
+          <div className="flex shrink-0 flex-col items-center gap-2 px-3 pt-1 pb-3">
             <button onClick={onToggle} className="grid size-10 place-items-center rounded-full text-faint hover:bg-raise hover:text-fg" aria-label="Expand sidebar">
               <PanelLeftOpen className="size-4" />
             </button>
-          )}
-          <button
-            onClick={lock}
-            aria-label="Lock wallet"
-            title={collapsed ? 'Lock wallet' : undefined}
-            className={cx('flex h-10 items-center justify-center gap-2 rounded-full border border-line-strong text-sm font-medium transition-colors hover:bg-raise', collapsed ? 'w-10' : 'w-full')}
-          >
-            <Lock className="size-4" strokeWidth={1.8} />
-            {!collapsed && 'Lock wallet'}
-          </button>
-        </div>
+            <button onClick={lock} aria-label="Lock wallet" title="Lock wallet" className="grid size-10 place-items-center rounded-full border border-line-strong transition-colors hover:bg-raise">
+              <Lock className="size-4" strokeWidth={1.8} />
+            </button>
+          </div>
+        )}
       </div>
     </motion.aside>
   )
