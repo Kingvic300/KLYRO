@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { TokenLogo } from '../../components/TokenLogo'
 import { NavLink, useLocation, useNavigate, useOutlet } from 'react-router-dom'
 import { AnimatePresence, motion, useDragControls } from 'motion/react'
@@ -74,7 +74,8 @@ const commands: Command[] = [
 ]
 
 /** Pages that share one sidebar item show these tabs at the top. */
-const sections: { label: string; to: string; soon?: boolean }[][] = [
+/** `short` is the phone label, so a row of tabs fits a narrow screen. */
+const sections: { label: string; to: string; soon?: boolean; short?: string }[][] = [
   [
     { label: 'Pay', to: '/app/pay' },
     { label: 'Request', to: '/app/requests' },
@@ -89,10 +90,10 @@ const sections: { label: string; to: string; soon?: boolean }[][] = [
     { label: 'Developer console', to: '/console' },
   ],
   [
-    { label: 'Lock and limits', to: '/app/security' },
+    { label: 'Lock and limits', short: 'Limits', to: '/app/security' },
     { label: 'Paying', to: '/app/security/paying' },
-    { label: 'Devices and apps', to: '/app/security/devices' },
-    { label: 'Sign-in and backup', to: '/app/security/signin' },
+    { label: 'Devices and apps', short: 'Devices', to: '/app/security/devices' },
+    { label: 'Sign-in and backup', short: 'Sign-in', to: '/app/security/signin' },
     { label: 'Recovery', to: '/app/security/recovery' },
     { label: 'Activity', to: '/app/security/activity' },
   ],
@@ -138,14 +139,27 @@ function PageTitle({ item, pathname, scrolled }: { item?: Item; pathname: string
 
 function SectionTabs({ pathname }: { pathname: string }) {
   const set = sections.find((g) => g.some((t) => t.to === pathname))
+  const row = useRef<HTMLDivElement>(null)
+  // Bring the current tab into view, so a tab past the edge never hides which page you are on.
+  useEffect(() => {
+    row.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' })
+  }, [pathname])
   if (!set) return null
   return (
-    <div className="-mx-5 mb-6 flex gap-x-1 overflow-x-auto border-b border-line px-5 [scrollbar-width:none] sm:mx-0 sm:px-0 [&::-webkit-scrollbar]:hidden">
+    // On phones the right edge fades, a hint that the row scrolls sideways.
+    <div ref={row} className="-mx-5 mb-6 flex gap-x-1 overflow-x-auto border-b border-line px-5 [mask-image:linear-gradient(to_right,black_85%,transparent)] [scrollbar-width:none] sm:mx-0 sm:px-0 sm:[mask-image:none] [&::-webkit-scrollbar]:hidden">
       {set.map((t) => {
         const on = t.to === pathname
         return (
           <NavLink key={t.to} to={t.to} end className={cx('relative shrink-0 px-2.5 pb-3 pt-1 text-sm font-medium whitespace-nowrap transition-colors sm:px-4 sm:text-[15px]', on ? 'text-fg' : 'text-dim hover:text-fg')}>
-            {t.label}
+            {t.short ? (
+              <>
+                <span className="sm:hidden">{t.short}</span>
+                <span className="hidden sm:inline">{t.label}</span>
+              </>
+            ) : (
+              t.label
+            )}
             {t.soon && <span className="ml-1.5 rounded-full bg-raise px-1.5 py-px align-middle text-[10px] font-medium text-faint">Soon</span>}
             {on && <motion.span layoutId="section-tab" className="absolute inset-x-2 -bottom-px h-[3px] rounded-full bg-acid" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
           </NavLink>
