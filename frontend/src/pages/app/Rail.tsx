@@ -302,11 +302,11 @@ function GetPaid({ name }: { name?: string | null }) {
     QRCode.toString(url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M', color: { dark: '#111114', light: '#ffffff' } }).then(setSvg, () => setSvg(null))
   }, [url])
   const areaRef = useRef<HTMLDivElement>(null)
-  const [side, setSide] = useState(0)
+  const [box, setBox] = useState({ w: 0, h: 0 })
   useLayoutEffect(() => {
     const el = areaRef.current
     if (!el) return
-    const ro = new ResizeObserver(() => setSide(Math.floor(Math.min(el.clientWidth, el.clientHeight - 24))))
+    const ro = new ResizeObserver(() => setBox({ w: el.clientWidth, h: el.clientHeight }))
     ro.observe(el)
     return () => ro.disconnect()
   }, [address])
@@ -317,18 +317,20 @@ function GetPaid({ name }: { name?: string | null }) {
     setCopied(true)
     setTimeout(() => setCopied(false), 1600)
   }
-  const qr = Math.min(side, 184)
+  // The QR gets the room first; the caption under it shows only when there is height to spare.
+  const caption = box.h >= 72 + 22
+  const qr = Math.floor(Math.min(184, box.w, caption ? box.h - 22 : box.h - 4))
   return (
     <div className="flex min-h-0 flex-1 flex-col rounded-[16px] bg-raise p-3">
       <p className="text-xs text-dim">Get paid</p>
       <p className="mt-0.5 truncate font-display text-base font-semibold">{name ? `@${name}` : 'Your Klyro link'}</p>
       <div ref={areaRef} data-qr-area className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1.5 overflow-hidden">
-        {svg && qr >= 88 && (
+        {svg && qr >= 72 && (
           <>
             <div role="img" aria-label="QR code of your pay link" className="rounded-xl bg-white p-1.5" style={{ width: qr, height: qr }}>
               <div className="size-full [&_svg]:size-full" dangerouslySetInnerHTML={{ __html: svg }} />
             </div>
-            <p className="text-[11px] text-dim">Scan with any phone camera to pay</p>
+            {caption && <p className="text-[11px] text-dim">Scan with any phone camera to pay</p>}
           </>
         )}
       </div>
