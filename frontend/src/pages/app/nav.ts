@@ -14,9 +14,10 @@ export const recipients: NavItem = { to: '/app/contacts', label: 'Recipients', i
 export const receive: NavItem = { to: '/app/receive', label: 'Receive', icon: ReceiveIcon, match: ['/app/add'] }
 /** Naira in and out: buy any token with naira, or cash out to a bank. */
 export const buy: NavItem = { to: '/app/buy', label: 'Buy', icon: Banknote, match: ['/app/cash-out', '/app/bills', '/app/stellar-bills'] }
-/** Power tools: out of the menus (Pay and Receive route through them), still in search and by link. */
-export const crossChain: NavItem = { to: '/app/cross-chain', label: 'Cross-chain', icon: Waypoints }
+/** Swap between the tokens in your wallet (Stellar and Starknet). */
 export const swap: NavItem = { to: '/app/swap', label: 'Swap', icon: ArrowLeftRight }
+/** Power tool: out of the menus (Pay and Receive route through it), still in search and by link. */
+export const crossChain: NavItem = { to: '/app/cross-chain', label: 'Cross-chain', icon: Waypoints }
 export const activity: NavItem = { to: '/app/history', label: 'History', icon: History }
 export const security: NavItem = { to: '/app/security', label: 'Security', icon: ShieldCheck, match: ['/app/guardian'] }
 export const automations: NavItem = { to: '/app/recurring', label: 'Automations', icon: Repeat }
@@ -25,7 +26,7 @@ export const settings: NavItem = { to: '/app/settings', label: 'Settings', icon:
 
 export const groups: { name: string; items: NavItem[] }[] = [
   // What people do every day, most used first.
-  { name: 'Money', items: [overview, activity, pay, receive, buy] },
+  { name: 'Money', items: [overview, activity, pay, receive, buy, swap] },
   // Who you pay, what runs by itself, and the rules that protect it all.
   { name: 'Manage', items: [recipients, automations, security] },
   {
@@ -41,7 +42,7 @@ export const groups: { name: string; items: NavItem[] }[] = [
 /** Phones: Home, Pay, Activity, then Menu, which opens everything else. */
 export const tabs: NavItem[] = [{ ...overview, label: 'Home' }, pay, activity]
 
-export const allItems: NavItem[] = [...groups.flatMap((g) => g.items), settings, crossChain, swap]
+export const allItems: NavItem[] = [...groups.flatMap((g) => g.items), settings, crossChain]
 
 export const isActive = (n: NavItem, pathname: string) => (n.end ? pathname === n.to : pathname.startsWith(n.to)) || !!n.match?.some((m) => pathname.startsWith(m))
 

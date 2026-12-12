@@ -201,7 +201,12 @@ function MenuSheet({ here, onGo, onClose }: { here?: Item; onGo: (to: string) =>
               {...rise(i)}
               onClick={() => onGo(n.to)}
               aria-current={on(n) ? 'page' : undefined}
-              className={cx('flex h-[84px] items-center gap-3 rounded-[22px] px-4 text-left text-[15px] font-semibold transition-colors', on(n) ? 'bg-acid text-on-acid' : 'bg-raise text-fg active:bg-line')}
+              className={cx(
+                'flex h-[84px] items-center gap-3 rounded-[22px] px-4 text-left text-[15px] font-semibold transition-colors',
+                on(n) ? 'bg-acid text-on-acid' : 'bg-raise text-fg active:bg-line',
+                // An odd last item (Swap) sits centred under the pair above, at the same width.
+                moneyItems.length % 2 === 1 && i === moneyItems.length - 1 && 'col-span-2 w-[calc(50%-5px)] justify-self-center',
+              )}
             >
               <span className="grid size-11 shrink-0 place-items-center rounded-full bg-panel text-fg">
                 <n.icon className="size-5" strokeWidth={1.8} />

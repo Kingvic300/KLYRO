@@ -96,13 +96,15 @@ export function Rail({ collapsed, onToggle, pathname }: { collapsed: boolean; on
             <>
               <p className={cx(sectionLabel, 'mt-5')}>{money.name}</p>
               <div className="grid grid-cols-2 gap-2">
-                {moneyItems.map((n) => (
+                {moneyItems.map((n, i) => (
                   <NavLink
                     key={n.to}
                     to={n.to}
                     aria-current={on(n) ? 'page' : undefined}
                     className={cx(
                       'flex h-[60px] min-w-0 items-center gap-2.5 rounded-[18px] px-2.5 text-[13.5px] font-semibold transition-colors',
+                      // An odd last item (Swap) sits centred under the pair above, at the same width.
+                      moneyItems.length % 2 === 1 && i === moneyItems.length - 1 && 'col-span-2 w-[calc(50%-4px)] justify-self-center',
                       on(n) ? 'bg-acid text-on-acid' : 'bg-raise text-fg hover:bg-line',
                     )}
                   >
