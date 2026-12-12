@@ -42,11 +42,11 @@ export function useMyUsername() {
 /** Days until the name runs out (negative once it has: the grace period). */
 export const daysLeft = (me: MyUsername) => (me.expiresAt === null ? null : Math.ceil((me.expiresAt - Date.now()) / DAY))
 
-/** How many months one payment can cover. */
-const MONTHS = [1, 3, 6, 12] as const
-const span = (m: number) => `${m} month${m === 1 ? '' : 's'}`
-/** The rent for `m` months, exact (prices have at most 7 decimals). */
-const rentFor = (monthly: string, m: number) => +(Number(monthly) * m).toFixed(7)
+/** How long one payment can cover: 1, 2 or 3 years (the server counts it in months). */
+const MONTHS = [12, 24, 36] as const
+const span = (m: number) => `${m / 12} year${m === 12 ? '' : 's'}`
+/** The rent for `m` months at a yearly price, exact (prices have at most 7 decimals). */
+const rentFor = (yearly: string, m: number) => +((Number(yearly) * m) / 12).toFixed(7)
 
 /** Pays rent for a name (new or renewal) and waits for it to be granted. */
 async function buy(address: string, name: string, months: number) {
@@ -64,7 +64,7 @@ export function UsernameEditor() {
   const [draft, setDraft] = useState('')
   const [editing, setEditing] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [months, setMonths] = useState<number>(1)
+  const [months, setMonths] = useState<number>(12)
   const [quote, setQuote] = useState<{ name: string; available: boolean; reason?: string } | null>(null)
 
   // Checks the name as it is typed.
@@ -118,11 +118,11 @@ export function UsernameEditor() {
               <>
                 <CopyText value={`@${me.name}`} display={`@${me.name}`} />
                 <span className={cx('block', due && 'text-warn')}>
-                  {left! < 0 ? `Expired. Renew within ${Math.max(0, me.graceDays + left!)} days to keep it.` : `Paid until ${new Date(me.expiresAt!).toLocaleDateString()} · $${+price}/month`}
+                  {left! < 0 ? `Expired. Renew within ${Math.max(0, me.graceDays + left!)} days to keep it.` : `Paid until ${new Date(me.expiresAt!).toLocaleDateString()} · $${+price}/year`}
                 </span>
               </>
             ) : (
-              `Let people pay you by name instead of your address. $${+price}/month.`
+              `Let people pay you by name instead of your address. $${+price}/year.`
             )}
           </span>
         </span>
@@ -140,7 +140,7 @@ export function UsernameEditor() {
         )}
       </div>
       {me && (me.name || editing) && (
-        <div role="radiogroup" aria-label="How many months" className="mt-3 flex flex-wrap items-center gap-2">
+        <div role="radiogroup" aria-label="How many years" className="mt-3 flex flex-wrap items-center gap-2">
           <span className="text-xs text-dim">Pay for</span>
           {MONTHS.map((m) => (
             <button
@@ -199,7 +199,7 @@ export function UsernameRenewal() {
         {left < 0 ? `@${me.name} has expired. Renew within ${Math.max(0, me.graceDays + left)} days or someone else can rent it.` : `@${me.name} runs out in ${left} day${left === 1 ? '' : 's'}.`}
       </span>
       <Link to="/app/settings" className="font-medium text-fg underline decoration-warn decoration-2 underline-offset-4">
-        Renew from ${+me.priceUsdc}/month
+        Renew from ${+me.priceUsdc}/year
       </Link>
     </div>
   )

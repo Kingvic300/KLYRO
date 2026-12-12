@@ -171,7 +171,7 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
       NODE_ENV: 'test',
       LOG_LEVEL: process.env.E2E_LOG ?? 'silent',
       DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgres://localhost/klyro_test',
-      USERNAME_MONTHLY_USDC: '0.5', // testnet USDC is scarce
+      USERNAME_YEARLY_USDC: '0.5', // testnet USDC is scarce
       TERMII_API_KEY: 'termii-test-key',
       TERMII_BASE_URL: 'http://termii.test',
       REDIS_URL: process.env.TEST_REDIS_URL ?? 'redis://127.0.0.1:6391/14',
@@ -716,19 +716,19 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     expect((await call('GET', `/v1/stellar/accounts/${address}/sessions/${other.publicKey()}`)).status).toBe(404)
   })
 
-  it('rents @usernames by the month: quote, pay Klyro, granted on payment; renew adds the months; a new name frees the old', async () => {
+  it('rents @usernames by the year: quote, pay Klyro, granted on payment; renew adds the years; a new name frees the old', async () => {
     const n = stellarNet(ctx)!
-    await paymasterTransfer(n, n.usdcSac, address, 40_000_000n) // 4 USDC: 0.5 + 1.5 + 0.5
+    await paymasterTransfer(n, n.usdcSac, address, 40_000_000n) // 4 USDC: 0.5 + 1 + 0.5
     const name = `t${Date.now().toString(36).slice(-8)}`
-    const buy = async (nm: string, months = 1) => {
+    const buy = async (nm: string, months = 12) => {
       const o = await call('POST', `/v1/stellar/accounts/${address}/username/order`, { name: nm, months })
       expect(o.status).toBe(201)
-      expect(o.json.action).toEqual({ type: 'transfer', asset: 'USDC', to: n.paymaster.publicKey(), amount: String(0.5 * months) })
+      expect(o.json.action).toEqual({ type: 'transfer', asset: 'USDC', to: n.paymaster.publicKey(), amount: String((0.5 * months) / 12) })
       const paid = await signAndSend(o.json.action, pk, o.json.requestId)
       expect(paid.status).toBe(200)
       return o.json
     }
-    expect((await call('GET', `/v1/stellar/accounts/${address}/username/quote?name=@${name.toUpperCase()}`)).json).toMatchObject({ name, available: true, renew: false, priceUsdc: '0.5', per: 'month', months: [1, 3, 6, 12] })
+    expect((await call('GET', `/v1/stellar/accounts/${address}/username/quote?name=@${name.toUpperCase()}`)).json).toMatchObject({ name, available: true, renew: false, priceUsdc: '0.5', per: 'year', months: [12, 24, 36] })
     expect((await call('POST', `/v1/stellar/accounts/${address}/username/order`, { name, months: 2 })).json.code).toBe('invalid_months')
     expect((await call('GET', `/v1/stellar/accounts/${address}/username/quote?name=klyro_help`)).json).toMatchObject({ available: false })
     // Not granted until it is paid.
@@ -739,10 +739,10 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     const first = new Date((await call('GET', `/v1/stellar/usernames?address=${address}`)).json.expiresAt).getTime()
     expect(first).toBeGreaterThan(Date.now() + 27 * 86_400_000)
     expect(first).toBeLessThan(Date.now() + 32 * 86_400_000)
-    // Renewing the same name adds the months paid for.
-    expect((await buy(name, 3)).kind).toBe('renew')
+    // Renewing the same name adds the years paid for.
+    expect((await buy(name, 24)).kind).toBe('renew')
     const second = new Date((await call('GET', `/v1/stellar/usernames?address=${address}`)).json.expiresAt).getTime()
-    expect(second - first).toBeGreaterThan(88 * 86_400_000)
+    expect(second - first).toBeGreaterThan(725 * 86_400_000)
     // Buying another name replaces the first, which is free again.
     await buy(`${name}_2`)
     expect((await call('GET', `/v1/stellar/usernames?address=${address}`)).json.name).toBe(`${name}_2`)

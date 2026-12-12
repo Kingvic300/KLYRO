@@ -1,7 +1,7 @@
 /**
  * Klyro usernames. Each Stellar wallet may hold one public name (3 to 20 letters, digits or _),
- * so it can be paid as @name. A name is rented by the month at USERNAME_MONTHLY_USDC: an order pays
- * for 1 to 12 months to Klyro through a payment request, and the name is granted when that payment
+ * so it can be paid as @name. A name is rented by the year at USERNAME_YEARLY_USDC: an order pays
+ * for 1 to 3 years (kept as 12, 24 or 36 months) to Klyro through a payment request, and the name is granted when that payment
  * confirms. Renewing adds the months paid for. A name that runs out stays with its wallet for a
  * 7-day grace period (still payable, renewable only by that wallet), then anyone may rent it.
  * Looking a name up is public, like an address.
@@ -12,8 +12,8 @@ import { refundToWallet } from './deposits'
 import { stellarNet } from './net'
 
 export const GRACE_DAYS = 7
-/** How many months one order may pay for. */
-export const RENT_MONTHS = [1, 3, 6, 12] as const
+/** How many months one order may pay for: whole years. Orders and expiry still count in months. */
+export const RENT_MONTHS = [12, 24, 36] as const
 /** How long a name is held for a buyer while they pay. */
 export const HOLD_MINUTES = 30
 
