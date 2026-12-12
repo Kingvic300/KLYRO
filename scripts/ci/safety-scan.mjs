@@ -55,7 +55,7 @@ const LINE_RULES = [
   [/require\(\s*['"]child_process['"]\s*\)|from\s+['"](node:)?child_process['"]/, 'runs other programs (child_process)', 'WARN'],
 ]
 /** Trojan Source: bidirectional controls and invisible characters in code. */
-const HIDDEN = /[‪-‮⁦-⁩​-‍⁠﻿­]/
+const HIDDEN = new RegExp('[\\u202A-\\u202E\\u2066-\\u2069\\u200B-\\u200D\\u2060\\uFEFF\\u00AD]')
 
 function changedFiles() {
   if (all) return git('ls-files').split('\n').filter(Boolean).map((f) => ({ status: 'A', file: f }))
@@ -143,6 +143,12 @@ for (const { status, file } of files) {
     continue
   }
   if (/^\.github\/(workflows|actions)\//.test(file) && !all) warn(file, 0, 'changes CI workflows: the owner must review this by hand')
+  // The scanner lists the very patterns it hunts for, so its own lines are not matched against
+  // them. Any change to it is flagged instead, and CODEOWNERS sends it to the owner.
+  if (file === 'scripts/ci/safety-scan.mjs') {
+    if (!all) warn(file, 0, 'changes the safety scanner itself: the owner must review this by hand')
+    continue
+  }
   if (!CODE.test(file)) continue
   if (ARTIFACT.test(file)) {
     warn(file, 0, 'a compiled contract artifact changed: rebuild it from source and compare before merging')
