@@ -156,7 +156,7 @@ export function useHistory() {
           // Named after who got it, like any other send; the chain and what arrived go underneath.
           name: to ? who(to) : chain ? `${failed ? 'Not sent' : 'Sent'} to ${chain}` : e.title,
           title: o ? `${o.expectedOut} ${o.to.symbol} on ${o.to.chainName} to ${short(o.to.recipient)}` : to ? `To ${short(to)}${chain ? ` on ${chain}` : ''}` : e.title,
-          via: chain ? `on ${chain}${o ? ` · ${+o.expectedOut} ${o.to.symbol}` : ''}` : undefined,
+          via: chain ? `to ${chain}${o ? ` · ${+o.expectedOut} ${o.to.symbol}` : ''}` : undefined,
           at: Date.parse(e.at),
           status: e.status,
           tx: e.tx,
