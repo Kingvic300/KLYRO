@@ -5,7 +5,7 @@
 <h1 align="center">Klyro</h1>
 
 <p align="center">
-  <a href="https://klyro-liard.vercel.app">App</a> ·
+  <a href="https://klyro.usestakesync.xyz">App</a> ·
   <a href="docs/">Docs</a> ·
   <a href="docs/API_CONTRACT.md">API</a> ·
   <a href="sdk/">SDK</a> ·
