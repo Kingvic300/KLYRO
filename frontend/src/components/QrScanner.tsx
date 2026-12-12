@@ -86,7 +86,8 @@ async function openCamera(isStopped: () => boolean): Promise<MediaStream> {
   }
 }
 
-export function QrScanner({ onResult, auto = false }: { onResult: (text: string) => void; auto?: boolean }) {
+/** `quiet`: something is already typed, so scanning is the secondary action and the form's own button leads. */
+export function QrScanner({ onResult, auto = false, quiet = false }: { onResult: (text: string) => void; auto?: boolean; quiet?: boolean }) {
   const video = useRef<HTMLVideoElement>(null)
   const canvas = useRef<HTMLCanvasElement | null>(null)
   const [on, setOn] = useState(auto)
@@ -170,7 +171,7 @@ export function QrScanner({ onResult, auto = false }: { onResult: (text: string)
         </div>
       ) : (
         <div className="flex gap-2">
-          <Button variant="primary" className="flex-1" onClick={() => (setError(''), setOn(true))}>
+          <Button variant={quiet ? undefined : 'primary'} className="flex-1" onClick={() => (setError(''), setOn(true))}>
             <Camera className="size-4" /> Scan QR
           </Button>
           <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-full border border-line-strong px-4 text-sm hover:border-line-strong">

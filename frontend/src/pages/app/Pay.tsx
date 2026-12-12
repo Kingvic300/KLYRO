@@ -434,7 +434,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   onChange={(e) => setRaw(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && raw.trim() && read(raw)}
                 />
-                <Button className="mt-6" disabled={!raw.trim()} onClick={() => read(raw)}>
+                <Button variant={raw.trim() ? 'primary' : undefined} className="mt-6" disabled={!raw.trim()} onClick={() => read(raw)}>
                   Next
                 </Button>
               </div>
@@ -493,7 +493,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   </div>
                 </div>
               )}
-              <QrScanner auto={params.get('scan') === '1'} onResult={(t) => (setRaw(t), read(t))} />
+              <QrScanner auto={params.get('scan') === '1'} quiet={!!raw.trim()} onResult={(t) => (setRaw(t), read(t))} />
             </div>
           </Panel>
         </motion.div>
