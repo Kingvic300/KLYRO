@@ -220,13 +220,14 @@ export function Segmented<T extends string | number>({
 }) {
   const id = useId()
   return (
-    <div className="inline-flex flex-wrap rounded-full bg-raise p-1">
+    // One row, never wrapped: on phones it spans the width and the options share it equally.
+    <div className="flex w-full rounded-full bg-raise p-1 sm:inline-flex sm:w-auto">
       {options.map((o) => (
         <button
           key={String(o.value)}
           type="button"
           onClick={() => onChange(o.value)}
-          className={cx('relative h-8 rounded-full px-3.5 text-xs font-medium transition-colors', o.value === value ? 'text-on-acid' : 'text-dim hover:text-fg')}
+          className={cx('relative h-8 min-w-0 flex-1 rounded-full px-2 text-xs font-medium whitespace-nowrap transition-colors sm:flex-none sm:px-3.5', o.value === value ? 'text-on-acid' : 'text-dim hover:text-fg')}
         >
           {o.value === value && <motion.span layoutId={id} className="absolute inset-0 rounded-full bg-acid" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
           <span className="relative">{o.label}</span>
