@@ -1,0 +1,11 @@
+# Secret scan settings for CI (safety.yml). Default rules, plus the throwaway test fixtures below.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Test fixtures and docs with fake or public values"
+paths = [
+  '''(^|/)test/''',
+  '''\.example$''',
+  '''(^|/)docs/''',
+]

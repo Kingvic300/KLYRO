@@ -1,0 +1,72 @@
+# Safety gate: runs on every pull request and push, and before every deploy (deploy.yml calls it).
+# main only accepts changes that pass it (repo ruleset "Protect main"), and nothing is deployed
+# unless it passes. It never runs code from the change with secrets: pull_request runs get a
+# read-only token, install scripts are switched off, and no secret is passed in.
+name: safety
+
+on:
+  pull_request:
+  push:
+    branches-ignore: [main] # main is checked by deploy.yml, which calls this before deploying
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: safety-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  safety:
+    name: safety
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      # What changed: a pull request against its base; a push against what was there before.
+      - name: Range
+        id: range
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ -n "$PR_BASE" ]; then base="$PR_BASE"
+          elif [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then base="$BEFORE"
+          else base="$(git merge-base origin/main HEAD 2>/dev/null || git rev-list --max-parents=0 HEAD | tail -1)"; fi
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          echo "Scanning $base..$GITHUB_SHA"
+
+      # Install hooks, remote scripts piped to a shell, decode-and-run, exfiltration, miners,
+      # hidden Unicode, obfuscated blobs, non-registry dependencies, binaries.
+      - name: Malware scan
+        run: node scripts/ci/safety-scan.mjs "${{ steps.range.outputs.base }}" HEAD
+
+      - name: Secret scan
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: false
+          GITLEAKS_ENABLE_COMMENTS: false
+
+      # Exactly the lockfile, and no package's install script runs.
+      - name: Install (no scripts)
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Build
+        run: |
+          npm run build -w sdk
+          npm run build -w frontend
+          npm run build -w admin
+          npm run typecheck -w backend
+
+      - name: Known-vulnerable dependencies
+        run: npm audit --omit=dev --audit-level=critical

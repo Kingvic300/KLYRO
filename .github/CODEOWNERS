@@ -1,0 +1,8 @@
+# Every change needs the owner's review before it can merge to main (ruleset "Protect main").
+* @Kingvic300
+
+# The gates themselves: a pull request that weakens them must be read line by line.
+/.github/ @Kingvic300
+/scripts/ci/ @Kingvic300
+**/package.json @Kingvic300
+package-lock.json @Kingvic300

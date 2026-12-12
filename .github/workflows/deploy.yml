@@ -1,4 +1,4 @@
-# Build images, push them to GHCR, then deploy to the VPS over SSH.
+# Safety gate first (safety.yml), then build images, push them to GHCR and deploy to the VPS over SSH.
 # The deploy key on the VPS is locked to /opt/apps/deploy.sh (forced command), so it can only
 # pull and restart this app's containers. Secrets: VPS_HOST, VPS_SSH_KEY, VPS_KNOWN_HOSTS.
 name: Deploy
@@ -13,7 +13,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Nothing is built or deployed unless the safety gate passes on this exact commit.
+  safety:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/safety.yml
+    permissions:
+      contents: read
+
   build:
+    needs: safety
     # Only main is ever deployed, even when the workflow is started by hand.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
