@@ -21,7 +21,7 @@ npm run server   # backend on http://127.0.0.1:8787
 npm run dev      # frontend on http://localhost:5180
 ```
 
-Use Stellar **testnet** for development. Never put real keys or mainnet secrets in code, tests or issues.
+Use Stellar **testnet** for development. See [docs/NETWORKS.md](docs/NETWORKS.md) for which features work on testnet vs mainnet, the flags that control them, and how to fund a testnet account with USDC. Never put real keys or mainnet secrets in code, tests or issues.
 
 ## Before you open a pull request
 

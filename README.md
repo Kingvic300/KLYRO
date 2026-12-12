@@ -7,6 +7,7 @@
 <p align="center">
   <a href="https://klyro.usestakesync.xyz">App</a> ·
   <a href="docs/">Docs</a> ·
+  <a href="docs/NETWORKS.md">Testnet / mainnet</a> ·
   <a href="docs/API_CONTRACT.md">API</a> ·
   <a href="sdk/">SDK</a> ·
   <a href="CONTRIBUTING.md">Contribute</a>
@@ -53,7 +54,8 @@ Klyro is honest about where it stands. **It is not audited.** Read
 | Starknet, Sui | Accounts from the same passkey; Starknet covered by local contract tests |
 | Solana | Program on devnet (`FS8swgfEkpwJs865QnXCXabXQCrbe44bz8PHUL8wda6b`) |
 
-The details are in [`docs/STELLAR.md`](docs/STELLAR.md) and
+The details are in [`docs/STELLAR.md`](docs/STELLAR.md),
+[`docs/NETWORKS.md`](docs/NETWORKS.md) (testnet/mainnet flags and funding), and
 [`docs/IMPLEMENTATION_STATUS.md`](docs/IMPLEMENTATION_STATUS.md).
 
 ## How a payment works
