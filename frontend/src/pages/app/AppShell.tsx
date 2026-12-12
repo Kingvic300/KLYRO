@@ -217,17 +217,17 @@ function MenuSheet({ here, onGo, onClose }: { here?: Item; onGo: (to: string) =>
         </div>
 
         <p className={cx(sectionLabel, 'mt-6')}>{manage.name}</p>
-        <motion.div {...rise(moneyItems.length)} className="divide-y divide-line overflow-hidden rounded-[22px] bg-raise">
+        <motion.div {...rise(moneyItems.length)} className="divide-y divide-line overflow-hidden rounded-[18px] bg-raise">
           {[...manage.items, settings].map((n) => (
             <button
               key={n.to}
               onClick={() => onGo(n.to)}
               aria-current={on(n) ? 'page' : undefined}
-              className={cx('flex h-[60px] w-full items-center gap-3.5 px-5 text-left text-[15px] font-medium transition-colors', on(n) ? 'bg-acid/15 text-acid-ink' : 'active:bg-line')}
+              className={cx('flex h-12 w-full items-center gap-3 px-4 text-left text-[14px] font-medium transition-colors', on(n) ? 'bg-acid/15 text-acid-ink' : 'active:bg-line')}
             >
-              <n.icon className="size-5 shrink-0" strokeWidth={1.7} />
+              <n.icon className="size-[18px] shrink-0" strokeWidth={1.7} />
               <span className="flex-1 truncate">{n.label}</span>
-              <ChevronRight className="size-4 shrink-0 text-dim" />
+              <ChevronRight className="size-3.5 shrink-0 text-dim" />
             </button>
           ))}
         </motion.div>

@@ -117,17 +117,17 @@ export function Rail({ collapsed, onToggle, pathname }: { collapsed: boolean; on
               </div>
 
               <p className={cx(sectionLabel, 'mt-5')}>{manage.name}</p>
-              <div className="divide-y divide-line overflow-hidden rounded-[18px] bg-raise">
+              <div className="divide-y divide-line overflow-hidden rounded-[14px] bg-raise">
                 {manageItems.map((n) => (
                   <NavLink
                     key={n.to}
                     to={n.to}
                     aria-current={on(n) ? 'page' : undefined}
-                    className={cx('flex h-11 items-center gap-3 px-3.5 text-[14px] font-medium transition-colors', on(n) ? 'bg-acid/15 font-semibold text-acid-ink' : 'hover:bg-line/60')}
+                    className={cx('flex h-9 items-center gap-2.5 px-3 text-[13px] font-medium transition-colors', on(n) ? 'bg-acid/15 font-semibold text-acid-ink' : 'hover:bg-line/60')}
                   >
-                    <n.icon className="size-[18px] shrink-0" strokeWidth={on(n) ? 2.1 : 1.7} />
+                    <n.icon className="size-4 shrink-0" strokeWidth={on(n) ? 2.1 : 1.7} />
                     <span className="flex-1 truncate">{n.label}</span>
-                    <ChevronRight className="size-4 shrink-0 text-dim" />
+                    <ChevronRight className="size-3.5 shrink-0 text-dim" />
                   </NavLink>
                 ))}
               </div>
