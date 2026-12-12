@@ -102,14 +102,14 @@ export function Rail({ collapsed, onToggle, pathname }: { collapsed: boolean; on
                     to={n.to}
                     aria-current={on(n) ? 'page' : undefined}
                     className={cx(
-                      'flex h-[60px] min-w-0 items-center gap-2.5 rounded-[18px] px-2.5 text-[13.5px] font-semibold transition-colors',
+                      'flex h-12 min-w-0 items-center gap-2 rounded-[14px] px-2 text-[13px] font-semibold transition-colors',
                       // An odd last item (Swap) sits centred under the pair above, at the same width.
                       moneyItems.length % 2 === 1 && i === moneyItems.length - 1 && 'col-span-2 w-[calc(50%-4px)] justify-self-center',
                       on(n) ? 'bg-acid text-on-acid' : 'bg-raise text-fg hover:bg-line',
                     )}
                   >
-                    <span className="grid size-9 shrink-0 place-items-center rounded-full bg-panel text-fg">
-                      <n.icon className="size-[17px]" strokeWidth={1.8} />
+                    <span className="grid size-7 shrink-0 place-items-center rounded-full bg-panel text-fg">
+                      <n.icon className="size-[15px]" strokeWidth={1.8} />
                     </span>
                     <span className="truncate">{n.label}</span>
                   </NavLink>
