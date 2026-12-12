@@ -1,7 +1,8 @@
 import { Link, NavLink } from 'react-router-dom'
 import { motion } from 'motion/react'
 import { AlertTriangle, Check, ChevronRight, Copy, ListChecks, Lock, PanelLeftClose, PanelLeftOpen, QrCode } from 'lucide-react'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import QRCode from 'qrcode'
 import { current, groups, settings, tabs, type NavItem } from './nav'
 import { Logo, Mark } from '../../components/Logo'
 import { BalanceEye, Money } from '../../components/Privacy'
@@ -42,8 +43,12 @@ export function Rail({ collapsed, onToggle, pathname }: { collapsed: boolean; on
     const prompt = promptRef.current
     const lockBtn = lockRef.current
     if (!nav || !last || !prompt || !lockBtn) return
-    // Where the menu ends, plus the prompt (measured even while hidden) and Lock wallet, against the room there is.
-    const check = () => setFits(last.offsetTop + last.offsetHeight + prompt.offsetHeight + lockBtn.offsetHeight + 8 <= nav.clientHeight)
+    // Where the menu ends, plus the dock at its smallest (no QR) and Lock wallet, against the room there is.
+    const check = () => {
+      const qr = prompt.querySelector<HTMLElement>('[data-qr-area]')
+      const min = prompt.offsetHeight - (qr?.offsetHeight ?? 0)
+      setFits(last.offsetTop + last.offsetHeight + min + lockBtn.offsetHeight + 8 <= nav.clientHeight)
+    }
     check()
     const ro = new ResizeObserver(check)
     ro.observe(nav)
@@ -168,12 +173,12 @@ export function Rail({ collapsed, onToggle, pathname }: { collapsed: boolean; on
                 ))}
               </div>
 
-              <div ref={promptRef} className={cx('pt-4', !fits && 'invisible absolute inset-x-3 top-0')} aria-hidden={!fits || undefined}>
+              {/* The dock takes the rest of the height: the Get paid card grows into it and shows a QR when there is room. */}
+              <div ref={promptRef} className={cx('flex min-h-0 flex-1 flex-col pt-4', !fits && 'invisible absolute inset-x-3 top-0')} aria-hidden={!fits || undefined}>
                 <RailPrompt />
               </div>
 
-              {/* Lock wallet follows the menu directly, so nothing leaves a gap above it. */}
-              <div ref={lockRef} className="pt-3">
+              <div ref={lockRef} className="shrink-0 pt-3">
                 <button
                   onClick={lock}
                   aria-label="Lock wallet"
@@ -232,14 +237,26 @@ function AccountCard({ collapsed }: { collapsed: boolean }) {
   )
 }
 
-/** One thing that needs doing, if any: an expiring username first, then setup. */
+/** The foot of the menu: one thing that needs doing, if any (an expiring username first, then setup), above Get paid. */
 function RailPrompt() {
+  const [me] = useMyUsername()
+  return (
+    <>
+      <Notice />
+      <div className="flex min-h-0 flex-1 flex-col">
+        <GetPaid name={me?.name} />
+      </div>
+    </>
+  )
+}
+
+function Notice() {
   const [me] = useMyUsername()
   let steps = useSetupSteps()
   const left = me?.name ? daysLeft(me) : null
   if (me?.name && left !== null && left <= 14)
     return (
-      <Link to="/app/settings" className="block rounded-[16px] border border-warn/40 bg-warn/10 p-3">
+      <Link to="/app/settings" className="mb-2 block shrink-0 rounded-[16px] border border-warn/40 bg-warn/10 p-3">
         <p className="flex items-center gap-1.5 text-sm font-semibold">
           <AlertTriangle className="size-4 text-warn" /> @{me.name} {left < 0 ? 'has expired' : `ends in ${left}d`}
         </p>
@@ -248,14 +265,14 @@ function RailPrompt() {
         </p>
       </Link>
     )
-  if (!steps) return <GetPaid name={me?.name} />
+  if (!steps) return null
   // Guardians are only recommended: they never hold setup open.
   steps = steps.filter((s) => !s.optional)
   const done = steps.filter((s) => s.done).length
   const next = steps.find((s) => !s.done)
-  if (!next) return <GetPaid name={me?.name} />
+  if (!next) return null
   return (
-    <Link to={next.to} className="block rounded-[16px] bg-acid/15 p-3 transition-colors hover:bg-acid/25">
+    <Link to={next.to} className="mb-2 block shrink-0 rounded-[16px] bg-acid/15 p-3 transition-colors hover:bg-acid/25">
       <p className="flex items-center gap-1.5 text-sm font-semibold">
         <ListChecks className="size-4 text-acid-ink" /> {done} of {steps.length} set up
       </p>
@@ -276,17 +293,46 @@ function RailPrompt() {
 function GetPaid({ name }: { name?: string | null }) {
   const address = useStore((s) => s.stellar?.address)
   const [copied, setCopied] = useState(false)
-  if (!address) return null
+  const url = address ? `${location.origin}${payLink({ to: name ? `@${name}` : address })}` : null
+
+  // A QR of the pay link, as big as the free height allows; hidden when there is too little room to scan.
+  const [svg, setSvg] = useState<string | null>(null)
+  useEffect(() => {
+    if (!url) return
+    QRCode.toString(url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M', color: { dark: '#111114', light: '#ffffff' } }).then(setSvg, () => setSvg(null))
+  }, [url])
+  const areaRef = useRef<HTMLDivElement>(null)
+  const [side, setSide] = useState(0)
+  useLayoutEffect(() => {
+    const el = areaRef.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setSide(Math.floor(Math.min(el.clientWidth, el.clientHeight - 24))))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [address])
+
+  if (!url) return null
   const copy = async () => {
-    await navigator.clipboard.writeText(`${location.origin}${payLink({ to: name ? `@${name}` : address })}`).catch(() => {})
+    await navigator.clipboard.writeText(url).catch(() => {})
     setCopied(true)
     setTimeout(() => setCopied(false), 1600)
   }
+  const qr = Math.min(side, 184)
   return (
-    <div className="rounded-[16px] bg-raise p-3">
+    <div className="flex min-h-0 flex-1 flex-col rounded-[16px] bg-raise p-3">
       <p className="text-xs text-dim">Get paid</p>
       <p className="mt-0.5 truncate font-display text-base font-semibold">{name ? `@${name}` : 'Your Klyro link'}</p>
-      <div className="mt-2 flex gap-1.5">
+      <div ref={areaRef} data-qr-area className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1.5 overflow-hidden">
+        {svg && qr >= 88 && (
+          <>
+            <div role="img" aria-label="QR code of your pay link" className="rounded-xl bg-white p-1.5" style={{ width: qr, height: qr }}>
+              <div className="size-full [&_svg]:size-full" dangerouslySetInnerHTML={{ __html: svg }} />
+            </div>
+            <p className="text-[11px] text-dim">Scan with any phone camera to pay</p>
+          </>
+        )}
+      </div>
+      <div className="mt-2 flex shrink-0 gap-1.5">
         <button onClick={copy} className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-full bg-panel text-[13px] font-medium transition-colors hover:bg-line">
           {copied ? <Check className="size-4 text-mint" /> : <Copy className="size-4" strokeWidth={1.8} />}
           {copied ? 'Copied' : 'Copy pay link'}
