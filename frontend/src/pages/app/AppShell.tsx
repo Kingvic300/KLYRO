@@ -184,13 +184,16 @@ function MenuSheet({ here, onGo, onClose }: { here?: Item; onGo: (to: string) =>
         onDragEnd={(_, i) => i.offset.y > 100 && onClose()}
         className="fixed inset-x-0 bottom-0 z-50 max-h-[88dvh] overflow-y-auto overscroll-contain rounded-t-[32px] bg-panel px-5 pt-3 pb-[calc(env(safe-area-inset-bottom)+2rem)] shadow-[0_-12px_40px_-16px_rgb(0_0_0/0.3)] lg:hidden"
       >
-        <div onPointerDown={(e) => drag.start(e)} className="-mx-5 -mt-3 flex cursor-grab touch-none justify-center pt-3 pb-1">
-          <div className="h-1.5 w-10 rounded-full bg-line-strong" />
-        </div>
-        <div className="flex justify-end">
-          <button onClick={onClose} className="grid size-10 place-items-center rounded-full bg-raise" aria-label="Close">
-            <X className="size-[18px]" />
-          </button>
+        {/* Handle and close stay pinned while the menu scrolls under them. */}
+        <div className="sticky -top-3 z-10 -mx-5 -mt-3 bg-panel px-5 pt-3 pb-1">
+          <div onPointerDown={(e) => drag.start(e)} className="-mx-5 flex cursor-grab touch-none justify-center pb-1">
+            <div className="h-1.5 w-10 rounded-full bg-line-strong" />
+          </div>
+          <div className="flex justify-end">
+            <button onClick={onClose} className="grid size-10 place-items-center rounded-full bg-raise" aria-label="Close">
+              <X className="size-[18px]" />
+            </button>
+          </div>
         </div>
 
         <p className={sectionLabel}>{money.name}</p>
