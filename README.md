@@ -9,38 +9,51 @@
   <a href="docs/">Docs</a> ·
   <a href="docs/API_CONTRACT.md">API</a> ·
   <a href="sdk/">SDK</a> ·
-  <a href="docs/STELLAR.md">Stellar</a>
+  <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
-**A passkey smart wallet on Stellar Soroban.** No seed phrase and no gas token: sign in with Face ID,
-a fingerprint or a security key, and Klyro pays the fees for account creation, cash-outs, bridges and
-3 transactions a day. Past that, fees are paid in USDC.
+**A passkey wallet on Stellar that sends dollars to other chains.** You sign in with Face ID, a
+fingerprint or a security key. Your account is a Soroban smart contract. Your USDC can leave Stellar
+as native USDC on Ethereum, Base, Arbitrum and six more EVM chains over Circle's CCTP. It can also
+reach Solana, Sui, Aptos and others through NEAR Intents.
 
-**Move native USDC off Stellar** to Ethereum, Base, Arbitrum, OP Mainnet, Polygon, Avalanche,
-Unichain, Linea and Sonic over Circle's CCTP. That means one asset, no wrapped token and no pool.
-Other chains, Solana, Sui and Aptos among them, are reached through NEAR Intents.
+There is no seed phrase to write down, and you never hold XLM for gas. Klyro sponsors account
+creation, bridges, cash-outs and a daily allowance of transactions. After that, the fee is taken in
+USDC in the same transaction.
 
-For developers: a [`/v1` API](docs/API_CONTRACT.md) with an OpenAPI spec at `GET /v1/openapi.json`,
-[`@klyro/sdk`](sdk/), signed webhooks, app keys with their own sponsor caps, and
-[`llms.txt`](frontend/public/llms.txt) for assistants.
+## Why Klyro
 
-The account is a Soroban contract (`contracts/stellar/`), and it enforces its own rules: daily and
-per-transfer limits, an address allowlist, an emergency lock, session keys, batching and guardian
-recovery with a timelock. The server builds, simulates and explains every action. Then the passkey
-signs it, and the contract checks the signature and the rules again. The server can relay and pay
-fees, but it cannot change what the user signed.
+Most passkey wallets on Stellar stop at Stellar. Klyro uses Stellar as home base and treats other
+chains as places your dollars can go:
+
+- **Native USDC, not wrapped.** Leaving Stellar for an EVM chain is a CCTP burn on Stellar and a mint
+  on the destination, so no wrapped token is involved and no liquidity pool can be drained.
+- **The contract has the final say.** Daily and per-transfer limits, an address allowlist, an
+  emergency lock, session keys and guardian recovery are all enforced by the Soroban account. The
+  server can't skip them.
+- **You see what you sign.** The server builds and simulates every action and explains it in plain
+  words, including balance changes and risk checks. The passkey then signs a 32-byte payload, and
+  the contract checks it again. The server can pay fees, but it can't change what you signed.
+- **One passkey, more chains.** The same passkey also derives accounts on Starknet and Sui.
+- **Built for other apps too.** It has a `/v1` API with OpenAPI, [`@klyro/sdk`](sdk/), signed
+  webhooks, app keys with their own sponsor caps, and [`llms.txt`](frontend/public/llms.txt).
 
 ## Status
 
+Klyro is honest about where it stands. **It is not audited.** Read
+[`docs/SECURITY_REVIEW.md`](docs/SECURITY_REVIEW.md) before you trust it with money.
+
 | | |
 |---|---|
-| Account factory | **Live on Stellar mainnet**: `CAP37H4DZN2RE4DYCKXWRJ4XTD5OVAAP2H6YV7RDLSVWHJIQD4DUSQ5Q` |
-| Account factory (testnet) | `CBIXE5WOXU3KLGXKUOCBL7DVB6IIS6FABDTYDCYQDFJC4JVXO4QZ3KMZ` |
-| CCTP (Stellar ↔ EVM) | Stellar's TokenMessengerMinter and CctpForwarder, domain 27 ([`backend/src/service/cctp/`](backend/src/service/cctp/)) |
-| Other chains | Starknet and Sui accounts from the same passkey; Solana program on devnet; EVM watch-only |
-| Audit | **Not audited.** See [`docs/SECURITY_REVIEW.md`](docs/SECURITY_REVIEW.md) |
+| Account factory, Stellar mainnet | `CAP37H4DZN2RE4DYCKXWRJ4XTD5OVAAP2H6YV7RDLSVWHJIQD4DUSQ5Q` |
+| Account factory, Stellar testnet | `CBIXE5WOXU3KLGXKUOCBL7DVB6IIS6FABDTYDCYQDFJC4JVXO4QZ3KMZ` |
+| Passkey accounts, review, limits, allowlist, lock, session keys, recovery | Working, enforced on-chain |
+| CCTP, Stellar ↔ EVM | Built ([`backend/src/service/cctp/`](backend/src/service/cctp/)); off unless `CCTP_ENABLED=1` |
+| NEAR Intents bridge | Built and tested against a stand-in on testnet; mainnet only, off unless `STELLAR_BRIDGE_ENABLED=1`; **no real mainnet bridge run yet** |
+| Starknet, Sui | Accounts from the same passkey; Starknet covered by local contract tests |
+| Solana | Program on devnet (`FS8swgfEkpwJs865QnXCXabXQCrbe44bz8PHUL8wda6b`) |
 
-What works, what doesn't and why is in [`docs/STELLAR.md`](docs/STELLAR.md) and
+The details are in [`docs/STELLAR.md`](docs/STELLAR.md) and
 [`docs/IMPLEMENTATION_STATUS.md`](docs/IMPLEMENTATION_STATUS.md).
 
 ## How a payment works
@@ -49,60 +62,53 @@ What works, what doesn't and why is in [`docs/STELLAR.md`](docs/STELLAR.md) and
 flowchart LR
   subgraph browser["Browser"]
     direction TB
-    user["User picks an action"]
-    passkey["Passkey signs<br/>the 32-byte payload"]
+    pick["You pick an action"]
+    sign["Passkey signs<br/>the 32-byte payload"]
   end
-  subgraph backend["Klyro backend"]
+  subgraph server["Klyro backend"]
     direction TB
-    prepare["/v1/stellar/prepare<br/>build + simulate + risk checks"]
-    submit["/v1/stellar/submit<br/>checks WebAuthn origin"]
+    prepare["prepare<br/>build · simulate · risk checks"]
+    submit["submit<br/>check WebAuthn origin · pay fee"]
   end
   subgraph stellar["Stellar"]
-    direction TB
-    account["klyro-account contract<br/>checks signature, limits, allowlist"]
+    account["Klyro account contract<br/>signature · limits · allowlist · lock"]
   end
-  user --> prepare
-  prepare -- "summary, balance changes, risks" --> passkey
-  passkey --> submit
-  submit -- "paymaster-paid tx" --> account
-  account -. "CCTP burn" .-> evm["Circle attests,<br/>USDC minted on the EVM chain"]
+  pick --> prepare
+  prepare -- "what changes, in plain words" --> sign
+  sign --> submit
+  submit --> account
+  account -. "CCTP burn" .-> evm["Circle attests<br/>USDC minted on the EVM chain"]
 ```
 
-The browser only talks to the Klyro backend. It never calls price APIs, other chains' RPCs or the
-contract directly. Two properties hold:
+The browser only talks to the Klyro backend, never to RPCs, price feeds or bridges directly. A
+blocked action is never offered for signing. Even if the server misbehaves, the contract still
+refuses anything outside your rules.
 
-- **A blocked action is never offered for signing.** The server maps each action to the only
-  invocation it can be, simulates it and checks it against the account's rules first.
-- **The contract has the final say.** Limits, the allowlist, the lock and session-key bounds are
-  enforced on-chain for every signer, whatever the server does.
+## Where your USDC can go
 
-## Bridging
+| Route | Chains | How |
+|---|---|---|
+| Circle CCTP V2 | Ethereum, Base, Arbitrum, OP Mainnet, Polygon, Avalanche, Unichain, Linea, Sonic | Burn on Stellar, mint on the destination. Coming back, Circle's CctpForwarder mints and credits the Klyro account in one call. |
+| NEAR Intents 1Click | Solana, Sui, Aptos, Starknet, Bitcoin, TON, Tron, BNB Chain, Monad and the EVM chains above | The account pays a muxed `M…` deposit address, because Soroban transactions can't carry a memo. A worker tracks the order, and failed bridges are refunded. |
 
-Stellar to the EVM chains goes over CCTP V2. The paymaster approves the TokenMessengerMinter and calls
-`deposit_for_burn`. Once Circle attests, USDC is minted on the destination. Coming back, the burn
-names Circle's CctpForwarder on Stellar as the recipient, and its hook names the Klyro account, so
-`mint_and_forward` mints and credits the account in one call. CCTP carries 6-decimal units and
-Stellar USDC has 7, so a burn takes whole 6-decimal units only.
-
-Other destinations use NEAR Intents 1Click. The account pays a muxed `M…` address, because Soroban
-transactions can't carry a memo. A worker follows the order, and a failed bridge is refunded. 1Click
-is mainnet only, so this route is off on testnet.
+CCTP uses 6-decimal units and Stellar USDC has 7, so a burn moves whole 6-decimal units only.
 
 ## Repo layout
 
 ```
 frontend/    web app (React 19, Vite, Tailwind 4): landing page, developer docs, wallet under /app
-backend/     Klyro server (NestJS, Postgres, Redis): sessions, relayer, paymaster, recovery,
-             bridges, CCTP, webhooks, app keys. Holds every secret the browser must never see
-admin/       admin console: chain kill switches, sponsors, users
+backend/     server (NestJS, Postgres, Redis): sessions, relayer, paymaster, recovery, bridges,
+             CCTP, webhooks, app keys. Holds every secret the browser must never see
+admin/       admin console: per-chain kill switches, sponsors, users
 sdk/         @klyro/sdk: signed-message protocol, passkey helpers, KlyroClient, verifiers
 contracts/   stellar/ (Soroban account + factory), starknet/, programs/ (Solana), evm/
-docs/        design, decisions, security review, evidence
+docs/        architecture, decisions, security review, test evidence
 ```
 
 ## Getting started
 
-Requirements: Node.js 22+, Postgres 16, Redis 7+, and Rust with the Stellar CLI to build the contracts.
+You need Node.js 22+, Postgres 16 and Redis 7+. To build the contracts you also need Rust and the
+Stellar CLI.
 
 ```bash
 npm install
@@ -113,47 +119,55 @@ npm run server                 # backend on http://127.0.0.1:8787
 npm run dev                    # frontend on http://localhost:5180
 ```
 
-The frontend proxies `/api` to the backend. Without the backend it still runs, and the features that
-need it show a notice and stay off.
+Use Stellar **testnet** while you develop. The frontend proxies `/api` to the backend. It still
+runs without the backend, and the features that need the backend show a notice and stay off.
 
 ### Commands
 
 | | |
 |---|---|
-| `npm run dev` | Build the SDK, start the frontend with hot reload |
-| `npm run server` | Build the SDK, start the backend with reload on change |
+| `npm run dev` | Build the SDK and start the frontend with hot reload |
+| `npm run server` | Build the SDK and start the backend, reloading on change |
 | `npm run admin` | Start the admin console |
 | `npm run build` | Build frontend and admin, typecheck the backend |
-| `npm test` | SDK unit tests |
-| `npm test -w backend` / `npm run test:stellar -w backend` | Backend tests / Stellar tests (need Postgres and Redis) |
 | `npm run lint` | oxlint over frontend and admin |
+| `npm test` | SDK unit tests |
+| `npm test -w backend` | Backend tests (need Postgres and Redis) |
+| `npm run test:stellar -w backend` | Stellar suite: accounts, CCTP, bridges, fees, identity |
+
+## Contributing
+
+Klyro welcomes contributors, including through Drips Wave.
+
+1. Pick an issue labelled `good first issue` or `help wanted`, or one in the current Wave.
+2. Comment to claim it and wait to be assigned.
+3. Work on testnet, add tests, and open a pull request that links the issue.
+
+Setup, checks and commit style are in [`CONTRIBUTING.md`](CONTRIBUTING.md). Changes to
+`contracts/`, the relayer, the paymaster or recovery get a closer review. Report vulnerabilities
+privately, as [`SECURITY.md`](SECURITY.md) describes, and never in a public issue.
 
 ## Tech stack
 
 | Layer | Choice | Why |
 |---|---|---|
-| Account | Soroban contract (Rust) | Passkey (secp256r1) checks and policy enforced on-chain |
-| Cross-chain | Circle CCTP V2, NEAR Intents | Native USDC where CCTP reaches; intents for the rest |
-| Backend | NestJS, Postgres, Redis | Relayer, paymaster, workers and the API in one service |
-| Frontend | React 19, Vite, Tailwind 4 | Fast builds, WebAuthn in the browser |
-| SDK | TypeScript | One protocol shared by browser, server and third-party apps |
+| Account | Soroban contract (Rust) | Verifies passkey (secp256r1) signatures and enforces policy on-chain |
+| Cross-chain | Circle CCTP V2, NEAR Intents | Native USDC where CCTP reaches, intents for the rest |
+| Backend | NestJS, Postgres, Redis | Relayer, paymaster, workers and API in one service |
+| Frontend | React 19, Vite, Tailwind 4 | WebAuthn in the browser, fast builds |
+| SDK | TypeScript | One protocol shared by the browser, the server and third-party apps |
 
 ## Docs
 
 | | |
 |---|---|
-| [`STELLAR.md`](docs/STELLAR.md) | Klyro on Stellar: features, state, fees |
+| [`STELLAR.md`](docs/STELLAR.md) | Klyro on Stellar: every feature, its state, and how fees work |
 | [`API_CONTRACT.md`](docs/API_CONTRACT.md) | Every `/v1` route, error codes and the signed-message format |
 | [`ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Components, data flow and storage |
 | [`MULTICHAIN_PLAN.md`](docs/MULTICHAIN_PLAN.md) | How a chain becomes an adapter |
 | [`SECURITY_REVIEW.md`](docs/SECURITY_REVIEW.md) | Findings, fixes and trust assumptions |
-| [`DECISIONS.md`](docs/DECISIONS.md) | Design decisions and why |
+| [`DECISIONS.md`](docs/DECISIONS.md) | Design decisions and the reasons for them |
 | [`DEPLOYMENT.md`](docs/DEPLOYMENT.md) | Deployment, KMS and secret rotation |
-
-## Contributing
-
-Issues and pull requests are welcome. Start with [`CONTRIBUTING.md`](CONTRIBUTING.md). Report
-vulnerabilities privately, as [`SECURITY.md`](SECURITY.md) describes.
 
 ## License
 
