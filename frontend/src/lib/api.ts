@@ -17,6 +17,8 @@ export interface Features {
   accounts: boolean
   recovery: boolean
   emailGuardian: boolean
+  /** The "Ask Klyro" helper is on (the server holds a Groq key). */
+  assistant: boolean
 }
 /** Which features the server only simulates (MOCK=1). Simulated flows never move money. */
 export interface MockFlags {
@@ -24,7 +26,7 @@ export interface MockFlags {
   email: boolean
   relay: boolean
 }
-const NONE: Features = { linq: false, email: false, relay: false, accounts: false, recovery: false, emailGuardian: false }
+const NONE: Features = { linq: false, email: false, relay: false, accounts: false, recovery: false, emailGuardian: false, assistant: false }
 const NO_MOCK: MockFlags = { naira: false, email: false, relay: false }
 let mock: MockFlags = NO_MOCK
 let features: Features | null = null

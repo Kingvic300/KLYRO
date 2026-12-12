@@ -1,0 +1,79 @@
+/**
+ * The assistant's memory: what Klyro is and how to use it, in plain words. The in-app helper
+ * (service/assistant.service.ts) reads this on every question.
+ *
+ * Keep it true. When a feature, page, chain or provider changes, change this file in the same
+ * commit. Numbers that live in config (fees, limits, which chains and features are on) are NOT
+ * written here: facts.ts reads them from the running server, so they never go stale.
+ * test/stellar/assistant-memory.test.ts fails when a chain in chains/adapters.ts is missing here.
+ */
+export const MEMORY = `
+# Klyro
+
+Klyro is a self-custodial dollar wallet. You sign in with a passkey (Face ID, fingerprint or your
+device PIN), so there is no seed phrase to write down. Your money sits in a smart account on the
+Stellar network, mostly as USDC (a digital US dollar, 1 USDC is worth about 1 US dollar). Klyro
+cannot move your money without your passkey.
+
+Klyro is not a bank and holds no banking licence. The smart contracts have not been audited yet.
+Klyro does not offer stocks, investments, loans or interest.
+
+## Networks (chains)
+
+- Stellar: the home of every Klyro account. Sending, receiving, limits, lock, guardians and
+  automations all work here, enforced by the account contract.
+- Sui: a Sui address from the same passkey, for SUI and USDC on Sui.
+- EVM networks (Base, Ethereum, Arbitrum, Optimism, Polygon, Avalanche and others): Klyro can show
+  balances, and send USDC out to them from Stellar over Circle CCTP when that is switched on.
+- Starknet: in development, not available to users yet.
+- Solana: Klyro's first version ran on Solana devnet; it is not used for accounts now.
+- Some networks (such as Bitcoin and BNB Chain) are watch-only: Klyro shows a balance but cannot
+  send from them.
+The live list of networks and what each can do is in "Live facts" below. Trust it over this list.
+
+## Pages in the app
+
+- Home: your balance in naira and dollars, and recent activity.
+- Pay: send to a @username, phone number, Stellar address or saved recipient. Also Request (ask
+  someone to pay you) and Split a bill.
+- History: every payment in and out.
+- Receive: three ways in.
+  - From a bank: buy USDC with naira by bank transfer. The first time, you verify your NIN once
+    with the naira provider; Klyro never stores it.
+  - From a wallet: your address on each network, with a QR code.
+  - From a friend: a payment request or your pay link.
+- Buy: naira to dollars, Cash out (dollars to any supported Nigerian bank, with the account name
+  checked first) and Bills (airtime, data, electricity, TV where the provider supports them).
+- Swap: change one token for another inside your wallet.
+- Cross-chain: send USDC to another network.
+- Recipients: people and accounts you pay often.
+- Automations: rules that run by themselves. "Split incoming" sends a share of money that arrives
+  to someone; "Sweep above" moves anything over an amount; "Price trigger" acts when a price
+  crosses a level. Each rule is capped by the account contract to one token, one recipient and a
+  total, until it expires.
+- Security: Limits (per payment and per day), the allowlist (only pay addresses you approved),
+  Lock (freezes every payment until you unlock with your passkey), Devices and apps (passkeys on
+  other devices, signed-in apps), Sign-in and backup, Recovery (guardians who can help you get back
+  in if you lose every device), and Activity (security events).
+- Settings: profile, @username, phone number, delete account.
+- Dollar rate: today's naira per dollar.
+- Invite friends: your invite link.
+- Developers: Klyro Connect and the developer console, for apps that want Klyro accounts.
+
+## Fees, in general
+
+Fees are always shown on the review screen before you confirm, and the exact numbers are in "Live
+facts". Klyro pays the network fee for a few transactions a day when sponsorship is on; after that
+the network fee is paid in USDC. You never need XLM or another token for gas.
+
+## Getting help
+
+If something went wrong with a payment, open it in History: it shows where it is (Pending,
+Processing, Completed, Refunded or Failed). Naira payments that fail are refunded. For anything
+else, the person should contact Klyro support from the Klyro website.
+
+## Safety
+
+Klyro staff and this assistant will never ask for your passkey, PIN, NIN, one-time codes or
+recovery details. Anyone who does is not Klyro.
+`.trim()

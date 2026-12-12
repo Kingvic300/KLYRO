@@ -37,6 +37,7 @@ import { StarknetController } from './controller/starknet.controller'
 import { WalletController } from './controller/wallet.controller'
 import { IdentityController } from './controller/identity.controller'
 import { ChainsController } from './controller/chains.controller'
+import { AssistantController } from './controller/assistant.controller'
 import { SystemController } from './controller/system.controller'
 import { UsernamesController } from './controller/usernames.controller'
 import { AvatarsController } from './controller/avatars.controller'
@@ -83,6 +84,7 @@ import { StarknetService } from './service/starknet.service'
 import { WalletService } from './service/wallet.service'
 import { IdentityService } from './service/identity.service'
 import { ChainsService } from './service/chains.service'
+import { AssistantService } from './service/assistant.service'
 import { SystemService } from './service/system.service'
 import { UsernamesService } from './service/usernames.service'
 import { AvatarsService } from './service/avatars.service'
@@ -142,6 +144,7 @@ export class AppModule {
         WalletController,
         IdentityController,
         ChainsController,
+        AssistantController,
         EvmController,
         EvmWalletController,
         EvmWalletHomeController,
@@ -151,6 +154,7 @@ export class AppModule {
         { provide: CTX, useValue: ctx },
         IdentityService,
         ChainsService,
+        AssistantService,
         HealthService,
         StellarService,
         StellarEmailService,

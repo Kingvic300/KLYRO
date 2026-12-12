@@ -62,7 +62,7 @@ export class HealthService {
     const d = await deps(ctx)
     return {
       ok: true,
-      features: { linq: f.naira || cashoutOff(ctx) === null, email: !!ctx.email && d.db, emailGuardian: !!ctx.email && !!ctx.guardians, relay: relayReady && d.db && d.redis, swap: false, accounts: d.db && d.redis && relayReady, contacts: d.db && d.redis, recovery: relayReady && d.db && d.redis },
+      features: { linq: f.naira || cashoutOff(ctx) === null, email: !!ctx.email && d.db, emailGuardian: !!ctx.email && !!ctx.guardians, relay: relayReady && d.db && d.redis, swap: false, accounts: d.db && d.redis && relayReady, contacts: d.db && d.redis, recovery: relayReady && d.db && d.redis, assistant: !!ctx.cfg.GROQ_API_KEY },
       mock: { naira: f.naira, email: false, relay: false, swap: false },
       providers: { email: ctx.email?.name ?? null, keyStore: ctx.guardians?.kind ?? null, paymasterSigner: Object.values(nets)[0]?.paymaster.kind ?? null },
       networks: Object.fromEntries(Object.entries(nets).map(([k, v]) => [k, { relay: v.relay, program: v.program }])),

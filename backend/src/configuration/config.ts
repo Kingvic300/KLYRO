@@ -300,6 +300,11 @@ const Env = z.object({
   NGN_PER_USD: z.coerce.number().positive().default(1550),
 
   LINQ_API_KEY: z.string().optional(),
+  /** The in-app assistant (service/assistant.service.ts): a Groq API key turns it on. */
+  GROQ_API_KEY: z.string().optional(),
+  GROQ_MODEL: z.string().default('llama-3.3-70b-versatile'),
+  /** Questions one wallet may ask the assistant per hour. */
+  ASSISTANT_PER_HOUR: int.default(30),
   PAYCREST_API_KEY: z.string().optional(),
   PAYCREST_API_SECRET: z.string().optional(),
   EMAIL_API_KEY: z.string().optional(),

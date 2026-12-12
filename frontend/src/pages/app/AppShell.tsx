@@ -27,6 +27,7 @@ import { HandoffApprover } from '../../components/HandoffApprover'
 import { PhoneConfirmHost } from '../../components/PhoneConfirm'
 import { ApprovalInbox } from '../../components/ApprovalInbox'
 import { ScanButton } from '../../components/ScanSheet'
+import { Assistant } from '../../components/Assistant'
 import { CommandPalette, type Command } from '../../components/CommandPalette'
 import { OfflineBar } from '../../components/OfflineBar'
 import { BalanceEye, Money } from '../../components/Privacy'
@@ -658,6 +659,7 @@ export default function AppShell() {
       <StellarReviewHost />
       <HandoffApprover />
       <PhoneConfirmHost />
+      <Assistant />
       <ApprovalInbox />
     </div>
   )
