@@ -24,6 +24,56 @@ const paid = await klyro.pay(paymentRequestId)      // { hash, address }
 const signed = await klyro.signMessage('Log in to Acme') // verify it on your server
 ```
 
+## Log in with Klyro
+
+`signMessage` proves nothing until your server checks the result. The flow is: your server builds and stores a login message, the browser signs it in the Klyro popup, and your server verifies the signature and its own login checks before creating a session.
+
+Your server builds the message. Put your domain, a random nonce of at least 32 bytes and an expiry (unix seconds, 5 minutes is plenty) in it, and store the exact message server-side against the nonce:
+
+```
+Log in to acme.example
+Domain: acme.example
+Nonce: <base64url, 32 random bytes>
+Expires: <unix seconds>
+```
+
+On the client:
+
+```ts
+const { message } = await (await fetch('/login/challenge')).json() // the message from step 1
+const signed = await klyro.signMessage(message)
+await fetch('/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(signed) })
+```
+
+On the server, verify the signature with your API key, then apply your own checks:
+
+```ts
+import { KlyroServer } from '@klyro/sdk/connect/server'
+
+const klyro = new KlyroServer({ apiKey: process.env.KLYRO_API_KEY! })
+if (!(await klyro.verifyMessage(signed))) throw new Error('bad signature')
+```
+
+`verifyMessage` returns true only when the signature came from a passkey on that Klyro account, for your app and that exact message. It does not check expiry, nonce reuse or which of your users the address belongs to. Those stay yours, and all four matter:
+
+- **Exact message.** Compare `signed.message` byte for byte with the message your server issued for this login attempt (looked up by the nonce in it). Never treat a message supplied by the client as "the message we asked for": a signature over an attacker-chosen message is worthless.
+- **Domain and app.** The `Domain:` line must be your domain. Cryptographically the signature is bound to the app behind your API key (the popup signs a challenge derived from your app id and the exact message), so a signature made for another app fails `verifyMessage`. Use a separate API key per app and environment, and keep it on the server only.
+- **Expiry.** Check the stored expiry before accepting, and reject afterwards. `verifyMessage` does not check it.
+- **Nonce reuse.** Delete the nonce on its first submission, success or failure, and reject a nonce you have never issued or have already seen. A valid signature can otherwise be replayed until it expires. In production store pending logins in your database or Redis with the expiry as the TTL, and delete the nonce atomically. A signature that fails any check consumes the nonce too, so the user simply starts the login again.
+
+Only after every check passes, map `signed.address` to your user (it must match the account the login attempt was for, when you know it) and create your session.
+
+A complete Node server with no framework is in [`examples/login-server.ts`](examples/login-server.ts): it issues messages, consumes nonces and verifies with `verifyMessage`. Run its offline fixture demo first, then the real thing:
+
+```sh
+npx tsx sdk/examples/login-server.ts                                # fixture: valid, wrong message, replay
+KLYRO_API_KEY=... npx tsx sdk/examples/login-server.ts              # server on http://127.0.0.1:8788
+```
+
+Do not replace `verifyMessage` with a local P-256 check against the client-supplied `publicKey`: anyone can generate their own passkey and sign a message claiming any address. The fixture mode in the example does a local check only because its registered fixture key stands in for the on-account check `verifyMessage` does for real.
+
+Note on `src/login.ts`: its `KLYRO_LOGIN_V1` challenge is how a person signs in to their own Klyro wallet. It is a different flow from this one and is not what third-party apps use.
+
 ## Server: payments, naira and webhooks
 
 ```ts

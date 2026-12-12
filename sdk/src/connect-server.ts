@@ -224,10 +224,24 @@ export class KlyroServer {
     return (await this.req<{ items: NairaPayout[] }>('GET', `/v1/connect/naira/payouts${customerRef ? `?customerRef=${encodeURIComponent(customerRef)}` : ''}`)).items
   }
 
-  /** True when `signed` came from a passkey on that Klyro account, for your app and this exact message. */
+  /**
+   * True when `signed` came from a passkey on that Klyro account, for your app and this exact message.
+   * It does not check your login message's expiry or nonce: build the message on your server, store
+   * the nonce, and reject a reused or expired one yourself (see "Log in with Klyro" in the README).
+   */
   async verifyMessage(signed: SignedMessage) {
     return (await this.req<{ valid: boolean; reason?: string }>('POST', '/v1/connect/verify-message', signed)).valid
   }
+}
+
+/**
+ * The WebAuthn challenge the Klyro popup signs for `signMessage(message)`: sha256 of the domain
+ * separator, your app id and the exact message. The app id is what binds the signature to your
+ * app, so a signature made for another app cannot verify here. You usually do not need this:
+ * `verifyMessage` above recomputes it on Klyro's server. It is exported for local checks and tests.
+ */
+export function messageChallenge(appId: string, message: string): Uint8Array {
+  return sha256(new TextEncoder().encode(`KLYRO_MESSAGE_V1\napp:${appId}\n${message}`))
 }
 
 /** Checks the X-Klyro-Signature header of a webhook against the raw body. */
