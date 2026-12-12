@@ -4,7 +4,7 @@ Thanks for helping. This file covers how to pick up work, set up, and get a pull
 
 ## Picking up an issue
 
-- Look for issues labelled `good first issue` or `help wanted`, or ones in an active Drips Wave.
+- Look for issues labelled `good first issue` or `help wanted`.
 - Comment on the issue before you start, and wait to be assigned, so two people don't do the same work.
 - If you want to change something with no issue, open one first and describe the change.
 

@@ -137,9 +137,9 @@ runs without the backend, and the features that need the backend show a notice a
 
 ## Contributing
 
-Klyro welcomes contributors, including through Drips Wave.
+Contributions are welcome.
 
-1. Pick an issue labelled `good first issue` or `help wanted`, or one in the current Wave.
+1. Pick an issue labelled `good first issue` or `help wanted`.
 2. Comment to claim it and wait to be assigned.
 3. Work on testnet, add tests, and open a pull request that links the issue.
 
