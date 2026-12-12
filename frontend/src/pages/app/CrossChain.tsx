@@ -555,3 +555,18 @@ export function ReceiveFlow({ source }: { source?: string } = {}) {
     </Panel>
   )
 }
+
+type Tone = 'done' | 'moving' | 'bad' | 'idle'
+/** A receive order's status, as words (the receive flow shows it while the order is open). */
+const IN_STATUS: Record<ReceiveStatus, [string, Tone]> = {
+  awaiting_deposit: ['Waiting for the deposit', 'idle'],
+  deposited: ['Deposit seen', 'moving'],
+  processing: ['Swapping', 'moving'],
+  incomplete: ['Not enough arrived', 'bad'],
+  received: ['Crediting', 'moving'],
+  credited: ['Received', 'done'],
+  refunded: ['Refunded to sender', 'done'],
+  failed: ['Failed', 'bad'],
+  expired: ['Expired', 'idle'],
+  requires_attention: ['Klyro is checking', 'bad'],
+}
