@@ -18,6 +18,7 @@ import { Button, CopyText, Field, PageHead, Panel, Segmented, Skeleton, ago, cx 
 import { QrCode } from '../../components/QrCode'
 import { Select } from '../../components/Select'
 import { toast } from '../../components/Toast'
+import { useSuiHome } from '../../components/SuiSend'
 import { useStore } from '../../lib/store'
 import {
   bridge,
@@ -139,6 +140,7 @@ function destinations(cctp: CrossChainRoute[], bridged: BridgeDestination[]): De
 function SendFlow() {
   const address = myAddress()!
   const mine = useBaseAddress()
+  const suiHome = useSuiHome().home?.address ?? null
   const { state: wallet } = useStellarState()
   const [params] = useSearchParams()
   const [cctp, setCctp] = useState<CrossChainRoute[] | null>(null)
@@ -183,6 +185,8 @@ function SendFlow() {
     )
 
   const name = dest?.name ?? chain
+  // The account's own wallet on this chain, when Klyro holds one.
+  const own = chain === 'base' ? mine : chain === 'sui' ? suiHome : null
   const evmChain = viaCctp || /^0x/.test(PLACEHOLDER[chain] ?? '0x')
   const limits = route?.limits
   const okAmount = viaCctp ? /^\d{1,9}(\.\d{1,6})?$/.test(amount) && !!limits && Number(amount) >= limits.minUsdc && Number(amount) <= limits.maxUsdc : /^\d{1,9}(\.\d{1,7})?$/.test(amount) && Number(amount) > 0
@@ -265,9 +269,9 @@ function SendFlow() {
           value={to}
           onChange={(e) => setTo(cleanAddress(e.target.value))}
           hint={
-            chain === 'base' && mine && to.trim().toLowerCase() !== mine.toLowerCase() ? (
-              <button type="button" className="text-acid-ink underline-offset-2 hover:underline" onClick={() => setTo(mine)}>
-                Use my Klyro Base wallet ({short(mine)})
+            own && to.trim().toLowerCase() !== own.toLowerCase() ? (
+              <button type="button" className="text-acid-ink underline-offset-2 hover:underline" onClick={() => setTo(own)}>
+                Use my Klyro {name} wallet ({short(own)})
               </button>
             ) : to && !okTo ? (
               <span className="text-bad">{evmChain ? `An address on ${name} is 0x and 40 hex characters.` : `That doesn't look like a ${name} address.`}</span>
