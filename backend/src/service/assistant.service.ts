@@ -56,7 +56,8 @@ export class AssistantService {
       this.ctx.log.warn({ status: res.status, code: j?.error?.code, error: j?.error?.message?.slice(0, 300), model: this.ctx.cfg.GROQ_MODEL }, 'assistant: groq refused')
       if (res.status === 401 || j?.error?.code === 'invalid_api_key') throw unavailable('The assistant is switched off right now: its key needs renewing. Klyro has been told.', 'assistant_key')
       if (j?.error?.code === 'model_decommissioned' || j?.error?.code === 'model_not_found') throw unavailable('The assistant is being updated. Try again later.', 'assistant_model')
-      throw unavailable('The assistant could not answer just now. Try again in a moment.')
+      // Groq's status and error code (never its message, which can name the account) say what went wrong.
+      throw unavailable('The assistant could not answer just now. Try again in a moment.', `groq_${res.ok ? 'empty_reply' : (j?.error?.code ?? res.status)}`.replace(/[^a-z0-9_]/gi, '_').slice(0, 60))
     }
     return { reply }
   }
