@@ -105,14 +105,14 @@ function DirectionSwitch({ dir, onChange }: { dir: Direction; onChange: (d: Dire
         role="tab"
         aria-selected={on}
         onClick={() => onChange(d)}
-        className={cx('flex min-w-0 items-center gap-3 rounded-xl border p-3.5 text-left transition-colors', on ? 'border-acid bg-acid/8' : 'border-line hover:border-line-strong')}
+        className={cx('flex min-w-0 flex-col items-center gap-2 rounded-xl border p-3 text-center transition-colors sm:flex-row sm:gap-3 sm:p-3.5 sm:text-left', on ? 'border-acid bg-acid/8' : 'border-line hover:border-line-strong')}
       >
         <span className={cx('grid size-9 shrink-0 place-items-center rounded-lg', on ? 'bg-acid text-on-acid' : 'bg-raise text-dim')}>
           <Icon className="size-[18px]" strokeWidth={2} />
         </span>
         <span className="min-w-0">
-          <span className="block font-semibold">{title}</span>
-          <span className="block truncate text-xs text-dim">{sub}</span>
+          <span className="block text-sm font-semibold whitespace-nowrap sm:text-base">{title}</span>
+          <span className="hidden truncate text-xs text-dim sm:block">{sub}</span>
         </span>
       </button>
     )
@@ -124,13 +124,13 @@ function DirectionSwitch({ dir, onChange }: { dir: Direction; onChange: (d: Dire
         {opt('out', ArrowUpRight, 'Cash out', 'Dollars to your bank')}
       </div>
       {/* Airtime, data and bills: a third way to use naira, up here where it is seen. */}
-      <Link to="/app/bills" className="flex min-w-0 items-center gap-3 rounded-xl border border-line p-3.5 text-left transition-colors hover:border-line-strong">
+      <Link to="/app/bills" className="flex min-w-0 flex-col items-center gap-2 rounded-xl border border-line p-3 text-center transition-colors hover:border-line-strong sm:flex-row sm:gap-3 sm:p-3.5 sm:text-left">
         <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-warn/15 text-warn">
           <Zap className="size-[18px]" strokeWidth={2} />
         </span>
         <span className="min-w-0">
-          <span className="block font-semibold">Bills</span>
-          <span className="block truncate text-xs text-dim">Airtime, data, power</span>
+          <span className="block text-sm font-semibold whitespace-nowrap sm:text-base">Bills</span>
+          <span className="hidden truncate text-xs text-dim sm:block">Airtime, data, power</span>
         </span>
       </Link>
     </div>
