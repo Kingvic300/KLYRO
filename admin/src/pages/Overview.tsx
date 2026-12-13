@@ -1,27 +1,14 @@
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
+import { useAdmin } from '../lib/context'
 import { CHAINS, chainName } from '../lib/format'
 import { Link } from 'react-router-dom'
-import { ChevronRight, RefreshCw } from 'lucide-react'
+import { AlertTriangle, ArrowDownToLine, ArrowRight, Banknote, Clock, MessageSquare, RefreshCw, Scale, Store } from 'lucide-react'
 import { api } from '../lib/api'
 import { ago, num } from '../lib/format'
 import { Trend } from '../components/Chart'
-import { ErrorBox, Sk, SkList, cx, useLoad } from '../components/ui'
+import { Card, ErrorBox, Sk, SkList, cx, useLoad } from '../components/ui'
 import { TxList } from '../components/TxList'
-import { PageHead } from './Shell'
 
-const ATTENTION: Record<string, string> = {
-  supportOpen: 'Support messages',
-  pendingLate: 'Slow transactions',
-  webhooksDead: 'Failed webhooks',
-  disputesOpen: 'Disputes to answer',
-  depUnmatched: 'Deposits with no wallet',
-  depFailed: 'Failed sends',
-  cashoutRefundDue: 'Cash-out refunds due',
-  cashoutStuck: 'Stuck cash-outs',
-  onrampStuck: 'Stuck naira purchases',
-  merchantsPending: 'Merchants to review',
-  devPending: 'Developer access requests',
-}
 const naira = (n: number) => `₦${Math.round(n).toLocaleString()}`
 
 export default function Overview() {
@@ -36,7 +23,6 @@ export default function Overview() {
   const m = useLoad(() => api.metrics(days || 30, kind, custom && ready ? range.from : '', custom && ready ? range.to : '', chain), [days, kind, chain, range.from, range.to])
   const h = useLoad(() => api.health(), [])
   const recent = useLoad(() => api.transactions({ limit: 10 }), [])
-  const waiting = ov.data ? Object.entries(ov.data.attention).filter(([, n]) => n > 0) : []
   const d = m.data
   const at = (p: 'now' | 'before') => {
     const t = d?.totals.find((x) => x.p === p)
@@ -54,9 +40,40 @@ export default function Overview() {
   const previous = (d?.series ?? []).map((x) => daily(x.ok_before, x.failed_before))
   const down = h.data?.checks.filter((c) => c.state !== 'operational') ?? []
 
+  const { email } = useAdmin()
+  const hour = new Date().getHours()
+  const hello = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
+  const name = (email?.split(/[@.]/)[0] ?? '').replace(/^./, (c) => c.toUpperCase())
+  const count = (k: string) => ov.data?.attention[k] ?? 0
+  const delta = (n: number, was: number) => (was ? `${n >= was ? '+' : ''}${Math.round(((n - was) / was) * 100)}% on the period before` : 'No earlier period yet')
+  const figures: { label: string; value: string; sub: string; to?: string }[] = [
+    { label: 'Successful transactions', value: now.ok.toLocaleString(), sub: delta(now.ok, before.ok), to: '/transactions?state=settled' },
+    { label: 'Success rate', value: now.rate === null ? '—' : `${now.rate.toFixed(1)}%`, sub: `${now.failed.toLocaleString()} failed`, to: '/transactions?state=failed' },
+    { label: 'Active wallets', value: now.active.toLocaleString(), sub: delta(now.active, before.active), to: '/r/users' },
+    { label: 'All wallets', value: (ov.data?.counts.wallets ?? 0).toLocaleString(), sub: 'Created on Klyro', to: '/r/users' },
+    ...assets.map((a) => ({ label: `${a} sent`, value: num(vol('now', a), 2), sub: delta(vol('now', a), vol('before', a)) })),
+    { label: 'Naira bought', value: naira(now.bought), sub: delta(now.bought, before.bought), to: '/transactions/deposits?type=purchase' },
+    { label: 'Naira cashed out', value: naira(now.cashed), sub: delta(now.cashed, before.cashed), to: '/transactions/deposits?type=cashout' },
+    { label: 'Fees earned', value: `${num(now.fees, 2)} USDC`, sub: delta(now.fees, before.fees), to: '/treasury' },
+  ]
+  const queues = [
+    { to: '/r/disputes', key: 'disputesOpen', label: 'Disputes', icon: Scale, note: 'People saying a payment went wrong' },
+    { to: '/r/support', key: 'supportOpen', label: 'Support', icon: MessageSquare, note: 'Waiting for a reply' },
+    { to: '/inbox?q=depUnmatched', key: 'depUnmatched', label: 'Unmatched deposits', icon: ArrowDownToLine, note: 'Money with no wallet' },
+    { to: '/inbox?q=cashoutStuck', key: 'cashoutStuck', label: 'Stuck cash-outs', icon: Banknote, note: 'Open for over an hour' },
+    { to: '/inbox?q=pendingLate', key: 'pendingLate', label: 'Slow transactions', icon: Clock, note: 'Pending over 15 minutes' },
+    { to: '/inbox?q=merchantsPending', key: 'merchantsPending', label: 'Merchants to review', icon: Store, note: 'Asking to be verified' },
+  ]
+
   return (
     <>
-      <PageHead title="Overview" sub="Money moving through Klyro, and whether it is arriving.">
+      <p className="text-dim">{new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</p>
+      <div className="mt-1 flex flex-wrap items-end justify-between gap-4">
+        <h1 className="font-display text-4xl font-bold">
+          {hello}
+          {name && `, ${name}`}
+        </h1>
+        <div className="flex flex-wrap items-center gap-2">
         <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Transaction type" className={PICK}>
           <option value="">All types</option>
           <option value="transfer">Transfers</option>
@@ -74,9 +91,9 @@ export default function Overview() {
             </option>
           ))}
         </select>
-        <div role="group" aria-label="Period" className="flex h-9 items-center rounded-full border border-line bg-panel p-0.5">
+        <div role="group" aria-label="Period" className="flex h-9 items-center rounded-full bg-panel p-0.5 ring-1 ring-inset ring-line">
           {PERIODS.map(([n, label]) => (
-            <button key={n} aria-pressed={days === n} onClick={() => setDays(n)} className={cx('h-full rounded-full px-3 text-[13px]', days === n ? 'bg-fg font-semibold text-ink' : 'text-dim hover:text-fg')}>
+            <button key={n} aria-pressed={days === n} onClick={() => setDays(n)} className={cx('h-full rounded-full px-3 text-[13px]', days === n ? 'bg-fg font-semibold text-panel' : 'text-dim hover:text-fg')}>
               {label}
             </button>
           ))}
@@ -90,146 +107,120 @@ export default function Overview() {
         <button aria-label="Refresh" title="Refresh" onClick={() => (ov.reload(), m.reload(), h.reload(), recent.reload())} className="grid size-9 place-items-center rounded-full border border-line bg-panel text-dim hover:text-fg">
           <RefreshCw className="size-4" />
         </button>
-      </PageHead>
+        </div>
+      </div>
 
       {ov.error && <ErrorBox error={ov.error} onRetry={ov.reload} />}
       {m.error && <ErrorBox error={m.error} onRetry={m.reload} />}
 
-      {!!waiting.length && (
-        <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-2 text-[13px]">
-          <span className="flex items-center gap-2 font-semibold">
-            <span className="size-2 rounded-full bg-acid" /> Waiting on you
-          </span>
-          {waiting.map(([k, n]) => (
-            <Link key={k} to={`/inbox?q=${k}`} className="group flex items-center gap-1 text-dim hover:text-fg">
-              <b className="text-fg num">{n}</b> {(ATTENTION[k] ?? k).toLowerCase()}
-              <ChevronRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
-            </Link>
-          ))}
+      {!!down.length && (
+        <div role="status" className="mt-6 flex flex-wrap items-center gap-3 rounded-2xl bg-warn/10 px-5 py-4 text-warn ring-1 ring-warn/30">
+          <AlertTriangle className="size-5" />
+          <p className="min-w-0 flex-1">
+            <b>{down.map((c) => c.name).join(', ')}</b> {down.length === 1 ? 'is' : 'are'} having trouble. {down[0]!.detail}
+          </p>
+          <Link to="/system" className="text-sm font-semibold underline">
+            Open server logs
+          </Link>
         </div>
       )}
 
       {!d || !ov.data ? (
-        <Sk className="h-[28rem] w-full rounded-3xl" />
+        <Sk className="mt-6 h-56 w-full rounded-3xl" />
       ) : (
-        <section className="overflow-hidden rounded-3xl border border-line bg-panel shadow-[var(--k-shadow-1)]">
-          <div className="grid grid-cols-2 divide-line border-b border-line lg:grid-cols-4 lg:divide-x">
-            <Metric label="Successful" value={now.ok.toLocaleString()} now={now.ok} before={before.ok} on={line === 'ok'} pick={() => setLine('ok')} />
-            <Metric label="Success rate" value={now.rate === null ? '—' : `${now.rate.toFixed(1)}%`} now={now.rate ?? 0} before={before.rate ?? 0} on={line === 'rate'} pick={() => setLine('rate')} />
-            <Metric label="Failed" value={now.failed.toLocaleString()} now={now.failed} before={before.failed} lowerIsBetter on={line === 'failed'} pick={() => setLine('failed')} />
-            <Metric label="Active wallets" value={now.active.toLocaleString()} now={now.active} before={before.active} note={`of ${ov.data.counts.wallets.toLocaleString()} wallets`} />
-          </div>
-          <div className="px-5 pt-6 pb-4 sm:px-7">
-            <Trend series={series} previous={previous} height={260} format={(n) => (line === 'rate' ? `${n}%` : n.toLocaleString())} />
-          </div>
-        </section>
+        <div className="tiles mt-6 grid-cols-2 md:grid-cols-4">
+          {figures.map((f, i) => {
+            const body = (
+              <>
+                <p className="text-sm text-dim">{f.label}</p>
+                <p className="mt-1 font-display text-3xl font-bold num">{f.value}</p>
+                <p className="text-sm text-dim">{f.sub}</p>
+              </>
+            )
+            // The last tile takes whatever is left of its row, so no gap shows.
+            const span = i === figures.length - 1 ? cx(figures.length % 2 === 1 && 'col-span-2', ['md:col-span-1', 'md:col-span-4', 'md:col-span-3', 'md:col-span-2'][figures.length % 4]) : ''
+            return f.to ? (
+              <Link key={f.label} to={f.to} className={cx('p-5 hover:!bg-ink', span)}>
+                {body}
+              </Link>
+            ) : (
+              <div key={f.label} className={cx('p-5', span)}>
+                {body}
+              </div>
+            )
+          })}
+        </div>
       )}
 
-      <div className="mt-5 grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_23rem]">
-        <Panel title="Latest activity" aside={<Link to="/transactions" className="flex items-center gap-0.5 text-[13px] text-dim hover:text-fg">All transactions <ChevronRight className="size-3.5" /></Link>}>
+      <h2 className="mt-10 font-display text-2xl font-bold">Work queues</h2>
+      <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
+        {queues.map((q) => (
+          <li key={q.key}>
+            <Link to={q.to} className="group flex h-full flex-col rounded-3xl bg-panel p-5 ring-1 ring-line transition-shadow hover:shadow-[var(--k-shadow-3)]">
+              <span className="flex items-center justify-between">
+                <span className={cx('grid size-10 place-items-center rounded-xl', count(q.key) ? 'bg-warn/12 text-warn' : 'bg-ink')}>
+                  <q.icon className="size-[18px]" />
+                </span>
+                <ArrowRight className="size-[18px] text-dim transition-transform group-hover:translate-x-0.5" />
+              </span>
+              <span className="mt-4 font-display text-4xl font-bold num">{count(q.key)}</span>
+              <span className="font-semibold">{q.label}</span>
+              <span className="mt-1 text-sm text-dim">{q.note}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+
+      <div className="mt-6 grid items-start gap-5 xl:grid-cols-[1.3fr_1fr]">
+        <Card
+          title="Transactions by day"
+          aside={
+            <span className="flex gap-1">
+              {(['ok', 'failed', 'rate'] as const).map((k) => (
+                <button key={k} aria-pressed={line === k} onClick={() => setLine(k)} className={cx('h-8 rounded-full px-3 text-sm font-semibold ring-1 ring-inset', line === k ? 'bg-fg text-panel ring-fg' : 'ring-line hover:ring-dim')}>
+                  {k === 'ok' ? 'Successful' : k === 'failed' ? 'Failed' : 'Success rate'}
+                </button>
+              ))}
+            </span>
+          }
+        >
+          <div className="px-5 pb-5 sm:px-6">{d ? <Trend series={series} previous={previous} height={280} format={(n) => (line === 'rate' ? `${n}%` : n.toLocaleString())} /> : <Sk className="h-72 w-full" />}</div>
+        </Card>
+        <Card title="System health" aside={h.data && <span className="text-sm text-dim">Checked {ago(h.data.checkedAt)}</span>}>
+          {h.error ? (
+            <ErrorBox error={h.error} onRetry={h.reload} />
+          ) : !h.data ? (
+            <SkList rows={5} />
+          ) : (
+            <ul className="divide-y divide-line border-t border-line">
+              {h.data.checks.map((c) => (
+                <li key={c.name} className="flex items-center gap-4 px-5 py-3 sm:px-6">
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-semibold">{c.name}</span>
+                    <span className="block truncate text-sm text-dim" title={c.detail}>
+                      {c.detail}
+                    </span>
+                  </span>
+                  <span className={cx('flex items-center gap-1.5 text-sm font-semibold capitalize', c.state === 'down' ? 'text-bad' : c.state === 'degraded' ? 'text-warn' : 'text-mint')}>
+                    <span className="size-2 rounded-full bg-current" />
+                    {c.state}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
+
+      <div className="mt-5">
+        <Card title="Latest activity" aside={<Link to="/transactions" className="text-sm font-semibold text-acid-ink hover:underline">All transactions</Link>}>
           {recent.error ? <ErrorBox error={recent.error} onRetry={recent.reload} /> : !recent.data ? <SkList rows={6} avatar={false} /> : <TxList items={recent.data.items} changed={recent.reload} />}
-        </Panel>
-
-        <div className="space-y-5">
-          <Panel title="Money moved">
-            {!d ? (
-              <SkList rows={5} avatar={false} />
-            ) : (
-              <dl className="px-6 pb-3">
-                {assets.map((a) => (
-                  <Money key={a} label={`${a} sent`} value={num(vol('now', a), 2)} unit={a} />
-                ))}
-                <Money label="Naira bought" value={naira(now.bought)} />
-                <Money label="Naira cashed out" value={naira(now.cashed)} />
-                <Money label="Fees earned" value={num(now.fees, 2)} unit="USDC" />
-              </dl>
-            )}
-          </Panel>
-
-          <Panel title="System health" aside={h.data && <span className="text-xs text-dim">Checked {ago(h.data.checkedAt)}</span>}>
-            {h.error ? (
-              <ErrorBox error={h.error} onRetry={h.reload} />
-            ) : !h.data ? (
-              <Sk className="mx-6 mb-6 h-10" />
-            ) : (
-              <div className="px-6 pb-5 text-[13px]">
-                <p className="flex items-center gap-2 font-semibold">
-                  <span className={cx('size-2 rounded-full', down.length ? 'bg-warn' : 'bg-mint')} />
-                  {down.length ? `${down.length} of ${h.data.checks.length} need a look` : `All ${h.data.checks.length} services are working`}
-                </p>
-                {down.map((c) => (
-                  <p key={c.name} className="mt-2 border-l-2 border-warn pl-3">
-                    <b>{c.name}</b> {c.state}
-                    <span className="block text-xs text-dim">{c.detail}</span>
-                  </p>
-                ))}
-                <ul className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 text-dim">
-                  {h.data.checks.map((c) => (
-                    <li key={c.name} title={c.detail} className="flex min-w-0 items-center gap-2">
-                      <span className={cx('size-1.5 shrink-0 rounded-full', c.state === 'down' ? 'bg-bad' : c.state === 'degraded' ? 'bg-warn' : 'bg-mint')} />
-                      <span className="truncate">{c.name}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </Panel>
-        </div>
+        </Card>
       </div>
     </>
   )
 }
 
-const PICK = 'h-9 rounded-full border border-line bg-panel px-3 text-[13px]'
+const PICK = 'h-9 rounded-full bg-panel px-3 text-sm ring-1 ring-inset ring-line'
 const PERIODS: [number, string][] = [[1, '24h'], [7, '7d'], [30, '30d'], [90, '90d'], [180, '6m'], [0, 'Custom']]
 
-/** One headline figure. Those with a daily series are buttons that switch the chart below. */
-function Metric({ label, value, now, before, note, lowerIsBetter, on, pick }: { label: string; value: string; now: number; before: number; note?: string; lowerIsBetter?: boolean; on?: boolean; pick?: () => void }) {
-  const pct = before ? Math.round(((now - before) / before) * 100) : null
-  const good = pct !== null && (lowerIsBetter ? pct <= 0 : pct >= 0)
-  const Tag = pick ? 'button' : 'div'
-  return (
-    <Tag onClick={pick} aria-pressed={pick ? on : undefined} className={cx('relative px-5 py-6 text-left sm:px-7', pick && 'hover:bg-raise/40')}>
-      <p className={cx('text-[13px]', on ? 'font-semibold text-fg' : 'text-dim')}>{label}</p>
-      <p className="mt-2 font-display text-[40px] leading-none font-semibold tracking-tight num">{value}</p>
-      <p className="mt-3 text-xs text-dim">
-        {pct === null ? (
-          (note ?? 'No earlier period yet')
-        ) : (
-          <>
-            <span className={cx('font-semibold', good ? 'text-mint' : 'text-bad')}>
-              {pct >= 0 ? '+' : ''}
-              {pct}%
-            </span>{' '}
-            on the period before
-          </>
-        )}
-      </p>
-      {on && <span className="absolute inset-x-5 -bottom-px h-0.5 rounded-full bg-acid sm:inset-x-7" />}
-    </Tag>
-  )
-}
-
-function Panel({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
-  return (
-    <section className="min-w-0 overflow-hidden rounded-3xl border border-line bg-panel shadow-[var(--k-shadow-1)]">
-      <header className="flex items-baseline justify-between gap-3 px-6 pt-5 pb-3">
-        <h2 className="font-display text-[17px] font-semibold">{title}</h2>
-        {aside}
-      </header>
-      {children}
-    </section>
-  )
-}
-
-function Money({ label, value, unit }: { label: string; value: string; unit?: string }) {
-  return (
-    <div className="flex items-baseline justify-between gap-3 border-t border-line py-3">
-      <dt className="text-[13px] text-dim">{label}</dt>
-      <dd className="font-display text-[19px] font-semibold num">
-        {value}
-        {unit && <span className="ml-1.5 text-xs font-medium text-dim">{unit}</span>}
-      </dd>
-    </div>
-  )
-}

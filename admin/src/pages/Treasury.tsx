@@ -33,9 +33,9 @@ export default function Treasury() {
         <Sk className="h-48 w-full rounded-xl" />
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5 [&>*]:!rounded-3xl [&>*]:!border-0">
             {[...totals].map(([asset, total]) => (
-              <div key={asset} className={cx('rounded-xl border p-4', assetTone(asset))}>
+              <div key={asset} className={'card p-5'}>
                 <p className="text-[13px] font-semibold">{asset}</p>
                 <p className="mt-2 font-display text-2xl font-semibold text-fg num">{num(total, 4)}</p>
                 <p className="text-xs text-dim">All wallets</p>

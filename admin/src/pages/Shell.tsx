@@ -6,12 +6,14 @@ import { useAdmin } from '../lib/context'
 import { STELLAR_ADDR } from '../lib/format'
 import { cx, Sk } from '../components/ui'
 
-/** One row per job. The pages inside a section are tabs at the top of the page, so the menu stays short. */
-const NAV: { label: string; icon: typeof Users; tabs: { label: string; to: string }[] }[] = [
-  { label: 'Overview', icon: Gauge, tabs: [{ label: 'Today', to: '/' }, { label: 'Analytics', to: '/analytics' }] },
-  { label: 'Inbox', icon: Inbox, tabs: [{ label: 'Waiting', to: '/inbox' }, { label: 'Support', to: '/r/support' }, { label: 'Disputes', to: '/r/disputes' }] },
-  { label: 'Users', icon: Users, tabs: [{ label: 'Users', to: '/r/users' }, { label: 'Merchants', to: '/r/merchants' }] },
+type Section = { group: string; label: string; icon: typeof Users; tabs: { label: string; to: string }[] }
+/** Grouped like the StakeSync admin: one row per job, its pages as tabs above the page. */
+const NAV: Section[] = [
+  { group: '', label: 'Overview', icon: Gauge, tabs: [{ label: 'Today', to: '/' }, { label: 'Analytics', to: '/analytics' }] },
+  { group: 'Queues', label: 'Inbox', icon: Inbox, tabs: [{ label: 'Waiting', to: '/inbox' }, { label: 'Support', to: '/r/support' }, { label: 'Disputes', to: '/r/disputes' }] },
+  { group: 'Platform', label: 'Users', icon: Users, tabs: [{ label: 'Users', to: '/r/users' }, { label: 'Merchants', to: '/r/merchants' }] },
   {
+    group: 'Platform',
     label: 'Transactions',
     icon: ArrowLeftRight,
     tabs: [
@@ -21,10 +23,10 @@ const NAV: { label: string; icon: typeof Users; tabs: { label: string; to: strin
       { label: 'Bills', to: '/transactions/bills' },
     ],
   },
-  { label: 'Treasury', icon: Wallet, tabs: [{ label: 'Treasury', to: '/treasury' }] },
-  { label: 'Developers', icon: Code2, tabs: [{ label: 'Developers', to: '/developers' }] },
-  { label: 'Server logs', icon: Server, tabs: [{ label: 'Logs', to: '/system' }, { label: 'Errors', to: '/errors' }] },
-  { label: 'Team', icon: ShieldCheck, tabs: [{ label: 'Staff and roles', to: '/staff' }, { label: 'Audit log', to: '/r/audit' }] },
+  { group: 'Platform', label: 'Developers', icon: Code2, tabs: [{ label: 'Developers', to: '/developers' }] },
+  { group: 'Money', label: 'Treasury', icon: Wallet, tabs: [{ label: 'Treasury', to: '/treasury' }] },
+  { group: 'System', label: 'Server logs', icon: Server, tabs: [{ label: 'Logs', to: '/system' }, { label: 'Errors', to: '/errors' }] },
+  { group: 'System', label: 'Team', icon: ShieldCheck, tabs: [{ label: 'Staff and roles', to: '/staff' }, { label: 'Audit log', to: '/r/audit' }] },
 ]
 
 function useTheme() {
@@ -115,44 +117,40 @@ export default function Shell() {
   )
 
   const rail = (
-    <div className="flex h-full flex-col border-r border-rail-line bg-rail text-rail-fg">
-      <div className="flex items-center gap-3 border-b border-rail-line px-4 py-5">
-        <img src="/favicon.svg" alt="" className={cx('shrink-0', slim ? 'size-9' : 'size-12')} />
-        <div className={cx('min-w-0 leading-tight', slim && 'hidden')}>
-          <p className="font-display text-[20px] font-semibold">Klyro Admin</p>
-          {network && (
-            <p className="mt-0.5 flex items-center gap-1.5 text-[13px] text-rail-dim">
-              <span className={cx('size-1.5 rounded-full', network === 'mainnet' ? 'bg-mint' : 'bg-warn')} />
-              Stellar {network}
-            </p>
-          )}
-        </div>
+    <div className="flex h-full flex-col border-r border-line bg-panel">
+      <div className="flex h-16 shrink-0 items-center gap-2.5 border-b border-line px-5">
+        <img src="/favicon.svg" alt="" className="size-8 shrink-0" />
+        {!slim && <p className="font-display text-xl font-bold">Klyro</p>}
+        {!slim && network && <span className={cx('ml-auto rounded-full bg-current/10 px-2 text-xs leading-5 font-semibold', network === 'mainnet' ? 'text-mint' : 'text-warn')}>{network}</span>}
       </div>
-
-      <nav aria-label="Admin" className="flex min-h-0 flex-1 flex-col gap-1.5 px-3 py-4">
-        {nav.map((g) => (
-          <NavLink
-            key={g.label}
-            to={g.tabs[0]!.to}
-            title={g.label}
-            aria-current={g === section ? 'page' : undefined}
-            className={cx(
-              'flex max-h-[4.5rem] min-h-10 flex-1 items-center gap-4 rounded-xl px-4 text-[18px] transition-colors',
-              g === section ? 'bg-rail-raise font-semibold text-rail-fg shadow-[inset_3px_0_0_var(--k-accent)]' : 'text-rail-dim hover:bg-rail-raise/60 hover:text-rail-fg',
-            )}
-          >
-            <g.icon className={"size-6 shrink-0"} />
-            {!slim && <span className="flex-1 truncate">{g.label}</span>}
-            {!slim && g.label === 'Inbox' && !!waiting && <span className="rounded-full bg-acid px-2 text-xs leading-5 font-bold text-on-acid num">{waiting}</span>}
-          </NavLink>
+      <nav aria-label="Admin" className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 py-5">
+        {[...new Set(nav.map((g) => g.group))].map((group) => (
+          <div key={group}>
+            {group && !slim && <p className="px-3 pb-1.5 text-xs font-semibold text-dim">{group}</p>}
+            <ul className="space-y-0.5">
+              {nav
+                .filter((g) => g.group === group)
+                .map((g) => {
+                  const on = g === section
+                  return (
+                    <li key={g.label}>
+                      <NavLink to={g.tabs[0]!.to} title={g.label} aria-current={on ? 'page' : undefined} className={cx('flex items-center gap-3 rounded-xl px-3 py-2.5 font-medium transition-colors', on ? 'bg-fg text-panel' : 'hover:bg-raise', slim && 'justify-center')}>
+                        <g.icon className={cx('size-[18px] shrink-0', !on && 'text-dim')} />
+                        {!slim && <span className="flex-1 truncate">{g.label}</span>}
+                        {!slim && g.label === 'Inbox' && !!waiting && <span className={cx('rounded-full px-1.5 text-xs leading-5 font-bold num', on ? 'bg-panel/15' : 'bg-warn/15 text-warn')}>{waiting}</span>}
+                      </NavLink>
+                    </li>
+                  )
+                })}
+            </ul>
+          </div>
         ))}
       </nav>
-
     </div>
   )
 
   return (
-    <div className={cx('min-h-dvh lg:grid', narrow ? 'lg:grid-cols-[4.5rem_minmax(0,1fr)]' : 'lg:grid-cols-[19rem_minmax(0,1fr)]')}>
+    <div className={cx('min-h-dvh lg:grid', narrow ? 'lg:grid-cols-[4.5rem_minmax(0,1fr)]' : 'lg:grid-cols-[16rem_minmax(0,1fr)]')}>
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-panel focus:px-3 focus:py-2 focus:shadow-lg">
         Skip to content
       </a>
@@ -177,7 +175,7 @@ export default function Shell() {
       {menu && (
         <div className="fixed inset-0 z-50 lg:hidden">
           <div className="absolute inset-0 bg-black/50" onClick={() => setMenu(false)} />
-          <div role="dialog" aria-modal aria-label="Menu" className="absolute inset-y-0 left-0 w-[min(19rem,85vw)] shadow-[var(--k-shadow-3)]">
+          <div role="dialog" aria-modal aria-label="Menu" className="absolute inset-y-0 left-0 w-[min(18rem,85vw)] shadow-[var(--k-shadow-3)]">
             <button onClick={() => setMenu(false)} aria-label="Close menu" className="absolute top-3.5 right-3 z-10 grid size-8 place-items-center rounded-md text-rail-dim hover:bg-rail-raise hover:text-rail-fg">
               <X className="size-4" />
             </button>
@@ -187,7 +185,7 @@ export default function Shell() {
       )}
 
       <div className="min-w-0">
-        <header className="sticky top-0 z-30 hidden h-12 items-center gap-3 border-b border-line bg-panel/90 px-10 text-[13px] backdrop-blur lg:flex">
+        <header className="sticky top-0 z-30 hidden h-16 items-center gap-3 border-b border-line bg-panel px-12 text-sm lg:flex">
           <button onClick={fold} aria-label={narrow ? 'Widen the sidebar' : 'Collapse the sidebar'} className="-ml-6 grid size-8 shrink-0 place-items-center rounded-md text-dim hover:bg-raise hover:text-fg">
             <PanelLeft className="size-4" />
           </button>
@@ -199,10 +197,10 @@ export default function Shell() {
               </span>
             ))}
           </nav>
-          <button onClick={() => setJump(true)} className="flex h-9 w-[min(28rem,40vw)] shrink-0 items-center gap-2 rounded-full border border-line-strong bg-ink px-4 text-dim hover:text-fg">
+          <button onClick={() => setJump(true)} className="flex h-10 w-[min(26rem,40vw)] shrink-0 items-center gap-2.5 rounded-xl bg-ink px-3.5 text-dim ring-1 ring-transparent hover:ring-line">
             <Search className="size-4 text-faint" />
             <span className="flex-1 text-left">Search users, transactions, apps</span>
-            <kbd className="rounded border border-line px-1 font-mono text-[10px]">Ctrl K</kbd>
+            <kbd className="rounded-md bg-panel px-1.5 text-[11px] font-semibold ring-1 ring-line">Ctrl K</kbd>
           </button>
           <div className="flex flex-1 items-center justify-end gap-2">
             <NavLink to="/inbox" aria-label={`Inbox${waiting ? `, ${waiting} waiting` : ''}`} className="relative grid size-9 place-items-center rounded-full text-dim hover:bg-raise hover:text-fg">
@@ -212,12 +210,12 @@ export default function Shell() {
             {account}
           </div>
         </header>
-        <main id="main" className="px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
-          <div>
+        <main id="main" className="px-4 py-6 sm:px-6 lg:px-12 lg:py-8">
+          <div className="mx-auto max-w-[120rem]">
             {section && section.tabs.length > 1 && !here.startsWith('/users/') && (
-              <nav aria-label={section.label} className="mb-6 flex gap-1 overflow-x-auto border-b border-line">
+              <nav aria-label={section.label} className="mb-8 flex gap-1 overflow-x-auto border-b border-line">
                 {section.tabs.map((t) => (
-                  <NavLink key={t.to} to={t.to} end className={({ isActive }) => cx('-mb-px border-b-2 px-3 py-2 text-[13px] whitespace-nowrap', isActive ? 'border-acid font-semibold text-fg' : 'border-transparent text-dim hover:text-fg')}>
+                  <NavLink key={t.to} to={t.to} end className={({ isActive }) => cx('-mb-px flex h-11 items-center border-b-2 px-3 font-semibold whitespace-nowrap', isActive ? 'border-fg text-fg' : 'border-transparent text-dim hover:text-fg')}>
                     {t.label}
                   </NavLink>
                 ))}
@@ -324,11 +322,11 @@ function Jump({ items, onClose }: { items: Item[]; onClose: () => void }) {
 /** A page's title row: where you are above the title, what the page is for below it, actions on the right. */
 export function PageHead({ title, sub, crumb, children }: { title: ReactNode; sub?: ReactNode; crumb?: ReactNode; children?: ReactNode }) {
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
+    <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">
         {crumb && <div className="mb-1.5 text-[12px] text-dim">{crumb}</div>}
-        <h1 className="font-display text-[22px] font-semibold tracking-tight sm:text-2xl">{title}</h1>
-        {sub && <p className="mt-1 max-w-2xl text-[13px] text-dim">{sub}</p>}
+        <h1 className="font-display text-4xl leading-tight font-bold">{title}</h1>
+        {sub && <p className="mt-2 max-w-2xl text-base text-dim">{sub}</p>}
       </div>
       {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
     </div>

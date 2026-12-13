@@ -12,9 +12,9 @@ export function Button({ variant = 'ghost', className, busy, children, ...rest }
       {...rest}
       disabled={rest.disabled || busy}
       className={cx(
-        'inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-lg px-3.5 text-[13px] font-semibold whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+        'inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50',
         variant === 'primary' && 'bg-acid text-on-acid hover:bg-acid-hi',
-        variant === 'ghost' && 'border border-line-strong bg-panel text-fg hover:bg-raise',
+        variant === 'ghost' && 'bg-panel text-fg ring-1 ring-inset ring-line hover:ring-dim',
         variant === 'danger' && 'border border-bad/35 bg-panel text-bad hover:bg-bad hover:text-white',
         variant === 'quiet' && 'text-dim hover:bg-raise hover:text-fg',
         className,
@@ -30,7 +30,7 @@ export function Input({ label, hint, className, ...rest }: InputHTMLAttributes<H
   return (
     <label className={cx('block min-w-0', className)}>
       {label && <span className="micro mb-1.5 block">{label}</span>}
-      <input {...rest} className="h-9 w-full min-w-0 rounded-lg border border-line-strong bg-panel px-3 text-[13px] text-fg placeholder:text-faint focus:border-acid-ink focus:ring-3 focus:ring-acid/15 focus:outline-none" />
+      <input {...rest} className="h-11 w-full min-w-0 rounded-xl border border-line bg-panel px-3 text-sm text-fg placeholder:text-faint focus:border-acid-ink focus:ring-3 focus:ring-acid/15 focus:outline-none" />
       {hint && <span className="mt-1 block text-xs text-dim">{hint}</span>}
     </label>
   )
@@ -40,7 +40,7 @@ export function Select({ value, onChange, options, className, label }: { value: 
   return (
     <label className={cx('block min-w-0', className)}>
       {label && <span className="micro mb-1.5 block">{label}</span>}
-      <select value={value} onChange={(e) => onChange(e.target.value)} className="h-9 w-full min-w-0 rounded-lg border border-line-strong bg-panel px-2.5 text-[13px] text-fg focus:border-acid-ink focus:ring-3 focus:ring-acid/15 focus:outline-none">
+      <select value={value} onChange={(e) => onChange(e.target.value)} className="h-11 w-full min-w-0 rounded-xl border border-line bg-panel px-2.5 text-sm text-fg focus:border-acid-ink focus:ring-3 focus:ring-acid/15 focus:outline-none">
         {options.map((o) => (
           <option key={o.value} value={o.value}>
             {o.label}
@@ -58,12 +58,10 @@ const TONES: Record<Tone, string> = {
   info: 'text-acid-ink',
   dim: 'text-dim',
 }
-const DOT: Record<Tone, string> = { ok: 'bg-mint', warn: 'bg-warn', bad: 'bg-bad', info: 'bg-acid', dim: 'bg-faint' }
 /** A status: a coloured dot and the word, on a quiet chip. Colour is never the only signal. */
 export function Pill({ tone = 'dim', children }: { tone?: Tone; children: ReactNode }) {
   return (
-    <span className={cx('inline-flex max-w-full items-center gap-1.5 rounded-md border border-line bg-panel px-1.5 py-0.5 text-xs font-medium whitespace-nowrap', TONES[tone])}>
-      <span className={cx('size-1.5 shrink-0 rounded-full', DOT[tone])} />
+    <span className={cx('inline-flex h-6 max-w-full items-center gap-1.5 rounded-full bg-current/10 px-2.5 text-xs font-semibold whitespace-nowrap', TONES[tone])}>
       <span className="truncate">{children}</span>
     </span>
   )
@@ -73,17 +71,17 @@ export function Pill({ tone = 'dim', children }: { tone?: Tone; children: ReactN
 export function Stat({ label, value, sub, tone, to }: { label: string; value: ReactNode; sub?: ReactNode; tone?: 'bad' | 'warn'; to?: string }) {
   const body = (
     <>
-      <p className="micro">{label}</p>
-      <p className={cx('mt-1.5 font-display text-[26px] leading-none font-semibold tracking-tight num', tone === 'bad' && 'text-bad', tone === 'warn' && 'text-warn')}>{value}</p>
+      <p className="text-sm text-dim">{label}</p>
+      <p className={cx('mt-1.5 font-display text-3xl leading-none font-bold tracking-tight num', tone === 'bad' && 'text-bad', tone === 'warn' && 'text-warn')}>{value}</p>
       {sub && <p className="mt-2 text-xs text-dim">{sub}</p>}
     </>
   )
   return to ? (
-    <Link to={to} className="card block p-4 transition-colors hover:border-line-strong">
+    <Link to={to} className="card block p-5 transition-colors hover:bg-ink">
       {body}
     </Link>
   ) : (
-    <div className="card p-4">{body}</div>
+    <div className="card p-5">{body}</div>
   )
 }
 
@@ -91,8 +89,8 @@ export function Card({ title, aside, children, className }: { title?: ReactNode;
   return (
     <section className={cx('card min-w-0 overflow-hidden', className)}>
       {title && (
-        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
-          <h2 className="text-[13px] font-semibold">{title}</h2>
+        <header className="flex flex-wrap items-center justify-between gap-2 px-5 pt-5 pb-3 sm:px-6">
+          <h2 className="font-display text-xl font-bold">{title}</h2>
           {aside}
         </header>
       )}

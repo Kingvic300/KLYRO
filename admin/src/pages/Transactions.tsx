@@ -4,7 +4,6 @@ import { Download, Search } from 'lucide-react'
 import { api, type Tx } from '../lib/api'
 import { CHAINS, TX_TYPE, chainName, num } from '../lib/format'
 import { TxList } from '../components/TxList'
-import { TONE } from '../lib/colors'
 import { STATE_TONE } from '../components/TxDrawer'
 import { Button, Card, ErrorBox, SkList, cx, toast, useLoad } from '../components/ui'
 import { PageHead } from './Shell'
@@ -86,12 +85,12 @@ export default function Transactions({ view = 'all' }: { view?: keyof typeof VIE
           <Download className="size-4" /> Export CSV
         </Button>
       </PageHead>
-      <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="tiles mb-5 grid-cols-2 lg:grid-cols-4">
         {STATES.map(([key, label]) => {
           const t = d.data?.totals.find((x) => x.state === key)
           const on = get('state') === key
           return (
-            <button key={key} aria-pressed={on} onClick={() => set('state', on ? '' : key)} className={cx('rounded-xl border p-4 text-left', TONE[({ settled: 'green', pending: 'amber', failed: 'red', refunded: 'blue' } as const)[key]], on && 'ring-2 ring-current')}>
+            <button key={key} aria-pressed={on} onClick={() => set('state', on ? '' : key)} className={cx('p-5 text-left hover:!bg-ink', on && '!bg-raise')}>
               <span className={cx('flex items-center gap-1.5 text-[13px]', STATE_TONE[key])}>
                 <span className="size-1.5 rounded-full bg-current" />
                 {label}

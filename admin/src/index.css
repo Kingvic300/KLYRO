@@ -1,11 +1,9 @@
 @import 'tailwindcss';
-@import '@fontsource-variable/sora';
-@import '@fontsource-variable/manrope';
 @import '@fontsource-variable/jetbrains-mono';
 
 @theme inline {
-  --font-display: 'Sora Variable', system-ui, sans-serif;
-  --font-sans: 'Manrope Variable', system-ui, sans-serif;
+  --font-display: 'Bricolage Grotesque', system-ui, sans-serif;
+  --font-sans: 'Instrument Sans', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
   --color-ink: var(--k-ink);
   --color-panel: var(--k-panel);
@@ -34,69 +32,57 @@
   --color-rail-line: var(--k-rail-line);
 }
 
-/*
- * The wallet's palette: warm paper, graphite and persimmon. The rail shares the page's colours, and
- * the console reads as a tool beside the content. Persimmon marks only what you can act on.
- */
+/* White surfaces on a cool grey ground, near-black ink, cobalt for actions: the StakeSync admin's look. */
 :root {
   color-scheme: light;
-  --k-ink: #f4f2ee;
-  --k-panel: #fdfcfa;
-  --k-raise: #ece8e1;
-  --k-line: rgb(28 22 16 / 0.09);
-  --k-line-strong: rgb(28 22 16 / 0.18);
-  --k-fg: #17130f;
-  --k-dim: #5f584f;
-  --k-faint: #9a9287;
-  --k-accent: #ff5b2e;
-  --k-accent-hi: #f04a1c;
-  --k-accent-ink: #c2390f;
-  --k-on-accent: #1a0b05;
-  --k-mint: #0b8a60;
-  --k-warn: #b45309;
-  --k-bad: #d92d2d;
-  --k-blue: #2563eb;
-  --k-violet: #7c3aed;
-  --k-teal: #0d9488;
-  --k-amber: #d97706;
-  --k-pink: #db2777;
-  --k-rail: var(--k-ink);
-  --k-rail-fg: var(--k-fg);
-  --k-rail-dim: var(--k-dim);
-  --k-rail-raise: var(--k-raise);
-  --k-rail-line: var(--k-line);
-  --k-shadow-1: 0 1px 2px rgb(28 22 16 / 0.04), 0 2px 8px -4px rgb(28 22 16 / 0.06);
-  --k-shadow-3: 0 2px 6px rgb(28 22 16 / 0.06), 0 24px 56px -16px rgb(28 22 16 / 0.28);
+  --k-ink: oklch(96.3% 0.005 258.3);
+  --k-panel: oklch(100% 0 0);
+  --k-raise: oklch(92.7% 0.01 261.8);
+  --k-line: oklch(90.6% 0.012 264.5);
+  --k-line-strong: oklch(84% 0.018 264.5);
+  --k-fg: oklch(21.3% 0.028 274.5);
+  --k-dim: oklch(50% 0.03 268.5);
+  --k-faint: oklch(65% 0.025 268);
+  --k-accent: oklch(53% 0.243 266.2);
+  --k-accent-hi: oklch(43.8% 0.212 266.3);
+  --k-accent-ink: oklch(43.8% 0.212 266.3);
+  --k-on-accent: oklch(100% 0 0);
+  --k-mint: oklch(52% 0.119 158.9);
+  --k-warn: oklch(50.8% 0.108 73.3);
+  --k-bad: oklch(56% 0.19 23);
+  --k-blue: var(--k-accent);
+  --k-violet: var(--k-accent);
+  --k-teal: var(--k-accent);
+  --k-amber: var(--k-warn);
+  --k-pink: var(--k-accent);
+  --k-shadow-1: none;
+  --k-shadow-3: 0 -1px 0 oklch(21.3% 0.028 274.5 / 0.06), 0 24px 64px -16px oklch(21.3% 0.028 274.5 / 0.35);
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --k-blue: #60a5fa;
-  --k-violet: #a78bfa;
-  --k-teal: #2dd4bf;
-  --k-amber: #fbbf24;
-  --k-pink: #f472b6;
-  --k-ink: #121110;
-  --k-panel: #1a1816;
-  --k-raise: #24211e;
-  --k-line: rgb(255 255 255 / 0.07);
-  --k-line-strong: rgb(255 255 255 / 0.15);
-  --k-fg: #f6f3ee;
-  --k-dim: #a8a197;
-  --k-faint: #6f6960;
-  --k-accent: #ff6a3d;
-  --k-accent-hi: #ff8a63;
-  --k-accent-ink: #ff7a52;
-  --k-on-accent: #170a05;
-  --k-mint: #34e0a1;
-  --k-warn: #ffb547;
-  --k-bad: #ff6b6b;
-  --k-rail: var(--k-ink);
+  --k-ink: oklch(17% 0.02 274);
+  --k-panel: oklch(22% 0.025 274);
+  --k-raise: oklch(28% 0.028 272);
+  --k-line: oklch(30% 0.026 272);
+  --k-line-strong: oklch(40% 0.03 270);
+  --k-fg: oklch(96% 0.005 260);
+  --k-dim: oklch(73% 0.022 266);
+  --k-faint: oklch(56% 0.025 268);
+  --k-accent: oklch(66% 0.19 266);
+  --k-accent-hi: oklch(73% 0.16 266);
+  --k-accent-ink: oklch(78% 0.13 266);
+  --k-on-accent: oklch(17% 0.02 274);
+  --k-mint: oklch(75% 0.14 158);
+  --k-warn: oklch(80% 0.14 80);
+  --k-bad: oklch(70% 0.17 23);
+}
+:root,
+:root[data-theme='dark'] {
+  --k-rail: var(--k-panel);
   --k-rail-fg: var(--k-fg);
   --k-rail-dim: var(--k-dim);
   --k-rail-raise: var(--k-raise);
   --k-rail-line: var(--k-line);
-  --k-shadow-1: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 4px 12px -8px rgb(0 0 0 / 0.5);
-  --k-shadow-3: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 28px 64px -16px rgb(0 0 0 / 0.75);
 }
 
 @layer base {
@@ -113,7 +99,8 @@
   }
   body {
     font-family: var(--font-sans);
-    font-size: 14px;
+    font-size: 15px;
+    line-height: 1.55;
     min-height: 100dvh;
   }
   ::selection {
@@ -129,9 +116,7 @@
 @layer components {
   .card {
     background: var(--k-panel);
-    border: 1px solid var(--k-line);
-    border-radius: 14px;
-    box-shadow: var(--k-shadow-1);
+    border-radius: 24px;
   }
   .sk {
     background: var(--k-raise);
@@ -155,6 +140,18 @@
     font-size: 12px;
     color: var(--k-dim);
     font-weight: 500;
+  }
+  /* A tiled block of figures: 1px gaps over the line colour. */
+  .tiles {
+    display: grid;
+    gap: 1px;
+    overflow: hidden;
+    border-radius: 24px;
+    background: var(--k-line);
+  }
+  .tiles > * {
+    background: var(--k-panel);
+    min-width: 0;
   }
   .num {
     font-variant-numeric: tabular-nums;
