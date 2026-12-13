@@ -1,0 +1,116 @@
+/** Every movement of money Klyro records, from its own tables, as one list. */
+import type { Ctx } from '../../configuration/context'
+import { bad, notFound } from '../../exception/errors'
+
+export const TYPES = ['transfer', 'deposit', 'purchase', 'cashout', 'bill', 'bridge_out', 'bridge_in', 'cctp', 'payment'] as const
+export type TxType = (typeof TYPES)[number]
+export const STATES = ['settled', 'pending', 'failed', 'refunded'] as const
+
+/** Raw status → settled | pending | failed | refunded. Anything unknown is pending, never settled. */
+const state = (settled: string[], failed: string[], refunded: string[] = []) => {
+  const list = (a: string[]) => a.map((s) => `'${s}'`).join(',')
+  return `case when status in (${list(settled)}) then 'settled' when status in (${list(failed)}) then 'failed'${refunded.length ? ` when status in (${list(refunded)}) then 'refunded'` : ''} else 'pending' end`
+}
+
+interface Source {
+  table: string
+  /** SQL for each column of the list. */
+  cols: Record<'id' | 'at' | 'updated' | 'address' | 'asset' | 'amount' | 'from_chain' | 'to_chain' | 'state' | 'tx_hash' | 'ref' | 'error' | 'network', string>
+  where?: string
+  /** Columns that hold transaction hashes, for finding related records. */
+  hashes: string[]
+}
+
+const base = { network: 'network', from_chain: `'stellar'`, to_chain: `'stellar'`, updated: 'updated_at', at: 'created_at', error: 'error', id: 'id::text', address: 'address' }
+
+export const SOURCES: Record<TxType, Source> = {
+  transfer: { table: 'stellar_events', where: `kind = 'transfer'`, hashes: ['tx_hash'], cols: { ...base, network: 'null::text', updated: 'at', at: 'at', asset: `detail->'action'->>'asset'`, amount: `detail->'action'->>'amount'`, state: state(['confirmed'], ['failed']), tx_hash: 'tx_hash', ref: 'null::text', error: `detail->>'error'` } },
+  deposit: { table: 'stellar_deposits', hashes: ['tx_hash', 'forward_tx'], cols: { ...base, id: 'op_id', network: 'null::text', address: 'coalesce(address, from_address)', asset: 'asset', amount: 'amount', state: state(['forwarded', 'resolved'], ['failed']), tx_hash: 'tx_hash', ref: 'memo' } },
+  purchase: { table: 'onramp_orders', hashes: ['received_tx', 'delivered_tx', 'bridge_tx'], cols: { ...base, to_chain: `coalesce(dest_chain, 'stellar')`, from_chain: `'bank'`, asset: `coalesce(asset, 'USDC')`, amount: 'deliver_usdc::text', state: state(['delivered'], ['failed', 'expired'], ['refunded']), tx_hash: 'delivered_tx', ref: 'linq_order_id' } },
+  cashout: { table: 'cashout_orders', hashes: ['deposit_tx', 'refund_tx', 'bridge_tx'], cols: { ...base, to_chain: `'bank'`, asset: `'USDC'`, amount: 'amount_usdc::text', state: state(['success'], ['failed', 'expired'], ['refunded']), tx_hash: 'deposit_tx', ref: 'linq_order_id' } },
+  bill: { table: 'bill_orders', hashes: ['refund_tx'], cols: { ...base, network: 'null::text', to_chain: `'bill'`, asset: `'USDC'`, amount: 'amount_usdc::text', state: state(['delivered'], ['failed'], ['refunded']), tx_hash: 'refund_tx', ref: 'coalesce(provider_ref, request_id)' } },
+  bridge_out: { table: 'bridge_orders', hashes: ['deposit_tx', 'dest_tx', 'refund_tx'], cols: { ...base, from_chain: `coalesce(origin_chain, 'stellar')`, to_chain: 'dest_chain', asset: 'asset', amount: 'amount_in::text', state: state(['success'], ['failed', 'expired', 'incomplete'], ['refunded']), tx_hash: 'coalesce(dest_tx, deposit_tx)', ref: 'request_id' } },
+  bridge_in: { table: 'bridge_in_orders', hashes: ['origin_tx', 'dest_tx', 'credit_tx'], cols: { ...base, from_chain: 'origin_chain', asset: 'origin_symbol', amount: 'amount_in::text', state: state(['credited'], ['failed', 'expired', 'incomplete', 'requires_attention'], ['refunded']), tx_hash: 'coalesce(credit_tx, origin_tx)', ref: 'deposit_address' } },
+  cctp: { table: 'cctp_transfers', hashes: ['paid_tx', 'burn_tx', 'mint_tx', 'refund_tx'], cols: { ...base, from_chain: 'from_chain', to_chain: 'to_chain', asset: `'USDC'`, amount: 'amount::text', state: state(['completed'], ['failed', 'expired', 'requires_attention'], ['refunded']), tx_hash: 'coalesce(mint_tx, burn_tx, paid_tx)', ref: 'request_id' } },
+  payment: { table: 'payment_requests', hashes: ['paid_tx'], cols: { ...base, address: 'to_address', updated: 'coalesce(paid_at, created_at)', asset: 'asset', amount: 'coalesce(paid_amount, amount)::text', state: state(['paid'], ['failed', 'expired', 'declined'], ['refunded']), tx_hash: 'paid_tx', ref: 'memo', error: 'null::text' } },
+}
+
+const select = (type: TxType) => {
+  const s = SOURCES[type]
+  return `select '${type}'::text as type, ${Object.entries(s.cols).map(([k, v]) => `${v} as ${k}`).join(', ')} from ${s.table}${s.where ? ` where ${s.where}` : ''}`
+}
+
+export interface TxQuery {
+  types?: TxType[]
+  state?: string
+  asset?: string
+  chain?: string
+  q?: string
+  address?: string
+  from?: string
+  to?: string
+  stuck?: boolean
+  sort?: 'asc' | 'desc'
+  offset?: number
+  limit?: number
+}
+
+export async function transactions(ctx: Ctx, s: TxQuery) {
+  const args: unknown[] = []
+  const p = (v: unknown) => `$${args.push(v)}`
+  const where: string[] = []
+  if (s.state) where.push(`state = ${p(s.state)}`)
+  if (s.asset) where.push(`upper(asset) = upper(${p(s.asset)})`)
+  if (s.chain) {
+    const c = p(s.chain)
+    where.push(`(from_chain = ${c} or to_chain = ${c})`)
+  }
+  if (s.address) where.push(`address = ${p(s.address)}`)
+  if (s.from) where.push(`at >= ${p(s.from)}::date`)
+  if (s.to) where.push(`at < ${p(s.to)}::date + 1`)
+  // Stuck: still pending an hour after anything last happened to it. An unpaid payment request is just unpaid.
+  if (s.stuck) where.push(`state = 'pending' and updated < now() - interval '1 hour' and type <> 'payment'`)
+  if (s.q?.trim()) {
+    const like = p(`%${s.q.trim().replace(/[\\%_]/g, '\\$&')}%`)
+    where.push(`(id ilike ${like} or address ilike ${like} or tx_hash ilike ${like} or ref ilike ${like})`)
+  }
+  const union = (s.types?.length ? s.types : TYPES).map(select).join(' union all ')
+  const filter = where.length ? ` where ${where.join(' and ')}` : ''
+  const limit = Math.min(Math.max(s.limit ?? 25, 1), 2000)
+  const [rows, count] = await Promise.all([
+    ctx.db.query(`select * from (${union}) t${filter} order by at ${s.sort === 'asc' ? 'asc' : 'desc'}, id limit ${limit} offset ${Math.max(s.offset ?? 0, 0)}`, args),
+    ctx.db.query(`select count(*)::int as n from (${union}) t${filter}`, args),
+  ])
+  return { items: rows.rows, total: count.rows[0].n as number, limit }
+}
+
+const SECRET = /secret|_hash$|ip_hash|idempotency/i
+const shown = (row: Record<string, unknown>) => Object.fromEntries(Object.entries(row).filter(([k, v]) => v !== null && (k === 'tx_hash' || !SECRET.test(k))))
+
+/** One record in full, with everything else that shares a transaction hash with it. */
+export async function transaction(ctx: Ctx, type: string, id: string) {
+  if (!(TYPES as readonly string[]).includes(type)) throw bad('Unknown transaction type.')
+  const s = SOURCES[type as TxType]
+  const row = (await ctx.db.query(`select * from ${s.table} where ${s.cols.id} = $1`, [id])).rows[0] as Record<string, unknown> | undefined
+  if (!row) throw notFound('No such transaction.')
+  const summary = (await ctx.db.query(`select * from (${select(type as TxType)}) t where id = $1`, [id])).rows[0]
+  const hashes = [...new Set(s.hashes.map((h) => row[h]).filter((h): h is string => typeof h === 'string' && h.length > 20))]
+  const related: { type: string; id: string; state: string; at: string }[] = []
+  let disputes: unknown[] = []
+  if (hashes.length) {
+    const union = TYPES.map((t) => `select '${t}'::text as type, ${SOURCES[t].cols.id} as id, ${SOURCES[t].cols.state} as state, ${SOURCES[t].cols.at} as at from ${SOURCES[t].table} where (${SOURCES[t].hashes.map((h) => `${h} = any($1)`).join(' or ')})${SOURCES[t].where ? ` and ${SOURCES[t].where}` : ''}`).join(' union all ')
+    related.push(...((await ctx.db.query(`select * from (${union}) r where not (type = $2 and id = $3) order by at limit 20`, [hashes, type, id])).rows as typeof related))
+    disputes = (await ctx.db.query('select id, status, reason, created_at from transaction_disputes where tx_hash = any($1)', [hashes])).rows
+  }
+  return { summary, record: shown(row), related, disputes }
+}
+
+/** The accounts a wallet's owner holds on other chains. */
+export async function linkedAccounts(ctx: Ctx, wallet: string) {
+  const { rows } = await ctx.db.query(
+    `select 'sui' as chain, network, address, created_at from sui_accounts where wallet = $1
+     union all select 'starknet', network, address, created_at from starknet_accounts where wallet = $1`,
+    [wallet],
+  )
+  return { items: rows }
+}

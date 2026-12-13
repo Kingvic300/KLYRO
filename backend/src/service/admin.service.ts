@@ -73,6 +73,8 @@ export class AdminService {
   async addStaff(email: string, authorization: string | undefined, role: Role = 'analyst') {
     const who = await staffOf(this.ctx, authorization)
     if (who?.email === normEmail(email)) throw bad('You cannot change your own role. Ask another owner.')
+    const before = (await this.ctx.db.query('select role from staff_emails where email = $1', [normEmail(email)])).rows[0]?.role
+    if (before && before !== role) await audit(this.ctx.db, { actor: `staff:${who?.email}`, action: 'staff role', target: normEmail(email), detail: { before, after: role } })
     await this.ctx.db.query('insert into staff_emails (email, added_by, role) values ($1, $2, $3) on conflict (email) do update set role = excluded.role', [normEmail(email), who?.email ?? null, role])
     return { ok: true }
   }

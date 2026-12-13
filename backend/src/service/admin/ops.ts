@@ -8,27 +8,34 @@ import { browse, type ResourceKey } from './browse'
 const TX_KINDS = ['transfer', 'bill', 'cashout', 'bridge', 'deposit']
 
 /** The period against the one before it. Volume is per asset: assets are never added together. */
-export async function metrics(ctx: Ctx, days: number, kind: string) {
-  const d = Math.min(Math.max(days, 1), 180)
+export async function metrics(ctx: Ctx, days: number, kind: string, from?: string, to?: string) {
+  // A custom range is its own length, ending on its last day.
+  const span = from && to ? Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1 : days
+  const d = Math.min(Math.max(span || 1, 1), 180)
+  const last = from && to && Date.parse(to) < Date.now() ? to : new Date().toISOString().slice(0, 10)
   const kinds = TX_KINDS.includes(kind) ? [kind] : TX_KINDS
-  const rows = async (sql: string, args: unknown[] = [d]) => (await ctx.db.query(sql, args)).rows
-  const period = `case when %t >= now() - make_interval(days => $1) then 'now' else 'before' end`
-  const within = `%t >= now() - make_interval(days => $1 * 2)`
+  const rows = async (sql: string, args: unknown[] = [d, last]) => (await ctx.db.query(sql, args)).rows
+  const period = `case when %t >= $2::date + 1 - make_interval(days => $1) then 'now' else 'before' end`
+  const within = `%t >= $2::date + 1 - make_interval(days => $1 * 2) and %t < $2::date + 1`
   const p = (t: string) => period.replace('%t', t)
-  const w = (t: string) => within.replace('%t', t)
+  const w = (t: string) => within.replaceAll('%t', t)
   const [series, totals, volume, naira, fees] = await Promise.all([
     rows(
-      `select to_char(s.g, 'YYYY-MM-DD') as day, count(e.id) filter (where e.status = 'confirmed')::int as ok, count(e.id) filter (where e.status = 'failed')::int as failed
-         from generate_series(current_date - ($1::int - 1), current_date, interval '1 day') s(g)
-         left join stellar_events e on e.at::date = s.g::date and e.kind = any($2)
+      `select to_char(s.g, 'YYYY-MM-DD') as day,
+              count(e.id) filter (where e.status = 'confirmed' and e.at::date = s.g::date)::int as ok,
+              count(e.id) filter (where e.status = 'failed' and e.at::date = s.g::date)::int as failed,
+              count(e.id) filter (where e.status = 'confirmed' and e.at::date <> s.g::date)::int as ok_before,
+              count(e.id) filter (where e.status = 'failed' and e.at::date <> s.g::date)::int as failed_before
+         from generate_series($2::date - ($1::int - 1), $2::date, interval '1 day') s(g)
+         left join stellar_events e on e.at::date in (s.g::date, s.g::date - $1::int) and e.kind = any($3)
         group by s.g order by s.g`,
-      [d, kinds],
+      [d, last, kinds],
     ),
     rows(
       `select ${p('at')} as p, count(*) filter (where status = 'confirmed')::int as ok, count(*) filter (where status = 'failed')::int as failed,
               count(distinct address)::int as active
-         from stellar_events where ${w('at')} and kind = any($2) group by 1`,
-      [d, kinds],
+         from stellar_events where ${w('at')} and kind = any($3) group by 1`,
+      [d, last, kinds],
     ),
     rows(
       `select detail->'action'->>'asset' as asset, ${p('at')} as p, sum((detail->'action'->>'amount')::numeric)::text as total

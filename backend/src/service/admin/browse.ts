@@ -228,9 +228,11 @@ export const RESOURCES = {
     label: 'Disputes',
     group: 'Money',
     from: 'transaction_disputes',
-    cols: { id: 'id', created_at: 'created_at', status: 'status', reason: 'reason', address: 'address', tx_hash: 'tx_hash', details: 'details', answer: 'answer', answered_by: 'answered_by', answered_at: 'answered_at' },
+    cols: {
+      priority: 'priority',
+      assignee: 'assignee', id: 'id', created_at: 'created_at', status: 'status', reason: 'reason', address: 'address', tx_hash: 'tx_hash', details: 'details', answer: 'answer', answered_by: 'answered_by', answered_at: 'answered_at' },
     search: ['id', 'tx_hash', 'address', 'details'],
-    filters: { status: 'status', reason: 'reason' },
+    filters: { status: 'status', priority: 'priority', assignee: 'assignee', reason: 'reason' },
     address: 'address',
     time: 'created_at',
     id: 'id',

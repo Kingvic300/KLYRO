@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useState } from 'react'
+import { StrictMode, lazy, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import './index.css'
@@ -12,13 +12,16 @@ import Resource from './pages/Resource'
 import User from './pages/User'
 import Users from './pages/Users'
 import Inbox from './pages/Inbox'
-import Data from './pages/Data'
-import Treasury from './pages/Treasury'
 import { Confirmer } from './components/Confirm'
 import type { Role } from './lib/roles'
-import Analytics from './pages/Analytics'
-import Staff from './pages/Staff'
-import System from './pages/System'
+
+// Pages opened less often are fetched when first visited.
+const Analytics = lazy(() => import('./pages/Analytics'))
+const Staff = lazy(() => import('./pages/Staff'))
+const System = lazy(() => import('./pages/System'))
+const Data = lazy(() => import('./pages/Data'))
+const Treasury = lazy(() => import('./pages/Treasury'))
+const Transactions = lazy(() => import('./pages/Transactions'))
 
 function App() {
   const [s, setS] = useState(session)
@@ -57,6 +60,8 @@ function App() {
           <Route path="users/:address" element={<User />} />
           <Route path="analytics" element={<Analytics />} />
           <Route path="treasury" element={<Treasury />} />
+          <Route path="transactions" element={<Transactions key="all" />} />
+          <Route path="cross-chain" element={<Transactions key="cross" cross />} />
           <Route path="data" element={<Data />} />
           <Route path="staff" element={<Staff />} />
           <Route path="system" element={<System />} />

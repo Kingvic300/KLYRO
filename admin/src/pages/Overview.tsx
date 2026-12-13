@@ -1,12 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, ArrowDownRight, ArrowUpRight, ChevronRight, RefreshCw, X } from 'lucide-react'
-import { api, type Row } from '../lib/api'
-import { ago, num, short } from '../lib/format'
-import { useAdmin } from '../lib/context'
+import { AlertTriangle, ArrowDownRight, ArrowUpRight, ChevronRight, RefreshCw } from 'lucide-react'
+import { api } from '../lib/api'
+import { ago, num } from '../lib/format'
 import { Trend } from '../components/Chart'
 import { Button, Card, ErrorBox, Sk, SkList, cx, useLoad } from '../components/ui'
-import { Fields, Value } from '../components/Value'
+import { TxList } from '../components/TxList'
 import { PageHead } from './Shell'
 
 const ATTENTION: Record<string, string> = {
@@ -24,14 +23,15 @@ const ATTENTION: Record<string, string> = {
 const naira = (n: number) => `₦${Math.round(n).toLocaleString()}`
 
 export default function Overview() {
-  const { network } = useAdmin()
   const [days, setDays] = useState(30)
   const [kind, setKind] = useState('')
-  const [open, setOpen] = useState<Row | null>(null)
+  const [range, setRange] = useState({ from: '', to: '' })
+  const custom = days === 0
   const ov = useLoad(() => api.overview(), [])
-  const m = useLoad(() => api.metrics(days, kind), [days, kind])
+  const ready = !custom || (!!range.from && !!range.to && range.from <= range.to)
+  const m = useLoad(() => api.metrics(days || 30, kind, custom && ready ? range.from : '', custom && ready ? range.to : ''), [days, kind, range.from, range.to])
   const h = useLoad(() => api.health(), [])
-  const recent = useLoad(() => api.browse('events', { limit: 10 }), [])
+  const recent = useLoad(() => api.transactions({ limit: 10 }), [])
   const waiting = ov.data ? Object.entries(ov.data.attention).filter(([, n]) => n > 0) : []
   const d = m.data
   const at = (p: 'now' | 'before') => {
@@ -64,7 +64,14 @@ export default function Overview() {
           <option value={30}>30 days</option>
           <option value={90}>90 days</option>
           <option value={180}>180 days</option>
+          <option value={0}>Custom</option>
         </select>
+        {custom && (
+          <>
+            <input type="date" aria-label="From" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} className={PICK} />
+            <input type="date" aria-label="To" value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} className={PICK} />
+          </>
+        )}
         <Button onClick={() => (ov.reload(), m.reload(), h.reload(), recent.reload())}>
           <RefreshCw className="size-4" /> Refresh
         </Button>
@@ -106,34 +113,13 @@ export default function Overview() {
           <div className="grid gap-4 lg:grid-cols-2">
             {(['ok', 'failed'] as const).map((k) => (
               <Card key={k} title={k === 'ok' ? 'Successful, by day' : 'Failed, by day'}>
-                <div className="p-4">{d ? <Trend series={series(k)} /> : <Sk className="h-[250px] w-full" />}</div>
+                <div className="p-4">{d ? <Trend series={series(k)} previous={d.series.map((x) => (k === 'ok' ? x.ok_before : x.failed_before))} /> : <Sk className="h-[250px] w-full" />}</div>
               </Card>
             ))}
           </div>
 
-          <Card title="Latest activity" aside={<Link to="/r/events" className="flex items-center gap-0.5 text-[12px] text-dim hover:text-fg">All transactions <ChevronRight className="size-3.5" /></Link>}>
-            {recent.error ? (
-              <ErrorBox error={recent.error} onRetry={recent.reload} />
-            ) : !recent.data ? (
-              <SkList rows={5} avatar={false} />
-            ) : !recent.data.items.length ? (
-              <p className="px-4 py-6 text-center text-[13px] text-dim">No transactions yet.</p>
-            ) : (
-              <ul className="divide-y divide-line">
-                {recent.data.items.map((e) => (
-                  <li key={String(e.id)}>
-                    <button onClick={() => setOpen(e)} className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-4 py-2.5 text-left text-[13px] hover:bg-raise/50 sm:grid-cols-[minmax(0,1fr)_9rem_7rem_5rem]">
-                      <span className="min-w-0 truncate font-medium">{String(e.title ?? e.kind)}</span>
-                      <span className="hidden font-mono text-xs text-dim sm:block">{short(String(e.address ?? ''))}</span>
-                      <span className="hidden sm:block">
-                        <Value k="status" v={e.status} />
-                      </span>
-                      <span className="text-right text-xs text-dim">{ago(e.at)}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
+          <Card title="Latest activity" aside={<Link to="/transactions" className="flex items-center gap-0.5 text-[12px] text-dim hover:text-fg">All transactions <ChevronRight className="size-3.5" /></Link>}>
+            {recent.error ? <ErrorBox error={recent.error} onRetry={recent.reload} /> : !recent.data ? <SkList rows={5} avatar={false} /> : <TxList items={recent.data.items} />}
           </Card>
         </div>
 
@@ -183,7 +169,6 @@ export default function Overview() {
         </div>
       </div>
 
-      {open && <Record row={open} network={network} onClose={() => setOpen(null)} />}
     </>
   )
 }
@@ -204,27 +189,5 @@ function Figure({ label, value, now, before, big, lowerIsBetter }: { label: stri
         </p>
       )}
     </div>
-  )
-}
-
-/** One transaction in full, in a panel from the right. */
-function Record({ row, network, onClose }: { row: Row; network: string | null; onClose: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => ref.current?.showModal(), [])
-  return (
-    <dialog ref={ref} onClose={onClose} onClick={(e) => e.target === ref.current && onClose()} aria-label="Transaction details" className="m-0 ml-auto h-dvh max-h-dvh w-[min(30rem,100vw)] border-l border-line bg-panel text-fg backdrop:bg-black/40">
-      <div className="sticky top-0 flex items-center justify-between border-b border-line bg-panel px-5 py-3">
-        <h2 className="font-display text-base font-semibold">Transaction</h2>
-        <button onClick={onClose} aria-label="Close" className="grid size-8 place-items-center rounded-md text-dim hover:bg-raise">
-          <X className="size-4" />
-        </button>
-      </div>
-      <Fields row={row} network={network} />
-      <div className="p-5">
-        <Link to={`/users/${String(row.address)}`} className="text-[13px] font-semibold text-acid-ink hover:underline">
-          Open this wallet
-        </Link>
-      </div>
-    </dialog>
   )
 }

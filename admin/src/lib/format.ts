@@ -62,3 +62,7 @@ export function download(name: string, text: string) {
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
+
+export const TX_TYPE: Record<string, string> = { transfer: 'Transfer', deposit: 'Deposit', purchase: 'Naira purchase', cashout: 'Cash-out', bill: 'Bill', bridge_out: 'Cross-chain send', bridge_in: 'Cross-chain receive', cctp: 'USDC bridge (CCTP)', payment: 'Payment request' }
+export const CHAINS = ['stellar', 'ethereum', 'base', 'arbitrum', 'optimism', 'polygon', 'avalanche', 'solana', 'sui', 'starknet', 'bank', 'bill']
+export const chainName = (c: string | null) => (!c ? 'unknown' : c === 'bank' ? 'Bank' : c === 'bill' ? 'Bill provider' : c[0]!.toUpperCase() + c.slice(1))

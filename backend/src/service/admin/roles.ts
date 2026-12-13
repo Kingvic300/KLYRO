@@ -2,7 +2,7 @@
  * What each staff role may change. Every role can read the console. Anything not listed here
  * needs an Owner, so a new staff route is closed to other roles until someone adds it.
  */
-export const ROLES = ['owner', 'operations', 'finance', 'support', 'analyst'] as const
+export const ROLES = ['owner', 'operations', 'finance', 'support', 'developer', 'analyst'] as const
 export type Role = (typeof ROLES)[number]
 export type Permission = 'money' | 'disputes' | 'review' | 'lock' | 'notes' | 'team'
 
@@ -11,6 +11,7 @@ export const PERMISSIONS: Record<Role, Permission[]> = {
   operations: ['money', 'disputes', 'review', 'lock', 'notes'],
   finance: ['money', 'disputes', 'notes'],
   support: ['disputes', 'lock', 'notes'],
+  developer: ['review', 'notes'],
   analyst: [],
 }
 
@@ -19,7 +20,7 @@ const ROUTES: [RegExp, Permission | null][] = [
   [/\/deposits\/[^/]+\/(forward|resolve)$/, 'money'],
   [/\/recurring\/[^/]+\/stop$/, 'money'],
   [/\/webhooks\/[^/]+\/retry$/, 'review'],
-  [/\/disputes\/[^/]+\/answer$/, 'disputes'],
+  [/\/disputes\/[^/]+\/(answer|triage|notes)$/, 'disputes'],
   [/\/apps\/[^/]+\/revoke$/, 'review'],
   [/\/access-requests\/[^/]+\/(approve|reject)$/, 'review'],
   [/\/merchants\/[^/]+\/review$/, 'review'],

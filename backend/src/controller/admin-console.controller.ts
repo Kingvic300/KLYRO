@@ -6,6 +6,10 @@ import { StaffAuditInterceptor } from '../interceptors/staff-audit.interceptor'
 import { AdminConsoleService } from '../service/admin-console.service'
 import { staffOf } from '../service/admin/admin'
 import { health, metrics, search } from '../service/admin/ops'
+import { STATES, TYPES, type TxType, linkedAccounts, transaction, transactions } from '../service/admin/transactions'
+import { treasuryActivity } from '../service/admin/treasury'
+import { AdminService } from '../service/admin.service'
+import { CasesService, caseNoteSchema, triageSchema } from '../service/cases.service'
 import { StaffUsersService, lockSchema, noteSchema } from '../service/staff-users.service'
 import { ChainsService, switchBody } from '../service/chains.service'
 import type { Ctx } from '../configuration/context'
@@ -21,7 +25,22 @@ const browseQuery = z.object({
   offset: z.coerce.number().int().min(0).max(1_000_000).optional(),
   sort: z.enum(['asc', 'desc']).optional(),
 })
-const metricsQuery = z.object({ days: z.coerce.number().int().min(1).max(180).default(30), kind: z.string().max(20).default('') })
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+const txQuery = z.object({
+  types: z.string().max(100).default('').transform((s) => s.split(',').filter((t): t is TxType => (TYPES as readonly string[]).includes(t))),
+  state: z.enum(STATES).optional(),
+  asset: z.string().max(12).optional(),
+  chain: z.string().max(30).optional(),
+  q: z.string().max(200).optional(),
+  address: z.string().max(100).optional(),
+  from: day.optional(),
+  to: day.optional(),
+  stuck: z.enum(['1']).optional().transform(Boolean),
+  sort: z.enum(['asc', 'desc']).optional(),
+  offset: z.coerce.number().int().min(0).default(0),
+  limit: z.coerce.number().int().min(1).max(2000).default(25),
+})
+const metricsQuery = z.object({ days: z.coerce.number().int().min(1).max(180).default(30), kind: z.string().max(20).default(''), from: day.optional(), to: day.optional() })
 const searchQuery = z.object({ q: z.string().max(200).default('') })
 const statsQuery = z.object({ days: z.coerce.number().int().min(7).max(180).default(30) })
 
@@ -33,6 +52,8 @@ export class AdminConsoleController {
   constructor(
     @Inject(AdminConsoleService) private readonly svc: AdminConsoleService,
     @Inject(StaffUsersService) private readonly staffUsers: StaffUsersService,
+    @Inject(CasesService) private readonly cases: CasesService,
+    @Inject(AdminService) private readonly admin: AdminService,
     @Inject(ChainsService) private readonly chains: ChainsService,
     @InjectCtx() private readonly ctx: Ctx,
   ) {}
@@ -80,7 +101,7 @@ export class AdminConsoleController {
 
   @Get('metrics')
   metrics(@ZQuery(metricsQuery) q: z.infer<typeof metricsQuery>) {
-    return metrics(this.ctx, q.days, q.kind)
+    return metrics(this.ctx, q.days, q.kind, q.from, q.to)
   }
 
   @Get('health')
@@ -91,6 +112,44 @@ export class AdminConsoleController {
   @Get('search')
   search(@ZQuery(searchQuery) q: z.infer<typeof searchQuery>) {
     return search(this.ctx, q.q)
+  }
+
+  @Get('transactions')
+  transactions(@ZQuery(txQuery) q: z.infer<typeof txQuery>) {
+    return transactions(this.ctx, q)
+  }
+
+  @Get('transactions/:type/:id')
+  transaction(@Param('type') type: string, @Param('id') id: string) {
+    return transaction(this.ctx, type, id)
+  }
+
+  @Get('users/:address/accounts')
+  accounts(@Param('address') address: string) {
+    return linkedAccounts(this.ctx, address)
+  }
+
+  @Get('treasury/activity')
+  async treasury() {
+    const { accounts } = await this.admin.overview()
+    return treasuryActivity(this.ctx, Object.entries(accounts).flatMap(([name, a]) => (a ? [{ name, address: (a as { address: string }).address }] : [])))
+  }
+
+  @Get('disputes/:id/case')
+  caseOf(@Param('id') id: string) {
+    return this.cases.get(id)
+  }
+
+  @Post('disputes/:id/notes')
+  @HttpCode(200)
+  async caseNote(@Param('id') id: string, @ZBody(caseNoteSchema) b: z.infer<typeof caseNoteSchema>, @Headers('authorization') auth: string | undefined) {
+    return this.cases.note(id, b.note, (await staffOf(this.ctx, auth))!.email)
+  }
+
+  @Post('disputes/:id/triage')
+  @HttpCode(200)
+  async triage(@Param('id') id: string, @ZBody(triageSchema) b: z.infer<typeof triageSchema>, @Headers('authorization') auth: string | undefined) {
+    return this.cases.triage(id, b, (await staffOf(this.ctx, auth))!.email)
   }
 
   @Get('owed')

@@ -29,22 +29,26 @@ export function Bars({ title, series, value = (d) => d.n, format = (n) => n.toLo
  * A daily line with a soft fill, gridlines and a hover readout: the one large chart on the overview.
  * Shows the last `days` points; the earlier half of the series is drawn faint for comparison.
  */
-export function Trend({ series, value = (d) => d.n, format = (n) => n.toLocaleString(), height = 220 }: { series: Series; value?: (d: Series[number]) => number; format?: (n: number) => string; height?: number }) {
+export function Trend({ series, value = (d) => d.n, format = (n) => n.toLocaleString(), height = 220, previous }: { series: Series; value?: (d: Series[number]) => number; format?: (n: number) => string; height?: number; previous?: number[] }) {
   const [hover, setHover] = useState<number | null>(null)
   const vals = series.map(value)
-  const max = Math.max(1, ...vals) * 1.1
+  const max = Math.max(1, ...vals, ...(previous ?? [])) * 1.1
   const W = 1000
   const H = height
   const x = (i: number) => (series.length < 2 ? 0 : (i / (series.length - 1)) * W)
   const y = (v: number) => H - (v / max) * (H - 8)
   const line = vals.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('')
+  const past = previous?.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('')
   const ticks = [0.25, 0.5, 0.75, 1].map((t) => Math.round((max / 1.1) * t))
   const h = hover ?? vals.length - 1
   return (
     <div className="relative">
       <div className="mb-3 flex items-baseline gap-3">
         <p className="font-display text-[22px] leading-none font-semibold num">{format(vals[h] ?? 0)}</p>
-        <p className="text-xs text-dim">{series[h]?.day}</p>
+        <p className="text-xs text-dim">
+          {series[h]?.day}
+          {previous && `, was ${format(previous[h] ?? 0)} (dashed)`}
+        </p>
       </div>
       <svg
         viewBox={`0 0 ${W} ${H}`}
@@ -58,6 +62,7 @@ export function Trend({ series, value = (d) => d.n, format = (n) => n.toLocaleSt
           setHover(Math.max(0, Math.min(series.length - 1, Math.round(((e.clientX - r.left) / r.width) * (series.length - 1)))))
         }}
       >
+        {past && <path d={past} fill="none" stroke="currentColor" strokeWidth="1.5" strokeDasharray="5 5" vectorEffect="non-scaling-stroke" className="text-faint" />}
         {ticks.map((t) => (
           <line key={t} x1="0" x2={W} y1={y(t)} y2={y(t)} stroke="var(--k-line)" vectorEffect="non-scaling-stroke" />
         ))}

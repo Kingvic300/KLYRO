@@ -1,8 +1,9 @@
+import { TxList } from '../components/TxList'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { BadgeCheck, ExternalLink } from 'lucide-react'
 import { api } from '../lib/api'
-import { explorer, label, num, when } from '../lib/format'
+import { chainName, explorer, label, num, when } from '../lib/format'
 import { can } from '../lib/roles'
 import { confirm } from '../components/Confirm'
 import { useAdmin } from '../lib/context'
@@ -86,6 +87,8 @@ export default function User() {
       </header>
 
       <StaffPanel address={address} />
+
+      <History address={address} />
 
       <div className="grid gap-3 sm:grid-cols-3">
         <Stat label="USDC" value={gone ? '—' : num(b?.usdc, 2)} sub={gone ? 'Not on the network yet' : b?.exists === null ? 'Could not read the network' : undefined} />
@@ -199,6 +202,45 @@ function StaffPanel({ address }: { address: string }) {
         )}
       </div>
     </Card>
+  )
+}
+
+/** The person's accounts on other chains, their money movements, and what staff did to the wallet. */
+function History({ address }: { address: string }) {
+  const tx = useLoad(() => api.transactions({ address, limit: 10 }), [address])
+  const other = useLoad(() => api.linkedAccounts(address), [address])
+  const audit = useLoad(() => api.browse('audit', { q: address, limit: 8 }), [address])
+  return (
+    <div className="mb-4 space-y-4">
+      {!!other.data?.items.length && (
+        <Card title="Accounts on other chains">
+          <ul className="divide-y divide-line">
+            {other.data.items.map((a) => (
+              <li key={a.chain + a.address} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-[13px]">
+                <span>
+                  {chainName(a.chain)} {a.network}
+                </span>
+                <span className="font-mono text-xs [overflow-wrap:anywhere]">{a.address}</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+      <Card title="Latest transactions">
+        {tx.error ? <ErrorBox error={tx.error} onRetry={tx.reload} /> : !tx.data ? <Sk className="m-4 h-24" /> : <TxList items={tx.data.items} wallet={false} />}
+      </Card>
+      {!!audit.data?.items.length && (
+        <Card title="What staff did to this wallet">
+          <ul className="divide-y divide-line">
+            {audit.data.items.map((a) => (
+              <li key={String(a.id)} className="px-4 py-2 text-[13px]">
+                {String(a.actor)}: {String(a.action)} <span className="text-xs text-dim">{when(String(a.at ?? a.created_at))}</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+    </div>
   )
 }
 

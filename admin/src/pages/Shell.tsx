@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { ArrowLeftRight, Banknote, Boxes, ChartLine, ChevronRight, Code2, CornerDownLeft, Database, Download, Gauge, HandCoins, Inbox, KeyRound, Landmark, LogOut, Menu, MessageSquareWarning, Moon, PanelLeft, ReceiptText, ScrollText, Search, Server, ShieldCheck, Shuffle, Store, Sun, Users, Wallet, Webhook, X } from 'lucide-react'
+import { ArrowLeftRight, Banknote, Boxes, ChartLine, ChevronRight, Code2, CornerDownLeft, Database, Download, Gauge, HandCoins, Inbox, KeyRound, Landmark, LogOut, Menu, MessageSquareWarning, Moon, PanelLeft, ReceiptText, ScrollText, Search, Server, ShieldCheck, Shuffle, Store, Sun, Upload, Users, Wallet, Webhook, X } from 'lucide-react'
 import { api, setSession, type Row } from '../lib/api'
 import { useAdmin } from '../lib/context'
 import { STELLAR_ADDR } from '../lib/format'
-import { cx } from '../components/ui'
+import { cx, Sk } from '../components/ui'
 
 /** The menu, by the job being done. A group can be folded away; All data holds every other table. */
 const NAV: { group: string; items: { label: string; to: string; icon: typeof Users }[] }[] = [
@@ -21,12 +21,13 @@ const NAV: { group: string; items: { label: string; to: string; icon: typeof Use
   {
     group: 'Financial operations',
     items: [
-      { label: 'Transactions', to: '/r/events', icon: ArrowLeftRight },
+      { label: 'Transactions', to: '/transactions', icon: ArrowLeftRight },
       { label: 'Deposits', to: '/r/deposits', icon: Download },
+      { label: 'Withdrawals', to: '/transactions?type=cashout', icon: Upload },
       { label: 'Treasury', to: '/treasury', icon: Wallet },
       { label: 'Naira purchases', to: '/r/onramp', icon: Banknote },
       { label: 'Naira cash-outs', to: '/r/cashout', icon: Landmark },
-      { label: 'Cross-chain', to: '/r/bridge', icon: Shuffle },
+      { label: 'Cross-chain', to: '/cross-chain', icon: Shuffle },
       { label: 'Bills', to: '/r/bills', icon: ReceiptText },
       { label: 'Payment requests', to: '/r/payments', icon: HandCoins },
       { label: 'Disputes', to: '/r/disputes', icon: MessageSquareWarning },
@@ -79,7 +80,7 @@ type Item = { to: string; label: string; group: string }
 
 export default function Shell() {
   const { resources, email, role, network } = useAdmin()
-  const here = useLocation().pathname
+  const { pathname: here, search } = useLocation()
   const [menu, setMenu] = useState(false)
   const [jump, setJump] = useState(false)
   const [dark, setDark] = useTheme()
@@ -170,7 +171,7 @@ export default function Shell() {
               {!shut && (
                 <div className="space-y-px">
                   {list.map((i) => (
-                    <NavLink key={i.to} to={i.to} end={i.to === '/'} title={i.label} className={({ isActive }) => link({ isActive: isActive || (i.to === '/r/users' && here.startsWith('/users/')) })}>
+                    <NavLink key={i.to} to={i.to} end={i.to === '/'} title={i.label} className={({ isActive }) => link({ isActive: i.to.includes('?') ? here + search === i.to : (isActive && !list.some((o) => o.to === here + search)) || (i.to === '/r/users' && here.startsWith('/users/')) })}>
                       <i.icon className="size-4 shrink-0" />
                       {!slim && <span className="flex-1 truncate">{i.label}</span>}
                       {!slim && i.to === '/inbox' && !!waiting && <span className="rounded-full bg-acid px-1.5 text-[11px] leading-[18px] font-bold text-on-acid num">{waiting}</span>}
@@ -202,6 +203,9 @@ export default function Shell() {
 
   return (
     <div className={cx('min-h-dvh lg:grid', narrow ? 'lg:grid-cols-[4rem_minmax(0,1fr)]' : 'lg:grid-cols-[15rem_minmax(0,1fr)]')}>
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-panel focus:px-3 focus:py-2 focus:shadow-lg">
+        Skip to content
+      </a>
       <aside className="sticky top-0 hidden h-dvh lg:block">{rail}</aside>
 
       {/* Phones and tablets: a slim bar, and the rail as a drawer. */}
@@ -255,9 +259,11 @@ export default function Shell() {
           </NavLink>
           <span className="rounded-md border border-line px-2 py-0.5 text-xs text-dim">{role}</span>
         </header>
-        <main className="px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
+        <main id="main" className="px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
           <div className="mx-auto max-w-[90rem]">
-            <Outlet />
+            <Suspense fallback={<Sk className="h-64 w-full rounded-xl" />}>
+              <Outlet />
+            </Suspense>
           </div>
         </main>
       </div>
@@ -273,6 +279,7 @@ function crumb(path: string, items: Item[]) {
   if (path === '/analytics') return ['Analytics']
   if (path === '/r/users') return ['Users']
   if (path.startsWith('/users/')) return ['Users', `${path.slice(7, 13)}…${path.slice(-6)}`]
+  if (path === '/transactions') return ['Financial operations', 'Transactions']
   const hit = items.find((i) => i.to === path)
   return hit ? [hit.group, hit.label] : []
 }

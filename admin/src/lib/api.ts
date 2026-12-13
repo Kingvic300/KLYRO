@@ -127,17 +127,32 @@ export const api = {
   notes: (address: string) => call<{ items: { id: string; note: string; author: string; createdAt: string }[]; lock: { reason: string; by: string; at: string } | null }>('GET', `/v1/admin/users/${address}/notes`),
   addNote: (address: string, note: string) => call<{ ok: true }>('POST', `/v1/admin/users/${address}/notes`, { note }),
   setLock: (address: string, locked: boolean, reason: string) => call<{ ok: true }>('POST', `/v1/admin/users/${address}/lock`, { locked, reason }),
-  metrics: (days: number, kind: string) =>
+  transactions: (q: Record<string, string | number>) => call<{ items: Tx[]; total: number }>('GET', `/v1/admin/transactions?${new URLSearchParams(Object.entries(q).filter(([, v]) => v !== '').map(([k, v]) => [k, String(v)]))}`),
+  transaction: (type: string, id: string) =>
+    call<{ summary: Tx; record: Row; related: { type: string; id: string; state: Tx['state']; at: string }[]; disputes: { id: string; status: string }[] }>('GET', `/v1/admin/transactions/${type}/${encodeURIComponent(id)}`),
+  linkedAccounts: (address: string) => call<{ items: { chain: string; network: string; address: string }[] }>('GET', `/v1/admin/users/${address}/accounts`),
+  treasuryActivity: () => call<{ items: { account: string; at: string; dir: 'in' | 'out'; asset: string; amount: string; other: string; txHash: string }[]; errors: string[] }>('GET', '/v1/admin/treasury/activity'),
+  caseOf: (id: string) =>
     call<{
-      series: { day: string; ok: number; failed: number }[]
+      dispute: { assignee: string | null; priority: string; created_at: string; answered_at: string | null; answered_by: string | null; answer: string | null }
+      notes: { id: string; note: string; author: string; created_at: string }[]
+      history: { title: string; status: string; at: string }[]
+      others: { id: string; status: string; reason: string; created_at: string }[]
+      staff: string[]
+    }>('GET', `/v1/admin/disputes/${id}/case`),
+  triage: (id: string, b: { assignee?: string | null; priority?: string }) => call<{ ok: true }>('POST', `/v1/admin/disputes/${id}/triage`, b),
+  caseNote: (id: string, note: string) => call<{ ok: true }>('POST', `/v1/admin/disputes/${id}/notes`, { note }),
+  metrics: (days: number, kind: string, from = '', to = '') =>
+    call<{
+      series: { day: string; ok: number; failed: number; ok_before: number; failed_before: number }[]
       totals: { p: 'now' | 'before'; ok: number; failed: number; active: number }[]
       volume: { p: 'now' | 'before'; asset: string; total: string }[]
       naira: { p: 'now' | 'before'; k: 'bought' | 'cashed'; total: string }[]
       fees: { p: 'now' | 'before'; total: string }[]
-    }>('GET', `/v1/admin/metrics?days=${days}&kind=${kind}`),
+    }>('GET', `/v1/admin/metrics?days=${days}&kind=${kind}${from && to ? `&from=${from}&to=${to}` : ''}`),
   health: () => call<{ checkedAt: string; checks: { name: string; state: 'operational' | 'degraded' | 'down'; detail: string }[] }>('GET', '/v1/admin/health'),
   search: (q: string) => call<{ groups: { key: string; items: Row[] }[] }>('GET', `/v1/admin/search?q=${encodeURIComponent(q)}`),
-  owed: () => call<Record<'purchases' | 'refunds' | 'deposits' | 'fees', { n: number; total: string }>>('GET', '/v1/admin/owed'),
+  owed: () => call<Record<'purchases' | 'refunds' | 'deposits' | 'fees', { n: number; total: string; xlm?: string }>>('GET', '/v1/admin/owed'),
   removeStaff: (email: string) => call<{ ok: true }>('DELETE', `/v1/admin/staff/${encodeURIComponent(email)}`),
   // Actions
   forwardDeposit: (opId: string, wallet: string, confirmFailed: boolean, note?: string) => call<{ ok: true; tx: string }>('POST', `/v1/admin/deposits/${encodeURIComponent(opId)}/forward`, { wallet, confirmFailed, note: note || undefined }),
@@ -151,4 +166,19 @@ export const api = {
   stopRecurring: (id: string) => call<{ ok: true }>('POST', `/v1/admin/recurring/${id}/stop`, {}),
   /** The raw query string for a browse, for links and CSV export. */
   qs,
+}
+
+export interface Tx {
+  type: string
+  id: string
+  at: string
+  address: string | null
+  asset: string | null
+  amount: string | null
+  from_chain: string | null
+  to_chain: string | null
+  state: 'settled' | 'pending' | 'failed' | 'refunded'
+  tx_hash: string | null
+  ref: string | null
+  error: string | null
 }

@@ -1,6 +1,7 @@
 import { useAdmin } from '../lib/context'
 import { can, type Permission } from '../lib/roles'
 import { confirm } from './Confirm'
+import { CasePanel } from './CasePanel'
 import { useState, type ReactNode } from 'react'
 import { api, type Row } from '../lib/api'
 import { Button, Input, toast } from './ui'
@@ -9,7 +10,17 @@ import { Button, Input, toast } from './ui'
  * What staff can do to a row, by table. Each action asks for what it needs (a wallet, a note)
  * and calls `done` after it worked, so the list reloads.
  */
-export function Actions({ resource, row, done }: { resource: string; row: Row; done: () => void }): ReactNode {
+export function Actions(props: { resource: string; row: Row; done: () => void }): ReactNode {
+  if (props.resource !== 'disputes') return <Controls {...props} />
+  return (
+    <div className="w-full space-y-5">
+      <CasePanel id={String(props.row.id)} />
+      <Controls {...props} />
+    </div>
+  )
+}
+
+function Controls({ resource, row, done }: { resource: string; row: Row; done: () => void }): ReactNode {
   const [note, setNote] = useState('')
   const [wallet, setWallet] = useState(resource === 'deposits' ? '' : String(row.address ?? ''))
   const [busy, setBusy] = useState<string | null>(null)
@@ -29,7 +40,7 @@ export function Actions({ resource, row, done }: { resource: string; row: Row; d
   const status = String(row.status ?? '')
   const { role } = useAdmin()
   const needs: Permission = resource === 'deposits' || resource === 'recurring' ? 'money' : resource === 'disputes' ? 'disputes' : 'review'
-  if (hasActions(resource, row) && !can(role, needs)) return <p className="text-[13px] text-dim">Your role ({role}) can see this but not change it.</p>
+  if (hasActions(resource, row) && (resource !== 'disputes' || status === 'open') && !can(role, needs)) return <p className="text-[13px] text-dim">Your role ({role}) can see this but not change it.</p>
 
   if (resource === 'deposits' && canSend(row)) {
     const failed = status === 'failed'
@@ -156,7 +167,7 @@ export function hasActions(resource: string, row: Row) {
   return (
     (resource === 'deposits' && canSend(row)) ||
     ((resource === 'merchants' || resource === 'dev_requests') && s === 'pending') ||
-    (resource === 'disputes' && s === 'open') ||
+    resource === 'disputes' ||
     (resource === 'apps' && !row.revoked_at) ||
     (resource === 'webhooks' && s !== 'delivered') ||
     (resource === 'recurring' && row.active === true)
