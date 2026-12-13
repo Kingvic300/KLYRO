@@ -63,6 +63,8 @@ export function download(name: string, text: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
 
-export const TX_TYPE: Record<string, string> = { transfer: 'Transfer', deposit: 'Deposit', purchase: 'Naira purchase', cashout: 'Cash-out', bill: 'Bill', bridge_out: 'Cross-chain send', bridge_in: 'Cross-chain receive', cctp: 'USDC bridge (CCTP)', payment: 'Payment request' }
-export const CHAINS = ['stellar', 'ethereum', 'base', 'arbitrum', 'optimism', 'polygon', 'avalanche', 'solana', 'sui', 'starknet', 'bank', 'bill']
+export const TX_TYPE: Record<string, string> = { transfer: 'Transfer', deposit: 'Deposit', purchase: 'Naira purchase', cashout: 'Cash-out', bill: 'Bill', bridge_out: 'Cross-chain send', bridge_in: 'Cross-chain receive', cctp: 'USDC bridge (CCTP)', payment: 'Payment request', starknet: 'Starknet', onchain: 'Transfer', sui_rescue: 'Sui rescue', solana: 'Solana transfer', move: 'Network move' }
+/** Filled from the server at sign-in, so a chain added there shows up here by itself. */
+export const CHAINS: string[] = []
+export const setChains = (ids: string[]) => CHAINS.splice(0, CHAINS.length, ...ids)
 export const chainName = (c: string | null) => (!c ? 'unknown' : c === 'bank' ? 'Bank' : c === 'bill' ? 'Bill provider' : c[0]!.toUpperCase() + c.slice(1))

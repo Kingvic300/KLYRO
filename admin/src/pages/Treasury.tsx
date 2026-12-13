@@ -1,6 +1,7 @@
 import { api } from '../lib/api'
-import { ago, explorer, num } from '../lib/format'
+import { ago, chainName, explorer, num } from '../lib/format'
 import { useAdmin } from '../lib/context'
+import { assetTone } from '../lib/colors'
 import { Card, ErrorBox, Sk, Stat, cx, useLoad } from '../components/ui'
 import { Value } from '../components/Value'
 import { PageHead } from './Shell'
@@ -11,71 +12,89 @@ export default function Treasury() {
   const ov = useLoad(() => api.overview(), [])
   const owed = useLoad(() => api.owed(), [])
   const moves = useLoad(() => api.treasuryActivity(), [])
-  const held = ov.data?.accounts.deposit
+  const all = useLoad(() => api.holdings(), [])
+  // The same asset added up across every wallet and chain.
+  const totals = new Map<string, number>()
+  for (const w of all.data?.items ?? []) for (const a of w.assets) totals.set(a.asset, (totals.get(a.asset) ?? 0) + Number(a.amount))
+  const deposit = all.data?.items.find((w) => w.wallet === 'Deposit account')
   return (
     <>
       <PageHead title="Treasury" sub="What Klyro holds, and what it still has to deliver or give back." />
       {ov.error && <ErrorBox error={ov.error} onRetry={ov.reload} />}
       {owed.error && <ErrorBox error={owed.error} onRetry={owed.reload} />}
-      {!ov.data ? (
-        <Sk className="h-40 w-full rounded-xl" />
+      {ov.data && ov.data.accounts.paymaster?.xlm != null && Number(ov.data.accounts.paymaster.xlm) < ov.data.thresholds.paymasterMinXlm && (
+        <p className="mb-4 rounded-xl border border-bad/30 bg-bad/10 px-4 py-3 text-[13px] font-medium text-bad">
+          The paymaster is below {ov.data.thresholds.paymasterMinXlm} XLM. Top it up so fees keep being paid.
+        </p>
+      )}
+      {all.error ? (
+        <ErrorBox error={all.error} onRetry={all.reload} />
+      ) : !all.data ? (
+        <Sk className="h-48 w-full rounded-xl" />
       ) : (
-        <div className="grid gap-4 md:grid-cols-2">
-          {Object.entries(ov.data.accounts).map(([key, a]) => {
-            const low = key === 'paymaster' && a?.xlm != null && Number(a.xlm) < ov.data!.thresholds.paymasterMinXlm
-            return (
-              <Card key={key} title={key === 'paymaster' ? 'Paymaster' : 'Deposit account'} aside={a && <Value k="address" v={a.address} network={network} />}>
-                {!a ? (
-                  <p className="p-4 text-[13px] text-dim">Not set up on this server.</p>
-                ) : a.exists === false ? (
-                  <p className="p-4 text-[13px] text-bad">Not on the network yet. Fund it.</p>
+        <>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+            {[...totals].map(([asset, total]) => (
+              <div key={asset} className={cx('rounded-xl border p-4', assetTone(asset))}>
+                <p className="text-[13px] font-semibold">{asset}</p>
+                <p className="mt-2 font-display text-2xl font-semibold text-fg num">{num(total, 4)}</p>
+                <p className="text-xs text-dim">All wallets</p>
+              </div>
+            ))}
+          </div>
+          <h2 className="mt-8 mb-3 font-display text-base font-semibold">By wallet</h2>
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {all.data.items.map((w) => (
+              <Card key={w.wallet + w.chain} title={`${w.wallet}, ${chainName(w.chain)}`} aside={<Value k="address" v={w.address} network={network} />}>
+                {w.error ? (
+                  <p className="p-4 text-[13px] text-bad">Could not read: {w.error}</p>
                 ) : (
-                  <div className="grid grid-cols-2 gap-4 p-4">
-                    <div>
-                      <p className="micro">XLM</p>
-                      <p className={cx('mt-1 font-display text-2xl font-semibold num', low && 'text-bad')}>{num(a.xlm, 2)}</p>
-                    </div>
-                    <div>
-                      <p className="micro">USDC</p>
-                      <p className="mt-1 font-display text-2xl font-semibold num">{num(a.usdc, 2)}</p>
-                    </div>
-                    {low && <p className="col-span-2 text-[13px] text-bad">Below {ov.data!.thresholds.paymasterMinXlm} XLM. Top it up so fees keep being paid.</p>}
-                  </div>
+                  <ul className="divide-y divide-line">
+                    {w.assets.map((a) => (
+                      <li key={a.asset} className="flex items-center justify-between gap-3 px-4 py-2.5 text-[13px]">
+                        <span className={cx('rounded-md border px-2 py-0.5 text-xs font-semibold', assetTone(a.asset))}>{a.asset}</span>
+                        <span className="font-semibold num">{num(a.amount, 7)}</span>
+                      </li>
+                    ))}
+                  </ul>
                 )}
               </Card>
-            )
-          })}
-        </div>
+            ))}
+          </div>
+        </>
       )}
       <h2 className="mt-8 mb-3 font-display text-base font-semibold">Still to pay out</h2>
       {!owed.data ? (
         !owed.error && <Sk className="h-24 w-full rounded-xl" />
       ) : (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Stat label="Naira purchases to deliver" value={`${num(owed.data.purchases.total, 2)} USDC`} sub={`${owed.data.purchases.n} orders`} to="/r/onramp" />
-          <Stat label="Cash-out refunds" value={`${num(owed.data.refunds.total, 2)} USDC`} sub={`${owed.data.refunds.n} orders`} to="/r/cashout" />
-          <Stat label="Deposits held" value={`${num(owed.data.deposits.total, 2)} USDC`} sub={`${owed.data.deposits.n} waiting, plus ${num(owed.data.deposits.xlm, 2)} XLM`} to="/inbox?q=depUnmatched" />
+          <Stat label="Naira purchases to deliver" value={`${num(owed.data.purchases.total, 2)} USDC`} sub={`${owed.data.purchases.n} orders`} to="/transactions/deposits?type=purchase" />
+          <Stat label="Cash-out refunds" value={`${num(owed.data.refunds.total, 2)} USDC`} sub={`${owed.data.refunds.n} orders`} to="/transactions/deposits?type=cashout" />
+          <Stat label="Deposits held" value={`${num(owed.data.deposits.total, 2)} USDC`} sub={`${owed.data.deposits.n} waiting; other assets below`} to="/inbox?q=depUnmatched" />
           <Stat label="Fees people owe Klyro" value={`${num(owed.data.fees.total, 4)} USDC`} sub={`${owed.data.fees.n} wallets`} to="/r/users?show=fees" />
         </div>
       )}
 
-      {owed.data && held && held.exists !== false && (
+      {owed.data && deposit && !deposit.error && (
         <Card className="mt-4" title="Reconciliation: deposit account">
-          <ul className="divide-y divide-line">
-            {(
-              [
-                ['USDC', Number(held.usdc ?? 0), Number(owed.data.deposits.total)],
-                ['XLM', Number(held.xlm ?? 0), Number(owed.data.deposits.xlm ?? 0)],
-              ] as const
-            ).map(([asset, has, due]) => (
-              <li key={asset} className="flex flex-wrap justify-between gap-2 px-4 py-2.5 text-[13px]">
-                <span>
-                  Holds {num(has, 2)} {asset}, owes {num(due, 2)} to people
-                </span>
-                <span className={cx('font-semibold', has + 1e-7 < due ? 'text-bad' : 'text-mint')}>{has + 1e-7 < due ? `Short by ${num(due - has, 2)} ${asset}` : 'Covered'}</span>
-              </li>
-            ))}
-          </ul>
+          {!owed.data.byAsset.length ? (
+            <p className="px-4 py-3 text-[13px] text-dim">Nothing is being held for anyone.</p>
+          ) : (
+            <ul className="divide-y divide-line">
+              {owed.data.byAsset.map(({ asset, total }) => {
+                const has = Number(deposit.assets.find((a) => a.asset === asset)?.amount ?? 0)
+                const short = has + 1e-7 < Number(total)
+                return (
+                  <li key={asset} className="flex flex-wrap justify-between gap-2 px-4 py-2.5 text-[13px]">
+                    <span>
+                      Holds {num(has, 4)} {asset}, owes {num(total, 4)} to people
+                    </span>
+                    <span className={cx('font-semibold', short ? 'text-bad' : 'text-mint')}>{short ? `Short by ${num(Number(total) - has, 4)} ${asset}` : 'Covered'}</span>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
         </Card>
       )}
 

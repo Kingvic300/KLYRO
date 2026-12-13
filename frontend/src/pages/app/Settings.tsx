@@ -3,7 +3,7 @@ import { disablePush, enablePush, pushOn, pushSupported } from '../../lib/push'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { Bell, ChevronRight, Shuffle, Smile, Download, Eye, EyeOff, Fingerprint, Info, KeyRound, Loader2, Lock, Mail, Monitor, Moon, ShieldCheck, Smartphone, Sun, Timer, Trash2, Usb, Wallet } from 'lucide-react'
+import { Bell, LifeBuoy, ChevronRight, Shuffle, Smile, Download, Eye, EyeOff, Fingerprint, Info, KeyRound, Loader2, Lock, Mail, Monitor, Moon, ShieldCheck, Smartphone, Sun, Timer, Trash2, Usb, Wallet } from 'lucide-react'
 import { approve } from '../../components/Approval'
 import { toast, ErrorToast } from '../../components/Toast'
 import { Button, CopyText, Field, Segmented, Toggle, cx, ease, rise, useTheme } from '../../components/ui'
@@ -442,6 +442,7 @@ export default function Settings() {
         <div className="min-w-0 space-y-8">
           <Group title="Security">
             <Row icon={ShieldCheck} title="Security" sub="Limits, lock, devices, guardians, sign-in keys and backup" to="/app/security" />
+            <Row icon={LifeBuoy} title="Support" sub="Write to the Klyro team and read replies" to="/app/support" />
           </Group>
 
           <Group title="Account">

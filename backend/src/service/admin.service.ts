@@ -96,7 +96,7 @@ export class AdminService {
     const q = (sql: string) => ctx.db.query(sql).then(n0, () => 0)
     const n = stellarNet(ctx)
     const dep = depositAccount(ctx)
-    const [wallets, wallets7d, developers, apps, devPending, merchantsPending, depUnmatched, depFailed, cashoutStuck, cashoutRefundDue, onrampStuck, disputesOpen, webhooksDead, pendingLate, paymaster, deposit] = await Promise.all([
+    const [wallets, wallets7d, developers, apps, devPending, merchantsPending, depUnmatched, depFailed, cashoutStuck, cashoutRefundDue, onrampStuck, disputesOpen, supportOpen, webhooksDead, pendingLate, paymaster, deposit] = await Promise.all([
       q('select count(*)::int as n from stellar_accounts'),
       q(`select count(*)::int as n from stellar_accounts where created_at > now() - interval '7 days'`),
       q('select count(*)::int as n from dev_accounts'),
@@ -109,6 +109,7 @@ export class AdminService {
       q(`select count(*)::int as n from cashout_orders where status in ('refund_due', 'refunding')`),
       q(`select count(*)::int as n from onramp_orders where (status in ('processing', 'received') and updated_at < now() - interval '1 hour') or (error is not null and status <> 'delivered')`),
       q(`select count(*)::int as n from transaction_disputes where status = 'open'`),
+      q(`select count(*)::int as n from support_threads where status = 'open' and last_from = 'user'`),
       q(`select count(*)::int as n from webhook_deliveries where status = 'dead' and created_at > now() - interval '7 days'`),
       q(`select count(*)::int as n from stellar_events where status = 'pending' and at < now() - interval '15 minutes' and at > now() - interval '7 days'`),
       n ? balances(ctx, n.paymaster.publicKey()) : null,
@@ -117,7 +118,7 @@ export class AdminService {
     return ({
       network: n?.name ?? null,
       counts: { wallets, wallets7d, developers, apps },
-      attention: { webhooksDead, pendingLate, disputesOpen, devPending, merchantsPending, depUnmatched, depFailed, cashoutStuck, cashoutRefundDue, onrampStuck },
+      attention: { supportOpen, webhooksDead, pendingLate, disputesOpen, devPending, merchantsPending, depUnmatched, depFailed, cashoutStuck, cashoutRefundDue, onrampStuck },
       accounts: {
         paymaster: n ? { address: n.paymaster.publicKey(), ...paymaster } : null,
         deposit: dep ? { address: dep.publicKey(), ...deposit } : null,

@@ -1,6 +1,7 @@
 import { loadConfig } from './configuration/config'
 import { buildCtx } from './configuration/bootstrap'
 import { log } from './utils/log'
+import { startLogSink } from './data/log-sink'
 import { createApp } from './app'
 import { startWorkers } from './service/workers'
 
@@ -9,6 +10,7 @@ export async function main() {
   const ctx = await buildCtx(cfg)
   const { db, redis, chains } = ctx
   const app = createApp(ctx)
+  const stopLogSink = startLogSink(db)
   const stopWorkers = cfg.WORKERS ? startWorkers(ctx) : async () => {}
   const server = await app.listen(cfg.PORT, cfg.HOST)
   const nets = Object.values(chains).map((c) => `${c.net.name}(${c.net.programId.slice(0, 6)}…, paymaster=${c.paymaster?.kind ?? 'none'})`).join(' ')
@@ -21,6 +23,7 @@ export async function main() {
     server.close()
     await app.close()
     await stopWorkers()
+    await stopLogSink()
     await Promise.allSettled([db.end(), redis.quit()])
     process.exit(0)
   }

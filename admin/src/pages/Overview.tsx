@@ -1,6 +1,8 @@
 import { useState } from 'react'
+import { CHAINS, chainName } from '../lib/format'
+import { TONE, assetTone, type ToneName } from '../lib/colors'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, ArrowDownRight, ArrowUpRight, ChevronRight, RefreshCw } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, ChevronRight, Percent, RefreshCw, Users, XCircle } from 'lucide-react'
 import { api } from '../lib/api'
 import { ago, num } from '../lib/format'
 import { Trend } from '../components/Chart'
@@ -9,6 +11,7 @@ import { TxList } from '../components/TxList'
 import { PageHead } from './Shell'
 
 const ATTENTION: Record<string, string> = {
+  supportOpen: 'Support messages',
   pendingLate: 'Slow transactions',
   webhooksDead: 'Failed webhooks',
   disputesOpen: 'Disputes to answer',
@@ -25,11 +28,13 @@ const naira = (n: number) => `₦${Math.round(n).toLocaleString()}`
 export default function Overview() {
   const [days, setDays] = useState(30)
   const [kind, setKind] = useState('')
+  const [chain, setChain] = useState('')
+  const [line, setLine] = useState<'ok' | 'failed'>('ok')
   const [range, setRange] = useState({ from: '', to: '' })
   const custom = days === 0
   const ov = useLoad(() => api.overview(), [])
   const ready = !custom || (!!range.from && !!range.to && range.from <= range.to)
-  const m = useLoad(() => api.metrics(days || 30, kind, custom && ready ? range.from : '', custom && ready ? range.to : ''), [days, kind, range.from, range.to])
+  const m = useLoad(() => api.metrics(days || 30, kind, custom && ready ? range.from : '', custom && ready ? range.to : '', chain), [days, kind, chain, range.from, range.to])
   const h = useLoad(() => api.health(), [])
   const recent = useLoad(() => api.transactions({ limit: 10 }), [])
   const waiting = ov.data ? Object.entries(ov.data.attention).filter(([, n]) => n > 0) : []
@@ -56,7 +61,16 @@ export default function Overview() {
           <option value="deposit">Deposits</option>
           <option value="cashout">Cash-outs</option>
           <option value="bill">Bills</option>
+          <option value="swap">Swaps</option>
           <option value="bridge">Cross-chain</option>
+        </select>
+        <select value={chain} onChange={(e) => setChain(e.target.value)} aria-label="Chain" className={PICK}>
+          <option value="">All chains</option>
+          {CHAINS.map((c) => (
+            <option key={c} value={c}>
+              {chainName(c)}
+            </option>
+          ))}
         </select>
         <select value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="Period" className={PICK}>
           <option value={1}>24 hours</option>
@@ -81,113 +95,117 @@ export default function Overview() {
       {m.error && <ErrorBox error={m.error} onRetry={m.reload} />}
 
       {!d || !ov.data ? (
-        <Sk className="h-44 w-full rounded-xl" />
+        <Sk className="h-56 w-full rounded-xl" />
       ) : (
-        <div className="card overflow-hidden">
-          <div className="grid gap-px bg-line sm:grid-cols-3 [&>*]:bg-panel">
-            <Figure big label="Successful transactions" value={now.ok.toLocaleString()} now={now.ok} before={before.ok} />
-            <Figure big label="Success rate" value={now.rate === null ? '—' : `${now.rate.toFixed(1)}%`} now={now.rate ?? 0} before={before.rate ?? 0} />
-            <div className="p-5">
-              <p className="text-[13px] text-dim">Transfer volume</p>
-              {!assets.length && <p className="mt-2 font-display text-[28px] leading-none font-semibold">—</p>}
-              {assets.map((a) => (
-                <p key={a} className="mt-2 font-display text-[22px] leading-tight font-semibold num">
-                  {num(vol('now', a), 2)} <span className="text-sm text-dim">{a}</span>
-                </p>
-              ))}
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-px border-t border-line bg-line md:grid-cols-3 xl:grid-cols-6 [&>*]:bg-panel">
-            <Figure label="Wallets" value={ov.data.counts.wallets.toLocaleString()} />
-            <Figure label="Active wallets" value={now.active.toLocaleString()} now={now.active} before={before.active} />
-            <Figure label="Failed" value={now.failed.toLocaleString()} now={now.failed} before={before.failed} lowerIsBetter />
-            <Figure label="Naira bought" value={naira(now.bought)} now={now.bought} before={before.bought} />
-            <Figure label="Naira cashed out" value={naira(now.cashed)} now={now.cashed} before={before.cashed} />
-            <Figure label="Fees earned" value={`${num(now.fees, 2)} USDC`} now={now.fees} before={before.fees} />
-          </div>
+        <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          <Hero tone="green" icon={CheckCircle2} label="Successful transactions" value={now.ok.toLocaleString()} now={now.ok} before={before.ok} />
+          <Hero tone="blue" icon={Percent} label="Success rate" value={now.rate === null ? '—' : `${now.rate.toFixed(1)}%`} now={now.rate ?? 0} before={before.rate ?? 0} />
+          <Hero tone="violet" icon={Users} label="Active wallets" value={now.active.toLocaleString()} now={now.active} before={before.active} note={`of ${ov.data.counts.wallets.toLocaleString()} wallets`} />
+          <Hero tone="red" icon={XCircle} label="Failed" value={now.failed.toLocaleString()} now={now.failed} before={before.failed} lowerIsBetter />
         </div>
       )}
 
-      <div className="mt-4 grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
-        <div className="min-w-0 space-y-4">
-          <div className="grid gap-4 lg:grid-cols-2">
-            {(['ok', 'failed'] as const).map((k) => (
-              <Card key={k} title={k === 'ok' ? 'Successful, by day' : 'Failed, by day'}>
-                <div className="p-4">{d ? <Trend series={series(k)} previous={d.series.map((x) => (k === 'ok' ? x.ok_before : x.failed_before))} /> : <Sk className="h-[250px] w-full" />}</div>
-              </Card>
-            ))}
-          </div>
-
-          <Card title="Latest activity" aside={<Link to="/transactions" className="flex items-center gap-0.5 text-[12px] text-dim hover:text-fg">All transactions <ChevronRight className="size-3.5" /></Link>}>
-            {recent.error ? <ErrorBox error={recent.error} onRetry={recent.reload} /> : !recent.data ? <SkList rows={5} avatar={false} /> : <TxList items={recent.data.items} />}
-          </Card>
+      {!!waiting.length && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-amber/30 bg-amber/10 px-4 py-3">
+          <AlertTriangle className="size-4 text-amber" />
+          <span className="text-[13px] font-semibold">Needs attention</span>
+          {waiting.map(([k, n]) => (
+            <Link key={k} to={`/inbox?q=${k}`} className="rounded-full border border-line-strong bg-panel px-3 py-1 text-[13px] hover:border-amber">
+              {ATTENTION[k] ?? k} <b className="num">{n}</b>
+            </Link>
+          ))}
         </div>
+      )}
 
-        <div className="order-first space-y-4 xl:order-none">
-          <Card title="Attention required" aside={waiting.length ? <Link to="/inbox" className="text-[12px] font-semibold text-acid-ink hover:underline">Open inbox</Link> : null}>
-            {!ov.data ? (
-              <SkList rows={2} avatar={false} />
-            ) : !waiting.length ? (
-              <p className="px-4 py-3.5 text-[13px] text-dim">Nothing is waiting.</p>
-            ) : (
-              <ul className="divide-y divide-line">
-                {waiting.map(([k, n]) => (
-                  <li key={k}>
-                    <Link to={`/inbox?q=${k}`} className="flex items-center gap-3 px-4 py-2.5 text-[13px] hover:bg-raise/50">
-                      <AlertTriangle className="size-3.5 shrink-0 text-acid-ink" />
-                      <span className="flex-1">{ATTENTION[k] ?? k}</span>
-                      <span className="font-semibold num">{n}</span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
-
-          <Card title="System health" aside={h.data && <span className="text-xs text-dim">Checked {ago(h.data.checkedAt)}</span>}>
-            {h.error ? (
-              <ErrorBox error={h.error} onRetry={h.reload} />
-            ) : !h.data ? (
-              <SkList rows={5} avatar={false} />
-            ) : (
-              <ul className="divide-y divide-line">
-                {h.data.checks.map((c) => (
-                  <li key={c.name} className="px-4 py-2.5 text-[13px]">
-                    <div className="flex items-center justify-between gap-3">
-                      <span>{c.name}</span>
-                      <span className={cx('flex items-center gap-1.5 text-xs font-medium', c.state === 'down' ? 'text-bad' : c.state === 'degraded' ? 'text-warn' : 'text-mint')}>
-                        <span className="size-1.5 rounded-full bg-current" />
-                        {c.state[0]!.toUpperCase() + c.state.slice(1)}
-                      </span>
-                    </div>
-                    {c.state !== 'operational' && <p className="mt-1 text-xs text-dim [overflow-wrap:anywhere]">{c.detail}</p>}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
-        </div>
+      <div className="mt-3 grid items-stretch gap-3 xl:grid-cols-[minmax(0,1fr)_22rem]">
+        <Card
+          title="Transactions by day"
+          aside={
+            <span className="flex gap-1">
+              {(['ok', 'failed'] as const).map((k) => (
+                <button key={k} aria-pressed={line === k} onClick={() => setLine(k)} className={cx('rounded-full px-3 py-0.5 text-xs font-semibold', line !== k ? 'text-dim hover:text-fg' : k === 'ok' ? 'bg-mint/15 text-mint' : 'bg-bad/15 text-bad')}>
+                  {k === 'ok' ? 'Successful' : 'Failed'}
+                </button>
+              ))}
+            </span>
+          }
+        >
+          <div className="p-4">{d ? <Trend tone={line === 'ok' ? 'text-mint' : 'text-bad'} series={series(line)} previous={d.series.map((x) => (line === 'ok' ? x.ok_before : x.failed_before))} /> : <Sk className="h-[250px] w-full" />}</div>
+        </Card>
+        <Card title="Money moved">
+          {!d ? (
+            <SkList rows={5} avatar={false} />
+          ) : (
+            <ul className="divide-y divide-line text-[13px]">
+              {assets.map((a) => (
+                <Money key={a} tone={assetTone(a)} label={`${a} sent`} value={`${num(vol('now', a), 2)} ${a}`} />
+              ))}
+              <Money tone={TONE.amber} label="Naira bought" value={naira(now.bought)} />
+              <Money tone={TONE.pink} label="Naira cashed out" value={naira(now.cashed)} />
+              <Money tone={TONE.orange} label="Fees earned" value={`${num(now.fees, 2)} USDC`} />
+            </ul>
+          )}
+        </Card>
       </div>
 
+      <div className="mt-3">
+        <Card title="System health" aside={h.data && <span className="text-xs text-dim">Checked {ago(h.data.checkedAt)}</span>}>
+          {h.error ? (
+            <ErrorBox error={h.error} onRetry={h.reload} />
+          ) : !h.data ? (
+            <Sk className="m-4 h-10" />
+          ) : (
+            <ul className="flex flex-wrap gap-2 p-4">
+              {h.data.checks.map((c) => (
+                <li key={c.name} title={c.detail} className={cx('rounded-lg border px-3 py-1.5 text-[13px]', TONE[c.state === 'down' ? 'red' : c.state === 'degraded' ? 'amber' : 'green'])}>
+                  <b>{c.name}</b> {c.state}
+                  {c.state !== 'operational' && <span className="block max-w-xs truncate text-xs">{c.detail}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
+
+      <div className="mt-3">
+        <Card title="Latest activity" aside={<Link to="/transactions" className="flex items-center gap-0.5 text-[12px] text-dim hover:text-fg">All transactions <ChevronRight className="size-3.5" /></Link>}>
+          {recent.error ? <ErrorBox error={recent.error} onRetry={recent.reload} /> : !recent.data ? <SkList rows={5} avatar={false} /> : <TxList items={recent.data.items} changed={recent.reload} />}
+        </Card>
+      </div>
     </>
   )
 }
 
 const PICK = 'h-9 rounded-lg border border-line-strong bg-panel px-2.5 text-[13px]'
 
-function Figure({ label, value, now, before, big, lowerIsBetter }: { label: string; value: string; now?: number; before?: number; big?: boolean; lowerIsBetter?: boolean }) {
-  const pct = now !== undefined && before ? Math.round(((now - before) / before) * 100) : null
+function Hero({ tone, icon: Icon, label, value, now, before, note, lowerIsBetter }: { tone: ToneName; icon: typeof Users; label: string; value: string; now: number; before: number; note?: string; lowerIsBetter?: boolean }) {
+  const pct = before ? Math.round(((now - before) / before) * 100) : null
   const good = pct !== null && (lowerIsBetter ? pct <= 0 : pct >= 0)
   return (
-    <div className={big ? 'p-5' : 'p-4'}>
-      <p className="text-[13px] text-dim">{label}</p>
-      <p className={cx('mt-2 font-display leading-none font-semibold tracking-tight num', big ? 'text-[28px]' : 'text-lg')}>{value}</p>
-      {pct !== null && (
-        <p className={cx('mt-2 flex items-center text-xs font-medium num', good ? 'text-mint' : 'text-bad')}>
-          {pct >= 0 ? <ArrowUpRight className="size-3.5" /> : <ArrowDownRight className="size-3.5" />}
-          {Math.abs(pct)}% <span className="ml-1 font-normal text-dim">vs previous</span>
-        </p>
-      )}
+    <div className={cx('rounded-2xl border p-4 sm:p-5', TONE[tone])}>
+      <p className="flex items-center gap-2 text-[13px] font-semibold">
+        <Icon className="size-4" /> {label}
+      </p>
+      <p className="mt-3 font-display text-[32px] leading-none font-semibold tracking-tight text-fg num">{value}</p>
+      <p className="mt-2 text-xs text-dim">
+        {pct !== null ? (
+          <span className={cx('font-semibold', good ? 'text-mint' : 'text-bad')}>
+            {pct >= 0 ? 'Up' : 'Down'} {Math.abs(pct)}%
+          </span>
+        ) : (
+          (note ?? 'Nothing earlier to compare')
+        )}
+        {pct !== null && ' on the period before'}
+      </p>
     </div>
+  )
+}
+
+function Money({ tone, label, value }: { tone: string; label: string; value: string }) {
+  return (
+    <li className="flex items-center justify-between gap-3 px-4 py-3">
+      <span className={cx('rounded-md border px-2 py-0.5 text-xs font-semibold', tone)}>{label}</span>
+      <span className="font-display text-base font-semibold num">{value}</span>
+    </li>
   )
 }

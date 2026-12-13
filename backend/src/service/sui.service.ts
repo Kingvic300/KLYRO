@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common'
+import { chainEvent } from './chain-events'
 import { assertChainEnabled } from '../chains/switches'
 import type { Request } from 'express'
 import { p256 } from '@noble/curves/nist.js'
@@ -178,7 +179,7 @@ export class SuiService {
     const i = parseBody(req, submitSchema)
     const raw = await ctx.redis.getdel(`sui:prep:${i.id}`)
     if (!raw) throw bad('This request expired. Review it again.', 'expired')
-    const prep = JSON.parse(raw) as { bytes: string; sender: string; challenge: string; plan?: SuiPlan | null }
+    const prep = JSON.parse(raw) as { bytes: string; sender: string; challenge: string; plan?: SuiPlan | null; request?: { wallet?: string; to: string; asset: string; amount: string } }
     const key = decodeB64(i.publicKey)
     const compressed = key.length === 33 ? key : p256.Point.fromHex(Buffer.from(key).toString('hex')).toBytes(true)
     const ms = prep.plan ? planMultisig(prep.plan) : null
@@ -194,6 +195,9 @@ export class SuiService {
     const userSig = ms ? ms.publicKey.combinePartialSignatures([own]) : own
     const signatures = selfPaid(bytes, prep.sender) ? [userSig] : [userSig, (await n.sponsor.signTransaction(bytes)).signature]
     const res = await n.client.executeTransaction({ transaction: bytes, signatures })
+    const sent = res.Transaction ?? res.FailedTransaction!
+    const q = prep.request
+    await chainEvent(ctx, { chain: 'sui', network: n.name, wallet: q?.wallet ?? prep.sender, from: prep.sender, to: q?.to, asset: q?.asset, amount: q?.amount, txHash: sent.digest, status: res.$kind === 'Transaction' && sent.status.success ? 'confirmed' : 'failed' })
     const t = res.Transaction ?? res.FailedTransaction!
     if (res.$kind !== 'Transaction' || !t.status.success) {
       const why = !t.status.success ? t.status.error.message : 'Sui refused the transaction.'

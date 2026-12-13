@@ -363,6 +363,21 @@ export const stellarConfig = () =>
     return { enabled: false }
   }))
 
+export interface SupportThread {
+  id: string
+  subject: string
+  status: 'open' | 'closed'
+  lastFrom: 'user' | 'staff'
+  updatedAt: string
+}
+export interface SupportMessage {
+  id: string
+  fromStaff: boolean
+  author: string
+  body: string
+  at: string
+}
+
 export const stellar = {
   health: () => call<{ ok: boolean; latencyMs: number; ledger: number | null; status: string; network: string }>('GET', '/v1/stellar/health'),
   state: (address: string) => call<AccountState>('GET', `/v1/stellar/accounts/${address}/state`),
@@ -392,6 +407,11 @@ export const stellar = {
   asksIncoming: (address: string) => call<{ items: IncomingAsk[] }>('GET', `/v1/stellar/accounts/${address}/asks/incoming`, undefined, true),
   declineAsk: (address: string, id: string) => call<{ ok: true }>('POST', `/v1/stellar/accounts/${address}/asks/${encodeURIComponent(id)}/decline`, {}, true),
   /** Disputes: say a transaction went wrong. Some are answered at once (already sent back or refunded). */
+  /** Support: messages between this wallet and the Klyro team. */
+  support: (address: string) => call<{ items: SupportThread[] }>('GET', `/v1/stellar/accounts/${address}/support`, undefined, true),
+  supportThread: (address: string, id: string) => call<{ thread: SupportThread; messages: SupportMessage[] }>('GET', `/v1/stellar/accounts/${address}/support/${id}`, undefined, true),
+  supportOpen: (address: string, subject: string, message: string) => call<{ thread: SupportThread; messages: SupportMessage[] }>('POST', `/v1/stellar/accounts/${address}/support`, { subject, message }, true),
+  supportWrite: (address: string, id: string, message: string) => call<{ thread: SupportThread; messages: SupportMessage[] }>('POST', `/v1/stellar/accounts/${address}/support/${id}/messages`, { message }, true),
   disputes: (address: string) => call<{ items: Dispute[] }>('GET', `/v1/stellar/accounts/${address}/disputes`, undefined, true),
   dispute: (address: string, body: { txHash: string; reason: DisputeReason; details?: string }) => call<{ dispute: Dispute }>('POST', `/v1/stellar/accounts/${address}/disputes`, body, true),
   month: (address: string, month?: string) => call<MonthSummary>('GET', `/v1/stellar/accounts/${address}/month${month ? `?month=${month}` : ''}`, undefined, true),

@@ -38,12 +38,13 @@ export class StaffUsersService {
   /** Money Klyro still has to deliver or give back, to set against the balances it holds. */
   async owed() {
     const one = async (sql: string) => (await this.ctx.db.query(sql)).rows[0] as { n: number; total: string; xlm?: string }
-    const [purchases, refunds, deposits, fees] = await Promise.all([
+    const [purchases, refunds, deposits, fees, byAsset] = await Promise.all([
       one(`select count(*)::int as n, coalesce(sum(deliver_usdc::numeric), 0)::text as total from onramp_orders where status in ('processing', 'received')`),
       one(`select count(*)::int as n, coalesce(sum(amount_usdc::numeric), 0)::text as total from cashout_orders where status in ('refund_due', 'refunding')`),
       one(`select count(*)::int as n, coalesce(sum(amount::numeric) filter (where asset = 'USDC'), 0)::text as total, coalesce(sum(amount::numeric) filter (where asset = 'XLM'), 0)::text as xlm from stellar_deposits where status in ('unmatched', 'failed')`),
       one(`select count(*)::int as n, coalesce(sum(usdc::numeric), 0)::text as total from stellar_fees_owed where usdc::numeric > 0`),
+      this.ctx.db.query(`select asset, sum(amount::numeric)::text as total from stellar_deposits where status in ('unmatched', 'failed') group by asset order by asset`),
     ])
-    return { purchases, refunds, deposits, fees }
+    return { purchases, refunds, deposits, fees, byAsset: byAsset.rows as { asset: string; total: string }[] }
   }
 }

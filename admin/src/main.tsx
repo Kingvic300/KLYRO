@@ -1,4 +1,5 @@
 import { StrictMode, lazy, useEffect, useState } from 'react'
+import { setChains } from './lib/format'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import './index.css'
@@ -18,8 +19,9 @@ import type { Role } from './lib/roles'
 // Pages opened less often are fetched when first visited.
 const Analytics = lazy(() => import('./pages/Analytics'))
 const Staff = lazy(() => import('./pages/Staff'))
-const System = lazy(() => import('./pages/System'))
-const Data = lazy(() => import('./pages/Data'))
+const ServerLog = lazy(() => import('./pages/ServerLog'))
+const ErrorLog = lazy(() => import('./pages/ErrorLog'))
+const Developers = lazy(() => import('./pages/Developers'))
 const Treasury = lazy(() => import('./pages/Treasury'))
 const Transactions = lazy(() => import('./pages/Transactions'))
 
@@ -32,8 +34,11 @@ function App() {
   useEffect(() => {
     if (!s) return setReady(null)
     setError(null)
-    Promise.all([api.me(), api.catalog(), api.overview().catch(() => null)]).then(
-      ([me, cat, ov]) => setReady({ email: me.email, role: me.role, resources: cat.resources, network: ov?.network ?? null }),
+    Promise.all([api.me(), api.catalog(), api.overview().catch(() => null), api.chainList().catch(() => ({ items: ['stellar'] }))]).then(
+      ([me, cat, ov, ch]) => {
+        setChains(ch.items)
+        setReady({ email: me.email, role: me.role, resources: cat.resources, network: ov?.network ?? null })
+      },
       (e: Error) => setError(e.message),
     )
   }, [s, n])
@@ -61,10 +66,13 @@ function App() {
           <Route path="analytics" element={<Analytics />} />
           <Route path="treasury" element={<Treasury />} />
           <Route path="transactions" element={<Transactions key="all" />} />
-          <Route path="cross-chain" element={<Transactions key="cross" cross />} />
-          <Route path="data" element={<Data />} />
+          <Route path="transactions/cross-chain" element={<Transactions key="cross" view="cross" />} />
+          <Route path="transactions/deposits" element={<Transactions key="deposits" view="deposits" />} />
+          <Route path="transactions/bills" element={<Transactions key="bills" view="bills" />} />
+          <Route path="developers" element={<Developers />} />
           <Route path="staff" element={<Staff />} />
-          <Route path="system" element={<System />} />
+          <Route path="system" element={<ServerLog />} />
+          <Route path="errors" element={<ErrorLog />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

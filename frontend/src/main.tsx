@@ -17,6 +17,7 @@ import AppShell from './pages/app/AppShell'
 import Swap from './pages/app/Swap'
 import Contacts from './pages/app/Contacts'
 import Settings from './pages/app/Settings'
+import Support from './pages/app/Support'
 import DeleteAccount from './pages/app/DeleteAccount'
 import Recover from './pages/app/Recover'
 import RecoverWallet from './pages/RecoverWallet'
@@ -90,6 +91,7 @@ const router = createBrowserRouter([
       { path: 'sessions', element: <Navigate to="/app/security/devices" replace /> },
       { path: 'controls', element: <Navigate to="/app/security" replace /> },
       { path: 'settings', element: <Settings /> },
+      { path: 'support', element: <Support /> },
       { path: 'delete-account', element: <DeleteAccount /> },
       { path: 'security', element: <Security /> },
       { path: 'guardian', element: <GuardianApprove /> },

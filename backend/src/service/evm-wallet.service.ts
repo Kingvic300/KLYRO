@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common'
+import { chainEvent } from './chain-events'
 import type { Request } from 'express'
 import { p256 } from '@noble/curves/nist.js'
 import { formatUnits, getAddress, isAddress, parseUnits, type Hex } from 'viem'
@@ -197,7 +198,7 @@ export class EvmWalletService {
     const i = parseBody(req, submitSchema)
     const raw = await ctx.redis.getdel(`evm:prep:${i.id}`)
     if (!raw) throw bad('This request expired. Review it again.', 'expired')
-    const prep = JSON.parse(raw) as { op: Record<keyof Op06, string>; hash: Hex; ownerIndex: number; network: string; wallet: string; request: { publicKey: string } }
+    const prep = JSON.parse(raw) as { op: Record<keyof Op06, string>; hash: Hex; ownerIndex: number; network: string; wallet: string; request: { publicKey: string; to: string; asset: string; amount: string } }
     const n = evmNet(ctx, prep.network) as EvmNet
     const key = decodeB64(i.publicKey)
     if (!sameKey(key, decodeB64(prep.request.publicKey))) throw bad('That passkey is not the one this was prepared for.')
@@ -207,14 +208,17 @@ export class EvmWalletService {
     const rs = normalizeSignature(a.signature)
     if (!rs) throw bad('That passkey signature could not be read.')
     const op = { ...opIn(prep.op), signature: walletSignature(prep.ownerIndex, a.authenticatorData, a.clientDataJSON, rs) }
+    const sent = { chain: n.id.split('-')[0]!, network: n.id, wallet: prep.wallet, to: prep.request.to, asset: prep.request.asset === 'native' ? n.native.symbol : prep.request.asset, amount: prep.request.amount }
     let res: Awaited<ReturnType<typeof submitOperation>>
     try {
       res = await submitOperation(ctx, n, op)
     } catch (e) {
       ctx.log.warn({ err: (e as Error).message, network: n.id, wallet: prep.wallet }, 'evm operation refused')
+      await chainEvent(ctx, { ...sent, status: 'failed', error: (e as Error).message })
       throw new ApiError(422, 'refused', `${n.name} refused the transaction. Nothing was sent.`)
     }
     await countOp(ctx, n.id)
+    await chainEvent(ctx, { ...sent, txHash: res.hash, status: res.success ? 'confirmed' : 'failed' })
     const day = `evm:ops:${prep.wallet}:${n.id}:${today()}`
     await ctx.redis.multi().incr(day).expire(day, 2 * 86_400).exec()
     if (!res.success) throw new ApiError(422, 'refused', `The transaction ran on ${n.name} but did not go through. Nothing was sent. ${res.explorer}`)

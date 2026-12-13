@@ -1,14 +1,19 @@
 /** Admin overview numbers, health and search. Everything here is read from recorded rows or checked live. */
 import type { Ctx } from '../../configuration/context'
 import { networkReadiness } from '../health.service'
+import { adapters } from '../../chains/adapters'
+import { CHAIN_IDS } from '../../gateway/market'
+import { evmNets, publicClient } from '../../gateway/evm-wallet'
+import { suiNet } from '../../gateway/sui'
+import { starknetNet } from '../starknet/net'
 import { server } from '../stellar/core'
 import { stellarNet } from '../stellar/net'
 import { browse, type ResourceKey } from './browse'
 
-const TX_KINDS = ['transfer', 'bill', 'cashout', 'bridge', 'deposit']
+const TX_KINDS = ['transfer', 'swap', 'bill', 'cashout', 'bridge', 'deposit']
 
 /** The period against the one before it. Volume is per asset: assets are never added together. */
-export async function metrics(ctx: Ctx, days: number, kind: string, from?: string, to?: string) {
+export async function metrics(ctx: Ctx, days: number, kind: string, from?: string, to?: string, chain = '') {
   // A custom range is its own length, ending on its last day.
   const span = from && to ? Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1 : days
   const d = Math.min(Math.max(span || 1, 1), 180)
@@ -27,21 +32,22 @@ export async function metrics(ctx: Ctx, days: number, kind: string, from?: strin
               count(e.id) filter (where e.status = 'confirmed' and e.at::date <> s.g::date)::int as ok_before,
               count(e.id) filter (where e.status = 'failed' and e.at::date <> s.g::date)::int as failed_before
          from generate_series($2::date - ($1::int - 1), $2::date, interval '1 day') s(g)
-         left join stellar_events e on e.at::date in (s.g::date, s.g::date - $1::int) and e.kind = any($3)
+         left join (select *, row_number() over () as id from all_events where $4 = '' or chain = $4) e on e.at::date in (s.g::date, s.g::date - $1::int) and e.kind = any($3)
         group by s.g order by s.g`,
-      [d, last, kinds],
+      [d, last, kinds, chain],
     ),
     rows(
       `select ${p('at')} as p, count(*) filter (where status = 'confirmed')::int as ok, count(*) filter (where status = 'failed')::int as failed,
-              count(distinct address)::int as active
-         from stellar_events where ${w('at')} and kind = any($3) group by 1`,
-      [d, last, kinds],
+              count(distinct wallet)::int as active
+         from all_events where ${w('at')} and kind = any($3) and ($4 = '' or chain = $4) group by 1`,
+      [d, last, kinds, chain],
     ),
     rows(
-      `select detail->'action'->>'asset' as asset, ${p('at')} as p, sum((detail->'action'->>'amount')::numeric)::text as total
-         from stellar_events
-        where ${w('at')} and kind = 'transfer' and status = 'confirmed' and detail->'action'->>'amount' ~ '^[0-9]+(\\.[0-9]+)?$' and detail->'action'->>'asset' is not null
+      `select asset, ${p('at')} as p, sum(amount::numeric)::text as total
+         from all_events
+        where ${w('at')} and kind = 'transfer' and status = 'confirmed' and amount ~ '^[0-9]+(\\.[0-9]+)?$' and asset is not null and ($3 = '' or chain = $3)
         group by 1, 2`,
+      [d, last, chain],
     ),
     rows(
       `select 'bought' as k, ${p('created_at')} as p, coalesce(sum(amount_ngn::numeric), 0)::text as total from onramp_orders where ${w('created_at')} and status = 'delivered' group by 2
@@ -96,6 +102,9 @@ export async function health(ctx: Ctx) {
           }),
         ]
       : []),
+    ...(starknetNet(ctx) ? [timed('Starknet RPC', () => starknetNet(ctx)!.provider.getBlockNumber())] : []),
+    ...(suiNet(ctx) ? [timed('Sui RPC', () => suiNet(ctx)!.client.getReferenceGasPrice())] : []),
+    ...evmNets(ctx).map((e) => timed(`${e.name} RPC`, () => publicClient(e).getBlockNumber())),
     errors('Naira purchases', from('onramp_orders', `error is not null and status <> 'delivered'`, 'error')),
     errors('Cash-outs', from('cashout_orders', `error is not null and status not in ('success', 'refunded', 'expired')`, 'error')),
     errors('Webhook delivery', from('webhook_deliveries', `status = 'dead'`, 'last_error')),
@@ -105,7 +114,7 @@ export async function health(ctx: Ctx) {
   return { checkedAt: new Date().toISOString(), checks }
 }
 
-const SEARCHED: ResourceKey[] = ['users', 'events', 'payments', 'deposits', 'cashout', 'onramp', 'disputes', 'merchants', 'apps']
+const SEARCHED: ResourceKey[] = ['users', 'events', 'payments', 'deposits', 'cashout', 'onramp', 'disputes', 'support', 'merchants', 'apps']
 
 /** The same search each table uses, over the things staff look for. */
 export async function search(ctx: Ctx, q: string) {
@@ -115,4 +124,14 @@ export async function search(ctx: Ctx, q: string) {
     SEARCHED.map(async (key) => ({ key, items: (await browse(ctx, key, { q: term, limit: 4 }).catch(() => ({ items: [] }))).items as Record<string, unknown>[] })),
   )
   return { groups: groups.filter((g) => g.items.length) }
+}
+
+/**
+ * Every chain Klyro supports, from the server's own registry, so a chain added there appears in Admin
+ * without a change here. Anything that already has recorded activity is included too.
+ */
+export async function chains(ctx: Ctx) {
+  const seen = (await ctx.db.query('select distinct chain from all_events union select distinct chain from chain_accounts')).rows.map((r) => r.chain as string)
+  const ids = [...new Set<string>([...CHAIN_IDS, ...evmNets(ctx).map((n) => n.id.split('-')[0]!), ...adapters(ctx).map((a) => a.chain), ...seen])].filter((c) => c !== 'evm') // 'evm' is the family, not a chain
+  return { items: ids }
 }

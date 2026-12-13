@@ -68,7 +68,7 @@ export class StellarAuthGuard implements CanActivate {
     const p = (req.params as Record<string, string>).address
     if (p && p !== address) throw new ApiError(403, 'forbidden', 'This sign-in is for another account.')
     // A locked wallet can still read, and can still report a problem.
-    if (req.method !== 'GET' && !/\/disputes\/?$/.test(req.path)) await assertNotLocked(this.ctx, address)
+    if (req.method !== 'GET' && !/\/(disputes|support(\/[^/]+\/messages)?)\/?$/.test(req.path)) await assertNotLocked(this.ctx, address)
     vars(req).set('stellarAddress', address)
     return true
   }

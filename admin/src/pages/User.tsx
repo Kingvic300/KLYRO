@@ -227,7 +227,7 @@ function History({ address }: { address: string }) {
         </Card>
       )}
       <Card title="Latest transactions">
-        {tx.error ? <ErrorBox error={tx.error} onRetry={tx.reload} /> : !tx.data ? <Sk className="m-4 h-24" /> : <TxList items={tx.data.items} wallet={false} />}
+        {tx.error ? <ErrorBox error={tx.error} onRetry={tx.reload} /> : !tx.data ? <Sk className="m-4 h-24" /> : <TxList items={tx.data.items} />}
       </Card>
       {!!audit.data?.items.length && (
         <Card title="What staff did to this wallet">

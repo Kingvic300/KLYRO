@@ -1,56 +1,30 @@
 import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { ArrowLeftRight, Banknote, Boxes, ChartLine, ChevronRight, Code2, CornerDownLeft, Database, Download, Gauge, HandCoins, Inbox, KeyRound, Landmark, LogOut, Menu, MessageSquareWarning, Moon, PanelLeft, ReceiptText, ScrollText, Search, Server, ShieldCheck, Shuffle, Store, Sun, Upload, Users, Wallet, Webhook, X } from 'lucide-react'
+import { ArrowLeftRight, Code2, CornerDownLeft, Gauge, Inbox, LogOut, Menu, Moon, PanelLeft, Search, Server, ShieldCheck, Sun, Users, Wallet, X } from 'lucide-react'
 import { api, setSession, type Row } from '../lib/api'
 import { useAdmin } from '../lib/context'
 import { STELLAR_ADDR } from '../lib/format'
 import { cx, Sk } from '../components/ui'
 
-/** The menu, by the job being done. A group can be folded away; All data holds every other table. */
-const NAV: { group: string; items: { label: string; to: string; icon: typeof Users }[] }[] = [
+/** One row per job. The pages inside a section are tabs at the top of the page, so the menu stays short. */
+const NAV: { label: string; tone: string; icon: typeof Users; tabs: { label: string; to: string }[] }[] = [
+  { label: 'Overview', tone: 'text-acid', icon: Gauge, tabs: [{ label: 'Today', to: '/' }, { label: 'Analytics', to: '/analytics' }] },
+  { label: 'Inbox', tone: 'text-pink', icon: Inbox, tabs: [{ label: 'Waiting', to: '/inbox' }, { label: 'Support', to: '/r/support' }, { label: 'Disputes', to: '/r/disputes' }] },
+  { label: 'Users', tone: 'text-blue', icon: Users, tabs: [{ label: 'Users', to: '/r/users' }, { label: 'Merchants', to: '/r/merchants' }] },
   {
-    group: 'Workspace',
-    items: [
-      { label: 'Overview', to: '/', icon: Gauge },
-      { label: 'Inbox', to: '/inbox', icon: Inbox },
-      { label: 'Analytics', to: '/analytics', icon: ChartLine },
-      { label: 'Users', to: '/r/users', icon: Users },
-      { label: 'Merchants', to: '/r/merchants', icon: Store },
+    label: 'Transactions', tone: 'text-teal',
+    icon: ArrowLeftRight,
+    tabs: [
+      { label: 'All', to: '/transactions' },
+      { label: 'Deposits', to: '/transactions/deposits' },
+      { label: 'Cross-chain', to: '/transactions/cross-chain' },
+      { label: 'Bills', to: '/transactions/bills' },
     ],
   },
-  {
-    group: 'Financial operations',
-    items: [
-      { label: 'Transactions', to: '/transactions', icon: ArrowLeftRight },
-      { label: 'Deposits', to: '/r/deposits', icon: Download },
-      { label: 'Withdrawals', to: '/transactions?type=cashout', icon: Upload },
-      { label: 'Treasury', to: '/treasury', icon: Wallet },
-      { label: 'Naira purchases', to: '/r/onramp', icon: Banknote },
-      { label: 'Naira cash-outs', to: '/r/cashout', icon: Landmark },
-      { label: 'Cross-chain', to: '/cross-chain', icon: Shuffle },
-      { label: 'Bills', to: '/r/bills', icon: ReceiptText },
-      { label: 'Payment requests', to: '/r/payments', icon: HandCoins },
-      { label: 'Disputes', to: '/r/disputes', icon: MessageSquareWarning },
-    ],
-  },
-  {
-    group: 'Platform',
-    items: [
-      { label: 'Developers', to: '/r/dev_accounts', icon: Code2 },
-      { label: 'Apps', to: '/r/apps', icon: Boxes },
-      { label: 'Access requests', to: '/r/dev_requests', icon: KeyRound },
-      { label: 'Webhooks', to: '/r/webhooks', icon: Webhook },
-      { label: 'Server', to: '/system', icon: Server },
-      { label: 'All data', to: '/data', icon: Database },
-    ],
-  },
-  {
-    group: 'Administration',
-    items: [
-      { label: 'Staff and permissions', to: '/staff', icon: ShieldCheck },
-      { label: 'Audit log', to: '/r/audit', icon: ScrollText },
-    ],
-  },
+  { label: 'Treasury', tone: 'text-mint', icon: Wallet, tabs: [{ label: 'Treasury', to: '/treasury' }] },
+  { label: 'Developers', tone: 'text-violet', icon: Code2, tabs: [{ label: 'Developers', to: '/developers' }] },
+  { label: 'Server logs', tone: 'text-bad', icon: Server, tabs: [{ label: 'Logs', to: '/system' }, { label: 'Errors', to: '/errors' }] },
+  { label: 'Team', tone: 'text-amber', icon: ShieldCheck, tabs: [{ label: 'Staff and roles', to: '/staff' }, { label: 'Audit log', to: '/r/audit' }] },
 ]
 
 function useTheme() {
@@ -80,7 +54,7 @@ type Item = { to: string; label: string; group: string }
 
 export default function Shell() {
   const { resources, email, role, network } = useAdmin()
-  const { pathname: here, search } = useLocation()
+  const { pathname: here } = useLocation()
   const [menu, setMenu] = useState(false)
   const [jump, setJump] = useState(false)
   const [dark, setDark] = useTheme()
@@ -89,20 +63,10 @@ export default function Shell() {
   useEffect(() => setMenu(false), [loc.pathname])
 
   const has = useMemo(() => new Set(resources.map((r) => r.key)), [resources])
-  const nav = NAV.map((g) => ({ ...g, items: g.items.filter((i) => !i.to.startsWith('/r/') || has.has(i.to.slice(3))) }))
-  // The search box finds every page and table, not only the ones in the menu.
-  const items: Item[] = useMemo(() => {
-    const menu = NAV.flatMap((g) => g.items.map((i) => ({ to: i.to, label: i.label, group: g.group })))
-    const seen = new Set(menu.map((i) => i.to))
-    return [...menu, ...resources.map((r) => ({ to: `/r/${r.key}`, label: r.label, group: r.group })).filter((i) => !seen.has(i.to))]
-  }, [resources])
-  const [closed, setClosed] = useState<string[]>(() => JSON.parse(localStorage.getItem('klyro.admin.closed') ?? '[]'))
-  const toggle = (g: string) =>
-    setClosed((c) => {
-      const next = c.includes(g) ? c.filter((x) => x !== g) : [...c, g]
-      localStorage.setItem('klyro.admin.closed', JSON.stringify(next))
-      return next
-    })
+  const nav = NAV.map((g) => ({ ...g, tabs: g.tabs.filter((i) => !i.to.startsWith('/r/') || has.has(i.to.slice(3))) })).filter((g) => g.tabs.length)
+  const at = here.startsWith('/users/') ? '/r/users' : here
+  const section = nav.find((g) => g.tabs.some((t) => t.to === at))
+  const items: Item[] = NAV.flatMap((g) => g.tabs.map((i) => ({ to: i.to, label: i.label, group: g.label })))
   const [narrow, setNarrow] = useState(() => localStorage.getItem('klyro.admin.slim') === '1')
   const slim = narrow && !menu
   const fold = () => (localStorage.setItem('klyro.admin.slim', narrow ? '0' : '1'), setNarrow(!narrow))
@@ -125,20 +89,39 @@ export default function Shell() {
     setSession(null)
   }
 
-  const link = ({ isActive }: { isActive: boolean }) =>
-    cx(
-      'flex h-8 items-center gap-2.5 rounded-md px-2.5 text-[13px] transition-colors',
-      isActive ? 'bg-rail-raise font-semibold text-rail-fg shadow-[inset_2px_0_0_var(--k-accent)]' : 'text-rail-dim hover:bg-rail-raise/60 hover:text-rail-fg',
-    )
+  // Who is signed in, the theme and signing out: one menu in the top bar.
+  const account = (
+    <details className="relative">
+      <summary aria-label="Your account" className="grid size-9 cursor-pointer list-none place-items-center rounded-full bg-gradient-to-br from-acid to-pink text-[13px] font-bold text-white">
+        {(email?.[0] ?? '?').toUpperCase()}
+      </summary>
+      <div className="absolute right-0 z-40 mt-2 w-64 rounded-xl border border-line bg-panel p-1.5 text-[13px] text-fg shadow-[var(--k-shadow-3)]">
+        <div className="border-b border-line px-3 py-2">
+          <p className="truncate font-semibold" title={email}>
+            {email}
+          </p>
+          <p className="text-xs text-dim capitalize">{role}</p>
+        </div>
+        <button onClick={() => setDark(!dark)} className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left hover:bg-raise">
+          {dark ? <Sun className="size-4 text-amber" /> : <Moon className="size-4 text-violet" />}
+          {dark ? 'Light theme' : 'Dark theme'}
+        </button>
+        <button onClick={signOut} className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-bad hover:bg-bad/10">
+          <LogOut className="size-4" />
+          Sign out
+        </button>
+      </div>
+    </details>
+  )
 
   const rail = (
     <div className="flex h-full flex-col bg-rail text-rail-fg">
-      <div className="flex items-center gap-2.5 px-4 pt-4 pb-3">
-        <img src="/favicon.svg" alt="" className="size-7 shrink-0" />
+      <div className="flex items-center gap-3 border-b border-rail-line px-4 py-5">
+        <img src="/favicon.svg" alt="" className={cx('shrink-0', slim ? 'size-9' : 'size-12')} />
         <div className={cx('min-w-0 leading-tight', slim && 'hidden')}>
-          <p className="font-display text-[14px] font-semibold">Klyro Admin</p>
+          <p className="font-display text-[20px] font-semibold">Klyro Admin</p>
           {network && (
-            <p className="flex items-center gap-1.5 text-[11px] text-rail-dim">
+            <p className="mt-0.5 flex items-center gap-1.5 text-[13px] text-rail-dim">
               <span className={cx('size-1.5 rounded-full', network === 'mainnet' ? 'bg-mint' : 'bg-warn')} />
               Stellar {network}
             </p>
@@ -146,63 +129,30 @@ export default function Shell() {
         </div>
       </div>
 
-      <div className="px-3">
-        <button
-          onClick={() => setJump(true)}
-          className="flex h-8 w-full items-center gap-2 rounded-md border border-rail-line bg-rail-raise/50 px-2.5 text-[13px] text-rail-dim hover:text-rail-fg"
-        >
-          <Search className="size-3.5 shrink-0" />
-          {!slim && <span className="flex-1 text-left">Search</span>}
-          {!slim && <kbd className="rounded border border-rail-line px-1 font-mono text-[10px]">/</kbd>}
-        </button>
-      </div>
-
-      <nav aria-label="Admin" className="mt-3 min-h-0 flex-1 overflow-y-auto px-3 pb-4">
-        {nav.map(({ group, items: list }) => {
-          const shut = !slim && closed.includes(group)
-          return (
-            <div key={group} className="mb-4">
-              {!slim && (
-                <button onClick={() => toggle(group)} aria-expanded={!shut} className="mb-1 flex w-full items-center justify-between px-2.5 text-[11px] font-semibold text-rail-dim/70 hover:text-rail-fg">
-                  {group}
-                  <ChevronRight className={cx('size-3 transition-transform', !shut && 'rotate-90')} />
-                </button>
-              )}
-              {!shut && (
-                <div className="space-y-px">
-                  {list.map((i) => (
-                    <NavLink key={i.to} to={i.to} end={i.to === '/'} title={i.label} className={({ isActive }) => link({ isActive: i.to.includes('?') ? here + search === i.to : (isActive && !list.some((o) => o.to === here + search)) || (i.to === '/r/users' && here.startsWith('/users/')) })}>
-                      <i.icon className="size-4 shrink-0" />
-                      {!slim && <span className="flex-1 truncate">{i.label}</span>}
-                      {!slim && i.to === '/inbox' && !!waiting && <span className="rounded-full bg-acid px-1.5 text-[11px] leading-[18px] font-bold text-on-acid num">{waiting}</span>}
-                    </NavLink>
-                  ))}
-                </div>
-              )}
-            </div>
-          )
-        })}
+      <nav aria-label="Admin" className="mt-4 min-h-0 flex-1 space-y-1 px-3">
+        {nav.map((g) => (
+          <NavLink
+            key={g.label}
+            to={g.tabs[0]!.to}
+            title={g.label}
+            aria-current={g === section ? 'page' : undefined}
+            className={cx(
+              'flex h-11 items-center gap-3 rounded-lg px-3 text-[15px] transition-colors',
+              g === section ? 'bg-rail-raise font-semibold text-rail-fg shadow-[inset_3px_0_0_var(--k-accent)]' : 'text-rail-dim hover:bg-rail-raise/60 hover:text-rail-fg',
+            )}
+          >
+            <g.icon className={cx('size-5 shrink-0', g.tone)} />
+            {!slim && <span className="flex-1 truncate">{g.label}</span>}
+            {!slim && g.label === 'Inbox' && !!waiting && <span className="rounded-full bg-acid px-2 text-xs leading-5 font-bold text-on-acid num">{waiting}</span>}
+          </NavLink>
+        ))}
       </nav>
 
-      <div className="border-t border-rail-line p-3">
-        <div className={cx('flex items-center gap-2.5 rounded-md px-1.5 py-1', slim && 'flex-col')}>
-          <span className="grid size-7 shrink-0 place-items-center rounded-full bg-rail-raise text-[12px] font-semibold">{(email?.[0] ?? '?').toUpperCase()}</span>
-          <span className={cx('min-w-0 flex-1 truncate text-[12px] text-rail-dim', slim && 'hidden')} title={email}>
-            {email}
-          </span>
-          <button onClick={() => setDark(!dark)} aria-label={dark ? 'Light theme' : 'Dark theme'} title={dark ? 'Light theme' : 'Dark theme'} className="grid size-7 place-items-center rounded-md text-rail-dim hover:bg-rail-raise hover:text-rail-fg">
-            {dark ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
-          </button>
-          <button onClick={signOut} aria-label="Sign out" title="Sign out" className="grid size-7 place-items-center rounded-md text-rail-dim hover:bg-rail-raise hover:text-bad">
-            <LogOut className="size-3.5" />
-          </button>
-        </div>
-      </div>
     </div>
   )
 
   return (
-    <div className={cx('min-h-dvh lg:grid', narrow ? 'lg:grid-cols-[4rem_minmax(0,1fr)]' : 'lg:grid-cols-[15rem_minmax(0,1fr)]')}>
+    <div className={cx('min-h-dvh lg:grid', narrow ? 'lg:grid-cols-[4.5rem_minmax(0,1fr)]' : 'lg:grid-cols-[17rem_minmax(0,1fr)]')}>
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-panel focus:px-3 focus:py-2 focus:shadow-lg">
         Skip to content
       </a>
@@ -222,6 +172,7 @@ export default function Shell() {
           <Inbox className="size-4.5" />
           {!!waiting && <span className="absolute top-1 right-1 size-2 rounded-full bg-acid" />}
         </NavLink>
+        {account}
       </header>
       {menu && (
         <div className="fixed inset-0 z-50 lg:hidden">
@@ -237,10 +188,10 @@ export default function Shell() {
 
       <div className="min-w-0">
         <header className="sticky top-0 z-30 hidden h-12 items-center gap-3 border-b border-line bg-panel/90 px-10 text-[13px] backdrop-blur lg:flex">
-          <button onClick={fold} aria-label={narrow ? 'Widen the sidebar' : 'Collapse the sidebar'} className="-ml-6 grid size-8 place-items-center rounded-md text-dim hover:bg-raise hover:text-fg">
+          <button onClick={fold} aria-label={narrow ? 'Widen the sidebar' : 'Collapse the sidebar'} className="-ml-6 grid size-8 shrink-0 place-items-center rounded-md text-dim hover:bg-raise hover:text-fg">
             <PanelLeft className="size-4" />
           </button>
-          <nav aria-label="Breadcrumb" className="min-w-0 truncate text-dim">
+          <nav aria-label="Breadcrumb" className="min-w-0 flex-1 truncate text-dim">
             {crumb(here, items).map((c, i, all) => (
               <span key={c}>
                 {i > 0 && <span className="px-2 text-faint">/</span>}
@@ -248,19 +199,30 @@ export default function Shell() {
               </span>
             ))}
           </nav>
-          <button onClick={() => setJump(true)} className="ml-auto flex h-8 w-64 items-center gap-2 rounded-md border border-line bg-ink px-2.5 text-dim hover:text-fg">
-            <Search className="size-3.5" />
-            <span className="flex-1 text-left">Search</span>
+          <button onClick={() => setJump(true)} className="flex h-9 w-[min(28rem,40vw)] shrink-0 items-center gap-2 rounded-full border border-line-strong bg-ink px-4 text-dim hover:border-blue/50 hover:text-fg">
+            <Search className="size-4 text-blue" />
+            <span className="flex-1 text-left">Search users, transactions, apps</span>
             <kbd className="rounded border border-line px-1 font-mono text-[10px]">Ctrl K</kbd>
           </button>
-          <NavLink to="/inbox" aria-label={`Inbox${waiting ? `, ${waiting} waiting` : ''}`} className="relative grid size-8 place-items-center rounded-md text-dim hover:bg-raise hover:text-fg">
-            <Inbox className="size-4" />
-            {!!waiting && <span className="absolute top-1 right-1 size-2 rounded-full bg-acid" />}
-          </NavLink>
-          <span className="rounded-md border border-line px-2 py-0.5 text-xs text-dim">{role}</span>
+          <div className="flex flex-1 items-center justify-end gap-2">
+            <NavLink to="/inbox" aria-label={`Inbox${waiting ? `, ${waiting} waiting` : ''}`} className="relative grid size-9 place-items-center rounded-full text-pink hover:bg-raise">
+              <Inbox className="size-4.5" />
+              {!!waiting && <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-acid" />}
+            </NavLink>
+            {account}
+          </div>
         </header>
         <main id="main" className="px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
           <div>
+            {section && section.tabs.length > 1 && !here.startsWith('/users/') && (
+              <nav aria-label={section.label} className="mb-6 flex gap-1 overflow-x-auto border-b border-line">
+                {section.tabs.map((t) => (
+                  <NavLink key={t.to} to={t.to} end className={({ isActive }) => cx('-mb-px border-b-2 px-3 py-2 text-[13px] whitespace-nowrap', isActive ? 'border-acid font-semibold text-fg' : 'border-transparent text-dim hover:text-fg')}>
+                    {t.label}
+                  </NavLink>
+                ))}
+              </nav>
+            )}
             <Suspense fallback={<Sk className="h-64 w-full rounded-xl" />}>
               <Outlet />
             </Suspense>
@@ -274,18 +236,13 @@ export default function Shell() {
 }
 
 function crumb(path: string, items: Item[]) {
-  if (path === '/') return ['Overview']
-  if (path === '/inbox') return ['Inbox']
-  if (path === '/analytics') return ['Analytics']
-  if (path === '/r/users') return ['Users']
   if (path.startsWith('/users/')) return ['Users', `${path.slice(7, 13)}…${path.slice(-6)}`]
-  if (path === '/transactions') return ['Financial operations', 'Transactions']
   const hit = items.find((i) => i.to === path)
-  return hit ? [hit.group, hit.label] : []
+  return !hit ? [] : hit.group === hit.label ? [hit.label] : [hit.group, hit.label]
 }
 
 type Found = { to: string; label: string; hint: string }
-const HINT: Record<string, string> = { users: 'User', events: 'Transaction', payments: 'Payment request', deposits: 'Deposit', cashout: 'Cash-out', onramp: 'Purchase', disputes: 'Dispute', merchants: 'Merchant', apps: 'App' }
+const HINT: Record<string, string> = { support: 'Support', users: 'User', events: 'Transaction', payments: 'Payment request', deposits: 'Deposit', cashout: 'Cash-out', onramp: 'Purchase', disputes: 'Dispute', merchants: 'Merchant', apps: 'App' }
 /** A found record: users open their page, the rest open their table filtered to the record. */
 function hit(key: string, r: Row): Found {
   const v = (k: string) => String(r[k] ?? '')

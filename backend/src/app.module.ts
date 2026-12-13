@@ -1,4 +1,6 @@
 import { Module, type DynamicModule } from '@nestjs/common'
+import { AdminSupportController, SupportController } from './controller/support.controller'
+import { SupportService } from './service/support.service'
 import type { Ctx } from './configuration/context'
 import { CTX } from './configuration/ctx'
 import { legacyFlags } from './service/legacy/legacy'
@@ -130,6 +132,8 @@ export class AppModule {
         ContactsController,
         DisputesController,
         AdminDisputesController,
+        SupportController,
+        AdminSupportController,
         RecoveryController,
         EmailController,
         ...(mockNaira ? [MockNgnController] : [NgnController]),
@@ -184,6 +188,7 @@ export class AppModule {
         DisputesService,
         StaffUsersService,
         CasesService,
+        SupportService,
         RecoveryService,
         EmailService,
         PrivacyService,

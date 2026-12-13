@@ -29,7 +29,7 @@ export function Bars({ title, series, value = (d) => d.n, format = (n) => n.toLo
  * A daily line with a soft fill, gridlines and a hover readout: the one large chart on the overview.
  * Shows the last `days` points; the earlier half of the series is drawn faint for comparison.
  */
-export function Trend({ series, value = (d) => d.n, format = (n) => n.toLocaleString(), height = 220, previous }: { series: Series; value?: (d: Series[number]) => number; format?: (n: number) => string; height?: number; previous?: number[] }) {
+export function Trend({ series, value = (d) => d.n, format = (n) => n.toLocaleString(), height = 220, previous, tone = 'text-acid' }: { series: Series; value?: (d: Series[number]) => number; format?: (n: number) => string; height?: number; previous?: number[]; tone?: string }) {
   const [hover, setHover] = useState<number | null>(null)
   const vals = series.map(value)
   const max = Math.max(1, ...vals, ...(previous ?? [])) * 1.1
@@ -53,7 +53,7 @@ export function Trend({ series, value = (d) => d.n, format = (n) => n.toLocaleSt
       <svg
         viewBox={`0 0 ${W} ${H}`}
         preserveAspectRatio="none"
-        className="block h-[220px] w-full overflow-visible"
+        className={`block h-[220px] w-full overflow-visible ${tone}`}
         role="img"
         aria-label={`Daily values from ${series[0]?.day} to ${series.at(-1)?.day}`}
         onMouseLeave={() => setHover(null)}
@@ -66,10 +66,10 @@ export function Trend({ series, value = (d) => d.n, format = (n) => n.toLocaleSt
         {ticks.map((t) => (
           <line key={t} x1="0" x2={W} y1={y(t)} y2={y(t)} stroke="var(--k-line)" vectorEffect="non-scaling-stroke" />
         ))}
-        <path d={`${line}L${W},${H}L0,${H}Z`} fill="var(--k-accent)" opacity="0.08" />
-        <path d={line} fill="none" stroke="var(--k-accent)" strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+        <path d={`${line}L${W},${H}L0,${H}Z`} fill="currentColor" opacity="0.08" />
+        <path d={line} fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
         <line x1={x(h)} x2={x(h)} y1="0" y2={H} stroke="var(--k-line-strong)" vectorEffect="non-scaling-stroke" />
-        <circle cx={x(h)} cy={y(vals[h] ?? 0)} r="4" fill="var(--k-panel)" stroke="var(--k-accent)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+        <circle cx={x(h)} cy={y(vals[h] ?? 0)} r="4" fill="var(--k-panel)" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" />
       </svg>
       <div className="mt-2 flex justify-between text-[11px] text-faint">
         <span>{series[0]?.day.slice(5)}</span>

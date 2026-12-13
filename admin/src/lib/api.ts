@@ -127,10 +127,11 @@ export const api = {
   notes: (address: string) => call<{ items: { id: string; note: string; author: string; createdAt: string }[]; lock: { reason: string; by: string; at: string } | null }>('GET', `/v1/admin/users/${address}/notes`),
   addNote: (address: string, note: string) => call<{ ok: true }>('POST', `/v1/admin/users/${address}/notes`, { note }),
   setLock: (address: string, locked: boolean, reason: string) => call<{ ok: true }>('POST', `/v1/admin/users/${address}/lock`, { locked, reason }),
-  transactions: (q: Record<string, string | number>) => call<{ items: Tx[]; total: number }>('GET', `/v1/admin/transactions?${new URLSearchParams(Object.entries(q).filter(([, v]) => v !== '').map(([k, v]) => [k, String(v)]))}`),
+  transactions: (q: Record<string, string | number>) => call<{ items: Tx[]; total: number; totals: { state: Tx['state']; n: number; usdc: string }[] }>('GET', `/v1/admin/transactions?${new URLSearchParams(Object.entries(q).filter(([, v]) => v !== '').map(([k, v]) => [k, String(v)]))}`),
   transaction: (type: string, id: string) =>
     call<{ summary: Tx; record: Row; related: { type: string; id: string; state: Tx['state']; at: string }[]; disputes: { id: string; status: string }[] }>('GET', `/v1/admin/transactions/${type}/${encodeURIComponent(id)}`),
   linkedAccounts: (address: string) => call<{ items: { chain: string; network: string; address: string }[] }>('GET', `/v1/admin/users/${address}/accounts`),
+  holdings: () => call<{ items: { wallet: string; chain: string; address: string; assets: { asset: string; amount: string }[]; error?: string }[] }>('GET', '/v1/admin/treasury/holdings'),
   treasuryActivity: () => call<{ items: { account: string; at: string; dir: 'in' | 'out'; asset: string; amount: string; other: string; txHash: string }[]; errors: string[] }>('GET', '/v1/admin/treasury/activity'),
   caseOf: (id: string) =>
     call<{
@@ -142,17 +143,27 @@ export const api = {
     }>('GET', `/v1/admin/disputes/${id}/case`),
   triage: (id: string, b: { assignee?: string | null; priority?: string }) => call<{ ok: true }>('POST', `/v1/admin/disputes/${id}/triage`, b),
   caseNote: (id: string, note: string) => call<{ ok: true }>('POST', `/v1/admin/disputes/${id}/notes`, { note }),
-  metrics: (days: number, kind: string, from = '', to = '') =>
+  chainList: () => call<{ items: string[] }>('GET', '/v1/admin/chains'),
+  developers: () => call<{ items: Developer[] }>('GET', '/v1/admin/developers'),
+  logs: (q: Record<string, string | number>) => call<{ items: LogRow[] }>('GET', `/v1/admin/logs?${new URLSearchParams(Object.entries(q).filter(([, v]) => v !== '').map(([k, v]) => [k, String(v)]))}`),
+  logStats: () => call<{ requests: number; client_errors: number; server_errors: number; security: number; p50: number; p95: number; openErrors: number; series: { hour: string; requests: number; errors: number }[] }>('GET', '/v1/admin/logs/stats'),
+  errorGroups: (status: string) => call<{ items: ErrorGroup[] }>('GET', `/v1/admin/errors?status=${status}`),
+  errorGroup: (id: string) => call<{ stack: string | null; occurrences: { id: string; at: string; request_id: string | null; method: string | null; path: string | null }[] }>('GET', `/v1/admin/errors/${id}`),
+  setErrorStatus: (id: string, resolved: boolean, note: string) => call<{ ok: true }>('POST', `/v1/admin/errors/${id}/status`, { resolved, note }),
+  supportThread: (id: string) => call<{ thread: { subject: string; status: string }; messages: { id: string; fromStaff: boolean; author: string; body: string; at: string }[] }>('GET', `/v1/admin/support/${id}`),
+  supportReply: (id: string, message: string) => call<{ ok: true }>('POST', `/v1/admin/support/${id}/reply`, { message }),
+  supportClose: (id: string, closed: boolean) => call<{ ok: true }>('POST', `/v1/admin/support/${id}/close`, { closed }),
+  metrics: (days: number, kind: string, from = '', to = '', chain = '') =>
     call<{
       series: { day: string; ok: number; failed: number; ok_before: number; failed_before: number }[]
       totals: { p: 'now' | 'before'; ok: number; failed: number; active: number }[]
       volume: { p: 'now' | 'before'; asset: string; total: string }[]
       naira: { p: 'now' | 'before'; k: 'bought' | 'cashed'; total: string }[]
       fees: { p: 'now' | 'before'; total: string }[]
-    }>('GET', `/v1/admin/metrics?days=${days}&kind=${kind}${from && to ? `&from=${from}&to=${to}` : ''}`),
+    }>('GET', `/v1/admin/metrics?days=${days}&kind=${kind}&chain=${chain}${from && to ? `&from=${from}&to=${to}` : ''}`),
   health: () => call<{ checkedAt: string; checks: { name: string; state: 'operational' | 'degraded' | 'down'; detail: string }[] }>('GET', '/v1/admin/health'),
   search: (q: string) => call<{ groups: { key: string; items: Row[] }[] }>('GET', `/v1/admin/search?q=${encodeURIComponent(q)}`),
-  owed: () => call<Record<'purchases' | 'refunds' | 'deposits' | 'fees', { n: number; total: string; xlm?: string }>>('GET', '/v1/admin/owed'),
+  owed: () => call<Record<'purchases' | 'refunds' | 'deposits' | 'fees', { n: number; total: string; xlm?: string }> & { byAsset: { asset: string; total: string }[] }>('GET', '/v1/admin/owed'),
   removeStaff: (email: string) => call<{ ok: true }>('DELETE', `/v1/admin/staff/${encodeURIComponent(email)}`),
   // Actions
   forwardDeposit: (opId: string, wallet: string, confirmFailed: boolean, note?: string) => call<{ ok: true; tx: string }>('POST', `/v1/admin/deposits/${encodeURIComponent(opId)}/forward`, { wallet, confirmFailed, note: note || undefined }),
@@ -181,4 +192,45 @@ export interface Tx {
   tx_hash: string | null
   ref: string | null
   error: string | null
+  stage: string
+  info: Record<string, string | number | null>
+}
+
+export interface LogRow {
+  id: string
+  at: string
+  level: 'info' | 'warn' | 'error'
+  kind: string
+  message: string
+  request_id: string | null
+  ms: number | null
+  meta: Record<string, unknown> | null
+  stack: string | null
+}
+
+export interface ErrorGroup {
+  id: string
+  message: string
+  place: string | null
+  count: number
+  last_day: number
+  first_seen: string
+  last_seen: string
+  status: 'open' | 'resolved'
+  resolution: string | null
+  resolved_by: string | null
+}
+
+export interface Developer {
+  owner: string
+  company: string | null
+  approved_at: string | null
+  contact: string | null
+  email: string | null
+  website: string | null
+  use_case: string | null
+  balance_usd: string | null
+  topup_memo: string | null
+  topups: { usd: string; tx_hash: string; created_at: string }[]
+  apps: { id: string; name: string; origins: string[] | null; key_prefix: string; read_key_prefix: string | null; settlement_address: string | null; fee_paid_by: string; webhook_url: string | null; created_at: string; revoked_at: string | null; usage: { metric: string; count: number; amount: string | null }[] }[]
 }

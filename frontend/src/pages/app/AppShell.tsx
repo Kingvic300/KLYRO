@@ -14,6 +14,7 @@ import {
   Menu as MenuIcon,
   Search,
   Settings,
+  LifeBuoy,
   ShieldCheck,
   ShoppingCart,
   X,
@@ -452,6 +453,7 @@ function AccountMenu() {
                 {[
                   { icon: Settings, label: 'Settings', onClick: () => nav('/app/settings') },
                   { icon: ShieldCheck, label: 'Security', onClick: () => nav('/app/security') },
+                  { icon: LifeBuoy, label: 'Support', onClick: () => nav('/app/support') },
                 ].map((m) => (
                   <button key={m.label} onClick={m.onClick} className="flex h-10 w-full items-center gap-3 rounded-xl px-2 text-sm text-dim hover:bg-raise hover:text-fg">
                     <m.icon className="size-4" /> <span className="flex-1 text-left">{m.label}</span> <ChevronRight className="size-4 text-faint" />

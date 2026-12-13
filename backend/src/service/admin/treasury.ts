@@ -1,6 +1,11 @@
 /** What moved on chain through the accounts Klyro runs, and whether the deposit account covers what it holds for people. */
 import type { Ctx } from '../../configuration/context'
 import { stellarNet } from '../stellar/net'
+import { formatUnits } from 'viem'
+import { balancesOn, evmNets, paymasterDeposit, sponsor } from '../../gateway/evm-wallet'
+import { balances as suiBalances, suiNet } from '../../gateway/sui'
+import { balancesOf as starknetBalances } from '../starknet/core'
+import { starknetNet } from '../starknet/net'
 
 export interface Movement {
   account: string
@@ -40,4 +45,61 @@ export async function treasuryActivity(ctx: Ctx, accounts: { name: string; addre
     }),
   )
   return { items: all.flat().sort((a, b) => b.at.localeCompare(a.at)), errors }
+}
+
+export interface Holding {
+  wallet: string
+  chain: string
+  address: string
+  assets: { asset: string; amount: string }[]
+  error?: string
+}
+
+/** Everything each of Klyro's own wallets holds, on every chain that is switched on. */
+export async function holdings(ctx: Ctx, stellarAccounts: { name: string; address: string }[]) {
+  const read = async (wallet: string, chain: string, address: string, f: () => Promise<Holding['assets']>): Promise<Holding> => {
+    try {
+      return { wallet, chain, address, assets: await f() }
+    } catch (e) {
+      return { wallet, chain, address, assets: [], error: (e as Error).message.slice(0, 160) }
+    }
+  }
+  const jobs: Promise<Holding>[] = []
+  const st = stellarNet(ctx)
+  if (st) {
+    const host = st.name === 'mainnet' ? 'https://horizon.stellar.org' : 'https://horizon-testnet.stellar.org'
+    for (const a of stellarAccounts)
+      jobs.push(
+        read(a.name === 'paymaster' ? 'Paymaster' : 'Deposit account', 'stellar', a.address, async () => {
+          const res = await ctx.fetch(`${host}/accounts/${a.address}`, { signal: AbortSignal.timeout(10_000) })
+          if (!res.ok) throw new Error(`HTTP ${res.status}`)
+          const body = (await res.json()) as { balances: { asset_type: string; asset_code?: string; balance: string }[] }
+          return body.balances.map((b) => ({ asset: b.asset_type === 'native' ? 'XLM' : (b.asset_code ?? 'pool share'), amount: b.balance }))
+        }),
+      )
+  }
+  const evm = sponsor(ctx)
+  if (evm)
+    for (const n of evmNets(ctx))
+      jobs.push(
+        read('Gas signer', n.id, evm.signer.address, async () => {
+          const b = await balancesOn(n, evm.signer.address)
+          return [{ asset: n.native.symbol, amount: formatUnits(b.native, 18) }, { asset: 'USDC', amount: formatUnits(b.usdc, 6) }]
+        }),
+        read('Paymaster gas deposit', n.id, evm.paymaster, async () => [{ asset: n.native.symbol, amount: formatUnits((await paymasterDeposit(n, evm.paymaster)) ?? 0n, 18) }]),
+      )
+  const sui = suiNet(ctx)
+  if (sui) {
+    const address = sui.sponsor.toSuiAddress()
+    jobs.push(read('Gas sponsor', 'sui', address, async () => Object.entries(await suiBalances(sui, address)).map(([asset, amount]) => ({ asset, amount }))))
+  }
+  const sn = starknetNet(ctx)
+  if (sn)
+    jobs.push(
+      read('Relayer', 'starknet', sn.relayerAddress, async () => {
+        const all = await starknetBalances(sn, sn.relayerAddress)
+        return Object.values(sn.tokens).map((t) => ({ asset: t.symbol, amount: formatUnits(BigInt(all[t.symbol] ?? '0'), t.decimals) }))
+      }),
+    )
+  return { items: await Promise.all(jobs) }
 }

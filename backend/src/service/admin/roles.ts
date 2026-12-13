@@ -24,6 +24,8 @@ const ROUTES: [RegExp, Permission | null][] = [
   [/\/apps\/[^/]+\/revoke$/, 'review'],
   [/\/access-requests\/[^/]+\/(approve|reject)$/, 'review'],
   [/\/merchants\/[^/]+\/review$/, 'review'],
+  [/\/support\/[^/]+\/(reply|close)$/, 'disputes'],
+  [/\/errors\/[^/]+\/status$/, 'review'],
   [/\/users\/[^/]+\/lock$/, 'lock'],
   [/\/users\/[^/]+\/notes$/, 'notes'],
 ]

@@ -10,6 +10,9 @@
 | Users | Filters, last active, notes, locks, other-chain accounts, transactions, staff actions |
 | Disputes and inbox | Assignee, priority, staff-only notes, timeline, wallet history |
 | Staff and audit | Six roles checked on the server; before and after recorded for role changes and dispute triage |
+| Developers | One page per developer: account, apps, keys (prefix only), usage, balance, top-ups. Approvals and failed webhooks appear in the Inbox when there are any |
+| Server logs | Request log and errors grouped by cause, 14 days, secrets removed |
+| Support | Conversations from the app, answered from the Inbox |
 
 ## Deliberately not built
 

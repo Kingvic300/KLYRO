@@ -2,6 +2,7 @@ import { useAdmin } from '../lib/context'
 import { can, type Permission } from '../lib/roles'
 import { confirm } from './Confirm'
 import { CasePanel } from './CasePanel'
+import { SupportPanel } from './SupportPanel'
 import { useState, type ReactNode } from 'react'
 import { api, type Row } from '../lib/api'
 import { Button, Input, toast } from './ui'
@@ -11,6 +12,7 @@ import { Button, Input, toast } from './ui'
  * and calls `done` after it worked, so the list reloads.
  */
 export function Actions(props: { resource: string; row: Row; done: () => void }): ReactNode {
+  if (props.resource === 'support') return <SupportPanel id={String(props.row.id)} done={props.done} />
   if (props.resource !== 'disputes') return <Controls {...props} />
   return (
     <div className="w-full space-y-5">
@@ -168,6 +170,7 @@ export function hasActions(resource: string, row: Row) {
     (resource === 'deposits' && canSend(row)) ||
     ((resource === 'merchants' || resource === 'dev_requests') && s === 'pending') ||
     resource === 'disputes' ||
+    resource === 'support' ||
     (resource === 'apps' && !row.revoked_at) ||
     (resource === 'webhooks' && s !== 'delivered') ||
     (resource === 'recurring' && row.active === true)

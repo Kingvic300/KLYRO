@@ -5,9 +5,11 @@ import { StaffGuard } from '../guards/auth.guards'
 import { StaffAuditInterceptor } from '../interceptors/staff-audit.interceptor'
 import { AdminConsoleService } from '../service/admin-console.service'
 import { staffOf } from '../service/admin/admin'
-import { health, metrics, search } from '../service/admin/ops'
+import { chains, health, metrics, search } from '../service/admin/ops'
+import { developers } from '../service/admin/developers'
+import { errorGroup, errorGroups, logStats, logs, setErrorStatus } from '../service/admin/logs'
 import { STATES, TYPES, type TxType, linkedAccounts, transaction, transactions } from '../service/admin/transactions'
-import { treasuryActivity } from '../service/admin/treasury'
+import { holdings, treasuryActivity } from '../service/admin/treasury'
 import { AdminService } from '../service/admin.service'
 import { CasesService, caseNoteSchema, triageSchema } from '../service/cases.service'
 import { StaffUsersService, lockSchema, noteSchema } from '../service/staff-users.service'
@@ -40,7 +42,10 @@ const txQuery = z.object({
   offset: z.coerce.number().int().min(0).default(0),
   limit: z.coerce.number().int().min(1).max(2000).default(25),
 })
-const metricsQuery = z.object({ days: z.coerce.number().int().min(1).max(180).default(30), kind: z.string().max(20).default(''), from: day.optional(), to: day.optional() })
+const logQuery = z.object({ kind: z.string().max(10).optional(), level: z.string().max(5).optional(), q: z.string().max(200).optional(), request: z.string().max(40).optional(), before: z.coerce.number().int().positive().optional() })
+const errorQuery = z.object({ status: z.string().max(10).default('open') })
+const errorStatusBody = z.object({ resolved: z.boolean(), note: z.string().trim().max(500).default('') })
+const metricsQuery = z.object({ days: z.coerce.number().int().min(1).max(180).default(30), kind: z.string().max(20).default(''), from: day.optional(), to: day.optional(), chain: z.string().max(30).default('') })
 const searchQuery = z.object({ q: z.string().max(200).default('') })
 const statsQuery = z.object({ days: z.coerce.number().int().min(7).max(180).default(30) })
 
@@ -101,7 +106,7 @@ export class AdminConsoleController {
 
   @Get('metrics')
   metrics(@ZQuery(metricsQuery) q: z.infer<typeof metricsQuery>) {
-    return metrics(this.ctx, q.days, q.kind, q.from, q.to)
+    return metrics(this.ctx, q.days, q.kind, q.from, q.to, q.chain)
   }
 
   @Get('health')
@@ -135,6 +140,12 @@ export class AdminConsoleController {
     return treasuryActivity(this.ctx, Object.entries(accounts).flatMap(([name, a]) => (a ? [{ name, address: (a as { address: string }).address }] : [])))
   }
 
+  @Get('treasury/holdings')
+  async holdings() {
+    const { accounts } = await this.admin.overview()
+    return holdings(this.ctx, Object.entries(accounts).flatMap(([name, a]) => (a ? [{ name, address: (a as { address: string }).address }] : [])))
+  }
+
   @Get('disputes/:id/case')
   caseOf(@Param('id') id: string) {
     return this.cases.get(id)
@@ -150,6 +161,42 @@ export class AdminConsoleController {
   @HttpCode(200)
   async triage(@Param('id') id: string, @ZBody(triageSchema) b: z.infer<typeof triageSchema>, @Headers('authorization') auth: string | undefined) {
     return this.cases.triage(id, b, (await staffOf(this.ctx, auth))!.email)
+  }
+
+  @Get('logs')
+  logs(@ZQuery(logQuery) q: z.infer<typeof logQuery>) {
+    return logs(this.ctx, q)
+  }
+
+  @Get('logs/stats')
+  logStats() {
+    return logStats(this.ctx)
+  }
+
+  @Get('errors')
+  errors(@ZQuery(errorQuery) q: z.infer<typeof errorQuery>) {
+    return errorGroups(this.ctx, q.status)
+  }
+
+  @Get('errors/:id')
+  errorOne(@Param('id') id: string) {
+    return errorGroup(this.ctx, id)
+  }
+
+  @Post('errors/:id/status')
+  @HttpCode(200)
+  async errorStatus(@Param('id') id: string, @ZBody(errorStatusBody) b: z.infer<typeof errorStatusBody>, @Headers('authorization') auth: string | undefined) {
+    return setErrorStatus(this.ctx, id, b.resolved, b.note, (await staffOf(this.ctx, auth))!.email)
+  }
+
+  @Get('developers')
+  developers() {
+    return developers(this.ctx)
+  }
+
+  @Get('chains')
+  chainList() {
+    return chains(this.ctx)
   }
 
   @Get('owed')

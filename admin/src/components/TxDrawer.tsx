@@ -5,6 +5,7 @@ import { api, type Tx } from '../lib/api'
 import { useAdmin } from '../lib/context'
 import { ago, chainName, short, TX_TYPE } from '../lib/format'
 import { Fields } from './Value'
+import { Actions, hasActions } from './Actions'
 import { ErrorBox, SkList, cx, useLoad } from './ui'
 
 export const STATE_TONE: Record<Tx['state'], string> = { settled: 'text-mint', pending: 'text-warn', failed: 'text-bad', refunded: 'text-dim' }
@@ -19,7 +20,7 @@ export function State({ v }: { v: Tx['state'] }) {
 }
 
 /** One transaction in full, with the records that share its transaction hashes, in a panel from the right. */
-export function TxDrawer({ tx, onClose }: { tx: Pick<Tx, 'type' | 'id'>; onClose: () => void }) {
+export function TxDrawer({ tx, onClose, changed }: { tx: Pick<Tx, 'type' | 'id'>; onClose: () => void; changed?: () => void }) {
   const { network } = useAdmin()
   const ref = useRef<HTMLDialogElement>(null)
   const [at, setAt] = useState(tx)
@@ -71,6 +72,11 @@ export function TxDrawer({ tx, onClose }: { tx: Pick<Tx, 'type' | 'id'>; onClose
                   <span className="text-xs text-dim">{ago(r.at)}</span>
                 </button>
               ))}
+            </div>
+          )}
+          {at.type === 'deposit' && hasActions('deposits', d.data.record) && (
+            <div className="border-b border-line p-5">
+              <Actions resource="deposits" row={d.data.record} done={() => (d.reload(), changed?.())} />
             </div>
           )}
           <Fields row={d.data.record} network={network} />
