@@ -260,7 +260,7 @@ export default function Shell() {
           <span className="rounded-md border border-line px-2 py-0.5 text-xs text-dim">{role}</span>
         </header>
         <main id="main" className="px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
-          <div className="mx-auto max-w-[90rem]">
+          <div>
             <Suspense fallback={<Sk className="h-64 w-full rounded-xl" />}>
               <Outlet />
             </Suspense>
