@@ -21,6 +21,7 @@ import { describeAgent } from './stellar/wallet'
 import type { Reader } from '../decorators/params.decorator'
 import { compressedB64, planMultisig, suiHome, suiHomeView, type SuiPlan } from './sui/home'
 import { createRescue, getRescue, signRescue } from './sui/rescue'
+import { buildSuiSwap, quoteSuiSwap } from '../gateway/sui-swap'
 import { COIN, balances, buildTransfer, challengeFor, fromUnits, passkeySignature, sameType, suiAddr, suiAddress, suiNet, toUnits } from '../gateway/sui'
 
 export const accountQuery = z.object({ publicKey: z.string().min(40).max(100) })
@@ -35,6 +36,15 @@ const prepareSchema = z.object({
   /** With 'legacy': the earlier address (default: this passkey's own address). */
   fromAddress: suiAddr.optional(),
 })
+const swapSchema = z.object({
+  publicKey: z.string().min(40).max(100),
+  wallet: z.string().regex(/^C[A-Z2-7]{55}$/),
+  from: z.enum(['SUI', 'USDC']),
+  amount: z.string().regex(/^\d{1,12}(\.\d{1,9})?$/),
+  minOut: z.string().regex(/^\d{1,12}(\.\d{1,9})?$/),
+})
+const quoteSchema = z.object({ from: z.enum(['SUI', 'USDC']), amount: z.string().regex(/^\d{1,12}(\.\d{1,9})?$/), slippageBps: z.number().int().min(10).max(500).default(50) })
+const places = (a: 'SUI' | 'USDC') => (a === 'SUI' ? 9 : 6)
 const submitSchema = z.object({ id: z.string().max(64), publicKey: z.string().min(40).max(100), assertion: z.object({ credentialId: z.string().max(1024), authenticatorData: b64Field, clientDataJSON: b64Field, signature: b64Field }) })
 
 /** Sui sends from a passkey address, gas paid by Klyro's sponsor. Prepare, then submit the signed bytes. */
@@ -78,6 +88,57 @@ export class SuiService {
     await assertChainEnabled(this.ctx, 'sui', n.name)
     const i = body(z.object({ publicKey: z.string().min(40).max(100), assertion: z.object({ credentialId: z.string().max(1024), authenticatorData: b64Field, clientDataJSON: b64Field, signature: b64Field }) }))
     return signRescue(this.ctx, n, guardian, id, i)
+  }
+
+  /** A price for SUI ⇄ USDC on DeepBook, after Klyro's fee, with the least the swap may return. */
+  async swapQuote(body: Reader) {
+    const n = this.net()
+    const i = body(quoteSchema)
+    const units = toUnits(i.amount, places(i.from))
+    const fee = (units * BigInt(this.ctx.cfg.SUI_SWAP_FEE_BPS)) / 10_000n
+    const out = units > fee ? await quoteSuiSwap(n, i.from, units - fee) : 0n
+    if (out <= 0n) throw new ApiError(422, 'no_route', 'That amount is too small to swap on Sui.')
+    const to = i.from === 'SUI' ? 'USDC' : 'SUI'
+    const min = (out * BigInt(10_000 - i.slippageBps)) / 10_000n
+    return { amountOut: fromUnits(out, places(to)), minOut: fromUnits(min, places(to)), price: Number(fromUnits(out, places(to))) / Number(fromUnits(units - fee, places(i.from))), fee: fromUnits(fee, places(i.from)), feeBps: this.ctx.cfg.SUI_SWAP_FEE_BPS, network: n.name }
+  }
+
+  /** Builds and dry-runs a swap from the wallet's Sui account. Submitted like a send. */
+  async swapPrepare(req: Request) {
+    const ctx = this.ctx
+    const n = this.net()
+    await assertChainEnabled(ctx, 'sui', n.name)
+    const i = parseBody(req, swapSchema)
+    const h = await suiHome(ctx, n, i.wallet)
+    if (!h) throw bad('That wallet has no passkeys on Stellar.')
+    if (!h.plan.devices.includes(compressedB64(decodeB64(i.publicKey)))) throw new ApiError(403, 'forbidden', 'This passkey is not one of the wallet’s.')
+    const to = i.from === 'SUI' ? 'USDC' : 'SUI'
+    const units = toUnits(i.amount, places(i.from))
+    const minOut = toUnits(i.minOut, places(to))
+    if (units <= 0n || minOut <= 0n) throw bad('Enter an amount.')
+    const fee = (units * BigInt(ctx.cfg.SUI_SWAP_FEE_BPS)) / 10_000n
+    const feeTo = ctx.cfg.SUI_FEE_COLLECTOR ?? n.sponsor.toSuiAddress()
+    const f = fromUnits(fee, places(i.from))
+    const preview = { title: `Swap ${i.amount} ${i.from} for ${to}`, summary: `You get at least ${i.minOut} ${to} on Sui (DeepBook). Klyro's fee: ${f} ${i.from}. Klyro pays the gas.`, network: `sui-${n.name}`, risks: [] as { level: 'info' | 'warn' | 'block'; code: string; title: string; explain: string }[], effects: [] as { asset: string; delta: string }[], feePaidBy: 'you' }
+    const refused = (explain: string) => {
+      preview.risks.push({ level: 'block', code: 'simulation', title: 'The network would refuse this', explain })
+      return { id: null, challenge: null, preview, blocked: true }
+    }
+    const bytes = await buildSuiSwap(n, h.address, { from: i.from, amount: units, fee, feeTo, minOut }).catch((e: unknown) => {
+      if (e instanceof ApiError) throw e
+      return String((e as Error).message).slice(0, 200)
+    })
+    if (typeof bytes === 'string') return refused('The price moved, or the amount is below the smallest swap DeepBook takes. Try again with a little more.')
+    const dry = await n.client.simulateTransaction({ transaction: bytes, include: { balanceChanges: true } })
+    if (dry.$kind !== 'Transaction' || !dry.Transaction.status.success) return refused('The price moved, or the amount is too small. Try again.')
+    preview.effects = (dry.Transaction.balanceChanges ?? [])
+      .filter((b) => normalizeSuiAddress(b.address) === normalizeSuiAddress(h.address))
+      .map((b) => (sameType(b.coinType, COIN.SUI.type) ? { asset: 'SUI', delta: fromUnits(BigInt(b.amount), 9) } : { asset: sameType(b.coinType, n.usdc) ? 'USDC' : b.coinType.split('::').pop()!, delta: fromUnits(BigInt(b.amount), 6) }))
+    const id = randomToken(16)
+    const challenge = challengeFor(bytes)
+    const request = { kind: 'swap' as const, publicKey: i.publicKey, wallet: i.wallet, from: i.from, amount: i.amount, minOut: i.minOut, fee: { to: feeTo, units: fee.toString() } }
+    await ctx.redis.set(`sui:prep:${id}`, JSON.stringify({ bytes: toBase64(bytes), sender: h.address, challenge: b64url(challenge), request: { ...request, asset: i.from }, preview, plan: h.plan }), 'EX', 120)
+    return { id, challenge: b64url(challenge), txBytes: toBase64(bytes), preview, blocked: false, plan: h.plan, fee: request.fee }
   }
 
   async account(q: z.infer<typeof accountQuery>) {
@@ -179,7 +240,7 @@ export class SuiService {
     const i = parseBody(req, submitSchema)
     const raw = await ctx.redis.getdel(`sui:prep:${i.id}`)
     if (!raw) throw bad('This request expired. Review it again.', 'expired')
-    const prep = JSON.parse(raw) as { bytes: string; sender: string; challenge: string; plan?: SuiPlan | null; request?: { wallet?: string; to: string; asset: string; amount: string } }
+    const prep = JSON.parse(raw) as { bytes: string; sender: string; challenge: string; plan?: SuiPlan | null; request?: { wallet?: string; to?: string; asset: string; amount: string } }
     const key = decodeB64(i.publicKey)
     const compressed = key.length === 33 ? key : p256.Point.fromHex(Buffer.from(key).toString('hex')).toBytes(true)
     const ms = prep.plan ? planMultisig(prep.plan) : null

@@ -19,7 +19,8 @@
   "dependencies": {
     "@aws-sdk/client-kms": "^3.1179.0",
     "@klyro/sdk": "^0.1.0",
-    "@mysten/sui": "^3.0.1",
+    "@mysten/deepbook-v3": "^3.2.1",
+    "@mysten/sui": "^3.1.2",
     "@nestjs/common": "^12.6.3",
     "@nestjs/core": "^12.6.3",
     "@nestjs/platform-express": "^12.6.3",

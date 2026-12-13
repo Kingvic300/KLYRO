@@ -5,7 +5,8 @@ import { AnimatePresence, motion } from 'motion/react'
 import { ArrowDownUp, ArrowUpRight, Check, ChevronDown, Search, X } from 'lucide-react'
 import { Button, PageHead, Panel, Segmented, cx, Skeleton } from '../../components/ui'
 import { maxSpend } from '../../lib/max'
-import { bridge, myAddress, starknetSwap, stellarSwap, type BridgeDestination } from '../../lib/stellar'
+import { SuiSend, useSuiHome } from '../../components/SuiSend'
+import { bridge, myAddress, starknetSwap, stellarSwap, sui, type BridgeDestination } from '../../lib/stellar'
 import { StellarGate } from '../../components/StellarGate'
 import { refreshStarknet, useStarknetConfig, useWalletBalances } from '../../components/StarknetState'
 import { reviewStellar } from '../../components/StellarReview'
@@ -38,6 +39,14 @@ export function TokenBadge({ symbol, className }: { symbol: string; className?: 
   return <span className={cx('grid size-8 shrink-0 place-items-center rounded-full font-display text-[10px] font-bold', TOKEN_TONE[symbol] ?? 'bg-raise text-fg', className)}>{symbol.slice(0, 4)}</span>
 }
 
+/** Each coin once, preferring the chain it belongs to (SOL on Solana, not a copy of it elsewhere). */
+const HOME_CHAIN: Record<string, RegExp> = { SOL: /^sol/i, BTC: /^(btc|bitcoin)/i, ETH: /^eth/i, APT: /^apt/i, NEAR: /^near/i, TRX: /^tron/i, BNB: /^(bsc|bnb)/i }
+function onePerCoin(list: BridgeDestination[]) {
+  const best = new Map<string, BridgeDestination>()
+  for (const d of list) if (!best.has(d.symbol) || HOME_CHAIN[d.symbol]?.test(d.chainName)) best.set(d.symbol, d)
+  return [...best.values()]
+}
+
 /** Pick a token: one in your wallet, or (for what you receive) a token on another chain, which opens the bridge. Search and chain chips narrow the list. */
 function TokenSheet({ side, current, tokens, onPick, onClose }: { side: 'pay' | 'receive'; current: Tok; tokens: Tok[]; onPick: (a: Tok) => void; onClose: () => void }) {
   const [dests, setDests] = useState<BridgeDestination[] | null>(side === 'receive' ? null : [])
@@ -59,7 +68,7 @@ function TokenSheet({ side, current, tokens, onPick, onClose }: { side: 'pay' | 
   const hit = (...words: string[]) => !needle || words.some((w) => w.toLowerCase().includes(needle))
   const mine = chain ? [] : tokens.filter((t) => hit(t, NAMES[t], HOME_NET[t]))
   const listed = (dests ?? []).filter((d) => (!chain || d.chain === chain) && hit(d.symbol, d.chainName))
-  const others = listed
+  const others = chain ? listed : onePerCoin(listed.filter((d) => !tokens.includes(d.symbol as Tok)))
   // A token on another chain goes to someone's address there: that is a send.
   const toSend = (d: BridgeDestination) => nav(`/app/pay?bridge=${encodeURIComponent(d.assetId)}`)
   const row = (key: string, symbol: string, network: string, title: ReactNode, sub: string, on: boolean, go: () => void, away?: boolean) => (
@@ -212,14 +221,15 @@ function Side({ label, asset, value, balance, dark, onPick, onMax }: { label: st
  * The wallet's tokens. XLM swaps with USDC on Stellar (Soroswap); STRK and ETH swap with each other
  * and USDC on Starknet (AVNU). One screen: the route follows the pair.
  */
-type Tok = 'XLM' | 'USDC' | 'STRK' | 'ETH'
+type Tok = 'XLM' | 'USDC' | 'STRK' | 'ETH' | 'SUI'
 const KLYRO_CHAINS = /^(stellar|sui|starknet)$/i
 /** The network each wallet token lives on, for its logo badge and search. */
-const HOME_NET: Record<Tok, string> = { XLM: 'Stellar', USDC: 'Stellar', STRK: 'Starknet', ETH: 'Starknet' }
-const NAMES: Record<Tok, string> = { XLM: 'Stellar Lumens', USDC: 'USD Coin', STRK: 'Starknet', ETH: 'Ether' }
+const HOME_NET: Record<Tok, string> = { XLM: 'Stellar', USDC: 'Stellar', STRK: 'Starknet', ETH: 'Starknet', SUI: 'Sui' }
+const NAMES: Record<Tok, string> = { XLM: 'Stellar Lumens', USDC: 'USD Coin', STRK: 'Starknet', ETH: 'Ether', SUI: 'Sui' }
 const onStarknet = (a: Tok, b: Tok) => a === 'STRK' || a === 'ETH' || b === 'STRK' || b === 'ETH'
 /** What `a` can be swapped for. */
-const partners = (a: Tok, sn: boolean): Tok[] => (a === 'XLM' ? ['USDC'] : a === 'USDC' ? (sn ? ['XLM', 'STRK', 'ETH'] : ['XLM']) : (['USDC', 'STRK', 'ETH'] as Tok[]).filter((x) => x !== a))
+const partners = (a: Tok, sn: boolean, su: boolean): Tok[] =>
+  a === 'XLM' || a === 'SUI' ? ['USDC'] : a === 'USDC' ? ['XLM', ...(su ? (['SUI'] as Tok[]) : []), ...(sn ? (['STRK', 'ETH'] as Tok[]) : [])] : (['USDC', 'STRK', 'ETH'] as Tok[]).filter((x) => x !== a)
 interface Quote {
   amountOut: string
   minOut: string
@@ -235,6 +245,14 @@ interface Quote {
 function StellarSwap() {
   const { byNetwork, reload } = useWalletBalances()
   const snOn = !!useStarknetConfig()?.enabled
+  const { home: suiHome, reload: reloadSui } = useSuiHome()
+  // Sui swaps run on DeepBook, which Klyro uses on mainnet only.
+  const [suiNet, setSuiNet] = useState('')
+  useEffect(() => {
+    sui.config().then((c) => setSuiNet(c.enabled ? (c.network ?? '') : ''), () => {})
+  }, [])
+  const suiOn = suiNet === 'mainnet' && !!suiHome?.canSend
+  const [suiReview, setSuiReview] = useState<{ from: 'SUI' | 'USDC'; amount: string; minOut: string } | null>(null)
   const [from, setFrom] = useState<Tok>('XLM')
   const [to, setTo] = useState<Tok>('USDC')
   const [amount, setAmount] = useState('10')
@@ -247,23 +265,30 @@ function StellarSwap() {
   const [nonce, setNonce] = useState(0)
   const [picking, setPicking] = useState<'pay' | 'receive' | null>(null)
   const sn = onStarknet(from, to)
-  const tokens: Tok[] = snOn ? ['USDC', 'XLM', 'STRK', 'ETH'] : ['USDC', 'XLM']
+  const su = from === 'SUI' || to === 'SUI'
+  const tokens: Tok[] = ['USDC', 'XLM', ...(suiOn ? (['SUI'] as Tok[]) : []), ...(snOn ? (['STRK', 'ETH'] as Tok[]) : [])]
+  // Any change to what is being swapped closes an open Sui review.
+  useEffect(() => setSuiReview(null), [from, to, amount, slip])
   /** Choosing the token already on the other side swaps the two; a token that can't pair picks one that can. */
   const pick = (side: 'pay' | 'receive', a: Tok) => {
     setPicking(null)
     if (side === 'pay') {
       if (a === to) return (setFrom(to), setTo(from), setTurn((n) => n + 1))
       setFrom(a)
-      if (!partners(a, snOn).includes(to)) setTo(partners(a, snOn)[0]!)
+      if (!partners(a, snOn, suiOn).includes(to)) setTo(partners(a, snOn, suiOn)[0]!)
     } else {
       if (a === from) return (setFrom(to), setTo(from), setTurn((n) => n + 1))
       setTo(a)
-      if (!partners(a, snOn).includes(from)) setFrom(partners(a, snOn)[0]!)
+      if (!partners(a, snOn, suiOn).includes(from)) setFrom(partners(a, snOn, suiOn)[0]!)
     }
   }
   const valid = /^\d{1,15}(\.\d{1,7})?$/.test(amount) && Number(amount) > 0
 
   const getQuote = async (): Promise<Quote> => {
+    if (su) {
+      const q = await sui.swapQuote(from as 'SUI' | 'USDC', amount, slip)
+      return { amountOut: q.amountOut, minOut: q.minOut, price: q.price, fee: q.fee, feeBps: q.feeBps, network: q.network }
+    }
     if (!sn) {
       const q = await stellarSwap.quote(from as 'XLM' | 'USDC', to as 'XLM' | 'USDC', amount, slip)
       return { amountOut: q.amountOut, minOut: q.minOut, price: q.price, fee: q.fee, feeBps: q.feeBps, network: q.network, deadline: q.deadline }
@@ -291,7 +316,7 @@ function StellarSwap() {
   }, [])
 
   // What this swap can spend: the token on the account the swap runs on.
-  const side = (sn ? byNetwork.starknet : byNetwork.stellar) as Record<string, string> | undefined
+  const side = (su ? suiHome?.balances : sn ? byNetwork.starknet : byNetwork.stellar) as Record<string, string> | undefined
   const have = side?.[from]
   const over = have !== undefined && Number(amount) > Number(have)
   /** Never more than the balance: asking for more shows what you have instead. */
@@ -308,6 +333,7 @@ function StellarSwap() {
     try {
       // A fresh quote right before signing, so the minimum reflects the current price.
       const q = await getQuote()
+      if (su) return setSuiReview({ from: from as 'SUI' | 'USDC', amount, minOut: q.minOut })
       const sent = sn
         ? await reviewStellar({ type: 'swap', from, to, amount, minOut: q.minOut, quoteId: q.quoteId! }, { network: 'starknet' })
         : await reviewStellar({ type: 'swap', from: from as 'XLM' | 'USDC', to: to as 'XLM' | 'USDC', amount, minOut: q.minOut, deadline: q.deadline! })
@@ -376,6 +402,22 @@ function StellarSwap() {
           <Button variant="primary" disabled={sending} why={!(Number(amount) > 0) ? 'Enter an amount.' : over ? `You have ${have} ${from}.` : !quote ? (err ?? 'Getting a price…') : null} onClick={go} className="mt-6 h-13 w-full text-base">
             {sending ? 'Working…' : 'Review swap'}
           </Button>
+          {suiReview && (
+            <div className="mt-4">
+              <SuiSend
+                swap={{ minOut: suiReview.minOut }}
+                to=""
+                asset={suiReview.from}
+                amount={suiReview.amount}
+                onCancel={() => setSuiReview(null)}
+                onSent={() => {
+                  setSuiReview(null)
+                  reloadSui()
+                  reload()
+                }}
+              />
+            </div>
+          )}
           <p className="mt-3 text-center text-xs text-dim">Your passkey signs. Your limits, lock and allowlist apply, and Klyro pays the network fee.</p>
         </div>
       </Panel>
@@ -386,7 +428,7 @@ function StellarSwap() {
             ['Minimum received', quote ? `${quote.minOut} ${to}` : '—'],
             ['Route', sn ? `${from} → swap pool → ${to}` : `${from} → swap pool → ${to}`],
             ['Klyro fee', quote ? `${quote.fee} ${from} (${quote.feeBps / 100}%)` : '—'],
-            ['Network fee', 'Free for your first 3 a day, then paid in USDC with the swap'],
+            ['Network fee', su ? 'Paid by Klyro' : 'Free for your first 3 a day, then paid in USDC with the swap'],
           ].map(([k, v]) => (
             <div key={k} className="flex items-center justify-between gap-4 px-5 py-3.5">
               <dt className="text-dim">{k}</dt>

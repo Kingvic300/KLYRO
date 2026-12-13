@@ -768,6 +768,9 @@ export interface SuiRequest {
   /** Klyro's fee inside the transaction, as the server declared it for the review (base units). */
   fee?: { to: string; units: string }
   publicKey: string
+  /** A swap (DeepBook): `asset` is what is sold, `minOut` the least of the other to receive; `to` is empty. */
+  kind?: 'swap'
+  minOut?: string
   to: string
   asset: 'SUI' | 'USDC'
   amount: string
@@ -820,6 +823,9 @@ export const sui = {
   prepare: (body: SuiRequest) =>
     call<{ id: string | null; challenge: string | null; txBytes?: string; plan?: SuiPlan | null; fee?: { to: string; units: string }; blocked: boolean; preview: { title: string; summary: string; effects: { asset: string; delta: string }[]; risks: Risk[] } }>('POST', '/v1/sui/prepare', body).then((r) => ({ ...r, request: body })),
   submit: (id: string, publicKey: string, assertion: Record<string, string>) => call<{ digest: string; explorer: string }>('POST', '/v1/sui/submit', { id, publicKey, assertion }),
+  swapQuote: (from: 'SUI' | 'USDC', amount: string, slippageBps: number) => call<{ amountOut: string; minOut: string; price: number; fee: string; feeBps: number; network: string }>('POST', '/v1/sui/swap/quote', { from, amount, slippageBps }),
+  swapPrepare: (body: { publicKey: string; wallet: string; from: 'SUI' | 'USDC'; amount: string; minOut: string }) =>
+    call<{ id: string | null; challenge: string | null; txBytes?: string; plan?: SuiPlan | null; fee?: { to: string; units: string }; blocked: boolean; preview: { title: string; summary: string; effects: { asset: string; delta: string }[]; risks: Risk[] } }>('POST', '/v1/sui/swap/prepare', body).then((r) => ({ ...r, request: { kind: 'swap' as const, publicKey: body.publicKey, wallet: body.wallet, to: '', asset: body.from, amount: body.amount, minOut: body.minOut } as SuiRequest })),
   /** The wallet's shared Sui account (a multisig of its passkeys) and anything left at the old address. */
   home: (wallet: string) => {
     const hit = suiHomes.get(wallet)
@@ -873,7 +879,19 @@ export async function signSuiTransfer(review: { challenge: string | null; txByte
   const challenge = fromB64url(review.challenge)
   // The fee shown on the review (from prepare here, or from the request on a phone approving for a computer).
   const fee = review.fee ?? r.fee
-  await checkSuiBytes({ txBytes: review.txBytes, challenge, sender, to: r.to, asset: r.asset, amount: r.amount, ...(fee ? { fee: { to: fee.to, amount: BigInt(fee.units) } } : {}) })
+  if (r.kind === 'swap') {
+    const { checkSuiSwap } = await import('@klyro/sdk/verify/sui')
+    const units = (v: string, places: number) => {
+      const [w, f = ''] = v.split('.')
+      return BigInt(w + f.padEnd(places, '0').slice(0, places))
+    }
+    const sold = r.asset === 'SUI' ? 9 : 6
+    try {
+      checkSuiSwap({ txBytes: fromB64(review.txBytes), challenge, sender, from: r.asset, amount: units(r.amount, sold), minOut: units(r.minOut!, r.asset === 'SUI' ? 6 : 9), fee: { to: fee!.to, amount: BigInt(fee!.units) } })
+    } catch (e) {
+      throw new StellarError((e as Error).message, 'payload_mismatch', 400)
+    }
+  } else await checkSuiBytes({ txBytes: review.txBytes, challenge, sender, to: r.to, asset: r.asset, amount: r.amount, ...(fee ? { fee: { to: fee.to, amount: BigInt(fee.units) } } : {}) })
   const a = await signChallenge(rec, challenge)
   return { publicKey: rec.publicKey, assertion: assertionWire(a) }
 }

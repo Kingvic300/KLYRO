@@ -51,7 +51,7 @@ export function useSuiHome() {
 const toB64 = (b: Uint8Array) => btoa(String.fromCharCode(...b))
 
 /** Review, then confirm here or approve on the phone. `onSent` gets the Sui transaction digest. */
-export function SuiSend({ to, asset, amount, from = 'shared', fromAddress, onSent, onCancel }: { to: string; asset: SuiAsset; amount: string; from?: 'shared' | 'legacy'; fromAddress?: string; onSent: (r: { digest: string; explorer?: string }) => void; onCancel: () => void }) {
+export function SuiSend({ to, asset, amount, from = 'shared', fromAddress, onSent, onCancel, swap }: { swap?: { minOut: string }; to: string; asset: SuiAsset; amount: string; from?: 'shared' | 'legacy'; fromAddress?: string; onSent: (r: { digest: string; explorer?: string }) => void; onCancel: () => void }) {
   const rec = useStore((s) => s.account?.passkey ?? s.stellarPasskey)
   const [review, setReview] = useState<Awaited<ReturnType<typeof sui.prepare>> | null>(null)
   const [error, setError] = useState('')
@@ -61,8 +61,9 @@ export function SuiSend({ to, asset, amount, from = 'shared', fromAddress, onSen
   useEffect(() => {
     const wallet = myAddress()
     if (!rec || !wallet) return
-    sui.prepare({ publicKey: rec.publicKey, to, asset, amount, wallet, from, fromAddress }).then(setReview, (e: Error) => setError(e.message))
-  }, [rec, to, asset, amount, from, fromAddress])
+    const prepared = swap ? sui.swapPrepare({ publicKey: rec.publicKey, wallet, from: asset, amount, minOut: swap.minOut }) : sui.prepare({ publicKey: rec.publicKey, to, asset, amount, wallet, from, fromAddress })
+    prepared.then(setReview, (e: Error) => setError(e.message))
+  }, [rec, to, asset, amount, from, fromAddress, swap?.minOut])
   // On a computer: follow the phone's answer.
   useEffect(() => {
     const wallet = myAddress()
@@ -74,7 +75,7 @@ export function SuiSend({ to, asset, amount, from = 'shared', fromAddress, onSen
       setApproval(null)
       if (r.status === 'approved') {
         const res = (r.result ?? {}) as unknown as { digest?: string; explorer?: string }
-        toast.success('Sent on Sui', 'Approved on your phone.')
+        toast.success(swap ? 'Swapped on Sui' : 'Sent on Sui', 'Approved on your phone.')
         refreshChainBalances()
         onSent({ digest: res.digest ?? '', explorer: res.explorer })
       } else setError(r.status === 'declined' ? 'You declined this on your phone.' : r.status === 'expired' ? 'The request expired. Review it again.' : (r.error ?? 'Your phone could not complete this.'))
@@ -88,11 +89,11 @@ export function SuiSend({ to, asset, amount, from = 'shared', fromAddress, onSen
     try {
       const s = await signSuiTransfer(review)
       const r = await sui.submit(review.id, s.publicKey, s.assertion)
-      toast.success('Sent on Sui', r.digest)
+      toast.success(swap ? 'Swapped on Sui' : 'Sent on Sui', r.digest)
       refreshChainBalances()
       onSent(r)
     } catch (e) {
-      toast.error('Not sent', (e as Error).message)
+      toast.error(swap ? 'Not swapped' : 'Not sent', (e as Error).message)
     } finally {
       setBusy(false)
     }
@@ -123,7 +124,7 @@ export function SuiSend({ to, asset, amount, from = 'shared', fromAddress, onSen
   if (!review)
     return (
       <p className="flex items-center gap-2 rounded-xl border border-line p-3 text-sm text-dim">
-        <Loader2 className="size-4 animate-spin" /> Checking the transfer on Sui…
+        <Loader2 className="size-4 animate-spin" /> {swap ? 'Checking the swap on Sui…' : 'Checking the transfer on Sui…'}
       </p>
     )
   return (
@@ -131,7 +132,7 @@ export function SuiSend({ to, asset, amount, from = 'shared', fromAddress, onSen
       <p className="font-medium">{review.preview.title}</p>
       <p className="text-dim">{review.preview.summary}</p>
       {review.preview.effects.map((e) => (
-        <p key={e.asset} className="font-mono text-bad">
+        <p key={e.asset} className={e.delta.startsWith('-') ? 'font-mono text-bad' : 'font-mono text-mint'}>
           {e.delta} {e.asset} <span className="text-xs text-dim">(simulated on Sui)</span>
         </p>
       ))}

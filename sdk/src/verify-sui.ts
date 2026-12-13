@@ -189,6 +189,137 @@ export async function checkSuiTransfer(c: SuiCheck): Promise<void> {
   }
 }
 
+/* ---------------------------------------------------------------- swaps (DeepBook) */
+
+/** DeepBook v3 on mainnet: its package and the SUI/USDC pool (a test keeps these equal to the server's). */
+export const DEEPBOOK = {
+  package: '0xbca0cefe720330e7bb4f2283438b68de6a0e656688db4ac90d61e71fe6151fe8',
+  pool: '0xe05dafb5133bcffb8d59f4e12465dc0e9faeaa05e3e342a08fe135800e3e4407',
+  deep: '0xdeeb7a4662eec9f2f3def03fb937a663dddaa2e215b8078a284d026b7946c270::deep::DEEP',
+}
+
+export interface SuiSwapCheck {
+  txBytes: Uint8Array
+  challenge: Uint8Array
+  sender: string
+  from: 'SUI' | 'USDC'
+  /** Base units sold, Klyro's fee included. */
+  amount: bigint
+  /** Base units of the other asset the pool must give at least. */
+  minOut: bigint
+  /** Klyro's fee as the review showed it; never more than 1% of the amount. */
+  fee: { to: string; amount: bigint }
+}
+
+/**
+ * The transaction must be exactly: take `amount` of the sender's `from`, send the fee off it, swap the
+ * rest on the SUI/USDC pool for at least `minOut`, and give everything back to the sender.
+ */
+export function checkSuiSwap(c: SuiSwapCheck): void {
+  if (!equalBytes(suiChallenge(c.txBytes), c.challenge)) fail('challenge does not match the transaction')
+  let d: ReturnType<Transaction['getData']>
+  try {
+    d = Transaction.from(c.txBytes).getData()
+  } catch {
+    return fail('unreadable transaction')
+  }
+  const me = normalizeSuiAddress(c.sender)
+  if (!d.sender || normalizeSuiAddress(d.sender) !== me) fail('another sender')
+  if (!d.gasData.owner || normalizeSuiAddress(d.gasData.owner) === me) fail('your own coins would pay the gas')
+  if (c.fee.amount * 100n > c.amount) fail('the fee is more than 1%')
+
+  const SUI = normalizeStructTag(SUI_COIN_TYPES.SUI)
+  const USDC = normalizeStructTag(SUI_COIN_TYPES.USDC.mainnet)
+  const T = c.from === 'SUI' ? SUI : USDC
+  const two = normalizeSuiAddress('0x2')
+  type Arg = { $kind: string; Input?: number; Result?: number; NestedResult?: [number, number] }
+  const input = (a: Arg) => (a.$kind === 'Input' ? d.inputs[a.Input!] : undefined) ?? fail('unexpected argument')
+  const pure = (a: Arg) => {
+    const i = input(a)
+    if (i.$kind !== 'Pure' || !i.Pure) return fail('unexpected value input')
+    return Uint8Array.from(atob(i.Pure.bytes), (ch) => ch.charCodeAt(0))
+  }
+  const address = (a: Arg) => normalizeSuiAddress(bcs.Address.parse(pure(a)))
+  const shared = (a: Arg, id: string) => {
+    const i = input(a)
+    const got = i.$kind === 'Object' && i.Object?.$kind === 'SharedObject' ? normalizeSuiAddress(i.Object.SharedObject!.objectId) : ''
+    if (got !== normalizeSuiAddress(id)) fail('another pool')
+  }
+  const from = (a: Arg, at: number, n: number) => a.$kind === 'NestedResult' && a.NestedResult![0] === at && a.NestedResult![1] === n
+
+  const redeemed = new Set<number>()
+  let withdrawn = 0n
+  // The command that split off the amount sold.
+  let coinAt = -1
+  let deepAt = -1
+  let feeAt = -1
+  let feeSent = false
+  let swapAt = -1
+  let returned = false
+  const source = (a: Arg) => {
+    if (a.$kind === 'Input') {
+      const i = input(a)
+      if (i.$kind !== 'Object' || i.Object?.$kind !== 'ImmOrOwnedObject') fail('unexpected object input')
+      return
+    }
+    const at = a.$kind === 'Result' ? a.Result : a.$kind === 'NestedResult' && a.NestedResult![1] === 0 ? a.NestedResult![0] : undefined
+    if (at === undefined || !redeemed.has(at)) fail('unexpected coin')
+  }
+  for (const [k, cmd] of d.commands.entries()) {
+    if (cmd.$kind === 'MoveCall') {
+      const m = cmd.MoveCall!
+      const pkg = normalizeSuiAddress(m.package)
+      const types = m.typeArguments.map((t) => normalizeStructTag(t))
+      const f = `${m.module}::${m.function}`
+      if (pkg === two && f === 'coin::redeem_funds' && swapAt < 0) {
+        const w = input(m.arguments[0])
+        const fw = w.$kind === 'FundsWithdrawal' ? w.FundsWithdrawal : undefined
+        if (types[0] !== T || !fw || fw.withdrawFrom.$kind !== 'Sender' || fw.typeArg.$kind !== 'Balance' || normalizeStructTag(fw.typeArg.Balance) !== T || fw.reservation.$kind !== 'MaxAmountU64') fail('unexpected withdrawal')
+        withdrawn += BigInt(fw!.reservation.MaxAmountU64!)
+        redeemed.add(k)
+      } else if (pkg === two && (f === 'coin::send_funds' || f === 'coin::destroy_zero')) {
+        // Change from an address balance going back to the sender (never the coin being swapped).
+        if (types[0] !== T || (coinAt >= 0 && from(m.arguments[0]!, coinAt, 0))) fail('unexpected coin call')
+        if (f === 'coin::send_funds' && address(m.arguments[1]) !== me) fail('the change goes to someone else')
+      } else if (pkg === two && f === 'coin::zero' && deepAt < 0) {
+        if (types[0] !== normalizeStructTag(DEEPBOOK.deep) || m.arguments.length) fail('unexpected coin call')
+        deepAt = k
+      } else if (pkg === normalizeSuiAddress(DEEPBOOK.package) && f === `pool::${c.from === 'SUI' ? 'swap_exact_base_for_quote' : 'swap_exact_quote_for_base'}` && swapAt < 0) {
+        const [pool, coinIn, deep, min, clock] = m.arguments as Arg[]
+        if (m.arguments.length !== 5 || types[0] !== SUI || types[1] !== USDC) fail('another pair')
+        shared(pool!, DEEPBOOK.pool)
+        shared(clock!, '0x6')
+        if (coinAt < 0 || !from(coinIn!, coinAt, 0) || !(deep!.$kind === 'Result' ? deep!.Result === deepAt : from(deep!, deepAt, 0))) fail('the swap takes other coins')
+        if (bcs.u64().parse(pure(min!)) !== c.minOut.toString()) fail('the minimum you receive changed')
+        swapAt = k
+      } else fail(`an unexpected call to ${f}`)
+    } else if (cmd.$kind === 'MergeCoins' && coinAt < 0) {
+      source(cmd.MergeCoins!.destination)
+      cmd.MergeCoins!.sources.forEach(source)
+    } else if (cmd.$kind === 'SplitCoins' && coinAt < 0) {
+      const s = cmd.SplitCoins!
+      if (s.amounts.length !== 1 || bcs.u64().parse(pure(s.amounts[0]!)) !== c.amount.toString()) fail('the amount changed')
+      source(s.coin)
+      coinAt = k
+    } else if (cmd.$kind === 'SplitCoins' && feeAt < 0 && swapAt < 0 && c.fee.amount > 0n) {
+      const s = cmd.SplitCoins!
+      if (s.amounts.length !== 1 || coinAt < 0 || !from(s.coin, coinAt, 0) || bcs.u64().parse(pure(s.amounts[0]!)) !== c.fee.amount.toString()) fail('the fee changed')
+      feeAt = k
+    } else if (cmd.$kind === 'TransferObjects') {
+      const t = cmd.TransferObjects!
+      if (!feeSent && feeAt >= 0 && t.objects.length === 1 && from(t.objects[0]!, feeAt, 0)) {
+        if (address(t.address) !== normalizeSuiAddress(c.fee.to)) fail('the fee goes to someone else')
+        feeSent = true
+      } else if (!returned && swapAt >= 0 && t.objects.length === 3 && t.objects.every((o, n) => from(o, swapAt, n))) {
+        if (address(t.address) !== me) fail('the swap pays someone else')
+        returned = true
+      } else fail('it sends other coins')
+    } else fail(`an unexpected ${cmd.$kind} command`)
+  }
+  if (withdrawn > c.amount) fail('it withdraws more than the amount')
+  if (swapAt < 0 || !returned || (c.fee.amount > 0n && !feeSent)) fail('it is not the swap you asked for')
+}
+
 /* ---------------------------------------------------------------- the shared Sui account (multisig) */
 
 /**

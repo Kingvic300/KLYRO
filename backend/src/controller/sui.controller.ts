@@ -26,6 +26,18 @@ export class SuiController {
     return this.sui.prepare(req)
   }
 
+  @Post('swap/quote')
+  @HttpCode(200)
+  swapQuote(@BodyReader() body: Reader) {
+    return this.sui.swapQuote(body)
+  }
+
+  @Post('swap/prepare')
+  @HttpCode(200)
+  swapPrepare(@Req() req: Request) {
+    return this.sui.swapPrepare(req)
+  }
+
   @Post('submit')
   @HttpCode(200)
   submit(@Req() req: Request) {

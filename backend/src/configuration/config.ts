@@ -258,6 +258,8 @@ const Env = z.object({
   /** Sui: passkey addresses with Klyro-sponsored gas. Off unless SUI_SPONSOR_SECRET (suiprivkey…) is set. */
   SUI_NETWORK: z.enum(['devnet', 'testnet', 'mainnet']).default('testnet'),
   SUI_RPC_URL: z.string().url().optional(),
+  /** Klyro's fee on a SUI ⇄ USDC swap (DeepBook), in basis points of the amount sold. */
+  SUI_SWAP_FEE_BPS: z.coerce.number().int().min(0).max(500).default(20),
   SUI_SPONSOR_SECRET: z.string().regex(/^suiprivkey1[0-9a-z]+$/).optional(),
   /** Where Sui send fees go (0x…). Defaults to the sponsor, so fees refill the gas it fronts. Markup and minimum: EVM_FEE_MARKUP_BPS, EVM_FEE_MIN_USD. */
   SUI_FEE_COLLECTOR: z.string().regex(/^0x[0-9a-fA-F]{64}$/).optional(),
