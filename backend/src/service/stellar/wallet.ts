@@ -57,6 +57,8 @@ const CONTRACT_ERRORS: Record<number, string> = {
   32: 'That batch is not allowed.',
 }
 export function explainChainError(msg: string) {
+  // Token contracts number their errors like ours do (their #10 is "balance too low"), so read the words first.
+  if (/balance is not sufficient|resulting balance is not within/i.test(msg)) return 'There is not enough balance for this, counting the fees. Try a smaller amount.'
   const m = /Error\(Contract, #(\d+)\)/.exec(msg)
   if (m && CONTRACT_ERRORS[Number(m[1])]) return CONTRACT_ERRORS[Number(m[1])]
   if (/Auth, InvalidAction/.test(msg)) return 'The account refused this: it breaks one of its rules (limit, allowlist or lock), or the signature did not match.'

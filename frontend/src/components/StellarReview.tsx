@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { AnimatePresence, motion, useDragControls } from 'motion/react'
 import { SuccessScreen } from './SuccessScreen'
-import { AlertTriangle, ArrowLeftRight, ArrowUpRight, Ban, CheckCircle2, ExternalLink, Info, KeyRound, Landmark, Loader2, ReceiptText, Smartphone, X, Zap } from 'lucide-react'
+import { AlertTriangle, ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Ban, CheckCircle2, ExternalLink, Info, KeyRound, Landmark, Loader2, ReceiptText, Smartphone, X, Zap } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { capabilities, explainPasskeyError } from '../lib/passkey'
 import { WALLET_PIN_DIGITS, openWalletPin, walletPin, type WalletPin } from '../lib/walletPin'
@@ -567,7 +567,7 @@ function Sheet({ job: j }: { job: Job }) {
                   {p.preview.effects.map((e, i) => (
                     <li key={i} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
                       <span className="flex min-w-0 items-center gap-2 text-dim">
-                        <ArrowUpRight className="size-3.5 shrink-0" /> To {p.preview.names?.[e.counterparty] ? <span className="truncate font-medium text-fg">{p.preview.names[e.counterparty]}</span> : <span className="truncate font-mono text-fg">{short(e.counterparty)}</span>}
+                        {e.delta.startsWith('+') ? <ArrowDownLeft className="size-3.5 shrink-0 text-mint" /> : <ArrowUpRight className="size-3.5 shrink-0" />} {e.delta.startsWith('+') ? 'From' : 'To'} {p.preview.names?.[e.counterparty] ? <span className="truncate font-medium text-fg">{p.preview.names[e.counterparty]}</span> : <span className="truncate font-mono text-fg">{short(e.counterparty)}</span>}
                       </span>
                       <span className="font-mono font-semibold">
                         {e.delta} {e.asset}
