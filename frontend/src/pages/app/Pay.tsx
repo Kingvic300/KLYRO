@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { SendSuccess } from '../../components/SendSuccess'
+import { maxSpend } from '../../lib/max'
 import { addRecentSend } from '../../lib/recentSends'
 import { useOnline } from '../../lib/online'
 import { Keypad, touchScreen } from '../../components/Keypad'
@@ -606,7 +607,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
               <p className="text-xs text-dim">
                 Balance {balance ?? '…'} {asset}
                 {balance && !fixed && (
-                  <button className="ml-2 text-acid-ink" onClick={() => (setInNgn(false), setAmount(balance))}>
+                  <button className="ml-2 text-acid-ink" onClick={() => (setInNgn(false), setAmount(maxSpend(balance, asset)))}>
                     Max
                   </button>
                 )}

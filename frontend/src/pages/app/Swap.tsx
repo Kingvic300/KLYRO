@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { ArrowDownUp, ArrowUpRight, Check, ChevronDown, Search, X } from 'lucide-react'
 import { Button, PageHead, Panel, Segmented, cx, Skeleton } from '../../components/ui'
+import { maxSpend } from '../../lib/max'
 import { bridge, myAddress, starknetSwap, stellarSwap, type BridgeDestination } from '../../lib/stellar'
 import { StellarGate } from '../../components/StellarGate'
 import { refreshStarknet, useStarknetConfig, useWalletBalances } from '../../components/StarknetState'
@@ -182,7 +183,7 @@ function Side({ label, asset, value, balance, dark, onPick, onMax }: { label: st
         <p className="micro">{label}</p>
         {balance !== undefined &&
           (onMax ? (
-            <button type="button" onClick={onMax} className="text-xs text-dim hover:text-fg" aria-label={`Use all ${balance} ${asset}`}>
+            <button type="button" onClick={onMax} className="text-xs text-dim hover:text-fg" aria-label={`Use the most ${asset} you can`}>
               Balance {balance} {asset} · <span className="font-semibold text-acid-ink">Max</span>
             </button>
           ) : (
@@ -331,7 +332,7 @@ function StellarSwap() {
             asset={from}
             onPick={() => setPicking('pay')}
             balance={side?.[from]}
-            onMax={have !== undefined && Number(have) > 0 ? () => setAmount(have) : undefined}
+            onMax={have !== undefined && Number(maxSpend(have, from)) > 0 ? () => setAmount(maxSpend(have, from)) : undefined}
             value={
               <input
                 value={amount}
