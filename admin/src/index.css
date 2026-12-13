@@ -35,7 +35,7 @@
 }
 
 /*
- * The wallet's palette: warm paper, graphite and persimmon. The rail is graphite in both themes, so
+ * The wallet's palette: warm paper, graphite and persimmon. The rail shares the page's colours, and
  * the console reads as a tool beside the content. Persimmon marks only what you can act on.
  */
 :root {
@@ -60,11 +60,11 @@
   --k-teal: #0d9488;
   --k-amber: #d97706;
   --k-pink: #db2777;
-  --k-rail: #1a1816;
-  --k-rail-fg: #f6f3ee;
-  --k-rail-dim: #a8a197;
-  --k-rail-raise: #2a2622;
-  --k-rail-line: rgb(255 255 255 / 0.07);
+  --k-rail: var(--k-ink);
+  --k-rail-fg: var(--k-fg);
+  --k-rail-dim: var(--k-dim);
+  --k-rail-raise: var(--k-raise);
+  --k-rail-line: var(--k-line);
   --k-shadow-1: 0 1px 2px rgb(28 22 16 / 0.04), 0 2px 8px -4px rgb(28 22 16 / 0.06);
   --k-shadow-3: 0 2px 6px rgb(28 22 16 / 0.06), 0 24px 56px -16px rgb(28 22 16 / 0.28);
 }
@@ -90,11 +90,11 @@
   --k-mint: #34e0a1;
   --k-warn: #ffb547;
   --k-bad: #ff6b6b;
-  --k-rail: #0d0c0b;
-  --k-rail-fg: #f6f3ee;
-  --k-rail-dim: #8f887e;
-  --k-rail-raise: #1f1c19;
-  --k-rail-line: rgb(255 255 255 / 0.06);
+  --k-rail: var(--k-ink);
+  --k-rail-fg: var(--k-fg);
+  --k-rail-dim: var(--k-dim);
+  --k-rail-raise: var(--k-raise);
+  --k-rail-line: var(--k-line);
   --k-shadow-1: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 4px 12px -8px rgb(0 0 0 / 0.5);
   --k-shadow-3: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 28px 64px -16px rgb(0 0 0 / 0.75);
 }

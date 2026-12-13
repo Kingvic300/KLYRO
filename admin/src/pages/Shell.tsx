@@ -115,7 +115,7 @@ export default function Shell() {
   )
 
   const rail = (
-    <div className="flex h-full flex-col bg-rail text-rail-fg">
+    <div className="flex h-full flex-col border-r border-rail-line bg-rail text-rail-fg">
       <div className="flex items-center gap-3 border-b border-rail-line px-4 py-5">
         <img src="/favicon.svg" alt="" className={cx('shrink-0', slim ? 'size-9' : 'size-12')} />
         <div className={cx('min-w-0 leading-tight', slim && 'hidden')}>
@@ -129,7 +129,7 @@ export default function Shell() {
         </div>
       </div>
 
-      <nav aria-label="Admin" className="mt-4 min-h-0 flex-1 space-y-1 px-3">
+      <nav aria-label="Admin" className="flex min-h-0 flex-1 flex-col gap-1.5 px-3 py-4">
         {nav.map((g) => (
           <NavLink
             key={g.label}
@@ -137,11 +137,11 @@ export default function Shell() {
             title={g.label}
             aria-current={g === section ? 'page' : undefined}
             className={cx(
-              'flex h-11 items-center gap-3 rounded-lg px-3 text-[15px] transition-colors',
+              'flex max-h-[4.5rem] min-h-10 flex-1 items-center gap-4 rounded-xl px-4 text-[18px] transition-colors',
               g === section ? 'bg-rail-raise font-semibold text-rail-fg shadow-[inset_3px_0_0_var(--k-accent)]' : 'text-rail-dim hover:bg-rail-raise/60 hover:text-rail-fg',
             )}
           >
-            <g.icon className={"size-5 shrink-0"} />
+            <g.icon className={"size-6 shrink-0"} />
             {!slim && <span className="flex-1 truncate">{g.label}</span>}
             {!slim && g.label === 'Inbox' && !!waiting && <span className="rounded-full bg-acid px-2 text-xs leading-5 font-bold text-on-acid num">{waiting}</span>}
           </NavLink>
@@ -152,7 +152,7 @@ export default function Shell() {
   )
 
   return (
-    <div className={cx('min-h-dvh lg:grid', narrow ? 'lg:grid-cols-[4.5rem_minmax(0,1fr)]' : 'lg:grid-cols-[17rem_minmax(0,1fr)]')}>
+    <div className={cx('min-h-dvh lg:grid', narrow ? 'lg:grid-cols-[4.5rem_minmax(0,1fr)]' : 'lg:grid-cols-[19rem_minmax(0,1fr)]')}>
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-panel focus:px-3 focus:py-2 focus:shadow-lg">
         Skip to content
       </a>
@@ -177,7 +177,7 @@ export default function Shell() {
       {menu && (
         <div className="fixed inset-0 z-50 lg:hidden">
           <div className="absolute inset-0 bg-black/50" onClick={() => setMenu(false)} />
-          <div role="dialog" aria-modal aria-label="Menu" className="absolute inset-y-0 left-0 w-[min(17rem,85vw)] shadow-[var(--k-shadow-3)]">
+          <div role="dialog" aria-modal aria-label="Menu" className="absolute inset-y-0 left-0 w-[min(19rem,85vw)] shadow-[var(--k-shadow-3)]">
             <button onClick={() => setMenu(false)} aria-label="Close menu" className="absolute top-3.5 right-3 z-10 grid size-8 place-items-center rounded-md text-rail-dim hover:bg-rail-raise hover:text-rail-fg">
               <X className="size-4" />
             </button>
