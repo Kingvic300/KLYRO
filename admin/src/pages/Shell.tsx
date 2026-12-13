@@ -51,6 +51,32 @@ function useWaiting() {
   return n
 }
 
+/** Whether each chain Klyro runs on is answering, at the foot of the sidebar. Checked every minute. */
+function Networks() {
+  const [list, setList] = useState<{ name: string; state: string; detail: string }[]>([])
+  useEffect(() => {
+    let live = true
+    const load = () => api.health().then((h) => live && setList(h.checks.filter((c) => /RPC$|Horizon/.test(c.name))), () => {})
+    load()
+    const t = setInterval(load, 60_000)
+    return () => ((live = false), clearInterval(t))
+  }, [])
+  if (!list.length) return null
+  return (
+    <NavLink to="/system" className="m-3 block shrink-0 rounded-[20px] border border-line bg-panel p-4 hover:border-line-strong">
+      <p className="text-xs font-semibold">Networks</p>
+      <ul className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs text-dim">
+        {list.map((c) => (
+          <li key={c.name} title={`${c.name}: ${c.state}. ${c.detail}`} className="flex min-w-0 items-center gap-1.5">
+            <span className={cx('size-1.5 shrink-0 rounded-full', c.state === 'down' ? 'bg-bad' : c.state === 'degraded' ? 'bg-warn' : 'bg-mint')} />
+            <span className="truncate">{c.name.replace(/ RPC$/, '').replace('Stellar Horizon', 'Horizon')}</span>
+          </li>
+        ))}
+      </ul>
+    </NavLink>
+  )
+}
+
 type Item = { to: string; label: string; group: string }
 
 export default function Shell() {
@@ -145,6 +171,7 @@ export default function Shell() {
           </div>
         ))}
       </nav>
+      {!slim && <Networks />}
     </div>
   )
 
