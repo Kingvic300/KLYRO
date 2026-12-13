@@ -189,12 +189,22 @@ export function useHistory() {
         if (e.tx) seen.add(e.tx)
       }
     }
+    // What a swap paid out comes back from the pool: name it as the swap, not as money from a stranger.
+    const swaps = new Map((tl.data?.items ?? []).flatMap((e) => {
+      const a = (e.detail as { action?: { type?: string; from?: string; amount?: string } } | null)?.action
+      return e.tx && a?.type === 'swap' && a.from && a.amount ? [[e.tx, { from: a.from, amount: a.amount }] as const] : []
+    }))
     for (const i of incoming ?? []) {
       if (seen.has(i.tx)) continue
       seen.add(i.tx)
       const amount = i.amount.replace(/\.?0+$/, '')
       if (paymaster && i.from === paymaster) {
         out.push({ id: `in-${i.tx}-${i.from}`, dir: 'in', kind: 'transfer', name: 'Bought with naira', title: `${amount} ${i.asset} bought with naira`, at: Date.parse(i.at), status: 'confirmed', tx: i.tx, amount, asset: i.asset, party: i.from, naira: true })
+        continue
+      }
+      const swap = swaps.get(i.tx)
+      if (swap && i.asset !== swap.from) {
+        out.push({ id: `in-${i.tx}-${i.from}`, dir: 'in', kind: 'swap', name: `${swap.from} to ${i.asset}`, title: `${swap.amount} ${swap.from} swapped for ${amount} ${i.asset}`, at: Date.parse(i.at), status: 'confirmed', tx: i.tx, amount, asset: i.asset })
         continue
       }
       out.push({ id: `in-${i.tx}-${i.from}`, dir: 'in', kind: 'transfer', name: who(i.from), title: `${amount} ${i.asset} from ${who(i.from)}`, at: Date.parse(i.at), status: 'confirmed', tx: i.tx, amount, asset: i.asset, party: i.from })
@@ -255,7 +265,7 @@ export function HistoryRows({ rows, actions = true }: { rows: Row[]; actions?: b
                       {r.refund && <span className="shrink-0 rounded-md border border-warn/40 px-1.5 text-[11px] font-medium text-warn">{r.refund === 'back' ? 'Refund' : 'Refunded'}</span>}
                     </span>
                     <span className="block truncate text-xs text-dim">
-                      {new Date(r.at).toLocaleTimeString(undefined, { timeStyle: 'short' })} · {r.refund === 'back' ? 'Sent back to you' : r.dir === 'in' ? 'Received' : r.kind === 'bill' ? 'Bill' : r.kind === 'cashout' ? 'Cash out' : 'Sent'}
+                      {new Date(r.at).toLocaleTimeString(undefined, { timeStyle: 'short' })} · {r.refund === 'back' ? 'Sent back to you' : r.kind === 'swap' ? 'Swapped' : r.dir === 'in' ? 'Received' : r.kind === 'bill' ? 'Bill' : r.kind === 'cashout' ? 'Cash out' : 'Sent'}
                       {r.via ? ` ${r.via}` : ''}
                       {r.status === 'failed' ? ' · failed' : r.status === 'pending' ? ' · pending' : ''}
                     </span>
