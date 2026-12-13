@@ -472,7 +472,7 @@ function Sheet({ job: j }: { job: Job }) {
   }, [phase, j.action])
 
   const order = { block: 0, warn: 1, info: 2 }
-  const risks = [...(p?.preview.risks ?? [])].sort((a, b) => order[a.level] - order[b.level])
+  const risks = (p?.preview.risks ?? []).filter((r) => r.code !== 'no_limit' && r.code !== 'fee_in_xlm').sort((a, b) => order[a.level] - order[b.level])
 
   // A payment that went through gets the full-screen confirmation.
   const a = j.action
@@ -555,49 +555,36 @@ function Sheet({ job: j }: { job: Job }) {
 
           {p && phase !== 'loading' && phase !== 'topup' && phase !== 'moving' && (
             <>
-              <div>
-                <p className="micro">{/mainnet$/.test(p.preview.network) ? 'Klyro wallet' : 'Klyro wallet · test network'}</p>
-                <h2 className="mt-1 font-display text-2xl font-semibold tracking-tight">{p.preview.title}</h2>
-                <p className="mt-2 text-sm leading-relaxed text-dim">{p.preview.summary}</p>
+              <div className="text-center">
+                {!/mainnet$/.test(p.preview.network) && <p className="micro">Test network</p>}
+                <h2 className="mt-1 font-display text-3xl font-semibold tracking-tight">{p.preview.title}</h2>
+                {/* A payment's rows below already say who and how much; other actions need the sentence. */}
+                {!p.preview.effects.length && <p className="mt-2 text-sm leading-relaxed text-dim">{p.preview.summary}</p>}
               </div>
 
               {p.preview.effects.length > 0 && (
-                <div className="rounded-xl border border-line">
-                  <p className="micro border-b border-line px-4 py-2">What changes in your account</p>
-                  <ul className="divide-y divide-line">
-                    {p.preview.effects.map((e, i) => (
-                      <li key={i} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
-                        <span className="flex min-w-0 items-center gap-2 text-dim">
-                          <ArrowUpRight className="size-3.5 shrink-0" /> to {p.preview.names?.[e.counterparty] ? <span className="truncate font-medium text-fg">{p.preview.names[e.counterparty]}</span> : <span className="truncate font-mono text-fg">{short(e.counterparty)}</span>}
-                        </span>
-                        <span className="font-mono text-bad">
-                          {e.delta} {e.asset}
-                        </span>
-                      </li>
-                    ))}
-                    <li className="flex items-center justify-between px-4 py-2.5 text-sm">
-                      <span className="text-dim">{p.preview.fee?.owed ? 'Fees' : 'Network fee'}</span>
-                      {p.preview.fee ? (
-                        <span className="font-mono text-bad">
-                          -{p.preview.fee.amount} {p.preview.fee.asset}
-                        </span>
-                      ) : (
-                        <span className="font-mono text-mint">0 · Klyro covers the network fee</span>
-                      )}
+                <ul className="divide-y divide-line rounded-2xl bg-raise/60">
+                  {p.preview.effects.map((e, i) => (
+                    <li key={i} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
+                      <span className="flex min-w-0 items-center gap-2 text-dim">
+                        <ArrowUpRight className="size-3.5 shrink-0" /> To {p.preview.names?.[e.counterparty] ? <span className="truncate font-medium text-fg">{p.preview.names[e.counterparty]}</span> : <span className="truncate font-mono text-fg">{short(e.counterparty)}</span>}
+                      </span>
+                      <span className="font-mono font-semibold">
+                        {e.delta} {e.asset}
+                      </span>
                     </li>
-                  </ul>
-                </div>
-              )}
-
-              {p.preview.fee && (
-                <p className="text-xs text-dim">
-                  {p.preview.feePaidBy === 'Klyro'
-                    ? `Klyro pays this network fee. The ${p.preview.fee.owed} USDC settles fees from earlier actions.`
-                    : p.preview.sponsored && p.preview.sponsored.used >= p.preview.sponsored.perDay
-                      ? `${p.preview.sponsored.perDay ? `Klyro paid the fee for your ${p.preview.sponsored.perDay} free transactions today, so this one's` : "Every payment pays its own network fee: the network's cost plus 50%, at least $0.01. This one's"} is paid in ${p.preview.fee.asset}${p.preview.fee.owed ? `, with ${p.preview.fee.owed} USDC of fees from earlier actions` : ''}.${p.preview.fee.asset === 'USDC' ? ' No XLM needed.' : ''}`
-                      : `You chose to pay this fee in ${p.preview.fee.asset}.`}{' '}
-                  It goes to Klyro's fee account in the same transaction.
-                </p>
+                  ))}
+                  <li className="flex items-center justify-between px-4 py-3 text-sm">
+                    <span className="text-dim">{p.preview.fee?.owed ? 'Fees' : 'Network fee'}</span>
+                    {p.preview.fee ? (
+                      <span className="font-mono text-dim">
+                        -{p.preview.fee.amount} {p.preview.fee.asset}
+                      </span>
+                    ) : (
+                      <span className="font-mono text-mint">Free</span>
+                    )}
+                  </li>
+                </ul>
               )}
 
               {risks.length > 0 && (
@@ -662,20 +649,10 @@ function Sheet({ job: j }: { job: Job }) {
                   {pinPay.left.toFixed(2).replace(/\.?0+$/, '')} {pinPay.w.asset} left on this computer's allowance.
                 </p>
               </div>
-            ) : pinWhy ? (
-              <p className="flex items-start gap-2 rounded-2xl border border-line px-4 py-3 text-sm text-dim">
-                <KeyRound className="mt-0.5 size-4 shrink-0" /> <span>{pinWhy}</span>
-              </p>
             ) : (
-              !walletPin(myAddress()) && (
+              pinWhy && !pinWhy.startsWith('Your wallet PIN allowance is for') && (
                 <p className="flex items-start gap-2 rounded-2xl border border-line px-4 py-3 text-sm text-dim">
-                  <KeyRound className="mt-0.5 size-4 shrink-0" />
-                  <span>
-                    <Link to="/app/security/paying" onClick={() => close(null)} className="font-medium text-fg underline decoration-line-strong decoration-1 underline-offset-4 hover:decoration-fg">
-                      Set a wallet PIN
-                    </Link>{' '}
-                    to pay small amounts from this computer without your phone.
-                  </span>
+                  <KeyRound className="mt-0.5 size-4 shrink-0" /> <span>{pinWhy}</span>
                 </p>
               )
             )
@@ -706,7 +683,7 @@ function Sheet({ job: j }: { job: Job }) {
         {phase === 'review' && p && !p.blocked && needsAck && (
           <label className="flex shrink-0 cursor-pointer items-start gap-3 border-t border-line bg-panel px-5 pt-3 text-sm">
             <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} className="mt-1 size-4 accent-[var(--k-accent)]" />
-            <span>I have read the warnings above and want to continue.</span>
+            <span>I checked the warning above. Continue.</span>
           </label>
         )}
         <footer className="flex shrink-0 gap-2 border-t border-line bg-panel px-5 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
