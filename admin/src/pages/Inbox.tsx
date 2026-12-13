@@ -12,6 +12,8 @@ import { PageHead } from './Shell'
 /** Every queue that needs a person. Each one is a list of cases, with the action inside the case. */
 const QUEUES: { key: string; label: string; resource: string; fixed?: Record<string, string>; link?: string; why: string }[] = [
   { key: 'disputesOpen', label: 'Disputes', resource: 'disputes', fixed: { status: 'open' }, why: 'People saying a transaction went wrong. Ones Klyro could answer itself never reach this list.' },
+  { key: 'pendingLate', label: 'Slow transactions', resource: 'events', link: '/r/events?f.status=pending', why: 'Still pending after 15 minutes.' },
+  { key: 'webhooksDead', label: 'Failed webhooks', resource: 'webhooks', fixed: { status: 'dead' }, why: 'Klyro gave up delivering these this week.' },
   { key: 'depUnmatched', label: 'Deposits with no wallet', resource: 'deposits', fixed: { status: 'unmatched' }, why: 'Sent from an outside account without a memo Klyro knows. Ones from Klyro wallets go back automatically; these may be exchanges, which need their own memo.' },
   { key: 'depFailed', label: 'Failed sends', resource: 'deposits', fixed: { status: 'failed' }, why: 'Klyro tried to send these on and it failed. A failed send can still have gone through: check the explorer first.' },
   { key: 'cashoutRefundDue', label: 'Cash-out refunds due', resource: 'cashout', fixed: { status: 'refund_due' }, why: 'The bank payout did not complete. The USDC has to go back to the person.' },

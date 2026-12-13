@@ -5,6 +5,7 @@ import { StaffGuard } from '../guards/auth.guards'
 import { StaffAuditInterceptor } from '../interceptors/staff-audit.interceptor'
 import { AdminConsoleService } from '../service/admin-console.service'
 import { staffOf } from '../service/admin/admin'
+import { health, metrics, search } from '../service/admin/ops'
 import { StaffUsersService, lockSchema, noteSchema } from '../service/staff-users.service'
 import { ChainsService, switchBody } from '../service/chains.service'
 import type { Ctx } from '../configuration/context'
@@ -20,6 +21,8 @@ const browseQuery = z.object({
   offset: z.coerce.number().int().min(0).max(1_000_000).optional(),
   sort: z.enum(['asc', 'desc']).optional(),
 })
+const metricsQuery = z.object({ days: z.coerce.number().int().min(1).max(180).default(30), kind: z.string().max(20).default('') })
+const searchQuery = z.object({ q: z.string().max(200).default('') })
 const statsQuery = z.object({ days: z.coerce.number().int().min(7).max(180).default(30) })
 
 /** The separate Klyro Admin app: browse everything, a user's whole picture, stats, system, staff. */
@@ -73,6 +76,21 @@ export class AdminConsoleController {
   async setLock(@Param('address') address: string, @ZBody(lockSchema) b: z.infer<typeof lockSchema>, @Headers('authorization') auth: string | undefined) {
     const who = await staffOf(this.ctx, auth)
     return this.staffUsers.setLock(address, b, who!.email)
+  }
+
+  @Get('metrics')
+  metrics(@ZQuery(metricsQuery) q: z.infer<typeof metricsQuery>) {
+    return metrics(this.ctx, q.days, q.kind)
+  }
+
+  @Get('health')
+  health() {
+    return health(this.ctx)
+  }
+
+  @Get('search')
+  search(@ZQuery(searchQuery) q: z.infer<typeof searchQuery>) {
+    return search(this.ctx, q.q)
   }
 
   @Get('owed')

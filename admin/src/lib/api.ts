@@ -127,6 +127,16 @@ export const api = {
   notes: (address: string) => call<{ items: { id: string; note: string; author: string; createdAt: string }[]; lock: { reason: string; by: string; at: string } | null }>('GET', `/v1/admin/users/${address}/notes`),
   addNote: (address: string, note: string) => call<{ ok: true }>('POST', `/v1/admin/users/${address}/notes`, { note }),
   setLock: (address: string, locked: boolean, reason: string) => call<{ ok: true }>('POST', `/v1/admin/users/${address}/lock`, { locked, reason }),
+  metrics: (days: number, kind: string) =>
+    call<{
+      series: { day: string; ok: number; failed: number }[]
+      totals: { p: 'now' | 'before'; ok: number; failed: number; active: number }[]
+      volume: { p: 'now' | 'before'; asset: string; total: string }[]
+      naira: { p: 'now' | 'before'; k: 'bought' | 'cashed'; total: string }[]
+      fees: { p: 'now' | 'before'; total: string }[]
+    }>('GET', `/v1/admin/metrics?days=${days}&kind=${kind}`),
+  health: () => call<{ checkedAt: string; checks: { name: string; state: 'operational' | 'degraded' | 'down'; detail: string }[] }>('GET', '/v1/admin/health'),
+  search: (q: string) => call<{ groups: { key: string; items: Row[] }[] }>('GET', `/v1/admin/search?q=${encodeURIComponent(q)}`),
   owed: () => call<Record<'purchases' | 'refunds' | 'deposits' | 'fees', { n: number; total: string }>>('GET', '/v1/admin/owed'),
   removeStaff: (email: string) => call<{ ok: true }>('DELETE', `/v1/admin/staff/${encodeURIComponent(email)}`),
   // Actions

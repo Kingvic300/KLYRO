@@ -1,50 +1,53 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { ChartLine, ChevronRight, CornerDownLeft, Database, Gauge, Inbox, LogOut, Menu, Moon, Search, Server, ShieldCheck, Sun, Users, Wallet, X } from 'lucide-react'
-import { api, setSession } from '../lib/api'
+import { ArrowLeftRight, Banknote, Boxes, ChartLine, ChevronRight, Code2, CornerDownLeft, Database, Download, Gauge, HandCoins, Inbox, KeyRound, Landmark, LogOut, Menu, MessageSquareWarning, Moon, PanelLeft, ReceiptText, ScrollText, Search, Server, ShieldCheck, Shuffle, Store, Sun, Users, Wallet, Webhook, X } from 'lucide-react'
+import { api, setSession, type Row } from '../lib/api'
 import { useAdmin } from '../lib/context'
 import { STELLAR_ADDR } from '../lib/format'
 import { cx } from '../components/ui'
 
-/**
- * The menu: the sections staff use every day, under plain names. Every other table (usernames,
- * phones, push subscriptions…) is one click away in All data, and a person's own records are on
- * their page, so the menu stays short.
- */
-const NAV: { group: string; items: { key: string; label: string; to?: string }[] }[] = [
-  { group: 'Customers', items: [{ key: 'merchants', label: 'Merchants' }] },
+/** The menu, by the job being done. A group can be folded away; All data holds every other table. */
+const NAV: { group: string; items: { label: string; to: string; icon: typeof Users }[] }[] = [
   {
-    group: 'Money',
+    group: 'Workspace',
     items: [
-      { key: 'events', label: 'Transactions' },
-      { key: 'deposits', label: 'Deposits' },
-      { key: 'disputes', label: 'Disputes' },
-      { key: 'payments', label: 'Payment requests' },
-      { key: 'bridge', label: 'Cross-chain' },
+      { label: 'Overview', to: '/', icon: Gauge },
+      { label: 'Inbox', to: '/inbox', icon: Inbox },
+      { label: 'Analytics', to: '/analytics', icon: ChartLine },
+      { label: 'Users', to: '/r/users', icon: Users },
+      { label: 'Merchants', to: '/r/merchants', icon: Store },
     ],
   },
   {
-    group: 'Naira',
+    group: 'Financial operations',
     items: [
-      { key: 'onramp', label: 'Purchases' },
-      { key: 'cashout', label: 'Cash-outs' },
-      { key: 'bills', label: 'Bills' },
+      { label: 'Transactions', to: '/r/events', icon: ArrowLeftRight },
+      { label: 'Deposits', to: '/r/deposits', icon: Download },
+      { label: 'Treasury', to: '/treasury', icon: Wallet },
+      { label: 'Naira purchases', to: '/r/onramp', icon: Banknote },
+      { label: 'Naira cash-outs', to: '/r/cashout', icon: Landmark },
+      { label: 'Cross-chain', to: '/r/bridge', icon: Shuffle },
+      { label: 'Bills', to: '/r/bills', icon: ReceiptText },
+      { label: 'Payment requests', to: '/r/payments', icon: HandCoins },
+      { label: 'Disputes', to: '/r/disputes', icon: MessageSquareWarning },
     ],
   },
   {
-    group: 'Developers',
+    group: 'Platform',
     items: [
-      { key: 'dev_accounts', label: 'Developers' },
-      { key: 'apps', label: 'Apps' },
-      { key: 'webhooks', label: 'Webhooks' },
+      { label: 'Developers', to: '/r/dev_accounts', icon: Code2 },
+      { label: 'Apps', to: '/r/apps', icon: Boxes },
+      { label: 'Access requests', to: '/r/dev_requests', icon: KeyRound },
+      { label: 'Webhooks', to: '/r/webhooks', icon: Webhook },
+      { label: 'Server', to: '/system', icon: Server },
+      { label: 'All data', to: '/data', icon: Database },
     ],
   },
   {
-    group: 'Settings',
+    group: 'Administration',
     items: [
-      { key: 'staff-page', label: 'Staff', to: '/staff' },
-      { key: 'audit', label: 'Audit log' },
-      { key: 'system-page', label: 'Server', to: '/system' },
+      { label: 'Staff and permissions', to: '/staff', icon: ShieldCheck },
+      { label: 'Audit log', to: '/r/audit', icon: ScrollText },
     ],
   },
 ]
@@ -85,19 +88,23 @@ export default function Shell() {
   useEffect(() => setMenu(false), [loc.pathname])
 
   const has = useMemo(() => new Set(resources.map((r) => r.key)), [resources])
-  const nav = NAV.map((g) => ({ group: g.group, items: g.items.filter((i) => i.to || has.has(i.key)).map((i) => ({ to: i.to ?? `/r/${i.key}`, label: i.label, group: g.group })) })).filter((g) => g.items.length)
-  // The jump box finds every table, not only the ones in the menu.
-  const items: Item[] = useMemo(
-    () => [
-      ...resources.filter((r) => r.key !== 'users').map((r) => ({ to: `/r/${r.key}`, label: r.label, group: r.group })),
-      { to: '/staff', label: 'Staff', group: 'Settings' },
-      { to: '/system', label: 'Server and database', group: 'Settings' },
-      { to: '/data', label: 'All data', group: 'Settings' },
-      { to: '/treasury', label: 'Treasury', group: 'Money' },
-      { to: '/analytics', label: 'Analytics', group: 'Settings' },
-    ],
-    [resources],
-  )
+  const nav = NAV.map((g) => ({ ...g, items: g.items.filter((i) => !i.to.startsWith('/r/') || has.has(i.to.slice(3))) }))
+  // The search box finds every page and table, not only the ones in the menu.
+  const items: Item[] = useMemo(() => {
+    const menu = NAV.flatMap((g) => g.items.map((i) => ({ to: i.to, label: i.label, group: g.group })))
+    const seen = new Set(menu.map((i) => i.to))
+    return [...menu, ...resources.map((r) => ({ to: `/r/${r.key}`, label: r.label, group: r.group })).filter((i) => !seen.has(i.to))]
+  }, [resources])
+  const [closed, setClosed] = useState<string[]>(() => JSON.parse(localStorage.getItem('klyro.admin.closed') ?? '[]'))
+  const toggle = (g: string) =>
+    setClosed((c) => {
+      const next = c.includes(g) ? c.filter((x) => x !== g) : [...c, g]
+      localStorage.setItem('klyro.admin.closed', JSON.stringify(next))
+      return next
+    })
+  const [narrow, setNarrow] = useState(() => localStorage.getItem('klyro.admin.slim') === '1')
+  const slim = narrow && !menu
+  const fold = () => (localStorage.setItem('klyro.admin.slim', narrow ? '0' : '1'), setNarrow(!narrow))
 
   // "/" or ⌘K opens the jump box from anywhere but a text field.
   useEffect(() => {
@@ -127,7 +134,7 @@ export default function Shell() {
     <div className="flex h-full flex-col bg-rail text-rail-fg">
       <div className="flex items-center gap-2.5 px-4 pt-4 pb-3">
         <img src="/favicon.svg" alt="" className="size-7 shrink-0" />
-        <div className="min-w-0 leading-tight">
+        <div className={cx('min-w-0 leading-tight', slim && 'hidden')}>
           <p className="font-display text-[14px] font-semibold">Klyro Admin</p>
           {network && (
             <p className="flex items-center gap-1.5 text-[11px] text-rail-dim">
@@ -143,58 +150,43 @@ export default function Shell() {
           onClick={() => setJump(true)}
           className="flex h-8 w-full items-center gap-2 rounded-md border border-rail-line bg-rail-raise/50 px-2.5 text-[13px] text-rail-dim hover:text-rail-fg"
         >
-          <Search className="size-3.5" />
-          <span className="flex-1 text-left">Jump to or find a wallet</span>
-          <kbd className="rounded border border-rail-line px-1 font-mono text-[10px]">/</kbd>
+          <Search className="size-3.5 shrink-0" />
+          {!slim && <span className="flex-1 text-left">Search</span>}
+          {!slim && <kbd className="rounded border border-rail-line px-1 font-mono text-[10px]">/</kbd>}
         </button>
       </div>
 
       <nav aria-label="Admin" className="mt-3 min-h-0 flex-1 overflow-y-auto px-3 pb-4">
-        <div className="space-y-px">
-          <NavLink to="/inbox" className={link}>
-            <Inbox className="size-4" />
-            <span className="flex-1">Inbox</span>
-            {!!waiting && <span className="rounded-full bg-acid px-1.5 text-[11px] leading-[18px] font-bold text-on-acid num">{waiting}</span>}
-          </NavLink>
-          <NavLink to="/" end className={link}>
-            <Gauge className="size-4" /> Overview
-          </NavLink>
-          <NavLink to="/analytics" className={link}>
-            <ChartLine className="size-4" /> Analytics
-          </NavLink>
-          <NavLink to="/treasury" className={link}>
-            <Wallet className="size-4" /> Treasury
-          </NavLink>
-          <NavLink to="/r/users" className={({ isActive }) => link({ isActive: isActive || loc.pathname.startsWith('/users/') })}>
-            <Users className="size-4" /> Users
-          </NavLink>
-        </div>
-
-        {nav.map(({ group: g, items: list }) => {
+        {nav.map(({ group, items: list }) => {
+          const shut = !slim && closed.includes(group)
           return (
-            <div key={g} className="mt-5">
-              <p className="mb-1 px-2.5 text-[11px] font-semibold text-rail-dim/70">{g}</p>
-              <div className="space-y-px">
-                {list.map((i) => (
-                  <NavLink key={i.to} to={i.to} className={link}>
-                    <span className="truncate">{i.label}</span>
-                  </NavLink>
-                ))}
-              </div>
+            <div key={group} className="mb-4">
+              {!slim && (
+                <button onClick={() => toggle(group)} aria-expanded={!shut} className="mb-1 flex w-full items-center justify-between px-2.5 text-[11px] font-semibold text-rail-dim/70 hover:text-rail-fg">
+                  {group}
+                  <ChevronRight className={cx('size-3 transition-transform', !shut && 'rotate-90')} />
+                </button>
+              )}
+              {!shut && (
+                <div className="space-y-px">
+                  {list.map((i) => (
+                    <NavLink key={i.to} to={i.to} end={i.to === '/'} title={i.label} className={({ isActive }) => link({ isActive: isActive || (i.to === '/r/users' && here.startsWith('/users/')) })}>
+                      <i.icon className="size-4 shrink-0" />
+                      {!slim && <span className="flex-1 truncate">{i.label}</span>}
+                      {!slim && i.to === '/inbox' && !!waiting && <span className="rounded-full bg-acid px-1.5 text-[11px] leading-[18px] font-bold text-on-acid num">{waiting}</span>}
+                    </NavLink>
+                  ))}
+                </div>
+              )}
             </div>
           )
         })}
-        <div className="mt-5 border-t border-rail-line pt-3">
-          <NavLink to="/data" className={link}>
-            <Database className="size-4" /> All data
-          </NavLink>
-        </div>
       </nav>
 
       <div className="border-t border-rail-line p-3">
-        <div className="flex items-center gap-2.5 rounded-md px-1.5 py-1">
+        <div className={cx('flex items-center gap-2.5 rounded-md px-1.5 py-1', slim && 'flex-col')}>
           <span className="grid size-7 shrink-0 place-items-center rounded-full bg-rail-raise text-[12px] font-semibold">{(email?.[0] ?? '?').toUpperCase()}</span>
-          <span className="min-w-0 flex-1 truncate text-[12px] text-rail-dim" title={email}>
+          <span className={cx('min-w-0 flex-1 truncate text-[12px] text-rail-dim', slim && 'hidden')} title={email}>
             {email}
           </span>
           <button onClick={() => setDark(!dark)} aria-label={dark ? 'Light theme' : 'Dark theme'} title={dark ? 'Light theme' : 'Dark theme'} className="grid size-7 place-items-center rounded-md text-rail-dim hover:bg-rail-raise hover:text-rail-fg">
@@ -209,7 +201,7 @@ export default function Shell() {
   )
 
   return (
-    <div className="min-h-dvh lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
+    <div className={cx('min-h-dvh lg:grid', narrow ? 'lg:grid-cols-[4rem_minmax(0,1fr)]' : 'lg:grid-cols-[15rem_minmax(0,1fr)]')}>
       <aside className="sticky top-0 hidden h-dvh lg:block">{rail}</aside>
 
       {/* Phones and tablets: a slim bar, and the rail as a drawer. */}
@@ -241,6 +233,9 @@ export default function Shell() {
 
       <div className="min-w-0">
         <header className="sticky top-0 z-30 hidden h-12 items-center gap-3 border-b border-line bg-panel/90 px-10 text-[13px] backdrop-blur lg:flex">
+          <button onClick={fold} aria-label={narrow ? 'Widen the sidebar' : 'Collapse the sidebar'} className="-ml-6 grid size-8 place-items-center rounded-md text-dim hover:bg-raise hover:text-fg">
+            <PanelLeft className="size-4" />
+          </button>
           <nav aria-label="Breadcrumb" className="min-w-0 truncate text-dim">
             {crumb(here, items).map((c, i, all) => (
               <span key={c}>
@@ -282,6 +277,16 @@ function crumb(path: string, items: Item[]) {
   return hit ? [hit.group, hit.label] : []
 }
 
+type Found = { to: string; label: string; hint: string }
+const HINT: Record<string, string> = { users: 'User', events: 'Transaction', payments: 'Payment request', deposits: 'Deposit', cashout: 'Cash-out', onramp: 'Purchase', disputes: 'Dispute', merchants: 'Merchant', apps: 'App' }
+/** A found record: users open their page, the rest open their table filtered to the record. */
+function hit(key: string, r: Row): Found {
+  const v = (k: string) => String(r[k] ?? '')
+  if (key === 'users') return { to: `/users/${v('address')}`, label: v('name') || v('username') || v('address'), hint: HINT[key]! }
+  const id = v('tx_hash') || v('op_id') || v('id')
+  return { to: `/r/${key}?q=${encodeURIComponent(id)}`, label: v('title') || v('name') || [v('amount') || v('amount_ngn'), v('asset')].filter(Boolean).join(' ') || id, hint: HINT[key] ?? key }
+}
+
 /** The jump box: type a page name, or paste a wallet address to open it. */
 function Jump({ items, onClose }: { items: Item[]; onClose: () => void }) {
   const nav = useNavigate()
@@ -290,15 +295,22 @@ function Jump({ items, onClose }: { items: Item[]; onClose: () => void }) {
   const ref = useRef<HTMLInputElement>(null)
   useEffect(() => ref.current?.focus(), [])
   const t = q.trim()
-  const all: { to: string; label: string; hint: string; icon: ReactNode }[] = [
-    ...(STELLAR_ADDR.test(t) ? [{ to: `/users/${t}`, label: `Open wallet ${t.slice(0, 6)}…${t.slice(-6)}`, hint: 'Wallet', icon: <Wallet className="size-4" /> }] : []),
-    { to: '/inbox', label: 'Inbox', hint: 'Needs a person', icon: <Inbox className="size-4" /> },
-    { to: '/', label: 'Overview', hint: 'Money and usage', icon: <Gauge className="size-4" /> },
-    { to: '/r/users', label: 'Users', hint: 'People', icon: <Users className="size-4" /> },
-    ...items.map((x) => ({ to: x.to, label: x.label, hint: x.group, icon: x.group === 'Settings' ? (x.to === '/staff' ? <ShieldCheck className="size-4" /> : <Server className="size-4" />) : <ChevronRight className="size-4" /> })),
-  ]
+  const [found, setFound] = useState<Found[]>([])
+  useEffect(() => {
+    let live = true
+    const timer = setTimeout(() => {
+      if (t.length < 3) return setFound([])
+      api.search(t).then((r) => live && setFound(r.groups.flatMap((g) => g.items.map((row) => hit(g.key, row)))), () => live && setFound([]))
+    }, 250)
+    return () => ((live = false), clearTimeout(timer))
+  }, [t])
   const n = t.toLowerCase()
-  const list = STELLAR_ADDR.test(t) ? all.slice(0, 1) : all.filter((x) => !n || x.label.toLowerCase().includes(n) || x.hint.toLowerCase().includes(n)).slice(0, 12)
+  const pages = items.filter((x) => !n || x.label.toLowerCase().includes(n) || x.group.toLowerCase().includes(n)).slice(0, t ? 6 : 12)
+  const list: Found[] = [
+    ...(STELLAR_ADDR.test(t) ? [{ to: `/users/${t}`, label: `Open wallet ${t.slice(0, 6)}…${t.slice(-6)}`, hint: 'Wallet' }] : []),
+    ...found,
+    ...pages.map((x) => ({ to: x.to, label: x.label, hint: x.group })),
+  ]
   useEffect(() => setI(0), [q])
   const go = (to: string) => (nav(to), onClose())
   return (
@@ -318,7 +330,7 @@ function Jump({ items, onClose }: { items: Item[]; onClose: () => void }) {
               e.preventDefault()
               setI((x) => (e.key === 'ArrowDown' ? Math.min(x + 1, list.length - 1) : Math.max(x - 1, 0)))
             }}
-            placeholder="Page name, or paste a wallet address"
+            placeholder="Name, wallet, transaction hash, reference or page"
             aria-label="Jump to"
             className="h-12 flex-1 bg-transparent text-[14px] placeholder:text-faint focus:outline-none"
           />
@@ -326,13 +338,12 @@ function Jump({ items, onClose }: { items: Item[]; onClose: () => void }) {
         </div>
         <ul className="max-h-[50vh] overflow-y-auto p-1.5">
           {list.map((x, k) => (
-            <li key={x.to}>
+            <li key={x.to + x.label + k}>
               <button
                 onMouseEnter={() => setI(k)}
                 onClick={() => go(x.to)}
                 className={cx('flex h-10 w-full items-center gap-3 rounded-md px-3 text-left text-[13px]', k === i ? 'bg-raise text-fg' : 'text-dim')}
               >
-                <span className="text-faint">{x.icon}</span>
                 <span className="flex-1 truncate font-medium">{x.label}</span>
                 <span className="text-xs text-faint">{x.hint}</span>
                 {k === i && <CornerDownLeft className="size-3.5 text-faint" />}
