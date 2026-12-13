@@ -7,12 +7,12 @@ import { STELLAR_ADDR } from '../lib/format'
 import { cx, Sk } from '../components/ui'
 
 /** One row per job. The pages inside a section are tabs at the top of the page, so the menu stays short. */
-const NAV: { label: string; tone: string; icon: typeof Users; tabs: { label: string; to: string }[] }[] = [
-  { label: 'Overview', tone: 'text-acid', icon: Gauge, tabs: [{ label: 'Today', to: '/' }, { label: 'Analytics', to: '/analytics' }] },
-  { label: 'Inbox', tone: 'text-pink', icon: Inbox, tabs: [{ label: 'Waiting', to: '/inbox' }, { label: 'Support', to: '/r/support' }, { label: 'Disputes', to: '/r/disputes' }] },
-  { label: 'Users', tone: 'text-blue', icon: Users, tabs: [{ label: 'Users', to: '/r/users' }, { label: 'Merchants', to: '/r/merchants' }] },
+const NAV: { label: string; icon: typeof Users; tabs: { label: string; to: string }[] }[] = [
+  { label: 'Overview', icon: Gauge, tabs: [{ label: 'Today', to: '/' }, { label: 'Analytics', to: '/analytics' }] },
+  { label: 'Inbox', icon: Inbox, tabs: [{ label: 'Waiting', to: '/inbox' }, { label: 'Support', to: '/r/support' }, { label: 'Disputes', to: '/r/disputes' }] },
+  { label: 'Users', icon: Users, tabs: [{ label: 'Users', to: '/r/users' }, { label: 'Merchants', to: '/r/merchants' }] },
   {
-    label: 'Transactions', tone: 'text-teal',
+    label: 'Transactions',
     icon: ArrowLeftRight,
     tabs: [
       { label: 'All', to: '/transactions' },
@@ -21,10 +21,10 @@ const NAV: { label: string; tone: string; icon: typeof Users; tabs: { label: str
       { label: 'Bills', to: '/transactions/bills' },
     ],
   },
-  { label: 'Treasury', tone: 'text-mint', icon: Wallet, tabs: [{ label: 'Treasury', to: '/treasury' }] },
-  { label: 'Developers', tone: 'text-violet', icon: Code2, tabs: [{ label: 'Developers', to: '/developers' }] },
-  { label: 'Server logs', tone: 'text-bad', icon: Server, tabs: [{ label: 'Logs', to: '/system' }, { label: 'Errors', to: '/errors' }] },
-  { label: 'Team', tone: 'text-amber', icon: ShieldCheck, tabs: [{ label: 'Staff and roles', to: '/staff' }, { label: 'Audit log', to: '/r/audit' }] },
+  { label: 'Treasury', icon: Wallet, tabs: [{ label: 'Treasury', to: '/treasury' }] },
+  { label: 'Developers', icon: Code2, tabs: [{ label: 'Developers', to: '/developers' }] },
+  { label: 'Server logs', icon: Server, tabs: [{ label: 'Logs', to: '/system' }, { label: 'Errors', to: '/errors' }] },
+  { label: 'Team', icon: ShieldCheck, tabs: [{ label: 'Staff and roles', to: '/staff' }, { label: 'Audit log', to: '/r/audit' }] },
 ]
 
 function useTheme() {
@@ -92,7 +92,7 @@ export default function Shell() {
   // Who is signed in, the theme and signing out: one menu in the top bar.
   const account = (
     <details className="relative">
-      <summary aria-label="Your account" className="grid size-9 cursor-pointer list-none place-items-center rounded-full bg-gradient-to-br from-acid to-pink text-[13px] font-bold text-white">
+      <summary aria-label="Your account" className="grid size-9 cursor-pointer list-none place-items-center rounded-full border border-line-strong bg-raise text-[13px] font-bold text-fg">
         {(email?.[0] ?? '?').toUpperCase()}
       </summary>
       <div className="absolute right-0 z-40 mt-2 w-64 rounded-xl border border-line bg-panel p-1.5 text-[13px] text-fg shadow-[var(--k-shadow-3)]">
@@ -103,7 +103,7 @@ export default function Shell() {
           <p className="text-xs text-dim capitalize">{role}</p>
         </div>
         <button onClick={() => setDark(!dark)} className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left hover:bg-raise">
-          {dark ? <Sun className="size-4 text-amber" /> : <Moon className="size-4 text-violet" />}
+          {dark ? <Sun className="size-4 text-dim" /> : <Moon className="size-4 text-dim" />}
           {dark ? 'Light theme' : 'Dark theme'}
         </button>
         <button onClick={signOut} className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-bad hover:bg-bad/10">
@@ -141,7 +141,7 @@ export default function Shell() {
               g === section ? 'bg-rail-raise font-semibold text-rail-fg shadow-[inset_3px_0_0_var(--k-accent)]' : 'text-rail-dim hover:bg-rail-raise/60 hover:text-rail-fg',
             )}
           >
-            <g.icon className={cx('size-5 shrink-0', g.tone)} />
+            <g.icon className={"size-5 shrink-0"} />
             {!slim && <span className="flex-1 truncate">{g.label}</span>}
             {!slim && g.label === 'Inbox' && !!waiting && <span className="rounded-full bg-acid px-2 text-xs leading-5 font-bold text-on-acid num">{waiting}</span>}
           </NavLink>
@@ -199,13 +199,13 @@ export default function Shell() {
               </span>
             ))}
           </nav>
-          <button onClick={() => setJump(true)} className="flex h-9 w-[min(28rem,40vw)] shrink-0 items-center gap-2 rounded-full border border-line-strong bg-ink px-4 text-dim hover:border-blue/50 hover:text-fg">
-            <Search className="size-4 text-blue" />
+          <button onClick={() => setJump(true)} className="flex h-9 w-[min(28rem,40vw)] shrink-0 items-center gap-2 rounded-full border border-line-strong bg-ink px-4 text-dim hover:text-fg">
+            <Search className="size-4 text-faint" />
             <span className="flex-1 text-left">Search users, transactions, apps</span>
             <kbd className="rounded border border-line px-1 font-mono text-[10px]">Ctrl K</kbd>
           </button>
           <div className="flex flex-1 items-center justify-end gap-2">
-            <NavLink to="/inbox" aria-label={`Inbox${waiting ? `, ${waiting} waiting` : ''}`} className="relative grid size-9 place-items-center rounded-full text-pink hover:bg-raise">
+            <NavLink to="/inbox" aria-label={`Inbox${waiting ? `, ${waiting} waiting` : ''}`} className="relative grid size-9 place-items-center rounded-full text-dim hover:bg-raise hover:text-fg">
               <Inbox className="size-4.5" />
               {!!waiting && <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-acid" />}
             </NavLink>

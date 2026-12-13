@@ -12,13 +12,10 @@ const s = (v: unknown) => (v === null || v === undefined || v === '' ? '' : Stri
 /** Who someone is, for a list: their name, else their username, else their wallet. */
 export const displayName = (u: Row) => s(u.name) || (s(u.username) ? `@${s(u.username)}` : '') || 'Unnamed wallet'
 
-const AVATAR = ['from-acid to-pink', 'from-blue to-violet', 'from-teal to-blue', 'from-violet to-pink', 'from-amber to-acid', 'from-mint to-teal']
-
-/** A person's initial on a colour that stays theirs, picked from the wallet address. */
+/** A person's initial. */
 export function Avatar({ u, size = 'md' }: { u: Row; size?: 'md' | 'lg' }) {
   const letter = (s(u.name) || s(u.username) || '?')[0]!.toUpperCase()
-  const tone = AVATAR[[...s(u.address)].reduce((n, c) => n + c.charCodeAt(0), 0) % AVATAR.length]
-  return <span className={cx('grid shrink-0 place-items-center rounded-full bg-gradient-to-br font-display font-bold text-white', tone, size === 'lg' ? 'size-14 text-xl' : 'size-12 text-lg')}>{letter}</span>
+  return <span className={cx('grid shrink-0 place-items-center rounded-full border border-line bg-raise font-display font-semibold text-fg', size === 'lg' ? 'size-14 text-xl' : 'size-12 text-lg')}>{letter}</span>
 }
 
 const SHOW: Record<string, { label: string; filters?: Record<string, string> }> = {
@@ -53,12 +50,12 @@ export default function Users() {
       <PageHead title="Users" sub={page.data ? `${total.toLocaleString()} ${q ? 'matching' : 'Klyro wallets'}. Open one to see everything about it.` : 'Every Klyro wallet.'} />
       <div className="mb-4 space-y-3">
         <label className="relative block max-w-xl">
-          <Search className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-blue" />
-          <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Name, @username, email, phone or wallet address" aria-label="Search users" className="h-11 w-full rounded-full border border-line-strong bg-panel pr-4 pl-11 text-[14px] placeholder:text-faint focus:border-blue focus:ring-3 focus:ring-blue/20 focus:outline-none" />
+          <Search className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-faint" />
+          <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Name, @username, email, phone or wallet address" aria-label="Search users" className="h-11 w-full rounded-full border border-line-strong bg-panel pr-4 pl-11 text-[14px] placeholder:text-faint focus:border-fg focus:outline-none" />
         </label>
         <div className="flex flex-wrap items-center gap-2">
           {Object.entries({ '': { label: 'Everyone' }, ...SHOW }).map(([k, v]) => (
-            <button key={k} aria-pressed={f === k} onClick={() => keep({ show: k })} className={cx('rounded-full border px-3 py-1 text-[13px] font-medium', f === k ? 'border-blue bg-blue/10 text-blue' : 'border-line-strong text-dim hover:text-fg')}>
+            <button key={k} aria-pressed={f === k} onClick={() => keep({ show: k })} className={cx('rounded-full border px-3 py-1 text-[13px] font-medium', f === k ? 'border-fg bg-fg text-ink' : 'border-line-strong text-dim hover:text-fg')}>
               {v.label}
             </button>
           ))}
@@ -81,7 +78,7 @@ export default function Users() {
           <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
             {page.data.items.map((u) => (
               <li key={s(u.address)}>
-                <Link to={`/users/${s(u.address)}`} className={cx('card flex h-full flex-col gap-4 p-4 transition-colors hover:border-blue/50', !!u.locked && '!border-bad/50')}>
+                <Link to={`/users/${s(u.address)}`} className={cx('card flex h-full flex-col gap-4 p-4 transition-colors hover:border-line-strong', !!u.locked && '!border-bad/50')}>
                   <span className="flex items-center gap-3">
                     <Avatar u={u} />
                     <span className="min-w-0">
@@ -94,18 +91,18 @@ export default function Users() {
                   </span>
                   <span className="min-w-0 space-y-1 text-[13px]">
                     <span className="flex min-w-0 items-center gap-2">
-                      <Mail className="size-3.5 shrink-0 text-violet" />
+                      <Mail className="size-3.5 shrink-0 text-faint" />
                       <span className={cx('truncate', !s(u.email) && 'text-faint')}>{s(u.email) || 'No email'}</span>
                     </span>
                     <span className="flex min-w-0 items-center gap-2">
-                      <Phone className="size-3.5 shrink-0 text-teal" />
+                      <Phone className="size-3.5 shrink-0 text-faint" />
                       <span className={cx('truncate', !s(u.phone) && 'text-faint')}>{s(u.phone) || 'No phone'}</span>
                     </span>
                   </span>
                   <span className="flex flex-wrap gap-1.5">
                     <Check ok={!!u.email_verified_at} label="Email" />
                     <Check ok={!!u.nin_verified_at} label="NIN" />
-                    {Number(u.fees_owed_usdc ?? 0) > 0 && <span className="rounded-md border border-amber/40 bg-amber/10 px-1.5 py-0.5 text-[12px] font-medium text-amber">Owes {num(u.fees_owed_usdc, 4)} USDC</span>}
+                    {Number(u.fees_owed_usdc ?? 0) > 0 && <span className="rounded-md border border-line px-1.5 py-0.5 text-[12px] font-medium text-warn">Owes {num(u.fees_owed_usdc, 4)} USDC</span>}
                     {!!u.locked && <span className="rounded-md border border-bad/40 bg-bad/10 px-1.5 py-0.5 text-[12px] font-medium text-bad">Locked</span>}
                   </span>
                   <span className="mt-auto flex justify-between border-t border-line pt-3 text-xs text-dim">

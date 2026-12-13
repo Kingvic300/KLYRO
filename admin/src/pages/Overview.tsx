@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { CHAINS, chainName } from '../lib/format'
-import { TONE, assetTone, type ToneName } from '../lib/colors'
+import { TONE, assetTone } from '../lib/colors'
 import { Link } from 'react-router-dom'
 import { AlertTriangle, CheckCircle2, ChevronRight, Percent, RefreshCw, Users, XCircle } from 'lucide-react'
 import { api } from '../lib/api'
@@ -98,19 +98,19 @@ export default function Overview() {
         <Sk className="h-56 w-full rounded-xl" />
       ) : (
         <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-          <Hero tone="green" icon={CheckCircle2} label="Successful transactions" value={now.ok.toLocaleString()} now={now.ok} before={before.ok} />
-          <Hero tone="blue" icon={Percent} label="Success rate" value={now.rate === null ? '—' : `${now.rate.toFixed(1)}%`} now={now.rate ?? 0} before={before.rate ?? 0} />
-          <Hero tone="violet" icon={Users} label="Active wallets" value={now.active.toLocaleString()} now={now.active} before={before.active} note={`of ${ov.data.counts.wallets.toLocaleString()} wallets`} />
-          <Hero tone="red" icon={XCircle} label="Failed" value={now.failed.toLocaleString()} now={now.failed} before={before.failed} lowerIsBetter />
+          <Hero icon={CheckCircle2} label="Successful transactions" value={now.ok.toLocaleString()} now={now.ok} before={before.ok} />
+          <Hero icon={Percent} label="Success rate" value={now.rate === null ? '—' : `${now.rate.toFixed(1)}%`} now={now.rate ?? 0} before={before.rate ?? 0} />
+          <Hero icon={Users} label="Active wallets" value={now.active.toLocaleString()} now={now.active} before={before.active} note={`of ${ov.data.counts.wallets.toLocaleString()} wallets`} />
+          <Hero icon={XCircle} label="Failed" value={now.failed.toLocaleString()} now={now.failed} before={before.failed} lowerIsBetter />
         </div>
       )}
 
       {!!waiting.length && (
-        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-amber/30 bg-amber/10 px-4 py-3">
-          <AlertTriangle className="size-4 text-amber" />
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-panel px-4 py-3">
+          <AlertTriangle className="size-4 text-warn" />
           <span className="text-[13px] font-semibold">Needs attention</span>
           {waiting.map(([k, n]) => (
-            <Link key={k} to={`/inbox?q=${k}`} className="rounded-full border border-line-strong bg-panel px-3 py-1 text-[13px] hover:border-amber">
+            <Link key={k} to={`/inbox?q=${k}`} className="rounded-full border border-line-strong bg-panel px-3 py-1 text-[13px] hover:border-fg">
               {ATTENTION[k] ?? k} <b className="num">{n}</b>
             </Link>
           ))}
@@ -123,14 +123,14 @@ export default function Overview() {
           aside={
             <span className="flex gap-1">
               {(['ok', 'failed'] as const).map((k) => (
-                <button key={k} aria-pressed={line === k} onClick={() => setLine(k)} className={cx('rounded-full px-3 py-0.5 text-xs font-semibold', line !== k ? 'text-dim hover:text-fg' : k === 'ok' ? 'bg-mint/15 text-mint' : 'bg-bad/15 text-bad')}>
+                <button key={k} aria-pressed={line === k} onClick={() => setLine(k)} className={cx('rounded-full px-3 py-0.5 text-xs font-semibold', line !== k ? 'text-dim hover:text-fg' : 'bg-raise text-fg')}>
                   {k === 'ok' ? 'Successful' : 'Failed'}
                 </button>
               ))}
             </span>
           }
         >
-          <div className="p-4">{d ? <Trend tone={line === 'ok' ? 'text-mint' : 'text-bad'} series={series(line)} previous={d.series.map((x) => (line === 'ok' ? x.ok_before : x.failed_before))} /> : <Sk className="h-[250px] w-full" />}</div>
+          <div className="p-4">{d ? <Trend series={series(line)} previous={d.series.map((x) => (line === 'ok' ? x.ok_before : x.failed_before))} /> : <Sk className="h-[250px] w-full" />}</div>
         </Card>
         <Card title="Money moved">
           {!d ? (
@@ -178,11 +178,11 @@ export default function Overview() {
 
 const PICK = 'h-9 rounded-lg border border-line-strong bg-panel px-2.5 text-[13px]'
 
-function Hero({ tone, icon: Icon, label, value, now, before, note, lowerIsBetter }: { tone: ToneName; icon: typeof Users; label: string; value: string; now: number; before: number; note?: string; lowerIsBetter?: boolean }) {
+function Hero({ icon: Icon, label, value, now, before, note, lowerIsBetter }: { icon: typeof Users; label: string; value: string; now: number; before: number; note?: string; lowerIsBetter?: boolean }) {
   const pct = before ? Math.round(((now - before) / before) * 100) : null
   const good = pct !== null && (lowerIsBetter ? pct <= 0 : pct >= 0)
   return (
-    <div className={cx('rounded-2xl border p-4 sm:p-5', TONE[tone])}>
+    <div className={cx('card p-4 sm:p-5')}>
       <p className="flex items-center gap-2 text-[13px] font-semibold">
         <Icon className="size-4" /> {label}
       </p>
