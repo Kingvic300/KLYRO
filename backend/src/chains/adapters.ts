@@ -52,7 +52,8 @@ function stellar(ctx: Ctx): ChainAdapter | null {
         await server(n).getContractInstance(address)
         return true
       } catch (e) {
-        if (/not found/i.test((e as Error).message)) return false
+        // The SDK says 'Could not obtain contract instance' for a contract that does not exist yet.
+        if (/not found|could not obtain contract instance/i.test((e as Error).message)) return false
         throw e
       }
     },
