@@ -63,9 +63,9 @@ function Networks() {
   }, [])
   if (!list.length) return null
   return (
-    <NavLink to="/system" className="m-3 block shrink-0 rounded-[20px] border border-line bg-panel p-4 hover:border-line-strong">
+    <NavLink to="/system" className="mx-3 mb-3 block shrink-0 rounded-2xl border border-line bg-panel px-3 py-2.5 hover:border-line-strong [@media(max-height:780px)]:hidden">
       <p className="text-xs font-semibold">Networks</p>
-      <ul className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs text-dim">
+      <ul className="mt-1.5 grid grid-cols-3 gap-x-2 gap-y-1 text-xs text-dim">
         {list.map((c) => (
           <li key={c.name} title={`${c.name}: ${c.state}. ${c.detail}`} className="flex min-w-0 items-center gap-1.5">
             <span className={cx('size-1.5 shrink-0 rounded-full', c.state === 'down' ? 'bg-bad' : c.state === 'degraded' ? 'bg-warn' : 'bg-mint')} />
@@ -148,18 +148,18 @@ export default function Shell() {
         {!slim && <p className="font-display text-xl font-semibold tracking-tight">Klyro</p>}
         {!slim && network && <span className={cx('ml-auto rounded-full bg-current/10 px-2 text-xs leading-5 font-semibold', network === 'mainnet' ? 'text-mint' : 'text-warn')}>{network}</span>}
       </div>
-      <nav aria-label="Admin" className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-3">
+      <nav aria-label="Admin" className="flex min-h-0 flex-1 flex-col gap-[min(0.75rem,1dvh)] overflow-hidden px-3 py-2">
         {[...new Set(nav.map((g) => g.group))].map((group) => (
           <div key={group}>
-            {group && !slim && <p className="px-3 pb-1 text-xs font-semibold text-dim">{group}</p>}
-            <ul className="space-y-0.5">
+            {group && !slim && <p className="px-3 pb-0.5 text-xs leading-4 font-semibold text-dim">{group}</p>}
+            <ul>
               {nav
                 .filter((g) => g.group === group)
                 .map((g) => {
                   const on = g === section
                   return (
                     <li key={g.label}>
-                      <NavLink to={g.to} end title={g.label} aria-current={on ? 'page' : undefined} className={cx('flex items-center gap-3 rounded-full px-4 py-[7px] text-sm font-medium transition-colors', on ? 'bg-acid font-semibold text-on-acid' : 'text-dim hover:bg-raise hover:text-fg', slim && 'justify-center')}>
+                      <NavLink to={g.to} end title={g.label} aria-current={on ? 'page' : undefined} className={cx('flex items-center gap-3 h-[clamp(1.375rem,3.4dvh,2.25rem)] rounded-full px-4 text-sm leading-none font-medium transition-colors', on ? 'bg-acid font-semibold text-on-acid' : 'text-dim hover:bg-raise hover:text-fg', slim && 'justify-center')}>
                         <g.icon className={cx('size-[18px] shrink-0', !on && 'text-faint')} />
                         {!slim && <span className="flex-1 truncate">{g.label}</span>}
                         {!slim && g.label === 'Inbox' && !!waiting && <span className={cx('rounded-full px-1.5 text-xs leading-5 font-bold num', on ? 'bg-on-acid/15' : 'bg-acid text-on-acid')}>{waiting}</span>}
