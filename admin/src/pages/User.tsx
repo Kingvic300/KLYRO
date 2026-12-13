@@ -2,16 +2,18 @@ import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { BadgeCheck, ExternalLink } from 'lucide-react'
 import { api } from '../lib/api'
-import { explorer, label, num } from '../lib/format'
+import { explorer, label, num, when } from '../lib/format'
+import { can } from '../lib/roles'
+import { confirm } from '../components/Confirm'
 import { useAdmin } from '../lib/context'
 import { DataTable } from '../components/DataTable'
-import { Card, CopyText, ErrorBox, Sk, SkCard, SkTable, Stat, cx, useLoad } from '../components/ui'
+import { Card, CopyText, ErrorBox, Sk, SkCard, SkTable, Stat, Button, Input, toast, cx, useLoad } from '../components/ui'
 import { Value } from '../components/Value'
 import { Avatar, displayName } from './Users'
 import { PageHead } from './Shell'
 
 /** Profile fields shown at the top in their own places, so the details list skips them. */
-const HEAD = new Set(['address', 'name', 'username', 'fees_owed_usdc'])
+const HEAD = new Set(['address', 'name', 'username', 'fees_owed_usdc', 'locked'])
 
 /** One wallet: who it is, what it holds, and every record that mentions it. */
 export default function User() {
@@ -83,6 +85,8 @@ export default function User() {
         </div>
       </header>
 
+      <StaffPanel address={address} />
+
       <div className="grid gap-3 sm:grid-cols-3">
         <Stat label="USDC" value={gone ? '—' : num(b?.usdc, 2)} sub={gone ? 'Not on the network yet' : b?.exists === null ? 'Could not read the network' : undefined} />
         <Stat label="XLM" value={gone ? '—' : num(b?.xlm, 2)} />
@@ -130,6 +134,71 @@ export default function User() {
         </Card>
       </div>
     </>
+  )
+}
+
+/** The lock and the notes staff keep about this wallet. */
+function StaffPanel({ address }: { address: string }) {
+  const { role } = useAdmin()
+  const d = useLoad(() => api.notes(address), [address])
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const lock = d.data?.lock
+  const act = async (f: () => Promise<unknown>, ok: string) => {
+    setBusy(true)
+    try {
+      await f()
+      toast.ok(ok)
+      setText('')
+      d.reload()
+    } catch (e) {
+      toast.bad((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const toggle = async () => {
+    const sure = await confirm({
+      title: lock ? 'Unlock this account?' : 'Lock this account?',
+      body: lock ? 'They can use Klyro to move money again.' : 'They can still sign in and look, but cannot send, buy, cash out or pay bills through Klyro. Their money stays theirs on-chain.',
+      action: lock ? 'Unlock' : 'Lock account',
+      danger: !lock,
+    })
+    if (sure) await act(() => api.setLock(address, !lock, text.trim()), lock ? 'Account unlocked.' : 'Account locked.')
+  }
+  if (d.error) return <ErrorBox error={d.error} onRetry={d.reload} />
+  return (
+    <Card className={cx('mb-4', lock && '!border-bad/40')} title={lock ? <span className="text-bad">Locked: {lock.reason}</span> : 'Staff notes'}>
+      <div className="space-y-3 p-4">
+        {lock && <p className="text-xs text-dim">By {lock.by}, {when(lock.at)}.</p>}
+        {d.data?.items.length ? (
+          <ul className="max-h-48 space-y-2 overflow-y-auto">
+            {d.data.items.map((n) => (
+              <li key={n.id} className="text-[13px] [overflow-wrap:anywhere]">
+                {n.note} <span className="text-xs text-dim">{n.author}, {when(n.createdAt)}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-[13px] text-dim">No notes yet.</p>
+        )}
+        {(can(role, 'notes') || can(role, 'lock')) && (
+          <div className="flex flex-wrap items-end gap-2">
+            <Input aria-label="Note or reason" placeholder="Write a note, or the reason for locking" value={text} onChange={(e) => setText(e.target.value)} className="min-w-64 flex-1" />
+            {can(role, 'notes') && (
+              <Button disabled={busy || text.trim().length < 2} onClick={() => act(() => api.addNote(address, text.trim()), 'Note saved.')}>
+                Save note
+              </Button>
+            )}
+            {can(role, 'lock') && (
+              <Button variant="danger" disabled={busy || text.trim().length < 3} onClick={toggle}>
+                {lock ? 'Unlock account' : 'Lock account'}
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+    </Card>
   )
 }
 

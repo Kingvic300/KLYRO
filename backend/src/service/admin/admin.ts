@@ -5,6 +5,7 @@
  * few actions that need a person: forwarding or resolving a deposit, revoking an app. Reviews of
  * merchants use their existing routes; developer requests live in connect/access.ts.
  */
+import type { Role } from './roles'
 import { createHash, randomBytes, randomInt } from 'node:crypto'
 import { unauthorized, unavailable } from '../../exception/errors'
 import type { Ctx } from '../../configuration/context'
@@ -39,6 +40,13 @@ const sha = (v: string) => createHash('sha256').update(v).digest('hex')
 export const normEmail = (e: string) => e.trim().toLowerCase()
 
 /** Staff: an address in STAFF_EMAILS (can't be removed from the app) or one added by staff. */
+/** Emails fixed on the server are always Owner, so the team cannot lock itself out. */
+export async function roleOf(ctx: Ctx, email: string): Promise<Role> {
+  const e = normEmail(email)
+  if (ctx.cfg.STAFF_EMAILS.map(normEmail).includes(e)) return 'owner'
+  return (await ctx.db.query('select role from staff_emails where email = $1', [e])).rows[0]?.role ?? 'analyst'
+}
+
 export async function isStaffEmail(ctx: Ctx, email: string) {
   const e = normEmail(email)
   if (ctx.cfg.STAFF_EMAILS.map(normEmail).includes(e)) return true
@@ -87,10 +95,10 @@ export async function endStaffSession(ctx: Ctx, authorization: string | undefine
 }
 
 /** Who is calling as staff: a signed-in staff email, still on the staff list. Null otherwise. */
-export async function staffOf(ctx: Ctx, authorization: string | undefined): Promise<{ email: string } | null> {
+export async function staffOf(ctx: Ctx, authorization: string | undefined): Promise<{ email: string; role: Role } | null> {
   const got = (authorization ?? '').replace(/^Bearer /, '')
   if (!got) return null
   const email = await ctx.redis.get(`adm:sess:${sha(got)}`).catch(() => null)
   if (!email || !(await isStaffEmail(ctx, email))) return null
-  return { email }
+  return { email, role: await roleOf(ctx, email) }
 }

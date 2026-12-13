@@ -1,3 +1,4 @@
+import type { Role } from './roles'
 /**
  * Klyro Admin API. Staff sign in with a 6-digit code sent to their email; the session token lives
  * in this browser for 12 hours (the server ends it then, or on sign out).
@@ -105,7 +106,7 @@ export const api = {
   login: (email: string) => call<{ ok: true }>('POST', '/v1/admin/login', { email }),
   verify: (email: string, code: string) => call<{ token: string; email: string; expiresIn: number }>('POST', '/v1/admin/login/verify', { email, code }),
   logout: () => call<{ ok: true }>('POST', '/v1/admin/logout', {}),
-  me: () => call<{ staff: true; email: string }>('GET', '/v1/admin/me'),
+  me: () => call<{ staff: true; email: string; role: Role }>('GET', '/v1/admin/me'),
   catalog: () => call<{ resources: ResourceInfo[] }>('GET', '/v1/admin/catalog'),
   browse: (key: string, p: BrowseParams) => call<Page>('GET', `/v1/admin/browse/${key}?${qs(p)}`),
   facets: (key: string) => call<Record<string, { value: string | null; n: number }[]>>('GET', `/v1/admin/facets/${key}`),
@@ -121,8 +122,12 @@ export const api = {
       bills: { status: string; n: number }[]
     }>('GET', '/v1/admin/analytics'),
   system: () => call<{ db: Row; redis: Row; tables: { name: string; rows: string }[]; migrations: { name: string; applied_at: string }[]; config: Record<string, unknown> }>('GET', '/v1/admin/system'),
-  staff: () => call<{ items: { email: string; fixed: boolean; addedBy: string | null; addedAt: string | null }[] }>('GET', '/v1/admin/staff'),
-  addStaff: (email: string) => call<{ ok: true }>('POST', '/v1/admin/staff', { email }),
+  staff: () => call<{ items: { email: string; fixed: boolean; addedBy: string | null; addedAt: string | null; role: Role }[] }>('GET', '/v1/admin/staff'),
+  addStaff: (email: string, role: Role) => call<{ ok: true }>('POST', '/v1/admin/staff', { email, role }),
+  notes: (address: string) => call<{ items: { id: string; note: string; author: string; createdAt: string }[]; lock: { reason: string; by: string; at: string } | null }>('GET', `/v1/admin/users/${address}/notes`),
+  addNote: (address: string, note: string) => call<{ ok: true }>('POST', `/v1/admin/users/${address}/notes`, { note }),
+  setLock: (address: string, locked: boolean, reason: string) => call<{ ok: true }>('POST', `/v1/admin/users/${address}/lock`, { locked, reason }),
+  owed: () => call<Record<'purchases' | 'refunds' | 'deposits' | 'fees', { n: number; total: string }>>('GET', '/v1/admin/owed'),
   removeStaff: (email: string) => call<{ ok: true }>('DELETE', `/v1/admin/staff/${encodeURIComponent(email)}`),
   // Actions
   forwardDeposit: (opId: string, wallet: string, confirmFailed: boolean, note?: string) => call<{ ok: true; tx: string }>('POST', `/v1/admin/deposits/${encodeURIComponent(opId)}/forward`, { wallet, confirmFailed, note: note || undefined }),

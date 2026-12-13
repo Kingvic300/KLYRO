@@ -9,6 +9,7 @@
  * The paymaster is the source of every transaction, so users never hold XLM for fees.
  */
 
+import { assertNotLocked } from './stellar/locks'
 import { loginChallenge } from './auth/login-challenge'
 import { provision } from './identity.service'
 import { assertChainEnabled } from '../chains/switches'
@@ -804,6 +805,7 @@ export class StellarService {
     const raw = await ctx.redis.getdel(`st:prep:${i.id}`)
     if (!raw) throw bad('This request expired. Review it again.', 'expired')
     const prep = JSON.parse(raw) as { account: string; action: StellarAction; fee: { asset: string; amount: string } | null; feeMode?: string; laterFee?: string | null; owedPaid?: string; swapFee?: string | null; func: string; entry: string; validUntil: number; payload: string; requestId: string | null; appFee?: { amount: string; transfer: string } | null }
+    await assertNotLocked(ctx, prep.account)
     const key = uncompressed(decodeB64(i.publicKey))
     const sig = { credentialId: i.assertion.credentialId, authenticatorData: decodeB64(i.assertion.authenticatorData), clientDataJSON: decodeB64(i.assertion.clientDataJSON), signature: decodeB64(i.assertion.signature) }
     // The contract does not see the origin; check it here so a phishing site's signature is refused before it is sent.
@@ -850,6 +852,7 @@ export class StellarService {
     const raw = await ctx.redis.getdel(`st:prep:${i.id}`)
     if (!raw) throw bad('This request expired. Review it again.', 'expired')
     const prep = JSON.parse(raw) as { account: string; action: StellarAction; sent: StellarAction; fee: { asset: string; amount: string } | null; feeMode?: string; laterFee?: string | null; func: string; entry: string; validUntil: number; payload: string; requestId: string | null }
+    await assertNotLocked(ctx, prep.account)
     const a = prep.sent
     if (a.type !== 'transfer' || prep.fee) throw bad('A wallet PIN can only send a single payment whose fee Klyro pays. Approve this one on your phone.', 'session_unsupported')
     if (!StrKey.isValidEd25519PublicKey(i.sessionKey)) throw bad('Bad session key.')

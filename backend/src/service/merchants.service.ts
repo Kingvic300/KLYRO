@@ -1,3 +1,4 @@
+import { PERMISSIONS } from './admin/roles'
 import { Injectable } from '@nestjs/common'
 import { InjectCtx } from '../configuration/ctx'
 import type { Reader } from '../decorators/params.decorator'
@@ -63,7 +64,9 @@ export class MerchantsService {
   async postAdminMerchantsByIdReview(id: string, authorizationH: string | undefined, body: Reader) {
     const ctx = this.ctx
     const { staffOf } = await import('./admin/admin')
-    if (!(await staffOf(ctx, authorizationH))) throw unauthorized('Staff only.')
+    const who = await staffOf(ctx, authorizationH)
+    if (!who) throw unauthorized('Staff only.')
+    if (!PERMISSIONS[who.role].includes('review')) throw new ApiError(403, 'forbidden', `Your role (${who.role}) cannot review merchants.`)
     const i = body(z.object({ approve: z.boolean(), note: z.string().max(200).optional() }))
     const { rowCount } = await ctx.db.query(`update merchants set status = $2, note = $3 where id = $1`, [id, i.approve ? 'verified' : 'rejected', i.note ?? null])
     if (!rowCount) throw notFound()

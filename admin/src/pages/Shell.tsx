@@ -75,7 +75,8 @@ function useWaiting() {
 type Item = { to: string; label: string; group: string }
 
 export default function Shell() {
-  const { resources, email, network } = useAdmin()
+  const { resources, email, role, network } = useAdmin()
+  const here = useLocation().pathname
   const [menu, setMenu] = useState(false)
   const [jump, setJump] = useState(false)
   const [dark, setDark] = useTheme()
@@ -92,6 +93,7 @@ export default function Shell() {
       { to: '/staff', label: 'Staff', group: 'Settings' },
       { to: '/system', label: 'Server and database', group: 'Settings' },
       { to: '/data', label: 'All data', group: 'Settings' },
+      { to: '/treasury', label: 'Treasury', group: 'Money' },
       { to: '/analytics', label: 'Analytics', group: 'Settings' },
     ],
     [resources],
@@ -159,6 +161,9 @@ export default function Shell() {
           </NavLink>
           <NavLink to="/analytics" className={link}>
             <ChartLine className="size-4" /> Analytics
+          </NavLink>
+          <NavLink to="/treasury" className={link}>
+            <Wallet className="size-4" /> Treasury
           </NavLink>
           <NavLink to="/r/users" className={({ isActive }) => link({ isActive: isActive || loc.pathname.startsWith('/users/') })}>
             <Users className="size-4" /> Users
@@ -234,15 +239,47 @@ export default function Shell() {
         </div>
       )}
 
-      <main className="min-w-0 px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
-        <div className="mx-auto max-w-[90rem]">
-          <Outlet />
-        </div>
-      </main>
+      <div className="min-w-0">
+        <header className="sticky top-0 z-30 hidden h-12 items-center gap-3 border-b border-line bg-panel/90 px-10 text-[13px] backdrop-blur lg:flex">
+          <nav aria-label="Breadcrumb" className="min-w-0 truncate text-dim">
+            {crumb(here, items).map((c, i, all) => (
+              <span key={c}>
+                {i > 0 && <span className="px-2 text-faint">/</span>}
+                <span className={cx(i === all.length - 1 && 'font-semibold text-fg')}>{c}</span>
+              </span>
+            ))}
+          </nav>
+          <button onClick={() => setJump(true)} className="ml-auto flex h-8 w-64 items-center gap-2 rounded-md border border-line bg-ink px-2.5 text-dim hover:text-fg">
+            <Search className="size-3.5" />
+            <span className="flex-1 text-left">Search</span>
+            <kbd className="rounded border border-line px-1 font-mono text-[10px]">Ctrl K</kbd>
+          </button>
+          <NavLink to="/inbox" aria-label={`Inbox${waiting ? `, ${waiting} waiting` : ''}`} className="relative grid size-8 place-items-center rounded-md text-dim hover:bg-raise hover:text-fg">
+            <Inbox className="size-4" />
+            {!!waiting && <span className="absolute top-1 right-1 size-2 rounded-full bg-acid" />}
+          </NavLink>
+          <span className="rounded-md border border-line px-2 py-0.5 text-xs text-dim">{role}</span>
+        </header>
+        <main className="px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
+          <div className="mx-auto max-w-[90rem]">
+            <Outlet />
+          </div>
+        </main>
+      </div>
 
       {jump && <Jump items={items} onClose={() => setJump(false)} />}
     </div>
   )
+}
+
+function crumb(path: string, items: Item[]) {
+  if (path === '/') return ['Overview']
+  if (path === '/inbox') return ['Inbox']
+  if (path === '/analytics') return ['Analytics']
+  if (path === '/r/users') return ['Users']
+  if (path.startsWith('/users/')) return ['Users', `${path.slice(7, 13)}…${path.slice(-6)}`]
+  const hit = items.find((i) => i.to === path)
+  return hit ? [hit.group, hit.label] : []
 }
 
 /** The jump box: type a page name, or paste a wallet address to open it. */

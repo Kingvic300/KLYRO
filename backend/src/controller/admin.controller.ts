@@ -4,9 +4,11 @@ import type { Request } from 'express'
 import { z } from 'zod'
 import { IpHash, ZBody, ZQuery } from '../decorators/params.decorator'
 import { StaffGuard } from '../guards/auth.guards'
+import { ROLES } from '../service/admin/roles'
 import { AdminService, depositsQuery, paymentsQuery, ledgerReconcileQuery, ledgerTrailParams, merchantsQuery, ordersQuery, resolveSchema } from '../service/admin.service'
 
 const emailSchema = z.object({ email: z.string().trim().email().max(200) })
+const staffSchema = emailSchema.extend({ role: z.enum(ROLES).default('analyst') })
 const verifySchema = z.object({ email: z.string().trim().email().max(200), code: z.string().trim().regex(/^\d{6}$/, 'The code is 6 digits.') })
 
 /** Signing in: outside the staff guard. Rate limited per IP and per email. */
@@ -52,8 +54,8 @@ export class AdminController {
 
   @Post('staff')
   @HttpCode(200)
-  addStaff(@ZBody(emailSchema) b: z.infer<typeof emailSchema>, @Headers('authorization') auth?: string) {
-    return this.admin.addStaff(b.email, auth)
+  addStaff(@ZBody(staffSchema) b: z.infer<typeof staffSchema>, @Headers('authorization') auth?: string) {
+    return this.admin.addStaff(b.email, auth, b.role)
   }
 
   @Delete('staff/:email')

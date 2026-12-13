@@ -3,6 +3,7 @@
  * Lists what needs attention (merchants, deposits, naira orders, apps) and the
  * few actions that need a person: forwarding or resolving a deposit, revoking an app.
  */
+import type { Role } from './admin/roles'
 import * as ledger from './ledger/ledger'
 import { getPayment } from './payments/payments'
 import { Injectable } from '@nestjs/common'
@@ -63,15 +64,16 @@ export class AdminService {
   /** Staff emails: the fixed ones from STAFF_EMAILS, then the ones added in the app. */
   async staff() {
     const fixed = this.ctx.cfg.STAFF_EMAILS.map(normEmail)
-    const { rows } = await this.ctx.db.query('select email, added_by, added_at from staff_emails order by added_at')
+    const { rows } = await this.ctx.db.query('select email, added_by, added_at, role from staff_emails order by added_at')
     return {
-      items: [...fixed.map((email) => ({ email, fixed: true, addedBy: null, addedAt: null })), ...rows.filter((r) => !fixed.includes(r.email)).map((r) => ({ email: r.email, fixed: false, addedBy: r.added_by, addedAt: r.added_at }))],
+      items: [...fixed.map((email) => ({ email, fixed: true, addedBy: null, addedAt: null, role: 'owner' })), ...rows.filter((r) => !fixed.includes(r.email)).map((r) => ({ email: r.email, fixed: false, addedBy: r.added_by, addedAt: r.added_at, role: r.role }))],
     }
   }
 
-  async addStaff(email: string, authorization: string | undefined) {
+  async addStaff(email: string, authorization: string | undefined, role: Role = 'analyst') {
     const who = await staffOf(this.ctx, authorization)
-    await this.ctx.db.query('insert into staff_emails (email, added_by) values ($1, $2) on conflict do nothing', [normEmail(email), who?.email ?? null])
+    if (who?.email === normEmail(email)) throw bad('You cannot change your own role. Ask another owner.')
+    await this.ctx.db.query('insert into staff_emails (email, added_by, role) values ($1, $2, $3) on conflict (email) do update set role = excluded.role', [normEmail(email), who?.email ?? null, role])
     return { ok: true }
   }
 

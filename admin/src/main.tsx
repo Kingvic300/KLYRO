@@ -13,6 +13,9 @@ import User from './pages/User'
 import Users from './pages/Users'
 import Inbox from './pages/Inbox'
 import Data from './pages/Data'
+import Treasury from './pages/Treasury'
+import { Confirmer } from './components/Confirm'
+import type { Role } from './lib/roles'
 import Analytics from './pages/Analytics'
 import Staff from './pages/Staff'
 import System from './pages/System'
@@ -20,14 +23,14 @@ import System from './pages/System'
 function App() {
   const [s, setS] = useState(session)
   useEffect(() => onSession(() => setS(session())), [])
-  const [ready, setReady] = useState<{ resources: ResourceInfo[]; network: string | null; email: string } | null>(null)
+  const [ready, setReady] = useState<{ resources: ResourceInfo[]; network: string | null; email: string; role: Role } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [n, setN] = useState(0)
   useEffect(() => {
     if (!s) return setReady(null)
     setError(null)
     Promise.all([api.me(), api.catalog(), api.overview().catch(() => null)]).then(
-      ([me, cat, ov]) => setReady({ email: me.email, resources: cat.resources, network: ov?.network ?? null }),
+      ([me, cat, ov]) => setReady({ email: me.email, role: me.role, resources: cat.resources, network: ov?.network ?? null }),
       (e: Error) => setError(e.message),
     )
   }, [s, n])
@@ -53,6 +56,7 @@ function App() {
           <Route path="r/:key" element={<Resource />} />
           <Route path="users/:address" element={<User />} />
           <Route path="analytics" element={<Analytics />} />
+          <Route path="treasury" element={<Treasury />} />
           <Route path="data" element={<Data />} />
           <Route path="staff" element={<Staff />} />
           <Route path="system" element={<System />} />
@@ -100,6 +104,7 @@ createRoot(document.getElementById('root')!).render(
     <BrowserRouter>
       <App />
       <Toaster />
+      <Confirmer />
     </BrowserRouter>
   </StrictMode>,
 )

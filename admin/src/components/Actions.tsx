@@ -1,3 +1,6 @@
+import { useAdmin } from '../lib/context'
+import { can, type Permission } from '../lib/roles'
+import { confirm } from './Confirm'
 import { useState, type ReactNode } from 'react'
 import { api, type Row } from '../lib/api'
 import { Button, Input, toast } from './ui'
@@ -24,13 +27,19 @@ export function Actions({ resource, row, done }: { resource: string; row: Row; d
   }
   const id = String(row.id ?? '')
   const status = String(row.status ?? '')
+  const { role } = useAdmin()
+  const needs: Permission = resource === 'deposits' || resource === 'recurring' ? 'money' : resource === 'disputes' ? 'disputes' : 'review'
+  if (hasActions(resource, row) && !can(role, needs)) return <p className="text-[13px] text-dim">Your role ({role}) can see this but not change it.</p>
 
   if (resource === 'deposits' && canSend(row)) {
     const failed = status === 'failed'
     const closed = status === 'resolved'
     const from = String(row.from_address ?? '')
     const amount = `${String(row.amount ?? '').replace(/\.?0+$/, '')} ${String(row.asset ?? '')}`
-    const send = (to: string, ok: string) => run(to === from ? 'back' : 'fwd', () => api.forwardDeposit(String(row.op_id), to, failed || closed, note), ok)
+    const send = (to: string, ok: string) => async () => {
+      if (!(await confirm({ title: `Send ${amount}?`, body: `To ${to}. Money sent on Stellar cannot be pulled back.`, action: `Send ${amount}` }))) return
+      await run(to === from ? 'back' : 'fwd', () => api.forwardDeposit(String(row.op_id), to, failed || closed, note), ok)()
+    }
     return (
       <div className="space-y-4">
         {failed && <p className="rounded-lg bg-warn/10 px-3 py-2 text-[13px] text-warn">The last send failed. It may still have gone through: check the explorer before sending again.</p>}
@@ -106,7 +115,7 @@ export function Actions({ resource, row, done }: { resource: string; row: Row; d
     )
   if (resource === 'apps' && !row.revoked_at)
     return (
-      <Button variant="danger" busy={busy === 'rv'} onClick={() => window.confirm(`Revoke ${String(row.name)}? Its API key stops working at once.`) && run('rv', () => api.revokeApp(id), 'App revoked.')()}>
+      <Button variant="danger" busy={busy === 'rv'} onClick={async () => (await confirm({ title: `Revoke ${String(row.name)}?`, body: 'Its API key stops working at once.', action: 'Revoke key', danger: true })) && run('rv', () => api.revokeApp(id), 'App revoked.')()}>
         Revoke API key
       </Button>
     )
@@ -118,7 +127,7 @@ export function Actions({ resource, row, done }: { resource: string; row: Row; d
     )
   if (resource === 'recurring' && row.active === true)
     return (
-      <Button variant="danger" busy={busy === 'st'} onClick={() => window.confirm('Stop this recurring payment? The owner can schedule it again.') && run('st', () => api.stopRecurring(id), 'Recurring payment stopped.')()}>
+      <Button variant="danger" busy={busy === 'st'} onClick={async () => (await confirm({ title: 'Stop this recurring payment?', body: 'The owner can schedule it again.', action: 'Stop payment', danger: true })) && run('st', () => api.stopRecurring(id), 'Recurring payment stopped.')()}>
         Stop recurring payment
       </Button>
     )

@@ -5,6 +5,7 @@ import { StaffGuard } from '../guards/auth.guards'
 import { StaffAuditInterceptor } from '../interceptors/staff-audit.interceptor'
 import { AdminConsoleService } from '../service/admin-console.service'
 import { staffOf } from '../service/admin/admin'
+import { StaffUsersService, lockSchema, noteSchema } from '../service/staff-users.service'
 import { ChainsService, switchBody } from '../service/chains.service'
 import type { Ctx } from '../configuration/context'
 import { InjectCtx } from '../configuration/ctx'
@@ -28,6 +29,7 @@ const statsQuery = z.object({ days: z.coerce.number().int().min(7).max(180).defa
 export class AdminConsoleController {
   constructor(
     @Inject(AdminConsoleService) private readonly svc: AdminConsoleService,
+    @Inject(StaffUsersService) private readonly staffUsers: StaffUsersService,
     @Inject(ChainsService) private readonly chains: ChainsService,
     @InjectCtx() private readonly ctx: Ctx,
   ) {}
@@ -52,6 +54,30 @@ export class AdminConsoleController {
   @Get('users/:address')
   user(@Param('address') address: string) {
     return this.svc.user(address)
+  }
+
+  @Get('users/:address/notes')
+  notes(@Param('address') address: string) {
+    return this.staffUsers.notes(address)
+  }
+
+  @Post('users/:address/notes')
+  @HttpCode(200)
+  async addNote(@Param('address') address: string, @ZBody(noteSchema) b: z.infer<typeof noteSchema>, @Headers('authorization') auth: string | undefined) {
+    const who = await staffOf(this.ctx, auth)
+    return this.staffUsers.addNote(address, b.note, who!.email)
+  }
+
+  @Post('users/:address/lock')
+  @HttpCode(200)
+  async setLock(@Param('address') address: string, @ZBody(lockSchema) b: z.infer<typeof lockSchema>, @Headers('authorization') auth: string | undefined) {
+    const who = await staffOf(this.ctx, auth)
+    return this.staffUsers.setLock(address, b, who!.email)
+  }
+
+  @Get('owed')
+  owed() {
+    return this.staffUsers.owed()
   }
 
   @Get('stats')

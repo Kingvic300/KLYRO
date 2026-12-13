@@ -2,12 +2,15 @@ import { useState } from 'react'
 import { api } from '../lib/api'
 import { when } from '../lib/format'
 import { useAdmin } from '../lib/context'
-import { Button, Card, ErrorBox, Input, Pill, SkList, toast, useLoad } from '../components/ui'
+import { confirm } from '../components/Confirm'
+import { ROLES, ROLE_HELP, type Role } from '../lib/roles'
+import { Button, Card, ErrorBox, Input, Pill, Select, SkList, toast, useLoad } from '../components/ui'
 import { PageHead } from './Shell'
 
 /** Who can sign in. Emails set on the server (STAFF_EMAILS) can only be changed there. */
 export default function Staff() {
-  const { email: me } = useAdmin()
+  const { email: me, role: myRole } = useAdmin()
+  const [role, setRole] = useState<Role>('support')
   const list = useLoad(() => api.staff(), [])
   const [email, setEmail] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
@@ -15,7 +18,7 @@ export default function Staff() {
     if (!/^\S+@\S+\.\S+$/.test(email.trim())) return toast.bad('Enter an email address.')
     setBusy('add')
     try {
-      await api.addStaff(email.trim())
+      await api.addStaff(email.trim(), role)
       toast.ok(`${email.trim()} can sign in now.`)
       setEmail('')
       list.reload()
@@ -26,7 +29,7 @@ export default function Staff() {
     }
   }
   const remove = async (e: string) => {
-    if (!window.confirm(`Remove ${e}? They are signed out at once.`)) return
+    if (!(await confirm({ title: `Remove ${e}?`, body: 'They are signed out at once.', action: 'Remove', danger: true }))) return
     setBusy(e)
     try {
       await api.removeStaff(e)
@@ -57,7 +60,20 @@ export default function Staff() {
                     </p>
                     <p className="text-xs text-dim">{s.fixed ? 'Set on the server (STAFF_EMAILS)' : `Added ${when(s.addedAt)}${s.addedBy ? ` by ${s.addedBy}` : ''}`}</p>
                   </div>
-                  {s.fixed ? <Pill>server</Pill> : s.email !== me && (
+                  {s.fixed || s.email === me || myRole !== 'owner' ? (
+                    <Pill>{s.role}</Pill>
+                  ) : (
+                    <Select
+                      className="w-36"
+                      value={s.role}
+                      onChange={async (v) => {
+                        if (!(await confirm({ title: `Make ${s.email} ${v}?`, body: ROLE_HELP[v as Role], action: 'Change role' }))) return
+                        await api.addStaff(s.email, v as Role).then(() => (toast.ok('Role changed.'), list.reload()), (err: Error) => toast.bad(err.message))
+                      }}
+                      options={ROLES.map((r) => ({ value: r, label: r }))}
+                    />
+                  )}
+                  {myRole === 'owner' && !s.fixed && s.email !== me && (
                     <Button variant="danger" className="h-8" busy={busy === s.email} onClick={() => remove(s.email)}>
                       Remove
                     </Button>
@@ -67,7 +83,7 @@ export default function Staff() {
             </ul>
           )}
         </Card>
-        <Card title="Add staff">
+        {myRole === 'owner' && <Card title="Add staff">
           <form
             className="space-y-3 p-5"
             onSubmit={(e) => {
@@ -76,12 +92,14 @@ export default function Staff() {
             }}
           >
             <Input label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@klyro.app" />
+            <Select label="Role" value={role} onChange={(v) => setRole(v as Role)} options={ROLES.map((r) => ({ value: r, label: r }))} />
+            <p className="text-xs text-dim">{ROLE_HELP[role]}</p>
             <Button variant="primary" type="submit" className="w-full" busy={busy === 'add'}>
               Add
             </Button>
-            <p className="text-xs text-dim">They can sign in straight away and see everything here, including people's details. Add only people who need it.</p>
+            <p className="text-xs text-dim">Every role can see people's details. Add only people who need them.</p>
           </form>
-        </Card>
+        </Card>}
       </div>
     </>
   )

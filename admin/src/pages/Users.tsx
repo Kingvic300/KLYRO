@@ -17,6 +17,13 @@ export function Avatar({ u, size = 'md' }: { u: Row; size?: 'md' | 'lg' }) {
   return <span className={cx('grid shrink-0 place-items-center rounded-full border border-line bg-raise font-display font-semibold text-fg', size === 'lg' ? 'size-14 text-xl' : 'size-9 text-[14px]')}>{letter}</span>
 }
 
+const SHOW: Record<string, { label: string; filters?: Record<string, string> }> = {
+  unverified: { label: 'Email not verified', filters: { email_checked: 'false' } },
+  nin: { label: 'NIN checked', filters: { nin_checked: 'true' } },
+  fees: { label: 'Owes fees', filters: { owes_fees: 'true' } },
+  locked: { label: 'Locked', filters: { locked: 'true' } },
+}
+
 /** Every Klyro wallet, as people. Search by name, username, email, phone or address. */
 export default function Users() {
   const [sp, setSp] = useSearchParams()
@@ -24,12 +31,18 @@ export default function Users() {
   const offset = Number(sp.get('offset') ?? 0)
   const [typed, setTyped] = useState(q)
   useEffect(() => {
-    const t = setTimeout(() => typed.trim() !== q && setSp(typed.trim() ? { q: typed.trim() } : {}, { replace: true }), 300)
+    const t = setTimeout(() => typed.trim() !== q && keep({ q: typed.trim() }), 300)
     return () => clearTimeout(t)
-  }, [typed, q, setSp])
-  const page = useLoad(() => api.browse('users', { q, offset, limit: PAGE }), [q, offset])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [typed])
+  const f = sp.get('show') ?? ''
+  const page = useLoad(() => api.browse('users', { q, offset, limit: PAGE, filters: SHOW[f]?.filters, sort: sp.get('sort') === 'asc' ? 'asc' : 'desc' }), [q, offset, f, sp.get('sort')])
+  const keep = (next: Record<string, string>) => {
+    const all = { q, show: f, sort: sp.get('sort') ?? '', offset: '', ...next }
+    setSp(Object.fromEntries(Object.entries(all).filter(([, v]) => v)), { replace: true })
+  }
   const total = page.data?.total ?? 0
-  const go = (o: number) => setSp({ ...(q ? { q } : {}), ...(o ? { offset: String(o) } : {}) }, { replace: true })
+  const go = (o: number) => keep({ offset: o ? String(o) : '' })
 
   return (
     <>
@@ -46,6 +59,16 @@ export default function Users() {
               className="h-10 w-full rounded-lg border border-line-strong bg-panel pr-3 pl-9 text-[14px] placeholder:text-faint focus:border-acid-ink focus:ring-3 focus:ring-acid/15 focus:outline-none"
             />
           </label>
+          <div className="mt-2 flex flex-wrap items-center gap-1">
+            {Object.entries({ '': { label: 'Everyone' }, ...SHOW }).map(([k, v]) => (
+              <button key={k} aria-pressed={f === k} onClick={() => keep({ show: k })} className={cx('rounded-md px-2.5 py-1 text-[13px]', f === k ? 'bg-raise font-semibold' : 'text-dim hover:text-fg')}>
+                {v.label}
+              </button>
+            ))}
+            <button onClick={() => keep({ sort: sp.get('sort') === 'asc' ? '' : 'asc' })} className="ml-auto rounded-md px-2.5 py-1 text-[13px] text-dim hover:text-fg">
+              {sp.get('sort') === 'asc' ? 'Oldest first' : 'Newest first'}
+            </button>
+          </div>
         </div>
 
         {page.error ? (
@@ -56,21 +79,25 @@ export default function Users() {
           <Empty text={q ? `No one matches “${q}”.` : 'No wallets yet.'} />
         ) : (
           <>
-            <div className="hidden grid-cols-[minmax(0,2.2fr)_minmax(0,2fr)_minmax(0,1.3fr)_7rem_7rem] gap-4 border-b border-line bg-ink/50 px-4 py-2 text-xs font-medium text-dim lg:grid">
+            <div className="hidden grid-cols-[minmax(0,2.2fr)_minmax(0,2fr)_minmax(0,1.3fr)_7rem_6rem_6rem] gap-4 border-b border-line bg-ink/50 px-4 py-2 text-xs font-medium text-dim lg:grid">
               <span>Person</span>
               <span>Contact</span>
               <span>Checks</span>
               <span className="text-right">Fees owed</span>
               <span className="text-right">Joined</span>
+              <span className="text-right">Last active</span>
             </div>
             <ul className="divide-y divide-line">
               {page.data.items.map((u) => (
                 <li key={s(u.address)}>
-                  <Link to={`/users/${s(u.address)}`} className="grid items-center gap-x-4 gap-y-2 px-4 py-3 hover:bg-raise/60 lg:grid-cols-[minmax(0,2.2fr)_minmax(0,2fr)_minmax(0,1.3fr)_7rem_7rem]">
+                  <Link to={`/users/${s(u.address)}`} className="grid items-center gap-x-4 gap-y-2 px-4 py-3 hover:bg-raise/60 lg:grid-cols-[minmax(0,2.2fr)_minmax(0,2fr)_minmax(0,1.3fr)_7rem_6rem_6rem]">
                     <span className="flex min-w-0 items-center gap-3">
                       <Avatar u={u} />
                       <span className="min-w-0">
-                        <span className="block truncate text-[14px] font-semibold">{displayName(u)}</span>
+                        <span className="block truncate text-[14px] font-semibold">
+                          {displayName(u)}
+                          {!!u.locked && <span className="ml-2 rounded-md border border-bad/40 px-1.5 text-[11px] font-medium text-bad">Locked</span>}
+                        </span>
                         <span className="block truncate text-xs text-dim">
                           {s(u.name) && s(u.username) ? `@${s(u.username)} · ` : ''}
                           <span className="font-mono">{short(s(u.address))}</span>
@@ -96,9 +123,12 @@ export default function Users() {
                       <Check ok={!!u.email_verified_at} label="Email" />
                       <Check ok={!!u.nin_verified_at} label="NIN" />
                     </span>
-                    <span className={cx('hidden text-right text-[13px] num lg:block', Number(u.fees_owed_usdc ?? 0) > 0 ? 'font-semibold text-warn' : 'text-faint')}>{Number(u.fees_owed_usdc ?? 0) > 0 ? `${num(u.fees_owed_usdc, 2)} USDC` : '—'}</span>
+                    <span className={cx('hidden text-right text-[13px] num lg:block', Number(u.fees_owed_usdc ?? 0) > 0 ? 'font-semibold text-warn' : 'text-faint')}>{Number(u.fees_owed_usdc ?? 0) > 0 ? `${num(u.fees_owed_usdc, 4)} USDC` : '—'}</span>
                     <span className="hidden text-right text-[13px] text-dim lg:block" title={when(u.created_at)}>
                       {ago(u.created_at)}
+                    </span>
+                    <span className="hidden text-right text-[13px] text-dim lg:block" title={u.last_active_at ? when(u.last_active_at) : undefined}>
+                      {u.last_active_at ? ago(u.last_active_at) : '—'}
                     </span>
                   </Link>
                 </li>

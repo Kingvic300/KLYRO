@@ -14,6 +14,8 @@ import { authenticate } from '../service/auth/sessions'
 import { rateLimit } from '../utils/ratelimit'
 import { lookupAppKey, type Scope } from '../service/sponsor/appkeys'
 import { staffOf } from '../service/admin/admin'
+import { allowed } from '../service/admin/roles'
+import { assertNotLocked } from '../service/stellar/locks'
 import { sha256 } from '../utils/encoding'
 import { InjectCtx } from '../configuration/ctx'
 import { vars } from '../utils/request'
@@ -65,6 +67,8 @@ export class StellarAuthGuard implements CanActivate {
     await this.ctx.redis.expire(key, TOKEN_TTL) // sliding: every use keeps the sign-in alive
     const p = (req.params as Record<string, string>).address
     if (p && p !== address) throw new ApiError(403, 'forbidden', 'This sign-in is for another account.')
+    // A locked wallet can still read, and can still report a problem.
+    if (req.method !== 'GET' && !/\/disputes\/?$/.test(req.path)) await assertNotLocked(this.ctx, address)
     vars(req).set('stellarAddress', address)
     return true
   }
@@ -75,7 +79,10 @@ export class StellarAuthGuard implements CanActivate {
 export class StaffGuard implements CanActivate {
   constructor(@InjectCtx() private readonly ctx: Ctx) {}
   async canActivate(h: ExecutionContext) {
-    if (!(await staffOf(this.ctx, http(h).get('authorization')))) throw unauthorized('Staff only.')
+    const req = http(h)
+    const who = await staffOf(this.ctx, req.get('authorization'))
+    if (!who) throw unauthorized('Staff only.')
+    if (!allowed(who.role, req.method, req.path)) throw new ApiError(403, 'forbidden', `Your role (${who.role}) cannot do this.`)
     return true
   }
 }

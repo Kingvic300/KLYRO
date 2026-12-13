@@ -56,6 +56,7 @@ import { CloseService } from './service/close.service'
 import { ConnectService } from './service/connect.service'
 import { ContactsService } from './service/contacts.service'
 import { DisputesService } from './service/disputes.service'
+import { StaffUsersService } from './service/staff-users.service'
 import { DepositsService } from './service/deposits.service'
 import { DevAppsService } from './service/dev-apps.service'
 import { DeveloperService } from './service/developer.service'
@@ -180,6 +181,7 @@ export class AppModule {
         AccountsService,
         ContactsService,
         DisputesService,
+        StaffUsersService,
         RecoveryService,
         EmailService,
         PrivacyService,
