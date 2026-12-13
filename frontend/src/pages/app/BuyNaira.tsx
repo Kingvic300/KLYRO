@@ -30,6 +30,19 @@ const sentIds = (): string[] => {
     return []
   }
 }
+/**
+ * Orders the person cancelled. Linq has no cancel call, so this only hides the order here: the server
+ * still follows it until it expires, and a transfer made anyway is still delivered.
+ */
+const CANCELLED = 'klyro.onramp.cancelled'
+const cancelledIds = (): string[] => {
+  try {
+    return JSON.parse(localStorage.getItem(CANCELLED) ?? '[]')
+  } catch {
+    return []
+  }
+}
+const markCancelled = (id: string) => localStorage.setItem(CANCELLED, JSON.stringify([...cancelledIds().filter((x) => x !== id), id].slice(-20)))
 const markSent = (id: string) => localStorage.setItem(SENT, JSON.stringify([...sentIds().filter((x) => x !== id), id].slice(-20)))
 
 export const naira = (n: number | string) => `₦${Number(n).toLocaleString(undefined, { maximumFractionDigits: 2 })}`
@@ -43,6 +56,7 @@ export function BuyFlow() {
   // A purchase that landed while this page was open: the full-screen moment, like a payment.
   const [landed, setLanded] = useState<OnrampOrder | null>(null)
   const [sent, setSent] = useState(sentIds)
+  const [cancelled, setCancelled] = useState(cancelledIds)
   // Token purchases: the same naira orders, with where the token goes and one status to the end.
   const [buys, setBuys] = useState<Record<string, BuyOrder>>({})
   const [landedToken, setLandedToken] = useState<BuyOrder | null>(null)
@@ -118,7 +132,7 @@ export function BuyFlow() {
         <p className="p-5 text-sm text-dim">{opts.reason}</p>
       </Panel>
     )
-  const live = open.find((o) => o.status === 'awaiting_payment' && Date.parse(o.expiresAt) > Date.now())
+  const live = open.find((o) => o.status === 'awaiting_payment' && Date.parse(o.expiresAt) > Date.now() && !cancelled.includes(o.id))
   // Paid (or the person says so): follow it on the confirmation screen until it's done.
   const tracking =
     open.find((o) => o.status !== 'awaiting_payment' || sent.includes(o.id)) ?? (orders ?? []).find((o) => settling.some((b) => b.id === o.id))
@@ -149,7 +163,7 @@ export function BuyFlow() {
   return (
     <>
     {celebrate}
-      {!verified ? <Verify address={address} onDone={() => setVerified(true)} /> : tracking ? <Confirming order={tracking} token={isToken(tracking.id) ? buys[tracking.id] : undefined} onBack={() => (localStorage.setItem(SENT, JSON.stringify(sentIds().filter((x) => x !== tracking.id))), setSent(sentIds()))} /> : live ? <PayIn order={live} onSent={() => (markSent(live.id), setSent(sentIds()))} /> : <Amount address={address} opts={opts} onOrder={refresh} onRetry={loadOpts} />}
+      {!verified ? <Verify address={address} onDone={() => setVerified(true)} /> : tracking ? <Confirming order={tracking} token={isToken(tracking.id) ? buys[tracking.id] : undefined} onBack={() => (localStorage.setItem(SENT, JSON.stringify(sentIds().filter((x) => x !== tracking.id))), setSent(sentIds()))} /> : live ? <PayIn order={live} onSent={() => (markSent(live.id), setSent(sentIds()))} onCancel={() => (markCancelled(live.id), setCancelled(cancelledIds()))} /> : <Amount address={address} opts={opts} onOrder={refresh} onRetry={loadOpts} />}
     </>
   )
 }
@@ -358,7 +372,8 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
   )
 }
 
-function PayIn({ order, onSent }: { order: OnrampOrder; onSent: () => void }) {
+function PayIn({ order, onSent, onCancel }: { order: OnrampOrder; onSent: () => void; onCancel: () => void }) {
+  const [asking, setAsking] = useState(false)
   return (
     <Panel label="Transfer naira to this account" aside={<Landmark className="size-3.5 text-dim" />}>
       <PayInDetails order={order} className="p-5" />
@@ -366,6 +381,19 @@ function PayIn({ order, onSent }: { order: OnrampOrder; onSent: () => void }) {
         <Button variant="primary" className="h-12 w-full text-base" onClick={onSent}>
           I've sent {naira(order.amountNgn)}
         </Button>
+        {asking ? (
+          <div className="mt-3 space-y-3 rounded-2xl border border-line p-4 text-sm">
+            <p>Cancel this order? Don't transfer to this account after cancelling. If you already sent the naira, keep the order: it will still arrive.</p>
+            <div className="flex gap-2">
+              <Button className="flex-1" onClick={() => setAsking(false)}>Keep order</Button>
+              <Button variant="primary" className="flex-1" onClick={onCancel}>Cancel order</Button>
+            </div>
+          </div>
+        ) : (
+          <button onClick={() => setAsking(true)} className="mt-3 w-full text-center text-sm text-dim hover:text-fg">
+            Cancel order
+          </button>
+        )}
       </div>
     </Panel>
   )
