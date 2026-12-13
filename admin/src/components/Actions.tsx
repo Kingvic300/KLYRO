@@ -62,6 +62,30 @@ export function Actions({ resource, row, done }: { resource: string; row: Row; d
       </div>
     )
   }
+  if (resource === 'disputes' && status === 'open')
+    return (
+      <div className="space-y-3">
+        <p className="text-[13px] text-dim">Check the transaction and the wallet's records first. Your answer is shown to them exactly as written.</p>
+        <label className="block">
+          <span className="micro mb-1.5 block">Answer to the person</span>
+          <textarea
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            rows={4}
+            placeholder="e.g. We found the payment and sent it back to your wallet."
+            className="w-full rounded-lg border border-line-strong bg-panel px-3 py-2 text-[13px] placeholder:text-faint focus:border-acid-ink focus:ring-3 focus:ring-acid/15 focus:outline-none"
+          />
+        </label>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="primary" busy={busy === 'ok'} disabled={note.trim().length < 3} onClick={run('ok', () => api.answerDispute(id, 'resolved', note.trim()), 'Resolved. They can see your answer.')}>
+            Resolve
+          </Button>
+          <Button variant="danger" busy={busy === 'no'} disabled={note.trim().length < 3} onClick={run('no', () => api.answerDispute(id, 'declined', note.trim()), 'Declined. They can see your answer.')}>
+            Decline
+          </Button>
+        </div>
+      </div>
+    )
   if (resource === 'merchants' && status === 'pending') return <Review busy={busy} note={note} setNote={setNote} approve={run('ok', () => api.reviewMerchant(id, true, note), 'Merchant verified.')} reject={run('no', () => api.reviewMerchant(id, false, note), 'Merchant declined.')} />
   if (resource === 'dev_requests' && status === 'pending')
     return (
@@ -123,6 +147,7 @@ export function hasActions(resource: string, row: Row) {
   return (
     (resource === 'deposits' && canSend(row)) ||
     ((resource === 'merchants' || resource === 'dev_requests') && s === 'pending') ||
+    (resource === 'disputes' && s === 'open') ||
     (resource === 'apps' && !row.revoked_at) ||
     (resource === 'webhooks' && s !== 'delivered') ||
     (resource === 'recurring' && row.active === true)

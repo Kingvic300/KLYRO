@@ -7,6 +7,7 @@ import { PageHead } from './Shell'
 const SUB: Record<string, string> = {
   users: 'Every Klyro wallet. Open one to see everything about it.',
   events: 'Everything that happened in every wallet, newest first.',
+  disputes: 'People saying a transaction went wrong. Open one to answer it.',
   deposits: 'Money sent to the shared deposit account. Unmatched ones need a person: open one to forward it.',
   merchants: 'Businesses asking to be shown as verified. Open a pending one to review it.',
   dev_requests: 'Developers asking for API access. Open a pending one to approve or decline it.',

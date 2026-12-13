@@ -1,11 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { Banknote, Check, ExternalLink, Flag, Repeat, Share2, X } from 'lucide-react'
+import { ArrowLeft, Banknote, Check, CheckCircle2, Clock, ExternalLink, Flag, Repeat, Share2, X } from 'lucide-react'
 import { Amount, Avatar } from './Pro'
 import { Button, CopyText, Skeleton, cx } from './ui'
 import { toast } from './Toast'
-import { short, stellar } from '../lib/stellar'
+import { myAddress, short, stellar, type Dispute, type DisputeReason } from '../lib/stellar'
 import { txTransitionName } from '../lib/viewTransition'
 import type { Row } from '../pages/app/StellarActivity'
 
@@ -81,15 +81,27 @@ function Body({ row, ngn }: { row: Row; ngn: number | null }) {
       /* closed the share sheet */
     }
   }
-  const report = async () => {
-    const lines = [`Payment: ${row.title}`, `When: ${new Date(row.at).toLocaleString()}`, `Status: ${row.status}`, row.tx ? `Transaction: ${row.tx}` : '', row.party ? `Other party: ${row.party}` : ''].filter(Boolean)
-    try {
-      await navigator.clipboard.writeText(lines.join('\n'))
-      toast.success('Payment details copied', 'Paste them into your message to Klyro support.')
-    } catch {
-      toast.error('Could not copy', 'Your browser blocked clipboard access.')
+  const [reporting, setReporting] = useState(false)
+  // This payment's dispute, if there is one: shown instead of the Report button.
+  const [dispute, setDispute] = useState<Dispute | null>(null)
+  const me = myAddress()
+  useEffect(() => {
+    if (!row.tx || !me) return
+    let live = true
+    stellar.disputes(me).then((d) => live && setDispute(d.items.find((x) => x.txHash === row.tx!.toLowerCase()) ?? null), () => {})
+    return () => {
+      live = false
     }
-  }
+  }, [row.tx, me])
+  if (reporting && row.tx && me)
+    return (
+      <DisputeForm
+        txHash={row.tx}
+        address={me}
+        onBack={() => setReporting(false)}
+        onDone={(d) => (setDispute(d), setReporting(false))}
+      />
+    )
   return (
     <div className="space-y-5">
       <div className="flex flex-col items-center pt-2 text-center">
@@ -151,8 +163,9 @@ function Body({ row, ngn }: { row: Row; ngn: number | null }) {
       <div className="grid grid-cols-3 gap-2">
         <Action icon={<Repeat className="size-4" />} label="Pay again" to={row.again} disabled={!row.again} />
         <Action icon={<Share2 className="size-4" />} label="Share" onClick={share} />
-        <Action icon={<Flag className="size-4" />} label="Report" onClick={report} />
+        <Action icon={<Flag className="size-4" />} label={dispute?.status === 'open' ? 'Reported' : 'Report'} onClick={() => setReporting(true)} disabled={!row.tx || !me || dispute?.status === 'open'} />
       </div>
+      {dispute && <DisputeStatus d={dispute} />}
       {row.tx && (
         <div className="flex gap-2">
           <Link to={`/receipt/${row.tx}`} viewTransition className="flex-1">
@@ -194,5 +207,89 @@ function Action({ icon, label, onClick, disabled, to }: { icon: ReactNode; label
       {icon}
       {label}
     </button>
+  )
+}
+
+const REASONS: { value: DisputeReason; label: string }[] = [
+  { value: 'not_received', label: 'The other person did not get it' },
+  { value: 'wrong_amount', label: 'The amount is wrong' },
+  { value: 'wrong_recipient', label: 'It went to the wrong person' },
+  { value: 'refund_missing', label: 'I was promised a refund' },
+  { value: 'not_me', label: "I didn't make this payment" },
+  { value: 'other', label: 'Something else' },
+]
+
+/** Tell Klyro a payment went wrong. Klyro answers at once when it already knows; otherwise staff do. */
+function DisputeForm({ txHash, address, onBack, onDone }: { txHash: string; address: string; onBack: () => void; onDone: (d: Dispute) => void }) {
+  const [reason, setReason] = useState<DisputeReason | null>(null)
+  const [details, setDetails] = useState('')
+  const [busy, setBusy] = useState(false)
+  const send = async () => {
+    if (!reason) return
+    setBusy(true)
+    try {
+      const { dispute } = await stellar.dispute(address, { txHash, reason, details: details.trim() || undefined })
+      if (dispute.status === 'resolved') toast.success('Already sorted', dispute.answer ?? '')
+      else toast.success('Reported', "Klyro will look into it. Open this payment again to see the answer.")
+      onDone(dispute)
+    } catch (e) {
+      toast.error('Could not report it', (e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="space-y-4">
+      <button onClick={onBack} className="flex items-center gap-1 text-sm text-dim hover:text-fg">
+        <ArrowLeft className="size-4" /> Back
+      </button>
+      <div>
+        <h2 className="font-display text-lg font-semibold">What went wrong?</h2>
+        <p className="mt-1 text-sm text-dim">If the money was already sent back to you, you'll see it right away.</p>
+      </div>
+      {reason === 'not_me' && (
+        <p className="rounded-xl border border-bad/30 bg-bad/10 px-3.5 py-3 text-sm text-bad">If someone else can use your account, lock it now from Settings, then report this.</p>
+      )}
+      <div role="radiogroup" aria-label="Reason" className="space-y-1.5">
+        {REASONS.map((r) => (
+          <button
+            key={r.value}
+            role="radio"
+            aria-checked={reason === r.value}
+            onClick={() => setReason(r.value)}
+            className={cx('flex w-full items-center justify-between rounded-xl border px-3.5 py-3 text-left text-sm', reason === r.value ? 'border-fg bg-raise font-medium' : 'border-line hover:bg-raise/60')}
+          >
+            {r.label}
+            {reason === r.value && <Check className="size-4" />}
+          </button>
+        ))}
+      </div>
+      <label className="block">
+        <span className="mb-1.5 block text-sm font-medium">Anything else? (optional)</span>
+        <textarea
+          value={details}
+          onChange={(e) => setDetails(e.target.value.slice(0, 1000))}
+          rows={3}
+          placeholder="e.g. I sent it to my friend's address but they see nothing"
+          className="w-full rounded-xl border border-line-strong bg-panel px-3.5 py-2.5 text-sm placeholder:text-faint focus:border-fg focus:outline-none"
+        />
+      </label>
+      <Button variant="primary" className="h-12 w-full" disabled={!reason || busy} onClick={send}>
+        {busy ? 'Sending…' : 'Send report'}
+      </Button>
+    </div>
+  )
+}
+
+function DisputeStatus({ d }: { d: Dispute }) {
+  const open = d.status === 'open'
+  return (
+    <div className={cx('rounded-2xl border px-4 py-3 text-sm', open ? 'border-line' : 'border-mint/30 bg-mint/5')}>
+      <p className="flex items-center gap-2 font-medium">
+        {open ? <Clock className="size-4 text-dim" /> : <CheckCircle2 className="size-4 text-mint" />}
+        {open ? 'Reported. Klyro is looking into it.' : d.status === 'resolved' ? 'Your report was resolved' : 'Your report was answered'}
+      </p>
+      {d.answer && <p className="mt-1.5 text-dim [overflow-wrap:anywhere]">{d.answer}</p>}
+    </div>
   )
 }

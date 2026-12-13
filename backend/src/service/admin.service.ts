@@ -92,7 +92,7 @@ export class AdminService {
     const q = (sql: string) => ctx.db.query(sql).then(n0, () => 0)
     const n = stellarNet(ctx)
     const dep = depositAccount(ctx)
-    const [wallets, wallets7d, developers, apps, devPending, merchantsPending, depUnmatched, depFailed, cashoutStuck, cashoutRefundDue, onrampStuck, paymaster, deposit] = await Promise.all([
+    const [wallets, wallets7d, developers, apps, devPending, merchantsPending, depUnmatched, depFailed, cashoutStuck, cashoutRefundDue, onrampStuck, disputesOpen, paymaster, deposit] = await Promise.all([
       q('select count(*)::int as n from stellar_accounts'),
       q(`select count(*)::int as n from stellar_accounts where created_at > now() - interval '7 days'`),
       q('select count(*)::int as n from dev_accounts'),
@@ -104,13 +104,14 @@ export class AdminService {
       q(`select count(*)::int as n from cashout_orders where (status in ('deposited', 'processing') and updated_at < now() - interval '1 hour') or (error is not null and status not in ('success', 'refunded', 'expired'))`),
       q(`select count(*)::int as n from cashout_orders where status in ('refund_due', 'refunding')`),
       q(`select count(*)::int as n from onramp_orders where (status in ('processing', 'received') and updated_at < now() - interval '1 hour') or (error is not null and status <> 'delivered')`),
+      q(`select count(*)::int as n from transaction_disputes where status = 'open'`),
       n ? balances(ctx, n.paymaster.publicKey()) : null,
       dep ? balances(ctx, dep.publicKey()) : null,
     ])
     return ({
       network: n?.name ?? null,
       counts: { wallets, wallets7d, developers, apps },
-      attention: { devPending, merchantsPending, depUnmatched, depFailed, cashoutStuck, cashoutRefundDue, onrampStuck },
+      attention: { disputesOpen, devPending, merchantsPending, depUnmatched, depFailed, cashoutStuck, cashoutRefundDue, onrampStuck },
       accounts: {
         paymaster: n ? { address: n.paymaster.publicKey(), ...paymaster } : null,
         deposit: dep ? { address: dep.publicKey(), ...deposit } : null,

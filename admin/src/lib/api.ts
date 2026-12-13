@@ -124,6 +124,7 @@ export const api = {
   approveDeveloper: (id: string, note?: string) => call<{ code: string; emailed: boolean }>('POST', `/v1/connect/admin/access-requests/${id}/approve`, { note: note || undefined }),
   rejectDeveloper: (id: string, note?: string) => call<unknown>('POST', `/v1/connect/admin/access-requests/${id}/reject`, { note: note || undefined }),
   retryWebhook: (id: string) => call<{ ok: true }>('POST', `/v1/admin/webhooks/${id}/retry`, {}),
+  answerDispute: (id: string, status: 'resolved' | 'declined', answer: string) => call<{ ok: true }>('POST', `/v1/admin/disputes/${encodeURIComponent(id)}/answer`, { status, answer }),
   stopRecurring: (id: string) => call<{ ok: true }>('POST', `/v1/admin/recurring/${id}/stop`, {}),
   /** The raw query string for a browse, for links and CSV export. */
   qs,

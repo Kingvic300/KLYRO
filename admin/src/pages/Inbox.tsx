@@ -8,7 +8,8 @@ import { PageHead } from './Shell'
 
 /** Every queue that needs a person. Each one opens in place, with the action beside the record. */
 const QUEUES: { key: string; label: string; why: string; resource: string; fixed?: Record<string, string>; link?: string }[] = [
-  { key: 'depUnmatched', label: 'Deposits with no wallet', why: 'Money reached the shared deposit account without a memo Klyro knows. Forward it to the right wallet, or back to the sender.', resource: 'deposits', fixed: { status: 'unmatched' } },
+  { key: 'disputesOpen', label: 'Disputes', why: 'People saying a transaction went wrong. Ones Klyro could answer itself (already sent back or refunded) never reach this list.', resource: 'disputes', fixed: { status: 'open' } },
+  { key: 'depUnmatched', label: 'Deposits with no wallet', why: 'Money reached the shared deposit account without a memo Klyro knows, from a G account (often an exchange, which needs its own memo). Ones from Klyro wallets are sent back automatically.', resource: 'deposits', fixed: { status: 'unmatched' } },
   { key: 'depFailed', label: 'Failed forwards', why: 'Klyro tried to forward these and it failed. Check the wallet on the explorer first: a failed forward can still have gone through.', resource: 'deposits', fixed: { status: 'failed' } },
   { key: 'cashoutRefundDue', label: 'Cash-out refunds due', why: 'The bank payout did not complete. The USDC has to go back to the person.', resource: 'cashout', fixed: { status: 'refund_due' } },
   { key: 'merchantsPending', label: 'Merchants to review', why: 'Businesses asking to show as verified.', resource: 'merchants', fixed: { status: 'pending' } },

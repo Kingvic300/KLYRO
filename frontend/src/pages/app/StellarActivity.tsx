@@ -170,7 +170,7 @@ export function useHistory() {
       if (e.kind === 'deposit') {
         const m = /([\d.]+)\s+(USDC|XLM)/.exec(e.title)
         const from = (e.detail as { from?: string } | null)?.from
-        out.push({ id: e.id, dir: 'in', kind: 'deposit', name: from ? who(from) : 'Deposit', title: e.title, at: Date.parse(e.at), status: e.status, tx: e.tx, amount: m?.[1], asset: m?.[2], party: from })
+        out.push({ id: e.id, dir: 'in', kind: 'deposit', name: from ? who(from) : /^Returned /.test(e.title) ? 'Sent back to you' : 'Deposit', title: e.title, at: Date.parse(e.at), status: e.status, tx: e.tx, amount: m?.[1], asset: m?.[2], party: from })
         if (e.tx) seen.add(e.tx)
       } else if (OUT_KINDS.has(e.kind)) {
         const naira = /₦\s?([\d,]+(?:\.\d+)?)/.exec(e.title)

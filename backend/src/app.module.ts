@@ -13,6 +13,7 @@ import { CashoutController } from './controller/cashout.controller'
 import { CloseController } from './controller/close.controller'
 import { ConnectController } from './controller/connect.controller'
 import { ContactsController } from './controller/contacts.controller'
+import { AdminDisputesController, DisputesController } from './controller/disputes.controller'
 import { DepositsController } from './controller/deposits.controller'
 import { DevAppsController } from './controller/dev-apps.controller'
 import { DeveloperController } from './controller/developer.controller'
@@ -54,6 +55,7 @@ import { CashoutService } from './service/cashout.service'
 import { CloseService } from './service/close.service'
 import { ConnectService } from './service/connect.service'
 import { ContactsService } from './service/contacts.service'
+import { DisputesService } from './service/disputes.service'
 import { DepositsService } from './service/deposits.service'
 import { DevAppsService } from './service/dev-apps.service'
 import { DeveloperService } from './service/developer.service'
@@ -124,6 +126,8 @@ export class AppModule {
         AuthController,
         AccountsController,
         ContactsController,
+        DisputesController,
+        AdminDisputesController,
         RecoveryController,
         EmailController,
         ...(mockNaira ? [MockNgnController] : [NgnController]),
@@ -175,6 +179,7 @@ export class AppModule {
         AuthService,
         AccountsService,
         ContactsService,
+        DisputesService,
         RecoveryService,
         EmailService,
         PrivacyService,

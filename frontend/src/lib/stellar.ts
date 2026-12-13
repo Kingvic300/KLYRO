@@ -391,6 +391,9 @@ export const stellar = {
   ask: (address: string, body: { payer: string; asset: Asset; amount: string; memo?: string }) => call<{ id: string; url: string }>('POST', `/v1/stellar/accounts/${address}/asks`, body, true),
   asksIncoming: (address: string) => call<{ items: IncomingAsk[] }>('GET', `/v1/stellar/accounts/${address}/asks/incoming`, undefined, true),
   declineAsk: (address: string, id: string) => call<{ ok: true }>('POST', `/v1/stellar/accounts/${address}/asks/${encodeURIComponent(id)}/decline`, {}, true),
+  /** Disputes: say a transaction went wrong. Some are answered at once (already sent back or refunded). */
+  disputes: (address: string) => call<{ items: Dispute[] }>('GET', `/v1/stellar/accounts/${address}/disputes`, undefined, true),
+  dispute: (address: string, body: { txHash: string; reason: DisputeReason; details?: string }) => call<{ dispute: Dispute }>('POST', `/v1/stellar/accounts/${address}/disputes`, body, true),
   month: (address: string, month?: string) => call<MonthSummary>('GET', `/v1/stellar/accounts/${address}/month${month ? `?month=${month}` : ''}`, undefined, true),
   receipt: (hash: string) =>
     call<{ hash: string; network: string; from: string; title: string; payments: { asset: string; delta: string; counterparty: string }[]; status: string; at: string; feePaidBy: string; appFee?: { asset: string; amount: string; app: string } | null; explorer: string }>('GET', hash.startsWith('0x') ? `/v1/starknet/receipts/${hash}` : `/v1/stellar/receipts/${hash}`),
@@ -1027,6 +1030,17 @@ export const inviteLink = (address: string, name?: string | null) => `${location
 
 /* ---------------------------------------------------------------- account and sign-in */
 
+export type DisputeReason = 'not_received' | 'wrong_amount' | 'wrong_recipient' | 'not_me' | 'refund_missing' | 'other'
+export interface Dispute {
+  id: string
+  txHash: string
+  reason: DisputeReason
+  details: string
+  status: 'open' | 'resolved' | 'declined'
+  answer: string | null
+  createdAt: string
+  answeredAt: string | null
+}
 export const myAddress = () => getState().stellar?.address ?? null
 /**
  * The passkey that signs for the Stellar account on this device. A browser key (PIN) can't sign for a
