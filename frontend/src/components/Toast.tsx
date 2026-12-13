@@ -71,10 +71,16 @@ export function Toaster() {
               layout
               initial={{ opacity: 0, y: 16, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, x: 40, transition: { duration: 0.2 } }}
+              exit={{ opacity: 0, y: -60, transition: { duration: 0.2 } }}
+              // A tap or a swipe up sends it away. It follows the finger upward and springs back if let go early.
+              drag="y"
+              dragConstraints={{ top: 0, bottom: 0 }}
+              dragElastic={{ top: 0.8, bottom: 0.05 }}
+              onDragEnd={(_, i) => (i.offset.y < -30 || i.velocity.y < -300) && dismiss(t.id)}
+              onTap={() => dismiss(t.id)}
               transition={{ duration: 0.35, ease }}
               role={t.tone === 'error' ? 'alert' : 'status'}
-              className="glass glass-thick pointer-events-auto flex w-full max-w-sm rounded-[20px] items-start gap-3 p-4 pr-3"
+              className="glass glass-thick pointer-events-auto cursor-pointer touch-none select-none flex w-full max-w-sm rounded-[20px] items-start gap-3 p-4 pr-3"
             >
               <span
                 className={cx(
