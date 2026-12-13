@@ -12,6 +12,7 @@ import Resource from './pages/Resource'
 import User from './pages/User'
 import Users from './pages/Users'
 import Inbox from './pages/Inbox'
+import Data from './pages/Data'
 import Staff from './pages/Staff'
 import System from './pages/System'
 
@@ -50,6 +51,7 @@ function App() {
           <Route path="r/users" element={<Users />} />
           <Route path="r/:key" element={<Resource />} />
           <Route path="users/:address" element={<User />} />
+          <Route path="data" element={<Data />} />
           <Route path="staff" element={<Staff />} />
           <Route path="system" element={<System />} />
           <Route path="*" element={<Navigate to="/" replace />} />

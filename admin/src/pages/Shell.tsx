@@ -1,12 +1,53 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { ChevronRight, CornerDownLeft, Gauge, Inbox, LogOut, Menu, Moon, Search, Server, ShieldCheck, Sun, Users, Wallet, X } from 'lucide-react'
+import { ChevronRight, CornerDownLeft, Database, Gauge, Inbox, LogOut, Menu, Moon, Search, Server, ShieldCheck, Sun, Users, Wallet, X } from 'lucide-react'
 import { api, setSession } from '../lib/api'
 import { useAdmin } from '../lib/context'
 import { STELLAR_ADDR } from '../lib/format'
 import { cx } from '../components/ui'
 
-const ORDER = ['People', 'Money', 'Naira', 'Multichain', 'Solana', 'Developers', 'System']
+/**
+ * The menu: the sections staff use every day, under plain names. Every other table (usernames,
+ * phones, push subscriptions…) is one click away in All data, and a person's own records are on
+ * their page, so the menu stays short.
+ */
+const NAV: { group: string; items: { key: string; label: string; to?: string }[] }[] = [
+  { group: 'Customers', items: [{ key: 'merchants', label: 'Merchants' }] },
+  {
+    group: 'Money',
+    items: [
+      { key: 'events', label: 'Transactions' },
+      { key: 'deposits', label: 'Deposits' },
+      { key: 'disputes', label: 'Disputes' },
+      { key: 'payments', label: 'Payment requests' },
+      { key: 'bridge', label: 'Cross-chain' },
+    ],
+  },
+  {
+    group: 'Naira',
+    items: [
+      { key: 'onramp', label: 'Purchases' },
+      { key: 'cashout', label: 'Cash-outs' },
+      { key: 'bills', label: 'Bills' },
+    ],
+  },
+  {
+    group: 'Developers',
+    items: [
+      { key: 'dev_accounts', label: 'Developers' },
+      { key: 'apps', label: 'Apps' },
+      { key: 'webhooks', label: 'Webhooks' },
+    ],
+  },
+  {
+    group: 'Settings',
+    items: [
+      { key: 'staff-page', label: 'Staff', to: '/staff' },
+      { key: 'audit', label: 'Audit log' },
+      { key: 'system-page', label: 'Server', to: '/system' },
+    ],
+  },
+]
 
 function useTheme() {
   const [dark, setDark] = useState(() => document.documentElement.dataset.theme === 'dark')
@@ -42,16 +83,15 @@ export default function Shell() {
   const loc = useLocation()
   useEffect(() => setMenu(false), [loc.pathname])
 
-  const groups = useMemo(() => {
-    const rank = (g: string) => ORDER.indexOf(g) + 1 || ORDER.length + 1
-    return [...new Set(resources.map((r) => r.group))].sort((a, b) => rank(a) - rank(b))
-  }, [resources])
-  // Users has its own place at the top; every other table sits in its group.
+  const has = useMemo(() => new Set(resources.map((r) => r.key)), [resources])
+  const nav = NAV.map((g) => ({ group: g.group, items: g.items.filter((i) => i.to || has.has(i.key)).map((i) => ({ to: i.to ?? `/r/${i.key}`, label: i.label, group: g.group })) })).filter((g) => g.items.length)
+  // The jump box finds every table, not only the ones in the menu.
   const items: Item[] = useMemo(
     () => [
       ...resources.filter((r) => r.key !== 'users').map((r) => ({ to: `/r/${r.key}`, label: r.label, group: r.group })),
-      { to: '/staff', label: 'Staff', group: 'System' },
-      { to: '/system', label: 'Server and database', group: 'System' },
+      { to: '/staff', label: 'Staff', group: 'Settings' },
+      { to: '/system', label: 'Server and database', group: 'Settings' },
+      { to: '/data', label: 'All data', group: 'Settings' },
     ],
     [resources],
   )
@@ -121,9 +161,7 @@ export default function Shell() {
           </NavLink>
         </div>
 
-        {groups.map((g) => {
-          const list = items.filter((i) => i.group === g)
-          if (!list.length) return null
+        {nav.map(({ group: g, items: list }) => {
           return (
             <div key={g} className="mt-5">
               <p className="mb-1 px-2.5 text-[11px] font-semibold text-rail-dim/70">{g}</p>
@@ -137,6 +175,11 @@ export default function Shell() {
             </div>
           )
         })}
+        <div className="mt-5 border-t border-rail-line pt-3">
+          <NavLink to="/data" className={link}>
+            <Database className="size-4" /> All data
+          </NavLink>
+        </div>
       </nav>
 
       <div className="border-t border-rail-line p-3">
@@ -211,7 +254,7 @@ function Jump({ items, onClose }: { items: Item[]; onClose: () => void }) {
     { to: '/inbox', label: 'Inbox', hint: 'Needs a person', icon: <Inbox className="size-4" /> },
     { to: '/', label: 'Overview', hint: 'Money and usage', icon: <Gauge className="size-4" /> },
     { to: '/r/users', label: 'Users', hint: 'People', icon: <Users className="size-4" /> },
-    ...items.map((x) => ({ to: x.to, label: x.label, hint: x.group, icon: x.group === 'System' ? (x.to === '/staff' ? <ShieldCheck className="size-4" /> : <Server className="size-4" />) : <ChevronRight className="size-4" /> })),
+    ...items.map((x) => ({ to: x.to, label: x.label, hint: x.group, icon: x.group === 'Settings' ? (x.to === '/staff' ? <ShieldCheck className="size-4" /> : <Server className="size-4" />) : <ChevronRight className="size-4" /> })),
   ]
   const n = t.toLowerCase()
   const list = STELLAR_ADDR.test(t) ? all.slice(0, 1) : all.filter((x) => !n || x.label.toLowerCase().includes(n) || x.hint.toLowerCase().includes(n)).slice(0, 12)

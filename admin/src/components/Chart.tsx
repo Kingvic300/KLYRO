@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { Series } from '../lib/api'
 
 /** Daily bars with the total, for the overview. Hover a bar for its day and value. */
@@ -16,6 +17,55 @@ export function Bars({ title, series, value = (d) => d.n, format = (n) => n.toLo
           </div>
         ))}
       </div>
+      <div className="mt-2 flex justify-between text-[11px] text-faint">
+        <span>{series[0]?.day.slice(5)}</span>
+        <span>{series.at(-1)?.day.slice(5)}</span>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * A daily line with a soft fill, gridlines and a hover readout: the one large chart on the overview.
+ * Shows the last `days` points; the earlier half of the series is drawn faint for comparison.
+ */
+export function Trend({ series, value = (d) => d.n, format = (n) => n.toLocaleString(), height = 220 }: { series: Series; value?: (d: Series[number]) => number; format?: (n: number) => string; height?: number }) {
+  const [hover, setHover] = useState<number | null>(null)
+  const vals = series.map(value)
+  const max = Math.max(1, ...vals) * 1.1
+  const W = 1000
+  const H = height
+  const x = (i: number) => (series.length < 2 ? 0 : (i / (series.length - 1)) * W)
+  const y = (v: number) => H - (v / max) * (H - 8)
+  const line = vals.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('')
+  const ticks = [0.25, 0.5, 0.75, 1].map((t) => Math.round((max / 1.1) * t))
+  const h = hover ?? vals.length - 1
+  return (
+    <div className="relative">
+      <div className="mb-3 flex items-baseline gap-3">
+        <p className="font-display text-[22px] leading-none font-semibold num">{format(vals[h] ?? 0)}</p>
+        <p className="text-xs text-dim">{series[h]?.day}</p>
+      </div>
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        preserveAspectRatio="none"
+        className="block h-[220px] w-full overflow-visible"
+        role="img"
+        aria-label={`Daily values from ${series[0]?.day} to ${series.at(-1)?.day}`}
+        onMouseLeave={() => setHover(null)}
+        onMouseMove={(e) => {
+          const r = e.currentTarget.getBoundingClientRect()
+          setHover(Math.max(0, Math.min(series.length - 1, Math.round(((e.clientX - r.left) / r.width) * (series.length - 1)))))
+        }}
+      >
+        {ticks.map((t) => (
+          <line key={t} x1="0" x2={W} y1={y(t)} y2={y(t)} stroke="var(--k-line)" vectorEffect="non-scaling-stroke" />
+        ))}
+        <path d={`${line}L${W},${H}L0,${H}Z`} fill="var(--k-accent)" opacity="0.08" />
+        <path d={line} fill="none" stroke="var(--k-accent)" strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+        <line x1={x(h)} x2={x(h)} y1="0" y2={H} stroke="var(--k-line-strong)" vectorEffect="non-scaling-stroke" />
+        <circle cx={x(h)} cy={y(vals[h] ?? 0)} r="4" fill="var(--k-panel)" stroke="var(--k-accent)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+      </svg>
       <div className="mt-2 flex justify-between text-[11px] text-faint">
         <span>{series[0]?.day.slice(5)}</span>
         <span>{series.at(-1)?.day.slice(5)}</span>
