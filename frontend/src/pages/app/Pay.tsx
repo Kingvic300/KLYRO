@@ -20,7 +20,7 @@ import { useStore, setState, uid } from '../../lib/store'
 import { LinkMode } from './ClaimLinks'
 import { findContact, pasteTarget, rememberPayee, useRecentPayees } from '../../lib/payees'
 import { fmtNgn, useWorth } from '../../lib/worth'
-import { detectChains, ensureSignedIn, isStarknetAddress, isStellarAddress, looksLikePhone, looksLikeUsername, market, merchants, myAddress, parsePayment, phones, prettyPhone, short, stellar, usernames, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent } from '../../lib/stellar'
+import { detectChains, ensureSignedIn, isStarknetAddress, isStellarAddress, looksLikePhone, muxedAddress, looksLikeUsername, market, merchants, myAddress, parsePayment, phones, prettyPhone, short, stellar, usernames, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent } from '../../lib/stellar'
 import { Avatar } from '../../components/Pro'
 import { AssetPicker } from '../../components/AssetPicker'
 import { SuiSend, useSuiHome, type SuiAsset } from '../../components/SuiSend'
@@ -229,6 +229,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
   const [ngn, setNgn] = useState(prefill.ngn ?? '')
   const [done, setDone] = useState<{ sent: Sent; amount: string } | null>(null)
   const [feeUsdc, setFeeUsdc] = useState(false)
+  const [memo, setMemo] = useState('')
   const online = useOnline()
   const [touch] = useState(touchScreen)
   const worth = useWorth({ USDC: 1, XLM: 1, STRK: 1, ETH: 1, SUI: 1 })
@@ -349,6 +350,8 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
   const fixed = !!request?.amount
   const naira = inNgn && !fixed
   // What is actually sent, in the asset.
+  const memoId = target?.to.startsWith('G') && !target.requestId && memo ? memo : ''
+  const memoBad = !!memoId && (!/^\d{1,20}$/.test(memoId) || BigInt(memoId) >= 2n ** 64n)
   const sendAmount = naira ? (ngnPerUnit ? roundFor(asset, Number(ngn) / ngnPerUnit) : '') : amount
   const other = naira
     ? ngnPerUnit === null
@@ -393,7 +396,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
               </Button>
             </a>
           )}
-          <Button variant="primary" className="flex-1" onClick={() => (setSuiDone(null), setTarget(null), setRaw(''), setAmount(''), setNgn(''), reload())}>
+          <Button variant="primary" className="flex-1" onClick={() => (setSuiDone(null), setTarget(null), setRaw(''), setAmount(''), setNgn(''), setMemo(''), reload())}>
             Pay again
           </Button>
         </div>
@@ -420,7 +423,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
               <ReceiptText className="size-4" /> Receipt
             </Button>
           </Link>
-          <Button variant="primary" className="flex-1" onClick={() => (setDone(null), setTarget(null), setRaw(''), setAmount(''), setNgn(''), reload())}>
+          <Button variant="primary" className="flex-1" onClick={() => (setDone(null), setTarget(null), setRaw(''), setAmount(''), setNgn(''), setMemo(''), reload())}>
             Pay again
           </Button>
         </div>
@@ -528,7 +531,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
         <motion.div key="amount" variants={rise} initial="hidden" animate="show" exit="hidden">
           <Panel>
             <div className="space-y-5 p-5">
-              <button onClick={() => (setTarget(null), setRequest(null))} className="flex items-center gap-1 text-sm text-dim hover:text-fg">
+              <button onClick={() => (setTarget(null), setRequest(null), setMemo(''))} className="flex items-center gap-1 text-sm text-dim hover:text-fg">
                 <ArrowLeft className="size-4" /> Back
               </button>
               <div>
@@ -651,6 +654,20 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   Review payment
                 </Button>
               ) : (<>
+              {target.to.startsWith('G') && !target.requestId && (
+                <div className="space-y-1">
+                  <Field
+                    label="Memo (optional)"
+                    placeholder="Memo ID, e.g. 123456789"
+                    inputMode="numeric"
+                    value={memo}
+                    onChange={(e) => setMemo(e.target.value.trim())}
+                  />
+                  <p className={cx('text-xs', memoBad ? 'text-warn' : 'text-dim')}>
+                    {memoBad ? 'Only a number can go on-chain from a Klyro account. Ask the exchange for a numeric memo ID or an M address.' : 'Exchanges need this to credit your deposit. Leave it empty when paying a person.'}
+                  </p>
+                </div>
+              )}
               <label className="flex items-center gap-2 text-xs text-dim">
                 <input type="checkbox" checked={feeUsdc} onChange={(e) => setFeeUsdc(e.target.checked)} className="accent-[var(--k-accent)]" />
                 Pay the network fee in USDC instead of using a free transaction
@@ -658,9 +675,10 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
               <Button
                 variant="primary"
                 className="h-12 w-full text-base"
-                why={!online ? "You're offline. Reconnect to pay." : !(Number(sendAmount) > 0) ? 'Enter an amount.' : null}
+                why={!online ? "You're offline. Reconnect to pay." : !(Number(sendAmount) > 0) ? 'Enter an amount.' : memoBad ? 'The memo must be a number.' : null}
                 onClick={async () => {
-                  const r = await reviewStellar({ type: 'transfer', asset, to: target.to, amount: sendAmount, memo: target.memo }, { requestId: target.requestId, feeMode: feeUsdc ? 'usdc' : 'auto' })
+                  const to = memoId ? muxedAddress(target.to, memoId) : target.to
+                  const r = await reviewStellar({ type: 'transfer', asset, to, amount: sendAmount, memo: target.memo }, { requestId: target.requestId, feeMode: feeUsdc ? 'usdc' : 'auto' })
                   if (r) {
                     addRecentSend({ hash: r.hash, to: target.to, amount: sendAmount, asset, at: Date.now() })
                     setDone({ sent: r, amount: sendAmount })
