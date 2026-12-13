@@ -49,6 +49,8 @@ export interface Row {
   ngn?: number
   /** USDC bought with naira: forwarded by Klyro's paymaster, so no person's face. */
   naira?: boolean
+  /** 'back': money Klyro sent back. 'sent': the payment it sent back. */
+  refund?: 'back' | 'sent'
 }
 
 const csvCell = (v: string | number | undefined | null) => {
@@ -128,6 +130,8 @@ export function useHistory() {
   const rows = useMemo(() => {
     const who = (a: string) => nameFor(a, { contacts, stellarContacts: [] }) ?? short(a)
     const out: Row[] = []
+    // Payments Klyro sent back, by their original transaction.
+    const returned = new Set<string>()
     const seen = new Set<string>()
     // The payment to Klyro that funds a cross-chain send is part of that send, not a row of its own.
     const bridgePaid = new Map<string, { amount: string; asset: string }>()
@@ -142,6 +146,8 @@ export function useHistory() {
         if (e.tx) seen.add(e.tx)
         continue
       }
+      const back = e.kind === 'deposit' && /^Returned /.test(e.title) ? (e.detail as { depositTx?: string } | null)?.depositTx : undefined
+      if (back) returned.add(back)
       if (e.kind === 'bridge') {
         const d = (e.detail ?? {}) as { orderId?: string; recipient?: string; chainName?: string; symbol?: string }
         const o = d.orderId ? bridges[d.orderId] : undefined
@@ -167,10 +173,14 @@ export function useHistory() {
         if (e.tx) seen.add(e.tx)
         continue
       }
-      if (e.kind === 'deposit') {
+      if (e.kind === 'deposit' && /^Returned /.test(e.title)) {
+        const m = /([\d.]+)\s+(USDC|XLM)/.exec(e.title)
+        out.push({ id: e.id, dir: 'in', kind: 'deposit', name: 'Klyro refund', title: e.title, at: Date.parse(e.at), status: e.status, tx: e.tx, amount: m?.[1], asset: m?.[2], refund: 'back' })
+        if (e.tx) seen.add(e.tx)
+      } else if (e.kind === 'deposit') {
         const m = /([\d.]+)\s+(USDC|XLM)/.exec(e.title)
         const from = (e.detail as { from?: string } | null)?.from
-        out.push({ id: e.id, dir: 'in', kind: 'deposit', name: from ? who(from) : /^Returned /.test(e.title) ? 'Sent back to you' : 'Deposit', title: e.title, at: Date.parse(e.at), status: e.status, tx: e.tx, amount: m?.[1], asset: m?.[2], party: from })
+        out.push({ id: e.id, dir: 'in', kind: 'deposit', name: from ? who(from) : 'Deposit', title: e.title, at: Date.parse(e.at), status: e.status, tx: e.tx, amount: m?.[1], asset: m?.[2], party: from })
         if (e.tx) seen.add(e.tx)
       } else if (OUT_KINDS.has(e.kind)) {
         const naira = /₦\s?([\d,]+(?:\.\d+)?)/.exec(e.title)
@@ -201,7 +211,7 @@ export function useHistory() {
       const name = who(r.to)
       out.push({ id: `sent-${r.hash}`, dir: 'out', kind: 'transfer', name, title: `${r.amount} ${r.asset} to ${name}`, at: r.at, status: 'confirmed', tx: r.hash, again: payLink({ to: r.to, amount: r.amount, unit: r.asset }), amount: r.amount, asset: r.asset, party: r.to })
     }
-    return out.sort((a, b) => b.at - a.at)
+    return out.sort((a, b) => b.at - a.at).map((r) => (r.dir === 'out' && r.tx && returned.has(r.tx) ? { ...r, refund: 'sent' as const } : r))
   }, [bridges, buys, tl.data, incoming, contacts, recent, paymaster])
   return { rows, tl }
 }
@@ -240,9 +250,12 @@ export function HistoryRows({ rows, actions = true }: { rows: Row[]; actions?: b
                 <button type="button" onClick={() => (haptic(), setOpen(r))} className="flex min-w-0 flex-1 items-center gap-3 rounded-xl text-left" aria-label={`${r.name}, ${r.title}. Show details`}>
                   <RowFace r={r} />
                   <span className="min-w-0 flex-1">
-                    <span className={cx('block truncate text-sm font-medium', r.status === 'failed' && 'text-bad')}>{r.name}</span>
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className={cx('truncate text-sm font-medium', r.status === 'failed' && 'text-bad')}>{r.name}</span>
+                      {r.refund && <span className="shrink-0 rounded-md border border-warn/40 px-1.5 text-[11px] font-medium text-warn">{r.refund === 'back' ? 'Refund' : 'Refunded'}</span>}
+                    </span>
                     <span className="block truncate text-xs text-dim">
-                      {new Date(r.at).toLocaleTimeString(undefined, { timeStyle: 'short' })} · {r.dir === 'in' ? 'Received' : r.kind === 'bill' ? 'Bill' : r.kind === 'cashout' ? 'Cash out' : 'Sent'}
+                      {new Date(r.at).toLocaleTimeString(undefined, { timeStyle: 'short' })} · {r.refund === 'back' ? 'Sent back to you' : r.dir === 'in' ? 'Received' : r.kind === 'bill' ? 'Bill' : r.kind === 'cashout' ? 'Cash out' : 'Sent'}
                       {r.via ? ` ${r.via}` : ''}
                       {r.status === 'failed' ? ' · failed' : r.status === 'pending' ? ' · pending' : ''}
                     </span>

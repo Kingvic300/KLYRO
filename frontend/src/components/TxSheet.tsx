@@ -115,7 +115,7 @@ function Body({ row, ngn }: { row: Row; ngn: number | null }) {
           )}
         </span>
         <p className="mt-3 text-sm text-dim">
-          {row.naira ? 'Bought with naira' : row.dir === 'in' ? 'From ' : 'To '}
+          {row.naira ? 'Bought with naira' : row.refund === 'back' ? '' : row.dir === 'in' ? 'From ' : 'To '}
           {row.naira ? null : row.party && row.kind !== 'deposit' && /^G[A-Z2-7]{55}$/.test(row.party) ? (
             <Link to={`/app/people/${row.party}`} className="font-medium text-fg underline decoration-line-strong underline-offset-4 hover:decoration-fg">
               {row.name}
@@ -146,7 +146,7 @@ function Body({ row, ngn }: { row: Row; ngn: number | null }) {
 
       <dl className="divide-y divide-line rounded-2xl border border-line text-sm">
         {memo && <Line k="Note">{memo}</Line>}
-        <Line k="Type">{row.dir === 'in' ? 'Money in' : row.kind === 'bill' ? 'Bill' : row.kind === 'cashout' ? 'Cash out to bank' : row.kind === 'bridge' ? 'Sent to another chain' : 'Payment'}</Line>
+        <Line k="Type">{row.refund === 'back' ? 'Refund' : row.refund === 'sent' ? 'Payment, refunded' : row.dir === 'in' ? 'Money in' : row.kind === 'bill' ? 'Bill' : row.kind === 'cashout' ? 'Cash out to bank' : row.kind === 'bridge' ? 'Sent to another chain' : 'Payment'}</Line>
         {row.party && (
           <Line k={row.dir === 'in' ? 'From' : 'To'}>
             <CopyText value={row.party} display={short(row.party)} />
