@@ -37,7 +37,14 @@ export function Trend({ series, value = (d) => d.n, format = (n) => n.toLocaleSt
   const H = height
   const x = (i: number) => (series.length < 2 ? 0 : (i / (series.length - 1)) * W)
   const y = (v: number) => H - (v / max) * (H - 8)
-  const line = vals.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('')
+  // A gentle curve through the points; flat control handles keep it from overshooting a day's value.
+  const line = vals
+    .map((v, i) => {
+      if (!i) return `M${x(0).toFixed(1)},${y(v).toFixed(1)}`
+      const mid = ((x(i - 1) + x(i)) / 2).toFixed(1)
+      return `C${mid},${y(vals[i - 1]!).toFixed(1)} ${mid},${y(v).toFixed(1)} ${x(i).toFixed(1)},${y(v).toFixed(1)}`
+    })
+    .join('')
   const past = previous?.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('')
   const ticks = [0.25, 0.5, 0.75, 1].map((t) => Math.round((max / 1.1) * t))
   const h = hover ?? vals.length - 1
@@ -53,7 +60,8 @@ export function Trend({ series, value = (d) => d.n, format = (n) => n.toLocaleSt
       <svg
         viewBox={`0 0 ${W} ${H}`}
         preserveAspectRatio="none"
-        className={`block h-[220px] w-full overflow-visible ${tone}`}
+        className={`block w-full overflow-visible ${tone}`}
+        style={{ height }}
         role="img"
         aria-label={`Daily values from ${series[0]?.day} to ${series.at(-1)?.day}`}
         onMouseLeave={() => setHover(null)}
@@ -66,7 +74,13 @@ export function Trend({ series, value = (d) => d.n, format = (n) => n.toLocaleSt
         {ticks.map((t) => (
           <line key={t} x1="0" x2={W} y1={y(t)} y2={y(t)} stroke="var(--k-line)" vectorEffect="non-scaling-stroke" />
         ))}
-        <path d={`${line}L${W},${H}L0,${H}Z`} fill="currentColor" opacity="0.08" />
+        <defs>
+          <linearGradient id="trend-fill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="currentColor" stopOpacity="0.16" />
+            <stop offset="1" stopColor="currentColor" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        <path d={`${line}L${W},${H}L0,${H}Z`} fill="url(#trend-fill)" />
         <path d={line} fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
         <line x1={x(h)} x2={x(h)} y1="0" y2={H} stroke="var(--k-line-strong)" vectorEffect="non-scaling-stroke" />
         <circle cx={x(h)} cy={y(vals[h] ?? 0)} r="4" fill="var(--k-panel)" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" />

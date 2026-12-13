@@ -41,12 +41,12 @@ export function TxList({ items, changed }: { items: Tx[]; changed?: () => void }
   if (!items.length) return <p className="px-4 py-10 text-center text-[13px] text-dim">Nothing matches.</p>
   return (
     <>
-      <ul className="divide-y divide-line">
+      <ul className="@container divide-y divide-line">
         {items.map((t) => {
           const l = lines(t)
           return (
             <li key={t.type + t.id}>
-              <button onClick={() => setOpen(t)} className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 md:gap-x-6 px-4 py-3.5 text-left hover:bg-raise/50 md:grid-cols-[auto_minmax(0,1fr)_10rem_11rem_5rem]">
+              <button onClick={() => setOpen(t)} className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 @3xl:gap-x-6 px-4 py-3.5 text-left hover:bg-raise/50 @3xl:grid-cols-[auto_minmax(0,1fr)_10rem_11rem_5rem]">
                 <span className={cx('grid size-9 place-items-center rounded-lg border', TONE[TYPE_TONE[t.type] ?? 'orange'])} aria-hidden>
                   {(() => {
                     const Icon = ICON[t.type] ?? ArrowLeftRight
@@ -62,7 +62,7 @@ export function TxList({ items, changed }: { items: Tx[]; changed?: () => void }
                   <span className="block text-[15px] font-semibold num">{l.big}</span>
                   {l.small && <span className="block text-xs text-dim num">{l.small}</span>}
                 </span>
-                <span className="col-start-2 md:col-start-auto">
+                <span className="col-start-2 @3xl:col-start-auto">
                   <State v={t.state} />
                   <span className="block text-xs text-dim">{words(t.stage)}</span>
                 </span>
