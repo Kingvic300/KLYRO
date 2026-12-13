@@ -52,11 +52,11 @@ export default function Users() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <label className="relative flex-1 sm:max-w-sm">
           <Search className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-dim" />
-          <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Name, username, email, phone or wallet" aria-label="Search users" className="h-11 w-full rounded-xl bg-panel pr-4 pl-11 ring-1 ring-inset ring-line placeholder:text-dim focus:ring-2 focus:ring-acid focus:outline-none" />
+          <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Name, username, email, phone or wallet" aria-label="Search users" className="h-11 w-full rounded-full bg-panel pr-4 pl-11 ring-1 ring-inset ring-line placeholder:text-dim focus:ring-2 focus:ring-acid focus:outline-none" />
         </label>
         <div className="flex flex-wrap gap-1">
           {Object.entries({ '': { label: 'Everyone' }, ...SHOW }).map(([k, v]) => (
-            <button key={k} aria-pressed={f === k} onClick={() => keep({ show: k })} className={cx('h-9 rounded-full px-4 text-sm font-semibold ring-1 ring-inset', f === k ? 'bg-fg text-panel ring-fg' : 'bg-panel ring-line hover:ring-dim')}>
+            <button key={k} aria-pressed={f === k} onClick={() => keep({ show: k })} className={cx('h-9 rounded-full px-4 text-sm font-semibold ring-1 ring-inset', f === k ? 'bg-acid text-on-acid ring-acid' : 'bg-panel ring-line hover:ring-dim')}>
               {v.label}
             </button>
           ))}

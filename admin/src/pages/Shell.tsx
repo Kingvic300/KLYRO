@@ -1,32 +1,31 @@
 import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { ArrowLeftRight, Code2, CornerDownLeft, Gauge, Inbox, LogOut, Menu, Moon, PanelLeft, Search, Server, ShieldCheck, Sun, Users, Wallet, X } from 'lucide-react'
+import { ArrowDownToLine, ArrowLeftRight, ChartColumn, ClipboardList, Code2, CornerDownLeft, MessageSquare, Receipt, Scale, Shuffle, Store, TriangleAlert, Gauge, Inbox, LogOut, Menu, Moon, PanelLeft, Search, Server, ShieldCheck, Sun, Users, Wallet, X } from 'lucide-react'
 import { api, setSession, type Row } from '../lib/api'
 import { useAdmin } from '../lib/context'
 import { STELLAR_ADDR } from '../lib/format'
 import { cx, Sk } from '../components/ui'
 
-type Section = { group: string; label: string; icon: typeof Users; tabs: { label: string; to: string }[] }
-/** Grouped like the StakeSync admin: one row per job, its pages as tabs above the page. */
+type Section = { group: string; label: string; icon: typeof Users; to: string }
+/** Every page has its own row, grouped by the kind of work, like the StakeSync admin. */
 const NAV: Section[] = [
-  { group: '', label: 'Overview', icon: Gauge, tabs: [{ label: 'Today', to: '/' }, { label: 'Analytics', to: '/analytics' }] },
-  { group: 'Queues', label: 'Inbox', icon: Inbox, tabs: [{ label: 'Waiting', to: '/inbox' }, { label: 'Support', to: '/r/support' }, { label: 'Disputes', to: '/r/disputes' }] },
-  { group: 'Platform', label: 'Users', icon: Users, tabs: [{ label: 'Users', to: '/r/users' }, { label: 'Merchants', to: '/r/merchants' }] },
-  {
-    group: 'Platform',
-    label: 'Transactions',
-    icon: ArrowLeftRight,
-    tabs: [
-      { label: 'All', to: '/transactions' },
-      { label: 'Deposits', to: '/transactions/deposits' },
-      { label: 'Cross-chain', to: '/transactions/cross-chain' },
-      { label: 'Bills', to: '/transactions/bills' },
-    ],
-  },
-  { group: 'Platform', label: 'Developers', icon: Code2, tabs: [{ label: 'Developers', to: '/developers' }] },
-  { group: 'Money', label: 'Treasury', icon: Wallet, tabs: [{ label: 'Treasury', to: '/treasury' }] },
-  { group: 'System', label: 'Server logs', icon: Server, tabs: [{ label: 'Logs', to: '/system' }, { label: 'Errors', to: '/errors' }] },
-  { group: 'System', label: 'Team', icon: ShieldCheck, tabs: [{ label: 'Staff and roles', to: '/staff' }, { label: 'Audit log', to: '/r/audit' }] },
+  { group: '', label: 'Overview', icon: Gauge, to: '/' },
+  { group: '', label: 'Analytics', icon: ChartColumn, to: '/analytics' },
+  { group: 'Queues', label: 'Inbox', icon: Inbox, to: '/inbox' },
+  { group: 'Queues', label: 'Support', icon: MessageSquare, to: '/r/support' },
+  { group: 'Queues', label: 'Disputes', icon: Scale, to: '/r/disputes' },
+  { group: 'Platform', label: 'Users', icon: Users, to: '/r/users' },
+  { group: 'Platform', label: 'Merchants', icon: Store, to: '/r/merchants' },
+  { group: 'Platform', label: 'Developers', icon: Code2, to: '/developers' },
+  { group: 'Money', label: 'All transactions', icon: ArrowLeftRight, to: '/transactions' },
+  { group: 'Money', label: 'Deposits', icon: ArrowDownToLine, to: '/transactions/deposits' },
+  { group: 'Money', label: 'Cross-chain', icon: Shuffle, to: '/transactions/cross-chain' },
+  { group: 'Money', label: 'Bills', icon: Receipt, to: '/transactions/bills' },
+  { group: 'Money', label: 'Treasury', icon: Wallet, to: '/treasury' },
+  { group: 'System', label: 'Server logs', icon: Server, to: '/system' },
+  { group: 'System', label: 'Errors', icon: TriangleAlert, to: '/errors' },
+  { group: 'Governance', label: 'Staff and roles', icon: ShieldCheck, to: '/staff' },
+  { group: 'Governance', label: 'Audit log', icon: ClipboardList, to: '/r/audit' },
 ]
 
 function useTheme() {
@@ -65,10 +64,10 @@ export default function Shell() {
   useEffect(() => setMenu(false), [loc.pathname])
 
   const has = useMemo(() => new Set(resources.map((r) => r.key)), [resources])
-  const nav = NAV.map((g) => ({ ...g, tabs: g.tabs.filter((i) => !i.to.startsWith('/r/') || has.has(i.to.slice(3))) })).filter((g) => g.tabs.length)
+  const nav = NAV.filter((g) => !g.to.startsWith('/r/') || has.has(g.to.slice(3)))
   const at = here.startsWith('/users/') ? '/r/users' : here
-  const section = nav.find((g) => g.tabs.some((t) => t.to === at))
-  const items: Item[] = NAV.flatMap((g) => g.tabs.map((i) => ({ to: i.to, label: i.label, group: g.label })))
+  const section = nav.find((g) => g.to === at)
+  const items: Item[] = nav.map((g) => ({ to: g.to, label: g.label, group: g.group || g.label }))
   const [narrow, setNarrow] = useState(() => localStorage.getItem('klyro.admin.slim') === '1')
   const slim = narrow && !menu
   const fold = () => (localStorage.setItem('klyro.admin.slim', narrow ? '0' : '1'), setNarrow(!narrow))
@@ -117,16 +116,16 @@ export default function Shell() {
   )
 
   const rail = (
-    <div className="flex h-full flex-col border-r border-line bg-panel">
+    <div className="flex h-full flex-col border-r border-line bg-ink">
       <div className="flex h-16 shrink-0 items-center gap-2.5 border-b border-line px-5">
         <img src="/favicon.svg" alt="" className="size-8 shrink-0" />
-        {!slim && <p className="font-display text-xl font-bold">Klyro</p>}
+        {!slim && <p className="font-display text-xl font-semibold tracking-tight">Klyro</p>}
         {!slim && network && <span className={cx('ml-auto rounded-full bg-current/10 px-2 text-xs leading-5 font-semibold', network === 'mainnet' ? 'text-mint' : 'text-warn')}>{network}</span>}
       </div>
-      <nav aria-label="Admin" className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 py-5">
+      <nav aria-label="Admin" className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-3">
         {[...new Set(nav.map((g) => g.group))].map((group) => (
           <div key={group}>
-            {group && !slim && <p className="px-3 pb-1.5 text-xs font-semibold text-dim">{group}</p>}
+            {group && !slim && <p className="px-3 pb-1 text-xs font-semibold text-dim">{group}</p>}
             <ul className="space-y-0.5">
               {nav
                 .filter((g) => g.group === group)
@@ -134,10 +133,10 @@ export default function Shell() {
                   const on = g === section
                   return (
                     <li key={g.label}>
-                      <NavLink to={g.tabs[0]!.to} title={g.label} aria-current={on ? 'page' : undefined} className={cx('flex items-center gap-3 rounded-xl px-3 py-2.5 font-medium transition-colors', on ? 'bg-fg text-panel' : 'hover:bg-raise', slim && 'justify-center')}>
-                        <g.icon className={cx('size-[18px] shrink-0', !on && 'text-dim')} />
+                      <NavLink to={g.to} end title={g.label} aria-current={on ? 'page' : undefined} className={cx('flex items-center gap-3 rounded-full px-4 py-[7px] text-sm font-medium transition-colors', on ? 'bg-acid font-semibold text-on-acid' : 'text-dim hover:bg-raise hover:text-fg', slim && 'justify-center')}>
+                        <g.icon className={cx('size-[18px] shrink-0', !on && 'text-faint')} />
                         {!slim && <span className="flex-1 truncate">{g.label}</span>}
-                        {!slim && g.label === 'Inbox' && !!waiting && <span className={cx('rounded-full px-1.5 text-xs leading-5 font-bold num', on ? 'bg-panel/15' : 'bg-warn/15 text-warn')}>{waiting}</span>}
+                        {!slim && g.label === 'Inbox' && !!waiting && <span className={cx('rounded-full px-1.5 text-xs leading-5 font-bold num', on ? 'bg-on-acid/15' : 'bg-acid text-on-acid')}>{waiting}</span>}
                       </NavLink>
                     </li>
                   )
@@ -185,7 +184,7 @@ export default function Shell() {
       )}
 
       <div className="min-w-0">
-        <header className="sticky top-0 z-30 hidden h-16 items-center gap-3 border-b border-line bg-panel px-12 text-sm lg:flex">
+        <header className="sticky top-0 z-30 hidden h-16 items-center gap-3 border-b border-line bg-ink/90 px-12 text-sm backdrop-blur lg:flex">
           <button onClick={fold} aria-label={narrow ? 'Widen the sidebar' : 'Collapse the sidebar'} className="-ml-6 grid size-8 shrink-0 place-items-center rounded-md text-dim hover:bg-raise hover:text-fg">
             <PanelLeft className="size-4" />
           </button>
@@ -197,7 +196,7 @@ export default function Shell() {
               </span>
             ))}
           </nav>
-          <button onClick={() => setJump(true)} className="flex h-10 w-[min(26rem,40vw)] shrink-0 items-center gap-2.5 rounded-xl bg-ink px-3.5 text-dim ring-1 ring-transparent hover:ring-line">
+          <button onClick={() => setJump(true)} className="flex h-10 w-[min(26rem,40vw)] shrink-0 items-center gap-2.5 rounded-full border border-line-strong bg-panel px-4 text-dim hover:text-fg">
             <Search className="size-4 text-faint" />
             <span className="flex-1 text-left">Search users, transactions, apps</span>
             <kbd className="rounded-md bg-panel px-1.5 text-[11px] font-semibold ring-1 ring-line">Ctrl K</kbd>
@@ -212,15 +211,6 @@ export default function Shell() {
         </header>
         <main id="main" className="px-4 py-6 sm:px-6 lg:px-12 lg:py-8">
           <div className="mx-auto max-w-[120rem]">
-            {section && section.tabs.length > 1 && !here.startsWith('/users/') && (
-              <nav aria-label={section.label} className="mb-8 flex gap-1 overflow-x-auto border-b border-line">
-                {section.tabs.map((t) => (
-                  <NavLink key={t.to} to={t.to} end className={({ isActive }) => cx('-mb-px flex h-11 items-center border-b-2 px-3 font-semibold whitespace-nowrap', isActive ? 'border-fg text-fg' : 'border-transparent text-dim hover:text-fg')}>
-                    {t.label}
-                  </NavLink>
-                ))}
-              </nav>
-            )}
             <Suspense fallback={<Sk className="h-64 w-full rounded-xl" />}>
               <Outlet />
             </Suspense>
@@ -325,7 +315,7 @@ export function PageHead({ title, sub, crumb, children }: { title: ReactNode; su
     <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">
         {crumb && <div className="mb-1.5 text-[12px] text-dim">{crumb}</div>}
-        <h1 className="font-display text-4xl leading-tight font-bold">{title}</h1>
+        <h1 className="font-display text-[28px] leading-tight font-semibold tracking-tight">{title}</h1>
         {sub && <p className="mt-2 max-w-2xl text-base text-dim">{sub}</p>}
       </div>
       {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}

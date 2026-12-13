@@ -12,9 +12,9 @@ export function Button({ variant = 'ghost', className, busy, children, ...rest }
       {...rest}
       disabled={rest.disabled || busy}
       className={cx(
-        'inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+        'inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-full px-5 text-sm font-semibold whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50',
         variant === 'primary' && 'bg-acid text-on-acid hover:bg-acid-hi',
-        variant === 'ghost' && 'bg-panel text-fg ring-1 ring-inset ring-line hover:ring-dim',
+        variant === 'ghost' && 'border border-line-strong bg-panel text-fg hover:text-acid-ink',
         variant === 'danger' && 'border border-bad/35 bg-panel text-bad hover:bg-bad hover:text-white',
         variant === 'quiet' && 'text-dim hover:bg-raise hover:text-fg',
         className,
@@ -89,8 +89,8 @@ export function Card({ title, aside, children, className }: { title?: ReactNode;
   return (
     <section className={cx('card min-w-0 overflow-hidden', className)}>
       {title && (
-        <header className="flex flex-wrap items-center justify-between gap-2 px-5 pt-5 pb-3 sm:px-6">
-          <h2 className="font-display text-xl font-bold">{title}</h2>
+        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3">
+          <h2 className="font-display text-[15px] font-semibold">{title}</h2>
           {aside}
         </header>
       )}

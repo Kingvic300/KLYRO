@@ -69,7 +69,7 @@ export default function Overview() {
     <>
       <p className="text-dim">{new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</p>
       <div className="mt-1 flex flex-wrap items-end justify-between gap-4">
-        <h1 className="font-display text-4xl font-bold">
+        <h1 className="font-display text-[28px] font-semibold tracking-tight">
           {hello}
           {name && `, ${name}`}
         </h1>
@@ -93,7 +93,7 @@ export default function Overview() {
         </select>
         <div role="group" aria-label="Period" className="flex h-9 items-center rounded-full bg-panel p-0.5 ring-1 ring-inset ring-line">
           {PERIODS.map(([n, label]) => (
-            <button key={n} aria-pressed={days === n} onClick={() => setDays(n)} className={cx('h-full rounded-full px-3 text-[13px]', days === n ? 'bg-fg font-semibold text-panel' : 'text-dim hover:text-fg')}>
+            <button key={n} aria-pressed={days === n} onClick={() => setDays(n)} className={cx('h-full rounded-full px-3 text-[13px]', days === n ? 'bg-acid font-semibold text-on-acid' : 'text-dim hover:text-fg')}>
               {label}
             </button>
           ))}
@@ -133,7 +133,7 @@ export default function Overview() {
             const body = (
               <>
                 <p className="text-sm text-dim">{f.label}</p>
-                <p className="mt-1 font-display text-3xl font-bold num">{f.value}</p>
+                <p className="mt-1 font-display text-[28px] font-semibold tracking-tight num">{f.value}</p>
                 <p className="text-sm text-dim">{f.sub}</p>
               </>
             )
@@ -152,18 +152,18 @@ export default function Overview() {
         </div>
       )}
 
-      <h2 className="mt-10 font-display text-2xl font-bold">Work queues</h2>
+      <h2 className="mt-10 font-display text-xl font-semibold">Work queues</h2>
       <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
         {queues.map((q) => (
           <li key={q.key}>
-            <Link to={q.to} className="group flex h-full flex-col rounded-3xl bg-panel p-5 ring-1 ring-line transition-shadow hover:shadow-[var(--k-shadow-3)]">
+            <Link to={q.to} className="group flex h-full flex-col card p-5 transition-colors hover:!border-acid">
               <span className="flex items-center justify-between">
                 <span className={cx('grid size-10 place-items-center rounded-xl', count(q.key) ? 'bg-warn/12 text-warn' : 'bg-ink')}>
                   <q.icon className="size-[18px]" />
                 </span>
                 <ArrowRight className="size-[18px] text-dim transition-transform group-hover:translate-x-0.5" />
               </span>
-              <span className="mt-4 font-display text-4xl font-bold num">{count(q.key)}</span>
+              <span className="mt-4 font-display text-[32px] font-semibold tracking-tight num">{count(q.key)}</span>
               <span className="font-semibold">{q.label}</span>
               <span className="mt-1 text-sm text-dim">{q.note}</span>
             </Link>
@@ -177,14 +177,14 @@ export default function Overview() {
           aside={
             <span className="flex gap-1">
               {(['ok', 'failed', 'rate'] as const).map((k) => (
-                <button key={k} aria-pressed={line === k} onClick={() => setLine(k)} className={cx('h-8 rounded-full px-3 text-sm font-semibold ring-1 ring-inset', line === k ? 'bg-fg text-panel ring-fg' : 'ring-line hover:ring-dim')}>
+                <button key={k} aria-pressed={line === k} onClick={() => setLine(k)} className={cx('h-8 rounded-full px-3 text-sm font-semibold ring-1 ring-inset', line === k ? 'bg-acid text-on-acid ring-acid' : 'ring-line hover:ring-dim')}>
                   {k === 'ok' ? 'Successful' : k === 'failed' ? 'Failed' : 'Success rate'}
                 </button>
               ))}
             </span>
           }
         >
-          <div className="px-5 pb-5 sm:px-6">{d ? <Trend series={series} previous={previous} height={280} format={(n) => (line === 'rate' ? `${n}%` : n.toLocaleString())} /> : <Sk className="h-72 w-full" />}</div>
+          <div className="p-5 sm:px-6">{d ? <Trend series={series} previous={previous} height={280} format={(n) => (line === 'rate' ? `${n}%` : n.toLocaleString())} /> : <Sk className="h-72 w-full" />}</div>
         </Card>
         <Card title="System health" aside={h.data && <span className="text-sm text-dim">Checked {ago(h.data.checkedAt)}</span>}>
           {h.error ? (
