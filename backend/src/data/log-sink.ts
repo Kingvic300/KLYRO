@@ -87,7 +87,9 @@ export async function flush(db: Db) {
   const batch = buffer.splice(0, 500)
   for (const e of batch) {
     let group: string | null = null
-    if (e.level === 'error' && e.kind !== 'request') {
+    // A 5xx answer is an error even when nothing else logged one; if something did, that line already has the group.
+    const counted = e.kind === 'request' && !!e.requestId && (await db.query('select 1 from server_logs where request_id = $1 and group_id is not null limit 1', [e.requestId])).rows.length > 0
+    if (e.level === 'error' && !counted) {
       const r = await db.query(
         `insert into error_groups (fingerprint, message, place, stack, first_seen, last_seen) values ($1,$2,$3,$4,$5,$5)
          on conflict (fingerprint) do update set count = error_groups.count + 1, last_seen = $5, status = 'open', place = coalesce($3, error_groups.place), stack = coalesce($4, error_groups.stack)

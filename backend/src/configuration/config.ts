@@ -302,7 +302,7 @@ const Env = z.object({
   LINQ_API_KEY: z.string().optional(),
   /** The in-app assistant (service/assistant.service.ts): a Groq API key turns it on. */
   GROQ_API_KEY: z.string().optional(),
-  GROQ_MODEL: z.string().default('llama-3.3-70b-versatile'),
+  GROQ_MODEL: z.string().default('openai/gpt-oss-120b'),
   /** Questions one wallet may ask the assistant per hour. */
   ASSISTANT_PER_HOUR: int.default(30),
   PAYCREST_API_KEY: z.string().optional(),

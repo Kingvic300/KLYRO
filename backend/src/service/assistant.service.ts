@@ -43,7 +43,8 @@ export class AssistantService {
       .fetch('https://api.groq.com/openai/v1/chat/completions', {
         method: 'POST',
         headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ model: this.ctx.cfg.GROQ_MODEL, temperature: 0.2, max_tokens: 500, messages: [{ role: 'system', content: system }, ...i.messages] }),
+        // gpt-oss thinks before it answers and that counts against max_tokens: keep it short and out of the reply.
+        body: JSON.stringify({ model: this.ctx.cfg.GROQ_MODEL, temperature: 0.2, max_tokens: 900, ...(this.ctx.cfg.GROQ_MODEL.includes('gpt-oss') && { reasoning_effort: 'low', include_reasoning: false }), messages: [{ role: 'system', content: system }, ...i.messages] }),
         signal: AbortSignal.timeout(30_000),
       })
       .catch(() => null)
