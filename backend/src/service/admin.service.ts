@@ -141,10 +141,12 @@ export class AdminService {
     const kp = depositAccount(ctx)
     if (!n || !kp) throw bad('Deposits are not set up on this deployment.')
     const i = parseBody(req, forwardSchema)
-    const allowed = i.confirmFailed ? ['unmatched', 'failed'] : ['unmatched']
-    const { rows } = await ctx.db.query(`update stellar_deposits set status = 'forwarding', address = $2, staff_note = $3, updated_at = now() where op_id = $1 and status = any($4) returning *`, [opId, i.wallet, i.note ?? null, allowed])
+    // A failed forward may have gone through, and a resolved one was closed by a person: both need confirmFailed.
+    // Closed with money already sent (forward_tx) is never sent again from here.
+    const allowed = i.confirmFailed ? ['unmatched', 'failed', 'resolved'] : ['unmatched']
+    const { rows } = await ctx.db.query(`update stellar_deposits set status = 'forwarding', address = $2, staff_note = $3, updated_at = now() where op_id = $1 and status = any($4) and forward_tx is null returning *`, [opId, i.wallet, i.note ?? null, allowed])
     const d = rows[0]
-    if (!d) throw notFound('No such deposit waiting for a person (a failed one needs confirmFailed).')
+    if (!d) throw notFound('No such deposit waiting for a person (a failed or closed one needs confirmFailed).')
     if (d.asset !== 'XLM' && d.asset !== 'USDC') {
       await ctx.db.query(`update stellar_deposits set status = 'unmatched' where op_id = $1`, [d.op_id])
       throw bad('Only XLM and USDC can be forwarded. Send other assets back by hand.')

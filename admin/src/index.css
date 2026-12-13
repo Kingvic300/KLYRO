@@ -1,12 +1,12 @@
 @import 'tailwindcss';
-@import '@fontsource-variable/space-grotesk';
-@import '@fontsource-variable/geist';
-@import '@fontsource-variable/geist-mono';
+@import '@fontsource-variable/sora';
+@import '@fontsource-variable/manrope';
+@import '@fontsource-variable/jetbrains-mono';
 
 @theme inline {
-  --font-display: 'Space Grotesk Variable', system-ui, sans-serif;
-  --font-sans: 'Geist Variable', system-ui, sans-serif;
-  --font-mono: 'Geist Mono Variable', ui-monospace, monospace;
+  --font-display: 'Sora Variable', system-ui, sans-serif;
+  --font-sans: 'Manrope Variable', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
   --color-ink: var(--k-ink);
   --color-panel: var(--k-panel);
   --color-raise: var(--k-raise);
@@ -22,46 +22,66 @@
   --color-mint: var(--k-mint);
   --color-warn: var(--k-warn);
   --color-bad: var(--k-bad);
+  --color-rail: var(--k-rail);
+  --color-rail-fg: var(--k-rail-fg);
+  --color-rail-dim: var(--k-rail-dim);
+  --color-rail-raise: var(--k-rail-raise);
+  --color-rail-line: var(--k-rail-line);
 }
 
-/* The Klyro palette, the same as the wallet. Light by default. */
+/*
+ * The wallet's palette: warm paper, graphite and persimmon. The rail is graphite in both themes, so
+ * the console reads as a tool beside the content. Persimmon marks only what you can act on.
+ */
 :root {
   color-scheme: light;
-  --k-ink: #f6f7f9;
-  --k-panel: #ffffff;
-  --k-raise: #eff1f5;
-  --k-line: rgb(16 16 28 / 0.08);
-  --k-line-strong: rgb(16 16 28 / 0.16);
-  --k-fg: #101018;
-  --k-dim: #5a5f6e;
-  --k-faint: #969cab;
-  --k-accent: #ffd23f;
-  --k-accent-hi: #f5c211;
-  --k-accent-ink: #8a5a00;
-  --k-on-accent: #111114;
-  --k-mint: #0b9b6c;
+  --k-ink: #f4f2ee;
+  --k-panel: #fdfcfa;
+  --k-raise: #ece8e1;
+  --k-line: rgb(28 22 16 / 0.09);
+  --k-line-strong: rgb(28 22 16 / 0.18);
+  --k-fg: #17130f;
+  --k-dim: #5f584f;
+  --k-faint: #9a9287;
+  --k-accent: #ff5b2e;
+  --k-accent-hi: #f04a1c;
+  --k-accent-ink: #c2390f;
+  --k-on-accent: #1a0b05;
+  --k-mint: #0b8a60;
   --k-warn: #b45309;
   --k-bad: #d92d2d;
-  --k-shadow: 0 1px 2px rgb(16 16 28 / 0.04), 0 8px 24px -12px rgb(16 16 28 / 0.12);
+  --k-rail: #1a1816;
+  --k-rail-fg: #f6f3ee;
+  --k-rail-dim: #a8a197;
+  --k-rail-raise: #2a2622;
+  --k-rail-line: rgb(255 255 255 / 0.07);
+  --k-shadow-1: 0 1px 2px rgb(28 22 16 / 0.04), 0 2px 8px -4px rgb(28 22 16 / 0.06);
+  --k-shadow-3: 0 2px 6px rgb(28 22 16 / 0.06), 0 24px 56px -16px rgb(28 22 16 / 0.28);
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --k-ink: #0e0e12;
-  --k-panel: #15151b;
-  --k-raise: #1d1d25;
+  --k-ink: #121110;
+  --k-panel: #1a1816;
+  --k-raise: #24211e;
   --k-line: rgb(255 255 255 / 0.07);
   --k-line-strong: rgb(255 255 255 / 0.15);
-  --k-fg: #f5f6f8;
-  --k-dim: #a0a3b1;
-  --k-faint: #696c7a;
-  --k-accent: #ffd23f;
-  --k-accent-hi: #ffe27a;
-  --k-accent-ink: #ffd23f;
-  --k-on-accent: #111114;
+  --k-fg: #f6f3ee;
+  --k-dim: #a8a197;
+  --k-faint: #6f6960;
+  --k-accent: #ff6a3d;
+  --k-accent-hi: #ff8a63;
+  --k-accent-ink: #ff7a52;
+  --k-on-accent: #170a05;
   --k-mint: #34e0a1;
   --k-warn: #ffb547;
   --k-bad: #ff6b6b;
-  --k-shadow: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 12px 32px -16px rgb(0 0 0 / 0.6);
+  --k-rail: #0d0c0b;
+  --k-rail-fg: #f6f3ee;
+  --k-rail-dim: #8f887e;
+  --k-rail-raise: #1f1c19;
+  --k-rail-line: rgb(255 255 255 / 0.06);
+  --k-shadow-1: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 4px 12px -8px rgb(0 0 0 / 0.5);
+  --k-shadow-3: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 28px 64px -16px rgb(0 0 0 / 0.75);
 }
 
 @layer base {
@@ -69,8 +89,8 @@
     background: var(--k-ink);
     color: var(--k-fg);
     -webkit-font-smoothing: antialiased;
+    font-feature-settings: 'tnum' 0;
   }
-  /* Nothing scrolls sideways on a phone; tables scroll inside their own box. */
   html,
   body {
     overflow-x: hidden;
@@ -78,6 +98,7 @@
   }
   body {
     font-family: var(--font-sans);
+    font-size: 14px;
     min-height: 100dvh;
   }
   ::selection {
@@ -94,13 +115,12 @@
   .card {
     background: var(--k-panel);
     border: 1px solid var(--k-line);
-    border-radius: 20px;
-    box-shadow: var(--k-shadow);
+    border-radius: 14px;
+    box-shadow: var(--k-shadow-1);
   }
-  /* Skeleton placeholder: a grey block with a light band sweeping across. */
   .sk {
     background: var(--k-raise);
-    background-image: linear-gradient(90deg, transparent 0, rgb(255 255 255 / 0.55) 50%, transparent 100%);
+    background-image: linear-gradient(90deg, transparent 0, rgb(255 255 255 / 0.5) 50%, transparent 100%);
     background-size: 200% 100%;
     background-repeat: no-repeat;
     animation: sk 1.4s ease-in-out infinite;
@@ -115,11 +135,13 @@
   @media (prefers-reduced-motion: reduce) {
     .sk { animation: none; background-image: none; }
   }
+  /* Small labels over values and table headers. Sentence case, not shouting. */
   .micro {
-    font-size: 11px;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    font-size: 12px;
     color: var(--k-dim);
     font-weight: 500;
+  }
+  .num {
+    font-variant-numeric: tabular-nums;
   }
 }

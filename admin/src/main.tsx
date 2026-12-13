@@ -10,6 +10,8 @@ import Shell from './pages/Shell'
 import Overview from './pages/Overview'
 import Resource from './pages/Resource'
 import User from './pages/User'
+import Users from './pages/Users'
+import Inbox from './pages/Inbox'
 import Staff from './pages/Staff'
 import System from './pages/System'
 
@@ -44,6 +46,8 @@ function App() {
       <Routes>
         <Route element={<Shell />}>
           <Route index element={<Overview />} />
+          <Route path="inbox" element={<Inbox />} />
+          <Route path="r/users" element={<Users />} />
           <Route path="r/:key" element={<Resource />} />
           <Route path="users/:address" element={<User />} />
           <Route path="staff" element={<Staff />} />
@@ -58,16 +62,16 @@ function App() {
 /** The admin's shape while the catalog loads: sidebar on the left, a page on the right. */
 function BootSkeleton() {
   return (
-    <div role="status" aria-label="Opening Klyro Admin" className="min-h-dvh lg:grid lg:grid-cols-[15rem_1fr]">
-      <aside className="hidden h-dvh flex-col border-r border-line bg-panel lg:flex">
+    <div role="status" aria-label="Opening Klyro Admin" className="min-h-dvh lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
+      <aside className="hidden h-dvh flex-col bg-rail lg:flex">
         <div className="flex items-center gap-2.5 px-5 py-4">
           <img src="/favicon.svg" alt="" className="size-7" />
-          <div className="space-y-1.5">
+          <div className="space-y-1.5 opacity-20">
             <Sk className="h-3.5 w-24" />
             <Sk className="h-2.5 w-16" />
           </div>
         </div>
-        <div className="space-y-3 px-3">
+        <div className="space-y-3 px-3 opacity-20">
           <Sk className="h-8 w-full rounded-lg" />
           {Array.from({ length: 7 }, (_, i) => (
             <Sk key={i} className={i % 3 ? 'ml-2.5 h-3 w-28' : 'ml-2.5 h-3 w-20'} />

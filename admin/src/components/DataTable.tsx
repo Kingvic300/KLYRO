@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ArrowDownUp, ChevronLeft, ChevronRight, Download, RefreshCw, Search, X } from 'lucide-react'
 import { api, type ResourceInfo, type Row } from '../lib/api'
 import { download, label, toCsv } from '../lib/format'
 import { Actions, hasActions } from './Actions'
-import { Button, Drawer, Empty, ErrorBox, Input, Select, SkTable, useLoad } from './ui'
-import { Fields, Value } from './Value'
+import { Button, Empty, ErrorBox, Input, Select, SkTable, cx, useLoad } from './ui'
+import { Value } from './Value'
 
 const PAGE = 50
 
@@ -13,7 +13,7 @@ const PAGE = 50
  * A table of one resource with search, filters, a date range, paging and CSV export. State lives in
  * the URL (when `urlState`), so a filtered view can be shared as a link. On phones each row is a card.
  */
-export function DataTable({ info, address, network, urlState = true, columns = 6 }: { info: ResourceInfo; address?: string; network?: string | null; urlState?: boolean; columns?: number }) {
+export function DataTable({ info, address, network, urlState = true, columns = 6, fixed, toolbar = true }: { info: ResourceInfo; address?: string; network?: string | null; urlState?: boolean; columns?: number; fixed?: Record<string, string>; toolbar?: boolean }) {
   const [params, setParams] = useSearchParams()
   const [local, setLocal] = useState(new URLSearchParams())
   const sp = urlState ? params : local
@@ -37,17 +37,33 @@ export function DataTable({ info, address, network, urlState = true, columns = 6
   const sort = sp.get('sort') === 'asc' ? 'asc' : 'desc'
   const from = sp.get('from') ?? ''
   const to = sp.get('to') ?? ''
-  const filters = Object.fromEntries(info.filters.map((f) => [f, sp.get(`f.${f}`) ?? '']).filter(([, v]) => v))
+  const filters: Record<string, string> = { ...Object.fromEntries(info.filters.map((f) => [f, sp.get(`f.${f}`) ?? '']).filter(([, v]) => v)), ...fixed }
+  const choosable = info.filters.filter((f) => !fixed?.[f])
   const key = JSON.stringify([info.key, address, q, offset, sort, from, to, filters])
 
   const page = useLoad(() => api.browse(info.key, { q, address, offset, limit: PAGE, sort, from: from || undefined, to: to ? new Date(new Date(to).getTime() + 86_400_000).toISOString().slice(0, 10) : undefined, filters }), [key])
   const facets = useLoad(() => (info.filters.length ? api.facets(info.key) : Promise.resolve({})), [info.key])
-  const [open, setOpen] = useState<Row | null>(null)
+  // The row whose details are open under it; there is no modal.
+  const [open, setOpen] = useState<number | null>(null)
+  useEffect(() => setOpen(null), [page.data])
+  const toggle = (i: number) => setOpen((o) => (o === i ? null : i))
+  const detail = (r: Row) => (
+    <RowDetail
+      info={info}
+      row={r}
+      network={network}
+      onClose={() => setOpen(null)}
+      done={() => {
+        setOpen(null)
+        page.reload()
+      }}
+    />
+  )
   const [exporting, setExporting] = useState(false)
 
   const shown = useMemo(() => info.columns.filter((c) => !(address && c === info.address)).slice(0, columns), [info, address, columns])
   const total = page.data?.total ?? 0
-  const anyFilter = q || from || to || Object.keys(filters).length > 0
+  const anyFilter = q || from || to || Object.keys(filters).some((f) => !fixed?.[f])
 
   const exportCsv = async () => {
     setExporting(true)
@@ -63,16 +79,16 @@ export function DataTable({ info, address, network, urlState = true, columns = 6
 
   return (
     <div className="min-w-0">
-      <div className="flex flex-col gap-3 border-b border-line p-4 lg:flex-row lg:flex-wrap lg:items-end">
+      {toolbar && <div className="flex flex-col gap-2 border-b border-line px-3 py-3 lg:flex-row lg:flex-wrap lg:items-center">
         <label className="relative block min-w-0 flex-1 lg:min-w-64">
-          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-faint" />
-          <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={`Search ${info.label.toLowerCase()}…`} aria-label="Search" className="h-10 w-full rounded-xl border border-line-strong bg-ink pr-3 pl-9 text-sm focus:border-acid-ink focus:outline-none" />
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-faint" />
+          <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={`Search ${info.label.toLowerCase()}`} aria-label="Search" className="h-9 w-full rounded-lg border border-line-strong bg-panel pr-3 pl-8.5 text-[13px] placeholder:text-faint focus:border-acid-ink focus:ring-3 focus:ring-acid/15 focus:outline-none" />
         </label>
-        <div className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:items-end">
-          {info.filters.map((f) => (
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+          {choosable.map((f) => (
             <Select
               key={f}
-              className="sm:w-44"
+              className="sm:w-40"
               value={filters[f] ?? ''}
               onChange={(v) => set(`f.${f}`, v || null)}
               options={[{ value: '', label: `${label(f)}: all` }, ...((facets.data as Record<string, { value: string | null; n: number }[]> | null)?.[f] ?? []).map((x) => ({ value: x.value ?? '(none)', label: `${x.value ?? '(none)'} · ${x.n}` }))]}
@@ -80,12 +96,12 @@ export function DataTable({ info, address, network, urlState = true, columns = 6
           ))}
           {info.time && (
             <>
-              <Input type="date" aria-label="From" value={from} onChange={(e) => set('from', e.target.value || null)} className="sm:w-40" />
-              <Input type="date" aria-label="To" value={to} onChange={(e) => set('to', e.target.value || null)} className="sm:w-40" />
+              <Input type="date" aria-label="From" title="From" value={from} onChange={(e) => set('from', e.target.value || null)} className="sm:w-36" />
+              <Input type="date" aria-label="To" title="To" value={to} onChange={(e) => set('to', e.target.value || null)} className="sm:w-36" />
             </>
           )}
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-1">
           {anyFilter && (
             <Button variant="quiet" onClick={() => (urlState ? setParams(new URLSearchParams(), { replace: true }) : setLocal(new URLSearchParams()), setTyped(''))}>
               <X className="size-4" /> Clear
@@ -101,7 +117,7 @@ export function DataTable({ info, address, network, urlState = true, columns = 6
             <Download className="size-4" /> CSV
           </Button>
         </div>
-      </div>
+      </div>}
 
       {page.error ? (
         <ErrorBox error={page.error} onRetry={page.reload} />
@@ -115,7 +131,7 @@ export function DataTable({ info, address, network, urlState = true, columns = 6
           <ul className="divide-y divide-line md:hidden">
             {page.data.items.map((r, i) => (
               <li key={i}>
-                <div role="button" tabIndex={0} onClick={() => setOpen(r)} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setOpen(r))} className="block w-full cursor-pointer space-y-1.5 px-4 py-3 text-left hover:bg-raise">
+                <div role="button" tabIndex={0} aria-expanded={open === i} onClick={() => toggle(i)} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), toggle(i))} className={cx('block w-full cursor-pointer space-y-1.5 px-4 py-3 text-left hover:bg-raise', open === i && 'bg-raise')}>
                   {shown.slice(0, 5).map((c) => (
                     <div key={c} className="flex min-w-0 items-baseline justify-between gap-3 text-sm">
                       <span className="shrink-0 text-xs text-dim">{label(c)}</span>
@@ -125,16 +141,18 @@ export function DataTable({ info, address, network, urlState = true, columns = 6
                     </div>
                   ))}
                 </div>
+                {open === i && detail(r)}
               </li>
             ))}
           </ul>
           {/* Larger screens: a table. */}
           <div className="hidden overflow-x-auto md:block">
-            <table className="w-full text-sm">
+            <table className="w-full text-[13px]">
               <thead>
-                <tr className="border-b border-line text-left text-xs text-dim">
+                <tr className="border-b border-line bg-ink/50 text-left text-xs text-dim">
+                  <th className="w-8" />
                   {shown.map((c) => (
-                    <th key={c} className="px-4 py-2.5 font-medium whitespace-nowrap">
+                    <th key={c} className="px-3 py-2 font-medium whitespace-nowrap">
                       {label(c)}
                     </th>
                   ))}
@@ -142,26 +160,44 @@ export function DataTable({ info, address, network, urlState = true, columns = 6
               </thead>
               <tbody className="divide-y divide-line">
                 {page.data.items.map((r, i) => (
-                  <tr key={i} onClick={() => setOpen(r)} className="cursor-pointer align-top hover:bg-raise">
-                    {shown.map((c) => (
-                      <td key={c} className="max-w-[18rem] px-4 py-2.5">
-                        <Value k={c} v={r[c]} network={network} />
+                  <Fragment key={i}>
+                    <tr
+                      tabIndex={0}
+                      aria-expanded={open === i}
+                      onClick={() => toggle(i)}
+                      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), toggle(i))}
+                      className={cx('cursor-pointer align-top focus-visible:bg-raise focus-visible:outline-none', open === i ? 'bg-raise' : 'hover:bg-raise/60')}
+                    >
+                      <td className="py-2.5 pl-3 text-faint">
+                        <ChevronRight className={cx('size-4 transition-transform', open === i && 'rotate-90 text-fg')} />
                       </td>
-                    ))}
-                  </tr>
+                      {shown.map((c) => (
+                        <td key={c} className="max-w-[18rem] px-3 py-2.5">
+                          <Value k={c} v={r[c]} network={network} />
+                        </td>
+                      ))}
+                    </tr>
+                    {open === i && (
+                      <tr className="bg-raise/40">
+                        <td colSpan={shown.length + 1} className="p-0">
+                          {detail(r)}
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
                 ))}
               </tbody>
             </table>
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 text-sm text-dim">
-            <span>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-3 py-2.5 text-[13px] text-dim">
+            <span className="num">
               {offset + 1}–{offset + page.data.items.length} of {total.toLocaleString()}
             </span>
             <div className="flex gap-2">
-              <Button variant="ghost" className="h-9" disabled={offset === 0} onClick={() => set('offset', offset - PAGE > 0 ? String(offset - PAGE) : null)}>
+              <Button variant="ghost" className="h-8" disabled={offset === 0} onClick={() => set('offset', offset - PAGE > 0 ? String(offset - PAGE) : null)}>
                 <ChevronLeft className="size-4" /> Newer
               </Button>
-              <Button variant="ghost" className="h-9" disabled={offset + PAGE >= total} onClick={() => set('offset', String(offset + PAGE))}>
+              <Button variant="ghost" className="h-8" disabled={offset + PAGE >= total} onClick={() => set('offset', String(offset + PAGE))}>
                 Older <ChevronRight className="size-4" />
               </Button>
             </div>
@@ -169,28 +205,41 @@ export function DataTable({ info, address, network, urlState = true, columns = 6
         </>
       )}
 
-      {open && (
-        <Drawer
-          title={info.label.replace(/s$/, '')}
-          sub={<Value k={info.columns[0]} v={open[info.columns[0]]} network={network} />}
-          onClose={() => setOpen(null)}
-          footer={
-            hasActions(info.key, open) ? (
-              <Actions
-                resource={info.key}
-                row={open}
-                done={() => {
-                  setOpen(null)
-                  page.reload()
-                }}
-              />
-            ) : undefined
-          }
-        >
-          <Fields row={open} network={network} />
-        </Drawer>
-      )}
     </div>
   )
 }
 
+
+/** A row's every field, opened in place under the row, with what staff can do to it beside them. */
+function RowDetail({ info, row, network, onClose, done }: { info: ResourceInfo; row: Row; network?: string | null; onClose: () => void; done: () => void }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    addEventListener('keydown', esc)
+    return () => removeEventListener('keydown', esc)
+  }, [onClose])
+  const actions = hasActions(info.key, row)
+  return (
+    <div ref={ref} className="border-y border-line bg-panel px-4 py-5 md:px-6 md:pl-10">
+      <div className={cx('grid gap-6', actions && 'xl:grid-cols-[minmax(0,1fr)_22rem]')}>
+        <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2 2xl:grid-cols-3">
+          {Object.entries(row).map(([k, v]) => (
+            <div key={k} className="min-w-0">
+              <dt className="micro">{label(k)}</dt>
+              <dd className="mt-1 min-w-0 text-sm [overflow-wrap:anywhere]">
+                <Value k={k} v={v} network={network} full />
+              </dd>
+            </div>
+          ))}
+        </dl>
+        {actions && (
+          <div className="rounded-xl border border-acid/30 bg-acid/[0.04] p-4 xl:self-start">
+            <p className="mb-3 text-[13px] font-semibold">What you can do</p>
+            <Actions resource={info.key} row={row} done={done} />
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

@@ -8,7 +8,7 @@ import { Button, Input, toast } from './ui'
  */
 export function Actions({ resource, row, done }: { resource: string; row: Row; done: () => void }): ReactNode {
   const [note, setNote] = useState('')
-  const [wallet, setWallet] = useState(String(row.address ?? ''))
+  const [wallet, setWallet] = useState(resource === 'deposits' ? '' : String(row.address ?? ''))
   const [busy, setBusy] = useState<string | null>(null)
   const run = (name: string, f: () => Promise<unknown>, ok: string) => async () => {
     setBusy(name)
@@ -25,21 +25,40 @@ export function Actions({ resource, row, done }: { resource: string; row: Row; d
   const id = String(row.id ?? '')
   const status = String(row.status ?? '')
 
-  if (resource === 'deposits' && ['unmatched', 'failed'].includes(status)) {
+  if (resource === 'deposits' && canSend(row)) {
     const failed = status === 'failed'
+    const closed = status === 'resolved'
+    const from = String(row.from_address ?? '')
+    const amount = `${String(row.amount ?? '').replace(/\.?0+$/, '')} ${String(row.asset ?? '')}`
+    const send = (to: string, ok: string) => run(to === from ? 'back' : 'fwd', () => api.forwardDeposit(String(row.op_id), to, failed || closed, note), ok)
     return (
-      <div className="space-y-3">
-        {failed && <p className="rounded-xl bg-warn/10 px-3 py-2 text-sm text-warn">The last forward failed. It may still have gone through: check the wallet on the explorer before sending again.</p>}
-        <Input label="Send to wallet" placeholder="C… or G…" value={wallet} onChange={(e) => setWallet(e.target.value.trim())} />
-        <Input label="Note (required to close it by hand)" placeholder="e.g. Customer used the wrong memo" value={note} onChange={(e) => setNote(e.target.value)} />
-        <div className="flex flex-wrap gap-2">
-          <Button variant="primary" busy={busy === 'fwd'} disabled={!/^[GC][A-Z2-7]{55}$/.test(wallet)} onClick={run('fwd', () => api.forwardDeposit(String(row.op_id), wallet, failed, note), 'Deposit forwarded.')}>
-            Forward {String(row.amount ?? '')} {String(row.asset ?? '')}
-          </Button>
-          <Button busy={busy === 'res'} disabled={note.trim().length < 3} onClick={run('res', () => api.resolveDeposit(String(row.op_id), note.trim()), 'Marked as resolved.')}>
-            Close by hand
+      <div className="space-y-4">
+        {failed && <p className="rounded-lg bg-warn/10 px-3 py-2 text-[13px] text-warn">The last send failed. It may still have gone through: check the explorer before sending again.</p>}
+        {closed && <p className="rounded-lg bg-warn/10 px-3 py-2 text-[13px] text-warn">Someone closed this by hand and nothing was sent. The {amount} is still in the deposit account.</p>}
+        {/^[GC][A-Z2-7]{55}$/.test(from) && (
+          <div className="space-y-1.5">
+            <Button variant="primary" className="w-full" busy={busy === 'back'} onClick={send(from, `Sent ${amount} back to the sender.`)}>
+              Send {amount} back to the sender
+            </Button>
+            <p className="text-xs text-dim">
+              To {from.slice(0, 6)}…{from.slice(-6)}, the wallet it came from.{from.startsWith('G') && ' A G sender may be an exchange, which needs its own memo: check before sending.'}
+            </p>
+          </div>
+        )}
+        <div className="space-y-2 border-t border-line pt-4">
+          <Input label="Or send it to this wallet" placeholder="C… or G…" value={wallet} onChange={(e) => setWallet(e.target.value.trim())} />
+          <Button className="w-full" busy={busy === 'fwd'} disabled={!/^[GC][A-Z2-7]{55}$/.test(wallet) || wallet === from} onClick={send(wallet, `Sent ${amount} to the wallet.`)}>
+            Send {amount} to this wallet
           </Button>
         </div>
+        {!closed && (
+          <div className="space-y-2 border-t border-line pt-4">
+            <Input label="Close without sending anything" placeholder="Why, e.g. refunded off Klyro" value={note} onChange={(e) => setNote(e.target.value)} />
+            <Button variant="danger" className="w-full" busy={busy === 'res'} disabled={note.trim().length < 3} onClick={run('res', () => api.resolveDeposit(String(row.op_id), note.trim()), 'Closed. Nothing was sent.')}>
+              Close, send nothing
+            </Button>
+          </div>
+        )}
       </div>
     )
   }
@@ -102,10 +121,16 @@ function Review({ busy, note, setNote, approve, reject }: { busy: string | null;
 export function hasActions(resource: string, row: Row) {
   const s = String(row.status ?? '')
   return (
-    (resource === 'deposits' && ['unmatched', 'failed'].includes(s)) ||
+    (resource === 'deposits' && canSend(row)) ||
     ((resource === 'merchants' || resource === 'dev_requests') && s === 'pending') ||
     (resource === 'apps' && !row.revoked_at) ||
     (resource === 'webhooks' && s !== 'delivered') ||
     (resource === 'recurring' && row.active === true)
   )
+}
+
+/** A deposit whose money is still in the deposit account: unmatched, failed, or closed by hand without a send. */
+function canSend(row: Row) {
+  const s = String(row.status ?? '')
+  return ['unmatched', 'failed'].includes(s) || (s === 'resolved' && !row.forward_tx)
 }

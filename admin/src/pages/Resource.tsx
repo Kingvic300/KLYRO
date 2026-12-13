@@ -26,7 +26,7 @@ export default function Resource() {
   if (!info) return <Empty text="There is no such page." />
   return (
     <>
-      <PageHead title={info.label} sub={SUB[key] ?? `${info.group} · every row, newest first.`} />
+      <PageHead title={info.label} crumb={info.group} sub={SUB[key] ?? 'Every row, newest first. Open one to see all of it.'} />
       <Card>
         <DataTable key={key} info={info} network={network} />
       </Card>

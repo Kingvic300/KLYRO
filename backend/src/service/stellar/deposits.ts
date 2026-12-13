@@ -74,12 +74,49 @@ export async function refundToWallet(ctx: Ctx, n: Parameters<typeof paymasterTra
   return sent
 }
 
+/**
+ * Sends an unmatched deposit back where it came from, when that is safe to do without a person: the
+ * sender is a contract (a Klyro wallet, or another smart wallet), which needs no memo to be credited.
+ * A G sender is often an exchange, where a payment without its memo is lost again, so those wait for
+ * a person. Claimed like a forward, so it is sent once; a failure is left for a person, never retried.
+ */
+export async function sendBack(ctx: Ctx, n: StellarDeployment, kp: Keypair, opId: string) {
+  const { rows } = await ctx.db.query(
+    `update stellar_deposits set status = 'forwarding', address = from_address, updated_at = now()
+      where op_id = $1 and status = 'unmatched' and forward_tx is null and asset in ('XLM', 'USDC') and from_address like 'C%' returning *`,
+    [opId],
+  )
+  const d = rows[0]
+  if (!d || toUnits(String(d.amount)) <= 0n) {
+    if (d) await ctx.db.query(`update stellar_deposits set status = 'unmatched', address = null where op_id = $1`, [opId])
+    return
+  }
+  const why = d.error === 'no memo' ? 'it had no memo' : 'its memo matched no wallet'
+  try {
+    const sent = await paymasterTransfer({ ...n, paymaster: kp }, tokens(n)[d.asset as 'XLM' | 'USDC'].contract, d.from_address, toUnits(String(d.amount)))
+    await ctx.db.query(`update stellar_deposits set status = 'forwarded', forward_tx = $2, staff_note = $3, updated_at = now() where op_id = $1`, [opId, sent.hash, `Sent back to the sender automatically: ${why}.`])
+    await ctx.db.query(`insert into stellar_events (address, kind, title, detail, tx_hash, status) values ($1, 'deposit', $2, $3, $4, 'confirmed')`, [
+      d.from_address,
+      `Returned ${String(d.amount).replace(/\.?0+$/, '')} ${d.asset}`,
+      JSON.stringify({ reason: `Your payment to Klyro's deposit address was sent back because ${why}.`, depositTx: d.tx_hash, feeMode: 'deposit' }),
+      sent.hash,
+    ])
+    await recordIncoming(ctx, d.from_address, sent.hash, d.asset, kp.publicKey(), String(d.amount))
+  } catch (e) {
+    await ctx.db.query(`update stellar_deposits set status = 'failed', error = $2, updated_at = now() where op_id = $1`, [opId, `sending back: ${(e as Error).message.slice(0, 280)}`])
+    ctx.log.error({ opId, err: (e as Error).message }, 'deposit send-back failed')
+  }
+}
+
 /** Reads new payments to the deposit account and forwards them (worker). */
 export async function depositTick(ctx: Ctx) {
   const n = stellarNet(ctx)
   const kp = depositAccount(ctx)
   if (!n || !kp) return
   const to = kp.publicKey()
+  // Unmatched deposits from before sending back was automatic.
+  const { rows: waiting } = await ctx.db.query(`select op_id from stellar_deposits where status = 'unmatched' and forward_tx is null and asset in ('XLM', 'USDC') and from_address like 'C%' limit 20`)
+  for (const w of waiting) await sendBack(ctx, n, kp, w.op_id)
   await import('./klyro-payouts').then((m) => m.expireKlyroPayouts(ctx)).catch((e: Error) => ctx.log.warn({ err: e.message }, 'expiring klyro payouts failed'))
   for (let page = 0; page < 5; page++) {
     const cursor = (await ctx.redis.get(CURSOR)) ?? '0'
@@ -105,7 +142,10 @@ async function handle(ctx: Ctx, n: StellarDeployment, kp: Keypair, opId: string,
     [opId, txHash, d.from, d.asset ?? 'other', d.amount, d.memo, address, ok ? 'forwarding' : 'unmatched', ok ? null : !d.asset ? 'unsupported asset' : !d.memo ? 'no memo' : 'unknown memo'],
   )
   if (!claim.rowCount || !ok) {
-    if (claim.rowCount) ctx.log.error({ opId, memo: d.memo, asset: d.asset, amount: d.amount }, 'deposit could not be matched to a wallet')
+    if (claim.rowCount) {
+      ctx.log.warn({ opId, memo: d.memo, asset: d.asset, amount: d.amount }, 'deposit could not be matched to a wallet')
+      await sendBack(ctx, n, kp, opId)
+    }
     return
   }
   try {
