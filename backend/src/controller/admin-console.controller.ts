@@ -59,6 +59,11 @@ export class AdminConsoleController {
     return this.svc.stats(q.days)
   }
 
+  @Get('analytics')
+  analytics() {
+    return this.svc.analytics()
+  }
+
   @Get('system')
   system() {
     return this.svc.system()

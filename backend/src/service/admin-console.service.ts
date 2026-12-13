@@ -3,7 +3,7 @@ import type { Ctx } from '../configuration/context'
 import { InjectCtx } from '../configuration/ctx'
 import { notFound } from '../exception/errors'
 import { balances } from './admin/admin'
-import { browse, catalog, facets, stats, system, userSummary, type BrowseQuery } from './admin/browse'
+import { analytics, browse, catalog, facets, stats, system, userSummary, type BrowseQuery } from './admin/browse'
 
 @Injectable()
 export class AdminConsoleService {
@@ -29,6 +29,10 @@ export class AdminConsoleService {
 
   stats(days: number) {
     return stats(this.ctx, days)
+  }
+
+  analytics() {
+    return analytics(this.ctx)
   }
 
   system() {

@@ -112,6 +112,14 @@ export const api = {
   user: (address: string) => call<{ account: Row; counts: Record<string, number>; balances: { exists: boolean | null; xlm: string | null; usdc: string | null } | null }>('GET', `/v1/admin/users/${address}`),
   overview: () => call<Overview>('GET', '/v1/admin/overview'),
   stats: (days: number) => call<Stats>('GET', `/v1/admin/stats?days=${days}`),
+  analytics: () =>
+    call<{
+      active: Series
+      cohorts: { week: string; size: number; kept: Record<string, number> }[]
+      funnel: { wallets: number; received: number; sent: number }
+      assets: { asset: string; n: number; total: string }[]
+      bills: { status: string; n: number }[]
+    }>('GET', '/v1/admin/analytics'),
   system: () => call<{ db: Row; redis: Row; tables: { name: string; rows: string }[]; migrations: { name: string; applied_at: string }[]; config: Record<string, unknown> }>('GET', '/v1/admin/system'),
   staff: () => call<{ items: { email: string; fixed: boolean; addedBy: string | null; addedAt: string | null }[] }>('GET', '/v1/admin/staff'),
   addStaff: (email: string) => call<{ ok: true }>('POST', '/v1/admin/staff', { email }),

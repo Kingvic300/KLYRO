@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { ChevronRight, CornerDownLeft, Database, Gauge, Inbox, LogOut, Menu, Moon, Search, Server, ShieldCheck, Sun, Users, Wallet, X } from 'lucide-react'
+import { ChartLine, ChevronRight, CornerDownLeft, Database, Gauge, Inbox, LogOut, Menu, Moon, Search, Server, ShieldCheck, Sun, Users, Wallet, X } from 'lucide-react'
 import { api, setSession } from '../lib/api'
 import { useAdmin } from '../lib/context'
 import { STELLAR_ADDR } from '../lib/format'
@@ -92,6 +92,7 @@ export default function Shell() {
       { to: '/staff', label: 'Staff', group: 'Settings' },
       { to: '/system', label: 'Server and database', group: 'Settings' },
       { to: '/data', label: 'All data', group: 'Settings' },
+      { to: '/analytics', label: 'Analytics', group: 'Settings' },
     ],
     [resources],
   )
@@ -155,6 +156,9 @@ export default function Shell() {
           </NavLink>
           <NavLink to="/" end className={link}>
             <Gauge className="size-4" /> Overview
+          </NavLink>
+          <NavLink to="/analytics" className={link}>
+            <ChartLine className="size-4" /> Analytics
           </NavLink>
           <NavLink to="/r/users" className={({ isActive }) => link({ isActive: isActive || loc.pathname.startsWith('/users/') })}>
             <Users className="size-4" /> Users

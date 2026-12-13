@@ -706,6 +706,37 @@ export async function stats(ctx: Ctx, days: number) {
   return { days: d, wallets, transfers, onramp, cashout, payments }
 }
 
+/** Growth, activity, retention and the first-use funnel, all from recorded wallets and events. */
+export async function analytics(ctx: Ctx) {
+  const rows = async (sql: string) => (await ctx.db.query(sql)).rows
+  // A wallet "sent" when it has a confirmed transfer, bill, cash-out or bridge event.
+  const sent = `e.kind in ('transfer', 'bill', 'cashout', 'bridge') and e.status = 'confirmed'`
+  const [active, cohorts, funnel, assets, bills] = await Promise.all([
+    rows(`select to_char(w.g, 'YYYY-MM-DD') as day, count(distinct e.address)::int as n
+            from generate_series(date_trunc('week', now()) - interval '11 weeks', date_trunc('week', now()), interval '1 week') w(g)
+            left join stellar_events e on e.at >= w.g and e.at < w.g + interval '1 week' and ${sent}
+           group by w.g order by w.g`),
+    rows(`with c as (select address, date_trunc('week', created_at) as week from stellar_accounts where created_at >= date_trunc('week', now()) - interval '7 weeks'),
+               a as (select distinct c.week, c.address, (extract(epoch from date_trunc('week', e.at) - c.week) / 604800)::int as k from c join stellar_events e on e.address = c.address and ${sent})
+          select to_char(c.week, 'YYYY-MM-DD') as week, count(distinct c.address)::int as size,
+                 coalesce((select json_object_agg(k, n) from (select k, count(*)::int as n from a where a.week = c.week group by k) x), '{}'::json) as kept
+            from c group by c.week order by c.week`),
+    rows(`select count(*)::int as wallets,
+                 count(*) filter (where exists (select 1 from stellar_incoming i where i.address = a.address))::int as received,
+                 count(*) filter (where exists (select 1 from stellar_events e where e.address = a.address and ${sent}))::int as sent
+            from stellar_accounts a`),
+    rows(`select asset, count(*)::int as n, sum(amount::numeric)::text as total from stellar_incoming where at > now() - interval '30 days' group by asset order by n desc`),
+    rows(`select status, count(*)::int as n from bill_orders where created_at > now() - interval '30 days' group by status order by n desc`),
+  ])
+  return {
+    active,
+    cohorts: cohorts.map((c) => ({ week: c.week, size: c.size, kept: c.kept as Record<string, number> })),
+    funnel: funnel[0],
+    assets,
+    bills,
+  }
+}
+
 /** Database, cache and configuration, without secrets. */
 export async function system(ctx: Ctx) {
   const t0 = Date.now()
