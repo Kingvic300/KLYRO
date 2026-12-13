@@ -33,6 +33,13 @@ describe('gas treasury plan', () => {
     ])
   })
 
+  it('never plans more than a wallet holds, to the cent', () => {
+    const { moves } = plan([c('sui', 0.29, 0, 1.225705), c('base', 0, 0), c('monad', 0, 0), c('stellar', 1.3846, 33)], opts)
+    const sent = moves.filter((m) => m.from === 'sui' && m.asset === 'fees').reduce((x, m) => x + m.usd, 0)
+    expect(sent).toBeGreaterThan(1)
+    expect(sent).toBeLessThanOrEqual(1.225705)
+  })
+
   it('never moves gas that cannot move, nor takes a chain below its target', () => {
     const { moves } = plan([c('base', 10, 0, 0, { movableGasUsd: 0 }), c('monad', 0, 0)], opts)
     expect(moves).toEqual([])

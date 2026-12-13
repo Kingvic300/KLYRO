@@ -81,7 +81,7 @@ export function plan(chains: ChainState[], o: PlanOptions): { targets: Record<st
     // Moves on one route are merged into one, so the cap holds per route.
     const route = `${from}>${to}:${asset}`
     const usd = Math.min(have.get(from) ?? 0, want, o.maxMoveUsd - (routes.get(route) ?? 0), budget)
-    if (usd <= 0 || usd < o.minMoveUsd) return 0
+    if (round(usd) <= 0 || usd < o.minMoveUsd) return 0
     routes.set(route, (routes.get(route) ?? 0) + usd)
     have.set(from, (have.get(from) ?? 0) - usd)
     budget -= usd
@@ -112,4 +112,5 @@ export function plan(chains: ChainState[], o: PlanOptions): { targets: Record<st
   return { targets: t, moves: [...merged.values()] }
 }
 
-const round = (x: number) => Math.round(x * 100) / 100
+/** Down to the cent, never up: rounding up asks a wallet for more than it holds. (The 1e-6 absorbs float noise.) */
+const round = (x: number) => Math.floor(x * 100 + 1e-6) / 100
