@@ -1,13 +1,13 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { CheckCircle2, ExternalLink, RefreshCw } from 'lucide-react'
-import { api, type Row } from '../lib/api'
+import { Check, CheckCircle2, ChevronDown, ExternalLink, RefreshCw } from 'lucide-react'
+import { api, type Row, type Tx } from '../lib/api'
 import { ago, explorer, short, when } from '../lib/format'
 import { useAdmin } from '../lib/context'
 import { Actions, hasActions } from '../components/Actions'
-import { Button, CopyText, ErrorBox, Sk, cx, useLoad } from '../components/ui'
+import { Button, CopyText, ErrorBox, Sk, SkList, cx, useLoad } from '../components/ui'
 import { Value } from '../components/Value'
-import { TONE, type ToneName } from '../lib/colors'
+import { TxList } from '../components/TxList'
 import { PageHead } from './Shell'
 
 /** Every queue that needs a person. Each one is a list of cases, with the action inside the case. */
@@ -37,35 +37,22 @@ const REASON: Record<string, string> = {
 const s = (v: unknown) => (v === null || v === undefined ? '' : String(v))
 export const amt = (v: unknown) => s(v).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '')
 
-type Entry = { q: (typeof QUEUES)[number]; row: Row | null; key: string }
+type Queue = (typeof QUEUES)[number]
 
-/** Everything waiting, in one list on the left; the one you pick opens on the right. */
+/** Everything waiting, queue by queue, with the items on the page. The side list shows every queue, clear or not. */
 export default function Inbox() {
   const ov = useLoad(() => api.overview(), [])
   const [sp, setSp] = useSearchParams()
-  const waiting = QUEUES.filter((q) => (ov.data?.attention[q.key] ?? 0) > 0)
+  const n = (q: Queue) => ov.data?.attention[q.key] ?? 0
+  const waiting = QUEUES.filter((q) => n(q) > 0)
   const only = waiting.find((q) => q.key === sp.get('q'))
-  const list = useLoad<Entry[]>(
-    async () =>
-      (
-        await Promise.all(
-          (only ? [only] : waiting).map(async (q): Promise<Entry[]> => {
-            if (q.link) return [{ q, row: null, key: q.key }]
-            const r = await api.browse(q.resource, { filters: q.fixed, limit: 50, sort: 'asc' })
-            return r.items.map((row) => ({ q, row, key: `${q.key}:${String(row.id ?? row.op_id)}` }))
-          }),
-        )
-      ).flat(),
-    [only?.key, waiting.map((q) => `${q.key}${ov.data?.attention[q.key]}`).join()],
-  )
-  const picked = list.data?.find((e) => e.key === sp.get('item')) ?? list.data?.[0]
-  const pick = (next: Record<string, string>) => setSp({ ...(only ? { q: only.key } : {}), ...next }, { replace: true })
-  const changed = () => (ov.reload(), list.reload())
-  const total = waiting.reduce((n, q) => n + (ov.data?.attention[q.key] ?? 0), 0)
+  const total = waiting.reduce((sum, q) => sum + n(q), 0)
+  const [round, setRound] = useState(0)
+  const changed = () => (ov.reload(), setRound((r) => r + 1))
 
   return (
     <>
-      <PageHead title="Inbox" sub="People waiting for an answer and money that is stuck.">
+      <PageHead title="Inbox" sub={!ov.data ? 'People waiting for an answer and money that is stuck.' : total ? `${total} ${total === 1 ? 'thing is' : 'things are'} waiting on you.` : 'Nothing is waiting on you.'}>
         <Button onClick={changed}>
           <RefreshCw className="size-4" /> Refresh
         </Button>
@@ -74,77 +61,104 @@ export default function Inbox() {
       {ov.error ? (
         <ErrorBox error={ov.error} onRetry={ov.reload} />
       ) : !ov.data ? (
-        <Sk className="h-96 w-full rounded-xl" />
-      ) : !waiting.length ? (
-        <div className="rounded-2xl border border-mint/30 bg-mint/10 px-6 py-14 text-center">
-          <CheckCircle2 className="mx-auto size-9 text-mint" />
-          <p className="mt-3 font-display text-lg font-semibold">Nothing is waiting</p>
-          <p className="mt-1 text-sm text-dim">No money is stuck and no one is waiting for an answer.</p>
-        </div>
+        <Sk className="h-96 w-full rounded-[20px]" />
       ) : (
-        <>
-          <div className="mb-4 flex flex-wrap gap-2">
-            <button aria-pressed={!only} onClick={() => setSp({}, { replace: true })} className={cx('rounded-full border px-3 py-1.5 text-[13px] font-semibold', !only ? 'border-fg bg-fg text-ink' : 'border-line-strong')}>
-              All {total}
-            </button>
-            {waiting.map((q) => (
-              <button key={q.key} aria-pressed={only?.key === q.key} onClick={() => setSp({ q: q.key }, { replace: true })} className={cx('rounded-full border px-3 py-1.5 text-[13px] font-semibold', TONE[KIND[q.resource] ?? 'orange'], only?.key === q.key && 'ring-2 ring-current')}>
-                {q.label} {ov.data!.attention[q.key]}
-              </button>
+        <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
+          <div className="min-w-0 space-y-5">
+            {!waiting.length && (
+              <div className="card px-6 py-14 text-center">
+                <CheckCircle2 className="mx-auto size-9 text-mint" />
+                <p className="mt-3 font-display text-lg font-semibold">All clear</p>
+                <p className="mt-1 text-sm text-dim">No money is stuck and no one is waiting for an answer.</p>
+              </div>
+            )}
+            {(only ? [only] : waiting).map((q) => (
+              <Section key={`${q.key}:${round}`} q={q} count={n(q)} changed={changed} />
             ))}
           </div>
 
-          {list.error ? (
-            <ErrorBox error={list.error} onRetry={list.reload} />
-          ) : !list.data ? (
-            <Sk className="h-96 w-full rounded-xl" />
-          ) : (
-            <div className="grid items-start gap-4 lg:grid-cols-[22rem_minmax(0,1fr)]">
-              <ul className="card max-h-[70vh] divide-y divide-line overflow-y-auto">
-                {list.data.map((e) => {
-                  const on = e.key === picked?.key
-                  return (
-                    <li key={e.key}>
-                      <button onClick={() => pick({ item: e.key })} aria-current={on} className={cx('flex w-full gap-3 px-3.5 py-3 text-left', on ? 'bg-raise' : 'hover:bg-raise/50')}>
-                        <span className={cx('mt-0.5 h-9 w-1 shrink-0 rounded-full border', TONE[KIND[e.q.resource] ?? 'orange'])} />
-                        <span className="min-w-0 flex-1">
-                          <span className="flex items-baseline justify-between gap-2">
-                            <span className="truncate text-[13px] font-semibold">{e.q.label}</span>
-                            {e.row && <span className="shrink-0 text-[11px] text-dim">{ago(s(e.row.created_at))}</span>}
-                          </span>
-                          <span className="block truncate text-xs text-dim">{e.row ? preview(e.row) : e.q.why}</span>
-                        </span>
-                      </button>
-                    </li>
-                  )
-                })}
-              </ul>
-              {picked && (
-                <section className="min-w-0 space-y-3">
-                  <p className="text-[13px] text-dim">{picked.q.why}</p>
-                  {picked.row ? (
-                    <ol>
-                      <Case key={picked.key} resource={picked.q.resource} row={picked.row} done={changed} />
-                    </ol>
-                  ) : (
-                    <Link to={picked.q.link!} className="text-[13px] font-semibold text-acid-ink hover:underline">
-                      Open them in the list
-                    </Link>
-                  )}
-                </section>
-              )}
-            </div>
-          )}
-        </>
+          <aside className="card p-2 xl:sticky xl:top-20" aria-label="Queues">
+            <button onClick={() => setSp({}, { replace: true })} aria-pressed={!only} className={cx('flex w-full items-center justify-between rounded-full px-4 py-2 text-sm font-semibold', !only ? 'bg-acid text-on-acid' : 'hover:bg-raise')}>
+              Everything <span className="num">{total}</span>
+            </button>
+            <ul className="mt-1">
+              {[...QUEUES].sort((x, y) => Number(n(y) > 0) - Number(n(x) > 0)).map((q) => (
+                <li key={q.key}>
+                  <button disabled={!n(q)} aria-pressed={only?.key === q.key} onClick={() => setSp({ q: q.key }, { replace: true })} className={cx('flex w-full items-center justify-between gap-3 rounded-full px-4 py-2 text-left text-sm', only?.key === q.key ? 'bg-acid font-semibold text-on-acid' : n(q) ? 'hover:bg-raise' : 'text-faint')}>
+                    <span className="truncate">{q.label}</span>
+                    {n(q) ? <b className="num">{n(q)}</b> : <Check className="size-3.5 shrink-0" />}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </aside>
+        </div>
       )}
     </>
   )
 }
 
-const KIND: Record<string, ToneName> = { disputes: 'pink', support: 'blue', events: 'amber', webhooks: 'violet', deposits: 'green', cashout: 'red', onramp: 'amber', merchants: 'teal', dev_requests: 'violet' }
-
 /** The one line that tells items in the same queue apart. */
 const preview = (r: Row) => s(r.subject) || s(r.details) || (r.amount ? `${amt(r.amount)} ${s(r.asset)}` : '') || (r.amount_usdc ? `${amt(r.amount_usdc)} USDC` : '') || s(r.name) || s(r.email) || s(r.url) || s(r.id)
+
+/** One queue: its items as rows. The first opens by itself; each opens to the case and its actions. */
+function Section({ q, count, changed }: { q: Queue; count: number; changed: () => void }) {
+  const list = useLoad(
+    async (): Promise<{ rows: Row[]; txs: Tx[] }> => {
+      if (q.key === 'pendingLate') return { rows: [], txs: (await api.transactions({ state: 'pending', sort: 'asc', limit: 20 })).items }
+      return { rows: (await api.browse(q.resource, { filters: q.fixed, limit: 50, sort: 'asc' })).items, txs: [] }
+    },
+    [q.key],
+  )
+  const [open, setOpen] = useState<string | null>(null)
+  const id = (r: Row) => String(r.id ?? r.op_id)
+  const shown = open ?? (list.data?.rows[0] ? id(list.data.rows[0]) : '')
+
+  return (
+    <section className="card overflow-hidden">
+      <header className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-5 py-4">
+        <div className="min-w-0">
+          <h2 className="font-display text-[15px] font-semibold">
+            {q.label} <span className="ml-1 rounded-full bg-acid px-2 text-xs leading-5 text-on-acid num">{count}</span>
+          </h2>
+          <p className="mt-1 max-w-2xl text-[13px] text-dim">{q.why}</p>
+        </div>
+        {q.link && (
+          <Link to={q.link} className="text-sm font-semibold text-acid-ink hover:underline">
+            Open in the list
+          </Link>
+        )}
+      </header>
+      {list.error ? (
+        <ErrorBox error={list.error} onRetry={list.reload} />
+      ) : !list.data ? (
+        <SkList rows={2} />
+      ) : q.key === 'pendingLate' ? (
+        <TxList items={list.data.txs} changed={changed} />
+      ) : (
+        <ol className="divide-y divide-line">
+          {list.data.rows.map((r) => {
+            const on = shown === id(r)
+            return (
+              <li key={id(r)}>
+                <button onClick={() => setOpen(on ? '' : id(r))} aria-expanded={on} className="flex w-full items-center gap-4 px-5 py-3 text-left hover:bg-raise/50">
+                  <span className="min-w-0 flex-1 truncate font-semibold">{preview(r)}</span>
+                  <span className="shrink-0 text-xs text-dim">{ago(s(r.created_at))}</span>
+                  <ChevronDown className={cx('size-4 shrink-0 text-dim transition-transform', on && 'rotate-180')} />
+                </button>
+                {on && (
+                  <ol className="border-t border-line bg-ink/50 p-3">
+                    <Case resource={q.resource} row={r} done={() => (list.reload(), changed())} />
+                  </ol>
+                )}
+              </li>
+            )
+          })}
+        </ol>
+      )}
+    </section>
+  )
+}
 
 /** One case: what happened, in a sentence, with the money large and the action beside it. */
 export function Case({ resource, row, done }: { resource: string; row: Row; done: () => void }) {
