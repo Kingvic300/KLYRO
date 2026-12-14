@@ -340,7 +340,8 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
     }
   }, [swapInto, mySolana, mySui])
   const maybeSui = !!target && !!suiHome?.enabled && /^0x[0-9a-f]{64}$/i.test(target.to)
-  const onlySui = maybeSui && /^0x[89a-f]/i.test(target!.to)
+  // A Starknet address is below 2^251, so written in full it starts 00 to 07. Anything else can only be Sui.
+  const onlySui = maybeSui && !/^0x0[0-7]/i.test(target!.to)
   useEffect(() => {
     setChain(null)
     if (!maybeSui || !target) return
@@ -354,12 +355,12 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target?.to, maybeSui])
   const onSui = maybeSui && chain === 'sui'
-  // Dollars are sent from the wallet's balance: when the Sui account holds no USDC, go straight there.
-  // `direct` is the way back, for sending the SUI that account does hold.
+  // A Sui address gets the same send screen as Base: paid from the wallet's balance.
+  // `direct` is the way back, for sending the SUI the Sui account itself holds.
   const [direct, setDirect] = useState(false)
   useEffect(() => {
-    if (onSui && !direct && !cross && asset === 'USDC' && suiHome && !(Number(suiHome.balances.USDC ?? 0) > 0)) setCross({ to: target!.to, chain: 'sui' })
-  }, [onSui, direct, cross, asset, suiHome, target])
+    if (onSui && !direct && !cross) setCross({ to: target!.to, chain: 'sui' })
+  }, [onSui, direct, cross, target])
   const askChain = maybeSui && !onlySui
   const suiAssets = ['SUI', 'USDC'] as const
   if (onSui && !(suiAssets as readonly string[]).includes(asset)) setAsset((Number(suiHome?.balances.SUI ?? 0) > 0 ? 'SUI' : 'USDC') as Asset)
