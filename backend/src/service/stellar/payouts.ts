@@ -1,0 +1,94 @@
+/**
+ * Self-healing payouts. `track` saves each transaction's hash before it is broadcast; `healTick` later asks
+ * Horizon what became of it. It happened: the order is finished. It can never happen: the order is put back
+ * for another try. Not known yet: wait. A payout with no record here is left alone.
+ */
+import { randomUUID } from 'node:crypto'
+import type { Ctx } from '../../configuration/context'
+import { fromUnits, toUnits } from './actions'
+import { refundToWallet } from './deposits'
+import { stellarNet, tokens } from './net'
+
+const HORIZON = { mainnet: 'https://horizon.stellar.org', testnet: 'https://horizon-testnet.stellar.org' } as const
+/** How long a send is given before anyone else looks at it. */
+const SETTLE = `interval '5 minutes'`
+
+/**
+ * Call before sending; hand the result to the send as its `onSigned`. Pass the transaction that claims the
+ * order as `db`, so a claim never exists without its record.
+ */
+export async function track(ctx: Ctx, key: string, db: Pick<Ctx['db'], 'query'> = ctx.db) {
+  const attempt = randomUUID()
+  await db.query(
+    `insert into payouts (key, attempt) values ($1, $2) on conflict (key) do update set attempt = $2, hash = null, max_time = null, done = false, updated_at = now()`,
+    [key, attempt],
+  )
+  return async (hash: string, maxTime: number) => {
+    // Refused once another attempt has taken over, so a slow sender can never pay a second time.
+    const { rowCount } = await ctx.db.query('update payouts set hash = $3, max_time = $4, updated_at = now() where key = $1 and attempt = $2', [key, attempt, hash, maxTime])
+    if (!rowCount) throw new Error('This payout was taken over by a newer attempt.')
+  }
+}
+
+export type Fate = 'sent' | 'dead' | 'unknown'
+
+export async function fate(ctx: Ctx, network: 'mainnet' | 'testnet', p: { hash: string | null; max_time: string | number | null }): Promise<Fate> {
+  // Never signed, so never broadcast.
+  if (!p.hash) return 'dead'
+  const get = (path: string) => ctx.fetch(`${HORIZON[network]}${path}`, { signal: AbortSignal.timeout(15_000) }).catch(() => null)
+  const r = await get(`/transactions/${p.hash}`)
+  if (r?.ok) return ((await r.json()) as { successful?: boolean }).successful ? 'sent' : 'dead'
+  if (r?.status !== 404 || !p.max_time) return 'unknown'
+  // "Not found" only counts once Horizon has read past the last moment the transaction could be included.
+  const root = await get('/')
+  const seen = root?.ok ? Date.parse(((await root.json()) as { history_latest_ledger_closed_at?: string }).history_latest_ledger_closed_at ?? '') : NaN
+  return seen / 1000 > Number(p.max_time) + 60 ? 'dead' : 'unknown'
+}
+
+/** What to do with each kind of payout once its fate is known. */
+async function settle(ctx: Ctx, kind: string, id: string, f: 'sent' | 'dead', hash: string) {
+  const n = stellarNet(ctx)!
+  const q = (sql: string, args: unknown[]) => ctx.db.query(sql, args)
+  if (kind === 'onramp') {
+    if (f === 'sent') await q(`update onramp_orders set status = 'delivered', delivered_tx = $2, error = null, updated_at = now() where id = $1 and delivered_tx = 'sending'`, [id, hash])
+    // Cleared claim: the onramp worker delivers it again.
+    else await q(`update onramp_orders set delivered_tx = null, error = null, updated_at = now() where id = $1 and delivered_tx = 'sending'`, [id])
+  } else if (kind === 'cashout-refund') {
+    const o = (await q(`select * from cashout_orders where id = $1 and refund_tx = 'sending'`, [id])).rows[0]
+    if (!o) return
+    if (f === 'dead') return void (await q(`update cashout_orders set refund_tx = null, error = null, updated_at = now() where id = $1`, [id]))
+    const back = toUnits(o.refund_amount) + (o.fee_usdc && o.deposit_tx ? toUnits(o.fee_usdc) : 0n)
+    await q(`update cashout_orders set status = 'refunded', refund_amount = $3, refund_tx = $2, error = null, updated_at = now() where id = $1`, [id, hash, fromUnits(back)])
+  } else if (kind === 'bill-refund') {
+    const o = (await q(`select * from bill_orders where id = $1 and status = 'failed' and refund_tx is null`, [id])).rows[0]
+    if (!o) return
+    let tx = hash
+    if (f === 'dead') tx = (await refundToWallet(ctx, n, n.usdcSac, o.paid_by ?? o.address, toUnits(o.amount_usdc), await track(ctx, `bill-refund:${id}`))).hash
+    await q(`update bill_orders set status = 'refunded', refund_tx = $2, updated_at = now() where id = $1`, [id, tx])
+    await q(`update payment_requests set status = 'refunded' where id = $1`, [o.request_id])
+    await q(`update payouts set done = true where key = $1`, [`bill-refund:${id}`])
+  }
+}
+
+export async function healTick(ctx: Ctx) {
+  const n = stellarNet(ctx)
+  if (!n || !tokens(n)) return 0
+  const { rows } = await ctx.db.query(`select key, hash, max_time from payouts where not done and updated_at < now() - ${SETTLE} order by updated_at limit 20`)
+  for (const p of rows) {
+    const [kind, id] = p.key.split(':')
+    try {
+      const f = await fate(ctx, n.name, p)
+      if (f === 'unknown') {
+        await ctx.db.query('update payouts set updated_at = now() where key = $1', [p.key])
+        continue
+      }
+      // Marked done first; a resend inside `settle` opens the record again.
+      await ctx.db.query('update payouts set done = true, updated_at = now() where key = $1', [p.key])
+      await settle(ctx, kind, id, f, p.hash)
+    } catch (e) {
+      await ctx.db.query('update payouts set done = false, updated_at = now() where key = $1', [p.key])
+      ctx.log.warn({ payout: p.key, err: (e as Error).message }, 'healing payout failed')
+    }
+  }
+  return rows.length
+}

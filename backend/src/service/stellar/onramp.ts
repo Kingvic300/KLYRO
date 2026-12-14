@@ -14,6 +14,8 @@
  * Mainnet only, every order moves real money. Off unless cash-out is on (LINQ_ENABLED=1, a key,
  * Stellar mainnet) and STELLAR_ONRAMP_ENABLED is not 0.
  */
+import { tx } from '../../data/db'
+import { track } from './payouts'
 import { createHash } from 'node:crypto'
 import type { Ctx } from '../../configuration/context'
 import { ApiError, bad, unavailable } from '../../exception/errors'
@@ -146,14 +148,17 @@ async function deliver(ctx: Ctx, o: Record<string, any>) {
   }
   if (bridged) return bridged(ctx, n, o)
   // Claim the delivery first so two workers can never pay it twice.
-  const { rows } = await ctx.db.query(`update onramp_orders set delivered_tx = 'sending', updated_at = now() where id = $1 and status = 'received' and delivered_tx is null returning *`, [o.id])
-  if (!rows[0]) return o
+  const claim = await tx(ctx.db, async (c) => {
+    const { rows } = await c.query(`update onramp_orders set delivered_tx = 'sending', updated_at = now() where id = $1 and status = 'received' and delivered_tx is null returning *`, [o.id])
+    return rows[0] ? track(ctx, `onramp:${o.id}`, c) : null
+  })
+  if (!claim) return o
   try {
-    const sent = await paymasterTransfer(n, tokens(n).USDC.contract, o.address, toUnits(o.deliver_usdc))
+    const sent = await paymasterTransfer(n, tokens(n).USDC.contract, o.address, toUnits(o.deliver_usdc), claim)
     const done = await ctx.db.query(`update onramp_orders set status = 'delivered', delivered_tx = $2, updated_at = now() where id = $1 returning *`, [o.id, sent.hash])
     return done.rows[0]
   } catch (e) {
-    // Leave it claimed: a payment that may have gone through must be checked by a person, not retried.
+    // Leave it claimed: healTick asks the chain what happened, then finishes or retries it.
     const done = await ctx.db.query(`update onramp_orders set error = $2, updated_at = now() where id = $1 returning *`, [o.id, `delivery to the account failed: ${(e as Error).message.slice(0, 200)}`])
     ctx.log.error({ order: o.id, err: (e as Error).message }, 'onramp delivery failed')
     return done.rows[0]

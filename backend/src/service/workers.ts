@@ -15,6 +15,7 @@ import { cashoutTick } from './stellar/cashout'
 import { onrampTick } from './stellar/onramp'
 import { buyVerifyTick } from './stellar/buy'
 import { billsTick } from './stellar/bills'
+import { healTick } from './stellar/payouts'
 import { depositTick } from './stellar/deposits'
 import { upkeepTick } from './stellar/upkeep'
 import { ledgerTick, reconcileTick } from './ledger/ledger'
@@ -29,7 +30,7 @@ export const cleanupTick = (ctx: Ctx) =>
 /** One pass of every worker, for hosts without background processes (GET /v1/cron/tick). */
 export async function tickAll(ctx: Ctx) {
   const out: Record<string, string> = {}
-  for (const [name, fn] of [['relay', relayTick], ['recovery', recoveryTick], ['notify', notifyTick], ['indexer', indexTick], ['recurring', recurringTick], ['automations', automationTick], ['receipts', receiptTick], ['webhooks', webhookTick], ['bridge', bridgeTick], ['moves', moveTick], ['cashout', cashoutTick], ['onramp', onrampTick], ['buy-verify', buyVerifyTick], ['bills', billsTick], ['deposits', depositTick], ['ledger', ledgerTick], ['payments', paymentsTick], ['cctp', cctpTick], ['bridge-in', bridgeInTick], ['stellar-upkeep', upkeepTick], ['treasury', treasuryTick], ['cleanup', cleanupTick]] as const) {
+  for (const [name, fn] of [['relay', relayTick], ['recovery', recoveryTick], ['notify', notifyTick], ['indexer', indexTick], ['recurring', recurringTick], ['automations', automationTick], ['receipts', receiptTick], ['webhooks', webhookTick], ['bridge', bridgeTick], ['moves', moveTick], ['cashout', cashoutTick], ['onramp', onrampTick], ['buy-verify', buyVerifyTick], ['bills', billsTick], ['heal', healTick], ['deposits', depositTick], ['ledger', ledgerTick], ['payments', paymentsTick], ['cctp', cctpTick], ['bridge-in', bridgeInTick], ['stellar-upkeep', upkeepTick], ['treasury', treasuryTick], ['cleanup', cleanupTick]] as const) {
     try {
       await (fn as (c: Ctx) => Promise<unknown>)(ctx)
       out[name] = 'ok'
@@ -71,6 +72,7 @@ export function startWorkers(ctx: Ctx, opts: { relayMs?: number; indexMs?: numbe
   loop('onramp', 20_000, () => onrampTick(ctx))
   loop('buy-verify', 30_000, () => buyVerifyTick(ctx))
   loop('bills', 20_000, () => billsTick(ctx))
+  loop('heal', 30_000, () => healTick(ctx))
   loop('deposits', 5_000, () => depositTick(ctx))
   loop('ledger', 10_000, () => ledgerTick(ctx))
   loop('payments', 10_000, () => paymentsTick(ctx))

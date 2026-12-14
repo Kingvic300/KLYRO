@@ -66,8 +66,8 @@ export async function recordIncoming(ctx: Ctx, address: string, tx: string, asse
  * monthly summary at once, rather than waiting for the transfer-event scan to notice it. Same key
  * as that scan (tx, asset, the paying account), so it is never counted twice.
  */
-export async function refundToWallet(ctx: Ctx, n: Parameters<typeof paymasterTransfer>[0], sac: string, to: string, amount: bigint) {
-  const sent = await paymasterTransfer(n, sac, to, amount)
+export async function refundToWallet(ctx: Ctx, n: Parameters<typeof paymasterTransfer>[0], sac: string, to: string, amount: bigint, onSigned?: Parameters<typeof paymasterTransfer>[4]) {
+  const sent = await paymasterTransfer(n, sac, to, amount, onSigned)
   const d = n as Partial<StellarDeployment>
   const asset = sac === d.usdcSac ? 'USDC' : sac === d.xlmSac ? 'XLM' : null
   if (asset) await recordIncoming(ctx, to, sent.hash, asset, n.paymaster.publicKey(), fromUnits(amount))

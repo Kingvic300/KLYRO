@@ -121,7 +121,10 @@ export async function classicAccountExists(n: StellarNet, address: string) {
 }
 
 /** Builds, simulates, assembles, signs (paymaster) and sends one invocation; waits for the result. */
-function send(n: StellarNet, op: xdr.Operation, maxFeeStroops = Number(process.env.STELLAR_MAX_FEE_STROOPS ?? 10_000_000)): Promise<Sent> {
+/** Told the hash and expiry of each transaction after signing and before it is broadcast. */
+export type OnSigned = (hash: string, maxTime: number) => Promise<void>
+
+function send(n: StellarNet, op: xdr.Operation, maxFeeStroops = Number(process.env.STELLAR_MAX_FEE_STROOPS ?? 10_000_000), onSigned?: OnSigned): Promise<Sent> {
   return serial(async () => {
     const s = server(n)
     for (let attempt = 0; ; attempt++) {
@@ -137,6 +140,7 @@ function send(n: StellarNet, op: xdr.Operation, maxFeeStroops = Number(process.e
       const ready = rpc.assembleTransaction(tx, sim).build()
       if (Number(ready.fee) > maxFeeStroops) throw new Error(`fee ${ready.fee} stroops is above the cap of ${maxFeeStroops}`)
       ready.sign(n.paymaster)
+      await onSigned?.(Buffer.from(ready.hash()).toString('hex'), Number(ready.timeBounds?.maxTime ?? 0))
       const sent = await s.sendTransaction(ready)
       // Busy network, or our sequence went stale: rebuild with a fresh sequence and try again.
       const stale = sent.status === 'ERROR' && /txBadSeq|AAAAAAAAAAD\/\/\/\/7/.test(sent.errorResult?.toXDR('base64') ?? '')
@@ -325,9 +329,9 @@ export async function submit(n: StellarNet, p: Pick<Prepared, 'func' | 'entry' |
 }
 
 /** Sends `amount` of a classic asset's contract (SAC) from the paymaster, e.g. to fund a test account. */
-export async function paymasterTransfer(n: StellarNet, sac: string, to: string, amount: bigint) {
+export async function paymasterTransfer(n: StellarNet, sac: string, to: string, amount: bigint, onSigned?: OnSigned) {
   const op = new Contract(sac).call('transfer', new Address(n.paymaster.publicKey()).toScVal(), new Address(to).toScVal(), nativeToScVal(amount, { type: 'i128' }))
-  return send(n, op)
+  return send(n, op, undefined, onSigned)
 }
 
 /** The paymaster calls `fn` on `contract` (it signs as the source; simulation sets the footprint). */

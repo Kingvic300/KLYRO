@@ -183,7 +183,7 @@ function NairaActivity() {
     Promise.all([onramp.list(address).catch(() => none), cashout.list(address, '?limit=20').catch(() => none), bills.list(address).catch(() => none)]).then(([a, b, c]) => {
       if (!live) return
       // A bill that was never paid moved no money, so it is not activity.
-      const all = [...a.items.map(fromOnramp), ...b.items.map(fromCashout), ...c.items.filter((o) => o.status !== 'awaiting_payment').map(fromBill)].sort((x, y) => Date.parse(y.at) - Date.parse(x.at))
+      const all = [...a.items.map(fromOnramp), ...b.items.map(fromCashout), ...c.items.filter((o) => o.status !== 'awaiting_payment' && o.status !== 'expired').map(fromBill)].sort((x, y) => Date.parse(y.at) - Date.parse(x.at))
       setItems((old) => {
         // Something just settled: the balance changed too.
         if (old?.some((o) => !settled(o.stage) && all.find((n) => n.id === o.id && settled(n.stage)))) reload()

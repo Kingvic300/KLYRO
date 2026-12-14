@@ -10,6 +10,8 @@
  *
  * The browser never talks to the provider: only this server does.
  */
+import { tx } from '../../data/db'
+import { track } from './payouts'
 import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { textLinkedPhone } from './phones'
@@ -278,22 +280,38 @@ export async function fulfilBill(ctx: Ctx, requestId: string, payer: string) {
 
 /** The bill failed: send the USDC back to whoever paid (the settlement account holds it). */
 async function refundBill(ctx: Ctx, o: Record<string, any>, error: string) {
-  const { rowCount } = await ctx.db.query(`update bill_orders set status = 'failed', error = $2, updated_at = now() where id = $1 and status = 'paid'`, [o.id, error])
-  if (!rowCount) return { status: 'failed' as const, error } // someone else already handled it
+  const claim = await tx(ctx.db, async (c) => {
+    const { rowCount } = await c.query(`update bill_orders set status = 'failed', error = $2, updated_at = now() where id = $1 and status = 'paid'`, [o.id, error])
+    return rowCount ? track(ctx, `bill-refund:${o.id}`, c) : null
+  })
+  if (!claim) return { status: 'failed' as const, error } // someone else already handled it
   const n = stellarNet(ctx)!
   try {
-    const r = await refundToWallet(ctx, n, n.usdcSac, o.paid_by ?? o.address, toUnits(o.amount_usdc))
+    const r = await refundToWallet(ctx, n, n.usdcSac, o.paid_by ?? o.address, toUnits(o.amount_usdc), claim)
     await ctx.db.query(`update bill_orders set status = 'refunded', refund_tx = $2, updated_at = now() where id = $1`, [o.id, r.hash])
     await ctx.db.query(`update payment_requests set status = 'refunded' where id = $1`, [o.request_id])
     return { status: 'refunded' as const, error }
   } catch (e) {
-    ctx.log.error({ order: o.id, err: (e as Error).message }, 'bill refund failed; needs manual refund')
+    ctx.log.error({ order: o.id, err: (e as Error).message }, 'bill refund failed; healTick retries it')
     return { status: 'failed' as const, error }
   }
 }
 
+/**
+ * Closes bills that were never paid. A day's grace after the request lapsed, and never while a payment
+ * is on its way or has arrived.
+ */
+async function expireUnpaid(ctx: Ctx) {
+  await ctx.db.query(
+    `update bill_orders b set status = 'expired', error = 'Never paid, so nothing was charged.', updated_at = now()
+       from payment_requests r
+      where r.id = b.request_id and b.status = 'awaiting_payment' and r.status not in ('paid', 'pending') and r.expires_at < now() - interval '1 day'`,
+  )
+}
+
 /** Finishes bills the provider completes later (Linq): delivered, or refunded when it fails. */
 export async function billsTick(ctx: Ctx) {
+  await expireUnpaid(ctx)
   const p = billsProvider(ctx)
   if (!p?.status) return
   const { rows } = await ctx.db.query(

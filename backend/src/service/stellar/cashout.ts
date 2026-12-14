@@ -15,6 +15,8 @@
  * Linq is mainnet only and every order moves real money. Off unless LINQ_ENABLED=1, LINQ_API_KEY
  * is set and Stellar runs on mainnet. The browser never talks to Linq.
  */
+import { tx } from '../../data/db'
+import { track } from './payouts'
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
 import type { Ctx } from '../../configuration/context'
@@ -230,17 +232,20 @@ async function payBack(ctx: Ctx, o: Record<string, any>) {
   const n = stellarNet(ctx)
   if (!n || !o.refund_amount || toUnits(o.refund_amount) <= 0n) return o
   // Claim the refund first so two workers can never pay it twice.
-  const { rows } = await ctx.db.query(`update cashout_orders set refund_tx = 'sending', updated_at = now() where id = $1 and status = 'refunding' and refund_tx is null returning *`, [o.id])
-  if (!rows[0]) return o
+  const claim = await tx(ctx.db, async (c) => {
+    const { rows } = await c.query(`update cashout_orders set refund_tx = 'sending', updated_at = now() where id = $1 and status = 'refunding' and refund_tx is null returning *`, [o.id])
+    return rows[0] ? track(ctx, `cashout-refund:${o.id}`, c) : null
+  })
+  if (!claim) return o
   try {
     // A failed payout costs the user nothing: Klyro's fee goes back with Linq's refund.
     // (Only when Klyro collected it: an order Klyro never funded had no fee paid.)
     const back = toUnits(o.refund_amount) + (o.fee_usdc && o.deposit_tx ? toUnits(o.fee_usdc) : 0n)
-    const sent = await refundToWallet(ctx, n, tokens(n).USDC.contract, o.address, back)
+    const sent = await refundToWallet(ctx, n, tokens(n).USDC.contract, o.address, back, claim)
     const done = await ctx.db.query(`update cashout_orders set status = 'refunded', refund_amount = $3, refund_tx = $2, updated_at = now() where id = $1 returning *`, [o.id, sent.hash, fromUnits(back)])
     return done.rows[0]
   } catch (e) {
-    // Leave it claimed: a payment that may have gone through must be checked by a person, not retried.
+    // Leave it claimed: healTick asks the chain what happened, then finishes or retries it.
     const done = await ctx.db.query(`update cashout_orders set error = $2, updated_at = now() where id = $1 returning *`, [o.id, `refund to the user failed: ${(e as Error).message.slice(0, 200)}`])
     ctx.log.error({ order: o.id, err: (e as Error).message }, 'cash-out refund failed')
     return done.rows[0]

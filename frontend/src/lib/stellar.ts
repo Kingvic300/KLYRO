@@ -442,7 +442,7 @@ export interface BillOrder {
   customerId: string
   amountNgn: number
   amountUsdc: string
-  status: 'awaiting_payment' | 'paid' | 'delivered' | 'failed' | 'refunded'
+  status: 'awaiting_payment' | 'paid' | 'delivered' | 'failed' | 'refunded' | 'expired'
   token: string | null
   error: string | null
   refundTx: string | null

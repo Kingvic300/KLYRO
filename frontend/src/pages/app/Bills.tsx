@@ -45,8 +45,8 @@ function ProviderMark({ name, className }: { name: string; className?: string })
   return <span className={cx('grid size-9 shrink-0 place-items-center rounded-full font-display text-[11px] font-bold', BRAND[name] ?? 'bg-fg text-ink', className)}>{name.replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase()}</span>
 }
 
-const statusTone = { delivered: 'acid', paid: 'warn', awaiting_payment: 'dim', failed: 'bad', refunded: 'dim' } as const
-const statusLabel = { delivered: 'Delivered', paid: 'Processing', awaiting_payment: 'Not paid', failed: 'Failed', refunded: 'Refunded' } as const
+const statusTone = { delivered: 'acid', paid: 'warn', awaiting_payment: 'dim', failed: 'bad', refunded: 'dim', expired: 'dim' } as const
+const statusLabel = { delivered: 'Delivered', paid: 'Processing', awaiting_payment: 'Not paid', failed: 'Failed', refunded: 'Refunded', expired: 'Not paid' } as const
 
 export default function Bills() {
   return (
