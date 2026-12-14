@@ -60,13 +60,13 @@ export function Value({ k, v, network, full }: { k: string; v: unknown; network?
   return <span className={cx(!full && 'line-clamp-2', '[overflow-wrap:anywhere]')}>{s}</span>
 }
 
-/** Every field of a row, label above value. */
+/** Every field of a row in two columns, label above value; long values take the full width. */
 export function Fields({ row, network }: { row: Record<string, unknown>; network?: string | null }) {
   return (
-    <dl className="divide-y divide-line">
+    <dl className="grid grid-cols-2 gap-x-4 gap-y-4 p-5">
       {Object.entries(row).map(([k, v]) => (
-        <div key={k} className="grid gap-1 px-5 py-3 sm:grid-cols-[10rem_1fr] sm:gap-4">
-          <dt className="text-xs text-dim sm:pt-0.5">{label(k)}</dt>
+        <div key={k} className={cx('min-w-0', (typeof v === 'object' || String(v).length > 24) && 'col-span-2')}>
+          <dt className="mb-0.5 text-xs text-dim">{label(k)}</dt>
           <dd className="min-w-0 text-sm">
             <Value k={k} v={v} network={network} full />
           </dd>

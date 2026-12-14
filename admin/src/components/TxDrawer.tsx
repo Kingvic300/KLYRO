@@ -19,7 +19,7 @@ export function State({ v }: { v: Tx['state'] }) {
   )
 }
 
-/** One transaction in full, with the records that share its transaction hashes, in a panel from the right. */
+/** One transaction in full, with the records that share its transaction hashes, centred on screen (a bottom sheet on phones). */
 export function TxDrawer({ tx, onClose, changed }: { tx: Pick<Tx, 'type' | 'id'>; onClose: () => void; changed?: () => void }) {
   const { network } = useAdmin()
   const ref = useRef<HTMLDialogElement>(null)
@@ -28,8 +28,8 @@ export function TxDrawer({ tx, onClose, changed }: { tx: Pick<Tx, 'type' | 'id'>
   const d = useLoad(() => api.transaction(at.type, at.id), [at.type, at.id])
   const s = d.data?.summary
   return (
-    <dialog ref={ref} onClose={onClose} onClick={(e) => e.target === ref.current && onClose()} aria-label="Transaction details" className="m-0 ml-auto h-dvh max-h-dvh w-[min(32rem,100vw)] border-l border-line bg-panel text-fg backdrop:bg-black/40">
-      <div className="sticky top-0 flex items-center justify-between border-b border-line bg-panel px-5 py-3">
+    <dialog ref={ref} onClose={onClose} onClick={(e) => e.target === ref.current && onClose()} aria-label="Transaction details" className="mx-auto mt-auto mb-0 max-h-[90dvh] w-full max-w-full overscroll-contain rounded-t-3xl border border-line bg-panel text-fg shadow-[var(--k-shadow-3)] backdrop:bg-black/50 sm:my-auto sm:w-[min(36rem,calc(100vw-2rem))] sm:rounded-3xl">
+      <div className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-panel px-5 py-3">
         <h2 className="font-display text-base font-semibold">{TX_TYPE[at.type] ?? at.type}</h2>
         <button onClick={() => ref.current?.close()} aria-label="Close" className="grid size-8 place-items-center rounded-md text-dim hover:bg-raise">
           <X className="size-4" />
@@ -79,7 +79,8 @@ export function TxDrawer({ tx, onClose, changed }: { tx: Pick<Tx, 'type' | 'id'>
               <Actions resource="deposits" row={d.data.record} done={() => (d.reload(), changed?.())} />
             </div>
           )}
-          <Fields row={d.data.record} network={network} />
+          {/* The header already gives the amount and asset. */}
+          <Fields row={Object.fromEntries(Object.entries(d.data.record).filter(([k, v]) => v !== null && v !== '' && !(k === 'amount' && s.amount != null) && !(k === 'asset' && s.asset)))} network={network} />
           {s.address?.startsWith('C') && (
             <div className="p-5">
               <Link to={`/users/${s.address}`} onClick={onClose} className="text-[13px] font-semibold text-acid-ink hover:underline">
