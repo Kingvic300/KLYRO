@@ -653,20 +653,30 @@ function Sheet({ job: j }: { job: Job }) {
 
           {remote && !(useTap) && phase === 'review' && p && !p.blocked && (
             pinPay ? (
-              <div className="space-y-2 rounded-2xl border border-line p-4">
+              <div className="rounded-2xl bg-raise/60 p-4 text-center">
                 <label className="block">
-                  <span className="micro mb-1.5 block">Wallet PIN</span>
-                  <input
-                    type="password"
-                    inputMode="numeric"
-                    autoComplete="off"
-                    maxLength={WALLET_PIN_DIGITS}
-                    value={pin}
-                    onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, WALLET_PIN_DIGITS))}
-                    className="h-11 w-full rounded-xl border border-line-strong bg-ink px-3 font-mono text-lg tracking-[0.4em]"
-                  />
+                  <span className="text-sm font-medium">Enter your wallet PIN</span>
+                  {/* One real input, invisible, over the boxes: the keyboard, paste and screen readers work as usual. */}
+                  <span className="relative mt-3 flex justify-center gap-2">
+                    {Array.from({ length: WALLET_PIN_DIGITS }, (_, i) => (
+                      <span key={i} aria-hidden className={cx('grid h-12 w-10 place-items-center rounded-xl border bg-ink', i === Math.min(pin.length, WALLET_PIN_DIGITS - 1) ? 'border-fg' : 'border-line-strong')}>
+                        {i < pin.length && <span className="size-2.5 rounded-full bg-fg" />}
+                      </span>
+                    ))}
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      autoFocus
+                      aria-label="Wallet PIN"
+                      maxLength={WALLET_PIN_DIGITS}
+                      value={pin}
+                      onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, WALLET_PIN_DIGITS))}
+                      className="absolute inset-0 h-full w-full cursor-text opacity-0"
+                    />
+                  </span>
                 </label>
-                <p className="text-xs text-dim">
+                <p className="mt-3 text-xs text-dim">
                   {pinPay.left.toFixed(2).replace(/\.?0+$/, '')} {pinPay.w.asset} left on this computer's allowance.
                 </p>
               </div>

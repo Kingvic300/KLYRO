@@ -408,7 +408,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
     setState((s) => ({ ...s, payUnit: naira ? 'asset' : 'NGN' }))
   }
 
-  if (cross) return <SendFlow key={cross.to + cross.chain} to={cross.to} chain={cross.chain} bridge={params.get('bridge') ?? ''} onBack={() => (setCross(null), setTarget(null), setRaw(''))} onDirect={cross.chain === 'sui' && cross.to === target?.to && Number(suiHome?.balances.SUI ?? 0) > 0 ? () => (setDirect(true), setAsset('SUI' as Asset), setCross(null)) : undefined} />
+  if (cross) return <SendFlow key={cross.to + cross.chain} to={cross.to} chain={cross.chain} bridge={params.get('bridge') ?? ''} onBack={() => (setCross(null), setTarget(null), setRaw(''))} onDirect={cross.chain === 'sui' && cross.to === target?.to && Number(suiHome?.balances.SUI ?? 0) > 0 ? { balance: String(+Number(suiHome!.balances.SUI).toFixed(4)), go: () => (setDirect(true), setAsset('SUI' as Asset), setCross(null)) } : undefined} />
 
   if (suiDone) {
     const nairaSent = ngnPerUnit ? Number(suiDone.amount) * ngnPerUnit : null

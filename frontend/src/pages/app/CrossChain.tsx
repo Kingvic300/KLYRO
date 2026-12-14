@@ -105,7 +105,7 @@ function fits(chain: string, address: string) {
  * CCTP or the swap network) is picked here; the payer only sees network, amount and Send.
  * `to`, `chain` and `bridge` (a bridge asset id) come from Send or Swap.
  */
-export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn = '', onBack, onDirect }: { to?: string; chain?: string; bridge?: string; onBack?: () => void; onDirect?: () => void }) {
+export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn = '', onBack, onDirect }: { to?: string; chain?: string; bridge?: string; onBack?: () => void; onDirect?: { balance: string; go: () => void } }) {
   const address = myAddress()!
   const mine = useBaseAddress()
   const { state: wallet } = useStellarState()
@@ -242,8 +242,8 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
           </button>
         )}
         {onDirect && (
-          <button type="button" onClick={onDirect} className="rounded-full border border-line px-3 py-1 text-sm text-dim hover:border-line-strong hover:text-fg">
-            Send the SUI in your Sui account instead
+          <button type="button" onClick={onDirect.go} className="inline-flex items-center gap-2 rounded-full border border-line py-1 pr-3 pl-1 text-sm text-dim hover:border-line-strong hover:text-fg">
+            <TokenLogo symbol="SUI" network="Sui" className="size-6" /> Pay with your {onDirect.balance} SUI instead
           </button>
         )}
         {empty && <BuyFirst />}
