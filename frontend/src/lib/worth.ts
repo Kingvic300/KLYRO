@@ -26,7 +26,7 @@ function useLive() {
   }, [])
 }
 
-function loadPrices(ids: string[]) {
+export function loadPrices(ids: string[]) {
   const key = [...ids].sort().join(',')
   if (!prices || prices.ids !== key || Date.now() - prices.at > FRESH) {
     const p = market.prices(ids)

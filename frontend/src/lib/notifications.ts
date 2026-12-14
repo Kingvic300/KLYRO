@@ -188,7 +188,7 @@ export function useNotifications() {
     return () => clearInterval(t)
   }, [address])
 
-  const rate: Note[] = alerts.filter((a) => a.firedAt).map((a) => ({ id: `rate:${a.id}`, kind: 'rate', title: alertText(a), body: 'Your dollar rate alert', at: a.firedAt!, to: '/app/rates' }))
+  const rate: Note[] = alerts.filter((a) => a.firedAt).map((a) => ({ id: `rate:${a.id}`, kind: 'rate', title: alertText(a), body: 'Your rate alert', at: a.firedAt!, to: '/app/rates' }))
   // Recompute bills when they change; cheap.
   void billers
   const items = [...(remote ?? []), ...localNotes(), ...rate].filter((n) => Number.isFinite(n.at)).sort((a, b) => b.at - a.at).slice(0, 60)

@@ -5,11 +5,14 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { toast } from '../components/Toast'
 import { haptic } from './haptic'
-import { loadNgn } from './worth'
-import { ngnWhole } from './format'
+import { loadNgn, loadPrices } from './worth'
+import { COINGECKO } from './stellar'
+import { ngn, ngnWhole } from './format'
 
 export interface RateAlert {
   id: string
+  /** The coin watched; alerts saved before coins had a choice are dollar alerts. */
+  symbol?: string
   /** Fire when the rate goes at or above (up) or at or below (down) the target. */
   dir: 'up' | 'down'
   target: number
@@ -41,12 +44,26 @@ export const useRateAlerts = () =>
     () => alerts,
   )
 
-export function addRateAlert(target: number, current: number) {
-  save([{ id: crypto.randomUUID().slice(0, 8), dir: (target >= current ? 'up' : 'down') as RateAlert['dir'], target, createdAt: Date.now() }, ...alerts].slice(0, 20))
+/** "$1" for the dollar, "1 SUI" for anything else. */
+export const unit = (symbol = 'USDC') => (symbol === 'USDC' ? '$1' : `1 ${symbol}`)
+/** Kobo matter for coins worth little. */
+export const naira = (n: number) => (n < 1000 ? ngn(n) : ngnWhole(n))
+
+/** The naira price of one of each coin. */
+export async function nairaPrices(symbols: string[]): Promise<Record<string, number>> {
+  const [{ rate }, usd] = await Promise.all([loadNgn(), loadPrices(symbols.map((s) => COINGECKO[s]!))])
+  return Object.fromEntries(symbols.flatMap((s) => {
+    const p = s === 'USDC' ? 1 : usd[COINGECKO[s]!]?.usd
+    return p ? [[s, p * rate]] : []
+  }))
+}
+
+export function addRateAlert(target: number, current: number, symbol = 'USDC') {
+  save([{ id: crypto.randomUUID().slice(0, 8), dir: (target >= current ? 'up' : 'down') as RateAlert['dir'], target, symbol, createdAt: Date.now() }, ...alerts].slice(0, 20))
 }
 export const removeRateAlert = (id: string) => save(alerts.filter((a) => a.id !== id))
 
-export const alertText = (a: RateAlert) => `$1 ${a.dir === 'up' ? 'reached' : 'fell to'} ${ngnWhole(a.firedRate ?? a.target)}`
+export const alertText = (a: RateAlert) => `${unit(a.symbol)} ${a.dir === 'up' ? 'reached' : 'fell to'} ${naira(a.firedRate ?? a.target)}`
 
 /** Checks the rate against open alerts. Runs from the app shell. */
 export function useRateAlertWatcher(active: boolean) {
@@ -55,18 +72,19 @@ export function useRateAlertWatcher(active: boolean) {
     const check = async () => {
       const open = alerts.filter((a) => !a.firedAt)
       if (!open.length) return
-      let rate: number
+      let now: Record<string, number>
       try {
-        rate = (await loadNgn()).rate
+        now = await nairaPrices([...new Set(open.map((a) => a.symbol ?? 'USDC'))])
       } catch {
         return
       }
-      const hit = open.filter((a) => (a.dir === 'up' ? rate >= a.target : rate <= a.target))
+      const price = (a: RateAlert) => now[a.symbol ?? 'USDC']
+      const hit = open.filter((a) => price(a) !== undefined && (a.dir === 'up' ? price(a)! >= a.target : price(a)! <= a.target))
       if (!hit.length) return
-      save(alerts.map((a) => (hit.some((h) => h.id === a.id) ? { ...a, firedAt: Date.now(), firedRate: rate } : a)))
+      save(alerts.map((a) => (hit.some((h) => h.id === a.id) ? { ...a, firedAt: Date.now(), firedRate: price(a) } : a)))
       for (const a of hit) {
-        const title = `Dollar rate alert: $1 = ${ngnWhole(rate)}`
-        const body = `You asked to know when it ${a.dir === 'up' ? 'reached' : 'fell to'} ${ngnWhole(a.target)}.`
+        const title = `Rate alert: ${unit(a.symbol)} = ${naira(price(a)!)}`
+        const body = `You asked to know when it ${a.dir === 'up' ? 'reached' : 'fell to'} ${naira(a.target)}.`
         haptic('success')
         if (document.hidden && typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification(title, { body, tag: `rate-${a.id}`, icon: '/logo/logo-192.png' })
         else toast.info(title, body)
