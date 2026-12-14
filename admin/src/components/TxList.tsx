@@ -23,7 +23,7 @@ function lines(t: Tx): { title: React.ReactNode; sub: string; big: string; small
   const crosses = t.from_chain !== t.to_chain
   return {
     title: crosses ? (
-      <span className="inline-flex items-center gap-1.5">
+      <span className="flex flex-wrap items-center gap-x-1.5">
         {chainName(t.from_chain)} <ArrowRight className="size-3.5 text-faint" /> {chainName(t.to_chain)}
       </span>
     ) : (
@@ -54,7 +54,7 @@ export function TxList({ items, changed }: { items: Tx[]; changed?: () => void }
                   })()}
                 </span>
                 <span className="min-w-0">
-                  <span className="block truncate text-[14px] font-semibold">{l.title}</span>
+                  <span className="block text-[14px] font-semibold [overflow-wrap:anywhere]">{l.title}</span>
                   <span className="block truncate text-xs text-dim">{l.sub}</span>
                   {t.error && t.state !== 'settled' && <span className="mt-0.5 block truncate text-xs text-bad">{t.error}</span>}
                 </span>

@@ -55,7 +55,7 @@ export default function Staff() {
               {list.data.items.map((s) => (
                 <li key={s.email} className="flex flex-wrap items-center gap-3 px-5 py-3">
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-medium">
+                    <p className="font-medium [overflow-wrap:anywhere]">
                       {s.email} {s.email === me && <span className="text-dim">(you)</span>}
                     </p>
                     <p className="text-xs text-dim">{s.fixed ? 'Set on the server (STAFF_EMAILS)' : `Added ${when(s.addedAt)}${s.addedBy ? ` by ${s.addedBy}` : ''}`}</p>

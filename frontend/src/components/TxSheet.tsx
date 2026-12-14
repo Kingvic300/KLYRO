@@ -72,7 +72,8 @@ function Body({ row, ngn }: { row: Row; ngn: number | null }) {
   const steps = row.status === 'failed' ? (['Sent to the network', 'Failed'] as const) : (['Signed', 'Sent to the network', row.status === 'pending' ? 'Waiting for confirmation' : 'Confirmed'] as const)
   const reached = row.status === 'pending' ? 2 : steps.length
   const share = async () => {
-    const url = row.tx ? `${location.origin}/receipt/${row.tx}` : ''
+    // Only payments have a public receipt; bills, swaps and deposits have none.
+    const url = r ? `${location.origin}/receipt/${row.tx}` : ''
     const text = `Klyro: ${row.title}${url ? ` ${url}` : ''}`
     try {
       if (navigator.share) await navigator.share({ title: 'Klyro payment', text, url: url || undefined })
@@ -168,9 +169,11 @@ function Body({ row, ngn }: { row: Row; ngn: number | null }) {
       {dispute && <DisputeStatus d={dispute} />}
       {row.tx && (
         <div className="flex gap-2">
-          <Link to={`/receipt/${row.tx}`} viewTransition className="flex-1">
-            <Button className="w-full">Full receipt</Button>
-          </Link>
+          {r && (
+            <Link to={`/receipt/${row.tx}`} viewTransition className="flex-1">
+              <Button className="w-full">Full receipt</Button>
+            </Link>
+          )}
           {r?.explorer && (
             <a href={r.explorer} target="_blank" rel="noreferrer" className="flex-1">
               <Button className="w-full">

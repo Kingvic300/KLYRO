@@ -3,12 +3,12 @@ import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { BadgeCheck, ExternalLink } from 'lucide-react'
 import { api } from '../lib/api'
-import { chainName, explorer, label, num, when } from '../lib/format'
+import { explorer, label, num, when } from '../lib/format'
 import { can } from '../lib/roles'
 import { confirm } from '../components/Confirm'
 import { useAdmin } from '../lib/context'
 import { DataTable } from '../components/DataTable'
-import { Card, CopyText, ErrorBox, Sk, SkCard, SkTable, Stat, Button, Input, toast, cx, useLoad } from '../components/ui'
+import { Card, CopyText, ErrorBox, Sk, SkCard, SkTable, Button, Input, toast, cx, useLoad } from '../components/ui'
 import { Value } from '../components/Value'
 import { Avatar, displayName } from './Users'
 import { PageHead } from './Shell'
@@ -59,8 +59,6 @@ export default function User() {
     )
 
   const a = u.data.account
-  const b = u.data.balances
-  const gone = b?.exists === false
   const fees = Number(a.fees_owed_usdc ?? 0)
   const details = Object.entries(a).filter(([k]) => !HEAD.has(k))
 
@@ -90,11 +88,36 @@ export default function User() {
 
       <History address={address} />
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Stat label="USDC" value={gone ? '—' : num(b?.usdc, 2)} sub={gone ? 'Not on the network yet' : b?.exists === null ? 'Could not read the network' : undefined} />
-        <Stat label="XLM" value={gone ? '—' : num(b?.xlm, 2)} />
-        <Stat label="Fees owed" value={`${num(fees, 4)} USDC`} tone={fees > 0 ? 'warn' : undefined} sub={fees > 0 ? 'Collected from their next payment' : 'Nothing owed'} />
-      </div>
+      <Card title="Balances" aside={<span className={cx('text-xs', fees > 0 ? 'font-semibold text-warn' : 'text-dim')}>{fees > 0 ? `Owes ${num(fees, 4)} USDC in fees` : 'No fees owed'}</span>}>
+        {!u.data.holdings ? (
+          <ErrorBox error="Could not read balances." onRetry={u.reload} />
+        ) : (
+          <ul className="grid sm:grid-cols-2 xl:grid-cols-3">
+            {u.data.holdings.map((h) => (
+              <li key={h.chain + h.network + h.address} className="min-w-0 border-b border-line px-4 py-3">
+                <p className="flex items-center justify-between gap-2 text-[13px] font-semibold">
+                  {h.name}
+                  {h.address && (
+                    <CopyText value={h.address} display={`${h.address.slice(0, 6)}…${h.address.slice(-4)}`} className="font-mono text-xs font-normal text-dim" />
+                  )}
+                </p>
+                {h.assets ? (
+                  <dl className="mt-2 space-y-1">
+                    {h.assets.map((x) => (
+                      <div key={x.asset} className="flex justify-between gap-3 text-sm">
+                        <dt className="text-dim">{x.asset}</dt>
+                        <dd className="min-w-0 text-right font-semibold num [overflow-wrap:anywhere]">{num(x.amount, 7)}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                ) : (
+                  <p className={cx('mt-2 text-xs [overflow-wrap:anywhere]', h.error ? 'text-bad' : 'text-dim')}>{h.error ? `Could not read: ${h.error}` : 'No account on this network yet.'}</p>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
 
       <div className="mt-4 grid items-start gap-4 xl:grid-cols-[22rem_minmax(0,1fr)]">
         <Card title="Details">
@@ -205,27 +228,12 @@ function StaffPanel({ address }: { address: string }) {
   )
 }
 
-/** The person's accounts on other chains, their money movements, and what staff did to the wallet. */
+/** The person's money movements, and what staff did to the wallet. */
 function History({ address }: { address: string }) {
   const tx = useLoad(() => api.transactions({ address, limit: 10 }), [address])
-  const other = useLoad(() => api.linkedAccounts(address), [address])
   const audit = useLoad(() => api.browse('audit', { q: address, limit: 8 }), [address])
   return (
     <div className="mb-4 space-y-4">
-      {!!other.data?.items.length && (
-        <Card title="Accounts on other chains">
-          <ul className="divide-y divide-line">
-            {other.data.items.map((a) => (
-              <li key={a.chain + a.address} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-[13px]">
-                <span>
-                  {chainName(a.chain)} {a.network}
-                </span>
-                <span className="font-mono text-xs [overflow-wrap:anywhere]">{a.address}</span>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
       <Card title="Latest transactions">
         {tx.error ? <ErrorBox error={tx.error} onRetry={tx.reload} /> : !tx.data ? <Sk className="m-4 h-24" /> : <TxList items={tx.data.items} />}
       </Card>

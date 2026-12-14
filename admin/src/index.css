@@ -174,3 +174,12 @@
     font-variant-numeric: tabular-nums;
   }
 }
+
+/* iOS zooms the page when a field with text under 16px is focused. Unlayered, so it beats the utilities. */
+@media (max-width: 1023px) and (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}

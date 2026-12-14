@@ -110,7 +110,7 @@ export const api = {
   catalog: () => call<{ resources: ResourceInfo[] }>('GET', '/v1/admin/catalog'),
   browse: (key: string, p: BrowseParams) => call<Page>('GET', `/v1/admin/browse/${key}?${qs(p)}`),
   facets: (key: string) => call<Record<string, { value: string | null; n: number }[]>>('GET', `/v1/admin/facets/${key}`),
-  user: (address: string) => call<{ account: Row; counts: Record<string, number>; balances: { exists: boolean | null; xlm: string | null; usdc: string | null } | null }>('GET', `/v1/admin/users/${address}`),
+  user: (address: string) => call<{ account: Row; counts: Record<string, number>; holdings?: { chain: string; network: string; name: string; address: string | null; assets: { asset: string; amount: string }[] | null; error?: string }[] | null }>('GET', `/v1/admin/users/${address}`),
   overview: () => call<Overview>('GET', '/v1/admin/overview'),
   stats: (days: number) => call<Stats>('GET', `/v1/admin/stats?days=${days}`),
   analytics: () =>

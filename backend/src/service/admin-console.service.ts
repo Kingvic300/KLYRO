@@ -2,8 +2,8 @@ import { Injectable } from '@nestjs/common'
 import type { Ctx } from '../configuration/context'
 import { InjectCtx } from '../configuration/ctx'
 import { notFound } from '../exception/errors'
-import { balances } from './admin/admin'
 import { analytics, browse, catalog, facets, stats, system, userSummary, type BrowseQuery } from './admin/browse'
+import { walletBalances } from './admin/wallet-balances'
 
 @Injectable()
 export class AdminConsoleService {
@@ -23,8 +23,8 @@ export class AdminConsoleService {
 
   /** A wallet's whole picture: profile, counts per table and live balances. */
   async user(address: string) {
-    const [summary, bal] = await Promise.all([userSummary(this.ctx, address), balances(this.ctx, address).catch(() => null)])
-    return { ...summary, balances: bal }
+    const [summary, holdings] = await Promise.all([userSummary(this.ctx, address), walletBalances(this.ctx, address).catch(() => null)])
+    return { ...summary, holdings }
   }
 
   stats(days: number) {
