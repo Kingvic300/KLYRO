@@ -265,8 +265,8 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
                   <TokenLogo symbol={x.asset} network={x.chain} className="size-8" />
                   <span>
                     <span className="block text-sm font-medium leading-tight">{x.asset}</span>
-                    <span className="block text-[11px] text-dim tabular-nums leading-tight">
-                      {ORIGIN_NAME[x.chain]} · {+x.balance.toFixed(x.asset === 'USDC' ? 2 : 4)}
+                    <span className="block text-xs text-dim tabular-nums leading-tight">
+                      {ORIGIN_NAME[x.chain]}, {+x.balance.toFixed(x.asset === 'USDC' ? 2 : 4)}
                     </span>
                   </span>
                 </button>
@@ -308,7 +308,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
           hint={
             own && to.trim().toLowerCase() !== own.toLowerCase() ? (
               <button type="button" className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1 text-dim hover:border-line-strong hover:text-fg" onClick={() => setTo(own)}>
-                <Wallet className="size-3.5" /> Send to myself instead · {short(own)}
+                <Wallet className="size-3.5" /> Send to myself instead, {short(own)}
               </button>
             ) : to && !okTo ? (
               <span className="text-bad">{evmChain ? `An address on ${name} is 0x and 40 hex characters.` : `That doesn't look like a ${name} address.`}</span>
@@ -322,7 +322,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
           {viaCctp ? (
             <>
               <Line k="They get" v={okAmount ? `${amount} USDC, native` : '—'} />
-              <Line k="Fees" v={fee == null ? '—' : gas instanceof Error ? <span className="text-bad">{gas.message}</span> : gasFee == null ? <Loader2 className="ml-auto size-4 animate-spin text-dim" /> : `${+(fee + gasFee).toFixed(6)} USDC`} sub={route?.fees.klyroBps != null ? `Klyro ${(route.fees.klyroBps / 100).toFixed(2)}%${flat ? ` + ${flat}` : ''} · ${name} gas, live · transfer ${route.fees.protocol}` : undefined} />
+              <Line k="Fees" v={fee == null ? '—' : gas instanceof Error ? <span className="text-bad">{gas.message}</span> : gasFee == null ? <Loader2 className="ml-auto size-4 animate-spin text-dim" /> : `${+(fee + gasFee).toFixed(6)} USDC`} sub={route?.fees.klyroBps != null ? `Klyro ${(route.fees.klyroBps / 100).toFixed(2)}%${flat ? ` + ${flat}` : ''}, ${name} gas, live, transfer ${route.fees.protocol}` : undefined} />
               <Line k="You pay" v={total != null ? <span className="font-display text-base font-semibold tabular-nums">{total} USDC</span> : '—'} />
               <Line k="Time" v={<span className="font-normal text-dim">Minutes, once confirmed</span>} />
             </>

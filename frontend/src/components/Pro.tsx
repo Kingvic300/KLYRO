@@ -39,8 +39,7 @@ export function Avatar({ seed, name, size = 40, className, children, variant }: 
   const picked = useAvatarVariant(seed || name)
   const h = hash(faceSeed(seed || name, variant ?? picked))
   const hue = h % 360
-  const hue2 = (hue + 40 + ((h >> 9) % 60)) % 360
-  const bg = `linear-gradient(135deg, hsl(${hue} 78% 78%), hsl(${hue2} 72% 66%))`
+  const bg = `hsl(${hue} 76% 74%)`
   if (children)
     return (
       <span aria-hidden className={cx('grid shrink-0 place-items-center rounded-full font-display font-semibold text-[#1a1a1f] select-none', className)} style={{ width: size, height: size, fontSize: Math.round(size * 0.36), background: bg }}>
@@ -122,7 +121,7 @@ function KlyroFace({ h, hue }: { h: number; hue: number }) {
 /* ------------------------------------------------------------------ amount */
 
 const SIZES = {
-  sm: { main: 'text-sm', minor: 'text-[0.8em]', sub: 'text-[11px]' },
+  sm: { main: 'text-sm', minor: 'text-[0.8em]', sub: 'text-xs' },
   md: { main: 'text-base', minor: 'text-[0.72em]', sub: 'text-xs' },
   lg: { main: 'text-3xl', minor: 'text-[0.55em]', sub: 'text-sm' },
   xl: { main: 'text-5xl sm:text-6xl', minor: 'text-[0.5em]', sub: 'text-sm' },

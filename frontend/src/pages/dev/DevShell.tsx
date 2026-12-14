@@ -29,7 +29,7 @@ function useApiStatus() {
 }
 const STATUS: Record<ApiStatus, { dot: string; text: string }> = {
   checking: { dot: 'bg-faint', text: 'Checking the API…' },
-  up: { dot: 'bg-mint', text: 'API up · Stellar mainnet' },
+  up: { dot: 'bg-mint', text: 'API up, Stellar mainnet' },
   down: { dot: 'bg-bad', text: 'API not responding' },
   unknown: { dot: 'bg-faint', text: "Couldn't check the API" },
 }
@@ -49,7 +49,7 @@ export function DevShell({ children }: { children: ReactNode; wide?: boolean }) 
       <aside className="sticky top-0 hidden h-dvh flex-col border-r border-line bg-panel px-4 py-5 lg:flex">
         <div className="flex items-center gap-2 px-2">
           <Logo to="/console" />
-          <span className="rounded-full bg-raise px-2 py-0.5 text-[11px] font-medium text-dim">Developers</span>
+          <span className="rounded-full bg-raise px-2 py-0.5 text-xs font-medium text-dim">Developers</span>
         </div>
 
         <nav className="mt-8 space-y-1" aria-label="Developer">
@@ -81,7 +81,7 @@ export function DevShell({ children }: { children: ReactNode; wide?: boolean }) 
               </span>
               {api.text}
             </p>
-            <CopyText value={API_BASE} display={API_BASE.replace('https://', '')} className="max-w-full text-[11px] text-dim" />
+            <CopyText value={API_BASE} display={API_BASE.replace('https://', '')} className="max-w-full text-xs text-dim" />
           </div>
           <div className="flex items-center justify-between gap-2 border-t border-line pt-3">
             <NavLink to="/app" className="flex h-10 items-center gap-3 rounded-xl px-3 text-sm text-dim hover:bg-raise/60 hover:text-fg">
@@ -96,7 +96,7 @@ export function DevShell({ children }: { children: ReactNode; wide?: boolean }) 
       <header className="sticky top-0 z-20 border-b border-line bg-panel/90 backdrop-blur lg:hidden">
         <div className="flex h-14 items-center gap-2 px-4">
           <Logo to="/console" />
-          <span className="rounded-full bg-raise px-2 py-0.5 text-[11px] font-medium text-dim">Developers</span>
+          <span className="rounded-full bg-raise px-2 py-0.5 text-xs font-medium text-dim">Developers</span>
           <div className="ml-auto">
             <ThemeToggle />
           </div>

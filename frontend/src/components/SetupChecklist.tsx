@@ -91,7 +91,7 @@ export function SetupChecklist() {
                 <span className="min-w-0 flex-1">
                   <span className={cx('block text-sm font-medium', s.done && 'line-through')}>
                     {s.title}
-                    {s.optional && !s.done && <span className="ml-2 rounded-full bg-raise px-2 py-0.5 text-[10px] font-medium text-dim">Recommended</span>}
+                    {s.optional && !s.done && <span className="ml-2 rounded-full bg-raise px-2 py-0.5 text-xs font-medium text-dim">Recommended</span>}
                   </span>
                   <span className="block text-xs text-dim">{s.why}</span>
                 </span>

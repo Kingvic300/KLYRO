@@ -29,5 +29,5 @@ export function ComingSoon({ title, note }: { title: string; note?: string }) {
 
 /** Small tag for navigation entries that are not live yet. */
 export function SoonTag() {
-  return <span className="ml-auto rounded-full bg-raise px-1.5 py-px text-[10px] font-medium text-faint">Soon</span>
+  return <span className="ml-auto rounded-full bg-raise px-1.5 py-px text-xs font-medium text-faint">Soon</span>
 }

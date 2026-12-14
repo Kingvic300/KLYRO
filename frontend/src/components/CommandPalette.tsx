@@ -11,7 +11,7 @@ const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigat
 
 /** A key cap, for shortcut hints. */
 export function Kbd({ children, className }: { children: ReactNode; className?: string }) {
-  return <kbd className={cx('inline-block min-w-[1.5rem] rounded-md border border-line border-b-2 bg-raise px-1.5 py-0.5 text-center font-mono text-[11px] leading-none text-dim', className)}>{children}</kbd>
+  return <kbd className={cx('inline-block min-w-[1.5rem] rounded-md border border-line border-b-2 bg-raise px-1.5 py-0.5 text-center font-mono text-xs leading-none text-dim', className)}>{children}</kbd>
 }
 
 export interface Command {
@@ -158,7 +158,7 @@ export function CommandPalette({ open, onClose, pages, help = false }: { open: b
             <p className="hidden items-center justify-between gap-3 border-t border-line px-5 py-2.5 text-xs text-faint sm:flex">
               <span className="flex items-center gap-1.5">
                 <Kbd>↑</Kbd>
-                <Kbd>↓</Kbd> to move · <Kbd>Enter</Kbd> to open
+                <Kbd>↓</Kbd> to move, <Kbd>Enter</Kbd> to open
               </span>
               <span className="flex items-center gap-1.5">
                 <Kbd>?</Kbd> shortcuts

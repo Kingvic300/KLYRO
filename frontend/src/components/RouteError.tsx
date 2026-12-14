@@ -2,6 +2,21 @@ import { Link, isRouteErrorResponse, useRouteError } from 'react-router-dom'
 import { RotateCcw } from 'lucide-react'
 import { Mark } from './Logo'
 
+export function NotFound() {
+  return (
+    <div className="grid min-h-dvh place-items-center px-5 text-center">
+      <div className="flex flex-col items-center">
+        <Mark className="size-10" />
+        <h1 className="mt-6 font-display text-3xl font-semibold tracking-tight">This page doesn’t exist</h1>
+        <p className="mt-2 text-dim">The link may be old or mistyped.</p>
+        <Link to="/" className="mt-6 inline-flex h-11 items-center rounded-full bg-acid px-5 text-sm font-medium text-on-acid">
+          Go to the home page
+        </Link>
+      </div>
+    </div>
+  )
+}
+
 /** Shown when a page throws, instead of React Router's developer screen. */
 export function RouteError() {
   const err = useRouteError()

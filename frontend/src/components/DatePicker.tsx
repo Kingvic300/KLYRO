@@ -185,7 +185,7 @@ export function DatePicker({
             </div>
             <div className="grid grid-cols-7 gap-0.5 text-center">
               {DAYS.map((d) => (
-                <span key={d} className="py-1 text-[11px] font-medium text-faint">
+                <span key={d} className="py-1 text-xs font-medium text-faint">
                   {d}
                 </span>
               ))}

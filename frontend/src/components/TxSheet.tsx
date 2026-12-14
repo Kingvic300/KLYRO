@@ -139,7 +139,7 @@ function Body({ row, ngn }: { row: Row; ngn: number | null }) {
               <span className={cx('relative grid size-6 place-items-center rounded-full', bad ? 'bg-bad text-white' : done ? 'bg-mint text-white' : 'border-2 border-line-strong bg-panel')}>
                 {bad ? <X className="size-3.5" strokeWidth={3} /> : done ? <Check className="size-3.5" strokeWidth={3} /> : null}
               </span>
-              <span className={cx('mt-1.5 px-1 text-[11px] leading-tight', done ? 'text-fg' : 'text-dim')}>{s}</span>
+              <span className={cx('mt-1.5 px-1 text-xs leading-tight', done ? 'text-fg' : 'text-dim')}>{s}</span>
             </li>
           )
         })}

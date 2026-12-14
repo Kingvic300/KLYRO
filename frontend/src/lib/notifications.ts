@@ -100,7 +100,7 @@ async function gather(address: string) {
   // A token bought with naira lands on another chain: news once Klyro has seen it arrive there.
   for (const o of buys?.items ?? []) {
     if (o.to.chain === 'stellar' || o.stage !== 'COMPLETED') continue
-    out.push({ id: `buy:${o.id}`, kind: 'money', title: `Received ${o.expectedOut ? `${+o.expectedOut} ` : ''}${o.to.symbol}`, body: `Bought with naira · in your ${o.to.chainName} wallet`, at: Date.parse(o.createdAt), to: '/app/history?filter=in' })
+    out.push({ id: `buy:${o.id}`, kind: 'money', title: `Received ${o.expectedOut ? `${+o.expectedOut} ` : ''}${o.to.symbol}`, body: `Bought with naira, in your ${o.to.chainName} wallet`, at: Date.parse(o.createdAt), to: '/app/history?filter=in' })
   }
   for (const i of incoming?.items ?? []) {
     const amount = i.amount.replace(/\.?0+$/, '')

@@ -17,7 +17,7 @@ export function Bars({ title, series, value = (d) => d.n, format = (n) => n.toLo
           </div>
         ))}
       </div>
-      <div className="mt-2 flex justify-between text-[11px] text-faint">
+      <div className="mt-2 flex justify-between text-xs text-faint">
         <span>{series[0]?.day.slice(5)}</span>
         <span>{series.at(-1)?.day.slice(5)}</span>
       </div>
@@ -85,7 +85,7 @@ export function Trend({ series, value = (d) => d.n, format = (n) => n.toLocaleSt
         <line x1={x(h)} x2={x(h)} y1="0" y2={H} stroke="var(--k-line-strong)" vectorEffect="non-scaling-stroke" />
         <circle cx={x(h)} cy={y(vals[h] ?? 0)} r="4" fill="var(--k-panel)" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" />
       </svg>
-      <div className="mt-2 flex justify-between text-[11px] text-faint">
+      <div className="mt-2 flex justify-between text-xs text-faint">
         <span>{series[0]?.day.slice(5)}</span>
         <span>{series.at(-1)?.day.slice(5)}</span>
       </div>

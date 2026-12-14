@@ -36,7 +36,7 @@ export function TokenLogo({ symbol, network, className }: { symbol: string; /** 
       {file && !broken ? (
         <img src={`/tokens/${file}.webp`} alt="" draggable={false} onError={() => setBroken(true)} className="size-full rounded-full object-cover" />
       ) : (
-        <span className="grid size-full place-items-center rounded-full font-display text-[9px] font-bold text-white" style={{ background: TOKEN_COLOR[sym] ?? 'var(--k-fg, #222)' }}>
+        <span className="grid size-full place-items-center rounded-full font-display text-xs font-bold text-white" style={{ background: TOKEN_COLOR[sym] ?? 'var(--k-fg, #222)' }}>
           {sym.slice(0, 4)}
         </span>
       )}
@@ -54,7 +54,7 @@ export function NetworkLogo({ network, className }: { network: string; className
       {file && !broken ? (
         <img src={`/tokens/${file}.webp`} alt="" draggable={false} onError={() => setBroken(true)} className="size-full rounded-full object-cover" />
       ) : (
-        <span className="grid size-full place-items-center rounded-full bg-raise font-display text-[11px] font-bold text-dim">{network.charAt(0).toUpperCase()}</span>
+        <span className="grid size-full place-items-center rounded-full bg-raise font-display text-xs font-bold text-dim">{network.charAt(0).toUpperCase()}</span>
       )}
     </span>
   )

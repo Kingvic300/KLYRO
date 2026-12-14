@@ -217,7 +217,6 @@ export default function LockScreen() {
 
   return (
     <div className="relative grid min-h-dvh place-items-center overflow-hidden px-5 py-10">
-      <div className="grid-field pointer-events-none absolute inset-0 [mask-image:radial-gradient(circle_at_50%_30%,black,transparent_65%)]" />
       <motion.div
         variants={stage}
         initial={calm ? false : 'hidden'}

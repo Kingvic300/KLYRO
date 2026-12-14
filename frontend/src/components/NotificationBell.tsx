@@ -65,7 +65,7 @@ export function NotificationBell() {
       >
         <Bell className="size-[18px]" />
         {n.unread > 0 && (
-          <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} className="absolute top-1.5 right-1.5 grid min-w-4 place-items-center rounded-full bg-bad px-1 text-[10px] leading-4 font-semibold text-white ring-2 ring-panel">
+          <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} className="absolute top-1.5 right-1.5 grid min-w-4 place-items-center rounded-full bg-bad px-1 text-xs leading-4 font-semibold text-white ring-2 ring-panel">
             {n.unread > 9 ? '9+' : n.unread}
           </motion.span>
         )}
@@ -147,7 +147,7 @@ export function NotificationBell() {
                           <span className="min-w-0 flex-1">
                             <span className={cx('block text-sm', unread ? 'font-semibold' : 'font-medium')}>{x.title}</span>
                             {x.body && <span className="block truncate text-xs text-dim">{x.body}</span>}
-                            <span className="mt-0.5 block text-[11px] text-faint">{ago(x.at)}</span>
+                            <span className="mt-0.5 block text-xs text-faint">{ago(x.at)}</span>
                           </span>
                           {unread && <span aria-label="Unread" className="mt-1.5 size-2 shrink-0 rounded-full bg-acid-ink" />}
                         </button>

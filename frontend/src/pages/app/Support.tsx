@@ -94,7 +94,7 @@ export default function Support() {
                 {open.messages.map((m) => (
                   <li key={m.id} className={cx('max-w-[85%] rounded-2xl border border-line px-3.5 py-2.5 text-sm whitespace-pre-wrap [overflow-wrap:anywhere]', m.fromStaff ? 'bg-raise' : 'ml-auto')}>
                     {m.body}
-                    <span className="mt-1 block text-[11px] text-dim">
+                    <span className="mt-1 block text-xs text-dim">
                       {m.author}, {ago(Date.parse(m.at))}
                     </span>
                   </li>

@@ -77,7 +77,7 @@ function HardwareGuide() {
   async function add() {
     setBusy(true)
     try {
-      const rec = await createPasskey(`${account.passkey.label} · ${routes.find((r) => r.id === route)!.title}`)
+      const rec = await createPasskey(`${account.passkey.label}, ${routes.find((r) => r.id === route)!.title}`)
       const ok = await approve(addSignerPlan(rec.label, rec.publicKey, 'webauthn', rec.credentialId))
       if (ok) {
         // The hardware passkey becomes the main signer; the old one stays as a backup signer.
@@ -426,14 +426,13 @@ export default function Settings() {
     <>
       {/* Profile */}
       <motion.div variants={rise} className="theme-dark relative mb-8 overflow-hidden rounded-[28px] bg-panel p-6 text-fg sm:p-8">
-        <div className="grid-field pointer-events-none absolute inset-0 opacity-60 [mask-image:radial-gradient(ellipse_at_90%_0%,black,transparent_70%)]" />
         <div className="relative flex flex-wrap items-center gap-5">
           <button type="button" onClick={() => stellarAddress && setPanel('face')} disabled={!stellarAddress} aria-label="Choose your face" className="rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-acid enabled:cursor-pointer">
             <Avatar seed={stellarAddress ?? account.passkey.label} name={account.passkey.label} size={64} />
           </button>
           <div className="min-w-0 flex-1">
             <h1 className="font-display text-3xl font-semibold tracking-tight">{account.passkey.label}</h1>
-            {dep ? <CopyText value={dep.address} display={`${short(dep.address, 8)} · memo ${dep.memo}`} className="mt-1 text-sm text-dim" /> : <Link to="/app/receive" className="mt-1 block text-sm text-dim underline underline-offset-2">Your deposit address</Link>}
+            {dep ? <CopyText value={dep.address} display={`${short(dep.address, 8)}, memo ${dep.memo}`} className="mt-1 text-sm text-dim" /> : <Link to="/app/receive" className="mt-1 block text-sm text-dim underline underline-offset-2">Your deposit address</Link>}
           </div>
         </div>
       </motion.div>

@@ -164,7 +164,7 @@ function SectionTabs({ pathname }: { pathname: string }) {
             ) : (
               t.label
             )}
-            {t.soon && <span className="ml-1.5 rounded-full bg-raise px-1.5 py-px align-middle text-[10px] font-medium text-faint">Soon</span>}
+            {t.soon && <span className="ml-1.5 rounded-full bg-raise px-1.5 py-px align-middle text-xs font-medium text-faint">Soon</span>}
             {on && <motion.span layoutId="section-tab" className="absolute inset-x-2 -bottom-px h-[3px] rounded-full bg-acid" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
           </NavLink>
         )
@@ -174,7 +174,7 @@ function SectionTabs({ pathname }: { pathname: string }) {
 }
 
 
-const sectionLabel = 'mb-2.5 px-1 text-[12px] font-semibold tracking-[0.12em] text-dim uppercase'
+const sectionLabel = 'mb-2.5 px-1 text-[12px] font-semibold text-dim'
 
 /** Phones: everything not in the tab bar. Money as big tiles, Manage as a list, Explore as chips. */
 function MenuSheet({ here, onGo, onClose }: { here?: Item; onGo: (to: string) => void; onClose: () => void }) {
@@ -265,7 +265,7 @@ function MenuSheet({ here, onGo, onClose }: { here?: Item; onGo: (to: string) =>
             >
               <n.icon className="size-[18px]" strokeWidth={1.7} />
               {n.label}
-              {n.soon && <span className="text-[10px] text-faint">Soon</span>}
+              {n.soon && <span className="text-xs text-faint">Soon</span>}
             </motion.button>
           ))}
         </div>
@@ -359,7 +359,7 @@ function AccountMenu() {
         <Avatar seed={stellarAddress ?? account.passkey.label} name={account.passkey.label} size={32} />
         <span className="hidden text-left leading-tight sm:block">
           <span className="block max-w-32 truncate text-[13px] font-medium">{account.passkey.label}</span>
-          <span className="block max-w-32 truncate text-[11px] text-dim">{me?.name ? `@${me.name}` : 'Get a @username'}</span>
+          <span className="block max-w-32 truncate text-xs text-dim">{me?.name ? `@${me.name}` : 'Get a @username'}</span>
         </span>
       </button>
       <AnimatePresence>
@@ -414,10 +414,10 @@ function AccountMenu() {
               {/* Where money comes in: one row per network, each opening its own address on Receive. */}
               {stellarAddress && (
                 <div className="mt-2 rounded-2xl border border-line px-3.5 py-2.5">
-                  <span className="block text-[11px] text-faint">Receive on</span>
+                  <span className="block text-xs text-faint">Receive on</span>
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
                     {nets.map((n) => (
-                      <button key={n.id} onClick={() => nav(`/app/receive?from=wallet&net=${n.id}`)} className="rounded-full bg-raise px-2.5 py-1 text-[11px] font-medium text-dim hover:text-fg">
+                      <button key={n.id} onClick={() => nav(`/app/receive?from=wallet&net=${n.id}`)} className="rounded-full bg-raise px-2.5 py-1 text-xs font-medium text-dim hover:text-fg">
                         {n.label}
                       </button>
                     ))}
@@ -440,7 +440,7 @@ function AccountMenu() {
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ delay: 0.05 + i * 0.04 }}
                     onClick={() => nav(q.to)}
-                    className="group flex flex-col items-center gap-1.5 rounded-xl py-2 text-[11px] font-medium text-dim hover:text-fg"
+                    className="group flex flex-col items-center gap-1.5 rounded-xl py-2 text-xs font-medium text-dim hover:text-fg"
                   >
                     <span className={cx('grid size-11 place-items-center rounded-full transition-transform group-hover:-translate-y-0.5 group-active:scale-95', q.primary ? 'bg-acid text-on-acid' : 'bg-raise text-fg')}>
                       <q.icon className="size-[18px]" strokeWidth={2} />
@@ -581,7 +581,7 @@ export default function AppShell() {
             >
               <Search className="size-4" />
               <span className="flex-1 text-left">Search pages and actions</span>
-              <kbd className="rounded-md border border-line bg-panel px-1.5 py-0.5 font-mono text-[11px]">{isMac ? '⌘' : 'Ctrl'} K</kbd>
+              <kbd className="rounded-md border border-line bg-panel px-1.5 py-0.5 font-mono text-xs">{isMac ? '⌘' : 'Ctrl'} K</kbd>
             </button>
             <div className="ml-auto flex shrink-0 items-center gap-1 lg:flex-1 lg:justify-end lg:gap-1.5">
               {/* Phones: the round buttons sit together in one glass capsule. */}
@@ -629,7 +629,7 @@ export default function AppShell() {
                 end={n.end}
                 onClick={() => haptic()}
                 aria-current={active ? 'page' : undefined}
-                className={cx('relative flex h-full flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-medium transition-colors', active ? 'font-semibold text-on-acid' : 'text-dim')}
+                className={cx('relative flex h-full flex-col items-center justify-center gap-0.5 rounded-full text-xs font-medium transition-colors', active ? 'font-semibold text-on-acid' : 'text-dim')}
               >
                 {active && <motion.span layoutId="tab-active" className="absolute inset-0 rounded-full bg-acid" transition={{ type: 'spring', stiffness: 520, damping: 38 }} />}
                 <n.icon className="relative size-[21px]" strokeWidth={active ? 2.1 : 1.7} />
@@ -644,7 +644,7 @@ export default function AppShell() {
                 onClick={() => (haptic(), setMore(true))}
                 aria-label="Menu"
                 aria-expanded={more}
-                className={cx('relative flex h-full flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-medium', onMenu ? 'font-semibold text-on-acid' : 'text-dim')}
+                className={cx('relative flex h-full flex-col items-center justify-center gap-0.5 rounded-full text-xs font-medium', onMenu ? 'font-semibold text-on-acid' : 'text-dim')}
               >
                 {onMenu && <motion.span layoutId="tab-active" className="absolute inset-0 rounded-full bg-acid" transition={{ type: 'spring', stiffness: 520, damping: 38 }} />}
                 <MenuIcon className="relative size-[21px]" strokeWidth={onMenu ? 2.1 : 1.7} />

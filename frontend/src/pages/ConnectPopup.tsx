@@ -311,7 +311,7 @@ export default function ConnectPopup() {
             {req.action === 'pay' && payReq && address && balance !== null && (
               <p className="flex items-center gap-2 text-xs text-dim">
                 <Wallet className="size-3.5" /> Your balance: {+balance.toFixed(7)} {payReq.asset}
-                {Number(amount) > balance && <span className="text-warn">· you can add money in the next step</span>}
+                {Number(amount) > balance && <span className="text-warn">, you can add money in the next step</span>}
               </p>
             )}
             {req.action === 'sign' && <pre className="max-h-40 overflow-y-auto rounded-xl bg-raise p-3 text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{req.message}</pre>}

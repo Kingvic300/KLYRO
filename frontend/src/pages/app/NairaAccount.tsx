@@ -67,7 +67,7 @@ function RateStrip() {
       ) : (
         <p className="mt-0.5 font-display text-xl font-semibold tabular-nums">{v.rate ? naira(v.rate) : '—'}</p>
       )}
-      <p className="mt-0.5 truncate text-xs text-faint">{v?.rate ? `${v.feeBps / 100}% fee · ${hint}` : hint}</p>
+      <p className="mt-0.5 truncate text-xs text-faint">{v?.rate ? `${v.feeBps / 100}% fee, ${hint}` : hint}</p>
     </div>
   )
   return (
@@ -232,8 +232,8 @@ function NairaActivity() {
                     <p className={cx('shrink-0 font-mono text-xs', o.usdc.startsWith('+') ? 'text-mint' : 'text-dim')}>{o.usdc} USDC</p>
                   </div>
                   <p className="mt-0.5 truncate text-xs text-dim">
-                    <span className={cx('font-medium', STAGE_TONE[o.stage])}>{STAGE_LABEL[o.stage]}</span> · {when(o.at)}
-                    {o.detail && ` · ${o.detail}`}
+                    <span className={cx('font-medium', STAGE_TONE[o.stage])}>{STAGE_LABEL[o.stage]}</span>, {when(o.at)}
+                    {o.detail && `, ${o.detail}`}
                   </p>
                   {o.cancel && (
                     <button

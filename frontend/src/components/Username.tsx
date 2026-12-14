@@ -118,7 +118,7 @@ export function UsernameEditor() {
               <>
                 <CopyText value={`@${me.name}`} display={`@${me.name}`} />
                 <span className={cx('block', due && 'text-warn')}>
-                  {left! < 0 ? `Expired. Renew within ${Math.max(0, me.graceDays + left!)} days to keep it.` : `Paid until ${new Date(me.expiresAt!).toLocaleDateString()} · $${+price}/year`}
+                  {left! < 0 ? `Expired. Renew within ${Math.max(0, me.graceDays + left!)} days to keep it.` : `Paid until ${new Date(me.expiresAt!).toLocaleDateString()}, $${+price}/year`}
                 </span>
               </>
             ) : (
@@ -130,7 +130,7 @@ export function UsernameEditor() {
           <span className="flex gap-2">
             {me.name && (
               <Button variant={due ? 'primary' : 'quiet'} disabled={busy} onClick={() => pay(me.name!)}>
-                {busy && <Loader2 className="size-4 animate-spin" />} Renew · {span(months)} · ${total}
+                {busy && <Loader2 className="size-4 animate-spin" />} Renew, {span(months)}, ${total}
               </Button>
             )}
             <Button variant={me.name ? 'quiet' : 'primary'} onClick={() => setEditing(true)}>
@@ -151,7 +151,7 @@ export function UsernameEditor() {
               onClick={() => setMonths(m)}
               className={cx('h-8 rounded-full px-3 text-xs font-medium transition-colors', months === m ? 'bg-acid text-on-acid' : 'bg-raise text-dim hover:text-fg')}
             >
-              {span(m)} · ${rentFor(price, m)}
+              {span(m)}, ${rentFor(price, m)}
             </button>
           ))}
         </div>
@@ -167,7 +167,7 @@ export function UsernameEditor() {
           <div className="flex items-end gap-2">
             <Field className="flex-1" label="3 to 20 letters, digits or _" placeholder="tolu" maxLength={21} autoFocus value={draft} onChange={(e) => setDraft(e.target.value.replace(/^@/, '').toLowerCase())} />
             <Button type="submit" variant="primary" disabled={busy || !quote?.available}>
-              {busy && <Loader2 className="size-4 animate-spin" />} Rent · ${total}
+              {busy && <Loader2 className="size-4 animate-spin" />} Rent, ${total}
             </Button>
             <Button type="button" variant="quiet" onClick={() => (setEditing(false), setDraft(''))}>
               Cancel

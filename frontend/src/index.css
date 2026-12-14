@@ -1,11 +1,11 @@
 @import 'tailwindcss';
 @import '@fontsource-variable/sora';
-@import '@fontsource-variable/manrope';
+@import '@fontsource-variable/atkinson-hyperlegible-next';
 @import '@fontsource-variable/jetbrains-mono';
 
 @theme inline {
   --font-display: 'Sora Variable', system-ui, sans-serif;
-  --font-sans: 'Manrope Variable', system-ui, sans-serif;
+  --font-sans: 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
 
   --color-ink: var(--k-ink);
@@ -115,15 +115,14 @@
   --k-line-strong: rgb(28 22 16 / 0.18);
   --k-fg: #17130f;
   --k-dim: #5f584f;
-  --k-faint: #9a9287;
+  --k-faint: #6f685e;
   --k-accent: #ff5b2e;
   --k-accent-hi: #f04a1c;
-  --k-accent-ink: #c2390f;
+  --k-accent-ink: #b5340c;
   --k-on-accent: #1a0b05;
-  --k-mint: #0b9b6c;
-  --k-warn: #b45309;
-  --k-bad: #d92d2d;
-  --k-grid: rgb(28 22 16 / 0.045);
+  --k-mint: #077050;
+  --k-warn: #9a4707;
+  --k-bad: #bc2020;
   --k-shadow: 0 1px 2px rgb(16 16 28 / 0.04), 0 8px 24px -12px rgb(16 16 28 / 0.12);
   /* Three elevations: resting cards, raised controls, floating sheets and dialogs. */
   --k-shadow-1: 0 1px 2px rgb(16 16 28 / 0.04), 0 2px 8px -4px rgb(16 16 28 / 0.06);
@@ -150,7 +149,7 @@
   --k-line-strong: rgb(255 255 255 / 0.15);
   --k-fg: #f6f3ee;
   --k-dim: #a8a197;
-  --k-faint: #6f6960;
+  --k-faint: #958e83;
   --k-accent: #ff6a3d;
   --k-accent-hi: #ff8a63;
   --k-accent-ink: #ff7a52;
@@ -158,7 +157,6 @@
   --k-mint: #34e0a1;
   --k-warn: #ffb547;
   --k-bad: #ff6b6b;
-  --k-grid: rgb(255 255 255 / 0.03);
   --k-shadow: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 12px 32px -16px rgb(0 0 0 / 0.6);
   --k-shadow-1: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 4px 12px -8px rgb(0 0 0 / 0.5);
   --k-shadow-2: var(--k-shadow);
@@ -269,9 +267,6 @@
     z-index: -1;
     border-radius: inherit;
     pointer-events: none;
-    background:
-      radial-gradient(120% 80% at 20% -10%, var(--k-glass-sheen), transparent 55%),
-      linear-gradient(to bottom, var(--k-glass-sheen-2), transparent 40%);
   }
   /* Glass on phones only: wide screens keep their own cards. */
   @media (min-width: 1024px) {
@@ -307,13 +302,6 @@
     --k-glass-tint: color-mix(in oklab, var(--k-accent) 82%, transparent);
     --k-glass-sheen: rgb(255 255 255 / 0.55);
     --k-glass-rim: rgb(255 255 255 / 0.7);
-  }
-  .grid-field {
-    background-image:
-      linear-gradient(to right, var(--k-grid) 1px, transparent 1px),
-      linear-gradient(to bottom, var(--k-grid) 1px, transparent 1px);
-    background-size: 64px 64px;
-    mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, black 25%, transparent 75%);
   }
   /* Small secondary label. Sentence case, no tracking. */
   .micro {
@@ -470,5 +458,12 @@ select:-webkit-autofill {
   .stack-table td.stack-block::before {
     display: block;
     margin-bottom: 0.125rem;
+  }
+}
+
+/* Anything clickable says so. */
+@layer base {
+  button:not(:disabled), [role='button'], summary, select, label[for] {
+    cursor: pointer;
   }
 }

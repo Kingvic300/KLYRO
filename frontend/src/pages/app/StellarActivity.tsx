@@ -262,12 +262,12 @@ export function HistoryRows({ rows, actions = true }: { rows: Row[]; actions?: b
                   <span className="min-w-0 flex-1">
                     <span className="flex min-w-0 items-center gap-2">
                       <span className={cx('truncate text-sm font-medium', r.status === 'failed' && 'text-bad')}>{r.name}</span>
-                      {r.refund && <span className="shrink-0 rounded-md border border-warn/40 px-1.5 text-[11px] font-medium text-warn">{r.refund === 'back' ? 'Refund' : 'Refunded'}</span>}
+                      {r.refund && <span className="shrink-0 rounded-md border border-warn/40 px-1.5 text-xs font-medium text-warn">{r.refund === 'back' ? 'Refund' : 'Refunded'}</span>}
                     </span>
                     <span className="block truncate text-xs text-dim">
-                      {new Date(r.at).toLocaleTimeString(undefined, { timeStyle: 'short' })} · {r.refund === 'back' ? 'Sent back to you' : r.kind === 'swap' ? 'Swapped' : r.dir === 'in' ? 'Received' : r.kind === 'bill' ? 'Bill' : r.kind === 'cashout' ? 'Cash out' : 'Sent'}
+                      {new Date(r.at).toLocaleTimeString(undefined, { timeStyle: 'short' })}, {r.refund === 'back' ? 'Sent back to you' : r.kind === 'swap' ? 'Swapped' : r.dir === 'in' ? 'Received' : r.kind === 'bill' ? 'Bill' : r.kind === 'cashout' ? 'Cash out' : 'Sent'}
                       {r.via ? ` ${r.via}` : ''}
-                      {r.status === 'failed' ? ' · failed' : r.status === 'pending' ? ' · pending' : ''}
+                      {r.status === 'failed' ? ', failed' : r.status === 'pending' ? ', pending' : ''}
                     </span>
                   </span>
                 </button>

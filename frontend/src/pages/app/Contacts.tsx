@@ -105,7 +105,7 @@ export default function Contacts() {
                           ) : (
                             <span className="truncate font-medium">{c.name}</span>
                           )}
-                          <span className="shrink-0 rounded-full border border-line px-2 py-0.5 text-[11px] text-dim">{CHAINS[c.chain ?? 'solana'].name}</span>
+                          <span className="shrink-0 rounded-full border border-line px-2 py-0.5 text-xs text-dim">{CHAINS[c.chain ?? 'solana'].name}</span>
                         </span>
                         <CopyText value={c.address} display={short(c.address, 6)} className="text-xs text-dim" />
                       </span>

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { motion } from 'motion/react'
-import { ArrowDownLeft, ArrowRight, Banknote, Eye, Link2, Plus, Search, Sparkles, Star, Trash2, TrendingDown, TrendingUp, Wallet } from 'lucide-react'
+import { ArrowDownLeft, ArrowRight, Banknote, Eye, Link2, Plus, Search, Lightbulb, Star, Trash2, TrendingDown, TrendingUp, Wallet } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { Allocation, Bars, LineChart, Sparkline } from '../../components/Charts'
 import { SignInPrompt, StellarGate, usePrivate, useStellarState } from '../../components/StellarGate'
@@ -128,7 +128,7 @@ function Inner() {
             <HistoryButton />
           </div>
           <p className="mt-1 text-sm text-dim tabular-nums">
-            {rate ? <>{usd(total)} · ₦{rate.toLocaleString('en-NG', { maximumFractionDigits: 2 })} per $1</> : 'Naira rate loading…'}
+            {rate ? <>{usd(total)}, ₦{rate.toLocaleString('en-NG', { maximumFractionDigits: 2 })} per $1</> : 'Naira rate loading…'}
           </p>
           <p className={cx('mt-1 flex items-center gap-1 text-sm', dayChange >= 0 ? 'text-mint' : 'text-bad')}>
             {dayChange >= 0 ? <TrendingUp className="size-4" /> : <TrendingDown className="size-4" />}
@@ -267,7 +267,7 @@ function AddMoney() {
 function Spending() {
   const ins = usePrivate((a) => stellar.insights(a))
   return (
-    <Panel className="lg:col-span-2" label="Spending" aside={<Sparkles className="size-3.5 text-dim" />}>
+    <Panel className="lg:col-span-2" label="Spending" aside={<Lightbulb className="size-3.5 text-dim" />}>
       {ins.needsSignIn ? (
         <SignInPrompt onSignIn={ins.signIn} what="your spending" />
       ) : !ins.data ? (
@@ -341,7 +341,7 @@ function Watchlist() {
                   <Sparkline values={spark[id] ?? []} up={ch >= 0} />
                   <span className="w-20 text-right">
                     <span className="block font-mono text-sm">{p ? usd(p.usd) : '…'}</span>
-                    <span className={cx('block text-[11px]', ch >= 0 ? 'text-mint' : 'text-bad')}>
+                    <span className={cx('block text-xs', ch >= 0 ? 'text-mint' : 'text-bad')}>
                       {ch >= 0 ? '+' : ''}
                       {ch.toFixed(2)}%
                     </span>
@@ -408,7 +408,7 @@ export function ActivitySearch() {
               Understood as:{' '}
               {Object.entries(res.data.filter)
                 .map(([k, v]) => `${k} ${Array.isArray(v) ? v.join('/') : typeof v === 'string' && v.includes('T') ? new Date(v).toLocaleDateString() : v}`)
-                .join(' · ') || 'everything'}
+                .join(', ') || 'everything'}
               . {res.data.items.length} result{res.data.items.length === 1 ? '' : 's'}, {usd(res.data.totalUsd)} in total.
             </p>
             {res.data.items.length === 0 ? (
@@ -419,7 +419,7 @@ export function ActivitySearch() {
                   <li key={i.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
                     <span className={cx(i.status === 'failed' && 'text-bad')}>{i.title}</span>
                     <span className="shrink-0 text-xs text-dim">
-                      {i.usd ? `${usd(i.usd)} · ` : ''}
+                      {i.usd ? `${usd(i.usd)}, ` : ''}
                       {new Date(i.at).toLocaleString()}
                       {i.tx && i.kind === 'transfer' && (
                         <a href={`/receipt/${i.tx}`} className="ml-2 text-acid-ink">

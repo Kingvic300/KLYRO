@@ -116,12 +116,12 @@ function RequestsInner() {
                 <div className="min-w-0">
                   <p className="text-sm">
                     {r.amount ?? 'Any amount'} {r.asset}
-                    {r.memo && <span className="text-dim"> · {r.memo}</span>}
+                    {r.memo && <span className="text-dim">, {r.memo}</span>}
                   </p>
                   <p className="flex items-center gap-1 text-xs text-dim">
                     {r.payer && (
                       <>
-                        <BellRing className="size-3" /> Asked {nameFor(r.payer) ?? short(r.payer)} ·{' '}
+                        <BellRing className="size-3" /> Asked {nameFor(r.payer) ?? short(r.payer)} ,{' '}
                       </>
                     )}
                     {ago(new Date(r.createdAt).getTime())}

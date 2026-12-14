@@ -36,7 +36,7 @@ const TOKEN_TONE: Record<string, string> = {
 }
 export function TokenBadge({ symbol, className }: { symbol: string; className?: string }) {
   if (hasTokenLogo(symbol)) return <TokenLogo symbol={symbol} className={className} />
-  return <span className={cx('grid size-8 shrink-0 place-items-center rounded-full font-display text-[10px] font-bold', TOKEN_TONE[symbol] ?? 'bg-raise text-fg', className)}>{symbol.slice(0, 4)}</span>
+  return <span className={cx('grid size-8 shrink-0 place-items-center rounded-full font-display text-xs font-bold', TOKEN_TONE[symbol] ?? 'bg-raise text-fg', className)}>{symbol.slice(0, 4)}</span>
 }
 
 /** Each coin once, preferring the chain it belongs to (SOL on Solana, not a copy of it elsewhere). */
@@ -168,7 +168,7 @@ function TokenSheet({ side, current, tokens, onPick, onClose }: { side: 'pay' | 
             ) : (
               others.length > 0 && (
                 <>
-                  <p className="px-3 pt-4 pb-1 text-xs font-medium text-faint">{chain ? `On ${chains.find(([k]) => k === chain)?.[1]}` : 'On other chains'} · opens Send</p>
+                  <p className="px-3 pt-4 pb-1 text-xs font-medium text-faint">{chain ? `On ${chains.find(([k]) => k === chain)?.[1]}` : 'On other chains'}, opens Send</p>
                   <ul>
                     {others.map((d) =>
                       row(d.assetId, d.symbol, d.chainName, d.symbol, `On ${d.chainName}`, false, () => toSend(d), true),
@@ -193,7 +193,7 @@ function Side({ label, asset, value, balance, dark, onPick, onMax }: { label: st
         {balance !== undefined &&
           (onMax ? (
             <button type="button" onClick={onMax} className="text-xs text-dim hover:text-fg" aria-label={`Use the most ${asset} you can`}>
-              Balance {balance} {asset} · <span className="font-semibold text-acid-ink">Max</span>
+              Balance {balance} {asset}, <span className="font-semibold text-acid-ink">Max</span>
             </button>
           ) : (
             <p className="text-xs text-dim">

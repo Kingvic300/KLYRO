@@ -210,7 +210,7 @@ export function addGuardianPlan(label: string, address: string): Plan {
   return {
     id: b.id,
     title: 'Add guardian',
-    summary: `${label} · ${short(address, 6)}`,
+    summary: `${label}, ${short(address, 6)}`,
     feePayer: b.feePayer,
     risks,
     logKind: 'guardian',
@@ -261,7 +261,7 @@ export function recoveryConfigPlan(threshold: number, timelockHours: number): Pl
   return {
     id: b.id,
     title: 'Update recovery rules',
-    summary: `${threshold} of ${s.guardians.length} guardians · ${timelockHours}h timelock`,
+    summary: `${threshold} of ${s.guardians.length} guardians, ${timelockHours}h timelock`,
     feePayer: b.feePayer,
     risks,
     logKind: 'recovery',
@@ -406,7 +406,7 @@ export function addSignerPlan(label: string, publicKey: string, kind: 'webauthn'
   return {
     id: b.id,
     title: 'Add signer',
-    summary: `${label} · ${kind === 'browser' ? 'browser key' : 'passkey'}`,
+    summary: `${label}, ${kind === 'browser' ? 'browser key' : 'passkey'}`,
     feePayer: b.feePayer,
     risks: [{ level: 'info', text: 'Either signer can approve transactions. Remove the old one if a device is lost.' }],
     logKind: 'guardian',
@@ -433,7 +433,7 @@ export function emailGuardianPlan(email: string, guardian: string): Plan {
     apply: () => {
       setState((st) => ({
         ...st,
-        guardians: [...st.guardians.filter((g) => g.address !== guardian), { id: uid(), label: `Email · ${email}`, address: guardian, addedAt: Date.now() }],
+        guardians: [...st.guardians.filter((g) => g.address !== guardian), { id: uid(), label: `Email, ${email}`, address: guardian, addedAt: Date.now() }],
         email: st.email ? { ...st.email, guardian } : st.email,
       }))
       log({ kind: 'guardian', title: 'Email guardian added', detail: email, status: 'signed' })
@@ -484,7 +484,7 @@ export function cancelRecoveryPlan(r: { id: string; newSigner: { publicKey: stri
   return {
     id: b.id,
     title: 'Cancel recovery',
-    summary: `Request ${r.id.slice(0, 8)} · ${r.approvals}/${r.threshold} approvals`,
+    summary: `Request ${r.id.slice(0, 8)}, ${r.approvals}/${r.threshold} approvals`,
     feePayer: b.feePayer,
     risks: [{ level: 'info', text: 'Stops this recovery. Your current passkeys keep control of the account.' }],
     logKind: 'recovery',

@@ -43,7 +43,7 @@ const PHONE_CATS = ['airtime', 'data']
 const ordinal = (n: number) => `${n}${[11, 12, 13].includes(n % 100) ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`
 
 function ProviderMark({ name, className }: { name: string; className?: string }) {
-  return <span className={cx('grid size-9 shrink-0 place-items-center rounded-full font-display text-[11px] font-bold', BRAND[name] ?? 'bg-fg text-ink', className)}>{name.replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase()}</span>
+  return <span className={cx('grid size-9 shrink-0 place-items-center rounded-full font-display text-xs font-bold', BRAND[name] ?? 'bg-fg text-ink', className)}>{name.replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase()}</span>
 }
 
 const statusTone = { delivered: 'acid', paid: 'warn', awaiting_payment: 'dim', failed: 'bad', refunded: 'dim', expired: 'dim', cancelled: 'dim' } as const
@@ -274,10 +274,10 @@ function Inner() {
                 {billers.map((b) => (
                   <span key={b.id} className="group flex shrink-0 items-center rounded-full border border-line bg-panel pr-1 transition-colors hover:border-acid-ink">
                     <button onClick={() => openBiller(b)} className="flex items-center gap-2 py-1 pr-1 pl-1">
-                      <ProviderMark name={b.provider} className="size-7 text-[9px]" />
+                      <ProviderMark name={b.provider} className="size-7 text-xs" />
                       <span className="text-left leading-tight">
                         <span className="block text-sm font-medium">{b.label}</span>
-                        <span className="block text-[11px] text-dim">{naira(b.amountNgn)}</span>
+                        <span className="block text-xs text-dim">{naira(b.amountNgn)}</span>
                       </span>
                     </button>
                     <button onClick={() => setState((st) => ({ ...st, billers: st.billers.filter((x) => x.id !== b.id) }))} className="grid size-6 place-items-center rounded-full text-faint opacity-0 group-hover:opacity-100 hover:text-bad focus:opacity-100" aria-label={`Remove ${b.label}`}>
@@ -449,7 +449,7 @@ function Inner() {
               <span className="text-dim">You pay</span>
               <span className="font-display text-xl font-semibold">{usdc ? `${usdc} USDC` : '—'}</span>
             </div>
-            <p className="mt-0.5 text-right text-xs text-dim">{rate ? `₦${rate.toLocaleString()} per dollar · no other fees` : ''}</p>
+            <p className="mt-0.5 text-right text-xs text-dim">{rate ? `₦${rate.toLocaleString()} per dollar, no other fees` : ''}</p>
             <Button variant="primary" className="mt-3 h-12 w-full text-base" disabled={busy} why={why} onClick={buy}>
               {busy && <Loader2 className="size-4 animate-spin" />}
               {!why ? `Buy ${naira(ngn)} ${cat === 'airtime' ? `${pick} airtime` : cat === 'data' ? `${pick} data` : short(pick)}` : !customer ? `Enter the ${customerLabel.toLowerCase()}` : ngn < min ? `Minimum ${naira(min)}` : needsName && !name ? 'Check the number first' : 'Continue'}
@@ -478,7 +478,7 @@ function Inner() {
                   <div className="min-w-0 text-sm">
                     <p>{o.product}</p>
                     <p className="text-xs text-dim">
-                      {o.customerId} · ₦{o.amountNgn.toLocaleString()} · {o.amountUsdc} USDC · {ago(new Date(o.createdAt).getTime())}
+                      {o.customerId}, ₦{o.amountNgn.toLocaleString()}, {o.amountUsdc} USDC, {ago(new Date(o.createdAt).getTime())}
                     </p>
                   </div>
                   <span className="flex shrink-0 items-center gap-1.5 text-xs capitalize">

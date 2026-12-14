@@ -44,7 +44,7 @@ export function Overview({ d, onTopUp }: { d: DevBilling; onTopUp: () => void })
           <p className="micro">Transactions this month</p>
           <p className="font-display text-4xl font-semibold tracking-tight tabular-nums">{txs.toLocaleString()}</p>
           <p className="mt-auto text-xs text-dim">
-            {usd(txs * d.pricing.usdPerTransaction)} so far{busiest && busiest.transactionsThisMonth ? ` · busiest: ${busiest.name}` : ''} · {calls.toLocaleString()} API calls (free)
+            {usd(txs * d.pricing.usdPerTransaction)} so far{busiest && busiest.transactionsThisMonth ? `, busiest: ${busiest.name}` : ''}, {calls.toLocaleString()} API calls (free)
           </p>
         </div>
         <div className="flex flex-col gap-3 p-5">

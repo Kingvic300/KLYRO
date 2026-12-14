@@ -27,10 +27,10 @@ function GuardianApprove({ id }: { id: string }) {
   return (
     <div className="space-y-3">
       <p className="text-sm">
-        Account <span className="font-mono">{view.account.slice(0, 8)}…</span> wants to move to a new {view.newSigner.kind === 'browser' ? 'browser key' : 'passkey'}. {view.approvals}/{view.threshold} guardians approved · {view.status}.
+        Account <span className="font-mono">{view.account.slice(0, 8)}…</span> wants to move to a new {view.newSigner.kind === 'browser' ? 'browser key' : 'passkey'}. {view.approvals}/{view.threshold} guardians approved, {view.status}.
       </p>
       <p className="rounded-xl bg-warn/10 p-3 text-sm text-warn">Only approve if the owner asked you directly, outside this page. Approving lets the new key take over after the timelock unless the owner cancels.</p>
-      {view.approvalMessage && <pre className="rounded-xl bg-raise p-3 font-mono text-[11px] text-dim whitespace-pre-wrap [overflow-wrap:anywhere]">{view.approvalMessage.text}</pre>}
+      {view.approvalMessage && <pre className="rounded-xl bg-raise p-3 font-mono text-xs text-dim whitespace-pre-wrap [overflow-wrap:anywhere]">{view.approvalMessage.text}</pre>}
       <Button
         variant="primary"
         className="h-12 w-full"
@@ -246,7 +246,7 @@ function FromGuardians() {
     return (
       <div className="space-y-4">
         <p className="text-sm">
-          Request <span className="font-mono">{v.id.slice(0, 8)}</span> · <span className="font-semibold" data-testid="recovery-status">{v.status}</span> · {v.approvals}/{v.threshold} guardian approvals
+          Request <span className="font-mono">{v.id.slice(0, 8)}</span>, <span className="font-semibold" data-testid="recovery-status">{v.status}</span>, {v.approvals}/{v.threshold} guardian approvals
         </p>
         <p className="text-sm text-dim">{v.executableAt ? `Timelock ends ${new Date(v.executableAt).toLocaleString()}. The account owner can still cancel until then.` : 'Send this link to your guardians. Each approves with their own Solana wallet.'}</p>
         <CopyText value={link} display={link.length > 48 ? `${link.slice(0, 48)}…` : link} className="w-full justify-center" />

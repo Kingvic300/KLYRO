@@ -49,8 +49,7 @@ export default function Login() {
         </div>
 
         <div className="max-w-md">
-          <p className="text-[13px] font-semibold text-acid">Staff only</p>
-          <h2 className="mt-4 font-display text-4xl leading-[1.1] font-semibold tracking-tight xl:text-5xl">
+          <h2 className="font-display text-4xl leading-[1.1] font-semibold tracking-tight xl:text-5xl">
             The console behind every Klyro wallet.
           </h2>
           <p className="mt-4 text-[15px] leading-relaxed text-rail-dim">Users, orders, payouts and system health in one place.</p>
@@ -61,13 +60,6 @@ export default function Login() {
           <Fact icon={<Clock className="size-4" />} title="12-hour sessions">You sign in again after that.</Fact>
           <Fact icon={<ScrollText className="size-4" />} title="Audited">Every sign-in and change is logged.</Fact>
         </ul>
-
-        {/* Quiet grid texture, top right. */}
-        <div
-          aria-hidden
-          className="pointer-events-none absolute -top-10 -right-10 size-80 opacity-[0.07] [mask-image:radial-gradient(circle_at_top_right,black,transparent_70%)]"
-          style={{ backgroundImage: 'linear-gradient(#fff 1px,transparent 1px),linear-gradient(90deg,#fff 1px,transparent 1px)', backgroundSize: '32px 32px' }}
-        />
       </aside>
 
       {/* Form side. */}

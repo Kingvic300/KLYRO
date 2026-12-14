@@ -123,7 +123,7 @@ function BalanceCard({ balances, feesOwed, rows }: { balances?: Record<string, s
           <div className="mt-2" data-tour="balance" aria-hidden={!!balances && !hidden && ngn !== null}>
             {balances ? (
               <Money dots={<span className="font-display text-5xl font-semibold sm:text-6xl">₦••••••</span>}>
-                <Amount ngn={ngn} size="xl" align="left" rolling sub={w.usd !== null ? [usd(w.usd), token(usdc, 'USDC'), ...others.slice(0, 3).map((r) => token(r.amount, r.symbol, r.amount >= 1 ? 2 : 4))].join(' · ') : undefined} />
+                <Amount ngn={ngn} size="xl" align="left" rolling sub={w.usd !== null ? [usd(w.usd), token(usdc, 'USDC'), ...others.slice(0, 3).map((r) => token(r.amount, r.symbol, r.amount >= 1 ? 2 : 4))].join(', ') : undefined} />
               </Money>
             ) : (
               <Skeleton className="h-14 w-64" />

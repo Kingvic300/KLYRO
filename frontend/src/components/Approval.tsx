@@ -192,7 +192,7 @@ function Sheet({ plan }: { plan: Plan }) {
               <p className="mt-1 break-words text-sm text-dim">{plan.summary}</p>
               <p className="mt-2 font-mono text-xs text-dim">
                 fee payer <span className={plan.feePayer.sponsored ? 'text-acid-ink' : 'text-fg'}>{plan.feePayer.label}</span>
-                {plan.feePayer.sponsored && ' · 0 SOL to you'}
+                {plan.feePayer.sponsored && ', 0 SOL to you'}
               </p>
             </div>
           </div>
@@ -218,7 +218,7 @@ function Sheet({ plan }: { plan: Plan }) {
                 </ul>
               )}
 
-              <p className="micro mt-6 mb-2">Instructions · {plan.instructions.length}</p>
+              <p className="micro mt-6 mb-2">Instructions, {plan.instructions.length}</p>
               <ol className="space-y-2">
                 {plan.instructions.map((ix, i) => (
                   <li key={i} className="rounded-xl border border-line bg-ink p-3">
@@ -228,10 +228,10 @@ function Sheet({ plan }: { plan: Plan }) {
                         {ix.programLabel}
                         <span className="text-acid-ink">::{ix.name}</span>
                       </span>
-                      <span className="hidden font-mono text-[11px] text-faint sm:inline">{short(ix.program, 4)}</span>
+                      <span className="hidden font-mono text-xs text-faint sm:inline">{short(ix.program, 4)}</span>
                     </div>
                     {(ix.accounts.length > 0 || Object.keys(ix.data).length > 0) && (
-                      <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-0.5 font-mono text-[11.5px]">
+                      <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-0.5 font-mono text-xs">
                         {ix.accounts.map((a) => (
                           <div key={a.label + a.key} className="contents">
                             <dt className="text-faint">{a.label}{a.writable ? ' (w)' : ''}</dt>
@@ -265,19 +265,19 @@ function Sheet({ plan }: { plan: Plan }) {
                       >
                         {c.ok ? <CheckCircle2 className="size-4 shrink-0 text-mint" /> : <XCircle className="size-4 shrink-0 text-bad" />}
                         <span className="w-40 shrink-0 text-sm">{c.label}</span>
-                        <span className="truncate font-mono text-[11.5px] text-dim">{c.detail}</span>
+                        <span className="truncate font-mono text-xs text-dim">{c.detail}</span>
                       </motion.li>
                     ))}
                   </ul>
                 </>
               )}
               {phase === 'done' && sig && (
-                <p className="mt-4 font-mono text-[11.5px] text-dim">
-                  passkey sig <span className="text-fg">{short(sig, 10)}</span> ·{' '}
+                <p className="mt-4 font-mono text-xs text-dim">
+                  passkey sig <span className="text-fg">{short(sig, 10)}</span> ,{' '}
                   {!relay
                     ? 'signed on this device only, not executed'
                     : relay.state === 'confirmed'
-                      ? <>confirmed on-chain · tx <span className="text-fg">{short(relay.job?.signature ?? '', 8)}</span></>
+                      ? <>confirmed on-chain, tx <span className="text-fg">{short(relay.job?.signature ?? '', 8)}</span></>
                       : relay.state === 'queued'
                         ? 'server unreachable: queued on this device, retried until it expires'
                         : relay.state === 'failed'

@@ -45,7 +45,7 @@ export function SiteNav() {
         >
           <motion.div layout="position" className={cx('flex items-center gap-1 transition-[padding] duration-300', compact ? 'p-1' : 'p-1.5')}>
             <Link to="/" aria-label="Klyro home" className="group flex items-center gap-2 rounded-full py-1 pr-3 pl-2.5">
-              <Mark className={cx('transition-all duration-300 group-hover:-rotate-12', compact ? 'size-7' : 'size-8')} />
+              <Mark className={cx('transition duration-300 group-hover:-rotate-12', compact ? 'size-7' : 'size-8')} />
               <span className="font-display text-[19px] font-bold tracking-[-0.04em]">klyro</span>
             </Link>
 
@@ -75,7 +75,7 @@ export function SiteNav() {
                   compact ? 'h-9' : 'h-10',
                 )}
               >
-                <span className={cx('grid place-items-center rounded-full bg-acid text-on-acid transition-all duration-300', compact ? 'size-7' : 'size-8')}>
+                <span className={cx('grid place-items-center rounded-full bg-acid text-on-acid transition duration-300', compact ? 'size-7' : 'size-8')}>
                   <Fingerprint className="size-4 transition-transform duration-500 group-hover:rotate-[360deg]" strokeWidth={2} />
                 </span>
                 Open wallet
@@ -87,8 +87,8 @@ export function SiteNav() {
                 aria-expanded={open}
               >
                 <span className="relative block h-3 w-[18px]">
-                  <span className={cx('absolute left-0 h-0.5 w-[18px] rounded bg-current transition-all duration-300', open ? 'top-[5px] rotate-45' : 'top-0')} />
-                  <span className={cx('absolute left-0 h-0.5 w-[18px] rounded bg-current transition-all duration-300', open ? 'top-[5px] -rotate-45' : 'top-2.5')} />
+                  <span className={cx('absolute left-0 h-0.5 w-[18px] rounded bg-current transition duration-300', open ? 'top-[5px] rotate-45' : 'top-0')} />
+                  <span className={cx('absolute left-0 h-0.5 w-[18px] rounded bg-current transition duration-300', open ? 'top-[5px] -rotate-45' : 'top-2.5')} />
                 </span>
               </button>
             </span>
@@ -369,7 +369,6 @@ export default function Landing() {
 
   return (
     <div className='relative overflow-x-clip'>
-      <div className='grid-field pointer-events-none absolute inset-x-0 top-0 h-[900px]' />
       <SiteNav />
 
       {/* Hero */}
@@ -379,7 +378,7 @@ export default function Landing() {
             initial={{ opacity: 0, y: 30 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1] }}
-            className='font-display text-[3.4rem] leading-[0.92] font-bold tracking-[-0.05em] sm:text-8xl xl:text-[8.5rem]'
+            className='font-display text-[3.4rem] leading-[1.02] font-bold tracking-[-0.05em] sm:text-8xl xl:text-[8.5rem]'
           >
             It already
             <br />
@@ -399,7 +398,6 @@ export default function Landing() {
         </div>
 
         <motion.div style={{ y: eyeY }} initial={{ opacity: 0, scale: 0.7, rotate: -8 }} animate={{ opacity: 1, scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 90, damping: 14, delay: 0.15 }} className='relative mx-auto w-full max-w-[240px] sm:max-w-[340px] lg:max-w-[420px]'>
-          <div className='absolute inset-[12%] rounded-full bg-acid/40 blur-3xl' />
           <WatchingKeyhole className='relative w-full drop-shadow-[0_30px_40px_rgb(0_0_0/0.18)]' />
         </motion.div>
       </header>
@@ -620,7 +618,7 @@ const { order } = await r.json()
       <section className={cx(wrap, 'pb-16 sm:pb-24')}>
         <motion.div {...rise} className='relative overflow-hidden rounded-[28px] bg-acid px-6 py-12 text-on-acid sm:rounded-[32px] sm:px-14 sm:py-20'>
           <div className='relative flex flex-col items-start gap-10 lg:flex-row lg:items-end lg:justify-between'>
-            <h2 className='max-w-3xl font-display text-5xl leading-[0.95] font-bold tracking-[-0.04em] sm:text-7xl'>Your face is the password now.</h2>
+            <h2 className='max-w-3xl font-display text-5xl leading-[1.05] font-bold tracking-[-0.04em] sm:text-7xl'>Your face is the password now.</h2>
             <Link to='/app' className='group inline-flex h-16 shrink-0 items-center gap-3 rounded-full bg-on-acid px-9 text-lg font-semibold text-acid transition-transform active:scale-[0.97]'>
               <Fingerprint className='size-6 transition-transform duration-500 group-hover:rotate-[360deg]' strokeWidth={1.8} /> Create a wallet
             </Link>

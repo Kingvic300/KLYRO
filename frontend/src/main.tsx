@@ -46,7 +46,7 @@ import Statement from './pages/app/Statement'
 import DevApply from './pages/dev/Apply'
 import Console from './pages/dev/Console'
 import { Toaster } from './components/Toast'
-import { RouteError } from './components/RouteError'
+import { NotFound, RouteError } from './components/RouteError'
 import { MovedBanner } from './components/MovedBanner'
 
 // A deploy replaces the hashed files under an open tab, so a button that loads one on demand did nothing.
@@ -72,6 +72,7 @@ const router = createBrowserRouter([
   { path: '/recover-wallet', element: <RecoverWallet />, errorElement: <RouteError /> },
   { path: '/pay/:id', element: <PayLink />, errorElement: <RouteError /> },
   { path: '/claim', element: <Claim />, errorElement: <RouteError /> },
+  { path: '*', element: <NotFound /> },
   { path: '/receipt/:hash', element: <Receipt />, errorElement: <RouteError /> },
   { path: '/connect', element: <ConnectPopup />, errorElement: <RouteError /> },
   {

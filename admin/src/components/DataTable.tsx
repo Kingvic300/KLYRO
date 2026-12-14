@@ -91,7 +91,7 @@ export function DataTable({ info, address, network, urlState = true, columns = 6
               className="sm:w-40"
               value={filters[f] ?? ''}
               onChange={(v) => set(`f.${f}`, v || null)}
-              options={[{ value: '', label: `${label(f)}: all` }, ...((facets.data as Record<string, { value: string | null; n: number }[]> | null)?.[f] ?? []).map((x) => ({ value: x.value ?? '(none)', label: `${x.value ?? '(none)'} · ${x.n}` }))]}
+              options={[{ value: '', label: `${label(f)}: all` }, ...((facets.data as Record<string, { value: string | null; n: number }[]> | null)?.[f] ?? []).map((x) => ({ value: x.value ?? '(none)', label: `${x.value ?? '(none)'}, ${x.n}` }))]}
             />
           ))}
           {info.time && (

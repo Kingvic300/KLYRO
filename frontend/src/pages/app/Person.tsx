@@ -86,7 +86,6 @@ function PersonInner() {
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)] xl:items-start">
         <div className="space-y-6 xl:sticky xl:top-24">
           <motion.section variants={rise} className="theme-dark relative overflow-hidden rounded-[28px] bg-panel p-6 text-fg sm:p-8">
-            <div className="grid-field pointer-events-none absolute inset-0 opacity-50 [mask-image:radial-gradient(ellipse_at_90%_0%,black,transparent_70%)]" />
             <div className="relative flex flex-col items-center text-center">
               <Avatar seed={address ?? who} name={name} size={88} />
               <h1 className="mt-4 font-display text-3xl font-semibold tracking-tight">{name}</h1>
@@ -119,7 +118,7 @@ function PersonInner() {
             <Total label={totals.got - totals.sent >= 0 ? 'You are up' : 'You are down'} value={Math.abs(totals.got - totals.sent)} known={totals.known} />
           </div>
         </div>
-        <Panel label={mine.length ? `Between you · ${mine.length}` : 'Between you'}>
+        <Panel label={mine.length ? `Between you, ${mine.length}` : 'Between you'}>
           <div className="px-4 pb-3">
             {!tl.data && !tl.needsSignIn ? (
               <SkeletonLines lines={5} className="p-2" />

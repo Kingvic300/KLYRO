@@ -425,7 +425,7 @@ function Confirming({ order, token, onBack }: { order: OnrampOrder; token?: BuyO
         <div>
           <p className="font-display text-3xl font-semibold tabular-nums">{naira(order.amountNgn)}</p>
           <p className="mt-1 text-sm text-dim">
-            {token ? `For ${token.expectedOut ? `≈ ${+token.expectedOut} ` : ''}${token.to.symbol} on ${token.to.chainName}` : `For ${order.deliverUsdc} USDC · ${LABEL[order.status]}`}
+            {token ? `For ${token.expectedOut ? `≈ ${+token.expectedOut} ` : ''}${token.to.symbol} on ${token.to.chainName}` : `For ${order.deliverUsdc} USDC, ${LABEL[order.status]}`}
           </p>
         </div>
         {bad ? (
@@ -499,7 +499,7 @@ export function PayInDetails({ order, className }: { order: OnrampOrder; classNa
           </dl>
         </div>
         <p className="flex items-center gap-2 text-sm">
-          <Dot tone="warn" /> Waiting for your transfer · {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')} left
+          <Dot tone="warn" /> Waiting for your transfer, {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')} left
         </p>
         <p className="rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">
           Send exactly {naira(order.amountNgn)}, in one transfer. A different amount can't be matched to this order: it may be refunded or held up.

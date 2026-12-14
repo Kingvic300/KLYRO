@@ -170,7 +170,7 @@ export function List({ tokens, money }: { tokens: SolanaToken[]; money: (n: numb
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-medium">{t.name}</span>
                 <span className="block truncate text-xs text-dim tabular-nums">
-                  {t.amount.toLocaleString(undefined, { maximumFractionDigits: 4 })} {t.symbol} · {price(t.usd)}
+                  {t.amount.toLocaleString(undefined, { maximumFractionDigits: 4 })} {t.symbol}, {price(t.usd)}
                 </span>
               </span>
               <span className="shrink-0 text-right">
@@ -232,12 +232,12 @@ function SellCheckCard({ token, money }: { token: SolanaToken; money: (n: number
               ))}
             </ul>
           )}
-          <p className="mt-3 text-[11px] text-dim">
-            Pooled: {usd(check.liquidityUsd)} · traded today: {usd(check.volume24hUsd)}
-            {check.holders !== null && ` · ${check.holders.toLocaleString()} holders`}
-            {check.ageDays !== null && ` · trading for at least ${check.ageDays} days`}
+          <p className="mt-3 text-xs text-dim">
+            Pooled: {usd(check.liquidityUsd)}, traded today: {usd(check.volume24hUsd)}
+            {check.holders !== null && `, ${check.holders.toLocaleString()} holders`}
+            {check.ageDays !== null && `, trading for at least ${check.ageDays} days`}
           </p>
-          <p className="mt-1 text-[11px] text-dim">
+          <p className="mt-1 text-xs text-dim">
             A rough estimate from CoinGecko data, not an offer or advice; real prices differ.
             {!check.checked && ' Safety details are not available for this token.'}
           </p>
@@ -265,7 +265,7 @@ function History({ token }: { token: SolanaToken }) {
       ) : (
         <p className="text-xs text-dim">No price history for this token yet.</p>
       )}
-      <p className="mt-2 break-all font-mono text-[11px] text-dim">{token.mint}</p>
+      <p className="mt-2 break-all font-mono text-xs text-dim">{token.mint}</p>
     </div>
   )
 }

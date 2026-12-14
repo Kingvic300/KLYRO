@@ -35,7 +35,7 @@ export function SupportPanel({ id, done }: { id: string; done: () => void }) {
         {messages.map((m) => (
           <li key={m.id} className={cx('max-w-[90%] rounded-lg border border-line px-3 py-2 text-[13px] whitespace-pre-wrap [overflow-wrap:anywhere]', m.fromStaff ? 'ml-auto bg-raise' : 'bg-panel')}>
             {m.body}
-            <span className="mt-1 block text-[11px] text-dim">
+            <span className="mt-1 block text-xs text-dim">
               {m.fromStaff ? m.author : 'Them'}, {when(m.at)}
             </span>
           </li>

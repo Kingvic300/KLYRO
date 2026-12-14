@@ -198,7 +198,7 @@ function Splits() {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium">{s.title}</span>
                   <span className="block text-xs text-dim">
-                    {s.total} {s.asset} · {new Date(s.createdAt).toLocaleDateString()}
+                    {s.total} {s.asset}, {new Date(s.createdAt).toLocaleDateString()}
                   </span>
                 </span>
                 <span className={cx('rounded-full px-2.5 py-1 text-xs font-medium', paid === s.parts.length ? 'bg-mint/15 text-mint' : 'bg-raise text-dim')}>
@@ -215,7 +215,7 @@ function Splits() {
                         <div className="flex items-center justify-between gap-2 text-sm">
                           <span className="font-medium">
                             {p.name}
-                            {p.asked && <span className="ml-1.5 rounded-full bg-acid/15 px-2 py-0.5 text-[10px] font-medium text-acid-ink">In their app</span>}
+                            {p.asked && <span className="ml-1.5 rounded-full bg-acid/15 px-2 py-0.5 text-xs font-medium text-acid-ink">In their app</span>}
                           </span>
                           <span className="flex items-center gap-1.5">
                             <span className="font-mono">
@@ -236,7 +236,7 @@ function Splits() {
                     onClick={() =>
                       setCancelling({
                         title: 'Cancel this split?',
-                        what: `${s.total} ${s.asset} · ${s.title}`,
+                        what: `${s.total} ${s.asset}, ${s.title}`,
                         note: 'Unpaid shares can no longer be paid. Money already paid stays with you.',
                         run: async () => {
                           await ensureSignedIn()

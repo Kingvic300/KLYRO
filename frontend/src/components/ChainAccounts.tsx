@@ -56,7 +56,7 @@ export function ChainAccounts({ className }: { className?: string }) {
   return (
     <Panel className={className} label="Your accounts on every network" aside={<Layers className="size-3.5 text-dim" />}>
       <p className="flex items-center gap-2 border-b border-line px-5 py-2.5 text-xs text-dim">
-        <KeyRound className="size-3.5" /> One Klyro identity · {devices} {devices === 1 ? 'passkey' : 'passkeys'}
+        <KeyRound className="size-3.5" /> One Klyro identity, {devices} {devices === 1 ? 'passkey' : 'passkeys'}
       </p>
       <ul className="divide-y divide-line" aria-label="Chain accounts">
         {accounts.map((a) => (
@@ -79,8 +79,8 @@ function AccountRow({ a, p }: { a: ChainAccount; p?: ChainProfile }) {
           <p className="text-sm font-medium">
             {name}
             {/* EVM names already say the network (Base Sepolia). */}
-            {a.chain !== 'evm' && <span className="font-normal text-dim"> · {a.network}</span>}
-            {receiveOnly && <span className="ml-2 rounded-full border border-line px-2 py-0.5 text-[11px] font-normal text-dim">Receive only</span>}
+            {a.chain !== 'evm' && <span className="font-normal text-dim">, {a.network}</span>}
+            {receiveOnly && <span className="ml-2 rounded-full border border-line px-2 py-0.5 text-xs font-normal text-dim">Receive only</span>}
           </p>
           <CopyText value={a.address} display={short(a.address)} className="text-xs" />
         </div>
@@ -89,7 +89,7 @@ function AccountRow({ a, p }: { a: ChainAccount; p?: ChainProfile }) {
         </span>
       </div>
       <p className="text-xs text-dim">
-        {CONTROLLER_LABEL[a.controller]} · {a.keys.active} {a.keys.active === 1 ? 'key' : 'keys'}
+        {CONTROLLER_LABEL[a.controller]}, {a.keys.active} {a.keys.active === 1 ? 'key' : 'keys'}
         {a.controller === 'native_passkey' && ' (this network allows one per address)'}
       </p>
       {s.tone !== 'acid' && <p className="text-xs text-dim">{s.detail}</p>}

@@ -34,7 +34,6 @@ function InviteInner() {
     <PullToRefresh onRefresh={list.reload}>
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] xl:items-start">
         <motion.section variants={rise} className="theme-dark relative overflow-hidden rounded-[28px] bg-panel p-6 text-fg sm:p-10">
-          <div className="grid-field pointer-events-none absolute inset-0 opacity-50 [mask-image:radial-gradient(ellipse_at_90%_0%,black,transparent_70%)]" />
           <div className="relative flex flex-col gap-8 md:flex-row md:items-center">
             <div className="min-w-0 flex-1">
               <span className="grid size-12 place-items-center rounded-2xl bg-acid text-on-acid">
@@ -59,7 +58,7 @@ function InviteInner() {
           </div>
         </motion.section>
 
-        <Panel label={count ? `Joined with your link · ${count}` : 'Joined with your link'} aside={<Users className="size-3.5 text-dim" />}>
+        <Panel label={count ? `Joined with your link, ${count}` : 'Joined with your link'} aside={<Users className="size-3.5 text-dim" />}>
           {list.needsSignIn ? (
             <SignInPrompt onSignIn={list.signIn} what="who joined" />
           ) : !list.data ? (

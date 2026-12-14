@@ -130,7 +130,7 @@ const sections: Section[] = [
   },
   {
     id: 'connect-stellar',
-    group: 'Klyro Connect · Stellar',
+    group: 'Klyro Connect, Stellar',
     title: 'Connect in the browser',
     body: (
       <>
@@ -167,7 +167,7 @@ await fetch('/login', { method: 'POST', body: JSON.stringify(signed) })`,
   },
   {
     id: 'connect-server',
-    group: 'Klyro Connect · Stellar',
+    group: 'Klyro Connect, Stellar',
     title: 'Connect on your server',
     body: (
       <>
@@ -229,7 +229,7 @@ if (!blocked) {
   },
   {
     id: 'client',
-    group: 'Solana · Client',
+    group: 'Solana, Client',
     title: 'new Klyro(options)',
     body: (
       <>
@@ -254,7 +254,7 @@ if (!blocked) {
   },
   {
     id: 'connect',
-    group: 'Solana · Client',
+    group: 'Solana, Client',
     title: 'Connect a wallet',
     body: (
       <>
@@ -287,7 +287,7 @@ await wallet.balances()  // { sol, usdc, solPrice, totalUsd }`,
   },
   {
     id: 'prepare',
-    group: 'Solana · Transactions',
+    group: 'Solana, Transactions',
     title: 'Prepare',
     body: (
       <>
@@ -316,7 +316,7 @@ tx.instructions   // [secp256r1::verify, klyro::execute]` },
   },
   {
     id: 'explain',
-    group: 'Solana · Transactions',
+    group: 'Solana, Transactions',
     title: 'Explain',
     body: (
       <p>
@@ -337,7 +337,7 @@ tx.instructions   // [secp256r1::verify, klyro::execute]` },
   },
   {
     id: 'approve',
-    group: 'Solana · Transactions',
+    group: 'Solana, Transactions',
     title: 'Approve',
     body: (
       <>
@@ -364,7 +364,7 @@ tx.instructions   // [secp256r1::verify, klyro::execute]` },
   },
   {
     id: 'sessions',
-    group: 'Solana · Transactions',
+    group: 'Solana, Transactions',
     title: 'Session keys',
     body: <p>A session key lets your app act for a few hours within a USDC limit, without a passkey prompt for every action. Keep the secret key in your app; revoke it any time.</p>,
     code: {
@@ -382,7 +382,7 @@ await wallet.approve(wallet.sessions.revoke(publicKey))`,
   },
   {
     id: 'backup',
-    group: 'Solana · Transactions',
+    group: 'Solana, Transactions',
     title: 'Backup and restore',
     body: <p>A backup restores the wallet in another browser. A passkey wallet’s backup holds no secret; a browser-key backup holds the key encrypted with the PIN (Argon2id).</p>,
     code: { file: 'backup.ts', code: `const json = wallet.backup()
@@ -392,7 +392,7 @@ const again = await klyro.restore(json, pin)` },
   },
   {
     id: 'server',
-    group: 'Solana · Server',
+    group: 'Solana, Server',
     title: 'Relayer',
     body: (
       <>
@@ -430,7 +430,7 @@ app.post('/relay', async (req, res) => {
   },
   {
     id: 'errors',
-    group: 'Solana · Server',
+    group: 'Solana, Server',
     title: 'Errors',
     body: (
       <Params
@@ -534,12 +534,11 @@ export default function Developers() {
 
   return (
     <div className="relative">
-      <div className="grid-field pointer-events-none absolute inset-x-0 top-0 h-[600px]" />
       <SiteNav />
 
       <header className={`${wrap} relative pt-6 pb-14 sm:pt-12`}>
         <p className="inline-flex items-center gap-2 rounded-full border border-line bg-panel px-3 py-1 font-mono text-xs text-dim">
-          <span className="size-1.5 rounded-full bg-mint" /> HTTP API live · SDK coming soon
+          <span className="size-1.5 rounded-full bg-mint" /> HTTP API live, SDK coming soon
         </p>
         <h1 className="mt-5 max-w-4xl font-display text-5xl leading-[0.95] font-bold tracking-[-0.04em] sm:text-7xl">Passkey wallets in your app.</h1>
         <p className="mt-6 max-w-2xl text-lg leading-relaxed text-dim">

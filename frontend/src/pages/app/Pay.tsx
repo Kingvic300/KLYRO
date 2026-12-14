@@ -574,7 +574,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   {merchant?.logoUrl && <img src={merchant.logoUrl} alt="" className="size-6 rounded-full" />}
                   {merchant?.name ?? name ?? handle ?? short(target.to)}
                   {merchant && (
-                    <span className="flex items-center gap-1 rounded-full bg-mint/15 px-2 py-0.5 text-[11px] text-mint">
+                    <span className="flex items-center gap-1 rounded-full bg-mint/15 px-2 py-0.5 text-xs text-mint">
                       <BadgeCheck className="size-3" /> Verified merchant
                     </span>
                   )}
@@ -720,7 +720,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   }
                 }}
               >
-                {online ? `Review payment${naira && sendAmount ? ` · ${sendAmount} ${asset}` : ''}` : 'Offline: payments paused'}
+                {online ? `Review payment${naira && sendAmount ? `, ${sendAmount} ${asset}` : ''}` : 'Offline: payments paused'}
               </Button>
               </>)}
             </div>
@@ -787,7 +787,7 @@ function Batch() {
             if (r) setRows([{ to: '', amount: '' }])
           }}
         >
-          Review {rows.length} payment{rows.length === 1 ? '' : 's'} · {total.toLocaleString()} {asset}
+          Review {rows.length} payment{rows.length === 1 ? '' : 's'}, {total.toLocaleString()} {asset}
         </Button>
       </div>
     </Panel>

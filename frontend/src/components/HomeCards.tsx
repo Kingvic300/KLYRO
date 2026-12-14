@@ -5,7 +5,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { motion } from 'motion/react'
-import { BellRing, ChevronLeft, ChevronRight, Download, PiggyBank, Receipt, Share, Sparkles, TrendingUp, X } from 'lucide-react'
+import { BellRing, ChevronLeft, ChevronRight, Download, PiggyBank, Receipt, Share, Lightbulb, TrendingUp, X } from 'lucide-react'
 import { reviewStellar } from './StellarReview'
 import { usePrivate } from './StellarGate'
 import { toast } from './Toast'
@@ -36,7 +36,7 @@ export function AsksForYou() {
   }, [])
   if (!items.length || !address) return null
   return (
-    <Panel className="lg:col-span-3" label={`Asked of you · ${items.length}`} aside={<BellRing className="size-3.5 text-dim" />}>
+    <Panel className="lg:col-span-3" label={`Asked of you, ${items.length}`} aside={<BellRing className="size-3.5 text-dim" />}>
       <ul className="divide-y divide-line">
         {items.map((r) => {
           const who = r.fromName ? `@${r.fromName}` : (nameFor(r.from) ?? short(r.from))
@@ -134,7 +134,7 @@ export function BillReminders() {
             <span className="min-w-0 flex-1 basis-48">
               <span className="block text-sm font-medium">{b.label}</span>
               <span className="block text-xs text-dim">
-                {b.productName} · {b.customerId} · {d.label}
+                {b.productName}, {b.customerId}, {d.label}
               </span>
             </span>
             <span className="ml-auto flex items-center gap-3">
@@ -218,7 +218,7 @@ export function MonthSummary({ className }: { className?: string }) {
               <li key={k} className="flex items-center gap-2">
                 <span className={cx('size-2 shrink-0 rounded-full', tone)} />
                 <span className="flex-1 truncate text-dim">
-                  {label} <span className="text-xs">· {s.out[k].count}</span>
+                  {label} <span className="text-xs">, {s.out[k].count}</span>
                 </span>
                 <span className="font-medium tabular-nums">{money(s.out[k].usd)}</span>
               </li>
@@ -332,7 +332,7 @@ export function InsightsCard() {
     setDismissed(next)
   }
   return (
-    <Panel className="lg:col-span-3" label="Worth knowing" aside={<Sparkles className="size-3.5 text-dim" />}>
+    <Panel className="lg:col-span-3" label="Worth knowing" aside={<Lightbulb className="size-3.5 text-dim" />}>
       <ul className="divide-y divide-line">
         {shown.map((i) => (
           <motion.li key={i.id} layout initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="flex items-center gap-3 px-5 py-3.5">

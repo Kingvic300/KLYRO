@@ -20,7 +20,7 @@ export function Core({ mode = 'idle', className }: { mode?: Mode; className?: st
       <span className="absolute inset-[30%] rounded-full border border-current/25 bg-panel shadow-[var(--k-shadow)] transition-colors duration-500" />
       <span className="relative grid size-[40%] place-items-center overflow-hidden rounded-full">
         <Fingerprint className="size-[70%] transition-colors duration-500" strokeWidth={1.4} />
-        {mode === 'scan' && <span className={cx('absolute inset-x-0 h-1/2 animate-scan bg-gradient-to-b from-transparent to-transparent opacity-30', 'via-current')} />}
+        {mode === 'scan' && <span className={cx('absolute inset-x-0 h-1/2 animate-scan border-b-2 border-acid-ink')} />}
       </span>
     </div>
   )

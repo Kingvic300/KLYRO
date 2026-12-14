@@ -249,11 +249,11 @@ function DevicesPanel({ state, act, missing, onSynced }: { state: AccountState; 
               <div className="min-w-0">
                 <p className="flex items-center gap-2 text-sm">
                   {d.label}
-                  {d.credentialId === mine && <span className="rounded-full bg-acid/20 px-2 py-0.5 text-[11px] text-acid-ink">This device</span>}
+                  {d.credentialId === mine && <span className="rounded-full bg-acid/20 px-2 py-0.5 text-xs text-acid-ink">This device</span>}
                 </p>
                 <p className="text-xs text-dim">
                   {d.addedAt ? `Added ${ago(new Date(d.addedAt).getTime())}` : 'Added before labels'}
-                  {d.lastUsedAt ? ` · last used ${ago(new Date(d.lastUsedAt).getTime())}` : ''}
+                  {d.lastUsedAt ? `, last used ${ago(new Date(d.lastUsedAt).getTime())}` : ''}
                 </p>
               </div>
               <Button variant="danger" className="h-8 px-3 text-xs" disabled={state.devices.length <= 1} onClick={() => act({ type: 'remove_passkey', publicKey: d.publicKey })}>
@@ -317,7 +317,7 @@ function SessionsPanel({ act }: { act: Act }) {
                 <div className="min-w-0 text-sm">
                   <p>{v.label}</p>
                   <p className="text-xs text-dim">
-                    up to {v.limit} {v.asset} · ends {new Date(v.expiresAt * 1000).toLocaleString()}
+                    up to {v.limit} {v.asset}, ends {new Date(v.expiresAt * 1000).toLocaleString()}
                   </p>
                 </div>
                 <Button variant="danger" className="h-8 px-3 text-xs" onClick={async () => (await act({ type: 'revoke_session', sessionKey: k })) && tl.reload()}>
@@ -497,13 +497,13 @@ export function Timeline() {
                     {KIND_LABEL[e.kind] ?? e.kind}
                     {e.explorer && (
                       <>
-                        {' · '}
+                        {', '}
                         <a href={e.explorer} target="_blank" rel="noreferrer" className="hover:text-acid-ink">
                           transaction
                         </a>
                       </>
                     )}
-                    {typeof (e.detail as { error?: string } | null)?.error === 'string' && <> · {(e.detail as { error: string }).error}</>}
+                    {typeof (e.detail as { error?: string } | null)?.error === 'string' && <>, {(e.detail as { error: string }).error}</>}
                   </p>
                 </li>
               ))}
@@ -770,7 +770,7 @@ function TapToPayPanel({ act }: { act: Act }) {
               ) : (
                 <>
                   <p className="font-medium">
-                    On · payments up to {ngn(t.perPay)} skip the passkey · {left === null ? '…' : ngn(left)} of {ngn(t.limit)} left
+                    On, payments up to {ngn(t.perPay)} skip the passkey, {left === null ? '…' : ngn(left)} of {ngn(t.limit)} left
                   </p>
                   <p className="text-dim">Until {new Date(t.expiresAt * 1000).toLocaleDateString()}. Bigger payments, and anything after the allowance is used, ask for your passkey. You still get 5 seconds to undo.</p>
                 </>

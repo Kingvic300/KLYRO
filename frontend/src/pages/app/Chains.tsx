@@ -45,9 +45,9 @@ function Unified() {
         {address && (
           <li className="flex items-start justify-between gap-3 px-5 py-3">
             <div className="min-w-0">
-              <p className="text-sm font-medium">Klyro wallet · Stellar</p>
+              <p className="text-sm font-medium">Klyro wallet, Stellar</p>
               {cachedDeposit(address) ? (
-                <CopyText value={cachedDeposit(address)!.address} display={`${short(cachedDeposit(address)!.address)} · memo ${cachedDeposit(address)!.memo}`} className="text-xs" />
+                <CopyText value={cachedDeposit(address)!.address} display={`${short(cachedDeposit(address)!.address)}, memo ${cachedDeposit(address)!.memo}`} className="text-xs" />
               ) : (
                 <Link to="/app/receive" className="text-xs text-dim underline underline-offset-2">Deposit address</Link>
               )}
@@ -67,7 +67,7 @@ function Unified() {
             <li key={w.id} className="flex items-start justify-between gap-3 px-5 py-3">
               <div className="min-w-0">
                 <p className="text-sm font-medium">
-                  {w.label} · {w.chain === 'evm' ? 'Every EVM network' : CHAINS[w.chain].name} <span className="text-xs font-normal text-dim">watch-only</span>
+                  {w.label}, {w.chain === 'evm' ? 'Every EVM network' : CHAINS[w.chain].name} <span className="text-xs font-normal text-dim">watch-only</span>
                 </p>
                 <CopyText value={w.address} display={short(w.address)} className="text-xs" />
               </div>
@@ -83,7 +83,7 @@ function Unified() {
                     r.map((h) => (
                       <span key={h.symbol + (h.network ?? '')} className="block">
                         {h.amount.toLocaleString(undefined, { maximumFractionDigits: 4 })} {h.symbol}
-                        {h.network && <span className="font-sans text-xs text-dim"> · {h.network}</span>}
+                        {h.network && <span className="font-sans text-xs text-dim">, {h.network}</span>}
                       </span>
                     ))
                   )}
@@ -121,7 +121,7 @@ function Health() {
             <span className="flex items-center gap-2">
               <Dot tone={st.ok ? 'acid' : 'bad'} /> Klyro on Stellar {st.network}
             </span>
-            <span className="text-xs text-dim">{st.ok ? `${st.latencyMs} ms · ledger ${st.ledger?.toLocaleString()}` : st.status}</span>
+            <span className="text-xs text-dim">{st.ok ? `${st.latencyMs} ms, ledger ${st.ledger?.toLocaleString()}` : st.status}</span>
           </li>
         )}
         {h?.map((c) => (
@@ -129,7 +129,7 @@ function Health() {
             <span className="flex items-center gap-2">
               <Dot tone={!c.ok ? 'bad' : c.degraded ? 'warn' : 'acid'} /> {CHAINS[c.chain].name}
             </span>
-            <span className={cx('text-xs', c.ok ? 'text-dim' : 'text-bad')}>{c.ok ? `${c.latencyMs} ms${c.degraded ? ' · slow' : ''}` : 'down'}</span>
+            <span className={cx('text-xs', c.ok ? 'text-dim' : 'text-bad')}>{c.ok ? `${c.latencyMs} ms${c.degraded ? ', slow' : ''}` : 'down'}</span>
           </li>
         ))}
         {!h && <li className="text-dim">Checking…</li>}
@@ -213,7 +213,7 @@ function Discover() {
               <img src={c.thumb} alt="" className="size-4 rounded-full" />
               <span className="min-w-0 truncate">{c.name}</span>
               <span className="text-xs text-dim uppercase">{c.symbol}</span>
-              {c.verified ? <Star className="size-3 text-acid-ink" aria-label="Verified: top 500 by market cap" /> : <span className="text-[10px] text-warn">unverified</span>}
+              {c.verified ? <Star className="size-3 text-acid-ink" aria-label="Verified: top 500 by market cap" /> : <span className="text-xs text-warn">unverified</span>}
               <button
                 disabled={watch.includes(c.id)}
                 onClick={() => setState((s) => ({ ...s, watchlist: [...s.watchlist, c.id].slice(-20) }))}
@@ -245,13 +245,13 @@ function SuiAccount() {
   const okTo = /^0x[0-9a-fA-F]{64}$/.test(to.trim())
   const b = home.balances
   return (
-    <Panel className="lg:col-span-3" label={`Your Sui account · ${network ?? ''}`} aside={<Globe className="size-3.5 text-dim" />}>
+    <Panel className="lg:col-span-3" label={`Your Sui account, ${network ?? ''}`} aside={<Globe className="size-3.5 text-dim" />}>
       <div className="grid gap-5 p-5 md:grid-cols-2">
         <div className="space-y-2 text-sm">
           <p className="text-dim">One Sui address for all your devices: each of your passkeys can send from it on its own. Klyro pays the gas.</p>
           <CopyText value={home.address} display={short(home.address)} />
           <p className="font-mono">
-            {+b.SUI} SUI{Number(b.USDC) > 0 ? ` · ${+b.USDC} USDC` : ''}
+            {+b.SUI} SUI{Number(b.USDC) > 0 ? `, ${+b.USDC} USDC` : ''}
           </p>
           {home.earlier.map((e) => (
             <EarlierSui key={e.address} e={e} myKey={home.myKey} onMove={(asset, amount) => setSending({ to: home.address!, asset, amount, from: 'legacy', fromAddress: e.address })} />
@@ -388,7 +388,7 @@ function BaseAccount() {
                 <p className="text-xs text-bad">Unavailable: {n.error}</p>
               ) : (
                 <p className="font-mono text-xs">
-                  {n.balances?.ETH} ETH · {n.balances?.USDC} USDC · {n.deployed ? 'deployed' : 'not deployed yet (deploys with its first transaction)'}
+                  {n.balances?.ETH} ETH, {n.balances?.USDC} USDC, {n.deployed ? 'deployed' : 'not deployed yet (deploys with its first transaction)'}
                 </p>
               )}
             </li>

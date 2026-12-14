@@ -44,7 +44,7 @@ export default function Receipt() {
               <div>
                 <p className="font-display text-xl font-semibold">{r.title}</p>
                 <p className="text-sm capitalize text-dim">
-                  {r.status} · {new Date(r.at).toLocaleString()}
+                  {r.status}, {new Date(r.at).toLocaleString()}
                 </p>
               </div>
             </div>

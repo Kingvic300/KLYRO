@@ -52,10 +52,10 @@ export function LineChart({ points, height = 180, format = fmtUsd, label }: { po
         <line x1={pad.l} x2={W - pad.r} y1={H - pad.b} y2={H - pad.b} stroke="var(--k-line, currentColor)" strokeOpacity="0.4" />
         <path d={area} fill={`url(#${id})`} />
         <path d={d} fill="none" stroke="var(--series-1)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
-        <text x={pad.l} y={H - 6} className="fill-[var(--k-dim,#888)] text-[11px]">
+        <text x={pad.l} y={H - 6} className="fill-[var(--k-dim,#888)] text-xs">
           {new Date(points[0].t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
         </text>
-        <text x={W - pad.r} y={H - 6} textAnchor="end" className="fill-[var(--k-dim,#888)] text-[11px]">
+        <text x={W - pad.r} y={H - 6} textAnchor="end" className="fill-[var(--k-dim,#888)] text-xs">
           {new Date(points[points.length - 1].t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
         </text>
         {h && hover !== null && (
@@ -96,7 +96,7 @@ export function Bars({ bars, height = 140, format = fmtUsd, label }: { bars: { l
           </button>
         ))}
       </div>
-      <div className="mt-1.5 flex justify-between text-[11px] text-dim">
+      <div className="mt-1.5 flex justify-between text-xs text-dim">
         <span>{bars[0]?.label}</span>
         <span>{bars[bars.length - 1]?.label}</span>
       </div>

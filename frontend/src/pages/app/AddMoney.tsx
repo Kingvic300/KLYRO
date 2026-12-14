@@ -138,7 +138,7 @@ function FromWallet() {
                     <NetworkLogo network={r.network} className="size-8" />
                     <span className="min-w-0 flex-1 leading-tight">
                       <span className="block truncate text-sm font-medium">{r.network}</span>
-                      <span className={cx('block truncate text-[11px]', r.direct ? 'text-mint' : 'text-dim')}>{r.direct ? 'Direct' : r.symbol === 'USDC' ? 'Arrives as USDC' : 'Converted to USDC'}</span>
+                      <span className={cx('block truncate text-xs', r.direct ? 'text-mint' : 'text-dim')}>{r.direct ? 'Direct' : r.symbol === 'USDC' ? 'Arrives as USDC' : 'Converted to USDC'}</span>
                     </span>
                     {on && <Check className="size-4 shrink-0 text-acid-ink" />}
                   </button>

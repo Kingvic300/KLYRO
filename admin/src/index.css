@@ -1,11 +1,11 @@
 @import 'tailwindcss';
 @import '@fontsource-variable/sora';
-@import '@fontsource-variable/manrope';
+@import '@fontsource-variable/atkinson-hyperlegible-next';
 @import '@fontsource-variable/jetbrains-mono';
 
 @theme inline {
   --font-display: 'Sora Variable', system-ui, sans-serif;
-  --font-sans: 'Manrope Variable', system-ui, sans-serif;
+  --font-sans: 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
   --color-ink: var(--k-ink);
   --color-panel: var(--k-panel);
@@ -47,14 +47,14 @@
   --k-line-strong: rgb(28 22 16 / 0.18);
   --k-fg: #17130f;
   --k-dim: #5f584f;
-  --k-faint: #9a9287;
+  --k-faint: #6f685e;
   --k-accent: #ff5b2e;
   --k-accent-hi: #f04a1c;
-  --k-accent-ink: #c2390f;
+  --k-accent-ink: #b5340c;
   --k-on-accent: #1a0b05;
-  --k-mint: #0b8a60;
-  --k-warn: #b45309;
-  --k-bad: #d92d2d;
+  --k-mint: #077050;
+  --k-warn: #9a4707;
+  --k-bad: #bc2020;
   --k-blue: #2563eb;
   --k-violet: #7c3aed;
   --k-teal: #0d9488;
@@ -82,7 +82,7 @@
   --k-line-strong: rgb(255 255 255 / 0.15);
   --k-fg: #f6f3ee;
   --k-dim: #a8a197;
-  --k-faint: #6f6960;
+  --k-faint: #958e83;
   --k-accent: #ff6a3d;
   --k-accent-hi: #ff8a63;
   --k-accent-ink: #ff7a52;
@@ -181,5 +181,12 @@
   select,
   textarea {
     font-size: 16px;
+  }
+}
+
+/* Anything clickable says so. */
+@layer base {
+  button:not(:disabled), [role='button'], summary, select, label[for] {
+    cursor: pointer;
   }
 }

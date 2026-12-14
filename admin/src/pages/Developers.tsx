@@ -69,7 +69,7 @@ function One({ x, changed }: { x: Developer; changed: () => void }) {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="font-semibold">
               {a.name}
-              {a.revoked_at && <span className="ml-2 rounded-md border border-bad/40 px-1.5 text-[11px] font-medium text-bad">Revoked</span>}
+              {a.revoked_at && <span className="ml-2 rounded-md border border-bad/40 px-1.5 text-xs font-medium text-bad">Revoked</span>}
             </p>
             {!a.revoked_at && can(role, 'review') && (
               <Button variant="danger" onClick={() => void revoke(a.id, a.name)}>

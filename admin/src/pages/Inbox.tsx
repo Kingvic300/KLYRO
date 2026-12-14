@@ -196,7 +196,7 @@ export function Case({ resource, row, done }: { resource: string; row: Row; done
           {headline}
         </p>
         {money && <p className="mt-2 font-display text-[28px] leading-none font-semibold tracking-tight num">{money}</p>}
-        {quote && <blockquote className="mt-3 border-l-2 border-line-strong pl-3 text-[14px] [overflow-wrap:anywhere]">{quote}</blockquote>}
+        {quote && <blockquote className="mt-3 text-[15px] before:content-['“'] after:content-['”'] [overflow-wrap:anywhere]">{quote}</blockquote>}
         <dl className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-[12px] text-dim">
           <div>
             <dt className="sr-only">When</dt>

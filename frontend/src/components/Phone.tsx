@@ -64,7 +64,7 @@ export function PhoneEditor() {
         </span>
         <span className="min-w-0 flex-1">
           <span className="block font-medium">Phone number</span>
-          <span className="block text-sm text-dim">{mine === null ? 'Loading…' : linked ? `${prettyPhone(linked)} · people can pay you by this number` : 'Let people pay you with just your phone number'}</span>
+          <span className="block text-sm text-dim">{mine === null ? 'Loading…' : linked ? `${prettyPhone(linked)}, people can pay you by this number` : 'Let people pay you with just your phone number'}</span>
         </span>
         {step === 'idle' && mine !== null && (
           <span className="flex gap-2">

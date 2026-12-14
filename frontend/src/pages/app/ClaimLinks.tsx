@@ -74,7 +74,7 @@ export function LinkMode() {
                 <AssetPicker value={asset} onChange={setAsset} className="mb-2 px-3 py-1" />
               </div>
               <p className="text-xs text-dim">
-                {worth.ngn !== null && Number(amount) > 0 ? `≈ ${fmtNgn(worth.ngn)} · ` : ''}Balance {balance ?? '…'} {asset}
+                {worth.ngn !== null && Number(amount) > 0 ? `≈ ${fmtNgn(worth.ngn)}, ` : ''}Balance {balance ?? '…'} {asset}
               </p>
               <Field label="Message (optional)" placeholder="Happy birthday!" maxLength={80} value={note} onChange={(e) => setNote(e.target.value)} />
               <div>
@@ -114,7 +114,7 @@ function MyLinks({ address, links }: { address: string; links: ClaimLink[] }) {
   const [cancelling, setCancelling] = useState<Cancelling | null>(null)
 
   const label = (s: ClaimStatus | 'error' | undefined, l: ClaimLink) =>
-    l.cancelled || s === undefined ? (l.cancelled ? 'Cancelled' : 'Checking…') : s === 'error' ? 'Status unknown' : s.state === 'open' ? `Waiting · expires ${new Date(s.expiresAt * 1000).toLocaleDateString()}` : s.state === 'claimed' ? 'Claimed' : s.state === 'expired' ? 'Expired' : 'Cancelled'
+    l.cancelled || s === undefined ? (l.cancelled ? 'Cancelled' : 'Checking…') : s === 'error' ? 'Status unknown' : s.state === 'open' ? `Waiting, expires ${new Date(s.expiresAt * 1000).toLocaleDateString()}` : s.state === 'claimed' ? 'Claimed' : s.state === 'expired' ? 'Expired' : 'Cancelled'
 
   return (
     <Panel label="Your links">
@@ -129,7 +129,7 @@ function MyLinks({ address, links }: { address: string; links: ClaimLink[] }) {
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-medium">
                     {l.amount} {l.asset}
-                    {l.note ? <span className="font-normal text-dim"> · {l.note}</span> : null}
+                    {l.note ? <span className="font-normal text-dim">, {l.note}</span> : null}
                   </span>
                   <span className={cx('block text-xs', typeof s === 'object' && s.state === 'claimed' ? 'text-mint' : 'text-dim')}>{label(s, l)}</span>
                 </span>

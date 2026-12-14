@@ -192,7 +192,7 @@ export function Assistant() {
                   <ArrowUp className="size-4" strokeWidth={2.2} />
                 </button>
               </div>
-              <p className="mt-2 px-1 text-[11px] text-faint">Answers are written by AI and can be wrong. Never share your PIN, NIN or codes here.</p>
+              <p className="mt-2 px-1 text-xs text-faint">Answers are written by AI and can be wrong. Never share your PIN, NIN or codes here.</p>
             </form>
           </motion.section>
         )}

@@ -111,20 +111,20 @@ export default function Connect() {
         Let people pay you, or let your app spend within limits they set, without leaving your product. Payment requests, signed webhooks and session permissions over a plain HTTP API. The sandbox is Stellar testnet.
       </PageHead>
       <div className="grid gap-5 lg:grid-cols-2">
-        <Panel label="1 · Create a payment request" aside={<Code2 className="size-3.5 text-dim" />}>
+        <Panel label="Create a payment request" aside={<Code2 className="size-3.5 text-dim" />}>
           <div className="space-y-3 p-5">
             <Code>{create}</Code>
             <Code>{status}</Code>
             <p className="text-xs text-dim">The payer opens the link (or scans its QR) and confirms with their passkey. Amount and recipient are enforced: a payment that doesn't match the request is refused.</p>
           </div>
         </Panel>
-        <Panel label="2 · Get told when it's paid" aside={<Webhook className="size-3.5 text-dim" />}>
+        <Panel label="Get told when it's paid" aside={<Webhook className="size-3.5 text-dim" />}>
           <div className="space-y-3 p-5">
             <Code>{verify}</Code>
             <p className="text-xs text-dim">Delivered within seconds of confirmation, retried with backoff for about a day. Answer 2xx to acknowledge. Use the delivery id header to ignore duplicates.</p>
           </div>
         </Panel>
-        <Panel label="3 · Session permissions">
+        <Panel label="Session permissions">
           <div className="space-y-3 p-5">
             <Code>{session}</Code>
             <p className="text-xs text-dim">Good for games, AI agents and trading bots: the user caps the amount, the token, the time and optionally the recipient, and can revoke at any time.</p>

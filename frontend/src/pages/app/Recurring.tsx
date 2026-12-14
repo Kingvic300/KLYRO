@@ -82,7 +82,7 @@ function Inner() {
             placeholder="@username, phone, saved recipient or G…"
             value={to}
             onChange={(e) => setTo(e.target.value)}
-            hint={payeeError ? <span className="text-bad">{payeeError}</span> : payee ? `Pays ${payee.name ? `${payee.name} · ` : ''}${short(payee.address)}` : undefined}
+            hint={payeeError ? <span className="text-bad">{payeeError}</span> : payee ? `Pays ${payee.name ? `${payee.name}, ` : ''}${short(payee.address)}` : undefined}
           />
           <Field label="Name" placeholder="Rent, Netflix, allowance" value={label} onChange={(e) => setLabel(e.target.value)} />
           <div className="grid grid-cols-[1fr_auto] items-end gap-2">
@@ -151,11 +151,11 @@ function Inner() {
               <li key={r.id} className="flex items-center justify-between gap-3 px-5 py-3">
                 <div className="min-w-0 text-sm">
                   <p>
-                    {r.label ?? short(r.to)} · {r.amount} {r.asset}
+                    {r.label ?? short(r.to)}, {r.amount} {r.asset}
                   </p>
                   <p className="text-xs text-dim">
-                    {r.active ? `Next ${until(new Date(r.nextAt).getTime())} · ${r.runs} paid` : `Stopped · ${r.runs} paid`}
-                    {r.lastError && <span className="text-bad"> · {r.lastError}</span>}
+                    {r.active ? `Next ${until(new Date(r.nextAt).getTime())}, ${r.runs} paid` : `Stopped, ${r.runs} paid`}
+                    {r.lastError && <span className="text-bad">, {r.lastError}</span>}
                   </p>
                 </div>
                 {r.active && (

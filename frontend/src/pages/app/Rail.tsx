@@ -17,7 +17,7 @@ import { fmtUsd } from '../../lib/solana'
 import { lock, useStore } from '../../lib/store'
 import { fmtNgn, useWorth } from '../../lib/worth'
 
-const sectionLabel = 'px-1 pb-1.5 text-[11px] font-semibold tracking-[0.12em] text-dim uppercase'
+const sectionLabel = 'px-1 pb-1.5 text-xs font-semibold text-dim'
 const spring = { type: 'spring', stiffness: 460, damping: 36 } as const
 
 /**
@@ -331,7 +331,7 @@ function GetPaid({ name }: { name?: string | null }) {
             <div role="img" aria-label="QR code of your pay link" className="rounded-xl bg-white p-1.5" style={{ width: qr, height: qr }}>
               <div className="size-full [&_svg]:size-full" dangerouslySetInnerHTML={{ __html: svg }} />
             </div>
-            {caption && <p className="text-[11px] text-dim">Scan with any phone camera to pay</p>}
+            {caption && <p className="text-xs text-dim">Scan with any phone camera to pay</p>}
           </>
         )}
       </div>

@@ -35,7 +35,7 @@ export default function Changelog() {
               {e.items.map((i) => (
                 <li key={i.title}>
                   <p className="flex flex-wrap items-center gap-2 font-medium">
-                    <span className={cx('rounded-full px-2 py-0.5 font-mono text-[11px] tracking-wide uppercase', TONE[i.kind])}>{i.kind}</span>
+                    <span className={cx('rounded-full px-2 py-0.5 font-mono text-xs', TONE[i.kind])}>{i.kind}</span>
                     {i.title}
                   </p>
                   <p className="mt-1.5 text-sm leading-relaxed text-dim">{i.body}</p>

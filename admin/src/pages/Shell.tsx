@@ -226,7 +226,7 @@ export default function Shell() {
           <button onClick={() => setJump(true)} className="flex h-10 w-[min(26rem,40vw)] shrink-0 items-center gap-2.5 rounded-full border border-line-strong bg-panel px-4 text-dim hover:text-fg">
             <Search className="size-4 text-faint" />
             <span className="flex-1 text-left">Search users, transactions, apps</span>
-            <kbd className="rounded-md bg-panel px-1.5 text-[11px] font-semibold ring-1 ring-line">Ctrl K</kbd>
+            <kbd className="rounded-md bg-panel px-1.5 text-xs font-semibold ring-1 ring-line">Ctrl K</kbd>
           </button>
           <div className="flex flex-1 items-center justify-end gap-2">
             <NavLink to="/inbox" aria-label={`Inbox${waiting ? `, ${waiting} waiting` : ''}`} className="relative grid size-9 place-items-center rounded-full text-dim hover:bg-raise hover:text-fg">
@@ -313,7 +313,7 @@ function Jump({ items, onClose }: { items: Item[]; onClose: () => void }) {
             aria-label="Jump to"
             className="h-12 flex-1 bg-transparent text-[14px] placeholder:text-faint focus:outline-none"
           />
-          <kbd className="rounded border border-line px-1.5 font-mono text-[10px] text-faint">Esc</kbd>
+          <kbd className="rounded border border-line px-1.5 font-mono text-xs text-faint">Esc</kbd>
         </div>
         <ul className="max-h-[50vh] overflow-y-auto p-1.5">
           {list.map((x, k) => (

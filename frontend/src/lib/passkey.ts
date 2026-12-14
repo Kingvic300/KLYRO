@@ -454,7 +454,7 @@ export async function verifyAssertion(rec: PasskeyRecord, a: Assertion): Promise
   checks.push({
     id: 'replay',
     label: 'Replay protection',
-    detail: count === 0 && rec.signCount === 0 ? 'counter unsupported · nonce in message enforces single use' : `signCount ${count} > ${rec.signCount}`,
+    detail: count === 0 && rec.signCount === 0 ? 'counter unsupported, nonce in message enforces single use' : `signCount ${count} > ${rec.signCount}`,
     ok: (count === 0 && rec.signCount === 0) || count > rec.signCount,
   })
 

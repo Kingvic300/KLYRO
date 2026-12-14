@@ -219,9 +219,9 @@ function Detail({ step, label, tag, value, children }: { step: number; label: st
   return (
     <div>
       <p className="mb-1.5 flex items-center gap-2 text-xs font-medium text-dim">
-        <span className="grid size-5 place-items-center rounded-full bg-fg text-[11px] font-semibold text-ink">{step}</span>
+        <span className="grid size-5 place-items-center rounded-full bg-fg text-xs font-semibold text-ink">{step}</span>
         {label}
-        {tag && <span className="rounded-full bg-warn/12 px-2 py-px text-[10px] font-semibold text-warn">{tag}</span>}
+        {tag && <span className="rounded-full bg-warn/12 px-2 py-px text-xs font-semibold text-warn">{tag}</span>}
       </p>
       <button type="button" onClick={copy} className="group flex w-full items-center gap-3 rounded-2xl border border-line bg-ink px-4 py-3 text-left transition-colors hover:border-line-strong">
         <span className="min-w-0 flex-1">{children}</span>

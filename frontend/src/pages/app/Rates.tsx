@@ -73,7 +73,6 @@ export default function Rates() {
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] xl:items-start">
         <div className="space-y-6">
           <motion.section variants={rise} className="theme-dark relative overflow-hidden rounded-[28px] bg-panel p-6 text-fg sm:p-8">
-            <div className="grid-field pointer-events-none absolute inset-0 opacity-50 [mask-image:radial-gradient(ellipse_at_90%_0%,black,transparent_70%)]" />
             <div className="relative flex flex-wrap items-end justify-between gap-4">
               <div>
                 <p className="text-sm text-dim">{unit(coin)} today</p>
@@ -86,7 +85,7 @@ export default function Rates() {
                     </span>
                   )}
                   {change !== null && <span>over {RANGES.find((r) => r.value === days)?.label}</span>}
-                  {coin === 'USDC' && source && <span>· {source === 'linq' ? 'Cash-out rate' : 'Market rate'}</span>}
+                  {coin === 'USDC' && source && <span>, {source === 'linq' ? 'Cash-out rate' : 'Market rate'}</span>}
                 </p>
               </div>
               <Segmented value={days} options={RANGES} onChange={setDays} />
@@ -193,7 +192,7 @@ function Alerts({ coin, rate }: { coin: string; rate: number | null }) {
                 <span className="block text-sm font-medium">
                   {a.symbol === 'USDC' || !a.symbol ? 'Dollar' : a.symbol} {a.dir === 'up' ? 'rises to' : 'falls to'} {naira(a.target)}
                 </span>
-                <span className="block text-xs text-dim">{a.firedAt ? `Reached ${ago(a.firedAt)} at ${naira(a.firedRate ?? a.target)}` : `Waiting · set ${ago(a.createdAt)}`}</span>
+                <span className="block text-xs text-dim">{a.firedAt ? `Reached ${ago(a.firedAt)} at ${naira(a.firedRate ?? a.target)}` : `Waiting, set ${ago(a.createdAt)}`}</span>
               </span>
               <button onClick={() => removeRateAlert(a.id)} aria-label="Remove alert" className="grid size-9 place-items-center rounded-full text-dim hover:bg-raise hover:text-bad">
                 <Trash2 className="size-4" />
