@@ -39,24 +39,22 @@ chains as places your dollars can go:
 - **Built for other apps too.** It has a `/v1` API with OpenAPI, [`@klyro/sdk`](sdk/), signed
   webhooks, app keys with their own sponsor caps, and [`llms.txt`](frontend/public/llms.txt).
 
-## New: Solana tokens (built from 14 December 2026)
+## Who it is for
 
-A read-only screen at `/solana` (and `/app/solana`) showing every token a Solana address holds, long-tail ones included, with value in naira and dollars, 24-hour change and a 30-day price chart. Added for CoinGecko's Long Tail hackathon. The rest of Klyro predates it.
+People who earn or hold dollars and spend in naira, and want a wallet as easy as a banking app:
+no 12 words to guard, and no second coin to buy before they can pay.
 
-**Solana:** balances are read from Solana mainnet (`getBalance` and `getTokenAccountsByOwner`, both token programs). A browser wallet can share its address; nothing is signed.
+## Built during Stellar Hacks: Full Orbit (from 14 December 2026)
 
-**CoinGecko API** (Pro):
+- **Stuck payments:** explicit payment states, payouts healed by checking the chain, no refund after a
+  send whose outcome is unknown, and unpaid bills that expire.
+- **Cancel:** bills, requests, cash-outs, splits and automations can be cancelled before money moves.
+- **One send screen:** pay a Sui or Starknet address from your Stellar USDC, and send BTC from Send.
+- **Review and PIN:** clearer wording on the review, and a new wallet PIN entry.
+- **Rates:** naira prices and alerts for every supported coin (alerts are checked while the app is open).
 
-| Endpoint | Used for |
-|---|---|
-| `/onchain/networks/solana/tokens/multi/{mints}?include=top_pools` | Price, name, image, pooled liquidity |
-| `/simple/price` | 24-hour change of listed coins |
-| `/onchain/networks/solana/pools/{pool}/ohlcv/day` | History of unlisted tokens |
-| `/coins/{id}/market_chart` | History of listed coins |
-
-**Can I really cash this out?** Open any token for the likely proceeds of selling your whole amount (from pooled liquidity, not price times quantity), in naira, with a verdict and warnings: honeypot, freeze or mint authority, thin or new markets, concentrated holders. Uses `/onchain/networks/solana/tokens/{mint}`, `.../pools` and `.../info`. Code: `backend/src/gateway/solana-sell-check.ts`.
-
-Tokens with little pooled money are shown apart and left out of the total. Set `COINGECKO_API_KEY` on the server. Code: `backend/src/gateway/solana-portfolio.ts`, `frontend/src/pages/app/Solana.tsx`.
+The passkey account and factory, its limits, allowlist, lock, session keys and recovery, the CCTP and
+NEAR Intents routes, and the SDK were built before the hackathon.
 
 ## Status
 
@@ -67,10 +65,12 @@ Klyro is honest about where it stands. **It is not audited.** Read
 |---|---|
 | Account factory, Stellar mainnet | `CAP37H4DZN2RE4DYCKXWRJ4XTD5OVAAP2H6YV7RDLSVWHJIQD4DUSQ5Q` |
 | Account factory, Stellar testnet | `CBIXE5WOXU3KLGXKUOCBL7DVB6IIS6FABDTYDCYQDFJC4JVXO4QZ3KMZ` |
+| Live app | https://klyro.usestakesync.xyz |
 | Passkey accounts, review, limits, allowlist, lock, session keys, recovery | Working, enforced on-chain |
 | CCTP, Stellar ↔ EVM | Built ([`backend/src/service/cctp/`](backend/src/service/cctp/)); off unless `CCTP_ENABLED=1` |
-| NEAR Intents bridge | Built and tested against a stand-in on testnet; mainnet only, off unless `STELLAR_BRIDGE_ENABLED=1`; **no real mainnet bridge run yet** |
-| Starknet, Sui | Accounts from the same passkey; Starknet covered by local contract tests |
+| NEAR Intents bridge | Built and tested against a stand-in on testnet; mainnet only, off unless `STELLAR_BRIDGE_ENABLED=1`; on in the live app, where small sends have reached Base and Monad |
+| Starknet, Sui | Accounts from the same passkey; Starknet factory on Sepolia (`0x46857072f61ee67d6143903f5e5dddd6f13e7c52f7b4972f284036860e36e3c`), not yet used by the app |
+| Wallets on Base and Monad | Switched on; **no limits or recovery yet** (contract written, not deployed), and sends not yet tried on chain |
 | Solana | Program on devnet (`FS8swgfEkpwJs865QnXCXabXQCrbe44bz8PHUL8wda6b`) |
 
 The details are in [`docs/STELLAR.md`](docs/STELLAR.md),
@@ -114,6 +114,25 @@ refuses anything outside your rules.
 
 CCTP uses 6-decimal units and Stellar USDC has 7, so a burn moves whole 6-decimal units only.
 
+## Solana tokens
+
+A read-only screen at `/solana` (and `/app/solana`) showing every token a Solana address holds, long-tail ones included, with value in naira and dollars, 24-hour change and a 30-day price chart. Added for CoinGecko's Long Tail hackathon.
+
+**Solana:** balances are read from Solana mainnet (`getBalance` and `getTokenAccountsByOwner`, both token programs). A browser wallet can share its address; nothing is signed.
+
+**CoinGecko API** (Pro):
+
+| Endpoint | Used for |
+|---|---|
+| `/onchain/networks/solana/tokens/multi/{mints}?include=top_pools` | Price, name, image, pooled liquidity |
+| `/simple/price` | 24-hour change of listed coins |
+| `/onchain/networks/solana/pools/{pool}/ohlcv/day` | History of unlisted tokens |
+| `/coins/{id}/market_chart` | History of listed coins |
+
+**Can I really cash this out?** Open any token for the likely proceeds of selling your whole amount (from pooled liquidity, not price times quantity), in naira, with a verdict and warnings: honeypot, freeze or mint authority, thin or new markets, concentrated holders. Uses `/onchain/networks/solana/tokens/{mint}`, `.../pools` and `.../info`. Code: `backend/src/gateway/solana-sell-check.ts`.
+
+Tokens with little pooled money are shown apart and left out of the total. Set `COINGECKO_API_KEY` on the server. Code: `backend/src/gateway/solana-portfolio.ts`, `frontend/src/pages/app/Solana.tsx`.
+
 ## Repo layout
 
 ```
@@ -126,7 +145,10 @@ contracts/   stellar/ (Soroban account + factory), starknet/, programs/ (Solana)
 docs/        architecture, decisions, security review, test evidence
 ```
 
-## Getting started
+## How to run
+
+The quickest way to try Klyro is the live app: https://klyro.usestakesync.xyz (it runs on mainnet, so use
+small amounts). To run it yourself:
 
 You need Node.js 22+, Postgres 16 and Redis 7+. To build the contracts you also need Rust and the
 Stellar CLI.
