@@ -15,6 +15,7 @@
  * TokenMessengerMinter on Stellar draws on an allowance (a mainnet simulation without one fails with
  * the token's AllowanceError). Klyro holds the USDC for the seconds between payment and burn.
  */
+import { neverPaid, track } from '../stellar/payouts'
 import type { Hex } from 'viem'
 import type { Ctx } from '../../configuration/context'
 import { EVM_CCTP, EVM_CHAINS, evmWallet, notSent, type EvmChain, type EvmWallet } from '../../gateway/base'
@@ -234,19 +235,19 @@ export async function fundCctp(ctx: Ctx, requestId: string, payer: string) {
   const o = rows[0]
   if (!o) return null
   try {
-    const sent = await burnFromStellar(n, toUnits(o.amount), o.recipient as Hex, EVM_CCTP[o.to_chain as EvmChain].domain)
+    const sent = await burnFromStellar(n, toUnits(o.amount), o.recipient as Hex, EVM_CCTP[o.to_chain as EvmChain].domain, await track(ctx, `cctp-burn:${o.id}`))
     const up = await ctx.db.query(`update cctp_transfers set status = 'burned', burn_tx = $2, error = null, updated_at = now() where id = $1 returning *`, [o.id, sent.hash])
     await event(ctx, { address: o.address, kind: 'cross_chain', title: `Sending ${o.amount} USDC to ${EVM_CCTP[o.to_chain as EvmChain]?.name ?? o.to_chain}`, detail: { transferId: o.id, recipient: o.recipient }, txHash: sent.hash, status: 'pending' })
     return { status: 'burned' as const, order: up.rows[0] }
   } catch (e) {
     const msg = (e as Error).message.slice(0, 200)
-    if (!surelyNotSent(e)) {
-      ctx.log.error({ transfer: o.id, err: msg }, 'cctp burn outcome unknown: a person must check before anything else happens')
+    if (!surelyNotSent(e) || !(await neverPaid(ctx, `cctp-burn:${o.id}`))) {
+      ctx.log.error({ transfer: o.id, err: msg }, 'cctp burn outcome unknown: healTick checks the chain')
       const up = await ctx.db.query(`update cctp_transfers set status = 'requires_attention', error = $2, updated_at = now() where id = $1 returning *`, [o.id, `The burn's outcome is unknown (${msg}). Klyro is checking; nothing will be sent twice.`])
       return { status: 'requires_attention' as const, order: up.rows[0] }
     }
     const total = toUnits(o.amount) + toUnits(o.fee)
-    const back = await refundToWallet(ctx, n, tokens(n).USDC.contract, payer, total).catch(() => null)
+    const back = await refundToWallet(ctx, n, tokens(n).USDC.contract, payer, total, await track(ctx, `cctp-refund:${o.id}`)).catch(() => null)
     const up = await ctx.db.query(`update cctp_transfers set status = $2, refund_amount = $3, refund_tx = $4, error = $5, updated_at = now() where id = $1 returning *`, [
       o.id,
       back ? 'refunded' : 'requires_attention',

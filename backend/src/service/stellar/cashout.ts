@@ -329,7 +329,7 @@ export async function fundAppPayout(ctx: Ctx, kp: import('@stellar/stellar-sdk')
     }
     return { forwarded: false, tx: back.hash, note: got < need ? 'underpaid; sent back' : 'order no longer waiting; sent back' }
   }
-  const sent = await paymasterTransfer(from, tokens(n).USDC.contract, o.pay_to, toUnits(o.amount_usdc))
+  const sent = await paymasterTransfer(from, tokens(n).USDC.contract, o.pay_to, toUnits(o.amount_usdc), await track(ctx, `app-payout:${o.id}`))
   const up = await ctx.db.query(`update cashout_orders set status = 'deposited', deposit_tx = $2, updated_at = now() where id = $1 returning *`, [o.id, txHash])
   await notifyApp(ctx, up.rows[0]).catch(() => {})
   if (got > need) await paymasterTransfer(from, tokens(n).USDC.contract, o.address, got - need).catch((e) => ctx.log.error({ order: o.id, err: (e as Error).message }, 'returning the overpayment failed'))

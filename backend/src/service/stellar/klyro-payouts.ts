@@ -11,6 +11,7 @@
  * Delivery is claimed once (status moves out of awaiting_deposit in one update), so nothing is
  * paid twice. A delivery that may have gone through is never retried by itself.
  */
+import { track } from './payouts'
 import type { Keypair } from '@stellar/stellar-sdk'
 import type { Ctx } from '../../configuration/context'
 import { paymasterTransfer } from './core'
@@ -59,7 +60,7 @@ export function payoutDeposit(kp: Keypair, o: Record<string, any>) {
   return { address: kp.publicKey(), memo: String(o.deposit_memo), muxed: muxed(kp.publicKey(), String(o.deposit_memo)), asset: o.asset as string, amount: o.amount as string, expiresAt: o.expires_at }
 }
 
-async function notify(ctx: Ctx, o: Record<string, any>) {
+export async function notify(ctx: Ctx, o: Record<string, any>) {
   const { rows } = await ctx.db.query('select webhook_url, webhook_secret from dev_apps where id = $1 and revoked_at is null', [o.app_id])
   if (rows[0]?.webhook_url) await enqueueWebhook(ctx, rows[0].webhook_url, rows[0].webhook_secret, `klyro.payout.${o.status}`, publicPayout(o))
 }
@@ -85,7 +86,7 @@ export async function fundKlyroPayout(ctx: Ctx, kp: Keypair, o: Record<string, a
     return { forwarded: false, tx, note: `${why}; ${tx ? 'sent back' : 'could not send back'}` }
   }
   try {
-    const sent = await paymasterTransfer(from, tokens(n)[o.asset as 'XLM' | 'USDC'].contract, o.to_address, need)
+    const sent = await paymasterTransfer(from, tokens(n)[o.asset as 'XLM' | 'USDC'].contract, o.to_address, need, await track(ctx, `klyro-payout:${o.id}`))
     const up = await ctx.db.query(`update klyro_payouts set status = 'delivered', delivered_tx = $2, updated_at = now() where id = $1 returning *`, [o.id, sent.hash])
     const app = (await ctx.db.query('select name from dev_apps where id = $1', [o.app_id])).rows[0]?.name ?? 'An app'
     await event(ctx, { address: o.to_address, kind: 'deposit', title: o.request_id ? `Refund of ${o.amount} ${o.asset} from ${app}` : `Received ${o.amount} ${o.asset} from ${app}`, detail: { from: app, payout: o.id, requestId: o.request_id ?? null, depositTx: txHash, feeMode: 'deposit' }, txHash: sent.hash })
@@ -103,7 +104,7 @@ export async function fundKlyroPayout(ctx: Ctx, kp: Keypair, o: Record<string, a
 }
 
 /** A refund reached the payer: add it to the request, mark the request refunded once it's all back, and tell the app. */
-async function refunded(ctx: Ctx, o: Record<string, any>) {
+export async function refunded(ctx: Ctx, o: Record<string, any>) {
   const { rows } = await ctx.db.query(
     `update payment_requests set refunded_amount = (refunded_amount::numeric + $2::numeric)::text,
        status = case when refunded_amount::numeric + $2::numeric >= coalesce(paid_amount, amount)::numeric then 'refunded' else status end

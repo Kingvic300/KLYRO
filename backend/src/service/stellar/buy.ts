@@ -16,6 +16,7 @@
  *
  * Linq's onramp settles only on Stellar: its other chain flags are refused (unsupported_chain).
  */
+import { track } from './payouts'
 import type { Ctx } from '../../configuration/context'
 import { bad, unavailable } from '../../exception/errors'
 import { normalizeStructTag, normalizeSuiAddress } from '@mysten/sui/utils'
@@ -188,7 +189,7 @@ export async function bridgeOut(ctx: Ctx, n: StellarDeployment, o: Record<string
     // No route right now: the buyer still gets their dollars, on Stellar.
     ctx.log.warn({ order: o.id, err: (e as Error).message }, 'buy: no bridge route; delivering USDC on Stellar')
     try {
-      const sent = await paymasterTransfer(n, usdcSac, o.address, deliver)
+      const sent = await paymasterTransfer(n, usdcSac, o.address, deliver, await track(ctx, `buy-direct:${o.id}`))
       const done = await ctx.db.query(`update onramp_orders set status = 'delivered', delivered_tx = $2, error = $3, updated_at = now() where id = $1 returning *`, [o.id, sent.hash, `No route to ${o.dest_symbol} on ${CHAINS[o.dest_chain]?.name ?? o.dest_chain} when your naira arrived, so it was delivered as USDC in your Stellar account.`])
       return done.rows[0]
     } catch (e2) {
@@ -205,7 +206,7 @@ export async function bridgeOut(ctx: Ctx, n: StellarDeployment, o: Record<string
   )
   await ctx.db.query('update onramp_orders set bridge_id = $2 where id = $1', [o.id, b[0].id])
   try {
-    const sent = await paymasterTransfer(n, usdcSac, payTo, amountIn)
+    const sent = await paymasterTransfer(n, usdcSac, payTo, amountIn, await track(ctx, `buy-bridge:${o.id}`))
     await oc(ctx, '/v0/deposit/submit', { method: 'POST', body: { txHash: sent.hash, depositAddress: q.quote.depositAddress, memo: q.quote.depositMemo } }).catch((e) =>
       ctx.log.warn({ order: id, err: (e as Error).message }, 'bridge deposit notice failed; 1Click also watches the chain'),
     )

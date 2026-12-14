@@ -61,6 +61,8 @@ async function round(ctx: Ctx) {
   )
   const ok = read.filter((x): x is { w: GasWallet; h: Holdings; price: number } => !!x)
   const first = Object.fromEntries(await Promise.all(ok.map(async ({ w }) => [w.chain, await w.firstSend().catch(() => 0n)] as const)))
+  // A move left 'sending' by a crash would block its route for ever. Balances are read afresh, so dropping it is safe.
+  await ctx.db.query(`update treasury_moves set status = 'stuck', error = coalesce(error, 'no result after a day'), updated_at = now() where status = 'sending' and updated_at < now() - interval '1 day'`)
   const { rows: open } = await ctx.db.query<{ from_chain: string; to_chain: string }>(`select from_chain, to_chain from treasury_moves where status in ('quoted', 'sending', 'sent')`)
   const busy = new Set(open.flatMap((m) => [m.from_chain, m.to_chain]))
   const ops = await opsOver(ctx, ok.map((x) => x.w.chain), ctx.cfg.TREASURY_WINDOW_DAYS)

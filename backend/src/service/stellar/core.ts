@@ -335,15 +335,15 @@ export async function paymasterTransfer(n: StellarNet, sac: string, to: string, 
 }
 
 /** The paymaster calls `fn` on `contract` (it signs as the source; simulation sets the footprint). */
-export function paymasterInvoke(n: StellarNet, contract: string, fn: string, args: xdr.ScVal[]) {
-  return send(n, new Contract(contract).call(fn, ...args))
+export function paymasterInvoke(n: StellarNet, contract: string, fn: string, args: xdr.ScVal[], onSigned?: OnSigned) {
+  return send(n, new Contract(contract).call(fn, ...args), undefined, onSigned)
 }
 
 /**
  * Creates a classic G account funded with `amount` stroops of XLM from the paymaster (create_account).
  * A classic operation: no simulation. Shares the paymaster's queue with every other transaction.
  */
-export function paymasterCreateAccount(n: StellarNet, destination: string, amount: bigint): Promise<Sent> {
+export function paymasterCreateAccount(n: StellarNet, destination: string, amount: bigint, onSigned?: OnSigned): Promise<Sent> {
   const whole = amount / 10_000_000n
   const frac = (amount % 10_000_000n).toString().padStart(7, '0').replace(/0+$/, '')
   const op = Operation.createAccount({ destination, startingBalance: frac ? `${whole}.${frac}` : String(whole) })
@@ -352,6 +352,7 @@ export function paymasterCreateAccount(n: StellarNet, destination: string, amoun
     for (let attempt = 0; ; attempt++) {
       const tx = new TransactionBuilder(await paymasterAccount(n, s), { fee: await inclusionFee(s, attempt), networkPassphrase: n.passphrase }).addOperation(op).setTimeout(60).build()
       tx.sign(n.paymaster)
+      await onSigned?.(Buffer.from(tx.hash()).toString('hex'), Number(tx.timeBounds?.maxTime ?? 0))
       const sent = await s.sendTransaction(tx)
       const stale = sent.status === 'ERROR' && /txBadSeq|AAAAAAAAAAD\/\/\/\/7/.test(sent.errorResult?.toXDR('base64') ?? '')
       if ((sent.status === 'TRY_AGAIN_LATER' || stale) && attempt < 3) {

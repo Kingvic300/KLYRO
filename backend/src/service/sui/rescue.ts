@@ -9,6 +9,8 @@
  * sent once their weight reaches the threshold.
  */
 import { toBase64 } from '@mysten/sui/utils'
+import { TransactionDataBuilder } from '@mysten/sui/transactions'
+import { suiNet } from '../../gateway/sui'
 import { PasskeyPublicKey } from '@mysten/sui/keypairs/passkey'
 import type { Ctx } from '../../configuration/context'
 import { ApiError, bad } from '../../exception/errors'
@@ -145,6 +147,8 @@ export async function signRescue(
   const ms = planMultisig(planOf(r))
   const userSig = ms.publicKey.combinePartialSignatures(Object.values(sigs).slice(0, r.threshold))
   try {
+    // The digest is known before sending, so a crash can be followed up (healRescues).
+    await ctx.db.query('update sui_rescues set digest = $2 where id = $1', [id, TransactionDataBuilder.getDigestFromBytes(bytes)])
     const res = await n.client.executeTransaction({ transaction: bytes, signatures: [userSig, (await n.sponsor.signTransaction(bytes)).signature] })
     const t = res.Transaction ?? res.FailedTransaction!
     if (res.$kind !== 'Transaction' || !t.status.success) throw new Error(!t.status.success ? t.status.error.message : 'Sui refused the transaction.')
@@ -155,4 +159,22 @@ export async function signRescue(
     await ctx.db.query(`update sui_rescues set status = 'failed', error = $2 where id = $1`, [id, (e as Error).message.slice(0, 500)])
   }
   return view(await load(ctx, id), n)
+}
+
+/** Rescues left 'sending' by a crash or a lost answer: ask Sui what happened to that digest. */
+export async function healRescues(ctx: Ctx, n = suiNet(ctx)) {
+  if (!n) return
+  const { rows } = await ctx.db.query(`select id, digest, created_at from sui_rescues where status = 'sending' and digest is not null and created_at < now() - interval '10 minutes' limit 10`)
+  for (const r of rows) {
+    try {
+      const res = await n.client.getTransaction({ digest: r.digest, include: { effects: true } })
+      const t = res.Transaction ?? res.FailedTransaction!
+      const ok = res.$kind === 'Transaction' && t.status.success
+      await ctx.db.query(`update sui_rescues set status = $2, error = $3 where id = $1 and status = 'sending'`, [r.id, ok ? 'sent' : 'failed', ok ? null : 'Sui did not execute the transfer.'])
+    } catch (e) {
+      // Only a clear "no such transaction", long after, lets the person start again.
+      if (/not ?found/i.test((e as Error).message) && Date.now() - new Date(r.created_at).getTime() > 86_400_000)
+        await ctx.db.query(`update sui_rescues set status = 'failed', error = 'The transfer never reached Sui. Start it again.' where id = $1 and status = 'sending'`, [r.id])
+    }
+  }
 }

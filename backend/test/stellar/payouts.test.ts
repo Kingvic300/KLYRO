@@ -115,4 +115,28 @@ describe('healing payouts', () => {
     expect(await row(went)).toEqual({ status: 'success', forward_tx: 'w1' })
     expect(await row(lost)).toEqual({ status: 'forwarding', forward_tx: null })
   })
+  it('refunds an activation that never happened, once', async () => {
+    const id = `act_${randomUUID()}`
+    await ctx.db.query(`insert into payment_requests (id, network, to_address, asset, amount, status, expires_at, paid_by) values ($1,'testnet','G','XLM','2','paid', now(), 'CPAYER')`, [id])
+    await ctx.db.query(`insert into account_activations (id, address, network, recipient, amount, request_id, status, expires_at) values ($1,'C','testnet','G','2',$1,'unknown', now())`, [id])
+    await (await track(ctx, `activation:${id}`))('a1', past())
+    await age()
+    await healTick(ctx)
+    await age()
+    await healTick(ctx)
+    expect((await ctx.db.query('select status, refund_tx from account_activations where id = $1', [id])).rows[0]).toEqual({ status: 'refunded', refund_tx: 'resent' })
+    expect(sends).toEqual(['CPAYER'])
+  })
+
+  it('fails a lost Sui rescue only when Sui has clearly never seen it', async () => {
+    const { healRescues } = await import('../../src/service/sui/rescue')
+    const answer = (msg: string) => ({ client: { getTransaction: async () => Promise.reject(new Error(msg)) } }) as never
+    await ctx.db.query(`insert into sui_accounts (address, wallet, network, devices, threshold) values ('0xa','C','testnet','{k}',1) on conflict do nothing`)
+    await ctx.db.query(`insert into sui_rescues (id, ward, from_address, to_address, asset, amount, tx_bytes, challenge, status, digest, created_at, expires_at) values ('r1','C','0xa','0xb','SUI','1','x','y','sending','d', now() - interval '2 days', now()) on conflict (id) do update set status = 'sending'`)
+    const status = async () => (await ctx.db.query(`select status from sui_rescues where id = 'r1'`)).rows[0].status
+    await healRescues(ctx, answer('fetch failed'))
+    expect(await status()).toBe('sending')
+    await healRescues(ctx, answer('Transaction not found'))
+    expect(await status()).toBe('failed')
+  })
 })

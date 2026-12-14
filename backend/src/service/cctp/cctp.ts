@@ -20,7 +20,7 @@ import { Address, StrKey, nativeToScVal, xdr } from '@stellar/stellar-sdk'
 import { bytesToHex, hexToBytes, pad, type Hex } from 'viem'
 import type { Ctx } from '../../configuration/context'
 import type { BaseWallet } from '../../gateway/base'
-import { paymasterInvoke, server } from '../stellar/core'
+import { type OnSigned, paymasterInvoke, server } from '../stellar/core'
 import type { StellarDeployment } from '../stellar/net'
 
 export const DOMAIN = { ethereum: 0, avalanche: 1, optimism: 2, arbitrum: 3, base: 6, polygon: 7, unichain: 10, linea: 11, sonic: 13, stellar: 27 } as const
@@ -122,7 +122,7 @@ const bytes = (h: Hex) => xdr.ScVal.scvBytes(Buffer.from(hexToBytes(h)))
  * The paymaster burns `stellarUnits` of its USDC (7 decimals; whole 6-decimal units only) for
  * minting on Base to `baseRecipient`. Standard finality: no CCTP fee.
  */
-export async function burnFromStellar(n: StellarDeployment, stellarUnits: bigint, baseRecipient: Hex, domain: number = DOMAIN.base) {
+export async function burnFromStellar(n: StellarDeployment, stellarUnits: bigint, baseRecipient: Hex, domain: number = DOMAIN.base, onSigned?: OnSigned) {
   if (stellarUnits % 10n !== 0n) throw new Error('a Stellar burn must be whole 6-decimal units')
   const c = STELLAR_CCTP[n.name]
   const me = new Address(n.paymaster.publicKey()).toScVal()
@@ -137,7 +137,7 @@ export async function burnFromStellar(n: StellarDeployment, stellarUnits: bigint
     bytes(`0x${'00'.repeat(32)}`),
     nativeToScVal(0n, { type: 'i128' }),
     nativeToScVal(STANDARD, { type: 'u32' }),
-  ])
+  ], onSigned)
 }
 
 /** The paymaster completes a Base → Stellar transfer: Circle's forwarder mints and pays the hook's recipient. */
