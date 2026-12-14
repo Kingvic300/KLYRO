@@ -12,6 +12,7 @@
  *                    → failed      creation refused and the refund failed too: a person must look
  *                    → unknown     the creation may have gone through: a person must look, never retried
  */
+import { neverPaid, track } from './payouts'
 import type { Ctx } from '../../configuration/context'
 import { randomToken } from '../../utils/encoding'
 import { paymasterCreateAccount } from './core'
@@ -44,20 +45,20 @@ export async function fundActivation(ctx: Ctx, requestId: string, payer: string)
   const o = rows[0]
   if (!o) return null
   try {
-    const sent = await paymasterCreateAccount(n, o.recipient, toUnits(o.amount))
+    const sent = await paymasterCreateAccount(n, o.recipient, toUnits(o.amount), await track(ctx, `activation:${o.id}`))
     const up = await ctx.db.query(`update account_activations set status = 'created', created_tx = $2, updated_at = now() where id = $1 returning *`, [o.id, sent.hash])
     return { status: 'created' as const, order: up.rows[0] }
   } catch (e) {
     const msg = (e as Error).message
     // Only a refusal is certain to have moved nothing. Anything else may have created the account.
-    const refused = /^send failed|ended as FAILED/.test(msg)
+    const refused = /^send failed|ended as FAILED/.test(msg) && (await neverPaid(ctx, `activation:${o.id}`))
     if (!refused) {
       ctx.log.error({ order: o.id, err: msg }, 'account activation outcome unknown')
       const up = await ctx.db.query(`update account_activations set status = 'unknown', error = $2, updated_at = now() where id = $1 returning *`, [o.id, msg.slice(0, 200)])
       return { status: 'unknown' as const, order: up.rows[0] }
     }
     ctx.log.warn({ order: o.id, err: msg }, 'account activation refused; paying the sender back')
-    const back = await refundToWallet(ctx, n, n.xlmSac, payer, toUnits(o.amount)).catch(() => null)
+    const back = await refundToWallet(ctx, n, n.xlmSac, payer, toUnits(o.amount), await track(ctx, `activation-refund:${o.id}`)).catch(() => null)
     const up = await ctx.db.query(`update account_activations set status = $2, refund_tx = $3, error = $4, updated_at = now() where id = $1 returning *`, [
       o.id,
       back ? 'refunded' : 'failed',

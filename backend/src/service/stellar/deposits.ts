@@ -9,6 +9,7 @@
  * which must never be mistaken for a user's deposit. Unknown memos and unsupported assets are kept
  * as 'unmatched' for a person to resolve. A failed forward is never retried by itself.
  */
+import { track } from './payouts'
 import { Keypair } from '@stellar/stellar-sdk'
 import type { Ctx } from '../../configuration/context'
 import { paymasterTransfer } from './core'
@@ -93,7 +94,7 @@ export async function sendBack(ctx: Ctx, n: StellarDeployment, kp: Keypair, opId
   }
   const why = d.error === 'no memo' ? 'it had no memo' : 'its memo matched no wallet'
   try {
-    const sent = await paymasterTransfer({ ...n, paymaster: kp }, tokens(n)[d.asset as 'XLM' | 'USDC'].contract, d.from_address, toUnits(String(d.amount)))
+    const sent = await paymasterTransfer({ ...n, paymaster: kp }, tokens(n)[d.asset as 'XLM' | 'USDC'].contract, d.from_address, toUnits(String(d.amount)), await track(ctx, `deposit:${opId}`))
     await ctx.db.query(`update stellar_deposits set status = 'forwarded', forward_tx = $2, staff_note = $3, updated_at = now() where op_id = $1`, [opId, sent.hash, `Sent back to the sender automatically: ${why}.`])
     await ctx.db.query(`insert into stellar_events (address, kind, title, detail, tx_hash, status) values ($1, 'deposit', $2, $3, $4, 'confirmed')`, [
       d.from_address,
@@ -149,7 +150,7 @@ async function handle(ctx: Ctx, n: StellarDeployment, kp: Keypair, opId: string,
     return
   }
   try {
-    const sent = await paymasterTransfer({ ...n, paymaster: kp }, tokens(n)[d.asset!].contract, address!, toUnits(d.amount))
+    const sent = await paymasterTransfer({ ...n, paymaster: kp }, tokens(n)[d.asset!].contract, address!, toUnits(d.amount), await track(ctx, `deposit:${opId}`))
     await ctx.db.query(`update stellar_deposits set status = 'forwarded', forward_tx = $2, updated_at = now() where op_id = $1`, [opId, sent.hash])
     await ctx.db.query(
       `insert into stellar_events (address, kind, title, detail, tx_hash, status) values ($1, 'deposit', $2, $3, $4, 'confirmed')`,

@@ -14,6 +14,8 @@
  * transaction can back only one order (unique `dest_tx`). Matching is by transaction, never by memo,
  * so nothing else the paymaster receives can be mistaken for a deposit.
  */
+import { tx } from '../../data/db'
+import { neverPaid, track } from './payouts'
 import type { Ctx } from '../../configuration/context'
 import { ApiError, bad, unavailable } from '../../exception/errors'
 import { randomToken } from '../../utils/encoding'
@@ -159,24 +161,27 @@ const surelyNotSent = (e: unknown) => /simulation|send failed|ended as (FAILED|E
 
 /** Pays the account what arrived, minus Klyro's fee, once. */
 async function credit(ctx: Ctx, n: StellarDeployment, o: Record<string, any>) {
-  const { rows } = await ctx.db.query(`update bridge_in_orders set credit_tx = 'sending', updated_at = now() where id = $1 and status = 'received' and credit_tx is null returning *`, [o.id])
+  const { rows, signed } = await tx(ctx.db, async (c) => {
+    const r = await c.query(`update bridge_in_orders set credit_tx = 'sending', updated_at = now() where id = $1 and status = 'received' and credit_tx is null returning *`, [o.id])
+    return { rows: r.rows, signed: r.rows[0] ? await track(ctx, `bridge-in:${o.id}`, c) : undefined }
+  })
   if (!rows[0]) return o
   const received = BigInt(o.received_units)
   // The percentage and the flat fee fixed at quote time; never more than what arrived.
   const fee = [(received * BigInt(o.fee_bps)) / 10_000n + BigInt(o.flat_fee_units ?? '0')].map((f) => (f > received ? received : f))[0]
   try {
-    const sent = await paymasterTransfer(n, tokens(n).USDC.contract, o.address, received - fee)
+    const sent = await paymasterTransfer(n, tokens(n).USDC.contract, o.address, received - fee, signed)
     const up = await ctx.db.query(`update bridge_in_orders set status = 'credited', credit_tx = $2, fee_units = $3, error = null, updated_at = now() where id = $1 returning *`, [o.id, sent.hash, fee.toString()])
     await event(ctx, { address: o.address, kind: 'bridge', title: `Received ${fromUnits(received - fee)} USDC from ${o.amount_in} ${o.origin_symbol} on ${CHAINS[o.origin_chain]?.name ?? o.origin_chain}`, detail: { orderId: o.id, from: o.origin_chain }, txHash: sent.hash, status: 'confirmed' })
     return up.rows[0]
   } catch (e) {
     const msg = (e as Error).message.slice(0, 160)
-    if (surelyNotSent(e)) {
+    if (surelyNotSent(e) && (await neverPaid(ctx, `bridge-in:${o.id}`))) {
       // Nothing went out: free the claim, and the next pass tries again.
       const up = await ctx.db.query(`update bridge_in_orders set credit_tx = null, error = $2, updated_at = now() where id = $1 returning *`, [o.id, `Crediting failed, retrying: ${msg}`])
       return up.rows[0]
     }
-    ctx.log.error({ order: o.id, err: msg }, 'bridge-in credit outcome unknown: a person must check before anything else happens')
+    ctx.log.error({ order: o.id, err: msg }, 'bridge-in credit outcome unknown: healTick checks the chain')
     const up = await ctx.db.query(`update bridge_in_orders set status = 'requires_attention', error = $2, updated_at = now() where id = $1 returning *`, [o.id, `The USDC arrived, but crediting your account had an unknown outcome (${msg}). Klyro is checking; nothing will be paid twice.`])
     return up.rows[0]
   }

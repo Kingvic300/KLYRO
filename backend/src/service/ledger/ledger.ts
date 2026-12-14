@@ -22,7 +22,7 @@
 import type { Ctx } from '../../configuration/context'
 import { tx } from '../../data/db'
 
-export type Source = 'cashout' | 'onramp' | 'bill' | 'cctp'
+export type Source = 'cashout' | 'onramp' | 'bill' | 'cctp' | 'bridge' | 'bridge_in' | 'move' | 'payout'
 export type Currency = 'USDC' | 'XLM' | 'NGN'
 export interface Posting {
   account: string
@@ -70,6 +70,9 @@ export const A = {
   cctpInFlight: 'cctp:in_flight',
   base: 'external:base',
   cctpFee: 'expense:cctp',
+  /** Handed to, or received from, a cross-chain bridge. */
+  bridge: 'external:bridge',
+  app: (id: string) => `app:${id}`,
 } as const
 
 /** A transaction hash that really went out ('sending' is only a claim). */
@@ -195,8 +198,77 @@ export function deriveCctp(o: Row): Journal[] {
   return out
 }
 
-const TABLE: Record<Source, string> = { cashout: 'cashout_orders', onramp: 'onramp_orders', bill: 'bill_orders', cctp: 'cctp_transfers' }
-const DERIVE: Record<Source, (o: Row) => Journal[]> = { cashout: deriveCashout, onramp: deriveOnramp, bill: deriveBill, cctp: deriveCctp }
+/**
+ * A bridge paid through Klyro (it has a payment request). One the wallet paid directly never touched
+ * Klyro, and a purchase's bridge leg is already booked by the purchase.
+ */
+export function deriveBridge(o: Row): Journal[] {
+  const { out, add } = journals('bridge', o.id)
+  if (!o.request_id) return out
+  const cur = o.asset as Currency
+  const user = A.user(o.address)
+  const amt = units(o.amount_in)
+  const fee = units(o.fee)
+  if (real(o.deposit_tx)) {
+    add('paid', `Paid Klyro ${amount(amt + fee)} ${cur} to send to ${o.dest_chain}`, move(user, A.settlement, amt + fee, cur))
+    add('fee', `Klyro's cross-chain fee`, move(A.settlement, A.fees, fee, cur))
+    add('sent', `Sent ${amount(amt)} ${cur} to the bridge`, move(A.settlement, A.bridge, amt, cur), o.deposit_tx)
+  }
+  if (o.status === 'refunded' && real(o.refund_tx)) {
+    // bridge_orders keeps refunds in base units.
+    const back = BigInt(o.refund_amount)
+    if (real(o.deposit_tx)) {
+      add('returned', `The bridge returned ${amount(back - fee)} ${cur}`, move(A.bridge, A.settlement, back - fee, cur))
+      add('fee_reversed', `Cross-chain fee returned`, move(A.fees, A.settlement, fee, cur))
+    } else add('paid', `Paid Klyro ${amount(back)} ${cur} to send to ${o.dest_chain}`, move(user, A.settlement, back, cur))
+    add('refunded', `Refunded ${amount(back)} ${cur}`, move(A.settlement, user, back, cur), o.refund_tx)
+  }
+  return out
+}
+
+/** Received from another chain: from the bridge to the account, less Klyro's fee. */
+export function deriveBridgeIn(o: Row): Journal[] {
+  const { out, add } = journals('bridge_in', o.id)
+  if (o.status !== 'credited' || !real(o.credit_tx)) return out
+  const got = BigInt(o.received_units)
+  const fee = BigInt(o.fee_units ?? '0')
+  add('received', `${amount(got)} USDC arrived from ${o.origin_chain}`, move(A.bridge, A.settlement, got), o.dest_tx)
+  add('fee', `Klyro's fee for receiving`, move(A.settlement, A.fees, fee))
+  add('credited', `Credited ${amount(got - fee)} USDC`, move(A.settlement, A.user(o.address), got - fee), o.credit_tx)
+  return out
+}
+
+/** A wallet move passes through Klyro only when Klyro forwards what arrived, or a refund of it. */
+export function deriveMove(o: Row): Journal[] {
+  const { out, add } = journals('move', o.id)
+  const through = (step: string, u: bigint, hash: string) => {
+    add(`${step}_in`, `${amount(u)} USDC arrived from the bridge`, move(A.bridge, A.settlement, u))
+    add(step, `Passed ${amount(u)} USDC on to the wallet`, move(A.settlement, A.user(o.wallet), u), hash)
+  }
+  if (o.status === 'success' && real(o.forward_tx)) through('forwarded', units(o.amount_out), o.forward_tx)
+  if (o.status === 'refunded' && real(o.refund_tx)) through('refunded', BigInt(o.refund_amount), o.refund_tx)
+  return out
+}
+
+/** An app's payout: from the app, through Klyro, to the account (or back to the app). */
+export function derivePayout(o: Row): Journal[] {
+  const { out, add } = journals('payout', o.id)
+  if (!real(o.deposit_tx)) return out
+  const cur = o.asset as Currency
+  const amt = units(o.amount)
+  const app = A.app(o.app_id)
+  if (o.status === 'delivered' && real(o.delivered_tx)) {
+    add('paid', `Received ${amount(amt)} ${cur} for a payout`, move(app, A.settlement, amt, cur), o.deposit_tx)
+    add('delivered', `Paid out ${amount(amt)} ${cur}`, move(A.settlement, A.user(o.to_address), amt, cur), o.delivered_tx)
+  } else if (o.status === 'failed' && real(o.refund_tx)) {
+    add('paid', `Received ${amount(amt)} ${cur} for a payout`, move(app, A.settlement, amt, cur), o.deposit_tx)
+    add('refunded', `Returned ${amount(amt)} ${cur} to the app`, move(A.settlement, app, amt, cur), o.refund_tx)
+  }
+  return out
+}
+
+const TABLE: Record<Source, string> = { cashout: 'cashout_orders', onramp: 'onramp_orders', bill: 'bill_orders', cctp: 'cctp_transfers', bridge: 'bridge_orders', bridge_in: 'bridge_in_orders', move: 'wallet_moves', payout: 'klyro_payouts' }
+const DERIVE: Record<Source, (o: Row) => Journal[]> = { cashout: deriveCashout, onramp: deriveOnramp, bill: deriveBill, cctp: deriveCctp, bridge: deriveBridge, bridge_in: deriveBridgeIn, move: deriveMove, payout: derivePayout }
 
 /** Posts what an order implies and is not posted yet. Returns how many journals were new. */
 async function postOrder(c: import('../../data/db').Tx, source: Source, id: string) {
@@ -258,8 +330,12 @@ export async function trail(ctx: Ctx, source: Source, id: string) {
 const FINAL: Record<Source, string[]> = {
   cashout: ['success', 'refunded', 'failed', 'expired'],
   onramp: ['delivered', 'failed', 'expired', 'refunded'],
-  bill: ['delivered', 'refunded', 'failed'],
+  bill: ['delivered', 'refunded', 'failed', 'expired'],
   cctp: ['completed', 'refunded', 'failed', 'expired'],
+  bridge: ['success', 'refunded', 'failed', 'expired'],
+  bridge_in: ['credited', 'refunded', 'failed', 'expired'],
+  move: ['success', 'refunded', 'failed', 'expired'],
+  payout: ['delivered', 'failed', 'expired'],
 }
 
 export interface Discrepancy {

@@ -11,6 +11,8 @@
  *
  * 1Click runs on mainnet only, so this is off on testnet. The browser never talks to 1Click.
  */
+import { tx } from '../../data/db'
+import { neverPaid, track } from './payouts'
 import type { Ctx } from '../../configuration/context'
 import { ApiError, unavailable } from '../../exception/errors'
 import { paymasterTransfer } from './core'
@@ -220,17 +222,20 @@ async function payBack(ctx: Ctx, o: Record<string, any>) {
   const n = stellarNet(ctx)
   if (!n || !o.refund_amount || BigInt(o.refund_amount) <= 0n) return o
   // Claim the refund first so two workers can never pay it twice.
-  const { rows } = await ctx.db.query(`update bridge_orders set refund_tx = 'sending', updated_at = now() where id = $1 and status = 'refunding' and refund_tx is null returning *`, [o.id])
+  const { rows, signed } = await tx(ctx.db, async (c) => {
+    const r = await c.query(`update bridge_orders set refund_tx = 'sending', updated_at = now() where id = $1 and status = 'refunding' and refund_tx is null returning *`, [o.id])
+    return { rows: r.rows, signed: r.rows[0] ? await track(ctx, `bridge-refund:${o.id}`, c) : undefined }
+  })
   if (!rows[0]) return o
   const sac = tokens(n)[o.asset as 'XLM' | 'USDC'].contract
   try {
     // Klyro's fee goes back with the bridge's refund.
     const back = BigInt(o.refund_amount) + (o.fee ? toUnits(o.fee) : 0n)
-    const sent = await refundToWallet(ctx, n, sac, o.address, back)
+    const sent = await refundToWallet(ctx, n, sac, o.address, back, signed)
     const done = await ctx.db.query(`update bridge_orders set status = 'refunded', refund_amount = $3, refund_tx = $2, updated_at = now() where id = $1 returning *`, [o.id, sent.hash, back.toString()])
     return done.rows[0]
   } catch (e) {
-    // Leave it claimed: a payment that may have gone through must be checked by a person, not retried.
+    // Leave it claimed: healTick asks the chain what happened.
     const done = await ctx.db.query(`update bridge_orders set error = $2, updated_at = now() where id = $1 returning *`, [o.id, `refund to the user failed: ${(e as Error).message.slice(0, 200)}`])
     ctx.log.error({ order: o.id, err: (e as Error).message }, 'bridge refund failed')
     return done.rows[0]
@@ -245,18 +250,26 @@ async function payBack(ctx: Ctx, o: Record<string, any>) {
 export async function fundBridge(ctx: Ctx, requestId: string, payer: string) {
   const n = stellarNet(ctx)
   if (!n) return null
-  const { rows } = await ctx.db.query(`update bridge_orders set deposit_tx = 'sending', updated_at = now() where request_id = $1 and status = 'awaiting_deposit' and deposit_tx is null returning *`, [requestId])
+  const { rows, signed } = await tx(ctx.db, async (c) => {
+    const r = await c.query(`update bridge_orders set deposit_tx = 'sending', updated_at = now() where request_id = $1 and status = 'awaiting_deposit' and deposit_tx is null returning *`, [requestId])
+    return { rows: r.rows, signed: r.rows[0] ? await track(ctx, `bridge-deposit:${r.rows[0].id}`, c) : undefined }
+  })
   const o = rows[0]
   if (!o) return null
   const sac = tokens(n)[o.asset as 'XLM' | 'USDC'].contract
   try {
-    const sent = await paymasterTransfer(n, sac, o.pay_to, toUnits(o.amount_in))
+    const sent = await paymasterTransfer(n, sac, o.pay_to, toUnits(o.amount_in), signed)
     await oc(ctx, '/v0/deposit/submit', { method: 'POST', body: { txHash: sent.hash, depositAddress: o.deposit_address, memo: o.deposit_memo } }).catch((e) =>
       ctx.log.warn({ order: o.id, err: (e as Error).message }, 'bridge deposit notice failed; 1Click also watches the chain'),
     )
     const up = await ctx.db.query(`update bridge_orders set status = 'deposited', deposit_tx = $2, updated_at = now() where id = $1 returning *`, [o.id, sent.hash])
     return { status: 'deposited' as const, order: up.rows[0] }
   } catch (e) {
+    if (!(await neverPaid(ctx, `bridge-deposit:${o.id}`))) {
+      // It may have reached the bridge, so no refund yet: healTick finds out.
+      ctx.log.warn({ order: o.id, err: (e as Error).message }, 'paying the bridge has an unknown outcome')
+      return { status: 'deposited' as const, order: o }
+    }
     ctx.log.error({ order: o.id, err: (e as Error).message }, 'paying the bridge failed; paying the user back')
     const total = toUnits(o.amount_in) + (o.fee ? toUnits(o.fee) : 0n)
     const back = await refundToWallet(ctx, n, sac, payer, total).catch(() => null)

@@ -12,9 +12,12 @@
 import type { Ctx } from '../../configuration/context'
 import { tx } from '../../data/db'
 import { randomToken } from '../../utils/encoding'
+import { type State, transition } from './lifecycle'
 
 export type Status = 'created' | 'processing' | 'source_confirmed' | 'awaiting_destination' | 'completed' | 'refunded' | 'failed' | 'expired' | 'requires_attention'
-export type Source = 'cashout' | 'onramp' | 'bill' | 'bridge' | 'cctp' | 'bridge_in'
+export type Source = 'cashout' | 'onramp' | 'bill' | 'bridge' | 'cctp' | 'bridge_in' | 'move' | 'payout'
+/** Recorded for Klyro's own books; not listed to wallets or apps (their API predates them). */
+const INTERNAL: Source[] = ['move', 'payout']
 export const FINAL: Status[] = ['completed', 'refunded', 'failed', 'expired']
 
 export interface Leg {
@@ -28,7 +31,7 @@ export interface Leg {
   asset?: string | null
 }
 export interface Projection {
-  kind: 'cash_out' | 'buy' | 'bill' | 'bridge' | 'cross_chain' | 'receive_crypto'
+  kind: 'cash_out' | 'buy' | 'bill' | 'bridge' | 'cross_chain' | 'receive_crypto' | 'move' | 'payout'
   address: string
   appId: string | null
   status: Status
@@ -297,23 +300,69 @@ export function deriveCctp(o: Row): Projection {
   }
 }
 
+/** Between the wallet's own accounts on two chains. */
+export function deriveMove(o: Row): Projection {
+  const funded = real(o.deposit_tx)
+  const refunded = o.status === 'refunded'
+  const status: Status =
+    o.status === 'awaiting_deposit'
+      ? 'created'
+      : o.status === 'deposited'
+        ? 'source_confirmed'
+        : o.status === 'success'
+          ? 'completed'
+          : refunded
+            ? 'refunded'
+            : o.status === 'incomplete'
+              ? 'requires_attention'
+              : o.status === 'failed' || o.status === 'expired'
+                ? stranded(funded, refunded)
+                  ? 'requires_attention'
+                  : o.status
+                : 'processing'
+  const legs: Leg[] = [{ step: 'source', rail: 'chain', network: o.from_network, status: funded ? 'confirmed' : ['expired', 'failed'].includes(o.status) ? 'skipped' : 'pending', txHash: funded ? o.deposit_tx : null, amount: o.amount_in, asset: o.asset }]
+  if (funded) legs.push({ step: 'destination', rail: 'bridge', network: o.to_network, status: o.status === 'success' ? 'confirmed' : ['incomplete', 'refunding', 'refunded', 'failed'].includes(o.status) ? 'failed' : 'pending', txHash: real(o.forward_tx) ? o.forward_tx : (o.dest_tx ?? null), amount: o.amount_out, asset: o.asset })
+  if (['refunding', 'refunded'].includes(o.status)) legs.push({ step: 'refund', rail: 'chain', network: o.from_network, status: refunded ? 'confirmed' : 'pending', txHash: real(o.refund_tx) ? o.refund_tx : null, amount: o.refund_amount ?? null, asset: o.asset })
+  return { kind: 'move', address: o.wallet, appId: null, status, asset: o.asset, amount: o.amount_in, fiatAmount: null, fromNetwork: o.from_network, toNetwork: o.to_network, destination: o.recipient, error: o.error ?? null, createdAt: new Date(o.created_at), legs }
+}
+
+/** An app's payout to an account, through Klyro. */
+export function derivePayout(o: Row): Projection {
+  const funded = real(o.deposit_tx)
+  const refunded = real(o.refund_tx)
+  const status: Status =
+    o.status === 'awaiting_deposit' ? 'created' : o.status === 'delivered' ? 'completed' : o.status === 'expired' ? 'expired' : o.status === 'failed' ? (refunded ? 'refunded' : stranded(funded, refunded) ? 'requires_attention' : 'failed') : 'processing'
+  const legs: Leg[] = [{ step: 'deposit', rail: 'chain', network: 'stellar', status: funded ? 'confirmed' : ['expired', 'failed'].includes(o.status) ? 'skipped' : 'pending', txHash: funded ? o.deposit_tx : null, amount: o.amount, asset: o.asset }]
+  if (funded) legs.push({ step: 'delivery', rail: 'chain', network: 'stellar', status: o.status === 'delivered' ? 'confirmed' : o.status === 'failed' ? 'failed' : 'pending', txHash: real(o.delivered_tx) ? o.delivered_tx : null, amount: o.amount, asset: o.asset })
+  if (refunded) legs.push({ step: 'refund', rail: 'chain', network: 'stellar', status: 'confirmed', txHash: o.refund_tx, amount: o.amount, asset: o.asset })
+  return { kind: 'payout', address: o.to_address, appId: o.app_id, status, asset: o.asset, amount: o.amount, fiatAmount: null, fromNetwork: 'stellar', toNetwork: 'stellar', destination: o.username ?? o.to_address, error: o.error ?? null, createdAt: new Date(o.created_at), legs }
+}
+
+const PLAIN: Record<Status, State> = { created: 'INITIATED', processing: 'PROCESSING', source_confirmed: 'PROCESSING', awaiting_destination: 'PENDING', completed: 'SUCCESS', failed: 'FAILED', refunded: 'REVERSED', expired: 'EXPIRED', requires_attention: 'RECONCILIATION_REQUIRED' }
+
+/** Money on its way back is a reversal: today every refund leg is Klyro returning a failed payment. */
+export function stateOf(p: Projection): State {
+  const returning = p.status !== 'refunded' && p.status !== 'completed' && p.legs.some((l) => l.step === 'refund' && l.status === 'pending')
+  return returning ? 'REVERSAL_PENDING' : PLAIN[p.status]
+}
+
 type Q = { query: Ctx['db']['query'] }
 async function load(c: Q, source: Source, id: string): Promise<Projection | null> {
   if (source === 'bill') {
     const o = (await c.query(`select b.*, r.paid_tx from bill_orders b left join payment_requests r on r.id = b.request_id where b.id = $1`, [id])).rows[0]
     return o ? deriveBill(o) : null
   }
-  const table = { cashout: 'cashout_orders', onramp: 'onramp_orders', bridge: 'bridge_orders', cctp: 'cctp_transfers', bridge_in: 'bridge_in_orders' }[source]
+  const table = { cashout: 'cashout_orders', onramp: 'onramp_orders', bridge: 'bridge_orders', cctp: 'cctp_transfers', bridge_in: 'bridge_in_orders', move: 'wallet_moves', payout: 'klyro_payouts' }[source]
   const o = (await c.query(`select * from ${table} where id = $1`, [id])).rows[0]
   if (!o) return null
-  return source === 'cashout' ? deriveCashout(o) : source === 'onramp' ? deriveOnramp(o) : source === 'cctp' ? deriveCctp(o) : source === 'bridge_in' ? deriveBridgeIn(o) : deriveBridge(o)
+  return source === 'cashout' ? deriveCashout(o) : source === 'onramp' ? deriveOnramp(o) : source === 'cctp' ? deriveCctp(o) : source === 'bridge_in' ? deriveBridgeIn(o) : source === 'move' ? deriveMove(o) : source === 'payout' ? derivePayout(o) : deriveBridge(o)
 }
 
 /** Brings one payment up to date with its order. Returns whether its status changed. */
 export async function project(c: Q, source: Source, id: string): Promise<boolean> {
   const p = await load(c, source, id)
   if (!p) return false
-  const prior = (await c.query<{ id: string; status: Status }>('select id, status from payment_intents where source = $1 and source_id = $2 for update', [source, id])).rows[0]
+  const prior = (await c.query<{ id: string; status: Status; state: State | null }>('select id, status, state from payment_intents where source = $1 and source_id = $2 for update', [source, id])).rows[0]
   const intentId = prior?.id ?? `pay_${randomToken(12)}`
   const done = p.status === 'completed'
   if (!prior)
@@ -337,11 +386,29 @@ export async function project(c: Q, source: Source, id: string): Promise<boolean
        where (payment_legs.status, payment_legs.tx_hash, payment_legs.provider_ref, payment_legs.amount) is distinct from (excluded.status, coalesce(excluded.tx_hash, payment_legs.tx_hash), coalesce(excluded.provider_ref, payment_legs.provider_ref), excluded.amount)`,
       [intentId, l.step, seq, l.rail, l.network, l.status, l.txHash ?? null, l.providerRef ?? null, l.amount ?? null, l.asset ?? null],
     )
-  if (prior?.status === p.status) return false
+  const want = stateOf(p)
+  // UNKNOWN stays until the order itself says something new.
+  const next = prior?.state === 'UNKNOWN' && (want === 'PROCESSING' || want === 'PENDING') ? prior.state : want
+  const { state, refused } = transition(prior?.state ?? null, next)
+  const moved = state !== prior?.state
+  if (moved) await c.query('update payment_intents set state = $2, flagged_at = case when $3 then now() else flagged_at end where id = $1', [intentId, state, refused])
+  if (prior?.status === p.status && !moved) return false
   // A final payment moving again (a refund after completion, say) is real, but unusual: say so.
   const odd = prior && FINAL.includes(prior.status) ? 'left a final status' : null
-  await c.query('insert into payment_events (intent_id, from_status, to_status, note) values ($1,$2,$3,$4)', [intentId, prior?.status ?? null, p.status, odd ?? p.error])
+  const note = refused ? `refused: ${prior?.state} to ${next}` : (odd ?? p.error)
+  await c.query('insert into payment_events (intent_id, from_status, to_status, note, from_state, to_state) values ($1,$2,$3,$4,$5,$6)', [intentId, prior?.status ?? null, p.status, note, prior?.state ?? null, state])
   return true
+}
+
+/** A payment with no news for an hour after money moved: its outcome is not known. */
+export async function markUnknown(c: Q) {
+  const { rows } = await c.query(
+    `with stale as (select id, status, state from payment_intents where state in ('PROCESSING', 'PENDING') and updated_at < now() - interval '1 hour' limit 200 for update skip locked),
+          moved as (update payment_intents i set state = 'UNKNOWN', updated_at = now() from stale s where i.id = s.id returning i.id)
+     insert into payment_events (intent_id, from_status, to_status, note, from_state, to_state)
+     select s.id, s.status, s.status, 'no news for an hour', s.state, 'UNKNOWN' from stale s join moved m on m.id = s.id returning id`,
+  )
+  return rows.length
 }
 
 /** Projects queued orders (worker). Same outbox pattern as the ledger. */
@@ -363,6 +430,7 @@ export async function paymentsTick(ctx: Ctx, limit = 200) {
       await ctx.db.query(`update payment_outbox set attempts = attempts + 1, last_error = $3 where source = $1 and source_id = $2`, [q.source, q.source_id, (e as Error).message.slice(0, 300)]).catch(() => {})
     }
   }
+  await markUnknown(ctx.db)
   return { queued: rows.length, changed }
 }
 
@@ -370,6 +438,7 @@ const pub = (r: Row) => ({
   id: r.id as string,
   kind: r.kind as Projection['kind'],
   status: r.status as Status,
+  state: (r.state as State | null) ?? null,
   asset: r.asset as string,
   amount: r.amount as string,
   fiatAmount: (r.fiat_amount as string | null) ?? null,
@@ -390,7 +459,7 @@ const ownerWhere = (o: Owner, i: number) => ('address' in o ? [`address = $${i}`
 export async function listPayments(ctx: Ctx, owner: Owner, q: { status?: Status; kind?: string; cursor?: string; limit?: number }) {
   const [where, value] = ownerWhere(owner, 1)
   const args: unknown[] = [value]
-  const conds = [where]
+  const conds = [where, `source <> all($${args.push(INTERNAL)})`]
   if (q.status) conds.push(`status = $${args.push(q.status)}`)
   if (q.kind) conds.push(`kind = $${args.push(q.kind)}`)
   if (q.cursor) {
@@ -411,18 +480,18 @@ export async function getPayment(ctx: Ctx, owner: Owner | null, id: string) {
   let cond = 'id = $1'
   if (owner) {
     const [w, v] = ownerWhere(owner, 2)
-    cond += ` and ${w}`
-    args.push(v)
+    cond += ` and ${w} and source <> all($3)`
+    args.push(v, INTERNAL)
   }
   const r = (await ctx.db.query(`select * from payment_intents where ${cond}`, args)).rows[0]
   if (!r) return null
   const [legs, events] = await Promise.all([
     ctx.db.query('select step, rail, network, status, tx_hash, provider_ref, amount, asset, updated_at from payment_legs where intent_id = $1 order by seq', [id]),
-    ctx.db.query('select from_status, to_status, note, at from payment_events where intent_id = $1 order by id', [id]),
+    ctx.db.query('select from_status, to_status, from_state, to_state, note, at from payment_events where intent_id = $1 order by id', [id]),
   ])
   return {
     ...pub(r),
     legs: legs.rows.map((l) => ({ step: l.step, rail: l.rail, network: l.network, status: l.status, txHash: l.tx_hash, providerRef: l.provider_ref, amount: l.amount, asset: l.asset, updatedAt: new Date(l.updated_at).toISOString() })),
-    history: events.rows.map((e) => ({ from: e.from_status, to: e.to_status, note: e.note, at: new Date(e.at).toISOString() })),
+    history: events.rows.map((e) => ({ from: e.from_status, to: e.to_status, fromState: e.from_state, toState: e.to_state, note: e.note, at: new Date(e.at).toISOString() })),
   }
 }

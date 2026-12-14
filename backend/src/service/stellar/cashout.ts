@@ -15,8 +15,8 @@
  * Linq is mainnet only and every order moves real money. Off unless LINQ_ENABLED=1, LINQ_API_KEY
  * is set and Stellar runs on mainnet. The browser never talks to Linq.
  */
+import { neverPaid, track } from './payouts'
 import { tx } from '../../data/db'
-import { track } from './payouts'
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
 import type { Ctx } from '../../configuration/context'
@@ -261,7 +261,10 @@ export async function fundCashout(ctx: Ctx, requestId: string, payer: string) {
   const n = stellarNet(ctx)
   if (!n) return null
   // Claim it so it is funded once.
-  const { rows } = await ctx.db.query(`update cashout_orders set deposit_tx = 'sending', updated_at = now() where request_id = $1 and status = 'awaiting_deposit' and deposit_tx is null returning *`, [requestId])
+  const { rows, signed } = await tx(ctx.db, async (c) => {
+    const r = await c.query(`update cashout_orders set deposit_tx = 'sending', updated_at = now() where request_id = $1 and status = 'awaiting_deposit' and deposit_tx is null returning *`, [requestId])
+    return { rows: r.rows, signed: r.rows[0] ? await track(ctx, `cashout-deposit:${r.rows[0].id}`, c) : undefined }
+  })
   const o = rows[0]
   if (!o) {
     // Paid after the order lapsed (Linq's window is 10 minutes): Linq will not pay it out, so the
@@ -276,7 +279,7 @@ export async function fundCashout(ctx: Ctx, requestId: string, payer: string) {
   try {
     // Only now, with the user's USDC in hand, does Linq hear of this cash-out.
     if (!order.linq_order_id) order = await placeLinqOrder(ctx, order)
-    const sent = await paymasterTransfer(n, tokens(n).USDC.contract, order.pay_to, toUnits(order.amount_usdc))
+    const sent = await paymasterTransfer(n, tokens(n).USDC.contract, order.pay_to, toUnits(order.amount_usdc), signed)
     sentHash = sent.hash
     const up = await ctx.db.query(`update cashout_orders set status = 'deposited', deposit_tx = $2, updated_at = now() where id = $1 returning *`, [o.id, sent.hash])
     await notifyVia(ctx, up.rows[0])
@@ -289,6 +292,11 @@ export async function fundCashout(ctx: Ctx, requestId: string, payer: string) {
       // The USDC reached Linq; only the bookkeeping failed. Never refund money Linq is paying out.
       ctx.log.error({ order: o.id, tx: sentHash, err: (e as Error).message }, 'cash-out funded but not recorded; needs a manual check')
       return { status: 'deposited' as const, order: { ...order, deposit_tx: sentHash } }
+    }
+    if (!(await neverPaid(ctx, `cashout-deposit:${o.id}`))) {
+      // It may have reached Linq, so no refund yet: healTick finds out.
+      ctx.log.warn({ order: o.id, err: (e as Error).message }, 'funding the cash-out has an unknown outcome')
+      return { status: 'deposited' as const, order }
     }
     ctx.log.error({ order: o.id, err: (e as Error).message }, 'funding the cash-out failed; paying the user back')
     const back = await refundToWallet(ctx, n, tokens(n).USDC.contract, payer, total).catch(() => null)
@@ -321,7 +329,7 @@ export async function fundAppPayout(ctx: Ctx, kp: import('@stellar/stellar-sdk')
     }
     return { forwarded: false, tx: back.hash, note: got < need ? 'underpaid; sent back' : 'order no longer waiting; sent back' }
   }
-  const sent = await paymasterTransfer(from, tokens(n).USDC.contract, o.pay_to, toUnits(o.amount_usdc))
+  const sent = await paymasterTransfer(from, tokens(n).USDC.contract, o.pay_to, toUnits(o.amount_usdc), await track(ctx, `app-payout:${o.id}`))
   const up = await ctx.db.query(`update cashout_orders set status = 'deposited', deposit_tx = $2, updated_at = now() where id = $1 returning *`, [o.id, txHash])
   await notifyApp(ctx, up.rows[0]).catch(() => {})
   if (got > need) await paymasterTransfer(from, tokens(n).USDC.contract, o.address, got - need).catch((e) => ctx.log.error({ order: o.id, err: (e as Error).message }, 'returning the overpayment failed'))
@@ -347,12 +355,12 @@ async function refundLapsed(ctx: Ctx, requestId: string) {
   const o = rows[0]
   if (!o) return null
   try {
-    const sent = await refundToWallet(ctx, n, tokens(n).USDC.contract, o.paid_by, toUnits(o.paid_amount))
+    const sent = await refundToWallet(ctx, n, tokens(n).USDC.contract, o.paid_by, toUnits(o.paid_amount), await track(ctx, `cashout-lapsed:${o.id}`))
     const up = await ctx.db.query(`update cashout_orders set status = 'refunded', refund_amount = $2, refund_tx = $3, error = 'Paid after the cash-out timed out; refunded.', updated_at = now() where id = $1 returning *`, [o.id, o.paid_amount, sent.hash])
     await event(ctx, { address: o.paid_by, kind: 'cashout', title: `Cash-out timed out: ${o.paid_amount} USDC refunded`, detail: { orderId: o.id }, txHash: sent.hash, status: 'failed' })
     return up.rows[0]
   } catch (e) {
-    // Unknown whether it went out: a person checks before anything is sent again.
+    // Unknown whether it went out: healTick finds out before anything is sent again.
     ctx.log.error({ order: o.id, err: (e as Error).message }, 'refunding a lapsed cash-out failed; needs a manual check')
     const up = await ctx.db.query(`update cashout_orders set status = 'failed', error = $2, updated_at = now() where id = $1 returning *`, [o.id, `lapsed cash-out refund failed: ${(e as Error).message.slice(0, 150)}`])
     return up.rows[0]
