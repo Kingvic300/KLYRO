@@ -29,13 +29,13 @@ import { SuiSend, useSuiHome, type SuiAsset } from '../../components/SuiSend'
 import { SendFlow } from './CrossChain'
 
 /** Send was the same flow as Pay under another name: old links land on Pay with their details. */
-/** Cross-chain's name for the chain an address belongs to (EVM goes to Base; the network can be changed there). Bitcoin is left out: it is watch only. */
+/** Cross-chain's name for the chain an address belongs to (EVM goes to Base; the network can be changed there). A Bitcoin address is sent to through the bridge: USDC or XLM leaves, BTC arrives. */
 function bridgeChainOf(text: string): string | null {
-  const ids = detectChains(text).filter((c) => c !== 'stellar' && c !== 'starknet' && c !== 'bitcoin')
+  const ids = detectChains(text).filter((c) => c !== 'stellar' && c !== 'starknet')
   if (!ids.length) return null
   if (ids.includes('base')) return 'base'
   const id = ids[0]
-  return ({ solana: 'sol', bnb: 'bsc' } as Record<string, string>)[id] ?? id
+  return ({ solana: 'sol', bnb: 'bsc', bitcoin: 'btc' } as Record<string, string>)[id] ?? id
 }
 
 export function Send() {

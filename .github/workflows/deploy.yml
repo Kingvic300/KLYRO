@@ -55,7 +55,9 @@ jobs:
           provenance: false
           build-args: |
             VITE_KLYRO_API=https://api.klyro.usestakesync.xyz
-          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
           tags: |
             ghcr.io/kingvic300/${{ matrix.image }}:latest
             ghcr.io/kingvic300/${{ matrix.image }}:${{ github.sha }}

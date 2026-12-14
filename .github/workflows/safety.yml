@@ -68,5 +68,17 @@ jobs:
           npm run build -w admin
           npm run typecheck -w backend
 
+      - name: Lint
+        run: npm run lint
+
+      # A new migration must not break the release that keeps serving during a canary (deploy/README.md).
+      - name: Migrations are backward compatible
+        env:
+          BASE: ${{ steps.range.outputs.base }}
+        run: python3 deploy/check_migrations.py "$BASE"
+
+      - name: Deploy controller tests
+        run: cd deploy && python3 -W ignore -m unittest -q test_canary
+
       - name: Known-vulnerable dependencies
         run: npm audit --omit=dev --audit-level=critical

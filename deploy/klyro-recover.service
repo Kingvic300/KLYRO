@@ -1,0 +1,12 @@
+# After a reboot, finishes off a deployment the reboot interrupted (traffic back to the stable release).
+[Unit]
+Description=Recover an interrupted Klyro deployment
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/apps/canary.py recover
+
+[Install]
+WantedBy=multi-user.target

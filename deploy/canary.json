@@ -1,0 +1,119 @@
+{
+  "compose_files": [
+    "docker-compose.yml",
+    "compose.klyro.yml"
+  ],
+  "env_files": [
+    ".env",
+    "releases.env"
+  ],
+  "proxy": "caddy",
+  "caddyfile": "Caddyfile",
+  "caddy_template": "Caddyfile.tpl",
+  "migrate_command": [
+    "migrate.mjs"
+  ],
+  "replaces": [
+    "klyro-api",
+    "klyro-web",
+    "klyro-admin"
+  ],
+  "apps": {
+    "klyro-api": {
+      "canary": true,
+      "image": "ghcr.io/kingvic300/klyro-api:latest",
+      "port": 8787,
+      "ready": "/v1/health/ready",
+      "smoke": [
+        {
+          "path": "/health",
+          "contains": "\"ok\":true"
+        },
+        {
+          "path": "/v1/stellar/health"
+        },
+        {
+          "path": "/v1/evm/wallet/config"
+        }
+      ],
+      "site": "api.klyro.usestakesync.xyz",
+      "directives": [
+        "encode zstd gzip",
+        "header {",
+        "\tStrict-Transport-Security \"max-age=31536000; includeSubDomains\"",
+        "\tX-Content-Type-Options \"nosniff\"",
+        "\tReferrer-Policy \"strict-origin-when-cross-origin\"",
+        "\tX-Frame-Options \"DENY\"",
+        "\tContent-Security-Policy \"frame-ancestors 'none'\"",
+        "\t-Server",
+        "\t-X-Powered-By",
+        "}",
+        "log {",
+        "\toutput stdout",
+        "\tformat json",
+        "}",
+        "request_body {",
+        "\tmax_size 10MB",
+        "}"
+      ]
+    },
+    "klyro-web": {
+      "image": "ghcr.io/kingvic300/klyro-web:latest",
+      "port": 8080,
+      "ready": "/",
+      "smoke": [
+        {
+          "path": "/app",
+          "contains": "<div id=\"root\""
+        }
+      ],
+      "site": "klyro.usestakesync.xyz",
+      "directives": [
+        "import base"
+      ]
+    },
+    "klyro-admin": {
+      "image": "ghcr.io/kingvic300/klyro-admin:latest",
+      "port": 8080,
+      "ready": "/",
+      "site": "admin.klyro.usestakesync.xyz",
+      "directives": [
+        "import base",
+        "import noframe",
+        "import admin"
+      ]
+    }
+  },
+  "worker": {
+    "service": "klyro-worker",
+    "image_of": "klyro-api",
+    "checks": 6
+  },
+  "stages": [
+    5,
+    10,
+    25,
+    50,
+    75,
+    100
+  ],
+  "stage_seconds": 60,
+  "observe_seconds": 300,
+  "interval": 5,
+  "ready_timeout": 120,
+  "ready_successes": 3,
+  "request_timeout": 10,
+  "deploy_timeout": 1500,
+  "keep_releases": 5,
+  "thresholds": {
+    "consecutive_failures": 3,
+    "min_requests": 20,
+    "max_error_rate": 0.02,
+    "max_error_rate_increase": 0.01,
+    "max_latency_ratio": 2.0,
+    "latency_floor_seconds": 1.0,
+    "max_p95_seconds": 5.0,
+    "max_probe_seconds": 8,
+    "max_memory_percent": 92
+  }
+}

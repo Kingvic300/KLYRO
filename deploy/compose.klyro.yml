@@ -1,0 +1,49 @@
+# Klyro's two slots and its one worker, added to the server's docker-compose.yml.
+x-base: &base
+  restart: unless-stopped
+  networks: [web]
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  read_only: true
+  stop_grace_period: 30s
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+x-api: &api
+  <<: *base
+  tmpfs: ["/tmp"]
+  env_file: env/klyro.env
+  mem_limit: 512m
+
+x-spa: &spa
+  <<: *base
+  tmpfs: ["/tmp", "/var/cache/nginx"]
+  mem_limit: 64m
+
+services:
+  klyro-api-blue:
+    <<: *api
+    image: ${KLYRO_API_BLUE_IMAGE:-ghcr.io/kingvic300/klyro-api:latest}
+    environment: { WORKERS: "0" }
+  klyro-api-green:
+    <<: *api
+    image: ${KLYRO_API_GREEN_IMAGE:-ghcr.io/kingvic300/klyro-api:latest}
+    environment: { WORKERS: "0" }
+  klyro-web-blue:
+    <<: *spa
+    image: ${KLYRO_WEB_BLUE_IMAGE:-ghcr.io/kingvic300/klyro-web:latest}
+  klyro-web-green:
+    <<: *spa
+    image: ${KLYRO_WEB_GREEN_IMAGE:-ghcr.io/kingvic300/klyro-web:latest}
+  klyro-admin-blue:
+    <<: *spa
+    image: ${KLYRO_ADMIN_BLUE_IMAGE:-ghcr.io/kingvic300/klyro-admin:latest}
+  klyro-admin-green:
+    <<: *spa
+    image: ${KLYRO_ADMIN_GREEN_IMAGE:-ghcr.io/kingvic300/klyro-admin:latest}
+  # Payments, emails and schedules run here only, so two releases never do the same job twice.
+  klyro-worker:
+    <<: *api
+    image: ${KLYRO_WORKER_IMAGE:-ghcr.io/kingvic300/klyro-api:latest}
+    environment: { WORKERS: "1" }
