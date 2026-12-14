@@ -21,7 +21,8 @@ import { useStore, setState, uid } from '../../lib/store'
 import { LinkMode } from './ClaimLinks'
 import { findContact, pasteTarget, rememberPayee, useRecentPayees } from '../../lib/payees'
 import { fmtNgn, useWorth } from '../../lib/worth'
-import { detectChains, ensureSignedIn, isStarknetAddress, isStellarAddress, looksLikePhone, muxedAddress, looksLikeUsername, market, merchants, myAddress, parsePayment, phones, prettyPhone, short, stellar, usernames, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent } from '../../lib/stellar'
+import { useMySolana } from '../../lib/solanaWallet'
+import { bridge, detectChains, ensureSignedIn, isStarknetAddress, isStellarAddress, looksLikePhone, muxedAddress, looksLikeUsername, market, merchants, myAddress, parsePayment, phones, prettyPhone, short, stellar, usernames, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent } from '../../lib/stellar'
 import { Avatar } from '../../components/Pro'
 import { AssetPicker } from '../../components/AssetPicker'
 import { SuiSend, useSuiHome, type SuiAsset } from '../../components/SuiSend'
@@ -234,6 +235,17 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
   const online = useOnline()
   const [touch] = useState(touchScreen)
   const worth = useWorth({ USDC: 1, XLM: 1, STRK: 1, ETH: 1, SUI: 1 })
+  // Swapping into a Solana token is buying it for yourself: your own wallet is filled in, and can be changed.
+  const mySolana = useMySolana()[0]
+  const swapInto = params.get('bridge')
+  useEffect(() => {
+    if (!swapInto || !mySolana) return
+    let live = true
+    bridge.options().then((o) => live && o.destinations.some((d) => d.assetId === swapInto && /^sol/i.test(d.chain)) && setCross({ to: mySolana, chain: 'sol' }), () => {})
+    return () => {
+      live = false
+    }
+  }, [swapInto, mySolana])
   const price = worth.rows.find((r) => r.symbol === asset)?.price ?? null
   const ngnPerUnit = worth.rate !== null && price !== null ? worth.rate * price : null
 

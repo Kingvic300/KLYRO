@@ -5,7 +5,8 @@ import { Link } from 'react-router-dom'
 import { LineChart } from '../../components/Charts'
 import { Logo } from '../../components/Logo'
 import { Button, Empty, Field, PageHead, Panel, SkeletonLines, cx } from '../../components/ui'
-import { setState, uid, useStore } from '../../lib/store'
+import { addMySolana } from '../../lib/solanaWallet'
+import { useStore } from '../../lib/store'
 import { market, short, type SolanaPortfolio, type SolanaToken } from '../../lib/stellar'
 import { fmtNgn, useNgnRate } from '../../lib/worth'
 
@@ -26,7 +27,7 @@ export default function Solana({ inApp = true }: { inApp?: boolean }) {
   const [loading, setLoading] = useState(false)
   const rate = useNgnRate()
   const added = useStore((s) => s.watchWallets.some((w) => w.chain === 'solana' && w.address === address))
-  const add = () => setState((s) => ({ ...s, watchWallets: [...s.watchWallets, { id: uid(), chain: 'solana' as const, address, label: 'Solana' }].slice(-20) }))
+  const add = () => addMySolana(address)
 
   const load = useCallback((a: string) => {
     setLoading(true)
@@ -56,7 +57,15 @@ export default function Solana({ inApp = true }: { inApp?: boolean }) {
   const connect = () =>
     injected()
       ?.connect()
-      .then((r) => show(r.publicKey.toString()), () => setError('The wallet did not share its address.'))
+      .then(
+        (r) => {
+          const a = r.publicKey.toString()
+          // Connecting the wallet is saying it is yours.
+          if (inApp) addMySolana(a)
+          show(a)
+        },
+        () => setError('The wallet did not share its address.'),
+      )
 
   const money = (n: number) => (rate ? fmtNgn(n * rate) : usd(n))
   const solid = data?.tokens.filter((t) => !t.thin) ?? []

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useWithSolana } from '../../lib/solanaWallet'
 import { TokenLogo } from '../../components/TokenLogo'
 import { NavLink, useLocation, useNavigate, useOutlet } from 'react-router-dom'
 import { AnimatePresence, motion, useDragControls } from 'motion/react'
@@ -330,7 +331,7 @@ function AccountMenu() {
   const account = useStore((s) => s.account)!
   const { address: stellarAddress } = useStellarState()
   // Every chain added up, the same total Home shows.
-  const worth = useWorth(useWalletBalances().balances)
+  const worth = useWorth(useWithSolana(useWalletBalances().balances))
   const nets = useReceiveNets()
   const [me] = useMyUsername()
   const [open, setOpen] = useState(false)
