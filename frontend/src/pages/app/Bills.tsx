@@ -6,6 +6,7 @@ import { reviewStellarLater } from '../../components/StellarReview'
 import { SignInPrompt, StellarGate, usePrivate } from '../../components/StellarGate'
 import { Button, CopyText, Dot, Empty, PageHead, Panel, Skeleton, ago, cx } from '../../components/ui'
 import { toast } from '../../components/Toast'
+import { CancelScreen, type Cancelling } from '../../components/CancelScreen'
 import { setState, uid, useStore, type Biller } from '../../lib/store'
 import { bills, ensureSignedIn, onramp, phones, type BillOrder, type BillProduct } from '../../lib/stellar'
 
@@ -45,8 +46,8 @@ function ProviderMark({ name, className }: { name: string; className?: string })
   return <span className={cx('grid size-9 shrink-0 place-items-center rounded-full font-display text-[11px] font-bold', BRAND[name] ?? 'bg-fg text-ink', className)}>{name.replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase()}</span>
 }
 
-const statusTone = { delivered: 'acid', paid: 'warn', awaiting_payment: 'dim', failed: 'bad', refunded: 'dim', expired: 'dim' } as const
-const statusLabel = { delivered: 'Delivered', paid: 'Processing', awaiting_payment: 'Not paid', failed: 'Failed', refunded: 'Refunded', expired: 'Not paid' } as const
+const statusTone = { delivered: 'acid', paid: 'warn', awaiting_payment: 'dim', failed: 'bad', refunded: 'dim', expired: 'dim', cancelled: 'dim' } as const
+const statusLabel = { delivered: 'Delivered', paid: 'Processing', awaiting_payment: 'Not paid', failed: 'Failed', refunded: 'Refunded', expired: 'Not paid', cancelled: 'Cancelled' } as const
 
 export default function Bills() {
   return (
@@ -112,6 +113,7 @@ function Inner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params])
   const history = usePrivate((a) => bills.list(a))
+  const [cancelling, setCancelling] = useState<Cancelling | null>(null)
 
   useEffect(() => {
     setLoaded(false)
@@ -495,6 +497,25 @@ function Inner() {
                   </div>
                 )}
                 {o.status === 'refunded' && <p className="mt-1 text-xs text-dim">Refunded in full. {o.error}</p>}
+                {o.status === 'awaiting_payment' && (
+                  <button
+                    onClick={() =>
+                      setCancelling({
+                        title: 'Cancel this bill?',
+                        what: `${naira(o.amountNgn)} ${o.product}`,
+                        note: 'It was not paid, so nothing was charged. Once cancelled it can no longer be paid.',
+                        run: async () => {
+                          await ensureSignedIn()
+                          await bills.cancel(address, o.id)
+                          await history.reload()
+                        },
+                      })
+                    }
+                    className="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-dim hover:text-bad"
+                  >
+                    <X className="size-3" /> Cancel bill
+                  </button>
+                )}
                 {o.category === cat && (o.status === 'delivered' || o.status === 'refunded') && (
                   <button onClick={() => again(o)} className="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-dim hover:text-fg">
                     <RotateCcw className="size-3" /> Buy again
@@ -505,6 +526,7 @@ function Inner() {
           </ul>
         )}
       </Panel>
+      <CancelScreen item={cancelling} onClose={() => setCancelling(null)} />
     </div>
   )
 }

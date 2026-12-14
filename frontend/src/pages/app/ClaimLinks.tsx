@@ -4,7 +4,7 @@ import { Gift, Link2, X } from 'lucide-react'
 import { ShareButtons } from '../../components/ShareButtons'
 import { reviewStellar } from '../../components/StellarReview'
 import { useStellarState } from '../../components/StellarGate'
-import { toast } from '../../components/Toast'
+import { CancelScreen, type Cancelling } from '../../components/CancelScreen'
 import { Button, Field, Panel, cx } from '../../components/ui'
 import { claimStatus, claimUrl, type ClaimStatus } from '../../lib/claim'
 import { newStellarSessionKey, type Asset } from '../../lib/stellar'
@@ -111,6 +111,8 @@ function MyLinks({ address, links }: { address: string; links: ClaimLink[] }) {
     }
   }, [address, links])
 
+  const [cancelling, setCancelling] = useState<Cancelling | null>(null)
+
   const label = (s: ClaimStatus | 'error' | undefined, l: ClaimLink) =>
     l.cancelled || s === undefined ? (l.cancelled ? 'Cancelled' : 'Checking…') : s === 'error' ? 'Status unknown' : s.state === 'open' ? `Waiting · expires ${new Date(s.expiresAt * 1000).toLocaleDateString()}` : s.state === 'claimed' ? 'Claimed' : s.state === 'expired' ? 'Expired' : 'Cancelled'
 
@@ -137,12 +139,17 @@ function MyLinks({ address, links }: { address: string; links: ClaimLink[] }) {
                       Share
                     </button>
                     <button
-                      onClick={async () => {
-                        const r = await reviewStellar({ type: 'revoke_session', sessionKey: l.key })
-                        if (!r) return
-                        setState((st) => ({ ...st, claimLinks: st.claimLinks.map((x) => (x.key === l.key ? { ...x, cancelled: true } : x)) }))
-                        toast.success('Link cancelled', 'Nobody can claim it now.')
-                      }}
+                      onClick={() =>
+                        setCancelling({
+                          title: 'Cancel this link?',
+                          what: `${l.amount} ${l.asset}`,
+                          note: 'Nobody can claim it after this. You approve it with your passkey.',
+                          run: async () => {
+                            if (!(await reviewStellar({ type: 'revoke_session', sessionKey: l.key }))) return false
+                            setState((st) => ({ ...st, claimLinks: st.claimLinks.map((x) => (x.key === l.key ? { ...x, cancelled: true } : x)) }))
+                          },
+                        })
+                      }
                       className="grid size-8 place-items-center rounded-full text-faint hover:bg-raise hover:text-bad"
                       aria-label="Cancel link"
                       title="Cancel link"
@@ -161,6 +168,7 @@ function MyLinks({ address, links }: { address: string; links: ClaimLink[] }) {
           )
         })}
       </ul>
+      <CancelScreen item={cancelling} onClose={() => setCancelling(null)} />
     </Panel>
   )
 }

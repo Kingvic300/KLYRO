@@ -224,6 +224,13 @@ export class StellarController {
     return this.svc.getAccountsByAddressAsksIncoming(wallet)
   }
 
+  @Post('accounts/:address/requests/:id/cancel')
+  @HttpCode(200)
+  @UseGuards(StellarAuthGuard)
+  postAccountsByAddressRequestsByIdCancel(@Param('id') id: string, @StellarAddress() wallet: string) {
+    return this.svc.postAccountsByAddressRequestsByIdCancel(id, wallet)
+  }
+
   @Post('accounts/:address/asks/:id/decline')
   @HttpCode(200)
   @UseGuards(StellarAuthGuard)

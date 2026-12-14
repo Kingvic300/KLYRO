@@ -47,4 +47,6 @@ export interface ChainAdapter {
   /** Whether the account exists on-chain. Throws on a network error; never reads an error as "no". */
   deployed?(address: string): Promise<boolean>
   balances?(address: string): Promise<Record<string, string>>
+  /** The passkeys the account trusts on-chain (65-byte uncompressed), or null when it is not deployed. */
+  keys?(address: string): Promise<Buffer[] | null>
 }

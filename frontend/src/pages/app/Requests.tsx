@@ -7,6 +7,7 @@ import { StellarGate } from '../../components/StellarGate'
 import { Button, CopyText, Dot, Empty, Field, PageHead, Panel, ago } from '../../components/ui'
 import { ShareButtons } from '../../components/ShareButtons'
 import { toast } from '../../components/Toast'
+import { CancelScreen, type Cancelling } from '../../components/CancelScreen'
 import { useStore } from '../../lib/store'
 import { ensureSignedIn, short, stellar, type Asset, type PayRequest } from '../../lib/stellar'
 import { nameFor, resolveWho } from '../../lib/payees'
@@ -24,7 +25,7 @@ export default function Requests() {
   )
 }
 
-const statusTone: Record<PayRequest['status'], 'acid' | 'warn' | 'bad' | 'dim'> = { paid: 'acid', open: 'warn', pending: 'warn', failed: 'bad', expired: 'dim', refunded: 'dim', declined: 'bad' }
+const statusTone: Record<PayRequest['status'], 'acid' | 'warn' | 'bad' | 'dim'> = { paid: 'acid', open: 'warn', pending: 'warn', failed: 'bad', expired: 'dim', refunded: 'dim', declined: 'bad', cancelled: 'dim' }
 
 function RequestsInner() {
   const address = useStore((s) => s.stellar!.address)
@@ -36,6 +37,7 @@ function RequestsInner() {
   const [busy, setBusy] = useState(false)
   const [made, setMade] = useState<{ url: string; qr: string; text: string } | null>(null)
   const [list, setList] = useState<PayRequest[]>([])
+  const [cancelling, setCancelling] = useState<Cancelling | null>(null)
   const load = () => stellar.requests(address).then((r) => setList(r.items), () => {})
   useEffect(() => {
     load()
@@ -127,6 +129,25 @@ function RequestsInner() {
                 </div>
                 <span className="flex items-center gap-2 text-xs capitalize">
                   <Dot tone={statusTone[r.status]} /> {r.status}
+                  {r.cancellable && (
+                    <button
+                      className="text-dim hover:text-bad"
+                      onClick={() =>
+                        setCancelling({
+                          title: 'Cancel this request?',
+                          what: `${r.amount ?? 'Any amount'} ${r.asset}`,
+                          note: 'The link stops working and nobody can pay it.',
+                          run: async () => {
+                            await ensureSignedIn()
+                            await stellar.cancelRequest(address, r.id)
+                            await load()
+                          },
+                        })
+                      }
+                    >
+                      Cancel
+                    </button>
+                  )}
                   {r.paidTx && (
                     <a className="text-acid-ink" href={`/receipt/${r.paidTx}`}>
                       receipt
@@ -138,6 +159,7 @@ function RequestsInner() {
           </ul>
         )}
       </Panel>
+      <CancelScreen item={cancelling} onClose={() => setCancelling(null)} />
     </div>
   )
 }

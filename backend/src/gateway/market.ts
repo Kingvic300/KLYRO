@@ -167,7 +167,7 @@ export async function usdPrice(ctx: Ctx, coin: string): Promise<number | null> {
   }
 }
 
-async function xlmFromDex(ctx: Ctx): Promise<number | null> {
+export async function xlmFromDex(ctx: Ctx): Promise<number | null> {
   try {
     const r = await ctx.fetch(`${HORIZON}/order_book?selling_asset_type=native&buying_asset_type=credit_alphanum4&buying_asset_code=USDC&buying_asset_issuer=GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN&limit=1`, { signal: AbortSignal.timeout(8_000) })
     const j = (await r.json()) as { bids: { price: string }[]; asks: { price: string }[] }

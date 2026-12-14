@@ -32,6 +32,13 @@ export class CashoutController {
     return this.svc.postAccountsByAddressCashoutByIdDeposit(id, wallet, body)
   }
 
+  @Post('accounts/:address/cashout/:id/cancel')
+  @HttpCode(200)
+  @UseGuards(StellarAuthGuard)
+  postAccountsByAddressCashoutByIdCancel(@Param('id') id: string, @StellarAddress() wallet: string) {
+    return this.svc.postAccountsByAddressCashoutByIdCancel(id, wallet)
+  }
+
   @Get('accounts/:address/cashout')
   @UseGuards(StellarAuthGuard)
   getAccountsByAddressCashout(@StellarAddress() wallet: string, @QueryReader() query: Reader) {

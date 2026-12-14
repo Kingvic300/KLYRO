@@ -330,7 +330,7 @@ export async function trail(ctx: Ctx, source: Source, id: string) {
 const FINAL: Record<Source, string[]> = {
   cashout: ['success', 'refunded', 'failed', 'expired'],
   onramp: ['delivered', 'failed', 'expired', 'refunded'],
-  bill: ['delivered', 'refunded', 'failed', 'expired'],
+  bill: ['delivered', 'refunded', 'failed', 'expired', 'cancelled'],
   cctp: ['completed', 'refunded', 'failed', 'expired'],
   bridge: ['success', 'refunded', 'failed', 'expired'],
   bridge_in: ['credited', 'refunded', 'failed', 'expired'],

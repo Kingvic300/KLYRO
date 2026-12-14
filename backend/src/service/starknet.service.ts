@@ -207,7 +207,8 @@ export class StarknetService {
     const id = randomToken(16)
     const prep: Prep = { wallet: i.wallet, address: a.address, deploy: !!deploy, action: original, calls, nonce: nonce.toString(), expiresAt, payload, fee: fee && { asset: fee.asset, amount: fee.amount }, feeMode: settings ? 'settings' : userPays ? 'usdc' : 'sponsored', preview }
     await ctx.redis.set(`sn:prep:${id}`, JSON.stringify(prep), 'EX', PREP_TTL)
-    return { id, payload, validUntil: expiresAt, preview, blocked: false }
+    // The calls and what they hash with, so the device can check the payload before signing (T-1).
+    return { id, payload, validUntil: expiresAt, preview, blocked: false, account: a.address, calls, nonce: nonce.toString(), expiresAt }
   }
 
   async submit(ipHash: string, body: Reader) {

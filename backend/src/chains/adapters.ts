@@ -19,7 +19,8 @@ import { balancesOf as starknetBalances, isDeployed as starknetDeployed } from '
 import { starknetNet } from '../service/starknet/net'
 import { accountAddressOffline, rpIdHash, server, uncompressed } from '../service/stellar/core'
 import { stellarNet } from '../service/stellar/net'
-import { balancesOf as stellarBalances } from '../service/stellar/state'
+import { balancesOf as stellarBalances, readAccount as readStellar } from '../service/stellar/state'
+import { readAccount as readStarknet } from '../service/starknet/state'
 import type { ChainAdapter, Profile } from './types'
 
 const NONE = { pqSigning: 'none' } as const
@@ -58,6 +59,10 @@ function stellar(ctx: Ctx): ChainAdapter | null {
       }
     },
     balances: (address) => stellarBalances(n, address),
+    async keys(address) {
+      const s = await readStellar(n, address)
+      return s.exists ? s.passkeys.map((k) => Buffer.from(k, 'base64')) : null
+    },
   }
 }
 
@@ -90,6 +95,10 @@ function starknet(ctx: Ctx): ChainAdapter | null {
     },
     deployed: (address) => starknetDeployed(n, address),
     balances: (address) => starknetBalances(n, address),
+    async keys(address) {
+      const s = await readStarknet(n, address)
+      return s.exists ? s.passkeys.map((k) => Buffer.from(k, 'base64')) : null
+    },
   }
 }
 

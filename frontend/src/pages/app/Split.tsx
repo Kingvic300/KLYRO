@@ -5,6 +5,7 @@ import { CheckCircle2, Loader2, Plus, Split as SplitIcon, Trash2, X } from 'luci
 import { ShareButtons } from '../../components/ShareButtons'
 import { StellarGate, useStellarState } from '../../components/StellarGate'
 import { toast } from '../../components/Toast'
+import { CancelScreen, type Cancelling } from '../../components/CancelScreen'
 import { Button, Empty, Field, PageHead, Panel, cx } from '../../components/ui'
 import { ensureSignedIn, looksLikePhone, stellar, type Asset, type PayRequest } from '../../lib/stellar'
 import { findContact, resolveWho } from '../../lib/payees'
@@ -160,6 +161,8 @@ function Splits() {
   const splits = useStore((s) => s.splits)
   const [status, setStatus] = useState<Record<string, PayRequest['status']>>({})
   const [open, setOpen] = useState<string | null>(splits[0]?.id ?? null)
+  const [cancelling, setCancelling] = useState<Cancelling | null>(null)
+  const address = useStore((s) => s.stellar!.address)
   const ids = splits.slice(0, 10).flatMap((s) => s.parts.map((p) => p.requestId))
   useEffect(() => {
     if (!ids.length) return
@@ -229,8 +232,24 @@ function Splits() {
                       </div>
                     )
                   })}
-                  <button onClick={() => setState((x) => ({ ...x, splits: x.splits.filter((y) => y.id !== s.id) }))} className="flex items-center gap-1 text-xs text-faint hover:text-bad">
-                    <Trash2 className="size-3.5" /> Remove from this list
+                  <button
+                    onClick={() =>
+                      setCancelling({
+                        title: 'Cancel this split?',
+                        what: `${s.total} ${s.asset} · ${s.title}`,
+                        note: 'Unpaid shares can no longer be paid. Money already paid stays with you.',
+                        run: async () => {
+                          await ensureSignedIn()
+                          // Fresh statuses: only shares still open are called off, and each must succeed.
+                          const now = await Promise.all(s.parts.map((p) => stellar.request(p.requestId)))
+                          await Promise.all(now.filter((r) => r.status === 'open').map((r) => stellar.cancelRequest(address, r.id)))
+                          setState((x) => ({ ...x, splits: x.splits.filter((y) => y.id !== s.id) }))
+                        },
+                      })
+                    }
+                    className="flex items-center gap-1 text-xs text-faint hover:text-bad"
+                  >
+                    <Trash2 className="size-3.5" /> Cancel split
                   </button>
                 </div>
               )}
@@ -238,6 +257,7 @@ function Splits() {
           )
         })}
       </ul>
+      <CancelScreen item={cancelling} onClose={() => setCancelling(null)} />
     </Panel>
   )
 }

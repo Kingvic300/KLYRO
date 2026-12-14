@@ -51,7 +51,19 @@ import { usdPrice } from '../gateway/market'
 import { PREP_TTL, TOKEN_TTL, accountExists, afterSuccess, checkRequest, describeAgent, explainChainError, knownRecipients, markPaid, net, pubKeyField, sponsoredToday, settingsToday, swapFeeOn, usdcFee, feesOwed, changeFeesOwed } from './stellar/wallet'
 
 /** A computer's payment waiting for the phone's approval. */
-type Approval = { address: string; prepId: string; kind?: 'stellar' | 'starknet' | 'joint'; jointId?: string; status: 'pending' | 'approved' | 'declined' | 'failed'; device: string; at: number; preview: unknown; payload: string; validUntil: number; action?: unknown; entry?: string; result?: unknown; error?: string }
+/** What the approving device needs to check one part itself: the action and what was built for it. */
+type CheckablePart = { network: 'stellar' | 'starknet'; id: string; payload: string; action: unknown; entry?: string; validUntil?: number; account?: string; calls?: unknown; nonce?: string; expiresAt?: number }
+type Approval = { address: string; prepId: string; kind?: 'stellar' | 'starknet' | 'joint'; jointId?: string; status: 'pending' | 'approved' | 'declined' | 'failed'; device: string; at: number; preview: unknown; payload: string; validUntil: number; action?: unknown; entry?: string; parts?: CheckablePart[]; hashes?: string[]; result?: unknown; error?: string }
+
+/** A prepared part as the approving device checks it, or null when it expired. */
+async function checkablePart(ctx: Ctx, network: 'stellar' | 'starknet', id: string): Promise<CheckablePart | null> {
+  const raw = await ctx.redis.get(network === 'starknet' ? `sn:prep:${id}` : `st:prep:${id}`)
+  if (!raw) return null
+  const p = JSON.parse(raw) as { payload: string; action: unknown; entry?: string; validUntil?: number; address?: string; calls?: unknown; nonce?: string; expiresAt?: number }
+  return network === 'stellar'
+    ? { network, id, payload: p.payload, action: p.action, entry: p.entry, validUntil: p.validUntil }
+    : { network, id, payload: p.payload, action: p.action, account: p.address, calls: p.calls, nonce: p.nonce, expiresAt: p.expiresAt }
+}
 
 /** Helpers shared by this service's routes. */
 const helpers = (ctx: Ctx) => {
@@ -706,16 +718,26 @@ export class StellarService {
     const prep = JSON.parse(raw) as { account?: string; wallet?: string; payload: string; validUntil?: number; expiresAt?: number; preview?: unknown; action?: unknown; entry?: string }
     if ((prep.wallet ?? prep.account) !== address) throw new ApiError(403, 'forbidden', 'That payment is for another account.')
     let payload = prep.payload
+    let parts: CheckablePart[]
+    let hashes: string[] | undefined
     if (i.joint) {
       const j = await ctx.redis.get(`jn:${i.joint}`)
       if (!j) throw bad('This request expired. Review it again.', 'expired')
-      const jt = JSON.parse(j) as { parts: { network: string; id: string }[]; payload: string }
+      const jt = JSON.parse(j) as { parts: { network: 'stellar' | 'starknet'; id: string }[]; payload: string; hashes: string[] }
       if (!jt.parts.some((x) => x.id === i.prepId && x.network === i.network)) throw bad('That request is not part of this change.')
       payload = jt.payload
+      hashes = jt.hashes
+      const all = await Promise.all(jt.parts.map((x) => checkablePart(ctx, x.network, x.id)))
+      if (all.some((x) => !x)) throw bad('This request expired. Review it again.', 'expired')
+      parts = all as CheckablePart[]
+    } else {
+      const one = await checkablePart(ctx, i.network, i.prepId)
+      if (!one) throw bad('This request expired. Review it again.', 'expired')
+      parts = [one]
     }
     const id = randomToken(12)
     const ttl = Math.max(60, await ctx.redis.ttl(prepKey))
-    const a: Approval = { address, prepId: i.prepId, kind: i.joint ? 'joint' : i.network, jointId: i.joint, status: 'pending', device: describeAgent(userAgentH ?? ''), at: Date.now(), preview: prep.preview ?? null, payload, validUntil: prep.validUntil ?? prep.expiresAt ?? 0, ...(i.network === 'stellar' && !i.joint ? { action: prep.action, entry: prep.entry } : {}) }
+    const a: Approval = { address, prepId: i.prepId, kind: i.joint ? 'joint' : i.network, jointId: i.joint, status: 'pending', device: describeAgent(userAgentH ?? ''), at: Date.now(), preview: prep.preview ?? null, payload, validUntil: prep.validUntil ?? prep.expiresAt ?? 0, ...(i.network === 'stellar' && !i.joint ? { action: prep.action, entry: prep.entry } : {}), parts, ...(hashes ? { hashes } : {}) }
     await ctx.redis.set(apKey(id), JSON.stringify(a), 'EX', ttl)
     await ctx.redis.set(`st:appr:prep:${i.prepId}`, id, 'EX', ttl)
     await ctx.redis.zadd(`st:appr:list:${address}`, Date.now(), id)
@@ -763,7 +785,7 @@ export class StellarService {
     const { readApproval } = helpers(ctx)
     const a = await readApproval(wallet, id)
     if (!a) return ({ status: 'expired' })
-    return { status: a.status, kind: a.kind ?? 'stellar', jointId: a.jointId ?? null, device: a.device, preview: a.preview, prepId: a.prepId, payload: a.payload, validUntil: a.validUntil, action: a.action ?? null, entry: a.entry ?? null, result: a.result ?? null, error: a.error ?? null }
+    return { status: a.status, kind: a.kind ?? 'stellar', jointId: a.jointId ?? null, device: a.device, preview: a.preview, prepId: a.prepId, payload: a.payload, validUntil: a.validUntil, action: a.action ?? null, entry: a.entry ?? null, parts: a.parts ?? null, hashes: a.hashes ?? null, result: a.result ?? null, error: a.error ?? null }
   }
 
   async postAccountsByAddressApprovalsByIdDecline(idParam: string, wallet: string) {
@@ -819,7 +841,7 @@ export class StellarService {
     const what = describe(n, prep.action)
     const detail = { action: prep.action, effects: effects(n, prep.action), counterparties: counterparties(prep.action), feeMode: prep.feeMode ?? (prep.fee ? 'usdc' : 'sponsored'), feeUsdc: prep.fee?.amount ?? null, swapFee: prep.swapFee ?? null, appFee: prep.appFee ?? null }
     if (prep.requestId) await requestStillOpen(ctx, prep.requestId)
-    if (prep.requestId) await ctx.db.query(`update payment_requests set status = 'pending' where id = $1 and status = 'open'`, [prep.requestId])
+    if (prep.requestId && !(await ctx.db.query(`update payment_requests set status = 'pending' where id = $1 and status = 'open'`, [prep.requestId])).rowCount) throw bad('This payment request has closed, so nothing was sent.', 'request_closed')
     let sent
     try {
       sent = await submit(n, prep, signature, ctx.cfg.STELLAR_MAX_FEE_STROOPS)
@@ -868,7 +890,7 @@ export class StellarService {
     const what = describe(n, prep.action)
     const detail = { action: prep.action, effects: effects(n, prep.action), counterparties: counterparties(prep.action), feeMode: prep.feeMode === 'later' ? 'later' : 'sponsored', feeUsdc: prep.laterFee ? fromUnits(BigInt(prep.laterFee)) : null, signer: 'wallet_pin' }
     if (prep.requestId) await requestStillOpen(ctx, prep.requestId)
-    if (prep.requestId) await ctx.db.query(`update payment_requests set status = 'pending' where id = $1 and status = 'open'`, [prep.requestId])
+    if (prep.requestId && !(await ctx.db.query(`update payment_requests set status = 'pending' where id = $1 and status = 'open'`, [prep.requestId])).rowCount) throw bad('This payment request has closed, so nothing was sent.', 'request_closed')
     let sent
     try {
       sent = await submit(n, prep, sessionSignature(pk, sig), ctx.cfg.STELLAR_MAX_FEE_STROOPS)
@@ -971,8 +993,8 @@ export class StellarService {
   async getPayRequests(query: Reader) {
     const ctx = this.ctx
     const q = query(z.object({ to: stellarAddress }))
-    const { rows } = await ctx.db.query('select id, asset, amount, memo, status, paid_tx, created_at, paid_at, expires_at, payer_address from payment_requests where to_address = $1 order by created_at desc limit 50', [q.to])
-    return { items: rows.map((p) => ({ id: p.id, asset: p.asset, amount: p.amount, memo: p.memo, status: p.status === 'open' && p.expires_at < new Date() ? 'expired' : p.status, paidTx: p.paid_tx, createdAt: p.created_at, paidAt: p.paid_at, payer: p.payer_address ?? null })) }
+    const { rows } = await ctx.db.query('select id, asset, amount, memo, status, paid_tx, created_at, paid_at, expires_at, payer_address, app_id from payment_requests where to_address = $1 order by created_at desc limit 50', [q.to])
+    return { items: rows.map((p) => ({ id: p.id, asset: p.asset, amount: p.amount, memo: p.memo, status: p.status === 'open' && p.expires_at < new Date() ? 'expired' : p.status, paidTx: p.paid_tx, createdAt: p.created_at, paidAt: p.paid_at, payer: p.payer_address ?? null, cancellable: !p.app_id && p.status === 'open' && !(p.expires_at < new Date()) })) }
   }
 
   /** Ask a Klyro wallet for money: the request shows up in their app. Only the signed-in requester can send it. */
@@ -1005,6 +1027,14 @@ export class StellarService {
       [wallet],
     )
     return { items: rows.map((p) => ({ id: p.id, from: p.to_address, fromName: p.name ?? null, asset: p.asset, amount: p.amount, memo: p.memo, createdAt: p.created_at, expiresAt: p.expires_at })) }
+  }
+
+  /** The requester calls off their own request before anyone pays it. An app's requests are the app's to manage. */
+  async postAccountsByAddressRequestsByIdCancel(id: string, wallet: string) {
+    const ctx = this.ctx
+    const { rowCount } = await ctx.db.query(`update payment_requests set status = 'cancelled' where id = $1 and to_address = $2 and app_id is null and status = 'open'`, [id, wallet])
+    if (!rowCount) throw notFound('No open request with that id for this wallet.')
+    return { ok: true }
   }
 
   /** Says no to a request: the requester sees it declined, and it can no longer be paid. */

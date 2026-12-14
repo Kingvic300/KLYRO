@@ -98,6 +98,41 @@ async function refresh(ctx: Ctx, rows: ChainRow[]) {
   )
 }
 
+/**
+ * Records which passkeys each live account trusts, read from the chain itself (device fan-out, §2.2):
+ * a device added on Stellar but not yet on Starknet shows as a different key count. At most once a
+ * minute per account. A read error leaves the record as it was.
+ */
+async function syncKeys(ctx: Ctx, rows: ChainRow[]) {
+  await Promise.all(
+    rows.map(async (r) => {
+      if (r.status !== 'active') return
+      const a = adapter(ctx, r.chain, r.network)
+      if (!a?.keys) return
+      if ((await ctx.redis.set(`ck:${r.id}`, '1', 'EX', 60, 'NX')) !== 'OK') return
+      try {
+        const keys = await a.keys(r.address)
+        if (!keys) return
+        await ctx.db.query(
+          `with onchain as (select unnest($2::bytea[]) as public_key),
+                added as (insert into chain_account_keys (chain_account_id, public_key, status, updated_at)
+                          select $1, public_key, 'active', now() from onchain
+                          on conflict (chain_account_id, public_key) do update set status = 'active', updated_at = now()
+                            where chain_account_keys.status <> 'active')
+           update chain_account_keys set status = 'revoked', updated_at = now()
+            where chain_account_id = $1 and status = 'active' and public_key <> all($2::bytea[])`,
+          [r.id, keys],
+        )
+        const { rows: c } = await ctx.db.query<{ a: number; r: number }>(`select count(*) filter (where status = 'active')::int as a, count(*) filter (where status = 'revoked')::int as r from chain_account_keys where chain_account_id = $1`, [r.id])
+        r.keys_active = c[0]!.a
+        r.keys_revoked = c[0]!.r
+      } catch (e) {
+        ctx.log.warn({ err: (e as Error).message, address: r.address }, 'key check failed')
+      }
+    }),
+  )
+}
+
 const b64 = (b: Buffer) => b.toString('base64')
 /** The app keeps passkeys as compressed P-256 points (33 bytes). */
 const compressed = (k: Buffer) => (k.length === 65 ? Buffer.concat([Buffer.from([k[64] & 1 ? 3 : 2]), k.subarray(1, 33)]) : k)
@@ -127,6 +162,7 @@ export class IdentityService {
       ),
     ])
     await refresh(ctx, chains)
+    await syncKeys(ctx, chains)
     const sw = await switches(ctx)
     const running = new Set(adapters(ctx).map((a) => `${a.chain}:${a.network}`))
     const enabled = (chain: string, network: string) => running.has(`${chain}:${network}`) && sw.get(`${chain}:${network}`)?.enabled !== false

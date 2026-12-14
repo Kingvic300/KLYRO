@@ -93,6 +93,22 @@ export class BillsService {
     return { orderId: id, requestId, to: n.paymaster.publicKey(), amountUsdc, amountNgn, product }
   }
 
+  /** Calls off a bill that was never paid. Closing its request in the same statement means it can no longer be paid. */
+  async postAccountsByAddressBillsByIdCancel(id: string, wallet: string) {
+    const ctx = this.ctx
+    const { record } = helpers(ctx)
+    const { rows } = await ctx.db.query(
+      `with r as (
+         update payment_requests p set status = 'cancelled' from bill_orders b
+          where b.id = $1 and b.address = $2 and b.status = 'awaiting_payment' and p.id = b.request_id and p.status in ('open', 'expired') returning p.id)
+       update bill_orders b set status = 'cancelled', updated_at = now() from r where b.request_id = r.id and b.status = 'awaiting_payment' returning b.product_name`,
+      [id, wallet],
+    )
+    if (!rows[0]) throw bad('This bill can no longer be cancelled: it is being paid or already closed.', 'not_cancellable')
+    await record(wallet, `Bill cancelled: ${rows[0].product_name}`, { orderId: id })
+    return { ok: true }
+  }
+
   async getAccountsByAddressBills(wallet: string) {
     const ctx = this.ctx
     const { rows } = await ctx.db.query('select * from bill_orders where address = $1 order by created_at desc limit 50', [wallet])

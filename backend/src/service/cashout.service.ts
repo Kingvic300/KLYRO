@@ -90,6 +90,20 @@ export class CashoutService {
   }
 
   /** Newest first, a page at a time: `before` is the previous page's nextCursor. */
+  /** Calls off a cash-out nothing was sent for. An order already opened with Linq lapses there on its own. */
+  async postAccountsByAddressCashoutByIdCancel(id: string, wallet: string) {
+    const { rows } = await this.ctx.db.query(
+      `with r as (
+         update payment_requests p set status = 'cancelled' from cashout_orders c
+          where c.id = $1 and c.address = $2 and c.status = 'awaiting_deposit' and c.deposit_tx is null and p.id = c.request_id and p.status in ('open', 'expired') returning p.id)
+       update cashout_orders c set status = 'expired', error = 'Cancelled by you. Nothing was sent.', updated_at = now()
+         from r where c.request_id = r.id and c.status = 'awaiting_deposit' and c.deposit_tx is null returning c.id`,
+      [id, wallet],
+    )
+    if (!rows[0]) throw bad('This cash-out can no longer be cancelled: it is being sent or already closed.', 'not_cancellable')
+    return { ok: true }
+  }
+
   async getAccountsByAddressCashout(wallet: string, query?: Reader) {
     const ctx = this.ctx
     const q = query ? query(z.object({ limit: z.coerce.number().int().min(1).max(100).default(20), before: z.string().max(40).refine((v) => !Number.isNaN(Date.parse(v.replace(' ', 'T'))), 'Not a cursor.').optional(), status: z.enum(['active', 'paid', 'refunded']).optional() })) : { limit: 50, before: undefined, status: undefined }

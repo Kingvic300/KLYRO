@@ -9,6 +9,7 @@ import { reviewStellar } from '../../components/StellarReview'
 import { SignInPrompt, usePrivate } from '../../components/StellarGate'
 import { Button, Empty, Field, Panel, Segmented, ago, until } from '../../components/ui'
 import { toast } from '../../components/Toast'
+import { CancelScreen, type Cancelling } from '../../components/CancelScreen'
 import { AssetPicker } from '../../components/AssetPicker'
 import { useStore } from '../../lib/store'
 import { ensureSignedIn, market, newStellarSessionKey, short, stellar, type Asset, type AutomationInput, type AutomationRule } from '../../lib/stellar'
@@ -223,7 +224,7 @@ export function Rules() {
 
 function RuleRow({ r, onStop }: { r: AutomationRule; onStop: () => Promise<void> }) {
   const Icon = ICON[r.kind]
-  const [stopping, setStopping] = useState(false)
+  const [cancelling, setCancelling] = useState<Cancelling | null>(null)
   return (
     <li className="flex items-center justify-between gap-3 px-5 py-3">
       <div className="flex min-w-0 items-start gap-3">
@@ -242,21 +243,19 @@ function RuleRow({ r, onStop }: { r: AutomationRule; onStop: () => Promise<void>
         <Button
           variant="danger"
           className="h-8 shrink-0 px-3 text-xs"
-          disabled={stopping}
-          onClick={async () => {
-            setStopping(true)
-            try {
-              await onStop()
-            } catch (e) {
-              toast.error('Could not stop', (e as Error).message)
-            } finally {
-              setStopping(false)
-            }
-          }}
+          onClick={() =>
+            setCancelling({
+              title: 'Cancel this rule?',
+              what: 'Automation rule',
+              note: <>{r.summary} It stops running. You then approve removing its key with your passkey.</>,
+              run: onStop,
+            })
+          }
         >
-          <Pause className="size-3.5" /> Stop
+          <Pause className="size-3.5" /> Cancel
         </Button>
       )}
+      <CancelScreen item={cancelling} onClose={() => setCancelling(null)} />
     </li>
   )
 }

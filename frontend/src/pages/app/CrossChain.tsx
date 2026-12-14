@@ -20,6 +20,7 @@ import { SuiSend, useSuiHome, type SuiAsset } from '../../components/SuiSend'
 import { useStarknetState } from '../../components/StarknetState'
 import { TokenLogo } from '../../components/TokenLogo'
 import { useStore } from '../../lib/store'
+import { CancelScreen, type Cancelling } from '../../components/CancelScreen'
 import {
   bridge,
   crossChain,
@@ -405,6 +406,16 @@ function HowItWorks({ symbol = 'crypto', chainName = 'its network', chain }: { s
 }
 
 /** Where a one-time deposit is, in four steps, from the order's status. */
+/** Deposit addresses the person called off. The bridge has no cancel call, so this only hides them here. */
+const HIDDEN = 'klyro.receive.cancelled'
+const hiddenIds = (): string[] => {
+  try {
+    return JSON.parse(localStorage.getItem(HIDDEN) ?? '[]')
+  } catch {
+    return []
+  }
+}
+
 const IN_STEP: Partial<Record<ReceiveStatus, number>> = { awaiting_deposit: 0, deposited: 1, incomplete: 1, processing: 2, received: 2, requires_attention: 2, credited: 3 }
 function InProgress({ o }: { o: ReceiveOrder }) {
   const at = IN_STEP[o.status] ?? 0
@@ -438,11 +449,12 @@ export function ReceiveFlow({ source }: { source?: string } = {}) {
   const [amount, setAmount] = useState('')
   const [refund, setRefund] = useState('')
   const [busy, setBusy] = useState(false)
+  const [cancelling, setCancelling] = useState<Cancelling | null>(null)
   const [order, setOrder] = useState<ReceiveOrder | null>(null)
   useEffect(() => {
     receiveCrypto.options().then((o) => (setOpts(o), setSrc((s) => source || s || o.sources[0]?.assetId || '')), () => setOpts({ available: false, reason: 'The bridge is not answering.', sources: [] }))
     // Pick up an address already handed out and still waiting.
-    receiveCrypto.list(address).then((r) => setOrder(r.items.find((o) => o.status === 'awaiting_deposit' && Date.parse(o.deadline) > Date.now()) ?? null), () => {})
+    receiveCrypto.list(address).then((r) => setOrder(r.items.find((o) => o.status === 'awaiting_deposit' && Date.parse(o.deadline) > Date.now() && !hiddenIds().includes(o.id)) ?? null), () => {})
   }, [address, source])
 
   // Follow the order so the steps move on their own.
@@ -460,8 +472,10 @@ export function ReceiveFlow({ source }: { source?: string } = {}) {
         <p className="p-5 text-sm text-dim">{opts.reason}</p>
       </Panel>
     )
+  const screen = <CancelScreen item={cancelling} onClose={() => setCancelling(null)} />
   if (order)
     return (
+      <>
       <Panel label={`Send ${order.from.symbol} on ${order.from.chainName}`} aside={source ? undefined : <RoutePill cctp={false} />}>
         <div className="space-y-4 p-5">
           {order.status === 'credited' ? (
@@ -511,11 +525,33 @@ export function ReceiveFlow({ source }: { source?: string } = {}) {
           <p className="text-center text-xs text-dim">This page updates by itself. Usually done in {usualTime(order.from.chain)} after you send.</p>
           </>
           )}
-          <Button className="w-full" onClick={() => setOrder(null)}>
-            New deposit address
-          </Button>
+          {order.status === 'awaiting_deposit' ? (
+            <Button
+              variant="danger"
+              className="w-full"
+              onClick={() =>
+                setCancelling({
+                  title: 'Cancel this deposit?',
+                  what: `${order.amount} ${order.from.symbol}`,
+                  note: "Don't send anything to the address after cancelling. If you already sent the coins, keep it: they still arrive.",
+                  run: async () => {
+                    localStorage.setItem(HIDDEN, JSON.stringify([...hiddenIds(), order.id].slice(-20)))
+                    setOrder(null)
+                  },
+                })
+              }
+            >
+              Cancel
+            </Button>
+          ) : (
+            <Button className="w-full" onClick={() => setOrder(null)}>
+              New deposit address
+            </Button>
+          )}
         </div>
       </Panel>
+      {screen}
+      </>
     )
 
   const s = opts.sources.find((x) => x.assetId === src)
@@ -533,6 +569,8 @@ export function ReceiveFlow({ source }: { source?: string } = {}) {
     }
   }
   return (
+    <>
+    {screen}
     <Panel label={source && s ? `${s.symbol} on ${s.chainName}` : 'Bring crypto in'} aside={source ? undefined : <RoutePill cctp={false} />}>
       <div className="space-y-4 p-5">
         <HowItWorks symbol={s?.symbol} chainName={s?.chainName} chain={s?.chain} />
@@ -553,6 +591,7 @@ export function ReceiveFlow({ source }: { source?: string } = {}) {
         </p>
       </div>
     </Panel>
+    </>
   )
 }
 

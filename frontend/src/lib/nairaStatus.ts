@@ -49,6 +49,7 @@ export const billStage: Record<BillOrder['status'], Stage> = {
   refunded: 'refunded',
   failed: 'failed',
   expired: 'expired',
+  cancelled: 'expired',
 }
 
 /** Something on the naira account changed here (an order made, a cash-out sent): lists reload. */

@@ -6,6 +6,7 @@ import { Button, Empty, Field, PageHead, Panel, Segmented, until } from '../../c
 import { useSearchParams } from 'react-router-dom'
 import { Rules } from './AutomationRules'
 import { toast } from '../../components/Toast'
+import { CancelScreen, type Cancelling } from '../../components/CancelScreen'
 import { useStore } from '../../lib/store'
 import { ensureSignedIn, newStellarSessionKey, short, stellar, type Asset } from '../../lib/stellar'
 import { times, usePayee } from '../../lib/automation'
@@ -68,6 +69,7 @@ function Inner() {
   const [days, setDays] = useState('30')
   const { payee, error: payeeError } = usePayee(to)
   const [busy, setBusy] = useState(false)
+  const [cancelling, setCancelling] = useState<Cancelling | null>(null)
   const runs = paymentsIn(Number(days) || 1, every)
   const total = Number(amount) > 0 ? times(amount, runs) : null
 
@@ -160,13 +162,20 @@ function Inner() {
                   <Button
                     variant="danger"
                     className="h-8 px-3 text-xs"
-                    onClick={async () => {
-                      await stellar.stopRecurring(address, r.id)
-                      await reviewStellar({ type: 'revoke_session', sessionKey: r.sessionKey })
-                      list.reload()
-                    }}
+                    onClick={() =>
+                      setCancelling({
+                        title: 'Cancel this schedule?',
+                        what: `${r.amount} ${r.asset} to ${r.label ?? short(r.to)}`,
+                        note: 'No more payments run. You then approve removing its key with your passkey.',
+                        run: async () => {
+                          await stellar.stopRecurring(address, r.id)
+                          await reviewStellar({ type: 'revoke_session', sessionKey: r.sessionKey })
+                          list.reload()
+                        },
+                      })
+                    }
                   >
-                    <Pause className="size-3.5" /> Stop
+                    <Pause className="size-3.5" /> Cancel
                   </Button>
                 )}
               </li>
@@ -174,6 +183,7 @@ function Inner() {
           </ul>
         )}
       </Panel>
+      <CancelScreen item={cancelling} onClose={() => setCancelling(null)} />
     </div>
   )
 }

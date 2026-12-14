@@ -3,7 +3,8 @@ import { Link, useNavigate } from 'react-router-dom'
 import { ArrowDownLeft, ArrowUpRight, BadgeCheck, ChevronLeft, ChevronRight, Receipt, ShieldAlert, Zap } from 'lucide-react'
 import { StellarGate, useStellarState } from '../../components/StellarGate'
 import { PageHead, Panel, Skeleton, cx } from '../../components/ui'
-import { bills, cashout, onramp, type BillOrder, type CashoutOrder, type OnrampOrder } from '../../lib/stellar'
+import { CancelScreen, type Cancelling } from '../../components/CancelScreen'
+import { bills, cashout, ensureSignedIn, onramp, type BillOrder, type CashoutOrder, type OnrampOrder } from '../../lib/stellar'
 import { NAIRA_CHANGED, STAGE_LABEL, billStage, cashoutStage, onrampStage, progress, settled, type Stage } from '../../lib/nairaStatus'
 import { BuyFlow, naira } from './BuyNaira'
 import { CashOutFlow } from './CashOut'
@@ -137,7 +138,7 @@ function DirectionSwitch({ dir, onChange }: { dir: Direction; onChange: (d: Dire
   )
 }
 
-type Entry = { id: string; kind: 'in' | 'out' | 'bill'; title: string; detail: string; usdc: string; stage: Stage; at: string; error: string | null }
+type Entry = { id: string; kind: 'in' | 'out' | 'bill'; title: string; detail: string; usdc: string; stage: Stage; at: string; error: string | null; cancel?: string }
 
 const fromOnramp = (o: OnrampOrder): Entry => ({ id: `in-${o.id}`, kind: 'in', title: `${naira(o.amountNgn)} from your bank`, detail: 'Bank transfer', usdc: `+${+o.deliverUsdc}`, stage: onrampStage[o.status], at: o.createdAt, error: o.error })
 const fromCashout = (o: CashoutOrder): Entry => ({
@@ -149,6 +150,7 @@ const fromCashout = (o: CashoutOrder): Entry => ({
   stage: cashoutStage[o.status],
   at: o.createdAt,
   error: o.error,
+  cancel: o.status === 'awaiting_deposit' ? o.id : undefined,
 })
 const fromBill = (o: BillOrder): Entry => ({ id: `bill-${o.id}`, kind: 'bill', title: `${naira(o.amountNgn)} ${o.product}`, detail: o.customerId, usdc: `−${+o.amountUsdc}`, stage: billStage[o.status], at: o.createdAt, error: o.error })
 
@@ -171,6 +173,7 @@ function NairaActivity() {
   // Four at a time, with arrows to page through the rest.
   const [page, setPage] = useState(0)
   const [tick, setTick] = useState(0)
+  const [cancelling, setCancelling] = useState<Cancelling | null>(null)
   useEffect(() => {
     const on = () => setTick((n) => n + 1)
     window.addEventListener(NAIRA_CHANGED, on)
@@ -232,6 +235,25 @@ function NairaActivity() {
                     <span className={cx('font-medium', STAGE_TONE[o.stage])}>{STAGE_LABEL[o.stage]}</span> · {when(o.at)}
                     {o.detail && ` · ${o.detail}`}
                   </p>
+                  {o.cancel && (
+                    <button
+                      className="mt-1 text-xs font-medium text-dim hover:text-bad"
+                      onClick={() =>
+                        setCancelling({
+                          title: 'Cancel this cash-out?',
+                          what: o.title,
+                          note: 'Nothing has been sent yet. Once cancelled it can no longer be paid.',
+                          run: async () => {
+                            await ensureSignedIn()
+                            await cashout.cancel(address!, o.cancel!)
+                            setTick((n) => n + 1)
+                          },
+                        })
+                      }
+                    >
+                      Cancel
+                    </button>
+                  )}
                   {step > 0 && step < 3 && (
                     <div className="mt-2 grid grid-cols-3 gap-1" aria-label={`Step ${step} of 3`}>
                       {[1, 2, 3].map((i) => (
@@ -248,6 +270,7 @@ function NairaActivity() {
         <Pager page={Math.min(page, Math.ceil(items.length / PER_PAGE) - 1)} total={items.length} onPage={setPage} />
         </>
       )}
+      <CancelScreen item={cancelling} onClose={() => setCancelling(null)} />
     </Panel>
   )
 }

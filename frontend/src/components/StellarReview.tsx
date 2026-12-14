@@ -140,6 +140,8 @@ function Sheet({ job: j }: { job: Job }) {
   const [joint, setJoint] = useState<JointPrepared | null>(null)
   // Without joint confirmations: the Starknet part, confirmed right after the Stellar one.
   const [after, setAfter] = useState<Prepared | null>(null)
+  // The Starknet part of a joint confirmation, checked with the rest before signing.
+  const [snPart, setSnPart] = useState<Prepared | null>(null)
   const [phase, setPhase] = useState<'loading' | 'topup' | 'moving' | 'review' | 'signing' | 'undo' | 'phone' | 'done' | 'error'>('loading')
   // USDC to bring over from the wallet's other account before this payment, and whether that is settled.
   const [shortfall, setShortfall] = useState<string | null>(null)
@@ -308,15 +310,15 @@ function Sheet({ job: j }: { job: Job }) {
     // A change to the whole wallet: prepare it on every account, then one challenge covers them all.
     // An account where it is already so (or not possible) is left out; the rest still go together.
     const all = !j.everywhere
-      ? one.then((x) => ({ x, joint: null, after: null as Prepared | null }))
+      ? one.then((x) => ({ x, joint: null, after: null as Prepared | null, sn: null as Prepared | null }))
       : Promise.all([one, starknetConfig().then((c) => (c.enabled ? starknet.prepare(address, j.everywhere === true ? j.action : j.everywhere!, j.feeMode, myPasskey()?.publicKey).catch(() => null) : null))]).then(async ([x, sn]) => {
           const both = x.id && sn?.id && !sn.blocked ? sn : null
           // A wallet whose account code predates joint confirmations confirms each network in turn.
           const joint = both ? await walletJoint.prepare([{ network: 'stellar', id: x.id! }, { network: 'starknet', id: both.id! }]).catch(() => null) : null
-          return { x, joint, after: both && !joint ? both : null }
+          return { x, joint, after: both && !joint ? both : null, sn: joint ? both : null }
         })
     all
-      .then(({ x, joint, after }) => live && (setP(x), setJoint(joint), setAfter(after ?? null), setPhase('review')))
+      .then(({ x, joint, after, sn }) => live && (setP(x), setJoint(joint), setAfter(after ?? null), setSnPart(sn ?? null), setPhase('review')))
       .catch((e: StellarError) => live && (setError(e.message), setPhase('error')))
     return () => {
       live = false
@@ -364,7 +366,7 @@ function Sheet({ job: j }: { job: Job }) {
     try {
       let send: () => Promise<Sent>
       if (joint) {
-        const all = await signJoint(joint, rec, p)
+        const all = await signJoint(joint, rec, snPart ? [p, snPart] : [p])
         send = async () => {
           const results = await all()
           refreshStarknet()

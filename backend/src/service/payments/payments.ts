@@ -150,8 +150,8 @@ export function deriveBill(o: Row & { paid_tx?: string | null }): Projection {
   const paid = !!o.paid_by && o.status !== 'awaiting_payment'
   const refunded = o.status === 'refunded' && real(o.refund_tx)
   const status: Status =
-    o.status === 'awaiting_payment' ? 'created' : o.status === 'delivered' ? 'completed' : o.status === 'refunded' ? 'refunded' : o.status === 'expired' ? 'expired' : o.status === 'failed' ? (stranded(paid, refunded) ? 'requires_attention' : 'failed') : 'processing'
-  const legs: Leg[] = [{ step: 'payment', rail: 'chain', network: 'stellar', status: paid ? 'confirmed' : o.status === 'failed' || o.status === 'expired' ? 'skipped' : 'pending', txHash: real(o.paid_tx) ? o.paid_tx : null, amount: o.amount_usdc, asset: 'USDC' }]
+    o.status === 'awaiting_payment' ? 'created' : o.status === 'delivered' ? 'completed' : o.status === 'refunded' ? 'refunded' : o.status === 'expired' || o.status === 'cancelled' ? 'expired' : o.status === 'failed' ? (stranded(paid, refunded) ? 'requires_attention' : 'failed') : 'processing'
+  const legs: Leg[] = [{ step: 'payment', rail: 'chain', network: 'stellar', status: paid ? 'confirmed' : ['failed', 'expired', 'cancelled'].includes(o.status) ? 'skipped' : 'pending', txHash: real(o.paid_tx) ? o.paid_tx : null, amount: o.amount_usdc, asset: 'USDC' }]
   if (paid) legs.push({ step: 'delivery', rail: 'provider', network: 'ngn', status: o.status === 'delivered' ? 'confirmed' : ['failed', 'refunded'].includes(o.status) ? 'failed' : 'pending', providerRef: o.provider_ref ?? null, amount: String(o.amount_ngn), asset: 'NGN' })
   if (o.status === 'refunded' || real(o.refund_tx)) legs.push({ step: 'refund', rail: 'chain', network: 'stellar', status: refunded ? 'confirmed' : 'pending', txHash: real(o.refund_tx) ? o.refund_tx : null, amount: o.amount_usdc, asset: 'USDC' })
   return {

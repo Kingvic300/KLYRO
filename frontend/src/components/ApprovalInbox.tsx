@@ -7,7 +7,7 @@ import { Button, cx } from './ui'
 import { toast } from './Toast'
 import { explainPasskeyError, isPhone } from '../lib/passkey'
 import { useStore } from '../lib/store'
-import { approvals, approveSuiPart, ensureSignedIn, myAddress, myPasskey, signAndSubmit, signJoint, signPrepared, signedInHere, short, type Preview, type StellarAction } from '../lib/stellar'
+import { approvals, approveSuiPart, ensureSignedIn, myAddress, myPasskey, signAndSubmit, signJoint, signPrepared, signedInHere, short, type ApprovalRequest, type Preview, type StellarAction } from '../lib/stellar'
 
 interface Pending {
   id: string
@@ -22,6 +22,8 @@ interface Pending {
   entry: string | null
   validUntil?: number
   action: StellarAction | null
+  parts: NonNullable<ApprovalRequest['parts']>
+  hashes: string[] | null
 }
 
 /**
@@ -45,7 +47,7 @@ export function ApprovalInbox() {
     const address = myAddress()
     if (!address) return
     const r = await approvals.get(address, id)
-    if (r.status === 'pending' && r.preview && r.prepId && r.payload) setReq({ id, device: r.device ?? 'your computer', preview: r.preview, prepId: r.prepId, payload: r.payload, kind: r.kind ?? 'stellar', jointId: r.jointId ?? null, entry: r.entry ?? null, validUntil: r.validUntil, action: r.action ?? null, suiPart: (r as { parts?: unknown[] }).parts?.[0] })
+    if (r.status === 'pending' && r.preview && r.prepId && r.payload) setReq({ id, device: r.device ?? 'your computer', preview: r.preview, prepId: r.prepId, payload: r.payload, kind: r.kind ?? 'stellar', jointId: r.jointId ?? null, entry: r.entry ?? null, validUntil: r.validUntil, action: r.action ?? null, parts: r.parts ?? [], hashes: r.hashes ?? null, suiPart: (r as { parts?: unknown[] }).parts?.[0] })
     else if (fromQr === id) toast.info('Nothing to approve', r.status === 'expired' ? 'That request expired.' : 'That request was already answered.')
   }
   const dropParam = () => {
@@ -99,8 +101,10 @@ export function ApprovalInbox() {
       const address = myAddress()!
       // The phone checks the payload against the action the computer asked for before signing (T-1).
       const prepared = { id: req.prepId, payload: req.payload, preview: req.preview, blocked: false, entry: req.entry, validUntil: req.validUntil, ...(req.action ? { request: { account: address, action: req.action } } : {}) }
-      if (req.kind === 'joint' && req.jointId) await (await signJoint({ id: req.jointId, payload: req.payload }, rec))()
-      else if (req.kind === 'starknet') await (await signPrepared(prepared, rec, 'starknet'))()
+      // Each part as the computer asked for it, with what the server built, checked here before signing.
+      const parts = req.parts.map((x) => ({ id: x.id, payload: x.payload, preview: req.preview, blocked: false, entry: x.entry, validUntil: x.validUntil, account: x.account, calls: x.calls, nonce: x.nonce, expiresAt: x.expiresAt, request: { account: address, action: x.action } }))
+      if (req.kind === 'joint' && req.jointId) await (await signJoint({ id: req.jointId, payload: req.payload, parts: req.parts.map((x) => ({ network: x.network, id: x.id })), hashes: req.hashes ?? undefined }, rec, parts))()
+      else if (req.kind === 'starknet') await (await signPrepared(parts[0] ?? prepared, rec, 'starknet'))()
       else if (req.kind === 'sui') await approveSuiPart(req.suiPart)
       else await signAndSubmit(prepared, rec)
       toast.success(`${req.preview.title}: confirmed`, `Approved for ${req.device}.`)
