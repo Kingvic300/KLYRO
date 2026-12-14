@@ -22,7 +22,7 @@ import { LinkMode } from './ClaimLinks'
 import { findContact, pasteTarget, rememberPayee, useRecentPayees } from '../../lib/payees'
 import { fmtNgn, useWorth } from '../../lib/worth'
 import { useMySolana } from '../../lib/solanaWallet'
-import { bridge, detectChains, ensureSignedIn, isStarknetAddress, isStellarAddress, looksLikePhone, muxedAddress, looksLikeUsername, market, merchants, myAddress, parsePayment, phones, prettyPhone, short, stellar, usernames, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent } from '../../lib/stellar'
+import { bridge, detectChains, ensureSignedIn, isStarknetAddress, isStellarAddress, looksLikePhone, muxedAddress, looksLikeUsername, market, merchants, myAddress, parsePayment, phones, prettyPhone, short, stellar, usernames, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent, starknetConfig } from '../../lib/stellar'
 import { Avatar } from '../../components/Pro'
 import { AssetPicker } from '../../components/AssetPicker'
 import { SuiSend, useSuiHome, type SuiAsset } from '../../components/SuiSend'
@@ -368,6 +368,14 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
   const [suiDone, setSuiDone] = useState<{ digest: string; explorer?: string; amount: string } | null>(null)
   // A 0x… address is paid from the wallet's Starknet account, in what it holds there.
   const onStarknet = !!target && isStarknetAddress(target.to) && !onSui && !(maybeSui && chain === null)
+  // Where Klyro holds no Starknet account, a Starknet address is paid the same way, not from an account that does not exist.
+  const [noStarknet, setNoStarknet] = useState(false)
+  useEffect(() => {
+    starknetConfig().then((c) => setNoStarknet(!c.enabled), () => {})
+  }, [])
+  useEffect(() => {
+    if (onStarknet && noStarknet && !cross) setCross({ to: target!.to, chain: 'starknet' })
+  }, [onStarknet, noStarknet, cross, target])
   const sn = useStarknetState().state
   const snAssets = ['USDC', 'STRK', 'ETH'] as const
   if (onStarknet && !(snAssets as readonly string[]).includes(asset)) setAsset('USDC' as Asset)
