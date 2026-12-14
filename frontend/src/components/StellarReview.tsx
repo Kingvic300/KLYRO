@@ -356,6 +356,8 @@ function Sheet({ job: j }: { job: Job }) {
     }
   }
 
+  // On a computer with a wallet PIN that can pay this, the PIN field shows rather than tap to pay.
+  const useTap = !!tap && !usePasskey && !(remote && pinPay)
   const warns = p?.preview.risks.filter((r) => r.level === 'warn') ?? []
   const needsAck = warns.length > 0 && !p?.blocked
 
@@ -468,8 +470,10 @@ function Sheet({ job: j }: { job: Job }) {
       setPhase('done')
       toast.success(`${p.preview.title}: confirmed`, 'Paid with tap to pay.')
     } catch (e) {
-      setError((e as Error).message)
-      setPhase('error')
+      // Tap to pay is a shortcut: when it fails, the passkey still can, so offer that instead of a dead button.
+      toast.error('Tap to pay did not work', `${(e as Error).message} ${remote ? 'Use your wallet PIN or your phone instead.' : 'Confirm with your passkey instead.'}`)
+      setUsePasskey(true)
+      setPhase('review')
     }
   }
 
@@ -635,7 +639,7 @@ function Sheet({ job: j }: { job: Job }) {
             </div>
           )}
 
-          {tap && !usePasskey && phase === 'review' && (
+          {useTap && tap && phase === 'review' && (
             <p className="flex items-start gap-2 rounded-2xl bg-acid/10 px-4 py-3 text-sm">
               <Zap className="mt-0.5 size-4 shrink-0 text-acid-ink" />
               <span>
@@ -647,7 +651,7 @@ function Sheet({ job: j }: { job: Job }) {
             </p>
           )}
 
-          {remote && !(tap && !usePasskey) && phase === 'review' && p && !p.blocked && (
+          {remote && !(useTap) && phase === 'review' && p && !p.blocked && (
             pinPay ? (
               <div className="space-y-2 rounded-2xl border border-line p-4">
                 <label className="block">
@@ -721,7 +725,7 @@ function Sheet({ job: j }: { job: Job }) {
               <Button variant="quiet" onClick={cancel} disabled={phase === 'signing'}>
                 Cancel
               </Button>
-              {tap && !usePasskey ? (
+              {useTap ? (
                 <Button variant="primary" className="flex-1" disabled={phase !== 'review' || !p || p.blocked || (needsAck && !ack)} onClick={withTap} autoFocus>
                   {phase === 'signing' ? <Loader2 className="size-4 animate-spin" /> : <Zap className="size-4" />} Pay
                 </Button>

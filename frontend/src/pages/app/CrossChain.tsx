@@ -10,7 +10,7 @@ import { useMySolana } from '../../lib/solanaWallet'
 import { useEffect, useMemo, useState } from 'react'
 import { cleanAddress } from '../../lib/bytes'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, Check, CheckCircle2, Loader2, ShoppingCart, TriangleAlert } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, CheckCircle2, Loader2, ShoppingCart, TriangleAlert, Wallet } from 'lucide-react'
 import { reviewStellar } from '../../components/StellarReview'
 import { useStellarState } from '../../components/StellarGate'
 import { Button, CopyText, Field, Panel, Skeleton, cx } from '../../components/ui'
@@ -300,8 +300,8 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
           onChange={(e) => setTo(cleanAddress(e.target.value))}
           hint={
             own && to.trim().toLowerCase() !== own.toLowerCase() ? (
-              <button type="button" className="text-acid-ink underline-offset-2 hover:underline" onClick={() => setTo(own)}>
-                Use my {chain === 'sol' ? '' : 'Klyro '}{name} wallet ({short(own)})
+              <button type="button" className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1 text-dim hover:border-line-strong hover:text-fg" onClick={() => setTo(own)}>
+                <Wallet className="size-3.5" /> Send to myself instead · {short(own)}
               </button>
             ) : to && !okTo ? (
               <span className="text-bad">{evmChain ? `An address on ${name} is 0x and 40 hex characters.` : `That doesn't look like a ${name} address.`}</span>

@@ -489,9 +489,10 @@ export class StellarService {
     let toKlyro: { title: string; summary: string; name: string } | null = null
     let cashoutInfo: { amountNgn: string; bankName: string; accountLast4: string; accountName: string } | null = null
     if (i.requestId) {
-      const [co, br] = await Promise.all([
+      const [co, br, xc] = await Promise.all([
         ctx.db.query(`select 'USDC' as asset, fee_usdc as fee, amount_ngn, bank_name, account_last4, account_name from cashout_orders where request_id = $1`, [i.requestId]),
         ctx.db.query(`select asset, fee, dest_chain, dest_symbol, recipient from bridge_orders where request_id = $1`, [i.requestId]),
+        ctx.db.query(`select amount, to_chain, recipient from cctp_transfers where request_id = $1`, [i.requestId]),
       ])
       const c = co.rows[0]
       const b = br.rows[0]
@@ -510,6 +511,15 @@ export class StellarService {
           title: `Send ${b.dest_symbol} to ${b.dest_chain}`,
           summary: `Your ${b.asset} goes to Klyro, which delivers ${b.dest_symbol} to ${short(b.recipient)} on ${b.dest_chain}; if it fails, you get it all back. Klyro pays the network fee.`,
           name: 'Klyro bridge',
+        }
+      } else if (xc.rows[0]) {
+        const x = xc.rows[0]
+        const where = `${x.to_chain[0].toUpperCase()}${x.to_chain.slice(1)}`
+        const to = `${x.recipient.slice(0, 6)}…${x.recipient.slice(-4)}`
+        toKlyro = {
+          title: `Send ${x.amount} USDC to ${where}`,
+          summary: `Your USDC goes to Klyro, which delivers ${x.amount} USDC to ${to} on ${where}; if it fails, you get it all back. The total includes the fees. Klyro pays the Stellar network fee.`,
+          name: `${to} on ${where}`,
         }
       }
     }
