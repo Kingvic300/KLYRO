@@ -247,6 +247,8 @@ const Env = z.object({
   /** Sponsored Stellar account creations allowed per IP per day. */
   STELLAR_CREATE_PER_IP_PER_DAY: int.default(5),
   PRICE_API_URL: z.string().url().default('https://api.coingecko.com/api/v3'),
+  /** CoinGecko paid (Pro API) key; without a working one the public, heavily rate-limited tier is used. */
+  COINGECKO_API_KEY: z.string().optional(),
   /** Keys the hash of each NIN verified through Linq (the number itself is never stored). */
   KYC_HASH_SECRET: z.string().min(16).default('dev-only-kyc-hash-secret-change-me'),
   /** Airtime, data, electricity and TV on Stellar: linq = Linq B2B bills (airtime for now); vtpass = VTpass API; mock = development only; none = off. Default: mock in development; in production linq when Linq is on, otherwise none. */
