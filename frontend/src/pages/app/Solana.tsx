@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom'
 import { LineChart } from '../../components/Charts'
 import { Logo } from '../../components/Logo'
 import { Button, Empty, Field, PageHead, Panel, SkeletonLines, cx } from '../../components/ui'
+import { setState, uid, useStore } from '../../lib/store'
 import { market, short, type SolanaPortfolio, type SolanaToken } from '../../lib/stellar'
 import { fmtNgn, useNgnRate } from '../../lib/worth'
 
@@ -17,13 +18,15 @@ const price = (n: number) => (n >= 1 ? usd(n) : `$${n.toLocaleString(undefined, 
 type Provider = { connect: () => Promise<{ publicKey: { toString: () => string } }> }
 const injected = () => (window as unknown as { solana?: Provider }).solana
 
-export default function Solana() {
+export default function Solana({ inApp = true }: { inApp?: boolean }) {
   const [address, setAddress] = useState(() => localStorage.getItem(KEY) ?? '')
   const [input, setInput] = useState(address)
   const [data, setData] = useState<SolanaPortfolio | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const rate = useNgnRate()
+  const added = useStore((s) => s.watchWallets.some((w) => w.chain === 'solana' && w.address === address))
+  const add = () => setState((s) => ({ ...s, watchWallets: [...s.watchWallets, { id: uid(), chain: 'solana' as const, address, label: 'Solana' }].slice(-20) }))
 
   const load = useCallback((a: string) => {
     setLoading(true)
@@ -104,6 +107,20 @@ export default function Solana() {
                     </span>
                   )}
                 </p>
+                {inApp &&
+                  (added ? (
+                    <p className="mt-3 text-xs text-dim">
+                      Counted in your net worth on the{' '}
+                      <Link to="/app/portfolio" className="underline">
+                        Tokens page
+                      </Link>
+                      .
+                    </p>
+                  ) : (
+                    <Button type="button" onClick={add} className="mt-3">
+                      This is mine: add to my net worth
+                    </Button>
+                  ))}
               </div>
             </Panel>
 
@@ -131,14 +148,14 @@ export default function Solana() {
   )
 }
 
-function List({ tokens, money }: { tokens: SolanaToken[]; money: (n: number) => string }) {
+export function List({ tokens, money }: { tokens: SolanaToken[]; money: (n: number) => string }) {
   const [open, setOpen] = useState('')
   return (
     <ul className="divide-y divide-line">
-      {tokens.map((t) => {
+      {tokens.map((t, i) => {
         const up = (t.change24h ?? 0) >= 0
         return (
-          <li key={t.mint}>
+          <li key={`${t.mint}:${i}`}>
             <button type="button" aria-expanded={open === t.mint} onClick={() => setOpen(open === t.mint ? '' : t.mint)} className="flex w-full items-center gap-3 px-5 py-3 text-left transition-colors hover:bg-raise">
               {t.image ? <img src={t.image} alt="" loading="lazy" referrerPolicy="no-referrer" className="size-8 shrink-0 rounded-full" /> : <span className="grid size-8 shrink-0 place-items-center rounded-full bg-raise text-xs font-semibold">{t.symbol.slice(0, 2)}</span>}
               <span className="min-w-0 flex-1">
@@ -199,7 +216,22 @@ export function SolanaPublic() {
           Open Klyro
         </Link>
       </header>
-      <Solana />
+      <Solana inApp={false} />
     </div>
   )
+}
+
+/** The Solana wallets the person has added as their own, priced in full. */
+export function useSolanaWatched() {
+  const wallets = useStore((s) => s.watchWallets)
+  const key = wallets.filter((w) => w.chain === 'solana').map((w) => w.address).join()
+  const [data, setData] = useState<SolanaPortfolio[]>([])
+  useEffect(() => {
+    let live = true
+    Promise.all((key ? key.split(',') : []).map((a) => market.solana(a).catch(() => null))).then((all) => live && setData(all.filter((x): x is SolanaPortfolio => !!x)))
+    return () => {
+      live = false
+    }
+  }, [key])
+  return data
 }

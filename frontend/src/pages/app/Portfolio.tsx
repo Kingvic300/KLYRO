@@ -9,6 +9,7 @@ import { setState, useStore } from '../../lib/store'
 import { COINGECKO, market, short, stellar } from '../../lib/stellar'
 import { fmtNgn, useNgnRate } from '../../lib/worth'
 import { SetupChecklist } from '../../components/SetupChecklist'
+import { List, useSolanaWatched } from './Solana'
 import { HistoryButton } from './StellarActivity'
 
 const NAMES: Record<string, string> = { stellar: 'Stellar (XLM)', 'usd-coin': 'USD Coin', bitcoin: 'Bitcoin', ethereum: 'Ethereum', solana: 'Solana', starknet: 'Starknet', sui: 'Sui' }
@@ -76,8 +77,16 @@ function Inner() {
     const basis = costBasis[s]
     return { s, amount, p, value, change: prices[COINGECKO[s]]?.usd_24h_change ?? 0, basis, pnl: basis ? (p - basis) * amount : null }
   })
-  const total = rows.reduce((a, r) => a + r.value, 0)
-  const dayChange = rows.reduce((a, r) => a + (r.value - r.value / (1 + r.change / 100)), 0)
+  // SOL from added Solana wallets is already a row above; their other tokens are counted here. Kept
+  // apart from the rows because a long-tail token can borrow a well-known symbol.
+  const solana = useSolanaWatched()
+  const others = solana.flatMap((p) => p.tokens).filter((t) => t.symbol !== 'SOL' || t.coinId !== 'solana')
+  const counted = others.filter((t) => !t.thin)
+  const extra = counted.reduce((a, t) => a + t.value, 0)
+  const total = rows.reduce((a, r) => a + r.value, 0) + extra
+  const dayChange =
+    rows.reduce((a, r) => a + (r.value - r.value / (1 + r.change / 100)), 0) +
+    counted.reduce((a, t) => a + (t.change24h === null || t.change24h <= -100 ? 0 : t.value - t.value / (1 + t.change24h / 100)), 0)
 
   // One snapshot per UTC day, so the history fills in as you use the app.
   useEffect(() => {
@@ -98,7 +107,7 @@ function Inner() {
   }, [symbols.join(), JSON.stringify(holdings)])
 
   // A new wallet with nothing in it gets one clear next step instead of empty charts.
-  const fresh = !!state && Object.values(holdings ?? {}).every((v) => !v)
+  const fresh = !!state && !extra && Object.values(holdings ?? {}).every((v) => !v)
   if (fresh)
     return (
       <motion.div initial="hidden" animate="show" className="grid gap-5 lg:grid-cols-3">
@@ -136,7 +145,7 @@ function Inner() {
       </Panel>
       <Panel label="Allocation">
         <div className="p-5">
-          <Allocation parts={rows.map((r) => ({ label: r.s, v: r.value }))} />
+          <Allocation parts={[...rows.map((r) => ({ label: r.s, v: r.value })), ...(extra ? [{ label: 'Solana tokens', v: extra }] : [])]} />
         </div>
       </Panel>
 
@@ -189,6 +198,30 @@ function Inner() {
           </table>
         </div>
         <p className="border-t border-line px-5 py-2.5 text-xs text-dim">Set the average price you paid to see profit and loss. Watched wallets on other chains are included.</p>
+      </Panel>
+
+      <Panel
+        className="lg:col-span-3"
+        label="Solana tokens"
+        aside={
+          <Link to="/app/solana" className="text-xs font-medium text-dim hover:text-fg">
+            {solana.length ? 'Look up another' : 'Add a wallet'}
+          </Link>
+        }
+      >
+        {solana.length ? (
+          <>
+            <List tokens={solana.flatMap((p) => p.tokens)} money={(n) => (rate ? fmtNgn(n * rate) : usd(n))} />
+            <p className="border-t border-line px-5 py-2.5 text-xs text-dim">
+              Tokens with little money behind them are not counted.{' '}
+              <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer" className="underline">
+                Data by CoinGecko
+              </a>
+            </p>
+          </>
+        ) : (
+          <p className="p-5 text-sm text-dim">Add a Solana wallet to see every token in it, priced by CoinGecko, and count it in your net worth. Read-only.</p>
+        )}
       </Panel>
 
       <Spending />
