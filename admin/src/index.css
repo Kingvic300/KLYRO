@@ -190,3 +190,21 @@
     cursor: pointer;
   }
 }
+
+/* Touch screens: a control that looks smaller than 44px still takes a 44px tap. */
+@layer base {
+  @media (pointer: coarse) {
+    button, [role='button'], [role='tab'] {
+      position: relative;
+    }
+    button::after, [role='button']::after, [role='tab']::after {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: max(100%, 44px);
+      height: max(100%, 44px);
+      transform: translate(-50%, -50%);
+    }
+  }
+}
