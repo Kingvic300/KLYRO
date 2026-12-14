@@ -7,7 +7,7 @@ import { Logo } from '../../components/Logo'
 import { Button, Empty, Field, PageHead, Panel, SkeletonLines, cx } from '../../components/ui'
 import { addMySolana } from '../../lib/solanaWallet'
 import { useStore } from '../../lib/store'
-import { market, short, type SolanaPortfolio, type SolanaToken } from '../../lib/stellar'
+import { market, short, type SellCheck, type SolanaPortfolio, type SolanaToken } from '../../lib/stellar'
 import { fmtNgn, useNgnRate } from '../../lib/worth'
 
 const KEY = 'klyro.solana.address'
@@ -184,11 +184,66 @@ export function List({ tokens, money }: { tokens: SolanaToken[]; money: (n: numb
               </span>
               <ChevronDown className={cx('size-4 shrink-0 text-dim transition-transform', open === t.mint && 'rotate-180')} />
             </button>
-            {open === t.mint && <History token={t} />}
+            {open === t.mint && (
+              <>
+                <SellCheckCard token={t} money={money} />
+                <History token={t} />
+              </>
+            )}
           </li>
         )
       })}
     </ul>
+  )
+}
+
+const VERDICT = {
+  sellable: { label: 'Looks sellable', tone: 'text-mint' },
+  risky: { label: 'Risky', tone: 'text-warn' },
+  worthless: { label: 'Effectively worthless', tone: 'text-bad' },
+} as const
+
+/** "Can I really cash this out?": the likely proceeds of selling it all, not price times amount. */
+function SellCheckCard({ token, money }: { token: SolanaToken; money: (n: number) => string }) {
+  const [check, setCheck] = useState<SellCheck | null>(null)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    market.sellCheck(token.mint, token.amount).then(setCheck, (e: Error) => setError(e.message))
+  }, [token.mint, token.amount])
+  return (
+    <div className="mx-5 mb-4 rounded-2xl bg-raise/60 p-4">
+      <p className="text-sm font-semibold">Can I really cash this out?</p>
+      {error ? (
+        <p className="mt-2 text-xs text-bad">{error}</p>
+      ) : !check ? (
+        <SkeletonLines lines={3} className="mt-3" />
+      ) : (
+        <>
+          <p className={cx('mt-2 text-sm font-medium', VERDICT[check.verdict].tone)}>{VERDICT[check.verdict].label}</p>
+          <p className="mt-1 font-display text-2xl font-semibold tabular-nums">about {money(check.estimateUsd)}</p>
+          <p className="text-xs text-dim">if you sold all of it now. Listed value: {money(check.paperUsd)}.</p>
+          {!!check.warnings.length && (
+            <ul className="mt-3 space-y-1.5 text-xs">
+              {check.warnings.map((w) => (
+                <li key={w} className="flex gap-2">
+                  <TriangleAlert className="mt-0.5 size-3 shrink-0 text-warn" />
+                  {w}
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-3 text-[11px] text-dim">
+            Pooled: {usd(check.liquidityUsd)} · traded today: {usd(check.volume24hUsd)}
+            {check.holders !== null && ` · ${check.holders.toLocaleString()} holders`}
+            {check.ageDays !== null && ` · trading for at least ${check.ageDays} days`}
+          </p>
+          <p className="mt-1 text-[11px] text-dim">
+            A rough estimate from CoinGecko data, not an offer or advice; real prices differ.
+            {!check.checked && ' Safety details are not available for this token.'}
+          </p>
+        </>
+      )}
+    </div>
   )
 }
 

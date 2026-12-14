@@ -1055,6 +1055,19 @@ export interface SolanaPortfolio {
   unpriced: number
 }
 
+export interface SellCheck {
+  paperUsd: number
+  estimateUsd: number
+  verdict: 'sellable' | 'risky' | 'worthless'
+  warnings: string[]
+  liquidityUsd: number
+  volume24hUsd: number
+  ageDays: number | null
+  top10Pct: number | null
+  holders: number | null
+  checked: boolean
+}
+
 export const market = {
   prices: (ids: string[]) => call<Record<string, { usd: number; usd_24h_change?: number }>>('GET', `/v1/market/prices?ids=${ids.join(',')}`),
   history: (id: string, days = 30) => call<{ id: string; prices: [number, number][] }>('GET', `/v1/market/history/${id}?days=${days}`),
@@ -1062,6 +1075,7 @@ export const market = {
   balances: (chain: ChainId | 'evm', address: string) => call<{ holdings: { symbol: string; amount: number; coingeckoId: string; network?: string }[]; unavailable: string[] }>('GET', `/v1/market/balances?chain=${chain}&address=${encodeURIComponent(address)}`),
   solana: (address: string) => call<SolanaPortfolio>('GET', `/v1/market/solana?address=${address}`),
   solanaHistory: (pool: string, mint: string) => call<{ prices: [number, number][] }>('GET', `/v1/market/solana/history?pool=${pool}&mint=${mint}`),
+  sellCheck: (mint: string, amount: number) => call<SellCheck>('GET', `/v1/market/solana/sell-check?mint=${mint}&amount=${amount}`),
   health: () => call<{ chains: { chain: ChainId; ok: boolean; latencyMs: number; degraded?: boolean; error?: string }[] }>('GET', '/v1/market/chains/health'),
   /** Daily market price of a dollar in naira. */
   ngnHistory: (days = 30) => call<{ prices: [number, number][] }>('GET', `/v1/market/ngn/history?days=${days}`),

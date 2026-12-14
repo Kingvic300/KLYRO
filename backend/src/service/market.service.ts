@@ -5,6 +5,7 @@ import { InjectCtx } from '../configuration/ctx'
 import { unavailable } from '../exception/errors'
 import { CHAIN_IDS, cached, chainBalances, evmEverywhere, gecko, ping, usdPrice, type ChainId } from '../gateway/market'
 import { solanaPoolHistory, solanaPortfolio } from '../gateway/solana-portfolio'
+import { sellCheck } from '../gateway/solana-sell-check'
 
 export const pricesQuery = z.object({ ids: z.string().regex(/^[a-z0-9,-]{1,400}$/) })
 export const historyQuery = z.object({ days: z.coerce.number().int().min(1).max(365).default(30) })
@@ -12,6 +13,7 @@ export const searchQuery = z.object({ q: z.string().min(1).max(40) })
 const mint = z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/, 'That is not a Solana address.')
 export const solanaQuery = z.object({ address: mint })
 export const solanaHistoryQuery = z.object({ pool: mint, mint })
+export const sellQuery = z.object({ mint, amount: z.coerce.number().positive().finite() })
 export const balancesQuery = z.object({ chain: z.enum([...(CHAIN_IDS as [ChainId, ...ChainId[]]), 'evm']), address: z.string().min(10).max(80) })
 
 /** Prices, naira rate, token search and watch-only balances. Public, cached in Redis. */
@@ -123,6 +125,11 @@ export class MarketService {
 
   solanaHistory(q: z.infer<typeof solanaHistoryQuery>) {
     return solanaPoolHistory(this.ctx, q.pool, q.mint)
+  }
+
+  /** What selling a Solana token would likely fetch, and its warning signs. */
+  solanaSellCheck(q: z.infer<typeof sellQuery>) {
+    return sellCheck(this.ctx, q.mint, q.amount)
   }
 
   /** RPC health of every chain the app reads. */

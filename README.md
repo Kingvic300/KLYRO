@@ -54,6 +54,8 @@ A read-only screen at `/solana` (and `/app/solana`) showing every token a Solana
 | `/onchain/networks/solana/pools/{pool}/ohlcv/day` | History of unlisted tokens |
 | `/coins/{id}/market_chart` | History of listed coins |
 
+**Can I really cash this out?** Open any token for the likely proceeds of selling your whole amount (from pooled liquidity, not price times quantity), in naira, with a verdict and warnings: honeypot, freeze or mint authority, thin or new markets, concentrated holders. Uses `/onchain/networks/solana/tokens/{mint}`, `.../pools` and `.../info`. Code: `backend/src/gateway/solana-sell-check.ts`.
+
 Tokens with little pooled money are shown apart and left out of the total. Set `COINGECKO_API_KEY` on the server. Code: `backend/src/gateway/solana-portfolio.ts`, `frontend/src/pages/app/Solana.tsx`.
 
 ## Status
