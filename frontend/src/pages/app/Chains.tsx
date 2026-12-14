@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { EvmAccount } from '../../components/EvmSend'
 import { motion } from 'motion/react'
 import { AlertTriangle, Globe, HeartPulse, Plus, Search, Star, Trash2 } from 'lucide-react'
 import { useStellarState } from '../../components/StellarGate'
@@ -21,7 +22,7 @@ export default function Chains() {
       <motion.div initial="hidden" animate="show" className="grid gap-5 lg:grid-cols-3">
         <ChainAccounts className="lg:col-span-3" />
         <SuiAccount />
-        <BaseAccount />
+        <EvmAccount fallback={<BaseAccount />} />
         <Unified />
         <Health />
         <AddWallet />

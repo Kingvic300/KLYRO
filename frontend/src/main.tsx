@@ -49,6 +49,15 @@ import { Toaster } from './components/Toast'
 import { RouteError } from './components/RouteError'
 import { MovedBanner } from './components/MovedBanner'
 
+// A deploy replaces the hashed files under an open tab, so a button that loads one on demand did nothing.
+// Reload once to get the new build; the time stamp stops a loop when the file really is missing.
+window.addEventListener('vite:preloadError', (e) => {
+  if (Date.now() - Number(sessionStorage.getItem('klyro.reloaded') ?? 0) < 60_000) return
+  e.preventDefault()
+  sessionStorage.setItem('klyro.reloaded', String(Date.now()))
+  location.reload()
+})
+
 const router = createBrowserRouter([
   { path: '/', element: <Landing />, errorElement: <RouteError /> },
   { path: '/developers', element: <Developers />, errorElement: <RouteError /> },

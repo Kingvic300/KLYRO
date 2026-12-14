@@ -38,6 +38,10 @@
       "types": "./dist/verify-starknet.d.ts",
       "import": "./dist/verify-starknet.js"
     },
+    "./verify/evm": {
+      "types": "./dist/verify-evm.d.ts",
+      "import": "./dist/verify-evm.js"
+    },
     "./verify/sui": {
       "types": "./dist/verify-sui.d.ts",
       "import": "./dist/verify-sui.js"
@@ -58,7 +62,8 @@
     "@noble/hashes": "^2.4.0",
     "@scure/base": "^2.4.0",
     "@scure/starknet": "^1.1.0",
-    "@stellar/stellar-sdk": "^17.4.0"
+    "@stellar/stellar-sdk": "^17.4.0",
+    "viem": "^2.58.13"
   },
   "license": "MIT",
   "devDependencies": {

@@ -1019,6 +1019,50 @@ async function checkStarknet(p: Prepared, request = p.request) {
   }
 }
 
+export type EvmAsset = 'native' | 'USDC'
+export interface EvmNetwork {
+  id: string
+  name: string
+  chainId: number
+  native: string
+  usdc: string
+  explorer: string
+}
+export interface EvmPrepared {
+  id: string | null
+  challenge: string | null
+  op?: Record<string, string>
+  blocked: boolean
+  preview: { title: string; summary: string; risks: { level: 'info' | 'warn' | 'block'; code: string; title: string; explain: string }[]; fee: { amount: string; asset: string; usd: number } }
+}
+
+export const evmWallet = {
+  config: () => call<{ enabled: boolean; networks?: EvmNetwork[] }>('GET', '/v1/evm/wallet/config'),
+  home: (address: string) => call<{ address: string; networks: { id: string; name: string; balances?: Record<string, string>; error?: string }[] }>('GET', `/v1/stellar/accounts/${address}/evm`, undefined, true),
+  prepare: (body: { wallet: string; publicKey: string; network: string; to: string; asset: EvmAsset; amount: string }) => call<EvmPrepared>('POST', '/v1/evm/wallet/prepare', body),
+  submit: (id: string, publicKey: string, assertion: Record<string, string>) => call<{ hash: string; explorer: string }>('POST', '/v1/evm/wallet/submit', { id, publicKey, assertion }),
+}
+
+/** Checks the operation on this device against what was asked and the passkeys on Stellar, then signs and sends it. */
+export async function sendEvm(p: EvmPrepared, asked: { network: EvmNetwork; to: string; asset: EvmAsset; amount: string }) {
+  const rec = myPasskey()
+  const wallet = myAddress()
+  if (!rec || !wallet) throw new StellarError('No passkey on this device.', 'no_passkey', 400)
+  if (!p.id || !p.challenge || !p.op) throw new StellarError('This request cannot be checked on this device. Update Klyro and try again.', 'unverifiable', 400)
+  const [{ checkEvmSend }, { walletPasskeysOnChain }] = await Promise.all([import('@klyro/sdk/verify/evm'), import('@klyro/sdk/verify/sui')])
+  const keys = await suiCheck((rpcs) => walletPasskeysOnChain(wallet, rpcs))
+  // The contract keeps 65-byte keys (04 ‖ x ‖ y); the EVM wallet's owners are x ‖ y.
+  const owners = keys.map((k) => `0x${Array.from(k.slice(-64), (b) => b.toString(16).padStart(2, '0')).join('')}`)
+  try {
+    checkEvmSend({ op: p.op, chainId: asked.network.chainId, challenge: p.challenge, to: asked.to, asset: asked.asset, amount: asked.amount, native: asked.network.native, usdc: asked.network.usdc, fee: p.preview.fee.amount, owners })
+  } catch (e) {
+    throw new StellarError((e as Error).message, 'payload_mismatch', 400)
+  }
+  const bytes = Uint8Array.from(p.challenge.slice(2).match(/../g)!, (h) => parseInt(h, 16))
+  const a = await signChallenge(rec, bytes)
+  return evmWallet.submit(p.id, rec.publicKey, assertionWire(a))
+}
+
 export const evm = {
   account: (publicKey: string) =>
     call<{ wallet: string; canSend: boolean; networks: { network: string; name: string; address?: string; deployed?: boolean; balances?: Record<string, string>; explorer?: string; error?: string }[] }>('GET', `/v1/evm/account?publicKey=${encodeURIComponent(publicKey)}`),
