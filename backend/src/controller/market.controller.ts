@@ -3,7 +3,7 @@ import type { z } from 'zod'
 import { ZQuery } from '../decorators/params.decorator'
 import { RateLimit } from '../guards/auth.guards'
 import { id } from '../gateway/market'
-import { MarketService, balancesQuery, historyQuery, pricesQuery, searchQuery } from '../service/market.service'
+import { MarketService, balancesQuery, historyQuery, pricesQuery, searchQuery, solanaHistoryQuery, solanaQuery, sellQuery } from '../service/market.service'
 
 @Controller('v1/market')
 @UseGuards(RateLimit('mkt', 120, 60))
@@ -38,6 +38,21 @@ export class MarketController {
   @Get('balances')
   balances(@ZQuery(balancesQuery) q: z.infer<typeof balancesQuery>) {
     return this.market.balances(q)
+  }
+
+  @Get('solana')
+  solana(@ZQuery(solanaQuery) q: z.infer<typeof solanaQuery>) {
+    return this.market.solana(q)
+  }
+
+  @Get('solana/history')
+  solanaHistory(@ZQuery(solanaHistoryQuery) q: z.infer<typeof solanaHistoryQuery>) {
+    return this.market.solanaHistory(q)
+  }
+
+  @Get('solana/sell-check')
+  solanaSellCheck(@ZQuery(sellQuery) q: z.infer<typeof sellQuery>) {
+    return this.market.solanaSellCheck(q)
   }
 
   @Get('chains/health')

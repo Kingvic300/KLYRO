@@ -6,6 +6,7 @@
  * Stellar, Circle's own USDC minted there); every other token or chain goes through the NEAR Intents
  * bridge. Bringing in (BTC, USDT, USDC from elsewhere) always arrives as USDC on Stellar.
  */
+import { useMySolana } from '../../lib/solanaWallet'
 import { useEffect, useMemo, useState } from 'react'
 import { cleanAddress } from '../../lib/bytes'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
@@ -121,6 +122,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
   const [token, setToken] = useState(() => '')
   const [amount, setAmount] = useState('')
   const [to, setTo] = useState(() => cleanAddress(toIn))
+  const mySolana = useMySolana()[0] ?? null
   const [busy, setBusy] = useState(false)
   // The destination's gas in USDC (CCTP only); null while loading, an Error when it can't be quoted.
   const [gas, setGas] = useState<string | null | Error>(null)
@@ -157,7 +159,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
 
   const name = dest?.name ?? chain
   // The account's own wallet on this chain, when Klyro holds one.
-  const own = chain === 'base' ? mine : chain === 'sui' ? (suiState?.address ?? null) : null
+  const own = chain === 'base' ? mine : chain === 'sui' ? (suiState?.address ?? null) : chain === 'sol' ? mySolana : null
   const balances: Record<OriginChain, Record<string, string> | undefined> = { stellar: wallet?.balances, sui: suiState?.balances, starknet: snState?.balances }
   const sources = (bridged?.origins ?? [{ chain: 'stellar', assets: ['USDC', 'XLM'] }]).flatMap((o) => o.assets.map((a) => ({ chain: o.chain, asset: a, balance: Number(balances[o.chain]?.[a] ?? 0) }))).filter((x) => (x.chain === 'stellar' || x.balance > 0) && x.chain !== chain)
   const evmChain = viaCctp || /^0x/.test(PLACEHOLDER[chain] ?? '0x')
@@ -299,7 +301,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
           hint={
             own && to.trim().toLowerCase() !== own.toLowerCase() ? (
               <button type="button" className="text-acid-ink underline-offset-2 hover:underline" onClick={() => setTo(own)}>
-                Use my Klyro {name} wallet ({short(own)})
+                Use my {chain === 'sol' ? '' : 'Klyro '}{name} wallet ({short(own)})
               </button>
             ) : to && !okTo ? (
               <span className="text-bad">{evmChain ? `An address on ${name} is 0x and 40 hex characters.` : `That doesn't look like a ${name} address.`}</span>

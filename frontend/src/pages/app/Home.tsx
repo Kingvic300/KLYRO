@@ -15,6 +15,7 @@ import { UsernameRenewal } from '../../components/Username'
 import { Panel, Skeleton, SkeletonLines, cx, rise } from '../../components/ui'
 import { useStore } from '../../lib/store'
 import { useWorth, type Worth } from '../../lib/worth'
+import { useMySolana, useWithSolana } from '../../lib/solanaWallet'
 import { ngn as ngnFmt, token, usd } from '../../lib/format'
 import { HistoryButton, HistoryEmpty, HistoryRows, useHistory, type Row } from './StellarActivity'
 import { Sparkline } from '../../components/Charts'
@@ -48,7 +49,8 @@ const TOUR = [
 function Inner() {
   const { state } = useStellarState()
   // One wallet: Stellar and Starknet balances together.
-  const { balances, reload } = useWalletBalances()
+  const { balances: held, reload } = useWalletBalances()
+  const balances = useWithSolana(held)
   const history = useHistory()
   const refresh = useCallback(async () => {
     await Promise.all([Promise.resolve(reload()), history.tl.reload()])
@@ -165,10 +167,11 @@ function Tokens({ balances }: { balances?: Record<string, string> }) {
   const w = useWorth(balances)
   const [all, setAll] = useState(false)
   const rows = w.rows
-    .filter((r) => r.amount > 0 || r.symbol === 'USDC')
+    .filter((r) => r.amount > 0 || r.symbol === 'USDC' || r.symbol === 'SOL')
     .sort((a, b) => (b.usd ?? 0) - (a.usd ?? 0) || a.symbol.localeCompare(b.symbol))
   const shown = all ? rows : rows.slice(0, SHOWN)
   const more = rows.length - SHOWN
+  const noSolana = !useMySolana().length
   return (
     <div>
       <div className="flex items-center justify-between gap-2">
@@ -209,6 +212,11 @@ function Tokens({ balances }: { balances?: Record<string, string> }) {
             </button>
           )}
         </div>
+      )}
+      {noSolana && (
+        <Link to="/app/solana" className="mt-2 flex items-center gap-2 px-1 text-xs font-medium text-dim hover:text-fg">
+          <TokenLogo symbol="SOL" /> Add your Solana wallet to see your SOL here
+        </Link>
       )}
     </div>
   )
