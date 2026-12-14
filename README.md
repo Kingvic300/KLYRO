@@ -39,6 +39,23 @@ chains as places your dollars can go:
 - **Built for other apps too.** It has a `/v1` API with OpenAPI, [`@klyro/sdk`](sdk/), signed
   webhooks, app keys with their own sponsor caps, and [`llms.txt`](frontend/public/llms.txt).
 
+## New: Solana tokens (built from 14 December 2026)
+
+A read-only screen at `/solana` (and `/app/solana`) showing every token a Solana address holds, long-tail ones included, with value in naira and dollars, 24-hour change and a 30-day price chart. Added for CoinGecko's Long Tail hackathon. The rest of Klyro predates it.
+
+**Solana:** balances are read from Solana mainnet (`getBalance` and `getTokenAccountsByOwner`, both token programs). A browser wallet can share its address; nothing is signed.
+
+**CoinGecko API** (Pro):
+
+| Endpoint | Used for |
+|---|---|
+| `/onchain/networks/solana/tokens/multi/{mints}?include=top_pools` | Price, name, image, pooled liquidity |
+| `/simple/price` | 24-hour change of listed coins |
+| `/onchain/networks/solana/pools/{pool}/ohlcv/day` | History of unlisted tokens |
+| `/coins/{id}/market_chart` | History of listed coins |
+
+Tokens with little pooled money are shown apart and left out of the total. Set `COINGECKO_API_KEY` on the server. Code: `backend/src/gateway/solana-portfolio.ts`, `frontend/src/pages/app/Solana.tsx`.
+
 ## Status
 
 Klyro is honest about where it stands. **It is not audited.** Read

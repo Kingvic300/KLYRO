@@ -1034,11 +1034,34 @@ export const identity = {
   accounts: () => call<MyAccounts>('GET', '/v1/me/accounts', undefined, true),
 }
 
+export interface SolanaToken {
+  mint: string
+  symbol: string
+  name: string
+  image: string | null
+  coinId: string | null
+  pool: string | null
+  amount: number
+  usd: number
+  value: number
+  change24h: number | null
+  thin: boolean
+}
+export interface SolanaPortfolio {
+  address: string
+  tokens: SolanaToken[]
+  totalUsd: number
+  dayChangeUsd: number
+  unpriced: number
+}
+
 export const market = {
   prices: (ids: string[]) => call<Record<string, { usd: number; usd_24h_change?: number }>>('GET', `/v1/market/prices?ids=${ids.join(',')}`),
   history: (id: string, days = 30) => call<{ id: string; prices: [number, number][] }>('GET', `/v1/market/history/${id}?days=${days}`),
   search: (q: string) => call<{ coins: { id: string; name: string; symbol: string; rank: number | null; thumb: string; verified: boolean }[] }>('GET', `/v1/market/search?q=${encodeURIComponent(q)}`),
   balances: (chain: ChainId | 'evm', address: string) => call<{ holdings: { symbol: string; amount: number; coingeckoId: string; network?: string }[]; unavailable: string[] }>('GET', `/v1/market/balances?chain=${chain}&address=${encodeURIComponent(address)}`),
+  solana: (address: string) => call<SolanaPortfolio>('GET', `/v1/market/solana?address=${address}`),
+  solanaHistory: (pool: string, mint: string) => call<{ prices: [number, number][] }>('GET', `/v1/market/solana/history?pool=${pool}&mint=${mint}`),
   health: () => call<{ chains: { chain: ChainId; ok: boolean; latencyMs: number; degraded?: boolean; error?: string }[] }>('GET', '/v1/market/chains/health'),
   /** Daily market price of a dollar in naira. */
   ngnHistory: (days = 30) => call<{ prices: [number, number][] }>('GET', `/v1/market/ngn/history?days=${days}`),

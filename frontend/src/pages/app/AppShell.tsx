@@ -70,6 +70,7 @@ const commands: Command[] = [
   { id: 'username', label: 'Your @username', group: 'Pages', icon: AtSign, to: '/app/settings', keywords: 'name handle username pay me' },
   { id: '/app/statement', label: 'Monthly statement', group: 'Pages', icon: FileText, to: '/app/statement', keywords: 'statement pdf csv bank landlord visa export month download' },
   { id: 'rate-alert', label: 'Dollar rate alert', group: 'Pages', icon: LineChart, to: '/app/rates', keywords: 'naira dollar exchange rate alert usd ngn' },
+  { id: '/app/solana', label: 'Solana tokens', group: 'Pages', icon: PieChart, to: '/app/solana', keywords: 'solana spl memecoin portfolio coingecko phantom' },
   { id: '/app/portfolio', label: 'Tokens', group: 'Pages', icon: PieChart, to: '/app/portfolio', keywords: 'portfolio balances holdings profit allocation charts' },
   { id: '/app/networks', label: 'Networks', group: 'Pages', icon: PieChart, to: '/app/networks', keywords: 'chains ethereum solana sui starknet base health' },
   { id: 'cross-chain-base', label: 'Send USDC to Base', group: 'Actions', icon: PieChart, to: '/app/pay', keywords: 'cross-chain cctp circle bridge base ethereum transfer' },
