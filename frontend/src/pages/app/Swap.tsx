@@ -55,8 +55,7 @@ function TokenSheet({ side, current, tokens, onPick, onClose }: { side: 'pay' | 
   const nav = useNavigate()
   useEffect(() => {
     if (side !== 'receive') return
-    // Chains Klyro holds money on (Stellar, Sui, Starknet) are wallets, not destinations to swap into.
-    bridge.options().then((o) => setDests(o.available ? o.destinations.filter((d) => !KLYRO_CHAINS.test(d.chainName)) : []), () => setDests([]))
+    bridge.options().then((o) => setDests(o.available ? o.destinations : []), () => setDests([]))
   }, [side])
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
@@ -67,7 +66,8 @@ function TokenSheet({ side, current, tokens, onPick, onClose }: { side: 'pay' | 
   const needle = q.trim().toLowerCase()
   const hit = (...words: string[]) => !needle || words.some((w) => w.toLowerCase().includes(needle))
   const mine = chain ? [] : tokens.filter((t) => hit(t, NAMES[t], HOME_NET[t]))
-  const listed = (dests ?? []).filter((d) => (!chain || d.chain === chain) && hit(d.symbol, d.chainName))
+  // A coin the wallet already holds here (SUI, STRK) is swapped in place; without that account it is still bridged out.
+  const listed = (dests ?? []).filter((d) => !(KLYRO_CHAINS.test(d.chainName) && tokens.includes(d.symbol as Tok))).filter((d) => (!chain || d.chain === chain) && hit(d.symbol, d.chainName))
   const others = chain ? listed : onePerCoin(listed.filter((d) => !tokens.includes(d.symbol as Tok)))
   // A token on another chain goes to someone's address there: that is a send.
   const toSend = (d: BridgeDestination) => nav(`/app/pay?bridge=${encodeURIComponent(d.assetId)}`)

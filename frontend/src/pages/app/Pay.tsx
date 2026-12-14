@@ -238,14 +238,6 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
   // Swapping into a Solana token is buying it for yourself: your own wallet is filled in, and can be changed.
   const mySolana = useMySolana()[0]
   const swapInto = params.get('bridge')
-  useEffect(() => {
-    if (!swapInto || !mySolana) return
-    let live = true
-    bridge.options().then((o) => live && o.destinations.some((d) => d.assetId === swapInto && /^sol/i.test(d.chain)) && setCross({ to: mySolana, chain: 'sol' }), () => {})
-    return () => {
-      live = false
-    }
-  }, [swapInto, mySolana])
   const price = worth.rows.find((r) => r.symbol === asset)?.price ?? null
   const ngnPerUnit = worth.rate !== null && price !== null ? worth.rate * price : null
 
@@ -333,6 +325,20 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
   // payment on the wrong network is lost.
   const { home: suiHome } = useSuiHome()
   const [chain, setChain] = useState<'sui' | 'starknet' | null>(null)
+  const mySui = suiHome?.address
+  // What Swap handed over lands in the wallet's own account on that chain, where Klyro has one.
+  useEffect(() => {
+    if (!swapInto || (!mySolana && !mySui)) return
+    let live = true
+    bridge.options().then((o) => {
+      const d = o.destinations.find((x) => x.assetId === swapInto)
+      const own = d && /^sol/i.test(d.chain) ? mySolana : d && /^sui$/i.test(d.chain) ? mySui : null
+      if (live && d && own) setCross({ to: own, chain: /^sui$/i.test(d.chain) ? 'sui' : 'sol' })
+    }, () => {})
+    return () => {
+      live = false
+    }
+  }, [swapInto, mySolana, mySui])
   const maybeSui = !!target && !!suiHome?.enabled && /^0x[0-9a-f]{64}$/i.test(target.to)
   const onlySui = maybeSui && /^0x[89a-f]/i.test(target!.to)
   useEffect(() => {
@@ -634,12 +640,12 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                 </p>
               )}
               {onSui && Number(sendAmount) > Number(balance ?? 0) && (
-                <p className="text-sm text-dim">
-                  Not enough {asset} on Sui.{' '}
-                  <button type="button" onClick={() => setCross({ to: target.to, chain: 'sui' })} className="font-medium text-fg underline underline-offset-2">
+                <div className="space-y-2">
+                  <p className="text-sm text-dim">Not enough {asset} on Sui. Pay with your USDC dollars: they can receive SUI or USDC.</p>
+                  <Button type="button" variant="primary" className="w-full" onClick={() => setCross({ to: target.to, chain: 'sui' })}>
                     Send from your dollars instead
-                  </button>
-                </p>
+                  </Button>
+                </div>
               )}
               {onSui && suiSending ? (
                 <SuiSend
