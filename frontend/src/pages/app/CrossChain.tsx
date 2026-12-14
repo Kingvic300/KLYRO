@@ -95,6 +95,8 @@ function fits(chain: string, address: string) {
   const a = address.trim()
   if (!a) return true
   const re: Record<string, RegExp> = { sol: /^[1-9A-HJ-NP-Za-km-z]{32,44}$/, btc: /^(bc1|BC1|[13])[0-9A-Za-z]{20,90}$/, tron: /^T[1-9A-HJ-NP-Za-km-z]{33}$/, ton: /^(UQ|EQ)[\w-]{46}$/, sui: /^0x[0-9a-fA-F]{64}$/, aptos: /^0x[0-9a-fA-F]{1,64}$/, starknet: /^0x[0-9a-fA-F]{1,64}$/, stellar: /^[GCM][A-Z2-7]{55,68}$/ }
+  // A Starknet address is below 2^251: written with all 64 digits it starts 00 to 07.
+  if (chain === 'starknet' && a.length === 66 && !/^0x0[0-7]/i.test(a)) return false
   return (re[chain] ?? /^0x[0-9a-fA-F]{40}$/).test(a)
 }
 
@@ -294,7 +296,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <Select label="To network" value={chain} onChange={(c) => (setChain(c), setToken(''), setTo((t) => (/^0x[0-9a-fA-F]{40}$/.test(t) && !PLACEHOLDER[c] ? t : '')))} options={dests.map((d) => ({ value: d.chain, label: d.name }))} />
+          <Select label="To network" variant="dropdown" value={chain} onChange={(c) => (setChain(c), setToken(''), setTo((t) => (/^0x[0-9a-fA-F]{40}$/.test(t) && !PLACEHOLDER[c] ? t : '')))} options={dests.map((d) => ({ value: d.chain, label: d.name }))} />
           <Select label="They receive" value={tok?.symbol ?? ''} onChange={setToken} options={(dest?.tokens ?? []).map((t) => ({ value: t.symbol, label: t.symbol }))} />
         </div>
 
