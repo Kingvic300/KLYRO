@@ -354,6 +354,12 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target?.to, maybeSui])
   const onSui = maybeSui && chain === 'sui'
+  // Dollars are sent from the wallet's balance: when the Sui account holds no USDC, go straight there.
+  // `direct` is the way back, for sending the SUI that account does hold.
+  const [direct, setDirect] = useState(false)
+  useEffect(() => {
+    if (onSui && !direct && !cross && asset === 'USDC' && suiHome && !(Number(suiHome.balances.USDC ?? 0) > 0)) setCross({ to: target!.to, chain: 'sui' })
+  }, [onSui, direct, cross, asset, suiHome, target])
   const askChain = maybeSui && !onlySui
   const suiAssets = ['SUI', 'USDC'] as const
   if (onSui && !(suiAssets as readonly string[]).includes(asset)) setAsset((Number(suiHome?.balances.SUI ?? 0) > 0 ? 'SUI' : 'USDC') as Asset)
@@ -393,7 +399,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
     setState((s) => ({ ...s, payUnit: naira ? 'asset' : 'NGN' }))
   }
 
-  if (cross) return <SendFlow key={cross.to + cross.chain} to={cross.to} chain={cross.chain} bridge={params.get('bridge') ?? ''} onBack={() => (setCross(null), setRaw(''))} />
+  if (cross) return <SendFlow key={cross.to + cross.chain} to={cross.to} chain={cross.chain} bridge={params.get('bridge') ?? ''} onBack={() => (setCross(null), setTarget(null), setRaw(''))} onDirect={cross.chain === 'sui' && cross.to === target?.to && Number(suiHome?.balances.SUI ?? 0) > 0 ? () => (setDirect(true), setAsset('SUI' as Asset), setCross(null)) : undefined} />
 
   if (suiDone) {
     const nairaSent = ngnPerUnit ? Number(suiDone.amount) * ngnPerUnit : null
