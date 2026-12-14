@@ -212,7 +212,7 @@ export async function healTick(ctx: Ctx) {
   const n = stellarNet(ctx)
   if (!n || !tokens(n)) return 0
   await freeUnsignedBuys(ctx)
-  const { rows } = await ctx.db.query(`select key, hash, max_time from payouts where not done and updated_at < now() - ${SETTLE} order by updated_at limit 20`)
+  const { rows } = await ctx.db.query(`select key, attempt, hash, max_time from payouts where not done and updated_at < now() - ${SETTLE} order by updated_at limit 20`)
   for (const p of rows) {
     const at = p.key.indexOf(':')
     const [kind, id] = [p.key.slice(0, at), p.key.slice(at + 1)]
@@ -222,8 +222,14 @@ export async function healTick(ctx: Ctx) {
         await ctx.db.query('update payouts set updated_at = now() where key = $1', [p.key])
         continue
       }
-      // Marked done first; a resend inside `settle` opens the record again.
-      await ctx.db.query('update payouts set done = true, updated_at = now() where key = $1', [p.key])
+      // Marked done first; a resend inside `settle` opens the record again. A dead attempt is also
+      // revoked, so a sender still waiting in the queue can never broadcast it later. Nothing happens
+      // if it signed or was replaced since it was read.
+      const { rowCount } = await ctx.db.query(
+        `update payouts set done = true, updated_at = now(), attempt = case when $4 then 'revoked' else attempt end where key = $1 and attempt = $2 and hash is not distinct from $3`,
+        [p.key, p.attempt, p.hash, f === 'dead'],
+      )
+      if (!rowCount) continue
       await settle(ctx, kind, id, f, p.hash)
     } catch (e) {
       await ctx.db.query('update payouts set done = false, updated_at = now() where key = $1', [p.key])

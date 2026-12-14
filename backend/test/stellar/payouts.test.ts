@@ -139,4 +139,10 @@ describe('healing payouts', () => {
     await healRescues(ctx, answer('Transaction not found'))
     expect(await status()).toBe('failed')
   })
+  it('revokes a send it gave up on, so a queued sender cannot pay later', async () => {
+    const queued = await track(ctx, 'onramp:queued')
+    await age()
+    await healTick(ctx)
+    await expect(queued('late', later())).rejects.toThrow('taken over')
+  })
 })
