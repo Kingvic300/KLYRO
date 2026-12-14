@@ -5,9 +5,9 @@
  *      deployer as its admin (the admin only publishes newer account classes for upgrades)
  *   3. prints the backend settings
  *
- * Starknet only accepts Sierra up to the version its sequencer supports, so build with the matching
- * Scarb (2.12 for Starknet 0.14):
- *   cd contracts/starknet && scarb build      # with Scarb 2.12.x
+ * Starknet only accepts the Sierra version its sequencer supports, so build with the matching Scarb
+ * (2.22, Sierra 1.10.0, for Starknet 0.14.4; the `starknet` dependency in Scarb.toml must match):
+ *   cd contracts/starknet && scarb build
  *   STARKNET_NETWORK=sepolia DEPLOYER_ADDRESS=0x… DEPLOYER_KEY=0x… npx tsx scripts/starknet-deploy.ts          # checks, spends nothing
  *   STARKNET_NETWORK=sepolia DEPLOYER_ADDRESS=0x… DEPLOYER_KEY=0x… npx tsx scripts/starknet-deploy.ts --yes    # deploys
  *
@@ -26,7 +26,8 @@ const need = (k: string) => process.env[k] ?? (console.error(`Set ${k}.`), proce
 
 const provider = new RpcProvider({ nodeUrl: RPC })
 const deployer = new Account({ provider, address: need('DEPLOYER_ADDRESS'), signer: need('DEPLOYER_KEY') })
-const DIR = join(import.meta.dirname, '../../contracts/starknet/target/dev')
+// STARKNET_BUILD_DIR: a build from a different Scarb than the one the tests use.
+const DIR = process.env.STARKNET_BUILD_DIR ?? join(import.meta.dirname, '../../contracts/starknet/target/dev')
 const load = (name: string) => ({
   contract: JSON.parse(readFileSync(join(DIR, `klyro_starknet_${name}.contract_class.json`), 'utf8')),
   casm: JSON.parse(readFileSync(join(DIR, `klyro_starknet_${name}.compiled_contract_class.json`), 'utf8')),
@@ -51,7 +52,13 @@ async function declare(name: string) {
   }
   console.log(`${name}: class ${classHash} (Sierra ${sierra})`)
   if (!YES) return classHash
-  const r = await deployer.declare(c)
+  // The library's ceiling is 1.5x the estimate on both gas and price, and the whole ceiling must be in the
+  // balance. A tighter one (about 1.1x gas, 1.2x price) still covers it.
+  const est = await deployer.estimateDeclareFee(c)
+  const resourceBounds = Object.fromEntries(
+    Object.entries(est.resourceBounds).map(([k, v]) => [k, { max_amount: (BigInt(v.max_amount) * 3n) / 4n, max_price_per_unit: (BigInt(v.max_price_per_unit) * 4n) / 5n }]),
+  ) as typeof est.resourceBounds
+  const r = await deployer.declare(c, { resourceBounds })
   await provider.waitForTransaction(r.transaction_hash)
   console.log(`${name}: declared in ${r.transaction_hash}`)
   return r.class_hash
