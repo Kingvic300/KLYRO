@@ -45,6 +45,12 @@ export async function fate(ctx: Ctx, network: 'mainnet' | 'testnet', p: { hash: 
   return seen / 1000 > Number(p.max_time) + 60 ? 'dead' : 'unknown'
 }
 
+/** True only when money certainly did not move, so it is safe to give it back or send again. */
+export async function neverPaid(ctx: Ctx, key: string) {
+  const p = (await ctx.db.query('select hash, max_time from payouts where key = $1', [key])).rows[0]
+  return !!p && (await fate(ctx, stellarNet(ctx)!.name, p)) === 'dead'
+}
+
 /** What to do with each kind of payout once its fate is known. */
 async function settle(ctx: Ctx, kind: string, id: string, f: 'sent' | 'dead', hash: string) {
   const n = stellarNet(ctx)!
@@ -67,6 +73,44 @@ async function settle(ctx: Ctx, kind: string, id: string, f: 'sent' | 'dead', ha
     await q(`update bill_orders set status = 'refunded', refund_tx = $2, updated_at = now() where id = $1`, [id, tx])
     await q(`update payment_requests set status = 'refunded' where id = $1`, [o.request_id])
     await q(`update payouts set done = true where key = $1`, [`bill-refund:${id}`])
+  } else if (kind === 'cashout-deposit') {
+    const o = (await q(`select c.*, r.paid_by from cashout_orders c join payment_requests r on r.id = c.request_id where c.id = $1 and c.deposit_tx = 'sending'`, [id])).rows[0]
+    if (!o) return
+    if (f === 'sent') await q(`update cashout_orders set status = 'deposited', deposit_tx = $2, error = null, updated_at = now() where id = $1`, [id, hash])
+    // Never reached Linq: refund the amount and the fee through the ordinary refund worker.
+    else await q(`update cashout_orders set status = 'refunding', deposit_tx = null, refund_amount = $2, refund_tx = null, updated_at = now() where id = $1`, [id, fromUnits(toUnits(o.amount_usdc) + (o.fee_usdc ? toUnits(o.fee_usdc) : 0n))])
+  } else if (kind === 'cashout-lapsed') {
+    const o = (await q(`select c.id, r.amount as paid_amount from cashout_orders c join payment_requests r on r.id = c.request_id where c.id = $1 and c.refund_tx = 'sending'`, [id])).rows[0]
+    if (!o) return
+    if (f === 'sent') await q(`update cashout_orders set status = 'refunded', refund_amount = $2, refund_tx = $3, error = 'Paid after the cash-out timed out; refunded.', updated_at = now() where id = $1`, [id, o.paid_amount, hash])
+    else await q(`update cashout_orders set status = 'refunding', refund_amount = $2, refund_tx = null, updated_at = now() where id = $1`, [id, o.paid_amount])
+  } else if (kind === 'bridge-deposit') {
+    const o = (await q(`select b.*, r.paid_by from bridge_orders b left join payment_requests r on r.id = b.request_id where b.id = $1 and b.deposit_tx = 'sending'`, [id])).rows[0]
+    // A purchase's bridge leg has no payment request; it is not healed here.
+    if (!o?.paid_by) return
+    if (f === 'sent') return void (await q(`update bridge_orders set status = 'deposited', deposit_tx = $2, error = null, updated_at = now() where id = $1`, [id, hash]))
+    const total = toUnits(o.amount_in) + (o.fee ? toUnits(o.fee) : 0n)
+    // bridge_orders keeps refunds in base units, and adds the fee itself.
+    await q(`update bridge_orders set status = 'refunding', deposit_tx = null, refund_amount = $2, refund_tx = null, updated_at = now() where id = $1`, [id, (total - (o.fee ? toUnits(o.fee) : 0n)).toString()])
+  } else if (kind === 'bridge-refund') {
+    const o = (await q(`select * from bridge_orders where id = $1 and refund_tx = 'sending'`, [id])).rows[0]
+    if (!o) return
+    if (f === 'dead') return void (await q(`update bridge_orders set refund_tx = null, error = null, updated_at = now() where id = $1`, [id]))
+    const back = BigInt(o.refund_amount) + (o.fee ? toUnits(o.fee) : 0n)
+    await q(`update bridge_orders set status = 'refunded', refund_amount = $3, refund_tx = $2, error = null, updated_at = now() where id = $1`, [id, hash, back.toString()])
+  } else if (kind === 'move-forward') {
+    if (f === 'sent') await q(`update wallet_moves set status = 'success', forward_tx = $2, error = null, updated_at = now() where id = $1 and forward_tx = 'sending'`, [id, hash])
+    else await q(`update wallet_moves set forward_tx = null, error = null, updated_at = now() where id = $1 and forward_tx = 'sending'`, [id])
+  } else if (kind === 'move-refund') {
+    if (f === 'sent') await q(`update wallet_moves set status = 'refunded', refund_tx = $2, error = null, updated_at = now() where id = $1 and refund_tx = 'sending'`, [id, hash])
+    else await q(`update wallet_moves set refund_tx = null, error = null, updated_at = now() where id = $1 and refund_tx = 'sending'`, [id])
+  } else if (kind === 'bridge-in') {
+    const o = (await q(`select * from bridge_in_orders where id = $1 and credit_tx = 'sending'`, [id])).rows[0]
+    if (!o) return
+    if (f === 'dead') return void (await q(`update bridge_in_orders set status = 'received', credit_tx = null, error = null, updated_at = now() where id = $1`, [id]))
+    const got = BigInt(o.received_units)
+    const fee = (got * BigInt(o.fee_bps)) / 10_000n + BigInt(o.flat_fee_units ?? '0')
+    await q(`update bridge_in_orders set status = 'credited', credit_tx = $2, fee_units = $3, error = null, updated_at = now() where id = $1`, [id, hash, (fee > got ? got : fee).toString()])
   }
 }
 

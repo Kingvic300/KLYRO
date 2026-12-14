@@ -16,7 +16,7 @@ vi.mock('../../src/service/stellar/deposits', () => ({
     return { hash: 'resent' }
   },
 }))
-const { healTick, track } = await import('../../src/service/stellar/payouts')
+const { healTick, neverPaid, track } = await import('../../src/service/stellar/payouts')
 
 /** What Horizon says about each hash, and how far it has read. */
 let chain: Record<string, boolean> = {}
@@ -84,5 +84,35 @@ describe('healing payouts', () => {
     const first = await track(ctx, 'onramp:x')
     await track(ctx, 'onramp:x')
     await expect(first('late', later())).rejects.toThrow('taken over')
+  })
+  it('refunds after a failed send only when the money certainly did not move', async () => {
+    await track(ctx, 'bridge-deposit:unsigned')
+    expect(await neverPaid(ctx, 'bridge-deposit:unsigned')).toBe(true)
+    await (await track(ctx, 'bridge-deposit:open'))('o1', later())
+    expect(await neverPaid(ctx, 'bridge-deposit:open')).toBe(false)
+    chain.o1 = true
+    expect(await neverPaid(ctx, 'bridge-deposit:open')).toBe(false)
+    // No record at all says nothing, so it is not safe either.
+    expect(await neverPaid(ctx, 'bridge-deposit:none')).toBe(false)
+  })
+
+  it('finishes or frees a wallet move that was left mid-send', async () => {
+    const make = async (hash: string) => {
+      const id = `mv_${randomUUID()}`
+      await ctx.db.query(
+        `insert into wallet_moves (id, wallet, from_network, to_network, asset, amount_in, amount_out, min_amount_out, pay_to, deposit_address, recipient, deadline, status, forward_tx) values ($1,'C','starknet','stellar','USDC','5','4.9','4.8','M','G','G', now(), 'forwarding', 'sending')`,
+        [id],
+      )
+      await (await track(ctx, `move-forward:${id}`))(hash, past())
+      return id
+    }
+    const went = await make('w1')
+    const lost = await make('w2')
+    chain.w1 = true
+    await age()
+    await healTick(ctx)
+    const row = async (id: string) => (await ctx.db.query('select status, forward_tx from wallet_moves where id = $1', [id])).rows[0]
+    expect(await row(went)).toEqual({ status: 'success', forward_tx: 'w1' })
+    expect(await row(lost)).toEqual({ status: 'forwarding', forward_tx: null })
   })
 })

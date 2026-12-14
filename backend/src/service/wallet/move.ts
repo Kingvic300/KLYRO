@@ -11,6 +11,8 @@
  * Quotes are exact-output: the payment needs a set amount on the other side. 1Click runs on mainnet
  * only, like the bridge.
  */
+import { tx } from '../../data/db'
+import { track } from '../stellar/payouts'
 import type { Ctx } from '../../configuration/context'
 import { bad, notFound, unavailable } from '../../exception/errors'
 import { randomToken } from '../../utils/encoding'
@@ -176,13 +178,16 @@ async function refreshMove(ctx: Ctx, m: Record<string, any>): Promise<Record<str
 /** The paymaster pays what arrived on to the wallet's Stellar account, once. */
 async function forward(ctx: Ctx, m: Record<string, any>) {
   const n = stellarNet(ctx)!
-  const { rows } = await ctx.db.query(`update wallet_moves set forward_tx = 'sending', updated_at = now() where id = $1 and status = 'forwarding' and forward_tx is null returning *`, [m.id])
+  const { rows, signed } = await tx(ctx.db, async (c) => {
+    const r = await c.query(`update wallet_moves set forward_tx = 'sending', updated_at = now() where id = $1 and status = 'forwarding' and forward_tx is null returning *`, [m.id])
+    return { rows: r.rows, signed: r.rows[0] ? await track(ctx, `move-forward:${m.id}`, c) : undefined }
+  })
   if (!rows[0]) return m
   try {
-    const sent = await paymasterTransfer(n, tokens(n).USDC.contract, m.wallet, units(m.amount_out, 7))
+    const sent = await paymasterTransfer(n, tokens(n).USDC.contract, m.wallet, units(m.amount_out, 7), signed)
     return (await ctx.db.query(`update wallet_moves set status = 'success', forward_tx = $2, updated_at = now() where id = $1 returning *`, [m.id, sent.hash])).rows[0]
   } catch (e) {
-    // Leave it claimed: a payment that may have gone through is checked by a person, not retried.
+    // Leave it claimed: healTick asks the chain what happened, then finishes or retries it.
     ctx.log.error({ move: m.id, err: (e as Error).message }, 'forwarding a move failed')
     return (await ctx.db.query(`update wallet_moves set error = $2, updated_at = now() where id = $1 returning *`, [m.id, `forwarding failed: ${(e as Error).message.slice(0, 200)}`])).rows[0]
   }
@@ -192,10 +197,13 @@ async function forward(ctx: Ctx, m: Record<string, any>) {
 async function payBack(ctx: Ctx, m: Record<string, any>) {
   const n = stellarNet(ctx)!
   if (!m.refund_amount) return m
-  const { rows } = await ctx.db.query(`update wallet_moves set refund_tx = 'sending', updated_at = now() where id = $1 and status = 'refunding' and refund_tx is null returning *`, [m.id])
+  const { rows, signed } = await tx(ctx.db, async (c) => {
+    const r = await c.query(`update wallet_moves set refund_tx = 'sending', updated_at = now() where id = $1 and status = 'refunding' and refund_tx is null returning *`, [m.id])
+    return { rows: r.rows, signed: r.rows[0] ? await track(ctx, `move-refund:${m.id}`, c) : undefined }
+  })
   if (!rows[0]) return m
   try {
-    const sent = await refundToWallet(ctx, n, tokens(n).USDC.contract, m.wallet, BigInt(m.refund_amount))
+    const sent = await refundToWallet(ctx, n, tokens(n).USDC.contract, m.wallet, BigInt(m.refund_amount), signed)
     return (await ctx.db.query(`update wallet_moves set status = 'refunded', refund_tx = $2, updated_at = now() where id = $1 returning *`, [m.id, sent.hash])).rows[0]
   } catch (e) {
     return (await ctx.db.query(`update wallet_moves set error = $2, updated_at = now() where id = $1 returning *`, [m.id, `refund to the wallet failed: ${(e as Error).message.slice(0, 200)}`])).rows[0]
