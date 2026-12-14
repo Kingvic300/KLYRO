@@ -192,7 +192,7 @@ export class AdminService {
     if (q.status) conds.push(`status = $${args.push(q.status)}`)
     if (q.cursor) conds.push(`updated_at < $${args.push(q.cursor)}::timestamptz`)
     const { rows } = await this.ctx.db.query(
-      `select id, kind, status, address, app_id, asset, amount, fiat_amount, to_network, destination, error, source, source_id, created_at, updated_at::text as updated
+      `select id, kind, status, state, flagged_at, address, app_id, asset, amount, fiat_amount, to_network, destination, error, source, source_id, created_at, updated_at::text as updated
          from payment_intents ${conds.length ? `where ${conds.join(' and ')}` : ''} order by updated_at desc limit 100`,
       args,
     )
@@ -201,7 +201,7 @@ export class AdminService {
   async payment(id: string) {
     const p = await getPayment(this.ctx, null, id)
     if (!p) throw notFound()
-    return { ...p, ledger: p.order.source === 'bridge' || p.order.source === 'bridge_in' ? [] : await ledger.trail(this.ctx, p.order.source, p.order.id) }
+    return { ...p, ledger: p.order.source === 'bridge' || p.order.source === 'bridge_in' || p.order.source === 'move' || p.order.source === 'payout' ? [] : await ledger.trail(this.ctx, p.order.source, p.order.id) }
   }
 
   ledgerBalances() {
