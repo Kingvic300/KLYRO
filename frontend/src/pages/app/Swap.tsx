@@ -282,7 +282,9 @@ function StellarSwap() {
       if (!partners(a, snOn, suiOn).includes(from)) setFrom(partners(a, snOn, suiOn)[0]!)
     }
   }
-  const valid = /^\d{1,15}(\.\d{1,7})?$/.test(amount) && Number(amount) > 0
+  // SUI has 9 decimals and Starknet tokens 18, so "Max" can carry more places than Stellar's 7.
+  const places = su ? 9 : sn ? 18 : 7
+  const valid = new RegExp(`^\\d{1,15}(\\.\\d{1,${places}})?$`).test(amount) && Number(amount) > 0
 
   const getQuote = async (): Promise<Quote> => {
     if (su) {
@@ -298,7 +300,7 @@ function StellarSwap() {
   }
 
   useEffect(() => {
-    if (!valid) return setQuote(null)
+    if (!valid) return (setQuote(null), setErr(''), setBusy(false))
     setBusy(true)
     const t = setTimeout(() => {
       getQuote()
@@ -399,7 +401,7 @@ function StellarSwap() {
           />
           {err && <p className="mt-4 rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">{err}</p>}
           {over && <p className="mt-4 rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">You have {have} {from}.</p>}
-          <Button variant="primary" disabled={sending} why={!(Number(amount) > 0) ? 'Enter an amount.' : over ? `You have ${have} ${from}.` : !quote ? (err ?? 'Getting a price…') : null} onClick={go} className="mt-6 h-13 w-full text-base">
+          <Button variant="primary" disabled={sending} why={!(Number(amount) > 0) ? 'Enter an amount.' : over ? `You have ${have} ${from}.` : !quote ? err || 'Getting a price…' : null} onClick={go} className="mt-6 h-13 w-full text-base">
             {sending ? 'Working…' : 'Review swap'}
           </Button>
           {suiReview && (

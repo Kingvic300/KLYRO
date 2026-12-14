@@ -97,7 +97,7 @@ export class SuiService {
     const units = toUnits(i.amount, places(i.from))
     const fee = (units * BigInt(this.ctx.cfg.SUI_SWAP_FEE_BPS)) / 10_000n
     const out = units > fee ? await quoteSuiSwap(n, i.from, units - fee) : 0n
-    if (out <= 0n) throw new ApiError(422, 'no_route', 'That amount is too small to swap on Sui.')
+    if (out <= 0n) throw new ApiError(422, 'no_route', 'The smallest swap on Sui is about 1 SUI (or the same value in USDC).')
     const to = i.from === 'SUI' ? 'USDC' : 'SUI'
     const min = (out * BigInt(10_000 - i.slippageBps)) / 10_000n
     return { amountOut: fromUnits(out, places(to)), minOut: fromUnits(min, places(to)), price: Number(fromUnits(out, places(to))) / Number(fromUnits(units - fee, places(i.from))), fee: fromUnits(fee, places(i.from)), feeBps: this.ctx.cfg.SUI_SWAP_FEE_BPS, network: n.name }
