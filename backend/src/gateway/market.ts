@@ -24,7 +24,11 @@ export async function cached<T>(ctx: Ctx, key: string, ttl: number, fn: () => Pr
 }
 
 export async function gecko<T>(ctx: Ctx, path: string): Promise<T> {
-  const r = await ctx.fetch(`${ctx.cfg.PRICE_API_URL}${path}`, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(10_000) })
+  const get = (base: string, key?: Record<string, string>) => ctx.fetch(`${base}${path}`, { headers: { accept: 'application/json', ...key }, signal: AbortSignal.timeout(10_000) })
+  const key = ctx.cfg.COINGECKO_API_KEY
+  let r = key ? await get('https://pro-api.coingecko.com/api/v3', { 'x-cg-pro-api-key': key }).catch(() => null) : null
+  // No key, or one that stopped working (it can expire): the public tier still answers.
+  if (!r?.ok) r = await get(ctx.cfg.PRICE_API_URL)
   if (!r.ok) throw unavailable(`Price service answered ${r.status}.`, 'price_unavailable')
   return (await r.json()) as T
 }
