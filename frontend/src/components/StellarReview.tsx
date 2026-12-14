@@ -176,6 +176,8 @@ function Sheet({ job: j }: { job: Job }) {
     })
   const [error, setError] = useState('')
   const [sent, setSent] = useState<Sent | null>(null)
+  // Backed out of a ready review: say so, and that nothing moved, before closing.
+  const [cancelled, setCancelled] = useState(false)
   // Tell the caller the moment it is confirmed, once, not only when Done closes the sheet.
   useEffect(() => {
     if (phase === 'done' && sent) j.onSent?.(sent)
@@ -278,6 +280,9 @@ function Sheet({ job: j }: { job: Job }) {
     emit()
     j.resolve(r)
   }
+
+  // Only from 'review' is it certain that nothing was signed or sent.
+  const cancel = () => (phase === 'review' ? setCancelled(true) : close(sent))
 
   useEffect(() => {
     const address = myAddress()
@@ -488,6 +493,16 @@ function Sheet({ job: j }: { job: Job }) {
       />
     )
   if (phase === 'done' && sent && a.type === 'transfer') return <Success sent={sent} to={a.to} amount={a.amount} asset={String(a.asset)} cashout={p?.preview.cashout} onDone={() => close(sent)} />
+  if (cancelled)
+    return (
+      <SuccessScreen
+        failed
+        verb={a.type === 'transfer' ? 'Payment cancelled' : 'Cancelled'}
+        big={a.type === 'transfer' ? `${+a.amount} ${a.asset}` : 'Cancelled'}
+        sub="Nothing was sent."
+        onDone={() => close(null)}
+      />
+    )
   // Swipe the sheet down to cancel (not while signing).
   const draggable = phase === 'review' || phase === 'error' || phase === 'loading'
   const startDrag = (e: React.PointerEvent) => draggable && dragControls.start(e)
@@ -508,14 +523,14 @@ function Sheet({ job: j }: { job: Job }) {
         dragListener={false}
         dragConstraints={{ top: 0, bottom: 0 }}
         dragElastic={{ top: 0, bottom: 0.6 }}
-        onDragEnd={(_, i) => i.offset.y > 120 && close(null)}
+        onDragEnd={(_, i) => i.offset.y > 120 && cancel()}
       >
         <div onPointerDown={startDrag} className="shrink-0 touch-none pt-2 pb-1 sm:hidden">
           <div aria-hidden className="mx-auto h-1.5 w-10 rounded-full bg-line-strong" />
         </div>
         <header onPointerDown={startDrag} className="flex shrink-0 touch-none items-center justify-between border-b border-line px-5 py-3 sm:touch-auto">
           <span className="font-display text-[15px] font-semibold">{phase === 'done' ? 'Done' : 'Review'}</span>
-          <button onClick={() => close(sent)} disabled={phase === 'signing'} className="grid size-8 place-items-center rounded-full text-dim hover:bg-raise hover:text-fg" aria-label="Close">
+          <button onClick={cancel} disabled={phase === 'signing'} className="grid size-8 place-items-center rounded-full text-dim hover:bg-raise hover:text-fg" aria-label="Close">
             <X className="size-4" />
           </button>
         </header>
@@ -701,7 +716,7 @@ function Sheet({ job: j }: { job: Job }) {
             </Button>
           ) : (
             <>
-              <Button variant="quiet" onClick={() => close(null)} disabled={phase === 'signing'}>
+              <Button variant="quiet" onClick={cancel} disabled={phase === 'signing'}>
                 Cancel
               </Button>
               {tap && !usePasskey ? (
