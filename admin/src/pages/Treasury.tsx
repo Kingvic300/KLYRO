@@ -6,6 +6,7 @@ import { Card, ErrorBox, Sk, Stat, cx, useLoad } from '../components/ui'
 import { Value } from '../components/Value'
 import { PageHead } from './Shell'
 import { EvmGas } from '../components/EvmGas'
+import { StellarUpkeep } from '../components/StellarUpkeep'
 
 /** What Klyro holds against what it still has to pay out. */
 export default function Treasury() {
@@ -21,6 +22,7 @@ export default function Treasury() {
   return (
     <>
       <PageHead title="Treasury" sub="What Klyro holds, and what it still has to deliver or give back." />
+      <StellarUpkeep />
       {ov.error && <ErrorBox error={ov.error} onRetry={ov.reload} />}
       {owed.error && <ErrorBox error={owed.error} onRetry={owed.reload} />}
       {ov.data && ov.data.accounts.paymaster?.xlm != null && Number(ov.data.accounts.paymaster.xlm) < ov.data.thresholds.paymasterMinXlm && (

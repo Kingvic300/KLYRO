@@ -10,6 +10,7 @@ import { developers } from '../service/admin/developers'
 import { errorGroup, errorGroups, logStats, logs, setErrorStatus } from '../service/admin/logs'
 import { STATES, TYPES, type TxType, linkedAccounts, transaction, transactions } from '../service/admin/transactions'
 import { evmGas, holdings, treasuryActivity } from '../service/admin/treasury'
+import { lastUpkeep } from '../service/stellar/upkeep'
 import { AdminService } from '../service/admin.service'
 import { CasesService, caseNoteSchema, triageSchema } from '../service/cases.service'
 import { StaffUsersService, lockSchema, noteSchema } from '../service/staff-users.service'
@@ -138,6 +139,11 @@ export class AdminConsoleController {
   async treasury() {
     const { accounts } = await this.admin.overview()
     return treasuryActivity(this.ctx, Object.entries(accounts).flatMap(([name, a]) => (a ? [{ name, address: (a as { address: string }).address }] : [])))
+  }
+
+  @Get('treasury/stellar-upkeep')
+  stellarUpkeep() {
+    return lastUpkeep(this.ctx).then((u) => u ?? { at: null })
   }
 
   @Get('treasury/evm-gas')

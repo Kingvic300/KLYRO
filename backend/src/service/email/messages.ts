@@ -7,7 +7,44 @@ import { renderMail, type RenderedMail } from './template'
 const short = (a: string) => (a.length > 12 ? `${a.slice(0, 4)}…${a.slice(-4)}` : a)
 const WALLET_REASON = 'You get this because this email is verified on a Klyro wallet.'
 
+export interface Digest {
+  day: string
+  adminUrl: string
+  total: number
+  confirmed: number
+  failed: number
+  pending: number
+  byChain: { chain: string; n: number }[]
+  warnings: string[]
+  rent: { name: string; daysLeft: number | null }[]
+  paymaster: { xlm: string; usdc: string } | null
+}
+
 export const mails = {
+  /** Staff: how many transactions ran in the last day, and anything that needs funding. */
+  dailyDigest: (app: string, d: Digest): RenderedMail =>
+    renderMail(
+      {
+        subject: `Klyro: ${d.total} transaction${d.total === 1 ? '' : 's'} on ${d.day}${d.warnings.length ? ' (needs attention)' : ''}`,
+        preheader: `${d.confirmed} confirmed, ${d.failed} failed, ${d.pending} pending in the last 24 hours.`,
+        tag: { text: 'Daily summary', tone: d.warnings.length ? 'warn' : 'info' },
+        title: `${d.total} transaction${d.total === 1 ? '' : 's'} in the last 24 hours`,
+        body: ['Counted across every network, up to the time this was sent.'],
+        rows: [
+          ['Confirmed', String(d.confirmed)],
+          ['Failed', String(d.failed)],
+          ['Pending', String(d.pending)],
+          ...d.byChain.map((c): [string, string] => [c.chain, String(c.n)]),
+          ...d.rent.map((r): [string, string] => [`Stellar rent: ${r.name}`, r.daysLeft === null ? 'not found' : `${r.daysLeft} days left`]),
+          ...(d.paymaster ? ([['Stellar fee account', `${d.paymaster.xlm} XLM, ${d.paymaster.usdc} USDC`]] as [string, string][]) : []),
+        ],
+        ...(d.warnings.length ? { callout: { tone: 'warn' as const, text: d.warnings.join(' ') } } : {}),
+        button: { label: 'Open Admin', url: d.adminUrl },
+        reason: 'You get this because this address is on the Klyro staff list.',
+      },
+      app,
+    ),
+
   /** Staff sign-in code for Klyro Admin. */
   adminCode: (app: string, code: string): RenderedMail =>
     renderMail(

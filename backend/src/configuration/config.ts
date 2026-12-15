@@ -29,6 +29,8 @@ const Env = z.object({
    */
   WEBAUTHN_LEGACY_RP_IDS: csv.default([]),
   /** Trust X-Forwarded-For (only behind a proxy you control). */
+  /** The hour (UTC) after which the daily summary goes to staff. */
+  DIGEST_HOUR_UTC: int.min(0).max(23).default(7),
   TRUST_PROXY: bool.default(false),
   /** How many proxies sit in front (Caddy alone: 1). The client's address is that many entries from the end of X-Forwarded-For. */
   TRUSTED_PROXY_HOPS: int.min(1).max(5).default(1),

@@ -132,6 +132,8 @@ export const api = {
     call<{ summary: Tx; record: Row; related: { type: string; id: string; state: Tx['state']; at: string }[]; disputes: { id: string; status: string }[] }>('GET', `/v1/admin/transactions/${type}/${encodeURIComponent(id)}`),
   linkedAccounts: (address: string) => call<{ items: { chain: string; network: string; address: string }[] }>('GET', `/v1/admin/users/${address}/accounts`),
   holdings: () => call<{ items: { wallet: string; chain: string; address: string; assets: { asset: string; amount: string }[]; error?: string }[] }>('GET', '/v1/admin/treasury/holdings'),
+  stellarUpkeep: () =>
+    call<{ at: null } | { at: string; rent: { name: string; daysLeft: number | null; renewed?: string }[]; paymaster: { address: string; xlm: string; usdc: string; lowXlm: boolean; lowUsdc: boolean } }>('GET', '/v1/admin/treasury/stellar-upkeep'),
   evmGas: () =>
     call<
       | { enabled: false }
