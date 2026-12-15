@@ -14,6 +14,7 @@ const ops: Record<string, Record<string, Op>> = {
   '/v1/health/ready': { get: { summary: 'Readiness: DB, Redis, RPC, program, paymaster', tag: 'ops', auth: 'none' } },
   '/v1/metrics': { get: { summary: 'Prometheus metrics (Bearer METRICS_TOKEN)', tag: 'ops' } },
   '/v1/openapi.json': { get: { summary: 'This document', tag: 'ops', auth: 'none' } },
+  '/v1/client-errors': { post: { summary: 'Report a crash in the browser', tag: 'ops', auth: 'none' } },
   '/v1/protocol': { get: { summary: 'Program id, chain id, rpId, USDC mint for message building', tag: 'protocol', auth: 'none' } },
   '/v1/auth/challenge': { post: { summary: 'Single-use 5-minute challenge', tag: 'auth', auth: 'none', body: js(z.object({ purpose: z.enum(['session', 'register', 'lookup']), credentialId: z.string().optional() })) } },
   '/v1/auth/session': { post: { summary: 'Passkey sign-in', tag: 'auth', auth: 'none', body: js(signIn) }, get: { summary: 'Current session', tag: 'auth', auth: 'session' } },

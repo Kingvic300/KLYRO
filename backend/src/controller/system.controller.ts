@@ -1,12 +1,33 @@
-import { Controller, Get, Header, Headers, Inject, Param, UseGuards } from '@nestjs/common'
+import { Controller, Get, Header, Headers, HttpCode, Inject, Param, Post, UseGuards } from '@nestjs/common'
+import { z } from 'zod'
 import type { NetworkName } from '../configuration/config'
-import { CurrentNetwork } from '../decorators/params.decorator'
+import { CurrentNetwork, ZBody } from '../decorators/params.decorator'
 import { NetworkGuard, RateLimit, SessionGuard } from '../guards/auth.guards'
 import { SystemService } from '../service/system.service'
+import type { Ctx } from '../configuration/context'
+import { InjectCtx } from '../configuration/ctx'
+
+const clientError = z.object({
+  message: z.string().min(1).max(500),
+  stack: z.string().max(4000).optional(),
+  path: z.string().startsWith('/').max(200),
+  browser: z.string().max(300).optional(),
+})
 
 @Controller('v1')
 export class SystemController {
-  constructor(@Inject(SystemService) private readonly system: SystemService) {}
+  constructor(
+    @Inject(SystemService) private readonly system: SystemService,
+    @InjectCtx() private readonly ctx: Ctx,
+  ) {}
+
+  /** A crash in somebody's browser, so it shows in Admin with the server's own. Open to signed-out pages, hence the limit. */
+  @Post('client-errors')
+  @HttpCode(204)
+  @UseGuards(RateLimit('client-errors', 20, 60))
+  clientError(@ZBody(clientError) e: z.infer<typeof clientError>) {
+    this.ctx.log.error({ path: e.path, browser: e.browser, err: { message: e.message, stack: e.stack } }, 'browser error')
+  }
 
   @Get('price/sol')
   @UseGuards(RateLimit('price', 120, 60))

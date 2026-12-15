@@ -47,6 +47,7 @@ import DevApply from './pages/dev/Apply'
 import Console from './pages/dev/Console'
 import { Toaster } from './components/Toast'
 import { NotFound, RouteError } from './components/RouteError'
+import { listenForErrors } from './lib/report'
 import { MovedBanner } from './components/MovedBanner'
 
 // A deploy replaces the hashed files under an open tab, so a button that loads one on demand did nothing.
@@ -124,6 +125,7 @@ const router = createBrowserRouter([
   { path: '*', element: <Navigate to="/" replace /> },
 ])
 
+listenForErrors()
 listenForInstall()
 captureInvite()
 createRoot(document.getElementById('root')!).render(

@@ -1,5 +1,7 @@
 import { Link, isRouteErrorResponse, useRouteError } from 'react-router-dom'
+import { useEffect } from 'react'
 import { RotateCcw } from 'lucide-react'
+import { report } from '../lib/report'
 import { Mark } from './Logo'
 
 export function NotFound() {
@@ -21,7 +23,11 @@ export function NotFound() {
 export function RouteError() {
   const err = useRouteError()
   const msg = isRouteErrorResponse(err) ? `${err.status} ${err.statusText}` : err instanceof Error ? err.message : String(err)
-  if (import.meta.env.DEV) console.error(err)
+  // React Router catches what a page throws, so the window listeners never see it.
+  useEffect(() => {
+    if (import.meta.env.DEV) console.error(err)
+    if (!isRouteErrorResponse(err)) report(err)
+  }, [err])
   return (
     <div className="grid min-h-dvh place-items-center px-5">
       <div className="flex w-full max-w-md min-w-0 flex-col items-center text-center">

@@ -13,7 +13,7 @@ export default function ErrorLog() {
   const d = useLoad(() => api.errorGroups(status), [status])
   return (
     <>
-      <PageHead title="Errors" sub="Server failures, grouped by cause.">
+      <PageHead title="Errors" sub="Server and browser failures, grouped by cause.">
         <Button onClick={d.reload}>Refresh</Button>
       </PageHead>
       <div className="mb-4 flex gap-1">
