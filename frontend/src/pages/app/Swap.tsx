@@ -327,7 +327,7 @@ function StellarSwap() {
   useEffect(() => {
     if (have !== undefined) setAmount((a) => (Number(a) > Number(have) ? have : a))
   }, [have, from])
-  const fmt = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: n < 1 ? 7 : 4 })
+  const fmt = (n: number) => (Number.isFinite(n) ? n.toLocaleString(undefined, { maximumFractionDigits: n < 1 ? 7 : 4 }) : '—')
 
   async function go() {
     if (!quote) return

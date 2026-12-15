@@ -252,6 +252,7 @@ function Inner() {
               <button
                 key={c.id}
                 role="tab"
+                aria-label={c.label}
                 aria-selected={cat === c.id}
                 onClick={() => {
                   // A phone number carries over between airtime and data, not into a meter or smartcard field.
@@ -305,10 +306,14 @@ function Inner() {
               <p className="rounded-xl bg-raise px-4 py-3 text-sm text-dim">{off}</p>
             )
           ) : items.length === 0 ? (
-            <div className="space-y-2 rounded-xl bg-raise px-4 py-4">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-panel px-2.5 py-1 text-xs text-dim"><Clock className="size-3.5" /> Coming soon</span>
-              <p className="text-sm text-dim">{CATS.find((c) => c.id === cat)?.label} payments are coming soon. Airtime works today.</p>
-            </div>
+            cat === 'airtime' ? (
+              <p className="rounded-xl bg-raise px-4 py-4 text-sm text-dim">No airtime plans could be loaded just now. Try again in a moment.</p>
+            ) : (
+              <div className="space-y-2 rounded-xl bg-raise px-4 py-4">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-panel px-2.5 py-1 text-xs text-dim"><Clock className="size-3.5" /> Coming soon</span>
+                <p className="text-sm text-dim">{CATS.find((c) => c.id === cat)?.label} payments are coming soon.</p>
+              </div>
+            )
           ) : needsCustomer && verified.data === false ? (
             <div className="space-y-3 rounded-xl bg-raise px-4 py-4">
               <p className="flex items-center gap-2 text-sm font-medium"><ShieldCheck className="size-4" /> Verify your NIN once</p>

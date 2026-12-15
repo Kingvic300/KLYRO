@@ -97,13 +97,13 @@ export default function Contacts() {
                     <div className="flex items-center gap-3 px-5 py-3">
                       <Avatar seed={c.address} name={c.name} />
                       <span className="min-w-0 flex-1">
-                        <span className="flex items-center gap-2">
+                        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                           {(c.chain ?? 'solana') === 'stellar' ? (
-                            <Link to={`/app/people/${c.address}`} className="truncate font-medium hover:underline hover:underline-offset-4">
+                            <Link to={`/app/people/${c.address}`} className="min-w-0 font-medium [overflow-wrap:anywhere] hover:underline hover:underline-offset-4">
                               {c.name}
                             </Link>
                           ) : (
-                            <span className="truncate font-medium">{c.name}</span>
+                            <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{c.name}</span>
                           )}
                           <span className="shrink-0 rounded-full border border-line px-2 py-0.5 text-xs text-dim">{CHAINS[c.chain ?? 'solana'].name}</span>
                         </span>
@@ -150,7 +150,7 @@ export default function Contacts() {
               label="Address"
               value={addr}
               onChange={(e) => setAddr(e.target.value)}
-              placeholder="Stellar, Solana, Bitcoin, Tron, 0x… or any supported network"
+              placeholder="Paste a wallet address"
               spellCheck={false}
               hint={addr.trim() && !options.length ? 'Not a valid address on any chain Klyro supports.' : options.length === 1 ? `${CHAINS[options[0]].name} address` : undefined}
             />

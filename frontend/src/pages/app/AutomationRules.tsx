@@ -115,7 +115,7 @@ export function Rules() {
           )}
           <Field
             label="To"
-            placeholder="@username, phone, saved recipient or G…"
+            placeholder="@username, phone or address"
             value={to}
             onChange={(e) => setTo(e.target.value)}
             hint={payeeError ? <span className="text-bad">{payeeError}</span> : payee ? `Sends to ${payee.name ? `${payee.name}, ` : ''}${short(payee.address)}` : undefined}
