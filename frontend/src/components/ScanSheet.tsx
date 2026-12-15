@@ -61,7 +61,7 @@ export function ScanButton({ className }: { className?: string }) {
       <AnimatePresence>
         {open && (
           <motion.div key="scan" className="fixed inset-0 z-[80] flex items-end justify-center sm:items-center sm:p-6" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-            <div onClick={() => setOpen(false)} className="absolute inset-0 bg-ink/60 backdrop-blur-sm" />
+            <div onClick={() => setOpen(false)} className="absolute inset-0 scrim" />
             <motion.div
               role="dialog"
               aria-modal="true"

@@ -57,7 +57,7 @@ export function HandoffApprover() {
     <AnimatePresence>
       {info && (
         <>
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-50 bg-ink/60 backdrop-blur-sm" />
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-50 scrim" />
           <motion.div
             role="dialog"
             aria-label="Sign in on your computer"

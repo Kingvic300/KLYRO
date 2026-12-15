@@ -276,7 +276,7 @@ export function HistoryRows({ rows, actions = true }: { rows: Row[]; actions?: b
                     <Repeat className="size-3.5" /> Again
                   </Link>
                 )}
-                {ngn !== null || sub ? <Amount ngn={ngn} sub={ngn !== null ? sub : undefined} dir={r.dir} size="sm" /> : <span className="max-w-[40%] truncate text-right text-xs text-dim">{r.title}</span>}
+                {ngn !== null || sub ? <Amount ngn={ngn} sub={sub} dir={r.dir} size="sm" /> : <span className="max-w-[40%] truncate text-right text-xs text-dim">{r.title}</span>}
               </SwipeRow>
             </li>
           )

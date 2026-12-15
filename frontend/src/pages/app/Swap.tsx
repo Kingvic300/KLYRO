@@ -102,7 +102,7 @@ function TokenSheet({ side, current, tokens, onPick, onClose }: { side: 'pay' | 
   const empty = mine.length === 0 && others.length === 0 && dests !== null
   return (
     <>
-      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} className="fixed inset-0 z-50 bg-ink/60 backdrop-blur-sm" />
+      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} className="fixed inset-0 z-50 scrim" />
       <motion.div
         role="dialog"
         aria-modal

@@ -186,7 +186,7 @@ function MenuSheet({ here, onGo, onClose }: { here?: Item; onGo: (to: string) =>
   const rise = (i: number) => ({ initial: { opacity: 0, y: 10 }, animate: { opacity: 1, y: 0 }, transition: { delay: 0.025 * i } })
   return (
     <>
-      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} className="fixed inset-0 z-40 bg-ink/60 backdrop-blur-sm lg:hidden" />
+      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} className="fixed inset-0 z-40 scrim lg:hidden" />
       <motion.div
         role="dialog"
         aria-label="Menu"
@@ -620,7 +620,7 @@ export default function AppShell() {
 
       {/* Phones: a floating pill of four tabs. The page you are on is filled; Menu opens everything else. */}
       <nav aria-label="Main" className="fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+10px)] z-30 lg:hidden">
-        <div className="mx-auto grid h-[68px] max-w-md grid-cols-4 items-center gap-1 rounded-full border border-line bg-panel/95 p-1.5 shadow-[0_12px_32px_-12px_rgb(0_0_0/0.28)] backdrop-blur-lg">
+        <div className="mx-auto grid h-[68px] max-w-md grid-cols-4 items-center gap-1 glass glass-thick rounded-full p-1.5">
           {tabs.map((n) => {
             const active = here?.to === n.to
             return (
