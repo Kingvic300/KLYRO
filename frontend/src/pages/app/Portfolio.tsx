@@ -99,7 +99,7 @@ function Inner() {
   useEffect(() => {
     const held = symbols.filter((s) => holdings[s] > 0)
     if (!held.length) return
-    Promise.all(held.map((s) => market.history(COINGECKO[s], 30).then((h) => ({ s, h: h.prices }), () => ({ s, h: [] as [number, number][] })))).then((all) => {
+    Promise.all(held.map((s) => market.history(COINGECKO[s], 30).then((h) => ({ s, h: h.prices ?? [] }), () => ({ s, h: [] as [number, number][] })))).then((all) => {
       const base = all.find((a) => a.h.length)?.h ?? []
       setHistory(base.map(([t], i) => ({ t, v: all.reduce((a, x) => a + (x.h[i]?.[1] ?? 0) * holdings[x.s], 0) })))
     })
@@ -143,7 +143,7 @@ function Inner() {
           </p>
         </div>
       </Panel>
-      <Panel label="Allocation">
+      <Panel className="lg:self-start" label="Allocation">
         <div className="p-5">
           <Allocation parts={[...rows.map((r) => ({ label: r.s, v: r.value })), ...(extra ? [{ label: 'Solana tokens', v: extra }] : [])]} />
         </div>

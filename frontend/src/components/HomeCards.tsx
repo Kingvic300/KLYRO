@@ -203,11 +203,11 @@ export function MonthSummary({ className }: { className?: string }) {
           <div className="mt-2 grid grid-cols-2 gap-3">
             <Link to="/app/history?filter=in" className="rounded-2xl bg-raise/60 px-3.5 py-3 transition-colors hover:bg-raise">
               <p className="text-xs text-dim">Money in</p>
-              <p className="mt-0.5 truncate font-display text-xl font-semibold text-mint tabular-nums">{money(s.inUsd)}</p>
+              <p className="mt-0.5 font-display text-[clamp(1rem,5.4vw,1.25rem)] font-semibold text-mint tabular-nums [overflow-wrap:anywhere]">{money(s.inUsd)}</p>
             </Link>
             <Link to="/app/history?filter=out" className="rounded-2xl bg-raise/60 px-3.5 py-3 transition-colors hover:bg-raise">
               <p className="text-xs text-dim">Money out</p>
-              <p className="mt-0.5 truncate font-display text-xl font-semibold tabular-nums">{money(s.outUsd)}</p>
+              <p className="mt-0.5 font-display text-[clamp(1rem,5.4vw,1.25rem)] font-semibold tabular-nums [overflow-wrap:anywhere]">{money(s.outUsd)}</p>
             </Link>
           </div>
           <div className="mt-4 flex h-2 overflow-hidden rounded-full bg-raise" role="img" aria-label="Money out by kind">

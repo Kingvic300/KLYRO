@@ -47,7 +47,8 @@ export function Rail({ collapsed, onToggle, pathname }: { collapsed: boolean; on
     // Where the menu ends, plus the dock at its smallest (no QR) and Lock wallet, against the room there is.
     const check = () => {
       const qr = prompt.querySelector<HTMLElement>('[data-qr-area]')
-      const min = prompt.offsetHeight - (qr?.offsetHeight ?? 0)
+      // scrollHeight, not offsetHeight: the box shrinks when the sidebar is short, the content does not.
+      const min = prompt.scrollHeight - (qr?.offsetHeight ?? 0)
       setFits(last.offsetTop + last.offsetHeight + min + lockBtn.offsetHeight + 8 <= nav.clientHeight)
     }
     check()
