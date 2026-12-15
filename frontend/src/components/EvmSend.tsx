@@ -3,14 +3,17 @@ import { NetworkLogo, TokenLogo } from './TokenLogo'
  * Sending from the wallet's smart wallet on Ethereum, Base and Monad: the server prepares and pays the
  * gas, this device checks the transaction and its passkey signs. One address on all three.
  */
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Loader2 } from 'lucide-react'
 import { Button, CopyText, Field, Panel, Segmented, SkeletonPanel } from './ui'
+import { Select } from './Select'
 import { SignInPrompt, usePrivate } from './StellarGate'
 import { SuccessScreen } from './SuccessScreen'
 import { toast } from './Toast'
 import { useStore } from '../lib/store'
-import { evmWallet, sendEvm, short, type EvmAsset, type EvmNetwork, type EvmPrepared } from '../lib/stellar'
+import { bridge, evmWallet, sendEvm, short, type EvmAsset, type EvmNetwork, type EvmPrepared } from '../lib/stellar'
+
+type BridgeQuote = Awaited<ReturnType<typeof bridge.quote>>
 
 /** `fallback`: shown where this server has EVM sending switched off. */
 export function EvmAccount({ fallback }: { fallback: ReactNode }) {
@@ -35,11 +38,23 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
   const [amount, setAmount] = useState('')
   const [review, setReview] = useState<EvmPrepared | null>(null)
   const [busy, setBusy] = useState(false)
-  const [sent, setSent] = useState<{ amount: string; symbol: string; to: string; network: string; explorer: string } | null>(null)
+  const [sent, setSent] = useState<{ amount: string; symbol: string; to: string; network: string; explorer: string; bridged?: string } | null>(null)
+  // Sending to another network: the same USDC send, to a bridge's deposit address, so it arrives on the other network.
+  const [opts, setOpts] = useState<Awaited<ReturnType<typeof bridge.options>> | null>(null)
+  const [mode, setMode] = useState<'same' | 'other'>('same')
+  const [destAsset, setDestAsset] = useState('')
+  const [quote, setQuote] = useState<BridgeQuote | null>(null)
+  useEffect(() => {
+    bridge.options().then(setOpts, () => setOpts(null))
+  }, [])
   const net = networks.find((n) => n.id === netId)!
   const symbol = asset === 'native' ? net.native : 'USDC'
   const balance = home.data?.networks.find((n) => n.id === netId)?.balances?.[symbol]
-  const valid = /^0x[0-9a-fA-F]{40}$/.test(to.trim())
+  const canBridge = asset === 'USDC' && !!opts?.evmOrigins?.some((o) => o.chain === netId && o.assets.includes('USDC'))
+  const other = mode === 'other' && canBridge
+  const dests = useMemo(() => (opts?.destinations ?? []).filter((d) => d.symbol === 'USDC' && d.chain !== netId), [opts, netId])
+  const dest = dests.find((d) => d.assetId === destAsset)
+  const valid = other ? !!dest && to.trim().length > 10 : /^0x[0-9a-fA-F]{40}$/.test(to.trim())
   const held = (id: string, sym: string) => Number(home.data?.networks.find((n) => n.id === id)?.balances?.[sym] ?? 0)
   useEffect(() => {
     if (picked || !home.data) return
@@ -55,13 +70,22 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
   // Where else the same coin is, so a shortfall says what to do instead of just failing.
   const elsewhere = networks.filter((n) => n.id !== netId && held(n.id, symbol) > 0).map((n) => `${held(n.id, symbol)} ${symbol} on ${n.name}`)
   // Anything edited makes the review stale.
-  const edit = <T,>(set: (v: T) => void) => (v: T) => (set(v), setReview(null))
+  const edit = <T,>(set: (v: T) => void) => (v: T) => (set(v), setReview(null), setQuote(null))
 
   async function prepare() {
     if (!rec) return
     setBusy(true)
     try {
-      setReview(await evmWallet.prepare({ wallet, publicKey: rec.publicKey, network: netId, to: to.trim(), asset, amount }))
+      if (other) {
+        // Ask for the bridge's quote, check what came back is what this wallet should pay, then prepare that payment.
+        const q = await bridge.quote(wallet, { from: netId as 'base' | 'monad', asset: 'USDC', amount, destAsset, recipient: to.trim() })
+        const pay = q.pay
+        const mine = home.data?.address.toLowerCase()
+        if (!pay || pay.chain !== netId || pay.asset !== 'USDC' || Number(pay.amount) !== Number(amount) || !mine || pay.from.toLowerCase() !== mine || !/^0x[0-9a-fA-F]{40}$/.test(pay.to))
+          throw new Error('The bridge quote did not match this wallet. Nothing was sent.')
+        setReview(await evmWallet.prepare({ wallet, publicKey: rec.publicKey, network: netId, to: pay.to, asset, amount }))
+        setQuote(q)
+      } else setReview(await evmWallet.prepare({ wallet, publicKey: rec.publicKey, network: netId, to: to.trim(), asset, amount }))
     } catch (e) {
       toast.error('Cannot send', (e as Error).message)
     } finally {
@@ -71,9 +95,14 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
   async function confirm() {
     setBusy(true)
     try {
-      const r = await sendEvm(review!, { network: net, to: to.trim(), asset, amount })
-      setSent({ amount, symbol, to: to.trim(), network: net.name, explorer: r.explorer })
+      const pay = other ? quote?.pay : undefined
+      if (other && !pay) throw new Error('The quote is missing. Review it again.')
+      const r = await sendEvm(review!, { network: net, to: pay ? pay.to : to.trim(), asset, amount })
+      // Tell the bridge which transaction paid it; it also watches the chain itself, so a miss here is harmless.
+      if (pay && quote) await bridge.deposit(wallet, quote.order.id, r.hash).catch(() => null)
+      setSent({ amount, symbol, to: to.trim(), network: net.name, explorer: r.explorer, bridged: pay && dest ? dest.chainName : undefined })
       setReview(null)
+      setQuote(null)
       setTo('')
       setAmount('')
       home.reload()
@@ -87,7 +116,7 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
 
   return (
     <Panel className="lg:col-span-3" label="Ethereum, Base and Monad">
-      {sent && <SuccessScreen verb="Sent" big={`${sent.amount} ${sent.symbol}`} sub={`on ${sent.network}`} chip={{ label: 'To', name: short(sent.to), seed: sent.to }} footer="Confirmed on chain" onDone={() => setSent(null)} />}
+      {sent && <SuccessScreen verb="Sent" big={`${sent.amount} ${sent.symbol}`} sub={sent.bridged ? `from ${sent.network} to ${sent.bridged}` : `on ${sent.network}`} chip={{ label: 'To', name: short(sent.to), seed: sent.to }} footer={sent.bridged ? `On its way to ${sent.bridged}. It can take a few minutes.` : 'Confirmed on chain'} onDone={() => setSent(null)} />}
       {home.needsSignIn ? (
         <SignInPrompt onSignIn={home.signIn} what="your Ethereum, Base and Monad wallet" />
       ) : (
@@ -107,16 +136,38 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
           {lacking && (
             <p role="alert" className="text-xs text-bad">
               You have {have} {symbol} on {net.name}, not {amount}.
-              {elsewhere.length > 0 ? ` You also have ${elsewhere.join(' and ')}. Klyro cannot move it between networks yet: send on that network, or lower the amount.` : ''}
+              {elsewhere.length > 0 ? ` You also have ${elsewhere.join(' and ')}. Klyro does not move it between networks for you: switch to that network to send it, or lower the amount.` : ''}
             </p>
           )}
-          <Field label="To" placeholder="0x…" value={to} onChange={(e) => edit(setTo)(e.target.value.trim())} />
+          {canBridge && (
+            <Segmented value={mode} options={[{ value: 'same', label: `On ${net.name}` }, { value: 'other', label: 'Another network' }]} onChange={(v) => (setMode(v as 'same' | 'other'), setReview(null), setQuote(null))} />
+          )}
+          {other && (
+            <Select
+              label="Send to"
+              value={destAsset}
+              onChange={(v) => edit(setDestAsset)(v)}
+              placeholder="Choose a network"
+              options={dests.map((d) => ({ value: d.assetId, label: `USDC on ${d.chainName}` }))}
+              searchable
+            />
+          )}
+          <Field label={other ? `${dest?.chainName ?? 'Their'} address` : 'To'} placeholder={other ? 'Their address on that network' : '0x…'} value={to} onChange={(e) => edit(setTo)(e.target.value.trim())} />
           <Field label="Amount" inputMode="decimal" value={amount} onChange={(e) => edit(setAmount)(e.target.value.replace(/[^\d.]/g, ''))} suffix={symbol} />
           {review ? (
             <div className="space-y-2 rounded-xl border border-line p-3">
               <p className="font-medium">{review.preview.title}</p>
               <p className="text-dim">{review.preview.summary}</p>
               <p className="font-mono text-xs break-all">{to}</p>
+              {other && quote && dest && (
+                <div className="space-y-1 rounded-lg bg-raise p-2.5 text-xs">
+                  <p>
+                    They receive about <span className="font-medium">{quote.order.expectedOut} USDC</span> on {dest.chainName}, at least {quote.order.minOut}.
+                  </p>
+                  <p className="text-dim">Bridge fee about {Math.max(0, Number(amount) - Number(quote.order.expectedOut)).toFixed(2)} USDC, taken out of the amount.{quote.timeEstimateSecs ? ` Usually about ${Math.max(1, Math.round(quote.timeEstimateSecs / 60))} min.` : ''}</p>
+                  <p className="text-dim">Once sent, this cannot be cancelled. If the bridge cannot finish, it refunds to your {net.name} wallet.</p>
+                </div>
+              )}
               {review.preview.risks.map((r) => (
                 <p key={r.code} className={r.level === 'block' ? 'text-bad' : 'text-warn'}>
                   {r.title}: {r.explain}
@@ -124,7 +175,7 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
               ))}
               <p className="text-xs text-warn">Your Klyro spending limits and lock do not apply on {net.name}.</p>
               <div className="flex gap-2">
-                <Button variant="quiet" disabled={busy} onClick={() => setReview(null)}>
+                <Button variant="quiet" disabled={busy} onClick={() => (setReview(null), setQuote(null))}>
                   Cancel
                 </Button>
                 <Button variant="primary" className="flex-1" disabled={busy || review.blocked} onClick={confirm}>
