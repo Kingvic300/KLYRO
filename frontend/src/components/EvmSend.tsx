@@ -66,8 +66,21 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
   }, [home.data, picked, asset])
   const have = Number(balance ?? 0)
   const want = Number(amount) || 0
+  // Once an amount is typed, move to a network that can pay all of it (unless the person chose one themselves).
+  const [autoNote, setAutoNote] = useState('')
+  useEffect(() => {
+    if (picked || !home.data || asset !== 'USDC' || !(want > 0) || held(netId, 'USDC') >= want) return
+    const fits = networks.filter((n) => held(n.id, 'USDC') >= want).sort((a, b) => held(b.id, 'USDC') - held(a.id, 'USDC'))[0]
+    if (fits) {
+      setNetId(fits.id)
+      setAutoNote(`Paying from ${fits.name}, where you have enough.`)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [want, home.data, picked, asset])
   const lacking = balance !== undefined && want > have
   // Where else the same coin is, so a shortfall says what to do instead of just failing.
+  const total = networks.reduce((n, x) => n + held(x.id, symbol), 0)
+  const splitAcross = asset === 'USDC' && want > 0 && total >= want && !networks.some((n) => held(n.id, symbol) >= want)
   const elsewhere = networks.filter((n) => n.id !== netId && held(n.id, symbol) > 0).map((n) => `${held(n.id, symbol)} ${symbol} on ${n.name}`)
   // Anything edited makes the review stale.
   const edit = <T,>(set: (v: T) => void) => (v: T) => (set(v), setReview(null), setQuote(null))
@@ -133,7 +146,13 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
               </button>
             )}
           </p>
-          {lacking && (
+          {autoNote && !lacking && <p className="text-xs text-dim">{autoNote}</p>}
+          {lacking && splitAcross && (
+            <p role="alert" className="text-xs text-warn">
+              No single network has {amount} {symbol}, but together you do: {elsewhere.length ? `${have} ${symbol} on ${net.name} and ${elsewhere.join(' and ')}` : ''}. Send it in parts, one network at a time.
+            </p>
+          )}
+          {lacking && !splitAcross && (
             <p role="alert" className="text-xs text-bad">
               You have {have} {symbol} on {net.name}, not {amount}.
               {elsewhere.length > 0 ? ` You also have ${elsewhere.join(' and ')}. Klyro does not move it between networks for you: switch to that network to send it, or lower the amount.` : ''}
