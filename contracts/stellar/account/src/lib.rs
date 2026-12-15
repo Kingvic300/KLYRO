@@ -41,6 +41,8 @@ pub const MIN_TIMELOCK_SECS: u64 = 600;
 pub const MAX_TIMELOCK_SECS: u64 = 30 * 86_400;
 pub const MAX_ALLOWLIST: u32 = 50;
 pub const MAX_BATCH: u32 = 10;
+/// How long an announced upgrade waits before it can run: time for the owner, a guardian or an alert to stop a signature that was phished.
+pub const UPGRADE_DELAY_SECS: u64 = 86_400;
 /// An approval at or above this is treated as unlimited and refused.
 pub const UNLIMITED_APPROVAL: i128 = 1 << 100;
 const DAY: u64 = 86_400;
@@ -84,6 +86,9 @@ pub enum Error {
     AllowlistFull = 30,
     UnlimitedApproval = 31,
     BadBatch = 32,
+    RecoveryPending = 33,
+    NoPendingUpgrade = 34,
+    UpgradeNotReady = 35,
 }
 
 /// Published on every change to the account's settings or state, for indexers and the timeline.
@@ -208,6 +213,8 @@ enum Key {
     AllowlistOn,
     Allowlist,
     Lock,
+    /// (wasm hash, when it may run)
+    PendingUpgrade,
 }
 
 #[contract]
@@ -455,11 +462,53 @@ impl KlyroAccount {
         Ok(out)
     }
 
-    /// Replaces this account's code. Owner only; settings, keys and funds stay.
-    pub fn upgrade(env: Env, wasm_hash: BytesN<32>) {
+    /// Announces an upgrade. It can run after UPGRADE_DELAY_SECS, and until then the owner or any guardian can cancel it.
+    pub fn propose_upgrade(env: Env, wasm_hash: BytesN<32>) {
         env.current_contract_address().require_auth();
+        let at = env.ledger().timestamp() + UPGRADE_DELAY_SECS;
+        env.storage().instance().set(&Key::PendingUpgrade, &(wasm_hash, at));
+        bump(&env);
+        changed(&env, "upgrade_proposed", env.current_contract_address());
+    }
+
+    pub fn cancel_upgrade(env: Env) {
+        env.current_contract_address().require_auth();
+        env.storage().instance().remove(&Key::PendingUpgrade);
+        bump(&env);
+        changed(&env, "upgrade_cancelled", env.current_contract_address());
+    }
+
+    /// A guardian stops an announced upgrade, for when the owner did not mean it.
+    pub fn guardian_cancel_upgrade(env: Env, guardian: Address) -> Result<(), Error> {
+        guardian.require_auth();
+        let cfg: RecoveryConfig = env.storage().instance().get(&Key::RecoveryConfig).ok_or(Error::NotGuardian)?;
+        if !cfg.guardians.contains(&guardian) {
+            return Err(Error::NotGuardian);
+        }
+        env.storage().instance().remove(&Key::PendingUpgrade);
+        bump(&env);
+        changed(&env, "upgrade_cancelled", guardian);
+        Ok(())
+    }
+
+    /// Replaces this account's code with the one announced by `propose_upgrade`, once its wait is over.
+    /// Owner only; settings, keys and funds stay.
+    pub fn upgrade(env: Env, wasm_hash: BytesN<32>) -> Result<(), Error> {
+        env.current_contract_address().require_auth();
+        let (hash, at): (BytesN<32>, u64) = env.storage().instance().get(&Key::PendingUpgrade).ok_or(Error::NoPendingUpgrade)?;
+        if hash != wasm_hash {
+            return Err(Error::NoPendingUpgrade);
+        }
+        if env.ledger().timestamp() < at {
+            return Err(Error::UpgradeNotReady);
+        }
+        env.storage().instance().remove(&Key::PendingUpgrade);
         env.deployer().update_current_contract_wasm(wasm_hash);
         changed(&env, "upgraded", env.current_contract_address());
+        Ok(())
+    }
+    pub fn pending_upgrade(env: Env) -> Option<(BytesN<32>, u64)> {
+        env.storage().instance().get(&Key::PendingUpgrade)
     }
 
     /* ------------------------------------------------------------ guardian recovery */
@@ -475,6 +524,9 @@ impl KlyroAccount {
         }
         let mut r = match env.storage().instance().get::<_, Recovery>(&Key::Recovery) {
             Some(r) if r.new_key == new_key => r,
+            // Once the threshold is met and the wait has started, one guardian cannot restart it with another key.
+            // The owner can still cancel it.
+            Some(r) if r.executable_at != 0 => return Err(Error::RecoveryPending),
             _ => Recovery { new_key, approvals: Vec::new(&env), executable_at: 0 },
         };
         if r.approvals.contains(&guardian) {

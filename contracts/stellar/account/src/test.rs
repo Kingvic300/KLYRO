@@ -464,3 +464,52 @@ fn joint_signature_covers_this_payload_and_the_other_accounts() {
     // A plain assertion over the joint challenge is not one over this payload.
     assert_eq!(check(&s, p, s.owner.sign(&s.env, &c, SignOpts::default()), none), Err(Error::ChallengeMismatch));
 }
+
+#[test]
+fn one_guardian_cannot_restart_a_recovery_that_is_already_counting_down() {
+    let s = setup();
+    s.env.mock_all_auths();
+    let g = [Address::generate(&s.env), Address::generate(&s.env), Address::generate(&s.env)];
+    s.client.set_recovery(&vec![&s.env, g[0].clone(), g[1].clone(), g[2].clone()], &2, &600);
+    let honest = Passkey::new().public(&s.env);
+    let other = Passkey::new().public(&s.env);
+    // Before the threshold a different key starts over, as before.
+    s.client.approve_recovery(&g[0], &honest);
+    s.client.approve_recovery(&g[1], &other);
+    assert_eq!(s.client.recovery().unwrap().approvals.len(), 1);
+    // After it, the countdown cannot be reset by proposing another key.
+    s.client.approve_recovery(&g[2], &other);
+    let at = s.client.recovery().unwrap().executable_at;
+    assert!(at > 0);
+    assert_eq!(s.client.try_approve_recovery(&g[0], &honest), Err(Ok(Error::RecoveryPending)));
+    assert_eq!(s.client.recovery().unwrap().executable_at, at);
+    // The owner can still cancel it.
+    s.client.cancel_recovery();
+    assert!(s.client.recovery().is_none());
+}
+
+#[test]
+fn an_upgrade_waits_and_a_guardian_can_stop_it() {
+    let s = setup();
+    s.env.mock_all_auths();
+    let g = Address::generate(&s.env);
+    s.client.set_recovery(&vec![&s.env, g.clone()], &1, &600);
+    let hash = BytesN::from_array(&s.env, &[7u8; 32]);
+    // Nothing was announced: refused.
+    assert_eq!(s.client.try_upgrade(&hash), Err(Ok(Error::NoPendingUpgrade)));
+    s.client.propose_upgrade(&hash);
+    assert_eq!(s.client.pending_upgrade().unwrap().0, hash);
+    // Not before the wait is over, and not for a different hash.
+    assert_eq!(s.client.try_upgrade(&hash), Err(Ok(Error::UpgradeNotReady)));
+    s.env.ledger().with_mut(|l| l.timestamp += UPGRADE_DELAY_SECS);
+    assert_eq!(s.client.try_upgrade(&BytesN::from_array(&s.env, &[8u8; 32])), Err(Ok(Error::NoPendingUpgrade)));
+    // A guardian stops it; a stranger cannot.
+    assert_eq!(s.client.try_guardian_cancel_upgrade(&Address::generate(&s.env)), Err(Ok(Error::NotGuardian)));
+    s.client.guardian_cancel_upgrade(&g);
+    assert!(s.client.pending_upgrade().is_none());
+    assert_eq!(s.client.try_upgrade(&hash), Err(Ok(Error::NoPendingUpgrade)));
+    // The owner can cancel its own announcement too.
+    s.client.propose_upgrade(&hash);
+    s.client.cancel_upgrade();
+    assert!(s.client.pending_upgrade().is_none());
+}

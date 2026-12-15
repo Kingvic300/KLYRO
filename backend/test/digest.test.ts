@@ -43,3 +43,14 @@ describe('daily summary', () => {
     expect(await digestTick(ctx)).toMatchObject({ sent: 2 })
   })
 })
+
+import { fellFast } from '../src/service/admin/evm-watch'
+describe('paymaster watch', () => {
+  it('tells a drain from ordinary sends', () => {
+    const eth = 10n ** 18n
+    expect(fellFast(eth / 100n, eth / 100n - 10n ** 13n)).toBe(false) // cents of gas
+    expect(fellFast(eth / 100n, eth / 100n - 5n * 10n ** 15n)).toBe(true) // half of it gone
+    expect(fellFast(eth / 100n, eth / 100n + 1n)).toBe(false) // a top-up
+    expect(fellFast(0n, 0n)).toBe(false)
+  })
+})

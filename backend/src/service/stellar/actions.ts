@@ -65,6 +65,8 @@ export const stellarAction = z.discriminatedUnion('type', [
   z.object({ type: z.literal('guardian_approve'), ward: stellarAddress, newKey: b64key }),
   z.object({ type: z.literal('approve'), asset, spender: stellarAddress, amount: z.string().regex(/^\d{1,40}(\.\d{1,7})?$/), expirationLedger: z.number().int().positive() }),
   z.object({ type: z.literal('upgrade'), wasmHash: z.string().regex(/^[0-9a-f]{64}$/) }),
+  z.object({ type: z.literal('propose_upgrade'), wasmHash: z.string().regex(/^[0-9a-f]{64}$/) }),
+  z.object({ type: z.literal('cancel_upgrade') }),
 ])
 export type StellarAction = z.infer<typeof stellarAction>
 
@@ -172,6 +174,10 @@ export function build(n: StellarDeployment, account: string, a: StellarAction): 
       return { contract: tokenOf(n, a.asset).contract, fn: 'approve', args: [addr(account), addr(a.spender), i128(toUnits(a.amount)), xdr.ScVal.scvU32(a.expirationLedger)] }
     case 'upgrade':
       return self('upgrade', [bytes(Buffer.from(a.wasmHash, 'hex'))])
+    case 'propose_upgrade':
+      return self('propose_upgrade', [bytes(Buffer.from(a.wasmHash, 'hex'))])
+    case 'cancel_upgrade':
+      return self('cancel_upgrade', [])
   }
 }
 
@@ -251,7 +257,11 @@ export function describe(n: StellarDeployment, a: StellarAction): { title: strin
     case 'approve':
       return { kind: 'approval', title: `Approve ${short(a.spender)}`, summary: `${short(a.spender)} will be able to take up to ${a.amount} ${tokenOf(n, a.asset).symbol} from this account until ledger ${a.expirationLedger}, without asking you again.` }
     case 'upgrade':
-      return { kind: 'upgrade', title: 'Upgrade the account code', summary: `The account's code will be replaced by WASM ${a.wasmHash.slice(0, 12)}…. Only install code published by Klyro. Keys, settings and funds stay.` }
+      return { kind: 'upgrade', title: 'Install the announced upgrade', summary: `The account's code will be replaced by WASM ${a.wasmHash.slice(0, 12)}…, which you announced at least a day ago. Only install code published by Klyro. Keys, settings and funds stay.` }
+    case 'propose_upgrade':
+      return { kind: 'upgrade', title: 'Announce an account upgrade', summary: `Announces replacing the account's code with WASM ${a.wasmHash.slice(0, 12)}…. Nothing changes yet: it can be installed after 24 hours, and you or a guardian can cancel it until then.` }
+    case 'cancel_upgrade':
+      return { kind: 'upgrade', title: 'Cancel the announced upgrade', summary: 'The announced upgrade will not be installed.' }
   }
 }
 

@@ -432,6 +432,9 @@ function UpgradePanel({ state, act }: { state: AccountState; act: Act }) {
   const latest = cfg?.latestWasm
   const current = state.wasmHash
   const behind = !!latest && !!current && latest !== current
+  const pending = state.pendingUpgrade ?? null
+  // eslint-disable-next-line react-hooks/purity
+  const ready = !!pending && pending.at * 1000 <= Date.now()
   return (
     <Panel label="Account version" aside={<Cpu className="size-3.5 text-dim" />}>
       <div className="space-y-3 p-5 text-sm">
@@ -445,11 +448,27 @@ function UpgradePanel({ state, act }: { state: AccountState; act: Act }) {
             <dd className="font-mono text-xs">{latest ? `${latest.slice(0, 12)}…` : '…'}</dd>
           </div>
         </dl>
-        {behind ? (
+        {pending ? (
           <>
-            <p className="text-dim">A newer account version is available. Upgrading keeps your passkeys, settings and funds, and only you can approve it.</p>
-            <Button variant="primary" className="w-full" onClick={() => act({ type: 'upgrade', wasmHash: latest! })}>
-              <ArrowUpCircle className="size-4" /> Upgrade account
+            <p className="text-dim">
+              {ready ? 'The announced upgrade can be installed now.' : `An upgrade was announced. It can be installed ${new Date(pending.at * 1000).toLocaleString()}.`} Until you install it, you or a guardian can cancel it.
+            </p>
+            <div className="flex gap-2">
+              {ready && (
+                <Button variant="primary" className="flex-1" onClick={() => act({ type: 'upgrade', wasmHash: pending.wasmHash })}>
+                  <ArrowUpCircle className="size-4" /> Install upgrade
+                </Button>
+              )}
+              <Button className="flex-1" onClick={() => act({ type: 'cancel_upgrade' })}>
+                Cancel upgrade
+              </Button>
+            </div>
+          </>
+        ) : behind ? (
+          <>
+            <p className="text-dim">A newer account version is available. It is announced first and installed 24 hours later, so a mistaken or stolen approval can be cancelled. Your passkeys, settings and funds stay, and only you can approve it.</p>
+            <Button variant="primary" className="w-full" onClick={() => act({ type: 'propose_upgrade', wasmHash: latest! })}>
+              <ArrowUpCircle className="size-4" /> Announce upgrade
             </Button>
           </>
         ) : (

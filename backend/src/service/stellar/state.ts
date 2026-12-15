@@ -18,6 +18,8 @@ export interface AccountState {
   lock: { by: string; at: number; byGuardian: boolean } | null
   recoveryConfig: { guardians: string[]; threshold: number; timelockSecs: number } | null
   recovery: { newKey: string; approvals: string[]; executableAt: number } | null
+  /** An announced upgrade: the code it installs and when it may run (unix seconds). */
+  pendingUpgrade?: { wasmHash: string; at: number } | null
   sessionEpoch: number
   balances: Record<string, string>
   /** Hex hash of the WASM this account runs. */
@@ -30,7 +32,7 @@ const DAY = 86_400
 export async function readAccount(n: StellarDeployment, address: string): Promise<AccountState> {
   const s = server(n)
   const [instance, balances] = await Promise.all([s.getContractInstance(address).catch(() => null), balancesOf(n, address)])
-  const out: AccountState = { address, exists: false, passkeys: [], limits: {}, allowlistOn: false, allowlist: [], lock: null, recoveryConfig: null, recovery: null, sessionEpoch: 0, balances, wasmHash: null }
+  const out: AccountState = { address, exists: false, passkeys: [], limits: {}, allowlistOn: false, allowlist: [], lock: null, recoveryConfig: null, recovery: null, pendingUpgrade: null, sessionEpoch: 0, balances, wasmHash: null }
   if (!instance) return out
   out.exists = true
   const ex = instance.executable
@@ -76,6 +78,11 @@ export async function readAccount(n: StellarDeployment, address: string): Promis
       case 'Recovery': {
         const r = scValToNative(v) as { new_key: Buffer; approvals: string[]; executable_at: bigint }
         out.recovery = { newKey: b64(r.new_key), approvals: r.approvals, executableAt: Number(r.executable_at) }
+        break
+      }
+      case 'PendingUpgrade': {
+        const [h, at] = scValToNative(v) as [Buffer, bigint]
+        out.pendingUpgrade = { wasmHash: Buffer.from(h).toString('hex'), at: Number(at) }
         break
       }
       case 'SessionEpoch':

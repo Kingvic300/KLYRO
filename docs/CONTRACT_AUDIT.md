@@ -97,3 +97,22 @@ withdraw the surplus.
 2. W1 / A2: the delay on loosening protection. This changes what the product can promise.
 3. P1 monitoring now (it needs no contract change), and A6 scheduling.
 4. Solana and Starknet, then an outside audit of the Stellar account before it holds large balances.
+
+## Status of the fixes (same day)
+
+Source changes only. **Nothing here is deployed**: the Stellar account on mainnet keeps its old code until
+the new WASM is built, uploaded, the factory is pointed at it for new accounts, and each existing account's
+owner upgrades (the app's upgrade button now does the announce-then-install steps).
+
+| Finding | State |
+|---|---|
+| A1, one guardian blocks a Stellar recovery | **Fixed in source.** `approve_recovery` returns `RecoveryPending` once the countdown has started. Test: `one_guardian_cannot_restart_a_recovery_that_is_already_counting_down`. |
+| A3, Stellar upgrade accepts any code | **Fixed in source.** `propose_upgrade`, then `upgrade` after 24 hours; the owner or any guardian can cancel. App and server have the new actions. Test: `an_upgrade_waits_and_a_guardian_can_stop_it`. The install step itself (the code swap) is not exercised by the unit test. |
+| W2, EVM recovery reset by one guardian | **Fixed in source, not compiled.** A different key cannot replace a proposal that already has approvals, until an owner cancels or 7 days pass. |
+| W3, guardians survive an EVM recovery | **Fixed in source, not compiled.** Recovery now clears the guardians (the recovered owner sets them up again); limits and the allowlist stay. |
+| EVM upgrade without delay | **Fixed in source, not compiled.** `proposeUpgrade`, then `upgradeToAndCall` after 24 hours; owner or guardian can cancel. Moving a Coinbase wallet to this contract the first time is still one step. |
+| P1, hot paymaster signer | **Monitored, not removed.** A 15-minute check logs an error and adds a line to the daily email when the deposit falls fast or runs low. The key is still one hot key. |
+| W1 / A2, no delay on loosening protection | **Not done.** Upgrades now have the delay. Removing limits, turning the allowlist off, adding or removing passkeys and changing guardians still take effect at once. That needs queued changes in both contracts, new screens, and a decision on how long and who can veto. |
+| A6, Stellar rent | **Done.** Admin shows days left per entry and the fee account's balance, and the daily email warns. The server already renews it hourly. |
+
+The EVM contract edits need a build and a run of `wallet-test.cjs` (README steps) before anyone trusts them.

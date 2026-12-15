@@ -23,6 +23,7 @@ import { paymentsTick } from './payments/payments'
 import { cctpTick } from './cctp/transfers'
 import { bridgeInTick } from './stellar/bridge-in'
 import { digestTick } from './admin/digest'
+import { evmWatchTick } from './admin/evm-watch'
 
 /** Expired challenges and long-dead sessions. */
 export const cleanupTick = (ctx: Ctx) =>
@@ -31,7 +32,7 @@ export const cleanupTick = (ctx: Ctx) =>
 /** One pass of every worker, for hosts without background processes (GET /v1/cron/tick). */
 export async function tickAll(ctx: Ctx) {
   const out: Record<string, string> = {}
-  for (const [name, fn] of [['relay', relayTick], ['recovery', recoveryTick], ['notify', notifyTick], ['indexer', indexTick], ['recurring', recurringTick], ['automations', automationTick], ['receipts', receiptTick], ['webhooks', webhookTick], ['bridge', bridgeTick], ['moves', moveTick], ['cashout', cashoutTick], ['onramp', onrampTick], ['buy-verify', buyVerifyTick], ['bills', billsTick], ['heal', healTick], ['deposits', depositTick], ['ledger', ledgerTick], ['payments', paymentsTick], ['cctp', cctpTick], ['bridge-in', bridgeInTick], ['stellar-upkeep', upkeepTick], ['treasury', treasuryTick], ['daily-summary', digestTick], ['cleanup', cleanupTick]] as const) {
+  for (const [name, fn] of [['relay', relayTick], ['recovery', recoveryTick], ['notify', notifyTick], ['indexer', indexTick], ['recurring', recurringTick], ['automations', automationTick], ['receipts', receiptTick], ['webhooks', webhookTick], ['bridge', bridgeTick], ['moves', moveTick], ['cashout', cashoutTick], ['onramp', onrampTick], ['buy-verify', buyVerifyTick], ['bills', billsTick], ['heal', healTick], ['deposits', depositTick], ['ledger', ledgerTick], ['payments', paymentsTick], ['cctp', cctpTick], ['bridge-in', bridgeInTick], ['stellar-upkeep', upkeepTick], ['treasury', treasuryTick], ['daily-summary', digestTick], ['evm-watch', evmWatchTick], ['cleanup', cleanupTick]] as const) {
     try {
       await (fn as (c: Ctx) => Promise<unknown>)(ctx)
       out[name] = 'ok'
@@ -83,6 +84,7 @@ export function startWorkers(ctx: Ctx, opts: { relayMs?: number; indexMs?: numbe
   loop('ledger-reconcile', 86_400_000, () => reconcileTick(ctx))
   loop('stellar-upkeep', 3_600_000, () => upkeepTick(ctx))
   loop('daily-summary', 600_000, () => digestTick(ctx))
+  loop('evm-watch', 900_000, () => evmWatchTick(ctx))
   // Hourly: Klyro's gas money shared across chains by their use (off unless TREASURY_ENABLED).
   loop('treasury', 3_600_000, () => treasuryTick(ctx))
   loop('cleanup', 3_600_000, () => cleanupTick(ctx))

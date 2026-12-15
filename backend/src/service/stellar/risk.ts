@@ -34,7 +34,7 @@ export function assess(i: RiskInput): Risk[] {
   const { n, state, action: a, account } = i
   const out: Risk[] = []
   const add = (level: RiskLevel, code: string, title: string, explain: string) => out.push({ level, code, title, explain })
-  const external = !['set_limit', 'remove_limit', 'set_allowlist', 'allow', 'disallow', 'lock', 'unlock', 'add_passkey', 'remove_passkey', 'create_session', 'revoke_session', 'set_recovery', 'cancel_recovery', 'guardian_approve', 'upgrade'].includes(a.type)
+  const external = !['set_limit', 'remove_limit', 'set_allowlist', 'allow', 'disallow', 'lock', 'unlock', 'add_passkey', 'remove_passkey', 'create_session', 'revoke_session', 'set_recovery', 'cancel_recovery', 'guardian_approve', 'upgrade', 'propose_upgrade', 'cancel_upgrade'].includes(a.type)
 
   if (!state.exists) add('block', 'no_account', 'This account is not on the network', 'The smart account has not been created yet, or its storage expired.')
   if (state.lock && external)
@@ -86,6 +86,9 @@ export function assess(i: RiskInput): Risk[] {
       if (state.limits[tokenOf(n, a.asset).contract]) add('block', 'approve_limited', 'Approvals are refused for limited tokens', 'An approval would side-step your spending limit, so the account refuses it.')
       break
     }
+    case 'propose_upgrade':
+      add('warn', 'upgrade', 'Announces new code for your account', 'Nothing changes for 24 hours. New code can do anything with this account, so only announce a version published by Klyro, and cancel it if you did not mean to.')
+      break
     case 'upgrade':
       add('warn', 'upgrade', 'Replaces your account\'s code', 'New code can do anything with this account. Only upgrade to a version published by Klyro; check the hash against the release notes.')
       break

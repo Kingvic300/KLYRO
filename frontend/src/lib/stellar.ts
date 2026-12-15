@@ -174,6 +174,7 @@ export interface AccountState {
   lock: { by: string; at: number; byGuardian: boolean } | null
   recoveryConfig: { guardians: string[]; threshold: number; timelockSecs: number } | null
   recovery: { newKey: string; approvals: string[]; executableAt: number } | null
+  pendingUpgrade?: { wasmHash: string; at: number } | null
   balances: Record<string, string>
   wasmHash: string | null
   /** USDC in fees owed from before fees were taken on the spot: the next payment settles them. */
@@ -267,6 +268,8 @@ export type StellarAction =
   | { type: 'guardian_approve'; ward: string; newKey: string }
   | { type: 'swap'; from: string; to: string; amount: string; minOut: string; quoteId: string }
   | { type: 'upgrade'; wasmHash: string }
+  | { type: 'propose_upgrade'; wasmHash: string }
+  | { type: 'cancel_upgrade' }
   | { type: 'approve'; asset: Asset | string; spender: string; amount: string }
 
 export interface PayRequest {

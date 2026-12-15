@@ -7,7 +7,9 @@ import {CoinbaseSmartWallet} from "smart-wallet/CoinbaseSmartWallet.sol";
 /// allowlist and guardian recovery. An existing wallet moves to it with `upgradeToAndCall`, so its
 /// address, owners and money stay where they are.
 ///
-/// NOT AUDITED, NOT DEPLOYED. See README.md.
+/// NOT AUDITED, NOT DEPLOYED, and the 2026-12-15 changes (recovery proposals, guardians cleared on recovery,
+/// announced upgrades) were written without compiling: build and run wallet-test.cjs before anything else.
+/// See README.md.
 ///
 /// Trust: an owner passkey can change the rules and upgrade the wallet, as on Stellar. The rules stop
 /// mistakes, a locked (stolen) wallet and off-wallet signatures; they do not bind a passkey's holder
@@ -36,6 +38,10 @@ contract KlyroSmartWallet is CoinbaseSmartWallet {
         mapping(address => Limit) limit;
         mapping(address => bool) allowed;
         mapping(uint32 => mapping(address => bool)) approved;
+        // Added after the first layout: appended, so nothing above moves.
+        uint64 proposedAt; // when the pending recovery key was first proposed
+        address pendingImpl; // an announced upgrade
+        uint64 upgradeAt; // when it may run
     }
 
     // keccak256(abi.encode(uint256(keccak256("klyro.storage.Rules")) - 1)) & ~bytes32(uint256(0xff))
@@ -46,6 +52,10 @@ contract KlyroSmartWallet is CoinbaseSmartWallet {
     uint256 private constant MAX_GUARDIANS = 7;
     uint256 private constant MIN_DELAY = 10 minutes;
     uint256 private constant MAX_DELAY = 30 days;
+    /// A proposed recovery key that has not reached its threshold can be replaced after this long.
+    uint256 private constant PROPOSAL_TTL = 7 days;
+    /// How long an announced upgrade waits: time for an owner, a guardian or an alert to stop a phished signature.
+    uint256 private constant UPGRADE_DELAY = 1 days;
 
     error Locked();
     error OverLimit(address token);
@@ -54,11 +64,14 @@ contract KlyroSmartWallet is CoinbaseSmartWallet {
     error BadConfig();
     error NotGuardian();
     error NotReady();
+    error UpgradeNotAnnounced();
 
     event LockChanged(bool locked, address by);
     event RecoveryProposed(bytes32 x, bytes32 y, uint64 readyAt);
     event RecoveryCancelled();
     event Recovered(bytes32 x, bytes32 y);
+    event UpgradeAnnounced(address implementation, uint64 readyAt);
+    event UpgradeCancelled(address by);
 
     modifier onlySelf() {
         if (msg.sender != address(this)) revert Unauthorized();
@@ -219,9 +232,13 @@ contract KlyroSmartWallet is CoinbaseSmartWallet {
         if (x != $.x || y != $.y) {
             // Once enough guardians agreed, one of them alone cannot restart the wait.
             if ($.readyAt != 0) revert NotReady();
+            // Before that, a different key cannot wipe the approvals already given: the others approve the
+            // pending key, or an owner cancels it, or it goes stale after PROPOSAL_TTL.
+            if ($.approvals != 0 && block.timestamp < uint256($.proposedAt) + PROPOSAL_TTL) revert NotReady();
             _clearRecovery($);
             $.x = x;
             $.y = y;
+            $.proposedAt = uint64(block.timestamp);
         }
         if ($.approved[$.epoch][msg.sender]) return;
         $.approved[$.epoch][msg.sender] = true;
@@ -243,6 +260,11 @@ contract KlyroSmartWallet is CoinbaseSmartWallet {
         (bytes32 x, bytes32 y) = ($.x, $.y);
         _clearRecovery($);
         $.locked = false;
+        // The guardians that were trusted before the recovery are not trusted after it: the recovered owner
+        // sets recovery up again. Limits and the allowlist stay, so a recovered wallet is not less protected.
+        delete $.guardians;
+        $.threshold = 0;
+        $.delay = 0;
 
         bytes memory key = abi.encode(x, y);
         uint256 next = nextOwnerIndex();
@@ -260,6 +282,7 @@ contract KlyroSmartWallet is CoinbaseSmartWallet {
         $.readyAt = 0;
         $.x = 0;
         $.y = 0;
+        $.proposedAt = 0;
     }
 
     function _requireGuardian() private view {
@@ -268,6 +291,48 @@ contract KlyroSmartWallet is CoinbaseSmartWallet {
             if (g[i] == msg.sender) return;
         }
         revert NotGuardian();
+    }
+
+    /* ----------------------------------------------------------- upgrades */
+
+    /// Announces an upgrade. It can run after UPGRADE_DELAY, and until then an owner or a guardian can cancel it.
+    /// (Moving a Coinbase wallet to this contract the first time is still one step: this code is not there yet.)
+    function proposeUpgrade(address implementation) external onlySelf {
+        Rules storage $ = _rules();
+        $.pendingImpl = implementation;
+        $.upgradeAt = uint64(block.timestamp + UPGRADE_DELAY);
+        emit UpgradeAnnounced(implementation, $.upgradeAt);
+    }
+
+    function cancelUpgrade() external onlySelf {
+        _cancelUpgrade();
+    }
+
+    /// A guardian stops an announced upgrade the owner did not mean.
+    function guardianCancelUpgrade() external {
+        _requireGuardian();
+        _cancelUpgrade();
+    }
+
+    function _cancelUpgrade() private {
+        Rules storage $ = _rules();
+        $.pendingImpl = address(0);
+        $.upgradeAt = 0;
+        emit UpgradeCancelled(msg.sender);
+    }
+
+    /// Only the announced implementation, and only once its wait is over.
+    function upgradeToAndCall(address newImplementation, bytes calldata data) public payable override {
+        Rules storage $ = _rules();
+        if ($.pendingImpl != newImplementation || newImplementation == address(0) || block.timestamp < $.upgradeAt) revert UpgradeNotAnnounced();
+        $.pendingImpl = address(0);
+        $.upgradeAt = 0;
+        super.upgradeToAndCall(newImplementation, data);
+    }
+
+    function pendingUpgrade() external view returns (address implementation, uint64 readyAt) {
+        Rules storage $ = _rules();
+        return ($.pendingImpl, $.upgradeAt);
     }
 
     /* ------------------------------------------------------------- reads */

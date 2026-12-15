@@ -6,6 +6,7 @@
 import type { Ctx } from '../../configuration/context'
 import { mails, type Digest } from '../email/messages'
 import { lastUpkeep } from '../stellar/upkeep'
+import { lastEvmWatch } from './evm-watch'
 
 const RENT_WARN_DAYS = 14
 
@@ -19,6 +20,7 @@ export async function digestData(ctx: Ctx, day: string): Promise<Digest> {
   for (const r of up?.rent ?? []) if (r.daysLeft === null || r.daysLeft < RENT_WARN_DAYS) warnings.push(`Stellar rent for ${r.name} runs out in ${r.daysLeft ?? 'an unknown number of'} days.`)
   if (up?.paymaster.lowXlm) warnings.push(`The Stellar fee account is low on XLM (${up.paymaster.xlm}). Fund ${up.paymaster.address}.`)
   if (up?.paymaster.lowUsdc) warnings.push(`The Stellar fee account is low on USDC (${up.paymaster.usdc}).`)
+  for (const n of (await lastEvmWatch(ctx))?.networks ?? []) warnings.push(...n.alerts)
   return {
     day,
     adminUrl: ctx.cfg.ADMIN_ORIGINS[0] ?? ctx.cfg.APP_URL,
