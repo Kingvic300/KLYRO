@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Navigate, useSearchParams } from 'react-router-dom'
 import { DoneButton } from '../../components/DoneButton'
 import { StellarGate } from '../../components/StellarGate'
 import { useStarknetState } from '../../components/StarknetState'
@@ -8,24 +8,25 @@ import { NetworkLogo, TokenLogo } from '../../components/TokenLogo'
 import { PageHead, Panel, Segmented, cx } from '../../components/ui'
 import { Check, Search } from 'lucide-react'
 import { btc, evmWallet, myAddress, receiveCrypto, type EvmNetwork, type ReceiveSource } from '../../lib/stellar'
-import { BuyFlow } from './BuyNaira'
 import { ReceiveFlow } from './CrossChain'
 import { BitcoinCard } from './Bitcoin'
 import { AskAmount, ChainReceive, MoneyIn, StarknetReceive, StellarDeposit } from './ReceiveStellar'
 
-type From = 'bank' | 'wallet' | 'friend'
+type From = 'wallet' | 'friend'
 
 /**
  * Receive: one place for every way money comes in. People pick where the money comes from, never a route:
- * a bank (naira), another wallet or exchange (any network), or a friend. It all lands as dollars (USDC).
+ * another wallet or exchange (any network), or a friend. Paying from a bank is Buy, its own page. It all lands as dollars (USDC).
  */
 export default function AddMoney() {
   const [params, setParams] = useSearchParams()
-  const from: From = params.get('from') === 'wallet' || params.get('net') ? 'wallet' : params.get('from') === 'friend' ? 'friend' : 'bank'
+  const from: From = params.get('from') === 'friend' && !params.get('net') ? 'friend' : 'wallet'
   const setFrom = (f: From) => setParams({ from: f }, { replace: true })
+  // Old links to the bank tab now go to Buy.
+  if (params.get('from') === 'bank') return <Navigate to="/app/buy" replace />
   return (
     <>
-      <PageHead title="Receive">Pick where it's coming from. Whatever you send arrives in your account as dollars.</PageHead>
+      <PageHead title="Receive">Pick where it's coming from. Whatever you send arrives in your account as dollars. To pay from a Nigerian bank, use Buy.</PageHead>
       <StellarGate>
         <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
           <div className="min-w-0 space-y-4">
@@ -33,19 +34,17 @@ export default function AddMoney() {
               value={from}
               onChange={setFrom}
               options={[
-                { value: 'bank', label: 'From a bank' },
                 { value: 'wallet', label: 'From a wallet' },
                 { value: 'friend', label: 'From a friend' },
               ]}
             />
-            {from === 'bank' ? <BuyFlow /> : from === 'wallet' ? <FromWallet /> : <AskAmount />}
+            {from === 'wallet' ? <FromWallet /> : <AskAmount />}
           </div>
           <div className="min-w-0">
             <MoneyIn />
           </div>
         </div>
-        {/* The bank route shows its own Done once the account number is up. */}
-        {from !== 'bank' && <DoneButton />}
+        <DoneButton />
       </StellarGate>
     </>
   )
