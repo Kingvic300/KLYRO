@@ -329,6 +329,13 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
             </button>
           ))}
         </div>
+        {dests.length > 0 && (
+          <AssetPicker
+            options={[{ value: USDC, symbol: 'USDC', chainName: 'Stellar' }, ...dests.map((d) => ({ value: d.assetId, symbol: d.symbol, chainName: d.chainName }))]}
+            value={want}
+            onChange={setWant}
+          />
+        )}
         <div className="flex items-baseline justify-between gap-3 rounded-2xl bg-raise/60 px-4 py-3">
           <span className="text-sm text-dim">You get</span>
           <span className="font-display text-lg font-semibold tabular-nums">
@@ -341,22 +348,6 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
               : `${usdc !== null ? `≈ ${Math.max(0, usdc - (fee ?? 0)).toFixed(2)}` : '0.00'} USDC`}
           </span>
         </div>
-        {dests.length > 0 && (
-          <div role="radiogroup" aria-label="You get" className="flex flex-wrap gap-2">
-            {[{ value: USDC, label: 'USDC on Stellar' }, ...dests.map((d) => ({ value: d.assetId, label: `${d.symbol} on ${d.chainName}` }))].map((o) => (
-              <button
-                key={o.value}
-                type="button"
-                role="radio"
-                aria-checked={want === o.value}
-                onClick={() => setWant(o.value)}
-                className={cx('rounded-full border px-3 py-1.5 text-xs font-medium', want === o.value ? 'border-acid-ink bg-acid/15 text-acid-ink' : 'border-line text-dim hover:border-line-strong hover:text-fg')}
-              >
-                {o.label}
-              </button>
-            ))}
-          </div>
-        )}
         {dest && quote && (
           <dl className="space-y-1.5 rounded-2xl border border-line px-4 py-3 text-sm">
             <div className="flex justify-between gap-3"><dt className="text-dim">At least</dt><dd className="tabular-nums">{+quote.minOut} {dest.symbol}</dd></div>
@@ -377,6 +368,75 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
         </Button>
       </div>
     </Panel>
+  )
+}
+
+/** What each asset is, in plain words. Anything else is described by the network it lives on. */
+const ASSET_NOTE: Record<string, string> = { USDC: 'Digital dollar', BTC: 'Bitcoin', ETH: 'Ether' }
+
+/**
+ * Asset first, network second. People pick what they want to hold; the network is chosen for them when the
+ * asset lives on just one, and offered only when it lives on several (USDC, ETH). The asset is never swapped
+ * for another one: what is chosen is what arrives.
+ */
+function AssetPicker({ options, value, onChange }: { options: { value: string; symbol: string; chainName: string }[]; value: string; onChange: (v: string) => void }) {
+  const assets = [...new Set(options.map((o) => o.symbol))]
+  const current = options.find((o) => o.value === value) ?? options[0]
+  const nets = options.filter((o) => o.symbol === current.symbol)
+  return (
+    <div className="space-y-3">
+      <div>
+        <p className="mb-2 text-sm font-medium">Choose what you want</p>
+        <div role="radiogroup" aria-label="Asset" className="grid grid-cols-2 gap-2">
+          {assets.map((sym) => {
+            const on = sym === current.symbol
+            const first = options.filter((o) => o.symbol === sym)
+            const note = ASSET_NOTE[sym] ?? `Native ${first[0].chainName} asset`
+            return (
+              <button
+                key={sym}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                // USDC starts on Stellar: the cheapest and fastest. Others start on their first network.
+                onClick={() => !on && onChange((first.find((o) => o.chainName === 'Stellar') ?? first[0]).value)}
+                className={cx('flex min-h-[4.5rem] flex-col justify-center rounded-2xl border px-3.5 py-3 text-left transition-colors', on ? 'border-acid-ink bg-acid/12 ring-1 ring-acid-ink/30' : 'border-line hover:border-line-strong')}
+              >
+                <span className="font-display text-base font-semibold">{sym}</span>
+                <span className="text-xs text-dim">{note}</span>
+              </button>
+            )
+          })}
+        </div>
+      </div>
+      <div>
+        <p className="mb-2 text-sm font-medium">Receive on</p>
+        {nets.length > 1 ? (
+          <div role="radiogroup" aria-label="Network" className="flex flex-wrap gap-2">
+            {nets.map((o) => (
+              <button
+                key={o.value}
+                type="button"
+                role="radio"
+                aria-checked={o.value === current.value}
+                onClick={() => onChange(o.value)}
+                className={cx('rounded-full border px-3.5 py-1.5 text-sm font-medium', o.value === current.value ? 'border-acid-ink bg-acid/15 text-acid-ink' : 'border-line text-dim hover:border-line-strong hover:text-fg')}
+              >
+                {o.chainName}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-line px-4 py-3">
+            <span className="text-sm font-medium">{current.chainName} network</span>
+            <span className="rounded-full bg-raise px-2.5 py-0.5 text-xs text-dim">Automatic</span>
+          </div>
+        )}
+        <p className="mt-2 text-xs text-dim">
+          {nets.length > 1 ? `${current.symbol} is on ${nets.length} networks. It goes to your Klyro wallet on the one you pick.` : `${current.symbol} is native to ${current.chainName}, so there is nothing to choose.`}
+        </p>
+      </div>
+    </div>
   )
 }
 
