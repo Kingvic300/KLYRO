@@ -81,7 +81,7 @@ describe('swaps', () => {
       { asset: 'XLM', delta: '-10', counterparty: n.swapRouter },
       { asset: 'USDC', delta: '+5.8', counterparty: n.swapRouter },
     ])
-    expect(explain(n, stellarAction.parse(swap)).summary).toMatch(/at least 5.8 USDC through Soroswap/)
+    expect(explain(n, stellarAction.parse(swap)).summary).toMatch(/swapping 10 XLM for at least 5.8 USDC/)
     expect(() => stellarAction.parse({ ...swap, to: 'XLM' })).toThrow()
   })
   it('holds a swap to the balance, limits, lock and allowlist of the input token', () => {

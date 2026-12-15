@@ -177,7 +177,7 @@ describe('automation rules', () => {
     expect(chain.sent).toEqual([])
     const l = await listRules(ctx, OWNER)
     expect(l.runs[0].status).toBe('failed')
-    expect(l.items[0].lastError).toMatch(/Not enough balance/)
+    expect(l.items[0].lastError).toMatch(/not enough balance/i)
   })
 
   it('turns off when the key was revoked, and stopping wipes the key', async () => {
