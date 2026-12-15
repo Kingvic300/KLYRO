@@ -7,9 +7,10 @@ import { useSuiHome } from '../../components/SuiSend'
 import { NetworkLogo, TokenLogo } from '../../components/TokenLogo'
 import { PageHead, Panel, Segmented, cx } from '../../components/ui'
 import { Check, Search } from 'lucide-react'
-import { receiveCrypto, type ReceiveSource } from '../../lib/stellar'
+import { btc, myAddress, receiveCrypto, type ReceiveSource } from '../../lib/stellar'
 import { BuyFlow } from './BuyNaira'
 import { ReceiveFlow } from './CrossChain'
+import { BitcoinCard } from './Bitcoin'
 import { AskAmount, ChainReceive, MoneyIn, StarknetReceive, StellarDeposit } from './ReceiveStellar'
 
 type From = 'bank' | 'wallet' | 'friend'
@@ -68,6 +69,12 @@ function FromWallet() {
   const sn = useStarknetState().state
   const suiAddress = useSuiHome().home?.address
   const [sources, setSources] = useState<ReceiveSource[]>([])
+  // Bitcoin held in this wallet (its key made from the passkey), when this deployment has it on.
+  const [btcOn, setBtcOn] = useState(false)
+  const me = myAddress()
+  useEffect(() => {
+    if (me) btc.get(me).then((w) => setBtcOn(w.enabled), () => {})
+  }, [me])
   useEffect(() => {
     receiveCrypto.options().then((o) => setSources(o.available ? o.sources : []), () => {})
   }, [])
@@ -75,14 +82,16 @@ function FromWallet() {
     ...['USDC', 'XLM'].map((symbol) => ({ id: 'stellar', symbol, network: 'Stellar', direct: true })),
     ...(sn ? ['USDC', 'STRK', 'ETH'].map((symbol) => ({ id: 'starknet', symbol, network: 'Starknet', direct: true })) : []),
     ...(suiAddress ? ['USDC', 'SUI'].map((symbol) => ({ id: 'sui', symbol, network: 'Sui', direct: true })) : []),
-    ...sources.map((s) => ({ id: s.assetId, symbol: s.symbol.toUpperCase(), network: s.chainName, direct: false })),
+    ...(btcOn ? [{ id: 'btc', symbol: 'BTC', network: 'Bitcoin', direct: true }] : []),
+    // With a Bitcoin wallet, Bitcoin arrives as Bitcoin: the convert-to-USDC route for it is hidden.
+    ...sources.filter((s) => !(btcOn && s.symbol.toUpperCase() === 'BTC' && s.chainName === 'Bitcoin')).map((s) => ({ id: s.assetId, symbol: s.symbol.toUpperCase(), network: s.chainName, direct: false })),
   ]
   // Coins in a steady order: dollars first, then by how many networks carry them.
   const count = (sym: string) => routes.filter((r) => r.symbol === sym).length
   const coins = [...new Set(routes.map((r) => r.symbol))].sort((x, y) => (x === 'USDC' ? -1 : y === 'USDC' ? 1 : count(y) - count(x) || x.localeCompare(y)))
 
   // ?net=sui (from the wallet menu) opens that network once it has loaded; USDC is on all three.
-  const [coin, setCoin] = useState('USDC')
+  const [coin, setCoin] = useState(params.get('net') === 'btc' ? 'BTC' : 'USDC')
   const [pick, setPick] = useState(params.get('net') ?? 'stellar')
   const [query, setQuery] = useState('')
   const onCoin = routes.filter((r) => r.symbol === coin)
@@ -154,6 +163,8 @@ function FromWallet() {
         <StellarDeposit />
       ) : chosen.id === 'starknet' && sn ? (
         <StarknetReceive address={sn.address} />
+      ) : chosen.id === 'btc' && btcOn ? (
+        <BitcoinCard />
       ) : chosen.id === 'sui' && suiAddress ? (
         <ChainReceive chain="Sui" address={suiAddress} assets={['SUI', 'USDC']} others="Ethereum, Base, Stellar" />
       ) : (

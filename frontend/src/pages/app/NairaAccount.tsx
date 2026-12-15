@@ -19,7 +19,11 @@ export type Direction = 'in' | 'out'
 export default function NairaAccount({ dir }: { dir: Direction }) {
   return (
     <>
-      <PageHead title="Buy">Pay with naira from any Nigerian bank and get dollars in your account, or cash out to a bank. Every order shows here until the money has settled.</PageHead>
+      <PageHead title={dir === 'in' ? 'Buy' : 'Cash out'}>
+        {dir === 'in'
+          ? 'Pay with naira from any Nigerian bank and get dollars or another token in your wallet. Every order shows here until the money has settled.'
+          : 'Send dollars to any Nigerian bank account as naira. Every cash-out shows here until the money has settled.'}
+      </PageHead>
       <StellarGate>
         <Hub dir={dir} />
       </StellarGate>

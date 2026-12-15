@@ -2,9 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Bitcoin as BitcoinIcon, Info, Loader2, ShieldCheck, Smartphone } from 'lucide-react'
 import { QrCode } from '../../components/QrCode'
-import { StellarGate } from '../../components/StellarGate'
 import { toast } from '../../components/Toast'
-import { Button, CopyText, PageHead, Panel, SkeletonPanel } from '../../components/ui'
+import { Button, CopyText, Panel, SkeletonPanel } from '../../components/ui'
 import { btcDevice, createBtcAddress, PrfUnsupported } from '../../lib/btc'
 import { btc, myAddress, type BtcWallet } from '../../lib/stellar'
 import { useStore } from '../../lib/store'
@@ -14,19 +13,8 @@ const SATS = 100_000_000
 /** Satoshis as BTC, to 8 places, trimmed. */
 export const btcText = (sats: number) => (sats / SATS).toFixed(8).replace(/0+$/, '').replace(/\.$/, '.0')
 
-/** Bitcoin: make the wallet on a phone, receive to it, and buy BTC with naira into it. */
-export default function Bitcoin() {
-  return (
-    <>
-      <PageHead title="Bitcoin">Hold real Bitcoin in your Klyro wallet. Its key is made from your passkey, on your phone, and Klyro never holds it.</PageHead>
-      <StellarGate>
-        <BitcoinCard />
-      </StellarGate>
-    </>
-  )
-}
-
-function BitcoinCard() {
+/** Bitcoin as a network on Receive: make the wallet on a phone, receive to it, and buy BTC with naira into it. */
+export function BitcoinCard() {
   const account = useStore((s) => s.account)!
   const wallet = myAddress() ?? ''
   const [w, setW] = useState<BtcWallet | null>(null)
