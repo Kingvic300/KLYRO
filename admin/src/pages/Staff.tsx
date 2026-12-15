@@ -54,7 +54,7 @@ export default function Staff() {
             <ul className="divide-y divide-line">
               {list.data.items.map((s) => (
                 <li key={s.email} className="flex flex-wrap items-center gap-3 px-5 py-3">
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-0 basis-full sm:flex-1 sm:basis-0">
                     <p className="font-medium [overflow-wrap:anywhere]">
                       {s.email} {s.email === me && <span className="text-dim">(you)</span>}
                     </p>

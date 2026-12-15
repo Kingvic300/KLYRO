@@ -53,7 +53,7 @@ function Group({ g, changed }: { g: ErrorGroup; changed: () => void }) {
     <Card>
       <button onClick={() => setOpen(!open)} aria-expanded={open} className="block w-full p-4 text-left">
         <p className="font-mono text-[13px] font-semibold [overflow-wrap:anywhere]">{g.message}</p>
-        <p className="mt-1.5 text-xs text-dim">
+        <p className="mt-1.5 text-xs text-dim [overflow-wrap:anywhere]">
           {g.count} {g.count === 1 ? 'time' : 'times'}, {g.last_day} in the last day. Last {ago(g.last_seen)}, first {ago(g.first_seen)}
           {g.place ? `, at ${g.place}` : ''}
         </p>
