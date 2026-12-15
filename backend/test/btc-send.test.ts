@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { secp256k1 } from '@noble/curves/secp256k1.js'
-import { btcAddressOf } from './btc'
-import { buildSend, parseBtcAddress, planSend, SendError, vbytesOf } from './btcSend'
+import { btcAddressOf } from '../../frontend/src/lib/btc'
+import { buildSend, parseBtcAddress, planSend, SendError, vbytesOf } from '../../frontend/src/lib/btcSend'
 
 const key = new Uint8Array(32).fill(7)
 const from = btcAddressOf(key)
