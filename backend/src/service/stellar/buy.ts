@@ -335,7 +335,7 @@ async function deliverXlm(ctx: Ctx, n: StellarDeployment, o: Record<string, any>
   }
   try {
     const sent = await paymasterTransfer(n, t.XLM.contract, o.address, out, await track(ctx, `buy-xlm-send:${o.id}`))
-    const done = await ctx.db.query(`update onramp_orders set status = 'delivered', delivered_tx = $2, updated_at = now() where id = $1 returning *`, [o.id, sent.hash])
+    const done = await ctx.db.query(`update onramp_orders set status = 'delivered', delivered_tx = $2, delivered_amount = $3, updated_at = now() where id = $1 returning *`, [o.id, sent.hash, fromUnits(out)])
     return done.rows[0]
   } catch (e) {
     const why = `swapped to XLM (${swapHash}) but sending the XLM failed: ${(e as Error).message.slice(0, 140)}`
@@ -431,6 +431,8 @@ export function buyStage(o: Record<string, any>, b: Record<string, any> | null):
 
 /** A purchase as the buyer sees it. */
 export function publicBuy(o: Record<string, any>, b: Record<string, any> | null) {
+  // An XLM purchase whose swap could not run was delivered as USDC, with a note saying so.
+  const gotUsdcInstead = !b && o.dest_asset === XLM_ASSET && o.status === 'delivered' && !o.delivered_amount
   return {
     id: o.id,
     stage: buyStage(o, b),
@@ -439,9 +441,9 @@ export function publicBuy(o: Record<string, any>, b: Record<string, any> | null)
     payTo: { bank: o.pay_bank, accountNumber: o.pay_account, accountName: o.pay_account_name },
     expiresAt: o.expires_at,
     to: o.dest_asset
-      ? { chain: o.dest_chain, chainName: o.dest_chain === 'stellar' ? 'Stellar' : (CHAINS[o.dest_chain]?.name ?? o.dest_chain), symbol: o.dest_symbol, recipient: o.dest_recipient }
+      ? { chain: o.dest_chain, chainName: o.dest_chain === 'stellar' ? 'Stellar' : (CHAINS[o.dest_chain]?.name ?? o.dest_chain), symbol: gotUsdcInstead ? 'USDC' : o.dest_symbol, recipient: o.dest_recipient }
       : { chain: 'stellar', chainName: 'Stellar', symbol: 'USDC', recipient: o.address },
-    expectedOut: b ? fmt(b.amount_out, b.dest_decimals) : o.dest_asset ? null : o.deliver_usdc,
+    expectedOut: b ? fmt(b.amount_out, b.dest_decimals) : gotUsdcInstead ? o.deliver_usdc : (o.delivered_amount ?? (o.dest_asset ? null : o.deliver_usdc)),
     destTx: b?.dest_tx ?? null,
     refund: b?.refund_amount ? { usdc: fromUnits(BigInt(b.refund_amount)), tx: b.refund_tx } : null,
     note: o.error ?? b?.error ?? null,

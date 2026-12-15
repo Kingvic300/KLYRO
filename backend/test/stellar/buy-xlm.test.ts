@@ -8,7 +8,7 @@ const core = { read: vi.fn(), paymasterInvoke: vi.fn(), paymasterTransfer: vi.fn
 vi.mock('../../src/service/stellar/core', () => core)
 vi.mock('../../src/service/stellar/payouts', () => ({ track: async () => async () => {} }))
 vi.mock('../../src/service/stellar/bridge', async (orig) => ({ ...(await orig<typeof import('../../src/service/stellar/bridge')>()), bridgeOff: () => null }))
-const { bridgeOut, XLM_ASSET, assertRouteCap } = await import('../../src/service/stellar/buy')
+const { bridgeOut, XLM_ASSET, assertRouteCap, publicBuy } = await import('../../src/service/stellar/buy')
 const { Keypair } = await import('@stellar/stellar-sdk')
 
 const USDC = 'CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA'
@@ -47,6 +47,14 @@ describe('buying XLM', () => {
     expect(core.paymasterTransfer).toHaveBeenCalledWith(net, XLM, 'CBUYER', 248_000_000n, expect.anything())
     expect(r.status).toBe('delivered')
     expect(r.delivered_tx).toBe('sendhash')
+    // The amount the swap gave is recorded, so the buyer's screen can show it: 24.8 XLM, not blank.
+    expect(updates.at(-1)![1]).toContain('24.8')
+  })
+  it('shows the XLM amount received, and shows USDC when the order fell back to USDC', () => {
+    const base = { ...order, status: 'delivered', amount_ngn: 20000, error: null, created_at: 'x' }
+    expect(publicBuy({ ...base, delivered_amount: '24.8' }, null)).toMatchObject({ expectedOut: '24.8', to: { symbol: 'XLM' } })
+    expect(publicBuy({ ...base, delivered_amount: null, error: 'delivered as USDC' }, null)).toMatchObject({ expectedOut: '10', to: { symbol: 'USDC' } })
+    expect(publicBuy({ ...base, status: 'received', delivered_amount: null }, null)).toMatchObject({ expectedOut: null, to: { symbol: 'XLM' } })
   })
   it('delivers USDC instead when the swap cannot run, and sends no XLM', async () => {
     core.paymasterInvoke.mockRejectedValue(new Error('slippage'))
