@@ -46,9 +46,13 @@ export interface Protocol {
 let protocol: Promise<Protocol> | null = null
 export function getProtocol(): Promise<Protocol> {
   if (!client) return Promise.reject(new KlyroApiError('No Klyro server configured.', 'not_configured', 503))
-  protocol ??= client.protocol().then((p) => {
-    if (p.usdcMint) setUsdcMint(p.usdcMint)
-    return p
+  // A server with no Solana network has no protocol to read: asking only drew a 400 on every page load.
+  protocol ??= loadFeatures().then((f) => {
+    if (!f.accounts) throw new KlyroApiError('This server has no Solana accounts.', 'not_configured', 400)
+    return client!.protocol().then((p) => {
+      if (p.usdcMint) setUsdcMint(p.usdcMint)
+      return p
+    })
   })
   return protocol
 }

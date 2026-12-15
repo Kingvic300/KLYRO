@@ -4,6 +4,7 @@
  * token contracts by simulation.
  */
 import { Account, Address, Contract, TransactionBuilder, rpc, scValToNative, xdr } from '@stellar/stellar-sdk'
+import { unavailable } from '../../exception/errors'
 import { server } from './core'
 import { tokens, type StellarDeployment } from './net'
 
@@ -94,7 +95,19 @@ export async function readAccount(n: StellarDeployment, address: string): Promis
  * balance simulations). For callers that need who controls the account, not what it holds.
  */
 export async function readKeys(n: StellarDeployment, address: string): Promise<{ passkeys: string[]; recoveryConfig: AccountState['recoveryConfig'] }> {
-  const instance = await server(n).getContractInstance(address).catch(() => null)
+  // Only "no such contract" (404) is an empty wallet. A node that is busy or down must not read as one:
+  // it is tried again, then reported as unavailable.
+  let instance: Awaited<ReturnType<ReturnType<typeof server>['getContractInstance']>> | null = null
+  for (let i = 0; ; i++) {
+    try {
+      instance = await server(n).getContractInstance(address)
+      break
+    } catch (e) {
+      if ((e as { code?: number })?.code === 404) break
+      if (i >= 2) throw unavailable('The Stellar network is busy. Try again shortly.')
+      await new Promise((r) => setTimeout(r, 300 * (i + 1)))
+    }
+  }
   const out: { passkeys: string[]; recoveryConfig: AccountState['recoveryConfig'] } = { passkeys: [], recoveryConfig: null }
   for (const e of instance?.storage ?? []) {
     const tag = (scValToNative(e.key) as unknown[])[0]
