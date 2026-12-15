@@ -4,6 +4,7 @@ import { ArrowDownToLine, ArrowLeftRight, ChartColumn, ClipboardList, Code2, Cor
 import { api, setSession, type Row } from '../lib/api'
 import { useAdmin } from '../lib/context'
 import { STELLAR_ADDR } from '../lib/format'
+import { Boundary } from '../components/Boundary'
 import { cx, Sk } from '../components/ui'
 
 type Section = { group: string; label: string; icon: typeof Users; to: string }
@@ -239,9 +240,11 @@ export default function Shell() {
         </header>
         <main id="main" className="px-4 py-6 sm:px-6 lg:px-12 lg:py-8">
           <div className="mx-auto max-w-[120rem]">
-            <Suspense fallback={<Sk className="h-64 w-full rounded-xl" />}>
-              <Outlet />
-            </Suspense>
+            <Boundary key={here}>
+              <Suspense fallback={<Sk className="h-64 w-full rounded-xl" />}>
+                <Outlet />
+              </Suspense>
+            </Boundary>
           </div>
         </main>
       </div>
