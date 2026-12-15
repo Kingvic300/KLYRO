@@ -209,18 +209,24 @@ export class EvmWalletService {
     if (!rs) throw bad('That passkey signature could not be read.')
     const op = { ...opIn(prep.op), signature: walletSignature(prep.ownerIndex, a.authenticatorData, a.clientDataJSON, rs) }
     const sent = { chain: n.id.split('-')[0]!, network: n.id, wallet: prep.wallet, to: prep.request.to, asset: prep.request.asset === 'native' ? n.native.symbol : prep.request.asset, amount: prep.request.amount }
+    // The daily limit is taken here, before anything is sent, so many prepared requests cannot all pass a check made earlier.
+    const day = `evm:ops:${prep.wallet}:${n.id}:${today()}`
+    const taken = Number((await ctx.redis.multi().incr(day).expire(day, 2 * 86_400).exec())?.[0]?.[1] ?? 0)
+    if (taken > ctx.cfg.EVM_SPONSOR_DAILY_OPS) {
+      await ctx.redis.decr(day)
+      throw new ApiError(429, 'limit', `Klyro pays for ${ctx.cfg.EVM_SPONSOR_DAILY_OPS} ${n.name} transactions a day per wallet. Try again tomorrow.`)
+    }
     let res: Awaited<ReturnType<typeof submitOperation>>
     try {
       res = await submitOperation(ctx, n, op)
     } catch (e) {
+      await ctx.redis.decr(day) // refused before it was sent: nothing was spent, so the slot is given back
       ctx.log.warn({ err: (e as Error).message, network: n.id, wallet: prep.wallet }, 'evm operation refused')
       await chainEvent(ctx, { ...sent, status: 'failed', error: (e as Error).message })
       throw new ApiError(422, 'refused', `${n.name} refused the transaction. Nothing was sent.`)
     }
     await countOp(ctx, n.id)
     await chainEvent(ctx, { ...sent, txHash: res.hash, status: res.success ? 'confirmed' : 'failed' })
-    const day = `evm:ops:${prep.wallet}:${n.id}:${today()}`
-    await ctx.redis.multi().incr(day).expire(day, 2 * 86_400).exec()
     if (!res.success) throw new ApiError(422, 'refused', `The transaction ran on ${n.name} but did not go through. Nothing was sent. ${res.explorer}`)
     return { hash: res.hash, explorer: res.explorer, network: n.id }
   }

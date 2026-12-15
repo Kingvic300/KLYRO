@@ -30,6 +30,8 @@ const Env = z.object({
   WEBAUTHN_LEGACY_RP_IDS: csv.default([]),
   /** Trust X-Forwarded-For (only behind a proxy you control). */
   TRUST_PROXY: bool.default(false),
+  /** How many proxies sit in front (Caddy alone: 1). The client's address is that many entries from the end of X-Forwarded-For. */
+  TRUSTED_PROXY_HOPS: int.min(1).max(5).default(1),
   DATABASE_URL: z.string().default('postgres://localhost:5432/klyro_dev'),
   REDIS_URL: z.string().default('redis://127.0.0.1:6391/0'),
   WORKERS: bool.default(true),

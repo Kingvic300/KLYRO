@@ -5,7 +5,11 @@ import type { Ctx } from '../configuration/context'
 
 export function clientIp(ctx: Ctx, req: Request) {
   if (ctx.cfg.TRUST_PROXY) {
-    const f = req.get('x-forwarded-for')?.split(',')[0]?.trim()
+    // Each proxy adds the address it saw to the end of the list. Counting from the end skips anything the
+    // caller put in front, so a made-up first entry cannot pick the address that is rate limited or logged.
+    const hops = Math.max(1, ctx.cfg.TRUSTED_PROXY_HOPS)
+    const list = (req.get('x-forwarded-for') ?? '').split(',').map((x) => x.trim()).filter(Boolean)
+    const f = list[Math.max(0, list.length - hops)]
     if (f) return f
   }
   // Tests speak to a real local socket; they name the client they are pretending to be.

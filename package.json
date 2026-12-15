@@ -16,5 +16,11 @@
     "test": "npm test -w sdk",
     "lint": "npm run lint -w frontend && npm run lint -w admin",
     "admin": "npm run dev -w admin"
+  },
+  "overrides": {
+    "jayson": {
+      "stream-json": "^3.9.0",
+      "uuid": "^11.1.1"
+    }
   }
 }
