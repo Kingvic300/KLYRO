@@ -149,13 +149,15 @@ function SectionTabs({ pathname }: { pathname: string }) {
     row.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' })
   }, [pathname])
   if (!set) return null
+  // Up to three tabs share the row equally. More than that scroll sideways inside the track, with a fading edge on phones.
+  const equal = set.length <= 3
   return (
-    // On phones the right edge fades, a hint that the row scrolls sideways.
-    <div ref={row} className="-mx-5 mb-6 flex gap-x-1 overflow-x-auto border-b border-line px-5 [mask-image:linear-gradient(to_right,black_85%,transparent)] [scrollbar-width:none] sm:mx-0 sm:px-0 sm:[mask-image:none] [&::-webkit-scrollbar]:hidden">
+    <nav aria-label="Sections" ref={row} className={cx('mb-6 isolate flex max-w-full gap-1 overflow-x-auto rounded-full bg-raise p-1 [scrollbar-width:none] sm:w-fit [&::-webkit-scrollbar]:hidden', !equal && '[mask-image:linear-gradient(to_right,black_88%,transparent)] sm:[mask-image:none]')}>
       {set.map((t) => {
         const on = t.to === pathname
         return (
-          <NavLink key={t.to} to={t.to} end className={cx('relative shrink-0 px-2.5 pb-3 pt-1 text-sm font-medium whitespace-nowrap transition-colors sm:px-4 sm:text-[15px]', on ? 'text-fg' : 'text-dim hover:text-fg')}>
+          <NavLink key={t.to} to={t.to} end className={cx('relative flex min-h-10 items-center justify-center rounded-full px-4 text-sm font-medium whitespace-nowrap transition-colors sm:px-5 sm:text-[15px]', equal ? 'min-w-0 flex-1' : 'shrink-0', on ? 'font-semibold text-fg' : 'text-dim hover:text-fg')}>
+            {on && <motion.span layoutId="section-tab" aria-hidden className="absolute inset-0 -z-10 rounded-full bg-panel shadow-[var(--k-shadow-1)] ring-1 ring-line" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
             {t.short ? (
               <>
                 <span className="sm:hidden">{t.short}</span>
@@ -164,12 +166,11 @@ function SectionTabs({ pathname }: { pathname: string }) {
             ) : (
               t.label
             )}
-            {t.soon && <span className="ml-1.5 rounded-full bg-raise px-1.5 py-px align-middle text-xs font-medium text-faint">Soon</span>}
-            {on && <motion.span layoutId="section-tab" className="absolute inset-x-2 -bottom-px h-[3px] rounded-full bg-acid" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
+            {t.soon && <span className="ml-1.5 rounded-full bg-ink px-1.5 py-px text-xs font-medium text-faint">Soon</span>}
           </NavLink>
         )
       })}
-    </div>
+    </nav>
   )
 }
 

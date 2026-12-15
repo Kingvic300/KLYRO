@@ -61,7 +61,7 @@ export default function Pay() {
   )
 }
 
-/** The four ways to send, as cards: what it is and, on wider screens, one line on when to use it. */
+/** The four ways to send: a short name, and one line on when to use it. */
 const MODES = [
   { id: 'one', label: 'Person', hint: 'Name, address or QR', Icon: UserRound },
   { id: 'link', label: 'Link', hint: 'They claim it, no wallet', Icon: Link2 },
@@ -80,31 +80,29 @@ function PayFlow() {
   return (
     <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(18rem,1fr)]">
     <div className="min-w-0 space-y-4">
-      <div role="tablist" aria-label="How to send" className="grid grid-cols-4 gap-1.5">
-        {MODES.map(({ id, label, hint, Icon }) => {
-          const on = mode === id
-          return (
-            <button
-              key={id}
-              role="tab"
-              aria-selected={on}
-              onClick={() => setMode(id)}
-              className={cx(
-                'relative flex min-w-0 flex-col items-center gap-1.5 rounded-2xl border px-2 py-3 text-center transition-colors sm:flex-row sm:items-center sm:gap-3 sm:px-3.5 sm:text-left',
-                on ? 'border-transparent text-fg' : 'border-line text-dim hover:border-line-strong hover:text-fg',
-              )}
-            >
-              {on && <motion.span layoutId="send-mode" className="absolute inset-0 rounded-2xl border border-fg/80 bg-panel shadow-[var(--k-shadow)]" transition={{ type: 'spring', stiffness: 480, damping: 38 }} />}
-              <span className={cx('relative grid size-9 shrink-0 place-items-center rounded-xl transition-colors', on ? 'bg-acid text-on-acid' : 'bg-raise')}>
-                <Icon className="size-[18px]" strokeWidth={1.9} />
-              </span>
-              <span className="relative min-w-0">
-                <span className="block truncate text-xs font-semibold sm:text-sm">{label}</span>
-                <span className="hidden truncate text-xs text-dim sm:block">{hint}</span>
-              </span>
-            </button>
-          )
-        })}
+      {/* The same segmented pill as the page tabs above it: icon over label on phones, side by side from sm up. The chosen way says when to use it underneath. */}
+      <div>
+        <div role="tablist" aria-label="How to send" className="isolate grid grid-cols-4 gap-1 rounded-2xl bg-raise p-1 sm:rounded-full">
+          {MODES.map(({ id, label, Icon }) => {
+            const on = mode === id
+            return (
+              <button
+                key={id}
+                role="tab"
+                aria-selected={on}
+                onClick={() => setMode(id)}
+                className={cx('relative flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-1 py-1.5 text-center transition-colors sm:min-h-10 sm:flex-row sm:gap-2 sm:rounded-full sm:px-3', on ? 'text-fg' : 'text-dim hover:text-fg')}
+              >
+                {on && <motion.span layoutId="send-mode" aria-hidden className="absolute inset-0 -z-10 rounded-xl bg-panel shadow-[var(--k-shadow-1)] ring-1 ring-line sm:rounded-full" transition={{ type: 'spring', stiffness: 480, damping: 38 }} />}
+                <Icon className={cx('size-[18px] shrink-0', on && 'text-acid-ink')} strokeWidth={1.9} />
+                <span className={cx('min-w-0 truncate text-xs sm:text-sm', on ? 'font-semibold' : 'font-medium')}>{label}</span>
+              </button>
+            )
+          })}
+        </div>
+        <p aria-live="polite" className="mt-2 px-2 text-sm text-dim">
+          {MODES.find((m) => m.id === mode)?.hint}
+        </p>
       </div>
       {mode === 'one' ? (
         <Single key={shopTo + params.toString()} initial={shopTo || (params.get('request') ? `/pay/${params.get('request')}` : (params.get('to') ?? ''))} prefill={prefill} />

@@ -377,6 +377,56 @@ export function HistoryEmpty({ filter = 'all' }: { filter?: Filter }) {
   )
 }
 
+const naira0 = new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN', notation: 'compact', maximumFractionDigits: 1 })
+
+/** The In and Out tabs show what came in or went out and how many payments, for everything not failed. Swaps only change which token you hold, so they are left out. */
+function HistoryBody({ filter, setFilter }: { filter: Filter; setFilter: (f: Filter) => void }) {
+  const history = useHistory()
+  const price = useNgnPrices()
+  const totals = (dir: 'in' | 'out') => {
+    const mine = history.rows.filter((r) => r.dir === dir && r.status !== 'failed' && r.kind !== 'swap')
+    const ngn = mine.reduce((sum, r) => {
+      const per = price(r.asset)
+      return sum + (r.ngn ?? (r.amount && per ? Number(r.amount) * per : 0))
+    }, 0)
+    return { n: mine.length, ngn }
+  }
+  const ready = !!history.tl.data
+  const tabs = [
+    { id: 'all' as const, label: 'All' },
+    { id: 'in' as const, label: 'Money in', short: 'In', Icon: ArrowDownLeft, ...totals('in') },
+    { id: 'out' as const, label: 'Money out', short: 'Out', Icon: ArrowUpRight, ...totals('out') },
+  ]
+  return (
+    <>
+      <div role="tablist" aria-label="Show" className="isolate grid grid-cols-3 gap-1 rounded-2xl bg-raise p-1 sm:rounded-full">
+        {tabs.map((t) => (
+          <button
+            key={t.id}
+            role="tab"
+            aria-selected={filter === t.id}
+            onClick={() => setFilter(t.id)}
+            className={cx('relative flex min-h-12 min-w-0 flex-col items-center justify-center rounded-xl px-1 py-1.5 transition-colors sm:rounded-full', filter === t.id ? 'text-fg' : 'text-dim hover:text-fg')}
+          >
+            {filter === t.id && <motion.span layoutId="history-filter" aria-hidden className="absolute inset-0 -z-10 rounded-xl bg-panel shadow-[var(--k-shadow-1)] ring-1 ring-line sm:rounded-full" transition={{ type: 'spring', stiffness: 460, damping: 36 }} />}
+            <span className={cx('flex items-center gap-1.5 text-sm whitespace-nowrap', filter === t.id ? 'font-semibold' : 'font-medium')}>
+              {'Icon' in t && <t.Icon className={cx('size-3.5', t.id === 'in' ? 'text-mint' : 'text-dim')} />}
+              {'short' in t ? <><span className="sm:hidden">{t.short}</span><span className="hidden sm:inline">{t.label}</span></> : t.label}
+            </span>
+            {'n' in t && ready && t.n > 0 && (
+              <span className="num max-w-full truncate text-xs font-normal text-dim">
+                {t.ngn > 0 ? `${t.id === 'in' ? '+' : '−'}${naira0.format(t.ngn)} · ` : ''}
+                {t.n}
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
+      <HistoryList filter={filter} history={history} />
+    </>
+  )
+}
+
 /** The history page: centred, filters, download, and a way back to Home. */
 export default function HistoryPage() {
   const [params, setParams] = useSearchParams()
@@ -390,23 +440,7 @@ export default function HistoryPage() {
       <h1 className="font-display text-2xl font-semibold tracking-tight sm:text-3xl">History</h1>
       <StellarGate>
         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="card mt-5 rounded-[24px] p-3 sm:p-5">
-          <div className="flex gap-1 rounded-full bg-raise p-1">
-            {(['all', 'in', 'out'] as const).map((x) => (
-              <button
-                key={x}
-                onClick={() => setParams(x === 'all' ? {} : { filter: x }, { replace: true })}
-                className={cx('relative flex flex-1 items-center justify-center gap-1.5 rounded-full px-2 py-2 text-sm font-medium whitespace-nowrap transition-colors sm:px-3', filter === x ? 'text-fg' : 'text-dim hover:text-fg')}
-              >
-                {filter === x && <motion.span layoutId="history-filter" className="absolute inset-0 rounded-full bg-panel shadow-[var(--k-shadow)]" transition={{ type: 'spring', stiffness: 460, damping: 36 }} />}
-                <span className="relative flex items-center gap-1.5">
-                  {x === 'in' && <ArrowDownLeft className="size-3.5 text-mint" />}
-                  {x === 'out' && <ArrowUpRight className="size-3.5" />}
-                  {x === 'all' ? 'All' : x === 'in' ? <><span className="sm:hidden">In</span><span className="hidden sm:inline">Money in</span></> : <><span className="sm:hidden">Out</span><span className="hidden sm:inline">Money out</span></>}
-                </span>
-              </button>
-            ))}
-          </div>
-          <HistoryList filter={filter} />
+          <HistoryBody filter={filter} setFilter={(x) => setParams(x === 'all' ? {} : { filter: x }, { replace: true })} />
         </motion.div>
       </StellarGate>
     </div>
@@ -442,8 +476,8 @@ function matches(r: Row, q: string) {
   return hay.includes(t) || (/^[\d.]+$/.test(digits) && hay.replace(/,/g, '').includes(digits))
 }
 
-function HistoryList({ filter }: { filter: Filter }) {
-  const { rows, tl } = useHistory()
+function HistoryList({ filter, history }: { filter: Filter; history: ReturnType<typeof useHistory> }) {
+  const { rows, tl } = history
   const [q, setQ] = useState('')
   const [chips, setChips] = useState<string[]>([])
   if (tl.needsSignIn) return <div className="pt-4"><SignInPrompt onSignIn={tl.signIn} what="your transaction history" /></div>
