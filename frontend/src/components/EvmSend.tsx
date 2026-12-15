@@ -29,6 +29,8 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
   const home = usePrivate((a) => evmWallet.home(a))
   const [netId, setNetId] = useState(networks[0]!.id)
   const [asset, setAsset] = useState<EvmAsset>('USDC')
+  // Until the person picks a network themselves, start on the one that holds the money.
+  const [picked, setPicked] = useState(false)
   const [to, setTo] = useState('')
   const [amount, setAmount] = useState('')
   const [review, setReview] = useState<EvmPrepared | null>(null)
@@ -38,6 +40,20 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
   const symbol = asset === 'native' ? net.native : 'USDC'
   const balance = home.data?.networks.find((n) => n.id === netId)?.balances?.[symbol]
   const valid = /^0x[0-9a-fA-F]{40}$/.test(to.trim())
+  const held = (id: string, sym: string) => Number(home.data?.networks.find((n) => n.id === id)?.balances?.[sym] ?? 0)
+  useEffect(() => {
+    if (picked || !home.data) return
+    const sym = asset === 'native' ? null : 'USDC'
+    if (!sym) return
+    const best = [...networks].sort((a, b) => held(b.id, sym) - held(a.id, sym))[0]
+    if (best && held(best.id, sym) > held(netId, sym)) setNetId(best.id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [home.data, picked, asset])
+  const have = Number(balance ?? 0)
+  const want = Number(amount) || 0
+  const lacking = balance !== undefined && want > have
+  // Where else the same coin is, so a shortfall says what to do instead of just failing.
+  const elsewhere = networks.filter((n) => n.id !== netId && held(n.id, symbol) > 0).map((n) => `${held(n.id, symbol)} ${symbol} on ${n.name}`)
   // Anything edited makes the review stale.
   const edit = <T,>(set: (v: T) => void) => (v: T) => (set(v), setReview(null))
 
@@ -78,11 +94,22 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
         <div className="space-y-4 p-5 text-sm">
           {home.data && <CopyText value={home.data.address} />}
           {home.error && <p className="text-bad">{home.error}</p>}
-          <Segmented value={netId} options={networks.map((n) => ({ value: n.id, label: n.name, icon: <NetworkLogo network={n.name} className="size-4" /> }))} onChange={edit(setNetId)} />
+          <Segmented value={netId} options={networks.map((n) => ({ value: n.id, label: n.name, icon: <NetworkLogo network={n.name} className="size-4" /> }))} onChange={(v) => (setPicked(true), edit(setNetId)(v))} />
           <Segmented value={asset} options={[{ value: 'USDC', label: 'USDC', icon: <TokenLogo symbol="USDC" className="size-4" /> }, { value: 'native', label: net.native, icon: <TokenLogo symbol={net.native} className="size-4" /> }]} onChange={edit(setAsset)} />
           <p className="text-xs text-dim">
             Balance on {net.name}: {balance ?? '…'} {symbol}
+            {balance !== undefined && have > 0 && (
+              <button type="button" className="ml-2 font-medium text-acid-ink" onClick={() => edit(setAmount)(String(have))}>
+                Max
+              </button>
+            )}
           </p>
+          {lacking && (
+            <p role="alert" className="text-xs text-bad">
+              You have {have} {symbol} on {net.name}, not {amount}.
+              {elsewhere.length > 0 ? ` You also have ${elsewhere.join(' and ')}. Klyro cannot move it between networks yet: send on that network, or lower the amount.` : ''}
+            </p>
+          )}
           <Field label="To" placeholder="0x…" value={to} onChange={(e) => edit(setTo)(e.target.value.trim())} />
           <Field label="Amount" inputMode="decimal" value={amount} onChange={(e) => edit(setAmount)(e.target.value.replace(/[^\d.]/g, ''))} suffix={symbol} />
           {review ? (
@@ -107,7 +134,7 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
               </div>
             </div>
           ) : (
-            <Button variant="primary" className="w-full" disabled={busy || !rec || rec.kind === 'browser' || !valid || !(Number(amount) > 0)} onClick={prepare}>
+            <Button variant="primary" className="w-full" disabled={busy || !rec || rec.kind === 'browser' || !valid || !(Number(amount) > 0) || lacking} onClick={prepare}>
               {busy && <Loader2 className="size-4 animate-spin" />}
               Review send
             </Button>

@@ -32,7 +32,7 @@ export function TokenLogo({ symbol, network, className }: { symbol: string; /** 
   const net = network ? networkKey(network) : undefined
   const badge = net && NETWORK_FILE[net] && HOME[sym] !== net ? NETWORK_FILE[net] : undefined
   return (
-    <span className={cx('relative inline-grid size-8 shrink-0', className)}>
+    <span className={cx('relative inline-grid shrink-0', className ?? 'size-8')}>
       {file && !broken ? (
         <img src={`/tokens/${file}.webp`} alt="" draggable={false} onError={() => setBroken(true)} className="size-full rounded-full object-cover" />
       ) : (
@@ -50,7 +50,7 @@ export function NetworkLogo({ network, className }: { network: string; className
   const file = NETWORK_FILE[networkKey(network)]
   const [broken, setBroken] = useState(false)
   return (
-    <span className={cx('inline-grid size-8 shrink-0', className)}>
+    <span className={cx('inline-grid shrink-0', className ?? 'size-8')}>
       {file && !broken ? (
         <img src={`/tokens/${file}.webp`} alt="" draggable={false} onError={() => setBroken(true)} className="size-full rounded-full object-cover" />
       ) : (
