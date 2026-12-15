@@ -329,14 +329,6 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
             </button>
           ))}
         </div>
-        {dests.length > 0 && (
-          <Select
-            label="You get"
-            value={want}
-            onChange={setWant}
-            options={[{ value: USDC, label: 'USDC on Stellar' }, ...dests.map((d) => ({ value: d.assetId, label: `${d.symbol} on ${d.chainName}` }))]}
-          />
-        )}
         <div className="flex items-baseline justify-between gap-3 rounded-2xl bg-raise/60 px-4 py-3">
           <span className="text-sm text-dim">You get</span>
           <span className="font-display text-lg font-semibold tabular-nums">
@@ -349,6 +341,22 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
               : `${usdc !== null ? `≈ ${Math.max(0, usdc - (fee ?? 0)).toFixed(2)}` : '0.00'} USDC`}
           </span>
         </div>
+        {dests.length > 0 && (
+          <div role="radiogroup" aria-label="You get" className="flex flex-wrap gap-2">
+            {[{ value: USDC, label: 'USDC on Stellar' }, ...dests.map((d) => ({ value: d.assetId, label: `${d.symbol} on ${d.chainName}` }))].map((o) => (
+              <button
+                key={o.value}
+                type="button"
+                role="radio"
+                aria-checked={want === o.value}
+                onClick={() => setWant(o.value)}
+                className={cx('rounded-full border px-3 py-1.5 text-xs font-medium', want === o.value ? 'border-acid-ink bg-acid/15 text-acid-ink' : 'border-line text-dim hover:border-line-strong hover:text-fg')}
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
+        )}
         {dest && quote && (
           <dl className="space-y-1.5 rounded-2xl border border-line px-4 py-3 text-sm">
             <div className="flex justify-between gap-3"><dt className="text-dim">At least</dt><dd className="tabular-nums">{+quote.minOut} {dest.symbol}</dd></div>

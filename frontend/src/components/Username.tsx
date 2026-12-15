@@ -118,7 +118,7 @@ export function UsernameEditor() {
               <>
                 <CopyText value={`@${me.name}`} display={`@${me.name}`} />
                 <span className={cx('block', due && 'text-warn')}>
-                  {left! < 0 ? `Expired. Renew within ${Math.max(0, me.graceDays + left!)} days to keep it.` : `Paid until ${new Date(me.expiresAt!).toLocaleDateString()}, $${+price}/year`}
+                  {left === null ? 'No renewal needed' : left < 0 ? `Expired. Renew within ${Math.max(0, me.graceDays + left!)} days to keep it.` : `Paid until ${new Date(me.expiresAt as number).toLocaleDateString()}, $${+price}/year`}
                 </span>
               </>
             ) : (

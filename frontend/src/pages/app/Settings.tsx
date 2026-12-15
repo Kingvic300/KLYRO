@@ -320,7 +320,7 @@ function Row({
       </span>
       <span className="min-w-[9rem] flex-1">
         <span className={cx('block font-medium', tone === 'bad' && 'text-bad')}>{title}</span>
-        {sub && <span className="block truncate text-sm text-dim">{sub}</span>}
+        {sub && <span className="line-clamp-2 text-sm text-dim">{sub}</span>}
       </span>
       {value && (
         <span className="hidden items-center gap-2 text-sm text-dim sm:flex">
