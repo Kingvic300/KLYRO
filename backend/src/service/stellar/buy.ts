@@ -3,8 +3,9 @@
  * on the chain they chose.
  *
  *   1. Options: tokens NEAR Intents lists right now, on chains where the buyer has a Klyro account
- *      that Klyro can send from and whose arrival Klyro can check itself (VERIFY). The recipient is
- *      always that account: the buyer never types an address.
+ *      that Klyro can send from and whose arrival Klyro can check itself (VERIFY): Sui, and Ethereum,
+ *      Base and Monad (the native coin and USDC, the two things Klyro's EVM wallet can send). The
+ *      recipient is always that account: the buyer never types an address.
  *   2. Quote: a dry 1Click quote for what the naira buys at Linq's live rate, less Klyro's fees.
  *   3. Order: a normal naira order (onramp.ts) with the destination recorded. Linq delivers USDC to
  *      the paymaster; nothing moves on until Linq says completed and that payment is found on-chain.
@@ -24,14 +25,18 @@ import { adapters } from '../../chains/adapters'
 import { suiNet } from '../../gateway/sui'
 import { identityOf } from '../identity.service'
 import { suiHome } from '../sui/home'
+import { evmNet, evmNets, publicClient, walletAddressOf } from '../../gateway/evm-wallet'
+import type { Address, Hex } from 'viem'
 import { paymasterTransfer } from './core'
 import { fromUnits, muxed, toUnits } from './actions'
 import { stellarNet, tokens, type StellarDeployment } from './net'
 import { CHAINS, bridgeOff, catalog, oc, refundTo } from './bridge'
 import { onrampRate } from './onramp'
 
+/** NEAR Intents chain → the Klyro EVM wallet network, for the chains Klyro's EVM wallet runs on. */
+const EVM_NET: Record<string, string> = { eth: 'ethereum', base: 'base', monad: 'monad' }
 /** NEAR Intents chain → Klyro chain, for chains where Klyro checks arrival itself. */
-const KLYRO_CHAIN: Record<string, string> = { sui: 'sui' }
+const KLYRO_CHAIN: Record<string, string> = { sui: 'sui', ...EVM_NET }
 
 export interface BuyDestination {
   assetId: string
@@ -64,9 +69,21 @@ export async function buyDestinations(ctx: Ctx, address: string): Promise<BuyDes
     [who.id],
   )
   const mine = new Map(rows.filter((r) => live.has(r.chain)).map((r) => [r.chain, r.address]))
+  // EVM: one smart wallet address, the same on Ethereum, Base and Monad. Klyro's EVM wallet can send the native coin and USDC
+  // only, so those are all it offers there: any other token would arrive and sit where Klyro cannot move it.
+  const evmOn = new Map(ctx.cfg.EVM_WALLETS_ENABLED && ctx.cfg.STELLAR_NETWORK === 'mainnet' ? evmNets(ctx).map((e) => [e.id as string, e] as const) : [])
+  const evmHome = evmOn.size ? walletAddressOf(new Uint8Array(who.publicKey)) : null
   const { all } = await catalog(ctx)
   return (all as { assetId: string; blockchain: string; symbol: string; decimals: number; price?: number; contractAddress?: string }[])
     .flatMap((t) => {
+      const evm = evmOn.get(EVM_NET[t.blockchain] ?? '')
+      if (EVM_NET[t.blockchain]) {
+        if (!evm || !evmHome || !CHAINS[t.blockchain]) return []
+        const native = !t.contractAddress && t.symbol === evm.native.symbol
+        const usdc = t.symbol === 'USDC' && t.contractAddress?.toLowerCase() === evm.usdc.toLowerCase()
+        if (!native && !usdc) return []
+        return [{ assetId: t.assetId, chain: t.blockchain, chainName: CHAINS[t.blockchain].name, symbol: t.symbol, decimals: t.decimals, token: native ? null : evm.usdc.toLowerCase(), recipient: evmHome, priceUsd: t.price ?? null }]
+      }
       const chain = KLYRO_CHAIN[t.blockchain]
       const recipient = chain ? mine.get(chain) : undefined
       if (!recipient || !CHAINS[t.blockchain]) return []
@@ -222,8 +239,35 @@ export async function bridgeOut(ctx: Ctx, n: StellarDeployment, o: Record<string
   }
 }
 
+const TRANSFER = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef'
+type Verify = (ctx: Ctx, tx: string, recipient: string, token: string | null) => Promise<boolean>
+
+/**
+ * Arrival on an EVM chain. USDC: the receipt holds a Transfer of that token to the recipient. Native coin: the
+ * transaction pays the recipient directly, or (a solver paying through a contract) the recipient's balance
+ * rose in the transaction's block. A receipt that is not there yet throws, so the worker tries again.
+ */
+export const evmArrived =
+  (id: string): Verify =>
+  async (ctx, tx, recipient, token) => {
+    const n = evmNet(ctx, id)
+    if (!n || !/^0x[0-9a-fA-F]{64}$/.test(tx)) return false
+    const c = publicClient(n)
+    const r = await c.getTransactionReceipt({ hash: tx as Hex })
+    if (r.status !== 'success') return false
+    const to = recipient.toLowerCase()
+    if (token) return r.logs.some((l) => l.address.toLowerCase() === token.toLowerCase() && l.topics[0] === TRANSFER && !!l.topics[2] && `0x${l.topics[2].slice(26)}`.toLowerCase() === to && BigInt(l.data) > 0n)
+    const t = await c.getTransaction({ hash: tx as Hex })
+    if (t.to?.toLowerCase() === to && t.value > 0n) return true
+    const at = (blockNumber: bigint) => c.getBalance({ address: recipient as Address, blockNumber })
+    return (await at(r.blockNumber)) > (await at(r.blockNumber - 1n))
+  }
+
 /** Arrival checks, per Klyro chain: did this transaction give the recipient the token? */
-const VERIFY: Record<string, (ctx: Ctx, tx: string, recipient: string, token: string | null) => Promise<boolean>> = {
+const VERIFY: Record<string, Verify> = {
+  ethereum: evmArrived('ethereum'),
+  base: evmArrived('base'),
+  monad: evmArrived('monad'),
   async sui(ctx, tx, recipient, token) {
     const n = suiNet(ctx)
     if (!n || n.name !== 'mainnet') return false
