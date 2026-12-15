@@ -11,16 +11,19 @@ export const POPULAR: { key: string; label: string; match: RegExp }[] = [
   { key: 'uba', label: 'UBA', match: /united bank for africa|^uba\b/i },
 ]
 
+/** A bank's logo, bundled in /public/banks (96px webp, from nigerianbanks.xyz, 2026-12-15) so no third party sees who loads it. */
+export const bankLogo = (key: string) => `/banks/${key}.webp`
+
 export interface Bank {
   code: string
   name: string
 }
 
 /** The popular banks that are on this list, in the fixed order above. A bank the list lacks is left out, never guessed. */
-export function popularBanks(banks: Bank[]): { label: string; bank: Bank }[] {
+export function popularBanks(banks: Bank[]): { key: string; label: string; bank: Bank }[] {
   return POPULAR.flatMap((p) => {
     const bank = banks.find((b) => p.match.test(b.name))
-    return bank ? [{ label: p.label, bank }] : []
+    return bank ? [{ key: p.key, label: p.label, bank }] : []
   })
 }
 
