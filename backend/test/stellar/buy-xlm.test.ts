@@ -8,7 +8,7 @@ const core = { read: vi.fn(), paymasterInvoke: vi.fn(), paymasterTransfer: vi.fn
 vi.mock('../../src/service/stellar/core', () => core)
 vi.mock('../../src/service/stellar/payouts', () => ({ track: async () => async () => {} }))
 vi.mock('../../src/service/stellar/bridge', async (orig) => ({ ...(await orig<typeof import('../../src/service/stellar/bridge')>()), bridgeOff: () => null }))
-const { bridgeOut, XLM_ASSET } = await import('../../src/service/stellar/buy')
+const { bridgeOut, XLM_ASSET, assertRouteCap } = await import('../../src/service/stellar/buy')
 const { Keypair } = await import('@stellar/stellar-sdk')
 
 const USDC = 'CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA'
@@ -71,5 +71,18 @@ describe('buying XLM', () => {
     expect(core.paymasterTransfer.mock.calls[0]![1]).toBe(XLM)
     expect(r.status).not.toBe('delivered')
     expect(updates.some(([, a]) => String((a as string[])[1]).includes('swaphash'))).toBe(true)
+  })
+})
+
+describe('the limit on new routes', () => {
+  const c = (max: number) => ({ cfg: { BUY_NEW_ROUTE_MAX_NGN: max } }) as never
+  it('refuses a big XLM or Bitcoin purchase, allows a small one, and leaves other tokens alone', () => {
+    expect(() => assertRouteCap(c(100_000), { assetId: XLM_ASSET, chain: 'stellar' }, 100_001)).toThrow(/at most/)
+    expect(() => assertRouteCap(c(100_000), { assetId: 'btc:BTC', chain: 'btc' }, 500_000)).toThrow(/at most/)
+    expect(() => assertRouteCap(c(100_000), { assetId: XLM_ASSET, chain: 'stellar' }, 100_000)).not.toThrow()
+    expect(() => assertRouteCap(c(100_000), { assetId: 'base:ETH', chain: 'base' }, 5_000_000)).not.toThrow()
+  })
+  it('is off when set to 0', () => {
+    expect(() => assertRouteCap(c(0), { assetId: XLM_ASSET, chain: 'stellar' }, 9_000_000)).not.toThrow()
   })
 })

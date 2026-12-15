@@ -177,6 +177,14 @@ async function ocQuote(ctx: Ctx, n: StellarDeployment, d: { assetId: string; rec
   })
 }
 
+/** XLM and Bitcoin purchases are new routes: until they have a track record, one order may be at most BUY_NEW_ROUTE_MAX_NGN. */
+export function assertRouteCap(ctx: Ctx, d: { assetId: string; chain: string }, amountNgn: number) {
+  const max = ctx.cfg.BUY_NEW_ROUTE_MAX_NGN
+  if ((d.assetId === XLM_ASSET || d.chain === 'btc') && max > 0 && amountNgn > max) {
+    throw bad(`For now, a purchase of this token can be at most ₦${max.toLocaleString('en-NG')}. Buy USDC for a larger amount.`, 'route_limit')
+  }
+}
+
 export async function findDestination(ctx: Ctx, address: string, assetId: string) {
   const d = (await buyDestinations(ctx, address)).find((x) => x.assetId === assetId)
   if (!d) throw bad('Klyro cannot deliver that token to your account right now.', 'unsupported_destination')
@@ -196,6 +204,7 @@ async function xlmSwapQuote(n: StellarDeployment, amountIn: bigint) {
 export async function buyQuote(ctx: Ctx, address: string, amountNgn: number, assetId: string) {
   const n = stellarNet(ctx)!
   const d = await findDestination(ctx, address, assetId)
+  assertRouteCap(ctx, d, amountNgn)
   const s = await split(ctx, amountNgn)
   if (d.assetId === XLM_ASSET) {
     const delivered = s.usdc - s.onrampFee

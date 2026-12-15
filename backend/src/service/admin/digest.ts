@@ -21,6 +21,11 @@ export async function digestData(ctx: Ctx, day: string): Promise<Digest> {
   if (up?.paymaster.lowXlm) warnings.push(`The Stellar fee account is low on XLM (${up.paymaster.xlm}). Fund ${up.paymaster.address}.`)
   if (up?.paymaster.lowUsdc) warnings.push(`The Stellar fee account is low on USDC (${up.paymaster.usdc}).`)
   for (const n of (await lastEvmWatch(ctx))?.networks ?? []) warnings.push(...n.alerts)
+  // Money that stopped part way: a token purchase whose naira arrived but that has not been delivered, or that recorded an error.
+  const stuck = await ctx.db.query<{ id: string }>(
+    `select id from onramp_orders where dest_asset is not null and status in ('received','processing') and updated_at < now() - interval '30 minutes' and (delivered_tx is null or delivered_tx = 'bridging' or error is not null) order by updated_at limit 10`,
+  )
+  if (stuck.rows.length) warnings.push(`${stuck.rows.length} token purchase${stuck.rows.length > 1 ? 's' : ''} stopped part way and need a person (${stuck.rows.map((r) => r.id).join(', ')}). Check Admin, Orders.`)
   return {
     day,
     adminUrl: ctx.cfg.ADMIN_ORIGINS[0] ?? ctx.cfg.APP_URL,

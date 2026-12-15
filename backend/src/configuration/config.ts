@@ -93,6 +93,8 @@ const Env = z.object({
    * the passkey. Klyro never holds a Bitcoin key. Buying BTC delivers to that address; mainnet only.
    */
   BTC_WALLETS_ENABLED: bool.default(false),
+  /** The most one naira purchase of XLM or Bitcoin may be, while those routes are new (₦). 0 turns the limit off. */
+  BUY_NEW_ROUTE_MAX_NGN: int.default(100_000),
   /** An Esplora-compatible API (mempool.space) for Bitcoin balances and delivery checks. */
   BTC_API_URL: z.string().url().default('https://mempool.space/api'),
   /**

@@ -9,7 +9,7 @@ import { event } from './stellar/events'
 import { onrampOff, openOrder, refresh } from './stellar/onramp'
 import { btcBalance, btcOff, validBtcAddress } from '../gateway/btc'
 import { identityOf } from './identity.service'
-import { btcAddressOf, buyDestinations, buyOff, buyQuote, findDestination, publicBuy } from './stellar/buy'
+import { assertRouteCap, btcAddressOf, buyDestinations, buyOff, buyQuote, findDestination, publicBuy } from './stellar/buy'
 
 /** Buy any token with naira: options, a quote, the order, and its one status (service/stellar/buy.ts). */
 @Injectable()
@@ -47,6 +47,7 @@ export class BuyService {
     if (!cust?.verified_at) throw new ApiError(400, 'customer_not_verified', 'Verify your NIN before buying with naira.')
     // Checked before the order opens: the token must be deliverable to this account now.
     const d = await findDestination(ctx, address, i.destAsset)
+    assertRouteCap(ctx, d, i.amountNgn)
     const row = await openOrder(ctx, { linqRef: cust.customer_ref, amountNgn: i.amountNgn, deliverTo: address })
     const { rows } = await ctx.db.query(
       `update onramp_orders set dest_asset = $2, dest_chain = $3, dest_symbol = $4, dest_decimals = $5, dest_token = $6, dest_recipient = $7 where id = $1 returning *`,
