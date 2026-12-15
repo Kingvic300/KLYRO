@@ -4,7 +4,8 @@
  *
  *   1. Options: tokens NEAR Intents lists right now, on chains where the buyer has a Klyro account
  *      that Klyro can send from and whose arrival Klyro can check itself (VERIFY): Sui, and Ethereum,
- *      Base and Monad (the native coin and USDC, the two things Klyro's EVM wallet can send). The
+ *      Base and Monad (the native coin and USDC, the two things Klyro's EVM wallet can send), and Bitcoin
+ *      (BTC to the address the buyer's app derived from their passkey). The
  *      recipient is always that account: the buyer never types an address.
  *   2. Quote: a dry 1Click quote for what the naira buys at Linq's live rate, less Klyro's fees.
  *   3. Order: a normal naira order (onramp.ts) with the destination recorded. Linq delivers USDC to
@@ -25,6 +26,7 @@ import { adapters } from '../../chains/adapters'
 import { suiNet } from '../../gateway/sui'
 import { identityOf } from '../identity.service'
 import { suiHome } from '../sui/home'
+import { btcArrived, btcOff } from '../../gateway/btc'
 import { evmNet, evmNets, publicClient, walletAddressOf } from '../../gateway/evm-wallet'
 import type { Address, Hex } from 'viem'
 import { paymasterTransfer } from './core'
@@ -36,7 +38,7 @@ import { onrampRate } from './onramp'
 /** NEAR Intents chain → the Klyro EVM wallet network, for the chains Klyro's EVM wallet runs on. */
 const EVM_NET: Record<string, string> = { eth: 'ethereum', base: 'base', monad: 'monad' }
 /** NEAR Intents chain → Klyro chain, for chains where Klyro checks arrival itself. */
-const KLYRO_CHAIN: Record<string, string> = { sui: 'sui', ...EVM_NET }
+const KLYRO_CHAIN: Record<string, string> = { sui: 'sui', btc: 'btc', ...EVM_NET }
 
 export interface BuyDestination {
   assetId: string
@@ -73,6 +75,8 @@ export async function buyDestinations(ctx: Ctx, address: string): Promise<BuyDes
   // only, so those are all it offers there: any other token would arrive and sit where Klyro cannot move it.
   const evmOn = new Map(ctx.cfg.EVM_WALLETS_ENABLED && ctx.cfg.STELLAR_NETWORK === 'mainnet' ? evmNets(ctx).map((e) => [e.id as string, e] as const) : [])
   const evmHome = evmOn.size ? walletAddressOf(new Uint8Array(who.publicKey)) : null
+  // Bitcoin: the one address the buyer's app derived from their passkey. Only the native coin, only when they have one.
+  const btcHome = btcOff(ctx) ? null : await btcAddressOf(ctx, who.id)
   const { all } = await catalog(ctx)
   return (all as { assetId: string; blockchain: string; symbol: string; decimals: number; price?: number; contractAddress?: string }[])
     .flatMap((t) => {
@@ -84,12 +88,22 @@ export async function buyDestinations(ctx: Ctx, address: string): Promise<BuyDes
         if (!native && !usdc) return []
         return [{ assetId: t.assetId, chain: t.blockchain, chainName: CHAINS[t.blockchain].name, symbol: t.symbol, decimals: t.decimals, token: native ? null : evm.usdc.toLowerCase(), recipient: evmHome, priceUsd: t.price ?? null }]
       }
+      if (t.blockchain === 'btc') {
+        if (!btcHome || t.symbol !== 'BTC' || t.contractAddress || !CHAINS.btc) return []
+        return [{ assetId: t.assetId, chain: 'btc', chainName: CHAINS.btc.name, symbol: 'BTC', decimals: t.decimals, token: null, recipient: btcHome, priceUsd: t.price ?? null }]
+      }
       const chain = KLYRO_CHAIN[t.blockchain]
       const recipient = chain ? mine.get(chain) : undefined
       if (!recipient || !CHAINS[t.blockchain]) return []
       return [{ assetId: t.assetId, chain: t.blockchain, chainName: CHAINS[t.blockchain].name, symbol: t.symbol, decimals: t.decimals, token: tokenOf(t), recipient, priceUsd: t.price ?? null }]
     })
     .sort((a, b) => a.chainName.localeCompare(b.chainName) || a.symbol.localeCompare(b.symbol))
+}
+
+/** The Bitcoin address this person registered, or null. */
+export async function btcAddressOf(ctx: Ctx, identityId: string): Promise<string | null> {
+  const { rows } = await ctx.db.query<{ address: string }>('select address from btc_wallets where identity_id = $1', [identityId])
+  return rows[0]?.address ?? null
 }
 
 /** The on-chain type or contract of a NEAR Intents token, to match the delivery against. */
@@ -268,6 +282,7 @@ const VERIFY: Record<string, Verify> = {
   ethereum: evmArrived('ethereum'),
   base: evmArrived('base'),
   monad: evmArrived('monad'),
+  btc: (ctx, tx, recipient) => btcArrived(ctx, tx, recipient),
   async sui(ctx, tx, recipient, token) {
     const n = suiNet(ctx)
     if (!n || n.name !== 'mainnet') return false

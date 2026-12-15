@@ -28,6 +28,7 @@ import AddMoney from './pages/app/AddMoney'
 import Requests from './pages/app/Requests'
 import RecurringPage from './pages/app/Recurring'
 import Portfolio from './pages/app/Portfolio'
+import Bitcoin from './pages/app/Bitcoin'
 import SolanaPage, { SolanaPublic } from './pages/app/Solana'
 import Chains from './pages/app/Chains'
 import CrossChain from './pages/app/CrossChain'
@@ -114,6 +115,7 @@ const router = createBrowserRouter([
       { path: 'split', element: <SplitPage /> },
       { path: 'recurring', element: <RecurringPage /> },
       { path: 'portfolio', element: <Portfolio /> },
+      { path: 'bitcoin', element: <Bitcoin /> },
       { path: 'solana', element: <SolanaPage /> },
       { path: 'networks', element: <Chains /> },
       { path: 'cross-chain', element: <CrossChain /> },

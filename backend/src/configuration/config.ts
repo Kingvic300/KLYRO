@@ -89,6 +89,13 @@ const Env = z.object({
    */
   EVM_WALLETS_ENABLED: bool.default(false),
   /**
+   * Bitcoin in the wallet: each account registers one native-SegWit address (bc1q…) that its app derives from
+   * the passkey. Klyro never holds a Bitcoin key. Buying BTC delivers to that address; mainnet only.
+   */
+  BTC_WALLETS_ENABLED: bool.default(false),
+  /** An Esplora-compatible API (mempool.space) for Bitcoin balances and delivery checks. */
+  BTC_API_URL: z.string().url().default('https://mempool.space/api'),
+  /**
    * Klyro's EVM wallet relayer (0x + 64 hex): deploys KlyroPaymaster, signs what it sponsors and submits
    * the operations. Its own key, apart from BASE_RELAYER_KEY, so CCTP keeps its own funded key.
    */

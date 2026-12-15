@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Banknote, BookUser, Code2, Coins, Gift, History, LineChart, Repeat, Settings, ShieldCheck, type LucideIcon } from 'lucide-react'
+import { ArrowLeftRight, Banknote, Bitcoin, BookUser, Code2, Coins, Gift, History, LineChart, Repeat, Settings, ShieldCheck, type LucideIcon } from 'lucide-react'
 import { HomeIcon, ReceiveIcon, SendIcon } from '../../components/NavIcons'
 
 export type NavItem = { to: string; label: string; icon: LucideIcon; end?: boolean; match?: string[]; soon?: boolean }
@@ -16,6 +16,8 @@ export const receive: NavItem = { to: '/app/receive', label: 'Receive', icon: Re
 export const buy: NavItem = { to: '/app/buy', label: 'Buy', icon: Banknote, match: ['/app/cash-out', '/app/bills', '/app/stellar-bills'] }
 /** Swap between the tokens in your wallet (Stellar and Starknet). */
 export const swap: NavItem = { to: '/app/swap', label: 'Swap', icon: ArrowLeftRight }
+/** Real Bitcoin, held with a key made from your passkey. */
+export const bitcoin: NavItem = { to: '/app/bitcoin', label: 'Bitcoin', icon: Bitcoin }
 export const activity: NavItem = { to: '/app/history', label: 'History', icon: History }
 export const security: NavItem = { to: '/app/security', label: 'Security', icon: ShieldCheck, match: ['/app/guardian'] }
 export const automations: NavItem = { to: '/app/recurring', label: 'Automations', icon: Repeat }
@@ -24,7 +26,7 @@ export const settings: NavItem = { to: '/app/settings', label: 'Settings', icon:
 
 export const groups: { name: string; items: NavItem[] }[] = [
   // What people do every day, most used first.
-  { name: 'Money', items: [overview, activity, pay, receive, buy, swap] },
+  { name: 'Money', items: [overview, activity, pay, receive, buy, swap, bitcoin] },
   // Who you pay, what runs by itself, and the rules that protect it all.
   { name: 'Manage', items: [recipients, automations, security] },
   {

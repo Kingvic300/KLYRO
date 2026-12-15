@@ -7,7 +7,9 @@ import { ApiError, notFound, unavailable } from '../exception/errors'
 import { rateLimit } from '../utils/ratelimit'
 import { event } from './stellar/events'
 import { onrampOff, openOrder, refresh } from './stellar/onramp'
-import { buyDestinations, buyOff, buyQuote, findDestination, publicBuy } from './stellar/buy'
+import { btcBalance, btcOff, validBtcAddress } from '../gateway/btc'
+import { identityOf } from './identity.service'
+import { btcAddressOf, buyDestinations, buyOff, buyQuote, findDestination, publicBuy } from './stellar/buy'
 
 /** Buy any token with naira: options, a quote, the order, and its one status (service/stellar/buy.ts). */
 @Injectable()
@@ -69,5 +71,38 @@ export class BuyService {
     const o = onrampOff(ctx) ? rows[0] : await refresh(ctx, rows[0]).catch(() => rows[0])
     const b = o.bridge_id ? (await ctx.db.query('select * from bridge_orders where id = $1', [o.bridge_id])).rows[0] ?? null : null
     return { order: publicBuy(o, b) }
+  }
+
+  /** The Bitcoin address this account registered, and what is at it. */
+  async btc(address: string) {
+    const ctx = this.ctx
+    const why = btcOff(ctx)
+    if (why) return { enabled: false, reason: why, address: null, sats: 0, pendingSats: 0 }
+    const who = await identityOf(ctx, address)
+    const a = who ? await btcAddressOf(ctx, who.id) : null
+    if (!a) return { enabled: true, address: null, sats: 0, pendingSats: 0 }
+    const b = await btcBalance(ctx, a).catch(() => null)
+    return { enabled: true, address: a, sats: b?.sats ?? 0, pendingSats: b?.pendingSats ?? 0, balanceKnown: !!b }
+  }
+
+  /**
+   * Registers the address the app derived from the passkey. Set once: the same address again is fine, a different one
+   * is refused, so a stolen sign-in cannot redirect purchases.
+   */
+  async registerBtc(address: string, body: Reader) {
+    const ctx = this.ctx
+    const why = btcOff(ctx)
+    if (why) throw unavailable(why, 'btc_off')
+    await rateLimit(ctx.redis, `btc:reg:${address}`, 10, 3600)
+    const i = body(z.object({ address: z.string().max(100) }))
+    if (!validBtcAddress(i.address)) throw new ApiError(400, 'bad_address', 'That is not a Bitcoin SegWit address (bc1q…).')
+    const who = await identityOf(ctx, address)
+    if (!who) throw notFound('No account for this wallet.')
+    const { rows } = await ctx.db.query<{ address: string }>(
+      'insert into btc_wallets (identity_id, address) values ($1, $2) on conflict (identity_id) do update set address = btc_wallets.address returning address',
+      [who.id, i.address],
+    )
+    if (rows[0].address !== i.address) throw new ApiError(409, 'btc_address_set', 'This account already has a Bitcoin address, and it cannot be changed.')
+    return this.btc(address)
   }
 }

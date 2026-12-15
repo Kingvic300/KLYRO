@@ -767,6 +767,20 @@ export interface BuyOrder {
   note: string | null
   createdAt: string
 }
+/** The Bitcoin address this wallet derived from its passkey, and what is at it. Klyro never holds the key. */
+export interface BtcWallet {
+  enabled: boolean
+  reason?: string
+  address: string | null
+  sats: number
+  pendingSats: number
+  balanceKnown?: boolean
+}
+export const btc = {
+  get: (address: string) => call<BtcWallet>('GET', `/v1/stellar/accounts/${address}/btc`, undefined, true),
+  register: (address: string, btcAddress: string) => call<BtcWallet>('PUT', `/v1/stellar/accounts/${address}/btc`, { address: btcAddress }, true),
+}
+
 /** Buy any token with naira (₦ → Linq → USDC → NEAR Intents → your account there). */
 export const buy = {
   options: (address: string) => call<{ enabled: boolean; reason?: string; minNgn?: number; maxNgn?: number; destinations: BuyDestination[] }>('GET', `/v1/stellar/accounts/${address}/buy/options`, undefined, true),
