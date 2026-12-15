@@ -6,6 +6,7 @@ import { NetworkGuard, RateLimit, SessionGuard } from '../guards/auth.guards'
 import { SystemService } from '../service/system.service'
 import type { Ctx } from '../configuration/context'
 import { InjectCtx } from '../configuration/ctx'
+import { rateLimit } from '../utils/ratelimit'
 
 const clientError = z.object({
   message: z.string().min(1).max(500),
@@ -25,7 +26,9 @@ export class SystemController {
   @Post('client-errors')
   @HttpCode(204)
   @UseGuards(RateLimit('client-errors', 20, 60))
-  clientError(@ZBody(clientError) e: z.infer<typeof clientError>) {
+  async clientError(@ZBody(clientError) e: z.infer<typeof clientError>) {
+    // One caller can rotate addresses, so everyone together is capped too: Admin's list cannot be flooded.
+    await rateLimit(this.ctx.redis, 'client-errors:all', 600, 3600)
     this.ctx.log.error({ path: e.path, browser: e.browser, err: { message: e.message, stack: e.stack } }, 'browser error')
   }
 
