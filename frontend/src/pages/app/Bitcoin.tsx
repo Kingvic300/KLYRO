@@ -73,7 +73,14 @@ function BitcoinCard() {
             <li className="flex gap-3"><Info className="mt-0.5 size-5 shrink-0 text-dim" /><span>If you lose this passkey, you lose access to the Bitcoin in it. Back up your passkey and your recovery.</span></li>
           </ul>
           {!device.ok ? (
-            <p role="alert" className="rounded-xl bg-warn/10 px-4 py-3 text-sm"><span className="font-medium">{device.reason}</span> {device.fix}</p>
+            <div className="space-y-4">
+              <p role="alert" className="rounded-xl bg-warn/10 px-4 py-3 text-sm"><span className="font-medium">{device.reason}</span> {device.fix}</p>
+              {/* A link to this page, not a passkey code: the phone opens Klyro and makes the wallet there. */}
+              <div className="flex flex-col items-center gap-3 sm:flex-row sm:gap-5">
+                <QrCode url={`${location.origin}/app/bitcoin`} scanLine={false} />
+                <p className="text-sm text-dim">Scan this with your phone camera. It opens this page in Klyro on your phone, where you can make the Bitcoin wallet.</p>
+              </div>
+            </div>
           ) : (
             <Button variant="primary" className="w-full" disabled={busy} onClick={create}>
               {busy ? <><Loader2 className="size-4 animate-spin" /> Waiting for your passkey…</> : <><BitcoinIcon className="size-4" /> Make my Bitcoin wallet</>}
