@@ -210,7 +210,7 @@ function StaffPanel({ address }: { address: string }) {
         )}
         {(can(role, 'notes') || can(role, 'lock')) && (
           <div className="flex flex-wrap items-end gap-2">
-            <Input aria-label="Note or reason" placeholder="Write a note, or the reason for locking" value={text} onChange={(e) => setText(e.target.value)} className="min-w-64 flex-1" />
+            <Input aria-label="Note or reason" placeholder="Write a note, or the reason for locking" value={text} onChange={(e) => setText(e.target.value)} className="min-w-0 flex-1 basis-full sm:min-w-64 sm:basis-0" />
             {can(role, 'notes') && (
               <Button disabled={busy || text.trim().length < 2} onClick={() => act(() => api.addNote(address, text.trim()), 'Note saved.')}>
                 Save note
