@@ -8,7 +8,8 @@ import { nairaChanged } from '../../lib/nairaStatus'
 import { toast, ErrorToast } from '../../components/Toast'
 import { cashout } from '../../lib/stellar'
 import { problemOf, type ConnectProblem } from '../../lib/connectResult'
-import { Select } from '../../components/Select'
+import { BankPicker } from '../../components/BankPicker'
+import { rememberBank } from '../../lib/banks'
 
 const naira = (n: number | string) => `₦${Number(n).toLocaleString(undefined, { maximumFractionDigits: 2 })}`
 
@@ -125,6 +126,7 @@ export function CashOutFlow({
       const sent = await reviewStellarLater(
         async () => {
           const q = (got.q = await cashout.create(address, { bankCode, accountNumber: account, amountNgn: ngn, viaApp: embedded?.appId }))
+          rememberBank(bankCode)
           return { action: q.action, requestId: q.requestId }
         },
         {
@@ -160,7 +162,7 @@ export function CashOutFlow({
     <div className="space-y-4">
       <Panel label="Send to a bank account" aside={<Banknote className="size-3.5 text-dim" />}>
         <div className="space-y-3 p-5">
-          <Select label="Bank" placeholder="Choose a bank" value={bankCode} onChange={setBankCode} options={opts.banks.map((b) => ({ value: b.code, label: b.name }))} />
+          <BankPicker banks={opts.banks} value={bankCode} onChange={setBankCode} />
           <Field label="Account number" inputMode="numeric" maxLength={10} value={account} onChange={(e) => setAccount(e.target.value.replace(/\D/g, '').slice(0, 10))} />
           {checking && <Skeleton className="h-5 w-48" />}
           {name && (
