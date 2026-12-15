@@ -133,18 +133,18 @@ export default function Overview() {
             const body = (
               <>
                 <p className="text-sm text-dim">{f.label}</p>
-                <p className="mt-1 font-display text-[28px] font-semibold tracking-tight num">{f.value}</p>
+                <p className="mt-1 font-display text-[clamp(1.25rem,6vw,1.75rem)] font-semibold tracking-tight [overflow-wrap:anywhere] num">{f.value}</p>
                 <p className="text-sm text-dim">{f.sub}</p>
               </>
             )
             // The last tile takes whatever is left of its row, so no gap shows.
             const span = i === figures.length - 1 ? cx(figures.length % 2 === 1 && 'col-span-2', ['md:col-span-1', 'md:col-span-4', 'md:col-span-3', 'md:col-span-2'][figures.length % 4]) : ''
             return f.to ? (
-              <Link key={f.label} to={f.to} className={cx('p-5 hover:!bg-ink', span)}>
+              <Link key={f.label} to={f.to} className={cx('p-4 hover:!bg-ink sm:p-5', span)}>
                 {body}
               </Link>
             ) : (
-              <div key={f.label} className={cx('p-5', span)}>
+              <div key={f.label} className={cx('p-4 sm:p-5', span)}>
                 {body}
               </div>
             )
@@ -153,19 +153,19 @@ export default function Overview() {
       )}
 
       <h2 className="mt-10 font-display text-xl font-semibold">Work queues</h2>
-      <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
+      <ul className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-6">
         {queues.map((q) => (
           <li key={q.key}>
-            <Link to={q.to} className="group flex h-full flex-col card p-5 transition-colors hover:!border-acid">
+            <Link to={q.to} className="group flex h-full flex-col card p-4 transition sm:p-5-colors hover:!border-acid">
               <span className="flex items-center justify-between">
                 <span className={cx('grid size-10 place-items-center rounded-xl', count(q.key) ? 'bg-warn/12 text-warn' : 'bg-ink')}>
                   <q.icon className="size-[18px]" />
                 </span>
                 <ArrowRight className="size-[18px] text-dim transition-transform group-hover:translate-x-0.5" />
               </span>
-              <span className="mt-4 font-display text-[32px] font-semibold tracking-tight num">{count(q.key)}</span>
+              <span className="mt-3 font-display text-3xl font-semibold tracking-tight num sm:mt-4 sm:text-[32px]">{count(q.key)}</span>
               <span className="font-semibold">{q.label}</span>
-              <span className="mt-1 text-sm text-dim">{q.note}</span>
+              <span className="mt-1 hidden text-sm text-dim sm:block">{q.note}</span>
             </Link>
           </li>
         ))}

@@ -38,9 +38,9 @@ export default function Treasury() {
         <>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5 [&>*]:!rounded-3xl [&>*]:!border-0">
             {[...totals].map(([asset, total]) => (
-              <div key={asset} className={'card p-5'}>
+              <div key={asset} className="card p-4 sm:p-5">
                 <p className="text-[13px] font-semibold">{asset}</p>
-                <p className="mt-2 font-display text-2xl font-semibold text-fg num">{num(total, 4)}</p>
+                <p className="mt-2 font-display text-xl font-semibold text-fg [overflow-wrap:anywhere] num sm:text-2xl">{num(total, 4)}</p>
                 <p className="text-xs text-dim">All wallets</p>
               </div>
             ))}

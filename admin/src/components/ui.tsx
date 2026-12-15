@@ -72,16 +72,16 @@ export function Stat({ label, value, sub, tone, to }: { label: string; value: Re
   const body = (
     <>
       <p className="text-sm text-dim">{label}</p>
-      <p className={cx('mt-1.5 font-display text-3xl leading-none font-bold tracking-tight num', tone === 'bad' && 'text-bad', tone === 'warn' && 'text-warn')}>{value}</p>
+      <p className={cx('mt-1.5 font-display text-2xl leading-none font-bold tracking-tight [overflow-wrap:anywhere] num sm:text-3xl', tone === 'bad' && 'text-bad', tone === 'warn' && 'text-warn')}>{value}</p>
       {sub && <p className="mt-2 text-xs text-dim">{sub}</p>}
     </>
   )
   return to ? (
-    <Link to={to} className="card block p-5 transition-colors hover:bg-ink">
+    <Link to={to} className="card block p-4 transition-colors hover:bg-ink sm:p-5">
       {body}
     </Link>
   ) : (
-    <div className="card p-5">{body}</div>
+    <div className="card p-4 sm:p-5">{body}</div>
   )
 }
 
