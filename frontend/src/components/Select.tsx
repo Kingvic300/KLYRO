@@ -265,7 +265,7 @@ function Dropdown<T extends string>({
                     )}
                   >
                     <span className="flex min-w-0 items-center gap-2.5">
-                      {o.image && <OptionImage src={o.image} />}
+                      {o.image ? <OptionImage src={o.image} /> : options.some((x) => x.image) ? <span className="grid size-6 shrink-0 place-items-center rounded-full bg-raise text-[10px] font-bold text-dim">{o.label.trim()[0]?.toUpperCase()}</span> : null}
                       <span className="truncate">{o.label}</span>
                     </span>
                     {o.value === value && <Check className="size-3.5 shrink-0" />}

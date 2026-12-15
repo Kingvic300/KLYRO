@@ -2,7 +2,7 @@ import { Check } from 'lucide-react'
 import { cx } from './ui'
 import { Select } from './Select'
 import { useState } from 'react'
-import { bankLogo, popularBanks, recentBankCodes, type Bank } from '../lib/banks'
+import { bankImage, bankLogo, popularBanks, recentBankCodes, type Bank } from '../lib/banks'
 
 const initials = (name: string) =>
   name
@@ -66,7 +66,7 @@ export function BankPicker({ banks, value, onChange }: { banks: Bank[]; value: s
           </div>
         </div>
       )}
-      <Select label="Any other bank" placeholder="Find any bank in Nigeria" searchable value={value} onChange={onChange} options={banks.map((b) => ({ value: b.code, label: b.name }))} />
+      <Select label="Any other bank" placeholder="Find any bank in Nigeria" searchable value={value} onChange={onChange} options={banks.map((b) => ({ value: b.code, label: b.name, image: bankImage(b.name) }))} />
     </div>
   )
 }

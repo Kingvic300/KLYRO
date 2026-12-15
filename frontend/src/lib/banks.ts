@@ -1,3 +1,4 @@
+import { BANK_LOGOS } from './bankLogos'
 /** The nine banks most people cash out to, matched by name against the live list (codes change, names do not). */
 export const POPULAR: { key: string; label: string; match: RegExp }[] = [
   { key: 'opay', label: 'OPay', match: /opay|paycom/i },
@@ -43,4 +44,17 @@ export function rememberBank(code: string) {
   } catch {
     /* storage full or blocked: recents are a convenience */
   }
+}
+
+const clean = (n: string) =>
+  n
+    .toLowerCase()
+    .replace(/\(.*?\)/g, '')
+    .replace(/\b(bank|plc|limited|ltd|microfinance|mfb|nigeria|ng|of|the|and|psb)\b/g, '')
+    .replace(/[^a-z0-9]/g, '')
+
+/** The logo for a bank by its name, or undefined when none is bundled. */
+export function bankImage(name: string): string | undefined {
+  const slug = BANK_LOGOS[clean(name)]
+  return slug ? `/banks/${slug}.webp` : undefined
 }
