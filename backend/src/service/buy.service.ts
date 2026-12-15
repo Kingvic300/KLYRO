@@ -7,7 +7,7 @@ import { ApiError, notFound, unavailable } from '../exception/errors'
 import { rateLimit } from '../utils/ratelimit'
 import { event } from './stellar/events'
 import { onrampOff, openOrder, refresh } from './stellar/onramp'
-import { btcBalance, btcOff, validBtcAddress } from '../gateway/btc'
+import { btcBalance, btcBroadcast, btcFees, btcOff, btcUtxos, validBtcAddress } from '../gateway/btc'
 import { identityOf } from './identity.service'
 import { assertRouteCap, btcAddressOf, buyDestinations, buyOff, buyQuote, findDestination, publicBuy } from './stellar/buy'
 
@@ -105,5 +105,34 @@ export class BuyService {
     )
     if (rows[0].address !== i.address) throw new ApiError(409, 'btc_address_set', 'This account already has a Bitcoin address, and it cannot be changed.')
     return this.btc(address)
+  }
+
+  /** What the phone needs to build a send: this wallet's outputs and the current fee rates. Only the registered address. */
+  async btcSendInfo(address: string) {
+    const ctx = this.ctx
+    const why = btcOff(ctx)
+    if (why) throw unavailable(why, 'btc_off')
+    await rateLimit(ctx.redis, `btc:info:${address}`, 60, 3600)
+    const who = await identityOf(ctx, address)
+    const a = who ? await btcAddressOf(ctx, who.id) : null
+    if (!a) throw new ApiError(404, 'no_btc_wallet', 'Make your Bitcoin wallet first.')
+    const [utxos, fees] = await Promise.all([btcUtxos(ctx, a), btcFees(ctx)]).catch(() => {
+      throw unavailable('Bitcoin network data is not available right now. Try again in a moment.', 'btc_data')
+    })
+    return { address: a, utxos, fees }
+  }
+
+  /** Passes a signed transaction to the network. Its first input must spend from this account's own address. */
+  async btcBroadcast(address: string, body: Reader) {
+    const ctx = this.ctx
+    const why = btcOff(ctx)
+    if (why) throw unavailable(why, 'btc_off')
+    await rateLimit(ctx.redis, `btc:send:${address}`, 20, 3600)
+    const i = body(z.object({ hex: z.string().regex(/^[0-9a-fA-F]{120,40000}$/) }))
+    try {
+      return { txid: await btcBroadcast(ctx, i.hex) }
+    } catch (e) {
+      throw new ApiError(422, 'btc_rejected', `The network did not accept the transaction: ${(e as Error).message}`)
+    }
   }
 }

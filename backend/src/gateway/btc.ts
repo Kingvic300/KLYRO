@@ -39,3 +39,26 @@ export async function btcArrived(ctx: Ctx, txid: string, address: string): Promi
   const t = await esplora<{ status: { confirmed: boolean }; vout: { scriptpubkey_address?: string; value: number }[] }>(ctx, `/tx/${txid}`)
   return t.status.confirmed && t.vout.some((o) => o.scriptpubkey_address === address && o.value > 0)
 }
+
+export interface BtcUtxo { txid: string; vout: number; value: number; confirmed: boolean }
+
+/** Spendable outputs at an address. Only confirmed ones are spent by the app; unconfirmed are listed so it can say so. */
+export async function btcUtxos(ctx: Ctx, address: string): Promise<BtcUtxo[]> {
+  const r = await esplora<{ txid: string; vout: number; value: number; status: { confirmed: boolean } }[]>(ctx, `/address/${address}/utxo`)
+  return r.map((u) => ({ txid: u.txid, vout: u.vout, value: u.value, confirmed: u.status.confirmed }))
+}
+
+/** Fee rates in sat/vB: next block, about 30 minutes, about an hour, and the lowest the network relays. */
+export async function btcFees(ctx: Ctx) {
+  const r = await esplora<{ fastestFee: number; halfHourFee: number; hourFee: number; minimumFee: number }>(ctx, '/v1/fees/recommended')
+  return { fast: r.fastestFee, normal: r.halfHourFee, slow: r.hourFee, min: r.minimumFee }
+}
+
+/** Sends a transaction the phone already signed. Klyro never sees a key: it only passes the bytes on. */
+export async function btcBroadcast(ctx: Ctx, hex: string): Promise<string> {
+  const r = await fetch(`${ctx.cfg.BTC_API_URL.replace(/\/$/, '')}/tx`, { method: 'POST', body: hex, headers: { 'content-type': 'text/plain' }, signal: AbortSignal.timeout(15_000) })
+  const t = (await r.text()).trim()
+  if (!r.ok) throw new Error(t.slice(0, 200) || `Bitcoin API ${r.status}`)
+  if (!/^[0-9a-f]{64}$/i.test(t)) throw new Error('The network did not return a transaction id.')
+  return t
+}

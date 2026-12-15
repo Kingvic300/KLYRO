@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Bitcoin as BitcoinIcon, Info, Loader2, ShieldCheck, Smartphone } from 'lucide-react'
+import { BtcSend } from '../../components/BtcSend'
 import { QrCode } from '../../components/QrCode'
 import { toast } from '../../components/Toast'
 import { Button, CopyText, Panel, SkeletonPanel } from '../../components/ui'
@@ -20,6 +21,7 @@ export function BitcoinCard() {
   const [w, setW] = useState<BtcWallet | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [sending, setSending] = useState(false)
   const device = btcDevice()
 
   const load = useCallback(() => {
@@ -82,6 +84,7 @@ export function BitcoinCard() {
 
   return (
     <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      {sending ? <BtcSend address={w.address} onDone={() => { setSending(false); load() }} /> : (
       <Panel label="Balance">
         <div className="space-y-1 p-5">
           <p className="font-display text-3xl font-semibold tabular-nums [overflow-wrap:anywhere]">{btcText(w.sats)} <span className="text-lg text-dim">BTC</span></p>
@@ -89,10 +92,12 @@ export function BitcoinCard() {
           {w.pendingSats > 0 && <p className="text-sm text-dim">{btcText(w.pendingSats)} BTC on its way, waiting for confirmation.</p>}
           <div className="pt-3">
             <Link to="/app/buy" className="inline-flex h-11 items-center rounded-full bg-acid px-5 text-sm font-medium text-acid-fg">Buy Bitcoin with naira</Link>
+            {w.sats > 0 && device.ok && <button type="button" onClick={() => setSending(true)} className="ml-2 inline-flex h-11 items-center rounded-full border border-line px-5 text-sm font-medium">Send</button>}
           </div>
-          <p className="pt-3 text-sm text-dim">Sending Bitcoin out of Klyro is not ready yet. You can receive and buy.</p>
+          {w.sats > 0 && !device.ok && <p className="pt-3 text-sm text-dim">To send Bitcoin, open Klyro on your phone: the key is made there from your passkey.</p>}
         </div>
       </Panel>
+      )}
       <Panel label="Receive Bitcoin">
         <div className="flex flex-col items-center gap-4 p-5">
           <QrCode url={`bitcoin:${w.address}`} scanLine={false} />

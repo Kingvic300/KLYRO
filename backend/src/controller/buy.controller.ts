@@ -26,6 +26,19 @@ export class BuyController {
     return this.svc.registerBtc(wallet, body)
   }
 
+  @Get('accounts/:address/btc/send-info')
+  @UseGuards(StellarAuthGuard)
+  btcSendInfo(@StellarAddress() wallet: string) {
+    return this.svc.btcSendInfo(wallet)
+  }
+
+  @Post('accounts/:address/btc/broadcast')
+  @HttpCode(200)
+  @UseGuards(StellarAuthGuard)
+  btcBroadcast(@StellarAddress() wallet: string, @BodyReader() body: Reader) {
+    return this.svc.btcBroadcast(wallet, body)
+  }
+
   @Post('accounts/:address/buy/quote')
   @HttpCode(200)
   @UseGuards(StellarAuthGuard)

@@ -779,6 +779,11 @@ export interface BtcWallet {
 export const btc = {
   get: (address: string) => call<BtcWallet>('GET', `/v1/stellar/accounts/${address}/btc`, undefined, true),
   register: (address: string, btcAddress: string) => call<BtcWallet>('PUT', `/v1/stellar/accounts/${address}/btc`, { address: btcAddress }, true),
+  /** What the phone needs to build a send: this wallet's outputs and the fee rates (sat/vB). */
+  sendInfo: (address: string) =>
+    call<{ address: string; utxos: { txid: string; vout: number; value: number; confirmed: boolean }[]; fees: { fast: number; normal: number; slow: number; min: number } }>('GET', `/v1/stellar/accounts/${address}/btc/send-info`, undefined, true),
+  /** Passes a transaction signed on the phone to the Bitcoin network. */
+  broadcast: (address: string, hex: string) => call<{ txid: string }>('POST', `/v1/stellar/accounts/${address}/btc/broadcast`, { hex }, true),
 }
 
 /** Buy any token with naira (₦ → Linq → USDC → NEAR Intents → your account there). */
@@ -1622,7 +1627,7 @@ export const CHAINS: Record<ChainId, { name: string; why: string }> = {
   base: { name: 'Base', why: 'Low-fee Ethereum layer 2 with USDC.' },
   starknet: { name: 'Starknet', why: 'Native account abstraction and the Cairo ecosystem.' },
   sui: { name: 'Sui', why: 'Object-based assets, games and Move apps.' },
-  bitcoin: { name: 'Bitcoin', why: 'Watch only: BTC balance, confirmed and pending. Klyro holds no Bitcoin keys and cannot send BTC.' },
+  bitcoin: { name: 'Bitcoin', why: 'BTC balance, buy and send. The key is made on your phone from your passkey; Klyro holds no Bitcoin keys.' },
   bnb: { name: 'BNB Chain', why: 'Watch only: BNB and Binance-Peg USDC (bridged by Binance, not issued by Circle).' },
   tron: { name: 'Tron', why: 'Watch only: TRX and USDT, the stablecoin most used on Tron.' },
   arbitrum: { name: 'Arbitrum', why: 'Watch only: ETH and native USDC on Arbitrum One.' },
