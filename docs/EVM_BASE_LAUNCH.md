@@ -113,3 +113,28 @@ the server signs. The owner address can withdraw what is left of the deposit.
 - Ethereum: only after its gas float is funded.
 - Lock, limits, allowlist and guardian recovery: audit and deploy `KlyroSmartWallet.sol`, close the gaps
   in `contracts/evm/README.md`, then upgrade wallets one by one.
+
+## 8. Withdrawing: how much is safe
+
+Two balances, two rules.
+
+**Send fees** (at `EVM_FEE_COLLECTOR`, or the relayer if unset). Take them out any time. If the collector is
+the relayer, leave **0.002 ETH** on it for its own gas and move the rest, USDC included, to your own address.
+
+**Paymaster deposit** (the gas float). Sends stop when it reaches zero, so only withdraw the surplus.
+
+    keep      = the larger of 0.005 ETH and 30 days of what it has actually burned, doubled
+    burn/day  = (deposit at start + top-ups - deposit now) / days since the first send
+    withdraw  = deposit now - keep       (nothing, if that is negative)
+
+- **First week: withdraw nothing.** There is no measured burn yet. Run the test plan, then use the first
+  7 days of real sends to set `burn/day`.
+- **Example:** it burned 0.0004 ETH a day, so keep = max(0.005, 30 x 0.0004 x 2 = 0.024) = 0.024 ETH. With
+  0.03 ETH in the deposit, withdraw at most 0.006 ETH.
+- **Read the numbers:** `getDeposit()` on the paymaster, or `balanceOf(paymaster)` on the EntryPoint
+  `0x5FF137D4b0FDCD49DcA30c7CF57E578a026d2789`, both on basescan. The wallet's own EVM home endpoint also
+  returns the deposit per network.
+- **Never withdraw it all** while wallets are live: the next send fails until the owner tops it up. A
+  Base gas spike raises the burn, which is why the rule doubles it.
+- Withdraw in one transaction from the owner address: `withdrawTo(your address, amount)` on the paymaster.
+  Check the address and the amount twice. It cannot be undone.
