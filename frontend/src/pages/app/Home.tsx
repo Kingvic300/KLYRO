@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { TokenLogo } from '../../components/TokenLogo'
+import { TokenLogo, NetworkLogo } from '../../components/TokenLogo'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { motion } from 'motion/react'
 import { ArrowRight, Banknote, ChevronDown, Plus, Receipt } from 'lucide-react'
@@ -14,6 +14,7 @@ import { useWalletBalances } from '../../components/StarknetState'
 import { UsernameRenewal } from '../../components/Username'
 import { Panel, Skeleton, SkeletonLines, cx, rise } from '../../components/ui'
 import { useStore } from '../../lib/store'
+import { useUsdcNetworks } from '../../components/UsdcNetworks'
 import { useWorth, type Worth } from '../../lib/worth'
 import { useMySolana, useWithSolana } from '../../lib/solanaWallet'
 import { ngn as ngnFmt, token, usd } from '../../lib/format'
@@ -193,6 +194,7 @@ function Tokens({ balances }: { balances?: Record<string, string> }) {
                   <TokenLogo symbol={r.symbol} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium">{TOKEN_NAMES[r.symbol] ?? r.symbol}</span>
+                    {r.symbol === 'USDC' && <UsdcWhere />}
                     {r.change !== 0 && r.symbol !== 'USDC' && r.symbol !== 'USDT' && (
                       <span className={cx('block text-xs tabular-nums', r.change >= 0 ? 'text-mint' : 'text-bad')}>
                         {r.change >= 0 ? '+' : '−'}
@@ -261,5 +263,21 @@ function Trend({ now, rows, worth }: { now: number | null; rows: Row[] | null; w
         <span className="ml-1 font-normal text-dim">this week</span>
       </span>
     </div>
+  )
+}
+
+/** Under the USDC row: where the dollars are, when they are on more than one network. */
+function UsdcWhere() {
+  const { rows } = useUsdcNetworks()
+  if (!rows || rows.length < 2) return null
+  return (
+    <span className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-dim">
+      {rows.slice(0, 4).map((r) => (
+        <span key={r.network} className="inline-flex items-center gap-1 tabular-nums">
+          <NetworkLogo network={r.network} className="size-3.5" />
+          {r.amount.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+        </span>
+      ))}
+    </span>
   )
 }

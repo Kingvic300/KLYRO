@@ -1,3 +1,4 @@
+import { UsdcByNetwork } from '../../components/UsdcNetworks'
 import { TokenLogo } from '../../components/TokenLogo'
 import { useEffect, useMemo, useState } from 'react'
 import { motion } from 'motion/react'
@@ -144,6 +145,7 @@ function Inner() {
           </p>
         </div>
       </Panel>
+      <UsdcByNetwork className="lg:self-start" />
       <Panel className="lg:self-start" label="Allocation">
         <div className="p-5">
           <Allocation parts={[...rows.map((r) => ({ label: r.s, v: r.value })), ...(extra ? [{ label: 'Solana tokens', v: extra }] : [])]} />
