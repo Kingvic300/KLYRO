@@ -29,16 +29,23 @@ import { suiHome } from '../sui/home'
 import { btcArrived, btcOff } from '../../gateway/btc'
 import { evmNet, evmNets, publicClient, walletAddressOf } from '../../gateway/evm-wallet'
 import type { Address, Hex } from 'viem'
-import { paymasterTransfer } from './core'
+import { Address as StellarAddress, nativeToScVal, xdr } from '@stellar/stellar-sdk'
+import { paymasterInvoke, paymasterTransfer, read } from './core'
 import { fromUnits, muxed, toUnits } from './actions'
 import { stellarNet, tokens, type StellarDeployment } from './net'
 import { CHAINS, bridgeOff, catalog, oc, refundTo } from './bridge'
 import { onrampRate } from './onramp'
+import { swapFeeOn } from './wallet'
 
 /** NEAR Intents chain → the Klyro EVM wallet network, for the chains Klyro's EVM wallet runs on. */
 const EVM_NET: Record<string, string> = { eth: 'ethereum', base: 'base', monad: 'monad' }
 /** NEAR Intents chain → Klyro chain, for chains where Klyro checks arrival itself. */
 const KLYRO_CHAIN: Record<string, string> = { sui: 'sui', btc: 'btc', ...EVM_NET }
+
+/** The synthetic destination for XLM on Stellar, delivered by a Soroswap swap and not by the bridge. */
+export const XLM_ASSET = 'klyro:stellar:xlm'
+/** Slippage allowed on that swap, in basis points. */
+const XLM_SLIPPAGE_BPS = 100
 
 export interface BuyDestination {
   assetId: string
@@ -78,7 +85,7 @@ export async function buyDestinations(ctx: Ctx, address: string): Promise<BuyDes
   // Bitcoin: the one address the buyer's app derived from their passkey. Only the native coin, only when they have one.
   const btcHome = btcOff(ctx) ? null : await btcAddressOf(ctx, who.id)
   const { all } = await catalog(ctx)
-  return (all as { assetId: string; blockchain: string; symbol: string; decimals: number; price?: number; contractAddress?: string }[])
+  const listed = (all as { assetId: string; blockchain: string; symbol: string; decimals: number; price?: number; contractAddress?: string }[])
     .flatMap((t) => {
       const evm = evmOn.get(EVM_NET[t.blockchain] ?? '')
       if (EVM_NET[t.blockchain]) {
@@ -98,6 +105,9 @@ export async function buyDestinations(ctx: Ctx, address: string): Promise<BuyDes
       return [{ assetId: t.assetId, chain: t.blockchain, chainName: CHAINS[t.blockchain].name, symbol: t.symbol, decimals: t.decimals, token: tokenOf(t), recipient, priceUsd: t.price ?? null }]
     })
     .sort((a, b) => a.chainName.localeCompare(b.chainName) || a.symbol.localeCompare(b.symbol))
+  // XLM on Stellar: not a bridge route. Klyro swaps the USDC for it on Soroswap, from the paymaster, and sends it to the account.
+  const xlm: BuyDestination[] = stellarNet(ctx) ? [{ assetId: XLM_ASSET, chain: 'stellar', chainName: 'Stellar', symbol: 'XLM', decimals: 7, token: null, recipient: address, priceUsd: null }] : []
+  return [...listed, ...xlm]
 }
 
 /** The Bitcoin address this person registered, or null. */
@@ -173,11 +183,37 @@ export async function findDestination(ctx: Ctx, address: string, assetId: string
   return d
 }
 
+/** Soroswap's live price for `amountIn` USDC (7 dp units) into XLM, and the least Klyro accepts. Throws when there is no route. */
+async function xlmSwapQuote(n: StellarDeployment, amountIn: bigint) {
+  const t = tokens(n)
+  const amounts = (await read(n, n.swapRouter, 'router_get_amounts_out', [nativeToScVal(amountIn, { type: 'i128' }), xdr.ScVal.scvVec([new StellarAddress(t.USDC.contract).toScVal(), new StellarAddress(t.XLM.contract).toScVal()])])) as bigint[]
+  const out = BigInt(amounts[amounts.length - 1])
+  if (out <= 0n) throw new Error('Soroswap quoted nothing')
+  return { out, min: (out * BigInt(10_000 - XLM_SLIPPAGE_BPS)) / 10_000n }
+}
+
 /** What ₦amount buys of a token, delivered to the buyer's account there. Nothing is ordered. */
 export async function buyQuote(ctx: Ctx, address: string, amountNgn: number, assetId: string) {
   const n = stellarNet(ctx)!
   const d = await findDestination(ctx, address, assetId)
   const s = await split(ctx, amountNgn)
+  if (d.assetId === XLM_ASSET) {
+    const delivered = s.usdc - s.onrampFee
+    const fee = swapFeeOn(ctx, delivered)
+    const x = await xlmSwapQuote(n, delivered - fee).catch(() => {
+      throw unavailable('Soroswap has no price for XLM right now. Try again in a moment, or buy USDC.', 'no_route')
+    })
+    return {
+      amountNgn,
+      rate: s.rate,
+      usdc: fromUnits(s.usdc),
+      fees: { klyroUsdc: fromUnits(s.onrampFee + fee), bridgeUsdc: '0' },
+      expectedOut: fromUnits(x.out),
+      minOut: fromUnits(x.min),
+      timeEstimateSecs: 600,
+      to: { chain: d.chain, chainName: d.chainName, symbol: d.symbol, recipient: d.recipient },
+    }
+  }
   const q = await ocQuote(ctx, n, d, s.bridgeIn, true)
   return {
     amountNgn,
@@ -208,6 +244,7 @@ export async function bridgeOut(ctx: Ctx, n: StellarDeployment, o: Record<string
   const deliver = toUnits(o.deliver_usdc)
   const bf = buyBridgeFee(ctx, o.deliver_usdc)
   const amountIn = deliver - (bf ? toUnits(bf) : 0n)
+  if (o.dest_asset === XLM_ASSET) return deliverXlm(ctx, n, o, usdcSac, deliver)
   let q: Awaited<ReturnType<typeof ocQuote>> | null = null
   let payTo = ''
   try {
@@ -219,15 +256,7 @@ export async function bridgeOut(ctx: Ctx, n: StellarDeployment, o: Record<string
   } catch (e) {
     // No route right now: the buyer still gets their dollars, on Stellar.
     ctx.log.warn({ order: o.id, err: (e as Error).message }, 'buy: no bridge route; delivering USDC on Stellar')
-    try {
-      const sent = await paymasterTransfer(n, usdcSac, o.address, deliver, await track(ctx, `buy-direct:${o.id}`))
-      const done = await ctx.db.query(`update onramp_orders set status = 'delivered', delivered_tx = $2, error = $3, updated_at = now() where id = $1 returning *`, [o.id, sent.hash, `No route to ${o.dest_symbol} on ${CHAINS[o.dest_chain]?.name ?? o.dest_chain} when your naira arrived, so it was delivered as USDC in your Stellar account.`])
-      return done.rows[0]
-    } catch (e2) {
-      const done = await ctx.db.query(`update onramp_orders set error = $2, updated_at = now() where id = $1 returning *`, [o.id, `no bridge route, and delivering USDC failed too: ${(e2 as Error).message.slice(0, 160)}`])
-      ctx.log.error({ order: o.id, err: (e2 as Error).message }, 'buy: fallback delivery failed')
-      return done.rows[0]
-    }
+    return usdcInstead(ctx, n, o, usdcSac, deliver, `No route to ${o.dest_symbol} on ${CHAINS[o.dest_chain]?.name ?? o.dest_chain} when your naira arrived, so it was delivered as USDC in your Stellar account.`)
   }
   const id = `brg_${o.id.replace(/^onr_/, '')}`
   const { rows: b } = await ctx.db.query(
@@ -249,6 +278,60 @@ export async function bridgeOut(ctx: Ctx, n: StellarDeployment, o: Record<string
     await ctx.db.query(`update bridge_orders set error = $2, updated_at = now() where id = $1`, [id, `paying the bridge failed: ${(e as Error).message.slice(0, 160)}`])
     const done = await ctx.db.query(`update onramp_orders set error = $2, updated_at = now() where id = $1 returning *`, [o.id, `paying the bridge failed: ${(e as Error).message.slice(0, 160)}`])
     ctx.log.error({ order: o.id, err: (e as Error).message }, 'buy: paying the bridge failed')
+    return done.rows[0]
+  }
+}
+
+/** The buyer still gets their dollars: USDC to their Stellar account, with `note` saying why. A failure here is left for a person. */
+async function usdcInstead(ctx: Ctx, n: StellarDeployment, o: Record<string, any>, usdcSac: string, deliver: bigint, note: string) {
+  try {
+    const sent = await paymasterTransfer(n, usdcSac, o.address, deliver, await track(ctx, `buy-direct:${o.id}`))
+    const done = await ctx.db.query(`update onramp_orders set status = 'delivered', delivered_tx = $2, error = $3, updated_at = now() where id = $1 returning *`, [o.id, sent.hash, note])
+    return done.rows[0]
+  } catch (e2) {
+    const done = await ctx.db.query(`update onramp_orders set error = $2, updated_at = now() where id = $1 returning *`, [o.id, `delivering USDC instead failed: ${(e2 as Error).message.slice(0, 160)}`])
+    ctx.log.error({ order: o.id, err: (e2 as Error).message }, 'buy: fallback delivery failed')
+    return done.rows[0]
+  }
+}
+
+/**
+ * XLM: the paymaster swaps the buyer's USDC for XLM on Soroswap (at least the live quote less 1%), then sends the XLM to
+ * their account. If the swap cannot run (no route, price moved), they get USDC instead. Once the swap has happened the
+ * USDC is gone, so a failed XLM transfer is never retried by itself: it is recorded for a person, with the swap's hash.
+ */
+async function deliverXlm(ctx: Ctx, n: StellarDeployment, o: Record<string, any>, usdcSac: string, deliver: bigint) {
+  const t = tokens(n)
+  const amountIn = deliver - swapFeeOn(ctx, deliver)
+  let out: bigint
+  let swapHash: string
+  try {
+    if (amountIn <= 0n) throw new Error('amount too small to swap')
+    const x = await xlmSwapQuote(n, amountIn)
+    const me = new StellarAddress(n.paymaster.publicKey()).toScVal()
+    const deadline = BigInt(Math.floor(Date.now() / 1000) + 300)
+    const sent = await paymasterInvoke(
+      n,
+      n.swapRouter,
+      'swap_exact_tokens_for_tokens',
+      [nativeToScVal(amountIn, { type: 'i128' }), nativeToScVal(x.min, { type: 'i128' }), xdr.ScVal.scvVec([new StellarAddress(t.USDC.contract).toScVal(), new StellarAddress(t.XLM.contract).toScVal()]), me, nativeToScVal(deadline, { type: 'u64' })],
+      await track(ctx, `buy-xlm-swap:${o.id}`),
+    )
+    const amounts = sent.returnValue as bigint[] | undefined
+    out = amounts?.length ? BigInt(amounts[amounts.length - 1]) : x.min
+    swapHash = sent.hash
+  } catch (e) {
+    ctx.log.warn({ order: o.id, err: (e as Error).message }, 'buy: XLM swap did not run; delivering USDC on Stellar')
+    return usdcInstead(ctx, n, o, usdcSac, deliver, 'Klyro could not swap to XLM when your naira arrived, so it was delivered as USDC in your Stellar account. You can swap it to XLM in Klyro.')
+  }
+  try {
+    const sent = await paymasterTransfer(n, t.XLM.contract, o.address, out, await track(ctx, `buy-xlm-send:${o.id}`))
+    const done = await ctx.db.query(`update onramp_orders set status = 'delivered', delivered_tx = $2, updated_at = now() where id = $1 returning *`, [o.id, sent.hash])
+    return done.rows[0]
+  } catch (e) {
+    const why = `swapped to XLM (${swapHash}) but sending the XLM failed: ${(e as Error).message.slice(0, 140)}`
+    const done = await ctx.db.query(`update onramp_orders set error = $2, updated_at = now() where id = $1 returning *`, [o.id, why])
+    ctx.log.error({ order: o.id, swapHash, err: (e as Error).message }, 'buy: XLM swapped but not sent')
     return done.rows[0]
   }
 }
@@ -347,7 +430,7 @@ export function publicBuy(o: Record<string, any>, b: Record<string, any> | null)
     payTo: { bank: o.pay_bank, accountNumber: o.pay_account, accountName: o.pay_account_name },
     expiresAt: o.expires_at,
     to: o.dest_asset
-      ? { chain: o.dest_chain, chainName: CHAINS[o.dest_chain]?.name ?? o.dest_chain, symbol: o.dest_symbol, recipient: o.dest_recipient }
+      ? { chain: o.dest_chain, chainName: o.dest_chain === 'stellar' ? 'Stellar' : (CHAINS[o.dest_chain]?.name ?? o.dest_chain), symbol: o.dest_symbol, recipient: o.dest_recipient }
       : { chain: 'stellar', chainName: 'Stellar', symbol: 'USDC', recipient: o.address },
     expectedOut: b ? fmt(b.amount_out, b.dest_decimals) : o.dest_asset ? null : o.deliver_usdc,
     destTx: b?.dest_tx ?? null,

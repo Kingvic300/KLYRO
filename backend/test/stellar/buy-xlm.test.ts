@@ -1,0 +1,75 @@
+/**
+ * service/stellar/buy.ts: buying XLM with naira. Linq's USDC is at the paymaster; Klyro swaps it for XLM on Soroswap and
+ * sends the XLM. No route: the buyer gets USDC. Swapped but the send failed: nothing is retried, a person is told.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const core = { read: vi.fn(), paymasterInvoke: vi.fn(), paymasterTransfer: vi.fn() }
+vi.mock('../../src/service/stellar/core', () => core)
+vi.mock('../../src/service/stellar/payouts', () => ({ track: async () => async () => {} }))
+vi.mock('../../src/service/stellar/bridge', async (orig) => ({ ...(await orig<typeof import('../../src/service/stellar/bridge')>()), bridgeOff: () => null }))
+const { bridgeOut, XLM_ASSET } = await import('../../src/service/stellar/buy')
+const { Keypair } = await import('@stellar/stellar-sdk')
+
+const USDC = 'CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA'
+const XLM = 'CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA'
+const ROUTER = 'CAG5LRYQ5JVEUI5TEID72EYOVX44TTUJT5BQR2J6J77FH65PCCFAJDDH'
+const net = { paymaster: Keypair.random(), usdcSac: USDC, xlmSac: XLM, swapRouter: ROUTER } as never
+
+const updates: unknown[][] = []
+const ctx = {
+  cfg: { STELLAR_SWAP_FEE_BPS: 0, BUY_BRIDGE_FEE_USDC: 0, STELLAR_BRIDGE_FEE_BPS: 0 },
+  db: {
+    query: async (sql: string, args: unknown[]) => {
+      if (/set delivered_tx = 'bridging'/.test(sql)) return { rows: [{ id: 'onr_1' }] }
+      updates.push([sql, args])
+      return { rows: [{ id: 'onr_1', status: /status = 'delivered'/.test(sql) ? 'delivered' : 'received', delivered_tx: args[1] ?? null, error: null }] }
+    },
+  },
+  log: { warn: () => {}, error: () => {} },
+} as never
+const order = { id: 'onr_1', address: 'CBUYER', deliver_usdc: '10', dest_asset: XLM_ASSET, dest_chain: 'stellar', dest_symbol: 'XLM', dest_recipient: 'CBUYER' }
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  updates.length = 0
+  core.read.mockResolvedValue([100_000_000n, 250_000_000n])
+})
+
+describe('buying XLM', () => {
+  it('swaps on Soroswap for at least 99% of the quote, then sends exactly what the swap returned', async () => {
+    core.paymasterInvoke.mockResolvedValue({ hash: 'swaphash', returnValue: [100_000_000n, 248_000_000n] })
+    core.paymasterTransfer.mockResolvedValue({ hash: 'sendhash' })
+    const r = await bridgeOut(ctx, net, order)
+    expect(core.paymasterInvoke).toHaveBeenCalledTimes(1)
+    expect(core.paymasterInvoke.mock.calls[0]![1]).toBe(ROUTER)
+    expect(core.paymasterInvoke.mock.calls[0]![2]).toBe('swap_exact_tokens_for_tokens')
+    expect(core.paymasterTransfer).toHaveBeenCalledWith(net, XLM, 'CBUYER', 248_000_000n, expect.anything())
+    expect(r.status).toBe('delivered')
+    expect(r.delivered_tx).toBe('sendhash')
+  })
+  it('delivers USDC instead when the swap cannot run, and sends no XLM', async () => {
+    core.paymasterInvoke.mockRejectedValue(new Error('slippage'))
+    core.paymasterTransfer.mockResolvedValue({ hash: 'usdchash' })
+    const r = await bridgeOut(ctx, net, order)
+    expect(core.paymasterTransfer).toHaveBeenCalledTimes(1)
+    expect(core.paymasterTransfer).toHaveBeenCalledWith(net, USDC, 'CBUYER', 100_000_000n, expect.anything())
+    expect(r.status).toBe('delivered')
+  })
+  it('delivers USDC instead when Soroswap has no price', async () => {
+    core.read.mockRejectedValue(new Error('no pool'))
+    core.paymasterTransfer.mockResolvedValue({ hash: 'usdchash' })
+    await bridgeOut(ctx, net, order)
+    expect(core.paymasterInvoke).not.toHaveBeenCalled()
+    expect(core.paymasterTransfer).toHaveBeenCalledWith(net, USDC, 'CBUYER', 100_000_000n, expect.anything())
+  })
+  it('after a swap, a failed XLM send is recorded and never falls back to USDC', async () => {
+    core.paymasterInvoke.mockResolvedValue({ hash: 'swaphash', returnValue: [100_000_000n, 248_000_000n] })
+    core.paymasterTransfer.mockRejectedValue(new Error('rpc down'))
+    const r = await bridgeOut(ctx, net, order)
+    expect(core.paymasterTransfer).toHaveBeenCalledTimes(1)
+    expect(core.paymasterTransfer.mock.calls[0]![1]).toBe(XLM)
+    expect(r.status).not.toBe('delivered')
+    expect(updates.some(([, a]) => String((a as string[])[1]).includes('swaphash'))).toBe(true)
+  })
+})

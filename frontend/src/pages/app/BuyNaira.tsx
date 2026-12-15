@@ -67,9 +67,11 @@ export function BuyFlow() {
     if (address) buy.list(address).then((r) => setBuys(Object.fromEntries(r.items.map((b) => [b.id, b]))), () => {})
     nairaChanged()
   }
-  const isToken = (id: string) => !!buys[id] && buys[id].to.chain !== 'stellar'
+  // Dollars on Stellar are the plain purchase; XLM on Stellar is a token purchase like the rest.
+  const plainUsdc = (b: BuyOrder) => b.to.chain === 'stellar' && b.to.symbol === 'USDC'
+  const isToken = (id: string) => !!buys[id] && !plainUsdc(buys[id])
   // A token purchase is still moving after Linq is done: bridging, then checked on the destination chain.
-  const settling = Object.values(buys).filter((b) => b.to.chain !== 'stellar' && (b.stage === 'PROCESSING' || b.stage === 'SETTLING'))
+  const settling = Object.values(buys).filter((b) => !plainUsdc(b) && (b.stage === 'PROCESSING' || b.stage === 'SETTLING'))
   useEffect(() => {
     if (!address || !settling.length) return
     const t = setInterval(
