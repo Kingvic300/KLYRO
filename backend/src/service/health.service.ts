@@ -1,3 +1,4 @@
+import { migrationStatus } from '../data/expected-migrations'
 import { Injectable } from '@nestjs/common'
 import { PublicKey } from '@solana/web3.js'
 import type { Ctx } from '../configuration/context'
@@ -60,8 +61,10 @@ export class HealthService {
     const nets = await networkReadiness(ctx)
     const relayReady = Object.values(nets).some((n) => n.relay)
     const d = await deps(ctx)
+    const migrations = await migrationStatus(ctx.db)
     return {
       ok: true,
+      migrations: migrations ? { upToDate: migrations.missing.length === 0, missing: migrations.missing } : null,
       features: { linq: f.naira || cashoutOff(ctx) === null, email: !!ctx.email && d.db, emailGuardian: !!ctx.email && !!ctx.guardians, relay: relayReady && d.db && d.redis, swap: false, accounts: d.db && d.redis && relayReady, contacts: d.db && d.redis, recovery: relayReady && d.db && d.redis, assistant: !!ctx.cfg.GROQ_API_KEY },
       mock: { naira: f.naira, email: false, relay: false, swap: false },
       providers: { email: ctx.email?.name ?? null, keyStore: ctx.guardians?.kind ?? null, paymasterSigner: Object.values(nets)[0]?.paymaster.kind ?? null },

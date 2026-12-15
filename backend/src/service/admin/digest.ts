@@ -7,6 +7,7 @@ import type { Ctx } from '../../configuration/context'
 import { mails, type Digest } from '../email/messages'
 import { lastUpkeep } from '../stellar/upkeep'
 import { lastEvmWatch } from './evm-watch'
+import { migrationStatus } from '../../data/expected-migrations'
 
 const RENT_WARN_DAYS = 14
 
@@ -21,6 +22,8 @@ export async function digestData(ctx: Ctx, day: string): Promise<Digest> {
   if (up?.paymaster.lowXlm) warnings.push(`The Stellar fee account is low on XLM (${up.paymaster.xlm}). Fund ${up.paymaster.address}.`)
   if (up?.paymaster.lowUsdc) warnings.push(`The Stellar fee account is low on USDC (${up.paymaster.usdc}).`)
   for (const n of (await lastEvmWatch(ctx))?.networks ?? []) warnings.push(...n.alerts)
+  const mig = await migrationStatus(ctx.db)
+  if (mig?.missing.length) warnings.push(`The database is behind this release: ${mig.missing.length} migration${mig.missing.length > 1 ? 's' : ''} not applied (${mig.missing.join(', ')}). Features that need them will fail.`)
   // Money that stopped part way: a token purchase whose naira arrived but that has not been delivered, or that recorded an error.
   const stuck = await ctx.db.query<{ id: string }>(
     `select id from onramp_orders where dest_asset is not null and status in ('received','processing') and updated_at < now() - interval '30 minutes' and (delivered_tx is null or delivered_tx = 'bridging' or error is not null) order by updated_at limit 10`,
