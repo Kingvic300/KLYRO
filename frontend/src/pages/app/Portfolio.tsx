@@ -1,3 +1,4 @@
+import { TokenLogo } from '../../components/TokenLogo'
 import { useEffect, useMemo, useState } from 'react'
 import { motion } from 'motion/react'
 import { ArrowDownLeft, ArrowRight, Banknote, Eye, Link2, Plus, Search, Lightbulb, Star, Trash2, TrendingDown, TrendingUp, Wallet } from 'lucide-react'
@@ -166,7 +167,7 @@ function Inner() {
             <tbody className="divide-y divide-line">
               {rows.map((r) => (
                 <tr key={r.s}>
-                  <td data-label="Asset" className="px-5 py-2.5 font-medium">{r.s}</td>
+                  <td data-label="Asset" className="px-5 py-2.5 font-medium"><span className="inline-flex items-center gap-2"><TokenLogo symbol={r.s} className="size-6" />{r.s}</span></td>
                   <td data-label="Amount" className="px-3 py-2.5 text-right font-mono">{r.amount.toLocaleString(undefined, { maximumFractionDigits: 4 })}</td>
                   <td data-label="Price" className="px-3 py-2.5 text-right font-mono">{usd(r.p)}</td>
                   <td data-label="Value" className="px-3 py-2.5 text-right font-mono">{usd(r.value)}</td>

@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { ArrowDownLeft, ArrowUpRight, BadgeCheck, ChevronLeft, ChevronRight, Receipt, ShieldAlert, Zap } from 'lucide-react'
+import { ArrowDownLeft, ArrowUpRight, BadgeCheck, ChevronLeft, ChevronRight, Receipt, ShieldAlert } from 'lucide-react'
 import { StellarGate, useStellarState } from '../../components/StellarGate'
 import { PageHead, Panel, Skeleton, cx } from '../../components/ui'
 import { CancelScreen, type Cancelling } from '../../components/CancelScreen'
-import { bills, cashout, ensureSignedIn, onramp, type BillOrder, type CashoutOrder, type OnrampOrder } from '../../lib/stellar'
-import { NAIRA_CHANGED, STAGE_LABEL, billStage, cashoutStage, onrampStage, progress, settled, type Stage } from '../../lib/nairaStatus'
+import { cashout, ensureSignedIn, onramp, type CashoutOrder, type OnrampOrder } from '../../lib/stellar'
+import { NAIRA_CHANGED, STAGE_LABEL, cashoutStage, onrampStage, progress, settled, type Stage } from '../../lib/nairaStatus'
 import { BuyFlow, naira } from './BuyNaira'
 import { CashOutFlow } from './CashOut'
 
@@ -32,17 +31,15 @@ export default function NairaAccount({ dir }: { dir: Direction }) {
 }
 
 function Hub({ dir }: { dir: Direction }) {
-  const nav = useNavigate()
   return (
     <div className="space-y-5">
-      <RateStrip />
+      <RateStrip dir={dir} />
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         <div className="min-w-0 space-y-4">
-          <DirectionSwitch dir={dir} onChange={(d) => nav(d === 'in' ? '/app/buy' : '/app/cash-out', { replace: true })} />
           {dir === 'in' ? <BuyFlow /> : <CashOutFlow />}
         </div>
         <div className="min-w-0 space-y-4">
-          <NairaActivity />
+          <NairaActivity dir={dir} />
         </div>
       </div>
     </div>
@@ -50,15 +47,16 @@ function Hub({ dir }: { dir: Direction }) {
 }
 
 /** Today's prices both ways, the fees, and whether this account can take naira in yet. */
-function RateStrip() {
+function RateStrip({ dir }: { dir: Direction }) {
   const { address } = useStellarState()
   const [buy, setBuy] = useState<{ rate: number | null; feeBps: number } | null>(null)
   const [sell, setSell] = useState<{ rate: number | null; feeBps: number } | null>(null)
   const [who, setWho] = useState<Awaited<ReturnType<typeof onramp.customer>>['customer'] | undefined>(undefined)
   useEffect(() => {
-    onramp.options().then((o) => setBuy(o.enabled ? o : { rate: null, feeBps: 0 }), () => setBuy({ rate: null, feeBps: 0 }))
-    cashout.options().then((o) => setSell(o.enabled ? o : { rate: null, feeBps: 0 }), () => setSell({ rate: null, feeBps: 0 }))
-  }, [])
+    // Only the price for this page: buying shows what a dollar costs, cashing out what it pays.
+    if (dir === 'in') onramp.options().then((o) => setBuy(o.enabled ? o : { rate: null, feeBps: 0 }), () => setBuy({ rate: null, feeBps: 0 }))
+    else cashout.options().then((o) => setSell(o.enabled ? o : { rate: null, feeBps: 0 }), () => setSell({ rate: null, feeBps: 0 }))
+  }, [dir])
   useEffect(() => {
     if (address) onramp.customer(address).then((r) => setWho(r.customer), () => setWho(null))
   }, [address])
@@ -75,10 +73,9 @@ function RateStrip() {
     </div>
   )
   return (
-    <section className="card grid grid-cols-2 gap-px overflow-hidden bg-line sm:grid-cols-3">
-      {cell('You buy $1 for', buy, 'naira in')}
-      {cell('You sell $1 for', sell, 'naira out')}
-      <div className="col-span-2 min-w-0 bg-panel px-4 py-3.5 sm:col-span-1 sm:px-5 sm:py-4">
+    <section className="card grid grid-cols-2 gap-px overflow-hidden bg-line">
+      {dir === 'in' ? cell('You buy $1 for', buy, 'naira in') : cell('You sell $1 for', sell, 'naira out')}
+      <div className="min-w-0 bg-panel px-4 py-3.5 sm:px-5 sm:py-4">
         <p className="text-xs text-dim">Identity</p>
         {who === undefined ? (
           <Skeleton className="mt-1.5 h-6 w-32" />
@@ -102,46 +99,6 @@ function RateStrip() {
   )
 }
 
-function DirectionSwitch({ dir, onChange }: { dir: Direction; onChange: (d: Direction) => void }) {
-  const opt = (d: Direction, Icon: typeof ArrowDownLeft, title: string, sub: string) => {
-    const on = d === dir
-    return (
-      <button
-        role="tab"
-        aria-selected={on}
-        onClick={() => onChange(d)}
-        className={cx('flex min-w-0 flex-col items-center gap-2 rounded-xl border p-3 text-center transition-colors sm:flex-row sm:gap-3 sm:p-3.5 sm:text-left', on ? 'border-acid bg-acid/8' : 'border-line hover:border-line-strong')}
-      >
-        <span className={cx('grid size-9 shrink-0 place-items-center rounded-lg', on ? 'bg-acid text-on-acid' : 'bg-raise text-dim')}>
-          <Icon className="size-[18px]" strokeWidth={2} />
-        </span>
-        <span className="min-w-0">
-          <span className="block text-sm font-semibold whitespace-nowrap sm:text-base">{title}</span>
-          <span className="hidden truncate text-xs text-dim sm:block">{sub}</span>
-        </span>
-      </button>
-    )
-  }
-  return (
-    <div className="grid grid-cols-3 gap-2">
-      <div role="tablist" aria-label="Direction" className="col-span-2 grid grid-cols-2 gap-2">
-        {opt('in', ArrowDownLeft, 'Buy', 'Pay with naira')}
-        {opt('out', ArrowUpRight, 'Cash out', 'Dollars to your bank')}
-      </div>
-      {/* Airtime, data and bills: a third way to use naira, up here where it is seen. */}
-      <Link to="/app/bills" className="flex min-w-0 flex-col items-center gap-2 rounded-xl border border-line p-3 text-center transition-colors hover:border-line-strong sm:flex-row sm:gap-3 sm:p-3.5 sm:text-left">
-        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-warn/15 text-warn">
-          <Zap className="size-[18px]" strokeWidth={2} />
-        </span>
-        <span className="min-w-0">
-          <span className="block text-sm font-semibold whitespace-nowrap sm:text-base">Bills</span>
-          <span className="hidden truncate text-xs text-dim sm:block">Airtime, data, power</span>
-        </span>
-      </Link>
-    </div>
-  )
-}
-
 type Entry = { id: string; kind: 'in' | 'out' | 'bill'; title: string; detail: string; usdc: string; stage: Stage; at: string; error: string | null; cancel?: string }
 
 const fromOnramp = (o: OnrampOrder): Entry => ({ id: `in-${o.id}`, kind: 'in', title: `${naira(o.amountNgn)} from your bank`, detail: 'Bank transfer', usdc: `+${+o.deliverUsdc}`, stage: onrampStage[o.status], at: o.createdAt, error: o.error })
@@ -156,8 +113,6 @@ const fromCashout = (o: CashoutOrder): Entry => ({
   error: o.error,
   cancel: o.status === 'awaiting_deposit' ? o.id : undefined,
 })
-const fromBill = (o: BillOrder): Entry => ({ id: `bill-${o.id}`, kind: 'bill', title: `${naira(o.amountNgn)} ${o.product}`, detail: o.customerId, usdc: `−${+o.amountUsdc}`, stage: billStage[o.status], at: o.createdAt, error: o.error })
-
 const STAGE_TONE: Record<Stage, string> = {
   pending: 'text-warn',
   processing: 'text-warn',
@@ -171,7 +126,7 @@ const when = (d: string) => new Date(d).toLocaleDateString(undefined, { day: 'nu
 /** Every naira operation in one list, newest first, each with where it is on Pending → Processing → Completed. */
 const PER_PAGE = 4
 
-function NairaActivity() {
+function NairaActivity({ dir }: { dir: Direction }) {
   const { address, reload } = useStellarState()
   const [items, setItems] = useState<Entry[] | null>(null)
   // Four at a time, with arrows to page through the rest.
@@ -187,10 +142,10 @@ function NairaActivity() {
     if (!address) return
     let live = true
     const none = { items: [] as never[] }
-    Promise.all([onramp.list(address).catch(() => none), cashout.list(address, '?limit=20').catch(() => none), bills.list(address).catch(() => none)]).then(([a, b, c]) => {
+    Promise.all([dir === 'in' ? onramp.list(address).catch(() => none) : Promise.resolve(none), dir === 'out' ? cashout.list(address, '?limit=20').catch(() => none) : Promise.resolve(none)]).then(([a, b]) => {
       if (!live) return
-      // A bill that was never paid moved no money, so it is not activity.
-      const all = [...a.items.map(fromOnramp), ...b.items.map(fromCashout), ...c.items.filter((o) => o.status !== 'awaiting_payment' && o.status !== 'expired').map(fromBill)].sort((x, y) => Date.parse(y.at) - Date.parse(x.at))
+      // This page's own orders only: buys here, cash-outs there, and bills on the Bills page.
+      const all = [...a.items.map(fromOnramp), ...b.items.map(fromCashout)].sort((x, y) => Date.parse(y.at) - Date.parse(x.at))
       setItems((old) => {
         // Something just settled: the balance changed too.
         if (old?.some((o) => !settled(o.stage) && all.find((n) => n.id === o.id && settled(n.stage)))) reload()
@@ -201,7 +156,7 @@ function NairaActivity() {
       live = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [address, tick])
+  }, [address, tick, dir])
   const moving = !!items?.some((o) => !settled(o.stage))
   useEffect(() => {
     if (!moving) return
@@ -210,7 +165,7 @@ function NairaActivity() {
   }, [moving])
 
   return (
-    <Panel label="Naira activity" aside={moving ? <span className="text-xs font-medium text-warn">Updating</span> : undefined}>
+    <Panel label={dir === 'in' ? 'Buy activity' : 'Cash-out activity'} aside={moving ? <span className="text-xs font-medium text-warn">Updating</span> : undefined}>
       {items === null ? (
         <div className="space-y-3 p-5">
           {[0, 1, 2].map((i) => (
@@ -218,7 +173,7 @@ function NairaActivity() {
           ))}
         </div>
       ) : items.length === 0 ? (
-        <p className="p-5 text-sm text-dim">Nothing yet. Naira you add, cash-outs and bills all show here, with where each one is until it settles.</p>
+        <p className="p-5 text-sm text-dim">{dir === 'in' ? 'Nothing yet. Each purchase shows here, with where it is until it settles.' : 'Nothing yet. Each cash-out shows here, with where it is until it settles.'}</p>
       ) : (
         <>
         <ul className="divide-y divide-line">

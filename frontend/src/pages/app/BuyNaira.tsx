@@ -4,6 +4,7 @@ import { SuccessScreen } from '../../components/SuccessScreen'
 import { BadgeCheck, Check, Landmark, Loader2, ShoppingCart } from 'lucide-react'
 import { useStellarState } from '../../components/StellarGate'
 import { Button, CopyText, Dot, Field, Panel, SkeletonPanel, cx } from '../../components/ui'
+import { NetworkLogo, TokenLogo } from '../../components/TokenLogo'
 import { nairaChanged } from '../../lib/nairaStatus'
 import { toast } from '../../components/Toast'
 import { buy, cashout, onramp, type BuyDestination, type BuyOrder, type OnrampOrder } from '../../lib/stellar'
@@ -400,10 +401,13 @@ function AssetPicker({ options, value, onChange }: { options: { value: string; s
                 aria-checked={on}
                 // USDC starts on Stellar: the cheapest and fastest. Others start on their first network.
                 onClick={() => !on && onChange((first.find((o) => o.chainName === 'Stellar') ?? first[0]).value)}
-                className={cx('flex min-h-[4.5rem] flex-col justify-center rounded-2xl border px-3.5 py-3 text-left transition-colors', on ? 'border-acid-ink bg-acid/12 ring-1 ring-acid-ink/30' : 'border-line hover:border-line-strong')}
+                className={cx('flex min-h-[4.5rem] items-center gap-3 rounded-2xl border px-3.5 py-3 text-left transition-colors', on ? 'border-acid-ink bg-acid/12 ring-1 ring-acid-ink/30' : 'border-line hover:border-line-strong')}
               >
-                <span className="font-display text-base font-semibold">{sym}</span>
-                <span className="text-xs text-dim">{note}</span>
+                <TokenLogo symbol={sym} className="size-9 shrink-0" />
+                <span className="min-w-0">
+                  <span className="block font-display text-base font-semibold">{sym}</span>
+                  <span className="block text-xs text-dim">{note}</span>
+                </span>
               </button>
             )
           })}
@@ -420,15 +424,16 @@ function AssetPicker({ options, value, onChange }: { options: { value: string; s
                 role="radio"
                 aria-checked={o.value === current.value}
                 onClick={() => onChange(o.value)}
-                className={cx('rounded-full border px-3.5 py-1.5 text-sm font-medium', o.value === current.value ? 'border-acid-ink bg-acid/15 text-acid-ink' : 'border-line text-dim hover:border-line-strong hover:text-fg')}
+                className={cx('flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm font-medium', o.value === current.value ? 'border-acid-ink bg-acid/15 text-acid-ink' : 'border-line text-dim hover:border-line-strong hover:text-fg')}
               >
+                <NetworkLogo network={o.chainName} className="size-4" />
                 {o.chainName}
               </button>
             ))}
           </div>
         ) : (
           <div className="flex items-center justify-between gap-3 rounded-2xl border border-line px-4 py-3">
-            <span className="text-sm font-medium">{current.chainName} network</span>
+            <span className="flex items-center gap-2 text-sm font-medium"><NetworkLogo network={current.chainName} className="size-5" />{current.chainName} network</span>
             <span className="rounded-full bg-raise px-2.5 py-0.5 text-xs text-dim">Automatic</span>
           </div>
         )}

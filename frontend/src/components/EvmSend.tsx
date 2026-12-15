@@ -1,3 +1,4 @@
+import { NetworkLogo, TokenLogo } from './TokenLogo'
 /**
  * Sending from the wallet's smart wallet on Ethereum, Base and Monad: the server prepares and pays the
  * gas, this device checks the transaction and its passkey signs. One address on all three.
@@ -77,8 +78,8 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
         <div className="space-y-4 p-5 text-sm">
           {home.data && <CopyText value={home.data.address} />}
           {home.error && <p className="text-bad">{home.error}</p>}
-          <Segmented value={netId} options={networks.map((n) => ({ value: n.id, label: n.name }))} onChange={edit(setNetId)} />
-          <Segmented value={asset} options={[{ value: 'USDC', label: 'USDC' }, { value: 'native', label: net.native }]} onChange={edit(setAsset)} />
+          <Segmented value={netId} options={networks.map((n) => ({ value: n.id, label: n.name, icon: <NetworkLogo network={n.name} className="size-4" /> }))} onChange={edit(setNetId)} />
+          <Segmented value={asset} options={[{ value: 'USDC', label: 'USDC', icon: <TokenLogo symbol="USDC" className="size-4" /> }, { value: 'native', label: net.native, icon: <TokenLogo symbol={net.native} className="size-4" /> }]} onChange={edit(setAsset)} />
           <p className="text-xs text-dim">
             Balance on {net.name}: {balance ?? '…'} {symbol}
           </p>

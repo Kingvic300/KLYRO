@@ -7,7 +7,7 @@ import { useSuiHome } from '../../components/SuiSend'
 import { NetworkLogo, TokenLogo } from '../../components/TokenLogo'
 import { PageHead, Panel, Segmented, cx } from '../../components/ui'
 import { Check, Search } from 'lucide-react'
-import { btc, myAddress, receiveCrypto, type ReceiveSource } from '../../lib/stellar'
+import { btc, evmWallet, myAddress, receiveCrypto, type EvmNetwork, type ReceiveSource } from '../../lib/stellar'
 import { BuyFlow } from './BuyNaira'
 import { ReceiveFlow } from './CrossChain'
 import { BitcoinCard } from './Bitcoin'
@@ -75,6 +75,19 @@ function FromWallet() {
   useEffect(() => {
     if (me) btc.get(me).then((w) => setBtcOn(w.enabled), () => {})
   }, [me])
+  // Ethereum, Base and Monad: one wallet address on all three, with each network's own coin and USDC.
+  const [evm, setEvm] = useState<{ address: string; networks: EvmNetwork[] } | null>(null)
+  useEffect(() => {
+    if (!me) return
+    evmWallet
+      .config()
+      .then(async (c) => {
+        if (!c.enabled || !c.networks?.length) return
+        const h = await evmWallet.home(me)
+        setEvm({ address: h.address, networks: c.networks })
+      })
+      .catch(() => {})
+  }, [me])
   useEffect(() => {
     receiveCrypto.options().then((o) => setSources(o.available ? o.sources : []), () => {})
   }, [])
@@ -82,9 +95,14 @@ function FromWallet() {
     ...['USDC', 'XLM'].map((symbol) => ({ id: 'stellar', symbol, network: 'Stellar', direct: true })),
     ...(sn ? ['USDC', 'STRK', 'ETH'].map((symbol) => ({ id: 'starknet', symbol, network: 'Starknet', direct: true })) : []),
     ...(suiAddress ? ['USDC', 'SUI'].map((symbol) => ({ id: 'sui', symbol, network: 'Sui', direct: true })) : []),
+    ...(evm ? evm.networks.flatMap((n) => [{ id: `evm:${n.id}:native`, symbol: n.native, network: n.name, direct: true }, { id: `evm:${n.id}:usdc`, symbol: 'USDC', network: n.name, direct: true }]) : []),
     ...(btcOn ? [{ id: 'btc', symbol: 'BTC', network: 'Bitcoin', direct: true }] : []),
     // With a Bitcoin wallet, Bitcoin arrives as Bitcoin: the convert-to-USDC route for it is hidden.
-    ...sources.filter((s) => !(btcOn && s.symbol.toUpperCase() === 'BTC' && s.chainName === 'Bitcoin')).map((s) => ({ id: s.assetId, symbol: s.symbol.toUpperCase(), network: s.chainName, direct: false })),
+    ...sources
+      .filter((s) => !(btcOn && s.symbol.toUpperCase() === 'BTC' && s.chainName === 'Bitcoin'))
+      // A coin the wallet takes directly on a network is not also offered as a convert-to-USDC route there.
+      .filter((s) => !evm?.networks.some((n) => n.name === s.chainName && (s.symbol.toUpperCase() === n.native || s.symbol.toUpperCase() === 'USDC')))
+      .map((s) => ({ id: s.assetId, symbol: s.symbol.toUpperCase(), network: s.chainName, direct: false })),
   ]
   // Coins in a steady order: dollars first, then by how many networks carry them.
   const count = (sym: string) => routes.filter((r) => r.symbol === sym).length
@@ -163,6 +181,8 @@ function FromWallet() {
         <StellarDeposit />
       ) : chosen.id === 'starknet' && sn ? (
         <StarknetReceive address={sn.address} />
+      ) : chosen.id.startsWith('evm:') && evm ? (
+        <ChainReceive chain={chosen.network} address={evm.address} assets={[evm.networks.find((n) => n.name === chosen.network)?.native ?? chosen.symbol, 'USDC']} others={evm.networks.filter((n) => n.name !== chosen.network).map((n) => n.name).join(', ')} />
       ) : chosen.id === 'btc' && btcOn ? (
         <BitcoinCard />
       ) : chosen.id === 'sui' && suiAddress ? (

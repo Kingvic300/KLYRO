@@ -1,3 +1,4 @@
+import { NetworkLogo } from '../../components/TokenLogo'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
@@ -105,7 +106,7 @@ export default function Contacts() {
                           ) : (
                             <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{c.name}</span>
                           )}
-                          <span className="shrink-0 rounded-full border border-line px-2 py-0.5 text-xs text-dim">{CHAINS[c.chain ?? 'solana'].name}</span>
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-line px-2 py-0.5 text-xs text-dim"><NetworkLogo network={CHAINS[c.chain ?? 'solana'].name} className="size-3.5" />{CHAINS[c.chain ?? 'solana'].name}</span>
                         </span>
                         <CopyText value={c.address} display={short(c.address, 6)} className="text-xs text-dim" />
                       </span>
