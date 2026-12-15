@@ -15,10 +15,12 @@ import { fromB64, fromB64url, short, toB64 } from '../../lib/bytes'
 import { lookupAccount, registerAccount, relayReady, serverSignIn } from '../../lib/backend'
 import {
   capabilities,
+  createBrowserKey,
   createPasskey,
   discoverPasskey,
   explainPasskeyError,
   isPhone,
+  MIN_PIN,
   unlockBrowserKey,
   type Capabilities,
   type PasskeyRecord,
@@ -45,6 +47,11 @@ export default function Onboard() {
   const [steps, setSteps] = useState<Step[] | null>(null)
   const [unlocking, setUnlocking] = useState<string | null>(null)
   const [unlockPin, setUnlockPin] = useState('')
+  // Offered only after a passkey fails to be created: a PIN-protected key in this browser, with lower limits.
+  const [offerPin, setOfferPin] = useState(false)
+  const [pinMode, setPinMode] = useState(false)
+  const [newPin, setNewPin] = useState('')
+  const [newPin2, setNewPin2] = useState('')
   const known = Object.values(getState().registry ?? {})
   const done = !!steps?.every((s) => s.state === 'ok')
 
@@ -117,7 +124,28 @@ export default function Onboard() {
       await finish(rec)
     } catch (e) {
       setSteps(null)
+      setOfferPin(true)
       fail(e)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function createWithPin() {
+    const name = label.trim() || 'My Klyro wallet'
+    if (newPin !== newPin2) return toast.error('PINs do not match', 'Type the same PIN twice.')
+    setBusy(true)
+    setSteps([
+      { label: 'Create your key', state: 'run' },
+      { label: 'Derive your smart account', state: 'wait' },
+      { label: 'Derive your deposit address', state: 'wait' },
+    ])
+    try {
+      const rec = await createBrowserKey(name, newPin)
+      await finish(rec, newPin)
+    } catch (e) {
+      setSteps(null)
+      toast.error('Could not create the wallet', (e as Error).message)
     } finally {
       setBusy(false)
     }
@@ -273,6 +301,31 @@ export default function Onboard() {
                     <Button type="button" disabled={busy} onClick={signInPasskey} className="h-13 w-full text-base">
                       <BlinkFace /> I already have a Klyro passkey
                     </Button>
+                  )}
+                  {offerPin && !pinMode && (
+                    <button type="button" onClick={() => setPinMode(true)} className="w-full text-center text-sm font-medium text-dim underline underline-offset-4 hover:text-fg">
+                      Passkey not working? Use a PIN instead
+                    </button>
+                  )}
+                  {pinMode && (
+                    <div className="space-y-4 rounded-2xl border border-line p-4">
+                      <p className="text-sm font-medium">Wallet with a PIN</p>
+                      <ul className="list-disc space-y-1 pl-5 text-sm leading-relaxed text-dim">
+                        <li>The key stays in this browser, locked by your PIN. Clearing this browser's site data deletes it.</li>
+                        <li>
+                          Until you add a passkey, you can send up to {BROWSER_CAP.perTx} USDC at a time and {BROWSER_CAP.daily} USDC a day.
+                        </li>
+                        <li>You can add a passkey later, and the limits lift.</li>
+                      </ul>
+                      <PinField label={`Choose a PIN (${MIN_PIN} digits)`} value={newPin} onChange={setNewPin} digits={MIN_PIN} />
+                      <PinField label="Type it again" value={newPin2} onChange={setNewPin2} digits={MIN_PIN} />
+                      <Button type="button" variant="primary" disabled={busy || newPin.length < MIN_PIN || newPin2.length < MIN_PIN} onClick={createWithPin} className="h-12 w-full">
+                        Create wallet with PIN
+                      </Button>
+                      <button type="button" onClick={() => setPinMode(false)} className="w-full text-center text-sm text-dim hover:text-fg">
+                        Try a passkey again
+                      </button>
+                    </div>
                   )}
                   </>
                   )}
