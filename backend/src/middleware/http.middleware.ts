@@ -27,9 +27,16 @@ export function requestLog(ctx: Ctx) {
   }
 }
 
-/** Browsers on other origins never reach a handler. */
+/** Public numbers with nothing to protect: any page may read them. */
+const OPEN_READS = new Set(['/v1/price/sol'])
+
+/** Browsers on other origins never reach a handler, except for the open reads. */
 export function originGuard(origins: string[]) {
   return (req: Request, res: Response, next: NextFunction) => {
+    if (req.method === 'GET' && OPEN_READS.has(req.path)) {
+      res.setHeader('Access-Control-Allow-Origin', '*')
+      return next()
+    }
     const o = req.get('origin')
     if (o && !origins.includes(o)) return sendJson(res, 403, { error: 'This origin may not call the Klyro server.', code: 'origin_not_allowed' })
     next()

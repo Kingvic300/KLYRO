@@ -11,7 +11,7 @@ import { evmNets, relayer, sponsor } from '../../gateway/evm-wallet'
 import { usdPrice } from '../../gateway/market'
 import { randomToken } from '../../utils/encoding'
 import { oc } from '../stellar/bridge'
-import { plan, type ChainState } from './plan'
+import { plan, type ChainState, bridgeMinimums } from './plan'
 import { opsOver } from './volume'
 import { gasWallets, type GasWallet, type Holdings } from './wallets'
 
@@ -44,6 +44,8 @@ async function follow(ctx: Ctx) {
     }
   }
 }
+
+const minimums = bridgeMinimums()
 
 async function round(ctx: Ctx) {
   const wallets = gasWallets(ctx)
@@ -87,6 +89,8 @@ async function round(ctx: Ctx) {
     const to = by.get(m.to)!
     const asset = m.asset === 'fees' ? 'usdc' : 'gas'
     const amount = asset === 'usdc' ? toUnits(m.usd, from.w.usdc.decimals) : toUnits(m.usd / from.price, from.w.gas.decimals)
+    const route = `${m.from}>${m.to}:${asset}`
+    if (minimums.tooSmall(route, amount)) continue
     const id = `trs_${randomToken(8)}`
     try {
       const q = await oc<{ quote: { amountOut: string; depositAddress?: string; depositMemo?: string } }>(ctx, '/v0/quote', {
@@ -124,6 +128,7 @@ async function round(ctx: Ctx) {
       const msg = (e as Error).message.slice(0, 300)
       // A quote refused (too small, no route) moves nothing; a failed payment after 'sending' is left for a person.
       await ctx.db.query(`update treasury_moves set status = 'failed', error = $2, updated_at = now() where id = $1 and status = 'sending' and deposit_tx is null`, [id, msg]).catch(() => {})
+      minimums.learn(route, msg)
       ctx.log.warn({ move: m, err: msg }, 'treasury move not made')
     }
   }

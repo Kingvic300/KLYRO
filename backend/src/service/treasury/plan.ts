@@ -114,3 +114,24 @@ export function plan(chains: ChainState[], o: PlanOptions): { targets: Record<st
 
 /** Down to the cent, never up: rounding up asks a wallet for more than it holds. (The 1e-6 absorbs float noise.) */
 const round = (x: number) => Math.floor(x * 100 + 1e-6) / 100
+
+/** How long a bridge's stated minimum is believed: it moves with fees, so it is asked again. */
+export const MINIMUM_TTL_MS = 6 * 3600_000
+
+/**
+ * Remembers "try at least N" refusals by route, so a round doesn't ask again for an amount
+ * the bridge has already called too small. Amounts are in the origin asset's base units.
+ */
+export function bridgeMinimums() {
+  const seen = new Map<string, { min: bigint; at: number }>()
+  return {
+    learn(route: string, error: string, now = Date.now()) {
+      const min = /too low.*at least (\d+)/i.exec(error)?.[1]
+      if (min) seen.set(route, { min: BigInt(min), at: now })
+    },
+    tooSmall(route: string, amount: bigint, now = Date.now()) {
+      const s = seen.get(route)
+      return !!s && now - s.at < MINIMUM_TTL_MS && amount < s.min
+    },
+  }
+}
