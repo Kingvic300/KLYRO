@@ -9,7 +9,7 @@ import { chains, health, metrics, search } from '../service/admin/ops'
 import { developers } from '../service/admin/developers'
 import { errorGroup, errorGroups, logStats, logs, setErrorStatus } from '../service/admin/logs'
 import { STATES, TYPES, type TxType, linkedAccounts, transaction, transactions } from '../service/admin/transactions'
-import { holdings, treasuryActivity } from '../service/admin/treasury'
+import { evmGas, holdings, treasuryActivity } from '../service/admin/treasury'
 import { AdminService } from '../service/admin.service'
 import { CasesService, caseNoteSchema, triageSchema } from '../service/cases.service'
 import { StaffUsersService, lockSchema, noteSchema } from '../service/staff-users.service'
@@ -138,6 +138,11 @@ export class AdminConsoleController {
   async treasury() {
     const { accounts } = await this.admin.overview()
     return treasuryActivity(this.ctx, Object.entries(accounts).flatMap(([name, a]) => (a ? [{ name, address: (a as { address: string }).address }] : [])))
+  }
+
+  @Get('treasury/evm-gas')
+  evmGas() {
+    return evmGas(this.ctx)
   }
 
   @Get('treasury/holdings')

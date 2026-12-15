@@ -132,6 +132,11 @@ export const api = {
     call<{ summary: Tx; record: Row; related: { type: string; id: string; state: Tx['state']; at: string }[]; disputes: { id: string; status: string }[] }>('GET', `/v1/admin/transactions/${type}/${encodeURIComponent(id)}`),
   linkedAccounts: (address: string) => call<{ items: { chain: string; network: string; address: string }[] }>('GET', `/v1/admin/users/${address}/accounts`),
   holdings: () => call<{ items: { wallet: string; chain: string; address: string; assets: { asset: string; amount: string }[]; error?: string }[] }>('GET', '/v1/admin/treasury/holdings'),
+  evmGas: () =>
+    call<
+      | { enabled: false }
+      | { enabled: true; owner: string; paymaster: string; relayer: string; networks: ({ id: string; name: string; chainId: number; symbol: string; explorer: string; deployed: boolean; deposit: string; relayer: string; keep: string; withdrawable: string; note: string | null } | { id: string; name: string; error: string })[] }
+    >('GET', '/v1/admin/treasury/evm-gas'),
   treasuryActivity: () => call<{ items: { account: string; at: string; dir: 'in' | 'out'; asset: string; amount: string; other: string; txHash: string }[]; errors: string[] }>('GET', '/v1/admin/treasury/activity'),
   caseOf: (id: string) =>
     call<{

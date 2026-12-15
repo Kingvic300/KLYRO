@@ -5,6 +5,7 @@ import { assetTone } from '../lib/colors'
 import { Card, ErrorBox, Sk, Stat, cx, useLoad } from '../components/ui'
 import { Value } from '../components/Value'
 import { PageHead } from './Shell'
+import { EvmGas } from '../components/EvmGas'
 
 /** What Klyro holds against what it still has to pay out. */
 export default function Treasury() {
@@ -63,6 +64,8 @@ export default function Treasury() {
           </div>
         </>
       )}
+      <EvmGas />
+
       <h2 className="mt-8 mb-3 font-display text-base font-semibold">Still to pay out</h2>
       {!owed.data ? (
         !owed.error && <Sk className="h-24 w-full rounded-xl" />

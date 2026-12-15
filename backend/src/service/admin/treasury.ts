@@ -2,7 +2,7 @@
 import type { Ctx } from '../../configuration/context'
 import { stellarNet } from '../stellar/net'
 import { formatUnits } from 'viem'
-import { balancesOn, evmNets, paymasterDeposit, sponsor } from '../../gateway/evm-wallet'
+import { balancesOn, evmNets, paymasterDeposit, publicClient, sponsor } from '../../gateway/evm-wallet'
 import { balances as suiBalances, suiNet } from '../../gateway/sui'
 import { balancesOf as starknetBalances } from '../starknet/core'
 import { starknetNet } from '../starknet/net'
@@ -102,4 +102,40 @@ export async function holdings(ctx: Ctx, stellarAccounts: { name: string; addres
       }),
     )
   return { items: await Promise.all(jobs) }
+}
+
+/** Never withdrawn below this (ETH), however long the float has been there. */
+const KEEP_WEI = 5_000_000_000_000_000n
+const WAIT_MS = 7 * 86_400_000
+
+/**
+ * The paymaster's gas deposit per network, and how much of it is safe to take out (docs/EVM_BASE_LAUNCH.md §8):
+ * nothing in the first week after it was first seen, then everything above 0.005 ETH. The owner withdraws it
+ * with their own wallet from Admin: the server never holds the owner key.
+ */
+export async function evmGas(ctx: Ctx) {
+  const sp = ctx.cfg.EVM_WALLETS_ENABLED ? sponsor(ctx) : null
+  if (!sp) return { enabled: false as const }
+  const networks = await Promise.all(
+    evmNets(ctx).map(async (n) => {
+      try {
+        const [deposit, relayer] = await Promise.all([paymasterDeposit(n, sp.paymaster), publicClient(n).getBalance({ address: sp.signer.address })])
+        const dep = deposit ?? 0n
+        let first = 0
+        if (dep > 0n) {
+          const key = `evm:dep:first:${n.id}`
+          await ctx.redis.set(key, String(Date.now()), 'NX')
+          first = Number(await ctx.redis.get(key))
+        }
+        const eth = n.native.symbol === 'ETH'
+        const waited = first > 0 && Date.now() - first >= WAIT_MS
+        const withdrawable = eth && waited && dep > KEEP_WEI ? dep - KEEP_WEI : 0n
+        const note = deposit === null ? 'The paymaster is not deployed here.' : !eth ? 'No rule for this coin yet: withdraw by hand.' : !waited ? 'Wait seven days after the first deposit, so there is a week of real use to judge by.' : dep <= KEEP_WEI ? 'At or below the 0.005 ETH floor.' : null
+        return { id: n.id, name: n.name, chainId: n.chain.id, symbol: n.native.symbol, explorer: n.explorer, deployed: deposit !== null, deposit: dep.toString(), relayer: relayer.toString(), keep: KEEP_WEI.toString(), withdrawable: withdrawable.toString(), note }
+      } catch (e) {
+        return { id: n.id, name: n.name, error: (e as Error).message.slice(0, 200) }
+      }
+    }),
+  )
+  return { enabled: true as const, owner: ctx.cfg.EVM_PAYMASTER_OWNER as string, paymaster: sp.paymaster as string, relayer: sp.signer.address as string, networks }
 }
