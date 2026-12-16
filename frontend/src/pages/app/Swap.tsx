@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { NetworkLogo, TokenLogo, hasTokenLogo } from '../../components/TokenLogo'
-import { useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { ArrowDownUp, ArrowUpRight, Check, ChevronDown, Search, X } from 'lucide-react'
 import { Button, PageHead, Panel, Segmented, cx, Skeleton } from '../../components/ui'
@@ -9,7 +8,6 @@ import { SuiSend, useSuiHome } from '../../components/SuiSend'
 import { bridge, myAddress, starknetSwap, stellarSwap, sui, type BridgeDestination } from '../../lib/stellar'
 import { StellarGate } from '../../components/StellarGate'
 import { MakeBitcoin } from '../../components/MakeBitcoin'
-import { SendFlow } from './CrossChain'
 import { ownAddressFor } from '../../lib/ownAddress'
 import { useMySolana } from '../../lib/solanaWallet'
 import { refreshStarknet, useStarknetConfig, useWalletBalances } from '../../components/StarknetState'
@@ -188,7 +186,7 @@ function TokenSheet({ side, current, tokens, onPick, onOther, onClose }: { side:
 }
 
 /** `onMax`: the balance becomes a button that puts all of it in. */
-function Side({ label, asset, value, balance, dark, onPick, onMax }: { label: string; asset: Tok; value: ReactNode; balance?: string; dark?: boolean; onPick: () => void; onMax?: () => void }) {
+function Side({ label, asset, value, balance, dark, onPick, onMax }: { label: string; asset: string; value: ReactNode; balance?: string; dark?: boolean; onPick: () => void; onMax?: () => void }) {
   return (
     <div className={cx('rounded-3xl p-5 sm:p-6', dark ? 'theme-dark bg-panel text-fg' : 'bg-raise')}>
       <div className="flex items-center justify-between gap-3">
@@ -268,26 +266,29 @@ function StellarSwap() {
   const [nonce, setNonce] = useState(0)
   const [picking, setPicking] = useState<'pay' | 'receive' | null>(null)
   // A token on another chain: bridged to your own address there, right here (not sent from the Send page).
-  const [other, setOther] = useState<{ to: string; chain: string; assetId: string } | null>(null)
-  const [makeBtc, setMakeBtc] = useState<string | null>(null)
-  const nav = useNavigate()
+  const [dest, setDest] = useState<{ assetId: string; to: string; chain: string; symbol: string; chainName: string; own: boolean } | null>(null)
+  const [makeBtc, setMakeBtc] = useState<BridgeDestination | null>(null)
+  const [suiPay, setSuiPay] = useState<{ id: string; to: string; asset: 'SUI' | 'USDC'; amount: string } | null>(null)
   const mySolana = useMySolana()[0] ?? null
   const onOther = async (d: BridgeDestination) => {
     setPicking(null)
     const r = await ownAddressFor(d.chain, { solana: mySolana, sui: suiHome?.address }).catch(() => null)
-    if (r === 'needBtc') return setMakeBtc(d.assetId)
-    if (r) return setOther({ ...r, assetId: d.assetId })
-    // No wallet of yours on that chain: the address is typed on the Send page.
-    nav(`/app/pay?bridge=${encodeURIComponent(d.assetId)}`)
+    if (r === 'needBtc') return setMakeBtc(d)
+    if (r) return setDest({ ...r, assetId: d.assetId, symbol: d.symbol, chainName: d.chainName, own: true })
+    // No wallet of yours on that chain: the address is typed right here.
+    setDest({ to: '', chain: d.chain, assetId: d.assetId, symbol: d.symbol, chainName: d.chainName, own: false })
   }
-  const sn = onStarknet(from, to)
-  const su = from === 'SUI' || to === 'SUI'
+  // Into a token on another chain, only what is being paid decides which account the swap runs on.
+  const sn = dest ? from === 'STRK' || from === 'ETH' : onStarknet(from, to)
+  const su = dest ? from === 'SUI' : from === 'SUI' || to === 'SUI'
   const tokens: Tok[] = ['USDC', 'XLM', ...(suiOn ? (['SUI'] as Tok[]) : []), ...(snOn ? (['STRK', 'ETH'] as Tok[]) : [])]
   // Any change to what is being swapped closes an open Sui review.
   useEffect(() => setSuiReview(null), [from, to, amount, slip])
   /** Choosing the token already on the other side swaps the two; a token that can't pair picks one that can. */
   const pick = (side: 'pay' | 'receive', a: Tok) => {
     setPicking(null)
+    if (side === 'receive') setDest(null)
+    if (side === 'pay' && dest) return setFrom(a)
     if (side === 'pay') {
       if (a === to) return (setFrom(to), setTo(from), setTurn((n) => n + 1))
       setFrom(a)
@@ -316,7 +317,7 @@ function StellarSwap() {
   }
 
   useEffect(() => {
-    if (!valid) return (setQuote(null), setErr(''), setBusy(false))
+    if (!valid || dest) return (setQuote(null), setErr(''), setBusy(false))
     setBusy(true)
     const t = setTimeout(() => {
       getQuote()
@@ -326,7 +327,7 @@ function StellarSwap() {
     }, 350)
     return () => clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [amount, from, to, slip, valid, nonce])
+  }, [amount, from, to, slip, valid, nonce, dest])
   // Prices move: refresh every 15 s.
   useEffect(() => {
     const t = setInterval(() => setNonce((n) => n + 1), 15_000)
@@ -345,7 +346,42 @@ function StellarSwap() {
   }, [have, from])
   const fmt = (n: number) => (Number.isFinite(n) ? n.toLocaleString(undefined, { maximumFractionDigits: n < 1 ? 7 : 4 }) : '—')
 
+  /** Into a token on another chain: the bridge's quote, then the payment, all from this page. */
+  async function crossGo() {
+    if (!dest) return
+    const address = myAddress()
+    if (!address) return
+    setSending(true)
+    try {
+      const asset = from
+      if (sn || su) {
+        const q = await bridge.quote(address, { from: su ? 'sui' : 'starknet', asset, amount, destAsset: dest.assetId, recipient: dest.to })
+        // What the server asks the wallet to pay must be what was asked for.
+        if (!q.pay || q.pay.asset !== asset || q.pay.amount !== amount) throw new Error('The bridge quote does not match this swap. Nothing was signed.')
+        if (su) return setSuiPay({ id: q.order.id, to: q.pay.to, asset: asset as 'SUI' | 'USDC', amount })
+        const sent = await reviewStellar({ type: 'transfer', asset, to: q.pay.to, amount }, { network: 'starknet' })
+        if (!sent) return
+        await bridge.deposit(address, q.order.id, sent.hash)
+        toast.success('On its way', `${amount} ${asset} to ${q.order.to.symbol} on ${q.order.to.chainName}`)
+      } else {
+        const q = await bridge.quote(address, { asset, amount, destAsset: dest.assetId, recipient: dest.to })
+        toast.info(`About ${q.order.expectedOut} ${q.order.to.symbol} on ${q.order.to.chainName}`, `At least ${q.order.minOut}. Review the payment next.`)
+        const sent = await reviewStellar(q.action!, { requestId: q.requestId })
+        if (!sent) return
+        await bridge.deposit(address, q.order.id, sent.hash)
+        toast.success('On its way', `${amount} ${asset} to ${q.order.to.symbol} on ${q.order.to.chainName}`)
+      }
+      reload()
+      refreshStarknet()
+    } catch (e) {
+      toast.error('Not swapped', (e as Error).message)
+    } finally {
+      setSending(false)
+    }
+  }
+
   async function go() {
+    if (dest) return crossGo()
     if (!quote) return
     setSending(true)
     try {
@@ -366,8 +402,6 @@ function StellarSwap() {
       setSending(false)
     }
   }
-  if (makeBtc) return <MakeBitcoin onBack={() => setMakeBtc(null)} onDone={(a) => (setOther({ to: a, chain: 'btc', assetId: makeBtc }), setMakeBtc(null))} />
-  if (other) return <SendFlow key={other.assetId} to={other.to} chain={other.chain} bridge={other.assetId} onBack={() => setOther(null)} />
   return (
     <div className="grid gap-5 xl:grid-cols-[1.4fr_1fr]">
       <AnimatePresence>{picking && <TokenSheet side={picking} current={picking === 'pay' ? from : to} tokens={tokens} onPick={(a) => pick(picking, a)} onOther={onOther} onClose={() => setPicking(null)} />}</AnimatePresence>
@@ -404,10 +438,25 @@ function StellarSwap() {
           <Side
             dark
             label="You receive"
-            asset={to}
+            asset={dest ? dest.symbol : to}
             onPick={() => setPicking('receive')}
-            balance={side?.[to]}
+            balance={dest ? undefined : side?.[to]}
             value={
+              dest ? (
+                dest.own ? (
+                  <span className="min-w-0 flex-1 text-sm leading-snug text-dim">on {dest.chainName}, to your own address. The price shows when you review.</span>
+                ) : (
+                  <input
+                    value={dest.to}
+                    onChange={(e) => setDest({ ...dest, to: e.target.value.trim() })}
+                    placeholder={`Paste a ${dest.chainName} address`}
+                    aria-label={`Address on ${dest.chainName}`}
+                    autoCapitalize="off"
+                    spellCheck={false}
+                    className="min-w-0 flex-1 bg-transparent text-sm focus:outline-none"
+                  />
+                )
+              ) : (
               <span className={cx('min-w-0 flex-1 truncate font-display text-6xl font-semibold tracking-tight', !quote && 'text-faint')}>
                 <AnimatePresence mode="popLayout">
                   <motion.span key={quote?.amountOut ?? 'none'} initial={{ y: 20, opacity: 0, filter: 'blur(6px)' }} animate={{ y: 0, opacity: 1, filter: 'blur(0px)' }} exit={{ y: -20, opacity: 0 }} className="inline-block">
@@ -415,13 +464,42 @@ function StellarSwap() {
                   </motion.span>
                 </AnimatePresence>
               </span>
+              )
             }
           />
           {err && <p className="mt-4 rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">{err}</p>}
           {over && <p className="mt-4 rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">You have {have} {from}.</p>}
-          <Button variant="primary" disabled={sending} why={!(Number(amount) > 0) ? 'Enter an amount.' : over ? `You have ${have} ${from}.` : !quote ? err || 'Getting a price…' : null} onClick={go} className="mt-6 h-13 w-full text-base">
+          <Button variant="primary" disabled={sending} why={!(Number(amount) > 0) ? 'Enter an amount.' : over ? `You have ${have} ${from}.` : dest && !dest.to ? `Paste a ${dest.chainName} address.` : !dest && !quote ? err || 'Getting a price…' : null} onClick={go} className="mt-6 h-13 w-full text-base">
             {sending ? 'Working…' : 'Review swap'}
           </Button>
+          {makeBtc && (
+            <div className="mt-4">
+              <MakeBitcoin
+                onBack={() => setMakeBtc(null)}
+                onDone={(a) => {
+                  setDest({ to: a, chain: 'btc', assetId: makeBtc.assetId, symbol: makeBtc.symbol, chainName: makeBtc.chainName, own: true })
+                  setMakeBtc(null)
+                }}
+              />
+            </div>
+          )}
+          {suiPay && (
+            <div className="mt-4">
+              <SuiSend
+                to={suiPay.to}
+                asset={suiPay.asset}
+                amount={suiPay.amount}
+                onCancel={() => setSuiPay(null)}
+                onSent={async (r) => {
+                  const a = myAddress()
+                  if (a) await bridge.deposit(a, suiPay.id, r.digest).catch(() => {})
+                  setSuiPay(null)
+                  reloadSui()
+                  reload()
+                }}
+              />
+            </div>
+          )}
           {suiReview && (
             <div className="mt-4">
               <SuiSend
