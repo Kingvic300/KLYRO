@@ -4,10 +4,11 @@
 # read-only token, install scripts are switched off, and no secret is passed in.
 name: safety
 
+# Runs for pull requests into main (the merge gate) and when deploy.yml calls it for main. A plain push to any
+# other branch runs nothing.
 on:
   pull_request:
-  push:
-    branches-ignore: [main] # main is checked by deploy.yml, which calls this before deploying
+    branches: [main]
   workflow_call:
 
 permissions:

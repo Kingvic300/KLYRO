@@ -9,6 +9,8 @@ permissions:
   contents: read
 jobs:
   test:
+    # Manual runs only on main: other branches never run CI.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     services:
       postgres:
