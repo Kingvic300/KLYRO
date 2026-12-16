@@ -336,7 +336,7 @@ const features = [
 const compare: [string, string, string][] = [
   ['Getting started', 'Write down 24 words and store them safely', 'Confirm with your face or fingerprint'],
   ['Losing your phone', 'Without the words, the money is gone', 'Guardians move your wallet to a new key'],
-  ['First transaction', 'Buy a gas token first', '3 free a day, then a tiny USDC fee'],
+  ['First transaction', 'Buy a gas token first', 'A tiny USDC fee'],
   ['Approving', 'Sign data you can’t read', 'A plain summary with risks, checked on-chain'],
   ['Spending', 'One key can empty the wallet', 'Daily and per-transfer limits in USDC'],
 ]

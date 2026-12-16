@@ -95,7 +95,12 @@ export class SuiService {
     const n = this.net()
     const i = body(quoteSchema)
     const units = toUnits(i.amount, places(i.from))
-    const fee = (units * BigInt(this.ctx.cfg.SUI_SWAP_FEE_BPS)) / 10_000n
+    // Same fee as the swap itself: the percentage, but never under the gas floor.
+    const usd = i.from === 'USDC' ? 1 : await usdPrice(this.ctx, 'sui')
+    if (usd === null) throw unavailable('Prices are unavailable, so the Sui fee can’t be worked out. Try again in a minute.', 'no_price')
+    const floor = toUnits((this.ctx.cfg.EVM_FEE_MIN_USD / usd).toFixed(places(i.from)), places(i.from))
+    const bps = (units * BigInt(this.ctx.cfg.SUI_SWAP_FEE_BPS)) / 10_000n
+    const fee = bps > floor ? bps : floor
     const out = units > fee ? await quoteSuiSwap(n, i.from, units - fee) : 0n
     if (out <= 0n) throw new ApiError(422, 'no_route', 'The smallest swap on Sui is about 1 SUI (or the same value in USDC).')
     const to = i.from === 'SUI' ? 'USDC' : 'SUI'
@@ -116,14 +121,21 @@ export class SuiService {
     const units = toUnits(i.amount, places(i.from))
     const minOut = toUnits(i.minOut, places(to))
     if (units <= 0n || minOut <= 0n) throw bad('Enter an amount.')
-    const fee = (units * BigInt(ctx.cfg.SUI_SWAP_FEE_BPS)) / 10_000n
+    // The fee also pays for the gas Klyro fronts: never less than EVM_FEE_MIN_USD, so a small swap cannot cost Klyro money.
+    const swapUsd = i.from === 'USDC' ? 1 : await usdPrice(ctx, 'sui')
+    if (swapUsd === null) throw unavailable('Prices are unavailable, so the Sui fee can’t be worked out. Try again in a minute.', 'no_price')
+    const floor = toUnits((ctx.cfg.EVM_FEE_MIN_USD / swapUsd).toFixed(places(i.from)), places(i.from))
+    const bpsFee = (units * BigInt(ctx.cfg.SUI_SWAP_FEE_BPS)) / 10_000n
+    const fee = bpsFee > floor ? bpsFee : floor
     const feeTo = ctx.cfg.SUI_FEE_COLLECTOR ?? n.sponsor.toSuiAddress()
     const f = fromUnits(fee, places(i.from))
-    const preview = { title: `Swap ${i.amount} ${i.from} for ${to}`, summary: `You get at least ${i.minOut} ${to} on Sui (DeepBook). Klyro's fee: ${f} ${i.from}. Klyro pays the gas.`, network: `sui-${n.name}`, risks: [] as { level: 'info' | 'warn' | 'block'; code: string; title: string; explain: string }[], effects: [] as { asset: string; delta: string }[], feePaidBy: 'you' }
+    const preview = { title: `Swap ${i.amount} ${i.from} for ${to}`, summary: `You get at least ${i.minOut} ${to} on Sui (DeepBook). Fee: ${f} ${i.from}, which includes the network gas.`, network: `sui-${n.name}`, risks: [] as { level: 'info' | 'warn' | 'block'; code: string; title: string; explain: string }[], effects: [] as { asset: string; delta: string }[], feePaidBy: 'you' }
     const refused = (explain: string) => {
       preview.risks.push({ level: 'block', code: 'simulation', title: 'The network would refuse this', explain })
       return { id: null, challenge: null, preview, blocked: true }
     }
+    // The device refuses a swap fee above 1%: a swap too small to carry the gas fee is turned down here instead.
+    if (fee * 100n > units) return refused(`This swap is too small to cover its network fee (${f} ${i.from}). Swap at least ${fromUnits(fee * 100n, places(i.from))} ${i.from}.`)
     const bytes = await buildSuiSwap(n, h.address, { from: i.from, amount: units, fee, feeTo, minOut }).catch((e: unknown) => {
       if (e instanceof ApiError) throw e
       return String((e as Error).message).slice(0, 200)

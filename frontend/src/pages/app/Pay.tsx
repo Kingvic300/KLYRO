@@ -27,49 +27,9 @@ import { Avatar } from '../../components/Pro'
 import { AssetPicker } from '../../components/AssetPicker'
 import { SuiSend, useSuiHome, type SuiAsset } from '../../components/SuiSend'
 import { SendFlow } from './CrossChain'
-import { btcDevice, createBtcAddress, PrfUnsupported } from '../../lib/btc'
-import { explainPasskeyError } from '../../lib/passkey'
-import { toast } from '../../components/Toast'
+import { MakeBitcoin } from '../../components/MakeBitcoin'
+import { ownAddressFor } from '../../lib/ownAddress'
 
-/** Swapping into BTC before a Bitcoin wallet exists: make it here (one passkey prompt), then carry on to it. */
-function MakeBitcoin({ onDone, onBack }: { onDone: (address: string) => void; onBack: () => void }) {
-  const account = useStore((s) => s.account)!
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const device = btcDevice()
-  const make = async () => {
-    setBusy(true)
-    setError('')
-    try {
-      const me = myAddress()
-      if (!me) throw new Error('Your wallet is still being set up.')
-      const address = await createBtcAddress(account.passkey)
-      const w = await btc.register(me, address)
-      toast.success('Bitcoin wallet ready', 'Continuing your swap to it.')
-      onDone(w.address ?? address)
-    } catch (e) {
-      setError(e instanceof PrfUnsupported || (e as Error).message === 'Your wallet is still being set up.' ? (e as Error).message : explainPasskeyError(e).title)
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <Panel label="Bitcoin">
-      <div className="space-y-4 p-5">
-        <p className="font-display text-lg font-semibold">Make your Bitcoin wallet first</p>
-        <p className="text-sm text-dim">You need a Bitcoin address to receive BTC. Your phone makes it from your passkey, so Klyro never holds the key. It takes one passkey prompt, then your swap carries on.</p>
-        {!device.ok && <p className="rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">{device.reason} {device.fix}</p>}
-        {error && <p className="rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">{error}</p>}
-        <div className="flex gap-3">
-          <Button variant="primary" disabled={busy || !device.ok} onClick={make} className="h-12 flex-1">
-            {busy ? 'Working…' : 'Make my Bitcoin wallet'}
-          </Button>
-          <Button onClick={onBack} className="h-12">Back</Button>
-        </div>
-      </div>
-    </Panel>
-  )
-}
 
 /** Send was the same flow as Pay under another name: old links land on Pay with their details. */
 /** Cross-chain's name for the chain an address belongs to (EVM goes to Base; the network can be changed there). A Bitcoin address is sent to through the bridge: USDC or XLM leaves, BTC arrives. */
@@ -375,25 +335,10 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
     bridge.options().then(async (o) => {
       const d = o.destinations.find((x) => x.assetId === swapInto)
       if (!d) return
-      const c = d.chain.toLowerCase()
-      let own: string | null | undefined = null
-      let chain = c
-      if (/^sol/.test(c)) (own = mySolana, chain = 'sol')
-      else if (c === 'sui') (own = mySui, chain = 'sui')
-      else if (c === 'eth' || c === 'base' || c === 'monad' || c === 'btc') {
-        // Ethereum, Base and Monad share one smart-wallet address; Bitcoin is the address this account registered.
-        const me = myAddress()
-        if (me) {
-          await ensureSignedIn().catch(() => {})
-          if (c === 'btc') {
-            const w = await btc.get(me).catch(() => null)
-            own = w?.address
-            // No Bitcoin wallet yet: offer to make one here.
-            if (live && w?.enabled && !w.address) setMakeBtc(true)
-          } else own = (await evmWallet.home(me).catch(() => null))?.address
-        }
-      }
-      if (live && own) setCross({ to: own, chain })
+      const r = await ownAddressFor(d.chain, { solana: mySolana, sui: mySui })
+      if (!live) return
+      if (r === 'needBtc') setMakeBtc(true)
+      else if (r) setCross(r)
     }, () => {})
     return () => {
       live = false

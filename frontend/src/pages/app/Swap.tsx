@@ -8,6 +8,10 @@ import { maxSpend } from '../../lib/max'
 import { SuiSend, useSuiHome } from '../../components/SuiSend'
 import { bridge, myAddress, starknetSwap, stellarSwap, sui, type BridgeDestination } from '../../lib/stellar'
 import { StellarGate } from '../../components/StellarGate'
+import { MakeBitcoin } from '../../components/MakeBitcoin'
+import { SendFlow } from './CrossChain'
+import { ownAddressFor } from '../../lib/ownAddress'
+import { useMySolana } from '../../lib/solanaWallet'
 import { refreshStarknet, useStarknetConfig, useWalletBalances } from '../../components/StarknetState'
 import { reviewStellar } from '../../components/StellarReview'
 import { toast } from '../../components/Toast'
@@ -48,11 +52,10 @@ function onePerCoin(list: BridgeDestination[]) {
 }
 
 /** Pick a token: one in your wallet, or (for what you receive) a token on another chain, which opens the bridge. Search and chain chips narrow the list. */
-function TokenSheet({ side, current, tokens, onPick, onClose }: { side: 'pay' | 'receive'; current: Tok; tokens: Tok[]; onPick: (a: Tok) => void; onClose: () => void }) {
+function TokenSheet({ side, current, tokens, onPick, onOther, onClose }: { side: 'pay' | 'receive'; current: Tok; tokens: Tok[]; onPick: (a: Tok) => void; onOther: (d: BridgeDestination) => void; onClose: () => void }) {
   const [dests, setDests] = useState<BridgeDestination[] | null>(side === 'receive' ? null : [])
   const [q, setQ] = useState('')
   const [chain, setChain] = useState<string | null>(null)
-  const nav = useNavigate()
   useEffect(() => {
     if (side !== 'receive') return
     bridge.options().then((o) => setDests(o.available ? o.destinations : []), () => setDests([]))
@@ -69,8 +72,8 @@ function TokenSheet({ side, current, tokens, onPick, onClose }: { side: 'pay' | 
   // A coin the wallet already holds here (SUI, STRK) is swapped in place; without that account it is still bridged out.
   const listed = (dests ?? []).filter((d) => !(KLYRO_CHAINS.test(d.chainName) && tokens.includes(d.symbol as Tok))).filter((d) => (!chain || d.chain === chain) && hit(d.symbol, d.chainName))
   const others = chain ? listed : onePerCoin(listed.filter((d) => !tokens.includes(d.symbol as Tok)))
-  // A token on another chain goes to someone's address there: that is a send.
-  const toSend = (d: BridgeDestination) => nav(`/app/pay?bridge=${encodeURIComponent(d.assetId)}`)
+  // A token on another chain is bridged to the wallet's own address there, from this page.
+  const toSend = (d: BridgeDestination) => onOther(d)
   const row = (key: string, symbol: string, network: string, title: ReactNode, sub: string, on: boolean, go: () => void, away?: boolean) => (
     <li key={key}>
       <button onClick={go} className={cx('flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors hover:bg-raise', on && 'bg-raise')}>
@@ -168,7 +171,7 @@ function TokenSheet({ side, current, tokens, onPick, onClose }: { side: 'pay' | 
             ) : (
               others.length > 0 && (
                 <>
-                  <p className="px-3 pt-4 pb-1 text-xs font-medium text-faint">{chain ? `On ${chains.find(([k]) => k === chain)?.[1]}` : 'On other chains'}, opens Send</p>
+                  <p className="px-3 pt-4 pb-1 text-xs font-medium text-faint">{chain ? `On ${chains.find(([k]) => k === chain)?.[1]}` : 'On other chains'}</p>
                   <ul>
                     {others.map((d) =>
                       row(d.assetId, d.symbol, d.chainName, d.symbol, `On ${d.chainName}`, false, () => toSend(d), true),
@@ -264,6 +267,19 @@ function StellarSwap() {
   const [turn, setTurn] = useState(0)
   const [nonce, setNonce] = useState(0)
   const [picking, setPicking] = useState<'pay' | 'receive' | null>(null)
+  // A token on another chain: bridged to your own address there, right here (not sent from the Send page).
+  const [other, setOther] = useState<{ to: string; chain: string; assetId: string } | null>(null)
+  const [makeBtc, setMakeBtc] = useState<string | null>(null)
+  const nav = useNavigate()
+  const mySolana = useMySolana()[0] ?? null
+  const onOther = async (d: BridgeDestination) => {
+    setPicking(null)
+    const r = await ownAddressFor(d.chain, { solana: mySolana, sui: suiHome?.address }).catch(() => null)
+    if (r === 'needBtc') return setMakeBtc(d.assetId)
+    if (r) return setOther({ ...r, assetId: d.assetId })
+    // No wallet of yours on that chain: the address is typed on the Send page.
+    nav(`/app/pay?bridge=${encodeURIComponent(d.assetId)}`)
+  }
   const sn = onStarknet(from, to)
   const su = from === 'SUI' || to === 'SUI'
   const tokens: Tok[] = ['USDC', 'XLM', ...(suiOn ? (['SUI'] as Tok[]) : []), ...(snOn ? (['STRK', 'ETH'] as Tok[]) : [])]
@@ -350,9 +366,11 @@ function StellarSwap() {
       setSending(false)
     }
   }
+  if (makeBtc) return <MakeBitcoin onBack={() => setMakeBtc(null)} onDone={(a) => (setOther({ to: a, chain: 'btc', assetId: makeBtc }), setMakeBtc(null))} />
+  if (other) return <SendFlow key={other.assetId} to={other.to} chain={other.chain} bridge={other.assetId} onBack={() => setOther(null)} />
   return (
     <div className="grid gap-5 xl:grid-cols-[1.4fr_1fr]">
-      <AnimatePresence>{picking && <TokenSheet side={picking} current={picking === 'pay' ? from : to} tokens={tokens} onPick={(a) => pick(picking, a)} onClose={() => setPicking(null)} />}</AnimatePresence>
+      <AnimatePresence>{picking && <TokenSheet side={picking} current={picking === 'pay' ? from : to} tokens={tokens} onPick={(a) => pick(picking, a)} onOther={onOther} onClose={() => setPicking(null)} />}</AnimatePresence>
       <Panel>
         <div className="p-5 sm:p-7">
           <Side
@@ -430,7 +448,7 @@ function StellarSwap() {
             ['Minimum received', quote ? `${quote.minOut} ${to}` : '—'],
             ['Route', sn ? `${from} → swap pool → ${to}` : `${from} → swap pool → ${to}`],
             ['Klyro fee', quote ? `${quote.fee} ${from} (${quote.feeBps / 100}%)` : '—'],
-            ['Network fee', su ? 'Paid by Klyro' : 'Free for your first 3 a day, then paid in USDC with the swap'],
+            ['Network fee', su ? 'Paid by Klyro' : 'Paid in USDC with the swap'],
           ].map(([k, v]) => (
             <div key={k} className="flex items-center justify-between gap-4 px-5 py-3.5">
               <dt className="text-dim">{k}</dt>
