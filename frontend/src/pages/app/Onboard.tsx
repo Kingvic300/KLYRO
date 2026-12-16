@@ -287,7 +287,14 @@ export default function Onboard() {
                   }}
                 >
                   {method === 'phone' ? (
-                    <PhoneHandoff intro="This device has no built-in passkey. Make your wallet on your phone instead: Face ID or your fingerprint protects it, and the passkey never leaves your phone." />
+                    <>
+                      <PhoneHandoff intro={isPhone() || !caps?.platform ? 'This device has no built-in passkey. Make your wallet on your phone instead: Face ID or your fingerprint protects it, and the passkey never leaves your phone.' : 'Make your wallet on your phone: Face ID or your fingerprint protects it, and the passkey never leaves your phone.'} />
+                      {!isPhone() && caps?.webauthn && (
+                        <button type="button" onClick={() => setMethod('passkey')} className="w-full text-center text-sm font-medium text-dim underline underline-offset-4 hover:text-fg">
+                          Use a passkey on this computer instead
+                        </button>
+                      )}
+                    </>
                   ) : (
                   <>
                   <p className="text-sm leading-relaxed text-dim">{passkeyNote}</p>
@@ -302,6 +309,11 @@ export default function Onboard() {
                     <Button type="button" disabled={busy} onClick={signInPasskey} className="h-13 w-full text-base">
                       <BlinkFace /> I already have a Klyro passkey
                     </Button>
+                  )}
+                  {!isPhone() && (
+                    <button type="button" onClick={() => setMethod('phone')} className="w-full text-center text-sm font-medium text-dim underline underline-offset-4 hover:text-fg">
+                      Use my phone instead
+                    </button>
                   )}
                   {offerPin && !pinMode && (
                     <button type="button" onClick={() => setPinMode(true)} className="w-full text-center text-sm font-medium text-dim underline underline-offset-4 hover:text-fg">

@@ -218,6 +218,8 @@ export function StellarGate({ children }: { children: ReactNode }) {
 
 function ContinueOnPhone() {
   const [busy, setBusy] = useState(false)
+  // Computers hand off to the phone; the passkey prompt is opt-in.
+  const [computer, setComputer] = useState(false)
   // Macs with Touch ID, Windows Hello and the like: the wallet's passkey may be synced here (iCloud
   // Keychain, Google Password Manager), and the browser's prompt can also use the phone by QR code.
   const usePasskey = async () => {
@@ -236,10 +238,15 @@ function ContinueOnPhone() {
     <Panel label="Sign in with your passkey" aside={<Smartphone className="size-3.5 text-dim" />}>
       <div className="space-y-4 p-5">
         <p className="font-medium">Your Klyro wallet needs a passkey: Face ID, Touch ID, fingerprint or a security key.</p>
-        {isPhone() && (
+        {(isPhone() || computer) && (
           <Button variant="primary" className="w-full" disabled={busy} onClick={usePasskey}>
             {busy ? <Spin className="size-4" /> : <KeyRound className="size-4" />} Use my passkey
           </Button>
+        )}
+        {!isPhone() && !computer && (
+          <button type="button" onClick={() => setComputer(true)} className="text-sm font-medium text-dim underline underline-offset-4 hover:text-fg">
+            Use a passkey on this computer instead
+          </button>
         )}
         <PhoneHandoff intro="This browser signed you in with a PIN, which can't hold money safely. Sign in on your phone instead: the passkey stays on your phone, nobody can copy it, and this browser signs in by itself." />
       </div>
