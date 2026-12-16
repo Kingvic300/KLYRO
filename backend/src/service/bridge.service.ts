@@ -99,9 +99,10 @@ export class BridgeService {
     const { on } = helpers(ctx)
     const address = wallet
     const n = on()
-    await rateLimit(ctx.redis, `bridge:q:${address}`, 30, 3600)
     const raw = body(
       z.object({
+        /** A price only: nothing is created, so a screen can show it as the amount changes. */
+        dry: z.boolean().default(false),
         from: z.enum(['stellar', 'sui', 'starknet', 'base', 'monad']).default('stellar'),
         asset: z.enum(['USDC', 'XLM', 'SUI', 'STRK', 'ETH']),
         amount: z.string().regex(/^\d{1,12}(\.\d{1,18})?$/),
@@ -109,6 +110,11 @@ export class BridgeService {
         recipient: z.string().max(200).transform(cleanAddress),
       }),
     )
+    if (raw.dry) {
+      await rateLimit(ctx.redis, `bridge:p:${address}`, 240, 3600)
+      return this.previewQuote(wallet, raw.from, raw)
+    }
+    await rateLimit(ctx.redis, `bridge:q:${address}`, 30, 3600)
     if (raw.from !== 'stellar') return this.quoteFromWallet(wallet, raw.from, raw)
     const i = { ...raw, asset: z.enum(['USDC', 'XLM']).parse(raw.asset), amount: amountField.parse(raw.amount) }
     const { origin, destinations } = await catalog(ctx)
@@ -158,6 +164,62 @@ export class BridgeService {
     const up = await ctx.db.query('update bridge_orders set fee = $2, request_id = $3 where id = $1 returning *', [id, fee, requestId])
     const order = publicOrder(up.rows[0])
     return { order, timeEstimateSecs: q.quote.timeEstimate ?? null, klyroFee: fee ? { asset: i.asset, amount: fee, bps: ctx.cfg.STELLAR_BRIDGE_FEE_BPS } : null, requestId, action: { type: 'transfer', asset: i.asset, to: n.paymaster.publicKey(), amount: total, memo: `Bridge ${id}` } }
+  }
+
+  /** What the bridge would pay out for this, with no order and no payment request: only a price. */
+  private async previewQuote(wallet: string, from: 'stellar' | OtherOrigin, i: { asset: string; amount: string; destAsset: string; recipient: string }) {
+    const ctx = this.ctx
+    const { on } = helpers(ctx)
+    const n = on()
+    const { origin, destinations, all } = await catalog(ctx)
+    const dest = destinations.find((d) => d.assetId === i.destAsset)
+    if (!dest) throw bad('Klyro does not bridge to that token.')
+    if (!CHAINS[dest.chain].address.test(i.recipient)) throw bad(`That is not a ${CHAINS[dest.chain].name} address.`)
+    let originAsset: string | undefined
+    let units: bigint
+    let refund: string
+    let depositMode: 'MEMO' | 'SIMPLE'
+    if (from === 'stellar') {
+      originAsset = origin[i.asset as 'USDC' | 'XLM'] ?? undefined
+      units = toUnits(amountField.parse(i.amount))
+      refund = refundTo(ctx, n)
+      depositMode = 'MEMO'
+    } else {
+      const off = originOff(ctx, from)
+      if (off) throw unavailable(off, 'bridge_unavailable')
+      const src = all.find((t) => t.blockchain === from && t.symbol === i.asset)
+      originAsset = src?.assetId
+      units = src ? toBase(i.amount, src.decimals) : 0n
+      refund = await originAddress(ctx, from, wallet)
+      depositMode = 'SIMPLE'
+    }
+    if (!originAsset) throw unavailable(`The bridge does not take ${i.asset} on ${from === 'stellar' ? 'Stellar' : ORIGIN_NAME[from]} right now.`, 'bridge_unavailable')
+    if (units <= 0n) throw bad('Enter an amount.')
+    const q = await oc<{ quote: { amountOut: string; minAmountOut: string; timeEstimate?: number } }>(ctx, '/v0/quote', {
+      method: 'POST',
+      body: {
+        dry: true,
+        depositMode,
+        swapType: 'EXACT_INPUT',
+        slippageTolerance: 100,
+        originAsset,
+        depositType: 'ORIGIN_CHAIN',
+        destinationAsset: dest.assetId,
+        amount: units.toString(),
+        refundTo: refund,
+        refundType: 'ORIGIN_CHAIN',
+        recipient: i.recipient,
+        recipientType: 'DESTINATION_CHAIN',
+        deadline: new Date(Date.now() + 3600_000).toISOString(),
+        referral: 'klyro',
+      },
+    })
+    const fmt = (v: string) => {
+      const u = BigInt(v)
+      const f = (u % 10n ** BigInt(dest.decimals)).toString().padStart(dest.decimals, '0').replace(/0+$/, '')
+      return `${u / 10n ** BigInt(dest.decimals)}${f ? '.' + f : ''}`
+    }
+    return { preview: { amountOut: fmt(q.quote.amountOut), minOut: fmt(q.quote.minAmountOut), symbol: dest.symbol, timeEstimateSecs: q.quote.timeEstimate ?? null } }
   }
 
   /**

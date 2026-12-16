@@ -268,6 +268,7 @@ function StellarSwap() {
   // A token on another chain: bridged to your own address there, right here (not sent from the Send page).
   const [dest, setDest] = useState<{ assetId: string; to: string; chain: string; symbol: string; chainName: string; own: boolean } | null>(null)
   const [makeBtc, setMakeBtc] = useState<BridgeDestination | null>(null)
+  const [crossQuote, setCrossQuote] = useState<{ amountOut: string; minOut: string; timeEstimateSecs: number | null } | null>(null)
   const [suiPay, setSuiPay] = useState<{ id: string; to: string; asset: 'SUI' | 'USDC'; amount: string } | null>(null)
   const mySolana = useMySolana()[0] ?? null
   const onOther = async (d: BridgeDestination) => {
@@ -316,6 +317,25 @@ function StellarSwap() {
     return { amountOut: q.out, minOut: q.minOut, price: Number(q.out) / Number(amount), fee: q.fee?.amount ?? '0', feeBps: 20, network: 'starknet', quoteId: q.quoteId }
   }
 
+  // Into another chain: the bridge's price as the amount changes (a price only: no order is made).
+  useEffect(() => {
+    setCrossQuote(null)
+    const me = myAddress()
+    if (!dest || !dest.to || !valid || !me) return
+    setBusy(true)
+    let live = true
+    const t = setTimeout(() => {
+      bridge
+        .preview(me, { from: su ? 'sui' : sn ? 'starknet' : 'stellar', asset: from, amount, destAsset: dest.assetId, recipient: dest.to })
+        .then((r) => live && (setCrossQuote(r.preview), setErr('')))
+        .catch((e: Error) => live && (setCrossQuote(null), setErr(e.message)))
+        .finally(() => live && setBusy(false))
+    }, 500)
+    return () => {
+      live = false
+      clearTimeout(t)
+    }
+  }, [dest, valid, amount, from, su, sn, nonce])
   useEffect(() => {
     if (!valid || dest) return (setQuote(null), setErr(''), setBusy(false))
     setBusy(true)
@@ -443,8 +463,10 @@ function StellarSwap() {
             balance={dest ? undefined : side?.[to]}
             value={
               dest ? (
-                dest.own ? (
-                  <span className="min-w-0 flex-1 text-sm leading-snug text-dim">on {dest.chainName}, to your own address. The price shows when you review.</span>
+                dest.own || dest.to ? (
+                  <span className={cx('min-w-0 flex-1 truncate font-display text-6xl font-semibold tracking-tight', !crossQuote && 'text-faint')}>
+                    {busy && !crossQuote ? <Skeleton className="inline-block h-12 w-40 align-middle" /> : crossQuote ? fmt(Number(crossQuote.amountOut)) : '0'}
+                  </span>
                 ) : (
                   <input
                     value={dest.to}
@@ -469,7 +491,7 @@ function StellarSwap() {
           />
           {err && <p className="mt-4 rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">{err}</p>}
           {over && <p className="mt-4 rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">You have {have} {from}.</p>}
-          <Button variant="primary" disabled={sending} why={!(Number(amount) > 0) ? 'Enter an amount.' : over ? `You have ${have} ${from}.` : dest && !dest.to ? `Paste a ${dest.chainName} address.` : !dest && !quote ? err || 'Getting a price…' : null} onClick={go} className="mt-6 h-13 w-full text-base">
+          <Button variant="primary" disabled={sending} why={!(Number(amount) > 0) ? 'Enter an amount.' : over ? `You have ${have} ${from}.` : dest && !dest.to ? `Paste a ${dest.chainName} address.` : dest ? (crossQuote ? null : err || 'Getting a price…') : !quote ? err || 'Getting a price…' : null} onClick={go} className="mt-6 h-13 w-full text-base">
             {sending ? 'Working…' : 'Review swap'}
           </Button>
           {makeBtc && (
