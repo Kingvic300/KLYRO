@@ -160,7 +160,24 @@ function Sample() {
       ) : s.tokens.length === 0 ? (
         <p className="px-5 py-6 text-sm text-dim">CoinGecko did not answer just now. Try again in a minute.</p>
       ) : (
-        <div className="overflow-x-auto">
+        <>
+        <ul className="divide-y divide-line sm:hidden">
+          {s.tokens.map((t) => (
+            <li key={t.symbol} className="px-4 py-3">
+              <div className="flex items-center justify-between gap-3">
+                <span className="font-semibold">{t.symbol}</span>
+                <span className={cx('text-[13px] font-medium', TONE[t.verdict])}>{LABEL[t.verdict]}</span>
+              </div>
+              <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1.5 text-[13px] tabular-nums">
+                <div><dt className="text-xs text-dim">Price</dt><dd>{usd(t.priceUsd)}</dd></div>
+                <div><dt className="text-xs text-dim">You would get</dt><dd className="font-medium">{usd(t.estimateUsd)}</dd></div>
+                <div><dt className="text-xs text-dim">Pooled money</dt><dd>{usd(t.liquidityUsd)}</dd></div>
+                <div><dt className="text-xs text-dim">Top 10 hold</dt><dd>{t.top10Pct === null ? 'n/a' : `${Math.round(t.top10Pct)}%`}</dd></div>
+              </dl>
+            </li>
+          ))}
+        </ul>
+        <div className="hidden overflow-x-auto sm:block">
           <table className="w-full min-w-[34rem] text-left text-[13px]">
             <thead className="text-xs text-dim">
               <tr className="border-b border-line">
@@ -186,6 +203,7 @@ function Sample() {
             </tbody>
           </table>
         </div>
+        </>
       )}
       <p className="border-t border-line px-5 py-3 text-xs text-dim">Read from CoinGecko on-chain data and refreshed every five minutes. Not advice: it shows how the check works.</p>
     </Panel>
