@@ -9,6 +9,7 @@ import { addMySolana } from '../../lib/solanaWallet'
 import { useStore } from '../../lib/store'
 import { market, short, type SellCheck, type SolanaPortfolio, type SolanaToken } from '../../lib/stellar'
 import { fmtNgn, useNgnRate } from '../../lib/worth'
+import { CoinGeckoNote } from '../../components/CoinGeckoNote'
 
 const KEY = 'klyro.solana.address'
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
@@ -73,7 +74,7 @@ export default function Solana({ inApp = true }: { inApp?: boolean }) {
 
   return (
     <>
-      <PageHead title="Solana tokens">Every token a Solana wallet holds, long-tail ones included, priced by CoinGecko and shown in naira. Read-only.</PageHead>
+      <PageHead title="Solana tokens">Every token a Solana wallet holds, long-tail ones included, priced by CoinGecko and shown in naira. Read-only. <Link to="/coingecko" className="font-medium text-acid-ink underline underline-offset-2">See what CoinGecko does here</Link>.</PageHead>
       <motion.div initial="hidden" animate="show" className="grid gap-5">
         <Panel>
           <form onSubmit={submit} className="flex flex-col gap-3 p-5 sm:flex-row sm:items-end">
@@ -237,10 +238,10 @@ function SellCheckCard({ token, money }: { token: SolanaToken; money: (n: number
             {check.holders !== null && `, ${check.holders.toLocaleString()} holders`}
             {check.ageDays !== null && `, trading for at least ${check.ageDays} days`}
           </p>
-          <p className="mt-1 text-xs text-dim">
-            A rough estimate from CoinGecko data, not an offer or advice; real prices differ.
-            {!check.checked && ' Safety details are not available for this token.'}
-          </p>
+          <CoinGeckoNote
+            className="mt-1"
+            what={`Pool size, volume, holders and the honeypot, mint and freeze checks come from CoinGecko's on-chain data. A rough estimate, not an offer or advice.${check.checked ? '' : ' Safety details are not available for this token.'}`}
+          />
         </>
       )}
     </div>

@@ -11,6 +11,8 @@ import Landing from './pages/Landing'
 import Developers from './pages/Developers'
 import Changelog from './pages/Changelog'
 import Terms from './pages/Terms'
+import CoinGecko from './pages/CoinGecko'
+import CoinGeckoData from './pages/app/CoinGeckoData'
 import Move from './pages/Move'
 import Brand from './pages/Brand'
 import AppShell from './pages/app/AppShell'
@@ -64,6 +66,7 @@ const router = createBrowserRouter([
   { path: '/developers', element: <Developers />, errorElement: <RouteError /> },
   { path: '/changelog', element: <Changelog />, errorElement: <RouteError /> },
   { path: '/terms', element: <Terms />, errorElement: <RouteError /> },
+  { path: '/coingecko', element: <CoinGecko />, errorElement: <RouteError /> },
   { path: '/solana', element: <SolanaPublic />, errorElement: <RouteError /> },
   { path: '/move', element: <Move />, errorElement: <RouteError /> },
   { path: '/brand', element: <Brand />, errorElement: <RouteError /> },
@@ -99,6 +102,7 @@ const router = createBrowserRouter([
       { path: 'people/:who', element: <Person /> },
       { path: 'invite', element: <Invite /> },
       { path: 'rates', element: <Rates /> },
+      { path: 'coingecko', element: <CoinGeckoData /> },
       { path: 'statement', element: <Statement /> },
       { path: 'recovery', element: <Navigate to="/app/security/recovery" replace /> },
       { path: 'sessions', element: <Navigate to="/app/security/devices" replace /> },

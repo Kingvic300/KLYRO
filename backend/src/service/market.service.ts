@@ -6,6 +6,7 @@ import { unavailable } from '../exception/errors'
 import { CHAIN_IDS, cached, chainBalances, evmEverywhere, gecko, ping, usdPrice, type ChainId } from '../gateway/market'
 import { solanaPoolHistory, solanaPortfolio } from '../gateway/solana-portfolio'
 import { sellCheck } from '../gateway/solana-sell-check'
+import { FEATURES, activity } from '../gateway/coingecko-log'
 
 export const pricesQuery = z.object({ ids: z.string().regex(/^[a-z0-9,-]{1,400}$/) })
 export const historyQuery = z.object({ days: z.coerce.number().int().min(1).max(365).default(30) })
@@ -125,6 +126,11 @@ export class MarketService {
 
   solanaHistory(q: z.infer<typeof solanaHistoryQuery>) {
     return solanaPoolHistory(this.ctx, q.pool, q.mint)
+  }
+
+  /** What Klyro uses CoinGecko for, and a live record of the calls it makes (no addresses or search words). */
+  async coingecko() {
+    return { tier: this.ctx.cfg.COINGECKO_API_KEY ? ('pro' as const) : ('public' as const), features: FEATURES, ...(await activity(this.ctx)) }
   }
 
   /** What selling a Solana token would likely fetch, and its warning signs. */

@@ -1182,6 +1182,13 @@ export const market = {
   balances: (chain: ChainId | 'evm', address: string) => call<{ holdings: { symbol: string; amount: number; coingeckoId: string; network?: string }[]; unavailable: string[] }>('GET', `/v1/market/balances?chain=${chain}&address=${encodeURIComponent(address)}`),
   solana: (address: string) => call<SolanaPortfolio>('GET', `/v1/market/solana?address=${address}`),
   solanaHistory: (pool: string, mint: string) => call<{ prices: [number, number][] }>('GET', `/v1/market/solana/history?pool=${pool}&mint=${mint}`),
+  coingecko: () =>
+    call<{
+      tier: 'pro' | 'public'
+      features: { name: string; where: string; what: string; endpoints: string[] }[]
+      recent: { at: string; feature: string; path: string; tier: 'pro' | 'public'; status: number; ms: number }[]
+      today: { day: string; total: number; byFeature: Record<string, number> }
+    }>('GET', '/v1/market/coingecko'),
   sellCheck: (mint: string, amount: number) => call<SellCheck>('GET', `/v1/market/solana/sell-check?mint=${mint}&amount=${amount}`),
   health: () => call<{ chains: { chain: ChainId; ok: boolean; latencyMs: number; degraded?: boolean; error?: string }[] }>('GET', '/v1/market/chains/health'),
   /** Daily market price of a dollar in naira. */
