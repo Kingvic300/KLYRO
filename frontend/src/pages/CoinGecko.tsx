@@ -410,7 +410,7 @@ export function CoinGeckoBody() {
   )
 
   return (
-    <div ref={root} className="grid items-start gap-5 xl:grid-cols-2">
+    <div ref={root} className="grid grid-cols-1 items-start gap-5 xl:grid-cols-2 [&>*]:min-w-0">
       <div data-rise className="xl:col-span-2">
         <Panel label="How Klyro uses CoinGecko">
           <div className="space-y-3 p-5 text-sm leading-relaxed">
