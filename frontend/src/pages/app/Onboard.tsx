@@ -44,7 +44,7 @@ export default function Onboard() {
   const [label, setLabel] = useState('')
   const [busy, setBusy] = useState(false)
   const [caps, setCaps] = useState<Capabilities | null>(null)
-  const [method, setMethod] = useState<Method>('passkey')
+  const [method, setMethod] = useState<Method>(isPhone() ? 'passkey' : 'phone')
   const [steps, setSteps] = useState<Step[] | null>(null)
   const [unlocking, setUnlocking] = useState<string | null>(null)
   const [unlockPin, setUnlockPin] = useState('')
@@ -59,8 +59,8 @@ export default function Onboard() {
   useEffect(() => {
     capabilities().then((c) => {
       setCaps(c)
-      // No Face ID, fingerprint or Windows Hello here (Firefox on Linux, many desktops): use the phone.
-      if (!c.webauthn || !c.platform) setMethod('phone')
+      // Laptops and desktops never open a passkey prompt of their own: they hand off to the phone. A phone with no passkey support does too.
+      if (!isPhone() || !c.webauthn || !c.platform) setMethod('phone')
     })
   }, [])
 

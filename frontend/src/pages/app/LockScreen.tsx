@@ -5,7 +5,7 @@ import { Delete, Fingerprint, LogOut } from 'lucide-react'
 import { toast } from '../../components/Toast'
 import { cx, ease } from '../../components/ui'
 import { enc } from '../../lib/bytes'
-import { MIN_PIN, capabilities, explainPasskeyError, pinWaitSeconds, signWithPasskey, unlockBrowserKey, verifyAssertion } from '../../lib/passkey'
+import { MIN_PIN, capabilities, explainPasskeyError, isPhone, pinWaitSeconds, signWithPasskey, unlockBrowserKey, verifyAssertion } from '../../lib/passkey'
 import { PhoneHandoff } from '../../components/PhoneHandoff'
 import { markUnlocked, signOut, useStore, wasAutoLocked } from '../../lib/store'
 import { UNLOCK_PIN_DIGITS, checkUnlockPin, hasUnlockPin } from '../../lib/unlockPin'
@@ -102,9 +102,9 @@ export default function LockScreen() {
   const digits = browserKey ? MIN_PIN : UNLOCK_PIN_DIGITS
   // No Face ID, fingerprint or Windows Hello here (Firefox on Linux, many desktops): the passkey is
   // on the phone, so unlock by approving from the phone instead.
-  const [onPhone, setOnPhone] = useState(false)
+  const [onPhone, setOnPhone] = useState(!isPhone())
   useEffect(() => {
-    if (!usesPin) capabilities().then((c) => setOnPhone(!c.webauthn || !c.platform), () => {})
+    if (!usesPin) capabilities().then((c) => setOnPhone(!isPhone() || !c.webauthn || !c.platform), () => {})
   }, [usesPin])
 
   useEffect(() => {
