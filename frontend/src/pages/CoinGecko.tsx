@@ -469,7 +469,7 @@ export function CoinGeckoBody() {
         </Panel>
       </div>
 
-      <div data-rise>
+      <div data-rise id="live">
         <Panel label="Calls to CoinGecko, live" aside={<span className="flex items-center gap-1.5 text-xs text-dim"><span className="relative flex size-2.5"><span className="absolute inline-flex size-full animate-ping rounded-full bg-mint opacity-75" /><span className="relative inline-flex size-2.5 rounded-full bg-mint" /></span><Activity className="size-3.5" /> refreshes every 10 seconds</span>}>
           {!info ? (
             <div className="p-5"><Skeleton className="h-24 w-full" /></div>
@@ -497,6 +497,83 @@ export function CoinGeckoBody() {
   )
 }
 
+const ORBIT = [
+  { name: 'Portfolio', to: '/app/portfolio', note: 'Every balance priced in dollars and naira, from CoinGecko prices.' },
+  { name: 'Solana tokens', to: '/app/solana', note: 'Any Solana address, long-tail tokens included, priced from on-chain pools.' },
+  { name: 'Sell check', to: '/app/solana', note: 'What a sale would really fetch, plus honeypot, mint and freeze flags.' },
+  { name: 'Dollar rate', to: '/app/rates', note: 'Price charts and the dollar-to-naira history.' },
+  { name: 'Send and swap', to: '/app/pay', note: 'Gas coin prices decide what a network fee costs, shown before you confirm.' },
+  { name: 'Search', to: '/app/portfolio', note: 'Find any coin and follow its price.' },
+] as const
+
+/** Klyro's screens circle CoinGecko. Hover one and the orbit stops and says what that screen takes from it. */
+function Orbit() {
+  const root = useRef<HTMLDivElement>(null)
+  const note = useRef<HTMLParagraphElement>(null)
+  useGSAP(
+    (_c, safe) => {
+      gsap.matchMedia().add(OK, () => {
+        const sats = gsap.utils.toArray<HTMLElement>('.or-sat', root.current)
+        gsap.from('.or-core', { scale: 0, duration: 1, ease: 'elastic.out(1,0.5)' })
+        gsap.from(sats, { scale: 0, autoAlpha: 0, duration: 0.7, stagger: 0.1, delay: 0.5, ease: 'back.out(2.5)' })
+        const spin = gsap.to('.or-ring', { rotation: 360, duration: 60, ease: 'none', repeat: -1, transformOrigin: '50% 50%' })
+        gsap.to(sats.map((el) => el.firstElementChild), { rotation: -360, duration: 60, ease: 'none', repeat: -1 })
+        gsap.to('.or-ripple', { scale: 2.1, autoAlpha: 0, duration: 2.6, stagger: 0.85, ease: 'power1.out', repeat: -1, from: undefined })
+        gsap.set('.or-ripple', { autoAlpha: 0.5 })
+        const idle = note.current!.textContent
+        sats.forEach((el) => {
+          const inn = el.firstElementChild as HTMLElement
+          const on = safe!(() => {
+            gsap.to(spin, { timeScale: 0, duration: 0.5, ease: 'power2.out' })
+            gsap.to(inn, { scale: 1.18, duration: 0.4, ease: 'back.out(3)' })
+            note.current!.textContent = el.dataset.note ?? ''
+          })
+          const off = safe!(() => {
+            gsap.to(spin, { timeScale: 1, duration: 1.2, ease: 'power2.inOut' })
+            gsap.to(inn, { scale: 1, duration: 0.4 })
+            note.current!.textContent = idle
+          })
+          el.addEventListener('pointerenter', on)
+          el.addEventListener('pointerleave', off)
+          el.addEventListener('focusin', on)
+          el.addEventListener('focusout', off)
+        })
+      })
+    },
+    { scope: root },
+  )
+  return (
+    <div ref={root} className="mx-auto w-full max-w-[34rem]">
+      <div className="relative aspect-square w-full">
+        <svg aria-hidden viewBox="0 0 100 100" className="absolute inset-0 size-full">
+          <circle cx="50" cy="50" r="36" fill="none" stroke="currentColor" strokeOpacity=".25" strokeWidth=".4" strokeDasharray="1 2.2" />
+          <circle cx="50" cy="50" r="22" fill="none" stroke="currentColor" strokeOpacity=".15" strokeWidth=".3" />
+        </svg>
+        <span className="or-ripple absolute left-1/2 top-1/2 size-[22%] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-acid" />
+        <span className="or-ripple absolute left-1/2 top-1/2 size-[22%] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-acid" />
+        <div className="or-core absolute left-1/2 top-1/2 grid size-[22%] -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-acid text-center text-[clamp(0.7rem,2.4vw,1rem)] font-semibold leading-tight text-on-acid shadow-lg">
+          Coin
+          <br />
+          Gecko
+        </div>
+        <div className="or-ring absolute inset-0">
+          {ORBIT.map((o, i) => {
+            const a = (i / ORBIT.length) * Math.PI * 2 - Math.PI / 2
+            return (
+              <Link key={o.name} to={o.to} data-note={o.note} style={{ left: `${50 + Math.cos(a) * 36}%`, top: `${50 + Math.sin(a) * 36}%` }} className="or-sat absolute -translate-x-1/2 -translate-y-1/2">
+                <span className="block whitespace-nowrap rounded-full border border-line bg-bg px-3 py-1.5 text-xs font-medium shadow-sm sm:text-sm">{o.name}</span>
+              </Link>
+            )
+          })}
+        </div>
+      </div>
+      <p ref={note} aria-live="polite" className="mt-2 min-h-[2.75rem] text-center text-sm text-dim">
+        Six screens in Klyro take their numbers from CoinGecko. Hover one to see what.
+      </p>
+    </div>
+  )
+}
+
 /** The public page: no sign-in, so anyone can see it. */
 export default function CoinGecko() {
   const head = useRef<HTMLDivElement>(null)
@@ -518,9 +595,20 @@ export default function CoinGecko() {
     <>
       <SiteNav />
       <main className="w-full px-5 py-10 sm:px-8 2xl:px-16">
-        <div ref={head} className="mb-8">
-          <h1 className="cg-title font-display text-4xl font-semibold leading-[1.05] tracking-tight sm:text-6xl">CoinGecko in Klyro</h1>
-          <p className="cg-sub mt-3 max-w-2xl text-dim">A coin's journey from an address to a sell verdict, and every call Klyro makes to get there.</p>
+        <div ref={head} className="mb-8 grid items-center gap-8 lg:grid-cols-[1.1fr_1fr]">
+          <div>
+            <h1 className="cg-title font-display text-4xl font-semibold leading-[1.05] tracking-tight sm:text-6xl">CoinGecko in Klyro</h1>
+            <p className="cg-sub mt-3 max-w-xl text-dim">Klyro runs on CoinGecko data. Here is every screen that uses it, and every call it makes to get there, live.</p>
+            <div className="cg-sub mt-6 flex flex-wrap gap-2">
+              <Link to="/solana" className="inline-flex h-11 items-center rounded-full bg-acid px-5 text-sm font-semibold text-on-acid">
+                Paste a Solana address
+              </Link>
+              <a href="#live" className="inline-flex h-11 items-center rounded-full border border-line px-5 text-sm font-medium">
+                See the live calls
+              </a>
+            </div>
+          </div>
+          <Orbit />
         </div>
         <div className="mb-8">
           <Flow />
