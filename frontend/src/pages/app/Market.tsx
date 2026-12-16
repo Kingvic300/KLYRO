@@ -5,6 +5,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Button, Empty, PageHead, Panel, Segmented, Skeleton, ago, cx } from '../../components/ui'
 import { LineChart } from '../../components/Charts'
 import { NetworkLogo, TokenLogo } from '../../components/TokenLogo'
+import { CoinGeckoNote } from '../../components/CoinGeckoNote'
 import { marketData, type MdAsset, type MdAnswer, type MdDetails, type MdPeriod, type MdRow, type MdTrending } from '../../lib/stellar'
 
 type Tab = 'top' | 'volume' | 'gainers' | 'losers' | 'trending' | 'klyro'
@@ -389,6 +390,7 @@ export default function Market() {
         </section>
         <Rail trending={ok<MdTrending[]>(tr as never) as MdTrending[] | undefined} gainers={ok<MdRow[]>(ga as never) as MdRow[] | undefined} losers={ok<MdRow[]>(lo as never) as MdRow[] | undefined} onOpen={setOpen} />
       </div>
+      <CoinGeckoNote className="mt-4" what="Prices, charts, movers and market caps." />
     </div>
   )
 }

@@ -510,6 +510,24 @@ export function CoinGeckoBody() {
         </Panel>
       </div>
 
+      <div data-rise>
+        <Panel label="Why CoinGecko">
+          <div className="space-y-3 p-5 text-sm leading-relaxed">
+            <p>Klyro holds money on many chains, and most of what people hold on Solana has no exchange listing. CoinGecko prices those tokens too, through GeckoTerminal's on-chain pool data, so a balance can be valued and a sale checked before money moves.</p>
+            <p className="text-dim">One source for every price keeps the balance, the charts and the sell check in agreement.</p>
+          </div>
+        </Panel>
+      </div>
+
+      <div data-rise>
+        <Panel label="Contact">
+          <div className="space-y-2 p-5 text-sm leading-relaxed">
+            <p>Questions about how Klyro uses CoinGecko, or want to see something in the app?</p>
+            <a href="mailto:oladimejivictor611@gmail.com" className="inline-block font-medium text-acid-ink underline underline-offset-2">oladimejivictor611@gmail.com</a>
+          </div>
+        </Panel>
+      </div>
+
       <p className="text-xs text-dim xl:col-span-2">Market data by CoinGecko. Prices are estimates. A token's sell check is an estimate from pooled money, not a quote.</p>
     </div>
   )
