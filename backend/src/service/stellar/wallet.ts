@@ -168,12 +168,14 @@ export async function markPaid(ctx: Ctx, n: StellarDeployment, id: string, payer
   let outcome: PaidOutcome | null = null
   // `transfer`: what reached `to`; `klyroFee`: Klyro's fee sent alongside it (null: none, the developer balance pays).
   const paidTotal = transfer ? fromUnits(toUnits(transfer) + (klyroFee ? toUnits(klyroFee) : 0n)) : null
-  const { rows } = await ctx.db.query(`update payment_requests set status = 'paid', paid_tx = $2, paid_by = $3, paid_at = now(), paid_amount = coalesce($4, amount), klyro_fee = $5 where id = $1 returning *`, [id, hash, payer, paidTotal, klyroFee])
+  const { rows } = await ctx.db.query(`update payment_requests set status = 'paid', paid_tx = $2, paid_by = $3, paid_at = now(), paid_amount = coalesce($4, amount), klyro_fee = $5 where id = $1 returning *, (select status from payment_requests where id = $1) as was_status`, [id, hash, payer, paidTotal, klyroFee])
   const p = rows[0]
+  // The same payment reported twice (a retry, a replayed submit) is charged and announced once.
+  const again = p?.was_status === 'paid'
   const paid = p?.paid_amount ?? p?.amount ?? null
   // Klyro's fee came with the payment, or (allowlist, wallet PIN) is charged to the developer's balance.
-  if (p?.app_id) await meter(ctx, p.app_id, 'payment', p.asset === 'USDC' ? Number(paid ?? 0) : Number(paid ?? 0) * ((await usdPrice(ctx, 'stellar')) ?? 0), { feeTaken: !!klyroFee })
-  if (p?.webhook_url) await enqueueWebhook(ctx, p.webhook_url, p.webhook_secret, 'payment.confirmed', webhookRequest(p, n.name))
+  if (p?.app_id && !again) await meter(ctx, p.app_id, 'payment', p.asset === 'USDC' ? Number(paid ?? 0) : Number(paid ?? 0) * ((await usdPrice(ctx, 'stellar')) ?? 0), { feeTaken: !!klyroFee })
+  if (p?.webhook_url && !again) await enqueueWebhook(ctx, p.webhook_url, p.webhook_secret, 'payment.confirmed', webhookRequest(p, n.name))
   await event(ctx, { address: baseAccount(p.to_address), kind: 'request', title: `Payment request paid: ${paid ?? ''} ${p.asset}`.replace('  ', ' '), detail: { requestId: id, from: payer }, txHash: hash })
   // A cash-out or bridge paid to Klyro: send the amount on now (or pay the user back).
   const co = await fundCashout(ctx, id, payer)

@@ -319,7 +319,8 @@ export class ConnectService {
     )
     // Raced with the same key: return the one that won.
     const row = rows[0] ?? (await ctx.db.query('select * from klyro_payouts where app_id = $1 and idempotency_key = $2', [devApp.id, i.idempotencyKey])).rows[0]
-    await meter(ctx, devApp.id, 'klyro_payout')
+    // Charged once: a request that lost the race to the same idempotency key is a repeat, not a new payout.
+    if (rows[0]) await meter(ctx, devApp.id, 'klyro_payout')
     return (res.status(rows[0] ? 201 : 200), { payout: publicPayout(row), deposit: payoutDeposit(kp, row), replayed: !rows[0] })
   }
 
