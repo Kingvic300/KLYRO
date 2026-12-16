@@ -117,9 +117,9 @@ function Coin({ r, size = 'size-8' }: { r: { image: string | null; name: string;
 /** The three biggest coins, large, as the first thing on the page. */
 function Headline({ rows, onOpen }: { rows: MdRow[]; onOpen: (id: string) => void }) {
   return (
-    <div className="grid gap-3 sm:grid-cols-3">
+    <div className="-mx-5 flex snap-x snap-mandatory gap-3 overflow-x-auto px-5 pb-1 [scrollbar-width:none] sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0">
       {rows.slice(0, 3).map((r) => (
-        <button key={r.coinId} onClick={() => onOpen(r.coinId)} className="group rounded-3xl bg-raise p-4 text-left transition hover:-translate-y-0.5 hover:bg-raise/70 focus-visible:ring-2 focus-visible:ring-fg/30">
+        <button key={r.coinId} onClick={() => onOpen(r.coinId)} className="group min-w-[80%] snap-start rounded-3xl bg-raise p-4 text-left sm:min-w-0 transition hover:-translate-y-0.5 hover:bg-raise/70 focus-visible:ring-2 focus-visible:ring-fg/30">
           <span className="flex items-center gap-2.5">
             <Coin r={r} />
             <span className="font-medium">{r.name}</span>
@@ -154,7 +154,7 @@ function Table({ rows, onOpen, trending }: { rows: (MdRow | MdTrending)[]; onOpe
                   <Coin r={r} />
                   <span className="min-w-0"><span className="block truncate font-medium">{r.name}</span><span className="text-xs text-dim">{r.symbol}</span></span>
                 </span>
-                <span className="text-right"><Price value={r.priceUsd} className="block" />{f && <span className="text-xs lg:hidden"><Change v={f.change24h} /></span>}</span>
+                <span className="min-w-0 text-right"><Price value={r.priceUsd} className="block whitespace-nowrap" />{f && <span className="text-xs lg:hidden"><Change v={f.change24h} /></span>}</span>
                 {f ? (
                   <>
                     <span className="hidden text-right text-sm lg:block"><Change v={f.change1h} /></span>
@@ -231,16 +231,16 @@ export function Detail({ id, onBack, head }: { id: string; onBack: () => void; h
                   {coin.image && <img src={coin.image} alt="" className="size-11 rounded-full" />}
                   <div>
                     <h2 className="text-lg font-semibold leading-tight">{coin.name} <span className="font-normal text-dim">{coin.symbol}</span></h2>
-                    <p className="font-display text-4xl font-semibold tracking-tight"><Price value={coin.priceUsd} /></p>
+                    <p className="font-display text-3xl font-semibold tracking-tight sm:text-4xl"><Price value={coin.priceUsd} /></p>
                   </div>
                 </div>
                 <div className="text-right text-sm"><Change v={move} arrow /><p className="text-xs text-dim">over {PERIODS.find((p) => p.value === period)?.label}</p></div>
               </div>
-              <div className="my-4"><Segmented value={period} options={PERIODS} onChange={setPeriod} /></div>
+              <div className="my-4 overflow-x-auto [scrollbar-width:none]"><Segmented value={period} options={PERIODS} onChange={setPeriod} /></div>
               {h.loading && !h.data ? <Skeleton className="h-56 w-full" /> : h.error && !h.data ? (
                 <Empty icon={<AlertTriangle size={18} />} title="No chart right now" action={<Button onClick={h.retry}>Try again</Button>}>{h.error}</Empty>
               ) : (
-                <LineChart points={points} height={260} label={`${coin.name} price`} format={(n) => money(String(n))} />
+                <LineChart points={points} height={220} label={`${coin.name} price`} format={(n) => money(String(n))} />
               )}
               <div className="mt-3"><Freshness a={h.data ?? d.data} /></div>
             </Panel>
@@ -364,11 +364,11 @@ export default function Market() {
   return (
     <div>
       <PageHead title="Market" actions={<Button variant="ghost" onClick={() => (top.retry(), list.retry())} aria-label="Refresh"><RefreshCw size={14} className={list.loading ? 'animate-spin' : ''} /></Button>} />
-      <div className="mb-5">{top.data ? <Headline rows={top.data.data as MdRow[]} onOpen={setOpen} /> : top.error ? null : <div className="grid gap-3 sm:grid-cols-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-36 rounded-3xl" />)}</div>}</div>
+      <div className="mb-5">{top.data ? <Headline rows={top.data.data as MdRow[]} onOpen={setOpen} /> : top.error ? null : <div className="-mx-5 flex gap-3 overflow-hidden px-5 sm:mx-0 sm:grid sm:grid-cols-3 sm:px-0">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-36 min-w-[80%] rounded-3xl sm:min-w-0" />)}</div>}</div>
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <section className="min-w-0">
           <div className="mb-3 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div className="-mx-1 overflow-x-auto px-1"><Segmented value={tab} options={TABS} onChange={setTab} /></div>
+            <div className="-mx-5 overflow-x-auto px-5 [scrollbar-width:none] lg:mx-0 lg:px-0"><div className="w-max"><Segmented value={tab} options={TABS} onChange={setTab} /></div></div>
             <label className="relative block lg:w-64">
               <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-dim" />
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter this list" aria-label="Filter this list" className="w-full rounded-full bg-raise py-2 pl-9 pr-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-fg/30" />
