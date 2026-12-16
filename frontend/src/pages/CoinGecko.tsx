@@ -1,48 +1,23 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { Activity, ExternalLink } from 'lucide-react'
+import gsap from 'gsap'
+import { ScrollTrigger } from 'gsap/ScrollTrigger'
+import { SplitText } from 'gsap/SplitText'
+import { useGSAP } from '@gsap/react'
 import { Footer, SiteNav } from './Landing'
-import { AnimatePresence, animate, motion, useInView, useMotionValue, useReducedMotion, useTransform } from 'motion/react'
-import { Panel, Skeleton, cx, rise, stagger } from '../components/ui'
+import { Panel, Skeleton, cx } from '../components/ui'
 import { market, type SellCheck } from '../lib/stellar'
 
+gsap.registerPlugin(useGSAP, ScrollTrigger, SplitText)
+
 type Info = Awaited<ReturnType<typeof market.coingecko>>
+
+const OK = '(prefers-reduced-motion: no-preference)'
 
 const ago = (iso: string) => {
   const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000))
   return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.round(s / 60)}m ago` : `${Math.round(s / 3600)}h ago`
-}
-
-/** A number that counts up to its value when it scrolls into view. */
-function CountUp({ to, className }: { to: number; className?: string }) {
-  const ref = useRef<HTMLSpanElement>(null)
-  const seen = useInView(ref, { once: true })
-  const reduce = useReducedMotion()
-  const v = useMotionValue(0)
-  const text = useTransform(v, (x) => Math.round(x).toLocaleString())
-  useEffect(() => {
-    if (!seen) return
-    if (reduce) return v.set(to)
-    const c = animate(v, to, { duration: 1.4, ease: [0.16, 1, 0.3, 1] })
-    return () => c.stop()
-  }, [seen, to, reduce, v])
-  return (
-    <motion.span ref={ref} className={className}>
-      {text}
-    </motion.span>
-  )
-}
-
-/** Slow drifting colour behind the page, so it never feels flat. */
-function Aurora() {
-  const reduce = useReducedMotion()
-  if (reduce) return null
-  return (
-    <div aria-hidden className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
-      <motion.div className="absolute -left-24 -top-24 size-[28rem] rounded-full bg-acid/20 blur-[100px]" animate={{ x: [0, 120, -40, 0], y: [0, 80, 160, 0], scale: [1, 1.2, 0.9, 1] }} transition={{ duration: 22, repeat: Infinity, ease: 'easeInOut' }} />
-      <motion.div className="absolute -right-32 top-1/3 size-[26rem] rounded-full bg-mint/15 blur-[110px]" animate={{ x: [0, -140, 30, 0], y: [0, -60, 90, 0], scale: [1, 0.85, 1.15, 1] }} transition={{ duration: 26, repeat: Infinity, ease: 'easeInOut' }} />
-    </div>
-  )
 }
 
 const usd = (n: number) => (n >= 1000 ? `$${Math.round(n).toLocaleString()}` : n >= 1 ? `$${n.toFixed(2)}` : `$${n.toPrecision(2)}`)
@@ -50,12 +25,134 @@ const TONE = { sellable: 'text-mint', risky: 'text-warn', worthless: 'text-bad' 
 const LABEL = { sellable: 'Looks sellable', risky: 'Risky', worthless: 'Worthless' } as const
 const MINT = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
 
+/** A number that counts up once, when it scrolls into view. */
+function CountUp({ to }: { to: number }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  useGSAP(
+    () => {
+      const el = ref.current!
+      el.textContent = to.toLocaleString()
+      gsap.matchMedia().add(OK, () => {
+        const o = { v: 0 }
+        el.textContent = '0'
+        gsap.to(o, { v: to, duration: 1.6, ease: 'expo.out', snap: { v: 1 }, onUpdate: () => (el.textContent = Math.round(o.v).toLocaleString()), scrollTrigger: { trigger: el, start: 'top 92%', once: true } })
+      })
+    },
+    { dependencies: [to], scope: ref, revertOnUpdate: true },
+  )
+  return <span ref={ref} className="tabular-nums" />
+}
+
+/**
+ * The one big moment: a coin's journey, drawn live. An address goes in, CoinGecko is asked, a verdict comes out.
+ * Packets travel the lines, each stop pulses as they arrive, and the verdict changes with every pass.
+ */
+function Flow() {
+  const root = useRef<HTMLDivElement>(null)
+  useGSAP(
+    () => {
+      const mm = gsap.matchMedia()
+      mm.add(OK, () => {
+        const lines = gsap.utils.toArray<SVGPathElement>('.fl-line')
+        lines.forEach((l) => {
+          const len = l.getTotalLength()
+          gsap.set(l, { strokeDasharray: len, strokeDashoffset: len })
+        })
+        gsap.set('.fl-node', { transformOrigin: '50% 50%', scale: 0.6, autoAlpha: 0 })
+        gsap.set('.fl-packet', { autoAlpha: 0 })
+        const verdicts = [
+          { t: 'Looks sellable', c: 'var(--k-mint)' },
+          { t: 'Risky', c: 'var(--k-warn)' },
+          { t: 'Worthless', c: 'var(--k-bad)' },
+        ]
+        const verdict = root.current!.querySelector<SVGTextElement>('.fl-verdict')!
+        const ring = root.current!.querySelector<SVGElement>('.fl-ring-out')!
+        const pulse = (sel: string) => gsap.timeline().to(sel, { scale: 1.18, duration: 0.18, ease: 'power2.out' }).to(sel, { scale: 1, duration: 0.7, ease: 'elastic.out(1,0.35)' })
+
+        const intro = gsap.timeline({ defaults: { ease: 'power3.out' } })
+        intro
+          .to('.fl-node', { scale: 1, autoAlpha: 1, duration: 0.7, stagger: 0.18, ease: 'back.out(1.8)' })
+          .to(lines, { strokeDashoffset: 0, duration: 0.9, stagger: 0.25, ease: 'power2.inOut' }, 0.25)
+
+        let n = 0
+        const loop = gsap.timeline({ repeat: -1, paused: true, repeatRefresh: true, delay: 0 })
+        loop
+          .set('.fl-packet', { autoAlpha: 1, attr: { cx: 120, cy: 90 } })
+          .to('.fl-packet', { attr: { cx: 500 }, duration: 1.1, ease: 'power2.inOut' })
+          .add(() => void pulse('.fl-n2'))
+          .to('.fl-spark', { autoAlpha: 1, scale: 1, duration: 0.15, stagger: 0.05, transformOrigin: '50% 50%' })
+          .to('.fl-spark', { autoAlpha: 0, scale: 0.4, duration: 0.5, stagger: 0.05 }, '>-0.05')
+          .to('.fl-packet', { attr: { cx: 880 }, duration: 1.1, ease: 'power2.inOut' }, '-=0.35')
+          .add(() => {
+            const v = verdicts[n++ % verdicts.length]!
+            verdict.textContent = v.t
+            gsap.set(ring, { stroke: v.c })
+            gsap.set(verdict, { fill: v.c })
+            pulse('.fl-n3')
+            gsap.fromTo(ring, { strokeDashoffset: 120 }, { strokeDashoffset: 0, duration: 0.8, ease: 'power3.out' })
+            gsap.fromTo(verdict, { y: 10, autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: 0.5, ease: 'back.out(2)' })
+          })
+          .to('.fl-packet', { autoAlpha: 0, duration: 0.2 })
+          .to({}, { duration: 1.4 })
+        intro.add(() => void loop.play())
+
+        // Only run while it is on screen.
+        ScrollTrigger.create({ trigger: root.current, start: 'top bottom', end: 'bottom top', onToggle: (self) => (self.isActive ? loop.play() : loop.pause()) })
+        return () => {
+          loop.kill()
+        }
+      })
+    },
+    { scope: root },
+  )
+  return (
+    <div ref={root} className="card overflow-hidden p-4 sm:p-6">
+      <svg viewBox="0 0 1000 150" role="img" aria-label="A Solana address goes to CoinGecko and comes back as a sell verdict" className="w-full">
+        <path className="fl-line" d="M156 70 H452" fill="none" stroke="currentColor" strokeOpacity=".35" strokeWidth="2" strokeLinecap="round" strokeDasharray="1 7" />
+        <path className="fl-line" d="M548 70 H844" fill="none" stroke="currentColor" strokeOpacity=".35" strokeWidth="2" strokeLinecap="round" strokeDasharray="1 7" />
+        <circle className="fl-packet fill-acid" cx="120" cy="70" r="6" />
+        <g className="fl-node fl-n1">
+          <circle cx="120" cy="70" r="30" className="fill-raise" stroke="currentColor" strokeOpacity=".5" strokeWidth="2" />
+          <text x="120" y="74" textAnchor="middle" className="fill-current font-mono" fontSize="12">7xKX…</text>
+          <text x="120" y="126" textAnchor="middle" className="fill-current" fillOpacity=".6" fontSize="13">Solana address</text>
+        </g>
+        <g className="fl-node fl-n2">
+          <circle cx="500" cy="70" r="38" className="fill-acid" />
+          <text x="500" y="75" textAnchor="middle" className="fill-on-acid font-semibold" fontSize="14">Gecko</text>
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <circle key={i} className="fl-spark fill-acid" cx={500 + Math.cos((i / 6) * Math.PI * 2) * 54} cy={70 + Math.sin((i / 6) * Math.PI * 2) * 54} r="3" opacity="0" />
+          ))}
+          <text x="500" y="140" textAnchor="middle" className="fill-current" fillOpacity=".6" fontSize="13">CoinGecko on-chain data</text>
+        </g>
+        <g className="fl-node fl-n3">
+          <circle cx="880" cy="70" r="32" className="fill-raise" />
+          <circle className="fl-ring-out" cx="880" cy="70" r="32" fill="none" stroke="var(--k-mint)" strokeWidth="3" strokeDasharray="120" strokeLinecap="round" transform="rotate(-90 880 70)" />
+          <text className="fl-verdict" x="880" y="126" textAnchor="middle" fontSize="14" fontWeight="600" fill="var(--k-mint)">Looks sellable</text>
+        </g>
+      </svg>
+    </div>
+  )
+}
+
 /** Live proof: well-known long-tail tokens, checked by CoinGecko's on-chain data a moment ago. */
 function Sample() {
   const [s, setS] = useState<Awaited<ReturnType<typeof market.coingeckoSample>> | null>(null)
+  const body = useRef<HTMLTableSectionElement>(null)
   useEffect(() => {
     market.coingeckoSample().then(setS, () => setS({ at: '', saleUsd: 1000, tokens: [] }))
   }, [])
+  useGSAP(
+    () => {
+      if (!s?.tokens.length) return
+      gsap.matchMedia().add(OK, () => {
+        const rows = gsap.utils.toArray<HTMLElement>('tr', body.current)
+        gsap.from(rows, { autoAlpha: 0, x: -40, duration: 0.7, stagger: 0.09, ease: 'expo.out', scrollTrigger: { trigger: body.current, start: 'top 88%', once: true } })
+        // The sale figure lands after the price, so it reads as a result.
+        gsap.from(gsap.utils.toArray('[data-got]', body.current), { autoAlpha: 0, scale: 0.6, duration: 0.6, stagger: 0.09, delay: 0.5, ease: 'back.out(2.4)', scrollTrigger: { trigger: body.current, start: 'top 88%', once: true } })
+      })
+    },
+    { dependencies: [s], scope: body, revertOnUpdate: true },
+  )
   return (
     <Panel label={`What a ${s ? usd(s.saleUsd) : '$1,000'} sale would really fetch`}>
       {!s ? (
@@ -75,18 +172,18 @@ function Sample() {
                 <th className="px-5 py-2 font-medium">Verdict</th>
               </tr>
             </thead>
-            <motion.tbody className="divide-y divide-line tabular-nums" variants={stagger} initial="hidden" whileInView="show" viewport={{ once: true }}>
+            <tbody ref={body} className="divide-y divide-line tabular-nums">
               {s.tokens.map((t) => (
-                <motion.tr key={t.symbol} variants={rise} whileHover={{ backgroundColor: 'rgba(127,127,127,0.08)', x: 4 }} transition={{ type: 'spring', stiffness: 400, damping: 30 }}>
+                <tr key={t.symbol} className="transition-colors hover:bg-raise/60">
                   <td className="px-5 py-2.5 font-semibold">{t.symbol}</td>
                   <td>{usd(t.priceUsd)}</td>
                   <td>{usd(t.liquidityUsd)}</td>
                   <td>{t.top10Pct === null ? 'n/a' : `${Math.round(t.top10Pct)}%`}</td>
-                  <td>{usd(t.estimateUsd)}</td>
+                  <td><span data-got className="inline-block origin-left">{usd(t.estimateUsd)}</span></td>
                   <td className={cx('px-5 font-medium', TONE[t.verdict])}>{LABEL[t.verdict]}</td>
-                </motion.tr>
+                </tr>
               ))}
-            </motion.tbody>
+            </tbody>
           </table>
         </div>
       )}
@@ -101,6 +198,8 @@ function TryIt() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [res, setRes] = useState<(SellCheck & { price: number }) | null>(null)
+  const out = useRef<HTMLDivElement>(null)
+  const btn = useRef<HTMLButtonElement>(null)
   const go = async (e: FormEvent) => {
     e.preventDefault()
     const m = mint.trim()
@@ -118,29 +217,110 @@ function TryIt() {
       setBusy(false)
     }
   }
+  // The answer opens like a drawer, then its lines drop in one by one.
+  useGSAP(
+    () => {
+      if (!res) return
+      gsap.matchMedia().add(OK, () => {
+        const tl = gsap.timeline({ defaults: { ease: 'expo.out' } })
+        tl.from(out.current, { height: 0, autoAlpha: 0, duration: 0.7 }).from(gsap.utils.toArray('p', out.current), { y: 18, autoAlpha: 0, stagger: 0.12, duration: 0.6 }, '-=0.35')
+        const big = out.current!.querySelector('[data-verdict]')
+        if (big) tl.from(big, { scale: 0.5, rotate: -4, duration: 0.7, ease: 'back.out(2.5)', transformOrigin: 'left center' }, '<')
+      })
+    },
+    { dependencies: [res], scope: out },
+  )
+  // The button leans toward the pointer.
+  useGSAP(
+    (_c, safe) => {
+      const b = btn.current!
+      gsap.matchMedia().add(OK, () => {
+        const qx = gsap.quickTo(b, 'x', { duration: 0.5, ease: 'power3.out' })
+        const qy = gsap.quickTo(b, 'y', { duration: 0.5, ease: 'power3.out' })
+        const move = safe!((e: PointerEvent) => {
+          const r = b.getBoundingClientRect()
+          qx((e.clientX - (r.left + r.width / 2)) * 0.3)
+          qy((e.clientY - (r.top + r.height / 2)) * 0.4)
+        })
+        const leave = safe!(() => {
+          qx(0)
+          qy(0)
+        })
+        b.addEventListener('pointermove', move)
+        b.addEventListener('pointerleave', leave)
+        return () => {
+          b.removeEventListener('pointermove', move)
+          b.removeEventListener('pointerleave', leave)
+        }
+      })
+    },
+    { scope: btn },
+  )
   return (
     <Panel label="Try the sell check on any Solana token">
       <form onSubmit={go} className="flex flex-col gap-2 p-5 sm:flex-row">
         <input value={mint} onChange={(e) => setMint(e.target.value)} placeholder="Paste a token address (mint)" aria-label="Token address" className="h-11 flex-1 rounded-xl border border-line bg-transparent px-3 font-mono text-sm" />
-        <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.94 }} disabled={busy} className="h-11 rounded-full bg-acid px-5 text-sm font-semibold text-on-acid disabled:opacity-60">
+        <button ref={btn} disabled={busy} className="h-11 rounded-full bg-acid px-5 text-sm font-semibold text-on-acid disabled:opacity-60">
           {busy ? 'Asking CoinGecko…' : 'Check'}
-        </motion.button>
+        </button>
       </form>
       {error && <p className="px-5 pb-4 text-sm text-bad">{error}</p>}
-      <AnimatePresence>
       {res && (
-        <motion.div key={mint} initial={{ opacity: 0, height: 0, y: -8 }} animate={{ opacity: 1, height: 'auto', y: 0 }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }} className="space-y-2 overflow-hidden border-t border-line p-5 text-sm">
-          <p className={cx('font-display text-lg font-semibold', TONE[res.verdict])}>{LABEL[res.verdict]}</p>
+        <div ref={out} className="space-y-2 overflow-hidden border-t border-line p-5 text-sm">
+          <p data-verdict className={cx('font-display text-lg font-semibold', TONE[res.verdict])}>{LABEL[res.verdict]}</p>
           <p>
             Price {usd(res.price)}. Selling {usd(1000)} would fetch about <b>{usd(res.estimateUsd)}</b>. Pooled behind it: {usd(res.liquidityUsd)}; traded today: {usd(res.volume24hUsd)}.
           </p>
           {res.warnings.map((w) => (
             <p key={w} className="text-warn">{w}</p>
           ))}
-        </motion.div>
+        </div>
       )}
-      </AnimatePresence>
     </Panel>
+  )
+}
+
+const STEPS = [
+  ['You paste a Solana address.', 'Klyro reads the tokens it holds straight from the chain.'],
+  ['CoinGecko prices them.', "One batched on-chain call returns each token's price and pool, including tokens no exchange lists."],
+  ['Each token is checked.', 'Pool size, 24-hour volume, holder spread, age and the honeypot, mint and freeze flags come from CoinGecko too.'],
+  ['Klyro does the sums.', 'It estimates what selling would really fetch, since each sale moves the price, and shows a plain verdict with the reasons.'],
+  ['Results are cached', 'for one to five minutes, so a busy page does not hammer the API.'],
+] as const
+
+/** The steps light up one by one as the page scrolls past; a line fills down the side. */
+function Steps() {
+  const root = useRef<HTMLDivElement>(null)
+  useGSAP(
+    () => {
+      gsap.matchMedia().add(OK, () => {
+        const items = gsap.utils.toArray<HTMLElement>('[data-step]', root.current)
+        gsap.set(items, { opacity: 0.25, x: 12 })
+        gsap.set('[data-dot]', { scale: 0.6, backgroundColor: 'transparent' })
+        const tl = gsap.timeline({ defaults: { ease: 'none' }, scrollTrigger: { trigger: root.current, start: 'top 75%', end: 'bottom 55%', scrub: 0.6 } })
+        tl.fromTo('[data-line]', { scaleY: 0 }, { scaleY: 1, duration: items.length, transformOrigin: 'top' }, 0)
+        items.forEach((el, i) => {
+          tl.to(el, { opacity: 1, x: 0, duration: 0.6, ease: 'power2.out' }, i)
+          tl.to(el.querySelector('[data-dot]'), { scale: 1, backgroundColor: 'var(--k-accent)', duration: 0.4, ease: 'back.out(3)' }, i)
+        })
+      })
+    },
+    { scope: root },
+  )
+  return (
+    <div ref={root} className="relative p-5 pl-12">
+      <span className="absolute bottom-7 left-[1.65rem] top-7 w-px bg-line" />
+      <span data-line className="absolute bottom-7 left-[1.65rem] top-7 w-px origin-top bg-acid" />
+      <ol className="space-y-5 text-sm leading-relaxed">
+        {STEPS.map(([a, b], i) => (
+          <li key={a} data-step className="relative">
+            <span data-dot className="absolute -left-[1.9rem] top-1 size-3 rounded-full border-2 border-acid bg-bg" />
+            <b>{a}</b> {b}
+            <span className="sr-only"> Step {i + 1} of {STEPS.length}.</span>
+          </li>
+        ))}
+      </ol>
+    </div>
   )
 }
 
@@ -148,6 +328,8 @@ function TryIt() {
 export function CoinGeckoBody() {
   const [info, setInfo] = useState<Info | null>(null)
   const [error, setError] = useState('')
+  const root = useRef<HTMLDivElement>(null)
+  const seen = useRef<Set<string>>(new Set())
   useEffect(() => {
     let live = true
     const load = () => market.coingecko().then((r) => live && (setInfo(r), setError('')), (e: Error) => live && setError(e.message))
@@ -159,126 +341,190 @@ export function CoinGeckoBody() {
     }
   }, [])
 
+  // Sections rise as they arrive; the feature list builds itself, chips included.
+  useGSAP(
+    () => {
+      if (!info) return
+      gsap.matchMedia().add(OK, () => {
+        gsap.utils.toArray<HTMLElement>('[data-rise]', root.current).forEach((el) => {
+          gsap.from(el, { autoAlpha: 0, y: 56, scale: 0.97, duration: 0.9, ease: 'expo.out', scrollTrigger: { trigger: el, start: 'top 90%', once: true } })
+        })
+        gsap.utils.toArray<HTMLElement>('[data-feature]', root.current).forEach((li) => {
+          const tl = gsap.timeline({ scrollTrigger: { trigger: li, start: 'top 92%', once: true }, defaults: { ease: 'expo.out' } })
+          tl.from(li, { autoAlpha: 0, x: -60, duration: 0.8 }).from(li.querySelectorAll('code'), { scale: 0, autoAlpha: 0, rotate: -8, duration: 0.5, stagger: 0.08, ease: 'back.out(3)' }, '-=0.5')
+        })
+        const cards = gsap.utils.toArray<HTMLElement>('[data-card]', root.current)
+        gsap.from(cards, { autoAlpha: 0, y: 40, rotationX: -30, transformPerspective: 700, duration: 0.9, stagger: 0.12, ease: 'expo.out', scrollTrigger: { trigger: cards[0], start: 'top 92%', once: true } })
+        // Cards tilt toward the pointer.
+        cards.forEach((c) => {
+          const rx = gsap.quickTo(c, 'rotationX', { duration: 0.5, ease: 'power3.out' })
+          const ry = gsap.quickTo(c, 'rotationY', { duration: 0.5, ease: 'power3.out' })
+          gsap.set(c, { transformPerspective: 700 })
+          c.addEventListener('pointermove', (e) => {
+            const r = c.getBoundingClientRect()
+            ry(((e.clientX - r.left) / r.width - 0.5) * 14)
+            rx(-((e.clientY - r.top) / r.height - 0.5) * 14)
+          })
+          c.addEventListener('pointerleave', () => {
+            rx(0)
+            ry(0)
+          })
+        })
+      })
+    },
+    { dependencies: [!!info], scope: root, revertOnUpdate: true },
+  )
+
+  // New calls in the live feed flash in; the ones already there stay still.
+  const feed = useRef<HTMLUListElement>(null)
+  useGSAP(
+    () => {
+      if (!info || !feed.current) return
+      const fresh = gsap.utils.toArray<HTMLElement>('[data-call]', feed.current).filter((el) => !seen.current.has(el.dataset.call!))
+      const first = seen.current.size === 0
+      info.recent.forEach((r) => seen.current.add(`${r.at}|${r.path}|${r.ms}`))
+      if (!fresh.length || first) return
+      gsap.matchMedia().add(OK, () => {
+        gsap.fromTo(fresh, { x: 80, autoAlpha: 0, backgroundColor: 'rgba(52,224,161,0.35)' }, { x: 0, autoAlpha: 1, backgroundColor: 'rgba(52,224,161,0)', duration: 1.1, stagger: 0.07, ease: 'expo.out', clearProps: 'backgroundColor' })
+      })
+    },
+    { dependencies: [info?.recent], scope: feed },
+  )
+
   return (
-    <motion.div className="space-y-5" variants={stagger} initial="hidden" animate="show">
-      <Panel label="How Klyro uses CoinGecko">
-        <div className="space-y-3 p-5 text-sm leading-relaxed">
-          <p>
-            Klyro is a passkey wallet. Every price, chart and token check you see in it comes from the{' '}
-            <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer" className="font-medium text-acid-ink underline underline-offset-2">
-              CoinGecko API
-            </a>
-            . It is how a wallet can show a Solana token that has no exchange listing, work out whether it can really be sold, and price a balance in dollars and naira.
-          </p>
-          <p className="text-dim">The list below is what the code calls, and the table under it is what it is calling now. Addresses, token lists and search words are never shown.</p>
-          <div className="flex flex-wrap gap-2 pt-1">
-            <Link to="/solana" className="inline-flex h-10 items-center rounded-full bg-acid px-4 text-sm font-semibold text-on-acid">
-              Try it: paste a Solana address
-            </Link>
-            <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer" className="inline-flex h-10 items-center gap-1.5 rounded-full border border-line px-4 text-sm font-medium">
-              CoinGecko API <ExternalLink className="size-3.5" />
-            </a>
+    <div ref={root} className="grid items-start gap-5 xl:grid-cols-2">
+      <div data-rise className="xl:col-span-2">
+        <Panel label="How Klyro uses CoinGecko">
+          <div className="space-y-3 p-5 text-sm leading-relaxed">
+            <p>
+              Klyro is a passkey wallet. Every price, chart and token check you see in it comes from the{' '}
+              <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer" className="font-medium text-acid-ink underline underline-offset-2">
+                CoinGecko API
+              </a>
+              . It is how a wallet can show a Solana token that has no exchange listing, work out whether it can really be sold, and price a balance in dollars and naira.
+            </p>
+            <p className="text-dim">The list below is what the code calls, and the table under it is what it is calling now. Addresses, token lists and search words are never shown.</p>
+            <div className="flex flex-wrap gap-2 pt-1">
+              <Link to="/solana" className="inline-flex h-10 items-center rounded-full bg-acid px-4 text-sm font-semibold text-on-acid">
+                Try it: paste a Solana address
+              </Link>
+              <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer" className="inline-flex h-10 items-center gap-1.5 rounded-full border border-line px-4 text-sm font-medium">
+                CoinGecko API <ExternalLink className="size-3.5" />
+              </a>
+            </div>
           </div>
-        </div>
-      </Panel>
+        </Panel>
+      </div>
 
-      {error && <p className="rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">Could not load the live numbers: {error}</p>}
+      {error && <p className="xl:col-span-2 rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">Could not load the live numbers: {error}</p>}
 
-      <motion.div variants={stagger} className="grid gap-3 sm:grid-cols-3">
-        <motion.div variants={rise} whileHover={{ y: -6, scale: 1.03 }} transition={{ type: "spring", stiffness: 300, damping: 18 }} className="card p-5">
+      <div className="grid gap-3 sm:grid-cols-3 xl:col-span-2">
+        <div data-card className="card p-5">
           <p className="micro">Plan in use</p>
           <p className="mt-2 font-display text-2xl font-semibold">{info ? (info.tier === 'pro' ? 'Pro API key' : 'Public tier') : <Skeleton className="h-7 w-24" />}</p>
-        </motion.div>
-        <motion.div variants={rise} whileHover={{ y: -6, scale: 1.03 }} transition={{ type: "spring", stiffness: 300, damping: 18 }} className="card p-5">
+        </div>
+        <div data-card className="card p-5">
           <p className="micro">Calls today</p>
-          <p className="mt-2 font-display text-2xl font-semibold tabular-nums">{info ? <CountUp to={info.today.total} /> : <Skeleton className="h-7 w-16" />}</p>
-        </motion.div>
-        <motion.div variants={rise} whileHover={{ y: -6, scale: 1.03 }} transition={{ type: "spring", stiffness: 300, damping: 18 }} className="card p-5">
+          <p className="mt-2 font-display text-2xl font-semibold">{info ? <CountUp to={info.today.total} /> : <Skeleton className="h-7 w-16" />}</p>
+        </div>
+        <div data-card className="card p-5">
           <p className="micro">Features on CoinGecko</p>
-          <p className="mt-2 font-display text-2xl font-semibold tabular-nums">{info ? <CountUp to={info.features.length} /> : <Skeleton className="h-7 w-10" />}</p>
-        </motion.div>
-      </motion.div>
+          <p className="mt-2 font-display text-2xl font-semibold">{info ? <CountUp to={info.features.length} /> : <Skeleton className="h-7 w-10" />}</p>
+        </div>
+      </div>
 
-      <Sample />
-      <TryIt />
+      <div className="xl:col-span-2"><Sample /></div>
+      <div data-rise><TryIt /></div>
 
-      <Panel label="How a number gets to your screen">
-        <motion.ol className="space-y-2 p-5 text-sm leading-relaxed" variants={stagger} initial="hidden" whileInView="show" viewport={{ once: true }}>
-          <motion.li variants={rise} whileHover={{ x: 8 }}><b>1. You paste a Solana address.</b> Klyro reads the tokens it holds straight from the chain.</motion.li>
-          <motion.li variants={rise} whileHover={{ x: 8 }}><b>2. CoinGecko prices them.</b> One batched on-chain call returns each token's price and pool, including tokens no exchange lists.</motion.li>
-          <motion.li variants={rise} whileHover={{ x: 8 }}><b>3. Each token is checked.</b> Pool size, 24-hour volume, holder spread, age and the honeypot, mint and freeze flags come from CoinGecko too.</motion.li>
-          <motion.li variants={rise} whileHover={{ x: 8 }}><b>4. Klyro does the sums.</b> It estimates what selling would really fetch, since each sale moves the price, and shows a plain verdict with the reasons.</motion.li>
-          <motion.li variants={rise} whileHover={{ x: 8 }}><b>5. Results are cached</b> for one to five minutes, so a busy page does not hammer the API.</motion.li>
-        </motion.ol>
-      </Panel>
+      <div data-rise>
+        <Panel label="How a number gets to your screen">
+          <Steps />
+        </Panel>
+      </div>
 
-      <Panel label="What it is used for">
-        <ul className="divide-y divide-line">
-          {(info?.features ?? []).map((f) => (
-            <motion.li key={f.name} initial={{ opacity: 0, x: -24 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true, margin: '-40px' }} transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }} className="space-y-2 px-5 py-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-display text-[15px] font-semibold">{f.name}</span>
-                <span className="text-xs text-dim tabular-nums">{(info?.today.byFeature[f.name] ?? 0).toLocaleString()} calls today</span>
-              </div>
-              <p className="text-sm leading-relaxed text-dim">{f.what}</p>
-              <div className="flex flex-wrap gap-1.5">
-                {f.endpoints.map((e, i) => (
-                  <motion.code key={e} initial={{ opacity: 0, scale: 0.8 }} whileInView={{ opacity: 1, scale: 1 }} viewport={{ once: true }} transition={{ delay: 0.15 + i * 0.1, type: 'spring', stiffness: 400, damping: 20 }} whileHover={{ scale: 1.08 }} className="rounded-md bg-raise px-2 py-0.5 font-mono text-[11px]">
-                    {e}
-                  </motion.code>
-                ))}
-              </div>
-              <Link to={f.where} className="inline-block text-sm font-medium text-acid-ink underline underline-offset-2">
-                See it in Klyro
-              </Link>
-            </motion.li>
-          ))}
-          {!info && <li className="p-5"><Skeleton className="h-24 w-full" /></li>}
-        </ul>
-      </Panel>
-
-      <Panel label="Calls to CoinGecko, live" aside={<span className="flex items-center gap-1.5 text-xs text-dim"><span className="relative flex size-2.5"><span className="absolute inline-flex size-full animate-ping rounded-full bg-mint opacity-75" /><span className="relative inline-flex size-2.5 rounded-full bg-mint" /></span><Activity className="size-3.5" /> refreshes every 10 seconds</span>}>
-        {!info ? (
-          <div className="p-5"><Skeleton className="h-24 w-full" /></div>
-        ) : info.recent.length === 0 ? (
-          <p className="px-5 py-8 text-center text-sm text-dim">No calls yet. Open the Solana page and paste an address to make some.</p>
-        ) : (
-          <ul className="max-h-[26rem] divide-y divide-line overflow-y-auto">
-            <AnimatePresence initial={false}>
-            {info.recent.map((r) => (
-              <motion.li layout key={`${r.at}-${r.path}-${r.ms}`} initial={{ opacity: 0, x: 40, backgroundColor: 'rgba(120,255,170,0.25)' }} animate={{ opacity: 1, x: 0, backgroundColor: 'rgba(120,255,170,0)' }} transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1] }} className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 px-5 py-2.5 text-[13px] sm:grid-cols-[6rem_9rem_1fr_auto]">
-                <span className="text-dim tabular-nums">{ago(r.at)}</span>
-                <span className="font-medium">{r.feature}</span>
-                <code className="col-span-2 truncate font-mono text-[11px] text-dim sm:col-span-1">{r.path}</code>
-                <span className={cx('text-right tabular-nums', r.status >= 400 ? 'text-bad' : 'text-fg')}>
-                  {r.status} · {r.ms} ms · {r.tier}
-                </span>
-              </motion.li>
+      <div data-rise>
+        <Panel label="What it is used for">
+          <ul className="divide-y divide-line">
+            {(info?.features ?? []).map((f) => (
+              <li key={f.name} data-feature className="space-y-2 px-5 py-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-display text-[15px] font-semibold">{f.name}</span>
+                  <span className="text-xs text-dim tabular-nums">{(info?.today.byFeature[f.name] ?? 0).toLocaleString()} calls today</span>
+                </div>
+                <p className="text-sm leading-relaxed text-dim">{f.what}</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {f.endpoints.map((e) => (
+                    <code key={e} className="rounded-md bg-raise px-2 py-0.5 font-mono text-[11px]">
+                      {e}
+                    </code>
+                  ))}
+                </div>
+                <Link to={f.where} className="inline-block text-sm font-medium text-acid-ink underline underline-offset-2">
+                  See it in Klyro
+                </Link>
+              </li>
             ))}
-            </AnimatePresence>
+            {!info && <li className="p-5"><Skeleton className="h-24 w-full" /></li>}
           </ul>
-        )}
-      </Panel>
+        </Panel>
+      </div>
 
-      <motion.p variants={rise} className="text-xs text-dim">Market data by CoinGecko. Prices are estimates. A token's sell check is an estimate from pooled money, not a quote.</motion.p>
-    </motion.div>
+      <div data-rise>
+        <Panel label="Calls to CoinGecko, live" aside={<span className="flex items-center gap-1.5 text-xs text-dim"><span className="relative flex size-2.5"><span className="absolute inline-flex size-full animate-ping rounded-full bg-mint opacity-75" /><span className="relative inline-flex size-2.5 rounded-full bg-mint" /></span><Activity className="size-3.5" /> refreshes every 10 seconds</span>}>
+          {!info ? (
+            <div className="p-5"><Skeleton className="h-24 w-full" /></div>
+          ) : info.recent.length === 0 ? (
+            <p className="px-5 py-8 text-center text-sm text-dim">No calls yet. Open the Solana page and paste an address to make some.</p>
+          ) : (
+            <ul ref={feed} className="max-h-[26rem] divide-y divide-line overflow-y-auto">
+              {info.recent.map((r) => (
+                <li key={`${r.at}|${r.path}|${r.ms}`} data-call={`${r.at}|${r.path}|${r.ms}`} className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 px-5 py-2.5 text-[13px] sm:grid-cols-[6rem_9rem_1fr_auto]">
+                  <span className="text-dim tabular-nums">{ago(r.at)}</span>
+                  <span className="font-medium">{r.feature}</span>
+                  <code className="col-span-2 truncate font-mono text-[11px] text-dim sm:col-span-1">{r.path}</code>
+                  <span className={cx('text-right tabular-nums', r.status >= 400 ? 'text-bad' : 'text-fg')}>
+                    {r.status} · {r.ms} ms · {r.tier}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Panel>
+      </div>
+
+      <p className="text-xs text-dim xl:col-span-2">Market data by CoinGecko. Prices are estimates. A token's sell check is an estimate from pooled money, not a quote.</p>
+    </div>
   )
 }
 
 /** The public page: no sign-in, so anyone can see it. */
 export default function CoinGecko() {
+  const head = useRef<HTMLDivElement>(null)
+  useGSAP(
+    () => {
+      gsap.matchMedia().add(OK, () => {
+        const split = SplitText.create('.cg-title', { type: 'chars,lines', mask: 'lines', autoSplit: true, onSplit: (self) => gsap.from(self.chars, { yPercent: 120, rotate: 8, duration: 1, stagger: { each: 0.035, from: 'start' }, ease: 'expo.out' }) })
+        gsap.from('.cg-sub', { autoAlpha: 0, y: 20, duration: 0.9, delay: 0.55, ease: 'power3.out' })
+        return () => split.revert()
+      })
+      // The headline drifts up and fades slightly as the page scrolls.
+      gsap.matchMedia().add(OK, () => {
+        gsap.to('.cg-title', { yPercent: -18, autoAlpha: 0.2, ease: 'none', scrollTrigger: { trigger: head.current, start: 'top top', end: 'bottom top', scrub: true } })
+      })
+    },
+    { scope: head },
+  )
   return (
     <>
       <SiteNav />
-      <Aurora />
-      <main className="mx-auto max-w-3xl px-4 py-10">
-        <h1 className="mb-6 flex flex-wrap gap-x-3 overflow-hidden font-display text-4xl font-semibold tracking-tight sm:text-5xl">
-          {['CoinGecko', 'in', 'Klyro'].map((w, i) => (
-            <motion.span key={w} initial={{ y: '110%', rotate: 6, opacity: 0 }} animate={{ y: 0, rotate: 0, opacity: 1 }} transition={{ delay: 0.1 + i * 0.12, duration: 0.8, ease: [0.16, 1, 0.3, 1] }} className="inline-block">
-              {w}
-            </motion.span>
-          ))}
-        </h1>
+      <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
+        <div ref={head} className="mb-8">
+          <h1 className="cg-title font-display text-4xl font-semibold leading-[1.05] tracking-tight sm:text-6xl">CoinGecko in Klyro</h1>
+          <p className="cg-sub mt-3 max-w-2xl text-dim">A coin's journey from an address to a sell verdict, and every call Klyro makes to get there.</p>
+        </div>
+        <div className="mb-8">
+          <Flow />
+        </div>
         <CoinGeckoBody />
       </main>
       <Footer />
