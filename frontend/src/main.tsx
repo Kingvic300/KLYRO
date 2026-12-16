@@ -14,6 +14,7 @@ import Changelog from './pages/Changelog'
 import Terms from './pages/Terms'
 import CoinGecko from './pages/CoinGecko'
 import CoinGeckoData from './pages/app/CoinGeckoData'
+import Market from './pages/app/Market'
 import Move from './pages/Move'
 import Brand from './pages/Brand'
 import AppShell from './pages/app/AppShell'
@@ -103,6 +104,7 @@ const router = createBrowserRouter([
       { path: 'people/:who', element: <Person /> },
       { path: 'invite', element: <Invite /> },
       { path: 'rates', element: <Rates /> },
+      { path: 'market', element: <Market /> },
       { path: 'coingecko', element: <CoinGeckoData /> },
       { path: 'statement', element: <Statement /> },
       { path: 'recovery', element: <Navigate to="/app/security/recovery" replace /> },

@@ -268,6 +268,10 @@ const Env = z.object({
   PRICE_API_URL: z.string().url().default('https://api.coingecko.com/api/v3'),
   /** CoinGecko paid (Pro API) key; without a working one the public, heavily rate-limited tier is used. */
   COINGECKO_API_KEY: z.string().optional(),
+  /** Where the CoinGecko key is sent. Unset: the Pro API when a key is set (the public API is used without one, and as a fallback). */
+  COINGECKO_API_BASE_URL: z.string().url().optional(),
+  /** GeckoTerminal's own public API: on-chain pools and token prices, no key. */
+  GECKOTERMINAL_API_BASE_URL: z.string().url().default('https://api.geckoterminal.com/api/v2'),
   /** Keys the hash of each NIN verified through Linq (the number itself is never stored). */
   KYC_HASH_SECRET: z.string().min(16).default('dev-only-kyc-hash-secret-change-me'),
   /** Airtime, data, electricity and TV on Stellar: linq = Linq B2B bills (airtime for now); vtpass = VTpass API; mock = development only; none = off. Default: mock in development; in production linq when Linq is on, otherwise none. */

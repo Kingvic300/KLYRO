@@ -25,6 +25,8 @@ import { HealthController } from './controller/health.controller'
 import { OgController } from './controller/og.controller'
 import { LegacyController } from './controller/legacy.controller'
 import { MarketController } from './controller/market.controller'
+import { MarketDataController } from './market-data/market-data.controller'
+import { MarketDataService } from './market-data/market-data.service'
 import { MerchantsController } from './controller/merchants.controller'
 import { MockNgnController } from './controller/mock-ngn.controller'
 import { NgnController } from './controller/ngn.controller'
@@ -143,6 +145,7 @@ export class AppModule {
         SponsorController,
         RelayController,
         MarketController,
+        MarketDataController,
         AdminLoginController,
         AdminController,
         AdminConsoleController,
@@ -197,6 +200,7 @@ export class AppModule {
         SponsorService,
         RelayService,
         MarketService,
+        MarketDataService,
         AdminService,
         AdminConsoleService,
         AccessService,

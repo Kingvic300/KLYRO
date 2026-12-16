@@ -34,6 +34,7 @@ export const groups: { name: string; items: NavItem[] }[] = [
   {
     name: 'Explore',
     items: [
+      { to: '/app/market', label: 'Market', icon: LineChart },
       { to: '/app/coingecko', label: 'CoinGecko data', icon: Activity },
       { to: '/app/solana', label: 'Solana tokens', icon: Coins },
       { to: '/app/rates', label: 'Dollar rate', icon: LineChart },

@@ -1175,6 +1175,63 @@ export interface SellCheck {
   checked: boolean
 }
 
+/** Every market-data answer says where it came from, when, and whether it is the last good copy because the provider failed. */
+export interface MdAnswer<T> {
+  data: T
+  source: string
+  at: string
+  stale: boolean
+}
+export interface MdRow {
+  coinId: string
+  symbol: string
+  name: string
+  image: string | null
+  rank: number | null
+  priceUsd: string | null
+  change1h: number | null
+  change24h: number | null
+  change7d: number | null
+  change30d: number | null
+  marketCapUsd: string | null
+  volume24hUsd: string | null
+}
+export interface MdTrending {
+  coinId: string
+  symbol: string
+  name: string
+  image: string | null
+  rank: number | null
+  priceUsd: string | null
+}
+export interface MdDetails {
+  coinId: string
+  name: string
+  symbol: string
+  image: string | null
+  description: string
+  rank: number | null
+  priceUsd: string | null
+  marketCapUsd: string | null
+  fullyDilutedUsd: string | null
+  volume24hUsd: string | null
+  circulatingSupply: string | null
+  totalSupply: string | null
+  maxSupply: string | null
+  ath: { usd: string; at: string; changePct: number | null } | null
+  atl: { usd: string; at: string; changePct: number | null } | null
+  performance: { h1: number | null; h24: number | null; d7: number | null; d30: number | null; y1: number | null }
+  links: { homepage: string | null; whitepaper: string | null; explorers: string[]; subreddit: string | null }
+}
+export type MdPeriod = '1h' | '24h' | '7d' | '30d' | '90d' | '1y' | 'all'
+export const marketData = {
+  listings: (page = 1, order: 'market_cap_desc' | 'volume_desc' = 'market_cap_desc') => call<MdAnswer<MdRow[]>>('GET', `/v1/market/listings?page=${page}&perPage=50&order=${order}`),
+  trending: () => call<MdAnswer<MdTrending[]>>('GET', '/v1/market/trending'),
+  movers: (kind: 'gainers' | 'losers') => call<MdAnswer<MdRow[]>>('GET', `/v1/market/${kind}?limit=20`),
+  coin: (id: string) => call<MdAnswer<MdDetails>>('GET', `/v1/market/coins/${encodeURIComponent(id)}`),
+  history: (id: string, period: MdPeriod) => call<MdAnswer<{ points: { t: number; p: string }[] }>>('GET', `/v1/market/coins/${encodeURIComponent(id)}/history?period=${period}`),
+}
+
 export const market = {
   prices: (ids: string[]) => call<Record<string, { usd: number; usd_24h_change?: number }>>('GET', `/v1/market/prices?ids=${ids.join(',')}`),
   history: (id: string, days = 30) => call<{ id: string; prices: [number, number][] }>('GET', `/v1/market/history/${id}?days=${days}`),
