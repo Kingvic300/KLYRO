@@ -436,18 +436,18 @@ export function CoinGeckoBody() {
 
       {error && <p className="xl:col-span-2 rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">Could not load the live numbers: {error}</p>}
 
-      <div className="grid gap-3 sm:grid-cols-3 xl:col-span-2">
-        <div data-card className="card p-5">
+      <div className="grid grid-cols-3 gap-2 sm:gap-3 xl:col-span-2">
+        <div data-card className="card min-w-0 p-3 sm:p-5">
           <p className="micro">Plan in use</p>
-          <p className="mt-2 font-display text-2xl font-semibold">{info ? (info.tier === 'pro' ? 'Pro API key' : 'Public tier') : <Skeleton className="h-7 w-24" />}</p>
+          <p className="mt-1.5 font-display text-lg font-semibold sm:mt-2 sm:text-2xl">{info ? (info.tier === 'pro' ? 'Pro API key' : 'Public tier') : <Skeleton className="h-7 w-24" />}</p>
         </div>
-        <div data-card className="card p-5">
+        <div data-card className="card min-w-0 p-3 sm:p-5">
           <p className="micro">Calls today</p>
-          <p className="mt-2 font-display text-2xl font-semibold">{info ? <CountUp to={info.today.total} /> : <Skeleton className="h-7 w-16" />}</p>
+          <p className="mt-1.5 font-display text-lg font-semibold sm:mt-2 sm:text-2xl">{info ? <CountUp to={info.today.total} /> : <Skeleton className="h-7 w-16" />}</p>
         </div>
-        <div data-card className="card p-5">
-          <p className="micro">Features on CoinGecko</p>
-          <p className="mt-2 font-display text-2xl font-semibold">{info ? <CountUp to={info.features.length} /> : <Skeleton className="h-7 w-10" />}</p>
+        <div data-card className="card min-w-0 p-3 sm:p-5">
+          <p className="micro">Features</p>
+          <p className="mt-1.5 font-display text-lg font-semibold sm:mt-2 sm:text-2xl">{info ? <CountUp to={info.features.length} /> : <Skeleton className="h-7 w-10" />}</p>
         </div>
       </div>
 
@@ -578,7 +578,7 @@ function Orbit() {
           {ORBIT.map((o, i) => {
             const a = (i / ORBIT.length) * Math.PI * 2 - Math.PI / 2
             return (
-              <Link key={o.name} to={o.to} data-note={o.note} style={{ left: `${50 + Math.cos(a) * 36}%`, top: `${50 + Math.sin(a) * 36}%` }} className="or-sat absolute -translate-x-1/2 -translate-y-1/2">
+              <Link key={o.name} to={o.to} data-note={o.note} style={{ left: `${50 + Math.cos(a) * 33}%`, top: `${50 + Math.sin(a) * 36}%` }} className="or-sat absolute -translate-x-1/2 -translate-y-1/2">
                 <span className="block whitespace-nowrap rounded-full border border-line bg-bg px-3 py-1.5 text-xs font-medium shadow-sm sm:text-sm">{o.name}</span>
               </Link>
             )
