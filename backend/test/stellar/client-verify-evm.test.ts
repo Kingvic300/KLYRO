@@ -3,9 +3,10 @@
  * (transferCall, ownerSync, executeBatch), and against what a compromised server might build instead.
  */
 import { describe, expect, it } from 'vitest'
-import { encodeFunctionData, parseUnits, type Address, type Hex } from 'viem'
+import { Keypair } from '@stellar/stellar-sdk'
+import { encodeFunctionData, parseAbi, parseUnits, type Address, type Hex } from 'viem'
 import { entryPoint06Address, getUserOperationHash } from 'viem/account-abstraction'
-import { checkEvmSend } from '@klyro/sdk/verify/evm'
+import { CCTP_EVM, CCTP_STELLAR_DOMAIN, CCTP_STELLAR_FORWARDER, cctpBurnCalls, cctpContractBytes32, cctpForwarderHook, checkEvmBurn, checkEvmSend } from '@klyro/sdk/verify/evm'
 import { ownerSync, transferCall, WALLET_ABI, type EvmNet } from '../../src/gateway/evm-wallet'
 
 const addr = (c: string) => `0x${c.repeat(40)}` as Address
@@ -17,10 +18,10 @@ const n = { usdc: addr('4') } as EvmNet
 const owner = (c: string) => `0x${c.repeat(128)}` as Hex
 
 type Call = { to: Address; value: bigint; data: Hex }
-function prepared(calls: Call[], paymaster: Hex = `${addr('5')}aa`) {
+function prepared(calls: Call[], paymaster: Hex = `${addr('5')}aa`, chainId = 8453) {
   const callData = encodeFunctionData({ abi: WALLET_ABI, functionName: 'executeBatch', args: [calls.map((c) => ({ target: c.to, value: c.value, data: c.data }))] })
   const op = { sender: me, nonce: 0n, initCode: '0x' as Hex, callData, callGasLimit: 1n, verificationGasLimit: 1n, preVerificationGas: 1n, maxFeePerGas: 1n, maxPriorityFeePerGas: 1n, paymasterAndData: paymaster, signature: '0x' as Hex }
-  const challenge = getUserOperationHash({ chainId: 8453, entryPointAddress: entryPoint06Address, entryPointVersion: '0.6', userOperation: op })
+  const challenge = getUserOperationHash({ chainId, entryPointAddress: entryPoint06Address, entryPointVersion: '0.6', userOperation: op })
   return { op: Object.fromEntries(Object.entries(op).map(([k, v]) => [k, String(v)])), challenge }
 }
 const usdc = (to: Address, x: string) => transferCall(n, 'USDC', to, parseUnits(x, 6))
@@ -46,5 +47,82 @@ describe('checkEvmSend', () => {
     expect(check([...ownerSync(me, [owner('a'), owner('b')], [owner('a')], owner('a')), ...good])).toThrow(/removes/)
     expect(check(good, { challenge: `0x${'0'.repeat(64)}` })).toThrow(/does not match/)
     expect(check(good, {}, '0x')).toThrow(/gas/)
+  })
+})
+
+/* ----------------------------------------------------------------------- CCTP burn to Stellar (Monad) */
+const MONAD = 143
+const monad = CCTP_EVM[MONAD]!
+const GOOD_STELLAR = 'GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H'
+const OTHER_STELLAR = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 7)).publicKey()
+const asBurn = { chainId: MONAD, amount: '10', recipient: GOOD_STELLAR, fee: '0.05', owners: [owner('a'), owner('b')] }
+const burnCalls = (amount = '10', recipient = GOOD_STELLAR): Call[] => cctpBurnCalls(MONAD, parseUnits(amount, 6), recipient).map((c) => ({ to: c.target, value: c.value, data: c.data }))
+const fee = (x = '0.05'): Call => ({ to: monad.usdc, value: 0n, data: encodeFunctionData({ abi: parseAbi(['function transfer(address to, uint256 amount) returns (bool)']), functionName: 'transfer', args: [fees, parseUnits(x, 6)] }) })
+const burn = (calls: Call[], more: object = {}, paymaster?: Hex) => () => checkEvmBurn({ ...asBurn, ...prepared(calls, paymaster, MONAD), ...more })
+const MESSENGER_ABI = parseAbi(['function depositForBurnWithHook(uint256 amount, uint32 destinationDomain, bytes32 mintRecipient, address burnToken, bytes32 destinationCaller, uint256 maxFee, uint32 minFinalityThreshold, bytes hookData)'])
+/** The messenger call with one argument changed. */
+const tweak = (over: Partial<Record<'amount' | 'domain' | 'recipient' | 'token' | 'caller' | 'maxFee' | 'finality' | 'hook', unknown>>): Call => {
+  const fwd = cctpContractBytes32(CCTP_STELLAR_FORWARDER)
+  const a = { amount: parseUnits('10', 6), domain: CCTP_STELLAR_DOMAIN, recipient: fwd, token: monad.usdc, caller: fwd, maxFee: 0n, finality: 2000, hook: cctpForwarderHook(GOOD_STELLAR), ...over } as any
+  return { to: monad.tokenMessenger, value: 0n, data: encodeFunctionData({ abi: MESSENGER_ABI, functionName: 'depositForBurnWithHook', args: [a.amount, a.domain, a.recipient, a.token, a.caller, a.maxFee, a.finality, a.hook] }) }
+}
+
+describe('checkEvmBurn (USDC from Monad to Stellar through Circle)', () => {
+  it('uses the contract addresses Circle publishes', () => {
+    expect(monad.tokenMessenger).toBe('0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d')
+    expect(monad.usdc).toBe('0x754704Bc059F8C67012fEd69BC8A327a5aafb603')
+    expect(CCTP_STELLAR_FORWARDER).toBe('CBZL2IH7F6BIDAA3WBNXYKIXSATJGMSW7K5P5MJ6STX5RXN47TZJDF5T')
+    expect(CCTP_STELLAR_DOMAIN).toBe(27)
+  })
+  it('accepts approve, burn and the fee, and the wallet’s own passkey being added', () => {
+    expect(burn([...burnCalls(), fee()])).not.toThrow()
+    expect(burn([...ownerSync(me, [owner('a')], [owner('a'), owner('b')], owner('a')), ...burnCalls(), fee()])).not.toThrow()
+    // the hand-made call below is byte-identical to the builder's, so the tests that change one field mean something
+    expect(tweak({}).data).toBe(burnCalls()[1]!.data)
+  })
+  it('refuses another Stellar recipient or amount', () => {
+    expect(burn([...burnCalls('10', OTHER_STELLAR), fee()])).toThrow(/exactly what was asked/)
+    expect(burn([...burnCalls('11'), fee()])).toThrow(/exactly what was asked/)
+    expect(burn([...burnCalls(), fee()], { amount: '9' })).toThrow(/exactly what was asked/)
+  })
+  it('refuses every changed field of the burn', () => {
+    const [approve] = burnCalls()
+    const other = `0x${'7'.repeat(64)}` as Hex
+    for (const over of [
+      { domain: 6 }, // a different destination chain
+      { recipient: other }, // minted to someone else
+      { caller: other }, // anyone else may finish it
+      { caller: `0x${'0'.repeat(64)}` }, // open to anyone
+      { token: addr('8') }, // a different token
+      { maxFee: 1n }, // a CCTP fee
+      { finality: 1000 }, // fast finality (and a fee)
+      { hook: cctpForwarderHook(OTHER_STELLAR) }, // credited to another Stellar account
+      { amount: parseUnits('10', 6) + 1n },
+    ])
+      expect(burn([approve!, tweak(over), fee()]), JSON.stringify(over, (_, v) => (typeof v === 'bigint' ? String(v) : v))).toThrow(/exactly what was asked/)
+  })
+  it('refuses an unlimited approval, a different spender, or the burn on another contract', () => {
+    const [, b] = burnCalls()
+    const approve = (spender: Address, x: bigint): Call => ({ to: monad.usdc, value: 0n, data: encodeFunctionData({ abi: parseAbi(['function approve(address spender, uint256 amount) returns (bool)']), functionName: 'approve', args: [spender, x] }) })
+    expect(burn([approve(monad.tokenMessenger, 2n ** 256n - 1n), b!, fee()])).toThrow(/exactly what was asked/)
+    expect(burn([approve(mallory, parseUnits('10', 6)), b!, fee()])).toThrow(/exactly what was asked/)
+    expect(burn([burnCalls()[0]!, { ...b!, to: mallory }, fee()])).toThrow(/exactly what was asked/)
+  })
+  it('refuses extra, missing or reordered calls and any other fee', () => {
+    const [a, b] = burnCalls()
+    expect(burn([a!, b!])).toThrow(/exactly a USDC burn/)
+    expect(burn([a!, b!, fee(), fee()])).toThrow(/exactly a USDC burn/)
+    expect(burn([b!, a!, fee()])).toThrow(/exactly what was asked/)
+    expect(burn([a!, b!, { to: mallory, value: 1n, data: '0x' }])).toThrow(/USDC payment/)
+    expect(burn([a!, b!, fee('1')])).toThrow(/fee differs/)
+    expect(burn([a!, b!, fee('30')], { fee: '30' })).toThrow(/too high/)
+  })
+  it('refuses a stranger’s passkey, losing your own, a swapped hash, self-paid gas, another network or a bad recipient', () => {
+    expect(burn([...ownerSync(me, [owner('a')], [owner('a'), owner('c')], owner('a')), ...burnCalls(), fee()])).toThrow(/not yours/)
+    expect(burn([...ownerSync(me, [owner('a'), owner('b')], [owner('a')], owner('a')), ...burnCalls(), fee()])).toThrow(/removes/)
+    expect(burn([...burnCalls(), fee()], { challenge: `0x${'0'.repeat(64)}` })).toThrow(/does not match/)
+    expect(burn([...burnCalls(), fee()], {}, '0x')).toThrow(/gas/)
+    expect(burn([...burnCalls(), fee()], { chainId: 8453 })).toThrow(/not available/)
+    expect(burn([...burnCalls(), fee()], { recipient: '0x1234' })).toThrow(/Stellar address/)
   })
 })
