@@ -20,7 +20,7 @@ export const stagger: Variants = {
 
 export function Panel({ className, children, label, aside }: { className?: string; children: ReactNode; label?: string; aside?: ReactNode }) {
   return (
-    <motion.section variants={rise} className={cx('card overflow-hidden', className)}>
+    <section className={cx('card overflow-hidden', className)}>
       {(label || aside) && (
         <header className="flex items-center justify-between gap-3 border-b border-line px-5 py-3">
           <span className="font-display text-[15px] font-semibold">{label}</span>
@@ -28,7 +28,7 @@ export function Panel({ className, children, label, aside }: { className?: strin
         </header>
       )}
       {children}
-    </motion.section>
+    </section>
   )
 }
 

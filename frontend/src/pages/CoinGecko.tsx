@@ -594,7 +594,7 @@ export default function CoinGecko() {
   return (
     <>
       <SiteNav />
-      <main className="w-full px-5 py-10 sm:px-8 2xl:px-16">
+      <main data-no-motion className="w-full px-5 py-10 sm:px-8 2xl:px-16">
         <div ref={head} className="mb-8 grid items-center gap-8 lg:grid-cols-[1.1fr_1fr]">
           <div>
             <h1 className="cg-title font-display text-4xl font-semibold leading-[1.05] tracking-tight sm:text-6xl">CoinGecko in Klyro</h1>

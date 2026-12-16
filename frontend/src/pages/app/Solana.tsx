@@ -694,7 +694,7 @@ export function SolanaPublic() {
   return (
     <>
       <SiteNav />
-      <main className="w-full px-5 py-10 sm:px-8 2xl:px-16">
+      <main data-no-motion className="w-full px-5 py-10 sm:px-8 2xl:px-16">
         <Solana inApp={false} />
       </main>
       <Footer />
