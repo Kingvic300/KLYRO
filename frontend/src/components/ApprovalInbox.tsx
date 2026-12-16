@@ -127,7 +127,7 @@ export function ApprovalInbox() {
     <AnimatePresence>
       {req && (
         <>
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[60] bg-ink/60 backdrop-blur-sm" />
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[60] scrim" />
           <motion.div
             role="dialog"
             aria-label="Approve a payment from your computer"

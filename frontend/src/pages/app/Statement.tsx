@@ -160,8 +160,8 @@ function StatementInner() {
                   balances.map((b) => (
                     <div key={b.asset} className="col-span-full grid grid-cols-2 gap-3 rounded-2xl border border-line p-4 sm:grid-cols-4">
                       <Fig k={`Opening, ${b.asset}`} v={fmt(b.opening, b.asset)} />
-                      <Fig k="Money in" v={`+${fmt(b.moneyIn, b.asset)}`} tone="in" />
-                      <Fig k="Money out" v={`−${fmt(b.moneyOut, b.asset)}`} />
+                      <Fig k="Money in" v={`${b.moneyIn > 0 ? '+' : ''}${fmt(b.moneyIn, b.asset)}`} tone="in" />
+                      <Fig k="Money out" v={`${b.moneyOut > 0 ? '−' : ''}${fmt(b.moneyOut, b.asset)}`} />
                       <Fig k={`Closing, ${b.asset}`} v={fmt(b.closing, b.asset)} strong />
                     </div>
                   ))

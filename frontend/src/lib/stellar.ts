@@ -684,10 +684,10 @@ export const crossChain = {
 }
 
 export const bridge = {
-  options: () => call<{ available: boolean; reason?: string; origins?: BridgeOrigin[]; destinations: BridgeDestination[] }>('GET', '/v1/stellar/bridge/options'),
+  options: () => call<{ available: boolean; reason?: string; origins?: BridgeOrigin[]; /** Base and Monad: paid from the EVM send screen. */ evmOrigins?: { chain: string; assets: string[] }[]; destinations: BridgeDestination[] }>('GET', '/v1/stellar/bridge/options'),
   /** From Stellar: a payment to Klyro (`action`). From Sui or Starknet: a transfer the wallet makes there (`pay`). */
-  quote: (address: string, body: { from?: BridgeOrigin['chain']; asset: string; amount: string; destAsset: string; recipient: string }) =>
-    call<{ order: BridgeOrder; timeEstimateSecs: number | null; klyroFee: { asset: string; amount: string; bps: number } | null; requestId?: string; action?: StellarAction; pay?: { chain: 'sui' | 'starknet'; from: string; to: string; asset: string; amount: string } }>('POST', `/v1/stellar/accounts/${address}/bridge`, body, true),
+  quote: (address: string, body: { from?: BridgeOrigin['chain'] | 'base' | 'monad'; asset: string; amount: string; destAsset: string; recipient: string }) =>
+    call<{ order: BridgeOrder; timeEstimateSecs: number | null; klyroFee: { asset: string; amount: string; bps: number } | null; requestId?: string; action?: StellarAction; pay?: { chain: 'sui' | 'starknet' | 'base' | 'monad'; from: string; to: string; asset: string; amount: string } }>('POST', `/v1/stellar/accounts/${address}/bridge`, body, true),
   deposit: (address: string, id: string, txHash: string) => call<{ order: BridgeOrder }>('POST', `/v1/stellar/accounts/${address}/bridge/${id}/deposit`, { txHash }, true),
   list: (address: string) => call<{ items: BridgeOrder[] }>('GET', `/v1/stellar/accounts/${address}/bridge`, undefined, true),
   get: (address: string, id: string) => call<{ order: BridgeOrder }>('GET', `/v1/stellar/accounts/${address}/bridge/${id}`, undefined, true),
@@ -767,6 +767,25 @@ export interface BuyOrder {
   note: string | null
   createdAt: string
 }
+/** The Bitcoin address this wallet derived from its passkey, and what is at it. Klyro never holds the key. */
+export interface BtcWallet {
+  enabled: boolean
+  reason?: string
+  address: string | null
+  sats: number
+  pendingSats: number
+  balanceKnown?: boolean
+}
+export const btc = {
+  get: (address: string) => call<BtcWallet>('GET', `/v1/stellar/accounts/${address}/btc`, undefined, true),
+  register: (address: string, btcAddress: string) => call<BtcWallet>('PUT', `/v1/stellar/accounts/${address}/btc`, { address: btcAddress }, true),
+  /** What the phone needs to build a send: this wallet's outputs and the fee rates (sat/vB). */
+  sendInfo: (address: string) =>
+    call<{ address: string; utxos: { txid: string; vout: number; value: number; confirmed: boolean }[]; fees: { fast: number; normal: number; slow: number; min: number } }>('GET', `/v1/stellar/accounts/${address}/btc/send-info`, undefined, true),
+  /** Passes a transaction signed on the phone to the Bitcoin network. */
+  broadcast: (address: string, hex: string) => call<{ txid: string }>('POST', `/v1/stellar/accounts/${address}/btc/broadcast`, { hex }, true),
+}
+
 /** Buy any token with naira (₦ → Linq → USDC → NEAR Intents → your account there). */
 export const buy = {
   options: (address: string) => call<{ enabled: boolean; reason?: string; minNgn?: number; maxNgn?: number; destinations: BuyDestination[] }>('GET', `/v1/stellar/accounts/${address}/buy/options`, undefined, true),
@@ -1030,6 +1049,8 @@ export interface EvmNetwork {
   native: string
   usdc: string
   explorer: string
+  /** USDC can be sent from this network to your own Stellar account through Circle (no bridge fee). */
+  toStellar?: boolean
 }
 export interface EvmPrepared {
   id: string | null
@@ -1042,22 +1063,26 @@ export interface EvmPrepared {
 export const evmWallet = {
   config: () => call<{ enabled: boolean; networks?: EvmNetwork[] }>('GET', '/v1/evm/wallet/config'),
   home: (address: string) => call<{ address: string; networks: { id: string; name: string; balances?: Record<string, string>; error?: string }[] }>('GET', `/v1/stellar/accounts/${address}/evm`, undefined, true),
-  prepare: (body: { wallet: string; publicKey: string; network: string; to: string; asset: EvmAsset; amount: string }) => call<EvmPrepared>('POST', '/v1/evm/wallet/prepare', body),
+  prepare: (body: { wallet: string; publicKey: string; network: string; to?: string; asset: EvmAsset; amount: string; burn?: { recipient: string } }) => call<EvmPrepared>('POST', '/v1/evm/wallet/prepare', body),
   submit: (id: string, publicKey: string, assertion: Record<string, string>) => call<{ hash: string; explorer: string }>('POST', '/v1/evm/wallet/submit', { id, publicKey, assertion }),
+  /** USDC sent here from an EVM wallet through Circle, and where each one is. */
+  burns: (address: string) => call<{ items: { id: string; network: string; amount: string; status: 'burning' | 'minting' | 'minted' | 'failed'; burnTx: string; mintTx: string | null; received: string | null; note: string | null; createdAt: string }[] }>('GET', `/v1/stellar/accounts/${address}/evm/burns`, undefined, true),
 }
 
 /** Checks the operation on this device against what was asked and the passkeys on Stellar, then signs and sends it. */
-export async function sendEvm(p: EvmPrepared, asked: { network: EvmNetwork; to: string; asset: EvmAsset; amount: string }) {
+/** `burn`: USDC to this wallet's own Stellar account through Circle. The recipient is this device's own account, never the server's word. */
+export async function sendEvm(p: EvmPrepared, asked: { network: EvmNetwork; to?: string; asset: EvmAsset; amount: string; burn?: boolean }) {
   const rec = myPasskey()
   const wallet = myAddress()
   if (!rec || !wallet) throw new StellarError('No passkey on this device.', 'no_passkey', 400)
   if (!p.id || !p.challenge || !p.op) throw new StellarError('This request cannot be checked on this device. Update Klyro and try again.', 'unverifiable', 400)
-  const [{ checkEvmSend }, { walletPasskeysOnChain }] = await Promise.all([import('@klyro/sdk/verify/evm'), import('@klyro/sdk/verify/sui')])
+  const [{ checkEvmSend, checkEvmBurn }, { walletPasskeysOnChain }] = await Promise.all([import('@klyro/sdk/verify/evm'), import('@klyro/sdk/verify/sui')])
   const keys = await suiCheck((rpcs) => walletPasskeysOnChain(wallet, rpcs))
   // The contract keeps 65-byte keys (04 ‖ x ‖ y); the EVM wallet's owners are x ‖ y.
   const owners = keys.map((k) => `0x${Array.from(k.slice(-64), (b) => b.toString(16).padStart(2, '0')).join('')}`)
   try {
-    checkEvmSend({ op: p.op, chainId: asked.network.chainId, challenge: p.challenge, to: asked.to, asset: asked.asset, amount: asked.amount, native: asked.network.native, usdc: asked.network.usdc, fee: p.preview.fee.amount, owners })
+    if (asked.burn) checkEvmBurn({ op: p.op, chainId: asked.network.chainId, challenge: p.challenge, amount: asked.amount, recipient: wallet, fee: p.preview.fee.amount, owners })
+    else checkEvmSend({ op: p.op, chainId: asked.network.chainId, challenge: p.challenge, to: asked.to!, asset: asked.asset, amount: asked.amount, native: asked.network.native, usdc: asked.network.usdc, fee: p.preview.fee.amount, owners })
   } catch (e) {
     throw new StellarError((e as Error).message, 'payload_mismatch', 400)
   }
@@ -1608,7 +1633,7 @@ export const CHAINS: Record<ChainId, { name: string; why: string }> = {
   base: { name: 'Base', why: 'Low-fee Ethereum layer 2 with USDC.' },
   starknet: { name: 'Starknet', why: 'Native account abstraction and the Cairo ecosystem.' },
   sui: { name: 'Sui', why: 'Object-based assets, games and Move apps.' },
-  bitcoin: { name: 'Bitcoin', why: 'Watch only: BTC balance, confirmed and pending. Klyro holds no Bitcoin keys and cannot send BTC.' },
+  bitcoin: { name: 'Bitcoin', why: 'BTC balance, buy and send. The key is made on your phone from your passkey; Klyro holds no Bitcoin keys.' },
   bnb: { name: 'BNB Chain', why: 'Watch only: BNB and Binance-Peg USDC (bridged by Binance, not issued by Circle).' },
   tron: { name: 'Tron', why: 'Watch only: TRX and USDT, the stablecoin most used on Tron.' },
   arbitrum: { name: 'Arbitrum', why: 'Watch only: ETH and native USDC on Arbitrum One.' },

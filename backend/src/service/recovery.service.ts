@@ -48,6 +48,8 @@ export class RecoveryService {
   /** Opens a recovery request: 201, or 200 when it repeats one already open. */
   async open(network: NetworkName, ipHash: string, b: z.infer<typeof openSchema>) {
     await rateLimit(this.ctx.redis, `recovery-open-acct:${b.account}`, 5, 86_400)
+    // One network address cannot spend the sponsor's daily budget across many accounts.
+    await rateLimit(this.ctx.redis, `recovery-open-ip:${ipHash}`, 10, 86_400)
     const out = await openRecovery(this.ctx, network, { ...b, assertion: toAssertion(b.assertion) }, ipHash)
     return { status: out.replay ? 200 : 201, body: await view(this.ctx, out.row) }
   }

@@ -215,7 +215,7 @@ export function Segmented<T extends string | number>({
   onChange,
 }: {
   value: T
-  options: { value: T; label: string }[]
+  options: { value: T; label: string; /** A token or network logo to show before the label. */ icon?: ReactNode }[]
   onChange: (v: T) => void
 }) {
   const id = useId()
@@ -230,7 +230,7 @@ export function Segmented<T extends string | number>({
           className={cx('relative h-8 min-w-0 flex-1 rounded-full px-2 text-xs font-medium whitespace-nowrap transition-colors sm:flex-none sm:px-3.5', o.value === value ? 'text-on-acid' : 'text-dim hover:text-fg')}
         >
           {o.value === value && <motion.span layoutId={id} className="absolute inset-0 rounded-full bg-acid" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
-          <span className="relative">{o.label}</span>
+          <span className="relative inline-flex items-center justify-center gap-1.5">{o.icon}{o.label}</span>
         </button>
       ))}
     </div>

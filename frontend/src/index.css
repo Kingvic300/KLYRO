@@ -181,6 +181,36 @@
   --k-glass-blur: 28px;
 }
 
+/* Where the page dims behind a dialog or sheet. A plain dim, no blur: the sheet on top is the one blurred layer. */
+.scrim {
+  background: rgb(14 14 22 / 0.4);
+}
+:root[data-theme='dark'] .scrim,
+.theme-dark .scrim {
+  background: rgb(0 0 0 / 0.58);
+}
+
+/* Glass needs the blur to stay readable. Without it (an old browser) or when the person asks for less
+   transparency, every pane turns near-opaque. Unlayered, so it also wins over .glass-thick above. */
+@supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .glass,
+  .glass-m,
+  .glass-d,
+  .glass-thick {
+    --k-glass-tint: color-mix(in oklab, var(--k-panel) 96%, transparent);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .glass,
+  .glass-m,
+  .glass-d,
+  .glass-thick {
+    --k-glass-tint: color-mix(in oklab, var(--k-panel) 98%, transparent);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
 @layer base {
   html {
     background: var(--k-ink);

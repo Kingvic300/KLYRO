@@ -1,3 +1,4 @@
+import { TokenLogo } from '../../components/TokenLogo'
 import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useParams } from 'react-router-dom'
 import { motion } from 'motion/react'
@@ -664,7 +665,7 @@ function WalletPinPanel({ act }: { act: Act }) {
               <div className="space-y-3">
                 <p className="text-sm font-medium">Allowance</p>
                 <div className="flex flex-wrap items-center gap-3">
-                  <Segmented value={asset} onChange={setAsset} options={[{ value: 'USDC', label: 'USDC' }, { value: 'XLM', label: 'XLM' }]} />
+                  <Segmented value={asset} onChange={setAsset} options={[{ value: 'USDC', label: 'USDC', icon: <TokenLogo symbol="USDC" className="size-4" /> }, { value: 'XLM', label: 'XLM', icon: <TokenLogo symbol="XLM" className="size-4" /> }]} />
                   <Segmented value={days} onChange={setDays} options={[{ value: 7, label: '7 days' }, { value: 30, label: '30 days' }]} />
                 </div>
                 <Field label="Up to" inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value.replace(/[^\d.]/g, ''))} suffix={asset} />

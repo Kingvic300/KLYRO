@@ -188,13 +188,17 @@ export async function openRecovery(ctx: Ctx, network: NetworkName, input: { acco
     const day = sponsor ? await tx(ctx.db, (c) => reserveDaily(c, sponsor, budget)) : false
     if (!day) throw new ApiError(429, 'sponsor_cap_reached', 'The daily budget for sponsored recovery requests is used up.')
     const ixs = [secp256r1Ix(newPublicKey, v.compactSignature, input.assertion.authenticatorData, input.assertion.clientDataJSON), initiateRecoveryIx(env, input.assertion, chain.paymaster!.publicKey.toBase58())].map(toIx)
+    let settled = false
     try {
       const r = await submit(ctx, chain, ixs, BigInt(ctx.cfg.MAX_CREATE_RENT_LAMPORTS))
       signature = r.signature
       const t = r.outcome === 'confirmed' ? await chain.conn.getTransaction(r.signature, { commitment: 'confirmed', maxSupportedTransactionVersion: 0 }) : null
+      settled = true
       await settleDaily(ctx.db, sponsor!.id, day, budget, t?.meta ? BigInt(t.meta.fee) : 0n)
       if (r.outcome === 'unknown') throw new ApiError(504, 'provider_timeout', 'The recovery request was sent but not yet confirmed. Retry the same request.')
     } catch (e) {
+      // Nothing was sent (a refused simulation, say): give the day's budget back, or failed requests would use it all up.
+      if (!settled && !(await readPda(chain, pda).catch(() => null))) await settleDaily(ctx.db, sponsor!.id, day, budget, 0n).catch(() => {})
       if (!(await readPda(chain, pda))) throw e
     }
   }

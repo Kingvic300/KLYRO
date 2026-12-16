@@ -89,6 +89,15 @@ const Env = z.object({
    */
   EVM_WALLETS_ENABLED: bool.default(false),
   /**
+   * Bitcoin in the wallet: each account registers one native-SegWit address (bc1q…) that its app derives from
+   * the passkey. Klyro never holds a Bitcoin key. Buying BTC delivers to that address; mainnet only.
+   */
+  BTC_WALLETS_ENABLED: bool.default(false),
+  /** The most one naira purchase of XLM or Bitcoin may be, while those routes are new (₦). 0 turns the limit off. */
+  BUY_NEW_ROUTE_MAX_NGN: int.default(100_000),
+  /** An Esplora-compatible API (mempool.space) for Bitcoin balances and delivery checks. */
+  BTC_API_URL: z.string().url().default('https://mempool.space/api'),
+  /**
    * Klyro's EVM wallet relayer (0x + 64 hex): deploys KlyroPaymaster, signs what it sponsors and submits
    * the operations. Its own key, apart from BASE_RELAYER_KEY, so CCTP keeps its own funded key.
    */
@@ -133,6 +142,10 @@ const Env = z.object({
   TREASURY_STELLAR_XLM_KEEP: z.coerce.number().min(0).default(20),
   /** CCTP destinations switched on, comma-separated (base, ethereum, arbitrum, optimism, polygon, avalanche, unichain, linea, sonic). Fund the relayer's gas on each first. */
   CCTP_CHAINS: z.string().default('base'),
+  /** EVM networks whose wallets may burn USDC to Stellar through Circle (comma list, e.g. 'monad'). Empty: off. */
+  CCTP_BURN_FROM: z.string().default(''),
+  /** Starknet account class hashes (0x…, comma separated) that an `upgrade` may install. Empty: Starknet upgrades are refused. */
+  STARKNET_UPGRADE_CLASS_HASHES: z.string().default(''),
   /** Klyro's flat fee on every cross-chain transfer (CCTP, bridge out, bridge in), in USDC; on top of the percentage and gas. */
   CROSS_CHAIN_FLAT_FEE_USDC: z.coerce.number().min(0).max(10).default(0.09),
   /** The least Klyro charges to take a naira purchase to another chain, in USDC (about ₦90); above it, STELLAR_BRIDGE_FEE_BPS. */

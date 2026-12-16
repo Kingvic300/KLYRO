@@ -15,10 +15,13 @@ import { suiNet } from '../gateway/sui'
 import { walletPlan } from './sui/home'
 import { starknetNet } from './starknet/net'
 import { walletAccount } from './starknet/wallet'
+import { evmNet, walletAddressOf } from '../gateway/evm-wallet'
+import { identityOf } from './identity.service'
 
 /** Wallet accounts besides Stellar that can pay the bridge themselves, and what they pay in. */
-const ORIGIN_ASSETS = { sui: ['SUI', 'USDC'], starknet: ['USDC', 'STRK', 'ETH'] } as const
+const ORIGIN_ASSETS = { sui: ['SUI', 'USDC'], starknet: ['USDC', 'STRK', 'ETH'], base: ['USDC'], monad: ['USDC'] } as const
 type OtherOrigin = keyof typeof ORIGIN_ASSETS
+const ORIGIN_NAME: Record<OtherOrigin, string> = { sui: 'Sui', starknet: 'Starknet', base: 'Base', monad: 'Monad' }
 
 const toBase = (amount: string, decimals: number) => {
   const [w, f = ''] = amount.split('.')
@@ -32,6 +35,10 @@ function originOff(ctx: Ctx, from: OtherOrigin): string | null {
     const n = suiNet(ctx)
     return !n ? 'Sui is not on.' : n.name !== 'mainnet' ? 'Sending from Sui to other chains runs on mainnet only.' : null
   }
+  if (from === 'base' || from === 'monad') {
+    if (ctx.cfg.STELLAR_NETWORK !== 'mainnet') return `Sending from ${ORIGIN_NAME[from]} to other chains runs on mainnet only.`
+    return !ctx.cfg.EVM_WALLETS_ENABLED || !evmNet(ctx, from) ? `${ORIGIN_NAME[from]} is not on.` : null
+  }
   const n = starknetNet(ctx)
   return !n ? 'Starknet is not on.' : n.name !== 'mainnet' ? 'Sending from Starknet to other chains runs on mainnet only.' : null
 }
@@ -42,6 +49,12 @@ async function originAddress(ctx: Ctx, from: OtherOrigin, wallet: string): Promi
     const p = await walletPlan(ctx, wallet)
     if (!p) throw bad('Your Sui account is not set up yet.')
     return p.address
+  }
+  if (from === 'base' || from === 'monad') {
+    // One smart-wallet address on every EVM network, derived from the account's first passkey.
+    const who = await identityOf(ctx, wallet)
+    if (!who) throw bad('Your account was not found.')
+    return walletAddressOf(new Uint8Array(who.publicKey))
   }
   return (await walletAccount(ctx, starknetNet(ctx)!, wallet)).address
 }
@@ -69,12 +82,16 @@ export class BridgeService {
     const { destinations, all } = await catalog(ctx)
     // Each wallet account that can pay the bridge, with the tokens 1Click takes from it.
     const origins = [{ chain: 'stellar', assets: ['USDC', 'XLM'] as string[] }]
+    // Base and Monad are paid from the EVM send screen, not the Stellar cross-chain screen, so they are listed apart.
+    const evmOrigins: { chain: string; assets: string[] }[] = []
     for (const chain of Object.keys(ORIGIN_ASSETS) as OtherOrigin[]) {
       if (originOff(ctx, chain)) continue
       const assets = ORIGIN_ASSETS[chain].filter((a) => all.some((t) => t.blockchain === chain && t.symbol === a))
-      if (assets.length) origins.push({ chain, assets })
+      if (!assets.length) continue
+      if (chain === 'base' || chain === 'monad') evmOrigins.push({ chain, assets })
+      else origins.push({ chain, assets })
     }
-    return { available: true, from: ['USDC', 'XLM'], origins, destinations }
+    return { available: true, from: ['USDC', 'XLM'], origins, evmOrigins, destinations }
   }
 
   async postAccountsByAddressBridge(wallet: string, body: Reader) {
@@ -85,7 +102,7 @@ export class BridgeService {
     await rateLimit(ctx.redis, `bridge:q:${address}`, 30, 3600)
     const raw = body(
       z.object({
-        from: z.enum(['stellar', 'sui', 'starknet']).default('stellar'),
+        from: z.enum(['stellar', 'sui', 'starknet', 'base', 'monad']).default('stellar'),
         asset: z.enum(['USDC', 'XLM', 'SUI', 'STRK', 'ETH']),
         amount: z.string().regex(/^\d{1,12}(\.\d{1,18})?$/),
         destAsset: z.string().max(200),
@@ -153,14 +170,14 @@ export class BridgeService {
     const n = stellarNet(ctx)!
     const off = originOff(ctx, from)
     if (off) throw unavailable(off, 'bridge_unavailable')
-    if (!(ORIGIN_ASSETS[from] as readonly string[]).includes(i.asset)) throw bad(`Klyro sends ${ORIGIN_ASSETS[from].join(', ')} from ${from === 'sui' ? 'Sui' : 'Starknet'}.`)
+    if (!(ORIGIN_ASSETS[from] as readonly string[]).includes(i.asset)) throw bad(`Klyro sends ${ORIGIN_ASSETS[from].join(', ')} from ${ORIGIN_NAME[from]}.`)
     const { destinations, all } = await catalog(ctx)
     const dest = destinations.find((d) => d.assetId === i.destAsset)
     if (!dest) throw bad('Klyro does not bridge to that token.')
     if (!CHAINS[dest.chain].address.test(i.recipient)) throw bad(`That is not a ${CHAINS[dest.chain].name} address.`)
     if (dest.chain === from) throw bad('That is on the same chain: send it directly.')
     const src = all.find((t) => t.blockchain === from && t.symbol === i.asset)
-    if (!src) throw unavailable(`The bridge does not take ${i.asset} on ${from === 'sui' ? 'Sui' : 'Starknet'} right now.`, 'bridge_unavailable')
+    if (!src) throw unavailable(`The bridge does not take ${i.asset} on ${ORIGIN_NAME[from]} right now.`, 'bridge_unavailable')
     const units = toBase(i.amount, src.decimals)
     if (units <= 0n) throw bad('Enter an amount.')
     const refund = await originAddress(ctx, from, wallet)

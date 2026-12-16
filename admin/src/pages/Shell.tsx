@@ -4,6 +4,7 @@ import { ArrowDownToLine, ArrowLeftRight, ChartColumn, ClipboardList, Code2, Cor
 import { api, setSession, type Row } from '../lib/api'
 import { useAdmin } from '../lib/context'
 import { STELLAR_ADDR } from '../lib/format'
+import { Boundary } from '../components/Boundary'
 import { cx, Sk } from '../components/ui'
 
 type Section = { group: string; label: string; icon: typeof Users; to: string }
@@ -141,14 +142,15 @@ export default function Shell() {
     </details>
   )
 
-  const rail = (
+  /** The sidebar. In the phone drawer the rows are full-size touch targets and the list scrolls. */
+  const railOf = (drawer: boolean) => (
     <div className="flex h-full flex-col border-r border-line bg-ink">
-      <div className="flex h-16 shrink-0 items-center gap-2.5 border-b border-line px-5">
+      <div className={cx('flex h-16 shrink-0 items-center gap-2.5 border-b border-line px-5', drawer && 'pr-14')}>
         <img src="/favicon.svg" alt="" className="size-8 shrink-0" />
         {!slim && <p className="font-display text-xl font-semibold tracking-tight">Klyro</p>}
         {!slim && network && <span className={cx('ml-auto rounded-full bg-current/10 px-2 text-xs leading-5 font-semibold', network === 'mainnet' ? 'text-mint' : 'text-warn')}>{network}</span>}
       </div>
-      <nav aria-label="Admin" className="flex min-h-0 flex-1 flex-col gap-[min(0.75rem,1dvh)] overflow-hidden px-3 py-2">
+      <nav aria-label="Admin" className={cx('flex min-h-0 flex-1 flex-col px-3 py-2', drawer ? 'gap-3 overflow-y-auto overscroll-contain' : 'gap-[min(0.75rem,1dvh)] overflow-hidden')}>
         {[...new Set(nav.map((g) => g.group))].map((group) => (
           <div key={group}>
             {group && !slim && <p className="px-3 pb-0.5 text-xs leading-4 font-semibold text-dim">{group}</p>}
@@ -159,7 +161,7 @@ export default function Shell() {
                   const on = g === section
                   return (
                     <li key={g.label}>
-                      <NavLink to={g.to} end title={g.label} aria-current={on ? 'page' : undefined} className={cx('flex items-center gap-3 h-[clamp(1.375rem,3.4dvh,2.25rem)] rounded-full px-4 text-sm leading-none font-medium transition-colors', on ? 'bg-acid font-semibold text-on-acid' : 'text-dim hover:bg-raise hover:text-fg', slim && 'justify-center')}>
+                      <NavLink to={g.to} end title={g.label} aria-current={on ? 'page' : undefined} className={cx('flex items-center gap-3 rounded-full', drawer ? 'h-11' : 'h-[clamp(1.375rem,3.4dvh,2.25rem)]', 'px-4 text-sm leading-none font-medium transition-colors', on ? 'bg-acid font-semibold text-on-acid' : 'text-dim hover:bg-raise hover:text-fg', slim && 'justify-center')}>
                         <g.icon className={cx('size-[18px] shrink-0', !on && 'text-faint')} />
                         {!slim && <span className="flex-1 truncate">{g.label}</span>}
                         {!slim && g.label === 'Inbox' && !!waiting && <span className={cx('rounded-full px-1.5 text-xs leading-5 font-bold num', on ? 'bg-on-acid/15' : 'bg-acid text-on-acid')}>{waiting}</span>}
@@ -171,7 +173,7 @@ export default function Shell() {
           </div>
         ))}
       </nav>
-      {!slim && <Networks />}
+      {!slim && !drawer && <Networks />}
     </div>
   )
 
@@ -180,7 +182,7 @@ export default function Shell() {
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-panel focus:px-3 focus:py-2 focus:shadow-lg">
         Skip to content
       </a>
-      <aside className="sticky top-0 hidden h-dvh lg:block">{rail}</aside>
+      <aside className="sticky top-0 hidden h-dvh lg:block">{railOf(false)}</aside>
 
       {/* Phones and tablets: a slim bar, and the rail as a drawer. */}
       <header className="sticky top-0 z-30 flex h-12 items-center gap-2 border-b border-line bg-panel/90 px-3 backdrop-blur lg:hidden">
@@ -205,7 +207,7 @@ export default function Shell() {
             <button onClick={() => setMenu(false)} aria-label="Close menu" className="absolute top-3.5 right-3 z-10 grid size-8 place-items-center rounded-md text-rail-dim hover:bg-rail-raise hover:text-rail-fg">
               <X className="size-4" />
             </button>
-            {rail}
+            {railOf(true)}
           </div>
         </div>
       )}
@@ -238,9 +240,11 @@ export default function Shell() {
         </header>
         <main id="main" className="px-4 py-6 sm:px-6 lg:px-12 lg:py-8">
           <div className="mx-auto max-w-[120rem]">
-            <Suspense fallback={<Sk className="h-64 w-full rounded-xl" />}>
-              <Outlet />
-            </Suspense>
+            <Boundary key={here}>
+              <Suspense fallback={<Sk className="h-64 w-full rounded-xl" />}>
+                <Outlet />
+              </Suspense>
+            </Boundary>
           </div>
         </main>
       </div>
@@ -339,10 +343,10 @@ function Jump({ items, onClose }: { items: Item[]; onClose: () => void }) {
 /** A page's title row: where you are above the title, what the page is for below it, actions on the right. */
 export function PageHead({ title, sub, crumb, children }: { title: ReactNode; sub?: ReactNode; crumb?: ReactNode; children?: ReactNode }) {
   return (
-    <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+    <div className="mb-5 flex flex-wrap items-end sm:mb-8 justify-between gap-4">
       <div className="min-w-0">
         {crumb && <div className="mb-1.5 text-[12px] text-dim">{crumb}</div>}
-        <h1 className="font-display text-[28px] leading-tight font-semibold tracking-tight">{title}</h1>
+        <h1 className="font-display text-2xl leading-tight font-semibold tracking-tight [overflow-wrap:anywhere] sm:text-[28px]">{title}</h1>
         {sub && <p className="mt-2 max-w-2xl text-base text-dim">{sub}</p>}
       </div>
       {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}

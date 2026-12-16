@@ -11,7 +11,7 @@
  * The browser never talks to the provider: only this server does.
  */
 import { tx } from '../../data/db'
-import { track } from './payouts'
+import { neverPaid, track } from './payouts'
 import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { textLinkedPhone } from './phones'
@@ -204,8 +204,11 @@ export function linqBillsProvider(ctx: Ctx): BillsProvider {
       }
       if (!order.id || !order.wallet || !/^G[A-Z2-7]{55}$/.test(order.wallet)) return { ok: false, error: 'The bills provider did not return a deposit address.' }
       try {
-        await paymasterTransfer(n, n.usdcSac, order.wallet, toUnits(o.amountUsdc))
+        await paymasterTransfer(n, n.usdcSac, order.wallet, toUnits(o.amountUsdc), await track(ctx, `bill-fund:${o.orderId}`))
       } catch (e) {
+        // It may have reached Linq: refunding now could pay twice. Treat the bill as placed, and let the status check
+        // end it (delivered, or failed and refunded once Linq says so).
+        if (!(await neverPaid(ctx, `bill-fund:${o.orderId}`).catch(() => false))) return { ok: true, ref: order.id, pending: true }
         // Nothing reached Linq: its order times out on its own.
         return { ok: false, error: `Could not fund the bill: ${(e as Error).message.slice(0, 150)}` }
       }
@@ -312,6 +315,11 @@ async function expireUnpaid(ctx: Ctx) {
 /** Finishes bills the provider completes later (Linq): delivered, or refunded when it fails. */
 export async function billsTick(ctx: Ctx) {
   await expireUnpaid(ctx)
+  // A paid bill nobody can finish by itself (the provider never answered, or its reference was never saved): tell staff.
+  await ctx.db.query(
+    `update bill_orders set error = 'This bill has been waiting for over a day. Klyro support is checking it by hand; your money is safe.', updated_at = now()
+      where status = 'paid' and error is null and created_at < now() - interval '1 day'`,
+  )
   const p = billsProvider(ctx)
   if (!p?.status) return
   const { rows } = await ctx.db.query(
@@ -322,7 +330,7 @@ export async function billsTick(ctx: Ctx) {
     try {
       const s = await p.status(o.provider_ref, o.customer_ref ?? '')
       if (s.state === 'delivered') {
-        const { rowCount } = await ctx.db.query(`update bill_orders set status = 'delivered', token = $2, updated_at = now() where id = $1 and status = 'paid'`, [o.id, s.token ?? null])
+        const { rowCount } = await ctx.db.query(`update bill_orders set status = 'delivered', token = $2, error = null, updated_at = now() where id = $1 and status = 'paid'`, [o.id, s.token ?? null])
         if (rowCount) await ctx.db.query(`insert into stellar_events (address, kind, title, detail, status) values ($1, 'bill', $2, $3, 'confirmed')`, [o.address, `${o.product_name} delivered: ₦${Number(o.amount_ngn).toLocaleString()}`, JSON.stringify({ orderId: o.id })])
         if (rowCount && s.token) await textToken(ctx, o, s.token)
       } else if (s.state === 'failed') {

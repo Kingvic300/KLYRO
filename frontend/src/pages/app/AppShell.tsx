@@ -149,13 +149,15 @@ function SectionTabs({ pathname }: { pathname: string }) {
     row.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' })
   }, [pathname])
   if (!set) return null
+  // Up to three tabs share the row equally. More than that scroll sideways inside the track, with a fading edge on phones.
+  const equal = set.length <= 3
   return (
-    // On phones the right edge fades, a hint that the row scrolls sideways.
-    <div ref={row} className="-mx-5 mb-6 flex gap-x-1 overflow-x-auto border-b border-line px-5 [mask-image:linear-gradient(to_right,black_85%,transparent)] [scrollbar-width:none] sm:mx-0 sm:px-0 sm:[mask-image:none] [&::-webkit-scrollbar]:hidden">
+    <nav aria-label="Sections" ref={row} className={cx('mb-6 isolate flex max-w-full gap-1 overflow-x-auto rounded-full bg-raise p-1 [scrollbar-width:none] sm:w-fit [&::-webkit-scrollbar]:hidden', !equal && '[mask-image:linear-gradient(to_right,black_88%,transparent)] sm:[mask-image:none]')}>
       {set.map((t) => {
         const on = t.to === pathname
         return (
-          <NavLink key={t.to} to={t.to} end className={cx('relative shrink-0 px-2.5 pb-3 pt-1 text-sm font-medium whitespace-nowrap transition-colors sm:px-4 sm:text-[15px]', on ? 'text-fg' : 'text-dim hover:text-fg')}>
+          <NavLink key={t.to} to={t.to} end className={cx('relative flex min-h-10 items-center justify-center rounded-full px-4 text-sm font-medium whitespace-nowrap transition-colors sm:px-5 sm:text-[15px]', equal ? 'min-w-0 flex-1' : 'shrink-0', on ? 'font-semibold text-fg' : 'text-dim hover:text-fg')}>
+            {on && <motion.span layoutId="section-tab" aria-hidden className="absolute inset-0 -z-10 rounded-full bg-panel shadow-[var(--k-shadow-1)] ring-1 ring-line" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
             {t.short ? (
               <>
                 <span className="sm:hidden">{t.short}</span>
@@ -164,12 +166,11 @@ function SectionTabs({ pathname }: { pathname: string }) {
             ) : (
               t.label
             )}
-            {t.soon && <span className="ml-1.5 rounded-full bg-raise px-1.5 py-px align-middle text-xs font-medium text-faint">Soon</span>}
-            {on && <motion.span layoutId="section-tab" className="absolute inset-x-2 -bottom-px h-[3px] rounded-full bg-acid" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
+            {t.soon && <span className="ml-1.5 rounded-full bg-ink px-1.5 py-px text-xs font-medium text-faint">Soon</span>}
           </NavLink>
         )
       })}
-    </div>
+    </nav>
   )
 }
 
@@ -179,13 +180,18 @@ const sectionLabel = 'mb-2.5 px-1 text-[12px] font-semibold text-dim'
 /** Phones: everything not in the tab bar. Money as big tiles, Manage as a list, Explore as chips. */
 function MenuSheet({ here, onGo, onClose }: { here?: Item; onGo: (to: string) => void; onClose: () => void }) {
   const drag = useDragControls()
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    addEventListener('keydown', esc)
+    return () => removeEventListener('keydown', esc)
+  }, [onClose])
   const [money, manage, explore] = groups
   const moneyItems = money.items.filter((n) => !tabs.some((t) => t.to === n.to))
   const on = (n: Item) => here?.to === n.to
   const rise = (i: number) => ({ initial: { opacity: 0, y: 10 }, animate: { opacity: 1, y: 0 }, transition: { delay: 0.025 * i } })
   return (
     <>
-      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} className="fixed inset-0 z-40 bg-ink/60 backdrop-blur-sm lg:hidden" />
+      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} className="fixed inset-0 z-40 scrim lg:hidden" />
       <motion.div
         role="dialog"
         aria-label="Menu"
@@ -200,10 +206,10 @@ function MenuSheet({ here, onGo, onClose }: { here?: Item; onGo: (to: string) =>
         dragConstraints={{ top: 0, bottom: 0 }}
         dragElastic={{ top: 0, bottom: 0.6 }}
         onDragEnd={(_, i) => i.offset.y > 100 && onClose()}
-        className="fixed inset-x-0 bottom-0 z-50 max-h-[88dvh] overflow-y-auto overscroll-contain rounded-t-[32px] bg-panel px-5 pt-3 pb-[calc(env(safe-area-inset-bottom)+2rem)] shadow-[0_-12px_40px_-16px_rgb(0_0_0/0.3)] lg:hidden"
+        className="glass glass-thick fixed! inset-x-0 bottom-0 z-50 max-h-[88dvh] overflow-y-auto overscroll-contain rounded-t-[32px] px-5 pt-3 pb-[calc(env(safe-area-inset-bottom)+2rem)] lg:hidden"
       >
         {/* Handle and close stay pinned while the menu scrolls under them. */}
-        <div className="sticky -top-3 z-10 -mx-5 -mt-3 bg-panel px-5 pt-3 pb-1">
+        <div className="sticky -top-3 z-10 -mx-5 -mt-3 bg-panel/90 px-5 pt-3 pb-1">
           <div onPointerDown={(e) => drag.start(e)} className="-mx-5 flex cursor-grab touch-none justify-center pb-1">
             <div className="h-1.5 w-10 rounded-full bg-line-strong" />
           </div>
@@ -224,7 +230,7 @@ function MenuSheet({ here, onGo, onClose }: { here?: Item; onGo: (to: string) =>
               aria-current={on(n) ? 'page' : undefined}
               className={cx(
                 'flex h-16 items-center gap-2.5 rounded-[18px] px-3 text-left text-[14px] font-semibold transition-colors',
-                on(n) ? 'bg-acid text-on-acid' : 'bg-raise text-fg active:bg-line',
+                on(n) ? 'bg-acid/15 text-acid-ink ring-1 ring-acid/30' : 'bg-raise text-fg active:bg-line',
                 // An odd last item (Swap) sits centred under the pair above, at the same width.
                 moneyItems.length % 2 === 1 && i === moneyItems.length - 1 && 'col-span-2 w-[calc(50%-5px)] justify-self-center',
               )}
@@ -261,7 +267,7 @@ function MenuSheet({ here, onGo, onClose }: { here?: Item; onGo: (to: string) =>
               {...rise(moneyItems.length + 1 + i)}
               onClick={() => onGo(n.to)}
               aria-current={on(n) ? 'page' : undefined}
-              className={cx('flex h-11 items-center gap-2 rounded-full px-4 text-[15px] transition-colors', on(n) ? 'bg-acid text-on-acid' : 'bg-raise active:bg-line')}
+              className={cx('flex h-11 items-center gap-2 rounded-full px-4 text-[15px] transition-colors', on(n) ? 'bg-acid/15 text-acid-ink ring-1 ring-acid/30' : 'bg-raise active:bg-line')}
             >
               <n.icon className="size-[18px]" strokeWidth={1.7} />
               {n.label}
@@ -607,7 +613,7 @@ export default function AppShell() {
             </div>
           </header>
         </div>
-        <main className="w-full px-5 pt-4 pb-10 sm:px-8 2xl:px-16">
+        <main className="w-full px-5 pt-4 pb-[calc(env(safe-area-inset-bottom)+7rem)] sm:px-8 lg:pb-10 2xl:px-16">
           <AnimatePresence mode="wait">
             <motion.div key={pathname} variants={stagger} initial="hidden" animate="show" exit={{ opacity: 0, y: -10, filter: 'blur(4px)', transition: { duration: 0.18, ease } }}>
               <SectionTabs pathname={pathname} />
@@ -617,9 +623,9 @@ export default function AppShell() {
         </main>
       </div>
 
-      {/* Phones: a floating pill of four tabs. The page you are on is filled; Menu opens everything else. */}
-      <nav aria-label="Main" className="fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+10px)] z-30 lg:hidden">
-        <div className="mx-auto grid h-[68px] max-w-md grid-cols-4 items-center gap-1 rounded-full border border-line bg-panel/95 p-1.5 shadow-[0_12px_32px_-12px_rgb(0_0_0/0.28)] backdrop-blur-lg">
+      {/* Phones: a floating glass dock of four tabs. The page you are on sits in a tinted pane; Menu opens everything else. */}
+      <nav aria-label="Main" className="pointer-events-none fixed inset-x-4 bottom-[calc(env(safe-area-inset-bottom)+12px)] z-30 lg:hidden">
+        <div className="pointer-events-auto glass glass-thick mx-auto grid h-16 max-w-sm grid-cols-4 items-center rounded-full p-1.5 [--k-glass-blur:20px]">
           {tabs.map((n) => {
             const active = here?.to === n.to
             return (
@@ -629,10 +635,10 @@ export default function AppShell() {
                 end={n.end}
                 onClick={() => haptic()}
                 aria-current={active ? 'page' : undefined}
-                className={cx('relative flex h-full flex-col items-center justify-center gap-0.5 rounded-full text-xs font-medium transition-colors', active ? 'font-semibold text-on-acid' : 'text-dim')}
+                className={cx('relative flex h-full flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-medium transition-[color,transform] duration-150 motion-safe:active:scale-95 hover:text-fg focus-visible:outline-offset-[-2px]', active ? 'font-semibold text-acid-ink' : 'text-dim')}
               >
-                {active && <motion.span layoutId="tab-active" className="absolute inset-0 rounded-full bg-acid" transition={{ type: 'spring', stiffness: 520, damping: 38 }} />}
-                <n.icon className="relative size-[21px]" strokeWidth={active ? 2.1 : 1.7} />
+                {active && <motion.span layoutId="tab-active" aria-hidden className="absolute inset-0.5 rounded-full bg-acid/15 shadow-[inset_0_1px_0_rgb(255_255_255/0.55),inset_0_0_0_1px_color-mix(in_oklab,var(--k-accent)_32%,transparent)]" transition={{ type: 'spring', stiffness: 520, damping: 40 }} />}
+                <n.icon className="relative size-[22px]" strokeWidth={active ? 2 : 1.75} />
                 <span className="relative">{n.label}</span>
               </NavLink>
             )
@@ -644,10 +650,10 @@ export default function AppShell() {
                 onClick={() => (haptic(), setMore(true))}
                 aria-label="Menu"
                 aria-expanded={more}
-                className={cx('relative flex h-full flex-col items-center justify-center gap-0.5 rounded-full text-xs font-medium', onMenu ? 'font-semibold text-on-acid' : 'text-dim')}
+                className={cx('relative flex h-full flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-medium transition-[color,transform] duration-150 motion-safe:active:scale-95 hover:text-fg focus-visible:outline-offset-[-2px]', onMenu ? 'font-semibold text-acid-ink' : 'text-dim')}
               >
-                {onMenu && <motion.span layoutId="tab-active" className="absolute inset-0 rounded-full bg-acid" transition={{ type: 'spring', stiffness: 520, damping: 38 }} />}
-                <MenuIcon className="relative size-[21px]" strokeWidth={onMenu ? 2.1 : 1.7} />
+                {onMenu && <motion.span layoutId="tab-active" aria-hidden className="absolute inset-0.5 rounded-full bg-acid/15 shadow-[inset_0_1px_0_rgb(255_255_255/0.55),inset_0_0_0_1px_color-mix(in_oklab,var(--k-accent)_32%,transparent)]" transition={{ type: 'spring', stiffness: 520, damping: 40 }} />}
+                <MenuIcon className="relative size-[22px]" strokeWidth={onMenu ? 2 : 1.75} />
                 <span className="relative">Menu</span>
               </button>
             )

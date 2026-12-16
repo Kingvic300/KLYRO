@@ -97,7 +97,7 @@ function PreparingSheet() {
     emit()
   }
   return (
-    <motion.div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/50 p-0 backdrop-blur-sm sm:items-center sm:p-6" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+    <motion.div className="fixed inset-0 z-[70] flex items-end justify-center scrim p-0 sm:items-center sm:p-6" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
       <motion.div role="dialog" aria-modal="true" aria-label="Review" className="glass glass-thick flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-[24px] sm:rounded-b-[24px]" initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ type: 'spring', stiffness: 260, damping: 26 }}>
         <div className="shrink-0 pt-2 pb-1 sm:hidden">
           <div aria-hidden className="mx-auto h-1.5 w-10 rounded-full bg-line-strong" />
@@ -514,7 +514,7 @@ function Sheet({ job: j }: { job: Job }) {
   const startDrag = (e: React.PointerEvent) => draggable && dragControls.start(e)
 
   return (
-    <motion.div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/50 p-0 backdrop-blur-sm sm:items-center sm:p-6" initial={j.shown ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+    <motion.div className="fixed inset-0 z-[70] flex items-end justify-center scrim p-0 sm:items-center sm:p-6" initial={j.shown ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
       <motion.div
         role="dialog"
         aria-modal="true"

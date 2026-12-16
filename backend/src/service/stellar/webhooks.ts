@@ -5,9 +5,35 @@
  */
 import { createHmac } from 'node:crypto'
 import { isIP } from 'node:net'
+import { lookup } from 'node:dns/promises'
 import type { Ctx } from '../../configuration/context'
 
 const MAX_ATTEMPTS = 8
+
+/** A loopback, private, link-local, carrier-grade NAT or reserved address, in any spelling (including IPv4 inside IPv6). */
+export function privateAddress(ip: string): boolean {
+  const v = ip.toLowerCase().replace(/^\[|\]$/g, '')
+  const mapped = /^::ffff:(?:(\d+\.\d+\.\d+\.\d+)|([0-9a-f]{1,4}):([0-9a-f]{1,4}))$/.exec(v)
+  if (mapped) {
+    const four = mapped[1] ?? [parseInt(mapped[2], 16) >> 8, parseInt(mapped[2], 16) & 255, parseInt(mapped[3], 16) >> 8, parseInt(mapped[3], 16) & 255].join('.')
+    return privateAddress(four)
+  }
+  if (isIP(v) === 4) return /^(0\.|10\.|127\.|169\.254\.|192\.168\.|192\.0\.0\.|198\.1[89]\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|2(2[4-9]|[3-5]\d)\.)/.test(v)
+  if (isIP(v) === 6) return v === '::' || v === '::1' || /^f[cd]/.test(v) || /^fe[89ab]/.test(v)
+  return false
+}
+
+/** Where a webhook name points right now: refused when any answer is a private address (checked on each delivery, so a name that is changed later is caught). */
+async function resolvesPublic(host: string): Promise<boolean> {
+  const h = host.replace(/^\[|\]$/g, '')
+  if (isIP(h)) return !privateAddress(h)
+  try {
+    const all = await lookup(h, { all: true })
+    return all.length > 0 && all.every((a) => !privateAddress(a.address))
+  } catch {
+    return true // does not resolve: the delivery itself fails and is retried
+  }
+}
 
 export function safeWebhookUrl(ctx: Ctx, raw: string) {
   let u: URL
@@ -18,7 +44,7 @@ export function safeWebhookUrl(ctx: Ctx, raw: string) {
   }
   const host = u.hostname.replace(/^\[|\]$/g, '')
   const local = host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.internal') || host.endsWith('.local')
-  const privateIp = isIP(host) !== 0 && (/^(10\.|127\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host) || host === '::1' || /^f[cd]/i.test(host) || /^fe80/i.test(host))
+  const privateIp = isIP(host) !== 0 && privateAddress(host)
   if (ctx.cfg.NODE_ENV !== 'production' && u.protocol === 'http:' && local) return true
   return u.protocol === 'https:' && !local && !privateIp
 }
@@ -38,6 +64,7 @@ export async function webhookTick(ctx: Ctx) {
     const t = Math.floor(Date.now() / 1000)
     let error: string | null = null
     try {
+      if (ctx.cfg.NODE_ENV === 'production' && !(await resolvesPublic(new URL(d.url).hostname))) throw new Error('The address resolves to a private network.')
       const res = await ctx.fetch(d.url, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'user-agent': 'Klyro-Webhooks/1', 'x-klyro-event': d.event, 'x-klyro-delivery': String(d.id), 'x-klyro-signature': `t=${t},v1=${signWebhook(d.secret, t, body)}` },

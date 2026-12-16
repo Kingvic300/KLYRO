@@ -114,6 +114,7 @@ const router = createBrowserRouter([
       { path: 'split', element: <SplitPage /> },
       { path: 'recurring', element: <RecurringPage /> },
       { path: 'portfolio', element: <Portfolio /> },
+      { path: 'bitcoin', element: <Navigate to="/app/receive?net=btc" replace /> },
       { path: 'solana', element: <SolanaPage /> },
       { path: 'networks', element: <Chains /> },
       { path: 'cross-chain', element: <CrossChain /> },

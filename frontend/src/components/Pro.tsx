@@ -135,15 +135,27 @@ export function Amount({ ngn, sub, dir, size = 'md', kobo = true, className, ali
   const s = SIZES[size]
   const shown = useRolling(ngn, rolling)
   const [whole, minor] = shown === null ? ['—', ''] : ngnParts(shown)
+  // A short token amount stands in for a missing naira figure. A long summary line stays underneath, as before.
+  const stand = ngn === null && !!sub && sub.length <= 24
   return (
     <span className={cx('inline-flex flex-col leading-tight', align === 'right' ? 'items-end' : align === 'center' ? 'items-center' : 'items-start', className)}>
       <span className={cx('font-display font-semibold tracking-tight tabular-nums', s.main, dir === 'in' && 'text-mint')}>
-        {dir === 'in' && '+'}
-        {ngn !== null && '₦'}
-        {whole}
-        {kobo && minor && <span className={cx('font-medium opacity-55', s.minor)}>.{minor}</span>}
+        {/* No naira price yet: show the token amount we do have, never a bare dash. */}
+        {stand ? (
+          <>
+            {dir === 'in' && !/^[+−-]/.test(sub) && '+'}
+            {sub}
+          </>
+        ) : (
+          <>
+            {dir === 'in' && '+'}
+            {ngn !== null && '₦'}
+            {whole}
+            {kobo && minor && <span className={cx('font-medium opacity-55', s.minor)}>.{minor}</span>}
+          </>
+        )}
       </span>
-      {sub && <span className={cx('tabular-nums text-dim', s.sub)}>{sub}</span>}
+      {sub && !stand && <span className={cx('tabular-nums text-dim', s.sub)}>{sub}</span>}
     </span>
   )
 }

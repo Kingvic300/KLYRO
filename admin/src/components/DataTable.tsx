@@ -96,8 +96,8 @@ export function DataTable({ info, address, network, urlState = true, columns = 6
           ))}
           {info.time && (
             <>
-              <Input type="date" aria-label="From" title="From" value={from} onChange={(e) => set('from', e.target.value || null)} className="sm:w-36" />
-              <Input type="date" aria-label="To" title="To" value={to} onChange={(e) => set('to', e.target.value || null)} className="sm:w-36" />
+              <Input type="date" aria-label="From" title="From" value={from} onChange={(e) => set('from', e.target.value || null)} className="min-w-0 flex-1 sm:w-36 sm:flex-none" />
+              <Input type="date" aria-label="To" title="To" value={to} onChange={(e) => set('to', e.target.value || null)} className="min-w-0 flex-1 sm:w-36 sm:flex-none" />
             </>
           )}
         </div>

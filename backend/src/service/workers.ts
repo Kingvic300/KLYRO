@@ -21,6 +21,7 @@ import { upkeepTick } from './stellar/upkeep'
 import { ledgerTick, reconcileTick } from './ledger/ledger'
 import { paymentsTick } from './payments/payments'
 import { cctpTick } from './cctp/transfers'
+import { burnTick } from './cctp/evm-burn'
 import { bridgeInTick } from './stellar/bridge-in'
 import { digestTick } from './admin/digest'
 import { evmWatchTick } from './admin/evm-watch'
@@ -79,6 +80,7 @@ export function startWorkers(ctx: Ctx, opts: { relayMs?: number; indexMs?: numbe
   loop('ledger', 10_000, () => ledgerTick(ctx))
   loop('payments', 10_000, () => paymentsTick(ctx))
   loop('cctp', 20_000, () => cctpTick(ctx))
+  loop('cctp-burns', 20_000, () => burnTick(ctx))
   loop('bridge-in', 20_000, () => bridgeInTick(ctx))
   // Daily: the books against the orders and against Linq. Logged; staff see it at /v1/admin/ledger/reconcile.
   loop('ledger-reconcile', 86_400_000, () => reconcileTick(ctx))

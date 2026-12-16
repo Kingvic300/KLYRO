@@ -51,4 +51,10 @@ export class EvmWalletHomeController {
   home(@StellarAddress() wallet: string) {
     return this.w.home(wallet)
   }
+
+  @Get('accounts/:address/evm/burns')
+  @UseGuards(StellarAuthGuard)
+  burns(@StellarAddress() wallet: string) {
+    return this.w.burns(wallet)
+  }
 }

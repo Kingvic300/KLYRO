@@ -134,6 +134,10 @@ export class StarknetService {
     const a = await walletAccount(ctx, n, i.wallet)
     const state = await readAccount(n, a.address)
     const original = i.action
+    if (original.type === 'upgrade') {
+      const ok = ctx.cfg.STARKNET_UPGRADE_CLASS_HASHES.split(',').map((h) => h.trim().toLowerCase().replace(/^0x0*/, '')).filter(Boolean)
+      if (!ok.includes(original.classHash.toLowerCase().replace(/^0x0*/, ''))) throw bad('That is not account code Klyro has published, so it cannot be installed.', 'unknown_class')
+    }
     const settings = isSettings(original)
     const canCarryFee = original.type === 'transfer' || original.type === 'batch' || original.type === 'approve' || original.type === 'swap'
     // A swap: AVNU's route for the amount after Klyro's swap fee, checked call by call, fee first.

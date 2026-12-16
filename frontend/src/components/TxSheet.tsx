@@ -26,7 +26,7 @@ export function TxSheet({ row, ngn, onClose }: { row: Row | null; ngn: number | 
     <AnimatePresence>
       {row && (
         <>
-          <motion.div key="bg" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} className="fixed inset-0 z-50 bg-ink/60 backdrop-blur-sm" />
+          <motion.div key="bg" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} className="fixed inset-0 z-50 scrim" />
           <motion.div
             key="sheet"
             role="dialog"
@@ -153,7 +153,7 @@ function Body({ row, ngn }: { row: Row; ngn: number | null }) {
             <CopyText value={row.party} display={short(row.party)} />
           </Line>
         )}
-        {row.tx && <Line k="Fee">{r ? `Paid by ${r.feePaidBy}` : failed ? '—' : <Skeleton className="h-4 w-24" />}</Line>}
+        {row.tx && <Line k="Fee">{r ? (r.feePaidBy ? `Paid by ${r.feePaidBy}` : '—') : failed ? '—' : <Skeleton className="h-4 w-24" />}</Line>}
         {row.tx && (
           <Line k="Transaction">
             <CopyText value={row.tx} display={short(row.tx)} />

@@ -40,8 +40,8 @@ export function useSetupSteps(): SetupStep[] | null {
     {
       done: Object.values(state.balances ?? {}).some((v) => Number(v) > 0),
       title: 'Make your first deposit',
-      why: 'Add USDC or XLM, or buy with naira, to start paying.',
-      to: '/app/receive',
+      why: 'Buy USDC with naira, or deposit USDC or XLM from a wallet, to start paying.',
+      to: '/app/buy',
     },
   ]
   return steps

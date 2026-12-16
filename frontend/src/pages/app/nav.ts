@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Banknote, BookUser, Code2, Coins, Gift, History, LineChart, Repeat, Settings, ShieldCheck, type LucideIcon } from 'lucide-react'
+import { ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Receipt, BookUser, Code2, Coins, Gift, History, LineChart, Repeat, Settings, ShieldCheck, type LucideIcon } from 'lucide-react'
 import { HomeIcon, ReceiveIcon, SendIcon } from '../../components/NavIcons'
 
 export type NavItem = { to: string; label: string; icon: LucideIcon; end?: boolean; match?: string[]; soon?: boolean }
@@ -12,8 +12,12 @@ export const pay: NavItem = { to: '/app/pay', label: 'Send', icon: SendIcon, mat
 export const recipients: NavItem = { to: '/app/contacts', label: 'Recipients', icon: BookUser, match: ['/app/people'] }
 /** Every way money comes in (bank, any wallet or network, a friend) is one page; the route is Klyro's job. */
 export const receive: NavItem = { to: '/app/receive', label: 'Receive', icon: ReceiveIcon, match: ['/app/add'] }
-/** Naira in and out: buy any token with naira, or cash out to a bank. */
-export const buy: NavItem = { to: '/app/buy', label: 'Buy', icon: Banknote, match: ['/app/cash-out', '/app/bills', '/app/stellar-bills'] }
+/** Naira in: buy any token with naira. Cash out and Bills are their own entries, not tabs hidden behind Buy. */
+export const buy: NavItem = { to: '/app/buy', label: 'Buy', icon: ArrowDownToLine }
+/** Naira out: dollars to a Nigerian bank account. */
+export const cashOut: NavItem = { to: '/app/cash-out', label: 'Cash out', icon: ArrowUpFromLine }
+/** Airtime, data, electricity and TV. */
+export const bills: NavItem = { to: '/app/bills', label: 'Bills', icon: Receipt, match: ['/app/stellar-bills'] }
 /** Swap between the tokens in your wallet (Stellar and Starknet). */
 export const swap: NavItem = { to: '/app/swap', label: 'Swap', icon: ArrowLeftRight }
 export const activity: NavItem = { to: '/app/history', label: 'History', icon: History }
@@ -24,7 +28,7 @@ export const settings: NavItem = { to: '/app/settings', label: 'Settings', icon:
 
 export const groups: { name: string; items: NavItem[] }[] = [
   // What people do every day, most used first.
-  { name: 'Money', items: [overview, activity, pay, receive, buy, swap] },
+  { name: 'Money', items: [overview, activity, pay, receive, buy, cashOut, bills, swap] },
   // Who you pay, what runs by itself, and the rules that protect it all.
   { name: 'Manage', items: [recipients, automations, security] },
   {

@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, ArrowRight, Clock, Mail, ScrollText, ShieldCheck } from 'lucide-react'
 import { api, setSession } from '../lib/api'
 import { Button, cx } from '../components/ui'
@@ -10,6 +10,11 @@ export default function Login() {
   const [sent, setSent] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // A note that is not an error (a new code was sent), and seconds until another code may be asked for.
+  const [note, setNote] = useState<string | null>(null)
+  const [wait, setWait] = useState(0)
+  // Bumped after a wrong code so the boxes start fresh and take focus again.
+  const [round, setRound] = useState(0)
   const emailOk = /^\S+@\S+\.\S+$/.test(email.trim())
 
   const send = async () => {
@@ -18,6 +23,9 @@ export default function Login() {
     setError(null)
     try {
       await api.login(email.trim())
+      setNote(sent ? 'A new code is on its way.' : null)
+      if (sent) (setCode(''), setRound((n) => n + 1))
+      setWait(30)
       setSent(true)
     } catch (e) {
       setError((e as Error).message)
@@ -34,10 +42,23 @@ export default function Login() {
       setSession({ token: r.token, email: r.email, until: Date.now() + r.expiresIn * 1000 })
     } catch (e) {
       setError((e as Error).message)
+      setCode('')
+      setRound((n) => n + 1)
     } finally {
       setBusy(false)
     }
   }
+
+  useEffect(() => {
+    if (wait <= 0) return
+    const t = setTimeout(() => setWait((n) => n - 1), 1000)
+    return () => clearTimeout(t)
+  }, [wait])
+  // The sixth digit signs in: no extra tap. A wrong code clears the boxes, so this cannot loop.
+  useEffect(() => {
+    if (sent && code.length === 6 && !busy) void verify()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [code])
 
   return (
     <main className="grid min-h-dvh lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
@@ -120,20 +141,25 @@ export default function Login() {
                   If <span className="font-medium break-all text-fg">{email.trim()}</span> is a staff email, a code is on its way. It works for 10 minutes.
                 </p>
 
-                <CodeInput value={code} onChange={(v) => (setCode(v), setError(null))} invalid={!!error} />
+                <CodeInput key={round} value={code} onChange={(v) => (setCode(v), setError(null), setNote(null))} invalid={!!error} />
 
                 <Button variant="primary" type="submit" className="mt-4 !h-12 w-full text-[15px]" busy={busy} disabled={code.length !== 6}>
                   {!busy && <ShieldCheck className="size-4" />} Sign in
                 </Button>
                 <p className="mt-4 text-center text-sm text-dim">
                   No email?{' '}
-                  <button type="button" className="font-medium text-fg underline decoration-line-strong underline-offset-4 hover:decoration-fg" onClick={send} disabled={busy}>
-                    Send a new code
+                  <button type="button" className="font-medium text-fg underline decoration-line-strong underline-offset-4 hover:decoration-fg disabled:cursor-not-allowed disabled:text-dim disabled:no-underline" onClick={send} disabled={busy || wait > 0}>
+                    {wait > 0 ? `Send a new code in ${wait}s` : 'Send a new code'}
                   </button>
                 </p>
               </>
             )}
 
+            {note && !error && (
+              <p role="status" className="mt-4 rounded-xl border border-mint/25 bg-mint/10 px-3.5 py-2.5 text-sm text-mint">
+                {note}
+              </p>
+            )}
             {error && (
               <p role="alert" className="mt-4 rounded-xl border border-bad/20 bg-bad/10 px-3.5 py-2.5 text-sm text-bad">
                 {error}
@@ -174,7 +200,7 @@ function Steps({ step }: { step: 1 | 2 }) {
 }
 
 /** Six boxes drawn over one real input, so paste and one-time-code autofill keep working. */
-function CodeInput({ value, onChange, invalid }: { value: string; onChange: (v: string) => void; invalid: boolean }) {
+function CodeInput({ value, onChange, invalid, disabled }: { value: string; onChange: (v: string) => void; invalid: boolean; disabled?: boolean }) {
   const ref = useRef<HTMLInputElement>(null)
   const [focused, setFocused] = useState(true)
   return (
@@ -186,7 +212,7 @@ function CodeInput({ value, onChange, invalid }: { value: string; onChange: (v: 
           inputMode="numeric"
           autoComplete="one-time-code"
           autoFocus
-          maxLength={6}
+          disabled={disabled}
           value={value}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}

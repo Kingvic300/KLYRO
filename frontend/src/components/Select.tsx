@@ -6,11 +6,19 @@ import { Check, ChevronDown, Search } from 'lucide-react'
 import { cx, ease } from './ui'
 import { usePopover } from './popover'
 
+/** A round logo that quietly disappears if the file is missing. */
+function OptionImage({ src }: { src: string }) {
+  const [gone, setGone] = useState(false)
+  return gone ? <span className="size-6 shrink-0" /> : <img src={src} alt="" draggable={false} loading="lazy" onError={() => setGone(true)} className="size-6 shrink-0 rounded-full bg-white object-cover" />
+}
+
 export interface SelectOption<T extends string> {
   value: T
   label: string
   /** A second line, shown on cards. */
   description?: string
+  /** A small image (a bank's logo) shown beside the label in the dropdown. */
+  image?: string
 }
 
 /**
@@ -256,7 +264,10 @@ function Dropdown<T extends string>({
                       o.value === value ? 'bg-acid font-medium text-on-acid' : i === hi ? 'bg-raise' : '',
                     )}
                   >
-                    <span className="truncate">{o.label}</span>
+                    <span className="flex min-w-0 items-center gap-2.5">
+                      {o.image ? <OptionImage src={o.image} /> : options.some((x) => x.image) ? <span className="grid size-6 shrink-0 place-items-center rounded-full bg-raise text-[10px] font-bold text-dim">{o.label.trim()[0]?.toUpperCase()}</span> : null}
+                      <span className="truncate">{o.label}</span>
+                    </span>
                     {o.value === value && <Check className="size-3.5 shrink-0" />}
                   </button>
                 </li>

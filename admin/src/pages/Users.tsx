@@ -83,17 +83,17 @@ export default function Users() {
                 <th className="hidden py-3 text-right font-normal xl:table-cell">Fees owed</th>
                 <th className="hidden py-3 text-right font-normal xl:table-cell">Joined</th>
                 <th className="hidden py-3 pl-6 text-right font-normal sm:table-cell">Last active</th>
-                <th className="px-5 py-3 font-normal">Status</th>
+                <th className="w-px px-5 py-3 font-normal whitespace-nowrap">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
               {page.data.items.map((u) => (
                 <tr key={s(u.address)} onClick={() => open(`/users/${s(u.address)}`)} className="cursor-pointer hover:bg-ink">
-                  <td className="px-5 py-3">
-                    <Link to={`/users/${s(u.address)}`} onClick={(e) => e.stopPropagation()} className="flex items-center gap-3">
+                  <td className="max-w-0 px-5 py-3 sm:max-w-[22rem]">
+                    <Link to={`/users/${s(u.address)}`} onClick={(e) => e.stopPropagation()} className="flex min-w-0 items-center gap-3">
                       <Avatar u={u} />
                       <span className="min-w-0">
-                        <span className="block font-semibold">{displayName(u)}</span>
+                        <span className="block truncate font-semibold">{displayName(u)}</span>
                         <span className="block max-w-[18rem] truncate text-sm text-dim">{s(u.email) || short(s(u.address))}</span>
                       </span>
                     </Link>
@@ -110,7 +110,7 @@ export default function Users() {
                     {ago(u.created_at)}
                   </td>
                   <td className="hidden py-3 pl-6 text-right text-sm text-dim sm:table-cell">{u.last_active_at ? ago(u.last_active_at) : 'Never'}</td>
-                  <td className="px-5 py-3 text-sm font-semibold">{u.locked ? <span className="text-bad">Locked</span> : 'Active'}</td>
+                  <td className="px-5 py-3 text-sm font-semibold whitespace-nowrap">{u.locked ? <span className="text-bad">Locked</span> : 'Active'}</td>
                 </tr>
               ))}
             </tbody>

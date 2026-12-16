@@ -4,6 +4,7 @@ import { SuccessScreen } from '../../components/SuccessScreen'
 import { BadgeCheck, Check, Landmark, Loader2, ShoppingCart } from 'lucide-react'
 import { useStellarState } from '../../components/StellarGate'
 import { Button, CopyText, Dot, Field, Panel, SkeletonPanel, cx } from '../../components/ui'
+import { NetworkLogo, TokenLogo } from '../../components/TokenLogo'
 import { nairaChanged } from '../../lib/nairaStatus'
 import { toast } from '../../components/Toast'
 import { buy, cashout, onramp, type BuyDestination, type BuyOrder, type OnrampOrder } from '../../lib/stellar'
@@ -66,9 +67,11 @@ export function BuyFlow() {
     if (address) buy.list(address).then((r) => setBuys(Object.fromEntries(r.items.map((b) => [b.id, b]))), () => {})
     nairaChanged()
   }
-  const isToken = (id: string) => !!buys[id] && buys[id].to.chain !== 'stellar'
+  // Dollars on Stellar are the plain purchase; XLM on Stellar is a token purchase like the rest.
+  const plainUsdc = (b: BuyOrder) => b.to.chain === 'stellar' && b.to.symbol === 'USDC'
+  const isToken = (id: string) => !!buys[id] && !plainUsdc(buys[id])
   // A token purchase is still moving after Linq is done: bridging, then checked on the destination chain.
-  const settling = Object.values(buys).filter((b) => b.to.chain !== 'stellar' && (b.stage === 'PROCESSING' || b.stage === 'SETTLING'))
+  const settling = Object.values(buys).filter((b) => !plainUsdc(b) && (b.stage === 'PROCESSING' || b.stage === 'SETTLING'))
   useEffect(() => {
     if (!address || !settling.length) return
     const t = setInterval(
@@ -330,11 +333,10 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
           ))}
         </div>
         {dests.length > 0 && (
-          <Select
-            label="You get"
+          <AssetPicker
+            options={[{ value: USDC, symbol: 'USDC', chainName: 'Stellar' }, ...dests.map((d) => ({ value: d.assetId, symbol: d.symbol, chainName: d.chainName }))]}
             value={want}
             onChange={setWant}
-            options={[{ value: USDC, label: 'USDC on Stellar' }, ...dests.map((d) => ({ value: d.assetId, label: `${d.symbol} on ${d.chainName}` }))]}
           />
         )}
         <div className="flex items-baseline justify-between gap-3 rounded-2xl bg-raise/60 px-4 py-3">
@@ -369,6 +371,79 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
         </Button>
       </div>
     </Panel>
+  )
+}
+
+/** What each asset is, in plain words. Anything else is described by the network it lives on. */
+const ASSET_NOTE: Record<string, string> = { USDC: 'Digital dollar', BTC: 'Bitcoin', ETH: 'Ether' }
+
+/**
+ * Asset first, network second. People pick what they want to hold; the network is chosen for them when the
+ * asset lives on just one, and offered only when it lives on several (USDC, ETH). The asset is never swapped
+ * for another one: what is chosen is what arrives.
+ */
+function AssetPicker({ options, value, onChange }: { options: { value: string; symbol: string; chainName: string }[]; value: string; onChange: (v: string) => void }) {
+  const assets = [...new Set(options.map((o) => o.symbol))]
+  const current = options.find((o) => o.value === value) ?? options[0]
+  const nets = options.filter((o) => o.symbol === current.symbol)
+  return (
+    <div className="space-y-3">
+      <div>
+        <p className="mb-2 text-sm font-medium">Choose what you want</p>
+        <div role="radiogroup" aria-label="Asset" className="grid grid-cols-2 gap-2">
+          {assets.map((sym) => {
+            const on = sym === current.symbol
+            const first = options.filter((o) => o.symbol === sym)
+            const note = ASSET_NOTE[sym] ?? `Native ${first[0].chainName} asset`
+            return (
+              <button
+                key={sym}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                // USDC starts on Stellar: the cheapest and fastest. Others start on their first network.
+                onClick={() => !on && onChange((first.find((o) => o.chainName === 'Stellar') ?? first[0]).value)}
+                className={cx('flex min-h-[4.5rem] items-center gap-3 rounded-2xl border px-3.5 py-3 text-left transition-colors', on ? 'border-acid-ink bg-acid/12 ring-1 ring-acid-ink/30' : 'border-line hover:border-line-strong')}
+              >
+                <TokenLogo symbol={sym} className="size-9 shrink-0" />
+                <span className="min-w-0">
+                  <span className="block font-display text-base font-semibold">{sym}</span>
+                  <span className="block text-xs text-dim">{note}</span>
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      </div>
+      <div>
+        <p className="mb-2 text-sm font-medium">Receive on</p>
+        {nets.length > 1 ? (
+          <div role="radiogroup" aria-label="Network" className="flex flex-wrap gap-2">
+            {nets.map((o) => (
+              <button
+                key={o.value}
+                type="button"
+                role="radio"
+                aria-checked={o.value === current.value}
+                onClick={() => onChange(o.value)}
+                className={cx('flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm font-medium', o.value === current.value ? 'border-acid-ink bg-acid/15 text-acid-ink' : 'border-line text-dim hover:border-line-strong hover:text-fg')}
+              >
+                <NetworkLogo network={o.chainName} className="size-4" />
+                {o.chainName}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-line px-4 py-3">
+            <span className="flex items-center gap-2 text-sm font-medium"><NetworkLogo network={current.chainName} className="size-5" />{current.chainName} network</span>
+            <span className="rounded-full bg-raise px-2.5 py-0.5 text-xs text-dim">Automatic</span>
+          </div>
+        )}
+        <p className="mt-2 text-xs text-dim">
+          {nets.length > 1 ? `${current.symbol} is on ${nets.length} networks. It goes to your Klyro wallet on the one you pick.` : `${current.symbol} is native to ${current.chainName}, so there is nothing to choose.`}
+        </p>
+      </div>
+    </div>
   )
 }
 

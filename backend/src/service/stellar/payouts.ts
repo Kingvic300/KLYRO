@@ -184,6 +184,16 @@ async function settle(ctx: Ctx, kind: string, id: string, f: 'sent' | 'dead', ha
   } else if (kind === 'buy-direct') {
     if (f === 'sent') await q(`update onramp_orders set status = 'delivered', delivered_tx = $2, updated_at = now() where id = $1 and delivered_tx = 'bridging'`, [id, hash])
     else await q(`update onramp_orders set delivered_tx = null, error = null, updated_at = now() where id = $1 and delivered_tx = 'bridging'`, [id])
+  } else if (kind === 'buy-xlm-send') {
+    if (f === 'sent') {
+      const o = (await q(`select swap_out from onramp_orders where id = $1 and delivered_tx = 'bridging'`, [id])).rows[0]
+      if (o) await q(`update onramp_orders set status = 'delivered', delivered_tx = $2, delivered_amount = $3, error = null, updated_at = now() where id = $1`, [id, hash, fromUnits(BigInt(o.swap_out))])
+    }
+    // Dead: nothing was sent; healBuys sends it again from the saved swap amount.
+  } else if (kind === 'buy-xlm-swap') {
+    // Landed but the amount was not saved (a crash): a person must see what it paid out. Dead: the swap never ran, so take it again.
+    if (f === 'sent') await q(`update onramp_orders set error = $2, updated_at = now() where id = $1 and delivered_tx = 'bridging' and swap_out is null`, [id, `swapped to XLM (${hash}) but the amount was not saved. Klyro support is finishing it by hand; your money is safe.`])
+    else await q(`update onramp_orders set delivered_tx = null, error = null, updated_at = now() where id = $1 and delivered_tx = 'bridging' and swap_out is null`, [id])
   } else if (kind === 'buy-bridge') {
     const o = (await q(`select * from onramp_orders where id = $1 and delivered_tx = 'bridging' and bridge_id is not null`, [id])).rows[0]
     if (!o) return
@@ -212,6 +222,7 @@ export async function healTick(ctx: Ctx) {
   const n = stellarNet(ctx)
   if (!n || !tokens(n)) return 0
   await freeUnsignedBuys(ctx)
+  await (await import('./buy')).healBuys(ctx)
   const { rows } = await ctx.db.query(`select key, attempt, hash, max_time from payouts where not done and updated_at < now() - ${SETTLE} order by updated_at limit 20`)
   for (const p of rows) {
     const at = p.key.indexOf(':')

@@ -221,7 +221,7 @@ async function findRefund(ctx: Ctx, o: Record<string, any>) {
   )
   if (!hit) return o
   const { rows } = await ctx.db.query(
-    `update cashout_orders set status = 'refunding', refund_amount = $2, refund_from_tx = $3, updated_at = now() where id = $1 and status = 'refund_due' returning *`,
+    `update cashout_orders set status = 'refunding', refund_amount = $2, refund_from_tx = $3, updated_at = now() where id = $1 and status in ('refund_due', 'failed') and refund_tx is null returning *`,
     [o.id, String(hit.amount).replace(/\.?0+$/, ''), hit.transaction_hash],
   ).catch(() => ({ rows: [] as Record<string, any>[] }))
   return rows[0] ?? o
@@ -299,12 +299,15 @@ export async function fundCashout(ctx: Ctx, requestId: string, payer: string) {
       return { status: 'deposited' as const, order }
     }
     ctx.log.error({ order: o.id, err: (e as Error).message }, 'funding the cash-out failed; paying the user back')
-    const back = await refundToWallet(ctx, n, tokens(n).USDC.contract, payer, total).catch(() => null)
+    // Handed to the tracked refund (payBack), never sent here untracked: a send whose outcome is unknown could
+    // otherwise be repeated, and one that failed outright is retried by the worker instead of being forgotten.
     const why = e instanceof ApiError ? e.message : 'Could not reach the payout provider.'
-    const up = await ctx.db.query(
-      `update cashout_orders set status = $2, deposit_tx = null, refund_amount = $3, refund_tx = $4, error = $5, updated_at = now() where id = $1 returning *`,
-      [o.id, back ? 'refunded' : 'failed', fromUnits(total), back?.hash ?? null, back ? `${why} Refunded.` : `funding failed and the refund failed too: ${(e as Error).message.slice(0, 150)}`],
+    let up = await ctx.db.query(
+      `update cashout_orders set status = 'refunding', deposit_tx = null, refund_amount = $2, refund_tx = null, error = $3, updated_at = now() where id = $1 returning *`,
+      [o.id, fromUnits(total), `${why} Refunding.`],
     )
+    const paid = await payBack(ctx, up.rows[0]).catch(() => up.rows[0])
+    up = { ...up, rows: [paid ?? up.rows[0]] }
     await notifyVia(ctx, up.rows[0])
     return { status: 'failed' as const, order: up.rows[0] }
   }
@@ -399,6 +402,12 @@ export async function cashoutTick(ctx: Ctx) {
   const stale = await ctx.db.query(`update cashout_orders set status = 'failed', error = coalesce(error, 'no refund arrived within a day'), updated_at = now() where status = 'refund_due' and updated_at < now() - interval '1 day' returning *`)
   for (const o of stale.rows) if (o.app_id) await notifyApp(ctx, o).catch(() => {})
   for (const o of stale.rows) await notifyVia(ctx, o)
+  // Linq's refund can arrive after the day: money paid to Linq and returned late still goes back to its owner.
+  const late = await ctx.db.query(`select * from cashout_orders where status = 'failed' and refund_tx is null and deposit_tx is not null and deposit_tx <> 'sending' and error = 'no refund arrived within a day' and updated_at > now() - interval '30 days' order by updated_at limit 10`)
+  for (const o of late.rows) {
+    const found = await findRefund(ctx, o).catch(() => o)
+    if (found.status === 'refunding') await payBack(ctx, found).catch((e) => ctx.log.warn({ order: o.id, err: (e as Error).message }, 'late cash-out refund failed'))
+  }
 }
 
 /**

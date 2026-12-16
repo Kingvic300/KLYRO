@@ -146,17 +146,22 @@ export async function signRescue(
   if (!claim.rowCount) return view(await load(ctx, id), n)
   const ms = planMultisig(planOf(r))
   const userSig = ms.publicKey.combinePartialSignatures(Object.values(sigs).slice(0, r.threshold))
+  let definite = false
   try {
     // The digest is known before sending, so a crash can be followed up (healRescues).
     await ctx.db.query('update sui_rescues set digest = $2 where id = $1', [id, TransactionDataBuilder.getDigestFromBytes(bytes)])
     const res = await n.client.executeTransaction({ transaction: bytes, signatures: [userSig, (await n.sponsor.signTransaction(bytes)).signature] })
     const t = res.Transaction ?? res.FailedTransaction!
+    if (res.$kind !== 'Transaction' || !t.status.success) definite = true
     if (res.$kind !== 'Transaction' || !t.status.success) throw new Error(!t.status.success ? t.status.error.message : 'Sui refused the transaction.')
     await n.client.waitForTransaction({ digest: t.digest })
     await ctx.db.query(`update sui_rescues set status = 'sent', digest = $2 where id = $1`, [id, t.digest])
     await pushTo(ctx, r.ward, { title: 'Your Sui money is back', body: `${r.amount} ${r.asset} moved into your Sui account.`, url: '/app/networks', tag: `sui-rescue-${id}`, ttl: 86_400 }).catch(() => {})
   } catch (e) {
-    await ctx.db.query(`update sui_rescues set status = 'failed', error = $2 where id = $1`, [id, (e as Error).message.slice(0, 500)])
+    // Only a refusal Sui itself reported ends it. A lost answer leaves it 'sending': the transfer may have landed, and
+    // healRescues asks Sui about its digest before anyone is told to try again.
+    if (definite) await ctx.db.query(`update sui_rescues set status = 'failed', error = $2 where id = $1`, [id, (e as Error).message.slice(0, 500)])
+    else ctx.log.warn({ rescue: id, err: (e as Error).message }, 'sui rescue: outcome unknown; healRescues will check')
   }
   return view(await load(ctx, id), n)
 }

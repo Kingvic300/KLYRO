@@ -1,0 +1,395 @@
+diff --git a/admin/src/components/DataTable.tsx b/admin/src/components/DataTable.tsx
+index 194ded8..cb3fb29 100644
+--- a/admin/src/components/DataTable.tsx
++++ b/admin/src/components/DataTable.tsx
+@@ -1,11 +1,11 @@
+-import { useEffect, useMemo, useState } from 'react'
++import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+ import { useSearchParams } from 'react-router-dom'
+ import { ArrowDownUp, ChevronLeft, ChevronRight, Download, RefreshCw, Search, X } from 'lucide-react'
+ import { api, type ResourceInfo, type Row } from '../lib/api'
+ import { download, label, toCsv } from '../lib/format'
+ import { Actions, hasActions } from './Actions'
+-import { Button, Drawer, Empty, ErrorBox, Input, Select, SkTable, useLoad } from './ui'
+-import { Fields, Value } from './Value'
++import { Button, Empty, ErrorBox, Input, Select, SkTable, cx, useLoad } from './ui'
++import { Value } from './Value'
+ 
+ const PAGE = 50
+ 
+@@ -42,7 +42,22 @@ export function DataTable({ info, address, network, urlState = true, columns = 6
+ 
+   const page = useLoad(() => api.browse(info.key, { q, address, offset, limit: PAGE, sort, from: from || undefined, to: to ? new Date(new Date(to).getTime() + 86_400_000).toISOString().slice(0, 10) : undefined, filters }), [key])
+   const facets = useLoad(() => (info.filters.length ? api.facets(info.key) : Promise.resolve({})), [info.key])
+-  const [open, setOpen] = useState<Row | null>(null)
++  // The row whose details are open under it; there is no modal.
++  const [open, setOpen] = useState<number | null>(null)
++  useEffect(() => setOpen(null), [page.data])
++  const toggle = (i: number) => setOpen((o) => (o === i ? null : i))
++  const detail = (r: Row) => (
++    <RowDetail
++      info={info}
++      row={r}
++      network={network}
++      onClose={() => setOpen(null)}
++      done={() => {
++        setOpen(null)
++        page.reload()
++      }}
++    />
++  )
+   const [exporting, setExporting] = useState(false)
+ 
+   const shown = useMemo(() => info.columns.filter((c) => !(address && c === info.address)).slice(0, columns), [info, address, columns])
+@@ -115,7 +130,7 @@ export function DataTable({ info, address, network, urlState = true, columns = 6
+           <ul className="divide-y divide-line md:hidden">
+             {page.data.items.map((r, i) => (
+               <li key={i}>
+-                <div role="button" tabIndex={0} onClick={() => setOpen(r)} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setOpen(r))} className="block w-full cursor-pointer space-y-1.5 px-4 py-3 text-left hover:bg-raise">
++                <div role="button" tabIndex={0} aria-expanded={open === i} onClick={() => toggle(i)} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), toggle(i))} className={cx('block w-full cursor-pointer space-y-1.5 px-4 py-3 text-left hover:bg-raise', open === i && 'bg-raise')}>
+                   {shown.slice(0, 5).map((c) => (
+                     <div key={c} className="flex min-w-0 items-baseline justify-between gap-3 text-sm">
+                       <span className="shrink-0 text-xs text-dim">{label(c)}</span>
+@@ -125,6 +140,7 @@ export function DataTable({ info, address, network, urlState = true, columns = 6
+                     </div>
+                   ))}
+                 </div>
++                {open === i && detail(r)}
+               </li>
+             ))}
+           </ul>
+@@ -133,6 +149,7 @@ export function DataTable({ info, address, network, urlState = true, columns = 6
+             <table className="w-full text-sm">
+               <thead>
+                 <tr className="border-b border-line text-left text-xs text-dim">
++                  <th className="w-8" />
+                   {shown.map((c) => (
+                     <th key={c} className="px-4 py-2.5 font-medium whitespace-nowrap">
+                       {label(c)}
+@@ -142,13 +159,31 @@ export function DataTable({ info, address, network, urlState = true, columns = 6
+               </thead>
+               <tbody className="divide-y divide-line">
+                 {page.data.items.map((r, i) => (
+-                  <tr key={i} onClick={() => setOpen(r)} className="cursor-pointer align-top hover:bg-raise">
+-                    {shown.map((c) => (
+-                      <td key={c} className="max-w-[18rem] px-4 py-2.5">
+-                        <Value k={c} v={r[c]} network={network} />
++                  <Fragment key={i}>
++                    <tr
++                      tabIndex={0}
++                      aria-expanded={open === i}
++                      onClick={() => toggle(i)}
++                      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), toggle(i))}
++                      className={cx('cursor-pointer align-top focus-visible:bg-raise focus-visible:outline-none', open === i ? 'bg-raise' : 'hover:bg-raise/60')}
++                    >
++                      <td className="py-2.5 pl-4 text-faint">
++                        <ChevronRight className={cx('size-4 transition-transform', open === i && 'rotate-90 text-fg')} />
+                       </td>
+-                    ))}
+-                  </tr>
++                      {shown.map((c) => (
++                        <td key={c} className="max-w-[18rem] px-4 py-2.5">
++                          <Value k={c} v={r[c]} network={network} />
++                        </td>
++                      ))}
++                    </tr>
++                    {open === i && (
++                      <tr className="bg-raise/40">
++                        <td colSpan={shown.length + 1} className="p-0">
++                          {detail(r)}
++                        </td>
++                      </tr>
++                    )}
++                  </Fragment>
+                 ))}
+               </tbody>
+             </table>
+@@ -169,28 +204,41 @@ export function DataTable({ info, address, network, urlState = true, columns = 6
+         </>
+       )}
+ 
+-      {open && (
+-        <Drawer
+-          title={info.label.replace(/s$/, '')}
+-          sub={<Value k={info.columns[0]} v={open[info.columns[0]]} network={network} />}
+-          onClose={() => setOpen(null)}
+-          footer={
+-            hasActions(info.key, open) ? (
+-              <Actions
+-                resource={info.key}
+-                row={open}
+-                done={() => {
+-                  setOpen(null)
+-                  page.reload()
+-                }}
+-              />
+-            ) : undefined
+-          }
+-        >
+-          <Fields row={open} network={network} />
+-        </Drawer>
+-      )}
+     </div>
+   )
+ }
+ 
++
++/** A row's every field, opened in place under the row, with what staff can do to it beside them. */
++function RowDetail({ info, row, network, onClose, done }: { info: ResourceInfo; row: Row; network?: string | null; onClose: () => void; done: () => void }) {
++  const ref = useRef<HTMLDivElement>(null)
++  useEffect(() => {
++    ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
++    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
++    addEventListener('keydown', esc)
++    return () => removeEventListener('keydown', esc)
++  }, [onClose])
++  const actions = hasActions(info.key, row)
++  return (
++    <div ref={ref} className="border-y border-line bg-panel px-4 py-5 md:px-6">
++      <div className={cx('grid gap-6', actions && 'xl:grid-cols-[minmax(0,1fr)_22rem]')}>
++        <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2 2xl:grid-cols-3">
++          {Object.entries(row).map(([k, v]) => (
++            <div key={k} className="min-w-0">
++              <dt className="micro">{label(k)}</dt>
++              <dd className="mt-1 min-w-0 text-sm [overflow-wrap:anywhere]">
++                <Value k={k} v={v} network={network} full />
++              </dd>
++            </div>
++          ))}
++        </dl>
++        {actions && (
++          <div className="rounded-2xl border border-line bg-ink/60 p-4 xl:self-start">
++            <p className="mb-3 text-sm font-medium">Actions</p>
++            <Actions resource={info.key} row={row} done={done} />
++          </div>
++        )}
++      </div>
++    </div>
++  )
++}
+diff --git a/admin/src/components/ui.tsx b/admin/src/components/ui.tsx
+index 7795307..dd5d023 100644
+--- a/admin/src/components/ui.tsx
++++ b/admin/src/components/ui.tsx
+@@ -1,5 +1,5 @@
+ import { useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
+-import { Check, Copy, X } from 'lucide-react'
++import { Check, Copy } from 'lucide-react'
+ import type { Tone } from '../lib/format'
+ 
+ export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
+@@ -236,38 +236,6 @@ export function CopyText({ value, display, className }: { value: string; display
+   )
+ }
+ 
+-/** A panel from the right on desktop, a sheet from the bottom on phones. Esc and the backdrop close it. */
+-export function Drawer({ title, sub, onClose, children, footer }: { title: ReactNode; sub?: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
+-  useEffect(() => {
+-    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+-    window.addEventListener('keydown', k)
+-    const prev = document.body.style.overflow
+-    document.body.style.overflow = 'hidden'
+-    return () => {
+-      window.removeEventListener('keydown', k)
+-      document.body.style.overflow = prev
+-    }
+-  }, [onClose])
+-  return (
+-    <div className="fixed inset-0 z-50 flex items-end justify-end sm:items-stretch">
+-      <div className="absolute inset-0 bg-ink/60 backdrop-blur-sm" onClick={onClose} />
+-      <div role="dialog" aria-modal aria-label={typeof title === 'string' ? title : 'Details'} className="relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-3xl border border-line bg-panel shadow-2xl sm:max-h-none sm:max-w-xl sm:rounded-none sm:rounded-l-3xl">
+-        <header className="flex shrink-0 items-start gap-3 border-b border-line px-5 py-4">
+-          <div className="min-w-0 flex-1">
+-            <h2 className="font-display text-lg font-semibold [overflow-wrap:anywhere]">{title}</h2>
+-            {sub && <div className="mt-0.5 text-sm text-dim">{sub}</div>}
+-          </div>
+-          <button onClick={onClose} aria-label="Close" className="grid size-9 shrink-0 place-items-center rounded-full text-dim hover:bg-raise hover:text-fg">
+-            <X className="size-4" />
+-          </button>
+-        </header>
+-        <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">{children}</div>
+-        {footer && <footer className="shrink-0 border-t border-line px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]">{footer}</footer>}
+-      </div>
+-    </div>
+-  )
+-}
+-
+ /** Tiny toast: one message at a time, bottom centre. */
+ type ToastMsg = { kind: 'ok' | 'bad'; text: string; id: number }
+ let push: (t: ToastMsg) => void = () => {}
+diff --git a/admin/src/pages/Shell.tsx b/admin/src/pages/Shell.tsx
+index 4abafc9..3873c87 100644
+--- a/admin/src/pages/Shell.tsx
++++ b/admin/src/pages/Shell.tsx
+@@ -1,11 +1,11 @@
+ import { useEffect, useRef, useState, type ReactNode } from 'react'
+ import { NavLink, Outlet, useLocation } from 'react-router-dom'
+-import { Banknote, ChevronRight, Code2, Search, Gauge, LogOut, Menu, Moon, Server, Sun, Users, Wallet, X, Boxes, ShieldCheck } from 'lucide-react'
++import { Banknote, ChevronDown, ChevronRight, Code2, Search, Gauge, LogOut, Menu, Moon, Server, Sun, Users, Wallet, X, Boxes, ShieldCheck } from 'lucide-react'
+ import { api, setSession } from '../lib/api'
+ import { useAdmin } from '../lib/context'
+ import { cx } from '../components/ui'
+ 
+-const GROUP_ICON: Record<string, typeof Users> = { People: Users, Money: Wallet, Naira: Banknote, Developers: Code2, System: Server, Solana: Boxes }
++const GROUP_ICON: Record<string, typeof Users> = { People: Users, Money: Wallet, Naira: Banknote, Developers: Code2, System: Server, Multichain: Boxes }
+ 
+ function useTheme() {
+   const [dark, setDark] = useState(() => document.documentElement.dataset.theme === 'dark')
+@@ -22,7 +22,9 @@ export default function Shell() {
+   const [dark, setDark] = useTheme()
+   const loc = useLocation()
+   useEffect(() => setMenu(false), [loc.pathname])
+-  const groups = [...new Set(resources.map((r) => r.group))]
++  const ORDER = ['People', 'Money', 'Naira', 'Multichain', 'Developers', 'System']
++  const rank = (g: string) => (ORDER.indexOf(g) + 1 || ORDER.length + 1)
++  const groups = [...new Set(resources.map((r) => r.group))].sort((a, b) => rank(a) - rank(b))
+   const [query, setQuery] = useState('')
+   const searchRef = useRef<HTMLInputElement>(null)
+   // Groups start folded; the one holding the current page is always open.
+@@ -140,22 +142,46 @@ export default function Shell() {
+       </div>
+     </div>
+   )
+-  const foot = (
+-    <div className="flex items-center gap-2 border-t border-line p-3">
+-      <span className="grid size-8 shrink-0 place-items-center rounded-full bg-acid font-display text-sm font-semibold text-on-acid uppercase">{email?.[0] ?? '?'}</span>
+-      <div className="min-w-0 flex-1">
+-        <p className="truncate text-[13px] font-medium" title={email}>
+-          {email?.split('@')[0]}
+-        </p>
+-        <p className="truncate text-[11px] text-faint">{email?.split('@')[1]}</p>
+-      </div>
+-      <button onClick={() => setDark(!dark)} title={dark ? 'Light theme' : 'Dark theme'} aria-label={dark ? 'Light theme' : 'Dark theme'} className="grid size-8 place-items-center rounded-lg text-dim hover:bg-raise hover:text-fg">
+-        {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+-      </button>
+-      <button onClick={signOut} title="Sign out" aria-label="Sign out" className="grid size-8 place-items-center rounded-lg text-dim hover:bg-raise hover:text-bad">
+-        <LogOut className="size-4" />
++  // Where you are, for the top bar: group, then page.
++  const crumbs: string[] = (() => {
++    const path = loc.pathname
++    if (path === '/') return ['Overview']
++    if (path === '/staff') return ['System', 'Manage staff']
++    if (path === '/system') return ['System', 'Server and database']
++    if (path.startsWith('/users/')) return ['People', 'Users', 'Wallet']
++    const r = resources.find((x) => path === `/r/${x.key}`)
++    return r ? [r.group, r.label] : []
++  })()
++
++  const topbar = (
++    <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-line bg-panel/85 px-4 backdrop-blur sm:px-6 lg:px-10">
++      <button onClick={() => setMenu(true)} aria-label="Open menu" className="-ml-2 grid size-9 place-items-center rounded-lg text-dim hover:bg-raise hover:text-fg lg:hidden">
++        <Menu className="size-5" />
+       </button>
+-    </div>
++      <div className="lg:hidden">
++        <img src="/favicon.svg" alt="Klyro Admin" className="size-7" />
++      </div>
++      <nav aria-label="You are here" className="hidden min-w-0 items-center gap-1.5 text-sm sm:flex">
++        {crumbs.map((c, i) => (
++          <span key={i} className="flex min-w-0 items-center gap-1.5">
++            {i > 0 && <ChevronRight className="size-3.5 shrink-0 text-faint" />}
++            <span className={cx('truncate', i === crumbs.length - 1 ? 'font-medium text-fg' : 'text-dim')}>{c}</span>
++          </span>
++        ))}
++      </nav>
++      <div className="ml-auto flex items-center gap-1">
++        <button
++          onClick={() => setDark(!dark)}
++          title={dark ? 'Light theme' : 'Dark theme'}
++          aria-label={dark ? 'Light theme' : 'Dark theme'}
++          className="grid size-9 place-items-center rounded-lg text-dim hover:bg-raise hover:text-fg"
++        >
++          {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
++        </button>
++        <span className="mx-1 h-5 w-px bg-line" aria-hidden />
++        <Account email={email} onSignOut={signOut} />
++      </div>
++    </header>
+   )
+ 
+   return (
+@@ -164,15 +190,7 @@ export default function Shell() {
+       <aside className="sticky top-0 hidden h-dvh flex-col border-r border-line bg-panel lg:flex">
+         <div className="px-5 py-4">{brand}</div>
+         <div className="min-h-0 flex-1 overflow-y-auto">{nav}</div>
+-        {foot}
+       </aside>
+-      {/* Phone top bar and menu */}
+-      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-line bg-panel/90 px-4 py-3 backdrop-blur lg:hidden">
+-        {brand}
+-        <button onClick={() => setMenu(true)} aria-label="Open menu" className="grid size-10 place-items-center rounded-full hover:bg-raise">
+-          <Menu className="size-5" />
+-        </button>
+-      </header>
+       {menu && (
+         <div className="fixed inset-0 z-50 lg:hidden">
+           <div className="absolute inset-0 bg-ink/60" onClick={() => setMenu(false)} />
+@@ -184,13 +202,64 @@ export default function Shell() {
+               </button>
+             </div>
+             <div className="min-h-0 flex-1 overflow-y-auto">{nav}</div>
+-            {foot}
+           </div>
+         </div>
+       )}
+-      <main className="min-w-0 px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
+-        <Outlet />
+-      </main>
++      <div className="min-w-0">
++        {topbar}
++        <main className="px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
++          <Outlet />
++        </main>
++      </div>
++    </div>
++  )
++}
++
++/** Your avatar in the top bar; opens a small menu with your email and sign out. */
++function Account({ email, onSignOut }: { email?: string; onSignOut: () => void }) {
++  const [open, setOpen] = useState(false)
++  const ref = useRef<HTMLDivElement>(null)
++  useEffect(() => {
++    if (!open) return
++    const away = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && setOpen(false)
++    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
++    addEventListener('pointerdown', away)
++    addEventListener('keydown', esc)
++    return () => (removeEventListener('pointerdown', away), removeEventListener('keydown', esc))
++  }, [open])
++  const [user, domain] = (email ?? '').split('@')
++  const initial = (user?.[0] ?? '?').toUpperCase()
++  return (
++    <div ref={ref} className="relative">
++      <button
++        onClick={() => setOpen(!open)}
++        aria-expanded={open}
++        aria-haspopup="menu"
++        className={cx('flex items-center gap-2 rounded-full py-1 pr-2.5 pl-1 transition-colors hover:bg-raise', open && 'bg-raise')}
++      >
++        <span className="grid size-7 place-items-center rounded-full bg-acid font-display text-[13px] font-semibold text-on-acid">{initial}</span>
++        <span className="hidden max-w-[10rem] truncate text-[13px] font-medium md:block">{user}</span>
++        <ChevronDown className={cx('size-3.5 text-dim transition-transform', open && 'rotate-180')} />
++      </button>
++      {open && (
++        <div role="menu" className="absolute top-full right-0 z-40 mt-2 w-64 overflow-hidden rounded-2xl border border-line bg-panel shadow-[var(--k-shadow)]">
++          <div className="flex items-center gap-3 border-b border-line p-4">
++            <span className="grid size-10 shrink-0 place-items-center rounded-full bg-acid font-display text-base font-semibold text-on-acid">{initial}</span>
++            <div className="min-w-0">
++              <p className="truncate text-sm font-medium">{user}</p>
++              <p className="truncate text-xs text-dim">@{domain}</p>
++            </div>
++          </div>
++          <div className="p-1.5">
++            <NavLink role="menuitem" to="/staff" onClick={() => setOpen(false)} className="flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13px] text-dim hover:bg-raise hover:text-fg">
++              <ShieldCheck className="size-4" /> Manage staff
++            </NavLink>
++            <button role="menuitem" onClick={onSignOut} className="flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-[13px] text-bad hover:bg-bad/10">
++              <LogOut className="size-4" /> Sign out
++            </button>
++          </div>
++        </div>
++      )}
+     </div>
+   )
+ }

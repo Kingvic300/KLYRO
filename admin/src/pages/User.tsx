@@ -65,19 +65,19 @@ export default function User() {
   return (
     <>
       <div className="mb-1.5 text-[12px] text-dim">{crumb}</div>
-      <header className="mb-6 flex flex-wrap items-center gap-4">
-        <Avatar u={{ ...a, address }} size="lg" />
-        <div className="min-w-0 flex-1">
-          <h1 className="font-display text-[22px] font-semibold tracking-tight sm:text-2xl">{displayName(a)}</h1>
-          <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-dim">
-            {!!a.name && !!a.username && <span>@{String(a.username)}</span>}
-            <CopyText value={address} className="font-mono text-xs [&>span]:whitespace-normal [&>span]:[overflow-wrap:anywhere]" />
-            <a href={explorer(network, 'account', address)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-fg">
-              Explorer <ExternalLink className="size-3" />
-            </a>
-          </div>
+      <header className="mb-6 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-3 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
+        <div className="sm:row-span-2">
+          <Avatar u={{ ...a, address }} size="lg" />
         </div>
-        <div className="flex flex-wrap gap-1.5">
+        <h1 className="min-w-0 font-display text-[22px] font-semibold tracking-tight [overflow-wrap:anywhere] sm:self-end sm:text-2xl">{displayName(a)}</h1>
+        <div className="col-span-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-dim sm:col-span-1 sm:col-start-2 sm:self-start">
+          {!!a.name && !!a.username && <span>@{String(a.username)}</span>}
+          <CopyText value={address} className="font-mono text-xs [&>span]:whitespace-normal [&>span]:[overflow-wrap:anywhere]" />
+          <a href={explorer(network, 'account', address)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-fg">
+            Explorer <ExternalLink className="size-3" />
+          </a>
+        </div>
+        <div className="col-span-2 flex flex-wrap gap-1.5 sm:col-span-1 sm:col-start-3 sm:row-span-2 sm:row-start-1">
           <Badge ok={!!a.email_verified_at} label="Email verified" off="Email not verified" />
           <Badge ok={!!a.nin_verified_at} label="NIN verified" off="NIN not checked" />
           {!!a.phone && <Badge ok label="Phone verified" off="" />}
@@ -210,7 +210,7 @@ function StaffPanel({ address }: { address: string }) {
         )}
         {(can(role, 'notes') || can(role, 'lock')) && (
           <div className="flex flex-wrap items-end gap-2">
-            <Input aria-label="Note or reason" placeholder="Write a note, or the reason for locking" value={text} onChange={(e) => setText(e.target.value)} className="min-w-64 flex-1" />
+            <Input aria-label="Note or reason" placeholder="Write a note, or the reason for locking" value={text} onChange={(e) => setText(e.target.value)} className="min-w-0 flex-1 basis-full sm:min-w-64 sm:basis-0" />
             {can(role, 'notes') && (
               <Button disabled={busy || text.trim().length < 2} onClick={() => act(() => api.addNote(address, text.trim()), 'Note saved.')}>
                 Save note

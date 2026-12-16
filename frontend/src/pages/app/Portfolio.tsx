@@ -1,3 +1,5 @@
+import { UsdcByNetwork } from '../../components/UsdcNetworks'
+import { TokenLogo } from '../../components/TokenLogo'
 import { useEffect, useMemo, useState } from 'react'
 import { motion } from 'motion/react'
 import { ArrowDownLeft, ArrowRight, Banknote, Eye, Link2, Plus, Search, Lightbulb, Star, Trash2, TrendingDown, TrendingUp, Wallet } from 'lucide-react'
@@ -99,7 +101,7 @@ function Inner() {
   useEffect(() => {
     const held = symbols.filter((s) => holdings[s] > 0)
     if (!held.length) return
-    Promise.all(held.map((s) => market.history(COINGECKO[s], 30).then((h) => ({ s, h: h.prices }), () => ({ s, h: [] as [number, number][] })))).then((all) => {
+    Promise.all(held.map((s) => market.history(COINGECKO[s], 30).then((h) => ({ s, h: h.prices ?? [] }), () => ({ s, h: [] as [number, number][] })))).then((all) => {
       const base = all.find((a) => a.h.length)?.h ?? []
       setHistory(base.map(([t], i) => ({ t, v: all.reduce((a, x) => a + (x.h[i]?.[1] ?? 0) * holdings[x.s], 0) })))
     })
@@ -143,7 +145,8 @@ function Inner() {
           </p>
         </div>
       </Panel>
-      <Panel label="Allocation">
+      <UsdcByNetwork className="lg:self-start" />
+      <Panel className="lg:self-start" label="Allocation">
         <div className="p-5">
           <Allocation parts={[...rows.map((r) => ({ label: r.s, v: r.value })), ...(extra ? [{ label: 'Solana tokens', v: extra }] : [])]} />
         </div>
@@ -166,7 +169,7 @@ function Inner() {
             <tbody className="divide-y divide-line">
               {rows.map((r) => (
                 <tr key={r.s}>
-                  <td data-label="Asset" className="px-5 py-2.5 font-medium">{r.s}</td>
+                  <td data-label="Asset" className="px-5 py-2.5 font-medium"><span className="inline-flex items-center gap-2"><TokenLogo symbol={r.s} className="size-6" />{r.s}</span></td>
                   <td data-label="Amount" className="px-3 py-2.5 text-right font-mono">{r.amount.toLocaleString(undefined, { maximumFractionDigits: 4 })}</td>
                   <td data-label="Price" className="px-3 py-2.5 text-right font-mono">{usd(r.p)}</td>
                   <td data-label="Value" className="px-3 py-2.5 text-right font-mono">{usd(r.value)}</td>
