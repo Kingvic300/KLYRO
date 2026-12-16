@@ -358,7 +358,15 @@ function StellarSwap() {
   const side = (su ? suiHome?.balances : sn ? byNetwork.starknet : byNetwork.stellar) as Record<string, string> | undefined
   const have = side?.[from]
   // The fee comes out of what you pay, so the whole balance can never be swapped: a little is always kept.
-  const most = have !== undefined ? Number(maxSpend(have, from)) : undefined
+  // Paid from Stellar into another chain, Klyro's bridge fee (0.3% plus a flat amount) is added on top of the amount.
+  const bridgeFromStellar = !!dest && !su && !sn
+  const maxFor = (h: string) => {
+    const base = Number(maxSpend(h, from))
+    if (!bridgeFromStellar) return base
+    const flat = from === 'USDC' ? 0.1 : from === 'XLM' ? 1 : 0
+    return Math.max(0, Math.floor(((base - flat) / 1.004) * 1e6) / 1e6)
+  }
+  const most = have !== undefined ? maxFor(have) : undefined
   const over = most !== undefined && Number(amount) > most
   const keepsFee = over && have !== undefined && Number(amount) <= Number(have)
   /** Never more than the balance: asking for more shows what you have instead. */
@@ -437,7 +445,7 @@ function StellarSwap() {
             asset={from}
             onPick={() => setPicking('pay')}
             balance={side?.[from]}
-            onMax={have !== undefined && Number(maxSpend(have, from)) > 0 ? () => setAmount(maxSpend(have, from)) : undefined}
+            onMax={have !== undefined && maxFor(have) > 0 ? () => setAmount(String(maxFor(have))) : undefined}
             value={
               <input
                 value={amount}
@@ -469,7 +477,7 @@ function StellarSwap() {
             value={
               dest ? (
                 dest.own || dest.to ? (
-                  <span className={cx('min-w-0 flex-1 truncate font-display font-semibold tracking-tight', outText.length > 9 ? 'text-3xl' : outText.length > 6 ? 'text-4xl' : 'text-6xl', !crossQuote && 'text-faint')}>
+                  <span className={cx('min-w-0 flex-1 truncate font-display font-semibold tracking-tight', outText.length > 10 ? 'text-2xl' : outText.length > 6 ? 'text-3xl' : outText.length > 4 ? 'text-4xl' : 'text-6xl', !crossQuote && 'text-faint')}>
                     {busy && !crossQuote ? <Skeleton className="inline-block h-12 w-40 align-middle" /> : outText}
                   </span>
                 ) : (
@@ -495,8 +503,8 @@ function StellarSwap() {
             }
           />
           {err && <p className="mt-4 rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">{err}</p>}
-          {over && <p className="mt-4 rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">{keepsFee ? `Keep a little ${from} for the fee: swap at most ${maxSpend(have!, from)} ${from}.` : `You have ${have} ${from}.`}</p>}
-          <Button variant="primary" disabled={sending} why={!(Number(amount) > 0) ? 'Enter an amount.' : over ? (keepsFee ? `Keep a little ${from} for the fee: swap at most ${maxSpend(have!, from)}.` : `You have ${have} ${from}.`) : dest && !dest.to ? `Paste a ${dest.chainName} address.` : dest ? (crossQuote ? null : err || 'Getting a price…') : !quote ? err || 'Getting a price…' : null} onClick={go} className="mt-6 h-13 w-full text-base">
+          {over && <p className="mt-4 rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">{keepsFee ? `Keep a little ${from} for the fee: swap at most ${most} ${from}.` : `You have ${have} ${from}.`}</p>}
+          <Button variant="primary" disabled={sending} why={!(Number(amount) > 0) ? 'Enter an amount.' : over ? (keepsFee ? `Keep a little ${from} for the fee: swap at most ${most}.` : `You have ${have} ${from}.`) : dest && !dest.to ? `Paste a ${dest.chainName} address.` : dest ? (crossQuote ? null : err || 'Getting a price…') : !quote ? err || 'Getting a price…' : null} onClick={go} className="mt-6 h-13 w-full text-base">
             {sending ? 'Working…' : 'Review swap'}
           </Button>
           {makeBtc && (

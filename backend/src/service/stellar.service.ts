@@ -9,6 +9,7 @@
  * The paymaster is the source of every transaction, so users never hold XLM for fees.
  */
 
+import { CHAINS } from './stellar/bridge'
 import { assertNotLocked } from './stellar/locks'
 import { loginChallenge } from './auth/login-challenge'
 import { provision } from './identity.service'
@@ -503,13 +504,13 @@ export class StellarService {
         cashoutInfo = { amountNgn: String(c.amount_ngn), bankName: c.bank_name, accountLast4: c.account_last4, accountName: c.account_name }
         toKlyro = {
           title: `Cash out ${ngn}`,
-          summary: `Klyro pays ${ngn} into ${c.account_name}, ${c.bank_name} ••${c.account_last4}. Your USDC goes to Klyro, which makes the bank payment; if it fails, you get it all back. Klyro pays the network fee.`,
+          summary: `Klyro pays ${ngn} into ${c.account_name}, ${c.bank_name} ••${c.account_last4}. Your USDC goes to Klyro, which makes the bank payment; if it fails, you get it all back.`,
           name: 'Klyro cash-out',
         }
       } else if (b) {
         toKlyro = {
-          title: `Send ${b.dest_symbol} to ${b.dest_chain}`,
-          summary: `Your ${b.asset} goes to Klyro, which delivers ${b.dest_symbol} to ${short(b.recipient)} on ${b.dest_chain}; if it fails, you get it all back. Klyro pays the network fee.`,
+          title: `Swap ${b.asset} for ${b.dest_symbol} on ${CHAINS[b.dest_chain as keyof typeof CHAINS]?.name ?? b.dest_chain}`,
+          summary: `Your ${b.asset} goes to Klyro, which delivers ${b.dest_symbol} to ${short(b.recipient)} on ${b.dest_chain}; if it fails, you get it all back.`,
           name: 'Klyro bridge',
         }
       } else if (xc.rows[0]) {
@@ -649,7 +650,7 @@ export class StellarService {
       risks.push({ level: 'warn', code: 'new_account', title: `This creates ${short(activation.recipient)} on Stellar`, explain: 'Nobody has used this address on Stellar yet. Check every character: XLM sent to a mistyped address cannot be recovered.' })
     if (toKlyro && !activation) for (let j = risks.length - 1; j >= 0; j--) if (risks[j].code === 'large' || risks[j].code === 'no_limit') risks.splice(j, 1)
     for (const f of bridgeFees)
-      risks.push({ level: 'info' as const, code: f.kind === 'bridge' ? 'bridge_fee' : 'cashout_fee', title: `Klyro ${f.kind} fee: ${f.amount} ${f.asset}`, explain: `Klyro's ${(f.kind === 'bridge' ? ctx.cfg.STELLAR_BRIDGE_FEE_BPS : ctx.cfg.STELLAR_CASHOUT_FEE_BPS) / 100}%${f.kind === 'bridge' && ctx.cfg.CROSS_CHAIN_FLAT_FEE_USDC ? ` plus ${ctx.cfg.CROSS_CHAIN_FLAT_FEE_USDC} USDC` : ''} ${f.kind === 'bridge' ? 'bridge' : 'cash-out'} fee comes out of the amount above, and you pay it. It is separate from the Stellar network fee, which Klyro covers. If the ${f.kind === 'bridge' ? 'bridge' : 'cash-out'} fails, you get everything back, fee included.` })
+      risks.push({ level: 'info' as const, code: f.kind === 'bridge' ? 'bridge_fee' : 'cashout_fee', title: `Klyro ${f.kind} fee: ${f.amount} ${f.asset}`, explain: `Klyro's ${(f.kind === 'bridge' ? ctx.cfg.STELLAR_BRIDGE_FEE_BPS : ctx.cfg.STELLAR_CASHOUT_FEE_BPS) / 100}%${f.kind === 'bridge' && ctx.cfg.CROSS_CHAIN_FLAT_FEE_USDC ? ` plus ${ctx.cfg.CROSS_CHAIN_FLAT_FEE_USDC} USDC` : ''} ${f.kind === 'bridge' ? 'bridge' : 'cash-out'} fee comes out of the amount above, and you pay it. It is separate from the network fee. If the ${f.kind === 'bridge' ? 'bridge' : 'cash-out'} fails, you get everything back, fee included.` })
     if (overBudget && i.feeMode === 'sponsored')
       risks.push({ level: 'block', code: 'sponsor_budget', title: 'No free transactions', explain: `Free transactions are ${ctx.cfg.STELLAR_SPONSORED_PER_DAY > 0 ? `limited to ${ctx.cfg.STELLAR_SPONSORED_PER_DAY} a day and used up` : 'not offered'}. Pay this fee in USDC.` })
     if (appFee && original.type === 'transfer')
