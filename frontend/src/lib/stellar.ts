@@ -1269,6 +1269,7 @@ export const market = {
       features: { name: string; where: string; what: string; endpoints: string[] }[]
       recent: { at: string; feature: string; path: string; tier: 'pro' | 'public'; status: number; ms: number }[]
       today: { day: string; total: number; byFeature: Record<string, number> }
+      days: { day: string; calls: number; hits: number; misses: number }[]
     }>('GET', '/v1/market/coingecko'),
   sellCheck: (mint: string, amount: number) => call<SellCheck>('GET', `/v1/market/solana/sell-check?mint=${mint}&amount=${amount}`),
   health: () => call<{ chains: { chain: ChainId; ok: boolean; latencyMs: number; degraded?: boolean; error?: string }[] }>('GET', '/v1/market/chains/health'),

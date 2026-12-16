@@ -36,10 +36,21 @@ export async function logCall(ctx: Ctx, path: string, tier: 'pro' | 'public', st
       .lpush(RECENT, JSON.stringify({ at: new Date().toISOString(), feature, path: tpl, tier, status, ms }))
       .ltrim(RECENT, 0, 99)
       .hincrby(DAY(), feature, 1)
-      .expire(DAY(), 3 * 86_400)
+      .expire(DAY(), 14 * 86_400)
       .exec()
   } catch {
     /* a log that fails never fails the price lookup */
+  }
+}
+
+const CACHE = (d = new Date()) => `cg:cache:${d.toISOString().slice(0, 10)}`
+
+/** Counts one price read answered from the saved copy (hit) or by asking CoinGecko (miss), for the cache hit rate. */
+export async function cacheTick(ctx: Ctx, hit: boolean) {
+  try {
+    await ctx.redis.multi().hincrby(CACHE(), hit ? 'hit' : 'miss', 1).expire(CACHE(), 14 * 86_400).exec()
+  } catch {
+    /* counting never fails a lookup */
   }
 }
 
@@ -61,8 +72,15 @@ export async function activity(ctx: Ctx) {
       return []
     }
   })
+  const back = Array.from({ length: 7 }, (_, i) => new Date(Date.now() - (6 - i) * 86_400_000))
+  const perDay = await Promise.all(
+    back.map(async (d) => {
+      const [calls, cache] = await Promise.all([ctx.redis.hgetall(DAY(d)).catch((): Record<string, string> => ({})), ctx.redis.hgetall(CACHE(d)).catch((): Record<string, string> => ({}))])
+      return { day: d.toISOString().slice(0, 10), calls: Object.values(calls).reduce((a, v) => a + Number(v), 0), hits: Number(cache.hit ?? 0), misses: Number(cache.miss ?? 0) }
+    }),
+  )
   const counts = Object.fromEntries(Object.entries(byFeature).map(([k, v]) => [k, Number(v)]))
-  return { recent, today: { day: new Date().toISOString().slice(0, 10), total: Object.values(counts).reduce((a, b) => a + b, 0), byFeature: counts } }
+  return { recent, today: { day: new Date().toISOString().slice(0, 10), total: Object.values(counts).reduce((a, b) => a + b, 0), byFeature: counts }, days: perDay }
 }
 
 /** What Klyro uses CoinGecko for, and the exact endpoints behind each, as the code calls them. */

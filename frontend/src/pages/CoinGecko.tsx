@@ -451,6 +451,38 @@ export function CoinGeckoBody() {
         </div>
       </div>
 
+      {info?.days && (
+        <div className="xl:col-span-2">
+          <Panel label="Calls per day">
+            {(() => {
+              const max = Math.max(1, ...info.days.map((d) => d.calls))
+              const hits = info.days.reduce((a, d) => a + d.hits, 0)
+              const reads = hits + info.days.reduce((a, d) => a + d.misses, 0)
+              return (
+                <div className="p-5">
+                  <div className="flex h-24 items-end gap-2">
+                    {info.days.map((d) => (
+                      <div key={d.day} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1">
+                        <span className="text-[11px] tabular-nums text-dim">{d.calls.toLocaleString()}</span>
+                        <div className="w-full rounded-t-md bg-acid" style={{ height: `${Math.max(3, (d.calls / max) * 70)}%` }} />
+                      </div>
+                    ))}
+                  </div>
+                  <div className="mt-1 flex gap-2">
+                    {info.days.map((d) => (
+                      <span key={d.day} className="min-w-0 flex-1 text-center text-[11px] text-dim">{d.day.slice(5)}</span>
+                    ))}
+                  </div>
+                  <p className="mt-4 text-sm text-dim">
+                    Cache hit rate, last 7 days: <b className="text-fg">{reads ? `${Math.round((hits / reads) * 100)}%` : 'no data yet'}</b>
+                    {reads ? ` (${hits.toLocaleString()} of ${reads.toLocaleString()} price reads came from the saved copy, not a new call)` : ''}
+                  </p>
+                </div>
+              )
+            })()}
+          </Panel>
+        </div>
+      )}
       <div className="xl:col-span-2"><Sample /></div>
       <div data-rise><TryIt /></div>
 

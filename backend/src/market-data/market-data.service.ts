@@ -3,6 +3,7 @@ import type { Ctx } from '../configuration/context'
 import { InjectCtx } from '../configuration/ctx'
 import { ApiError, notFound, unavailable } from '../exception/errors'
 import { chainBalances, evmEverywhere, type ChainId } from '../gateway/market'
+import { cacheTick } from '../gateway/coingecko-log'
 import { upstreamStats } from './http'
 import { addDec, fromScaled, mulDec, pctDec, plain, toScaled } from './money'
 import { CoinGeckoProvider } from './providers/coingecko.provider'
@@ -52,7 +53,11 @@ export class MarketDataService {
   private async keep<T>(key: string, ttl: number, source: string, load: () => Promise<T>): Promise<Answer<T>> {
     const r = this.ctx.redis
     const hit = await r.get(`md:${key}`).catch(() => null)
-    if (hit) return { ...(JSON.parse(hit) as { data: T; at: string }), source, stale: false }
+    if (hit) {
+      void cacheTick(this.ctx, true)
+      return { ...(JSON.parse(hit) as { data: T; at: string }), source, stale: false }
+    }
+    void cacheTick(this.ctx, false)
     try {
       const data = await load()
       const at = new Date().toISOString()
