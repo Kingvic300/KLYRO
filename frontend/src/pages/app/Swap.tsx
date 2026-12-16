@@ -5,7 +5,7 @@ import { ArrowDownUp, ArrowUpRight, Check, ChevronDown, Search, X } from 'lucide
 import { Button, PageHead, Panel, Segmented, cx, Skeleton } from '../../components/ui'
 import { maxSpend } from '../../lib/max'
 import { SuiSend, useSuiHome } from '../../components/SuiSend'
-import { bridge, myAddress, starknetSwap, stellarSwap, sui, type BridgeDestination } from '../../lib/stellar'
+import { COINGECKO, bridge, market, myAddress, starknetSwap, stellarSwap, sui, type BridgeDestination } from '../../lib/stellar'
 import { StellarGate } from '../../components/StellarGate'
 import { MakeBitcoin } from '../../components/MakeBitcoin'
 import { ownAddressFor } from '../../lib/ownAddress'
@@ -54,6 +54,12 @@ function TokenSheet({ side, current, tokens, onPick, onOther, onClose }: { side:
   const [dests, setDests] = useState<BridgeDestination[] | null>(side === 'receive' ? null : [])
   const [q, setQ] = useState('')
   const [chain, setChain] = useState<string | null>(null)
+  // Reference prices (CoinGecko), shown beside each token; a token with none shows none, never $0.
+  const [ref, setRef] = useState<Record<string, { usd: number }>>({})
+  useEffect(() => {
+    const ids = [...new Set(tokens.map((t) => COINGECKO[t]).filter(Boolean))]
+    if (ids.length) market.prices(ids).then(setRef, () => {})
+  }, [tokens])
   useEffect(() => {
     if (side !== 'receive') return
     bridge.options().then((o) => setDests(o.available ? o.destinations : []), () => setDests([]))
@@ -155,7 +161,7 @@ function TokenSheet({ side, current, tokens, onPick, onOther, onClose }: { side:
           {mine.length > 0 && (
             <>
               <p className="px-3 pt-2 pb-1 text-xs font-medium text-faint">In your wallet</p>
-              <ul>{mine.map((t) => row(t, t, HOME_NET[t], t, NAMES[t], current === t, () => onPick(t)))}</ul>
+              <ul>{mine.map((t) => row(t, t, HOME_NET[t], t, `${NAMES[t]} on ${HOME_NET[t]}${ref[COINGECKO[t]!]?.usd ? `, about ${refUsd(ref[COINGECKO[t]!]!.usd)}` : ''}`, current === t, () => onPick(t)))}</ul>
             </>
           )}
           {side === 'receive' &&
@@ -225,6 +231,8 @@ function Side({ label, asset, value, balance, dark, onPick, onMax }: { label: st
 type Tok = 'XLM' | 'USDC' | 'STRK' | 'ETH' | 'SUI'
 const KLYRO_CHAINS = /^(stellar|sui|starknet)$/i
 /** The network each wallet token lives on, for its logo badge and search. */
+/** A reference price for display only. */
+const refUsd = (n: number) => (n >= 1 ? `$${n.toLocaleString('en-US', { maximumFractionDigits: 2 })}` : `$${n.toPrecision(3)}`)
 const HOME_NET: Record<Tok, string> = { XLM: 'Stellar', USDC: 'Stellar', STRK: 'Starknet', ETH: 'Starknet', SUI: 'Sui' }
 const NAMES: Record<Tok, string> = { XLM: 'Stellar Lumens', USDC: 'USD Coin', STRK: 'Starknet', ETH: 'Ether', SUI: 'Sui' }
 const onStarknet = (a: Tok, b: Tok) => a === 'STRK' || a === 'ETH' || b === 'STRK' || b === 'ETH'
@@ -256,6 +264,19 @@ function StellarSwap() {
   const [suiReview, setSuiReview] = useState<{ from: 'SUI' | 'USDC'; amount: string; minOut: string } | null>(null)
   const [from, setFrom] = useState<Tok>('XLM')
   const [to, setTo] = useState<Tok>('USDC')
+  // The market rate from CoinGecko, for comparison only: the quote above is what the swap pays. Null when either price is missing.
+  const [marketRate, setMarketRate] = useState<number | null>(null)
+  useEffect(() => {
+    const a = COINGECKO[from]
+    const b = COINGECKO[to]
+    setMarketRate(null)
+    if (!a || !b) return
+    let live = true
+    market.prices([a, b]).then((p) => live && setMarketRate(p[a]?.usd && p[b]?.usd ? p[a]!.usd / p[b]!.usd : null), () => {})
+    return () => {
+      live = false
+    }
+  }, [from, to])
   const [amount, setAmount] = useState('10')
   const [slip, setSlip] = useState(50)
   const [quote, setQuote] = useState<Quote | null>(null)
@@ -604,6 +625,7 @@ function StellarSwap() {
               ]
             : [
                 ['Rate', quote ? `1 ${from} = ${fmt(quote.price)} ${to}` : '—'],
+                ['Market rate', marketRate === null ? 'Not available' : `1 ${from} = ${fmt(marketRate)} ${to}${quote && marketRate > 0 ? `, your quote is ${(((quote.price - marketRate) / marketRate) * 100).toFixed(2)}% ${quote.price >= marketRate ? 'above' : 'below'}` : ''}`],
                 ['Minimum received', quote ? `${quote.minOut} ${to}` : '—'],
                 ['Route', `${from} → swap pool → ${to}`],
                 ['Klyro fee', quote ? `${quote.fee} ${from} (${quote.feeBps / 100}%)` : '—'],

@@ -1224,7 +1224,23 @@ export interface MdDetails {
   links: { homepage: string | null; whitepaper: string | null; explorers: string[]; subreddit: string | null }
 }
 export type MdPeriod = '1h' | '24h' | '7d' | '30d' | '90d' | '1y' | 'all'
+export interface MdAsset {
+  id: string
+  network: string
+  address: string
+  name: string
+  symbol: string
+  decimals: number
+  isNative: boolean
+  kind: string
+  coingeckoId: string | null
+  issuer: string | null
+  verification: 'verified' | 'unverified' | 'unsupported'
+  providers: { coingecko: boolean; geckoterminal: boolean }
+}
 export const marketData = {
+  assets: (network?: string) => call<{ data: MdAsset[] }>('GET', `/v1/assets?limit=100${network ? `&network=${encodeURIComponent(network)}` : ''}`),
+  asset: (id: string) => call<{ asset: MdAsset; details: MdAnswer<MdDetails> }>('GET', `/v1/assets/${encodeURIComponent(id)}`),
   listings: (page = 1, order: 'market_cap_desc' | 'volume_desc' = 'market_cap_desc') => call<MdAnswer<MdRow[]>>('GET', `/v1/market/listings?page=${page}&perPage=50&order=${order}`),
   trending: () => call<MdAnswer<MdTrending[]>>('GET', '/v1/market/trending'),
   movers: (kind: 'gainers' | 'losers') => call<MdAnswer<MdRow[]>>('GET', `/v1/market/${kind}?limit=20`),

@@ -6,7 +6,7 @@ import { ArrowDownLeft, ArrowRight, Banknote, Eye, Link2, Plus, Search, Lightbul
 import { Link } from 'react-router-dom'
 import { Allocation, Bars, LineChart, Sparkline } from '../../components/Charts'
 import { SignInPrompt, StellarGate, usePrivate, useStellarState } from '../../components/StellarGate'
-import { AnimatedNumber, Empty, Field, PageHead, Panel, cx, rise, SkeletonLines } from '../../components/ui'
+import { AnimatedNumber, Empty, Field, PageHead, Panel, Segmented, cx, rise, SkeletonLines } from '../../components/ui'
 import { setState, useStore } from '../../lib/store'
 import { COINGECKO, market, short, stellar } from '../../lib/stellar'
 import { fmtNgn, useNgnRate } from '../../lib/worth'
@@ -61,6 +61,8 @@ function Inner() {
   const symbols = ORDER.filter((s) => holdings[s] !== undefined)
   const [prices, setPrices] = useState<Record<string, { usd: number; usd_24h_change?: number }>>({})
   const [history, setHistory] = useState<{ t: number; v: number }[]>([])
+  const [range, setRange] = useState<7 | 30 | 90 | 365>(30)
+  const [gap, setGap] = useState<string[]>([])
   const rate = useNgnRate()
 
   useEffect(() => {
@@ -97,16 +99,18 @@ function Inner() {
     setState((st) => ({ ...st, netWorth: [...st.netWorth.filter((x) => x.day !== day), { day, usd: total }].slice(-365) }))
   }, [total])
 
-  // Value of what you hold now, over the last 30 days.
+  // Value of what you hold now, over the chosen range. A holding whose history could not be loaded is named and left out, never counted as zero.
   useEffect(() => {
     const held = symbols.filter((s) => holdings[s] > 0)
     if (!held.length) return
-    Promise.all(held.map((s) => market.history(COINGECKO[s], 30).then((h) => ({ s, h: h.prices ?? [] }), () => ({ s, h: [] as [number, number][] })))).then((all) => {
-      const base = all.find((a) => a.h.length)?.h ?? []
-      setHistory(base.map(([t], i) => ({ t, v: all.reduce((a, x) => a + (x.h[i]?.[1] ?? 0) * holdings[x.s], 0) })))
+    Promise.all(held.map((s) => market.history(COINGECKO[s], range).then((h) => ({ s, h: h.prices ?? [] }), () => ({ s, h: [] as [number, number][] })))).then((all) => {
+      const ok = all.filter((a) => a.h.length)
+      setGap(all.filter((a) => !a.h.length).map((a) => a.s))
+      const base = ok[0]?.h ?? []
+      setHistory(base.map(([t], i) => ({ t, v: ok.reduce((a, x) => a + (x.h[Math.min(i, x.h.length - 1)]?.[1] ?? 0) * holdings[x.s], 0) })))
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [symbols.join(), JSON.stringify(holdings)])
+  }, [symbols.join(), JSON.stringify(holdings), range])
 
   // A new wallet with nothing in it gets one clear next step instead of empty charts.
   const fresh = !!state && !extra && Object.values(holdings ?? {}).every((v) => !v)
@@ -138,7 +142,9 @@ function Inner() {
             {rate ? fmtNgn(dayChange * rate) : usd(dayChange)} today
           </p>
           <div className="mt-4">
-            <LineChart label="Value of your current holdings, last 30 days" points={history} />
+            <div className="mb-2"><Segmented value={range} onChange={setRange} options={[{ value: 7, label: '7D' }, { value: 30, label: '30D' }, { value: 90, label: '90D' }, { value: 365, label: '1Y' }]} /></div>
+            <LineChart label={`Value of your current holdings, last ${range} days`} points={history} />
+            {gap.length > 0 && <p className="mt-1 text-xs text-warn">No price history for {gap.join(', ')}, so {gap.length > 1 ? 'they are' : 'it is'} left out of this line.</p>}
           </div>
           <p className="mt-2 text-xs text-dim">
             The line is today's holdings at each day's price. {snapshots.length > 1 ? `${snapshots.length} daily snapshots of your actual net worth are saved on this device.` : ''}

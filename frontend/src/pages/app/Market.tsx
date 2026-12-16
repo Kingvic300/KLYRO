@@ -1,16 +1,19 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, ArrowLeft, RefreshCw, Search } from 'lucide-react'
 import { Button, Empty, PageHead, Panel, Segmented, Skeleton, ago, cx } from '../../components/ui'
 import { LineChart } from '../../components/Charts'
-import { marketData, type MdAnswer, type MdDetails, type MdPeriod, type MdRow, type MdTrending } from '../../lib/stellar'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { NetworkLogo, TokenLogo } from '../../components/TokenLogo'
+import { marketData, type MdAsset, type MdAnswer, type MdDetails, type MdPeriod, type MdRow, type MdTrending } from '../../lib/stellar'
 
-type Tab = 'top' | 'trending' | 'gainers' | 'losers' | 'volume'
+type Tab = 'top' | 'trending' | 'gainers' | 'losers' | 'volume' | 'klyro'
 const TABS: { value: Tab; label: string }[] = [
   { value: 'top', label: 'Top' },
   { value: 'trending', label: 'Trending' },
   { value: 'gainers', label: 'Gainers' },
   { value: 'losers', label: 'Losers' },
   { value: 'volume', label: 'Volume' },
+  { value: 'klyro', label: 'In Klyro' },
 ]
 const PERIODS: { value: MdPeriod; label: string }[] = [
   { value: '24h', label: '1D' },
@@ -86,7 +89,7 @@ function Row({ r, onOpen }: { r: MdRow | MdTrending; onOpen: () => void }) {
   )
 }
 
-function Detail({ id, onBack }: { id: string; onBack: () => void }) {
+export function Detail({ id, onBack, head }: { id: string; onBack: () => void; head?: ReactNode }) {
   const [period, setPeriod] = useState<MdPeriod>('7d')
   const d = useLoad(() => marketData.coin(id), [id])
   const h = useLoad(() => marketData.history(id, period), [id, period])
@@ -108,6 +111,7 @@ function Detail({ id, onBack }: { id: string; onBack: () => void }) {
         <Skeleton className="h-64 w-full" />
       ) : (
         <div className="space-y-4">
+          {head}
           <div className="flex items-center gap-3">
             {coin.image && <img src={coin.image} alt="" width={40} height={40} className="h-10 w-10 rounded-full" />}
             <div>
@@ -151,13 +155,74 @@ function Detail({ id, onBack }: { id: string; onBack: () => void }) {
   )
 }
 
+const NETWORK_NAME: Record<string, string> = { ethereum: 'Ethereum', base: 'Base', arbitrum: 'Arbitrum', optimism: 'Optimism', polygon: 'Polygon', avalanche: 'Avalanche', bnb: 'BNB Chain', monad: 'Monad', solana: 'Solana', stellar: 'Stellar', sui: 'Sui', starknet: 'Starknet', bitcoin: 'Bitcoin' }
+const short = (a: string) => (a.length > 18 ? `${a.slice(0, 8)}…${a.slice(-6)}` : a)
+
+/** The tokens Klyro lists, each on its own network: the same ticker on two networks is two assets. */
+function KlyroAssets() {
+  const l = useLoad(() => marketData.assets(), [])
+  if (l.loading && !l.data) return <div className="space-y-3 p-2">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-10 w-full" />)}</div>
+  if (l.error && !l.data) return <Empty icon={<AlertTriangle size={18} />} title="Could not load Klyro assets" action={<Button onClick={l.retry}>Try again</Button>}>{l.error}</Empty>
+  return (
+    <ul className="divide-y divide-line">
+      {(l.data?.data ?? []).map((a) => (
+        <li key={a.id}>
+          <Link to={`/app/asset/${encodeURIComponent(a.id)}`} className="flex items-center gap-3 px-4 py-3 transition hover:bg-raise">
+            <TokenLogo symbol={a.symbol} network={NETWORK_NAME[a.network]} className="size-8" />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-medium">{a.symbol} <span className="font-normal text-dim">on {NETWORK_NAME[a.network] ?? a.network}</span></span>
+              <span className="block truncate text-xs text-dim">{a.name}, {a.isNative ? 'the network coin' : short(a.address)}</span>
+            </span>
+            <span className={cx('text-xs', a.verification === 'verified' ? 'text-ok' : 'text-warn')}>{a.verification === 'verified' ? 'Verified' : 'Not verified'}</span>
+          </Link>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** One Klyro asset by network and address: what it is, where it lives, and its market data if CoinGecko has it. */
+export function AssetPage() {
+  const { assetId = '' } = useParams()
+  const nav = useNavigate()
+  const a = useLoad(() => marketData.asset(assetId), [assetId])
+  const asset: MdAsset | undefined = a.data?.asset
+  if (a.error && !asset)
+    return (
+      <Panel>
+        <Empty icon={<AlertTriangle size={18} />} title="No market data for this asset" action={<Button onClick={() => nav('/app/market')}>Back to Market</Button>}>
+          {a.error}
+        </Empty>
+      </Panel>
+    )
+  if (!asset || !asset.coingeckoId) return <Skeleton className="h-64 w-full" />
+  return (
+    <Detail
+      id={asset.coingeckoId}
+      onBack={() => nav('/app/market')}
+      head={
+        <Panel>
+          <div className="flex items-center gap-3">
+            <NetworkLogo network={NETWORK_NAME[asset.network] ?? asset.network} className="size-8" />
+            <div className="min-w-0 text-sm">
+              <p className="font-medium">{asset.symbol} on {NETWORK_NAME[asset.network] ?? asset.network}</p>
+              <p className="truncate text-dim">{asset.isNative ? 'The network coin' : asset.address}</p>
+              <p className="text-dim">{asset.decimals} decimals{asset.issuer ? `, issued by ${asset.issuer}` : ''}, {asset.verification === 'verified' ? 'verified by Klyro' : 'not verified'}</p>
+            </div>
+          </div>
+        </Panel>
+      }
+    />
+  )
+}
+
 /** Live prices, movers and charts from CoinGecko. The server holds the key; this page only reads. */
 export default function Market() {
   const [tab, setTab] = useState<Tab>('top')
   const [q, setQ] = useState('')
   const [open, setOpen] = useState<string | null>(null)
   const list = useLoad<MdAnswer<(MdRow | MdTrending)[]>>(
-    () => (tab === 'top' ? marketData.listings(1) : tab === 'volume' ? marketData.listings(1, 'volume_desc') : tab === 'trending' ? marketData.trending() : marketData.movers(tab)),
+    () => (tab === 'klyro' ? Promise.resolve({ data: [], source: '', at: new Date().toISOString(), stale: false }) : tab === 'top' ? marketData.listings(1) : tab === 'volume' ? marketData.listings(1, 'volume_desc') : tab === 'trending' ? marketData.trending() : marketData.movers(tab)),
     [tab],
   )
   const rows = useMemo(() => {
@@ -177,9 +242,9 @@ export default function Market() {
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter this list" aria-label="Filter this list" className="w-full rounded-full bg-raise py-2 pl-9 pr-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ink/30" />
         </label>
       </div>
-      <div className="mb-2"><Freshness a={list.data} /></div>
+      {tab !== 'klyro' && <div className="mb-2"><Freshness a={list.data} /></div>}
       <Panel>
-        {list.loading && !list.data ? (
+        {tab === 'klyro' ? <KlyroAssets /> : list.loading && !list.data ? (
           <div className="space-y-3 p-2">{Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="h-10 w-full" />)}</div>
         ) : list.error && !list.data ? (
           <Empty icon={<AlertTriangle size={18} />} title="Market data is not available" action={<Button onClick={list.retry}>Try again</Button>}>
