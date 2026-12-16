@@ -19,8 +19,8 @@ as native USDC on Ethereum, Base, Arbitrum and six more EVM chains over Circle's
 reach Solana, Sui, Aptos and others through NEAR Intents.
 
 There is no seed phrase to write down, and you never hold XLM for gas. Klyro sponsors account
-creation, bridges, cash-outs and a daily allowance of transactions. After that, the fee is taken in
-USDC in the same transaction.
+creation, bridges and cash-outs. For a send, the network fee is a small amount taken in USDC in the same
+transaction.
 
 ## Why Klyro
 
