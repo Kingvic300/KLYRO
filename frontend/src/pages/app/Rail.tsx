@@ -320,20 +320,23 @@ function GetPaid({ name }: { name?: string | null }) {
     setTimeout(() => setCopied(false), 1600)
   }
   // The QR gets the room first; the caption under it shows only when there is height to spare.
-  const caption = box.h >= 72 + 22
+  const caption = box.h >= 64 + 22
   const qr = Math.floor(Math.min(184, box.w, caption ? box.h - 22 : box.h - 4))
   return (
     <div className="flex min-h-0 flex-1 flex-col rounded-[16px] bg-raise p-3">
       <p className="text-xs text-dim">Get paid</p>
       <p className="mt-0.5 truncate font-display text-base font-semibold">{name ? `@${name}` : 'Your Klyro link'}</p>
       <div ref={areaRef} data-qr-area className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1.5 overflow-hidden">
-        {svg && qr >= 72 && (
+        {svg && qr >= 56 ? (
           <>
             <div role="img" aria-label="QR code of your pay link" className="rounded-xl bg-white p-1.5" style={{ width: qr, height: qr }}>
               <div className="size-full [&_svg]:size-full" dangerouslySetInnerHTML={{ __html: svg }} />
             </div>
             {caption && <p className="text-xs text-dim">Scan with any phone camera to pay</p>}
           </>
+        ) : (
+          // Too little height for a scannable code: show the link itself so the card is never an empty box.
+          <p className="w-full truncate rounded-lg bg-panel px-2.5 py-1.5 text-center font-mono text-[11px] text-dim">{url.replace(/^https?:\/\//, '')}</p>
         )}
       </div>
       <div className="mt-2 flex shrink-0 gap-1.5">
