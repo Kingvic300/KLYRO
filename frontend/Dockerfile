@@ -15,5 +15,7 @@ RUN npm run build -w sdk && npm run build -w frontend
 
 FROM nginxinc/nginx-unprivileged:1.29-alpine
 COPY --from=build /app/frontend/dist /usr/share/nginx/html
-COPY frontend/nginx.conf /etc/nginx/conf.d/default.conf
+# The image fills KLYRO_API_ORIGIN into this when it starts (nginx's own template step).
+ENV KLYRO_API_ORIGIN=https://api.klyro.usestakesync.xyz
+COPY frontend/nginx.conf /etc/nginx/templates/default.conf.template
 EXPOSE 8080

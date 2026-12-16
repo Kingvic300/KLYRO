@@ -22,6 +22,7 @@ import { DeveloperController } from './controller/developer.controller'
 import { EmailController } from './controller/email.controller'
 import { EvmController, EvmWalletController, EvmWalletHomeController } from './controller/evm.controller'
 import { HealthController } from './controller/health.controller'
+import { OgController } from './controller/og.controller'
 import { LegacyController } from './controller/legacy.controller'
 import { MarketController } from './controller/market.controller'
 import { MerchantsController } from './controller/merchants.controller'
@@ -108,6 +109,7 @@ export class AppModule {
         module: AppModule,
         controllers: [
         HealthController,
+        OgController,
         StellarController,
         StellarEmailController,
         WalletPaymentsController,
