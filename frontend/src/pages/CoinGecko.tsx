@@ -343,6 +343,12 @@ function Steps() {
 }
 
 /** Where Klyro uses CoinGecko, which endpoints, and the calls it is making right now. Nothing here is a person's address or search. */
+const SHOTS = [
+  { name: 'Market', src: '/coingecko/market.webp', h: 674, what: 'Top coins, movers and prices that update live.', endpoints: ['/coins/markets'] },
+  { name: 'Rates', src: '/coingecko/rates.webp', h: 709, what: 'What each coin is worth in naira, with a month of history.', endpoints: ['/coins/{coin}/market_chart'] },
+  { name: 'Sell check', src: '/coingecko/sell-check.webp', h: 432, what: 'What selling a Solana token would really fetch.', endpoints: ['/onchain/networks/solana/tokens/{mint}', '/onchain/networks/solana/tokens/{mint}/pools'] },
+] as const
+
 export function CoinGeckoBody() {
   const [info, setInfo] = useState<Info | null>(null)
   const [error, setError] = useState('')
@@ -539,6 +545,25 @@ export function CoinGeckoBody() {
               ))}
             </ul>
           )}
+        </Panel>
+      </div>
+
+      <div className="xl:col-span-2">
+        <Panel label="See it in Klyro">
+          <div className="grid gap-5 p-5 md:grid-cols-3">
+            {SHOTS.map((x) => (
+              <figure key={x.name} className="min-w-0 space-y-2">
+                <img src={x.src} alt={`The ${x.name} screen in Klyro`} width={880} height={x.h} loading="lazy" className="w-full rounded-xl border border-line" />
+                <figcaption className="space-y-1">
+                  <span className="block font-display text-[15px] font-semibold">{x.name}</span>
+                  <span className="block text-sm text-dim">{x.what}</span>
+                  {x.endpoints.map((e) => (
+                    <code key={e} className="mr-1 inline-block rounded-md bg-raise px-2 py-0.5 font-mono text-[11px]">{e}</code>
+                  ))}
+                </figcaption>
+              </figure>
+            ))}
+          </div>
         </Panel>
       </div>
 
