@@ -10,7 +10,7 @@ import { StellarGate } from '../../components/StellarGate'
 import { MakeBitcoin } from '../../components/MakeBitcoin'
 import { ownAddressFor } from '../../lib/ownAddress'
 import { useMySolana } from '../../lib/solanaWallet'
-import { refreshStarknet, useStarknetConfig, useWalletBalances } from '../../components/StarknetState'
+import { refreshStarknet, useStarknetConfig, useStarknetState, useWalletBalances } from '../../components/StarknetState'
 import { reviewStellar } from '../../components/StellarReview'
 import { toast } from '../../components/Toast'
 
@@ -271,9 +271,10 @@ function StellarSwap() {
   const [crossQuote, setCrossQuote] = useState<{ amountOut: string; minOut: string; timeEstimateSecs: number | null } | null>(null)
   const [suiPay, setSuiPay] = useState<{ id: string; to: string; asset: 'SUI' | 'USDC'; amount: string } | null>(null)
   const mySolana = useMySolana()[0] ?? null
+  const myStarknet = (useStarknetState().state as { address?: string } | null)?.address ?? null
   const onOther = async (d: BridgeDestination) => {
     setPicking(null)
-    const r = await ownAddressFor(d.chain, { solana: mySolana, sui: suiHome?.address }).catch(() => null)
+    const r = await ownAddressFor(d.chain, { solana: mySolana, sui: suiHome?.address, starknet: myStarknet }).catch(() => null)
     if (r === 'needBtc') return setMakeBtc(d)
     if (r) return setDest({ ...r, assetId: d.assetId, symbol: d.symbol, chainName: d.chainName, own: true })
     // No wallet of yours on that chain: the address is typed right here.

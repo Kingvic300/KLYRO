@@ -662,6 +662,8 @@ export class StellarService {
     if (merchantFee)
       risks.push({ level: 'info', code: 'merchant_fee', title: `${merchantFee.merchant} receives ${merchantFee.transfer} ${merchantFee.asset}`, explain: `You pay ${(original as { amount: string }).amount} ${merchantFee.asset}. Klyro's ${ctx.cfg.MERCHANT_FEE_BPS / 100}% merchant fee (${merchantFee.amount} ${merchantFee.asset}) comes out of what ${merchantFee.merchant} receives; it costs you nothing extra.` })
     if (fee?.asset === 'XLM') risks.push({ level: 'info', code: 'fee_in_xlm', title: `Network fee: ${fee.amount} XLM`, explain: 'You have no USDC for the network fee, so it is paid in XLM, in this same transaction.' })
+    if (later && (await feesOwed(ctx, i.account)) + laterFee > toUnits(String(ctx.cfg.STELLAR_MAX_FEES_OWED_USDC)))
+      risks.push({ level: 'block', code: 'fees_owed_cap', title: 'Approve this one on your phone', explain: 'Fees from earlier PIN payments are still unpaid. A payment approved on your phone settles them, then PIN payments work again.' })
     if (laterFee > 0n) risks.push({ level: 'info', code: 'fee_later', title: `Network fee: ${fromUnits(laterFee)} USDC, paid later`, explain: 'A wallet PIN payment cannot carry its fee. It is added to your fees owed and paid with your next payment approved on your phone.' })
     if (fee?.owed) risks.push({ level: 'info', code: 'fees_owed', title: `Includes ${fee.owed} USDC of earlier fees`, explain: 'Fees from earlier settings changes, swaps or approvals were left unpaid. This transaction settles them.' })
     if (swapFee > 0n && original.type === 'swap')

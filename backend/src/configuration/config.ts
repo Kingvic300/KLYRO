@@ -231,6 +231,8 @@ const Env = z.object({
   STELLAR_MAX_FEE_STROOPS: int.default(10_000_000),
   /** Transactions per account per day whose fee Klyro pays (account creation, cash-outs and bridges never count). Past that the user pays every fee, in USDC (or XLM without USDC). 0: every send pays. */
   STELLAR_SPONSORED_PER_DAY: int.default(0),
+  /** Most network fees a wallet may owe from PIN payments before the next one has to be approved on the phone (USDC). */
+  STELLAR_MAX_FEES_OWED_USDC: z.coerce.number().min(0).default(0.25),
   /** Klyro's fee on an XLM ⇄ USDC swap, in basis points of the amount swapped (20 = 0.2%). Taken from the input in the same transaction as the swap. */
   STELLAR_SWAP_FEE_BPS: int.max(500).default(20),
   /** Settings changes per account per day whose fee Klyro pays (they cannot carry a fee). Past this, more are refused until 00:00 UTC; lock and unlock always go through. */
