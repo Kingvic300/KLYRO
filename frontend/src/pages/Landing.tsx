@@ -341,11 +341,12 @@ const compare: [string, string, string][] = [
   ['Spending', 'One key can empty the wallet', 'Daily and per-transfer limits in USDC'],
 ]
 
-const phases = [
-  { p: 'Phase 1', t: 'Smart wallet foundation', now: true },
-  { p: 'Phase 2', t: 'Guardians, timelocks, session keys' },
-  { p: 'Phase 3', t: 'SDK, docs and sponsored fees' },
-  { p: 'Phase 4', t: 'Wallet policies' },
+const phases: { p: string; t: string; done?: boolean; now?: boolean }[] = [
+  { p: 'Phase 1', t: 'Smart wallet foundation', done: true },
+  { p: 'Phase 2', t: 'Guardians, timelocks, session keys', done: true },
+  { p: 'Phase 3', t: 'SDK, API and app keys', done: true },
+  { p: 'Phase 4', t: 'Wallet policies: limits, allowlist, lock', done: true },
+  { p: 'Phase 5', t: 'One USDC balance across every chain', now: true },
 ]
 
 function useSolPrice() {
@@ -416,7 +417,10 @@ export default function Landing() {
             Solana slot <span className='font-mono text-fg tabular-nums'>{slot ? slot.toLocaleString() : '—'}</span>
           </span>
           <span className='text-dim'>
-            SOL <span className='font-mono text-fg tabular-nums'>{price ? `${fmtUsd(price)} USDC` : '—'}</span>
+            SOL <span className='font-mono text-fg tabular-nums'>{price ? `${fmtUsd(price)} USDC` : '—'}</span>{' '}
+            <Link to='/coingecko' className='underline underline-offset-2 hover:text-fg'>
+              via CoinGecko
+            </Link>
           </span>
           <span className='text-dim'>Seed phrases to write down: <span className='font-semibold text-fg'>none</span></span>
         </div>
@@ -591,6 +595,41 @@ const { order } = await r.json()
         </div>
       </section>
 
+      {/* CoinGecko */}
+      <section id='coingecko' className={cx(wrap, 'scroll-mt-24 border-t border-line py-16 sm:py-24')}>
+        <div className='grid gap-10 lg:grid-cols-[1fr_1.1fr] lg:items-center'>
+          <div>
+            <motion.h2 {...rise} className='max-w-xl font-display text-4xl font-bold tracking-[-0.03em] sm:text-5xl'>
+              Prices and token checks by CoinGecko
+            </motion.h2>
+            <motion.p {...rise} className='mt-5 max-w-xl text-lg leading-relaxed text-dim'>
+              Every balance in dollars and naira, every chart, and the check that tells you whether a Solana token can really be sold comes from the CoinGecko API. See each screen that uses it and the calls it makes, live.
+            </motion.p>
+            <motion.div {...rise} className='mt-7 flex flex-wrap gap-3'>
+              <Link to='/coingecko' className='inline-flex h-12 items-center rounded-full bg-acid px-6 font-semibold text-on-acid'>
+                See CoinGecko in Klyro
+              </Link>
+              <Link to='/solana' className='inline-flex h-12 items-center rounded-full border border-line px-6 font-medium'>
+                Check a Solana token
+              </Link>
+            </motion.div>
+          </div>
+          <motion.ul {...rise} className='grid gap-3 sm:grid-cols-2'>
+            {[
+              ['Solana tokens', 'Any address, long-tail tokens included, priced from on-chain pools.'],
+              ['Sell check', 'What a sale would really fetch, plus honeypot, mint and freeze flags.'],
+              ['Balances in naira', 'Your wallet priced in dollars and naira, with price history.'],
+              ['Network fees', 'Gas coin prices set what a fee costs, shown before you confirm.'],
+            ].map(([t, d]) => (
+              <li key={t} className='rounded-2xl bg-raise p-5'>
+                <p className='font-display text-lg font-semibold'>{t}</p>
+                <p className='mt-1 text-sm leading-relaxed text-dim'>{d}</p>
+              </li>
+            ))}
+          </motion.ul>
+        </div>
+      </section>
+
       {/* Roadmap */}
       <section id='roadmap' className={cx(wrap, 'scroll-mt-24 border-t border-line py-16 sm:py-28')}>
         <motion.h2 {...rise} className='font-display text-4xl font-bold tracking-[-0.03em] sm:text-5xl'>
@@ -598,14 +637,15 @@ const { order } = await r.json()
         </motion.h2>
         <div className='relative mt-14'>
           <div className='absolute top-[11px] right-0 left-0 hidden h-0.5 bg-line md:block' />
-          <motion.div initial={{ scaleX: 0 }} whileInView={{ scaleX: 0.125 }} viewport={{ once: true }} transition={{ duration: 1.2, ease }} className='absolute top-[11px] right-0 left-0 hidden h-0.5 origin-left bg-acid-ink md:block' />
-          <ol className='grid gap-8 md:grid-cols-4'>
+          <motion.div initial={{ scaleX: 0 }} whileInView={{ scaleX: 0.8 }} viewport={{ once: true }} transition={{ duration: 1.2, ease }} className='absolute top-[11px] right-0 left-0 hidden h-0.5 origin-left bg-acid-ink md:block' />
+          <ol className='grid gap-8 md:grid-cols-5'>
             {phases.map((ph, i) => (
               <motion.li key={ph.p} initial={{ opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ delay: 0.2 + i * 0.1 }} className='relative'>
-                <span className={cx('relative z-10 block size-6 rounded-full border-4 border-ink', ph.now ? 'bg-acid ring-4 ring-acid/30' : 'bg-line-strong')} />
+                <span className={cx('relative z-10 block size-6 rounded-full border-4 border-ink', ph.now ? 'bg-acid ring-4 ring-acid/30' : ph.done ? 'bg-acid-ink' : 'bg-line-strong')} />
                 <p className='mt-4 text-sm text-dim'>
                   {ph.p}
                   {ph.now && <span className='ml-2 rounded-full bg-acid px-2 py-0.5 text-xs font-semibold text-on-acid'>Now</span>}
+                  {ph.done && <span className='ml-2 rounded-full bg-raise px-2 py-0.5 text-xs font-semibold text-dim'>Done</span>}
                 </p>
                 <p className='mt-1 font-display text-xl font-semibold'>{ph.t}</p>
               </motion.li>
