@@ -1195,6 +1195,8 @@ export interface MdRow {
   change30d: number | null
   marketCapUsd: string | null
   volume24hUsd: string | null
+  high24hUsd: string | null
+  low24hUsd: string | null
 }
 export interface MdTrending {
   coinId: string

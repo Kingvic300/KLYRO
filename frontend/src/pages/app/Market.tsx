@@ -1,18 +1,19 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, ArrowLeft, RefreshCw, Search } from 'lucide-react'
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AlertTriangle, ArrowDownRight, ArrowLeft, ArrowUpRight, Flame, RefreshCw, Search } from 'lucide-react'
+import gsap from 'gsap'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Button, Empty, PageHead, Panel, Segmented, Skeleton, ago, cx } from '../../components/ui'
 import { LineChart } from '../../components/Charts'
-import { Link, useNavigate, useParams } from 'react-router-dom'
 import { NetworkLogo, TokenLogo } from '../../components/TokenLogo'
 import { marketData, type MdAsset, type MdAnswer, type MdDetails, type MdPeriod, type MdRow, type MdTrending } from '../../lib/stellar'
 
-type Tab = 'top' | 'trending' | 'gainers' | 'losers' | 'volume' | 'klyro'
+type Tab = 'top' | 'volume' | 'gainers' | 'losers' | 'trending' | 'klyro'
 const TABS: { value: Tab; label: string }[] = [
-  { value: 'top', label: 'Top' },
-  { value: 'trending', label: 'Trending' },
+  { value: 'top', label: 'Market cap' },
+  { value: 'volume', label: 'Volume' },
   { value: 'gainers', label: 'Gainers' },
   { value: 'losers', label: 'Losers' },
-  { value: 'volume', label: 'Volume' },
+  { value: 'trending', label: 'Trending' },
   { value: 'klyro', label: 'In Klyro' },
 ]
 const PERIODS: { value: MdPeriod; label: string }[] = [
@@ -24,7 +25,7 @@ const PERIODS: { value: MdPeriod; label: string }[] = [
   { value: 'all', label: 'All' },
 ]
 
-/** A price as text: more digits for tiny prices, and "no price" (never $0) when there is none. */
+/** A price as text: more digits for tiny prices, and "No price" (never $0) when there is none. */
 export const money = (s: string | null | undefined) => {
   if (s == null) return 'No price'
   const n = Number(s)
@@ -33,23 +34,31 @@ export const money = (s: string | null | undefined) => {
   return `$${n.toPrecision(3).replace(/\.?0+$/, '')}`.replace(/e-(\d+)/, (_m, e) => `×10⁻${e}`)
 }
 const compact = (s: string | null | undefined) => (s == null ? '—' : `$${new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 }).format(Number(s))}`)
-export function Change({ v }: { v: number | null | undefined }) {
+const count = (s: string | null | undefined, empty = '—') => (s == null ? empty : new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 }).format(Number(s)))
+
+export function Change({ v, arrow }: { v: number | null | undefined; arrow?: boolean }) {
   if (v == null) return <span className="text-dim">—</span>
-  return <span className={cx('tabular-nums', v >= 0 ? 'text-ok' : 'text-bad')}>{`${v >= 0 ? '+' : ''}${v.toFixed(2)}%`}</span>
+  const up = v >= 0
+  return (
+    <span className={cx('inline-flex items-center gap-0.5 tabular-nums', up ? 'text-ok' : 'text-bad')}>
+      {arrow && (up ? <ArrowUpRight size={13} /> : <ArrowDownRight size={13} />)}
+      {`${up ? '+' : ''}${v.toFixed(2)}%`}
+    </span>
+  )
 }
 
-/** Says when the numbers are old, and that a price here is a reference, not what a swap will pay. */
-function Freshness({ a }: { a: { at: string; stale: boolean; source: string } | null }) {
+/** Says when numbers are old, and that a price here is a reference, never what a swap will pay. */
+function Freshness({ a }: { a: { at: string; stale: boolean } | null }) {
   if (!a) return null
   return (
     <p className={cx('text-xs', a.stale ? 'text-warn' : 'text-dim')} role={a.stale ? 'status' : undefined}>
       {a.stale ? 'CoinGecko is not answering, so these are the last prices we had, from ' : 'Prices from CoinGecko, updated '}
-      {ago(new Date(a.at).getTime())}. These are reference prices; a swap shows its own quote.
+      {ago(new Date(a.at).getTime())}. Reference prices only: a swap shows its own quote.
     </p>
   )
 }
 
-function useLoad<T>(load: () => Promise<T>, deps: unknown[]) {
+function useLoad<T>(load: () => Promise<T>, deps: unknown[], every = 0) {
   const [state, set] = useState<{ data: T | null; error: string | null; loading: boolean }>({ data: null, error: null, loading: true })
   const [n, setN] = useState(0)
   useEffect(() => {
@@ -64,91 +73,205 @@ function useLoad<T>(load: () => Promise<T>, deps: unknown[]) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, n])
+  // Quiet refresh while the page is open and visible: the numbers move, the page does not jump.
+  useEffect(() => {
+    if (!every) return
+    const t = setInterval(() => document.visibilityState === 'visible' && setN((x) => x + 1), every)
+    return () => clearInterval(t)
+  }, [every])
   return { ...state, retry: useCallback(() => setN((x) => x + 1), []) }
 }
 
-function Row({ r, onOpen }: { r: MdRow | MdTrending; onOpen: () => void }) {
-  const full = 'change24h' in r ? r : null
+/** A price that blinks green or red when it moves, so a live page shows that it is live. */
+function Price({ value, className }: { value: string | null; className?: string }) {
+  const el = useRef<HTMLSpanElement>(null)
+  const prev = useRef<string | null>(value)
+  useEffect(() => {
+    if (prev.current !== null && value !== null && prev.current !== value && el.current && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const up = Number(value) > Number(prev.current)
+      gsap.fromTo(el.current, { backgroundColor: up ? 'rgba(34,197,94,.35)' : 'rgba(239,68,68,.35)' }, { backgroundColor: 'rgba(0,0,0,0)', duration: 1.2, ease: 'power2.out', clearProps: 'backgroundColor' })
+    }
+    prev.current = value
+  }, [value])
+  return <span ref={el} className={cx('rounded px-1 tabular-nums', className)}>{money(value)}</span>
+}
+
+/** Where the price sits between today's low and high. */
+function Range({ low, high, now }: { low: string | null; high: string | null; now: string | null }) {
+  const [l, h, n] = [low, high, now].map(Number)
+  if (low == null || high == null || now == null || !(h! > l!)) return <span className="text-dim">—</span>
+  const at = Math.min(1, Math.max(0, (n! - l!) / (h! - l!)))
   return (
-    <li>
-      <button onClick={onOpen} className="flex w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-raise focus-visible:bg-raise">
-        <span className="w-6 text-xs tabular-nums text-dim">{r.rank ?? ''}</span>
-        {r.image ? <img src={r.image} alt="" width={28} height={28} loading="lazy" className="h-7 w-7 rounded-full" /> : <span className="h-7 w-7 rounded-full bg-raise" />}
-        <span className="min-w-0 flex-1">
-          <span className="block truncate font-medium">{r.name}</span>
-          <span className="text-xs text-dim">{r.symbol}</span>
-        </span>
-        <span className="text-right">
-          <span className="block tabular-nums">{money(r.priceUsd)}</span>
-          {full && <Change v={full.change24h} />}
-        </span>
-        {full && <span className="hidden w-24 text-right text-sm tabular-nums text-dim sm:block">{compact(full.marketCapUsd)}</span>}
-        {full && <span className="hidden w-24 text-right text-sm tabular-nums text-dim md:block">{compact(full.volume24hUsd)}</span>}
-      </button>
-    </li>
+    <span className="block w-full" title={`Today: ${money(low)} to ${money(high)}`}>
+      <span className="relative block h-1 rounded-full bg-raise">
+        <span className="absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-fg ring-2 ring-ink" style={{ left: `${at * 100}%` }} />
+      </span>
+    </span>
+  )
+}
+
+function Coin({ r, size = 'size-8' }: { r: { image: string | null; name: string; symbol: string }; size?: string }) {
+  return r.image ? <img src={r.image} alt="" loading="lazy" className={cx(size, 'shrink-0 rounded-full')} /> : <span className={cx(size, 'shrink-0 rounded-full bg-raise')} />
+}
+
+/** The three biggest coins, large, as the first thing on the page. */
+function Headline({ rows, onOpen }: { rows: MdRow[]; onOpen: (id: string) => void }) {
+  return (
+    <div className="grid gap-3 sm:grid-cols-3">
+      {rows.slice(0, 3).map((r) => (
+        <button key={r.coinId} onClick={() => onOpen(r.coinId)} className="group rounded-3xl bg-raise p-4 text-left transition hover:-translate-y-0.5 hover:bg-raise/70 focus-visible:ring-2 focus-visible:ring-fg/30">
+          <span className="flex items-center gap-2.5">
+            <Coin r={r} />
+            <span className="font-medium">{r.name}</span>
+            <span className="text-xs text-dim">{r.symbol}</span>
+            <span className="ml-auto"><Change v={r.change24h} arrow /></span>
+          </span>
+          <span className="mt-3 block font-display text-3xl font-semibold tracking-tight"><Price value={r.priceUsd} /></span>
+          <span className="mt-3 block"><Range low={r.low24hUsd} high={r.high24hUsd} now={r.priceUsd} /></span>
+          <span className="mt-1.5 flex justify-between text-[11px] text-dim"><span>{money(r.low24hUsd)}</span><span>24h range</span><span>{money(r.high24hUsd)}</span></span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function Table({ rows, onOpen, trending }: { rows: (MdRow | MdTrending)[]; onOpen: (id: string) => void; trending: boolean }) {
+  return (
+    <div role="table" aria-label="Coins">
+      <div role="row" className="sticky top-0 z-10 hidden grid-cols-[2rem_minmax(0,1.6fr)_1fr_5rem_5rem_5rem_6rem_6rem_7rem] items-center gap-3 border-b border-line bg-ink/90 px-4 py-2 text-xs text-dim backdrop-blur lg:grid">
+        <span role="columnheader">#</span><span role="columnheader">Coin</span><span role="columnheader" className="text-right">Price</span>
+        <span role="columnheader" className="text-right">1h</span><span role="columnheader" className="text-right">24h</span><span role="columnheader" className="text-right">7d</span>
+        <span role="columnheader" className="text-right">Volume</span><span role="columnheader" className="text-right">Market cap</span><span role="columnheader">Today's range</span>
+      </div>
+      <ul className="divide-y divide-line">
+        {rows.map((r) => {
+          const f = 'change24h' in r ? r : null
+          return (
+            <li key={r.coinId} role="row">
+              <button onClick={() => onOpen(r.coinId)} className="grid w-full grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 text-left transition hover:bg-raise focus-visible:bg-raise lg:grid-cols-[2rem_minmax(0,1.6fr)_1fr_5rem_5rem_5rem_6rem_6rem_7rem]">
+                <span className="text-xs tabular-nums text-dim">{r.rank ?? ''}</span>
+                <span className="flex min-w-0 items-center gap-3">
+                  <Coin r={r} />
+                  <span className="min-w-0"><span className="block truncate font-medium">{r.name}</span><span className="text-xs text-dim">{r.symbol}</span></span>
+                </span>
+                <span className="text-right"><Price value={r.priceUsd} className="block" />{f && <span className="text-xs lg:hidden"><Change v={f.change24h} /></span>}</span>
+                {f ? (
+                  <>
+                    <span className="hidden text-right text-sm lg:block"><Change v={f.change1h} /></span>
+                    <span className="hidden text-right text-sm lg:block"><Change v={f.change24h} /></span>
+                    <span className="hidden text-right text-sm lg:block"><Change v={f.change7d} /></span>
+                    <span className="hidden text-right text-sm tabular-nums text-dim lg:block">{compact(f.volume24hUsd)}</span>
+                    <span className="hidden text-right text-sm tabular-nums text-dim lg:block">{compact(f.marketCapUsd)}</span>
+                    <span className="hidden lg:block"><Range low={f.low24hUsd} high={f.high24hUsd} now={f.priceUsd} /></span>
+                  </>
+                ) : (
+                  trending && <span className="hidden text-right text-xs text-dim lg:col-span-6 lg:block">Trending on CoinGecko right now</span>
+                )}
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
+
+/** Side rail: what people are looking at, and the day's biggest moves. */
+function Rail({ trending, gainers, losers, onOpen }: { trending?: MdTrending[]; gainers?: MdRow[]; losers?: MdRow[]; onOpen: (id: string) => void }) {
+  const list = (title: string, icon: ReactNode, rows: (MdRow | MdTrending)[] | undefined) => (
+    <Panel>
+      <h3 className="mb-2 flex items-center gap-1.5 px-1 text-sm font-medium">{icon}{title}</h3>
+      {!rows ? <Skeleton className="h-24 w-full" /> : rows.length === 0 ? <p className="px-1 text-sm text-dim">Nothing right now.</p> : (
+        <ul>
+          {rows.slice(0, 5).map((r) => (
+            <li key={r.coinId}>
+              <button onClick={() => onOpen(r.coinId)} className="flex w-full items-center gap-2.5 rounded-xl px-1 py-1.5 text-left hover:bg-raise">
+                <Coin r={r} size="size-6" />
+                <span className="min-w-0 flex-1 truncate text-sm">{r.name}</span>
+                {'change24h' in r ? <Change v={r.change24h} /> : <span className="text-sm tabular-nums text-dim">{money(r.priceUsd)}</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
+  )
+  return (
+    <aside className="space-y-3">
+      {list('Trending', <Flame size={14} className="text-warn" />, trending)}
+      {list('Biggest gainers', <ArrowUpRight size={14} className="text-ok" />, gainers)}
+      {list('Biggest losers', <ArrowDownRight size={14} className="text-bad" />, losers)}
+    </aside>
   )
 }
 
 export function Detail({ id, onBack, head }: { id: string; onBack: () => void; head?: ReactNode }) {
   const [period, setPeriod] = useState<MdPeriod>('7d')
-  const d = useLoad(() => marketData.coin(id), [id])
+  const d = useLoad(() => marketData.coin(id), [id], 30_000)
   const h = useLoad(() => marketData.history(id, period), [id, period])
   const coin: MdDetails | undefined = d.data?.data
   const points = useMemo(() => (h.data?.data.points ?? []).map((p) => ({ t: p.t, v: Number(p.p) })), [h.data])
+  const move = points.length > 1 && points[0]!.v > 0 ? ((points[points.length - 1]!.v - points[0]!.v) / points[0]!.v) * 100 : null
   const perf: [string, number | null | undefined][] = coin ? [['1h', coin.performance.h1], ['24h', coin.performance.h24], ['7d', coin.performance.d7], ['30d', coin.performance.d30], ['1y', coin.performance.y1]] : []
+  const stat = (k: string, v: string) => <div key={k} className="flex justify-between gap-4 py-2"><dt className="text-dim">{k}</dt><dd className="text-right tabular-nums">{v}</dd></div>
   return (
     <div>
-      <button onClick={onBack} className="mb-3 inline-flex items-center gap-1 text-sm text-dim hover:text-ink">
-        <ArrowLeft size={14} /> Market
-      </button>
+      <button onClick={onBack} className="mb-4 inline-flex items-center gap-1 text-sm text-dim hover:text-fg"><ArrowLeft size={14} /> Market</button>
       {d.error && !coin ? (
-        <Panel>
-          <Empty icon={<AlertTriangle size={18} />} title="Could not load this coin" action={<Button onClick={d.retry}>Try again</Button>}>
-            {d.error}
-          </Empty>
-        </Panel>
+        <Panel><Empty icon={<AlertTriangle size={18} />} title="Could not load this coin" action={<Button onClick={d.retry}>Try again</Button>}>{d.error}</Empty></Panel>
       ) : !coin ? (
-        <Skeleton className="h-64 w-full" />
+        <Skeleton className="h-96 w-full" />
       ) : (
-        <div className="space-y-4">
-          {head}
-          <div className="flex items-center gap-3">
-            {coin.image && <img src={coin.image} alt="" width={40} height={40} className="h-10 w-10 rounded-full" />}
-            <div>
-              <h2 className="text-xl font-semibold">{coin.name} <span className="text-base font-normal text-dim">{coin.symbol}</span></h2>
-              <p className="text-2xl tabular-nums">{money(coin.priceUsd)}</p>
-            </div>
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
+          <div className="min-w-0 space-y-4">
+            {head}
+            <Panel>
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  {coin.image && <img src={coin.image} alt="" className="size-11 rounded-full" />}
+                  <div>
+                    <h2 className="text-lg font-semibold leading-tight">{coin.name} <span className="font-normal text-dim">{coin.symbol}</span></h2>
+                    <p className="font-display text-4xl font-semibold tracking-tight"><Price value={coin.priceUsd} /></p>
+                  </div>
+                </div>
+                <div className="text-right text-sm"><Change v={move} arrow /><p className="text-xs text-dim">over {PERIODS.find((p) => p.value === period)?.label}</p></div>
+              </div>
+              <div className="my-4"><Segmented value={period} options={PERIODS} onChange={setPeriod} /></div>
+              {h.loading && !h.data ? <Skeleton className="h-56 w-full" /> : h.error && !h.data ? (
+                <Empty icon={<AlertTriangle size={18} />} title="No chart right now" action={<Button onClick={h.retry}>Try again</Button>}>{h.error}</Empty>
+              ) : (
+                <LineChart points={points} height={260} label={`${coin.name} price`} format={(n) => money(String(n))} />
+              )}
+              <div className="mt-3"><Freshness a={h.data ?? d.data} /></div>
+            </Panel>
+            {coin.description && <Panel><h3 className="mb-1 text-sm font-medium">About {coin.name}</h3><p className="text-sm leading-relaxed text-dim">{coin.description}</p></Panel>}
           </div>
-          <Panel>
-            <div className="mb-3"><Segmented value={period} options={PERIODS} onChange={setPeriod} /></div>
-            {h.loading && !h.data ? <Skeleton className="h-44 w-full" /> : h.error && !h.data ? (
-              <Empty icon={<AlertTriangle size={18} />} title="No chart right now" action={<Button onClick={h.retry}>Try again</Button>}>{h.error}</Empty>
-            ) : (
-              <LineChart points={points} label={`${coin.name} price`} format={(n) => money(String(n))} />
+          <div className="space-y-4">
+            <Panel>
+              <h3 className="mb-1 text-sm font-medium">Performance</h3>
+              <div className="flex flex-wrap gap-2">{perf.map(([k, v]) => <span key={k} className="rounded-full bg-raise px-3 py-1 text-sm"><span className="text-dim">{k} </span><Change v={v} /></span>)}</div>
+            </Panel>
+            <Panel>
+              <h3 className="mb-1 text-sm font-medium">Numbers</h3>
+              <dl className="divide-y divide-line text-sm">
+                {stat('Rank', coin.rank ? `#${coin.rank}` : '—')}
+                {stat('Market cap', compact(coin.marketCapUsd))}
+                {stat('Fully diluted', compact(coin.fullyDilutedUsd))}
+                {stat('24h volume', compact(coin.volume24hUsd))}
+                {stat('Circulating', count(coin.circulatingSupply))}
+                {stat('Max supply', count(coin.maxSupply, 'No cap'))}
+                {coin.ath && stat('All-time high', money(coin.ath.usd))}
+                {coin.atl && stat('All-time low', money(coin.atl.usd))}
+              </dl>
+            </Panel>
+            {(coin.links.homepage || coin.links.whitepaper || coin.links.explorers.length > 0) && (
+              <p className="flex flex-wrap gap-x-4 gap-y-1 px-1 text-sm">
+                {([coin.links.homepage && ['Website', coin.links.homepage], coin.links.whitepaper && ['Whitepaper', coin.links.whitepaper], ...coin.links.explorers.map((u, i) => ['Explorer' + (i ? ` ${i + 1}` : ''), u])].filter(Boolean) as [string, string][]).map(([label, href]) => (
+                  <a key={href} href={href} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">{label}</a>
+                ))}
+              </p>
             )}
-            <div className="mt-3"><Freshness a={h.data ?? d.data} /></div>
-          </Panel>
-          <Panel>
-            <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-3">
-              {([['Rank', coin.rank ? `#${coin.rank}` : '—'], ['Market cap', compact(coin.marketCapUsd)], ['Fully diluted', compact(coin.fullyDilutedUsd)], ['24h volume', compact(coin.volume24hUsd)], ['Circulating', coin.circulatingSupply ? new Intl.NumberFormat('en-US', { notation: 'compact' }).format(Number(coin.circulatingSupply)) : '—'], ['Max supply', coin.maxSupply ? new Intl.NumberFormat('en-US', { notation: 'compact' }).format(Number(coin.maxSupply)) : 'No cap']] as const).map(([k, v]) => (
-                <div key={k}><dt className="text-dim">{k}</dt><dd className="tabular-nums">{v}</dd></div>
-              ))}
-              {coin.ath && <div><dt className="text-dim">All-time high</dt><dd className="tabular-nums">{money(coin.ath.usd)}</dd></div>}
-              {coin.atl && <div><dt className="text-dim">All-time low</dt><dd className="tabular-nums">{money(coin.atl.usd)}</dd></div>}
-            </dl>
-            <div className="mt-4 flex flex-wrap gap-x-5 gap-y-1 text-sm">
-              {perf.map(([k, v]) => <span key={k}><span className="text-dim">{k} </span><Change v={v} /></span>)}
-            </div>
-          </Panel>
-          {coin.description && <Panel><p className="text-sm leading-relaxed text-dim">{coin.description}</p></Panel>}
-          {(coin.links.homepage || coin.links.whitepaper || coin.links.explorers.length > 0) && (
-            <p className="flex flex-wrap gap-4 text-sm">
-              {[coin.links.homepage && ['Website', coin.links.homepage], coin.links.whitepaper && ['Whitepaper', coin.links.whitepaper], ...coin.links.explorers.map((u, i) => ['Explorer' + (i ? ` ${i + 1}` : ''), u])].filter(Boolean).map((l) => {
-                const [label, href] = l as [string, string]
-                return <a key={href} href={href} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">{label}</a>
-              })}
-            </p>
-          )}
+          </div>
         </div>
       )}
     </div>
@@ -216,48 +339,56 @@ export function AssetPage() {
   )
 }
 
+
 /** Live prices, movers and charts from CoinGecko. The server holds the key; this page only reads. */
 export default function Market() {
   const [tab, setTab] = useState<Tab>('top')
   const [q, setQ] = useState('')
   const [open, setOpen] = useState<string | null>(null)
+  const top = useLoad(() => marketData.listings(1), [], 30_000)
+  const rail = useLoad(() => Promise.allSettled([marketData.trending(), marketData.movers('gainers'), marketData.movers('losers')]), [], 120_000)
   const list = useLoad<MdAnswer<(MdRow | MdTrending)[]>>(
-    () => (tab === 'klyro' ? Promise.resolve({ data: [], source: '', at: new Date().toISOString(), stale: false }) : tab === 'top' ? marketData.listings(1) : tab === 'volume' ? marketData.listings(1, 'volume_desc') : tab === 'trending' ? marketData.trending() : marketData.movers(tab)),
+    () => (tab === 'top' ? marketData.listings(1) : tab === 'volume' ? marketData.listings(1, 'volume_desc') : tab === 'trending' ? marketData.trending() : tab === 'klyro' ? Promise.resolve({ data: [], source: '', at: new Date().toISOString(), stale: false }) : marketData.movers(tab)),
     [tab],
+    tab === 'top' || tab === 'volume' ? 30_000 : 0,
   )
   const rows = useMemo(() => {
     const all = list.data?.data ?? []
     const s = q.trim().toLowerCase()
     return s ? all.filter((r) => r.name.toLowerCase().includes(s) || r.symbol.toLowerCase().includes(s)) : all
   }, [list.data, q])
+  const ok = <T,>(r: PromiseSettledResult<MdAnswer<T>> | undefined): T | never[] | undefined => (r?.status === 'fulfilled' ? r.value.data : r ? [] : undefined)
+  const [tr, ga, lo] = rail.data ?? []
 
   if (open) return <Detail id={open} onBack={() => setOpen(null)} />
   return (
     <div>
-      <PageHead title="Market" actions={<Button variant="ghost" onClick={list.retry} aria-label="Refresh"><RefreshCw size={14} className={list.loading ? 'animate-pulse' : ''} /></Button>} />
-      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <Segmented value={tab} options={TABS} onChange={setTab} />
-        <label className="relative block sm:w-64">
-          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-dim" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter this list" aria-label="Filter this list" className="w-full rounded-full bg-raise py-2 pl-9 pr-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ink/30" />
-        </label>
+      <PageHead title="Market" actions={<Button variant="ghost" onClick={() => (top.retry(), list.retry())} aria-label="Refresh"><RefreshCw size={14} className={list.loading ? 'animate-spin' : ''} /></Button>} />
+      <div className="mb-5">{top.data ? <Headline rows={top.data.data as MdRow[]} onOpen={setOpen} /> : top.error ? null : <div className="grid gap-3 sm:grid-cols-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-36 rounded-3xl" />)}</div>}</div>
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
+        <section className="min-w-0">
+          <div className="mb-3 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="-mx-1 overflow-x-auto px-1"><Segmented value={tab} options={TABS} onChange={setTab} /></div>
+            <label className="relative block lg:w-64">
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-dim" />
+              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter this list" aria-label="Filter this list" className="w-full rounded-full bg-raise py-2 pl-9 pr-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-fg/30" />
+            </label>
+          </div>
+          {tab !== 'klyro' && <div className="mb-2"><Freshness a={list.data} /></div>}
+          <Panel className="!p-0">
+            {tab === 'klyro' ? <KlyroAssets /> : list.loading && !list.data ? (
+              <div className="space-y-3 p-4">{Array.from({ length: 10 }, (_, i) => <Skeleton key={i} className="h-10 w-full" />)}</div>
+            ) : list.error && !list.data ? (
+              <Empty icon={<AlertTriangle size={18} />} title="Market data is not available" action={<Button onClick={list.retry}>Try again</Button>}>{list.error}</Empty>
+            ) : rows.length === 0 ? (
+              <Empty icon={<Search size={18} />} title={q ? 'Nothing matches' : 'Nothing to show yet'}>{q ? 'Try another name or symbol.' : 'Check back in a moment.'}</Empty>
+            ) : (
+              <Table rows={rows} onOpen={setOpen} trending={tab === 'trending'} />
+            )}
+          </Panel>
+        </section>
+        <Rail trending={ok<MdTrending[]>(tr as never) as MdTrending[] | undefined} gainers={ok<MdRow[]>(ga as never) as MdRow[] | undefined} losers={ok<MdRow[]>(lo as never) as MdRow[] | undefined} onOpen={setOpen} />
       </div>
-      {tab !== 'klyro' && <div className="mb-2"><Freshness a={list.data} /></div>}
-      <Panel>
-        {tab === 'klyro' ? <KlyroAssets /> : list.loading && !list.data ? (
-          <div className="space-y-3 p-2">{Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="h-10 w-full" />)}</div>
-        ) : list.error && !list.data ? (
-          <Empty icon={<AlertTriangle size={18} />} title="Market data is not available" action={<Button onClick={list.retry}>Try again</Button>}>
-            {list.error}
-          </Empty>
-        ) : rows.length === 0 ? (
-          <Empty icon={<Search size={18} />} title={q ? 'Nothing matches' : 'Nothing to show yet'}>{q ? 'Try another name or symbol.' : 'Check back in a moment.'}</Empty>
-        ) : (
-          <ul className="divide-y divide-line">
-            {rows.map((r) => <Row key={r.coinId} r={r} onOpen={() => setOpen(r.coinId)} />)}
-          </ul>
-        )}
-      </Panel>
     </div>
   )
 }
