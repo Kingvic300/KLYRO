@@ -177,6 +177,10 @@ export function ChainReceive({ chain, address, assets, others }: { chain: string
                 Send only {assets.slice(0, -1).join(', ')} or {assets[assets.length - 1]} on the {chain} network to this address. Coins sent on another network ({others}) are lost.
               </span>
             </p>
+            <p>
+              Withdrawing from an exchange? Choose <b className="font-medium text-fg">{chain}</b> as the network in its withdrawal form.
+              {chain === 'Base' && ' Only native USDC is accepted here, not the older bridged USDbC.'}
+            </p>
             <p>No memo needed: this address is yours alone. It shows in your balance with everything else.</p>
           </div>
         </div>
