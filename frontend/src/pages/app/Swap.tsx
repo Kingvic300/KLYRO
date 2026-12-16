@@ -293,6 +293,22 @@ function StellarSwap() {
       live = false
     }
   }, [waiting, dest?.chain, mySolana, suiHome?.address, myStarknet])
+  // Buying SUI, STRK or ETH with the dollars you hold on Stellar: those coins live on another chain, so that is a bridge to your own
+  // account there. A swap in place only makes sense when the USDC is already on that chain's account, so it uses the larger balance.
+  const stellarUsdc = Number(byNetwork.stellar?.USDC ?? 0)
+  const targetUsdc = Number((to === 'SUI' ? suiHome?.balances.USDC : byNetwork.starknet?.USDC) ?? 0)
+  const targetAddr = to === 'SUI' ? suiHome?.address : myStarknet
+  useEffect(() => {
+    if (dest || from !== 'USDC' || !(to === 'SUI' || to === 'STRK' || to === 'ETH') || !targetAddr || !(stellarUsdc > targetUsdc)) return
+    let live = true
+    bridge.options().then((o) => {
+      const d = o.destinations.find((x) => x.chain === (to === 'SUI' ? 'sui' : 'starknet') && x.symbol === to)
+      if (live && d) setDest({ assetId: d.assetId, to: targetAddr, chain: d.chain, symbol: d.symbol, chainName: d.chainName, own: true })
+    }, () => {})
+    return () => {
+      live = false
+    }
+  }, [dest, from, to, targetAddr, stellarUsdc, targetUsdc])
   const sn = dest ? from === 'STRK' || from === 'ETH' : onStarknet(from, to)
   const su = dest ? from === 'SUI' : from === 'SUI' || to === 'SUI'
   const tokens: Tok[] = ['USDC', 'XLM', ...(suiOn ? (['SUI'] as Tok[]) : []), ...(snOn ? (['STRK', 'ETH'] as Tok[]) : [])]
@@ -302,7 +318,11 @@ function StellarSwap() {
   const pick = (side: 'pay' | 'receive', a: Tok) => {
     setPicking(null)
     if (side === 'receive') setDest(null)
-    if (side === 'pay' && dest) return setFrom(a)
+    if (side === 'pay' && dest) {
+      if (a !== dest.symbol) return setFrom(a)
+      setDest(null)
+      return (setFrom(a), setTo('USDC'), setTurn((n) => n + 1))
+    }
     if (side === 'pay') {
       if (a === to) return (setFrom(to), setTo(from), setTurn((n) => n + 1))
       setFrom(a)
