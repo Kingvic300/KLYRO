@@ -364,6 +364,8 @@ function StellarSwap() {
   useEffect(() => {
     if (have !== undefined) setAmount((a) => (Number(a) > Number(have) ? have : a))
   }, [have, from])
+  /** The amount received on another chain: four significant digits, never cut off with a dot-dot-dot. */
+  const outText = crossQuote ? Number(Number(crossQuote.amountOut).toPrecision(4)).toLocaleString(undefined, { maximumFractionDigits: 8 }) : '0'
   const fmt = (n: number) => (Number.isFinite(n) ? n.toLocaleString(undefined, { maximumFractionDigits: n < 1 ? 7 : 4 }) : '—')
 
   /** Into a token on another chain: the bridge's quote, then the payment, all from this page. */
@@ -464,8 +466,8 @@ function StellarSwap() {
             value={
               dest ? (
                 dest.own || dest.to ? (
-                  <span className={cx('min-w-0 flex-1 truncate font-display text-6xl font-semibold tracking-tight', !crossQuote && 'text-faint')}>
-                    {busy && !crossQuote ? <Skeleton className="inline-block h-12 w-40 align-middle" /> : crossQuote ? fmt(Number(crossQuote.amountOut)) : '0'}
+                  <span className={cx('min-w-0 flex-1 truncate font-display font-semibold tracking-tight', outText.length > 9 ? 'text-3xl' : outText.length > 6 ? 'text-4xl' : 'text-6xl', !crossQuote && 'text-faint')}>
+                    {busy && !crossQuote ? <Skeleton className="inline-block h-12 w-40 align-middle" /> : outText}
                   </span>
                 ) : (
                   <input
@@ -543,20 +545,29 @@ function StellarSwap() {
       </Panel>
       <Panel label="Quote">
         <dl className="divide-y divide-line">
-          {[
-            ['Rate', quote ? `1 ${from} = ${fmt(quote.price)} ${to}` : '—'],
-            ['Minimum received', quote ? `${quote.minOut} ${to}` : '—'],
-            ['Route', sn ? `${from} → swap pool → ${to}` : `${from} → swap pool → ${to}`],
-            ['Klyro fee', quote ? `${quote.fee} ${from} (${quote.feeBps / 100}%)` : '—'],
-            ['Network fee', su ? 'Paid by Klyro' : 'Paid in USDC with the swap'],
-          ].map(([k, v]) => (
+          {(dest
+            ? [
+                ['Rate', crossQuote && Number(amount) > 0 ? `1 ${from} = ${Number((Number(crossQuote.amountOut) / Number(amount)).toPrecision(4)).toLocaleString(undefined, { maximumFractionDigits: 8 })} ${dest.symbol}` : '—'],
+                ['Minimum received', crossQuote ? `${Number(Number(crossQuote.minOut).toPrecision(4)).toLocaleString(undefined, { maximumFractionDigits: 8 })} ${dest.symbol}` : '—'],
+                ['Route', `${from} → bridge → ${dest.symbol} on ${dest.chainName}`],
+                ['Arrives in', crossQuote?.timeEstimateSecs ? `about ${Math.max(1, Math.round(crossQuote.timeEstimateSecs / 60))} min` : '—'],
+                ['Network fee', 'Included in the price above'],
+              ]
+            : [
+                ['Rate', quote ? `1 ${from} = ${fmt(quote.price)} ${to}` : '—'],
+                ['Minimum received', quote ? `${quote.minOut} ${to}` : '—'],
+                ['Route', `${from} → swap pool → ${to}`],
+                ['Klyro fee', quote ? `${quote.fee} ${from} (${quote.feeBps / 100}%)` : '—'],
+                ['Network fee', 'Taken in the token you pay'],
+              ]
+          ).map(([k, v]) => (
             <div key={k} className="flex items-center justify-between gap-4 px-5 py-3.5">
               <dt className="text-dim">{k}</dt>
               <dd className="text-right font-medium">{v}</dd>
             </div>
           ))}
         </dl>
-        <div className={cx('flex items-center justify-between gap-4 border-t border-line px-5 py-3.5', sn && 'hidden')}>
+        <div className={cx('flex items-center justify-between gap-4 border-t border-line px-5 py-3.5', (sn || dest) && 'hidden')}>
           <span className="text-dim">Slippage</span>
           <Segmented value={slip} onChange={setSlip} options={[{ value: 50, label: '0.5%' }, { value: 100, label: '1%' }, { value: 300, label: '3%' }]} />
         </div>
