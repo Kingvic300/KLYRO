@@ -22,11 +22,54 @@ import { LinkMode } from './ClaimLinks'
 import { findContact, pasteTarget, rememberPayee, useRecentPayees } from '../../lib/payees'
 import { fmtNgn, useWorth } from '../../lib/worth'
 import { useMySolana } from '../../lib/solanaWallet'
-import { bridge, detectChains, ensureSignedIn, isStarknetAddress, isStellarAddress, looksLikePhone, muxedAddress, looksLikeUsername, market, merchants, myAddress, parsePayment, phones, prettyPhone, short, stellar, usernames, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent, starknetConfig } from '../../lib/stellar'
+import { bridge, btc, evmWallet, detectChains, ensureSignedIn, isStarknetAddress, isStellarAddress, looksLikePhone, muxedAddress, looksLikeUsername, market, merchants, myAddress, parsePayment, phones, prettyPhone, short, stellar, usernames, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent, starknetConfig } from '../../lib/stellar'
 import { Avatar } from '../../components/Pro'
 import { AssetPicker } from '../../components/AssetPicker'
 import { SuiSend, useSuiHome, type SuiAsset } from '../../components/SuiSend'
 import { SendFlow } from './CrossChain'
+import { btcDevice, createBtcAddress, PrfUnsupported } from '../../lib/btc'
+import { explainPasskeyError } from '../../lib/passkey'
+import { toast } from '../../components/Toast'
+
+/** Swapping into BTC before a Bitcoin wallet exists: make it here (one passkey prompt), then carry on to it. */
+function MakeBitcoin({ onDone, onBack }: { onDone: (address: string) => void; onBack: () => void }) {
+  const account = useStore((s) => s.account)!
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const device = btcDevice()
+  const make = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      const me = myAddress()
+      if (!me) throw new Error('Your wallet is still being set up.')
+      const address = await createBtcAddress(account.passkey)
+      const w = await btc.register(me, address)
+      toast.success('Bitcoin wallet ready', 'Continuing your swap to it.')
+      onDone(w.address ?? address)
+    } catch (e) {
+      setError(e instanceof PrfUnsupported || (e as Error).message === 'Your wallet is still being set up.' ? (e as Error).message : explainPasskeyError(e).title)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Panel label="Bitcoin">
+      <div className="space-y-4 p-5">
+        <p className="font-display text-lg font-semibold">Make your Bitcoin wallet first</p>
+        <p className="text-sm text-dim">You need a Bitcoin address to receive BTC. Your phone makes it from your passkey, so Klyro never holds the key. It takes one passkey prompt, then your swap carries on.</p>
+        {!device.ok && <p className="rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">{device.reason} {device.fix}</p>}
+        {error && <p className="rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">{error}</p>}
+        <div className="flex gap-3">
+          <Button variant="primary" disabled={busy || !device.ok} onClick={make} className="h-12 flex-1">
+            {busy ? 'Working…' : 'Make my Bitcoin wallet'}
+          </Button>
+          <Button onClick={onBack} className="h-12">Back</Button>
+        </div>
+      </div>
+    </Panel>
+  )
+}
 
 /** Send was the same flow as Pay under another name: old links land on Pay with their details. */
 /** Cross-chain's name for the chain an address belongs to (EVM goes to Base; the network can be changed there). A Bitcoin address is sent to through the bridge: USDC or XLM leaves, BTC arrives. */
@@ -236,6 +279,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
   // Swapping into a Solana token is buying it for yourself: your own wallet is filled in, and can be changed.
   const mySolana = useMySolana()[0]
   const swapInto = params.get('bridge')
+  const [makeBtc, setMakeBtc] = useState(false)
   const price = worth.rows.find((r) => r.symbol === asset)?.price ?? null
   const ngnPerUnit = worth.rate !== null && price !== null ? worth.rate * price : null
 
@@ -326,12 +370,30 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
   const mySui = suiHome?.address
   // What Swap handed over lands in the wallet's own account on that chain, where Klyro has one.
   useEffect(() => {
-    if (!swapInto || (!mySolana && !mySui)) return
+    if (!swapInto) return
     let live = true
-    bridge.options().then((o) => {
+    bridge.options().then(async (o) => {
       const d = o.destinations.find((x) => x.assetId === swapInto)
-      const own = d && /^sol/i.test(d.chain) ? mySolana : d && /^sui$/i.test(d.chain) ? mySui : null
-      if (live && d && own) setCross({ to: own, chain: /^sui$/i.test(d.chain) ? 'sui' : 'sol' })
+      if (!d) return
+      const c = d.chain.toLowerCase()
+      let own: string | null | undefined = null
+      let chain = c
+      if (/^sol/.test(c)) (own = mySolana, chain = 'sol')
+      else if (c === 'sui') (own = mySui, chain = 'sui')
+      else if (c === 'eth' || c === 'base' || c === 'monad' || c === 'btc') {
+        // Ethereum, Base and Monad share one smart-wallet address; Bitcoin is the address this account registered.
+        const me = myAddress()
+        if (me) {
+          await ensureSignedIn().catch(() => {})
+          if (c === 'btc') {
+            const w = await btc.get(me).catch(() => null)
+            own = w?.address
+            // No Bitcoin wallet yet: offer to make one here.
+            if (live && w?.enabled && !w.address) setMakeBtc(true)
+          } else own = (await evmWallet.home(me).catch(() => null))?.address
+        }
+      }
+      if (live && own) setCross({ to: own, chain })
     }, () => {})
     return () => {
       live = false
@@ -405,6 +467,8 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
     // Remembered for next time.
     setState((s) => ({ ...s, payUnit: naira ? 'asset' : 'NGN' }))
   }
+
+  if (makeBtc && !cross) return <MakeBitcoin onBack={() => setMakeBtc(false)} onDone={(a) => (setMakeBtc(false), setCross({ to: a, chain: 'btc' }))} />
 
   if (cross) return <SendFlow key={cross.to + cross.chain} to={cross.to} chain={cross.chain} bridge={params.get('bridge') ?? ''} onBack={() => (setCross(null), setTarget(null), setRaw(''))} onDirect={cross.chain === 'sui' && cross.to === target?.to && Number(suiHome?.balances.SUI ?? 0) > 0 ? { balance: String(+Number(suiHome!.balances.SUI).toFixed(4)), go: () => (setDirect(true), setAsset('SUI' as Asset), setCross(null)) } : undefined} />
 
