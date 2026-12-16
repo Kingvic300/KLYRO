@@ -209,7 +209,7 @@ export function StellarGate({ children }: { children: ReactNode }) {
     <div role="status" aria-label="Setting up your wallet" className="space-y-3">
       <SkeletonPanel rows={3} />
       <p className="flex items-center gap-2 text-sm text-dim">
-        <Lightbulb className="size-4 text-acid-ink" /> Setting up your Klyro wallet. Klyro pays the fees.
+        <Lightbulb className="size-4 text-acid-ink" /> Setting up your Klyro wallet. Klyro covers the setup cost.
       </p>
     </div>
   )

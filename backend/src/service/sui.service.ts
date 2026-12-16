@@ -225,9 +225,11 @@ export class SuiService {
       preview.feePaidBy = 'you'
     }
     if (selfPaid(bytes, sender)) {
-      preview.summary = preview.summary.replace('Klyro pays the gas.', 'Klyro cannot pay the gas right now, so this account pays it: at most 0.01 SUI.')
+      preview.summary = preview.summary.replace('Klyro pays the gas.', 'Klyro cannot front the gas right now, so this account pays it: at most 0.01 SUI.')
       preview.feePaidBy = 'you'
     }
+    // No fee line replaced it (legacy account): say what is true instead of "Klyro pays".
+    preview.summary = preview.summary.replace('Klyro pays the gas.', 'Network gas applies.')
     // A real dry run: the balance changes the network reports, not ones we infer.
     const dry = await n.client.simulateTransaction({ transaction: bytes, include: { balanceChanges: true } })
     if (dry.$kind !== 'Transaction' || !dry.Transaction.status.success) {

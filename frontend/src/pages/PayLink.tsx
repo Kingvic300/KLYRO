@@ -55,7 +55,7 @@ export default function PayLink() {
                     Pay with Klyro
                   </Button>
                 </Link>
-                <p className="text-xs text-dim">Stellar {r.network}. No fees for the payer.</p>
+                <p className="text-xs text-dim">Stellar {r.network}. Klyro adds no fee for the payer.</p>
               </>
             )}
           </div>

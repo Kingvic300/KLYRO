@@ -328,7 +328,7 @@ const features = [
   { name: 'Passkeys', body: 'Face ID, a fingerprint, your device PIN or a security key. No browser support? A PIN-locked key works anywhere, no Bluetooth needed.' },
   { name: 'Smart account', body: 'An on-chain account with its own rules: spending limits per transfer and per day, extra signers and an emergency lock, on Stellar, Solana and Starknet.' },
   { name: 'Guardians', body: 'People or devices you trust can move your wallet to a new key after a timelock. You get an email the moment they start.' },
-  { name: 'Sponsored fees', body: 'The network fee is a few cents taken from the payment, so you never need a gas token to get started.' },
+  { name: 'No gas token', body: 'The network fee is a few cents taken from the payment, so you never need a gas token to get started.' },
   { name: 'Session keys', body: 'Let a game or a trading app act within a USDC limit for a few hours, then revoke it in one tap.' },
   { name: 'Naira', body: 'Buy USDC by bank transfer, cash out to any Nigerian bank, pay for airtime and electricity.' },
 ]

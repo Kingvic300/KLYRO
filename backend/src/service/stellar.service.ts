@@ -651,7 +651,7 @@ export class StellarService {
     for (const f of bridgeFees)
       risks.push({ level: 'info' as const, code: f.kind === 'bridge' ? 'bridge_fee' : 'cashout_fee', title: `Klyro ${f.kind} fee: ${f.amount} ${f.asset}`, explain: `Klyro's ${(f.kind === 'bridge' ? ctx.cfg.STELLAR_BRIDGE_FEE_BPS : ctx.cfg.STELLAR_CASHOUT_FEE_BPS) / 100}%${f.kind === 'bridge' && ctx.cfg.CROSS_CHAIN_FLAT_FEE_USDC ? ` plus ${ctx.cfg.CROSS_CHAIN_FLAT_FEE_USDC} USDC` : ''} ${f.kind === 'bridge' ? 'bridge' : 'cash-out'} fee comes out of the amount above, and you pay it. It is separate from the Stellar network fee, which Klyro covers. If the ${f.kind === 'bridge' ? 'bridge' : 'cash-out'} fails, you get everything back, fee included.` })
     if (overBudget && i.feeMode === 'sponsored')
-      risks.push({ level: 'block', code: 'sponsor_budget', title: 'Free transactions used up for today', explain: `Klyro pays the fee for ${ctx.cfg.STELLAR_SPONSORED_PER_DAY} transactions a day. Pay this fee in USDC, or wait until 00:00 UTC.` })
+      risks.push({ level: 'block', code: 'sponsor_budget', title: 'No free transactions', explain: `Free transactions are ${ctx.cfg.STELLAR_SPONSORED_PER_DAY > 0 ? `limited to ${ctx.cfg.STELLAR_SPONSORED_PER_DAY} a day and used up` : 'not offered'}. Pay this fee in USDC.` })
     if (appFee && original.type === 'transfer')
       risks.push(
         appFee.mode === 'payer'

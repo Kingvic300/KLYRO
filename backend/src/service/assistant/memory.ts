@@ -63,8 +63,8 @@ The live list of networks and what each can do is in "Live facts" below. Trust i
 ## Fees, in general
 
 Fees are always shown on the review screen before you confirm, and the exact numbers are in "Live
-facts". Klyro pays the network fee for a few transactions a day when sponsorship is on; after that
-the network fee is paid in USDC. You never need XLM or another token for gas.
+facts". The network fee is paid in USDC from the payment (check Live facts: free daily
+transactions exist only if it lists them). You never need XLM or another token for gas.
 
 ## Getting help
 

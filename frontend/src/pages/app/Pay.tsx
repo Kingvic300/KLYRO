@@ -711,7 +711,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
               )}
               <label className="flex items-center gap-2 text-xs text-dim">
                 <input type="checkbox" checked={feeUsdc} onChange={(e) => setFeeUsdc(e.target.checked)} className="accent-[var(--k-accent)]" />
-                Pay the network fee in USDC instead of using a free transaction
+                Pay the network fee in USDC
               </label>
               <Button
                 variant="primary"

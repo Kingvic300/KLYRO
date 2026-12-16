@@ -163,7 +163,7 @@ export class EvmWalletService {
     const have = i.asset === 'native' ? bal.native : bal.usdc
     if (have < units) risks.push({ level: 'block', code: 'balance', title: `Not enough ${symbol}`, explain: `The wallet holds ${formatUnits(have, decimals)} ${symbol} on ${n.name}.` })
     const used = Number((await ctx.redis.get(`evm:ops:${i.wallet}:${n.id}:${today()}`)) ?? 0)
-    if (used >= ctx.cfg.EVM_SPONSOR_DAILY_OPS) risks.push({ level: 'block', code: 'limit', title: 'Daily limit reached', explain: `Klyro pays for ${ctx.cfg.EVM_SPONSOR_DAILY_OPS} ${n.name} transactions a day per wallet. Try again tomorrow.` })
+    if (used >= ctx.cfg.EVM_SPONSOR_DAILY_OPS) risks.push({ level: 'block', code: 'limit', title: 'Daily limit reached', explain: `A wallet can make ${ctx.cfg.EVM_SPONSOR_DAILY_OPS} ${n.name} transactions a day. Try again tomorrow.` })
 
     // Devices added or removed on Stellar since the last operation: brought in line in this one.
     const sync = ownerSync(k.address, owners ?? [first], k.passkeys.map(ownerOf), me)
@@ -225,7 +225,7 @@ export class EvmWalletService {
     const taken = Number((await ctx.redis.multi().incr(day).expire(day, 2 * 86_400).exec())?.[0]?.[1] ?? 0)
     if (taken > ctx.cfg.EVM_SPONSOR_DAILY_OPS) {
       await ctx.redis.decr(day)
-      throw new ApiError(429, 'limit', `Klyro pays for ${ctx.cfg.EVM_SPONSOR_DAILY_OPS} ${n.name} transactions a day per wallet. Try again tomorrow.`)
+      throw new ApiError(429, 'limit', `A wallet can make ${ctx.cfg.EVM_SPONSOR_DAILY_OPS} ${n.name} transactions a day. Try again tomorrow.`)
     }
     let res: Awaited<ReturnType<typeof submitOperation>>
     try {
