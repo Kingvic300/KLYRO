@@ -85,7 +85,7 @@ function Sweep({ holdings, ngn, onDone }: { holdings: Holding[]; ngn: number | n
       </ul>
       <p className="flex gap-2 text-xs text-dim">
         <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warn" />
-        Check each address carefully: Klyro can't get money back from a wrong address. Klyro pays the network fee.
+        Check each address carefully: Klyro can't get money back from a wrong address. 
       </p>
     </div>
   )

@@ -165,7 +165,7 @@ function PaySide({ onPick }: { onPick: (address: string) => void }) {
         </div>
       </Panel>
       <Panel label="Fees">
-        <p className="p-5 text-sm text-dim">Klyro pays the network fee for your first 3 payments each day. After that, a payment's fee (usually under a cent) is paid in USDC from the same payment.</p>
+        <p className="p-5 text-sm text-dim">Each payment has a small network fee, usually under a cent, taken in USDC from the same payment. You never need a separate gas token.</p>
       </Panel>
     </div>
   )

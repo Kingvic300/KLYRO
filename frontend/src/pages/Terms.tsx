@@ -10,7 +10,7 @@ const PROVIDERS: { what: string; who: string; detail: string }[] = [
   { what: 'Swaps on Stellar', who: 'Soroswap', detail: 'The pools that trade XLM and USDC on Stellar when you swap or top up.' },
   { what: 'Swaps on Starknet', who: 'AVNU', detail: 'Finds the price for STRK and ETH swaps on Starknet.' },
   { what: 'Prices', who: 'CoinGecko', detail: 'Market prices used to show your balance in naira and dollars. They are estimates; the price you get is the one shown when you confirm.' },
-  { what: 'Networks', who: 'Stellar, Sui, Starknet and other blockchains', detail: 'Your money is held in accounts on these public networks, controlled by your passkey. Klyro pays the network fees for the transactions it sponsors.' },
+  { what: 'Networks', who: 'Stellar, Sui, Starknet and other blockchains', detail: 'Your money is held in accounts on these public networks, controlled by your passkey. Klyro fronts the network fee and takes it back from the payment, or the app pays it, so you need no gas token.' },
 ]
 
 const SECTIONS: { title: string; body: string[] }[] = [

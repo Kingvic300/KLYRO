@@ -248,7 +248,7 @@ function SuiAccount() {
     <Panel className="lg:col-span-3" label={`Your Sui account, ${network ?? ''}`} aside={<Globe className="size-3.5 text-dim" />}>
       <div className="grid gap-5 p-5 md:grid-cols-2">
         <div className="space-y-2 text-sm">
-          <p className="text-dim">One Sui address for all your devices: each of your passkeys can send from it on its own. Klyro pays the gas.</p>
+          <p className="text-dim">One Sui address for all your devices: each of your passkeys can send from it on its own. The gas is a small fee taken from what you send.</p>
           <CopyText value={home.address} display={short(home.address)} />
           <p className="font-mono">
             {+b.SUI} SUI{Number(b.USDC) > 0 ? `, ${+b.USDC} USDC` : ''}

@@ -246,7 +246,7 @@ function AddMoney() {
     <Panel className="lg:col-span-3" aside={<HistoryButton />} label="Your wallet is ready">
       <div className="p-5 sm:p-8">
         <p className="font-display text-4xl font-semibold tracking-tight">Add money to start</p>
-        <p className="mt-2 max-w-lg text-sm text-dim">Pay anyone by name, send money in a link, buy airtime and cash out to your bank. Klyro pays the network fees.</p>
+        <p className="mt-2 max-w-lg text-sm text-dim">Pay anyone by name, send money in a link, buy airtime and cash out to your bank. The small network fee comes out of the payment, so you never need a gas token.</p>
         <div className="mt-6 grid gap-3 sm:grid-cols-3">
           {WAYS.map((w, i) => (
             <Link key={w.to} to={w.to} className={cx('group flex flex-col gap-3 rounded-2xl border p-5 transition-colors', i === 0 ? 'border-acid bg-acid/10' : 'border-line hover:border-acid')}>

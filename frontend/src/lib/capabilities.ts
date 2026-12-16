@@ -17,7 +17,7 @@ export const CAPABILITY_LABEL: Record<Capability, string> = {
   deploy: 'Account deployment',
   send: 'Sending',
   simulate: 'Checked before signing',
-  sponsor: 'Klyro pays the fees',
+  sponsor: 'No gas token needed',
   tokens: 'Tokens',
   multi_device: 'More than one device',
   recovery: 'Guardian recovery',
