@@ -35,7 +35,11 @@ for (const n of evmNets(ctx)) {
   const [bal, code, fees] = await Promise.all([c.getBalance({ address: from.address }), c.getCode({ address: pm }), c.estimateFeesPerGas()])
   const price = fees.maxFeePerGas ?? fees.gasPrice ?? 0n
   const deployed = !!code && code !== '0x'
-  const deployCost = deployed ? 0n : (await c.estimateGas({ account: from, to: CREATE2_DEPLOYER, data: paymasterDeployData(from.address, owner) })) * price
+  // An account with no balance can't be estimated for: a dry run then uses a rough figure (the contract is about 6 KB).
+  const gas = deployed
+    ? 0n
+    : await c.estimateGas({ account: from, to: CREATE2_DEPLOYER, data: paymasterDeployData(from.address, owner) }).catch(() => 1_600_000n)
+  const deployCost = gas * price
   const want = deposits[n.id] ?? 0n
   const need = deployCost + want + 50_000n * price
   console.log(`${n.name}: relayer holds ${formatEther(bal)} ${n.native.symbol}; paymaster ${deployed ? `deployed, deposit ${formatEther((await paymasterDeposit(n, pm)) ?? 0n)}` : `not deployed (≈ ${formatEther(deployCost)} ${n.native.symbol})`}; to add to deposit: ${formatEther(want)}`)
