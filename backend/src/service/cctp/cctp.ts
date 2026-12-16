@@ -23,7 +23,7 @@ import type { BaseWallet } from '../../gateway/base'
 import { type OnSigned, paymasterInvoke, server } from '../stellar/core'
 import type { StellarDeployment } from '../stellar/net'
 
-export const DOMAIN = { ethereum: 0, avalanche: 1, optimism: 2, arbitrum: 3, base: 6, polygon: 7, unichain: 10, linea: 11, sonic: 13, stellar: 27 } as const
+export const DOMAIN = { monad: 15, ethereum: 0, avalanche: 1, optimism: 2, arbitrum: 3, base: 6, polygon: 7, unichain: 10, linea: 11, sonic: 13, stellar: 27 } as const
 /** minFinalityThreshold: 2000 = standard (no fee), 1000 = fast. */
 export const STANDARD = 2000
 
@@ -181,4 +181,20 @@ export async function completeToBase(ctx: Ctx, w: BaseWallet, n: StellarDeployme
   // Someone may already have relayed it (receiveMessage is open to anyone when destinationCaller is zero).
   if (await w.nonceUsed(a.parsed.nonce)) return { hash: 'relayed', cctpUnits }
   return { hash: await w.receive(a.message, a.attestation), cctpUnits }
+}
+
+/**
+ * Mints a burn a person made from their own EVM wallet. The attested message must be exactly what the app recorded: to Stellar,
+ * minted and forwarded by Circle's forwarder, for this amount and this Stellar account. Null while Circle has not attested yet.
+ */
+export async function completeEvmBurn(ctx: Ctx, n: StellarDeployment, sourceDomain: number, burnTx: string, expect: { cctpUnits: bigint; recipient: string }) {
+  const a = await attestation(ctx, n.name, sourceDomain, burnTx)
+  if (!a) return null
+  const fwd = contractBytes32(STELLAR_CCTP[n.name].forwarder)
+  const p = a.parsed
+  if (p.sourceDomain !== sourceDomain || p.destinationDomain !== DOMAIN.stellar || p.mintRecipient !== fwd || p.destinationCaller !== fwd) throw new Error(`attested message for ${burnTx} is not a transfer through Circle's Stellar forwarder`)
+  if (p.amount !== expect.cctpUnits || p.feeExecuted !== 0n) throw new Error(`attested message for ${burnTx} has a different amount than the burn recorded`)
+  if (p.hookData.toLowerCase() !== forwarderHook(expect.recipient).toLowerCase()) throw new Error(`attested message for ${burnTx} credits a different Stellar account`)
+  const sent = await mintAndForward(n, a)
+  return { hash: sent.hash, stellarUnits: toStellar(p.amount - p.feeExecuted) }
 }

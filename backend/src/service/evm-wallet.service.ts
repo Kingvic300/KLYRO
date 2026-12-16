@@ -3,6 +3,8 @@ import { chainEvent } from './chain-events'
 import type { Request } from 'express'
 import { p256 } from '@noble/curves/nist.js'
 import { formatUnits, getAddress, isAddress, parseUnits, type Hex } from 'viem'
+import { cctpBurnCalls } from '@klyro/sdk/verify/evm'
+import { burnOff, burnsOf, recordBurn } from './cctp/evm-burn'
 import { z } from 'zod'
 import type { Ctx } from '../configuration/context'
 import { InjectCtx } from '../configuration/ctx'
@@ -41,9 +43,11 @@ const prepareSchema = z.object({
   wallet: z.string().regex(/^C[A-Z2-7]{55}$/),
   publicKey: z.string().min(40).max(100),
   network: z.string().max(20),
-  to: z.string().refine(isAddress, 'must be a 0x address'),
+  // Not needed for a burn to Stellar, which only ever goes to the caller's own account.
+  to: z.string().refine(isAddress, 'must be a 0x address').optional(),
   asset: z.enum(['native', 'USDC']),
   amount,
+  burn: z.object({ recipient: z.string().regex(/^C[A-Z2-7]{55}$/) }).optional(),
 })
 const submitSchema = z.object({ id: z.string().max(64), publicKey: z.string().min(40).max(100), assertion: z.object({ credentialId: z.string().max(1024), authenticatorData: b64Field, clientDataJSON: b64Field, signature: b64Field }) })
 
@@ -92,7 +96,7 @@ export class EvmWalletService {
 
   config() {
     const sp = this.ctx.cfg.EVM_WALLETS_ENABLED ? sponsor(this.ctx) : null
-    return sp ? { enabled: true, paymaster: sp.paymaster, networks: evmNets(this.ctx).map((n) => ({ id: n.id, name: n.name, chainId: n.chain.id, native: n.native.symbol, usdc: n.usdc, explorer: n.explorer })) } : { enabled: false }
+    return sp ? { enabled: true, paymaster: sp.paymaster, networks: evmNets(this.ctx).map((n) => ({ id: n.id, name: n.name, chainId: n.chain.id, native: n.native.symbol, usdc: n.usdc, explorer: n.explorer, toStellar: !burnOff(this.ctx, n.id, n.chain.id) })) } : { enabled: false }
   }
 
   /** Address, and per network: balances, whether it is deployed, and whether its owners match the wallet's passkeys. */
@@ -135,7 +139,14 @@ export class EvmWalletService {
     if (!k.passkeys.some((p) => sameKey(p, mine))) throw new ApiError(403, 'forbidden', 'This passkey is not one of the wallet’s.')
     const me = ownerOf(mine)
     const first = ownerOf(k.first)
-    const to = getAddress(i.to)
+    if (i.burn) {
+      // USDC to this wallet's own Stellar account, burned through Circle. Anything else is refused here, and again on the phone.
+      if (i.asset !== 'USDC') throw bad('Only USDC can be sent to Stellar this way.')
+      if (i.burn.recipient !== i.wallet) throw bad('USDC can only be sent to your own Stellar account this way.')
+      const off = burnOff(ctx, n.id, n.chain.id)
+      if (off) throw unavailable(off, 'cctp_off')
+    } else if (!i.to) throw bad('Enter who to send to.')
+    const to = getAddress(i.burn ? k.address : i.to!)
 
     const owners = await ownersOn(n, k.address)
     // Who signs: an owner on-chain, or (before the wallet exists there) the passkey it is created with.
@@ -147,7 +158,7 @@ export class EvmWalletService {
     const decimals = i.asset === 'native' ? 18 : 6
     const units = parseUnits(i.amount, decimals)
     if (units <= 0n) throw bad('Enter an amount.')
-    if (to.toLowerCase() === k.address.toLowerCase()) risks.push({ level: 'block', code: 'self', title: 'Sending to yourself', explain: 'The recipient is this same wallet.' })
+    if (!i.burn && to.toLowerCase() === k.address.toLowerCase()) risks.push({ level: 'block', code: 'self', title: 'Sending to yourself', explain: 'The recipient is this same wallet.' })
     const bal = await balancesOn(n, k.address)
     const have = i.asset === 'native' ? bal.native : bal.usdc
     if (have < units) risks.push({ level: 'block', code: 'balance', title: `Not enough ${symbol}`, explain: `The wallet holds ${formatUnits(have, decimals)} ${symbol} on ${n.name}.` })
@@ -167,11 +178,11 @@ export class EvmWalletService {
     const fee = i.asset === 'native' ? parseUnits((feeUsd / nativeUsd).toFixed(18), 18) : parseUnits(feeUsd.toFixed(6), 6)
     if (have >= units && have < units + fee) risks.push({ level: 'block', code: 'balance', title: `Not enough ${symbol} for the fee`, explain: `The send plus Klyro's ${formatUnits(fee, decimals)} ${symbol} fee is more than the ${formatUnits(have, decimals)} ${symbol} this wallet holds on ${n.name}.` })
     const collector = getAddress(ctx.cfg.EVM_FEE_COLLECTOR ?? sp.signer.address)
-    const calls = [...sync, transferCall(n, i.asset, to, units), transferCall(n, i.asset, collector, fee)]
+    const calls = [...sync, ...(i.burn ? cctpBurnCalls(n.chain.id, units, i.burn.recipient).map((c) => ({ to: c.target, value: c.value, data: c.data })) : [transferCall(n, i.asset, to, units)]), transferCall(n, i.asset, collector, fee)]
     const feeText = `${trim(formatUnits(fee, decimals))} ${symbol}`
     const preview = {
-      title: `Send ${i.amount} ${symbol}`,
-      summary: `You're sending ${i.amount} ${symbol} to ${to.slice(0, 6)}…${to.slice(-4)} on ${n.name}. Fee: ${feeText} (about $${feeUsd.toFixed(feeUsd < 0.1 ? 3 : 2)}), paid in this transaction.${sync.length ? ` Your devices are brought up to date on ${n.name} too.` : ''}${owners ? '' : ` This first send also sets up your ${n.name} wallet.`}`,
+      title: i.burn ? `Send ${i.amount} USDC to your Stellar account` : `Send ${i.amount} ${symbol}`,
+      summary: i.burn ? `You're sending ${i.amount} USDC from ${n.name} to your own Klyro account on Stellar through Circle. There is no bridge fee. Network fee: ${feeText} (about $${feeUsd.toFixed(feeUsd < 0.1 ? 3 : 2)}), paid in this transaction. It usually arrives within a few minutes to an hour.${sync.length ? ` Your devices are brought up to date on ${n.name} too.` : ''}` : `You're sending ${i.amount} ${symbol} to ${to.slice(0, 6)}…${to.slice(-4)} on ${n.name}. Fee: ${feeText} (about $${feeUsd.toFixed(feeUsd < 0.1 ? 3 : 2)}), paid in this transaction.${sync.length ? ` Your devices are brought up to date on ${n.name} too.` : ''}${owners ? '' : ` This first send also sets up your ${n.name} wallet.`}`,
       network: n.id,
       risks,
       effects: [{ asset: symbol, delta: `-${trim(formatUnits(units + fee, decimals))}` }],
@@ -186,7 +197,7 @@ export class EvmWalletService {
     if (dep === null || dep < worst) throw unavailable(`Klyro cannot pay the network fee on ${n.name} right now. Try again later.`, 'sponsor_empty')
 
     const id = randomToken(16)
-    const request = { wallet: i.wallet, publicKey: i.publicKey, network: n.id, to, asset: i.asset, amount: i.amount }
+    const request = { wallet: i.wallet, publicKey: i.publicKey, network: n.id, to, asset: i.asset, amount: i.amount, ...(i.burn ? { burn: i.burn } : {}) }
     await ctx.redis.set(`evm:prep:${id}`, JSON.stringify({ op: opOut(op), hash, ownerIndex, network: n.id, wallet: i.wallet, request, preview }), 'EX', 240)
     // The operation itself, so the device can recompute the hash and check the calls before it signs (T-1).
     return { id, challenge: hash, op: opOut(op), chainId: n.chain.id, ownerIndex, preview, blocked: false, request }
@@ -198,7 +209,7 @@ export class EvmWalletService {
     const i = parseBody(req, submitSchema)
     const raw = await ctx.redis.getdel(`evm:prep:${i.id}`)
     if (!raw) throw bad('This request expired. Review it again.', 'expired')
-    const prep = JSON.parse(raw) as { op: Record<keyof Op06, string>; hash: Hex; ownerIndex: number; network: string; wallet: string; request: { publicKey: string; to: string; asset: string; amount: string } }
+    const prep = JSON.parse(raw) as { op: Record<keyof Op06, string>; hash: Hex; ownerIndex: number; network: string; wallet: string; request: { publicKey: string; to: string; asset: string; amount: string; burn?: { recipient: string } } }
     const n = evmNet(ctx, prep.network) as EvmNet
     const key = decodeB64(i.publicKey)
     if (!sameKey(key, decodeB64(prep.request.publicKey))) throw bad('That passkey is not the one this was prepared for.')
@@ -228,7 +239,19 @@ export class EvmWalletService {
     await countOp(ctx, n.id)
     await chainEvent(ctx, { ...sent, txHash: res.hash, status: res.success ? 'confirmed' : 'failed' })
     if (!res.success) throw new ApiError(422, 'refused', `The transaction ran on ${n.name} but did not go through. Nothing was sent. ${res.explorer}`)
+    if (prep.request.burn) {
+      // The money is burned now: record it so the mint is followed through. Retried, and loud if it still fails (the burn tx is in the chain event).
+      let saved = false
+      for (let t = 0; t < 3 && !saved; t++) {
+        saved = await recordBurn(ctx, { address: prep.wallet, network: n.id, amount: prep.request.amount, burnTx: res.hash }).then(() => true, () => false)
+      }
+      if (!saved) ctx.log.error({ wallet: prep.wallet, network: n.id, burnTx: res.hash, amount: prep.request.amount }, 'cctp: a USDC burn to Stellar was sent but could not be recorded')
+    }
     return { hash: res.hash, explorer: res.explorer, network: n.id }
   }
-}
 
+  /** This account's USDC sent to it from an EVM wallet through Circle, and where each one is. */
+  async burns(wallet: string) {
+    return { items: await burnsOf(this.ctx, wallet) }
+  }
+}

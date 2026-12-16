@@ -142,6 +142,8 @@ const Env = z.object({
   TREASURY_STELLAR_XLM_KEEP: z.coerce.number().min(0).default(20),
   /** CCTP destinations switched on, comma-separated (base, ethereum, arbitrum, optimism, polygon, avalanche, unichain, linea, sonic). Fund the relayer's gas on each first. */
   CCTP_CHAINS: z.string().default('base'),
+  /** EVM networks whose wallets may burn USDC to Stellar through Circle (comma list, e.g. 'monad'). Empty: off. */
+  CCTP_BURN_FROM: z.string().default(''),
   /** Klyro's flat fee on every cross-chain transfer (CCTP, bridge out, bridge in), in USDC; on top of the percentage and gas. */
   CROSS_CHAIN_FLAT_FEE_USDC: z.coerce.number().min(0).max(10).default(0.09),
   /** The least Klyro charges to take a naira purchase to another chain, in USDC (about ₦90); above it, STELLAR_BRIDGE_FEE_BPS. */

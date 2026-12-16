@@ -1049,6 +1049,8 @@ export interface EvmNetwork {
   native: string
   usdc: string
   explorer: string
+  /** USDC can be sent from this network to your own Stellar account through Circle (no bridge fee). */
+  toStellar?: boolean
 }
 export interface EvmPrepared {
   id: string | null
@@ -1061,22 +1063,26 @@ export interface EvmPrepared {
 export const evmWallet = {
   config: () => call<{ enabled: boolean; networks?: EvmNetwork[] }>('GET', '/v1/evm/wallet/config'),
   home: (address: string) => call<{ address: string; networks: { id: string; name: string; balances?: Record<string, string>; error?: string }[] }>('GET', `/v1/stellar/accounts/${address}/evm`, undefined, true),
-  prepare: (body: { wallet: string; publicKey: string; network: string; to: string; asset: EvmAsset; amount: string }) => call<EvmPrepared>('POST', '/v1/evm/wallet/prepare', body),
+  prepare: (body: { wallet: string; publicKey: string; network: string; to?: string; asset: EvmAsset; amount: string; burn?: { recipient: string } }) => call<EvmPrepared>('POST', '/v1/evm/wallet/prepare', body),
   submit: (id: string, publicKey: string, assertion: Record<string, string>) => call<{ hash: string; explorer: string }>('POST', '/v1/evm/wallet/submit', { id, publicKey, assertion }),
+  /** USDC sent here from an EVM wallet through Circle, and where each one is. */
+  burns: (address: string) => call<{ items: { id: string; network: string; amount: string; status: 'burning' | 'minting' | 'minted' | 'failed'; burnTx: string; mintTx: string | null; received: string | null; note: string | null; createdAt: string }[] }>('GET', `/v1/stellar/accounts/${address}/evm/burns`, undefined, true),
 }
 
 /** Checks the operation on this device against what was asked and the passkeys on Stellar, then signs and sends it. */
-export async function sendEvm(p: EvmPrepared, asked: { network: EvmNetwork; to: string; asset: EvmAsset; amount: string }) {
+/** `burn`: USDC to this wallet's own Stellar account through Circle. The recipient is this device's own account, never the server's word. */
+export async function sendEvm(p: EvmPrepared, asked: { network: EvmNetwork; to?: string; asset: EvmAsset; amount: string; burn?: boolean }) {
   const rec = myPasskey()
   const wallet = myAddress()
   if (!rec || !wallet) throw new StellarError('No passkey on this device.', 'no_passkey', 400)
   if (!p.id || !p.challenge || !p.op) throw new StellarError('This request cannot be checked on this device. Update Klyro and try again.', 'unverifiable', 400)
-  const [{ checkEvmSend }, { walletPasskeysOnChain }] = await Promise.all([import('@klyro/sdk/verify/evm'), import('@klyro/sdk/verify/sui')])
+  const [{ checkEvmSend, checkEvmBurn }, { walletPasskeysOnChain }] = await Promise.all([import('@klyro/sdk/verify/evm'), import('@klyro/sdk/verify/sui')])
   const keys = await suiCheck((rpcs) => walletPasskeysOnChain(wallet, rpcs))
   // The contract keeps 65-byte keys (04 ‖ x ‖ y); the EVM wallet's owners are x ‖ y.
   const owners = keys.map((k) => `0x${Array.from(k.slice(-64), (b) => b.toString(16).padStart(2, '0')).join('')}`)
   try {
-    checkEvmSend({ op: p.op, chainId: asked.network.chainId, challenge: p.challenge, to: asked.to, asset: asked.asset, amount: asked.amount, native: asked.network.native, usdc: asked.network.usdc, fee: p.preview.fee.amount, owners })
+    if (asked.burn) checkEvmBurn({ op: p.op, chainId: asked.network.chainId, challenge: p.challenge, amount: asked.amount, recipient: wallet, fee: p.preview.fee.amount, owners })
+    else checkEvmSend({ op: p.op, chainId: asked.network.chainId, challenge: p.challenge, to: asked.to!, asset: asked.asset, amount: asked.amount, native: asked.network.native, usdc: asked.network.usdc, fee: p.preview.fee.amount, owners })
   } catch (e) {
     throw new StellarError((e as Error).message, 'payload_mismatch', 400)
   }

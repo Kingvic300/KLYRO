@@ -41,7 +41,7 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
   const [sent, setSent] = useState<{ amount: string; symbol: string; to: string; network: string; explorer: string; bridged?: string } | null>(null)
   // Sending to another network: the same USDC send, to a bridge's deposit address, so it arrives on the other network.
   const [opts, setOpts] = useState<Awaited<ReturnType<typeof bridge.options>> | null>(null)
-  const [mode, setMode] = useState<'same' | 'other'>('same')
+  const [mode, setMode] = useState<'same' | 'stellar' | 'other'>('same')
   const [destAsset, setDestAsset] = useState('')
   const [quote, setQuote] = useState<BridgeQuote | null>(null)
   useEffect(() => {
@@ -51,10 +51,13 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
   const symbol = asset === 'native' ? net.native : 'USDC'
   const balance = home.data?.networks.find((n) => n.id === netId)?.balances?.[symbol]
   const canBridge = asset === 'USDC' && !!opts?.evmOrigins?.some((o) => o.chain === netId && o.assets.includes('USDC'))
-  const other = mode === 'other' && canBridge
+  const canStellar = asset === 'USDC' && !!net.toStellar
+  const stellarMode = mode === 'stellar' && canStellar
+  const other = mode === 'other' && canBridge && !stellarMode
+  const shownMode = stellarMode ? 'stellar' : other ? 'other' : 'same'
   const dests = useMemo(() => (opts?.destinations ?? []).filter((d) => d.symbol === 'USDC' && d.chain !== netId), [opts, netId])
   const dest = dests.find((d) => d.assetId === destAsset)
-  const valid = other ? !!dest && to.trim().length > 10 : /^0x[0-9a-fA-F]{40}$/.test(to.trim())
+  const valid = stellarMode ? true : other ? !!dest && to.trim().length > 10 : /^0x[0-9a-fA-F]{40}$/.test(to.trim())
   const held = (id: string, sym: string) => Number(home.data?.networks.find((n) => n.id === id)?.balances?.[sym] ?? 0)
   useEffect(() => {
     if (picked || !home.data) return
@@ -89,7 +92,10 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
     if (!rec) return
     setBusy(true)
     try {
-      if (other) {
+      if (stellarMode) {
+        // USDC to this wallet's own Stellar account, burned through Circle. The server may not pick another account.
+        setReview(await evmWallet.prepare({ wallet, publicKey: rec.publicKey, network: netId, asset: 'USDC', amount, burn: { recipient: wallet } }))
+      } else if (other) {
         // Ask for the bridge's quote, check what came back is what this wallet should pay, then prepare that payment.
         const q = await bridge.quote(wallet, { from: netId as 'base' | 'monad', asset: 'USDC', amount, destAsset, recipient: to.trim() })
         const pay = q.pay
@@ -110,10 +116,10 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
     try {
       const pay = other ? quote?.pay : undefined
       if (other && !pay) throw new Error('The quote is missing. Review it again.')
-      const r = await sendEvm(review!, { network: net, to: pay ? pay.to : to.trim(), asset, amount })
+      const r = await sendEvm(review!, stellarMode ? { network: net, asset: 'USDC', amount, burn: true } : { network: net, to: pay ? pay.to : to.trim(), asset, amount })
       // Tell the bridge which transaction paid it; it also watches the chain itself, so a miss here is harmless.
       if (pay && quote) await bridge.deposit(wallet, quote.order.id, r.hash).catch(() => null)
-      setSent({ amount, symbol, to: to.trim(), network: net.name, explorer: r.explorer, bridged: pay && dest ? dest.chainName : undefined })
+      setSent({ amount, symbol, to: stellarMode ? wallet : to.trim(), network: net.name, explorer: r.explorer, bridged: stellarMode ? 'your Stellar account' : pay && dest ? dest.chainName : undefined })
       setReview(null)
       setQuote(null)
       setTo('')
@@ -158,9 +164,18 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
               {elsewhere.length > 0 ? ` You also have ${elsewhere.join(' and ')}. Klyro does not move it between networks for you: switch to that network to send it, or lower the amount.` : ''}
             </p>
           )}
-          {canBridge && (
-            <Segmented value={mode} options={[{ value: 'same', label: `On ${net.name}` }, { value: 'other', label: 'Another network' }]} onChange={(v) => (setMode(v as 'same' | 'other'), setReview(null), setQuote(null))} />
+          {(canBridge || canStellar) && (
+            <Segmented
+              value={shownMode}
+              options={[
+                { value: 'same', label: `On ${net.name}` },
+                ...(canStellar ? [{ value: 'stellar', label: 'To Stellar' }] : []),
+                ...(canBridge ? [{ value: 'other', label: 'Another network' }] : []),
+              ]}
+              onChange={(v) => (setMode(v as 'same' | 'stellar' | 'other'), setReview(null), setQuote(null))}
+            />
           )}
+          {stellarMode && <p className="text-xs text-dim">Sends your USDC from {net.name} to your own Klyro account on Stellar, through Circle. No bridge fee: you only pay the network fee shown on the next step.</p>}
           {other && (
             <Select
               label="Send to"
@@ -171,13 +186,14 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
               searchable
             />
           )}
-          <Field label={other ? `${dest?.chainName ?? 'Their'} address` : 'To'} placeholder={other ? 'Their address on that network' : '0x…'} value={to} onChange={(e) => edit(setTo)(e.target.value.trim())} />
+          {!stellarMode && <Field label={other ? `${dest?.chainName ?? 'Their'} address` : 'To'} placeholder={other ? 'Their address on that network' : '0x…'} value={to} onChange={(e) => edit(setTo)(e.target.value.trim())} />}
           <Field label="Amount" inputMode="decimal" value={amount} onChange={(e) => edit(setAmount)(e.target.value.replace(/[^\d.]/g, ''))} suffix={symbol} />
           {review ? (
             <div className="space-y-2 rounded-xl border border-line p-3">
               <p className="font-medium">{review.preview.title}</p>
               <p className="text-dim">{review.preview.summary}</p>
-              <p className="font-mono text-xs break-all">{to}</p>
+              {stellarMode ? <p className="font-mono text-xs break-all">{wallet}</p> : <p className="font-mono text-xs break-all">{to}</p>}
+              {stellarMode && <p className="text-xs text-dim">Once sent, this cannot be cancelled. Circle confirms it, then your Stellar balance goes up, usually within a few minutes to an hour.</p>}
               {other && quote && dest && (
                 <div className="space-y-1 rounded-lg bg-raise p-2.5 text-xs">
                   <p>
