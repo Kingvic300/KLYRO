@@ -1,12 +1,13 @@
 /** Shows its children once this wallet has a Klyro account on Stellar; offers to create one otherwise. */
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { KeyRound, Loader2, Smartphone, Lightbulb } from 'lucide-react'
+import { KeyRound, Smartphone, Lightbulb } from 'lucide-react'
 import { explainPasskeyError } from '../lib/passkey'
 import { useStore } from '../lib/store'
 import { adoptStellarSession, connectStellar, ensureSignedIn, onSignedIn, signInWithAnyPasskey, signedInHere, stellar, stellarConfig, StellarError, type AccountState, type StellarConfig } from '../lib/stellar'
 import { Button, Panel, SkeletonPanel } from './ui'
 import { PhoneHandoff } from './PhoneHandoff'
 import { toast } from './Toast'
+import { Spin } from './Spin'
 
 export function useStellarConfig() {
   const [c, setC] = useState<StellarConfig | null>(null)
@@ -236,7 +237,7 @@ function ContinueOnPhone() {
       <div className="space-y-4 p-5">
         <p className="font-medium">Your Klyro wallet needs a passkey: Face ID, Touch ID, fingerprint or a security key.</p>
         <Button variant="primary" className="w-full" disabled={busy} onClick={usePasskey}>
-          {busy ? <Loader2 className="size-4 animate-spin" /> : <KeyRound className="size-4" />} Use my passkey
+          {busy ? <Spin className="size-4" /> : <KeyRound className="size-4" />} Use my passkey
         </Button>
         <p className="text-xs text-dim">Works with Touch ID if your passkey is synced to this computer, or choose "Use a phone" in the browser's prompt and scan the code. Or:</p>
         <PhoneHandoff intro="This browser signed you in with a PIN, which can't hold money safely. Sign in on your phone instead: the passkey stays on your phone, nobody can copy it, and this browser signs in by itself." />

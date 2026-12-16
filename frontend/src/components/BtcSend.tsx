@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowUpRight, Check, Loader2 } from 'lucide-react'
+import { ArrowUpRight, Check } from 'lucide-react'
 import { Button, Field, Panel } from './ui'
 import { toast } from './Toast'
 import { btcKey } from '../lib/btc'
@@ -7,6 +7,7 @@ import { buildSend, parseBtcAddress, planSend, SendError, type BuiltSend } from 
 import { btc, myAddress } from '../lib/stellar'
 import { explainPasskeyError } from '../lib/passkey'
 import { useStore } from '../lib/store'
+import { Spin } from './Spin'
 
 const SATS = 100_000_000
 const btcText = (sats: number) => (sats / SATS).toFixed(8).replace(/0+$/, '').replace(/\.$/, '.0')
@@ -111,7 +112,7 @@ export function BtcSend({ address: from, onDone }: { address: string; onDone: ()
           <p className="text-sm text-dim">Bitcoin sends cannot be undone. Check the address, character by character.</p>
           {error && <p role="alert" className="text-sm text-bad">{error}</p>}
           <Button variant="primary" className="w-full" disabled={step === 'sending'} onClick={send}>
-            {step === 'sending' ? <><Loader2 className="size-4 animate-spin" /> Waiting for your passkey…</> : 'Confirm with passkey'}
+            {step === 'sending' ? <><Spin className="size-4" /> Waiting for your passkey…</> : 'Confirm with passkey'}
           </Button>
           <Button className="w-full" disabled={step === 'sending'} onClick={() => { setStep('form'); setError('') }}>Cancel</Button>
         </div>

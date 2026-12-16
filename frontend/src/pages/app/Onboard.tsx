@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowLeft, Check, Fingerprint, Loader2 } from 'lucide-react'
+import { ArrowLeft, Check, Fingerprint } from 'lucide-react'
 import { BlinkFace } from '../../components/BlinkFace'
 import { Core } from '../../components/Core'
 import { Logo } from '../../components/Logo'
@@ -29,6 +29,7 @@ import { deriveSmartAccount, deriveVault } from '../../lib/solana'
 import { BROWSER_CAP } from '../../lib/plan'
 import { getState, log, markUnlocked, setState, type Account } from '../../lib/store'
 import { StellarError, adoptStellarSession, signInWithAnyPasskey } from '../../lib/stellar'
+import { Spin } from '../../components/Spin'
 
 type Step = { label: string; state: 'wait' | 'run' | 'ok' }
 type Method = 'passkey' | 'phone'
@@ -264,7 +265,7 @@ export default function Onboard() {
                             <Check className="size-4" strokeWidth={3} />
                           </motion.span>
                         ) : s.state === 'run' ? (
-                          <Loader2 className="size-4 animate-spin" />
+                          <Spin className="size-4" />
                         ) : (
                           <span className="size-1.5 rounded-full bg-current" />
                         )}

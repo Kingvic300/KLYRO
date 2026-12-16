@@ -4,9 +4,11 @@
  * page asked for. Blocked actions cannot be signed.
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import gsap from 'gsap'
+import { useGSAP } from '@gsap/react'
 import { AnimatePresence, motion, useDragControls } from 'motion/react'
 import { SuccessScreen } from './SuccessScreen'
-import { AlertTriangle, ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Ban, CheckCircle2, ExternalLink, Info, KeyRound, Landmark, Loader2, ReceiptText, Smartphone, X, Zap } from 'lucide-react'
+import { AlertTriangle, ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Ban, CheckCircle2, ExternalLink, Info, KeyRound, Landmark, ReceiptText, Smartphone, X, Zap } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { capabilities, explainPasskeyError } from '../lib/passkey'
 import { WALLET_PIN_DIGITS, openWalletPin, walletPin, type WalletPin } from '../lib/walletPin'
@@ -20,6 +22,7 @@ import { haptic } from './Pro'
 import { nameFor } from '../lib/payees'
 import { useWorth } from '../lib/worth'
 import { toast, ErrorToast } from './Toast'
+import { Spin } from './Spin'
 
 interface Job {
   action: StellarAction
@@ -48,6 +51,8 @@ export interface ReviewHooks {
 let job: Job | null = null
 /** The sheet is open while the action is still being prepared (reviewStellarLater). */
 let preparing: { cancelled: boolean } | null = null
+gsap.registerPlugin(useGSAP)
+
 const subs = new Set<() => void>()
 const emit = () => subs.forEach((f) => f())
 const PREPARING = 'preparing' as const
@@ -118,7 +123,7 @@ function PreparingSheet() {
             Cancel
           </Button>
           <Button variant="primary" className="flex-1" disabled>
-            <Loader2 className="size-4 animate-spin" /> Preparing…
+            <Spin className="size-4" /> Preparing…
           </Button>
         </footer>
       </motion.div>
@@ -143,6 +148,23 @@ function Sheet({ job: j }: { job: Job }) {
   // The Starknet part of a joint confirmation, checked with the rest before signing.
   const [snPart, setSnPart] = useState<Prepared | null>(null)
   const [phase, setPhase] = useState<'loading' | 'topup' | 'moving' | 'review' | 'signing' | 'undo' | 'phone' | 'done' | 'error'>('loading')
+  const bodyRef = useRef<HTMLDivElement>(null)
+  // Each step of the process arrives in order: the loading skeleton gives way to the review, the review to signing, a failure shakes.
+  useGSAP(
+    () => {
+      const kids = gsap.utils.toArray<HTMLElement>(bodyRef.current?.children ?? [])
+      if (!kids.length) return
+      gsap.matchMedia().add('(prefers-reduced-motion: no-preference)', () => {
+        if (phase === 'error') {
+          gsap.fromTo(kids, { x: -8 }, { x: 0, duration: 0.5, ease: 'elastic.out(1,0.3)' })
+          return
+        }
+        const inner = kids.flatMap((k) => (k.children.length > 1 ? gsap.utils.toArray<HTMLElement>(k.children) : [k]))
+        gsap.fromTo(inner.slice(0, 12), { autoAlpha: 0, y: 14 }, { autoAlpha: 1, y: 0, duration: 0.55, stagger: 0.05, ease: 'power3.out', clearProps: 'transform,opacity,visibility' })
+      })
+    },
+    { scope: bodyRef, dependencies: [phase], revertOnUpdate: true },
+  )
   // USDC to bring over from the wallet's other account before this payment, and whether that is settled.
   const [shortfall, setShortfall] = useState<string | null>(null)
   const [moved, setMoved] = useState(false)
@@ -542,7 +564,7 @@ function Sheet({ job: j }: { job: Job }) {
         </header>
 
         {/* Only the details scroll: the confirm button stays in view, above the phone's toolbar. */}
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-5">
+        <div ref={bodyRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-5">
           {phase === 'loading' && (
             <div role="status" aria-label="Checking the transaction against your rules" className="space-y-4 py-2">
               <Skeleton className="h-3 w-24" />
@@ -568,7 +590,7 @@ function Sheet({ job: j }: { job: Job }) {
           )}
           {phase === 'moving' && (
             <div role="status" className="space-y-3 py-4 text-center">
-              <Loader2 className="mx-auto size-6 animate-spin text-dim" />
+              <Spin className="mx-auto size-6 text-dim" />
               <p className="text-sm text-dim">{moveText || 'Confirm with your passkey to move the money…'}</p>
               <p className="text-xs text-faint">You can leave this open. The payment comes next.</p>
             </div>
@@ -634,7 +656,7 @@ function Sheet({ job: j }: { job: Job }) {
               <p className="font-medium">Approve on your phone</p>
               <p className="text-sm text-dim">Your phone gets a notification if you turned on Approval requests in its Settings. Or open Klyro on your phone, or scan this code. Confirm with Face ID, your fingerprint or your phone's PIN.</p>
               <p className="flex items-center gap-2 text-xs text-dim">
-                <Loader2 className="size-3.5 animate-spin" /> Waiting for your phone…
+                <Spin className="size-3.5" /> Waiting for your phone…
               </p>
             </div>
           )}
@@ -737,7 +759,7 @@ function Sheet({ job: j }: { job: Job }) {
               </Button>
               {useTap ? (
                 <Button variant="primary" className="flex-1" disabled={phase !== 'review' || !p || p.blocked || (needsAck && !ack)} onClick={withTap} autoFocus>
-                  {phase === 'signing' ? <Loader2 className="size-4 animate-spin" /> : <Zap className="size-4" />} Pay
+                  {phase === 'signing' ? <Spin className="size-4" /> : <Zap className="size-4" />} Pay
                 </Button>
               ) : (
               <>
@@ -749,7 +771,7 @@ function Sheet({ job: j }: { job: Job }) {
               {remote ? (
                 phase === 'phone' ? null : pinPay ? (
                   <Button variant="primary" className="flex-1" disabled={phase !== 'review' || !p || p.blocked || (needsAck && !ack) || pin.length !== WALLET_PIN_DIGITS} onClick={withPin}>
-                    {phase === 'signing' ? <Loader2 className="size-4 animate-spin" /> : <KeyRound className="size-4" />} Pay with PIN
+                    {phase === 'signing' ? <Spin className="size-4" /> : <KeyRound className="size-4" />} Pay with PIN
                   </Button>
                 ) : (
                   <Button variant="primary" className="flex-1" disabled={phase !== 'review' || !p || p.blocked || (needsAck && !ack)} onClick={onPhone}>
@@ -760,7 +782,7 @@ function Sheet({ job: j }: { job: Job }) {
               <Button variant="primary" className="flex-1" disabled={phase !== 'review' || !p || p.blocked || (needsAck && !ack)} onClick={sign}>
                 {phase === 'signing' ? (
                   <>
-                    <Loader2 className="size-4 animate-spin" /> Confirm with your passkey…
+                    <Spin className="size-4" /> Confirm with your passkey…
                   </>
                 ) : p?.blocked ? (
                   'Blocked'

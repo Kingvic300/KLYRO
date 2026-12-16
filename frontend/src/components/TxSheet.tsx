@@ -1,4 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import gsap from 'gsap'
+import { useGSAP } from '@gsap/react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { ArrowLeft, Banknote, Check, CheckCircle2, Clock, ExternalLink, Flag, Repeat, Share2, X } from 'lucide-react'
@@ -69,6 +71,24 @@ function Body({ row, ngn }: { row: Row; ngn: number | null }) {
     }
   }, [row.tx])
   const memo = r?.title && r.title !== row.title ? r.title : null
+  const stepsRef = useRef<HTMLOListElement>(null)
+  // The status line builds itself: each dot lands, the line runs to the next, and a step still waiting breathes.
+  useGSAP(
+    () => {
+      gsap.matchMedia().add('(prefers-reduced-motion: no-preference)', () => {
+        const dots = gsap.utils.toArray<HTMLElement>('[data-dot]', stepsRef.current)
+        const lines = gsap.utils.toArray<HTMLElement>('[data-line]', stepsRef.current)
+        const tl = gsap.timeline({ defaults: { ease: 'power3.out' } })
+        dots.forEach((d, i) => {
+          if (i > 0) tl.fromTo(lines[i - 1]!, { scaleX: 0, transformOrigin: 'left center' }, { scaleX: 1, duration: 0.35, ease: 'power2.inOut' }, i * 0.3 - 0.05)
+          tl.fromTo(d, { scale: 0 }, { scale: 1, duration: 0.5, ease: 'back.out(3)' }, i * 0.3)
+        })
+        const waiting = dots.find((d) => d.className.includes('border-2'))
+        if (waiting) gsap.to(waiting, { scale: 1.18, duration: 0.7, repeat: -1, yoyo: true, ease: 'sine.inOut', delay: dots.length * 0.3 })
+      })
+    },
+    { scope: stepsRef, dependencies: [row.status], revertOnUpdate: true },
+  )
   const steps = row.status === 'failed' ? (['Sent to the network', 'Failed'] as const) : (['Signed', 'Sent to the network', row.status === 'pending' ? 'Waiting for confirmation' : 'Confirmed'] as const)
   const reached = row.status === 'pending' ? 2 : steps.length
   const share = async () => {
@@ -129,14 +149,14 @@ function Body({ row, ngn }: { row: Row; ngn: number | null }) {
         <p className="mt-1 text-xs text-dim">{new Date(row.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</p>
       </div>
 
-      <ol className="flex items-start" aria-label="Status">
+      <ol ref={stepsRef} className="flex items-start" aria-label="Status">
         {steps.map((s, i) => {
           const done = i < reached
           const bad = s === 'Failed'
           return (
-            <li key={s} className="relative flex flex-1 flex-col items-center text-center">
-              {i > 0 && <span aria-hidden className={cx('absolute top-3 right-1/2 h-0.5 w-full -translate-y-1/2', done ? (bad ? 'bg-bad' : 'bg-mint') : 'bg-line-strong')} />}
-              <span className={cx('relative grid size-6 place-items-center rounded-full', bad ? 'bg-bad text-white' : done ? 'bg-mint text-white' : 'border-2 border-line-strong bg-panel')}>
+            <li key={s} data-step className="relative flex flex-1 flex-col items-center text-center">
+              {i > 0 && <span aria-hidden data-line className={cx('absolute top-3 right-1/2 h-0.5 w-full -translate-y-1/2', done ? (bad ? 'bg-bad' : 'bg-mint') : 'bg-line-strong')} />}
+              <span data-dot className={cx('relative grid size-6 place-items-center rounded-full', bad ? 'bg-bad text-white' : done ? 'bg-mint text-white' : 'border-2 border-line-strong bg-panel')}>
                 {bad ? <X className="size-3.5" strokeWidth={3} /> : done ? <Check className="size-3.5" strokeWidth={3} /> : null}
               </span>
               <span className={cx('mt-1.5 px-1 text-xs leading-tight', done ? 'text-fg' : 'text-dim')}>{s}</span>

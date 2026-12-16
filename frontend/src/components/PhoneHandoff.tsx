@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import QRCode from 'qrcode'
-import { Loader2, Lock } from 'lucide-react'
+import { Lock } from 'lucide-react'
 import { CopyText, Skeleton, cx } from './ui'
 import { toast } from './Toast'
 import { adoptStellarSession, handoff, type StellarSession } from '../lib/stellar'
+import { Spin } from './Spin'
 
 /**
  * A QR code that opens Klyro on a phone. The phone signs in with its passkey and approves this
@@ -68,7 +69,7 @@ export function PhoneHandoff({ intro, compact = false, steps }: { intro?: string
         </p>
         {id && (
           <p className="flex items-center gap-2 text-xs text-dim">
-            <Loader2 className="size-3.5 animate-spin" /> Waiting for your phone…
+            <Spin className="size-3.5" /> Waiting for your phone…
           </p>
         )}
         <p className="text-xs text-dim">

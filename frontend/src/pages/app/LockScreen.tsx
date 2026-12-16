@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { haptic } from '../../lib/haptic'
 import { AnimatePresence, motion, useAnimationControls, useReducedMotion, type Variants } from 'motion/react'
-import { Delete, Fingerprint, Loader2, LogOut } from 'lucide-react'
+import { Delete, Fingerprint, LogOut } from 'lucide-react'
 import { toast } from '../../components/Toast'
 import { cx, ease } from '../../components/ui'
 import { enc } from '../../lib/bytes'
@@ -11,6 +11,7 @@ import { markUnlocked, signOut, useStore, wasAutoLocked } from '../../lib/store'
 import { UNLOCK_PIN_DIGITS, checkUnlockPin, hasUnlockPin } from '../../lib/unlockPin'
 import { relayReady, serverSignIn } from '../../lib/backend'
 import { myAddress, signInFresh, StellarError } from '../../lib/stellar'
+import { Spin } from '../../components/Spin'
 
 /** The Klyro keyhole whose eye stays shut while the wallet is locked. */
 function SleepingKeyhole({ open, busy, progress = 0 }: { open: boolean; busy: boolean; progress?: number }) {
@@ -291,7 +292,7 @@ export default function LockScreen() {
             <motion.p variants={rise} className="mt-4 h-5 text-sm text-dim">
               {busy ? (
                 <span className="inline-flex items-center gap-2 text-dim">
-                  <Loader2 className="size-4 animate-spin" /> Checking
+                  <Spin className="size-4" /> Checking
                 </span>
               ) : wait ? (
                 `Too many tries. Wait ${wait < 60 ? `${wait}s` : `${Math.ceil(wait / 60)} min`}.`
@@ -315,7 +316,7 @@ export default function LockScreen() {
             disabled={busy || ok}
             className="mt-10 flex h-14 w-full items-center justify-center gap-3 rounded-full bg-acid text-lg font-semibold text-on-acid disabled:opacity-60"
           >
-            {busy ? <Loader2 className="size-5 animate-spin" /> : <Fingerprint className="size-6" strokeWidth={1.8} />}
+            {busy ? <Spin className="size-5" /> : <Fingerprint className="size-6" strokeWidth={1.8} />}
             Unlock with passkey
           </motion.button>
         )}

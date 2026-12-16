@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { motion } from 'motion/react'
-import { AlertTriangle, CheckCircle2, Gift, Loader2, ReceiptText } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Gift, ReceiptText } from 'lucide-react'
 import { Mark } from '../components/Logo'
 import { Button, Field } from '../components/ui'
 import { claim, claimStatus, readClaimFragment, type ClaimStatus } from '../lib/claim'
 import { isStellarAddress, looksLikeUsername, sessionPublicKey, short, usernames, type Sent } from '../lib/stellar'
 import { useStore } from '../lib/store'
 import { ErrorToast } from '../components/Toast'
+import { Spin } from '../components/Spin'
 
 export const PENDING_CLAIM = 'klyro.pendingClaim'
 
@@ -86,7 +87,7 @@ export default function Claim() {
             </div>
           </motion.div>
         ) : !status ? (
-          error ? <><ErrorToast message={error} title="Claim link" /><p className="text-sm text-dim">Nothing to claim here.</p></> : <Loader2 className="mx-auto size-6 animate-spin text-dim" />
+          error ? <><ErrorToast message={error} title="Claim link" /><p className="text-sm text-dim">Nothing to claim here.</p></> : <Spin className="mx-auto size-6 text-dim" />
         ) : status.state !== 'open' ? (
           <div className="space-y-2">
             <Gift className="mx-auto size-10 text-faint" />
@@ -105,7 +106,7 @@ export default function Claim() {
             {mine && !other ? (
               <>
                 <Button variant="primary" className="h-12 w-full text-base" disabled={busy} onClick={() => go(mine)}>
-                  {busy ? <Loader2 className="size-4 animate-spin" /> : null} Claim to my Klyro wallet
+                  {busy ? <Spin className="size-4" /> : null} Claim to my Klyro wallet
                 </Button>
                 <button onClick={() => setOther(true)} className="text-xs text-dim underline underline-offset-2">
                   Send it to another address
@@ -113,7 +114,7 @@ export default function Claim() {
               </>
             ) : hasWallet && !mine ? (
               <p className="flex items-center justify-center gap-2 text-sm text-dim">
-                <Loader2 className="size-4 animate-spin" /> Setting up your wallet…
+                <Spin className="size-4" /> Setting up your wallet…
               </p>
             ) : (
               <div className="space-y-3 text-left">
@@ -128,7 +129,7 @@ export default function Claim() {
                 )}
                 <Field label="Stellar address or Klyro @username" placeholder="G… or @tolu" value={to} onChange={(e) => setTo(e.target.value)} />
                 <Button className="w-full" disabled={busy || !to.trim()} onClick={() => go(to)}>
-                  {busy ? <Loader2 className="size-4 animate-spin" /> : null} Claim
+                  {busy ? <Spin className="size-4" /> : null} Claim
                 </Button>
               </div>
             )}

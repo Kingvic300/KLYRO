@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, CheckCircle2, ExternalLink, ImageDown, Loader2, MessageCircle, XCircle } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, ExternalLink, ImageDown, MessageCircle, XCircle } from 'lucide-react'
 import { Mark } from '../components/Logo'
 import { Button, CopyText, SkeletonPanel } from '../components/ui'
 import { myAddress, short, stellar } from '../lib/stellar'
 import { shareReceipt } from '../lib/receiptImage'
 import { toast, ErrorToast } from '../components/Toast'
 import { txTransitionName } from '../lib/viewTransition'
+import { Spin } from '../components/Spin'
 
 type R = Awaited<ReturnType<typeof stellar.receipt>>
 
@@ -113,7 +114,7 @@ export default function Receipt() {
                 }
               }}
             >
-              {drawing ? <Loader2 className="size-4 animate-spin" /> : <ImageDown className="size-4" />} Share receipt image
+              {drawing ? <Spin className="size-4" /> : <ImageDown className="size-4" />} Share receipt image
             </Button>
             <div className="flex gap-2">
               <a href={`https://wa.me/?text=${encodeURIComponent(`Klyro receipt: ${r.title}. ${location.href}`)}`} target="_blank" rel="noreferrer" className="flex-1">

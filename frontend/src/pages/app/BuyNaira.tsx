@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AnimatePresence } from 'motion/react'
 import { SuccessScreen } from '../../components/SuccessScreen'
-import { BadgeCheck, Check, Landmark, Loader2, ShoppingCart } from 'lucide-react'
+import { BadgeCheck, Check, Landmark, ShoppingCart } from 'lucide-react'
 import { useStellarState } from '../../components/StellarGate'
 import { Button, CopyText, Dot, Field, Panel, SkeletonPanel, cx } from '../../components/ui'
 import { NetworkLogo, TokenLogo } from '../../components/TokenLogo'
@@ -10,6 +10,7 @@ import { toast } from '../../components/Toast'
 import { buy, cashout, onramp, type BuyDestination, type BuyOrder, type OnrampOrder } from '../../lib/stellar'
 import { DatePicker } from '../../components/DatePicker'
 import { Select } from '../../components/Select'
+import { Spin } from '../../components/Spin'
 
 const LABEL: Record<OnrampOrder['status'], string> = {
   awaiting_payment: 'Waiting for your bank transfer',
@@ -346,7 +347,7 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
               ? quote
                 ? `≈ ${+quote.expectedOut} ${dest.symbol}`
                 : quoting
-                  ? <Loader2 className="inline size-4 animate-spin text-dim" />
+                  ? <Spin className="inline size-4 text-dim" />
                   : `— ${dest.symbol}`
               : `${usdc !== null ? `≈ ${Math.max(0, usdc - (fee ?? 0)).toFixed(2)}` : '0.00'} USDC`}
           </span>
@@ -524,7 +525,7 @@ function Confirming({ order, token, onBack }: { order: OnrampOrder; token?: BuyO
               return (
                 <li key={s.label} className="flex items-center gap-3 text-sm">
                   <span className={cx('grid size-6 shrink-0 place-items-center rounded-full', done ? 'bg-mint/20 text-mint' : now ? 'bg-acid/20 text-acid-ink' : 'bg-raise text-faint')}>
-                    {done ? <Check className="size-3.5" /> : now ? <Loader2 className="size-3.5 animate-spin" /> : <span className="size-1.5 rounded-full bg-current" />}
+                    {done ? <Check className="size-3.5" /> : now ? <Spin className="size-3.5" /> : <span className="size-1.5 rounded-full bg-current" />}
                   </span>
                   <span className={cx(done ? 'text-fg' : now ? 'font-medium text-fg' : 'text-dim')}>{s.label}</span>
                 </li>

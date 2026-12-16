@@ -10,7 +10,7 @@ import { useMySolana } from '../../lib/solanaWallet'
 import { useEffect, useMemo, useState } from 'react'
 import { cleanAddress } from '../../lib/bytes'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, Check, CheckCircle2, Loader2, ShoppingCart, TriangleAlert, Wallet } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, CheckCircle2, ShoppingCart, TriangleAlert, Wallet } from 'lucide-react'
 import { reviewStellar } from '../../components/StellarReview'
 import { useStellarState } from '../../components/StellarGate'
 import { Button, CopyText, Field, Panel, Skeleton, cx } from '../../components/ui'
@@ -36,6 +36,7 @@ import {
   type ReceiveSource,
   type ReceiveStatus,
 } from '../../lib/stellar'
+import { Spin } from '../../components/Spin'
 
 const NAME: Record<string, string> = { stellar: 'Stellar', base: 'Base', monad: 'Monad', ethereum: 'Ethereum', arbitrum: 'Arbitrum', optimism: 'Optimism', polygon: 'Polygon', avalanche: 'Avalanche', unichain: 'Unichain', linea: 'Linea', sonic: 'Sonic', bsc: 'BNB Chain', btc: 'Bitcoin', tron: 'Tron', ton: 'TON', aptos: 'Aptos', sol: 'Solana', sui: 'Sui', starknet: 'Starknet' }
 /** The bridge names some chains differently from CCTP: one id per chain on this page. */
@@ -322,7 +323,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
           {viaCctp ? (
             <>
               <Line k="They get" v={okAmount ? `${amount} USDC, native` : '—'} />
-              <Line k="Fees" v={fee == null ? '—' : gas instanceof Error ? <span className="text-bad">{gas.message}</span> : gasFee == null ? <Loader2 className="ml-auto size-4 animate-spin text-dim" /> : `${+(fee + gasFee).toFixed(6)} USDC`} sub={route?.fees.klyroBps != null ? `Klyro ${(route.fees.klyroBps / 100).toFixed(2)}%${flat ? ` + ${flat}` : ''}, ${name} gas, live, transfer ${route.fees.protocol}` : undefined} />
+              <Line k="Fees" v={fee == null ? '—' : gas instanceof Error ? <span className="text-bad">{gas.message}</span> : gasFee == null ? <Spin className="ml-auto size-4 text-dim" /> : `${+(fee + gasFee).toFixed(6)} USDC`} sub={route?.fees.klyroBps != null ? `Klyro ${(route.fees.klyroBps / 100).toFixed(2)}%${flat ? ` + ${flat}` : ''}, ${name} gas, live, transfer ${route.fees.protocol}` : undefined} />
               <Line k="You pay" v={total != null ? <span className="font-display text-base font-semibold tabular-nums">{total} USDC</span> : '—'} />
               <Line k="Time" v={<span className="font-normal text-dim">Minutes, once confirmed</span>} />
             </>
@@ -437,7 +438,7 @@ function InProgress({ o }: { o: ReceiveOrder }) {
         return (
           <li key={l} className={cx('flex items-center gap-2.5 text-sm', !done && !now && 'text-faint')}>
             <span className={cx('grid size-5 shrink-0 place-items-center rounded-full', done ? 'bg-mint text-ink' : now ? 'bg-acid/20 text-acid-ink' : 'bg-panel')}>
-              {done ? <Check className="size-3" strokeWidth={3} /> : now ? <Loader2 className="size-3 animate-spin" /> : null}
+              {done ? <Check className="size-3" strokeWidth={3} /> : now ? <Spin className="size-3" /> : null}
             </span>
             <span className={cx(now && 'font-medium')}>{l}</span>
           </li>

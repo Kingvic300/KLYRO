@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Bitcoin as BitcoinIcon, Info, Loader2, ShieldCheck, Smartphone } from 'lucide-react'
+import { Bitcoin as BitcoinIcon, Info, ShieldCheck, Smartphone } from 'lucide-react'
 import { BtcSend } from '../../components/BtcSend'
 import { QrCode } from '../../components/QrCode'
 import { toast } from '../../components/Toast'
@@ -9,6 +9,7 @@ import { btcDevice, createBtcAddress, PrfUnsupported } from '../../lib/btc'
 import { btc, myAddress, type BtcWallet } from '../../lib/stellar'
 import { useStore } from '../../lib/store'
 import { explainPasskeyError } from '../../lib/passkey'
+import { Spin } from '../../components/Spin'
 
 const SATS = 100_000_000
 /** Satoshis as BTC, to 8 places, trimmed. */
@@ -73,7 +74,7 @@ export function BitcoinCard() {
             </div>
           ) : (
             <Button variant="primary" className="w-full" disabled={busy} onClick={create}>
-              {busy ? <><Loader2 className="size-4 animate-spin" /> Waiting for your passkey…</> : <><BitcoinIcon className="size-4" /> Make my Bitcoin wallet</>}
+              {busy ? <><Spin className="size-4" /> Waiting for your passkey…</> : <><BitcoinIcon className="size-4" /> Make my Bitcoin wallet</>}
             </Button>
           )}
           {error && <p role="alert" className="text-sm text-bad">{error}</p>}

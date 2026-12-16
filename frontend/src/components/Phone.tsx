@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import { Loader2, Phone } from 'lucide-react'
+import { Phone } from 'lucide-react'
 import { ensureSignedIn, phones, prettyPhone, StellarError } from '../lib/stellar'
 import { useStore } from '../lib/store'
 import { toast } from './Toast'
 import { Button, Field } from './ui'
+import { Spin } from './Spin'
 
 /** Link a phone number (by SMS code) so people can pay this wallet by number. */
 export function PhoneEditor() {
@@ -89,7 +90,7 @@ export function PhoneEditor() {
         >
           <Field className="flex-1" label="Your Nigerian mobile number" type="tel" inputMode="tel" autoComplete="tel" placeholder="0803 123 4567" autoFocus value={phone} onChange={(e) => setPhone(e.target.value)} />
           <Button type="submit" variant="primary" disabled={busy || phone.replace(/\D/g, '').length < 10}>
-            {busy && <Loader2 className="size-4 animate-spin" />} Text me a code
+            {busy && <Spin className="size-4" />} Text me a code
           </Button>
           <Button type="button" variant="quiet" onClick={() => setStep('idle')}>
             Cancel
@@ -108,7 +109,7 @@ export function PhoneEditor() {
           <div className="flex items-end gap-2">
             <Field className="flex-1" label="Code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} autoFocus value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />
             <Button type="submit" variant="primary" disabled={busy || code.length !== 6}>
-              {busy && <Loader2 className="size-4 animate-spin" />} Link number
+              {busy && <Spin className="size-4" />} Link number
             </Button>
           </div>
           <button type="button" disabled={busy} onClick={send} className="text-xs text-dim underline underline-offset-2">

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import QRCode from 'qrcode'
-import { ArrowLeft, FileUp, Fingerprint, KeyRound, Loader2, Users } from 'lucide-react'
+import { ArrowLeft, FileUp, Fingerprint, KeyRound, Users } from 'lucide-react'
 import { Logo } from '../../components/Logo'
 import { PinField } from '../../components/PinField'
 import { toast } from '../../components/Toast'
@@ -13,6 +13,7 @@ import { createBrowserKey, createPasskey, discoverPasskey, explainPasskeyError, 
 import { markUnlocked, setState } from '../../lib/store'
 import { approveWithWallet, getRecovery, me, openRecovery, relayReady, serverSignIn, type RecoveryView } from '../../lib/backend'
 import type { PasskeyRecord } from '../../lib/passkey'
+import { Spin } from '../../components/Spin'
 
 type Tab = 'file' | 'guardians'
 
@@ -47,7 +48,7 @@ function GuardianApprove({ id }: { id: string }) {
           }
         }}
       >
-        {busy ? <Loader2 className="size-4 animate-spin" /> : <Users className="size-4" />} Approve with my Solana wallet
+        {busy ? <Spin className="size-4" /> : <Users className="size-4" />} Approve with my Solana wallet
       </Button>
     </div>
   )
@@ -158,7 +159,7 @@ function FromFile() {
         <p className="text-sm text-dim">Confirm with the passkey you used for this wallet. It must be synced to this device or on a security key.</p>
       )}
       <Button variant="primary" className="h-12 w-full" disabled={busy || (backup.account.passkey.kind === 'browser' && pin.length < MIN_PIN)} onClick={restore}>
-        {busy ? <Loader2 className="size-4 animate-spin" /> : <KeyRound className="size-4" />} Restore wallet
+        {busy ? <Spin className="size-4" /> : <KeyRound className="size-4" />} Restore wallet
       </Button>
     </div>
   ) : (
@@ -252,7 +253,7 @@ function FromGuardians() {
         <CopyText value={link} display={link.length > 48 ? `${link.slice(0, 48)}…` : link} className="w-full justify-center" />
         {v.status === 'executed' ? (
           <Button variant="primary" className="h-12 w-full" disabled={busy} onClick={finish}>
-            {busy ? <Loader2 className="size-4 animate-spin" /> : <KeyRound className="size-4" />} Recovered: sign in with the new key
+            {busy ? <Spin className="size-4" /> : <KeyRound className="size-4" />} Recovered: sign in with the new key
           </Button>
         ) : v.status === 'cancelled' || v.status === 'stale' ? (
           <p className="rounded-xl bg-bad/10 p-3 text-sm text-bad">This request was {v.status === 'stale' ? 'replaced or voided' : 'cancelled by the owner'}.</p>
@@ -293,7 +294,7 @@ function FromGuardians() {
       </div>
       {method === 'pin' && <PinField label="New PIN" value={pin} onChange={setPin} />}
       <Button variant="primary" className="h-12 w-full" disabled={!ok || busy} onClick={start}>
-        {busy ? <Loader2 className="size-4 animate-spin" /> : <Fingerprint className="size-4" />} Create recovery request
+        {busy ? <Spin className="size-4" /> : <Fingerprint className="size-4" />} Create recovery request
       </Button>
     </div>
   )

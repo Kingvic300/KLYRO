@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, AtSign, Check, Loader2 } from 'lucide-react'
+import { AlertTriangle, AtSign, Check } from 'lucide-react'
 import { ensureSignedIn, StellarError, usernames } from '../lib/stellar'
 import { useStore } from '../lib/store'
 import { reviewStellar } from './StellarReview'
 import { toast } from './Toast'
 import { Button, CopyText, Field, cx } from './ui'
+import { Spin } from './Spin'
 
 export interface MyUsername {
   name: string | null
@@ -130,7 +131,7 @@ export function UsernameEditor() {
           <span className="flex gap-2">
             {me.name && (
               <Button variant={due ? 'primary' : 'quiet'} disabled={busy} onClick={() => pay(me.name!)}>
-                {busy && <Loader2 className="size-4 animate-spin" />} Renew, {span(months)}, ${total}
+                {busy && <Spin className="size-4" />} Renew, {span(months)}, ${total}
               </Button>
             )}
             <Button variant={me.name ? 'quiet' : 'primary'} onClick={() => setEditing(true)}>
@@ -167,7 +168,7 @@ export function UsernameEditor() {
           <div className="flex items-end gap-2">
             <Field className="flex-1" label="3 to 20 letters, digits or _" placeholder="tolu" maxLength={21} autoFocus value={draft} onChange={(e) => setDraft(e.target.value.replace(/^@/, '').toLowerCase())} />
             <Button type="submit" variant="primary" disabled={busy || !quote?.available}>
-              {busy && <Loader2 className="size-4 animate-spin" />} Rent, ${total}
+              {busy && <Spin className="size-4" />} Rent, ${total}
             </Button>
             <Button type="button" variant="quiet" onClick={() => (setEditing(false), setDraft(''))}>
               Cancel

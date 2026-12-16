@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { motion } from 'motion/react'
-import { BadgeCheck, Bookmark, Check, CheckCircle2, Clock, Loader2, Phone, Plug, RotateCcw, ShieldCheck, Tv, Wifi, X } from 'lucide-react'
+import { BadgeCheck, Bookmark, Check, CheckCircle2, Clock, Phone, Plug, RotateCcw, ShieldCheck, Tv, Wifi, X } from 'lucide-react'
 import { reviewStellarLater } from '../../components/StellarReview'
 import { SignInPrompt, StellarGate, usePrivate } from '../../components/StellarGate'
 import { Button, CopyText, Dot, Empty, PageHead, Panel, Skeleton, ago, cx } from '../../components/ui'
@@ -9,6 +9,7 @@ import { toast } from '../../components/Toast'
 import { CancelScreen, type Cancelling } from '../../components/CancelScreen'
 import { setState, uid, useStore, type Biller } from '../../lib/store'
 import { bills, ensureSignedIn, onramp, phones, type BillOrder, type BillProduct } from '../../lib/stellar'
+import { Spin } from '../../components/Spin'
 
 const CATS = [
   { id: 'airtime', label: 'Airtime', icon: Phone },
@@ -456,7 +457,7 @@ function Inner() {
             </div>
             <p className="mt-0.5 text-right text-xs text-dim">{rate ? `₦${rate.toLocaleString()} per dollar, no other fees` : ''}</p>
             <Button variant="primary" className="mt-3 h-12 w-full text-base" disabled={busy} why={why} onClick={buy}>
-              {busy && <Loader2 className="size-4 animate-spin" />}
+              {busy && <Spin className="size-4" />}
               {!why ? `Buy ${naira(ngn)} ${cat === 'airtime' ? `${pick} airtime` : cat === 'data' ? `${pick} data` : short(pick)}` : !customer ? `Enter the ${customerLabel.toLowerCase()}` : ngn < min ? `Minimum ${naira(min)}` : needsName && !name ? 'Check the number first' : 'Continue'}
             </Button>
           </div>

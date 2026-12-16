@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { DoneButton } from '../../components/DoneButton'
 import { useSearchParams } from 'react-router-dom'
-import { CheckCircle2, Loader2, Plus, Split as SplitIcon, Trash2, X } from 'lucide-react'
+import { CheckCircle2, Plus, Split as SplitIcon, Trash2, X } from 'lucide-react'
 import { ShareButtons } from '../../components/ShareButtons'
 import { StellarGate, useStellarState } from '../../components/StellarGate'
 import { toast } from '../../components/Toast'
@@ -11,6 +11,7 @@ import { ensureSignedIn, looksLikePhone, stellar, type Asset, type PayRequest } 
 import { findContact, resolveWho } from '../../lib/payees'
 import { setState, uid, useStore, type Split } from '../../lib/store'
 import { AssetPicker } from '../../components/AssetPicker'
+import { Spin } from '../../components/Spin'
 
 export default function SplitPage() {
   return (
@@ -150,7 +151,7 @@ function NewSplit() {
           Include my share
         </label>
         <Button variant="primary" className="h-12 w-full text-base" disabled={busy || !people.length || !(Number(total) > 0)} onClick={create}>
-          {busy && <Loader2 className="size-4 animate-spin" />} Split between {count || '…'} {count === 1 ? 'person' : 'people'}
+          {busy && <Spin className="size-4" />} Split between {count || '…'} {count === 1 ? 'person' : 'people'}
         </Button>
       </div>
     </Panel>

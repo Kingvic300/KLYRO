@@ -5,7 +5,6 @@ import { NetworkLogo, TokenLogo } from './TokenLogo'
  * gas, this device checks the transaction and its passkey signs. One address on all three.
  */
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Loader2 } from 'lucide-react'
 import { Button, CopyText, Field, Panel, Segmented, SkeletonPanel } from './ui'
 import { Select } from './Select'
 import { SignInPrompt, usePrivate } from './StellarGate'
@@ -13,6 +12,7 @@ import { SuccessScreen } from './SuccessScreen'
 import { toast } from './Toast'
 import { useStore } from '../lib/store'
 import { bridge, evmWallet, sendEvm, short, type EvmAsset, type EvmNetwork, type EvmPrepared } from '../lib/stellar'
+import { Spin } from './Spin'
 
 type BridgeQuote = Awaited<ReturnType<typeof bridge.quote>>
 
@@ -219,14 +219,14 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
                   Cancel
                 </Button>
                 <Button variant="primary" className="flex-1" disabled={busy || review.blocked} onClick={confirm}>
-                  {busy && <Loader2 className="size-4 animate-spin" />}
+                  {busy && <Spin className="size-4" />}
                   {review.blocked ? 'Blocked' : 'Confirm with passkey'}
                 </Button>
               </div>
             </div>
           ) : (
             <Button variant="primary" className="w-full" disabled={busy || !rec || rec.kind === 'browser' || !valid || !(Number(amount) > 0) || lacking} onClick={prepare}>
-              {busy && <Loader2 className="size-4 animate-spin" />}
+              {busy && <Spin className="size-4" />}
               Review send
             </Button>
           )}

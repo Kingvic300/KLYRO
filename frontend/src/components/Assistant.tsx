@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowUp, Loader2, MessageCircleQuestion, X } from 'lucide-react'
+import { ArrowUp, MessageCircleQuestion, X } from 'lucide-react'
 import { useFeatures } from '../lib/api'
 import { askAssistant, type Turn } from '../lib/assistant'
 import { cx } from './ui'
+import { Spin } from './Spin'
 
 const STARTERS = ['Which networks do you support?', 'What are the fees?', 'How do I cash out to my bank?', 'How do I recover my account?']
 
@@ -159,7 +160,7 @@ export function Assistant() {
               ))}
               {busy && (
                 <p className="flex w-fit items-center gap-2 rounded-[18px] rounded-bl-md bg-raise px-3.5 py-2.5 text-sm text-dim">
-                  <Loader2 className="size-4 animate-spin" /> Thinking
+                  <Spin className="size-4" /> Thinking
                 </p>
               )}
               {error && <p className="text-sm text-bad">{error}</p>}

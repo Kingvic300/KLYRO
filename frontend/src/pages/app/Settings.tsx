@@ -3,7 +3,7 @@ import { disablePush, enablePush, pushOn, pushSupported } from '../../lib/push'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { Bell, LifeBuoy, ChevronRight, Shuffle, Smile, Download, Eye, EyeOff, Fingerprint, Info, KeyRound, Loader2, Lock, Mail, Monitor, Moon, ShieldCheck, Smartphone, Sun, Timer, Trash2, Usb, Wallet } from 'lucide-react'
+import { Bell, LifeBuoy, ChevronRight, Shuffle, Smile, Download, Eye, EyeOff, Fingerprint, Info, KeyRound, Lock, Mail, Monitor, Moon, ShieldCheck, Smartphone, Sun, Timer, Trash2, Usb, Wallet } from 'lucide-react'
 import { approve } from '../../components/Approval'
 import { toast, ErrorToast } from '../../components/Toast'
 import { Button, CopyText, Field, Segmented, Toggle, cx, ease, rise, useTheme } from '../../components/ui'
@@ -22,6 +22,7 @@ import { StellarError, cachedDeposit, ensureSignedIn, saveAvatar, signedInHere, 
 import { rememberAvatar, useAvatarVariant } from '../../lib/avatars'
 import { UNLOCK_PIN_DIGITS, hasUnlockPin, setUnlockPin } from '../../lib/unlockPin'
 import { pinProblem } from '../../lib/walletPin'
+import { Spin } from '../../components/Spin'
 
 /* ---------------------------------------------------------------- hardware passkey guide */
 
@@ -124,7 +125,7 @@ function HardwareGuide() {
         </motion.ol>
       </AnimatePresence>
       <Button variant="primary" className="mt-6 h-12 w-full" disabled={busy || caps?.webauthn === false} onClick={add}>
-        {busy ? <Loader2 className="size-4 animate-spin" /> : <Fingerprint className="size-4" />} Add hardware passkey
+        {busy ? <Spin className="size-4" /> : <Fingerprint className="size-4" />} Add hardware passkey
       </Button>
     </div>
   )
@@ -253,7 +254,7 @@ function EmailCard() {
         <div className="flex items-end gap-2">
           <Field label={mail?.verified ? 'Change email' : 'Email'} type="email" value={addr} onChange={(e) => setAddr(e.target.value)} placeholder="you@example.com" className="flex-1" autoComplete="email" />
           <Button variant={sent ? 'ghost' : 'primary'} className="h-11" disabled={!valid || busy} onClick={send}>
-            {busy && !sent ? <Loader2 className="size-4 animate-spin" /> : sent ? 'Resend' : 'Send code'}
+            {busy && !sent ? <Spin className="size-4" /> : sent ? 'Resend' : 'Send code'}
           </Button>
         </div>
       )}

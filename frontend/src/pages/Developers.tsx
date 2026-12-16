@@ -1,11 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { motion } from 'motion/react'
-import { ArrowRight, Loader2, Play } from 'lucide-react'
+import { ArrowRight, Play } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { Check, Copy } from 'lucide-react'
 import { Footer, SiteNav } from './Landing'
 import { cx } from '../components/ui'
 import { Klyro, memoryStorage, type Wallet } from '@klyro/sdk'
+import { Spin } from '../components/Spin'
 
 /** Tiny highlighter: strings, comments, keywords. */
 function highlight(code: string) {
@@ -496,7 +497,7 @@ function Playground() {
               className="group flex w-full items-center gap-3 rounded-xl border border-line bg-panel px-3.5 py-3 text-left font-mono text-[13px] transition-colors hover:border-fg disabled:opacity-60"
             >
               <span className="grid size-7 shrink-0 place-items-center rounded-full bg-acid text-on-acid">
-                {busy === x.id ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3.5" />}
+                {busy === x.id ? <Spin className="size-3.5" /> : <Play className="size-3.5" />}
               </span>
               <span className="min-w-0 truncate">{x.label}</span>
             </button>

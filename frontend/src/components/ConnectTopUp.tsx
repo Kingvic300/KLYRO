@@ -5,12 +5,13 @@
  * calls `onFunded` once it covers the payment.
  */
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeftRight, Landmark, Loader2, Send } from 'lucide-react'
+import { ArrowLeftRight, Landmark, Send } from 'lucide-react'
 import { Button, CopyText, Segmented } from './ui'
 import { toast } from './Toast'
 import { VerifyForm, PayInDetails, naira } from '../pages/app/BuyNaira'
 import { reviewStellar } from './StellarReview'
 import { depositInfo, ensureSignedIn, onramp, stellar, stellarSwap, type Asset, type DepositInfo, type OnrampOrder } from '../lib/stellar'
+import { Spin } from './Spin'
 
 type Opts = Awaited<ReturnType<typeof onramp.options>>
 
@@ -128,7 +129,7 @@ export function ConnectTopUp({ address, asset, required, appName, onFunded }: { 
 
       {!opts || otherHave === null ? (
         <p className="flex items-center gap-2 text-sm text-dim">
-          <Loader2 className="size-4 animate-spin" /> Loading…
+          <Spin className="size-4" /> Loading…
         </p>
       ) : how === 'swap' && canSwap ? (
         have === null ? null : <SwapTopUp from={other} to={asset as Asset} need={need} spendable={spendable} />
@@ -161,7 +162,7 @@ function NairaTopUp({ address, usdc, opts }: { address: string; usdc: number; op
   if (verified === null)
     return (
       <p className="flex items-center gap-2 text-sm text-dim">
-        <Loader2 className="size-4 animate-spin" /> Checking…
+        <Spin className="size-4" /> Checking…
       </p>
     )
   if (!verified)
@@ -180,7 +181,7 @@ function NairaTopUp({ address, usdc, opts }: { address: string; usdc: number; op
           <span className="text-bad">{order.error ?? 'This top-up did not complete.'} Try again.</span>
         ) : (
           <>
-            <Loader2 className="size-4 animate-spin" /> Naira received. Your USDC is on its way…
+            <Spin className="size-4" /> Naira received. Your USDC is on its way…
           </>
         )}
       </p>
@@ -206,7 +207,7 @@ function NairaTopUp({ address, usdc, opts }: { address: string; usdc: number; op
       </p>
       {ngn >= opts.maxNgn && <p className="text-xs text-warn">That's the most one top-up can be ({naira(opts.maxNgn)}). You may need a second one.</p>}
       <Button variant="primary" className="w-full" disabled={busy} onClick={go}>
-        {busy ? <Loader2 className="size-4 animate-spin" /> : <Landmark className="size-4" />} Get bank details
+        {busy ? <Spin className="size-4" /> : <Landmark className="size-4" />} Get bank details
       </Button>
     </div>
   )
@@ -225,7 +226,7 @@ function SendTopUp({ address, asset }: { address: string; asset: string }) {
   if (!d)
     return (
       <p className="flex items-center gap-2 text-sm text-dim">
-        <Loader2 className="size-4 animate-spin" /> Getting your deposit address…
+        <Spin className="size-4" /> Getting your deposit address…
       </p>
     )
   return (
@@ -273,7 +274,7 @@ function SwapTopUp({ from, to, need, spendable }: { from: Asset; to: Asset; need
   if (plan === undefined)
     return (
       <p className="flex items-center gap-2 text-sm text-dim">
-        <Loader2 className="size-4 animate-spin" /> Getting a price…
+        <Spin className="size-4" /> Getting a price…
       </p>
     )
   if (plan === 'error' || plan === null) return <p className="text-sm text-dim">Swapping isn't available right now. Use another way below.</p>
@@ -303,7 +304,7 @@ function SwapTopUp({ from, to, need, spendable }: { from: Asset; to: Asset; need
   if (sent)
     return (
       <p className="flex items-center gap-2 text-sm">
-        <Loader2 className="size-4 animate-spin" /> Swapped. Waiting for your {to} to show up…
+        <Spin className="size-4" /> Swapped. Waiting for your {to} to show up…
       </p>
     )
   return (
@@ -317,7 +318,7 @@ function SwapTopUp({ from, to, need, spendable }: { from: Asset; to: Asset; need
         </p>
       </div>
       <Button variant="primary" className="w-full" disabled={busy} onClick={go}>
-        {busy ? <Loader2 className="size-4 animate-spin" /> : <ArrowLeftRight className="size-4" />} Swap and continue
+        {busy ? <Spin className="size-4" /> : <ArrowLeftRight className="size-4" />} Swap and continue
       </Button>
       <p className="text-xs text-dim">You confirm the swap with your passkey, then confirm the payment.</p>
     </div>

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { DoneButton } from '../../components/DoneButton'
 import { Link, useSearchParams } from 'react-router-dom'
 import { motion } from 'motion/react'
-import { AlertTriangle, Check, CheckCircle2, ChevronRight, Copy, Loader2, Share2 } from 'lucide-react'
+import { AlertTriangle, Check, CheckCircle2, ChevronRight, Copy, Share2 } from 'lucide-react'
 import { QrCode } from '../../components/QrCode'
 import { SignInPrompt, StellarGate, usePrivate } from '../../components/StellarGate'
 import { Button, CopyText, PageHead, Panel, Segmented, SkeletonLines, SkeletonPanel, cx } from '../../components/ui'
@@ -13,6 +13,7 @@ import { useSuiHome } from '../../components/SuiSend'
 import { cachedDeposit, depositInfo, depositUri, myAddress, short, stellar, type PayRequest } from '../../lib/stellar'
 import { setState, useStore } from '../../lib/store'
 import { fmtNgn, useNgnRate } from '../../lib/worth'
+import { Spin } from '../../components/Spin'
 
 /** Receive: the deposit address (G) and this wallet's memo, which every exchange and wallet can pay. */
 export default function Receive() {
@@ -292,7 +293,7 @@ function SetAmount() {
         <p className="flex items-center gap-1.5 text-xs text-dim">
           {req.status === 'open' ? (
             <>
-              <Loader2 className="size-3 animate-spin" /> Waiting for payment. The payer only confirms.
+              <Spin className="size-3" /> Waiting for payment. The payer only confirms.
             </>
           ) : (
             `This code is ${req.status}.`
@@ -339,7 +340,7 @@ function SetAmount() {
         </button>
       </p>
       <Button type="submit" variant="primary" className="h-12 w-full text-base" disabled={busy || !(Number(usdc) > 0)}>
-        {busy && <Loader2 className="size-4 animate-spin" />} Show code
+        {busy && <Spin className="size-4" />} Show code
       </Button>
     </form>
   )

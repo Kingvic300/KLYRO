@@ -4,7 +4,7 @@
  * origins, and answers only that origin once the user has confirmed with their passkey.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { CheckCircle2, KeyRound, Loader2, LogIn, ShieldCheck, Wallet } from 'lucide-react'
+import { CheckCircle2, KeyRound, LogIn, ShieldCheck, Wallet } from 'lucide-react'
 import { Mark } from '../components/Logo'
 import { StellarReviewHost, reviewStellar } from '../components/StellarReview'
 import { Button, Field } from '../components/ui'
@@ -17,6 +17,7 @@ import { setState, useStore } from '../lib/store'
 import { adoptStellarSession, connectStellar, ensureSignedIn, myPasskey, short, signInWithAnyPasskey, stellar, stellarConfig, StellarError, type PayRequest } from '../lib/stellar'
 import { ErrorToast } from '../components/Toast'
 import { problemOf, type ConnectProblem } from '../lib/connectResult'
+import { Spin } from '../components/Spin'
 
 type Req =
   | { action: 'connect' }
@@ -249,7 +250,7 @@ export default function ConnectPopup() {
           </>
         ) : !app || !req ? (
           <p className="flex items-center gap-2 text-sm text-dim">
-            <Loader2 className="size-4 animate-spin" /> Waiting for the app…
+            <Spin className="size-4" /> Waiting for the app…
           </p>
         ) : !rec || !address ? (
           // Not signed in to a Klyro wallet in this browser (even if it holds a passkey or an old PIN
@@ -258,7 +259,7 @@ export default function ConnectPopup() {
             <p className="text-sm">{app.name} uses Klyro{req.action === 'pay' ? ' for this payment' : ''}. Do you have a Klyro wallet?</p>
             <div className="grid gap-2">
               <Button variant="primary" className="w-full" disabled={busy} onClick={signIn}>
-                {busy ? <Loader2 className="size-4 animate-spin" /> : <LogIn className="size-4" />} Yes, sign in with my passkey
+                {busy ? <Spin className="size-4" /> : <LogIn className="size-4" />} Yes, sign in with my passkey
               </Button>
               <Button className="w-full" disabled={busy} onClick={createWallet}>
                 <KeyRound className="size-4" /> No, create one
@@ -321,7 +322,7 @@ export default function ConnectPopup() {
                 Decline
               </Button>
               <Button id="klyro-approve" variant="primary" className="flex-1" disabled={busy || (req.action === 'pay' && (!payReq || !(Number(amount) > 0)))} onClick={approve}>
-                {busy ? <Loader2 className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />} {req.action === 'pay' && payReq && balance !== null && Number(amount) + payerFee(payReq, amount) + (payReq.asset === 'USDC' ? 0.01 : 0) > balance ? 'Add money and pay' : req.action === 'cashout' ? 'Continue' : 'Approve with passkey'}
+                {busy ? <Spin className="size-4" /> : <ShieldCheck className="size-4" />} {req.action === 'pay' && payReq && balance !== null && Number(amount) + payerFee(payReq, amount) + (payReq.asset === 'USDC' ? 0.01 : 0) > balance ? 'Add money and pay' : req.action === 'cashout' ? 'Continue' : 'Approve with passkey'}
               </Button>
             </div>
           </div>

@@ -5,7 +5,7 @@
  */
 import { useEffect, useState } from 'react'
 import { refreshChainBalances } from './ChainBalances'
-import { Loader2, Smartphone } from 'lucide-react'
+import { Smartphone } from 'lucide-react'
 import { Button } from './ui'
 import { QrCode } from './QrCode'
 import { toast } from './Toast'
@@ -13,6 +13,7 @@ import { isPhone } from '../lib/passkey'
 import { fromB64 } from '../lib/bytes'
 import { useStore } from '../lib/store'
 import { approvals, myAddress, signSuiTransfer, sui, type SuiHome as SuiHomeData } from '../lib/stellar'
+import { Spin } from './Spin'
 
 export type SuiAsset = 'SUI' | 'USDC'
 
@@ -124,7 +125,7 @@ export function SuiSend({ to, asset, amount, from = 'shared', fromAddress, onSen
   if (!review)
     return (
       <p className="flex items-center gap-2 rounded-xl border border-line p-3 text-sm text-dim">
-        <Loader2 className="size-4 animate-spin" /> {swap ? 'Checking the swap on Sui…' : 'Checking the transfer on Sui…'}
+        <Spin className="size-4" /> {swap ? 'Checking the swap on Sui…' : 'Checking the transfer on Sui…'}
       </p>
     )
   return (
@@ -147,7 +148,7 @@ export function SuiSend({ to, asset, amount, from = 'shared', fromAddress, onSen
           <p className="font-medium">Approve on your phone</p>
           <p className="text-xs text-dim">Open Klyro on your phone, or scan this code. Your phone checks the transfer, then you confirm with Face ID, your fingerprint or your phone's PIN.</p>
           <p className="flex items-center gap-2 text-xs text-dim">
-            <Loader2 className="size-3.5 animate-spin" /> Waiting for your phone…
+            <Spin className="size-3.5" /> Waiting for your phone…
           </p>
         </div>
       )}
@@ -162,7 +163,7 @@ export function SuiSend({ to, asset, amount, from = 'shared', fromAddress, onSen
         )}
         {!approval && (
           <Button variant="primary" className="flex-1" disabled={review.blocked || busy} onClick={here}>
-            {busy ? <Loader2 className="size-4 animate-spin" /> : null}
+            {busy ? <Spin className="size-4" /> : null}
             {review.blocked ? 'Blocked' : phone ? 'Confirm with passkey' : 'Passkey on this computer'}
           </Button>
         )}
