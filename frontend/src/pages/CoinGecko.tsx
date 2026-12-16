@@ -517,7 +517,7 @@ export default function CoinGecko() {
   return (
     <>
       <SiteNav />
-      <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
+      <main className="w-full px-5 py-10 sm:px-8 2xl:px-16">
         <div ref={head} className="mb-8">
           <h1 className="cg-title font-display text-4xl font-semibold leading-[1.05] tracking-tight sm:text-6xl">CoinGecko in Klyro</h1>
           <p className="cg-sub mt-3 max-w-2xl text-dim">A coin's journey from an address to a sell verdict, and every call Klyro makes to get there.</p>
