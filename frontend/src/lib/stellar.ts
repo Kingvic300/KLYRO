@@ -1182,6 +1182,12 @@ export const market = {
   balances: (chain: ChainId | 'evm', address: string) => call<{ holdings: { symbol: string; amount: number; coingeckoId: string; network?: string }[]; unavailable: string[] }>('GET', `/v1/market/balances?chain=${chain}&address=${encodeURIComponent(address)}`),
   solana: (address: string) => call<SolanaPortfolio>('GET', `/v1/market/solana?address=${address}`),
   solanaHistory: (pool: string, mint: string) => call<{ prices: [number, number][] }>('GET', `/v1/market/solana/history?pool=${pool}&mint=${mint}`),
+  coingeckoSample: () =>
+    call<{
+      at: string
+      saleUsd: number
+      tokens: { symbol: string; priceUsd: number; liquidityUsd: number; volume24hUsd: number; holders: number | null; top10Pct: number | null; ageDays: number | null; estimateUsd: number; verdict: 'sellable' | 'risky' | 'worthless'; checked: boolean }[]
+    }>('GET', '/v1/market/coingecko/sample'),
   coingecko: () =>
     call<{
       tier: 'pro' | 'public'

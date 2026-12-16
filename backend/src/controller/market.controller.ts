@@ -55,6 +55,11 @@ export class MarketController {
     return this.market.coingecko()
   }
 
+  @Get('coingecko/sample')
+  coingeckoSample() {
+    return this.market.sample()
+  }
+
   @Get('solana/sell-check')
   solanaSellCheck(@ZQuery(sellQuery) q: z.infer<typeof sellQuery>) {
     return this.market.solanaSellCheck(q)

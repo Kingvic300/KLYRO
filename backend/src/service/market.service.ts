@@ -128,6 +128,36 @@ export class MarketService {
     return solanaPoolHistory(this.ctx, q.pool, q.mint)
   }
 
+  /**
+   * A few well-known long-tail Solana tokens, read from CoinGecko now: what a $1,000 sale would fetch and what its checks say.
+   * Shown on the CoinGecko page as live proof, not a recommendation. Cached for five minutes.
+   */
+  sample() {
+    const ctx = this.ctx
+    const TOKENS = [
+      { symbol: 'BONK', mint: 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263' },
+      { symbol: 'WIF', mint: 'EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm' },
+      { symbol: 'POPCAT', mint: '7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr' },
+      { symbol: 'FARTCOIN', mint: '9BB6NFEcjBCtnNLFko2FqVQBq8HHM13kCyYcdQbgpump' },
+      { symbol: 'JUP', mint: 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN' },
+    ]
+    return cached(ctx, 'mkt:cgsample', 300, async () => {
+      const tokens = await Promise.all(
+        TOKENS.map(async (t) => {
+          try {
+            const one = await sellCheck(ctx, t.mint, 1)
+            const price = one.paperUsd
+            const sale = price > 0 ? await sellCheck(ctx, t.mint, 1000 / price) : one
+            return { symbol: t.symbol, priceUsd: price, liquidityUsd: sale.liquidityUsd, volume24hUsd: sale.volume24hUsd, holders: sale.holders, top10Pct: sale.top10Pct, ageDays: sale.ageDays, estimateUsd: sale.estimateUsd, verdict: sale.verdict, checked: sale.checked }
+          } catch {
+            return null
+          }
+        }),
+      )
+      return { at: new Date().toISOString(), saleUsd: 1000, tokens: tokens.filter((x): x is NonNullable<typeof x> => !!x) }
+    })
+  }
+
   /** What Klyro uses CoinGecko for, and a live record of the calls it makes (no addresses or search words). */
   async coingecko() {
     return { tier: this.ctx.cfg.COINGECKO_API_KEY ? ('pro' as const) : ('public' as const), features: FEATURES, ...(await activity(this.ctx)) }
