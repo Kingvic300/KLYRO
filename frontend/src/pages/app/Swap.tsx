@@ -357,7 +357,10 @@ function StellarSwap() {
   // What this swap can spend: the token on the account the swap runs on.
   const side = (su ? suiHome?.balances : sn ? byNetwork.starknet : byNetwork.stellar) as Record<string, string> | undefined
   const have = side?.[from]
-  const over = have !== undefined && Number(amount) > Number(have)
+  // The fee comes out of what you pay, so the whole balance can never be swapped: a little is always kept.
+  const most = have !== undefined ? Number(maxSpend(have, from)) : undefined
+  const over = most !== undefined && Number(amount) > most
+  const keepsFee = over && have !== undefined && Number(amount) <= Number(have)
   /** Never more than the balance: asking for more shows what you have instead. */
   const cap = (v: string) => (have !== undefined && Number(v) > Number(have) ? have : v)
   // The default, a flip or another token can ask for more than you hold: show the most you can swap.
@@ -492,8 +495,8 @@ function StellarSwap() {
             }
           />
           {err && <p className="mt-4 rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">{err}</p>}
-          {over && <p className="mt-4 rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">You have {have} {from}.</p>}
-          <Button variant="primary" disabled={sending} why={!(Number(amount) > 0) ? 'Enter an amount.' : over ? `You have ${have} ${from}.` : dest && !dest.to ? `Paste a ${dest.chainName} address.` : dest ? (crossQuote ? null : err || 'Getting a price…') : !quote ? err || 'Getting a price…' : null} onClick={go} className="mt-6 h-13 w-full text-base">
+          {over && <p className="mt-4 rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">{keepsFee ? `Keep a little ${from} for the fee: swap at most ${maxSpend(have!, from)} ${from}.` : `You have ${have} ${from}.`}</p>}
+          <Button variant="primary" disabled={sending} why={!(Number(amount) > 0) ? 'Enter an amount.' : over ? (keepsFee ? `Keep a little ${from} for the fee: swap at most ${maxSpend(have!, from)}.` : `You have ${have} ${from}.`) : dest && !dest.to ? `Paste a ${dest.chainName} address.` : dest ? (crossQuote ? null : err || 'Getting a price…') : !quote ? err || 'Getting a price…' : null} onClick={go} className="mt-6 h-13 w-full text-base">
             {sending ? 'Working…' : 'Review swap'}
           </Button>
           {makeBtc && (

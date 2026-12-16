@@ -1,5 +1,5 @@
 /** Left behind by "Max", so there is still something for fees and the payment isn't refused for being a hair short. */
-const KEEP: Record<string, number> = { XLM: 0.2, USDC: 0.05 }
+const KEEP: Record<string, number> = { XLM: 0.2, USDC: 0.05, SUI: 0.05, ETH: 0.0005 }
 
 /** What "Max" puts in the amount box: the balance less what is kept, never below zero. */
 export function maxSpend(balance: string, asset: string) {
