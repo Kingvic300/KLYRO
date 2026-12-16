@@ -1,5 +1,8 @@
 import { btc, ensureSignedIn, evmWallet, myAddress } from './stellar'
 
+/** The bridge's chain key to the wallet's EVM network id: every one shares the wallet's one address. */
+const EVM_ID: Record<string, string> = { eth: 'ethereum', base: 'base', monad: 'monad', arb: 'arbitrum', op: 'optimism', pol: 'polygon', avax: 'avalanche' }
+
 /**
  * Where a swap into a token on another chain lands: the wallet's own address there. Solana and Sui come from the
  * wallet; Ethereum, Base and Monad share one smart-wallet address; Bitcoin is the address the account registered.
@@ -10,7 +13,7 @@ export async function ownAddressFor(chain: string, mine: { solana?: string | nul
   if (/^sol/.test(c)) return mine.solana ? { to: mine.solana, chain: 'sol' } : null
   if (c === 'sui') return mine.sui ? { to: mine.sui, chain: 'sui' } : null
   if (c === 'starknet') return mine.starknet ? { to: mine.starknet, chain: 'starknet' } : null
-  if (c !== 'eth' && c !== 'base' && c !== 'monad' && c !== 'btc') return null
+  if (!(c in EVM_ID) && c !== 'btc') return null
   const me = myAddress()
   if (!me) return null
   await ensureSignedIn().catch(() => {})
@@ -21,7 +24,7 @@ export async function ownAddressFor(chain: string, mine: { solana?: string | nul
   }
   // Only a network the wallet can really spend on: an address on a network Klyro doesn't run would strand the money.
   const h = await evmWallet.home(me).catch(() => null)
-  const id = c === 'eth' ? 'ethereum' : c
+  const id = EVM_ID[c]
   const net = h?.networks.find((x) => x.id === id)
   // A balance lookup that failed on a flaky RPC doesn't change the address, so only 'is the network on' matters here.
   return h?.address && net ? { to: h.address, chain: c } : null

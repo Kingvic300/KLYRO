@@ -28,12 +28,12 @@ import {
 } from 'viem'
 import { entryPoint06Abi, entryPoint06Address, getUserOperationHash, type UserOperation } from 'viem/account-abstraction'
 import { privateKeyToAccount } from 'viem/accounts'
-import { base, baseSepolia, mainnet as ethereum, monad, sepolia, type Chain } from 'viem/chains'
+import { arbitrum, avalanche, base, baseSepolia, mainnet as ethereum, monad, optimism, polygon, sepolia, type Chain } from 'viem/chains'
 import { KLYRO_PAYMASTER as paymasterArtifact } from './klyro-paymaster.artifact'
 import type { Ctx } from '../configuration/context'
 import { CB_FACTORY, passkeyOwner, smartWalletAddress } from './evm'
 
-export type EvmNetId = 'ethereum' | 'base' | 'monad' | 'sepolia' | 'base-sepolia'
+export type EvmNetId = 'ethereum' | 'base' | 'monad' | 'arbitrum' | 'optimism' | 'polygon' | 'avalanche' | 'sepolia' | 'base-sepolia'
 export interface EvmNet {
   id: EvmNetId
   name: string
@@ -48,6 +48,10 @@ const NETS: Record<'mainnet' | 'testnet', EvmNet[]> = {
   mainnet: [
     { id: 'ethereum', name: 'Ethereum', chain: ethereum, rpc: 'https://ethereum-rpc.publicnode.com', usdc: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48', native: { symbol: 'ETH', gecko: 'ethereum' }, explorer: 'https://etherscan.io' },
     { id: 'base', name: 'Base', chain: base, rpc: 'https://base-rpc.publicnode.com', usdc: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', native: { symbol: 'ETH', gecko: 'ethereum' }, explorer: 'https://basescan.org' },
+    { id: 'arbitrum', name: 'Arbitrum', chain: arbitrum, rpc: 'https://arbitrum-one-rpc.publicnode.com', usdc: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831', native: { symbol: 'ETH', gecko: 'ethereum' }, explorer: 'https://arbiscan.io' },
+    { id: 'optimism', name: 'Optimism', chain: optimism, rpc: 'https://optimism-rpc.publicnode.com', usdc: '0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85', native: { symbol: 'ETH', gecko: 'ethereum' }, explorer: 'https://optimistic.etherscan.io' },
+    { id: 'polygon', name: 'Polygon', chain: polygon, rpc: 'https://polygon-bor-rpc.publicnode.com', usdc: '0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359', native: { symbol: 'POL', gecko: 'polygon-ecosystem-token' }, explorer: 'https://polygonscan.com' },
+    { id: 'avalanche', name: 'Avalanche', chain: avalanche, rpc: 'https://avalanche-c-chain-rpc.publicnode.com', usdc: '0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E', native: { symbol: 'AVAX', gecko: 'avalanche-2' }, explorer: 'https://snowtrace.io' },
     { id: 'monad', name: 'Monad', chain: monad, rpc: 'https://rpc.monad.xyz', usdc: '0x754704Bc059F8C67012fEd69BC8A327a5aafb603', native: { symbol: 'MON', gecko: 'monad' }, explorer: 'https://monadscan.com' },
   ],
   // Monad's testnet has no Coinbase Smart Wallet factory, so testing runs on Ethereum's and Base's testnets.
