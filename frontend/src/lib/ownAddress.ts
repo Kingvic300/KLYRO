@@ -23,5 +23,6 @@ export async function ownAddressFor(chain: string, mine: { solana?: string | nul
   const h = await evmWallet.home(me).catch(() => null)
   const id = c === 'eth' ? 'ethereum' : c
   const net = h?.networks.find((x) => x.id === id)
-  return h?.address && net && !net.error ? { to: h.address, chain: c } : null
+  // A balance lookup that failed on a flaky RPC doesn't change the address, so only 'is the network on' matters here.
+  return h?.address && net ? { to: h.address, chain: c } : null
 }
