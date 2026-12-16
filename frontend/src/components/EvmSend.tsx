@@ -1,3 +1,4 @@
+import { maxSpend } from '../lib/max'
 import { NetworkLogo, TokenLogo } from './TokenLogo'
 /**
  * Sending from the wallet's smart wallet on Ethereum, Base and Monad: the server prepares and pays the
@@ -81,6 +82,9 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [want, home.data, picked, asset])
   const lacking = balance !== undefined && want > have
+  // The fee comes out of what you hold in the same token, so the whole balance can't be sent.
+  const most = Number(maxSpend(String(have), symbol, netId))
+  const keepsFee = balance !== undefined && want > most && want <= have
   // Where else the same coin is, so a shortfall says what to do instead of just failing.
   const total = networks.reduce((n, x) => n + held(x.id, symbol), 0)
   const splitAcross = asset === 'USDC' && want > 0 && total >= want && !networks.some((n) => held(n.id, symbol) >= want)
@@ -146,12 +150,13 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
           <Segmented value={asset} options={[{ value: 'USDC', label: 'USDC', icon: <TokenLogo symbol="USDC" className="size-4" /> }, { value: 'native', label: net.native, icon: <TokenLogo symbol={net.native} className="size-4" /> }]} onChange={edit(setAsset)} />
           <p className="text-xs text-dim">
             Balance on {net.name}: {balance ?? '…'} {symbol}
-            {balance !== undefined && have > 0 && (
-              <button type="button" className="ml-2 font-medium text-acid-ink" onClick={() => edit(setAmount)(String(have))}>
+            {balance !== undefined && Number(maxSpend(String(have), symbol, netId)) > 0 && (
+              <button type="button" className="ml-2 font-medium text-acid-ink" onClick={() => edit(setAmount)(maxSpend(String(have), symbol, netId))}>
                 Max
               </button>
             )}
           </p>
+          {keepsFee && <p className="text-xs text-warn">Keep a little {symbol} for the network fee: send at most {most} {symbol}.</p>}
           {autoNote && !lacking && <p className="text-xs text-dim">{autoNote}</p>}
           {lacking && splitAcross && (
             <p role="alert" className="text-xs text-warn">

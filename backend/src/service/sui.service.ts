@@ -212,7 +212,7 @@ export class SuiService {
         fee = { to: ctx.cfg.SUI_FEE_COLLECTOR ?? n.sponsor.toSuiAddress(), amount, usd }
         const have = toUnits(bal[i.asset], i.asset === 'SUI' ? 9 : 6)
         if (have < units + amount) {
-          preview.risks.push({ level: 'block', code: 'balance', title: `Not enough ${i.asset} for the fee`, explain: `The send plus Klyro's ${fromUnits(amount, i.asset === 'SUI' ? 9 : 6)} ${i.asset} fee is more than the ${bal[i.asset]} ${i.asset} this account holds.` })
+          preview.risks.push({ level: 'block', code: 'balance', title: `Not enough ${i.asset} for the fee`, explain: `The send plus Klyro's ${fromUnits(amount, i.asset === 'SUI' ? 9 : 6)} ${i.asset} fee is more than the ${bal[i.asset]} ${i.asset} this account holds. ${have > amount ? `Send at most ${fromUnits(have - amount, i.asset === 'SUI' ? 9 : 6)} ${i.asset}.` : 'That is less than the fee.'}` })
           return { id: null, challenge: null, preview, blocked: true }
         }
       }

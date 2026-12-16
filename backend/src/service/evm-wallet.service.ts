@@ -176,7 +176,7 @@ export class EvmWalletService {
     const costUsd = (Number(costWei) / 1e18) * nativeUsd
     const feeUsd = Math.max(ctx.cfg.EVM_FEE_MIN_USD, costUsd * (1 + ctx.cfg.EVM_FEE_MARKUP_BPS / 10_000))
     const fee = i.asset === 'native' ? parseUnits((feeUsd / nativeUsd).toFixed(18), 18) : parseUnits(feeUsd.toFixed(6), 6)
-    if (have >= units && have < units + fee) risks.push({ level: 'block', code: 'balance', title: `Not enough ${symbol} for the fee`, explain: `The send plus Klyro's ${formatUnits(fee, decimals)} ${symbol} fee is more than the ${formatUnits(have, decimals)} ${symbol} this wallet holds on ${n.name}.` })
+    if (have >= units && have < units + fee) risks.push({ level: 'block', code: 'balance', title: `Not enough ${symbol} for the fee`, explain: `The send plus Klyro's ${formatUnits(fee, decimals)} ${symbol} fee is more than the ${formatUnits(have, decimals)} ${symbol} this wallet holds on ${n.name}. ${have > fee ? `Send at most ${trim(formatUnits(have - fee, decimals))} ${symbol}.` : `That is less than the fee.`}` })
     const collector = getAddress(ctx.cfg.EVM_FEE_COLLECTOR ?? sp.signer.address)
     const calls = [...sync, ...(i.burn ? cctpBurnCalls(n.chain.id, units, i.burn.recipient).map((c) => ({ to: c.target, value: c.value, data: c.data })) : [transferCall(n, i.asset, to, units)]), transferCall(n, i.asset, collector, fee)]
     const feeText = `${trim(formatUnits(fee, decimals))} ${symbol}`

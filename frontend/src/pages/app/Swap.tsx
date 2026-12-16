@@ -362,7 +362,7 @@ function StellarSwap() {
   // Paid from Stellar into another chain, Klyro's bridge fee (0.3% plus a flat amount) is added on top of the amount.
   const bridgeFromStellar = !!dest && !su && !sn
   const maxFor = (h: string) => {
-    const base = Number(maxSpend(h, from))
+    const base = Number(maxSpend(h, from, sn ? 'starknet' : undefined))
     if (!bridgeFromStellar) return base
     const flat = from === 'USDC' ? 0.1 : from === 'XLM' ? 1 : 0
     return Math.max(0, Math.floor(((base - flat) / 1.004) * 1e6) / 1e6)
@@ -508,6 +508,11 @@ function StellarSwap() {
           <Button variant="primary" disabled={sending} why={!(Number(amount) > 0) ? 'Enter an amount.' : over ? (keepsFee ? `Keep a little ${from} for the fee: swap at most ${most}.` : `You have ${have} ${from}.`) : dest && !dest.to ? `Paste a ${dest.chainName} address.` : dest ? (crossQuote ? null : err || 'Getting a price…') : !quote ? err || 'Getting a price…' : null} onClick={go} className="mt-6 h-13 w-full text-base">
             {sending ? 'Working…' : 'Review swap'}
           </Button>
+          {dest && !dest.own && (
+            <p className="mt-4 rounded-xl bg-warn/10 px-4 py-3 text-xs leading-relaxed text-warn">
+              Klyro has no account of yours on {dest.chainName}, so this goes to the address you paste. Use a wallet you control on {dest.chainName}. An exchange deposit address that needs a memo or tag will lose the money, and a wrong address can't be undone.
+            </p>
+          )}
           {makeBtc && (
             <div className="mt-4">
               <MakeBitcoin

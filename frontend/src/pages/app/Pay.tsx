@@ -647,11 +647,16 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
               <p className="text-xs text-dim">
                 Balance {balance ?? '…'} {asset}
                 {balance && !fixed && (
-                  <button className="ml-2 text-acid-ink" onClick={() => (setInNgn(false), setAmount(maxSpend(balance, asset)))}>
+                  <button className="ml-2 text-acid-ink" onClick={() => (setInNgn(false), setAmount(maxSpend(balance, asset, onStarknet ? 'starknet' : undefined)))}>
                     Max
                   </button>
                 )}
               </p>
+              {balance && Number(sendAmount) > Number(maxSpend(balance, asset, onStarknet ? 'starknet' : undefined)) && Number(sendAmount) <= Number(balance) && (
+                <p className="text-xs text-warn">
+                  Keep a little {asset} for the network fee: at most {maxSpend(balance, asset, onStarknet ? 'starknet' : undefined)} {asset} usually works. The review shows the exact fee.
+                </p>
+              )}
               {onSui && suiHome && suiHome.earlier.some((e) => Number(e.balances[asset] ?? 0) > 0) && (
                 <p className="text-sm text-dim">
                   {+suiHome.earlier.reduce((t, e) => t + Number(e.balances[asset] ?? 0), 0).toFixed(9)} {asset} is still at an earlier Sui address of yours.{' '}
