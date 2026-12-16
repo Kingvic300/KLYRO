@@ -110,7 +110,20 @@ export function bridgeOff(ctx: Ctx): string | null {
 
 export const refundTo = (ctx: Ctx, n: StellarDeployment) => ctx.cfg.STELLAR_BRIDGE_REFUND_TO ?? n.paymaster.publicKey()
 
-export async function oc<T>(ctx: Ctx, path: string, init?: { method?: string; body?: unknown }): Promise<T> {
+/** "try at least 36406022" is in the paid token's smallest units: say it as 3.6406022 USDC. */
+function minInUnits(msg: string, unit?: { decimals: number; symbol: string }) {
+  const m = /try at least (\d+)/i.exec(msg)
+  if (!m || !unit) return msg
+  const v = BigInt(m[1])
+  const base = 10n ** BigInt(unit.decimals)
+  const frac = (v % base).toString().padStart(unit.decimals, '0').replace(/0+$/, '')
+  // Rounded up to 4 places so what is shown is always enough.
+  const n = Number(`${v / base}${frac ? '.' + frac : ''}`)
+  const up = Math.ceil(n * 1e4) / 1e4
+  return msg.replace(m[0], `try at least ${up} ${unit.symbol}`)
+}
+
+export async function oc<T>(ctx: Ctx, path: string, init?: { method?: string; body?: unknown; unit?: { decimals: number; symbol: string } }): Promise<T> {
   const headers: Record<string, string> = { 'content-type': 'application/json' }
   if (ctx.cfg.ONECLICK_JWT) headers.authorization = `Bearer ${ctx.cfg.ONECLICK_JWT}`
   let r: Response
@@ -127,7 +140,7 @@ export async function oc<T>(ctx: Ctx, path: string, init?: { method?: string; bo
   const j = (await r.json().catch(() => null)) as (T & { message?: string }) | null
   if (!r.ok || !j) {
     const msg = typeof j?.message === 'string' ? j.message.split('\n')[0].slice(0, 200) : `HTTP ${r.status}`
-    throw new ApiError(r.status >= 500 || !j ? 503 : 422, 'bridge_refused', `The bridge refused this: ${msg}`)
+    throw new ApiError(r.status >= 500 || !j ? 503 : 422, 'bridge_refused', `The bridge refused this: ${minInUnits(msg, init?.unit)}`)
   }
   return j
 }

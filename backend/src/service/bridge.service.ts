@@ -124,6 +124,7 @@ export class BridgeService {
     const originAsset = origin[i.asset]
     if (!originAsset) throw unavailable(`The bridge does not offer ${i.asset} on Stellar right now.`, 'bridge_unavailable')
     const q = await oc<{ quote: { amountOut: string; minAmountOut: string; depositAddress?: string; depositMemo?: string; deadline?: string; timeEstimate?: number } }>(ctx, '/v0/quote', {
+      unit: { decimals: 7, symbol: i.asset },
       method: 'POST',
       body: {
         dry: false,
@@ -196,6 +197,7 @@ export class BridgeService {
     if (!originAsset) throw unavailable(`The bridge does not take ${i.asset} on ${from === 'stellar' ? 'Stellar' : ORIGIN_NAME[from]} right now.`, 'bridge_unavailable')
     if (units <= 0n) throw bad('Enter an amount.')
     const q = await oc<{ quote: { amountOut: string; minAmountOut: string; timeEstimate?: number } }>(ctx, '/v0/quote', {
+      unit: from === 'stellar' ? { decimals: 7, symbol: i.asset } : { decimals: all.find((t) => t.blockchain === from && t.symbol === i.asset)?.decimals ?? 6, symbol: i.asset },
       method: 'POST',
       body: {
         dry: true,
@@ -244,6 +246,7 @@ export class BridgeService {
     if (units <= 0n) throw bad('Enter an amount.')
     const refund = await originAddress(ctx, from, wallet)
     const q = await oc<{ quote: { amountOut: string; minAmountOut: string; depositAddress?: string; deadline?: string; timeEstimate?: number } }>(ctx, '/v0/quote', {
+      unit: { decimals: src.decimals, symbol: i.asset },
       method: 'POST',
       body: {
         dry: false,
