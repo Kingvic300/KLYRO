@@ -99,8 +99,8 @@ const MEMPOOL = 'https://mempool.space/api'
 const APTOS = 'https://fullnode.mainnet.aptoslabs.com/v1'
 const APTOS_USDC = '0xbae207659db88bea0cbead6da0ed00aac12edcdda169e591cd41c94180b46f3b'
 
-async function rpc(ctx: Ctx, url: string, method: string, params: unknown): Promise<string> {
-  const r = await ctx.fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(10_000) })
+async function rpc(ctx: Ctx, url: string, method: string, params: unknown, timeoutMs = 10_000): Promise<string> {
+  const r = await ctx.fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(timeoutMs) })
   const j = (await r.json()) as { result?: string; error?: { message: string } }
   if (j.error || j.result === undefined) throw new Error(j.error?.message ?? `${method} gave no result`)
   return j.result
@@ -109,13 +109,37 @@ const big = (hex: string) => BigInt(!hex || hex === '0x' ? 0 : hex)
 const units = (raw: bigint, decimals: number) => Number(raw) / 10 ** decimals
 const balanceOf = (holder: string) => `0x70a08231${holder.replace(/^0x/, '').toLowerCase().padStart(64, '0')}`
 
+/** Last good read per network and address: a slow or failing RPC shows its last balance instead of delaying or dropping the list. */
+const lastEvm = new Map<string, { at: number; h: Holding[] }>()
+const inflightEvm = new Map<string, Promise<Holding[]>>()
+
 async function evmBalances(ctx: Ctx, chain: EvmChain, address: string): Promise<Holding[]> {
   const c = EVM[chain]
-  const [native, usdc] = await Promise.all([rpc(ctx, c.rpc, 'eth_getBalance', [address, 'latest']), rpc(ctx, c.rpc, 'eth_call', [{ to: c.usdc.address, data: balanceOf(address) }, 'latest'])])
-  return [
-    { symbol: c.native.symbol, amount: units(big(native), 18), coingeckoId: c.native.gecko },
-    { symbol: c.usdc.symbol, amount: units(big(usdc), c.usdc.decimals), coingeckoId: 'usd-coin' },
-  ]
+  const key = `${chain}:${address.toLowerCase()}`
+  const hit = lastEvm.get(key)
+  if (hit && Date.now() - hit.at < 8_000) return hit.h
+  // Shared read per network and address; a slow RPC keeps running in the background and fills the cache for the next ask.
+  let p = inflightEvm.get(key)
+  if (!p) {
+    p = read().finally(() => inflightEvm.delete(key))
+    inflightEvm.set(key, p)
+  }
+  const wait = new Promise<Holding[]>((_, no) => setTimeout(() => no(new Error(`${chain} is slow`)), 2_500))
+  try {
+    return await Promise.race([p, wait])
+  } catch (e) {
+    if (hit) return hit.h
+    throw e
+  }
+  async function read(): Promise<Holding[]> {
+    const [native, usdc] = await Promise.all([rpc(ctx, c.rpc, 'eth_getBalance', [address, 'latest'], 4_000), rpc(ctx, c.rpc, 'eth_call', [{ to: c.usdc.address, data: balanceOf(address) }, 'latest'], 4_000)])
+    const out = [
+      { symbol: c.native.symbol, amount: units(big(native), 18), coingeckoId: c.native.gecko },
+      { symbol: c.usdc.symbol, amount: units(big(usdc), c.usdc.decimals), coingeckoId: 'usd-coin' },
+    ]
+    lastEvm.set(key, { at: Date.now(), h: out })
+    return out
+  }
 }
 
 async function aptosView(ctx: Ctx, fn: string, typeArgs: string[], args: string[]) {

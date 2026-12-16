@@ -253,7 +253,7 @@ export function InstallCard() {
     <Panel className="lg:col-span-3">
       <div className="flex flex-wrap items-center gap-4 p-5">
         <img src="/logo/logo-icon-192.png" alt="" className="size-12 rounded-2xl" />
-        <span className="min-w-0 flex-1">
+        <span className="min-w-[12rem] flex-1 basis-48">
           <span className="block font-semibold">Add Klyro to your home screen</span>
           <span className="block text-sm text-dim">
             {ios ? (
