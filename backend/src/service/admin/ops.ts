@@ -59,6 +59,8 @@ export async function metrics(ctx: Ctx, days: number, kind: string, from?: strin
          select ${p('created_at')} as p, fee_usdc::numeric as fee from cashout_orders where ${w('created_at')} and status = 'success' and fee_usdc ~ '^[0-9.]+$'
          union all
          select ${p('created_at')}, klyro_fee::numeric from payment_requests where ${w('created_at')} and status = 'paid' and klyro_fee ~ '^[0-9.]+$'
+         union all
+         select ${p('created_at')}, fee::numeric from bridge_orders where ${w('created_at')} and status = 'success' and asset = 'USDC' and fee ~ '^[0-9.]+$'
        ) f group by p`,
     ),
   ])

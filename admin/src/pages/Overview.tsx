@@ -202,7 +202,7 @@ export default function Overview() {
                     </span>
                   </span>
                   <span className={cx('flex items-center gap-1.5 text-sm font-semibold capitalize', c.state === 'down' ? 'text-bad' : c.state === 'degraded' ? 'text-warn' : 'text-mint')}>
-                    <span className="size-2 rounded-full bg-current" />
+                    <span className={cx('size-2.5 rounded-full ring-[3px]', c.state === 'down' ? 'bg-dot-bad ring-dot-bad/25' : c.state === 'degraded' ? 'bg-dot-warn ring-dot-warn/25' : 'bg-dot-ok ring-dot-ok/25')} />
                     {c.state}
                   </span>
                 </li>

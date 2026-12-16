@@ -22,6 +22,9 @@
   --color-mint: var(--k-mint);
   --color-warn: var(--k-warn);
   --color-bad: var(--k-bad);
+  --color-dot-ok: var(--k-dot-ok);
+  --color-dot-warn: var(--k-dot-warn);
+  --color-dot-bad: var(--k-dot-bad);
   --color-blue: var(--k-blue);
   --color-violet: var(--k-violet);
   --color-teal: var(--k-teal);
@@ -55,6 +58,10 @@
   --k-mint: #077050;
   --k-warn: #9a4707;
   --k-bad: #bc2020;
+  /* Status dots: brighter than the text colours, so a small dot reads on a pale or dark page. */
+  --k-dot-ok: #12b358;
+  --k-dot-warn: #f08a00;
+  --k-dot-bad: #e5322d;
   --k-blue: #2563eb;
   --k-violet: #7c3aed;
   --k-teal: #0d9488;
@@ -90,6 +97,9 @@
   --k-mint: #34e0a1;
   --k-warn: #ffb547;
   --k-bad: #ff6b6b;
+  --k-dot-ok: #3ddc84;
+  --k-dot-warn: #ffb020;
+  --k-dot-bad: #ff5d55;
   --k-rail: var(--k-ink);
   --k-rail-fg: var(--k-fg);
   --k-rail-dim: var(--k-dim);

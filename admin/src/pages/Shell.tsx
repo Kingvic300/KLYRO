@@ -69,7 +69,7 @@ function Networks() {
       <ul className="mt-1.5 grid grid-cols-3 gap-x-2 gap-y-1 text-xs text-dim">
         {list.map((c) => (
           <li key={c.name} title={`${c.name}: ${c.state}. ${c.detail}`} className="flex min-w-0 items-center gap-1.5">
-            <span className={cx('size-1.5 shrink-0 rounded-full', c.state === 'down' ? 'bg-bad' : c.state === 'degraded' ? 'bg-warn' : 'bg-mint')} />
+            <span className={cx('size-2.5 shrink-0 rounded-full ring-[3px]', c.state === 'down' ? 'bg-dot-bad ring-dot-bad/25' : c.state === 'degraded' ? 'bg-dot-warn ring-dot-warn/25' : 'bg-dot-ok ring-dot-ok/25')} />
             <span className="truncate">{c.name.replace(/ RPC$/, '').replace('Stellar Horizon', 'Horizon')}</span>
           </li>
         ))}

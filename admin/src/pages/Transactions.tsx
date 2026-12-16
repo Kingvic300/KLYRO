@@ -4,7 +4,7 @@ import { Download, Search } from 'lucide-react'
 import { api, type Tx } from '../lib/api'
 import { CHAINS, TX_TYPE, chainName, num } from '../lib/format'
 import { TxList } from '../components/TxList'
-import { STATE_TONE } from '../components/TxDrawer'
+import { STATE_DOT, STATE_TONE } from '../components/TxDrawer'
 import { Button, Card, ErrorBox, SkList, cx, toast, useLoad } from '../components/ui'
 import { PageHead } from './Shell'
 
@@ -92,7 +92,7 @@ export default function Transactions({ view = 'all' }: { view?: keyof typeof VIE
           return (
             <button key={key} aria-pressed={on} onClick={() => set('state', on ? '' : key)} className={cx('p-5 text-left hover:!bg-ink', on && '!bg-raise')}>
               <span className={cx('flex items-center gap-1.5 text-[13px]', STATE_TONE[key])}>
-                <span className="size-1.5 rounded-full bg-current" />
+                <span className={cx('size-2.5 rounded-full ring-[3px]', STATE_DOT[key as keyof typeof STATE_DOT])} />
                 {label}
               </span>
               <span className="mt-2 block font-display text-2xl font-semibold text-fg num">{d.data ? (t?.n ?? 0).toLocaleString() : '—'}</span>

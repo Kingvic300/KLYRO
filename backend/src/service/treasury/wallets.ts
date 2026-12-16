@@ -41,6 +41,10 @@ export interface GasWallet {
 const OC = {
   ethereum: { gas: 'nep141:eth.omft.near', usdc: 'nep141:eth-0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48.omft.near' },
   base: { gas: 'nep141:base.omft.near', usdc: 'nep141:base-0x833589fcd6edb6e08f4c7c32d4f71b54bda02913.omft.near' },
+  arbitrum: { gas: 'nep141:arb.omft.near', usdc: 'nep141:arb-0xaf88d065e77c8cc2239327c5edb3a432268e5831.omft.near' },
+  optimism: { gas: 'nep245:v2_1.omni.hot.tg:10_11111111111111111111', usdc: 'nep245:v2_1.omni.hot.tg:10_A2ewyUyDp6qsue1jqZsGypkCxRJ' },
+  polygon: { gas: 'nep141:pol.omdep.near', usdc: 'nep141:pol-0x3c499c542cef5e3811e1192ce70d8cc03d5c3359.omdep.near' },
+  avalanche: { gas: 'nep141:avax.omdep.near', usdc: 'nep141:avax-0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e.omdep.near' },
   monad: { gas: 'nep245:v2_1.omni.hot.tg:143_11111111111111111111', usdc: 'nep245:v2_1.omni.hot.tg:143_2dmLwYWkCQKyTjeUPAsGJuiVLbFx' },
   sui: { gas: 'nep141:sui.omft.near', usdc: 'nep141:sui-c1b81ecaf27933252d31a963bc5e9458f13c18ce.omft.near' },
   stellar: { gas: 'nep245:v2_1.omni.hot.tg:1100_111bzQBB5v7AhLyPMDwS8uJgQV24KaAPXtwyVWu2KXbbfQU6NXRCz', usdc: 'nep245:v2_1.omni.hot.tg:1100_111bzQBB65GxAPAVoxqmMcgYo5oS3txhqs1Uh1cgahKQUeTUq1TJu' },
@@ -48,7 +52,10 @@ const OC = {
 
 const ERC20 = parseAbi(['function transfer(address to, uint256 amount) returns (bool)', 'function balanceOf(address) view returns (uint256)'])
 
-function evmWallet(ctx: Ctx, n: EvmNet & { id: 'ethereum' | 'base' | 'monad' }): GasWallet | null {
+type PooledId = keyof typeof OC
+const pooled = (id: string): id is Exclude<PooledId, 'sui' | 'stellar'> => id in OC && id !== 'sui' && id !== 'stellar'
+
+function evmWallet(ctx: Ctx, n: EvmNet & { id: Exclude<PooledId, 'sui' | 'stellar'> }): GasWallet | null {
   const from = relayer(ctx)
   const sp = sponsor(ctx)
   if (!from || !sp) return null
@@ -84,7 +91,9 @@ function evmWallet(ctx: Ctx, n: EvmNet & { id: 'ethereum' | 'base' | 'monad' }):
 export function gasWallets(ctx: Ctx): GasWallet[] {
   const out: GasWallet[] = []
   if (ctx.cfg.STELLAR_NETWORK === 'mainnet') for (const n of evmNets(ctx)) {
-    const w = evmWallet(ctx, n as EvmNet & { id: 'ethereum' | 'base' | 'monad' })
+    // A network without 1Click asset ids can't be pooled: it is left out instead of breaking the round.
+    if (!pooled(n.id)) continue
+    const w = evmWallet(ctx, n as EvmNet & { id: Exclude<PooledId, 'sui' | 'stellar'> })
     if (w) out.push(w)
   }
 

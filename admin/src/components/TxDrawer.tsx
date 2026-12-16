@@ -10,10 +10,18 @@ import { ErrorBox, SkList, cx, useLoad } from './ui'
 
 export const STATE_TONE: Record<Tx['state'], string> = { settled: 'text-mint', pending: 'text-warn', failed: 'text-bad', refunded: 'text-dim' }
 
+/** The dot for a status: bigger and brighter than the text colour, with a soft ring, so it reads at a glance. */
+export const STATE_DOT: Record<Tx['state'], string> = {
+  settled: 'bg-dot-ok ring-dot-ok/25',
+  pending: 'bg-dot-warn ring-dot-warn/25',
+  failed: 'bg-dot-bad ring-dot-bad/25',
+  refunded: 'bg-dim ring-dim/20',
+}
+
 export function State({ v }: { v: Tx['state'] }) {
   return (
-    <span className={cx('inline-flex items-center gap-1.5 text-xs font-medium', STATE_TONE[v])}>
-      <span className="size-1.5 rounded-full bg-current" />
+    <span className={cx('inline-flex items-center gap-2 text-xs font-medium', STATE_TONE[v])}>
+      <span className={cx('size-2.5 shrink-0 rounded-full ring-[3px]', STATE_DOT[v])} />
       {v[0]!.toUpperCase() + v.slice(1)}
     </span>
   )
