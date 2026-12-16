@@ -1,0 +1,88 @@
+/**
+ * The Solana wallets in this browser, found without picking one in advance: wallets that follow the Wallet Standard
+ * announce themselves, and the older ones that put an object on `window` are listed too. Connecting only asks a wallet
+ * for its public address; nothing here ever asks it to sign.
+ */
+export type SolWallet = { id: string; name: string; icon?: string; connect: () => Promise<string> }
+
+type StdAccount = { address: string }
+type StdWallet = {
+  name: string
+  icon?: string
+  chains: readonly string[]
+  features: Record<string, unknown>
+}
+type Legacy = { connect: (o?: unknown) => Promise<unknown>; publicKey?: { toString: () => string } | null }
+
+const registered: StdWallet[] = []
+let listening = false
+
+function listen() {
+  if (listening || typeof window === 'undefined') return
+  listening = true
+  const api = {
+    register: (...ws: StdWallet[]) => {
+      registered.push(...ws)
+      return () => {}
+    },
+  }
+  // A wallet that loaded first asks us to take its registration; one that loads later waits for the app-ready event.
+  window.addEventListener('wallet-standard:register-wallet', (e) => (e as CustomEvent<(a: typeof api) => void>).detail(api))
+  window.dispatchEvent(new CustomEvent('wallet-standard:app-ready', { detail: api }))
+}
+
+const LEGACY: { id: string; name: string; get: () => Legacy | undefined }[] = (() => {
+  const w = () => window as unknown as Record<string, any>
+  return [
+    { id: 'phantom', name: 'Phantom', get: () => w().phantom?.solana ?? (w().solana?.isPhantom ? w().solana : undefined) },
+    { id: 'solflare', name: 'Solflare', get: () => (w().solflare?.isSolflare ? w().solflare : undefined) },
+    { id: 'backpack', name: 'Backpack', get: () => w().backpack },
+    { id: 'coinbase', name: 'Coinbase Wallet', get: () => w().coinbaseSolana },
+    { id: 'okx', name: 'OKX Wallet', get: () => w().okxwallet?.solana },
+    { id: 'trust', name: 'Trust Wallet', get: () => w().trustwallet?.solana },
+    { id: 'glow', name: 'Glow', get: () => w().glowSolana },
+    { id: 'other', name: 'Browser wallet', get: () => (w().solana && !w().solana.isPhantom && !w().solana.isSolflare ? w().solana : undefined) },
+  ]
+})()
+
+async function legacyAddress(p: Legacy) {
+  const r = (await p.connect()) as { publicKey?: { toString: () => string } } | boolean | undefined
+  // Some wallets answer with the key, others with `true` and keep it on the provider.
+  const key = (typeof r === 'object' && r?.publicKey) || p.publicKey
+  if (!key) throw new Error('The wallet did not share its address.')
+  return key.toString()
+}
+
+export async function findSolanaWallets(): Promise<SolWallet[]> {
+  listen()
+  // Wallets register within a moment of the app-ready event.
+  await new Promise((r) => setTimeout(r, 200))
+  const out: SolWallet[] = []
+  for (const w of registered) {
+    const connect = (w.features['standard:connect'] as { connect: () => Promise<{ accounts: StdAccount[] }> } | undefined)?.connect
+    if (!connect || !w.chains.some((c) => c.startsWith('solana:'))) continue
+    out.push({
+      id: `std:${w.name}`,
+      name: w.name,
+      icon: w.icon,
+      connect: async () => {
+        const { accounts } = await (w.features['standard:connect'] as { connect: () => Promise<{ accounts: StdAccount[] }> }).connect()
+        if (!accounts[0]) throw new Error('The wallet did not share an account.')
+        return accounts[0].address
+      },
+    })
+  }
+  for (const l of LEGACY) {
+    const p = l.get()
+    if (!p || typeof p.connect !== 'function') continue
+    if (out.some((o) => o.name.toLowerCase().includes(l.name.toLowerCase()))) continue
+    out.push({ id: l.id, name: l.name, connect: () => legacyAddress(p) })
+  }
+  return out
+}
+
+/** A plain sentence for what went wrong while connecting. */
+export const connectError = (e: unknown) => {
+  const m = e instanceof Error ? e.message : ''
+  return /reject|denied|cancel|closed|declin/i.test(m) ? 'You closed the wallet before sharing your address.' : m || 'The wallet did not share its address.'
+}
