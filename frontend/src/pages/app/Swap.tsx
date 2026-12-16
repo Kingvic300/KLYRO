@@ -281,6 +281,18 @@ function StellarSwap() {
     setDest({ to: '', chain: d.chain, assetId: d.assetId, symbol: d.symbol, chainName: d.chainName, own: false })
   }
   // Into a token on another chain, only what is being paid decides which account the swap runs on.
+  // Picked before your accounts finished loading: fill your own address in as soon as it is there, so nothing needs pasting.
+  const waiting = !!dest && !dest.own && !dest.to
+  useEffect(() => {
+    if (!waiting || !dest) return
+    let live = true
+    ownAddressFor(dest.chain, { solana: mySolana, sui: suiHome?.address, starknet: myStarknet }).then((r) => {
+      if (live && r && r !== 'needBtc') setDest((d) => (d && !d.to ? { ...d, to: r.to, own: true } : d))
+    }, () => {})
+    return () => {
+      live = false
+    }
+  }, [waiting, dest?.chain, mySolana, suiHome?.address, myStarknet])
   const sn = dest ? from === 'STRK' || from === 'ETH' : onStarknet(from, to)
   const su = dest ? from === 'SUI' : from === 'SUI' || to === 'SUI'
   const tokens: Tok[] = ['USDC', 'XLM', ...(suiOn ? (['SUI'] as Tok[]) : []), ...(snOn ? (['STRK', 'ETH'] as Tok[]) : [])]
