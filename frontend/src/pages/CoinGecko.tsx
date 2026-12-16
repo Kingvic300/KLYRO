@@ -344,9 +344,9 @@ function Steps() {
 
 /** Where Klyro uses CoinGecko, which endpoints, and the calls it is making right now. Nothing here is a person's address or search. */
 const SHOTS = [
-  { name: 'Market', src: '/coingecko/market.webp', h: 674, what: 'Top coins, movers and prices that update live.', endpoints: ['/coins/markets'] },
-  { name: 'Rates', src: '/coingecko/rates.webp', h: 709, what: 'What each coin is worth in naira, with a month of history.', endpoints: ['/coins/{coin}/market_chart'] },
-  { name: 'Sell check', src: '/coingecko/sell-check.webp', h: 432, what: 'What selling a Solana token would really fetch.', endpoints: ['/onchain/networks/solana/tokens/{mint}', '/onchain/networks/solana/tokens/{mint}/pools'] },
+  { name: 'Market', src: '/cg-screens/market.webp', h: 674, what: 'Top coins, movers and prices that update live.', endpoints: ['/coins/markets'] },
+  { name: 'Rates', src: '/cg-screens/rates.webp', h: 709, what: 'What each coin is worth in naira, with a month of history.', endpoints: ['/coins/{coin}/market_chart'] },
+  { name: 'Sell check', src: '/cg-screens/sell-check.webp', h: 432, what: 'What selling a Solana token would really fetch.', endpoints: ['/onchain/networks/solana/tokens/{mint}', '/onchain/networks/solana/tokens/{mint}/pools'] },
 ] as const
 
 export function CoinGeckoBody() {
