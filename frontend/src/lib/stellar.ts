@@ -1795,7 +1795,7 @@ export function parsePayment(raw: string): { ok: true; target: PayTarget } | { o
 }
 
 export const short = (a: string) => (a.length > 12 ? `${a.slice(0, 4)}…${a.slice(-4)}` : a)
-export const COINGECKO: Record<string, string> = { XLM: 'stellar', USDC: 'usd-coin', USDT: 'tether', SOL: 'solana', ETH: 'ethereum', STRK: 'starknet', SUI: 'sui', BNB: 'binancecoin', POL: 'polygon-ecosystem-token', AVAX: 'avalanche-2', BTC: 'bitcoin', TRX: 'tron', APT: 'aptos', MON: 'monad' }
+export const COINGECKO: Record<string, string> = { XLM: 'stellar', USDC: 'usd-coin', USDT: 'tether', SOL: 'solana', ETH: 'ethereum', STRK: 'starknet', SUI: 'sui', BNB: 'binancecoin', POL: 'polygon-ecosystem-token', AVAX: 'avalanche-2', BTC: 'bitcoin', TRX: 'tron', APT: 'aptos', MON: 'monad', GNOT: 'gno-land' }
 
 /** The raw 32 bytes of an Ed25519 secret strkey (S…). */
 export const secretBytes = (s: string) => strkeyDecode(s).slice(1)

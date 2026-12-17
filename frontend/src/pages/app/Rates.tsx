@@ -17,7 +17,7 @@ const RANGES = [
   { value: 365, label: '1Y' },
 ]
 
-const COINS = ['USDC', 'XLM', 'SUI', 'STRK', 'ETH', 'MON', 'BTC', 'SOL', 'USDT']
+const COINS = ['USDC', 'XLM', 'SUI', 'STRK', 'ETH', 'MON', 'BTC', 'SOL', 'GNOT', 'USDT']
 
 /** Naira history: the coin's dollar price each day, at that day's naira rate. */
 async function history(coin: string, days: number): Promise<[number, number][]> {

@@ -1,16 +1,19 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Navigate, useSearchParams } from 'react-router-dom'
 import { DoneButton } from '../../components/DoneButton'
 import { StellarGate } from '../../components/StellarGate'
 import { useStarknetState } from '../../components/StarknetState'
 import { useSuiHome } from '../../components/SuiSend'
 import { NetworkLogo, TokenLogo } from '../../components/TokenLogo'
-import { PageHead, Panel, Segmented, cx } from '../../components/ui'
+import { PageHead, Panel, Segmented, SkeletonPanel, cx } from '../../components/ui'
 import { Check, Search } from 'lucide-react'
 import { btc, evmWallet, myAddress, receiveCrypto, type EvmNetwork, type ReceiveSource } from '../../lib/stellar'
 import { ReceiveFlow } from './CrossChain'
 import { BitcoinCard } from './Bitcoin'
 import { AskAmount, ChainReceive, MoneyIn, StarknetReceive, StellarDeposit } from './ReceiveStellar'
+
+// Loaded only when Gno is picked: its chain client is large.
+const GnoCard = lazy(() => import('./Gno').then((m) => ({ default: m.GnoCard })))
 
 type From = 'wallet' | 'friend'
 
@@ -95,6 +98,7 @@ function FromWallet() {
     ...(sn ? ['USDC', 'STRK', 'ETH'].map((symbol) => ({ id: 'starknet', symbol, network: 'Starknet', direct: true })) : []),
     ...(suiAddress ? ['USDC', 'SUI'].map((symbol) => ({ id: 'sui', symbol, network: 'Sui', direct: true })) : []),
     ...(evm ? evm.networks.flatMap((n) => [{ id: `evm:${n.id}:native`, symbol: n.native, network: n.name, direct: true }, { id: `evm:${n.id}:usdc`, symbol: 'USDC', network: n.name, direct: true }]) : []),
+    { id: 'gno', symbol: 'GNOT', network: 'Gno', direct: true },
     ...(btcOn ? [{ id: 'btc', symbol: 'BTC', network: 'Bitcoin', direct: true }] : []),
     // With a Bitcoin wallet, Bitcoin arrives as Bitcoin: the convert-to-USDC route for it is hidden.
     ...sources
@@ -108,7 +112,7 @@ function FromWallet() {
   const coins = [...new Set(routes.map((r) => r.symbol))].sort((x, y) => (x === 'USDC' ? -1 : y === 'USDC' ? 1 : count(y) - count(x) || x.localeCompare(y)))
 
   // ?net=sui (from the wallet menu) opens that network once it has loaded; USDC is on all three.
-  const [coin, setCoin] = useState(params.get('net') === 'btc' ? 'BTC' : 'USDC')
+  const [coin, setCoin] = useState(params.get('net') === 'btc' ? 'BTC' : params.get('net') === 'gno' ? 'GNOT' : 'USDC')
   const [pick, setPick] = useState(params.get('net') ?? 'stellar')
   const [query, setQuery] = useState('')
   const onCoin = routes.filter((r) => r.symbol === coin)
@@ -184,6 +188,10 @@ function FromWallet() {
         <ChainReceive chain={chosen.network} address={evm.address} assets={[evm.networks.find((n) => n.name === chosen.network)?.native ?? chosen.symbol, 'USDC']} others={evm.networks.filter((n) => n.name !== chosen.network).map((n) => n.name).join(', ')} />
       ) : chosen.id === 'btc' && btcOn ? (
         <BitcoinCard />
+      ) : chosen.id === 'gno' ? (
+        <Suspense fallback={<SkeletonPanel />}>
+          <GnoCard />
+        </Suspense>
       ) : chosen.id === 'sui' && suiAddress ? (
         <ChainReceive chain="Sui" address={suiAddress} assets={['SUI', 'USDC']} others="Ethereum, Base, Stellar" />
       ) : (

@@ -7,19 +7,19 @@ import { cx } from './ui'
  */
 const TOKEN_FILE: Record<string, string> = {
   USDC: 'usdc', USDT: 'usdt', XLM: 'xlm', SUI: 'sui', ETH: 'eth', BTC: 'btc', SOL: 'sol', MON: 'mon',
-  STRK: 'strk', BNB: 'bnb', POL: 'pol', AVAX: 'avax', TRX: 'trx', APT: 'apt',
+  STRK: 'strk', BNB: 'bnb', POL: 'pol', AVAX: 'avax', TRX: 'trx', APT: 'apt', GNOT: 'gnot',
 }
 const NETWORK_FILE: Record<string, string> = {
   stellar: 'xlm', sui: 'sui', ethereum: 'eth', base: 'base', monad: 'mon', solana: 'sol', starknet: 'strk',
   arbitrum: 'arbitrum', optimism: 'optimism', polygon: 'pol', avalanche: 'avax', bnb: 'bnb', tron: 'trx',
-  aptos: 'apt', bitcoin: 'btc',
+  aptos: 'apt', bitcoin: 'btc', gno: 'gnot',
 }
 /** A token's home network: no badge is drawn for it there (SUI on Sui). */
-const HOME: Record<string, string> = { XLM: 'stellar', SUI: 'sui', ETH: 'ethereum', SOL: 'solana', MON: 'monad', STRK: 'starknet', BTC: 'bitcoin', BNB: 'bnb', POL: 'polygon', AVAX: 'avalanche', TRX: 'tron', APT: 'aptos' }
+const HOME: Record<string, string> = { XLM: 'stellar', SUI: 'sui', ETH: 'ethereum', SOL: 'solana', MON: 'monad', STRK: 'starknet', BTC: 'bitcoin', BNB: 'bnb', POL: 'polygon', AVAX: 'avalanche', TRX: 'tron', APT: 'aptos', GNOT: 'gno' }
 /** Brand colours, for fallbacks and accents. */
 export const TOKEN_COLOR: Record<string, string> = {
   USDC: '#2775ca', USDT: '#26a17b', XLM: '#1d1d1b', SUI: '#4da2ff', ETH: '#627eea', BTC: '#f7931a', SOL: '#9945ff',
-  MON: '#836ef9', STRK: '#ec796b', BNB: '#f0b90b', POL: '#8247e5', AVAX: '#e84142', TRX: '#eb0029', APT: '#06f7f7',
+  MON: '#836ef9', STRK: '#ec796b', BNB: '#f0b90b', POL: '#8247e5', AVAX: '#e84142', TRX: '#eb0029', APT: '#06f7f7', GNOT: '#111111',
 }
 
 const networkKey = (n: string) => n.toLowerCase().replace(/^on /, '').replace(/ (one|pos|smart chain|c-chain)$/, '').trim()

@@ -1,0 +1,279 @@
+import { useCallback, useEffect, useState } from 'react'
+import { ArrowUpRight, ShieldCheck, Smartphone } from 'lucide-react'
+import { QrCode } from '../../components/QrCode'
+import { Spin } from '../../components/Spin'
+import { toast } from '../../components/Toast'
+import { TokenLogo } from '../../components/TokenLogo'
+import { Button, CopyText, Field, Panel } from '../../components/ui'
+import { btcDevice, PrfUnsupported } from '../../lib/btc'
+import { createGnoAddress, GNO, gnoKey } from '../../lib/gno'
+import { cancelRequest, createRequest, FEE, gnoAddressOf, gnoBalance, gnoSend, gnotText, isGnoAddress, MAX_DEPOSIT, payRequest, readRequest, requestLink, toUgnot, type GnoRequest } from '../../lib/gnoChain'
+import { explainPasskeyError } from '../../lib/passkey'
+import { useStore } from '../../lib/store'
+
+const stored = <T,>(key: string, fallback: T): T => {
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? '') as T
+  } catch {
+    return fallback
+  }
+}
+const store = (key: string, value: unknown) => {
+  try {
+    localStorage.setItem(key, JSON.stringify(value))
+  } catch {
+    /* storage blocked: the address and list are derived or read again */
+  }
+}
+
+const reason = (e: unknown) => {
+  if (e instanceof PrfUnsupported) return e.message
+  if (e instanceof Error && ['NotAllowedError', 'AbortError'].includes(e.name)) return explainPasskeyError(e).title
+  return e instanceof Error ? e.message : 'That did not work.'
+}
+
+/** What is waiting for the person to confirm. Nothing is signed until they do, and Cancel drops it. */
+interface Pending {
+  title: string
+  lines: [string, string][]
+  run: (key: Uint8Array) => Promise<void>
+}
+
+/** Gno as a network on Receive: make the wallet on a phone, receive, send, and ask to be paid. */
+export function GnoCard() {
+  const account = useStore((s) => s.account)!
+  const who = account.passkey.kind === 'webauthn' ? account.passkey.credentialId : 'pin'
+  const [address, setAddress] = useState(() => stored<string>(`klyro.gno.${who}`, ''))
+  const [balance, setBalance] = useState<number | null>(null)
+  const [mine, setMine] = useState<GnoRequest[]>([])
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [pending, setPending] = useState<Pending | null>(null)
+  const device = btcDevice()
+  const idsKey = `klyro.gno.requests.${address}.${GNO.realm}`
+
+  const load = useCallback(() => {
+    if (!address) return
+    // Unreadable right now: keep what was last read rather than show zero.
+    gnoBalance(GNO, address).then(setBalance, () => {})
+    if (GNO.realm) Promise.all(stored<number[]>(idsKey, []).map((id) => readRequest(GNO, id))).then((r) => setMine(r.filter((x) => x !== null).reverse()), () => {})
+  }, [address, idsKey])
+  useEffect(() => {
+    load()
+    const t = setInterval(() => !document.hidden && load(), 15_000)
+    return () => clearInterval(t)
+  }, [load])
+
+  const create = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      const a = await createGnoAddress(account.passkey)
+      store(`klyro.gno.${who}`, a)
+      setAddress(a)
+      toast.success('Gno wallet ready', 'Your Gno address is below.')
+    } catch (e) {
+      setError(reason(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const confirm = async () => {
+    if (!pending) return
+    setBusy(true)
+    setError('')
+    let key: Uint8Array | null = null
+    try {
+      key = await gnoKey(account.passkey)
+      if (gnoAddressOf(key) !== address) throw new Error('This passkey does not match this Gno address.')
+      await pending.run(key)
+      setPending(null)
+      load()
+    } catch (e) {
+      setError(reason(e))
+    } finally {
+      key?.fill(0)
+      setBusy(false)
+    }
+  }
+
+  if (!address) {
+    return (
+      <Panel label="Make your Gno wallet">
+        <div className="space-y-4 p-5">
+          <ul className="space-y-3 text-sm">
+            <li className="flex gap-3"><Smartphone className="mt-0.5 size-5 shrink-0 text-dim" /><span>Made on your phone, with your passkey. You will be asked for your fingerprint or face twice, to check it gives the same wallet each time.</span></li>
+            <li className="flex gap-3"><ShieldCheck className="mt-0.5 size-5 shrink-0 text-dim" /><span>Klyro never has the key. The same passkey always gives the same wallet. Lose the passkey and you lose what is in it.</span></li>
+          </ul>
+          {!device.ok ? (
+            <div className="flex flex-col items-center gap-3 sm:flex-row sm:gap-5">
+              <QrCode url={`${location.origin}/app/receive?net=gno`} scanLine={false} />
+              <p className="text-sm text-dim">The Gno wallet is made on a phone or tablet. Scan this with your phone camera.</p>
+            </div>
+          ) : (
+            <Button variant="primary" className="w-full" disabled={busy} onClick={create}>
+              {busy ? <><Spin className="size-4" /> Waiting for your passkey…</> : <><TokenLogo symbol="GNOT" className="size-5" /> Make my Gno wallet</>}
+            </Button>
+          )}
+          {error && <p role="alert" className="text-sm text-bad">{error}</p>}
+        </div>
+      </Panel>
+    )
+  }
+
+  if (pending) {
+    return (
+      <Panel label="Review">
+        <div className="space-y-4 p-5">
+          <p className="flex items-center gap-2 font-medium"><TokenLogo symbol="GNOT" className="size-6" /> {pending.title}</p>
+          <dl className="space-y-3 text-sm">
+            {pending.lines.map(([k, v]) => (
+              <div key={k}><dt className="micro">{k}</dt><dd className="break-all">{v}</dd></div>
+            ))}
+          </dl>
+          {error && <p role="alert" className="text-sm text-bad">{error}</p>}
+          <Button variant="primary" className="w-full" disabled={busy} onClick={confirm}>
+            {busy ? <><Spin className="size-4" /> Working…</> : 'Confirm with passkey'}
+          </Button>
+          <Button className="w-full" disabled={busy} onClick={() => { setPending(null); setError('') }}>Cancel</Button>
+        </div>
+      </Panel>
+    )
+  }
+
+  const review = (p: Pending) => {
+    setError('')
+    setPending(p)
+  }
+
+  return (
+    <div className="space-y-4">
+      <Panel label="Receive GNOT">
+        <div className="flex flex-col items-center gap-4 p-5">
+          <p className="flex items-center gap-2 font-display text-3xl font-semibold tabular-nums"><TokenLogo symbol="GNOT" className="size-8" /> {balance === null ? '…' : gnotText(balance)} <span className="text-lg text-dim">GNOT</span></p>
+          <QrCode url={address} scanLine={false} />
+          <CopyText value={address} display={address} className="max-w-full text-center text-sm [overflow-wrap:anywhere]" />
+          <p className="text-center text-sm text-dim">Only send GNOT on Gno.land to this address.</p>
+        </div>
+      </Panel>
+      {device.ok && <SendGnot balance={balance} from={address} review={review} />}
+      {device.ok && GNO.realm && (
+        <Requests mine={mine} review={review} created={(id) => store(idsKey, [...stored<number[]>(idsKey, []), id].slice(-20))} />
+      )}
+    </div>
+  )
+}
+
+function SendGnot({ balance, from, review }: { balance: number | null; from: string; review: (p: Pending) => void }) {
+  const [to, setTo] = useState('')
+  const [amount, setAmount] = useState('')
+  const [error, setError] = useState('')
+  const submit = () => {
+    const dest = to.trim()
+    const ugnot = toUgnot(amount)
+    if (!isGnoAddress(dest)) return setError('That is not a valid Gno address.')
+    if (dest === from) return setError('That is your own address.')
+    if (!ugnot) return setError('Enter an amount, with at most 6 decimals.')
+    if (balance !== null && ugnot + FEE.send > balance) return setError('The amount plus the network fee is more than you have.')
+    setError('')
+    review({
+      title: `Send ${gnotText(ugnot)} GNOT`,
+      lines: [['To', dest], ['Network fee', `${gnotText(FEE.send)} GNOT`], ['Note', 'Sends cannot be undone. Check the address.']],
+      run: async (key) => {
+        await gnoSend(GNO, key, dest, ugnot)
+        setTo('')
+        setAmount('')
+        toast.success('GNOT sent', `${gnotText(ugnot)} GNOT is on its way.`)
+      },
+    })
+  }
+  return (
+    <Panel label="Send GNOT">
+      <div className="space-y-4 p-5">
+        <Field label="To address" placeholder="g1…" value={to} onChange={(e) => setTo(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+        <Field label="Amount (GNOT)" placeholder="1.5" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+        {error && <p role="alert" className="text-sm text-bad">{error}</p>}
+        <Button className="w-full" onClick={submit} disabled={!to || !amount}><ArrowUpRight className="size-4" /> Review</Button>
+      </div>
+    </Panel>
+  )
+}
+
+function Requests({ mine, review, created }: { mine: GnoRequest[]; review: (p: Pending) => void; created: (id: number) => void }) {
+  const [amount, setAmount] = useState('')
+  const [note, setNote] = useState('')
+  const [number, setNumber] = useState('')
+  const [error, setError] = useState('')
+  const limit = `${gnotText(FEE.call)} GNOT, plus a storage deposit of at most ${gnotText(MAX_DEPOSIT)} GNOT`
+
+  const ask = () => {
+    const ugnot = toUgnot(amount)
+    if (!ugnot) return setError('Enter an amount, with at most 6 decimals.')
+    if (new TextEncoder().encode(note).length > 140) return setError('The note is too long.')
+    setError('')
+    review({
+      title: `Ask for ${gnotText(ugnot)} GNOT`,
+      lines: [['Note', note || 'None'], ['Network fee', limit], ['Public', 'The request and its note are visible to everyone.']],
+      run: async (key) => {
+        created(await createRequest(GNO, key, ugnot, note))
+        setAmount('')
+        setNote('')
+        toast.success('Request created', 'Share its link below.')
+      },
+    })
+  }
+
+  const pay = async () => {
+    const id = Number(number.trim().replace(/^.*:/, ''))
+    if (!Number.isInteger(id) || id < 1) return setError('Enter the request number or its link.')
+    try {
+      const r = await readRequest(GNO, id)
+      if (!r) return setError('There is no request with that number.')
+      if (r.status !== 'open') return setError(`That request is already ${r.status}.`)
+      setError('')
+      review({
+        title: `Pay ${gnotText(r.ugnot)} GNOT`,
+        lines: [['To', r.creator], ['Note', r.note || 'None'], ['Network fee', limit]],
+        run: async (key) => {
+          await payRequest(GNO, key, id, r.ugnot)
+          setNumber('')
+          toast.success('Paid', `${gnotText(r.ugnot)} GNOT went to the requester.`)
+        },
+      })
+    } catch {
+      setError('Could not read that request just now.')
+    }
+  }
+
+  return (
+    <Panel label="Payment requests">
+      <div className="space-y-4 p-5">
+        <Field label="Ask for (GNOT)" placeholder="2.5" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+        <Field label="Note" placeholder="Lunch" value={note} onChange={(e) => setNote(e.target.value)} />
+        <Button className="w-full" onClick={ask} disabled={!amount}>Create request</Button>
+        <Field label="Pay a request" placeholder="Number or link" value={number} onChange={(e) => setNumber(e.target.value)} />
+        <Button className="w-full" onClick={pay} disabled={!number}>Review payment</Button>
+        {error && <p role="alert" className="text-sm text-bad">{error}</p>}
+        {mine.length > 0 && (
+          <ul className="divide-y divide-line">
+            {mine.map((r) => (
+              <li key={r.id} className="space-y-1 py-3 text-sm">
+                <p className="flex items-center gap-2 font-medium"><TokenLogo symbol="GNOT" className="size-5" /> #{r.id} · {gnotText(r.ugnot)} GNOT <span className="text-dim capitalize">{r.status}</span></p>
+                {r.note && <p className="break-words text-dim">{r.note}</p>}
+                {r.status === 'open' && (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <CopyText value={requestLink(GNO, r.id)} display="Copy link" />
+                    <button type="button" className="underline underline-offset-4" onClick={() => review({ title: `Cancel request #${r.id}`, lines: [['Network fee', limit]], run: async (key) => { await cancelRequest(GNO, key, r.id); toast.success('Request cancelled', 'It can no longer be paid.') } })}>
+                      Cancel request
+                    </button>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Panel>
+  )
+}

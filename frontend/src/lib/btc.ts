@@ -72,8 +72,8 @@ export class PrfUnsupported extends Error {
 const fromB64url = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))
 
 /** One passkey prompt: the PRF secret for this passkey, or PrfUnsupported when this phone's passkey provider gives none. */
-async function prfSecret(passkey: PasskeyRecord): Promise<Uint8Array> {
-  if (passkey.kind !== 'webauthn') throw new PrfUnsupported('This wallet is protected by a PIN in the browser, which cannot hold a Bitcoin key.')
+export async function prfSecret(passkey: PasskeyRecord, salt = PRF_SALT, coin = 'Bitcoin'): Promise<Uint8Array> {
+  if (passkey.kind !== 'webauthn') throw new PrfUnsupported(`This wallet is protected by a PIN in the browser, which cannot hold a ${coin} key.`)
   const options: PublicKeyCredentialRequestOptions & { hints?: string[] } = {
     challenge: crypto.getRandomValues(new Uint8Array(32)),
     rpId: location.hostname,
@@ -81,13 +81,13 @@ async function prfSecret(passkey: PasskeyRecord): Promise<Uint8Array> {
     userVerification: 'required',
     hints: ['client-device'],
     timeout: 120_000,
-    extensions: { prf: { eval: { first: PRF_SALT } } } as AuthenticationExtensionsClientInputs,
+    extensions: { prf: { eval: { first: salt } } } as AuthenticationExtensionsClientInputs,
   }
   const cred = (await navigator.credentials.get({ publicKey: options })) as PublicKeyCredential | null
   if (!cred) throw new Error('Cancelled.')
   const out = (cred.getClientExtensionResults() as { prf?: { results?: { first?: ArrayBuffer } } }).prf?.results?.first
   if (!out || out.byteLength !== 32) {
-    throw new PrfUnsupported("This phone's passkey provider does not support the secret a Bitcoin wallet needs. Nothing was created.")
+    throw new PrfUnsupported(`This phone's passkey provider does not support the secret a ${coin} wallet needs. Nothing was created.`)
   }
   return new Uint8Array(out)
 }

@@ -1,0 +1,107 @@
+/**
+ * Gno.land: reading the chain, and sending transactions signed with a key the caller holds. No passkey and no
+ * DOM here, so it runs against a local node in scripts as well as in the app.
+ */
+import './gnoBuffer'
+import { GnoJSONRPCProvider, GnoWallet } from '@gnolang/gno-js-client'
+import { TransactionEndpoint } from '@gnolang/tm2-js-client'
+import { ripemd160 } from '@noble/hashes/legacy.js'
+import { sha256 } from '@noble/hashes/sha2.js'
+import { secp256k1 } from '@noble/curves/secp256k1.js'
+import { bech32 } from '@scure/base'
+
+export interface GnoNet {
+  rpc: string
+  /** gnoweb, where a payment request can be seen and paid by anyone. */
+  web: string
+  /** The paylink realm, `gno.land/r/<address>/paylink`, or '' when this deployment has none. */
+  realm: string
+}
+
+/**
+ * Fees in ugnot. Gno charges the whole fee offered, not the gas used, so these sit just above what each action
+ * costs at the network's price of 1 ugnot per 1000 gas.
+ */
+export const FEE = { send: 5_000, call: 20_000 }
+const GAS = { send: 3_000_000n, call: 15_000_000n }
+/** The most a realm call may lock as storage deposit. */
+export const MAX_DEPOSIT = 500_000
+
+export function gnoAddressOf(priv: Uint8Array): string {
+  return bech32.encode('g', bech32.toWords(ripemd160(sha256(secp256k1.getPublicKey(priv, true)))))
+}
+
+export function isGnoAddress(value: string): boolean {
+  const d = bech32.decodeUnsafe(value)
+  return !!d && d.prefix === 'g' && bech32.fromWords(d.words).length === 20
+}
+
+/** "1.5" GNOT to 1500000 ugnot; null when not a positive amount with at most 6 decimals. */
+export function toUgnot(text: string): number | null {
+  const m = /^(\d{0,9})(?:\.(\d{0,6}))?$/.exec(text.trim())
+  if (!m) return null
+  const n = Number(m[1] || 0) * 1_000_000 + Number((m[2] ?? '').padEnd(6, '0'))
+  return n > 0 ? n : null
+}
+
+export function gnotText(ugnot: number): string {
+  return (ugnot / 1_000_000).toFixed(6).replace(/\.?0+$/, '')
+}
+
+const provider = (net: GnoNet) => GnoJSONRPCProvider.create(net.rpc)
+
+export const gnoBalance = async (net: GnoNet, address: string) => (await provider(net)).getBalance(address, 'ugnot')
+
+async function wallet(net: GnoNet, key: Uint8Array) {
+  const w = await GnoWallet.fromPrivateKey(key.slice(), { addressPrefix: 'g' })
+  w.connect(await provider(net))
+  return w
+}
+
+const coins = (ugnot: number) => new Map([['ugnot', ugnot]])
+const fee = (kind: keyof typeof FEE) => ({ gas_wanted: GAS[kind], gas_fee: `${FEE[kind]}ugnot` })
+
+export async function gnoSend(net: GnoNet, key: Uint8Array, to: string, ugnot: number): Promise<string> {
+  const w = await wallet(net, key)
+  const r = await w.transferFunds(to, coins(ugnot), TransactionEndpoint.BROADCAST_TX_COMMIT, fee('send'))
+  return r.hash
+}
+
+async function call(net: GnoNet, key: Uint8Array, func: string, args: string[], send?: number) {
+  if (!net.realm) throw new Error('Payment requests are not available yet.')
+  const w = await wallet(net, key)
+  return w.callMethod(net.realm, func, args, TransactionEndpoint.BROADCAST_TX_COMMIT, send ? coins(send) : undefined, coins(MAX_DEPOSIT), fee('call'))
+}
+
+/** Opens a payment request and returns its number. */
+export async function createRequest(net: GnoNet, key: Uint8Array, ugnot: number, note: string): Promise<number> {
+  const r = await call(net, key, 'Create', [String(ugnot), note])
+  const data = r.deliver_tx.ResponseBase.Data
+  const id = /\((\d+) int\)/.exec(data ? atob(data) : '')?.[1]
+  if (!id) throw new Error('The request was sent, but its number could not be read. Open the list on gno.land.')
+  return Number(id)
+}
+
+export const payRequest = async (net: GnoNet, key: Uint8Array, id: number, ugnot: number) => (await call(net, key, 'Pay', [String(id)], ugnot)).hash
+export const cancelRequest = async (net: GnoNet, key: Uint8Array, id: number) => (await call(net, key, 'Cancel', [String(id)])).hash
+
+export interface GnoRequest {
+  id: number
+  status: 'open' | 'paid' | 'cancelled'
+  ugnot: number
+  creator: string
+  note: string
+}
+
+export async function readRequest(net: GnoNet, id: number): Promise<GnoRequest | null> {
+  const out = await (await provider(net)).evaluateExpression(net.realm, `Info(${Math.trunc(id)})`)
+  // qeval answers `("open|5|g1…|note" string)`: the value is a quoted, escaped string.
+  const quoted = /^\(("(?:[^"\\]|\\.)*") string\)/.exec(out.trim())?.[1]
+  if (!quoted) throw new Error('Could not read that request.')
+  const value = JSON.parse(quoted) as string
+  if (!value) return null
+  const [status, amount, creator, ...note] = value.split('|')
+  return { id, status: status as GnoRequest['status'], ugnot: Number(amount), creator, note: note.join('|') }
+}
+
+export const requestLink = (net: GnoNet, id: number) => `${net.web}${net.realm.replace(/^gno\.land/, '')}:${id}`
