@@ -300,6 +300,17 @@ export const RESOURCES = {
     time: 'created_at',
     id: 'id',
   }),
+  gno_desk_orders: r({
+    label: 'GNOT orders',
+    group: 'Money',
+    from: 'gno_desk_orders',
+    cols: { id: 'id', side: 'side', address: 'address', gno_address: 'gno_address', usdc_units: 'usdc_units::text', ugnot: 'ugnot::text', price_usd: 'price_usd', status: 'status', deposit_tx: 'deposit_tx', gno_tx: 'gno_tx', stellar_tx: 'stellar_tx', error: 'error', created_at: 'created_at', updated_at: 'updated_at' },
+    search: ['id', 'address', 'gno_address'],
+    filters: { status: 'status', side: 'side' },
+    address: 'address',
+    time: 'created_at',
+    id: 'id',
+  }),
   username_orders: r({
     label: 'Username orders',
     group: 'Money',

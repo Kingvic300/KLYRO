@@ -1,11 +1,14 @@
 /**
  * The Solana wallets in this browser, found without picking one in advance: wallets that follow the Wallet Standard
  * announce themselves, and the older ones that put an object on `window` are listed too. Connecting only asks a wallet
- * for its public address; nothing here ever asks it to sign.
+ * for its public address. `send` is there for wallets that can sign and send a transaction Klyro built, and the wallet
+ * shows it to the person first.
  */
-export type SolWallet = { id: string; name: string; icon?: string; connect: () => Promise<string> }
+export type SolWallet = { id: string; name: string; icon?: string; connect: () => Promise<string>; send?: (tx: Uint8Array, from: string) => Promise<void> }
 
 type StdAccount = { address: string }
+type Connect = { connect: () => Promise<{ accounts: StdAccount[] }> }
+type SignAndSend = { signAndSendTransaction: (i: { account: StdAccount; chain: string; transaction: Uint8Array }) => Promise<unknown> }
 type StdWallet = {
   name: string
   icon?: string
@@ -70,6 +73,16 @@ export async function findSolanaWallets(): Promise<SolWallet[]> {
         if (!accounts[0]) throw new Error('The wallet did not share an account.')
         return accounts[0].address
       },
+      ...(w.features['solana:signAndSendTransaction']
+        ? {
+            send: async (transaction: Uint8Array, from: string) => {
+              const { accounts } = await (w.features['standard:connect'] as Connect).connect()
+              const account = accounts.find((a) => a.address === from)
+              if (!account) throw new Error('Your wallet is on another account now. Connect it again.')
+              await (w.features['solana:signAndSendTransaction'] as SignAndSend).signAndSendTransaction({ account, chain: 'solana:mainnet', transaction })
+            },
+          }
+        : {}),
     })
   }
   for (const l of LEGACY) {

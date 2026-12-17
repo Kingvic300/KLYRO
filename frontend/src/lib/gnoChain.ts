@@ -3,7 +3,7 @@
  * DOM here, so it runs against a local node in scripts as well as in the app.
  */
 import './gnoBuffer'
-import { GnoJSONRPCProvider, GnoWallet } from '@gnolang/gno-js-client'
+import { decodeTxMessages, GnoJSONRPCProvider, GnoWallet, MsgSend } from '@gnolang/gno-js-client'
 import { base64ToUint8Array, TransactionEndpoint } from '@gnolang/tm2-js-client'
 import { ripemd160 } from '@noble/hashes/legacy.js'
 import { sha256 } from '@noble/hashes/sha2.js'
@@ -61,6 +61,25 @@ async function wallet(net: GnoNet, key: Uint8Array) {
 
 const coins = (ugnot: number) => new Map([['ugnot', ugnot]])
 const fee = (kind: keyof typeof FEE) => ({ gas_wanted: GAS[kind], gas_fee: `${FEE[kind]}ugnot` })
+
+/** Tells `signed` a transaction's hash just before it is broadcast, so one whose answer is lost can still be followed. */
+function announce(w: GnoWallet, signed: (hash: string) => void) {
+  const p = w.getProvider()
+  const broadcast = p.sendTransaction.bind(p)
+  p.sendTransaction = ((tx: string, endpoint: TransactionEndpoint.BROADCAST_TX_COMMIT) => {
+    signed(base64.encode(sha256(base64ToUint8Array(tx))))
+    return broadcast(tx, endpoint)
+  }) as typeof p.sendTransaction
+}
+
+/** A send that carries a memo, for an order that is matched by it. */
+export async function gnoPayOrder(net: GnoNet, key: Uint8Array, to: string, ugnot: number, memo: string, signed: (hash: string) => void) {
+  const w = await wallet(net, key)
+  announce(w, signed)
+  const value = MsgSend.encode({ from_address: await w.getAddress(), to_address: to, amount: `${ugnot}ugnot` }).finish()
+  const tx = await w.signTransaction({ messages: [{ type_url: '/bank.MsgSend', value }], fee: fee('send'), memo, signatures: [] }, decodeTxMessages)
+  await w.sendTransaction(tx, TransactionEndpoint.BROADCAST_TX_COMMIT)
+}
 
 export async function gnoSend(net: GnoNet, key: Uint8Array, to: string, ugnot: number): Promise<string> {
   const w = await wallet(net, key)
@@ -163,14 +182,8 @@ export async function bridgeToSolana(net: GnoNet, key: Uint8Array, to: string, u
   if (now.fee !== reviewed.fee) throw new Error('The bridge changed its fee. Nothing was sent. Review it again.')
   if (ugnot < now.minimum || ugnot > now.maximum) throw new Error('The bridge does not take that amount now. Nothing was sent.')
   const w = await wallet(net, key)
-  const p = w.getProvider()
   let hash = ''
-  const broadcast = p.sendTransaction.bind(p)
-  p.sendTransaction = ((tx: string, endpoint: TransactionEndpoint.BROADCAST_TX_COMMIT) => {
-    hash = base64.encode(sha256(base64ToUint8Array(tx)))
-    signed(hash)
-    return broadcast(tx, endpoint)
-  }) as typeof p.sendTransaction
+  announce(w, (h) => signed((hash = h)))
   await w.callMethod(`${namespace}/hlgnot`, 'TransferRemote', [String(SOLANA), to, String(ugnot)], TransactionEndpoint.BROADCAST_TX_COMMIT, coins(ugnot + now.fee), coins(BRIDGE_DEPOSIT), fee('bridge'))
   return hash
 }

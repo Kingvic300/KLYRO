@@ -31,7 +31,9 @@ Klyro does not offer stocks, investments, loans or interest.
 - Solana: Klyro's first version ran on Solana devnet; it is not used for accounts now.
 - Bitcoin and Gno.land: a wallet made from your passkey, on devices that support it (a recent phone
   or tablet). You make it under Receive. You can receive and send BTC, and GNOT on Gno.land.
-  The network fee is paid in that coin. GNOT cannot be swapped or bridged in Klyro.
+  The network fee is paid in that coin. Buying or selling GNOT for USDC, and moving it to or from
+  Solana, appear on the Gno page only when they are switched on. If they are not on that page, they are
+  not available now.
 - Some networks (such as BNB Chain and Tron) are watch-only: Klyro shows a balance but cannot send
   from them.
 The live list of networks and what each can do is in "Live facts" below. Trust it over this list.

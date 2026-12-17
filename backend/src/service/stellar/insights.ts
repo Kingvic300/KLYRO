@@ -164,13 +164,14 @@ export async function monthSummary(ctx: Ctx, address: string, month?: string) {
   const end = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 1))
   const px = await prices(ctx)
   const { rows } = await ctx.db.query<Row & { bill: string | null; cashout: string | null; extra: string | null }>(
-    `select e.detail, e.at, b.category as bill, c.id as cashout, coalesce(u.id, br.id) as extra
+    `select e.detail, e.at, b.category as bill, c.id as cashout, coalesce(u.id, br.id, gd.id) as extra
        from stellar_events e
        left join payment_requests p on p.paid_tx = e.tx_hash and p.paid_by = e.address
        left join bill_orders b on b.request_id = p.id
        left join cashout_orders c on c.request_id = p.id
        left join username_orders u on u.request_id = p.id
        left join bridge_orders br on br.request_id = p.id
+       left join gno_desk_orders gd on gd.request_id = p.id
       where e.address = $1 and e.kind = 'transfer' and e.status = 'confirmed' and e.at >= $2 and e.at < $3`,
     [address, start, end],
   )

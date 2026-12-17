@@ -91,6 +91,7 @@ import { ConnectPaymentsController, WalletPaymentsController } from './controlle
 import { SuiService } from './service/sui.service'
 import { GnoController } from './controller/gno.controller'
 import { GnoBridgeService } from './service/gno-bridge.service'
+import { GnoDeskService } from './service/gno-desk.service'
 import { GnoGasService } from './service/gno-gas.service'
 import { StarknetService } from './service/starknet.service'
 import { WalletService } from './service/wallet.service'
@@ -214,6 +215,7 @@ export class AppModule {
         ConnectKeyGuard,
         SuiService,
         GnoBridgeService,
+        GnoDeskService,
         GnoGasService,
         StarknetService,
         WalletService,

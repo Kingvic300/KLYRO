@@ -233,7 +233,7 @@ export interface Sent {
   feeStroops: string
   explorer: string
   /** A payment to Klyro for a cash-out, bridge or new account: whether Klyro could carry it out. */
-  outcome?: { kind: 'cashout' | 'bridge' | 'activation'; status: string; ok: boolean; error: string | null } | null
+  outcome?: { kind: 'cashout' | 'bridge' | 'activation' | 'cross_chain' | 'gnot'; status: string; ok: boolean; error: string | null } | null
 }
 export interface TimelineItem {
   id: string
@@ -1818,6 +1818,44 @@ export const gnoBridge = {
   config: () => call<{ enabled: boolean }>('GET', '/v1/gno/bridge'),
   list: (wallet: string) => call<{ items: GnoBridgeTransfer[] }>('GET', `/v1/stellar/accounts/${wallet}/gno/bridge`, undefined, true),
   record: (wallet: string, hash: string) => call<{ items: GnoBridgeTransfer[] }>('POST', `/v1/stellar/accounts/${wallet}/gno/bridge`, { hash }, true),
+}
+
+export interface GnoArrival {
+  id: string
+  status: 'signing' | 'bridging' | 'arrived' | 'expired' | 'attention'
+  sender: string
+  recipient: string
+  amount: string
+  messageId: string | null
+  error: string | null
+}
+/** GNOT from a Solana wallet to Gno over Gno's bridge. The server builds and follows it; the Solana wallet signs it. */
+export const gnoArrivals = {
+  quote: (sender: string) => call<{ held: string; fee: string; open: boolean }>('GET', `/v1/gno/bridge/arrivals/quote/${sender}`),
+  prepare: (wallet: string, i: { sender: string; recipient: string; ugnot: string }) => call<{ transfer: GnoArrival; tx: string; fee: string }>('POST', `/v1/stellar/accounts/${wallet}/gno/arrivals`, i, true),
+  list: (wallet: string) => call<{ items: GnoArrival[] }>('GET', `/v1/stellar/accounts/${wallet}/gno/arrivals`, undefined, true),
+}
+
+export type GnoDeskConfig = { enabled: false } | { enabled: true; price: null; reason: string } | { enabled: true; price: number; spreadBps: number; address: string; minUsdc: string; buyMaxUsdc: string; sellMaxUsdc: string }
+export interface GnoOrder {
+  id: string
+  side: 'buy' | 'sell'
+  usdc: string
+  gnot: string
+  ugnot: string
+  status: 'awaiting' | 'confirming' | 'paid' | 'received' | 'sending' | 'refunding' | 'returning' | 'done' | 'refunded' | 'returned' | 'cancelled' | 'expired' | 'failed' | 'attention'
+  error: string | null
+  expiresAt: string
+  createdAt: string
+}
+/** Buying and selling GNOT with Klyro, from its own stock, at a price fixed for five minutes. */
+export const gnoDesk = {
+  config: () => call<GnoDeskConfig>('GET', '/v1/gno/desk'),
+  list: (wallet: string) => call<{ items: GnoOrder[] }>('GET', `/v1/stellar/accounts/${wallet}/gno/orders`, undefined, true),
+  order: (wallet: string, i: { side: 'buy' | 'sell'; amount: string; gnoAddress: string }) =>
+    call<{ order: GnoOrder; requestId?: string; action?: StellarAction; deposit?: { address: string; ugnot: string; memo: string } }>('POST', `/v1/stellar/accounts/${wallet}/gno/orders`, i, true),
+  deposited: (wallet: string, id: string, hash: string) => call<GnoOrder>('POST', `/v1/stellar/accounts/${wallet}/gno/orders/${id}/deposit`, { hash }, true),
+  cancel: (wallet: string, id: string) => call<GnoOrder>('POST', `/v1/stellar/accounts/${wallet}/gno/orders/${id}/cancel`, {}, true),
 }
 
 export const COINGECKO: Record<string, string> = { XLM: 'stellar', USDC: 'usd-coin', USDT: 'tether', SOL: 'solana', ETH: 'ethereum', STRK: 'starknet', SUI: 'sui', BNB: 'binancecoin', POL: 'polygon-ecosystem-token', AVAX: 'avalanche-2', BTC: 'bitcoin', TRX: 'tron', APT: 'aptos', MON: 'monad', GNOT: 'gno-land' }

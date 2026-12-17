@@ -145,6 +145,9 @@ async function settle(ctx: Ctx, kind: string, id: string, f: 'sent' | 'dead', ha
     }
     await q(`update account_activations set status = 'refunded', refund_tx = $2, updated_at = now() where id = $1`, [id, tx])
     await q('update payouts set done = true where key = $1', [`activation-refund:${id}`])
+  } else if (kind === 'gno-desk') {
+    const desk = await import('../gno-desk.service')
+    await (f === 'sent' ? desk.usdcPaid(ctx, id, hash) : desk.usdcNotPaid(ctx, id))
   } else if (kind === 'username-refund') {
     const o = (await q(`select * from username_orders where id = $1 and status = 'failed' and refund_tx is null`, [id])).rows[0]
     if (!o) return

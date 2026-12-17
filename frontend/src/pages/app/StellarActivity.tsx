@@ -173,6 +173,13 @@ export function useHistory() {
         if (e.tx) seen.add(e.tx)
         continue
       }
+      // GNOT bought from or sold to Klyro, or arrived from Solana: the title says which, the amount is what came in.
+      if (e.kind === 'gnot') {
+        const got = (e.detail as { received?: { amount: string; asset: string } } | null)?.received
+        out.push({ id: e.id, dir: 'in', kind: 'gnot', name: e.title.replace(/ for .*$/, ''), title: e.title, at: Date.parse(e.at), status: e.status, tx: e.tx, amount: got?.amount, asset: got?.asset })
+        if (e.tx) seen.add(e.tx)
+        continue
+      }
       if (e.kind === 'deposit' && /^Returned /.test(e.title)) {
         const m = /([\d.]+)\s+(USDC|XLM)/.exec(e.title)
         out.push({ id: e.id, dir: 'in', kind: 'deposit', name: 'Klyro refund', title: e.title, at: Date.parse(e.at), status: e.status, tx: e.tx, amount: m?.[1], asset: m?.[2], refund: 'back' })

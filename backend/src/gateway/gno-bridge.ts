@@ -9,7 +9,7 @@ import { solanaRpc } from './solana-portfolio'
 
 export const GNOT_ROUTE = 'gno.land/r/g1zdaz6sypk5tdsjc2fzsqrrn4ttn8qzmnl4waqp/hlgnot'
 export const SOLANA_DOMAIN = '1399811149'
-const MAILBOX = new PublicKey('B5G79wBkQgW9CbBgsKDMRb3CTHeJaqYsbiHr44uEdVL4')
+export const MAILBOX = new PublicKey('B5G79wBkQgW9CbBgsKDMRb3CTHeJaqYsbiHr44uEdVL4')
 
 export interface GnoSend {
   id: string

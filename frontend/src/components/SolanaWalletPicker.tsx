@@ -10,26 +10,26 @@ const GET = [
   ['Backpack', 'https://backpack.app/download'],
 ] as const
 
-/** Pick one of the Solana wallets in this browser. Klyro only asks for its public address. */
-export function SolanaWalletPicker({ onClose, onPick }: { onClose: () => void; onPick: (address: string) => void }) {
+/** Pick one of the Solana wallets in this browser. Klyro only asks for its public address; `signing` lists the ones that can also send. */
+export function SolanaWalletPicker({ onClose, onPick, signing }: { onClose: () => void; onPick: (address: string, wallet: SolWallet) => void; signing?: boolean }) {
   const [wallets, setWallets] = useState<SolWallet[] | null>(null)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   useEffect(() => {
-    findSolanaWallets().then(setWallets, () => setWallets([]))
-  }, [])
+    findSolanaWallets().then((w) => setWallets(signing ? w.filter((x) => x.send) : w), () => setWallets([]))
+  }, [signing])
   const pick = async (w: SolWallet) => {
     setBusy(w.id)
     setError('')
     try {
-      onPick(await w.connect())
+      onPick(await w.connect(), w)
     } catch (e) {
       setError(connectError(e))
       setBusy('')
     }
   }
   return (
-    <Modal title="Connect a wallet" sub="Klyro only reads your public address. It never asks your wallet to sign." icon={<Wallet className="size-5" />} onClose={onClose}>
+    <Modal title="Connect a wallet" sub={signing ? 'Klyro reads your public address. Your wallet shows you every transfer before it sends.' : 'Klyro only reads your public address. It never asks your wallet to sign.'} icon={<Wallet className="size-5" />} onClose={onClose}>
       {!wallets ? (
         <div className="space-y-2">
           <Skeleton className="h-14 w-full" />
@@ -49,7 +49,7 @@ export function SolanaWalletPicker({ onClose, onPick }: { onClose: () => void; o
         </ul>
       ) : (
         <div className="space-y-3 text-sm">
-          <p>No Solana wallet was found in this browser. Install one, then reload this page, or paste an address instead.</p>
+          <p>No Solana wallet was found in this browser. Install one, then reload this page{signing ? '' : ', or paste an address instead'}.</p>
           <ul className="flex flex-wrap gap-2">
             {GET.map(([n, href]) => (
               <li key={n}>

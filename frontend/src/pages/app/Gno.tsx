@@ -1,7 +1,9 @@
 /** The Gno.land wallet inside Receive: make it from the passkey, receive, send, history and payment requests. */
 import { useCallback, useEffect, useState } from 'react'
 import { ArrowUpRight, ShieldCheck, Smartphone } from 'lucide-react'
+import { GnoArrive } from '../../components/GnoArrive'
 import { GnoBridge } from '../../components/GnoBridge'
+import { GnoDesk } from '../../components/GnoDesk'
 import { QrCode } from '../../components/QrCode'
 import { Spin } from '../../components/Spin'
 import { toast } from '../../components/Toast'
@@ -41,6 +43,8 @@ export interface Pending {
   title: string
   lines: [string, string][]
   run: (key: Uint8Array) => Promise<void>
+  /** Undoes what was set up for the review, such as an order. */
+  cancel?: () => void
 }
 
 /** Gno as a network on Receive: make the wallet on a phone, receive, send, and ask to be paid. */
@@ -104,25 +108,29 @@ export function GnoCard() {
 
   if (!address) {
     return (
-      <Panel label="Make your Gno wallet">
-        <div className="space-y-4 p-5">
-          <ul className="space-y-3 text-sm">
-            <li className="flex gap-3"><Smartphone className="mt-0.5 size-5 shrink-0 text-dim" /><span>Made on your phone, with your passkey. You will be asked for your fingerprint or face twice, to check it gives the same wallet each time.</span></li>
-            <li className="flex gap-3"><ShieldCheck className="mt-0.5 size-5 shrink-0 text-dim" /><span>Klyro never has the key. The same passkey always gives the same wallet. Lose the passkey and you lose what is in it.</span></li>
-          </ul>
-          {!device.ok ? (
-            <div className="flex flex-col items-center gap-3 sm:flex-row sm:gap-5">
-              <QrCode url={`${location.origin}/app/receive?net=gno`} scanLine={false} />
-              <p className="text-sm text-dim">The Gno wallet is made on a phone or tablet. Scan this with your phone camera.</p>
-            </div>
-          ) : (
-            <Button variant="primary" className="w-full" disabled={busy} onClick={create}>
-              {busy ? <><Spin className="size-4" /> Waiting for your passkey…</> : <><TokenLogo symbol="GNOT" className="size-5" /> Make my Gno wallet</>}
-            </Button>
-          )}
-          {error && <p role="alert" className="text-sm text-bad">{error}</p>}
-        </div>
-      </Panel>
+      <div className="space-y-4">
+        <Panel label="Make your Gno wallet">
+          <div className="space-y-4 p-5">
+            <ul className="space-y-3 text-sm">
+              <li className="flex gap-3"><Smartphone className="mt-0.5 size-5 shrink-0 text-dim" /><span>Made on your phone, with your passkey. You will be asked for your fingerprint or face twice, to check it gives the same wallet each time.</span></li>
+              <li className="flex gap-3"><ShieldCheck className="mt-0.5 size-5 shrink-0 text-dim" /><span>Klyro never has the key. The same passkey always gives the same wallet. Lose the passkey and you lose what is in it.</span></li>
+            </ul>
+            {!device.ok ? (
+              <div className="flex flex-col items-center gap-3 sm:flex-row sm:gap-5">
+                <QrCode url={`${location.origin}/app/receive?net=gno`} scanLine={false} />
+                <p className="text-sm text-dim">The Gno wallet is made on a phone or tablet. Scan this with your phone camera.</p>
+              </div>
+            ) : (
+              <Button variant="primary" className="w-full" disabled={busy} onClick={create}>
+                {busy ? <><Spin className="size-4" /> Waiting for your passkey…</> : <><TokenLogo symbol="GNOT" className="size-5" /> Make my Gno wallet</>}
+              </Button>
+            )}
+            {error && <p role="alert" className="text-sm text-bad">{error}</p>}
+          </div>
+        </Panel>
+        {/* A Solana wallet is often on a computer, where the Gno wallet cannot be made. */}
+        <GnoArrive gnoAddress="" />
+      </div>
     )
   }
 
@@ -140,7 +148,7 @@ export function GnoCard() {
           <Button variant="primary" className="w-full" disabled={busy} onClick={confirm}>
             {busy ? <><Spin className="size-4" /> Working…</> : 'Confirm with passkey'}
           </Button>
-          <Button className="w-full" disabled={busy} onClick={() => { setPending(null); setError('') }}>Cancel</Button>
+          <Button className="w-full" disabled={busy} onClick={() => { pending.cancel?.(); setPending(null); setError('') }}>Cancel</Button>
         </div>
       </Panel>
     )
@@ -163,7 +171,9 @@ export function GnoCard() {
       </Panel>
       <GasTopUp address={address} balance={balance} done={load} />
       {device.ok && <SendGnot balance={balance} from={address} review={review} />}
+      <GnoDesk address={address} balance={balance} canSign={device.ok} review={review} changed={load} />
       <GnoBridge balance={balance} canSign={device.ok} review={review} />
+      <GnoArrive gnoAddress={address} arrived={load} />
       <History address={address} balance={balance} />
       {device.ok && GNO.realm && (
         <Requests mine={mine} review={review} created={(id) => store(idsKey, [...stored<number[]>(idsKey, []), id].slice(-20))} />

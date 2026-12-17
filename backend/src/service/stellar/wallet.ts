@@ -13,6 +13,7 @@ import { baseAccount, fromUnits, short, toUnits, type StellarAction } from './ac
 import { webhookRequest } from '../connect/amounts'
 import { usdPrice } from '../../gateway/market'
 import { fulfilBill } from './bills'
+import { fulfilGnoBuy } from '../gno-desk.service'
 import { CHAINS, fundBridge } from './bridge'
 import { fundCctp } from '../cctp/transfers'
 import { fundActivation } from './activations'
@@ -158,7 +159,7 @@ export async function checkRequest(ctx: Ctx, id: string, a: StellarAction) {
  */
 /** What Klyro did with a payment made to it (a cash-out, bridge or new account), for the success screen. */
 export interface PaidOutcome {
-  kind: 'cashout' | 'bridge' | 'activation' | 'cross_chain'
+  kind: 'cashout' | 'bridge' | 'activation' | 'cross_chain' | 'gnot'
   status: string
   ok: boolean
   error: string | null
@@ -209,6 +210,9 @@ export async function markPaid(ctx: Ctx, n: StellarDeployment, id: string, payer
       detail: un,
       status: un.status === 'granted' ? 'confirmed' : 'failed',
     })
+  // GNOT bought from Klyro: the desk worker sends it within seconds, or pays the USDC back.
+  const gnot = await fulfilGnoBuy(ctx, id, payer)
+  if (gnot) outcome = { kind: 'gnot', status: gnot.status, ok: gnot.status === 'paid', error: gnot.error }
   // A bill order: buy it now, or refund.
   const bill = await fulfilBill(ctx, id, payer)
   if (bill)
