@@ -60,7 +60,7 @@ export async function gnoActivity(address: string, url = INDEXER): Promise<GnoAc
   return ((j.data?.getTransactions ?? []) as Tx[]).flatMap((t) => {
     const m = t.messages[0]?.value
     if (!m) return []
-    if (m.func) return [{ hash: t.hash, ok: t.success, incoming: false, ugnot: ugnotIn(m.send), text: m.func === 'Pay' ? 'Paid a request' : m.func === 'Create' ? 'Created a request' : m.func === 'Cancel' ? 'Cancelled a request' : m.func }]
+    if (m.func) return [{ hash: t.hash, ok: t.success, incoming: false, ugnot: ugnotIn(m.send), text: m.func === 'Pay' ? 'Paid a request' : m.func === 'Create' ? 'Created a request' : m.func === 'Cancel' ? 'Cancelled a request' : m.func === 'TransferRemote' ? 'Sent to Solana' : m.func }]
     const incoming = m.to_address === address
     const other = (incoming ? m.from_address : m.to_address) ?? ''
     return [{ hash: t.hash, ok: t.success, incoming, ugnot: ugnotIn(m.amount), text: `${incoming ? 'From' : 'To'} ${other.slice(0, 8)}…${other.slice(-4)}` }]

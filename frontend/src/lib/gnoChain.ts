@@ -4,11 +4,12 @@
  */
 import './gnoBuffer'
 import { GnoJSONRPCProvider, GnoWallet } from '@gnolang/gno-js-client'
-import { TransactionEndpoint } from '@gnolang/tm2-js-client'
+import { base64ToUint8Array, TransactionEndpoint } from '@gnolang/tm2-js-client'
 import { ripemd160 } from '@noble/hashes/legacy.js'
 import { sha256 } from '@noble/hashes/sha2.js'
+import { ed25519 } from '@noble/curves/ed25519.js'
 import { secp256k1 } from '@noble/curves/secp256k1.js'
-import { bech32 } from '@scure/base'
+import { base58, base64, bech32 } from '@scure/base'
 
 export interface GnoNet {
   rpc: string
@@ -22,8 +23,8 @@ export interface GnoNet {
  * Fees in ugnot. Gno charges the whole fee offered, not the gas used, so these sit just above what each action
  * costs at the network's price of 1 ugnot per 1000 gas.
  */
-export const FEE = { send: 5_000, call: 20_000 }
-const GAS = { send: 3_000_000n, call: 15_000_000n }
+export const FEE = { send: 5_000, call: 20_000, bridge: 60_000 }
+const GAS = { send: 3_000_000n, call: 15_000_000n, bridge: 60_000_000n }
 /** The most a realm call may lock as storage deposit. */
 export const MAX_DEPOSIT = 500_000
 
@@ -102,6 +103,76 @@ export async function readRequest(net: GnoNet, id: number): Promise<GnoRequest |
   if (!value) return null
   const [status, amount, creator, ...note] = value.split('|')
   return { id, status: status as GnoRequest['status'], ugnot: Number(amount), creator, note: note.join('|') }
+}
+
+/* ------------------------------------------------------------ to Solana */
+
+/** Gno's official bridge (https://github.com/gnolang/bridges): its GNOT route, and Solana's number on it. */
+const BRIDGE = 'gno.land/r/g1zdaz6sypk5tdsjc2fzsqrrn4ttn8qzmnl4waqp'
+const SOLANA = 1399811149
+/** The most a bridge send may lock as storage deposit. Real sends locked about 0.66 GNOT. */
+export const BRIDGE_DEPOSIT = 1_500_000
+
+export interface BridgeTerms {
+  /** Set by the bridge's guardians: it takes no sends while true. */
+  paused: boolean
+  /** The bridge's flat fee, and the least and most one send may carry, in ugnot. */
+  fee: number
+  minimum: number
+  maximum: number
+}
+
+/** The bridge's terms now, from its realm. Read again right before signing: a guardian can pause it at any time. */
+export async function bridgeTerms(net: GnoNet, namespace = BRIDGE): Promise<BridgeTerms> {
+  const p = await provider(net)
+  const route = `${namespace}/hlgnot`
+  const number = async (fn: string) => {
+    const n = /^\((\d+) int64\)/.exec((await p.evaluateExpression(route, `${fn}()`)).trim())?.[1]
+    if (!n) throw new Error("Could not read the bridge's terms.")
+    return Number(n)
+  }
+  const flag = async () => {
+    const b = /^\((true|false) bool\)/.exec((await p.evaluateExpression(`${namespace}/hlmailbox`, `Paused(${JSON.stringify(route)}, "sends")`)).trim())?.[1]
+    if (!b) throw new Error("Could not read the bridge's terms.")
+    return b === 'true'
+  }
+  const [paused, fee, minimum, maximum] = await Promise.all([flag(), number('Fee'), number('Minimum'), number('Maximum')])
+  return { paused, fee, minimum, maximum }
+}
+
+/** A wallet address on Solana: 32 bytes on the curve, so never a token account or a program's address. */
+export function isSolanaWallet(value: string): boolean {
+  try {
+    const bytes = base58.decode(value)
+    if (bytes.length !== 32) return false
+    ed25519.Point.fromBytes(bytes)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Sends `ugnot` to a Solana wallet, with the bridge's fee on top. `signed` gets the transaction's hash before it is
+ * broadcast, so a send whose answer is lost can still be followed.
+ */
+export async function bridgeToSolana(net: GnoNet, key: Uint8Array, to: string, ugnot: number, reviewed: BridgeTerms, signed: (hash: string) => void, namespace = BRIDGE): Promise<string> {
+  if (!isSolanaWallet(to)) throw new Error('That is not a Solana wallet address.')
+  const now = await bridgeTerms(net, namespace)
+  if (now.paused) throw new Error('The bridge has just paused sends. Nothing was sent.')
+  if (now.fee !== reviewed.fee) throw new Error('The bridge changed its fee. Nothing was sent. Review it again.')
+  if (ugnot < now.minimum || ugnot > now.maximum) throw new Error('The bridge does not take that amount now. Nothing was sent.')
+  const w = await wallet(net, key)
+  const p = w.getProvider()
+  let hash = ''
+  const broadcast = p.sendTransaction.bind(p)
+  p.sendTransaction = ((tx: string, endpoint: TransactionEndpoint.BROADCAST_TX_COMMIT) => {
+    hash = base64.encode(sha256(base64ToUint8Array(tx)))
+    signed(hash)
+    return broadcast(tx, endpoint)
+  }) as typeof p.sendTransaction
+  await w.callMethod(`${namespace}/hlgnot`, 'TransferRemote', [String(SOLANA), to, String(ugnot)], TransactionEndpoint.BROADCAST_TX_COMMIT, coins(ugnot + now.fee), coins(BRIDGE_DEPOSIT), fee('bridge'))
+  return hash
 }
 
 export const requestLink = (net: GnoNet, id: number) => `${net.web}${net.realm.replace(/^gno\.land/, '')}:${id}`

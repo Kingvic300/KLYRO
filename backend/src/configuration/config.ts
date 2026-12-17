@@ -283,6 +283,8 @@ const Env = z.object({
   /** Gno gas station: off unless GNO_SPONSOR_KEY (a funded secp256k1 private key, 64 hex) is set. */
   GNO_SPONSOR_KEY: z.string().regex(/^[0-9a-fA-F]{64}$/).optional(),
   GNO_RPC_URL: z.string().url().default('https://rpc.gno.land:443'),
+  /** Sending GNOT to Solana over Gno's official bridge (bridge.gno.world). Off by default. */
+  GNO_BRIDGE_ENABLED: bool.default(false),
   GNO_GAS_DAILY_GRANTS: z.coerce.number().int().min(1).max(1000).default(30),
   /** Sui: passkey addresses with Klyro-sponsored gas. Off unless SUI_SPONSOR_SECRET (suiprivkey…) is set. */
   SUI_NETWORK: z.enum(['devnet', 'testnet', 'mainnet']).default('testnet'),

@@ -149,7 +149,7 @@ export function useHistory() {
       const back = e.kind === 'deposit' && /^Returned /.test(e.title) ? (e.detail as { depositTx?: string } | null)?.depositTx : undefined
       if (back) returned.add(back)
       if (e.kind === 'bridge') {
-        const d = (e.detail ?? {}) as { orderId?: string; recipient?: string; chainName?: string; symbol?: string }
+        const d = (e.detail ?? {}) as { orderId?: string; recipient?: string; chainName?: string; symbol?: string; sent?: { amount: string; asset: string } }
         const o = d.orderId ? bridges[d.orderId] : undefined
         const chain = o?.to.chainName ?? d.chainName
         const to = o?.to.recipient ?? d.recipient
@@ -166,8 +166,8 @@ export function useHistory() {
           at: Date.parse(e.at),
           status: e.status,
           tx: e.tx,
-          amount: paid?.amount ?? o?.amount,
-          asset: paid?.asset ?? o?.asset,
+          amount: paid?.amount ?? o?.amount ?? d.sent?.amount,
+          asset: paid?.asset ?? o?.asset ?? d.sent?.asset,
           party: to,
         })
         if (e.tx) seen.add(e.tx)

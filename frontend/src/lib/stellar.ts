@@ -1801,6 +1801,25 @@ export const gnoGas = {
   get: (wallet: string, address: string) => call<{ hash: string; amount: number }>('POST', `/v1/stellar/accounts/${wallet}/gno/gas`, { address }, true),
 }
 
+export interface GnoBridgeTransfer {
+  id: string
+  gnoTx: string
+  status: 'sending' | 'bridging' | 'arrived' | 'failed'
+  messageId: string | null
+  recipient: string | null
+  amount: string | null
+  fee: string | null
+  error: string | null
+  createdAt: string
+  arrivedAt: string | null
+}
+/** GNOT sent to Solana over Gno's bridge: Klyro's switch, and the sends it follows for this wallet. */
+export const gnoBridge = {
+  config: () => call<{ enabled: boolean }>('GET', '/v1/gno/bridge'),
+  list: (wallet: string) => call<{ items: GnoBridgeTransfer[] }>('GET', `/v1/stellar/accounts/${wallet}/gno/bridge`, undefined, true),
+  record: (wallet: string, hash: string) => call<{ items: GnoBridgeTransfer[] }>('POST', `/v1/stellar/accounts/${wallet}/gno/bridge`, { hash }, true),
+}
+
 export const COINGECKO: Record<string, string> = { XLM: 'stellar', USDC: 'usd-coin', USDT: 'tether', SOL: 'solana', ETH: 'ethereum', STRK: 'starknet', SUI: 'sui', BNB: 'binancecoin', POL: 'polygon-ecosystem-token', AVAX: 'avalanche-2', BTC: 'bitcoin', TRX: 'tron', APT: 'aptos', MON: 'monad', GNOT: 'gno-land' }
 
 /** The raw 32 bytes of an Ed25519 secret strkey (S…). */

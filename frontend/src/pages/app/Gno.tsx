@@ -1,6 +1,7 @@
 /** The Gno.land wallet inside Receive: make it from the passkey, receive, send, history and payment requests. */
 import { useCallback, useEffect, useState } from 'react'
 import { ArrowUpRight, ShieldCheck, Smartphone } from 'lucide-react'
+import { GnoBridge } from '../../components/GnoBridge'
 import { QrCode } from '../../components/QrCode'
 import { Spin } from '../../components/Spin'
 import { toast } from '../../components/Toast'
@@ -36,7 +37,7 @@ const reason = (e: unknown) => {
 }
 
 /** What is waiting for the person to confirm. Nothing is signed until they do, and Cancel drops it. */
-interface Pending {
+export interface Pending {
   title: string
   lines: [string, string][]
   run: (key: Uint8Array) => Promise<void>
@@ -162,6 +163,7 @@ export function GnoCard() {
       </Panel>
       <GasTopUp address={address} balance={balance} done={load} />
       {device.ok && <SendGnot balance={balance} from={address} review={review} />}
+      <GnoBridge balance={balance} canSign={device.ok} review={review} />
       <History address={address} balance={balance} />
       {device.ok && GNO.realm && (
         <Requests mine={mine} review={review} created={(id) => store(idsKey, [...stored<number[]>(idsKey, []), id].slice(-20))} />

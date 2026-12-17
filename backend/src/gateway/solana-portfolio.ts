@@ -15,7 +15,7 @@ export const THIN_USD = 10_000
 const BATCH = 30
 const MAX_MINTS = 90
 
-async function rpc<T>(ctx: Ctx, method: string, params: unknown[]): Promise<T> {
+export async function solanaRpc<T>(ctx: Ctx, method: string, params: unknown[]): Promise<T> {
   const r = await ctx.fetch(RPC, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(20_000) }).catch(() => null)
   const j = r?.ok ? ((await r.json().catch(() => null)) as { result?: T } | null) : null
   if (j?.result === undefined) throw unavailable('Solana did not answer. Try again in a moment.', 'solana_unavailable')
@@ -25,8 +25,8 @@ async function rpc<T>(ctx: Ctx, method: string, params: unknown[]): Promise<T> {
 /** Mint → amount held, plus native SOL under wrapped SOL's mint. NFTs (no decimals) are left out. */
 async function holdings(ctx: Ctx, owner: string) {
   const [sol, ...accounts] = await Promise.all([
-    rpc<{ value: number }>(ctx, 'getBalance', [owner]),
-    ...PROGRAMS.map((programId) => rpc<{ value: { account: { data: { parsed: { info: { mint: string; tokenAmount: { uiAmount: number | null; decimals: number } } } } } }[] }>(ctx, 'getTokenAccountsByOwner', [owner, { programId }, { encoding: 'jsonParsed' }])),
+    solanaRpc<{ value: number }>(ctx, 'getBalance', [owner]),
+    ...PROGRAMS.map((programId) => solanaRpc<{ value: { account: { data: { parsed: { info: { mint: string; tokenAmount: { uiAmount: number | null; decimals: number } } } } } }[] }>(ctx, 'getTokenAccountsByOwner', [owner, { programId }, { encoding: 'jsonParsed' }])),
   ])
   const out = new Map<string, number>()
   if (sol.value > 0) out.set(WSOL, sol.value / 1e9)
