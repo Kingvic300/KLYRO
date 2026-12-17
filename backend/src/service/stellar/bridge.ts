@@ -71,6 +71,7 @@ export async function flatFeeIn(ctx: Ctx, asset: 'USDC' | 'XLM'): Promise<bigint
 const SYMBOLS = new Set(['USDC', 'USDT', 'BTC', 'ETH', 'SOL', 'SUI', 'STRK', 'MON'])
 
 interface OcToken {
+  contractAddress?: string
   assetId: string
   blockchain: string
   symbol: string
@@ -78,6 +79,8 @@ interface OcToken {
   price?: number
 }
 export interface Destination {
+  /** Solana only: the token mint, so the app can check what it would sell for. */
+  mint?: string
   assetId: string
   chain: string
   chainName: string
@@ -153,6 +156,13 @@ async function ocTokens(ctx: Ctx) {
   return list
 }
 
+/** SOL itself has no mint in 1Click's list: its wrapped mint is what pools trade. */
+function solanaMint(t: OcToken) {
+  if (t.blockchain !== 'sol') return {}
+  const mint = t.contractAddress ?? (t.symbol === 'SOL' ? 'So11111111111111111111111111111111111111112' : undefined)
+  return mint ? { mint } : {}
+}
+
 /** 1Click's IDs for Stellar XLM and USDC, and every destination Klyro offers. */
 export async function catalog(ctx: Ctx) {
   const list = await ocTokens(ctx)
@@ -161,7 +171,7 @@ export async function catalog(ctx: Ctx) {
   const destinations: Destination[] = list
     // BTC only on Bitcoin itself: wrapped BTC elsewhere is a different token.
     .filter((t) => t.blockchain in CHAINS && SYMBOLS.has(t.symbol) && (t.symbol !== 'BTC' || t.blockchain === 'btc'))
-    .map((t) => ({ assetId: t.assetId, chain: t.blockchain, chainName: CHAINS[t.blockchain].name, symbol: t.symbol, decimals: t.decimals }))
+    .map((t) => ({ assetId: t.assetId, chain: t.blockchain, chainName: CHAINS[t.blockchain].name, symbol: t.symbol, decimals: t.decimals, ...solanaMint(t) }))
     .sort((a, b) => a.chainName.localeCompare(b.chainName) || a.symbol.localeCompare(b.symbol))
   return { origin, destinations, all: list }
 }

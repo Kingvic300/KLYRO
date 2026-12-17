@@ -690,8 +690,8 @@ export default function CoinGecko() {
       <main data-no-motion className="w-full px-5 py-10 sm:px-8 2xl:px-16">
         <div ref={head} className="mb-8 grid items-center gap-8 lg:grid-cols-[1.1fr_1fr]">
           <div>
-            <h1 className="cg-title font-display text-4xl font-semibold leading-[1.05] tracking-tight sm:text-6xl">CoinGecko in Klyro</h1>
-            <p className="cg-sub mt-3 max-w-xl text-dim">Klyro runs on CoinGecko data. Here is every screen that uses it, and every call it makes to get there, live.</p>
+            <h1 className="cg-title font-display text-4xl font-semibold leading-[1.05] tracking-tight sm:text-6xl">Real naira you can get out</h1>
+            <p className="cg-sub mt-3 max-w-xl text-dim">Not the listed price: what a sale would really fetch, worked out from CoinGecko's on-chain pool data. Here is every screen that uses CoinGecko, and the calls Klyro makes, live.</p>
             <div className="cg-sub mt-6 flex flex-wrap gap-2">
               <Link to="/solana" className="inline-flex h-11 items-center rounded-full bg-acid px-5 text-sm font-semibold text-on-acid">
                 Paste a Solana address

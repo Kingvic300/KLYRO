@@ -13,6 +13,9 @@ import { useMySolana } from '../../lib/solanaWallet'
 import { refreshStarknet, useStarknetConfig, useStarknetState, useWalletBalances } from '../../components/StarknetState'
 import { reviewStellar } from '../../components/StellarReview'
 import { toast } from '../../components/Toast'
+import { BuyCheck } from '../../components/BuyCheck'
+import { SellCheckCard } from './Solana'
+import { fmtNgn, useNgnRate } from '../../lib/worth'
 
 
 export default function Swap() {
@@ -289,6 +292,13 @@ function StellarSwap() {
   // A token on another chain: bridged to your own address there, right here (not sent from the Send page).
   const [dest, setDest] = useState<{ assetId: string; to: string; chain: string; symbol: string; chainName: string; own: boolean } | null>(null)
   const [makeBtc, setMakeBtc] = useState<BridgeDestination | null>(null)
+  const rate = useNgnRate()
+  // The bridge's list says which Solana mint the chosen coin is.
+  const [mints, setMints] = useState<Record<string, string>>({})
+  useEffect(() => {
+    if (dest?.chain !== 'sol') return
+    bridge.options().then((o) => setMints(Object.fromEntries(o.destinations.flatMap((d) => (d.mint ? [[d.assetId, d.mint]] : [])))), () => {})
+  }, [dest?.chain])
   const [crossQuote, setCrossQuote] = useState<{ amountOut: string; minOut: string; timeEstimateSecs: number | null } | null>(null)
   const [suiPay, setSuiPay] = useState<{ id: string; to: string; asset: 'SUI' | 'USDC'; amount: string } | null>(null)
   const mySolana = useMySolana()[0] ?? null
@@ -556,6 +566,11 @@ function StellarSwap() {
               )
             }
           />
+          {dest && mints[dest.assetId] && crossQuote && rate && Number(crossQuote.amountOut) > 0 && (
+            <div className="-mx-5 mt-4">
+              <SellCheckCard key={dest.assetId} token={{ mint: mints[dest.assetId]!, amount: Number(crossQuote.amountOut), symbol: dest.symbol }} money={(n) => fmtNgn(n * rate)} what="if you sold what you receive straight back" />
+            </div>
+          )}
           {err && <p className="mt-4 rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">{err}</p>}
           {over && <p className="mt-4 rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">{keepsFee ? `Keep a little ${from} for the fee: swap at most ${most} ${from}.` : `You have ${have} ${from}.`}</p>}
           <Button variant="primary" disabled={sending} why={!(Number(amount) > 0) ? 'Enter an amount.' : over ? (keepsFee ? `Keep a little ${from} for the fee: swap at most ${most}.` : `You have ${have} ${from}.`) : dest && !dest.to ? `Paste a ${dest.chainName} address.` : dest ? (crossQuote ? null : err || 'Getting a price…') : !quote ? err || 'Getting a price…' : null} onClick={go} className="mt-6 h-13 w-full text-base">
@@ -643,6 +658,7 @@ function StellarSwap() {
           <Segmented value={slip} onChange={setSlip} options={[{ value: 50, label: '0.5%' }, { value: 100, label: '1%' }, { value: 300, label: '3%' }]} />
         </div>
       </Panel>
+      <BuyCheck />
     </div>
   )
 }

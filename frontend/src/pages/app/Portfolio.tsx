@@ -11,7 +11,8 @@ import { setState, useStore } from '../../lib/store'
 import { COINGECKO, market, short, stellar } from '../../lib/stellar'
 import { fmtNgn, useNgnRate } from '../../lib/worth'
 import { SetupChecklist } from '../../components/SetupChecklist'
-import { List, useSolanaWatched } from './Solana'
+import { List, useChecks, useSolanaWatched } from './Solana'
+import { removePoolAlert, usePoolAlerts } from '../../lib/poolAlerts'
 import { HistoryButton } from './StellarActivity'
 
 const NAMES: Record<string, string> = { stellar: 'Stellar (XLM)', 'usd-coin': 'USD Coin', bitcoin: 'Bitcoin', ethereum: 'Ethereum', solana: 'Solana', starknet: 'Starknet', sui: 'Sui' }
@@ -84,6 +85,9 @@ function Inner() {
   // SOL from added Solana wallets is already a row above; their other tokens are counted here. Kept
   // apart from the rows because a long-tail token can borrow a well-known symbol.
   const solana = useSolanaWatched()
+  const solanaTokens = solana.flatMap((p) => p.tokens)
+  const checks = useChecks(solanaTokens)
+  const poolAlerts = usePoolAlerts()
   const others = solana.flatMap((p) => p.tokens).filter((t) => t.symbol !== 'SOL' || t.coinId !== 'solana')
   const counted = others.filter((t) => !t.thin)
   const extra = counted.reduce((a, t) => a + t.value, 0)
@@ -220,7 +224,7 @@ function Inner() {
       >
         {solana.length ? (
           <>
-            <List tokens={solana.flatMap((p) => p.tokens)} money={(n) => (rate ? fmtNgn(n * rate) : usd(n))} />
+            <List tokens={solanaTokens} checks={checks} money={(n) => (rate ? fmtNgn(n * rate) : usd(n))} />
             <p className="border-t border-line px-5 py-2.5 text-xs text-dim">
               Tokens with little money behind them are not counted.{' '}
               <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer" className="underline">
@@ -233,6 +237,23 @@ function Inner() {
         )}
       </Panel>
 
+      {poolAlerts.length > 0 && (
+        <Panel className="lg:col-span-3" label="Pool alerts">
+          <ul className="divide-y divide-line">
+            {poolAlerts.map((a) => (
+              <li key={a.mint} className="flex items-center justify-between gap-3 px-5 py-3 text-sm">
+                <span className="min-w-0 truncate">
+                  {a.symbol}
+                  <span className={cx('ml-2 text-xs', a.firedAt ? 'text-bad' : 'text-dim')}>{a.firedAt ? 'Fired: the money behind it dropped' : `Watching ${usd(a.from)} pooled`}</span>
+                </span>
+                <button onClick={() => removePoolAlert(a.mint)} className="shrink-0 text-faint hover:text-bad" aria-label={`Remove the ${a.symbol} alert`}>
+                  <Trash2 className="size-3.5" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      )}
       <Spending />
       <Watchlist />
       <ActivitySearch />

@@ -4,13 +4,14 @@ import { useGSAP } from '@gsap/react'
 import { SplitText } from 'gsap/SplitText'
 import { motion } from 'motion/react'
 import { ChevronDown, Coins, TrendingDown, TrendingUp, TriangleAlert, Wallet } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { LineChart } from '../../components/Charts'
 import { Footer, SiteNav } from '../Landing'
 import { SolanaWalletPicker } from '../../components/SolanaWalletPicker'
 import { Button, Empty, Field, PageHead, Panel, SkeletonLines, cx } from '../../components/ui'
 import { addMySolana } from '../../lib/solanaWallet'
 import { useStore } from '../../lib/store'
+import { addPoolAlert, removePoolAlert, usePoolAlerts } from '../../lib/poolAlerts'
 import { market, short, type SellCheck, type SolanaPortfolio, type SolanaToken } from '../../lib/stellar'
 import { fmtNgn, useNgnRate } from '../../lib/worth'
 import { CoinGeckoNote } from '../../components/CoinGeckoNote'
@@ -442,7 +443,7 @@ function TokenTable({ title, note, tokens, checks, money, empty }: { title: stri
 }
 
 /** What a sale of each of a wallet's biggest tokens would fetch, from CoinGecko's on-chain pools, one call per token. */
-function useChecks(tokens: SolanaToken[]) {
+export function useChecks(tokens: SolanaToken[]) {
   const [checks, setChecks] = useState<Record<string, SellCheck | null>>({})
   const key = tokens.map((t) => `${t.mint}:${t.amount}`).join(',')
   useEffect(() => {
@@ -622,12 +623,24 @@ const VERDICT = {
   worthless: { label: 'Effectively worthless', tone: 'text-bad' },
 } as const
 
-/** "Can I really cash this out?": the likely proceeds of selling it all, not price times amount. */
-function SellCheckCard({ token, money }: { token: SolanaToken; money: (n: number) => string }) {
+/**
+ * "Can I really cash this out?": the likely proceeds of selling it all, not price times amount.
+ * `watch` offers the pool-drop alert, which only the app shell checks.
+ */
+export function SellCheckCard({ token, money, watch = true, what = 'if you sold all of it now' }: { token: Pick<SolanaToken, 'mint' | 'amount' | 'symbol'>; money: (n: number) => string; watch?: boolean; what?: string }) {
+  const alert = usePoolAlerts().find((a) => a.mint === token.mint)
+  const inApp = useLocation().pathname.startsWith('/app')
   const [check, setCheck] = useState<SellCheck | null>(null)
   const [error, setError] = useState('')
   useEffect(() => {
-    market.sellCheck(token.mint, token.amount).then(setCheck, (e: Error) => setError(e.message))
+    let live = true
+    market.sellCheck(token.mint, token.amount).then(
+      (c) => live && (setCheck(c), setError('')),
+      (e: Error) => live && setError(e.message),
+    )
+    return () => {
+      live = false
+    }
   }, [token.mint, token.amount])
   return (
     <div className="mx-5 mb-4 rounded-2xl bg-raise/60 p-4">
@@ -640,7 +653,7 @@ function SellCheckCard({ token, money }: { token: SolanaToken; money: (n: number
         <>
           <p className={cx('mt-2 text-sm font-medium', VERDICT[check.verdict].tone)}>{VERDICT[check.verdict].label}</p>
           <p className="mt-1 font-display text-2xl font-semibold tabular-nums">about {money(check.estimateUsd)}</p>
-          <p className="text-xs text-dim">if you sold all of it now. Listed value: {money(check.paperUsd)}.</p>
+          <p className="text-xs text-dim">{what}. Listed value: {money(check.paperUsd)}.</p>
           {!!check.warnings.length && (
             <ul className="mt-3 space-y-1.5 text-xs">
               {check.warnings.map((w) => (
@@ -656,6 +669,14 @@ function SellCheckCard({ token, money }: { token: SolanaToken; money: (n: number
             {check.holders !== null && `, ${check.holders.toLocaleString()} holders`}
             {check.ageDays !== null && `, trading for at least ${check.ageDays} days`}
           </p>
+          {watch && inApp && check.liquidityUsd > 0 && (
+            <div className="mt-3">
+              <Button type="button" onClick={() => (alert && !alert.firedAt ? removePoolAlert(token.mint) : addPoolAlert(token.mint, token.symbol, check.liquidityUsd))}>
+                {alert && !alert.firedAt ? 'Stop alert' : 'Alert me if this money drops'}
+              </Button>
+              <p className="mt-1 text-xs text-dim">{alert?.firedAt ? 'Your last alert fired. ' : ''}Tells you if 30% of the pooled money leaves. Checked while Klyro is open.</p>
+            </div>
+          )}
           <CoinGeckoNote
             className="mt-1"
             what={`Pool size, volume, holders and the honeypot, mint and freeze checks come from CoinGecko's on-chain data. A rough estimate, not an offer or advice.${check.checked ? '' : ' Safety details are not available for this token.'}`}

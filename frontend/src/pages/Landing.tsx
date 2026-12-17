@@ -600,10 +600,10 @@ const { order } = await r.json()
         <div className='grid gap-10 lg:grid-cols-[1fr_1.1fr] lg:items-center'>
           <div>
             <motion.h2 {...rise} className='max-w-xl font-display text-4xl font-bold tracking-[-0.03em] sm:text-5xl'>
-              Prices and token checks by CoinGecko
+              Real naira you can get out
             </motion.h2>
             <motion.p {...rise} className='mt-5 max-w-xl text-lg leading-relaxed text-dim'>
-              Every balance in dollars and naira, every chart, and the check that tells you whether a Solana token can really be sold comes from the CoinGecko API. See each screen that uses it and the calls it makes, live.
+              A listed price is not money in your bank. Klyro estimates what selling a Solana token would really fetch, in naira, warns you about traps, and tells you if the money behind it starts draining. Built on the CoinGecko API.
             </motion.p>
             <motion.div {...rise} className='mt-7 flex flex-wrap gap-3'>
               <Link to='/coingecko' className='inline-flex h-12 items-center rounded-full bg-acid px-6 font-semibold text-on-acid'>

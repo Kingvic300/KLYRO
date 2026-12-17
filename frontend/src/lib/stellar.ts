@@ -582,6 +582,8 @@ export interface BridgeOrigin {
   assets: string[]
 }
 export interface BridgeDestination {
+  /** Solana only. */
+  mint?: string
   assetId: string
   chain: string
   chainName: string

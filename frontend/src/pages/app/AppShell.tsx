@@ -48,6 +48,7 @@ import CreatePin, { pinAsked } from './CreatePin'
 import { hasUnlockPin } from '../../lib/unlockPin'
 import { useIncomingAlerts } from '../../lib/incomingAlerts'
 import { useRateAlertWatcher } from '../../lib/rateAlerts'
+import { usePoolAlertWatcher } from '../../lib/poolAlerts'
 import { NotificationBell } from '../../components/NotificationBell'
 import { useAppBadge } from '../../lib/appBadge'
 import { PENDING_CLAIM } from '../Claim'
@@ -539,6 +540,7 @@ export default function AppShell() {
   useSessionExpiry(!!account && !locked)
   useIncomingAlerts(!!account && !locked)
   useRateAlertWatcher(!!account && !locked)
+  usePoolAlertWatcher(!!account && !locked)
   useAppBadge(!!account && !locked)
   // Someone opened a claim link, then made a wallet to claim it: go back to the link.
   const stellarReady = useStore((s) => !!s.stellar?.address)
