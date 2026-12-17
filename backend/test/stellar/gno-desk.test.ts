@@ -106,6 +106,19 @@ describe('the GNOT desk', () => {
     expect(gno.signed.size).toBe(1)
     expect(gno.broadcasts).toBe(2)
   }, 40_000)
+  it('waits for a node that has not seen its last send', async () => {
+    const a = await buy()
+    await fulfilGnoBuy(ctx, a.requestId!, me)
+    await gnoDeskTick(ctx)
+    const b = await buy()
+    await fulfilGnoBuy(ctx, b.requestId!, me)
+    gno.seq = 0n
+    await gnoDeskTick(ctx)
+    expect(await only()).toMatchObject({ status: 'paid' })
+    gno.seq = 1n
+    await gnoDeskTick(ctx)
+    expect(await only()).toMatchObject({ status: 'done' })
+  })
   it('pays back a late payment, one paid after cancelling, one Gno refused, and one it has no GNOT for', async () => {
     const run = async (before: (id: string) => Promise<unknown> | void, after?: () => void) => {
       const o = await buy()

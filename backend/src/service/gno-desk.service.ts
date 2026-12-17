@@ -297,6 +297,9 @@ async function sendGnot(ctx: Ctx) {
       continue
     }
     const t = await signTransfer(ctx, key, o.gno_address, BigInt(o.ugnot), o.id)
+    // The public RPC is several nodes, and one may lag: a sequence already used by a settled send would never be included.
+    const used = (await ctx.db.query<{ last: string | null }>(`select max(gno_seq)::text as last from gno_desk_orders where status <> 'attention'`)).rows[0].last
+    if (used !== null && t.sequence <= BigInt(used)) return
     const { rowCount } = await ctx.db.query(`update gno_desk_orders set status = 'sending', gno_tx = $3, gno_raw = $4, gno_seq = $5, signed_at = now(), updated_at = now() where id = $1 and status = $2 and gno_raw is null`, [o.id, o.status, t.hash, t.raw, t.sequence.toString()])
     if (!rowCount) return
   }
