@@ -9,6 +9,7 @@ import { btcDevice, PrfUnsupported } from '../../lib/btc'
 import { createGnoAddress, GNO, gnoKey } from '../../lib/gno'
 import { cancelRequest, createRequest, FEE, gnoAddressOf, gnoBalance, gnoSend, gnotText, isGnoAddress, MAX_DEPOSIT, payRequest, readRequest, requestLink, toUgnot, type GnoRequest } from '../../lib/gnoChain'
 import { explainPasskeyError } from '../../lib/passkey'
+import { gnoGas, myAddress } from '../../lib/stellar'
 import { useStore } from '../../lib/store'
 
 const stored = <T,>(key: string, fallback: T): T => {
@@ -157,11 +158,46 @@ export function GnoCard() {
           <p className="text-center text-sm text-dim">Only send GNOT on Gno.land to this address.</p>
         </div>
       </Panel>
+      <GasTopUp address={address} balance={balance} done={load} />
       {device.ok && <SendGnot balance={balance} from={address} review={review} />}
       {device.ok && GNO.realm && (
         <Requests mine={mine} review={review} created={(id) => store(idsKey, [...stored<number[]>(idsKey, []), id].slice(-20))} />
       )}
     </div>
+  )
+}
+
+/** Offered only while the wallet is too low to pay a fee and this deployment has the gas station on. */
+function GasTopUp({ address, balance, done }: { address: string; balance: number | null; done: () => void }) {
+  const [config, setConfig] = useState<{ enabled: boolean; below: number; amount: number } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    gnoGas.config().then(setConfig, () => {})
+  }, [])
+  const wallet = myAddress()
+  if (!config?.enabled || !wallet || balance === null || balance >= config.below) return null
+  const get = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      await gnoGas.get(wallet, address)
+      toast.success('Gas added', `${gnotText(config.amount)} GNOT for fees is in your Gno wallet.`)
+      done()
+    } catch (e) {
+      setError(reason(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Panel label="Gas">
+      <div className="space-y-3 p-5">
+        <p className="flex items-center gap-2 text-sm"><TokenLogo symbol="GNOT" className="size-5" /> Gno charges a small fee for every action. Klyro can start you off.</p>
+        <Button className="w-full" disabled={busy} onClick={get}>{busy ? <><Spin className="size-4" /> Sending…</> : `Get ${gnotText(config.amount)} GNOT for fees`}</Button>
+        {error && <p role="alert" className="text-sm text-bad">{error}</p>}
+      </div>
+    </Panel>
   )
 }
 

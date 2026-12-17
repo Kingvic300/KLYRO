@@ -89,6 +89,8 @@ import { CrossChainService } from './service/cross-chain.service'
 import { CrossChainController, WalletCrossChainController } from './controller/cross-chain.controller'
 import { ConnectPaymentsController, WalletPaymentsController } from './controller/payments.controller'
 import { SuiService } from './service/sui.service'
+import { GnoController } from './controller/gno.controller'
+import { GnoGasService } from './service/gno-gas.service'
 import { StarknetService } from './service/starknet.service'
 import { WalletService } from './service/wallet.service'
 import { IdentityService } from './service/identity.service'
@@ -155,6 +157,7 @@ export class AppModule {
         DevAppsController,
         SuiController,
         SuiApprovalController,
+        GnoController,
         StarknetController,
         WalletController,
         IdentityController,
@@ -209,6 +212,7 @@ export class AppModule {
         DevAppsService,
         ConnectKeyGuard,
         SuiService,
+        GnoGasService,
         StarknetService,
         WalletService,
         EvmService,

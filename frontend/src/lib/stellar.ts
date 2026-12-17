@@ -1795,6 +1795,12 @@ export function parsePayment(raw: string): { ok: true; target: PayTarget } | { o
 }
 
 export const short = (a: string) => (a.length > 12 ? `${a.slice(0, 4)}…${a.slice(-4)}` : a)
+/** Klyro's Gno gas station: a little GNOT for a signed-in wallet that is low on it. */
+export const gnoGas = {
+  config: () => call<{ enabled: boolean; amount: number; below: number }>('GET', '/v1/gno/gas'),
+  get: (wallet: string, address: string) => call<{ hash: string; amount: number }>('POST', `/v1/stellar/accounts/${wallet}/gno/gas`, { address }, true),
+}
+
 export const COINGECKO: Record<string, string> = { XLM: 'stellar', USDC: 'usd-coin', USDT: 'tether', SOL: 'solana', ETH: 'ethereum', STRK: 'starknet', SUI: 'sui', BNB: 'binancecoin', POL: 'polygon-ecosystem-token', AVAX: 'avalanche-2', BTC: 'bitcoin', TRX: 'tron', APT: 'aptos', MON: 'monad', GNOT: 'gno-land' }
 
 /** The raw 32 bytes of an Ed25519 secret strkey (S…). */
