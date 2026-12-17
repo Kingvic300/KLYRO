@@ -10,6 +10,7 @@ import { createGnoAddress, GNO, gnoKey } from '../../lib/gno'
 import { cancelRequest, createRequest, FEE, gnoAddressOf, gnoBalance, gnoSend, gnotText, isGnoAddress, MAX_DEPOSIT, payRequest, readRequest, requestLink, toUgnot, type GnoRequest } from '../../lib/gnoChain'
 import { explainPasskeyError } from '../../lib/passkey'
 import { gnoGas, myAddress } from '../../lib/stellar'
+import { gnoActivity, gnoStoreKey, type GnoActivity } from '../../lib/gnoLite'
 import { useStore } from '../../lib/store'
 
 const stored = <T,>(key: string, fallback: T): T => {
@@ -44,7 +45,7 @@ interface Pending {
 export function GnoCard() {
   const account = useStore((s) => s.account)!
   const who = account.passkey.kind === 'webauthn' ? account.passkey.credentialId : 'pin'
-  const [address, setAddress] = useState(() => stored<string>(`klyro.gno.${who}`, ''))
+  const [address, setAddress] = useState(() => stored<string>(gnoStoreKey(who), ''))
   const [balance, setBalance] = useState<number | null>(null)
   const [mine, setMine] = useState<GnoRequest[]>([])
   const [error, setError] = useState('')
@@ -70,7 +71,7 @@ export function GnoCard() {
     setError('')
     try {
       const a = await createGnoAddress(account.passkey)
-      store(`klyro.gno.${who}`, a)
+      store(gnoStoreKey(who), a)
       setAddress(a)
       toast.success('Gno wallet ready', 'Your Gno address is below.')
     } catch (e) {
@@ -160,6 +161,7 @@ export function GnoCard() {
       </Panel>
       <GasTopUp address={address} balance={balance} done={load} />
       {device.ok && <SendGnot balance={balance} from={address} review={review} />}
+      <History address={address} balance={balance} />
       {device.ok && GNO.realm && (
         <Requests mine={mine} review={review} created={(id) => store(idsKey, [...stored<number[]>(idsKey, []), id].slice(-20))} />
       )}
@@ -201,8 +203,35 @@ function GasTopUp({ address, balance, done }: { address: string; balance: number
   )
 }
 
+function History({ address, balance }: { address: string; balance: number | null }) {
+  const [items, setItems] = useState<GnoActivity[] | null>(null)
+  const [failed, setFailed] = useState(false)
+  // Read again whenever the balance moves.
+  useEffect(() => {
+    gnoActivity(address).then((r) => (setItems(r), setFailed(false)), () => setFailed(true))
+  }, [address, balance])
+  return (
+    <Panel label="Gno history">
+      {!items?.length ? (
+        <p className="p-5 text-sm text-dim">{failed ? 'History could not be read just now.' : items ? 'Nothing yet.' : 'Loading…'}</p>
+      ) : (
+        <ul className="divide-y divide-line">
+          {items.map((i) => (
+            <li key={i.hash} className="flex items-center gap-3 px-5 py-3 text-sm">
+              <TokenLogo symbol="GNOT" className="size-7" />
+              <span className="min-w-0 flex-1 truncate">{i.text}{!i.ok && <span className="text-bad"> (failed)</span>}</span>
+              {i.ugnot > 0 && <span className={`tabular-nums ${i.incoming ? 'text-mint' : ''}`}>{i.incoming ? '+' : '−'}{gnotText(i.ugnot)} GNOT</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
+  )
+}
+
 function SendGnot({ balance, from, review }: { balance: number | null; from: string; review: (p: Pending) => void }) {
-  const [to, setTo] = useState('')
+  // The Send page passes a pasted Gno address here.
+  const [to, setTo] = useState(() => new URLSearchParams(location.search).get('to') ?? '')
   const [amount, setAmount] = useState('')
   const [error, setError] = useState('')
   const submit = () => {

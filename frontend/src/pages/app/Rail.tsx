@@ -1,3 +1,4 @@
+import { useWithGno } from '../../lib/gnoLite'
 import { Link, NavLink } from 'react-router-dom'
 import { useWithSolana } from '../../lib/solanaWallet'
 import { motion } from 'motion/react'
@@ -213,7 +214,7 @@ export function Rail({ collapsed, onToggle, pathname }: { collapsed: boolean; on
 function AccountCard({ collapsed }: { collapsed: boolean }) {
   const account = useStore((s) => s.account)!
   // Every chain added up, the same total Home shows.
-  const worth = useWorth(useWithSolana(useWalletBalances().balances))
+  const worth = useWorth(useWithGno(useWithSolana(useWalletBalances().balances)))
   const [me] = useMyUsername()
   const address = useStore((s) => s.stellar?.address)
   if (collapsed)

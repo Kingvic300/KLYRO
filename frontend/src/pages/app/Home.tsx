@@ -1,3 +1,4 @@
+import { useWithGno } from '../../lib/gnoLite'
 import { useCallback, useState } from 'react'
 import { TokenLogo, NetworkLogo } from '../../components/TokenLogo'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
@@ -51,7 +52,7 @@ function Inner() {
   const { state } = useStellarState()
   // One wallet: Stellar and Starknet balances together.
   const { balances: held, reload } = useWalletBalances()
-  const balances = useWithSolana(held)
+  const balances = useWithGno(useWithSolana(held))
   const history = useHistory()
   const refresh = useCallback(async () => {
     await Promise.all([Promise.resolve(reload()), history.tl.reload()])

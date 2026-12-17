@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { TokenLogo } from '../../components/TokenLogo'
 import { SendSuccess } from '../../components/SendSuccess'
 import { maxSpend } from '../../lib/max'
 import { addRecentSend } from '../../lib/recentSends'
@@ -509,6 +510,12 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   Next
                 </Button>
               </div>
+              {/^g1[0-9a-z]{38}$/.test(raw.trim()) && (
+                <Link to={`/app/receive?net=gno&to=${raw.trim()}`} className="flex w-full items-center gap-2 rounded-2xl bg-acid/15 px-3.5 py-2.5 text-left text-sm transition-colors hover:bg-acid/25">
+                  <TokenLogo symbol="GNOT" className="size-5" />
+                  <span className="min-w-0 flex-1">That is a Gno address. Send GNOT from your Gno wallet</span>
+                </Link>
+              )}
               {copied && copied.text !== raw ? (
                 <button onClick={() => (setRaw(copied.text), read(copied.text))} className="flex w-full items-center gap-2 rounded-2xl bg-acid/15 px-3.5 py-2.5 text-left text-sm transition-colors hover:bg-acid/25">
                   <ClipboardPaste className="size-4 shrink-0 text-acid-ink" />

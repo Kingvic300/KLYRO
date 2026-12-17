@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { useMyGnoAddress } from '../../lib/gnoLite'
+import { TokenLogo } from '../../components/TokenLogo'
 import { EvmAccount } from '../../components/EvmSend'
 import { motion } from 'motion/react'
 import { AlertTriangle, Globe, HeartPulse, Plus, Search, Star, Trash2 } from 'lucide-react'
@@ -23,6 +25,7 @@ export default function Chains() {
         <ChainAccounts className="lg:col-span-3" />
         <SuiAccount />
         <EvmAccount fallback={<BaseAccount />} />
+        <GnoAccount />
         <Unified />
         <Health />
         <AddWallet />
@@ -225,6 +228,19 @@ function Discover() {
           ))}
         </ul>
         <p className="mt-3 text-xs text-dim">Verified means ranked in the top 500 by market cap. Scam tokens often copy real names; check the contract before buying.</p>
+      </div>
+    </Panel>
+  )
+}
+
+function GnoAccount() {
+  const address = useMyGnoAddress()
+  return (
+    <Panel className="lg:col-span-3" label="Your Gno account, mainnet" aside={<Globe className="size-3.5 text-dim" />}>
+      <div className="flex flex-wrap items-center gap-3 px-5 py-4 text-sm">
+        <TokenLogo symbol="GNOT" className="size-8" />
+        {address ? <CopyText value={address} display={address} className="min-w-0 flex-1 text-xs [overflow-wrap:anywhere]" /> : <p className="min-w-0 flex-1 text-dim">Made on your phone from your passkey.</p>}
+        <Link to="/app/receive?net=gno" className="font-medium underline underline-offset-4">{address ? 'Receive or send' : 'Make my Gno wallet'}</Link>
       </div>
     </Panel>
   )

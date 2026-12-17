@@ -1,3 +1,4 @@
+import { useWithGno } from '../../lib/gnoLite'
 import { useEffect, useRef, useState } from 'react'
 import { useWithSolana } from '../../lib/solanaWallet'
 import { TokenLogo } from '../../components/TokenLogo'
@@ -338,7 +339,7 @@ function AccountMenu() {
   const account = useStore((s) => s.account)!
   const { address: stellarAddress } = useStellarState()
   // Every chain added up, the same total Home shows.
-  const worth = useWorth(useWithSolana(useWalletBalances().balances))
+  const worth = useWorth(useWithGno(useWithSolana(useWalletBalances().balances)))
   const nets = useReceiveNets()
   const [me] = useMyUsername()
   const [open, setOpen] = useState(false)
