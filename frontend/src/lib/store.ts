@@ -1,3 +1,4 @@
+/** State kept on this device (localStorage): the account, contacts, theme, locks and settings. useStore reads it, setState writes it. */
 import { useSyncExternalStore } from 'react'
 import type { PasskeyRecord } from './passkey'
 

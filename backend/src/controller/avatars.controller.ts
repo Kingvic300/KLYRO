@@ -1,3 +1,4 @@
+/** Profile pictures: look up by address, and set your own. */
 import { Controller, Get, HttpCode, Inject, Put, UseGuards } from '@nestjs/common'
 import type { z } from 'zod'
 import { StellarAddress, ZBody, ZQuery } from '../decorators/params.decorator'

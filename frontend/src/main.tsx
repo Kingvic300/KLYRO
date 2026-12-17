@@ -1,3 +1,4 @@
+/** The web app's entry point: every route, and what starts when a page loads. */
 import { captureInvite } from './lib/stellar'
 import Home from './pages/app/Home'
 import HistoryPage from './pages/app/StellarActivity'

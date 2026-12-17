@@ -1,3 +1,4 @@
+/** Cash out USDC to a Nigerian bank: options, bank check, order, deposit, cancel and status. */
 import { Controller, Get, HttpCode, Inject, Param, Post, UseGuards } from '@nestjs/common'
 import { BodyReader, QueryReader, StellarAddress, type Reader } from '../decorators/params.decorator'
 import { StellarAuthGuard } from '../guards/auth.guards'

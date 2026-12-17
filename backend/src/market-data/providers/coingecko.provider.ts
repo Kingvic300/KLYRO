@@ -1,3 +1,4 @@
+/** CoinGecko as a market data provider: listed coins' prices, market data and history. */
 import { z } from 'zod'
 import type { Ctx } from '../../configuration/context'
 import { Upstream } from '../http'

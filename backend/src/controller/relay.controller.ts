@@ -1,3 +1,4 @@
+/** Relays passkey-signed Solana actions with sponsored fees, and that account's activity feed. */
 import { Controller, Get, Inject, Param, Post, Res, UseGuards } from '@nestjs/common'
 import type { Response } from 'express'
 import type { z } from 'zod'

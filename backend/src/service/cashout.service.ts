@@ -1,3 +1,4 @@
+/** Cash-out routes: USDC to a Nigerian bank. The order lifecycle is in stellar/cashout.ts. */
 import { Injectable } from '@nestjs/common'
 import { InjectCtx } from '../configuration/ctx'
 import type { Reader } from '../decorators/params.decorator'

@@ -1,3 +1,4 @@
+/** Buy USDC with naira by bank transfer: options, one-time identity check, orders and their status. */
 import { Controller, Get, HttpCode, Inject, Param, Post, UseGuards } from '@nestjs/common'
 import { BodyReader, StellarAddress, type Reader } from '../decorators/params.decorator'
 import { StellarAuthGuard } from '../guards/auth.guards'

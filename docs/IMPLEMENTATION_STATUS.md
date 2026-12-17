@@ -1,5 +1,7 @@
 # Implementation status
 
+> **History.** This describes the original Solana version of Klyro, not the live product, which runs on Stellar mainnet. Current documents are listed in [README.md](README.md).
+
 - **Stage:** Parts 1 and 2 implemented. Local-validator verified. **Not deployed** (devnet needs authorization).
 - **Branch:** `feat/backend-part1`, local only (no push, PR or merge).
 - **Next action:** independent review; then devnet deployment if authorized (`docs/DEPLOYMENT.md`).

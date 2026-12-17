@@ -1,3 +1,4 @@
+/** Getting, renewing and showing the wallet's @username. */
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AlertTriangle, AtSign, Check } from 'lucide-react'

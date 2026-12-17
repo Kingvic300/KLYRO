@@ -1,3 +1,4 @@
+/** The Bitcoin wallet inside Receive: make it from the passkey, receive, and send. */
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Bitcoin as BitcoinIcon, Info, ShieldCheck, Smartphone } from 'lucide-react'

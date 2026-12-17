@@ -1,3 +1,4 @@
+/** Deletes a Klyro account and its records, once nothing blocks it. The checks are in stellar/close.ts. */
 import { Injectable } from '@nestjs/common'
 import { InjectCtx } from '../configuration/ctx'
 import { createHash } from 'node:crypto'

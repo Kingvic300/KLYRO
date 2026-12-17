@@ -1,3 +1,4 @@
+/** Airtime, data, electricity and TV: catalog, customer check, pay, cancel and list. */
 import { Controller, Get, HttpCode, Inject, Post, UseGuards, Param } from '@nestjs/common'
 import { BodyReader, IpHash, QueryReader, StellarAddress, type Reader } from '../decorators/params.decorator'
 import { StellarAuthGuard } from '../guards/auth.guards'

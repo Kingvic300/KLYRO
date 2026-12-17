@@ -1,3 +1,4 @@
+/** @usernames: look up, quote, buy or renew, and release. */
 import { Controller, Delete, Get, HttpCode, Inject, Param, Post, UseGuards } from '@nestjs/common'
 import { BodyReader, IpHash, QueryReader, StellarAddress, type Reader } from '../decorators/params.decorator'
 import { StellarAuthGuard } from '../guards/auth.guards'

@@ -1,3 +1,4 @@
+/** Creates the HTTP server from a context. Tests use it to run isolated copies of the app. */
 import type { Ctx } from './configuration/context'
 import { klyroServer } from './configuration/server'
 

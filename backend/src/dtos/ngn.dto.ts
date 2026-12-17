@@ -1,3 +1,4 @@
+/** Request schemas for the older naira routes (/v1/ngn and /v1/offramp): customer, NIN, order and bank details. */
 import { z } from 'zod'
 
 export const customerSchema = z.object({ firstName: z.string().max(60), lastName: z.string().max(60), email: z.string().email().max(254), phone: z.string().max(20) })

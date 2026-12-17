@@ -1,3 +1,4 @@
+/** Settings page: profile, username, phone, notifications, sign-in and account deletion. */
 import { Modal } from '../../components/Modal'
 import { disablePush, enablePush, pushOn, pushSupported } from '../../lib/push'
 import { useEffect, useRef, useState } from 'react'

@@ -1,3 +1,4 @@
+/** Swapping between tokens in the wallet, or into a token on another chain. */
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { NetworkLogo, TokenLogo, hasTokenLogo } from '../../components/TokenLogo'
 import { AnimatePresence, motion } from 'motion/react'

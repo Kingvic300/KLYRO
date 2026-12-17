@@ -1,3 +1,4 @@
+/** Tokens page: what the wallet holds, its value and change, watchlist and spending. */
 import { UsdcByNetwork } from '../../components/UsdcNetworks'
 import { TokenLogo } from '../../components/TokenLogo'
 import { useEffect, useMemo, useState } from 'react'

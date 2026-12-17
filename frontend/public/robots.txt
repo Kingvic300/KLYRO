@@ -1,0 +1,6 @@
+# People, search engines and AI assistants are welcome to read this site.
+# Plain-text guide for AI assistants: https://klyro.usestakesync.xyz/llms.txt
+User-agent: *
+Allow: /
+
+Sitemap: https://klyro.usestakesync.xyz/sitemap.xml

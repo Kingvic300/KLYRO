@@ -1,3 +1,4 @@
+/** Every navigation entry of the wallet, used by the sidebar, the phone tabs and the command palette. */
 import { Activity, ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Receipt, BookUser, Code2, Coins, Gift, History, LineChart, Repeat, Settings, ShieldCheck, type LucideIcon } from 'lucide-react'
 import { HomeIcon, ReceiveIcon, SendIcon } from '../../components/NavIcons'
 

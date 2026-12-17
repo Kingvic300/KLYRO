@@ -15,7 +15,8 @@
     "build": "npm run build -w frontend && npm run build -w admin && npm run typecheck -w backend",
     "test": "npm test -w sdk",
     "lint": "npm run lint -w frontend && npm run lint -w admin",
-    "admin": "npm run dev -w admin"
+    "admin": "npm run dev -w admin",
+    "map": "node scripts/code-map.mjs"
   },
   "overrides": {
     "jayson": {

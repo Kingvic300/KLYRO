@@ -1,3 +1,4 @@
+/** Networks page: the wallet's account on each chain, watched addresses and network health. */
 import { useEffect, useState } from 'react'
 import { useMyGnoAddress } from '../../lib/gnoLite'
 import { TokenLogo } from '../../components/TokenLogo'

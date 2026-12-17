@@ -1,3 +1,4 @@
+/** Whether a wallet is an approved developer, and redeeming an invite code. */
 import { Injectable } from '@nestjs/common'
 import { InjectCtx } from '../configuration/ctx'
 import type { Reader } from '../decorators/params.decorator'

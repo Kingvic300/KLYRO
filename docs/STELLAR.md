@@ -10,7 +10,7 @@ browser ──structured action──▶ backend /v1/stellar/prepare ──simul
 browser ──passkey signs the payload──▶ /v1/stellar/submit ──paymaster-paid tx──▶ klyro-account contract
 ```
 
-- The browser only ever talks to the Klyro backend. It never talks to Linq, price APIs, other chains' RPCs or the contract directly.
+- For Stellar, the browser only ever talks to the Klyro backend. It never talks to Linq, price APIs, other chains' RPCs or the contract directly.
 - The backend builds the only invocation an action maps to, simulates it, explains it, and checks it against the account's rules. A blocked action is never offered for signing.
 - On submit, the backend checks the WebAuthn origin (the contract cannot see it), then sends the transaction. The contract then checks the passkey signature and its own rules again.
 

@@ -1,3 +1,4 @@
+/** Contacts of a Solana-account session, with cursor sync. Saved recipients for that older sign-in. */
 import { Controller, Delete, Get, Header, HttpCode, Inject, Param, Put, Query, Res, UseGuards } from '@nestjs/common'
 import type { Response } from 'express'
 import type { z } from 'zod'

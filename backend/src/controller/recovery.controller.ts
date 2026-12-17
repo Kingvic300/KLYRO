@@ -1,3 +1,4 @@
+/** Guardian recovery of a Solana smart account: open, approve, cancel, and email-guardian codes. */
 import { Controller, Get, HttpCode, Inject, Param, Post, Query, Req, Res, UseGuards } from '@nestjs/common'
 import type { Request, Response } from 'express'
 import type { z } from 'zod'

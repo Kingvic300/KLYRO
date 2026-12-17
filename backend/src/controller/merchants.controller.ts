@@ -1,3 +1,4 @@
+/** Business directory: search, look up by address, register, and staff review. */
 import { Controller, Get, Headers, HttpCode, Inject, Param, Post, UseGuards, UseInterceptors } from '@nestjs/common'
 import { StaffAuditInterceptor } from '../interceptors/staff-audit.interceptor'
 import { BodyReader, IpHash, QueryReader, StellarAddress, type Reader } from '../decorators/params.decorator'

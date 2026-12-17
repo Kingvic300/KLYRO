@@ -1,3 +1,4 @@
+/** Sign-in for Solana-account sessions (the original backend): challenges, sign in, refresh and log out. */
 import { Injectable } from '@nestjs/common'
 import { z } from 'zod'
 import type { Ctx, SessionInfo } from '../configuration/context'

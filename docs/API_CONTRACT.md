@@ -1,5 +1,7 @@
 # Klyro API contract
 
+> Mostly the original Solana routes. The conventions and error codes apply everywhere. For every current route see [CODE_MAP.md](CODE_MAP.md#api-routes); for Klyro Connect see [llms.txt](../frontend/public/llms.txt).
+
 Machine-readable: `GET /v1/openapi.json` (OpenAPI 3.1; request bodies generated from the same zod schemas the routes use).
 
 Base path `/v1` (the Vite dev server serves it as `/api/v1`). JSON in and out. Every response carries `Cache-Control: no-store` and `X-Request-Id`.

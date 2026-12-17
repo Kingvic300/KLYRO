@@ -1,3 +1,4 @@
+/** Calls the in-app helper on the server. */
 import { API_URL } from './api'
 import { StellarError, stellarToken } from './stellar'
 

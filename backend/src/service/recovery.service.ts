@@ -1,3 +1,4 @@
+/** Guardian recovery routes for Solana smart accounts. The rules are enforced by the Solana program. */
 import { Injectable } from '@nestjs/common'
 import { z } from 'zod'
 import type { Ctx, SessionInfo } from '../configuration/context'

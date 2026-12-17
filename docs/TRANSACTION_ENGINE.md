@@ -1,5 +1,7 @@
 # Transaction lifecycle and recovery: audit and plan (14 Dec 2026)
 
+> **Partly built since.** The payment states and allowed transitions are in `backend/src/service/payments/lifecycle.ts`. Check the code before relying on "not built" below.
+
 Status: proposal. Nothing below "Plan" is built. Audit is from reading the code; areas marked (not reviewed) were not checked.
 
 ## What already exists

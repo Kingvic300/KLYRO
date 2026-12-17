@@ -1,3 +1,4 @@
+/** Creates, adopts and looks up Solana smart accounts (the original backend). */
 import { Injectable } from '@nestjs/common'
 import { z } from 'zod'
 import { encodeCreateMessage, createAccountIx, deriveSmartAccount, secp256r1Ix, type Policy } from '@klyro/sdk/protocol'

@@ -1,3 +1,4 @@
+/** Klyro Connect's page in the app: how a business takes payments, with code samples. */
 import { useState } from 'react'
 import { Code2, Play, Store, Webhook } from 'lucide-react'
 import { SignInPrompt, usePrivate } from '../../components/StellarGate'

@@ -1,3 +1,5 @@
+/** The SDK's public exports. */
+
 export { Klyro, Wallet, KlyroError } from './klyro.js'
 export type { KlyroOptions, ConnectOptions, Approval, ApproveResult } from './klyro.js'
 export { PreparedTx, BROWSER_KEY_CAP } from './prepare.js'

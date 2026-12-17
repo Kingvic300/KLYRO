@@ -1,3 +1,4 @@
+/** The Stellar wallet, the main product: accounts, passkey sign-in, prepare and submit, state, swaps, approvals, requests and automations. */
 import { Controller, Delete, Get, Headers, HttpCode, Inject, Param, Post, Put, Res, UseGuards } from '@nestjs/common'
 import type { Response } from 'express'
 import { BodyReader, IpHash, QueryReader, StellarAddress, type Reader } from '../decorators/params.decorator'

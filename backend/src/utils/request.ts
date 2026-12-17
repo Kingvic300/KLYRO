@@ -1,3 +1,4 @@
+/** Per-request values that guards and middleware set (session, network, ipHash...), and the raw body. */
 import type { Request } from 'express'
 
 const VARS = Symbol('klyro.vars')

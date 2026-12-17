@@ -1,5 +1,7 @@
 # Deployment
 
+> **Partly history.** This covers the original Solana program, KMS and secret rotation. The live app deploys through GitHub Actions on every push to `main`: see [../deploy/README.md](../deploy/README.md).
+
 **The program is deployed on devnet** at `FS8swgfEkpwJs865QnXCXabXQCrbe44bz8PHUL8wda6b` (deployed 2026-11-29, upgrade authority `9MgBxuW5htGtMkjep14R5DNBMULGePTC5ccxiML9Bucv`). The backend is not hosted yet. Mainnet is out of scope: it also needs an external audit, a KMS-backed paymaster, an upgrade-authority multisig, verified secp256r1 activation on mainnet, and (for naira) legal clearance.
 
 ## Readiness

@@ -1,3 +1,4 @@
+/** The console's frame: navigation, theme, and the page heading every page uses. */
 import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowDownToLine, ArrowLeftRight, ChartColumn, ClipboardList, Code2, CornerDownLeft, MessageSquare, Receipt, Scale, Shuffle, Store, TriangleAlert, Gauge, Inbox, LogOut, Menu, Moon, PanelLeft, Search, Server, ShieldCheck, Sun, Users, Wallet, X } from 'lucide-react'

@@ -1,3 +1,4 @@
+/** A developer's Klyro Connect apps: keys, allowed origins, webhooks and usage. */
 import { Injectable } from '@nestjs/common'
 import { InjectCtx } from '../configuration/ctx'
 import type { Reader } from '../decorators/params.decorator'

@@ -1,3 +1,4 @@
+/** Health: which features this deployment can serve, and readiness of its dependencies. */
 import { Controller, Get, Inject, Res } from '@nestjs/common'
 import type { Response } from 'express'
 import { HealthService } from '../service/health.service'

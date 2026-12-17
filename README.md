@@ -71,11 +71,12 @@ Klyro is honest about where it stands. **It is not audited.** Read
 | NEAR Intents bridge | Built and tested against a stand-in on testnet; mainnet only, off unless `STELLAR_BRIDGE_ENABLED=1`; on in the live app, where small sends have reached Base and Monad |
 | Starknet, Sui | Accounts from the same passkey; Starknet factory on Sepolia (`0x46857072f61ee67d6143903f5e5dddd6f13e7c52f7b4972f284036860e36e3c`), not yet used by the app |
 | Wallets on Base and Monad | Switched on; **no limits or recovery yet** (contract written, not deployed), and sends not yet tried on chain |
+| Bitcoin, Gno.land | Keys made in the browser from the passkey, on devices that support it. Balance, receive and send |
 | Solana | Program on devnet (`FS8swgfEkpwJs865QnXCXabXQCrbe44bz8PHUL8wda6b`) |
 
 The details are in [`docs/STELLAR.md`](docs/STELLAR.md),
 [`docs/NETWORKS.md`](docs/NETWORKS.md) (testnet/mainnet flags and funding), and
-[`docs/IMPLEMENTATION_STATUS.md`](docs/IMPLEMENTATION_STATUS.md).
+[`docs/README.md`](docs/README.md), which says which documents are current.
 
 ## How a payment works
 
@@ -101,7 +102,8 @@ flowchart LR
   account -. "CCTP burn" .-> evm["Circle attests<br/>USDC minted on the EVM chain"]
 ```
 
-The browser only talks to the Klyro backend, never to RPCs, price feeds or bridges directly. A
+For payments on Stellar, the browser only talks to the Klyro backend, never to RPCs, price feeds or bridges
+directly. (The Gno.land wallet is the exception: it signs in the browser and talks to Gno itself.) A
 blocked action is never offered for signing. Even if the server misbehaves, the contract still
 refuses anything outside your rules.
 
@@ -174,6 +176,7 @@ runs without the backend, and the features that need the backend show a notice a
 | `npm run admin` | Start the admin console |
 | `npm run build` | Build frontend and admin, typecheck the backend |
 | `npm run lint` | oxlint over frontend and admin |
+| `npm run map` | Rebuild `docs/CODE_MAP.md` from the code |
 | `npm test` | SDK unit tests |
 | `npm test -w backend` | Backend tests (need Postgres and Redis) |
 | `npm run test:stellar -w backend` | Stellar suite: accounts, CCTP, bridges, fees, identity |
@@ -202,10 +205,13 @@ privately, as [`SECURITY.md`](SECURITY.md) describes, and never in a public issu
 
 ## Docs
 
+Using an AI coding tool? It should start with [`AGENTS.md`](AGENTS.md).
+
 | | |
 |---|---|
+| [`CODE_MAP.md`](docs/CODE_MAP.md) | Every source file in one line, and every API route |
 | [`STELLAR.md`](docs/STELLAR.md) | Klyro on Stellar: every feature, its state, and how fees work |
-| [`API_CONTRACT.md`](docs/API_CONTRACT.md) | Every `/v1` route, error codes and the signed-message format |
+| [`API_CONTRACT.md`](docs/API_CONTRACT.md) | Conventions, error codes and the original Solana routes |
 | [`ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Components, data flow and storage |
 | [`MULTICHAIN_PLAN.md`](docs/MULTICHAIN_PLAN.md) | How a chain becomes an adapter |
 | [`SECURITY_REVIEW.md`](docs/SECURITY_REVIEW.md) | Findings, fixes and trust assumptions |

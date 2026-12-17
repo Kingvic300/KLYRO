@@ -1,5 +1,7 @@
 # Decisions
 
+> **History.** This describes the original Solana version of Klyro, not the live product, which runs on Stellar mainnet. Current documents are listed in [README.md](README.md).
+
 | # | Decision | Why |
 | --- | --- | --- |
 | D1 | Write the Klyro program in `contracts/` (Anchor 1.2.2). | The PRD and repo said it did not exist, and no teammate branch existed. The relayer cannot be verified without it. If someone else owns the program, this is the reference to reconcile against. |

@@ -1,3 +1,4 @@
+/** Linking a phone number to a wallet, and finding a wallet by phone number. */
 import { Injectable } from '@nestjs/common'
 import { InjectCtx } from '../configuration/ctx'
 import type { Reader } from '../decorators/params.decorator'

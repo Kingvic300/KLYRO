@@ -1,3 +1,4 @@
+/** What this deployment can serve now: features, networks, providers and migrations. */
 import { migrationStatus } from '../data/expected-migrations'
 import { Injectable } from '@nestjs/common'
 import { PublicKey } from '@solana/web3.js'

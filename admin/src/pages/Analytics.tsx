@@ -1,3 +1,4 @@
+/** Analytics page: who comes back, how far new wallets get, and what moves. */
 import { api } from '../lib/api'
 import { num } from '../lib/format'
 import { Trend } from '../components/Chart'

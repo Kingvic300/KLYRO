@@ -1,3 +1,4 @@
+/** The shared deposit address and memo of a wallet, for senders that can only pay a G address. */
 import { Controller, Get, Inject, UseGuards } from '@nestjs/common'
 import { StellarAddress } from '../decorators/params.decorator'
 import { StellarAuthGuard } from '../guards/auth.guards'

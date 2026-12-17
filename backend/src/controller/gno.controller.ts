@@ -1,3 +1,4 @@
+/** Gno.land gas station: whether it is on, and a small GNOT top-up for a signed-in wallet. */
 import { Controller, Get, HttpCode, Inject, Post, UseGuards } from '@nestjs/common'
 import { z } from 'zod'
 import { BodyReader, StellarAddress, type Reader } from '../decorators/params.decorator'

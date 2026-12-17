@@ -1,3 +1,4 @@
+/** One table of any resource the server offers (users, events, support, disputes, deposits, merchants, audit). */
 import { useParams } from 'react-router-dom'
 import { useAdmin, useResource } from '../lib/context'
 import { DataTable } from '../components/DataTable'

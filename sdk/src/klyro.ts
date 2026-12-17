@@ -1,3 +1,4 @@
+/** The Solana client: connect a passkey account, explain a transaction, approve it. Stellar apps use connect.ts and connect-server.ts. */
 import { fromB64 } from './bytes.js'
 import { DEFAULT_PROGRAM_ID, DEFAULT_RPC, Rpc, USDC, deriveAccount, newSessionKeypair, resolveName, solPrice, type Cluster } from './chain.js'
 import {

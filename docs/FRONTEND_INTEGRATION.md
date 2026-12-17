@@ -1,5 +1,7 @@
 # Frontend integration (done)
 
+> **History.** This describes the original Solana version of Klyro, not the live product, which runs on Stellar mainnet. Current documents are listed in [README.md](README.md).
+
 Minimal changes; no redesign. Verified by `npm run e2e -w frontend` (Playwright Chromium with a CDP virtual WebAuthn authenticator — browser automation, not physical hardware).
 
 | File | Before | Now | Endpoint(s) |

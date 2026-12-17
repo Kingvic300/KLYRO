@@ -1,3 +1,4 @@
+/** Shared building blocks for the admin console: buttons, inputs, cards, pills, stats and loading states. */
 import { useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Check, Copy } from 'lucide-react'

@@ -1,3 +1,4 @@
+/** Overview page, the console's home: totals and daily charts, filtered by kind, chain and dates. */
 import { useState } from 'react'
 import { useAdmin } from '../lib/context'
 import { CHAINS, chainName } from '../lib/format'

@@ -1,5 +1,7 @@
 # Hackathon demo
 
+> **History.** This describes the original Solana version of Klyro, not the live product, which runs on Stellar mainnet. Current documents are listed in [README.md](README.md).
+
 Everything runs locally on Klyro's isolated stack. Execution is a **local Solana validator, not devnet**. Evidence files are rewritten on every run.
 
 ```sh

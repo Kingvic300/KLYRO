@@ -1,3 +1,4 @@
+/** The Gno.land wallet inside Receive: make it from the passkey, receive, send, history and payment requests. */
 import { useCallback, useEffect, useState } from 'react'
 import { ArrowUpRight, ShieldCheck, Smartphone } from 'lucide-react'
 import { QrCode } from '../../components/QrCode'

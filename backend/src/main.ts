@@ -1,3 +1,4 @@
+/** Starts the server: config, context, HTTP, and the background workers when WORKERS is on. Shuts all of it down cleanly. */
 import { loadConfig } from './configuration/config'
 import { buildCtx } from './configuration/bootstrap'
 import { log } from './utils/log'

@@ -1,3 +1,4 @@
+/** Byte encodings shared by the SDK: base58, base64, base64url and hex. */
 import { base58, base64, base64urlnopad, hex } from '@scure/base'
 import { sha256 as nobleSha256 } from '@noble/hashes/sha2.js'
 

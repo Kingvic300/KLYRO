@@ -1,3 +1,4 @@
+/** Solana constants and reads for the Solana client: addresses, program-derived accounts, RPC and prices. */
 import { ed25519 } from '@noble/curves/ed25519.js'
 import { concat, enc, fromB58, sha256, toB58 } from './bytes.js'
 

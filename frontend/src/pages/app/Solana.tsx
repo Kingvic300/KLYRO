@@ -1,3 +1,4 @@
+/** Solana tokens page: every token an address holds, its value, and what selling it would really fetch. Read-only. */
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import gsap from 'gsap'
 import { useGSAP } from '@gsap/react'

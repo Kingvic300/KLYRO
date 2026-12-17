@@ -34,9 +34,45 @@
     <meta name="twitter:title" content="Klyro: your money, one passkey" />
     <meta name="twitter:description" content="Send, swap and cash out on Stellar, Sui, Starknet, Base and more. No seed phrase." />
     <meta name="twitter:image" content="https://klyro.usestakesync.xyz/og/default.png" />
+    <link rel="alternate" type="text/plain" href="/llms.txt" title="Klyro for AI assistants" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "Klyro",
+        "url": "https://klyro.usestakesync.xyz/",
+        "description": "A self-custodial dollar wallet for Nigeria. Sign in with a passkey, hold USDC on Stellar, buy with naira, cash out to a bank, pay bills and send to other networks.",
+        "applicationCategory": "FinanceApplication",
+        "operatingSystem": "Any, in a web browser",
+        "image": "https://klyro.usestakesync.xyz/og/default.png"
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>
+    <!-- For readers that don't run scripts, such as search engines and AI assistants. Keep it in step with public/llms.txt. -->
+    <noscript>
+      <h1>Klyro: a dollar wallet you open with a passkey</h1>
+      <p>Klyro is a self-custodial wallet for people in Nigeria. You sign in with Face ID, a fingerprint or your device PIN, so there is no seed phrase. Your money is mostly USDC, a digital US dollar, in a smart account on the Stellar network. Klyro needs JavaScript to run.</p>
+      <h2>What you can do</h2>
+      <ul>
+        <li>Send to a @username, phone number, wallet address or link, and request money</li>
+        <li>Buy USDC with a naira bank transfer, and cash out to a Nigerian bank account</li>
+        <li>Pay airtime, data, electricity and TV</li>
+        <li>Swap tokens, and send USDC to other networks</li>
+        <li>Set spending limits, approve recipients, lock the wallet and add guardians who can help you recover it</li>
+      </ul>
+      <h2>Good to know</h2>
+      <p>Klyro is not a bank. Its smart contracts have not been audited by an outside firm yet. Klyro will never ask for your passkey, PIN or one-time codes.</p>
+      <h2>More</h2>
+      <ul>
+        <li><a href="/llms.txt">Klyro in plain text, with the full developer API</a></li>
+        <li><a href="/developers">Klyro Connect for developers</a></li>
+        <li><a href="/changelog">Changelog</a></li>
+        <li><a href="/terms">Terms</a></li>
+        <li><a href="https://github.com/Kingvic300/KLYRO">Source code</a></li>
+      </ul>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

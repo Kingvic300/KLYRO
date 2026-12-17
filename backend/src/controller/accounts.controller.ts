@@ -1,3 +1,4 @@
+/** Solana smart accounts (the original backend): create, look up and read. Stellar accounts are in stellar.controller.ts. */
 import { Controller, Get, Headers, Inject, Post, Res, UseGuards } from '@nestjs/common'
 import type { Response } from 'express'
 import type { z } from 'zod'

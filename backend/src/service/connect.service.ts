@@ -1,3 +1,4 @@
+/** Klyro Connect routes: payment requests, naira orders, payouts and account lookup for other apps. */
 import { Injectable } from '@nestjs/common'
 import type { Response } from 'express'
 import { InjectCtx } from '../configuration/ctx'

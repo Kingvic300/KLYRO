@@ -1,3 +1,4 @@
+/** Sending out of Stellar through NEAR Intents (bridge), and receiving other chains' coins as USDC (receive). */
 import { Controller, Get, HttpCode, Inject, Param, Post, UseGuards } from '@nestjs/common'
 import { BodyReader, StellarAddress, type Reader } from '../decorators/params.decorator'
 import { StellarAuthGuard } from '../guards/auth.guards'

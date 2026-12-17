@@ -1,0 +1,138 @@
+# Klyro: guide for AI coding agents
+
+Read this first, then open [docs/CODE_MAP.md](docs/CODE_MAP.md): one line per source file, and every API route with the method that serves it. Search the map before searching the code.
+
+## What Klyro is
+
+A self-custodial dollar wallet for Nigeria, **live on Stellar mainnet with real money**. People sign in with a passkey (no seed phrase). Each account is a Soroban smart contract holding USDC and XLM. People can send, receive, swap, buy USDC with naira, cash out to a Nigerian bank, pay bills, and send to other chains. **Klyro Connect** is the API that lets other apps use Klyro accounts and naira payments.
+
+- App: https://klyro.usestakesync.xyz. API: https://api.klyro.usestakesync.xyz. Admin is a separate app.
+- Not audited. Never write that it is.
+- `service/assistant/memory.ts` describes the product in plain words. The in-app helper reads it, so it must stay true.
+
+## Two generations of code
+
+Klyro began on Solana, then moved to Stellar. Both are in the repo, and mixing them up is the easiest mistake to make.
+
+| | Current: Stellar | Original: Solana |
+|---|---|---|
+| Runs in production | Yes | No network configured; routes still exist |
+| Contract | `contracts/stellar/` | `contracts/programs/klyro` (devnet) |
+| Backend | `service/stellar/`, routes `/v1/stellar/*` | `service/relayer`, `service/recovery`, `service/activity`, `gateway/solana`; routes `/v1/accounts`, `/v1/auth`, `/v1/relay`, `/v1/recovery`, `/v1/activity` |
+| Sign-in guard | `StellarAuthGuard` | `NetworkGuard` + `SessionGuard` |
+| Frontend | `lib/stellar.ts`, `components/StellarReview.tsx` | `lib/solana.ts`, `lib/plan.ts`, `components/Approval.tsx` |
+| SDK | `connect.ts`, `connect-server.ts` | `klyro.ts`, `client.ts`, `prepare.ts` |
+
+New work goes on the Stellar side unless asked otherwise. `/v1/market/solana` and `/app/solana` are current: they only read Solana tokens.
+
+## Layout
+
+| Folder | What it is |
+|---|---|
+| `frontend/` | Wallet and public site. React 19, Vite, Tailwind 4. Routes are in `src/main.tsx`; wallet pages in `src/pages/app/` |
+| `backend/` | API and workers in one process. NestJS on Express, Postgres, Redis |
+| `admin/` | Staff console, React |
+| `sdk/` | `@klyro/sdk`, used by the frontend and backend too. Build it first. Not on npm |
+| `contracts/` | `stellar/` (Rust, Soroban), `starknet/` (Cairo), `evm/` (Solidity), `programs/` (Solana) |
+| `deploy/` | Canary deploys |
+| `docs/` | [docs/README.md](docs/README.md) says which documents are current and which are history |
+
+## How a request travels
+
+`middleware` → `guards` → `controller/*.controller.ts` (routes only) → `service/*.service.ts` (what a route does) → `service/<area>/*.ts` (the rules) → `gateway/` (chains and providers) or `data/` (Postgres, Redis).
+
+- `Ctx` carries `cfg`, `db`, `redis`, `log`, `fetch` and the rest. It is passed as the first argument; there are no globals. Use `ctx.fetch` for providers so tests can replace it. It is `ctx.cfg`, not `ctx.config`.
+- Settings are declared and validated in `configuration/config.ts`, and only read through `ctx.cfg`.
+- `app.module.ts` lists controllers in match order. Legacy wildcards stay last.
+- Background loops (orders, refunds, deposits, webhooks, automations) are in `service/workers.ts`. Some of them move money.
+
+**A Stellar payment:** the browser sends a structured action to `POST /v1/stellar/prepare`. The server builds the single matching contract call (`service/stellar/actions.ts`), simulates it, checks risks (`risk.ts`), and returns a summary and a 32-byte payload. The passkey signs the payload. `POST /v1/stellar/submit` checks the signature and origin, and the paymaster pays the fee. The contract checks everything again. The server can refuse a payment but cannot change or forge one.
+
+## Chains
+
+| Chain | Accounts | Code |
+|---|---|---|
+| Stellar | Smart account with limits, allowlist, lock, recovery, sessions | `service/stellar/` |
+| Sui | Address from the same passkey, sponsored gas. No limits | `service/sui/`, `gateway/sui.ts` |
+| Base, Monad, other EVM | Coinbase Smart Wallet owned by the passkeys. No limits, lock or recovery | `service/evm-wallet.service.ts`, `gateway/evm-wallet.ts` |
+| Starknet | Smart account; off in production | `service/starknet/` |
+| Bitcoin, Gno.land | Key derived in the browser from the passkey's PRF secret (`prfSecret` in `lib/btc.ts`). Only devices with PRF | `lib/btc.ts`, `lib/gno*.ts` |
+| Others | Balances of watched addresses only | `gateway/chains.ts` |
+
+Between chains: NEAR Intents (`service/stellar/bridge.ts` out, `bridge-in.ts` in) and Circle CCTP (`service/cctp/`). Gno has neither.
+
+What is switched on changes. Ask the server, not a document: `/health`, `/v1/chains`, `/v1/stellar/config`, `/v1/stellar/bridge/options`, `/v1/evm/wallet/config`.
+
+## Rules for money
+
+1. Amounts are integers in base units (`bigint`, or decimal strings in JSON). Never floats. USDC has 7 decimals on Stellar and 6 on EVM and Sui.
+2. A timeout after sending is **unknown**, not failed. Check the chain before retrying or refunding. Save the hash before broadcasting (`service/stellar/payouts.ts`).
+3. Every order has an idempotency key or a unique constraint, and one incoming payment settles one order.
+4. Call `assertChainEnabled` (kill switch) and `assertNotLocked` before preparing or submitting on a chain.
+5. Show the fee and what will change before the passkey prompt. Never sign something the screen did not show.
+6. Secrets stay on the server. Never log keys, NINs, codes or tokens, and never store a NIN.
+7. Everything a person can create (bill, request, schedule, link, order) needs a way to cancel it.
+8. The ledger, audit and payment event tables are append-only.
+
+## Conventions
+
+- TypeScript, no semicolons, single quotes, 2 spaces. Follow the file you are in.
+- Every source file starts with a `/** */` comment saying what it is for. The code map is built from it.
+- Errors: throw `bad`, `unauthorized`, `notFound`, `unavailable` or `ApiError` from `exception/errors.ts`. Clients receive `{ error, code }`. Never rename a `code`.
+- Validate input with zod through `@BodyReader()`, `@QueryReader()` or `@ZQuery()`.
+- Logging is pino: object first, `ctx.log.info({ id }, 'message')`.
+- Frontend: reuse `components/ui.tsx`, `TokenLogo`, `Modal` and `Toast`. Show a logo wherever a token or network is named. Device state is `useStore` / `setState` in `lib/store.ts`.
+- The frontend calls the Klyro API, not providers. Exceptions: `lib/gno*.ts` (Gno RPC and indexer) and the Solana RPC in `lib/solana.ts`.
+- Words on screen are plain and short: say what happened and what to do next.
+- Commits follow Conventional Commits, without AI attribution lines.
+
+## Recipes
+
+**Add an API route:** method in the service, route in the controller with its guards and a `RateLimit`, test in `backend/test`, then `npm run map`. A new controller or service is also added to `app.module.ts`.
+
+**Change the database:** add `backend/migrations/NNN_name.sql` with the next number. Only add things: the old release is still serving while it runs, and CI refuses drops, renames and `set not null`. Never edit a migration that has shipped.
+
+**Add a page:** file in `frontend/src/pages/app/`, route in `src/main.tsx`, entry in `pages/app/nav.ts` if it belongs in the menu.
+
+**Add or change a chain:** adapter in `chains/adapters.ts`, gateway code, `TokenLogo`, and `service/assistant/memory.ts` (a test checks this).
+
+**Change the Connect API:** also update `frontend/public/llms.txt` (then copy it to `llm.txt`), `lib/changelog.ts`, and `docs/CONNECT_NAIRA.md` when naira is involved. Amount and fee changes need 30 days' notice.
+
+**Add a setting:** `configuration/config.ts`, `backend/.env.example`, and `docs/NETWORKS.md` if it switches a feature on. New features that spend Klyro's money are off until configured.
+
+## Commands
+
+```bash
+npm install
+npm run server                    # API on http://127.0.0.1:8787 (needs Postgres, Redis, backend/.env)
+npm run dev                       # app on http://localhost:5180
+npm run migrate -w backend
+npm run build -w sdk              # first, after any SDK change
+npm run typecheck -w backend
+npm run build -w frontend         # also typechecks
+npm run lint
+npm run map                       # rebuild docs/CODE_MAP.md
+```
+
+Tests:
+
+```bash
+npm test                                                            # SDK
+npm run test:stellar -w backend                                     # Stellar suite; e2e.test.ts uses testnet
+cd backend && npx vitest run -c vitest.stellar.config.ts test/stellar/<name>.test.ts
+npm test -w backend                                                 # everything; also needs a local Solana validator
+```
+
+Set `TEST_DATABASE_URL` if Postgres is not on the default local address. `serverless.test.ts` has a worker count that was already out of date on 2026-12-17.
+
+## Before you finish
+
+Run typecheck, build and lint for what you touched, plus the tests of that area. Run `npm run map` if files or routes changed. Say plainly what you did not test.
+
+**Pushing to `main` deploys to production**: safety checks, images, migrations, then the server. Workers start with the new code, so name any effect on money. Keep `backend/dump.rdb` and `contracts/starknet/.snfoundry_cache` out of commits.
+
+## Known gaps
+
+- `/v1/openapi.json` covers the original routes, not `/v1/stellar` or `/v1/connect`. Use the code map for routes and `llms.txt` for Connect.
+- EVM and Sui sends have no contract-enforced limits.
+- The Solana pieces of the docs say "not deployed". That is about the original program, not the product.

@@ -1,5 +1,7 @@
 # Test results (cumulative, Parts 1 and 2)
 
+> **History.** This describes the original Solana version of Klyro, not the live product, which runs on Stellar mainnet. Current documents are listed in [README.md](README.md).
+
 Run on 2026-11-28 on macOS. Toolchain: Node 24.19, Postgres 16.15, Redis 8.10, Agave 3.1.10 `solana-test-validator` (Klyro-only ports 8929/6391), Anchor 1.2.2, playwright-core 1.65.1 with Chrome for Testing 1248.
 
 **Environment labels:**

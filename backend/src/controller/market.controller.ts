@@ -1,3 +1,4 @@
+/** Public prices, naira rates, price history, balances of any address, and Solana token data. */
 import { Controller, Get, Inject, Param, UseGuards } from '@nestjs/common'
 import type { z } from 'zod'
 import { ZQuery } from '../decorators/params.decorator'

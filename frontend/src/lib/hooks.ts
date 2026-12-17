@@ -1,3 +1,4 @@
+/** Hooks that read a Solana address: balance, slot and portfolio. */
 import { useCallback, useEffect, useState } from 'react'
 import { getBalance, getSlot } from './solana'
 

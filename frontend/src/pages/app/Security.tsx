@@ -1,3 +1,4 @@
+/** Security page: limits, allowlist, lock, devices, app sessions, sign-in keys, guardians and activity. */
 import { TokenLogo } from '../../components/TokenLogo'
 import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useParams } from 'react-router-dom'

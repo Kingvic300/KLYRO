@@ -23,12 +23,17 @@ Klyro does not offer stocks, investments, loans or interest.
 - Stellar: the home of every Klyro account. Sending, receiving, limits, lock, guardians and
   automations all work here, enforced by the account contract.
 - Sui: a Sui address from the same passkey, for SUI and USDC on Sui.
-- EVM networks (Base, Ethereum, Arbitrum, Optimism, Polygon, Avalanche and others): Klyro can show
-  balances, and send USDC out to them from Stellar over Circle CCTP when that is switched on.
+- EVM networks (Base, Monad, Ethereum, Arbitrum, Optimism, Polygon, Avalanche and others): Klyro can
+  send USDC out to them from Stellar. On the ones that are switched on, such as Base and Monad, you
+  also have a wallet of your own that can receive and send. Limits, lock and recovery do not apply
+  there.
 - Starknet: in development, not available to users yet.
 - Solana: Klyro's first version ran on Solana devnet; it is not used for accounts now.
-- Some networks (such as Bitcoin and BNB Chain) are watch-only: Klyro shows a balance but cannot
-  send from them.
+- Bitcoin and Gno.land: a wallet made from your passkey, on devices that support it (a recent phone
+  or tablet). You make it under Receive. You can receive and send BTC, and GNOT on Gno.land.
+  The network fee is paid in that coin. GNOT cannot be swapped or bridged in Klyro.
+- Some networks (such as BNB Chain and Tron) are watch-only: Klyro shows a balance but cannot send
+  from them.
 The live list of networks and what each can do is in "Live facts" below. Trust it over this list.
 
 ## Pages in the app

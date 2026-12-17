@@ -1,3 +1,4 @@
+/** One Solana network: RPC connection, reading the Klyro smart account, and timeouts. Used by the original Solana routes. */
 import { Connection, PublicKey, TransactionInstruction } from '@solana/web3.js'
 import { decodeSmartAccount, type Ix, type OnchainAccount } from '@klyro/sdk/protocol'
 import type { NetworkConfig } from '../../configuration/config'

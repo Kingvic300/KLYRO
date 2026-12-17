@@ -1,3 +1,4 @@
+/** Types for the Solana client's account, policy and stored state. */
 import type { PasskeyRecord } from './passkey.js'
 
 export interface Account {

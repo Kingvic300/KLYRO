@@ -1,3 +1,4 @@
+/** Single-use WebAuthn challenges, kept in Postgres so a Redis restart cannot make one usable twice. */
 import { randomBytes, randomUUID } from 'node:crypto'
 import type { Db } from '../../data/db'
 import type { NetworkName } from '../../configuration/config'

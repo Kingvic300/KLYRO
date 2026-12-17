@@ -1,3 +1,4 @@
+/** Developer access requests: apply for Klyro Connect, and staff approve or reject. */
 import { Controller, Get, HttpCode, Inject, Param, Post, UseGuards, UseInterceptors } from '@nestjs/common'
 import { StaffAuditInterceptor } from '../interceptors/staff-audit.interceptor'
 import { BodyReader, IpHash, QueryReader, type Reader } from '../decorators/params.decorator'

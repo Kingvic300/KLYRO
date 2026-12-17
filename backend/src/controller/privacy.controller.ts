@@ -1,3 +1,4 @@
+/** Export or delete the off-chain data of a Solana-account session. */
 import { Controller, Delete, Get, Header, HttpCode, Inject, Query, UseGuards } from '@nestjs/common'
 import type { SessionInfo } from '../configuration/context'
 import { CurrentSession } from '../decorators/params.decorator'

@@ -1,5 +1,7 @@
 # Klyro security review (Parts 1 and 2)
 
+> **Scope: the original Solana program and first backend.** For the Stellar and EVM contracts see [CONTRACT_AUDIT.md](CONTRACT_AUDIT.md). Neither is an outside audit.
+
 **Scope:**
 - the Klyro program (`contracts/programs/klyro`)
 - the shared protocol (`sdk/src/protocol.ts`)

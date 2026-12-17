@@ -1,3 +1,4 @@
+/** The admin console's reads and actions, as thin calls into service/admin. */
 import { Injectable } from '@nestjs/common'
 import type { Ctx } from '../configuration/context'
 import { InjectCtx } from '../configuration/ctx'

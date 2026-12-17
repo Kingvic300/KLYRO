@@ -1,3 +1,4 @@
+/** Inline notices, such as test mode or a feature the server does not offer. */
 import type { ReactNode } from 'react'
 import { motion } from 'motion/react'
 import { FlaskConical, Globe, Server } from 'lucide-react'

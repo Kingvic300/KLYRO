@@ -1,3 +1,4 @@
+/** The wallet's frame around every /app page: navigation, lock screen, notifications and background checks. */
 import { useWithGno } from '../../lib/gnoLite'
 import { useEffect, useRef, useState } from 'react'
 import { useWithSolana } from '../../lib/solanaWallet'

@@ -1,3 +1,4 @@
+/** Operations: OpenAPI, metrics, cron tick, protocol constants, browser crash reports, SOL price and .sol names. */
 import { Controller, Get, Header, Headers, HttpCode, Inject, Param, Post, UseGuards } from '@nestjs/common'
 import { z } from 'zod'
 import type { NetworkName } from '../configuration/config'

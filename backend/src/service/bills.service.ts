@@ -1,3 +1,4 @@
+/** Bill payment routes: airtime, data, electricity and TV. The order lifecycle is in stellar/bills.ts. */
 import { Injectable } from '@nestjs/common'
 import { InjectCtx } from '../configuration/ctx'
 import type { Reader } from '../decorators/params.decorator'

@@ -1,3 +1,4 @@
+/** The approval sheet for the original Solana account: shows a plan and signs it. Stellar payments use StellarReview.tsx. */
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { AlertTriangle, ArrowRight, Ban, CheckCircle2, Info, X, XCircle } from 'lucide-react'

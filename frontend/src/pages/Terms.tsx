@@ -1,3 +1,4 @@
+/** Terms page. */
 import { Footer, SiteNav } from './Landing'
 
 const UPDATED = '2026-12-11'

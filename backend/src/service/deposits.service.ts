@@ -1,3 +1,4 @@
+/** The deposit address and memo of a wallet. Matching and forwarding deposits is in stellar/deposits.ts. */
 import { Injectable } from '@nestjs/common'
 import { InjectCtx } from '../configuration/ctx'
 import type { Ctx } from '../configuration/context'

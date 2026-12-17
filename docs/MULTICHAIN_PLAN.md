@@ -1,5 +1,7 @@
 # Klyro multichain smart accounts: assessment and plan
 
+> **Written before the work started.** Since then the identity, chain adapters and kill switches were built (`backend/src/chains/`, `backend/src/service/identity.service.ts`). `GET /v1/chains` shows what runs today.
+
 Written 2026-12-10 against `main` at `0dc6e13`. This is the Phase 1 deliverable of the multichain brief: an
 assessment of what exists, the target architecture, the risks, and a milestone plan. **Nothing in it is
 implemented yet.** Section 15 lists the decisions needed before Milestone 1 starts.

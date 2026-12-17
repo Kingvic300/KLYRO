@@ -1,3 +1,4 @@
+/** Solana-account sessions (the original backend): challenge, sign in, refresh, log out. Stellar sign-in is in stellar.controller.ts. */
 import { Controller, Get, HttpCode, Inject, Post, UseGuards } from '@nestjs/common'
 import type { z } from 'zod'
 import type { SessionInfo } from '../configuration/context'

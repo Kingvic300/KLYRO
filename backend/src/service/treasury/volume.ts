@@ -1,3 +1,4 @@
+/** Counts sponsored transactions per chain per day, which the treasury uses to share out gas money. */
 import type { Ctx } from '../../configuration/context'
 
 const day = (d = new Date()) => d.toISOString().slice(0, 10)

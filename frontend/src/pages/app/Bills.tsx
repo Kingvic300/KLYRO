@@ -1,3 +1,4 @@
+/** Pay airtime, data, electricity and TV with USDC. */
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { motion } from 'motion/react'

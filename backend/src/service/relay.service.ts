@@ -1,3 +1,4 @@
+/** Relay and activity routes for Solana smart accounts. The relayer itself is in relayer/relayer.ts. */
 import { Injectable } from '@nestjs/common'
 import { z } from 'zod'
 import type { AppKeyInfo, Ctx, SessionInfo } from '../configuration/context'

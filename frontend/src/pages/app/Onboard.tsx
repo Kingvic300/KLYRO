@@ -1,3 +1,4 @@
+/** Making a wallet or signing in: passkey, PIN, or a phone by QR code. */
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'

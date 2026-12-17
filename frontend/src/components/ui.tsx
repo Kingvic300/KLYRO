@@ -1,3 +1,4 @@
+/** The app's shared building blocks: Panel, Button, Field, PageHead, Segmented, skeletons, theme and motion. Use these before writing new ones. */
 import { useEffect, useId, useState, useSyncExternalStore, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
 import { AnimatePresence, animate, motion, useMotionValue, useTransform, type Variants } from 'motion/react'
 import { Check, Copy, Info, Moon, Sun } from 'lucide-react'

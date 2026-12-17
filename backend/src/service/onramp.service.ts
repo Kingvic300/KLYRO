@@ -1,3 +1,4 @@
+/** Buying USDC with naira: identity check and orders. The order lifecycle is in stellar/onramp.ts. */
 import { Injectable } from '@nestjs/common'
 import { InjectCtx } from '../configuration/ctx'
 import type { Reader } from '../decorators/params.decorator'

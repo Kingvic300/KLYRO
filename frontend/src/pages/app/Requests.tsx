@@ -1,3 +1,4 @@
+/** Request money: payment links, and asking another Klyro wallet directly. */
 import { useEffect, useState } from 'react'
 import { DoneButton } from '../../components/DoneButton'
 import { useSearchParams } from 'react-router-dom'

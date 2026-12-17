@@ -1,3 +1,4 @@
+/** Cashing out USDC to a Nigerian bank account. */
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowLeftRight, BadgeCheck, Banknote } from 'lucide-react'

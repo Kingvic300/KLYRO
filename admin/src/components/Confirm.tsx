@@ -1,3 +1,4 @@
+/** The console's own "are you sure" dialog: `await confirm({...})` before money moves or lost access. */
 import { useEffect, useRef, useState } from 'react'
 import { Button } from './ui'
 

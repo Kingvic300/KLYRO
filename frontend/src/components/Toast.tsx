@@ -1,3 +1,4 @@
+/** Toast messages: `toast.success`, `toast.error`, and ErrorToast for a page's error state. */
 import { useEffect, useSyncExternalStore } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { AlertTriangle, CheckCircle2, Info, X } from 'lucide-react'

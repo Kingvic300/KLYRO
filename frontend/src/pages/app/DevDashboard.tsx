@@ -1,3 +1,4 @@
+/** A developer's apps: API keys, allowed origins, webhooks and usage. */
 import { useEffect, useState } from 'react'
 import { Eye, EyeOff, KeyRound, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { Bars } from '../../components/Charts'

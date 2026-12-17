@@ -1,3 +1,4 @@
+/** A developer's Klyro Connect apps: create, edit, rotate keys and webhook secrets, delete. */
 import { Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, UseGuards } from '@nestjs/common'
 import { BodyReader, StellarAddress, type Reader } from '../decorators/params.decorator'
 import { StellarAuthGuard } from '../guards/auth.guards'

@@ -1,3 +1,4 @@
+/** The business directory: search, registration and staff review. */
 import { PERMISSIONS } from './admin/roles'
 import { Injectable } from '@nestjs/common'
 import { InjectCtx } from '../configuration/ctx'

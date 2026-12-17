@@ -1,3 +1,4 @@
+/** The wallet's USDC on each network, and the list that shows it. */
 import { useEffect, useMemo, useState } from 'react'
 import { Panel, Skeleton, cx } from './ui'
 import { NetworkLogo, TokenLogo } from './TokenLogo'

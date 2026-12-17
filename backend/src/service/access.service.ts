@@ -1,3 +1,4 @@
+/** Developer access requests: saves an application, and lets staff approve or reject it. */
 import { Injectable } from '@nestjs/common'
 import { InjectCtx } from '../configuration/ctx'
 import type { Reader } from '../decorators/params.decorator'

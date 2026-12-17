@@ -1,3 +1,4 @@
+/** Buying USDC or another token with a naira bank transfer, with the one-time identity check. */
 import { useEffect, useState } from 'react'
 import { AnimatePresence } from 'motion/react'
 import { SuccessScreen } from '../../components/SuccessScreen'

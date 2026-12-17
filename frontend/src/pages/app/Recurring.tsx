@@ -1,3 +1,4 @@
+/** Automations page: scheduled payments and rules. */
 import { useState } from 'react'
 import { CalendarClock, Pause } from 'lucide-react'
 import { reviewStellar } from '../../components/StellarReview'

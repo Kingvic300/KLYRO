@@ -1,3 +1,4 @@
+/** The original Solana account in the browser: addresses, RPC reads and action messages. */
 import { ed25519 } from '@noble/curves/ed25519.js'
 import { concat, enc, fromB58, sha256, toB58 } from './bytes'
 

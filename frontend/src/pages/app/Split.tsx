@@ -1,3 +1,4 @@
+/** Split a bill: one payment link per person, and who has paid. */
 import { useEffect, useState } from 'react'
 import { DoneButton } from '../../components/DoneButton'
 import { useSearchParams } from 'react-router-dom'

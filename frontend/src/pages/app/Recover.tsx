@@ -1,3 +1,4 @@
+/** Getting a wallet back from a backup file or guardians, and the page where a guardian approves. */
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'

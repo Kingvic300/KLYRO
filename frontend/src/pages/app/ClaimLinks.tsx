@@ -1,3 +1,4 @@
+/** Sending money as a link anyone can claim, and the links already made. */
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Gift, Link2, X } from 'lucide-react'

@@ -1,3 +1,4 @@
+/** Deleting a Klyro account: what still blocks it, and the deletion itself. */
 import { Controller, Delete, Get, Headers, HttpCode, Inject, UseGuards } from '@nestjs/common'
 import { StellarAddress } from '../decorators/params.decorator'
 import { StellarAuthGuard } from '../guards/auth.guards'

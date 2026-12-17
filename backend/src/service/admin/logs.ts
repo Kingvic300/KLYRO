@@ -1,3 +1,4 @@
+/** The server log and grouped browser errors, as the admin console reads them. */
 import type { Ctx } from '../../configuration/context'
 import { notFound } from '../../exception/errors'
 

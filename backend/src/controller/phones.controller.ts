@@ -1,3 +1,4 @@
+/** Link a phone number to a wallet with a code, and find a wallet by phone number. */
 import { Controller, Delete, Get, HttpCode, Inject, Post, UseGuards } from '@nestjs/common'
 import { BodyReader, QueryReader, StellarAddress, type Reader } from '../decorators/params.decorator'
 import { StellarAuthGuard } from '../guards/auth.guards'
