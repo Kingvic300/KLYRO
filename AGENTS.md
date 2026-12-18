@@ -33,7 +33,7 @@ New work goes on the Stellar side unless asked otherwise. `/v1/market/solana` an
 | `backend/` | API and workers in one process. NestJS on Express, Postgres, Redis |
 | `admin/` | Staff console, React |
 | `sdk/` | `@klyro/sdk`, used by the frontend and backend too. Build it first. Not on npm |
-| `contracts/` | `stellar/` (Rust, Soroban), `starknet/` (Cairo), `evm/` (Solidity), `programs/` (Solana) |
+| `contracts/` | `stellar/` (Rust, Soroban), `starknet/` (Cairo), `evm/` (Solidity), `programs/` (Solana); `sui/` (Move) and `gno/` are written and tested but not deployed or used |
 | `deploy/` | Canary deploys |
 | `docs/` | [docs/README.md](docs/README.md) says which documents are current and which are history |
 
