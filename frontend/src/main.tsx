@@ -57,7 +57,11 @@ import { MovedBanner } from './components/MovedBanner'
 
 // A deploy replaces the hashed files under an open tab, so a button that loads one on demand did nothing.
 // Reload once to get the new build; the time stamp stops a loop when the file really is missing.
+// Vite also sends this event when the code after an import fails, so only a file that did not load counts
+// (Chrome, Firefox and Safari each word it differently; the last is Vite's own, for styles).
+const NOT_LOADED = /dynamically imported module|importing a module script failed|unable to preload css/i
 window.addEventListener('vite:preloadError', (e) => {
+  if (!NOT_LOADED.test(String((e as Event & { payload?: unknown }).payload))) return
   if (Date.now() - Number(sessionStorage.getItem('klyro.reloaded') ?? 0) < 60_000) return
   e.preventDefault()
   sessionStorage.setItem('klyro.reloaded', String(Date.now()))
