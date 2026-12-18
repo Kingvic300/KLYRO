@@ -7,9 +7,7 @@ import {CoinbaseSmartWallet} from "smart-wallet/CoinbaseSmartWallet.sol";
 /// allowlist and guardian recovery. An existing wallet moves to it with `upgradeToAndCall`, so its
 /// address, owners and money stay where they are.
 ///
-/// NOT AUDITED, NOT DEPLOYED, and the 2026-12-15 changes (recovery proposals, guardians cleared on recovery,
-/// announced upgrades) were written without compiling: build and run wallet-test.cjs before anything else.
-/// See README.md.
+/// NOT AUDITED. For test networks only: build it and run both test files before any change. See README.md.
 ///
 /// Trust: an owner passkey can change the rules and upgrade the wallet, as on Stellar. The rules stop
 /// mistakes, a locked (stolen) wallet and off-wallet signatures; they do not bind a passkey's holder
@@ -265,6 +263,9 @@ contract KlyroSmartWallet is CoinbaseSmartWallet {
         delete $.guardians;
         $.threshold = 0;
         $.delay = 0;
+        // Nor is an upgrade announced before it.
+        $.pendingImpl = address(0);
+        $.upgradeAt = 0;
 
         bytes memory key = abi.encode(x, y);
         uint256 next = nextOwnerIndex();
