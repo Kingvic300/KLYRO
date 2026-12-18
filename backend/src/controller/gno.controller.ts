@@ -1,4 +1,4 @@
-/** Gno.land: the gas station (a small GNOT top-up), buying and selling GNOT with Klyro, and Gno's bridge to and from Solana. */
+/** Gno.land: the gas station (one free GNOT top-up for each wallet), buying and selling GNOT with Klyro, and Gno's bridge to and from Solana. */
 import { Controller, Get, HttpCode, Inject, Param, Post, UseGuards } from '@nestjs/common'
 import { z } from 'zod'
 import { BodyReader, StellarAddress, type Reader } from '../decorators/params.decorator'
@@ -21,6 +21,12 @@ export class GnoController {
   @Get('gno/gas')
   config() {
     return this.gas.config()
+  }
+
+  @Get('stellar/accounts/:address/gno/gas')
+  @UseGuards(StellarAuthGuard)
+  gasStatus(@StellarAddress() wallet: string) {
+    return this.gas.status(wallet)
   }
 
   @Post('stellar/accounts/:address/gno/gas')

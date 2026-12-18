@@ -280,7 +280,7 @@ const Env = z.object({
   VTPASS_API_KEY: z.string().optional(),
   VTPASS_SECRET_KEY: z.string().optional(),
   VTPASS_PUBLIC_KEY: z.string().optional(),
-  /** Gno gas station: off unless GNO_SPONSOR_KEY (a funded secp256k1 private key, 64 hex) is set. */
+  /** Gno gas station (one free top-up for each wallet, GNO_GAS_DAILY_GRANTS a day in total): off unless GNO_SPONSOR_KEY (a funded secp256k1 private key, 64 hex) is set. */
   GNO_SPONSOR_KEY: z.string().regex(/^[0-9a-fA-F]{64}$/).optional(),
   GNO_RPC_URL: z.string().url().default('https://rpc.gno.land:443'),
   /** Sending GNOT to Solana over Gno's official bridge (bridge.gno.world). Off by default. */

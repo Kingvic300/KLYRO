@@ -1795,9 +1795,10 @@ export function parsePayment(raw: string): { ok: true; target: PayTarget } | { o
 }
 
 export const short = (a: string) => (a.length > 12 ? `${a.slice(0, 4)}…${a.slice(-4)}` : a)
-/** Klyro's Gno gas station: a little GNOT for a signed-in wallet that is low on it. */
+/** Klyro's Gno gas station: a little GNOT, once for each wallet, so it can pay its first fees. */
 export const gnoGas = {
   config: () => call<{ enabled: boolean; amount: number; below: number }>('GET', '/v1/gno/gas'),
+  status: (wallet: string) => call<{ available: boolean }>('GET', `/v1/stellar/accounts/${wallet}/gno/gas`, undefined, true),
   get: (wallet: string, address: string) => call<{ hash: string; amount: number }>('POST', `/v1/stellar/accounts/${wallet}/gno/gas`, { address }, true),
 }
 

@@ -182,22 +182,25 @@ export function GnoCard() {
   )
 }
 
-/** Offered only while the wallet is too low to pay a fee and this deployment has the gas station on. */
+/** The one free top-up: offered while the wallet is too low to pay a fee, has not had it, and the gas station is on. */
 function GasTopUp({ address, balance, done }: { address: string; balance: number | null; done: () => void }) {
   const [config, setConfig] = useState<{ enabled: boolean; below: number; amount: number } | null>(null)
+  const [available, setAvailable] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const wallet = myAddress()
   useEffect(() => {
     gnoGas.config().then(setConfig, () => {})
-  }, [])
-  const wallet = myAddress()
-  if (!config?.enabled || !wallet || balance === null || balance >= config.below) return null
+    if (wallet) gnoGas.status(wallet).then((s) => setAvailable(s.available), () => {})
+  }, [wallet])
+  if (!config?.enabled || !available || !wallet || balance === null || balance >= config.below) return null
   const get = async () => {
     setBusy(true)
     setError('')
     try {
       await gnoGas.get(wallet, address)
       toast.success('Gas added', `${gnotText(config.amount)} GNOT for fees is in your Gno wallet.`)
+      setAvailable(false)
       done()
     } catch (e) {
       setError(reason(e))
@@ -208,7 +211,7 @@ function GasTopUp({ address, balance, done }: { address: string; balance: number
   return (
     <Panel label="Gas">
       <div className="space-y-3 p-5">
-        <p className="flex items-center gap-2 text-sm"><TokenLogo symbol="GNOT" className="size-5" /> Gno charges a small fee for every action. Klyro can start you off.</p>
+        <p className="flex items-center gap-2 text-sm"><TokenLogo symbol="GNOT" className="size-5" /> Gno charges a small fee for every action. Klyro gives you your first fees, once.</p>
         <Button className="w-full" disabled={busy} onClick={get}>{busy ? <><Spin className="size-4" /> Sending…</> : `Get ${gnotText(config.amount)} GNOT for fees`}</Button>
         {error && <p role="alert" className="text-sm text-bad">{error}</p>}
       </div>
