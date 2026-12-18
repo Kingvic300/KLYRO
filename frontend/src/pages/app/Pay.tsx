@@ -11,7 +11,7 @@ const ngnCompactShort = (n: number) => `₦${n >= 1000 ? `${n / 1000}k` : n}`
 import { ngn as ngnFmt, token } from '../../lib/format'
 import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { AlertTriangle, ArrowLeft, ArrowUpDown, BadgeCheck, BookUser, ClipboardPaste, Clock, Link2, Plus, ReceiptText, Search, Store, Trash2, UserRound, Users, Wallet } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, ArrowRight, ArrowUpDown, BadgeCheck, BookUser, ClipboardPaste, Clock, Link2, Plus, ReceiptText, Search, Store, Trash2, UserRound, Users, Wallet } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { QrScanner } from '../../components/QrScanner'
 import { reviewStellar } from '../../components/StellarReview'
@@ -31,6 +31,7 @@ import { SendFlow } from './CrossChain'
 import { MakeBitcoin } from '../../components/MakeBitcoin'
 import { ownAddressFor } from '../../lib/ownAddress'
 
+const GNO_ADDRESS = /^g1[0-9a-z]{38}$/
 
 /** Send was the same flow as Pay under another name: old links land on Pay with their details. */
 /** Cross-chain's name for the chain an address belongs to (EVM goes to Base; the network can be changed there). A Bitcoin address is sent to through the bridge: USDC or XLM leaves, BTC arrives. */
@@ -254,6 +255,8 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
     const elsewhere = r.ok ? null : bridgeChainOf(t)
     if (elsewhere) return setCross({ to: t, chain: params.get('chain') || elsewhere })
     if (!r.ok) {
+      // GNOT is sent from the Gno wallet, which opens with the address filled in.
+      if (GNO_ADDRESS.test(t)) return nav(`/app/receive?net=gno&to=${t}`)
       // A saved contact's name works as well as an address; "@name" is always a Klyro username.
       const c = t.startsWith('@') ? null : findContact(t)
       if (c) return setTarget({ to: c.address })
@@ -510,10 +513,11 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   Next
                 </Button>
               </div>
-              {/^g1[0-9a-z]{38}$/.test(raw.trim()) && (
+              {GNO_ADDRESS.test(raw.trim()) && (
                 <Link to={`/app/receive?net=gno&to=${raw.trim()}`} className="flex w-full items-center gap-2 rounded-2xl bg-acid/15 px-3.5 py-2.5 text-left text-sm transition-colors hover:bg-acid/25">
                   <TokenLogo symbol="GNOT" className="size-5" />
-                  <span className="min-w-0 flex-1">That is a Gno address. Send GNOT from your Gno wallet</span>
+                  <span className="min-w-0 flex-1">That is a Gno address. <span className="font-semibold underline underline-offset-4">Open your Gno wallet to send GNOT</span></span>
+                  <ArrowRight className="size-4 shrink-0" aria-hidden />
                 </Link>
               )}
               {copied && copied.text !== raw ? (
