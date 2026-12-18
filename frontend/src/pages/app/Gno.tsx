@@ -1,6 +1,7 @@
-/** The Gno.land wallet inside Receive: make it from the passkey, receive, send, history and payment requests. */
+/** The Gno.land wallet: making it and receiving (inside Receive), and its own page to send, buy, bridge, ask and see history. */
 import { useCallback, useEffect, useState } from 'react'
-import { ArrowUpRight, ShieldCheck, Smartphone } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { ArrowRight, ArrowUpRight, ShieldCheck, Smartphone } from 'lucide-react'
 import { GnoArrive } from '../../components/GnoArrive'
 import { GnoBridge } from '../../components/GnoBridge'
 import { GnoDesk } from '../../components/GnoDesk'
@@ -14,7 +15,7 @@ import { createGnoAddress, GNO, gnoKey } from '../../lib/gno'
 import { cancelRequest, createRequest, FEE, gnoAddressOf, gnoBalance, gnoSend, gnotText, isGnoAddress, MAX_DEPOSIT, payRequest, readRequest, requestLink, toUgnot, type GnoRequest } from '../../lib/gnoChain'
 import { explainPasskeyError } from '../../lib/passkey'
 import { gnoGas, myAddress } from '../../lib/stellar'
-import { gnoActivity, gnoStoreKey, type GnoActivity } from '../../lib/gnoLite'
+import { gnoActivity, useGnoWallet, type GnoActivity } from '../../lib/gnoLite'
 import { useStore } from '../../lib/store'
 
 const stored = <T,>(key: string, fallback: T): T => {
@@ -47,12 +48,88 @@ export interface Pending {
   cancel?: () => void
 }
 
-/** Gno as a network on Receive: make the wallet on a phone, receive, send, and ask to be paid. */
-export function GnoCard() {
-  const account = useStore((s) => s.account)!
-  const who = account.passkey.kind === 'webauthn' ? account.passkey.credentialId : 'pin'
-  const [address, setAddress] = useState(() => stored<string>(gnoStoreKey(who), ''))
+/** The balance, read again every 15 seconds. Unreadable right now: keeps what was last read rather than show zero. */
+function useGnot(address: string) {
   const [balance, setBalance] = useState<number | null>(null)
+  const load = useCallback(() => {
+    if (address) gnoBalance(GNO, address).then(setBalance, () => {})
+  }, [address])
+  useEffect(() => {
+    load()
+    const t = setInterval(() => !document.hidden && load(), 15_000)
+    return () => clearInterval(t)
+  }, [load])
+  return { balance, load }
+}
+
+/** Making the wallet, on a phone. */
+function MakeGno({ made }: { made: (address: string) => void }) {
+  const account = useStore((s) => s.account)!
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const device = btcDevice()
+  const create = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      made(await createGnoAddress(account.passkey))
+      toast.success('Gno wallet ready', 'Your Gno address is below.')
+    } catch (e) {
+      setError(reason(e))
+      setBusy(false)
+    }
+  }
+  return (
+    <Panel label="Make your Gno wallet">
+      <div className="space-y-4 p-5">
+        <ul className="space-y-3 text-sm">
+          <li className="flex gap-3"><Smartphone className="mt-0.5 size-5 shrink-0 text-dim" /><span>Made on your phone, with your passkey. You will be asked for your fingerprint or face twice, to check it gives the same wallet each time.</span></li>
+          <li className="flex gap-3"><ShieldCheck className="mt-0.5 size-5 shrink-0 text-dim" /><span>Klyro never has the key. The same passkey always gives the same wallet. Lose the passkey and you lose what is in it.</span></li>
+        </ul>
+        {!device.ok ? (
+          <div className="flex flex-col items-center gap-3 sm:flex-row sm:gap-5">
+            <QrCode url={`${location.origin}/app/receive?net=gno`} scanLine={false} />
+            <p className="text-sm text-dim">The Gno wallet is made on a phone or tablet. Scan this with your phone camera.</p>
+          </div>
+        ) : (
+          <Button variant="primary" className="w-full" disabled={busy} onClick={create}>
+            {busy ? <><Spin className="size-4" /> Waiting for your passkey…</> : <><TokenLogo symbol="GNOT" className="size-5" /> Make my Gno wallet</>}
+          </Button>
+        )}
+        {error && <p role="alert" className="text-sm text-bad">{error}</p>}
+      </div>
+    </Panel>
+  )
+}
+
+/** Gno as a network on Receive, like the others: the address to send to, and nothing else. */
+export function GnoCard() {
+  const [address, made] = useGnoWallet()
+  const { balance } = useGnot(address)
+  if (!address) return <MakeGno made={made} />
+  return (
+    <div className="space-y-4">
+      <Panel label="Receive GNOT">
+        <div className="flex flex-col items-center gap-4 p-5">
+          <p className="flex items-center gap-2 font-display text-3xl font-semibold tabular-nums"><TokenLogo symbol="GNOT" className="size-8" /> {balance === null ? '…' : gnotText(balance)} <span className="text-lg text-dim">GNOT</span></p>
+          <QrCode url={address} scanLine={false} />
+          <CopyText value={address} display={address} className="max-w-full text-center text-sm [overflow-wrap:anywhere]" />
+          <p className="text-center text-sm text-dim">Only send GNOT on Gno.land to this address.</p>
+        </div>
+      </Panel>
+      <Link to="/app/gno" className="flex items-center justify-between gap-3 rounded-2xl border border-line px-5 py-4 text-sm font-medium transition-colors hover:border-line-strong">
+        <span>Send GNOT, or see your Gno history</span>
+        <ArrowRight className="size-4 shrink-0" aria-hidden />
+      </Link>
+    </div>
+  )
+}
+
+/** Everything the Gno wallet does besides receiving. */
+export function GnoWalletView() {
+  const account = useStore((s) => s.account)!
+  const [address, made] = useGnoWallet()
+  const { balance, load: readBalance } = useGnot(address)
   const [mine, setMine] = useState<GnoRequest[]>([])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -61,31 +138,10 @@ export function GnoCard() {
   const idsKey = `klyro.gno.requests.${address}.${GNO.realm}`
 
   const load = useCallback(() => {
-    if (!address) return
-    // Unreadable right now: keep what was last read rather than show zero.
-    gnoBalance(GNO, address).then(setBalance, () => {})
-    if (GNO.realm) Promise.all(stored<number[]>(idsKey, []).map((id) => readRequest(GNO, id))).then((r) => setMine(r.filter((x) => x !== null).reverse()), () => {})
-  }, [address, idsKey])
-  useEffect(() => {
-    load()
-    const t = setInterval(() => !document.hidden && load(), 15_000)
-    return () => clearInterval(t)
-  }, [load])
-
-  const create = async () => {
-    setBusy(true)
-    setError('')
-    try {
-      const a = await createGnoAddress(account.passkey)
-      store(gnoStoreKey(who), a)
-      setAddress(a)
-      toast.success('Gno wallet ready', 'Your Gno address is below.')
-    } catch (e) {
-      setError(reason(e))
-    } finally {
-      setBusy(false)
-    }
-  }
+    readBalance()
+    if (address && GNO.realm) Promise.all(stored<number[]>(idsKey, []).map((id) => readRequest(GNO, id))).then((r) => setMine(r.filter((x) => x !== null).reverse()), () => {})
+  }, [address, idsKey, readBalance])
+  useEffect(load, [load])
 
   const confirm = async () => {
     if (!pending) return
@@ -109,25 +165,7 @@ export function GnoCard() {
   if (!address) {
     return (
       <div className="space-y-4">
-        <Panel label="Make your Gno wallet">
-          <div className="space-y-4 p-5">
-            <ul className="space-y-3 text-sm">
-              <li className="flex gap-3"><Smartphone className="mt-0.5 size-5 shrink-0 text-dim" /><span>Made on your phone, with your passkey. You will be asked for your fingerprint or face twice, to check it gives the same wallet each time.</span></li>
-              <li className="flex gap-3"><ShieldCheck className="mt-0.5 size-5 shrink-0 text-dim" /><span>Klyro never has the key. The same passkey always gives the same wallet. Lose the passkey and you lose what is in it.</span></li>
-            </ul>
-            {!device.ok ? (
-              <div className="flex flex-col items-center gap-3 sm:flex-row sm:gap-5">
-                <QrCode url={`${location.origin}/app/receive?net=gno`} scanLine={false} />
-                <p className="text-sm text-dim">The Gno wallet is made on a phone or tablet. Scan this with your phone camera.</p>
-              </div>
-            ) : (
-              <Button variant="primary" className="w-full" disabled={busy} onClick={create}>
-                {busy ? <><Spin className="size-4" /> Waiting for your passkey…</> : <><TokenLogo symbol="GNOT" className="size-5" /> Make my Gno wallet</>}
-              </Button>
-            )}
-            {error && <p role="alert" className="text-sm text-bad">{error}</p>}
-          </div>
-        </Panel>
+        <MakeGno made={made} />
         {/* A Solana wallet is often on a computer, where the Gno wallet cannot be made. */}
         <GnoArrive gnoAddress="" />
       </div>
@@ -161,23 +199,22 @@ export function GnoCard() {
 
   return (
     <div className="space-y-4">
-      <Panel label="Receive GNOT">
-        <div className="flex flex-col items-center gap-4 p-5">
+      <Panel label="Your GNOT">
+        <div className="flex flex-wrap items-center justify-between gap-4 p-5">
           <p className="flex items-center gap-2 font-display text-3xl font-semibold tabular-nums"><TokenLogo symbol="GNOT" className="size-8" /> {balance === null ? '…' : gnotText(balance)} <span className="text-lg text-dim">GNOT</span></p>
-          <QrCode url={address} scanLine={false} />
-          <CopyText value={address} display={address} className="max-w-full text-center text-sm [overflow-wrap:anywhere]" />
-          <p className="text-center text-sm text-dim">Only send GNOT on Gno.land to this address.</p>
+          <Link to="/app/receive?net=gno" className="inline-flex h-11 items-center rounded-full border border-line px-5 text-sm font-medium hover:border-line-strong">Receive</Link>
         </div>
+        {!device.ok && <p className="px-5 pb-5 text-sm text-dim">To send GNOT, open Klyro on your phone: the key is made there from your passkey.</p>}
       </Panel>
       <GasTopUp address={address} balance={balance} done={load} />
       {device.ok && <SendGnot balance={balance} from={address} review={review} />}
       <GnoDesk address={address} balance={balance} canSign={device.ok} review={review} changed={load} />
       <GnoBridge balance={balance} canSign={device.ok} review={review} />
       <GnoArrive gnoAddress={address} arrived={load} />
-      <History address={address} balance={balance} />
       {device.ok && GNO.realm && (
         <Requests mine={mine} review={review} created={(id) => store(idsKey, [...stored<number[]>(idsKey, []), id].slice(-20))} />
       )}
+      <History address={address} balance={balance} />
     </div>
   )
 }

@@ -64,7 +64,7 @@ export function LinkMode() {
             <motion.div key="form" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="space-y-4 p-5">
               <p className="text-sm text-dim">Put money in a link and send it on WhatsApp or anywhere. The first person to open it gets the money, even without a Klyro wallet. The money stays in your wallet until then.</p>
               <div className="flex items-end gap-3">
-                <input
+                <input data-amount
                   inputMode="decimal"
                   aria-label={`Amount in ${asset}`}
                   value={amount}

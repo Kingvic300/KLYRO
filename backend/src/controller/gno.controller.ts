@@ -1,11 +1,12 @@
-/** Gno.land: the gas station (one free GNOT top-up for each wallet), buying and selling GNOT with Klyro, and Gno's bridge to and from Solana. */
-import { Controller, Get, HttpCode, Inject, Param, Post, UseGuards } from '@nestjs/common'
+/** Gno.land: the wallet's address, the gas station (one free GNOT top-up for each wallet), buying and selling GNOT with Klyro, and Gno's bridge to and from Solana. */
+import { Controller, Get, HttpCode, Inject, Param, Post, Put, UseGuards } from '@nestjs/common'
 import { z } from 'zod'
 import { BodyReader, StellarAddress, type Reader } from '../decorators/params.decorator'
 import { RateLimit, StellarAuthGuard } from '../guards/auth.guards'
 import { GnoBridgeService } from '../service/gno-bridge.service'
 import { GnoDeskService } from '../service/gno-desk.service'
 import { GnoGasService } from '../service/gno-gas.service'
+import { GnoWalletService } from '../service/gno-wallet.service'
 
 const HASH = z.object({ hash: z.string().regex(/^[A-Za-z0-9+/]{43}=$/) })
 
@@ -16,7 +17,20 @@ export class GnoController {
     @Inject(GnoGasService) private readonly gas: GnoGasService,
     @Inject(GnoBridgeService) private readonly bridge: GnoBridgeService,
     @Inject(GnoDeskService) private readonly desk: GnoDeskService,
+    @Inject(GnoWalletService) private readonly wallets: GnoWalletService,
   ) {}
+
+  @Get('stellar/accounts/:address/gno')
+  @UseGuards(StellarAuthGuard)
+  wallet(@StellarAddress() wallet: string) {
+    return this.wallets.get(wallet)
+  }
+
+  @Put('stellar/accounts/:address/gno')
+  @UseGuards(StellarAuthGuard)
+  register(@StellarAddress() wallet: string, @BodyReader() body: Reader) {
+    return this.wallets.register(wallet, body(z.object({ address: z.string().max(64) })).address)
+  }
 
   @Get('gno/gas')
   config() {

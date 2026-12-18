@@ -1795,6 +1795,12 @@ export function parsePayment(raw: string): { ok: true; target: PayTarget } | { o
 }
 
 export const short = (a: string) => (a.length > 12 ? `${a.slice(0, 4)}…${a.slice(-4)}` : a)
+/** The wallet's Gno address, the same on every device. Klyro never holds its key. */
+export const gnoWallet = {
+  get: (wallet: string) => call<{ address: string | null }>('GET', `/v1/stellar/accounts/${wallet}/gno`, undefined, true),
+  register: (wallet: string, address: string) => call<{ address: string }>('PUT', `/v1/stellar/accounts/${wallet}/gno`, { address }, true),
+}
+
 /** Klyro's Gno gas station: a little GNOT, once for each wallet, so it can pay its first fees. */
 export const gnoGas = {
   config: () => call<{ enabled: boolean; amount: number; below: number }>('GET', '/v1/gno/gas'),

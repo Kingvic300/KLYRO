@@ -43,7 +43,7 @@ import { useStarknetState, useWalletBalances } from '../../components/StarknetSt
 import { sui } from '../../lib/stellar'
 import { fmtUsd } from '../../lib/solana'
 import { getState, lock, sessionExpired, setState, useStore } from '../../lib/store'
-import { SHORTCUTS, typing } from '../../lib/shortcuts'
+import { digitToAmount, SHORTCUTS, typing } from '../../lib/shortcuts'
 import { toast } from '../../components/Toast'
 import LockScreen from './LockScreen'
 import CreatePin, { pinAsked } from './CreatePin'
@@ -528,6 +528,7 @@ export default function AppShell() {
       }
       // Single-key shortcuts: not while typing, not with a modifier, not over a dialog.
       if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || typing(e) || document.querySelector('[role="dialog"]')) return
+      digitToAmount(e)
       const sc = SHORTCUTS.find((x) => x.key.toLowerCase() === e.key.toLowerCase())
       if (!sc || getState().locked) return
       e.preventDefault()

@@ -513,6 +513,7 @@ function StellarSwap() {
             onMax={have !== undefined && maxFor(have) > 0 ? () => setAmount(String(maxFor(have))) : undefined}
             value={
               <input
+                data-amount
                 value={amount}
                 onChange={(e) => setAmount(cap(e.target.value.replace(/[^\d.]/g, '')))}
                 inputMode="decimal"

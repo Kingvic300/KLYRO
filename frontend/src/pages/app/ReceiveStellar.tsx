@@ -315,7 +315,7 @@ function SetAmount() {
     >
       <div className="flex items-end justify-center gap-2">
         {ngnMode && <span className="mb-1 font-display text-4xl font-semibold text-dim">₦</span>}
-        <input
+        <input data-amount
           autoFocus
           inputMode="decimal"
           aria-label={ngnMode ? 'Amount in naira' : 'Amount in USDC'}

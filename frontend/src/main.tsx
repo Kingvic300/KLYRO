@@ -35,6 +35,7 @@ import RecurringPage from './pages/app/Recurring'
 import Portfolio from './pages/app/Portfolio'
 import SolanaPage, { SolanaPublic } from './pages/app/Solana'
 import Chains from './pages/app/Chains'
+import GnoPage from './pages/app/GnoPage'
 import CrossChain from './pages/app/CrossChain'
 import Connect from './pages/app/Connect'
 import StellarBills from './pages/app/Bills'
@@ -128,6 +129,7 @@ const router = createBrowserRouter([
       { path: 'recurring', element: <RecurringPage /> },
       { path: 'portfolio', element: <Portfolio /> },
       { path: 'bitcoin', element: <Navigate to="/app/receive?net=btc" replace /> },
+      { path: 'gno', element: <GnoPage /> },
       { path: 'solana', element: <SolanaPage /> },
       { path: 'networks', element: <Chains /> },
       { path: 'cross-chain', element: <CrossChain /> },

@@ -93,6 +93,7 @@ import { GnoController } from './controller/gno.controller'
 import { GnoBridgeService } from './service/gno-bridge.service'
 import { GnoDeskService } from './service/gno-desk.service'
 import { GnoGasService } from './service/gno-gas.service'
+import { GnoWalletService } from './service/gno-wallet.service'
 import { StarknetService } from './service/starknet.service'
 import { WalletService } from './service/wallet.service'
 import { IdentityService } from './service/identity.service'
@@ -217,6 +218,7 @@ export class AppModule {
         GnoBridgeService,
         GnoDeskService,
         GnoGasService,
+        GnoWalletService,
         StarknetService,
         WalletService,
         EvmService,

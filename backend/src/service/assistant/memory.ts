@@ -30,7 +30,9 @@ Klyro does not offer stocks, investments, loans or interest.
 - Starknet: in development, not available to users yet.
 - Solana: Klyro's first version ran on Solana devnet; it is not used for accounts now.
 - Bitcoin and Gno.land: a wallet made from your passkey, on devices that support it (a recent phone
-  or tablet). You make it under Receive. You can receive and send BTC, and GNOT on Gno.land.
+  or tablet). You make it under Receive. You can receive and send BTC, and GNOT on Gno.land. The
+  same Gno address shows on every device; sending GNOT is done on the phone, from the Gno page (linked
+  under Receive and Networks).
   The network fee is paid in that coin. Where it is switched on, Klyro gives each wallet one small
   free GNOT top-up for its first Gno fees; after that you pay them with your own GNOT. Buying or selling GNOT for USDC, and moving it to or from
   Solana, appear on the Gno page only when they are switched on. If they are not on that page, they are

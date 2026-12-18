@@ -256,7 +256,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
     if (elsewhere) return setCross({ to: t, chain: params.get('chain') || elsewhere })
     if (!r.ok) {
       // GNOT is sent from the Gno wallet, which opens with the address filled in.
-      if (GNO_ADDRESS.test(t)) return nav(`/app/receive?net=gno&to=${t}`)
+      if (GNO_ADDRESS.test(t)) return nav(`/app/gno?to=${t}`)
       // A saved contact's name works as well as an address; "@name" is always a Klyro username.
       const c = t.startsWith('@') ? null : findContact(t)
       if (c) return setTarget({ to: c.address })
@@ -514,7 +514,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                 </Button>
               </div>
               {GNO_ADDRESS.test(raw.trim()) && (
-                <Link to={`/app/receive?net=gno&to=${raw.trim()}`} className="flex w-full items-center gap-2 rounded-2xl bg-acid/15 px-3.5 py-2.5 text-left text-sm transition-colors hover:bg-acid/25">
+                <Link to={`/app/gno?to=${raw.trim()}`} className="flex w-full items-center gap-2 rounded-2xl bg-acid/15 px-3.5 py-2.5 text-left text-sm transition-colors hover:bg-acid/25">
                   <TokenLogo symbol="GNOT" className="size-5" />
                   <span className="min-w-0 flex-1">That is a Gno address. <span className="font-semibold underline underline-offset-4">Open your Gno wallet to send GNOT</span></span>
                   <ArrowRight className="size-4 shrink-0" aria-hidden />
@@ -621,7 +621,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
               )}
               <div className="flex items-end gap-3">
                 {naira && <span className="mb-1 font-display text-5xl font-semibold text-dim">₦</span>}
-                <input
+                <input data-amount
                   autoFocus={!touch}
                   inputMode={touch ? 'none' : 'decimal'}
                   aria-label={naira ? 'Amount in naira' : `Amount in ${asset}`}

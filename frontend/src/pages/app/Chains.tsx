@@ -241,7 +241,7 @@ function GnoAccount() {
       <div className="flex flex-wrap items-center gap-3 px-5 py-4 text-sm">
         <TokenLogo symbol="GNOT" className="size-8" />
         {address ? <CopyText value={address} display={address} className="min-w-0 flex-1 text-xs [overflow-wrap:anywhere]" /> : <p className="min-w-0 flex-1 text-dim">Made on your phone from your passkey.</p>}
-        <Link to="/app/receive?net=gno" className="font-medium underline underline-offset-4">{address ? 'Receive or send' : 'Make my Gno wallet'}</Link>
+        <Link to={address ? '/app/gno' : '/app/receive?net=gno'} className="font-medium underline underline-offset-4">{address ? 'Open' : 'Make my Gno wallet'}</Link>
       </div>
     </Panel>
   )

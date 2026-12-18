@@ -16,6 +16,8 @@ import { suiNet } from '../../gateway/sui'
 import { suiHomeView } from '../sui/home'
 import { balancesOn, evmNets, walletAddressOf } from '../../gateway/evm-wallet'
 import { btcBalance, btcOff } from '../../gateway/btc'
+import { SEND_FEE, ugnotOf } from '../../gateway/gno-transfer'
+import { gnoAddressOf } from '../gno-wallet.service'
 import { identityOf } from '../identity.service'
 import { formatUnits } from 'viem'
 
@@ -92,6 +94,16 @@ export async function blockersFor(ctx: Ctx, address: string) {
       } catch {
         unread.push('Bitcoin')
       }
+    }
+  }
+  const gno = who && (await gnoAddressOf(ctx, who.id))
+  if (gno) {
+    try {
+      const ugnot = await ugnotOf(ctx, gno)
+      // Less than a send costs cannot be moved, so it does not hold the account open.
+      if (ugnot > SEND_FEE) found.push(`${Number(ugnot) / 1e6} GNOT on Gno.land`)
+    } catch {
+      unread.push('Gno.land')
     }
   }
   if (found.length) why.push(`Your wallet still holds ${found.join(' and ')}. Send it to another address first.`)
