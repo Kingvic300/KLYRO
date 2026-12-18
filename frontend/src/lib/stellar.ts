@@ -1843,6 +1843,35 @@ export const gnoArrivals = {
   list: (wallet: string) => call<{ items: GnoArrival[] }>('GET', `/v1/stellar/accounts/${wallet}/gno/arrivals`, undefined, true),
 }
 
+/** GNOT on Gno.land to USDC on Solana. `blocks` says what stands in the way; `swap` is null when nothing trades GNOT. */
+export interface GnoSwapQuote {
+  ready: boolean
+  blocks: { code: string; message: string }[]
+  ugnot: string
+  bridge: { paused: boolean; fee: number; minimum: number; maximum: number }
+  swap: { out: string; minOut: string; priceImpact: number; via: string[] } | null
+  slippageBps: number
+  expiresAt: string
+}
+export interface GnoSwap {
+  id: string
+  state: 'gno_submitted' | 'bridge_processing' | 'solana_received' | 'solana_swap_pending' | 'completed' | 'failed' | 'refund_pending' | 'refunded'
+  gnoTx: string
+  messageId: string | null
+  recipient: string | null
+  ugnot: string | null
+  solanaTx: string | null
+  usdc: string | null
+  error: string | null
+}
+export const gnoSwap = {
+  quote: (ugnot: number, slippageBps: number) => call<GnoSwapQuote>('GET', `/v1/gno/swap/quote?ugnot=${ugnot}&slippageBps=${slippageBps}`),
+  list: (wallet: string) => call<{ items: GnoSwap[] }>('GET', `/v1/stellar/accounts/${wallet}/gno/swaps`, undefined, true),
+  start: (wallet: string, hash: string) => call<{ items: GnoSwap[] }>('POST', `/v1/stellar/accounts/${wallet}/gno/swaps`, { hash }, true),
+  swap: (wallet: string, id: string, slippageBps: number) => call<{ tx: string; wallet: string; out: string; minOut: string; priceImpact: number }>('POST', `/v1/stellar/accounts/${wallet}/gno/swaps/${id}/solana`, { slippageBps }, true),
+  back: (wallet: string, id: string) => call<{ tx: string; wallet: string; recipient: string; ugnot: string; fee: string }>('POST', `/v1/stellar/accounts/${wallet}/gno/swaps/${id}/return`, {}, true),
+}
+
 export type GnoDeskConfig = { enabled: false } | { enabled: true; price: null; reason: string } | { enabled: true; price: number; spreadBps: number; address: string; minUsdc: string; buyMaxUsdc: string; sellMaxUsdc: string }
 export interface GnoOrder {
   id: string

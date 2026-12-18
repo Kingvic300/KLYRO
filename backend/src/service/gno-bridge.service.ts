@@ -12,6 +12,7 @@ import { arrivalTerms, buildTransfer, claimOn, dispatched, gnotOnSolana, solanaH
 import { randomToken } from '../utils/encoding'
 import { isGnoAddress } from './gno-gas.service'
 import { event } from './stellar/events'
+import { gnoSwapTick } from './transaction-status.service'
 
 type Row = { id: string; address: string; gno_tx: string; status: 'sending' | 'bridging' | 'arrived' | 'failed'; message_id: string | null; recipient: string | null; amount: string | null; fee: string | null; error: string | null; created_at: Date; arrived_at: Date | null }
 
@@ -117,6 +118,7 @@ async function followArrival(ctx: Ctx, r: Arrival) {
 
 /** One step forward for each open transfer. A chain that does not answer leaves the transfer where it is. */
 export async function gnoBridgeTick(ctx: Ctx) {
+  await gnoSwapTick(ctx).catch((e) => ctx.log.warn({ err: (e as Error).message }, 'gno swap: tick failed'))
   const { rows } = await ctx.db.query<Row>(`select * from gno_bridge_transfers where status in ('sending', 'bridging') order by checked_at limit 20`)
   for (const r of rows) {
     await ctx.db.query('update gno_bridge_transfers set checked_at = now() where id = $1', [r.id])

@@ -90,6 +90,11 @@ import { CrossChainController, WalletCrossChainController } from './controller/c
 import { ConnectPaymentsController, WalletPaymentsController } from './controller/payments.controller'
 import { SuiService } from './service/sui.service'
 import { GnoController } from './controller/gno.controller'
+import { GnoSwapController } from './controller/gno-swap.controller'
+import { CrossChainQuoteService } from './service/cross-chain-quote.service'
+import { CrossChainTransactionService } from './service/cross-chain-transaction.service'
+import { SolanaSwapService } from './service/solana-swap.service'
+import { TransactionStatusService } from './service/transaction-status.service'
 import { GnoBridgeService } from './service/gno-bridge.service'
 import { GnoDeskService } from './service/gno-desk.service'
 import { GnoGasService } from './service/gno-gas.service'
@@ -161,6 +166,7 @@ export class AppModule {
         SuiController,
         SuiApprovalController,
         GnoController,
+        GnoSwapController,
         StarknetController,
         WalletController,
         IdentityController,
@@ -219,6 +225,10 @@ export class AppModule {
         GnoDeskService,
         GnoGasService,
         GnoWalletService,
+        SolanaSwapService,
+        CrossChainQuoteService,
+        CrossChainTransactionService,
+        TransactionStatusService,
         StarknetService,
         WalletService,
         EvmService,

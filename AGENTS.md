@@ -59,7 +59,7 @@ New work goes on the Stellar side unless asked otherwise. `/v1/market/solana` an
 | Bitcoin, Gno.land | Key derived in the browser from the passkey's PRF secret (`prfSecret` in `lib/btc.ts`). Only devices with PRF | `lib/btc.ts`, `lib/gno*.ts` |
 | Others | Balances of watched addresses only | `gateway/chains.ts` |
 
-Between chains: NEAR Intents (`service/stellar/bridge.ts` out, `bridge-in.ts` in) and Circle CCTP (`service/cctp/`). Gno uses only its own bridge to and from Solana (`gateway/gno-bridge.ts` out, `gno-bridge-in.ts` in), off unless `GNO_BRIDGE_ENABLED`. Its guardians can pause each direction. Bridged GNOT had no market on Solana as of 2026-12-17, so Klyro buys and sells GNOT from its own stock (`service/gno-desk.service.ts`), off unless `GNO_DESK_KEY`.
+Between chains: NEAR Intents (`service/stellar/bridge.ts` out, `bridge-in.ts` in) and Circle CCTP (`service/cctp/`). Gno uses only its own bridge to and from Solana (`gateway/gno-bridge.ts` out, `gno-bridge-in.ts` in), off unless `GNO_BRIDGE_ENABLED`. Its guardians can pause each direction. Bridged GNOT had no market on Solana as of 2026-12-17, so Klyro buys and sells GNOT from its own stock (`service/gno-desk.service.ts`), off unless `GNO_DESK_KEY`. GNOT to USDC on Solana (`cross-chain-*.service.ts`, `solana-swap.service.ts`) is off unless `GNO_SWAP_ENABLED`, and refuses while the bridge is paused or nothing trades GNOT.
 
 What is switched on changes. Ask the server, not a document: `/health`, `/v1/chains`, `/v1/stellar/config`, `/v1/stellar/bridge/options`, `/v1/evm/wallet/config`.
 

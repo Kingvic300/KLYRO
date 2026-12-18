@@ -213,6 +213,7 @@ const Env = z.object({
   CREATE_PER_IP_PER_DAY: int.default(5),
 
   NAME_RPC_URL: z.string().url().default('https://api.mainnet-beta.solana.com'),
+  JUPITER_SWAP_URL: z.string().url().default('https://lite-api.jup.ag/swap/v1'),
   JUPITER_PRICE_URL: z.string().url().default('https://lite-api.jup.ag/price/v3'),
 
   /** Stellar (Soroban). Off unless STELLAR_FACTORY_ID and a paymaster secret are set. */
@@ -285,6 +286,8 @@ const Env = z.object({
   GNO_RPC_URL: z.string().url().default('https://rpc.gno.land:443'),
   /** Sending GNOT to Solana over Gno's official bridge (bridge.gno.world). Off by default. */
   GNO_BRIDGE_ENABLED: bool.default(false),
+  /** Swapping GNOT to USDC on Solana (the bridge, then Jupiter). Also needs GNO_BRIDGE_ENABLED. Off: quotes are shown, nothing is signed. */
+  GNO_SWAP_ENABLED: bool.default(false),
   /**
    * Buying and selling GNOT from Klyro's own stock: off unless GNO_DESK_KEY (a funded secp256k1 private key, 64 hex,
    * not the gas station's) is set. Selling to Klyro also needs GNO_DESK_BUDGET_USDC, the most the desk may have paid

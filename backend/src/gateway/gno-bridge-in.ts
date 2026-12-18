@@ -7,6 +7,7 @@ import { fromBech32, toBech32 } from '@cosmjs/encoding'
 import { keccak_256 } from '@noble/hashes/sha3.js'
 import { ComputeBudgetProgram, Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction } from '@solana/web3.js'
 import type { Ctx } from '../configuration/context'
+import { unavailable } from '../exception/errors'
 import { GNOT_ROUTE, MAILBOX } from './gno-bridge'
 import { solanaRpc } from './solana-portfolio'
 
@@ -107,17 +108,28 @@ export async function claimOn(ctx: Ctx, id: string): Promise<Claim | 'held' | nu
   return c.to === undefined ? 'held' : { to: c.to, amount: BigInt(c.amount), paid: BigInt(c.paid), state: c.state }
 }
 
+async function ask(ctx: Ctx, expression: string) {
+  const r = await ctx.fetch(ctx.cfg.GNO_RPC_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'abci_query', params: { path: 'vm/qeval', data: Buffer.from(expression).toString('base64') } }), signal: AbortSignal.timeout(20_000) })
+  const j = (await r.json()) as { result?: { response?: { ResponseBase?: { Data: string | null } } } }
+  return Buffer.from(j.result?.response?.ResponseBase?.Data ?? '', 'base64').toString().trim()
+}
+const MAILBOX_REALM = GNOT_ROUTE.replace(/hlgnot$/, 'hlmailbox')
+const ROUTER = `("${Buffer.from(GNOT_PROGRAM.toBytes()).toString('hex')}" string)`
+
 /** The bridge's fee (ugnot), taken from what arrives, whether it pays out now, and the program it trusts on Solana. */
 export async function arrivalTerms(ctx: Ctx) {
-  const ask = async (expression: string) => {
-    const r = await ctx.fetch(ctx.cfg.GNO_RPC_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'abci_query', params: { path: 'vm/qeval', data: Buffer.from(expression).toString('base64') } }), signal: AbortSignal.timeout(20_000) })
-    const j = (await r.json()) as { result?: { response?: { ResponseBase?: { Data: string | null } } } }
-    return Buffer.from(j.result?.response?.ResponseBase?.Data ?? '', 'base64').toString().trim()
-  }
-  const mailbox = GNOT_ROUTE.replace(/hlgnot$/, 'hlmailbox')
-  const [fee, router, credits, payouts] = await Promise.all([ask(`${GNOT_ROUTE}.Fee()`), ask(`${GNOT_ROUTE}.Router()`), ask(`${mailbox}.Paused("${GNOT_ROUTE}","credits")`), ask(`${mailbox}.Paused("${GNOT_ROUTE}","payouts")`)])
+  const [fee, router, credits, payouts] = await Promise.all([ask(ctx, `${GNOT_ROUTE}.Fee()`), ask(ctx, `${GNOT_ROUTE}.Router()`), ask(ctx, `${MAILBOX_REALM}.Paused("${GNOT_ROUTE}","credits")`), ask(ctx, `${MAILBOX_REALM}.Paused("${GNOT_ROUTE}","payouts")`)])
   const ugnot = /^\((\d+) int64\)/.exec(fee)?.[1]
   if (!ugnot || ![credits, payouts].every((x) => /^\((true|false) bool\)/.test(x))) throw new Error('Gno did not answer.')
-  const ours = router === `("${Buffer.from(GNOT_PROGRAM.toBytes()).toString('hex')}" string)`
-  return { fee: BigInt(ugnot), open: ours && credits.startsWith('(false') && payouts.startsWith('(false') }
+  return { fee: BigInt(ugnot), open: router === ROUTER && credits.startsWith('(false') && payouts.startsWith('(false') }
+}
+
+/** What a send to Solana costs (ugnot, on top of the amount) and may carry, and whether the bridge takes one now. */
+export async function sendTerms(ctx: Ctx) {
+  const answers = await Promise.all([ask(ctx, `${MAILBOX_REALM}.Paused("${GNOT_ROUTE}","sends")`), ask(ctx, `${GNOT_ROUTE}.Router()`), ...['Fee', 'Minimum', 'Maximum'].map((f) => ask(ctx, `${GNOT_ROUTE}.${f}()`))]).catch(() => [])
+  const [paused, router, ...numbers] = answers
+  const [fee, minimum, maximum] = numbers.map((n) => /^\((\d+) int64\)/.exec(n)?.[1])
+  if (!fee || !minimum || !maximum || !/^\((true|false) bool\)/.test(paused)) throw unavailable("Gno's bridge could not be read. Try again in a moment.", 'bridge_unavailable')
+  // Another program than the one Klyro knows would mint another token.
+  return { paused: !paused.startsWith('(false') || router !== ROUTER, fee: BigInt(fee), minimum: BigInt(minimum), maximum: BigInt(maximum) }
 }

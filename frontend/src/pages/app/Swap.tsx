@@ -1,9 +1,9 @@
 /** Swapping between tokens in the wallet, or into a token on another chain. */
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { NetworkLogo, TokenLogo, hasTokenLogo } from '../../components/TokenLogo'
 import { AnimatePresence, motion } from 'motion/react'
 import { ArrowDownUp, ArrowUpRight, Check, ChevronDown, Search, X } from 'lucide-react'
-import { Button, PageHead, Panel, Segmented, cx, Skeleton } from '../../components/ui'
+import { Button, PageHead, Panel, Segmented, cx, Skeleton, SkeletonPanel } from '../../components/ui'
 import { maxSpend } from '../../lib/max'
 import { SuiSend, useSuiHome } from '../../components/SuiSend'
 import { COINGECKO, bridge, market, myAddress, starknetSwap, stellarSwap, sui, type BridgeDestination } from '../../lib/stellar'
@@ -18,6 +18,8 @@ import { BuyCheck } from '../../components/BuyCheck'
 import { SellCheckCard } from './Solana'
 import { fmtNgn, useNgnRate } from '../../lib/worth'
 
+// Gno's signing code is large: loaded only when GNOT is picked.
+const GnoSwap = lazy(() => import('../../components/GnoSwap').then((m) => ({ default: m.GnoSwap })))
 
 export default function Swap() {
   return (
@@ -54,7 +56,7 @@ function onePerCoin(list: BridgeDestination[]) {
 }
 
 /** Pick a token: one in your wallet, or (for what you receive) a token on another chain, which opens the bridge. Search and chain chips narrow the list. */
-function TokenSheet({ side, current, tokens, onPick, onOther, onClose }: { side: 'pay' | 'receive'; current: Tok; tokens: Tok[]; onPick: (a: Tok) => void; onOther: (d: BridgeDestination) => void; onClose: () => void }) {
+function TokenSheet({ side, current, tokens, onPick, onOther, onGnot, onClose }: { side: 'pay' | 'receive'; current: Tok | 'GNOT'; onGnot: () => void; tokens: Tok[]; onPick: (a: Tok) => void; onOther: (d: BridgeDestination) => void; onClose: () => void }) {
   const [dests, setDests] = useState<BridgeDestination[] | null>(side === 'receive' ? null : [])
   const [q, setQ] = useState('')
   const [chain, setChain] = useState<string | null>(null)
@@ -165,7 +167,10 @@ function TokenSheet({ side, current, tokens, onPick, onOther, onClose }: { side:
           {mine.length > 0 && (
             <>
               <p className="px-3 pt-2 pb-1 text-xs font-medium text-faint">In your wallet</p>
-              <ul>{mine.map((t) => row(t, t, HOME_NET[t], t, `${NAMES[t]} on ${HOME_NET[t]}${ref[COINGECKO[t]!]?.usd ? `, about ${refUsd(ref[COINGECKO[t]!]!.usd)}` : ''}`, current === t, () => onPick(t)))}</ul>
+              <ul>
+                {mine.map((t) => row(t, t, HOME_NET[t], t, `${NAMES[t]} on ${HOME_NET[t]}${ref[COINGECKO[t]!]?.usd ? `, about ${refUsd(ref[COINGECKO[t]!]!.usd)}` : ''}`, current === t, () => onPick(t)))}
+                {side === 'pay' && row('GNOT', 'GNOT', 'Gno', 'GNOT', 'Gno.land, to USDC on Solana', current === 'GNOT', onGnot)}
+              </ul>
             </>
           )}
           {side === 'receive' &&
@@ -196,7 +201,7 @@ function TokenSheet({ side, current, tokens, onPick, onOther, onClose }: { side:
 }
 
 /** `onMax`: the balance becomes a button that puts all of it in. */
-function Side({ label, asset, value, balance, dark, onPick, onMax }: { label: string; asset: string; value: ReactNode; balance?: string; dark?: boolean; onPick: () => void; onMax?: () => void }) {
+export function Side({ label, asset, value, balance, dark, onPick, onMax }: { label: string; asset: string; value: ReactNode; balance?: string; dark?: boolean; onPick?: () => void; onMax?: () => void }) {
   return (
     <div className={cx('rounded-3xl p-5 sm:p-6', dark ? 'theme-dark bg-panel text-fg' : 'bg-raise')}>
       <div className="flex items-center justify-between gap-3">
@@ -216,12 +221,13 @@ function Side({ label, asset, value, balance, dark, onPick, onMax }: { label: st
         {value}
         <button
           onClick={onPick}
-          aria-label={`${label}: ${asset}. Change token`}
+          disabled={!onPick}
+          aria-label={onPick ? `${label}: ${asset}. Change token` : `${label}: ${asset}`}
           className="flex h-12 shrink-0 items-center gap-2 rounded-full border border-line bg-panel py-1 pr-3 pl-1.5 font-display font-semibold text-fg shadow-[var(--k-shadow)] transition-colors hover:border-line-strong"
         >
           <TokenBadge symbol={asset} />
           {asset}
-          <ChevronDown className="size-4 text-dim" />
+          {onPick && <ChevronDown className="size-4 text-dim" />}
         </button>
       </div>
     </div>
@@ -292,6 +298,7 @@ function StellarSwap() {
   const [picking, setPicking] = useState<'pay' | 'receive' | null>(null)
   // A token on another chain: bridged to your own address there, right here (not sent from the Send page).
   const [dest, setDest] = useState<{ assetId: string; to: string; chain: string; symbol: string; chainName: string; own: boolean } | null>(null)
+  const [gnot, setGnot] = useState(() => new URLSearchParams(location.search).get('from')?.toUpperCase() === 'GNOT')
   const [makeBtc, setMakeBtc] = useState<BridgeDestination | null>(null)
   const rate = useNgnRate()
   // The bridge's list says which Solana mint the chosen coin is.
@@ -500,9 +507,19 @@ function StellarSwap() {
       setSending(false)
     }
   }
+  const sheet = <AnimatePresence>{picking && <TokenSheet side={picking} current={gnot ? 'GNOT' : picking === 'pay' ? from : to} tokens={tokens} onPick={(a) => (setGnot(false), pick(picking, a))} onOther={onOther} onGnot={() => (setPicking(null), setGnot(true))} onClose={() => setPicking(null)} />}</AnimatePresence>
+  if (gnot)
+    return (
+      <>
+        {sheet}
+        <Suspense fallback={<SkeletonPanel />}>
+          <GnoSwap onPick={() => setPicking('pay')} />
+        </Suspense>
+      </>
+    )
   return (
     <div className="grid gap-5 xl:grid-cols-[1.4fr_1fr]">
-      <AnimatePresence>{picking && <TokenSheet side={picking} current={picking === 'pay' ? from : to} tokens={tokens} onPick={(a) => pick(picking, a)} onOther={onOther} onClose={() => setPicking(null)} />}</AnimatePresence>
+      {sheet}
       <Panel>
         <div className="p-5 sm:p-7">
           <Side

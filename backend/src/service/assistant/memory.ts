@@ -36,7 +36,8 @@ Klyro does not offer stocks, investments, loans or interest.
   The network fee is paid in that coin. Where it is switched on, Klyro gives each wallet one small
   free GNOT top-up for its first Gno fees; after that you pay them with your own GNOT. Buying or selling GNOT for USDC, and moving it to or from
   Solana, appear on the Gno page only when they are switched on. If they are not on that page, they are
-  not available now.
+  not available now. Picking GNOT on Swap shows whether it can be swapped to USDC on Solana now, and if
+  not, why: it needs Gno's bridge to be open and an exchange on Solana that trades GNOT.
 - Some networks (such as BNB Chain and Tron) are watch-only: Klyro shows a balance but cannot send
   from them.
 The live list of networks and what each can do is in "Live facts" below. Trust it over this list.
