@@ -12,6 +12,7 @@ import { cleanAddress } from '../../lib/bytes'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, Check, CheckCircle2, ShoppingCart, TriangleAlert, Wallet } from 'lucide-react'
 import { reviewStellar } from '../../components/StellarReview'
+import { FirstChainCheck, markSentTo, sentTo } from '../../components/FirstChain'
 import { useStellarState } from '../../components/StellarGate'
 import { Button, CopyText, Field, Panel, Skeleton, cx } from '../../components/ui'
 import { QrCode } from '../../components/QrCode'
@@ -183,7 +184,10 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
   const short_ = have != null && needs != null && needs > have
   const ready = okAmount && okTo && !busy && !short_ && !empty && (viaCctp ? typeof gas === 'string' : !!assetId)
 
+  const [askFirst, setAskFirst] = useState(false)
   const send = async () => {
+    if (!sentTo(name) && !askFirst) return setAskFirst(true)
+    setAskFirst(false)
     setBusy(true)
     try {
       if (viaCctp) {
@@ -208,6 +212,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
         await bridge.deposit(address, q.order.id, sent.hash)
         toast.success('On its way', `${amount} ${asset} to ${q.order.to.symbol} on ${q.order.to.chainName}`)
       }
+      markSentTo(name)
       setAmount('')
       changed()
     } catch (e) {
@@ -336,9 +341,13 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
         </dl>
 
         {!fromStellar && tok && !tok.assetId && <p className="text-sm text-dim">{tok.symbol} on {name} can't be sent from {ORIGIN_NAME[src.chain]}. Pick another token or send from Stellar.</p>}
-        <Button variant="primary" className="w-full" disabled={!ready} onClick={send}>
-          {busy ? 'Working…' : okAmount ? `Send ${amount} ${asset}` : 'Send'}
-        </Button>
+        {askFirst ? (
+          <FirstChainCheck chain={name} address={to.trim()} onYes={send} onNo={() => setAskFirst(false)} />
+        ) : (
+          <Button variant="primary" className="w-full" disabled={!ready} onClick={send}>
+            {busy ? 'Working…' : okAmount ? `Send ${amount} ${asset}` : 'Send'}
+          </Button>
+        )}
         <p className="text-xs text-dim">
           {viaCctp
             ? "Your passkey signs a normal payment to Klyro, so your limits, approved addresses and lock still apply. Klyro burns it on Stellar within seconds; if that can't happen, you get everything back."
