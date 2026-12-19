@@ -409,9 +409,28 @@ function Watchlist() {
 
 const EXAMPLES = ['payments last month over $20', 'failed payments in the last 7 days', 'sign-ins this week', 'xlm sent today']
 
+/** Searches the person saved, kept on this device. */
+const SAVED = 'klyro.savedSearches'
+const readSaved = (): string[] => {
+  try {
+    return JSON.parse(localStorage.getItem(SAVED) ?? '[]')
+  } catch {
+    return []
+  }
+}
+
 export function ActivitySearch() {
   const [q, setQ] = useState('')
   const [asked, setAsked] = useState('')
+  const [saved, setSaved] = useState(readSaved)
+  const keep = (list: string[]) => {
+    setSaved(list)
+    try {
+      localStorage.setItem(SAVED, JSON.stringify(list))
+    } catch {
+      /* storage blocked: kept for this visit only */
+    }
+  }
   const res = usePrivate((a) => (asked ? stellar.search(a, asked) : Promise.resolve(null)), [asked])
   return (
     <Panel className="lg:col-span-3" label="Search your activity" aside={<Search className="size-3.5 text-dim" />}>
@@ -425,8 +444,23 @@ export function ActivitySearch() {
         >
           <Field className="flex-1" label="Ask in plain words, or paste an address or transaction hash" placeholder="Show me every payment I made last month over $20" value={q} onChange={(e) => setQ(e.target.value)} />
         </form>
+        {saved.length > 0 && (
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <span className="text-xs text-faint">Saved</span>
+            {saved.map((x) => (
+              <span key={x} className="flex items-center rounded-full border border-line-strong text-xs">
+                <button onClick={() => (setQ(x), setAsked(x))} className="py-1 pr-1 pl-2.5 hover:text-fg">
+                  {x}
+                </button>
+                <button onClick={() => keep(saved.filter((y) => y !== x))} aria-label={`Remove saved search ${x}`} className="grid size-6 place-items-center rounded-full text-faint hover:text-fg">
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
         <div className="mt-2 flex flex-wrap gap-1.5">
-          {EXAMPLES.map((x) => (
+          {EXAMPLES.filter((x) => !saved.includes(x)).map((x) => (
             <button key={x} onClick={() => (setQ(x), setAsked(x))} className="rounded-full border border-line px-2.5 py-1 text-xs text-dim hover:text-fg">
               {x}
             </button>
@@ -441,6 +475,11 @@ export function ActivitySearch() {
                 .map(([k, v]) => `${k} ${Array.isArray(v) ? v.join('/') : typeof v === 'string' && v.includes('T') ? new Date(v).toLocaleDateString() : v}`)
                 .join(', ') || 'everything'}
               . {res.data.items.length} result{res.data.items.length === 1 ? '' : 's'}, {usd(res.data.totalUsd)} in total.
+              {asked && !saved.includes(asked) && (
+                <button onClick={() => keep([asked, ...saved].slice(0, 12))} className="ml-2 font-medium text-acid-ink">
+                  Save this search
+                </button>
+              )}
             </p>
             {res.data.items.length === 0 ? (
               <Empty icon={<Search className="size-5" />} title="Nothing matches" />
