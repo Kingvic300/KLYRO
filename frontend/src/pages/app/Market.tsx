@@ -214,7 +214,7 @@ export function Detail({ id, onBack, head }: { id: string; onBack: () => void; h
   const points = useMemo(() => (h.data?.data.points ?? []).map((p) => ({ t: p.t, v: Number(p.p) })), [h.data])
   const move = points.length > 1 && points[0]!.v > 0 ? ((points[points.length - 1]!.v - points[0]!.v) / points[0]!.v) * 100 : null
   const perf: [string, number | null | undefined][] = coin ? [['1h', coin.performance.h1], ['24h', coin.performance.h24], ['7d', coin.performance.d7], ['30d', coin.performance.d30], ['1y', coin.performance.y1]] : []
-  const stat = (k: string, v: string) => <div key={k} className="flex justify-between gap-4 py-2"><dt className="text-dim">{k}</dt><dd className="text-right tabular-nums">{v}</dd></div>
+  const stat = (k: string, v: string) => <div key={k} className="flex justify-between gap-4 py-2.5"><dt className="text-dim">{k}</dt><dd className="text-right tabular-nums">{v}</dd></div>
   return (
     <div>
       <button onClick={onBack} className="mb-4 inline-flex items-center gap-1 text-sm text-dim hover:text-fg"><ArrowLeft size={14} /> Market</button>
@@ -227,6 +227,7 @@ export function Detail({ id, onBack, head }: { id: string; onBack: () => void; h
           <div className="min-w-0 space-y-4">
             {head}
             <Panel>
+              <div className="p-5 sm:p-6">
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <div className="flex items-center gap-3">
                   {coin.image && <img src={coin.image} alt="" className="size-11 rounded-full" />}
@@ -244,17 +245,16 @@ export function Detail({ id, onBack, head }: { id: string; onBack: () => void; h
                 <LineChart points={points} height={220} label={`${coin.name} price`} format={(n) => money(String(n))} />
               )}
               <div className="mt-3"><Freshness a={h.data ?? d.data} /></div>
+              </div>
             </Panel>
             {coin.description && <About name={coin.name} text={coin.description} />}
           </div>
           <div className="space-y-4">
-            <Panel>
-              <h3 className="mb-1 text-sm font-medium">Performance</h3>
-              <div className="flex flex-wrap gap-2">{perf.map(([k, v]) => <span key={k} className="rounded-full bg-raise px-3 py-1 text-sm"><span className="text-dim">{k} </span><Change v={v} /></span>)}</div>
+            <Panel label="Performance">
+              <div className="flex flex-wrap gap-2 p-5">{perf.map(([k, v]) => <span key={k} className="rounded-full bg-raise px-3 py-1 text-sm"><span className="text-dim">{k} </span><Change v={v} /></span>)}</div>
             </Panel>
-            <Panel>
-              <h3 className="mb-1 text-sm font-medium">Numbers</h3>
-              <dl className="divide-y divide-line text-sm">
+            <Panel label="Numbers">
+              <dl className="divide-y divide-line px-5 text-sm">
                 {stat('Rank', coin.rank ? `#${coin.rank}` : '—')}
                 {stat('Market cap', compact(coin.marketCapUsd))}
                 {stat('Fully diluted', compact(coin.fullyDilutedUsd))}
@@ -266,7 +266,7 @@ export function Detail({ id, onBack, head }: { id: string; onBack: () => void; h
               </dl>
             </Panel>
             {(coin.links.homepage || coin.links.whitepaper || coin.links.explorers.length > 0) && (
-              <p className="flex flex-wrap gap-x-4 gap-y-1 px-1 text-sm">
+              <p className="flex flex-wrap gap-x-4 gap-y-2 px-2 text-sm">
                 {([coin.links.homepage && ['Website', coin.links.homepage], coin.links.whitepaper && ['Whitepaper', coin.links.whitepaper], ...coin.links.explorers.map((u, i) => ['Explorer' + (i ? ` ${i + 1}` : ''), u])].filter(Boolean) as [string, string][]).map(([label, href]) => (
                   <a key={href} href={href} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">{label}</a>
                 ))}
@@ -326,7 +326,7 @@ export function AssetPage() {
       onBack={() => nav('/app/market')}
       head={
         <Panel>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 p-5">
             <NetworkLogo network={NETWORK_NAME[asset.network] ?? asset.network} className="size-8" />
             <div className="min-w-0 text-sm">
               <p className="font-medium">{asset.symbol} on {NETWORK_NAME[asset.network] ?? asset.network}</p>
