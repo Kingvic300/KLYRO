@@ -116,7 +116,9 @@ export const refundTo = (ctx: Ctx, n: StellarDeployment) => ctx.cfg.STELLAR_BRID
 /** "try at least 36406022" is in the paid token's smallest units: say it as 3.6406022 USDC. */
 function minInUnits(msg: string, unit?: { decimals: number; symbol: string }) {
   const m = /try at least (\d+)/i.exec(msg)
-  if (!m || !unit) return msg
+  if (!m) return msg
+  // With no unit to say it in, a raw number means nothing to a person: keep it for callers to read, say it plainly.
+  if (!unit) return `That amount is below the bridge's minimum (at least ${m[1]} in the smallest units). Try a larger amount.`
   const v = BigInt(m[1])
   const base = 10n ** BigInt(unit.decimals)
   const frac = (v % base).toString().padStart(unit.decimals, '0').replace(/0+$/, '')
@@ -211,6 +213,15 @@ interface OcStatus {
 
 /** Reads 1Click's view of an order and moves it on; pays back a refunded bridge. Returns the row. */
 export async function refresh(ctx: Ctx, o: Record<string, any>): Promise<Record<string, any>> {
+  // 1Click can say SUCCESS before it names the delivery transaction. Without it the arrival can't be checked
+  // and a purchase never completes, so keep asking for it.
+  if (o.status === 'success' && !o.dest_tx) {
+    const s = await oc<OcStatus>(ctx, `/v0/status?depositAddress=${encodeURIComponent(o.deposit_address)}${o.deposit_memo ? `&depositMemo=${encodeURIComponent(o.deposit_memo)}` : ''}`)
+    const destTx = s.swapDetails?.destinationChainTxHashes?.[0]?.hash ?? null
+    if (!destTx) return o
+    const { rows } = await ctx.db.query(`update bridge_orders set dest_tx = $2, updated_at = now() where id = $1 and dest_tx is null returning *`, [o.id, destTx])
+    return rows[0] ?? o
+  }
   if (FINAL.has(o.status)) return o
   if (o.status === 'awaiting_deposit' && new Date(o.deadline) < new Date()) {
     const { rows } = await ctx.db.query(`update bridge_orders set status = 'expired', updated_at = now() where id = $1 and status = 'awaiting_deposit' returning *`, [o.id])
@@ -308,7 +319,8 @@ export async function fundBridge(ctx: Ctx, requestId: string, payer: string) {
 export async function bridgeTick(ctx: Ctx) {
   if (bridgeOff(ctx)) return
   const { rows } = await ctx.db.query(
-    `select * from bridge_orders where status in ('deposited', 'processing', 'incomplete') or (status = 'refunding' and refund_tx is null) or (status = 'awaiting_deposit' and deadline < now()) order by updated_at limit 20`,
+    `select * from bridge_orders where status in ('deposited', 'processing', 'incomplete') or (status = 'refunding' and refund_tx is null) or (status = 'awaiting_deposit' and deadline < now())
+       or (status = 'success' and dest_tx is null and updated_at > now() - interval '7 days') order by updated_at limit 20`,
   )
   for (const o of rows) await refresh(ctx, o).catch((e) => ctx.log.warn({ order: o.id, err: (e as Error).message }, 'bridge refresh failed'))
 }
