@@ -20,7 +20,7 @@
  */
 import { track } from './payouts'
 import type { Ctx } from '../../configuration/context'
-import { bad, unavailable } from '../../exception/errors'
+import { ApiError, bad, unavailable } from '../../exception/errors'
 import { normalizeStructTag, normalizeSuiAddress } from '@mysten/sui/utils'
 import { adapters } from '../../chains/adapters'
 import { suiNet } from '../../gateway/sui'
@@ -177,6 +177,18 @@ async function ocQuote(ctx: Ctx, n: StellarDeployment, d: { assetId: string; rec
   })
 }
 
+/**
+ * The naira that puts at least `bridgeIn` USDC units (7 dp) into the bridge, after Klyro's buy fee and bridge fee,
+ * with 2% for the rate moving, rounded up to ₦100. Display only: the next quote checks it again.
+ */
+export function minNgn(ctx: Ctx, rate: number, bridgeIn: bigint) {
+  const need = Number(bridgeIn) / 1e7
+  const bps = ctx.cfg.STELLAR_BRIDGE_FEE_BPS / 10_000
+  const delivered = Math.max(need + ctx.cfg.BUY_BRIDGE_FEE_USDC, need / (1 - bps))
+  const usdc = delivered / (1 - ctx.cfg.STELLAR_ONRAMP_FEE_BPS / 10_000)
+  return Math.ceil((usdc * rate * 1.02) / 100) * 100
+}
+
 /** XLM and Bitcoin purchases are new routes: until they have a track record, one order may be at most BUY_NEW_ROUTE_MAX_NGN. */
 export function assertRouteCap(ctx: Ctx, d: { assetId: string; chain: string }, amountNgn: number) {
   const max = ctx.cfg.BUY_NEW_ROUTE_MAX_NGN
@@ -223,7 +235,11 @@ export async function buyQuote(ctx: Ctx, address: string, amountNgn: number, ass
       to: { chain: d.chain, chainName: d.chainName, symbol: d.symbol, recipient: d.recipient },
     }
   }
-  const q = await ocQuote(ctx, n, d, s.bridgeIn, true)
+  const q = await ocQuote(ctx, n, d, s.bridgeIn, true).catch((e: unknown) => {
+    const m = e instanceof ApiError ? /at least (\d+)/i.exec(e.message) : null
+    if (m) throw bad(`₦${amountNgn.toLocaleString('en-NG')} is too little to buy ${d.symbol}: the network that delivers it has a minimum. Buy at least ₦${minNgn(ctx, s.rate, BigInt(m[1])).toLocaleString('en-NG')}.`, 'below_minimum')
+    throw e
+  })
   return {
     amountNgn,
     rate: s.rate,
