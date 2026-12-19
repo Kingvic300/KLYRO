@@ -6,8 +6,10 @@ import { ArrowDownUp, ArrowUpRight, Check, ChevronDown, Search, X } from 'lucide
 import { Button, PageHead, Panel, Segmented, cx, Skeleton, SkeletonPanel } from '../../components/ui'
 import { maxSpend } from '../../lib/max'
 import { SuiSend, useSuiHome } from '../../components/SuiSend'
-import { COINGECKO, bridge, evmWallet, market, myAddress, receiveCrypto, starknetSwap, stellarSwap, sui, type BridgeDestination } from '../../lib/stellar'
+import { BtcSwap } from '../../components/BtcSwap'
+import { COINGECKO, bridge, btc, evmWallet, market, myAddress, receiveCrypto, starknetSwap, stellarSwap, sui, type BridgeDestination } from '../../lib/stellar'
 import { HeldSwap, type HeldCoin } from '../../components/HeldSwap'
+import type { ReceiveSource } from '../../lib/stellar'
 import { StellarGate } from '../../components/StellarGate'
 import { MakeBitcoin } from '../../components/MakeBitcoin'
 import { ownAddressFor } from '../../lib/ownAddress'
@@ -59,6 +61,31 @@ const heldKey = (c: HeldCoin) => `${c.network.id}:${c.symbol}`
 /** EVM network ids, as 1Click names the same chains. */
 const ONECLICK_CHAIN: Record<string, string> = { ethereum: 'eth', base: 'base', monad: 'monad', arbitrum: 'arb', optimism: 'op', polygon: 'pol', avalanche: 'avax' }
 
+interface BtcHeld {
+  address: string
+  sats: number
+  source: ReceiveSource
+}
+/** The wallet's own Bitcoin, when it has some and the bridge takes it. */
+function useBtcHeld(): BtcHeld | null {
+  const [held, setHeld] = useState<BtcHeld | null>(null)
+  useEffect(() => {
+    const wallet = myAddress()
+    if (!wallet) return
+    let live = true
+    Promise.all([btc.get(wallet), receiveCrypto.options()])
+      .then(([w, opts]) => {
+        const source = opts.available ? opts.sources.find((x) => x.chain === 'btc' && x.symbol === 'BTC') : undefined
+        if (live && w.enabled && w.address && w.sats > 0 && source) setHeld({ address: w.address, sats: w.sats, source })
+      })
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [])
+  return held
+}
+
 /** Coins the EVM wallet holds that the bridge can turn into USDC in Klyro. */
 function useHeldCoins(): HeldCoin[] {
   const [held, setHeld] = useState<HeldCoin[]>([])
@@ -89,7 +116,7 @@ function useHeldCoins(): HeldCoin[] {
 }
 
 /** Pick a token: one in your wallet, or (for what you receive) a token on another chain, which opens the bridge. Search and chain chips narrow the list. */
-function TokenSheet({ side, current, tokens, held = [], onHeld, onPick, onOther, onGnot, onClose }: { side: 'pay' | 'receive'; current: Tok | 'GNOT' | string; held?: HeldCoin[]; onHeld?: (c: HeldCoin) => void; onGnot: () => void; tokens: Tok[]; onPick: (a: Tok) => void; onOther: (d: BridgeDestination) => void; onClose: () => void }) {
+function TokenSheet({ side, current, tokens, held = [], onHeld, btcHeld, onBtc, onPick, onOther, onGnot, onClose }: { side: 'pay' | 'receive'; current: Tok | 'GNOT' | string; held?: HeldCoin[]; onHeld?: (c: HeldCoin) => void; btcHeld?: BtcHeld | null; onBtc?: () => void; onGnot: () => void; tokens: Tok[]; onPick: (a: Tok) => void; onOther: (d: BridgeDestination) => void; onClose: () => void }) {
   const [dests, setDests] = useState<BridgeDestination[] | null>(side === 'receive' ? null : [])
   const [q, setQ] = useState('')
   const [chain, setChain] = useState<string | null>(null)
@@ -206,6 +233,7 @@ function TokenSheet({ side, current, tokens, held = [], onHeld, onPick, onOther,
                   held
                     .filter((c) => hit(c.symbol, c.network.name))
                     .map((c) => row(heldKey(c), c.symbol, c.network.name, c.symbol, `${+Number(c.balance).toFixed(6)} on ${c.network.name}, to USDC in Klyro`, current === heldKey(c), () => onHeld?.(c)))}
+                {side === 'pay' && btcHeld && hit('BTC', 'Bitcoin') && row('BTC', 'BTC', 'Bitcoin', 'BTC', `${btcHeld.sats / 1e8} on Bitcoin, to USDC in Klyro`, current === 'BTC', () => onBtc?.())}
                 {side === 'pay' && row('GNOT', 'GNOT', 'Gno', 'GNOT', 'Gno.land, to USDC on Solana', current === 'GNOT', onGnot)}
               </ul>
             </>
@@ -337,6 +365,8 @@ function StellarSwap() {
   const [dest, setDest] = useState<{ assetId: string; to: string; chain: string; symbol: string; chainName: string; own: boolean } | null>(null)
   const held = useHeldCoins()
   const [heldOn, setHeldOn] = useState<HeldCoin | null>(null)
+  const btcHeld = useBtcHeld()
+  const [btcOn, setBtcOn] = useState(false)
   const [gnot, setGnot] = useState(() => new URLSearchParams(location.search).get('from')?.toUpperCase() === 'GNOT')
   const [makeBtc, setMakeBtc] = useState<BridgeDestination | null>(null)
   const rate = useNgnRate()
@@ -551,18 +581,27 @@ function StellarSwap() {
       {picking && (
         <TokenSheet
           side={picking}
-          current={gnot ? 'GNOT' : heldOn ? heldKey(heldOn) : picking === 'pay' ? from : to}
+          current={gnot ? 'GNOT' : btcOn ? 'BTC' : heldOn ? heldKey(heldOn) : picking === 'pay' ? from : to}
           tokens={tokens}
           held={held}
-          onHeld={(c) => (setPicking(null), setGnot(false), setHeldOn(c))}
-          onPick={(a) => (setGnot(false), setHeldOn(null), pick(picking, a))}
+          onHeld={(c) => (setPicking(null), setGnot(false), setBtcOn(false), setHeldOn(c))}
+          btcHeld={btcHeld}
+          onBtc={() => (setPicking(null), setGnot(false), setHeldOn(null), setBtcOn(true))}
+          onPick={(a) => (setGnot(false), setHeldOn(null), setBtcOn(false), pick(picking, a))}
           onOther={onOther}
-          onGnot={() => (setPicking(null), setHeldOn(null), setGnot(true))}
+          onGnot={() => (setPicking(null), setHeldOn(null), setBtcOn(false), setGnot(true))}
           onClose={() => setPicking(null)}
         />
       )}
     </AnimatePresence>
   )
+  if (btcOn && btcHeld)
+    return (
+      <>
+        {sheet}
+        <BtcSwap from={btcHeld.address} source={btcHeld.source} onPick={() => setPicking('pay')} onDone={() => setBtcOn(false)} />
+      </>
+    )
   if (heldOn)
     return (
       <>
