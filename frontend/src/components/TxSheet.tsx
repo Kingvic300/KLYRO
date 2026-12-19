@@ -10,6 +10,7 @@ import { toast } from './Toast'
 import { myAddress, short, stellar, type Dispute, type DisputeReason } from '../lib/stellar'
 import { txTransitionName } from '../lib/viewTransition'
 import type { Row } from '../pages/app/StellarActivity'
+import { savePaymentNote, usePaymentNotes } from '../lib/paymentNotes'
 
 type Receipt = Awaited<ReturnType<typeof stellar.receipt>>
 
@@ -165,6 +166,10 @@ function Body({ row, ngn }: { row: Row; ngn: number | null }) {
         })}
       </ol>
 
+      {row.status === 'pending' && <NotKnownYet row={row} />}
+
+      <YourReference id={row.id} />
+
       <dl className="divide-y divide-line rounded-2xl border border-line text-sm">
         {memo && <Line k="Note">{memo}</Line>}
         <Line k="Type">{row.refund === 'back' ? 'Refund' : row.refund === 'sent' ? 'Payment, refunded' : row.dir === 'in' ? 'Money in' : row.kind === 'bill' ? 'Bill' : row.kind === 'cashout' ? 'Cash out to bank' : row.kind === 'bridge' ? 'Sent to another chain' : 'Payment'}</Line>
@@ -313,6 +318,85 @@ function DisputeStatus({ d }: { d: Dispute }) {
         {open ? 'Reported. Klyro is looking into it.' : d.status === 'resolved' ? 'Your report was resolved' : 'Your report was answered'}
       </p>
       {d.answer && <p className="mt-1.5 text-dim [overflow-wrap:anywhere]">{d.answer}</p>}
+    </div>
+  )
+}
+
+/** Common tags, offered first; any other word works too. */
+const TAGS = ['Rent', 'Food', 'Family', 'Business', 'Transport', 'Bills', 'Savings']
+
+/** The person's own reference and tag for this payment: shown under it in activity, on every device, to no one else. */
+function YourReference({ id }: { id: string }) {
+  const saved = usePaymentNotes()[id]
+  const [note, setNote] = useState(saved?.note ?? '')
+  const [tag, setTag] = useState(saved?.tag ?? '')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    setNote(saved?.note ?? '')
+    setTag(saved?.tag ?? '')
+  }, [saved?.note, saved?.tag])
+  const changed = note.trim() !== (saved?.note ?? '') || tag.trim() !== (saved?.tag ?? '')
+  const save = async () => {
+    setBusy(true)
+    try {
+      await savePaymentNote(id, note.trim(), tag.trim())
+      toast.success(note.trim() || tag.trim() ? 'Saved' : 'Removed')
+    } catch (e) {
+      toast.error('Not saved', (e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="space-y-2 rounded-2xl border border-line p-3.5 text-sm">
+      <p className="text-xs font-medium text-dim">Your reference, only you see it</p>
+      <input value={note} onChange={(e) => setNote(e.target.value.slice(0, 140))} placeholder="e.g. December rent, invoice 042" aria-label="Your reference for this payment" className="h-10 w-full rounded-xl bg-raise px-3 outline-none placeholder:text-faint focus:ring-2 focus:ring-line-strong" />
+      <div className="flex flex-wrap gap-1.5">
+        {[...new Set([...(tag && !TAGS.includes(tag) ? [tag] : []), ...TAGS])].map((t) => (
+          <button key={t} type="button" onClick={() => setTag(tag === t ? '' : t)} aria-pressed={tag === t} className={cx('rounded-full border px-2.5 py-1 text-xs', tag === t ? 'border-fg bg-fg text-ink' : 'border-line text-dim hover:text-fg')}>
+            {t}
+          </button>
+        ))}
+      </div>
+      {changed && (
+        <Button variant="primary" className="h-9 w-full text-sm" disabled={busy} onClick={save}>
+          {busy ? 'Saving…' : 'Save'}
+        </Button>
+      )}
+    </div>
+  )
+}
+
+/**
+ * A payment Klyro has not seen settle. A send that timed out is unknown, not failed: say so, and let the person ask the
+ * network directly. Klyro never retries one until the network has answered.
+ */
+function NotKnownYet({ row }: { row: Row }) {
+  const [busy, setBusy] = useState(false)
+  const [answer, setAnswer] = useState<string | null>(null)
+  const old = Date.now() - row.at > 5 * 60_000
+  const check = async () => {
+    if (!row.tx) return
+    setBusy(true)
+    try {
+      const r = await stellar.receipt(row.tx)
+      setAnswer(r.status === 'confirmed' ? 'The network has it: this payment went through. Your activity catches up shortly.' : r.status === 'failed' ? 'The network says this payment failed. Nothing left your account.' : 'The network has not settled it yet. Check again in a minute.')
+    } catch {
+      setAnswer('The network has no record of it yet. If it never appears, nothing left your account.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="space-y-2 rounded-2xl border border-warn/40 bg-warn/10 p-3.5 text-sm">
+      <p className="font-medium text-warn">{old ? "We don't know yet if this went through" : 'Waiting for the network'}</p>
+      <p className="text-xs text-dim">{old ? "Nothing is lost. Don't send it again yet: Klyro checks the network before it retries or refunds." : 'This usually takes a few seconds.'}</p>
+      {answer && <p className="text-xs">{answer}</p>}
+      {row.tx && old && (
+        <Button className="h-9 w-full text-sm" disabled={busy} onClick={check}>
+          {busy ? 'Checking…' : 'Check the network'}
+        </Button>
+      )}
     </div>
   )
 }

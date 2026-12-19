@@ -670,6 +670,13 @@ export interface ReceiveOrder {
   deadline: string
   createdAt: string
 }
+/** The wallet's own notes and tags on its payments, private to it and on every device. */
+export const paymentNotes = {
+  list: (address: string) => call<{ items: { id: string; note: string; tag: string; updatedAt: string }[] }>('GET', `/v1/stellar/accounts/${address}/notes`, undefined, true),
+  put: (address: string, id: string, body: { note: string; tag: string }) =>
+    call<{ item?: { id: string; note: string; tag: string; updatedAt: string }; removed?: boolean }>('PUT', `/v1/stellar/accounts/${address}/notes/${encodeURIComponent(id)}`, body, true),
+}
+
 /** Receiving BTC, USDT, USDC and MON from other chains as USDC in the account (NEAR Intents 1Click). */
 export const receiveCrypto = {
   options: () => call<{ available: boolean; reason?: string; sources: ReceiveSource[]; feeBps?: number; flatUsdc?: number }>('GET', '/v1/stellar/receive/options'),

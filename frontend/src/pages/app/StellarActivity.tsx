@@ -1,3 +1,4 @@
+import { usePaymentNotes } from '../../lib/paymentNotes'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { motion, useMotionValue, useTransform } from 'motion/react'
@@ -247,6 +248,7 @@ const dayLabel = (t: number) => {
 export function HistoryRows({ rows, actions = true }: { rows: Row[]; actions?: boolean }) {
   const price = useNgnPrices()
   const [open, setOpen] = useState<Row | null>(null)
+  const notes = usePaymentNotes()
   const ngnOf = (r: Row) => {
     const per = price(r.asset)
     return r.ngn ?? (r.amount && per ? Number(r.amount) * per : null)
@@ -276,6 +278,12 @@ export function HistoryRows({ rows, actions = true }: { rows: Row[]; actions?: b
                       {r.via ? ` ${r.via}` : ''}
                       {r.status === 'failed' ? ', failed' : r.status === 'pending' ? ', pending' : ''}
                     </span>
+                    {(notes[r.id]?.note || notes[r.id]?.tag) && (
+                      <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs">
+                        {notes[r.id]!.tag && <span className="shrink-0 rounded-md bg-raise px-1.5 font-medium text-fg">{notes[r.id]!.tag}</span>}
+                        {notes[r.id]!.note && <span className="truncate text-dim">Ref: {notes[r.id]!.note}</span>}
+                      </span>
+                    )}
                   </span>
                 </button>
                 {actions && r.again && (
@@ -399,6 +407,17 @@ function HistoryBody({ filter, setFilter }: { filter: Filter; setFilter: (f: Fil
     return { n: mine.length, ngn }
   }
   const ready = !!history.tl.data
+  // Money out this month, by the tags the person gave their payments.
+  const notes = usePaymentNotes()
+  const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime()
+  const byTag = new Map<string, number>()
+  for (const r of history.rows) {
+    const tag = notes[r.id]?.tag
+    if (!tag || r.dir !== 'out' || r.status === 'failed' || r.at < monthStart) continue
+    const per = price(r.asset)
+    byTag.set(tag, (byTag.get(tag) ?? 0) + (r.ngn ?? (r.amount && per ? Number(r.amount) * per : 0)))
+  }
+  const tags = [...byTag.entries()].sort((a, b) => b[1] - a[1])
   const tabs = [
     { id: 'all' as const, label: 'All' },
     { id: 'in' as const, label: 'Money in', short: 'In', Icon: ArrowDownLeft, ...totals('in') },
@@ -429,6 +448,16 @@ function HistoryBody({ filter, setFilter }: { filter: Filter; setFilter: (f: Fil
           </button>
         ))}
       </div>
+      {tags.length > 0 && (
+        <div className="mt-3 flex flex-wrap items-center gap-1.5 px-1 text-xs">
+          <span className="text-faint">Out this month by tag</span>
+          {tags.map(([t, n]) => (
+            <span key={t} className="rounded-full bg-raise px-2.5 py-1">
+              <span className="font-medium">{t}</span> <span className="num text-dim">{naira0.format(n)}</span>
+            </span>
+          ))}
+        </div>
+      )}
       <HistoryList filter={filter} history={history} />
     </>
   )

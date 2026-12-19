@@ -84,6 +84,8 @@ import { SponsorService } from './service/sponsor.service'
 import { StellarService } from './service/stellar.service'
 import { StellarEmailService } from './service/stellar-email.service'
 import { StellarEmailController } from './controller/stellar-email.controller'
+import { PaymentNotesService } from './service/payment-notes.service'
+import { PaymentNotesController } from './controller/payment-notes.controller'
 import { PaymentsService } from './service/payments.service'
 import { CrossChainService } from './service/cross-chain.service'
 import { CrossChainController, WalletCrossChainController } from './controller/cross-chain.controller'
@@ -124,6 +126,7 @@ export class AppModule {
         OgController,
         StellarController,
         StellarEmailController,
+        PaymentNotesController,
         WalletPaymentsController,
         ConnectPaymentsController,
         CrossChainController,
@@ -185,6 +188,7 @@ export class AppModule {
         HealthService,
         StellarService,
         StellarEmailService,
+        PaymentNotesService,
         PaymentsService,
         CrossChainService,
         BillsService,

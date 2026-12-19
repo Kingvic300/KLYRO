@@ -1076,12 +1076,13 @@ export class StellarService {
     const { rows } = await ctx.db.query(`select address, kind, title, detail, status, at from stellar_events where tx_hash = $1 and kind = 'transfer' order by id limit 1`, [h])
     const e = rows[0]
     if (!e) throw notFound('No Klyro payment with that hash.')
+    // Not found on the RPC (too old for its retention, or never landed): the stored status stands, never "confirmed".
     let onchain: string = 'unknown'
     try {
       const t = await server(n).getTransaction(h)
-      onchain = t.status === rpc.Api.GetTransactionStatus.SUCCESS ? 'confirmed' : t.status === rpc.Api.GetTransactionStatus.FAILED ? 'failed' : 'confirmed'
+      onchain = t.status === rpc.Api.GetTransactionStatus.SUCCESS ? 'confirmed' : t.status === rpc.Api.GetTransactionStatus.FAILED ? 'failed' : 'unknown'
     } catch {
-      /* rpc retention passed; the stored status stands */
+      /* the RPC did not answer; the stored status stands */
     }
     return { hash: h, network: n.name, from: e.address, title: e.title, payments: e.detail?.effects ?? [], status: onchain === 'unknown' ? e.status : onchain, at: e.at.toISOString(), feePaidBy: e.detail?.feeMode === 'usdc' || e.detail?.feeMode === 'later' ? 'you' : 'Klyro', appFee: e.detail?.appFee ?? null, explorer: explorerTx(n, h) }
   }
