@@ -515,3 +515,21 @@ select:-webkit-autofill {
     }
   }
 }
+
+/* Headlines break into even lines, and paragraphs avoid a lone last word. */
+@layer base {
+  h1, h2, h3, h4, [role='heading'] {
+    text-wrap: balance;
+  }
+  p, li, dd, figcaption {
+    text-wrap: pretty;
+  }
+}
+
+/* Continuous (squircle) corners where the browser draws them, on the larger rounded surfaces. Elsewhere,
+   ordinary rounded corners. Only the shape changes: each element keeps its own radius. */
+@supports (corner-shape: squircle) {
+  .card, .glass, [class*='rounded-2xl'], [class*='rounded-3xl'], [class*='rounded-[2'] {
+    corner-shape: squircle;
+  }
+}
