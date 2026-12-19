@@ -38,7 +38,7 @@ export class BridgeController {
     return this.svc.getAccountsByAddressBridgeById(id, wallet)
   }
 
-  /** Receiving BTC, USDT and USDC from other chains, as USDC in the account. */
+  /** Receiving BTC, USDT, USDC and MON from other chains, as USDC in the account. */
   @Get('receive/options')
   getReceiveOptions() {
     return this.svc.getReceiveOptions()

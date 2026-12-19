@@ -4,7 +4,7 @@
  *
  * Sending picks the route itself: USDC to a chain Circle's CCTP reaches goes through CCTP (burned on
  * Stellar, Circle's own USDC minted there); every other token or chain goes through the NEAR Intents
- * bridge. Bringing in (BTC, USDT, USDC from elsewhere) always arrives as USDC on Stellar.
+ * bridge. Bringing in (BTC, USDT, USDC, MON from elsewhere) always arrives as USDC on Stellar.
  */
 import { useMySolana } from '../../lib/solanaWallet'
 import { useEffect, useMemo, useState } from 'react'
@@ -398,7 +398,7 @@ const usualTime = (chain?: string) => (chain === 'btc' ? '20 to 60 minutes' : 'a
 /** The route in three plain steps, before anything is asked. */
 function HowItWorks({ symbol = 'crypto', chainName = 'its network', chain }: { symbol?: string; chainName?: string; chain?: string }) {
   const steps = [
-    ['Say how much', `Tell us how much ${symbol} you'll send. You get a one-time address for it.`],
+    ['Get an address', `Say how much ${symbol} you'll send, or leave it blank if you're not sure. You get a one-time address.`],
     ['Send it', `Send the ${symbol} on ${chainName} to that address, from any wallet or exchange.`],
     ['Get dollars', `It's swapped for you and lands in your balance as USDC, usually in ${usualTime(chain)}.`],
   ]
@@ -503,10 +503,10 @@ export function ReceiveFlow({ source }: { source?: string } = {}) {
           {order.status === 'awaiting_deposit' && (
           <>
           <p className="text-sm">
-            Send exactly{' '}
+            {order.flexible ? 'Send any amount from' : 'Send exactly'}{' '}
             <span className="font-mono font-semibold">
               {order.amount} {order.from.symbol}
-            </span>{' '}
+            </span>{order.flexible ? ' up' : ''}{' '}
             on <b>{order.from.chainName}</b> to this address, once, before {new Date(order.deadline).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.
           </p>
           <div className="flex flex-col items-center gap-4 rounded-2xl bg-raise/60 p-4 sm:flex-row sm:items-start">
@@ -522,14 +522,14 @@ export function ReceiveFlow({ source }: { source?: string } = {}) {
             </div>
           </div>
           <dl className="divide-y divide-line rounded-2xl bg-raise/60 text-sm">
-            <Line k="You get" v={<span className="font-display text-base font-semibold tabular-nums">≈ {order.expectedUsdc} USDC</span>} sub={`At least ${order.minUsdc}, after Klyro's ${(order.klyroFeeBps / 100).toFixed(2)}%${Number(order.klyroFlatUsdc) ? ` + ${order.klyroFlatUsdc} USDC` : ''}`} />
+            <Line k="You get" v={<span className="font-display text-base font-semibold tabular-nums">{order.flexible ? 'What arrives, as' : `≈ ${order.expectedUsdc}`} USDC</span>} sub={`At least ${order.minUsdc}, after Klyro's ${(order.klyroFeeBps / 100).toFixed(2)}%${Number(order.klyroFlatUsdc) ? ` + ${order.klyroFlatUsdc} USDC` : ''}`} />
             <Line k="Refunds go to" v={<span className="font-mono text-xs">{short(order.refundTo)}</span>} />
           </dl>
           <p className="flex gap-2 rounded-xl border border-warn/40 bg-warn/10 px-3 py-2 text-xs text-warn">
             <TriangleAlert className="size-4 shrink-0" /> Only {order.from.symbol} on {order.from.chainName}. Another token or network is lost, or refunded to {short(order.refundTo)}, not to Klyro.
           </p>
           <p className="rounded-xl bg-raise/60 px-3 py-2 text-xs text-dim">
-            <b className="text-fg">Sending from an exchange?</b> Most take a withdrawal fee out of what you send. Add it on top so exactly {order.amount} {order.from.symbol} arrives, or the swap may stop and refund.
+            <b className="text-fg">Sending from an exchange?</b> Most take a withdrawal fee out of what you send. Add it on top so {order.flexible ? 'at least' : 'exactly'} {order.amount} {order.from.symbol} arrives, or the swap may stop and refund.
           </p>
           <InProgress o={order} />
           <p className="text-center text-xs text-dim">This page updates by itself. Usually done in {usualTime(order.from.chain)} after you send.</p>
@@ -568,7 +568,7 @@ export function ReceiveFlow({ source }: { source?: string } = {}) {
   const go = async () => {
     setBusy(true)
     try {
-      const r = await receiveCrypto.create(address, { sourceAsset: src, amount: amount.trim(), refundTo: refund.trim() })
+      const r = await receiveCrypto.create(address, { sourceAsset: src, ...(amount.trim() ? { amount: amount.trim() } : {}), refundTo: refund.trim() })
       setOrder(r.order)
       setAmount('')
       changed()
@@ -585,7 +585,7 @@ export function ReceiveFlow({ source }: { source?: string } = {}) {
       <div className="space-y-4 p-5">
         <HowItWorks symbol={s?.symbol} chainName={s?.chainName} chain={s?.chain} />
         {!source && <Select label="Send from" value={src} onChange={setSrc} options={opts.sources.map((x) => ({ value: x.assetId, label: `${x.symbol} on ${x.chainName}` }))} />}
-        <Field label="Amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} suffix={s?.symbol} hint={s?.symbol === 'BTC' ? 'The bridge sets a minimum, about 0.000083 BTC (around $4) right now.' : 'The bridge sets a small minimum; it tells you if the amount is too low.'} />
+        <Field label="Amount (optional)" placeholder="Not sure? Leave it blank" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} suffix={s?.symbol} hint="Leave it blank to send any amount above the bridge's small minimum. You get whatever arrives, as USDC." />
         <Field
           label={`Your ${s?.chainName ?? ''} address, for refunds`}
           placeholder={s?.chain === 'btc' ? 'bc1…' : s?.chain === 'tron' ? 'T…' : 'Your address there'}
@@ -593,7 +593,7 @@ export function ReceiveFlow({ source }: { source?: string } = {}) {
           onChange={(e) => setRefund(cleanAddress(e.target.value))}
           hint="Only used if something goes wrong: if the swap can't finish, the coins go back here. Use an address you control, not an exchange deposit address."
         />
-        <Button variant="primary" className="w-full" disabled={busy || !s || !(Number(amount) > 0) || refund.trim().length < 20} onClick={go}>
+        <Button variant="primary" className="w-full" disabled={busy || !s || (amount.trim() !== '' && !(Number(amount) > 0)) || refund.trim().length < 20} onClick={go}>
           {busy ? 'Getting an address…' : 'Get deposit address'}
         </Button>
         <p className="text-xs text-dim">

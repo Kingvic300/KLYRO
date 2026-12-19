@@ -337,7 +337,7 @@ export class BridgeService {
     return { order: publicOrder(o) }
   }
 
-  /** What can be received from other chains (BTC, USDT, USDC), as USDC in the account. */
+  /** What can be received from other chains (BTC, USDT, USDC, MON), as USDC in the account. */
   async getReceiveOptions() {
     const why = bridgeOff(this.ctx)
     if (why) return { available: false, reason: why, sources: [] }
@@ -346,7 +346,7 @@ export class BridgeService {
 
   async postReceive(wallet: string, body: Reader) {
     await rateLimit(this.ctx.redis, `bridge:in:${wallet}`, 20, 3600)
-    const i = body(z.object({ sourceAsset: z.string().max(200), amount: z.string().trim().max(30), refundTo: z.string().trim().max(120) }))
+    const i = body(z.object({ sourceAsset: z.string().max(200), amount: z.string().trim().max(30).optional(), refundTo: z.string().trim().max(120) }))
     return quoteIn(this.ctx, wallet, i)
   }
 

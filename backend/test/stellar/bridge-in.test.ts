@@ -29,6 +29,10 @@ const TOKENS = [
   { assetId: 'nep141:btc.omft.near', blockchain: 'btc', symbol: 'BTC', decimals: 8 },
   { assetId: 'nep141:aptos-btc', blockchain: 'aptos', symbol: 'BTC', decimals: 8 },
   { assetId: 'nep141:tron-usdt', blockchain: 'tron', symbol: 'USDT', decimals: 6 },
+  { assetId: 'nep245:monad-mon', blockchain: 'monad', symbol: 'MON', decimals: 18 },
+  { assetId: 'nep245:bsc-mon', blockchain: 'bsc', symbol: 'MON', decimals: 18 },
+  { assetId: 'nep141:base-eth', blockchain: 'base', symbol: 'ETH', decimals: 18 },
+  { assetId: 'nep141:sol-eth', blockchain: 'sol', symbol: 'ETH', decimals: 8 },
   { assetId: 'nep245:stellar-usdc', blockchain: 'stellar', symbol: 'USDC', decimals: 7 },
   { assetId: 'nep141:stellar-xlm', blockchain: 'stellar', symbol: 'XLM', decimals: 7 },
 ]
@@ -65,9 +69,9 @@ describe('receiving from other chains', () => {
   const row = async (id: string) => (await ctx.db.query('select * from bridge_in_orders where id = $1', [id])).rows[0]
   const btc = () => quoteIn(ctx, ME, { sourceAsset: 'nep141:btc.omft.near', amount: '0.003', refundTo: 'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh' })
 
-  it('offers native BTC and USDT, never wrapped BTC', async () => {
+  it('offers native BTC, ETH, MON and USDT, never wrapped copies', async () => {
     const s = await sources(ctx)
-    expect(s.map((x) => `${x.symbol}@${x.chain}`)).toEqual(['BTC@btc', 'USDT@tron'])
+    expect(s.map((x) => `${x.symbol}@${x.chain}`)).toEqual(['BTC@btc', 'ETH@base', 'MON@monad', 'USDT@tron'])
   })
 
   it('quotes to the paymaster with the sender as refund address; refuses a bad refund address', async () => {
@@ -83,6 +87,22 @@ describe('receiving from other chains', () => {
       String(url).endsWith('/v0/quote') ? new Response(JSON.stringify({ message: 'Amount is too low for bridge, try at least 8300' }), { status: 400 }) : real(url, init)) as typeof fetch
     try {
       await expect(btc()).rejects.toThrow("That is below the bridge's minimum. Send at least 0.000083 BTC.")
+    } finally {
+      ctx.fetch = real
+    }
+  })
+
+  it('with no amount, quotes FLEX_INPUT at the minimum and takes any deposit above it', async () => {
+    const real = ctx.fetch
+    let calls = 0
+    ctx.fetch = (async (url: string, init?: RequestInit) => {
+      if (String(url).endsWith('/v0/quote') && calls++ === 0) return new Response(JSON.stringify({ message: 'Amount is too low for bridge, try at least 8300' }), { status: 400 })
+      return real(url, init)
+    }) as typeof fetch
+    try {
+      const { order } = await quoteIn(ctx, ME, { sourceAsset: 'nep141:btc.omft.near', refundTo: 'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh' })
+      expect(world.quotes.at(-1)).toMatchObject({ swapType: 'FLEX_INPUT', amount: '8300' })
+      expect(order).toMatchObject({ flexible: true, amount: '0.000083' })
     } finally {
       ctx.fetch = real
     }
