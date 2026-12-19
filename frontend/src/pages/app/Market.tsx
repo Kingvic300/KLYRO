@@ -245,7 +245,7 @@ export function Detail({ id, onBack, head }: { id: string; onBack: () => void; h
               )}
               <div className="mt-3"><Freshness a={h.data ?? d.data} /></div>
             </Panel>
-            {coin.description && <Panel><h3 className="mb-1 text-sm font-medium">About {coin.name}</h3><p className="text-sm leading-relaxed text-dim">{coin.description}</p></Panel>}
+            {coin.description && <About name={coin.name} text={coin.description} />}
           </div>
           <div className="space-y-4">
             <Panel>
@@ -395,5 +395,23 @@ export default function Market() {
       </div>
       <CoinGeckoNote className="mt-4" what="Prices, charts, movers and market caps." />
     </div>
+  )
+}
+
+/** A coin's description: a few lines, the rest one tap away. */
+function About({ name, text }: { name: string; text: string }) {
+  const [all, setAll] = useState(false)
+  const long = text.length > 320
+  return (
+    <Panel label={`About ${name}`}>
+      <div className="p-5">
+        <p className={cx('max-w-[70ch] text-sm leading-relaxed text-dim', long && !all && 'line-clamp-4')}>{text}</p>
+        {long && (
+          <button type="button" onClick={() => setAll((a) => !a)} className="mt-2 text-sm font-medium text-acid-ink">
+            {all ? 'Show less' : 'Read more'}
+          </button>
+        )}
+      </div>
+    </Panel>
   )
 }

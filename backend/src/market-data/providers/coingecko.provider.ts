@@ -38,7 +38,23 @@ const safeUrl = (u: unknown): string | null => {
   }
 }
 /** Descriptions arrive as HTML from a third party: keep the words, drop the markup. */
-const text = (html: unknown, max = 1200) => (typeof html === 'string' ? html.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim().slice(0, max) : '')
+/** Plain text from CoinGecko's HTML, at most `max` characters, ending on a whole sentence (or word), never mid-word. */
+export const text = (html: unknown, max = 1200) => {
+  if (typeof html !== 'string') return ''
+  const t = html
+    .replace(/<[^>]*>/g, '')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&nbsp;/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (t.length <= max) return t
+  const cut = t.slice(0, max)
+  const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? '))
+  if (end > max * 0.5) return cut.slice(0, end + 1)
+  return `${cut.slice(0, cut.lastIndexOf(' '))}…`
+}
 
 const DAYS: Record<Exclude<Period, '1h'>, string> = { '24h': '1', '7d': '7', '30d': '30', '90d': '90', '1y': '365', all: 'max' }
 
