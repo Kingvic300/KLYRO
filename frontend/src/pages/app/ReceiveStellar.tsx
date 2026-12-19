@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { DoneButton } from '../../components/DoneButton'
 import { Link, useSearchParams } from 'react-router-dom'
 import { motion } from 'motion/react'
 import { AlertTriangle, Check, CheckCircle2, ChevronRight, Copy, Share2 } from 'lucide-react'
@@ -22,7 +21,6 @@ export default function Receive() {
       <PageHead title="Receive">Get money in from an exchange or any wallet. To ask for a set amount, send a payment request instead.</PageHead>
       <StellarGate>
         <ReceiveCard />
-        <DoneButton />
       </StellarGate>
     </>
   )

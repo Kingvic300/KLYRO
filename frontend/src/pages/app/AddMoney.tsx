@@ -1,6 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Navigate, useSearchParams } from 'react-router-dom'
-import { DoneButton } from '../../components/DoneButton'
 import { StellarGate } from '../../components/StellarGate'
 import { useStarknetState } from '../../components/StarknetState'
 import { useSuiHome } from '../../components/SuiSend'
@@ -47,7 +46,6 @@ export default function AddMoney() {
             <MoneyIn />
           </div>
         </div>
-        <DoneButton />
       </StellarGate>
     </>
   )

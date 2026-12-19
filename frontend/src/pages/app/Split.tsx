@@ -1,6 +1,5 @@
 /** Split a bill: one payment link per person, and who has paid. */
 import { useEffect, useState } from 'react'
-import { DoneButton } from '../../components/DoneButton'
 import { useSearchParams } from 'react-router-dom'
 import { CheckCircle2, Plus, Split as SplitIcon, Trash2, X } from 'lucide-react'
 import { ShareButtons } from '../../components/ShareButtons'
@@ -23,7 +22,6 @@ export default function SplitPage() {
           <NewSplit />
           <Splits />
         </div>
-        <DoneButton />
       </StellarGate>
     </>
   )
