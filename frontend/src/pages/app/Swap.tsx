@@ -6,7 +6,8 @@ import { ArrowDownUp, ArrowUpRight, Check, ChevronDown, Search, X } from 'lucide
 import { Button, PageHead, Panel, Segmented, cx, Skeleton, SkeletonPanel } from '../../components/ui'
 import { maxSpend } from '../../lib/max'
 import { SuiSend, useSuiHome } from '../../components/SuiSend'
-import { COINGECKO, bridge, market, myAddress, starknetSwap, stellarSwap, sui, type BridgeDestination } from '../../lib/stellar'
+import { COINGECKO, bridge, evmWallet, market, myAddress, receiveCrypto, starknetSwap, stellarSwap, sui, type BridgeDestination } from '../../lib/stellar'
+import { HeldSwap, type HeldCoin } from '../../components/HeldSwap'
 import { StellarGate } from '../../components/StellarGate'
 import { MakeBitcoin } from '../../components/MakeBitcoin'
 import { ownAddressFor } from '../../lib/ownAddress'
@@ -55,8 +56,41 @@ function onePerCoin(list: BridgeDestination[]) {
   return [...best.values()]
 }
 
+const heldKey = (c: HeldCoin) => `${c.network.id}:${c.symbol}`
+/** EVM network ids, as 1Click names the same chains. */
+const ONECLICK_CHAIN: Record<string, string> = { ethereum: 'eth', base: 'base', monad: 'monad', arbitrum: 'arb', optimism: 'op', polygon: 'pol', avalanche: 'avax' }
+
+/** Coins the EVM wallet holds that the bridge can turn into USDC in Klyro. */
+function useHeldCoins(): HeldCoin[] {
+  const [held, setHeld] = useState<HeldCoin[]>([])
+  useEffect(() => {
+    const wallet = myAddress()
+    if (!wallet) return
+    let live = true
+    Promise.all([evmWallet.config(), receiveCrypto.options()])
+      .then(async ([cfg, opts]) => {
+        if (!cfg.enabled || !cfg.networks?.length || !opts.available) return
+        const home = await evmWallet.home(wallet)
+        const out: HeldCoin[] = []
+        for (const n of cfg.networks) {
+          const bal = home.networks.find((x) => x.id === n.id)?.balances ?? {}
+          for (const [asset, symbol] of [['native', n.native], ['USDC', 'USDC']] as const) {
+            const source = opts.sources.find((x) => x.chain === ONECLICK_CHAIN[n.id] && x.symbol === symbol)
+            if (source && Number(bal[symbol] ?? 0) > 0) out.push({ network: n, asset, symbol, balance: bal[symbol]!, source, from: home.address })
+          }
+        }
+        if (live) setHeld(out)
+      })
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [])
+  return held
+}
+
 /** Pick a token: one in your wallet, or (for what you receive) a token on another chain, which opens the bridge. Search and chain chips narrow the list. */
-function TokenSheet({ side, current, tokens, onPick, onOther, onGnot, onClose }: { side: 'pay' | 'receive'; current: Tok | 'GNOT'; onGnot: () => void; tokens: Tok[]; onPick: (a: Tok) => void; onOther: (d: BridgeDestination) => void; onClose: () => void }) {
+function TokenSheet({ side, current, tokens, held = [], onHeld, onPick, onOther, onGnot, onClose }: { side: 'pay' | 'receive'; current: Tok | 'GNOT' | string; held?: HeldCoin[]; onHeld?: (c: HeldCoin) => void; onGnot: () => void; tokens: Tok[]; onPick: (a: Tok) => void; onOther: (d: BridgeDestination) => void; onClose: () => void }) {
   const [dests, setDests] = useState<BridgeDestination[] | null>(side === 'receive' ? null : [])
   const [q, setQ] = useState('')
   const [chain, setChain] = useState<string | null>(null)
@@ -169,6 +203,10 @@ function TokenSheet({ side, current, tokens, onPick, onOther, onGnot, onClose }:
               <p className="px-3 pt-2 pb-1 text-xs font-medium text-faint">In your wallet</p>
               <ul>
                 {mine.map((t) => row(t, t, HOME_NET[t], t, `${NAMES[t]} on ${HOME_NET[t]}${ref[COINGECKO[t]!]?.usd ? `, about ${refUsd(ref[COINGECKO[t]!]!.usd)}` : ''}`, current === t, () => onPick(t)))}
+                {side === 'pay' &&
+                  held
+                    .filter((c) => hit(c.symbol, c.network.name))
+                    .map((c) => row(heldKey(c), c.symbol, c.network.name, c.symbol, `${+Number(c.balance).toFixed(6)} on ${c.network.name}, to USDC in Klyro`, current === heldKey(c), () => onHeld?.(c)))}
                 {side === 'pay' && row('GNOT', 'GNOT', 'Gno', 'GNOT', 'Gno.land, to USDC on Solana', current === 'GNOT', onGnot)}
               </ul>
             </>
@@ -298,6 +336,8 @@ function StellarSwap() {
   const [picking, setPicking] = useState<'pay' | 'receive' | null>(null)
   // A token on another chain: bridged to your own address there, right here (not sent from the Send page).
   const [dest, setDest] = useState<{ assetId: string; to: string; chain: string; symbol: string; chainName: string; own: boolean } | null>(null)
+  const held = useHeldCoins()
+  const [heldOn, setHeldOn] = useState<HeldCoin | null>(null)
   const [gnot, setGnot] = useState(() => new URLSearchParams(location.search).get('from')?.toUpperCase() === 'GNOT')
   const [makeBtc, setMakeBtc] = useState<BridgeDestination | null>(null)
   const rate = useNgnRate()
@@ -507,7 +547,30 @@ function StellarSwap() {
       setSending(false)
     }
   }
-  const sheet = <AnimatePresence>{picking && <TokenSheet side={picking} current={gnot ? 'GNOT' : picking === 'pay' ? from : to} tokens={tokens} onPick={(a) => (setGnot(false), pick(picking, a))} onOther={onOther} onGnot={() => (setPicking(null), setGnot(true))} onClose={() => setPicking(null)} />}</AnimatePresence>
+  const sheet = (
+    <AnimatePresence>
+      {picking && (
+        <TokenSheet
+          side={picking}
+          current={gnot ? 'GNOT' : heldOn ? heldKey(heldOn) : picking === 'pay' ? from : to}
+          tokens={tokens}
+          held={held}
+          onHeld={(c) => (setPicking(null), setGnot(false), setHeldOn(c))}
+          onPick={(a) => (setGnot(false), setHeldOn(null), pick(picking, a))}
+          onOther={onOther}
+          onGnot={() => (setPicking(null), setHeldOn(null), setGnot(true))}
+          onClose={() => setPicking(null)}
+        />
+      )}
+    </AnimatePresence>
+  )
+  if (heldOn)
+    return (
+      <>
+        {sheet}
+        <HeldSwap key={heldKey(heldOn)} coin={heldOn} onPick={() => setPicking('pay')} onDone={() => setHeldOn(null)} />
+      </>
+    )
   if (gnot)
     return (
       <>

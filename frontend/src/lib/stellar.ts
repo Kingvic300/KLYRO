@@ -652,6 +652,8 @@ export interface ReceiveOrder {
   id: string
   from: { chain: string; chainName: string; symbol: string }
   amount: string
+  /** No set amount: any deposit of at least `amount` is swapped. */
+  flexible?: boolean
   deposit: { address: string; memo: string | null }
   refundTo: string
   expectedUsdc: string
@@ -668,10 +670,10 @@ export interface ReceiveOrder {
   deadline: string
   createdAt: string
 }
-/** Receiving BTC, USDT and USDC from other chains as USDC in the account (NEAR Intents 1Click). */
+/** Receiving BTC, USDT, USDC and MON from other chains as USDC in the account (NEAR Intents 1Click). */
 export const receiveCrypto = {
   options: () => call<{ available: boolean; reason?: string; sources: ReceiveSource[]; feeBps?: number; flatUsdc?: number }>('GET', '/v1/stellar/receive/options'),
-  create: (address: string, body: { sourceAsset: string; amount: string; refundTo: string }) => call<{ order: ReceiveOrder; timeEstimateSecs: number | null }>('POST', `/v1/stellar/accounts/${address}/receive`, body, true),
+  create: (address: string, body: { sourceAsset: string; amount?: string; refundTo: string }) => call<{ order: ReceiveOrder; timeEstimateSecs: number | null }>('POST', `/v1/stellar/accounts/${address}/receive`, body, true),
   list: (address: string) => call<{ items: ReceiveOrder[] }>('GET', `/v1/stellar/accounts/${address}/receive`, undefined, true),
   get: (address: string, id: string) => call<{ order: ReceiveOrder }>('GET', `/v1/stellar/accounts/${address}/receive/${id}`, undefined, true),
 }
