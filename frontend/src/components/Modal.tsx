@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { useBackToClose } from '../lib/backToClose'
 import { motion, useReducedMotion } from 'motion/react'
 import { X } from 'lucide-react'
 import { haptic } from './Pro'
@@ -13,6 +14,7 @@ const isPhone = () => typeof window !== 'undefined' && window.matchMedia('(max-w
 export function Modal({ title, sub, icon, onClose, children, wide }: { title: string; sub?: ReactNode; icon?: ReactNode; onClose: () => void; children: ReactNode; wide?: boolean }) {
   const [phone] = useState(isPhone)
   const still = useReducedMotion()
+  useBackToClose(true, onClose)
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', k)

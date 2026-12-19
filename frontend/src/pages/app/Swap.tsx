@@ -1,4 +1,5 @@
 /** Swapping between tokens in the wallet, or into a token on another chain. */
+import { useBackToClose } from '../../lib/backToClose'
 import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { NetworkLogo, TokenLogo, hasTokenLogo } from '../../components/TokenLogo'
 import { AnimatePresence, motion } from 'motion/react'
@@ -118,6 +119,7 @@ function useHeldCoins(): HeldCoin[] {
 /** Pick a token: one in your wallet, or (for what you receive) a token on another chain, which opens the bridge. Search and chain chips narrow the list. */
 function TokenSheet({ side, current, tokens, held = [], onHeld, btcHeld, onBtc, onPick, onOther, onGnot, onClose }: { side: 'pay' | 'receive'; current: Tok | 'GNOT' | string; held?: HeldCoin[]; onHeld?: (c: HeldCoin) => void; btcHeld?: BtcHeld | null; onBtc?: () => void; onGnot: () => void; tokens: Tok[]; onPick: (a: Tok) => void; onOther: (d: BridgeDestination) => void; onClose: () => void }) {
   const [dests, setDests] = useState<BridgeDestination[] | null>(side === 'receive' ? null : [])
+  useBackToClose(true, onClose)
   const [q, setQ] = useState('')
   const [chain, setChain] = useState<string | null>(null)
   // Reference prices (CoinGecko), shown beside each token; a token with none shows none, never $0.
