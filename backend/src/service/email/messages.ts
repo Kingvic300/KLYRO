@@ -288,7 +288,21 @@ export const mails = {
     ),
 
   /** To staff: a new developer request to review. */
-  devRequestForStaff: (app: string, adminUrl: string, r: { id: string; name: string; email: string; company: string; website?: string | null; useCase: string; volume?: string | null }): RenderedMail =>
+  stuckForStaff: (app: string, adminUrl: string, items: { id: string; what: string; since: Date }[]): RenderedMail =>
+    renderMail(
+      {
+        subject: `${items.length} payment${items.length > 1 ? 's' : ''} stuck part way`,
+        preheader: 'Money has sat in one state for longer than usual.',
+        tag: { text: 'Needs a look', tone: 'warn' },
+        title: `${items.length} payment${items.length > 1 ? 's have' : ' has'} stopped moving`,
+        body: ['Each one below has sat in the same state for longer than usual. Check it in Admin before anyone retries or refunds: a timeout is unknown, not failed.'],
+        rows: items.map((i): [string, string] => [i.id, `${i.what}, since ${i.since.toISOString().slice(0, 16).replace('T', ' ')} UTC`]),
+        button: { label: 'Open Klyro Admin', url: adminUrl },
+        reason: 'You get this because this address is Klyro’s admin email.',
+      },
+      app,
+    ),
+    devRequestForStaff: (app: string, adminUrl: string, r: { id: string; name: string; email: string; company: string; website?: string | null; useCase: string; volume?: string | null }): RenderedMail =>
     renderMail(
       {
         subject: `Developer request: ${r.company}`,

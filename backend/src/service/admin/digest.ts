@@ -47,7 +47,7 @@ export async function digestData(ctx: Ctx, day: string): Promise<Digest> {
 }
 
 /** Everyone who can sign in to Admin. */
-async function staff(ctx: Ctx) {
+export async function staffEmails(ctx: Ctx) {
   const { rows } = await ctx.db.query<{ email: string }>('select email from staff_emails')
   return [...new Set([...ctx.cfg.STAFF_EMAILS, ...rows.map((r) => r.email)].map((e) => e.trim().toLowerCase()).filter(Boolean))]
 }
@@ -61,7 +61,7 @@ export async function digestTick(ctx: Ctx) {
   if (!(await ctx.redis.set(key, '1', 'EX', 2 * 86_400, 'NX'))) return null
   const d = await digestData(ctx, day)
   let sent = 0
-  for (const to of await staff(ctx)) {
+  for (const to of await staffEmails(ctx)) {
     try {
       await ctx.email.send({ to, ...mails.dailyDigest(ctx.cfg.APP_URL, d) })
       sent++
