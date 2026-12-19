@@ -121,16 +121,35 @@ export function useStellarState() {
   return { address, state: mine ? live.state : null, error: mine ? live.error : '', reload }
 }
 
+/**
+ * What each private read last returned, for this tab only (never stored): a screen opened again shows it at once
+ * and refreshes behind it (stale-while-revalidate). Keyed by wallet, the read itself and its inputs.
+ */
+const lastRead = new Map<string, unknown>()
+const MAX_READS = 200
+
 /** Data from a private route: signs in with the passkey once per tab, on demand. */
 export function usePrivate<T>(load: (address: string) => Promise<T>, deps: unknown[] = []) {
   const address = useStore((s) => s.stellar?.address)
-  const [data, setData] = useState<T | null>(null)
+  let key = ''
+  try {
+    key = `${address}|${load.toString()}|${JSON.stringify(deps)}`
+  } catch {
+    /* inputs that can't be written down: no cache */
+  }
+  const [data, setData] = useState<T | null>(() => (key && lastRead.has(key) ? (lastRead.get(key) as T) : null))
   const [needsSignIn, setNeedsSignIn] = useState(false)
   const [error, setError] = useState('')
   const run = useCallback(async () => {
     if (!address) return
     try {
-      setData(await load(address))
+      const got = await load(address)
+      if (key) {
+        lastRead.delete(key)
+        lastRead.set(key, got)
+        if (lastRead.size > MAX_READS) lastRead.delete(lastRead.keys().next().value!)
+      }
+      setData(got)
       setNeedsSignIn(false)
     } catch (e) {
       if (e instanceof StellarError && e.status === 401) setNeedsSignIn(true)
