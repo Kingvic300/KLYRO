@@ -38,14 +38,23 @@ export function usePaymentNotes(): Record<string, PaymentNote> {
   )
 }
 
-/** Saves a note and tag on one payment; both empty removes it. */
+/** Saves a note and tag on one payment; both empty removes it. Shown at once, put back if the server refuses. */
 export async function savePaymentNote(id: string, note: string, tag: string) {
   const wallet = myAddress()
   if (!wallet) throw new Error('Sign in to save a note.')
-  const r = await paymentNotes.put(wallet, id, { note, tag })
+  const before = notes
   const next = { ...notes }
-  if (r.item) next[id] = r.item
+  if (note || tag) next[id] = { id, note, tag, updatedAt: new Date().toISOString() }
   else delete next[id]
   notes = next
   emit()
+  try {
+    const r = await paymentNotes.put(wallet, id, { note, tag })
+    if (r.item) notes = { ...notes, [id]: r.item }
+    emit()
+  } catch (e) {
+    notes = before
+    emit()
+    throw e
+  }
 }

@@ -1,4 +1,5 @@
 /** Tokens page: what the wallet holds, its value and change, watchlist and spending. */
+import { toast } from '../../components/Toast'
 import { UsdcByNetwork } from '../../components/UsdcNetworks'
 import { TokenLogo } from '../../components/TokenLogo'
 import { useEffect, useMemo, useState } from 'react'
@@ -452,7 +453,7 @@ export function ActivitySearch() {
                 <button onClick={() => (setQ(x), setAsked(x))} className="py-1 pr-1 pl-2.5 hover:text-fg">
                   {x}
                 </button>
-                <button onClick={() => keep(saved.filter((y) => y !== x))} aria-label={`Remove saved search ${x}`} className="grid size-6 place-items-center rounded-full text-faint hover:text-fg">
+                <button onClick={() => (keep(saved.filter((y) => y !== x)), toast.undo('Search removed', () => keep(readSaved().includes(x) ? readSaved() : [x, ...readSaved()])))} aria-label={`Remove saved search ${x}`} className="grid size-6 place-items-center rounded-full text-faint hover:text-fg">
                   ×
                 </button>
               </span>

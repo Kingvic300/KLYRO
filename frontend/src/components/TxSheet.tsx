@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useBackToClose } from '../lib/backToClose'
 import gsap from 'gsap'
 import { useGSAP } from '@gsap/react'
 import { Link } from 'react-router-dom'
@@ -19,6 +20,7 @@ type Receipt = Awaited<ReturnType<typeof stellar.receipt>>
  * to do with it (pay again, share, report). Slides up on phones, floats in the middle on desktop.
  */
 export function TxSheet({ row, ngn, onClose }: { row: Row | null; ngn: number | null; onClose: () => void }) {
+  useBackToClose(!!row, onClose)
   useEffect(() => {
     if (!row) return
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
@@ -339,8 +341,10 @@ function YourReference({ id }: { id: string }) {
   const save = async () => {
     setBusy(true)
     try {
+      const before = saved
       await savePaymentNote(id, note.trim(), tag.trim())
-      toast.success(note.trim() || tag.trim() ? 'Saved' : 'Removed')
+      if (note.trim() || tag.trim()) toast.success('Saved')
+      else if (before) toast.undo('Reference removed', () => void savePaymentNote(id, before.note, before.tag).catch(() => toast.error('Not put back', 'Try saving it again.')))
     } catch (e) {
       toast.error('Not saved', (e as Error).message)
     } finally {

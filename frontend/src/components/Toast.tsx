@@ -1,4 +1,4 @@
-/** Toast messages: `toast.success`, `toast.error`, and ErrorToast for a page's error state. */
+/** Toast messages: `toast.success`, `toast.error`, `toast.undo` (a change that can be taken back), and ErrorToast for a page's error state. */
 import { useEffect, useSyncExternalStore } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { AlertTriangle, CheckCircle2, Info, X } from 'lucide-react'
@@ -11,6 +11,7 @@ interface Toast {
   tone: Tone
   title: string
   body?: string
+  undo?: () => void
 }
 
 let items: Toast[] = []
@@ -18,9 +19,9 @@ let seq = 0
 const subs = new Set<() => void>()
 const emit = () => subs.forEach((f) => f())
 
-function push(tone: Tone, title: string, body?: string, ms = tone === 'error' ? 7000 : 3800) {
+function push(tone: Tone, title: string, body?: string, ms = tone === 'error' ? 7000 : 3800, undo?: () => void) {
   const id = ++seq
-  items = [...items.filter((t) => t.title !== title), { id, tone, title, body }].slice(-4)
+  items = [...items.filter((t) => t.title !== title), { id, tone, title, body, undo }].slice(-4)
   emit()
   setTimeout(() => dismiss(id), ms)
   return id
@@ -34,6 +35,8 @@ export const toast = {
   success: (title: string, body?: string) => push('success', title, body),
   error: (title: string, body?: string) => (haptic('warn'), push('error', title, body)),
   info: (title: string, body?: string) => push('info', title, body),
+  /** Something just changed and can be taken back for a few seconds: `onUndo` puts it back. */
+  undo: (title: string, onUndo: () => void) => push('success', title, undefined, 6000, onUndo),
 }
 
 /**
@@ -97,6 +100,19 @@ export function Toaster() {
                 <p className="text-sm font-semibold">{t.title}</p>
                 {t.body && <p className="mt-0.5 text-sm leading-relaxed text-dim">{t.body}</p>}
               </div>
+              {t.undo && (
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    dismiss(t.id)
+                    t.undo!()
+                  }}
+                  onPointerDownCapture={(e) => e.stopPropagation()}
+                  className="mt-0.5 shrink-0 rounded-full px-3 py-1.5 text-sm font-semibold text-acid-ink hover:bg-raise"
+                >
+                  Undo
+                </button>
+              )}
               <button onClick={() => dismiss(t.id)} className="grid size-7 shrink-0 place-items-center rounded-full text-faint hover:bg-raise hover:text-fg" aria-label="Dismiss">
                 <X className="size-4" />
               </button>
