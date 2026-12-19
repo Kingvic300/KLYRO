@@ -113,6 +113,8 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
   const { state: wallet } = useStellarState()
   const [cctp, setCctp] = useState<CrossChainRoute[] | null>(null)
   const [bridged, setBridged] = useState<{ available: boolean; reason?: string; origins?: BridgeOrigin[]; destinations: BridgeDestination[] } | null>(null)
+  // The first send from this device to a chain asks for one more look first.
+  const [askFirst, setAskFirst] = useState(false)
   // Where the money comes from: a token in one of the wallet's own accounts (Stellar, Sui, Starknet).
   const suiState = useSuiHome().home
   const snState = useStarknetState().state
@@ -184,7 +186,6 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
   const short_ = have != null && needs != null && needs > have
   const ready = okAmount && okTo && !busy && !short_ && !empty && (viaCctp ? typeof gas === 'string' : !!assetId)
 
-  const [askFirst, setAskFirst] = useState(false)
   const send = async () => {
     if (!sentTo(name) && !askFirst) return setAskFirst(true)
     setAskFirst(false)
