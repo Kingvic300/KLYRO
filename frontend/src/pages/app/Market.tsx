@@ -1,7 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, ArrowDownRight, ArrowLeft, ArrowUpRight, Flame, RefreshCw, Search } from 'lucide-react'
 import gsap from 'gsap'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Button, Empty, PageHead, Panel, Segmented, Skeleton, ago, cx } from '../../components/ui'
 import { LineChart } from '../../components/Charts'
 import { NetworkLogo, TokenLogo } from '../../components/TokenLogo'
@@ -345,7 +345,10 @@ export function AssetPage() {
 export default function Market() {
   const [tab, setTab] = useState<Tab>('top')
   const [q, setQ] = useState('')
-  const [open, setOpen] = useState<string | null>(null)
+  // `?coin=<CoinGecko id>` opens that coin's chart (a token tapped on Home); Back returns to the list.
+  const [params, setParams] = useSearchParams()
+  const open = params.get('coin')
+  const setOpen = (id: string | null) => setParams(id ? { coin: id } : {}, { replace: !id })
   const top = useLoad(() => marketData.listings(1), [], 30_000)
   const rail = useLoad(() => Promise.allSettled([marketData.trending(), marketData.movers('gainers'), marketData.movers('losers')]), [], 120_000)
   const list = useLoad<MdAnswer<(MdRow | MdTrending)[]>>(

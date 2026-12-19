@@ -2,6 +2,7 @@ import { useWithGno } from '../../lib/gnoLite'
 import { useCallback, useState } from 'react'
 import { TokenLogo, NetworkLogo } from '../../components/TokenLogo'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
+import { COINGECKO } from '../../lib/stellar'
 import { motion } from 'motion/react'
 import { ArrowRight, Banknote, ChevronDown, Plus, Receipt } from 'lucide-react'
 import { AsksForYou, BillReminders, InsightsCard, InstallCard, MonthSummary } from '../../components/HomeCards'
@@ -191,7 +192,7 @@ function Tokens({ balances }: { balances?: Record<string, string> }) {
           <ul className="divide-y divide-line">
             {shown.map((r) => (
               <li key={r.symbol}>
-                <Link to="/app/portfolio" className="flex items-center gap-3 px-3.5 py-2.5 transition-colors hover:bg-raise">
+                <Link to={COINGECKO[r.symbol] ? `/app/market?coin=${COINGECKO[r.symbol]}` : '/app/portfolio'} className="flex items-center gap-3 px-3.5 py-2.5 transition-colors hover:bg-raise">
                   <TokenLogo symbol={r.symbol} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium">{TOKEN_NAMES[r.symbol] ?? r.symbol}</span>
