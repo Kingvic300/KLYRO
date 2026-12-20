@@ -150,7 +150,6 @@ export function Pricing({ d }: { d: DevBilling }) {
     ['Transactions', `$${d.pricing.usdPerTransaction} each: payments to your app, naira orders and payouts made through it. API calls are free.`],
     ['Klyro users paying your app', `${d.pricing.paymentFeeBps / 100}% of each payment. You choose who pays it (feePaidBy): taken from the payment, or added on top for the payer. Your balance pays it only when a payer's wallet can't carry it (allowlist on, or a wallet PIN).`],
     ['Naira collections and payouts', "Klyro's fee is taken inside each payment"],
-    ['Testnet', 'Never billed'],
   ]
   return (
     <Panel label="Pricing">

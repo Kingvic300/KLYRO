@@ -412,7 +412,7 @@ export default function Landing() {
               <span className='absolute inset-0 animate-ping rounded-full bg-mint opacity-60' />
               <span className='relative size-2 rounded-full bg-mint' />
             </span>
-            Live on testnets: Stellar, Solana, Sui, Base
+            Live on Stellar mainnet
           </span>
           <span className='text-dim'>
             Solana slot <span className='font-mono text-fg tabular-nums'>{slot ? slot.toLocaleString() : '—'}</span>

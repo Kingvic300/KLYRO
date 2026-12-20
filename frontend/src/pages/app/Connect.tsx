@@ -109,7 +109,7 @@ export default function Connect() {
   return (
     <>
       <PageHead title="Klyro Connect">
-        Let people pay you, or let your app spend within limits they set, without leaving your product. Payment requests, signed webhooks and session permissions over a plain HTTP API. The sandbox is Stellar testnet.
+        Let people pay you, or let your app spend within limits they set, without leaving your product. Payment requests, signed webhooks and session permissions over a plain HTTP API.
       </PageHead>
       <div className="grid gap-5 lg:grid-cols-2">
         <Panel label="Create a payment request" aside={<Code2 className="size-3.5 text-dim" />}>
@@ -160,7 +160,7 @@ export default function Connect() {
             )}
             <div className="border-t border-line pt-3 text-xs text-dim">
               <p className="font-medium text-fg">Pricing</p>
-              <p className="mt-1">The wallet is free for people. For businesses: usage-based API pricing, embedded wallets for your users, and a small fee on payments where permitted. Testnet is free.</p>
+              <p className="mt-1">The wallet is free for people. For businesses: usage-based API pricing, embedded wallets for your users, and a small fee on payments where permitted.</p>
             </div>
           </div>
         </Panel>
