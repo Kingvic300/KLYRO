@@ -1,9 +1,10 @@
+/** Users page: every Klyro wallet as a person, with search, filters and checks. */
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { BadgeCheck, ChevronLeft, ChevronRight, Search } from 'lucide-react'
+import { ArrowDownUp, BadgeCheck, ChevronLeft, ChevronRight, Lock, Search } from 'lucide-react'
 import { api, type Row } from '../lib/api'
 import { ago, num, short, when } from '../lib/format'
-import { Button, Empty, ErrorBox, SkList, cx, useLoad } from '../components/ui'
+import { Card, Empty, ErrorBox, SkList, cx, useLoad } from '../components/ui'
 import { PageHead } from './Shell'
 
 const PAGE = 50
@@ -15,7 +16,10 @@ export const displayName = (u: Row) => s(u.name) || (s(u.username) ? `@${s(u.use
 /** A person's initial. */
 export function Avatar({ u, size = 'md' }: { u: Row; size?: 'md' | 'lg' }) {
   const letter = (s(u.name) || s(u.username) || '?')[0]!.toUpperCase()
-  return <span className={cx('grid shrink-0 place-items-center rounded-full border border-line bg-raise font-display font-semibold text-fg', size === 'lg' ? 'size-14 text-xl' : 'size-9 text-sm')}>{letter}</span>
+  // A steady soft colour per person, so a long list is easier to scan.
+  const hue = [...s(u.address)].reduce((a, c) => a + c.charCodeAt(0), 0) % 6
+  const tint = ['bg-blue/12 text-blue', 'bg-violet/12 text-violet', 'bg-teal/12 text-teal', 'bg-amber/12 text-amber', 'bg-pink/12 text-pink', 'bg-acid/12 text-acid-ink'][hue]
+  return <span className={cx('grid shrink-0 place-items-center rounded-full font-display font-semibold', tint, size === 'lg' ? 'size-14 text-xl' : 'size-9 text-sm')}>{letter}</span>
 }
 
 const SHOW: Record<string, { label: string; filters?: Record<string, string> }> = {
@@ -46,99 +50,122 @@ export default function Users() {
   const total = page.data?.total ?? 0
   const go = (o: number) => keep({ offset: o ? String(o) : '' })
 
+  const TH = 'py-2.5 text-[11px] font-semibold tracking-wider text-faint uppercase'
   return (
     <>
-      <PageHead title="Users" sub={page.data ? `${total.toLocaleString()} ${q ? 'matching' : 'Klyro wallets'}. Open one to see everything about it.` : 'Every Klyro wallet.'} />
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <label className="relative flex-1 sm:max-w-sm">
-          <Search className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-dim" />
-          <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Name, username, email, phone or wallet" aria-label="Search users" className="h-11 w-full rounded-full bg-panel pr-4 pl-11 ring-1 ring-inset ring-line placeholder:text-dim focus:ring-2 focus:ring-acid focus:outline-none" />
-        </label>
-        <div className="flex flex-wrap gap-1">
-          {Object.entries({ '': { label: 'Everyone' }, ...SHOW }).map(([k, v]) => (
-            <button key={k} aria-pressed={f === k} onClick={() => keep({ show: k })} className={cx('h-9 rounded-full px-4 text-sm font-semibold ring-1 ring-inset', f === k ? 'bg-acid text-on-acid ring-acid' : 'bg-panel ring-line hover:ring-dim')}>
-              {v.label}
-            </button>
-          ))}
+      <PageHead title="Users" sub={page.data ? `${total.toLocaleString()} ${q || f ? 'matching' : 'Klyro wallets'}. Open one to see everything about it.` : 'Every Klyro wallet.'} />
+      <Card>
+        <div role="tablist" aria-label="Show" className="flex items-center gap-5 overflow-x-auto border-b border-line px-4">
+          {Object.entries({ '': { label: 'Everyone' }, ...SHOW }).map(([k, v]) => {
+            const on = f === k
+            return (
+              <button key={k} role="tab" aria-selected={on} onClick={() => keep({ show: k })} className={cx('relative h-11 shrink-0 px-1 text-[13px] font-medium transition-colors', on ? 'text-fg' : 'text-dim hover:text-fg')}>
+                {v.label}
+                {on && <span aria-hidden className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-acid" />}
+              </button>
+            )
+          })}
         </div>
-        <button onClick={() => keep({ sort: sp.get('sort') === 'asc' ? '' : 'asc' })} className="text-sm font-semibold text-acid-ink hover:underline sm:ml-auto">
-          {sp.get('sort') === 'asc' ? 'Oldest first' : 'Newest first'}
-        </button>
-      </div>
+        <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
+          <label className="relative min-w-56 flex-1 sm:max-w-md">
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-faint" />
+            <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Name, username, email, phone or wallet" aria-label="Search users" className="h-9 w-full rounded-lg bg-panel pr-3 pl-9 text-[13px] ring-1 ring-inset ring-line placeholder:text-faint focus:ring-line-strong focus:outline-none" />
+          </label>
+          <button onClick={() => keep({ sort: sp.get('sort') === 'asc' ? '' : 'asc' })} className="ml-auto flex h-9 items-center gap-1.5 rounded-lg px-2 text-[13px] text-dim hover:bg-raise hover:text-fg">
+            <ArrowDownUp className="size-3.5" />
+            {sp.get('sort') === 'asc' ? 'Oldest first' : 'Newest first'}
+          </button>
+        </div>
 
-      <div className="card mt-5 overflow-x-auto">
-        {page.error ? (
-          <ErrorBox error={page.error} onRetry={page.reload} />
-        ) : !page.data ? (
-          <SkList rows={8} />
-        ) : !page.data.items.length ? (
-          <Empty text={q ? `No one matches “${q}”. Try a different search or filter.` : 'No wallets here.'} />
-        ) : (
-          <table className="w-full">
-            <thead>
-              <tr className="border-b border-line text-left text-sm text-dim">
-                <th className="px-5 py-3 font-normal">Person</th>
-                <th className="hidden py-3 font-normal lg:table-cell">Phone</th>
-                <th className="hidden py-3 font-normal md:table-cell">Checks</th>
-                <th className="hidden py-3 text-right font-normal xl:table-cell">Fees owed</th>
-                <th className="hidden py-3 text-right font-normal xl:table-cell">Joined</th>
-                <th className="hidden py-3 pl-6 text-right font-normal sm:table-cell">Last active</th>
-                <th className="w-px px-5 py-3 font-normal whitespace-nowrap">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
-              {page.data.items.map((u) => (
-                <tr key={s(u.address)} onClick={() => open(`/users/${s(u.address)}`)} className="cursor-pointer hover:bg-ink">
-                  <td className="max-w-0 px-5 py-3 sm:max-w-[22rem]">
-                    <Link to={`/users/${s(u.address)}`} onClick={(e) => e.stopPropagation()} className="flex min-w-0 items-center gap-3">
-                      <Avatar u={u} />
-                      <span className="min-w-0">
-                        <span className="block truncate font-semibold">{displayName(u)}</span>
-                        <span className="block max-w-[18rem] truncate text-sm text-dim">{s(u.email) || short(s(u.address))}</span>
-                      </span>
-                    </Link>
-                  </td>
-                  <td className="hidden py-3 lg:table-cell">{s(u.phone) || <span className="text-faint">None</span>}</td>
-                  <td className="hidden py-3 md:table-cell">
-                    <span className="flex gap-1.5">
-                      <Check ok={!!u.email_verified_at} label="Email" />
-                      <Check ok={!!u.nin_verified_at} label="NIN" />
-                    </span>
-                  </td>
-                  <td className="hidden py-3 text-right num xl:table-cell">{Number(u.fees_owed_usdc ?? 0) > 0 ? <span className="font-semibold text-warn">{num(u.fees_owed_usdc, 4)} USDC</span> : <span className="text-faint">0</span>}</td>
-                  <td className="hidden py-3 text-right text-sm text-dim xl:table-cell" title={when(u.created_at)}>
-                    {ago(u.created_at)}
-                  </td>
-                  <td className="hidden py-3 pl-6 text-right text-sm text-dim sm:table-cell">{u.last_active_at ? ago(u.last_active_at) : 'Never'}</td>
-                  <td className="px-5 py-3 text-sm font-semibold whitespace-nowrap">{u.locked ? <span className="text-bad">Locked</span> : 'Active'}</td>
+        <div className="overflow-x-auto">
+          {page.error ? (
+            <ErrorBox error={page.error} onRetry={page.reload} />
+          ) : !page.data ? (
+            <SkList rows={8} />
+          ) : !page.data.items.length ? (
+            <Empty text={q ? `No one matches “${q}”. Try a different search or filter.` : 'No wallets here.'} />
+          ) : (
+            <table className="w-full text-[13px]">
+              <thead>
+                <tr className="border-b border-line bg-raise/40 text-left">
+                  <th className={cx(TH, 'px-4')}>Person</th>
+                  <th className={cx(TH, 'hidden lg:table-cell')}>Phone</th>
+                  <th className={cx(TH, 'hidden md:table-cell')}>Checks</th>
+                  <th className={cx(TH, 'hidden text-right xl:table-cell')}>Fees owed</th>
+                  <th className={cx(TH, 'hidden text-right xl:table-cell')}>Joined</th>
+                  <th className={cx(TH, 'hidden pl-6 text-right sm:table-cell')}>Last active</th>
+                  <th className={cx(TH, 'w-px px-4 whitespace-nowrap')}>Status</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
-      {!!page.data?.items.length && (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-dim">
-          <span className="num">
-            {offset + 1}–{offset + page.data.items.length} of {total.toLocaleString()}
-          </span>
-          <div className="flex gap-2">
-            <Button disabled={offset === 0} onClick={() => go(Math.max(0, offset - PAGE))}>
-              <ChevronLeft className="size-4" /> Newer
-            </Button>
-            <Button disabled={offset + PAGE >= total} onClick={() => go(offset + PAGE)}>
-              Older <ChevronRight className="size-4" />
-            </Button>
-          </div>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {page.data.items.map((u) => (
+                  <tr key={s(u.address)} onClick={() => open(`/users/${s(u.address)}`)} className="cursor-pointer transition-colors hover:bg-raise/50">
+                    <td className="max-w-0 px-4 py-3 sm:max-w-[22rem]">
+                      <Link to={`/users/${s(u.address)}`} onClick={(e) => e.stopPropagation()} className="flex min-w-0 items-center gap-3">
+                        <Avatar u={u} />
+                        <span className="min-w-0">
+                          <span className="block truncate text-[14px] font-semibold">{displayName(u)}</span>
+                          <span className="block max-w-[18rem] truncate text-xs text-dim">{s(u.email) || short(s(u.address))}</span>
+                        </span>
+                      </Link>
+                    </td>
+                    <td className="hidden py-3 num lg:table-cell">{s(u.phone) || <span className="text-faint">—</span>}</td>
+                    <td className="hidden py-3 md:table-cell">
+                      <span className="flex gap-1.5">
+                        <Check ok={!!u.email_verified_at} label="Email" />
+                        <Check ok={!!u.nin_verified_at} label="NIN" />
+                      </span>
+                    </td>
+                    <td className="hidden py-3 text-right num xl:table-cell">{Number(u.fees_owed_usdc ?? 0) > 0 ? <span className="font-semibold text-warn">{num(u.fees_owed_usdc, 4)} USDC</span> : <span className="text-faint">—</span>}</td>
+                    <td className="hidden py-3 text-right text-dim xl:table-cell" title={when(u.created_at)}>
+                      {ago(u.created_at)}
+                    </td>
+                    <td className="hidden py-3 pl-6 text-right text-dim sm:table-cell">{u.last_active_at ? ago(u.last_active_at) : <span className="text-faint">Never</span>}</td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      {u.locked ? (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-bad/10 px-2 py-0.5 text-xs font-semibold text-bad">
+                          <Lock className="size-3" /> Locked
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-dim">
+                          <span className="size-1.5 rounded-full bg-dot-ok" /> Active
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </div>
-      )}
+        {!!page.data?.items.length && (
+          <div className="flex items-center justify-between border-t border-line px-4 py-2.5 text-[13px] text-dim">
+            <span className="num">
+              <b className="font-semibold text-fg">
+                {offset + 1}–{offset + page.data.items.length}
+              </b>{' '}
+              of {total.toLocaleString()}
+            </span>
+            <span className="flex gap-1">
+              <button aria-label="Previous page" disabled={offset === 0} onClick={() => go(Math.max(0, offset - PAGE))} className={PAGER}>
+                <ChevronLeft className="size-4" />
+              </button>
+              <button aria-label="Next page" disabled={offset + PAGE >= total} onClick={() => go(offset + PAGE)} className={PAGER}>
+                <ChevronRight className="size-4" />
+              </button>
+            </span>
+          </div>
+        )}
+      </Card>
     </>
   )
 }
 
+const PAGER = 'grid size-8 place-items-center rounded-lg ring-1 ring-inset ring-line hover:bg-raise disabled:opacity-40 disabled:hover:bg-transparent'
+
 function Check({ ok, label }: { ok: boolean; label: string }) {
   return (
-    <span className={cx('inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-xs font-semibold', ok ? 'bg-mint/12 text-mint' : 'bg-raise text-dim')}>
+    <span className={cx('inline-flex h-6 items-center gap-1 rounded-md px-2 text-xs font-medium', ok ? 'bg-mint/10 text-mint' : 'text-faint ring-1 ring-inset ring-line')}>
       {ok && <BadgeCheck className="size-3.5" />}
       {label}
       {!ok && <span className="sr-only"> not checked</span>}
