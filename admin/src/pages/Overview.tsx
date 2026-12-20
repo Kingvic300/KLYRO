@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useAdmin } from '../lib/context'
 import { CHAINS, chainName } from '../lib/format'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, ArrowDownToLine, ArrowRight, Banknote, Clock, MessageSquare, RefreshCw, Scale, Store } from 'lucide-react'
+import { AlertTriangle, Check, ArrowDownToLine, ArrowRight, Banknote, Clock, MessageSquare, RefreshCw, Scale, Store } from 'lucide-react'
 import { api } from '../lib/api'
 import { ago, num } from '../lib/format'
 import { Trend } from '../components/Chart'
@@ -41,21 +41,20 @@ export default function Overview() {
   const previous = (d?.series ?? []).map((x) => daily(x.ok_before, x.failed_before))
   const down = h.data?.checks.filter((c) => c.state !== 'operational') ?? []
 
-  const { email } = useAdmin()
-  const hour = new Date().getHours()
-  const hello = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
-  const name = (email?.split(/[@.]/)[0] ?? '').replace(/^./, (c) => c.toUpperCase())
+  const { network } = useAdmin()
   const count = (k: string) => ov.data?.attention[k] ?? 0
-  const delta = (n: number, was: number) => (was ? `${n >= was ? '+' : ''}${Math.round(((n - was) / was) * 100)}% on the period before` : 'No earlier period yet')
-  const figures: { label: string; value: string; sub: string; to?: string }[] = [
-    { label: 'Successful transactions', value: now.ok.toLocaleString(), sub: delta(now.ok, before.ok), to: '/transactions?state=settled' },
-    { label: 'Success rate', value: now.rate === null ? '—' : `${now.rate.toFixed(1)}%`, sub: `${now.failed.toLocaleString()} failed`, to: '/transactions?state=failed' },
-    { label: 'Active wallets', value: now.active.toLocaleString(), sub: delta(now.active, before.active), to: '/r/users' },
-    { label: 'All wallets', value: (ov.data?.counts.wallets ?? 0).toLocaleString(), sub: 'Created on Klyro', to: '/r/users' },
-    ...assets.map((a) => ({ label: `${a} sent`, value: num(vol('now', a), 2), sub: delta(vol('now', a), vol('before', a)) })),
-    { label: 'Naira bought', value: naira(now.bought), sub: delta(now.bought, before.bought), to: '/transactions/deposits?type=purchase' },
-    { label: 'Naira cashed out', value: naira(now.cashed), sub: delta(now.cashed, before.cashed), to: '/transactions/deposits?type=cashout' },
-    { label: 'Fees earned', value: `${num(now.fees, 2)} USDC`, sub: delta(now.fees, before.fees), to: '/treasury' },
+  /** Change on the period before, or nothing when there was no earlier period. */
+  const delta = (n: number, was: number): Change => (was ? Math.round(((n - was) / was) * 100) : null)
+  const figures: Figure[] = [
+    { label: 'Successful transactions', value: now.ok.toLocaleString(), change: delta(now.ok, before.ok), to: '/transactions?state=settled' },
+    { label: 'Success rate', value: now.rate === null ? '—' : `${now.rate.toFixed(1)}%`, note: now.failed ? `${now.failed.toLocaleString()} failed` : 'None failed', to: '/transactions?state=failed' },
+    { label: 'Active wallets', value: now.active.toLocaleString(), change: delta(now.active, before.active), note: `of ${(ov.data?.counts.wallets ?? 0).toLocaleString()} created`, to: '/r/users' },
+    { label: 'Fees earned', value: num(now.fees, 2), unit: 'USDC', change: delta(now.fees, before.fees), to: '/treasury' },
+  ]
+  const moved: Figure[] = [
+    { label: 'Naira bought', value: naira(now.bought), change: delta(now.bought, before.bought), to: '/transactions/deposits?type=purchase' },
+    { label: 'Naira cashed out', value: naira(now.cashed), change: delta(now.cashed, before.cashed), to: '/transactions/deposits?type=cashout' },
+    ...assets.map((a) => ({ label: `${a} sent`, value: num(vol('now', a), 2), change: delta(vol('now', a), vol('before', a)) })),
   ]
   const queues = [
     { to: '/r/disputes', key: 'disputesOpen', label: 'Disputes', icon: Scale, note: 'People saying a payment went wrong' },
@@ -66,56 +65,63 @@ export default function Overview() {
     { to: '/inbox?q=merchantsPending', key: 'merchantsPending', label: 'Merchants to review', icon: Store, note: 'Asking to be verified' },
   ]
 
+  const waiting = queues.filter((q) => count(q.key))
+  const idle = queues.filter((q) => !count(q.key))
+  const period = custom ? (ready ? `${range.from} to ${range.to}` : 'Pick two dates') : `Last ${PERIODS.find(([n]) => n === days)?.[2]}`
+
   return (
     <>
-      <p className="text-dim">{new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</p>
-      <div className="mt-1 flex flex-wrap items-end justify-between gap-4">
-        <h1 className="font-display text-[28px] font-semibold tracking-tight">
-          {hello}
-          {name && `, ${name}`}
-        </h1>
-        <div className="flex flex-wrap items-center gap-2">
-        <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Transaction type" className={PICK}>
-          <option value="">All types</option>
-          <option value="transfer">Transfers</option>
-          <option value="deposit">Deposits</option>
-          <option value="cashout">Cash-outs</option>
-          <option value="bill">Bills</option>
-          <option value="swap">Swaps</option>
-          <option value="bridge">Cross-chain</option>
-        </select>
-        <select value={chain} onChange={(e) => setChain(e.target.value)} aria-label="Chain" className={PICK}>
-          <option value="">All chains</option>
-          {CHAINS.map((c) => (
-            <option key={c} value={c}>
-              {chainName(c)}
-            </option>
-          ))}
-        </select>
-        <div role="group" aria-label="Period" className="flex h-9 items-center rounded-full bg-panel p-0.5 ring-1 ring-inset ring-line">
-          {PERIODS.map(([n, label]) => (
-            <button key={n} aria-pressed={days === n} onClick={() => setDays(n)} className={cx('h-full rounded-full px-3 text-[13px]', days === n ? 'bg-acid font-semibold text-on-acid' : 'text-dim hover:text-fg')}>
-              {label}
-            </button>
-          ))}
+      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+        <div>
+          <h1 className="font-display text-[28px] leading-tight font-semibold tracking-tight">Overview</h1>
+          <p className="mt-1 text-sm text-dim">
+            {period}
+            {network && <span className="capitalize"> · {network}</span>}
+          </p>
         </div>
-        {custom && (
-          <>
-            <input type="date" aria-label="From" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} className={PICK} />
-            <input type="date" aria-label="To" value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} className={PICK} />
-          </>
-        )}
-        <button aria-label="Refresh" title="Refresh" onClick={() => (ov.reload(), m.reload(), h.reload(), recent.reload())} className="grid size-9 place-items-center rounded-full border border-line bg-panel text-dim hover:text-fg">
-          <RefreshCw className="size-4" />
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div role="group" aria-label="Period" className="flex h-9 items-center rounded-lg bg-raise p-0.5">
+            {PERIODS.map(([n, label]) => (
+              <button key={n} aria-pressed={days === n} onClick={() => setDays(n)} className={cx('h-full rounded-md px-2.5 text-[13px] font-medium transition-colors', days === n ? 'bg-panel text-fg shadow-[var(--k-shadow-1)]' : 'text-dim hover:text-fg')}>
+                {label}
+              </button>
+            ))}
+          </div>
+          <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Transaction type" className={PICK}>
+            <option value="">All types</option>
+            <option value="transfer">Transfers</option>
+            <option value="deposit">Deposits</option>
+            <option value="cashout">Cash-outs</option>
+            <option value="bill">Bills</option>
+            <option value="swap">Swaps</option>
+            <option value="bridge">Cross-chain</option>
+          </select>
+          <select value={chain} onChange={(e) => setChain(e.target.value)} aria-label="Chain" className={PICK}>
+            <option value="">All chains</option>
+            {CHAINS.map((c) => (
+              <option key={c} value={c}>
+                {chainName(c)}
+              </option>
+            ))}
+          </select>
+          <button aria-label="Refresh" title="Refresh" onClick={() => (ov.reload(), m.reload(), h.reload(), recent.reload())} className="grid size-9 place-items-center rounded-lg border border-line bg-panel text-dim hover:text-fg">
+            <RefreshCw className="size-4" />
+          </button>
         </div>
       </div>
+      {custom && (
+        <div className="mt-3 flex flex-wrap items-center justify-end gap-2 text-sm text-dim">
+          <input type="date" aria-label="From" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} className={PICK} />
+          to
+          <input type="date" aria-label="To" value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} className={PICK} />
+        </div>
+      )}
 
       {ov.error && <ErrorBox error={ov.error} onRetry={ov.reload} />}
       {m.error && <ErrorBox error={m.error} onRetry={m.reload} />}
 
       {!!down.length && (
-        <div role="status" className="mt-6 flex flex-wrap items-center gap-3 rounded-2xl bg-warn/10 px-5 py-4 text-warn ring-1 ring-warn/30">
+        <div role="status" className="mt-6 flex flex-wrap items-center gap-3 rounded-xl bg-warn/10 px-5 py-3.5 text-warn ring-1 ring-warn/30">
           <AlertTriangle className="size-5" />
           <p className="min-w-0 flex-1">
             <b>{down.map((c) => c.name).join(', ')}</b> {down.length === 1 ? 'is' : 'are'} having trouble. {down[0]!.detail}
@@ -127,58 +133,32 @@ export default function Overview() {
       )}
 
       {!d || !ov.data ? (
-        <Sk className="mt-6 h-56 w-full rounded-3xl" />
+        <>
+          <Sk className="mt-6 h-36 w-full rounded-2xl" />
+          <Sk className="mt-3 h-20 w-full rounded-2xl" />
+        </>
       ) : (
-        <div className="tiles mt-6 grid-cols-2 md:grid-cols-4">
-          {figures.map((f, i) => {
-            const body = (
-              <>
-                <p className="text-sm text-dim">{f.label}</p>
-                <p className="mt-1 font-display text-[clamp(1.25rem,6vw,1.75rem)] font-semibold tracking-tight [overflow-wrap:anywhere] num">{f.value}</p>
-                <p className="text-sm text-dim">{f.sub}</p>
-              </>
-            )
-            // The last tile takes whatever is left of its row, so no gap shows.
-            const span = i === figures.length - 1 ? cx(figures.length % 2 === 1 && 'col-span-2', ['md:col-span-1', 'md:col-span-4', 'md:col-span-3', 'md:col-span-2'][figures.length % 4]) : ''
-            return f.to ? (
-              <Link key={f.label} to={f.to} className={cx('p-4 hover:!bg-ink sm:p-5', span)}>
-                {body}
-              </Link>
-            ) : (
-              <div key={f.label} className={cx('p-4 sm:p-5', span)}>
-                {body}
-              </div>
-            )
-          })}
-        </div>
+        <>
+          <div className="tiles mt-6 grid-cols-2 lg:grid-cols-4">
+            {figures.map((f) => (
+              <Tile key={f.label} f={f} big />
+            ))}
+          </div>
+          <div className="tiles mt-3 grid-cols-2 lg:grid-cols-4">
+            {moved.map((f) => (
+              <Tile key={f.label} f={f} />
+            ))}
+          </div>
+        </>
       )}
 
-      <h2 className="mt-10 font-display text-xl font-semibold">Work queues</h2>
-      <ul className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-6">
-        {queues.map((q) => (
-          <li key={q.key}>
-            <Link to={q.to} className="group flex h-full flex-col card p-4 transition sm:p-5-colors hover:!border-acid">
-              <span className="flex items-center justify-between">
-                <span className={cx('grid size-10 place-items-center rounded-xl', count(q.key) ? 'bg-warn/12 text-warn' : 'bg-ink')}>
-                  <q.icon className="size-[18px]" />
-                </span>
-                <ArrowRight className="size-[18px] text-dim transition-transform group-hover:translate-x-0.5" />
-              </span>
-              <span className="mt-3 font-display text-3xl font-semibold tracking-tight num sm:mt-4 sm:text-[32px]">{count(q.key)}</span>
-              <span className="font-semibold">{q.label}</span>
-              <span className="mt-1 hidden text-sm text-dim sm:block">{q.note}</span>
-            </Link>
-          </li>
-        ))}
-      </ul>
-
-      <div className="mt-6 grid items-start gap-5 xl:grid-cols-[1.3fr_1fr]">
+      <div className="mt-6 grid items-start gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
         <Card
           title="Transactions by day"
           aside={
-            <span className="flex gap-1">
+            <span role="group" aria-label="Line" className="flex h-8 items-center rounded-lg bg-raise p-0.5">
               {(['ok', 'failed', 'rate'] as const).map((k) => (
-                <button key={k} aria-pressed={line === k} onClick={() => setLine(k)} className={cx('h-8 rounded-full px-3 text-sm font-semibold ring-1 ring-inset', line === k ? 'bg-acid text-on-acid ring-acid' : 'ring-line hover:ring-dim')}>
+                <button key={k} aria-pressed={line === k} onClick={() => setLine(k)} className={cx('h-full rounded-md px-2.5 text-[13px] font-medium', line === k ? 'bg-panel text-fg shadow-[var(--k-shadow-1)]' : 'text-dim hover:text-fg')}>
                   {k === 'ok' ? 'Successful' : k === 'failed' ? 'Failed' : 'Success rate'}
                 </button>
               ))}
@@ -187,41 +167,121 @@ export default function Overview() {
         >
           <div className="p-5 sm:px-6">{d ? <Trend series={series} previous={previous} height={280} format={(n) => (line === 'rate' ? `${n}%` : n.toLocaleString())} /> : <Sk className="h-72 w-full" />}</div>
         </Card>
+
+        <Card title="Needs attention" aside={<Link to="/inbox" className="text-sm font-semibold text-acid-ink hover:underline">Open inbox</Link>}>
+          {!ov.data ? (
+            <SkList rows={4} />
+          ) : (
+            <>
+              {waiting.length ? (
+                <ul className="divide-y divide-line">
+                  {waiting.map((q) => (
+                    <li key={q.key}>
+                      <Link to={q.to} className="group flex items-center gap-3.5 px-5 py-3.5 hover:bg-raise/60">
+                        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-warn/12 text-warn">
+                          <q.icon className="size-[17px]" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block font-semibold">{q.label}</span>
+                          <span className="block truncate text-sm text-dim">{q.note}</span>
+                        </span>
+                        <span className="font-display text-xl font-semibold num">{count(q.key)}</span>
+                        <ArrowRight className="size-4 text-faint transition-transform group-hover:translate-x-0.5" />
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div className="flex items-center gap-3 px-5 py-5">
+                  <span className="grid size-9 place-items-center rounded-lg bg-mint/10 text-mint">
+                    <Check className="size-[18px]" />
+                  </span>
+                  <p className="text-dim">Nothing is waiting for a person.</p>
+                </div>
+              )}
+              {!!idle.length && (
+                <div className="border-t border-line px-5 py-3">
+                  <p className="text-xs font-medium text-faint">All clear</p>
+                  <ul className="mt-1.5 flex flex-wrap gap-1.5">
+                    {idle.map((q) => (
+                      <li key={q.key}>
+                        <Link to={q.to} className="flex h-7 items-center gap-1.5 rounded-md bg-raise/70 px-2 text-xs text-dim hover:text-fg">
+                          <q.icon className="size-3.5 text-faint" />
+                          {q.label}
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </>
+          )}
+        </Card>
+      </div>
+
+      <div className="mt-5 grid items-start gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
+        <Card title="Latest activity" aside={<Link to="/transactions" className="text-sm font-semibold text-acid-ink hover:underline">All transactions</Link>}>
+          {recent.error ? <ErrorBox error={recent.error} onRetry={recent.reload} /> : !recent.data ? <SkList rows={6} avatar={false} /> : <TxList items={recent.data.items} changed={recent.reload} />}
+        </Card>
         <Card title="System health" aside={h.data && <span className="text-sm text-dim">Checked {ago(h.data.checkedAt)}</span>}>
           {h.error ? (
             <ErrorBox error={h.error} onRetry={h.reload} />
           ) : !h.data ? (
             <SkList rows={5} />
           ) : (
-            <ul className="divide-y divide-line border-t border-line">
+            <ul className="divide-y divide-line">
               {h.data.checks.map((c) => (
-                <li key={c.name} className="flex items-center gap-4 px-5 py-3 sm:px-6">
-                  <span className="min-w-0 flex-1">
-                    <span className="block font-semibold">{c.name}</span>
-                    <span className="block truncate text-sm text-dim" title={c.detail}>
-                      {c.detail}
-                    </span>
+                <li key={c.name} className="flex items-center gap-3 px-5 py-2.5">
+                  <span className={cx('size-2 shrink-0 rounded-full', c.state === 'down' ? 'bg-dot-bad' : c.state === 'degraded' ? 'bg-dot-warn' : 'bg-dot-ok')} />
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium" title={c.detail}>
+                    {c.name}
                   </span>
-                  <span className={cx('flex items-center gap-1.5 text-sm font-semibold capitalize', c.state === 'down' ? 'text-bad' : c.state === 'degraded' ? 'text-warn' : 'text-mint')}>
-                    <span className={cx('size-2.5 rounded-full ring-[3px]', c.state === 'down' ? 'bg-dot-bad ring-dot-bad/25' : c.state === 'degraded' ? 'bg-dot-warn ring-dot-warn/25' : 'bg-dot-ok ring-dot-ok/25')} />
-                    {c.state}
-                  </span>
+                  <span className={cx('shrink-0 text-xs', c.state === 'down' ? 'font-semibold text-bad' : c.state === 'degraded' ? 'font-semibold text-warn' : 'text-faint')}>{c.state === 'operational' ? c.detail : c.state}</span>
                 </li>
               ))}
             </ul>
           )}
         </Card>
       </div>
-
-      <div className="mt-5">
-        <Card title="Latest activity" aside={<Link to="/transactions" className="text-sm font-semibold text-acid-ink hover:underline">All transactions</Link>}>
-          {recent.error ? <ErrorBox error={recent.error} onRetry={recent.reload} /> : !recent.data ? <SkList rows={6} avatar={false} /> : <TxList items={recent.data.items} changed={recent.reload} />}
-        </Card>
-      </div>
     </>
   )
 }
 
-const PICK = 'h-9 rounded-full bg-panel px-3 text-sm ring-1 ring-inset ring-line'
-const PERIODS: [number, string][] = [[1, '24h'], [7, '7d'], [30, '30d'], [90, '90d'], [180, '6m'], [0, 'Custom']]
+type Change = number | null
+type Figure = { label: string; value: string; unit?: string; change?: Change; note?: string; to?: string }
+
+/** One figure: label, value, and its change on the period before when there was one. */
+function Tile({ f, big }: { f: Figure; big?: boolean }) {
+  const body = (
+    <>
+      <p className={cx('text-dim', big ? 'text-sm' : 'text-[13px]')}>{f.label}</p>
+      <p className={cx('mt-1.5 flex items-baseline gap-1.5 font-display font-semibold tracking-tight [overflow-wrap:anywhere] num', big ? 'text-[clamp(1.5rem,5vw,2rem)] leading-none' : 'text-xl leading-tight')}>
+        {f.value}
+        {f.unit && <span className="text-sm font-medium text-dim">{f.unit}</span>}
+      </p>
+      {(f.change != null || f.note) && (
+        <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-dim">
+          {f.change != null && (
+            <span className={cx('rounded px-1.5 py-0.5 font-semibold num', f.change > 0 ? 'bg-mint/10 text-mint' : f.change < 0 ? 'bg-bad/10 text-bad' : 'bg-raise')}>
+              {f.change > 0 ? '+' : ''}
+              {f.change}%
+            </span>
+          )}
+          {f.note}
+        </p>
+      )}
+    </>
+  )
+  const pad = big ? 'p-4 sm:p-5' : 'px-4 py-3 sm:px-5'
+  return f.to ? (
+    <Link to={f.to} className={cx(pad, 'transition-colors hover:!bg-raise/40')}>
+      {body}
+    </Link>
+  ) : (
+    <div className={pad}>{body}</div>
+  )
+}
+
+const PICK = 'h-9 rounded-lg bg-panel px-2.5 text-sm ring-1 ring-inset ring-line'
+const PERIODS: [number, string, string][] = [[1, '24h', '24 hours'], [7, '7d', '7 days'], [30, '30d', '30 days'], [90, '90d', '90 days'], [180, '6m', '6 months'], [0, 'Custom', '']]
 

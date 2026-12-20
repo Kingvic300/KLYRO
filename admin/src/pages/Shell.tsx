@@ -64,14 +64,21 @@ function Networks() {
     return () => ((live = false), clearInterval(t))
   }, [])
   if (!list.length) return null
+  const bad = list.filter((c) => c.state !== 'operational')
   return (
-    <NavLink to="/system" className="mx-3 mb-3 block shrink-0 rounded-2xl border border-line bg-panel px-3 py-2.5 hover:border-line-strong [@media(max-height:780px)]:hidden">
-      <p className="text-xs font-semibold">Networks</p>
-      <ul className="mt-1.5 grid grid-cols-3 gap-x-2 gap-y-1 text-xs text-dim">
+    <NavLink to="/system" className="group mx-3 mb-3 block shrink-0 rounded-lg px-3 py-2.5 hover:bg-raise [@media(max-height:780px)]:hidden">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs font-medium text-dim group-hover:text-fg">{bad.length ? `${bad.length} network${bad.length > 1 ? 's' : ''} need a look` : 'All networks up'}</p>
+        <span className="flex -space-x-1">
+          {list.map((c) => (
+            <span key={c.name} className={cx('size-2.5 rounded-full ring-2 ring-ink', c.state === 'down' ? 'bg-dot-bad' : c.state === 'degraded' ? 'bg-dot-warn' : 'bg-dot-ok')} />
+          ))}
+        </span>
+      </div>
+      <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-faint">
         {list.map((c) => (
-          <li key={c.name} title={`${c.name}: ${c.state}. ${c.detail}`} className="flex min-w-0 items-center gap-1.5">
-            <span className={cx('size-2.5 shrink-0 rounded-full ring-[3px]', c.state === 'down' ? 'bg-dot-bad ring-dot-bad/25' : c.state === 'degraded' ? 'bg-dot-warn ring-dot-warn/25' : 'bg-dot-ok ring-dot-ok/25')} />
-            <span className="truncate">{c.name.replace(/ RPC$/, '').replace('Stellar Horizon', 'Horizon')}</span>
+          <li key={c.name} title={`${c.name}: ${c.state}. ${c.detail}`} className={cx(c.state === 'down' ? 'text-bad' : c.state === 'degraded' && 'text-warn')}>
+            {c.name.replace(/ RPC$/, '').replace('Stellar Horizon', 'Horizon')}
           </li>
         ))}
       </ul>
@@ -146,26 +153,50 @@ export default function Shell() {
   /** The sidebar. In the phone drawer the rows are full-size touch targets and the list scrolls. */
   const railOf = (drawer: boolean) => (
     <div className="flex h-full flex-col border-r border-line bg-ink">
-      <div className={cx('flex h-16 shrink-0 items-center gap-2.5 border-b border-line px-5', drawer && 'pr-14')}>
-        <img src="/favicon.svg" alt="" className="size-8 shrink-0" />
-        {!slim && <p className="font-display text-xl font-semibold tracking-tight">Klyro</p>}
-        {!slim && network && <span className={cx('ml-auto rounded-full bg-current/10 px-2 text-xs leading-5 font-semibold', network === 'mainnet' ? 'text-mint' : 'text-warn')}>{network}</span>}
+      <div className={cx('flex h-16 shrink-0 items-center gap-2.5 px-5', slim && 'justify-center px-0', drawer && 'pr-14')}>
+        <img src="/favicon.svg" alt="" className="size-7 shrink-0" />
+        {!slim && (
+          <p className="flex items-baseline gap-1.5">
+            <span className="font-display text-lg font-semibold tracking-tight">Klyro</span>
+            <span className="text-xs font-medium text-faint">Admin</span>
+          </p>
+        )}
+        {!slim && network && (
+          <span title={`Connected to ${network}`} className={cx('ml-auto flex items-center gap-1.5 text-[11px] font-semibold capitalize', network === 'mainnet' ? 'text-mint' : 'text-warn')}>
+            <span className={cx('size-1.5 rounded-full', network === 'mainnet' ? 'bg-dot-ok' : 'bg-dot-warn')} />
+            {network}
+          </span>
+        )}
       </div>
-      <nav aria-label="Admin" className={cx('flex min-h-0 flex-1 flex-col px-3 py-2', drawer ? 'gap-3 overflow-y-auto overscroll-contain' : 'gap-[min(0.75rem,1dvh)] overflow-hidden')}>
+      <nav aria-label="Admin" className={cx('flex min-h-0 flex-1 flex-col px-3 pb-2', drawer ? 'gap-4 overflow-y-auto overscroll-contain' : 'gap-[min(1rem,1.4dvh)] overflow-hidden')}>
         {[...new Set(nav.map((g) => g.group))].map((group) => (
           <div key={group}>
-            {group && !slim && <p className="px-3 pb-0.5 text-xs leading-4 font-semibold text-dim">{group}</p>}
-            <ul>
+            {group && !slim && <p className="px-3 pb-1 text-[11px] leading-4 font-semibold tracking-wider text-faint uppercase">{group}</p>}
+            {group && slim && <div className="mx-auto mb-1 h-px w-6 bg-line" />}
+            <ul className="flex flex-col gap-px">
               {nav
                 .filter((g) => g.group === group)
                 .map((g) => {
                   const on = g === section
                   return (
                     <li key={g.label}>
-                      <NavLink to={g.to} end title={g.label} aria-current={on ? 'page' : undefined} className={cx('flex items-center gap-3 rounded-full', drawer ? 'h-11' : 'h-[clamp(1.375rem,3.4dvh,2.25rem)]', 'px-4 text-sm leading-none font-medium transition-colors', on ? 'bg-acid font-semibold text-on-acid' : 'text-dim hover:bg-raise hover:text-fg', slim && 'justify-center')}>
-                        <g.icon className={cx('size-[18px] shrink-0', !on && 'text-faint')} />
+                      <NavLink
+                        to={g.to}
+                        end
+                        title={g.label}
+                        aria-current={on ? 'page' : undefined}
+                        className={cx(
+                          'relative flex items-center gap-3 rounded-lg px-3 text-sm leading-none transition-colors',
+                          drawer ? 'h-11' : 'h-[clamp(1.5rem,3.6dvh,2.25rem)]',
+                          on ? 'bg-panel font-semibold text-fg shadow-[var(--k-shadow-1)] ring-1 ring-line' : 'font-medium text-dim hover:bg-raise/70 hover:text-fg',
+                          slim && 'justify-center px-0',
+                        )}
+                      >
+                        {on && <span aria-hidden className="absolute inset-y-2 left-0 w-[3px] rounded-r-full bg-acid" />}
+                        <g.icon className={cx('size-[17px] shrink-0', on ? 'text-acid-ink' : 'text-faint')} strokeWidth={on ? 2.25 : 1.75} />
                         {!slim && <span className="flex-1 truncate">{g.label}</span>}
-                        {!slim && g.label === 'Inbox' && !!waiting && <span className={cx('rounded-full px-1.5 text-xs leading-5 font-bold num', on ? 'bg-on-acid/15' : 'bg-acid text-on-acid')}>{waiting}</span>}
+                        {!slim && g.label === 'Inbox' && !!waiting && <span className="min-w-5 rounded-full bg-acid px-1.5 text-center text-[11px] leading-5 font-bold text-on-acid num">{waiting}</span>}
+                        {slim && g.label === 'Inbox' && !!waiting && <span className="absolute top-1 right-2 size-2 rounded-full bg-acid" />}
                       </NavLink>
                     </li>
                   )
@@ -174,7 +205,11 @@ export default function Shell() {
           </div>
         ))}
       </nav>
-      {!slim && !drawer && <Networks />}
+      {!slim && !drawer && (
+        <div className="border-t border-line pt-2">
+          <Networks />
+        </div>
+      )}
     </div>
   )
 
