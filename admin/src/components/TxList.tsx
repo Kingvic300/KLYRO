@@ -36,12 +36,21 @@ function lines(t: Tx): { title: React.ReactNode; sub: string; big: string; small
 }
 
 /** Transactions as rows; a row opens its record. */
-export function TxList({ items, changed }: { items: Tx[]; changed?: () => void }) {
+export function TxList({ items, changed, head }: { items: Tx[]; changed?: () => void; head?: boolean }) {
   const [open, setOpen] = useState<Tx | null>(null)
   if (!items.length) return <p className="px-4 py-10 text-center text-[13px] text-dim">Nothing matches.</p>
   return (
     <>
-      <ul className="@container divide-y divide-line">
+      <div className="@container">
+      {head && (
+        <div className="hidden grid-cols-[2.25rem_minmax(0,1fr)_10rem_11rem_5rem] gap-x-6 border-b border-line bg-raise/40 px-4 py-2 text-[11px] font-semibold tracking-wider text-faint uppercase @3xl:grid">
+          <span className="col-span-2">Transaction</span>
+          <span className="text-right">Amount</span>
+          <span>Status</span>
+          <span className="text-right">When</span>
+        </div>
+      )}
+      <ul className="divide-y divide-line">
         {items.map((t) => {
           const l = lines(t)
           return (
@@ -74,6 +83,7 @@ export function TxList({ items, changed }: { items: Tx[]; changed?: () => void }
           )
         })}
       </ul>
+      </div>
       {open && <TxDrawer tx={open} changed={changed} onClose={() => setOpen(null)} />}
     </>
   )

@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Download, Search } from 'lucide-react'
+import { ArrowDownUp, ChevronLeft, ChevronRight, Clock, Download, Search, X } from 'lucide-react'
 import { api, type Tx } from '../lib/api'
 import { CHAINS, TX_TYPE, chainName, num } from '../lib/format'
 import { TxList } from '../components/TxList'
-import { STATE_DOT, STATE_TONE } from '../components/TxDrawer'
+import { STATE_DOT } from '../components/TxDrawer'
 import { Button, Card, ErrorBox, SkList, cx, toast, useLoad } from '../components/ui'
 import { PageHead } from './Shell'
 
@@ -17,7 +17,7 @@ export const VIEWS = {
   bills: { title: 'Bills', sub: 'Airtime, data and other bills paid through Klyro.', types: ['bill'] },
 }
 const STATES = [['settled', 'Settled'], ['pending', 'Pending'], ['failed', 'Failed'], ['refunded', 'Refunded']] as const
-const PICK = 'h-9 rounded-lg border border-line-strong bg-panel px-2.5 text-[13px]'
+const PICK = 'h-9 rounded-lg bg-panel px-2.5 text-[13px] ring-1 ring-inset ring-line hover:ring-line-strong'
 
 /** One design for every money page: totals by status, filters, then the rows. */
 export default function Transactions({ view = 'all' }: { view?: keyof typeof VIEWS }) {
@@ -78,6 +78,30 @@ export default function Transactions({ view = 'all' }: { view?: keyof typeof VIE
     </select>
   )
 
+  const state = get('state')
+  const count = (k: string) => d.data?.totals.find((x) => x.state === k)
+  const every = d.data?.totals.reduce((a, t) => a + Number(t.n ?? 0), 0)
+  const usdc = state ? Number(count(state)?.usdc ?? 0) : (d.data?.totals.reduce((a, t) => a + Number(t.usdc ?? 0), 0) ?? 0)
+  const filtered = ['q', 'type', 'chain', 'from', 'to', 'stuck', 'asset'].some((k) => get(k))
+  /** Drops the filters; keeps the status tab unless everything should go. */
+  const clear = (tabToo = false) => {
+    const next = new URLSearchParams()
+    if (state && !tabToo) next.set('state', state)
+    setTyped('')
+    setSp(next, { replace: true })
+  }
+  const tab = (key: string, label: string, n: number | undefined, dot?: string) => {
+    const on = state === key
+    return (
+      <button key={key || 'all'} role="tab" aria-selected={on} onClick={() => set('state', key)} className={cx('relative flex h-11 shrink-0 items-center gap-2 px-1 text-[13px] font-medium transition-colors', on ? 'text-fg' : 'text-dim hover:text-fg')}>
+        {dot && <span className={cx('size-2 rounded-full', dot)} />}
+        {label}
+        <span className={cx('rounded-md px-1.5 text-[11px] leading-5 font-semibold num', on ? 'bg-fg text-ink' : 'bg-raise text-dim')}>{d.data ? (n ?? 0).toLocaleString() : '–'}</span>
+        {on && <span aria-hidden className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-acid" />}
+      </button>
+    )
+  }
+
   return (
     <>
       <PageHead title={v.title} sub={v.sub}>
@@ -85,52 +109,72 @@ export default function Transactions({ view = 'all' }: { view?: keyof typeof VIE
           <Download className="size-4" /> Export CSV
         </Button>
       </PageHead>
-      <div className="tiles mb-5 grid-cols-2 lg:grid-cols-4">
-        {STATES.map(([key, label]) => {
-          const t = d.data?.totals.find((x) => x.state === key)
-          const on = get('state') === key
-          return (
-            <button key={key} aria-pressed={on} onClick={() => set('state', on ? '' : key)} className={cx('p-5 text-left hover:!bg-ink', on && '!bg-raise')}>
-              <span className={cx('flex items-center gap-1.5 text-[13px]', STATE_TONE[key])}>
-                <span className={cx('size-2.5 rounded-full ring-[3px]', STATE_DOT[key as keyof typeof STATE_DOT])} />
-                {label}
-              </span>
-              <span className="mt-2 block font-display text-2xl font-semibold text-fg num">{d.data ? (t?.n ?? 0).toLocaleString() : '—'}</span>
-              <span className="block text-xs text-dim num">{num(t?.usdc ?? '0', 2)} USDC</span>
-            </button>
-          )
-        })}
-      </div>
       <Card>
-        <div className="flex flex-wrap items-center gap-2 border-b border-line p-3">
+        <div role="tablist" aria-label="Status" className="flex items-center gap-5 overflow-x-auto border-b border-line px-4">
+          {tab('', 'All', every)}
+          {STATES.map(([key, label]) => tab(key, label, Number(count(key)?.n ?? 0), STATE_DOT[key].split(' ')[0]))}
+          <span className="ml-auto hidden shrink-0 text-[13px] text-dim sm:block num">{d.data ? `${num(String(usdc), 2)} USDC` : ''}</span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
           <label className="relative min-w-56 flex-1">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-faint" />
-            <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Hash, reference, wallet or id" aria-label="Search" className="h-9 w-full rounded-lg border border-line-strong bg-panel pr-3 pl-9 text-[13px]" />
+            <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Hash, reference, wallet or id" aria-label="Search" className="h-9 w-full rounded-lg bg-panel pr-3 pl-9 text-[13px] ring-1 ring-inset ring-line focus:ring-line-strong focus:outline-none" />
           </label>
           {all && select('type', 'All types', Object.entries(TX_TYPE))}
           {(all || view === 'cross') && select('chain', 'Any chain', CHAINS.map((c) => [c, chainName(c)]))}
-          <input type="date" aria-label="From date" value={get('from')} onChange={(e) => set('from', e.target.value)} className={PICK} />
-          <input type="date" aria-label="To date" value={get('to')} onChange={(e) => set('to', e.target.value)} className={PICK} />
-          <label className="flex items-center gap-1.5 text-[13px]">
-            <input type="checkbox" checked={!!get('stuck')} onChange={(e) => set('stuck', e.target.checked ? '1' : '')} /> Stuck over 1 hour
-          </label>
-          <button onClick={() => set('sort', get('sort') === 'asc' ? '' : 'asc')} className="ml-auto text-[13px] text-dim hover:text-fg">
+          <span className="flex h-9 items-center rounded-lg bg-panel text-[13px] text-faint ring-1 ring-inset ring-line">
+            <input type="date" aria-label="From date" value={get('from')} onChange={(e) => set('from', e.target.value)} className="h-full rounded-l-lg bg-transparent px-2.5 text-fg" />
+            –
+            <input type="date" aria-label="To date" value={get('to')} onChange={(e) => set('to', e.target.value)} className="h-full rounded-r-lg bg-transparent px-2.5 text-fg" />
+          </span>
+          <button aria-pressed={!!get('stuck')} onClick={() => set('stuck', get('stuck') ? '' : '1')} className={cx('flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] ring-1 ring-inset', get('stuck') ? 'bg-warn/10 font-semibold text-warn ring-warn/30' : 'bg-panel text-dim ring-line hover:text-fg')}>
+            <Clock className="size-3.5" /> Stuck over 1 hour
+          </button>
+          {filtered && (
+            <button onClick={() => clear()} className="flex h-9 items-center gap-1 px-1.5 text-[13px] font-medium text-dim hover:text-fg">
+              <X className="size-3.5" /> Clear
+            </button>
+          )}
+          <button onClick={() => set('sort', get('sort') === 'asc' ? '' : 'asc')} className="ml-auto flex h-9 items-center gap-1.5 rounded-lg px-2 text-[13px] text-dim hover:bg-raise hover:text-fg">
+            <ArrowDownUp className="size-3.5" />
             {get('sort') === 'asc' ? 'Oldest first' : 'Newest first'}
           </button>
         </div>
-        {d.error ? <ErrorBox error={d.error} onRetry={d.reload} /> : !d.data ? <SkList rows={8} avatar={false} /> : <TxList items={d.data.items} changed={d.reload} />}
+
+        {d.error ? (
+          <ErrorBox error={d.error} onRetry={d.reload} />
+        ) : !d.data ? (
+          <SkList rows={8} avatar={false} />
+        ) : d.data.items.length ? (
+          <TxList items={d.data.items} changed={d.reload} head />
+        ) : (
+          <div className="px-4 py-14 text-center">
+            <p className="font-semibold">No transactions match</p>
+            <p className="mt-1 text-[13px] text-dim">{filtered || state ? 'Try a wider date range or clear the filters.' : 'Money that moves through Klyro shows up here.'}</p>
+            {(filtered || state) && (
+              <Button className="mt-4" onClick={() => clear(true)}>
+                Clear filters
+              </Button>
+            )}
+          </div>
+        )}
+
         {!!d.data?.total && (
           <div className="flex items-center justify-between border-t border-line px-4 py-2.5 text-[13px] text-dim">
             <span className="num">
-              {offset + 1}–{offset + d.data.items.length} of {d.data.total.toLocaleString()}
+              <b className="font-semibold text-fg">
+                {offset + 1}–{offset + d.data.items.length}
+              </b>{' '}
+              of {d.data.total.toLocaleString()}
             </span>
-            <span className="flex gap-2">
-              <Button disabled={!offset} onClick={() => set('offset', String(Math.max(0, offset - PAGE) || ''))}>
-                Previous
-              </Button>
-              <Button disabled={offset + PAGE >= d.data.total} onClick={() => set('offset', String(offset + PAGE))}>
-                Next
-              </Button>
+            <span className="flex gap-1">
+              <button aria-label="Previous page" disabled={!offset} onClick={() => set('offset', String(Math.max(0, offset - PAGE) || ''))} className="grid size-8 place-items-center rounded-lg ring-1 ring-inset ring-line hover:bg-raise disabled:opacity-40 disabled:hover:bg-transparent">
+                <ChevronLeft className="size-4" />
+              </button>
+              <button aria-label="Next page" disabled={offset + PAGE >= d.data.total} onClick={() => set('offset', String(offset + PAGE))} className="grid size-8 place-items-center rounded-lg ring-1 ring-inset ring-line hover:bg-raise disabled:opacity-40 disabled:hover:bg-transparent">
+                <ChevronRight className="size-4" />
+              </button>
             </span>
           </div>
         )}
