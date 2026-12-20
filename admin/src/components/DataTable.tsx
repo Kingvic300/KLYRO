@@ -79,10 +79,10 @@ export function DataTable({ info, address, network, urlState = true, columns = 6
 
   return (
     <div className="min-w-0">
-      {toolbar && <div className="flex flex-col gap-2 border-b border-line px-3 py-3 lg:flex-row lg:flex-wrap lg:items-center">
+      {toolbar && <div className="flex flex-col gap-2 border-b border-line px-4 py-3 lg:flex-row lg:flex-wrap lg:items-center">
         <label className="relative block min-w-0 flex-1 lg:min-w-64">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-faint" />
-          <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={`Search ${info.label.toLowerCase()}`} aria-label="Search" className="h-9 w-full rounded-lg border border-line-strong bg-panel pr-3 pl-8.5 text-[13px] placeholder:text-faint focus:border-acid-ink focus:ring-3 focus:ring-acid/15 focus:outline-none" />
+          <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={`Search ${info.label.toLowerCase()}`} aria-label="Search" className="h-9 w-full rounded-lg bg-panel pr-3 pl-8.5 text-[13px] ring-1 ring-inset ring-line placeholder:text-faint hover:ring-line-strong focus:ring-2 focus:ring-acid/40 focus:outline-none" />
         </label>
         <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
           {choosable.map((f) => (
@@ -149,10 +149,10 @@ export function DataTable({ info, address, network, urlState = true, columns = 6
           <div className="hidden overflow-x-auto md:block">
             <table className="w-full text-[13px]">
               <thead>
-                <tr className="border-b border-line bg-ink/50 text-left text-xs text-dim">
+                <tr className="border-b border-line bg-raise/40 text-left text-[11px] tracking-wider text-faint uppercase">
                   <th className="w-8" />
                   {shown.map((c) => (
-                    <th key={c} className="px-3 py-2 font-medium whitespace-nowrap">
+                    <th key={c} className="px-3 py-2.5 font-semibold whitespace-nowrap">
                       {label(c)}
                     </th>
                   ))}
@@ -166,13 +166,13 @@ export function DataTable({ info, address, network, urlState = true, columns = 6
                       aria-expanded={open === i}
                       onClick={() => toggle(i)}
                       onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), toggle(i))}
-                      className={cx('cursor-pointer align-top focus-visible:bg-raise focus-visible:outline-none', open === i ? 'bg-raise' : 'hover:bg-raise/60')}
+                      className={cx('cursor-pointer align-top focus-visible:bg-raise focus-visible:outline-none', open === i ? 'bg-raise/70' : 'hover:bg-raise/50')}
                     >
-                      <td className="py-2.5 pl-3 text-faint">
+                      <td className="py-3 pl-3 text-faint">
                         <ChevronRight className={cx('size-4 transition-transform', open === i && 'rotate-90 text-fg')} />
                       </td>
                       {shown.map((c) => (
-                        <td key={c} className="max-w-[18rem] px-3 py-2.5">
+                        <td key={c} className="max-w-[18rem] px-3 py-3">
                           <Value k={c} v={r[c]} network={network} />
                         </td>
                       ))}
@@ -189,16 +189,19 @@ export function DataTable({ info, address, network, urlState = true, columns = 6
               </tbody>
             </table>
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-3 py-2.5 text-[13px] text-dim">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-2.5 text-[13px] text-dim">
             <span className="num">
-              {offset + 1}–{offset + page.data.items.length} of {total.toLocaleString()}
+              <b className="font-semibold text-fg">
+                {offset + 1}–{offset + page.data.items.length}
+              </b>{' '}
+              of {total.toLocaleString()}
             </span>
-            <div className="flex gap-2">
-              <Button variant="ghost" className="h-8" disabled={offset === 0} onClick={() => set('offset', offset - PAGE > 0 ? String(offset - PAGE) : null)}>
-                <ChevronLeft className="size-4" /> Newer
+            <div className="flex gap-1">
+              <Button variant="ghost" aria-label="Newer" title="Newer" className="size-8 px-0" disabled={offset === 0} onClick={() => set('offset', offset - PAGE > 0 ? String(offset - PAGE) : null)}>
+                <ChevronLeft className="size-4" />
               </Button>
-              <Button variant="ghost" className="h-8" disabled={offset + PAGE >= total} onClick={() => set('offset', String(offset + PAGE))}>
-                Older <ChevronRight className="size-4" />
+              <Button variant="ghost" aria-label="Older" title="Older" className="size-8 px-0" disabled={offset + PAGE >= total} onClick={() => set('offset', String(offset + PAGE))}>
+                <ChevronRight className="size-4" />
               </Button>
             </div>
           </div>
@@ -234,7 +237,7 @@ function RowDetail({ info, row, network, onClose, done }: { info: ResourceInfo; 
           ))}
         </dl>
         {actions && (
-          <div className="rounded-xl border border-acid/30 bg-acid/[0.04] p-4 xl:self-start">
+          <div className="rounded-xl bg-raise/50 p-4 ring-1 ring-line xl:self-start">
             <p className="mb-3 text-[13px] font-semibold">What you can do</p>
             <Actions resource={info.key} row={row} done={done} />
           </div>

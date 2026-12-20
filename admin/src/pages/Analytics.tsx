@@ -20,28 +20,28 @@ export default function Analytics() {
           <Sk className="h-48 w-full rounded-xl" />
         </div>
       ) : (
-        <div className="space-y-4">
-          <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="space-y-5">
+          <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
             <Card title="Wallets that sent money, by week">
               <div className="p-5">
                 <Trend series={a.data.active} />
               </div>
             </Card>
             <Card title="How far wallets get">
-              <ol className="space-y-4 p-4">
+              <ol className="space-y-5 p-5">
                 {[
                   ['Created a wallet', a.data.funnel.wallets],
                   ['Received money', a.data.funnel.received],
                   ['Sent money', a.data.funnel.sent],
                 ].map(([label, n]) => (
                   <li key={label}>
-                    <div className="mb-1.5 flex justify-between text-[13px]">
-                      <span>{label}</span>
+                    <div className="mb-2 flex items-baseline justify-between text-[13px]">
+                      <span className="text-dim">{label}</span>
                       <span className="num">
-                        <b>{Number(n).toLocaleString()}</b> <span className="text-dim">{share(Number(n), a.data!.funnel.wallets)}%</span>
+                        <b className="font-display text-[17px] font-semibold">{Number(n).toLocaleString()}</b> <span className="ml-1 rounded-md bg-raise px-1.5 py-0.5 text-[11px] font-semibold text-dim">{share(Number(n), a.data!.funnel.wallets)}%</span>
                       </span>
                     </div>
-                    <div className="h-2 rounded-full bg-raise">
+                    <div className="h-1.5 rounded-full bg-raise">
                       <div className="h-full rounded-full bg-acid" style={{ width: `${share(Number(n), a.data!.funnel.wallets)}%` }} />
                     </div>
                   </li>
@@ -51,18 +51,18 @@ export default function Analytics() {
           </div>
 
           <Card title="Retention">
-            <p className="border-b border-line px-4 py-2.5 text-[13px] text-dim">Of the wallets created each week, the share that sent money in that week and in the weeks after.</p>
+            <p className="border-b border-line px-5 py-3 text-[13px] text-dim">Of the wallets created each week, the share that sent money in that week and in the weeks after.</p>
             {!a.data.cohorts.length ? (
               <p className="p-6 text-center text-[13px] text-dim">No wallets created in the last 8 weeks.</p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-[13px]">
                   <thead>
-                    <tr className="border-b border-line text-left text-xs text-dim">
-                      <th className="px-4 py-2 font-medium">Week of</th>
-                      <th className="px-3 py-2 text-right font-medium">Wallets</th>
+                    <tr className="border-b border-line bg-raise/40 text-left text-[11px] tracking-wider text-faint uppercase">
+                      <th className="px-5 py-2.5 font-semibold">Week of</th>
+                      <th className="px-3 py-2.5 text-right font-semibold">Wallets</th>
                       {Array.from({ length: 8 }, (_, k) => (
-                        <th key={k} className="px-2 py-2 text-center font-medium whitespace-nowrap">
+                        <th key={k} className="px-2 py-2.5 text-center font-semibold whitespace-nowrap">
                           {k ? `+${k}w` : 'Same week'}
                         </th>
                       ))}
@@ -73,8 +73,8 @@ export default function Analytics() {
                       const age = Math.floor((Date.now() - new Date(c.week).getTime()) / 604_800_000)
                       return (
                         <tr key={c.week} className="border-b border-line last:border-0">
-                          <td className="px-4 py-1.5 whitespace-nowrap">{c.week}</td>
-                          <td className="px-3 py-1.5 text-right num">{c.size}</td>
+                          <td className="px-5 py-1.5 whitespace-nowrap text-dim num">{c.week}</td>
+                          <td className="px-3 py-1.5 text-right font-semibold num">{c.size}</td>
                           {Array.from({ length: 8 }, (_, k) => {
                             const p = share(c.kept[k] ?? 0, c.size)
                             return (
@@ -96,7 +96,7 @@ export default function Analytics() {
             )}
           </Card>
 
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid gap-5 md:grid-cols-2">
             <Card title="Money received, last 30 days">
               <Rows empty="Nothing received in the last 30 days." rows={a.data.assets.map((x) => [x.asset, `${num(x.total, 2)} in ${x.n} payments`])} />
             </Card>
@@ -111,13 +111,13 @@ export default function Analytics() {
 }
 
 function Rows({ rows, empty }: { rows: [string, string][]; empty: string }) {
-  if (!rows.length) return <p className="p-4 text-[13px] text-dim">{empty}</p>
+  if (!rows.length) return <p className="px-5 py-6 text-[13px] text-dim">{empty}</p>
   return (
     <dl className="divide-y divide-line">
       {rows.map(([k, v]) => (
-        <div key={k} className="flex justify-between gap-3 px-4 py-2.5 text-[13px]">
-          <dt>{k}</dt>
-          <dd className="num">{v}</dd>
+        <div key={k} className="flex justify-between gap-3 px-5 py-3 text-[13px]">
+          <dt className="font-medium capitalize">{k}</dt>
+          <dd className="text-dim num">{v}</dd>
         </div>
       ))}
     </dl>

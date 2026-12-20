@@ -1,3 +1,4 @@
+/** Staff page: who can sign in to the admin, their roles, and adding or removing people. */
 import { useState } from 'react'
 import { api } from '../lib/api'
 import { when } from '../lib/format'
@@ -5,6 +6,7 @@ import { useAdmin } from '../lib/context'
 import { confirm } from '../components/Confirm'
 import { ROLES, ROLE_HELP, type Role } from '../lib/roles'
 import { Button, Card, ErrorBox, Input, Pill, Select, SkList, toast, useLoad } from '../components/ui'
+import { Avatar } from './Users'
 import { PageHead } from './Shell'
 
 /** Who can sign in. Emails set on the server (STAFF_EMAILS) can only be changed there. */
@@ -44,8 +46,8 @@ export default function Staff() {
   return (
     <>
       <PageHead title="Staff" sub="Everyone who can sign in to Klyro Admin. They sign in with a code sent to their email." />
-      <div className="grid gap-6 lg:grid-cols-[1fr_22rem]">
-        <Card title="Staff">
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        <Card title="Staff" aside={list.data && <span className="text-xs text-dim num">{list.data.items.length} people</span>}>
           {list.error ? (
             <ErrorBox error={list.error} onRetry={list.reload} />
           ) : !list.data ? (
@@ -53,15 +55,18 @@ export default function Staff() {
           ) : (
             <ul className="divide-y divide-line">
               {list.data.items.map((s) => (
-                <li key={s.email} className="flex flex-wrap items-center gap-3 px-5 py-3">
-                  <div className="min-w-0 basis-full sm:flex-1 sm:basis-0">
-                    <p className="font-medium [overflow-wrap:anywhere]">
-                      {s.email} {s.email === me && <span className="text-dim">(you)</span>}
+                <li key={s.email} className="flex flex-wrap items-center gap-3 px-5 py-3.5">
+                  <div className="flex min-w-0 basis-full items-center gap-3 sm:flex-1 sm:basis-0">
+                    <Avatar u={{ name: s.email, address: s.email }} />
+                    <div className="min-w-0">
+                    <p className="text-[14px] font-semibold [overflow-wrap:anywhere]">
+                      {s.email} {s.email === me && <span className="ml-1 rounded-md bg-raise px-1.5 py-0.5 text-[11px] font-medium text-dim">You</span>}
                     </p>
                     <p className="text-xs text-dim">{s.fixed ? 'Set on the server (STAFF_EMAILS)' : `Added ${when(s.addedAt)}${s.addedBy ? ` by ${s.addedBy}` : ''}`}</p>
+                    </div>
                   </div>
                   {s.fixed || s.email === me || myRole !== 'owner' ? (
-                    <Pill>{s.role}</Pill>
+                    <span className="capitalize"><Pill>{s.role}</Pill></span>
                   ) : (
                     <Select
                       className="w-36"
@@ -74,7 +79,7 @@ export default function Staff() {
                     />
                   )}
                   {myRole === 'owner' && !s.fixed && s.email !== me && (
-                    <Button variant="danger" className="h-8" busy={busy === s.email} onClick={() => remove(s.email)}>
+                    <Button variant="danger" className="h-8 px-2.5" busy={busy === s.email} onClick={() => remove(s.email)}>
                       Remove
                     </Button>
                   )}
@@ -83,7 +88,7 @@ export default function Staff() {
             </ul>
           )}
         </Card>
-        {myRole === 'owner' && <Card title="Add staff">
+        {myRole === 'owner' && <Card title="Add staff" className="lg:sticky lg:top-20">
           <form
             className="space-y-3 p-5"
             onSubmit={(e) => {
@@ -93,7 +98,7 @@ export default function Staff() {
           >
             <Input label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@klyro.app" />
             <Select label="Role" value={role} onChange={(v) => setRole(v as Role)} options={ROLES.map((r) => ({ value: r, label: r }))} />
-            <p className="text-xs text-dim">{ROLE_HELP[role]}</p>
+            <p className="rounded-lg bg-raise/50 px-3 py-2 text-xs text-dim">{ROLE_HELP[role]}</p>
             <Button variant="primary" type="submit" className="w-full" busy={busy === 'add'}>
               Add
             </Button>

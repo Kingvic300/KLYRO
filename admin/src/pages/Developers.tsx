@@ -1,5 +1,7 @@
+/** Developers page: every Klyro Connect developer with their account, apps, keys, usage and top-ups. */
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { Search } from 'lucide-react'
 import { api, type Developer } from '../lib/api'
 import { useAdmin } from '../lib/context'
 import { ago, num, short, when } from '../lib/format'
@@ -17,7 +19,10 @@ export default function Developers() {
   return (
     <>
       <PageHead title="Developers" sub="Who builds on Klyro, their apps and what they use." />
-      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Company, email, app or wallet" aria-label="Search developers" className="mb-4 h-10 w-full max-w-md rounded-lg border border-line-strong bg-panel px-3 text-[13px]" />
+      <label className="relative mb-5 block max-w-md">
+        <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-faint" />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Company, email, app or wallet" aria-label="Search developers" className="h-9 w-full rounded-lg bg-panel pr-3 pl-9 text-[13px] ring-1 ring-inset ring-line placeholder:text-faint focus:ring-line-strong focus:outline-none" />
+      </label>
       {d.error ? (
         <ErrorBox error={d.error} onRetry={d.reload} />
       ) : !items ? (
@@ -29,7 +34,7 @@ export default function Developers() {
           <p className="px-4 py-8 text-center text-[13px] text-dim">No developers match.</p>
         </Card>
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-5">
           {items.map((x) => (
             <One key={x.owner} x={x} changed={d.reload} />
           ))}
@@ -55,21 +60,21 @@ function One({ x, changed }: { x: Developer; changed: () => void }) {
   ]
   return (
     <Card title={x.company ?? short(x.owner)} aside={x.owner.startsWith('C') ? <Link to={`/users/${x.owner}`} className="font-mono text-xs text-dim hover:text-fg">{short(x.owner)}</Link> : <span className="font-mono text-xs text-dim">{short(x.owner)}</span>}>
-      <dl className="grid gap-x-6 gap-y-2 p-4 text-[13px] sm:grid-cols-2 lg:grid-cols-3">
+      <dl className="grid gap-x-6 gap-y-3 p-5 text-[13px] sm:grid-cols-2 lg:grid-cols-3">
         {facts.filter(([, v]) => v).map(([k, v]) => (
           <div key={k} className="min-w-0">
-            <dt className="text-xs text-dim">{k}</dt>
-            <dd className="[overflow-wrap:anywhere]">{v}</dd>
+            <dt className="text-[11px] font-semibold tracking-wider text-faint uppercase">{k}</dt>
+            <dd className="mt-0.5 [overflow-wrap:anywhere]">{v}</dd>
           </div>
         ))}
       </dl>
-      {!x.apps.length && <p className="border-t border-line px-4 py-3 text-[13px] text-dim">No apps yet.</p>}
+      {!x.apps.length && <p className="border-t border-line px-5 py-3 text-[13px] text-dim">No apps yet.</p>}
       {x.apps.map((a) => (
-        <div key={a.id} className="border-t border-line p-4 text-[13px]">
+        <div key={a.id} className="m-3 mt-0 rounded-xl bg-raise/40 p-4 text-[13px] ring-1 ring-line first-of-type:mt-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="font-semibold">
               {a.name}
-              {a.revoked_at && <span className="ml-2 rounded-md border border-bad/40 px-1.5 text-xs font-medium text-bad">Revoked</span>}
+              {a.revoked_at && <span className="ml-2 rounded-md bg-bad/10 px-1.5 py-0.5 text-[11px] font-semibold text-bad">Revoked</span>}
             </p>
             {!a.revoked_at && can(role, 'review') && (
               <Button variant="danger" onClick={() => void revoke(a.id, a.name)}>
@@ -77,7 +82,7 @@ function One({ x, changed }: { x: Developer; changed: () => void }) {
               </Button>
             )}
           </div>
-          <dl className="mt-2 grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
+          <dl className="mt-3 grid gap-x-6 gap-y-2 sm:grid-cols-2">
             {(
               [
                 ['API key', `${a.key_prefix}…`],
@@ -97,13 +102,13 @@ function One({ x, changed }: { x: Developer; changed: () => void }) {
                 </div>
               ))}
           </dl>
-          <p className="mt-2 text-xs text-dim">
+          <p className="mt-3 border-t border-line pt-2.5 text-xs text-dim">
             {a.usage.length ? `Last 30 days: ${a.usage.map((u) => `${u.metric} ${u.count}${Number(u.amount) ? ` (${num(u.amount, 4)})` : ''}`).join(', ')}` : 'No use in the last 30 days.'}
           </p>
         </div>
       ))}
       {!!x.topups.length && (
-        <p className="border-t border-line px-4 py-3 text-xs text-dim">Latest top-ups: {x.topups.map((t) => `$${num(t.usd, 2)} ${ago(t.created_at)}`).join(', ')}</p>
+        <p className="border-t border-line px-5 py-3 text-xs text-dim">Latest top-ups: {x.topups.map((t) => `$${num(t.usd, 2)} ${ago(t.created_at)}`).join(', ')}</p>
       )}
     </Card>
   )

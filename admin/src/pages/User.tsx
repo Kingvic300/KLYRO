@@ -1,3 +1,4 @@
+/** One user's page: who they are, balances on each chain, staff notes and lock, transactions and every record that mentions the wallet. */
 import { TxList } from '../components/TxList'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
@@ -65,7 +66,7 @@ export default function User() {
   return (
     <>
       <div className="mb-1.5 text-[12px] text-dim">{crumb}</div>
-      <header className="mb-6 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-3 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
+      <header className="card mb-5 grid p-5 sm:p-6 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-3 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
         <div className="sm:row-span-2">
           <Avatar u={{ ...a, address }} size="lg" />
         </div>
@@ -84,34 +85,32 @@ export default function User() {
         </div>
       </header>
 
-      <StaffPanel address={address} />
-
-      <History address={address} />
-
-      <Card title="Balances" aside={<span className={cx('text-xs', fees > 0 ? 'font-semibold text-warn' : 'text-dim')}>{fees > 0 ? `Owes ${num(fees, 4)} USDC in fees` : 'No fees owed'}</span>}>
+      <Card title="Balances" aside={<span className={cx('rounded-md px-2 py-0.5 text-xs', fees > 0 ? 'bg-warn/12 font-semibold text-warn' : 'text-dim')}>{fees > 0 ? `Owes ${num(fees, 4)} USDC in fees` : 'No fees owed'}</span>}>
         {!u.data.holdings ? (
           <ErrorBox error="Could not read balances." onRetry={u.reload} />
         ) : (
-          <ul className="grid sm:grid-cols-2 xl:grid-cols-3">
+          <ul className="grid gap-px bg-line sm:grid-cols-2 xl:grid-cols-4">
             {u.data.holdings.map((h) => (
-              <li key={h.chain + h.network + h.address} className="min-w-0 border-b border-line px-4 py-3">
-                <p className="flex items-center justify-between gap-2 text-[13px] font-semibold">
-                  {h.name}
-                  {h.address && (
-                    <CopyText value={h.address} display={`${h.address.slice(0, 6)}…${h.address.slice(-4)}`} className="font-mono text-xs font-normal text-dim" />
-                  )}
+              <li key={h.chain + h.network + h.address} className="min-w-0 bg-panel px-5 py-4">
+                <p className="flex items-center justify-between gap-2 text-[13px]">
+                  <span className="font-semibold">{h.name}</span>
+                  {h.address && <CopyText value={h.address} display={`${h.address.slice(0, 6)}…${h.address.slice(-4)}`} className="font-mono text-xs font-normal text-faint" />}
                 </p>
                 {h.assets ? (
-                  <dl className="mt-2 space-y-1">
-                    {h.assets.map((x) => (
-                      <div key={x.asset} className="flex justify-between gap-3 text-sm">
-                        <dt className="text-dim">{x.asset}</dt>
-                        <dd className="min-w-0 text-right font-semibold num [overflow-wrap:anywhere]">{num(x.amount, 7)}</dd>
-                      </div>
-                    ))}
-                  </dl>
+                  h.assets.length ? (
+                    <dl className="mt-2.5 space-y-1.5">
+                      {h.assets.map((x) => (
+                        <div key={x.asset} className="flex items-baseline justify-between gap-3">
+                          <dt className="text-xs font-medium text-dim">{x.asset}</dt>
+                          <dd className="min-w-0 text-right font-display text-[15px] font-semibold num [overflow-wrap:anywhere]">{num(x.amount, 7)}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  ) : (
+                    <p className="mt-2.5 text-xs text-faint">Empty</p>
+                  )
                 ) : (
-                  <p className={cx('mt-2 text-xs [overflow-wrap:anywhere]', h.error ? 'text-bad' : 'text-dim')}>{h.error ? `Could not read: ${h.error}` : 'No account on this network yet.'}</p>
+                  <p className={cx('mt-2.5 text-xs [overflow-wrap:anywhere]', h.error ? 'text-bad' : 'text-faint')}>{h.error ? `Could not read: ${h.error}` : 'No account on this network yet.'}</p>
                 )}
               </li>
             ))}
@@ -119,45 +118,47 @@ export default function User() {
         )}
       </Card>
 
-      <div className="mt-4 grid items-start gap-4 xl:grid-cols-[22rem_minmax(0,1fr)]">
-        <Card title="Details">
-          <dl className="divide-y divide-line">
-            {details.map(([k, v]) => (
-              <div key={k} className="flex items-start justify-between gap-4 px-4 py-2.5">
-                <dt className="shrink-0 text-[13px] text-dim">{label(k)}</dt>
-                <dd className="min-w-0 text-right text-[13px] [overflow-wrap:anywhere]">
-                  <Value k={k} v={v} network={network} />
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </Card>
+      <div className="mt-5 grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="min-w-0 space-y-5">
+          <History address={address} />
+          <Card title="Records">
+            {!tabs.length ? (
+              <p className="px-5 py-6 text-[13px] text-dim">Nothing else mentions this wallet yet.</p>
+            ) : (
+              <>
+                <div role="tablist" className="flex gap-5 overflow-x-auto border-b border-line px-4">
+                  {tabs.map((t) => {
+                    const on = current?.key === t.key
+                    return (
+                      <button key={t.key} role="tab" aria-selected={on} onClick={() => setTab(t.key)} className={cx('relative flex h-11 shrink-0 items-center gap-2 px-1 text-[13px] whitespace-nowrap transition-colors', on ? 'font-semibold text-fg' : 'font-medium text-dim hover:text-fg')}>
+                        {t.label}
+                        <span className={cx('rounded-md px-1.5 text-[11px] leading-5 font-semibold num', on ? 'bg-fg text-ink' : 'bg-raise text-dim')}>{u.data!.counts[t.key]}</span>
+                        {on && <span aria-hidden className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-acid" />}
+                      </button>
+                    )
+                  })}
+                </div>
+                {current && <DataTable key={current.key} info={current} address={address} network={network} urlState={false} columns={5} />}
+              </>
+            )}
+          </Card>
+        </div>
 
-        <Card title="Records">
-          {!tabs.length ? (
-            <p className="p-4 text-sm text-dim">Nothing else mentions this wallet yet.</p>
-          ) : (
-            <>
-              <div role="tablist" className="flex gap-1 overflow-x-auto border-b border-line px-3 pt-2">
-                {tabs.map((t) => {
-                  const on = current?.key === t.key
-                  return (
-                    <button
-                      key={t.key}
-                      role="tab"
-                      aria-selected={on}
-                      onClick={() => setTab(t.key)}
-                      className={cx('-mb-px shrink-0 border-b-2 px-2.5 pb-2 text-[13px] whitespace-nowrap', on ? 'border-acid font-semibold text-fg' : 'border-transparent text-dim hover:text-fg')}
-                    >
-                      {t.label} <span className="text-faint num">{u.data!.counts[t.key]}</span>
-                    </button>
-                  )
-                })}
-              </div>
-              {current && <DataTable key={current.key} info={current} address={address} network={network} urlState={false} columns={5} />}
-            </>
-          )}
-        </Card>
+        <div className="min-w-0 space-y-5 xl:sticky xl:top-20">
+          <StaffPanel address={address} />
+          <Card title="Details">
+            <dl className="divide-y divide-line">
+              {details.map(([k, v]) => (
+                <div key={k} className="flex items-start justify-between gap-4 px-5 py-2.5">
+                  <dt className="shrink-0 text-xs text-dim">{label(k)}</dt>
+                  <dd className="min-w-0 text-right text-[13px] [overflow-wrap:anywhere]">
+                    <Value k={k} v={v} network={network} />
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </Card>
+        </div>
       </div>
     </>
   )
@@ -194,14 +195,17 @@ function StaffPanel({ address }: { address: string }) {
   }
   if (d.error) return <ErrorBox error={d.error} onRetry={d.reload} />
   return (
-    <Card className={cx('mb-4', lock && '!border-bad/40')} title={lock ? <span className="text-bad">Locked: {lock.reason}</span> : 'Staff notes'}>
-      <div className="space-y-3 p-4">
+    <Card className={cx(lock && '!border-bad/40 ring-1 ring-bad/20')} title={lock ? <span className="text-bad">Locked: {lock.reason}</span> : 'Staff notes'}>
+      <div className="space-y-3 p-5">
         {lock && <p className="text-xs text-dim">By {lock.by}, {when(lock.at)}.</p>}
         {d.data?.items.length ? (
           <ul className="max-h-48 space-y-2 overflow-y-auto">
             {d.data.items.map((n) => (
-              <li key={n.id} className="text-[13px] [overflow-wrap:anywhere]">
-                {n.note} <span className="text-xs text-dim">{n.author}, {when(n.createdAt)}</span>
+              <li key={n.id} className="rounded-lg bg-raise/50 px-3 py-2 text-[13px] [overflow-wrap:anywhere]">
+                {n.note}
+                <span className="mt-0.5 block text-[11px] text-faint">
+                  {n.author}, {when(n.createdAt)}
+                </span>
               </li>
             ))}
           </ul>
@@ -210,7 +214,7 @@ function StaffPanel({ address }: { address: string }) {
         )}
         {(can(role, 'notes') || can(role, 'lock')) && (
           <div className="flex flex-wrap items-end gap-2">
-            <Input aria-label="Note or reason" placeholder="Write a note, or the reason for locking" value={text} onChange={(e) => setText(e.target.value)} className="min-w-0 flex-1 basis-full sm:min-w-64 sm:basis-0" />
+            <Input aria-label="Note or reason" placeholder="Write a note, or the reason for locking" value={text} onChange={(e) => setText(e.target.value)} className="min-w-0 basis-full" />
             {can(role, 'notes') && (
               <Button disabled={busy || text.trim().length < 2} onClick={() => act(() => api.addNote(address, text.trim()), 'Note saved.')}>
                 Save note
@@ -233,7 +237,7 @@ function History({ address }: { address: string }) {
   const tx = useLoad(() => api.transactions({ address, limit: 10 }), [address])
   const audit = useLoad(() => api.browse('audit', { q: address, limit: 8 }), [address])
   return (
-    <div className="mb-4 space-y-4">
+    <div className="space-y-5">
       <Card title="Latest transactions">
         {tx.error ? <ErrorBox error={tx.error} onRetry={tx.reload} /> : !tx.data ? <Sk className="m-4 h-24" /> : <TxList items={tx.data.items} />}
       </Card>
@@ -241,8 +245,11 @@ function History({ address }: { address: string }) {
         <Card title="What staff did to this wallet">
           <ul className="divide-y divide-line">
             {audit.data.items.map((a) => (
-              <li key={String(a.id)} className="px-4 py-2 text-[13px]">
-                {String(a.actor)}: {String(a.action)} <span className="text-xs text-dim">{when(String(a.at ?? a.created_at))}</span>
+              <li key={String(a.id)} className="flex flex-wrap items-baseline justify-between gap-x-4 px-5 py-2.5 text-[13px]">
+                <span>
+                  <b className="font-semibold">{String(a.actor)}</b> <span className="text-dim">{String(a.action)}</span>
+                </span>
+                <span className="text-xs text-faint">{when(String(a.at ?? a.created_at))}</span>
               </li>
             ))}
           </ul>
@@ -254,7 +261,7 @@ function History({ address }: { address: string }) {
 
 function Badge({ ok, label, off }: { ok: boolean; label: string; off: string }) {
   return (
-    <span className={cx('inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[12px] font-medium', ok ? 'border-mint/30 text-mint' : 'border-line text-dim')}>
+    <span className={cx('inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium', ok ? 'bg-mint/10 text-mint' : 'text-faint ring-1 ring-inset ring-line')}>
       {ok && <BadgeCheck className="size-3.5" />}
       {ok ? label : off}
     </span>
