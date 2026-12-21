@@ -209,3 +209,102 @@ export async function monthSummary(ctx: Ctx, address: string, month?: string) {
     out,
   }
 }
+
+/**
+ * A year of the account in one summary ("Klyro Wrapped"): money out from its own signed transfers, money in
+ * from recorded incoming payments (a swap's pool payment is not money in). Bills, cash-outs and other orders
+ * count as money out but not as people paid. XLM is valued at today's price, USDC at $1. Read-only.
+ */
+export async function wrapped(ctx: Ctx, address: string, year: number) {
+  const from = new Date(Date.UTC(year, 0, 1))
+  const to = new Date(Date.UTC(year + 1, 0, 1))
+  const [out, inc, sw, px] = await Promise.all([
+    ctx.db.query<Row & { order_id: string | null }>(
+      `select e.detail, e.at, coalesce(b.id, c.id, u.id, br.id, gd.id)::text as order_id
+         from stellar_events e
+         left join payment_requests p on p.paid_tx = e.tx_hash and p.paid_by = e.address
+         left join bill_orders b on b.request_id = p.id
+         left join cashout_orders c on c.request_id = p.id
+         left join username_orders u on u.request_id = p.id
+         left join bridge_orders br on br.request_id = p.id
+         left join gno_desk_orders gd on gd.request_id = p.id
+        where e.address = $1 and e.kind = 'transfer' and e.status = 'confirmed' and e.at >= $2 and e.at < $3 order by e.at`,
+      [address, from, to],
+    ),
+    ctx.db.query<{ asset: string; from_address: string; amount: string; at: Date }>(
+      `select i.asset, i.from_address, i.amount, i.at from stellar_incoming i
+        where i.address = $1 and i.at >= $2 and i.at < $3
+          and not exists (select 1 from stellar_events s where s.address = i.address and s.kind = 'swap' and s.tx_hash = i.tx)
+        order by i.at`,
+      [address, from, to],
+    ),
+    ctx.db.query<{ n: number }>(`select count(*)::int as n from stellar_events where address = $1 and kind = 'swap' and status = 'confirmed' and at >= $2 and at < $3`, [address, from, to]),
+    prices(ctx),
+  ])
+  const months = Array.from({ length: 12 }, () => ({ inUsd: 0, outUsd: 0, count: 0 }))
+  const people: Record<string, { usd: number; count: number }> = {}
+  const senders: Record<string, { usd: number; count: number }> = {}
+  let sentUsd = 0
+  let sentCount = 0
+  let biggest: { usd: number; asset: string; amount: string; at: string } | null = null
+  let first: Date | null = null
+  for (const r of out.rows) {
+    let usd = 0
+    for (const e of r.detail?.effects ?? []) {
+      const amt = -Number(e.delta)
+      if (!(amt > 0)) continue
+      const v = amt * (px[e.asset] ?? 0)
+      usd += v
+      if (!r.order_id) {
+        people[e.counterparty] ??= { usd: 0, count: 0 }
+        people[e.counterparty].usd += v
+        people[e.counterparty].count++
+      }
+      if (!biggest || v > biggest.usd) biggest = { usd: v, asset: e.asset, amount: String(amt), at: r.at.toISOString() }
+    }
+    if (!usd) continue
+    first ??= r.at
+    const m = r.at.getUTCMonth()
+    sentUsd += usd
+    sentCount++
+    months[m].outUsd += usd
+    months[m].count++
+  }
+  let receivedUsd = 0
+  let receivedCount = 0
+  for (const r of inc.rows) {
+    const usd = Math.abs(Number(r.amount)) * (px[r.asset] ?? 0)
+    if (!(usd > 0)) continue
+    if (!first || r.at < first) first = r.at
+    receivedUsd += usd
+    receivedCount++
+    const m = r.at.getUTCMonth()
+    months[m].inUsd += usd
+    months[m].count++
+    senders[r.from_address] ??= { usd: 0, count: 0 }
+    senders[r.from_address].usd += usd
+    senders[r.from_address].count++
+  }
+  const busiest = months.reduce((b, x, i) => (x.count > months[b].count ? i : b), 0)
+  const top = (t: Record<string, { usd: number; count: number }>, n: number) =>
+    Object.entries(t)
+      .sort((a, b) => b[1].usd - a[1].usd)
+      .slice(0, n)
+      .map(([address, v]) => ({ address, usd: v.usd, count: v.count }))
+  return {
+    year,
+    sentUsd,
+    sentCount,
+    receivedUsd,
+    receivedCount,
+    swaps: sw.rows[0]?.n ?? 0,
+    people: Object.keys(people).length,
+    topRecipients: top(people, 3),
+    topSender: top(senders, 1)[0] ?? null,
+    busiestMonth: months[busiest].count ? { month: busiest, count: months[busiest].count } : null,
+    biggest,
+    firstAt: first ? first.toISOString() : null,
+    months,
+    xlmUsd: px.XLM,
+  }
+}

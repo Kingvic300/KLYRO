@@ -364,6 +364,24 @@ export interface Insights {
   prices: Record<string, number>
 }
 
+/** A year of the account in one summary: dollars, XLM at today's price. */
+export interface Wrapped {
+  year: number
+  sentUsd: number
+  sentCount: number
+  receivedUsd: number
+  receivedCount: number
+  swaps: number
+  people: number
+  topRecipients: { address: string; usd: number; count: number }[]
+  topSender: { address: string; usd: number; count: number } | null
+  busiestMonth: { month: number; count: number } | null
+  biggest: { usd: number; asset: string; amount: string; at: string } | null
+  firstAt: string | null
+  months: { inUsd: number; outUsd: number; count: number }[]
+  xlmUsd: number
+}
+
 /* ---------------------------------------------------------------- API */
 
 let config: Promise<StellarConfig> | null = null
@@ -402,6 +420,8 @@ export const stellar = {
   timeline: (address: string, kind?: string) => call<{ items: TimelineItem[] }>('GET', `/v1/stellar/accounts/${address}/timeline?limit=100${kind ? `&kind=${kind}` : ''}`, undefined, true),
   incoming: (address: string) => call<{ items: { asset: string; from: string; amount: string; at: string; tx: string }[] }>('GET', `/v1/stellar/accounts/${address}/incoming`),
   insights: (address: string) => call<Insights>('GET', `/v1/stellar/accounts/${address}/insights`, undefined, true),
+  /** A year of the account in one summary (Klyro Wrapped). */
+  wrapped: (address: string, year: number) => call<Wrapped>('GET', `/v1/stellar/accounts/${address}/wrapped?year=${year}`, undefined, true),
   search: (address: string, q: string) =>
     call<{ filter: Record<string, unknown>; items: { id: string; kind: string; title: string; tx: string | null; status: string; at: string; usd: number }[]; totalUsd: number }>(
       'GET',

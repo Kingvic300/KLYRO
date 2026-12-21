@@ -171,6 +171,12 @@ export class StellarController {
     return this.svc.getAccountsByAddressInsights(wallet)
   }
 
+  @Get('accounts/:address/wrapped')
+  @UseGuards(StellarAuthGuard, RateLimit('st:wrapped', 30, 60))
+  getAccountsByAddressWrapped(@StellarAddress() wallet: string, @QueryReader() query: Reader) {
+    return this.svc.getAccountsByAddressWrapped(wallet, query)
+  }
+
   @Get('accounts/:address/search')
   @UseGuards(StellarAuthGuard)
   getAccountsByAddressSearch(@StellarAddress() wallet: string, @QueryReader() query: Reader) {

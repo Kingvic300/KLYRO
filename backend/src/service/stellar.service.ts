@@ -37,7 +37,7 @@ import { createRule, listRules, ruleInput, stopRule } from './stellar/automation
 import { build, buildWithFees, counterparties, describe, effects, fromUnits, short, stellarAction, stellarAddress, amount as amountField, toUnits, tokenOf, type FeeTransfer, type StellarAction } from './stellar/actions'
 import { assess } from './stellar/risk'
 import { MIN_STARTING_XLM, openActivation } from './stellar/activations'
-import { insights, monthSummary, search } from './stellar/insights'
+import { insights, monthSummary, search, wrapped } from './stellar/insights'
 import { lastUpkeep } from './stellar/upkeep'
 import { createStarknetAccount, walletAccount } from './starknet/wallet'
 import { jointChallenge } from '../gateway/joint'
@@ -936,6 +936,13 @@ export class StellarService {
   async getAccountsByAddressInsights(wallet: string) {
     const ctx = this.ctx
     return await insights(ctx, wallet)
+  }
+
+  async getAccountsByAddressWrapped(wallet: string, query: Reader) {
+    const ctx = this.ctx
+    const now = new Date().getUTCFullYear()
+    const q = query(z.object({ year: z.coerce.number().int().min(2025).max(now).default(now) }))
+    return await wrapped(ctx, wallet, q.year)
   }
 
   async getAccountsByAddressSearch(wallet: string, query: Reader) {
