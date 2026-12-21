@@ -12,6 +12,7 @@ import { buy, cashout, onramp, type BuyDestination, type BuyOrder, type OnrampOr
 import { DatePicker } from '../../components/DatePicker'
 import { Select } from '../../components/Select'
 import { Spin } from '../../components/Spin'
+import { BuyElsewhere } from '../../components/BuyElsewhere'
 
 const LABEL: Record<OnrampOrder['status'], string> = {
   awaiting_payment: 'Waiting for your bank transfer',
@@ -133,9 +134,12 @@ export function BuyFlow() {
     )
   if (!opts.enabled)
     return (
-      <Panel label="Buy with naira" aside={<ShoppingCart className="size-3.5 text-dim" />}>
-        <p className="p-5 text-sm text-dim">{opts.reason}</p>
-      </Panel>
+      <div className="space-y-4">
+        <Panel label="Buy with naira" aside={<ShoppingCart className="size-3.5 text-dim" />}>
+          <p className="p-5 text-sm text-dim">{opts.reason}</p>
+        </Panel>
+        <BuyElsewhere open reason="Buying with naira in Klyro is off right now." />
+      </div>
     )
   const live = open.find((o) => o.status === 'awaiting_payment' && Date.parse(o.expiresAt) > Date.now() && !cancelled.includes(o.id))
   // Paid (or the person says so): follow it on the confirmation screen until it's done.
@@ -174,10 +178,15 @@ export function BuyFlow() {
 }
 
 function Verify({ address, onDone }: { address: string; onDone: () => void }) {
+  // After a failed check, the exchange route opens by itself so nobody is stuck.
+  const [failed, setFailed] = useState(false)
   return (
-    <Panel label="Verify your identity once" aside={<BadgeCheck className="size-3.5 text-dim" />}>
-      <VerifyForm address={address} onDone={onDone} className="p-5" />
-    </Panel>
+    <div className="space-y-4">
+      <Panel label="Verify your identity once" aside={<BadgeCheck className="size-3.5 text-dim" />}>
+        <VerifyForm address={address} onDone={onDone} onFail={() => setFailed(true)} className="p-5" />
+      </Panel>
+      <BuyElsewhere key={String(failed)} open={failed} reason={failed ? 'The NIN check didn’t go through.' : undefined} />
+    </div>
   )
 }
 
@@ -191,7 +200,7 @@ export const normalPhone = (v: string) => {
  * The one-time NIN check naira payments need: name, date of birth, email, phone and NIN, checked by
  * Linq, and a bank account in your own name whose holder's name is checked against the name given.
  */
-export function VerifyForm({ address, onDone, className }: { address: string; onDone: () => void; className?: string }) {
+export function VerifyForm({ address, onDone, onFail, className }: { address: string; onDone: () => void; onFail?: () => void; className?: string }) {
   const [f, setF] = useState({ firstName: '', lastName: '', birthDate: '', email: '', phone: '', nin: '', bankCode: '', accountNumber: '' })
   const [banks, setBanks] = useState<{ name: string; code: string }[]>([])
   const [busy, setBusy] = useState(false)
@@ -229,6 +238,7 @@ export function VerifyForm({ address, onDone, className }: { address: string; on
       onDone()
     } catch (e) {
       toast.error('Could not verify', (e as Error).message)
+      onFail?.()
     } finally {
       setBusy(false)
     }

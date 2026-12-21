@@ -65,6 +65,7 @@ The live list of networks and what each can do is in "Live facts" below. Trust i
 - Requests can be numbered invoices with items to print, carry your own message, be repeated with Again, and show who owes you. A price list (kept on the device) makes a link for a product in one tap.
 - People: pin favourites to the top of Send, save birthdays for a Home reminder (on the device only), say thanks for money in, split a bill by percentage, and track a group's shared spending on Split (only shows who owes whom; nothing is sent).
 - Statement can search, filter by tag, print every receipt of the month, and make a proof-of-funds letter of today's balance.
+- If the NIN check fails or buying with naira is off, Buy shows another way in: buy USDC or XLM on any exchange, withdraw on the Stellar network to the wallet's deposit address with its memo (both needed). No NIN check with Klyro; the exchange sets its own fees.
 - The public Transparency page (/transparency, linked in the site footer) shows Klyro's factory contract, the account code hash, the fee payer and its balance, wallet and payment totals, how naira buys and cash-outs ended in the last 30 days, and any paused network. Totals only.
 - Home can be customised: four shortcuts, a simple layout, pinned tokens. Settings has Dark at night.
 - Market shows the market mood, and each coin has a regular-buying calculator, a price target, notes and a comparison. These are summaries of past prices, not advice.
