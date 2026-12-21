@@ -203,19 +203,22 @@ function Body({ row, ngn }: { row: Row; ngn: number | null }) {
         )}
       </dl>
 
-      {/* Like a bank app's receipt: send the same again, or send it back to whoever sent it. */}
-      <div className={cx('grid gap-2', backTo ? 'grid-cols-4' : 'grid-cols-3')}>
-        {backTo ? (
-          <>
-            <Action icon={<Undo2 className="size-4" />} label="Send back" to={backTo} />
-            <Action
-              icon={<Heart className="size-4" />}
-              label="Say thanks"
-              onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(`Thank you! I got the ${row.amount ? `${+Number(row.amount).toFixed(2)} ${row.asset}` : 'money'} you sent on Klyro.`)}`, '_blank', 'noopener')}
-            />
-          </>
-        ) : (
-          <Action icon={<Repeat className="size-4" />} label="Send again" to={row.again} disabled={!row.again} />
+      {/* Like a bank app's receipt: the main action is sending the same again, or sending it back. */}
+      {(backTo || row.again) && (
+        <Link to={(backTo ?? row.again)!} className="block">
+          <Button variant="primary" className="h-12 w-full text-[15px]">
+            {backTo ? <Undo2 className="size-4" /> : <Repeat className="size-4" />}
+            {backTo ? 'Send back' : 'Send again'}
+          </Button>
+        </Link>
+      )}
+      <div className={cx('grid gap-2', backTo ? 'grid-cols-3' : 'grid-cols-2')}>
+        {backTo && (
+          <Action
+            icon={<Heart className="size-4" />}
+            label="Say thanks"
+            onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(`Thank you! I got the ${row.amount ? `${+Number(row.amount).toFixed(2)} ${row.asset}` : 'money'} you sent on Klyro.`)}`, '_blank', 'noopener')}
+          />
         )}
         <Action icon={<Share2 className="size-4" />} label="Share" onClick={share} />
         <Action icon={<Flag className="size-4" />} label={dispute?.status === 'open' ? 'Reported' : 'Report'} onClick={() => setReporting(true)} disabled={!row.tx || !me || dispute?.status === 'open'} />

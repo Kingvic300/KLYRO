@@ -9,6 +9,7 @@ import { Keypad, touchScreen } from '../../components/Keypad'
 /** ₦1k, ₦5k, ₦20k: short labels for the quick-amount chips. */
 const ngnCompactShort = (n: number) => `₦${n >= 1000 ? `${n / 1000}k` : n}`
 import { ngn as ngnFmt, token } from '../../lib/format'
+import { useHistory } from './StellarActivity'
 import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { AlertTriangle, ArrowLeft, ArrowRight, ArrowUpDown, BadgeCheck, BookUser, ClipboardPaste, Clock, Link2, Plus, ReceiptText, Search, Star, Store, Trash2, UserRound, Users, Wallet } from 'lucide-react'
@@ -608,6 +609,16 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                 {(handle || name) && !merchant && <p className="font-mono text-xs text-dim">{short(target.to)}</p>}
                 {request?.memo && <p className="text-sm text-dim">“{request.memo}”</p>}
               </div>
+              {!fixed && (
+                <LastPaid
+                  to={target.to}
+                  onUse={(a, unit) => {
+                    setInNgn(false)
+                    if (unit === 'USDC' || unit === 'XLM') setAsset(unit)
+                    setAmount(a)
+                  }}
+                />
+              )}
               {askChain && (
                 <div>
                   <p className="micro mb-2">{chain ? 'Network' : 'Which network is this address on?'}</p>
@@ -869,5 +880,36 @@ function Shops({ onPick }: { onPick: (address: string) => void }) {
         )}
       </div>
     </Panel>
+  )
+}
+
+/**
+ * Before the amount: what you last sent this person, with "Same as last time" to fill it in.
+ * Shows nothing until history has loaded, or when you have never paid them.
+ */
+function LastPaid({ to, onUse }: { to: string; onUse: (amount: string, asset: string) => void }) {
+  const history = useHistory()
+  const past = history.rows.filter((r) => r.dir === 'out' && r.party === to && r.status === 'confirmed' && r.amount && r.asset).slice(0, 3)
+  if (!past.length) return null
+  const last = past[0]
+  return (
+    <div className="rounded-2xl bg-raise/60 p-3.5">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs text-dim">Your last payments to them</p>
+        <button type="button" onClick={() => onUse(last.amount!, last.asset!)} className="rounded-full bg-panel px-3 py-1.5 text-xs font-semibold hover:bg-line">
+          Same as last time: {+Number(last.amount)} {last.asset}
+        </button>
+      </div>
+      <ul className="mt-2 space-y-1 text-sm">
+        {past.map((r) => (
+          <li key={r.id} className="flex justify-between gap-3 tabular-nums">
+            <span className="text-dim">{new Date(r.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</span>
+            <span>
+              {+Number(r.amount)} {r.asset}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
