@@ -206,7 +206,7 @@ function AllowlistPanel({ state, act }: { state: AccountState; act: Act }) {
           <Toggle on={state.allowlistOn} onChange={(on) => act({ type: 'set_allowlist', on })} label="Allowlist" />
         </div>
         <ul className="divide-y divide-line rounded-xl border border-line">
-          {state.allowlist.length === 0 && <li className="px-4 py-3 text-sm text-dim">No addresses yet.</li>}
+          {state.allowlist.length === 0 && <li className="px-4 py-3 text-sm text-dim">No addresses yet. Add the people you pay below, then turn this on so money can only go to them.</li>}
           {state.allowlist.map((a) => (
             <li key={a} className="flex items-center justify-between gap-2 px-4 py-2.5">
               <CopyText value={a} display={short(a)} />
@@ -390,7 +390,7 @@ function GuardiansPanel({ state, act }: { state: AccountState; act: Act }) {
         )}
         <p className="text-sm text-dim">Trusted people on Klyro, or your other wallets. Enough of them together can move your whole wallet to a new sign-in device after a wait you can cancel. Any one can lock it in an emergency. If you lose your fingerprint or face, start at {location.host}/recover-wallet.</p>
         <ul className="divide-y divide-line rounded-xl border border-line">
-          {list.length === 0 && <li className="px-4 py-3 text-sm text-dim">No guardians.</li>}
+          {list.length === 0 && <li className="px-4 py-3 text-sm text-dim">No guardians yet. Add a person you trust or another wallet of yours below, so you can get back in if you lose this device.</li>}
           {list.map((g) => (
             <li key={g} className="flex items-center justify-between px-4 py-2.5">
               <CopyText value={g} display={short(g)} />

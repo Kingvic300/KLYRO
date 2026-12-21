@@ -152,7 +152,7 @@ function Inner() {
                 <span className="shrink-0 font-medium tabular-nums">{fmtNgn(ngnOf(r))}</span>
               </li>
             ))}
-            {!biggest.length && <li className="py-2 text-dim">None.</li>}
+            {!biggest.length && <li className="py-2 text-dim">No payments this month yet.</li>}
           </ul>
           <p className="mt-4 text-xs text-dim">Naira at today's rates. Swaps and failed payments are left out. Tag a payment in History to put it in your own category.</p>
         </div>
@@ -184,7 +184,7 @@ function Inner() {
                 </span>
               </li>
             ))}
-            {!today.length && <li className="py-2 text-dim">No payments yet today.</li>}
+            {!today.length && <li className="py-2 text-dim">No payments yet today. Anything you send shows here as it happens.</li>}
           </ul>
         </div>
       </Panel>

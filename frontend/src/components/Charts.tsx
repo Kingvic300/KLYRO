@@ -119,7 +119,7 @@ const colorOf = (label: string, i: number) => TOKEN_COLOR[label] ?? `var(--serie
 export function Allocation({ parts }: { parts: { label: string; v: number }[] }) {
   const total = parts.reduce((a, p) => a + p.v, 0)
   const shown = parts.filter((p) => p.v > 0)
-  if (!total) return <p className="text-sm text-dim">Nothing held yet.</p>
+  if (!total) return <p className="text-sm text-dim">Nothing held yet. Receive or buy some dollars and your mix shows here.</p>
   return (
     <div className="space-y-3">
       <div className="flex h-3 gap-[2px] overflow-hidden rounded-full" role="img" aria-label={shown.map((p) => `${p.label} ${Math.round((p.v / total) * 100)}%`).join(', ')}>
