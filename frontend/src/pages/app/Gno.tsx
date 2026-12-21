@@ -9,7 +9,7 @@ import { QrCode } from '../../components/QrCode'
 import { Spin } from '../../components/Spin'
 import { toast } from '../../components/Toast'
 import { TokenLogo } from '../../components/TokenLogo'
-import { Button, CopyText, Field, Panel } from '../../components/ui'
+import { Button, CopyText, Field, Panel, SkeletonLines } from '../../components/ui'
 import { btcDevice, PrfUnsupported } from '../../lib/btc'
 import { createGnoAddress, GNO, gnoKey } from '../../lib/gno'
 import { cancelRequest, createRequest, FEE, gnoAddressOf, gnoBalance, gnoSend, gnotText, isGnoAddress, MAX_DEPOSIT, payRequest, readRequest, requestLink, toUgnot, type GnoRequest } from '../../lib/gnoChain'
@@ -266,7 +266,11 @@ function History({ address, balance }: { address: string; balance: number | null
   return (
     <Panel label="Gno history">
       {!items?.length ? (
-        <p className="p-5 text-sm text-dim">{failed ? 'History could not be read just now.' : items ? 'Nothing yet.' : 'Loading…'}</p>
+        !items && !failed ? (
+          <SkeletonLines lines={3} className="p-5" />
+        ) : (
+          <p className="p-5 text-sm text-dim">{failed ? 'History could not be read just now. It tries again when your balance changes.' : 'Nothing yet. Money you send or receive on Gno.land shows here.'}</p>
+        )
       ) : (
         <ul className="divide-y divide-line">
           {items.map((i) => (

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowUpRight, Check } from 'lucide-react'
-import { Button, Field, Panel } from './ui'
+import { Button, Field, Panel, SkeletonLines } from './ui'
 import { toast } from './Toast'
 import { btcKey } from '../lib/btc'
 import { buildSend, parseBtcAddress, planSend, SendError, type BuiltSend } from '../lib/btcSend'
@@ -83,7 +83,7 @@ export function BtcSend({ address: from, onDone }: { address: string; onDone: ()
     }
   }
 
-  if (!info) return <Panel label="Send Bitcoin"><p className="p-5 text-sm text-dim">{error || 'Loading…'}</p></Panel>
+  if (!info) return <Panel label="Send Bitcoin">{error ? <p className="p-5 text-sm text-dim">{error}</p> : <SkeletonLines lines={4} className="p-5" />}</Panel>
 
   if (step === 'sent' && built) {
     return (

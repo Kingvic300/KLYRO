@@ -178,19 +178,21 @@ export function AverageCost({ today }: { today: number | null }) {
 /** Home: today's dollar rate and its move over a day, linking to Rates. */
 export function RateCard({ className }: { className?: string }) {
   const [r, setR] = useState<{ now: number; pct: number | null } | null>(null)
+  const [failed, setFailed] = useState(false)
   useEffect(() => {
     market.ngnHistory(2).then(
       (h) => {
         const p = h.prices
-        if (!p.length) return
+        if (!p.length) return setFailed(true)
         const now = p[p.length - 1][1]
         const before = p.find(([t]) => t >= p[p.length - 1][0] - 86_400_000)?.[1]
         setR({ now, pct: before && before !== now ? ((now - before) / before) * 100 : null })
       },
-      () => {},
+      () => setFailed(true),
     )
   }, [])
-  if (!r) return null
+  // A placeholder the size of the card while the rate loads, so nothing below it jumps.
+  if (!r) return failed ? null : <Skeleton className={cx('h-[60px] rounded-2xl', className)} />
   return (
     <Link to="/app/rates" className={cx('flex items-center justify-between gap-3 rounded-2xl bg-raise/60 px-4 py-3 transition-colors hover:bg-raise', className)}>
       <span className="flex items-center gap-2.5">

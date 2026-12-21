@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ChevronLeft, LifeBuoy } from 'lucide-react'
-import { Button, Empty, Field, PageHead, Panel, ago, cx } from '../../components/ui'
+import { Button, Empty, Field, PageHead, Panel, SkeletonPanel, ago, cx } from '../../components/ui'
 import { toast } from '../../components/Toast'
 import { useStore } from '../../lib/store'
 import { ensureSignedIn, stellar, type SupportThread, type SupportMessage } from '../../lib/stellar'
@@ -87,7 +87,7 @@ export default function Support() {
             <ChevronLeft className="size-4" /> All messages
           </button>
           {!open ? (
-            <p className="text-sm text-dim">Loading…</p>
+            <SkeletonPanel rows={3} />
           ) : (
             <Panel label={open.thread.subject}>
               <ul className="space-y-2 p-4">

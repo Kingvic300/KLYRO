@@ -195,7 +195,18 @@ export function TopMovers({ className }: { className?: string }) {
   useEffect(() => {
     marketData.movers('gainers').then((r) => setRows(r.data.slice(0, 3)), () => setRows([]))
   }, [])
-  if (!rows?.length) return null
+  if (rows === null)
+    return (
+      <div className={className} role="status" aria-label="Loading top movers">
+        <Skeleton className="h-4 w-32" />
+        <div className="mt-2 grid grid-cols-3 gap-2">
+          {[0, 1, 2].map((i) => (
+            <Skeleton key={i} className="h-16 rounded-2xl" />
+          ))}
+        </div>
+      </div>
+    )
+  if (!rows.length) return null
   return (
     <div className={className}>
       <div className="flex items-center justify-between gap-2">

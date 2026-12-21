@@ -7,7 +7,7 @@ import { ArrowLeft, FileUp, Fingerprint, KeyRound, Users } from 'lucide-react'
 import { Logo } from '../../components/Logo'
 import { PinField } from '../../components/PinField'
 import { toast } from '../../components/Toast'
-import { Button, CopyText, Field, ThemeToggle, cx, ease } from '../../components/ui'
+import { Button, CopyText, Field, SkeletonPanel, ThemeToggle, cx, ease } from '../../components/ui'
 import { readBackup, encodeRequest, type Backup } from '../../lib/backup'
 import { isBase58Address } from '../../lib/bytes'
 import { createBrowserKey, createPasskey, discoverPasskey, explainPasskeyError, unlockBrowserKey, MIN_PIN } from '../../lib/passkey'
@@ -25,7 +25,7 @@ function GuardianApprove({ id }: { id: string }) {
   useEffect(() => {
     getRecovery(id).then(setView).catch((e) => toast.error('Request not found', (e as Error).message))
   }, [id])
-  if (!view) return <p className="text-sm text-dim">Loading the recovery request…</p>
+  if (!view) return <SkeletonPanel rows={2} />
   return (
     <div className="space-y-3">
       <p className="text-sm">
