@@ -1,7 +1,10 @@
 /** Klyro Wrapped: your year in dollars. Money in and out, who you paid most, your busiest month, and what the naira did. */
 import { useEffect, useState } from 'react'
 import { motion } from 'motion/react'
-import { FileDown, MessageCircle, Sparkles } from 'lucide-react'
+import { FileDown, MessageCircle, Play, Sparkles } from 'lucide-react'
+import { AnimatePresence } from 'motion/react'
+import { useSearchParams } from 'react-router-dom'
+import { WrappedStory } from '../../components/WrappedStory'
 import { SignInPrompt, StellarGate, usePrivate } from '../../components/StellarGate'
 import { Bars } from '../../components/Charts'
 import { Button, PageHead, Panel, Segmented, SkeletonLines, rise } from '../../components/ui'
@@ -57,6 +60,13 @@ function useNairaYear(year: number) {
 
 function Story({ w }: { w: W }) {
   const naira = useNairaYear(w.year)
+  // ?play=1 (the December banner on Home) opens the story straight away.
+  const [params, setParams] = useSearchParams()
+  const [playing, setPlaying] = useState(() => params.get('play') === '1')
+  const stopPlaying = () => {
+    setPlaying(false)
+    if (params.has('play')) setParams((p) => (p.delete('play'), p), { replace: true })
+  }
   const empty = !w.sentCount && !w.receivedCount && !w.swaps
   if (empty)
     return (
@@ -91,6 +101,17 @@ function Story({ w }: { w: W }) {
   }
   return (
     <motion.div initial="hidden" animate="show" className="print-doc grid gap-5 lg:grid-cols-3">
+      <AnimatePresence>{playing && <WrappedStory w={w} naira={naira} onClose={stopPlaying} />}</AnimatePresence>
+      <button onClick={() => setPlaying(true)} className="no-print group relative flex items-center gap-4 overflow-hidden rounded-[24px] bg-acid p-5 text-left text-on-acid lg:col-span-3">
+        <span aria-hidden className="absolute -top-14 -right-8 size-44 rounded-full bg-black/10" />
+        <span className="relative grid size-12 place-items-center rounded-full bg-black text-white transition-transform group-hover:scale-105">
+          <Play className="size-5 fill-current" />
+        </span>
+        <span className="relative">
+          <span className="block font-display text-xl font-bold">Play your {w.year} Wrapped</span>
+          <span className="block text-sm opacity-80">Your year in money, one slide at a time.</span>
+        </span>
+      </button>
       <div className="hidden lg:col-span-3 print:block">
         <p className="font-display text-2xl font-semibold">Klyro year summary, {w.year}</p>
         <p className="text-sm">Generated {new Date().toLocaleDateString(undefined, { dateStyle: 'long' })}. For your records and tax return; check figures against your statements.</p>

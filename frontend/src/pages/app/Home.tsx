@@ -25,6 +25,7 @@ import { useMySolana, useWithSolana } from '../../lib/solanaWallet'
 import { ngn as ngnFmt, token, usd } from '../../lib/format'
 import { HistoryButton, HistoryEmpty, HistoryRows, useHistory, type Row } from './StellarActivity'
 import { Sparkline } from '../../components/Charts'
+import { WrappedBanner } from '../../components/WrappedStory'
 
 /** Home: the balance and what to do with it, what needs you, then recent payments. */
 export default function Home() {
@@ -65,6 +66,7 @@ function Inner() {
   return (
     <PullToRefresh onRefresh={refresh}>
       <motion.div initial="hidden" animate="show" className="grid gap-5 lg:grid-cols-3">
+        <WrappedBanner />
         <BalanceCard balances={state ? balances : undefined} feesOwed={state?.feesOwed} rows={history.tl.data ? history.rows : null} simple={simple} updatedAt={updatedAt} />
         <AsksForYou />
         {!simple && (

@@ -40,7 +40,8 @@ export const groups: { name: string; items: NavItem[] }[] = [
       { to: '/app/solana', label: 'Solana tokens', icon: Coins },
       { to: '/app/rates', label: 'Dollar rate', icon: LineChart },
       developers,
-      { to: '/app/wrapped', label: 'Your year', icon: Sparkles },
+      // Wrapped is a December thing: in the menu only then. The page itself stays open all year.
+      ...(new Date().getMonth() === 11 ? [{ to: '/app/wrapped', label: 'Your year', icon: Sparkles }] : []),
       { to: '/app/invite', label: 'Invite friends', icon: Gift },
     ],
   },
