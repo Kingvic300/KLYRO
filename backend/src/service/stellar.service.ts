@@ -952,7 +952,9 @@ export class StellarService {
     const ctx = this.ctx
     const now = new Date().getUTCFullYear()
     const q = query(z.object({ year: z.coerce.number().int().min(2025).max(now).default(now) }))
-    return await wrapped(ctx, wallet, q.year)
+    // Klyro's own fee payer forwards naira purchases: that is not a person who sent you money.
+    const klyro = stellarNet(ctx)?.paymaster.publicKey()
+    return await wrapped(ctx, wallet, q.year, klyro ? [klyro] : [])
   }
 
   async getAccountsByAddressSearch(wallet: string, query: Reader) {

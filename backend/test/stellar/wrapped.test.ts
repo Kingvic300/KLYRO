@@ -47,6 +47,7 @@ describe('a year in one summary', () => {
     expect(r.people).toBe(2)
     expect(r.topRecipients[0]).toEqual({ address: A, usd: 25, count: 2 })
     expect(r.topSender).toEqual({ address: B, usd: 50, count: 1 })
+    expect(r.topSenders).toEqual([{ address: B, usd: 50, count: 1 }])
     expect(r.busiestMonth).toEqual({ month: 2, count: 3 })
     expect(r.biggest?.usd).toBe(20)
     expect(r.firstAt).toBe('2026-03-02T10:00:00.000Z')
@@ -58,5 +59,12 @@ describe('a year in one summary', () => {
     expect(r.busiestMonth).toBeNull()
     expect(r.biggest).toBeNull()
     expect(r.firstAt).toBeNull()
+  })
+
+  it("leaves Klyro's own addresses out of who sent you the most, but still counts the money in", async () => {
+    const r = await wrapped(ctx, W, 2026, [B])
+    expect(r.receivedUsd).toBe(50)
+    expect(r.topSenders).toEqual([])
+    expect(r.topSender).toBeNull()
   })
 })

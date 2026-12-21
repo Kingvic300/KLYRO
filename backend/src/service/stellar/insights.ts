@@ -215,7 +215,8 @@ export async function monthSummary(ctx: Ctx, address: string, month?: string) {
  * from recorded incoming payments (a swap's pool payment is not money in). Bills, cash-outs and other orders
  * count as money out but not as people paid. XLM is valued at today's price, USDC at $1. Read-only.
  */
-export async function wrapped(ctx: Ctx, address: string, year: number) {
+/** `notPeople`: Klyro's own addresses, left out of the senders ranking (money still counts as money in). */
+export async function wrapped(ctx: Ctx, address: string, year: number, notPeople: string[] = []) {
   const from = new Date(Date.UTC(year, 0, 1))
   const to = new Date(Date.UTC(year + 1, 0, 1))
   const [out, inc, sw, px] = await Promise.all([
@@ -281,6 +282,7 @@ export async function wrapped(ctx: Ctx, address: string, year: number) {
     const m = r.at.getUTCMonth()
     months[m].inUsd += usd
     months[m].count++
+    if (notPeople.includes(r.from_address)) continue
     senders[r.from_address] ??= { usd: 0, count: 0 }
     senders[r.from_address].usd += usd
     senders[r.from_address].count++
@@ -299,8 +301,9 @@ export async function wrapped(ctx: Ctx, address: string, year: number) {
     receivedCount,
     swaps: sw.rows[0]?.n ?? 0,
     people: Object.keys(people).length,
-    topRecipients: top(people, 3),
+    topRecipients: top(people, 5),
     topSender: top(senders, 1)[0] ?? null,
+    topSenders: top(senders, 5),
     busiestMonth: months[busiest].count ? { month: busiest, count: months[busiest].count } : null,
     biggest,
     firstAt: first ? first.toISOString() : null,
