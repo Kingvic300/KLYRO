@@ -1,14 +1,14 @@
 import { useWithGno } from '../../lib/gnoLite'
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { TokenLogo, NetworkLogo } from '../../components/TokenLogo'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
-import { COINGECKO } from '../../lib/stellar'
+import { COINGECKO, market } from '../../lib/stellar'
 import { PendingOrders } from '../../components/PendingOrders'
 import { RateCard } from '../../components/RateTools'
+import { CustomizeHome, Greeting, LastUpdated, RecentlyUsed, SHORTCUTS, setHomePrefs, useHomePrefs } from '../../components/HomeExtras'
 import { motion } from 'motion/react'
-import { ArrowRight, Banknote, ChevronDown, Plus, Receipt } from 'lucide-react'
+import { ArrowRight, ChevronDown, Star } from 'lucide-react'
 import { AsksForYou, BillReminders, BirthdayCard, InsightsCard, InstallCard, MonthSummary } from '../../components/HomeCards'
-import { SendIcon } from '../../components/NavIcons'
 import { BalanceEye, Money } from '../../components/Privacy'
 import { Amount, PullToRefresh, haptic } from '../../components/Pro'
 import { SetupChecklist } from '../../components/SetupChecklist'
@@ -38,12 +38,6 @@ export default function Home() {
   )
 }
 
-const ACTIONS = [
-  { to: '/app/pay', label: 'Send', icon: SendIcon, primary: true },
-  { to: '/app/receive', label: 'Receive', icon: Plus },
-  { to: '/app/buy', label: 'Buy', icon: Banknote },
-  { to: '/app/bills', label: 'Bills', icon: Receipt },
-]
 
 const TOUR = [
   { target: 'balance', title: 'This is your balance', body: 'Shown in naira, with your dollars and tokens underneath. It counts up when money arrives.' },
@@ -60,17 +54,28 @@ function Inner() {
   const refresh = useCallback(async () => {
     await Promise.all([Promise.resolve(reload()), history.tl.reload()])
   }, [reload, history.tl])
+  const prefs = useHomePrefs()
+  const simple = prefs.layout === 'simple'
+  // When the balance last changed hands from the server, for "Updated 2 min ago".
+  const [updatedAt, setUpdatedAt] = useState<number | null>(null)
+  useEffect(() => {
+    if (balances) setUpdatedAt(Date.now())
+  }, [balances])
   return (
     <PullToRefresh onRefresh={refresh}>
       <motion.div initial="hidden" animate="show" className="grid gap-5 lg:grid-cols-3">
-        <BalanceCard balances={state ? balances : undefined} feesOwed={state?.feesOwed} rows={history.tl.data ? history.rows : null} />
+        <BalanceCard balances={state ? balances : undefined} feesOwed={state?.feesOwed} rows={history.tl.data ? history.rows : null} simple={simple} updatedAt={updatedAt} />
         <AsksForYou />
-        <BillReminders />
-        <BirthdayCard />
-        <InsightsCard />
-        <InstallCard />
-        <UsernameRenewal />
-        <SetupChecklist />
+        {!simple && (
+          <>
+            <BillReminders />
+            <BirthdayCard />
+            <InsightsCard />
+            <InstallCard />
+            <UsernameRenewal />
+            <SetupChecklist />
+          </>
+        )}
         <Panel className="lg:col-span-3" label="Recent" aside={<HistoryButton className="h-7 border-0 px-2 text-xs" />}>
           <div className="px-3 pb-3 sm:px-4">
             {history.tl.needsSignIn ? (
@@ -100,8 +105,9 @@ function Inner() {
 }
 
 /** The balance in naira, kobo smaller, and the four things people do most. */
-function BalanceCard({ balances, feesOwed, rows }: { balances?: Record<string, string>; feesOwed?: string; rows: Row[] | null }) {
+function BalanceCard({ balances, feesOwed, rows, simple, updatedAt }: { balances?: Record<string, string>; feesOwed?: string; rows: Row[] | null; simple: boolean; updatedAt: number | null }) {
   const w = useWorth(balances)
+  const shortcuts = useHomePrefs().shortcuts.filter((to) => SHORTCUTS[to])
   const name = useStore((s) => s.account?.passkey.label)
   const hidden = useStore((s) => s.hideBalance)
   const usdc = Number(balances?.USDC ?? 0)
@@ -117,7 +123,8 @@ function BalanceCard({ balances, feesOwed, rows }: { balances?: Record<string, s
       <div className="min-w-0">
       <div className="relative flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="flex items-center gap-2 text-sm text-dim">
+          <Greeting name={name} />
+          <p className="mt-1 flex items-center gap-2 text-sm text-dim">
             {name ? `${name}'s balance` : 'Balance'}
             <span data-tour="hide" className="inline-flex rounded-full">
               <BalanceEye className="size-7" />
@@ -141,20 +148,31 @@ function BalanceCard({ balances, feesOwed, rows }: { balances?: Record<string, s
       <Trend now={ngn} rows={rows} worth={w} />
       {Number(feesOwed ?? 0) > 0 && <p className="relative mt-3 text-xs text-dim">{feesOwed} USDC in fees will be added to your next payment.</p>}
       <div className="relative mt-6 grid grid-cols-4 gap-2 sm:max-w-md sm:gap-4">
-        {ACTIONS.map((a) => (
-          <Link key={a.to} to={a.to} onClick={() => haptic()} data-tour={a.primary ? 'pay' : undefined} className="group flex flex-col items-center gap-2 text-xs font-medium sm:text-sm">
-            <span className={cx('grid size-13 place-items-center rounded-full transition-transform group-hover:-translate-y-0.5 group-active:scale-95 sm:size-14', a.primary ? 'bg-acid text-on-acid shadow-[0_10px_24px_-10px] shadow-acid/60' : 'bg-raise text-fg')}>
-              <a.icon className="size-5" strokeWidth={2} />
-            </span>
-            {a.label}
-          </Link>
-        ))}
+        {shortcuts.map((to, i) => {
+          const a = SHORTCUTS[to]
+          const primary = i === 0
+          return (
+            <Link key={to} to={to} onClick={() => haptic()} data-tour={to === '/app/pay' ? 'pay' : undefined} className="group flex flex-col items-center gap-2 text-xs font-medium sm:text-sm">
+              <span className={cx('grid size-13 place-items-center rounded-full transition-transform group-hover:-translate-y-0.5 group-active:scale-95 sm:size-14', primary ? 'bg-acid text-on-acid shadow-[0_10px_24px_-10px] shadow-acid/60' : 'bg-raise text-fg')}>
+                <a.icon className="size-5" strokeWidth={2} />
+              </span>
+              {a.label}
+            </Link>
+          )
+        })}
+      </div>
+      <div className="relative mt-5 space-y-2">
+        <RecentlyUsed />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <LastUpdated at={updatedAt} />
+          <CustomizeHome />
+        </div>
       </div>
       </div>
       <div className="relative min-w-0 space-y-5 border-t border-line pt-5 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8">
         <PendingOrders />
-        <RateCard />
-        <MonthSummary />
+        {!simple && <RateCard />}
+        {!simple && <MonthSummary />}
         <Tokens balances={balances} />
       </div>
       </div>
@@ -174,9 +192,11 @@ const SHOWN = 4
 function Tokens({ balances }: { balances?: Record<string, string> }) {
   const w = useWorth(balances)
   const [all, setAll] = useState(false)
+  const pinned = useHomePrefs().pinned
   const rows = w.rows
     .filter((r) => r.amount > 0 || r.symbol === 'USDC' || r.symbol === 'SOL')
-    .sort((a, b) => (b.usd ?? 0) - (a.usd ?? 0) || a.symbol.localeCompare(b.symbol))
+    .sort((a, b) => Number(pinned.includes(b.symbol)) - Number(pinned.includes(a.symbol)) || (b.usd ?? 0) - (a.usd ?? 0) || a.symbol.localeCompare(b.symbol))
+  const spark = useSparks(rows.slice(0, all ? rows.length : SHOWN).map((r) => r.symbol))
   const shown = all ? rows : rows.slice(0, SHOWN)
   const more = rows.length - SHOWN
   const noSolana = !useMySolana().length
@@ -196,8 +216,8 @@ function Tokens({ balances }: { balances?: Record<string, string> }) {
         <div className="mt-2 overflow-hidden rounded-2xl bg-raise/60">
           <ul className="divide-y divide-line">
             {shown.map((r) => (
-              <li key={r.symbol}>
-                <Link to={COINGECKO[r.symbol] ? `/app/market?coin=${COINGECKO[r.symbol]}` : '/app/portfolio'} className="flex items-center gap-3 px-3.5 py-2.5 transition-colors hover:bg-raise">
+              <li key={r.symbol} className="flex items-center">
+                <Link to={COINGECKO[r.symbol] ? `/app/market?coin=${COINGECKO[r.symbol]}` : '/app/portfolio'} className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-3.5 transition-colors hover:bg-raise">
                   <TokenLogo symbol={r.symbol} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium">{TOKEN_NAMES[r.symbol] ?? r.symbol}</span>
@@ -209,8 +229,22 @@ function Tokens({ balances }: { balances?: Record<string, string> }) {
                       </span>
                     )}
                   </span>
+                  {spark[r.symbol] && spark[r.symbol].length > 2 && (
+                    <span className="hidden w-16 shrink-0 sm:block" aria-hidden>
+                      <Sparkline values={spark[r.symbol]} up={spark[r.symbol].at(-1)! >= spark[r.symbol][0]} />
+                    </span>
+                  )}
                   <Amount ngn={r.usd !== null && w.rate ? r.usd * w.rate : null} sub={`${+r.amount.toFixed(4)} ${r.symbol}`} size="sm" />
                 </Link>
+                <button
+                  type="button"
+                  onClick={() => setHomePrefs({ pinned: pinned.includes(r.symbol) ? pinned.filter((x) => x !== r.symbol) : [...pinned, r.symbol] })}
+                  aria-label={pinned.includes(r.symbol) ? `Unpin ${r.symbol}` : `Pin ${r.symbol} to the top`}
+                  aria-pressed={pinned.includes(r.symbol)}
+                  className={cx('grid size-9 shrink-0 place-items-center', pinned.includes(r.symbol) ? 'text-warn' : 'text-faint hover:text-dim')}
+                >
+                  <Star className={cx('size-3.5', pinned.includes(r.symbol) && 'fill-current')} />
+                </button>
               </li>
             ))}
           </ul>
@@ -287,4 +321,25 @@ function UsdcWhere() {
       ))}
     </span>
   )
+}
+
+/** Seven days of each token's dollar price, for a small line on its row. USD-pegged coins are skipped. */
+const sparkCache = new Map<string, Promise<number[]>>()
+function useSparks(symbols: string[]) {
+  const [data, setData] = useState<Record<string, number[]>>({})
+  const key = symbols.join()
+  useEffect(() => {
+    let live = true
+    for (const s of symbols) {
+      const id = COINGECKO[s]
+      if (!id || s === 'USDC' || s === 'USDT') continue
+      if (!sparkCache.has(id)) sparkCache.set(id, market.history(id, 7).then((h) => h.prices.map((p) => p[1]), () => (sparkCache.delete(id), [])))
+      sparkCache.get(id)!.then((v) => live && setData((d) => (d[s] ? d : { ...d, [s]: v })))
+    }
+    return () => {
+      live = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key])
+  return data
 }

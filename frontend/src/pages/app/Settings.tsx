@@ -8,6 +8,7 @@ import { Bell, LifeBuoy, ChevronRight, Shuffle, Smile, Download, Eye, EyeOff, Fi
 import { approve } from '../../components/Approval'
 import { toast, ErrorToast } from '../../components/Toast'
 import { Button, CopyText, Field, Segmented, Toggle, cx, ease, rise, useTheme } from '../../components/ui'
+import { setThemeByTime, themeByTime } from '../../components/HomeExtras'
 import { explainApiError, useFeatures } from '../../lib/api'
 import { downloadBackup } from '../../lib/backup'
 import { BalanceEye } from '../../components/Privacy'
@@ -473,6 +474,7 @@ export default function Settings() {
                 </div>
               }
             />
+            <ThemeByTimeRow />
             <AlertsRow />
             <ApprovalPushRow />
             <Row icon={hidden ? EyeOff : Eye} title="Hide balances" sub="Or use the eye-slash button on Home and Tokens" control={<BalanceEye className="size-10" />} />
@@ -775,4 +777,10 @@ export function SignInSecurity() {
       </AnimatePresence>
     </>
   )
+}
+
+/** Dark from 7 pm to 7 am, light in the day. Picking Light or Dark by hand keeps working; this sets it again on the hour. */
+function ThemeByTimeRow() {
+  const [on, setOn] = useState(themeByTime)
+  return <Row icon={Moon} title="Dark at night" sub="Dark from 7 pm to 7 am, light in the day" control={<Toggle on={on} label="Dark at night" onChange={(v) => (setThemeByTime(v), setOn(v))} />} />
 }

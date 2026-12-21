@@ -655,6 +655,15 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   quick={naira ? [1000, 5000, 10000, 20000].map((n) => ({ label: ngnCompactShort(n), value: String(n) })) : ['5', '10', '20', '50'].map((n) => ({ label: `${n} ${asset}`, value: n }))}
                 />
               )}
+              {!touch && !fixed && (
+                <div className="flex flex-wrap gap-1.5" role="group" aria-label="Quick amounts">
+                  {(naira ? [1000, 5000, 10000, 20000].map((n) => ({ label: ngnCompactShort(n), value: String(n) })) : ['5', '10', '20', '50'].map((n) => ({ label: `${n} ${asset}`, value: n }))).map((q) => (
+                    <button key={q.value} type="button" onClick={() => (naira ? setNgn : setAmount)(q.value)} className="rounded-full border border-line px-3 py-1 text-xs font-medium tabular-nums text-dim hover:border-line-strong hover:text-fg">
+                      {q.label}
+                    </button>
+                  ))}
+                </div>
+              )}
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-dim">
                 <span className="tabular-nums">{other}</span>
                 {!fixed && (

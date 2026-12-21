@@ -33,6 +33,7 @@ import { ApprovalInbox } from '../../components/ApprovalInbox'
 import { ScanButton } from '../../components/ScanSheet'
 import { Assistant } from '../../components/Assistant'
 import { CommandPalette, type Command } from '../../components/CommandPalette'
+import { WhatsNew, useThemeByTime, useTrackRecent } from '../../components/HomeExtras'
 import { OfflineBar } from '../../components/OfflineBar'
 import { BalanceEye, Money } from '../../components/Privacy'
 import { fmtNgn, useWorth } from '../../lib/worth'
@@ -77,6 +78,11 @@ const commands: Command[] = [
   { id: '/app/solana', label: 'Solana tokens', group: 'Pages', icon: PieChart, to: '/app/solana', keywords: 'solana spl memecoin portfolio coingecko phantom' },
   { id: '/app/portfolio', label: 'Tokens', group: 'Pages', icon: PieChart, to: '/app/portfolio', keywords: 'portfolio balances holdings profit allocation charts' },
   { id: '/app/networks', label: 'Networks', group: 'Pages', icon: PieChart, to: '/app/networks', keywords: 'chains ethereum solana sui starknet base health' },
+  { id: '/app/spending', label: 'Spending', group: 'Pages', icon: PieChart, to: '/app/spending', keywords: 'where money went budget category tag report print biggest today' },
+  { id: '/app/wrapped', label: 'Your year', group: 'Pages', icon: PieChart, to: '/app/wrapped', keywords: 'wrapped year recap summary tax' },
+  { id: 'invoice', label: 'Make an invoice', group: 'Actions', icon: QrCode, to: '/app/requests', keywords: 'invoice bill customer business price list' },
+  { id: 'group', label: 'Group expenses', group: 'Pages', icon: Users, to: '/app/split', keywords: 'trip flat shared owes settle' },
+  { id: 'proof', label: 'Proof of funds letter', group: 'Pages', icon: FileText, to: '/app/statement#proof', keywords: 'visa embassy bank letter balance proof' },
   { id: 'cross-chain-base', label: 'Send USDC to Base', group: 'Actions', icon: PieChart, to: '/app/pay', keywords: 'cross-chain cctp circle bridge base ethereum transfer' },
 ]
 
@@ -500,6 +506,8 @@ export default function AppShell() {
     return () => window.removeEventListener('klyro:pin-asked', f)
   }, [])
   const { pathname } = useLocation()
+  useTrackRecent()
+  useThemeByTime()
   const outlet = useOutlet()
   const nav = useNavigate()
   // A page you open starts at its top, not where the last page was scrolled to.
@@ -669,6 +677,7 @@ export default function AppShell() {
       <AnimatePresence>
         {more && <MenuSheet here={here} onGo={(to) => nav(to)} onClose={() => setMore(false)} />}
       </AnimatePresence>
+      <WhatsNew />
       <CommandPalette open={palette} help={help} onClose={() => (setPalette(false), setHelp(false))} pages={commands} />
       <ApprovalHost />
       <StellarReviewHost />

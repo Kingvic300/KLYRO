@@ -261,7 +261,7 @@ function watchTheme(cb: () => void) {
   return () => o.disconnect()
 }
 
-function applyTheme(next: boolean) {
+export function applyTheme(next: boolean) {
   const root = document.documentElement
   if (next) root.dataset.theme = 'dark'
   else delete root.dataset.theme
