@@ -29,7 +29,7 @@ const saved = (): Saved | null => {
 export default function RecoverWallet() {
   const [s, setS] = useState<Saved | null>(saved)
   return (
-    <div className="mx-auto min-h-dvh max-w-xl space-y-6 px-5 py-8">
+    <div className="min-h-dvh space-y-6 px-5 py-8 sm:px-8 2xl:px-16">
       <div className="flex items-center justify-between">
         <Logo />
         <Link to="/app" className="flex items-center gap-1 text-sm text-dim hover:text-fg">

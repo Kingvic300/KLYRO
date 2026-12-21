@@ -60,8 +60,8 @@ export default function Recover() {
   const [tab, setTab] = useState<Tab>('file')
   if (requestId)
     return (
-      <div className="flex min-h-dvh items-center justify-center px-5">
-        <div className="card w-full max-w-xl p-6">
+      <div className="flex min-h-dvh items-center px-5 sm:px-8 2xl:px-16">
+        <div className="card w-full p-6 sm:p-8">
           <h1 className="mb-4 font-display text-2xl font-semibold">Approve a recovery</h1>
           <GuardianApprove id={requestId} />
         </div>
@@ -78,8 +78,10 @@ export default function Recover() {
           <ThemeToggle />
         </div>
       </header>
-      <main className="flex flex-1 justify-center px-5 py-10">
-        <div className="w-full max-w-xl">
+      {/* Full width: the heading and the two ways on the left, the chosen way on the right on wide screens. */}
+      <main className="flex-1 px-5 py-10 sm:px-8 2xl:px-16">
+        <div className="grid w-full gap-x-10 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:items-start">
+          <div>
           <motion.h1 initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease }} className="font-display text-4xl font-semibold tracking-tight sm:text-5xl">
             Recover a wallet
           </motion.h1>
@@ -99,8 +101,9 @@ export default function Recover() {
               </button>
             ))}
           </div>
+          </div>
           <AnimatePresence mode="wait">
-            <motion.div key={tab} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.25 }} className="card mt-5 p-5 sm:p-6">
+            <motion.div key={tab} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.25 }} className="card mt-5 p-5 sm:p-6 lg:mt-0">
               {tab === 'file' ? <FromFile /> : <FromGuardians />}
             </motion.div>
           </AnimatePresence>
