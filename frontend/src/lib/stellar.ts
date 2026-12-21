@@ -391,6 +391,8 @@ export interface Wrapped {
   people: number
   topRecipients: { address: string; usd: number; count: number }[]
   topSender: { address: string; usd: number; count: number } | null
+  /** Up to five, largest first. Missing from servers older than this field. */
+  topSenders?: { address: string; usd: number; count: number }[]
   busiestMonth: { month: number; count: number } | null
   biggest: { usd: number; asset: string; amount: string; at: string } | null
   firstAt: string | null

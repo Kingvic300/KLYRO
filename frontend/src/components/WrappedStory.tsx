@@ -60,7 +60,7 @@ type Slide = {
 function slidesFor(w: Wrapped, naira: { start: number; end: number } | null): Slide[] {
   const s: Slide[] = [{ kicker: 'Klyro Wrapped', lines: [String(w.year)], line: 'Your year in money. Tap to go on, hold to pause.', layout: 0 }]
   if (w.receivedCount)
-    s.push({ kicker: 'Money in', count: { value: w.receivedUsd, kind: 'usd' }, line: `came in over ${w.receivedCount} payment${w.receivedCount === 1 ? '' : 's'}.`, pill: w.topSender ? `Most from ${who(w.topSender.address)}` : undefined, layout: 1 })
+    s.push({ kicker: 'Money in', count: { value: w.receivedUsd, kind: 'usd' }, line: `came in over ${w.receivedCount} payment${w.receivedCount === 1 ? '' : 's'}.`, layout: 1 })
   if (w.sentCount) s.push({ kicker: 'Money out', count: { value: w.sentUsd, kind: 'usd' }, line: `went out in ${w.sentCount} payment${w.sentCount === 1 ? '' : 's'}, bills and cash-outs.`, layout: 2 })
   if (w.people) s.push({ kicker: 'People you paid', count: { value: w.people, kind: 'int' }, line: `different ${w.people === 1 ? 'person' : 'people'} got money from you this year.`, layout: 3 })
   const top = w.topRecipients[0]
@@ -71,6 +71,13 @@ function slidesFor(w: Wrapped, naira: { start: number; end: number } | null): Sl
       layout: 1,
     })
   }
+  const senders = w.topSenders ?? (w.topSender ? [w.topSender] : [])
+  if (senders.length)
+    s.push({
+      kicker: 'Who sent you the most',
+      ranks: senders.slice(0, 5).map((r) => ({ name: who(r.address), usd: r.usd, count: r.count })),
+      layout: 3,
+    })
   if (w.busiestMonth) s.push({ kicker: 'Your busiest month', lines: [LONG[w.busiestMonth.month]], line: `${w.busiestMonth.count} payments and swaps.`, months: w.months.map((m) => m.count), busiest: w.busiestMonth.month, layout: 4 })
   if (w.biggest)
     s.push({ kicker: 'Your biggest payment', count: { value: w.biggest.usd, kind: 'usd' }, line: `${Number(w.biggest.amount).toLocaleString()} ${w.biggest.asset} on ${new Date(w.biggest.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}.`, layout: 0 })
