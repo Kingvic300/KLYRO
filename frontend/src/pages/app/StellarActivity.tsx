@@ -1,4 +1,5 @@
 import { usePaymentNotes } from '../../lib/paymentNotes'
+import { lookalikeOf } from '../../lib/lookalike'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { motion, useMotionValue, useTransform } from 'motion/react'
@@ -50,6 +51,8 @@ export interface Row {
   ngn?: number
   /** USDC bought with naira: forwarded by Klyro's paymaster, so no person's face. */
   naira?: boolean
+  /** Money in from an address made to look like this one you've paid (address poisoning). */
+  lookalikeOf?: string
   /** 'back': money Klyro sent back. 'sent': the payment it sent back. */
   refund?: 'back' | 'sent'
 }
@@ -229,7 +232,15 @@ export function useHistory() {
       const name = who(r.to)
       out.push({ id: `sent-${r.hash}`, dir: 'out', kind: 'transfer', name, title: `${r.amount} ${r.asset} to ${name}`, at: r.at, status: 'confirmed', tx: r.hash, again: payLink({ to: r.to, amount: r.amount, unit: r.asset }), amount: r.amount, asset: r.asset, party: r.to })
     }
-    return out.sort((a, b) => b.at - a.at).map((r) => (r.dir === 'out' && r.tx && returned.has(r.tx) ? { ...r, refund: 'sent' as const } : r))
+    // Money in from an address that imitates one you've paid: almost always address poisoning.
+    const paid = new Set(out.filter((r) => r.dir === 'out' && r.party).map((r) => r.party!))
+    return out
+      .sort((a, b) => b.at - a.at)
+      .map((r) => (r.dir === 'out' && r.tx && returned.has(r.tx) ? { ...r, refund: 'sent' as const } : r))
+      .map((r) => {
+        const of = r.dir === 'in' && r.party && !paid.has(r.party) ? lookalikeOf(r.party, paid) : null
+        return of ? { ...r, lookalikeOf: of } : r
+      })
   }, [bridges, buys, tl.data, incoming, contacts, recent, paymaster])
   return { rows, tl }
 }
@@ -272,6 +283,7 @@ export function HistoryRows({ rows, actions = true }: { rows: Row[]; actions?: b
                     <span className="flex min-w-0 items-center gap-2">
                       <span className={cx('truncate text-sm font-medium', r.status === 'failed' && 'text-bad')}>{r.name}</span>
                       {r.refund && <span className="shrink-0 rounded-md border border-warn/40 px-1.5 text-xs font-medium text-warn">{r.refund === 'back' ? 'Refund' : 'Refunded'}</span>}
+                      {r.lookalikeOf && <span className="shrink-0 rounded-md border border-bad/40 px-1.5 text-xs font-medium text-bad">Likely scam</span>}
                     </span>
                     <span className="block truncate text-xs text-dim">
                       {new Date(r.at).toLocaleTimeString(undefined, { timeStyle: 'short' })}, {r.refund === 'back' ? 'Sent back to you' : r.kind === 'swap' ? 'Swapped' : r.dir === 'in' ? 'Received' : r.kind === 'bill' ? 'Bill' : r.kind === 'cashout' ? 'Cash out' : 'Sent'}

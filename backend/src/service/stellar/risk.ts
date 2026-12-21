@@ -32,6 +32,20 @@ export interface RiskInput {
 
 const UNLIMITED = 1n << 100n
 
+/**
+ * Address poisoning: a scammer makes an address whose start and end match one you have paid, sends you a
+ * tiny amount from it, and waits for you to copy it from your history. Real addresses match this way
+ * about once in a trillion, so a match with a different address is treated as an attack.
+ */
+export function lookalike(to: string, known: Iterable<string>): string | null {
+  const a = baseAccount(to)
+  for (const k of known) {
+    const b = baseAccount(k)
+    if (a !== b && a[0] === b[0] && a.slice(1, 5) === b.slice(1, 5) && a.slice(-4) === b.slice(-4)) return k
+  }
+  return null
+}
+
 export function assess(i: RiskInput): Risk[] {
   const { n, state, action: a, account } = i
   const out: Risk[] = []
@@ -50,6 +64,8 @@ export function assess(i: RiskInput): Risk[] {
     if (state.allowlistOn && !state.allowlist.includes(to)) add('block', 'not_allowlisted', `${short(to)} is not on your allowlist`, 'Your allowlist is on, so the account will refuse this. Add the address first if you trust it.')
     if (i.exists[to] === false)
       add(to.startsWith('C') ? 'warn' : 'block', 'missing', `${short(to)} does not exist on ${n.name}`, to.startsWith('C') ? 'No contract is deployed at this address.' : a.type === 'transfer' && a.asset === 'XLM' ? 'Send at least 1 XLM, Stellar\'s minimum for a new account, and Klyro creates it for you. Check the address and the network first.' : 'A new Stellar account must first receive XLM: send it at least 1 XLM, and Klyro creates it. Check the address and the network first.')
+    else if (!i.knownRecipients.has(to) && !state.allowlist.includes(to) && lookalike(to, [...i.knownRecipients, ...state.allowlist]))
+      add('block', 'lookalike', 'This address only looks like one you’ve paid', `You're sending to ${to}. You've paid ${lookalike(to, [...i.knownRecipients, ...state.allowlist])}. They start and end the same, but the middle is different. Scammers make addresses like this and send you a tiny amount so you copy theirs from your history. Get the address again from the person or your saved contacts.`)
     else if (!i.knownRecipients.has(to) && !state.allowlist.includes(to)) add('warn', 'new_recipient', 'First payment to this address', `You have not sent to ${short(to)} from Klyro before. Scammers often swap an address you copied; check every character.`)
     if (to.startsWith('C') && to !== n.xlmSac && to !== n.usdcSac && a.type !== 'approve') add('warn', 'contract_recipient', 'The recipient is a contract', 'Funds sent to a smart contract can only be moved by that contract\'s code. Make sure it is meant to receive them.')
   }

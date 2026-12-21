@@ -23,6 +23,7 @@ export const CHANGELOG: Entry[] = [
   {
     date: '2026-12-21',
     items: [
+      app('added', 'Look-alike address guard', 'If an address starts and ends like one you’ve paid but differs in the middle, Klyro refuses to send to it, and marks money from it in your activity as a likely scam so you don’t copy it.'),
       app('added', 'Exchange memo check', 'Sending to an exchange deposit address without its memo is now stopped before you approve, with the exchange’s name. Add the memo from the exchange’s deposit page and send again.'),
       app('added', 'Buy on an exchange instead', 'If the NIN check fails or buying with naira is off, Buy shows how to fund your wallet from an exchange: buy USDC or XLM there and withdraw on Stellar to your address and memo.'),
       app('added', 'Transparency page', 'klyro.usestakesync.xyz/transparency shows the contracts that run every wallet, the fee payer’s balance, how many wallets and payments there are, how naira orders ended, and anything paused. Each address links to a Stellar explorer.'),

@@ -172,12 +172,20 @@ function Body({ row, ngn }: { row: Row; ngn: number | null }) {
 
       <YourReference id={row.id} />
 
+      {row.lookalikeOf && (
+        <div role="alert" className="mb-4 rounded-2xl border border-bad/40 bg-bad/10 p-4 text-sm">
+          <p className="font-medium text-bad">Don’t copy this address</p>
+          <p className="mt-1 text-dim">
+            It starts and ends like <span className="font-mono text-xs break-all text-fg">{row.lookalikeOf}</span>, which you’ve paid before, but the middle is different. Scammers send a tiny amount from an address like this so you copy it by mistake. Klyro will refuse to send to it.
+          </p>
+        </div>
+      )}
       <dl className="divide-y divide-line rounded-2xl border border-line text-sm">
         {memo && <Line k="Note">{memo}</Line>}
         <Line k="Type">{row.refund === 'back' ? 'Refund' : row.refund === 'sent' ? 'Payment, refunded' : row.dir === 'in' ? 'Money in' : row.kind === 'bill' ? 'Bill' : row.kind === 'cashout' ? 'Cash out to bank' : row.kind === 'bridge' ? 'Sent to another chain' : 'Payment'}</Line>
         {row.party && (
           <Line k={row.dir === 'in' ? 'From' : 'To'}>
-            <CopyText value={row.party} display={short(row.party)} />
+            {row.lookalikeOf ? <span className="font-mono text-xs break-all text-bad">{row.party}</span> : <CopyText value={row.party} display={short(row.party)} />}
           </Line>
         )}
         {row.tx && <Line k="Fee">{r ? (r.feePaidBy ? `Paid by ${r.feePaidBy}` : '—') : failed ? '—' : <Skeleton className="h-4 w-24" />}</Line>}
@@ -189,7 +197,7 @@ function Body({ row, ngn }: { row: Row; ngn: number | null }) {
       </dl>
 
       <div className="grid grid-cols-3 gap-2">
-        {row.dir === 'in' && row.kind === 'transfer' && !row.naira && !row.refund ? (
+        {row.dir === 'in' && row.kind === 'transfer' && !row.naira && !row.refund && !row.lookalikeOf ? (
           <Action
             icon={<Heart className="size-4" />}
             label="Say thanks"

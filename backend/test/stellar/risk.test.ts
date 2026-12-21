@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Keypair, Networks, StrKey } from '@stellar/stellar-sdk'
 import { build, describe as explain, effects, fromUnits, stellarAction, toUnits } from '../../src/service/stellar/actions'
-import { assess } from '../../src/service/stellar/risk'
+import { assess, lookalike } from '../../src/service/stellar/risk'
 import { nativeSac } from '../../src/service/stellar/core'
 import type { StellarDeployment } from '../../src/service/stellar/net'
 import type { AccountState } from '../../src/service/stellar/state'
@@ -180,5 +180,28 @@ describe('exchange addresses that need a memo', () => {
   })
   it('leaves other addresses alone', () => {
     expect(codes(send(friend, { [exchange]: '' }))).not.toContain('memo_required')
+  })
+})
+
+describe('address poisoning', () => {
+  // Same first four and last four characters as `friend`, different middle.
+  const fake = (() => {
+    for (;;) {
+      const k = Keypair.random().publicKey()
+      const f = friend.slice(0, 5) + k.slice(5, 52) + friend.slice(-4)
+      if (f !== friend && StrKey.isValidEd25519PublicKey(f)) return f
+    }
+  })()
+  const send = (to: string) => run({ type: 'transfer', asset: 'USDC', to, amount: '5' }, state(), [friend], { [friend]: true, [to]: true })
+
+  it('blocks an address that only looks like one you have paid', () => {
+    expect(lookalike(fake, [friend])).toBe(friend)
+    expect(codes(send(fake), 'block')).toContain('lookalike')
+  })
+  it('does not flag the real address or an unrelated new one', () => {
+    expect(codes(send(friend))).not.toContain('lookalike')
+    const stranger = Keypair.random().publicKey()
+    expect(codes(send(stranger))).not.toContain('lookalike')
+    expect(codes(send(stranger))).toContain('new_recipient')
   })
 })
