@@ -60,6 +60,13 @@ The live list of networks and what each can do is in "Live facts" below. Trust i
 - Your year (menu, Explore): a summary of the year in dollars: money in and out, people paid, busiest month, biggest payment, swaps, and how the naira price of $1 moved. Only the account owner sees it; the WhatsApp share text never includes amounts or names.
 - Monthly budget: on the This month card, set a dollar budget and see how much is left. It is kept on the device only and never blocks a payment.
 - Receipts show each payment in naira at that day's market rate, for people who keep records in naira.
+- Spending (from This month on Home): each month by your tags, biggest payments, today, people you pay most, and a printable report.
+- Rates also shows buy and cash-out rates, the cheapest weekday for the dollar (from past prices, not a forecast), what a naira amount buys, your average cost per dollar, and a fee calculator.
+- Requests can be numbered invoices with items to print, carry your own message, be repeated with Again, and show who owes you. A price list (kept on the device) makes a link for a product in one tap.
+- People: pin favourites to the top of Send, save birthdays for a Home reminder (on the device only), say thanks for money in, split a bill by percentage, and track a group's shared spending on Split (only shows who owes whom; nothing is sent).
+- Statement can search, filter by tag, print every receipt of the month, and make a proof-of-funds letter of today's balance.
+- Home can be customised: four shortcuts, a simple layout, pinned tokens. Settings has Dark at night.
+- Market shows the market mood, and each coin has a regular-buying calculator, a price target, notes and a comparison. These are summaries of past prices, not advice.
 - Cross-chain: send USDC to another network.
 - Recipients: people and accounts you pay often.
 - Automations: rules that run by themselves. "Split incoming" sends a share of money that arrives

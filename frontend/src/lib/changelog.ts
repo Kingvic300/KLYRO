@@ -21,6 +21,20 @@ export const POLICY = [
 
 export const CHANGELOG: Entry[] = [
   {
+    date: '2026-12-21',
+    items: [
+      app('added', 'Your year', 'A summary of your year in dollars: money in and out, people paid, your busiest month and what the naira did. Save it as a PDF for your records.'),
+      app('added', 'Spending', 'Where your money went each month, by your tags, with the biggest payments, today’s totals, people you pay most and a printable report.'),
+      app('added', 'Rate tools', 'Buy and cash-out rates side by side, the cheapest weekday for the dollar, what your naira buys, your average cost per dollar and a fee calculator.'),
+      app('added', 'Invoices and a price list', 'Numbered invoices with items you can print, your own message with a link, request the same again, who owes you, and products you can charge with one tap.'),
+      app('added', 'People', 'Pin favourites to the top of Send, save birthdays for a reminder, say thanks for money in, split by percentage, and track a group’s shared spending.'),
+      app('added', 'Receipts and records', 'Receipts in naira, dollars or both, copied as text, paid again, with a note on the image. Statements search and filter by tag, print every receipt of a month, and make a proof-of-funds letter.'),
+      app('added', 'Home your way', 'Pick your four shortcuts, a simple layout, pinned tokens with 7-day lines, recently used pages, a monthly budget and dark mode at night.'),
+      app('added', 'Market tools', 'Market mood, a regular-buying calculator, price targets, notes and comparisons on each coin, and top movers on Home.'),
+      app('added', 'Move all to USDC', 'One button on Tokens swaps your XLM and SUI into USDC, each approved with your passkey after its review.'),
+    ],
+  },
+  {
     date: '2026-12-19',
     items: [
       app('added', 'References and tags on payments', 'Give any payment your own reference, which shows on the payment like a bank reference, and a tag. Activity totals each tag by month, and saved searches stay on the device.'),
