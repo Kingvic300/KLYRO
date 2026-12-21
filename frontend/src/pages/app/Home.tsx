@@ -148,7 +148,10 @@ function BalanceCard({ balances, feesOwed, rows, simple, updatedAt }: { balances
             )}
           </div>
         </div>
-        <HistoryButton className="shrink-0 border-line bg-raise/60" />
+        <span className="flex shrink-0 items-center gap-1.5">
+          <CustomizeHome compact />
+          <HistoryButton className="shrink-0 border-line bg-raise/60" />
+        </span>
       </div>
       <Trend now={ngn} rows={rows} worth={w} />
       {Number(feesOwed ?? 0) > 0 && <p className="relative mt-3 text-xs text-dim">{feesOwed} USDC in fees will be added to your next payment.</p>}
@@ -166,12 +169,10 @@ function BalanceCard({ balances, feesOwed, rows, simple, updatedAt }: { balances
           )
         })}
       </div>
-      <div className="relative mt-5 space-y-2">
+      {/* Phones only: the sidebar covers recent pages on desktop, and pull to refresh is a touch gesture. */}
+      <div className="relative mt-5 space-y-2 lg:hidden">
         <RecentlyUsed />
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <LastUpdated at={updatedAt} />
-          <CustomizeHome />
-        </div>
+        <LastUpdated at={updatedAt} />
       </div>
       {/* The rate and movers fill the space under the actions, so the two columns end together. */}
       <div className="relative mt-5 space-y-5">
@@ -248,7 +249,7 @@ function Tokens({ balances }: { balances?: Record<string, string> }) {
                   </span>
                   {spark[r.symbol] && spark[r.symbol].length > 2 && (
                     <span className="hidden w-16 shrink-0 sm:block" aria-hidden>
-                      <Sparkline values={spark[r.symbol].map((p) => p[1])} up={spark[r.symbol].at(-1)![1] >= spark[r.symbol][0][1]} />
+                      <Sparkline quiet values={spark[r.symbol].map((p) => p[1])} up={spark[r.symbol].at(-1)![1] >= spark[r.symbol][0][1]} />
                     </span>
                   )}
                   <Amount ngn={r.usd !== null && w.rate ? r.usd * w.rate : null} sub={`${+r.amount.toFixed(4)} ${r.symbol}`} size="sm" />
@@ -266,7 +267,7 @@ function Tokens({ balances }: { balances?: Record<string, string> }) {
             ))}
           </ul>
           {more > 0 && (
-            <button type="button" onClick={() => setAll((a) => !a)} className="flex w-full items-center justify-center gap-1 border-t border-line py-2 text-xs font-medium text-dim hover:text-fg">
+            <button type="button" onClick={() => setAll((a) => !a)} className="flex min-h-11 w-full items-center justify-center gap-1 border-t border-line py-3 text-xs font-medium text-dim hover:text-fg">
               {all ? 'Show less' : `Show ${more} more`}
               <ChevronDown className={cx('size-3.5 transition-transform', all && 'rotate-180')} />
             </button>
@@ -367,6 +368,10 @@ function priceAt(series: [number, number][] | undefined, t: number) {
 
 /** A token's price in naira, with sensible decimals for cheap and dear coins alike. */
 function unitPrice(n: number) {
+  // Short above a million, so yesterday → today fits on one line: ₦2.29M → ₦2.21M.
+  if (n >= 1e9) return `₦${(n / 1e9).toFixed(2)}B`
+  if (n >= 1e6) return `₦${(n / 1e6).toFixed(2)}M`
+  if (n >= 1e5) return `₦${(n / 1e3).toFixed(0)}K`
   if (n >= 1000) return ngnFmt(Math.round(n)).replace(/\.00$/, '')
   if (n >= 1) return ngnFmt(n)
   return `₦${n.toPrecision(3)}`

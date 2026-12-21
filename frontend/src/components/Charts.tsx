@@ -140,14 +140,15 @@ export function Allocation({ parts }: { parts: { label: string; v: number }[] })
   )
 }
 
-export function Sparkline({ values, up }: { values: number[]; up: boolean }) {
+/** `quiet`: a grey line, for lists where the percent beside it already carries the colour. */
+export function Sparkline({ values, up, quiet }: { values: number[]; up: boolean; quiet?: boolean }) {
   if (values.length < 2) return null
   const min = Math.min(...values)
   const span = Math.max(...values) - min || 1
   const d = values.map((v, i) => `${i ? 'L' : 'M'}${((i / (values.length - 1)) * 100).toFixed(1)},${(28 - ((v - min) / span) * 26).toFixed(1)}`).join('')
   return (
     <svg viewBox="0 0 100 30" className="h-7 w-20" aria-hidden="true">
-      <path d={d} fill="none" stroke={up ? 'var(--color-mint, #10b981)' : 'var(--color-bad, #ef4444)'} strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+      <path d={d} fill="none" stroke={quiet ? 'var(--color-dim)' : up ? 'var(--color-mint, #10b981)' : 'var(--color-bad, #ef4444)'} strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
     </svg>
   )
 }

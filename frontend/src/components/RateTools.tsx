@@ -202,7 +202,7 @@ export function RateCard({ className }: { className?: string }) {
       </span>
       <span className="flex items-center gap-2 text-sm">
         {r.pct !== null && (
-          <span className={cx('rounded-full px-2 py-0.5 text-xs font-medium tabular-nums', r.pct >= 0 ? 'bg-mint/15 text-mint' : 'bg-bad/15 text-bad')}>
+          <span className={cx('text-xs font-medium tabular-nums', r.pct >= 0 ? 'text-mint' : 'text-bad')}>
             {r.pct >= 0 ? '+' : ''}
             {r.pct.toFixed(2)}%
           </span>

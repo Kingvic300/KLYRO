@@ -211,17 +211,19 @@ export function MonthSummary({ className }: { className?: string }) {
               <p className="mt-0.5 font-display text-[clamp(1rem,5.4vw,1.25rem)] font-semibold tabular-nums [overflow-wrap:anywhere]">{money(s.outUsd)}</p>
             </Link>
           </div>
-          <div className="mt-4 flex h-2 overflow-hidden rounded-full bg-raise" role="img" aria-label="Money out by kind">
-            {KINDS.map(({ k, tone }) => (s.outUsd ? <motion.span key={k} className={cx('h-full', tone)} initial={{ width: 0 }} animate={{ width: `${(s.out[k].usd / s.outUsd) * 100}%` }} transition={{ duration: 0.6 }} /> : null))}
-          </div>
-          <ul className="mt-3 space-y-1.5 text-sm">
+          {/* Each kind once: its name, count and amount, with a bar for its share of the month's money out. */}
+          <ul className="mt-4 space-y-2.5 text-sm">
             {KINDS.filter(({ k }) => s.out[k].count).map(({ k, label, tone }) => (
-              <li key={k} className="flex items-center gap-2">
-                <span className={cx('size-2 shrink-0 rounded-full', tone)} />
-                <span className="flex-1 truncate text-dim">
-                  {label} <span className="text-xs text-faint">· {s.out[k].count}</span>
+              <li key={k}>
+                <div className="flex items-center gap-2">
+                  <span className="flex-1 truncate text-dim">
+                    {label} <span className="text-xs text-faint">· {s.out[k].count}</span>
+                  </span>
+                  <span className="font-medium tabular-nums">{money(s.out[k].usd)}</span>
+                </div>
+                <span className="mt-1 block h-1.5 overflow-hidden rounded-full bg-raise">
+                  <motion.span className={cx('block h-full rounded-full', tone)} initial={{ width: 0 }} animate={{ width: `${s.outUsd ? (s.out[k].usd / s.outUsd) * 100 : 0}%` }} transition={{ duration: 0.6 }} />
                 </span>
-                <span className="font-medium tabular-nums">{money(s.out[k].usd)}</span>
               </li>
             ))}
             {!s.outUsd && <li className="text-dim">Nothing sent {offset === 0 ? 'this month' : `in ${name}`}.</li>}

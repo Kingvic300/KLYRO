@@ -56,18 +56,25 @@ export const useHomePrefs = () =>
   )
 
 /** Pick the four Home shortcuts and how much Home shows. */
-export function CustomizeHome() {
+/** `compact`: a round icon button, for beside History in the balance card. */
+export function CustomizeHome({ compact = false }: { compact?: boolean }) {
   const [open, setOpen] = useState(false)
   const p = useHomePrefs()
   const [picked, setPicked] = useState<string[]>(p.shortcuts)
   return (
     <>
-      <button onClick={() => (setPicked(p.shortcuts), setOpen(true))} className="inline-flex items-center gap-1 text-xs font-medium text-dim hover:text-fg">
-        <Settings2 className="size-3.5" /> Customise Home
-      </button>
+      {compact ? (
+        <button onClick={() => (setPicked(p.shortcuts), setOpen(true))} aria-label="Customise Home" title="Customise Home" className="grid size-10 place-items-center rounded-full border border-line bg-raise/60 text-dim transition-colors hover:text-fg">
+          <Settings2 className="size-4" />
+        </button>
+      ) : (
+        <button onClick={() => (setPicked(p.shortcuts), setOpen(true))} className="inline-flex items-center gap-1 text-xs font-medium text-dim hover:text-fg">
+          <Settings2 className="size-3.5" /> Customise Home
+        </button>
+      )}
       {open && (
         <Modal title="Customise Home" onClose={() => setOpen(false)}>
-          <div className="space-y-5">
+          <div className="space-y-5 px-6 pt-2 pb-5">
             <div>
               <p className="micro mb-2 text-dim">Layout</p>
               <Segmented
