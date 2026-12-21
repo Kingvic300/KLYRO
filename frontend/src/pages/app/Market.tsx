@@ -249,6 +249,13 @@ export function Detail({ id, onBack, head }: { id: string; onBack: () => void; h
               </div>
             </Panel>
             {coin.description && <About name={coin.name} text={coin.description} />}
+            {/* The tools sit under the chart, two by two, so both columns end at about the same height. */}
+            <div className="grid items-start gap-4 lg:grid-cols-2">
+              <PriceTarget id={id} price={coin.priceUsd ? Number(coin.priceUsd) : null} />
+              <DcaCalculator id={id} symbol={coin.symbol} />
+              <CompareCoins id={id} name={coin.name} />
+              <CoinNotes id={id} />
+            </div>
           </div>
           <div className="space-y-4">
             <Panel label="Performance">
@@ -266,10 +273,6 @@ export function Detail({ id, onBack, head }: { id: string; onBack: () => void; h
                 {coin.atl && stat('All-time low', money(coin.atl.usd))}
               </dl>
             </Panel>
-            <PriceTarget id={id} price={coin.priceUsd ? Number(coin.priceUsd) : null} />
-            <DcaCalculator id={id} symbol={coin.symbol} />
-            <CompareCoins id={id} name={coin.name} />
-            <CoinNotes id={id} />
             {(coin.links.homepage || coin.links.whitepaper || coin.links.explorers.length > 0) && (
               <p className="flex flex-wrap gap-x-4 gap-y-2 px-2 text-sm">
                 {([coin.links.homepage && ['Website', coin.links.homepage], coin.links.whitepaper && ['Whitepaper', coin.links.whitepaper], ...coin.links.explorers.map((u, i) => ['Explorer' + (i ? ` ${i + 1}` : ''), u])].filter(Boolean) as [string, string][]).map(([label, href]) => (
