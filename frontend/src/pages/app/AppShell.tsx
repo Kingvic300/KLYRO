@@ -627,12 +627,12 @@ export default function AppShell() {
           </header>
         </div>
         <main className="w-full px-5 pt-4 pb-[calc(env(safe-area-inset-bottom)+7rem)] sm:px-8 lg:pb-10 2xl:px-16">
-          <AnimatePresence mode="wait">
-            <motion.div key={pathname} variants={stagger} initial="hidden" animate="show" exit={{ opacity: 0, y: -10, filter: 'blur(4px)', transition: { duration: 0.18, ease } }}>
-              <SectionTabs pathname={pathname} />
-              {outlet}
-            </motion.div>
-          </AnimatePresence>
+          {/* The new page shows at once and fades in. No exit: waiting for the old page to leave could
+              stall, which left the old page on screen under the new address. */}
+          <motion.div key={pathname} variants={stagger} initial="hidden" animate="show">
+            <SectionTabs pathname={pathname} />
+            {outlet}
+          </motion.div>
         </main>
       </div>
 
