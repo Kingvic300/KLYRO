@@ -212,3 +212,45 @@ export function RateCard({ className }: { className?: string }) {
     </Link>
   )
 }
+
+/**
+ * What Klyro's fee comes to on a naira purchase or a cash-out, from the fees the server reports. The review
+ * before you approve always shows the exact amount, including any cap and the network fee.
+ */
+export function FeeCalculator() {
+  const [o, setO] = useState<{ buyBps: number; sellBps: number; rate: number | null } | null>(null)
+  const [what, setWhat] = useState<'buy' | 'sell'>('buy')
+  const [v, setV] = useState('100')
+  useEffect(() => {
+    Promise.allSettled([onramp.options(), cashout.options()]).then(([b, s]) =>
+      setO({ buyBps: b.status === 'fulfilled' ? b.value.feeBps : 0, sellBps: s.status === 'fulfilled' ? s.value.feeBps : 0, rate: s.status === 'fulfilled' ? s.value.rate : null }),
+    )
+  }, [])
+  const n = Number(v.replace(/,/g, '')) || 0
+  const bps = o ? (what === 'buy' ? o.buyBps : o.sellBps) : 0
+  const fee = (n * bps) / 10_000
+  return (
+    <Panel label="Fee calculator">
+      <div className="space-y-3 p-5 text-sm">
+        <div className="flex gap-2">
+          {(['buy', 'sell'] as const).map((k) => (
+            <button key={k} onClick={() => setWhat(k)} aria-pressed={what === k} className={cx('rounded-full border px-3 py-1 text-xs font-medium', what === k ? 'border-fg bg-raise' : 'border-line text-dim')}>
+              {k === 'buy' ? 'Buy with naira' : 'Cash out'}
+            </button>
+          ))}
+        </div>
+        <Field label="Dollars" inputMode="decimal" value={v} onChange={(e) => setV(e.target.value.replace(/[^\d.,]/g, ''))} suffix="USD" />
+        {!o ? (
+          <Skeleton className="h-10" />
+        ) : (
+          <p>
+            Klyro's fee: <span className="font-semibold tabular-nums">${fee.toFixed(2)}</span> ({bps / 100}%)
+            {o.rate ? <span className="text-dim">, about {naira(fee * o.rate)}</span> : null}.{' '}
+            {what === 'buy' ? `You receive about $${Math.max(0, n - fee).toFixed(2)} USDC.` : `The bank gets about ${o.rate ? naira(Math.max(0, n - fee) * o.rate) : '…'}.`}
+          </p>
+        )}
+        <p className="text-xs text-dim">Network fees are a cent or two. The review before you approve shows the exact fee, including any cap.</p>
+      </div>
+    </Panel>
+  )
+}

@@ -8,7 +8,7 @@ import { toast } from '../../components/Toast'
 import { TokenLogo } from '../../components/TokenLogo'
 import { loadNgn } from '../../lib/worth'
 import { COINGECKO, market } from '../../lib/stellar'
-import { AverageCost, BestDayToBuy, BuyCashOutRates, WhatNairaBuys } from '../../components/RateTools'
+import { AverageCost, BestDayToBuy, BuyCashOutRates, FeeCalculator, WhatNairaBuys } from '../../components/RateTools'
 import { addRateAlert, naira, nairaPrices, removeRateAlert, unit, useRateAlerts } from '../../lib/rateAlerts'
 
 const RANGES = [
@@ -115,6 +115,7 @@ export default function Rates() {
         <div className="space-y-6">
           <Alerts key={coin} coin={coin} rate={rate} />
           <BuyCashOutRates />
+          <FeeCalculator />
           <AverageCost today={prices.USDC ?? null} />
         </div>
       </div>

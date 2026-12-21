@@ -1,4 +1,7 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { usePaymentNotes } from '../../lib/paymentNotes'
+import { fmtNgn, useNgnRate } from '../../lib/worth'
 import { useSearchParams } from 'react-router-dom'
 import { ChevronLeft, ChevronRight, FileDown, FileSpreadsheet } from 'lucide-react'
 import { StellarGate, useStellarState } from '../../components/StellarGate'
@@ -54,7 +57,20 @@ function StatementInner() {
   const start = monthStart(m)
   const end = monthEnd(m)
   const counted = (r: Row) => r.status !== 'failed' && !!r.amount && !!r.asset
-  const inMonth = useMemo(() => rows.filter((r) => r.at >= start && r.at < end).sort((a, b) => a.at - b.at), [rows, start, end])
+  const notes = usePaymentNotes()
+  const rate = useNgnRate()
+  // Narrow the list to one of your tags, or to words, an address or a transaction (balances stay for the whole month).
+  const [tag, setTag] = useState('')
+  const [q, setQ] = useState('')
+  // What is being printed: the statement, every receipt of the month, or the proof-of-funds letter.
+  const [printing, setPrinting] = useState<'statement' | 'receipts' | 'proof'>('statement')
+  const tags = [...new Set(Object.values(notes).map((n) => n.tag).filter(Boolean))].sort()
+  const monthAll = useMemo(() => rows.filter((r) => r.at >= start && r.at < end).sort((a, b) => a.at - b.at), [rows, start, end])
+  const inMonth = monthAll.filter((r) => {
+    if (tag && notes[r.id]?.tag !== tag) return false
+    const t = q.trim().toLowerCase()
+    return !t || [r.title, r.name, r.party, r.tx, notes[r.id]?.note].some((x) => x?.toLowerCase().includes(t))
+  })
 
   // Balances are worked back from today's: only reliable if the history reaches the month's start.
   const covered = !!tl.data && (tl.data.items.length < 100 || rows.some((r) => r.at < start))
@@ -96,7 +112,12 @@ function StatementInner() {
     a.click()
     setTimeout(() => URL.revokeObjectURL(a.href), 1000)
   }
-  const pdf = () => {
+  const pdf = (what: 'statement' | 'receipts' | 'proof' = 'statement') => {
+    setPrinting(what)
+    // Let React swap which block is the printed one before the print dialog reads the page.
+    setTimeout(() => print0(), 50)
+  }
+  const print0 = () => {
     document.body.classList.add('printing-doc')
     const done = () => (document.body.classList.remove('printing-doc'), window.removeEventListener('afterprint', done))
     window.addEventListener('afterprint', done)
@@ -119,20 +140,38 @@ function StatementInner() {
           <Button onClick={csv} disabled={!tl.data}>
             <FileSpreadsheet className="size-4" /> CSV
           </Button>
-          <Button variant="primary" onClick={pdf} disabled={!tl.data}>
+          <Button onClick={() => pdf('receipts')} disabled={!tl.data || !inMonth.length}>
+            <FileDown className="size-4" /> All receipts
+          </Button>
+          <Button variant="primary" onClick={() => pdf('statement')} disabled={!tl.data}>
             <FileDown className="size-4" /> Save as PDF
           </Button>
         </div>
       </div>
+      <div className="flex flex-wrap gap-2">
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search payments, people or a transaction" aria-label="Search this month's payments" className="h-10 min-w-0 flex-1 rounded-full border border-line bg-panel px-4 text-sm" />
+        {tags.length > 0 && (
+          <select value={tag} onChange={(e) => setTag(e.target.value)} aria-label="Only this tag" className="h-10 rounded-full border border-line bg-panel px-3 text-sm">
+            <option value="">All tags</option>
+            {tags.map((t) => (
+              <option key={t}>{t}</option>
+            ))}
+          </select>
+        )}
+      </div>
 
-      <Panel className="print-doc">
+      <Panel className={printing === 'statement' ? 'print-doc' : undefined}>
         <div className="p-6 sm:p-10">
           <header className="flex flex-wrap items-start justify-between gap-6 border-b border-line pb-6">
             <div className="flex items-center gap-3">
               <Mark className="size-10" blink={false} />
               <div>
                 <p className="font-display text-xl font-semibold">Account statement</p>
-                <p className="text-sm text-dim">{label(m)}</p>
+                <p className="text-sm text-dim">
+                  {label(m)}
+                  {tag ? `, tag: ${tag}` : ''}
+                  {q.trim() ? `, matching "${q.trim()}"` : ''}
+                </p>
               </div>
             </div>
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
@@ -191,6 +230,12 @@ function StatementInner() {
                           <td data-label="Description" className="px-2 py-2.5">
                             {r.title}
                             {r.status !== 'confirmed' && <span className="ml-1.5 text-xs text-dim">({r.status})</span>}
+                            {notes[r.id]?.tag && <span className="ml-1.5 rounded-full bg-raise px-1.5 text-xs text-dim">{notes[r.id].tag}</span>}
+                            {r.tx && (
+                              <Link to={`/receipt/${r.tx}`} className="no-print ml-1.5 text-xs text-acid-ink">
+                                receipt
+                              </Link>
+                            )}
                           </td>
                           <td data-label="Counterparty" className="px-2 py-2.5 font-mono text-xs text-dim">{r.party ? short(r.party) : '—'}</td>
                           <td data-label="Money in" className="px-2 py-2.5 text-right whitespace-nowrap tabular-nums text-mint">{r.dir === 'in' && r.amount ? `+${r.amount} ${r.asset}` : ''}</td>
@@ -206,6 +251,79 @@ function StatementInner() {
               </p>
             </>
           )}
+        </div>
+      </Panel>
+
+      {printing === 'receipts' && (
+        <div className="print-doc hidden print:block">
+          {inMonth.map((r) => (
+            <section key={r.id} className="mb-6 break-inside-avoid rounded-xl border border-line p-5 text-sm">
+              <p className="font-display text-lg font-semibold">Klyro receipt</p>
+              <p className="mt-1">{r.title}</p>
+              <dl className="mt-3 grid grid-cols-[8rem_1fr] gap-y-1">
+                <dt className="text-dim">Date</dt>
+                <dd>{new Date(r.at).toLocaleString()}</dd>
+                <dt className="text-dim">Amount</dt>
+                <dd>
+                  {r.dir === 'in' ? '+' : '−'}
+                  {r.amount ? `${r.amount} ${r.asset}` : r.ngn ? `₦${r.ngn.toLocaleString()}` : ''}
+                </dd>
+                {r.party && (
+                  <>
+                    <dt className="text-dim">{r.dir === 'in' ? 'From' : 'To'}</dt>
+                    <dd className="font-mono text-xs">{r.party}</dd>
+                  </>
+                )}
+                <dt className="text-dim">Status</dt>
+                <dd>{r.status}</dd>
+                {r.tx && (
+                  <>
+                    <dt className="text-dim">Transaction</dt>
+                    <dd className="font-mono text-xs break-all">{r.tx}</dd>
+                  </>
+                )}
+                {notes[r.id]?.note && (
+                  <>
+                    <dt className="text-dim">Reference</dt>
+                    <dd>{notes[r.id].note}</dd>
+                  </>
+                )}
+              </dl>
+            </section>
+          ))}
+        </div>
+      )}
+
+      <Panel className={printing === 'proof' ? 'print-doc' : undefined} label="Proof of funds">
+        <div id="proof" className="space-y-4 p-6 text-sm">
+          <p className="no-print text-dim">A dated letter showing what your Klyro wallet holds right now, for a visa, a landlord or a school. Anyone can check the balance on a public Stellar explorer.</p>
+          <div className="space-y-3">
+            <div className="flex items-center gap-3">
+              <Mark className="size-8" blink={false} />
+              <p className="font-display text-lg font-semibold">Statement of balance</p>
+            </div>
+            <p>Date: {new Date().toLocaleDateString(undefined, { dateStyle: 'long' })}</p>
+            <p>
+              This confirms that the Klyro wallet of <span className="font-medium">{holder}</span>
+              {me?.name ? ` (@${me.name})` : ''}, address <span className="font-mono text-xs break-all">{address}</span>, held the following on the Stellar network on this date:
+            </p>
+            <ul className="list-disc pl-5">
+              {state
+                ? ASSETS.map((a) => (
+                    <li key={a}>
+                      {fmt(Number(state.balances[a] ?? 0), a)} {a}
+                      {a === 'USDC' && rate ? ` (about ${fmtNgn(Number(state.balances.USDC ?? 0) * rate)} at today's rate)` : ''}
+                    </li>
+                  ))
+                : null}
+            </ul>
+            <p className="text-xs text-dim">
+              Generated by the account holder in the Klyro app. Klyro is a self-custodial wallet: Klyro does not hold these funds. Check the balance at https://stellar.expert/explorer/public/contract/{address}.
+            </p>
+          </div>
+          <Button className="no-print" onClick={() => pdf('proof')} disabled={!state}>
+            <FileDown className="size-4" /> Save letter as PDF
+          </Button>
         </div>
       </Panel>
     </div>

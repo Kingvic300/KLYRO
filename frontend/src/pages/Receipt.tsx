@@ -35,6 +35,8 @@ export default function Receipt() {
   const [show, setShow] = useState<'both' | 'naira' | 'usd'>(() => (localStorage.getItem('klyro.receiptShow') as 'both' | 'naira' | 'usd') || 'both')
   const pick = (v: 'both' | 'naira' | 'usd') => (setShow(v), localStorage.setItem('klyro.receiptShow', v))
   const hasNaira = naira.some(Boolean)
+  // A line of your own on the shared image (an invoice number, "rent for March"). Not saved anywhere.
+  const [note, setNote] = useState('')
   const day = r ? new Date(r.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : ''
   const navigate = useNavigate()
   // Came from inside Klyro: back to that screen. Opened from a shared link: the wallet, or the home page.
@@ -136,6 +138,10 @@ export default function Receipt() {
                 </dd>
               </div>
             </dl>
+            <label className="block">
+              <span className="mb-1 block text-xs text-dim">Note on the image (optional)</span>
+              <input value={note} maxLength={60} onChange={(e) => setNote(e.target.value)} placeholder="Rent for March" className="h-10 w-full rounded-xl border border-line bg-ink px-3 text-sm" />
+            </label>
             <Button
               variant="primary"
               className="h-12 w-full text-base"
@@ -143,7 +149,7 @@ export default function Receipt() {
               onClick={async () => {
                 setDrawing(true)
                 try {
-                  const how = await shareReceipt({ ...r, naira: show !== 'usd' && naira.length === 1 && naira[0] ? `${fmtNgn(naira[0].ngn)} on ${day}` : undefined }, location.href)
+                  const how = await shareReceipt({ ...r, note: note.trim() || undefined, naira: show !== 'usd' && naira.length === 1 && naira[0] ? `${fmtNgn(naira[0].ngn)} on ${day}` : undefined }, location.href)
                   if (how === 'downloaded') toast.success('Receipt image saved', 'Attach it in WhatsApp, or send the link.')
                 } catch (e) {
                   toast.error('Could not make the image', (e as Error).message)

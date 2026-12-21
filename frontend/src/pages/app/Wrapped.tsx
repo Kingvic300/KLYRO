@@ -1,7 +1,7 @@
 /** Klyro Wrapped: your year in dollars. Money in and out, who you paid most, your busiest month, and what the naira did. */
 import { useEffect, useState } from 'react'
 import { motion } from 'motion/react'
-import { MessageCircle, Sparkles } from 'lucide-react'
+import { FileDown, MessageCircle, Sparkles } from 'lucide-react'
 import { SignInPrompt, StellarGate, usePrivate } from '../../components/StellarGate'
 import { Bars } from '../../components/Charts'
 import { Button, PageHead, Panel, Segmented, SkeletonLines, rise } from '../../components/ui'
@@ -83,8 +83,18 @@ function Story({ w }: { w: W }) {
     { k: 'Biggest payment', v: w.biggest ? usd(w.biggest.usd) : '—', note: w.biggest ? `${Number(w.biggest.amount).toLocaleString()} ${w.biggest.asset} on ${new Date(w.biggest.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}` : '' },
     { k: 'Swaps', v: String(w.swaps), note: w.firstAt ? `First money moved on ${new Date(w.firstAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}` : '' },
   ]
+  const pdf = () => {
+    document.body.classList.add('printing-doc')
+    const done = () => (document.body.classList.remove('printing-doc'), window.removeEventListener('afterprint', done))
+    window.addEventListener('afterprint', done)
+    window.print()
+  }
   return (
-    <motion.div initial="hidden" animate="show" className="grid gap-5 lg:grid-cols-3">
+    <motion.div initial="hidden" animate="show" className="print-doc grid gap-5 lg:grid-cols-3">
+      <div className="hidden lg:col-span-3 print:block">
+        <p className="font-display text-2xl font-semibold">Klyro year summary, {w.year}</p>
+        <p className="text-sm">Generated {new Date().toLocaleDateString(undefined, { dateStyle: 'long' })}. For your records and tax return; check figures against your statements.</p>
+      </div>
       {cards.map((c) => (
         <motion.div key={c.k} variants={rise} className="card p-5">
           <p className="micro text-dim">{c.k}</p>
@@ -115,12 +125,15 @@ function Story({ w }: { w: W }) {
       </Panel>
       <div className="lg:col-span-3">
         <p className="text-xs text-dim">USDC counts as $1. XLM is valued at today's price ({usd(w.xlmUsd)}). Swaps change the form of your money, so they are not counted as money in or out. Bills and cash-outs count as money out.</p>
-        <a href={`https://wa.me/?text=${encodeURIComponent(share)}`} target="_blank" rel="noreferrer" className="mt-4 inline-block">
+        <Button className="no-print mt-4 mr-2" onClick={pdf}>
+          <FileDown className="size-4" /> Save year summary as PDF
+        </Button>
+        <a href={`https://wa.me/?text=${encodeURIComponent(share)}`} target="_blank" rel="noreferrer" className="no-print mt-4 inline-block">
           <Button variant="primary">
             <MessageCircle className="size-4" /> Share on WhatsApp
           </Button>
         </a>
-        <p className="mt-2 text-xs text-dim">The shared message says how many payments you made and your busiest month. It never includes amounts or who you paid.</p>
+        <p className="no-print mt-2 text-xs text-dim">The shared message says how many payments you made and your busiest month. It never includes amounts or who you paid.</p>
       </div>
     </motion.div>
   )
