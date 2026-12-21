@@ -50,6 +50,7 @@ import Invite from './pages/app/Invite'
 import Rates from './pages/app/Rates'
 import Statement from './pages/app/Statement'
 import Wrapped from './pages/app/Wrapped'
+import Spending from './pages/app/Spending'
 import DevApply from './pages/dev/Apply'
 import Console from './pages/dev/Console'
 import { Toaster } from './components/Toast'
@@ -116,6 +117,7 @@ const router = createBrowserRouter([
       { path: 'coingecko', element: <CoinGeckoData /> },
       { path: 'statement', element: <Statement /> },
       { path: 'wrapped', element: <Wrapped /> },
+      { path: 'spending', element: <Spending /> },
       { path: 'recovery', element: <Navigate to="/app/security/recovery" replace /> },
       { path: 'sessions', element: <Navigate to="/app/security/devices" replace /> },
       { path: 'controls', element: <Navigate to="/app/security" replace /> },
