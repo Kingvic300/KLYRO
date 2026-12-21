@@ -67,6 +67,9 @@ function Inner() {
   const [history, setHistory] = useState<{ t: number; v: number }[]>([])
   const [range, setRange] = useState<7 | 30 | 90 | 365>(30)
   const [gap, setGap] = useState<string[]>([])
+  // The same line in naira: each day's value at that day's market rate, so it shows what the naira did to your money too.
+  const [inNaira, setInNaira] = useState(false)
+  const [fx, setFx] = useState<[number, number][]>([])
   const rate = useNgnRate()
   const toUsdc = useToUsdc()
   const [moving, setMoving] = useState(false)
@@ -121,6 +124,19 @@ function Inner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbols.join(), JSON.stringify(holdings), range])
 
+  useEffect(() => {
+    if (!inNaira) return
+    market.ngnHistory(range).then((h) => setFx(h.prices), () => setFx([]))
+  }, [inNaira, range])
+  const nairaLine = useMemo(() => {
+    if (!inNaira || !fx.length) return []
+    return history.flatMap((p) => {
+      let r: number | null = null
+      for (const [t, v] of fx) if (t <= p.t + 43_200_000) r = v
+      return r ? [{ t: p.t, v: p.v * r }] : []
+    })
+  }, [inNaira, fx, history])
+
   // A new wallet with nothing in it gets one clear next step instead of empty charts.
   const fresh = !!state && !extra && Object.values(holdings ?? {}).every((v) => !v)
   if (fresh)
@@ -158,8 +174,15 @@ function Inner() {
             {rate ? fmtNgn(dayChange * rate) : usd(dayChange)} today
           </p>
           <div className="mt-4">
-            <div className="mb-2"><Segmented value={range} onChange={setRange} options={[{ value: 7, label: '7D' }, { value: 30, label: '30D' }, { value: 90, label: '90D' }, { value: 365, label: '1Y' }]} /></div>
-            <LineChart label={`Value of your current holdings, last ${range} days`} points={history} />
+            <div className="mb-2 flex flex-wrap gap-2">
+              <Segmented value={range} onChange={setRange} options={[{ value: 7, label: '7D' }, { value: 30, label: '30D' }, { value: 90, label: '90D' }, { value: 365, label: '1Y' }]} />
+              <Segmented value={inNaira ? 'ngn' : 'usd'} onChange={(v) => setInNaira(v === 'ngn')} options={[{ value: 'usd', label: '$' }, { value: 'ngn', label: '₦' }]} />
+            </div>
+            {inNaira ? (
+              <LineChart label={`Value of your current holdings in naira, last ${range} days`} points={nairaLine} format={fmtNgn} />
+            ) : (
+              <LineChart label={`Value of your current holdings, last ${range} days`} points={history} />
+            )}
             {gap.length > 0 && <p className="mt-1 text-xs text-warn">No price history for {gap.join(', ')}, so {gap.length > 1 ? 'they are' : 'it is'} left out of this line.</p>}
           </div>
           <p className="mt-2 text-xs text-dim">

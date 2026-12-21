@@ -4,6 +4,7 @@ import { TokenLogo, NetworkLogo } from '../../components/TokenLogo'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { COINGECKO } from '../../lib/stellar'
 import { PendingOrders } from '../../components/PendingOrders'
+import { RateCard } from '../../components/RateTools'
 import { motion } from 'motion/react'
 import { ArrowRight, Banknote, ChevronDown, Plus, Receipt } from 'lucide-react'
 import { AsksForYou, BillReminders, InsightsCard, InstallCard, MonthSummary } from '../../components/HomeCards'
@@ -151,6 +152,7 @@ function BalanceCard({ balances, feesOwed, rows }: { balances?: Record<string, s
       </div>
       <div className="relative min-w-0 space-y-5 border-t border-line pt-5 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8">
         <PendingOrders />
+        <RateCard />
         <MonthSummary />
         <Tokens balances={balances} />
       </div>

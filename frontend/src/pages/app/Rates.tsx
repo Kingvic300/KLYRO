@@ -8,6 +8,7 @@ import { toast } from '../../components/Toast'
 import { TokenLogo } from '../../components/TokenLogo'
 import { loadNgn } from '../../lib/worth'
 import { COINGECKO, market } from '../../lib/stellar'
+import { AverageCost, BestDayToBuy, BuyCashOutRates, WhatNairaBuys } from '../../components/RateTools'
 import { addRateAlert, naira, nairaPrices, removeRateAlert, unit, useRateAlerts } from '../../lib/rateAlerts'
 
 const RANGES = [
@@ -108,8 +109,14 @@ export default function Rates() {
             )}
           </motion.section>
           <Converter coin={coin} rate={rate} />
+          <WhatNairaBuys prices={prices} />
+          <BestDayToBuy />
         </div>
-        <Alerts key={coin} coin={coin} rate={rate} />
+        <div className="space-y-6">
+          <Alerts key={coin} coin={coin} rate={rate} />
+          <BuyCashOutRates />
+          <AverageCost today={prices.USDC ?? null} />
+        </div>
       </div>
     </PullToRefresh>
   )
@@ -175,6 +182,16 @@ function Alerts({ coin, rate }: { coin: string; rate: number | null }) {
           suffix="NGN"
           hint={rate && t > 0 ? (t >= rate ? `Alerts when the rate goes up by ${naira(t - rate)}` : `Alerts when the rate comes down by ${naira(rate - t)}`) : 'Checked every few minutes while Klyro is open.'}
         />
+        {rate && (
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Set the target by a percentage">
+            {[-5, -2, 2, 5].map((pc) => (
+              <button key={pc} type="button" onClick={() => (haptic(), setTarget(String(Number((rate * (1 + pc / 100)).toPrecision(coin === 'USDC' ? 6 : 4)))))} className="rounded-full border border-line px-3 py-1 text-xs font-medium tabular-nums hover:bg-raise">
+                {pc > 0 ? '+' : ''}
+                {pc}%
+              </button>
+            ))}
+          </div>
+        )}
         <Button type="submit" variant="primary" className="w-full" disabled={!valid}>
           <BellPlus className="size-4" /> Set alert
         </Button>
