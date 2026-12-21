@@ -119,7 +119,7 @@ function BalanceCard({ balances, feesOwed, rows, simple, updatedAt }: { balances
   return (
     <motion.section variants={rise} className="theme-dark relative overflow-hidden rounded-[28px] bg-panel p-5 text-fg shadow-[var(--k-shadow)] sm:p-7 lg:col-span-3">
       <div aria-hidden className="pointer-events-none absolute -top-24 -right-20 size-72 rounded-full bg-acid/10 blur-3xl" />
-      {/* Balance and actions on the left; the month beside them on wide screens, under them on phones. */}
+      {/* Balance, actions, rate and movers on the left; the month and tokens beside them on wide screens, under them on phones. */}
       <div className="relative grid gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:gap-8">
       <div className="min-w-0">
       <div className="relative flex items-start justify-between gap-3">
@@ -169,13 +169,16 @@ function BalanceCard({ balances, feesOwed, rows, simple, updatedAt }: { balances
           <CustomizeHome />
         </div>
       </div>
-      </div>
-      <div className="relative min-w-0 space-y-5 border-t border-line pt-5 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8">
+      {/* The rate and movers fill the space under the actions, so the two columns end together. */}
+      <div className="relative mt-5 space-y-5">
         <PendingOrders />
         {!simple && <RateCard />}
+        {!simple && <TopMovers />}
+      </div>
+      </div>
+      <div className="relative min-w-0 space-y-5 border-t border-line pt-5 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8">
         {!simple && <MonthSummary />}
         <Tokens balances={balances} />
-        {!simple && <TopMovers />}
       </div>
       </div>
     </motion.section>
@@ -224,16 +227,24 @@ function Tokens({ balances }: { balances?: Record<string, string> }) {
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium">{TOKEN_NAMES[r.symbol] ?? r.symbol}</span>
                     {r.symbol === 'USDC' && <UsdcWhere />}
-                    {r.change !== 0 && r.symbol !== 'USDC' && r.symbol !== 'USDT' && (
-                      <span className={cx('block text-xs tabular-nums', r.change >= 0 ? 'text-mint' : 'text-bad')}>
-                        {r.change >= 0 ? '+' : '−'}
-                        {Math.abs(r.change).toFixed(2)}% today
+                    {r.change !== 0 && !STABLE.has(r.symbol) && (
+                      <span className="block text-xs tabular-nums">
+                        {/* Yesterday's price, then today's, for one coin. */}
+                        {r.price !== null && w.rate && (
+                          <span className="text-dim">
+                            {unitPrice((r.price / (1 + r.change / 100)) * w.rate)} → {unitPrice(r.price * w.rate)}{' '}
+                          </span>
+                        )}
+                        <span className={r.change >= 0 ? 'text-mint' : 'text-bad'}>
+                          {r.change >= 0 ? '+' : '−'}
+                          {Math.abs(r.change).toFixed(2)}%
+                        </span>
                       </span>
                     )}
                   </span>
                   {spark[r.symbol] && spark[r.symbol].length > 2 && (
                     <span className="hidden w-16 shrink-0 sm:block" aria-hidden>
-                      <Sparkline values={spark[r.symbol]} up={spark[r.symbol].at(-1)! >= spark[r.symbol][0]} />
+                      <Sparkline values={spark[r.symbol].map((p) => p[1])} up={spark[r.symbol].at(-1)![1] >= spark[r.symbol][0][1]} />
                     </span>
                   )}
                   <Amount ngn={r.usd !== null && w.rate ? r.usd * w.rate : null} sub={`${+r.amount.toFixed(4)} ${r.symbol}`} size="sm" />
@@ -274,10 +285,14 @@ function Tokens({ balances }: { balances?: Record<string, string> }) {
  */
 function Trend({ now, rows, worth }: { now: number | null; rows: Row[] | null; worth: Worth }) {
   const hidden = useStore((s) => s.hideBalance)
+  const held = worth.rows.filter((r) => r.amount > 0 && !STABLE.has(r.symbol))
+  const prices = useSparks(held.map((r) => r.symbol))
+  const [open, setOpen] = useState(false)
   if (now === null || !rows || hidden || !worth.rate) return null
+  const rate = worth.rate
   const perAsset = (asset?: string) => {
     const p = worth.rows.find((r) => r.symbol === asset)?.price ?? (asset === 'USDC' ? 1 : null)
-    return p !== null && worth.rate ? p * worth.rate : null
+    return p !== null ? p * rate : null
   }
   const valueOf = (r: Row) => {
     if (r.status === 'failed') return 0
@@ -285,28 +300,72 @@ function Trend({ now, rows, worth }: { now: number | null; rows: Row[] | null; w
     const v = r.amount && per ? Number(r.amount) * per : (r.ngn ?? 0)
     return r.dir === 'in' ? v : -v
   }
+  // How much of a token came in (or went out, negative) since `cut`.
+  const movedSince = (symbol: string, cut: number) =>
+    rows.reduce((n, r) => (r.status !== 'failed' && r.asset === symbol && r.amount && r.at >= cut ? n + (r.dir === 'in' ? 1 : -1) * Number(r.amount) : n), 0)
+  // What price moves did to the balance since `cut`: what was held then, times how far each price moved.
+  const priceEffect = (cut: number) =>
+    held.reduce((n, r) => {
+      const then = priceAt(prices[r.symbol], cut)
+      if (then === null || r.price === null) return n
+      return n + Math.max(0, r.amount - movedSince(r.symbol, cut)) * (r.price - then) * rate
+    }, 0)
+  const paidSince = (cut: number) => rows.filter((r) => r.at >= cut).reduce((n, r) => n + valueOf(r), 0)
   const end = new Date()
   end.setHours(24, 0, 0, 0)
   const DAY = 86_400_000
-  // Balance at the end of each of the last 7 days, oldest first, then now.
-  const points = Array.from({ length: 7 }, (_, i) => {
-    const cut = end.getTime() - (7 - i) * DAY
-    return now - rows.filter((r) => r.at >= cut).reduce((n, r) => n + valueOf(r), 0)
-  }).concat(now)
-  const change = now - points[0]
+  // Balance at the end of each of the last 7 days, oldest first, then now: payments and price moves both counted.
+  const cuts = Array.from({ length: 7 }, (_, i) => end.getTime() - (7 - i) * DAY)
+  const points = cuts.map((c) => now - paidSince(c) - priceEffect(c)).concat(now)
+  const payments = paidSince(cuts[0])
+  const market = priceEffect(cuts[0])
+  const change = payments + market
   if (points.every((p) => Math.abs(p - points[0]) < 1)) return null
+  const signed = (n: number) => `${n >= 0 ? '+' : '−'}${ngnFmt(Math.abs(n))}`
   return (
-    <div className="relative mt-4 flex items-center gap-3" title="Worked out from your payments at today's prices">
-      <span className="[&_svg]:h-8 [&_svg]:w-28">
-        <Sparkline values={points.map((p) => Math.max(0, p))} up={change >= 0} />
-      </span>
-      <span className={cx('text-sm font-medium tabular-nums', change >= 0 ? 'text-mint' : 'text-bad')}>
-        {change >= 0 ? '+' : '−'}
-        {ngnFmt(Math.abs(change))}
-        <span className="ml-1 font-normal text-dim">this week</span>
-      </span>
+    <div className="relative mt-4">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex items-center gap-3 rounded-full text-left" title="Tap to see what changed">
+        <span className="[&_svg]:h-8 [&_svg]:w-28">
+          <Sparkline values={points.map((p) => Math.max(0, p))} up={change >= 0} />
+        </span>
+        <span className={cx('text-sm font-medium tabular-nums', change >= 0 ? 'text-mint' : 'text-bad')}>
+          {signed(change)}
+          <span className="ml-1 font-normal text-dim">this week</span>
+        </span>
+        <ChevronDown className={cx('size-3.5 text-dim transition-transform', open && 'rotate-180')} />
+      </button>
+      {open && (
+        <dl className="mt-2 grid max-w-xs grid-cols-[1fr_auto] gap-x-6 gap-y-1 text-xs">
+          <dt className="text-dim">{payments >= 0 ? 'Received more than you sent' : 'Sent more than you received'}</dt>
+          <dd className={cx('text-right tabular-nums', payments >= 0 ? 'text-mint' : 'text-bad')}>{signed(payments)}</dd>
+          <dt className="text-dim">Token prices {market >= 0 ? 'went up' : 'went down'}</dt>
+          <dd className={cx('text-right tabular-nums', market >= 0 ? 'text-mint' : 'text-bad')}>{signed(market)}</dd>
+          <dt className="col-span-2 pt-1 text-faint">Counted at today's dollar rate. Payments are valued at today's prices.</dt>
+        </dl>
+      )}
     </div>
   )
+}
+
+/** Dollar-pegged coins: no price line, no price effect. */
+const STABLE = new Set(['USDC', 'USDT'])
+
+/** The price at `t`: the last point at or before it, or the first one. */
+function priceAt(series: [number, number][] | undefined, t: number) {
+  if (!series?.length) return null
+  let p = series[0][1]
+  for (const [at, v] of series) {
+    if (at > t) break
+    p = v
+  }
+  return p
+}
+
+/** A token's price in naira, with sensible decimals for cheap and dear coins alike. */
+function unitPrice(n: number) {
+  if (n >= 1000) return ngnFmt(Math.round(n)).replace(/\.00$/, '')
+  if (n >= 1) return ngnFmt(n)
+  return `₦${n.toPrecision(3)}`
 }
 
 /** Under the USDC row: where the dollars are, when they are on more than one network. */
@@ -325,17 +384,17 @@ function UsdcWhere() {
   )
 }
 
-/** Seven days of each token's dollar price, for a small line on its row. USD-pegged coins are skipped. */
-const sparkCache = new Map<string, Promise<number[]>>()
+/** Seven days of each token's dollar price as [time, price] pairs, for a small line on its row. USD-pegged coins are skipped. */
+const sparkCache = new Map<string, Promise<[number, number][]>>()
 function useSparks(symbols: string[]) {
-  const [data, setData] = useState<Record<string, number[]>>({})
+  const [data, setData] = useState<Record<string, [number, number][]>>({})
   const key = symbols.join()
   useEffect(() => {
     let live = true
     for (const s of symbols) {
       const id = COINGECKO[s]
-      if (!id || s === 'USDC' || s === 'USDT') continue
-      if (!sparkCache.has(id)) sparkCache.set(id, market.history(id, 7).then((h) => h.prices.map((p) => p[1]), () => (sparkCache.delete(id), [])))
+      if (!id || STABLE.has(s)) continue
+      if (!sparkCache.has(id)) sparkCache.set(id, market.history(id, 7).then((h) => h.prices.map((p) => [p[0], p[1]] as [number, number]), () => (sparkCache.delete(id), [])))
       sparkCache.get(id)!.then((v) => live && setData((d) => (d[s] ? d : { ...d, [s]: v })))
     }
     return () => {
