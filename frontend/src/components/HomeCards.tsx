@@ -227,7 +227,7 @@ export function MonthSummary({ className }: { className?: string }) {
             {!s.outUsd && <li className="text-dim">Nothing sent {offset === 0 ? 'this month' : `in ${name}`}.</li>}
           </ul>
           {offset === 0 && <Budget spent={s.outUsd} money={money} />}
-          <Link to="/app/spending" className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-dim hover:text-fg">
+          <Link to="/app/spending" className="mt-3 flex w-fit items-center gap-1 text-sm font-medium text-dim hover:text-fg">
             Where your money went <ChevronRight className="size-3.5" />
           </Link>
         </>
