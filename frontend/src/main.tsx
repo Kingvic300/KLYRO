@@ -156,7 +156,9 @@ createRoot(document.getElementById('root')!).render(
     {/* Motion's own (JS) animations follow the OS reduced-motion setting too, not just CSS ones. */}
     <MotionConfig reducedMotion="user">
       <MovedBanner />
-      <RouterProvider router={router} />
+      {/* No transitions: a page change is drawn at once. As a low-priority transition it could be put off
+          for as long as the page stayed busy, so on slower laptops the address changed and the page didn't. */}
+      <RouterProvider router={router} useTransitions={false} />
       <Toaster />
     </MotionConfig>
   </StrictMode>,
