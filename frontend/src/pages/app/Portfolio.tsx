@@ -8,7 +8,7 @@ import { ArrowDownLeft, ArrowRight, Banknote, Eye, Link2, Plus, Search, Lightbul
 import { Link } from 'react-router-dom'
 import { Allocation, Bars, LineChart, Sparkline } from '../../components/Charts'
 import { SignInPrompt, StellarGate, usePrivate, useStellarState } from '../../components/StellarGate'
-import { AnimatedNumber, Empty, Field, PageHead, Panel, Segmented, cx, rise, SkeletonLines } from '../../components/ui'
+import { AnimatedNumber, Button, Empty, Field, PageHead, Panel, Segmented, cx, rise, SkeletonLines } from '../../components/ui'
 import { setState, useStore } from '../../lib/store'
 import { COINGECKO, market, short, stellar } from '../../lib/stellar'
 import { fmtNgn, useNgnRate } from '../../lib/worth'
@@ -16,6 +16,7 @@ import { SetupChecklist } from '../../components/SetupChecklist'
 import { List, useChecks, useSolanaWatched } from './Solana'
 import { removePoolAlert, usePoolAlerts } from '../../lib/poolAlerts'
 import { HistoryButton } from './StellarActivity'
+import { AllToUsdc, useToUsdc } from '../../components/AllToUsdc'
 
 const NAMES: Record<string, string> = { stellar: 'Stellar (XLM)', 'usd-coin': 'USD Coin', bitcoin: 'Bitcoin', ethereum: 'Ethereum', solana: 'Solana', starknet: 'Starknet', sui: 'Sui' }
 const ORDER = ['XLM', 'USDC', 'SOL', 'ETH', 'STRK', 'SUI']
@@ -67,6 +68,8 @@ function Inner() {
   const [range, setRange] = useState<7 | 30 | 90 | 365>(30)
   const [gap, setGap] = useState<string[]>([])
   const rate = useNgnRate()
+  const toUsdc = useToUsdc()
+  const [moving, setMoving] = useState(false)
 
   useEffect(() => {
     const ids = symbols.map((s) => COINGECKO[s]).filter(Boolean)
@@ -137,7 +140,14 @@ function Inner() {
             <p className="font-display text-4xl font-semibold tracking-tight tabular-nums">
               {rate ? <AnimatedNumber value={total * rate} format={fmtNgn} /> : <AnimatedNumber value={total} format={usd} />}
             </p>
-            <HistoryButton />
+            <div className="flex flex-wrap items-center gap-2">
+              {(toUsdc.legs.length > 0 || moving) && (
+                <Button variant="primary" onClick={() => setMoving(true)} disabled={moving}>
+                  Move all to USDC
+                </Button>
+              )}
+              <HistoryButton />
+            </div>
           </div>
           <p className="mt-1 text-sm text-dim tabular-nums">
             {rate ? <>{usd(total)}, ₦{rate.toLocaleString('en-NG', { maximumFractionDigits: 2 })} per $1</> : 'Naira rate loading…'}
@@ -158,6 +168,7 @@ function Inner() {
         </div>
       </Panel>
       <UsdcByNetwork className="lg:self-start" />
+      {moving && <AllToUsdc className="lg:col-span-3" legs={toUsdc.legs} reload={toUsdc.reload} onClose={() => setMoving(false)} />}
       <Panel className="lg:self-start" label="Allocation">
         <div className="p-5">
           <Allocation parts={[...rows.map((r) => ({ label: r.s, v: r.value })), ...(extra ? [{ label: 'Solana tokens', v: extra }] : [])]} />

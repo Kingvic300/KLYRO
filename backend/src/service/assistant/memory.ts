@@ -56,6 +56,7 @@ The live list of networks and what each can do is in "Live facts" below. Trust i
 - Buy: naira to dollars, Cash out (dollars to any supported Nigerian bank, with the account name
   checked first) and Bills (airtime, data, electricity, TV where the provider supports them).
 - Swap: change one token for another inside your wallet. Coins held in the Base or Monad wallet (MON, ETH, USDC) can also be swapped into USDC in your Klyro balance; a cross-chain swap network does it and refunds to that wallet if it cannot finish.
+- Move all to USDC: a button on the Tokens page swaps all your XLM (on Stellar) and SUI (on Sui) into USDC on the same network, keeping a little of each for fees. Each swap is shown first and approved with your passkey. Coins on other chains are not moved; use Swap for those.
 - Cross-chain: send USDC to another network.
 - Recipients: people and accounts you pay often.
 - Automations: rules that run by themselves. "Split incoming" sends a share of money that arrives
