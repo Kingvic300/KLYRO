@@ -10,14 +10,14 @@ const TONE: Record<Kind, string> = {
   fixed: 'bg-raise text-dim',
 }
 
-/** Dated changes to the Klyro Connect API, webhooks and popup. */
+/** Dated changes to the Klyro wallet and the Klyro Connect API, webhooks and popup. */
 export default function Changelog() {
   return (
     <div className="relative">
       <SiteNav />
       <main className="w-full px-5 pt-10 pb-24 sm:px-8 2xl:px-16">
         <h1 className="font-display text-4xl font-bold tracking-[-0.03em] sm:text-5xl">Changelog</h1>
-        <p className="mt-4 text-dim">Changes to the Klyro Connect API, webhooks and popup, newest first.</p>
+        <p className="mt-4 text-dim">Changes to the Klyro wallet and to the Klyro Connect API, webhooks and popup, newest first. The promises below are for Connect.</p>
         <ul className="mt-6 grid gap-x-8 gap-y-1.5 rounded-2xl border border-line bg-panel p-5 text-sm lg:grid-cols-3">
           {POLICY.map((p) => (
             <li key={p} className="flex gap-2">
@@ -36,6 +36,7 @@ export default function Changelog() {
                 <li key={i.title}>
                   <p className="flex flex-wrap items-center gap-2 font-medium">
                     <span className={cx('rounded-full px-2 py-0.5 font-mono text-xs', TONE[i.kind])}>{i.kind}</span>
+                    <span className="rounded-full border border-line px-2 py-0.5 font-mono text-xs text-dim">{i.area === 'app' ? 'app' : 'connect'}</span>
                     {i.title}
                   </p>
                   <p className="mt-1.5 text-sm leading-relaxed text-dim">{i.body}</p>

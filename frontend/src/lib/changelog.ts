@@ -1,12 +1,17 @@
 /**
- * The Klyro Connect changelog, newest first. Shown at /changelog and summarised in llms.txt.
- * Every change to amounts, fees, field names or meanings goes here, dated, before or as it ships.
+ * The Klyro changelog, newest first: the wallet app and the Klyro Connect API. Shown at /changelog;
+ * the Connect items are summarised in llms.txt. Every Connect change to amounts, fees, field names or
+ * meanings goes here, dated, before or as it ships.
  */
 export type Kind = 'breaking' | 'added' | 'changed' | 'deprecated' | 'fixed'
+/** 'connect' (the default) is the developer API, webhooks and popup; 'app' is the wallet people use. */
+export type Area = 'app' | 'connect'
 export interface Entry {
   date: string
-  items: { kind: Kind; title: string; body: string }[]
+  items: { kind: Kind; title: string; body: string; area?: Area }[]
 }
+
+const app = (kind: Kind, title: string, body: string) => ({ kind, title, body, area: 'app' as const })
 
 export const POLICY = [
   'Changes to amounts, fees or what a field means are announced here at least 30 days before they take effect.',
@@ -15,6 +20,98 @@ export const POLICY = [
 ]
 
 export const CHANGELOG: Entry[] = [
+  {
+    date: '2026-12-19',
+    items: [
+      app('added', 'References and tags on payments', 'Give any payment your own reference, which shows on the payment like a bank reference, and a tag. Activity totals each tag by month, and saved searches stay on the device.'),
+      app('added', 'Money on its way stays on Home', 'A bridge or naira purchase that has not landed yet stays pinned on Home until it arrives.'),
+      app('changed', 'Honest unknown status', 'When the network has not said yet whether a payment went through, it shows as unknown, not failed, with a button to check again.'),
+      app('added', 'A check before the first send to a new chain', 'The first time you send to a network, Klyro asks you to confirm it before the passkey prompt.'),
+      app('added', 'Swap coins from Base and Monad into USDC', 'Coins held in your Base and Monad wallet can be swapped into USDC in your Klyro account. Receiving from another chain no longer needs the amount up front.'),
+      app('added', 'Undo, and back closes sheets', 'Some actions can be undone from the toast, and the back button closes an open sheet instead of leaving the page.'),
+    ],
+  },
+  {
+    date: '2026-12-16',
+    items: [
+      app('added', 'Market page', 'Prices from CoinGecko: the biggest coins with a live range bar, a table with 1h, 24h and 7d changes, and a page for each coin with a chart. Swap shows the market rate next to its quote.'),
+      app('added', 'Send USDC from Base or Monad to another network', 'The fee and the minimum are shown before you approve, and a refund goes back to the same wallet. The send starts from the network that holds enough USDC.'),
+      app('added', 'Swap tokens on other chains', 'Swap stays on its page for tokens on any chain, fills in your own address, and shows the bridge price as you type, without creating an order.'),
+      app('added', 'Link previews', 'Shared payment requests, receipts, claim links, invites and pay-me links show a preview card in chats.'),
+      app('changed', 'Phone sign-in first on computers', 'On a laptop or desktop, signing in with your phone by QR code is the default. A passkey on the computer is still an option.'),
+      { kind: 'fixed', title: 'Duplicate payment reports charged once', body: 'A payment reported twice is now charged and announced (payment.confirmed) once, and a repeated idempotencyKey on POST /v1/connect/payouts/klyro is no longer charged a second time.' },
+    ],
+  },
+  {
+    date: '2026-12-15',
+    items: [
+      app('changed', 'Buy and Cash out are separate pages', 'Each has its own rate card, fee and activity. Cash out shows real bank logos, your recent banks, popular banks and a search over every Nigerian bank.'),
+      app('added', 'Buy XLM with naira', 'The USDC is swapped to XLM on Soroswap and sent to your account, with USDC as the fallback. Buying ETH, MON or USDC can deliver to your Base and Monad wallet.'),
+      app('added', 'One USDC total', 'Portfolio shows your USDC in one panel with how much sits on each network.'),
+      app('added', 'PIN wallet when a passkey fails', 'If a passkey cannot be created, onboarding offers a PIN wallet, with its lower limits and the warning about clearing browser data shown first.'),
+    ],
+  },
+  {
+    date: '2026-12-14',
+    items: [
+      app('added', 'Naira rates and alerts for every coin', 'See any coin in naira and get told when it crosses a price you set.'),
+      app('added', 'Solana tokens', 'Your Solana tokens show on the Tokens page, priced by CoinGecko and counted in your net worth, with a check of what selling a token would really fetch.'),
+      app('added', 'Cancel what you set up', 'Bills, requests, cash-outs, splits and automations each have a cancel screen.'),
+      app('fixed', 'Stuck payments heal themselves', 'A payout whose answer timed out is checked on the chain before anything is retried or refunded, so a send is never refunded and delivered at once.'),
+    ],
+  },
+  {
+    date: '2026-12-13',
+    items: [
+      app('added', 'Report a transaction', 'Report a problem with a payment from the app. If the money was already sent back you get the answer at once; otherwise it goes to our support inbox.'),
+      app('added', 'Swap SUI and USDC', 'On DeepBook, from the same Swap screen.'),
+      app('added', 'Cancel a naira purchase', 'Cancel an order before paying. A transfer made anyway is still delivered.'),
+      app('changed', 'Refunds are labelled', 'Money sent back shows as a Klyro refund, and the original payment as Refunded.'),
+    ],
+  },
+  {
+    date: '2026-12-12',
+    items: [
+      app('changed', 'Pay is now Send', 'Paste an address on any chain into Send and it routes itself: other chains go through the bridge with the address filled in. You can also send from Sui to any chain.'),
+      app('added', 'Ask Klyro', 'A help panel that answers questions about the app and your account settings.'),
+      app('changed', 'Usernames cost $0.99 a year', 'Paid one to three years at a time.'),
+      { kind: 'added', title: 'Check a Klyro login on your server', body: 'The SDK can verify a Klyro sign-in on your own server, with a worked example in sdk/examples/login-server.ts.' },
+    ],
+  },
+  {
+    date: '2026-12-11',
+    items: [
+      {
+        kind: 'changed',
+        title: 'API calls are free; each transaction costs $0.01',
+        body: "The 500 free calls a month and $0.002 per call after them were replaced by free calls and $0.01 for each payment, naira order, naira payout and Klyro payout made through the app, paid from the prepaid balance. Klyro's 0.5% on payments is unchanged. With the balance below zero, GET calls still work but anything that starts something answers 402 balance_required. This shipped without the 30 days' notice our policy promises, and is recorded here late. We're sorry.",
+      },
+      app('added', 'Sui, Base and Monad in the wallet', 'The same passkeys own a Sui account (shared across your devices) and a smart wallet on Base and Monad. One balance adds up every chain you hold.'),
+      app('added', 'Buy any token with naira', 'Pick a token on Buy and it is delivered to your own account on its chain. Klyro follows it until it lands and tells you when it arrives.'),
+      app('changed', 'Network fees', 'Every send pays its network fee plus 50% (at least $0.01), shown before you approve. Cash-out is 0.5%, at most $5.'),
+      app('changed', 'Unlock PIN for new wallets', 'New wallets set an unlock PIN right after sign-up.'),
+      app('changed', 'Savings pots removed', 'The pots card, bill round-ups and pot insights are gone.'),
+    ],
+  },
+  {
+    date: '2026-12-09',
+    items: [
+      { kind: 'added', title: 'Idempotency-Key header on every POST', body: 'Send an Idempotency-Key header (8 to 128 letters, digits, dots, colons, dashes or underscores) on any Connect POST. The response is stored and replayed for 24 hours; the same key with a different body answers 422 idempotency_conflict, and 409 idempotency_in_progress while the first is still running. A failed request frees its key.' },
+      { kind: 'added', title: 'GET /v1/connect/payments', body: 'One record per payment with one status (created to completed, refunded, failed, expired or requires_attention) and a leg for each money movement. GET /v1/connect/payments/:id reads one.' },
+      app('added', 'USDC to other chains by Circle CCTP', 'Send native USDC from Stellar to Base, Ethereum, Arbitrum, Optimism, Polygon, Avalanche, Unichain, Linea and Sonic, for a flat 0.09 USDC Klyro fee. BTC and USDT go through NEAR Intents.'),
+      app('added', 'Automations', 'Rules your account runs for you: split income, cap a balance, or pay when a price is reached.'),
+      app('added', 'Email receipts', 'An email when money arrives.'),
+      app('changed', 'New look', 'New fonts, navigation, a Security section and a light and dark switch in the header.'),
+    ],
+  },
+  {
+    date: '2026-12-08',
+    items: [
+      app('changed', 'Swap fee taken on the spot', "Klyro's 0.2% swap fee is taken in the swap itself, not added to your next payment."),
+      app('added', 'Name check on naira accounts', 'The name on your NIN is checked against your bank account name; a mismatch goes to review.'),
+      app('changed', 'Redesigned Home, Receive and Security', 'The month summary and tokens sit inside the balance card, Receive shows recent money in beside the deposit details, and Security is split into tabs.'),
+    ],
+  },
   {
     date: '2026-12-07',
     items: [
@@ -57,6 +154,41 @@ export const CHANGELOG: Entry[] = [
       { kind: 'added', title: 'Retry-After on 429', body: 'Rate-limited responses (code veil_rate_limited, kept for compatibility) now send the Retry-After header as well as retryAfterSeconds in the body.' },
       { kind: 'changed', title: 'Webhook secrets can be shown again and rotated', body: 'In the console. Rotating re-signs webhooks still waiting to go out with the new secret.' },
       { kind: 'fixed', title: 'Requests with no fixed amount', body: 'The payment.confirmed webhook sent amount: null for them, and the fee was worked out on 0. It now reports what was paid.' },
+      { kind: 'added', title: 'Sign up and top up inside the pay popup', body: 'Someone without a Klyro wallet can create one, sign in and add money without leaving the popup, and it can swap the other asset to cover a payment.' },
+      app('changed', 'Account tiers and transfer limits removed', 'There are no tiers to climb. Your own limits, set on your account contract, still apply.'),
+      app('added', 'Send XLM to new accounts', 'XLM can go to a Stellar address that does not exist yet; the payment creates it.'),
+      app('added', 'Approve on your phone', 'When a computer asks your phone to approve something, the phone gets a notification.'),
     ],
+  },
+  {
+    date: '2026-12-03',
+    items: [
+      app('added', '@usernames and claim links', 'Get paid at a @username, send money to anyone with a claim link, and pay a bank account straight from Send.'),
+      app('added', 'Pay by phone number, split bills and requests', 'Request money in the app, split a bill, and share a receipt as an image.'),
+      app('added', 'Notifications, statements and rate alerts', 'Payment alerts, a page for each person you pay, dollar rate alerts, statements and invites.'),
+      app('changed', 'A banking-style wallet', 'New Home, a history page with search, a transaction sheet, a keypad and a setup checklist.'),
+    ],
+  },
+  {
+    date: '2026-12-02',
+    items: [
+      { kind: 'added', title: 'Naira collections and payouts for apps', body: 'Apps can take naira by bank transfer and pay out to Nigerian bank accounts, funded from a prepaid developer balance. Developer access is by invitation.' },
+      app('added', 'Buy USDC with naira, and cash out', 'Pay by bank transfer to get USDC, and send USDC to a Nigerian bank account.'),
+      app('added', 'Sign in from your phone', 'A computer without a passkey shows a QR code; scan it and approve on your phone. Payments from a computer are approved on the phone too.'),
+      app('added', 'Deposit address with a memo', 'Receive from an exchange at one address and memo; Klyro forwards it to your account.'),
+      app('changed', 'Stellar mainnet', 'The wallet runs on Stellar mainnet.'),
+    ],
+  },
+  {
+    date: '2026-11-30',
+    items: [
+      { kind: 'added', title: 'Klyro Connect', body: 'The developer dashboard, API keys, the Connect popup, payment requests with webhooks, and the SDK.' },
+      app('added', 'Stellar smart accounts', 'Each account is a Soroban contract with spending limits, an allowlist, an emergency lock, guardian recovery and batching, signed with a passkey.'),
+      app('added', 'Swap, bridge and bills', 'Swap XLM and USDC on Soroswap, send USDC and XLM to other chains through NEAR Intents, and pay airtime, data, electricity and TV in USDC.'),
+    ],
+  },
+  {
+    date: '2026-11-27',
+    items: [app('added', 'Klyro opens', 'The first public version of the site, with the Klyro logo and app icon.')],
   },
 ]

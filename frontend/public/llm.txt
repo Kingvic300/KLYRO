@@ -299,9 +299,9 @@ app.post('/klyro/webhook', express.raw({ type: 'application/json' }), (req, res)
 
 - Naira orders and payouts: from ₦1,000 to ₦500,000 each. Split larger amounts into several orders.
 - Klyro's fee on naira collections and payouts: 0.2% of the USDC, taken inside the payment. Read the live value from `feeBps` on /naira/rate instead of hard-coding it.
-- Each app gets 500 free API calls a month, then $0.002 per call, paid from the app's prepaid USDC balance (topped up in the console).
-- Payment requests: Klyro's 0.5% per payment, paid as `feePaidBy` says (above). Payouts to Klyro users: no fee beyond the API call.
-- When an app is past its free calls and its balance is empty, every call answers `402` with code `balance_required` until it is topped up.
+- API calls are free (rate limited). Each payment, naira order, naira payout and Klyro payout made through the app costs $0.01, paid from the app's prepaid USDC balance (topped up in the console).
+- Payment requests: Klyro's 0.5% per payment, paid as `feePaidBy` says (above). Payouts to Klyro users: no fee beyond the $0.01 per transaction.
+- When an app's balance is below zero, GET calls still work, but every other call answers `402` with code `balance_required` until it is topped up.
 
 ## API keys
 
@@ -335,9 +335,11 @@ Every error is JSON `{ "error": "<for people>", "code": "<for code>" }` with a m
 | 400 | `request_mismatch` | The payment doesn't match its request |
 | 400 | `not_paid` | Only a paid request can be refunded |
 | 400 | `refund_too_large` | More than is left to refund; `error` says how much is left |
-| 400 | `idempotency_conflict` | That idempotency key was used for something else |
+| 400, 409 or 422 | `idempotency_conflict` | That idempotency key (body field or `Idempotency-Key` header) was used for something else |
+| 400 | `invalid_idempotency_key` | The `Idempotency-Key` header must be 8 to 128 letters, digits, dots, colons, dashes or underscores |
+| 409 | `idempotency_in_progress` | A request with this `Idempotency-Key` is still running; retry shortly |
 | 401 | `unauthorized` | Missing, unknown or revoked API key |
-| 402 | `balance_required` | Past the free calls with an empty balance; top up in the console |
+| 402 | `balance_required` | The developer balance is below zero; top up in the console |
 | 403 | `read_only_key` | A read-only key tried to create or change something |
 | 404 | `not_found` | No such route, or no such object for this app |
 | 404 | `not_klyro` | That address or username isn't a Klyro wallet |
@@ -356,7 +358,11 @@ Popup errors (the promise rejects with `code`): `declined` (the user said no), `
 ## Changelog and brand
 
 - Dated changes to amounts, fees, fields and webhooks: https://klyro.usestakesync.xyz/changelog. Changes to amounts, fees or what a field means are announced there at least 30 days ahead; deprecated fields keep working for at least 90 days.
-- Latest (2026-12-07): Klyro moved to https://klyro.usestakesync.xyz and https://api.klyro.usestakesync.xyz. The old Vercel and Render hosts are being retired: update the popup URL, the origin check and the API base. Keys, secrets, app ids and webhook signatures are unchanged.
+- Latest (2026-12-16): a payment reported twice is charged and announced once; a repeated Klyro payout idempotencyKey is not charged again.
+- 2026-12-12: the SDK can verify a Klyro login on your server (sdk/examples/login-server.ts).
+- 2026-12-11: API calls became free and each transaction made through an app costs $0.01, replacing 500 free calls a month and $0.002 per call. This shipped without the 30 days' notice. With the balance below zero, only GET calls work.
+- 2026-12-09: `Idempotency-Key` header on every Connect POST (replayed for 24 hours; 422 `idempotency_conflict`, 409 `idempotency_in_progress`); `GET /v1/connect/payments` and `/v1/connect/payments/:id`.
+- 2026-12-07: Klyro moved to https://klyro.usestakesync.xyz and https://api.klyro.usestakesync.xyz. The old Vercel and Render hosts are being retired: update the popup URL, the origin check and the API base. Keys, secrets, app ids and webhook signatures are unchanged.
 - 2026-12-05: Klyro's 0.5% moved from the prepaid balance into the payment without notice (now chosen with `feePaidBy`); amount fields renamed to requestedAmount / paidAmount / fee / receivedAmount (old names deprecated); added idempotencyKey and metadata on payment requests, refunds, `cashout.<status>` webhooks, payouts to Klyro users, account lookup, read-only keys and Retry-After.
 - Logo, colors and a "Pay with Klyro" button: https://klyro.usestakesync.xyz/brand. Use the files as they are; don't redraw the mark.
 
