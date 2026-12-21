@@ -4,7 +4,7 @@
  */
 import { haptic } from '../lib/haptic'
 import { useEffect, useRef, useState } from 'react'
-import { Camera, ImageUp } from 'lucide-react'
+import { Camera, CameraOff, Flashlight, FlashlightOff, ImageUp, X } from 'lucide-react'
 import { Button } from './ui'
 import { ErrorToast } from './Toast'
 
@@ -86,11 +86,64 @@ async function openCamera(isStopped: () => boolean): Promise<MediaStream> {
   }
 }
 
-/** `quiet`: something is already typed, so scanning is the secondary action and the form's own button leads. */
-export function QrScanner({ onResult, auto = false, quiet = false }: { onResult: (text: string) => void; auto?: boolean; quiet?: boolean }) {
+/** Rounded corner marks around the scan window; they turn the accent colour once a code is read. */
+function Viewfinder({ live, found }: { live: boolean; found: boolean }) {
+  const corner = `absolute size-8 transition-colors duration-200 ${found ? 'border-acid' : 'border-white'}`
+  return (
+    <div aria-hidden className="pointer-events-none absolute inset-0 grid place-items-center">
+      {/* The shadow dims everything outside the window. */}
+      <div
+        className={`relative aspect-square w-[min(68%,17rem)] rounded-[26px] shadow-[0_0_0_100vmax_rgb(0_0_0/0.55)] transition-transform duration-200 ${found ? 'scale-95' : ''}`}
+      >
+        <span className={`${corner} top-0 left-0 rounded-tl-[26px] border-t-[3px] border-l-[3px]`} />
+        <span className={`${corner} top-0 right-0 rounded-tr-[26px] border-t-[3px] border-r-[3px]`} />
+        <span className={`${corner} bottom-0 left-0 rounded-bl-[26px] border-b-[3px] border-l-[3px]`} />
+        <span className={`${corner} right-0 bottom-0 rounded-br-[26px] border-r-[3px] border-b-[3px]`} />
+        {live && !found && <span className="absolute inset-x-5 top-1/2 h-0.5 rounded-full bg-white/60 motion-safe:animate-qr-scan motion-reduce:hidden" />}
+      </div>
+    </div>
+  )
+}
+
+/** A round control on top of the camera picture. */
+function CamButton({ label, onClick, children, active }: { label: string; onClick: () => void; children: React.ReactNode; active?: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      title={label}
+      aria-pressed={active}
+      className={`grid size-12 place-items-center rounded-full backdrop-blur-md transition-[background-color,transform] active:scale-95 ${active ? 'bg-white text-black' : 'bg-white/15 text-white hover:bg-white/25'}`}
+    >
+      {children}
+    </button>
+  )
+}
+
+/**
+ * `quiet`: something is already typed, so scanning is the secondary action and the form's own button leads.
+ * `full`: fills its parent (the scan sheet), shows its own retry screen, and stays on after a read, since the sheet closes itself.
+ */
+export function QrScanner({
+  onResult,
+  auto = false,
+  quiet = false,
+  full = false,
+}: {
+  onResult: (text: string) => void
+  auto?: boolean
+  quiet?: boolean
+  full?: boolean
+}) {
   const video = useRef<HTMLVideoElement>(null)
   const canvas = useRef<HTMLCanvasElement | null>(null)
+  const file = useRef<HTMLInputElement>(null)
+  const track = useRef<MediaStreamTrack | null>(null)
   const [on, setOn] = useState(auto)
+  const [live, setLive] = useState(false) // the picture is showing
+  const [found, setFound] = useState(false)
+  const [torch, setTorch] = useState<boolean | null>(null) // null: this camera has no light
   const [error, setError] = useState('')
   const detector = useRef<Promise<Detector | null> | null>(null)
   const getDecoder = () => (detector.current ??= getDetector())
@@ -99,6 +152,7 @@ export function QrScanner({ onResult, auto = false, quiet = false }: { onResult:
   // The latest handler, without restarting the camera when the parent re-renders with a new one.
   const result = useRef(onResult)
   result.current = onResult
+  const start = () => (setError(''), setFound(false), setOn(true))
 
   useEffect(() => {
     if (!on) return
@@ -112,14 +166,17 @@ export function QrScanner({ onResult, auto = false, quiet = false }: { onResult:
         if (stop || !video.current) return got.getTracks().forEach((t) => t.stop())
         stream = got
         // Keep focusing where the camera points, where the phone allows it.
-        const track = got.getVideoTracks()[0]
-        const caps = (track?.getCapabilities?.() ?? {}) as { focusMode?: string[] }
-        if (caps.focusMode?.includes('continuous')) track.applyConstraints({ advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet] }).catch(() => {})
+        const t = got.getVideoTracks()[0]
+        track.current = t ?? null
+        const caps = (t?.getCapabilities?.() ?? {}) as { focusMode?: string[]; torch?: boolean }
+        if (caps.focusMode?.includes('continuous')) t.applyConstraints({ advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet] }).catch(() => {})
+        setTorch(caps.torch ? false : null)
         video.current.srcObject = stream
         // play() is interrupted (AbortError) when the video is re-attached; the stream still plays.
         await video.current.play().catch((e: DOMException) => {
           if (e.name !== 'AbortError') throw e
         })
+        setLive(true)
         let d = await ready
         let detectorFails = 0
         // One frame at a time, as fast as the decoder allows: no fixed wait between tries.
@@ -134,8 +191,11 @@ export function QrScanner({ onResult, auto = false, quiet = false }: { onResult:
           })
           if (text) {
             haptic('success')
+            setFound(true)
+            await sleep(220) // let the frame show the read before moving on
+            if (stop) return
             result.current(text)
-            setOn(false)
+            if (!full) setOn(false)
             return
           }
         }
@@ -147,7 +207,7 @@ export function QrScanner({ onResult, auto = false, quiet = false }: { onResult:
             ? 'Camera access is blocked. Allow the camera for this site in your browser settings, or upload a photo of the code.'
             : name === 'NotFoundError'
               ? 'No camera found. Upload a photo of the code instead.'
-              : 'The camera is busy or did not start. Close other apps using it and tap Scan QR again, or upload a photo.',
+              : 'The camera is busy or did not start. Close other apps using it and try again, or upload a photo.',
         )
         setOn(false)
       }
@@ -155,44 +215,114 @@ export function QrScanner({ onResult, auto = false, quiet = false }: { onResult:
     return () => {
       stop = true
       stream?.getTracks().forEach((t) => t.stop())
+      track.current = null
+      setLive(false)
+      setTorch(null)
     }
-  }, [on])
+  }, [on, full])
+
+  const flip = () => {
+    const t = track.current
+    if (!t || torch === null) return
+    const next = !torch
+    t.applyConstraints({ advanced: [{ torch: next } as MediaTrackConstraintSet] })
+      .then(() => setTorch(next))
+      .catch(() => setTorch(null))
+  }
+  const pick = () => file.current?.click()
+
+  const photoInput = (
+    <input
+      ref={file}
+      type="file"
+      accept="image/*"
+      className="hidden"
+      onChange={async (e) => {
+        const f = e.target.files?.[0]
+        if (!f) return
+        const bmp = await createImageBitmap(f).catch(() => null)
+        const text = bmp && (await decode(bmp, await getDecoder(), pad()).catch(() => decode(bmp, null, pad()).catch(() => null)))
+        e.target.value = '' // the same photo again still fires a change
+        if (text) (haptic('success'), setFound(true), onResult(text))
+        else setError('No QR code found in that photo. Try one where the code is sharp and fills more of the picture.')
+      }}
+    />
+  )
 
   if (!supported) return <p className="text-xs text-dim">This browser can't use the camera. Paste the address or link instead.</p>
+
+  // The camera picture, with the window, a hint and the controls on top of it.
+  const camera = (
+    <>
+      <video ref={video} className={`size-full object-cover transition-opacity duration-300 ${live ? 'opacity-100' : 'opacity-0'}`} muted playsInline />
+      <Viewfinder live={live} found={found} />
+      <p
+        role="status"
+        className={`pointer-events-none absolute inset-x-0 text-center text-sm font-medium text-white top-4`}
+      >
+        {found ? 'Got it' : live ? 'Fit the QR code inside the frame' : 'Starting camera…'}
+      </p>
+      <div className={`absolute inset-x-0 flex items-center justify-center gap-4 bottom-4`}>
+        <CamButton label="Scan a photo instead" onClick={pick}>
+          <ImageUp className="size-5" />
+        </CamButton>
+        {torch !== null && (
+          <CamButton label={torch ? 'Turn the light off' : 'Turn the light on'} onClick={flip} active={torch}>
+            {torch ? <Flashlight className="size-5" /> : <FlashlightOff className="size-5" />}
+          </CamButton>
+        )}
+        {!full && (
+          <CamButton label="Stop the camera" onClick={() => setOn(false)}>
+            <X className="size-5" />
+          </CamButton>
+        )}
+      </div>
+    </>
+  )
+
+  if (full)
+    return (
+      <div className="relative size-full overflow-hidden bg-black">
+        {on ? (
+          camera
+        ) : (
+          <div className="grid size-full place-items-center p-8 text-center text-white">
+            <div className="max-w-xs">
+              <span className="mx-auto grid size-14 place-items-center rounded-full bg-white/10">
+                <CameraOff className="size-6 text-white/70" />
+              </span>
+              <p className="mt-4 text-sm leading-relaxed text-white/80">{error || 'The camera is off.'}</p>
+              <div className="mt-6 flex flex-col gap-2">
+                <Button variant="primary" onClick={start}>
+                  <Camera className="size-4" /> Try the camera again
+                </Button>
+                <button type="button" onClick={pick} className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-white/10 px-5 text-sm font-medium hover:bg-white/20">
+                  <ImageUp className="size-4" /> Upload a photo
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+        {photoInput}
+        {on && <ErrorToast message={error} title="Scanner" />}
+      </div>
+    )
+
   return (
     <div className="space-y-2">
       {on ? (
-        <div className="relative mx-auto aspect-square w-full max-w-[min(100%,55dvh)] overflow-hidden rounded-2xl bg-black">
-          <video ref={video} className="size-full object-cover" muted playsInline />
-          <div className="pointer-events-none absolute inset-8 rounded-2xl border-2 border-acid/80" />
-          <Button variant="quiet" className="absolute right-2 bottom-2 bg-black/50 text-white" onClick={() => setOn(false)}>
-            Stop
-          </Button>
-        </div>
+        <div className="relative mx-auto aspect-square w-full max-w-[min(100%,55dvh)] overflow-hidden rounded-3xl bg-black">{camera}</div>
       ) : (
         <div className="flex gap-2">
-          <Button variant={quiet ? undefined : 'primary'} className="flex-1" onClick={() => (setError(''), setOn(true))}>
+          <Button variant={quiet ? undefined : 'primary'} className="flex-1" onClick={start}>
             <Camera className="size-4" /> Scan QR
           </Button>
-          <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-full border border-line-strong px-4 text-sm hover:border-line-strong">
+          <button type="button" onClick={pick} className="inline-flex h-10 items-center gap-2 rounded-full border border-line-strong px-4 text-sm hover:text-acid-ink">
             <ImageUp className="size-4" /> Photo
-            <input
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={async (e) => {
-                const f = e.target.files?.[0]
-                if (!f) return
-                const bmp = await createImageBitmap(f).catch(() => null)
-                const text = bmp && (await decode(bmp, await getDecoder(), pad()).catch(() => decode(bmp, null, pad()).catch(() => null)))
-                e.target.value = '' // the same photo again still fires a change
-                if (text) (haptic('success'), onResult(text))
-                else setError('No QR code found in that photo.')
-              }}
-            />
-          </label>
+          </button>
         </div>
       )}
+      {photoInput}
       <ErrorToast message={error} title="Scanner" />
     </div>
   )

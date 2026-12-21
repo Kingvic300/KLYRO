@@ -60,26 +60,29 @@ export function ScanButton({ className }: { className?: string }) {
       {createPortal(
       <AnimatePresence>
         {open && (
-          <motion.div key="scan" className="fixed inset-0 z-[80] flex items-end justify-center sm:items-center sm:p-6" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+          <motion.div key="scan" className="fixed inset-0 z-[80] flex items-end justify-center sm:items-center sm:p-6" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.12 }}>
             <div onClick={() => setOpen(false)} className="absolute inset-0 scrim" />
             <motion.div
               role="dialog"
               aria-modal="true"
-              aria-label="Scan"
-              initial={{ y: 40, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              exit={{ y: 40, opacity: 0 }}
-              transition={{ type: 'spring', stiffness: 320, damping: 34 }}
-              className="card relative max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-b-none rounded-t-[28px] p-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:rounded-[28px] sm:pb-6"
+              aria-label="Scan a QR code"
+              initial={{ y: 24 }}
+              animate={{ y: 0 }}
+              exit={{ y: 24 }}
+              transition={{ duration: 0.16, ease: 'easeOut' }}
+              className="relative w-full max-w-sm overflow-hidden rounded-t-[28px] bg-neutral-950 pb-[max(1rem,env(safe-area-inset-bottom))] text-white shadow-2xl sm:rounded-[28px] sm:pb-4"
             >
-              <div className="mb-3 flex items-center justify-between">
-                <h2 className="font-display text-xl font-semibold">Scan</h2>
-                <button onClick={() => setOpen(false)} className="grid size-9 place-items-center rounded-full bg-raise" aria-label="Close">
+              <div className="flex items-center justify-between px-5 pt-4 pb-3">
+                <h2 className="font-display text-lg font-semibold">Scan a QR code</h2>
+                <button onClick={() => setOpen(false)} className="grid size-9 place-items-center rounded-full bg-white/10 hover:bg-white/20" aria-label="Close">
                   <X className="size-4" />
                 </button>
               </div>
-              <QrScanner auto onResult={handle} />
-              <p className="mt-3 text-xs text-dim">Scan the code on your computer to sign it in or approve its payment, or scan an address or payment code to pay.</p>
+              {/* A fixed square, so the sheet is the same size before and after the camera starts. */}
+              <div className="mx-auto aspect-square w-[min(100%_-_2rem,52dvh)] overflow-hidden rounded-3xl">
+                <QrScanner auto full onResult={handle} />
+              </div>
+              <p className="px-6 pt-3 text-center text-xs leading-relaxed text-white/60">Sign in a computer, approve its payment, or pay an address or payment code.</p>
             </motion.div>
           </motion.div>
         )}
