@@ -47,16 +47,16 @@ function steps(route: Route, caps: Capabilities | null): string[] {
       'If the key has no PIN yet, your browser asks you to set one. Use 4 to 8 digits that you can remember.',
       firefoxLinux()
         ? 'On Firefox for Linux, security keys are the only hardware option. If nothing happens, check that your user can access the key (the libfido2 udev rules on most distros).'
-        : 'When the browser asks where to save the passkey, pick “Security key” or “USB security key”.',
+        : 'When the browser asks where to save the fingerprint or face sign-in, pick “Security key” or “USB security key”.',
       'Touch the key when it blinks. That confirms you are present.',
     ]
   if (route === 'device')
     return caps?.platform
-      ? ['Click the button below.', 'Confirm with Touch ID, Windows Hello, your device PIN, or your password manager.', 'The passkey stays in this device’s secure chip or syncs with your password manager.']
+      ? ['Click the button below.', 'Confirm with Touch ID, Windows Hello, your device PIN, or your password manager.', 'The fingerprint or face sign-in stays in this device’s secure chip or syncs with your password manager.']
       : [
           'This browser didn’t report a built-in authenticator.',
           'On Linux, Chrome can save passkeys in Google Password Manager when you are signed in to Chrome. Firefox for Linux cannot.',
-          'A password-manager extension such as Bitwarden, 1Password or KeePassXC can also hold the passkey.',
+          'A password-manager extension such as Bitwarden, 1Password or KeePassXC can also hold the fingerprint or face sign-in.',
         ]
   return [
     'Turn on Bluetooth on both this computer and your phone. The browser uses it to check the phone is nearby.',
@@ -89,7 +89,7 @@ function HardwareGuide() {
           const acct = { ...s.account, passkey: { ...rec, signCount: 0 }, signers: [s.account.passkey, ...(s.account.signers ?? [])] }
           return { ...s, account: acct, registry: { ...s.registry, [rec.credentialId]: acct } }
         })
-        toast.success('Hardware passkey added', account.passkey.kind === 'browser' ? 'It now signs for this wallet, and the browser-key spending cap is lifted.' : 'It now signs for this wallet.')
+        toast.success('Security key added', account.passkey.kind === 'browser' ? 'It now signs for this wallet, and the browser-key spending cap is lifted.' : 'It now signs for this wallet.')
       }
     } catch (e) {
       const x = explainPasskeyError(e)
@@ -218,7 +218,7 @@ function EmailCard() {
   const same = mail && mail.address === addr.trim().toLowerCase()
   return (
     <div className="space-y-4 p-5">
-      <p className="text-sm leading-relaxed text-dim">We email you a receipt when money arrives, and an alert when someone signs in on a new device, changes your passkeys, locks the wallet or starts a recovery.</p>
+      <p className="text-sm leading-relaxed text-dim">We email you a receipt when money arrives, and an alert when someone signs in on a new device, changes your sign-in devices, locks the wallet or starts a recovery.</p>
       {mail && (
         <div className="flex items-center gap-3 rounded-2xl border border-line px-4 py-3">
           <Mail className="size-4 shrink-0 text-dim" />
@@ -497,7 +497,7 @@ export default function Settings() {
             <Row
               icon={KeyRound}
               title="Sign-in expires after"
-              sub="Then your passkey or PIN is needed again"
+              sub="Then your fingerprint or face or PIN is needed again"
               control={
                 <Segmented
                   value={sessionMinutes}
@@ -513,7 +513,7 @@ export default function Settings() {
             <Row
               icon={Lock}
               title="Lock now"
-              sub="Needs your passkey or PIN to open"
+              sub="Needs your fingerprint or face or PIN to open"
               control={
                 <Button className="h-9" onClick={lock}>
                   Lock
@@ -671,7 +671,7 @@ function UnlockPinPanel({ credentialId, isSet, onChange }: { credentialId: strin
   return (
     <div className="space-y-5 px-6 pt-2 pb-6">
       <p className="leading-relaxed text-dim">
-        When Klyro locks itself (after a while without use, or when your sign-in time runs out), reopen it with this PIN instead of your passkey. After you close the browser or lock it yourself, Klyro still asks for your passkey. The PIN only opens the app: sending money still needs your passkey.
+        When Klyro locks itself (after a while without use, or when your sign-in time runs out), reopen it with this PIN instead of your fingerprint or face. After you close the browser or lock it yourself, Klyro still asks for your fingerprint or face. The PIN only opens the app: sending money still needs your fingerprint or face.
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label={`${isSet ? 'New' : ''} PIN (${UNLOCK_PIN_DIGITS} digits)`.trim()} type="password" inputMode="numeric" autoComplete="new-password" value={pin} onChange={(e) => setPin(digitsOnly(e.target.value))} />
@@ -710,7 +710,7 @@ export function SignInSecurity() {
   return (
     <>
       <Group title="Sign-in and backup">
-        <Row icon={Fingerprint} title="Signers" sub={`${signers.length} key${signers.length > 1 ? 's' : ''} can approve transactions`} value={browser ? 'Browser key' : 'Hardware passkey'} tone={browser ? 'warn' : 'ok'} onClick={() => setPanel('signers')} />
+        <Row icon={Fingerprint} title="Signers" sub={`${signers.length} key${signers.length > 1 ? 's' : ''} can approve transactions`} value={browser ? 'Browser key' : 'Fingerprint or face'} tone={browser ? 'warn' : 'ok'} onClick={() => setPanel('signers')} />
         <Row icon={Mail} title="Email" sub={mail?.address ?? 'Alerts when a recovery starts'} value={mail?.verified ? 'Verified' : 'Not set'} tone={mail?.verified ? 'ok' : 'warn'} onClick={() => setPanel('email')} />
         <Row icon={KeyRound} title="Unlock PIN" sub="Reopen Klyro with a PIN after it locks itself" value={pinSet ? 'On' : 'Off'} tone={pinSet ? 'ok' : undefined} onClick={() => setPanel('pin')} />
         <Row icon={Download} title="Backup file" sub="Restore this wallet in another browser" onClick={() => setPanel('backup')} />
@@ -727,7 +727,7 @@ export function SignInSecurity() {
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{k.label}</span>
                     <span className="block text-sm text-dim">
-                      {k.kind === 'browser' ? 'Browser key with PIN' : 'Hardware passkey'}, added {ago(k.createdAt)}
+                      {k.kind === 'browser' ? 'Browser key with PIN' : 'Fingerprint or face'}, added {ago(k.createdAt)}
                     </span>
                   </span>
                   {i === 0 && <span className="rounded-full bg-mint/12 px-2.5 py-1 text-xs font-medium text-mint">Signs now</span>}
@@ -739,7 +739,7 @@ export function SignInSecurity() {
                 Browser keys can send up to {BROWSER_CAP.perTx} USDC at a time and {BROWSER_CAP.daily} USDC a day.
               </p>
             )}
-            <p className="px-6 pt-6 font-display text-lg font-semibold">Add a hardware passkey</p>
+            <p className="px-6 pt-6 font-display text-lg font-semibold">Add a security key</p>
             <div className="[&>div]:px-6">
               <HardwareGuide />
             </div>
@@ -758,7 +758,7 @@ export function SignInSecurity() {
               <p className="leading-relaxed text-dim">
                 {browser
                   ? 'The file holds your browser key, encrypted with your PIN. Anyone who has it can try to guess the PIN, so keep it somewhere private, like a password manager.'
-                  : 'Your passkey never leaves your authenticator. The file only tells another browser which wallet your synced passkey belongs to.'}
+                  : 'Your fingerprint or face never leaves your authenticator. The file only tells another browser which wallet your synced sign-in belongs to.'}
               </p>
               <Button variant="primary" className="h-12 w-full" onClick={() => (downloadBackup(account), toast.success('Backup downloaded'))}>
                 <Download className="size-4" /> Download backup

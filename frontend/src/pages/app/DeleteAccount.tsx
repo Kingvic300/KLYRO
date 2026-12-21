@@ -157,8 +157,8 @@ function Remove({ ready, why }: { ready: boolean; why: string[] }) {
       <ul className="space-y-1.5 text-sm text-dim">
         <li>• Your activity, devices, recurring payments, identity checks (your NIN and BVN can be used again) and deposit memo are erased.</li>
         <li>• Records of finished naira, bill and bridge payments are kept, as the law requires.</li>
-        <li>• Your wallet stays on the blockchain, empty. Nobody can use it without your passkey.</li>
-        <li>• You can remove the Klyro passkey from your device's password settings afterwards.</li>
+        <li>• Your wallet stays on the blockchain, empty. Nobody can use it without your fingerprint or face.</li>
+        <li>• You can remove Klyro from your device's saved sign-ins afterwards.</li>
       </ul>
       {why.length > 0 && (
         <div className="space-y-1.5 rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">

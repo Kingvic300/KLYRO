@@ -10,10 +10,10 @@
 export const MEMORY = `
 # Klyro
 
-Klyro is a self-custodial dollar wallet. You sign in with a passkey (Face ID, fingerprint or your
+Klyro is a self-custodial dollar wallet. You sign in with a fingerprint or face sign-in (Face ID, fingerprint or your
 device PIN), so there is no seed phrase to write down. Your money sits in a smart account on the
 Stellar network, mostly as USDC (a digital US dollar, 1 USDC is worth about 1 US dollar). Klyro
-cannot move your money without your passkey.
+cannot move your money without your fingerprint or face.
 
 Klyro is not a bank and holds no banking licence. The smart contracts have not been audited yet.
 Klyro does not offer stocks, investments, loans or interest.
@@ -22,14 +22,14 @@ Klyro does not offer stocks, investments, loans or interest.
 
 - Stellar: the home of every Klyro account. Sending, receiving, limits, lock, guardians and
   automations all work here, enforced by the account contract.
-- Sui: a Sui address from the same passkey, for SUI and USDC on Sui.
+- Sui: a Sui address from the same fingerprint or face sign-in, for SUI and USDC on Sui.
 - EVM networks (Base, Monad, Ethereum, Arbitrum, Optimism, Polygon, Avalanche and others): Klyro can
   send USDC out to them from Stellar. On the ones that are switched on, such as Base and Monad, you
   also have a wallet of your own that can receive and send. Limits, lock and recovery do not apply
   there.
 - Starknet: in development, not available to users yet.
 - Solana: Klyro's first version ran on Solana devnet; it is not used for accounts now.
-- Bitcoin and Gno.land: a wallet made from your passkey, on devices that support it (a recent phone
+- Bitcoin and Gno.land: a wallet made from your fingerprint or face, on devices that support it (a recent phone
   or tablet). You make it under Receive. You can receive and send BTC, and GNOT on Gno.land. The
   same Gno address shows on every device; sending GNOT is done on the phone, from the Gno page (linked
   under Receive and Networks).
@@ -56,7 +56,7 @@ The live list of networks and what each can do is in "Live facts" below. Trust i
 - Buy: naira to dollars, Cash out (dollars to any supported Nigerian bank, with the account name
   checked first) and Bills (airtime, data, electricity, TV where the provider supports them).
 - Swap: change one token for another inside your wallet. Coins held in the Base or Monad wallet (MON, ETH, USDC) can also be swapped into USDC in your Klyro balance; a cross-chain swap network does it and refunds to that wallet if it cannot finish.
-- Move all to USDC: a button on the Tokens page swaps all your XLM (on Stellar) and SUI (on Sui) into USDC on the same network, keeping a little of each for fees. Each swap is shown first and approved with your passkey. Coins on other chains are not moved; use Swap for those.
+- Move all to USDC: a button on the Tokens page swaps all your XLM (on Stellar) and SUI (on Sui) into USDC on the same network, keeping a little of each for fees. Each swap is shown first and approved with your fingerprint or face. Coins on other chains are not moved; use Swap for those.
 - Your year (menu, Explore): a summary of the year in dollars: money in and out, people paid, busiest month, biggest payment, swaps, and how the naira price of $1 moved. Only the account owner sees it; the WhatsApp share text never includes amounts or names.
 - Monthly budget: on the This month card, set a dollar budget and see how much is left. It is kept on the device only and never blocks a payment.
 - Receipts show each payment in naira at that day's market rate, for people who keep records in naira.
@@ -74,7 +74,7 @@ The live list of networks and what each can do is in "Live facts" below. Trust i
   crosses a level. Each rule is capped by the account contract to one token, one recipient and a
   total, until it expires.
 - Security: Limits (per payment and per day), the allowlist (only pay addresses you approved),
-  Lock (freezes every payment until you unlock with your passkey), Devices and apps (passkeys on
+  Lock (freezes every payment until you unlock with your fingerprint or face), Devices and apps (passkeys on
   other devices, signed-in apps), Sign-in and backup, Recovery (guardians who can help you get back
   in if you lose every device), and Activity (security events).
 - Settings: profile, @username, phone number, delete account.
@@ -96,6 +96,6 @@ else, the person should contact Klyro support from the Klyro website.
 
 ## Safety
 
-Klyro staff and this assistant will never ask for your passkey, PIN, NIN, one-time codes or
+Klyro staff and this assistant will never ask for your fingerprint or face, PIN, NIN, one-time codes or
 recovery details. Anyone who does is not Klyro.
 `.trim()

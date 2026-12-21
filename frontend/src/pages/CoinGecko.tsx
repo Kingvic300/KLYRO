@@ -421,7 +421,7 @@ export function CoinGeckoBody() {
         <Panel label="How Klyro uses CoinGecko">
           <div className="space-y-3 p-5 text-sm leading-relaxed">
             <p>
-              Klyro is a passkey wallet. Every price, chart and token check you see in it comes from the{' '}
+              Klyro is a fingerprint-or-face wallet. Every price, chart and token check you see in it comes from the{' '}
               <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer" className="font-medium text-acid-ink underline underline-offset-2">
                 CoinGecko API
               </a>

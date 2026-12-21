@@ -167,7 +167,7 @@ function Inner() {
                       setCancelling({
                         title: 'Cancel this schedule?',
                         what: `${r.amount} ${r.asset} to ${r.label ?? short(r.to)}`,
-                        note: 'No more payments run. You then approve removing its key with your passkey.',
+                        note: 'No more payments run. You then approve removing its key with your fingerprint or face.',
                         run: async () => {
                           await stellar.stopRecurring(address, r.id)
                           await reviewStellar({ type: 'revoke_session', sessionKey: r.sessionKey })

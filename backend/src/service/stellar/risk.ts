@@ -38,7 +38,7 @@ export function assess(i: RiskInput): Risk[] {
 
   if (!state.exists) add('block', 'no_account', 'This account is not on the network', 'The smart account has not been created yet, or its storage expired.')
   if (state.lock && external)
-    add('block', 'locked', 'The account is locked', `It was locked by ${state.lock.byGuardian ? `a guardian (${short(state.lock.by)})` : 'you'}. Unlock it with your passkey before sending.`)
+    add('block', 'locked', 'The account is locked', `It was locked by ${state.lock.byGuardian ? `a guardian (${short(state.lock.by)})` : 'you'}. Unlock it with your fingerprint or face before sending.`)
 
   for (const to of counterparties(a)) {
     if (n.denylist.has(to) || n.denylist.has(baseAccount(to))) add('block', 'denylisted', `${short(to)} is a known drainer`, 'This address is on Klyro\'s list of addresses that steal funds. Nothing will be signed.')
@@ -94,10 +94,10 @@ export function assess(i: RiskInput): Risk[] {
       break
     case 'remove_passkey':
       if (state.passkeys.length <= 1) add('block', 'last_passkey', 'This is your only passkey', 'Removing it would lock you out. Add another device first.')
-      else add('warn', 'remove_device', 'Removing a device', 'Make sure you still have another device with a passkey for this account.')
+      else add('warn', 'remove_device', 'Removing a device', 'Make sure you still have another device with a fingerprint or face sign-in for this account.')
       break
     case 'add_passkey':
-      add('warn', 'add_device', 'A new device gets full control', 'Only add a passkey you created yourself, on a device you own. Someone asking you to "verify" a device is a common scam.')
+      add('warn', 'add_device', 'A new device gets full control', 'Only add a fingerprint or face sign-in you created yourself, on a device you own. Someone asking you to "verify" a device is a common scam.')
       break
     case 'set_allowlist':
       if (!a.on) add('warn', 'allowlist_off', 'Turning off a protection', 'Anyone with a signing key for this account will be able to send anywhere again.')

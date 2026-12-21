@@ -62,7 +62,7 @@ export function buildSend(opts: { key: Uint8Array; from: string; to: string; sat
   if (!to) throw new SendError('That is not a valid Bitcoin address.')
   const pub = secp256k1.getPublicKey(opts.key, true)
   const own = btc.p2wpkh(pub, btc.NETWORK)
-  if (own.address !== opts.from) throw new SendError('This passkey does not match the Bitcoin wallet. Nothing was sent.')
+  if (own.address !== opts.from) throw new SendError('This fingerprint or face sign-in does not match the Bitcoin wallet. Nothing was sent.')
   const plan = planSend(opts.utxos, opts.sats, opts.feeRate, !!opts.sweep)
   // A mistake or a hostile fee-rate answer must not turn into a huge fee.
   const cap = opts.maxFeeSats ?? Math.max(20_000, Math.floor(plan.send * 0.2))

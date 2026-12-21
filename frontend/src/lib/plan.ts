@@ -141,7 +141,7 @@ export function transferPlan(to: string, amount: number, asset: Asset, h: Holdin
   if (usd === null) risks.push({ level: 'block', text: 'SOL price is unavailable, so the USDC limits can’t be checked. Try again in a moment.' })
   else {
     if (isBrowserSigner() && usd > BROWSER_CAP.perTx)
-      risks.push({ level: 'block', text: `Browser-key wallets can send up to ${BROWSER_CAP.perTx} USDC at a time. Add a hardware passkey to lift the cap.` })
+      risks.push({ level: 'block', text: `Browser-key wallets can send up to ${BROWSER_CAP.perTx} USDC at a time. Add a security key to lift the cap.` })
     if (usd > s.policy.perTxLimit) risks.push({ level: 'block', text: `Above your per-transfer limit of ${fmt(s.policy.perTxLimit)} USDC. Change it in Limits and fees.` })
     const today = spentToday(s)
     const cap = isBrowserSigner() ? Math.min(s.policy.dailyLimit, BROWSER_CAP.daily) : s.policy.dailyLimit
@@ -486,7 +486,7 @@ export function cancelRecoveryPlan(r: { id: string; newSigner: { publicKey: stri
     title: 'Cancel recovery',
     summary: `Request ${r.id.slice(0, 8)}, ${r.approvals}/${r.threshold} approvals`,
     feePayer: b.feePayer,
-    risks: [{ level: 'info', text: 'Stops this recovery. Your current passkeys keep control of the account.' }],
+    risks: [{ level: 'info', text: 'Stops this recovery. Your current sign-in devices keep control of the account.' }],
     logKind: 'recovery',
     instructions: [b.pre, executeIx(a, 'cancel_recovery', [], { request: r.id.slice(0, 8), epoch: r.epoch })],
     action: () => ({ type: 'cancel_recovery', newPublicKey: fromB64url(r.newSigner.publicKey), epoch: r.epoch }),

@@ -26,7 +26,7 @@ export async function setUnlockPin(credentialId: string, pin: string) {
 /** True when `pin` is right; throws with a wait message after too many wrong tries. */
 export async function checkUnlockPin(credentialId: string, pin: string) {
   const waiting = pinWaitSeconds()
-  if (waiting) throw new Error(`Too many wrong PINs. Try again in ${waiting < 60 ? `${waiting}s` : `${Math.ceil(waiting / 60)} min`}, or use your passkey.`)
+  if (waiting) throw new Error(`Too many wrong PINs. Try again in ${waiting < 60 ? `${waiting}s` : `${Math.ceil(waiting / 60)} min`}, or use your fingerprint or face.`)
   const raw = localStorage.getItem(key(credentialId))
   if (!raw) return false
   const v = JSON.parse(raw) as { salt: string; hash: string }

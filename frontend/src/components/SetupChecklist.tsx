@@ -26,7 +26,7 @@ export function useSetupSteps(): SetupStep[] | null {
   const steps: SetupStep[] = [
     {
       done: signers.some((p) => p && p.kind !== 'browser'),
-      title: 'Add a hardware passkey',
+      title: 'Add a security key',
       why: 'Face ID, a fingerprint or a security key. Lifts the 100 USDC browser-key cap.',
       to: '/app/settings',
     },

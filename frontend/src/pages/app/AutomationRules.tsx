@@ -247,7 +247,7 @@ function RuleRow({ r, onStop }: { r: AutomationRule; onStop: () => Promise<void>
             setCancelling({
               title: 'Cancel this rule?',
               what: 'Automation rule',
-              note: <>{r.summary} It stops running. You then approve removing its key with your passkey.</>,
+              note: <>{r.summary} It stops running. You then approve removing its key with your fingerprint or face.</>,
               run: onStop,
             })
           }

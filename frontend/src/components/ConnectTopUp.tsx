@@ -260,7 +260,7 @@ function SendTopUp({ address, asset }: { address: string; asset: string }) {
   )
 }
 
-/** Swap some of the other asset this wallet holds into what the payment needs, in one passkey confirmation. */
+/** Swap some of the other asset this wallet holds into what the payment needs, in one fingerprint or face confirmation. */
 function SwapTopUp({ from, to, need, spendable }: { from: Asset; to: Asset; need: number; spendable: number }) {
   const [plan, setPlan] = useState<Awaited<ReturnType<typeof swapToCover>> | 'error' | undefined>(undefined)
   const [busy, setBusy] = useState(false)
@@ -320,7 +320,7 @@ function SwapTopUp({ from, to, need, spendable }: { from: Asset; to: Asset; need
       <Button variant="primary" className="w-full" disabled={busy} onClick={go}>
         {busy ? <Spin className="size-4" /> : <ArrowLeftRight className="size-4" />} Swap and continue
       </Button>
-      <p className="text-xs text-dim">You confirm the swap with your passkey, then confirm the payment.</p>
+      <p className="text-xs text-dim">You confirm the swap with your fingerprint or face, then confirm the payment.</p>
     </div>
   )
 }

@@ -174,7 +174,7 @@ function spkiFromPoint(point: Uint8Array) {
 /* ---------------------------------------------------------------- WebAuthn */
 
 export async function createPasskey(label: string): Promise<PasskeyRecord> {
-  if (!passkeysSupported()) throw new Error('This browser does not support passkeys.')
+  if (!passkeysSupported()) throw new Error('This browser does not support fingerprint or face sign-in.')
   const options: PublicKeyCredentialCreationOptions & { hints?: string[] } = {
     rp: { name: 'Klyro', id: rpId() },
     user: { id: crypto.getRandomValues(new Uint8Array(16)), name: label, displayName: label },
@@ -188,7 +188,7 @@ export async function createPasskey(label: string): Promise<PasskeyRecord> {
     extensions: { credProps: true },
   }
   const cred = (await navigator.credentials.create({ publicKey: options })) as PublicKeyCredential | null
-  if (!cred) throw new Error('Passkey creation was cancelled.')
+  if (!cred) throw new Error('Fingerprint or face setup was cancelled.')
   const resp = cred.response as AuthenticatorAttestationResponse
   // Off a phone, only accept a passkey made on a phone over the QR flow. A password manager
   // (Chrome's own or an extension) can answer instead and ignore the request, so check what came back.
@@ -196,7 +196,7 @@ export async function createPasskey(label: string): Promise<PasskeyRecord> {
     const transports = typeof resp.getTransports === 'function' ? resp.getTransports() : null
     const attachment = (cred as PublicKeyCredential & { authenticatorAttachment?: string | null }).authenticatorAttachment
     if (attachment === 'platform' || (transports && !transports.includes('hybrid'))) {
-      const err = new Error('The passkey was saved in a password manager, not on your phone.')
+      const err = new Error('The fingerprint or face sign-in was saved in a password manager, not on your phone.')
       err.name = 'NotOnPhone'
       throw err
     }
@@ -487,26 +487,26 @@ export function explainPasskeyError(e: unknown): { title: string; body?: string 
     case 'NotOnPhone':
       return {
         title: 'Use your phone',
-        body: 'A password manager answered instead of your phone. In the prompt choose “Use a phone or tablet” and scan the QR code. If a password-manager extension opens instead, cancel it or turn off its passkey option for this site. Then delete the passkey it just saved.',
+        body: 'A password manager answered instead of your phone. In the prompt choose “Use a phone or tablet” and scan the QR code. If a password-manager extension opens instead, cancel it or turn off its passkey option for this site. Then delete the fingerprint or face sign-in it just saved.',
       }
     case 'NotAllowedError':
       return {
-        title: 'Passkey prompt closed',
+        title: 'Fingerprint or face check closed',
         body: 'The prompt was dismissed or timed out. On a computer, scan the QR code with your phone and keep Bluetooth on for both devices, or use a browser key with a PIN.',
       }
     case 'SecurityError':
       return /^[\d.]+$|^\[.*\]$/.test(location.hostname)
         ? {
-            title: 'Passkeys don’t work on an IP address',
+            title: 'Fingerprint or face sign-in doesn’t work on an IP address',
             body: `Open ${location.protocol}//localhost${location.port ? ':' + location.port : ''} instead. WebAuthn needs a domain name.`,
           }
-        : { title: 'Passkeys need a secure address', body: `This page is on ${location.origin}. Open Klyro over https, or on localhost during development.` }
+        : { title: 'Fingerprint or face sign-in needs a secure address', body: `This page is on ${location.origin}. Open Klyro over https, or on localhost during development.` }
     case 'InvalidStateError':
-      return { title: 'Passkey already exists', body: 'This authenticator already has a Klyro passkey. Sign in with it instead.' }
+      return { title: 'Already set up', body: 'This authenticator already has Klyro set up. Sign in with it instead.' }
     case 'NotSupportedError':
-      return { title: 'No compatible authenticator', body: 'This device can’t make P-256 passkeys. Use a security key or a browser key with a PIN.' }
+      return { title: 'No compatible authenticator', body: 'This device can’t set up Klyro sign-in. Use a security key or a browser key with a PIN.' }
     case 'AbortError':
-      return { title: 'Passkey request cancelled' }
+      return { title: 'Fingerprint or face check cancelled' }
     default:
       return { title: 'Something went wrong', body: msg }
   }

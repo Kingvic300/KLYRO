@@ -24,7 +24,7 @@ transaction.
 
 ## Why Klyro
 
-Most passkey wallets on Stellar stop at Stellar. Klyro uses Stellar as home base and treats other
+Most passkey (fingerprint or face) wallets on Stellar stop at Stellar. Klyro uses Stellar as home base and treats other
 chains as places your dollars can go:
 
 - **Native USDC, not wrapped.** Leaving Stellar for an EVM chain is a CCTP burn on Stellar and a mint
@@ -33,9 +33,9 @@ chains as places your dollars can go:
   emergency lock, session keys and guardian recovery are all enforced by the Soroban account. The
   server can't skip them.
 - **You see what you sign.** The server builds and simulates every action and explains it in plain
-  words, including balance changes and risk checks. The passkey then signs a 32-byte payload, and
+  words, including balance changes and risk checks. Your fingerprint or face (the passkey) then signs a 32-byte payload, and
   the contract checks it again. The server can pay fees, but it can't change what you signed.
-- **One passkey, more chains.** The same passkey also derives accounts on Starknet and Sui.
+- **One fingerprint or face, more chains.** The same passkey also derives accounts on Starknet and Sui.
 - **Built for other apps too.** It has a `/v1` API with OpenAPI, [`@klyro/sdk`](sdk/), signed
   webhooks, app keys with their own sponsor caps, and [`llms.txt`](frontend/public/llms.txt).
 

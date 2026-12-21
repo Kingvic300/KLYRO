@@ -116,7 +116,7 @@ export default function Connect() {
           <div className="space-y-3 p-5">
             <Code>{create}</Code>
             <Code>{status}</Code>
-            <p className="text-xs text-dim">The payer opens the link (or scans its QR) and confirms with their passkey. Amount and recipient are enforced: a payment that doesn't match the request is refused.</p>
+            <p className="text-xs text-dim">The payer opens the link (or scans its QR) and confirms with their fingerprint or face. Amount and recipient are enforced: a payment that doesn't match the request is refused.</p>
           </div>
         </Panel>
         <Panel label="Get told when it's paid" aside={<Webhook className="size-3.5 text-dim" />}>

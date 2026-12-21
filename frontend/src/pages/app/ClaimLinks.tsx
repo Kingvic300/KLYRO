@@ -144,7 +144,7 @@ function MyLinks({ address, links }: { address: string; links: ClaimLink[] }) {
                         setCancelling({
                           title: 'Cancel this link?',
                           what: `${l.amount} ${l.asset}`,
-                          note: 'Nobody can claim it after this. You approve it with your passkey.',
+                          note: 'Nobody can claim it after this. You approve it with your fingerprint or face.',
                           run: async () => {
                             if (!(await reviewStellar({ type: 'revoke_session', sessionKey: l.key }))) return false
                             setState((st) => ({ ...st, claimLinks: st.claimLinks.map((x) => (x.key === l.key ? { ...x, cancelled: true } : x)) }))

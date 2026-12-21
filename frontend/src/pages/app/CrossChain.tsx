@@ -351,8 +351,8 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
         )}
         <p className="text-xs text-dim">
           {viaCctp
-            ? "Your passkey signs a normal payment to Klyro, so your limits, approved addresses and lock still apply. Klyro burns it on Stellar within seconds; if that can't happen, you get everything back."
-            : "Through a cross-chain swap network. Your passkey signs a normal payment, so your limits and lock still apply. If the bridge can't deliver, the money comes back to this account."}
+            ? "Your fingerprint or face signs a normal payment to Klyro, so your limits, approved addresses and lock still apply. Klyro burns it on Stellar within seconds; if that can't happen, you get everything back."
+            : "Through a cross-chain swap network. Your fingerprint or face signs a normal payment, so your limits and lock still apply. If the bridge can't deliver, the money comes back to this account."}
         </p>
       </div>
     </Panel>

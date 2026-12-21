@@ -44,7 +44,7 @@ export function HandoffApprover() {
     setBusy(true)
     try {
       const r = await handoff.approve(id)
-      toast.success('Computer signed in', `${r.device} now shows your wallet. Payments there still ask for this phone's passkey.`)
+      toast.success('Computer signed in', `${r.device} now shows your wallet. Payments there still ask for this phone's fingerprint or face.`)
       done()
     } catch (e) {
       toast.error('Could not sign the computer in', (e as Error).message)
@@ -72,11 +72,11 @@ export function HandoffApprover() {
             </span>
             <h2 className="mt-4 font-display text-2xl font-semibold tracking-tight">Sign in on {info.device}?</h2>
             <p className="mt-2 text-sm text-dim">
-              That browser will show your wallet: balances, activity and settings. It can't move money by itself: every payment still asks for this phone's passkey. Only approve if you just scanned the code on your own computer.
+              That browser will show your wallet: balances, activity and settings. It can't move money by itself: every payment still asks for this phone's fingerprint or face. Only approve if you just scanned the code on your own computer.
             </p>
             <div className="mt-6 grid gap-2">
               <Button variant="primary" className="h-12 w-full" disabled={busy} onClick={approve}>
-                <Fingerprint className="size-5" /> {busy ? 'Confirm with your passkey…' : 'Approve with passkey'}
+                <Fingerprint className="size-5" /> {busy ? 'Confirm with your fingerprint or face…' : 'Approve with fingerprint or face'}
               </Button>
               <Button className="h-12 w-full" disabled={busy} onClick={done}>
                 Not me, cancel

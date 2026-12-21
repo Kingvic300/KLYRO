@@ -51,7 +51,7 @@ export default function CreatePin({ credentialId }: { credentialId: string }) {
           </span>
           <h1 className="font-display text-2xl font-semibold">{confirming ? 'Confirm your PIN' : 'Create your PIN'}</h1>
           <p className="text-sm text-dim">
-            {confirming ? 'Enter the same 6 digits again.' : 'Six digits to open Klyro quickly when it locks itself. Sending money still needs your passkey.'}
+            {confirming ? 'Enter the same 6 digits again.' : 'Six digits to open Klyro quickly when it locks itself. Sending money still needs your fingerprint or face.'}
           </p>
         </div>
         {!confirming ? (

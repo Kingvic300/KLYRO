@@ -20,7 +20,7 @@ export default function Chains() {
   return (
     <>
       <PageHead title="Networks">
-        Your passkey controls an account on every network Klyro runs; each says below what it can do and what protects it. Watch other wallets on Bitcoin, Ethereum and every EVM network, Solana, Tron, Sui, Aptos and Starknet to see everything in one place. Watched wallets are read-only: Klyro never holds their keys.
+        Your fingerprint or face controls an account on every network Klyro runs; each says below what it can do and what protects it. Watch other wallets on Bitcoin, Ethereum and every EVM network, Solana, Tron, Sui, Aptos and Starknet to see everything in one place. Watched wallets are read-only: Klyro never holds their keys.
       </PageHead>
       <motion.div initial="hidden" animate="show" className="grid gap-5 lg:grid-cols-3">
         <ChainAccounts className="lg:col-span-3" />
@@ -240,7 +240,7 @@ function GnoAccount() {
     <Panel className="lg:col-span-3" label="Your Gno account, mainnet" aside={<Globe className="size-3.5 text-dim" />}>
       <div className="flex flex-wrap items-center gap-3 px-5 py-4 text-sm">
         <TokenLogo symbol="GNOT" className="size-8" />
-        {address ? <CopyText value={address} display={address} className="min-w-0 flex-1 text-xs [overflow-wrap:anywhere]" /> : <p className="min-w-0 flex-1 text-dim">Made on your phone from your passkey.</p>}
+        {address ? <CopyText value={address} display={address} className="min-w-0 flex-1 text-xs [overflow-wrap:anywhere]" /> : <p className="min-w-0 flex-1 text-dim">Made on your phone from your fingerprint or face.</p>}
         <Link to={address ? '/app/gno' : '/app/receive?net=gno'} className="font-medium underline underline-offset-4">{address ? 'Open' : 'Make my Gno wallet'}</Link>
       </div>
     </Panel>
@@ -265,7 +265,7 @@ function SuiAccount() {
     <Panel className="lg:col-span-3" label={`Your Sui account, ${network ?? ''}`} aside={<Globe className="size-3.5 text-dim" />}>
       <div className="grid gap-5 p-5 md:grid-cols-2">
         <div className="space-y-2 text-sm">
-          <p className="text-dim">One Sui address for all your devices: each of your passkeys can send from it on its own. The gas is a small fee taken from what you send.</p>
+          <p className="text-dim">One Sui address for all your devices: each of your sign-in devices can send from it on its own. The gas is a small fee taken from what you send.</p>
           <CopyText value={home.address} display={short(home.address)} />
           <p className="font-mono">
             {+b.SUI} SUI{Number(b.USDC) > 0 ? `, ${+b.USDC} USDC` : ''}
@@ -300,7 +300,7 @@ function SuiAccount() {
           </p>
         ) : !home.canSend ? (
           <p className="self-center text-sm text-dim" role="status">
-            This device's passkey is not one of your wallet's passkeys, so it cannot send from this account. You can still receive here.
+            This device's sign-in is not one of your wallet's sign-in devices, so it cannot send from this account. You can still receive here.
           </p>
         ) : (
           <div className="space-y-3">
@@ -393,8 +393,8 @@ function BaseAccount() {
     <Panel className="lg:col-span-3" label="Your Base smart wallet" aside={<Globe className="size-3.5 text-dim" />}>
       <div className="space-y-3 p-5 text-sm">
         <p className="text-dim">
-          Your passkey also owns a {data.wallet} on Base: the same address on Base and Base Sepolia, known before it is deployed. You can receive ETH and USDC there now.{' '}
-          {canSend(base) ? 'You can send from it with your passkey.' : "Sending from it needs a bundler and gas, which this Klyro server doesn't run yet."}
+          Your fingerprint or face also owns a {data.wallet} on Base: the same address on Base and Base Sepolia, known before it is deployed. You can receive ETH and USDC there now.{' '}
+          {canSend(base) ? 'You can send from it with your fingerprint or face.' : "Sending from it needs a bundler and gas, which this Klyro server doesn't run yet."}
         </p>
         {first?.address && <CopyText value={first.address} />}
         <ul className="grid gap-2 sm:grid-cols-2">

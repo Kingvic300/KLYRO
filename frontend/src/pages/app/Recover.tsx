@@ -134,7 +134,7 @@ function FromFile() {
       else {
         const id = await discoverPasskey()
         const ids = [a.passkey, ...(a.signers ?? [])].map((k) => k.credentialId)
-        if (!ids.includes(id)) throw new Error('That passkey doesn’t belong to this wallet.')
+        if (!ids.includes(id)) throw new Error('That sign-in doesn’t belong to this wallet.')
       }
       setState((s) => ({ ...s, account: a, registry: { ...s.registry, [a.passkey.credentialId]: a } }))
       markUnlocked()
@@ -157,7 +157,7 @@ function FromFile() {
       {backup.account.passkey.kind === 'browser' ? (
         <PinField label="PIN for this wallet" value={pin} onChange={setPin} autoFocus />
       ) : (
-        <p className="text-sm text-dim">Confirm with the passkey you used for this wallet. It must be synced to this device or on a security key.</p>
+        <p className="text-sm text-dim">Confirm with the fingerprint or face sign-in you used for this wallet. It must be synced to this device or on a security key.</p>
       )}
       <Button variant="primary" className="h-12 w-full" disabled={busy || (backup.account.passkey.kind === 'browser' && pin.length < MIN_PIN)} onClick={restore}>
         {busy ? <Spin className="size-4" /> : <KeyRound className="size-4" />} Restore wallet

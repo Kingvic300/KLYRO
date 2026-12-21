@@ -1,5 +1,5 @@
 /**
- * As a guardian: approve a friend's request to move their Klyro wallet to a new passkey. One
+ * As a guardian: approve a friend's request to move their Klyro wallet to a new sign-in device. One
  * confirmation approves it on every network the friend's wallet has.
  */
 import { useEffect, useState } from 'react'
@@ -14,7 +14,7 @@ import { myAddress, short, signSuiRescue, sui, usernames, walletRecovery, type S
 export default function GuardianApprove() {
   return (
     <>
-      <PageHead title="Approve a recovery">A friend lost their passkey and asked you, as their guardian, to help them back into their wallet.</PageHead>
+      <PageHead title="Approve a recovery">A friend lost their phone and asked you, as their guardian, to help them back into their wallet.</PageHead>
       <StellarGate>
         <Inner />
       </StellarGate>
@@ -134,7 +134,7 @@ function RecoveryApprove() {
           <CopyText value={ward} display={short(ward)} className="text-xs" />
         </div>
         <div>
-          <p className="micro">New passkey</p>
+          <p className="micro">New sign-in device</p>
           <p className="mt-1 font-mono text-xs break-all text-dim">{key.slice(0, 24)}…</p>
         </div>
         <p className="flex gap-2 rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">
@@ -143,7 +143,7 @@ function RecoveryApprove() {
         {!r ? null : !guarding ? (
           <p className="text-sm text-dim">You are not a guardian of this wallet, so you can't approve this.</p>
         ) : !asked ? (
-          <p className="text-sm text-dim">This wallet has no recovery request for that passkey. Ask your friend for a new link.</p>
+          <p className="text-sm text-dim">This wallet has no recovery request for that device. Ask your friend for a new link.</p>
         ) : done ? (
           <p className="flex items-center gap-2 text-sm text-mint">
             <ShieldCheck className="size-4" /> Approved. Your friend can finish once enough guardians approve and the wait is over.

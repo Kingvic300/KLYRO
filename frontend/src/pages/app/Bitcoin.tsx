@@ -60,9 +60,9 @@ export function BitcoinCard() {
       <Panel label="Make your Bitcoin wallet">
         <div className="space-y-4 p-5">
           <ul className="space-y-3 text-sm">
-            <li className="flex gap-3"><Smartphone className="mt-0.5 size-5 shrink-0 text-dim" /><span>Made on your phone, with your passkey. You will be asked for your fingerprint or face twice, to check it gives the same wallet each time.</span></li>
-            <li className="flex gap-3"><ShieldCheck className="mt-0.5 size-5 shrink-0 text-dim" /><span>Klyro stores only the address, never the key. The same passkey always gives the same wallet.</span></li>
-            <li className="flex gap-3"><Info className="mt-0.5 size-5 shrink-0 text-dim" /><span>If you lose this passkey, you lose access to the Bitcoin in it. Back up your passkey and your recovery.</span></li>
+            <li className="flex gap-3"><Smartphone className="mt-0.5 size-5 shrink-0 text-dim" /><span>Made on your phone, with your fingerprint or face. You will be asked for your fingerprint or face twice, to check it gives the same wallet each time.</span></li>
+            <li className="flex gap-3"><ShieldCheck className="mt-0.5 size-5 shrink-0 text-dim" /><span>Klyro stores only the address, never the key. The same fingerprint or face sign-in always gives the same wallet.</span></li>
+            <li className="flex gap-3"><Info className="mt-0.5 size-5 shrink-0 text-dim" /><span>If you lose this fingerprint or face sign-in, you lose access to the Bitcoin in it. Back up your fingerprint or face and your recovery.</span></li>
           </ul>
           {!device.ok ? (
             <div className="space-y-4">
@@ -75,7 +75,7 @@ export function BitcoinCard() {
             </div>
           ) : (
             <Button variant="primary" className="w-full" disabled={busy} onClick={create}>
-              {busy ? <><Spin className="size-4" /> Waiting for your passkey…</> : <><BitcoinIcon className="size-4" /> Make my Bitcoin wallet</>}
+              {busy ? <><Spin className="size-4" /> Waiting for your fingerprint or face…</> : <><BitcoinIcon className="size-4" /> Make my Bitcoin wallet</>}
             </Button>
           )}
           {error && <p role="alert" className="text-sm text-bad">{error}</p>}
@@ -96,7 +96,7 @@ export function BitcoinCard() {
             <Link to="/app/buy" className="inline-flex h-11 items-center rounded-full bg-acid px-5 text-sm font-medium text-acid-fg">Buy Bitcoin with naira</Link>
             {w.sats > 0 && device.ok && <button type="button" onClick={() => setSending(true)} className="ml-2 inline-flex h-11 items-center rounded-full border border-line px-5 text-sm font-medium">Send</button>}
           </div>
-          {w.sats > 0 && !device.ok && <p className="pt-3 text-sm text-dim">To send Bitcoin, open Klyro on your phone: the key is made there from your passkey.</p>}
+          {w.sats > 0 && !device.ok && <p className="pt-3 text-sm text-dim">To send Bitcoin, open Klyro on your phone: the key is made there from your fingerprint or face.</p>}
         </div>
       </Panel>
       )}

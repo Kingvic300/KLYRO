@@ -59,7 +59,7 @@ interface Prefill {
 export default function Pay() {
   return (
     <>
-      <PageHead title="Send">Pick someone, scan a code or paste an address or link, on Stellar or any other chain. Enter the amount in naira or USDC and confirm with your passkey. Another chain is bridged for you.</PageHead>
+      <PageHead title="Send">Pick someone, scan a code or paste an address or link, on Stellar or any other chain. Enter the amount in naira or USDC and confirm with your fingerprint or face. Another chain is bridged for you.</PageHead>
       <StellarGate>
         <PayFlow />
       </StellarGate>
@@ -624,7 +624,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
               {onSui && suiHome && !suiHome.canSend && (
                 <p className="flex gap-2 rounded-xl border border-warn/40 bg-warn/10 px-3.5 py-3 text-sm text-warn">
                   <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-                  {suiHome.address ? 'This device’s passkey is not one of your wallet’s passkeys, so it cannot send from your Sui account.' : 'Your Sui account is not set up yet.'}
+                  {suiHome.address ? 'This device’s sign-in is not one of your wallet’s sign-in devices, so it cannot send from your Sui account.' : 'Your Sui account is not set up yet.'}
                 </p>
               )}
               <div className="flex items-end gap-3">
@@ -802,7 +802,7 @@ function Batch() {
   return (
     <Panel label="Batch payment" aside={<Users className="size-3.5 text-dim" />}>
       <div className="space-y-3 p-5">
-        <p className="text-sm text-dim">Up to 10 payments under one passkey confirmation. If any one is refused, none go through.</p>
+        <p className="text-sm text-dim">Up to 10 payments under one fingerprint or face confirmation. If any one is refused, none go through.</p>
         {rows.map((r, i) => (
           <div key={i} className="flex items-end gap-2">
             <Field className="flex-1" label={`Recipient ${i + 1}`} placeholder="G… or C…" value={r.to} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, to: e.target.value } : x)))} />

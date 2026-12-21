@@ -178,7 +178,7 @@ function Sheet({ plan }: { plan: Plan }) {
       >
         <header className="flex items-center justify-between border-b border-line px-5 py-3">
           <span className="micro">
-            {phase === 'review' ? 'Review' : phase === 'sign' ? 'Awaiting passkey' : phase === 'verify' ? 'Verifying' : phase === 'done' ? 'Signed' : 'Rejected'}
+            {phase === 'review' ? 'Review' : phase === 'sign' ? 'Awaiting fingerprint or face' : phase === 'verify' ? 'Verifying' : phase === 'done' ? 'Signed' : 'Rejected'}
           </span>
           <button className="text-dim hover:text-fg disabled:opacity-30" disabled={phase === 'sign'} onClick={() => close(phase === 'done')} aria-label="Close">
             <X className="size-4" />
@@ -308,7 +308,7 @@ function Sheet({ plan }: { plan: Plan }) {
                 Cancel
               </Button>
               <Button variant="primary" disabled={isBlocked || phase === 'sign' || phase === 'verify' || (usesPin && pin.length < 4)} onClick={run}>
-                {phase === 'sign' ? 'Confirm on your device…' : phase === 'error' ? 'Try again' : isBlocked ? 'Blocked by policy' : usesPin ? 'Approve with PIN' : 'Approve with passkey'}
+                {phase === 'sign' ? 'Confirm on your device…' : phase === 'error' ? 'Try again' : isBlocked ? 'Blocked by policy' : usesPin ? 'Approve with PIN' : 'Approve with fingerprint or face'}
                 {!isBlocked && phase === 'review' && <ArrowRight className="size-4" />}
               </Button>
             </>

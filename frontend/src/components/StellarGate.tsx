@@ -177,9 +177,9 @@ export function usePrivate<T>(load: (address: string) => Promise<T>, deps: unkno
 export function SignInPrompt({ onSignIn, what }: { onSignIn: () => void; what: string }) {
   return (
     <div className="flex flex-col items-start gap-3 p-5">
-      <p className="text-sm text-dim">Confirm it's you to see {what}. One passkey check: after that, unlocking the app is enough.</p>
+      <p className="text-sm text-dim">Confirm it's you to see {what}. One fingerprint or face check: after that, unlocking the app is enough.</p>
       <Button variant="primary" onClick={onSignIn}>
-        Confirm with passkey
+        Confirm with fingerprint or face
       </Button>
     </div>
   )
@@ -245,29 +245,29 @@ function ContinueOnPhone() {
     setBusy(true)
     try {
       adoptStellarSession(await signInWithAnyPasskey())
-      toast.success('Signed in with your passkey')
+      toast.success('Signed in with your fingerprint or face')
     } catch (e) {
-      if (e instanceof StellarError && e.status === 401) toast.info('No Klyro wallet uses that passkey', 'Use the passkey you made your wallet with, or sign in on your phone below.')
+      if (e instanceof StellarError && e.status === 401) toast.info('No Klyro wallet uses that fingerprint or face sign-in', 'Use the fingerprint or face you made your wallet with, or sign in on your phone below.')
       else toast.error('Not signed in', explainPasskeyError(e).title)
     } finally {
       setBusy(false)
     }
   }
   return (
-    <Panel label="Sign in with your passkey" aside={<Smartphone className="size-3.5 text-dim" />}>
+    <Panel label="Sign in with your fingerprint or face" aside={<Smartphone className="size-3.5 text-dim" />}>
       <div className="space-y-4 p-5">
-        <p className="font-medium">Your Klyro wallet needs a passkey: Face ID, Touch ID, fingerprint or a security key.</p>
+        <p className="font-medium">Your Klyro wallet needs fingerprint or face sign-in (Face ID, Touch ID or a fingerprint), or a security key.</p>
         {(isPhone() || computer) && (
           <Button variant="primary" className="w-full" disabled={busy} onClick={usePasskey}>
-            {busy ? <Spin className="size-4" /> : <KeyRound className="size-4" />} Use my passkey
+            {busy ? <Spin className="size-4" /> : <KeyRound className="size-4" />} Use my fingerprint or face
           </Button>
         )}
         {!isPhone() && !computer && (
           <button type="button" onClick={() => setComputer(true)} className="text-sm font-medium text-dim underline underline-offset-4 hover:text-fg">
-            Use a passkey on this computer instead
+            Use this computer's fingerprint or face instead
           </button>
         )}
-        <PhoneHandoff intro="This browser signed you in with a PIN, which can't hold money safely. Sign in on your phone instead: the passkey stays on your phone, nobody can copy it, and this browser signs in by itself." />
+        <PhoneHandoff intro="This browser signed you in with a PIN, which can't hold money safely. Sign in on your phone instead: the fingerprint or face sign-in stays on your phone, nobody can copy it, and this browser signs in by itself." />
       </div>
     </Panel>
   )

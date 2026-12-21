@@ -45,7 +45,7 @@ export type BtcDevice = { ok: true } | { ok: false; reason: string; fix: string 
 export function btcDevice(): BtcDevice {
   const nav = globalThis.navigator as (Navigator & { userAgentData?: { mobile?: boolean } }) | undefined
   if (!nav || !('credentials' in nav) || typeof PublicKeyCredential === 'undefined') {
-    return { ok: false, reason: 'This browser cannot use passkeys.', fix: 'Open Klyro in Safari on iPhone or Chrome on Android.' }
+    return { ok: false, reason: 'This browser cannot use fingerprint or face sign-in.', fix: 'Open Klyro in Safari on iPhone or Chrome on Android.' }
   }
   const ua = nav.userAgent ?? ''
   const touch = (nav.maxTouchPoints ?? 0) > 1
@@ -87,7 +87,7 @@ export async function prfSecret(passkey: PasskeyRecord, salt = PRF_SALT, coin = 
   if (!cred) throw new Error('Cancelled.')
   const out = (cred.getClientExtensionResults() as { prf?: { results?: { first?: ArrayBuffer } } }).prf?.results?.first
   if (!out || out.byteLength !== 32) {
-    throw new PrfUnsupported(`This phone's passkey provider does not support the secret a ${coin} wallet needs. Nothing was created.`)
+    throw new PrfUnsupported(`This phone's fingerprint or face sign-in provider does not support the secret a ${coin} wallet needs. Nothing was created.`)
   }
   return new Uint8Array(out)
 }
@@ -117,7 +117,7 @@ export async function createBtcAddress(passkey: PasskeyRecord): Promise<string> 
   const b = await btcKey(passkey)
   try {
     const x = btcAddressOf(a)
-    if (x !== btcAddressOf(b)) throw new PrfUnsupported("This phone's passkey gives a different secret each time, so a Bitcoin wallet cannot be made safely. Nothing was created.")
+    if (x !== btcAddressOf(b)) throw new PrfUnsupported("This phone's fingerprint or face sign-in gives a different secret each time, so a Bitcoin wallet cannot be made safely. Nothing was created.")
     return x
   } finally {
     a.fill(0)

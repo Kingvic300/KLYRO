@@ -227,11 +227,11 @@ export function describe(n: StellarDeployment, a: StellarAction): { title: strin
     case 'disallow':
       return { kind: 'policy', title: 'Remove from the allowlist', summary: `${short(a.address)} will no longer be allowed to receive from this account while the allowlist is on.` }
     case 'lock':
-      return { kind: 'lock', title: 'Emergency lock', summary: 'Every outgoing transfer, approval and app session will be refused until you unlock with your passkey.' }
+      return { kind: 'lock', title: 'Emergency lock', summary: 'Every outgoing transfer, approval and app session will be refused until you unlock with your fingerprint or face.' }
     case 'unlock':
       return { kind: 'lock', title: 'Unlock the account', summary: 'Transfers and app sessions will work again, within your limits.' }
     case 'add_passkey':
-      return { kind: 'device', title: `Add device "${a.label}"`, summary: 'This passkey will be able to do everything your current passkey can, including adding and removing devices.' }
+      return { kind: 'device', title: `Add device "${a.label}"`, summary: 'This fingerprint or face sign-in will be able to do everything your current passkey can, including adding and removing devices.' }
     case 'remove_passkey':
       return { kind: 'device', title: 'Remove a device', summary: 'That passkey will no longer be able to sign for this account. Your last passkey can never be removed.' }
     case 'create_session':
@@ -247,13 +247,13 @@ export function describe(n: StellarDeployment, a: StellarAction): { title: strin
         kind: 'recovery',
         title: 'Set recovery guardians',
         summary: a.guardians.length
-          ? `${a.threshold} of ${a.guardians.length} guardians will be able to move this account to a new passkey after a ${Math.round(a.timelockSecs / 3600)} hour wait, which you can cancel. Guardians can also lock the account in an emergency.`
+          ? `${a.threshold} of ${a.guardians.length} guardians will be able to move this account to a new sign-in device after a ${Math.round(a.timelockSecs / 3600)} hour wait, which you can cancel. Guardians can also lock the account in an emergency.`
           : 'Recovery will be turned off.',
       }
     case 'cancel_recovery':
-      return { kind: 'recovery', title: 'Cancel recovery', summary: 'The pending recovery request will be discarded. Your passkeys stay as they are.' }
+      return { kind: 'recovery', title: 'Cancel recovery', summary: 'The pending recovery request will be discarded. Your sign-in devices stay as they are.' }
     case 'guardian_approve':
-      return { kind: 'recovery', title: 'Approve a recovery', summary: `As a guardian, you approve moving the wallet ${short(a.ward)} to a new passkey. Only approve if its owner asked you directly: whoever holds that passkey gets the wallet once enough guardians approve and the wait is over.` }
+      return { kind: 'recovery', title: 'Approve a recovery', summary: `As a guardian, you approve moving the wallet ${short(a.ward)} to a new sign-in device. Only approve if its owner asked you directly: whoever holds that passkey gets the wallet once enough guardians approve and the wait is over.` }
     case 'approve':
       return { kind: 'approval', title: `Approve ${short(a.spender)}`, summary: `${short(a.spender)} will be able to take up to ${a.amount} ${tokenOf(n, a.asset).symbol} from this account until ledger ${a.expirationLedger}, without asking you again.` }
     case 'upgrade':

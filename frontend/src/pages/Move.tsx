@@ -30,7 +30,7 @@ export default function Move() {
         <h1 className="font-display text-4xl font-bold tracking-[-0.03em] sm:text-5xl">Moving your Klyro wallet</h1>
         <p className="mt-4 leading-relaxed text-dim">
           Klyro moved from <span className="font-mono text-fg">klyro-w48l.vercel.app</span> to <span className="font-mono text-fg">klyro.usestakesync.xyz</span>. Your money is safe where it is.
-          A passkey only works on the address it was made on, so a wallet from the old address needs one of the two moves below. Which one depends on how you sign in.
+          A fingerprint or face sign-in only works on the address it was made on, so a wallet from the old address needs one of the two moves below. Which one depends on how you sign in.
         </p>
 
         <section className="mt-10 rounded-2xl border border-line bg-panel p-6">
@@ -46,9 +46,9 @@ export default function Move() {
               </p>
             </li>
             <li className="rounded-xl bg-raise p-4">
-              <p className="font-medium">It says Hardware passkey</p>
+              <p className="font-medium">It says Fingerprint or face</p>
               <p className="mt-1 text-dim">
-                You use Face ID, a fingerprint or a security key. Follow <a href="#passkey" className="text-fg underline underline-offset-4">Passkey wallet</a>: you move to a new wallet.
+                You use Face ID, a fingerprint or a security key. Follow <a href="#passkey" className="text-fg underline underline-offset-4">Fingerprint or face wallet</a>: you move to a new wallet.
               </p>
             </li>
           </ul>
@@ -76,9 +76,9 @@ export default function Move() {
         </section>
 
         <section id="passkey" className="mt-12 scroll-mt-24">
-          <h2 className="font-display text-2xl font-semibold">Passkey wallet: move to a new wallet</h2>
+          <h2 className="font-display text-2xl font-semibold">Fingerprint or face wallet: move to a new wallet</h2>
           <p className="mt-2 text-sm text-dim">
-            About ten minutes. Your passkey can't work on the new address, so you make a new wallet there and send your money across.
+            About ten minutes. Your fingerprint or face can't work on the new address, so you make a new wallet there and send your money across.
           </p>
           <ol className="mt-6 space-y-6">
             <Step n={1} title="Finish what's still open on the old wallet">

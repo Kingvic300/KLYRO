@@ -8,7 +8,7 @@ export type Turn = { role: 'user' | 'assistant'; content: string }
 export async function askAssistant(turns: Turn[]): Promise<string> {
   if (!API_URL) throw new StellarError('This deployment has no Klyro server configured.', 'not_configured', 503)
   const token = stellarToken()
-  if (!token) throw new StellarError('Sign in with your passkey first.', 'unauthorized', 401)
+  if (!token) throw new StellarError('Sign in with your fingerprint or face first.', 'unauthorized', 401)
   const res = await fetch(`${API_URL.replace(/\/$/, '')}/v1/stellar/assistant`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },

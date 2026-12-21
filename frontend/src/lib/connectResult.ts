@@ -20,8 +20,8 @@ export interface ConnectProblem {
 
 export function problemOf(e: unknown, fallback = 'failed'): ConnectProblem {
   const err = e as { name?: string; code?: string; message?: string; status?: number } | null
-  if (err?.name === 'NotAllowedError') return { code: 'declined', message: 'The passkey prompt was declined or timed out.' }
-  if (err?.name === 'NotOnPhone') return { code: 'passkey_not_on_phone', message: err.message ?? 'The passkey was saved in a password manager, not on a phone.' }
+  if (err?.name === 'NotAllowedError') return { code: 'declined', message: 'The fingerprint or face check was declined or timed out.' }
+  if (err?.name === 'NotOnPhone') return { code: 'passkey_not_on_phone', message: err.message ?? 'The fingerprint or face sign-in was saved in a password manager, not on a phone.' }
   if (err instanceof StellarError) return { code: err.code || fallback, message: err.message }
   return { code: fallback, message: err?.message || 'Something went wrong in Klyro Connect.' }
 }

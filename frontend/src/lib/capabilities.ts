@@ -43,8 +43,8 @@ export function protections(p: Pick<ChainProfile, 'capabilities'>) {
 export const canSend = (p: ChainProfile | undefined) => !!p && p.enabled && p.capabilities.send !== undefined && p.capabilities.send !== 'none'
 
 export const CONTROLLER_LABEL: Record<ChainProfile['controller'], string> = {
-  native_passkey: 'Your passkey is the account key',
-  programmable_passkey: 'Smart account that checks your passkey',
+  native_passkey: 'Your fingerprint or face is the account key',
+  programmable_passkey: 'Smart account that checks your fingerprint or face',
   passkey_assisted: 'Passkey-assisted',
   watch_only: 'Watch only',
 }

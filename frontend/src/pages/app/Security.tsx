@@ -48,7 +48,7 @@ function SecurityCenter() {
   const sn = useStarknetState()
   /*
    * One wallet, one set of protections: the wallet has an account on each network from the day it
-   * is created, and a change made here is made on all of them with one passkey confirmation.
+   * is created, and a change made here is made on all of them with one fingerprint or face confirmation.
    */
   const act: Act = async (a, starknetForm) => {
     const whole = starknetForm ?? (MIRRORED.has(a.type) && networkOf(a) === 'stellar' && !((a.type === 'set_limit' || a.type === 'remove_limit') && a.asset === 'XLM') ? true : undefined)
@@ -118,7 +118,7 @@ function LockPanel({ state, act }: { state: AccountState; act: Act }) {
           </p>
           <p className="mt-1 text-sm text-dim">
             {locked
-              ? 'Every transfer, approval and app session is refused by the contract. Only your passkey can unlock.'
+              ? 'Every transfer, approval and app session is refused by the contract. Only your fingerprint or face can unlock.'
               : 'Lost your phone, or think an app or key is compromised? Lock stops every outgoing transfer and app session at once. Your guardians can lock it too.'}
           </p>
         </div>
@@ -237,7 +237,7 @@ function DevicesPanel({ state, act, missing, onSynced }: { state: AccountState; 
     onSynced()
   }
   return (
-    <Panel label="Devices and passkeys" aside={<Fingerprint className="size-3.5 text-dim" />}>
+    <Panel label="Devices" aside={<Fingerprint className="size-3.5 text-dim" />}>
       <div className="space-y-4 p-5">
         {missing.length > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">
@@ -273,13 +273,13 @@ function DevicesPanel({ state, act, missing, onSynced }: { state: AccountState; 
               const rec = await createPasskey(label.trim())
               if (await act({ type: 'add_passkey', publicKey: rec.publicKey, credentialId: rec.credentialId, label: label.trim() })) setLabel('')
             } catch (e) {
-              toast.error('No passkey created', explainPasskeyError(e).title)
+              toast.error('Not set up', explainPasskeyError(e).title)
             }
           }}
         >
-          <KeyRound className="size-4" /> Create and add a passkey
+          <KeyRound className="size-4" /> Create and add a fingerprint or face sign-in
         </Button>
-        <p className="text-xs text-dim">Up to 5. Every passkey has full control, so revoke any you no longer hold. Your last one can't be removed.</p>
+        <p className="text-xs text-dim">Up to 5. Every sign-in device has full control, so revoke any you no longer hold. Your last one can't be removed.</p>
       </div>
     </Panel>
   )
@@ -388,7 +388,7 @@ function GuardiansPanel({ state, act }: { state: AccountState; act: Act }) {
             </Button>
           </div>
         )}
-        <p className="text-sm text-dim">Trusted people on Klyro, or your other wallets. Enough of them together can move your whole wallet to a new passkey after a wait you can cancel. Any one can lock it in an emergency. If you lose your passkey, start at {location.host}/recover-wallet.</p>
+        <p className="text-sm text-dim">Trusted people on Klyro, or your other wallets. Enough of them together can move your whole wallet to a new sign-in device after a wait you can cancel. Any one can lock it in an emergency. If you lose your fingerprint or face, start at {location.host}/recover-wallet.</p>
         <ul className="divide-y divide-line rounded-xl border border-line">
           {list.length === 0 && <li className="px-4 py-3 text-sm text-dim">No guardians.</li>}
           {list.map((g) => (
@@ -468,7 +468,7 @@ function UpgradePanel({ state, act }: { state: AccountState; act: Act }) {
           </>
         ) : behind ? (
           <>
-            <p className="text-dim">A newer account version is available. It is announced first and installed 24 hours later, so a mistaken or stolen approval can be cancelled. Your passkeys, settings and funds stay, and only you can approve it.</p>
+            <p className="text-dim">A newer account version is available. It is announced first and installed 24 hours later, so a mistaken or stolen approval can be cancelled. Your sign-in devices, settings and funds stay, and only you can approve it.</p>
             <Button variant="primary" className="w-full" onClick={() => act({ type: 'propose_upgrade', wasmHash: latest! })}>
               <ArrowUpCircle className="size-4" /> Announce upgrade
             </Button>
@@ -537,7 +537,7 @@ export function Timeline() {
 }
 
 /**
- * A wallet PIN for this computer, which has no passkey of its own: an allowance (one token, a cap,
+ * A wallet PIN for this computer, which has no fingerprint or face sign-in of its own: an allowance (one token, a cap,
  * an expiry) the phone approves once, spent here with a PIN. Only shown on such computers.
  */
 function WalletPinPanel({ act }: { act: Act }) {
@@ -579,7 +579,7 @@ function WalletPinPanel({ act }: { act: Act }) {
     try {
       const key = newStellarSessionKey()
       const expiresAt = sessionEnd(days * 86_400)
-      // Approved on the phone (this computer has no passkey); only then is the PIN saved here.
+      // Approved on the phone (this computer has no fingerprint or face sign-in); only then is the PIN saved here.
       const a: StellarAction = { type: 'create_session', sessionKey: key.publicKey, asset, limit, expiresAt, recipient: null, label: 'Wallet PIN (computer)' }
       const sn = starknetSessionAction(a, secretBytes(key.secret))
       const r = await act(a, sn ?? undefined)
@@ -636,7 +636,7 @@ function WalletPinPanel({ act }: { act: Act }) {
           <div className="grid lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
             {/* How it works, and what this allowance means */}
             <div className="space-y-5 border-b border-line bg-raise/40 p-5 sm:p-6 lg:border-r lg:border-b-0">
-              <p className="text-sm text-dim">This computer has no passkey, so every payment goes to your phone. A wallet PIN lets you pay small amounts right here.</p>
+              <p className="text-sm text-dim">This computer has no fingerprint or face sign-in, so every payment goes to your phone. A wallet PIN lets you pay small amounts right here.</p>
               <ol className="space-y-3 text-sm">
                 {[
                   ['Choose an allowance', 'A token, a cap and how long it lasts.'],
@@ -750,7 +750,7 @@ function TapToPayPanel({ act }: { act: Act }) {
       if (!r) return
       await saveTapToPay(address, { sessionKey: key.publicKey, starkKey: sn?.type === 'create_session' ? sn.sessionKey : undefined, secret: key.secret, asset: 'USDC', limit, perPay: usdc(per), expiresAt })
       setT(tapToPay(address))
-      toast.success('Tap to pay is on', `Payments up to ₦${per.toLocaleString()} go without your passkey.`)
+      toast.success('Tap to pay is on', `Payments up to ₦${per.toLocaleString()} go without your fingerprint or face.`)
     } catch (e) {
       toast.error('Could not turn on tap to pay', (e as Error).message)
     } finally {
@@ -765,7 +765,7 @@ function TapToPayPanel({ act }: { act: Act }) {
     }
     await forgetTapToPay(address)
     setT(null)
-    toast.success('Tap to pay is off', 'Every payment asks for your passkey again.')
+    toast.success('Tap to pay is off', 'Every payment asks for your fingerprint or face again.')
   }
   const chips = <V extends number>(opts: V[], v: V, set: (x: V) => void) => (
     <div className="flex flex-wrap gap-1.5">
@@ -791,9 +791,9 @@ function TapToPayPanel({ act }: { act: Act }) {
               ) : (
                 <>
                   <p className="font-medium">
-                    On, payments up to {ngn(t.perPay)} skip the passkey, {left === null ? '…' : ngn(left)} of {ngn(t.limit)} left
+                    On, payments up to {ngn(t.perPay)} skip the fingerprint or face sign-in, {left === null ? '…' : ngn(left)} of {ngn(t.limit)} left
                   </p>
-                  <p className="text-dim">Until {new Date(t.expiresAt * 1000).toLocaleDateString()}. Bigger payments, and anything after the allowance is used, ask for your passkey. You still get 5 seconds to undo.</p>
+                  <p className="text-dim">Until {new Date(t.expiresAt * 1000).toLocaleDateString()}. Bigger payments, and anything after the allowance is used, ask for your fingerprint or face. You still get 5 seconds to undo.</p>
                 </>
               )}
             </div>
@@ -804,7 +804,7 @@ function TapToPayPanel({ act }: { act: Act }) {
         ) : (
           <div className="space-y-4 p-5">
             <p className="text-sm text-dim">
-              Pay small amounts in USDC with one tap, no Face ID or fingerprint. Your passkey approves an allowance once; your wallet refuses anything beyond it, and the key that spends it can't be copied off this device.
+              Pay small amounts in USDC with one tap, no Face ID or fingerprint. Your fingerprint or face approves an allowance once; your wallet refuses anything beyond it, and the key that spends it can't be copied off this device.
             </p>
             <div className="grid gap-4 sm:grid-cols-3">
               <div>
@@ -822,7 +822,7 @@ function TapToPayPanel({ act }: { act: Act }) {
             </div>
             {per > total && <p className="text-xs text-warn">The total is smaller than one payment.</p>}
             <Button variant="primary" disabled={busy || !rate || per > total} onClick={turnOn}>
-              <Zap className="size-4" /> {busy ? 'Confirm with your passkey…' : rate ? `Turn on (≈ ${usdc(total)} USDC allowance)` : 'Loading the naira rate…'}
+              <Zap className="size-4" /> {busy ? 'Confirm with your fingerprint or face…' : rate ? `Turn on (≈ ${usdc(total)} USDC allowance)` : 'Loading the naira rate…'}
             </Button>
           </div>
         )}

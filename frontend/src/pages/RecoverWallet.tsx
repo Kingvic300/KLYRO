@@ -1,5 +1,5 @@
 /**
- * Lost the passkey: take the whole Klyro wallet (every network) over to a new passkey on this device.
+ * Lost the passkey: take the whole Klyro wallet (every network) over to a new sign-in device on this device.
  * The guardians the owner chose approve it from their own Klyro wallets; after the wait the owner
  * set (which the old device can cancel), this device finishes it and signs in.
  */
@@ -38,7 +38,7 @@ export default function RecoverWallet() {
       </div>
       <div>
         <h1 className="font-display text-3xl font-semibold">Recover your wallet</h1>
-        <p className="mt-2 text-sm text-dim">Lost the device with your passkey? Your guardians can move your whole Klyro wallet to a new passkey on this device.</p>
+        <p className="mt-2 text-sm text-dim">Lost the device with your fingerprint or face? Your guardians can move your whole Klyro wallet to a new sign-in device on this device.</p>
       </div>
       {s ? <Progress s={s} onReset={() => (localStorage.removeItem(KEY), setS(null))} /> : <Start onStarted={setS} />}
     </div>
@@ -69,9 +69,9 @@ function Start({ onStarted }: { onStarted: (s: Saved) => void }) {
     <Panel>
       <div className="space-y-4 p-5">
         <Field label="Your wallet" placeholder="@username or wallet address" value={who} onChange={(e) => setWho(e.target.value)} />
-        <p className="text-xs text-dim">This device makes a new passkey. Nothing changes until your guardians approve and the waiting time you chose passes. Your old device can cancel it at any time.</p>
+        <p className="text-xs text-dim">This device sets up a new sign-in. Nothing changes until your guardians approve and the waiting time you chose passes. Your old device can cancel it at any time.</p>
         <Button variant="primary" className="h-11 w-full" disabled={!who.trim() || busy} onClick={go}>
-          <Fingerprint className="size-4" /> {busy ? 'Starting…' : 'Make a new passkey and start'}
+          <Fingerprint className="size-4" /> {busy ? 'Starting…' : 'Set up this device and start'}
         </Button>
       </div>
     </Panel>
@@ -120,7 +120,7 @@ function Progress({ s, onReset }: { s: Saved; onReset: () => void }) {
     <div className="space-y-4">
       <Panel label="1. Ask your guardians" aside={<Users className="size-3.5 text-dim" />}>
         <div className="space-y-3 p-5">
-          <p className="text-sm text-dim">Send this link to your guardians. Each one opens it in their Klyro app and approves with their passkey.</p>
+          <p className="text-sm text-dim">Send this link to your guardians. Each one opens it in their Klyro app and approves with their fingerprint or face.</p>
           <CopyText value={link} display={link.length > 60 ? `${link.slice(0, 56)}…` : link} />
           <Button onClick={share}>
             <Share2 className="size-4" /> Share the link

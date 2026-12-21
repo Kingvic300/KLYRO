@@ -128,7 +128,7 @@ export function GnoSwap({ onPick }: { onPick: () => void }) {
     let key: Uint8Array | null = null
     try {
       key = await gnoKey(account.passkey)
-      if (gnoAddressOf(key) !== address) throw new Error('This passkey does not match this Gno address.')
+      if (gnoAddressOf(key) !== address) throw new Error('This fingerprint or face sign-in does not match this Gno address.')
       // The price may have moved since the review: never send on an older one.
       const now = await gnoSwap.quote(ugnot, slip)
       if (!now.ready || !now.swap) throw new Error(`${now.blocks[0]?.message ?? 'This swap cannot run now.'} Nothing was sent.`)
@@ -179,7 +179,7 @@ export function GnoSwap({ onPick }: { onPick: () => void }) {
                 ))}
               </dl>
               {error && <p role="alert" className="text-sm text-bad">{error}</p>}
-              <Button variant="primary" className="h-13 w-full text-base" disabled={busy} onClick={() => void send()}>{busy ? <><Spin className="size-4" /> Working…</> : 'Confirm with passkey'}</Button>
+              <Button variant="primary" className="h-13 w-full text-base" disabled={busy} onClick={() => void send()}>{busy ? <><Spin className="size-4" /> Working…</> : 'Confirm with fingerprint or face'}</Button>
               <Button className="w-full" disabled={busy} onClick={() => (setReview(null), setError(''))}>Cancel</Button>
             </div>
           ) : (
@@ -212,7 +212,7 @@ export function GnoSwap({ onPick }: { onPick: () => void }) {
                 <button type="button" className="text-sm underline underline-offset-4" onClick={() => setPicking(true)}>Connect a Solana wallet</button>
               </div>
               <Button variant="primary" className="mt-6 h-13 w-full text-base" why={stop} onClick={() => setReview(quote)}>Review swap</Button>
-              <p className="mt-3 text-center text-xs text-dim">You sign on Gno with your passkey, then on Solana with your own wallet. Klyro never holds the money.</p>
+              <p className="mt-3 text-center text-xs text-dim">You sign on Gno with your fingerprint or face, then on Solana with your own wallet. Klyro never holds the money.</p>
             </div>
           )}
         </Panel>

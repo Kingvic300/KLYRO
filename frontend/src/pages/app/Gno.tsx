@@ -83,8 +83,8 @@ function MakeGno({ made }: { made: (address: string) => void }) {
     <Panel label="Make your Gno wallet">
       <div className="space-y-4 p-5">
         <ul className="space-y-3 text-sm">
-          <li className="flex gap-3"><Smartphone className="mt-0.5 size-5 shrink-0 text-dim" /><span>Made on your phone, with your passkey. You will be asked for your fingerprint or face twice, to check it gives the same wallet each time.</span></li>
-          <li className="flex gap-3"><ShieldCheck className="mt-0.5 size-5 shrink-0 text-dim" /><span>Klyro never has the key. The same passkey always gives the same wallet. Lose the passkey and you lose what is in it.</span></li>
+          <li className="flex gap-3"><Smartphone className="mt-0.5 size-5 shrink-0 text-dim" /><span>Made on your phone, with your fingerprint or face. You will be asked for your fingerprint or face twice, to check it gives the same wallet each time.</span></li>
+          <li className="flex gap-3"><ShieldCheck className="mt-0.5 size-5 shrink-0 text-dim" /><span>Klyro never has the key. The same fingerprint or face sign-in always gives the same wallet. Lose the fingerprint or face sign-in and you lose what is in it.</span></li>
         </ul>
         {!device.ok ? (
           <div className="flex flex-col items-center gap-3 sm:flex-row sm:gap-5">
@@ -93,7 +93,7 @@ function MakeGno({ made }: { made: (address: string) => void }) {
           </div>
         ) : (
           <Button variant="primary" className="w-full" disabled={busy} onClick={create}>
-            {busy ? <><Spin className="size-4" /> Waiting for your passkey…</> : <><TokenLogo symbol="GNOT" className="size-5" /> Make my Gno wallet</>}
+            {busy ? <><Spin className="size-4" /> Waiting for your fingerprint or face…</> : <><TokenLogo symbol="GNOT" className="size-5" /> Make my Gno wallet</>}
           </Button>
         )}
         {error && <p role="alert" className="text-sm text-bad">{error}</p>}
@@ -150,7 +150,7 @@ export function GnoWalletView() {
     let key: Uint8Array | null = null
     try {
       key = await gnoKey(account.passkey)
-      if (gnoAddressOf(key) !== address) throw new Error('This passkey does not match this Gno address.')
+      if (gnoAddressOf(key) !== address) throw new Error('This fingerprint or face sign-in does not match this Gno address.')
       await pending.run(key)
       setPending(null)
       load()
@@ -184,7 +184,7 @@ export function GnoWalletView() {
           </dl>
           {error && <p role="alert" className="text-sm text-bad">{error}</p>}
           <Button variant="primary" className="w-full" disabled={busy} onClick={confirm}>
-            {busy ? <><Spin className="size-4" /> Working…</> : 'Confirm with passkey'}
+            {busy ? <><Spin className="size-4" /> Working…</> : 'Confirm with fingerprint or face'}
           </Button>
           <Button className="w-full" disabled={busy} onClick={() => { pending.cancel?.(); setPending(null); setError('') }}>Cancel</Button>
         </div>
@@ -204,7 +204,7 @@ export function GnoWalletView() {
           <p className="flex items-center gap-2 font-display text-3xl font-semibold tabular-nums"><TokenLogo symbol="GNOT" className="size-8" /> {balance === null ? '…' : gnotText(balance)} <span className="text-lg text-dim">GNOT</span></p>
           <Link to="/app/receive?net=gno" className="inline-flex h-11 items-center rounded-full border border-line px-5 text-sm font-medium hover:border-line-strong">Receive</Link>
         </div>
-        {!device.ok && <p className="px-5 pb-5 text-sm text-dim">To send GNOT, open Klyro on your phone: the key is made there from your passkey.</p>}
+        {!device.ok && <p className="px-5 pb-5 text-sm text-dim">To send GNOT, open Klyro on your phone: the key is made there from your fingerprint or face.</p>}
       </Panel>
       <GasTopUp address={address} balance={balance} done={load} />
       {device.ok && <SendGnot balance={balance} from={address} review={review} />}

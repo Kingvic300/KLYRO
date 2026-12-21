@@ -38,7 +38,7 @@ export function PhoneConfirmHost() {
     setOpen(false)
   }
   return (
-    <Modal title="Confirm it's you on your phone" sub="Your passkey is on your phone, so approve from there." icon={<Smartphone className="size-4" />} onClose={close}>
+    <Modal title="Confirm it's you on your phone" sub="Your fingerprint or face is on your phone, so approve from there." icon={<Smartphone className="size-4" />} onClose={close}>
       <div className="p-5">
         <PhoneHandoff compact steps={['Scan the code with your phone camera', 'Open Klyro and confirm with Face ID or your fingerprint', 'Tap Approve on your phone: this computer continues by itself']} />
       </div>

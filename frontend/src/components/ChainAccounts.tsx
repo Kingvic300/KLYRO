@@ -30,7 +30,7 @@ export function ChainAccounts({ className }: { className?: string }) {
     return (
       <Panel className={className} label="Your accounts on every network" aside={<Layers className="size-3.5 text-dim" />}>
         <div className="flex flex-wrap items-center justify-between gap-3 p-5 text-sm">
-          <p className="text-dim">Your passkey controls an account on each network Klyro runs. Confirm it's you to see them.</p>
+          <p className="text-dim">Your fingerprint or face controls an account on each network Klyro runs. Confirm it's you to see them.</p>
           <Button
             disabled={busy}
             onClick={() => {
@@ -43,7 +43,7 @@ export function ChainAccounts({ className }: { className?: string }) {
                 .finally(() => setBusy(false))
             }}
           >
-            {busy ? 'Waiting for passkey…' : 'Show my accounts'}
+            {busy ? 'Waiting for your fingerprint or face…' : 'Show my accounts'}
           </Button>
         </div>
       </Panel>

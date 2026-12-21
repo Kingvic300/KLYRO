@@ -747,7 +747,7 @@ function StellarSwap() {
               />
             </div>
           )}
-          <p className="mt-3 text-center text-xs text-dim">Your passkey signs. Your limits, lock and allowlist apply, and the network fee is a small amount taken in the token you pay.</p>
+          <p className="mt-3 text-center text-xs text-dim">Your fingerprint or face signs. Your limits, lock and allowlist apply, and the network fee is a small amount taken in the token you pay.</p>
         </div>
       </Panel>
       <Panel label="Quote">

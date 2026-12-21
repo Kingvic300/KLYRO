@@ -927,7 +927,7 @@ export async function approveSuiPart(part: unknown) {
  */
 export async function signSuiTransfer(review: { challenge: string | null; txBytes?: string; plan?: SuiPlan | null; request: SuiRequest; fee?: { to: string; units: string } }) {
   const rec = myPasskey()
-  if (!rec) throw new StellarError('No passkey on this device.', 'no_passkey', 400)
+  if (!rec) throw new StellarError('This device has no fingerprint or face sign-in for Klyro.', 'no_passkey', 400)
   if (!review.challenge || !review.txBytes) throw new StellarError('This request cannot be checked on this device. Update Klyro and try again.', 'unverifiable', 400)
   const { checkSuiAccount, checkSuiPrevious, suiAddressOf } = await import('@klyro/sdk/verify/sui')
   const r = review.request
@@ -970,7 +970,7 @@ export async function signSuiTransfer(review: { challenge: string | null; txByte
 export async function signSuiRescue(r: SuiRescue) {
   const rec = myPasskey()
   const me = myAddress()
-  if (!rec || !me) throw new StellarError('No passkey on this device.', 'no_passkey', 400)
+  if (!rec || !me) throw new StellarError('This device has no fingerprint or face sign-in for Klyro.', 'no_passkey', 400)
   const { checkSuiPrevious, suiAccountOnChain } = await import('@klyro/sdk/verify/sui')
   const current = await suiCheck((rpcs) => suiAccountOnChain(r.ward, rpcs))
   if (r.to.toLowerCase() !== current.toLowerCase()) throw new StellarError('This would move your friend’s money somewhere other than their own Sui account. Nothing was signed.', 'payload_mismatch', 400)
@@ -1108,7 +1108,7 @@ export const evmWallet = {
 export async function sendEvm(p: EvmPrepared, asked: { network: EvmNetwork; to?: string; asset: EvmAsset; amount: string; burn?: boolean }) {
   const rec = myPasskey()
   const wallet = myAddress()
-  if (!rec || !wallet) throw new StellarError('No passkey on this device.', 'no_passkey', 400)
+  if (!rec || !wallet) throw new StellarError('This device has no fingerprint or face sign-in for Klyro.', 'no_passkey', 400)
   if (!p.id || !p.challenge || !p.op) throw new StellarError('This request cannot be checked on this device. Update Klyro and try again.', 'unverifiable', 400)
   const [{ checkEvmSend, checkEvmBurn }, { walletPasskeysOnChain }] = await Promise.all([import('@klyro/sdk/verify/evm'), import('@klyro/sdk/verify/sui')])
   const keys = await suiCheck((rpcs) => walletPasskeysOnChain(wallet, rpcs))
@@ -1362,7 +1362,7 @@ export function connectStellar(rec: PasskeyRecord): Promise<string> {
   return p
 }
 async function connectStellarOnce(rec: PasskeyRecord) {
-  if (rec.kind === 'browser') throw new StellarError(`Your Klyro wallet needs a passkey (Face ID, fingerprint or a security key), not a PIN. Open ${location.origin}/app on your phone, sign in and confirm with Face ID or your fingerprint.`, 'passkey_required', 400)
+  if (rec.kind === 'browser') throw new StellarError(`Your Klyro wallet needs fingerprint or face sign-in (or a security key), not a PIN. Open ${location.origin}/app on your phone, sign in and confirm with Face ID or your fingerprint.`, 'passkey_required', 400)
   const found = await stellar.lookup(rec.publicKey)
   const address = found.exists ? found.address : (await stellar.create(rec.publicKey, rec.credentialId, rec.label || 'First device', inviteRef() ?? undefined)).address
   setState((s) => ({ ...s, stellar: { address, createdAt: Date.now() } }))
@@ -1389,7 +1389,7 @@ export function adoptStellarSession(v: StellarSession) {
   const known = getState().registry[v.credentialId]
   const [address, bump] = deriveSmartAccount(fromB64(v.publicKey))
   const acct: Account = known ?? {
-    passkey: { kind: 'webauthn', credentialId: v.credentialId, publicKey: v.publicKey, publicKeySpki: '', rpId: location.hostname, label: v.label || 'Synced passkey', createdAt: Date.now(), signCount: 0 },
+    passkey: { kind: 'webauthn', credentialId: v.credentialId, publicKey: v.publicKey, publicKeySpki: '', rpId: location.hostname, label: v.label || 'Synced sign-in', createdAt: Date.now(), signCount: 0 },
     address,
     bump,
     vault: deriveVault(address)[0],
@@ -1409,7 +1409,7 @@ export const handoff = {
     const rec = myPasskey()
     if (!rec) throw new StellarError('Sign in on this phone first.', 'no_account', 400)
     const address = myAddress() ?? (await connectStellar(rec))
-    clearToken() // always ask for the passkey again: this hands out a session
+    clearToken() // always ask for the fingerprint or face sign-in again: this hands out a session
     await ensureSignedIn()
     return call<{ approved: boolean; device: string }>('POST', `/v1/stellar/accounts/${address}/handoff/${encodeURIComponent(id)}/approve`, { publicKey: rec.publicKey }, true)
   },
@@ -1750,13 +1750,13 @@ export type ChainId = 'stellar' | 'solana' | 'ethereum' | 'base' | 'starknet' | 
 /** EVM networks: one 0x address works on all of them. */
 export const EVM_CHAINS: ChainId[] = ['ethereum', 'base', 'monad', 'bnb', 'arbitrum', 'polygon', 'optimism', 'avalanche']
 export const CHAINS: Record<ChainId, { name: string; why: string }> = {
-  stellar: { name: 'Stellar', why: 'Your Klyro account: passkey payments, limits and lock, fees paid by Klyro.' },
+  stellar: { name: 'Stellar', why: 'Your Klyro account: fingerprint or face payments, limits and lock, fees paid by Klyro.' },
   solana: { name: 'Solana', why: 'Fast, low-cost transfers, swaps and app sessions.' },
   ethereum: { name: 'Ethereum', why: 'DeFi, stablecoins and smart accounts.' },
   base: { name: 'Base', why: 'Low-fee Ethereum layer 2 with USDC.' },
   starknet: { name: 'Starknet', why: 'Native account abstraction and the Cairo ecosystem.' },
   sui: { name: 'Sui', why: 'Object-based assets, games and Move apps.' },
-  bitcoin: { name: 'Bitcoin', why: 'BTC balance, buy and send. The key is made on your phone from your passkey; Klyro holds no Bitcoin keys.' },
+  bitcoin: { name: 'Bitcoin', why: 'BTC balance, buy and send. The key is made on your phone from your fingerprint or face; Klyro holds no Bitcoin keys.' },
   bnb: { name: 'BNB Chain', why: 'Watch only: BNB and Binance-Peg USDC (bridged by Binance, not issued by Circle).' },
   tron: { name: 'Tron', why: 'Watch only: TRX and USDT, the stablecoin most used on Tron.' },
   arbitrum: { name: 'Arbitrum', why: 'Watch only: ETH and native USDC on Arbitrum One.' },

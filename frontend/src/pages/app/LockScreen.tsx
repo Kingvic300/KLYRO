@@ -179,7 +179,7 @@ export default function LockScreen() {
       } else {
         const a = await signWithPasskey(account.passkey, enc.encode(`klyro:unlock:${crypto.randomUUID()}`))
         const checks = await verifyAssertion(account.passkey, a)
-        if (!checks.every((c) => c.ok)) throw new Error('The passkey response did not verify.')
+        if (!checks.every((c) => c.ok)) throw new Error('The fingerprint or face sign-in response did not verify.')
       }
       succeed()
     } catch (e) {
@@ -317,13 +317,13 @@ export default function LockScreen() {
             className="mt-10 flex h-14 w-full items-center justify-center gap-3 rounded-full bg-acid text-lg font-semibold text-on-acid disabled:opacity-60"
           >
             {busy ? <Spin className="size-5" /> : <Fingerprint className="size-6" strokeWidth={1.8} />}
-            Unlock with passkey
+            Unlock with fingerprint or face
           </motion.button>
         )}
 
         {quickPin && (
           <motion.button variants={rise} onClick={() => (setUsePinNow(!usePinNow), setPin(''), setErr(''))} className="mt-6 text-sm font-medium text-fg underline decoration-line-strong decoration-1 underline-offset-4 hover:decoration-fg">
-            {usePinNow ? (onPhone ? 'Use your phone instead' : 'Use your passkey instead') : 'Use your unlock PIN'}
+            {usePinNow ? (onPhone ? 'Use your phone instead' : 'Use your fingerprint or face instead') : 'Use your unlock PIN'}
           </motion.button>
         )}
         <motion.button variants={rise} onClick={signOut} className="group mt-8 flex items-center gap-1.5 text-sm text-dim hover:text-fg">

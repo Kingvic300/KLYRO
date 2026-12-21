@@ -51,6 +51,6 @@ export async function createGnoAddress(passkey: PasskeyRecord): Promise<string> 
     }
   }
   const address = await addressOnce()
-  if (address !== (await addressOnce())) throw new PrfUnsupported("This phone's passkey gives a different secret each time, so a Gno wallet cannot be made safely. Nothing was created.")
+  if (address !== (await addressOnce())) throw new PrfUnsupported("This phone's fingerprint or face sign-in gives a different secret each time, so a Gno wallet cannot be made safely. Nothing was created.")
   return address
 }

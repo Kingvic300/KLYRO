@@ -169,7 +169,7 @@ export function HeldSwap({ coin, onPick, onDone }: { coin: HeldCoin; onPick: () 
               </Button>
               <Button variant="primary" className="flex-1" disabled={busy || review.blocked} onClick={confirm}>
                 {busy && <Spin className="size-4" />}
-                {review.blocked ? 'Blocked' : 'Confirm with passkey'}
+                {review.blocked ? 'Blocked' : 'Confirm with fingerprint or face'}
               </Button>
             </div>
           </div>
@@ -178,7 +178,7 @@ export function HeldSwap({ coin, onPick, onDone }: { coin: HeldCoin; onPick: () 
             {busy ? 'Getting a price…' : 'Review swap'}
           </Button>
         )}
-        {rec?.kind === 'browser' && <p className="text-xs text-dim">Swapping from {coin.network.name} needs a passkey. This device uses a browser key.</p>}
+        {rec?.kind === 'browser' && <p className="text-xs text-dim">Swapping from {coin.network.name} needs fingerprint or face sign-in. This device uses a browser key.</p>}
       </div>
     </Panel>
   )

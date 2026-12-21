@@ -25,10 +25,10 @@ export interface Note {
 const DAY = 86_400_000
 const SECURITY: Record<string, string> = {
   sign_in: 'Signed in on a new device',
-  device: 'Passkeys changed',
-  webauthn: 'Passkeys changed',
-  signer_added: 'A passkey was added',
-  signer_removed: 'A passkey was removed',
+  device: 'Sign-in devices changed',
+  webauthn: 'Sign-in devices changed',
+  signer_added: 'A sign-in device was added',
+  signer_removed: 'A sign-in device was removed',
   lock: 'Wallet lock changed',
   policy: 'Spending limits changed',
   session: 'Spending keys changed',

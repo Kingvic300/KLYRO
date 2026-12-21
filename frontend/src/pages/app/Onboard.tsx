@@ -106,7 +106,7 @@ export default function Onboard() {
       log({ kind: 'create', title: 'Smart account created', detail: createdTx ? `tx ${createdTx.slice(0, 10)}…` : 'already on-chain', status: 'confirmed', ref: address, signature: createdTx })
       toast.success('Wallet created', 'Your smart account is live on-chain. Fees were sponsored.')
     } else {
-      log({ kind: 'create', title: 'Klyro wallet created', detail: 'signed in with your passkey', status: 'signed', ref: address })
+      log({ kind: 'create', title: 'Klyro wallet created', detail: 'signed in with your fingerprint or face', status: 'signed', ref: address })
       toast.success('Welcome to Klyro', 'Your wallet is ready.')
     }
   }
@@ -115,7 +115,7 @@ export default function Onboard() {
     const name = label.trim() || 'My Klyro wallet'
     setBusy(true)
     setSteps([
-      { label: 'Create passkey', state: 'run' },
+      { label: 'Set up fingerprint or face', state: 'run' },
       { label: 'Derive your smart account', state: 'wait' },
       { label: 'Derive your deposit address', state: 'wait' },
     ])
@@ -161,36 +161,36 @@ export default function Onboard() {
         const out = await lookupAccount()
         const known = getState().registry[out.signer.credentialId]
         const acct: Account = known ?? {
-          passkey: { kind: out.signer.kind, credentialId: out.signer.credentialId, publicKey: toB64(fromB64url(out.signer.publicKey)), publicKeySpki: '', rpId: location.hostname, label: 'Synced passkey', createdAt: Date.now(), signCount: 0 },
+          passkey: { kind: out.signer.kind, credentialId: out.signer.credentialId, publicKey: toB64(fromB64url(out.signer.publicKey)), publicKeySpki: '', rpId: location.hostname, label: 'Synced sign-in', createdAt: Date.now(), signCount: 0 },
           address: out.account.address,
           bump: deriveSmartAccount(fromB64url(out.signer.publicKey))[1],
           vault: out.account.vault,
         }
         setState((s) => ({ ...s, account: acct, registry: { ...s.registry, [acct.passkey.credentialId]: acct } }))
         markUnlocked()
-        toast.success(known ? `Welcome back, ${acct.passkey.label}` : 'Signed in', known ? undefined : 'Found your account for this passkey.')
+        toast.success(known ? `Welcome back, ${acct.passkey.label}` : 'Signed in', known ? undefined : 'Found your account for this fingerprint or face sign-in.')
         return
       }
       // No Solana relay: find the account through Stellar instead, which knows every Klyro passkey.
       const st = await signInWithAnyPasskey().catch((e: Error) => {
-        // No account for that passkey: say so. Server unreachable: fall back to this device's own list.
+        // No account for that device: say so. Server unreachable: fall back to this device's own list.
         // Anything else (the person cancelled the prompt) stops here rather than asking again.
         if (e instanceof StellarError) return e.status === 401 ? e : null
         throw e
       })
       if (st && !(st instanceof Error)) {
         const { acct, known } = adoptStellarSession(st)
-        toast.success(known ? `Welcome back, ${acct.passkey.label}` : 'Signed in', known ? undefined : 'Found your Klyro account for this passkey.')
+        toast.success(known ? `Welcome back, ${acct.passkey.label}` : 'Signed in', known ? undefined : 'Found your Klyro account for this fingerprint or face sign-in.')
         return
       }
       if (st instanceof Error) {
-        toast.info('No account for this passkey', st.message)
+        toast.info('No account for this fingerprint or face sign-in', st.message)
         return
       }
       const id = await discoverPasskey()
       const acct = getState().registry[id]
       if (!acct) {
-        toast.info('Passkey made on another device', 'The Klyro server is not reachable, so this device cannot look up your account.')
+        toast.info('Set up on another device', 'The Klyro server is not reachable, so this device cannot look up your account.')
         return
       }
       setState((s) => ({ ...s, account: acct }))
@@ -227,7 +227,7 @@ export default function Onboard() {
   const passkeyNote = !caps
     ? 'Checking this device…'
     : !caps.webauthn
-      ? 'This browser can’t use passkeys.'
+      ? 'This browser can’t use fingerprint or face sign-in.'
       : isPhone()
         ? 'Face ID, your fingerprint or your screen lock.'
         : 'Your browser shows a QR code: scan it with your phone. Keep Bluetooth on for both devices.'
@@ -289,10 +289,10 @@ export default function Onboard() {
                 >
                   {method === 'phone' ? (
                     <>
-                      <PhoneHandoff intro={isPhone() || !caps?.platform ? 'This device has no built-in passkey. Make your wallet on your phone instead: Face ID or your fingerprint protects it, and the passkey never leaves your phone.' : 'Make your wallet on your phone: Face ID or your fingerprint protects it, and the passkey never leaves your phone.'} />
+                      <PhoneHandoff intro={isPhone() || !caps?.platform ? 'This device has no built-in fingerprint or face sign-in. Make your wallet on your phone instead: Face ID or your fingerprint protects it, and the fingerprint or face sign-in never leaves your phone.' : 'Make your wallet on your phone: Face ID or your fingerprint protects it, and the fingerprint or face sign-in never leaves your phone.'} />
                       {!isPhone() && caps?.webauthn && (
                         <button type="button" onClick={() => setMethod('passkey')} className="w-full text-center text-sm font-medium text-dim underline underline-offset-4 hover:text-fg">
-                          Use a passkey on this computer instead
+                          Use this computer's fingerprint or face instead
                         </button>
                       )}
                     </>
@@ -304,7 +304,7 @@ export default function Onboard() {
 
                   <Button variant="primary" type="submit" disabled={busy || !caps} className="h-13 w-full text-base">
                     <Fingerprint className="size-5" strokeWidth={1.8} />
-                    Create with passkey
+                    Create with fingerprint or face
                   </Button>
                   {caps?.webauthn && (
                     <Button type="button" disabled={busy} onClick={signInPasskey} className="h-13 w-full text-base">
@@ -327,9 +327,9 @@ export default function Onboard() {
                       <ul className="list-disc space-y-1 pl-5 text-sm leading-relaxed text-dim">
                         <li>The key stays in this browser, locked by your PIN. Clearing this browser's site data deletes it.</li>
                         <li>
-                          Until you add a passkey, you can send up to {BROWSER_CAP.perTx} USDC at a time and {BROWSER_CAP.daily} USDC a day.
+                          Until you add a fingerprint or face sign-in, you can send up to {BROWSER_CAP.perTx} USDC at a time and {BROWSER_CAP.daily} USDC a day.
                         </li>
-                        <li>You can add a passkey later, and the limits lift.</li>
+                        <li>You can add a fingerprint or face sign-in later, and the limits lift.</li>
                       </ul>
                       <PinField label={`Choose a PIN (${MIN_PIN} digits)`} value={newPin} onChange={setNewPin} digits={MIN_PIN} />
                       <PinField label="Type it again" value={newPin2} onChange={setNewPin2} digits={MIN_PIN} />
@@ -337,7 +337,7 @@ export default function Onboard() {
                         Create wallet with PIN
                       </Button>
                       <button type="button" onClick={() => setPinMode(false)} className="w-full text-center text-sm text-dim hover:text-fg">
-                        Try a passkey again
+                        Try a fingerprint or face sign-in again
                       </button>
                     </div>
                   )}

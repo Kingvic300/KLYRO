@@ -134,8 +134,8 @@ export default function ConnectPopup() {
     } catch (e) {
       const none = e instanceof StellarError && e.status === 401
       // Sign-in is retried from this same screen only by reopening: the request ends here.
-      post(undefined, none ? { code: 'no_wallet', message: 'No Klyro wallet uses that passkey.' } : problemOf(e, 'sign_in_failed'))
-      setError(none ? 'No Klyro wallet uses that passkey. Create one instead.' : explainPasskeyError(e).title)
+      post(undefined, none ? { code: 'no_wallet', message: 'No Klyro wallet uses that fingerprint or face sign-in.' } : problemOf(e, 'sign_in_failed'))
+      setError(none ? 'No Klyro wallet uses that fingerprint or face sign-in. Create one instead.' : explainPasskeyError(e).title)
     } finally {
       setBusy(false)
     }
@@ -162,7 +162,7 @@ export default function ConnectPopup() {
     try {
       const me = address ?? (await connectStellar(myPasskey()!))
       if (req.action === 'connect') {
-        await ensureSignedIn() // proves this device holds a passkey on the account
+        await ensureSignedIn() // proves this device holds a fingerprint or face sign-in on the account
         await meter('connect')
         reply({ address: me, network: (await stellarConfig()).network })
       } else if (req.action === 'pay') {
@@ -226,7 +226,7 @@ export default function ConnectPopup() {
             ? `${app.name} asks you to pay ${payReq.amount ? `${payReq.amount} ${payReq.asset}` : `in ${payReq.asset}`} to ${short(payReq.to)}${payReq.memo ? ` for “${payReq.memo}”` : ''}.`
             : 'Loading the payment…'
           : req.action === 'cashout'
-            ? `${app.name} wants to help you cash out${req.amount ? ` about ${req.amount} USDC` : ''} from your Klyro wallet to your bank. You choose the bank and the amount, then confirm with your passkey. ${app.name} only learns that a cash-out started.`
+            ? `${app.name} wants to help you cash out${req.amount ? ` about ${req.amount} USDC` : ''} from your Klyro wallet to your bank. You choose the bank and the amount, then confirm with your fingerprint or face. ${app.name} only learns that a cash-out started.`
           : req.action === 'sign'
             ? `${app.name} asks you to sign this message. Signing moves no funds.`
             : `${app.name} asks to spend up to ${req.limit} ${req.asset} for ${Math.min(720, req.hours)} hours${req.recipient ? `, only to ${short(req.recipient)}` : ''}, without asking you each time. You can revoke it in Security.`
@@ -259,7 +259,7 @@ export default function ConnectPopup() {
             <p className="text-sm">{app.name} uses Klyro{req.action === 'pay' ? ' for this payment' : ''}. Do you have a Klyro wallet?</p>
             <div className="grid gap-2">
               <Button variant="primary" className="w-full" disabled={busy} onClick={signIn}>
-                {busy ? <Spin className="size-4" /> : <LogIn className="size-4" />} Yes, sign in with my passkey
+                {busy ? <Spin className="size-4" /> : <LogIn className="size-4" />} Yes, sign in with my fingerprint or face
               </Button>
               <Button className="w-full" disabled={busy} onClick={createWallet}>
                 <KeyRound className="size-4" /> No, create one
@@ -322,7 +322,7 @@ export default function ConnectPopup() {
                 Decline
               </Button>
               <Button id="klyro-approve" variant="primary" className="flex-1" disabled={busy || (req.action === 'pay' && (!payReq || !(Number(amount) > 0)))} onClick={approve}>
-                {busy ? <Spin className="size-4" /> : <ShieldCheck className="size-4" />} {req.action === 'pay' && payReq && balance !== null && Number(amount) + payerFee(payReq, amount) + (payReq.asset === 'USDC' ? 0.01 : 0) > balance ? 'Add money and pay' : req.action === 'cashout' ? 'Continue' : 'Approve with passkey'}
+                {busy ? <Spin className="size-4" /> : <ShieldCheck className="size-4" />} {req.action === 'pay' && payReq && balance !== null && Number(amount) + payerFee(payReq, amount) + (payReq.asset === 'USDC' ? 0.01 : 0) > balance ? 'Add money and pay' : req.action === 'cashout' ? 'Continue' : 'Approve with fingerprint or face'}
               </Button>
             </div>
           </div>

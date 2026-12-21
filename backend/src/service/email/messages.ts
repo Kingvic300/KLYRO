@@ -167,9 +167,9 @@ export const mails = {
           preheader: 'If this was not you, cancel it now.',
           tag: { text: 'Account recovery', tone: 'bad' },
           title: 'A recovery of your account started',
-          body: ['Someone started a recovery that would replace your passkeys with a new signer.', `It can complete after **${d.timelockHours ?? '?'} hours** of timelock and enough guardian approvals.`],
+          body: ['Someone started a recovery that would replace your sign-in devices with a new signer.', `It can complete after **${d.timelockHours ?? '?'} hours** of timelock and enough guardian approvals.`],
           rows: acct,
-          callout: { tone: 'bad', text: '**If this was not you, cancel it now.** The link only opens the request; cancelling still needs your passkey.' },
+          callout: { tone: 'bad', text: '**If this was not you, cancel it now.** The link only opens the request; cancelling still needs your fingerprint or face.' },
           button: d.cancelUrl ? { label: 'Cancel this recovery', url: String(d.cancelUrl) } : undefined,
         })
       case 'recovery_approved':
@@ -197,7 +197,7 @@ export const mails = {
           preheader: 'Nothing changed on your account.',
           tag: { text: 'Account recovery', tone: 'ok' },
           title: 'The recovery was cancelled',
-          body: ['Nothing changed on your account. Your passkeys still work as before.'],
+          body: ['Nothing changed on your account. Your sign-in devices still work as before.'],
           rows: [...acct, ['Recovery', String(d.requestId)]],
         })
       case 'signer_added':

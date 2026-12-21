@@ -220,7 +220,7 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
                 </Button>
                 <Button variant="primary" className="flex-1" disabled={busy || review.blocked} onClick={confirm}>
                   {busy && <Spin className="size-4" />}
-                  {review.blocked ? 'Blocked' : 'Confirm with passkey'}
+                  {review.blocked ? 'Blocked' : 'Confirm with fingerprint or face'}
                 </Button>
               </div>
             </div>
@@ -230,7 +230,7 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
               Review send
             </Button>
           )}
-          {rec?.kind === 'browser' && <p className="text-xs text-dim">Sending here needs a passkey. This device uses a browser key.</p>}
+          {rec?.kind === 'browser' && <p className="text-xs text-dim">Sending here needs fingerprint or face sign-in. This device uses a browser key.</p>}
         </div>
       )}
     </Panel>

@@ -110,7 +110,7 @@ export function AllToUsdc({ legs, reload, onClose, className }: { legs: Leg[]; r
         ) : (
           <>
             <p className="text-sm text-dim">
-              Each coin is swapped into USDC on its own network. You approve each swap with your passkey after seeing its review. A little of each coin stays behind for fees.
+              Each coin is swapped into USDC on its own network. You approve each swap with your fingerprint or face after seeing its review. A little of each coin stays behind for fees.
             </p>
             <ul className="mt-4 divide-y divide-line rounded-2xl border border-line">
               {plan.map((l) => {

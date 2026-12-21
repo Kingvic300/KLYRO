@@ -300,7 +300,7 @@ function HoldToApprove() {
       </div>
       <div>
         <p className='font-display text-2xl font-semibold tracking-tight'>Send 25 USDC to Tola</p>
-        <p className='mt-1 text-dim'>Fee sponsored. Your passkey signs; your on-chain account checks:</p>
+        <p className='mt-1 text-dim'>Fee sponsored. Your fingerprint or face signs; your on-chain account checks:</p>
         <ul className='mt-6 space-y-3'>
           {CHECKS.map((c, i) => {
             const ok = i < passed
@@ -326,7 +326,7 @@ function HoldToApprove() {
 /* ------------------------------------------------------------------ content */
 
 const features = [
-  { name: 'Passkeys', body: 'Face ID, a fingerprint, your device PIN or a security key. No browser support? A PIN-locked key works anywhere, no Bluetooth needed.' },
+  { name: 'Fingerprint or face', body: 'Face ID, a fingerprint, your device PIN or a security key. No browser support? A PIN-locked key works anywhere, no Bluetooth needed.' },
   { name: 'Smart account', body: 'An on-chain account with its own rules: spending limits per transfer and per day, extra signers and an emergency lock, on Stellar, Solana and Starknet.' },
   { name: 'Guardians', body: 'People or devices you trust can move your wallet to a new key after a timelock. You get an email the moment they start.' },
   { name: 'No gas token', body: 'The network fee is a few cents taken from the payment, so you never need a gas token to get started.' },
@@ -387,7 +387,7 @@ export default function Landing() {
             knows it’s you.
           </motion.h1>
           <motion.p initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8, ease, delay: 0.2 }} className='mt-8 max-w-xl text-lg leading-relaxed text-dim sm:text-xl'>
-            Klyro is a multi-chain wallet you open with your face or fingerprint: one passkey for Stellar, Solana, Sui, Base and Starknet. No seed phrase, no gas tokens needed for fees, and friends who can get you back in if you lose your phone.
+            Klyro is a multi-chain wallet you open with your face or fingerprint: one fingerprint or face for Stellar, Solana, Sui, Base and Starknet. No seed phrase, no gas tokens needed for fees, and friends who can get you back in if you lose your phone.
           </motion.p>
           <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8, ease, delay: 0.32 }} className='mt-10 flex flex-col gap-3 sm:flex-row'>
             <Link to='/app' className='group inline-flex h-14 items-center justify-center gap-3 rounded-full bg-fg px-8 text-lg font-semibold text-ink transition-transform active:scale-[0.97]'>

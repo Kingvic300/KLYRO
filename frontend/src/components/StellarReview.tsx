@@ -493,7 +493,7 @@ function Sheet({ job: j }: { job: Job }) {
       toast.success(`${p.preview.title}: confirmed`, 'Paid with tap to pay.')
     } catch (e) {
       // Tap to pay is a shortcut: when it fails, the passkey still can, so offer that instead of a dead button.
-      toast.error('Tap to pay did not work', `${(e as Error).message} ${remote ? 'Use your wallet PIN or your phone instead.' : 'Confirm with your passkey instead.'}`)
+      toast.error('Tap to pay did not work', `${(e as Error).message} ${remote ? 'Use your wallet PIN or your phone instead.' : 'Confirm with your fingerprint or face instead.'}`)
       setUsePasskey(true)
       setPhase('review')
     }
@@ -591,7 +591,7 @@ function Sheet({ job: j }: { job: Job }) {
           {phase === 'moving' && (
             <div role="status" className="space-y-3 py-4 text-center">
               <Spin className="mx-auto size-6 text-dim" />
-              <p className="text-sm text-dim">{moveText || 'Confirm with your passkey to move the money…'}</p>
+              <p className="text-sm text-dim">{moveText || 'Confirm with your fingerprint or face to move the money…'}</p>
               <p className="text-xs text-faint">You can leave this open. The payment comes next.</p>
             </div>
           )}
@@ -665,9 +665,9 @@ function Sheet({ job: j }: { job: Job }) {
             <p className="flex items-start gap-2 rounded-2xl bg-acid/10 px-4 py-3 text-sm">
               <Zap className="mt-0.5 size-4 shrink-0 text-acid-ink" />
               <span>
-                Tap to pay: no passkey needed. {+tap.left.toFixed(2)} {tap.t.asset} left on this device's allowance.{' '}
+                Tap to pay: no fingerprint or face needed. {+tap.left.toFixed(2)} {tap.t.asset} left on this device's allowance.{' '}
                 <button onClick={() => setUsePasskey(true)} className="text-dim underline underline-offset-2">
-                  Use passkey instead
+                  Use fingerprint or face instead
                 </button>
               </span>
             </p>
@@ -782,12 +782,12 @@ function Sheet({ job: j }: { job: Job }) {
               <Button variant="primary" className="flex-1" disabled={phase !== 'review' || !p || p.blocked || (needsAck && !ack)} onClick={sign}>
                 {phase === 'signing' ? (
                   <>
-                    <Spin className="size-4" /> Confirm with your passkey…
+                    <Spin className="size-4" /> Confirm with your fingerprint or face…
                   </>
                 ) : p?.blocked ? (
                   'Blocked'
                 ) : (
-                  'Confirm with passkey'
+                  'Confirm with fingerprint or face'
                 )}
               </Button>
               )}

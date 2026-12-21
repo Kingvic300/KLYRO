@@ -42,7 +42,7 @@ export function PhoneHandoff({ intro, compact = false, steps }: { intro?: string
       clearInterval(t)
       if (r.status !== 'approved') return setRound((x) => x + 1)
       const { acct } = adoptStellarSession(r as StellarSession)
-      toast.success('Signed in from your phone', `Welcome, ${acct.passkey.label}. Payments still ask for your phone's passkey.`)
+      toast.success('Signed in from your phone', `Welcome, ${acct.passkey.label}. Payments still ask for your phone's fingerprint or face.`)
     }, 2000)
     return () => clearInterval(t)
   }, [id])
@@ -64,7 +64,7 @@ export function PhoneHandoff({ intro, compact = false, steps }: { intro?: string
         <p className="flex gap-2 rounded-xl bg-raise px-3 py-2 text-xs text-dim">
           <Lock className="mt-0.5 size-3.5 shrink-0" />
           <span>
-            <span className="font-medium text-fg">Set a screen lock on your phone first.</span> Passkeys only work when your phone has a PIN, Face ID or fingerprint lock. Add one in your phone's settings, then scan again.
+            <span className="font-medium text-fg">Set a screen lock on your phone first.</span> Fingerprint or face sign-in only works when your phone has a PIN, Face ID or fingerprint lock. Add one in your phone's settings, then scan again.
           </span>
         </p>
         {id && (
