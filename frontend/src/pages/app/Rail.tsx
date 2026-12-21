@@ -132,8 +132,8 @@ export function Rail({ collapsed, onToggle, pathname }: { collapsed: boolean; on
                     aria-current={on(n) ? 'page' : undefined}
                     className={cx(
                       'flex h-10 min-w-0 items-center gap-2 rounded-[14px] px-1.5 text-[13px] font-semibold transition-colors',
-                      // An odd last item (Swap) sits centred under the pair above, at the same width.
-                      moneyItems.length % 2 === 1 && i === moneyItems.length - 1 && 'col-span-2 w-[calc(50%-4px)] justify-self-center',
+                      // An odd last item (Swap) takes the full row, so nothing sits alone half-width.
+                      moneyItems.length % 2 === 1 && i === moneyItems.length - 1 && 'col-span-2 justify-center',
                       on(n) ? 'bg-acid text-on-acid' : 'bg-raise text-fg hover:bg-line',
                     )}
                   >
@@ -162,16 +162,20 @@ export function Rail({ collapsed, onToggle, pathname }: { collapsed: boolean; on
               </div>
 
               <p className={cx(sectionLabel, 'mt-3.5')}>{explore.name}</p>
-              <div ref={lastRef} className="flex flex-wrap gap-1.5">
-                {explore.items.map((n) => (
+              <div ref={lastRef} className="grid grid-cols-2 gap-1.5">
+                {explore.items.map((n, i) => (
                   <NavLink
                     key={n.to}
                     to={n.to}
                     aria-current={on(n) ? 'page' : undefined}
-                    className={cx('flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[12.5px] transition-colors', on(n) ? 'bg-acid font-semibold text-on-acid' : 'bg-raise hover:bg-line')}
+                    className={cx(
+                      'flex h-9 min-w-0 items-center gap-1.5 rounded-[12px] px-2.5 text-[12.5px] transition-colors',
+                      explore.items.length % 2 === 1 && i === explore.items.length - 1 && 'col-span-2',
+                      on(n) ? 'bg-acid font-semibold text-on-acid' : 'bg-raise hover:bg-line',
+                    )}
                   >
-                    <n.icon className="size-3.5" strokeWidth={1.7} />
-                    {n.label}
+                    <n.icon className="size-3.5 shrink-0" strokeWidth={1.7} />
+                    <span className="truncate">{n.label}</span>
                   </NavLink>
                 ))}
               </div>
@@ -335,10 +339,7 @@ function GetPaid({ name }: { name?: string | null }) {
             </div>
             {caption && <p className="text-xs text-dim">Scan with any phone camera to pay</p>}
           </>
-        ) : (
-          // Too little height for a scannable code: show the link itself so the card is never an empty box.
-          <p className="w-full truncate rounded-lg bg-panel px-2.5 py-1.5 text-center font-mono text-[11px] text-dim">{url.replace(/^https?:\/\//, '')}</p>
-        )}
+        ) : null /* Too little height for a scannable code: the copy button below is enough. */}
       </div>
       <div className="mt-2 flex shrink-0 gap-1.5">
         <button onClick={copy} className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-full bg-panel text-[13px] font-medium transition-colors hover:bg-line">

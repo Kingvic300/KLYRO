@@ -584,7 +584,9 @@ export default function AppShell() {
         <OfflineBar />
         <div
           className={cx(
-            'sticky top-0 z-30 transition-[background-color,border-color,backdrop-filter] duration-300 lg:px-5 lg:pt-3 2xl:px-13',
+            'sticky top-0 z-30 mx-auto max-w-[1400px] transition-[background-color,border-color,backdrop-filter] duration-300 lg:px-5 lg:pt-3 2xl:px-13',
+            // Desktop: the strip around the floating bar is the page colour, so text never shows above or beside it.
+            'lg:bg-ink lg:pb-2',
             // Phones: a full-width bar that turns to frosted glass once the page scrolls under it.
             'max-lg:border-b max-lg:pt-[env(safe-area-inset-top)]',
             scrolled ? 'glass-m max-lg:border-line' : 'max-lg:border-transparent',
@@ -626,7 +628,8 @@ export default function AppShell() {
             </div>
           </header>
         </div>
-        <main className="w-full px-5 pt-4 pb-[calc(env(safe-area-inset-bottom)+7rem)] sm:px-8 lg:pb-10 2xl:px-16">
+        {/* Wide pages stop at 1400px so they don't stretch on big monitors. Phones: room at the foot for the dock and the help button above it. */}
+        <main className="mx-auto w-full max-w-[1400px] px-5 pt-4 pb-[calc(env(safe-area-inset-bottom)+10rem)] sm:px-8 lg:pb-10 2xl:px-16">
           {/* The new page shows at once and fades in. No exit: waiting for the old page to leave could
               stall, which left the old page on screen under the new address. */}
           <motion.div key={pathname} variants={stagger} initial="hidden" animate="show">

@@ -49,6 +49,15 @@ export function NotificationBell() {
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
   }, [open])
+  // The number counts only what came in since the list was last opened; older unread shows as a dot.
+  const [seenAt, setSeenAt] = useState(() => Number(localStorage.getItem('klyro.bellSeen') ?? 0))
+  useEffect(() => {
+    if (!open) return
+    const t = Date.now()
+    localStorage.setItem('klyro.bellSeen', String(t))
+    setSeenAt(t)
+  }, [open])
+  const fresh = n.items.filter((x) => n.isUnread(x) && x.at > seenAt).length
   const shown = n.items.filter((x) => inTab(x, tab))
   const go = (x: Note) => {
     n.markRead([x.id])
@@ -64,10 +73,12 @@ export function NotificationBell() {
         className={cx('relative grid size-10 place-items-center rounded-full text-dim transition-colors hover:bg-raise hover:text-fg', open && 'bg-raise text-fg')}
       >
         <Bell className="size-[18px]" />
-        {n.unread > 0 && (
+        {fresh > 0 ? (
           <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} className="absolute top-1.5 right-1.5 grid min-w-4 place-items-center rounded-full bg-bad px-1 text-xs leading-4 font-semibold text-white ring-2 ring-panel">
-            {n.unread > 9 ? '9+' : n.unread}
+            {fresh > 9 ? '9+' : fresh}
           </motion.span>
+        ) : (
+          n.unread > 0 && <span aria-hidden className="absolute top-2 right-2 size-2 rounded-full bg-acid ring-2 ring-panel" />
         )}
       </button>
       {layer(
