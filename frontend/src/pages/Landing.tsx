@@ -679,7 +679,7 @@ export function Footer() {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-8">
           <Logo />
           <nav className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-dim">
-            {[...links, { label: 'Changelog', href: '/changelog' }, { label: 'Brand', href: '/brand' }, { label: 'Terms', href: '/terms' }, { label: 'CoinGecko data', href: '/coingecko' }].map((l) => (
+            {[...links, { label: 'Changelog', href: '/changelog' }, { label: 'Transparency', href: '/transparency' }, { label: 'Brand', href: '/brand' }, { label: 'Terms', href: '/terms' }, { label: 'CoinGecko data', href: '/coingecko' }].map((l) => (
               <a key={l.label} href={l.href} className="hover:text-fg">
                 {l.label}
               </a>

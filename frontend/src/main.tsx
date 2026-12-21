@@ -12,6 +12,7 @@ import './index.css'
 import Landing from './pages/Landing'
 import Developers from './pages/Developers'
 import Changelog from './pages/Changelog'
+import Transparency from './pages/Transparency'
 import Terms from './pages/Terms'
 import CoinGecko from './pages/CoinGecko'
 import CoinGeckoData from './pages/app/CoinGeckoData'
@@ -75,6 +76,7 @@ const router = createBrowserRouter([
   { path: '/', element: <Landing />, errorElement: <RouteError /> },
   { path: '/developers', element: <Developers />, errorElement: <RouteError /> },
   { path: '/changelog', element: <Changelog />, errorElement: <RouteError /> },
+  { path: '/transparency', element: <Transparency />, errorElement: <RouteError /> },
   { path: '/terms', element: <Terms />, errorElement: <RouteError /> },
   { path: '/coingecko', element: <CoinGecko />, errorElement: <RouteError /> },
   { path: '/solana', element: <SolanaPublic />, errorElement: <RouteError /> },

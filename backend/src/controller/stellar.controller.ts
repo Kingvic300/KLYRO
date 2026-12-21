@@ -20,6 +20,12 @@ export class StellarController {
     return this.svc.getConfig(res)
   }
 
+  @Get('transparency')
+  @UseGuards(RateLimit('st:transparency', 60, 60))
+  getTransparency() {
+    return this.svc.getTransparency()
+  }
+
   @Get('health')
   getHealth() {
     return this.svc.getHealth()

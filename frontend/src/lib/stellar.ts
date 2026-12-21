@@ -365,6 +365,22 @@ export interface Insights {
 }
 
 /** A year of the account in one summary: dollars, XLM at today's price. */
+/** Public figures for /transparency. Totals only. */
+export interface Transparency {
+  at: string
+  network: string
+  explorer: string
+  factory: string
+  accountWasm: string | null
+  usdcIssuer: string
+  paymaster: { address: string; xlm: string | null; usdc: string | null; checkedAt: string | null }
+  rent: { name: string; daysLeft: number | null }[]
+  wallets: { total: number; last30d: number }
+  payments30d: { confirmed: number; failed: number }
+  naira30d: { buys: { delivered: number; refunded: number; failed: number; open: number }; cashouts: { paid: number; refunded: number; failed: number; open: number } }
+  paused: { chain: string; network: string; reason: string | null; since: string }[]
+}
+
 export interface Wrapped {
   year: number
   sentUsd: number
@@ -408,6 +424,7 @@ export interface SupportMessage {
 
 export const stellar = {
   health: () => call<{ ok: boolean; latencyMs: number; ledger: number | null; status: string; network: string }>('GET', '/v1/stellar/health'),
+  transparency: () => call<Transparency>('GET', '/v1/stellar/transparency'),
   state: (address: string) => call<AccountState>('GET', `/v1/stellar/accounts/${address}/state`),
   lookup: (publicKey: string) => call<{ address: string; exists: boolean; deployed: boolean }>('GET', `/v1/stellar/accounts/lookup?publicKey=${encodeURIComponent(publicKey)}`),
   create: (publicKey: string, credentialId: string, label: string, ref?: string) => call<{ address: string; tx: string | null; explorer: string | null; deployed: boolean }>('POST', '/v1/stellar/accounts', { publicKey, credentialId, label, device: deviceId(), ...(ref ? { ref } : {}) }),

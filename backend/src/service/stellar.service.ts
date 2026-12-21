@@ -39,6 +39,7 @@ import { assess } from './stellar/risk'
 import { MIN_STARTING_XLM, openActivation } from './stellar/activations'
 import { insights, monthSummary, search, wrapped } from './stellar/insights'
 import { lastUpkeep } from './stellar/upkeep'
+import { transparency } from './stellar/transparency'
 import { createStarknetAccount, walletAccount } from './starknet/wallet'
 import { jointChallenge } from '../gateway/joint'
 import { approvalKey, settleApproval as settleShared } from './approvals'
@@ -153,6 +154,13 @@ export class StellarService {
       sponsoredPerDay: ctx.cfg.STELLAR_SPONSORED_PER_DAY,
       explorer: n.name === 'mainnet' ? 'https://stellar.expert/explorer/public' : 'https://stellar.expert/explorer/testnet',
     })
+  }
+
+  /** Public figures for /transparency: contracts, fee payer, totals. Nothing about any one person. */
+  async getTransparency() {
+    const t = await transparency(this.ctx)
+    if (!t) throw unavailable('Stellar is not configured on this server.')
+    return t
   }
 
   async getHealth() {

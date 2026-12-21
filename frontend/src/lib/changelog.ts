@@ -23,6 +23,7 @@ export const CHANGELOG: Entry[] = [
   {
     date: '2026-12-21',
     items: [
+      app('added', 'Transparency page', 'klyro.usestakesync.xyz/transparency shows the contracts that run every wallet, the fee payer’s balance, how many wallets and payments there are, how naira orders ended, and anything paused. Each address links to a Stellar explorer.'),
       app('added', 'Your year', 'A summary of your year in dollars: money in and out, people paid, your busiest month and what the naira did. Save it as a PDF for your records.'),
       app('added', 'Spending', 'Where your money went each month, by your tags, with the biggest payments, today’s totals, people you pay most and a printable report.'),
       app('added', 'Rate tools', 'Buy and cash-out rates side by side, the cheapest weekday for the dollar, what your naira buys, your average cost per dollar and a fee calculator.'),
