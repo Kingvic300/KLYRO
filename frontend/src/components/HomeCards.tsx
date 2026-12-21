@@ -219,7 +219,7 @@ export function MonthSummary({ className }: { className?: string }) {
               <li key={k} className="flex items-center gap-2">
                 <span className={cx('size-2 shrink-0 rounded-full', tone)} />
                 <span className="flex-1 truncate text-dim">
-                  {label} <span className="text-xs">, {s.out[k].count}</span>
+                  {label} <span className="text-xs text-faint">· {s.out[k].count}</span>
                 </span>
                 <span className="font-medium tabular-nums">{money(s.out[k].usd)}</span>
               </li>

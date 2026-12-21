@@ -60,9 +60,11 @@ function Inner() {
   const simple = prefs.layout === 'simple'
   // When the balance last changed hands from the server, for "Updated 2 min ago".
   const [updatedAt, setUpdatedAt] = useState<number | null>(null)
+  // Keyed on the amounts, not the object, so a re-render alone never counts as an update.
+  const balancesKey = balances ? JSON.stringify(balances) : ''
   useEffect(() => {
-    if (balances) setUpdatedAt(Date.now())
-  }, [balances])
+    if (balancesKey) setUpdatedAt(Date.now())
+  }, [balancesKey])
   return (
     <PullToRefresh onRefresh={refresh}>
       <motion.div initial="hidden" animate="show" className="grid gap-5 lg:grid-cols-3">

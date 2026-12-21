@@ -3,7 +3,7 @@
  * one copy, polled while something shows it, saved on this device for an instant start. Off (null)
  * when the server has no Starknet configured, so screens look exactly as before.
  */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useStore } from '../lib/store'
 import { mergeBalances, starknet, starknetConfig, type StarknetConfig, type StarknetState } from '../lib/stellar'
 import { useStellarState } from './StellarGate'
@@ -118,7 +118,10 @@ export function useWalletBalances() {
     if (stKey !== 'null') refreshChainBalances()
   }, [stKey])
   const ready = st.state?.balances && (other !== null || waited)
-  return { balances: ready ? mergeBalances(st.state?.balances, sn.state?.balances, other) : undefined, byNetwork: { stellar: st.state?.balances, starknet: sn.state?.balances, other: other ?? undefined }, reload }
+  // The same object until a balance really changes: a new one on every render made pages that watch it
+  // (Home's "Updated just now") render again forever, which left links unable to change the page.
+  const balances = useMemo(() => (ready ? mergeBalances(st.state?.balances, sn.state?.balances, other) : undefined), [ready, st.state?.balances, sn.state?.balances, other])
+  return { balances, byNetwork: { stellar: st.state?.balances, starknet: sn.state?.balances, other: other ?? undefined }, reload }
 }
 
 /** Fetches the Starknet state again now (after a Starknet action), for every screen showing it. */

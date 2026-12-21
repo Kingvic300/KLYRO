@@ -2,7 +2,7 @@
  * Reading Gno.land with plain fetch: the balance and past transfers. Screens that only show GNOT use this,
  * so they do not load the Gno client libraries.
  */
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore, useMemo } from 'react'
 import { gnoWallet, signedInHere } from './stellar'
 import { useStore } from './store'
 
@@ -134,5 +134,5 @@ export function useWithGno(balances: Record<string, string> | undefined) {
     }
   }, [address])
   const amount = gnot?.address === address ? gnot.amount : 0
-  return balances && amount > 0 ? { ...balances, GNOT: String(amount) } : balances
+  return useMemo(() => (balances && amount > 0 ? { ...balances, GNOT: String(amount) } : balances), [balances, amount])
 }
