@@ -38,7 +38,7 @@ import { OfflineBar } from '../../components/OfflineBar'
 import { BalanceEye, Money } from '../../components/Privacy'
 import { fmtNgn, useWorth } from '../../lib/worth'
 import { Mark } from '../../components/Logo'
-import { AnimatedNumber, ThemeToggle, cx, ease, stagger } from '../../components/ui'
+import { AnimatedNumber, ThemeToggle, cx, ease } from '../../components/ui'
 import { useStellarState } from '../../components/StellarGate'
 import { useStarknetState, useWalletBalances } from '../../components/StarknetState'
 import { sui } from '../../lib/stellar'
@@ -138,7 +138,7 @@ function PageTitle({ item, pathname, scrolled }: { item?: Item; pathname: string
       >
         <item.icon className="size-5 text-acid-ink" strokeWidth={2} />
         <span className="font-display text-lg font-semibold tracking-tight">{item.label}</span>
-        {sub && sub !== item.label && sub !== 'Overview' && (
+        {sub && sub !== item.label && sub !== 'Home' && (
           <>
             <ChevronRight className="size-4 text-faint" />
             <span className="text-[15px] font-medium text-dim">{sub}</span>
@@ -488,6 +488,12 @@ function AccountMenu() {
   )
 }
 
+/** A new page fades in briefly (0.15s) as its sections rise; there is no exit to wait for. */
+const pageIn = {
+  hidden: { opacity: 0 },
+  show: { opacity: 1, transition: { duration: 0.15, staggerChildren: 0.06, delayChildren: 0.02 } },
+}
+
 export default function AppShell() {
   useEffect(() => {
     import('../../lib/backend').then((b) => b.getProtocol()).catch(() => {})
@@ -632,7 +638,7 @@ export default function AppShell() {
         <main className="w-full px-5 pt-4 pb-[calc(env(safe-area-inset-bottom)+10rem)] sm:px-8 lg:pb-10 2xl:px-16">
           {/* The new page shows at once and fades in. No exit: waiting for the old page to leave could
               stall, which left the old page on screen under the new address. */}
-          <motion.div key={pathname} variants={stagger} initial="hidden" animate="show">
+          <motion.div key={pathname} variants={pageIn} initial="hidden" animate="show">
             <SectionTabs pathname={pathname} />
             {outlet}
           </motion.div>

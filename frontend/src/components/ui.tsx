@@ -3,6 +3,7 @@ import { useEffect, useId, useState, useSyncExternalStore, type ButtonHTMLAttrib
 import { AnimatePresence, animate, motion, useMotionValue, useTransform, type Variants } from 'motion/react'
 import { Check, Copy, Info, Moon, Sun } from 'lucide-react'
 import { toast } from './Toast'
+import { haptic } from '../lib/haptic'
 import { KlyroEmpty } from './KlyroEmpty'
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
@@ -92,6 +93,8 @@ export function Button({
           toast.info(why as string)
           return
         }
+        // A light buzz on the main action, on phones that allow it.
+        if (variant === 'primary') haptic()
         onClick?.(e)
       }}
       className={cx(

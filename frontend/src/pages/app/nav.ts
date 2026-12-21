@@ -8,7 +8,7 @@ export type NavItem = { to: string; label: string; icon: LucideIcon; end?: boole
  * One map of the app, shared by the desktop rail, the phone tabs and the command palette.
  * Money first, then what you manage (recipients, automations, security), then the extras.
  */
-export const overview: NavItem = { to: '/app', end: true, label: 'Overview', icon: HomeIcon, match: ['/app/portfolio', '/app/networks', '/app/gno', '/app/statement', '/app/spending'] }
+export const overview: NavItem = { to: '/app', end: true, label: 'Home', icon: HomeIcon, match: ['/app/portfolio', '/app/networks', '/app/gno', '/app/statement', '/app/spending'] }
 export const pay: NavItem = { to: '/app/pay', label: 'Send', icon: SendIcon, match: ['/app/requests', '/app/split', '/app/send'] }
 export const recipients: NavItem = { to: '/app/contacts', label: 'Recipients', icon: BookUser, match: ['/app/people'] }
 /** Every way money comes in (bank, any wallet or network, a friend) is one page; the route is Klyro's job. */
@@ -46,7 +46,7 @@ export const groups: { name: string; items: NavItem[] }[] = [
 ]
 
 /** Phones: Home, Send, Activity, then Menu, which opens everything else. */
-export const tabs: NavItem[] = [{ ...overview, label: 'Home' }, pay, activity]
+export const tabs: NavItem[] = [overview, pay, activity]
 
 export const allItems: NavItem[] = [...groups.flatMap((g) => g.items), settings]
 

@@ -153,8 +153,9 @@
   --k-line: rgb(255 255 255 / 0.07);
   --k-line-strong: rgb(255 255 255 / 0.15);
   --k-fg: #f6f3ee;
-  --k-dim: #a8a197;
-  --k-faint: #958e83;
+  /* A step lighter than before, so small grey text on dark cards stays readable. */
+  --k-dim: #bab3a8;
+  --k-faint: #a39c91;
   --k-accent: #ff6a3d;
   --k-accent-hi: #ff8a63;
   --k-accent-ink: #ff7a52;

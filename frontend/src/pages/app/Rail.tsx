@@ -123,62 +123,35 @@ export function Rail({ collapsed, onToggle, pathname }: { collapsed: boolean; on
             ))
           ) : (
             <>
-              <p className={cx(sectionLabel, 'mt-3.5')}>{money.name}</p>
-              <div className="grid grid-cols-2 gap-2">
-                {moneyItems.map((n, i) => (
-                  <NavLink
-                    key={n.to}
-                    to={n.to}
-                    aria-current={on(n) ? 'page' : undefined}
-                    className={cx(
-                      'flex h-10 min-w-0 items-center gap-2 rounded-[14px] px-1.5 text-[13px] font-semibold transition-colors',
-                      // An odd last item (Swap) takes the full row, so nothing sits alone half-width.
-                      moneyItems.length % 2 === 1 && i === moneyItems.length - 1 && 'col-span-2 justify-center',
-                      on(n) ? 'bg-acid text-on-acid' : 'bg-raise text-fg hover:bg-line',
-                    )}
-                  >
-                    <span className="grid size-7 shrink-0 place-items-center rounded-full bg-panel text-fg">
-                      <n.icon className="size-[14px]" strokeWidth={1.8} />
-                    </span>
-                    <span className="truncate">{n.label}</span>
-                  </NavLink>
-                ))}
-              </div>
-
-              <p className={cx(sectionLabel, 'mt-3.5')}>{manage.name}</p>
-              <div className="divide-y divide-line overflow-hidden rounded-[14px] bg-raise">
-                {manageItems.map((n) => (
-                  <NavLink
-                    key={n.to}
-                    to={n.to}
-                    aria-current={on(n) ? 'page' : undefined}
-                    className={cx('flex h-9 items-center gap-2.5 px-3 text-[13px] font-medium transition-colors', on(n) ? 'bg-acid/15 font-semibold text-acid-ink' : 'hover:bg-line/60')}
-                  >
-                    <n.icon className="size-4 shrink-0" strokeWidth={on(n) ? 2.1 : 1.7} />
-                    <span className="flex-1 truncate">{n.label}</span>
-                    <ChevronRight className="size-3.5 shrink-0 text-dim" />
-                  </NavLink>
-                ))}
-              </div>
-
-              <p className={cx(sectionLabel, 'mt-3.5')}>{explore.name}</p>
-              <div ref={lastRef} className="grid grid-cols-2 gap-1.5">
-                {explore.items.map((n, i) => (
-                  <NavLink
-                    key={n.to}
-                    to={n.to}
-                    aria-current={on(n) ? 'page' : undefined}
-                    className={cx(
-                      'flex h-9 min-w-0 items-center gap-1.5 rounded-[12px] px-2.5 text-[12.5px] transition-colors',
-                      explore.items.length % 2 === 1 && i === explore.items.length - 1 && 'col-span-2',
-                      on(n) ? 'bg-acid font-semibold text-on-acid' : 'bg-raise hover:bg-line',
-                    )}
-                  >
-                    <n.icon className="size-3.5 shrink-0" strokeWidth={1.7} />
-                    <span className="truncate">{n.label}</span>
-                  </NavLink>
-                ))}
-              </div>
+              {/* One style for every group: two-column tiles, an odd last tile taking the full row. */}
+              {[
+                { name: money.name, items: moneyItems },
+                { name: manage.name, items: manageItems },
+                { name: explore.name, items: explore.items },
+              ].map((g, gi) => (
+                <div key={g.name} ref={gi === 2 ? lastRef : undefined}>
+                  <p className={cx(sectionLabel, 'mt-3.5')}>{g.name}</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {g.items.map((n, i) => (
+                      <NavLink
+                        key={n.to}
+                        to={n.to}
+                        aria-current={on(n) ? 'page' : undefined}
+                        className={cx(
+                          'flex h-10 min-w-0 items-center gap-2 rounded-[14px] px-1.5 text-[13px] font-semibold transition-colors',
+                          g.items.length % 2 === 1 && i === g.items.length - 1 && 'col-span-2',
+                          on(n) ? 'bg-acid text-on-acid' : 'bg-raise text-fg hover:bg-line',
+                        )}
+                      >
+                        <span className="grid size-7 shrink-0 place-items-center rounded-full bg-panel text-fg">
+                          <n.icon className="size-[14px]" strokeWidth={1.8} />
+                        </span>
+                        <span className="truncate">{n.label}</span>
+                      </NavLink>
+                    ))}
+                  </div>
+                </div>
+              ))}
 
               {/* The dock takes the rest of the height: the Get paid card grows into it and shows a QR when there is room. */}
               <div ref={promptRef} className={cx('flex min-h-0 flex-1 flex-col pt-4', !fits && 'invisible absolute inset-x-3 top-0')} aria-hidden={!fits || undefined}>

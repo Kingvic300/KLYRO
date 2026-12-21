@@ -40,7 +40,7 @@ export function RouteError() {
             <RotateCcw className="size-4" /> Reload
           </button>
           <Link to="/app" className="inline-flex h-10 items-center rounded-full border border-line-strong px-5 text-sm font-medium">
-            Overview
+            Home
           </Link>
         </div>
       </div>
