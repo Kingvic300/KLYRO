@@ -68,7 +68,7 @@ export default function Support() {
   )
 
   return (
-    <div className="mx-auto max-w-2xl space-y-4">
+    <div className="space-y-4">
       <PageHead title="Support">Write to the Klyro team. For a payment that went wrong, you can also report it from the transaction itself.</PageHead>
       {!address ? (
         <Empty icon={<LifeBuoy className="size-5" />} title="Create your wallet first">
