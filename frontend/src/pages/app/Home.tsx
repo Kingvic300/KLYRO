@@ -8,7 +8,7 @@ import { RateCard } from '../../components/RateTools'
 import { TopMovers } from '../../components/MarketTools'
 import { CustomizeHome, Greeting, LastUpdated, RecentlyUsed, SHORTCUTS, setHomePrefs, useHomePrefs } from '../../components/HomeExtras'
 import { motion } from 'motion/react'
-import { ArrowRight, ChevronDown, Star } from 'lucide-react'
+import { ArrowRight, ChevronDown, Star, X } from 'lucide-react'
 import { AsksForYou, BillReminders, BirthdayCard, InsightsCard, InstallCard, MonthSummary } from '../../components/HomeCards'
 import { BalanceEye, Money } from '../../components/Privacy'
 import { Amount, PullToRefresh, haptic } from '../../components/Pro'
@@ -22,7 +22,7 @@ import { useStore } from '../../lib/store'
 import { useUsdcNetworks } from '../../components/UsdcNetworks'
 import { useWorth, type Worth } from '../../lib/worth'
 import { useMySolana, useWithSolana } from '../../lib/solanaWallet'
-import { ngn as ngnFmt, token, usd } from '../../lib/format'
+import { ngn as ngnFmt, usd } from '../../lib/format'
 import { HistoryButton, HistoryEmpty, HistoryRows, useHistory, type Row } from './StellarActivity'
 import { Sparkline } from '../../components/Charts'
 import { WrappedBanner } from '../../components/WrappedStory'
@@ -65,11 +65,31 @@ function Inner() {
   useEffect(() => {
     if (balancesKey) setUpdatedAt(Date.now())
   }, [balancesKey])
+  // The latest payments, `n` of them, with sign-in, loading and empty states.
+  const recent = (n: number) =>
+    history.tl.needsSignIn ? (
+      <button onClick={history.tl.signIn} className="w-full py-6 text-sm text-dim underline underline-offset-2">
+        Confirm it's you to see your payments
+      </button>
+    ) : !history.tl.data ? (
+      <SkeletonLines lines={n - 1} className="py-4" />
+    ) : history.rows.length === 0 ? (
+      <HistoryEmpty />
+    ) : (
+      <>
+        <HistoryRows rows={history.rows.slice(0, n)} actions={false} />
+        {history.rows.length > n && (
+          <Link to="/app/history" className="mt-1 flex items-center justify-center gap-1 rounded-2xl py-2.5 text-sm font-medium text-dim hover:bg-raise hover:text-fg">
+            See all {history.rows.length} <ArrowRight className="size-4" />
+          </Link>
+        )}
+      </>
+    )
   return (
     <PullToRefresh onRefresh={refresh}>
       <motion.div initial="hidden" animate="show" className="grid gap-5 lg:grid-cols-3">
         <WrappedBanner />
-        <BalanceCard balances={state ? balances : undefined} feesOwed={state?.feesOwed} rows={history.tl.data ? history.rows : null} simple={simple} updatedAt={updatedAt} />
+        <BalanceCard balances={state ? balances : undefined} feesOwed={state?.feesOwed} rows={history.tl.data ? history.rows : null} simple={simple} updatedAt={updatedAt} recent={recent(4)} />
         <AsksForYou />
         {!simple && (
           <>
@@ -81,27 +101,9 @@ function Inner() {
             <SetupChecklist />
           </>
         )}
-        <Panel className="lg:col-span-3" label="Recent" aside={<HistoryButton className="h-7 border-0 px-2 text-xs" />}>
-          <div className="px-3 pb-3 sm:px-4">
-            {history.tl.needsSignIn ? (
-              <button onClick={history.tl.signIn} className="w-full py-6 text-sm text-dim underline underline-offset-2">
-                Confirm it's you to see your payments
-              </button>
-            ) : !history.tl.data ? (
-              <SkeletonLines lines={5} className="py-4" />
-            ) : history.rows.length === 0 ? (
-              <HistoryEmpty />
-            ) : (
-              <>
-                <HistoryRows rows={history.rows.slice(0, 6)} actions={false} />
-                {history.rows.length > 6 && (
-                  <Link to="/app/history" className="mt-1 flex items-center justify-center gap-1 rounded-2xl py-2.5 text-sm font-medium text-dim hover:bg-raise hover:text-fg">
-                    See all {history.rows.length} <ArrowRight className="size-4" />
-                  </Link>
-                )}
-              </>
-            )}
-          </div>
+        {/* Phones and tablets: Recent under everything. Desktop shows it inside the balance card instead. */}
+        <Panel className="lg:col-span-3 lg:hidden" label="Recent" aside={<HistoryButton className="h-7 border-0 px-2 text-xs" />}>
+          <div className="px-3 pb-3 sm:px-4">{recent(6)}</div>
         </Panel>
       </motion.div>
       <Tour ready={!!state} steps={TOUR} />
@@ -110,18 +112,16 @@ function Inner() {
 }
 
 /** The balance in naira, kobo smaller, and the four things people do most. */
-function BalanceCard({ balances, feesOwed, rows, simple, updatedAt }: { balances?: Record<string, string>; feesOwed?: string; rows: Row[] | null; simple: boolean; updatedAt: number | null }) {
+function BalanceCard({ balances, feesOwed, rows, simple, updatedAt, recent }: { balances?: Record<string, string>; feesOwed?: string; rows: Row[] | null; simple: boolean; updatedAt: number | null; recent: React.ReactNode }) {
   const w = useWorth(balances)
   const shortcuts = useHomePrefs().shortcuts.filter((to) => SHORTCUTS[to])
   const name = useStore((s) => s.account?.passkey.label)
   const hidden = useStore((s) => s.hideBalance)
-  const usdc = Number(balances?.USDC ?? 0)
   // Every other coin held, on any chain, largest in value first (dollars lead the line).
-  const others = w.rows.filter((r) => r.symbol !== 'USDC' && r.amount > 0).sort((a, b) => (b.usd ?? 0) - (a.usd ?? 0))
   // If a price is missing, show what is priced rather than nothing.
   const ngn = w.ngn ?? (w.rate ? w.rows.reduce((n, r) => n + (r.usd ?? 0), 0) * w.rate : null)
   return (
-    <motion.section variants={rise} className="theme-dark relative overflow-hidden rounded-hero bg-panel p-5 text-fg shadow-[var(--k-shadow)] sm:p-7 lg:col-span-3">
+    <motion.section variants={rise} className={cx(useHomePrefs().card !== 'theme' && 'theme-dark', 'relative overflow-hidden rounded-hero bg-panel p-5 text-fg shadow-[var(--k-shadow)] sm:p-7 lg:col-span-3')}>
       <div aria-hidden className="pointer-events-none absolute -top-24 -right-20 size-72 rounded-full bg-acid/10 blur-3xl" />
       {/* Balance, actions, rate and movers on the left; the month and tokens beside them on wide screens, under them on phones. */}
       <div className="relative grid gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:gap-8">
@@ -141,7 +141,7 @@ function BalanceCard({ balances, feesOwed, rows, simple, updatedAt }: { balances
           <div className="mt-2" data-tour="balance" aria-hidden={!!balances && !hidden && ngn !== null}>
             {balances ? (
               <Money dots={<span className="font-display text-5xl font-semibold sm:text-6xl">₦••••••</span>}>
-                <Amount ngn={ngn} size="xl" align="left" rolling sub={w.usd !== null ? [usd(w.usd), token(usdc, 'USDC'), ...others.slice(0, 3).map((r) => token(r.amount, r.symbol, r.amount >= 1 ? 2 : 4))].join(', ') : undefined} />
+                <Amount ngn={ngn} size="xl" align="left" rolling sub={w.usd !== null ? `${usd(w.usd)} in dollars` : undefined} />
               </Money>
             ) : (
               <Skeleton className="h-14 w-64" />
@@ -179,6 +179,16 @@ function BalanceCard({ balances, feesOwed, rows, simple, updatedAt }: { balances
         <PendingOrders />
         {!simple && <RateCard />}
         {!simple && <TopMovers />}
+        {/* Desktop: the latest payments fill the space under the actions. */}
+        <div className="hidden lg:block">
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <p className="text-sm text-dim">Recent</p>
+            <Link to="/app/history" className="text-xs font-medium text-dim hover:text-fg">
+              See all
+            </Link>
+          </div>
+          {recent}
+        </div>
       </div>
       </div>
       <div className="relative min-w-0 space-y-5 border-t border-line pt-5 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8">
@@ -210,6 +220,7 @@ function Tokens({ balances }: { balances?: Record<string, string> }) {
   const shown = all ? rows : rows.slice(0, SHOWN)
   const more = rows.length - SHOWN
   const noSolana = !useMySolana().length
+  const dismissed = useHomePrefs().dismissed ?? []
   return (
     <div>
       <div className="flex items-center justify-between gap-2">
@@ -274,10 +285,15 @@ function Tokens({ balances }: { balances?: Record<string, string> }) {
           )}
         </div>
       )}
-      {noSolana && (
-        <Link to="/app/solana" className="mt-2 flex items-center gap-2 px-1 text-xs font-medium text-dim hover:text-fg">
-          <TokenLogo symbol="SOL" /> Add your Solana wallet to see your SOL here
-        </Link>
+      {noSolana && !dismissed.includes('solana') && (
+        <div className="mt-2 flex items-center gap-2 px-1">
+          <Link to="/app/solana" className="flex flex-1 items-center gap-2 text-xs font-medium text-dim hover:text-fg">
+            <TokenLogo symbol="SOL" /> Add your Solana wallet to see your SOL here
+          </Link>
+          <button type="button" onClick={() => setHomePrefs({ dismissed: [...dismissed, 'solana'] })} aria-label="Hide this" title="Hide this" className="grid size-8 place-items-center rounded-full text-faint hover:bg-raise hover:text-fg">
+            <X className="size-3.5" />
+          </button>
+        </div>
       )}
     </div>
   )
@@ -331,7 +347,7 @@ function Trend({ now, rows, worth }: { now: number | null; rows: Row[] | null; w
     <div className="relative mt-4">
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex items-center gap-3 rounded-full text-left" title="Tap to see what changed">
         <span className="[&_svg]:h-8 [&_svg]:w-28">
-          <Sparkline values={points.map((p) => Math.max(0, p))} up={change >= 0} />
+          <Sparkline quiet values={points.map((p) => Math.max(0, p))} up={change >= 0} />
         </span>
         <span className={cx('text-sm font-medium tabular-nums', change >= 0 ? 'text-mint' : 'text-bad')}>
           {signed(change)}

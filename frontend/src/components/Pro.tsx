@@ -127,6 +127,17 @@ const SIZES = {
   xl: { main: 'text-5xl sm:text-6xl', minor: 'text-[0.5em]', sub: 'text-sm' },
 }
 
+/** Naira inline, in the same shape as Amount: the kobo smaller and lighter. One format for naira everywhere. */
+export function Naira({ n, className }: { n: number; className?: string }) {
+  const [whole, minor] = ngnParts(n)
+  return (
+    <span className={cx('tabular-nums', className)}>
+      {n < 0 && '−'}₦{whole}
+      {minor && <span className="text-[0.78em] font-medium opacity-55">.{minor}</span>}
+    </span>
+  )
+}
+
 /**
  * Money, one way everywhere: naira first with the kobo smaller, figures that line up, a green
  * "+" for money in and nothing for money out, and the token amount as a quiet second line.

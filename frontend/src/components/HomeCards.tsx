@@ -16,7 +16,7 @@ import { daysUntil, usePeopleExtras } from '../lib/peopleExtras'
 import { short, stellar, type MonthKind } from '../lib/stellar'
 import { useNgnRate } from '../lib/worth'
 import { DISMISSED, PAID_ONCE, canPrompt, installed, isIos, onInstallChange, promptInstall } from '../lib/install'
-import { Avatar } from './Pro'
+import { Avatar, Naira } from './Pro'
 import { ngnWhole } from '../lib/format'
 
 const naira = ngnWhole
@@ -204,11 +204,11 @@ export function MonthSummary({ className }: { className?: string }) {
           <div className="mt-2 grid grid-cols-2 gap-3">
             <Link to="/app/history?filter=in" className="rounded-2xl bg-raise/60 px-3.5 py-3 transition-colors hover:bg-raise">
               <p className="text-xs text-dim">Money in</p>
-              <p className="mt-0.5 font-display text-[clamp(1rem,5.4vw,1.25rem)] font-semibold text-mint tabular-nums [overflow-wrap:anywhere]">{money(s.inUsd)}</p>
+              <p className="mt-0.5 font-display text-[clamp(1rem,5.4vw,1.25rem)] font-semibold text-mint tabular-nums [overflow-wrap:anywhere]">{rate ? <Naira n={s.inUsd * rate} /> : money(s.inUsd)}</p>
             </Link>
             <Link to="/app/history?filter=out" className="rounded-2xl bg-raise/60 px-3.5 py-3 transition-colors hover:bg-raise">
               <p className="text-xs text-dim">Money out</p>
-              <p className="mt-0.5 font-display text-[clamp(1rem,5.4vw,1.25rem)] font-semibold tabular-nums [overflow-wrap:anywhere]">{money(s.outUsd)}</p>
+              <p className="mt-0.5 font-display text-[clamp(1rem,5.4vw,1.25rem)] font-semibold tabular-nums [overflow-wrap:anywhere]">{rate ? <Naira n={s.outUsd * rate} /> : money(s.outUsd)}</p>
             </Link>
           </div>
           {/* Each kind once: its name, count and amount, with a bar for its share of the month's money out. */}
@@ -219,7 +219,7 @@ export function MonthSummary({ className }: { className?: string }) {
                   <span className="flex-1 truncate text-dim">
                     {label} <span className="text-xs text-faint">· {s.out[k].count}</span>
                   </span>
-                  <span className="font-medium tabular-nums">{money(s.out[k].usd)}</span>
+                  <span className="font-medium tabular-nums">{rate ? <Naira n={s.out[k].usd * rate} /> : money(s.out[k].usd)}</span>
                 </div>
                 <span className="mt-1 block h-1.5 overflow-hidden rounded-full bg-raise">
                   <motion.span className={cx('block h-full rounded-full', tone)} initial={{ width: 0 }} animate={{ width: `${s.outUsd ? (s.out[k].usd / s.outUsd) * 100 : 0}%` }} transition={{ duration: 0.6 }} />

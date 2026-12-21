@@ -33,6 +33,10 @@ export interface HomePrefs {
   shortcuts: string[]
   layout: 'full' | 'simple'
   pinned: string[]
+  /** The balance card: always dark, or following the app's light or dark theme. */
+  card?: 'dark' | 'theme'
+  /** Hidden prompts, by name, so they don't come back every visit. */
+  dismissed?: string[]
 }
 const KEY = 'klyro.home'
 const DEFAULTS: HomePrefs = { shortcuts: ['/app/pay', '/app/receive', '/app/buy', '/app/bills'], layout: 'full', pinned: [] }
@@ -64,8 +68,9 @@ export function CustomizeHome({ compact = false }: { compact?: boolean }) {
   return (
     <>
       {compact ? (
-        <button onClick={() => (setPicked(p.shortcuts), setOpen(true))} aria-label="Customise Home" title="Customise Home" className="grid size-10 place-items-center rounded-full border border-line bg-raise/60 text-dim transition-colors hover:text-fg">
-          <Settings2 className="size-4" />
+        <button onClick={() => (setPicked(p.shortcuts), setOpen(true))} title="Customise Home" className="inline-flex h-10 items-center gap-1.5 rounded-full border border-line bg-raise/60 px-3.5 text-sm font-medium text-dim transition-colors hover:text-fg">
+          <Settings2 className="size-4" /> <span className="hidden sm:inline">Edit</span>
+          <span className="sr-only sm:hidden">Customise Home</span>
         </button>
       ) : (
         <button onClick={() => (setPicked(p.shortcuts), setOpen(true))} className="inline-flex items-center gap-1 text-xs font-medium text-dim hover:text-fg">
@@ -86,6 +91,17 @@ export function CustomizeHome({ compact = false }: { compact?: boolean }) {
                 ]}
               />
               <p className="mt-1.5 text-xs text-dim">Simple keeps your balance, shortcuts and recent payments, and hides the rest.</p>
+            </div>
+            <div>
+              <p className="micro mb-2 text-dim">Balance card</p>
+              <Segmented
+                value={p.card ?? 'dark'}
+                onChange={(v) => setHomePrefs({ card: v })}
+                options={[
+                  { value: 'dark', label: 'Always dark' },
+                  { value: 'theme', label: 'Match the app' },
+                ]}
+              />
             </div>
             <div>
               <p className="micro mb-2 text-dim">Shortcuts: pick four ({picked.length} of 4)</p>
