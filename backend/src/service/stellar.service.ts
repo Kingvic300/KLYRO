@@ -39,6 +39,7 @@ import { assess } from './stellar/risk'
 import { MIN_STARTING_XLM, openActivation } from './stellar/activations'
 import { insights, monthSummary, search, wrapped } from './stellar/insights'
 import { lastUpkeep } from './stellar/upkeep'
+import { memoRequired } from './stellar/memo-required'
 import { transparency } from './stellar/transparency'
 import { createStarknetAccount, walletAccount } from './starknet/wallet'
 import { jointChallenge } from '../gateway/joint'
@@ -643,15 +644,16 @@ export class StellarService {
       }
       a = { type: 'batch', transfers: [...transfers, ...(carried > 0n ? [{ asset: feeAsset, to: n.paymaster.publicKey(), amount: fromUnits(carried) }] : [])] }
     }
-    const [known, exists] = await Promise.all([
+    const [known, exists, memos] = await Promise.all([
       knownRecipients(ctx, i.account),
       Promise.all(counterparties(a).map(async (x) => [x, await accountExists(n, x)] as const)).then(Object.fromEntries),
+      memoRequired(ctx, n, counterparties(a).filter((x) => x !== n.paymaster.publicKey())),
     ])
     known.add(n.paymaster.publicKey()) // the fee goes to Klyro's paymaster: never a "new recipient"
     const merchants = await verifiedMerchants(ctx, counterparties(a))
     for (const m of merchants.keys()) known.add(m)
     const risks = [
-      ...[...merchants.values()].map((m) => ({ level: 'info' as const, code: 'verified_merchant', title: `Verified merchant: ${m.name}`, explain: 'Klyro checked that this address belongs to this business.' })),...assess({ n, account: i.account, state, action: a, knownRecipients: known, exists, feeTo: n.paymaster.publicKey() })]
+      ...[...merchants.values()].map((m) => ({ level: 'info' as const, code: 'verified_merchant', title: `Verified merchant: ${m.name}`, explain: 'Klyro checked that this address belongs to this business.' })),...assess({ n, account: i.account, state, action: a, knownRecipients: known, exists, memoRequired: memos, feeTo: n.paymaster.publicKey() })]
     // Paying Klyro for your own cash-out or bridge: the "large transfer" and "no limit" nudges are
     // about strangers' addresses. The review names the bank account or destination instead.
     if (activation)

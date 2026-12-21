@@ -24,6 +24,8 @@ export interface RiskInput {
   knownRecipients: Set<string>
   /** Whether each counterparty exists on-chain (G accounts) or is a deployed contract (C). */
   exists: Record<string, boolean>
+  /** Plain G addresses that need a memo (exchange deposit accounts), with the exchange's name or ''. */
+  memoRequired?: Record<string, string>
   /** Klyro's fee account: transfers to it are fees, so they count toward balance and limits but not toward "large" or "no limit". */
   feeTo?: string
 }
@@ -42,6 +44,8 @@ export function assess(i: RiskInput): Risk[] {
 
   for (const to of counterparties(a)) {
     if (n.denylist.has(to) || n.denylist.has(baseAccount(to))) add('block', 'denylisted', `${short(to)} is a known drainer`, 'This address is on Klyro\'s list of addresses that steal funds. Nothing will be signed.')
+    if (i.memoRequired && to in i.memoRequired)
+      add('block', 'memo_required', `${i.memoRequired[to] || 'This address'} needs a memo`, `${short(to)} is an exchange deposit address shared by all its customers. The exchange tells deposits apart by the memo, so without one your money can be lost. Copy the memo from the exchange's deposit page and add it in the Memo field.`)
     if (to === account) add('block', 'self', 'Sending to yourself', 'The recipient is this same account.')
     if (state.allowlistOn && !state.allowlist.includes(to)) add('block', 'not_allowlisted', `${short(to)} is not on your allowlist`, 'Your allowlist is on, so the account will refuse this. Add the address first if you trust it.')
     if (i.exists[to] === false)

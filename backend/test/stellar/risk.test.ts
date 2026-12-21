@@ -167,3 +167,18 @@ describe('EVM smart wallet address', async () => {
     expect(cd.length).toBe(2 + 8 + 64 * 5 + 128) // selector, offset, nonce, length, item offset, item length, 64 bytes
   })
 })
+
+describe('exchange addresses that need a memo', () => {
+  const exchange = Keypair.random().publicKey()
+  const send = (to: string, memo: Record<string, string>) =>
+    assess({ n, account, state: state(), action: stellarAction.parse({ type: 'transfer', asset: 'USDC', to, amount: '5' }), knownRecipients: new Set([to]), exists: { [to]: true }, memoRequired: memo })
+
+  it('blocks a plain address that needs a memo, naming the exchange', () => {
+    const r = send(exchange, { [exchange]: 'Binance Deposits' })
+    expect(codes(r, 'block')).toContain('memo_required')
+    expect(r.find((x) => x.code === 'memo_required')!.title).toBe('Binance Deposits needs a memo')
+  })
+  it('leaves other addresses alone', () => {
+    expect(codes(send(friend, { [exchange]: '' }))).not.toContain('memo_required')
+  })
+})

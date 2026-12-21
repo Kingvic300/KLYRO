@@ -23,6 +23,7 @@ export const CHANGELOG: Entry[] = [
   {
     date: '2026-12-21',
     items: [
+      app('added', 'Exchange memo check', 'Sending to an exchange deposit address without its memo is now stopped before you approve, with the exchange’s name. Add the memo from the exchange’s deposit page and send again.'),
       app('added', 'Buy on an exchange instead', 'If the NIN check fails or buying with naira is off, Buy shows how to fund your wallet from an exchange: buy USDC or XLM there and withdraw on Stellar to your address and memo.'),
       app('added', 'Transparency page', 'klyro.usestakesync.xyz/transparency shows the contracts that run every wallet, the fee payer’s balance, how many wallets and payments there are, how naira orders ended, and anything paused. Each address links to a Stellar explorer.'),
       app('added', 'Your year', 'A summary of your year in dollars: money in and out, people paid, your busiest month and what the naira did. Save it as a PDF for your records.'),
