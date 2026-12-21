@@ -1,5 +1,5 @@
 /** Every navigation entry of the wallet, used by the sidebar, the phone tabs and the command palette. */
-import { Activity, ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Receipt, BookUser, Code2, Coins, Gift, History, LineChart, Repeat, Settings, ShieldCheck, Sparkles, type LucideIcon } from 'lucide-react'
+import { Activity, ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Receipt, BookUser, Code2, Coins, Gift, History, LineChart, Repeat, Settings, ShieldCheck, type LucideIcon } from 'lucide-react'
 import { HomeIcon, ReceiveIcon, SendIcon } from '../../components/NavIcons'
 
 export type NavItem = { to: string; label: string; icon: LucideIcon; end?: boolean; match?: string[]; soon?: boolean }
@@ -40,8 +40,6 @@ export const groups: { name: string; items: NavItem[] }[] = [
       { to: '/app/solana', label: 'Solana tokens', icon: Coins },
       { to: '/app/rates', label: 'Dollar rate', icon: LineChart },
       developers,
-      // Wrapped is a December thing: in the menu only then. The page itself stays open all year.
-      ...(new Date().getMonth() === 11 ? [{ to: '/app/wrapped', label: 'Your year', icon: Sparkles }] : []),
       { to: '/app/invite', label: 'Invite friends', icon: Gift },
     ],
   },
