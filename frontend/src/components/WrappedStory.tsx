@@ -430,7 +430,7 @@ export function WrappedBanner() {
   const [hidden, setHidden] = useState(() => localStorage.getItem(key) === '1')
   if (!wrappedSeason() || hidden) return null
   return (
-    <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} className="rounded-[22px] bg-acid text-on-acid lg:col-span-3">
+    <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} className="rounded-hero bg-acid text-on-acid lg:col-span-3">
       <div className="flex items-center gap-3 py-3 pr-2 pl-4 sm:gap-4 sm:py-4 sm:pr-3 sm:pl-5">
         <span className="hidden size-10 shrink-0 place-items-center rounded-2xl bg-black/15 sm:grid">
           <Sparkles className="size-5" />

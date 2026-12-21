@@ -408,7 +408,7 @@ export default function Onboard() {
           initial={{ opacity: 0, scale: 0.98 }}
           animate={{ opacity: 1, scale: 1 }}
           transition={{ duration: 0.8, ease, delay: 0.1 }}
-          className="theme-dark relative hidden flex-col justify-between overflow-hidden rounded-[28px] bg-panel p-10 text-fg lg:flex xl:p-14"
+          className="theme-dark relative hidden flex-col justify-between overflow-hidden rounded-hero bg-panel p-10 text-fg lg:flex xl:p-14"
         >
           <div className="relative flex flex-1 items-center justify-center">
             <Core mode={busy ? 'scan' : done ? 'ok' : 'idle'} className="w-full max-w-[340px]" />

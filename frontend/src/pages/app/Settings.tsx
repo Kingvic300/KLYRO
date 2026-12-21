@@ -428,7 +428,7 @@ export default function Settings() {
   return (
     <>
       {/* Profile */}
-      <motion.div variants={rise} className="theme-dark relative mb-8 overflow-hidden rounded-[28px] bg-panel p-6 text-fg sm:p-8">
+      <motion.div variants={rise} className="theme-dark relative mb-8 overflow-hidden rounded-hero bg-panel p-6 text-fg sm:p-8">
         <div className="relative flex flex-wrap items-center gap-5">
           <button type="button" onClick={() => stellarAddress && setPanel('face')} disabled={!stellarAddress} aria-label="Choose your face" className="rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-acid enabled:cursor-pointer">
             <Avatar seed={stellarAddress ?? account.passkey.label} name={account.passkey.label} size={64} />

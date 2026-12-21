@@ -121,7 +121,7 @@ function BalanceCard({ balances, feesOwed, rows, simple, updatedAt }: { balances
   // If a price is missing, show what is priced rather than nothing.
   const ngn = w.ngn ?? (w.rate ? w.rows.reduce((n, r) => n + (r.usd ?? 0), 0) * w.rate : null)
   return (
-    <motion.section variants={rise} className="theme-dark relative overflow-hidden rounded-[28px] bg-panel p-5 text-fg shadow-[var(--k-shadow)] sm:p-7 lg:col-span-3">
+    <motion.section variants={rise} className="theme-dark relative overflow-hidden rounded-hero bg-panel p-5 text-fg shadow-[var(--k-shadow)] sm:p-7 lg:col-span-3">
       <div aria-hidden className="pointer-events-none absolute -top-24 -right-20 size-72 rounded-full bg-acid/10 blur-3xl" />
       {/* Balance, actions, rate and movers on the left; the month and tokens beside them on wide screens, under them on phones. */}
       <div className="relative grid gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:gap-8">

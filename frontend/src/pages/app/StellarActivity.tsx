@@ -487,7 +487,7 @@ export default function HistoryPage() {
       </Link>
       <h1 className="font-display text-2xl font-semibold tracking-tight sm:text-3xl">History</h1>
       <StellarGate>
-        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="card mt-5 rounded-[24px] p-3 sm:p-5">
+        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="card mt-5 p-3 sm:p-5">
           <HistoryBody filter={filter} setFilter={(x) => setParams(x === 'all' ? {} : { filter: x }, { replace: true })} />
         </motion.div>
       </StellarGate>

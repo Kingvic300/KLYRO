@@ -318,7 +318,7 @@ function PublicView({ input, setInput, submit, connect, error, loading, data, ch
 
       {data && (
         <div ref={table} className="space-y-6">
-          <div className="grid gap-px overflow-hidden rounded-3xl bg-line sm:grid-cols-3">
+          <div className="grid gap-px overflow-hidden rounded-card bg-line sm:grid-cols-3">
             {[
               ['Listed value', money(paper || data.totalUsd), `${short(data.address)} on Solana`],
               ['Would fetch if sold', ok.length ? money(real) : '…', waiting > 0 ? `checking ${waiting} more` : `${ok.length} token${ok.length === 1 ? '' : 's'} checked`],
@@ -372,7 +372,7 @@ function PublicView({ input, setInput, submit, connect, error, loading, data, ch
 function TokenTable({ title, note, tokens, checks, money, empty }: { title: string; note?: string; tokens: SolanaToken[]; checks: Record<string, SellCheck | null>; money: (n: number) => string; empty?: string }) {
   const [open, setOpen] = useState('')
   return (
-    <section className="overflow-hidden rounded-3xl border border-line">
+    <section className="card overflow-hidden">
       <header className="flex items-baseline justify-between gap-3 border-b border-line px-5 py-4 sm:px-8">
         <h2 className="font-display text-xl font-semibold">{title}</h2>
         {note && <p className="max-w-xl text-right text-xs text-dim">{note}</p>}

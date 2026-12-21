@@ -8,6 +8,11 @@
   --font-sans: 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
 
+  /* One radius scale for surfaces: hero (the big dark cards), card (every other card), tile (a box inside a card). */
+  --radius-hero: 28px;
+  --radius-card: 20px;
+  --radius-tile: 16px;
+
   --color-ink: var(--k-ink);
   --color-panel: var(--k-panel);
   --color-raise: var(--k-raise);
@@ -342,7 +347,7 @@
   .card {
     background: var(--k-panel);
     border: 1px solid var(--k-line);
-    border-radius: 20px;
+    border-radius: var(--radius-card);
     box-shadow: var(--k-shadow-1);
   }
   /* Dialogs and sheets float above everything. */

@@ -73,7 +73,7 @@ export default function Rates() {
       </div>
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] xl:items-start">
         <div className="space-y-6">
-          <motion.section variants={rise} className="theme-dark relative overflow-hidden rounded-[28px] bg-panel p-6 text-fg sm:p-8">
+          <motion.section variants={rise} className="theme-dark relative overflow-hidden rounded-hero bg-panel p-6 text-fg sm:p-8">
             <div className="relative flex flex-wrap items-end justify-between gap-4">
               <div>
                 <p className="text-sm text-dim">{unit(coin)} today</p>

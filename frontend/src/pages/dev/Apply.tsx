@@ -44,7 +44,7 @@ export default function Apply() {
     <DevShell>
       <div className="space-y-6">
         {/* Hero: what this is and how access works */}
-        <section className="theme-dark relative overflow-hidden rounded-[28px] bg-panel p-6 text-fg sm:p-10">
+        <section className="theme-dark relative overflow-hidden rounded-hero bg-panel p-6 text-fg sm:p-10">
           <div className="relative grid gap-10 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:items-end">
             <div>
               <span className="inline-flex items-center gap-2 rounded-full border border-line px-3 py-1 text-xs font-medium text-dim">

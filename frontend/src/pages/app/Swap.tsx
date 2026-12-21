@@ -270,7 +270,7 @@ function TokenSheet({ side, current, tokens, held = [], onHeld, btcHeld, onBtc, 
 /** `onMax`: the balance becomes a button that puts all of it in. */
 export function Side({ label, asset, value, balance, dark, onPick, onMax }: { label: string; asset: string; value: ReactNode; balance?: string; dark?: boolean; onPick?: () => void; onMax?: () => void }) {
   return (
-    <div className={cx('rounded-3xl p-5 sm:p-6', dark ? 'theme-dark bg-panel text-fg' : 'bg-raise')}>
+    <div className={cx('rounded-card p-5 sm:p-6', dark ? 'theme-dark bg-panel text-fg' : 'bg-raise')}>
       <div className="flex items-center justify-between gap-3">
         <p className="micro">{label}</p>
         {balance !== undefined &&

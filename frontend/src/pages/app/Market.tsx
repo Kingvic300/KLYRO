@@ -121,7 +121,7 @@ function Headline({ rows, onOpen }: { rows: MdRow[]; onOpen: (id: string) => voi
   return (
     <div className="-mx-5 flex snap-x snap-mandatory gap-3 overflow-x-auto px-5 pb-1 [scrollbar-width:none] sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0">
       {rows.slice(0, 3).map((r) => (
-        <button key={r.coinId} onClick={() => onOpen(r.coinId)} className="group min-w-[80%] snap-start rounded-3xl bg-raise p-4 text-left sm:min-w-0 transition hover:-translate-y-0.5 hover:bg-raise/70 focus-visible:ring-2 focus-visible:ring-fg/30">
+        <button key={r.coinId} onClick={() => onOpen(r.coinId)} className="group min-w-[80%] snap-start rounded-card bg-raise p-4 text-left sm:min-w-0 transition hover:-translate-y-0.5 hover:bg-raise/70 focus-visible:ring-2 focus-visible:ring-fg/30">
           <span className="flex items-center gap-2.5">
             <Coin r={r} />
             <span className="font-medium">{r.name}</span>
@@ -183,7 +183,7 @@ function Rail({ trending, gainers, losers, onOpen }: { trending?: MdTrending[]; 
   const list = (title: string, icon: ReactNode, rows: (MdRow | MdTrending)[] | undefined) => (
     <Panel>
       <h3 className="mb-2 flex items-center gap-1.5 px-1 text-sm font-medium">{icon}{title}</h3>
-      {!rows ? <Skeleton className="h-24 w-full" /> : rows.length === 0 ? <p className="px-1 text-sm text-dim">Nothing right now.</p> : (
+      {!rows ? <Skeleton className="h-24 w-full" /> : rows.length === 0 ? <p className="px-1 text-sm text-dim">Nothing right now. This list refreshes every few minutes.</p> : (
         <ul>
           {rows.slice(0, 5).map((r) => (
             <li key={r.coinId}>
@@ -377,7 +377,7 @@ export default function Market() {
     <div>
       <PageHead title="Market" actions={<Button variant="ghost" onClick={() => (top.retry(), list.retry())} aria-label="Refresh"><RefreshCw size={14} className={list.loading ? 'animate-spin' : ''} /></Button>} />
       {top.data && <MarketMood rows={top.data.data as MdRow[]} />}
-      <div className="mb-5">{top.data ? <Headline rows={top.data.data as MdRow[]} onOpen={setOpen} /> : top.error ? null : <div className="-mx-5 flex gap-3 overflow-hidden px-5 sm:mx-0 sm:grid sm:grid-cols-3 sm:px-0">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-36 min-w-[80%] rounded-3xl sm:min-w-0" />)}</div>}</div>
+      <div className="mb-5">{top.data ? <Headline rows={top.data.data as MdRow[]} onOpen={setOpen} /> : top.error ? null : <div className="-mx-5 flex gap-3 overflow-hidden px-5 sm:mx-0 sm:grid sm:grid-cols-3 sm:px-0">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-36 min-w-[80%] rounded-card sm:min-w-0" />)}</div>}</div>
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <section className="min-w-0">
           <div className="mb-3 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">

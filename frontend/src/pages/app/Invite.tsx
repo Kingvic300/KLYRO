@@ -33,7 +33,7 @@ function InviteInner() {
   return (
     <PullToRefresh onRefresh={list.reload}>
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] xl:items-start">
-        <motion.section variants={rise} className="theme-dark relative overflow-hidden rounded-[28px] bg-panel p-6 text-fg sm:p-10">
+        <motion.section variants={rise} className="theme-dark relative overflow-hidden rounded-hero bg-panel p-6 text-fg sm:p-10">
           <div className="relative flex flex-col gap-8 md:flex-row md:items-center">
             <div className="min-w-0 flex-1">
               <span className="grid size-12 place-items-center rounded-2xl bg-acid text-on-acid">

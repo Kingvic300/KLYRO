@@ -103,7 +103,7 @@ function Story({ w }: { w: W }) {
   return (
     <motion.div initial="hidden" animate="show" className="print-doc grid gap-5 lg:grid-cols-3">
       <AnimatePresence>{playing && <WrappedStory w={w} naira={naira} onClose={stopPlaying} />}</AnimatePresence>
-      <button onClick={() => (sound.unlock(), setPlaying(true))} className="no-print group relative flex items-center gap-4 overflow-hidden rounded-[24px] bg-acid p-5 text-left text-on-acid lg:col-span-3">
+      <button onClick={() => (sound.unlock(), setPlaying(true))} className="no-print group relative flex items-center gap-4 overflow-hidden rounded-hero bg-acid p-5 text-left text-on-acid lg:col-span-3">
         <span aria-hidden className="absolute -top-14 -right-8 size-44 rounded-full bg-black/10" />
         <span className="relative grid size-12 place-items-center rounded-full bg-black text-white transition-transform group-hover:scale-105">
           <Play className="size-5 fill-current" />

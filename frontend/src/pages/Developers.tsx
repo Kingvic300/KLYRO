@@ -26,7 +26,7 @@ function highlight(code: string) {
 export function Snippet({ code, file }: { code: string; file?: string }) {
   const [done, setDone] = useState(false)
   return (
-    <div className="theme-dark overflow-hidden rounded-[20px] border border-line bg-panel text-fg shadow-[var(--k-shadow)]">
+    <div className="theme-dark overflow-hidden rounded-card border border-line bg-panel text-fg shadow-[var(--k-shadow)]">
       <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
         <span className="font-mono text-xs text-dim">{file ?? 'ts'}</span>
         <button
@@ -505,7 +505,7 @@ function Playground() {
         ))}
         <li className="px-1 pt-2 text-xs leading-relaxed text-faint">The demo wallet is a PIN key (2580) kept in memory on this page. Nothing is saved or sent.</li>
       </ul>
-      <div className="theme-dark min-w-0 overflow-hidden rounded-[20px] border border-line bg-panel text-fg">
+      <div className="theme-dark min-w-0 overflow-hidden rounded-card border border-line bg-panel text-fg">
         <div className="flex items-center justify-between border-b border-line px-4 py-2.5 font-mono text-xs text-dim">
           <span>output</span>
           {wallet && <span className="truncate">wallet {wallet.address.slice(0, 6)}…</span>}
