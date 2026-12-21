@@ -92,6 +92,8 @@ export interface State {
   watchlist: string[]
   /** Average entry price in USD per asset symbol, for unrealized P&L. */
   costBasis: Record<string, number>
+  /** A monthly spending budget in US dollars, kept on this device only. Null: none set. */
+  monthlyBudgetUsd: number | null
   /** Daily net-worth snapshots (USD), one per UTC day, newest last. */
   netWorth: { day: string; usd: number }[]
   /** A passkey made only for Stellar (a wallet created inside another app through Klyro Connect). */
@@ -181,6 +183,7 @@ const initial: State = {
   watchWallets: [],
   watchlist: ['stellar', 'usd-coin', 'bitcoin'],
   costBasis: {},
+  monthlyBudgetUsd: null,
   netWorth: [],
   stellarContacts: [],
   claimLinks: [],

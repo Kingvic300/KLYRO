@@ -57,6 +57,9 @@ The live list of networks and what each can do is in "Live facts" below. Trust i
   checked first) and Bills (airtime, data, electricity, TV where the provider supports them).
 - Swap: change one token for another inside your wallet. Coins held in the Base or Monad wallet (MON, ETH, USDC) can also be swapped into USDC in your Klyro balance; a cross-chain swap network does it and refunds to that wallet if it cannot finish.
 - Move all to USDC: a button on the Tokens page swaps all your XLM (on Stellar) and SUI (on Sui) into USDC on the same network, keeping a little of each for fees. Each swap is shown first and approved with your passkey. Coins on other chains are not moved; use Swap for those.
+- Your year (menu, Explore): a summary of the year in dollars: money in and out, people paid, busiest month, biggest payment, swaps, and how the naira price of $1 moved. Only the account owner sees it; the WhatsApp share text never includes amounts or names.
+- Monthly budget: on the This month card, set a dollar budget and see how much is left. It is kept on the device only and never blocks a payment.
+- Receipts show each payment in naira at that day's market rate, for people who keep records in naira.
 - Cross-chain: send USDC to another network.
 - Recipients: people and accounts you pay often.
 - Automations: rules that run by themselves. "Split incoming" sends a share of money that arrives

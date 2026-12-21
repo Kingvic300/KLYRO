@@ -225,8 +225,75 @@ export function MonthSummary({ className }: { className?: string }) {
             ))}
             {!s.outUsd && <li className="text-dim">Nothing sent {offset === 0 ? 'this month' : `in ${name}`}.</li>}
           </ul>
+          {offset === 0 && <Budget spent={s.outUsd} money={money} />}
         </>
       )}
+    </div>
+  )
+}
+
+/**
+ * This month's money out against a budget you set. Kept on this device; nothing is blocked, it only
+ * shows where you are. Bills and cash-outs count, as they do in the month's money out.
+ */
+function Budget({ spent, money }: { spent: number; money: (usd: number) => string }) {
+  const budget = useStore((st) => st.monthlyBudgetUsd)
+  const [editing, setEditing] = useState(false)
+  const [text, setText] = useState('')
+  const save = () => {
+    const v = Number(text.replace(/[$,\s]/g, ''))
+    setState((st) => ({ ...st, monthlyBudgetUsd: v > 0 ? Math.round(v * 100) / 100 : null }))
+    setEditing(false)
+  }
+  if (editing)
+    return (
+      <form
+        className="mt-4 flex items-center gap-2"
+        onSubmit={(e) => {
+          e.preventDefault()
+          save()
+        }}
+      >
+        <label className="sr-only" htmlFor="budget">
+          Monthly budget in dollars
+        </label>
+        <span className="text-sm text-dim">$</span>
+        <input id="budget" autoFocus inputMode="decimal" placeholder="e.g. 200" value={text} onChange={(e) => setText(e.target.value)} className="h-9 w-28 rounded-lg border border-line bg-ink px-2 font-mono text-sm" />
+        <Button type="submit" variant="primary" className="h-9 px-4">
+          Save
+        </Button>
+        <Button type="button" className="h-9 px-3" onClick={() => setEditing(false)}>
+          Cancel
+        </Button>
+      </form>
+    )
+  if (!budget)
+    return (
+      <button onClick={() => (setText(''), setEditing(true))} className="mt-4 text-sm text-dim underline underline-offset-2 hover:text-fg">
+        Set a monthly budget
+      </button>
+    )
+  const used = spent / budget
+  const left = budget - spent
+  return (
+    <div className="mt-4">
+      <div className="flex items-center justify-between gap-2 text-sm">
+        <span className="text-dim">
+          Budget: {money(spent)} of {money(budget)}
+        </span>
+        <span className="flex items-center gap-3">
+          <span className={cx('font-medium tabular-nums', used > 1 ? 'text-bad' : used >= 0.8 ? 'text-warn' : 'text-mint')}>{left >= 0 ? `${money(left)} left` : `${money(-left)} over`}</span>
+          <button onClick={() => (setText(String(budget)), setEditing(true))} className="text-xs text-dim underline underline-offset-2 hover:text-fg">
+            Change
+          </button>
+          <button onClick={() => setState((st) => ({ ...st, monthlyBudgetUsd: null }))} className="text-xs text-dim underline underline-offset-2 hover:text-fg">
+            Remove
+          </button>
+        </span>
+      </div>
+      <div className="mt-2 h-2 overflow-hidden rounded-full bg-raise" role="progressbar" aria-label="Budget used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, Math.round(used * 100))}>
+        <motion.span className={cx('block h-full rounded-full', used > 1 ? 'bg-bad' : used >= 0.8 ? 'bg-warn' : 'bg-mint')} initial={{ width: 0 }} animate={{ width: `${Math.min(100, used * 100)}%` }} transition={{ duration: 0.6 }} />
+      </div>
     </div>
   )
 }
