@@ -51,6 +51,8 @@ type Slide = {
   pill?: string
   months?: number[]
   busiest?: number
+  /** A ranking, largest first: each place smaller than the one above, with a bar against number one. */
+  ranks?: { name: string; usd: number; count: number }[]
   layout: 0 | 1 | 2 | 3 | 4
 }
 
@@ -60,9 +62,14 @@ function slidesFor(w: Wrapped, naira: { start: number; end: number } | null): Sl
   if (w.receivedCount)
     s.push({ kicker: 'Money in', count: { value: w.receivedUsd, kind: 'usd' }, line: `came in over ${w.receivedCount} payment${w.receivedCount === 1 ? '' : 's'}.`, pill: w.topSender ? `Most from ${who(w.topSender.address)}` : undefined, layout: 1 })
   if (w.sentCount) s.push({ kicker: 'Money out', count: { value: w.sentUsd, kind: 'usd' }, line: `went out in ${w.sentCount} payment${w.sentCount === 1 ? '' : 's'}, bills and cash-outs.`, layout: 2 })
-  if (w.people) {
-    const top = w.topRecipients[0]
-    s.push({ kicker: 'People you paid', count: { value: w.people, kind: 'int' }, line: top ? `Your number one, ${top.count} time${top.count === 1 ? '' : 's'}:` : undefined, pill: top ? who(top.address) : undefined, layout: 3 })
+  if (w.people) s.push({ kicker: 'People you paid', count: { value: w.people, kind: 'int' }, line: `different ${w.people === 1 ? 'person' : 'people'} got money from you this year.`, layout: 3 })
+  const top = w.topRecipients[0]
+  if (top) {
+    s.push({
+      kicker: 'Who you sent the most to',
+      ranks: w.topRecipients.slice(0, 5).map((r) => ({ name: who(r.address), usd: r.usd, count: r.count })),
+      layout: 1,
+    })
   }
   if (w.busiestMonth) s.push({ kicker: 'Your busiest month', lines: [LONG[w.busiestMonth.month]], line: `${w.busiestMonth.count} payments and swaps.`, months: w.months.map((m) => m.count), busiest: w.busiestMonth.month, layout: 4 })
   if (w.biggest)
@@ -103,6 +110,8 @@ function SlideView({ s, theme }: { s: Slide; theme: Theme }) {
         .from('.k-word', { yPercent: 110, rotate: 4, stagger: 0.08, duration: d(1.1) }, 0.2)
       if (s.months) tl.from('.k-bar', { scaleY: 0, transformOrigin: '50% 100%', stagger: 0.04, duration: d(0.7), ease: 'back.out(1.6)' }, 0.35)
       if (s.line) tl.from('.k-line', { y: 24, opacity: 0, duration: d(0.8) }, 0.55)
+      if (s.ranks?.length)
+        tl.from('.k-rank', { y: 40, opacity: 0, stagger: 0.16, duration: d(0.9) }, 0.2).from('.k-rankbar', { scaleX: 0, transformOrigin: '0 50%', stagger: 0.16, duration: d(1.2), ease: 'power3.out' }, 0.45)
       if (s.pill) tl.from('.k-pill', { scale: 0.6, opacity: 0, ease: 'back.out(2)', duration: d(0.7) }, 0.75)
       // The number counts up from zero while it rises.
       const el = root.current?.querySelector<HTMLElement>('.k-count')
@@ -168,6 +177,32 @@ function SlideView({ s, theme }: { s: Slide; theme: Theme }) {
           <p className="k-line mt-[5cqw] max-w-[78cqw] text-[5cqw] leading-snug font-semibold" style={{ color: theme.soft }}>
             {s.line}
           </p>
+        )}
+        {!!s.ranks?.length && (
+          <ol className="mt-[5cqw] space-y-[3.5cqw]">
+            {s.ranks.map((r, k) => {
+              // Number one is the headline; each place after it is a step smaller.
+              const size = [9.5, 7, 5.6, 4.8, 4.8][k]
+              return (
+                <li key={k} className="k-rank">
+                  <div className="flex items-baseline gap-[2.5cqw]" style={{ fontSize: `${size}cqw` }}>
+                    <span className="shrink-0 font-display font-extrabold tabular-nums" style={{ color: theme.soft }}>
+                      {k + 1}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate font-display leading-tight font-extrabold tracking-[-0.02em]">{r.name}</span>
+                  </div>
+                  <div className="mt-[1.4cqw] flex items-center gap-[2.5cqw] text-[3.6cqw] font-semibold tabular-nums" style={{ color: theme.soft }}>
+                    <span className="h-[1.6cqw] min-w-[2cqw] flex-none overflow-hidden rounded-full" style={{ width: `${Math.max(4, (r.usd / s.ranks![0].usd) * 52)}cqw` }}>
+                      <span className="k-rankbar block size-full rounded-full" style={{ background: theme.fg, opacity: k === 0 ? 1 : 0.5 }} />
+                    </span>
+                    <span className="truncate">
+                      {usd(r.usd)}, {r.count} time{r.count === 1 ? '' : 's'}
+                    </span>
+                  </div>
+                </li>
+              )
+            })}
+          </ol>
         )}
         {s.pill && (
           <p className="k-pill mt-[4cqw] inline-flex w-fit max-w-full items-center truncate rounded-full px-[4.5cqw] py-[2.2cqw] text-[4.6cqw] font-bold" style={{ background: theme.fg, color: theme.bg }}>
