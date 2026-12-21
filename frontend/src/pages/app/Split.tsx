@@ -12,6 +12,7 @@ import { findContact, resolveWho } from '../../lib/payees'
 import { setState, uid, useStore, type Split } from '../../lib/store'
 import { AssetPicker } from '../../components/AssetPicker'
 import { Spin } from '../../components/Spin'
+import { GroupExpenses } from '../../components/GroupExpenses'
 
 export default function SplitPage() {
   return (
@@ -21,6 +22,7 @@ export default function SplitPage() {
         <div className="grid items-start gap-5 lg:grid-cols-2">
           <NewSplit />
           <Splits />
+          <GroupExpenses />
         </div>
       </StellarGate>
     </>
