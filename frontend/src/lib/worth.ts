@@ -108,3 +108,31 @@ export function useWorth(holdings: Record<string, number | string> | null | unde
 
 /** Kept for existing callers; same as `ngn` in lib/format. */
 export { ngn as fmtNgn } from './format'
+
+/** The day's market price of USDC in naira and of other coins in dollars, a year back: one request each per page. */
+const pastNgn: { p?: Promise<[number, number][]> } = {}
+const pastUsd: Record<string, Promise<[number, number][]>> = {}
+/** The last daily point at or before `t` (a day's price is stamped at 00:00 UTC). */
+const onDay = (points: [number, number][], t: number) => {
+  let v: number | null = null
+  for (const [pt, pv] of points) if (pt <= t) v = pv
+  return v
+}
+
+/**
+ * What `amount` of `asset` was worth in naira on the day `at`, at that day's market rate (CoinGecko, daily).
+ * Null when the asset has no price history, the date is more than a year back, or the rate can't be read.
+ */
+export async function nairaOn(asset: string, amount: number, at: string): Promise<{ ngn: number; perDollar: number } | null> {
+  const t = new Date(at).getTime()
+  if (!Number.isFinite(t) || !(amount > 0) || Date.now() - t > 364 * 86_400_000) return null
+  pastNgn.p ??= market.ngnHistory(365).then((r) => r.prices, (e) => ((pastNgn.p = undefined), Promise.reject(e)))
+  const perDollar = onDay(await pastNgn.p.catch(() => []), t)
+  if (!perDollar) return null
+  if (asset === 'USDC') return { ngn: amount * perDollar, perDollar }
+  const id = COINGECKO[asset]
+  if (!id) return null
+  pastUsd[id] ??= market.history(id, 365).then((r) => r.prices, (e) => (delete pastUsd[id], Promise.reject(e)))
+  const usd = onDay(await pastUsd[id].catch(() => []), t)
+  return usd ? { ngn: amount * usd * perDollar, perDollar } : null
+}

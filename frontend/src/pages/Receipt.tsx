@@ -8,6 +8,7 @@ import { shareReceipt } from '../lib/receiptImage'
 import { toast, ErrorToast } from '../components/Toast'
 import { txTransitionName } from '../lib/viewTransition'
 import { Spin } from '../components/Spin'
+import { fmtNgn, nairaOn } from '../lib/worth'
 
 type R = Awaited<ReturnType<typeof stellar.receipt>>
 
@@ -17,9 +18,20 @@ export default function Receipt() {
   const [r, setR] = useState<R | null>(null)
   const [error, setError] = useState('')
   const [drawing, setDrawing] = useState(false)
+  // Each payment in naira at its day's market rate, for people who keep records in naira. Missing when there is no rate.
+  const [naira, setNaira] = useState<({ ngn: number; perDollar: number } | null)[]>([])
   useEffect(() => {
     stellar.receipt(hash).then(setR, (e: Error) => setError(e.message))
   }, [hash])
+  useEffect(() => {
+    if (!r) return
+    let live = true
+    Promise.all(r.payments.map((p) => nairaOn(p.asset, Math.abs(Number(p.delta)), r.at).catch(() => null))).then((n) => live && setNaira(n))
+    return () => {
+      live = false
+    }
+  }, [r])
+  const day = r ? new Date(r.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : ''
   const navigate = useNavigate()
   // Came from inside Klyro: back to that screen. Opened from a shared link: the wallet, or the home page.
   const back = () => ((window.history.state?.idx ?? 0) > 0 ? navigate(-1) : navigate(myAddress() ? '/app' : '/'))
@@ -60,6 +72,17 @@ export default function Receipt() {
                         {p.delta.replace('-', '')} {p.asset}
                       </dd>
                     </div>
+                    {naira[i] && (
+                      <div className="flex justify-between gap-3 px-4 py-2.5">
+                        <dt className="text-dim">In naira{n}</dt>
+                        <dd className="text-right">
+                          <span className="font-mono font-medium">{fmtNgn(naira[i]!.ngn)}</span>
+                          <span className="block text-xs text-dim">
+                            Market rate on {day}: ₦{naira[i]!.perDollar.toLocaleString('en-NG', { maximumFractionDigits: 2 })} per $1
+                          </span>
+                        </dd>
+                      </div>
+                    )}
                     <div className="flex justify-between gap-3 px-4 py-2.5">
                       <dt className="text-dim">To{n}</dt>
                       <dd>
@@ -105,7 +128,7 @@ export default function Receipt() {
               onClick={async () => {
                 setDrawing(true)
                 try {
-                  const how = await shareReceipt(r, location.href)
+                  const how = await shareReceipt({ ...r, naira: naira.length === 1 && naira[0] ? `${fmtNgn(naira[0].ngn)} on ${day}` : undefined }, location.href)
                   if (how === 'downloaded') toast.success('Receipt image saved', 'Attach it in WhatsApp, or send the link.')
                 } catch (e) {
                   toast.error('Could not make the image', (e as Error).message)

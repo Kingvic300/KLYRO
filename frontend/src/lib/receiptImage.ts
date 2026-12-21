@@ -13,6 +13,8 @@ export interface ReceiptData {
   payments: { asset: string; delta: string; counterparty: string }[]
   feePaidBy: string
   network: string
+  /** The payment in naira at its day's market rate, already formatted. */
+  naira?: string
 }
 
 const W = 1080
@@ -92,6 +94,7 @@ export async function receiptPng(r: ReceiptData, url: string): Promise<Blob> {
     ...(r.payments.length === 1
       ? [['To', short(r.payments[0].counterparty)] as [string, string]]
       : r.payments.map((p): [string, string] => [`To ${short(p.counterparty)}`, `${p.delta.replace('-', '')} ${p.asset}`])),
+    ...(r.naira ? [['In naira', r.naira] as [string, string]] : []),
     ['From', short(r.from)] as [string, string],
     ['Date', new Date(r.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })] as [string, string],
     ['Network', `Stellar ${r.network}`] as [string, string],
