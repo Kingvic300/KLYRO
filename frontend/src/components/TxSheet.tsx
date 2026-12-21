@@ -4,7 +4,7 @@ import gsap from 'gsap'
 import { useGSAP } from '@gsap/react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowLeft, Banknote, Check, CheckCircle2, Clock, ExternalLink, Flag, Repeat, Share2, X } from 'lucide-react'
+import { ArrowLeft, Banknote, Check, CheckCircle2, Clock, ExternalLink, Flag, Repeat, Share2, X, Heart } from 'lucide-react'
 import { Amount, Avatar } from './Pro'
 import { Button, CopyText, Skeleton, cx } from './ui'
 import { toast } from './Toast'
@@ -189,7 +189,15 @@ function Body({ row, ngn }: { row: Row; ngn: number | null }) {
       </dl>
 
       <div className="grid grid-cols-3 gap-2">
-        <Action icon={<Repeat className="size-4" />} label="Pay again" to={row.again} disabled={!row.again} />
+        {row.dir === 'in' && row.kind === 'transfer' && !row.naira && !row.refund ? (
+          <Action
+            icon={<Heart className="size-4" />}
+            label="Say thanks"
+            onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(`Thank you! I got the ${row.amount ? `${+Number(row.amount).toFixed(2)} ${row.asset}` : 'money'} you sent on Klyro.`)}`, '_blank', 'noopener')}
+          />
+        ) : (
+          <Action icon={<Repeat className="size-4" />} label="Pay again" to={row.again} disabled={!row.again} />
+        )}
         <Action icon={<Share2 className="size-4" />} label="Share" onClick={share} />
         <Action icon={<Flag className="size-4" />} label={dispute?.status === 'open' ? 'Reported' : 'Report'} onClick={() => setReporting(true)} disabled={!row.tx || !me || dispute?.status === 'open'} />
       </div>

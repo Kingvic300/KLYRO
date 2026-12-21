@@ -7,7 +7,7 @@ import { PendingOrders } from '../../components/PendingOrders'
 import { RateCard } from '../../components/RateTools'
 import { motion } from 'motion/react'
 import { ArrowRight, Banknote, ChevronDown, Plus, Receipt } from 'lucide-react'
-import { AsksForYou, BillReminders, InsightsCard, InstallCard, MonthSummary } from '../../components/HomeCards'
+import { AsksForYou, BillReminders, BirthdayCard, InsightsCard, InstallCard, MonthSummary } from '../../components/HomeCards'
 import { SendIcon } from '../../components/NavIcons'
 import { BalanceEye, Money } from '../../components/Privacy'
 import { Amount, PullToRefresh, haptic } from '../../components/Pro'
@@ -66,6 +66,7 @@ function Inner() {
         <BalanceCard balances={state ? balances : undefined} feesOwed={state?.feesOwed} rows={history.tl.data ? history.rows : null} />
         <AsksForYou />
         <BillReminders />
+        <BirthdayCard />
         <InsightsCard />
         <InstallCard />
         <UsernameRenewal />

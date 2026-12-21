@@ -2,8 +2,9 @@ import { NetworkLogo } from '../../components/TokenLogo'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { BookUser, Search, Send, Trash2, UserPlus } from 'lucide-react'
-import { Button, CopyText, Empty, Field, PageHead, Panel, Segmented } from '../../components/ui'
+import { BookUser, Search, Send, Star, Trash2, UserPlus } from 'lucide-react'
+import { Button, CopyText, Empty, Field, PageHead, Panel, Segmented, cx } from '../../components/ui'
+import { setExtra, usePeopleExtras } from '../../lib/peopleExtras'
 import { toast } from '../../components/Toast'
 import { isBase58Address, short } from '../../lib/bytes'
 import { setState, useStore } from '../../lib/store'
@@ -42,6 +43,7 @@ export default function Contacts() {
   const options = chainsFor(addr)
   const chain = picked && options.includes(picked) ? picked : (options[0] ?? null)
   const ok = !!chain && name.trim().length > 0
+  const extras = usePeopleExtras()
   const list = contacts.filter((c) => (c.name + c.address + CHAINS[c.chain ?? 'solana'].name).toLowerCase().includes(q.toLowerCase()))
 
   // Runs once on open: upload any device-only contacts, then adopt the server's list.
@@ -109,7 +111,20 @@ export default function Contacts() {
                           <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-line px-2 py-0.5 text-xs text-dim"><NetworkLogo network={CHAINS[c.chain ?? 'solana'].name} className="size-3.5" />{CHAINS[c.chain ?? 'solana'].name}</span>
                         </span>
                         <CopyText value={c.address} display={short(c.address, 6)} className="text-xs text-dim" />
+                        <label className="mt-1 flex items-center gap-1.5 text-xs text-dim">
+                          Birthday
+                          <input
+                            type="date"
+                            aria-label={`${c.name}'s birthday`}
+                            value={extras[c.address]?.birthday ? `2000-${extras[c.address]!.birthday}` : ''}
+                            onChange={(e) => setExtra(c.address, { birthday: e.target.value ? e.target.value.slice(5) : undefined })}
+                            className="h-7 rounded-md border border-line bg-ink px-1.5 text-xs"
+                          />
+                        </label>
                       </span>
+                      <button onClick={() => setExtra(c.address, { pinned: !extras[c.address]?.pinned })} className={cx('grid size-9 place-items-center rounded-full hover:bg-raise', extras[c.address]?.pinned ? 'text-warn' : 'text-dim')} aria-label={extras[c.address]?.pinned ? `Unpin ${c.name}` : `Pin ${c.name} to the top of Send`} aria-pressed={!!extras[c.address]?.pinned}>
+                        <Star className={cx('size-4', extras[c.address]?.pinned && 'fill-current')} />
+                      </button>
                       {sendPath(c.chain ?? 'solana', c.address) && (
                         <button onClick={() => nav(sendPath(c.chain ?? 'solana', c.address)!)} className="grid size-9 place-items-center rounded-full bg-raise text-dim transition-colors hover:bg-acid hover:text-on-acid" aria-label={`Send to ${c.name}`}>
                           <Send className="size-4" />

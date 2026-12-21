@@ -12,6 +12,7 @@ import { toast } from './Toast'
 import { Button, Panel, Skeleton, cx } from './ui'
 import { nameFor } from '../lib/payees'
 import { setState, useStore, type Biller } from '../lib/store'
+import { daysUntil, usePeopleExtras } from '../lib/peopleExtras'
 import { short, stellar, type MonthKind } from '../lib/stellar'
 import { useNgnRate } from '../lib/worth'
 import { DISMISSED, PAID_ONCE, canPrompt, installed, isIos, onInstallChange, promptInstall } from '../lib/install'
@@ -298,6 +299,34 @@ function Budget({ spent, money }: { spent: number; money: (usd: number) => strin
         <motion.span className={cx('block h-full rounded-full', used > 1 ? 'bg-bad' : used >= 0.8 ? 'bg-warn' : 'bg-mint')} initial={{ width: 0 }} animate={{ width: `${Math.min(100, used * 100)}%` }} transition={{ duration: 0.6 }} />
       </div>
     </div>
+  )
+}
+
+/** Saved people with a birthday in the next week: a nudge to send something. Birthdays are kept on this device. */
+export function BirthdayCard() {
+  const extras = usePeopleExtras()
+  const contacts = useStore((st) => st.contacts)
+  const soon = contacts
+    .filter((c) => c.chain === 'stellar' && extras[c.address]?.birthday)
+    .map((c) => ({ c, d: daysUntil(extras[c.address]!.birthday!) }))
+    .filter((x) => x.d <= 7)
+    .sort((a, b) => a.d - b.d)
+  if (!soon.length) return null
+  return (
+    <Panel className="lg:col-span-3" label="Birthdays">
+      <ul className="divide-y divide-line">
+        {soon.map(({ c, d }) => (
+          <li key={c.id} className="flex items-center justify-between gap-3 px-5 py-3 text-sm">
+            <span>
+              <span className="font-medium">{c.name}</span> <span className="text-dim">{d === 0 ? 'has a birthday today' : d === 1 ? 'has a birthday tomorrow' : `has a birthday in ${d} days`}</span>
+            </span>
+            <Link to={`/app/pay?to=${encodeURIComponent(c.address)}`} className="shrink-0 rounded-full bg-raise px-3 py-1.5 text-xs font-medium hover:bg-line">
+              Send a gift
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </Panel>
   )
 }
 

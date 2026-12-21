@@ -48,7 +48,24 @@ function NewSplit() {
   const [withMe, setWithMe] = useState(true)
   const [busy, setBusy] = useState(false)
   const count = people.length + (withMe ? 1 : 0)
-  const each = count > 0 && Number(total) > 0 ? shares(total, count, asset) : []
+  // Split by percentage instead of equally: each person's share of 100, the last one taking any rounding.
+  const [byPct, setByPct] = useState(false)
+  const [pct, setPct] = useState<Record<string, string>>({})
+  const keys = [...people, ...(withMe ? ['__me'] : [])]
+  const pctSum = keys.reduce((a, k) => a + (Number(pct[k]) || 0), 0)
+  const pctOk = Math.abs(pctSum - 100) < 0.001
+  const byPercent = () => {
+    const dp = asset === 'USDC' ? 2 : 7
+    const unit = 10 ** dp
+    const all = Math.round(Number(total) * unit)
+    let used = 0
+    return keys.map((k, i) => {
+      const v = i === keys.length - 1 ? all - used : Math.floor((all * (Number(pct[k]) || 0)) / 100)
+      used += v
+      return (v / unit).toFixed(dp).replace(/\.?0+$/, '')
+    })
+  }
+  const each = count > 0 && Number(total) > 0 ? (byPct ? (pctOk ? byPercent() : []) : shares(total, count, asset)) : []
   const add = (n: string) => {
     const v = n.trim()
     if (v && !people.some((p) => p.toLowerCase() === v.toLowerCase()) && people.length < 20) setPeople([...people, v])
@@ -59,7 +76,7 @@ function NewSplit() {
     if (!address || !people.length) return
     setBusy(true)
     try {
-      const amounts = shares(total, count, asset)
+      const amounts = each
       // You are the last share (yours is not requested); everyone else gets a link.
       const what = title.trim() || 'Bill'
       const parts = await Promise.all(
@@ -130,6 +147,7 @@ function NewSplit() {
               <li key={p} className="flex items-center justify-between gap-2 px-3.5 py-2">
                 <span>{p}</span>
                 <span className="flex items-center gap-2">
+                  {byPct && <input aria-label={`${p}'s percent`} inputMode="decimal" value={pct[p] ?? ''} placeholder="%" onChange={(e) => setPct({ ...pct, [p]: e.target.value.replace(/[^\d.]/g, '') })} className="h-8 w-14 rounded-lg border border-line bg-ink px-2 text-right font-mono text-xs" />}
                   <span className="font-mono text-dim">{each[i] ? `${each[i]} ${asset}` : '—'}</span>
                   <button onClick={() => setPeople(people.filter((x) => x !== p))} className="text-faint hover:text-bad" aria-label={`Remove ${p}`}>
                     <X className="size-3.5" />
@@ -140,16 +158,21 @@ function NewSplit() {
             {withMe && (
               <li className="flex items-center justify-between px-3.5 py-2 text-dim">
                 <span>You (not requested)</span>
+                {byPct && <input aria-label="Your percent" inputMode="decimal" value={pct.__me ?? ''} placeholder="%" onChange={(e) => setPct({ ...pct, __me: e.target.value.replace(/[^\d.]/g, '') })} className="ml-auto mr-2 h-8 w-14 rounded-lg border border-line bg-ink px-2 text-right font-mono text-xs" />}
                 <span className="font-mono">{each[count - 1] ? `${each[count - 1]} ${asset}` : '—'}</span>
               </li>
             )}
           </ul>
         )}
         <label className="flex items-center gap-2 text-sm text-dim">
+          <input type="checkbox" checked={byPct} onChange={(e) => setByPct(e.target.checked)} className="accent-[var(--k-accent)]" />
+          Split by percentage{byPct && count > 0 && <span className={cx('tabular-nums', pctOk ? 'text-mint' : 'text-warn')}>, {+pctSum.toFixed(2)}% of 100%</span>}
+        </label>
+        <label className="flex items-center gap-2 text-sm text-dim">
           <input type="checkbox" checked={withMe} onChange={(e) => setWithMe(e.target.checked)} className="accent-[var(--k-accent)]" />
           Include my share
         </label>
-        <Button variant="primary" className="h-12 w-full text-base" disabled={busy || !people.length || !(Number(total) > 0)} onClick={create}>
+        <Button variant="primary" className="h-12 w-full text-base" disabled={busy || !people.length || !(Number(total) > 0) || (byPct && !pctOk)} onClick={create}>
           {busy && <Spin className="size-4" />} Split between {count || '…'} {count === 1 ? 'person' : 'people'}
         </Button>
       </div>

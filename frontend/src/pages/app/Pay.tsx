@@ -11,7 +11,7 @@ const ngnCompactShort = (n: number) => `₦${n >= 1000 ? `${n / 1000}k` : n}`
 import { ngn as ngnFmt, token } from '../../lib/format'
 import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { AlertTriangle, ArrowLeft, ArrowRight, ArrowUpDown, BadgeCheck, BookUser, ClipboardPaste, Clock, Link2, Plus, ReceiptText, Search, Store, Trash2, UserRound, Users, Wallet } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, ArrowRight, ArrowUpDown, BadgeCheck, BookUser, ClipboardPaste, Clock, Link2, Plus, ReceiptText, Search, Star, Store, Trash2, UserRound, Users, Wallet } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { QrScanner } from '../../components/QrScanner'
 import { reviewStellar } from '../../components/StellarReview'
@@ -25,6 +25,7 @@ import { fmtNgn, useWorth } from '../../lib/worth'
 import { useMySolana } from '../../lib/solanaWallet'
 import { bridge, detectChains, ensureSignedIn, isStarknetAddress, isStellarAddress, looksLikePhone, muxedAddress, looksLikeUsername, market, merchants, myAddress, parsePayment, phones, prettyPhone, short, stellar, usernames, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent, starknetConfig } from '../../lib/stellar'
 import { Avatar } from '../../components/Pro'
+import { usePeopleExtras } from '../../lib/peopleExtras'
 import { AssetPicker } from '../../components/AssetPicker'
 import { SuiSend, useSuiHome, type SuiAsset } from '../../components/SuiSend'
 import { SendFlow } from './CrossChain'
@@ -129,7 +130,11 @@ function PaySide({ onPick }: { onPick: (address: string) => void }) {
   const { state } = useStellarState()
   const { balances } = useWalletBalances()
   const shown = ['USDC', 'XLM', ...Object.keys(balances ?? {}).filter((k) => k !== 'USDC' && k !== 'XLM' && Number(balances![k]) > 0)]
-  const contacts = useStore((s) => s.contacts).filter((c) => c.chain === 'stellar').slice(0, 8)
+  const extras = usePeopleExtras()
+  const contacts = useStore((s) => s.contacts)
+    .filter((c) => c.chain === 'stellar')
+    .sort((a, b) => Number(!!extras[b.address]?.pinned) - Number(!!extras[a.address]?.pinned))
+    .slice(0, 8)
   const fmt = (v?: string) => (v === undefined ? '…' : Number(v).toLocaleString(undefined, { maximumFractionDigits: 4 }))
   return (
     <div className="space-y-5">
@@ -154,9 +159,12 @@ function PaySide({ onPick }: { onPick: (address: string) => void }) {
               {contacts.map((c) => (
                 <li key={c.id}>
                   <button onClick={() => onPick(c.address)} className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left hover:bg-raise">
-                    <span className="grid size-8 shrink-0 place-items-center rounded-full bg-acid font-display text-sm font-bold text-on-acid">{c.name[0]?.toUpperCase()}</span>
+                    <Avatar seed={c.address} name={c.name} size={32} />
                     <span className="min-w-0">
-                      <span className="block truncate text-sm font-medium">{c.name}</span>
+                      <span className="flex items-center gap-1 truncate text-sm font-medium">
+                        {c.name}
+                        {extras[c.address]?.pinned && <Star className="size-3 fill-current text-warn" aria-label="Pinned" />}
+                      </span>
                       <span className="block truncate font-mono text-xs text-dim">{short(c.address)}</span>
                     </span>
                   </button>
