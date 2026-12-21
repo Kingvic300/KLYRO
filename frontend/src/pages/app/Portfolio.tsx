@@ -195,6 +195,27 @@ function Inner() {
       <Panel className="lg:self-start" label="Allocation">
         <div className="p-5">
           <Allocation parts={[...rows.map((r) => ({ label: r.s, v: r.value })), ...(extra ? [{ label: 'Solana tokens', v: extra }] : [])]} />
+          {total > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                const parts = [...rows.map((r) => ({ s: r.s, v: r.value })), ...(extra ? [{ s: 'Solana tokens', v: extra }] : [])].filter((p) => p.v / total >= 0.01).sort((a, b) => b.v - a.v)
+                const text = `My Klyro mix: ${parts.map((p) => `${Math.round((p.v / total) * 100)}% ${p.s}`).join(', ')}. https://klyro.usestakesync.xyz`
+                const nav = navigator as Navigator & { share?: (d: { text: string }) => Promise<void> }
+                if (nav.share) nav.share({ text }).catch(() => {})
+                else navigator.clipboard.writeText(text).then(() => toast.success('Copied', 'Your mix, in percentages only.'), () => {})
+              }}
+              className="mt-4 text-sm font-medium text-dim underline underline-offset-2 hover:text-fg"
+            >
+              Share my mix (percentages only, no amounts)
+            </button>
+          )}
+          {snapshots.length > 1 && (
+            <p className="mt-3 text-xs text-dim">
+              Net worth since {new Date(snapshots[0].day).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}: {usd(snapshots[0].usd)} → {usd(total)} ({total >= snapshots[0].usd ? '+' : ''}
+              {snapshots[0].usd ? (((total - snapshots[0].usd) / snapshots[0].usd) * 100).toFixed(1) : '0'}%). This counts money you added or sent, not only price moves.
+            </p>
+          )}
         </div>
       </Panel>
 
@@ -383,6 +404,11 @@ function Watchlist() {
   const [spark, setSpark] = useState<Record<string, number[]>>({})
   const [q, setQ] = useState('')
   const [found, setFound] = useState<{ id: string; name: string; symbol: string; thumb: string; verified: boolean }[]>([])
+  const [sort, setSort] = useState<'added' | 'name' | 'price' | 'change'>(() => (localStorage.getItem('klyro.watchSort') as 'added') || 'added')
+  const nameOf = (id: string) => NAMES[id] ?? id.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+  const sorted = [...ids].sort((a, b) =>
+    sort === 'name' ? nameOf(a).localeCompare(nameOf(b)) : sort === 'price' ? (prices[b]?.usd ?? 0) - (prices[a]?.usd ?? 0) : sort === 'change' ? (prices[b]?.usd_24h_change ?? -999) - (prices[a]?.usd_24h_change ?? -999) : 0,
+  )
   useEffect(() => {
     if (!ids.length) return
     market.prices(ids).then(setPrices, () => {})
@@ -396,8 +422,19 @@ function Watchlist() {
   return (
     <Panel label="Watchlist" aside={<Eye className="size-3.5 text-dim" />}>
       <div className="p-5">
+        {ids.length > 1 && (
+          <label className="mb-3 flex items-center gap-2 text-xs text-dim">
+            Sort by
+            <select value={sort} onChange={(e) => (setSort(e.target.value as typeof sort), localStorage.setItem('klyro.watchSort', e.target.value))} className="h-8 rounded-lg border border-line bg-ink px-2 text-xs text-fg">
+              <option value="added">Order added</option>
+              <option value="name">Name</option>
+              <option value="price">Price</option>
+              <option value="change">Today's change</option>
+            </select>
+          </label>
+        )}
         <ul className="space-y-2.5">
-          {ids.map((id) => {
+          {sorted.map((id) => {
             const p = prices[id]
             const ch = p?.usd_24h_change ?? 0
             return (

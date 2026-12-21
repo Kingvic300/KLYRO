@@ -6,6 +6,7 @@ import { Button, Empty, PageHead, Panel, Segmented, Skeleton, ago, cx } from '..
 import { LineChart } from '../../components/Charts'
 import { NetworkLogo, TokenLogo } from '../../components/TokenLogo'
 import { CoinGeckoNote } from '../../components/CoinGeckoNote'
+import { CoinNotes, CompareCoins, DcaCalculator, MarketMood, PriceTarget } from '../../components/MarketTools'
 import { marketData, type MdAsset, type MdAnswer, type MdDetails, type MdPeriod, type MdRow, type MdTrending } from '../../lib/stellar'
 
 type Tab = 'top' | 'volume' | 'gainers' | 'losers' | 'trending' | 'klyro'
@@ -265,6 +266,10 @@ export function Detail({ id, onBack, head }: { id: string; onBack: () => void; h
                 {coin.atl && stat('All-time low', money(coin.atl.usd))}
               </dl>
             </Panel>
+            <PriceTarget id={id} price={coin.priceUsd ? Number(coin.priceUsd) : null} />
+            <DcaCalculator id={id} symbol={coin.symbol} />
+            <CompareCoins id={id} name={coin.name} />
+            <CoinNotes id={id} />
             {(coin.links.homepage || coin.links.whitepaper || coin.links.explorers.length > 0) && (
               <p className="flex flex-wrap gap-x-4 gap-y-2 px-2 text-sm">
                 {([coin.links.homepage && ['Website', coin.links.homepage], coin.links.whitepaper && ['Whitepaper', coin.links.whitepaper], ...coin.links.explorers.map((u, i) => ['Explorer' + (i ? ` ${i + 1}` : ''), u])].filter(Boolean) as [string, string][]).map(([label, href]) => (
@@ -368,6 +373,7 @@ export default function Market() {
   return (
     <div>
       <PageHead title="Market" actions={<Button variant="ghost" onClick={() => (top.retry(), list.retry())} aria-label="Refresh"><RefreshCw size={14} className={list.loading ? 'animate-spin' : ''} /></Button>} />
+      {top.data && <MarketMood rows={top.data.data as MdRow[]} />}
       <div className="mb-5">{top.data ? <Headline rows={top.data.data as MdRow[]} onOpen={setOpen} /> : top.error ? null : <div className="-mx-5 flex gap-3 overflow-hidden px-5 sm:mx-0 sm:grid sm:grid-cols-3 sm:px-0">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-36 min-w-[80%] rounded-3xl sm:min-w-0" />)}</div>}</div>
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <section className="min-w-0">

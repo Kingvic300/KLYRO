@@ -5,6 +5,7 @@ import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { COINGECKO, market } from '../../lib/stellar'
 import { PendingOrders } from '../../components/PendingOrders'
 import { RateCard } from '../../components/RateTools'
+import { TopMovers } from '../../components/MarketTools'
 import { CustomizeHome, Greeting, LastUpdated, RecentlyUsed, SHORTCUTS, setHomePrefs, useHomePrefs } from '../../components/HomeExtras'
 import { motion } from 'motion/react'
 import { ArrowRight, ChevronDown, Star } from 'lucide-react'
@@ -174,6 +175,7 @@ function BalanceCard({ balances, feesOwed, rows, simple, updatedAt }: { balances
         {!simple && <RateCard />}
         {!simple && <MonthSummary />}
         <Tokens balances={balances} />
+        {!simple && <TopMovers />}
       </div>
       </div>
     </motion.section>
