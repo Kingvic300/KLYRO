@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, CheckCircle2, ExternalLink, ImageDown, MessageCircle, XCircle } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, Copy, ExternalLink, ImageDown, MessageCircle, Repeat2, XCircle } from 'lucide-react'
 import { Mark } from '../components/Logo'
-import { Button, CopyText, SkeletonPanel } from '../components/ui'
+import { Button, CopyText, Segmented, SkeletonPanel } from '../components/ui'
 import { myAddress, short, stellar } from '../lib/stellar'
 import { shareReceipt } from '../lib/receiptImage'
 import { toast, ErrorToast } from '../components/Toast'
@@ -31,6 +31,10 @@ export default function Receipt() {
       live = false
     }
   }, [r])
+  // Which money the receipt shows: the token amount, its naira value, or both. Kept for the next receipt.
+  const [show, setShow] = useState<'both' | 'naira' | 'usd'>(() => (localStorage.getItem('klyro.receiptShow') as 'both' | 'naira' | 'usd') || 'both')
+  const pick = (v: 'both' | 'naira' | 'usd') => (setShow(v), localStorage.setItem('klyro.receiptShow', v))
+  const hasNaira = naira.some(Boolean)
   const day = r ? new Date(r.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : ''
   const navigate = useNavigate()
   // Came from inside Klyro: back to that screen. Opened from a shared link: the wallet, or the home page.
@@ -61,18 +65,29 @@ export default function Receipt() {
                 </p>
               </div>
             </div>
+            {hasNaira && (
+              <Segmented
+                value={show}
+                onChange={pick}
+                options={[
+                  { value: 'both', label: 'Both' },
+                  { value: 'naira', label: 'Naira' },
+                  { value: 'usd', label: 'Dollars' },
+                ]}
+              />
+            )}
             <dl className="divide-y divide-line rounded-xl border border-line text-sm">
               {r.payments.map((p, i) => {
                 const n = r.payments.length > 1 ? ` ${i + 1}` : ''
                 return (
                   <div key={i} className="divide-y divide-line">
-                    <div className="flex justify-between gap-3 px-4 py-2.5">
+                    <div className={show === 'naira' && naira[i] ? 'hidden' : 'flex justify-between gap-3 px-4 py-2.5'}>
                       <dt className="text-dim">Amount{n}</dt>
                       <dd className="font-mono font-medium">
                         {p.delta.replace('-', '')} {p.asset}
                       </dd>
                     </div>
-                    {naira[i] && (
+                    {naira[i] && show !== 'usd' && (
                       <div className="flex justify-between gap-3 px-4 py-2.5">
                         <dt className="text-dim">In naira{n}</dt>
                         <dd className="text-right">
@@ -128,7 +143,7 @@ export default function Receipt() {
               onClick={async () => {
                 setDrawing(true)
                 try {
-                  const how = await shareReceipt({ ...r, naira: naira.length === 1 && naira[0] ? `${fmtNgn(naira[0].ngn)} on ${day}` : undefined }, location.href)
+                  const how = await shareReceipt({ ...r, naira: show !== 'usd' && naira.length === 1 && naira[0] ? `${fmtNgn(naira[0].ngn)} on ${day}` : undefined }, location.href)
                   if (how === 'downloaded') toast.success('Receipt image saved', 'Attach it in WhatsApp, or send the link.')
                 } catch (e) {
                   toast.error('Could not make the image', (e as Error).message)
@@ -139,6 +154,38 @@ export default function Receipt() {
             >
               {drawing ? <Spin className="size-4" /> : <ImageDown className="size-4" />} Share receipt image
             </Button>
+            <div className="flex gap-2">
+              <Button
+                className="flex-1"
+                onClick={() => {
+                  const lines = [
+                    `Klyro receipt: ${r.title}`,
+                    `Status: ${r.status}, ${new Date(r.at).toLocaleString()}`,
+                    ...r.payments.flatMap((p, i) => [
+                      `Amount: ${p.delta.replace('-', '')} ${p.asset}${naira[i] ? ` (${fmtNgn(naira[i]!.ngn)} at ${day}'s market rate)` : ''}`,
+                      `To: ${p.counterparty}`,
+                    ]),
+                    `From: ${r.from}`,
+                    `Network: Stellar ${r.network}`,
+                    `Transaction: ${r.hash}`,
+                    location.href,
+                  ]
+                  navigator.clipboard.writeText(lines.join('\n')).then(
+                    () => toast.success('Receipt copied', 'Paste it in a chat or email.'),
+                    () => toast.error('Could not copy', 'Select the text and copy it instead.'),
+                  )
+                }}
+              >
+                <Copy className="size-4" /> Copy as text
+              </Button>
+              {r.from === myAddress() && r.payments.length === 1 && r.payments[0].delta.startsWith('-') && (
+                <Link to={`/app/pay?to=${encodeURIComponent(r.payments[0].counterparty)}&amount=${encodeURIComponent(r.payments[0].delta.replace('-', ''))}&asset=${r.payments[0].asset}`} className="flex-1">
+                  <Button className="w-full">
+                    <Repeat2 className="size-4" /> Pay again
+                  </Button>
+                </Link>
+              )}
+            </div>
             <div className="flex gap-2">
               <a href={`https://wa.me/?text=${encodeURIComponent(`Klyro receipt: ${r.title}. ${location.href}`)}`} target="_blank" rel="noreferrer" className="flex-1">
                 <Button className="w-full">
