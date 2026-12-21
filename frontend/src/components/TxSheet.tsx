@@ -4,13 +4,14 @@ import gsap from 'gsap'
 import { useGSAP } from '@gsap/react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowLeft, Banknote, Check, CheckCircle2, Clock, ExternalLink, Flag, Repeat, Share2, X, Heart } from 'lucide-react'
+import { ArrowLeft, Banknote, Check, CheckCircle2, Clock, ExternalLink, Flag, Repeat, Share2, Undo2, X, Heart } from 'lucide-react'
 import { Amount, Avatar } from './Pro'
 import { Button, CopyText, Skeleton, cx } from './ui'
 import { toast } from './Toast'
 import { myAddress, short, stellar, type Dispute, type DisputeReason } from '../lib/stellar'
 import { txTransitionName } from '../lib/viewTransition'
 import type { Row } from '../pages/app/StellarActivity'
+import { payLink } from '../lib/payees'
 import { savePaymentNote, usePaymentNotes } from '../lib/paymentNotes'
 
 type Receipt = Awaited<ReturnType<typeof stellar.receipt>>
@@ -94,6 +95,12 @@ function Body({ row, ngn }: { row: Row; ngn: number | null }) {
   )
   const steps = row.status === 'failed' ? (['Sent to the network', 'Failed'] as const) : (['Signed', 'Sent to the network', row.status === 'pending' ? 'Waiting for confirmation' : 'Confirmed'] as const)
   const reached = row.status === 'pending' ? 2 : steps.length
+  // Money a person sent you: the Pay screen with them and the same amount filled in. Never for
+  // naira buys, Klyro refunds or look-alike senders (address poisoning).
+  const backTo =
+    row.dir === 'in' && row.kind === 'transfer' && row.status === 'confirmed' && row.party && !row.naira && !row.refund && !row.lookalikeOf
+      ? payLink({ to: row.party, amount: row.amount, unit: row.asset as Parameters<typeof payLink>[0]['unit'] })
+      : undefined
   const share = async () => {
     // Only payments have a public receipt; bills, swaps and deposits have none.
     const url = r ? `${location.origin}/receipt/${row.tx}` : ''
@@ -196,15 +203,19 @@ function Body({ row, ngn }: { row: Row; ngn: number | null }) {
         )}
       </dl>
 
-      <div className="grid grid-cols-3 gap-2">
-        {row.dir === 'in' && row.kind === 'transfer' && !row.naira && !row.refund && !row.lookalikeOf ? (
-          <Action
-            icon={<Heart className="size-4" />}
-            label="Say thanks"
-            onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(`Thank you! I got the ${row.amount ? `${+Number(row.amount).toFixed(2)} ${row.asset}` : 'money'} you sent on Klyro.`)}`, '_blank', 'noopener')}
-          />
+      {/* Like a bank app's receipt: send the same again, or send it back to whoever sent it. */}
+      <div className={cx('grid gap-2', backTo ? 'grid-cols-4' : 'grid-cols-3')}>
+        {backTo ? (
+          <>
+            <Action icon={<Undo2 className="size-4" />} label="Send back" to={backTo} />
+            <Action
+              icon={<Heart className="size-4" />}
+              label="Say thanks"
+              onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(`Thank you! I got the ${row.amount ? `${+Number(row.amount).toFixed(2)} ${row.asset}` : 'money'} you sent on Klyro.`)}`, '_blank', 'noopener')}
+            />
+          </>
         ) : (
-          <Action icon={<Repeat className="size-4" />} label="Pay again" to={row.again} disabled={!row.again} />
+          <Action icon={<Repeat className="size-4" />} label="Send again" to={row.again} disabled={!row.again} />
         )}
         <Action icon={<Share2 className="size-4" />} label="Share" onClick={share} />
         <Action icon={<Flag className="size-4" />} label={dispute?.status === 'open' ? 'Reported' : 'Report'} onClick={() => setReporting(true)} disabled={!row.tx || !me || dispute?.status === 'open'} />

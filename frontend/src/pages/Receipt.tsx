@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, CheckCircle2, Copy, ExternalLink, ImageDown, MessageCircle, Repeat2, XCircle } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, Copy, ExternalLink, ImageDown, MessageCircle, Repeat2, Undo2, XCircle } from 'lucide-react'
 import { Mark } from '../components/Logo'
 import { Button, CopyText, Segmented, SkeletonPanel } from '../components/ui'
 import { myAddress, short, stellar } from '../lib/stellar'
@@ -9,6 +9,8 @@ import { toast, ErrorToast } from '../components/Toast'
 import { txTransitionName } from '../lib/viewTransition'
 import { Spin } from '../components/Spin'
 import { fmtNgn, nairaOn } from '../lib/worth'
+import { payLink } from '../lib/payees'
+import { useStellarConfig } from '../components/StellarGate'
 
 type R = Awaited<ReturnType<typeof stellar.receipt>>
 
@@ -16,6 +18,7 @@ type R = Awaited<ReturnType<typeof stellar.receipt>>
 export default function Receipt() {
   const { hash = '' } = useParams()
   const [r, setR] = useState<R | null>(null)
+  const cfg = useStellarConfig()
   const [error, setError] = useState('')
   const [drawing, setDrawing] = useState(false)
   // Each payment in naira at its day's market rate, for people who keep records in naira. Missing when there is no rate.
@@ -187,7 +190,15 @@ export default function Receipt() {
               {r.from === myAddress() && r.payments.length === 1 && r.payments[0].delta.startsWith('-') && (
                 <Link to={`/app/pay?to=${encodeURIComponent(r.payments[0].counterparty)}&amount=${encodeURIComponent(r.payments[0].delta.replace('-', ''))}&asset=${r.payments[0].asset}`} className="flex-1">
                   <Button className="w-full">
-                    <Repeat2 className="size-4" /> Pay again
+                    <Repeat2 className="size-4" /> Send again
+                  </Button>
+                </Link>
+              )}
+              {/* Money a person sent you: send the same back. Not for naira buys, which Klyro's fee payer forwards. */}
+              {r.status === 'confirmed' && r.from !== myAddress() && !!cfg && r.from !== cfg.paymaster && r.payments.length === 1 && r.payments[0].counterparty === myAddress() && (
+                <Link to={payLink({ to: r.from, amount: r.payments[0].delta.replace('-', ''), unit: r.payments[0].asset as Parameters<typeof payLink>[0]['unit'] })} className="flex-1">
+                  <Button className="w-full">
+                    <Undo2 className="size-4" /> Send back
                   </Button>
                 </Link>
               )}
