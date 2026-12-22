@@ -54,8 +54,8 @@ describe('names', () => {
     expect(parseName('victor@gmail').ok).toBe(false)
   })
   it('refuses posing as Klyro, also with digits or underscores, and offensive names', () => {
-    for (const x of ['klyro', 'k1yro', 'the_klyro', 'supp0rt', 'sup_port', 'adm1n', 'b1nance', 'fuckyou', 'sh1t']) expect(normalizeUsername(x).ok, x).toBe(false)
-    for (const x of ['victor', 'kingvic', 'cryptoqueen', 'pay', 'vic', 'grape_ade', 'scunthorpe']) expect(normalizeUsername(x).ok, x).toBe(true)
+    for (const x of ['klyro', 'k1yro', 'the_klyro', 'pay', 'p4y', 'p_a_y', 'supp0rt', 'sup_port', 'adm1n', 'b1nance', 'fuckyou', 'sh1t']) expect(normalizeUsername(x).ok, x).toBe(false)
+    for (const x of ['victor', 'kingvic', 'cryptoqueen', 'vic', 'grape_ade', 'scunthorpe']) expect(normalizeUsername(x).ok, x).toBe(true)
   })
   it('sells short names and listed words, and gives the rest away', () => {
     for (const x of ['vic', 'king', 'vault', 'shop']) expect(tierOf(x)).toBe('premium')

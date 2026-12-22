@@ -21,7 +21,7 @@ export function parseName(input: string): Named {
 /** Names that would let someone pose as Klyro, a role or a network. Never sold. */
 const RESERVED = [
   'admin', 'administrator', 'support', 'help', 'helpdesk', 'customercare', 'customerservice', 'staff', 'team', 'official', 'security', 'billing',
-  'payments', 'wallet', 'root', 'system', 'mod', 'moderator', 'stellar', 'usdc', 'xlm', 'naira', 'bank', 'cbn', 'efcc', 'linq', 'paymaster', 'treasury',
+  'pay', 'payments', 'wallet', 'root', 'system', 'mod', 'moderator', 'stellar', 'usdc', 'xlm', 'naira', 'bank', 'cbn', 'efcc', 'linq', 'paymaster', 'treasury',
   'refund', 'refunds', 'verify', 'verified', 'kyc', 'null', 'undefined', 'you', 'everyone', 'stakesync', 'passkey', 'recovery', 'guardian',
   'bitcoin', 'ethereum', 'solana', 'monad', 'arbitrum', 'polygon', 'starknet', 'circle', 'coinbase', 'binance', 'noreply', 'postmaster', 'webmaster',
 ]
