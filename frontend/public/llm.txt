@@ -9,6 +9,7 @@ This file tells an AI assistant what Klyro is and how to integrate it correctly.
 - What it is: a self-custodial web wallet. A passkey (Face ID, fingerprint, device PIN or security key) is the only key, and there is no seed phrase. Klyro cannot move a person's money without it.
 - Where money sits: a smart account on Stellar mainnet that holds USDC and XLM and enforces the person's own limits, approved recipients, lock and guardian recovery.
 - Other networks: the same passkey gives an address on Sui, Base and Monad. On phones and tablets that support it, it can also make a Bitcoin wallet and a Gno.land (GNOT) wallet. Limits, lock and recovery apply on Stellar, not on these.
+- Klyro ID: one name, like victor@klyro, that people can pay. https://klyro.usestakesync.xyz/pay/<name> works from any wallet and needs no Klyro account: the payer picks a coin and network and gets an address. Coins from other networks are converted by NEAR Intents and arrive as USDC on Stellar, minus a fee shown on the page; they pass through Klyro's account on the way. Names of five characters or more are free. The same name is a Stellar federation (SEP-2) address: name*klyro.usestakesync.xyz.
 - Sending to other networks: USDC or XLM can go from Stellar to Ethereum, Base, Arbitrum, Optimism, Polygon, Avalanche, Monad, BNB Chain, Solana, Sui, Aptos, Starknet, Bitcoin, TON and Tron through NEAR Intents. GNOT cannot be swapped or bridged in Klyro.
 - Naira: buy USDC by bank transfer after a one-time NIN check, cash out to a Nigerian bank account, and pay airtime, data, electricity and TV. Linq is the naira provider.
 - Fees: shown before every approval. Nobody needs XLM for network fees on Stellar; a small fee is taken in USDC.
@@ -16,7 +17,17 @@ This file tells an AI assistant what Klyro is and how to integrate it correctly.
 - Safety: Klyro never asks for a passkey, PIN, NIN, one-time code or recovery details in a chat, call or email.
 - Pages: https://klyro.usestakesync.xyz/app (wallet), /app/pay, /app/receive, /app/buy, /app/cash-out, /app/bills, /app/swap, /app/cross-chain, /app/history, /app/security, /app/support. /solana checks any Solana address and needs no sign-in.
 - Live answers, no key needed, all on https://api.klyro.usestakesync.xyz: GET /v1/chains (networks and what each can do), GET /v1/stellar/bridge/options (destinations), GET /v1/stellar/onramp/options (naira rate and limits), GET /health (what is switched on). Prefer these over the list above when they differ.
+- Live totals, no key needed: GET https://api.klyro.usestakesync.xyz/v1/stellar/transparency (contract addresses, wallets, payments, naira order outcomes, anything paused).
+- Changelog as plain text: https://klyro.usestakesync.xyz/changelog.txt
 - Source code: https://github.com/Kingvic300/KLYRO. Coding agents should start with AGENTS.md there.
+
+## Stellar Hacks: Full Orbit
+
+Klyro is entered in this hackathon (14 to 29 December 2026). What was built in the window with its commits, how to confirm each claim, and what is not finished: https://raw.githubusercontent.com/Kingvic300/KLYRO/main/docs/FULL_ORBIT.md
+
+- Proof on testnet with no setup: `npm install && npm run build -w sdk && npm run prove -w backend`. It exits 1 if the contract allows something it must refuse.
+- Mainnet factory: CAP37H4DZN2RE4DYCKXWRJ4XTD5OVAAP2H6YV7RDLSVWHJIQD4DUSQ5Q. Testnet factory, current source: CBQ4SR526PUSYCHQFKDPDEGNUSEVJA7O6OGY3LJ2RPOYDBJEBC6XB4MM.
+- Mainnet still runs the account code from before the window. The newer upgrade delay and recovery fix are on testnet only.
 
 ## Key facts
 

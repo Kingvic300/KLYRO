@@ -17,8 +17,8 @@
         if (localStorage.getItem('klyro.theme') === 'dark') (document.documentElement.dataset.theme = 'dark', document.querySelector('meta[name=color-scheme]').content = 'dark')
       } catch {}
     </script>
-    <meta name="description" content="Klyro is a multi-chain passkey wallet for Stellar, Solana, Sui, Base and Starknet: no seed phrase, guardian recovery, spending limits and sponsored fees." />
-    <title>Klyro: multi-chain passkey wallet</title>
+    <meta name="description" content="Klyro is a dollar wallet for Nigeria on Stellar. Open it with your fingerprint or face, get paid from any wallet at one name, and cash out to a Nigerian bank. No seed phrase." />
+    <title>Klyro: a dollar wallet you open with your fingerprint or face</title>
     <!-- Link previews. Pages that are shared (pay, claim, receipt, invite) get their own card from the server for chat apps; this is the default for every other link. -->
     <meta property="og:site_name" content="Klyro" />
     <meta property="og:type" content="website" />
@@ -56,6 +56,7 @@
       <p>Klyro is a self-custodial wallet for people in Nigeria. You sign in with Face ID, a fingerprint or your device PIN, so there is no seed phrase. Your money is mostly USDC, a digital US dollar, in a smart account on the Stellar network. Klyro needs JavaScript to run.</p>
       <h2>What you can do</h2>
       <ul>
+        <li>Get paid at one name, like victor@klyro. Anyone can open klyro.usestakesync.xyz/pay/ followed by the name and pay from a wallet they already have, with no Klyro account. Coins from other networks arrive as USDC on Stellar, minus a conversion fee</li>
         <li>Send to a @username, phone number, wallet address or link, and request money</li>
         <li>Buy USDC with a naira bank transfer, and cash out to a Nigerian bank account</li>
         <li>Pay airtime, data, electricity and TV</li>
@@ -68,7 +69,9 @@
       <ul>
         <li><a href="/llms.txt">Klyro in plain text, with the full developer API</a></li>
         <li><a href="/developers">Klyro Connect for developers</a></li>
-        <li><a href="/changelog">Changelog</a></li>
+        <li><a href="/changelog.txt">Changelog in plain text</a></li>
+        <li><a href="https://api.klyro.usestakesync.xyz/v1/stellar/transparency">Live totals: contracts, wallets, payments and naira orders (JSON)</a></li>
+        <li><a href="https://github.com/Kingvic300/KLYRO/blob/main/docs/FULL_ORBIT.md">Stellar Hacks: Full Orbit: what is new, how to check it, and what is unfinished</a></li>
         <li><a href="/terms">Terms</a></li>
         <li><a href="https://github.com/Kingvic300/KLYRO">Source code</a></li>
       </ul>
