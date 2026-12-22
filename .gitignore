@@ -8,3 +8,7 @@ backend/.keys
 *.tsbuildinfo
 backend/.localnet
 .vercel
+dump.rdb
+.snfoundry_cache
+*-wip*.patch
+*-wip*.sql
