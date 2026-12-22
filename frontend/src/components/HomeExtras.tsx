@@ -5,7 +5,7 @@
  */
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Banknote, Clock, History, LineChart, Plus, QrCode, Receipt, Settings2, Sparkles, Split, Users, type LucideIcon } from 'lucide-react'
+import { ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Banknote, ChevronRight, Clock, History, LineChart, Plus, QrCode, Receipt, Settings2, Sparkles, Split, Users, type LucideIcon } from 'lucide-react'
 import { SendIcon } from './NavIcons'
 import { Modal } from './Modal'
 import { Button, Segmented, applyTheme, cx } from './ui'
@@ -241,26 +241,53 @@ export function WhatsNew() {
   })
   if (!open || !latest) return null
   const close = () => (localStorage.setItem(SEEN, latest.date), setOpen(false))
+  const mine = latest.items.filter((i) => i.area === 'app')
+  const picked = mine.filter((i) => i.brief).slice(0, 3)
+  // A day with nothing picked out still says what changed, by title.
+  const [lead, ...rest] = (picked.length ? picked : mine.slice(0, 3)).map((i) => ({ title: i.title, line: i.brief?.line, to: i.brief?.to ?? '/changelog' }))
+  const Lead = iconFor(lead!.to)
+  const more = mine.length - 1 - rest.length
   return (
-    <Modal title="What's new in Klyro" icon={<Sparkles className="size-4" />} onClose={close}>
-      <ul className="space-y-3">
-        {latest.items
-          .filter((i) => i.area === 'app')
-          .map((i) => (
-            <li key={i.title}>
-              <p className="font-medium">{i.title}</p>
-              <p className="text-sm text-dim">{i.body}</p>
-            </li>
-          ))}
-      </ul>
-      <div className="mt-5 flex gap-2">
-        <Button variant="primary" className="flex-1" onClick={close}>
+    <Modal title="What's new" onClose={close}>
+      <div className="px-4 pt-2 pb-4 sm:px-6 sm:pb-6">
+        <Link to={lead!.to} onClick={close} className="theme-dark block rounded-3xl bg-panel p-5 text-fg transition-transform active:scale-[0.99]">
+          <span className="grid size-11 place-items-center rounded-2xl bg-acid text-on-acid">
+            <Lead className="size-5" />
+          </span>
+          <span className="mt-4 block font-display text-2xl font-semibold tracking-tight">{lead!.title}</span>
+          {lead!.line && <span className="mt-1 block text-sm text-dim">{lead!.line}</span>}
+          <span className="mt-4 inline-flex items-center gap-1 text-sm font-semibold">
+            Open <ChevronRight className="size-4" />
+          </span>
+        </Link>
+        {rest.length > 0 && (
+          <div className="mt-2">
+            {rest.map((i) => {
+              const Icon = iconFor(i.to)
+              return (
+                <Link key={i.title} to={i.to} onClick={close} className="flex items-center gap-3 rounded-2xl px-2 py-3 transition-colors hover:bg-raise/60">
+                  <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-raise">
+                    <Icon className="size-5" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-medium">{i.title}</span>
+                    {i.line && <span className="block text-sm text-dim">{i.line}</span>}
+                  </span>
+                  <ChevronRight className="size-4 shrink-0 text-faint" />
+                </Link>
+              )
+            })}
+          </div>
+        )}
+        <Button variant="primary" className="mt-3 h-12 w-full text-base" onClick={close}>
           Got it
         </Button>
-        <Link to="/changelog" onClick={close}>
-          <Button>All changes</Button>
+        <Link to="/changelog" onClick={close} className="mt-1 flex h-10 items-center justify-center text-sm font-medium text-dim hover:text-fg">
+          {more > 0 ? `See all ${mine.length} changes` : 'All changes'}
         </Link>
       </div>
     </Modal>
   )
 }
+
+const iconFor = (to: string) => allItems.find((n) => n.to === to)?.icon ?? Sparkles

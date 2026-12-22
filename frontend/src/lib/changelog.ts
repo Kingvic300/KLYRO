@@ -8,10 +8,15 @@ export type Kind = 'breaking' | 'added' | 'changed' | 'deprecated' | 'fixed'
 export type Area = 'app' | 'connect'
 export interface Entry {
   date: string
-  items: { kind: Kind; title: string; body: string; area?: Area }[]
+  items: { kind: Kind; title: string; body: string; area?: Area; brief?: Brief }[]
+}
+/** Shows an item in the app's What's new sheet: one short line, and the page it opens. The first of a date leads; three at most. */
+export interface Brief {
+  line: string
+  to: string
 }
 
-const app = (kind: Kind, title: string, body: string) => ({ kind, title, body, area: 'app' as const })
+const app = (kind: Kind, title: string, body: string, brief?: Brief) => ({ kind, title, body, area: 'app' as const, brief })
 
 export const POLICY = [
   'Changes to amounts, fees or what a field means are announced here at least 30 days before they take effect.',
@@ -23,11 +28,11 @@ export const CHANGELOG: Entry[] = [
   {
     date: '2026-12-22',
     items: [
-      app('added', 'Klyro ID', 'Your @username is now a Klyro ID, like victor@klyro. One name people can pay on every network your wallet runs on: they pick the network and Klyro finds your address there. You choose which networks it takes. Find it in the menu.'),
-      app('changed', 'New Receive screen', 'Three ways to be paid: your Klyro ID, an address for any coin and network, or a code for a set amount.'),
+      app('added', 'Klyro ID', 'Your @username is now a Klyro ID, like victor@klyro. One name people can pay on every network your wallet runs on: they pick the network and Klyro finds your address there. You choose which networks it takes. Find it in the menu.', { line: 'One name people can pay you by, on any network you choose. Free for most names.', to: '/app/id' }),
+      app('changed', 'New Receive screen', 'Three ways to be paid: your Klyro ID, an address for any coin and network, or a code for a set amount.', { line: 'Your ID, an address or a set amount, in one place.', to: '/app/receive' }),
       app('changed', 'Names are free', 'A name of five characters or more is free and yours for good, including the ones people were renting. Three and four letter names and a list of words are premium, rented by the year. A premium name you already had keeps its yearly price.'),
       app('fixed', 'Renting a name for two or three years', 'It failed before any payment. It works now.'),
-      app('added', 'Success sound', 'A short chime when a payment, swap or naira purchase goes through. Turn it off in Settings, under Preferences.'),
+      app('added', 'Success sound', 'A short chime when a payment, swap or naira purchase goes through. Turn it off in Settings, under Preferences.', { line: 'A short chime when money goes through.', to: '/app/settings' }),
       { kind: 'added', title: 'Klyro IDs in full', body: 'Wherever Connect takes a username, it now also takes the full ID: name@klyro.' },
     ],
   },
