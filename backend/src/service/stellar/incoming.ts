@@ -8,7 +8,27 @@ import { Address, scValToNative, xdr } from '@stellar/stellar-sdk'
 import type { Ctx } from '../../configuration/context'
 import { server } from './core'
 import { fromUnits, tokenOf } from './actions'
+import { depositAccount } from './deposits'
 import type { StellarDeployment } from './net'
+
+/** Klyro's own paying accounts. Money from them is income only when Klyro was passing on someone else's payment. */
+export const klyroPayers = (ctx: Ctx, n: StellarDeployment) => [n.paymaster.publicKey(), depositAccount(ctx)?.publicKey()].filter((x): x is string => !!x)
+
+/**
+ * SQL that keeps only money somebody paid this wallet, for `stellar_incoming i`; `payers` is the parameter holding
+ * klyroPayers. A swap's result, a refund and dollars bought with naira all arrive like payments and are not. Money from
+ * Klyro's accounts counts only once an order names its transaction, so an arrival not yet explained waits. The pause
+ * gives a swap time to be recorded as one.
+ */
+export const incomeOnly = (payers: string) => `
+  i.at <= now() - interval '30 seconds'
+  and not exists (select 1 from stellar_events s where s.address = i.address and s.kind = 'swap' and s.tx_hash = i.tx)
+  and (
+    not (i.from_address = any(${payers}::text[]))
+    or exists (select 1 from bridge_in_orders b where b.address = i.address and b.credit_tx = i.tx)
+    or exists (select 1 from stellar_deposits d where d.address = i.address and d.forward_tx = i.tx)
+    or exists (select 1 from klyro_payouts k where k.to_address = i.address and k.delivered_tx = i.tx)
+  )`
 
 export async function scanIncoming(ctx: Ctx, n: StellarDeployment, address: string) {
   const SLICE = 1_000 // larger slices start failing under load on public RPCs

@@ -3,7 +3,7 @@
  * the contract fixes to one token, one recipient and a total until it expires, so a rule can never
  * pay anyone else or more than the owner approved, whatever this code does.
  *
- *   split_incoming  money arrives in `asset` → send `percent` of it to the recipient
+ *   split_incoming  someone pays this wallet in `asset` → send `percent` of it to the recipient
  *   sweep_above     the `asset` balance is over `keep` → send the excess to the recipient
  *   price_trigger   XLM's USD price goes above/below `price_usd` → send `amount` once, then stop
  *
@@ -17,7 +17,7 @@ import { usdPrice } from '../../gateway/market'
 import { randomToken } from '../../utils/encoding'
 import { bad, unavailable } from '../../exception/errors'
 import { amount as amountField, fromUnits, stellarAddress, toUnits, tokenOf } from './actions'
-import { scanIncoming } from './incoming'
+import { incomeOnly, klyroPayers, scanIncoming } from './incoming'
 import { stellarNet, type StellarDeployment } from './net'
 import { sendWithSession } from './recurring'
 import { encryptSecret } from './secrets'
@@ -70,6 +70,16 @@ export function summary(r: Record<string, any>) {
   return `Send ${r.amount} ${r.asset} to ${to} when XLM is ${r.price_op} $${Number(r.price_usd)}`
 }
 
+/** How much of each payment is already promised: to people, and in USDC to the owner's bank (Payday). */
+export async function splitPercent(ctx: Ctx, address: string, asset: string, withBank = true) {
+  const { rows } = await ctx.db.query<{ people: string; bank: string }>(
+    `select coalesce((select sum(percent) from automation_rules where address = $1 and asset = $2 and kind = 'split_incoming' and active), 0) as people,
+            coalesce((select bank_percent from payday_plans where address = $1 and $2 = 'USDC'), 0) as bank`,
+    [address, asset],
+  )
+  return Number(rows[0]!.people) + (withBank ? Number(rows[0]!.bank) : 0)
+}
+
 /** Stores a rule after checking its session key really is fixed to this recipient and token. */
 export async function createRule(ctx: Ctx, address: string, i: RuleInput, ipHash?: string) {
   const n = stellarNet(ctx)
@@ -81,6 +91,10 @@ export async function createRule(ctx: Ctx, address: string, i: RuleInput, ipHash
   if (s.token !== tokenOf(n, i.asset).contract) throw bad('The session key is for another token.')
   if (i.to === address) throw bad('A rule cannot pay the account it watches.')
   if (i.kind === 'price_trigger' && BigInt(s.limit) - BigInt(s.spent) < toUnits(i.amount)) throw bad('The session limit is below the amount.')
+  if (i.kind === 'split_incoming') {
+    const taken = await splitPercent(ctx, address, i.asset)
+    if (taken + i.percent > 100) throw bad(`Your other splits already take ${taken}% of incoming ${i.asset}. This one can take ${Math.max(0, 100 - taken)}% at most.`)
+  }
   const id = randomToken(9)
   await ctx.db.query(
     `insert into automation_rules (id, address, kind, asset, to_address, label, percent, keep, price_op, price_usd, amount, session_public, session_secret_enc, ends_at)
@@ -224,10 +238,10 @@ async function check(ctx: Ctx, n: StellarDeployment, r: Record<string, any>) {
     from_address: string
   }>(
     `select i.tx, i.amount, i.from_address from stellar_incoming i
-      where i.address = $1 and i.asset = $2 and i.at >= $3 and i.from_address <> $4
+      where i.address = $1 and i.asset = $2 and i.at >= $3 and i.from_address <> $4 and ${incomeOnly('$6')}
         and not exists (select 1 from automation_runs x where x.rule_id = $5 and x.trigger_ref = i.tx)
       order by i.at limit 10`,
-    [r.address, r.asset, r.created_at, r.to_address, r.id],
+    [r.address, r.asset, r.created_at, r.to_address, r.id, klyroPayers(ctx, n)],
   )
   let remaining = left
   for (const i of ins) {

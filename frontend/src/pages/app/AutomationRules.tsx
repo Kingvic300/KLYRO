@@ -66,7 +66,7 @@ export function Rules() {
 
   const sentence =
     kind === 'split_incoming'
-      ? `Each time ${asset} arrives, send ${Number(percent) || 0}% of it`
+      ? `Each time someone pays you ${asset}, send ${Number(percent) || 0}% of it`
       : kind === 'sweep_above'
         ? `Whenever your ${asset} is over ${keep || '0'}, send the extra`
         : `Once XLM is ${priceOp} $${priceUsd || '0'}, send ${amount || '0'} ${asset}`
@@ -91,7 +91,7 @@ export function Rules() {
             {kind === 'price_trigger' && <Field label="Send" inputMode="decimal" placeholder="50" value={amount} onChange={(e) => setAmount(decimal(e.target.value))} />}
             <AssetPicker value={asset} onChange={setAsset} className="mb-1 h-10 px-4" />
           </div>
-          {kind === 'split_incoming' && <p className="-mt-2 text-xs text-dim">Payments from the recipient itself are never split back.</p>}
+          {kind === 'split_incoming' && <p className="-mt-2 text-xs text-dim">Only payments from other people are split: never swaps, refunds, dollars you buy, or money from the recipient.</p>}
           {kind === 'sweep_above' && <p className="-mt-2 text-xs text-dim">Checked every 10 minutes; anything over this goes to the recipient.</p>}
           {kind === 'price_trigger' && (
             <div className="space-y-2">

@@ -35,6 +35,7 @@ import Pay, { Send } from './pages/app/Pay'
 import AddMoney from './pages/app/AddMoney'
 import Requests from './pages/app/Requests'
 import RecurringPage from './pages/app/Recurring'
+import PaydayPage from './pages/app/Payday'
 import Portfolio from './pages/app/Portfolio'
 import SolanaPage, { SolanaPublic } from './pages/app/Solana'
 import Chains from './pages/app/Chains'
@@ -135,6 +136,7 @@ const router = createBrowserRouter([
       { path: 'pay', element: <Pay /> },
       { path: 'requests', element: <Requests /> },
       { path: 'split', element: <SplitPage /> },
+      { path: 'payday', element: <PaydayPage /> },
       { path: 'recurring', element: <RecurringPage /> },
       { path: 'portfolio', element: <Portfolio /> },
       { path: 'bitcoin', element: <Navigate to="/app/receive?net=btc" replace /> },

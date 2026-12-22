@@ -294,6 +294,25 @@ export class StellarController {
     return this.svc.deleteAccountsByAddressAutomationsById(id, wallet, ipHash)
   }
 
+  @Get('accounts/:address/payday')
+  @UseGuards(StellarAuthGuard)
+  getAccountsByAddressPayday(@StellarAddress() wallet: string) {
+    return this.svc.getAccountsByAddressPayday(wallet)
+  }
+
+  @Put('accounts/:address/payday')
+  @UseGuards(StellarAuthGuard)
+  putAccountsByAddressPayday(@StellarAddress() wallet: string, @IpHash() ipHash: string, @BodyReader() body: Reader) {
+    return this.svc.putAccountsByAddressPayday(wallet, ipHash, body)
+  }
+
+  @Delete('accounts/:address/payday')
+  @HttpCode(200)
+  @UseGuards(StellarAuthGuard)
+  deleteAccountsByAddressPayday(@StellarAddress() wallet: string, @IpHash() ipHash: string) {
+    return this.svc.deleteAccountsByAddressPayday(wallet, ipHash)
+  }
+
   @Delete('accounts/:address/recurring/:id')
   @HttpCode(200)
   @UseGuards(StellarAuthGuard)

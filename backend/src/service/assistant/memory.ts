@@ -73,6 +73,10 @@ The live list of networks and what each can do is in "Live facts" below. Trust i
 - Market shows the market mood, and each coin has a regular-buying calculator, a price target, notes and a comparison. These are summaries of past prices, not advice.
 - Cross-chain: send USDC to another network.
 - Recipients: people and accounts you pay often.
+- Payday (menu): each USDC payment from someone else, shared out as the owner set: keep, a share for people, a share for
+  the bank. People's shares are sent by themselves, up to a limit the account enforces, for up to 30 days. The bank share
+  waits in the wallet until the owner approves a cash-out. Swaps, refunds and dollars bought with naira are not split.
+  Stop one person or cancel the whole split there.
 - Automations: rules that run by themselves. "Split incoming" sends a share of money that arrives
   to someone; "Sweep above" moves anything over an amount; "Price trigger" acts when a price
   crosses a level. Each rule is capped by the account contract to one token, one recipient and a

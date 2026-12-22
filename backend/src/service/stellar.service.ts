@@ -34,6 +34,7 @@ import { explorerTx, stellarNet, tokens } from './stellar/net'
 import { readAccount, readSession, health, view } from './stellar/state'
 import { scanIncoming } from './stellar/incoming'
 import { createRule, listRules, ruleInput, stopRule } from './stellar/automations'
+import { cancelPayday, payday, paydayInput, setPayday } from './stellar/payday'
 import { build, buildWithFees, counterparties, describe, effects, fromUnits, short, stellarAction, stellarAddress, amount as amountField, toUnits, tokenOf, type FeeTransfer, type StellarAction } from './stellar/actions'
 import { assess } from './stellar/risk'
 import { MIN_STARTING_XLM, openActivation } from './stellar/activations'
@@ -1154,6 +1155,18 @@ export class StellarService {
     const r = await stopRule(this.ctx, wallet, id, ipHash)
     if (!r) throw notFound()
     return r
+  }
+
+  async getAccountsByAddressPayday(wallet: string) {
+    return payday(this.ctx, net(this.ctx), wallet)
+  }
+
+  async putAccountsByAddressPayday(wallet: string, ipHash: string, body: Reader) {
+    return setPayday(this.ctx, wallet, body(paydayInput).bankPercent, ipHash)
+  }
+
+  async deleteAccountsByAddressPayday(wallet: string, ipHash: string) {
+    return cancelPayday(this.ctx, wallet, ipHash)
   }
 
   async deleteAccountsByAddressRecurringById(id: string, wallet: string, ipHash: string) {

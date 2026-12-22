@@ -5,7 +5,7 @@
  */
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Banknote, ChevronRight, Clock, History, LineChart, Plus, QrCode, Receipt, Settings2, Sparkles, Split, Users, type LucideIcon } from 'lucide-react'
+import { ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Banknote, ChevronRight, Clock, History, LineChart, Plus, QrCode, Receipt, Settings2, Sparkles, Split, Users, type LucideIcon, ChartPie } from 'lucide-react'
 import { SendIcon } from './NavIcons'
 import { Modal } from './Modal'
 import { Button, Segmented, applyTheme, cx } from './ui'
@@ -18,6 +18,7 @@ export const SHORTCUTS: Record<string, { label: string; icon: LucideIcon | typeo
   '/app/pay': { label: 'Send', icon: SendIcon },
   '/app/receive': { label: 'Receive', icon: Plus },
   '/app/buy': { label: 'Buy', icon: Banknote },
+  '/app/payday': { label: 'Payday', icon: ChartPie },
   '/app/bills': { label: 'Bills', icon: Receipt },
   '/app/cash-out': { label: 'Cash out', icon: ArrowUpFromLine },
   '/app/swap': { label: 'Swap', icon: ArrowLeftRight },

@@ -22,6 +22,7 @@ const N = vi.hoisted(() => ({
   name: 'testnet',
   xlmSac: 'CXLM',
   usdcSac: 'CUSDC',
+  paymaster: { publicKey: () => 'GKLYRO' },
 }))
 
 vi.mock('../../src/service/stellar/net', async (orig) => ({
@@ -33,7 +34,8 @@ vi.mock('../../src/service/stellar/state', async (orig) => ({
   readSession: async () => chain.session,
   balancesOf: async () => chain.balances,
 }))
-vi.mock('../../src/service/stellar/incoming', () => ({
+vi.mock('../../src/service/stellar/incoming', async (orig) => ({
+  ...(await orig<object>()),
   scanIncoming: async () => {},
 }))
 vi.mock('../../src/gateway/market', async (orig) => ({
@@ -79,16 +81,15 @@ describe('automation rules', () => {
     await ctx.db.query('delete from automation_rules where address = $1', [OWNER])
     await ctx.db.query('delete from stellar_incoming where address = $1', [OWNER])
   })
-  const rule = (extra: Record<string, unknown>) =>
-    createRule(ctx, OWNER, {
-      to: TO,
-      asset: 'USDC',
-      sessionSecret: Keypair.random().secret(),
-      ...extra,
-    } as never)
+  // Made an hour ago, so a payment from a few minutes ago counts.
+  const rule = async (extra: Record<string, unknown>) => {
+    const r = await createRule(ctx, OWNER, { to: TO, asset: 'USDC', sessionSecret: Keypair.random().secret(), ...extra } as never)
+    await ctx.db.query(`update automation_rules set created_at = now() - interval '1 hour' where id = $1`, [r.id])
+    return r
+  }
   const due = () => ctx.db.query(`update automation_rules set next_check_at = now() - interval '1 second' where address = $1`, [OWNER])
   const incoming = (tx: string, amount: string, from = SENDER) =>
-    ctx.db.query(`insert into stellar_incoming (address, tx, asset, from_address, amount, at) values ($1,$2,'USDC',$3,$4, now() + interval '1 second')`, [OWNER, tx, from, amount])
+    ctx.db.query(`insert into stellar_incoming (address, tx, asset, from_address, amount, at) values ($1,$2,'USDC',$3,$4, now() - interval '5 minutes')`, [OWNER, tx, from, amount])
 
   it('refuses a session key that is not fixed to the recipient and token', async () => {
     chain.session = session('100', 'USDC', null)
@@ -117,6 +118,34 @@ describe('automation rules', () => {
     const list = await listRules(ctx, OWNER)
     expect(list.items[0].runs).toBe(2)
     expect(list.runs.filter((x) => x.status === 'sent')).toHaveLength(2)
+  })
+
+  it('never splits a swap, a refund or an arrival Klyro has not explained yet', async () => {
+    chain.session = session('100')
+    await rule({ kind: 'split_incoming', percent: 10 })
+    await incoming('tx-swap', '10', Keypair.random().publicKey())
+    await ctx.db.query(`insert into stellar_events (address, kind, title, tx_hash) values ($1, 'swap', 'Swapped', 'tx-swap')`, [OWNER])
+    await incoming('tx-refund', '20', 'GKLYRO')
+    await due()
+    await automationTick(ctx)
+    expect(chain.sent).toEqual([])
+    // The same account passing on a payment made on another chain, once the order names it.
+    await ctx.db.query(
+      `insert into bridge_in_orders (id, address, network, origin_asset, origin_chain, origin_symbol, origin_decimals, amount_in, refund_to, deposit_address, amount_out, min_amount_out, fee_bps, status, credit_tx, deadline)
+       values ($1, $2, 'testnet', 'a', 'sol', 'SOL', 9, '1', 'x', $1, '300000000', '300000000', 0, 'credited', $1, now())`,
+      [`tx-bridge-${OWNER.slice(-8)}`, OWNER],
+    )
+    await incoming(`tx-bridge-${OWNER.slice(-8)}`, '30', 'GKLYRO')
+    await due()
+    await automationTick(ctx)
+    expect(chain.sent.map((s) => s.amount)).toEqual(['3'])
+  })
+
+  it('refuses splits that add up to more than the payment', async () => {
+    chain.session = session('100')
+    await rule({ kind: 'split_incoming', percent: 70 })
+    await expect(rule({ kind: 'split_incoming', percent: 31 })).rejects.toThrow(/already take 70%.*30% at most/)
+    await rule({ kind: 'split_incoming', percent: 30 })
   })
 
   it('stops when a split would go over the key’s limit', async () => {

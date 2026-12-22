@@ -25,6 +25,16 @@ Code: `backend/src/service/ids/`, `backend/src/service/pay-link.service.ts`, `fr
 Rules: [KLYRO_ID.md](KLYRO_ID.md). Tests: `universal-id.test.ts`, `pay-link.test.ts`.
 Commits: `c2052eb`, `10c59e7`, `9a0a42f`, `11a4ccb`.
 
+### Payday
+
+[Payday](https://klyro.usestakesync.xyz/app/payday) shares out each USDC payment as its owner set: keep, people, bank.
+
+- A person's share is sent by a session key the owner approved once. The account contract holds that key to one recipient, one token, a total and an end date.
+- The bank share is only set aside. It moves when the owner approves a cash-out with the passkey.
+- Swaps, refunds and dollars bought with naira are not income, so they are not split.
+- One person can be stopped, or the whole split cancelled, from the same page.
+- Code: `backend/src/service/stellar/payday.ts`, `frontend/src/pages/app/Payday.tsx`. Tests: `backend/test/stellar/payday.test.ts`.
+
 ### The account contract
 
 - `upgrade` only runs code announced 24 hours earlier with `propose_upgrade`. The owner or any guardian can cancel it.
