@@ -2,8 +2,10 @@
  * Klyro ID on the client: reading "victor@klyro" out of what someone typed, and the calls behind the ID page, Receive
  * and Send. The server decides what is free, what is premium and which address an ID stands for; nothing here does.
  */
-import { call, confirmFresh, ensureSignedIn, StellarError } from './stellar'
+import { call, confirmFresh, ensureSignedIn, StellarError, type DepositInfo, type ReceiveOrder, type ReceiveSource } from './stellar'
 
+/** The link anyone can pay from, with any wallet. A 12-character name gets an @: a payment request's id is that long. */
+export const payUrl = (name: string) => `${location.origin}/pay/${name.length === 12 ? '@' : ''}${name}`
 export const fullId = (name: string) => `${name}@klyro`
 /** "@Victor", "victor@klyro" → "victor". */
 export const bareName = (s: string) => s.trim().toLowerCase().replace(/^@/, '').replace(/@klyro$/, '')
@@ -25,7 +27,7 @@ export interface MyNetwork extends IdNetwork {
   state: 'ready' | 'not_set_up' | 'unreachable'
 }
 export interface MyId {
-  id: { id: string; name: string; tier: 'standard' | 'premium'; status: 'active' | 'suspended'; since: string; expiresAt: string | null; renewalUsdc: string | null } | null
+  id: { id: string; name: string; tier: 'standard' | 'premium'; status: 'active' | 'suspended'; linkOpen: boolean; since: string; expiresAt: string | null; renewalUsdc: string | null } | null
   networks: MyNetwork[]
   business: boolean
   forwarding: { id: string; until: string }[]
@@ -42,6 +44,25 @@ export interface IdCard {
   tier: 'standard' | 'premium'
   networks: IdNetwork[]
   business: { name: string; category: string; website: string | null; logoUrl: string | null } | null
+}
+/** What the public payment page needs to know about one network. */
+export interface PayNetwork extends IdNetwork {
+  chainId: number | null
+  tokens: Record<string, string>
+}
+export interface PayPage {
+  id: string
+  name: string
+  was: string | null
+  business: IdCard['business']
+  networks: PayNetwork[]
+  convert: { available: boolean; sources: ReceiveSource[]; feeBps: number; flatUsdc: number }
+}
+export interface PayAddress {
+  address: string
+  networkName: string
+  /** Stellar: Klyro's deposit account and this wallet's memo, for wallets that can't pay a contract. */
+  deposit: DepositInfo | null
 }
 export interface PremiumName {
   name: string
@@ -68,6 +89,12 @@ export const ids = {
   claim: (address: string, name: string, networks: string[] | undefined, replace: boolean) => confirmed(() => call<MyId>('POST', base(address), { name, networks, replace }, true)),
   giveUp: (address: string) => confirmed(() => call<MyId>('DELETE', base(address), undefined, true)),
   setNetworks: (address: string, networks: string[]) => confirmed(() => call<MyId>('PUT', `${base(address)}/networks`, { networks }, true)),
+  setLink: (address: string, open: boolean) => confirmed(() => call<MyId>('PUT', `${base(address)}/link`, { open }, true)),
+  /** The public payment page: no sign-in. */
+  payPage: (name: string) => call<PayPage>('GET', `/v1/ids/${encodeURIComponent(bareName(name))}/pay`),
+  payAddress: (name: string, network: string, asset: string) => call<PayAddress>('GET', `/v1/ids/${encodeURIComponent(name)}/pay/${network}?asset=${encodeURIComponent(asset)}`),
+  convert: (name: string, body: { sourceAsset: string; amount?: string; refundTo: string }) => call<{ order: ReceiveOrder }>('POST', `/v1/ids/${encodeURIComponent(name)}/pay/convert`, body),
+  payOrder: (id: string) => call<{ order: ReceiveOrder }>('GET', `/v1/pay-orders/${encodeURIComponent(id)}`),
   /** The address an ID stands for on one network. Asked for each payment: it can change. */
   resolve: async (address: string, name: string, network: string, asset?: string) => {
     await ensureSignedIn()

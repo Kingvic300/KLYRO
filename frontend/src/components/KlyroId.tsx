@@ -5,8 +5,7 @@
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { AlertTriangle, AtSign, BadgeCheck, Check, Copy, Crown, Share2 } from 'lucide-react'
-import { ids, fullId, type IdNetwork, type MyId, type MyNetwork, type PremiumName } from '../lib/ids'
-import { payLink } from '../lib/payees'
+import { ids, fullId, payUrl, type IdNetwork, type MyId, type MyNetwork, type PremiumName } from '../lib/ids'
 import { ensureSignedIn, short, usernames } from '../lib/stellar'
 import { Avatar } from './Pro'
 import { Modal } from './Modal'
@@ -16,9 +15,6 @@ import { reviewStellar } from './StellarReview'
 import { toast } from './Toast'
 import { NetworkLogo, TokenLogo } from './TokenLogo'
 import { Button, CopyText, Toggle, cx } from './ui'
-
-/** What the QR code and Share carry: opens Send with this ID filled in, in Klyro's scanner or any phone camera. */
-export const idLink = (name: string) => `${location.origin}${payLink({ to: fullId(name) })}`
 
 const copy = (text: string, done: string) =>
   navigator.clipboard.writeText(text).then(
@@ -39,8 +35,8 @@ export function IdName({ name, className }: { name: string; className?: string }
 /** The ID as something to hand over: name, code, copy and share. */
 export function IdCard({ name, seed, networks, premium, business, aside }: { name: string; seed: string; networks: IdNetwork[]; premium?: boolean; business?: boolean; aside?: ReactNode }) {
   const id = fullId(name)
-  const url = idLink(name)
-  const share = () => (navigator.share ? navigator.share({ title: id, text: `Pay me on Klyro: ${id}`, url }).catch(() => {}) : copy(url, 'Link copied'))
+  const url = payUrl(name)
+  const share = () => (navigator.share ? navigator.share({ title: id, text: `Pay me at ${id}, from any wallet`, url }).catch(() => {}) : copy(url, 'Link copied'))
   return (
     <section className="theme-dark overflow-hidden rounded-hero bg-panel text-fg">
       <div className="flex flex-col gap-6 p-5 sm:flex-row sm:items-center sm:p-8">
@@ -54,7 +50,7 @@ export function IdCard({ name, seed, networks, premium, business, aside }: { nam
           <h2 className="mt-4">
             <IdName name={name} />
           </h2>
-          <p className="mt-2 max-w-sm text-sm text-dim">Give this to anyone on Klyro. They pick the network, and Klyro finds your address on it.</p>
+          <p className="mt-2 max-w-sm text-sm text-dim">People on Klyro type it. Anyone else opens your link and pays from their own wallet.</p>
           <div className="mt-4 flex flex-wrap items-center gap-1.5" aria-label={`Takes money on ${networks.map((n) => n.name).join(', ')}`}>
             {networks.map((n) => (
               <span key={n.id} title={n.name}>
@@ -67,7 +63,7 @@ export function IdCard({ name, seed, networks, premium, business, aside }: { nam
               <Copy className="size-4" /> Copy ID
             </Button>
             <Button onClick={share}>
-              <Share2 className="size-4" /> Share
+              <Share2 className="size-4" /> Share link
             </Button>
           </div>
         </div>

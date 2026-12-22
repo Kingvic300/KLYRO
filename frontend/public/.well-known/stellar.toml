@@ -1,0 +1,8 @@
+# Klyro on Stellar. Federation (SEP-2): any wallet that reads it can pay a Klyro ID as name*klyro.usestakesync.xyz.
+VERSION = "2.0.0"
+NETWORK_PASSPHRASE = "Public Global Stellar Network ; September 2015"
+FEDERATION_SERVER = "https://api.klyro.usestakesync.xyz/v1/federation"
+
+[DOCUMENTATION]
+ORG_NAME = "Klyro"
+ORG_URL = "https://klyro.usestakesync.xyz"

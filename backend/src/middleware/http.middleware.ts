@@ -27,13 +27,16 @@ export function requestLog(ctx: Ctx) {
   }
 }
 
-/** Public numbers with nothing to protect: any page may read them. */
-const OPEN_READS = new Set(['/v1/price/sol'])
+/**
+ * Public answers with nothing to protect: any page may read them. A Klyro ID's public card and payment addresses are here
+ * so other wallets can look one up, and SEP-2 requires it of federation.
+ */
+const OPEN_READS = /^\/v1\/(price\/sol|federation|ids\/[^/]+(\/pay(\/[^/]+)?)?)$/
 
 /** Browsers on other origins never reach a handler, except for the open reads. */
 export function originGuard(origins: string[]) {
   return (req: Request, res: Response, next: NextFunction) => {
-    if (req.method === 'GET' && OPEN_READS.has(req.path)) {
+    if (req.method === 'GET' && OPEN_READS.test(req.path)) {
       res.setHeader('Access-Control-Allow-Origin', '*')
       return next()
     }

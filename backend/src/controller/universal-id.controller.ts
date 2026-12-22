@@ -40,6 +40,12 @@ export class UniversalIdController {
     return this.svc.setNetworks(wallet, ipHash, auth, body)
   }
 
+  @Put('stellar/accounts/:address/id/link')
+  @UseGuards(StellarAuthGuard)
+  setLink(@StellarAddress() wallet: string, @IpHash() ipHash: string, @Headers('authorization') auth: string | undefined, @BodyReader() body: Reader) {
+    return this.svc.setLink(wallet, ipHash, auth, body)
+  }
+
   @Get('stellar/accounts/:address/id/resolve')
   @UseGuards(StellarAuthGuard)
   resolve(@StellarAddress() wallet: string, @QueryReader() query: Reader) {

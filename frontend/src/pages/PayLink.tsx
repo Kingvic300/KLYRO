@@ -1,15 +1,23 @@
+/** The page behind every /pay link. */
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import QRCode from 'qrcode'
 import { CheckCircle2 } from 'lucide-react'
 import { Mark } from '../components/Logo'
 import { Button } from '../components/ui'
-import { short, stellar, type PayRequest } from '../lib/stellar'
+import { payLinkName, short, stellar, type PayRequest } from '../lib/stellar'
 import { ErrorToast } from '../components/Toast'
+import PayName from './PayName'
 
-/** Public page for a payment link: who is asking, how much, and a way to pay. */
+/** /pay/<id>: a Klyro ID (pay any amount, from any wallet), or one payment request. */
 export default function PayLink() {
   const { id = '' } = useParams()
+  const name = payLinkName(`/pay/${id}`)
+  return name ? <PayName key={name} name={name} /> : <Request key={id} id={id} />
+}
+
+/** One payment request: who is asking, how much, and a way to pay. */
+function Request({ id }: { id: string }) {
   const [r, setR] = useState<PayRequest | null>(null)
   const [qr, setQr] = useState('')
   const [error, setError] = useState('')

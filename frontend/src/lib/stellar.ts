@@ -1813,6 +1813,12 @@ export interface PayTarget {
   requestId?: string
 }
 
+/** The Klyro ID in a payment link (/pay/victor, /pay/@victor), or null. A payment request's id is always 12 characters. */
+export function payLinkName(s: string): string | null {
+  const m = /\/pay\/(@?)([a-z0-9_]{3,20})\/?(?:[?#].*)?$/i.exec(s.trim())
+  return m && (m[1] || m[2]!.length !== 12) ? m[2]!.toLowerCase() : null
+}
+
 /**
  * Reads what a QR code or pasted text asks for: a Klyro pay link (/pay/<id>), a SEP-7
  * web+stellar:pay URI, or a bare Stellar address. Anything else is reported with the chain it

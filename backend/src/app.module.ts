@@ -46,6 +46,7 @@ import { ChainsController } from './controller/chains.controller'
 import { AssistantController } from './controller/assistant.controller'
 import { SystemController } from './controller/system.controller'
 import { UsernamesController } from './controller/usernames.controller'
+import { PayLinkController } from './controller/pay-link.controller'
 import { UniversalIdController } from './controller/universal-id.controller'
 import { AvatarsController } from './controller/avatars.controller'
 import { WebhooksController } from './controller/webhooks.controller'
@@ -109,6 +110,7 @@ import { ChainsService } from './service/chains.service'
 import { AssistantService } from './service/assistant.service'
 import { SystemService } from './service/system.service'
 import { UsernamesService } from './service/usernames.service'
+import { PayLinkService } from './service/pay-link.service'
 import { UniversalIdService } from './service/universal-id.service'
 import { AvatarsService } from './service/avatars.service'
 
@@ -142,6 +144,7 @@ export class AppModule {
         BuyController,
         MerchantsController,
         UsernamesController,
+        PayLinkController,
         UniversalIdController,
         AvatarsController,
         PhonesController,
@@ -203,6 +206,7 @@ export class AppModule {
         BuyService,
         MerchantsService,
         UsernamesService,
+        PayLinkService,
         UniversalIdService,
         AvatarsService,
         PhonesService,

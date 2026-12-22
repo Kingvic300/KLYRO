@@ -3,6 +3,8 @@ import type { Response } from 'express'
 import { InjectCtx } from '../configuration/ctx'
 import type { Ctx } from '../configuration/context'
 import { RateLimit } from '../guards/auth.guards'
+import { parseName } from '../service/ids/names'
+import { findName } from '../service/ids/registry'
 import { cardFor, cardHtml } from '../service/og'
 
 /** The page a chat app reads to show a link's preview. The web server sends crawlers here; people never see it. */
@@ -23,6 +25,10 @@ export class OgController {
         const { rows } = await ctx.db.query(`select amount, asset, memo, case when status = 'open' and expires_at < now() then 'expired' else status end as status, to_address from payment_requests where id = $1`, [id])
         const r = rows[0]
         return r ? { amount: r.amount, asset: r.asset, memo: r.memo, status: r.status, to: r.to_address } : null
+      },
+      name: async (typed) => {
+        const n = parseName(typed)
+        return n.ok ? ((await findName(ctx.db, n.name))?.name ?? null) : null
       },
       receipt: async (hash) => {
         const { rows } = await ctx.db.query(`select title from stellar_events where tx_hash = $1 and kind = 'transfer' order by id limit 1`, [hash])

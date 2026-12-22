@@ -24,7 +24,7 @@ import { LinkMode } from './ClaimLinks'
 import { findContact, pasteTarget, rememberPayee, useRecentPayees } from '../../lib/payees'
 import { fmtNgn, useWorth } from '../../lib/worth'
 import { useMySolana } from '../../lib/solanaWallet'
-import { bridge, detectChains, ensureSignedIn, isStarknetAddress, isStellarAddress, looksLikePhone, muxedAddress, looksLikeUsername, market, merchants, myAddress, parsePayment, phones, prettyPhone, short, stellar, usernames, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent, starknetConfig, StellarError } from '../../lib/stellar'
+import { bridge, detectChains, ensureSignedIn, isStarknetAddress, isStellarAddress, looksLikePhone, muxedAddress, looksLikeUsername, market, merchants, myAddress, parsePayment, payLinkName, phones, prettyPhone, short, stellar, usernames, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent, starknetConfig, StellarError } from '../../lib/stellar'
 import { bareName, fullId, idMoved, isTypedId, rememberId } from '../../lib/ids'
 import { IdNetworks, IdNotice } from '../../components/PayId'
 import { Avatar } from '../../components/Pro'
@@ -263,7 +263,9 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
     setRequest(null)
     setHandle(null)
     setPaid(null)
-    const t = text.trim()
+    // A Klyro ID's own link is the same as typing the ID.
+    const linked = payLinkName(text)
+    const t = linked ? fullId(linked) : text.trim()
     const r = parsePayment(t)
     // An address on another chain: Klyro bridges it there, so hand it to the cross-chain send with the address in.
     const elsewhere = r.ok ? null : bridgeChainOf(t)

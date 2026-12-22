@@ -31,6 +31,27 @@ There is no separate table of addresses. Klyro already records each wallet's acc
 - A signed-in Klyro wallet: the address on one network at a time, only for networks the owner switched on, at most 120 lookups an hour.
 - Names from before 2026-12-22 answer for Stellar only until their owner switches the others on.
 
+- Anyone with the payment link, once the owner opens it (`link_open`, off by default, a passkey check to switch on): the same addresses, one network at a time.
+
+## Paying from outside Klyro
+
+`/pay/<name>` is a public page (`pages/PayName.tsx`, `pay-link.service.ts`). No sign-in, no Klyro account.
+
+- **Direct:** the owner's own address on a network the ID takes. Stellar always; the others once the link is open.
+- **Converted:** any other coin NEAR Intents carries gets a one-time address, and the owner receives USDC on Stellar. The USDC passes through Klyro's paymaster, and the page says so. These orders carry `via_link` and stay out of the owner's lists until money moves.
+- **Stellar from other wallets** goes to Klyro's deposit account with the wallet's memo, then on to the wallet. The page says so, and also offers the C address.
+- **QR codes** hold a bare address on EVM networks. A token request (EIP-681) starts with the token's contract, and a wallet that can't read it may send there.
+- **Wallet links:** MetaMask and Slush, whose makers document them. Phantom and Trust Wallet have none we could confirm, so people scan or copy.
+- A payment request's id is 12 characters, so a 12-character name is linked as `/pay/@name`.
+
+### Other naming systems
+
+| System | State |
+|---|---|
+| Stellar federation (SEP-2) | On: `name*klyro.usestakesync.xyz`, from `/.well-known/stellar.toml` and `GET /v1/federation` |
+| SuiNS | Not built. Needs a `.sui` name Klyro owns and one on-chain subname for each person, updated when their Sui address changes |
+| ENS | Not built. Needs an `.eth` name Klyro owns, a resolver contract on Ethereum and a signed lookup server |
+
 ## Networks
 
 An ID offers a network only when Klyro runs a wallet there that can also spend, so nothing sent gets stuck.

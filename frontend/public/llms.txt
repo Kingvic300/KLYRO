@@ -177,6 +177,14 @@ A Klyro wallet is a Stellar contract account: the C... address `connect()` retur
 - A Klyro wallet can always receive USDC and XLM: no trustline, and the user's lock, limits and allowlist only restrict what leaves it.
 - For other G addresses Klyro asks the network: `XLM` is false when the account doesn't exist yet, `USDC` is false without a USDC trustline. For a C address that isn't a Klyro wallet both are `null` (Klyro can't tell).
 
+To pay a Klyro ID from any wallet, open or link to `https://klyro.usestakesync.xyz/pay/<name>` (write `@<name>` when the name is exactly 12 characters). To build your own screen, no key needed and any origin allowed:
+
+| Call | Returns |
+| --- | --- |
+| GET /v1/ids/:name/pay | `{ id, name, networks: [{ id, name, assets, chainId, tokens }], convert }`: where the ID takes payments |
+| GET /v1/ids/:name/pay/:network?asset=USDC | `{ address, networkName, assets, deposit }`: ask for each payment, an address can change. On Stellar, `deposit` is `{ address, memo, muxed }` for wallets that can't pay a C address; the memo is required |
+| GET /v1/federation?q=name*klyro.usestakesync.xyz&type=name | SEP-2 federation: `{ stellar_address, account_id, memo_type, memo }` |
+
 There are two ways to pay one.
 
 ### 1. Directly from your G account (no Klyro call needed)

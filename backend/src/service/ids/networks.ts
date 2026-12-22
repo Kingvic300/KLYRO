@@ -14,6 +14,7 @@ import { switches } from '../../chains/switches'
 import { isGnoAddress } from '../gno-gas.service'
 import { gnoAddressOf } from '../gno-wallet.service'
 import { identityOf } from '../identity.service'
+import { USDC_ISSUER } from '../stellar/bridge-in'
 import { btcAddressOf } from '../stellar/buy'
 import { stellarNet } from '../stellar/net'
 import { starknetNet } from '../starknet/net'
@@ -26,6 +27,10 @@ export interface IdNetwork {
   /** What can be sent there. A token is listed only where the wallet really holds it. */
   assets: string[]
   addressType: 'contract' | 'account'
+  /** EVM networks: the chain's number, for a wallet link. */
+  chainId?: number
+  /** The exact token behind a symbol there (contract, coin type or issuer), so a sender can check they have the right one. */
+  tokens?: Record<string, string>
   /** The kill switch's key (chains/switches.ts). */
   switchKey: string
   /** This wallet's address there now, or null when it has not made one yet. Throws when it can't be read. */
@@ -36,7 +41,7 @@ export interface IdNetwork {
 export function idNetworks(ctx: Ctx): IdNetwork[] {
   const out: IdNetwork[] = []
   const stellar = stellarNet(ctx)
-  if (stellar) out.push({ id: 'stellar', name: 'Stellar', assets: ['USDC', 'XLM'], addressType: 'contract', switchKey: `stellar:${stellar.name}`, address: async (_c, w) => w, valid: (a) => /^[CG][A-Z2-7]{55}$/.test(a) })
+  if (stellar) out.push({ id: 'stellar', name: 'Stellar', assets: ['USDC', 'XLM'], addressType: 'contract', switchKey: `stellar:${stellar.name}`, tokens: { USDC: USDC_ISSUER[stellar.name as 'mainnet' | 'testnet'] }, address: async (_c, w) => w, valid: (a) => /^[CG][A-Z2-7]{55}$/.test(a) })
   if (ctx.cfg.EVM_WALLETS_ENABLED && sponsor(ctx))
     for (const n of evmNets(ctx))
       out.push({
@@ -45,6 +50,8 @@ export function idNetworks(ctx: Ctx): IdNetwork[] {
         assets: ['USDC', n.native.symbol],
         addressType: 'contract',
         switchKey: `evm:${n.id}`,
+        chainId: n.chain.id,
+        tokens: { USDC: n.usdc },
         // One smart wallet on all of them, fixed by the passkey the account was created with.
         address: async (c, w) => {
           const who = await identityOf(c, w)
@@ -54,9 +61,9 @@ export function idNetworks(ctx: Ctx): IdNetwork[] {
       })
   const sui = suiNet(ctx)
   // Changes when a device or guardian does, so it is read from the wallet each time, never remembered.
-  if (sui) out.push({ id: 'sui', name: 'Sui', assets: ['USDC', 'SUI'], addressType: 'account', switchKey: `sui:${sui.name}`, address: async (c, w) => (await suiHome(c, sui, w))?.address ?? null, valid: (a) => /^0x[0-9a-f]{64}$/.test(a) })
+  if (sui) out.push({ id: 'sui', name: 'Sui', assets: ['USDC', 'SUI'], addressType: 'account', switchKey: `sui:${sui.name}`, tokens: { SUI: '0x2::sui::SUI', ...(sui.usdc ? { USDC: sui.usdc } : {}) }, address: async (c, w) => (await suiHome(c, sui, w))?.address ?? null, valid: (a) => /^0x[0-9a-f]{64}$/.test(a) })
   const sn = starknetNet(ctx)
-  if (sn) out.push({ id: 'starknet', name: 'Starknet', assets: ['USDC', 'STRK', 'ETH'], addressType: 'contract', switchKey: `starknet:${sn.name}`, address: async (c, w) => (await walletAccount(c, sn, w)).address, valid: (a) => /^0x[0-9a-f]{1,64}$/i.test(a) })
+  if (sn) out.push({ id: 'starknet', name: 'Starknet', assets: ['USDC', 'STRK', 'ETH'], addressType: 'contract', switchKey: `starknet:${sn.name}`, tokens: { USDC: sn.tokens.USDC.contract }, address: async (c, w) => (await walletAccount(c, sn, w)).address, valid: (a) => /^0x[0-9a-f]{1,64}$/i.test(a) })
   if (!btcOff(ctx))
     out.push({
       id: 'bitcoin',

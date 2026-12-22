@@ -10,7 +10,7 @@ import { Spin } from '../../components/Spin'
 import { SignInPrompt, StellarGate, usePrivate } from '../../components/StellarGate'
 import { toast } from '../../components/Toast'
 import { useMyUsername } from '../../components/Username'
-import { Button, PageHead, Panel, Segmented, SkeletonLines, SkeletonPanel } from '../../components/ui'
+import { Button, PageHead, Panel, Segmented, SkeletonLines, SkeletonPanel, Toggle } from '../../components/ui'
 import { fullId, ids, type MyId, type PremiumName } from '../../lib/ids'
 import { useStore } from '../../lib/store'
 
@@ -19,7 +19,7 @@ type Tab = 'mine' | 'premium' | 'history'
 export default function KlyroIdPage() {
   return (
     <>
-      <PageHead title="Klyro ID">One name people can pay you by, on every network your wallet runs on. It works between Klyro wallets; for an exchange or another app, use your address on Receive.</PageHead>
+      <PageHead title="Klyro ID">One name people can pay you by, on every network your wallet runs on. On Klyro they type it; from any other wallet they open your link.</PageHead>
       <StellarGate>
         <Inner />
       </StellarGate>
@@ -118,9 +118,20 @@ function Setup({ address, me, onDone, onPremium }: { address: string; me: MyId; 
   )
 }
 
-const Privacy = () => (
+/** Whether the payment link gives out the addresses on the other networks. Off, it still takes Stellar and converted coins. */
+const LinkSwitch = ({ open, busy, onToggle }: { open: boolean; busy: boolean; onToggle: (v: boolean) => void }) => (
+  <div className="flex items-center gap-4 border-b border-line px-5 py-4">
+    <div className="min-w-0 flex-1">
+      <p className="font-medium">Show these addresses on my payment link</p>
+      <p className="text-sm text-dim">{open ? 'Anyone with your link can pay you on the networks switched on below.' : 'Off: your link takes Stellar, and turns other coins into USDC. On: Slush, MetaMask and other wallets can pay you directly, and anyone can see the addresses.'}</p>
+    </div>
+    {busy ? <Spin className="size-5 text-dim" /> : <Toggle on={open} label="Show these addresses on my payment link" onChange={onToggle} />}
+  </div>
+)
+
+const Privacy = ({ open = false }: { open?: boolean }) => (
   <p className="border-t border-line px-5 py-4 text-xs text-dim">
-    Anyone can see your ID and your Stellar address. On the other networks you switch on, any signed-in Klyro user who has your ID can see your address, and anyone with an address can look up what it holds and has done.
+    Anyone can see your ID and your Stellar address. On the other networks you switch on, {open ? 'anyone who has your ID or link' : 'any signed-in Klyro user who has your ID'} can see your address, and anyone with an address can look up what it holds and has done.
   </p>
 )
 
@@ -143,6 +154,16 @@ function Mine({ address, me, onChange, onRenew, onPremium }: { address: string; 
     }
   }
   const current = me.networks.filter((n) => n.on).map((n) => n.id)
+  async function setLink(open: boolean) {
+    setBusy('link')
+    try {
+      onChange(await ids.setLink(address, open))
+    } catch (e) {
+      toast.error('Not changed', (e as Error).message)
+    } finally {
+      setBusy(null)
+    }
+  }
 
   if (id.status === 'suspended')
     return (
@@ -169,8 +190,9 @@ function Mine({ address, me, onChange, onRenew, onPremium }: { address: string; 
             )
           }
         >
+          <LinkSwitch open={id.linkOpen} busy={busy === 'link'} onToggle={setLink} />
           <NetworkList networks={me.networks} busy={busy} onToggle={(n, v) => setNetworks(v ? [...current, n] : current.filter((x) => x !== n), n)} />
-          <Privacy />
+          <Privacy open={id.linkOpen} />
         </Panel>
         <Panel label="Manage">
           <div className="space-y-5 p-5 text-sm">
@@ -359,7 +381,8 @@ function Premium({ address, onPick }: { address: string; onPick: (p: PremiumName
   )
 }
 
-const ACTION: Record<string, string> = { claimed: 'Claimed', changed: 'Changed to', bought: 'Bought', renewed: 'Renewed', released: 'Gave up', networks: 'Changed networks on', suspended: 'Suspended by Klyro:', restored: 'Restored by Klyro:' }
+const ACTION: Record<string, string> = {
+  link: 'Payment link changed for', claimed: 'Claimed', changed: 'Changed to', bought: 'Bought', renewed: 'Renewed', released: 'Gave up', networks: 'Changed networks on', suspended: 'Suspended by Klyro:', restored: 'Restored by Klyro:' }
 function History() {
   const h = usePrivate((a) => ids.history(a))
   return (

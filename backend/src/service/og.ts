@@ -56,6 +56,8 @@ export function payMeCard(to: string | null): Card {
   return { title: w ? `Pay ${w} on Klyro` : 'Pay on Klyro', description: 'Open the link, check the amount and pay with your passkey.', image: 'pay' }
 }
 
+export const nameCard = (name: string): Card => ({ title: `Pay ${name}@klyro`, description: 'Pay from any wallet. Pick a coin and a network, and get the right address and code.', image: 'pay' })
+
 /** The card page for a shared link, as the HTML a crawler reads. People who open it are sent on to the real page. */
 export function cardHtml(card: Card, appUrl: string, url: string) {
   const app = appUrl.replace(/\/$/, '')
@@ -78,10 +80,15 @@ export function cardHtml(card: Card, appUrl: string, url: string) {
 export async function cardFor(
   path: string,
   query: URLSearchParams,
-  lookup: { pay: (id: string) => Promise<PayRow | null>; receipt: (hash: string) => Promise<string | null> },
+  lookup: { pay: (id: string) => Promise<PayRow | null>; name: (typed: string) => Promise<string | null>; receipt: (hash: string) => Promise<string | null> },
 ): Promise<{ card: Card; url: string }> {
   const p = path.replace(/\/+$/, '') || '/'
   let m: RegExpExecArray | null
+  // A name, or a payment request: a request's id is 12 characters, and a name that long is linked with an @.
+  if ((m = /^\/pay\/(@?[A-Za-z0-9_]{3,20})$/.exec(p)) && m[1]!.length !== 12) {
+    const name = await lookup.name(m[1]!)
+    if (name) return { card: nameCard(name), url: `/pay/${m[1]}` }
+  }
   if ((m = /^\/pay\/([A-Za-z0-9_-]{1,64})$/.exec(p))) return { card: payCard(await lookup.pay(m[1]!)), url: `/pay/${m[1]}` }
   if ((m = /^\/receipt\/([0-9a-f]{64})$/.exec(p))) return { card: receiptCard(await lookup.receipt(m[1]!)), url: `/receipt/${m[1]}` }
   if (p === '/claim') return { card: CLAIM_CARD, url: '/claim' }

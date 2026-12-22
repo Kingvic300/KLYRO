@@ -26,11 +26,11 @@ import { event } from './events'
 import { stellarNet, tokens, type StellarDeployment } from './net'
 
 const HORIZON = { mainnet: 'https://horizon.stellar.org', testnet: 'https://horizon-testnet.stellar.org' } as const
-const USDC_ISSUER = { mainnet: 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN', testnet: 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5' } as const
+export const USDC_ISSUER = { mainnet: 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN', testnet: 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5' } as const
 /** What can be received: the dollar stablecoins wherever 1Click carries them, and network coins from their own chains. */
-const SOURCES = new Set(['BTC', 'USDT', 'USDC', 'MON', 'ETH', 'POL', 'AVAX'])
+const SOURCES = new Set(['BTC', 'USDT', 'USDC', 'MON', 'ETH', 'POL', 'AVAX', 'SOL', 'BNB', 'TRX', 'SUI', 'APT', 'STRK'])
 /** A network coin is taken only where it is native, never a wrapped copy elsewhere. */
-const HOME: Record<string, string[]> = { BTC: ['btc'], MON: ['monad'], ETH: ['eth', 'base', 'arb', 'op'], POL: ['pol'], AVAX: ['avax'] }
+const HOME: Record<string, string[]> = { BTC: ['btc'], MON: ['monad'], ETH: ['eth', 'base', 'arb', 'op'], POL: ['pol'], AVAX: ['avax'], SOL: ['sol'], BNB: ['bsc'], TRX: ['tron'], SUI: ['sui'], APT: ['aptos'], STRK: ['starknet'] }
 /** Bitcoin needs confirmations; stablecoin chains settle in minutes. */
 const deadlineFor = (chain: string) => new Date(Date.now() + (chain === 'btc' ? 6 : 2) * 3600_000)
 /** After the deadline, 1Click may still see a late deposit (and refund it): keep looking this long. */
@@ -99,8 +99,9 @@ export function publicIn(o: Record<string, any>) {
 /**
  * A quote and a deposit address for receiving `amount` of `sourceAsset` into `address`. With no amount the
  * address takes any deposit above the bridge's minimum (1Click FLEX_INPUT); the credit is what arrives either way.
+ * `viaLink`: someone paying a payment link asked for it, not the wallet's owner.
  */
-export async function quoteIn(ctx: Ctx, address: string, i: { sourceAsset: string; amount?: string; refundTo: string }) {
+export async function quoteIn(ctx: Ctx, address: string, i: { sourceAsset: string; amount?: string; refundTo: string }, viaLink = false) {
   const why = bridgeOff(ctx)
   if (why) throw unavailable(why, 'bridge_off')
   const n = stellarNet(ctx)!
@@ -160,9 +161,9 @@ export async function quoteIn(ctx: Ctx, address: string, i: { sourceAsset: strin
   if (!q.quote.depositAddress) throw unavailable('The bridge gave no deposit address.', 'bridge_unavailable')
   const id = `bin_${randomToken(8)}`
   const { rows } = await ctx.db.query(
-    `insert into bridge_in_orders (id, address, network, origin_asset, origin_chain, origin_symbol, origin_decimals, amount_in, refund_to, deposit_address, deposit_memo, amount_out, min_amount_out, fee_bps, deadline, flat_fee_units, flexible)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) returning *`,
-    [id, address, n.name, src.assetId, src.chain, src.symbol, src.decimals, fmt(units, src.decimals), i.refundTo, q.quote.depositAddress, q.quote.depositMemo ?? null, q.quote.amountOut, q.quote.minAmountOut, ctx.cfg.STELLAR_BRIDGE_FEE_BPS, q.quote.deadline ?? deadline.toISOString(), (BigInt(Math.round(ctx.cfg.CROSS_CHAIN_FLAT_FEE_USDC * 1e6)) * 10n).toString(), flexible],
+    `insert into bridge_in_orders (id, address, network, origin_asset, origin_chain, origin_symbol, origin_decimals, amount_in, refund_to, deposit_address, deposit_memo, amount_out, min_amount_out, fee_bps, deadline, flat_fee_units, flexible, via_link)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) returning *`,
+    [id, address, n.name, src.assetId, src.chain, src.symbol, src.decimals, fmt(units, src.decimals), i.refundTo, q.quote.depositAddress, q.quote.depositMemo ?? null, q.quote.amountOut, q.quote.minAmountOut, ctx.cfg.STELLAR_BRIDGE_FEE_BPS, q.quote.deadline ?? deadline.toISOString(), (BigInt(Math.round(ctx.cfg.CROSS_CHAIN_FLAT_FEE_USDC * 1e6)) * 10n).toString(), flexible, viaLink],
   )
   return { order: publicIn(rows[0]), timeEstimateSecs: q.quote.timeEstimate ?? null }
 }

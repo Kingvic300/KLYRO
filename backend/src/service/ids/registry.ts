@@ -103,15 +103,15 @@ const hold = (db: Db, name: string, address: string, forwards: boolean) =>
 export async function assign(db: PoolClient, a: Assign) {
   const why = await blocked(db, a.name, a.address)
   if (why) throw new ApiError(409, 'username_taken', why)
-  const prev = (await db.query<{ id: string; name: string; networks: string[]; status: string; live: boolean }>(`select id, name, networks, status, ${live()} as live from stellar_usernames where address = $1 for update`, [a.address])).rows[0]
+  const prev = (await db.query<{ id: string; name: string; networks: string[]; link_open: boolean; status: string; live: boolean }>(`select id, name, networks, link_open, status, ${live()} as live from stellar_usernames where address = $1 for update`, [a.address])).rows[0]
   if (prev?.status === 'suspended') throw new ApiError(403, 'id_suspended', 'Your Klyro ID is suspended. Write to support to sort it out.')
   await db.query('delete from stellar_usernames where address = $1 or name = $2', [a.address, a.name])
   if (prev?.live && prev.name !== a.name) await hold(db, prev.name, a.address, true)
   await db.query('delete from username_holds where name = $1', [a.name])
   await db.query(
-    `insert into stellar_usernames (name, address, tier, renewal_usdc, networks, expires_at, id)
-     values ($1, $2, $3, $4, $5, case when $6::int is null then 'infinity'::timestamptz else now() + make_interval(months => $6::int) end, coalesce($7::uuid, gen_random_uuid()))`,
-    [a.name, a.address, a.tier, a.renewalUsdc, a.networks ?? prev?.networks ?? ['stellar'], a.months, prev?.id ?? null],
+    `insert into stellar_usernames (name, address, tier, renewal_usdc, networks, expires_at, id, link_open)
+     values ($1, $2, $3, $4, $5, case when $6::int is null then 'infinity'::timestamptz else now() + make_interval(months => $6::int) end, coalesce($7::uuid, gen_random_uuid()), $8)`,
+    [a.name, a.address, a.tier, a.renewalUsdc, a.networks ?? prev?.networks ?? ['stellar'], a.months, prev?.id ?? null, prev?.link_open ?? false],
   )
   await log(db, { address: a.address, name: a.name, action: a.action, detail: { from: prev?.name ?? null, tier: a.tier, months: a.months }, ipHash: a.ipHash })
   return { previous: prev && prev.name !== a.name ? prev.name : null }

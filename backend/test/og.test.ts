@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { cardFor, cardHtml, esc, payCard } from '../src/service/og'
 
-const none = { pay: async () => null, receipt: async () => null }
+const none = { name: async (n: string) => (n.replace('@', '') === 'victor' ? 'victor' : null), pay: async () => null, receipt: async () => null }
 const G = 'GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H'
 
 describe('link preview cards', () => {
@@ -12,6 +12,11 @@ describe('link preview cards', () => {
     expect(card.description).toContain('GBRPY…OX2H')
     expect(card.image).toBe('pay')
     expect(url).toBe('/pay/abc123')
+  })
+
+  it('a name link shows who is paid; a request keeps its own card', async () => {
+    for (const p of ['/pay/victor', '/pay/@victor']) expect(await cardFor(p, new URLSearchParams(), none)).toMatchObject({ card: { title: 'Pay victor@klyro' }, url: p })
+    expect((await cardFor('/pay/nobodyhere', new URLSearchParams(), none)).card.description).toBe('This payment request could not be found.')
   })
 
   it('a closed or unknown request says so and never offers to pay', () => {

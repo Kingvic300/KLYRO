@@ -355,6 +355,8 @@ async function load(c: Q, source: Source, id: string): Promise<Projection | null
   const table = { cashout: 'cashout_orders', onramp: 'onramp_orders', bridge: 'bridge_orders', cctp: 'cctp_transfers', bridge_in: 'bridge_in_orders', move: 'wallet_moves', payout: 'klyro_payouts' }[source]
   const o = (await c.query(`select * from ${table} where id = $1`, [id])).rows[0]
   if (!o) return null
+  // Opened by someone with a payment link who has not sent anything: not a payment yet.
+  if (source === 'bridge_in' && o.via_link && (o.status === 'awaiting_deposit' || o.status === 'expired')) return null
   return source === 'cashout' ? deriveCashout(o) : source === 'onramp' ? deriveOnramp(o) : source === 'cctp' ? deriveCctp(o) : source === 'bridge_in' ? deriveBridgeIn(o) : source === 'move' ? deriveMove(o) : source === 'payout' ? derivePayout(o) : deriveBridge(o)
 }
 

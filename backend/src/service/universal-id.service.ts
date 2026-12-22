@@ -3,33 +3,34 @@
  * each, premium names for sale, and its history. Renting a premium name is an order in usernames.service.ts.
  *
  * Who sees what: anyone can see that a name exists, its Stellar address and which networks it takes. The address on
- * any other network is given one at a time, to a signed-in Klyro wallet, for a network the owner switched on.
+ * any other network is given one at a time, for a network the owner switched on: to a signed-in Klyro wallet, or to anyone
+ * once the owner opens their payment link (pay-link.service.ts).
  */
 import { Injectable } from '@nestjs/common'
 import { z } from 'zod'
 import type { Ctx } from '../configuration/context'
 import { InjectCtx } from '../configuration/ctx'
 import type { Reader } from '../decorators/params.decorator'
-import { ApiError, bad, notFound, unauthorized, unavailable } from '../exception/errors'
+import { ApiError, bad, notFound, unauthorized } from '../exception/errors'
 import { rateLimit } from '../utils/ratelimit'
 import { staffOf } from './admin/admin'
 import { assertConfirmed } from './auth/confirmed'
 import { PREMIUM_WORDS, fullId, normalizeUsername, parseName, tierOf, yearlyPrice } from './ids/names'
 import { addressOn, idNetworks, openNetworks, type IdNetwork } from './ids/networks'
-import { GRACE_DAYS, HOLD_DAYS, blocked, claim, claimsLeft, findName, live, lock, logName, release, tx } from './ids/registry'
+import { GRACE_DAYS, HOLD_DAYS, blocked, claim, claimsLeft, findName, lock, logName, release, tx } from './ids/registry'
+import { resolveOn, rowOf } from './ids/resolve'
 import { event } from './stellar/events'
 import { verifiedMerchants } from './stellar/merchants'
 
 const networksField = z.array(z.string().max(20)).max(20)
 const shown = (n: IdNetwork) => ({ id: n.id, name: n.name, assets: n.assets, addressType: n.addressType })
-interface Row { id: string; name: string; address: string; tier: 'standard' | 'premium'; status: string; renewal_usdc: string | null; networks: string[]; expires_at: Date | number; created_at: Date }
 
 @Injectable()
 export class UniversalIdService {
   constructor(@InjectCtx() private readonly ctx: Ctx) {}
 
-  private async row(address: string) {
-    return (await this.ctx.db.query<Row>(`select * from stellar_usernames where address = $1 and (status = 'suspended' or ${live()})`, [address])).rows[0] ?? null
+  private row(address: string) {
+    return rowOf(this.ctx, address)
   }
 
   /** Keeps only networks this deployment runs. Stellar is always on: it is the account itself. */
@@ -65,25 +66,7 @@ export class UniversalIdService {
     const ctx = this.ctx
     await rateLimit(ctx.redis, `id:res:${caller}`, 120, 3600)
     const q = query(z.object({ name: z.string().max(40), network: z.string().max(20), asset: z.string().max(12).optional() }))
-    const n = parseName(q.name)
-    const u = n.ok ? await findName(ctx.db, n.name) : null
-    if (!u) throw notFound('No Klyro user has that ID.')
-    const row = await this.row(u.address)
-    const net = idNetworks(ctx).find((x) => x.id === q.network)
-    if (!net) throw bad('Klyro does not run that network.', 'unknown_network')
-    if (!row?.networks.includes(net.id)) throw new ApiError(404, 'network_not_accepted', `${fullId(u.name)} does not take payments on ${net.name}. Pick another network.`)
-    if (!(await openNetworks(ctx)).some((x) => x.id === net.id)) throw unavailable(`Klyro has paused ${net.name} for now. Pick another network.`, 'chain_paused')
-    const asset = q.asset?.toUpperCase()
-    if (asset && !net.assets.includes(asset)) throw bad(`${asset} can't be received on ${net.name}. It takes ${net.assets.join(', ')}.`, 'asset_not_supported')
-    let address: string | null
-    try {
-      address = await addressOn(ctx, net, u.address)
-    } catch (e) {
-      ctx.log.warn({ err: (e as Error).message, network: net.id }, 'id address not read')
-      throw unavailable(`${net.name} is not answering, so the address could not be checked. Try again in a moment.`, 'network_unreachable')
-    }
-    if (!address) throw new ApiError(404, 'no_address', `${fullId(u.name)} has not set up ${net.name} yet. Pick another network.`)
-    return { id: fullId(u.name), name: u.name, was: u.was ? fullId(u.was) : null, network: net.id, networkName: net.name, assets: net.assets, address, addressType: net.addressType, memo: null }
+    return resolveOn(ctx, q)
   }
 
   /** The signed-in wallet's own ID, every network with its address, and what it can still change. */
@@ -117,6 +100,7 @@ export class UniversalIdService {
             name: row.name,
             tier: row.tier,
             status: row.status,
+            linkOpen: row.link_open,
             since: row.created_at,
             expiresAt: row.expires_at instanceof Date ? row.expires_at : null,
             renewalUsdc: row.tier === 'premium' ? (row.renewal_usdc ?? ctx.cfg.USERNAME_YEARLY_USDC) : null,
@@ -165,6 +149,22 @@ export class UniversalIdService {
       const { rowCount } = await db.query('update stellar_usernames set networks = $2, updated_at = now() where address = $1', [wallet, networks])
       if (!rowCount) throw notFound('Claim a Klyro ID first.')
       await logName(db, { address: wallet, name: before.name, action: 'networks', detail: { from: before.networks, to: networks }, ipHash })
+    })
+    return this.mine(wallet)
+  }
+
+  /** Whether anyone with the payment link can see the addresses on the ID's networks, or only signed-in Klyro users. */
+  async setLink(wallet: string, ipHash: string, authorization: string | undefined, body: Reader) {
+    const ctx = this.ctx
+    const { open } = body(z.object({ open: z.boolean() }))
+    await rateLimit(ctx.redis, `id:nets:${wallet}`, 60, 3600)
+    // Closing it only hides addresses. Opening it shows them to anyone, so that is confirmed.
+    if (open) await assertConfirmed(ctx, authorization)
+    await tx(ctx, async (db) => {
+      await lock(db, wallet)
+      const r = (await db.query<{ name: string }>('update stellar_usernames set link_open = $2, updated_at = now() where address = $1 returning name', [wallet, open])).rows[0]
+      if (!r) throw notFound('Claim a Klyro ID first.')
+      await logName(db, { address: wallet, name: r.name, action: 'link', detail: { open }, ipHash })
     })
     return this.mine(wallet)
   }
