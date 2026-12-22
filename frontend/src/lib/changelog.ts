@@ -28,6 +28,9 @@ export const CHANGELOG: Entry[] = [
   {
     date: '2026-12-22',
     items: [
+      app('added', 'Payday', 'Choose once how each payment is shared: keep some, send some to people, set some aside for your bank. People are paid by themselves up to a limit your account enforces. The bank share waits until you approve a cash-out. Stop one person or cancel the whole split at any time.', { line: 'Share out each payment the moment it lands', to: '/app/payday' }),
+      app('changed', 'Split income shares only what people pay you', 'Swaps, refunds and dollars you bought with naira now stay whole. A share goes out about 30 seconds after the payment arrives, and new splits cannot add up to more than 100%.'),
+      app('changed', 'A new home page', 'Scroll to follow one payment through the Klyro keyhole: another coin in, USDC in your account, a split, naira in your bank. It also links to the live contract, the totals, the code and the test results.'),
       app('added', 'Klyro ID', 'Your @username is now a Klyro ID, like victor@klyro. One name people can pay on every network your wallet runs on: they pick the network and Klyro finds your address there. You choose which networks it takes. Find it in the menu.', { line: 'One name people can pay you by, on any network you choose. Free for most names.', to: '/app/id' }),
       app('changed', 'New Receive screen', 'Three ways to be paid: your Klyro ID, an address for any coin and network, or a code for a set amount.', { line: 'Your ID, an address or a set amount, in one place.', to: '/app/receive' }),
       app('changed', 'Names are free', 'A name of five characters or more is free and yours for good, including the ones people were renting. Three and four letter names and a list of words are premium, rented by the year. A premium name you already had keeps its yearly price.'),

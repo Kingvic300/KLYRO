@@ -338,6 +338,26 @@ export interface AutomationRun {
   error: string | null
   at: string
 }
+/** One payment received and how it was shared out. */
+export interface PaydayPayment {
+  tx: string
+  amount: string
+  at: string
+  from: string | null
+  fromName: string | null
+  source: { symbol: string; network: string } | null
+  parts: { ruleId: string; name: string | null; to: string; percent: number; amount: string; status: AutomationRun['status']; tx: string | null; error: string | null }[]
+  bank: string
+  keep: string
+}
+export interface Payday {
+  bank: { percent: number; since: string } | null
+  people: AutomationRule[]
+  /** USDC set aside for the bank and not cashed out yet. */
+  ready: string
+  arriving: { id: string; symbol: string; network: string; expected: string; status: string; at: string }[]
+  payments: PaydayPayment[]
+}
 export interface Recurring {
   id: string
   to: string
@@ -471,6 +491,10 @@ export const stellar = {
   automations: (address: string) => call<{ items: AutomationRule[]; runs: AutomationRun[] }>('GET', `/v1/stellar/accounts/${address}/automations`, undefined, true),
   createAutomation: (address: string, body: AutomationInput & { to: string; asset: Asset; label?: string; sessionSecret: string }) =>
     call<{ rule: AutomationRule }>('POST', `/v1/stellar/accounts/${address}/automations`, body, true),
+  payday: (address: string) => call<Payday>('GET', `/v1/stellar/accounts/${address}/payday`, undefined, true),
+  /** 0 sets nothing aside. */
+  setPayday: (address: string, bankPercent: number) => call<{ ok: true }>('PUT', `/v1/stellar/accounts/${address}/payday`, { bankPercent }, true),
+  cancelPayday: (address: string) => call<{ ok: true; stopped: number }>('DELETE', `/v1/stellar/accounts/${address}/payday`, undefined, true),
   stopAutomation: (address: string, id: string) => call<{ ok: true; sessionKey: string }>('DELETE', `/v1/stellar/accounts/${address}/automations/${id}`, undefined, true),
   schedule: (address: string, body: { to: string; asset: Asset; amount: string; everySecs: number; label?: string; sessionSecret: string; firstAt?: number }) =>
     call<{ id: string }>('POST', `/v1/stellar/accounts/${address}/recurring`, body, true),
@@ -1323,6 +1347,8 @@ export const market = {
     }>('GET', '/v1/market/coingecko'),
   sellCheck: (mint: string, amount: number) => call<SellCheck>('GET', `/v1/market/solana/sell-check?mint=${mint}&amount=${amount}`),
   health: () => call<{ chains: { chain: ChainId; ok: boolean; latencyMs: number; degraded?: boolean; error?: string }[] }>('GET', '/v1/market/chains/health'),
+  /** Today's market price of a dollar in naira. */
+  ngn: () => call<{ rate: number; source: string }>('GET', '/v1/market/ngn'),
   /** Daily market price of a dollar in naira. */
   ngnHistory: (days = 30) => call<{ prices: [number, number][] }>('GET', `/v1/market/ngn/history?days=${days}`),
 }
