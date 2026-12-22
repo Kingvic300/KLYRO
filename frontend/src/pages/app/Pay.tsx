@@ -434,6 +434,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
     const nairaSent = ngnPerUnit ? Number(suiDone.amount) * ngnPerUnit : null
     return (
       <SendSuccess
+        chime
         title={nairaSent !== null ? `${ngnFmt(nairaSent)} sent` : `${suiDone.amount} ${asset} sent`}
         detail={
           <>

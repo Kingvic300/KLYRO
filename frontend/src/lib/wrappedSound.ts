@@ -13,7 +13,7 @@ export const soundOn = () => localStorage.getItem(KEY) !== 'off'
 export const setSoundOn = (on: boolean) => localStorage.setItem(KEY, on ? 'on' : 'off')
 
 /** The audio graph, made on first use and resumed after a tap (browsers start it muted until then). */
-function graph() {
+export function graph() {
   if (typeof window === 'undefined' || !('AudioContext' in window)) return null
   if (!ctx) {
     ctx = new AudioContext()
@@ -21,12 +21,13 @@ function graph() {
     master.gain.value = 0.55
     master.connect(ctx.destination)
   }
-  if (ctx.state === 'suspended') void ctx.resume()
+  // Also 'interrupted' on iPhones, after a call or a switch to another app.
+  if (ctx.state !== 'running') ctx.resume().catch(() => {})
   return { ctx, out: master! }
 }
 
 /** One note with a quick attack and a soft tail. */
-function note(freq: number, at: number, dur: number, type: OscillatorType, vol: number) {
+export function note(freq: number, at: number, dur: number, type: OscillatorType, vol: number) {
   const g = graph()
   if (!g) return
   const o = g.ctx.createOscillator()
@@ -44,7 +45,7 @@ function note(freq: number, at: number, dur: number, type: OscillatorType, vol: 
 // C major pentatonic, rising a step each slide.
 const STEPS = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24]
 const C4 = 261.63
-const hz = (semis: number) => C4 * 2 ** (semis / 12)
+export const hz = (semis: number) => C4 * 2 ** (semis / 12)
 
 export const sound = {
   /** Wakes audio inside a tap, so later sounds may play. */

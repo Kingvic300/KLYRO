@@ -21,6 +21,10 @@ export const POLICY = [
 
 export const CHANGELOG: Entry[] = [
   {
+    date: '2026-12-22',
+    items: [app('added', 'Success sound', 'A short chime when a payment, swap or naira purchase goes through. Turn it off in Settings, under Preferences.')],
+  },
+  {
     date: '2026-12-21',
     items: [
       app('added', 'Look-alike address guard', 'If an address starts and ends like one you’ve paid but differs in the middle, Klyro refuses to send to it, and marks money from it in your activity as a likely scam so you don’t copy it.'),

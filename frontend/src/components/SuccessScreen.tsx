@@ -7,6 +7,7 @@ import { useGSAP } from '@gsap/react'
 import { ReceiptText } from 'lucide-react'
 import { Avatar, haptic } from './Pro'
 import { Button } from './ui'
+import { successSound } from '../lib/successSound'
 
 gsap.registerPlugin(useGSAP)
 
@@ -24,7 +25,10 @@ export interface SuccessChip {
 
 /** `failed`: the payment went through but what it paid for did not (a refunded cash-out): a cross, not a check. */
 export function SuccessScreen({ verb, big, sub, chip, footer, receiptHash, failed, onDone }: { verb: string; big: ReactNode; sub?: string; chip?: SuccessChip; footer?: string; receiptHash?: string; failed?: boolean; onDone: () => void }) {
-  useEffect(() => haptic(failed ? 'warn' : 'success'), [failed])
+  useEffect(() => {
+    haptic(failed ? 'warn' : 'success')
+    if (!failed) successSound()
+  }, [failed])
   const tone = failed ? 'var(--color-bad)' : 'var(--color-mint, #34d399)'
   useEffect(() => {
     const k = (e: KeyboardEvent) => (e.key === 'Escape' || e.key === 'Enter') && onDone()

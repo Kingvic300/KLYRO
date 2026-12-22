@@ -7,6 +7,7 @@ import { MotionConfig } from 'motion/react'
 import { listenForInstall } from './lib/install'
 import { createRoot } from 'react-dom/client'
 import { startPageMotion } from './lib/pageMotion'
+import { wakeSuccessSound } from './lib/successSound'
 import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom'
 import './index.css'
 import Landing from './pages/Landing'
@@ -151,6 +152,7 @@ listenForErrors()
 listenForInstall()
 captureInvite()
 startPageMotion()
+wakeSuccessSound()
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     {/* Motion's own (JS) animations follow the OS reduced-motion setting too, not just CSS ones. */}

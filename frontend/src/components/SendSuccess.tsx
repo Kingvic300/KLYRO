@@ -1,15 +1,20 @@
 import { useEffect, type ReactNode } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
 import { haptic } from '../lib/haptic'
+import { successSound } from '../lib/successSound'
 import { ease } from './ui'
 
 /**
  * Full-screen "sent" moment after a payment: a circle grows, the tick draws itself, the phone
- * buzzes once, then the amount and what to do next (receipt, pay again) slide in.
+ * buzzes once, then the amount and what to do next (receipt, pay again) slide in. `chime` plays the
+ * success sound: only where no SuccessScreen came first, so one payment sounds once.
  */
-export function SendSuccess({ title, detail, children }: { title: ReactNode; detail?: ReactNode; children?: ReactNode }) {
+export function SendSuccess({ title, detail, chime, children }: { title: ReactNode; detail?: ReactNode; chime?: boolean; children?: ReactNode }) {
   const still = useReducedMotion()
-  useEffect(() => haptic('success'), [])
+  useEffect(() => {
+    haptic('success')
+    if (chime) successSound()
+  }, [chime])
   const t = (delay: number) => (still ? { duration: 0 } : { delay, duration: 0.45, ease })
   return (
     <motion.div

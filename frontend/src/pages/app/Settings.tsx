@@ -4,7 +4,7 @@ import { disablePush, enablePush, pushOn, pushSupported } from '../../lib/push'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { Bell, LifeBuoy, ChevronRight, Shuffle, Smile, Download, Eye, EyeOff, Fingerprint, Info, KeyRound, Lock, Mail, Monitor, Moon, ShieldCheck, Smartphone, Sun, Timer, Trash2, Usb, Wallet } from 'lucide-react'
+import { Bell, LifeBuoy, ChevronRight, Shuffle, Smile, Download, Eye, EyeOff, Fingerprint, Info, KeyRound, Lock, Mail, Monitor, Moon, ShieldCheck, Smartphone, Sun, Timer, Trash2, Usb, Volume2, Wallet } from 'lucide-react'
 import { approve } from '../../components/Approval'
 import { toast, ErrorToast } from '../../components/Toast'
 import { Button, CopyText, Field, Segmented, Toggle, cx, ease, rise, useTheme } from '../../components/ui'
@@ -20,6 +20,7 @@ import { BROWSER_CAP, addSignerPlan } from '../../lib/plan'
 import { ago } from '../../components/ui'
 import { lock, resetDevice, setState, useStore } from '../../lib/store'
 import { short } from '../../lib/bytes'
+import { setSuccessSoundOn, successSound, successSoundOn } from '../../lib/successSound'
 import { StellarError, cachedDeposit, ensureSignedIn, saveAvatar, signedInHere, stellarEmail } from '../../lib/stellar'
 import { rememberAvatar, useAvatarVariant } from '../../lib/avatars'
 import { UNLOCK_PIN_DIGITS, hasUnlockPin, setUnlockPin } from '../../lib/unlockPin'
@@ -475,6 +476,7 @@ export default function Settings() {
               }
             />
             <ThemeByTimeRow />
+            <SuccessSoundRow />
             <AlertsRow />
             <ApprovalPushRow />
             <Row icon={hidden ? EyeOff : Eye} title="Hide balances" sub="Or use the eye-slash button on Home and Tokens" control={<BalanceEye className="size-10" />} />
@@ -783,4 +785,10 @@ export function SignInSecurity() {
 function ThemeByTimeRow() {
   const [on, setOn] = useState(themeByTime)
   return <Row icon={Moon} title="Dark at night" sub="Dark from 7 pm to 7 am, light in the day" control={<Toggle on={on} label="Dark at night" onChange={(v) => (setThemeByTime(v), setOn(v))} />} />
+}
+
+/** The chime when a payment, swap or purchase goes through. Turning it on plays it once. */
+function SuccessSoundRow() {
+  const [on, setOn] = useState(successSoundOn)
+  return <Row icon={Volume2} title="Success sound" sub="A short chime when a payment, swap or purchase goes through" control={<Toggle on={on} label="Success sound" onChange={(v) => (setSuccessSoundOn(v), setOn(v), v && successSound())} />} />
 }
