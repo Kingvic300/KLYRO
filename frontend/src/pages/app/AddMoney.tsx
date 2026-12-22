@@ -1,4 +1,4 @@
-/** Receive: your Klyro ID, an address for any coin and network, or a code for a set amount. */
+/** Receive: an address for any coin and network, your Klyro ID, or a code for a set amount. */
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { CoinNetwork, type CoinRoute } from '../../components/CoinNetwork'
@@ -29,7 +29,7 @@ export default function AddMoney() {
   if (params.get('from') === 'bank') return <Navigate to="/app/buy" replace />
   return (
     <>
-      <PageHead title="Receive">Share your Klyro ID with anyone: its link works from any wallet. Use an address for an exchange. To pay in from a Nigerian bank, use Buy.</PageHead>
+      <PageHead title="Receive">Use an address for an exchange or another wallet. People on Klyro can pay your Klyro ID, and its link works from any wallet. To pay in from a Nigerian bank, use Buy.</PageHead>
       <StellarGate>
         <Ways />
       </StellarGate>
@@ -42,12 +42,8 @@ function Ways() {
   const me = usePrivate((a) => ids.mine(a))
   const address = myAddress()!
   const from = params.get('from')
-  // A link to a network means an address; ?from=wallet and ?from=friend are links from before the Klyro ID.
-  const asked: Tab | null = params.get('net') || from === 'wallet' || from === 'address' ? 'address' : from === 'friend' || from === 'amount' ? 'amount' : from === 'id' ? 'id' : null
-  const settled = !!me.data || me.needsSignIn || !!me.error
-  const hasId = me.data?.id?.status === 'active'
-  // Without an ID yet, the address is the thing that works now.
-  const tab: Tab = asked ?? (settled && !hasId ? 'address' : 'id')
+  // The address comes first: other wallets can't read a typed Klyro ID yet. ?from=friend is a link from before the ID.
+  const tab: Tab = params.get('net') ? 'address' : from === 'id' ? 'id' : from === 'friend' || from === 'amount' ? 'amount' : 'address'
   return (
     <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
       <div className="min-w-0 space-y-4">
@@ -55,8 +51,8 @@ function Ways() {
           value={tab}
           onChange={(t) => setParams({ from: t }, { replace: true })}
           options={[
-            { value: 'id', label: 'Klyro ID' },
             { value: 'address', label: 'Address' },
+            { value: 'id', label: 'Klyro ID' },
             { value: 'amount', label: 'Set amount' },
           ]}
         />
@@ -77,7 +73,7 @@ function Ways() {
           </Panel>
         ) : !me.data ? (
           <SkeletonPanel rows={6} />
-        ) : me.data.id && !hasId ? (
+        ) : me.data.id && me.data.id.status !== 'active' ? (
           <Panel>
             <p className="p-5 text-sm text-dim">
               {me.data.id.id} is suspended, so nobody can pay you by it. Your addresses still work.{' '}
