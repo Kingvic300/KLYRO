@@ -13,14 +13,18 @@
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
+<p align="center">
+  <a href="https://github.com/Kingvic300/KLYRO/actions/workflows/tests.yml"><img src="https://github.com/Kingvic300/KLYRO/actions/workflows/tests.yml/badge.svg?branch=main" alt="Tests"></a>
+</p>
+
 **A passkey wallet on Stellar that sends dollars to other chains.** You sign in with Face ID, a
 fingerprint or a security key. Your account is a Soroban smart contract. Your USDC can leave Stellar
 as native USDC on Ethereum, Base, Arbitrum and six more EVM chains over Circle's CCTP. It can also
 reach Solana, Sui, Aptos and others through NEAR Intents.
 
-There is no seed phrase to write down, and you never hold XLM for gas. Klyro sponsors account
-creation, bridges and cash-outs. For a send, the network fee is a small amount taken in USDC in the same
-transaction.
+There is no seed phrase to write down, and you never hold XLM for gas. Klyro pays to create the account. For a
+send, the network fee is a small amount taken in USDC in the same transaction, shown before you approve. Bridges and
+cash-outs show their own fee.
 
 ## Why Klyro
 
@@ -44,30 +48,65 @@ chains as places your dollars can go:
 People who earn or hold dollars and spend in naira, and want a wallet as easy as a banking app:
 no 12 words to guard, and no second coin to buy before they can pay.
 
-## Built during Stellar Hacks: Full Orbit (from 14 December 2026)
+## Built during Stellar Hacks: Full Orbit
 
-- **Stuck payments:** explicit payment states, payouts healed by checking the chain, no refund after a
-  send whose outcome is unknown, and unpaid bills that expire.
-- **Cancel:** bills, requests, cash-outs, splits and automations can be cancelled before money moves.
-- **One send screen:** pay a Sui or Starknet address from your Stellar USDC, and send BTC from Send.
-- **Review and PIN:** clearer wording on the review, and a new wallet PIN entry.
-- **Rates:** naira prices and alerts for every supported coin (alerts are checked while the app is open).
+The window opened on 14 December 2026 at 16:00 UTC. Everything in this table was committed after that. The wider
+list, with what is and isn't finished, is in [`docs/FULL_ORBIT.md`](docs/FULL_ORBIT.md).
 
-The passkey account and factory, its limits, allowlist, lock, session keys and recovery, the CCTP and
-NEAR Intents routes, and the SDK were built before the hackathon.
+| What | State | Commit |
+|---|---|---|
+| **Klyro ID and its payment link.** One name, `name@klyro`. Anyone can open `/pay/<name>` and pay from a wallet they already have; coins from 15 networks convert to USDC on Stellar. Also answers as a Stellar federation address, `name*klyro.usestakesync.xyz` | Live on mainnet | `c2052eb`, `9a0a42f` |
+| **Safer account contract.** A code upgrade waits 24 hours and the owner or a guardian can cancel it; one guardian can no longer restart a recovery that is counting down | On testnet. **Mainnet still runs the earlier code** | `0bc2d14` |
+| **Send guards.** Refuses look-alike (poisoned) addresses, and exchange deposit addresses sent without a memo | Live | `7d39de1`, `1b91c1b` |
+| **Cancel** for bills, requests, cash-outs, splits and automations, before money moves | Live | `b60ed27` |
+| **Buy XLM with naira**, swapped on Soroswap and sent to the account | Live | `3280850` |
+| **Public transparency page**: contracts, fee payer balance, payment totals, how naira orders ended | Live | `413162c` |
+
+Built before the window, so not part of the entry: the passkey account and factory with their limits, allowlist, lock,
+session keys and recovery, the CCTP and NEAR Intents routes, payment states and the healing of stuck payouts, and the SDK.
+
+## Check it yourself
+
+**1. The contract's rules, on testnet (about a minute, no account or key needed).** Needs Node.js 22+.
+
+```bash
+npm install
+npm run build -w sdk
+npm run prove -w backend
+```
+
+It makes a passkey account, then shows the contract paying what it should and refusing the rest: over the limit, to a
+stranger while the allowlist is on, while locked, past a session key's budget, and an upgrade before its 24 hours. Every
+transaction is printed with a stellar.expert link, and it exits 1 if a refusal is missing or happens for another reason.
+
+**2. What runs on mainnet**, with nothing to install:
+
+```bash
+curl https://api.klyro.usestakesync.xyz/v1/stellar/transparency   # contracts, wallets, payments, naira orders
+curl https://klyro.usestakesync.xyz/.well-known/stellar.toml      # the federation server
+```
+
+A [Circle CCTP burn on Stellar mainnet](https://stellar.expert/explorer/public/tx/72de4cdbc32f0f05854a92472e096b95bc449ee6816a82a2304a9e2458ec8e3b)
+from 14 December: 1.45 USDC leaving Stellar for Base, [attested by Circle](https://iris-api.circle.com/v2/messages/27?transactionHash=72de4cdbc32f0f05854a92472e096b95bc449ee6816a82a2304a9e2458ec8e3b).
+
+**3. The app**, at https://klyro.usestakesync.xyz. Make a wallet with a fingerprint or face, claim a free name under
+**Klyro ID**, and open its payment link in a private window. None of that costs anything. It is mainnet, so paying uses real money.
+
+**4. The tests.** They run on every change: [tests workflow](https://github.com/Kingvic300/KLYRO/actions/workflows/tests.yml).
 
 ## Status
 
 Klyro is honest about where it stands. **It is not audited.** Read
-[`docs/SECURITY_REVIEW.md`](docs/SECURITY_REVIEW.md) before you trust it with money.
+[`docs/CONTRACT_AUDIT.md`](docs/CONTRACT_AUDIT.md), our own review of the contracts and its open findings, before you
+trust it with money.
 
 | | |
 |---|---|
 | Account factory, Stellar mainnet | `CAP37H4DZN2RE4DYCKXWRJ4XTD5OVAAP2H6YV7RDLSVWHJIQD4DUSQ5Q` |
-| Account factory, Stellar testnet | `CBIXE5WOXU3KLGXKUOCBL7DVB6IIS6FABDTYDCYQDFJC4JVXO4QZ3KMZ` |
+| Account factory, Stellar testnet | `CBQ4SR526PUSYCHQFKDPDEGNUSEVJA7O6OGY3LJ2RPOYDBJEBC6XB4MM` (the current source) |
 | Live app | https://klyro.usestakesync.xyz |
 | Passkey accounts, review, limits, allowlist, lock, session keys, recovery | Working, enforced on-chain |
-| CCTP, Stellar ↔ EVM | Built ([`backend/src/service/cctp/`](backend/src/service/cctp/)); off unless `CCTP_ENABLED=1` |
+| CCTP, Stellar ↔ EVM | Built ([`backend/src/service/cctp/`](backend/src/service/cctp/)); a Stellar to Base burn has run on mainnet (above). Off unless `CCTP_ENABLED=1` |
 | NEAR Intents bridge | Built and tested against a stand-in on testnet; mainnet only, off unless `STELLAR_BRIDGE_ENABLED=1`; on in the live app, where small sends have reached Base and Monad |
 | Starknet, Sui | Accounts from the same passkey; Starknet factory on Sepolia (`0x46857072f61ee67d6143903f5e5dddd6f13e7c52f7b4972f284036860e36e3c`), not yet used by the app |
 | Wallets on Base and Monad | Switched on; **no limits or recovery yet** (contract written, not deployed), and sends not yet tried on chain |

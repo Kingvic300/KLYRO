@@ -1,6 +1,6 @@
 # Klyro on Stellar
 
-Stellar is Klyro's first network. People sign in with a passkey. Klyro gives that passkey a smart account address on Stellar (Soroban) at once, and deploys the account at its first outgoing transaction, once it holds money (Klyro pays for that). Klyro pays the network fee of 3 transactions a day, cash-outs and bridges; past that, users pay in USDC.
+Stellar is Klyro's first network. People sign in with a passkey. Klyro gives that passkey a smart account address on Stellar (Soroban) at once, and deploys the account at its first outgoing transaction, once it holds money (Klyro pays for that). A payment's network fee is taken in USDC, in the same transaction.
 
 ## How a payment works
 
@@ -28,7 +28,7 @@ browser ──passkey signs the payload──▶ /v1/stellar/submit ──paymas
 | | Security timeline | Sign-ins, devices, settings, lock, sessions, recovery, verification, transfers |
 | Smart account | Session keys (amount, token, expiry, optional fixed recipient) | Enforced by the contract; voided by a recovery and by the lock |
 | | Guardian recovery with a timelock the owner can cancel | Enforced by the contract |
-| | Gas sponsorship | Account creation, 3 transactions a day, cash-outs and bridges; users never hold XLM for fees |
+| | Gas sponsorship | Account creation, and the network side of cash-outs and bridges (covered by their own fee); users never hold XLM for fees |
 | | Batching (up to 10 calls, all or nothing) | `execute`, each call held to the same rules |
 | | Account upgrade | `upgrade(wasm_hash)`, owner only; API action only, no screen yet |
 | | Multi-device | Several passkeys on one account |
@@ -46,7 +46,7 @@ browser ──passkey signs the payload──▶ /v1/stellar/submit ──paymas
 
 | Feature | State |
 | --- | --- |
-| Fees in USDC | Klyro pays for account creation, for cash-outs and bridges (their own fee covers it), and for `STELLAR_SPONSORED_PER_DAY` transactions per account a day (default 3). Every other fee is the user's, in USDC, priced at the network cost plus 50% (at least 0.001 USDC). Every fee is paid in the same transaction as the action, never later: a payment, swap or approval carries its USDC fee in one `execute` batch. A swap also pays Klyro's swap fee, `STELLAR_SWAP_FEE_BPS` of the amount (default 20 = 0.2%), taken from its input in that batch. Settings changes can't carry a payment (the account refuses batched calls into itself), so Klyro pays for them, up to `STELLAR_SETTINGS_PER_DAY` a day (default 20; lock and unlock always go through). Recurring payments are Klyro-paid (their session key can only pay its one recipient). Fees owed from before this change (`stellar_fees_owed`) are settled by the next payment, swap or approval when the account holds the USDC. Tested on testnet. |
+| Fees in USDC | Klyro pays for account creation, for cash-outs and bridges (their own fee covers it), and for `STELLAR_SPONSORED_PER_DAY` transactions per account a day (default 0, and 0 in the live app). Every other fee is the user's, in USDC, priced at the network cost plus 50% (at least 0.001 USDC). Every fee is paid in the same transaction as the action, never later: a payment, swap or approval carries its USDC fee in one `execute` batch. A swap also pays Klyro's swap fee, `STELLAR_SWAP_FEE_BPS` of the amount (default 20 = 0.2%), taken from its input in that batch. Settings changes can't carry a payment (the account refuses batched calls into itself), so Klyro pays for them, up to `STELLAR_SETTINGS_PER_DAY` a day (default 20; lock and unlock always go through). Recurring payments are Klyro-paid (their session key can only pay its one recipient). Fees owed from before this change (`stellar_fees_owed`) are settled by the next payment, swap or approval when the account holds the USDC. Tested on testnet. |
 | Approval notifications | When a computer asks the phone to approve, every browser that turned on Settings › Approval requests gets a Web Push notification, even with Klyro closed; tapping it opens the request. Needs `WEB_PUSH_PUBLIC_KEY` and `WEB_PUSH_PRIVATE_KEY` (`npx web-push generate-vapid-keys`). Only real push services are accepted as endpoints. On iPhone, Klyro must be added to the Home Screen first. |
 | Account upgrade screen | Security compares the account's code with the factory's latest and offers an owner-approved upgrade. |
 | Airtime, data, electricity, TV | Paid in USDC. Klyro buys the product after payment, or refunds automatically. Providers: VTpass (written from their docs, untested live) or a development mock. Delivery and refund tested on testnet. |

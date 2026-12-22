@@ -21,7 +21,7 @@ Users never hold XLM for fees: the relayer's paymaster account is the source of 
 - **Emergency lock:** `lock()` by the owner or `guardian_lock(guardian)` by any guardian. While locked, every call outside the account itself is refused and session keys cannot sign at all. Only the owner's passkey can `unlock()`.
 - **No unlimited approvals:** an `approve` of 2^100 or more is always refused.
 - **Batching:** `execute(calls)` runs up to 10 calls under one passkey signature. Each call is held to the lock, the allowlist, the approval rule and the limits; calls back into the account are refused, and a refused call undoes the whole batch.
-- **Upgrade:** `upgrade(wasm_hash)`, owner only. Keys, settings and funds stay.
+- **Upgrade:** `propose_upgrade(wasm_hash)`, then `upgrade(wasm_hash)` 24 hours later, owner only. The owner (`cancel_upgrade`) or any guardian (`guardian_cancel_upgrade`) can stop it before then. Keys, settings and funds stay. Accounts made with the 2 December code, which mainnet still uses, upgrade at once.
 - **Events:** every settings change publishes `("klyro", what)` with who made it, for the security timeline.
 - **Storage rent:** every use extends only the account's own instance (about 30 days). The shared WASM code is kept alive by the operator, so no user pays its rent.
 
@@ -29,7 +29,7 @@ Users never hold XLM for fees: the relayer's paymaster account is the source of 
 
 ```sh
 stellar contract build     # target/wasm32v1-none/release/*.wasm (account 24 KB, factory 1.7 KB)
-cargo test                 # 15 tests with real P-256 and Ed25519 signatures
+cargo test                 # 18 tests with real P-256 and Ed25519 signatures; build first
 ```
 
 `rust-toolchain.toml` uses stable Rust (soroban-sdk 29 needs a newer compiler than the Solana program's 1.89).
@@ -38,8 +38,10 @@ cargo test                 # 15 tests with real P-256 and Ed25519 signatures
 
 | | |
 | --- | --- |
-| Factory | `CBIXE5WOXU3KLGXKUOCBL7DVB6IIS6FABDTYDCYQDFJC4JVXO4QZ3KMZ` |
-| Account WASM hash | `71ea402639c38ae4fd9584cfaedb2365c32f3b69850fafd9069a85e1fca2644e` |
+| Factory, current source (22 December 2026) | `CBQ4SR526PUSYCHQFKDPDEGNUSEVJA7O6OGY3LJ2RPOYDBJEBC6XB4MM` |
+| Its account WASM hash | `5cc4400f2cd1bee3b341c102e3121e41cf85b347a2e1264a384ad95fa2e0b2ac` |
+| Factory, same code as mainnet | `CBIXE5WOXU3KLGXKUOCBL7DVB6IIS6FABDTYDCYQDFJC4JVXO4QZ3KMZ` |
+| Its account WASM hash | `71ea402639c38ae4fd9584cfaedb2365c32f3b69850fafd9069a85e1fca2644e` |
 
 ## Mainnet
 
@@ -53,7 +55,7 @@ Deployed on 2026-12-02 with `scripts/stellar-deploy.ts` (46.71 XLM spent).
 | Deployer | `GAXLYWHWY5TEKEVRN6BJYTKJF6IBDQJZP7DC5XMWM4UOEEF5IK4XB2XM` |
 | Paymaster | `GCPX2AGLVOZE3LLQMK2INQRB3TOFBXNY6F75MYGCWUPCNLESQOJ6WPPV` |
 
-`backend/scripts/stellar-smoke.ts` runs the whole flow on testnet: account creation through the factory, a passkey-signed XLM transfer, a passkey-set limit refusing an over-limit transfer, a session key paying without the passkey and being refused over its limit, the allowlist refusing a stranger, the emergency lock refusing both the passkey and the session key, and a two-transfer batch under one signature.
+`npm run prove -w backend` (`backend/scripts/stellar-smoke.ts`) runs the whole flow on testnet with no setup: account creation through the factory, a passkey-signed XLM transfer, a passkey-set limit refusing an over-limit transfer, a session key paying without the passkey and being refused over its limit, the allowlist refusing a stranger, the emergency lock refusing both the passkey and the session key, and a two-transfer batch under one signature.
 
 ## Deploy
 
