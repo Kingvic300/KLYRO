@@ -92,6 +92,7 @@ describe('burnTick', () => {
     const ctx = {
       cfg: { CCTP_BURN_FROM: 'monad', STELLAR_NETWORK: 'mainnet' },
       ...(ctxWith(m) as object),
+      redis: { lpop: async () => null }, // no burn waiting to be recorded
       db: {
         query: async (sql: string, args: unknown[] = []) => {
           q.push([sql, args])

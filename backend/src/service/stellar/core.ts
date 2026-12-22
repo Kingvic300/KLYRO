@@ -48,6 +48,43 @@ export async function paymasterAccount(n: StellarNet, s = server(n)) {
 export const uncompressed = (key: Uint8Array) => (key.length === 65 ? key : p256.Point.fromHex(Buffer.from(key).toString('hex')).toBytes(false))
 export const rpIdHash = (rpId: string) => sha256(new TextEncoder().encode(rpId))
 
+/** The RPC is up but has too much waiting (JSON-RPC -32004, "preflight queue full; retry later"). */
+const busy = (e: unknown) => (e as { code?: number } | null)?.code === -32004 || /queue full|retry later/i.test(String((e as Error | null)?.message ?? ''))
+
+/** Simulates a transaction, trying again while the RPC is busy. Safe to repeat: a simulation changes nothing on chain. */
+export async function simulate(s: Pick<rpc.Server, 'simulateTransaction'>, tx: Parameters<rpc.Server['simulateTransaction']>[0], waitMs = 700) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await s.simulateTransaction(tx)
+    } catch (e) {
+      if (!busy(e) || attempt === 4) throw e
+      await new Promise((r) => setTimeout(r, waitMs * 2 ** attempt))
+    }
+  }
+}
+
+/**
+ * Why a smart account refused to authorize a call, as ` Error(Contract, #28)`, or ''. The network's own error only says
+ * "Auth, InvalidAction"; the account's code is in the simulation's diagnostic events, and only this one names it
+ * without mixing it up with a token contract's codes.
+ */
+export function refusalCode(sim: { events?: unknown[] }) {
+  for (const e of (sim.events ?? []) as { event?: { body?: { v0?: { data?: xdr.ScVal } } } }[]) {
+    const data = e.event?.body?.v0?.data
+    if (!data) continue
+    let v: unknown
+    try {
+      v = scValToNative(data)
+    } catch {
+      continue
+    }
+    if (!Array.isArray(v) || v[0] !== 'failed account authentication with error') continue
+    const err = v[2] as { type?: string; code?: number } | undefined
+    if (err?.type === 'contract' && typeof err.code === 'number') return ` Error(Contract, #${err.code})`
+  }
+  return ''
+}
+
 const bytes = (b: Uint8Array) => xdr.ScVal.scvBytes(new Uint8Array(b))
 const sym = (s: string) => xdr.ScVal.scvSymbol(s)
 
@@ -130,8 +167,8 @@ function send(n: StellarNet, op: xdr.Operation, maxFeeStroops = Number(process.e
     for (let attempt = 0; ; attempt++) {
       const source = await paymasterAccount(n, s)
       const tx = new TransactionBuilder(source, { fee: await inclusionFee(s, attempt), networkPassphrase: n.passphrase }).addOperation(op).setTimeout(60).build()
-      const sim = await s.simulateTransaction(tx)
-      if (rpc.Api.isSimulationError(sim)) throw new Error(`simulation failed: ${sim.error}`)
+      const sim = await simulate(s, tx)
+      if (rpc.Api.isSimulationError(sim)) throw new Error(`simulation failed: ${sim.error}${refusalCode(sim)}`)
       // A dormant account's storage may be archived: restore it first, then simulate again.
       if (rpc.Api.isSimulationRestore(sim)) {
         await restore(n, s, sim.restorePreamble)
@@ -197,7 +234,7 @@ export function extendTtl(n: StellarNet, keys: xdr.LedgerKey[], ledgers: number)
       .addOperation(Operation.extendFootprintTtl({ extendTo: ledgers }))
       .setTimeout(60)
       .build()
-    const sim = await s.simulateTransaction(tx)
+    const sim = await simulate(s, tx)
     if (rpc.Api.isSimulationError(sim)) throw new Error(`extend simulation failed: ${sim.error}`)
     const ready = rpc.assembleTransaction(tx, sim).build()
     ready.sign(n.paymaster)
@@ -239,7 +276,7 @@ export async function accountAddress(n: StellarNet, passkey: Uint8Array, rpId: s
     .addOperation(new Contract(n.factoryId).call('address_of', bytes(uncompressed(passkey)), bytes(rpIdHash(rpId))))
     .setTimeout(60)
     .build()
-  const sim = await s.simulateTransaction(tx)
+  const sim = await simulate(s, tx)
   if (rpc.Api.isSimulationError(sim) || !sim.result) throw new Error('address_of simulation failed')
   return scValToNative(sim.result.retval) as string
 }
@@ -274,7 +311,7 @@ export async function prepare(n: StellarNet, account: string, contractId: string
   const source = await paymasterAccount(n, s)
   const op = new Contract(contractId).call(fn, ...args)
   const tx = new TransactionBuilder(source, { fee: '100', networkPassphrase: n.passphrase }).addOperation(op).setTimeout(60).build()
-  const sim = await s.simulateTransaction(tx)
+  const sim = await simulate(s, tx)
   if (rpc.Api.isSimulationError(sim) || !sim.result) throw new Error(`simulation failed: ${rpc.Api.isSimulationError(sim) ? sim.error : 'no result'}`)
   const entries = sim.result.auth
   const mine = entries.filter((e) => addressOf(e) === account)
@@ -372,7 +409,7 @@ export function paymasterCreateAccount(n: StellarNet, destination: string, amoun
 export async function read(n: StellarNet, contract: string, fn: string, args: xdr.ScVal[]) {
   const s = server(n)
   const tx = new TransactionBuilder(await paymasterAccount(n, s), { fee: '100', networkPassphrase: n.passphrase }).addOperation(new Contract(contract).call(fn, ...args)).setTimeout(60).build()
-  const sim = await s.simulateTransaction(tx)
+  const sim = await simulate(s, tx)
   if (rpc.Api.isSimulationError(sim) || !sim.result) throw new Error(`${fn} simulation failed: ${rpc.Api.isSimulationError(sim) ? sim.error : 'no result'}`)
   return scValToNative(sim.result.retval)
 }
@@ -384,7 +421,7 @@ export async function balance(n: StellarNet, sac: string, holder: string) {
     .addOperation(new Contract(sac).call('balance', new Address(holder).toScVal()))
     .setTimeout(60)
     .build()
-  const sim = await s.simulateTransaction(tx)
+  const sim = await simulate(s, tx)
   if (rpc.Api.isSimulationError(sim) || !sim.result) throw new Error('balance simulation failed')
   return BigInt(scValToNative(sim.result.retval))
 }
