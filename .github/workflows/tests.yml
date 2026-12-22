@@ -1,0 +1,67 @@
+# The Stellar product's tests: contracts, backend and SDK. Deploys do not wait for it: safety.yml is their gate.
+# test/stellar/e2e.test.ts is left out because it depends on the public testnet; `npm run prove -w backend` covers that by hand.
+name: tests
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**/*.md', 'admin/**', 'deploy/**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contracts:
+    name: Soroban contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: contracts/stellar
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.cargo/registry
+            contracts/stellar/target
+          key: soroban-${{ hashFiles('contracts/stellar/Cargo.lock') }}
+      - uses: stellar/stellar-cli@c0f4d0da891bbf214c08b8c5035ae6db80e9a3bd # v28.1.0
+        with: { version: 28.1.0 }
+      # The factory's test loads the account's WASM, so build first.
+      - run: rustup show && stellar contract build
+      - run: cargo test --locked
+
+  backend:
+    name: Backend (Stellar) and SDK
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_HOST_AUTH_METHOD: trust, POSTGRES_DB: klyro_test }
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ['6391:6379']
+    env:
+      TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5432/klyro_test
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22 }
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build -w sdk
+      - run: npm test
+      - run: npm run typecheck -w backend
+      - run: npm run test:stellar -w backend -- --exclude '**/e2e.test.ts'

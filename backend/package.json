@@ -13,6 +13,7 @@
     "test": "vitest run",
     "test:program": "vitest run test/program.test.ts",
     "sponsor": "tsx --env-file-if-exists=.env scripts/sponsor.ts",
+    "prove": "tsx scripts/stellar-smoke.ts",
     "test:stellar": "vitest run -c vitest.stellar.config.ts",
     "repoint": "tsx --env-file-if-exists=.env scripts/repoint-wallet.ts"
   },
