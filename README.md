@@ -55,6 +55,7 @@ list, with what is and isn't finished, is in [`docs/FULL_ORBIT.md`](docs/FULL_OR
 
 | What | State | Commit |
 |---|---|---|
+| **Payday.** Each USDC payment shared out as its owner set: keep, people, bank. People are paid by capped keys the account contract enforces; the bank share waits for an approved cash-out | Live | `eeea68e` |
 | **Klyro ID and its payment link.** One name, `name@klyro`. Anyone can open `/pay/<name>` and pay from a wallet they already have; coins from 15 networks convert to USDC on Stellar. Also answers as a Stellar federation address, `name*klyro.usestakesync.xyz` | Live on mainnet | `c2052eb`, `9a0a42f` |
 | **Safer account contract.** A code upgrade waits 24 hours and the owner or a guardian can cancel it; one guardian can no longer restart a recovery that is counting down | On testnet. **Mainnet still runs the earlier code** | `0bc2d14` |
 | **Send guards.** Refuses look-alike (poisoned) addresses, and exchange deposit addresses sent without a memo | Live | `7d39de1`, `1b91c1b` |
