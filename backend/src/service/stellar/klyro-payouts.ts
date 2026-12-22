@@ -19,19 +19,21 @@ import { fromUnits, muxed, toUnits } from './actions'
 import { stellarNet, tokens } from './net'
 import { enqueueWebhook } from './webhooks'
 import { event } from './events'
-import { LIVE } from './usernames'
+import { parseName } from '../ids/names'
+import { findName, live } from '../ids/registry'
 import { webhookRequest } from '../connect/amounts'
 
 export const PAYOUT_HOURS = 24
 
 /** A Klyro wallet on this network, by address (G…/C…/M… resolved to its base) or live username. Null when not Klyro's. */
 export async function findKlyroWallet(ctx: Ctx, network: string, who: string): Promise<{ address: string; username: string | null } | null> {
-  const name = who.replace(/^@/, '').toLowerCase()
-  if (/^[a-z0-9_]{3,20}$/.test(name) && !/^[GCM][A-Z2-7]{55,68}$/.test(who)) {
-    const { rows } = await ctx.db.query(`select u.name, u.address from stellar_usernames u join stellar_accounts a on a.address = u.address and a.network = $2 where u.name = $1 and ${LIVE.replace(/\bexpires_at\b/g, 'u.expires_at')}`, [name, network])
-    return rows[0] ? { address: rows[0].address, username: rows[0].name } : null
+  const n = /^[GCM][A-Z2-7]{55,68}$/.test(who) ? null : parseName(who)
+  if (n?.ok) {
+    const u = await findName(ctx.db, n.name)
+    const here = u && (await ctx.db.query('select 1 from stellar_accounts where address = $1 and network = $2', [u.address, network])).rowCount
+    return u && here ? { address: u.address, username: u.name } : null
   }
-  const { rows } = await ctx.db.query(`select a.address, u.name from stellar_accounts a left join stellar_usernames u on u.address = a.address and ${LIVE.replace(/\bexpires_at\b/g, 'u.expires_at')} where a.address = $1 and a.network = $2`, [who, network])
+  const { rows } = await ctx.db.query(`select a.address, u.name from stellar_accounts a left join stellar_usernames u on u.address = a.address and ${live('u')} where a.address = $1 and a.network = $2`, [who, network])
   return rows[0] ? { address: rows[0].address, username: rows[0].name ?? null } : null
 }
 

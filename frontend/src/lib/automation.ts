@@ -29,7 +29,7 @@ export async function resolvePayee(text: string): Promise<{ address: string; nam
     if (!u) throw new Error(`No Klyro user or saved recipient called ${t}.`)
     return { address: u.address, name: `@${u.name}` }
   }
-  throw new Error('Enter a Stellar address, an @username, a phone number or a saved recipient.')
+  throw new Error('Enter a Stellar address, a Klyro ID, a phone number or a saved recipient.')
 }
 
 export type Payee = { address: string; name: string | null }

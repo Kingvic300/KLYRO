@@ -22,7 +22,14 @@ export const POLICY = [
 export const CHANGELOG: Entry[] = [
   {
     date: '2026-12-22',
-    items: [app('added', 'Success sound', 'A short chime when a payment, swap or naira purchase goes through. Turn it off in Settings, under Preferences.')],
+    items: [
+      app('added', 'Klyro ID', 'Your @username is now a Klyro ID, like victor@klyro. One name people can pay on every network your wallet runs on: they pick the network and Klyro finds your address there. You choose which networks it takes. Find it in the menu.'),
+      app('changed', 'New Receive screen', 'Three ways to be paid: your Klyro ID, an address for any coin and network, or a code for a set amount.'),
+      app('changed', 'Names are free', 'A name of five characters or more is free and yours for good, including the ones people were renting. Three and four letter names and a list of words are premium, rented by the year. A premium name you already had keeps its yearly price.'),
+      app('fixed', 'Renting a name for two or three years', 'It failed before any payment. It works now.'),
+      app('added', 'Success sound', 'A short chime when a payment, swap or naira purchase goes through. Turn it off in Settings, under Preferences.'),
+      { kind: 'added', title: 'Klyro IDs in full', body: 'Wherever Connect takes a username, it now also takes the full ID: name@klyro.' },
+    ],
   },
   {
     date: '2026-12-21',

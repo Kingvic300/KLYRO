@@ -4,7 +4,7 @@ import { disablePush, enablePush, pushOn, pushSupported } from '../../lib/push'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { Bell, LifeBuoy, ChevronRight, Shuffle, Smile, Download, Eye, EyeOff, Fingerprint, Info, KeyRound, Lock, Mail, Monitor, Moon, ShieldCheck, Smartphone, Sun, Timer, Trash2, Usb, Volume2, Wallet } from 'lucide-react'
+import { AtSign, Bell, LifeBuoy, ChevronRight, Shuffle, Smile, Download, Eye, EyeOff, Fingerprint, Info, KeyRound, Lock, Mail, Monitor, Moon, ShieldCheck, Smartphone, Sun, Timer, Trash2, Usb, Volume2, Wallet } from 'lucide-react'
 import { approve } from '../../components/Approval'
 import { toast, ErrorToast } from '../../components/Toast'
 import { Button, CopyText, Field, Segmented, Toggle, cx, ease, rise, useTheme } from '../../components/ui'
@@ -13,7 +13,7 @@ import { explainApiError, useFeatures } from '../../lib/api'
 import { downloadBackup } from '../../lib/backup'
 import { BalanceEye } from '../../components/Privacy'
 import { Avatar, haptic } from '../../components/Pro'
-import { UsernameEditor } from '../../components/Username'
+import { useMyUsername } from '../../components/Username'
 import { PhoneEditor } from '../../components/Phone'
 import { capabilities, createPasskey, explainPasskeyError, type Capabilities } from '../../lib/passkey'
 import { BROWSER_CAP, addSignerPlan } from '../../lib/plan'
@@ -420,6 +420,7 @@ export default function Settings() {
   const autoLock = useStore((s) => s.autoLockMinutes)
   const sessionMinutes = useStore((s) => s.sessionMinutes)
   const hidden = useStore((s) => s.hideBalance)
+  const [username] = useMyUsername()
   const confirmRef = useRef(false)
   const nav = useNavigate()
   const [armed, setArmed] = useState(false)
@@ -450,7 +451,7 @@ export default function Settings() {
 
           <Group title="Account">
             {stellarAddress && <Row icon={Smile} title="Your face" sub="The face people see when you pay them" onClick={() => setPanel('face')} />}
-            <UsernameEditor />
+            {stellarAddress && <Row icon={AtSign} title="Klyro ID" sub={username?.name ? `${username.name}@klyro. Share it, choose its networks or change it` : 'One name people can pay you by, free'} value={username?.name ? undefined : 'Not claimed'} to="/app/id" />}
             <PhoneEditor />
             <Row icon={Wallet} title="Account details" sub="Smart account, vault and signer keys" onClick={() => setPanel('details')} />
           </Group>

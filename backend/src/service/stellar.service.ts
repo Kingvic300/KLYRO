@@ -48,6 +48,8 @@ import { starknetNet } from './starknet/net'
 import { verifiedMerchants } from './stellar/merchants'
 import { encryptSecret } from './stellar/secrets'
 import { event, seenDevice } from './stellar/events'
+import { findName } from './ids/registry'
+import { isConfirmed, markConfirmed } from './auth/confirmed'
 import { safeWebhookUrl } from './stellar/webhooks'
 import { pushEnabled, pushTo, removePushSubscription, savePushSubscription } from './stellar/push'
 import { usdPrice } from '../gateway/market'
@@ -232,7 +234,7 @@ export class StellarService {
     const { rows } = /^g[a-z2-7]{55}$/.test(r)
       ? await ctx.db.query('select address from stellar_accounts where address = $1', [r.toUpperCase()])
       : /^[a-z0-9_]{3,20}$/.test(r)
-        ? await ctx.db.query('select address from stellar_usernames where name = $1', [r])
+        ? await findName(ctx.db, r).then((u) => ({ rows: u ? [u] : [] }))
         : { rows: [] }
     const by = rows[0]?.address as string | undefined
     if (!by || by === address) return
@@ -349,6 +351,7 @@ export class StellarService {
       if (st.exists ? !st.passkeys.includes(Buffer.from(key).toString('base64')) : (await accountAddress(n, key, rpId)) !== d.address) continue
       const token = randomToken(32)
       await ctx.redis.set(`st:tok:${createHash('sha256').update(token).digest('hex')}`, d.address, 'EX', TOKEN_TTL)
+      await markConfirmed(ctx, token)
       await ctx.db.query('update stellar_devices set last_used_at = now() where address = $1 and public_key = $2', [d.address, Buffer.from(key)])
       // The passkey can be synced to this browser, or this browser can be one that signed out: only a
       // browser the wallet has never seen counts as a new device (and gets the security email).
@@ -391,7 +394,7 @@ export class StellarService {
     return { status: h.status, device: describeAgent(h.ua), requestedAt: new Date(h.at).toISOString() }
   }
 
-  async postAccountsByAddressHandoffByIdApprove(id: string, wallet: string, ipHash: string, body: Reader) {
+  async postAccountsByAddressHandoffByIdApprove(id: string, wallet: string, ipHash: string, body: Reader, authorizationH?: string) {
     const ctx = this.ctx
     const address = wallet
     const i = body(z.object({ publicKey: pubKeyField }))
@@ -406,6 +409,8 @@ export class StellarService {
     if (!d) throw bad('That passkey is not on this account.')
     const token = randomToken(32)
     await ctx.redis.set(`st:tok:${createHash('sha256').update(token).digest('hex')}`, address, 'EX', TOKEN_TTL)
+    // The computer counts as just confirmed only if the phone approving it was: an old sign-in can't make a fresh one.
+    if (await isConfirmed(ctx, authorizationH)) await markConfirmed(ctx, token)
     const compressed = Buffer.concat([Buffer.from([pk[64] & 1 ? 3 : 2]), pk.subarray(1, 33)])
     const session = { token, address, publicKey: compressed.toString('base64'), credentialId: d.credential_id, label: d.label, expiresIn: TOKEN_TTL }
     const ttl = await ctx.redis.ttl(key)
@@ -438,6 +443,7 @@ export class StellarService {
     if (!onAccount) throw unauthorized('That passkey is not on this account.')
     const token = randomToken(32)
     await ctx.redis.set(`st:tok:${createHash('sha256').update(token).digest('hex')}`, ch.address, 'EX', TOKEN_TTL)
+    await markConfirmed(ctx, token)
     await ctx.db.query('update stellar_devices set last_used_at = now() where address = $1 and public_key = $2', [ch.address, Buffer.from(key)])
     await seenDevice(ctx, ch.address, i.device)
     await event(ctx, { address: ch.address, kind: 'sign_in', title: 'Signed in', detail: { device: i.assertion.credentialId.slice(0, 12) }, ipHash: ipHash })

@@ -45,7 +45,7 @@ The live list of networks and what each can do is in "Live facts" below. Trust i
 ## Pages in the app
 
 - Home: your balance in naira and dollars, and recent activity.
-- Pay: send to a @username, phone number, Stellar address or saved recipient. Also Request (ask
+- Pay: send to a Klyro ID (victor@klyro or @victor), phone number, Stellar address or saved recipient. Also Request (ask
   someone to pay you) and Split a bill.
 - History: every payment in and out.
 - Receive: three ways in.
@@ -81,7 +81,15 @@ The live list of networks and what each can do is in "Live facts" below. Trust i
   Lock (freezes every payment until you unlock with your fingerprint or face), Devices and apps (passkeys on
   other devices, signed-in apps), Sign-in and backup, Recovery (guardians who can help you get back
   in if you lose every device), and Activity (security events).
-- Settings: profile, @username, phone number, delete account.
+- Klyro ID (menu, or Settings): one name, like victor@klyro, that people type or scan to pay you
+  instead of an address. One free ID each, kept for good; short names and some words are premium and
+  rented by the year, and give nothing extra but the name. You choose which networks it takes money on
+  (Stellar is always on). The person paying picks the network and Klyro finds the right address there;
+  signed-in Klyro users can look up your address on the networks you switch on. You can pick
+  a free ID at most twice in any 30 days; after a change the old name still pays you for 90 days and nobody else can take it. Outside
+  Klyro (an exchange, another wallet) an ID does not work: use the address on Receive. Businesses get
+  a verified badge on it once Klyro has verified them under Developers.
+- Settings: profile, phone number, delete account.
 - Dollar rate: today's naira per dollar.
 - Invite friends: your invite link.
 - Developers: Klyro Connect and the developer console, for apps that want Klyro accounts.

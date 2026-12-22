@@ -91,8 +91,8 @@ export class StellarController {
   @Post('accounts/:address/handoff/:id/approve')
   @HttpCode(200)
   @UseGuards(StellarAuthGuard)
-  postAccountsByAddressHandoffByIdApprove(@Param('id') id: string, @StellarAddress() wallet: string, @IpHash() ipHash: string, @BodyReader() body: Reader) {
-    return this.svc.postAccountsByAddressHandoffByIdApprove(id, wallet, ipHash, body)
+  postAccountsByAddressHandoffByIdApprove(@Param('id') id: string, @StellarAddress() wallet: string, @IpHash() ipHash: string, @BodyReader() body: Reader, @Headers('authorization') authorizationH?: string) {
+    return this.svc.postAccountsByAddressHandoffByIdApprove(id, wallet, ipHash, body, authorizationH)
   }
 
   @Post('auth/verify')

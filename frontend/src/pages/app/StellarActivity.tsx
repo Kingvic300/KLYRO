@@ -399,7 +399,7 @@ export function HistoryEmpty({ filter = 'all' }: { filter?: Filter }) {
         )
       }
     >
-      {filter === 'out' ? 'Payments you send show up here.' : handle ? `Share your @username and the money people send you lands here.` : 'Payments you send and receive show up here.'}
+      {filter === 'out' ? 'Payments you send show up here.' : handle ? `Share your Klyro ID and the money people send you lands here.` : 'Payments you send and receive show up here.'}
     </KlyroEmpty>
   )
 }

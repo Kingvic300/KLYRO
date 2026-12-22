@@ -1,5 +1,5 @@
-/** @usernames: look up, quote, buy or renew, and release. */
-import { Controller, Delete, Get, HttpCode, Inject, Param, Post, UseGuards } from '@nestjs/common'
+/** @usernames: look up, quote, rent or renew a premium one, and release. The rest of a Klyro ID is in universal-id.controller.ts. */
+import { Controller, Delete, Get, Headers, HttpCode, Inject, Param, Post, UseGuards } from '@nestjs/common'
 import { BodyReader, IpHash, QueryReader, StellarAddress, type Reader } from '../decorators/params.decorator'
 import { StellarAuthGuard } from '../guards/auth.guards'
 import { UsernamesService } from '../service/usernames.service'
@@ -33,7 +33,7 @@ export class UsernamesController {
   @Delete('accounts/:address/username')
   @HttpCode(200)
   @UseGuards(StellarAuthGuard)
-  deleteAccountsByAddressUsername(@StellarAddress() wallet: string) {
-    return this.svc.deleteAccountsByAddressUsername(wallet)
+  deleteAccountsByAddressUsername(@StellarAddress() wallet: string, @IpHash() ipHash: string, @Headers('authorization') auth: string | undefined) {
+    return this.svc.deleteAccountsByAddressUsername(wallet, ipHash, auth)
   }
 }

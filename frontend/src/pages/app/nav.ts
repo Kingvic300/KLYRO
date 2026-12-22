@@ -1,5 +1,5 @@
 /** Every navigation entry of the wallet, used by the sidebar, the phone tabs and the command palette. */
-import { Activity, ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Receipt, BookUser, Code2, Coins, Gift, History, LineChart, Repeat, Settings, ShieldCheck, type LucideIcon } from 'lucide-react'
+import { Activity, AtSign, ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Receipt, BookUser, Code2, Coins, Gift, History, LineChart, Repeat, Settings, ShieldCheck, type LucideIcon } from 'lucide-react'
 import { HomeIcon, ReceiveIcon, SendIcon } from '../../components/NavIcons'
 
 export type NavItem = { to: string; label: string; icon: LucideIcon; end?: boolean; match?: string[]; soon?: boolean }
@@ -23,6 +23,8 @@ export const bills: NavItem = { to: '/app/bills', label: 'Bills', icon: Receipt,
 export const swap: NavItem = { to: '/app/swap', label: 'Swap', icon: ArrowLeftRight }
 export const activity: NavItem = { to: '/app/history', label: 'History', icon: History }
 export const security: NavItem = { to: '/app/security', label: 'Security', icon: ShieldCheck, match: ['/app/guardian'] }
+/** The name people pay you by, and the networks it takes. */
+export const klyroId: NavItem = { to: '/app/id', label: 'Klyro ID', icon: AtSign }
 export const automations: NavItem = { to: '/app/recurring', label: 'Automations', icon: Repeat }
 export const developers: NavItem = { to: '/app/connect', label: 'Developers', icon: Code2, match: ['/app/dev'] }
 export const settings: NavItem = { to: '/app/settings', label: 'Settings', icon: Settings, match: ['/app/delete-account'] }
@@ -31,7 +33,7 @@ export const groups: { name: string; items: NavItem[] }[] = [
   // What people do every day, most used first.
   { name: 'Money', items: [overview, activity, pay, receive, buy, cashOut, bills, swap] },
   // Who you pay, what runs by itself, and the rules that protect it all.
-  { name: 'Manage', items: [recipients, automations, security] },
+  { name: 'Manage', items: [klyroId, recipients, automations, security] },
   {
     name: 'Explore',
     items: [

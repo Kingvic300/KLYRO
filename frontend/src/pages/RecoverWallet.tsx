@@ -68,7 +68,7 @@ function Start({ onStarted }: { onStarted: (s: Saved) => void }) {
   return (
     <Panel>
       <div className="space-y-4 p-5">
-        <Field label="Your wallet" placeholder="@username or wallet address" value={who} onChange={(e) => setWho(e.target.value)} />
+        <Field label="Your wallet" placeholder="Klyro ID or wallet address" value={who} onChange={(e) => setWho(e.target.value)} />
         <p className="text-xs text-dim">This device sets up a new sign-in. Nothing changes until your guardians approve and the waiting time you chose passes. Your old device can cancel it at any time.</p>
         <Button variant="primary" className="h-11 w-full" disabled={!who.trim() || busy} onClick={go}>
           <Fingerprint className="size-4" /> {busy ? 'Starting…' : 'Set up this device and start'}

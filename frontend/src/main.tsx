@@ -25,6 +25,7 @@ import Swap from './pages/app/Swap'
 import Contacts from './pages/app/Contacts'
 import Settings from './pages/app/Settings'
 import Support from './pages/app/Support'
+import KlyroIdPage from './pages/app/KlyroId'
 import DeleteAccount from './pages/app/DeleteAccount'
 import Recover from './pages/app/Recover'
 import RecoverWallet from './pages/RecoverWallet'
@@ -110,7 +111,8 @@ const router = createBrowserRouter([
       { path: 'bills', element: <StellarBills /> },
       { path: 'earn', element: <Navigate to="/app" replace /> },
       { path: 'dapps', element: <Navigate to="/app" replace /> },
-      { path: 'names', element: <Navigate to="/app/settings" replace /> },
+      { path: 'names', element: <Navigate to="/app/id" replace /> },
+      { path: 'id', element: <KlyroIdPage /> },
       { path: 'contacts', element: <Contacts /> },
       { path: 'people/:who', element: <Person /> },
       { path: 'invite', element: <Invite /> },

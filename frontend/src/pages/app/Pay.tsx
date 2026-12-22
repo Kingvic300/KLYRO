@@ -24,12 +24,14 @@ import { LinkMode } from './ClaimLinks'
 import { findContact, pasteTarget, rememberPayee, useRecentPayees } from '../../lib/payees'
 import { fmtNgn, useWorth } from '../../lib/worth'
 import { useMySolana } from '../../lib/solanaWallet'
-import { bridge, detectChains, ensureSignedIn, isStarknetAddress, isStellarAddress, looksLikePhone, muxedAddress, looksLikeUsername, market, merchants, myAddress, parsePayment, phones, prettyPhone, short, stellar, usernames, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent, starknetConfig } from '../../lib/stellar'
+import { bridge, detectChains, ensureSignedIn, isStarknetAddress, isStellarAddress, looksLikePhone, muxedAddress, looksLikeUsername, market, merchants, myAddress, parsePayment, phones, prettyPhone, short, stellar, usernames, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent, starknetConfig, StellarError } from '../../lib/stellar'
+import { bareName, fullId, idMoved, isTypedId, rememberId } from '../../lib/ids'
+import { IdNetworks, IdNotice } from '../../components/PayId'
 import { Avatar } from '../../components/Pro'
 import { usePeopleExtras } from '../../lib/peopleExtras'
 import { AssetPicker } from '../../components/AssetPicker'
 import { SuiSend, useSuiHome, type SuiAsset } from '../../components/SuiSend'
-import { SendFlow } from './CrossChain'
+import { SendFlow, type Payee } from './CrossChain'
 import { MakeBitcoin } from '../../components/MakeBitcoin'
 import { ownAddressFor } from '../../lib/ownAddress'
 
@@ -199,7 +201,9 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
   const [raw, setRaw] = useState(initial)
   const [params] = useSearchParams()
   // An address on another chain: sent from here, bridged behind the scenes.
-  const [cross, setCross] = useState<{ to: string; chain: string } | null>(null)
+  const [cross, setCross] = useState<{ to: string; chain: string; payee?: Payee } | null>(null)
+  // Set when the payer typed a Klyro ID: the networks it takes, and whether it is the wallet this device paid last time.
+  const [paid, setPaid] = useState<{ name: string; was?: string; moved: boolean } | null>(null)
   // Something payable already copied: offer it as one chip. Read on its own only where the
   // browser already allows it; elsewhere a Paste button reads it when tapped.
   const [copied, setCopied] = useState<{ text: string; label: string } | null>(null)
@@ -258,6 +262,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
     setProblem('')
     setRequest(null)
     setHandle(null)
+    setPaid(null)
     const t = text.trim()
     const r = parsePayment(t)
     // An address on another chain: Klyro bridges it there, so hand it to the cross-chain send with the address in.
@@ -276,7 +281,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
         try {
           await ensureSignedIn()
           const w = await phones.lookup(me, t)
-          setHandle(w.name ? `@${w.name}` : prettyPhone(t))
+          setHandle(w.name ? fullId(w.name) : prettyPhone(t))
           return setTarget({ to: w.address })
         } catch (e) {
           return setProblem(e instanceof Error && /not linked/.test(e.message) ? `${prettyPhone(t)} is not on Klyro yet. Send them money in a link instead: they can claim it without a wallet.` : (e as Error).message)
@@ -292,10 +297,12 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
       if (looksLikeUsername(t)) {
         try {
           const u = await usernames.resolve(t)
-          setHandle(`@${u.name}`)
+          setHandle(fullId(u.name))
+          setPaid({ name: u.name, was: u.was, moved: idMoved(u.name, u.address) })
           return setTarget({ to: u.address })
-        } catch {
-          return setProblem(t.startsWith('@') ? `No Klyro user is called ${t}.` : `No saved contact or Klyro user called “${t}”. Paste their address, or add them in Contacts.`)
+        } catch (e) {
+          if (!(e instanceof StellarError) || e.status !== 404) return setProblem((e as Error).message)
+          return setProblem(isTypedId(t) ? `Nobody on Klyro has the ID ${fullId(bareName(t))}. Check the spelling with them.` : `No saved contact or Klyro user called “${t}”. Paste their address, or add them in Contacts.`)
         }
       }
       return setProblem(/^[a-z][a-z .'-]{0,40}$/i.test(t) ? `No saved contact called “${t}”. Paste their address, or add them in Contacts.` : r.reason)
@@ -428,7 +435,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
 
   if (makeBtc && !cross) return <MakeBitcoin onBack={() => setMakeBtc(false)} onDone={(a) => (setMakeBtc(false), setCross({ to: a, chain: 'btc' }))} />
 
-  if (cross) return <SendFlow key={cross.to + cross.chain} to={cross.to} chain={cross.chain} bridge={params.get('bridge') ?? ''} onBack={() => (setCross(null), setTarget(null), setRaw(''))} onDirect={cross.chain === 'sui' && cross.to === target?.to && Number(suiHome?.balances.SUI ?? 0) > 0 ? { balance: String(+Number(suiHome!.balances.SUI).toFixed(4)), go: () => (setDirect(true), setAsset('SUI' as Asset), setCross(null)) } : undefined} />
+  if (cross) return <SendFlow key={cross.to + cross.chain} to={cross.to} chain={cross.chain} bridge={params.get('bridge') ?? ''} payee={cross.payee} onBack={() => (cross.payee ? setCross(null) : (setCross(null), setTarget(null), setRaw('')))} onDirect={cross.chain === 'sui' && cross.to === target?.to && Number(suiHome?.balances.SUI ?? 0) > 0 ? { balance: String(+Number(suiHome!.balances.SUI).toFixed(4)), go: () => (setDirect(true), setAsset('SUI' as Asset), setCross(null)) } : undefined} />
 
   if (suiDone) {
     const nairaSent = ngnPerUnit ? Number(suiDone.amount) * ngnPerUnit : null
@@ -471,7 +478,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
           </>
         }
       >
-        {!request && !saved.some((c) => c.chain === 'stellar' && c.address === target!.to) && <SaveContact address={target!.to} suggestion={handle?.startsWith('@') ? handle.slice(1) : ''} />}
+        {!request && !saved.some((c) => c.chain === 'stellar' && c.address === target!.to) && <SaveContact address={target!.to} suggestion={handle?.endsWith('@klyro') ? bareName(handle) : ''} />}
         <div className="flex w-full gap-2">
           <Link to={`/receipt/${done.sent.hash}`} viewTransition className="flex-1">
             <Button className="w-full">
@@ -514,7 +521,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                 <Field
                   className="flex-1"
                   label="Who are you paying?"
-                  placeholder="A name, @username, phone number, address, link or account number"
+                  placeholder="A name, Klyro ID, phone number, address, link or account number"
                   value={raw}
                   onChange={(e) => setRaw(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && raw.trim() && read(raw)}
@@ -608,8 +615,11 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   )}
                 </p>
                 {(handle || name) && !merchant && <p className="font-mono text-xs text-dim">{short(target.to)}</p>}
+                {merchant && handle && <p className="text-sm text-dim">{handle}</p>}
                 {request?.memo && <p className="text-sm text-dim">“{request.memo}”</p>}
               </div>
+              {paid && <IdNotice paid={paid} />}
+              {paid && !request && <IdNetworks name={paid.name} wallet={target.to} onPick={setCross} />}
               {!fixed && (
                 <LastPaid
                   to={target.to}
@@ -767,6 +777,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   const r = await reviewStellar({ type: 'transfer', asset, to, amount: sendAmount, memo: target.memo }, { requestId: target.requestId, feeMode: feeUsdc ? 'usdc' : 'auto' })
                   if (r) {
                     addRecentSend({ hash: r.hash, to: target.to, amount: sendAmount, asset, at: Date.now() })
+                    if (paid) rememberId(paid.name, target.to)
                     setDone({ sent: r, amount: sendAmount })
                     if (!request) setState(() => rememberPayee(target.to))
                   }

@@ -263,9 +263,9 @@ function Notice() {
   const left = me?.name ? daysLeft(me) : null
   if (me?.name && left !== null && left <= 14)
     return (
-      <Link to="/app/settings" className="mb-2 block shrink-0 rounded-[16px] border border-warn/40 bg-warn/10 p-3">
+      <Link to="/app/id" className="mb-2 block shrink-0 rounded-[16px] border border-warn/40 bg-warn/10 p-3">
         <p className="flex items-center gap-1.5 text-sm font-semibold">
-          <AlertTriangle className="size-4 text-warn" /> @{me.name} {left < 0 ? 'has expired' : `ends in ${left}d`}
+          <AlertTriangle className="size-4 text-warn" /> {me.name}@klyro {left < 0 ? 'has expired' : `ends in ${left}d`}
         </p>
         <p className="mt-1 flex items-center text-xs text-dim">
           Renew for ${me.priceUsdc} <ChevronRight className="size-3.5" />
@@ -300,7 +300,7 @@ function Notice() {
 function GetPaid({ name }: { name?: string | null }) {
   const address = useStore((s) => s.stellar?.address)
   const [copied, setCopied] = useState(false)
-  const url = address ? `${location.origin}${payLink({ to: name ? `@${name}` : address })}` : null
+  const url = address ? `${location.origin}${payLink({ to: name ? `${name}@klyro` : address })}` : null
 
   // A QR of the pay link, as big as the free height allows; hidden when there is too little room to scan.
   const [svg, setSvg] = useState<string | null>(null)
@@ -330,7 +330,7 @@ function GetPaid({ name }: { name?: string | null }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col rounded-[16px] bg-raise p-3">
       <p className="text-xs text-dim">Get paid</p>
-      <p className="mt-0.5 truncate font-display text-base font-semibold">{name ? `@${name}` : 'Your Klyro link'}</p>
+      <p className="mt-0.5 truncate font-display text-base font-semibold">{name ? `${name}@klyro` : 'Your Klyro link'}</p>
       <div ref={areaRef} data-qr-area className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1.5 overflow-hidden">
         {svg && qr >= 56 ? (
           <>

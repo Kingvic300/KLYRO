@@ -46,6 +46,7 @@ import { ChainsController } from './controller/chains.controller'
 import { AssistantController } from './controller/assistant.controller'
 import { SystemController } from './controller/system.controller'
 import { UsernamesController } from './controller/usernames.controller'
+import { UniversalIdController } from './controller/universal-id.controller'
 import { AvatarsController } from './controller/avatars.controller'
 import { WebhooksController } from './controller/webhooks.controller'
 import { ConnectKeyGuard } from './guards/connect-key.guard'
@@ -108,6 +109,7 @@ import { ChainsService } from './service/chains.service'
 import { AssistantService } from './service/assistant.service'
 import { SystemService } from './service/system.service'
 import { UsernamesService } from './service/usernames.service'
+import { UniversalIdService } from './service/universal-id.service'
 import { AvatarsService } from './service/avatars.service'
 
 /**
@@ -140,6 +142,7 @@ export class AppModule {
         BuyController,
         MerchantsController,
         UsernamesController,
+        UniversalIdController,
         AvatarsController,
         PhonesController,
         SystemController,
@@ -200,6 +203,7 @@ export class AppModule {
         BuyService,
         MerchantsService,
         UsernamesService,
+        UniversalIdService,
         AvatarsService,
         PhonesService,
         SystemService,

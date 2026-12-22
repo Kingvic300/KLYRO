@@ -72,7 +72,7 @@ const commands: Command[] = [
   { id: '/app/requests', label: 'Request money', group: 'Pages', icon: QrCode, to: '/app/requests', keywords: 'payment link invoice' },
   { id: '/app/split', label: 'Split a bill', group: 'Pages', icon: Users, to: '/app/split', keywords: 'share divide dinner group friends request' },
   { id: 'pay-link', label: 'Send money in a link', group: 'Pages', icon: Gift, to: '/app/pay?mode=link', keywords: 'claim gift link whatsapp share first person' },
-  { id: 'username', label: 'Your @username', group: 'Pages', icon: AtSign, to: '/app/settings', keywords: 'name handle username pay me' },
+  { id: 'premium-id', label: 'Premium Klyro IDs', group: 'Pages', icon: AtSign, to: '/app/id?tab=premium', keywords: 'name handle username pay me buy short rare' },
   { id: '/app/statement', label: 'Monthly statement', group: 'Pages', icon: FileText, to: '/app/statement', keywords: 'statement pdf csv bank landlord visa export month download' },
   { id: 'rate-alert', label: 'Rate alerts', group: 'Pages', icon: LineChart, to: '/app/rates', keywords: 'naira dollar exchange rate alert usd ngn' },
   { id: '/app/solana', label: 'Solana tokens', group: 'Pages', icon: PieChart, to: '/app/solana', keywords: 'solana spl memecoin portfolio coingecko phantom' },
@@ -374,7 +374,7 @@ function AccountMenu() {
         <Avatar seed={stellarAddress ?? account.passkey.label} name={account.passkey.label} size={32} />
         <span className="hidden text-left leading-tight sm:block">
           <span className="block max-w-32 truncate text-[13px] font-medium">{account.passkey.label}</span>
-          <span className="block max-w-32 truncate text-xs text-dim">{me?.name ? `@${me.name}` : 'Get a @username'}</span>
+          <span className="block max-w-32 truncate text-xs text-dim">{me?.name ? `${me.name}@klyro` : 'Get your Klyro ID'}</span>
         </span>
       </button>
       <AnimatePresence>

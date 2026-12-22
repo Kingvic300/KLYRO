@@ -43,7 +43,7 @@ export default function Home() {
 
 const TOUR = [
   { target: 'balance', title: 'This is your balance', body: 'Shown in naira, with your dollars and tokens underneath. It counts up when money arrives.' },
-  { target: 'pay', title: 'Pay anyone', body: 'Send to an @username, a phone number, a saved contact, or scan their code.' },
+  { target: 'pay', title: 'Pay anyone', body: 'Send to a Klyro ID, a phone number, a saved contact, or scan their code.' },
   { target: 'hide', title: 'Hide your balance', body: 'Tap the eye when someone is looking over your shoulder. Tap again to show it.' },
 ]
 

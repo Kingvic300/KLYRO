@@ -125,7 +125,7 @@ function NewSplit() {
               add(name)
             }}
           >
-            <Field className="flex-1" label="Who was there" placeholder="A name, @username or phone" maxLength={30} value={name} onChange={(e) => setName(e.target.value)} />
+            <Field className="flex-1" label="Who was there" placeholder="A name, Klyro ID or phone" maxLength={30} value={name} onChange={(e) => setName(e.target.value)} />
             <Button type="submit" disabled={!name.trim()} aria-label="Add person">
               <Plus className="size-4" />
             </Button>

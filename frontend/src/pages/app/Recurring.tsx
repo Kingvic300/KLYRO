@@ -80,7 +80,7 @@ function Inner() {
         <div className="space-y-4 p-5">
           <Field
             label="Pay"
-            placeholder="@username, phone or address"
+            placeholder="Klyro ID, phone or address"
             value={to}
             onChange={(e) => setTo(e.target.value)}
             hint={payeeError ? <span className="text-bad">{payeeError}</span> : payee ? `Pays ${payee.name ? `${payee.name}, ` : ''}${short(payee.address)}` : undefined}

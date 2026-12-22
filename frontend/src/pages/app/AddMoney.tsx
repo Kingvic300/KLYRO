@@ -1,11 +1,16 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
-import { Navigate, useSearchParams } from 'react-router-dom'
-import { StellarGate } from '../../components/StellarGate'
+/** Receive: your Klyro ID, an address for any coin and network, or a code for a set amount. */
+import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react'
+import { Link, Navigate, useSearchParams } from 'react-router-dom'
+import { AnimatePresence } from 'motion/react'
+import { Modal } from '../../components/Modal'
+import { SignInPrompt, StellarGate, usePrivate } from '../../components/StellarGate'
+import { ReceiveId } from '../../components/KlyroId'
+import { ids } from '../../lib/ids'
 import { useStarknetState } from '../../components/StarknetState'
 import { useSuiHome } from '../../components/SuiSend'
 import { NetworkLogo, TokenLogo } from '../../components/TokenLogo'
 import { PageHead, Panel, Segmented, SkeletonPanel, cx } from '../../components/ui'
-import { Check, Search } from 'lucide-react'
+import { Check, ChevronDown, Search } from 'lucide-react'
 import { btc, evmWallet, myAddress, receiveCrypto, type EvmNetwork, type ReceiveSource } from '../../lib/stellar'
 import { ReceiveFlow } from './CrossChain'
 import { BitcoinCard } from './Bitcoin'
@@ -14,40 +19,82 @@ import { AskAmount, ChainReceive, MoneyIn, StarknetReceive, StellarDeposit } fro
 // Loaded only when Gno is picked: its chain client is large.
 const GnoCard = lazy(() => import('./Gno').then((m) => ({ default: m.GnoCard })))
 
-type From = 'wallet' | 'friend'
+type Tab = 'id' | 'address' | 'amount'
 
 /**
- * Receive: one place for every way money comes in. People pick where the money comes from, never a route:
- * another wallet or exchange (any network), or a friend. Paying from a bank is Buy, its own page. It all lands as dollars (USDC).
+ * Receive: one screen, three ways to be paid. Someone on Klyro uses the Klyro ID, an exchange or another wallet needs an
+ * address for the right coin and network, and a set amount makes a code the payer only confirms. Paying in from a bank is
+ * Buy, its own page.
  */
 export default function AddMoney() {
-  const [params, setParams] = useSearchParams()
-  const from: From = params.get('from') === 'friend' && !params.get('net') ? 'friend' : 'wallet'
-  const setFrom = (f: From) => setParams({ from: f }, { replace: true })
+  const [params] = useSearchParams()
   // Old links to the bank tab now go to Buy.
   if (params.get('from') === 'bank') return <Navigate to="/app/buy" replace />
   return (
     <>
-      <PageHead title="Receive">Pick where it's coming from. Whatever you send arrives in your account as dollars. To pay from a Nigerian bank, use Buy.</PageHead>
+      <PageHead title="Receive">Share your Klyro ID with people on Klyro. Use an address for an exchange or another wallet. To pay in from a Nigerian bank, use Buy.</PageHead>
       <StellarGate>
-        <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-          <div className="min-w-0 space-y-4">
-            <Segmented<From>
-              value={from}
-              onChange={setFrom}
-              options={[
-                { value: 'wallet', label: 'From a wallet' },
-                { value: 'friend', label: 'From a friend' },
-              ]}
-            />
-            {from === 'wallet' ? <FromWallet /> : <AskAmount />}
-          </div>
-          <div className="min-w-0">
-            <MoneyIn />
-          </div>
-        </div>
+        <Ways />
       </StellarGate>
     </>
+  )
+}
+
+function Ways() {
+  const [params, setParams] = useSearchParams()
+  const me = usePrivate((a) => ids.mine(a))
+  const address = myAddress()!
+  const from = params.get('from')
+  // A link to a network means an address; ?from=wallet and ?from=friend are links from before the Klyro ID.
+  const asked: Tab | null = params.get('net') || from === 'wallet' || from === 'address' ? 'address' : from === 'friend' || from === 'amount' ? 'amount' : from === 'id' ? 'id' : null
+  const settled = !!me.data || me.needsSignIn || !!me.error
+  const hasId = me.data?.id?.status === 'active'
+  // Without an ID yet, the address is the thing that works now.
+  const tab: Tab = asked ?? (settled && !hasId ? 'address' : 'id')
+  return (
+    <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+      <div className="min-w-0 space-y-4">
+        <Segmented<Tab>
+          value={tab}
+          onChange={(t) => setParams({ from: t }, { replace: true })}
+          options={[
+            { value: 'id', label: 'Klyro ID' },
+            { value: 'address', label: 'Address' },
+            { value: 'amount', label: 'Set amount' },
+          ]}
+        />
+        {tab === 'address' ? (
+          <>
+            {me.data && !me.data.id && <ReceiveId me={me.data} address={address} />}
+            <FromWallet />
+          </>
+        ) : tab === 'amount' ? (
+          <AskAmount />
+        ) : me.needsSignIn ? (
+          <Panel>
+            <SignInPrompt onSignIn={me.signIn} what="your Klyro ID" />
+          </Panel>
+        ) : me.error ? (
+          <Panel>
+            <p className="p-5 text-sm text-dim">{me.error} You can still be paid at your address.</p>
+          </Panel>
+        ) : !me.data ? (
+          <SkeletonPanel rows={6} />
+        ) : me.data.id && !hasId ? (
+          <Panel>
+            <p className="p-5 text-sm text-dim">
+              {me.data.id.id} is suspended, so nobody can pay you by it. Your addresses still work.{' '}
+              <Link to="/app/support" className="font-medium text-fg underline underline-offset-2">
+                Write to support
+              </Link>
+            </p>
+          </Panel>
+        ) : (
+          <ReceiveId me={me.data} address={address} />
+        )}
+      </div>
+      <MoneyIn />
+    </div>
   )
 }
 
@@ -115,68 +162,59 @@ function FromWallet() {
   const [query, setQuery] = useState('')
   const onCoin = routes.filter((r) => r.symbol === coin)
   const chosen = onCoin.find((r) => r.id === pick) ?? onCoin[0]
-  const shown = onCoin.filter((r) => r.network.toLowerCase().includes(query.trim().toLowerCase()))
+  const [open, setOpen] = useState<'coin' | 'network' | null>(null)
+  const close = useCallback(() => (setOpen(null), setQuery('')), [])
+  const has = (text: string) => text.toLowerCase().includes(query.trim().toLowerCase())
   const chooseCoin = (c: string) => {
     setCoin(c)
-    setQuery('')
     setPick(routes.find((r) => r.symbol === c)?.id ?? 'stellar')
+    close()
   }
+  const shownCoins = coins.filter(has)
+  const nets = onCoin.filter((r) => has(r.network))
+  const sections = [
+    { title: 'Arrives as you sent it', rows: nets.filter((r) => r.direct) },
+    { title: 'Turned into USDC on the way in', rows: nets.filter((r) => !r.direct) },
+  ].filter((x) => x.rows.length)
 
   return (
     <div className="space-y-4">
-      <Panel>
-        <div className="space-y-5 p-5 sm:p-6">
-          <div>
-            <p className="mb-2.5 text-sm font-medium">What are you sending?</p>
-            <div className="flex flex-wrap gap-2">
-              {coins.map((c) => (
-                <button
-                  key={c}
-                  onClick={() => chooseCoin(c)}
-                  aria-pressed={c === coin}
-                  className={cx('flex h-10 items-center gap-2 rounded-full border pr-3.5 pl-1.5 text-sm font-medium transition-colors', c === coin ? 'border-acid-ink bg-acid/10' : 'border-line hover:border-line-strong')}
-                >
-                  <TokenLogo symbol={c} className="size-7" />
-                  {c}
-                </button>
-              ))}
+      <div className="grid grid-cols-2 gap-2 sm:gap-3">
+        <PickButton label="Coin" value={coin} logo={<TokenLogo symbol={coin} className="size-9" />} onClick={() => setOpen('coin')} />
+        <PickButton label="Network" value={chosen?.network ?? 'Pick one'} logo={chosen && <NetworkLogo network={chosen.network} className="size-9" />} onClick={() => setOpen('network')} />
+      </div>
+      <AnimatePresence>
+        {open && (
+          <Modal title={open === 'coin' ? 'Which coin is being sent?' : `Which network is the ${coin} on?`} sub={open === 'network' ? 'It must match what the sender picks, or the money can be lost.' : undefined} onClose={close}>
+            {(open === 'coin' ? coins : onCoin).length > 8 && (
+              <label className="mx-6 mt-2 flex h-11 items-center gap-2 rounded-2xl border border-line-strong px-4 focus-within:border-acid-ink">
+                <Search className="size-4 shrink-0 text-dim" />
+                <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" aria-label={open === 'coin' ? 'Find a coin' : 'Find a network'} className="w-full min-w-0 bg-transparent text-sm focus:outline-none" />
+              </label>
+            )}
+            <div className="space-y-4 px-3 pt-3 pb-4">
+              {open === 'coin'
+                ? shownCoins.length > 0 && (
+                    <div>
+                      {shownCoins.map((c) => {
+                        const on = routes.filter((r) => r.symbol === c)
+                        return <PickRow key={c} on={c === coin} logo={<TokenLogo symbol={c} className="size-10" />} title={c} sub={on.length === 1 ? `On ${on[0]!.network}` : `On ${on.length} networks`} onClick={() => chooseCoin(c)} />
+                      })}
+                    </div>
+                  )
+                : sections.map((x) => (
+                    <div key={x.title}>
+                      <p className="px-3 pb-1 text-xs font-medium text-dim">{x.title}</p>
+                      {x.rows.map((r) => (
+                        <PickRow key={r.id} on={chosen?.id === r.id} logo={<NetworkLogo network={r.network} className="size-10" />} title={r.network} sub={r.direct ? 'Your own address there' : 'A one-time address'} onClick={() => (setPick(r.id), close())} />
+                      ))}
+                    </div>
+                  ))}
+              {!(open === 'coin' ? shownCoins : nets).length && <p className="px-3 py-4 text-sm text-dim">Nothing matches "{query}".</p>}
             </div>
-          </div>
-
-          <div>
-            <div className="mb-2.5 flex items-center justify-between gap-3">
-              <p className="text-sm font-medium">On which network?</p>
-              {onCoin.length > 8 && (
-                <label className="flex h-8 w-40 items-center gap-1.5 rounded-full border border-line px-3 focus-within:border-acid-ink">
-                  <Search className="size-3.5 shrink-0 text-dim" />
-                  <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find" className="w-full min-w-0 bg-transparent text-xs focus:outline-none" aria-label="Find a network" />
-                </label>
-              )}
-            </div>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {shown.map((r) => {
-                const on = chosen?.id === r.id
-                return (
-                  <button
-                    key={r.id}
-                    onClick={() => setPick(r.id)}
-                    aria-pressed={on}
-                    className={cx('flex min-w-0 items-center gap-2.5 rounded-2xl border p-2.5 text-left transition-colors', on ? 'border-acid-ink bg-acid/10' : 'border-line hover:border-line-strong')}
-                  >
-                    <NetworkLogo network={r.network} className="size-8" />
-                    <span className="min-w-0 flex-1 leading-tight">
-                      <span className="block truncate text-sm font-medium">{r.network}</span>
-                      <span className={cx('block truncate text-xs', r.direct ? 'text-mint' : 'text-dim')}>{r.direct ? 'Direct' : r.symbol === 'USDC' ? 'Arrives as USDC' : 'Converted to USDC'}</span>
-                    </span>
-                    {on && <Check className="size-4 shrink-0 text-acid-ink" />}
-                  </button>
-                )
-              })}
-              {!shown.length && <p className="col-span-full py-3 text-sm text-dim">No network matches "{query}".</p>}
-            </div>
-          </div>
-        </div>
-      </Panel>
+          </Modal>
+        )}
+      </AnimatePresence>
 
       {!chosen ? null : chosen.id === 'stellar' ? (
         <StellarDeposit />
@@ -196,5 +234,32 @@ function FromWallet() {
         <ReceiveFlow key={chosen.id} source={chosen.id} />
       )}
     </div>
+  )
+}
+
+/** What is chosen now, and the way to change it. */
+function PickButton({ label, value, logo, onClick }: { label: string; value: string; logo: ReactNode; onClick: () => void }) {
+  return (
+    <button type="button" aria-haspopup="dialog" onClick={onClick} className="flex min-w-0 items-center gap-2.5 rounded-2xl border border-line bg-panel p-2.5 text-left transition-colors hover:border-line-strong sm:gap-3 sm:p-3">
+      {logo}
+      <span className="min-w-0 flex-1 leading-tight">
+        <span className="block text-xs text-dim">{label}</span>
+        <span className="block truncate font-semibold">{value}</span>
+      </span>
+      <ChevronDown className="size-4 shrink-0 text-dim" />
+    </button>
+  )
+}
+
+function PickRow({ on, logo, title, sub, onClick }: { on: boolean; logo: ReactNode; title: string; sub: string; onClick: () => void }) {
+  return (
+    <button type="button" aria-pressed={on} onClick={onClick} className={cx('flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors', on ? 'bg-raise' : 'hover:bg-raise/60')}>
+      {logo}
+      <span className="min-w-0 flex-1 leading-tight">
+        <span className="block truncate font-medium">{title}</span>
+        <span className="block truncate text-sm text-dim">{sub}</span>
+      </span>
+      {on && <Check className="size-4 shrink-0 text-acid-ink" />}
+    </button>
   )
 }

@@ -6,6 +6,7 @@
 import { useMemo } from 'react'
 import { usePrivate } from '../components/StellarGate'
 import { getState, useStore, type State } from './store'
+import { bareName, isTypedId } from './ids'
 import { ensureSignedIn, isStellarAddress, looksLikePhone, looksLikeUsername, phones, prettyPhone, short, stellar, usernames, type Asset, type StellarAction } from './stellar'
 
 export interface Payee {
@@ -110,7 +111,7 @@ export function parseQuickPay(text: string): QuickPay | null {
   if (c) return { amount, unit, who, to: c.address, name: c.name }
   // Not a contact: Pay looks it up as a Klyro @username.
   if (looksLikeUsername(who)) {
-    const handle = `@${who.replace(/^@/, '').toLowerCase()}`
+    const handle = `@${bareName(who)}`
     return { amount, unit, who, to: handle, name: handle }
   }
   return { amount, unit, who, to: null, name: null }
@@ -142,13 +143,13 @@ export async function resolveWho(text: string): Promise<{ address: string; label
   }
   const c = findContact(t)
   if (c && !t.startsWith('@')) return { address: c.address, label: c.name }
-  // Only with the @: a plain "ada" that isn't a contact must not land on a stranger called @ada.
-  if (t.startsWith('@') && looksLikeUsername(t)) {
+  // Only with an @ (@ada, ada@klyro): a plain "ada" that isn't a contact must not land on a stranger called @ada.
+  if (isTypedId(t)) {
     const r = await usernames.resolve(t).catch(() => null)
     if (r) return { address: r.address, label: `@${r.name}` }
     throw new Error(`No Klyro wallet is called ${t}.`)
   }
-  throw new Error(`No contact, @username or number matches "${t}". Add an @ for a username.`)
+  throw new Error(`No contact, @username or number matches "${t}". For a Klyro ID, type it in full: name@klyro.`)
 }
 
 /** What a copied text would pay, as a short label for a "Pay …?" chip, or null when it isn't a payee. */
@@ -158,7 +159,7 @@ export function pasteTarget(text: string): string | null {
   if (isStellarAddress(t)) return nameFor(t) ?? short(t)
   if (looksLikePhone(t)) return prettyPhone(t)
   if (/^\d{10}$/.test(t.replace(/\s/g, ''))) return `account ${t.replace(/\s/g, '')}`
-  if (/^@[a-z0-9_]{3,20}$/i.test(t)) return t.toLowerCase()
+  if (isTypedId(t)) return t.toLowerCase()
   if (/\/pay\/[A-Za-z0-9_-]+/.test(t) || /^web\+stellar:pay/.test(t)) return 'this payment link'
   return null
 }

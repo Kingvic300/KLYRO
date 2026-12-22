@@ -109,7 +109,7 @@ function deviceId(): string | undefined {
 /** Waits between retries while the server restarts: about 20 seconds in all. */
 const RETRY_MS = [500, 1000, 2000, 3000, 5000, 8000]
 
-async function call<T>(method: string, path: string, body?: unknown, auth = false): Promise<T> {
+export async function call<T>(method: string, path: string, body?: unknown, auth = false): Promise<T> {
   if (!API_URL) throw new StellarError('This deployment has no Klyro server configured.', 'not_configured', 503)
   const headers: Record<string, string> = {}
   if (body !== undefined) headers['content-type'] = 'application/json'
@@ -527,14 +527,14 @@ export const stellarEmail = {
 
 /** Klyro usernames: pay @name instead of an address. */
 export const usernames = {
-  resolve: (name: string) => call<{ name: string; address: string }>('GET', `/v1/stellar/usernames/${encodeURIComponent(name.replace(/^@/, '').toLowerCase())}`),
+  /** `was`: the name typed is one this person has since changed. */
+  resolve: (name: string) => call<{ name: string; address: string; was?: string }>('GET', `/v1/stellar/usernames/${encodeURIComponent(name.trim().toLowerCase().replace(/^@/, '').replace(/@klyro$/, ''))}`),
   of: (address: string) => call<{ name: string | null; expiresAt: string | null; graceDays: number; priceUsdc: string }>('GET', `/v1/stellar/usernames?address=${address}`),
   quote: (address: string, name: string) =>
-    call<{ name: string; available: boolean; renew?: boolean; reason?: string; priceUsdc: string }>('GET', `/v1/stellar/accounts/${address}/username/quote?name=${encodeURIComponent(name)}`, undefined, true),
-  /** Pay `action` with `requestId` and the name is granted when it confirms. */
-  /** Opens an order for `months` of rent (1, 3, 6 or 12). */
-  order: (address: string, name: string, months: number) =>
-    call<{ orderId: string; name: string; kind: 'buy' | 'renew'; months: number; priceUsdc: string; requestId: string; action: StellarAction }>('POST', `/v1/stellar/accounts/${address}/username/order`, { name, months }, true),
+    call<{ name: string; available: boolean; renew?: boolean; reason?: string; tier?: 'standard' | 'premium'; priceUsdc: string }>('GET', `/v1/stellar/accounts/${address}/username/quote?name=${encodeURIComponent(name)}`, undefined, true),
+  /** Opens an order for a premium name, for 12, 24 or 36 months. Pay `action` with `requestId` and it is granted when that confirms. */
+  order: (address: string, name: string, months: number, networks?: string[]) =>
+    call<{ orderId: string; name: string; kind: 'buy' | 'renew'; months: number; priceUsdc: string; requestId: string; action: StellarAction }>('POST', `/v1/stellar/accounts/${address}/username/order`, { name, months, networks }, true),
   remove: (address: string) => call<{ ok: true }>('DELETE', `/v1/stellar/accounts/${address}/username`, undefined, true),
 }
 /** Pay by phone: link this wallet's number with an SMS code; find a wallet by number. */
@@ -553,8 +553,8 @@ export const prettyPhone = (s: string) => {
   return d.length === 11 ? `${d.slice(0, 4)} ${d.slice(4, 7)} ${d.slice(7)}` : s
 }
 
-/** What can be a username (the server has the full rules). */
-export const looksLikeUsername = (s: string) => /^@?[a-z0-9_]{3,20}$/i.test(s.trim())
+/** What can be a Klyro ID: victor, @victor or victor@klyro (the server has the full rules). */
+export const looksLikeUsername = (s: string) => /^@?[a-z0-9_]{3,20}(@klyro)?$/i.test(s.trim())
 
 export const merchants = {
   list: (q?: string) => call<{ items: Merchant[] }>('GET', `/v1/stellar/merchants${q ? `?q=${encodeURIComponent(q)}` : ''}`),
@@ -1469,7 +1469,11 @@ const noBuiltInPasskey = () => capabilities().then((c) => !c.webauthn || !c.plat
 
 /** A server sign-in for the private routes (timeline, recurring): one passkey prompt, then 30 days from the last use. */
 export async function ensureSignedIn() {
-  if (readToken()) return
+  if (!readToken()) await confirmFresh()
+}
+
+/** A passkey check now, even with a live sign-in (a change that needs one). The old sign-in works until the new one replaces it. */
+export async function confirmFresh() {
   const rec = myPasskey()
   const address = myAddress()
   if (!rec || !address) throw new StellarError('Sign in to Klyro first.', 'no_account', 400)

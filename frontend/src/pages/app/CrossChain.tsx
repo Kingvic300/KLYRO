@@ -20,7 +20,8 @@ import { Select } from '../../components/Select'
 import { toast } from '../../components/Toast'
 import { SuiSend, useSuiHome, type SuiAsset } from '../../components/SuiSend'
 import { useStarknetState } from '../../components/StarknetState'
-import { TokenLogo } from '../../components/TokenLogo'
+import { NetworkLogo, TokenLogo } from '../../components/TokenLogo'
+import { ids, rememberId } from '../../lib/ids'
 import { useStore } from '../../lib/store'
 import { CancelScreen, type Cancelling } from '../../components/CancelScreen'
 import {
@@ -75,6 +76,8 @@ function useBaseAddress() {
 
 /* ------------------------------------------------------------------ send out */
 
+/** Someone paid by their Klyro ID on another network. */
+export type Payee = { id: string; name: string; wallet: string; networkId: string; network: string; assets: string[] }
 type Dest = { chain: string; name: string; tokens: { symbol: string; cctp: boolean; assetId: string | null }[] }
 
 /** Every chain the account can send to, each with the tokens it can receive there and how. */
@@ -106,8 +109,10 @@ function fits(chain: string, address: string) {
  * Send from the wallet's Stellar dollars or XLM to an address on another chain. The route (Circle's
  * CCTP or the swap network) is picked here; the payer only sees network, amount and Send.
  * `to`, `chain` and `bridge` (a bridge asset id) come from Send or Swap.
+ * `payee`: a Klyro ID, whose address was looked up for this one network. The network and address are then fixed, and
+ * only the tokens that wallet holds there are offered.
  */
-export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn = '', onBack, onDirect }: { to?: string; chain?: string; bridge?: string; onBack?: () => void; onDirect?: { balance: string; go: () => void } }) {
+export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn = '', payee, onBack, onDirect }: { to?: string; chain?: string; bridge?: string; payee?: Payee; onBack?: () => void; onDirect?: { balance: string; go: () => void } }) {
   const address = myAddress()!
   const mine = useBaseAddress()
   const { state: wallet } = useStellarState()
@@ -138,7 +143,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
     bridge.options().then(setBridged, () => setBridged({ available: false, reason: 'The bridge is not answering.', destinations: [] }))
   }, [])
   // Only the networks this address can be on: a payment on the wrong network is lost.
-  const dests = useMemo(() => (cctp && bridged ? destinations(cctp, bridged.available ? bridged.destinations : []).filter((d) => fits(d.chain, toIn)) : null), [cctp, bridged, toIn])
+  const dests = useMemo(() => (cctp && bridged ? destinations(cctp, bridged.available ? bridged.destinations : []).filter((d) => fits(d.chain, toIn) && (!payee || d.chain === chainIn)).map((d) => (payee ? { ...d, tokens: d.tokens.filter((t) => payee.assets.includes(t.symbol)) } : d)).filter((d) => d.tokens.length) : null), [cctp, bridged, toIn, chainIn, payee])
   // Until one is picked: what Swap handed over (?bridge=<assetId>), else Base, else the first chain.
   const handed = bridged?.destinations.find((b) => b.assetId === bridgeIn && fits(chainOf(b.chain), toIn))
   const chain = (dests?.some((d) => d.chain === picked) ? picked : '') || (handed ? chainOf(handed.chain) : (dests?.find((d) => d.chain === 'base')?.chain ?? dests?.[0]?.chain ?? ''))
@@ -159,7 +164,13 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
   if (!dests.length)
     return (
       <Panel label="Send to another chain">
-        <p className="p-5 text-sm text-dim">{bridged?.reason ?? cctp?.[0]?.reason ?? 'Sending to other chains is not switched on yet.'}</p>
+        {payee && onBack && (
+          <div className="space-y-3 p-5 text-sm">
+            <p className="text-dim">Klyro can't send from your balance to {payee.network} right now. Go back and pay {payee.id} on Stellar, or pick another network.</p>
+            <Button onClick={onBack}>Back</Button>
+          </div>
+        )}
+        <p className={cx('p-5 text-sm text-dim', payee && 'hidden')}>{bridged?.reason ?? cctp?.[0]?.reason ?? 'Sending to other chains is not switched on yet.'}</p>
       </Panel>
     )
 
@@ -191,6 +202,11 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
     setAskFirst(false)
     setBusy(true)
     try {
+      if (payee) {
+        // Their address there can change (a new device, a new owner of the ID): send only if it is still this one.
+        const now = await ids.resolve(address, payee.name, payee.networkId, tok?.symbol)
+        if (now.address.toLowerCase() !== to.trim().toLowerCase()) throw new Error(`${payee.id} has a new ${payee.network} address. Go back and pick ${payee.network} again.`)
+      }
       if (viaCctp) {
         const r = await crossChain.create(address, { to: chain, recipient: to.trim(), amount })
         if (!(await reviewStellar(r.action, { requestId: r.requestId }))) return
@@ -214,6 +230,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
         toast.success('On its way', `${amount} ${asset} to ${q.order.to.symbol} on ${q.order.to.chainName}`)
       }
       markSentTo(name)
+      if (payee) rememberId(payee.name, payee.wallet)
       setAmount('')
       changed()
     } catch (e) {
@@ -302,12 +319,20 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
           />
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Select label="To network" variant="dropdown" value={chain} onChange={(c) => (setChain(c), setToken(''), setTo((t) => (/^0x[0-9a-fA-F]{40}$/.test(t) && !PLACEHOLDER[c] ? t : '')))} options={dests.map((d) => ({ value: d.chain, label: d.name }))} />
+        <div className={cx('grid gap-3', !payee && 'sm:grid-cols-2')}>
+          {!payee && <Select label="To network" variant="dropdown" value={chain} onChange={(c) => (setChain(c), setToken(''), setTo((t) => (/^0x[0-9a-fA-F]{40}$/.test(t) && !PLACEHOLDER[c] ? t : '')))} options={dests.map((d) => ({ value: d.chain, label: d.name }))} />}
           <Select label="They receive" value={tok?.symbol ?? ''} onChange={setToken} options={(dest?.tokens ?? []).map((t) => ({ value: t.symbol, label: t.symbol }))} />
         </div>
 
-        <Field
+        {payee ? (
+          <div className="flex items-center gap-3 rounded-2xl border border-line px-4 py-3">
+            <NetworkLogo network={name} className="size-9" />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-medium">{payee.id}</span>
+              <span className="block font-mono text-xs break-all text-dim">{to}</span>
+            </span>
+          </div>
+        ) : <Field
           label={`${name} address`}
           placeholder={PLACEHOLDER[chain] ?? '0x…'}
           value={to}
@@ -321,7 +346,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
               <span className="text-bad">{evmChain ? `An address on ${name} is 0x and 40 hex characters.` : `That doesn't look like a ${name} address.`}</span>
             ) : undefined
           }
-        />
+        />}
 
         {/* The whole route, before anything is signed. */}
         <dl className="divide-y divide-line rounded-2xl bg-raise/60 text-sm">

@@ -72,7 +72,7 @@ function PersonInner() {
     return (
       <Panel>
         <KlyroEmpty seed={who} title="We couldn't find that person">
-          Check the @username, or open them from your contacts or history.
+          Check the Klyro ID, or open them from your contacts or history.
         </KlyroEmpty>
       </Panel>
     )

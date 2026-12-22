@@ -13,6 +13,7 @@ import { toast } from './Toast'
 import { useStore } from '../lib/store'
 import { bridge, evmWallet, sendEvm, short, type EvmAsset, type EvmNetwork, type EvmPrepared } from '../lib/stellar'
 import { Spin } from './Spin'
+import { bareName, ids, isTypedId } from '../lib/ids'
 
 type BridgeQuote = Awaited<ReturnType<typeof bridge.quote>>
 
@@ -35,7 +36,10 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
   const [asset, setAsset] = useState<EvmAsset>('USDC')
   // Until the person picks a network themselves, start on the one that holds the money.
   const [picked, setPicked] = useState(false)
-  const [to, setTo] = useState('')
+  // What was typed: an address, or a Klyro ID, which is looked up for the network being sent on.
+  const [typed, setTo] = useState('')
+  const [who, setWho] = useState<{ key: string; id: string; address: string } | null>(null)
+  const [whoError, setWhoError] = useState('')
   const [amount, setAmount] = useState('')
   const [review, setReview] = useState<EvmPrepared | null>(null)
   const [busy, setBusy] = useState(false)
@@ -58,6 +62,20 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
   const shownMode = stellarMode ? 'stellar' : other ? 'other' : 'same'
   const dests = useMemo(() => (opts?.destinations ?? []).filter((d) => d.symbol === 'USDC' && d.chain !== netId), [opts, netId])
   const dest = dests.find((d) => d.assetId === destAsset)
+  const byId = !stellarMode && !other && isTypedId(typed)
+  const key = `${netId}:${bareName(typed)}`
+  const to = byId ? (who?.key === key ? who.address : '') : typed
+  useEffect(() => {
+    setWhoError('')
+    if (!byId) return
+    let live = true
+    const t = setTimeout(() => ids.resolve(wallet, typed, netId).then((r) => live && setWho({ key, id: r.id, address: r.address }), (e: Error) => live && setWhoError(e.message)), 400)
+    return () => {
+      live = false
+      clearTimeout(t)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [byId, key, wallet])
   const valid = stellarMode ? true : other ? !!dest && to.trim().length > 10 : /^0x[0-9a-fA-F]{40}$/.test(to.trim())
   const held = (id: string, sym: string) => Number(home.data?.networks.find((n) => n.id === id)?.balances?.[sym] ?? 0)
   useEffect(() => {
@@ -191,7 +209,7 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
               searchable
             />
           )}
-          {!stellarMode && <Field label={other ? `${dest?.chainName ?? 'Their'} address` : 'To'} placeholder={other ? 'Their address on that network' : '0x…'} value={to} onChange={(e) => edit(setTo)(e.target.value.trim())} />}
+          {!stellarMode && <Field label={other ? `${dest?.chainName ?? 'Their'} address` : 'To'} placeholder={other ? 'Their address on that network' : '0x… or name@klyro'} value={typed} onChange={(e) => edit(setTo)(e.target.value.trim())} hint={byId ? (whoError ? <span className="text-bad">{whoError}</span> : to ? <span className="break-all">{who!.id}: <span className="font-mono">{to}</span></span> : 'Looking them up…') : undefined} />}
           <Field label="Amount" inputMode="decimal" value={amount} onChange={(e) => edit(setAmount)(e.target.value.replace(/[^\d.]/g, ''))} suffix={symbol} />
           {review ? (
             <div className="space-y-2 rounded-xl border border-line p-3">

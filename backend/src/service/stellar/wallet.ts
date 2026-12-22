@@ -206,7 +206,7 @@ export async function markPaid(ctx: Ctx, n: StellarDeployment, id: string, payer
     await event(ctx, {
       address: payer,
       kind: 'username',
-      title: un.status === 'granted' ? `@${un.name} ${un.kind === 'renew' ? 'renewed' : 'is yours'} until ${un.expiresAt.toISOString().slice(0, 10)}` : `@${un.name} could not be granted; ${un.status === 'refunded' ? 'refunded' : 'refund pending'}`,
+      title: un.status === 'granted' ? `${un.name}@klyro ${un.kind === 'renew' ? 'renewed' : 'is yours'}${un.expiresAt ? ` until ${un.expiresAt.toISOString().slice(0, 10)}` : ''}` : `${un.name}@klyro could not be granted; ${un.status === 'refunded' ? 'refunded' : 'refund pending'}`,
       detail: un,
       status: un.status === 'granted' ? 'confirmed' : 'failed',
     })

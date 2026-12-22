@@ -4,6 +4,7 @@ import { InjectCtx } from '../configuration/ctx'
 import { createHash } from 'node:crypto'
 import type { Ctx } from '../configuration/context'
 import { ApiError } from '../exception/errors'
+import { closeName } from './ids/registry'
 import { blockersFor } from './stellar/close'
 
 @Injectable()
@@ -28,6 +29,7 @@ export class CloseService {
       await db.query(`update cashout_orders set status = 'expired', updated_at = now() where address = $1 and status = 'awaiting_deposit'`, [address])
       await db.query(`update onramp_orders set status = 'expired', updated_at = now() where address = $1 and status = 'awaiting_payment'`, [address])
       await db.query(`update bridge_orders set status = 'expired', updated_at = now() where address = $1 and status = 'awaiting_deposit'`, [address])
+      await closeName(db, address) // the Klyro ID goes, held so nobody can pose as this person
       for (const sql of [
         'delete from stellar_events where address = $1',
         'delete from starknet_events where wallet = $1',
@@ -37,7 +39,6 @@ export class CloseService {
         'delete from stellar_receipts where address = $1',
         'delete from stellar_deposit_memos where address = $1',
         'delete from stellar_devices where address = $1',
-        'delete from stellar_usernames where address = $1', // frees the username
         'delete from stellar_phones where address = $1', // unlinks the phone number
         'delete from stellar_avatars where address = $1',
         'delete from stellar_incoming where address = $1', // the money-in record kept for the monthly summary

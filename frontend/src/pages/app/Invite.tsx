@@ -44,8 +44,8 @@ function InviteInner() {
               <CopyText value={url} className="mt-5 max-w-full text-sm" />
               {!me?.name && (
                 <p className="mt-2 text-xs text-dim">
-                  <Link to="/app/settings" className="underline underline-offset-2">
-                    Get a @username
+                  <Link to="/app/id" className="underline underline-offset-2">
+                    Get your Klyro ID
                   </Link>{' '}
                   for a shorter link.
                 </p>

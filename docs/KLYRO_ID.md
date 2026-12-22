@@ -1,0 +1,51 @@
+# Klyro ID
+
+`victor@klyro` is one name people pay on every network the wallet runs on. It grew out of the @username, and `victor`, `@victor` and `victor@klyro` all mean the same thing.
+
+## Parts
+
+| Part | Where |
+|---|---|
+| Spelling, reserved and offensive names, premium words, prices | `backend/src/service/ids/names.ts` |
+| Who holds a name: claim, change, give up, holds, audit | `backend/src/service/ids/registry.ts`, table `stellar_usernames` |
+| The address on each network | `backend/src/service/ids/networks.ts` |
+| Renting a premium name | `usernames.service.ts`, `stellar/usernames.ts`, table `username_orders` |
+| Routes | `universal-id.controller.ts`, `usernames.controller.ts` |
+| App | `pages/app/KlyroId.tsx`, `components/KlyroId.tsx`, `components/PayId.tsx`, `lib/ids.ts` |
+
+There is no separate table of addresses. Klyro already records each wallet's accounts, and a second copy would go stale: a Sui address changes when a device or guardian does. No address is ever derived from a name.
+
+## Rules
+
+- **Free:** five characters or more, not a listed word. One for each wallet, no end date. Two free picks in any 30 days.
+- **Premium:** three or four characters, or a word in `PREMIUM_WORDS`. Rented for 1 to 3 years, renews at the price it was bought at, 7 days of grace. It gives the name and nothing else.
+- **Changing:** the old name pays its owner for 90 days and nobody else can take it. **Giving up:** it stops at once, and only that wallet can take it back for 90 days.
+- **Look-alikes** (`0`/`o`, `1`/`l`, underscores) of a held name are refused, and so are names that pose as Klyro, a bank or an exchange.
+- Changing, giving up and showing another network need a passkey check from the last five minutes (`service/auth/confirmed.ts`, code `confirm_identity`).
+- Every change is a row in `username_events`, which is append-only.
+- Staff can suspend a name: `POST /v1/admin/ids/:name/status` with `{ status, reason }` (permission `review`). There is no button for it in the admin app yet.
+
+## Who can see what
+
+- Anyone: that a name exists, its Stellar address, which networks it takes, and the verified business behind it.
+- A signed-in Klyro wallet: the address on one network at a time, only for networks the owner switched on, at most 120 lookups an hour.
+- Names from before 2026-12-22 answer for Stellar only until their owner switches the others on.
+
+## Networks
+
+An ID offers a network only when Klyro runs a wallet there that can also spend, so nothing sent gets stuck.
+
+| Network | In an ID when | To add it |
+|---|---|---|
+| Stellar | Always | |
+| Base, Monad | Listed in `EVM_WALLET_NETWORKS` | |
+| Ethereum, Arbitrum, Optimism, Polygon, Avalanche | Listed in `EVM_WALLET_NETWORKS` | Fund the paymaster on that chain first: [EVM_MORE_CHAINS.md](EVM_MORE_CHAINS.md) |
+| Sui, Starknet | Configured on the server, and the wallet has an account there | |
+| Bitcoin, Gno.land | Switched on, and the person has made the address on their device | |
+| Solana | Never, today | Klyro holds no Solana account for anyone in production; it only watches balances. It needs an account the passkey controls (the program in `contracts/programs/klyro` is on devnet only) with sponsored fees, then one entry in `networks.ts` |
+
+A new network is one entry in `idNetworks()`: its assets, how to read the wallet's address, and how to check the format.
+
+## Business IDs
+
+A business is not a kind of ID. An ID whose wallet is a verified merchant shows the business name and badge. Requests, invoices and analytics can attach to the wallet or to the ID's own `id` column, which stays the same when the name changes.

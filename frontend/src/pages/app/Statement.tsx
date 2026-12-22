@@ -179,7 +179,7 @@ function StatementInner() {
               <dd className="font-medium">{holder}</dd>
               {me?.name && (
                 <>
-                  <dt className="text-dim">Username</dt>
+                  <dt className="text-dim">Klyro ID</dt>
                   <dd>@{me.name}</dd>
                 </>
               )}

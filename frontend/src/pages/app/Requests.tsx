@@ -132,7 +132,7 @@ function RequestsInner() {
           <Field label="Message to send with the link (optional)" placeholder="Hi, here's the link for Friday's lunch" maxLength={300} value={message} onChange={(e) => setMessage(e.target.value)} />
           <Field
             label="Who to ask (optional)"
-            placeholder="A contact, @username or phone number"
+            placeholder="A contact, Klyro ID or phone number"
             value={who}
             onChange={(e) => setWho(e.target.value)}
             hint={who.trim() ? 'If they use Klyro, the request shows up in their app to pay or decline. You also get a link to share.' : 'Leave empty for a link anyone can pay.'}
@@ -244,7 +244,7 @@ function RequestsInner() {
         )}
         {list.length === 0 ? (
           <Empty icon={<Link2 className="size-5" />} title="No requests yet">
-            Ask a contact or @username for money, or make a link anyone can pay.
+            Ask a contact or Klyro ID for money, or make a link anyone can pay.
           </Empty>
         ) : (
           <ul className="divide-y divide-line">

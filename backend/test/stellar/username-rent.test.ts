@@ -2,13 +2,14 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createDb } from '../../src/data/db'
 import { migrate } from '../../src/data/migrate'
-import { GRACE_DAYS, LIVE, fulfilUsername } from '../../src/service/stellar/usernames'
+import { GRACE_DAYS, fulfilUsername, live } from '../../src/service/stellar/usernames'
 import type { Ctx } from '../../src/configuration/context'
 
 const db = createDb(process.env.TEST_DATABASE_URL ?? 'postgres://localhost/klyro_test', 2)
 const ctx = { db, log: { error() {} } } as unknown as Ctx
 const A = 'CRENTTESTADDRESS'
-const name = `rent${Date.now().toString(36).slice(-6)}`
+// Four characters: a premium name, the only kind that is rented.
+const name = `r${Math.random().toString(36).slice(2, 5)}`
 const DAY = 86_400_000
 
 async function order(months: number, kind: 'buy' | 'renew') {
@@ -23,6 +24,7 @@ beforeAll(() => migrate(db))
 afterAll(async () => {
   await db.query('delete from stellar_usernames where name = $1', [name])
   await db.query('delete from username_orders where name = $1', [name])
+  await db.query('delete from username_holds where name = $1', [name])
   await db.end()
 })
 
@@ -39,9 +41,9 @@ describe('username rent', () => {
   it('renewing a lapsed name counts from now, and it stays its wallet only for the grace days', async () => {
     expect(GRACE_DAYS).toBe(7)
     await db.query(`update stellar_usernames set expires_at = now() - interval '5 days' where name = $1`, [name])
-    expect((await db.query(`select 1 from stellar_usernames where name = $1 and ${LIVE}`, [name])).rowCount).toBe(1)
+    expect((await db.query(`select 1 from stellar_usernames where name = $1 and ${live()}`, [name])).rowCount).toBe(1)
     await db.query(`update stellar_usernames set expires_at = now() - interval '8 days' where name = $1`, [name])
-    expect((await db.query(`select 1 from stellar_usernames where name = $1 and ${LIVE}`, [name])).rowCount).toBe(0)
+    expect((await db.query(`select 1 from stellar_usernames where name = $1 and ${live()}`, [name])).rowCount).toBe(0)
     await db.query(`update stellar_usernames set expires_at = now() - interval '3 days' where name = $1`, [name])
     await order(1, 'renew')
     const left = (await ends()) - Date.now()

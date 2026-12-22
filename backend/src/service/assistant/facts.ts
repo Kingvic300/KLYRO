@@ -53,7 +53,7 @@ export async function liveFacts(ctx: Ctx): Promise<string> {
     `- Cash out: Klyro fee ${pct(c.STELLAR_CASHOUT_FEE_BPS)}, at most ${c.STELLAR_CASHOUT_FEE_MAX_USDC} USDC; up to ${ngn(c.LINQ_MAX_NGN)} per cash-out.`,
     `- Swaps on Stellar: ${pct(c.STELLAR_SWAP_FEE_BPS)}.`,
     `- Moving money between networks: a flat ${c.CROSS_CHAIN_FLAT_FEE_USDC} USDC on every cross-chain transfer, plus ${pct(c.CCTP_FEE_BPS)} over CCTP or ${pct(c.STELLAR_BRIDGE_FEE_BPS)} over NEAR Intents, plus network gas.`,
-    `- @username: ${c.USERNAME_YEARLY_USDC} USDC a year, paid 1 to 3 years at a time.`,
+    `- Klyro ID (name@klyro): free for most names, for good. Premium names cost, for a year: 3 characters ${c.ID_PRICE_3_USDC} USDC, 4 characters ${c.ID_PRICE_4_USDC} USDC, a listed word (shop, vault, money…) ${c.ID_PRICE_WORD_USDC} USDC, paid 1 to 3 years at a time. A premium name renews at the price it was bought at.`,
     `- Verified businesses that accept Klyro pay ${pct(c.MERCHANT_FEE_BPS)} of what they receive; the person paying pays no Klyro fee.`,
     c.STELLAR_SPONSORED_PER_DAY > 0
       ? `- Klyro pays the network fee for your first ${c.STELLAR_SPONSORED_PER_DAY} transactions each day; after that it is paid in USDC.`

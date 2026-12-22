@@ -7,6 +7,7 @@ import { z } from 'zod'
 import type { Ctx } from '../configuration/context'
 import { ApiError, bad, notFound, unavailable } from '../exception/errors'
 import { rateLimit } from '../utils/ratelimit'
+import { live } from './ids/registry'
 import { CODE_TTL_MIN, MAX_ATTEMPTS, digest, maskPhone, normalizePhone, sendSms } from './stellar/phones'
 
 /** Helpers shared by this service's routes. */
@@ -97,7 +98,7 @@ export class PhonesService {
     const phone = normalizePhone(query(z.object({ phone: phoneField })).phone)
     if (!phone) throw bad('Enter a Nigerian mobile number.', 'invalid_phone')
     const { rows } = await ctx.db.query(
-      `select p.address, u.name from stellar_phones p left join stellar_usernames u on u.address = p.address and u.expires_at + interval '30 days' > now() where p.phone = $1`,
+      `select p.address, u.name from stellar_phones p left join stellar_usernames u on u.address = p.address and ${live('u')} where p.phone = $1`,
       [phone],
     )
     if (!rows[0]) throw notFound('That number is not linked to a Klyro wallet.')

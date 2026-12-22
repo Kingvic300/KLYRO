@@ -9,7 +9,7 @@ import { mails } from '../email/messages'
 import { toUnits } from './actions'
 import { scanIncoming } from './incoming'
 import { explorerTx, stellarNet } from './net'
-import { LIVE } from './usernames'
+import { live } from '../ids/registry'
 
 /** Below this, a payment is dust (often spam to fill inboxes): no receipt. */
 const MIN = toUnits('0.01')
@@ -52,7 +52,7 @@ async function mailNew(ctx: Ctx, n: NonNullable<ReturnType<typeof stellarNet>>, 
        left join lateral (select detail->'action'->>'amount' as amount, detail->'action'->>'from' as from_asset from stellar_events
                            where address = i.address and kind = 'swap' and tx_hash = i.tx and status = 'confirmed' limit 1) s on true
        left join lateral (select from_address from stellar_deposits where forward_tx = i.tx and address = i.address and from_address is not null limit 1) d on true
-       left join lateral (select name from stellar_usernames where address = coalesce(d.from_address, i.from_address) and ${LIVE} limit 1) u on true
+       left join lateral (select name from stellar_usernames where address = coalesce(d.from_address, i.from_address) and ${live()} limit 1) u on true
       where i.address = $1 and i.at >= $2
         and not exists (select 1 from stellar_receipts r where r.address = i.address and r.tx = i.tx and r.asset = i.asset and r.from_address = i.from_address)
       order by i.at limit 20`,

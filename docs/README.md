@@ -10,6 +10,7 @@ Code and the live API win over any document. Start with [../AGENTS.md](../AGENTS
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Parts, data flow, trust, storage |
 | [STELLAR.md](STELLAR.md) | Every Stellar feature and how fees work |
 | [NETWORKS.md](NETWORKS.md) | Testnet, mainnet and the settings that switch features on |
+| [KLYRO_ID.md](KLYRO_ID.md) | Klyro ID (name@klyro): rules, routes, and what each network needs |
 | [MARKET_DATA.md](MARKET_DATA.md) | Prices from CoinGecko and GeckoTerminal |
 | [CONNECT_NAIRA.md](CONNECT_NAIRA.md) | Naira payments for other apps |
 | [../frontend/public/llms.txt](../frontend/public/llms.txt) | The whole Klyro Connect API, written for AI assistants |

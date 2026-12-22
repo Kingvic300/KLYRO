@@ -40,7 +40,7 @@ export default function Claim() {
     try {
       let address = dest.trim()
       if (!isStellarAddress(address)) {
-        if (!looksLikeUsername(address)) throw new Error('Enter a Stellar address (G…, M… or C…) or a Klyro @username.')
+        if (!looksLikeUsername(address)) throw new Error('Enter a Stellar address (G…, M… or C…) or a Klyro ID (name@klyro).')
         address = (await usernames.resolve(address)).address
       }
       setDone(await claim(link.sender, link.secret, address))
@@ -127,7 +127,7 @@ export default function Claim() {
                     <p className="micro pt-2 text-center">Or send it to a wallet you have</p>
                   </>
                 )}
-                <Field label="Stellar address or Klyro @username" placeholder="G… or @tolu" value={to} onChange={(e) => setTo(e.target.value)} />
+                <Field label="Stellar address or Klyro ID" placeholder="G… or tolu@klyro" value={to} onChange={(e) => setTo(e.target.value)} />
                 <Button className="w-full" disabled={busy || !to.trim()} onClick={() => go(to)}>
                   {busy ? <Spin className="size-4" /> : null} Claim
                 </Button>

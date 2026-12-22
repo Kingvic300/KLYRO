@@ -173,7 +173,7 @@ A Klyro wallet is a Stellar contract account: the C... address `connect()` retur
 | --- | --- |
 | GET /v1/connect/accounts/:addressOrUsername | `{ address, isKlyro, username, canReceive: { USDC, XLM }, note? }` |
 
-- Takes a G, C or M address, or a Klyro username (with or without `@`). For a username, `address` is the wallet it points to.
+- Takes a G, C or M address, or a Klyro username (`victor`, `@victor` or `victor@klyro`). For a username, `address` is the wallet it points to.
 - A Klyro wallet can always receive USDC and XLM: no trustline, and the user's lock, limits and allowlist only restrict what leaves it.
 - For other G addresses Klyro asks the network: `XLM` is false when the account doesn't exist yet, `USDC` is false without a USDC trustline. For a C address that isn't a Klyro wallet both are `null` (Klyro can't tell).
 

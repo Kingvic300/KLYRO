@@ -1,66 +1,18 @@
+/** The pieces of Receive: the Stellar deposit address and memo, a plain address on another chain, a code for a set amount, and what came in lately. */
 import { useEffect, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { motion } from 'motion/react'
 import { AlertTriangle, Check, CheckCircle2, ChevronRight, Copy, Share2 } from 'lucide-react'
 import { QrCode } from '../../components/QrCode'
-import { SignInPrompt, StellarGate, usePrivate } from '../../components/StellarGate'
-import { Button, CopyText, PageHead, Panel, Segmented, SkeletonLines, SkeletonPanel, cx } from '../../components/ui'
+import { SignInPrompt, usePrivate } from '../../components/StellarGate'
+import { Button, CopyText, Panel, SkeletonLines, SkeletonPanel, cx } from '../../components/ui'
 import { HistoryRows, useHistory } from './StellarActivity'
 import { toast } from '../../components/Toast'
-import { useStarknetState } from '../../components/StarknetState'
-import { useSuiHome } from '../../components/SuiSend'
+import { NetworkLogo, TokenLogo } from '../../components/TokenLogo'
 import { cachedDeposit, depositInfo, depositUri, myAddress, short, stellar, type PayRequest } from '../../lib/stellar'
 import { setState, useStore } from '../../lib/store'
 import { fmtNgn, useNgnRate } from '../../lib/worth'
 import { Spin } from '../../components/Spin'
-
-/** Receive: the deposit address (G) and this wallet's memo, which every exchange and wallet can pay. */
-export default function Receive() {
-  return (
-    <>
-      <PageHead title="Receive">Get money in from an exchange or any wallet. To ask for a set amount, send a payment request instead.</PageHead>
-      <StellarGate>
-        <ReceiveCard />
-      </StellarGate>
-    </>
-  )
-}
-
-type Net = 'stellar' | 'starknet' | 'sui'
-
-function ReceiveCard() {
-  const [mode, setMode] = useState<'any' | 'set'>('any')
-  // Where the sender sends from: an exchange must be told the network, or the coins are lost.
-  const sn = useStarknetState().state
-  const suiAddress = useSuiHome().home?.address
-  const [params] = useSearchParams()
-  const [net, setNet] = useState<Net>(() => (['stellar', 'starknet', 'sui'] as const).find((n) => n === params.get('net')) ?? 'stellar')
-  const nets = [
-    { value: 'stellar' as const, label: 'Stellar' },
-    ...(sn ? [{ value: 'starknet' as const, label: 'Starknet' }] : []),
-    ...(suiAddress ? [{ value: 'sui' as const, label: 'Sui' }] : []),
-  ]
-  return (
-    <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
-    <div className="min-w-0 space-y-4">
-      <div className="flex flex-wrap gap-2">
-        <Segmented<'any' | 'set'> value={mode} onChange={setMode} options={[{ value: 'any', label: 'Any amount' }, { value: 'set', label: 'Set an amount' }]} />
-        {nets.length > 1 && mode === 'any' && <Segmented<Net> value={net} onChange={setNet} options={nets} />}
-      </div>
-      {mode === 'any' && net === 'starknet' && sn ? (
-        <StarknetReceive address={sn.address} />
-      ) : mode === 'any' && net === 'sui' && suiAddress ? (
-        <ChainReceive chain="Sui" address={suiAddress} assets={['SUI', 'USDC']} others="Ethereum, Base, Stellar" />
-      ) : mode === 'set' ? (
-        <AskAmount />
-      ) : (
-        <StellarDeposit />
-      )}
-    </div>
-      <MoneyIn />
-    </div>
-  )
-}
 
 /** Type a price and show the code: the payer only confirms. */
 export function AskAmount() {
@@ -95,10 +47,7 @@ export function StellarDeposit() {
           <QrCode url={depositUri(info)} className="rounded-3xl ring-1 ring-line [&>div]:size-48 sm:[&>div]:size-52" />
           <p className="max-w-[15rem] text-center text-xs text-dim">Scan with any Stellar wallet. The address and memo fill in for you.</p>
           <div className="flex flex-wrap justify-center gap-1.5">
-            {['XLM', 'USDC'].map((a) => (
-              <span key={a} className="rounded-full bg-panel px-2.5 py-0.5 text-xs font-medium ring-1 ring-line">{a}</span>
-            ))}
-            <span className="rounded-full bg-panel px-2.5 py-0.5 text-xs text-dim ring-1 ring-line">Stellar network</span>
+            <Takes assets={['XLM', 'USDC']} chain="Stellar" />
           </div>
         </div>
 
@@ -118,9 +67,6 @@ export function StellarDeposit() {
             <Button variant="primary" onClick={share}>
               <Share2 className="size-4" /> Share address and memo
             </Button>
-            <Link to="/app/requests" className="inline-flex h-10 items-center rounded-full border border-line px-4 text-sm font-medium hover:border-line-strong">
-              Request a set amount
-            </Link>
           </div>
           <div className="space-y-2 border-t border-line pt-4 text-xs text-dim">
             <p>Send only XLM or USDC on the Stellar network; coins sent on another network are lost. Deposits arrive in about a minute.</p>
@@ -156,10 +102,7 @@ export function ChainReceive({ chain, address, assets, others }: { chain: string
         <div className="flex flex-col items-center justify-center gap-3 border-b border-line bg-raise/40 p-6 md:border-r md:border-b-0 md:p-8">
           <QrCode url={address} className="rounded-3xl ring-1 ring-line [&>div]:size-48 sm:[&>div]:size-52" />
           <div className="flex flex-wrap justify-center gap-1.5">
-            {assets.map((a) => (
-              <span key={a} className="rounded-full bg-panel px-2.5 py-0.5 text-xs font-medium ring-1 ring-line">{a}</span>
-            ))}
-            <span className="rounded-full bg-panel px-2.5 py-0.5 text-xs text-dim ring-1 ring-line">{chain} network</span>
+            <Takes assets={assets} chain={chain} />
           </div>
         </div>
         <div className="space-y-5 p-5 sm:p-7">
@@ -210,6 +153,20 @@ export function MoneyIn() {
     </Panel>
   )
 }
+
+/** What can be sent to the address beside it. */
+const Takes = ({ assets, chain }: { assets: string[]; chain: string }) => (
+  <>
+    {assets.map((a) => (
+      <span key={a} className="inline-flex items-center gap-1 rounded-full bg-panel py-0.5 pr-2.5 pl-1 text-xs font-medium ring-1 ring-line">
+        <TokenLogo symbol={a} className="size-4" /> {a}
+      </span>
+    ))}
+    <span className="inline-flex items-center gap-1 rounded-full bg-panel py-0.5 pr-2.5 pl-1 text-xs text-dim ring-1 ring-line">
+      <NetworkLogo network={chain} className="size-4" /> {chain} network
+    </span>
+  </>
+)
 
 /** One numbered thing to copy: the whole row copies. */
 function Detail({ step, label, tag, value, children }: { step: number; label: string; tag?: string; value: string; children: React.ReactNode }) {

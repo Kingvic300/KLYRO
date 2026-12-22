@@ -139,10 +139,10 @@ async function gather(address: string) {
       out.push({
         id: `name:${name.name}:${name.expiresAt}`,
         kind: 'username',
-        title: left > 0 ? `@${name.name} runs out in ${left} day${left === 1 ? '' : 's'}` : `@${name.name} has run out`,
-        body: left > 0 ? `Renew it from ${+name.priceUsdc} USDC a month` : `Renew within ${Math.max(0, name.graceDays + left)} days to keep it`,
+        title: left > 0 ? `${name.name}@klyro runs out in ${left} day${left === 1 ? '' : 's'}` : `${name.name}@klyro has run out`,
+        body: left > 0 ? `Renew it for ${+name.priceUsdc} USDC a year` : `Renew within ${Math.max(0, name.graceDays + left)} days to keep it`,
         at: Math.min(Date.now(), ends - 7 * DAY),
-        to: '/app/settings',
+        to: '/app/id',
       })
     }
   }
