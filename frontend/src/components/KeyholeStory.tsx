@@ -19,16 +19,17 @@ gsap.registerPlugin(useGSAP, ScrollTrigger)
 const PLAIN = '(prefers-reduced-motion: reduce), (max-height: 560px), (max-width: 1023px) and (max-height: 690px)'
 
 const STEPS = [
-  { title: 'Someone pays your link.', body: 'They send SOL, BTC, USDT or another coin from the wallet they already use. They don’t need a Klyro account.' },
+  { title: 'Someone pays your link.', body: 'They send BTC, USDT, ETH or another coin from the wallet they already use. They don’t need a Klyro account.' },
   { title: 'It lands as USDC.', body: 'Digital dollars, in an account you own. Your face or fingerprint is the key.' },
   { title: 'It splits the way you set.', body: 'Keep some, send some home. Your account limits how much each split can send, and you can cancel it any time.' },
   { title: 'Naira reaches your bank.', body: 'Choose the bank, check the account name, approve with one touch.' },
 ]
 
-/** Coins waiting around the keyhole: where each rests, in keyhole widths from the eye. The first one drops in. */
+/** Coins waiting around the keyhole: where each rests, in keyhole widths from the eye. The first one drops in and
+ *  lands as USDC, so it must be a coin Klyro converts: XLM paid on Stellar arrives as XLM. */
 const COINS: { symbol: string; network?: string; x: number; y: number; size: number }[] = [
-  { symbol: 'SOL', x: -0.08, y: -0.6, size: 0.22 },
   { symbol: 'BTC', x: 0.5, y: -0.36, size: 0.2 },
+  { symbol: 'XLM', x: -0.08, y: -0.6, size: 0.22 },
   { symbol: 'USDT', network: 'Tron', x: -0.54, y: -0.22, size: 0.19 },
   { symbol: 'ETH', x: 0.5, y: 0.3, size: 0.17 },
   { symbol: 'SUI', x: -0.54, y: 0.34, size: 0.16 },
