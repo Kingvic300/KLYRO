@@ -97,11 +97,11 @@ function Opening() {
         <span className="block">Get paid in any coin.</span> <span className="block">Spend it in naira.</span>
       </h1>
       <p className="mt-5 max-w-lg text-lg leading-relaxed text-dim lg:mt-8 lg:text-xl">
-        Klyro is a dollar wallet for Nigeria. Share one link, receive digital dollars, cash out to your bank. You open it with your face or fingerprint.
+        Money on different blockchains is hard to use together. Klyro puts it in one app: receive it, swap it, send it to other networks, pay bills or cash out to a Nigerian bank.
       </p>
       <div className="mt-7 flex flex-wrap items-center gap-x-4 gap-y-3 sm:gap-x-6 lg:mt-10">
         <Link to="/app" className="inline-flex h-12 items-center justify-center gap-2.5 rounded-full bg-fg px-6 font-semibold sm:h-14 sm:px-8 sm:text-lg text-ink transition-transform active:scale-[0.97]">
-          <Fingerprint className="size-5" strokeWidth={1.8} /> Create a wallet
+          <Fingerprint className="size-5" strokeWidth={1.8} /> Create an account
         </Link>
         <a href="#klyro-id" className="py-2 font-medium underline sm:text-lg decoration-line-strong decoration-2 underline-offset-[6px] hover:decoration-fg">
           See a pay link

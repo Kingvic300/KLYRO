@@ -425,9 +425,9 @@ const { order } = await r.json()
       <section className={cx(wrap, 'pb-16 sm:pb-24')}>
         <motion.div {...rise} className='relative overflow-hidden rounded-[28px] bg-acid px-6 py-12 text-on-acid sm:rounded-[32px] sm:px-14 sm:py-20'>
           <div className='relative flex flex-col items-start gap-10 lg:flex-row lg:items-end lg:justify-between'>
-            <h2 className='max-w-3xl font-display text-5xl leading-[1.05] font-bold tracking-[-0.04em] sm:text-7xl'>Your face is the password now.</h2>
+            <h2 className='max-w-3xl font-display text-5xl leading-[1.05] font-bold tracking-[-0.04em] sm:text-7xl'>Your money. One place.</h2>
             <Link to='/app' className='group inline-flex h-16 shrink-0 items-center gap-3 rounded-full bg-on-acid px-9 text-lg font-semibold text-acid transition-transform active:scale-[0.97]'>
-              <Fingerprint className='size-6 transition-transform duration-500 group-hover:rotate-[360deg]' strokeWidth={1.8} /> Create a wallet
+              <Fingerprint className='size-6 transition-transform duration-500 group-hover:rotate-[360deg]' strokeWidth={1.8} /> Create an account
             </Link>
           </div>
         </motion.div>

@@ -17,18 +17,21 @@
   <a href="https://github.com/Kingvic300/KLYRO/actions/workflows/tests.yml"><img src="https://github.com/Kingvic300/KLYRO/actions/workflows/tests.yml/badge.svg?branch=main" alt="Tests"></a>
 </p>
 
-**A passkey wallet on Stellar that sends dollars to other chains.** You sign in with Face ID, a
-fingerprint or a security key. Your account is a Soroban smart contract. Your USDC can leave Stellar
+**A financial platform for the multichain world.** Money on different blockchains is hard to use together: each
+network has its own wallet, its own fee coin and its own way in and out. Klyro puts it in one app. You receive, hold,
+swap and send digital dollars across networks, pay bills, and move between USDC and naira in a Nigerian bank.
+
+How it works: your account is a Soroban smart contract on Stellar that only you control. Your USDC can leave Stellar
 as native USDC on Ethereum, Base, Arbitrum and six more EVM chains over Circle's CCTP. It can also
 reach Solana, Sui, Aptos and others through NEAR Intents.
 
-There is no seed phrase to write down, and you never hold XLM for gas. Klyro pays to create the account. For a
+You sign in with Face ID, a fingerprint or a security key, so there is no seed phrase to write down, and you never hold XLM for gas. Klyro pays to create the account. For a
 send, the network fee is a small amount taken in USDC in the same transaction, shown before you approve. Bridges and
 cash-outs show their own fee.
 
 ## Why Klyro
 
-Most passkey (fingerprint or face) wallets on Stellar stop at Stellar. Klyro uses Stellar as home base and treats other
+People should not have to think about which chain their money is on. Klyro uses Stellar as home base and treats other
 chains as places your dollars can go:
 
 - **Native USDC, not wrapped.** Leaving Stellar for an EVM chain is a CCTP burn on Stellar and a mint
@@ -45,7 +48,7 @@ chains as places your dollars can go:
 
 ## Who it is for
 
-People who earn or hold dollars and spend in naira, and want a wallet as easy as a banking app:
+People who earn or hold dollars and spend in naira, and want all of it to work like one banking app:
 no 12 words to guard, and no second coin to buy before they can pay.
 
 ## Built during Stellar Hacks: Full Orbit

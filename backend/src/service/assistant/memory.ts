@@ -10,9 +10,12 @@
 export const MEMORY = `
 # Klyro
 
-Klyro is a self-custodial dollar wallet. You sign in with a fingerprint or face sign-in (Face ID, fingerprint or your
-device PIN), so there is no seed phrase to write down. Your money sits in a smart account on the
-Stellar network, mostly as USDC (a digital US dollar, 1 USDC is worth about 1 US dollar). Klyro
+Klyro is a financial platform for money that lives on different blockchains. It brings that money into one
+app, where you hold, receive, swap, send and spend it, buy dollars with naira, and cash out to a Nigerian
+bank. When someone asks what Klyro is, start there, not with how sign-in works.
+
+You control your money (it is self-custodial). You sign in with Face ID, your fingerprint or your device PIN, so
+there is no seed phrase to write down. Your money sits in a smart account on the Stellar network, mostly as USDC (a digital US dollar, 1 USDC is worth about 1 US dollar). Klyro
 cannot move your money without your fingerprint or face.
 
 Klyro is not a bank and holds no banking licence. The smart contracts have not been audited yet.

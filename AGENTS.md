@@ -4,7 +4,7 @@ Read this first, then open [docs/CODE_MAP.md](docs/CODE_MAP.md): one line per so
 
 ## What Klyro is
 
-A self-custodial dollar wallet for Nigeria, **live on Stellar mainnet with real money**. People sign in with a passkey (no seed phrase). Each account is a Soroban smart contract holding USDC and XLM. People can send, receive, swap, buy USDC with naira, cash out to a Nigerian bank, pay bills, and send to other chains. **Klyro Connect** is the API that lets other apps use Klyro accounts and naira payments.
+A financial platform for the multichain world, **live on Stellar mainnet with real money**. It brings money on different blockchains into one app. In copy, lead with that, not with passkeys or "wallet". It is self-custodial; people sign in with a passkey (no seed phrase). Each account is a Soroban smart contract holding USDC and XLM. People can send, receive, swap, buy USDC with naira, cash out to a Nigerian bank, pay bills, and send to other chains. **Klyro Connect** is the API that lets other apps use Klyro accounts and naira payments.
 
 - App: https://klyro.usestakesync.xyz. API: https://api.klyro.usestakesync.xyz. Admin is a separate app.
 - Not audited. Never write that it is.

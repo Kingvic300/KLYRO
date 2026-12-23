@@ -16,7 +16,7 @@ const short = (a: string) => (a.length > 14 ? `${a.slice(0, 5)}…${a.slice(-4)}
 /** A username or an address, safe to show: nothing else is let through. */
 const who = (v: string) => (/^@?[a-z0-9_.-]{1,32}$/i.test(v) ? v : /^G[A-Z2-7]{55}$/.test(v) ? short(v) : /^0x[0-9a-fA-F]{40}$/.test(v) ? short(v) : null)
 
-export const DEFAULT_CARD: Card = { title: 'Klyro: your money, one passkey', description: 'Send, swap and cash out on Stellar, Sui, Starknet, Base and more. No seed phrase.', image: 'default' }
+export const DEFAULT_CARD: Card = { title: 'Klyro: your money across chains, in one place', description: 'Hold, receive, swap and send digital dollars across networks, then cash out to a Nigerian bank. All from one app.', image: 'default' }
 
 export interface PayRow {
   amount: string | null
@@ -48,7 +48,7 @@ export const RECOVER_CARD: Card = { title: 'Help recover a Klyro wallet', descri
 
 export function inviteCard(ref: string | null): Card {
   const w = ref ? who(ref) : null
-  return { title: w ? `${w} invited you to Klyro` : 'Join me on Klyro', description: 'A passkey wallet for sending, swapping and cashing out. No seed phrase.', image: 'invite' }
+  return { title: w ? `${w} invited you to Klyro` : 'Join me on Klyro', description: 'Your money across chains, in one place. Receive, swap, send and cash out to a Nigerian bank.', image: 'invite' }
 }
 
 export function payMeCard(to: string | null): Card {
