@@ -37,6 +37,7 @@ export const CHANGELOG: Entry[] = [
       { area: 'connect', kind: 'changed', title: 'New developer page and docs', body: 'The developer page shows what the API does and leads to a key. The docs moved to /docs, with their own search, tabs, a Copy page button, every route on one page and examples in four languages. Old links still work. No route changed.' },
       { area: 'connect', kind: 'changed', title: 'New developer console', body: 'You sign in and unlock on the console itself. Each app has its own page for keys, usage, webhooks, popup websites, payments and settings. Replacing a key now asks first. No route changed.' },
       { area: 'connect', kind: 'fixed', title: 'Daily chart in the console', body: 'It counted some API calls twice. It no longer does.' },
+      app('changed', 'New unlock screen', 'On a computer, unlocking shows a wallet holding a coin from each network. A coin rises for each PIN digit. On a phone the keypad still has the whole screen.'),
       app('fixed', 'What guardians cover', 'The guardians screen said they could move your whole wallet. They move your account on Stellar, and it now says so.'),
     ],
   },

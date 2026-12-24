@@ -3,9 +3,9 @@ import { type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { motion } from 'motion/react'
 import { Check } from 'lucide-react'
-import { Logo } from '../../components/Logo'
+import { EntryFrame } from '../../components/EntryFrame'
 import { PageArt } from '../../components/PageArt'
-import { ThemeToggle, cx, ease } from '../../components/ui'
+import { cx, ease } from '../../components/ui'
 
 const STEPS = [
   ['Request access', 'Say what you are building.'],
@@ -22,24 +22,14 @@ export function Door({ title, text, step, children }: { title: string; text: Rea
   const asked = localStorage.getItem(ASKED) === '1'
   const nav = 'rounded-full px-3 py-2 text-[15px] text-dim transition-colors hover:text-fg'
   return (
-    <div className="flex min-h-dvh flex-col">
-      <header className="flex h-16 shrink-0 items-center gap-3 px-5 sm:px-8 2xl:px-12">
-        <Logo />
-        <Link to="/developers" className="hidden rounded-lg px-2 py-1 text-[15px] text-dim hover:text-fg sm:block">Developers</Link>
-        <nav aria-label="Developer" className="ml-auto flex items-center">
-          <Link to="/docs" className={nav}>Docs</Link>
-          <Link to="/docs/api" className={cx(nav, 'max-sm:hidden')}>API reference</Link>
-          <ThemeToggle />
-        </nav>
-      </header>
-      <main data-no-motion className="grid flex-1 gap-3 max-lg:content-start px-3 pb-3 sm:px-5 sm:pb-5 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
-        <aside className="theme-dark flex flex-col overflow-hidden rounded-hero bg-panel p-6 text-fg sm:p-10 lg:sticky lg:top-5 lg:h-[calc(100dvh-5.25rem)] lg:min-h-[620px] 2xl:p-14">
-          <h1 className="font-display text-[clamp(2.25rem,4.4vw,5rem)] leading-[1.02] font-semibold tracking-tight text-balance">{title}</h1>
-          <p className="mt-4 max-w-[44ch] text-lg text-dim">{text}</p>
-          <div className="hidden min-h-0 flex-1 place-items-center py-8 lg:grid">
-            <PageArt art="code" className="h-full max-h-[340px] w-full" />
-          </div>
-          {step !== undefined && (
+    <EntryFrame
+      title={title}
+      text={text}
+      art={<PageArt art="code" className="h-full max-h-[340px] w-full" />}
+      label={<Link to="/developers" className="hidden rounded-lg px-2 py-1 text-[15px] text-dim hover:text-fg sm:block">Developers</Link>}
+      links={<><Link to="/docs" className={nav}>Docs</Link><Link to="/docs/api" className={cx(nav, 'max-sm:hidden')}>API reference</Link></>}
+      below={
+        step !== undefined && (
             <ol className="mt-6 grid grid-cols-4 gap-2 sm:gap-4 lg:mt-0">
               {STEPS.map(([name, about], i) => {
                 const done = i < step && (i > 0 || asked)
@@ -58,12 +48,10 @@ export function Door({ title, text, step, children }: { title: string; text: Rea
                 )
               })}
             </ol>
-          )}
-        </aside>
-        <motion.section key={title} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease }} className="flex items-center justify-center px-2 py-10 sm:px-8 2xl:px-16">
-          <div className="w-full max-w-2xl">{children}</div>
-        </motion.section>
-      </main>
-    </div>
+        )
+      }
+    >
+      {children}
+    </EntryFrame>
   )
 }

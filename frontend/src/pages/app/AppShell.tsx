@@ -46,7 +46,7 @@ import { fmtUsd } from '../../lib/solana'
 import { getState, lock, setState, useStore } from '../../lib/store'
 import { useIdleLock, useSessionExpiry } from '../../lib/autoLock'
 import { digitToAmount, SHORTCUTS, typing } from '../../lib/shortcuts'
-import LockScreen from './LockScreen'
+import Unlock from './Unlock'
 import CreatePin, { pinAsked } from './CreatePin'
 import { hasUnlockPin } from '../../lib/unlockPin'
 import { useIncomingAlerts } from '../../lib/incomingAlerts'
@@ -533,7 +533,7 @@ export default function AppShell() {
   useEffect(() => setMore(false), [pathname])
 
   if (!account) return <Onboard />
-  if (locked) return <LockScreen />
+  if (locked) return <Unlock />
   if (account.passkey.kind !== 'browser' && pinAsked(account.passkey.credentialId) && !hasUnlockPin(account.passkey.credentialId)) return <CreatePin credentialId={account.passkey.credentialId} />
 
   const here = current(pathname)

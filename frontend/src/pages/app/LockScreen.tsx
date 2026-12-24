@@ -1,3 +1,4 @@
+/** Unlocking: the PIN pad, this device's fingerprint or face, or a phone. */
 import { useCallback, useEffect, useState } from 'react'
 import { haptic } from '../../lib/haptic'
 import { AnimatePresence, motion, useAnimationControls, useReducedMotion, type Variants } from 'motion/react'
@@ -16,10 +17,10 @@ import { Spin } from '../../components/Spin'
 /** The Klyro keyhole whose eye stays shut while the wallet is locked. */
 function SleepingKeyhole({ open, busy, progress = 0 }: { open: boolean; busy: boolean; progress?: number }) {
   return (
-    <svg viewBox="0 0 32 32" className="size-28" aria-hidden>
+    <svg viewBox="0 0 32 32" className="size-28 [@media(max-height:820px)]:size-20" aria-hidden>
       <circle cx="16" cy="12" r="10" fill="var(--k-fg)" />
       <path d="M11.6 19.5 9.7 27.6A1.9 1.9 0 0 0 11.55 30h8.9a1.9 1.9 0 0 0 1.85-2.4l-1.9-8.1Z" fill="var(--k-fg)" />
-      <motion.g style={{ originX: '16px', originY: '12px' }} animate={{ scaleY: open ? 1 : busy ? 0.45 : 0.06 + progress * 0.3 }} transition={{ type: 'spring', stiffness: 380, damping: 20 }}>
+      <motion.g style={{ originX: 0.5, originY: 0.5 }} animate={{ scaleY: open ? 1 : busy ? 0.45 : 0.06 + progress * 0.3 }} transition={{ type: 'spring', stiffness: 380, damping: 20 }}>
         <path d="M9.4 12C13 7.6 19 7.6 22.6 12 19 16.4 13 16.4 9.4 12Z" fill="var(--k-accent)" />
         <circle cx="16" cy="12" r="2.3" fill="var(--k-on-accent)" />
       </motion.g>
@@ -58,7 +59,7 @@ function Key({ k, onPress, disabled }: { k: string; onPress: () => void; disable
       disabled={disabled}
       aria-label={del ? 'Delete digit' : k}
       className={cx(
-        'relative grid h-16 place-items-center overflow-hidden rounded-full font-display text-2xl font-semibold transition-colors disabled:opacity-40',
+        'relative grid h-16 [@media(max-height:820px)]:h-12 place-items-center overflow-hidden rounded-full font-display text-2xl font-semibold transition-colors disabled:opacity-40',
         del ? 'text-dim hover:text-fg' : 'border border-line bg-panel shadow-[var(--k-shadow)] hover:border-line-strong',
       )}
     >
@@ -78,8 +79,8 @@ function Key({ k, onPress, disabled }: { k: string; onPress: () => void; disable
   )
 }
 
-/** `place`: what opens after unlocking. `inside`: shown in part of a page instead of filling the screen. */
-export default function LockScreen({ place = 'wallet', inside }: { place?: string; inside?: boolean }) {
+/** `place`: what opens after unlocking. `inside`: shown in part of a page instead of filling the screen. `onChange`: how much of the PIN is typed (0 to 1), and whether it opened. */
+export default function LockScreen({ place = 'wallet', inside, onChange }: { place?: string; inside?: boolean; onChange?: (now: { progress: number; open: boolean }) => void }) {
   const account = useStore((s) => s.account)!
   const minutes = useStore((s) => s.sessionMinutes)
   const [pin, setPin] = useState('')
@@ -107,6 +108,8 @@ export default function LockScreen({ place = 'wallet', inside }: { place?: strin
   useEffect(() => {
     if (!usesPin) capabilities().then((c) => setOnPhone(!isPhone() || !c.webauthn || !c.platform), () => {})
   }, [usesPin])
+
+  useEffect(() => onChange?.({ progress: usesPin ? pin.length / digits : 0, open: ok }), [onChange, usesPin, pin.length, digits, ok])
 
   useEffect(() => {
     if (!wait) return
@@ -243,7 +246,7 @@ export default function LockScreen({ place = 'wallet', inside }: { place?: strin
           </motion.div>
         </motion.div>
 
-        <motion.div variants={rise} className="mt-6 grid">
+        <motion.div variants={rise} className="mt-6 [@media(max-height:820px)]:mt-3 grid">
           <AnimatePresence mode="popLayout" initial={false}>
             <motion.h1 key={ok ? 'ok' : 'name'} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.3, ease }} className="font-display text-3xl font-semibold tracking-tight">
               {ok ? 'Welcome back' : account.passkey.label}
@@ -254,7 +257,7 @@ export default function LockScreen({ place = 'wallet', inside }: { place?: strin
 
         {usesPin ? (
           <>
-            <motion.div variants={group(0.05)} className="mt-8">
+            <motion.div variants={group(0.05)} className="mt-8 [@media(max-height:820px)]:mt-5">
             <motion.div animate={shake} className="flex gap-3" role="status" aria-label={`${pin.length} of ${digits} digits entered`}>
               {Array.from({ length: digits }).map((_, i) => {
                 const filled = i < pin.length || ok
@@ -290,7 +293,7 @@ export default function LockScreen({ place = 'wallet', inside }: { place?: strin
             </motion.div>
             </motion.div>
 
-            <motion.p variants={rise} className="mt-4 h-5 text-sm text-dim">
+            <motion.p variants={rise} className="mt-4 [@media(max-height:820px)]:mt-2 h-5 text-sm text-dim">
               {busy ? (
                 <span className="inline-flex items-center gap-2 text-dim">
                   <Spin className="size-4" /> Checking
@@ -300,7 +303,7 @@ export default function LockScreen({ place = 'wallet', inside }: { place?: strin
               ) : null}
             </motion.p>
 
-            <motion.div variants={group(0.035)} className="mt-6 grid w-full grid-cols-3 gap-3">
+            <motion.div variants={group(0.035)} className="mt-6 [@media(max-height:820px)]:mt-3 grid w-full grid-cols-3 gap-3 [@media(max-height:820px)]:gap-2">
               {KEYS.map((k, i) => (k === '' ? <span key={i} /> : <Key key={k} k={k} onPress={() => press(k)} disabled={busy || ok || !!wait} />))}
             </motion.div>
           </>
@@ -323,14 +326,14 @@ export default function LockScreen({ place = 'wallet', inside }: { place?: strin
         )}
 
         {quickPin && (
-          <motion.button variants={rise} onClick={() => (setUsePinNow(!usePinNow), setPin(''), setErr(''))} className="mt-6 text-sm font-medium text-fg underline decoration-line-strong decoration-1 underline-offset-4 hover:decoration-fg">
+          <motion.button variants={rise} onClick={() => (setUsePinNow(!usePinNow), setPin(''), setErr(''))} className="mt-6 [@media(max-height:820px)]:mt-4 text-sm font-medium text-fg underline decoration-line-strong decoration-1 underline-offset-4 hover:decoration-fg">
             {usePinNow ? (onPhone ? 'Use your phone instead' : 'Use your fingerprint or face instead') : 'Use your unlock PIN'}
           </motion.button>
         )}
-        <motion.button variants={rise} onClick={signOut} className="group mt-8 flex items-center gap-1.5 text-sm text-dim hover:text-fg">
+        <motion.button variants={rise} onClick={signOut} className="group mt-8 [@media(max-height:820px)]:mt-4 flex items-center gap-1.5 text-sm text-dim hover:text-fg">
           <LogOut className="size-4 transition-transform group-hover:translate-x-0.5" /> Use a different wallet
         </motion.button>
-        <motion.p variants={rise} className="mt-6 text-xs text-faint">Klyro locks when you close the browser and after {minutes >= 60 ? `${minutes / 60} hour${minutes > 60 ? 's' : ''}` : `${minutes} minutes`}.</motion.p>
+        <motion.p variants={rise} className="mt-6 [@media(max-height:820px)]:mt-3 text-xs text-faint">Klyro locks when you close the browser and after {minutes >= 60 ? `${minutes / 60} hour${minutes > 60 ? 's' : ''}` : `${minutes} minutes`}.</motion.p>
       </motion.div>
     </div>
   )
