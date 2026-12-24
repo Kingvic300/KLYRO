@@ -62,7 +62,7 @@ export function BitcoinCard() {
           <ul className="space-y-3 text-sm">
             <li className="flex gap-3"><Smartphone className="mt-0.5 size-5 shrink-0 text-dim" /><span>Made on your phone, with your fingerprint or face. You will be asked for your fingerprint or face twice, to check it gives the same wallet each time.</span></li>
             <li className="flex gap-3"><ShieldCheck className="mt-0.5 size-5 shrink-0 text-dim" /><span>Klyro stores only the address, never the key. The same fingerprint or face sign-in always gives the same wallet.</span></li>
-            <li className="flex gap-3"><Info className="mt-0.5 size-5 shrink-0 text-dim" /><span>If you lose this fingerprint or face sign-in, you lose access to the Bitcoin in it. Back up your fingerprint or face and your recovery.</span></li>
+            <li className="flex gap-3"><Info className="mt-0.5 size-5 shrink-0 text-dim" /><span>If you lose this fingerprint or face sign-in, only a recovery code can open the Bitcoin in it. After you make the wallet, make a code in Security, under Recovery.</span></li>
           </ul>
           {!device.ok ? (
             <div className="space-y-4">

@@ -1,5 +1,5 @@
 import { Controller, Get, HttpCode, Inject, Param, Post, UseGuards } from '@nestjs/common'
-import { BodyReader, IpHash, QueryReader, StellarAddress, type Reader } from '../decorators/params.decorator'
+import { BodyReader, IpHash, QueryReader, QueryValue, StellarAddress, type Reader } from '../decorators/params.decorator'
 import { RateLimit, StellarAuthGuard } from '../guards/auth.guards'
 import { WalletService } from '../service/wallet.service'
 
@@ -37,8 +37,8 @@ export class WalletController {
 
   @Get('recovery/:wallet')
   @UseGuards(RateLimit('wl:recovery:get', 120, 60))
-  recovery(@Param('wallet') wallet: string) {
-    return this.svc.recovery(wallet)
+  recovery(@Param('wallet') wallet: string, @QueryValue('key') key?: string) {
+    return this.svc.recovery(wallet, key)
   }
 
   @Post('recovery/:wallet/execute')

@@ -231,6 +231,12 @@ const Env = z.object({
   STELLAR_PAYMASTER_SECRET: z.string().regex(/^S[A-Z2-7]{55}$/).optional(),
   /** Issuer of the USDC classic asset (defaults to Circle's on testnet and mainnet). */
   STELLAR_USDC_ISSUER: z.string().regex(/^G[A-Z2-7]{55}$/).optional(),
+  /**
+   * Email recovery: the secret seed (S...) of an account that can be a guardian of a wallet whose owner asked for it. It
+   * approves a recovery only after a code sent to that wallet's email. Unset = off. Hold a few XLM in it for its fees,
+   * and keep it apart from the paymaster's key: whoever has it can start (not finish early) a recovery of those wallets.
+   */
+  STELLAR_EMAIL_GUARDIAN_SECRET: z.string().regex(/^S[A-Z2-7]{55}$/).optional(),
   /** Encrypts the session keys held for recurring payments (AES-256-GCM, any 32+ char secret). */
   STELLAR_KEY_SECRET: z.string().min(32).default('dev-only-stellar-key-secret-change-me-please'),
   /** Comma-separated addresses refused as recipients or spenders (known drainers). */

@@ -1,22 +1,25 @@
 /**
- * Lost the passkey: take the whole Klyro wallet (every network) over to a new sign-in device on this device.
- * The guardians the owner chose approve it from their own Klyro wallets; after the wait the owner
+ * Lost the passkey: move the Klyro account on Stellar to a new sign-in device, this one. A code sent to the owner's
+ * email approves it, or the guardians they chose do, from their own Klyro wallets; after the wait the owner
  * set (which the old device can cancel), this device finishes it and signs in.
  */
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowLeft, Clock, Fingerprint, Share2, Users } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Clock, Fingerprint, KeyRound, Mail, Share2, Users } from 'lucide-react'
 import { Logo } from '../components/Logo'
 import { toast } from '../components/Toast'
-import { Button, CopyText, Field, Panel } from '../components/ui'
+import { Button, CopyText, Field, Panel, Segmented, SkeletonPanel } from '../components/ui'
 import { createPasskey, explainPasskeyError, type PasskeyRecord } from '../lib/passkey'
-import { connectStellar, isStellarAddress, usernames, walletRecovery, type WalletRecovery } from '../lib/stellar'
+import { emailRecovery } from '../lib/recoveryCode'
+import { connectStellar, isStellarAddress, samePasskey, usernames, walletRecovery, type WalletRecovery } from '../lib/stellar'
 import { setState } from '../lib/store'
 
 const KEY = 'klyro.recovering'
 interface Saved {
   wallet: string
   rec: PasskeyRecord
+  /** Started with an email code: the guardians' link is only extra help. */
+  email?: boolean
 }
 const saved = (): Saved | null => {
   try {
@@ -38,10 +41,97 @@ export default function RecoverWallet() {
       </div>
       <div>
         <h1 className="font-display text-3xl font-semibold">Recover your wallet</h1>
-        <p className="mt-2 text-sm text-dim">Lost the device with your fingerprint or face? Your guardians can move your whole Klyro wallet to a new sign-in device on this device.</p>
+        <p className="mt-2 text-sm text-dim">Lost the device with your fingerprint or face? Set up this device, prove it's you, and after a wait your Klyro account on Stellar opens here.</p>
       </div>
-      {s ? <Progress s={s} onReset={() => (localStorage.removeItem(KEY), setS(null))} /> : <Start onStarted={setS} />}
+      {s ? <Progress s={s} onReset={() => (localStorage.removeItem(KEY), setS(null))} /> : <Ways onStarted={setS} />}
+      <Link to="/recover-code" className="flex items-center gap-3 rounded-2xl border border-line px-5 py-4 text-sm transition-colors hover:border-line-strong">
+        <KeyRound className="size-5 shrink-0 text-dim" />
+        <span className="min-w-0 flex-1">
+          <span className="block font-medium">I have a recovery code</span>
+          <span className="block text-dim">Opens your money on Base, Monad, Bitcoin and Gno.land.</span>
+        </span>
+        <ArrowRight className="size-4 shrink-0" aria-hidden />
+      </Link>
     </div>
+  )
+}
+
+function Ways({ onStarted }: { onStarted: (s: Saved) => void }) {
+  const [way, setWay] = useState<'email' | 'guardians'>('email')
+  const [mail, setMail] = useState<boolean | null>(null)
+  useEffect(() => {
+    emailRecovery.on().then((x) => setMail(x.enabled), () => setMail(false))
+  }, [])
+  if (mail === null) return <SkeletonPanel rows={2} />
+  if (!mail) return <Start onStarted={onStarted} />
+  return (
+    <div className="space-y-4">
+      <Segmented value={way} options={[{ value: 'email', label: 'Email code', icon: <Mail className="size-4" /> }, { value: 'guardians', label: 'Guardians', icon: <Users className="size-4" /> }]} onChange={(v) => setWay(v as 'email' | 'guardians')} />
+      {way === 'email' ? <EmailStart onStarted={onStarted} /> : <Start onStarted={onStarted} />}
+    </div>
+  )
+}
+
+/** The email the wallet was given for recovery, then the code sent to it. The wait starts once the code is right. */
+function EmailStart({ onStarted }: { onStarted: (s: Saved) => void }) {
+  const [email, setEmail] = useState('')
+  const [who, setWho] = useState('')
+  const [code, setCode] = useState('')
+  const [asked, setAsked] = useState<{ id: string; rec: PasskeyRecord } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const run = async (f: () => Promise<void>) => {
+    setBusy(true)
+    try {
+      await f()
+    } catch (e) {
+      const x = explainPasskeyError(e)
+      toast.error('Not started', e instanceof Error && !x.body ? e.message : (x.body ?? x.title))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const send = () =>
+    run(async () => {
+      const t = who.trim()
+      const wallet = !t ? undefined : isStellarAddress(t) ? t : (await usernames.resolve(t)).address
+      const rec = asked?.rec ?? (await createPasskey('Recovered device'))
+      const { id } = await emailRecovery.start({ email: email.trim(), wallet, publicKey: rec.publicKey, credentialId: rec.credentialId })
+      setCode('')
+      setAsked({ id, rec })
+    })
+  const verify = () =>
+    run(async () => {
+      const { wallet } = await emailRecovery.verify(asked!.id, code)
+      const s = { wallet, rec: asked!.rec, email: true }
+      localStorage.setItem(KEY, JSON.stringify(s))
+      onStarted(s)
+      toast.success('Recovery started', 'You can finish it here when the wait is over.')
+    })
+  return (
+    <Panel>
+      {!asked ? (
+        <div className="space-y-4 p-5">
+          <Field label="Your email" type="email" inputMode="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <Field label="Klyro ID (only if you have several wallets)" placeholder="victor@klyro" value={who} onChange={(e) => setWho(e.target.value)} autoCapitalize="none" />
+          <p className="text-xs text-dim">This works if you turned on email recovery before you lost your device.</p>
+          <Button variant="primary" className="h-11 w-full" disabled={busy || !/^\S+@\S+\.\S+$/.test(email.trim())} onClick={send}>
+            <Fingerprint className="size-4" /> {busy ? 'Starting…' : 'Set up this device and send the code'}
+          </Button>
+        </div>
+      ) : (
+        <div className="space-y-4 p-5">
+          <p className="text-sm">If email recovery is on for {email.trim()}, a 6-digit code is on its way. It works for 10 minutes.</p>
+          <Field label="Code from the email" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />
+          <Button variant="primary" className="h-11 w-full" disabled={busy || code.length !== 6} onClick={verify}>
+            {busy ? 'Checking…' : 'Start recovery'}
+          </Button>
+          <div className="flex justify-between text-sm">
+            <button type="button" disabled={busy} onClick={() => setAsked(null)} className="text-dim underline underline-offset-4 hover:text-fg">Cancel</button>
+            <button type="button" disabled={busy} onClick={send} className="text-dim underline underline-offset-4 hover:text-fg">Send a new code</button>
+          </div>
+        </div>
+      )}
+    </Panel>
   )
 }
 
@@ -84,17 +174,17 @@ function Progress({ s, onReset }: { s: Saved; onReset: () => void }) {
   const [busy, setBusy] = useState(false)
   useEffect(() => {
     let live = true
-    const load = () => walletRecovery.get(s.wallet).then((x) => live && setR(x), () => {})
+    const load = () => walletRecovery.get(s.wallet, s.rec.publicKey).then((x) => live && setR(x), () => {})
     load()
     const t = setInterval(load, 10_000)
     return () => {
       live = false
       clearInterval(t)
     }
-  }, [s.wallet])
+  }, [s.wallet, s.rec.publicKey])
   const link = `${location.origin}/app/guardian?ward=${s.wallet}&key=${encodeURIComponent(s.rec.publicKey)}`
   const st = r?.networks.stellar
-  const forMe = st?.newKey === s.rec.publicKey
+  const forMe = samePasskey(st?.newKey, s.rec.publicKey)
   const approvals = forMe ? st!.approvals.length : 0
   const ready = forMe && !!st?.executableAt && st.executableAt * 1000 <= Date.now()
   const finish = async () => {
@@ -118,7 +208,7 @@ function Progress({ s, onReset }: { s: Saved; onReset: () => void }) {
       : navigator.clipboard.writeText(link).then(() => toast.success('Link copied'))
   return (
     <div className="space-y-4">
-      <Panel label="1. Ask your guardians" aside={<Users className="size-3.5 text-dim" />}>
+      {!(s.email && forMe && st?.executableAt) && <Panel label="1. Ask your guardians" aside={<Users className="size-3.5 text-dim" />}>
         <div className="space-y-3 p-5">
           <p className="text-sm text-dim">Send this link to your guardians. Each one opens it in their Klyro app and approves with their fingerprint or face.</p>
           <CopyText value={link} display={link.length > 60 ? `${link.slice(0, 56)}…` : link} />
@@ -126,8 +216,8 @@ function Progress({ s, onReset }: { s: Saved; onReset: () => void }) {
             <Share2 className="size-4" /> Share the link
           </Button>
         </div>
-      </Panel>
-      <Panel label="2. Wait" aside={<Clock className="size-3.5 text-dim" />}>
+      </Panel>}
+      <Panel label={s.email && forMe && st?.executableAt ? 'Your email was accepted. Now wait' : '2. Wait'} aside={<Clock className="size-3.5 text-dim" />}>
         <div className="space-y-2 p-5 text-sm">
           {!st ? (
             <p className="text-dim">Checking…</p>
@@ -136,9 +226,10 @@ function Progress({ s, onReset }: { s: Saved; onReset: () => void }) {
           ) : (
             <>
               <p>
-                {approvals} of {st.threshold} guardians approved.
+                {approvals} of {st.threshold} {st.threshold === 1 ? 'approval' : 'approvals'} received.
               </p>
-              <p className="text-dim">{forMe && st.executableAt ? (ready ? 'The wait is over.' : `You can finish after ${new Date(st.executableAt * 1000).toLocaleString()}.`) : 'The wait starts once enough guardians approve.'}</p>
+              <p className="text-dim">{forMe && st.executableAt ? (ready ? 'The wait is over.' : `You can finish after ${new Date(st.executableAt * 1000).toLocaleString()}.`) : 'The wait starts once there are enough approvals.'}</p>
+              <p className="text-dim">You can close this page and come back on this device.</p>
             </>
           )}
         </div>

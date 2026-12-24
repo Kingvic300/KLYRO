@@ -17,6 +17,7 @@ const n: StellarDeployment = {
   usdcSac: C(8),
   usdcIssuer: Keypair.random().publicKey(),
   denylist: new Set(),
+  emailGuardian: null,
   swapRouter: C(7),
 }
 const account = C(1)

@@ -40,6 +40,7 @@ import { SponsorController } from './controller/sponsor.controller'
 import { StellarController } from './controller/stellar.controller'
 import { SuiApprovalController, SuiController } from './controller/sui.controller'
 import { StarknetController } from './controller/starknet.controller'
+import { RecoveryCodeController } from './controller/recovery-code.controller'
 import { WalletController } from './controller/wallet.controller'
 import { IdentityController } from './controller/identity.controller'
 import { ChainsController } from './controller/chains.controller'
@@ -104,6 +105,7 @@ import { GnoDeskService } from './service/gno-desk.service'
 import { GnoGasService } from './service/gno-gas.service'
 import { GnoWalletService } from './service/gno-wallet.service'
 import { StarknetService } from './service/starknet.service'
+import { RecoveryCodeService } from './service/recovery-code.service'
 import { WalletService } from './service/wallet.service'
 import { IdentityService } from './service/identity.service'
 import { ChainsService } from './service/chains.service'
@@ -178,6 +180,7 @@ export class AppModule {
         GnoSwapController,
         StarknetController,
         WalletController,
+        RecoveryCodeController,
         IdentityController,
         ChainsController,
         AssistantController,
@@ -243,6 +246,7 @@ export class AppModule {
         TransactionStatusService,
         StarknetService,
         WalletService,
+        RecoveryCodeService,
         EvmService,
         EvmWalletService,
         ...(mockNaira ? [MockNgnService] : [NgnService, NgnAvailableGuard]),

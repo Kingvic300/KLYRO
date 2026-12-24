@@ -26,6 +26,15 @@ export const POLICY = [
 
 export const CHANGELOG: Entry[] = [
   {
+    date: '2026-12-24',
+    items: [
+      app('added', 'A recovery code for Base, Monad, Bitcoin and Gno.land', 'Guardians only ever covered your account on Stellar. Now you can make one code, write it down, and use it to open your money on the other four if you lose every device. Klyro never sees the code. Anyone who has it can take that money, so keep it private. Replace it or turn it off at any time. Find it in Security, under Recovery.', { line: 'One code that opens Base, Monad, Bitcoin and Gno if you lose every device.', to: '/app/security/recovery' }),
+      app('added', 'Recover with your email', 'Where it is switched on, a code sent to your email can start moving your Stellar account to a new device. You are alerted at once and can cancel until the wait ends, at least 48 hours when the email alone is enough.'),
+      app('fixed', 'Finishing a recovery', 'The recovery page did not recognise its own approvals, so Finish stayed greyed out after guardians approved. It works now.'),
+      app('fixed', 'What guardians cover', 'The guardians screen said they could move your whole wallet. They move your account on Stellar, and it now says so.'),
+    ],
+  },
+  {
     date: '2026-12-22',
     items: [
       app('added', 'Payday', 'Choose once how each payment is shared: keep some, send some to people, set some aside for your bank. People are paid by themselves up to a limit your account enforces. The bank share waits until you approve a cash-out. Stop one person or cancel the whole split at any time.', { line: 'Share out each payment the moment it lands', to: '/app/payday' }),

@@ -54,7 +54,7 @@ New work goes on the Stellar side unless asked otherwise. `/v1/market/solana` an
 |---|---|---|
 | Stellar | Smart account with limits, allowlist, lock, recovery, sessions | `service/stellar/` |
 | Sui | Address from the same passkey, sponsored gas. No limits | `service/sui/`, `gateway/sui.ts` |
-| Base, Monad, other EVM | Coinbase Smart Wallet owned by the passkeys. No limits, lock or recovery | `service/evm-wallet.service.ts`, `gateway/evm-wallet.ts` |
+| Base, Monad, other EVM | Coinbase Smart Wallet owned by the passkeys. No limits or lock; recovered only with the recovery code | `service/evm-wallet.service.ts`, `gateway/evm-wallet.ts` |
 | Starknet | Smart account; off in production | `service/starknet/` |
 | Bitcoin, Gno.land | Key derived in the browser from the passkey's PRF secret (`prfSecret` in `lib/btc.ts`). Only devices with PRF | `lib/btc.ts`, `lib/gno*.ts` |
 | Others | Balances of watched addresses only | `gateway/chains.ts` |
@@ -137,4 +137,5 @@ Run typecheck, build and lint for what you touched, plus the tests of that area.
 
 - `/v1/openapi.json` covers the original routes, not `/v1/stellar` or `/v1/connect`. Use the code map for routes and `llms.txt` for Connect.
 - EVM and Sui sends have no contract-enforced limits.
+- Guardians and email recovery (`service/stellar/email-recovery.ts`, off unless `STELLAR_EMAIL_GUARDIAN_SECRET`) move only the Stellar account. Base, Monad, Bitcoin and Gno need the recovery code (`service/recovery-code.service.ts`, `frontend/src/lib/recoveryKey.ts`), which works at once for anyone who holds it.
 - The Solana pieces of the docs say "not deployed". That is about the original program, not the product.

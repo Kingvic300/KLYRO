@@ -34,6 +34,13 @@ export class EvmWalletController {
     return this.w.prepare(req)
   }
 
+  /** Sets the recovery code's address as an owner on one network, or takes it off. */
+  @Post('recovery/prepare')
+  @HttpCode(200)
+  prepareRecovery(@Req() req: Request) {
+    return this.w.prepareRecovery(req)
+  }
+
   @Post('submit')
   @HttpCode(200)
   submit(@Req() req: Request) {

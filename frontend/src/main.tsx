@@ -29,6 +29,7 @@ import KlyroIdPage from './pages/app/KlyroId'
 import DeleteAccount from './pages/app/DeleteAccount'
 import Recover from './pages/app/Recover'
 import RecoverWallet from './pages/RecoverWallet'
+import RecoverWithCode from './pages/RecoverWithCode'
 import GuardianApprove from './pages/app/GuardianApprove'
 import Security from './pages/app/Security'
 import Pay, { Send } from './pages/app/Pay'
@@ -88,6 +89,7 @@ const router = createBrowserRouter([
   { path: '/developers/apply', element: <DevApply />, errorElement: <RouteError /> },
   { path: '/console', element: <Console />, errorElement: <RouteError /> },
   { path: '/recover', element: <Recover />, errorElement: <RouteError /> },
+  { path: '/recover-code', element: <RecoverWithCode />, errorElement: <RouteError /> },
   { path: '/recover-wallet', element: <RecoverWallet />, errorElement: <RouteError /> },
   { path: '/pay/:id', element: <PayLink />, errorElement: <RouteError /> },
   { path: '/claim', element: <Claim />, errorElement: <RouteError /> },

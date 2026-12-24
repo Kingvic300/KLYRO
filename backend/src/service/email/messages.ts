@@ -91,6 +91,36 @@ export const mails = {
       app,
     ),
 
+  /** Code that starts moving a Stellar wallet to a new device. */
+  walletRecoveryCode: (app: string, code: string): RenderedMail =>
+    renderMail(
+      {
+        subject: 'Klyro: your recovery code',
+        preheader: 'Only use this code if you are recovering your own wallet.',
+        tag: { text: 'Wallet recovery', tone: 'warn' },
+        title: 'Recover your wallet',
+        code: { value: code, note: 'Expires in 10 minutes' },
+        body: ['Someone asked to move your Klyro wallet to a new device. This code starts it. The wallet moves after the waiting time you chose, and you can cancel until then.'],
+        callout: { tone: 'bad', text: '**Only enter this code if you asked for it yourself.** If not, ignore this email: nothing happens without the code. Never share it, not even with Klyro staff.' },
+        reason: 'You get this because email recovery is on for a Klyro wallet with this email.',
+      },
+      app,
+    ),
+
+  /** Several wallets share one email, so the person has to say which. */
+  whichWallet: (app: string): RenderedMail =>
+    renderMail(
+      {
+        subject: 'Klyro: which wallet do you want to recover?',
+        preheader: 'More than one wallet uses this email.',
+        tag: { text: 'Wallet recovery', tone: 'warn' },
+        title: 'Which wallet?',
+        body: ['Someone asked to recover a Klyro wallet with this email, but more than one wallet uses it. Start again and enter your Klyro ID or wallet address too.', "If that wasn't you, ignore this email. Nothing changed."],
+        reason: 'You get this because email recovery is on for a Klyro wallet with this email.',
+      },
+      app,
+    ),
+
   /** Something happened on a wallet that could mean someone else is in it. */
   securityAlert: (app: string, title: string, address: string, at: Date): RenderedMail =>
     renderMail(

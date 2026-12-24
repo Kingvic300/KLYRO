@@ -1,0 +1,128 @@
+/** The recovery code against the server: saving it, covering Base and Monad with it, and using it. Also email recovery's calls. */
+import { sha256 } from '@noble/hashes/sha2.js'
+import { hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js'
+import { signChallenge } from './passkey'
+import { evmOwnerOf, seal, signWithCode, unseal, vaultId, type Vault } from './recoveryKey'
+import { assertionWire, call, evmWallet, myPasskey, passkeyOwners, StellarError, type EvmAsset, type EvmNetwork, type EvmPrepared } from './stellar'
+
+/* ------------------------------------------------------------------ saving it, signed by a passkey */
+
+export interface SavedCode {
+  evmOwner: string
+  btc: boolean
+  gno: boolean
+  createdAt: string
+}
+const path = (wallet: string) => `/v1/stellar/accounts/${wallet}/recovery-code`
+
+/** The text the passkey signs; the server builds the same (service/recovery-code.service.ts). */
+async function signed(op: 'save' | 'remove', wallet: string, v?: { id: string; evmOwner: string; btc: boolean; gno: boolean; ciphertext: string }) {
+  const rec = myPasskey()
+  if (!rec) throw new StellarError('This device has no fingerprint or face sign-in for Klyro.', 'no_passkey', 400)
+  const at = Date.now()
+  const text = ['klyro/recovery-code/v1', op, wallet, at, ...(v ? [v.id, v.evmOwner, v.btc, v.gno, v.ciphertext] : [])].join('\n')
+  return { ...v, at, publicKey: rec.publicKey, assertion: assertionWire(await signChallenge(rec, sha256(utf8ToBytes(text)))) }
+}
+
+/** The code's address as this device knows it, so the server cannot name another one to add to the wallet. */
+const KNOWN = (wallet: string) => `klyro.recoveryCode.${wallet}`
+export const knownOwner = (wallet: string) => localStorage.getItem(KNOWN(wallet))
+export const rememberOwner = (wallet: string, owner: string) => localStorage.setItem(KNOWN(wallet), owner)
+
+export const recoveryCode = {
+  get: (wallet: string) => call<{ code: SavedCode | null }>('GET', path(wallet), undefined, true),
+  async save(secret: Uint8Array, vault: Vault) {
+    const v = { id: vaultId(secret), evmOwner: evmOwnerOf(secret), btc: !!vault.btc, gno: !!vault.gno, ciphertext: await seal(secret, vault) }
+    const r = await call<{ code: SavedCode | null }>('PUT', path(vault.wallet), await signed('save', vault.wallet, v), true)
+    rememberOwner(vault.wallet, v.evmOwner)
+    // Read back and opened with the code: a copy that cannot be opened is worse than none.
+    const back = await openVault(secret)
+    if (back.vault.btc !== vault.btc || back.vault.gno !== vault.gno) throw new Error('The saved copy does not match. Make a new code.')
+    return r
+  },
+  async remove(wallet: string) {
+    const r = await call<{ code: null }>('DELETE', path(wallet), await signed('remove', wallet), true)
+    localStorage.removeItem(KNOWN(wallet))
+    return r
+  },
+}
+
+/* ------------------------------------------------------------------ Base and Monad */
+
+export interface OwnersPrepared extends EvmPrepared {
+  /** Nothing to change on that network. */
+  done?: boolean
+  request?: { owners?: string; amount: string; asset: EvmAsset; to: string }
+}
+const bytesOf = (hex: string) => hexToBytes(hex.slice(2))
+const unverifiable = () => new StellarError('This request cannot be checked on this device. Update Klyro and try again.', 'unverifiable', 400)
+
+async function checkOwners(p: OwnersPrepared, net: EvmNetwork, wallet: string, sender: string, recovery?: string | null) {
+  if (!p.challenge || !p.op || !p.request) throw unverifiable()
+  const { checkEvmOwners } = await import('@klyro/sdk/verify/evm')
+  try {
+    checkEvmOwners({ op: p.op, chainId: net.chainId, challenge: p.challenge, sender, owners: await passkeyOwners(wallet), recovery, fee: p.preview.fee.amount, feeAsset: p.request.asset, native: net.native, usdc: net.usdc })
+  } catch (e) {
+    throw new StellarError((e as Error).message, 'payload_mismatch', 400)
+  }
+}
+
+export const evmCode = {
+  /** Sets the code on one network (`owner`), or takes it off (null). */
+  prepare: (wallet: string, network: string, owner: string | null) => call<OwnersPrepared>('POST', '/v1/evm/wallet/recovery/prepare', { wallet, publicKey: myPasskey()?.publicKey, network, owner }),
+  async confirm(p: OwnersPrepared, net: EvmNetwork, wallet: string, sender: string, owner: string | null) {
+    const rec = myPasskey()
+    if (!rec || !p.id || !p.challenge) throw unverifiable()
+    await checkOwners(p, net, wallet, sender, owner)
+    return evmWallet.submit(p.id, rec.publicKey, assertionWire(await signChallenge(rec, bytesOf(p.challenge))))
+  },
+}
+
+/* ------------------------------------------------------------------ using it, with every passkey lost */
+
+export interface CodeNetwork {
+  id: string
+  name: string
+  covered?: boolean
+  inSync?: boolean | null
+  balances?: Record<string, string>
+  error?: string
+}
+export async function openVault(secret: Uint8Array) {
+  const r = await call<{ wallet: string; ciphertext: string; evm: { address: string | null; networks: CodeNetwork[] } }>('POST', '/v1/recovery-code/open', { id: vaultId(secret) })
+  const vault = await unseal(secret, r.ciphertext)
+  if (vault.wallet !== r.wallet) throw new Error('The saved keys are for a different wallet.')
+  return { vault, networks: r.evm.networks }
+}
+
+const post = <T>(p: string, body: unknown) => call<T>('POST', `/v1/recovery-code/${p}`, body)
+export const byCode = {
+  /** Everything of one coin to `to`; without `to`, the wallet's current devices are put back in control. */
+  prepare: (secret: Uint8Array, network: string, move?: { to: string; asset: EvmAsset }) => post<OwnersPrepared>('evm/prepare', { id: vaultId(secret), network, ...move }),
+  async confirm(secret: Uint8Array, vault: Vault, p: OwnersPrepared, net: EvmNetwork, move?: { to: string; asset: EvmAsset }) {
+    if (!p.id || !p.challenge || !p.op || !p.request || !vault.evm) throw unverifiable()
+    if (move) {
+      const { checkEvmSend } = await import('@klyro/sdk/verify/evm')
+      try {
+        checkEvmSend({ op: p.op, chainId: net.chainId, challenge: p.challenge, sender: vault.evm, to: move.to, asset: move.asset, amount: p.request.amount, native: net.native, usdc: net.usdc, fee: p.preview.fee.amount, owners: [] })
+      } catch (e) {
+        throw new StellarError((e as Error).message, 'payload_mismatch', 400)
+      }
+    } else await checkOwners(p, net, vault.wallet, vault.evm)
+    return post<{ hash: string; explorer: string }>('evm/submit', { id: p.id, signature: signWithCode(secret, bytesOf(p.challenge)) })
+  },
+  btcInfo: (secret: Uint8Array) => post<{ address: string; utxos: { txid: string; vout: number; value: number; confirmed: boolean }[]; fees: { fast: number; normal: number; slow: number; min: number } }>('btc/info', { id: vaultId(secret) }),
+  btcBroadcast: (secret: Uint8Array, hex: string) => post<{ txid: string }>('btc/broadcast', { id: vaultId(secret), hex }),
+}
+
+/* ------------------------------------------------------------------ email recovery (Stellar) */
+
+export type EmailRecovery = { enabled: false } | { enabled: true; guardian: string; on: boolean; email: string | null; verifiedEmail: string | null }
+export const emailRecovery = {
+  /** Whether this server can recover by email at all. */
+  on: () => call<{ enabled: boolean }>('GET', '/v1/email-recovery'),
+  state: (wallet: string) => call<EmailRecovery>('GET', `/v1/stellar/accounts/${wallet}/email-recovery`, undefined, true),
+  bind: (wallet: string) => call<{ guardian: string; email: string }>('POST', `/v1/stellar/accounts/${wallet}/email-recovery`, {}, true),
+  start: (b: { email: string; wallet?: string; publicKey: string; credentialId: string }) => call<{ id: string }>('POST', '/v1/email-recovery/start', b),
+  verify: (id: string, code: string) => call<{ wallet: string }>('POST', '/v1/email-recovery/verify', { id, code }),
+}

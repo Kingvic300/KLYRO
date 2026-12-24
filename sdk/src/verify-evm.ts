@@ -12,6 +12,7 @@ const WALLET = parseAbi([
   'function execute(address target, uint256 value, bytes data)',
   'function executeBatch((address target, uint256 value, bytes data)[] calls)',
   'function addOwnerPublicKey(bytes32 x, bytes32 y)',
+  'function addOwnerAddress(address owner)',
   'function removeOwnerAtIndex(uint256 index, bytes owner)',
 ])
 const ERC20 = parseAbi(['function transfer(address to, uint256 amount) returns (bool)'])
@@ -36,6 +37,8 @@ export interface EvmCheck {
   fee: string
   /** The wallet's passkeys from Stellar, as 0x + x + y. */
   owners: string[]
+  /** The wallet the operation must spend from, when the caller knows it. */
+  sender?: string
 }
 
 const fail = (why: string): never => {
@@ -45,9 +48,14 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
 /** What every EVM operation must satisfy before anything else: the hash, a sponsored gas payer, and only the wallet's own passkeys changing. */
 interface Inspected { sender: Address; payload: { target: Address; value: bigint; data: Hex }[] }
-function inspect(c: { op: Record<string, string>; chainId: number; challenge: string; owners: string[] }): Inspected {
+/**
+ * `recovery` is the recovery code's address: undefined (every ordinary send) means it may not be touched at all,
+ * null that it is being turned off, an address that this one alone is being set.
+ */
+function inspect(c: { op: Record<string, string>; chainId: number; challenge: string; owners: string[]; sender?: string; recovery?: string | null }): Inspected {
   const op = c.op
   const sender = getAddress(op.sender!)
+  if (c.sender && !same(c.sender, sender)) fail('The transaction is for a different wallet')
   const full = {
     sender,
     nonce: BigInt(op.nonce!),
@@ -83,7 +91,12 @@ function inspect(c: { op: Record<string, string>; chainId: number; challenge: st
       if (d.functionName === 'addOwnerPublicKey') {
         const added = concat([d.args[0] as Hex, d.args[1] as Hex])
         if (!c.owners.some((o) => same(o, added))) fail('The transaction adds a passkey that is not yours')
+      } else if (d.functionName === 'addOwnerAddress') {
+        if (!c.recovery || !same(d.args[0] as string, c.recovery)) fail('The transaction adds an owner that is not your recovery code')
       } else if (d.functionName === 'removeOwnerAtIndex') {
+        const gone = d.args[1] as Hex
+        // 32 bytes is an address: the recovery code's. (A passkey is 64.)
+        if (gone.length === 66 && (c.recovery === undefined || (c.recovery && same(`0x${gone.slice(26)}`, c.recovery)))) fail('The transaction removes your recovery code')
         if (c.owners.some((o) => same(o, d.args[1] as Hex))) fail('The transaction removes one of your passkeys')
       } else fail('The transaction does something other than send')
     } else payload.push(call)
@@ -116,6 +129,40 @@ export function checkEvmSend(c: EvmCheck): void {
   if (!pay || !charge || more.length) fail('The transaction does not make exactly your payment and the fee')
   if (!same(pay!.to, c.to) || pay!.amount !== amount) fail('The transaction pays a different address or amount')
   if (charge!.amount !== fee) fail('The fee differs from the one shown')
+}
+
+export interface EvmOwnersCheck {
+  op: Record<string, string>
+  chainId: number
+  challenge: string
+  sender: string
+  owners: string[]
+  /** The recovery code's address to set, null to turn it off, undefined to leave it as it is. */
+  recovery?: string | null
+  /** The fee the review showed, and what it is paid in. */
+  fee: string
+  feeAsset: 'native' | 'USDC'
+  native: string
+  usdc: string
+}
+
+/** A change to who controls the wallet: only its Stellar passkeys and the given recovery address, and one fee. No other payment. */
+export function checkEvmOwners(c: EvmOwnersCheck): void {
+  const { payload } = inspect(c)
+  const native = c.feeAsset === 'native'
+  const decimals = native ? 18 : 6
+  const cap = EVM_MAX_FEE[(native ? c.native : 'USDC') as keyof typeof EVM_MAX_FEE]
+  const fee = parseUnits(c.fee, decimals)
+  if (!cap || fee > parseUnits(cap, decimals)) fail('The fee is too high')
+  const [charge, ...more] = payload
+  if (!charge || more.length) fail('The transaction does more than change who can open your wallet')
+  if (native) {
+    if (charge!.data !== '0x' || charge!.value !== fee) fail('The fee differs from the one shown')
+    return
+  }
+  if (!same(charge!.target, c.usdc) || charge!.value !== 0n) fail('The fee is not a USDC payment')
+  const d = decodeFunctionData({ abi: ERC20, data: charge!.data })
+  if (d.functionName !== 'transfer' || (d.args[1] as bigint) !== fee) fail('The fee differs from the one shown')
 }
 
 /* ------------------------------------------------------------------ Circle CCTP: USDC from an EVM wallet to Stellar */

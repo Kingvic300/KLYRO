@@ -1,0 +1,109 @@
+/** The recovery code (Base, Monad, Bitcoin, Gno) and email recovery (Stellar): turning them on and off, and using them after losing every passkey. */
+import { Controller, Delete, Get, HttpCode, Inject, Post, Put, Req, UseGuards } from '@nestjs/common'
+import type { Request } from 'express'
+import { z } from 'zod'
+import type { Ctx } from '../configuration/context'
+import { InjectCtx } from '../configuration/ctx'
+import { BodyReader, IpHash, StellarAddress, type Reader } from '../decorators/params.decorator'
+import { RateLimit, StellarAuthGuard } from '../guards/auth.guards'
+import { EvmWalletService } from '../service/evm-wallet.service'
+import { RecoveryCodeService } from '../service/recovery-code.service'
+import { stellarNet } from '../service/stellar/net'
+import { bindEmail, emailRecoveryState, startEmailRecovery, verifyEmailRecovery } from '../service/stellar/email-recovery'
+
+const start = z.object({ email: z.string().trim().toLowerCase().email().max(254), wallet: z.string().regex(/^C[A-Z2-7]{55}$/).optional(), publicKey: z.string().min(40).max(120), credentialId: z.string().max(1024) })
+const verify = z.object({ id: z.string().min(10).max(64), code: z.string().regex(/^\d{6}$/) })
+
+@Controller('v1')
+export class RecoveryCodeController {
+  constructor(
+    @InjectCtx() private readonly ctx: Ctx,
+    @Inject(RecoveryCodeService) private readonly codes: RecoveryCodeService,
+    @Inject(EvmWalletService) private readonly evm: EvmWalletService,
+  ) {}
+
+  @Get('stellar/accounts/:address/recovery-code')
+  @UseGuards(StellarAuthGuard)
+  get(@StellarAddress() wallet: string) {
+    return this.codes.get(wallet)
+  }
+
+  @Put('stellar/accounts/:address/recovery-code')
+  @UseGuards(StellarAuthGuard, RateLimit('rcode:save', 10, 3600, 'wallet'))
+  save(@StellarAddress() wallet: string, @BodyReader() body: Reader) {
+    return this.codes.save(wallet, body)
+  }
+
+  @Delete('stellar/accounts/:address/recovery-code')
+  @UseGuards(StellarAuthGuard, RateLimit('rcode:remove', 10, 3600, 'wallet'))
+  remove(@StellarAddress() wallet: string, @BodyReader() body: Reader) {
+    return this.codes.remove(wallet, body)
+  }
+
+  @Post('recovery-code/open')
+  @HttpCode(200)
+  @UseGuards(RateLimit('rcode:open', 20, 600))
+  open(@BodyReader() body: Reader) {
+    return this.codes.open(body)
+  }
+
+  @Post('recovery-code/evm/prepare')
+  @HttpCode(200)
+  @UseGuards(RateLimit('rcode:evm', 30, 600))
+  evmPrepare(@Req() req: Request) {
+    return this.evm.prepareByCode(req)
+  }
+
+  @Post('recovery-code/evm/submit')
+  @HttpCode(200)
+  @UseGuards(RateLimit('rcode:evm', 30, 600))
+  evmSubmit(@Req() req: Request) {
+    return this.evm.submitByCode(req)
+  }
+
+  @Post('recovery-code/btc/info')
+  @HttpCode(200)
+  @UseGuards(RateLimit('rcode:btc', 30, 600))
+  btcInfo(@BodyReader() body: Reader) {
+    return this.codes.btcInfo(body)
+  }
+
+  @Post('recovery-code/btc/broadcast')
+  @HttpCode(200)
+  @UseGuards(RateLimit('rcode:btc', 30, 600))
+  btcBroadcast(@BodyReader() body: Reader) {
+    return this.codes.btcBroadcast(body)
+  }
+
+  @Get('stellar/accounts/:address/email-recovery')
+  @UseGuards(StellarAuthGuard)
+  emailState(@StellarAddress() wallet: string) {
+    return emailRecoveryState(this.ctx, wallet)
+  }
+
+  /** Fixes the email that will recover this wallet, just before its owner adds the email guardian with a passkey. */
+  @Post('stellar/accounts/:address/email-recovery')
+  @HttpCode(200)
+  @UseGuards(StellarAuthGuard, RateLimit('rcm:bind', 10, 3600, 'wallet'))
+  bindEmail(@StellarAddress() wallet: string) {
+    return bindEmail(this.ctx, wallet)
+  }
+
+  /** Whether this server can recover by email at all. Says nothing about any wallet. */
+  @Get('email-recovery')
+  emailOn() {
+    return { enabled: !!stellarNet(this.ctx)?.emailGuardian && !!this.ctx.email }
+  }
+
+  @Post('email-recovery/start')
+  @HttpCode(200)
+  startEmail(@IpHash() ip: string, @BodyReader() body: Reader) {
+    return startEmailRecovery(this.ctx, ip, body(start))
+  }
+
+  @Post('email-recovery/verify')
+  @HttpCode(200)
+  verifyEmail(@IpHash() ip: string, @BodyReader() body: Reader) {
+    return verifyEmailRecovery(this.ctx, ip, body(verify))
+  }
+}

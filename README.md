@@ -113,7 +113,7 @@ trust it with money.
 | CCTP, Stellar ↔ EVM | Built ([`backend/src/service/cctp/`](backend/src/service/cctp/)); a Stellar to Base burn has run on mainnet (above). Off unless `CCTP_ENABLED=1` |
 | NEAR Intents bridge | Built and tested against a stand-in on testnet; mainnet only, off unless `STELLAR_BRIDGE_ENABLED=1`; on in the live app, where small sends have reached Base and Monad |
 | Starknet, Sui | Accounts from the same passkey; Starknet factory on Sepolia (`0x46857072f61ee67d6143903f5e5dddd6f13e7c52f7b4972f284036860e36e3c`), not yet used by the app |
-| Wallets on Base and Monad | Switched on; **no limits or recovery yet** (contract written, not deployed), and sends not yet tried on chain |
+| Wallets on Base and Monad | Switched on; **no limits yet** (contract written, not deployed). A recovery code the person keeps can open them after every device is lost: checked by simulation against the live contracts, not yet used on chain |
 | Bitcoin, Gno.land | Keys made in the browser from the passkey, on devices that support it. Balance, receive and send |
 | Solana | Program on devnet (`FS8swgfEkpwJs865QnXCXabXQCrbe44bz8PHUL8wda6b`) |
 

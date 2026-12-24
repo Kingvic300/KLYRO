@@ -111,9 +111,9 @@ function RecoveryApprove() {
   const [done, setDone] = useState(false)
   useEffect(() => {
     if (!ward) return
-    walletRecovery.get(ward).then(setR, (e) => toast.error('Not found', (e as Error).message))
+    walletRecovery.get(ward, key).then(setR, (e) => toast.error('Not found', (e as Error).message))
     usernames.of(ward).then((x) => setName(x.name), () => {})
-  }, [ward])
+  }, [ward, key])
   const me = myAddress()
   const guarding = !!me && !!r?.networks.stellar?.guardians.includes(me)
   const asked = r?.pending?.publicKey === key

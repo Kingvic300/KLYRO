@@ -15,7 +15,9 @@ import { WALLET_PIN_DIGITS, forgetWalletPin, pinProblem, saveWalletPin, walletPi
 import { useStore } from '../../lib/store'
 import { forgetTapToPay, saveTapToPay, tapToPay } from '../../lib/tapToPay'
 import { useNgnRate } from '../../lib/worth'
-import { isStarknetAddress, isStellarAddress, myAddress, networkOf, secretBytes, walletRecovery, starknetSessionAction, type Sent, newStellarSessionKey, sessionState, short, stellar, type AccountState, type Asset, type StellarAction, type TimelineItem } from '../../lib/stellar'
+import { isStarknetAddress, isStellarAddress, myAddress, networkOf, secretBytes, starknetSessionAction, type Sent, newStellarSessionKey, sessionState, short, stellar, type AccountState, type Asset, type StellarAction, type TimelineItem } from '../../lib/stellar'
+import { EmailRecoveryPanel, saveGuardians, useEmailGuardian } from '../../components/EmailRecovery'
+import { RecoveryCodePanel } from '../../components/RecoveryCode'
 import { AssetPicker } from '../../components/AssetPicker'
 import { SignInSecurity } from './Settings'
 
@@ -79,9 +81,14 @@ function SecurityCenter() {
         </>
       )}
       {tab === 'recovery' && (
-        <div className="lg:col-span-2">
-          <GuardiansPanel state={state} act={act} />
-        </div>
+        <>
+          <EmailRecoveryPanel state={state} act={act} />
+          <RecoveryCodePanel />
+          <div className="lg:col-span-2">
+            {/* Started again when the guardians change elsewhere on this page. */}
+            <GuardiansPanel key={state.recoveryConfig?.guardians.join() ?? ''} state={state} act={act} />
+          </div>
+        </>
       )}
       {tab === 'activity' && (
         <>
@@ -371,6 +378,7 @@ function GuardiansPanel({ state, act }: { state: AccountState; act: Act }) {
   const [threshold, setThreshold] = useState(cfg?.threshold ?? 2)
   const [hours, setHours] = useState(String(cfg ? Math.round(cfg.timelockSecs / 3600) : 48))
   const t = Math.min(threshold, list.length || 1)
+  const klyro = useEmailGuardian()
   return (
     <Panel label="Guardians and recovery" aside={<Users className="size-3.5 text-dim" />}>
       <div className="space-y-4 p-5">
@@ -388,12 +396,12 @@ function GuardiansPanel({ state, act }: { state: AccountState; act: Act }) {
             </Button>
           </div>
         )}
-        <p className="text-sm text-dim">Trusted people on Klyro, or your other wallets. Enough of them together can move your whole wallet to a new sign-in device after a wait you can cancel. Any one can lock it in an emergency. If you lose your fingerprint or face, start at {location.host}/recover-wallet.</p>
+        <p className="text-sm text-dim">Trusted people on Klyro, or your other wallets. Enough of them together can move your Klyro account on Stellar to a new sign-in device, after a wait you can cancel. Any one can lock it in an emergency. Money on Sui follows if enough of them are Klyro wallets. Base, Monad, Bitcoin and Gno.land need the recovery code above. If you lose your fingerprint or face, start at {location.host}/recover-wallet.</p>
         <ul className="divide-y divide-line rounded-xl border border-line">
           {list.length === 0 && <li className="px-4 py-3 text-sm text-dim">No guardians yet. Add a person you trust or another wallet of yours below, so you can get back in if you lose this device.</li>}
           {list.map((g) => (
             <li key={g} className="flex items-center justify-between px-4 py-2.5">
-              <CopyText value={g} display={short(g)} />
+              {g === klyro ? <span className="text-sm">Klyro, with a code sent to your email</span> : <CopyText value={g} display={short(g)} />}
               <button onClick={() => setList(list.filter((x) => x !== g))} className="text-faint hover:text-bad" aria-label="Remove">
                 <Trash2 className="size-4" />
               </button>
@@ -414,13 +422,7 @@ function GuardiansPanel({ state, act }: { state: AccountState; act: Act }) {
           variant="primary"
           className="w-full"
           disabled={Number(hours) < 1 || Number(hours) > 720}
-          onClick={async () => {
-            const timelockSecs = Math.max(600, Number(hours) * 3600)
-            // Guardians who are Klyro wallets guard the Starknet account too, with their own.
-            const map = list.length ? await walletRecovery.accounts(list).catch(() => null) : { items: [] }
-            const sn = (map?.items ?? []).map((x) => x.starknet).filter((x): x is string => !!x)
-            await act({ type: 'set_recovery', guardians: list, threshold: list.length ? t : 0, timelockSecs }, { type: 'set_recovery', guardians: sn, threshold: sn.length ? Math.min(t, sn.length) : 0, timelockSecs })
-          }}
+          onClick={() => saveGuardians(act, list, t, Number(hours) * 3600)}
         >
           Save guardians
         </Button>

@@ -28,8 +28,8 @@ Klyro does not offer stocks, investments, loans or interest.
 - Sui: a Sui address from the same fingerprint or face sign-in, for SUI and USDC on Sui.
 - EVM networks (Base, Monad, Ethereum, Arbitrum, Optimism, Polygon, Avalanche and others): Klyro can
   send USDC out to them from Stellar. On the ones that are switched on, such as Base and Monad, you
-  also have a wallet of your own that can receive and send. Limits, lock and recovery do not apply
-  there.
+  also have a wallet of your own that can receive and send. Limits and lock do not apply there, and
+  guardians cannot recover it: only a recovery code can (see Security).
 - Starknet: in development, not available to users yet.
 - Solana: Klyro's first version ran on Solana devnet; it is not used for accounts now.
 - Bitcoin and Gno.land: a wallet made from your fingerprint or face, on devices that support it (a recent phone
@@ -86,8 +86,10 @@ The live list of networks and what each can do is in "Live facts" below. Trust i
   total, until it expires.
 - Security: Limits (per payment and per day), the allowlist (only pay addresses you approved),
   Lock (freezes every payment until you unlock with your fingerprint or face), Devices and apps (passkeys on
-  other devices, signed-in apps), Sign-in and backup, Recovery (guardians who can help you get back
-  in if you lose every device), and Activity (security events).
+  other devices, signed-in apps), Sign-in and backup, Recovery (what gets you back
+  in if you lose every device: guardians, or a code sent to your email where Klyro has switched that on,
+  for your account on Stellar, after a wait you can cancel; and a recovery code you write down, for Base,
+  Monad, Bitcoin and Gno.land), and Activity (security events).
 - Klyro ID (menu, or Settings): one name, like victor@klyro, that people type or scan to pay you
   instead of an address. One free ID each, kept for good; short names and some words are premium and
   rented by the year, and give nothing extra but the name. You choose which networks it takes money on

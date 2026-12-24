@@ -20,6 +20,7 @@ import {
   getContractAddress,
   http,
   keccak256,
+  pad,
   parseAbi,
   concat,
   toHex,
@@ -71,6 +72,7 @@ export const WALLET_ABI = parseAbi([
   'function execute(address target, uint256 value, bytes data)',
   'function executeBatch((address target, uint256 value, bytes data)[] calls)',
   'function addOwnerPublicKey(bytes32 x, bytes32 y)',
+  'function addOwnerAddress(address owner)',
   'function removeOwnerAtIndex(uint256 index, bytes owner)',
   'function ownerAtIndex(uint256 index) view returns (bytes)',
   'function nextOwnerIndex() view returns (uint256)',
@@ -120,6 +122,9 @@ export function sponsor(ctx: Ctx): Sponsor | null {
 
 /** A passkey as the wallet's owner bytes: abi.encode(x, y), 64 bytes. */
 export const ownerOf = (publicKey: Uint8Array): Hex => `0x${passkeyOwner(publicKey)}`
+/** An address as owner bytes: abi.encode(address), 32 bytes. */
+export const addressOwner = (a: Address): Hex => pad(a.toLowerCase() as Hex, { size: 32 })
+export const isAddressOwner = (o: Hex) => o.length === 66
 export const walletAddressOf = (firstPasskey: Uint8Array) => smartWalletAddress(firstPasskey) as Address
 
 /** The wallet's owners on `n` by index (removed ones are '0x'), or null while it is not deployed there. */
@@ -135,8 +140,11 @@ export async function ownersOn(n: EvmNet, address: Address): Promise<Hex[] | nul
  * The calls that make the wallet's owners match `want` (the wallet's passkeys on Stellar): add the
  * missing, remove the gone. Never removes `keep` (the passkey signing this very operation), so the
  * wallet always has an owner.
+ *
+ * An owner that is an address, not a passkey, is the wallet's recovery code. It is left alone unless `recovery`
+ * says otherwise: an address makes it the only one, null takes it off.
  */
-export function ownerSync(address: Address, current: Hex[], want: Hex[], keep: Hex) {
+export function ownerSync(address: Address, current: Hex[], want: Hex[], keep: Hex, recovery?: Address | null) {
   const lc = (h: Hex) => h.toLowerCase()
   const have = new Set(current.filter((o) => o !== '0x').map(lc))
   const calls: { to: Address; value: bigint; data: Hex }[] = []
@@ -144,8 +152,11 @@ export function ownerSync(address: Address, current: Hex[], want: Hex[], keep: H
     if (have.has(lc(o))) continue
     calls.push({ to: address, value: 0n, data: encodeFunctionData({ abi: WALLET_ABI, functionName: 'addOwnerPublicKey', args: [`0x${o.slice(2, 66)}`, `0x${o.slice(66, 130)}`] }) })
   }
+  if (recovery && !have.has(lc(addressOwner(recovery)))) calls.push({ to: address, value: 0n, data: encodeFunctionData({ abi: WALLET_ABI, functionName: 'addOwnerAddress', args: [recovery] }) })
   const wanted = new Set(want.map(lc))
+  if (recovery) wanted.add(lc(addressOwner(recovery)))
   current.forEach((o, i) => {
+    if (isAddressOwner(o) && recovery === undefined) return
     if (o === '0x' || wanted.has(lc(o)) || lc(o) === lc(keep)) return
     calls.push({ to: address, value: 0n, data: encodeFunctionData({ abi: WALLET_ABI, functionName: 'removeOwnerAtIndex', args: [BigInt(i), o] }) })
   })
@@ -242,6 +253,10 @@ export function walletSignature(ownerIndex: number, authenticatorData: Uint8Arra
   )
   return encodeAbiParameters([{ type: 'tuple', components: [{ name: 'ownerIndex', type: 'uint256' }, { name: 'signatureData', type: 'bytes' }] }], [{ ownerIndex: BigInt(ownerIndex), signatureData: auth }])
 }
+
+/** The wallet's signature by an owner that is an address (the recovery code): a plain 65-byte signature of the hash. */
+export const addressSignature = (ownerIndex: number, signature: Hex): Hex =>
+  encodeAbiParameters([{ type: 'tuple', components: [{ name: 'ownerIndex', type: 'uint256' }, { name: 'signatureData', type: 'bytes' }] }], [{ ownerIndex: BigInt(ownerIndex), signatureData: signature }])
 
 /** Submits a signed operation from Klyro's relayer and waits for it. Simulated first, so a bad one costs nothing. */
 export async function submitOperation(ctx: Ctx, n: EvmNet, op: Op06) {

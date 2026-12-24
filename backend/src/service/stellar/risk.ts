@@ -31,6 +31,8 @@ export interface RiskInput {
 }
 
 const UNLIMITED = 1n << 100n
+/** The shortest wait when an email code alone can start a recovery, in seconds. */
+export const EMAIL_MIN_WAIT = 48 * 3600
 
 /**
  * Address poisoning: a scammer makes an address whose start and end match one you have paid, sends you a
@@ -135,6 +137,9 @@ export function assess(i: RiskInput): Risk[] {
     }
     case 'set_recovery':
       if (a.guardians.length && a.threshold === 1 && a.guardians.length > 1) add('warn', 'threshold_one', 'Any single guardian can start a recovery', 'A threshold of 2 or more protects you if one guardian is compromised.')
+      // Klyro's email guardian alone could otherwise move a wallet before its owner reads the alert.
+      if (n.emailGuardian && a.threshold === 1 && a.guardians.includes(n.emailGuardian.publicKey()) && a.timelockSecs < EMAIL_MIN_WAIT)
+        add('block', 'email_wait', 'Email recovery needs a wait of at least 48 hours', 'It gives you time to see the alert and cancel if the request is not yours. Set a longer wait, or ask for 2 approvals.')
       if (a.guardians.includes(account)) add('block', 'self_guardian', 'The account cannot guard itself', 'Choose other addresses.')
       break
     case 'unlock':

@@ -43,7 +43,7 @@ export async function issueCode(ctx: Ctx, o: Owner & { address: string; purpose:
       [id, o.accountId ?? null, o.stellar ?? null, o.address, o.purpose, o.recoveryId ?? null, digest(ctx.cfg.OTP_PEPPER, id, code), CODE_TTL_SEC],
     )
   })
-  const mail = o.purpose === 'verify_email' ? mails.verifyEmail(ctx.cfg.APP_URL, code) : mails.recoveryCode(ctx.cfg.APP_URL, code, String(o.recoveryId))
+  const mail = o.purpose === 'verify_email' ? mails.verifyEmail(ctx.cfg.APP_URL, code) : o.stellar ? mails.walletRecoveryCode(ctx.cfg.APP_URL, code) : mails.recoveryCode(ctx.cfg.APP_URL, code, String(o.recoveryId))
   try {
     await ctx.email.send({ to: o.address, ...mail })
     metrics.inc('email_codes_sent_total', { purpose: o.purpose })

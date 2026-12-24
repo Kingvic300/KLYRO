@@ -11,6 +11,8 @@ export interface StellarDeployment extends StellarNet {
   denylist: Set<string>
   /** Soroswap router, the AMM a Klyro account swaps XLM and USDC through. */
   swapRouter: string
+  /** Klyro's email guardian, when email recovery is on. */
+  emailGuardian: Keypair | null
 }
 
 const CIRCLE_USDC = {
@@ -25,7 +27,7 @@ let cached: { key: string; net: StellarDeployment | null } | null = null
 
 export function stellarNet(ctx: Ctx): StellarDeployment | null {
   const c = ctx.cfg
-  const key = `${c.STELLAR_NETWORK}|${c.STELLAR_FACTORY_ID}|${c.STELLAR_RPC_URL}`
+  const key = `${c.STELLAR_NETWORK}|${c.STELLAR_FACTORY_ID}|${c.STELLAR_RPC_URL}|${c.STELLAR_EMAIL_GUARDIAN_SECRET ? 'eg' : ''}`
   if (cached?.key === key) return cached.net
   let net: StellarDeployment | null = null
   if (c.STELLAR_FACTORY_ID && c.STELLAR_PAYMASTER_SECRET) {
@@ -42,6 +44,7 @@ export function stellarNet(ctx: Ctx): StellarDeployment | null {
       usdcIssuer,
       usdcSac: new Asset('USDC', usdcIssuer).contractId(passphrase),
       denylist: new Set(c.STELLAR_DENYLIST),
+      emailGuardian: c.STELLAR_EMAIL_GUARDIAN_SECRET && c.EMAIL_PROVIDER !== 'none' ? Keypair.fromSecret(c.STELLAR_EMAIL_GUARDIAN_SECRET) : null,
       swapRouter: c.STELLAR_SWAP_ROUTER ?? SOROSWAP[name],
     }
   }

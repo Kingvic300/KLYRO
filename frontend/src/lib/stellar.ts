@@ -1139,11 +1139,18 @@ export interface EvmPrepared {
 
 export const evmWallet = {
   config: () => call<{ enabled: boolean; networks?: EvmNetwork[] }>('GET', '/v1/evm/wallet/config'),
-  home: (address: string) => call<{ address: string; networks: { id: string; name: string; balances?: Record<string, string>; error?: string }[] }>('GET', `/v1/stellar/accounts/${address}/evm`, undefined, true),
+  home: (address: string) => call<{ address: string; networks: { id: string; name: string; deployed?: boolean; /** The recovery code's address there. */ recovery?: string | null; balances?: Record<string, string>; error?: string }[] }>('GET', `/v1/stellar/accounts/${address}/evm`, undefined, true),
   prepare: (body: { wallet: string; publicKey: string; network: string; to?: string; asset: EvmAsset; amount: string; burn?: { recipient: string } }) => call<EvmPrepared>('POST', '/v1/evm/wallet/prepare', body),
   submit: (id: string, publicKey: string, assertion: Record<string, string>) => call<{ hash: string; explorer: string }>('POST', '/v1/evm/wallet/submit', { id, publicKey, assertion }),
   /** USDC sent here from an EVM wallet through Circle, and where each one is. */
   burns: (address: string) => call<{ items: { id: string; network: string; amount: string; status: 'burning' | 'minting' | 'minted' | 'failed'; burnTx: string; mintTx: string | null; received: string | null; note: string | null; createdAt: string }[] }>('GET', `/v1/stellar/accounts/${address}/evm/burns`, undefined, true),
+}
+
+/** The wallet's passkeys, read from Stellar by this device, as the EVM wallet's owners (0x + x + y). */
+export async function passkeyOwners(wallet: string): Promise<string[]> {
+  const { walletPasskeysOnChain } = await import('@klyro/sdk/verify/sui')
+  // The contract keeps 65-byte keys (04 ‖ x ‖ y).
+  return (await suiCheck((rpcs) => walletPasskeysOnChain(wallet, rpcs))).map((k) => `0x${bytesToHex(k.slice(-64))}`)
 }
 
 /** Checks the operation on this device against what was asked and the passkeys on Stellar, then signs and sends it. */
@@ -1153,10 +1160,7 @@ export async function sendEvm(p: EvmPrepared, asked: { network: EvmNetwork; to?:
   const wallet = myAddress()
   if (!rec || !wallet) throw new StellarError('This device has no fingerprint or face sign-in for Klyro.', 'no_passkey', 400)
   if (!p.id || !p.challenge || !p.op) throw new StellarError('This request cannot be checked on this device. Update Klyro and try again.', 'unverifiable', 400)
-  const [{ checkEvmSend, checkEvmBurn }, { walletPasskeysOnChain }] = await Promise.all([import('@klyro/sdk/verify/evm'), import('@klyro/sdk/verify/sui')])
-  const keys = await suiCheck((rpcs) => walletPasskeysOnChain(wallet, rpcs))
-  // The contract keeps 65-byte keys (04 ‖ x ‖ y); the EVM wallet's owners are x ‖ y.
-  const owners = keys.map((k) => `0x${Array.from(k.slice(-64), (b) => b.toString(16).padStart(2, '0')).join('')}`)
+  const [{ checkEvmSend, checkEvmBurn }, owners] = await Promise.all([import('@klyro/sdk/verify/evm'), passkeyOwners(wallet)])
   try {
     if (asked.burn) checkEvmBurn({ op: p.op, chainId: asked.network.chainId, challenge: p.challenge, amount: asked.amount, recipient: wallet, fee: p.preview.fee.amount, owners })
     else checkEvmSend({ op: p.op, chainId: asked.network.chainId, challenge: p.challenge, to: asked.to!, asset: asked.asset, amount: asked.amount, native: asked.network.native, usdc: asked.network.usdc, fee: p.preview.fee.amount, owners })
@@ -1414,7 +1418,7 @@ async function connectStellarOnce(rec: PasskeyRecord) {
   return address
 }
 
-const assertionWire = (a: Awaited<ReturnType<typeof signChallenge>>) => ({
+export const assertionWire = (a: Awaited<ReturnType<typeof signChallenge>>) => ({
   credentialId: a.credentialId,
   authenticatorData: toB64url(a.authenticatorData),
   clientDataJSON: toB64url(a.clientDataJSON),
@@ -1669,11 +1673,15 @@ export interface WalletRecovery {
   pending: { publicKey: string; at: number } | null
   networks: { stellar: RecoveryPart | null; starknet: RecoveryPart | null }
 }
+/** Whether two base64 P-256 keys are the same one: devices keep 33 bytes, the account contract 65. */
+export const samePasskey = (a: string | null | undefined, b: string) => !!a && bytesToHex(fromB64(a).slice(1, 33)) === bytesToHex(fromB64(b).slice(1, 33))
+
 export const walletRecovery = {
   /** Each wallet's Starknet account (null when the address is not a Klyro wallet). */
   accounts: (wallets: string[]) => call<{ items: { wallet: string; klyro: boolean; starknet: string | null }[] }>('GET', `/v1/wallet/accounts?wallets=${encodeURIComponent(wallets.join(','))}`),
   start: (wallet: string, publicKey: string, credentialId: string) => call<WalletRecovery>('POST', '/v1/wallet/recovery', { wallet, publicKey, credentialId }),
-  get: (wallet: string) => call<WalletRecovery>('GET', `/v1/wallet/recovery/${wallet}`),
+  /** `key`: the device asking, so another person's request does not hide it. */
+  get: (wallet: string, key?: string) => call<WalletRecovery>('GET', `/v1/wallet/recovery/${wallet}${key ? `?key=${encodeURIComponent(key)}` : ''}`),
   execute: (wallet: string) => call<WalletRecovery & { done: string[]; errors: Record<string, string> }>('POST', `/v1/wallet/recovery/${wallet}/execute`, {}),
 }
 

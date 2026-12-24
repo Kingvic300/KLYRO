@@ -6,8 +6,8 @@ import { describe, expect, it } from 'vitest'
 import { Keypair } from '@stellar/stellar-sdk'
 import { encodeFunctionData, parseAbi, parseUnits, type Address, type Hex } from 'viem'
 import { entryPoint06Address, getUserOperationHash } from 'viem/account-abstraction'
-import { CCTP_EVM, CCTP_STELLAR_DOMAIN, CCTP_STELLAR_FORWARDER, cctpBurnCalls, cctpContractBytes32, cctpForwarderHook, checkEvmBurn, checkEvmSend } from '@klyro/sdk/verify/evm'
-import { ownerSync, transferCall, WALLET_ABI, type EvmNet } from '../../src/gateway/evm-wallet'
+import { CCTP_EVM, CCTP_STELLAR_DOMAIN, CCTP_STELLAR_FORWARDER, cctpBurnCalls, cctpContractBytes32, cctpForwarderHook, checkEvmBurn, checkEvmOwners, checkEvmSend } from '@klyro/sdk/verify/evm'
+import { addressOwner, ownerSync, transferCall, WALLET_ABI, type EvmNet } from '../../src/gateway/evm-wallet'
 
 const addr = (c: string) => `0x${c.repeat(40)}` as Address
 const me = addr('1')
@@ -47,6 +47,31 @@ describe('checkEvmSend', () => {
     expect(check([...ownerSync(me, [owner('a'), owner('b')], [owner('a')], owner('a')), ...good])).toThrow(/removes/)
     expect(check(good, { challenge: `0x${'0'.repeat(64)}` })).toThrow(/does not match/)
     expect(check(good, {}, '0x')).toThrow(/gas/)
+  })
+})
+
+describe('checkEvmOwners (the recovery code)', () => {
+  const code = addr('6')
+  const base = { chainId: 8453, sender: me, owners: [owner('a'), owner('b')], fee: '0.05', feeAsset: 'USDC' as const, native: 'ETH', usdc: n.usdc }
+  const own = (calls: Call[], more: object = {}) => () => checkEvmOwners({ ...base, ...prepared(calls), ...more })
+  const charge = usdc(fees, '0.05')
+  const have = [owner('a'), addressOwner(code)]
+  it('accepts setting, replacing and removing the code when that is what was asked', () => {
+    expect(own([...ownerSync(me, [owner('a')], [owner('a')], owner('a'), code), charge], { recovery: code })).not.toThrow()
+    expect(own([...ownerSync(me, have, [owner('a')], owner('a'), addr('7')), charge], { recovery: addr('7') })).not.toThrow()
+    expect(own([...ownerSync(me, have, [owner('a')], owner('a'), null), charge], { recovery: null })).not.toThrow()
+  })
+  it('refuses another address, removing the code unasked, a payment on top, another wallet or fee', () => {
+    expect(own([...ownerSync(me, [owner('a')], [owner('a')], owner('a'), mallory), charge], { recovery: code })).toThrow(/not your recovery code/)
+    expect(own([...ownerSync(me, [owner('a')], [owner('a')], owner('a'), mallory), charge])).toThrow(/not your recovery code/)
+    expect(own([...ownerSync(me, have, [owner('a')], owner('a'), null), charge])).toThrow(/removes your recovery code/)
+    expect(own([charge, usdc(mallory, '1')], { recovery: code })).toThrow(/more than change/)
+    expect(own([charge], { sender: mallory })).toThrow(/different wallet/)
+    expect(own([usdc(fees, '1')])).toThrow(/fee differs/)
+  })
+  it('an ordinary send can neither add nor remove a code', () => {
+    expect(check([...ownerSync(me, [owner('a')], [owner('a')], owner('a'), mallory), ...good])).toThrow(/not your recovery code/)
+    expect(check([...ownerSync(me, have, [owner('a')], owner('a'), null), ...good])).toThrow(/removes your recovery code/)
   })
 })
 

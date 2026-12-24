@@ -25,6 +25,7 @@ import { notFound } from '../exception/errors'
 import { paymasterInvoke, uncompressed } from './stellar/core'
 import { stellarNet } from './stellar/net'
 import { readAccount as readStellar } from './stellar/state'
+import { waitingKey } from './stellar/email-recovery'
 import { changeFeesOwed } from './stellar/wallet'
 import { toUnits } from './stellar/actions'
 import { starknetNet } from './starknet/net'
@@ -144,16 +145,21 @@ export class WalletService {
   async startRecovery(body: Reader) {
     const i = body(z.object({ wallet: walletAddress, publicKey: pubKey, credentialId: z.string().max(1024) }))
     if (!(await this.ctx.db.query('select 1 from stellar_accounts where address = $1', [i.wallet])).rowCount) throw notFound('No Klyro wallet at that address.')
-    await this.ctx.redis.set(`rc:${i.wallet}`, JSON.stringify({ publicKey: i.publicKey, credentialId: i.credentialId, at: Date.now() }), 'EX', RECOVERY_TTL)
-    return this.recovery(i.wallet)
+    const waiting = JSON.stringify({ publicKey: i.publicKey, credentialId: i.credentialId, at: Date.now() })
+    await this.ctx.redis.set(`rc:${i.wallet}`, waiting, 'EX', RECOVERY_TTL)
+    // Also under its own key: anyone can ask to recover a wallet, and must not replace the device the guardians approved.
+    await this.ctx.redis.set(waitingKey(i.wallet, i.publicKey), waiting, 'EX', RECOVERY_TTL)
+    return this.recovery(i.wallet, i.publicKey)
   }
 
   /** Where a wallet's recovery stands, on every network: guardians, approvals, when it can finish. */
-  async recovery(walletParam: string) {
+  async recovery(walletParam: string, device?: string) {
     const wallet = walletAddress.parse(walletParam)
     const st = stellarNet(this.ctx)
     if (!st) throw notFound('Not available.')
-    const raw = await this.ctx.redis.get(`rc:${wallet}`)
+    // Asked about one device: that device's own request, whoever else asked since.
+    const key = device && pubKey.safeParse(device).success ? waitingKey(wallet, device) : `rc:${wallet}`
+    const raw = await this.ctx.redis.get(key)
     const pending = raw ? (JSON.parse(raw) as { publicKey: string; credentialId: string; at: number }) : null
     const s = await readStellar(st, wallet)
     const sn = starknetNet(this.ctx)
@@ -195,7 +201,10 @@ export class WalletService {
         errors.starknet = (e as Error).message.slice(0, 200)
       }
     }
-    const pendingRaw = await ctx.redis.get(`rc:${wallet}`)
+    // The device whose key is now on the account: never just the last one that asked.
+    const taken = s?.newKey
+    const latest = taken ? await ctx.redis.get(`rc:${wallet}`) : null
+    const pendingRaw = taken ? ((await ctx.redis.get(waitingKey(wallet, taken))) ?? (latest && waitingKey(wallet, JSON.parse(latest).publicKey) === waitingKey(wallet, taken) ? latest : null)) : null
     if (done.includes('stellar') && pendingRaw) {
       const p = JSON.parse(pendingRaw) as { publicKey: string; credentialId: string }
       const key = Buffer.from(uncompressed(decodeB64(p.publicKey)))
