@@ -489,8 +489,8 @@ export class StellarService {
   async postPrepare(body: Reader, res: Response) {
     const ctx = this.ctx
     const n = net(ctx)
-    // appFeeFrom 'balance': charge an app's payment fee to its developer balance instead of taking it
-    // from the payment, so the payment stays one plain transfer (what a wallet PIN can sign).
+    // appFeeFrom 'balance' (its old name): take no Klyro fee on an app's payment. Otherwise the fee comes
+    // out of the payment as a second transfer, and a wallet PIN can only sign one.
     const i = body(z.object({ account: stellarAddress, action: stellarAction, requestId: z.string().max(40).optional(), feeMode: z.enum(['auto', 'sponsored', 'usdc', 'later']).default('auto'), appFeeFrom: z.enum(['payment', 'balance']).default('payment') }))
     await assertChainEnabled(ctx, 'stellar', n.name)
     let original = i.action
@@ -613,7 +613,7 @@ export class StellarService {
      * Paying an app's payment request: Klyro's fee (PRICING.paymentFeeBps) comes out of the payment.
      * The payer pays the amount asked; the app receives it less the fee, which goes to Klyro in the
      * same transaction. Not when the payer's allowlist is on without Klyro on it (the contract would
-     * refuse the fee transfer): then it's charged to the developer's balance, as with appFeeFrom 'balance'.
+     * refuse the fee transfer): then no fee is taken, as with appFeeFrom 'balance'.
      */
     // feePaidBy 'payer' (the request's choice): the fee is added on top and the app receives the full amount.
     let appFee: { asset: string; amount: string; app: string; mode: FeePaidBy; transfer: string } | null = null

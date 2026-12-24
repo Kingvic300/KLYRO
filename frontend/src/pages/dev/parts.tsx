@@ -7,6 +7,7 @@ import { Button, cx } from '../../components/ui'
 
 export const API_BASE = 'https://api.klyro.usestakesync.xyz/v1/connect'
 export const usd = (n: number) => `${n < 0 ? '−' : ''}$${Math.abs(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`
+export const percent = (bps: number) => `${bps / 100}%`
 export const plural = (n: number, one: string) => `${n.toLocaleString()} ${one}${n === 1 ? '' : 's'}`
 
 export function PageTitle({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {

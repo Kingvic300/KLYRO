@@ -107,14 +107,14 @@ A request: `{ id, to, asset, requestedAmount, paidAmount, fee, receivedAmount, f
 - **Amounts, named the same in the API and the webhook:**
   - `requestedAmount`: what you asked (null: any amount).
   - `paidAmount`: what the payer paid in total.
-  - `fee`: Klyro's 0.5% taken in the payment ("0" if it was charged to your prepaid balance instead).
+  - `fee`: Klyro's 0.5% taken in the payment ("0" when the payer's wallet couldn't carry it).
   - `receivedAmount`: what reached `to`. Always `paidAmount - fee`.
   - Fulfil the order when `status` is `paid`; book `receivedAmount` as revenue. Don't compute the fee yourself.
 - **Who pays Klyro's 0.5% (`feePaidBy`):**
   - `merchant`: taken from the payment. The payer pays 10, you receive 9.95.
   - `payer`: added on top. The payer pays 10.05, you receive exactly 10. Use this if you check that the exact amount arrived.
   - Left out, the app's default (console) applies; new apps default to `merchant`.
-  - If the payer's wallet can't carry the fee (their allowlist is on without Klyro on it, or they pay with a wallet PIN), it's charged to your prepaid balance instead: you receive the full amount and `fee` is "0", under either setting.
+  - If the payer's wallet can't carry the fee (their allowlist is on without Klyro on it, or they pay with a wallet PIN), no fee is taken: you receive the full amount and `fee` is "0", under either setting.
 - `idempotencyKey`: a retry with the same key returns the same request (`replayed: true`), whatever else the body says. Derive it from your order, e.g. `order-${order.id}`.
 - `metadata`: your JSON, up to 2,000 characters, returned by the API and in every webhook for the request. Use it for your own reference instead of `memo`, which the payer sees.
 - **Refunds:** POST /refunds sends money back to the wallet that paid, as a Klyro payout you fund. The response's `deposit` says what to send where (see "Paying Klyro users"). `amount` defaults to everything not yet refunded; refund in parts if you like, up to `paidAmount`. Each delivered refund adds to `refundedAmount` and sends `payment.refunded`; the request becomes `refunded` once it's all back. Klyro's fee isn't returned.
@@ -173,7 +173,7 @@ Errors reject with `code`: `declined` (the user said no), `cancelled` (they clos
 
 ### Cash out inside your app: `{ action: 'cashout' }`
 
-Opens the user's own Klyro cash-out screen: they choose the bank and naira amount, Klyro shows the account holder's name, and they confirm with their fingerprint or face (their passkey). `amount` (USDC) pre-fills the naira for about that much, Klyro's 0.2% cash-out fee included; the user can change it. Cash-out is from USDC only. It resolves once the cash-out has started (`status` is usually `deposited`); the naira then reaches the bank, usually within minutes. If the bank payout fails, the USDC goes back to their Klyro wallet.
+Opens the user's own Klyro cash-out screen: they choose the bank and naira amount, Klyro shows the account holder's name, and they confirm with their fingerprint or face (their passkey). `amount` (USDC) pre-fills the naira for about that much, Klyro's 0.5% cash-out fee included; the user can change it. Cash-out is from USDC only. It resolves once the cash-out has started (`status` is usually `deposited`); the naira then reaches the bank, usually within minutes. If the bank payout fails, the USDC goes back to their Klyro wallet.
 
 Follow it to tell the user when the naira arrives: your app gets `cashout.<status>` webhooks for cash-outs opened from it, and `GET /v1/connect/cashouts/:orderId` reads one. Both give `{ id, status, amountNgn, amountUsdc, bank: { name, accountLast4 }, paidNgn, refunded, error, createdAt, updatedAt }`, never the account holder's name or full number. Statuses: `awaiting_deposit`, `deposited`, `processing`, `success` (the naira is in the bank), `refund_due`, `refunding`, `refunded`, `failed`, `expired`.
 
@@ -318,10 +318,9 @@ app.post('/klyro/webhook', express.raw({ type: 'application/json' }), (req, res)
 ## Limits, fees and billing
 
 - Naira orders and payouts: from ₦1,000 to ₦500,000 each. Split larger amounts into several orders.
-- Klyro's fee on naira collections and payouts: 0.2% of the USDC, taken inside the payment. Read the live value from `feeBps` on /naira/rate instead of hard-coding it.
-- API calls are free (rate limited). Each payment, naira order, naira payout and Klyro payout made through the app costs $0.01, paid from the app's prepaid USDC balance (topped up in the console).
-- Payment requests: Klyro's 0.5% per payment, paid as `feePaidBy` says (above). Payouts to Klyro users: no fee beyond the $0.01 per transaction.
-- When an app's balance is below zero, GET calls still work, but every other call answers `402` with code `balance_required` until it is topped up.
+- Klyro's fee, taken inside the payment: 0.5% of the USDC on naira collections (the live value is `feeBps` on /naira/rate), and 0.5% on naira payouts, at most 5 USDC (the exact fee is `klyroFeeUsdc` on each payout). Read them instead of hard-coding.
+- API calls are free (rate limited). There is no developer balance and nothing to top up: Klyro's fee is a percentage taken inside each payment.
+- Payment requests: Klyro's 0.5% per payment, paid as `feePaidBy` says (above). Payouts to Klyro users: no fee.
 
 ## API keys
 
@@ -359,7 +358,6 @@ Every error is JSON `{ "error": "<for people>", "code": "<for code>" }` with a m
 | 400 | `invalid_idempotency_key` | The `Idempotency-Key` header must be 8 to 128 letters, digits, dots, colons, dashes or underscores |
 | 409 | `idempotency_in_progress` | A request with this `Idempotency-Key` is still running; retry shortly |
 | 401 | `unauthorized` | Missing, unknown or revoked API key |
-| 402 | `balance_required` | The developer balance is below zero; top up in the console |
 | 403 | `read_only_key` | A read-only key tried to create or change something |
 | 404 | `not_found` | No such route, or no such object for this app |
 | 404 | `not_klyro` | That address or username isn't a Klyro wallet |
@@ -378,7 +376,8 @@ Popup errors (the promise rejects with `code`): `declined` (the user said no), `
 ## Changelog and brand
 
 - Dated changes to amounts, fees, fields and webhooks: https://klyro.usestakesync.xyz/changelog. Changes to amounts, fees or what a field means are announced there at least 30 days ahead; deprecated fields keep working for at least 90 days.
-- Latest (2026-12-16): a payment reported twice is charged and announced once; a repeated Klyro payout idempotencyKey is not charged again.
+- Latest (2026-12-24): the prepaid balance and the $0.01 per transaction are gone. Klyro takes only its percentage, inside each payment. `402 balance_required` is no longer sent.
+- 2026-12-16: a payment reported twice is charged and announced once; a repeated Klyro payout idempotencyKey is not charged again.
 - 2026-12-12: the SDK can verify a Klyro login on your server (sdk/examples/login-server.ts).
 - 2026-12-11: API calls became free and each transaction made through an app costs $0.01, replacing 500 free calls a month and $0.002 per call. This shipped without the 30 days' notice. With the balance below zero, only GET calls work.
 - 2026-12-09: `Idempotency-Key` header on every Connect POST (replayed for 24 hours; 422 `idempotency_conflict`, 409 `idempotency_in_progress`); `GET /v1/connect/payments` and `/v1/connect/payments/:id`.

@@ -1,6 +1,6 @@
 /**
  * The developer console: the developer's own area, outside the wallet app. Signed in with a Klyro account;
- * unlocked once with an invite code; then an overview, a page for each app, and the balance.
+ * unlocked once with an invite code; then an overview and a page for each app.
  */
 import { useMemo, useState } from 'react'
 import { Link, Navigate, Route, Routes } from 'react-router-dom'
@@ -9,7 +9,6 @@ import LockScreen from '../app/LockScreen'
 import Onboard from '../app/Onboard'
 import { PhoneHandoff } from '../../components/PhoneHandoff'
 import { StellarGate, usePrivate } from '../../components/StellarGate'
-import { StellarReviewHost } from '../../components/StellarReview'
 import { toast } from '../../components/Toast'
 import { Button, Field, SkeletonPanel } from '../../components/ui'
 import { useIdleLock, useSessionExpiry } from '../../lib/autoLock'
@@ -17,7 +16,6 @@ import { isPhone } from '../../lib/passkey'
 import { useStore } from '../../lib/store'
 import { devApps, developer, myAddress } from '../../lib/stellar'
 import { AppPage } from './AppPage'
-import { Balance } from './Balance'
 import { DevShell } from './DevShell'
 import { Door } from './Door'
 import { NewApp, type FreshKey } from './NewApp'
@@ -36,7 +34,7 @@ export default function Console() {
   if (!account) return <SignIn />
   if (locked)
     return (
-      <Door title="Unlock your console" text="Your apps, API keys, webhooks and balance are behind this lock.">
+      <Door title="Unlock your console" text="Your apps, API keys and webhooks are behind this lock.">
         <LockScreen place="console" inside />
       </Door>
     )
@@ -80,7 +78,7 @@ function Access() {
   if (status.data?.approved) return <Inside company={status.data.company} />
   if (status.needsSignIn)
     return (
-      <Door title="Confirm it's you" text="One check opens your apps, API keys and balance.">
+      <Door title="Confirm it's you" text="One check opens your apps and API keys.">
         <h2 className="font-display text-3xl font-semibold tracking-tight">Your fingerprint or face</h2>
         <p className="mt-2 text-lg text-dim">After this, unlocking is enough.</p>
         <Button variant="primary" className="mt-8 h-14 w-full text-base!" onClick={status.signIn}><Fingerprint className="size-5" /> Confirm with fingerprint or face</Button>
@@ -88,7 +86,7 @@ function Access() {
     )
   if (status.data) return <Redeem onDone={status.reload} />
   return (
-    <Door title="Developer console" text="Your apps, API keys, webhooks and balance.">
+    <Door title="Developer console" text="Your apps, API keys and webhooks.">
       {status.error ? <LoadError what="your developer access" why={status.error} onRetry={status.reload} /> : <SkeletonPanel rows={3} />}
     </Door>
   )
@@ -162,11 +160,9 @@ function Inside({ company }: { company: string | null }) {
           <Route index element={apps.length ? <Overview apps={apps} billing={billing.data} usage={usage.data} /> : create} />
           <Route path="apps/new" element={create} />
           <Route path="apps/:id/:tab?" element={<AppPage apps={apps} usage={usage.data} billing={billing.data} fresh={fresh} setFresh={setFresh} onChange={reload} />} />
-          <Route path="balance" element={<Balance d={billing.data} onSent={billing.reload} />} />
           <Route path="*" element={<Navigate to="/console" replace />} />
         </Routes>
       )}
-      <StellarReviewHost />
     </DevShell>
   )
 }

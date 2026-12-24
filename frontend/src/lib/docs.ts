@@ -319,7 +319,6 @@ export function verify(rawBody, header, secret) {
       ['invalid_request', '400', 'The body or query is wrong. error says which field.'],
       ['customer_not_verified', '400', 'Verify the person first.'],
       ['unauthorized', '401', 'The API key is missing, unknown or revoked.'],
-      ['balance_required', '402', 'Your developer balance is below zero. Top it up in the console.'],
       ['not_klyro', '404', 'That address or name isn’t a Klyro account.'],
       ['veil_rate_limited', '429', 'Too many calls. Wait for Retry-After.'],
       ['naira_off', '503', 'Naira is off right now.'],
@@ -329,7 +328,7 @@ export function verify(rawBody, header, secret) {
     { h: 'Limits' },
     { p: '600 calls a minute for each app. Naira orders and payouts are ₦1,000 to ₦500,000 each. [llms.txt](/llms.txt) lists the limit on each route.' },
     { h: 'Fees' },
-    { p: 'Calls are free. Each payment, naira order or payout costs $0.01 from your prepaid balance, plus 0.5% on payment requests or 0.2% on naira. Read the naira fee from `feeBps` on `/naira/rate`: it can change.' },
+    { p: 'Klyro takes 0.5%, from inside each payment: payment requests, naira in, and naira out (at most 5 USDC). Calls are free, and there is nothing to top up. Read the naira fee from `feeBps` on `/naira/rate`: it can change.' },
     ],
   },
   {

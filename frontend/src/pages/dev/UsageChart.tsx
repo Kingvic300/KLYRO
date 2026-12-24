@@ -7,8 +7,8 @@ import { plural, usd } from './parts'
 export type Metric = 'transactions' | 'volume' | 'calls'
 type AppUsage = Awaited<ReturnType<typeof devApps.usage>>
 
-/** What the server bills as a transaction (TX_METRICS in service/connect/connect.ts). It also counts reads and lookups, which are not. */
-const BILLED = new Set(['payment', 'naira_order', 'naira_payout', 'klyro_payout'])
+/** What the server counts as a transaction (TX_METRICS in service/connect/connect.ts). It also counts reads and lookups, which are not. */
+const MONEY = new Set(['payment', 'naira_order', 'naira_payout', 'klyro_payout'])
 const DAY = 86_400_000
 const nice = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' })
 const FORMAT: Record<Metric, (n: number) => string> = { transactions: (n) => plural(n, 'transaction'), calls: (n) => plural(n, 'call'), volume: usd }
@@ -22,7 +22,7 @@ export function UsageChart({ usage, metric, what, children }: { usage: AppUsage[
   const byDay = new Map<string, number>()
   for (const u of usage)
     for (const d of u.days) {
-      const v = metric === 'volume' ? (d.metric === 'payment' ? d.amount : 0) : (metric === 'calls' ? d.metric === 'call' : BILLED.has(d.metric)) ? d.count : 0
+      const v = metric === 'volume' ? (d.metric === 'payment' ? d.amount : 0) : (metric === 'calls' ? d.metric === 'call' : MONEY.has(d.metric)) ? d.count : 0
       byDay.set(d.day, (byDay.get(d.day) ?? 0) + v)
     }
   const days = Array.from({ length: 30 }, (_, i) => new Date(Date.now() - (29 - i) * DAY).toISOString().slice(0, 10))

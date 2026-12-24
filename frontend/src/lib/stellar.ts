@@ -452,7 +452,7 @@ export const stellar = {
   create: (publicKey: string, credentialId: string, label: string, ref?: string) => call<{ address: string; tx: string | null; explorer: string | null; deployed: boolean }>('POST', '/v1/stellar/accounts', { publicKey, credentialId, label, device: deviceId(), ...(ref ? { ref } : {}) }),
   /** People who created a wallet from this wallet's invite link. */
   referrals: (address: string) => call<{ count: number; items: { name: string | null; joinedAt: string }[] }>('GET', `/v1/stellar/accounts/${address}/referrals`, undefined, true),
-  /** `appFeeFrom: 'balance'`: an app's payment fee is charged to its developer instead of split off the payment (keeps it one transfer, for a wallet PIN). */
+  /** `appFeeFrom: 'balance'`: no Klyro fee is split off an app's payment (keeps it one transfer, for a wallet PIN). */
   prepare: (account: string, action: StellarAction, requestId?: string, feeMode: FeeMode = 'auto', appFeeFrom: 'payment' | 'balance' = 'payment') =>
     call<Prepared>('POST', '/v1/stellar/prepare', { account, action, requestId, feeMode, appFeeFrom }).then((p) => ({ ...p, request: { account, action } })),
   submit: (id: string, publicKey: string, assertion: Record<string, string>) => call<Sent>('POST', '/v1/stellar/submit', { id, publicKey, assertion }),
@@ -601,8 +601,8 @@ export interface DevApp {
   readKeyPrefix: string | null
   createdAt: string
 }
+/** Klyro's share of each payment, in hundredths of a percent, always taken inside the payment. */
 export interface Pricing {
-  usdPerTransaction: number
   paymentFeeBps: number
 }
 export const devApps = {
@@ -2106,10 +2106,7 @@ export const developer = {
   billing: (address: string) => call<DevBilling>('GET', `/v1/stellar/accounts/${address}/developer/billing`, undefined, true),
 }
 export interface DevBilling {
-  balanceUsd: number
-  topUp: { address: string; memo: string; muxed: string; asset: 'USDC' } | null
-  pricing: Pricing
+  pricing: Pricing & { nairaInFeeBps: number; nairaOutFeeBps: number }
   apps: { id: string; name: string; callsThisMonth: number; transactionsThisMonth: number }[]
-  topups: { usd: number; tx: string; at: string }[]
 }
 

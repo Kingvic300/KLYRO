@@ -60,7 +60,7 @@ function One({ app, tab, usage, billing, fresh, setFresh, onChange }: Props & { 
   }
   const page: Record<string, ReactNode> = {
     '': <Keys app={app} setFresh={setFresh} onChange={onChange} />,
-    usage: <Use app={app} usage={usage} billing={billing} />,
+    usage: <Use app={app} usage={usage} />,
     webhooks: <Webhooks app={app} save={save} />,
     popup: <Popup app={app} save={save} />,
     payments: <Payments app={app} billing={billing} save={save} />,
@@ -142,7 +142,7 @@ function Keys({ app, setFresh, onChange }: { app: DevApp; setFresh: (k: FreshKey
   )
 }
 
-function Use({ app, usage, billing }: { app: DevApp; usage: Usage | null; billing: DevBilling }) {
+function Use({ app, usage }: { app: DevApp; usage: Usage | null }) {
   const [metric, setMetric] = useState<Metric>('transactions')
   const u = usage?.[app.id]
   if (!u) return <div role="status" aria-label="Loading"><Skeleton className="h-10 w-40" /><Skeleton className="mt-8 h-[220px] w-full" /></div>
@@ -155,10 +155,10 @@ function Use({ app, usage, billing }: { app: DevApp; usage: Usage | null; billin
       </section>
       <h2 className="mt-10 font-display text-2xl font-semibold tracking-tight">This month</h2>
       <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-8 lg:grid-cols-4">
-        <Figure label="Transactions" value={u.month.transactions.toLocaleString()} note={`$${billing.pricing.usdPerTransaction} each`} />
+        <Figure label="Transactions" value={u.month.transactions.toLocaleString()} />
         <Figure label="Payment volume" value={usd(u.month.paymentVolumeUsd)} />
         <Figure label="API calls" value={u.month.calls.toLocaleString()} note="Free" />
-        <Figure label="Estimated cost" value={usd(u.month.estimateUsd)} note="From your balance" />
+        <Figure label="Klyro's fees, about" value={usd(u.month.estimateUsd)} note="Already taken from the payments" />
       </dl>
     </>
   )

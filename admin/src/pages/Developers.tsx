@@ -54,8 +54,8 @@ function One({ x, changed }: { x: Developer; changed: () => void }) {
     ['Contact', [x.contact, x.email].filter(Boolean).join(', ') || null],
     ['Website', x.website],
     ['Building', x.use_case],
-    ['Balance', x.balance_usd === null ? null : `$${num(x.balance_usd, 2)}`],
-    ['Top-up memo', x.topup_memo],
+    // Prepaid balances ended on 2026-12-24. One still above zero is the developer's money.
+    ['Old balance to return', Number(x.balance_usd) > 0 ? `$${num(x.balance_usd, 2)}` : null],
     ['Approved', x.approved_at ? when(x.approved_at) : null],
   ]
   return (

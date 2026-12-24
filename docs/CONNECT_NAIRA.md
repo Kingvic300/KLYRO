@@ -120,19 +120,15 @@ Errors are JSON: `{ "error": "…", "code": "…" }`. Common codes: `customer_no
 ## Limits and fees
 
 - From ₦1,000 to ₦500,000 per order.
-- Klyro's fee on collections and payouts: 0.2% of the USDC (`feeBps` from `/naira/rate`), taken inside
-  the payment. The provider may add a small naira fee, included in `amountNgn`.
+- Klyro's fee, taken inside the payment: 0.5% of the USDC on collections (`feeBps` from `/naira/rate`), and
+  0.5% on payouts, at most 5 USDC (`klyroFeeUsdc` on each payout). The provider may add a small naira fee, included in `amountNgn`.
 
-## Prepaid balance
+## What Klyro takes
 
-Each app gets **500 free API calls a month**. After that each call costs **$0.002** ($2 per 1,000),
-taken from your prepaid USDC balance. Payments Klyro users make to your apps through payment requests
-cost **0.5%**. Each request's `feePaidBy` decides who pays it: `merchant` (taken from the payment: on
-10 USDC you receive 9.95) or `payer` (added on top: the payer pays 10.05 and you receive 10). Your
-balance pays it only when the payer's wallet can't carry it (their allowlist is on, or they pay with a
-wallet PIN). Dated changes: [changelog](https://klyro.usestakesync.xyz/changelog). Top up in the [console](https://klyro.usestakesync.xyz/console): from your Klyro
-wallet, or by sending USDC to the address and memo shown there.
-
-When an app is past its free calls and the balance can't pay the next call, the API answers
-`402 balance_required` until you top up.
+API calls are free, and there is no balance to top up. Klyro's fee is a percentage taken inside each payment:
+the naira fees above, and **0.5%** of payments Klyro users make to your
+apps through payment requests. Each request's `feePaidBy` decides who pays the 0.5%: `merchant` (taken from the
+payment: on 10 USDC you receive 9.95) or `payer` (added on top: the payer pays 10.05 and you receive 10). When the
+payer's wallet can't carry it (their allowlist is on, or they pay with a wallet PIN), no fee is taken. Dated
+changes: [changelog](https://klyro.usestakesync.xyz/changelog).
 - Naira payments run on Stellar mainnet only, and every order moves real money.

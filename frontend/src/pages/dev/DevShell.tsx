@@ -1,17 +1,14 @@
 /** The console's own frame once you are in: your apps in a sidebar on desktop, a top bar on phones. Full width. */
 import { useEffect, useState, type ReactNode } from 'react'
 import { NavLink } from 'react-router-dom'
-import { ArrowUpRight, BookOpen, CircleDollarSign, FileText, LayoutDashboard, List, Lock, Plus, Wallet } from 'lucide-react'
+import { ArrowUpRight, BookOpen, FileText, LayoutDashboard, List, Lock, Plus, Wallet } from 'lucide-react'
 import { Logo } from '../../components/Logo'
 import { CopyText, ThemeToggle, cx } from '../../components/ui'
 import { lock } from '../../lib/store'
 import type { DevApp } from '../../lib/stellar'
 import { API_BASE, AppTile } from './parts'
 
-const NAV = [
-  { to: '/console', label: 'Overview', icon: LayoutDashboard, end: true },
-  { to: '/console/balance', label: 'Balance', icon: CircleDollarSign },
-]
+const NAV = [{ to: '/console', label: 'Overview', icon: LayoutDashboard, end: true }]
 const READ = [
   { href: '/docs', label: 'Docs', icon: BookOpen },
   { href: '/docs/api', label: 'API reference', icon: List },
@@ -102,7 +99,7 @@ export function DevShell({ company, apps, children }: { company: string | null; 
           </div>
         </div>
         <nav aria-label="Console" className="flex gap-6 px-5">
-          {[...NAV, { to: '/docs', label: 'Docs', end: true }, { to: '/app', label: 'Wallet', end: true }].map((n) => (
+          {[...NAV, { to: '/console/apps/new', label: 'New app', end: true }, { to: '/docs', label: 'Docs', end: true }, { to: '/app', label: 'Wallet', end: true }].map((n) => (
             <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => cx('flex h-11 items-center border-b-[3px] text-[15px] font-medium', isActive ? 'border-acid text-fg' : 'border-transparent text-dim')}>{n.label}</NavLink>
           ))}
         </nav>

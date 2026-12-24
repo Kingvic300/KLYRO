@@ -174,8 +174,8 @@ export async function markPaid(ctx: Ctx, n: StellarDeployment, id: string, payer
   // The same payment reported twice (a retry, a replayed submit) is charged and announced once.
   const again = p?.was_status === 'paid'
   const paid = p?.paid_amount ?? p?.amount ?? null
-  // Klyro's fee came with the payment, or (allowlist, wallet PIN) is charged to the developer's balance.
-  if (p?.app_id && !again) await meter(ctx, p.app_id, 'payment', p.asset === 'USDC' ? Number(paid ?? 0) : Number(paid ?? 0) * ((await usdPrice(ctx, 'stellar')) ?? 0), { feeTaken: !!klyroFee })
+  // Klyro's fee came inside the payment. When it couldn't (allowlist, wallet PIN), nobody is charged for it later.
+  if (p?.app_id && !again) await meter(ctx, p.app_id, 'payment', p.asset === 'USDC' ? Number(paid ?? 0) : Number(paid ?? 0) * ((await usdPrice(ctx, 'stellar')) ?? 0))
   if (p?.webhook_url && !again) await enqueueWebhook(ctx, p.webhook_url, p.webhook_secret, 'payment.confirmed', webhookRequest(p, n.name))
   await event(ctx, { address: baseAccount(p.to_address), kind: 'request', title: `Payment request paid: ${paid ?? ''} ${p.asset}`.replace('  ', ' '), detail: { requestId: id, from: payer }, txHash: hash })
   // A cash-out or bridge paid to Klyro: send the amount on now (or pay the user back).

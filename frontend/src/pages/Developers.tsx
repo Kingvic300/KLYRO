@@ -23,7 +23,7 @@ const card = 'rounded-[22px] bg-panel text-fg shadow-[var(--k-shadow)] sm:rounde
 const FAQ = [
   { q: 'What do I need to start?', a: 'An invite. Request access and tell us what you are building. Once you are in, make an app in the console and copy its API key.' },
   { q: 'Is there a test mode?', a: 'No. There is no sandbox, so every call that pays moves real money. Start with small amounts.' },
-  { q: 'What does it cost?', a: 'Calls are free. Each payment, naira order or payout costs $0.01 from your prepaid balance, plus 0.5% on payment requests or 0.2% on naira.' },
+  { q: 'What does it cost?', a: '0.5% of each payment request, naira collection and naira payout (at most 5 USDC on a payout), taken from inside the payment. Calls are free, and there is nothing to top up.' },
   { q: 'Does Klyro hold my money?', a: 'Payment requests pay your own Stellar address. Payouts work differently: you send Klyro the USDC and it pays the person. If a payout fails, you get it all back.' },
   { q: 'Is there an SDK?', a: 'Not yet. The API is plain HTTP with JSON, so any language can call it. The docs have examples in cURL, TypeScript, Python and Go.' },
   { q: 'Has Klyro been audited?', a: 'No. Keep amounts small. The Proof page lists what you can check yourself.' },

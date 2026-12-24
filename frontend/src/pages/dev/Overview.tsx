@@ -1,4 +1,4 @@
-/** The console's first page: what is left to set up, 30 days of activity across every app, the balance, and the apps. */
+/** The console's first page: what is left to set up, 30 days of activity across every app, what Klyro takes, and the apps. */
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, Check, Plus } from 'lucide-react'
@@ -6,7 +6,7 @@ import { Snippet } from '../../components/Snippet'
 import { Segmented, Skeleton, cx } from '../../components/ui'
 import type { DevApp, DevBilling, devApps } from '../../lib/stellar'
 import { UsageChart, type Metric } from './UsageChart'
-import { API_BASE, AppTile, PageTitle, plural, usd } from './parts'
+import { API_BASE, AppTile, PageTitle, percent, plural } from './parts'
 
 export type Usage = Record<string, Awaited<ReturnType<typeof devApps.usage>>>
 
@@ -18,33 +18,31 @@ export const FIRST_CALL = [
 
 export function Overview({ apps, billing, usage }: { apps: DevApp[]; billing: DevBilling; usage: Usage | null }) {
   const [metric, setMetric] = useState<Metric>('transactions')
+  const p = billing.pricing
+  const fees = [
+    ['Payment requests', percent(p.paymentFeeBps)],
+    ['Naira in', percent(p.nairaInFeeBps)],
+    ['Naira to a bank', percent(p.nairaOutFeeBps)],
+    ['API calls', 'Free'],
+  ]
   const month = (id: string) => billing.apps.find((a) => a.id === id)
-  const paused = billing.balanceUsd < 0
   const called = billing.apps.some((a) => a.callsThisMonth > 0) || Object.values(usage ?? {}).some((u) => u.days.some((d) => d.metric === 'call'))
   const first = apps[0]!
   const todo = [
     { done: true, title: 'Make an app', to: `/console/apps/${first.id}` },
     { done: called, title: 'Make your first call', to: '#first-call' },
     { done: apps.some((a) => a.webhookUrl), title: 'Add a webhook', to: `/console/apps/${first.id}/webhooks` },
-    { done: billing.topups.length > 0 || billing.balanceUsd > 0, title: 'Top up your balance', to: '/console/balance' },
   ]
   const left = todo.filter((t) => !t.done).length
   return (
     <>
       <PageTitle title="Overview" action={<Link to="/console/apps/new" className="inline-flex h-11 items-center gap-2 rounded-full bg-acid px-6 font-semibold text-on-acid hover:bg-acid-hi"><Plus className="size-[18px]" /> New app</Link>} />
 
-      {paused && (
-        <div role="alert" className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-hero bg-bad/10 px-6 py-5">
-          <p className="max-w-[70ch]"><b className="font-semibold text-bad">New payments are paused.</b> Your balance is below zero, so the API answers 402 to anything new. Lookups still work.</p>
-          <Link to="/console/balance" className="inline-flex h-11 items-center rounded-full bg-fg px-6 font-semibold text-ink">Top up</Link>
-        </div>
-      )}
-
       {/* Wait for the usage before saying that no call was made. */}
       {usage && left > 0 && (
         <section aria-label="Set up" className="mb-6 rounded-hero border border-line p-6 sm:p-8">
           <h2 className="font-display text-xl font-semibold tracking-tight">{left === 1 ? 'One step left' : `${left} steps left`}</h2>
-          <ol className="mt-4 grid gap-x-8 sm:grid-cols-2 2xl:grid-cols-4">
+          <ol className="mt-4 grid gap-x-8 sm:grid-cols-3">
             {todo.map((t) => {
               const body = (
                 <>
@@ -73,13 +71,17 @@ export function Overview({ apps, billing, usage }: { apps: DevApp[]; billing: De
             <div role="status" aria-label="Loading"><Skeleton className="h-10 w-40" /><Skeleton className="mt-8 h-[220px] w-full" /></div>
           )}
         </section>
-        <section aria-label="Balance" className="theme-dark flex flex-col rounded-hero bg-panel p-6 text-fg sm:p-8">
-          <h2 className="text-dim">Balance</h2>
-          <p className={cx('mt-1 font-display text-5xl font-semibold tracking-tight tabular-nums', paused && 'text-bad')}>{usd(billing.balanceUsd)}</p>
-          <p className="mt-3 text-dim">
-            {billing.balanceUsd >= billing.pricing.usdPerTransaction ? `Enough for about ${plural(Math.floor(billing.balanceUsd / billing.pricing.usdPerTransaction), 'transaction')}.` : 'It pays for the transactions your apps make.'} API calls are free.
-          </p>
-          <Link to="/console/balance" className="mt-auto inline-flex h-12 items-center justify-center rounded-full bg-acid font-semibold text-on-acid hover:bg-acid-hi max-xl:mt-6">Top up</Link>
+        <section aria-label="What Klyro takes" className="theme-dark flex flex-col rounded-hero bg-panel p-6 text-fg sm:p-8">
+          <h2 className="font-display text-xl font-semibold tracking-tight">What Klyro takes</h2>
+          <dl className="mt-5 divide-y divide-line border-y border-line">
+            {fees.map(([k, v]) => (
+              <div key={k} className="flex items-baseline justify-between gap-4 py-3">
+                <dt className="text-dim">{k}</dt>
+                <dd className="font-display text-2xl font-semibold tabular-nums">{v}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="mt-auto pt-5 text-dim">Taken from inside each payment. Nothing to top up.</p>
         </section>
       </div>
 
