@@ -1,18 +1,21 @@
+/** The console's own frame once you are in: your apps in a sidebar on desktop, a top bar on phones. Full width. */
 import { useEffect, useState, type ReactNode } from 'react'
 import { NavLink } from 'react-router-dom'
-import { ArrowUpRight, BookOpen, Bot, FileText, LayoutDashboard, Send, Wallet } from 'lucide-react'
+import { ArrowUpRight, BookOpen, CircleDollarSign, FileText, LayoutDashboard, List, Lock, Plus, Wallet } from 'lucide-react'
 import { Logo } from '../../components/Logo'
 import { CopyText, ThemeToggle, cx } from '../../components/ui'
-import { API_BASE } from './Billing'
+import { lock } from '../../lib/store'
+import type { DevApp } from '../../lib/stellar'
+import { API_BASE, AppTile } from './parts'
 
 const NAV = [
-  { to: '/console', label: 'Console', icon: LayoutDashboard },
-  { to: '/docs', label: 'Docs', icon: BookOpen, end: true },
-  { to: '/developers/apply', label: 'Request access', icon: Send },
+  { to: '/console', label: 'Overview', icon: LayoutDashboard, end: true },
+  { to: '/console/balance', label: 'Balance', icon: CircleDollarSign },
 ]
-const RESOURCES = [
-  { href: 'https://github.com/Kingvic300/KLYRO/blob/main/docs/CONNECT_NAIRA.md', label: 'Naira guide', icon: FileText },
-  { href: '/llms.txt', label: 'llms.txt', icon: Bot },
+const READ = [
+  { href: '/docs', label: 'Docs', icon: BookOpen },
+  { href: '/docs/api', label: 'API reference', icon: List },
+  { href: '/llms.txt', label: 'llms.txt for AI', icon: FileText },
 ]
 
 type ApiStatus = 'checking' | 'up' | 'down' | 'unknown'
@@ -29,88 +32,83 @@ function useApiStatus() {
 }
 const STATUS: Record<ApiStatus, { dot: string; text: string }> = {
   checking: { dot: 'bg-faint', text: 'Checking the API…' },
-  up: { dot: 'bg-mint', text: 'API up, Stellar mainnet' },
-  down: { dot: 'bg-bad', text: 'API not responding' },
+  up: { dot: 'bg-mint', text: 'The API is up' },
+  down: { dot: 'bg-bad', text: 'The API is not responding' },
   unknown: { dot: 'bg-faint', text: "Couldn't check the API" },
 }
 
-/** The developer area's own frame, separate from the wallet: a sidebar on desktop, a top bar on phones. Full width. */
-export function DevShell({ children }: { children: ReactNode; wide?: boolean }) {
-  const link = ({ isActive }: { isActive: boolean }) =>
-    cx(
-      'relative flex h-10 items-center gap-3 rounded-xl px-3 text-sm transition-colors',
-      isActive ? 'bg-raise font-semibold text-fg before:absolute before:inset-y-2.5 before:-left-4 before:w-1 before:rounded-r-full before:bg-acid' : 'text-dim hover:bg-raise/60 hover:text-fg',
-    )
-  const api = STATUS[useApiStatus()]
-  const up = api === STATUS.up
-  return (
-    <div className="min-h-dvh lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]">
-      {/* Desktop sidebar */}
-      <aside className="sticky top-0 hidden h-dvh flex-col border-r border-line bg-panel px-4 py-5 lg:flex">
-        <div className="flex items-center gap-2 px-2">
-          <Logo to="/console" />
-          <span className="rounded-full bg-raise px-2 py-0.5 text-xs font-medium text-dim">Developers</span>
-        </div>
+const row = 'flex min-h-10 items-center gap-3 rounded-xl px-3 text-[15px] transition-colors'
+const link = ({ isActive }: { isActive: boolean }) => cx(row, isActive ? 'bg-raise font-semibold text-fg' : 'text-dim hover:bg-raise/60 hover:text-fg')
 
-        <nav className="mt-8 space-y-1" aria-label="Developer">
+export function DevShell({ company, apps, children }: { company: string | null; apps?: DevApp[]; children: ReactNode }) {
+  const api = STATUS[useApiStatus()]
+  return (
+    <div className="min-h-dvh lg:grid lg:grid-cols-[17rem_minmax(0,1fr)]">
+      <aside className="sticky top-0 hidden h-dvh flex-col gap-8 overflow-y-auto border-r border-line bg-panel px-4 py-5 lg:flex">
+        <div className="px-3">
+          <Logo to="/console" />
+          <p className="mt-1.5 truncate text-sm text-dim">{company ?? 'Developer console'}</p>
+        </div>
+        <nav aria-label="Console" className="space-y-1">
           {NAV.map((n) => (
             <NavLink key={n.to} to={n.to} end={n.end} className={link}>
-              <n.icon className="size-4" /> {n.label}
+              <n.icon className="size-[18px]" /> {n.label}
             </NavLink>
           ))}
         </nav>
-
-        <p className="micro mt-8 px-3">Resources</p>
-        <ul className="mt-2 space-y-1">
-          {RESOURCES.map((r) => (
-            <li key={r.href}>
-              <a href={r.href} target={r.href.startsWith('http') ? '_blank' : undefined} rel="noreferrer" className="group flex h-10 items-center gap-3 rounded-xl px-3 text-sm text-dim transition-colors hover:bg-raise/60 hover:text-fg">
-                <r.icon className="size-4" /> <span className="flex-1">{r.label}</span>
-                <ArrowUpRight className="size-3.5 opacity-0 transition-opacity group-hover:opacity-60" />
-              </a>
-            </li>
-          ))}
-        </ul>
-
-        <div className="mt-auto space-y-3">
-          <div className="space-y-2 rounded-2xl bg-raise p-3.5">
-            <p className="flex items-center gap-2 text-xs font-medium">
-              <span className="relative flex size-2">
-                {up && <span className="absolute inset-0 animate-ping rounded-full bg-mint/60" />}
-                <span className={cx('relative size-2 rounded-full', api.dot)} />
-              </span>
-              {api.text}
-            </p>
-            <CopyText value={API_BASE} display={API_BASE.replace('https://', '')} className="max-w-full text-xs text-dim" />
-          </div>
-          <div className="flex items-center justify-between gap-2 border-t border-line pt-3">
-            <NavLink to="/app" className="flex h-10 items-center gap-3 rounded-xl px-3 text-sm text-dim hover:bg-raise/60 hover:text-fg">
-              <Wallet className="size-4" /> Your wallet
+        <nav aria-label="Apps">
+          <p className="mb-2 px-3 text-sm font-semibold">Apps</p>
+          <div className="space-y-1">
+            {apps?.map((a) => (
+              <NavLink key={a.id} to={`/console/apps/${a.id}`} className={link}>
+                <AppTile name={a.name} className="size-6 rounded-lg text-xs" /> <span className="truncate">{a.name}</span>
+              </NavLink>
+            ))}
+            <NavLink to="/console/apps/new" className={link}>
+              <span className="grid size-6 place-items-center rounded-lg border border-line-strong"><Plus className="size-3.5" /></span> New app
             </NavLink>
+          </div>
+        </nav>
+        <nav aria-label="Reading">
+          <p className="mb-2 px-3 text-sm font-semibold">Read</p>
+          <div className="space-y-1">
+            {READ.map((r) => (
+              <a key={r.href} href={r.href} target="_blank" rel="noreferrer" className={cx(row, 'text-dim hover:bg-raise/60 hover:text-fg')}>
+                <r.icon className="size-[18px]" /> <span className="flex-1">{r.label}</span> <ArrowUpRight className="size-3.5 text-faint" />
+              </a>
+            ))}
+          </div>
+        </nav>
+        <div className="mt-auto space-y-3">
+          <div className="px-3">
+            <p className="flex items-center gap-2 text-sm"><span aria-hidden className={cx('size-2 rounded-full', api.dot)} /> {api.text}</p>
+            <CopyText value={API_BASE} display={API_BASE.replace('https://', '')} className="mt-1 max-w-full text-xs text-dim" />
+          </div>
+          <div className="flex items-center border-t border-line pt-3">
+            <NavLink to="/app" className={cx(row, 'flex-1 text-dim hover:bg-raise/60 hover:text-fg')}><Wallet className="size-[18px]" /> Your wallet</NavLink>
+            <button type="button" onClick={() => lock()} title="Lock" aria-label="Lock the console" className="grid size-10 place-items-center rounded-full text-dim hover:bg-raise hover:text-fg"><Lock className="size-[17px]" /></button>
             <ThemeToggle />
           </div>
         </div>
       </aside>
 
-      {/* Phone top bar */}
-      <header className="sticky top-0 z-20 border-b border-line bg-panel/90 backdrop-blur lg:hidden">
-        <div className="flex h-14 items-center gap-2 px-4">
+      <header className="sticky top-0 z-20 border-b border-line bg-panel lg:hidden">
+        <div className="flex h-14 items-center gap-1 px-5">
           <Logo to="/console" />
-          <span className="rounded-full bg-raise px-2 py-0.5 text-xs font-medium text-dim">Developers</span>
-          <div className="ml-auto">
-            <ThemeToggle />
+          <span className="ml-2 min-w-0 truncate text-sm text-dim">{company ?? 'Console'}</span>
+          <div className="ml-auto flex shrink-0">
+            <button type="button" onClick={() => lock()} aria-label="Lock the console" className="grid size-10 place-items-center rounded-full text-dim"><Lock className="size-[17px]" /></button>
+            <ThemeToggle className="size-10" />
           </div>
         </div>
-        <nav className="flex flex-wrap gap-1 px-3 pb-2">
-          {NAV.map((n) => (
-            <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => cx('shrink-0 rounded-full px-3 py-1.5 text-sm', isActive ? 'bg-fg text-ink' : 'text-dim')}>
-              {n.label}
-            </NavLink>
+        <nav aria-label="Console" className="flex gap-6 px-5">
+          {[...NAV, { to: '/docs', label: 'Docs', end: true }, { to: '/app', label: 'Wallet', end: true }].map((n) => (
+            <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => cx('flex h-11 items-center border-b-[3px] text-[15px] font-medium', isActive ? 'border-acid text-fg' : 'border-transparent text-dim')}>{n.label}</NavLink>
           ))}
         </nav>
       </header>
 
-      <main className="min-w-0 px-5 py-8 sm:px-8 lg:px-12 lg:py-10">{children}</main>
+      <main data-no-motion className="min-w-0 px-5 py-8 sm:px-8 lg:px-10 lg:py-10 2xl:px-14">{children}</main>
     </div>
   )
 }

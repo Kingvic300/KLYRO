@@ -43,9 +43,9 @@ import { useStellarState } from '../../components/StellarGate'
 import { useStarknetState, useWalletBalances } from '../../components/StarknetState'
 import { sui } from '../../lib/stellar'
 import { fmtUsd } from '../../lib/solana'
-import { getState, lock, sessionExpired, setState, useStore } from '../../lib/store'
+import { getState, lock, setState, useStore } from '../../lib/store'
+import { useIdleLock, useSessionExpiry } from '../../lib/autoLock'
 import { digitToAmount, SHORTCUTS, typing } from '../../lib/shortcuts'
-import { toast } from '../../components/Toast'
 import LockScreen from './LockScreen'
 import CreatePin, { pinAsked } from './CreatePin'
 import { hasUnlockPin } from '../../lib/unlockPin'
@@ -291,45 +291,6 @@ function MenuSheet({ here, onGo, onClose }: { here?: Item; onGo: (to: string) =>
       </motion.div>
     </>
   )
-}
-
-/** Locks when the sign-in reaches its time limit, even if the page is in use. */
-function useSessionExpiry(active: boolean) {
-  useEffect(() => {
-    if (!active) return
-    const check = () => {
-      const s = getState()
-      if (s.account && !s.locked && sessionExpired(s)) {
-        lock('auto')
-        toast.info('Signed out for safety', `Your ${s.sessionMinutes >= 60 ? `${s.sessionMinutes / 60}-hour` : `${s.sessionMinutes}-minute`} sign-in ended. Unlock to keep going.`)
-      }
-    }
-    check()
-    const t = setInterval(check, 30_000)
-    const vis = () => document.visibilityState === 'visible' && check()
-    document.addEventListener('visibilitychange', vis)
-    return () => {
-      clearInterval(t)
-      document.removeEventListener('visibilitychange', vis)
-    }
-  }, [active])
-}
-
-function useIdleLock(minutes: number, active: boolean) {
-  useEffect(() => {
-    if (!active) return
-    let t = setTimeout(() => lock('auto'), minutes * 60_000)
-    const reset = () => {
-      clearTimeout(t)
-      t = setTimeout(() => lock('auto'), minutes * 60_000)
-    }
-    const ev = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const
-    ev.forEach((e) => window.addEventListener(e, reset, { passive: true }))
-    return () => {
-      clearTimeout(t)
-      ev.forEach((e) => window.removeEventListener(e, reset))
-    }
-  }, [minutes, active])
 }
 
 /** The networks this wallet can be paid on, for links into Receive. */

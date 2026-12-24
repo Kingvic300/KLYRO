@@ -98,7 +98,7 @@ const router = createBrowserRouter([
   { path: '/docs/:page', element: <Docs />, errorElement: <RouteError /> },
   { path: '/developers/:page', element: <OldDocs />, errorElement: <RouteError /> },
   { path: '/developers/apply', element: <DevApply />, errorElement: <RouteError /> },
-  { path: '/console', element: <Console />, errorElement: <RouteError /> },
+  { path: '/console/*', element: <Console />, errorElement: <RouteError /> },
   { path: '/recover', element: <Recover />, errorElement: <RouteError /> },
   { path: '/recover-code', element: <RecoverWithCode />, errorElement: <RouteError /> },
   { path: '/recover-wallet', element: <RecoverWallet />, errorElement: <RouteError /> },

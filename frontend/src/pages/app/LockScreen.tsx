@@ -78,7 +78,8 @@ function Key({ k, onPress, disabled }: { k: string; onPress: () => void; disable
   )
 }
 
-export default function LockScreen() {
+/** `place`: what opens after unlocking. `inside`: shown in part of a page instead of filling the screen. */
+export default function LockScreen({ place = 'wallet', inside }: { place?: string; inside?: boolean }) {
   const account = useStore((s) => s.account)!
   const minutes = useStore((s) => s.sessionMinutes)
   const [pin, setPin] = useState('')
@@ -217,7 +218,7 @@ export default function LockScreen() {
   }, [press, usesPin])
 
   return (
-    <div className="relative grid min-h-dvh place-items-center overflow-hidden px-5 py-10">
+    <div className={cx('relative grid w-full place-items-center', !inside && 'min-h-dvh overflow-hidden px-5 py-10')}>
       <motion.div
         variants={stage}
         initial={calm ? false : 'hidden'}
@@ -249,7 +250,7 @@ export default function LockScreen() {
             </motion.h1>
           </AnimatePresence>
         </motion.div>
-        <motion.p variants={rise} className="mt-1.5 text-dim">{ok ? 'Opening your wallet…' : usesPin ? `Enter your ${digits}-digit PIN` : onPhone ? 'Unlock from your phone' : 'Confirm it’s you to open your wallet'}</motion.p>
+        <motion.p variants={rise} className="mt-1.5 text-dim">{ok ? `Opening your ${place}…` : usesPin ? `Enter your ${digits}-digit PIN` : onPhone ? 'Unlock from your phone' : `Confirm it’s you to open your ${place}`}</motion.p>
 
         {usesPin ? (
           <>

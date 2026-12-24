@@ -41,11 +41,12 @@ const promises = [
   { title: 'No gas tokens needed', body: 'Each payment carries its own small network fee (from $0.01), paid in USDC or the coin you send. You never need to buy SOL, ETH or any other gas token first.' },
 ]
 
-export default function Onboard() {
+/** `here`: start with this computer's own fingerprint or face, not the phone. `onBack`: shown instead of the link to the public site. */
+export default function Onboard({ here, onBack }: { here?: boolean; onBack?: () => void }) {
   const [label, setLabel] = useState('')
   const [busy, setBusy] = useState(false)
   const [caps, setCaps] = useState<Capabilities | null>(null)
-  const [method, setMethod] = useState<Method>(isPhone() ? 'passkey' : 'phone')
+  const [method, setMethod] = useState<Method>(isPhone() || here ? 'passkey' : 'phone')
   const [steps, setSteps] = useState<Step[] | null>(null)
   const [unlocking, setUnlocking] = useState<string | null>(null)
   const [unlockPin, setUnlockPin] = useState('')
@@ -61,9 +62,9 @@ export default function Onboard() {
     capabilities().then((c) => {
       setCaps(c)
       // Laptops and desktops never open a passkey prompt of their own: they hand off to the phone. A phone with no passkey support does too.
-      if (!isPhone() || !c.webauthn || !c.platform) setMethod('phone')
+      if ((!isPhone() && !here) || !c.webauthn || (isPhone() && !c.platform)) setMethod('phone')
     })
-  }, [])
+  }, [here])
 
   const mark = (i: number, state: Step['state']) => setSteps((s) => s && s.map((x, j) => (j === i ? { ...x, state } : x)))
   const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -237,9 +238,15 @@ export default function Onboard() {
       <header className="flex h-16 items-center justify-between px-5 sm:px-8 2xl:px-16">
         <Logo />
         <div className="flex items-center gap-2">
-          <Link to="/" className="hidden items-center gap-1.5 rounded-full px-3 py-2 text-sm text-dim hover:text-fg sm:flex">
-            <ArrowLeft className="size-4" /> Back to site
-          </Link>
+          {onBack ? (
+            <button type="button" onClick={onBack} className="flex items-center gap-1.5 rounded-full px-3 py-2 text-sm text-dim hover:text-fg">
+              <ArrowLeft className="size-4" /> Back
+            </button>
+          ) : (
+            <Link to="/" className="hidden items-center gap-1.5 rounded-full px-3 py-2 text-sm text-dim hover:text-fg sm:flex">
+              <ArrowLeft className="size-4" /> Back to site
+            </Link>
+          )}
           <ThemeToggle />
         </div>
       </header>

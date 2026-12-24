@@ -34,6 +34,8 @@ export const CHANGELOG: Entry[] = [
       app('added', 'Pages for payment links, security and proof', 'Each has its own page now, linked at the top of the site. Security says what protects your money on each network and what does not. Proof says what each check does not prove.', { line: 'What protects your money on each network, and what does not.', to: '/security' }),
       app('changed', 'Public pages move with you', 'The orange stroke crosses the one name you are reading and leaves it as you move on. Scrolling is smoother. The payment link, security, proof and developer pages each open with their own drawing, and on a large screen you scroll through it.'),
       { area: 'connect', kind: 'changed', title: 'New developer page and docs', body: 'The developer page shows what the API does and leads to a key. The docs moved to /docs, with their own search, tabs, a Copy page button, every route on one page and examples in four languages. Old links still work. No route changed.' },
+      { area: 'connect', kind: 'changed', title: 'New developer console', body: 'You sign in and unlock on the console itself. Each app has its own page for keys, usage, webhooks, popup websites, payments and settings, and your balance has its own page. Replacing a key now asks first. No route changed.' },
+      { area: 'connect', kind: 'fixed', title: 'Topping up from your Klyro account', body: 'The Top up button in the console did nothing. It opens the payment now. The daily chart also counted some API calls twice, and no longer does. Your bill was never affected.' },
       app('fixed', 'What guardians cover', 'The guardians screen said they could move your whole wallet. They move your account on Stellar, and it now says so.'),
     ],
   },

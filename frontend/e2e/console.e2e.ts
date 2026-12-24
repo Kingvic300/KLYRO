@@ -59,20 +59,20 @@ async function main() {
     await page.waitForFunction(() => !!JSON.parse(localStorage.getItem('klyro.v1') ?? '{}').stellar?.address, null, { timeout: 90_000 })
     await page.goto('/console')
     // One passkey check per tab before the console reads developer access.
-    await page.getByRole('button', { name: 'Confirm with passkey' }).click({ timeout: 30_000 })
+    await page.getByRole('button', { name: 'Confirm with fingerprint or face' }).click({ timeout: 30_000 })
     await page.getByLabel('Invite code').fill('KLY-AAAA-BBBB')
-    await page.getByRole('button', { name: 'Unlock the console' }).click()
+    await page.getByRole('button', { name: 'Open the console' }).click()
     await page.getByText('Code not accepted').waitFor({ timeout: 20_000 })
     await page.getByLabel('Invite code').fill(code)
-    await page.getByRole('button', { name: 'Unlock the console' }).click()
-    await page.getByText(`Developer access for ${company}`).waitFor({ timeout: 20_000 })
+    await page.getByRole('button', { name: 'Open the console' }).click()
+    await page.getByText('Make your first app').waitFor({ timeout: 20_000 })
     await shot(page, '3-console-unlocked')
     step('console unlocked with the code (a wrong one was refused)')
 
     // 4. Create an app.
-    await page.getByLabel(/App name|Name/).first().fill('Acme credits')
+    await page.getByLabel('App name').fill('Acme credits')
     await page.getByRole('button', { name: /Create app/ }).click()
-    await page.getByText(/API key/).first().waitFor({ timeout: 20_000 })
+    await page.getByText('Acme credits is ready').waitFor({ timeout: 20_000 })
     await shot(page, '4-app-created')
     step('app created, key shown once')
 
