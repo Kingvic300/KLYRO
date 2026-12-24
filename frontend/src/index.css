@@ -539,3 +539,27 @@ select:-webkit-autofill {
     corner-shape: squircle;
   }
 }
+
+/* The dive on public pages (components/PageHero.tsx): room to scroll while the drawing grows to fill the screen, and the
+   next section arriving before it ends. The same condition is in that file. */
+@media (min-width: 1024px) and (min-height: 600px) and (prefers-reduced-motion: no-preference) {
+  .dive {
+    height: 220svh;
+    margin-top: -5.5rem;
+    z-index: 1;
+    pointer-events: none;
+  }
+  .dive > div {
+    position: sticky;
+    top: 0;
+    height: 100svh;
+    overflow: clip;
+  }
+  .dive + * {
+    position: relative;
+    margin-top: -58svh;
+  }
+  .dive-over + * {
+    z-index: 2;
+  }
+}

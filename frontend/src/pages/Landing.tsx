@@ -8,6 +8,7 @@ import { ThemeToggle, cx, ease } from '../components/ui'
 import { Snippet } from './Developers'
 import { KeyholeStory } from '../components/KeyholeStory'
 import { NetworkLogo, TokenLogo } from '../components/TokenLogo'
+import { Stroke } from '../components/Stroke'
 
 const wrap = 'w-full px-5 sm:px-8 2xl:px-16'
 
@@ -359,17 +360,7 @@ export default function Landing() {
                 onMouseEnter={() => setHover(i)}
                 className='grid gap-2 border-b border-line py-6 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] sm:items-center sm:gap-10 sm:py-8'
               >
-                <span className='relative w-fit font-display text-3xl font-semibold tracking-tight sm:text-5xl'>
-                  {/* Drawn as the row comes into view, so it shows without a mouse too. */}
-                  <motion.span
-                    aria-hidden
-                    variants={{ hidden: { scaleX: 0 }, shown: { scaleX: 1 } }}
-                    transition={{ duration: 0.6, delay: 0.15, ease }}
-                    style={{ originX: 0, rotate: -1 }}
-                    className='absolute inset-x-[-0.1em] bottom-[0.1em] h-[0.38em] rounded-sm bg-acid'
-                  />
-                  <span className='relative'>{f.name}</span>
-                </span>
+                <Stroke className='font-display text-3xl font-semibold tracking-tight sm:text-5xl'>{f.name}</Stroke>
                 <span className={cx('text-lg leading-relaxed transition-colors duration-300', hover === null || hover === i ? 'text-fg' : 'text-faint')}>{f.body}</span>
               </motion.li>
             ))}
@@ -451,18 +442,62 @@ const PAY_WITH = [
   ['USDC', 'Base'],
 ]
 
-/** Klyro ID: the payment page anyone can open for a name, with a box to open one. */
-export function OneName({ page }: { page?: boolean }) {
-  // The page's own title on /pay-link, a section title on the home page.
-  const H = page ? 'h1' : 'h2'
+/** What a payment link takes, what arrives, and a box to open someone's. */
+export function PayWith({ wide }: { wide?: boolean }) {
   const go = useNavigate()
   const [name, setName] = useState('')
   const clean = name.trim().toLowerCase().replace(/^@/, '').replace(/@klyro$/, '')
   return (
-    <section id='klyro-id' className={cx(wrap, 'scroll-mt-24', page ? 'pt-10 pb-16 sm:pb-24' : 'py-16 sm:py-32')}>
+    <motion.div {...rise} data-flight className='card relative p-5 sm:p-8'>
+      <p className='font-display text-lg font-semibold'>Pay with</p>
+      <ul className={cx('mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3', !!wide && 'xl:grid-cols-6')}>
+        {PAY_WITH.map(([symbol, network]) => (
+          <li key={symbol} data-coin className='flex items-center gap-2.5 rounded-2xl bg-raise p-3'>
+            <TokenLogo symbol={symbol!} network={network} className='size-8 shrink-0' />
+            <span className='min-w-0'>
+              <span className='block font-medium'>{symbol}</span>
+              <span className='block truncate text-sm text-dim'>{network}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p data-lands className='mt-4 flex items-center gap-2.5 rounded-2xl border border-line p-3'>
+        <TokenLogo symbol='USDC' className='size-8 shrink-0' />
+        <span>They receive USDC on Stellar</span>
+        <NetworkLogo network='Stellar' className='ml-auto size-6 shrink-0' />
+      </p>
+      <form
+        className='mt-5 flex flex-col gap-2 sm:flex-row'
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (clean) go(`/pay/@${encodeURIComponent(clean)}`)
+        }}
+      >
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          aria-label='Klyro ID to pay'
+          placeholder='name@klyro'
+          autoCapitalize='none'
+          autoComplete='off'
+          spellCheck={false}
+          className='h-12 min-w-0 shrink-0 rounded-full border sm:flex-1 border-line bg-transparent px-5 text-base outline-none focus:border-fg'
+        />
+        <button type='submit' disabled={!clean} className='h-12 rounded-full border border-line px-6 font-medium disabled:opacity-50'>
+          Pay this ID
+        </button>
+      </form>
+    </motion.div>
+  )
+}
+
+/** Klyro ID on the home page. /pay-link has the whole story. */
+function OneName() {
+  return (
+    <section id='klyro-id' className={cx(wrap, 'scroll-mt-24', 'py-16 sm:py-32')}>
       <div className='grid gap-10 lg:grid-cols-2 lg:items-center lg:gap-16'>
         <motion.div {...rise}>
-          <H className='font-display text-4xl font-bold tracking-[-0.03em] sm:text-6xl'>One name. Any coin.</H>
+          <h2 className='font-display text-4xl font-bold tracking-[-0.03em] sm:text-6xl'>One name. Any coin.</h2>
           <p className='mt-5 max-w-lg text-lg leading-relaxed text-dim'>
             Pick a name like victor@klyro and share its link. People pay it from the wallet they already have, with no Klyro account. Coins from other networks arrive as USDC on Stellar, minus a conversion fee they see first.
           </p>
@@ -470,46 +505,7 @@ export function OneName({ page }: { page?: boolean }) {
             Get your Klyro ID <ArrowRight className='size-4' />
           </Link>
         </motion.div>
-        <motion.div {...rise} className='card p-5 sm:p-8'>
-          <p className='font-display text-lg font-semibold'>Pay with</p>
-          <ul className='mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3'>
-            {PAY_WITH.map(([symbol, network]) => (
-              <li key={symbol} className='flex items-center gap-2.5 rounded-2xl bg-raise p-3'>
-                <TokenLogo symbol={symbol!} network={network} className='size-8 shrink-0' />
-                <span className='min-w-0'>
-                  <span className='block font-medium'>{symbol}</span>
-                  <span className='block truncate text-sm text-dim'>{network}</span>
-                </span>
-              </li>
-            ))}
-          </ul>
-          <p className='mt-4 flex items-center gap-2.5 rounded-2xl border border-line p-3'>
-            <TokenLogo symbol='USDC' className='size-8 shrink-0' />
-            <span>They receive USDC on Stellar</span>
-            <NetworkLogo network='Stellar' className='ml-auto size-6 shrink-0' />
-          </p>
-          <form
-            className='mt-5 flex flex-col gap-2 sm:flex-row'
-            onSubmit={(e) => {
-              e.preventDefault()
-              if (clean) go(`/pay/@${encodeURIComponent(clean)}`)
-            }}
-          >
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              aria-label='Klyro ID to pay'
-              placeholder='name@klyro'
-              autoCapitalize='none'
-              autoComplete='off'
-              spellCheck={false}
-              className='h-12 min-w-0 shrink-0 rounded-full border sm:flex-1 border-line bg-transparent px-5 text-base outline-none focus:border-fg'
-            />
-            <button type='submit' disabled={!clean} className='h-12 rounded-full border border-line px-6 font-medium disabled:opacity-50'>
-              Pay this ID
-            </button>
-          </form>
-        </motion.div>
+        <PayWith />
       </div>
     </section>
   )

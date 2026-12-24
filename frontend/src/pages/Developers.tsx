@@ -1,5 +1,7 @@
 /** The developer docs: one page for each topic, from lib/docs.ts, with search, a copy button and read-only calls to try. */
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import gsap from 'gsap'
+import { useGSAP } from '@gsap/react'
 import { motion } from 'motion/react'
 import { ArrowLeft, ArrowRight, Check, ChevronDown, Copy, FileText, Menu, Play, Search } from 'lucide-react'
 import { Link, Navigate, useParams } from 'react-router-dom'
@@ -7,6 +9,8 @@ import { Footer, SiteNav } from './Landing'
 import { cx } from '../components/ui'
 import { Spin } from '../components/Spin'
 import { NetworkLogo } from '../components/TokenLogo'
+import { PageArt } from '../components/PageArt'
+import { Stroke } from '../components/Stroke'
 import { API_URL } from '../lib/api'
 import { DOCS, LIVE_CALLS, docMarkdown, docPath, docText, type Block, type DocPage } from '../lib/docs'
 
@@ -50,6 +54,8 @@ export function Snippet({ code, file }: { code: string; file?: string }) {
     </div>
   )
 }
+
+gsap.registerPlugin(useGSAP)
 
 /* ---------------------------------------------------------------- content */
 
@@ -106,7 +112,7 @@ function Content({ b }: { b: Block }) {
   if ('h' in b)
     return (
       <h2 id={idOf(b.h)} className="scroll-mt-28 pt-6 font-display text-2xl font-semibold tracking-tight text-fg">
-        <a href={`#${idOf(b.h)}`} className="hover:underline hover:decoration-line-strong hover:decoration-2 hover:underline-offset-[6px]">{b.h}</a>
+        <a href={`#${idOf(b.h)}`} className="hover:underline hover:decoration-line-strong hover:decoration-2 hover:underline-offset-[6px]"><Stroke wrap>{b.h}</Stroke></a>
       </h2>
     )
   if ('p' in b) return <p className="max-w-[72ch]"><Inline text={b.p} /></p>
@@ -278,6 +284,17 @@ export default function Developers() {
   const i = DOCS.findIndex((d) => d.slug === page)
   const d = DOCS[i]
   const [menu, setMenu] = useState(false)
+  const main = useRef<HTMLElement>(null)
+  // A quick settle on each new page: short, because people come here to read. No transform is left behind.
+  useGSAP(
+    () => {
+      if (!main.current) return
+      gsap.matchMedia().add('(prefers-reduced-motion: no-preference)', () => {
+        gsap.from([...main.current!.children], { opacity: 0, y: 12, duration: 0.4, stagger: 0.05, ease: 'power3.out', clearProps: 'opacity,transform' })
+      })
+    },
+    { dependencies: [page], scope: main, revertOnUpdate: true },
+  )
   useEffect(() => {
     if (!d) return
     const was = document.title
@@ -305,11 +322,13 @@ export default function Developers() {
           {menu && <div className="mt-3 rounded-2xl border border-line bg-panel p-4"><Sidebar slug={page} onPick={() => setMenu(false)} /></div>}
         </div>
 
-        <main className="min-w-0" data-no-motion key={d.slug}>
+        <main ref={main} className="min-w-0" data-no-motion key={d.slug}>
           <div className="flex flex-wrap items-start justify-between gap-4">
             <h1 className="min-w-0 font-display text-4xl leading-tight font-bold tracking-[-0.03em] sm:text-5xl">{d.title}</h1>
             <CopyPage d={d} />
           </div>
+          <div className={cx(!d.slug && 'grid gap-8 sm:grid-cols-[1fr_minmax(180px,300px)] sm:items-center')}>
+          <div>
           <p className="mt-4 max-w-[62ch] text-lg leading-relaxed text-dim">{d.intro}</p>
           {!d.slug && (
             <div className="mt-6 flex flex-wrap gap-3">
@@ -317,6 +336,9 @@ export default function Developers() {
               <Link to="/console" className="inline-flex h-12 items-center rounded-full border border-line-strong px-6 font-medium hover:border-fg">Open the console</Link>
             </div>
           )}
+          </div>
+          {!d.slug && <PageArt art="code" className="max-w-[220px] max-sm:mx-auto sm:max-w-none" />}
+          </div>
           <div className="mt-8 space-y-5 text-base leading-relaxed text-dim [&_:not(pre)>code]:rounded-md [&_:not(pre)>code]:bg-raise [&_:not(pre)>code]:px-1.5 [&_:not(pre)>code]:py-0.5 [&_:not(pre)>code]:font-mono [&_:not(pre)>code]:text-[0.85em] [&_:not(pre)>code]:text-fg [&_:not(pre)>code]:[box-decoration-break:clone] [&_[role=note]_code]:bg-panel">
             {d.blocks.map((b, k) => <Content key={k} b={b} />)}
           </div>

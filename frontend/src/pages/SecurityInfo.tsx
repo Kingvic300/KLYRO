@@ -3,13 +3,16 @@ import { Link } from 'react-router-dom'
 import { ArrowRight } from 'lucide-react'
 import { Footer, HoldToApprove, SiteNav } from './Landing'
 import { NetworkLogo } from '../components/TokenLogo'
+import { PageHero } from '../components/PageHero'
+import { RuleScene, type Rule } from '../components/RuleScene'
+import { Stroke } from '../components/Stroke'
 
-const TOOLS = [
-  { name: 'Limits', body: 'Set the most one payment, and one day, can take. The account contract refuses anything over it.' },
-  { name: 'Approved recipients', body: 'Turn this on and money can only go to addresses you have approved.' },
-  { name: 'Emergency lock', body: 'Stop every payment out at once, from any device you use to sign in. A guardian can lock it for you too.' },
-  { name: 'Look-alike addresses', body: 'Klyro blocks a payment to an address that starts and ends like one you have paid but differs in the middle.' },
-  { name: 'Alerts', body: 'You get an email the moment someone starts to recover your account, with time to cancel.' },
+const TOOLS: { rule: Rule; name: string; body: string }[] = [
+  { rule: 'limits', name: 'Limits', body: 'Set the most one payment, and one day, can take. The account contract refuses anything over it.' },
+  { rule: 'approved', name: 'Approved recipients', body: 'Turn this on and money can only go to addresses you have approved.' },
+  { rule: 'lock', name: 'Emergency lock', body: 'Stop every payment out at once, from any device you use to sign in. A guardian can lock it for you too.' },
+  { rule: 'lookalike', name: 'Look-alike addresses', body: 'Klyro blocks a payment to an address that starts and ends like one you have paid but differs in the middle.' },
+  { rule: 'alerts', name: 'Alerts', body: 'You get an email the moment someone starts to recover your account, with time to cancel.' },
 ]
 const NETWORKS = [
   { names: ['Stellar'], limits: 'Yes, set by you and enforced by the contract', back: 'Guardians you choose, after a wait you can cancel' },
@@ -24,12 +27,14 @@ export default function SecurityInfo() {
     <div className='relative overflow-x-clip'>
       <SiteNav />
       <main data-no-motion>
-        <section className='grid gap-12 px-5 pt-10 pb-16 sm:px-8 sm:pb-24 xl:grid-cols-[0.8fr_1.2fr] xl:items-center 2xl:px-16'>
+        <PageHero art='lock' title='Only you can move it.' over>
+          <p>Your fingerprint or face signs each payment, and your account on Stellar checks it before money moves. Klyro’s servers can refuse a payment. They cannot make one or change one.</p>
+        </PageHero>
+
+        <section className='theme-dark grid grid-cols-[minmax(0,1fr)] gap-10 bg-on-acid px-5 py-16 text-fg sm:px-8 sm:py-32 xl:grid-cols-[0.8fr_1.2fr] xl:items-center 2xl:px-16'>
           <div>
-            <h1 className='font-display text-4xl leading-[1.02] font-bold tracking-[-0.03em] text-balance sm:text-6xl'>Only you can move it.</h1>
-            <p className='mt-5 max-w-xl text-lg leading-relaxed text-dim'>
-              Your fingerprint or face signs each payment, and your account on Stellar checks it before money moves. Klyro’s servers can refuse a payment. They cannot make one or change one.
-            </p>
+            <h2 className='font-display text-3xl font-bold tracking-[-0.03em] text-balance sm:text-5xl'>Five checks before money moves</h2>
+            <p className='mt-4 max-w-md text-lg leading-relaxed text-dim'>Press and hold to see what your account on Stellar checks. This is a demo: nothing is sent.</p>
           </div>
           <div className='card p-6 sm:p-10'>
             <HoldToApprove />
@@ -43,8 +48,8 @@ export default function SecurityInfo() {
           </div>
           <dl className='border-t border-line'>
             {TOOLS.map((t) => (
-              <div key={t.name} className='grid gap-1 border-b border-line py-5 sm:grid-cols-[14rem_1fr] sm:gap-6'>
-                <dt className='text-lg font-medium'>{t.name}</dt>
+              <div key={t.name} data-rule className='grid gap-3 border-b border-line py-6 sm:grid-cols-[19rem_1fr] sm:items-center sm:gap-6 lg:grid-cols-1 lg:gap-3 xl:grid-cols-[19rem_1fr] xl:gap-6'>
+                <dt className='flex items-center gap-5 font-display text-xl font-semibold tracking-tight'><RuleScene rule={t.rule} /> <Stroke>{t.name}</Stroke></dt>
                 <dd className='text-lg leading-relaxed text-dim'>{t.body}</dd>
               </div>
             ))}
@@ -62,7 +67,7 @@ export default function SecurityInfo() {
                 <span className='flex flex-wrap gap-x-5 gap-y-2 text-lg font-medium'>
                   {n.names.map((x) => (
                     <span key={x} className='flex items-center gap-2.5'>
-                      <NetworkLogo network={logoOf(x)} className='size-7' /> {x}
+                      <NetworkLogo network={logoOf(x)} className='size-7' /> <Stroke>{x}</Stroke>
                     </span>
                   ))}
                 </span>

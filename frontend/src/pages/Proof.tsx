@@ -2,6 +2,8 @@
 import { ArrowUpRight } from 'lucide-react'
 import { FACTORY, Footer, REPO, SiteNav } from './Landing'
 import { CopyText } from '../components/ui'
+import { PageHero } from '../components/PageHero'
+import { Stroke } from '../components/Stroke'
 
 const CHECKS = [
   { what: 'The contract is live on Stellar mainnet', how: 'Open the factory contract on a public explorer. It made every Klyro account on Stellar, and Klyro does not run the explorer.', not: 'that the contract has no mistakes.', link: 'Stellar Expert', href: `https://stellar.expert/explorer/public/contract/${FACTORY}` },
@@ -16,19 +18,19 @@ export default function Proof() {
   return (
     <div className='relative overflow-x-clip'>
       <SiteNav />
-      <main data-no-motion className='px-5 pt-10 pb-24 sm:px-8 2xl:px-16'>
-        <h1 className='font-display text-4xl font-bold tracking-[-0.03em] sm:text-6xl'>Check it yourself</h1>
-        <p className='mt-5 max-w-3xl text-lg leading-relaxed text-dim'>
-          Klyro runs on Stellar mainnet with real money. It has not been audited yet, so keep amounts small. Here is what you can check, and what each check does not prove.
-        </p>
-        <div className='mt-8 max-w-full'>
-          <p className='text-sm text-dim'>Factory contract</p>
-          <div className='mt-1 break-all'><CopyText value={FACTORY} /></div>
-        </div>
-        <ul className='mt-12 border-t border-line'>
+      <main data-no-motion>
+        <PageHero art='lens' address={FACTORY} title='Check it yourself'>
+          <p>Klyro runs on Stellar mainnet with real money. It has not been audited yet, so keep amounts small. Here is what you can check, and what each check does not prove.</p>
+          <div className='mt-8'>
+            <p className='text-base'>Factory contract</p>
+            <div className='mt-1 text-fg'><CopyText value={FACTORY} className='max-w-full' /></div>
+          </div>
+        </PageHero>
+        <div className='px-5 pb-24 sm:px-8 2xl:px-16'>
+        <ul className='border-t border-line'>
           {CHECKS.map((c) => (
             <li key={c.what} className='grid gap-4 border-b border-line py-8 lg:grid-cols-[1fr_1.4fr_auto] lg:gap-10'>
-              <h2 className='font-display text-2xl font-semibold tracking-tight'>{c.what}</h2>
+              <h2 className='font-display text-2xl font-semibold tracking-tight'><Stroke wrap>{c.what}</Stroke></h2>
               <div className='space-y-2 text-lg leading-relaxed'>
                 <p>{c.how}</p>
                 {c.not && <p className='text-dim'><span className='font-medium'>It does not prove</span> {c.not}</p>}
@@ -39,6 +41,7 @@ export default function Proof() {
             </li>
           ))}
         </ul>
+        </div>
       </main>
       <Footer />
     </div>
