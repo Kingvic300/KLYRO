@@ -6,6 +6,7 @@
 import { useRef, type ReactNode } from 'react'
 import gsap from 'gsap'
 import { useGSAP } from '@gsap/react'
+import { GLYPHS } from '../lib/addressGlyphs'
 import { cx } from './ui'
 
 gsap.registerPlugin(useGSAP)
@@ -17,7 +18,7 @@ function Eye({ x, y, s }: { x: number; y: number; s: number }) {
   return (
     <g transform={`translate(${x - 16 * s} ${y - 12 * s}) scale(${s})`}>
       <g data-eye>
-        <g className="origin-[16px_12px] animate-blink">
+        <g data-blink className="origin-[16px_12px]">
           <path d="M9.4 12C13 7.6 19 7.6 22.6 12 19 16.4 13 16.4 9.4 12Z" fill="var(--k-accent)" />
           <circle data-pupil cx="16" cy="12" r="2.3" fill="var(--k-on-accent)" />
         </g>
@@ -55,17 +56,17 @@ function drawing(art: Art, address: string): ReactNode {
       </>
     )
   if (art === 'lens') {
-    const text = (mark: object) => ROWS(address).map((r, i) => [...r].map((ch, j) => <text key={`${i}-${j}`} {...mark} x={8 + j * 26} y={60 + i * 74}>{ch}</text>))
+    const text = (mark: object) => ROWS(address).map((r, i) => [...r].map((ch, j) => <path key={`${i}-${j}`} {...mark} d={GLYPHS[ch]} transform={`translate(${8 + j * 26} ${60 + i * 74}) scale(0.027 -0.027)`} />))
     return (
       <>
         <clipPath id="art-glass"><circle cx="226" cy="162" r="77" /></clipPath>
-        <g data-fade className="font-mono" fontSize="27" fontWeight="600" fill="var(--k-fg)">{text({ 'data-ch': '' })}</g>
+        <g data-fade fill="var(--k-fg)">{text({ 'data-ch': '' })}</g>
         <g data-lens>
           <path d="M296 232l54 54" stroke="var(--k-fg)" strokeWidth="34" strokeLinecap="round" />
           <circle data-fade cx="226" cy="162" r="88" fill="var(--k-ink)" />
           {/* What the glass is over, twice as big. */}
           <g data-fade clipPath="url(#art-glass)">
-            <g data-big opacity="0" className="font-mono" fontSize="27" fontWeight="600" fill="var(--k-accent)">{text({})}</g>
+            <g data-big opacity="0" fill="var(--k-accent)">{text({})}</g>
           </g>
           <circle cx="226" cy="162" r="88" fill="none" stroke="var(--k-fg)" strokeWidth="24" />
           <g data-fade><Eye x={226} y={162} s={9.5} /></g>

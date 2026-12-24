@@ -1,18 +1,24 @@
 /**
- * The developer docs as data. The screen (pages/Developers.tsx), the Copy page button and the text files made at build
+ * The developer docs as data. The screen (pages/Docs.tsx), the Copy page button and the text files made at build
  * time (/docs-text/*.txt) all read this, so they always say the same thing. Text may hold `code`, **bold** and
  * [links](/path). The full reference is public/llms.txt: change both together.
  */
 export type Block =
   | { h: string }
   | { p: string }
-  | { note: string }
+  | { note: string; tone?: 'warn' }
+  | { tabs: { label: string; code: string }[] }
+  | { cards: { title: string; body: string; to: string }[] }
   | { head: [string, string, string]; rows: [string, string, string][]; /** The middle column is text, not code. */ prose?: boolean; /** The first column names networks. */ networks?: boolean }
   | { code: string; file: string }
   | { live: true }
 
+export type Tab = 'docs' | 'api' | 'sdk' | 'help'
+
 export interface DocPage {
   slug: string
+  /** Which tab of the docs it is under. Guides when left out. */
+  tab?: Tab
   group: string
   title: string
   /** One line under the title. */
@@ -20,20 +26,27 @@ export interface DocPage {
   blocks: Block[]
 }
 
-export const DOCS: DocPage[] = [
+const GUIDES: DocPage[] = [
   {
     slug: '',
     group: 'Start',
     title: 'Get started',
     intro: 'Let people pay from the network they already use, take naira by bank transfer, and pay out to a Nigerian bank. You receive USDC on Stellar, through one HTTP API.',
     blocks: [
+    { h: 'What do you want to do?' },
+    { cards: [
+      { title: 'Take naira', body: 'Your user sends a bank transfer. You receive USDC.', to: 'naira-in' },
+      { title: 'Ask for a payment', body: 'Request USDC or XLM from someone with a Klyro account.', to: 'payment-requests' },
+      { title: 'Get paid from other chains', body: 'One Klyro ID takes coins from any wallet.', to: 'klyro-id' },
+      { title: 'Pay out in naira', body: 'Send to any Nigerian bank account, funded with USDC.', to: 'naira-out' },
+    ] },
     { h: 'Get a key' },
     { p: 'Access is by invitation. [Request it](/developers/apply), then make an app and copy its API key in the [console](/console). The key is shown once.' },
     { h: 'Make a call' },
     { p: 'Every route is under `https://api.klyro.usestakesync.xyz/v1/connect`, with the key in the `x-klyro-key` header.' },
     { code: `curl https://api.klyro.usestakesync.xyz/v1/connect/naira/rate \\
   -H "x-klyro-key: $KLYRO_API_KEY"`, file: 'shell' },
-    { note: 'There is no sandbox. Every call that pays moves real money, so start small. Keep the key on your server, never in a browser or a mobile app.' },
+    { tone: 'warn', note: 'There is no sandbox. Every call that pays moves real money, so start small. Keep the key on your server, never in a browser or a mobile app.' },
     { h: 'A small helper' },
     { p: 'The examples in these docs use this function.' },
     { code: `const API = 'https://api.klyro.usestakesync.xyz/v1/connect'
@@ -50,7 +63,11 @@ export async function klyro(method, path, body) {
 }`, file: 'klyro.ts' },
     { h: 'Use an AI assistant' },
     { p: 'Point it at [llms.txt](/llms.txt), the full reference in one file. Every page here also has a Copy page button.' },
-    { p: 'A TypeScript package is coming. It is not on npm yet, so `npm i @klyro/sdk` fails.' },
+    { h: 'What to read next' },
+    { cards: [
+      { title: 'Webhooks', body: 'Hear about every payment on your server.', to: 'webhooks' },
+      { title: 'API reference', body: 'Every route on one page.', to: 'api' },
+    ] },
     ],
   },
   {
@@ -69,7 +86,7 @@ export async function klyro(method, path, body) {
       ['Ethereum, Solana, Tron', 'No Klyro wallet of their own.', 'Take a payment through a Klyro ID. It is converted to USDC on Stellar.'],
     ] },
     { h: 'Check what is on now' },
-    { p: 'Networks are switched on and off. `GET /v1/ids/:name/pay` lists what a name takes right now, and [Try it live](/developers/try) shows every network Klyro runs on.' },
+    { p: 'Networks are switched on and off. `GET /v1/ids/:name/pay` lists what a name takes right now, and [Try it live](/docs/try) shows every network Klyro runs on.' },
     ],
   },
   {
@@ -89,7 +106,7 @@ export async function klyro(method, path, body) {
 order.payTo.bank           // show these three
 order.payTo.accountNumber
 order.amountNgn            // the exact amount to send`, file: 'buy.ts' },
-    { note: 'Credit your user on the `naira.order.delivered` [webhook](/developers/webhooks), not when the order opens or when they say they paid.' },
+    { note: 'Credit your user on the `naira.order.delivered` [webhook](/docs/webhooks), not when the order opens or when they say they paid.' },
     { h: 'Routes' },
     { head: ['Route', 'Send', 'What it does'], rows: [
       ['GET /naira/rate', '', 'Naira for each USDC now, Klyro’s fee, and the smallest and largest order.'],
@@ -108,7 +125,7 @@ order.amountNgn            // the exact amount to send`, file: 'buy.ts' },
     intro: 'Ask a Klyro user for USDC or XLM. They confirm with their fingerprint or face.',
     blocks: [
     { h: 'Make a request' },
-    { p: 'Send the person to the request’s `url`, or open it in the [popup](/developers/popup).' },
+    { p: 'Send the person to the request’s `url`, or open it in the [popup](/docs/popup).' },
     { code: `const request = await klyro('POST', '/payment-requests', {
   to: 'G…',               // your Stellar address
   asset: 'USDC',
@@ -291,7 +308,8 @@ export function verify(rawBody, header, secret) {
   },
   {
     slug: 'errors',
-    group: 'Run it',
+    tab: 'api',
+    group: 'API reference',
     title: 'Errors, limits and fees',
     intro: 'What comes back when a call fails, how often you can call, and what it costs.',
     blocks: [
@@ -316,7 +334,8 @@ export function verify(rawBody, header, secret) {
   },
   {
     slug: 'try',
-    group: 'Run it',
+    tab: 'api',
+    group: 'API reference',
     title: 'Try it live',
     intro: 'Each button reads from the live API. None needs a key, and none moves money.',
     blocks: [
@@ -325,7 +344,112 @@ export function verify(rawBody, header, secret) {
   },
 ]
 
-export const docPath = (d: DocPage) => (d.slug ? `/developers/${d.slug}` : '/developers')
+const REQUEST = 'https://api.klyro.usestakesync.xyz/v1/connect/payment-requests'
+
+const SDKS: DocPage = {
+  slug: 'sdks',
+  tab: 'sdk',
+  group: 'SDKs',
+  title: 'Use any language',
+  intro: 'There is no Klyro SDK to install yet. The API is plain HTTP with JSON, so any language can call it today.',
+  blocks: [
+    { tone: 'warn', note: 'Nothing on npm, PyPI or any other registry is an official Klyro package yet. Don’t install one that says it is.' },
+    { h: 'Call it directly' },
+    { p: 'The same payment request in four languages. Run it on your server, where your key is.' },
+    { tabs: [
+      { label: 'cURL', code: `curl -X POST ${REQUEST} \\
+  -H "x-klyro-key: $KLYRO_API_KEY" \\
+  -H "content-type: application/json" \\
+  -d '{ "to": "G...", "asset": "USDC", "amount": "12.50", "idempotencyKey": "order-1042" }'` },
+      { label: 'TypeScript', code: `const r = await fetch('${REQUEST}', {
+  method: 'POST',
+  headers: { 'content-type': 'application/json', 'x-klyro-key': process.env.KLYRO_API_KEY! },
+  body: JSON.stringify({ to: 'G...', asset: 'USDC', amount: '12.50', idempotencyKey: 'order-1042' }),
+})
+const request = await r.json()
+request.url // send the payer here` },
+      { label: 'Python', code: `import os, requests
+
+r = requests.post(
+    "${REQUEST}",
+    headers={"x-klyro-key": os.environ["KLYRO_API_KEY"]},
+    json={"to": "G...", "asset": "USDC", "amount": "12.50", "idempotencyKey": "order-1042"},
+    timeout=30,
+)
+r.raise_for_status()
+print(r.json()["url"])` },
+      { label: 'Go', code: `body := strings.NewReader(\`{"to":"G...","asset":"USDC","amount":"12.50","idempotencyKey":"order-1042"}\`)
+req, err := http.NewRequest("POST", "${REQUEST}", body)
+if err != nil {
+	return err
+}
+req.Header.Set("content-type", "application/json")
+req.Header.Set("x-klyro-key", os.Getenv("KLYRO_API_KEY"))
+res, err := http.DefaultClient.Do(req)` },
+    ] },
+    { h: 'Let an AI assistant write it' },
+    { p: 'Give your assistant this prompt. [llms.txt](/llms.txt) holds every route, status and error code.' },
+    { code: `Read https://klyro.usestakesync.xyz/llms.txt.
+Add Klyro payment requests to my checkout, and a webhook that
+checks the signature before it marks an order as paid.
+Read the API key from KLYRO_API_KEY. Never put it in the browser.`, file: 'prompt' },
+    { h: 'If a call times out' },
+    { p: 'Send it again with the same `idempotencyKey`. You get the first result back, not a second payment.' },
+  ],
+}
+
+const HELP: DocPage = {
+  slug: 'help',
+  tab: 'help',
+  group: 'Help',
+  title: 'Get help',
+  intro: 'Where to look when something fails, and how to reach us.',
+  blocks: [
+    { h: 'Look here first' },
+    { cards: [
+      { title: 'Error codes', body: 'What each code means and what to do.', to: 'errors' },
+      { title: 'Try it live', body: 'See if the API answers, and which networks are on.', to: 'try' },
+      { title: 'Changelog', body: 'What changed, and when.', to: '/changelog' },
+      { title: 'Request access', body: 'You need an invite before you can make a key.', to: '/developers/apply' },
+    ] },
+    { h: 'Report a problem' },
+    { p: 'Open an issue on [GitHub](https://github.com/Kingvic300/KLYRO/issues). Say which route you called, the time, and the `code` you got back.' },
+    { tone: 'warn', note: 'Issues are public. Never post an API key, a webhook secret, or anything about your users.' },
+    { h: 'If a payment looks stuck' },
+    { p: 'Read its status first: `GET /payment-requests/:id`, `/naira/orders/:id`, `/naira/payouts/:id` or `/payouts/klyro/:id`. A payment that failed after you funded it is sent back.' },
+  ],
+}
+
+/** Every route, taken from the guides so the two cannot disagree. */
+const API: DocPage = {
+  slug: 'api',
+  tab: 'api',
+  group: 'API reference',
+  title: 'All routes',
+  intro: 'Every route in the API, with a link to the guide that explains it.',
+  blocks: [
+    { p: 'Routes are under `https://api.klyro.usestakesync.xyz/v1/connect`, with your key in `x-klyro-key`. Routes that start with `/v1` are under `https://api.klyro.usestakesync.xyz`, and need no key.' },
+    ...GUIDES.flatMap((d): Block[] => {
+      const table = d.blocks.find((b) => 'rows' in b && b.head[0] === 'Route')
+      return table ? [{ h: d.title }, { p: `Guide: [${d.title}](/docs/${d.slug}).` }, table] : []
+    }),
+  ],
+}
+
+export const TABS: { id: Tab; label: string }[] = [
+  { id: 'docs', label: 'Docs' },
+  { id: 'api', label: 'API reference' },
+  { id: 'sdk', label: 'SDKs' },
+  { id: 'help', label: 'Help' },
+]
+const inTab = (t: Tab) => (d: DocPage) => (d.tab ?? 'docs') === t
+/** In reading order: the guides, then each other tab. */
+export const DOCS: DocPage[] = [...GUIDES.filter(inTab('docs')), API, ...GUIDES.filter(inTab('api')), SDKS, HELP]
+
+/** Where a card points: a page of the docs by its slug, or a path on the site. */
+export const cardPath = (to: string) => (to.startsWith('/') ? to : `/docs/${to}`)
+
+export const docPath = (d: DocPage) => (d.slug ? `/docs/${d.slug}` : '/docs')
 export const docText = (d: DocPage) => `/docs-text/${d.slug || 'get-started'}.txt`
 
 /** The calls on Try it live. */
@@ -345,6 +469,8 @@ export function docMarkdown(d: DocPage): string {
     if ('p' in b) return b.p
     if ('note' in b) return `> ${b.note}`
     if ('code' in b) return `\`\`\`${b.file.endsWith('.ts') ? 'ts' : 'sh'}\n${b.code}\n\`\`\``
+    if ('tabs' in b) return b.tabs.map((t) => `${t.label}:\n\n\`\`\`\n${t.code}\n\`\`\``).join('\n\n')
+    if ('cards' in b) return b.cards.map((c) => `- [${c.title}](${cardPath(c.to)}): ${c.body}`).join('\n')
     if ('live' in b) return LIVE_CALLS.map((c) => `- ${c.label}: https://api.klyro.usestakesync.xyz${c.path}`).join('\n')
     const code = (s: string) => (s ? `\`${cell(s)}\`` : '')
     return [`| ${b.head.join(' | ')} |`, '| --- | --- | --- |', ...b.rows.map(([x, y, z]) => `| ${b.networks ? cell(x) : code(x)} | ${b.prose ? cell(y) : code(y)} | ${cell(z)} |`)].join('\n')

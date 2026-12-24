@@ -390,6 +390,6 @@ Popup errors (the promise rejects with `code`): `declined` (the user said no), `
 
 - Not covered by this file: `GET /v1/openapi.json` describes Klyro's older routes and has no Connect routes. Use this file for Connect.
 - Naira guide: https://github.com/Kingvic300/KLYRO/blob/main/docs/CONNECT_NAIRA.md
-- Developer docs: https://klyro.usestakesync.xyz/developers
+- Developer docs: https://klyro.usestakesync.xyz/docs
 - Changelog: https://klyro.usestakesync.xyz/changelog
 - Brand kit: https://klyro.usestakesync.xyz/brand

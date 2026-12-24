@@ -5,17 +5,21 @@
   <url><loc>https://klyro.usestakesync.xyz/security</loc></url>
   <url><loc>https://klyro.usestakesync.xyz/proof</loc></url>
   <url><loc>https://klyro.usestakesync.xyz/developers</loc></url>
-  <url><loc>https://klyro.usestakesync.xyz/developers/networks</loc></url>
-  <url><loc>https://klyro.usestakesync.xyz/developers/naira-in</loc></url>
-  <url><loc>https://klyro.usestakesync.xyz/developers/payment-requests</loc></url>
-  <url><loc>https://klyro.usestakesync.xyz/developers/klyro-id</loc></url>
-  <url><loc>https://klyro.usestakesync.xyz/developers/naira-out</loc></url>
-  <url><loc>https://klyro.usestakesync.xyz/developers/klyro-payouts</loc></url>
-  <url><loc>https://klyro.usestakesync.xyz/developers/popup</loc></url>
-  <url><loc>https://klyro.usestakesync.xyz/developers/webhooks</loc></url>
-  <url><loc>https://klyro.usestakesync.xyz/developers/errors</loc></url>
-  <url><loc>https://klyro.usestakesync.xyz/developers/try</loc></url>
   <url><loc>https://klyro.usestakesync.xyz/developers/apply</loc></url>
+  <url><loc>https://klyro.usestakesync.xyz/docs</loc></url>
+  <url><loc>https://klyro.usestakesync.xyz/docs/networks</loc></url>
+  <url><loc>https://klyro.usestakesync.xyz/docs/naira-in</loc></url>
+  <url><loc>https://klyro.usestakesync.xyz/docs/payment-requests</loc></url>
+  <url><loc>https://klyro.usestakesync.xyz/docs/klyro-id</loc></url>
+  <url><loc>https://klyro.usestakesync.xyz/docs/naira-out</loc></url>
+  <url><loc>https://klyro.usestakesync.xyz/docs/klyro-payouts</loc></url>
+  <url><loc>https://klyro.usestakesync.xyz/docs/popup</loc></url>
+  <url><loc>https://klyro.usestakesync.xyz/docs/webhooks</loc></url>
+  <url><loc>https://klyro.usestakesync.xyz/docs/api</loc></url>
+  <url><loc>https://klyro.usestakesync.xyz/docs/errors</loc></url>
+  <url><loc>https://klyro.usestakesync.xyz/docs/try</loc></url>
+  <url><loc>https://klyro.usestakesync.xyz/docs/sdks</loc></url>
+  <url><loc>https://klyro.usestakesync.xyz/docs/help</loc></url>
   <url><loc>https://klyro.usestakesync.xyz/changelog</loc></url>
   <url><loc>https://klyro.usestakesync.xyz/solana</loc></url>
   <url><loc>https://klyro.usestakesync.xyz/coingecko</loc></url>

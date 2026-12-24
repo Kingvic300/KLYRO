@@ -23,6 +23,9 @@ const INTO: Record<Exclude<Art, 'code'>, { x: number; y: number; scale: number }
   lens: { x: 0.5947, y: 0.506, scale: 13 },
 }
 
+/** The drawing is laid out this many times larger and shown scaled down, so the zoom moves one ready picture. */
+const DETAIL = 2.5
+
 export function PageHero({ art, address, title, children, over }: { art: Exclude<Art, 'code'>; address?: string; title: string; children: ReactNode; /** The next section slides over the drawing, not behind it. */ over?: boolean }) {
   const root = useRef<HTMLElement>(null)
   useGSAP(
@@ -37,6 +40,13 @@ export function PageHero({ art, address, title, children, over }: { art: Exclude
         const stage = root.current!.firstElementChild as HTMLElement
         const box = stage.querySelector<HTMLElement>('[data-box]')!
         const to = INTO[art]
+        const origin = `${to.x * 100}% ${to.y * 100}%`
+        const zoom = stage.querySelector<HTMLElement>('[data-zoom]')!
+        gsap.set(box, { position: 'relative', height: box.offsetWidth * (zoom.offsetHeight / zoom.offsetWidth) })
+        const height = box.offsetHeight / box.offsetWidth
+        gsap.set(box, { height: 'auto', aspectRatio: String(1 / height) })
+        // Placed so that the way in sits exactly where it would at normal size.
+        gsap.set(zoom, { position: 'absolute', width: `${DETAIL * 100}%`, left: `${to.x * (1 - DETAIL) * 100}%`, top: `${to.y * (1 - DETAIL) * 100}%`, scale: 1 / DETAIL, transformOrigin: origin })
         // From where the way in rests to the middle of the screen.
         const shift = (axis: 'x' | 'y') => () => {
           const s = stage.getBoundingClientRect()
@@ -44,11 +54,14 @@ export function PageHero({ art, address, title, children, over }: { art: Exclude
           return axis === 'x' ? s.left + s.width / 2 - (b.left + b.width * to.x) : s.top + s.height / 2 - (b.top + b.height * to.y)
         }
         gsap
-          .timeline({ defaults: { ease: 'none' }, scrollTrigger: { trigger: root.current, start: 'top top', end: 'bottom bottom', scrub: 0.5, invalidateOnRefresh: true, onUpdate: (t) => (stage.dataset.diving = String(t.progress > 0.02)) } })
+          .timeline({ defaults: { ease: 'none' }, scrollTrigger: { trigger: root.current, start: 'top top', end: 'bottom bottom', scrub: 0.9, invalidateOnRefresh: true, onUpdate: (t) => {
+            const diving = String(t.progress > 0.005 && t.progress < 1)
+            if (stage.dataset.diving !== diving) stage.dataset.diving = diving
+          } } })
           .to('[data-copy]', { y: -90, opacity: 0, duration: 0.15 }, 0)
-          .to('[data-fade]', { opacity: 0, duration: 0.2 }, 0.14)
+          .to('[data-fade]', { autoAlpha: 0, duration: 0.2 }, 0.14)
           .to('[data-zoom]', { x: shift('x'), y: shift('y'), duration: 0.45, ease: 'power2.inOut' }, 0.1)
-          .to('[data-zoom]', { scale: to.scale, transformOrigin: `${to.x * 100}% ${to.y * 100}%`, force3D: false, duration: 0.8, ease: 'power3.in' }, 0)
+          .to('[data-zoom]', { scale: to.scale / DETAIL, force3D: true, duration: 0.8, ease: 'power3.in' }, 0)
           // The last stretch is the next section settling in.
           .to({}, { duration: 0.2 })
       })

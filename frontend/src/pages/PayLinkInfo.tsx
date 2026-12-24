@@ -93,7 +93,7 @@ export default function PayLinkInfo() {
           <ol className='mt-10 grid gap-x-10 gap-y-8 sm:grid-cols-2 xl:grid-cols-4'>
             {STEPS.map((s, i) => (
               <li key={s.name} className='border-t border-line pt-5'>
-                <p className='font-display text-xl font-semibold'>{i + 1}. <Stroke>{s.name}</Stroke></p>
+                <p className='font-display text-xl font-semibold'>{i + 1}. {s.name}</p>
                 <p className='mt-2 text-lg leading-relaxed text-dim'>{s.body}</p>
               </li>
             ))}

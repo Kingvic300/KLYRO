@@ -12,6 +12,7 @@ import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom'
 import './index.css'
 import Landing from './pages/Landing'
 import Developers from './pages/Developers'
+import Docs, { OldDocs } from './pages/Docs'
 import Changelog from './pages/Changelog'
 import Transparency from './pages/Transparency'
 import Terms from './pages/Terms'
@@ -64,6 +65,7 @@ import Console from './pages/dev/Console'
 import { Toaster } from './components/Toast'
 import { NotFound, RouteError } from './components/RouteError'
 import { listenForErrors } from './lib/report'
+import { startEyes } from './lib/eyes'
 import { MovedBanner } from './components/MovedBanner'
 
 // A deploy replaces the hashed files under an open tab, so a button that loads one on demand did nothing.
@@ -92,7 +94,9 @@ const router = createBrowserRouter([
   { path: '/solana', element: <SolanaPublic />, errorElement: <RouteError /> },
   { path: '/move', element: <Move />, errorElement: <RouteError /> },
   { path: '/brand', element: <Brand />, errorElement: <RouteError /> },
-  { path: '/developers/:page', element: <Developers />, errorElement: <RouteError /> },
+  { path: '/docs', element: <Docs />, errorElement: <RouteError /> },
+  { path: '/docs/:page', element: <Docs />, errorElement: <RouteError /> },
+  { path: '/developers/:page', element: <OldDocs />, errorElement: <RouteError /> },
   { path: '/developers/apply', element: <DevApply />, errorElement: <RouteError /> },
   { path: '/console', element: <Console />, errorElement: <RouteError /> },
   { path: '/recover', element: <Recover />, errorElement: <RouteError /> },
@@ -162,6 +166,7 @@ const router = createBrowserRouter([
 ])
 
 listenForErrors()
+startEyes()
 listenForInstall()
 captureInvite()
 startPageMotion()

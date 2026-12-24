@@ -7,7 +7,7 @@ import { API_BASE } from './Billing'
 
 const NAV = [
   { to: '/console', label: 'Console', icon: LayoutDashboard },
-  { to: '/developers', label: 'Docs', icon: BookOpen, end: true },
+  { to: '/docs', label: 'Docs', icon: BookOpen, end: true },
   { to: '/developers/apply', label: 'Request access', icon: Send },
 ]
 const RESOURCES = [

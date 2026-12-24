@@ -5,7 +5,7 @@ import { AnimatePresence, motion, useMotionValueEvent, useReducedMotion, useScro
 import { ArrowRight, ArrowUpRight, Check, Fingerprint } from 'lucide-react'
 import { Logo, Mark } from '../components/Logo'
 import { ThemeToggle, cx, ease } from '../components/ui'
-import { Snippet } from './Developers'
+import { Snippet } from '../components/Snippet'
 import { KeyholeStory } from '../components/KeyholeStory'
 import { NetworkLogo, TokenLogo } from '../components/TokenLogo'
 import { Stroke } from '../components/Stroke'
@@ -41,7 +41,7 @@ export function SiteNav() {
           animate={{ y: 0, opacity: 1 }}
           transition={{ type: 'spring', stiffness: 260, damping: 30 }}
           className={cx(
-            'pointer-events-auto relative w-full overflow-hidden border border-line bg-panel/85 shadow-[0_12px_40px_-16px_rgb(16_16_28/0.25)] backdrop-blur-xl',
+            'pointer-events-auto relative w-full overflow-hidden border border-line bg-panel shadow-[0_12px_40px_-16px_rgb(16_16_28/0.25)]',
             open ? 'max-w-md rounded-[28px]' : 'max-w-fit rounded-full',
           )}
         >

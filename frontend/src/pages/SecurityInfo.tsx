@@ -67,7 +67,7 @@ export default function SecurityInfo() {
                 <span className='flex flex-wrap gap-x-5 gap-y-2 text-lg font-medium'>
                   {n.names.map((x) => (
                     <span key={x} className='flex items-center gap-2.5'>
-                      <NetworkLogo network={logoOf(x)} className='size-7' /> <Stroke>{x}</Stroke>
+                      <NetworkLogo network={logoOf(x)} className='size-7' /> {x}
                     </span>
                   ))}
                 </span>
