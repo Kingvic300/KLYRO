@@ -15,6 +15,9 @@ import Developers from './pages/Developers'
 import Changelog from './pages/Changelog'
 import Transparency from './pages/Transparency'
 import Terms from './pages/Terms'
+import PayLinkInfo from './pages/PayLinkInfo'
+import SecurityInfo from './pages/SecurityInfo'
+import Proof from './pages/Proof'
 import CoinGecko from './pages/CoinGecko'
 import CoinGeckoData from './pages/app/CoinGeckoData'
 import Market, { AssetPage } from './pages/app/Market'
@@ -81,11 +84,15 @@ const router = createBrowserRouter([
   { path: '/developers', element: <Developers />, errorElement: <RouteError /> },
   { path: '/changelog', element: <Changelog />, errorElement: <RouteError /> },
   { path: '/transparency', element: <Transparency />, errorElement: <RouteError /> },
+  { path: '/pay-link', element: <PayLinkInfo />, errorElement: <RouteError /> },
+  { path: '/security', element: <SecurityInfo />, errorElement: <RouteError /> },
+  { path: '/proof', element: <Proof />, errorElement: <RouteError /> },
   { path: '/terms', element: <Terms />, errorElement: <RouteError /> },
   { path: '/coingecko', element: <CoinGecko />, errorElement: <RouteError /> },
   { path: '/solana', element: <SolanaPublic />, errorElement: <RouteError /> },
   { path: '/move', element: <Move />, errorElement: <RouteError /> },
   { path: '/brand', element: <Brand />, errorElement: <RouteError /> },
+  { path: '/developers/:page', element: <Developers />, errorElement: <RouteError /> },
   { path: '/developers/apply', element: <DevApply />, errorElement: <RouteError /> },
   { path: '/console', element: <Console />, errorElement: <RouteError /> },
   { path: '/recover', element: <Recover />, errorElement: <RouteError /> },

@@ -1,0 +1,353 @@
+/**
+ * The developer docs as data. The screen (pages/Developers.tsx), the Copy page button and the text files made at build
+ * time (/docs-text/*.txt) all read this, so they always say the same thing. Text may hold `code`, **bold** and
+ * [links](/path). The full reference is public/llms.txt: change both together.
+ */
+export type Block =
+  | { h: string }
+  | { p: string }
+  | { note: string }
+  | { head: [string, string, string]; rows: [string, string, string][]; /** The middle column is text, not code. */ prose?: boolean; /** The first column names networks. */ networks?: boolean }
+  | { code: string; file: string }
+  | { live: true }
+
+export interface DocPage {
+  slug: string
+  group: string
+  title: string
+  /** One line under the title. */
+  intro: string
+  blocks: Block[]
+}
+
+export const DOCS: DocPage[] = [
+  {
+    slug: '',
+    group: 'Start',
+    title: 'Get started',
+    intro: 'Let people pay from the network they already use, take naira by bank transfer, and pay out to a Nigerian bank. You receive USDC on Stellar, through one HTTP API.',
+    blocks: [
+    { h: 'Get a key' },
+    { p: 'Access is by invitation. [Request it](/developers/apply), then make an app and copy its API key in the [console](/console). The key is shown once.' },
+    { h: 'Make a call' },
+    { p: 'Every route is under `https://api.klyro.usestakesync.xyz/v1/connect`, with the key in the `x-klyro-key` header.' },
+    { code: `curl https://api.klyro.usestakesync.xyz/v1/connect/naira/rate \\
+  -H "x-klyro-key: $KLYRO_API_KEY"`, file: 'shell' },
+    { note: 'There is no sandbox. Every call that pays moves real money, so start small. Keep the key on your server, never in a browser or a mobile app.' },
+    { h: 'A small helper' },
+    { p: 'The examples in these docs use this function.' },
+    { code: `const API = 'https://api.klyro.usestakesync.xyz/v1/connect'
+
+export async function klyro(method, path, body) {
+  const r = await fetch(API + path, {
+    method,
+    headers: { 'content-type': 'application/json', 'x-klyro-key': process.env.KLYRO_API_KEY },
+    body: body && JSON.stringify(body),
+  })
+  const j = await r.json()
+  if (!r.ok) throw Object.assign(new Error(j.error), { code: j.code })
+  return j
+}`, file: 'klyro.ts' },
+    { h: 'Use an AI assistant' },
+    { p: 'Point it at [llms.txt](/llms.txt), the full reference in one file. Every page here also has a Copy page button.' },
+    { p: 'A TypeScript package is coming. It is not on npm yet, so `npm i @klyro/sdk` fails.' },
+    ],
+  },
+  {
+    slug: 'networks',
+    group: 'Start',
+    title: 'Networks',
+    intro: 'People hold and move money on several chains in one Klyro account. Your app settles in USDC or XLM on Stellar, whichever chain the payer uses.',
+    blocks: [
+    { h: 'What works where' },
+    { networks: true, prose: true, head: ['Network', 'What people have there', 'What your app can do'], rows: [
+      ['Stellar', 'Their main account, with spending limits, a lock and guardians.', 'Everything in these docs: requests, payouts, the popup and webhooks.'],
+      ['Base, Monad', 'A wallet for USDC and the network’s own coin.', 'Take a payment through a Klyro ID.'],
+      ['Sui', 'A wallet for USDC and SUI.', 'Take a payment through a Klyro ID.'],
+      ['Bitcoin', 'A wallet, on phones that support it.', 'Take a payment through a Klyro ID.'],
+      ['Gno.land', 'A GNOT wallet, on phones that support it.', 'Nothing yet. GNOT can’t be converted.'],
+      ['Ethereum, Solana, Tron', 'No Klyro wallet of their own.', 'Take a payment through a Klyro ID. It is converted to USDC on Stellar.'],
+    ] },
+    { h: 'Check what is on now' },
+    { p: 'Networks are switched on and off. `GET /v1/ids/:name/pay` lists what a name takes right now, and [Try it live](/developers/try) shows every network Klyro runs on.' },
+    ],
+  },
+  {
+    slug: 'naira-in',
+    group: 'Take payments',
+    title: 'Naira by bank transfer',
+    intro: 'Your user pays naira into a bank account and you receive USDC. They stay in your app and never see Klyro.',
+    blocks: [
+    { h: 'How it goes' },
+    { p: 'Verify the person once. Open an order. Show them the bank account and the exact amount. Wait for the webhook, then credit them.' },
+    { code: `const { order } = await klyro('POST', '/naira/orders', {
+  customerRef: user.id,
+  amountNgn: 5000,
+  idempotencyKey: \`buy-\${purchase.id}\`,
+})
+
+order.payTo.bank           // show these three
+order.payTo.accountNumber
+order.amountNgn            // the exact amount to send`, file: 'buy.ts' },
+    { note: 'Credit your user on the `naira.order.delivered` [webhook](/developers/webhooks), not when the order opens or when they say they paid.' },
+    { h: 'Routes' },
+    { head: ['Route', 'Send', 'What it does'], rows: [
+      ['GET /naira/rate', '', 'Naira for each USDC now, Klyro’s fee, and the smallest and largest order.'],
+      ['POST /naira/customers', '{ customerRef, firstName, lastName, email, phone, nin }', 'Verifies a person once. Don’t store their NIN.'],
+      ['POST /naira/orders', '{ customerRef, amountNgn, idempotencyKey, metadata? }', 'Opens an order. Show payTo and amountNgn exactly as returned.'],
+      ['GET /naira/orders/:id', '', 'The order and its status.'],
+    ] },
+    { h: 'Order status' },
+    { p: '`awaiting_payment`, `processing`, `received`, `delivered`, `expired`, `failed`, `refunding`, `refunded`. The USDC has reached you at `delivered`.' },
+    ],
+  },
+  {
+    slug: 'payment-requests',
+    group: 'Take payments',
+    title: 'Payment requests',
+    intro: 'Ask a Klyro user for USDC or XLM. They confirm with their fingerprint or face.',
+    blocks: [
+    { h: 'Make a request' },
+    { p: 'Send the person to the request’s `url`, or open it in the [popup](/developers/popup).' },
+    { code: `const request = await klyro('POST', '/payment-requests', {
+  to: 'G…',               // your Stellar address
+  asset: 'USDC',
+  amount: '12.50',
+  memo: 'Order 1042',
+  idempotencyKey: 'order-1042',
+})
+
+redirect(request.url)     // or open it in the popup`, file: 'checkout.ts' },
+    { h: 'Routes' },
+    { head: ['Route', 'Send', 'What it does'], rows: [
+      ['POST /payment-requests', '{ to, asset, amount?, memo?, feePaidBy?, idempotencyKey?, metadata? }', 'Makes a request. to is your Stellar address. feePaidBy "payer" adds Klyro’s 0.5% on top; "merchant" takes it from the payment.'],
+      ['GET /payment-requests/:id', '', 'The request: status, paidAmount, fee and receivedAmount.'],
+      ['GET /payment-requests?paidTx=', '', 'The request a transaction paid, if it was yours.'],
+      ['POST /payment-requests/:id/refunds', '{ amount?, idempotencyKey }', 'Pays it back, all or part. You fund the refund.'],
+    ] },
+    { h: 'Amounts and the fee' },
+    { p: '`paidAmount` is what the payer paid, `fee` is Klyro’s 0.5%, and `receivedAmount` is what reached you. Book `receivedAmount`; don’t work out the fee yourself.' },
+    { h: 'Match a payment' },
+    { p: 'Use the request’s `id` or `paidTx`. Payments from Klyro accounts carry no on-chain memo. Need an ID on the chain? Use a G address in `to` and set a numeric `memoId`.' },
+    ],
+  },
+  {
+    slug: 'klyro-id',
+    group: 'Take payments',
+    title: 'From other chains, by Klyro ID',
+    intro: 'A Klyro ID, like victor@klyro, takes payments from any wallet, with no Klyro account.',
+    blocks: [
+    { h: 'Link to the payment page' },
+    { p: 'Send people to `https://klyro.usestakesync.xyz/pay/victor`. They pick a coin and network and get an address. When the name has exactly 12 characters, write `/pay/@name`.' },
+    { h: 'Build your own screen' },
+    { p: 'These routes need no key and work from any website.' },
+    { code: `const API = 'https://api.klyro.usestakesync.xyz'
+
+const id = await fetch(API + '/v1/ids/victor/pay').then((r) => r.json())
+id.networks   // where victor@klyro takes payments now
+
+// Or link to the ready-made page
+'https://klyro.usestakesync.xyz/pay/victor'`, file: 'pay-id.ts' },
+    { head: ['Route', 'Returns', 'What it does'], rows: [
+      ['GET /v1/ids/:name/pay', '{ id, name, networks, convert }', 'Where the ID takes money now.'],
+      ['GET /v1/ids/:name/pay/:network', '{ address, networkName, assets, deposit }', 'The address to pay. Ask again for each payment: it can change.'],
+      ['GET /v1/federation', '{ account_id, memo_type, memo }', 'Stellar federation, for name*klyro.usestakesync.xyz.'],
+    ] },
+    { note: 'Ask for the address again for each payment. It can change.' },
+    { h: 'Coins that get converted' },
+    { p: 'Coins on networks the person has no Klyro wallet on are converted on the payment page. They arrive as USDC on Stellar, minus a fee the payer sees first.' },
+    ],
+  },
+  {
+    slug: 'naira-out',
+    group: 'Send money',
+    title: 'Naira to a bank account',
+    intro: 'Pay naira into a Nigerian bank account. You fund it with USDC on Stellar.',
+    blocks: [
+    { h: 'Make a payout' },
+    { p: 'Check the account holder’s name first and show it. Then open the payout and fund it.' },
+    { code: `const { payout, deposit } = await klyro('POST', '/naira/payouts', {
+  bankCode, accountNumber,
+  amountNgn: 20000,
+  idempotencyKey: \`withdrawal-\${w.id}\`,
+})
+
+// Send USDC on Stellar to fund it
+deposit.address
+deposit.memo      // as an ID memo
+deposit.amount`, file: 'payout.ts' },
+    { note: 'Send exactly `deposit.amount`, with `deposit.memo`, before `deposit.expiresAt`. If a funded payout fails, you get it all back, fee included.' },
+    { h: 'Routes' },
+    { head: ['Route', 'Send', 'What it does'], rows: [
+      ['GET /naira/banks', '', 'Banks and their codes.'],
+      ['POST /naira/verify-bank', '{ bankCode, accountNumber }', 'The account holder’s name. Show it before you pay.'],
+      ['POST /naira/payouts', '{ bankCode, accountNumber, amountNgn, idempotencyKey }', 'Returns the payout, and the deposit that funds it.'],
+      ['GET /naira/payouts/:id', '', 'The payout and its status.'],
+    ] },
+    { h: 'Payout status' },
+    { p: '`awaiting_deposit`, `deposited`, `processing`, `success`, `refund_due`, `refunding`, `refunded`, `failed`, `expired`. The naira is in the bank at `success`.' },
+    ],
+  },
+  {
+    slug: 'klyro-payouts',
+    group: 'Send money',
+    title: 'Pay a Klyro user',
+    intro: 'Send winnings, withdrawals or refunds to someone’s Klyro account, by address or name.',
+    blocks: [
+    { h: 'Make a payout' },
+    { code: `const { payout, deposit } = await klyro('POST', '/payouts/klyro', {
+  to: 'victor@klyro',
+  asset: 'USDC',
+  amount: '10',
+  idempotencyKey: \`prize-\${game.id}\`,
+})`, file: 'winnings.ts' },
+    { p: 'Send `deposit.amount` to `deposit.address` with `deposit.memo` within 24 hours. Klyro then delivers it, usually within a minute.' },
+    { h: 'Routes' },
+    { head: ['Route', 'Send', 'What it does'], rows: [
+      ['GET /accounts/:addressOrUsername', '', 'Whether it is a Klyro account, and if it can receive USDC and XLM.'],
+      ['POST /payouts/klyro', '{ to, asset, amount, idempotencyKey }', 'Returns the payout, and the deposit that funds it.'],
+      ['GET /payouts/klyro/:id', '', 'The payout and its status.'],
+    ] },
+    { h: 'Payout status' },
+    { p: '`awaiting_deposit`, `delivering`, `delivered`, `failed`, `expired`. A deposit that is too small, late or the wrong coin is sent back.' },
+    ],
+  },
+  {
+    slug: 'popup',
+    group: 'In your app',
+    title: 'The Klyro popup',
+    intro: 'Open Klyro in a popup and the person confirms there. Your page never sees a key.',
+    blocks: [
+    { h: 'Open it' },
+    { p: 'It only answers websites you register for your app in the console. Someone with no account can make one in the popup.' },
+    { code: `const KLYRO = 'https://klyro.usestakesync.xyz'
+
+function klyroPopup(appId, request) {
+  const popup = window.open(KLYRO + '/connect?app=' + appId, 'klyro', 'popup,width=440,height=680')
+  if (!popup) return Promise.reject(new Error('popup_blocked'))
+  return new Promise((resolve, reject) => {
+    const done = (f) => {
+      window.removeEventListener('message', onMessage)
+      clearInterval(watch)
+      f()
+    }
+    const onMessage = (e) => {
+      if (e.origin !== KLYRO || e.source !== popup) return
+      if (e.data?.type === 'klyro:ready') popup.postMessage({ type: 'klyro:request', ...request }, KLYRO)
+      if (e.data?.type === 'klyro:result') done(() => (e.data.error ? reject(e.data.error) : resolve(e.data.result)))
+    }
+    // Closed without an answer
+    const watch = setInterval(() => popup.closed && done(() => reject(new Error('cancelled'))), 500)
+    window.addEventListener('message', onMessage)
+  })
+}
+
+const { hash } = await klyroPopup('app_…', { action: 'pay', requestId })`, file: 'popup.ts' },
+    { note: 'Open it straight from a click, before any `await`, or the browser blocks it.' },
+    { h: 'Actions' },
+    { head: ['Action', 'Result', 'What it does'], rows: [
+      ['connect', '{ address, network }', 'Asks to share their account address.'],
+      ['pay', '{ hash, address, requestId }', 'Pays a payment request your server made.'],
+      ['sign', '{ address, message, publicKey, assertion }', 'Signs a message, such as a login.'],
+      ['session', '{ address, expiresAt }', 'Lets a key your app holds spend up to a limit, for some hours.'],
+      ['cashout', '{ status, orderId }', 'Opens their own cash-out to a bank.'],
+    ] },
+    { h: 'Errors' },
+    { p: '`declined`: the person said no. `cancelled`: they closed the window. `popup_blocked`: it was not opened from a click.' },
+    ],
+  },
+  {
+    slug: 'webhooks',
+    group: 'Run it',
+    title: 'Webhooks',
+    intro: 'Klyro calls your server when money moves.',
+    blocks: [
+    { h: 'Set it up' },
+    { p: 'Add an https address for your app in the console. Each call holds `{ event, data, sentAt }`. If your server doesn’t answer, Klyro tries again, so handle each `data.id` once.' },
+    { h: 'Events' },
+    { prose: true, head: ['Event', 'When', 'What to do'], rows: [
+      ['naira.order.delivered', 'The USDC has reached you', 'Credit the user, once for each data.id.'],
+      ['payment.confirmed', 'A payment request was paid', 'Fulfil the order. Book receivedAmount.'],
+      ['payment.refunded', 'A refund was delivered', 'Update the order.'],
+      ['naira.payout.<status>', 'A bank payout changed', 'success means the naira is in the bank.'],
+      ['klyro.payout.<status>', 'A payout to a Klyro user changed', 'delivered means done.'],
+      ['cashout.<status>', 'A cash-out from your popup changed', 'Tell the user when it lands.'],
+    ] },
+    { h: 'Check the signature' },
+    { p: 'Do this against the raw body, before you parse it. The secret is in the console.' },
+    { code: `import { createHmac, timingSafeEqual } from 'node:crypto'
+
+// header: X-Klyro-Signature, "t=<seconds>,v1=<hex>"
+export function verify(rawBody, header, secret) {
+  if (!header) return false
+  const p = Object.fromEntries(header.split(',').map((x) => x.split('=')))
+  const t = Number(p.t)
+  if (!t || Math.abs(Date.now() / 1000 - t) > 300) return false
+  const want = Buffer.from(createHmac('sha256', secret).update(t + '.' + rawBody).digest('hex'))
+  const got = Buffer.from(p.v1 ?? '')
+  return want.length === got.length && timingSafeEqual(want, got)
+}`, file: 'webhook.ts' },
+    ],
+  },
+  {
+    slug: 'errors',
+    group: 'Run it',
+    title: 'Errors, limits and fees',
+    intro: 'What comes back when a call fails, how often you can call, and what it costs.',
+    blocks: [
+    { h: 'Errors' },
+    { p: 'Every error is `{ error, code }`. Show `error` to people and branch on `code`, which never changes.' },
+    { head: ['Code', 'Status', 'Means'], rows: [
+      ['invalid_request', '400', 'The body or query is wrong. error says which field.'],
+      ['customer_not_verified', '400', 'Verify the person first.'],
+      ['unauthorized', '401', 'The API key is missing, unknown or revoked.'],
+      ['balance_required', '402', 'Your developer balance is below zero. Top it up in the console.'],
+      ['not_klyro', '404', 'That address or name isn’t a Klyro account.'],
+      ['veil_rate_limited', '429', 'Too many calls. Wait for Retry-After.'],
+      ['naira_off', '503', 'Naira is off right now.'],
+    ] },
+    { h: 'Retry safely' },
+    { p: 'Retry with the same `idempotencyKey` and you get the same order back, not a second one.' },
+    { h: 'Limits' },
+    { p: '600 calls a minute for each app. Naira orders and payouts are ₦1,000 to ₦500,000 each. [llms.txt](/llms.txt) lists the limit on each route.' },
+    { h: 'Fees' },
+    { p: 'Calls are free. Each payment, naira order or payout costs $0.01 from your prepaid balance, plus 0.5% on payment requests or 0.2% on naira. Read the naira fee from `feeBps` on `/naira/rate`: it can change.' },
+    ],
+  },
+  {
+    slug: 'try',
+    group: 'Run it',
+    title: 'Try it live',
+    intro: 'Each button reads from the live API. None needs a key, and none moves money.',
+    blocks: [
+    { live: true },
+    ],
+  },
+]
+
+export const docPath = (d: DocPage) => (d.slug ? `/developers/${d.slug}` : '/developers')
+export const docText = (d: DocPage) => `/docs-text/${d.slug || 'get-started'}.txt`
+
+/** The calls on Try it live. */
+export const LIVE_CALLS = [
+  { path: '/v1/chains', label: 'Networks and what each can do' },
+  { path: '/v1/stellar/bridge/options', label: 'Networks money can be sent to' },
+  { path: '/v1/evm/wallet/config', label: 'EVM networks with a Klyro wallet' },
+  { path: '/v1/stellar/config', label: 'Stellar contracts and tokens' },
+]
+
+const SITE = 'https://klyro.usestakesync.xyz'
+const cell = (s: string) => s.replace(/\|/g, '\\|')
+/** A page as Markdown, for Copy page and the text files. */
+export function docMarkdown(d: DocPage): string {
+  const body = d.blocks.map((b) => {
+    if ('h' in b) return `## ${b.h}`
+    if ('p' in b) return b.p
+    if ('note' in b) return `> ${b.note}`
+    if ('code' in b) return `\`\`\`${b.file.endsWith('.ts') ? 'ts' : 'sh'}\n${b.code}\n\`\`\``
+    if ('live' in b) return LIVE_CALLS.map((c) => `- ${c.label}: https://api.klyro.usestakesync.xyz${c.path}`).join('\n')
+    const code = (s: string) => (s ? `\`${cell(s)}\`` : '')
+    return [`| ${b.head.join(' | ')} |`, '| --- | --- | --- |', ...b.rows.map(([x, y, z]) => `| ${b.networks ? cell(x) : code(x)} | ${b.prose ? cell(y) : code(y)} | ${cell(z)} |`)].join('\n')
+  })
+  return [`# ${d.title}`, d.intro, ...body, `Source: ${SITE}${docPath(d)}`].join('\n\n').replace(/\]\(\//g, `](${SITE}/`) + '\n'
+}

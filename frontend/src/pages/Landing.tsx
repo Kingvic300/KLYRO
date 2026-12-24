@@ -14,9 +14,9 @@ const wrap = 'w-full px-5 sm:px-8 2xl:px-16'
 /* ------------------------------------------------------------------ nav */
 
 const links = [
-  { label: 'Pay link', href: '/#klyro-id' },
-  { label: 'Security', href: '/#how' },
-  { label: 'Proof', href: '/#proof' },
+  { label: 'Pay link', href: '/pay-link' },
+  { label: 'Security', href: '/security' },
+  { label: 'Proof', href: '/proof' },
   { label: 'Developers', href: '/developers' },
 ]
 
@@ -54,7 +54,7 @@ export function SiteNav() {
 
             <ul className="hidden items-center md:flex" onMouseLeave={() => setHover(null)}>
               {links.map((l) => {
-                const here = l.href === pathname
+                const here = l.href === pathname || pathname.startsWith(`${l.href}/`)
                 const lit = hover ? hover === l.label : here
                 return (
                   <li key={l.label}>
@@ -128,7 +128,7 @@ export function SiteNav() {
 
 const CHECKS = ['You signed this exact payment', 'You signed it on Klyro’s site', 'The key was made for Klyro', 'Your face or fingerprint was checked', 'The signature is real']
 
-function HoldToApprove() {
+export function HoldToApprove() {
   const [progress, setProgress] = useState(0)
   const [done, setDone] = useState(false)
   const raf = useRef(0)
@@ -292,14 +292,14 @@ function HoldToApprove() {
 
 const features = [
   { name: 'Spending limits', body: 'Set the most one payment, and one day, can take. The account contract refuses anything over it, even if Klyro’s servers are hacked.' },
-  { name: 'Guardians', body: 'People or devices you trust can move your wallet to a new phone after a waiting time. You get an email the moment they start.' },
+  { name: 'Guardians', body: 'People or devices you trust can move your Stellar account to a new phone after a waiting time. You get an email the moment they start.' },
   { name: 'No gas token', body: 'The network fee comes out of the payment, in the coin you send. You never buy a second coin first.' },
   { name: 'Emergency lock', body: 'Stop every payment out of your account at once, from any device you use to sign in.' },
   { name: 'Bills', body: 'Airtime, data, electricity and TV from the same balance.' },
 ]
 
-const FACTORY = 'CAP37H4DZN2RE4DYCKXWRJ4XTD5OVAAP2H6YV7RDLSVWHJIQD4DUSQ5Q'
-const REPO = 'https://github.com/Kingvic300/KLYRO'
+export const FACTORY = 'CAP37H4DZN2RE4DYCKXWRJ4XTD5OVAAP2H6YV7RDLSVWHJIQD4DUSQ5Q'
+export const REPO = 'https://github.com/Kingvic300/KLYRO'
 const proof = [
   { what: 'The contract on Stellar mainnet', detail: `${FACTORY.slice(0, 6)}…${FACTORY.slice(-6)}`, href: `https://stellar.expert/explorer/public/contract/${FACTORY}` },
   { what: 'Live totals: wallets, payments, naira orders', detail: 'Transparency page', href: '/transparency' },
@@ -352,17 +352,21 @@ export default function Landing() {
             {features.map((f, i) => (
               <motion.li
                 key={f.name}
-                initial={{ opacity: 0 }}
-                whileInView={{ opacity: 1 }}
-                viewport={{ once: true }}
-                transition={{ delay: i * 0.05 }}
+                initial='hidden'
+                whileInView='shown'
+                viewport={{ once: true, margin: '-80px' }}
+                variants={{ hidden: { opacity: 0 }, shown: { opacity: 1 } }}
                 onMouseEnter={() => setHover(i)}
                 className='grid gap-2 border-b border-line py-6 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] sm:items-center sm:gap-10 sm:py-8'
               >
                 <span className='relative w-fit font-display text-3xl font-semibold tracking-tight sm:text-5xl'>
-                  <span
+                  {/* Drawn as the row comes into view, so it shows without a mouse too. */}
+                  <motion.span
                     aria-hidden
-                    className={cx('absolute inset-x-[-0.1em] bottom-[0.1em] h-[0.38em] origin-left -rotate-1 rounded-sm bg-acid transition-transform duration-500 ease-out', hover === i ? 'scale-x-100' : 'scale-x-0')}
+                    variants={{ hidden: { scaleX: 0 }, shown: { scaleX: 1 } }}
+                    transition={{ duration: 0.6, delay: 0.15, ease }}
+                    style={{ originX: 0, rotate: -1 }}
+                    className='absolute inset-x-[-0.1em] bottom-[0.1em] h-[0.38em] rounded-sm bg-acid'
                   />
                   <span className='relative'>{f.name}</span>
                 </span>
@@ -448,15 +452,17 @@ const PAY_WITH = [
 ]
 
 /** Klyro ID: the payment page anyone can open for a name, with a box to open one. */
-function OneName() {
+export function OneName({ page }: { page?: boolean }) {
+  // The page's own title on /pay-link, a section title on the home page.
+  const H = page ? 'h1' : 'h2'
   const go = useNavigate()
   const [name, setName] = useState('')
   const clean = name.trim().toLowerCase().replace(/^@/, '').replace(/@klyro$/, '')
   return (
-    <section id='klyro-id' className={cx(wrap, 'scroll-mt-24 py-16 sm:py-32')}>
+    <section id='klyro-id' className={cx(wrap, 'scroll-mt-24', page ? 'pt-10 pb-16 sm:pb-24' : 'py-16 sm:py-32')}>
       <div className='grid gap-10 lg:grid-cols-2 lg:items-center lg:gap-16'>
         <motion.div {...rise}>
-          <h2 className='font-display text-4xl font-bold tracking-[-0.03em] sm:text-6xl'>One name. Any coin.</h2>
+          <H className='font-display text-4xl font-bold tracking-[-0.03em] sm:text-6xl'>One name. Any coin.</H>
           <p className='mt-5 max-w-lg text-lg leading-relaxed text-dim'>
             Pick a name like victor@klyro and share its link. People pay it from the wallet they already have, with no Klyro account. Coins from other networks arrive as USDC on Stellar, minus a conversion fee they see first.
           </p>

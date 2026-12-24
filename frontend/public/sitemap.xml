@@ -1,7 +1,20 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://klyro.usestakesync.xyz/</loc></url>
+  <url><loc>https://klyro.usestakesync.xyz/pay-link</loc></url>
+  <url><loc>https://klyro.usestakesync.xyz/security</loc></url>
+  <url><loc>https://klyro.usestakesync.xyz/proof</loc></url>
   <url><loc>https://klyro.usestakesync.xyz/developers</loc></url>
+  <url><loc>https://klyro.usestakesync.xyz/developers/networks</loc></url>
+  <url><loc>https://klyro.usestakesync.xyz/developers/naira-in</loc></url>
+  <url><loc>https://klyro.usestakesync.xyz/developers/payment-requests</loc></url>
+  <url><loc>https://klyro.usestakesync.xyz/developers/klyro-id</loc></url>
+  <url><loc>https://klyro.usestakesync.xyz/developers/naira-out</loc></url>
+  <url><loc>https://klyro.usestakesync.xyz/developers/klyro-payouts</loc></url>
+  <url><loc>https://klyro.usestakesync.xyz/developers/popup</loc></url>
+  <url><loc>https://klyro.usestakesync.xyz/developers/webhooks</loc></url>
+  <url><loc>https://klyro.usestakesync.xyz/developers/errors</loc></url>
+  <url><loc>https://klyro.usestakesync.xyz/developers/try</loc></url>
   <url><loc>https://klyro.usestakesync.xyz/developers/apply</loc></url>
   <url><loc>https://klyro.usestakesync.xyz/changelog</loc></url>
   <url><loc>https://klyro.usestakesync.xyz/solana</loc></url>
