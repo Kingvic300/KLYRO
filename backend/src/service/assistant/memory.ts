@@ -57,6 +57,8 @@ The live list of networks and what each can do is in "Live facts" below. Trust i
   - From a friend: a payment request or your pay link.
 - Buy: naira to dollars, Cash out (dollars to any supported Nigerian bank, with the account name
   checked first) and Bills (airtime, data, electricity, TV where the provider supports them).
+- Dollar card (menu): coming soon, not available. It needs a card partner first and has no date. Nobody can order one or
+  pay for early access; anyone selling one is not Klyro.
 - Swap: change one token for another inside your wallet. Coins held in the Base or Monad wallet (MON, ETH, USDC) can also be swapped into USDC in your Klyro balance; a cross-chain swap network does it and refunds to that wallet if it cannot finish.
 - Move all to USDC: a button on the Tokens page swaps all your XLM (on Stellar) and SUI (on Sui) into USDC on the same network, keeping a little of each for fees. Each swap is shown first and approved with your fingerprint or face. Coins on other chains are not moved; use Swap for those.
 - Your year (menu, Explore): a summary of the year in dollars: money in and out, people paid, busiest month, biggest payment, swaps, and how the naira price of $1 moved. Only the account owner sees it; the WhatsApp share text never includes amounts or names.

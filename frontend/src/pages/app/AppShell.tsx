@@ -248,6 +248,7 @@ function MenuSheet({ here, onGo, onClose }: { here?: Item; onGo: (to: string) =>
                 <n.icon className="size-[18px]" strokeWidth={1.8} />
               </span>
               <span className="truncate">{n.label}</span>
+              {n.soon && <span className="shrink-0 text-xs font-normal opacity-70">Soon</span>}
             </motion.button>
           ))}
         </div>

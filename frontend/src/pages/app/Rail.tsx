@@ -141,6 +141,7 @@ export function Rail({ collapsed, onToggle, pathname }: { collapsed: boolean; on
                       <n.icon className="size-[14px]" strokeWidth={1.8} />
                     </span>
                     <span className="truncate">{n.label}</span>
+                    {n.soon && <span className="shrink-0 text-xs font-normal opacity-70">Soon</span>}
                   </NavLink>
                 ))}
               </div>
