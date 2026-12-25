@@ -247,14 +247,14 @@ async function main() {
     await page2.goto('/app')
     // A stale copy (older signature counter than the server has seen) is treated as a possible clone.
     const stale = page2.waitForResponse((r) => r.url().includes('/v1/accounts/lookup'))
-    await page2.getByRole('button', { name: /I already have a Klyro passkey/ }).click()
+    await page2.getByRole('button', { name: /I already have a Klyro account/ }).click()
     const staleStatus = (await stale).status()
     assert.equal(staleStatus, 401)
     // A current copy (as a sync service would deliver) signs in.
     await a2.cdp.send('WebAuthn.removeCredential', { authenticatorId: a2.authenticatorId, credentialId: creds[0].credentialId })
     const fresh = (await a1.cdp.send('WebAuthn.getCredentials', { authenticatorId: a1.authenticatorId })).credentials[0]
     await a2.cdp.send('WebAuthn.addCredential', { authenticatorId: a2.authenticatorId, credential: fresh })
-    await page2.getByRole('button', { name: /I already have a Klyro passkey/ }).click()
+    await page2.getByRole('button', { name: /I already have a Klyro account/ }).click()
     await page2.waitForFunction(() => !!JSON.parse(localStorage.getItem('klyro.v1') ?? '{}').account?.address, null, { timeout: 30_000 })
     const s3 = await state(page2)
     assert.equal(s3.account.address, account)

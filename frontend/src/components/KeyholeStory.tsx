@@ -97,7 +97,7 @@ function Opening() {
         <span className="block">Get paid in any coin.</span> <span className="block">Spend it in naira.</span>
       </h1>
       <p className="mt-5 max-w-lg text-lg leading-relaxed text-dim lg:mt-8 lg:text-xl">
-        Money on different blockchains is hard to use together. Klyro puts it in one app: receive it, swap it, send it to other networks, pay bills or cash out to a Nigerian bank.
+        Klyro makes it easier to manage digital money, send payments, and move between crypto and traditional finance. Pay bills or cash out to a Nigerian bank from the same app.
       </p>
       <div className="mt-7 flex flex-wrap items-center gap-x-4 gap-y-3 sm:gap-x-6 lg:mt-10">
         <Link to="/app" className="inline-flex h-12 items-center justify-center gap-2.5 rounded-full bg-fg px-6 font-semibold sm:h-14 sm:px-8 sm:text-lg text-ink transition-transform active:scale-[0.97]">

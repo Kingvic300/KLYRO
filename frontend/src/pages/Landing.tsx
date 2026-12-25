@@ -335,7 +335,7 @@ export default function Landing() {
             It already knows it’s you.
           </motion.h2>
           <motion.p {...rise} className='mt-5 max-w-xl text-lg leading-relaxed text-dim'>
-            No seed phrase and no password. One touch signs a payment, and your account on Stellar runs five checks before any money moves. Press and hold to try it.
+            One touch approves a payment, and your account runs five checks before any money moves. Press and hold to try it.
           </motion.p>
         </div>
         <motion.div {...rise} className='card p-6 sm:p-10'>

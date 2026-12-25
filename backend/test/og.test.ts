@@ -77,7 +77,7 @@ describe('the preview page, served', () => {
       expect(html).not.toContain('Dinner <b>')
       expect(html).toMatch(/og:image" content="[^"]+\/og\/pay\.png"/)
       const none = await (await app.request('/v1/og?p=/nothing')).text()
-      expect(none).toContain('Klyro: your money across chains, in one place')
+      expect(none).toContain('Klyro: get paid in any coin, spend it in naira')
     } finally {
       await ctx.db.query(`delete from payment_requests where id = 'og_test_1'`)
       await closeCtx(ctx)

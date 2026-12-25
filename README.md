@@ -17,9 +17,9 @@
   <a href="https://github.com/Kingvic300/KLYRO/actions/workflows/tests.yml"><img src="https://github.com/Kingvic300/KLYRO/actions/workflows/tests.yml/badge.svg?branch=main" alt="Tests"></a>
 </p>
 
-**A financial platform for the multichain world.** Money on different blockchains is hard to use together: each
-network has its own wallet, its own fee coin and its own way in and out. Klyro puts it in one app. You receive, hold,
-swap and send digital dollars across networks, pay bills, and move between USDC and naira in a Nigerian bank.
+**Klyro makes it easier to manage digital money, send payments, and move between crypto and traditional finance.**
+You get paid in any coin, hold, swap and send digital dollars, pay bills, and move between USDC and naira in a Nigerian
+bank, all in one app.
 
 How it works: your account is a Soroban smart contract on Stellar that only you control. Your USDC can leave Stellar
 as native USDC on Ethereum, Base, Arbitrum and six more EVM chains over Circle's CCTP. It can also

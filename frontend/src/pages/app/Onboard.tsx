@@ -255,7 +255,7 @@ export default function Onboard({ here, onBack }: { here?: boolean; onBack?: () 
         <motion.section initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease }} className="flex items-center justify-center px-2 py-10 sm:px-8">
           <div className="w-full">
             <h1 className="font-display text-4xl leading-[1.05] font-semibold tracking-tight sm:text-5xl">Create your wallet</h1>
-            <p className="mt-4 text-lg leading-relaxed text-dim">{method === 'phone' ? 'Use your phone: Face ID or your fingerprint protects your wallet.' : isPhone() ? 'Face ID or your fingerprint protects your wallet. No password, no seed phrase.' : 'Scan a QR code with your phone: Face ID or your fingerprint protects your wallet. No password, no seed phrase.'}</p>
+            <p className="mt-4 text-lg leading-relaxed text-dim">{method === 'phone' ? 'Use your phone: Face ID or your fingerprint protects your wallet.' : isPhone() ? 'Face ID or your fingerprint protects your money.' : 'Scan a QR code with your phone: Face ID or your fingerprint protects your money.'}</p>
 
             <AnimatePresence mode="wait">
               {steps ? (
@@ -315,7 +315,7 @@ export default function Onboard({ here, onBack }: { here?: boolean; onBack?: () 
                   </Button>
                   {caps?.webauthn && (
                     <Button type="button" disabled={busy} onClick={signInPasskey} className="h-13 w-full text-base">
-                      <BlinkFace /> I already have a Klyro passkey
+                      <BlinkFace /> I already have a Klyro account
                     </Button>
                   )}
                   {!isPhone() && (

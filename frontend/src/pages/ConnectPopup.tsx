@@ -265,7 +265,7 @@ export default function ConnectPopup() {
                 <KeyRound className="size-4" /> No, create one
               </Button>
             </div>
-            <p className="text-xs text-dim">A Klyro wallet uses Face ID, your fingerprint or a security key: no seed phrase, no gas token.{req.action === 'pay' ? ' You can add money to it with naira or USDC in the next step.' : ''}</p>
+            <p className="text-xs text-dim">You sign in with Face ID, your fingerprint or a security key.{req.action === 'pay' ? ' You can add money to it with naira or USDC in the next step.' : ''}</p>
           </div>
         ) : cashing && address && req.action === 'cashout' ? (
           <div className="space-y-4">

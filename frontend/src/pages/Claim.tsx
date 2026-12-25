@@ -123,7 +123,7 @@ export default function Claim() {
                     <Button variant="primary" className="h-12 w-full text-base" onClick={makeWallet}>
                       Create a free wallet and claim
                     </Button>
-                    <p className="text-center text-xs text-dim">Takes a minute with Face ID or your fingerprint. No seed phrase.</p>
+                    <p className="text-center text-xs text-dim">Takes a minute with Face ID or your fingerprint.</p>
                     <p className="micro pt-2 text-center">Or send it to a wallet you have</p>
                   </>
                 )}

@@ -16,7 +16,7 @@ const short = (a: string) => (a.length > 14 ? `${a.slice(0, 5)}…${a.slice(-4)}
 /** A username or an address, safe to show: nothing else is let through. */
 const who = (v: string) => (/^@?[a-z0-9_.-]{1,32}$/i.test(v) ? v : /^G[A-Z2-7]{55}$/.test(v) ? short(v) : /^0x[0-9a-fA-F]{40}$/.test(v) ? short(v) : null)
 
-export const DEFAULT_CARD: Card = { title: 'Klyro: your money across chains, in one place', description: 'Hold, receive, swap and send digital dollars across networks, then cash out to a Nigerian bank. All from one app.', image: 'default' }
+export const DEFAULT_CARD: Card = { title: 'Klyro: get paid in any coin, spend it in naira', description: 'Klyro makes it easier to manage digital money, send payments, and move between crypto and traditional finance.', image: 'default' }
 
 export interface PayRow {
   amount: string | null
@@ -34,7 +34,7 @@ export function payCard(r: PayRow | null): Card {
   const note = r.memo ? clip(r.memo.replace(/\s+/g, ' ').trim(), 110) : ''
   return {
     title: r.amount ? `Pay ${what} on Klyro` : `Pay ${r.asset} on Klyro`,
-    description: `${note ? `${note}. ` : ''}Requested by ${short(r.to)}. Open the link and pay with your passkey.`,
+    description: `${note ? `${note}. ` : ''}Requested by ${short(r.to)}. Open the link to check it and pay.`,
     image: 'pay',
   }
 }
@@ -43,17 +43,17 @@ export function receiptCard(title: string | null): Card {
   return { title: title ? clip(title, 90) : 'Klyro payment receipt', description: 'A payment made with Klyro. Open the link for the full receipt.', image: 'receipt' }
 }
 
-export const CLAIM_CARD: Card = { title: 'You were sent money on Klyro', description: 'Open the link and claim it with a passkey. No seed phrase, no app to install.', image: 'claim' }
+export const CLAIM_CARD: Card = { title: 'You were sent money on Klyro', description: 'Open the link to claim it. There is no app to install.', image: 'claim' }
 export const RECOVER_CARD: Card = { title: 'Help recover a Klyro wallet', description: 'A recovery request is waiting for you. Open the link to review it.', image: 'recover' }
 
 export function inviteCard(ref: string | null): Card {
   const w = ref ? who(ref) : null
-  return { title: w ? `${w} invited you to Klyro` : 'Join me on Klyro', description: 'Your money across chains, in one place. Receive, swap, send and cash out to a Nigerian bank.', image: 'invite' }
+  return { title: w ? `${w} invited you to Klyro` : 'Join me on Klyro', description: 'Get paid in any coin and spend it in naira. Send money, pay bills and cash out to a Nigerian bank.', image: 'invite' }
 }
 
 export function payMeCard(to: string | null): Card {
   const w = to ? who(to) : null
-  return { title: w ? `Pay ${w} on Klyro` : 'Pay on Klyro', description: 'Open the link, check the amount and pay with your passkey.', image: 'pay' }
+  return { title: w ? `Pay ${w} on Klyro` : 'Pay on Klyro', description: 'Open the link, check the amount and pay.', image: 'pay' }
 }
 
 export const nameCard = (name: string): Card => ({ title: `Pay ${name}@klyro`, description: 'Pay from any wallet. Pick a coin and a network, and get the right address and code.', image: 'pay' })
