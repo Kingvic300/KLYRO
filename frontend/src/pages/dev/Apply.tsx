@@ -95,7 +95,7 @@ export default function Apply() {
           <Button type="submit" variant="primary" className="h-14 w-full text-base!" why={missing} disabled={busy}>{busy ? 'Sending…' : 'Request access'}</Button>
           <p className="mt-3 text-center text-sm text-dim">We only use this to review your request.</p>
         </div>
-        <p className="border-t border-line pt-6 text-dim">Have an invite code? <Link to="/console" className="font-medium text-fg underline decoration-line-strong decoration-1 underline-offset-4 hover:decoration-fg">Open the console</Link></p>
+        <p className="border-t border-line pt-6 text-dim">Have an invite code? <Link to="/console?signin" className="font-medium text-fg underline decoration-line-strong decoration-1 underline-offset-4 hover:decoration-fg">Sign in and enter it</Link></p>
       </form>
     </Door>
   )

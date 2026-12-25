@@ -297,7 +297,7 @@ export const mails = {
         title: `You're in, ${name}`,
         code: { value: code, note: 'Works once · expires in 30 days' },
         body: [`Your Klyro developer access for **${company}** is approved.`, 'Open the console, sign in with your Klyro wallet and enter the code.', ...(note ? [note] : [])],
-        button: { label: 'Open the console', url: `${app.replace(/\/$/, '')}/console` },
+        button: { label: 'Open the console', url: `${app.replace(/\/$/, '')}/console?signin` },
         reason: 'You get this because you applied for Klyro developer access.',
       },
       app,

@@ -1,9 +1,9 @@
 /**
- * The developer console: the developer's own area, outside the wallet app. Signed in with a Klyro account;
- * unlocked once with an invite code; then an overview and a page for each app.
+ * The developer console: the developer's own area, outside the wallet app. One way in for everyone: ask for
+ * access or sign in, enter the invite code once, then an overview and a page for each app.
  */
 import { useMemo, useState } from 'react'
-import { Link, Navigate, Route, Routes } from 'react-router-dom'
+import { Link, Navigate, Route, Routes, useSearchParams } from 'react-router-dom'
 import { Fingerprint } from 'lucide-react'
 import LockScreen from '../app/LockScreen'
 import Onboard from '../app/Onboard'
@@ -17,7 +17,7 @@ import { useStore } from '../../lib/store'
 import { devApps, developer, myAddress } from '../../lib/stellar'
 import { AppPage } from './AppPage'
 import { DevShell } from './DevShell'
-import { Door } from './Door'
+import { ASKED, Door } from './Door'
 import { NewApp, type FreshKey } from './NewApp'
 import { Overview } from './Overview'
 import { LoadError } from './parts'
@@ -31,7 +31,8 @@ export default function Console() {
   const minutes = useStore((s) => s.autoLockMinutes)
   useIdleLock(minutes, !!account && !locked)
   useSessionExpiry(!!account && !locked)
-  if (!account) return <SignIn />
+  const ready = useReady()
+  if (!account) return ready ? <SignIn /> : <Start />
   if (locked)
     return (
       <Door title="Unlock your console" text="Your apps, API keys and webhooks are behind this lock.">
@@ -47,12 +48,33 @@ export default function Console() {
   return <Access />
 }
 
+/** Whether to skip the first question: they asked for access from this browser, or said they have a code or an account. */
+function useReady() {
+  const [params] = useSearchParams()
+  return params.has('signin') || localStorage.getItem(ASKED) === '1'
+}
+
+/** The first question, for anyone we can't tell has been invited: ask for access, or carry on. */
+function Start({ signedIn = false }: { signedIn?: boolean }) {
+  return (
+    <Door title="Get your API key" text="Request access first. Once we approve it, we email you an invite code that opens the console." step={0}>
+      <h2 className="font-display text-3xl font-semibold tracking-tight">New to Klyro Connect?</h2>
+      <p className="mt-2 text-lg text-dim">Tell us what you are building. We review every request.</p>
+      <Link to="/developers/apply" className="mt-8 flex h-14 w-full items-center justify-center rounded-full bg-acid px-6 font-semibold text-on-acid hover:bg-acid-hi">Request access</Link>
+      <div className="mt-8 border-t border-line pt-6">
+        <p className="font-medium">{signedIn ? 'Already approved?' : 'Already approved, or been here before?'}</p>
+        <Link to="?signin" className="mt-4 flex h-14 w-full items-center justify-center rounded-full border border-line-strong px-6 font-medium hover:border-fg">{signedIn ? 'Enter invite code' : 'Sign in'}</Link>
+      </div>
+    </Door>
+  )
+}
+
 /** Nobody is signed in: a code to scan on a computer, one button on a phone. The account is made in the same step. */
 function SignIn() {
   const [here, setHere] = useState(false)
   if (here) return <Onboard here onBack={() => setHere(false)} />
   return (
-    <Door title="Get your API key" text="Sign in, enter your invite code, and make an app. Your key is ready at once." step={1}>
+    <Door title="Sign in to the console" text="New developers enter their invite code next, then make an app and copy its key." step={1}>
       <h2 className="font-display text-3xl font-semibold tracking-tight">Sign in with Klyro</h2>
       <p className="mt-2 text-lg text-dim">New here? The same step makes your account. Klyro pays to create it.</p>
       <div className="mt-8">
@@ -74,6 +96,7 @@ function SignIn() {
 
 /** Signed in: has this account been let in yet? */
 function Access() {
+  const ready = useReady()
   const status = usePrivate((a) => developer.status(a))
   if (status.data?.approved) return <Inside company={status.data.company} />
   if (status.needsSignIn)
@@ -84,7 +107,7 @@ function Access() {
         <Button variant="primary" className="mt-8 h-14 w-full text-base!" onClick={status.signIn}><Fingerprint className="size-5" /> Confirm with fingerprint or face</Button>
       </Door>
     )
-  if (status.data) return <Redeem onDone={status.reload} />
+  if (status.data) return ready ? <Redeem onDone={status.reload} /> : <Start signedIn />
   return (
     <Door title="Developer console" text="Your apps, API keys and webhooks.">
       {status.error ? <LoadError what="your developer access" why={status.error} onRetry={status.reload} /> : <SkeletonPanel rows={3} />}
