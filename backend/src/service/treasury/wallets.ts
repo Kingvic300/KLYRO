@@ -69,8 +69,8 @@ function evmWallet(ctx: Ctx, n: EvmNet & { id: Exclude<PooledId, 'sui' | 'stella
     depositMode: 'SIMPLE',
     async read() {
       const [gas, usdc, dep] = await Promise.all([c.getBalance({ address: from.address }), c.readContract({ address: n.usdc, abi: ERC20, functionName: 'balanceOf', args: [from.address] }), paymasterDeposit(n, sp.paymaster)])
-      // The relayer keeps enough to submit a few operations itself (they are refunded from the deposit).
-      const keep = (await c.estimateFeesPerGas().then((f) => f.maxFeePerGas ?? f.gasPrice ?? 0n)) * 3_000_000n
+      // The relayer keeps enough to submit a few operations at once (each needs up to about 1.8M gas up front, refunded from the deposit).
+      const keep = (await c.estimateFeesPerGas().then((f) => f.maxFeePerGas ?? f.gasPrice ?? 0n)) * 6_000_000n
       return { gas: gas + (dep ?? 0n), movableGas: gas > keep ? gas - keep : 0n, locked: dep ?? 0n, usdc }
     },
     async firstSend() {

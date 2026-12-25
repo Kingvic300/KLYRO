@@ -11,6 +11,8 @@
  *      reports the order completed AND a matching, unclaimed USDC payment has reached the
  *      paymaster on-chain. Each payment can be claimed by one order only.
  *
+ * USDC on Sui is the exception: Linq pays it on Sui (../sui/buy-direct.ts).
+ *
  * Mainnet only, every order moves real money. Off unless cash-out is on (LINQ_ENABLED=1, a key,
  * Stellar mainnet) and STELLAR_ONRAMP_ENABLED is not 0.
  */
@@ -24,6 +26,8 @@ import { paymasterTransfer } from './core'
 import { fromUnits, toUnits } from './actions'
 import { stellarNet, tokens } from './net'
 import { HORIZON, cashoutOff, dec, linq } from './cashout'
+import { orderKey, suiDirect } from '../sui/buy-direct'
+import type { BuyDestination } from './buy'
 
 type Status = 'awaiting_payment' | 'processing' | 'received' | 'delivered' | 'failed' | 'expired' | 'refunding' | 'refunded'
 const FINAL = new Set<Status>(['delivered', 'failed', 'expired', 'refunded'])
@@ -104,6 +108,7 @@ async function advance(ctx: Ctx, o: Record<string, any>): Promise<Record<string,
 async function deliver(ctx: Ctx, o: Record<string, any>) {
   const n = stellarNet(ctx)
   if (!n || o.delivered_tx) return o
+  if (o.settle_address) return (await import('../sui/buy-direct')).deliverSui(ctx, o)
   // Buying another token: the USDC goes into the bridge instead (buy.ts), once it has arrived.
   const bridged = o.dest_asset ? (await import('./buy')).bridgeOut : null
   if (!o.received_tx) {
@@ -204,7 +209,7 @@ export async function verifyCustomer(ctx: Ctx, ref: string, p: { firstName: stri
  * Klyro forwards it (less its fee) to `deliverTo` once it has arrived. For a Connect app's order,
  * appId, metadata and the app's idempotency key ride along.
  */
-export async function openOrder(ctx: Ctx, o: { linqRef: string; amountNgn: number; deliverTo: string; appId?: string; appCustomerRef?: string; metadata?: unknown; idempotencyKey?: string }) {
+export async function openOrder(ctx: Ctx, o: { linqRef: string; amountNgn: number; deliverTo: string; appId?: string; appCustomerRef?: string; metadata?: unknown; idempotencyKey?: string; dest?: BuyDestination }) {
   const n = stellarNet(ctx)!
   const rate = await onrampRate(ctx)
   // Whole cents of USDC that the naira buys at this rate (rounded down: never promise more).
@@ -212,18 +217,23 @@ export async function openOrder(ctx: Ctx, o: { linqRef: string; amountNgn: numbe
   if (usdc <= 0n) throw bad('That amount is too small.')
   const fee = feeUnits(ctx, usdc)
   const id = `onr_${randomToken(8)}`
+  const d = o.dest
+  const direct = d ? suiDirect(ctx, d, Number(fromUnits(usdc))) : null
+  const settle = direct ? orderKey(direct, id).toSuiAddress() : null
   // Not retried: the onramp endpoint takes no idempotency key, so a retry could open a second order.
   const l = await linq<{ orderId?: string; accountNumber?: string; bankName?: string; accountName?: string; amountNgn?: number; amountStableCoin?: number; fee?: number; expiresAt?: string; status?: string }>(ctx, '/b2b/onramp', {
     method: 'POST',
-    body: { customerRef: o.linqRef, amountStableCoin: Number(fromUnits(usdc)), currency: 'NGN', walletAddress: n.paymaster.publicKey(), rate, coin: { stellar: true } },
+    body: { customerRef: o.linqRef, amountStableCoin: Number(fromUnits(usdc)), currency: 'NGN', walletAddress: settle ?? n.paymaster.publicKey(), rate, coin: settle ? { sui: true } : { stellar: true } },
   })
   if (!l.orderId || !l.accountNumber || !l.bankName || typeof l.amountNgn !== 'number' || (typeof l.amountStableCoin === 'number' && toUnits(dec(l.amountStableCoin, 7)) !== usdc))
     throw unavailable('The naira provider answered with an order Klyro cannot use.', 'onramp_unavailable')
   const expires = l.expiresAt && !Number.isNaN(Date.parse(l.expiresAt)) ? new Date(l.expiresAt) : new Date(Date.now() + 30 * 60_000)
   const { rows } = await ctx.db.query(
-    `insert into onramp_orders (id, address, network, customer_ref, linq_order_id, amount_usdc, fee_usdc, deliver_usdc, amount_ngn, linq_fee_ngn, rate, pay_bank, pay_account, pay_account_name, expires_at, linq_status, app_id, metadata, idempotency_key, app_customer_ref)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) returning *`,
-    [id, o.deliverTo, n.name, o.linqRef, l.orderId, fromUnits(usdc), fromUnits(fee), fromUnits(usdc - fee), dec(l.amountNgn, 2), typeof l.fee === 'number' ? dec(l.fee, 2) : null, dec(rate, 2), l.bankName, l.accountNumber, l.accountName ?? 'Linq', expires, l.status ?? null, o.appId ?? null, o.metadata === undefined ? null : JSON.stringify(o.metadata), o.idempotencyKey ?? null, o.appCustomerRef ?? null],
+    `insert into onramp_orders (id, address, network, customer_ref, linq_order_id, amount_usdc, fee_usdc, deliver_usdc, amount_ngn, linq_fee_ngn, rate, pay_bank, pay_account, pay_account_name, expires_at, linq_status, app_id, metadata, idempotency_key, app_customer_ref,
+       dest_asset, dest_chain, dest_symbol, dest_decimals, dest_token, dest_recipient, settle_address)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27) returning *`,
+    [id, o.deliverTo, n.name, o.linqRef, l.orderId, fromUnits(usdc), fromUnits(fee), fromUnits(usdc - fee), dec(l.amountNgn, 2), typeof l.fee === 'number' ? dec(l.fee, 2) : null, dec(rate, 2), l.bankName, l.accountNumber, l.accountName ?? 'Linq', expires, l.status ?? null, o.appId ?? null, o.metadata === undefined ? null : JSON.stringify(o.metadata), o.idempotencyKey ?? null, o.appCustomerRef ?? null,
+      d?.assetId ?? null, d?.chain ?? null, d?.symbol ?? null, d?.decimals ?? null, d?.token ?? null, d?.recipient ?? null, settle],
   )
   return rows[0]
 }

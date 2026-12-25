@@ -126,7 +126,7 @@ export function bridgeMinimums() {
   const seen = new Map<string, { min: bigint; at: number }>()
   return {
     learn(route: string, error: string, now = Date.now()) {
-      const min = /too low.*at least (\d+)/i.exec(error)?.[1]
+      const min = /(?:too low|minimum).*at least (\d+)/i.exec(error)?.[1]
       if (min) seen.set(route, { min: BigInt(min), at: now })
     },
     tooSmall(route: string, amount: bigint, now = Date.now()) {

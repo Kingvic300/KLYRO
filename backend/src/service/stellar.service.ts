@@ -73,6 +73,13 @@ async function checkablePart(ctx: Ctx, network: 'stellar' | 'starknet', id: stri
 }
 
 /** Helpers shared by this service's routes. */
+/** An address from the URL. A bad one is the caller's mistake (400), not a server error. */
+const anAddress = (s: string) => {
+  const r = stellarAddress.safeParse(s)
+  if (!r.success) throw bad('That is not a Stellar address.', 'bad_address')
+  return r.data
+}
+
 const helpers = (ctx: Ctx) => {
 
   /**
@@ -282,7 +289,7 @@ export class StellarService {
   async getAccountsByAddressState(addressParam: string) {
     const ctx = this.ctx
     const n = net(ctx)
-    const address = stellarAddress.parse(addressParam)
+    const address = anAddress(addressParam)
     const [s, { rows }, owed] = await Promise.all([
       readAccount(n, address),
       ctx.db.query('select public_key, label, credential_id, added_at, last_used_at, removed_at from stellar_devices where address = $1', [address]),
@@ -1000,7 +1007,7 @@ export class StellarService {
   async getAccountsByAddressIncoming(addressParam: string) {
     const ctx = this.ctx
     const n = net(ctx)
-    const address = stellarAddress.parse(addressParam)
+    const address = anAddress(addressParam)
     await scanIncoming(ctx, n, address)
     // A forwarded deposit arrives from Klyro's deposit account: name the person who actually paid,
     // as the deposit's own timeline entry does, so the two never show different senders.
@@ -1020,7 +1027,7 @@ export class StellarService {
     const n = net(ctx)
     const k = key
     if (!StrKey.isValidEd25519PublicKey(k)) throw bad('Bad session key.')
-    const s = await readSession(n, stellarAddress.parse(address), StrKey.decodeEd25519PublicKey(k))
+    const s = await readSession(n, anAddress(address), StrKey.decodeEd25519PublicKey(k))
     if (!s) throw notFound('No such session on this account.')
     return { ...s, limit: fromUnits(s.limit), spent: fromUnits(s.spent), asset: tokenOf(n, s.token).symbol }
   }

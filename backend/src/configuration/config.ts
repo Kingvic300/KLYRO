@@ -199,6 +199,8 @@ const Env = z.object({
   USERNAME_YEARLY_USDC: z.string().regex(/^\d{1,6}(\.\d{1,7})?$/).default('0.99'),
   /** Buying USDC with naira (Linq onramp). Needs cash-out's settings too; set 0 to keep only cash-out. */
   STELLAR_ONRAMP_ENABLED: bool.default(true),
+  /** USDC on Sui bought with naira is paid by Linq on Sui (service/sui/buy-direct.ts). 0 sends it through the bridge again. */
+  BUY_SUI_DIRECT: bool.default(true),
   /** The shared G account people deposit to with a wallet's memo (holds a USDC trustline; never the paymaster). Off when unset. */
   STELLAR_DEPOSIT_SECRET: z.string().regex(/^S[A-Z2-7]{55}$/).optional(),
   /** Klyro's onramp fee in basis points, taken from the USDC delivered (20 = 0.2%). */

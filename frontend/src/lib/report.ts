@@ -10,10 +10,14 @@ const sent = new Set<string>()
 const clean = (s: string) => s.replace(/(https?:\/\/[^\s?#)]+)[?#][^\s):]*/g, '$1')
 
 /** Not ours to fix: a dropped connection, a cancelled request, another extension's script. */
-const NOISE = /AbortError|Failed to fetch|NetworkError|Load failed|ResizeObserver loop|^Script error|extension:\/\//i
+const NOISE = /AbortError|Failed to fetch|NetworkError|Load failed|ResizeObserver loop|^Script error|extension:\/\/|__firefox__/i
+
+let leaving = false
+/** The page is reloading to pick up a new build: whatever breaks in that moment is not a fault. */
+export const stopReports = () => void (leaving = true)
 
 export function report(err: unknown) {
-  if (!API_URL || import.meta.env.DEV || err instanceof ApiError) return
+  if (leaving || !API_URL || import.meta.env.DEV || err instanceof ApiError) return
   const e = err instanceof Error ? err : null
   const message = clean(e ? `${e.name}: ${e.message}` : String(err)).slice(0, 500)
   const stack = e?.stack ? clean(e.stack).slice(0, 4000) : undefined

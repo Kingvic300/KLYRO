@@ -491,9 +491,6 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
             Pay again
           </Button>
         </div>
-        <Link to="/app" className="text-sm font-medium text-dim hover:text-fg">
-          Back to Home
-        </Link>
       </SendSuccess>
     )
   }
@@ -654,8 +651,8 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
               <div className="flex items-end gap-3">
                 {naira && <span className="mb-1 font-display text-5xl font-semibold text-dim">₦</span>}
                 <input data-amount
-                  autoFocus={!touch}
-                  inputMode={touch ? 'none' : 'decimal'}
+                  autoFocus
+                  inputMode={naira ? 'numeric' : 'decimal'}
                   aria-label={naira ? 'Amount in naira' : `Amount in ${asset}`}
                   value={naira ? ngn : amount}
                   readOnly={fixed}
@@ -671,22 +668,14 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   <AssetPicker value={asset} onChange={setAsset} disabled={!!request} className="mb-2 px-3 py-1" />
                 )}
               </div>
-              {touch && !fixed && (
+              {!fixed && (
                 <Keypad
+                  pad={!touch}
                   value={naira ? ngn : amount}
                   onChange={naira ? setNgn : setAmount}
                   decimals={naira ? 0 : asset === 'USDC' ? 2 : 4}
                   quick={naira ? [1000, 5000, 10000, 20000].map((n) => ({ label: ngnCompactShort(n), value: String(n) })) : ['5', '10', '20', '50'].map((n) => ({ label: `${n} ${asset}`, value: n }))}
                 />
-              )}
-              {!touch && !fixed && (
-                <div className="flex flex-wrap gap-1.5" role="group" aria-label="Quick amounts">
-                  {(naira ? [1000, 5000, 10000, 20000].map((n) => ({ label: ngnCompactShort(n), value: String(n) })) : ['5', '10', '20', '50'].map((n) => ({ label: `${n} ${asset}`, value: n }))).map((q) => (
-                    <button key={q.value} type="button" onClick={() => (naira ? setNgn : setAmount)(q.value)} className="rounded-full border border-line px-3 py-1 text-xs font-medium tabular-nums text-dim hover:border-line-strong hover:text-fg">
-                      {q.label}
-                    </button>
-                  ))}
-                </div>
               )}
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-dim">
                 <span className="tabular-nums">{other}</span>

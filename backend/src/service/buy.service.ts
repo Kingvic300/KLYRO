@@ -48,13 +48,9 @@ export class BuyService {
     // Checked before the order opens: the token must be deliverable to this account now.
     const d = await findDestination(ctx, address, i.destAsset)
     assertRouteCap(ctx, d, i.amountNgn)
-    const row = await openOrder(ctx, { linqRef: cust.customer_ref, amountNgn: i.amountNgn, deliverTo: address })
-    const { rows } = await ctx.db.query(
-      `update onramp_orders set dest_asset = $2, dest_chain = $3, dest_symbol = $4, dest_decimals = $5, dest_token = $6, dest_recipient = $7 where id = $1 returning *`,
-      [row.id, d.assetId, d.chain, d.symbol, d.decimals, d.token, d.recipient],
-    )
+    const row = await openOrder(ctx, { linqRef: cust.customer_ref, amountNgn: i.amountNgn, deliverTo: address, dest: d })
     await event(ctx, { address, kind: 'onramp', title: `Buying ${d.symbol} on ${d.chainName} with ₦${row.amount_ngn}`, detail: { orderId: row.id, chain: d.chain, symbol: d.symbol, recipient: d.recipient } })
-    return { order: publicBuy(rows[0], null) }
+    return { order: publicBuy(row, null) }
   }
 
   async list(address: string) {

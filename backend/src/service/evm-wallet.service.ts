@@ -17,6 +17,7 @@ import {
   balancesOn,
   buildOperation,
   expectedGas,
+  handleOpsGas,
   isAddressOwner,
   evmNet,
   evmNets,
@@ -167,9 +168,14 @@ export class EvmWalletService {
   }
 
   private async assertDeposit(n: EvmNet, sp: Sponsor, op: Op06) {
-    const dep = await paymasterDeposit(n, sp.paymaster)
+    const [dep, relayerHas] = await Promise.all([paymasterDeposit(n, sp.paymaster), publicClient(n).getBalance({ address: sp.signer.address })])
     const worst = (op.callGasLimit + op.verificationGasLimit * 3n + op.preVerificationGas) * op.maxFeePerGas
     if (dep === null || dep < worst) throw unavailable(`Klyro cannot pay the network fee on ${n.name} right now. Try again later.`, 'sponsor_empty')
+    // The relayer sends the transaction, so it must hold the gas limit up front (op.maxFeePerGas is the network's own, plus 20%).
+    if (relayerHas < (handleOpsGas(op) * op.maxFeePerGas * 10n) / 12n) {
+      this.ctx.log.error({ network: n.id, relayer: sp.signer.address, balance: relayerHas.toString() }, `The ${n.name} relayer cannot cover the gas for a send. Fund it with ${n.native.symbol}.`)
+      throw unavailable(`Klyro cannot pay the network fee on ${n.name} right now. Try again later.`, 'sponsor_empty')
+    }
   }
 
   /**

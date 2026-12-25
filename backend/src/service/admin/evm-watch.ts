@@ -4,12 +4,15 @@
  * Alerts go to the error log (Admin lists them) and into the daily summary email.
  */
 import type { Ctx } from '../../configuration/context'
-import { evmNets, paymasterDeposit, publicClient, sponsor } from '../../gateway/evm-wallet'
+import { evmNets, handleOpsGas, paymasterDeposit, publicClient, sponsor } from '../../gateway/evm-wallet'
 
 const KEY = 'evm:watch'
-/** Under this the paymaster may not pay for the next sends (ETH networks). */
-export const LOW_DEPOSIT_WEI = 2_500_000_000_000_000n
-export const LOW_RELAYER_WEI = 1_000_000_000_000_000n
+/** Gas of one costly send (it creates the wallet), at its limits: what the paymaster and the relayer must each be able to cover. */
+const SEND_GAS = handleOpsGas({ callGasLimit: 200_000n, verificationGasLimit: 700_000n, preVerificationGas: 80_000n })
+/** Low when it can't cover this many such sends at today's gas price, on any network. */
+const LOW_DEPOSIT_SENDS = 10n
+const LOW_RELAYER_SENDS = 3n
+export const lowGas = (balance: bigint, maxFeePerGas: bigint, sends: bigint) => balance < SEND_GAS * maxFeePerGas * sends
 /** A fall of this share, and at least this much, since the last look. Normal sends cost cents. */
 const FALL_SHARE = 25n
 const FALL_MIN_WEI = 2_000_000_000_000_000n
@@ -32,15 +35,16 @@ export async function evmWatchTick(ctx: Ctx): Promise<EvmWatch | null> {
   const networks: EvmWatch['networks'] = []
   for (const n of evmNets(ctx)) {
     try {
-      const [dep, rel] = await Promise.all([paymasterDeposit(n, sp.paymaster), publicClient(n).getBalance({ address: sp.signer.address })])
+      const [dep, rel, fees] = await Promise.all([paymasterDeposit(n, sp.paymaster), publicClient(n).getBalance({ address: sp.signer.address }), publicClient(n).estimateFeesPerGas()])
       if (dep === null) continue
-      const eth = n.native.symbol === 'ETH'
+      const price = fees.maxFeePerGas ?? 0n
       const alerts: string[] = []
       const prev = before?.networks.find((x) => x.id === n.id)
       if (prev && fellFast(BigInt(prev.deposit), dep)) alerts.push(`The ${n.name} paymaster deposit fell from ${prev.deposit} to ${dep} wei since the last check. If you did not withdraw it, rotate the relayer key.`)
-      if (eth && dep < LOW_DEPOSIT_WEI) alerts.push(`The ${n.name} paymaster deposit is low. Sends fail when it reaches zero.`)
-      if (eth && rel < LOW_RELAYER_WEI) alerts.push(`The ${n.name} relayer is low on ETH.`)
-      for (const a of alerts) ctx.log.error({ network: n.id }, a)
+      if (lowGas(dep, price, LOW_DEPOSIT_SENDS)) alerts.push(`The ${n.name} paymaster deposit is low. Sends fail when it reaches zero.`)
+      if (lowGas(rel, price, LOW_RELAYER_SENDS)) alerts.push(`The ${n.name} relayer is low on ${n.native.symbol}.`)
+      // Logged when it starts, not again every 15 minutes while it lasts. The summary email lists it until it is fixed.
+      for (const a of alerts) if (!prev?.alerts.includes(a)) ctx.log.error({ network: n.id }, a)
       networks.push({ id: n.id, name: n.name, symbol: n.native.symbol, deposit: dep.toString(), relayer: rel.toString(), alerts })
     } catch (e) {
       ctx.log.warn({ network: n.id, err: (e as Error).message }, 'evm watch could not read a network')

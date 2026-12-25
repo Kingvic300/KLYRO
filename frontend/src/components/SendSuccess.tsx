@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 import { motion, useReducedMotion } from 'motion/react'
 import { haptic } from '../lib/haptic'
 import { successSound } from '../lib/successSound'
@@ -53,6 +54,9 @@ export function SendSuccess({ title, detail, chime, children }: { title: ReactNo
       )}
       <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={t(0.75)} className="mt-6 flex w-full max-w-xs flex-col items-center gap-3">
         {children}
+        <Link to="/app" className="px-4 py-2 text-sm font-medium text-dim hover:text-fg">
+          Back to Home
+        </Link>
       </motion.div>
     </motion.div>
   )

@@ -65,7 +65,7 @@ import DevApply from './pages/dev/Apply'
 import Console from './pages/dev/Console'
 import { Toaster } from './components/Toast'
 import { NotFound, RouteError } from './components/RouteError'
-import { listenForErrors } from './lib/report'
+import { listenForErrors, stopReports } from './lib/report'
 import { startEyes } from './lib/eyes'
 import { MovedBanner } from './components/MovedBanner'
 
@@ -78,6 +78,7 @@ window.addEventListener('vite:preloadError', (e) => {
   if (!NOT_LOADED.test(String((e as Event & { payload?: unknown }).payload))) return
   if (Date.now() - Number(sessionStorage.getItem('klyro.reloaded') ?? 0) < 60_000) return
   e.preventDefault()
+  stopReports()
   sessionStorage.setItem('klyro.reloaded', String(Date.now()))
   location.reload()
 })

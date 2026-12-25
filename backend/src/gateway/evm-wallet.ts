@@ -258,16 +258,33 @@ export function walletSignature(ownerIndex: number, authenticatorData: Uint8Arra
 export const addressSignature = (ownerIndex: number, signature: Hex): Hex =>
   encodeAbiParameters([{ type: 'tuple', components: [{ name: 'ownerIndex', type: 'uint256' }, { name: 'signatureData', type: 'bytes' }] }], [{ ownerIndex: BigInt(ownerIndex), signatureData: signature }])
 
+/**
+ * The most gas handleOps can need for one operation, from its own signed limits. EntryPoint v0.6 spends at most the
+ * verification limit validating, then must still hold call + verification gas (for postOp), with 1/64 kept back per call.
+ */
+export function handleOpsGas(op: Pick<Op06, 'callGasLimit' | 'verificationGasLimit' | 'preVerificationGas'>) {
+  return ((op.callGasLimit + op.verificationGasLimit * 2n + op.preVerificationGas + 100_000n) * 64n) / 63n
+}
+
+/** Gas limit to send with: the estimate and a margin, never above what the operation can use. A bad estimate must not price the relayer out. */
+export function submitGas(estimate: bigint, most: bigint) {
+  const g = (estimate * 115n) / 100n
+  return g < most ? g : most
+}
+
 /** Submits a signed operation from Klyro's relayer and waits for it. Simulated first, so a bad one costs nothing. */
 export async function submitOperation(ctx: Ctx, n: EvmNet, op: Op06) {
   const from = relayer(ctx)
   if (!from) throw new Error('No relayer key.')
   const c = publicClient(n)
   const data = encodeFunctionData({ abi: entryPoint06Abi, functionName: 'handleOps', args: [[op], from.address] })
-  const gas = await c.estimateGas({ account: from, to: entryPoint06Address, data })
+  const most = handleOpsGas(op)
+  const estimate = await c.estimateGas({ account: from, to: entryPoint06Address, data })
   const w = createWalletClient({ account: from, chain: n.chain, transport: http(n.rpc, { timeout: 30_000 }) })
-  // Monad charges the gas limit, not the gas used: keep the margin small.
-  const hash = await w.sendTransaction({ to: entryPoint06Address, data, gas: (gas * 115n) / 100n })
+  // Monad charges the gas limit, not the gas used: keep the margin small. Its RPC once answered 11.6M for a 1.27M
+  // operation (2026-12-25), and the relayer could not cover that limit, so the operation's own limits are the ceiling.
+  if ((estimate * 115n) / 100n > most) ctx.log.warn({ network: n.id, estimate: estimate.toString(), most: most.toString() }, 'evm gas estimate above the operation limits: capped')
+  const hash = await w.sendTransaction({ to: entryPoint06Address, data, gas: submitGas(estimate, most) })
   // Sent: a slow network is not a refusal. The transaction may still land, so the caller gets the hash back as pending.
   const receipt = await c.waitForTransactionReceipt({ hash, timeout: 90_000 }).catch(() => null)
   if (!receipt) return { hash, success: false, pending: true, explorer: `${n.explorer}/tx/${hash}` }

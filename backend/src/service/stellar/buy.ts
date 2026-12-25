@@ -16,7 +16,8 @@
  *      refunded by bridge.ts to the same Stellar account.
  *   5. Completed only once the destination chain shows the token reaching the recipient (verifyTick).
  *
- * Linq's onramp settles only on Stellar: its other chain flags are refused (unsupported_chain).
+ * USDC on Sui skips the bridge: Linq pays it on Sui (../sui/buy-direct.ts). Linq settles on Stellar and Sui only; its
+ * other chain flags are refused (unsupported_chain).
  */
 import { track } from './payouts'
 import type { Ctx } from '../../configuration/context'
@@ -35,6 +36,7 @@ import { fromUnits, muxed, toUnits } from './actions'
 import { stellarNet, tokens, type StellarDeployment } from './net'
 import { CHAINS, bridgeOff, catalog, oc, refundTo } from './bridge'
 import { onrampRate } from './onramp'
+import { suiDirect } from '../sui/buy-direct'
 import { swapFeeOn } from './wallet'
 
 /** NEAR Intents chain → the Klyro EVM wallet network, for the chains Klyro's EVM wallet runs on. */
@@ -232,6 +234,20 @@ export async function buyQuote(ctx: Ctx, address: string, amountNgn: number, ass
       expectedOut: fromUnits(x.out),
       minOut: fromUnits(x.min),
       timeEstimateSecs: 600,
+      to: { chain: d.chain, chainName: d.chainName, symbol: d.symbol, recipient: d.recipient },
+    }
+  }
+  if (suiDirect(ctx, d, Number(fromUnits(s.usdc)))) {
+    // No bridge and no bridge fee: what Linq pays, less Klyro's buy fee.
+    const out = fromUnits(s.usdc - s.onrampFee)
+    return {
+      amountNgn,
+      rate: s.rate,
+      usdc: fromUnits(s.usdc),
+      fees: { klyroUsdc: fromUnits(s.onrampFee), bridgeUsdc: '0' },
+      expectedOut: out,
+      minOut: out,
+      timeEstimateSecs: 180,
       to: { chain: d.chain, chainName: d.chainName, symbol: d.symbol, recipient: d.recipient },
     }
   }
@@ -495,8 +511,8 @@ export function publicBuy(o: Record<string, any>, b: Record<string, any> | null)
     to: o.dest_asset
       ? { chain: o.dest_chain, chainName: o.dest_chain === 'stellar' ? 'Stellar' : (CHAINS[o.dest_chain]?.name ?? o.dest_chain), symbol: gotUsdcInstead ? 'USDC' : o.dest_symbol, recipient: o.dest_recipient }
       : { chain: 'stellar', chainName: 'Stellar', symbol: 'USDC', recipient: o.address },
-    expectedOut: b ? fmt(b.amount_out, b.dest_decimals) : gotUsdcInstead ? o.deliver_usdc : (o.delivered_amount ?? (o.dest_asset ? null : o.deliver_usdc)),
-    destTx: b?.dest_tx ?? null,
+    expectedOut: b ? fmt(b.amount_out, b.dest_decimals) : gotUsdcInstead ? o.deliver_usdc : (o.delivered_amount ?? (o.dest_asset && !o.settle_address ? null : o.deliver_usdc)),
+    destTx: b?.dest_tx ?? (o.settle_address && o.status === 'delivered' ? o.delivered_tx : null),
     refund: b?.refund_amount ? { usdc: fromUnits(BigInt(b.refund_amount)), tx: b.refund_tx } : null,
     note: o.error ?? b?.error ?? null,
     createdAt: o.created_at,
