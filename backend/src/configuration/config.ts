@@ -131,8 +131,8 @@ const Env = z.object({
    * send) is running low: it is filled first, from fees, before any share by volume.
    */
   TREASURY_LOW_USERS: int.min(1).max(1000).default(10),
-  /** Moves smaller than this (USD) are left for later; 0 moves any amount the bridge accepts. */
-  TREASURY_MIN_MOVE_USD: z.coerce.number().min(0).default(0),
+  /** Moves smaller than this (USD) are left for later: a cent moved can cost more than a cent, and drains the relayers bit by bit. */
+  TREASURY_MIN_MOVE_USD: z.coerce.number().min(0).default(0.25),
   /** Safety caps: the most one move, and all moves in a day, may carry (USD). */
   TREASURY_MAX_MOVE_USD: z.coerce.number().positive().default(100),
   TREASURY_DAILY_MAX_USD: z.coerce.number().positive().default(300),

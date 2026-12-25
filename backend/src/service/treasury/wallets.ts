@@ -21,7 +21,12 @@ export interface Holdings {
   locked: bigint
   /** Fees collected, in USDC base units, that may be swapped or moved. */
   usdc: bigint
+  /** EVM: the relayer's own gas, the mark it is refilled under, and what it is filled to. */
+  relayer?: { gas: bigint; low: bigint; full: bigint }
 }
+
+/** The relayer pays each send up front (up to about 1.8M gas): under three such sends it is refilled, to twice that. */
+const RELAYER_LOW_GAS = 6_000_000n
 
 export interface GasWallet {
   chain: string
@@ -69,9 +74,10 @@ function evmWallet(ctx: Ctx, n: EvmNet & { id: Exclude<PooledId, 'sui' | 'stella
     depositMode: 'SIMPLE',
     async read() {
       const [gas, usdc, dep] = await Promise.all([c.getBalance({ address: from.address }), c.readContract({ address: n.usdc, abi: ERC20, functionName: 'balanceOf', args: [from.address] }), paymasterDeposit(n, sp.paymaster)])
-      // The relayer keeps enough to submit a few operations at once (each needs up to about 1.8M gas up front, refunded from the deposit).
-      const keep = (await c.estimateFeesPerGas().then((f) => f.maxFeePerGas ?? f.gasPrice ?? 0n)) * 6_000_000n
-      return { gas: gas + (dep ?? 0n), movableGas: gas > keep ? gas - keep : 0n, locked: dep ?? 0n, usdc }
+      const low = (await c.estimateFeesPerGas().then((f) => f.maxFeePerGas ?? f.gasPrice ?? 0n)) * RELAYER_LOW_GAS
+      const full = low * 2n
+      // Only what is above a full relayer may leave it, for its deposit or another chain.
+      return { gas: gas + (dep ?? 0n), movableGas: gas > full ? gas - full : 0n, locked: dep ?? 0n, usdc, relayer: { gas, low, full } }
     },
     async firstSend() {
       // Creates the wallet, pays the recipient and Klyro's fee: the same estimate the send itself prices.

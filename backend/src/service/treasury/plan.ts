@@ -6,6 +6,10 @@
  * it creates their wallet), and never under `minUsd`. Its target is that floor plus a share of the
  * rest in proportion to its sponsored transactions over the window (equal shares while nothing ran).
  *
+ * An EVM chain's gas sits in two places: the paymaster's deposit, which pays in the end, and the relayer, which pays each
+ * send up front and is paid back. A full deposit does not help an empty relayer, so the relayer is looked at on its own:
+ * under its low mark it is filled before anything else, from fees and then from any gas that may leave another chain.
+ *
  * A chain under its floor is running low and is filled first, most short first, before any share by
  * volume. Every gap is filled from fees first (its own, swapped on the same chain, then other chains'),
  * then from other chains' gas above their target.
@@ -25,6 +29,8 @@ export interface ChainState {
   firstSendUsd: number
   /** False while a move from or to this chain is still on its way: it is left out of this round. */
   idle: boolean
+  /** EVM chains: what the relayer holds, the mark it is refilled under, and what it is filled to. In USD. */
+  relayer?: { usd: number; lowUsd: number; fullUsd: number }
 }
 
 export interface Move {
@@ -45,8 +51,8 @@ export interface PlanOptions {
   budgetUsd: number
 }
 
-/** Each chain's floor, in USD: `lowUsers` first sends, never under `minUsd`. */
-export const floor = (c: ChainState, o: Pick<PlanOptions, 'minUsd' | 'lowUsers'>) => Math.max(o.minUsd, c.firstSendUsd * o.lowUsers)
+/** Each chain's floor, in USD: `lowUsers` first sends, never under `minUsd`, on top of a full relayer. */
+export const floor = (c: ChainState, o: Pick<PlanOptions, 'minUsd' | 'lowUsers'>) => Math.max(o.minUsd, c.firstSendUsd * o.lowUsers) + (c.relayer?.fullUsd ?? 0)
 
 /** Each chain's target, in USD. */
 export function targets(chains: ChainState[], o: Pick<PlanOptions, 'minUsd' | 'lowUsers'>): Record<string, number> {
@@ -72,7 +78,7 @@ export function plan(chains: ChainState[], o: PlanOptions): { targets: Record<st
     .map((c) => ({ chain: c.chain, gap: Math.min(floor(c, o), t[c.chain]) - c.gasUsd, short: 1 - c.gasUsd / floor(c, o) }))
     .filter((g) => g.gap > 0)
     .sort((a, b) => b.short - a.short)
-  const filled = new Map(low.map((g) => [g.chain, 0]))
+  const filled = new Map<string, number>()
   const gaps = [...low, ...live.map((c) => ({ chain: c.chain, gap: t[c.chain] - c.gasUsd, short: 0 })).filter((g) => g.gap > 0).sort((a, b) => b.gap - a.gap)]
   const moves: Move[] = []
   let budget = o.budgetUsd
@@ -88,9 +94,26 @@ export function plan(chains: ChainState[], o: PlanOptions): { targets: Record<st
     moves.push({ from, to, asset, usd: round(usd) })
     return usd
   }
+  // Relayers first, the emptiest first. Another chain gives any gas it may move, even under its own target: its sends
+  // still work, while a chain with an empty relayer sends nothing.
+  const movable = new Map(live.map((c) => [c.chain, c.movableGasUsd]))
+  const dry = live.flatMap((c) => (c.relayer && c.relayer.usd < c.relayer.lowUsd ? [{ chain: c.chain, ...c.relayer }] : [])).sort((a, b) => a.usd / a.lowUsd - b.usd / b.lowUsd)
+  for (const r of dry) {
+    const want = Math.max(r.fullUsd - r.usd, o.minMoveUsd)
+    let got = take(r.chain, r.chain, 'fees', fees, want)
+    for (const [from] of [...fees].filter(([k]) => k !== r.chain).sort((a, b) => b[1] - a[1])) if (got < want) got += take(from, r.chain, 'fees', fees, want - got)
+    for (const [from] of [...movable].filter(([k]) => k !== r.chain).sort((a, b) => b[1] - a[1])) {
+      if (got >= want) break
+      const usd = take(from, r.chain, 'gas', movable, want - got)
+      spare.set(from, Math.max(0, (spare.get(from) ?? 0) - usd))
+      got += usd
+    }
+    filled.set(r.chain, got)
+  }
   for (const g of gaps) {
-    // The second pass only adds what the low pass didn't.
-    let want = g.short > 0 ? g.gap : g.gap - (filled.get(g.chain) ?? 0)
+    // Each pass only adds what the ones before it didn't.
+    let want = g.gap - (filled.get(g.chain) ?? 0)
+    if (want <= 0) continue
     const start = want
     // 1. Its own fees, swapped into gas on the same chain.
     want -= take(g.chain, g.chain, 'fees', fees, want)
@@ -98,7 +121,7 @@ export function plan(chains: ChainState[], o: PlanOptions): { targets: Record<st
     for (const [from] of [...fees].filter(([k]) => k !== g.chain).sort((a, b) => b[1] - a[1])) if (want > 0) want -= take(from, g.chain, 'fees', fees, want)
     // 3. Other chains' gas above their targets, most first.
     for (const [from] of [...spare].filter(([k]) => k !== g.chain).sort((a, b) => b[1] - a[1])) if (want > 0) want -= take(from, g.chain, 'gas', spare, want)
-    if (g.short > 0) filled.set(g.chain, start - want)
+    filled.set(g.chain, (filled.get(g.chain) ?? 0) + start - want)
   }
   // Fees nobody needed now: swapped into gas where they are, so they are ready next time.
   for (const [chain, usd] of fees) if (usd > 0) take(chain, chain, 'fees', fees, usd)
@@ -110,6 +133,15 @@ export function plan(chains: ChainState[], o: PlanOptions): { targets: Record<st
     merged.set(k, had ? { ...had, usd: round(had.usd + m.usd) } : m)
   }
   return { targets: t, moves: [...merged.values()] }
+}
+
+/**
+ * What a paymaster's deposit is topped up by, in USD: up to 80% of the chain's target after a full relayer. Nothing while
+ * it is within a tenth of that, so the relayer is not emptied into it a fraction of a cent at a time.
+ */
+export function depositGap(targetUsd: number, relayerFullUsd: number, depositUsd: number) {
+  const want = (targetUsd - relayerFullUsd) * 0.8
+  return want > 0 && depositUsd < want * 0.9 ? want - depositUsd : 0
 }
 
 /** Down to the cent, never up: rounding up asks a wallet for more than it holds. (The 1e-6 absorbs float noise.) */

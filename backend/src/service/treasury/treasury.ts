@@ -1,7 +1,7 @@
 /**
  * The gas treasury's worker: once an hour it follows moves still on their way, reads every gas
  * wallet, plans (plan.ts) and makes the moves through 1Click, then tops up EVM paymaster deposits from
- * their relayers. A chain that can't pay for TREASURY_LOW_USERS new users is filled first, from fees.
+ * their relayers. A relayer running low is filled before anything else. A chain that can't pay for TREASURY_LOW_USERS new users is filled first, from fees.
  * Off unless TREASURY_ENABLED. One worker at a time (a Redis lock); every move is a
  * row in treasury_moves before any money leaves, so a crash never sends twice.
  */
@@ -11,7 +11,7 @@ import { evmNets, relayer, sponsor } from '../../gateway/evm-wallet'
 import { usdPrice } from '../../gateway/market'
 import { randomToken } from '../../utils/encoding'
 import { oc } from '../stellar/bridge'
-import { plan, type ChainState, bridgeMinimums } from './plan'
+import { depositGap, plan, type ChainState, bridgeMinimums } from './plan'
 import { opsOver } from './volume'
 import { gasWallets, type GasWallet, type Holdings } from './wallets'
 
@@ -76,6 +76,7 @@ async function round(ctx: Ctx) {
     firstSendUsd: units(first[w.chain] ?? 0n, w.gas.decimals) * price,
     ops: ops[w.chain] ?? 0,
     idle: !busy.has(w.chain),
+    ...(h.relayer ? { relayer: { usd: units(h.relayer.gas, w.gas.decimals) * price, lowUsd: units(h.relayer.low, w.gas.decimals) * price, fullUsd: units(h.relayer.full, w.gas.decimals) * price } } : {}),
   }))
   const { rows: spent } = await ctx.db.query<{ usd: string | null }>(`select sum(usd) as usd from treasury_moves where kind <> 'deposit' and created_at > now() - interval '1 day' and status not in ('failed')`)
   const budgetUsd = Math.max(0, ctx.cfg.TREASURY_DAILY_MAX_USD - Number(spent[0]?.usd ?? 0))
@@ -138,7 +139,7 @@ async function round(ctx: Ctx) {
 
 /**
  * EVM chains: what pays users' gas is the paymaster's deposit, not the relayer. Keeps the deposit at
- * 80% of the chain's target, from the relayer's own balance (a plain deposit() call, no bridge).
+ * 80% of the chain's target, from what the relayer holds above full (a plain deposit() call, no bridge).
  */
 async function topUpDeposits(ctx: Ctx, targets: Record<string, number>) {
   const from = relayer(ctx)
@@ -149,8 +150,7 @@ async function topUpDeposits(ctx: Ctx, targets: Record<string, number>) {
     try {
       const [h, price] = await Promise.all([w.read(), usdPrice(ctx, w.gas.gecko)])
       if (!price || targets[w.chain] === undefined) continue
-      const want = toUnits((targets[w.chain] * 0.8) / price, 18)
-      const add = want - h.locked
+      const add = toUnits(depositGap(targets[w.chain], units(h.relayer?.full ?? 0n, 18) * price, units(h.locked, 18) * price) / price, 18)
       if (add <= 0n || add > h.movableGas) continue
       const c = createWalletClient({ account: from, chain: n.chain, transport: http(n.rpc) })
       const hash = await c.sendTransaction({ to: sp.paymaster as Address, value: add, data: '0xd0e30db0' }) // deposit()

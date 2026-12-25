@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { plan, targets, type ChainState } from '../../src/service/treasury/plan'
+import { depositGap, plan, targets, type ChainState } from '../../src/service/treasury/plan'
 
 const c = (chain: string, gasUsd: number, ops: number, feesUsd = 0, extra: Partial<ChainState> = {}): ChainState => ({ chain, gasUsd, movableGasUsd: gasUsd, feesUsd, ops, firstSendUsd: 0, idle: true, ...extra })
 const opts = { minUsd: 1, lowUsers: 10, minMoveUsd: 0, maxMoveUsd: 100, budgetUsd: 300 }
@@ -67,5 +67,43 @@ describe('gas treasury plan', () => {
     // Sui has a move in flight, so base's fees can't go there: they all become base gas.
     const { moves } = plan([c('base', 5, 50, 1), c('sui', 5, 50, 0, { idle: false })], opts)
     expect(moves).toEqual([{ from: 'base', to: 'base', asset: 'fees', usd: 1 }])
+  })
+})
+
+describe('relayers', () => {
+  const real = { ...opts, minMoveUsd: 0.25 }
+  const relayer = (usd: number) => ({ relayer: { usd, lowUsd: 0.08, fullUsd: 0.16 } })
+
+  it('refills an empty relayer though its chain looks funded, from gas another chain may move (production, 2026-12-25)', () => {
+    const chains = [
+      c('base', 1, 0, 0.01, { movableGasUsd: 0, ...relayer(0.037) }),
+      c('monad', 1, 0, 0, { movableGasUsd: 0, ...relayer(0.2) }),
+      c('sui', 0.96, 1, 0.015, { movableGasUsd: 0.67 }),
+      c('stellar', 1.66, 0, 0, { movableGasUsd: 0 }),
+    ]
+    expect(plan(chains, real).moves).toEqual([{ from: 'sui', to: 'base', asset: 'gas', usd: 0.25 }])
+    // Once it has landed, nothing moves back.
+    const after = [{ ...chains[0], gasUsd: 1.25, movableGasUsd: 0.127, ...relayer(0.287) }, chains[1], { ...chains[2], gasUsd: 0.71, movableGasUsd: 0.42 }, chains[3]]
+    expect(plan(after, real).moves).toEqual([])
+  })
+
+  it('comes before a chain that is low, and uses fees before gas', () => {
+    const { moves } = plan([c('base', 3, 0, 0, { movableGasUsd: 0, ...relayer(0) }), c('sui', 0, 0), c('stellar', 5, 0, 0.3, { movableGasUsd: 0 })], real)
+    expect(moves[0]).toEqual({ from: 'stellar', to: 'base', asset: 'fees', usd: 0.25 })
+  })
+
+  it('leaves one above its low mark alone, and waits for a move already on its way', () => {
+    expect(plan([c('base', 2, 0, 0, { movableGasUsd: 0, ...relayer(0.09) }), c('sui', 2, 0)], real).moves).toEqual([])
+    expect(plan([c('base', 2, 0, 0, { movableGasUsd: 0, idle: false, ...relayer(0) }), c('sui', 2, 0)], real).moves).toEqual([])
+  })
+
+  it('never moves a cent or two', () => {
+    expect(plan([c('base', 1.1, 0, 0.01), c('sui', 0.9, 5, 0.02)], real).moves).toEqual([])
+  })
+
+  it('fills the deposit in one go, not in drops', () => {
+    expect(depositGap(1.16, 0.16, 0.79)).toBe(0)
+    expect(depositGap(1.16, 0.16, 0.5)).toBeCloseTo(0.3)
+    expect(depositGap(0.1, 0.16, 0)).toBe(0)
   })
 })
