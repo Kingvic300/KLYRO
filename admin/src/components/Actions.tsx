@@ -26,11 +26,11 @@ function Controls({ resource, row, done }: { resource: string; row: Row; done: (
   const [note, setNote] = useState('')
   const [wallet, setWallet] = useState(resource === 'deposits' ? '' : String(row.address ?? ''))
   const [busy, setBusy] = useState<string | null>(null)
-  const run = (name: string, f: () => Promise<unknown>, ok: string) => async () => {
+  const run = (name: string, f: () => Promise<unknown>, ok?: string) => async () => {
     setBusy(name)
     try {
       await f()
-      toast.ok(ok)
+      if (ok) toast.ok(ok)
       done()
     } catch (e) {
       toast.bad((e as Error).message)
@@ -109,20 +109,31 @@ function Controls({ resource, row, done }: { resource: string; row: Row; done: (
       </div>
     )
   if (resource === 'merchants' && status === 'pending') return <Review busy={busy} note={note} setNote={setNote} approve={run('ok', () => api.reviewMerchant(id, true, note), 'Merchant verified.')} reject={run('no', () => api.reviewMerchant(id, false, note), 'Merchant declined.')} />
+  // A new code replaces the last one, so this also serves a code that expired or never arrived.
+  const approveDeveloper = async () => {
+    const r = await api.approveDeveloper(id, note)
+    if (r.emailed) return toast.ok('The invite code was emailed.')
+    // Klyro keeps only a hash of the code: it stays on screen until staff close it.
+    await confirm({ title: 'The email could not be sent', body: `Send them this invite code yourself. It is not shown again: ${r.code}`, action: 'I have copied it' })
+  }
+  if (resource === 'dev_requests' && status === 'approved')
+    return (
+      <div className="flex flex-wrap gap-2">
+        <Button busy={busy === 'ok'} onClick={async () => (await confirm({ title: 'Send a new code?', body: `We email it to ${String(row.email)}. The last code stops working.`, action: 'Send new code' })) && run('ok', approveDeveloper)()}>
+          Send a new code
+        </Button>
+        <Button variant="danger" busy={busy === 'no'} onClick={async () => (await confirm({ title: 'Cancel this invite?', body: 'Their code stops working, and we email them that the request was declined.', action: 'Cancel invite', danger: true })) && run('no', () => api.rejectDeveloper(id), 'Invite cancelled.')()}>
+          Cancel invite
+        </Button>
+      </div>
+    )
   if (resource === 'dev_requests' && status === 'pending')
     return (
       <Review
         busy={busy}
         note={note}
         setNote={setNote}
-        approve={run(
-          'ok',
-          async () => {
-            const r = await api.approveDeveloper(id, note)
-            if (!r.emailed) toast.ok(`Approved. Email failed: send them this invite code yourself: ${r.code}`)
-          },
-          'Approved: the invite code was emailed.',
-        )}
+        approve={run('ok', approveDeveloper)}
         reject={run('no', () => api.rejectDeveloper(id, note), 'Request declined.')}
       />
     )
@@ -169,6 +180,7 @@ export function hasActions(resource: string, row: Row) {
   return (
     (resource === 'deposits' && canSend(row)) ||
     ((resource === 'merchants' || resource === 'dev_requests') && s === 'pending') ||
+    (resource === 'dev_requests' && s === 'approved') ||
     resource === 'disputes' ||
     resource === 'support' ||
     (resource === 'apps' && !row.revoked_at) ||

@@ -81,10 +81,11 @@ function toHtml(m: MailContent, base: string) {
   const tag = m.tag
     ? `<tr><td style="padding:0 32px 12px"><span style="display:inline-block;padding:4px 10px;border-radius:999px;background:${TONE[m.tag.tone].bg};color:${TONE[m.tag.tone].fg};font:600 11px/1.4 ${SANS};letter-spacing:.06em;text-transform:uppercase">${esc(m.tag.text)}</span></td></tr>`
     : ''
+  // An invite code (KLY-XXXX-XXXX) is twice as long as a six-digit one: smaller, so it stays on one line on a phone.
   const code = m.code
     ? `<tr><td style="padding:8px 32px 24px">
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:separate;background:${C.raise};border:1px solid ${C.line};border-radius:16px">
-          <tr><td align="center" style="padding:22px 16px 6px;font:600 34px/1.2 ${MONO};letter-spacing:10px;color:${C.fg}">${esc(m.code.value)}</td></tr>
+          <tr><td align="center" style="padding:22px 16px 6px;font:600 ${m.code.value.length > 8 ? '22px/1.4' : '34px/1.2'} ${MONO};letter-spacing:${m.code.value.length > 8 ? 1 : 10}px;white-space:nowrap;color:${C.fg}">${esc(m.code.value)}</td></tr>
           <tr><td align="center" style="padding:0 16px 18px;font:400 13px/1.5 ${SANS};color:${C.dim}">${esc(m.code.note)}</td></tr>
         </table>
       </td></tr>`
