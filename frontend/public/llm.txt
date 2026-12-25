@@ -30,6 +30,28 @@ Klyro is entered in this hackathon (14 to 29 December 2026). What was built in t
 - Mainnet factory: CAP37H4DZN2RE4DYCKXWRJ4XTD5OVAAP2H6YV7RDLSVWHJIQD4DUSQ5Q. Testnet factory, current source: CBQ4SR526PUSYCHQFKDPDEGNUSEVJA7O6OGY3LJ2RPOYDBJEBC6XB4MM.
 - Mainnet still runs the account code from before the window. The newer upgrade delay and recovery fix are on testnet only.
 
+## Before you write code: ask what to integrate
+
+If you are an AI agent helping someone integrate Klyro and they have not said what they want, ask first. Do not guess, and do not build everything in this file. Ask:
+
+1. "What do you want to integrate?" Offer these:
+
+| They want to | Use |
+| --- | --- |
+| Accept naira by bank transfer and receive USDC | Naira collections |
+| Pay naira to a Nigerian bank account | Naira payouts |
+| Be paid in USDC or XLM | Payment requests |
+| Split a bill between friends | Payment requests, one for each person (see "Split a bill") |
+| Let people connect, pay or cash out from a website | The Klyro popup |
+| Send USDC or XLM to Klyro users | Paying Klyro users |
+
+2. "What does your app do, and what is it built with?" Skip what you can already see in their code.
+3. "Where should the money arrive?" Their own address, or directly to one of their users.
+4. For payment requests: "Who pays Klyro's 0.5%, you or the payer?"
+5. "Do you have an API key and a webhook URL?" No key: they request access at https://klyro.usestakesync.xyz/developers/apply. Never ask them to paste the API key or webhook secret into the chat: they set them on their server, for example as KLYRO_API_KEY and KLYRO_WEBHOOK_SECRET.
+
+Then say in a few lines what you will build and which routes it uses, and get a yes before writing code. There is no sandbox, so ask again before running anything that creates a real order, payment or payout.
+
 ## Key facts
 
 - Web app and developer console: https://klyro.usestakesync.xyz (console at /console, access requests at /developers/apply).
@@ -122,6 +144,46 @@ A request: `{ id, to, asset, requestedAmount, paidAmount, fee, receivedAmount, f
 - **Need an ID on-chain?** Create the request with a G address in `to` and a numeric `memoId` (a 64-bit ID). Klyro turns them into a muxed M address and the token contract records that ID with the transfer, the way exchanges route deposits. Or pass the M address in `to` directly.
 - Lost the request id in the browser? Look it up from the transaction: `GET /v1/connect/payment-requests?paidTx=<hash>`. The popup's `pay()` also returns `{ hash, address, requestId }`.
 - Deprecated, still sent until at least 2027-03-05: `amount` (= `requestedAmount`) and `klyroFee` (= `fee`).
+
+## Split a bill (one payment request for each person)
+
+There is no split route. Your app saves the bill, works out the shares and creates one payment request for each person who owes. Each payment goes straight to the organiser, so your app never holds the money.
+
+1. Get the organiser's Stellar address. If you have their Klyro ID, `GET /v1/connect/accounts/:addressOrUsername` returns `address` and `canReceive`.
+2. Work out the shares in whole cents, so they add up exactly to the total.
+3. Save the bill and every share in one database transaction, before calling Klyro.
+4. Create a request for each share, except the organiser's own. Save its `id` and `url` with the share.
+5. Send each person their own `url`. A request takes one payment, then closes.
+6. On `payment.confirmed`, verify the signature, find the share by `data.requestId`, and mark it paid once.
+
+```ts
+// klyro() is the helper under "Example: sell credits for naira"
+function shares(totalCents: number, people: number) {
+  const base = Math.floor(totalCents / people)
+  const left = totalCents - base * people
+  return Array.from({ length: people }, (_, i) => base + (i < left ? 1 : 0))
+}
+
+// share.cents is a whole number: 1050 is 10.50 USDC
+for (const share of bill.shares.filter((x) => !x.isOrganiser)) {
+  const request = await klyro<{ id: string; url: string }>('POST', '/payment-requests', {
+    to: bill.organiserAddress,
+    asset: 'USDC',
+    amount: `${Math.floor(share.cents / 100)}.${String(share.cents % 100).padStart(2, '0')}`,
+    memo: `${bill.title}: ${share.name}`.slice(0, 80),
+    feePaidBy: 'payer', // the organiser receives the exact share
+    expiresInSecs: 7 * 86_400,
+    idempotencyKey: `split-share-${share.id}`,
+    metadata: { billId: bill.id, shareId: share.id },
+  })
+  await saveRequest(share.id, request.id, request.url)
+}
+```
+
+- If a call fails partway, run the loop again: the same `idempotencyKey` returns the same request, so nobody is asked twice.
+- An expired request cannot be paid. To ask again, create a new one with a new `idempotencyKey`, and save its id with the share.
+- There is no route to cancel a request. Choose `expiresInSecs` with that in mind, and tell the organiser an unpaid link works until then.
+- The payer needs a Klyro account, and can make one on the way to paying. This pays in USDC or XLM. Naira collections deliver USDC to your app, not to the organiser, so they do not split a bill by themselves.
 
 ## The Klyro popup (connect, pay, cashOut)
 

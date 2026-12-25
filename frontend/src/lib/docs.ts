@@ -392,6 +392,10 @@ res, err := http.DefaultClient.Do(req)` },
 Add Klyro payment requests to my checkout, and a webhook that
 checks the signature before it marks an order as paid.
 Read the API key from KLYRO_API_KEY. Never put it in the browser.`, file: 'prompt' },
+    { p: 'Not sure what you need? Let it ask you first.' },
+    { code: `Read https://klyro.usestakesync.xyz/llms.txt.
+Ask me what I want to integrate, then tell me what you will build
+before you write any code.`, file: 'prompt' },
     { h: 'If a call times out' },
     { p: 'Send it again with the same `idempotencyKey`. You get the first result back, not a second payment.' },
   ],
