@@ -2110,3 +2110,33 @@ export interface DevBilling {
   apps: { id: string; name: string; callsThisMonth: number; transactionsThisMonth: number }[]
 }
 
+/** Hours when only a set dollar total can leave the wallet. `startMin` and `endMin` are minutes of the day in `tz`. */
+export interface NightSettings {
+  on: boolean
+  startMin: number
+  endMin: number
+  tz: string
+  limitUsd: string
+}
+/** A payment put off to the morning: a note, sent only when its owner approves it. */
+export interface HeldPayment {
+  id: string
+  asset: 'XLM' | 'USDC'
+  to: string
+  amount: string
+  status: 'waiting' | 'ready'
+  releaseAt: string
+}
+export interface NightGuard {
+  settings: NightSettings | null
+  pending: (NightSettings & { at: string }) | null
+  tonight: { endsAt: string; spentUsd: string } | null
+  held: HeldPayment[]
+}
+const nightPath = (address: string | null | undefined) => `/v1/stellar/accounts/${address}/night-guard`
+export const nightGuard = {
+  get: (address: string) => call<NightGuard>('GET', nightPath(address), undefined, true),
+  set: (address: string, s: NightSettings) => call<NightGuard>('PUT', nightPath(address), { on: s.on, startMin: s.startMin, endMin: s.endMin, tz: s.tz, limitUsd: s.limitUsd }, true),
+  hold: (p: { asset: 'XLM' | 'USDC'; to: string; amount: string }) => call<HeldPayment>('POST', `${nightPath(myAddress())}/held`, p, true),
+  cancel: (id: string) => call<{ ok: true }>('DELETE', `${nightPath(myAddress())}/held/${id}`, undefined, true),
+}

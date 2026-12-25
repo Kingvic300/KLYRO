@@ -313,6 +313,31 @@ export class StellarController {
     return this.svc.deleteAccountsByAddressPayday(wallet, ipHash)
   }
 
+  @Get('accounts/:address/night-guard')
+  @UseGuards(StellarAuthGuard)
+  getAccountsByAddressNightGuard(@StellarAddress() wallet: string) {
+    return this.svc.getAccountsByAddressNightGuard(wallet)
+  }
+
+  @Put('accounts/:address/night-guard')
+  @UseGuards(StellarAuthGuard, RateLimit('st:night', 30, 60))
+  putAccountsByAddressNightGuard(@StellarAddress() wallet: string, @Headers('authorization') authorizationH: string | undefined, @IpHash() ipHash: string, @BodyReader() body: Reader) {
+    return this.svc.putAccountsByAddressNightGuard(wallet, authorizationH, ipHash, body)
+  }
+
+  @Post('accounts/:address/night-guard/held')
+  @UseGuards(StellarAuthGuard, RateLimit('st:nightheld', 30, 60))
+  postAccountsByAddressNightGuardHeld(@StellarAddress() wallet: string, @BodyReader() body: Reader) {
+    return this.svc.postAccountsByAddressNightGuardHeld(wallet, body)
+  }
+
+  @Delete('accounts/:address/night-guard/held/:id')
+  @HttpCode(200)
+  @UseGuards(StellarAuthGuard)
+  deleteAccountsByAddressNightGuardHeldById(@Param('id') id: string, @StellarAddress() wallet: string) {
+    return this.svc.deleteAccountsByAddressNightGuardHeldById(id, wallet)
+  }
+
   @Delete('accounts/:address/recurring/:id')
   @HttpCode(200)
   @UseGuards(StellarAuthGuard)

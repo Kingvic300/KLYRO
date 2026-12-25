@@ -35,6 +35,7 @@ import { readAccount, readSession, health, view } from './stellar/state'
 import { scanIncoming } from './stellar/incoming'
 import { createRule, listRules, ruleInput, stopRule } from './stellar/automations'
 import { cancelPayday, payday, paydayInput, setPayday } from './stellar/payday'
+import { cancelHeld, heldInput, holdPayment, nightGuard, nightInput, nightRisk, setNightGuard, settleHeld, surelyRefused, takeNight } from './stellar/night-guard'
 import { build, buildWithFees, counterparties, describe, effects, fromUnits, short, stellarAction, stellarAddress, amount as amountField, toUnits, tokenOf, type FeeTransfer, type StellarAction } from './stellar/actions'
 import { assess } from './stellar/risk'
 import { MIN_STARTING_XLM, openActivation } from './stellar/activations'
@@ -50,7 +51,7 @@ import { verifiedMerchants } from './stellar/merchants'
 import { encryptSecret } from './stellar/secrets'
 import { event, seenDevice } from './stellar/events'
 import { findName } from './ids/registry'
-import { isConfirmed, markConfirmed } from './auth/confirmed'
+import { assertConfirmed, isConfirmed, markConfirmed } from './auth/confirmed'
 import { safeWebhookUrl } from './stellar/webhooks'
 import { pushEnabled, pushTo, removePushSubscription, savePushSubscription } from './stellar/push'
 import { usdPrice } from '../gateway/market'
@@ -661,6 +662,8 @@ export class StellarService {
     for (const m of merchants.keys()) known.add(m)
     const risks = [
       ...[...merchants.values()].map((m) => ({ level: 'info' as const, code: 'verified_merchant', title: `Verified merchant: ${m.name}`, explain: 'Klyro checked that this address belongs to this business.' })),...assess({ n, account: i.account, state, action: a, knownRecipients: known, exists, memoRequired: memos, feeTo: n.paymaster.publicKey() })]
+    const night = await nightRisk(ctx, i.account, original)
+    if (night) risks.push(night)
     // Paying Klyro for your own cash-out or bridge: the "large transfer" and "no limit" nudges are
     // about strangers' addresses. The review names the bank account or destination instead.
     if (activation)
@@ -870,13 +873,21 @@ export class StellarService {
     const signature = joint ? jointSignature(key, sig.authenticatorData, sig.clientDataJSON, compact, joint.hashes, joint.index) : passkeySignature(key, sig.authenticatorData, sig.clientDataJSON, compact)
     const what = describe(n, prep.action)
     const detail = { action: prep.action, effects: effects(n, prep.action), counterparties: counterparties(prep.action), feeMode: prep.feeMode ?? (prep.fee ? 'usdc' : 'sponsored'), feeUsdc: prep.fee?.amount ?? null, swapFee: prep.swapFee ?? null, appFee: prep.appFee ?? null }
-    if (prep.requestId) await requestStillOpen(ctx, prep.requestId)
-    if (prep.requestId && !(await ctx.db.query(`update payment_requests set status = 'pending' where id = $1 and status = 'open'`, [prep.requestId])).rowCount) throw bad('This payment request has closed, so nothing was sent.', 'request_closed')
+    const giveBack = await takeNight(ctx, prep.account, prep.action)
+    if (prep.requestId) await requestStillOpen(ctx, prep.requestId).catch(async (e) => {
+      await giveBack()
+      throw e
+    })
+    if (prep.requestId && !(await ctx.db.query(`update payment_requests set status = 'pending' where id = $1 and status = 'open'`, [prep.requestId])).rowCount) {
+      await giveBack()
+      throw bad('This payment request has closed, so nothing was sent.', 'request_closed')
+    }
     let sent
     try {
       sent = await submit(n, prep, signature, ctx.cfg.STELLAR_MAX_FEE_STROOPS)
     } catch (e) {
       const msg = (e as Error).message
+      if (surelyRefused(msg)) await giveBack()
       await event(ctx, { address: prep.account, kind: what.kind, title: `${what.title} (refused)`, detail: { ...detail, error: explainChainError(msg) }, status: 'failed', ipHash: ipHash })
       await settleApproval(i.id, { status: 'failed', error: explainChainError(msg) })
       if (prep.requestId) await ctx.db.query(`update payment_requests set status = 'open' where id = $1 and status = 'pending'`, [prep.requestId])
@@ -884,6 +895,7 @@ export class StellarService {
     }
     await ctx.db.query('update stellar_devices set last_used_at = now() where address = $1 and public_key = $2', [prep.account, Buffer.from(key)])
     await afterSuccess(ctx, n, prep.account, prep.action, key)
+    await settleHeld(ctx, prep.account, prep.action)
     // Fees owed from before: this transaction settled the ones it carried. A 'later' fee is added.
     await changeFeesOwed(ctx, prep.account, BigInt(prep.laterFee ?? '0') - BigInt(prep.owedPaid ?? '0'))
     await event(ctx, { address: prep.account, kind: what.kind, title: what.kind === 'swap' ? what.title.replace(/^Swap (.+) for (.+)$/, 'Swap successful: $1 to $2') : what.title, detail: { ...detail, feeStroops: sent.feeCharged, ledger: sent.ledger }, txHash: sent.hash, ipHash: ipHash })
@@ -919,18 +931,27 @@ export class StellarService {
     if (BigInt(sess.limit) - BigInt(sess.spent) < toUnits(a.amount)) throw bad(`This is more than your wallet PIN allowance has left (${fromUnits(BigInt(sess.limit) - BigInt(sess.spent))} ${a.asset}). Approve it on your phone.`, 'session_limit')
     const what = describe(n, prep.action)
     const detail = { action: prep.action, effects: effects(n, prep.action), counterparties: counterparties(prep.action), feeMode: prep.feeMode === 'later' ? 'later' : 'sponsored', feeUsdc: prep.laterFee ? fromUnits(BigInt(prep.laterFee)) : null, signer: 'wallet_pin' }
-    if (prep.requestId) await requestStillOpen(ctx, prep.requestId)
-    if (prep.requestId && !(await ctx.db.query(`update payment_requests set status = 'pending' where id = $1 and status = 'open'`, [prep.requestId])).rowCount) throw bad('This payment request has closed, so nothing was sent.', 'request_closed')
+    const giveBack = await takeNight(ctx, prep.account, prep.action)
+    if (prep.requestId) await requestStillOpen(ctx, prep.requestId).catch(async (e) => {
+      await giveBack()
+      throw e
+    })
+    if (prep.requestId && !(await ctx.db.query(`update payment_requests set status = 'pending' where id = $1 and status = 'open'`, [prep.requestId])).rowCount) {
+      await giveBack()
+      throw bad('This payment request has closed, so nothing was sent.', 'request_closed')
+    }
     let sent
     try {
       sent = await submit(n, prep, sessionSignature(pk, sig), ctx.cfg.STELLAR_MAX_FEE_STROOPS)
     } catch (e) {
       const msg = (e as Error).message
+      if (surelyRefused(msg)) await giveBack()
       await event(ctx, { address: prep.account, kind: what.kind, title: `${what.title} (refused)`, detail: { ...detail, error: explainChainError(msg) }, status: 'failed', ipHash: ipHash })
       if (prep.requestId) await ctx.db.query(`update payment_requests set status = 'open' where id = $1 and status = 'pending'`, [prep.requestId])
       throw new ApiError(422, 'refused', explainChainError(msg), { simulation: msg.slice(0, 300) })
     }
     await afterSuccess(ctx, n, prep.account, prep.action, pk)
+    await settleHeld(ctx, prep.account, prep.action)
     if (prep.laterFee) await changeFeesOwed(ctx, prep.account, BigInt(prep.laterFee))
     await event(ctx, { address: prep.account, kind: what.kind, title: `${what.title} (wallet PIN)`, detail: { ...detail, feeStroops: sent.feeCharged, ledger: sent.ledger }, txHash: sent.hash, ipHash: ipHash })
     const outcome = prep.requestId ? await markPaid(ctx, n, prep.requestId, prep.account, sent.hash, prep.action.type === 'transfer' ? prep.action.amount : null) : null
@@ -1167,6 +1188,25 @@ export class StellarService {
 
   async deleteAccountsByAddressPayday(wallet: string, ipHash: string) {
     return cancelPayday(this.ctx, wallet, ipHash)
+  }
+
+  async getAccountsByAddressNightGuard(wallet: string) {
+    return nightGuard(this.ctx, wallet)
+  }
+
+  /** A protection against someone holding an unlocked phone: changing it needs the fingerprint or face, not only the sign-in. */
+  async putAccountsByAddressNightGuard(wallet: string, authorizationH: string | undefined, ipHash: string, body: Reader) {
+    const i = body(nightInput)
+    await assertConfirmed(this.ctx, authorizationH)
+    return setNightGuard(this.ctx, wallet, i, ipHash)
+  }
+
+  async postAccountsByAddressNightGuardHeld(wallet: string, body: Reader) {
+    return holdPayment(this.ctx, wallet, body(heldInput))
+  }
+
+  async deleteAccountsByAddressNightGuardHeldById(id: string, wallet: string) {
+    return cancelHeld(this.ctx, wallet, id)
   }
 
   async deleteAccountsByAddressRecurringById(id: string, wallet: string, ipHash: string) {

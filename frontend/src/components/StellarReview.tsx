@@ -15,6 +15,7 @@ import { WALLET_PIN_DIGITS, openWalletPin, walletPin, type WalletPin } from '../
 import { PAID_ONCE } from '../lib/install'
 import { openTapToPay, tapToPay, type TapToPay } from '../lib/tapToPay'
 import { QrCode } from './QrCode'
+import { WaitForMorning } from './NightGuard'
 import { approvals, myAddress, myPasskey, networkOf, sessionState, short, payStarknetWithSession, signJoint, signPrepared, signWithSession, starknet, starknetConfig, starknetSessionLeft, usdcShortfall, walletMoves, stellar, walletJoint, StellarError, type FeeMode, type JointPrepared, type Network, type Prepared, type Preview, type Risk, type Sent, type StellarAction } from '../lib/stellar'
 import { refreshStarknet } from './StarknetState'
 import { AnimatedNumber, Button, cx, Skeleton, SkeletonLines } from './ui'
@@ -382,6 +383,9 @@ function Sheet({ job: j }: { job: Job }) {
   const useTap = !!tap && !usePasskey && !(remote && pinPay)
   const warns = p?.preview.risks.filter((r) => r.level === 'warn') ?? []
   const needsAck = warns.length > 0 && !p?.blocked
+  // Refused only by the night guard: a plain payment can wait for the morning instead.
+  const blocks = p?.preview.risks.filter((r) => r.level === 'block') ?? []
+  const forMorning = phase === 'review' && j.action.type === 'transfer' && !j.requestId && j.network === 'stellar' && (j.action.asset === 'XLM' || j.action.asset === 'USDC') && blocks.length > 0 && blocks.every((r) => r.code === 'night_guard') ? { asset: j.action.asset as 'XLM' | 'USDC', to: j.action.to, amount: j.action.amount } : null
 
   async function sign() {
     const rec = myPasskey()
@@ -757,7 +761,9 @@ function Sheet({ job: j }: { job: Job }) {
               <Button variant="quiet" onClick={cancel} disabled={phase === 'signing'}>
                 Cancel
               </Button>
-              {useTap ? (
+              {forMorning ? (
+                <WaitForMorning {...forMorning} onDone={() => close(null)} />
+              ) : useTap ? (
                 <Button variant="primary" className="flex-1" disabled={phase !== 'review' || !p || p.blocked || (needsAck && !ack)} onClick={withTap} autoFocus>
                   {phase === 'signing' ? <Spin className="size-4" /> : <Zap className="size-4" />} Pay
                 </Button>

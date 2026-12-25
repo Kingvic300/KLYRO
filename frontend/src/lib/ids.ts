@@ -2,7 +2,7 @@
  * Klyro ID on the client: reading "victor@klyro" out of what someone typed, and the calls behind the ID page, Receive
  * and Send. The server decides what is free, what is premium and which address an ID stands for; nothing here does.
  */
-import { call, confirmFresh, ensureSignedIn, StellarError, type DepositInfo, type ReceiveOrder, type ReceiveSource } from './stellar'
+import { call, confirmFresh, ensureSignedIn, myAddress, StellarError, type DepositInfo, type ReceiveOrder, type ReceiveSource } from './stellar'
 
 /** The link anyone can pay from, with any wallet. A 12-character name gets an @: a payment request's id is that long. */
 export const payUrl = (name: string) => `${location.origin}/pay/${name.length === 12 ? '@' : ''}${name}`
@@ -71,14 +71,16 @@ export interface PremiumName {
 }
 
 /** Runs a change the server only allows moments after a passkey check, asking for one when it says so. */
-async function confirmed<T>(f: () => Promise<T>): Promise<T> {
+export async function confirmed<T>(f: (address: string) => Promise<T>): Promise<T> {
   await ensureSignedIn()
+  const address = myAddress()
+  if (!address) throw new Error('Your wallet is still being set up.')
   try {
-    return await f()
+    return await f(address)
   } catch (e) {
     if (!(e instanceof StellarError) || e.code !== 'confirm_identity') throw e
     await confirmFresh()
-    return f()
+    return f(address)
   }
 }
 

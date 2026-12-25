@@ -4,6 +4,7 @@ import { relayTick } from './relayer/relayer'
 import { indexTick } from './activity/activity'
 import { recoveryTick } from './recovery/recovery'
 import { notifyTick } from './notify/notify'
+import { nightTick } from './stellar/night-guard'
 import { recurringTick } from './stellar/recurring'
 import { automationTick } from './stellar/automations'
 import { receiptTick } from './stellar/receipts'
@@ -36,7 +37,7 @@ export const cleanupTick = (ctx: Ctx) =>
 /** One pass of every worker, for hosts without background processes (GET /v1/cron/tick). */
 export async function tickAll(ctx: Ctx) {
   const out: Record<string, string> = {}
-  for (const [name, fn] of [['relay', relayTick], ['gno-bridge', gnoBridgeTick], ['gno-desk', gnoDeskTick], ['recovery', recoveryTick], ['notify', notifyTick], ['indexer', indexTick], ['recurring', recurringTick], ['automations', automationTick], ['receipts', receiptTick], ['webhooks', webhookTick], ['bridge', bridgeTick], ['moves', moveTick], ['cashout', cashoutTick], ['onramp', onrampTick], ['buy-verify', buyVerifyTick], ['bills', billsTick], ['heal', healTick], ['deposits', depositTick], ['ledger', ledgerTick], ['payments', paymentsTick], ['cctp', cctpTick], ['bridge-in', bridgeInTick], ['stellar-upkeep', upkeepTick], ['treasury', treasuryTick], ['daily-summary', digestTick], ['stuck', stuckTick], ['evm-watch', evmWatchTick], ['cleanup', cleanupTick]] as const) {
+  for (const [name, fn] of [['relay', relayTick], ['gno-bridge', gnoBridgeTick], ['gno-desk', gnoDeskTick], ['recovery', recoveryTick], ['notify', notifyTick], ['indexer', indexTick], ['recurring', recurringTick], ['automations', automationTick], ['night-guard', nightTick], ['receipts', receiptTick], ['webhooks', webhookTick], ['bridge', bridgeTick], ['moves', moveTick], ['cashout', cashoutTick], ['onramp', onrampTick], ['buy-verify', buyVerifyTick], ['bills', billsTick], ['heal', healTick], ['deposits', depositTick], ['ledger', ledgerTick], ['payments', paymentsTick], ['cctp', cctpTick], ['bridge-in', bridgeInTick], ['stellar-upkeep', upkeepTick], ['treasury', treasuryTick], ['daily-summary', digestTick], ['stuck', stuckTick], ['evm-watch', evmWatchTick], ['cleanup', cleanupTick]] as const) {
     try {
       await (fn as (c: Ctx) => Promise<unknown>)(ctx)
       out[name] = 'ok'
@@ -70,6 +71,8 @@ export function startWorkers(ctx: Ctx, opts: { relayMs?: number; indexMs?: numbe
   loop('notify', opts.notifyMs ?? 5_000, () => notifyTick(ctx))
   loop('recurring', 15_000, () => recurringTick(ctx))
   loop('automations', 20_000, () => automationTick(ctx))
+  // Reminders only: a payment put off to the morning is sent by its owner.
+  loop('night-guard', 60_000, () => nightTick(ctx))
   loop('receipts', 30_000, () => receiptTick(ctx))
   loop('webhooks', 5_000, () => webhookTick(ctx))
   loop('bridge', 20_000, () => bridgeTick(ctx))

@@ -18,6 +18,7 @@ import { useNgnRate } from '../../lib/worth'
 import { isStarknetAddress, isStellarAddress, myAddress, networkOf, secretBytes, starknetSessionAction, type Sent, newStellarSessionKey, sessionState, short, stellar, type AccountState, type Asset, type StellarAction, type TimelineItem } from '../../lib/stellar'
 import { EmailRecoveryPanel, saveGuardians, useEmailGuardian } from '../../components/EmailRecovery'
 import { RecoveryCodePanel } from '../../components/RecoveryCode'
+import { NightGuardPanel } from '../../components/NightGuard'
 import { AssetPicker } from '../../components/AssetPicker'
 import { SignInSecurity } from './Settings'
 
@@ -101,6 +102,7 @@ function SecurityCenter() {
       {tab === 'lock' && (
         <>
           <LockPanel state={state} act={act} />
+          <NightGuardPanel />
           <LimitsPanel state={state} act={act} />
           <AllowlistPanel state={{ ...state, allowlist: [...state.allowlist, ...(sn.state?.allowlist ?? [])] }} act={act} />
         </>

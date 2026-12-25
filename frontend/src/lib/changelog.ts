@@ -26,6 +26,12 @@ export const POLICY = [
 
 export const CHANGELOG: Entry[] = [
   {
+    date: '2026-12-25',
+    items: [
+      app('added', 'Night guard', 'Choose the hours you sleep and how much can leave your wallet in them, across Stellar, Sui, Base and Monad together. Anything over that is refused until the hours end, and so are new app keys and PINs. A payment on Stellar can wait: Klyro reminds you in the morning and you approve or cancel it. A change made during those hours starts when they end. Klyro checks this, not the account contract. It is off until you turn it on in Security, under Lock.', { line: 'Limit what can leave your wallet while you sleep.', to: '/app/security/lock' }),
+    ],
+  },
+  {
     date: '2026-12-24',
     items: [
       app('added', 'A recovery code for Base, Monad, Bitcoin and Gno.land', 'Guardians only ever covered your account on Stellar. Now you can make one code, write it down, and use it to open your money on the other four if you lose every device. Klyro never sees the code. Anyone who has it can take that money, so keep it private. Replace it or turn it off at any time. Find it in Security, under Recovery.', { line: 'One code that opens Base, Monad, Bitcoin and Gno if you lose every device.', to: '/app/security/recovery' }),

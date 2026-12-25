@@ -42,6 +42,7 @@ import { usdPrice } from '../gateway/market'
 import { assertChainEnabled } from '../chains/switches'
 import { event } from './stellar/events'
 import { assertNotLocked } from './stellar/locks'
+import { centsOf, nightRisk, takeNight } from './stellar/night-guard'
 import { stellarNet } from './stellar/net'
 import { readAccount } from './stellar/state'
 
@@ -342,6 +343,11 @@ export class EvmWalletService {
     const used = Number((await ctx.redis.get(`evm:ops:${i.wallet}:${n.id}:${today()}`)) ?? 0)
     if (used >= ctx.cfg.EVM_SPONSOR_DAILY_OPS) risks.push({ level: 'block', code: 'limit', title: 'Daily limit reached', explain: `A wallet can make ${ctx.cfg.EVM_SPONSOR_DAILY_OPS} ${n.name} transactions a day. Try again tomorrow.` })
 
+    if (!i.burn) {
+      const night = await nightRisk(ctx, i.wallet, { cents: () => centsOf(ctx, i.amount, i.asset === 'native' ? n.native.gecko : null) })
+      if (night) risks.push(night)
+    }
+
     // Devices added or removed on Stellar since the last operation: brought in line in this one.
     const sync = ownerSync(k.address, owners ?? [first], k.passkeys.map(ownerOf), me)
     // Klyro fronts the network fee and is paid back inside the same operation, in the asset sent:
@@ -385,7 +391,16 @@ export class EvmWalletService {
     if (!v.ok) throw new ApiError(401, 'unauthorized', `The passkey signature was refused: ${v.reason}.`)
     const rs = normalizeSignature(a.signature)
     if (!rs) throw bad('That passkey signature could not be read.')
-    return this.send(prep, walletSignature(prep.ownerIndex, a.authenticatorData, a.clientDataJSON, rs))
+    // USDC to the owner's own Stellar account, and changes to the wallet's keys, take nothing out of it.
+    const r = prep.request
+    const native = r.asset === 'native' ? (evmNet(ctx, prep.network) as EvmNet).native.gecko : null
+    const giveBack = r.burn || r.owners ? null : await takeNight(ctx, prep.wallet, { cents: () => centsOf(ctx, r.amount, native) })
+    try {
+      return await this.send(prep, walletSignature(prep.ownerIndex, a.authenticatorData, a.clientDataJSON, rs))
+    } catch (e) {
+      if (e instanceof ApiError && (e.code === 'refused' || e.code === 'limit')) await giveBack?.()
+      throw e
+    }
   }
 
   /** Sends a prepared operation whose signature was checked, and records it. */

@@ -10,9 +10,8 @@
 export const MEMORY = `
 # Klyro
 
-Klyro is a financial platform for money that lives on different blockchains. It brings that money into one
-app, where you hold, receive, swap, send and spend it, buy dollars with naira, and cash out to a Nigerian
-bank. When someone asks what Klyro is, start there, not with how sign-in works.
+Klyro makes it easier to manage digital money, send payments, and move between crypto and traditional finance.
+In one app you hold, receive, swap, send and spend it, buy dollars with naira, and cash out to a Nigerian bank. When someone asks what Klyro is, start there, not with how sign-in works.
 
 You control your money (it is self-custodial). You sign in with Face ID, your fingerprint or your device PIN, so
 there is no seed phrase to write down. Your money sits in a smart account on the Stellar network, mostly as USDC (a digital US dollar, 1 USDC is worth about 1 US dollar). Klyro
@@ -90,6 +89,12 @@ The live list of networks and what each can do is in "Live facts" below. Trust i
   in if you lose every device: guardians, or a code sent to your email where Klyro has switched that on,
   for your account on Stellar, after a wait you can cancel; and a recovery code you write down, for Base,
   Monad, Bitcoin and Gno.land), and Activity (security events).
+- Night guard (Security, Lock): off until the owner turns it on. They pick hours (11pm to 6am to start with) and a dollar
+  total that can leave in one night, across Stellar, Sui, Base and Monad together. Anything over it is refused until the
+  hours end, and so are new app keys and PINs. A payment on Stellar can wait: Klyro reminds them in the morning and they
+  approve it then, or cancel it. A change made during those hours starts when they end. Automations, Payday shares and
+  recurring payments set up earlier still run. Klyro's server enforces it, not the account contract, and it does not
+  cover Bitcoin or Gno.land.
 - Klyro ID (menu, or Settings): one name, like victor@klyro, that people type or scan to pay you
   instead of an address. One free ID each, kept for good; short names and some words are premium and
   rented by the year, and give nothing extra but the name. You choose which networks it takes money on

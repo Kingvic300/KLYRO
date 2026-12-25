@@ -17,6 +17,7 @@ import { b64url, decodeB64, randomToken } from '../utils/encoding'
 import { normalizeSignature, verifyAssertion } from './auth/webauthn'
 import { approvalKey, settleApproval } from './approvals'
 import { pushTo } from './stellar/push'
+import { centsOf, nightRisk, takeNight } from './stellar/night-guard'
 import { describeAgent } from './stellar/wallet'
 import type { Reader } from '../decorators/params.decorator'
 import { compressedB64, planMultisig, suiHome, suiHomeView, type SuiPlan } from './sui/home'
@@ -194,6 +195,10 @@ export class SuiService {
     if (units <= 0n) throw bad('Enter an amount.')
     const bal = await balances(n, sender)
     if (toUnits(bal[i.asset], i.asset === 'SUI' ? 9 : 6) < units) risks.push({ level: 'block', code: 'balance', title: `Not enough ${i.asset}`, explain: `The account holds ${bal[i.asset]} ${i.asset}.` })
+    if (i.wallet && i.from !== 'legacy') {
+      const night = await nightRisk(ctx, i.wallet, { cents: () => centsOf(ctx, i.amount, i.asset === 'SUI' ? 'sui' : null) })
+      if (night) risks.push(night)
+    }
     const preview = { title: `Send ${i.amount} ${i.asset}`, summary: `You're sending ${i.amount} ${i.asset} to ${i.to.slice(0, 6)}…${i.to.slice(-4)} on Sui ${n.name}. Klyro pays the gas.`, network: `sui-${n.name}`, risks, effects: [] as { asset: string; delta: string }[], feePaidBy: 'Klyro' }
     if (risks.some((x) => x.level === 'block')) return ({ id: null, challenge: null, preview, blocked: true })
     // Klyro's fee on a send (not on recovery moves): the gas Klyro fronts, measured by a dry run, plus
@@ -254,7 +259,7 @@ export class SuiService {
     const i = parseBody(req, submitSchema)
     const raw = await ctx.redis.getdel(`sui:prep:${i.id}`)
     if (!raw) throw bad('This request expired. Review it again.', 'expired')
-    const prep = JSON.parse(raw) as { bytes: string; sender: string; challenge: string; plan?: SuiPlan | null; request?: { wallet?: string; to?: string; asset: string; amount: string } }
+    const prep = JSON.parse(raw) as { bytes: string; sender: string; challenge: string; plan?: SuiPlan | null; request?: { kind?: 'swap'; from?: string; wallet?: string; to?: string; asset: string; amount: string } }
     const key = decodeB64(i.publicKey)
     const compressed = key.length === 33 ? key : p256.Point.fromHex(Buffer.from(key).toString('hex')).toBytes(true)
     const ms = prep.plan ? planMultisig(prep.plan) : null
@@ -269,13 +274,16 @@ export class SuiService {
     // A multisig account: one device's passkey signature, wrapped as the multisig's (a device's weight meets the threshold).
     const userSig = ms ? ms.publicKey.combinePartialSignatures([own]) : own
     const signatures = selfPaid(bytes, prep.sender) ? [userSig] : [userSig, (await n.sponsor.signTransaction(bytes)).signature]
+    const q = prep.request
+    // A swap, or a move from an earlier address of the same wallet, takes nothing out of it.
+    const giveBack = q?.wallet && q.kind !== 'swap' && q.from !== 'legacy' ? await takeNight(ctx, q.wallet, { cents: () => centsOf(ctx, q.amount, q.asset === 'SUI' ? 'sui' : null) }) : null
     const res = await n.client.executeTransaction({ transaction: bytes, signatures })
     const sent = res.Transaction ?? res.FailedTransaction!
-    const q = prep.request
     await chainEvent(ctx, { chain: 'sui', network: n.name, wallet: q?.wallet ?? prep.sender, from: prep.sender, to: q?.to, asset: q?.asset, amount: q?.amount, txHash: sent.digest, status: res.$kind === 'Transaction' && sent.status.success ? 'confirmed' : 'failed' })
     const t = res.Transaction ?? res.FailedTransaction!
     if (res.$kind !== 'Transaction' || !t.status.success) {
       const why = !t.status.success ? t.status.error.message : 'Sui refused the transaction.'
+      await giveBack?.()
       await settleApproval(ctx, i.id, { status: 'failed', error: why })
       throw new ApiError(422, 'refused', why)
     }

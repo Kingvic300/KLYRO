@@ -37,6 +37,9 @@ export class CloseService {
         'delete from stellar_recurring where address = $1',
         'delete from automation_rules where address = $1', // holds encrypted session keys
         'delete from payday_plans where address = $1',
+        'delete from night_guards where address = $1',
+        'delete from night_spend where address = $1',
+        'delete from night_held where address = $1',
         'delete from stellar_receipts where address = $1',
         'delete from stellar_deposit_memos where address = $1',
         'delete from stellar_devices where address = $1',
