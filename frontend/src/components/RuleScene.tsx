@@ -83,7 +83,7 @@ export function RuleScene({ rule }: { rule: Rule }) {
       gsap.matchMedia().add('(prefers-reduced-motion: no-preference)', () => {
         const svg = ref.current!
         const tl = play(rule, [...svg.querySelectorAll('[data-a]')], [...svg.querySelectorAll('[data-b]')])
-        ScrollTrigger.create({ trigger: svg, start: 'clamp(top 80%)', once: true, onEnter: () => void tl.play() })
+        ScrollTrigger.create({ trigger: svg, start: 'clamp(top 80%)', onEnter: () => void tl.play() })
         const row = svg.closest('[data-rule]') ?? svg
         const again = () => void (tl.isActive() || tl.restart())
         row.addEventListener('pointerenter', again)

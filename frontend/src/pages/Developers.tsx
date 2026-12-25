@@ -29,12 +29,16 @@ const FAQ = [
   { q: 'Has Klyro been audited?', a: 'No. Keep amounts small. The Proof page lists what you can check yourself.' },
 ]
 
+/**
+ * No `once: true` on a ScrollTrigger here or on the other pages: it removes itself while GSAP is still going through its
+ * list, which crashes a page opened already scrolled down. Without it, a scene still plays only once.
+ */
 /** Plays a scene once: at once when it opens the page, or when it scrolls into view. Without motion, the scene stays as it is drawn: finished. */
 function useScene(root: RefObject<HTMLElement | null>, build: (tl: gsap.core.Timeline, q: gsap.utils.SelectorFunc) => void, now?: boolean) {
   useGSAP(
     () => {
       gsap.matchMedia().add('(prefers-reduced-motion: no-preference)', () => {
-        const tl = gsap.timeline({ defaults: { ease: 'expo.out', duration: 0.7 }, ...(now ? { delay: 0.35 } : { scrollTrigger: { trigger: root.current, start: 'top 72%', once: true } }) })
+        const tl = gsap.timeline({ defaults: { ease: 'expo.out', duration: 0.7 }, ...(now ? { delay: 0.35 } : { scrollTrigger: { trigger: root.current, start: 'top 72%' } }) })
         build(tl, gsap.utils.selector(root))
       })
     },

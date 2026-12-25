@@ -35,7 +35,7 @@ function CountUp({ to }: { to: number }) {
       gsap.matchMedia().add(OK, () => {
         const o = { v: 0 }
         el.textContent = '0'
-        gsap.to(o, { v: to, duration: 1.6, ease: 'expo.out', snap: { v: 1 }, onUpdate: () => (el.textContent = Math.round(o.v).toLocaleString()), scrollTrigger: { trigger: el, start: 'top 92%', once: true } })
+        gsap.to(o, { v: to, duration: 1.6, ease: 'expo.out', snap: { v: 1 }, onUpdate: () => (el.textContent = Math.round(o.v).toLocaleString()), scrollTrigger: { trigger: el, start: 'top 92%' } })
       })
     },
     { dependencies: [to], scope: ref, revertOnUpdate: true },
@@ -146,9 +146,9 @@ function Sample() {
       if (!s?.tokens.length) return
       gsap.matchMedia().add(OK, () => {
         const rows = gsap.utils.toArray<HTMLElement>('tr', body.current)
-        gsap.from(rows, { autoAlpha: 0, x: -40, duration: 0.7, stagger: 0.09, ease: 'expo.out', scrollTrigger: { trigger: body.current, start: 'top 88%', once: true } })
+        gsap.from(rows, { autoAlpha: 0, x: -40, duration: 0.7, stagger: 0.09, ease: 'expo.out', scrollTrigger: { trigger: body.current, start: 'top 88%' } })
         // The sale figure lands after the price, so it reads as a result.
-        gsap.from(gsap.utils.toArray('[data-got]', body.current), { autoAlpha: 0, scale: 0.6, duration: 0.6, stagger: 0.09, delay: 0.5, ease: 'back.out(2.4)', scrollTrigger: { trigger: body.current, start: 'top 88%', once: true } })
+        gsap.from(gsap.utils.toArray('[data-got]', body.current), { autoAlpha: 0, scale: 0.6, duration: 0.6, stagger: 0.09, delay: 0.5, ease: 'back.out(2.4)', scrollTrigger: { trigger: body.current, start: 'top 88%' } })
       })
     },
     { dependencies: [s], scope: body, revertOnUpdate: true },
@@ -371,14 +371,14 @@ export function CoinGeckoBody() {
       if (!info) return
       gsap.matchMedia().add(OK, () => {
         gsap.utils.toArray<HTMLElement>('[data-rise]', root.current).forEach((el) => {
-          gsap.from(el, { autoAlpha: 0, y: 56, scale: 0.97, duration: 0.9, ease: 'expo.out', scrollTrigger: { trigger: el, start: 'top 90%', once: true } })
+          gsap.from(el, { autoAlpha: 0, y: 56, scale: 0.97, duration: 0.9, ease: 'expo.out', scrollTrigger: { trigger: el, start: 'top 90%' } })
         })
         gsap.utils.toArray<HTMLElement>('[data-feature]', root.current).forEach((li) => {
-          const tl = gsap.timeline({ scrollTrigger: { trigger: li, start: 'top 92%', once: true }, defaults: { ease: 'expo.out' } })
+          const tl = gsap.timeline({ scrollTrigger: { trigger: li, start: 'top 92%' }, defaults: { ease: 'expo.out' } })
           tl.from(li, { autoAlpha: 0, x: -60, duration: 0.8 }).from(li.querySelectorAll('code'), { scale: 0, autoAlpha: 0, rotate: -8, duration: 0.5, stagger: 0.08, ease: 'back.out(3)' }, '-=0.5')
         })
         const cards = gsap.utils.toArray<HTMLElement>('[data-card]', root.current)
-        gsap.from(cards, { autoAlpha: 0, y: 40, rotationX: -30, transformPerspective: 700, duration: 0.9, stagger: 0.12, ease: 'expo.out', scrollTrigger: { trigger: cards[0], start: 'top 92%', once: true } })
+        gsap.from(cards, { autoAlpha: 0, y: 40, rotationX: -30, transformPerspective: 700, duration: 0.9, stagger: 0.12, ease: 'expo.out', scrollTrigger: { trigger: cards[0], start: 'top 92%' } })
         // Cards tilt toward the pointer.
         cards.forEach((c) => {
           const rx = gsap.quickTo(c, 'rotationX', { duration: 0.5, ease: 'power3.out' })

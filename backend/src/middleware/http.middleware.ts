@@ -21,7 +21,7 @@ export function requestLog(ctx: Ctx) {
     res.setHeader('Cache-Control', 'no-store')
     res.on('finish', () => {
       const s = v.get('session') as { address?: string } | undefined
-      ctx.log.info({ requestId: id, method: req.method, path: req.path, status: res.statusCode, ms: Math.round(performance.now() - t), account: s?.address, network: v.get('network') }, 'request')
+      ctx.log.info({ requestId: id, method: req.method, path: req.path, status: res.statusCode, ms: Math.round(performance.now() - t), account: s?.address, network: v.get('network'), origin: v.get('refusedOrigin') }, 'request')
     })
     next()
   }
@@ -41,7 +41,10 @@ export function originGuard(origins: string[]) {
       return next()
     }
     const o = req.get('origin')
-    if (o && !origins.includes(o)) return sendJson(res, 403, { error: 'This origin may not call the Klyro server.', code: 'origin_not_allowed' })
+    if (o && !origins.includes(o)) {
+      vars(req).set('refusedOrigin', o.slice(0, 200))
+      return sendJson(res, 403, { error: 'This origin may not call the Klyro server.', code: 'origin_not_allowed' })
+    }
     next()
   }
 }

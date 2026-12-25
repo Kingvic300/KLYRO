@@ -4,6 +4,7 @@
  * token contracts by simulation.
  */
 import { Account, Address, Contract, TransactionBuilder, rpc, scValToNative, xdr } from '@stellar/stellar-sdk'
+import type { Ctx } from '../../configuration/context'
 import { unavailable } from '../../exception/errors'
 import { server } from './core'
 import { tokens, type StellarDeployment } from './net'
@@ -125,6 +126,23 @@ export async function readKeys(n: StellarDeployment, address: string): Promise<{
     }
   }
   return out
+}
+
+/**
+ * Who controls a wallet, for its accounts on other networks. A new wallet is only created on Stellar with its first
+ * payment there; until then its one key is the passkey it was made with, so it can already be paid on Sui or Base. A
+ * wallet that has been on Stellar never falls back to that record: its passkeys may have changed since.
+ */
+export async function walletKeys(ctx: Ctx, n: StellarDeployment, address: string) {
+  const k = await readKeys(n, address)
+  if (k.passkeys.length) return k
+  const { rows } = await ctx.db.query<{ public_key: Buffer }>(
+    `select a.public_key from stellar_accounts a where a.address = $1 and a.network = $2
+        and not exists (select 1 from stellar_devices d where d.address = a.address and (d.public_key <> a.public_key or d.removed_at is not null))
+        and not exists (select 1 from stellar_events e where e.address = a.address and e.tx_hash is not null and e.status = 'confirmed')`,
+    [address, n.name],
+  )
+  return rows[0] ? { ...k, passkeys: [b64(rows[0].public_key)] } : k
 }
 
 /** Read-only call of a contract function by simulation. */

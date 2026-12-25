@@ -109,6 +109,9 @@ function deviceId(): string | undefined {
 /** Waits between retries while the server restarts: about 20 seconds in all. */
 const RETRY_MS = [500, 1000, 2000, 3000, 5000, 8000]
 
+/** A 2xx body: nothing at all is allowed, half of one is not. */
+const parseAnswer = (text: string) => (text ? JSON.parse(text) : {})
+
 export async function call<T>(method: string, path: string, body?: unknown, auth = false): Promise<T> {
   if (!API_URL) throw new StellarError('This deployment has no Klyro server configured.', 'not_configured', 503)
   const headers: Record<string, string> = {}
@@ -122,6 +125,7 @@ export async function call<T>(method: string, path: string, body?: unknown, auth
   // 502/503 from the proxy, which means the request never reached the server.
   const safe = method === 'GET'
   let res: Response | null = null
+  let data: any
   for (let attempt = 0; ; attempt++) {
     const last = attempt >= RETRY_MS.length
     try {
@@ -129,13 +133,14 @@ export async function call<T>(method: string, path: string, body?: unknown, auth
       // A chain staff paused answers 503 too, but deliberately: say so at once instead of retrying.
       const paused = res.status === 503 && (await res.clone().json().catch(() => null))?.code === 'chain_paused'
       const busy = !paused && (res.status === 502 || res.status === 503 || (safe && res.status === 504))
+      // An answer cut off half way is a lost connection, not an empty answer.
+      data = res.ok ? parseAnswer(await res.text()) : await res.json().catch(() => ({}))
       if (!busy || last) break
     } catch {
       if (!safe || last) throw new StellarError('Could not reach the Klyro server.', 'unreachable', 502)
     }
     await new Promise((r) => setTimeout(r, RETRY_MS[attempt]))
   }
-  const data = await res.json().catch(() => ({}))
   if (res.status === 401 && auth) clearToken()
   else if (res.ok && auth) slideToken()
   if (!res.ok) throw new StellarError(data.error ?? `Request failed (${res.status})`, data.code ?? 'error', res.status)
@@ -1150,7 +1155,8 @@ export const evmWallet = {
 export async function passkeyOwners(wallet: string): Promise<string[]> {
   const { walletPasskeysOnChain } = await import('@klyro/sdk/verify/sui')
   // The contract keeps 65-byte keys (04 ‖ x ‖ y).
-  return (await suiCheck((rpcs) => walletPasskeysOnChain(wallet, rpcs))).map((k) => `0x${bytesToHex(k.slice(-64))}`)
+  const rec = wallet === myAddress() ? myPasskey() : null
+  return (await suiCheck((rpcs) => walletPasskeysOnChain(wallet, rpcs, undefined, rec ? fromB64(rec.publicKey) : undefined))).map((k) => `0x${bytesToHex(k.slice(-64))}`)
 }
 
 /** Checks the operation on this device against what was asked and the passkeys on Stellar, then signs and sends it. */

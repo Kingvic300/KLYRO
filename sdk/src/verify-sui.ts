@@ -398,17 +398,22 @@ export async function walletOnChain(wallet: string, rpcs: readonly string[], fet
   throw new Error(`could not read the wallet from Stellar: ${(last as Error)?.message ?? 'no node answered'}`)
 }
 
-/** The passkeys a Klyro wallet trusts, read from the chain itself. */
-export async function walletPasskeysOnChain(wallet: string, rpcs: readonly string[], fetcher: typeof fetch = fetch): Promise<Uint8Array[]> {
-  return (await walletOnChain(wallet, rpcs, fetcher))?.passkeys ?? []
+/**
+ * The passkeys a Klyro wallet trusts, read from the chain itself. `own`: this device's passkey, the answer for a wallet
+ * that is not on Stellar yet (it is created there with its first payment, and has only the passkey it was made with).
+ */
+export async function walletPasskeysOnChain(wallet: string, rpcs: readonly string[], fetcher: typeof fetch = fetch, own?: Uint8Array): Promise<Uint8Array[]> {
+  const w = await walletOnChain(wallet, rpcs, fetcher)
+  return w ? w.passkeys : own ? [own] : []
 }
 
 /**
  * A wallet's Sui plan from the chain: its passkeys, and for guardians that are Klyro wallets, each
  * one's first passkey (one key per guardian, so a guardian with two devices still counts once).
+ * `own`: as in walletPasskeysOnChain.
  */
-export async function suiPlanOnChain(wallet: string, rpcs: readonly string[], fetcher: typeof fetch = fetch): Promise<SuiPlan> {
-  const w = await walletOnChain(wallet, rpcs, fetcher)
+export async function suiPlanOnChain(wallet: string, rpcs: readonly string[], fetcher: typeof fetch = fetch, own?: Uint8Array): Promise<SuiPlan> {
+  const w = (await walletOnChain(wallet, rpcs, fetcher)) ?? (own ? { passkeys: [own], recovery: null } : null)
   if (!w?.passkeys.length) throw new Error('that wallet has no passkeys on Stellar')
   const threshold = Math.max(SUI_MIN_THRESHOLD, w.recovery?.threshold ?? 0)
   const guardians: Uint8Array[] = []
@@ -433,7 +438,7 @@ export async function suiAccountOnChain(wallet: string, rpcs: readonly string[],
  * Returns the account's address.
  */
 export async function checkSuiAccount(c: { wallet: string; myPublicKey: Uint8Array; rpcs: readonly string[]; fetcher?: typeof fetch }) {
-  const plan = await suiPlanOnChain(c.wallet, c.rpcs, c.fetcher).catch((e: Error) => fail(e.message))
+  const plan = await suiPlanOnChain(c.wallet, c.rpcs, c.fetcher, c.myPublicKey).catch((e: Error) => fail(e.message))
   if (!plan.devices.some((k) => hex(k) === hex(compressed(c.myPublicKey)))) fail('this device’s passkey is not one of your wallet’s passkeys')
   return suiMultisig(plan.devices, plan.guardians, plan.threshold).address
 }

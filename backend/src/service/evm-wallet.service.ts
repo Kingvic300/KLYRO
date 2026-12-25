@@ -45,7 +45,7 @@ import { event } from './stellar/events'
 import { assertNotLocked } from './stellar/locks'
 import { centsOf, nightRisk, takeNight } from './stellar/night-guard'
 import { stellarNet } from './stellar/net'
-import { readAccount } from './stellar/state'
+import { walletKeys } from './stellar/state'
 
 const amount = z.string().regex(/^\d{1,15}(\.\d{1,18})?$/)
 const prepareSchema = z.object({
@@ -112,7 +112,7 @@ export class EvmWalletService {
   private async keys(wallet: string) {
     const n = stellarNet(this.ctx)
     if (!n) throw unavailable('Stellar is not configured.', 'not_configured')
-    const st = await readAccount(n, wallet)
+    const st = await walletKeys(this.ctx, n, wallet)
     if (!st.passkeys.length) throw bad('That wallet has no passkeys on Stellar.')
     const passkeys = st.passkeys.map((k) => new Uint8Array(Buffer.from(k, 'base64')))
     // The address is fixed by the passkey the wallet was created with, even after it is replaced.

@@ -29,6 +29,7 @@ export const CHANGELOG: Entry[] = [
     date: '2026-12-25',
     items: [
       app('changed', 'Buying USDC on Sui with naira', 'It now arrives on Sui directly instead of crossing from Stellar, so it is quicker and has no bridge fee (up to $1,000 an order). The 0.2% buy fee is the same. SUI and other tokens still cross a bridge.'),
+      app('fixed', 'Sui and Base addresses for new accounts', 'A new account had no Sui, Base or Monad address until its first payment on Stellar. It has them from the start now.'),
       app('fixed', 'Swapping and sending on Monad', 'Monad refused these with "Nothing was sent". They go through now, and Max leaves enough MON for the fee.'),
       app('changed', 'Your phone keyboard on Send', 'On a phone, typing an amount uses the phone\'s own number keyboard. On a computer the page shows a number pad, and the number keys work too.'),
       app('fixed', 'A way back after sending', 'The Sent screen for a Sui payment had no way back. It now has Back to Home.'),

@@ -56,7 +56,7 @@ function useCoinFlight() {
         const tiles = [...card.querySelectorAll<HTMLElement>('[data-coin]')]
         const queue = gsap.timeline({ paused: true, delay: 0.7 })
         tiles.forEach((t, i) => queue.call(fly, [t], i * 0.45))
-        ScrollTrigger.create({ trigger: card, start: 'clamp(top 75%)', once: true, onEnter: () => void queue.play() })
+        ScrollTrigger.create({ trigger: card, start: 'clamp(top 75%)', onEnter: () => void queue.play() })
         const offs = tiles.map((t) => {
           const on = () => fly(t)
           t.addEventListener('pointerenter', on)

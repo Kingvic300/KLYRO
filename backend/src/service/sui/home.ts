@@ -12,7 +12,7 @@ import type { Ctx } from '../../configuration/context'
 import { balances, suiAddress, type SuiNet } from '../../gateway/sui'
 import { identityOf } from '../identity.service'
 import { stellarNet } from '../stellar/net'
-import { readKeys } from '../stellar/state'
+import { readKeys, walletKeys } from '../stellar/state'
 
 /** A multisig's keys as base64 of 33-byte passkey keys. */
 export interface SuiPlan {
@@ -30,7 +30,7 @@ export const compressedB64 = (k: Uint8Array) => b64(suiMultisig([k]).devices[0])
 export async function walletPlan(ctx: Ctx, wallet: string): Promise<{ address: string; plan: SuiPlan } | null> {
   const n = stellarNet(ctx)
   if (!n) return null
-  const st = await readKeys(n, wallet)
+  const st = await walletKeys(ctx, n, wallet)
   if (!st.passkeys.length) return null
   const threshold = Math.max(SUI_MIN_THRESHOLD, st.recoveryConfig?.threshold ?? 0)
   // Guardians in parallel, kept in their configured order.
