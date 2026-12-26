@@ -132,7 +132,7 @@ npm test -w backend                                                 # everything
 
 Heavy ones can run on GitHub instead: push a branch called `ci/<anything>` and the `tests`, `ci` (Solana validator) and `sdks` workflows run on it without deploying.
 
-Set `TEST_DATABASE_URL` if Postgres is not on the default local address. `serverless.test.ts` has a worker count that was already out of date on 2026-12-17.
+Set `TEST_DATABASE_URL` if Postgres is not on the default local address.
 
 ## Before you finish
 

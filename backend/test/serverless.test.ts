@@ -42,7 +42,9 @@ describe('serverless mode', () => {
     expect((await api.get('/v1/cron/tick', { authorization: 'Bearer wrong-secret-0000000000' })).status).toBe(401)
     const ok = await api.get('/v1/cron/tick', { authorization: `Bearer ${SECRET}` })
     expect(ok.status).toBe(200)
-    expect(ok.body.ran).toEqual({ relay: 'ok', recovery: 'ok', notify: 'ok', indexer: 'ok', recurring: 'ok', automations: 'ok', webhooks: 'ok', bridge: 'ok', 'bridge-in': 'ok', cashout: 'ok', onramp: 'ok', bills: 'ok', deposits: 'ok', moves: 'ok', payments: 'ok', ledger: 'ok', cctp: 'ok', receipts: 'ok', 'stellar-upkeep': 'ok', cleanup: 'ok', heal: 'ok', 'buy-verify': 'ok', treasury: 'ok' })
+    // A worker added or removed in workers.ts is added or removed here too, on purpose: some of them move money.
+    const workers = ['app-swaps', 'automations', 'bills', 'bridge', 'bridge-in', 'buy-verify', 'cashout', 'cctp', 'cleanup', 'daily-summary', 'deposits', 'evm-watch', 'gno-bridge', 'gno-desk', 'heal', 'indexer', 'ledger', 'moves', 'night-guard', 'notify', 'onramp', 'payments', 'receipts', 'recovery', 'recurring', 'relay', 'stellar-upkeep', 'stuck', 'treasury', 'webhooks']
+    expect(ok.body.ran).toEqual(Object.fromEntries(workers.map((w) => [w, 'ok'])))
   })
 
   it('refuses file-based guardian keys on a serverless host', async () => {
