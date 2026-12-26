@@ -12,6 +12,7 @@ Create the organisation `klyro` at https://www.npmjs.com/org/create first. If th
 
 ```sh
 npm login
+npm run build -w sdk && npm test -w sdk   # always: publishing does not build by itself
 npm publish -w sdk --dry-run      # read the file list
 npm publish -w sdk --access public
 ```

@@ -60,8 +60,7 @@
   "sideEffects": false,
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test": "node --test test/*.test.mjs",
-    "prepublishOnly": "npm run build && npm test"
+    "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
     "@mysten/sui": "^3.0.1",
