@@ -59,6 +59,9 @@ export interface TxQuery {
   from?: string
   to?: string
   stuck?: boolean
+  /** One customer of a developer's app: the app's id and its own reference for them. */
+  app?: string
+  customer?: string
   sort?: 'asc' | 'desc'
   offset?: number
   limit?: number
@@ -74,6 +77,10 @@ export async function transactions(ctx: Ctx, s: TxQuery) {
     where.push(`(from_chain = ${c} or to_chain = ${c})`)
   }
   if (s.address) where.push(`address = ${p(s.address)}`)
+  if (s.app && s.customer) {
+    const [a, c] = [p(s.app), p(s.customer)]
+    where.push(`(type, id) in (${[['purchase', 'onramp_orders'], ['cashout', 'cashout_orders'], ['bill', 'bill_orders']].map(([t, table]) => `select '${t}'::text, id::text from ${table} where app_id = ${a} and app_customer_ref = ${c}`).join(' union all ')})`)
+  }
   if (s.from) where.push(`at >= ${p(s.from)}::date`)
   if (s.to) where.push(`at < ${p(s.to)}::date + 1`)
   // Stuck: still pending an hour after anything last happened to it. An unpaid payment request is just unpaid.

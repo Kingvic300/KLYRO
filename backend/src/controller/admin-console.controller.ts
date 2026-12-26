@@ -39,6 +39,8 @@ const txQuery = z.object({
   from: day.optional(),
   to: day.optional(),
   stuck: z.enum(['1']).optional().transform(Boolean),
+  app: z.string().max(40).optional(),
+  customer: z.string().max(64).optional(),
   sort: z.enum(['asc', 'desc']).optional(),
   offset: z.coerce.number().int().min(0).default(0),
   limit: z.coerce.number().int().min(1).max(2000).default(25),

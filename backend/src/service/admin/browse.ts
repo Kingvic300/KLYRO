@@ -521,12 +521,34 @@ export const RESOURCES = {
   connect_customers: r({
     label: 'App naira customers',
     group: 'Naira',
-    from: 'connect_naira_customers',
-    cols: { app_id: 'app_id', customer_ref: 'customer_ref', first_name: 'first_name', last_name: 'last_name', email: 'email', phone: 'phone', verified_at: 'verified_at', linq_ref: 'linq_ref', created_at: 'created_at' },
-    search: ['app_id', 'customer_ref', 'first_name', 'last_name', 'email', 'phone'],
-    filters: { app_id: 'app_id' },
-    time: 'created_at',
-    id: "app_id || ':' || customer_ref",
+    // People a developer registered for naira. They pay inside that app and have no Klyro wallet.
+    from: `connect_naira_customers c join dev_apps d on d.id = c.app_id
+      left join lateral (
+        select count(*)::int as n, max(o.at) as last, coalesce(sum(o.ngn) filter (where o.done), 0)::text as ngn from (
+          select created_at as at, amount_ngn::numeric as ngn, status = 'delivered' as done from onramp_orders where app_id = c.app_id and app_customer_ref = c.customer_ref
+          union all select created_at, amount_ngn::numeric, status = 'success' from cashout_orders where app_id = c.app_id and app_customer_ref = c.customer_ref
+          union all select created_at, amount_ngn::numeric, status = 'delivered' from bill_orders where app_id = c.app_id and app_customer_ref = c.customer_ref
+        ) o) o on true`,
+    cols: {
+      created_at: 'c.created_at',
+      first_name: 'c.first_name',
+      last_name: 'c.last_name',
+      app: 'd.name',
+      verified_at: 'c.verified_at',
+      orders: 'o.n',
+      completed_ngn: 'o.ngn',
+      last_order_at: 'o.last',
+      email: 'c.email',
+      phone: 'c.phone',
+      customer_ref: 'c.customer_ref',
+      linq_ref: 'c.linq_ref',
+      app_id: 'c.app_id',
+      developer: 'd.owner',
+    },
+    search: ['c.app_id', 'd.name', 'c.customer_ref', 'c.first_name', 'c.last_name', 'c.email', 'c.phone'],
+    filters: { app: 'd.name', app_id: 'c.app_id', developer: 'd.owner' },
+    time: 'c.created_at',
+    id: "c.app_id || ':' || c.customer_ref",
   }),
   rates: r({
     label: 'Naira rates',

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { Ctx } from '../../src/configuration/context'
 import { browse } from '../../src/service/admin/browse'
+import { transactions } from '../../src/service/admin/transactions'
 import { developers } from '../../src/service/admin/developers'
 import { closeCtx, testCtx } from '../helpers'
 
@@ -10,6 +11,7 @@ let ctx: Ctx
 const APPS = ['adev_a', 'adev_b', 'adev_same1', 'adev_same2']
 const WALLETS = ['CADEVONE', 'CADEVTWO', 'CADEVOLD', 'CADEVPLAIN', 'CADEVTIE']
 const clean = async () => {
+  await ctx.db.query('delete from onramp_orders where app_id = any($1)', [APPS])
   await ctx.db.query('delete from stellar_accounts where address = any($1)', [WALLETS])
   await ctx.db.query('delete from dev_apps where id = any($1)', [APPS])
 }
@@ -57,5 +59,34 @@ describe('wallets under a developer', () => {
     await ctx.db.query(sql.slice(sql.indexOf('update stellar_accounts')))
     const { rows } = await ctx.db.query('select address, app_id from stellar_accounts where address = any($1) order by address', [WALLETS])
     expect(Object.fromEntries(rows.map((r) => [r.address, r.app_id]))).toEqual({ CADEVONE: 'adev_a', CADEVTWO: 'adev_a', CADEVOLD: 'adev_b', CADEVPLAIN: null, CADEVTIE: null })
+  })
+})
+
+describe('customers under a developer', () => {
+  const order = (id: string, app: string, ref: string, status: string, ngn: string) =>
+    ctx.db.query(`insert into onramp_orders (id, address, network, customer_ref, amount_usdc, fee_usdc, deliver_usdc, amount_ngn, rate, pay_bank, pay_account, pay_account_name, expires_at, status, app_id, app_customer_ref)
+      values ($1, 'CADEVPAY', 'testnet', 'x', '5', '0', '5', $5, '1500', 'Bank', '0000000000', 'Name', now(), $4, $2, $3)`, [id, app, ref, status, ngn])
+  beforeAll(async () => {
+    // The same reference in two apps is two people.
+    for (const [app, ref, ok] of [['adev_a', 'u1', true], ['adev_a', 'u2', false], ['adev_b', 'u1', true]] as const)
+      await ctx.db.query(`insert into connect_naira_customers (app_id, customer_ref, linq_ref, first_name, last_name, email, phone, verified_at) values ($1, $2, $1 || $2, 'Test', $2, 't@example.com', '08000000000', case when $3 then now() end)`, [app, ref, ok])
+    await order('adev_o1', 'adev_a', 'u1', 'delivered', '7500')
+    await order('adev_o2', 'adev_a', 'u1', 'expired', '3000')
+    await order('adev_o3', 'adev_b', 'u1', 'delivered', '9000')
+  })
+
+  it('shows the check, the orders and only completed naira, for that developer only', async () => {
+    const { items, total } = await browse(ctx, 'connect_customers', { filters: { developer: 'CADEVOWNER1' } })
+    expect(total).toBe(2)
+    expect(items.find((c) => c.customer_ref === 'u1')).toMatchObject({ app: 'Alpha pay', orders: 2, completed_ngn: '7500' })
+    const other = items.find((c) => c.customer_ref === 'u2')!
+    expect(other).toMatchObject({ orders: 0, completed_ngn: '0' })
+    expect(other.verified_at).toBeNull()
+  })
+
+  it('lists one customer’s orders and nobody else’s', async () => {
+    const t = await transactions(ctx, { app: 'adev_a', customer: 'u1' })
+    expect(t.items.map((o) => o.id).sort()).toEqual(['adev_o1', 'adev_o2'])
+    expect((await transactions(ctx, { app: 'adev_a', customer: 'u2' })).total).toBe(0)
   })
 })

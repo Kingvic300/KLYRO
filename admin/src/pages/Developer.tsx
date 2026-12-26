@@ -1,13 +1,15 @@
-/** One developer's page: what they bring to Klyro, the wallets made in their apps, what fails for them, and their keys. */
+/** One developer's page: what they bring to Klyro, their customers, the wallets made in their apps, what fails for them, and their keys. */
 import { Link, useParams } from 'react-router-dom'
-import { ArrowLeft, CircleCheck, Globe, Mail } from 'lucide-react'
+import { useState } from 'react'
+import { ArrowLeft, ChevronDown, CircleCheck, Globe, Mail } from 'lucide-react'
 import { api, type Developer } from '../lib/api'
 import { useAdmin } from '../lib/context'
 import { ago, num, short, when } from '../lib/format'
 import { can } from '../lib/roles'
 import { Trend } from '../components/Chart'
 import { confirm } from '../components/Confirm'
-import { Button, Card, CopyText, Empty, ErrorBox, Sk, SkList, toast, useLoad } from '../components/ui'
+import { TxList } from '../components/TxList'
+import { Button, Card, CopyText, Empty, ErrorBox, Pill, Sk, SkList, cx, toast, useLoad } from '../components/ui'
 import { DevMark, callsOf, devName, total, used } from './Developers'
 import { Avatar, displayName } from './Users'
 
@@ -97,6 +99,7 @@ export default function DeveloperPage() {
 
       <div className="mt-6 grid items-start gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
         <div className="min-w-0 space-y-6">
+          <Customers owner={owner} many={x.apps.length > 1} />
           <Wallets owner={owner} many={ids > 1} />
           <Card title="What fails for them" aside={<span className="text-sm text-dim">Last 7 days</span>}>
             {!failures.length ? (
@@ -163,6 +166,79 @@ const Fact = ({ k, children }: { k: string; children: React.ReactNode }) => (
   </div>
 )
 
+/** People this developer registered for naira. They pay inside the developer's app and have no Klyro wallet. */
+function Customers({ owner, many }: { owner: string; many: boolean }) {
+  const c = useLoad(() => api.browse('connect_customers', { filters: { developer: owner }, limit: 8 }), [owner])
+  const [open, setOpen] = useState('')
+  const all = `/r/connect_customers?f.developer=${encodeURIComponent(owner)}`
+  return (
+    <Card title="Customers" aside={!!c.data?.total && <Link to={all} className="text-sm font-semibold text-acid-ink hover:underline">{c.data.total > 8 ? `See all ${c.data.total.toLocaleString()}` : 'Open as a table'}</Link>}>
+      {c.error ? (
+        <ErrorBox error={c.error} onRetry={c.reload} />
+      ) : !c.data ? (
+        <SkList rows={3} />
+      ) : !c.data.items.length ? (
+        <p className="max-w-lg px-5 pt-1 pb-6 text-[15px] text-dim">None yet. People they register to pay or receive naira show here, with their identity check and orders.</p>
+      ) : (
+        <ul className="divide-y divide-line">
+          {c.data.items.map((u) => {
+            const key = `${String(u.app_id)}:${String(u.customer_ref)}`
+            const name = `${String(u.first_name)} ${String(u.last_name)}`
+            const orders = Number(u.orders)
+            const shown = open === key
+            const count = orders === 1 ? '1 order' : `${orders.toLocaleString()} orders`
+            const note = Number(u.completed_ngn) > 0 ? `₦${num(u.completed_ngn, 0)} completed` : `added ${ago(u.created_at)}`
+            return (
+              <li key={key}>
+                <button onClick={() => setOpen(shown ? '' : key)} aria-expanded={shown} className="flex w-full items-center gap-4 px-5 py-3.5 text-left transition-colors hover:bg-raise/45">
+                  <Avatar u={{ address: key, name }} />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                      <span className="text-[15px] font-semibold [overflow-wrap:anywhere]">{name}</span>
+                      <Pill tone={u.verified_at ? 'ok' : 'warn'}>{u.verified_at ? 'NIN checked' : 'NIN not passed'}</Pill>
+                    </span>
+                    <span className="mt-0.5 block truncate text-sm text-dim">
+                      {String(u.email)}
+                      {many && `, from ${String(u.app)}`}
+                    </span>
+                    <span className="mt-0.5 block text-sm num sm:hidden">
+                      {count}, {note}
+                    </span>
+                  </span>
+                  <span className="hidden shrink-0 text-right text-sm sm:block">
+                    <span className="block font-medium num">{count}</span>
+                    <span className="block text-dim num">{note}</span>
+                  </span>
+                  <ChevronDown className={cx('size-4 shrink-0 text-dim transition-transform', shown && 'rotate-180')} />
+                </button>
+                {shown && <Customer app={String(u.app_id)} customer={String(u.customer_ref)} phone={String(u.phone)} added={u.created_at} checked={u.verified_at} />}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </Card>
+  )
+}
+
+/** A customer's details and every order they made in that app. */
+function Customer({ app, customer, phone, added, checked }: { app: string; customer: string; phone: string; added: unknown; checked: unknown }) {
+  const t = useLoad(() => api.transactions({ app, customer, limit: 50 }), [app, customer])
+  return (
+    <div className="border-t border-line bg-raise/35">
+      <dl className="grid gap-4 px-5 py-4 sm:grid-cols-2">
+        <Fact k="Their ID in the app"><CopyText value={customer} /></Fact>
+        <Fact k="Phone"><CopyText value={phone} /></Fact>
+        <Fact k="Registered">{when(added)}</Fact>
+        <Fact k="NIN check">{checked ? `Passed ${when(checked)}` : 'Not passed, so they can’t order yet'}</Fact>
+      </dl>
+      <div className="border-t border-line">
+        {t.error ? <ErrorBox error={t.error} onRetry={t.reload} /> : !t.data ? <SkList rows={2} /> : t.data.items.length ? <TxList items={t.data.items} changed={t.reload} /> : <p className="px-5 py-5 text-[15px] text-dim">No orders yet.</p>}
+      </div>
+    </div>
+  )
+}
+
 /** People who made their Klyro wallet inside one of this developer's apps. */
 function Wallets({ owner, many }: { owner: string; many: boolean }) {
   const w = useLoad(() => api.browse('app_wallets', { filters: { developer: owner }, limit: 8 }), [owner])
@@ -174,7 +250,7 @@ function Wallets({ owner, many }: { owner: string; many: boolean }) {
       ) : !w.data ? (
         <SkList rows={4} />
       ) : !w.data.items.length ? (
-        <p className="max-w-lg px-5 pt-1 pb-6 text-[15px] text-dim">None yet. When someone makes a wallet in the Klyro window their app opens, it shows here.</p>
+        <p className="max-w-lg px-5 pt-1 pb-6 text-[15px] text-dim">None yet. When someone makes a wallet in the Klyro window their app opens, it shows here. People who only pay naira are under Customers.</p>
       ) : (
         <ul className="divide-y divide-line">
           {w.data.items.map((u) => (
