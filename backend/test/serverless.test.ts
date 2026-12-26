@@ -43,7 +43,7 @@ describe('serverless mode', () => {
     const ok = await api.get('/v1/cron/tick', { authorization: `Bearer ${SECRET}` })
     expect(ok.status).toBe(200)
     // A worker added or removed in workers.ts is added or removed here too, on purpose: some of them move money.
-    const workers = ['app-swaps', 'automations', 'bills', 'bridge', 'bridge-in', 'buy-verify', 'cashout', 'cctp', 'cleanup', 'daily-summary', 'deposits', 'evm-watch', 'gno-bridge', 'gno-desk', 'heal', 'indexer', 'ledger', 'moves', 'night-guard', 'notify', 'onramp', 'payments', 'receipts', 'recovery', 'recurring', 'relay', 'stellar-upkeep', 'stuck', 'treasury', 'webhooks']
+    const workers = ['app-swaps', 'automations', 'bills', 'bridge', 'bridge-in', 'buy-verify', 'cashout', 'cctp', 'cleanup', 'daily-summary', 'deposits', 'evm-watch', 'giveaways', 'gno-bridge', 'gno-desk', 'heal', 'indexer', 'ledger', 'moves', 'night-guard', 'notify', 'onramp', 'payments', 'receipts', 'recovery', 'recurring', 'relay', 'stellar-upkeep', 'stuck', 'treasury', 'webhooks']
     expect(ok.body.ran).toEqual(Object.fromEntries(workers.map((w) => [w, 'ok'])))
   })
 
