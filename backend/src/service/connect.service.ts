@@ -15,6 +15,10 @@ import { stellarAddress, recipientAddress, amount as amountField, baseAccount, f
 import { stellarNet } from './stellar/net'
 import { appOrders, destination, settleField, settleNetworks, settleQuote } from './connect/naira-settle'
 import { assertSwapsOn, cancelSwap, depositSent, getSwap, listSwaps, openSwap, quoteSwap, swapCoins, swapField } from './connect/swaps'
+import { cancelBill, getBill, listBills, openBill } from './connect/bills'
+import { cancelSchedule, getSchedule, listSchedules, openSchedule, scheduleField, scheduleTerms } from './connect/schedules'
+import { sharedBalance, sharedHistory } from './connect/shared'
+import { billsProvider, category, checkCustomer, findProduct } from './stellar/bills'
 import { readAccount } from './stellar/state'
 import { uncompressed } from './stellar/core'
 import { messageChallenge, meter } from './connect/connect'
@@ -47,6 +51,10 @@ const bankFields = { bankCode: z.string().regex(/^\d{3,6}$/), accountNumber: z.s
   return { nairaOn, linqRefFor, customerRefField, payoutsOn, bankFields }
 }
 
+const billField = z.object({ productId: z.string().max(80), customerId: z.string().regex(/^[0-9-]{6,20}$/, 'digits only'), amountNgn: z.number().int().min(50).max(500_000).optional() })
+/** What every order an app opens may carry. */
+const orderFields = (ctx: Ctx) => ({ idempotencyKey: z.string().trim().min(8).max(100), customerRef: helpers(ctx).customerRefField.optional(), metadata: z.record(z.string(), z.unknown()).optional() })
+
 /** A payment request as apps see it. `amount` is what was asked (null: any amount); `paidAmount` what was paid. */
 @Injectable()
 export class ConnectService {
@@ -65,7 +73,7 @@ export class ConnectService {
   async postAppsByIdEvents(id: string, ipHash: string, body: Reader) {
     const ctx = this.ctx
     await rateLimit(ctx.redis, `ce:${ipHash}`, 60, 60)
-    const i = body(z.object({ kind: z.enum(['connect', 'sign', 'session']) }))
+    const i = body(z.object({ kind: z.enum(['connect', 'sign', 'session', 'share', 'schedule']) }))
     const { rows } = await ctx.db.query('select id from dev_apps where id = $1 and revoked_at is null', [id])
     if (rows[0]) await meter(ctx, rows[0].id, i.kind)
     return { ok: true }
@@ -206,6 +214,101 @@ export class ConnectService {
 
   async postSwapsCancel(id: string, devApp: DevApp) {
     return { swap: await cancelSwap(this.ctx, devApp, id) }
+  }
+
+  /* ---------------------------------------------------------- bills */
+
+  async getBillProducts(devApp: DevApp, query: Reader) {
+    const ctx = this.ctx
+    const q = query(z.object({ category }))
+    const p = billsProvider(ctx)
+    if (!p || !stellarNet(ctx)) throw unavailable('Bills are not enabled on this deployment.', 'not_configured')
+    await meter(ctx, devApp.id, 'read')
+    return { ngnPerUsdc: p.rate ? await p.rate() : ctx.cfg.NGN_PER_USD, needsCustomer: !!p.needsCustomer, items: await p.catalog(q.category) }
+  }
+
+  /** The name on a meter or smartcard, or the phone number back when it is valid. */
+  async postBillVerify(devApp: DevApp, body: Reader) {
+    const ctx = this.ctx
+    await rateLimit(ctx.redis, `cbv:${devApp.id}`, 300, 3600)
+    const i = body(billField.pick({ productId: true, customerId: true }))
+    const p = billsProvider(ctx)
+    const product = p && (await findProduct(p, i.productId))
+    if (!p || !product) throw notFound('No such product.')
+    return { name: await checkCustomer(p, product, i.customerId) }
+  }
+
+  async postBills(devApp: DevApp, body: Reader, res: Response) {
+    const ctx = this.ctx
+    await rateLimit(ctx.redis, `cbo:${devApp.id}`, 300, 3600)
+    const i = body(billField.extend(orderFields(ctx)))
+    if (i.metadata && JSON.stringify(i.metadata).length > 2000) throw bad('metadata is limited to 2,000 characters.')
+    const r = await openBill(ctx, devApp, i)
+    if (!r.replayed) await meter(ctx, devApp.id, 'bill', Number(r.bill.amountUsdc))
+    return (res.status(r.replayed ? 200 : 201), r)
+  }
+
+  async getBillsById(id: string, devApp: DevApp) {
+    await meter(this.ctx, devApp.id, 'read')
+    return getBill(this.ctx, devApp, id)
+  }
+
+  async getBills(devApp: DevApp, query: Reader) {
+    const q = query(z.object({ customerRef: z.string().max(64).optional() }))
+    await meter(this.ctx, devApp.id, 'read')
+    return { items: await listBills(this.ctx, devApp, q.customerRef) }
+  }
+
+  postBillsCancel(id: string, devApp: DevApp) {
+    return cancelBill(this.ctx, devApp, id)
+  }
+
+  /* ---------------------------------------------------------- schedules */
+
+  async postSchedules(devApp: DevApp, body: Reader, res: Response) {
+    const ctx = this.ctx
+    await rateLimit(ctx.redis, `csc:${devApp.id}`, 300, 3600)
+    const i = body(scheduleField.extend(orderFields(ctx)))
+    if (i.metadata && JSON.stringify(i.metadata).length > 2000) throw bad('metadata is limited to 2,000 characters.')
+    const r = await openSchedule(ctx, devApp, i)
+    if (!r.replayed) await meter(ctx, devApp.id, 'schedule')
+    return (res.status(r.replayed ? 200 : 201), r)
+  }
+
+  async getSchedulesById(id: string, devApp: DevApp) {
+    await meter(this.ctx, devApp.id, 'read')
+    return { schedule: await getSchedule(this.ctx, devApp, id) }
+  }
+
+  async getSchedules(devApp: DevApp, query: Reader) {
+    const q = query(z.object({ customerRef: z.string().max(64).optional() }))
+    await meter(this.ctx, devApp.id, 'read')
+    return { items: await listSchedules(this.ctx, devApp, q.customerRef) }
+  }
+
+  async postSchedulesCancel(id: string, devApp: DevApp) {
+    return { schedule: await cancelSchedule(this.ctx, devApp, id) }
+  }
+
+  /** What the popup shows before a person approves a schedule. */
+  async getAppsSchedule(appId: string, id: string, ipHash: string) {
+    await rateLimit(this.ctx.redis, `cst:${ipHash}`, 120, 60)
+    return { schedule: await scheduleTerms(this.ctx, appId, id) }
+  }
+
+  /* ---------------------------------------------------------- an account its owner shared */
+
+  async getAccountsBalance(address: string, devApp: DevApp) {
+    await rateLimit(this.ctx.redis, `cab:${devApp.id}`, 1200, 3600)
+    await meter(this.ctx, devApp.id, 'read')
+    return sharedBalance(this.ctx, devApp, address)
+  }
+
+  async getAccountsHistory(address: string, devApp: DevApp, query: Reader) {
+    const q = query(z.object({ before: z.string().datetime().optional(), limit: z.coerce.number().int().min(1).max(100).default(50) }))
+    await rateLimit(this.ctx.redis, `cah:${devApp.id}`, 600, 3600)
+    await meter(this.ctx, devApp.id, 'read')
+    return sharedHistory(this.ctx, devApp, address, q)
   }
 
   /** Registers one of the app's users and checks their NIN with Linq (once). The NIN is never stored. */

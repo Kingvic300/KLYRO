@@ -77,7 +77,10 @@ export interface SwapInput {
   to: { chain: string; asset: string; address: string }
   /** What the user sends, as decimal text. */
   amount: string
-  /** The user's own address on the `from` network. Coins come back here if the swap can't finish. */
+  /**
+   * The user's own address on the `from` network. Coins come back here if the swap can't finish. To spend from a Klyro account
+   * (`from.chain` 'stellar'), put that account (C…) or Klyro ID here: the user then approves `swap.pay` in the popup.
+   */
   refundTo: string
   /** 10 to 500; 100 (1%) by default. */
   slippageBps?: number
@@ -87,8 +90,12 @@ export interface SwapQuote {
   to: { chain: string; asset: string; address: string; expectedAmount: string; minAmount: string; usd: number | null }
   /** Klyro's fee, already taken off the amounts. '0' unless the coin goes to a Klyro account. */
   klyroFeeUsdc: string
+  /** From a Klyro account: what the user approves. `fee` is Klyro's part of `amount`. */
+  pay: { asset: 'USDC' | 'XLM'; amount: string; fee: string } | null
   /** The swap network's own estimate, often too short. */
   timeEstimateSecs: number | null
+  /** How long it usually takes in all. Show this one. */
+  likelySecs: number
 }
 export interface Swap {
   id: string
@@ -97,8 +104,10 @@ export interface Swap {
   from: { chain: string; asset: string; amount: string }
   /** `amount` is what was delivered, once completed. */
   to: { chain: string; asset: string; address: string; expectedAmount: string; minAmount: string; amount: string | null }
-  /** Pay exactly `amount` here, with `memo` when there is one (always on Stellar). */
-  deposit: { address: string; memo: string | null; amount: string }
+  /** From a Klyro account: open `klyro.pay(pay.requestId)` in the browser. `fee` is Klyro's part of `amount`. */
+  pay: { requestId: string; asset: string; amount: string; fee: string } | null
+  /** Pay exactly `amount` here, with `memo` when there is one (always on Stellar). Null when `pay` is set. */
+  deposit: { address: string; memo: string | null; amount: string } | null
   refundTo: string
   depositTx: string | null
   deliveredTx: string | null
@@ -106,6 +115,66 @@ export interface Swap {
   error: string | null
   metadata: Record<string, unknown> | null
   expiresAt: string
+  createdAt: string
+}
+
+export interface BillProduct {
+  id: string
+  category: string
+  name: string
+  provider: string
+  /** Null when you choose the amount. */
+  amountNgn: number | null
+  /** What `customerId` is. */
+  customer: 'phone' | 'meter' | 'smartcard'
+}
+export interface Bill {
+  id: string
+  status: 'awaiting_payment' | 'processing' | 'delivered' | 'refunding' | 'refunded' | 'expired' | 'cancelled'
+  category: string
+  productId: string
+  product: string
+  customerId: string
+  amountNgn: number
+  amountUsdc: string
+  /** An electricity bill's meter token, once delivered. */
+  token: string | null
+  customerRef: string | null
+  metadata: Record<string, unknown> | null
+  depositTx: string | null
+  refundTx: string | null
+  error: string | null
+  expiresAt: string
+  createdAt: string
+}
+/** Two ways to pay a bill; whichever comes first counts. Both are null once it is paid or closed. */
+export interface BillPayment {
+  /** For a user with a Klyro account: `klyro.pay(pay.requestId)` in the browser, or send them to `url`. */
+  pay: { requestId: string; url: string; asset: 'USDC'; amount: string } | null
+  /** From your own Stellar wallet, with the memo. Klyro's fee is in `amount`. A refund goes to `refundTo`. */
+  deposit: { address: string; memo: string; muxed: string; asset: 'USDC'; amount: string; klyroFeeUsdc: string; refundTo: string } | null
+}
+
+export interface Schedule {
+  id: string
+  status: 'awaiting_approval' | 'active' | 'completed' | 'cancelled' | 'expired'
+  to: string
+  asset: 'USDC' | 'XLM'
+  amount: string
+  everySecs: number
+  payments: number
+  /** The most it can ever take. */
+  total: string
+  label: string
+  /** The Klyro account that approved it. */
+  from: string | null
+  /** Payments made so far. */
+  paid: number
+  lastTx: string | null
+  lastError: string | null
+  customerRef: string | null
+  metadata: Record<string, unknown> | null
+  approveBy: string
   createdAt: string
 }
 
@@ -233,6 +302,54 @@ export class KlyroServer {
   /** Stops a swap nobody has paid. */
   async cancelSwap(id: string) {
     return (await this.req<{ swap: Swap }>('POST', `/v1/connect/swaps/${encodeURIComponent(id)}/cancel`)).swap
+  }
+  /* ------------------------------------------------ bills */
+  /** What can be bought in a category, and the naira rate. */
+  billProducts(category: 'airtime' | 'data' | 'electricity' | 'cable') {
+    return this.req<{ ngnPerUsdc: number; needsCustomer: boolean; items: BillProduct[] }>('GET', `/v1/connect/bills/products?category=${category}`)
+  }
+  /** The name on a meter or smartcard: show it before you charge. */
+  async verifyBillCustomer(productId: string, customerId: string) {
+    return (await this.req<{ name: string }>('POST', '/v1/connect/bills/verify', { productId, customerId })).name
+  }
+  /** Opens a bill, for 30 minutes. `customerRef` must be a verified naira customer when `needsCustomer` is true. */
+  createBill(b: { productId: string; customerId: string; amountNgn?: number; idempotencyKey: string; customerRef?: string; metadata?: Record<string, unknown> }) {
+    return this.req<{ bill: Bill; replayed: boolean } & BillPayment>('POST', '/v1/connect/bills', b)
+  }
+  getBill(id: string) {
+    return this.req<{ bill: Bill } & BillPayment>('GET', `/v1/connect/bills/${encodeURIComponent(id)}`)
+  }
+  async listBills(customerRef?: string) {
+    return (await this.req<{ items: Bill[] }>('GET', `/v1/connect/bills${customerRef ? `?customerRef=${encodeURIComponent(customerRef)}` : ''}`)).items
+  }
+  /** Stops a bill nobody has paid. */
+  async cancelBill(id: string) {
+    return (await this.req<{ bill: Bill }>('POST', `/v1/connect/bills/${encodeURIComponent(id)}/cancel`)).bill
+  }
+  /* ------------------------------------------------ schedules */
+  /** Proposes a payment that repeats. The user approves it once with `klyro.approveSchedule(id)`. At most 29 days from first to last. */
+  createSchedule(s: { to: string; asset: 'USDC' | 'XLM'; amount: string; everySecs: number; payments: number; label: string; idempotencyKey: string; customerRef?: string; metadata?: Record<string, unknown> }) {
+    return this.req<{ schedule: Schedule; replayed: boolean }>('POST', '/v1/connect/schedules', s)
+  }
+  async getSchedule(id: string) {
+    return (await this.req<{ schedule: Schedule }>('GET', `/v1/connect/schedules/${encodeURIComponent(id)}`)).schedule
+  }
+  async listSchedules(customerRef?: string) {
+    return (await this.req<{ items: Schedule[] }>('GET', `/v1/connect/schedules${customerRef ? `?customerRef=${encodeURIComponent(customerRef)}` : ''}`)).items
+  }
+  /** Stops a schedule: no more payments go out. */
+  async cancelSchedule(id: string) {
+    return (await this.req<{ schedule: Schedule }>('POST', `/v1/connect/schedules/${encodeURIComponent(id)}/cancel`)).schedule
+  }
+  /* ------------------------------------------------ accounts shared with you */
+  /** The balance of an account whose owner agreed with `klyro.shareAccount()`. */
+  accountBalance(addressOrId: string) {
+    return this.req<{ address: string; balances: { USDC: string; XLM: string } }>('GET', `/v1/connect/accounts/${encodeURIComponent(addressOrId)}/balance`)
+  }
+  /** Its payments, newest first. For the next page, pass the `before` you were given. */
+  accountHistory(addressOrId: string, q: { before?: string; limit?: number } = {}) {
+    const p = new URLSearchParams({ ...(q.before ? { before: q.before } : {}), ...(q.limit ? { limit: String(q.limit) } : {}) })
+    return this.req<{ address: string; items: { hash: string; direction: 'in' | 'out'; asset: string; amount: string; counterparty: string | null; at: string }[]; before: string | null }>('GET', `/v1/connect/accounts/${encodeURIComponent(addressOrId)}/history${p.size ? `?${p}` : ''}`)
   }
   /* ------------------------------------------------ Klyro users */
   /** Whether an address (G/C/M) or username is a Klyro wallet, and whether it can receive USDC and XLM. Check before you send. */

@@ -18,10 +18,11 @@ import type { Ctx } from '../../configuration/context'
 import { ApiError, unavailable } from '../../exception/errors'
 import { paymasterTransfer } from './core'
 import { refundToWallet } from './deposits'
-import { fromUnits, toUnits } from './actions'
+import { fromUnits, muxed, toUnits } from './actions'
 import { stellarNet, tokens, type StellarDeployment } from './net'
 import { EXTRA_FORMATS } from '../../gateway/chains'
 import { usdPrice } from '../../gateway/market'
+import { randomToken } from '../../utils/encoding'
 
 /** Chains people can bridge to, and how a recipient address looks on each. */
 const EVM = /^0x[0-9a-fA-F]{40}$/
@@ -282,15 +283,85 @@ async function payBack(ctx: Ctx, o: Record<string, any>) {
 }
 
 /**
+ * How long an Intents swap really takes. The bridge's own estimate is only its trading step (24 to 29 s for USDC on Stellar to MON,
+ * as it says); three real ones took 139 to 152 s, the rest being its wait for the deposit and its payout. Bitcoin waits for blocks.
+ */
+export const likelySecs = (estimate: number | undefined | null, from: string, to: string) => Math.max((estimate ?? 30) + 120, from === 'btc' || to === 'btc' ? 2400 : 0)
+
+/** What to swap from a Klyro account, and where it goes. */
+export interface OutAsk {
+  /** Whose order it is, and who is paid back. */
+  address: string
+  asset: 'USDC' | 'XLM'
+  amount: string
+  dest: { assetId: string; chain: string; symbol: string; decimals: number }
+  recipient: string
+  slippageBps?: number
+  appId?: string
+}
+
+/**
+ * Opens an order paid from a Klyro account: a deposit address at the bridge, and a payment request for the amount and Klyro's fee.
+ * The person pays Klyro, tied to this order; Klyro then pays the bridge (fundBridge).
+ */
+export async function openOut(ctx: Ctx, n: StellarDeployment, i: OutAsk) {
+  const originAsset = (await catalog(ctx)).origin[i.asset]
+  if (!originAsset) throw unavailable(`The bridge does not offer ${i.asset} on Stellar right now.`, 'bridge_unavailable')
+  const { quote: q } = await oc<{ quote: { amountOut: string; minAmountOut: string; depositAddress?: string; depositMemo?: string; deadline?: string; timeEstimate?: number } }>(ctx, '/v0/quote', {
+    unit: { decimals: 7, symbol: i.asset },
+    method: 'POST',
+    body: {
+      dry: false,
+      depositMode: 'MEMO',
+      swapType: 'EXACT_INPUT',
+      slippageTolerance: i.slippageBps ?? 100,
+      originAsset,
+      depositType: 'ORIGIN_CHAIN',
+      destinationAsset: i.dest.assetId,
+      amount: toUnits(i.amount).toString(),
+      refundTo: refundTo(ctx, n),
+      refundType: 'ORIGIN_CHAIN',
+      recipient: i.recipient,
+      recipientType: 'DESTINATION_CHAIN',
+      deadline: new Date(Date.now() + 3600_000).toISOString(),
+      referral: 'klyro',
+    },
+  })
+  const { depositAddress, depositMemo } = q
+  if (!depositAddress || !depositMemo || !/^G[A-Z2-7]{55}$/.test(depositAddress)) throw unavailable('The bridge gave a deposit address Klyro cannot pay.', 'bridge_unavailable')
+  let payTo: string
+  try {
+    payTo = muxed(depositAddress, depositMemo)
+  } catch {
+    throw unavailable('The bridge asked for a text memo, which a Klyro account cannot send.', 'bridge_unavailable')
+  }
+  const fee = bridgeFee(ctx, i.amount, await flatFeeIn(ctx, i.asset))
+  const total = fromUnits(toUnits(i.amount) + (fee ? toUnits(fee) : 0n))
+  const [id, requestId, deadline] = [`brg_${randomToken(8)}`, randomToken(9), q.deadline ?? new Date(Date.now() + 3600_000).toISOString()]
+  const row = await tx(ctx.db, async (c) => {
+    await c.query(`insert into payment_requests (id, network, to_address, asset, amount, memo, expires_at) values ($1,$2,$3,$4,$5,$6,$7)`, [requestId, n.name, n.paymaster.publicKey(), i.asset, total, `Klyro bridge ${id}`, deadline])
+    return (
+      await c.query(
+        `insert into bridge_orders (id, address, network, asset, amount_in, dest_asset, dest_chain, dest_symbol, recipient, deposit_address, deposit_memo, pay_to, amount_out, min_amount_out, dest_decimals, deadline, fee, request_id, via_app_id)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) returning *`,
+        [id, i.address, n.name, i.asset, i.amount, i.dest.assetId, i.dest.chain, i.dest.symbol, i.recipient, depositAddress, depositMemo, payTo, q.amountOut, q.minAmountOut, i.dest.decimals, deadline, fee, requestId, i.appId ?? null],
+      )
+    ).rows[0] as Record<string, any>
+  })
+  return { row, fee, total, requestId, timeEstimateSecs: q.timeEstimate ?? null }
+}
+
+/**
  * Pays the bridge once the user has paid Klyro (a bridge's payment request): the order's amount from
  * the paymaster to the bridge's deposit address. Klyro's fee stays. If it fails, the user gets
- * everything back. Returns null when the request is not a bridge.
+ * everything back. Returns null when the request is not a bridge. An app's order belongs to whoever paid it,
+ * so that a refund reaches them.
  */
 export async function fundBridge(ctx: Ctx, requestId: string, payer: string) {
   const n = stellarNet(ctx)
   if (!n) return null
   const { rows, signed } = await tx(ctx.db, async (c) => {
-    const r = await c.query(`update bridge_orders set deposit_tx = 'sending', updated_at = now() where request_id = $1 and status = 'awaiting_deposit' and deposit_tx is null returning *`, [requestId])
+    const r = await c.query(`update bridge_orders set deposit_tx = 'sending', address = case when via_app_id is null then address else $2 end, updated_at = now() where request_id = $1 and status = 'awaiting_deposit' and deposit_tx is null returning *`, [requestId, payer])
     return { rows: r.rows, signed: r.rows[0] ? await track(ctx, `bridge-deposit:${r.rows[0].id}`, c) : undefined }
   })
   const o = rows[0]

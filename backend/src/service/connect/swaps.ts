@@ -6,6 +6,9 @@
  * Into a Klyro account (USDC) is the exception. The bridge can't pay a contract account, so it pays Klyro, which credits the
  * account seconds later for the same fee as in the app: that is an ordinary receiving order (stellar/bridge-in.ts), followed here.
  *
+ * Out of a Klyro account (from Stellar, with a Klyro account as `refundTo`) also goes through Klyro: a contract can't add the memo
+ * the bridge needs. The person pays a payment request for the amount and the fee, as in the app, and Klyro pays the bridge.
+ *
  * Nothing can be called back once the deposit is sent. So a cancelled or expired swap is still followed until the bridge can
  * no longer act on it, and moves on if money arrives after all.
  */
@@ -16,14 +19,15 @@ import type { Ctx } from '../../configuration/context'
 import { tx } from '../../data/db'
 import { ApiError, bad, notFound, unavailable } from '../../exception/errors'
 import { randomToken } from '../../utils/encoding'
-import { bridgeOff, catalog, cleanAddress, oc } from '../stellar/bridge'
+import { bridgeFee, bridgeOff, catalog, cleanAddress, flatFeeIn, likelySecs, oc, openOut, refresh as refreshOut, refundTo as klyroRefund } from '../stellar/bridge'
 import { feeIn, quoteIn, refreshIn, sources } from '../stellar/bridge-in'
+import { fromUnits, toUnits } from '../stellar/actions'
 import { fmt } from '../stellar/buy'
 import { findKlyroWallet } from '../stellar/klyro-payouts'
 import { memoRequired } from '../stellar/memo-required'
 import { stellarNet } from '../stellar/net'
-import { enqueueWebhook } from '../stellar/webhooks'
 import type { DevApp } from './connect'
+import { tellApp } from './notify'
 import { checkAddress } from './naira-settle'
 
 type Row = Record<string, any>
@@ -115,13 +119,16 @@ export async function priceSwap(ctx: Ctx, i: SwapAsk, open: boolean) {
   // A Klyro account, by address or Klyro ID.
   const klyro = to.chain === 'stellar' && !StrKey.isValidEd25519PublicKey(i.to.address) ? await findKlyroWallet(ctx, stellarNet(ctx)!.name, i.to.address) : null
   if (klyro && to.asset !== 'USDC') throw new ApiError(400, 'unsupported_asset', 'A Klyro account receives swaps as USDC.')
+  // Paid from a Klyro account: refundTo names it, by address or Klyro ID.
+  const payer = from.chain === 'stellar' && !StrKey.isValidEd25519PublicKey(i.refundTo) ? await findKlyroWallet(ctx, stellarNet(ctx)!.name, i.refundTo) : null
+  if (payer && to.chain === 'stellar') throw new ApiError(400, 'unsupported_asset', 'From a Klyro account, a swap goes to another network. USDC and XLM are swapped inside Klyro.')
   if (klyro && from.chain === 'stellar') throw new ApiError(400, 'unsupported_asset', 'To pay a Klyro account from Stellar, send to it directly or use /payouts/klyro.')
-  await Promise.all([klyro ? null : checkSide(ctx, to, i.to.address, 'to.address'), checkSide(ctx, from, i.refundTo, 'refundTo')])
+  await Promise.all([klyro ? null : checkSide(ctx, to, i.to.address, 'to.address'), payer ? null : checkSide(ctx, from, i.refundTo, 'refundTo')])
   const deadline = new Date(Date.now() + HOURS(from.chain) * 3600_000)
   const { quote: q } = await oc<BridgeQuote>(ctx, '/v0/quote', {
     method: 'POST',
     body: {
-      dry: !open || !!klyro,
+      dry: !open || !!klyro || !!payer,
       // Payments on Stellar share one address and are told apart by the memo.
       depositMode: from.chain === 'stellar' ? 'MEMO' : 'SIMPLE',
       swapType: 'EXACT_INPUT',
@@ -130,7 +137,7 @@ export async function priceSwap(ctx: Ctx, i: SwapAsk, open: boolean) {
       depositType: 'ORIGIN_CHAIN',
       destinationAsset: to.assetId,
       amount: amount.toString(),
-      refundTo: i.refundTo,
+      refundTo: payer ? klyroRefund(ctx, stellarNet(ctx)!) : i.refundTo,
       refundType: 'ORIGIN_CHAIN',
       recipient: klyro ? stellarNet(ctx)!.paymaster.publicKey() : i.to.address,
       recipientType: 'DESTINATION_CHAIN',
@@ -150,20 +157,26 @@ export async function priceSwap(ctx: Ctx, i: SwapAsk, open: boolean) {
   if (q.amountIn !== amount.toString()) throw unavailable('The bridge answered for a different amount.', 'bridge_unavailable')
   const fee = klyro ? feeIn(ctx, BigInt(q.amountOut)) : 0n
   if (klyro && BigInt(q.minAmountOut) <= feeIn(ctx, BigInt(q.minAmountOut))) throw new ApiError(400, 'below_minimum', 'Too small: the fees would take all of it.')
-  const [usdIn, usdOut] = [Number(q.amountInUsd ?? 0), Number(q.amountOutUsd ?? 0) - Number(fmt(fee.toString(), 7))]
+  // From a Klyro account the fee is added on top, in the coin that pays.
+  const onTop = payer ? toUnits(bridgeFee(ctx, fromUnits(amount), await flatFeeIn(ctx, from.asset as 'USDC' | 'XLM')) ?? '0') : 0n
+  const [usdIn, usdOut] = [Number(q.amountInUsd ?? 0) * (1 + Number(onTop) / Number(amount)), Number(q.amountOutUsd ?? 0) - Number(fmt(fee.toString(), 7))]
   if (usdIn > 0 && usdOut < usdIn * WORST) throw new ApiError(422, 'poor_price', `This swap would lose about ${Math.round((1 - usdOut / usdIn) * 100)}% of its value. Try a larger amount, or another coin.`)
   const net = (v: string) => fmt((BigInt(v) - (klyro ? feeIn(ctx, BigInt(v)) : 0n)).toString(), to.decimals)
-  return { from, to, address: klyro?.address ?? i.to.address, klyro: !!klyro, deadline, usdIn, usdOut, fee: fmt(fee.toString(), 7), expected: net(q.amountOut), min: net(q.minAmountOut), q }
+  return { from, to, address: klyro?.address ?? i.to.address, klyro: !!klyro, payer, pay: payer ? { asset: from.asset as 'USDC' | 'XLM', amount: fromUnits(amount + onTop), fee: fromUnits(onTop) } : null, deadline, usdIn, usdOut, fee: fmt(fee.toString(), 7), expected: net(q.amountOut), min: net(q.minAmountOut), q }
 }
 
 export async function quoteSwap(ctx: Ctx, i: SwapAsk) {
-  const { from, to, address, q, usdIn, usdOut, fee, expected, min } = await priceSwap(ctx, i, false)
+  const { from, to, address, q, usdIn, usdOut, fee, expected, min, pay } = await priceSwap(ctx, i, false)
   return {
     from: { chain: from.chain, asset: from.asset, amount: fmt(q.amountIn, from.decimals), usd: usdIn || null },
     to: { chain: to.chain, asset: to.asset, address, expectedAmount: expected, minAmount: min, usd: usdOut || null },
     /** Already taken off the amounts above. */
     klyroFeeUsdc: fee,
+    /** Out of a Klyro account: what the person approves. `fee` is Klyro's part of it, on top of `from.amount`. */
+    pay,
     timeEstimateSecs: q.timeEstimate ?? null,
+    /** What to tell the user: the bridge's estimate leaves out waiting for the payment and paying out. */
+    likelySecs: likelySecs(q.timeEstimate, from.chain, to.chain),
   }
 }
 
@@ -174,8 +187,10 @@ export function publicSwap(o: Row) {
     status: o.status as Status,
     from: { chain: o.from_chain as string, asset: o.from_symbol as string, amount: o.amount_in as string },
     to: { chain: o.to_chain as string, asset: o.to_symbol as string, address: o.recipient as string, expectedAmount: o.expected_out as string, minAmount: o.min_out as string, amount: (o.amount_out as string | null) ?? null },
-    /** Pay exactly `amount` here, with the memo when there is one. */
-    deposit: { address: o.deposit_address as string, memo: (o.deposit_memo as string | null) ?? null, amount: o.amount_in as string },
+    /** Out of a Klyro account: the payment request the person approves. `fee` is Klyro's part of `amount`. */
+    pay: o.pay_request_id ? { requestId: o.pay_request_id as string, asset: o.from_symbol as string, amount: o.pay_amount as string, fee: o.pay_fee as string } : null,
+    /** Pay exactly `amount` here, with the memo when there is one. Null when `pay` is set. */
+    deposit: o.pay_request_id ? null : { address: o.deposit_address as string, memo: (o.deposit_memo as string | null) ?? null, amount: o.amount_in as string },
     refundTo: o.refund_to as string,
     depositTx: (o.deposit_tx as string | null) ?? null,
     deliveredTx: (o.delivered_tx as string | null) ?? null,
@@ -195,18 +210,26 @@ export async function openSwap(ctx: Ctx, app: DevApp, i: SwapAsk & { idempotency
   const { from, to, usdIn } = p
   let { q, deadline } = p
   let bridgeIn: string | null = null
+  let out: Awaited<ReturnType<typeof openOut>> | null = null
   if (p.klyro) {
     const { order } = await quoteIn(ctx, p.address, { sourceAsset: from.assetId, amount: fmt(q.amountIn, from.decimals), refundTo: i.refundTo, slippageBps: i.slippageBps }, true)
     bridgeIn = order.id
     q = { ...q, depositAddress: order.deposit.address, depositMemo: order.deposit.memo ?? undefined }
     deadline = new Date(order.deadline)
   }
+  if (p.payer) {
+    out = await openOut(ctx, stellarNet(ctx)!, { address: p.payer.address, asset: from.asset as 'USDC' | 'XLM', amount: fmt(q.amountIn, from.decimals), dest: { assetId: to.assetId, chain: to.chain, symbol: to.asset, decimals: to.decimals }, recipient: i.to.address, slippageBps: i.slippageBps, appId: app.id })
+    // Never shown: a Klyro account can't pay it. The price is the opened order's.
+    q = { ...q, depositAddress: `klyro:${out.requestId}`, depositMemo: undefined }
+    ;[p.expected, p.min] = [fmt(out.row.amount_out, to.decimals), fmt(out.row.min_amount_out, to.decimals)]
+    deadline = new Date(out.row.deadline)
+  }
   // A Stellar deposit with no memo could not be told from anyone else's.
-  if (!q.depositAddress || (from.chain === 'stellar' && !q.depositMemo)) throw unavailable('The bridge gave no deposit address. Try again shortly.', 'bridge_unavailable')
+  if (!q.depositAddress || (from.chain === 'stellar' && !out && !q.depositMemo)) throw unavailable('The bridge gave no deposit address. Try again shortly.', 'bridge_unavailable')
   const { rows } = await ctx.db.query(
-    `insert into app_swaps (id, app_id, customer_ref, idempotency_key, metadata, from_chain, from_symbol, from_decimals, amount_in, to_chain, to_symbol, to_decimals, recipient, refund_to, expected_out, min_out, usd_in, deposit_address, deposit_memo, deadline, bridge_in_id)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21) on conflict (app_id, idempotency_key) do nothing returning *`,
-    [`swp_${randomToken(12)}`, app.id, i.customerRef ?? null, i.idempotencyKey, i.metadata ? JSON.stringify(i.metadata) : null, from.chain, from.asset, from.decimals, fmt(q.amountIn, from.decimals), to.chain, to.asset, to.decimals, p.address, i.refundTo, p.expected, p.min, usdIn || null, q.depositAddress, q.depositMemo ?? null, deadline, bridgeIn],
+    `insert into app_swaps (id, app_id, customer_ref, idempotency_key, metadata, from_chain, from_symbol, from_decimals, amount_in, to_chain, to_symbol, to_decimals, recipient, refund_to, expected_out, min_out, usd_in, deposit_address, deposit_memo, deadline, bridge_in_id, bridge_out_id, pay_request_id, pay_amount, pay_fee)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25) on conflict (app_id, idempotency_key) do nothing returning *`,
+    [`swp_${randomToken(12)}`, app.id, i.customerRef ?? null, i.idempotencyKey, i.metadata ? JSON.stringify(i.metadata) : null, from.chain, from.asset, from.decimals, fmt(q.amountIn, from.decimals), to.chain, to.asset, to.decimals, p.address, p.payer?.address ?? i.refundTo, p.expected, p.min, usdIn || null, q.depositAddress, q.depositMemo ?? null, deadline, bridgeIn, out?.row.id ?? null, out?.requestId ?? null, out?.total ?? null, out ? (out.fee ?? '0') : null],
   )
   // The same key twice at once: the first one stands, and this deposit address is never shown.
   return rows[0] ? { swap: publicSwap(rows[0]), replayed: false } : { swap: publicSwap((await prior())!), replayed: true }
@@ -227,10 +250,7 @@ async function move(ctx: Ctx, o: Row, to: Status, set: { depositTx?: string | nu
       [o.id, o.status, to, set.depositTx ?? null, set.deliveredTx ?? null, set.refundTx ?? null, set.amountOut ?? null, set.error ?? null],
     )
     if (!rows[0]) return (await c.query('select * from app_swaps where id = $1', [o.id])).rows[0]
-    if (to !== o.status && to !== 'awaiting_deposit') {
-      const app = (await c.query('select webhook_url, webhook_secret from dev_apps where id = $1 and revoked_at is null', [o.app_id])).rows[0]
-      if (app?.webhook_url) await enqueueWebhook({ ...ctx, db: c } as unknown as Ctx, app.webhook_url, app.webhook_secret, `swap.${to}`, publicSwap(rows[0]))
-    }
+    if (to !== o.status && to !== 'awaiting_deposit') await tellApp(ctx, c, o.app_id, `swap.${to}`, publicSwap(rows[0]))
     return rows[0]
   })
 }
@@ -255,11 +275,36 @@ async function followOrder(ctx: Ctx, o: Row, ask: boolean): Promise<Row> {
   return move(ctx, o, next, { depositTx: b.origin_tx, deliveredTx: next === 'completed' ? b.credit_tx : null, amountOut: credited, error: next === 'expired' ? 'Nothing was paid in time.' : next === 'completed' || next === 'processing' ? null : b.error })
 }
 
+/** An order from a Klyro account, as the app sees it. */
+const FROM_OUT: Record<string, Status> = { awaiting_deposit: 'awaiting_deposit', deposited: 'processing', processing: 'processing', incomplete: 'processing', refunding: 'processing', success: 'completed', refunded: 'refunded', failed: 'failed', expired: 'expired' }
+
+/** Out of a Klyro account: the order's own worker moves it, and the swap follows. `ask`: look at the bridge now. */
+async function followOut(ctx: Ctx, o: Row, ask: boolean): Promise<Row> {
+  const read = async () => (await ctx.db.query('select b.*, r.paid_tx from bridge_orders b join payment_requests r on r.id = b.request_id where b.id = $1', [o.bridge_out_id])).rows[0] as Row
+  let b = await read()
+  if (ask) {
+    await refreshOut(ctx, b)
+    b = await read()
+  }
+  let next = FROM_OUT[b.status] ?? (o.status as Status)
+  // Paid, and Klyro is paying the bridge now; or done, but the bridge has not named the delivery yet.
+  if ((next === 'awaiting_deposit' && b.deposit_tx) || (next === 'completed' && !b.dest_tx)) next = 'processing'
+  if (next === 'awaiting_deposit' && o.status !== 'awaiting_deposit') return o
+  if (next === o.status || (next === 'expired' && o.status === 'cancelled')) return o
+  const got = next === 'completed' ? await bridgeStatusOf(ctx, b.deposit_address, b.deposit_memo).then((s) => s.swapDetails?.amountOutFormatted ?? null, () => null) : null
+  const error =
+    next === 'expired' ? 'Nothing was paid in time.' : next === 'refunded' ? `The swap could not finish. The ${o.from_symbol} went back to the Klyro account that paid.` : next === 'failed' ? 'The bridge could not finish or refund this swap. Contact Klyro support with its id.' : null
+  return move(ctx, o, next, { depositTx: b.paid_tx, deliveredTx: b.dest_tx, refundTx: next === 'refunded' ? b.refund_tx : null, amountOut: got, error })
+}
+
+const bridgeStatusOf = (ctx: Ctx, address: string, memo: string | null) => oc<BridgeStatus>(ctx, `/v0/status?depositAddress=${encodeURIComponent(address)}${memo ? `&depositMemo=${encodeURIComponent(memo)}` : ''}`)
+
 /** Reads the bridge's view of a swap and moves it on. */
 export async function refreshSwap(ctx: Ctx, o: Row, ask = false): Promise<Row> {
   if (FINAL.has(o.status)) return o
   if (o.bridge_in_id) return followOrder(ctx, o, ask)
-  const s = await oc<BridgeStatus>(ctx, `/v0/status?depositAddress=${encodeURIComponent(o.deposit_address)}${o.deposit_memo ? `&depositMemo=${encodeURIComponent(o.deposit_memo)}` : ''}`)
+  if (o.bridge_out_id) return followOut(ctx, o, ask)
+  const s = await bridgeStatusOf(ctx, o.deposit_address, o.deposit_memo)
   const d = s.swapDetails
   const [depositTx, outTx] = [d?.originChainTxHashes?.[0]?.hash ?? null, d?.destinationChainTxHashes?.[0]?.hash ?? null]
   let next = FROM_BRIDGE[s.status] ?? (o.status as Status)
@@ -289,7 +334,8 @@ export async function listSwaps(ctx: Ctx, app: DevApp, customerRef?: string) {
 /** Tells the bridge which transaction paid, so it need not look for it. Optional: it watches the network too. */
 export async function depositSent(ctx: Ctx, app: DevApp, id: string, txHash: string) {
   const o = await mine(ctx, app, id)
-  if (FINAL.has(o.status)) return publicSwap(o)
+  // From a Klyro account Klyro pays the bridge itself, so there is nothing to name.
+  if (FINAL.has(o.status) || o.bridge_out_id) return publicSwap(o)
   await oc(ctx, '/v0/deposit/submit', { method: 'POST', body: { txHash, depositAddress: o.deposit_address, ...(o.deposit_memo ? { memo: o.deposit_memo } : {}) } })
   return publicSwap(await refreshSwap(ctx, o).catch(() => o))
 }
@@ -298,6 +344,18 @@ export async function depositSent(ctx: Ctx, app: DevApp, id: string, txHash: str
 export async function cancelSwap(ctx: Ctx, app: DevApp, id: string) {
   let o = await mine(ctx, app, id)
   if (o.status === 'cancelled') return publicSwap(o)
+  if (o.bridge_out_id && o.status === 'awaiting_deposit') {
+    // The request and the order close together, so it can't be paid any more.
+    const { rowCount } = await ctx.db.query(
+      `with r as (
+         update payment_requests p set status = 'cancelled' from bridge_orders b
+          where b.id = $1 and b.status = 'awaiting_deposit' and b.deposit_tx is null and p.id = b.request_id and p.status in ('open', 'expired') returning p.id)
+       update bridge_orders b set status = 'expired', updated_at = now() from r where b.request_id = r.id and b.status = 'awaiting_deposit'`,
+      [o.bridge_out_id],
+    )
+    if (!rowCount) throw new ApiError(409, 'not_cancellable', 'This swap is being paid or has been paid, so it cannot be cancelled.')
+    return publicSwap(await move(ctx, o, 'cancelled', { error: 'Cancelled. It can no longer be paid.' }))
+  }
   o = await refreshSwap(ctx, o, true)
   if (o.status !== 'awaiting_deposit' && o.status !== 'expired') throw new ApiError(409, 'not_cancellable', 'This swap has already been paid, so it cannot be cancelled.')
   return publicSwap(await move(ctx, o, 'cancelled', { error: 'Cancelled. Do not pay the deposit address: a payment sent there still goes through.' }))

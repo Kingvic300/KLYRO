@@ -49,6 +49,8 @@ type Action =
   | { action: 'sign'; message: string }
   | { action: 'session'; sessionKey: string; asset: 'XLM' | 'USDC'; limit: string; hours: number; recipient?: string; label?: string }
   | { action: 'cashout'; amount?: string; asset?: 'USDC' }
+  | { action: 'schedule'; scheduleId: string }
+  | { action: 'share' }
 
 export class KlyroConnect {
   private readonly appId: string
@@ -87,6 +89,17 @@ export class KlyroConnect {
    */
   cashOut(o: { amount?: string; asset?: 'USDC' } = {}) {
     return this.open<CashOutResult>({ action: 'cashout', ...o })
+  }
+  /**
+   * Shows the user a schedule your server proposed (`createSchedule`). Once they approve, Klyro sends each payment on time.
+   * Takes a promise, like `pay`, so the popup opens inside the click.
+   */
+  approveSchedule(scheduleId: string | Promise<string>) {
+    return this.open<{ address: string; scheduleId: string }>(Promise.resolve(scheduleId).then((id) => ({ action: 'schedule' as const, scheduleId: id })))
+  }
+  /** Asks to see their balance and payments. Once they agree, your server can call `accountBalance` and `accountHistory`. */
+  shareAccount() {
+    return this.open<{ address: string }>({ action: 'share' })
   }
   requestSession(s: { sessionKey: string; asset: 'XLM' | 'USDC'; limit: string; hours: number; recipient?: string; label?: string }) {
     return this.open<{ address: string; expiresAt: number }>({ action: 'session', ...s })

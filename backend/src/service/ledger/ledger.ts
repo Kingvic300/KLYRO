@@ -166,10 +166,13 @@ export function deriveOnramp(o: Row): Journal[] {
 export function deriveBill(o: Row): Journal[] {
   const { out, add } = journals('bill', o.id)
   const amt = units(o.amount_usdc)
-  const payer = A.user(o.paid_by ?? o.address)
-  if (o.paid_by && o.status !== 'awaiting_payment') add('paid', `Paid ${amount(amt)} USDC for ${o.product_name}`, move(payer, A.settlement, amt))
+  // Paid by an app's own deposit: that brought Klyro's fee as well.
+  const fee = real(o.deposit_tx) ? units(o.fee_usdc) : 0n
+  const payer = real(o.deposit_tx) ? A.app(o.app_id) : A.user(o.paid_by ?? o.address)
+  if (o.paid_by && o.status !== 'awaiting_payment') add('paid', `Paid ${amount(amt + fee)} USDC for ${o.product_name}`, move(payer, A.settlement, amt + fee))
+  if (o.status === 'delivered') add('fee', `Klyro's fee for a bill`, move(A.settlement, A.fees, fee))
   if (o.status === 'delivered') add('delivered', `${o.product_name} delivered to ${o.customer_id}`, move(A.settlement, A.bills, amt))
-  if (o.status === 'refunded' && real(o.refund_tx)) add('refunded', `Refunded ${amount(amt)} USDC: ${o.product_name} failed`, move(A.settlement, payer, amt), o.refund_tx)
+  if (o.status === 'refunded' && real(o.refund_tx)) add('refunded', `Refunded ${amount(amt + fee)} USDC: ${o.product_name} failed`, move(A.settlement, payer, amt + fee), o.refund_tx)
   return out
 }
 

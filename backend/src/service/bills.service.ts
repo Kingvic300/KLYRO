@@ -8,7 +8,7 @@ import { ApiError, bad, notFound, unavailable } from '../exception/errors'
 import { rateLimit } from '../utils/ratelimit'
 import { randomToken } from '../utils/encoding'
 import { stellarNet } from './stellar/net'
-import { billsProvider, category, findProduct } from './stellar/bills'
+import { billsProvider, category, checkCustomer, findProduct, priceBill } from './stellar/bills'
 import { event } from './stellar/events'
 
 /** Helpers shared by this service's routes. */
@@ -44,9 +44,7 @@ export class BillsService {
     const p = provider()
     const product = await findProduct(p, i.productId)
     if (!product) throw notFound('No such product.')
-    const name = await p.verify(product, i.customerId)
-    if (!name) throw new ApiError(422, 'invalid_customer', product.customer === 'meter' ? 'That meter number was not found.' : product.customer === 'smartcard' ? 'That smartcard number was not found.' : 'That phone number is not valid.')
-    return { name }
+    return { name: await checkCustomer(p, product, i.customerId) }
   }
 
   async postAccountsByAddressBills(wallet: string, body: Reader) {
@@ -57,19 +55,13 @@ export class BillsService {
     const i = body(z.object({ productId: z.string().max(80), customerId: z.string().regex(/^[0-9-]{6,20}$/), amountNgn: z.number().int().min(50).max(500_000).optional() }))
     const p = provider()
     const n = stellarNet(ctx)!
-    const product = await findProduct(p, i.productId)
-    if (!product) throw notFound('No such product.')
-    const amountNgn = product.amountNgn ?? i.amountNgn
-    if (!amountNgn) throw bad('Enter an amount.')
-    if (product.customer !== 'phone' && !(await p.verify(product, i.customerId))) throw new ApiError(422, 'invalid_customer', 'That customer number was not found.')
+    const { product, amountNgn, amountUsdc } = await priceBill(ctx, i)
+    if (product.customer !== 'phone') await checkCustomer(p, product, i.customerId)
     let customerRef: string | undefined
     if (p.needsCustomer) {
       customerRef = (await ctx.db.query('select customer_ref from linq_customers where address = $1 and verified_at is not null', [address])).rows[0]?.customer_ref
       if (!customerRef) throw new ApiError(400, 'customer_not_verified', 'Verify your NIN once under Buy with naira, then pay bills.')
     }
-    if (p.name === 'linq' && (amountNgn < 100 || amountNgn > 50_000)) throw bad('Airtime is ₦100 to ₦50,000.')
-    const rate = p.rate ? await p.rate() : ctx.cfg.NGN_PER_USD
-    const amountUsdc = (Math.ceil((amountNgn / rate) * 100) / 100).toFixed(2)
     const id = `bill_${randomToken(8)}`
     const requestId = randomToken(9)
     await ctx.db.query(`insert into payment_requests (id, network, to_address, asset, amount, memo, expires_at) values ($1,$2,$3,'USDC',$4,$5, now() + interval '30 minutes')`, [
@@ -112,7 +104,7 @@ export class BillsService {
 
   async getAccountsByAddressBills(wallet: string) {
     const ctx = this.ctx
-    const { rows } = await ctx.db.query('select * from bill_orders where address = $1 order by created_at desc limit 50', [wallet])
+    const { rows } = await ctx.db.query('select * from bill_orders where address = $1 and app_id is null order by created_at desc limit 50', [wallet])
     return ({
       items: rows.map((o) => ({ id: o.id, category: o.category, product: o.product_name, customerId: o.customer_id, amountNgn: o.amount_ngn, amountUsdc: o.amount_usdc, status: o.status, token: o.token, error: o.error, refundTx: o.refund_tx, requestId: o.request_id, createdAt: o.created_at })),
     })

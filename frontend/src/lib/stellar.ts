@@ -501,9 +501,28 @@ export const stellar = {
   setPayday: (address: string, bankPercent: number) => call<{ ok: true }>('PUT', `/v1/stellar/accounts/${address}/payday`, { bankPercent }, true),
   cancelPayday: (address: string) => call<{ ok: true; stopped: number }>('DELETE', `/v1/stellar/accounts/${address}/payday`, undefined, true),
   stopAutomation: (address: string, id: string) => call<{ ok: true; sessionKey: string }>('DELETE', `/v1/stellar/accounts/${address}/automations/${id}`, undefined, true),
-  schedule: (address: string, body: { to: string; asset: Asset; amount: string; everySecs: number; label?: string; sessionSecret: string; firstAt?: number }) =>
+  /** Apps this account lets see its balance and payments. */
+  sharedApps: (address: string) => call<{ items: { appId: string; name: string; since: string }[] }>('GET', `/v1/stellar/accounts/${address}/shared-apps`, undefined, true),
+  shareWith: (address: string, appId: string) => call<{ ok: true }>('POST', `/v1/stellar/accounts/${address}/shared-apps`, { appId }, true),
+  stopSharing: (address: string, appId: string) => call<{ ok: true }>('DELETE', `/v1/stellar/accounts/${address}/shared-apps/${encodeURIComponent(appId)}`, undefined, true),
+  /** A schedule an app proposed, before the person approves it. */
+  appSchedule: (appId: string, id: string) => call<{ schedule: AppSchedule }>('GET', `/v1/connect/apps/${encodeURIComponent(appId)}/schedules/${encodeURIComponent(id)}`),
+  schedule: (address: string, body: { to: string; asset: Asset; amount: string; everySecs: number; label?: string; sessionSecret: string; firstAt?: number; scheduleId?: string }) =>
     call<{ id: string }>('POST', `/v1/stellar/accounts/${address}/recurring`, body, true),
   stopRecurring: (address: string, id: string) => call<{ ok: true }>('DELETE', `/v1/stellar/accounts/${address}/recurring/${id}`, undefined, true),
+}
+
+export interface AppSchedule {
+  id: string
+  status: string
+  to: string
+  asset: Asset
+  amount: string
+  everySecs: number
+  payments: number
+  total: string
+  label: string
+  runFeeUsdc: string
 }
 
 export interface BillProduct {

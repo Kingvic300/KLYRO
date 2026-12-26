@@ -29,6 +29,8 @@ import { b64url, decodeB64, randomToken } from '../utils/encoding'
 import { isLegacyOrigin, matchRpId, normalizeSignature, verifyAssertion } from './auth/webauthn'
 import { PRICING } from './connect/connect'
 import { feeOn, hasFee, type FeePaidBy } from './connect/amounts'
+import { approveSchedule } from './connect/schedules'
+import { share, sharedWith, unshare } from './connect/shared'
 import { accountAddressOffline, createAccount, jointSignature, passkeySignature, prepare, read, server, sessionSignature, submit, uncompressed } from './stellar/core'
 import { explorerTx, stellarNet, tokens } from './stellar/net'
 import { readAccount, readSession, health, view } from './stellar/state'
@@ -522,10 +524,11 @@ export class StellarService {
     let toKlyro: { title: string; summary: string; name: string } | null = null
     let cashoutInfo: { amountNgn: string; bankName: string; accountLast4: string; accountName: string } | null = null
     if (i.requestId) {
-      const [co, br, xc] = await Promise.all([
+      const [co, br, xc, bl] = await Promise.all([
         ctx.db.query(`select 'USDC' as asset, fee_usdc as fee, amount_ngn, bank_name, account_last4, account_name from cashout_orders where request_id = $1`, [i.requestId]),
         ctx.db.query(`select asset, fee, dest_chain, dest_symbol, recipient from bridge_orders where request_id = $1`, [i.requestId]),
         ctx.db.query(`select amount, to_chain, recipient from cctp_transfers where request_id = $1`, [i.requestId]),
+        ctx.db.query(`select product_name, customer_id, amount_ngn from bill_orders where request_id = $1`, [i.requestId]),
       ])
       const c = co.rows[0]
       const b = br.rows[0]
@@ -553,6 +556,14 @@ export class StellarService {
           title: `Send ${x.amount} USDC to ${where}`,
           summary: `Your USDC goes to Klyro, which delivers ${x.amount} USDC to ${to} on ${where}; if it fails, you get it all back. The total includes the fees. Klyro pays the Stellar network fee.`,
           name: `${to} on ${where}`,
+        }
+      } else if (bl.rows[0]) {
+        const b = bl.rows[0]
+        const ngn = `₦${Number(b.amount_ngn).toLocaleString('en-NG')}`
+        toKlyro = {
+          title: `${b.product_name}, ${ngn}`,
+          summary: `Klyro buys ${ngn} of ${b.product_name} for the number ending ${String(b.customer_id).slice(-4)}. Your USDC goes to Klyro, which pays the provider; if it fails, you get it all back.`,
+          name: 'Klyro bills',
         }
       }
     }
@@ -1149,6 +1160,24 @@ export class StellarService {
     return { hash: h, network: n.name, from: e.address, title: e.title, payments: e.detail?.effects ?? [], status: onchain === 'unknown' ? e.status : onchain, at: e.at.toISOString(), feePaidBy: e.detail?.feeMode === 'usdc' || e.detail?.feeMode === 'later' ? 'you' : 'Klyro', appFee: e.detail?.appFee ?? null, explorer: explorerTx(n, h) }
   }
 
+  /** Apps this account lets see its balance and payments. */
+  async getAccountsByAddressSharedApps(wallet: string) {
+    return sharedWith(this.ctx, wallet)
+  }
+
+  async postAccountsByAddressSharedApps(wallet: string, ipHash: string, body: Reader) {
+    const { appId } = body(z.object({ appId: z.string().max(40) }))
+    const r = await share(this.ctx, wallet, appId)
+    await event(this.ctx, { address: wallet, kind: 'session', title: 'An app can now see your balance and payments', detail: { appId }, ipHash })
+    return r
+  }
+
+  async deleteAccountsByAddressSharedAppsById(id: string, wallet: string, ipHash: string) {
+    const r = await unshare(this.ctx, wallet, id)
+    await event(this.ctx, { address: wallet, kind: 'session', title: 'An app can no longer see your balance and payments', detail: { appId: id }, ipHash })
+    return r
+  }
+
   async getAccountsByAddressRecurring(wallet: string) {
     const ctx = this.ctx
     const { rows } = await ctx.db.query('select id, to_address, asset, amount, every_secs, next_at, ends_at, session_public, label, active, runs, last_tx, last_error, created_at from stellar_recurring where address = $1 order by created_at desc', [wallet])
@@ -1162,7 +1191,7 @@ export class StellarService {
     const ctx = this.ctx
     const n = net(ctx)
     const address = wallet
-    const i = body(z.object({ to: stellarAddress, asset: z.enum(['XLM', 'USDC']), amount: amountField, everySecs: z.number().int().min(60).max(31 * 86_400), firstAt: z.number().int().positive().optional(), label: z.string().max(60).optional(), sessionSecret: z.string().regex(/^S[A-Z2-7]{55}$/) }))
+    const i = body(z.object({ to: stellarAddress, asset: z.enum(['XLM', 'USDC']), amount: amountField, everySecs: z.number().int().min(60).max(31 * 86_400), firstAt: z.number().int().positive().optional(), label: z.string().max(60).optional(), sessionSecret: z.string().regex(/^S[A-Z2-7]{55}$/), /** A schedule a Connect app proposed. */ scheduleId: z.string().max(40).optional() }))
     const kp = Keypair.fromSecret(i.sessionSecret)
     const s = await readSession(n, address, kp.rawPublicKey())
     if (!s) throw bad('Create the session key on your account first.')
@@ -1170,6 +1199,7 @@ export class StellarService {
     if (s.token !== tokenOf(n, i.asset).contract) throw bad('The session key is for another token.')
     if (BigInt(s.limit) - BigInt(s.spent) < toUnits(i.amount)) throw bad('The session limit is below one payment.')
     const id = randomToken(9)
+    if (i.scheduleId) await approveSchedule(ctx, i.scheduleId, id, address, i)
     const firstAt = new Date((i.firstAt ?? Math.floor(Date.now() / 1000) + 60) * 1000)
     await ctx.db.query(
       'insert into stellar_recurring (id, address, to_address, asset, amount, every_secs, next_at, ends_at, session_public, session_secret_enc, label) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',

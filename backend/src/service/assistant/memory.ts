@@ -112,6 +112,8 @@ The live list of networks and what each can do is in "Live facts" below. Trust i
 - Dollar rate: today's naira per dollar.
 - Invite friends: your invite link.
 - Developers: Klyro Connect and the developer console, for apps that want Klyro accounts.
+  An app can propose a schedule or ask to see your balance and payments. Nothing happens until you
+  approve it in the Klyro popup. Stop a schedule in Automations, and stop sharing in Security.
 
 ## Fees, in general
 

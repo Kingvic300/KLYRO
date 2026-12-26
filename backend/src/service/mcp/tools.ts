@@ -11,7 +11,7 @@ import { bridgeRoutes, assertBridgeOn, bridgeStatus, claimStep, prepareBridge, q
 import { toolError, toolOk, type Server, type Tool } from './protocol'
 
 const SITE = 'https://klyro.usestakesync.xyz'
-export const DOCS = ['get-started', 'networks', 'naira-in', 'payment-requests', 'klyro-id', 'naira-out', 'klyro-payouts', 'swaps', 'bridge', 'popup', 'webhooks', 'errors', 'sdks', 'mcp', 'api'] as const
+export const DOCS = ['get-started', 'networks', 'naira-in', 'payment-requests', 'schedules', 'klyro-id', 'naira-out', 'klyro-payouts', 'swaps', 'bills', 'bridge', 'popup', 'accounts', 'webhooks', 'errors', 'sdks', 'mcp', 'api'] as const
 
 const transfer = { from: z.string().describe('The chain the USDC left, e.g. "base", or `follow.from` from the prepared transfer'), txHash: z.string().max(200).describe('The hash of the burn transaction, or `follow.id` from the prepared transfer') }
 

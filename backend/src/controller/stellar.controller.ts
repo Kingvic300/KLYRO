@@ -263,6 +263,25 @@ export class StellarController {
     return this.svc.getReceiptsByHash(hash)
   }
 
+  @Get('accounts/:address/shared-apps')
+  @UseGuards(StellarAuthGuard)
+  getAccountsByAddressSharedApps(@StellarAddress() wallet: string) {
+    return this.svc.getAccountsByAddressSharedApps(wallet)
+  }
+
+  @Post('accounts/:address/shared-apps')
+  @HttpCode(200)
+  @UseGuards(StellarAuthGuard)
+  postAccountsByAddressSharedApps(@StellarAddress() wallet: string, @IpHash() ipHash: string, @BodyReader() body: Reader) {
+    return this.svc.postAccountsByAddressSharedApps(wallet, ipHash, body)
+  }
+
+  @Delete('accounts/:address/shared-apps/:id')
+  @UseGuards(StellarAuthGuard)
+  deleteAccountsByAddressSharedAppsById(@Param('id') id: string, @StellarAddress() wallet: string, @IpHash() ipHash: string) {
+    return this.svc.deleteAccountsByAddressSharedAppsById(id, wallet, ipHash)
+  }
+
   @Get('accounts/:address/recurring')
   @UseGuards(StellarAuthGuard)
   getAccountsByAddressRecurring(@StellarAddress() wallet: string) {

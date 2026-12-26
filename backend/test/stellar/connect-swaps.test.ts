@@ -11,6 +11,7 @@ import { developers } from '../../src/service/admin/developers'
 import { hashKey } from '../../src/service/connect/connect'
 import { stellarNet } from '../../src/service/stellar/net'
 import { swapsTick } from '../../src/service/connect/swaps'
+import { bridgeTick, fundBridge } from '../../src/service/stellar/bridge'
 
 const pay = vi.hoisted(() => vi.fn())
 vi.mock('../../src/service/stellar/core', async (orig) => ({ ...(await orig<typeof import('../../src/service/stellar/core')>()), paymasterTransfer: pay }))
@@ -32,8 +33,9 @@ const tokens = [
 ]
 const quotes: Record<string, any>[] = []
 const made = new Set<string>()
-const address = () => {
-  const a = `dep-${Date.now()}-${++n}`
+const address = (stellar: boolean) => {
+  n++
+  const a = stellar ? Keypair.random().publicKey() : `dep-${Date.now()}-${n}`
   made.add(a)
   return a
 }
@@ -62,6 +64,7 @@ const clean = async () => {
   await ctx.db.query('delete from webhook_deliveries where url = $1', [HOOK])
   for (const t of ['app_swaps', 'dev_usage']) await ctx.db.query(`delete from ${t} where app_id = any($1)`, [[APP, OTHER]])
   await ctx.db.query('delete from bridge_in_orders where address = $1', [WALLET])
+  await ctx.db.query('delete from bridge_orders where via_app_id = any($1)', [[APP, OTHER]])
   await ctx.db.query('delete from stellar_accounts where address = $1', [WALLET])
   await ctx.db.query('delete from dev_apps where id = any($1)', [[APP, OTHER]])
 }
@@ -74,7 +77,7 @@ beforeAll(async () => {
       const b = JSON.parse(String(init!.body))
       quotes.push(b)
       if (refuse) return Response.json({ message: refuse }, { status: 400 })
-      return Response.json({ quote: { amountIn: b.amount, amountInUsd: '10', amountOut: '49500000', amountOutUsd: usdOut, minAmountOut: '49000000', timeEstimate: 30, ...(b.dry ? {} : { depositAddress: address(), ...(b.depositMode === 'MEMO' ? { depositMemo: String(n) } : {}) }) } })
+      return Response.json({ quote: { amountIn: b.amount, amountInUsd: '10', amountOut: '49500000', amountOutUsd: usdOut, minAmountOut: '49000000', timeEstimate: 30, ...(b.dry ? {} : { depositAddress: address(b.depositMode === 'MEMO'), ...(b.depositMode === 'MEMO' ? { depositMemo: String(n) } : {}) }) } })
     }
     if (u.pathname === '/v0/deposit/submit') return Response.json({})
     // Other tests leave open orders in a shared database: only this file's deposits are ever paid.
@@ -214,6 +217,53 @@ describe('a swap', () => {
     expect(pay.mock.calls[0]!.slice(2, 4)).toEqual([WALLET, 48351500n])
     expect((await call('GET', `/swaps/${s.id}`)).json.swap).toMatchObject({ status: 'completed', depositTx: '0xin', deliveredTx: 'creditTx', to: { address: WALLET, amount: '4.83515' } })
     expect((await names(s.id)).at(-1)).toBe('swap.completed')
+  })
+
+  describe('out of a Klyro account', () => {
+    const out = (over: Record<string, unknown> = {}) => ({ from: { chain: 'stellar', asset: 'USDC' }, to: { chain: 'monad', asset: 'MON', address: EVM }, amount: '10', refundTo: WALLET, ...over })
+    const order = async (id: string) => (await ctx.db.query('select b.* from bridge_orders b join app_swaps s on s.bridge_out_id = b.id where s.id = $1', [id])).rows[0]
+
+    it('is a payment request for the amount and the fee, with no deposit address', async () => {
+      // 0.3% of 10 and 0.10.
+      expect((await call('POST', '/swaps/quote', ask(out()))).json.quote).toMatchObject({ pay: { asset: 'USDC', amount: '10.13', fee: '0.13' }, likelySecs: 150 })
+      const s = await open(out())
+      expect(quotes.at(-1)).toMatchObject({ dry: false, depositMode: 'MEMO', amount: '100000000', refundTo: PAYMASTER.publicKey(), recipient: EVM })
+      expect(s).toMatchObject({ deposit: null, refundTo: WALLET, pay: { asset: 'USDC', amount: '10.13', fee: '0.13' } })
+      expect((await ctx.db.query('select status, to_address, amount from payment_requests where id = $1', [s.pay.requestId])).rows[0]).toEqual({ status: 'open', to_address: PAYMASTER.publicKey(), amount: '10.13' })
+      expect((await call('POST', '/swaps/quote', ask(out({ to: { chain: 'stellar', asset: 'XLM', address: G } })))).json.code).toBe('unsupported_asset')
+      expect((await call('POST', '/swaps/quote', ask(out({ refundTo: StrKey.encodeContract(Keypair.random().rawPublicKey()) })))).json.code).toBe('bad_address')
+    })
+
+    it('is paid once, belongs to whoever paid, and completes with its delivery', async () => {
+      const s = await open(out())
+      const payer = StrKey.encodeContract(Keypair.random().rawPublicKey())
+      pay.mockReset()
+      pay.mockResolvedValue({ hash: 'toBridge', ledger: 1, feeCharged: '0' })
+      await ctx.db.query("update payment_requests set status = 'paid', paid_tx = 'userTx' where id = $1", [s.pay.requestId])
+      await Promise.all([fundBridge(ctx, s.pay.requestId, payer), fundBridge(ctx, s.pay.requestId, payer)])
+      expect(pay).toHaveBeenCalledTimes(1)
+      expect(pay.mock.calls[0]![3]).toBe(100000000n)
+      const o = await order(s.id)
+      expect(o.address).toBe(payer)
+      expect((await call('POST', `/swaps/${s.id}/cancel`)).json.code).toBe('not_cancellable')
+      made.add(o.deposit_address)
+      bridge = { status: 'SUCCESS', swapDetails: { destinationChainTxHashes: [{ hash: '0xmon' }], amountOutFormatted: '990' } }
+      await Promise.all([bridgeTick(ctx), swapsTick(ctx)])
+      await swapsTick(ctx)
+      expect((await call('GET', `/swaps/${s.id}`)).json.swap).toMatchObject({ status: 'completed', depositTx: 'userTx', deliveredTx: '0xmon', to: { amount: '990' } })
+      expect((await names(s.id)).at(-1)).toBe('swap.completed')
+    })
+
+    it('can be cancelled before it is paid, and then can not be', async () => {
+      const s = await open(out())
+      expect((await call('POST', `/swaps/${s.id}/cancel`)).json.swap).toMatchObject({ status: 'cancelled', error: expect.stringContaining('no longer') })
+      expect((await ctx.db.query('select status from payment_requests where id = $1', [s.pay.requestId])).rows[0].status).toBe('cancelled')
+      pay.mockReset()
+      expect(await fundBridge(ctx, s.pay.requestId, WALLET)).toBeNull()
+      await later(s.id)
+      await swapsTick(ctx)
+      expect(await names(s.id)).toEqual(['swap.cancelled'])
+    })
   })
 
   it('can be cancelled until it is paid, and still follows a late payment', async () => {

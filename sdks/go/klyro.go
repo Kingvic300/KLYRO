@@ -180,7 +180,7 @@ func (c *Client) QuoteSwap(ctx context.Context, body Params) (Result, error) {
 	return c.Request(ctx, "POST", "/v1/connect/swaps/quote", nil, body)
 }
 
-// CreateSwap: opens a swap: the user pays `swap.deposit` from their own wallet.
+// CreateSwap: opens a swap: the user pays `swap.deposit` from their own wallet, or approves `swap.pay` from a Klyro account.
 func (c *Client) CreateSwap(ctx context.Context, body Params) (Result, error) {
 	return c.Request(ctx, "POST", "/v1/connect/swaps", nil, body)
 }
@@ -203,6 +203,66 @@ func (c *Client) SubmitSwapDeposit(ctx context.Context, id string, body Params) 
 // CancelSwap: stops a swap nobody has paid.
 func (c *Client) CancelSwap(ctx context.Context, id string) (Result, error) {
 	return c.Request(ctx, "POST", "/v1/connect/swaps/"+url.PathEscape(id)+"/cancel", nil, nil)
+}
+
+// BillProducts: what can be bought: query `category` (airtime, data, electricity or cable).
+func (c *Client) BillProducts(ctx context.Context, query Params) (Result, error) {
+	return c.Request(ctx, "GET", "/v1/connect/bills/products", query, nil)
+}
+
+// VerifyBillCustomer: the name on a meter or smartcard: `productId`, `customerId`.
+func (c *Client) VerifyBillCustomer(ctx context.Context, body Params) (Result, error) {
+	return c.Request(ctx, "POST", "/v1/connect/bills/verify", nil, body)
+}
+
+// CreateBill: opens a bill. The user approves `pay`, or you fund `deposit`.
+func (c *Client) CreateBill(ctx context.Context, body Params) (Result, error) {
+	return c.Request(ctx, "POST", "/v1/connect/bills", nil, body)
+}
+
+// GetBill: one bill, with its ways to pay while it is open.
+func (c *Client) GetBill(ctx context.Context, id string) (Result, error) {
+	return c.Request(ctx, "GET", "/v1/connect/bills/"+url.PathEscape(id), nil, nil)
+}
+
+// ListBills: your bills.
+func (c *Client) ListBills(ctx context.Context, customerRef string) (Result, error) {
+	return c.Request(ctx, "GET", "/v1/connect/bills", Params{"customerRef": customerRef}, nil)
+}
+
+// CancelBill: stops a bill nobody has paid.
+func (c *Client) CancelBill(ctx context.Context, id string) (Result, error) {
+	return c.Request(ctx, "POST", "/v1/connect/bills/"+url.PathEscape(id)+"/cancel", nil, nil)
+}
+
+// CreateSchedule: proposes a payment that repeats. The user approves it once in the Klyro popup.
+func (c *Client) CreateSchedule(ctx context.Context, body Params) (Result, error) {
+	return c.Request(ctx, "POST", "/v1/connect/schedules", nil, body)
+}
+
+// GetSchedule: one schedule and what it has paid.
+func (c *Client) GetSchedule(ctx context.Context, id string) (Result, error) {
+	return c.Request(ctx, "GET", "/v1/connect/schedules/"+url.PathEscape(id), nil, nil)
+}
+
+// ListSchedules: your schedules.
+func (c *Client) ListSchedules(ctx context.Context, customerRef string) (Result, error) {
+	return c.Request(ctx, "GET", "/v1/connect/schedules", Params{"customerRef": customerRef}, nil)
+}
+
+// CancelSchedule: stops a schedule: no more payments go out.
+func (c *Client) CancelSchedule(ctx context.Context, id string) (Result, error) {
+	return c.Request(ctx, "POST", "/v1/connect/schedules/"+url.PathEscape(id)+"/cancel", nil, nil)
+}
+
+// AccountBalance: the balance of an account its owner shared with your app.
+func (c *Client) AccountBalance(ctx context.Context, address string) (Result, error) {
+	return c.Request(ctx, "GET", "/v1/connect/accounts/"+url.PathEscape(address)+"/balance", nil, nil)
+}
+
+// AccountHistory: its payments, newest first: query `before`, `limit`.
+func (c *Client) AccountHistory(ctx context.Context, address string, query Params) (Result, error) {
+	return c.Request(ctx, "GET", "/v1/connect/accounts/"+url.PathEscape(address)+"/history", query, nil)
 }
 
 // NairaRate: naira per USDC now, Klyro's fee and the limits.

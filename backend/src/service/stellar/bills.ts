@@ -16,10 +16,10 @@ import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { textLinkedPhone } from './phones'
 import type { Ctx } from '../../configuration/context'
-import { unavailable } from '../../exception/errors'
+import { ApiError, bad, notFound, unavailable } from '../../exception/errors'
 import { paymasterTransfer } from './core'
 import { refundToWallet } from './deposits'
-import { toUnits } from './actions'
+import { fromUnits, toUnits } from './actions'
 import { stellarNet } from './net'
 
 export type Category = 'airtime' | 'data' | 'electricity' | 'tv'
@@ -241,6 +241,31 @@ export async function findProduct(p: BillsProvider, id: string) {
   return null
 }
 
+/** What a bill costs, after checking the product, the amount and the customer's number. Shared by the app and Connect. */
+export async function priceBill(ctx: Ctx, i: { productId: string; customerId: string; amountNgn?: number }) {
+  const provider = billsProvider(ctx)
+  if (!provider || !stellarNet(ctx)) throw unavailable('Bills are not enabled on this deployment.', 'not_configured')
+  const product = await findProduct(provider, i.productId)
+  if (!product) throw notFound('No such product.')
+  const amountNgn = product.amountNgn ?? i.amountNgn
+  if (!amountNgn) throw bad('Enter an amount.')
+  if (provider.name === 'linq' && (amountNgn < 100 || amountNgn > 50_000)) throw bad('Airtime is ₦100 to ₦50,000.')
+  return { provider, product, amountNgn, ...(await billUsdc(ctx, provider, amountNgn)) }
+}
+
+/** Refuses a customer number the provider does not know. */
+export async function checkCustomer(p: BillsProvider, product: Product, customerId: string) {
+  const name = await p.verify(product, customerId)
+  if (!name) throw new ApiError(422, 'invalid_customer', product.customer === 'meter' ? 'That meter number was not found.' : product.customer === 'smartcard' ? 'That smartcard number was not found.' : 'That phone number is not valid.')
+  return name
+}
+
+/** Naira to USDC at the provider's rate, rounded up to the cent. */
+async function billUsdc(ctx: Ctx, p: BillsProvider, amountNgn: number) {
+  const rate = p.rate ? await p.rate() : ctx.cfg.NGN_PER_USD
+  return { rate, amountUsdc: (Math.ceil((amountNgn / rate) * 100) / 100).toFixed(2) }
+}
+
 /** NGN -> USDC at NGN_PER_USD, rounded up to the cent. */
 export const ngnToUsdc = (ctx: Ctx, ngn: number) => (Math.ceil((ngn / ctx.cfg.NGN_PER_USD) * 100) / 100).toFixed(2)
 
@@ -248,7 +273,9 @@ export const ngnToUsdc = (ctx: Ctx, ngn: number) => (Math.ceil((ngn / ctx.cfg.NG
 
 /** Called when a payment request is paid. Buys the bill, or refunds the USDC. */
 /** An electricity token, texted to the wallet's linked number so it can be typed into the meter without opening Klyro. */
-function textToken(ctx: Ctx, o: { address: string; paid_by?: string | null; product_name: string; customer_id: string; amount_ngn: number }, token: string) {
+async function textToken(ctx: Ctx, o: Record<string, any>, token: string) {
+  // Paid by an app's own deposit: the app shows its user the token.
+  if (o.deposit_tx) return
   return textLinkedPhone(ctx, o.paid_by ?? o.address, `Klyro: your ${o.product_name} token for meter ${o.customer_id} (N${Number(o.amount_ngn).toLocaleString()}) is ${token}`)
 }
 
@@ -256,9 +283,27 @@ export async function fulfilBill(ctx: Ctx, requestId: string, payer: string) {
   const { rows } = await ctx.db.query(`update bill_orders set status = 'paid', paid_by = $2, updated_at = now() where request_id = $1 and status = 'awaiting_payment' returning *`, [requestId, payer])
   const o = rows[0]
   if (!o) return null
+  const r = await buyBill(ctx, o)
+  if (o.app_id) await import('../connect/bills').then((m) => m.tellBills(ctx, o.id))
+  return r
+}
+
+/** The Linq customer a bill is bought for: the wallet's own, or the app's customer. */
+async function linqCustomer(ctx: Ctx, o: Record<string, any>): Promise<string | undefined> {
+  const { rows } = o.app_id
+    ? await ctx.db.query('select linq_ref as ref from connect_naira_customers where app_id = $1 and customer_ref = $2 and verified_at is not null', [o.app_id, o.app_customer_ref])
+    : await ctx.db.query('select customer_ref as ref from linq_customers where address = $1 and verified_at is not null', [o.address])
+  return rows[0]?.ref
+}
+
+/** What was paid for a bill, and goes back if it fails. A deposit from an app brought Klyro's fee as well. */
+export const billPaid = (o: Record<string, any>) => toUnits(o.amount_usdc) + (o.deposit_tx && o.fee_usdc ? toUnits(o.fee_usdc) : 0n)
+
+/** Buys a bill that was just claimed as paid, or refunds it. Call once per bill. */
+export async function buyBill(ctx: Ctx, o: Record<string, any>) {
   const p = billsProvider(ctx)
   const product = p ? await findProduct(p, o.product_id) : null
-  const customerRef = p?.needsCustomer ? (await ctx.db.query('select customer_ref from linq_customers where address = $1 and verified_at is not null', [o.address])).rows[0]?.customer_ref : undefined
+  const customerRef = p?.needsCustomer ? await linqCustomer(ctx, o) : undefined
   let result: Awaited<ReturnType<BillsProvider['purchase']>>
   try {
     result =
@@ -290,7 +335,7 @@ async function refundBill(ctx: Ctx, o: Record<string, any>, error: string) {
   if (!claim) return { status: 'failed' as const, error } // someone else already handled it
   const n = stellarNet(ctx)!
   try {
-    const r = await refundToWallet(ctx, n, n.usdcSac, o.paid_by ?? o.address, toUnits(o.amount_usdc), claim)
+    const r = await refundToWallet(ctx, n, n.usdcSac, o.paid_by ?? o.address, billPaid(o), claim)
     await ctx.db.query(`update bill_orders set status = 'refunded', refund_tx = $2, updated_at = now() where id = $1`, [o.id, r.hash])
     await ctx.db.query(`update payment_requests set status = 'refunded' where id = $1`, [o.request_id])
     return { status: 'refunded' as const, error }
@@ -308,7 +353,7 @@ async function expireUnpaid(ctx: Ctx) {
   await ctx.db.query(
     `update bill_orders b set status = 'expired', error = 'Never paid, so nothing was charged.', updated_at = now()
        from payment_requests r
-      where r.id = b.request_id and b.status = 'awaiting_payment' and r.status not in ('paid', 'pending') and r.expires_at < now() - interval '1 day'`,
+      where r.id = b.request_id and b.status = 'awaiting_payment' and r.status not in ('paid', 'pending') and r.expires_at < now() - (case when b.app_id is null then interval '1 day' else interval '10 minutes' end)`,
   )
 }
 
@@ -320,22 +365,27 @@ export async function billsTick(ctx: Ctx) {
     `update bill_orders set error = 'This bill has been waiting for over a day. Klyro support is checking it by hand; your money is safe.', updated_at = now()
       where status = 'paid' and error is null and created_at < now() - interval '1 day'`,
   )
+  await import('../connect/bills').then((m) => m.tellBills(ctx))
   const p = billsProvider(ctx)
   if (!p?.status) return
   const { rows } = await ctx.db.query(
-    `select b.*, c.customer_ref from bill_orders b left join linq_customers c on c.address = b.address
+    `select b.*, case when b.app_id is null then c.customer_ref else k.linq_ref end as customer_ref from bill_orders b
+       left join linq_customers c on c.address = b.address
+       left join connect_naira_customers k on k.app_id = b.app_id and k.customer_ref = b.app_customer_ref
      where b.status = 'paid' and b.provider_ref is not null order by b.updated_at limit 20`,
   )
   for (const o of rows) {
+    // Whose timeline shows it. An app's own deposit is nobody's: the app hears by webhook.
+    const who = o.app_id ? (o.deposit_tx ? null : o.paid_by) : o.address
     try {
       const s = await p.status(o.provider_ref, o.customer_ref ?? '')
       if (s.state === 'delivered') {
         const { rowCount } = await ctx.db.query(`update bill_orders set status = 'delivered', token = $2, error = null, updated_at = now() where id = $1 and status = 'paid'`, [o.id, s.token ?? null])
-        if (rowCount) await ctx.db.query(`insert into stellar_events (address, kind, title, detail, status) values ($1, 'bill', $2, $3, 'confirmed')`, [o.address, `${o.product_name} delivered: ₦${Number(o.amount_ngn).toLocaleString()}`, JSON.stringify({ orderId: o.id })])
+        if (rowCount && who) await ctx.db.query(`insert into stellar_events (address, kind, title, detail, status) values ($1, 'bill', $2, $3, 'confirmed')`, [who, `${o.product_name} delivered: ₦${Number(o.amount_ngn).toLocaleString()}`, JSON.stringify({ orderId: o.id })])
         if (rowCount && s.token) await textToken(ctx, o, s.token)
       } else if (s.state === 'failed') {
         const r = await refundBill(ctx, o, s.error)
-        await ctx.db.query(`insert into stellar_events (address, kind, title, detail, status) values ($1, 'bill', $2, $3, 'failed')`, [o.address, r.status === 'refunded' ? `${o.product_name} failed; ${o.amount_usdc} USDC refunded` : `${o.product_name} failed: ${s.error}`, JSON.stringify({ orderId: o.id, error: s.error })])
+        if (who) await ctx.db.query(`insert into stellar_events (address, kind, title, detail, status) values ($1, 'bill', $2, $3, 'failed')`, [who, r.status === 'refunded' ? `${o.product_name} failed; ${fromUnits(billPaid(o))} USDC refunded` : `${o.product_name} failed: ${s.error}`, JSON.stringify({ orderId: o.id, error: s.error })])
       } else {
         await ctx.db.query(`update bill_orders set updated_at = now() where id = $1`, [o.id])
       }
@@ -343,6 +393,7 @@ export async function billsTick(ctx: Ctx) {
       ctx.log.warn({ order: o.id, err: (e as Error).message }, 'bill status check failed')
     }
   }
+  if (rows.some((o) => o.app_id)) await import('../connect/bills').then((m) => m.tellBills(ctx))
 }
 
 /* ---------------------------------------------------------------- routes */

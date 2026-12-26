@@ -117,7 +117,7 @@ class Klyro:
         return self.request('POST', '/v1/connect/swaps/quote', body=body)
 
     def create_swap(self, body: dict) -> dict:
-        """Opens a swap: the user pays `swap.deposit` from their own wallet."""
+        """Opens a swap: the user pays `swap.deposit` from their own wallet, or approves `swap.pay` from a Klyro account."""
         return self.request('POST', '/v1/connect/swaps', body=body)
 
     def get_swap(self, id: str) -> dict:
@@ -135,6 +135,54 @@ class Klyro:
     def cancel_swap(self, id: str) -> dict:
         """Stops a swap nobody has paid."""
         return self.request('POST', f'/v1/connect/swaps/{_seg(id)}/cancel')
+
+    def bill_products(self, query: dict) -> dict:
+        """What can be bought: query `category` (airtime, data, electricity or cable)."""
+        return self.request('GET', '/v1/connect/bills/products', query=query)
+
+    def verify_bill_customer(self, body: dict) -> dict:
+        """The name on a meter or smartcard: `productId`, `customerId`."""
+        return self.request('POST', '/v1/connect/bills/verify', body=body)
+
+    def create_bill(self, body: dict) -> dict:
+        """Opens a bill. The user approves `pay`, or you fund `deposit`."""
+        return self.request('POST', '/v1/connect/bills', body=body)
+
+    def get_bill(self, id: str) -> dict:
+        """One bill, with its ways to pay while it is open."""
+        return self.request('GET', f'/v1/connect/bills/{_seg(id)}')
+
+    def list_bills(self, customer_ref: Optional[str] = None) -> dict:
+        """Your bills."""
+        return self.request('GET', '/v1/connect/bills', query={'customerRef': customer_ref})
+
+    def cancel_bill(self, id: str) -> dict:
+        """Stops a bill nobody has paid."""
+        return self.request('POST', f'/v1/connect/bills/{_seg(id)}/cancel')
+
+    def create_schedule(self, body: dict) -> dict:
+        """Proposes a payment that repeats. The user approves it once in the Klyro popup."""
+        return self.request('POST', '/v1/connect/schedules', body=body)
+
+    def get_schedule(self, id: str) -> dict:
+        """One schedule and what it has paid."""
+        return self.request('GET', f'/v1/connect/schedules/{_seg(id)}')
+
+    def list_schedules(self, customer_ref: Optional[str] = None) -> dict:
+        """Your schedules."""
+        return self.request('GET', '/v1/connect/schedules', query={'customerRef': customer_ref})
+
+    def cancel_schedule(self, id: str) -> dict:
+        """Stops a schedule: no more payments go out."""
+        return self.request('POST', f'/v1/connect/schedules/{_seg(id)}/cancel')
+
+    def account_balance(self, address: str) -> dict:
+        """The balance of an account its owner shared with your app."""
+        return self.request('GET', f'/v1/connect/accounts/{_seg(address)}/balance')
+
+    def account_history(self, address: str, query: dict) -> dict:
+        """Its payments, newest first: query `before`, `limit`."""
+        return self.request('GET', f'/v1/connect/accounts/{_seg(address)}/history', query=query)
 
     def naira_rate(self) -> dict:
         """Naira per USDC now, Klyro's fee and the limits."""

@@ -71,10 +71,14 @@ async function settle(ctx: Ctx, kind: string, id: string, f: 'sent' | 'dead', ha
     const o = (await q(`select * from bill_orders where id = $1 and status = 'failed' and refund_tx is null`, [id])).rows[0]
     if (!o) return
     let tx = hash
-    if (f === 'dead') tx = (await refundToWallet(ctx, n, n.usdcSac, o.paid_by ?? o.address, toUnits(o.amount_usdc), await track(ctx, `bill-refund:${id}`))).hash
+    const { billPaid } = await import('./bills')
+    if (f === 'dead') tx = (await refundToWallet(ctx, n, n.usdcSac, o.paid_by ?? o.address, billPaid(o), await track(ctx, `bill-refund:${id}`))).hash
     await q(`update bill_orders set status = 'refunded', refund_tx = $2, updated_at = now() where id = $1`, [id, tx])
     await q(`update payment_requests set status = 'refunded' where id = $1`, [o.request_id])
     await q(`update payouts set done = true where key = $1`, [`bill-refund:${id}`])
+  } else if (kind === 'bill-forward') {
+    const m = await import('../connect/bills')
+    await (f === 'sent' ? m.buyForwarded(ctx, id, hash) : m.forwardAgain(ctx, id))
   } else if (kind === 'cashout-deposit') {
     const o = (await q(`select c.*, r.paid_by from cashout_orders c join payment_requests r on r.id = c.request_id where c.id = $1 and c.deposit_tx = 'sending'`, [id])).rows[0]
     if (!o) return

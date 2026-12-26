@@ -243,6 +243,8 @@ Requests:
 | `{ action: 'sign', message }` | `{ address, message, publicKey, assertion }` |
 | `{ action: 'session', sessionKey, asset, limit, hours, recipient?, label? }` | `{ address, expiresAt }` |
 | `{ action: 'cashout', amount?, asset?: 'USDC' }` | `{ status, orderId }` |
+| `{ action: 'schedule', scheduleId }` | `{ address, scheduleId }`: they approved a schedule your server proposed (see Schedules) |
+| `{ action: 'share' }` | `{ address }`: your server can now read their balance and payments (see Balance and history) |
 
 Errors reject with `code`: `declined` (the user said no), `cancelled` (they closed the window), `popup_blocked`.
 
@@ -340,12 +342,63 @@ Your user pays a one-time deposit address from any wallet; the coin they want ar
 - `amount` is what the user sends, as decimal text ("25.5"). `slippageBps` is 10 to 500, 100 (1%) if left out.
 - `refundTo` is the user's own address on the `from` network. If the swap can't finish, the coins go back there, less the network's fee. Never use an exchange's deposit address.
 - Paying a Klyro user: set `to` to `{ chain: "stellar", asset: "USDC", address }`, where `address` is their Klyro account (C...) or Klyro ID. No trustline is needed. Klyro's fee is `klyroFeeUsdc` in the quote, and the amounts in the quote and the swap already have it taken off. `from` must be another network; from Stellar, pay them with a transfer or /payouts/klyro.
-- Any other Stellar address must be a regular account (G...) that exists, and needs the USDC trustline to receive USDC. `refundTo` on Stellar must be one too: refunds can't go to a contract account, so a Klyro user's Stellar balance can't be the `from` side yet.
+- Any other Stellar address must be a regular account (G...) that exists, and needs the USDC trustline to receive USDC. `refundTo` on Stellar must be one too: or a Klyro account, which pays as described next.
+- Paying out of a Klyro account: set `from` to `{ chain: "stellar", asset: "USDC" }` (or `"XLM"`) and `refundTo` to the user's Klyro account (C...) or Klyro ID. Then `swap.deposit` is null and `swap.pay` is `{ requestId, asset, amount, fee }`: open the popup with `{ action: "pay", requestId: swap.pay.requestId }`. `pay.amount` is `amount` plus Klyro's `pay.fee`. `to` must be another network. If the swap fails, everything goes back to the account that paid, fee included. For every other swap `pay` is null.
 - The user sends exactly `deposit.amount` to `deposit.address` before `expiresAt`. When `deposit.memo` is set (always on Stellar), they must include it as the memo. Without it the money can be lost.
 - The amount delivered is at least `to.minAmount`, or the swap is refunded. `to.amount` is what was delivered, set when it is `completed`.
 - Statuses: `awaiting_deposit`, `processing`, `incomplete` (too little was sent: send the rest before `expiresAt`, or it is refunded), `completed`, `refunded`, `failed`, `expired`, `cancelled`. Done means `completed`, which always has `deliveredTx`.
 - A payment that reaches the deposit address after the swap expired or was cancelled is still swapped or refunded, and the status changes. So handle `swap.completed` and `swap.refunded` for those too.
-- `timeEstimateSecs` is the swap network's own estimate and is often too short. Real swaps into Monad and Base took about 1.5 to 2.5 minutes; Bitcoin takes 20 to 60. Tell users minutes, not seconds.
+- Show users `likelySecs` from the quote. `timeEstimateSecs` is the swap network's own estimate and is often too short: it leaves out waiting for the payment and paying out. Real swaps into Monad and Base took about 1.5 to 2.5 minutes; Bitcoin takes 20 to 60. Tell users minutes, not seconds.
+
+## Bills (airtime and other bills)
+
+You open a bill and get two ways to pay it. The first one paid counts and closes the other; Klyro then buys the bill.
+
+| Call | Body or query | Returns |
+| --- | --- | --- |
+| GET /v1/connect/bills/products?category= | `airtime`, `data`, `electricity` or `cable` | `{ ngnPerUsdc, needsCustomer, items: [{ id, category, name, provider, amountNgn, customer }] }`. `amountNgn` is null when you choose the amount. `customer` says what `customerId` is: `phone`, `meter` or `smartcard` |
+| POST /v1/connect/bills/verify | `{ productId, customerId }` | `{ name }`, the name on a meter or smartcard. Show it before charging |
+| POST /v1/connect/bills | `{ productId, customerId, amountNgn?, idempotencyKey, customerRef?, metadata? }` | `{ bill, pay, deposit, replayed }` |
+| GET /v1/connect/bills/:id | | `{ bill, pay, deposit }`. `pay` and `deposit` are null once it is paid or closed |
+| GET /v1/connect/bills?customerRef= | | `{ items }`, your latest 100 |
+| POST /v1/connect/bills/:id/cancel | | `{ bill }`. Only before it is paid |
+
+- Today only `airtime` has products: ₦100 to ₦50,000. An empty `items` means that category isn't on. Read the list; don't hard-code it.
+- When `needsCustomer` is true, `customerRef` must be a user you verified with POST /naira/customers (else `400 customer_not_verified`).
+- **`pay`**: `{ requestId, url, asset, amount }`, for a user with a Klyro account. Open the popup with `{ action: "pay", requestId }`, or send them to `url`. No Klyro fee is added.
+- **`deposit`**: `{ address, memo, muxed, asset, amount, klyroFeeUsdc, refundTo }`, paid from your own Stellar wallet: send exactly `amount` USDC with the memo (as an ID memo), or to `muxed`. It includes Klyro's 0.5%. Too little, another asset or a late deposit is sent back to `refundTo`, your settlement address; any extra is too.
+- A bill is open for 30 minutes (`expiresAt`).
+- Statuses: `awaiting_payment`, `processing`, `delivered`, `refunding`, `refunded`, `expired`, `cancelled`. Give value on `delivered`. `bill.token` is an electricity token: show it to the user.
+- If the provider fails, everything goes back to the Klyro account that paid, or for a deposit to `refundTo`, fee included.
+
+## Schedules (the same payment, repeated)
+
+Your server proposes a schedule, the person approves it once in the popup, and Klyro sends each payment on time.
+
+| Call | Body or query | Returns |
+| --- | --- | --- |
+| POST /v1/connect/schedules | `{ to, asset, amount, everySecs, payments, label, idempotencyKey, customerRef?, metadata? }` | `{ schedule, replayed }` |
+| GET /v1/connect/schedules/:id | | `{ schedule }` |
+| GET /v1/connect/schedules?customerRef= | | `{ items }`, your latest 100 |
+| POST /v1/connect/schedules/:id/cancel | | `{ schedule }`. No more payments go out |
+
+- `to` is the Stellar address that is paid (G... or C...; a G address needs the USDC trustline for USDC). `asset` is `USDC` or `XLM`. `everySecs` is at least 3600. `label` is what the person sees.
+- At most 29 days from the first payment to the last (`400 schedule_too_long`). For longer, propose a new one when this ends.
+- Then open the popup with `{ action: "schedule", scheduleId }`. It resolves with `{ address, scheduleId }`. A proposal waits one day. The first payment goes out about a minute after approval.
+- The account's contract holds it to `to` and to `schedule.total`: it can't pay anyone else or take more.
+- Webhooks: `schedule.approved`, `schedule.paid` (book it once by `data.lastTx`), `schedule.failed` (usually too little money; Klyro tries again every hour until it goes through or the approval ends), `schedule.completed`, `schedule.cancelled` (by you or by the person), `schedule.expired`.
+
+## Balance and history of a Klyro account
+
+Only for accounts whose owner agreed: open the popup with `{ action: "share" }`, which resolves with `{ address }`. They can take it back in Klyro at any time, and calls then answer `403 not_shared`.
+
+| Call | Query | Returns |
+| --- | --- | --- |
+| GET /v1/connect/accounts/:address/balance | | `{ address, balances: { USDC, XLM } }` |
+| GET /v1/connect/accounts/:address/history | `before?`, `limit?` (1 to 100, 50 if left out) | `{ address, items: [{ hash, direction, asset, amount, counterparty, at }], before }`, newest first |
+
+- `:address` can be a Klyro ID. For the next page send `before` from the last answer; null means no more.
+- Names, notes, bills and bank details are never included.
 
 ## Move USDC between chains (any wallet, no API key)
 
@@ -390,6 +443,8 @@ Set an https webhook URL for the app in the console. The body is JSON `{ "event"
 | `klyro.payout.<status>` | The payout to a Klyro user (refunds too: `requestId` is set) |
 | `cashout.<status>` | A cash-out opened from your app's `cashOut()` |
 | `swap.<status>` | The swap |
+| `bill.<status>` | The bill |
+| `schedule.<event>` | The schedule: `approved`, `paid`, `failed`, `completed`, `cancelled`, `expired` |
 
 `memo` is always the request's own (the transaction has none). Deprecated in `payment.confirmed`, still sent until at least 2027-03-05: `amount` (= `paidAmount`: it meant what was paid here, unlike the API) and `received` (= `receivedAmount`). New fields and events can appear at any time; ignore what you don't know.
 
@@ -450,7 +505,7 @@ app.post('/klyro/webhook', express.raw({ type: 'application/json' }), (req, res)
 - Naira orders: from `minNgn` to `maxNgn` on /naira/rate. The naira provider also refuses an order above 1,000 USDC. Naira payouts: from ₦1,000 to ₦500,000 each. Split larger amounts.
 - Klyro's fee, taken inside the payment: 0.5% of the USDC on naira collections (the live value is `feeBps` on /naira/rate), and 0.5% on naira payouts, at most 5 USDC (the exact fee is `klyroFeeUsdc` on each payout). Read them instead of hard-coding.
 - API calls are free (rate limited). There is no developer balance and nothing to top up: Klyro's fee is a percentage taken inside each payment.
-- Payment requests: Klyro's 0.5% per payment, paid as `feePaidBy` says (above). Payouts to Klyro users: no fee. Swaps: no Klyro fee, except into a Klyro account (`klyroFeeUsdc` in the quote).
+- Payment requests: Klyro's 0.5% per payment, paid as `feePaidBy` says (above). Payouts to Klyro users: no fee. Swaps: no Klyro fee, except into a Klyro account (`klyroFeeUsdc` in the quote) or out of one (`pay.fee`). Bills: no fee when the user pays from their Klyro account; 0.5%, at most 5 USDC, when you pay by deposit. Schedules: you receive the full amount, and the person pays 0.01 USDC for each payment.
 
 ## API keys
 
@@ -471,6 +526,10 @@ Per app, counted in fixed windows. Over a limit, the API answers `429` with code
 | POST /payouts/klyro | 600 an hour |
 | POST /swaps/quote | 1,200 an hour |
 | POST /swaps | 300 an hour |
+| POST /bills, POST /bills/verify | 300 an hour each |
+| POST /schedules | 300 an hour |
+| GET /accounts/:address/balance | 1,200 an hour |
+| GET /accounts/:address/history | 600 an hour |
 
 ## Errors
 
@@ -495,7 +554,11 @@ Every error is JSON `{ "error": "<for people>", "code": "<for code>" }` with a m
 | 409 | `fee_above_limit` | Fees are above your `maxFee`: show the new price |
 | 409 | `not_ready` | Circle hasn't signed the transfer yet; try the claim again shortly |
 | 400 | `not_a_transfer` | That transaction isn't a USDC transfer that can be claimed here |
-| 409 | `not_cancellable` | The swap was already paid |
+| 400 or 409 | `not_cancellable` | The swap, bill or schedule was already paid or has ended |
+| 422 | `invalid_customer` | The provider doesn't know that phone, meter or smartcard number |
+| 400 | `schedule_too_long` | A schedule lasts at most 29 days |
+| 409 | `schedule_closed` | The schedule was already approved, cancelled or expired |
+| 403 | `not_shared` | The owner hasn't shared that account with your app |
 | 503 | `swaps_off` | Swaps aren't available on this deployment |
 | 422 or 503 | `bridge_refused`, `bridge_unavailable` | No route to that network right now; retry shortly, or leave out `settle` to receive USDC on Stellar |
 | 400 | `customer_not_verified` | Verify the customer with POST /naira/customers first |
@@ -527,6 +590,7 @@ Popup errors (the promise rejects with `code`): `declined` (the user said no), `
 
 - Dated changes to amounts, fees, fields and webhooks: https://klyro.usestakesync.xyz/changelog. Changes to amounts, fees or what a field means are announced there at least 30 days ahead; deprecated fields keep working for at least 90 days.
 - Latest (2026-12-26): swaps, any coin to any coin across networks (`/v1/connect/swaps`), with `swap.<status>` webhooks. Naira orders can be delivered on 15 other networks with `settle`; new `GET /naira/networks` and `GET /naira/quote`. `GET /naira/rate` answers at once with a rate up to about 30 seconds old; orders are still priced live. The docs and every public page answer AI assistants in plain text at the same address.
+- 2026-12-26: bills (`/bills`), schedules (`/schedules`), swaps out of a Klyro account, and balance and history of accounts shared with you (`/accounts/:address/balance`, `/history`).
 - 2026-12-26: `/v1/bridge`, USDC between chains from any wallet, and an MCP server for AI agents at `/mcp`. Neither needs a key.
 - 2026-12-24: the prepaid balance and the $0.01 per transaction are gone. Klyro takes only its percentage, inside each payment. `402 balance_required` is no longer sent.
 - 2026-12-16: a payment reported twice is charged and announced once; a repeated Klyro payout idempotencyKey is not charged again.

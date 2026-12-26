@@ -163,6 +163,45 @@ redirect(request.url)     // or open it in the popup`, file: 'checkout.ts' },
     ],
   },
   {
+    slug: 'schedules',
+    group: 'Take payments',
+    title: 'Schedules',
+    intro: 'Take the same payment every week, day or hour. The person approves once.',
+    blocks: [
+    { h: 'How it works' },
+    { p: 'Your server proposes a schedule. The person sees the amount, how often and the total in the Klyro popup, and approves. Klyro then sends each payment on time and tells you.' },
+    { code: `// Your server
+const { schedule } = await klyro('POST', '/schedules', {
+  to: yourStellarAddress,
+  asset: 'USDC',
+  amount: '5',
+  everySecs: 7 * 86400,
+  payments: 4,
+  label: 'Gym, weekly',
+  idempotencyKey: \`plan-\${plan.id}\`,
+})
+
+// In the browser
+await klyro.approveSchedule(schedule.id)`, file: 'schedule.ts' },
+    { note: 'It can only pay `to`, and never more than `schedule.total`. The account’s contract holds it to that.' },
+    { h: 'Routes' },
+    { head: ['Route', 'Send', 'What it does'], rows: [
+      ['POST /schedules', '{ to, asset, amount, everySecs, payments, label, idempotencyKey, customerRef?, metadata? }', 'Proposes one. It waits a day for approval.'],
+      ['GET /schedules/:id', '', 'Its status, and what it has paid.'],
+      ['GET /schedules', '?customerRef=', 'Your latest 100.'],
+      ['POST /schedules/:id/cancel', '', 'Stops it. No more payments go out.'],
+    ] },
+    { h: 'Limits' },
+    { p: 'At most 29 days from the first payment to the last, and at least an hour apart. For longer, propose a new one when this ends.' },
+    { h: 'When a payment fails' },
+    { p: 'Usually there isn’t enough money in the account. You get `schedule.failed`, and Klyro tries again every hour until it goes through or the approval ends. The person can stop a schedule in Klyro at any time; you then get `schedule.cancelled`.' },
+    { h: 'Fees' },
+    { p: 'You receive the full amount. The person pays 0.01 USDC for each payment, added to the next thing they approve. The popup says so.' },
+    { h: 'Status' },
+    { p: '`awaiting_approval`, `active`, `completed`, `cancelled`, `expired`.' },
+    ],
+  },
+  {
     slug: 'klyro-id',
     group: 'Take payments',
     title: 'From other chains, by Klyro ID',
@@ -279,12 +318,61 @@ swap.deposit.amount`, file: 'swap.ts' },
     { h: 'Into a Klyro account' },
     { p: 'Your user has a Klyro account? Send any coin from another network and it lands as USDC in their balance. They need no trustline.' },
     { code: `to: { chain: 'stellar', asset: 'USDC', address: 'ada' }   // a Klyro ID, or their C… address`, file: 'swap.ts' },
+    { h: 'Out of a Klyro account' },
+    { p: 'Your user can also pay from their Klyro balance. Put their account in `refundTo`. There is no deposit address: they approve `swap.pay` in the popup, and Klyro does the rest.' },
+    { code: `const { swap } = await klyro('POST', '/swaps', {
+  from: { chain: 'stellar', asset: 'USDC' },
+  to: { chain: 'monad', asset: 'MON', address: theirMonadAddress },
+  amount: '25',
+  refundTo: 'ada',              // their Klyro ID, or their C… address
+  idempotencyKey: \`swap-\${s.id}\`,
+})
+
+// In the browser. They see swap.pay.amount, with the fee in it
+await klyro.pay(swap.pay.requestId)`, file: 'swap.ts' },
     { h: 'Other Stellar accounts' },
-    { p: 'They must start with G and already exist. To receive USDC, they need the USDC trustline. `refundTo` on Stellar must be one of these too, so a Klyro user’s Stellar balance can’t be the `from` side yet.' },
+    { p: 'They must start with G and already exist. To receive USDC, they need the USDC trustline.' },
     { h: 'Status and time' },
-    { p: '`awaiting_deposit`, `processing`, `incomplete`, `completed`, `refunded`, `failed`, `expired`, `cancelled`. The coin has arrived at `completed`. Most swaps take 2 to 4 minutes, and 20 to 60 with Bitcoin.' },
+    { p: '`awaiting_deposit`, `processing`, `incomplete`, `completed`, `refunded`, `failed`, `expired`, `cancelled`. The coin has arrived at `completed`. Show people `likelySecs` from the quote: most swaps take 2 to 4 minutes, and 20 to 60 with Bitcoin. `timeEstimateSecs` is the network’s own figure, and it leaves out most of the wait.' },
     { h: 'Fees' },
-    { p: 'The swap network’s cost is already in the quote: compare `from.usd` with `to.usd`. Klyro takes nothing, except into a Klyro account: that fee is `klyroFeeUsdc`, already taken off the amounts you see.' },
+    { p: 'The swap network’s cost is already in the quote: compare `from.usd` with `to.usd`. Klyro takes nothing, except a small fee into or out of a Klyro account. Into one, it is `klyroFeeUsdc`, already taken off the amounts you see. Out of one, it is `pay.fee`, added to what they pay.' },
+    ],
+  },
+  {
+    slug: 'bills',
+    group: 'Send money',
+    title: 'Bills',
+    intro: 'Sell airtime and other bills in your app. You pay in USDC, and the person gets their top-up.',
+    blocks: [
+    { h: 'How it works' },
+    { p: 'You open a bill. It comes back with two ways to pay it, and the first one paid counts. Then Klyro buys it.' },
+    { code: `const { bill, pay, deposit } = await klyro('POST', '/bills', {
+  productId: 'mtn',            // from GET /bills/products
+  customerId: '08031234567',
+  amountNgn: 1000,
+  customerRef: user.id,
+  idempotencyKey: \`bill-\${order.id}\`,
+})`, file: 'bill.ts' },
+    { h: 'Ways to pay' },
+    { prose: true, head: ['Way', 'Who pays', 'How'], rows: [
+      ['pay', 'Your user, from their Klyro account', 'Open klyro.pay(pay.requestId), or send them to pay.url. Klyro adds no fee.'],
+      ['deposit', 'You, from your own Stellar wallet', 'Send deposit.amount in USDC to deposit.address with deposit.memo. Klyro’s 0.5% is in it.'],
+    ] },
+    { note: 'Send the memo with a deposit. Without it, nothing links the money to the bill.' },
+    { h: 'Routes' },
+    { head: ['Route', 'Send', 'What it does'], rows: [
+      ['GET /bills/products', '?category=', 'What can be bought, and the naira rate.'],
+      ['POST /bills/verify', '{ productId, customerId }', 'The name on a meter or smartcard. Show it first.'],
+      ['POST /bills', '{ productId, customerId, amountNgn?, idempotencyKey, customerRef?, metadata? }', 'Opens the bill for 30 minutes.'],
+      ['GET /bills/:id', '', 'The bill and its status.'],
+      ['GET /bills', '?customerRef=', 'Your latest 100.'],
+      ['POST /bills/:id/cancel', '', 'Stops a bill nobody has paid.'],
+    ] },
+    { h: 'What you can sell' },
+    { p: 'The categories are `airtime`, `data`, `electricity` and `cable`. Today only airtime has products: ₦100 to ₦50,000 on MTN, Airtel, Glo and 9mobile. An empty list means a category isn’t on yet.' },
+    { p: 'When `needsCustomer` is true, `customerRef` must be a person you verified with [POST /naira/customers](/docs/naira-in).' },
+    { h: 'Status' },
+    { p: '`awaiting_payment`, `processing`, `delivered`, `refunding`, `refunded`, `expired`, `cancelled`. If the provider fails, all of it goes back: to the account that paid, or for a deposit to your settlement address, fee included.' },
     ],
   },
   {
@@ -366,9 +454,34 @@ const { hash } = await klyroPopup('app_…', { action: 'pay', requestId })`, fil
       ['sign', '{ address, message, publicKey, assertion }', 'Signs a message, such as a login.'],
       ['session', '{ address, expiresAt }', 'Lets a key your app holds spend up to a limit, for some hours.'],
       ['cashout', '{ status, orderId }', 'Opens their own cash-out to a bank.'],
+      ['schedule', '{ address, scheduleId }', 'Approves a schedule your server proposed.'],
+      ['share', '{ address }', 'Lets your server see their balance and payments.'],
     ] },
     { h: 'Errors' },
     { p: '`declined`: the person said no. `cancelled`: they closed the window. `popup_blocked`: it was not opened from a click.' },
+    ],
+  },
+  {
+    slug: 'accounts',
+    group: 'In your app',
+    title: 'Balance and history',
+    intro: 'See a person’s Klyro balance and payments, once they agree.',
+    blocks: [
+    { h: 'Ask first' },
+    { p: 'Open the popup. The person agrees with their fingerprint or face, and can take it back in Klyro at any time. Until they agree, the calls answer `403 not_shared`.' },
+    { code: `// In the browser
+const { address } = await klyro.shareAccount()
+
+// Your server
+await klyro('GET', \`/accounts/\${address}/balance\`)
+// { address, balances: { USDC: '12.5', XLM: '3' } }`, file: 'account.ts' },
+    { h: 'Routes' },
+    { head: ['Route', 'Send', 'What it does'], rows: [
+      ['GET /accounts/:address/balance', '', 'USDC and XLM. Takes an address or a Klyro ID.'],
+      ['GET /accounts/:address/history', '?before=&limit=', 'Payments in and out, newest first, up to 100 at a time.'],
+    ] },
+    { h: 'What you see' },
+    { p: 'Each payment has `hash`, `direction`, `asset`, `amount`, `counterparty` and `at`. You never see names, notes, bills or bank details. For the next page, send back the `before` you were given; null means there is no more.' },
     ],
   },
   {
@@ -388,6 +501,8 @@ const { hash } = await klyroPopup('app_…', { action: 'pay', requestId })`, fil
       ['klyro.payout.<status>', 'A payout to a Klyro user changed', 'delivered means done.'],
       ['cashout.<status>', 'A cash-out from your popup changed', 'Tell the user when it lands.'],
       ['swap.<status>', 'A swap changed', 'completed means the coin has arrived. refunded means it went back.'],
+      ['bill.<status>', 'A bill changed', 'delivered means done, with the meter token if there is one.'],
+      ['schedule.<event>', 'approved, paid, failed, completed, cancelled or expired', 'Book each paid by its lastTx.'],
     ] },
     { h: 'Check the signature' },
     { p: 'Do this against the raw body, before you parse it. The secret is in the console.' },
@@ -418,6 +533,8 @@ export function verify(rawBody, header, secret) {
       ['invalid_request', '400', 'The body or query is wrong. error says which field.'],
       ['customer_not_verified', '400', 'Verify the person first.'],
       ['unauthorized', '401', 'The API key is missing, unknown or revoked.'],
+      ['not_shared', '403', 'The owner hasn’t shared that account with your app.'],
+      ['not_cancellable', '409', 'It was already paid or closed.'],
       ['not_klyro', '404', 'That address or name isn’t a Klyro account.'],
       ['veil_rate_limited', '429', 'Too many calls. Wait for Retry-After.'],
       ['naira_off', '503', 'Naira is off right now.'],

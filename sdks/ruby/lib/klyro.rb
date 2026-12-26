@@ -129,7 +129,7 @@ module Klyro
       request('POST', '/v1/connect/swaps/quote', body: body)
     end
 
-    # Opens a swap: the user pays `swap.deposit` from their own wallet.
+    # Opens a swap: the user pays `swap.deposit` from their own wallet, or approves `swap.pay` from a Klyro account.
     def create_swap(body)
       request('POST', '/v1/connect/swaps', body: body)
     end
@@ -152,6 +152,66 @@ module Klyro
     # Stops a swap nobody has paid.
     def cancel_swap(id)
       request('POST', "/v1/connect/swaps/#{seg(id)}/cancel")
+    end
+
+    # What can be bought: query `category` (airtime, data, electricity or cable).
+    def bill_products(query)
+      request('GET', '/v1/connect/bills/products', query: query)
+    end
+
+    # The name on a meter or smartcard: `productId`, `customerId`.
+    def verify_bill_customer(body)
+      request('POST', '/v1/connect/bills/verify', body: body)
+    end
+
+    # Opens a bill. The user approves `pay`, or you fund `deposit`.
+    def create_bill(body)
+      request('POST', '/v1/connect/bills', body: body)
+    end
+
+    # One bill, with its ways to pay while it is open.
+    def get_bill(id)
+      request('GET', "/v1/connect/bills/#{seg(id)}")
+    end
+
+    # Your bills.
+    def list_bills(customer_ref = nil)
+      request('GET', '/v1/connect/bills', query: { 'customerRef' => customer_ref })
+    end
+
+    # Stops a bill nobody has paid.
+    def cancel_bill(id)
+      request('POST', "/v1/connect/bills/#{seg(id)}/cancel")
+    end
+
+    # Proposes a payment that repeats. The user approves it once in the Klyro popup.
+    def create_schedule(body)
+      request('POST', '/v1/connect/schedules', body: body)
+    end
+
+    # One schedule and what it has paid.
+    def get_schedule(id)
+      request('GET', "/v1/connect/schedules/#{seg(id)}")
+    end
+
+    # Your schedules.
+    def list_schedules(customer_ref = nil)
+      request('GET', '/v1/connect/schedules', query: { 'customerRef' => customer_ref })
+    end
+
+    # Stops a schedule: no more payments go out.
+    def cancel_schedule(id)
+      request('POST', "/v1/connect/schedules/#{seg(id)}/cancel")
+    end
+
+    # The balance of an account its owner shared with your app.
+    def account_balance(address)
+      request('GET', "/v1/connect/accounts/#{seg(address)}/balance")
+    end
+
+    # Its payments, newest first: query `before`, `limit`.
+    def account_history(address, query)
+      request('GET', "/v1/connect/accounts/#{seg(address)}/history", query: query)
     end
 
     # Naira per USDC now, Klyro's fee and the limits.

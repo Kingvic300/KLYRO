@@ -170,6 +170,89 @@ export class ConnectController {
     return this.svc.postSwapsCancel(id, devApp)
   }
 
+  /** Public, for the popup: the terms a person is about to approve. */
+  @Get('apps/:id/schedules/:schedule')
+  getAppsSchedule(@Param('id') id: string, @Param('schedule') schedule: string, @IpHash() ipHash: string) {
+    return this.svc.getAppsSchedule(id, schedule, ipHash)
+  }
+
+  @Get('bills/products')
+  @UseGuards(ConnectKeyGuard)
+  getBillProducts(@Var('devApp') devApp: DevApp, @QueryReader() query: Reader) {
+    return this.svc.getBillProducts(devApp, query)
+  }
+
+  @Post('bills/verify')
+  @HttpCode(200)
+  @UseGuards(ConnectKeyGuard)
+  postBillVerify(@Var('devApp') devApp: DevApp, @BodyReader() body: Reader) {
+    return this.svc.postBillVerify(devApp, body)
+  }
+
+  @Post('bills')
+  @HttpCode(200)
+  @UseGuards(ConnectKeyGuard)
+  postBills(@Var('devApp') devApp: DevApp, @BodyReader() body: Reader, @Res({ passthrough: true }) res: Response) {
+    return this.svc.postBills(devApp, body, res)
+  }
+
+  @Get('bills')
+  @UseGuards(ConnectKeyGuard)
+  getBills(@Var('devApp') devApp: DevApp, @QueryReader() query: Reader) {
+    return this.svc.getBills(devApp, query)
+  }
+
+  @Get('bills/:id')
+  @UseGuards(ConnectKeyGuard)
+  getBillsById(@Param('id') id: string, @Var('devApp') devApp: DevApp) {
+    return this.svc.getBillsById(id, devApp)
+  }
+
+  @Post('bills/:id/cancel')
+  @HttpCode(200)
+  @UseGuards(ConnectKeyGuard)
+  postBillsCancel(@Param('id') id: string, @Var('devApp') devApp: DevApp) {
+    return this.svc.postBillsCancel(id, devApp)
+  }
+
+  @Post('schedules')
+  @HttpCode(200)
+  @UseGuards(ConnectKeyGuard)
+  postSchedules(@Var('devApp') devApp: DevApp, @BodyReader() body: Reader, @Res({ passthrough: true }) res: Response) {
+    return this.svc.postSchedules(devApp, body, res)
+  }
+
+  @Get('schedules')
+  @UseGuards(ConnectKeyGuard)
+  getSchedules(@Var('devApp') devApp: DevApp, @QueryReader() query: Reader) {
+    return this.svc.getSchedules(devApp, query)
+  }
+
+  @Get('schedules/:id')
+  @UseGuards(ConnectKeyGuard)
+  getSchedulesById(@Param('id') id: string, @Var('devApp') devApp: DevApp) {
+    return this.svc.getSchedulesById(id, devApp)
+  }
+
+  @Post('schedules/:id/cancel')
+  @HttpCode(200)
+  @UseGuards(ConnectKeyGuard)
+  postSchedulesCancel(@Param('id') id: string, @Var('devApp') devApp: DevApp) {
+    return this.svc.postSchedulesCancel(id, devApp)
+  }
+
+  @Get('accounts/:address/balance')
+  @UseGuards(ConnectKeyGuard)
+  getAccountsBalance(@Param('address') address: string, @Var('devApp') devApp: DevApp) {
+    return this.svc.getAccountsBalance(address, devApp)
+  }
+
+  @Get('accounts/:address/history')
+  @UseGuards(ConnectKeyGuard)
+  getAccountsHistory(@Param('address') address: string, @Var('devApp') devApp: DevApp, @QueryReader() query: Reader) {
+    return this.svc.getAccountsHistory(address, devApp, query)
+  }
+
   @Post('payouts/klyro')
   @HttpCode(200)
   @UseGuards(ConnectKeyGuard)

@@ -132,7 +132,7 @@ public sealed class KlyroClient
     public Task<JsonObject> QuoteSwapAsync(object body, CancellationToken cancel = default) =>
         RequestAsync("POST", "/v1/connect/swaps/quote", null, body, cancel);
 
-    /// <summary>Opens a swap: the user pays `swap.deposit` from their own wallet.</summary>
+    /// <summary>Opens a swap: the user pays `swap.deposit` from their own wallet, or approves `swap.pay` from a Klyro account.</summary>
     public Task<JsonObject> CreateSwapAsync(object body, CancellationToken cancel = default) =>
         RequestAsync("POST", "/v1/connect/swaps", null, body, cancel);
 
@@ -151,6 +151,54 @@ public sealed class KlyroClient
     /// <summary>Stops a swap nobody has paid.</summary>
     public Task<JsonObject> CancelSwapAsync(string id, CancellationToken cancel = default) =>
         RequestAsync("POST", $"/v1/connect/swaps/{Seg(id)}/cancel", null, null, cancel);
+
+    /// <summary>What can be bought: query `category` (airtime, data, electricity or cable).</summary>
+    public Task<JsonObject> BillProductsAsync(IDictionary<string, string?> query, CancellationToken cancel = default) =>
+        RequestAsync("GET", "/v1/connect/bills/products", query, null, cancel);
+
+    /// <summary>The name on a meter or smartcard: `productId`, `customerId`.</summary>
+    public Task<JsonObject> VerifyBillCustomerAsync(object body, CancellationToken cancel = default) =>
+        RequestAsync("POST", "/v1/connect/bills/verify", null, body, cancel);
+
+    /// <summary>Opens a bill. The user approves `pay`, or you fund `deposit`.</summary>
+    public Task<JsonObject> CreateBillAsync(object body, CancellationToken cancel = default) =>
+        RequestAsync("POST", "/v1/connect/bills", null, body, cancel);
+
+    /// <summary>One bill, with its ways to pay while it is open.</summary>
+    public Task<JsonObject> GetBillAsync(string id, CancellationToken cancel = default) =>
+        RequestAsync("GET", $"/v1/connect/bills/{Seg(id)}", null, null, cancel);
+
+    /// <summary>Your bills.</summary>
+    public Task<JsonObject> ListBillsAsync(string? customerRef = null, CancellationToken cancel = default) =>
+        RequestAsync("GET", "/v1/connect/bills", new Dictionary<string, string?> { ["customerRef"] = customerRef }, null, cancel);
+
+    /// <summary>Stops a bill nobody has paid.</summary>
+    public Task<JsonObject> CancelBillAsync(string id, CancellationToken cancel = default) =>
+        RequestAsync("POST", $"/v1/connect/bills/{Seg(id)}/cancel", null, null, cancel);
+
+    /// <summary>Proposes a payment that repeats. The user approves it once in the Klyro popup.</summary>
+    public Task<JsonObject> CreateScheduleAsync(object body, CancellationToken cancel = default) =>
+        RequestAsync("POST", "/v1/connect/schedules", null, body, cancel);
+
+    /// <summary>One schedule and what it has paid.</summary>
+    public Task<JsonObject> GetScheduleAsync(string id, CancellationToken cancel = default) =>
+        RequestAsync("GET", $"/v1/connect/schedules/{Seg(id)}", null, null, cancel);
+
+    /// <summary>Your schedules.</summary>
+    public Task<JsonObject> ListSchedulesAsync(string? customerRef = null, CancellationToken cancel = default) =>
+        RequestAsync("GET", "/v1/connect/schedules", new Dictionary<string, string?> { ["customerRef"] = customerRef }, null, cancel);
+
+    /// <summary>Stops a schedule: no more payments go out.</summary>
+    public Task<JsonObject> CancelScheduleAsync(string id, CancellationToken cancel = default) =>
+        RequestAsync("POST", $"/v1/connect/schedules/{Seg(id)}/cancel", null, null, cancel);
+
+    /// <summary>The balance of an account its owner shared with your app.</summary>
+    public Task<JsonObject> AccountBalanceAsync(string address, CancellationToken cancel = default) =>
+        RequestAsync("GET", $"/v1/connect/accounts/{Seg(address)}/balance", null, null, cancel);
+
+    /// <summary>Its payments, newest first: query `before`, `limit`.</summary>
+    public Task<JsonObject> AccountHistoryAsync(string address, IDictionary<string, string?> query, CancellationToken cancel = default) =>
+        RequestAsync("GET", $"/v1/connect/accounts/{Seg(address)}/history", query, null, cancel);
 
     /// <summary>Naira per USDC now, Klyro's fee and the limits.</summary>
     public Task<JsonObject> NairaRateAsync(CancellationToken cancel = default) =>

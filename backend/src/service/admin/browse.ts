@@ -437,6 +437,8 @@ export const RESOURCES = {
     cols: {
       id: 'id',
       address: 'address',
+      app_id: 'app_id',
+      app_customer_ref: 'app_customer_ref',
       category: 'category',
       product_name: 'product_name',
       customer_id: 'customer_id',
@@ -452,7 +454,7 @@ export const RESOURCES = {
       updated_at: 'updated_at',
     },
     search: ['id::text', 'address', 'customer_id', 'product_name', 'provider_ref'],
-    filters: { status: 'status', category: 'category' },
+    filters: { status: 'status', category: 'category', app_id: 'app_id' },
     address: 'address',
     time: 'created_at',
     id: 'id::text',

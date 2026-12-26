@@ -3,7 +3,7 @@ import { TokenLogo } from '../../components/TokenLogo'
 import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useParams } from 'react-router-dom'
 import { motion } from 'motion/react'
-import { Activity, AppWindow, Zap, ArrowUpCircle, Cpu, Fingerprint, KeyRound, ListChecks, Lock, LockOpen, Plus, ShieldAlert, Smartphone, ShieldCheck, SlidersHorizontal, Trash2, Users } from 'lucide-react'
+import { Activity, AppWindow, Zap, ArrowUpCircle, Cpu, Eye, Fingerprint, KeyRound, ListChecks, Lock, LockOpen, Plus, ShieldAlert, Smartphone, ShieldCheck, SlidersHorizontal, Trash2, Users } from 'lucide-react'
 import { reviewStellar } from '../../components/StellarReview'
 import { SignInPrompt, StellarGate, usePrivate, useStellarConfig, useStellarState } from '../../components/StellarGate'
 import { useStarknetState } from '../../components/StarknetState'
@@ -79,6 +79,7 @@ function SecurityCenter() {
         <>
           <DevicesPanel state={state} act={act} missing={sn.state ? state.devices.filter((d) => !sn.state!.passkeys.includes(d.publicKey)) : []} onSynced={sn.reload} />
           <SessionsPanel act={act} />
+          <SharedPanel />
         </>
       )}
       {tab === 'recovery' && (
@@ -368,6 +369,45 @@ function SessionsPanel({ act }: { act: Act }) {
             </Button>
           </div>
         )}
+      </div>
+    </Panel>
+  )
+}
+
+/** Apps that may read this account's balance and payments. Nothing shows until there is one. */
+function SharedPanel() {
+  const address = useStore((s) => s.stellar!.address)
+  const apps = usePrivate((a) => stellar.sharedApps(a))
+  if (!apps.data?.items.length) return null
+  return (
+    <Panel label="Apps that can see your balance" aside={<Eye className="size-3.5 text-dim" />}>
+      <div className="space-y-4 p-5">
+        <p className="text-sm text-dim">These apps can see your balance and payments. They can't move money.</p>
+        <ul className="divide-y divide-line rounded-xl border border-line">
+          {apps.data.items.map((a) => (
+            <li key={a.appId} className="flex items-center justify-between gap-3 px-4 py-2.5">
+              <div className="min-w-0 text-sm">
+                <p className="truncate">{a.name}</p>
+                <p className="text-xs text-dim">since {new Date(a.since).toLocaleDateString()}</p>
+              </div>
+              <Button
+                variant="danger"
+                className="h-8 px-3 text-xs"
+                onClick={() =>
+                  stellar.stopSharing(address, a.appId).then(
+                    () => {
+                      toast.success('Stopped', `${a.name} can no longer see your balance or payments.`)
+                      apps.reload()
+                    },
+                    (e: Error) => toast.error('Not stopped', e.message),
+                  )
+                }
+              >
+                Stop
+              </Button>
+            </li>
+          ))}
+        </ul>
       </div>
     </Panel>
   )

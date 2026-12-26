@@ -35,6 +35,7 @@ export class CloseService {
         'delete from starknet_events where wallet = $1',
         'delete from starknet_accounts where wallet = $1',
         'delete from stellar_recurring where address = $1',
+        'delete from app_account_access where address = $1',
         'delete from automation_rules where address = $1', // holds encrypted session keys
         'delete from payday_plans where address = $1',
         'delete from night_guards where address = $1',

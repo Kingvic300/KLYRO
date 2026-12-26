@@ -183,7 +183,7 @@ public final class Klyro {
         return request("POST", "/v1/connect/swaps/quote", null, body);
     }
 
-    /** Opens a swap: the user pays `swap.deposit` from their own wallet. */
+    /** Opens a swap: the user pays `swap.deposit` from their own wallet, or approves `swap.pay` from a Klyro account. */
     public JsonObject createSwap(Map<String, ?> body) {
         return request("POST", "/v1/connect/swaps", null, body);
     }
@@ -211,6 +211,76 @@ public final class Klyro {
     /** Stops a swap nobody has paid. */
     public JsonObject cancelSwap(String id) {
         return request("POST", "/v1/connect/swaps/" + seg(id) + "/cancel", null, null);
+    }
+
+    /** What can be bought: query `category` (airtime, data, electricity or cable). */
+    public JsonObject billProducts(Map<String, ?> query) {
+        return request("GET", "/v1/connect/bills/products", query, null);
+    }
+
+    /** The name on a meter or smartcard: `productId`, `customerId`. */
+    public JsonObject verifyBillCustomer(Map<String, ?> body) {
+        return request("POST", "/v1/connect/bills/verify", null, body);
+    }
+
+    /** Opens a bill. The user approves `pay`, or you fund `deposit`. */
+    public JsonObject createBill(Map<String, ?> body) {
+        return request("POST", "/v1/connect/bills", null, body);
+    }
+
+    /** One bill, with its ways to pay while it is open. */
+    public JsonObject getBill(String id) {
+        return request("GET", "/v1/connect/bills/" + seg(id), null, null);
+    }
+
+    /** Your bills. */
+    public JsonObject listBills() {
+        return request("GET", "/v1/connect/bills", null, null);
+    }
+
+    /** Your bills for one of your users. */
+    public JsonObject listBills(String customerRef) {
+        return request("GET", "/v1/connect/bills", Map.of("customerRef", customerRef), null);
+    }
+
+    /** Stops a bill nobody has paid. */
+    public JsonObject cancelBill(String id) {
+        return request("POST", "/v1/connect/bills/" + seg(id) + "/cancel", null, null);
+    }
+
+    /** Proposes a payment that repeats. The user approves it once in the Klyro popup. */
+    public JsonObject createSchedule(Map<String, ?> body) {
+        return request("POST", "/v1/connect/schedules", null, body);
+    }
+
+    /** One schedule and what it has paid. */
+    public JsonObject getSchedule(String id) {
+        return request("GET", "/v1/connect/schedules/" + seg(id), null, null);
+    }
+
+    /** Your schedules. */
+    public JsonObject listSchedules() {
+        return request("GET", "/v1/connect/schedules", null, null);
+    }
+
+    /** Your schedules for one of your users. */
+    public JsonObject listSchedules(String customerRef) {
+        return request("GET", "/v1/connect/schedules", Map.of("customerRef", customerRef), null);
+    }
+
+    /** Stops a schedule: no more payments go out. */
+    public JsonObject cancelSchedule(String id) {
+        return request("POST", "/v1/connect/schedules/" + seg(id) + "/cancel", null, null);
+    }
+
+    /** The balance of an account its owner shared with your app. */
+    public JsonObject accountBalance(String address) {
+        return request("GET", "/v1/connect/accounts/" + seg(address) + "/balance", null, null);
+    }
+
+    /** Its payments, newest first: query `before`, `limit`. */
+    public JsonObject accountHistory(String address, Map<String, ?> query) {
+        return request("GET", "/v1/connect/accounts/" + seg(address) + "/history", query, null);
     }
 
     /** Naira per USDC now, Klyro's fee and the limits. */

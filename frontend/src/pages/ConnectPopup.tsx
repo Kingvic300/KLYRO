@@ -14,10 +14,11 @@ import { API_URL } from '../lib/api'
 import { enc, sha256, toB64url } from '../lib/bytes'
 import { createPasskey, explainPasskeyError, signChallenge } from '../lib/passkey'
 import { setState, useStore } from '../lib/store'
-import { adoptStellarSession, connectStellar, ensureSignedIn, myPasskey, short, signInWithAnyPasskey, stellar, stellarConfig, StellarError, type PayRequest } from '../lib/stellar'
+import { adoptStellarSession, connectStellar, ensureSignedIn, myPasskey, newStellarSessionKey, short, signInWithAnyPasskey, stellar, stellarConfig, StellarError, type AppSchedule, type PayRequest } from '../lib/stellar'
 import { ErrorToast } from '../components/Toast'
 import { problemOf, type ConnectProblem } from '../lib/connectResult'
 import { Spin } from '../components/Spin'
+import { TokenLogo } from '../components/TokenLogo'
 
 type Req =
   | { action: 'connect' }
@@ -25,11 +26,19 @@ type Req =
   | { action: 'sign'; message: string }
   | { action: 'session'; sessionKey: string; asset: 'XLM' | 'USDC'; limit: string; hours: number; recipient?: string; label?: string }
   | { action: 'cashout'; amount?: string; asset?: 'USDC' | 'XLM' }
+  | { action: 'schedule'; scheduleId: string }
+  | { action: 'share' }
 
 const api = (API_URL ?? '').replace(/\/$/, '')
 
 /** Klyro's fee the payer adds on top, when the app chose feePaidBy 'payer' (rounded down to 7 decimals, as the server does). */
 const payerFee = (p: PayRequest, amount: string) => (p.appFee?.paidBy === 'payer' ? Math.floor((Math.round(Number(amount) * 1e7) * p.appFee.bps) / 10_000) / 1e7 : 0)
+
+/** "every day", "every 2 weeks", "every 6 hours". */
+function every(secs: number) {
+  const [n, unit] = secs % 604_800 === 0 ? [secs / 604_800, 'week'] : secs % 86_400 === 0 ? [secs / 86_400, 'day'] : secs % 3600 === 0 ? [secs / 3600, 'hour'] : [Math.round(secs / 60), 'minute']
+  return n === 1 ? `every ${unit}` : `every ${n} ${unit}s`
+}
 
 export default function ConnectPopup() {
   const appId = new URLSearchParams(location.search).get('app') ?? ''
@@ -39,6 +48,7 @@ export default function ConnectPopup() {
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState(false)
   const [payReq, setPayReq] = useState<PayRequest | null>(null)
+  const [plan, setPlan] = useState<AppSchedule | null>(null)
   // Paying: the amount (typed in when the request leaves it open), and the top-up step when short.
   const [amount, setAmount] = useState('')
   const [topUp, setTopUp] = useState<number | null>(null)
@@ -63,6 +73,21 @@ export default function ConnectPopup() {
           origin.current = e.origin
           const { type: _t, ...r } = e.data
           setReq(r as Req)
+          if (r.action === 'schedule')
+            stellar.appSchedule(appId, String(r.scheduleId)).then(
+              ({ schedule }) => {
+                if (schedule.status !== 'awaiting_approval') {
+                  const message = schedule.status === 'active' ? 'You already approved this schedule.' : `This schedule is ${schedule.status}.`
+                  post(undefined, { code: 'schedule_closed', message })
+                  return setError(message)
+                }
+                setPlan(schedule)
+              },
+              (x: Error) => {
+                post(undefined, problemOf(x, 'schedule_not_found'))
+                setError(x.message)
+              },
+            )
           if (r.action === 'pay')
             stellar.request(r.requestId).then(
               (p) => {
@@ -181,6 +206,27 @@ export default function ConnectPopup() {
       } else if (req.action === 'cashout') {
         await ensureSignedIn()
         setCashing(true)
+      } else if (req.action === 'share') {
+        await ensureSignedIn()
+        await stellar.shareWith(me, app.id)
+        await meter('share')
+        reply({ address: me })
+      } else if (req.action === 'schedule') {
+        if (!plan) return
+        // Signed in first: once the key is on the account, nothing else may stand in the way of storing the schedule.
+        await ensureSignedIn()
+        const k = newStellarSessionKey()
+        const now = Math.floor(Date.now() / 1000)
+        // Up to a day longer than needed, for a payment that has to be tried again. The total still can't be passed.
+        const expiresAt = now + 60 + (plan.payments - 1) * plan.everySecs + 82_800
+        const sent = await reviewStellar(
+          { type: 'create_session', sessionKey: k.publicKey, asset: plan.asset, limit: plan.total, expiresAt, recipient: plan.to, label: `${app.name}: ${plan.label}`.slice(0, 40) },
+          { onSignError: (e) => (lastProblem.current = problemOf(e)) },
+        )
+        if (!sent) return
+        await stellar.schedule(me, { to: plan.to, asset: plan.asset, amount: plan.amount, everySecs: plan.everySecs, firstAt: now + 60, label: `${app.name}: ${plan.label}`.slice(0, 60), sessionSecret: k.secret, scheduleId: plan.id })
+        await meter('schedule')
+        reply({ address: me, scheduleId: plan.id })
       } else if (req.action === 'sign') {
         const challenge = sha256(enc.encode(`KLYRO_MESSAGE_V1\napp:${app.id}\n${req.message}`))
         const p = myPasskey()!
@@ -227,6 +273,12 @@ export default function ConnectPopup() {
             : 'Loading the payment…'
           : req.action === 'cashout'
             ? `${app.name} wants to help you cash out${req.amount ? ` about ${req.amount} USDC` : ''} from your Klyro wallet to your bank. You choose the bank and the amount, then confirm with your fingerprint or face. ${app.name} only learns that a cash-out started.`
+          : req.action === 'share'
+            ? `${app.name} wants to see your balance and your payments: amounts, dates and addresses. It can't see names, notes or bank details, and it can't move money. You can stop this at any time in Security.`
+          : req.action === 'schedule'
+            ? plan
+              ? `${app.name} asks to take ${plan.amount} ${plan.asset} ${every(plan.everySecs)}, ${plan.payments} time${plan.payments === 1 ? '' : 's'}, for “${plan.label}”. The first payment goes out in about a minute.`
+              : 'Loading the schedule…'
           : req.action === 'sign'
             ? `${app.name} asks you to sign this message. Signing moves no funds.`
             : `${app.name} asks to spend up to ${req.limit} ${req.asset} for ${Math.min(720, req.hours)} hours${req.recipient ? `, only to ${short(req.recipient)}` : ''}, without asking you each time. You can revoke it in Security.`
@@ -315,13 +367,23 @@ export default function ConnectPopup() {
                 {Number(amount) > balance && <span className="text-warn">, you can add money in the next step</span>}
               </p>
             )}
+            {req.action === 'schedule' && plan && (
+              <div className="space-y-1.5 rounded-xl bg-raise p-3 text-xs text-dim">
+                <p className="flex items-center gap-2 text-sm text-text">
+                  <TokenLogo symbol={plan.asset} className="size-5" /> {plan.total} {plan.asset} at most in total
+                </p>
+                <p>Only to {short(plan.to)}. It can never pay anyone else or take more.</p>
+                {Number(plan.runFeeUsdc) > 0 && <p>Klyro's fee is {plan.runFeeUsdc} USDC for each payment, added to your next payment.</p>}
+                <p>Cancel it at any time in Automations.</p>
+              </div>
+            )}
             {req.action === 'sign' && <pre className="max-h-40 overflow-y-auto rounded-xl bg-raise p-3 text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{req.message}</pre>}
             {address && <p className="text-xs text-dim">Signed in with your Klyro wallet</p>}
             <div className="flex gap-2">
               <Button variant="quiet" onClick={() => reply(undefined, { message: 'The user declined.', code: 'declined' })}>
                 Decline
               </Button>
-              <Button id="klyro-approve" variant="primary" className="flex-1" disabled={busy || (req.action === 'pay' && (!payReq || !(Number(amount) > 0)))} onClick={approve}>
+              <Button id="klyro-approve" variant="primary" className="flex-1" disabled={busy || (req.action === 'schedule' && !plan) || (req.action === 'pay' && (!payReq || !(Number(amount) > 0)))} onClick={approve}>
                 {busy ? <Spin className="size-4" /> : <ShieldCheck className="size-4" />} {req.action === 'pay' && payReq && balance !== null && Number(amount) + payerFee(payReq, amount) + (payReq.asset === 'USDC' ? 0.01 : 0) > balance ? 'Add money and pay' : req.action === 'cashout' ? 'Continue' : 'Approve with fingerprint or face'}
               </Button>
             </div>

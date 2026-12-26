@@ -138,7 +138,7 @@ final class Klyro
         return $this->request('POST', '/v1/connect/swaps/quote', [], $body);
     }
 
-    /** Opens a swap: the user pays `swap.deposit` from their own wallet. */
+    /** Opens a swap: the user pays `swap.deposit` from their own wallet, or approves `swap.pay` from a Klyro account. */
     public function createSwap(array $body): array
     {
         return $this->request('POST', '/v1/connect/swaps', [], $body);
@@ -166,6 +166,78 @@ final class Klyro
     public function cancelSwap(string $id): array
     {
         return $this->request('POST', '/v1/connect/swaps/' . rawurlencode($id) . '/cancel');
+    }
+
+    /** What can be bought: query `category` (airtime, data, electricity or cable). */
+    public function billProducts(array $query): array
+    {
+        return $this->request('GET', '/v1/connect/bills/products', $query);
+    }
+
+    /** The name on a meter or smartcard: `productId`, `customerId`. */
+    public function verifyBillCustomer(array $body): array
+    {
+        return $this->request('POST', '/v1/connect/bills/verify', [], $body);
+    }
+
+    /** Opens a bill. The user approves `pay`, or you fund `deposit`. */
+    public function createBill(array $body): array
+    {
+        return $this->request('POST', '/v1/connect/bills', [], $body);
+    }
+
+    /** One bill, with its ways to pay while it is open. */
+    public function getBill(string $id): array
+    {
+        return $this->request('GET', '/v1/connect/bills/' . rawurlencode($id));
+    }
+
+    /** Your bills. */
+    public function listBills(?string $customerRef = null): array
+    {
+        return $this->request('GET', '/v1/connect/bills', ['customerRef' => $customerRef]);
+    }
+
+    /** Stops a bill nobody has paid. */
+    public function cancelBill(string $id): array
+    {
+        return $this->request('POST', '/v1/connect/bills/' . rawurlencode($id) . '/cancel');
+    }
+
+    /** Proposes a payment that repeats. The user approves it once in the Klyro popup. */
+    public function createSchedule(array $body): array
+    {
+        return $this->request('POST', '/v1/connect/schedules', [], $body);
+    }
+
+    /** One schedule and what it has paid. */
+    public function getSchedule(string $id): array
+    {
+        return $this->request('GET', '/v1/connect/schedules/' . rawurlencode($id));
+    }
+
+    /** Your schedules. */
+    public function listSchedules(?string $customerRef = null): array
+    {
+        return $this->request('GET', '/v1/connect/schedules', ['customerRef' => $customerRef]);
+    }
+
+    /** Stops a schedule: no more payments go out. */
+    public function cancelSchedule(string $id): array
+    {
+        return $this->request('POST', '/v1/connect/schedules/' . rawurlencode($id) . '/cancel');
+    }
+
+    /** The balance of an account its owner shared with your app. */
+    public function accountBalance(string $address): array
+    {
+        return $this->request('GET', '/v1/connect/accounts/' . rawurlencode($address) . '/balance');
+    }
+
+    /** Its payments, newest first: query `before`, `limit`. */
+    public function accountHistory(string $address, array $query): array
+    {
+        return $this->request('GET', '/v1/connect/accounts/' . rawurlencode($address) . '/history', $query);
     }
 
     /** Naira per USDC now, Klyro's fee and the limits. */

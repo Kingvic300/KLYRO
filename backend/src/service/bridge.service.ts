@@ -6,9 +6,9 @@ import type { Ctx } from '../configuration/context'
 import { bad, notFound, unavailable } from '../exception/errors'
 import { rateLimit } from '../utils/ratelimit'
 import { randomToken } from '../utils/encoding'
-import { amount as amountField, fromUnits, muxed, toUnits } from './stellar/actions'
+import { amount as amountField, toUnits } from './stellar/actions'
 import { stellarNet } from './stellar/net'
-import { CHAINS, bridgeFee, cleanAddress, bridgeOff, catalog, flatFeeIn, oc, publicOrder, refresh, refundTo } from './stellar/bridge'
+import { CHAINS, cleanAddress, bridgeOff, catalog, oc, openOut, publicOrder, refresh, refundTo } from './stellar/bridge'
 import { event } from './stellar/events'
 import { publicIn, quoteIn, refreshIn, sources } from './stellar/bridge-in'
 import { suiNet } from '../gateway/sui'
@@ -117,54 +117,13 @@ export class BridgeService {
     await rateLimit(ctx.redis, `bridge:q:${address}`, 30, 3600)
     if (raw.from !== 'stellar') return this.quoteFromWallet(wallet, raw.from, raw)
     const i = { ...raw, asset: z.enum(['USDC', 'XLM']).parse(raw.asset), amount: amountField.parse(raw.amount) }
-    const { origin, destinations } = await catalog(ctx)
+    const { destinations } = await catalog(ctx)
     const dest = destinations.find((d) => d.assetId === i.destAsset)
     if (!dest) throw bad('Klyro does not bridge to that token.')
     if (!CHAINS[dest.chain].address.test(i.recipient)) throw bad(`That is not a ${CHAINS[dest.chain].name} address.`)
-    const originAsset = origin[i.asset]
-    if (!originAsset) throw unavailable(`The bridge does not offer ${i.asset} on Stellar right now.`, 'bridge_unavailable')
-    const q = await oc<{ quote: { amountOut: string; minAmountOut: string; depositAddress?: string; depositMemo?: string; deadline?: string; timeEstimate?: number } }>(ctx, '/v0/quote', {
-      unit: { decimals: 7, symbol: i.asset },
-      method: 'POST',
-      body: {
-        dry: false,
-        depositMode: 'MEMO',
-        swapType: 'EXACT_INPUT',
-        slippageTolerance: 100,
-        originAsset,
-        depositType: 'ORIGIN_CHAIN',
-        destinationAsset: dest.assetId,
-        amount: toUnits(i.amount).toString(),
-        refundTo: refundTo(ctx, n),
-        refundType: 'ORIGIN_CHAIN',
-        recipient: i.recipient,
-        recipientType: 'DESTINATION_CHAIN',
-        deadline: new Date(Date.now() + 3600_000).toISOString(),
-        referral: 'klyro',
-      },
-    })
-    const { depositAddress, depositMemo } = q.quote
-    if (!depositAddress || !depositMemo || !/^G[A-Z2-7]{55}$/.test(depositAddress)) throw unavailable('The bridge gave a deposit address Klyro cannot pay.', 'bridge_unavailable')
-    let payTo: string
-    try {
-      payTo = muxed(depositAddress, depositMemo)
-    } catch {
-      throw unavailable('The bridge asked for a text memo, which a Klyro account cannot send.', 'bridge_unavailable')
-    }
-    const id = `brg_${randomToken(8)}`
-    const { rows } = await ctx.db.query(
-      `insert into bridge_orders (id, address, network, asset, amount_in, dest_asset, dest_chain, dest_symbol, recipient, deposit_address, deposit_memo, pay_to, amount_out, min_amount_out, dest_decimals, deadline)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) returning *`,
-      [id, address, n.name, i.asset, i.amount, dest.assetId, dest.chain, dest.symbol, i.recipient, depositAddress, depositMemo, payTo, q.quote.amountOut, q.quote.minAmountOut, dest.decimals, q.quote.deadline ?? new Date(Date.now() + 3600_000).toISOString()],
-    )
-    // The user pays Klyro the amount and the fee, tied to this order; Klyro then pays the bridge.
-    const fee = bridgeFee(ctx, i.amount, await flatFeeIn(ctx, i.asset))
-    const total = fromUnits(toUnits(i.amount) + (fee ? toUnits(fee) : 0n))
-    const requestId = randomToken(9)
-    await ctx.db.query(`insert into payment_requests (id, network, to_address, asset, amount, memo, expires_at) values ($1,$2,$3,$4,$5,$6,$7)`, [requestId, n.name, n.paymaster.publicKey(), i.asset, total, `Klyro bridge ${id}`, rows[0].deadline])
-    const up = await ctx.db.query('update bridge_orders set fee = $2, request_id = $3 where id = $1 returning *', [id, fee, requestId])
-    const order = publicOrder(up.rows[0])
-    return { order, timeEstimateSecs: q.quote.timeEstimate ?? null, klyroFee: fee ? { asset: i.asset, amount: fee, bps: ctx.cfg.STELLAR_BRIDGE_FEE_BPS } : null, requestId, action: { type: 'transfer', asset: i.asset, to: n.paymaster.publicKey(), amount: total, memo: `Bridge ${id}` } }
+    const { row, fee, total, requestId, timeEstimateSecs } = await openOut(ctx, n, { address, asset: i.asset, amount: i.amount, dest, recipient: i.recipient })
+    const order = publicOrder(row)
+    return { order, timeEstimateSecs, klyroFee: fee ? { asset: i.asset, amount: fee, bps: ctx.cfg.STELLAR_BRIDGE_FEE_BPS } : null, requestId, action: { type: 'transfer', asset: i.asset, to: n.paymaster.publicKey(), amount: total, memo: `Bridge ${row.id}` } }
   }
 
   /** What the bridge would pay out for this, with no order and no payment request: only a price. */
@@ -325,7 +284,7 @@ export class BridgeService {
 
   async getAccountsByAddressBridge(wallet: string) {
     const ctx = this.ctx
-    const { rows } = await ctx.db.query(`select * from bridge_orders where address = $1 and not exists (select 1 from onramp_orders o where o.bridge_id = bridge_orders.id and o.app_id is not null) order by created_at desc limit 50`, [wallet])
+    const { rows } = await ctx.db.query(`select * from bridge_orders where address = $1 and (via_app_id is null or deposit_tx is not null) and not exists (select 1 from onramp_orders o where o.bridge_id = bridge_orders.id and o.app_id is not null) order by created_at desc limit 50`, [wallet])
     return { items: rows.map(publicOrder) }
   }
 
