@@ -26,6 +26,12 @@ export const POLICY = [
 
 export const CHANGELOG: Entry[] = [
   {
+    date: '2026-12-26',
+    items: [
+      app('changed', 'Swaps from Base and Monad show their steps', 'You see each step and the usual wait, 2 to 4 minutes. Klyro now tells the bridge about your payment at once, and adds the USDC when it lands instead of waiting for the bridge to report it.'),
+    ],
+  },
+  {
     date: '2026-12-25',
     items: [
       app('changed', 'Buying USDC on Sui with naira', 'It now arrives on Sui directly instead of crossing from Stellar, so it is quicker and has no bridge fee (up to $1,000 an order). The 0.2% buy fee is the same. SUI and other tokens still cross a bridge.'),

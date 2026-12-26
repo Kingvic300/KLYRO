@@ -46,6 +46,7 @@ import { assertNotLocked } from './stellar/locks'
 import { centsOf, nightRisk, takeNight } from './stellar/night-guard'
 import { stellarNet } from './stellar/net'
 import { walletKeys } from './stellar/state'
+import { depositSent } from './stellar/bridge-in'
 
 const amount = z.string().regex(/^\d{1,15}(\.\d{1,18})?$/)
 const prepareSchema = z.object({
@@ -434,6 +435,8 @@ export class EvmWalletService {
     await countOp(ctx, n.id)
     await chainEvent(ctx, { ...sent, txHash: res.hash, status: res.pending ? 'pending' : res.success ? 'confirmed' : 'failed' })
     if (!res.success && !res.pending) throw new ApiError(422, 'refused', `The transaction ran on ${n.name} but did not go through. Nothing was sent. ${res.explorer}`)
+    // A swap out of this wallet pays the bridge's one-time address: tell it now. Not waited for.
+    if (res.success && !prep.request.burn && !prep.request.owners) void depositSent(ctx, { to: sent.to, symbol: sent.asset, amount: sent.amount, hash: res.hash })
     if (prep.request.burn) {
       // The money is burned now: record it so the mint is followed through. Retried, and loud if it still fails (the burn tx is in the chain event).
       let saved = false

@@ -20,11 +20,12 @@ vi.mock('../../src/service/stellar/core', async (orig) => ({
   },
 }))
 
-const { bridgeInTick, quoteIn, sources } = await import('../../src/service/stellar/bridge-in')
+const { bridgeInTick, depositSent, quoteIn, sources } = await import('../../src/service/stellar/bridge-in')
 const { paymentsTick } = await import('../../src/service/payments/payments')
 
 const ME = Keypair.random().publicKey()
 const ISSUER = 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5'
+const BRIDGE = 'CCLWL5NYSV2WJQ3VBU44AMDHEVKEPA45N2QP2LL62O3JVKPGWWAQUVAG'
 const TOKENS = [
   { assetId: 'nep141:btc.omft.near', blockchain: 'btc', symbol: 'BTC', decimals: 8 },
   { assetId: 'nep141:aptos-btc', blockchain: 'aptos', symbol: 'BTC', decimals: 8 },
@@ -38,7 +39,7 @@ const TOKENS = [
 ]
 
 /** 1Click and Horizon, as the order sees them. */
-const world = { status: 'PENDING_DEPOSIT', destTx: null as string | null, credited: [] as { account: string; amount: string; code: string; issuer: string }[], quotes: [] as any[] }
+const world = { status: 'PENDING_DEPOSIT', destTx: null as string | null, credited: [] as { account: string; amount: string; code: string; issuer: string }[], quotes: [] as any[], landed: [] as { hash: string; amount: string; from?: string }[], paidTo: null as string[] | null, submits: [] as any[] }
 const fakeFetch = (async (url: string, init?: RequestInit) => {
   const u = String(url)
   const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } })
@@ -47,6 +48,9 @@ const fakeFetch = (async (url: string, init?: RequestInit) => {
     world.quotes.push(JSON.parse(String(init!.body)))
     return json({ quote: { amountIn: '300000', amountOut: '1495656374', minAmountOut: '1480699810', depositAddress: `bc1qdeposit${world.quotes.length}`, timeEstimate: 820 } })
   }
+  if (u.endsWith('/v0/deposit/submit')) return world.submits.push(JSON.parse(String(init!.body))), json({})
+  if (u.includes('/payments')) return json({ _embedded: { records: world.landed.map((l) => ({ transaction_hash: l.hash, transaction_successful: true, created_at: new Date(Date.now() + 5_000).toISOString(), asset_balance_changes: [{ from: l.from ?? BRIDGE, to: PM.kp.publicKey(), amount: l.amount, asset_code: 'USDC', asset_issuer: ISSUER }] })) } })
+  if (u.includes('/v0/status') && world.paidTo && !world.paidTo.some((a) => u.includes(a))) return json({ status: 'PENDING_DEPOSIT' })
   if (u.includes('/v0/status')) return json({ status: world.status, swapDetails: { originChainTxHashes: world.status === 'PENDING_DEPOSIT' ? [] : [{ hash: 'btctx' }], destinationChainTxHashes: world.destTx ? [{ hash: world.destTx }] : [] } })
   if (u.includes('/effects')) return json({ _embedded: { records: world.credited.map((c) => ({ type: 'account_credited', account: c.account, amount: c.amount, asset_code: c.code, asset_issuer: c.issuer })) } })
   return json({ message: 'not found' }, 404)
@@ -61,7 +65,8 @@ describe('receiving from other chains', () => {
     if (ctx) await closeCtx(ctx)
   })
   beforeEach(async () => {
-    Object.assign(world, { status: 'PENDING_DEPOSIT', destTx: null, credited: [], quotes: [] })
+    Object.assign(world, { status: 'PENDING_DEPOSIT', destTx: null, credited: [], quotes: [], landed: [], paidTo: null, submits: [] })
+    await ctx.redis.del('bridge-in:early')
     Object.assign(sent, { list: [], error: null })
     await ctx.db.query('delete from bridge_in_orders where address = $1', [ME])
     await ctx.redis.del(`rl:bridge:in:${ME}`).catch(() => {})
@@ -172,5 +177,85 @@ describe('receiving from other chains', () => {
     expect(o.status).toBe('refunded')
     expect(o.error).toMatch(/bc1qxy2k/)
     expect(sent.list).toHaveLength(0)
+  })
+
+  describe('before 1Click says it is done', () => {
+    const arrive = (hash: string, amount = '149.0000000', from?: string) => {
+      world.landed.push({ hash, amount, from })
+      world.credited = [{ account: PM.kp.publicKey(), amount, code: 'USDC', issuer: ISSUER }]
+    }
+    beforeEach(() => void (world.status = 'PROCESSING'))
+
+    it('credits a payment from the bridge that fits only this order, once', async () => {
+      const { order } = await btc()
+      await bridgeInTick(ctx)
+      expect((await row(order.id)).status).toBe('processing')
+      arrive('early1')
+      await bridgeInTick(ctx)
+      expect(await row(order.id)).toMatchObject({ status: 'credited', dest_tx: 'early1' })
+      // 1Click then names the same delivery: nothing more is paid, and the check is closed.
+      Object.assign(world, { status: 'SUCCESS', destTx: 'early1' })
+      await bridgeInTick(ctx)
+      expect(sent.list).toHaveLength(1)
+      expect(await ctx.redis.hlen('bridge-in:early')).toBe(0)
+    })
+
+    it('waits when another paid order could own it, but not for one nobody paid', async () => {
+      const a = await btc()
+      const b = await btc()
+      arrive('early2')
+      await bridgeInTick(ctx)
+      expect(sent.list).toHaveLength(0)
+      world.paidTo = [(await row(a.order.id)).deposit_address]
+      await bridgeInTick(ctx)
+      expect((await row(a.order.id)).status).toBe('credited')
+      expect((await row(b.order.id)).status).not.toBe('credited')
+    })
+
+    it('waits when two payments fit, the amount is off, or it is not from the bridge', async () => {
+      await btc()
+      arrive('x1')
+      arrive('x2')
+      await bridgeInTick(ctx)
+      world.landed = []
+      arrive('x3', '120.0000000')
+      await bridgeInTick(ctx)
+      world.landed = []
+      arrive('x4', '149.0000000', 'CSOMEONEELSE')
+      await bridgeInTick(ctx)
+      expect(sent.list).toHaveLength(0)
+    })
+
+    it('waits while the bridge may be paying Klyro back', async () => {
+      await btc()
+      arrive('x5')
+      await ctx.db.query(`insert into treasury_moves (id, kind, from_chain, to_chain, asset, usd, amount_in, status) values ('trs_test_in', 'bridge', 'stellar', 'base', 'usdc', 149, '1', 'sent')`)
+      try {
+        await bridgeInTick(ctx)
+        expect(sent.list).toHaveLength(0)
+      } finally {
+        await ctx.db.query(`delete from treasury_moves where id = 'trs_test_in'`)
+      }
+    })
+
+    it('reports an order paid from a delivery 1Click does not name', async () => {
+      await btc()
+      arrive('early3')
+      const error = vi.spyOn(ctx.log, 'error')
+      await bridgeInTick(ctx)
+      Object.assign(world, { status: 'SUCCESS', destTx: 'another' })
+      await bridgeInTick(ctx)
+      expect(error).toHaveBeenCalledWith(expect.objectContaining({ paidFrom: 'early3', named: ['another'] }), expect.stringMatching(/check it by hand/))
+      error.mockRestore()
+    })
+  })
+
+  it('tells 1Click about a deposit made from the wallet, and moves the order on', async () => {
+    const { order } = await btc()
+    await depositSent(ctx, { to: order.deposit.address, symbol: 'ETH', amount: '0.003', hash: '0xno' })
+    expect(world.submits).toEqual([])
+    await depositSent(ctx, { to: order.deposit.address.toUpperCase(), symbol: 'BTC', amount: '0.003', hash: '0xabc' })
+    expect(world.submits).toEqual([{ txHash: '0xabc', depositAddress: order.deposit.address }])
+    expect(await row(order.id)).toMatchObject({ status: 'deposited', origin_tx: '0xabc' })
   })
 })

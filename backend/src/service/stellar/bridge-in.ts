@@ -10,6 +10,9 @@
  *      transaction. Klyro reads that exact transaction from Horizon for the USDC the paymaster really
  *      received (never 1Click's number alone), then pays the account that minus Klyro's fee.
  *
+ * 1Click can take most of a minute to say so after the USDC has landed. Until then Klyro looks for it itself (landed), and
+ * pays early only when one payment from the bridge and one order can belong together; otherwise it waits for 1Click.
+ *
  * Crediting is claimed before it is sent and never repeated when its outcome is unknown. A delivery
  * transaction can back only one order (unique `dest_tx`). Matching is by transaction, never by memo,
  * so nothing else the paymaster receives can be mistaken for a deposit.
@@ -221,25 +224,102 @@ interface OcStatus {
   swapDetails?: { originChainTxHashes?: { hash: string }[]; destinationChainTxHashes?: { hash: string }[]; refundReason?: string }
 }
 
+/** 1Click's contract on Stellar, which pays out every swap. */
+const BRIDGE_PAYER = 'CCLWL5NYSV2WJQ3VBU44AMDHEVKEPA45N2QP2LL62O3JVKPGWWAQUVAG'
+const EARLY = 'bridge-in:early'
+
+const statusOf = (ctx: Ctx, o: Record<string, any>) => oc<OcStatus>(ctx, `/v0/status?depositAddress=${encodeURIComponent(o.deposit_address)}${o.deposit_memo ? `&depositMemo=${encodeURIComponent(o.deposit_memo)}` : ''}`)
+
+/** Could `units` be this order's delivery? With no set amount, anything could. */
+const fits = (o: Record<string, any>, units: bigint) => !!o.flexible || (units >= BigInt(o.min_amount_out) && units * 100n <= BigInt(o.amount_out) * 103n)
+
+/**
+ * The delivery of an order 1Click is still working on, found on Stellar: the hash of the one payment from the bridge that
+ * no order has claimed and that fits this order and no other. Null whenever there is any doubt.
+ */
+async function landed(ctx: Ctx, n: StellarDeployment, o: Record<string, any>): Promise<string | null> {
+  if (o.flexible) return null
+  const r = await ctx.fetch(`${HORIZON[n.name as 'mainnet' | 'testnet']}/accounts/${n.paymaster.publicKey()}/payments?order=desc&limit=100`, { signal: AbortSignal.timeout(10_000) })
+  if (!r.ok) return null
+  type Change = { from?: string; to?: string; amount: string; asset_code?: string; asset_issuer?: string }
+  const j = (await r.json()) as { _embedded: { records: { transaction_hash: string; transaction_successful?: boolean; created_at: string; asset_balance_changes?: Change[] }[] } }
+  const me = n.paymaster.publicKey()
+  const issuer = USDC_ISSUER[n.name as 'mainnet' | 'testnet']
+  const found = j._embedded.records.flatMap((p) =>
+    p.transaction_successful !== false && Date.parse(p.created_at) > new Date(o.created_at).getTime()
+      ? (p.asset_balance_changes ?? []).filter((c) => c.from === BRIDGE_PAYER && c.to === me && c.asset_code === 'USDC' && c.asset_issuer === issuer).map((c) => ({ hash: p.transaction_hash, units: toBase(c.amount, 7) }))
+      : [],
+  )
+  if (!found.length) return null
+  const { rows: used } = await ctx.db.query<{ dest_tx: string }>('select dest_tx from bridge_in_orders where dest_tx = any($1)', [found.map((f) => f.hash)])
+  const free = found.filter((f) => !used.some((u) => u.dest_tx === f.hash) && fits(o, f.units))
+  if (free.length !== 1) return null
+  const { hash, units } = free[0]
+  // The bridge also pays back here what Klyro sent it: not a delivery.
+  const back = await ctx.db.query(
+    `select 1 from bridge_orders where coalesce(origin_chain, 'stellar') = 'stellar' and asset = 'USDC' and deposit_tx is not null and status <> 'success' and created_at > now() - interval '4 days'
+     union all select 1 from treasury_moves where from_chain = 'stellar' and asset = 'usdc' and status not in ('done', 'failed') and created_at > now() - interval '4 days' limit 1`,
+  )
+  if (back.rowCount) return null
+  const { rows: others } = await ctx.db.query(`select * from bridge_in_orders where id <> $1 and status in ('awaiting_deposit', 'deposited', 'processing', 'incomplete', 'expired') and created_at > now() - interval '4 days'`, [o.id])
+  const rivals = others.filter((x) => fits(x, units))
+  if (rivals.length > 10) return null
+  // Another order that fits only rules itself out if 1Click says, now, that nobody has paid it.
+  for (const x of rivals) if ((await statusOf(ctx, x)).status !== 'PENDING_DEPOSIT') return null
+  return hash
+}
+
+/** Orders paid early, checked against the delivery 1Click names in the end. A mismatch means someone else's money was used. */
+async function auditEarly(ctx: Ctx) {
+  for (const [id, hash] of Object.entries(await ctx.redis.hgetall(EARLY))) {
+    const o = (await ctx.db.query('select * from bridge_in_orders where id = $1', [id])).rows[0]
+    const s = o ? await statusOf(ctx, o).catch(() => null) : null
+    if (o && !s) continue
+    const named = s?.swapDetails?.destinationChainTxHashes?.map((d) => d.hash) ?? []
+    if (o && !['REFUNDED', 'FAILED'].includes(s!.status) && !named.length && Date.now() - new Date(o.updated_at).getTime() < 86_400_000) continue
+    if (o && !named.includes(hash)) ctx.log.error({ order: id, paidFrom: hash, named, status: s!.status }, 'bridge-in: an order was paid early from a delivery 1Click does not name: check it by hand')
+    await ctx.redis.hdel(EARLY, id)
+  }
+}
+
+/**
+ * The wallet has just paid a deposit address from an EVM network: tells 1Click which transaction it was, so it does not
+ * have to find it, and moves the order on. Never throws: 1Click watches the chain as well.
+ */
+export async function depositSent(ctx: Ctx, d: { to: string; symbol: string; amount: string; hash: string }) {
+  try {
+    const { rows } = await ctx.db.query(`select * from bridge_in_orders where lower(deposit_address) = lower($1) and origin_symbol = $2 and status = 'awaiting_deposit'`, [d.to, d.symbol])
+    const o = rows[0]
+    if (!o) return
+    await oc(ctx, '/v0/deposit/submit', { method: 'POST', body: { txHash: d.hash, depositAddress: o.deposit_address, ...(o.deposit_memo ? { memo: o.deposit_memo } : {}) } })
+    if (toBase(d.amount, o.origin_decimals) >= toBase(o.amount_in, o.origin_decimals)) await ctx.db.query(`update bridge_in_orders set status = 'deposited', origin_tx = $2, updated_at = now() where id = $1 and status = 'awaiting_deposit'`, [o.id, d.hash])
+  } catch (e) {
+    ctx.log.warn({ tx: d.hash, err: (e as Error).message }, 'bridge deposit notice failed; 1Click also watches the chain')
+  }
+}
+
 /** Moves an order on from 1Click's view, verifies the delivery on Stellar, and credits it. */
 export async function refreshIn(ctx: Ctx, o: Record<string, any>): Promise<Record<string, any>> {
   const n = stellarNet(ctx)
   if (!n || ['credited', 'refunded', 'failed', 'expired', 'requires_attention'].includes(o.status)) return o
   if (o.status === 'received') return credit(ctx, n, o)
-  const s = await oc<OcStatus>(ctx, `/v0/status?depositAddress=${encodeURIComponent(o.deposit_address)}${o.deposit_memo ? `&depositMemo=${encodeURIComponent(o.deposit_memo)}` : ''}`)
+  const s = await statusOf(ctx, o)
   const originTx = s.swapDetails?.originChainTxHashes?.[0]?.hash ?? null
-  if (s.status === 'SUCCESS') {
-    const destTx = s.swapDetails?.destinationChainTxHashes?.[0]?.hash
+  const early = s.status === 'PROCESSING' ? await landed(ctx, n, o).catch(() => null) : null
+  if (s.status === 'SUCCESS' || early) {
+    const destTx = early ?? s.swapDetails?.destinationChainTxHashes?.[0]?.hash
     if (!destTx) return o // 1Click names the transaction shortly after
     const got = await receivedIn(ctx, n, destTx)
     if (got <= 0n) {
       await ctx.db.query(`update bridge_in_orders set error = $2, updated_at = now() where id = $1`, [o.id, 'The bridge reports delivery; waiting to see the USDC on Stellar.'])
       return o
     }
+    if (early) await ctx.redis.hset(EARLY, o.id, early)
     try {
       const up = await ctx.db.query(`update bridge_in_orders set status = 'received', dest_tx = $2, received_units = $3, origin_tx = coalesce($4, origin_tx), error = null, updated_at = now() where id = $1 and status not in ('received', 'credited') returning *`, [o.id, destTx, got.toString(), originTx])
       return up.rows[0] ? credit(ctx, n, up.rows[0]) : o
     } catch {
+      if (early) return o // Another order took it first: wait for 1Click to name this one's.
       // That delivery already backs another order: never pay it twice.
       const up = await ctx.db.query(`update bridge_in_orders set status = 'requires_attention', error = $2, updated_at = now() where id = $1 returning *`, [o.id, 'The bridge named a delivery that another order already used. A person must check it.'])
       return up.rows[0]
@@ -263,5 +343,6 @@ export async function bridgeInTick(ctx: Ctx) {
     `update bridge_in_orders set checked_at = now() where id in (select id from bridge_in_orders where status in ('awaiting_deposit', 'deposited', 'processing', 'incomplete', 'received') order by checked_at limit 25) returning *`,
   )
   for (const o of rows) await refreshIn(ctx, o).catch((e) => ctx.log.warn({ order: o.id, err: (e as Error).message }, 'bridge-in refresh failed'))
+  await auditEarly(ctx).catch((e) => ctx.log.warn({ err: (e as Error).message }, 'bridge-in early check failed'))
   return rows.length
 }

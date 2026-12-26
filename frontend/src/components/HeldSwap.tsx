@@ -4,7 +4,7 @@
  * refunds go back to the same EVM wallet. Klyro credits only the USDC Stellar shows arrived.
  */
 import { useEffect, useState } from 'react'
-import { CheckCircle2 } from 'lucide-react'
+import { CheckCircle2, Circle } from 'lucide-react'
 import { maxSpend } from '../lib/max'
 import { COINGECKO, evmWallet, market, myAddress, receiveCrypto, sendEvm, type EvmAsset, type EvmNetwork, type EvmPrepared, type ReceiveOrder, type ReceiveSource } from '../lib/stellar'
 import { useStore } from '../lib/store'
@@ -22,13 +22,24 @@ export interface HeldCoin {
   from: string
 }
 
-const STEP: Partial<Record<ReceiveOrder['status'], string>> = {
-  awaiting_deposit: 'Waiting for your send to land',
-  deposited: 'Seen by the bridge',
-  processing: 'Swapping to USDC',
-  received: 'Adding it to your balance',
-  incomplete: 'Less arrived than expected',
-  requires_attention: 'Klyro is checking this one',
+/** Which of the three steps below an order is on. */
+const AT: Partial<Record<ReceiveOrder['status'], number>> = { awaiting_deposit: 0, deposited: 1, processing: 1, received: 2 }
+const TROUBLE: Partial<Record<ReceiveOrder['status'], string>> = { incomplete: 'Less arrived than expected', requires_attention: 'Klyro is checking this one' }
+
+function Steps({ order, network }: { order: ReceiveOrder; network: string }) {
+  const at = AT[order.status] ?? 0
+  return (
+    <div className="rounded-xl bg-raise/60 px-3.5 py-3">
+      <ol className="space-y-2.5" aria-live="polite">
+        {[`${order.from.symbol} sent on ${network}`, 'Swapping to USDC', 'Adding it to your balance'].map((t, i) => (
+          <li key={t} className={i > at ? 'flex items-center gap-2 text-dim' : 'flex items-center gap-2 font-medium'}>
+            {i < at ? <CheckCircle2 className="size-4 shrink-0 text-mint" /> : i === at ? <Spin className="size-4 shrink-0" /> : <Circle className="size-4 shrink-0" />} {t}
+          </li>
+        ))}
+      </ol>
+      <p className="mt-3 text-dim">Usually 2 to 4 minutes in all. You can leave this page.</p>
+    </div>
+  )
 }
 
 export function HeldSwap({ coin, onPick, onDone }: { coin: HeldCoin; onPick: () => void; onDone: () => void }) {
@@ -52,7 +63,7 @@ export function HeldSwap({ coin, onPick, onDone }: { coin: HeldCoin; onPick: () 
   const live = sent && order && !['credited', 'refunded', 'failed', 'expired'].includes(order.status)
   useEffect(() => {
     if (!live || !order) return
-    const t = setInterval(() => receiveCrypto.get(wallet, order.id).then((r) => setOrder(r.order), () => {}), 10_000)
+    const t = setInterval(() => receiveCrypto.get(wallet, order.id).then((r) => setOrder(r.order), () => {}), 5_000)
     return () => clearInterval(t)
   }, [live, order?.id, wallet]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -99,10 +110,10 @@ export function HeldSwap({ coin, onPick, onDone }: { coin: HeldCoin; onPick: () 
             </p>
           ) : order.status === 'refunded' || order.status === 'failed' || order.status === 'expired' ? (
             <p className="rounded-xl bg-warn/10 px-3.5 py-3 text-warn">{order.error ?? `The swap did not go through. Your ${coin.symbol} goes back to your ${coin.network.name} wallet.`}</p>
+          ) : TROUBLE[order.status] ? (
+            <p className="rounded-xl bg-warn/10 px-3.5 py-3 text-warn">{TROUBLE[order.status]}. {order.error}</p>
           ) : (
-            <p className="flex items-center gap-2 rounded-xl bg-raise/60 px-3.5 py-3">
-              <Spin className="size-4" /> {STEP[order.status] ?? 'Working on it'}. Usually a few minutes; you can leave this page.
-            </p>
+            <Steps order={order} network={coin.network.name} />
           )}
           <Button className="w-full" onClick={onDone}>
             New swap
@@ -155,7 +166,7 @@ export function HeldSwap({ coin, onPick, onDone }: { coin: HeldCoin; onPick: () 
               You get about <b>{order.expectedUsdc} USDC</b>, at least {order.minUsdc}, after Klyro's {(order.klyroFeeBps / 100).toFixed(2)}%{Number(order.klyroFlatUsdc) ? ` + ${order.klyroFlatUsdc} USDC` : ''}.
             </p>
             <p className="text-dim">
-              Network fee: {review.preview.fee.amount} {review.preview.fee.asset}
+              Network fee: {review.preview.fee.amount} {review.preview.fee.asset}. Usually takes 2 to 4 minutes.
             </p>
             {review.preview.risks.map((r) => (
               <p key={r.code} className={r.level === 'block' ? 'text-bad' : 'text-warn'}>
