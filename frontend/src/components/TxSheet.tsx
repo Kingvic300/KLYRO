@@ -48,7 +48,7 @@ export function TxSheet({ row, ngn, onClose }: { row: Row | null; ngn: number | 
             dragConstraints={{ top: 0, bottom: 0 }}
             dragElastic={{ top: 0, bottom: 0.6 }}
             onDragEnd={(_, i) => i.offset.y > 100 && onClose()}
-            className="glass glass-thick fixed! inset-x-0 bottom-0 z-50 max-h-[88dvh] overflow-y-auto rounded-b-none rounded-t-[28px] p-5 pb-8 sm:inset-x-auto sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:w-[26rem] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-[28px]"
+            className="glass glass-thick fixed! inset-x-0 bottom-0 z-50 max-h-[88dvh] overflow-y-auto rounded-b-none rounded-t-[28px] p-5 pb-8 sm:inset-x-auto sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:w-[min(36rem,calc(100vw-3rem))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-[28px] sm:p-8"
           >
             <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-line-strong sm:hidden" />
             <button onClick={onClose} className="absolute top-4 right-4 grid size-9 place-items-center rounded-full bg-raise" aria-label="Close">
@@ -196,11 +196,14 @@ function Body({ row, ngn }: { row: Row; ngn: number | null }) {
       <dl className="divide-y divide-line rounded-2xl border border-line text-sm">
         {memo && <Line k="Note">{memo}</Line>}
         <Line k="Type">{row.refund === 'back' ? 'Refund' : row.refund === 'sent' ? 'Payment, refunded' : row.dir === 'in' ? 'Money in' : row.kind === 'bill' ? 'Bill' : row.kind === 'cashout' ? 'Cash out to bank' : row.kind === 'bridge' ? 'Sent to another chain' : 'Payment'}</Line>
-        {row.party && (
-          <Line k={row.dir === 'in' ? 'From' : 'To'}>
-            {row.lookalikeOf ? <span className="font-mono text-xs break-all text-bad">{row.party}</span> : <CopyText value={row.party} display={short(row.party)} />}
-          </Line>
-        )}
+        {row.party &&
+          (row.lookalikeOf ? (
+            <Line k={row.dir === 'in' ? 'From' : 'To'}>
+              <span className="font-mono text-xs break-all text-bad">{row.party}</span>
+            </Line>
+          ) : (
+            <Whole k={row.dir === 'in' ? 'From' : 'To'} value={row.party} />
+          ))}
         {row.refundOf && (
           <Line k="Refund of">
             <CopyText value={row.refundOf} display={short(row.refundOf)} />
@@ -215,14 +218,7 @@ function Body({ row, ngn }: { row: Row; ngn: number | null }) {
           </Line>
         )}
         {row.tx && !row.network && <Line k="Fee">{r ? (r.feePaidBy ? `Paid by ${r.feePaidBy}` : '—') : failed ? '—' : <Skeleton className="h-4 w-24" />}</Line>}
-        {row.tx && (
-          <div className="px-4 py-2.5">
-            <dt className="text-dim">Transaction ID</dt>
-            <dd className="mt-1">
-              <CopyText value={row.tx} className="w-full justify-between text-left [&>span:first-child]:break-all [&>span:first-child]:whitespace-normal" />
-            </dd>
-          </div>
-        )}
+        {row.tx && <Whole k="Transaction ID" value={row.tx} />}
       </dl>
 
       {/* Like a bank app's receipt: the main action is sending the same again, or sending it back. */}
@@ -262,6 +258,18 @@ function Body({ row, ngn }: { row: Row; ngn: number | null }) {
           )}
         </div>
       )}
+    </div>
+  )
+}
+
+/** An address or ID in full, under its name, to read or copy. */
+function Whole({ k, value }: { k: string; value: string }) {
+  return (
+    <div className="px-4 py-2.5">
+      <dt className="text-dim">{k}</dt>
+      <dd className="mt-1">
+        <CopyText value={value} className="w-full justify-between text-left [&>span:first-child]:break-all [&>span:first-child]:whitespace-normal" />
+      </dd>
     </div>
   )
 }

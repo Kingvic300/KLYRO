@@ -1297,6 +1297,31 @@ export interface EvmBurn {
   createdAt: string
 }
 
+/** A claim link on an EVM network, with what a device needs to check a claim or a cancel itself. */
+export interface EvmLinkInfo {
+  network: string
+  networkName: string
+  chainId: number
+  usdc: string
+  /** The wallet that made it. */
+  owner: string
+  asset: EvmAsset
+  symbol: string
+  amount: string
+  note: string | null
+  state: 'open' | 'claimed' | 'cancelled' | 'unknown'
+}
+export type EvmLinkItem = EvmLinkInfo & { key: string; at: string }
+
+export const evmLinks = {
+  mine: (wallet: string) => call<{ items: EvmLinkItem[] }>('GET', `/v1/stellar/accounts/${wallet}/evm/links`, undefined, true),
+  prepare: (wallet: string, body: { publicKey: string; network: string; key: string; asset: EvmAsset; amount: string; note?: string }) => call<EvmPrepared>('POST', `/v1/stellar/accounts/${wallet}/evm/links`, body, true),
+  cancel: (wallet: string, key: string, publicKey: string) => call<EvmPrepared>('POST', `/v1/stellar/accounts/${wallet}/evm/links/${key}/cancel`, { publicKey }, true),
+  get: (key: string) => call<EvmLinkInfo & { from: string | null }>('GET', `/v1/evm/links/${key}`),
+  claimPrepare: (key: string, to: string) => call<{ id: string; op: Record<string, string>; challenge: string }>('POST', `/v1/evm/links/${key}/claim`, { to }),
+  claimSubmit: (key: string, id: string, signature: string) => call<{ hash: string; explorer: string; to: string; pending?: boolean }>('POST', `/v1/evm/links/${key}/claim/submit`, { id, signature }),
+}
+
 export const evmWallet = {
   config: () => call<{ enabled: boolean; networks?: EvmNetwork[] }>('GET', '/v1/evm/wallet/config'),
   home: (address: string) => call<{ address: string; networks: { id: string; name: string; deployed?: boolean; /** The recovery code's address there. */ recovery?: string | null; balances?: Record<string, string>; error?: string }[] }>('GET', `/v1/stellar/accounts/${address}/evm`, undefined, true),
@@ -1316,14 +1341,29 @@ export async function passkeyOwners(wallet: string): Promise<string[]> {
   return (await suiCheck((rpcs) => walletPasskeysOnChain(wallet, rpcs, undefined, rec ? fromB64(rec.publicKey) : undefined))).map((k) => `0x${bytesToHex(k.slice(-64))}`)
 }
 
+/** Takes a claim link's money back: checked here, then signed. It can only go to the wallet that made the link. */
+export async function cancelEvmLink(wallet: string, l: EvmLinkItem) {
+  const rec = myPasskey()
+  if (!rec || rec.kind === 'browser') throw new StellarError('This device has no fingerprint or face sign-in for Klyro.', 'no_passkey', 400)
+  const [p, { checkEvmLinkCancel }, owners] = await Promise.all([evmLinks.cancel(wallet, l.key, rec.publicKey), import('@klyro/sdk/verify/evm'), passkeyOwners(wallet)])
+  if (!p.id || !p.challenge || !p.op) throw new StellarError('This request cannot be checked on this device. Update Klyro and try again.', 'unverifiable', 400)
+  try {
+    checkEvmLinkCancel({ op: p.op, chainId: l.chainId, challenge: p.challenge, key: l.key, owner: l.owner, asset: l.asset, amount: l.amount, usdc: l.usdc, owners })
+  } catch (e) {
+    throw new StellarError((e as Error).message, 'payload_mismatch', 400)
+  }
+  const a = await signChallenge(rec, Uint8Array.from(p.challenge.slice(2).match(/../g)!, (h) => parseInt(h, 16)))
+  return evmWallet.submit(p.id, rec.publicKey, assertionWire(a))
+}
+
 /** Checks the operation on this device against what was asked and the passkeys on Stellar, then signs and sends it. */
 /** `burn`: USDC to this wallet's own Stellar account through Circle. The recipient is this device's own account, never the server's word. */
-export async function sendEvm(p: EvmPrepared, asked: { network: EvmNetwork; to?: string; asset: EvmAsset; amount: string; burn?: boolean; /** USDC to the network's own coin. */ toNative?: boolean; /** This wallet's address there, for a swap. */ from?: string }) {
+export async function sendEvm(p: EvmPrepared, asked: { network: EvmNetwork; to?: string; asset: EvmAsset; amount: string; burn?: boolean; /** USDC to the network's own coin. */ toNative?: boolean; /** This wallet's address there, for a swap. */ from?: string; /** A claim link's key: the money must go to that link, which only this wallet can take back. */ link?: string }) {
   const rec = myPasskey()
   const wallet = myAddress()
   if (!rec || !wallet) throw new StellarError('This device has no fingerprint or face sign-in for Klyro.', 'no_passkey', 400)
   if (!p.id || !p.challenge || !p.op) throw new StellarError('This request cannot be checked on this device. Update Klyro and try again.', 'unverifiable', 400)
-  const [{ checkEvmSend, checkEvmBurn, checkEvmSwapBurn, checkEvmKyberSwap }, owners] = await Promise.all([import('@klyro/sdk/verify/evm'), passkeyOwners(wallet)])
+  const [{ checkEvmSend, evmLinkAddress, checkEvmBurn, checkEvmSwapBurn, checkEvmKyberSwap }, owners] = await Promise.all([import('@klyro/sdk/verify/evm'), passkeyOwners(wallet)])
   try {
     if (asked.toNative) {
       if (!p.toNative || !asked.from) throw new Error('This swap cannot be checked on this device. Nothing was signed.')
@@ -1332,7 +1372,7 @@ export async function sendEvm(p: EvmPrepared, asked: { network: EvmNetwork; to?:
       if (!p.swap || !asked.from) throw new Error('This swap cannot be checked on this device. Nothing was signed.')
       checkEvmSwapBurn({ op: p.op, chainId: asked.network.chainId, challenge: p.challenge, swap: asked.amount, amount: p.swap.minOut, tier: p.swap.tier, recipient: wallet, sender: asked.from, fee: p.preview.fee.amount, native: asked.network.native, owners })
     } else if (asked.burn) checkEvmBurn({ op: p.op, chainId: asked.network.chainId, challenge: p.challenge, amount: asked.amount, recipient: wallet, fee: p.preview.fee.amount, owners })
-    else checkEvmSend({ op: p.op, chainId: asked.network.chainId, challenge: p.challenge, to: asked.to!, asset: asked.asset, amount: asked.amount, native: asked.network.native, usdc: asked.network.usdc, fee: p.preview.fee.amount, owners })
+    else checkEvmSend({ op: p.op, chainId: asked.network.chainId, challenge: p.challenge, to: asked.link ? evmLinkAddress(asked.link, p.op.sender!) : asked.to!, asset: asked.asset, amount: asked.amount, native: asked.network.native, usdc: asked.network.usdc, fee: p.preview.fee.amount, owners })
   } catch (e) {
     throw new StellarError((e as Error).message, 'payload_mismatch', 400)
   }

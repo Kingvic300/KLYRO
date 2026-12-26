@@ -5,6 +5,7 @@ import { Gift, Link2, X } from 'lucide-react'
 import { ShareButtons } from '../../components/ShareButtons'
 import { reviewStellar } from '../../components/StellarReview'
 import { useStellarState } from '../../components/StellarGate'
+import { EvmLinkReview, useEvmHome } from '../../components/EvmLinkReview'
 import { SuiSend, useSuiHome } from '../../components/SuiSend'
 import { refreshChainBalances } from '../../components/ChainBalances'
 import { CancelScreen, type Cancelling } from '../../components/CancelScreen'
@@ -13,7 +14,8 @@ import { Button, Field, Panel, cx } from '../../components/ui'
 import { GiveawayMode } from './Giveaway'
 import { claimStatus, claimUrl } from '../../lib/claim'
 import { newSuiLink, suiClaimUrl } from '../../lib/suiLink'
-import { newStellarSessionKey, signSuiTransfer, sui, type Asset, type SuiLinkItem } from '../../lib/stellar'
+import { evmClaimUrl, newEvmLink } from '../../lib/evmLink'
+import { cancelEvmLink, evmLinks, newStellarSessionKey, signSuiTransfer, sui, type Asset, type EvmLinkItem, type EvmNetwork, type SuiLinkItem } from '../../lib/stellar'
 import { getState, setState, useStore, type ClaimLink } from '../../lib/store'
 import { fmtNgn, useWorth } from '../../lib/worth'
 
@@ -24,12 +26,14 @@ const endIn = (days: number) => Math.floor(Date.now() / 1000) + Math.min(days * 
 /** Share text for WhatsApp and the share sheet. */
 export const shareText = (what: string, url: string, note?: string | null) => `${note ? `${note}\n` : ''}${what} for you on Klyro. The first person to open this link gets it: ${url}`
 
-const urlOf = (address: string, l: ClaimLink) => (l.chain === 'sui' ? suiClaimUrl(l.secret) : claimUrl(address, l))
+const urlOf = (address: string, l: ClaimLink) => (l.chain === 'sui' ? suiClaimUrl(l.secret) : l.chain === 'evm' ? evmClaimUrl(l.secret) : claimUrl(address, l))
+const networkOf = (l: ClaimLink) => (l.chain === 'sui' ? 'Sui' : l.chain === 'evm' ? (l.network ?? 'Base') : 'Stellar')
 
 interface Coin {
-  chain: 'stellar' | 'sui'
+  chain: 'stellar' | 'sui' | 'evm'
   network: string
-  symbol: 'USDC' | 'XLM' | 'SUI'
+  symbol: string
+  evm?: EvmNetwork
   balance: string | undefined
 }
 
@@ -54,8 +58,9 @@ export function LinkMode() {
 function OneLink() {
   const { address, state, reload } = useStellarState()
   const { home, reload: reloadSui } = useSuiHome()
+  const { home: evmHome, reload: reloadEvm } = useEvmHome()
   const links = useStore((s) => s.claimLinks)
-  const [pick, setPick] = useState('stellar-USDC')
+  const [pick, setPick] = useState('Stellar-USDC')
   const [amount, setAmount] = useState('')
   const [note, setNote] = useState('')
   const [days, setDays] = useState<(typeof DAYS)[number]>(7)
@@ -69,8 +74,9 @@ function OneLink() {
     { chain: 'stellar', network: 'Stellar', symbol: 'USDC', balance: state?.balances.USDC },
     { chain: 'stellar', network: 'Stellar', symbol: 'XLM', balance: state?.balances.XLM },
     ...(home?.canSend ? (['USDC', 'SUI'] as const).map((symbol) => ({ chain: 'sui' as const, network: 'Sui', symbol, balance: home.balances[symbol] ?? '0' })) : []),
+    ...(evmHome?.canSend ? evmHome.networks.flatMap(({ net, balances }) => ['USDC', net.native].map((symbol) => ({ chain: 'evm' as const, network: net.name, symbol, balance: balances[symbol] ?? '0', evm: net }))) : []),
   ]
-  const coin = coins.find((c) => `${c.chain}-${c.symbol}` === pick) ?? coins[0]!
+  const coin = coins.find((c) => `${c.network}-${c.symbol}` === pick) ?? coins[0]!
   const worth = useWorth({ [coin.symbol]: Number(amount) || 0 })
   const tooMuch = coin.balance !== undefined && Number(amount) > Number(coin.balance)
 
@@ -85,11 +91,11 @@ function OneLink() {
 
   async function create() {
     const message = note.trim() || undefined
-    if (coin.chain === 'sui') {
+    if (coin.chain !== 'stellar') {
       setBusy(true)
       try {
-        const k = await newSuiLink()
-        const l: ClaimLink = { key: k.key, secret: k.secret, chain: 'sui', asset: coin.symbol, amount, note: message, createdAt: Date.now(), expiresAt: 0 }
+        const k = await (coin.chain === 'sui' ? newSuiLink() : newEvmLink())
+        const l: ClaimLink = { key: k.key, secret: k.secret, chain: coin.chain, network: coin.network, asset: coin.symbol, amount, note: message, createdAt: Date.now(), expiresAt: 0 }
         keep(l)
         setMaking(l)
       } finally {
@@ -113,13 +119,13 @@ function OneLink() {
           {made && address ? (
             <motion.div key="made" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="space-y-4 p-5">
               <div className="flex items-center gap-3">
-                <TokenLogo symbol={made.asset} network={made.chain === 'sui' ? 'Sui' : 'Stellar'} className="size-11" />
+                <TokenLogo symbol={made.asset} network={networkOf(made)} className="size-11" />
                 <p className="font-display text-2xl font-semibold">
                   {made.amount} {made.asset} link ready
                 </p>
               </div>
               <p className="text-sm text-dim">
-                It works once: the first person to claim it gets the money, so share it only with the person it is for. {made.chain === 'sui' ? 'The money is in the link now. You can cancel and get it back until it is claimed.' : 'Until it is claimed, the money stays in your wallet and you can cancel the link.'}
+                It works once: the first person to claim it gets the money, so share it only with the person it is for. {made.chain ? 'The money is in the link now. You can cancel and get it back until it is claimed.' : 'Until it is claimed, the money stays in your wallet and you can cancel the link.'}
               </p>
               <p className="break-all rounded-xl bg-raise px-3.5 py-3 font-mono text-xs text-dim">{urlOf(address, made)}</p>
               <ShareButtons url={urlOf(address, made)} text={shareText(`${made.amount} ${made.asset}`, urlOf(address, made), made.note)} />
@@ -129,17 +135,29 @@ function OneLink() {
             </motion.div>
           ) : making ? (
             <motion.div key="review" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="p-5">
-              <SuiSend
-                to=""
-                asset={making.asset as 'USDC' | 'SUI'}
-                amount={making.amount}
-                link={{ key: making.key, note: making.note }}
-                onCancel={() => setMaking(null)}
-                onSent={() => {
-                  finish(making)
-                  reloadSui()
-                }}
-              />
+              {making.chain === 'evm' && coin.evm ? (
+                <EvmLinkReview
+                  network={coin.evm}
+                  link={making}
+                  onCancel={() => setMaking(null)}
+                  onSent={() => {
+                    finish(making)
+                    reloadEvm()
+                  }}
+                />
+              ) : (
+                <SuiSend
+                  to=""
+                  asset={making.asset as 'USDC' | 'SUI'}
+                  amount={making.amount}
+                  link={{ key: making.key, note: making.note }}
+                  onCancel={() => setMaking(null)}
+                  onSent={() => {
+                    finish(making)
+                    reloadSui()
+                  }}
+                />
+              )}
             </motion.div>
           ) : (
             <motion.div key="form" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="space-y-4 p-5">
@@ -150,7 +168,7 @@ function OneLink() {
                 </p>
                 <div role="radiogroup" aria-labelledby="link-asset" className="grid grid-cols-2 gap-2">
                   {coins.map((c) => {
-                    const id = `${c.chain}-${c.symbol}`
+                    const id = `${c.network}-${c.symbol}`
                     const on = c === coin
                     return (
                       <button key={id} type="button" role="radio" aria-checked={on} onClick={() => setPick(id)} className={cx('flex min-w-0 items-center gap-2.5 rounded-2xl border p-3 text-left transition-colors', on ? 'border-fg bg-raise' : 'border-line hover:border-line-strong')}>
@@ -192,7 +210,7 @@ function OneLink() {
                   </div>
                 </div>
               ) : (
-                <p className="text-xs text-dim">This link doesn't expire. Cancel it any time before it is claimed. They can claim into Klyro, or into Phantom, Slush, OKX or any other Sui wallet.</p>
+                <p className="text-xs text-dim">This link doesn't expire. Cancel it any time before it is claimed. They can claim into Klyro, or into {coin.chain === 'sui' ? 'Phantom, Slush, OKX or any other Sui wallet' : `MetaMask, Rabby, Phantom or any other wallet that has ${coin.network}`}.</p>
               )}
               <Button variant="primary" className="h-12 w-full text-base" disabled={busy || !(Number(amount) > 0) || tooMuch} onClick={create}>
                 <Link2 className="size-4" /> Create link
@@ -202,7 +220,7 @@ function OneLink() {
           )}
         </AnimatePresence>
       </Panel>
-      {address && <MyLinks key={turn} address={address} links={links} onSui={!!home?.enabled} changed={() => (reload(), reloadSui())} />}
+      {address && <MyLinks key={turn} address={address} links={links} onSui={!!home?.enabled} onEvm={!!evmHome?.enabled} changed={() => (reload(), reloadSui(), reloadEvm())} />}
     </div>
   )
 }
@@ -219,13 +237,15 @@ interface Mine {
   /** Only on the device that made it: Klyro never has the secret. */
   url?: string
   sui?: SuiLinkItem
+  evm?: EvmLinkItem
 }
 
 const SAY: Record<State, string> = { open: 'Waiting to be claimed', claimed: 'Claimed', expired: 'Expired', cancelled: 'Cancelled', unknown: 'Status unknown' }
 
-function MyLinks({ address, links, onSui, changed }: { address: string; links: ClaimLink[]; onSui: boolean; changed: () => void }) {
+function MyLinks({ address, links, onSui, onEvm, changed }: { address: string; links: ClaimLink[]; onSui: boolean; onEvm: boolean; changed: () => void }) {
   const [status, setStatus] = useState<Record<string, State>>({})
   const [far, setFar] = useState<SuiLinkItem[]>([])
+  const [evm, setEvm] = useState<EvmLinkItem[]>([])
   const [open, setOpen] = useState<string | null>(null)
   const [cancelling, setCancelling] = useState<Cancelling | null>(null)
   useEffect(() => {
@@ -242,6 +262,13 @@ function MyLinks({ address, links, onSui, changed }: { address: string; links: C
       live = false
     }
   }, [address, onSui])
+  useEffect(() => {
+    let live = true
+    if (onEvm) evmLinks.mine(address).then((r) => live && setEvm(r.items), () => {})
+    return () => {
+      live = false
+    }
+  }, [address, onEvm])
 
   const items: Mine[] = [
     ...links.filter((l) => !l.chain).map((l) => ({ key: l.key, asset: l.asset, amount: l.amount, note: l.note, at: l.createdAt, expiresAt: l.expiresAt, state: l.cancelled ? ('cancelled' as const) : status[l.key], url: claimUrl(address, l) })),
@@ -249,13 +276,21 @@ function MyLinks({ address, links, onSui, changed }: { address: string; links: C
       const local = links.find((l) => l.key === f.key)
       return { key: f.key, asset: f.asset, amount: f.amount, note: f.note, at: Date.parse(f.at), state: f.state, url: local && suiClaimUrl(local.secret), sui: f }
     }),
+    ...evm.map((f) => {
+      const local = links.find((l) => l.key === f.key)
+      return { key: f.key, asset: f.symbol, amount: f.amount, note: f.note, at: Date.parse(f.at), state: f.state, url: local && evmClaimUrl(local.secret), evm: f }
+    }),
   ]
     .sort((a, b) => b.at - a.at)
     .slice(0, 20)
   if (!items.length) return null
 
   const cancel = async (l: Mine) => {
-    if (!l.sui) {
+    if (l.evm) {
+      await cancelEvmLink(address, l.evm)
+      setEvm((all) => all.map((x) => (x.key === l.key ? { ...x, state: 'cancelled' } : x)))
+      refreshChainBalances()
+    } else if (!l.sui) {
       if (!(await reviewStellar({ type: 'revoke_session', sessionKey: l.key }))) return false
       setState((st) => ({ ...st, claimLinks: st.claimLinks.map((x) => (x.key === l.key ? { ...x, cancelled: true } : x)) }))
     } else {
@@ -277,7 +312,7 @@ function MyLinks({ address, links, onSui, changed }: { address: string; links: C
         {items.map((l) => (
           <li key={l.key} className="px-5 py-3">
             <div className="flex items-center gap-3">
-              <TokenLogo symbol={l.asset} network={l.sui ? 'Sui' : 'Stellar'} className="size-9" />
+              <TokenLogo symbol={l.asset} network={l.sui ? 'Sui' : (l.evm?.networkName ?? 'Stellar')} className="size-9" />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-medium">
                   {l.amount} {l.asset}
@@ -297,7 +332,7 @@ function MyLinks({ address, links, onSui, changed }: { address: string; links: C
                   )}
                   <button
                     type="button"
-                    onClick={() => setCancelling({ title: 'Cancel this link?', what: `${l.amount} ${l.asset}`, note: `Nobody can claim it after this${l.sui ? ', and the money goes back to your Sui balance' : ''}. You approve it with your fingerprint or face.`, run: () => cancel(l) })}
+                    onClick={() => setCancelling({ title: 'Cancel this link?', what: `${l.amount} ${l.asset}`, note: `Nobody can claim it after this${l.sui || l.evm ? `, and the money goes back to your ${l.evm?.networkName ?? 'Sui'} balance` : ''}. You approve it with your fingerprint or face.`, run: () => cancel(l) })}
                     className="grid size-8 place-items-center rounded-full text-faint hover:bg-raise hover:text-bad"
                     aria-label={`Cancel the ${l.amount} ${l.asset} link`}
                     title="Cancel link"

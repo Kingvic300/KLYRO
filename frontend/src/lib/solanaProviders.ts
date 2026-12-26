@@ -120,6 +120,34 @@ export async function findSuiWallets(): Promise<SolWallet[]> {
   })
 }
 
+interface Eip6963 {
+  info: { uuid: string; name: string; icon: string }
+  provider: { request: (r: { method: string }) => Promise<unknown> }
+}
+
+/** The Ethereum-style wallets in this browser (MetaMask, Rabby, Phantom, OKX, Trust and any other that follows EIP-6963). Only asks for the address. */
+export async function findEvmWallets(): Promise<SolWallet[]> {
+  const found = new Map<string, Eip6963>()
+  const hear = (e: Event) => {
+    const d = (e as CustomEvent<Eip6963>).detail
+    if (d?.info?.name && d.provider) found.set(d.info.name, d)
+  }
+  window.addEventListener('eip6963:announceProvider', hear)
+  window.dispatchEvent(new Event('eip6963:requestProvider'))
+  await new Promise((r) => setTimeout(r, 200))
+  window.removeEventListener('eip6963:announceProvider', hear)
+  return [...found.values()].map(({ info, provider }) => ({
+    id: `evm:${info.uuid}`,
+    name: info.name,
+    icon: /^data:image\//.test(info.icon) ? info.icon : undefined,
+    connect: async () => {
+      const a = ((await provider.request({ method: 'eth_requestAccounts' })) as string[] | undefined)?.[0]
+      if (!a || !/^0x[0-9a-fA-F]{40}$/.test(a)) throw new Error(`${info.name} did not share an account.`)
+      return a
+    },
+  }))
+}
+
 /** A plain sentence for what went wrong while connecting. */
 export const connectError = (e: unknown) => {
   const m = e instanceof Error ? e.message : ''

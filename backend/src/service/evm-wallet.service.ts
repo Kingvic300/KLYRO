@@ -19,6 +19,8 @@ import {
   expectedGas,
   handleOpsGas,
   isAddressOwner,
+  opIn,
+  opOut,
   evmNet,
   evmNets,
   ownerOf,
@@ -49,6 +51,8 @@ import { centsOf, nightRisk, takeNight } from './stellar/night-guard'
 import { stellarNet } from './stellar/net'
 import { walletKeys } from './stellar/state'
 import { depositSent } from './stellar/bridge-in'
+import { evmLinkAddress, evmLinkCancel } from '@klyro/sdk/verify/evm'
+import { findLink, keepLink, linkClosed, linkMade, linksOf, prepareClaim, publicLink, settleLink, submitClaim } from './evm-links'
 
 const amount = z.string().regex(/^\d{1,15}(\.\d{1,18})?$/)
 const prepareSchema = z.object({
@@ -66,6 +70,17 @@ const prepareSchema = z.object({
 const submitSchema = z.object({ id: z.string().max(64), publicKey: z.string().min(40).max(100), assertion: z.object({ credentialId: z.string().max(1024), authenticatorData: b64Field, clientDataJSON: b64Field, signature: b64Field }) })
 
 const evmAddress = z.string().refine(isAddress, 'must be a 0x address')
+const passkeyBody = z.object({ publicKey: z.string().min(40).max(100) })
+const linkSchema = passkeyBody.extend({
+  network: z.string().max(20),
+  /** The address of the link's key. The key itself is never sent. */
+  key: evmAddress,
+  asset: z.enum(['native', 'USDC']),
+  amount,
+  note: z.string().max(80).optional(),
+})
+const claimSchema = z.object({ to: evmAddress })
+const claimSubmitSchema = z.object({ id: z.string().max(64), signature: z.string().regex(/^0x[0-9a-fA-F]{130}$/) })
 /** Sets the recovery code's address on one network, or takes it off (null). Signed by one of the wallet's passkeys. */
 const recoverySchema = z.object({ wallet: z.string().regex(/^C[A-Z2-7]{55}$/), publicKey: z.string().min(40).max(100), network: z.string().max(20), owner: evmAddress.nullable() })
 /** With the recovery code: everything of one coin to `to`, or (without `to`) the wallet's current devices put back as owners. */
@@ -80,12 +95,9 @@ interface Prep {
   wallet: string
   /** Set when the recovery code signs, not a passkey. */
   code?: string
-  request: { publicKey?: string; to: string; asset: string; amount: string; burn?: { recipient: string }; swap?: { minOut: string; tier: number }; toNative?: { minOut: string }; owners?: 'set' | 'off' | 'restored' }
+  request: { publicKey?: string; to: string; asset: string; amount: string; burn?: { recipient: string }; swap?: { minOut: string; tier: number }; toNative?: { minOut: string }; owners?: 'set' | 'off' | 'restored'; /** A claim link being made, or cancelled (`unlink`): its key's address. */ link?: string; unlink?: string }
 }
 
-/** bigint ⇄ string for Redis and JSON. */
-const opOut = (op: Op06) => Object.fromEntries(Object.entries(op).map(([k, v]) => [k, typeof v === 'bigint' ? v.toString() : v])) as Record<keyof Op06, string>
-const opIn = (o: Record<keyof Op06, string>): Op06 => ({ ...o, nonce: BigInt(o.nonce), callGasLimit: BigInt(o.callGasLimit), verificationGasLimit: BigInt(o.verificationGasLimit), preVerificationGas: BigInt(o.preVerificationGas), maxFeePerGas: BigInt(o.maxFeePerGas), maxPriorityFeePerGas: BigInt(o.maxPriorityFeePerGas) }) as Op06
 const compressed = (k: Uint8Array) => (k.length === 33 ? k : p256.Point.fromHex(Buffer.from(k).toString('hex')).toBytes(true))
 const sameKey = (a: Uint8Array, b: Uint8Array) => Buffer.from(compressed(a)).equals(Buffer.from(compressed(b)))
 const today = () => new Date().toISOString().slice(0, 10)
@@ -474,7 +486,7 @@ export class EvmWalletService {
     // USDC to the owner's own Stellar account, and changes to the wallet's keys, take nothing out of it.
     const r = prep.request
     const native = r.asset === 'native' ? (evmNet(ctx, prep.network) as EvmNet).native.gecko : null
-    const giveBack = r.burn || r.toNative || r.owners ? null : await takeNight(ctx, prep.wallet, { cents: () => centsOf(ctx, r.amount, native) })
+    const giveBack = r.burn || r.toNative || r.owners || r.unlink ? null : await takeNight(ctx, prep.wallet, { cents: () => centsOf(ctx, r.amount, native) })
     try {
       return await this.send(prep, walletSignature(prep.ownerIndex, a.authenticatorData, a.clientDataJSON, rs))
     } catch (e) {
@@ -488,7 +500,7 @@ export class EvmWalletService {
     const ctx = this.ctx
     const n = evmNet(ctx, prep.network) as EvmNet
     const op = { ...opIn(prep.op), signature }
-    const sent = { chain: n.id.split('-')[0]!, network: n.id, wallet: prep.wallet, to: prep.request.to, asset: prep.request.asset === 'native' ? n.native.symbol : prep.request.asset, amount: prep.request.amount }
+    const sent = { chain: n.id.split('-')[0]!, network: n.id, wallet: prep.wallet, to: prep.request.to, ...(prep.request.unlink ? { from: prep.request.to } : {}), asset: prep.request.asset === 'native' ? n.native.symbol : prep.request.asset, amount: prep.request.amount }
     // The daily limit is taken here, before anything is sent, so many prepared requests cannot all pass a check made earlier.
     const day = `evm:ops:${prep.wallet}:${n.id}:${today()}`
     const taken = Number((await ctx.redis.multi().incr(day).expire(day, 2 * 86_400).exec())?.[0]?.[1] ?? 0)
@@ -508,8 +520,11 @@ export class EvmWalletService {
     await countOp(ctx, n.id)
     await chainEvent(ctx, { ...sent, txHash: res.hash, status: res.pending ? 'pending' : res.success ? 'confirmed' : 'failed' })
     if (!res.success && !res.pending) throw new ApiError(422, 'refused', `The transaction ran on ${n.name} but did not go through. Nothing was sent. ${res.explorer}`)
+    const { link, unlink } = prep.request
+    // The network is asked again whenever the link is looked at, so a miss here only delays the label.
+    if (link || unlink) await (unlink ? linkClosed(ctx, unlink, { to: prep.request.to, tx: res.hash, pending: res.pending }) : res.pending ? Promise.resolve() : linkMade(ctx, link!)).catch((e: Error) => ctx.log.warn({ link: link ?? unlink, err: e.message }, 'evm link not updated'))
     // A swap out of this wallet pays the bridge's one-time address: tell it now. Not waited for.
-    if (res.success && !prep.request.burn && !prep.request.toNative && !prep.request.owners) void depositSent(ctx, { to: sent.to, symbol: sent.asset, amount: sent.amount, hash: res.hash })
+    if (res.success && !link && !unlink && !prep.request.burn && !prep.request.toNative && !prep.request.owners) void depositSent(ctx, { to: sent.to, symbol: sent.asset, amount: sent.amount, hash: res.hash })
     if (prep.request.burn) {
       // The money is burned now: record it so the mint is followed through. Retried, and loud if it still fails (the burn tx is in the chain event).
       const swapped = prep.request.swap
@@ -526,6 +541,114 @@ export class EvmWalletService {
     if (did || prep.code)
       await event(ctx, { address: prep.wallet, kind: 'recovery', txHash: res.hash, status: res.pending ? 'pending' : 'confirmed', title: did === 'set' ? `Recovery code set on ${n.name}` : did === 'off' ? `Recovery code removed from ${n.name}` : did ? `Recovery code used to restore ${n.name}` : `Recovery code used to move money out on ${n.name}` }).catch(() => {})
     return { hash: res.hash, explorer: res.explorer, network: n.id, ...(res.pending ? { pending: true } : {}) }
+  }
+
+  /** Who is signing: the passkey must be one of the wallet's, and already an owner on this network (or the one it is created with). */
+  private async signerOn(n: EvmNet, wallet: string, publicKey: string) {
+    const k = await this.keys(wallet)
+    const mine = decodeB64(publicKey)
+    if (!k.passkeys.some((p) => sameKey(p, mine))) throw new ApiError(403, 'forbidden', 'This passkey is not one of the wallet’s.')
+    const me = ownerOf(mine)
+    const first = ownerOf(k.first)
+    const owners = await ownersOn(n, k.address)
+    const ownerIndex = owners ? owners.findIndex((o) => o.toLowerCase() === me.toLowerCase()) : me.toLowerCase() === first.toLowerCase() ? 0 : -1
+    if (ownerIndex < 0) throw new ApiError(409, 'not_owner', `This device isn't on your ${n.name} wallet yet. Send once from the device you first set Klyro up on, and it adds this one.`)
+    return { address: k.address, first, deployed: owners !== null, ownerIndex, sync: ownerSync(k.address, owners ?? [first], k.passkeys.map(ownerOf), me) }
+  }
+
+  private async overDaily(n: EvmNet, wallet: string) {
+    return Number((await this.ctx.redis.get(`evm:ops:${wallet}:${n.id}:${today()}`)) ?? 0) >= this.ctx.cfg.EVM_SPONSOR_DAILY_OPS
+  }
+
+  /** Money into a claim link: a payment to the link's own wallet. The fee also covers the gas of claiming it, or of taking it back. */
+  async linkPrepare(wallet: string, req: Request) {
+    const ctx = this.ctx
+    const sp = this.on()
+    const i = parseBody(req, linkSchema)
+    const n = evmNet(ctx, i.network)
+    if (!n) throw bad('That network is not available.', 'network_mismatch')
+    await assertChainEnabled(ctx, 'evm', n.id)
+    await assertNotLocked(ctx, wallet)
+    const native = i.asset === 'native'
+    const symbol = native ? n.native.symbol : 'USDC'
+    const decimals = native ? 18 : 6
+    if ((i.amount.split('.')[1] ?? '').length > decimals) throw bad(`${symbol} has at most ${decimals} decimals.`)
+    const units = parseUnits(i.amount, decimals)
+    if (units <= 0n) throw bad('Enter an amount.')
+    const s = await this.signerOn(n, wallet, i.publicKey)
+    const [bal, feeOf, night, over] = await Promise.all([
+      balancesOn(n, s.address),
+      this.feeFor(n, !s.deployed, s.sync.length + 2, expectedGas(true, 1)),
+      nightRisk(ctx, wallet, { cents: () => centsOf(ctx, i.amount, native ? n.native.gecko : null) }),
+      this.overDaily(n, wallet),
+    ])
+    const { fee, feeUsd } = feeOf(i.asset)
+    const have = native ? bal.native : bal.usdc
+    const text = (v: bigint) => trim(formatUnits(v, decimals))
+    const collector = getAddress(ctx.cfg.EVM_FEE_COLLECTOR ?? sp.signer.address)
+    const risks: { level: 'info' | 'warn' | 'block'; code: string; title: string; explain: string }[] = night ? [night] : []
+    if (have < units + fee) risks.push({ level: 'block', code: 'balance', title: `Not enough ${symbol}`, explain: `This needs ${text(units + fee)} ${symbol} with the fee. The wallet holds ${text(have)} on ${n.name}.` })
+    if (over) risks.push({ level: 'block', code: 'limit', title: 'Daily limit reached', explain: `A wallet can make ${ctx.cfg.EVM_SPONSOR_DAILY_OPS} ${n.name} transactions a day. Try again tomorrow.` })
+    const preview = {
+      title: `Make a ${i.amount} ${symbol} link`,
+      summary: `The first person to open the link gets ${i.amount} ${symbol} on ${n.name}. Until then you can take it back. Fee: ${text(fee)} ${symbol} (about $${feeUsd.toFixed(feeUsd < 0.1 ? 3 : 2)}), which also covers the claim.`,
+      network: n.id,
+      risks,
+      effects: [{ asset: symbol, delta: `-${text(units + fee)}` }],
+      fee: { amount: text(fee), asset: symbol, usd: Number(feeUsd.toFixed(4)), to: collector },
+      feePaidBy: 'you',
+    }
+    if (risks.some((r) => r.level === 'block')) return { id: null, challenge: null, preview, blocked: true }
+    const key = i.key.toLowerCase()
+    const address = evmLinkAddress(key, s.address)
+    const { op, hash } = await buildOperation(n, sp, s.address, s.first, s.deployed, [...s.sync, transferCall(n, i.asset, address, units), transferCall(n, i.asset, collector, fee)])
+    await this.assertDeposit(n, sp, op)
+    await keepLink(ctx, { key, address: address.toLowerCase(), wallet, sender: s.address.toLowerCase(), network: n.id, asset: i.asset, amount: i.amount, note: i.note?.trim() || null })
+    return this.keep({ op: opOut(op), hash, ownerIndex: s.ownerIndex, network: n.id, wallet, request: { publicKey: i.publicKey, to: address, asset: i.asset, amount: i.amount, link: key } }, n, preview)
+  }
+
+  /** Takes an unclaimed link's money back into the wallet that made it. Any of the wallet's devices can. */
+  async linkCancel(wallet: string, key: string, req: Request) {
+    const ctx = this.ctx
+    const sp = this.on()
+    const i = parseBody(req, passkeyBody)
+    const row = await findLink(ctx, key)
+    if (!row || row.wallet !== wallet) throw notFound('That link is not yours.')
+    const n = evmNet(ctx, row.network)
+    if (!n) throw bad('That network is not available.', 'network_mismatch')
+    await assertChainEnabled(ctx, 'evm', n.id)
+    const { link, held } = await settleLink(ctx, n, row)
+    if (link.status === 'claimed') throw new ApiError(409, 'claimed', 'Someone already claimed this link, so there is nothing to take back.')
+    if (!held) throw new ApiError(409, 'cancelled', 'This link is already closed.')
+    if (await this.overDaily(n, wallet)) throw new ApiError(429, 'limit', `A wallet can make ${ctx.cfg.EVM_SPONSOR_DAILY_OPS} ${n.name} transactions a day. Try again tomorrow.`)
+    const s = await this.signerOn(n, wallet, i.publicKey)
+    if (s.address.toLowerCase() !== link.sender) throw new ApiError(403, 'forbidden', `This link was made by another ${n.name} wallet.`)
+    const symbol = link.asset === 'native' ? n.native.symbol : 'USDC'
+    const back = evmLinkCancel({ key: link.key, owner: link.sender, asset: link.asset, amount: link.amount, usdc: n.usdc }).map((c, x) => ({ to: c.target, value: c.value, data: c.data, gas: x === 0 ? 320_000n : 140_000n }))
+    const { op, hash } = await buildOperation(n, sp, s.address, s.first, s.deployed, [...s.sync, ...back])
+    await this.assertDeposit(n, sp, op)
+    const preview = { title: `Cancel the ${link.amount} ${symbol} link`, summary: `Nobody can claim it after this. The money goes back to your ${n.name} wallet. There is no fee.`, network: n.id, risks: [], effects: [{ asset: symbol, delta: `+${link.amount}` }], fee: { amount: '0', asset: symbol, usd: 0 }, feePaidBy: 'klyro' }
+    return this.keep({ op: opOut(op), hash, ownerIndex: s.ownerIndex, network: n.id, wallet, request: { publicKey: i.publicKey, to: s.address, asset: link.asset, amount: link.amount, unlink: link.key } }, n, preview)
+  }
+
+  links(wallet: string) {
+    return linksOf(this.ctx, wallet)
+  }
+
+  link(key: string) {
+    return publicLink(this.ctx, key)
+  }
+
+  async claimPrepare(key: string, req: Request) {
+    const sp = this.on()
+    const { to } = parseBody(req, claimSchema)
+    return prepareClaim(this.ctx, sp, key, getAddress(to), (n, op) => this.assertDeposit(n, sp, op))
+  }
+
+  async claimSubmit(key: string, req: Request) {
+    this.on()
+    const i = parseBody(req, claimSubmitSchema)
+    return submitClaim(this.ctx, key, i.id, i.signature as Hex)
   }
 
   /** This account's USDC sent to it from an EVM wallet through Circle, and where each one is. */

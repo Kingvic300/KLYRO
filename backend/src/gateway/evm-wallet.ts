@@ -182,6 +182,10 @@ export interface Op06 {
   signature: Hex
 }
 
+/** bigint ⇄ string for Redis and JSON. */
+export const opOut = (op: Op06) => Object.fromEntries(Object.entries(op).map(([k, v]) => [k, typeof v === 'bigint' ? v.toString() : v])) as Record<keyof Op06, string>
+export const opIn = (o: Record<keyof Op06, string>): Op06 => ({ ...o, nonce: BigInt(o.nonce), callGasLimit: BigInt(o.callGasLimit), verificationGasLimit: BigInt(o.verificationGasLimit), preVerificationGas: BigInt(o.preVerificationGas), maxFeePerGas: BigInt(o.maxFeePerGas), maxPriorityFeePerGas: BigInt(o.maxPriorityFeePerGas) }) as Op06
+
 export type Asset = 'native' | 'USDC'
 export const transferCall = (n: EvmNet, asset: Asset, to: Address, amount: bigint) =>
   asset === 'native' ? { to, value: amount, data: '0x' as Hex } : { to: n.usdc, value: 0n, data: encodeFunctionData({ abi: ERC20_ABI, functionName: 'transfer', args: [to, amount] }) }
@@ -205,14 +209,14 @@ function limits(deploying: boolean, calls: { data: Hex; gas?: bigint }[]) {
 }
 
 /**
- * Builds the operation for `calls`, from the wallet at `address` (created by its first passkey `first`
- * when not deployed yet), with Klyro's paymaster signature for `validSecs`. Returns it unsigned by the
+ * Builds the operation for `calls`, from the wallet at `address` (created with `first`, its first passkey, or
+ * with several owners, when not deployed yet), with Klyro's paymaster signature for `validSecs`. Returns it unsigned by the
  * wallet, with the hash its passkey signs.
  */
-export async function buildOperation(n: EvmNet, sp: Sponsor, address: Address, first: Hex, deployed: boolean, calls: { to: Address; value: bigint; data: Hex; gas?: bigint }[], validSecs = 300) {
+export async function buildOperation(n: EvmNet, sp: Sponsor, address: Address, first: Hex | Hex[], deployed: boolean, calls: { to: Address; value: bigint; data: Hex; gas?: bigint }[], validSecs = 300) {
   const c = publicClient(n)
   const callData = calls.length === 1 ? encodeFunctionData({ abi: WALLET_ABI, functionName: 'execute', args: [calls[0].to, calls[0].value, calls[0].data] }) : encodeFunctionData({ abi: WALLET_ABI, functionName: 'executeBatch', args: [calls.map((x) => ({ target: x.to, value: x.value, data: x.data }))] })
-  const initCode: Hex = deployed ? '0x' : concat([CB_FACTORY as Address, encodeFunctionData({ abi: FACTORY_ABI, functionName: 'createAccount', args: [[first], 0n] })])
+  const initCode: Hex = deployed ? '0x' : concat([CB_FACTORY as Address, encodeFunctionData({ abi: FACTORY_ABI, functionName: 'createAccount', args: [typeof first === 'string' ? [first] : first, 0n] })])
   const [nonce, fees, pmNonce] = await Promise.all([
     c.readContract({ address: entryPoint06Address, abi: entryPoint06Abi, functionName: 'getNonce', args: [address, 0n] }),
     c.estimateFeesPerGas(),
@@ -299,6 +303,20 @@ export function wentThrough(receipt: { status: string; logs: { address: string; 
 }
 /** UserOperationEvent(bytes32 indexed userOpHash, address indexed sender, address indexed paymaster, uint256 nonce, bool success, uint256 actualGasCost, uint256 actualGasUsed) */
 const USER_OP_EVENT = keccak256(toHex('UserOperationEvent(bytes32,address,address,uint256,bool,uint256,uint256)'))
+
+/** The transaction that carried this operation, when it went through in the last few minutes; null when not found. For an answer that was lost. */
+export async function landed(n: EvmNet, opHash: Hex) {
+  const c = publicClient(n)
+  try {
+    // 90 blocks: Monad's public node refuses more than 100 at a time.
+    const fromBlock = (await c.getBlockNumber()) - 90n
+    const logs = await c.getLogs({ address: entryPoint06Address, event: entryPoint06Abi.find((x) => x.type === 'event' && x.name === 'UserOperationEvent') as never, args: { userOpHash: opHash } as never, fromBlock })
+    const hit = logs[0] as unknown as { transactionHash: Hex; args: { success: boolean } } | undefined
+    return hit?.args.success ? hit.transactionHash : null
+  } catch {
+    return null
+  }
+}
 
 /** The paymaster's deposit on `n` (what it can still pay), in wei; null when not deployed there. */
 export async function paymasterDeposit(n: EvmNet, paymaster: Address) {

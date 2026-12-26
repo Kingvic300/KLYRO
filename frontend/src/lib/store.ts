@@ -140,11 +140,13 @@ export interface ClaimLink {
   /** The session key's public key (G…), also the link's id. */
   key: string
   secret: string
-  asset: 'XLM' | 'USDC' | 'SUI'
+  asset: string
   amount: string
   note?: string
   /** On Sui: `key` is the link key's address, `secret` its base64 key, and it never expires (expiresAt 0). */
-  chain?: 'sui'
+  chain?: 'sui' | 'evm'
+  /** On an EVM network: its name, such as Base. `key` is the link key's address and `secret` its base64 key. */
+  network?: string
   createdAt: number
   /** Unix seconds, as the contract stores it. */
   expiresAt: number

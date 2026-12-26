@@ -12,8 +12,9 @@ import { SuccessScreen } from '../components/SuccessScreen'
 import { Spin } from '../components/Spin'
 import { claim, claimStatus, readClaimFragment } from '../lib/claim'
 import { claimSui, linkAddress, readSuiFragment, slushUrl } from '../lib/suiLink'
-import { ensureSignedIn, isStellarAddress, looksLikeUsername, mySuiAddress, sessionPublicKey, short, stellar, StellarError, sui, usernames } from '../lib/stellar'
-import { connectError, findSuiWallets, type SolWallet } from '../lib/solanaProviders'
+import { evmWallet, ensureSignedIn, type EvmLinkInfo, isStellarAddress, looksLikeUsername, mySuiAddress, sessionPublicKey, short, stellar, StellarError, sui, usernames } from '../lib/stellar'
+import { claimEvm, evmLinkOf, readEvmFragment } from '../lib/evmLink'
+import { connectError, findEvmWallets, findSuiWallets, type SolWallet } from '../lib/solanaProviders'
 import { useStore } from '../lib/store'
 import { fmtNgn, useWorth } from '../lib/worth'
 
@@ -33,8 +34,9 @@ interface Money {
   asset: string
 }
 interface Got extends Money {
-  /** Stellar: the receipt. Sui: where to see it. */
+  /** Stellar: the receipt. Other networks: where to see it. */
   hash?: string
+  network?: string
   explorer?: string
 }
 type OpenLink = { state: 'open'; from: string | null; note: string | null; expiresAt?: number; /** A giveaway: how many shares there were, and are. */ shares?: number; left?: number } & Money
@@ -46,6 +48,9 @@ export default function Claim() {
     if (g && /^[\w-]{8,40}$/.test(g)) return { network: 'Stellar' as const, giveaway: g, id: `g:${g}` }
     const s = readSuiFragment(location.hash)
     if (s) return { network: 'Sui' as const, secret: s, id: s.slice(0, 12) }
+    const e = readEvmFragment(location.hash)
+    // Which network it is on comes with the link's details.
+    if (e) return { network: 'EVM' as const, secret: e, id: `e:${e.slice(0, 12)}` }
     const f = readClaimFragment(location.hash)
     return f ? { network: 'Stellar' as const, ...f, id: sessionPublicKey(f.secret) } : null
   })
@@ -58,6 +63,9 @@ export default function Claim() {
   const [got, setGot] = useState<Got | null>(null)
   const [celebrate, setCelebrate] = useState(false)
 
+  const [evm, setEvm] = useState<EvmLinkInfo | null>(null)
+  const network = link?.network === 'EVM' ? (got?.network ?? evm?.networkName ?? '') : (link?.network ?? '')
+
   const look = async () => {
     if (!link) return
     if ('giveaway' in link) {
@@ -66,6 +74,10 @@ export default function Claim() {
     } else if (link.network === 'Stellar') {
       const s = await claimStatus(link.sender, sessionPublicKey(link.secret))
       setSeen(s.state === 'open' ? { ...s, from: short(link.sender), note: link.note } : { state: s.state })
+    } else if (link.network === 'EVM') {
+      const s = await evmLinkOf(link.secret)
+      setEvm(s)
+      if (s.state !== 'unknown') setSeen(s.state === 'open' ? { state: 'open', amount: s.amount, asset: s.symbol, from: s.from, note: s.note } : { state: s.state })
     } else {
       const s = await sui.link(await linkAddress(link.secret))
       setSeen(s.state === 'open' ? { state: 'open', amount: s.amount, asset: s.asset, from: s.from, note: s.note } : { state: s.state })
@@ -92,6 +104,15 @@ export default function Claim() {
         await ensureSignedIn()
         const r = await stellar.claimGiveaway(mine!, link.giveaway!)
         g = { amount: r.amount, asset: r.asset, hash: r.hash ?? undefined }
+      } else if (link.network === 'EVM') {
+        let to = dest?.trim() ?? ''
+        if (dest === null) {
+          await ensureSignedIn()
+          to = (await evmWallet.home(mine!)).address
+        }
+        if (!/^0x[0-9a-fA-F]{40}$/.test(to)) throw new Error(`Enter a ${network} address: 0x and 40 characters.`)
+        const r = await claimEvm(link.secret, evm!, to)
+        g = { amount: seen.amount, asset: seen.asset, explorer: r.explorer, network }
       } else if (link.network === 'Sui') {
         const to = dest?.trim() ?? (await mySuiAddress())
         if (!to) throw new Error('This device can’t receive on Sui. Enter a Sui address instead.')
@@ -137,7 +158,7 @@ export default function Claim() {
           <Ended icon={<AlertTriangle />} title="This link is incomplete" body="Part of it was cut off. Ask the sender to share it again." />
         ) : got ? (
           <>
-            {celebrate && <SuccessScreen verb="It's yours" big={`${got.amount} ${got.asset}`} sub={`on ${link.network}`} receiptHash={got.hash} check={got.explorer ? { network: link.network, url: got.explorer } : undefined} onDone={() => setCelebrate(false)} />}
+            {celebrate && <SuccessScreen verb="It's yours" big={`${got.amount} ${got.asset}`} sub={`on ${network}`} receiptHash={got.hash} check={got.explorer ? { network, url: got.explorer } : undefined} onDone={() => setCelebrate(false)} />}
             <Ended
               good
               icon={<Check />}
@@ -161,7 +182,7 @@ export default function Claim() {
               {got.explorer && (
                 <a href={got.explorer} target="_blank" rel="noreferrer" className="block">
                   <Button className="w-full">
-                    <NetworkLogo network={link.network} className="size-4" /> View on {link.network}
+                    <NetworkLogo network={network} className="size-4" /> View on {network}
                   </Button>
                 </a>
               )}
@@ -187,7 +208,7 @@ export default function Claim() {
         ) : seen.state === 'cancelled' ? (
           <Ended icon={<Undo2 />} title="The sender cancelled this link" body="The money went back to them. Ask them if you were expecting it." />
         ) : seen.state !== 'open' ? null : (
-          <Open seen={seen} network={link.network} busy={busy} error={error} mine={!!mine} hasWallet={hasWallet} onTake={take} onMakeWallet={makeWallet} slush={link.network === 'Sui' ? link.secret : undefined} />
+          <Open seen={seen} network={network} evm={link.network === 'EVM'} busy={busy} error={error} mine={!!mine} hasWallet={hasWallet} onTake={take} onMakeWallet={makeWallet} slush={link.network === 'Sui' ? link.secret : undefined} />
         )}
       </div>
     </main>
@@ -195,7 +216,7 @@ export default function Claim() {
 }
 
 /** The gift itself: a ticket with who it is from and what is in it, then how to take it. */
-function Open({ seen, network, busy, error, mine, hasWallet, onTake, onMakeWallet, slush }: { seen: OpenLink; network: 'Sui' | 'Stellar'; busy: boolean; error: string; mine: boolean; hasWallet: boolean; onTake: (to: string | null) => void; onMakeWallet: () => void; slush?: string }) {
+function Open({ seen, network, evm, busy, error, mine, hasWallet, onTake, onMakeWallet, slush }: { seen: OpenLink; network: string; /** Base, Monad and the like. */ evm: boolean; busy: boolean; error: string; mine: boolean; hasWallet: boolean; onTake: (to: string | null) => void; onMakeWallet: () => void; slush?: string }) {
   const [other, setOther] = useState(false)
   const [to, setTo] = useState('')
   // Wallets in this browser (an extension, or a wallet app's own browser): claiming into one takes a tap, no copying.
@@ -203,8 +224,8 @@ function Open({ seen, network, busy, error, mine, hasWallet, onTake, onMakeWalle
   const [asking, setAsking] = useState('')
   const [refused, setRefused] = useState('')
   useEffect(() => {
-    if (network === 'Sui') findSuiWallets().then(setWallets, () => {})
-  }, [network])
+    if (evm || network === 'Sui') (evm ? findEvmWallets() : findSuiWallets()).then(setWallets, () => {})
+  }, [network, evm])
   const into = async (w: SolWallet) => {
     setRefused('')
     setAsking(w.id)
@@ -264,7 +285,7 @@ function Open({ seen, network, busy, error, mine, hasWallet, onTake, onMakeWalle
               <p className="micro">In this browser</p>
               {wallets.map((w) => (
                 <button key={w.id} type="button" disabled={busy || !!asking} onClick={() => into(w)} className="flex w-full items-center gap-3 rounded-2xl border border-line p-3 text-left text-sm font-medium hover:border-line-strong disabled:opacity-60">
-                  {w.icon ? <img src={w.icon} alt="" className="size-8 rounded-lg" /> : <NetworkLogo network="Sui" className="size-8" />}
+                  {w.icon ? <img src={w.icon} alt="" className="size-8 rounded-lg" /> : <NetworkLogo network={network} className="size-8" />}
                   <span className="min-w-0 flex-1 truncate">Claim to {w.name}</span>
                   {asking === w.id ? <Spin className="size-4" /> : <ArrowRight className="size-4 text-dim" />}
                 </button>
@@ -277,9 +298,9 @@ function Open({ seen, network, busy, error, mine, hasWallet, onTake, onMakeWalle
               <p className="micro pt-2">Or paste an address</p>
             </div>
           )}
-          <Field label={network === 'Sui' ? 'Your Sui address' : 'Stellar address or Klyro ID'} placeholder={network === 'Sui' ? '0x…' : 'G… or tolu@klyro'} value={to} onChange={(e) => setTo(e.target.value)} />
+          <Field label={evm || network === 'Sui' ? `Your ${network} address` : 'Stellar address or Klyro ID'} placeholder={evm || network === 'Sui' ? '0x…' : 'G… or tolu@klyro'} value={to} onChange={(e) => setTo(e.target.value)} />
           <p className="text-xs text-dim">
-            {network === 'Sui' ? 'Copy your Sui address from Phantom, Slush, OKX Wallet, Trust Wallet, Backpack or any wallet that has Sui. Don’t use an Ethereum address: they look alike but are shorter.' : `Copy your Stellar address from LOBSTR, Freighter or any wallet that has Stellar.${seen.asset === 'USDC' ? ' It must be able to hold USDC.' : ''}`}
+            {evm ? `Copy your address from MetaMask, Rabby, Phantom, Trust Wallet or any wallet that has ${network}. Don’t use an exchange’s deposit address unless it accepts ${seen.asset} on ${network}.` : network === 'Sui' ? 'Copy your Sui address from Phantom, Slush, OKX Wallet, Trust Wallet, Backpack or any wallet that has Sui. Don’t use an Ethereum address: they look alike but are shorter.' : `Copy your Stellar address from LOBSTR, Freighter or any wallet that has Stellar.${seen.asset === 'USDC' ? ' It must be able to hold USDC.' : ''}`}
           </p>
           <Button type="submit" variant="primary" className="h-12 w-full text-base" disabled={busy || !to.trim()}>
             {busy && <Spin className="size-4" />} Claim to this address

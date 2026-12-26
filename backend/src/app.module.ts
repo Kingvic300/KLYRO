@@ -24,7 +24,7 @@ import { DepositsController } from './controller/deposits.controller'
 import { DevAppsController } from './controller/dev-apps.controller'
 import { DeveloperController } from './controller/developer.controller'
 import { EmailController } from './controller/email.controller'
-import { EvmController, EvmWalletController, EvmWalletHomeController } from './controller/evm.controller'
+import { EvmController, EvmLinkController, EvmWalletController, EvmWalletHomeController } from './controller/evm.controller'
 import { HealthController } from './controller/health.controller'
 import { OgController } from './controller/og.controller'
 import { LegacyController } from './controller/legacy.controller'
@@ -195,6 +195,7 @@ export class AppModule {
         EvmController,
         EvmWalletController,
         EvmWalletHomeController,
+        EvmLinkController,
         LegacyController,
         ],
         providers: [

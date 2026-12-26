@@ -28,6 +28,9 @@ export const CHANGELOG: Entry[] = [
   {
     date: '2026-12-26',
     items: [
+      app('added', 'Claim links on Base and Monad', 'A link can now also hold USDC or ETH on Base, or USDC or MON on Monad. The first person to open it gets the money, into Klyro, MetaMask, Rabby, Phantom or any wallet on that network. The fee is shown first and covers the claim. Cancel until it is claimed and all of it comes back, with no fee.', { line: 'Send ETH or MON as a link', to: '/app/pay?mode=link' }),
+      app('changed', 'Recent payments have their own place on Home', 'On a computer they are back in their own block under your balance, as on a phone.'),
+      app('changed', 'Roomier payment details', 'Payment details are wider on a computer and show the whole address, ready to copy.'),
       app('added', 'Giveaways', 'One link for a whole group: choose how much each person gets and how many people, from 2 to 100. Each Klyro wallet gets one share. The money stays in your balance until someone claims, you approve once, and you can cancel at any time.', { line: 'Give money to a whole group with one link', to: '/app/pay?mode=link&for=many' }),
       app('added', 'Choose what your link gives', 'A claim link can now hold USDC or XLM on Stellar, or USDC or SUI on Sui. Links on Sui don\'t expire, and you can cancel one until it is claimed. The fee is shown first.', { line: 'Send USDC, XLM or SUI as a link', to: '/app/pay?mode=link' }),
       app('changed', 'A new page for opening a claim link', 'It shows who sent the money, how much and their message. Money on Sui can be claimed into Klyro, Slush, Phantom, OKX or any other Sui wallet. A link works once: anyone who opens it later sees Already taken.'),

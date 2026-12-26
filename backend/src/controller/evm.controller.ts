@@ -1,9 +1,34 @@
-import { Controller, Get, HttpCode, Inject, Post, Req, UseGuards } from '@nestjs/common'
+import { Controller, Get, HttpCode, Inject, Param, Post, Req, UseGuards } from '@nestjs/common'
 import type { Request } from 'express'
 import { IpHash, StellarAddress, parseQuery } from '../decorators/params.decorator'
 import { RateLimit, StellarAuthGuard } from '../guards/auth.guards'
 import { EvmWalletService } from '../service/evm-wallet.service'
 import { EvmService, accountQuery } from '../service/evm.service'
+
+/** Claim links on Base and Monad, for whoever opens one. No sign-in: the link's key is the proof. */
+@Controller('v1/evm/links')
+@UseGuards(RateLimit('evm-links', 40, 60))
+export class EvmLinkController {
+  constructor(@Inject(EvmWalletService) private readonly w: EvmWalletService) {}
+
+  /** What is in it, who sent it, and whether it was taken. */
+  @Get(':key')
+  link(@Param('key') key: string) {
+    return this.w.link(key)
+  }
+
+  @Post(':key/claim')
+  @HttpCode(200)
+  claim(@Param('key') key: string, @Req() req: Request) {
+    return this.w.claimPrepare(key, req)
+  }
+
+  @Post(':key/claim/submit')
+  @HttpCode(200)
+  claimSubmit(@Param('key') key: string, @Req() req: Request) {
+    return this.w.claimSubmit(key, req)
+  }
+}
 
 @Controller('v1/evm')
 export class EvmController {
@@ -69,5 +94,27 @@ export class EvmWalletHomeController {
   @UseGuards(StellarAuthGuard)
   burns(@StellarAddress() wallet: string) {
     return this.w.burns(wallet)
+  }
+
+  /** The wallet's claim links on these networks. */
+  @Get('accounts/:address/evm/links')
+  @UseGuards(StellarAuthGuard)
+  links(@StellarAddress() wallet: string) {
+    return this.w.links(wallet)
+  }
+
+  /** Making one, or taking its money back: both are then signed and sent through /v1/evm/wallet/submit. */
+  @Post('accounts/:address/evm/links')
+  @HttpCode(200)
+  @UseGuards(StellarAuthGuard)
+  linkPrepare(@StellarAddress() wallet: string, @Req() req: Request) {
+    return this.w.linkPrepare(wallet, req)
+  }
+
+  @Post('accounts/:address/evm/links/:key/cancel')
+  @HttpCode(200)
+  @UseGuards(StellarAuthGuard)
+  linkCancel(@StellarAddress() wallet: string, @Param('key') key: string, @Req() req: Request) {
+    return this.w.linkCancel(wallet, key, req)
   }
 }

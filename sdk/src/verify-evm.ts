@@ -3,7 +3,8 @@
  * signs its hash. The server builds the operation, so nothing it says is trusted: the calls are decoded,
  * the hash is recomputed, and any passkey added as an owner must be one the wallet has on Stellar.
  */
-import { bytesToHex, concat, decodeFunctionData, encodeFunctionData, getAddress, parseAbi, parseUnits, type Address, type Hex } from 'viem'
+import { bytesToHex, concat, decodeFunctionData, encodeAbiParameters, encodeFunctionData, getAddress, getContractAddress, hexToBytes, keccak256, pad, parseAbi, parseUnits, type Address, type Hex } from 'viem'
+import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { StrKey } from '@stellar/stellar-sdk/base'
 import { entryPoint06Address, getUserOperationHash, type UserOperation } from 'viem/account-abstraction'
 import { PayloadMismatch } from './verify-stellar.js'
@@ -397,4 +398,74 @@ export function checkEvmKyberSwap(c: EvmKyberCheck): void {
   if (!same(charge.target, KYBER_USDC[c.chainId]!) || charge.value !== 0n) fail('The fee is not a USDC payment')
   const d = decodeFunctionData({ abi: ERC20, data: charge.data })
   if (d.functionName !== 'transfer' || (d.args[1] as bigint) !== fee) fail('The fee differs from the one shown')
+}
+
+/* ------------------------------------------------------------------ claim links */
+
+/**
+ * Money in a claim link on an EVM network waits in a smart wallet of its own, used once. It has two owners: the link's key (in the
+ * URL, never sent to a server) and the wallet of the person who made it, who can take the money back. The wallet is only created when
+ * it is emptied, and its address is known before that, so making a link is an ordinary payment to it.
+ */
+const LINK_FACTORY = '0x0BA5ED0c6AA8c49038F819E587E2633c4A9F428a' as const
+/** factory.initCodeHash(), the same on every network (see backend/src/gateway/evm.ts). */
+const LINK_PROXY_HASH = '0x5153041b4b8e36c84ca233b2fb610f85b8831b5e56a365618f507f8784fe034e' as const
+const FACTORY = parseAbi(['function createAccount(bytes[] owners, uint256 nonce) payable returns (address)'])
+
+/** The link wallet's owners, in order: its key, then whoever made it. */
+export const evmLinkOwners = (key: string, sender: string): Hex[] => [key, sender].map((a) => pad(a.toLowerCase() as Hex, { size: 32 }))
+/** Creates the link's wallet. Doing it twice is harmless. */
+export const evmLinkCreate = (key: string, sender: string) => ({ target: LINK_FACTORY as Address, value: 0n, data: encodeFunctionData({ abi: FACTORY, functionName: 'createAccount', args: [evmLinkOwners(key, sender), 0n] }) })
+/** Where the link's money waits. The same on every EVM network. */
+export function evmLinkAddress(key: string, sender: string): Address {
+  const salt = keccak256(encodeAbiParameters([{ type: 'bytes[]' }, { type: 'uint256' }], [evmLinkOwners(key, sender), 0n]))
+  return getContractAddress({ opcode: 'CREATE2', from: LINK_FACTORY, salt, bytecodeHash: LINK_PROXY_HASH })
+}
+
+/** A link's key: made here, or read back from the secret in its URL. */
+export function evmLinkKey(secret: Uint8Array = hexToBytes(generatePrivateKey())) {
+  const account = privateKeyToAccount(bytesToHex(secret))
+  return { address: account.address.toLowerCase() as Address, secret, sign: (hash: string) => account.sign({ hash: hash as Hex }) }
+}
+
+interface LinkMoney {
+  /** The address of the link's key, and the wallet that made the link. */
+  key: string
+  owner: string
+  asset: 'native' | 'USDC'
+  amount: string
+  usdc: string
+}
+/** All of a link's money, paid to one address. */
+export function evmLinkPayout(l: LinkMoney, to: string): { target: Address; value: bigint; data: Hex } {
+  return l.asset === 'native'
+    ? { target: getAddress(to), value: parseUnits(l.amount, 18), data: '0x' }
+    : { target: getAddress(l.usdc), value: 0n, data: encodeFunctionData({ abi: ERC20, functionName: 'transfer', args: [getAddress(to), parseUnits(l.amount, 6)] }) }
+}
+/** Taking a link's money back: the maker's wallet creates the link's wallet if need be, and has it pay the maker. */
+export function evmLinkCancel(l: LinkMoney) {
+  const p = evmLinkPayout(l, l.owner)
+  return [evmLinkCreate(l.key, l.owner), { target: evmLinkAddress(l.key, l.owner), value: 0n, data: encodeFunctionData({ abi: WALLET, functionName: 'execute', args: [p.target, p.value, p.data] }) }]
+}
+const sameCall = (a: { target: string; value: bigint; data: string }, b: { target: string; value: bigint; data: string }) => same(a.target, b.target) && a.value === b.value && same(a.data, b.data)
+
+interface LinkOp {
+  op: Record<string, string>
+  chainId: number
+  challenge: string
+}
+
+/** Before the link's key signs: this operation empties this link to `to`, and does nothing else. */
+export function checkEvmClaim(c: LinkOp & LinkMoney & { to: string }): void {
+  const { payload } = inspect({ op: c.op, chainId: c.chainId, challenge: c.challenge, owners: [], sender: evmLinkAddress(c.key, c.owner) })
+  const create = evmLinkCreate(c.key, c.owner)
+  if (c.op.initCode !== '0x' && !same(c.op.initCode!, concat([create.target, create.data]))) fail('The transaction opens another link')
+  if (payload.length !== 1 || !sameCall(payload[0]!, evmLinkPayout(c, c.to))) fail('The transaction pays someone else or another amount')
+}
+
+/** Before a passkey signs a cancel: this link's money goes back to this same wallet, with no fee and nothing else. */
+export function checkEvmLinkCancel(c: LinkOp & LinkMoney & { owners: string[] }): void {
+  const { payload } = inspect({ op: c.op, chainId: c.chainId, challenge: c.challenge, owners: c.owners, sender: c.owner })
+  const want = evmLinkCancel(c)
+  if (payload.length !== want.length || !want.every((w, i) => sameCall(payload[i]!, w))) fail('The transaction does more than take this link’s money back')
 }

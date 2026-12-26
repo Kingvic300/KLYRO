@@ -10,6 +10,7 @@ import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { p256 } from '@noble/curves/nist.js'
 import { suiMultisig } from '@klyro/sdk/verify/sui'
+import { evmLinkKey } from '@klyro/sdk/verify/evm'
 import { chromium } from 'playwright-core'
 
 const WEB = process.env.WEB ?? 'http://localhost:5199'
@@ -21,6 +22,11 @@ const ADA = `0x${'ab'.repeat(32)}`
 const WALLET = 'CAP37H4DZN2RE4DYCKXWRJ4XTD5OVAAP2H6YV7RDLSVWHJIQD4DUSQ5Q'
 const KEY = p256.getPublicKey(new Uint8Array(32).fill(5), true)
 const b64 = (b: Uint8Array) => Buffer.from(b).toString('base64')
+const EVM_KEY = evmLinkKey(new Uint8Array(32).fill(9))
+const EVM_HASH = `#e.${Buffer.alloc(32, 9).toString('base64url')}`
+const METAMASK = `0x${'aB'.repeat(20)}`
+const BASE = { network: 'base', networkName: 'Base', chainId: 8453, usdc: `0x${'4'.repeat(40)}`, owner: `0x${'1'.repeat(40)}` }
+let evmClaimedTo = ''
 const asked: Record<string, string>[] = []
 let state = 'open'
 let left = 7
@@ -43,6 +49,18 @@ try {
         // Someone else got there while this page was open.
         if (late) return r.fulfill({ status: 409, headers, json: { error: 'Someone already took this money. A link works only once.', code: 'claimed' } })
         return r.fulfill({ status: 422, headers, json: { error: 'Sui refused this claim. The money is still in the link: try again.', code: 'refused' } })
+      }
+      if (path === `/v1/evm/links/${EVM_KEY.address}`) return r.fulfill({ headers, json: { ...BASE, state, asset: 'native', symbol: 'ETH', amount: '0.01', note: 'For lunch', from: 'tolu@klyro' } })
+      if (path === `/v1/evm/links/${EVM_KEY.address}/claim`) {
+        evmClaimedTo = (r.request().postDataJSON() as { to: string }).to
+        return r.fulfill({ status: 409, headers, json: { error: 'Someone already took this money. A link works only once.', code: 'claimed' } })
+      }
+      if (path === '/v1/evm/wallet/config') return r.fulfill({ headers, json: { enabled: true, networks: [{ id: 'base', name: 'Base', chainId: 8453, native: 'ETH', usdc: BASE.usdc, explorer: 'https://basescan.org' }, { id: 'monad', name: 'Monad', chainId: 143, native: 'MON', usdc: BASE.usdc, explorer: 'https://monadscan.com' }] } })
+      if (path === `/v1/stellar/accounts/${WALLET}/evm`) return r.fulfill({ headers, json: { address: BASE.owner, networks: [{ id: 'base', name: 'Base', balances: { ETH: '0.2', USDC: '9' } }, { id: 'monad', name: 'Monad', balances: { MON: '111', USDC: '0' } }] } })
+      if (path === `/v1/stellar/accounts/${WALLET}/evm/links`) {
+        if (r.request().method() === 'GET') return r.fulfill({ headers, json: { items: [{ ...BASE, key: `0x${'e'.repeat(40)}`, asset: 'native', symbol: 'ETH', amount: '0.03', note: null, state: 'open', at: new Date().toISOString() }] } })
+        asked.push(r.request().postDataJSON() as Record<string, string>)
+        return r.fulfill({ headers, json: { id: 'e1', challenge: '0x00', op: {}, blocked: false, preview: { title: 'Make a 20 MON link', summary: 'The first person to open the link gets 20 MON on Monad. Fee: 0.2 MON.', risks: [], fee: { amount: '0.2', asset: 'MON', usd: 0.01 } } } })
       }
       if (path === `/v1/stellar/accounts/${WALLET}/state`)
         return r.fulfill({ headers, json: { address: WALLET, exists: true, passkeys: [], devices: [], limits: {}, allowlistOn: false, allowlist: [], lock: null, recoveryConfig: null, recovery: null, pendingUpgrade: null, balances: { USDC: '20', XLM: '30' }, wasmHash: null } })
@@ -70,6 +88,7 @@ try {
       const wallet = { name: 'Phantom', icon: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4=', chains: ['solana:mainnet', 'sui:mainnet'],
         features: { 'standard:connect': { connect: async () => ({ accounts: [{ address: 'So1anaAddress' }, { address: '${ADA}' }] }) } } }
       window.addEventListener('wallet-standard:app-ready', (e) => e.detail.register(wallet))
+      window.addEventListener('eip6963:requestProvider', () => window.dispatchEvent(new CustomEvent('eip6963:announceProvider', { detail: { info: { uuid: 'm', name: 'MetaMask', icon: wallet.icon }, provider: { request: async () => ['${METAMASK}'] } } })))
     }`)
     const errors: string[] = []
     const page = await ctx.newPage()
@@ -125,6 +144,21 @@ try {
     await open(`$${SECRET}`)
     await page.getByRole('heading', { name: 'You claimed this' }).waitFor()
     await shot('mine')
+    // On Base: the network is named, and an Ethereum-style wallet in the browser can take it.
+    state = 'open'
+    evmClaimedTo = ''
+    await open(EVM_HASH.slice(1))
+    await page.getByText('ETH on Base', { exact: false }).waitFor()
+    await page.getByRole('button', { name: 'I have a wallet already' }).click()
+    await page.getByLabel('Your Base address').fill(ADA)
+    await page.getByRole('button', { name: 'Claim to this address' }).click()
+    await page.getByRole('alert').getByText('Enter a Base address').waitFor()
+    assert.equal(evmClaimedTo, '', 'a Sui address is never sent')
+    await fits()
+    await shot('evm-wallets')
+    await page.getByRole('button', { name: 'Claim to MetaMask' }).click()
+    await page.getByRole('heading', { name: 'Already taken' }).waitFor()
+    assert.equal(evmClaimedTo, METAMASK)
     // Whoever makes one picks the asset, and sees the fee before approving.
     await page.evaluate(([wallet, publicKey]) => {
       sessionStorage.setItem('klyro.session', '1')
@@ -137,7 +171,9 @@ try {
     await page.goto('/app/pay?mode=link')
     const sui = page.getByRole('radio', { name: /SUI\s*Sui, 3/ })
     await sui.click()
-    assert.equal(await page.getByRole('radio').count(), 4)
+    await page.getByRole('radio', { name: /MON\s*Monad, 111/ }).waitFor()
+    assert.equal(await page.getByRole('radio').count(), 8)
+    await page.getByRole('button', { name: 'Cancel the 0.03 ETH link' }).waitFor()
     await page.getByText("This link doesn't expire", { exact: false }).waitFor()
     await page.getByLabel('Amount in SUI').fill('5')
     await page.getByText('That is more than your balance.').waitFor()
@@ -155,6 +191,15 @@ try {
     const kept = await page.evaluate(() => (JSON.parse(localStorage.getItem('klyro.v1')!) as { claimLinks: { key: string; secret: string }[] }).claimLinks[0]!)
     assert.equal(kept.key, asked[0]!.key, 'the secret is saved before the money goes in')
     assert.ok(!JSON.stringify(asked).includes(kept.secret), 'and never sent')
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await page.getByRole('radio', { name: /MON\s*Monad, 111/ }).click()
+    await page.getByLabel('Amount in MON').fill('20')
+    asked.length = 0
+    await page.getByRole('button', { name: 'Create link' }).click()
+    await page.getByText('Fee: 0.2 MON', { exact: false }).waitFor()
+    assert.deepEqual([asked[0]!.network, asked[0]!.asset, asked[0]!.amount], ['monad', 'native', '20'])
+    await fits()
+    await shot('evm-review')
     // A giveaway: made for a group, then opened by someone with a wallet.
     await page.goto('/app/pay?mode=link&for=many')
     await page.getByLabel('USDC each').fill('3')

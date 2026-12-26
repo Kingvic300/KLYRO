@@ -1,5 +1,5 @@
 import { useWithGno } from '../../lib/gnoLite'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { TokenLogo, NetworkLogo } from '../../components/TokenLogo'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { COINGECKO, market } from '../../lib/stellar'
@@ -65,21 +65,20 @@ function Inner() {
   useEffect(() => {
     if (balancesKey) setUpdatedAt(Date.now())
   }, [balancesKey])
-  const fit = useRowsThatFit()
-  // The latest payments, `n` of them, with sign-in, loading and empty states. `link`: the way to the rest, under them.
-  const recent = (n: number, link = true) =>
+  // The latest payments, `n` of them, with sign-in, loading and empty states.
+  const recent = (n: number) =>
     history.tl.needsSignIn ? (
       <button onClick={history.tl.signIn} className="w-full py-6 text-sm text-dim underline underline-offset-2">
         Confirm it's you to see your payments
       </button>
     ) : !history.tl.data ? (
-      <SkeletonLines lines={Math.max(1, n - 1)} className="py-4" />
+      <SkeletonLines lines={n - 1} className="py-4" />
     ) : history.rows.length === 0 ? (
       <HistoryEmpty />
     ) : (
       <>
         <HistoryRows rows={history.rows.slice(0, n)} actions={false} />
-        {link && history.rows.length > n && (
+        {history.rows.length > n && (
           <Link to="/app/history" className="mt-1 flex items-center justify-center gap-1 rounded-2xl py-2.5 text-sm font-medium text-dim hover:bg-raise hover:text-fg">
             See all {history.rows.length} <ArrowRight className="size-4" />
           </Link>
@@ -90,7 +89,7 @@ function Inner() {
     <PullToRefresh onRefresh={refresh}>
       <motion.div initial="hidden" animate="show" className="grid gap-5 lg:grid-cols-3">
         <WrappedBanner />
-        <BalanceCard balances={state ? balances : undefined} feesOwed={state?.feesOwed} rows={history.tl.data ? history.rows : null} simple={simple} updatedAt={updatedAt} recent={recent(fit.rows, false)} column={fit.column} />
+        <BalanceCard balances={state ? balances : undefined} feesOwed={state?.feesOwed} rows={history.tl.data ? history.rows : null} simple={simple} updatedAt={updatedAt} />
         <AsksForYou />
         {!simple && (
           <>
@@ -102,8 +101,8 @@ function Inner() {
             <SetupChecklist />
           </>
         )}
-        {/* Phones and tablets: Recent under everything. Desktop shows it inside the balance card instead. */}
-        <Panel className="lg:col-span-3 lg:hidden" label="Recent" aside={<HistoryButton className="h-7 border-0 px-2 text-xs" />}>
+        {/* Its own block under everything, on phones and computers alike. */}
+        <Panel className="lg:col-span-3" label="Recent" aside={<HistoryButton className="h-7 border-0 px-2 text-xs" />}>
           <div className="px-3 pb-3 sm:px-4">{recent(6)}</div>
         </Panel>
       </motion.div>
@@ -112,41 +111,8 @@ function Inner() {
   )
 }
 
-const MOST_ROWS = 4
-/** The tallest a payment and its day heading get; a row comes back only when there is this much room, so it can't flicker. */
-const ROW = 90
-
-/**
- * Desktop: how many recent payments fit under the balance without the page scrolling, from 1 to 4. `column` goes on the
- * content above and including them. On a screen too short even for one, the page scrolls as usual.
- */
-function useRowsThatFit() {
-  const [rows, setRows] = useState(MOST_ROWS)
-  const column = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const el = column.current
-    const card = el?.closest('section')
-    const main = el?.closest('main')
-    if (!el || !card || !main) return
-    const measure = () => {
-      const under = parseFloat(getComputedStyle(card).paddingBottom) + parseFloat(getComputedStyle(main).paddingBottom)
-      const room = window.innerHeight - (el.getBoundingClientRect().bottom + window.scrollY + under)
-      setRows((n) => (room < 0 ? Math.max(1, n - 1) : room > ROW ? Math.min(MOST_ROWS, n + 1) : n))
-    }
-    const seen = new ResizeObserver(measure)
-    seen.observe(el)
-    window.addEventListener('resize', measure)
-    return () => {
-      seen.disconnect()
-      window.removeEventListener('resize', measure)
-    }
-    // Measured again after every change, until it settles.
-  }, [rows])
-  return { rows, column }
-}
-
 /** The balance in naira, kobo smaller, and the four things people do most. */
-function BalanceCard({ balances, feesOwed, rows, simple, updatedAt, recent, column }: { balances?: Record<string, string>; feesOwed?: string; rows: Row[] | null; simple: boolean; updatedAt: number | null; recent: React.ReactNode; column: React.Ref<HTMLDivElement> }) {
+function BalanceCard({ balances, feesOwed, rows, simple, updatedAt }: { balances?: Record<string, string>; feesOwed?: string; rows: Row[] | null; simple: boolean; updatedAt: number | null }) {
   const w = useWorth(balances)
   const shortcuts = useHomePrefs().shortcuts.filter((to) => SHORTCUTS[to])
   const name = useStore((s) => s.account?.passkey.label)
@@ -160,7 +126,6 @@ function BalanceCard({ balances, feesOwed, rows, simple, updatedAt, recent, colu
       {/* Balance, actions, rate and movers on the left; the month and tokens beside them on wide screens, under them on phones. */}
       <div className="relative grid gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:gap-8">
       <div className="min-w-0">
-      <div ref={column}>
       <div className="relative flex items-start justify-between gap-3">
         <div className="min-w-0">
           <Greeting name={name} />
@@ -214,17 +179,6 @@ function BalanceCard({ balances, feesOwed, rows, simple, updatedAt, recent, colu
         <PendingOrders />
         {!simple && <RateCard />}
         {!simple && <TopMovers />}
-        {/* Desktop: the latest payments fill the space under the actions. */}
-        <div className="hidden lg:block">
-          <div className="mb-1 flex items-center justify-between gap-2">
-            <p className="text-sm text-dim">Recent</p>
-            <Link to="/app/history" className="text-xs font-medium text-dim hover:text-fg">
-              See all
-            </Link>
-          </div>
-          {recent}
-        </div>
-      </div>
       </div>
       </div>
       <div className="relative min-w-0 space-y-5 border-t border-line pt-5 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8">

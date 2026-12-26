@@ -40,8 +40,9 @@ async function settled(ctx: Ctx, r: Sent): Promise<Sent> {
  */
 export async function sendsOf(ctx: Ctx, wallet: string) {
   const { rows } = await ctx.db.query<Sent>(
-    `select e.id::text, coalesce(e.network, e.chain) as network, e.to_address, e.asset, e.amount, e.tx_hash, e.status, e.at, l.status as link from chain_events e
+    `select e.id::text, coalesce(e.network, e.chain) as network, e.to_address, e.asset, e.amount, e.tx_hash, e.status, e.at, coalesce(l.status, x.status) as link from chain_events e
       left join sui_links l on l.wallet = e.wallet and l.key = lower(e.to_address)
+      left join evm_links x on x.wallet = e.wallet and x.address = lower(e.to_address)
       where e.wallet = $1 and e.to_address is not null and e.asset is not null and e.amount is not null and lower(e.to_address) is distinct from lower(e.from_address)
         and not exists (select 1 from bridge_orders b where b.address = $1 and lower(b.deposit_address) = lower(e.to_address))
         and not exists (select 1 from bridge_in_orders b where b.address = $1 and lower(b.deposit_address) = lower(e.to_address))
