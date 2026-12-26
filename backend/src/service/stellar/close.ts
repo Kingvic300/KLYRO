@@ -113,7 +113,7 @@ export async function blockersFor(ctx: Ctx, address: string) {
   const inFlight =
     (await q(`select count(*)::int as n from cashout_orders where address = $1 and status in ('deposited', 'processing', 'refund_due', 'refunding')`)) +
     (await q(`select count(*)::int as n from onramp_orders where address = $1 and status in ('processing', 'received', 'refunding')`)) +
-    (await q(`select count(*)::int as n from bill_orders where address = $1 and status = 'paid'`)) +
+    (await q(`select count(*)::int as n from bill_orders where (address = $1 or paid_by = $1) and status = 'paid'`)) +
     (await q(`select count(*)::int as n from bridge_orders where address = $1 and status in ('deposited', 'processing', 'refunding')`)) +
     (await q(`select count(*)::int as n from cctp_transfers where address = $1 and status in ('paid', 'burned', 'attested', 'requires_attention')`))
   if (inFlight) why.push(`${inFlight} order${inFlight === 1 ? ' is' : 's are'} still moving money (cash-out, naira purchase, bill or bridge). Wait for ${inFlight === 1 ? 'it' : 'them'} to finish.`)
