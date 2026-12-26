@@ -255,10 +255,11 @@ async function landed(ctx: Ctx, n: StellarDeployment, o: Record<string, any>): P
   const free = found.filter((f) => !used.some((u) => u.dest_tx === f.hash) && fits(o, f.units))
   if (free.length !== 1) return null
   const { hash, units } = free[0]
-  // The bridge also pays back here what Klyro sent it: not a delivery.
+  // The bridge also pays this account for other things: refunds of what Klyro sent, treasury moves, moves from Starknet.
   const back = await ctx.db.query(
     `select 1 from bridge_orders where coalesce(origin_chain, 'stellar') = 'stellar' and asset = 'USDC' and deposit_tx is not null and status <> 'success' and created_at > now() - interval '4 days'
-     union all select 1 from treasury_moves where from_chain = 'stellar' and asset = 'usdc' and status not in ('done', 'failed') and created_at > now() - interval '4 days' limit 1`,
+     union all select 1 from treasury_moves where kind <> 'deposit' and created_at > now() - interval '4 days' and (to_chain = 'stellar' or (from_chain = 'stellar' and status <> 'done'))
+     union all select 1 from wallet_moves where created_at > now() - interval '4 days' limit 1`,
   )
   if (back.rowCount) return null
   const { rows: others } = await ctx.db.query(`select * from bridge_in_orders where id <> $1 and status in ('awaiting_deposit', 'deposited', 'processing', 'incomplete', 'expired') and created_at > now() - interval '4 days'`, [o.id])
@@ -282,6 +283,19 @@ async function auditEarly(ctx: Ctx) {
   }
 }
 
+const notice = (ctx: Ctx, o: Record<string, any>, hash: string) =>
+  oc(ctx, '/v0/deposit/submit', { method: 'POST', body: { txHash: hash, depositAddress: o.deposit_address, ...(o.deposit_memo ? { memo: o.deposit_memo } : {}) } })
+
+/** The same for Bitcoin, for the order the wallet names. The order moves on when 1Click sees the payment confirm. Never throws. */
+export async function btcDepositSent(ctx: Ctx, wallet: string, orderId: string, txid: string) {
+  try {
+    const { rows } = await ctx.db.query(`select * from bridge_in_orders where id = $1 and address = $2 and origin_chain = 'btc' and status = 'awaiting_deposit'`, [orderId, wallet])
+    if (rows[0]) await notice(ctx, rows[0], txid)
+  } catch (e) {
+    ctx.log.warn({ tx: txid, err: (e as Error).message }, 'bridge deposit notice failed; 1Click also watches the chain')
+  }
+}
+
 /**
  * The wallet has just paid a deposit address from an EVM network: tells 1Click which transaction it was, so it does not
  * have to find it, and moves the order on. Never throws: 1Click watches the chain as well.
@@ -291,7 +305,7 @@ export async function depositSent(ctx: Ctx, d: { to: string; symbol: string; amo
     const { rows } = await ctx.db.query(`select * from bridge_in_orders where lower(deposit_address) = lower($1) and origin_symbol = $2 and status = 'awaiting_deposit'`, [d.to, d.symbol])
     const o = rows[0]
     if (!o) return
-    await oc(ctx, '/v0/deposit/submit', { method: 'POST', body: { txHash: d.hash, depositAddress: o.deposit_address, ...(o.deposit_memo ? { memo: o.deposit_memo } : {}) } })
+    await notice(ctx, o, d.hash)
     if (toBase(d.amount, o.origin_decimals) >= toBase(o.amount_in, o.origin_decimals)) await ctx.db.query(`update bridge_in_orders set status = 'deposited', origin_tx = $2, updated_at = now() where id = $1 and status = 'awaiting_deposit'`, [o.id, d.hash])
   } catch (e) {
     ctx.log.warn({ tx: d.hash, err: (e as Error).message }, 'bridge deposit notice failed; 1Click also watches the chain')

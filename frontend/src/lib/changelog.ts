@@ -28,7 +28,7 @@ export const CHANGELOG: Entry[] = [
   {
     date: '2026-12-26',
     items: [
-      app('changed', 'Swaps from Base and Monad show their steps', 'You see each step and the usual wait, 2 to 4 minutes. Klyro now tells the bridge about your payment at once, and adds the USDC when it lands instead of waiting for the bridge to report it.'),
+      app('changed', 'Swaps between networks show their steps', 'You see each step and the usual wait: 2 to 4 minutes, or 20 to 60 with Bitcoin. For coins coming into your balance, Klyro now tells the bridge about your payment at once, and adds the USDC when it lands instead of waiting for the bridge to report it.'),
     ],
   },
   {

@@ -864,8 +864,8 @@ export const btc = {
   /** What the phone needs to build a send: this wallet's outputs and the fee rates (sat/vB). */
   sendInfo: (address: string) =>
     call<{ address: string; utxos: { txid: string; vout: number; value: number; confirmed: boolean }[]; fees: { fast: number; normal: number; slow: number; min: number } }>('GET', `/v1/stellar/accounts/${address}/btc/send-info`, undefined, true),
-  /** Passes a transaction signed on the phone to the Bitcoin network. */
-  broadcast: (address: string, hex: string) => call<{ txid: string }>('POST', `/v1/stellar/accounts/${address}/btc/broadcast`, { hex }, true),
+  /** Passes a transaction signed on the phone to the Bitcoin network. `order`: the swap it pays, so the bridge is told at once. */
+  broadcast: (address: string, hex: string, order?: string) => call<{ txid: string }>('POST', `/v1/stellar/accounts/${address}/btc/broadcast`, { hex, ...(order ? { order } : {}) }, true),
 }
 
 /** Buy any token with naira (₦ → Linq → USDC → NEAR Intents → your account there). */

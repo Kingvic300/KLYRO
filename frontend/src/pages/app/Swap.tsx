@@ -8,7 +8,9 @@ import { Button, PageHead, Panel, Segmented, cx, Skeleton, SkeletonPanel } from 
 import { maxSpend } from '../../lib/max'
 import { SuiSend, useSuiHome } from '../../components/SuiSend'
 import { BtcSwap } from '../../components/BtcSwap'
-import { COINGECKO, bridge, btc, evmWallet, market, myAddress, receiveCrypto, starknetSwap, stellarSwap, sui, type BridgeDestination } from '../../lib/stellar'
+import { COINGECKO, bridge, btc, evmWallet, market, myAddress, receiveCrypto, starknetSwap, stellarSwap, sui, type BridgeDestination, type BridgeOrder } from '../../lib/stellar'
+import { BridgedOut } from '../../components/SwapSteps'
+import { bridgeWait } from '../../lib/wait'
 import { HeldSwap, type HeldCoin } from '../../components/HeldSwap'
 import type { ReceiveSource } from '../../lib/stellar'
 import { StellarGate } from '../../components/StellarGate'
@@ -379,7 +381,9 @@ function StellarSwap() {
     bridge.options().then((o) => setMints(Object.fromEntries(o.destinations.flatMap((d) => (d.mint ? [[d.assetId, d.mint]] : [])))), () => {})
   }, [dest?.chain])
   const [crossQuote, setCrossQuote] = useState<{ amountOut: string; minOut: string; timeEstimateSecs: number | null } | null>(null)
-  const [suiPay, setSuiPay] = useState<{ id: string; to: string; asset: 'SUI' | 'USDC'; amount: string } | null>(null)
+  const [suiPay, setSuiPay] = useState<{ order: BridgeOrder; to: string; asset: 'SUI' | 'USDC'; amount: string } | null>(null)
+  /** A swap to another chain that was just paid: its steps show until it lands. */
+  const [crossing, setCrossing] = useState<BridgeOrder | null>(null)
   const mySolana = useMySolana()[0] ?? null
   const myStarknet = (useStarknetState().state as { address?: string } | null)?.address ?? null
   const onOther = async (d: BridgeDestination) => {
@@ -534,18 +538,18 @@ function StellarSwap() {
         const q = await bridge.quote(address, { from: su ? 'sui' : 'starknet', asset, amount, destAsset: dest.assetId, recipient: dest.to })
         // What the server asks the wallet to pay must be what was asked for.
         if (!q.pay || q.pay.asset !== asset || q.pay.amount !== amount) throw new Error('The bridge quote does not match this swap. Nothing was signed.')
-        if (su) return setSuiPay({ id: q.order.id, to: q.pay.to, asset: asset as 'SUI' | 'USDC', amount })
+        if (su) return setSuiPay({ order: q.order, to: q.pay.to, asset: asset as 'SUI' | 'USDC', amount })
         const sent = await reviewStellar({ type: 'transfer', asset, to: q.pay.to, amount }, { network: 'starknet' })
         if (!sent) return
-        await bridge.deposit(address, q.order.id, sent.hash)
-        toast.success('On its way', `${amount} ${asset} to ${q.order.to.symbol} on ${q.order.to.chainName}`)
+        // Paid already: a failed notice only means the bridge finds the payment itself.
+        setCrossing(await bridge.deposit(address, q.order.id, sent.hash).then((r) => r.order, () => q.order))
       } else {
         const q = await bridge.quote(address, { asset, amount, destAsset: dest.assetId, recipient: dest.to })
         toast.info(`About ${q.order.expectedOut} ${q.order.to.symbol} on ${q.order.to.chainName}`, `At least ${q.order.minOut}. Review the payment next.`)
         const sent = await reviewStellar(q.action!, { requestId: q.requestId })
         if (!sent) return
-        await bridge.deposit(address, q.order.id, sent.hash)
-        toast.success('On its way', `${amount} ${asset} to ${q.order.to.symbol} on ${q.order.to.chainName}`)
+        // Paid already: a failed notice only means the bridge finds the payment itself.
+        setCrossing(await bridge.deposit(address, q.order.id, sent.hash).then((r) => r.order, () => q.order))
       }
       reload()
       refreshStarknet()
@@ -611,6 +615,7 @@ function StellarSwap() {
         <HeldSwap key={heldKey(heldOn)} coin={heldOn} onPick={() => setPicking('pay')} onDone={() => setHeldOn(null)} />
       </>
     )
+  if (crossing) return <BridgedOut key={crossing.id} first={crossing} onDone={() => (setCrossing(null), reload())} />
   if (gnot)
     return (
       <>
@@ -723,7 +728,7 @@ function StellarSwap() {
                 onCancel={() => setSuiPay(null)}
                 onSent={async (r) => {
                   const a = myAddress()
-                  if (a) await bridge.deposit(a, suiPay.id, r.digest).catch(() => {})
+                  if (a) setCrossing(await bridge.deposit(a, suiPay.order.id, r.digest).then((d) => d.order, () => suiPay.order))
                   setSuiPay(null)
                   reloadSui()
                   reload()
@@ -757,7 +762,7 @@ function StellarSwap() {
                 ['Rate', crossQuote && Number(amount) > 0 ? `1 ${from} = ${Number((Number(crossQuote.amountOut) / Number(amount)).toPrecision(4)).toLocaleString(undefined, { maximumFractionDigits: 8 })} ${dest.symbol}` : '—'],
                 ['Minimum received', crossQuote ? `${Number(Number(crossQuote.minOut).toPrecision(4)).toLocaleString(undefined, { maximumFractionDigits: 8 })} ${dest.symbol}` : '—'],
                 ['Route', `${from} → bridge → ${dest.symbol} on ${dest.chainName}`],
-                ['Arrives in', crossQuote?.timeEstimateSecs ? `about ${Math.max(1, Math.round(crossQuote.timeEstimateSecs / 60))} min` : '—'],
+                ['Arrives in', `Usually ${bridgeWait(dest.chain)}`],
                 ['Network fee', 'Included in the price above'],
               ]
             : [

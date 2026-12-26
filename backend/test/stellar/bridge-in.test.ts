@@ -20,7 +20,7 @@ vi.mock('../../src/service/stellar/core', async (orig) => ({
   },
 }))
 
-const { bridgeInTick, depositSent, quoteIn, sources } = await import('../../src/service/stellar/bridge-in')
+const { bridgeInTick, btcDepositSent, depositSent, quoteIn, sources } = await import('../../src/service/stellar/bridge-in')
 const { paymentsTick } = await import('../../src/service/payments/payments')
 
 const ME = Keypair.random().publicKey()
@@ -68,7 +68,7 @@ describe('receiving from other chains', () => {
     Object.assign(world, { status: 'PENDING_DEPOSIT', destTx: null, credited: [], quotes: [], landed: [], paidTo: null, submits: [] })
     await ctx.redis.del('bridge-in:early')
     Object.assign(sent, { list: [], error: null })
-    await ctx.db.query('delete from bridge_in_orders where address = $1', [ME])
+    await ctx.db.query('delete from bridge_in_orders')
     await ctx.redis.del(`rl:bridge:in:${ME}`).catch(() => {})
   })
   const row = async (id: string) => (await ctx.db.query('select * from bridge_in_orders where id = $1', [id])).rows[0]
@@ -184,7 +184,12 @@ describe('receiving from other chains', () => {
       world.landed.push({ hash, amount, from })
       world.credited = [{ account: PM.kp.publicKey(), amount, code: 'USDC', issuer: ISSUER }]
     }
-    beforeEach(() => void (world.status = 'PROCESSING'))
+    beforeEach(async () => {
+      world.status = 'PROCESSING'
+      // Rows other test files leave behind would, rightly, stop an early credit.
+      await ctx.db.query('delete from wallet_moves')
+      await ctx.db.query('delete from treasury_moves')
+    })
 
     it('credits a payment from the bridge that fits only this order, once', async () => {
       const { order } = await btc()
@@ -226,15 +231,19 @@ describe('receiving from other chains', () => {
       expect(sent.list).toHaveLength(0)
     })
 
-    it('waits while the bridge may be paying Klyro back', async () => {
+    it.each([
+      ['a refund of a treasury move', 'treasury_moves', `insert into treasury_moves (id, kind, from_chain, to_chain, asset, usd, amount_in, status) values ('t_early', 'bridge', 'stellar', 'base', 'usdc', 149, '1', 'failed')`],
+      ['a treasury move into Stellar', 'treasury_moves', `insert into treasury_moves (id, kind, from_chain, to_chain, asset, usd, amount_in, status) values ('t_early', 'bridge', 'base', 'stellar', 'usdc', 149, '1', 'done')`],
+      ['a move from Starknet', 'wallet_moves', `insert into wallet_moves (id, wallet, from_network, to_network, asset, amount_in, amount_out, min_amount_out, pay_to, deposit_address, recipient, deadline) values ('t_early', 'w', 'starknet', 'stellar', 'USDC', '149', '149', '148', 'p', 'd', 'r', now())`],
+    ])('waits when it could be %s', async (_what, table, insert) => {
       await btc()
       arrive('x5')
-      await ctx.db.query(`insert into treasury_moves (id, kind, from_chain, to_chain, asset, usd, amount_in, status) values ('trs_test_in', 'bridge', 'stellar', 'base', 'usdc', 149, '1', 'sent')`)
+      await ctx.db.query(insert)
       try {
         await bridgeInTick(ctx)
         expect(sent.list).toHaveLength(0)
       } finally {
-        await ctx.db.query(`delete from treasury_moves where id = 'trs_test_in'`)
+        await ctx.db.query(`delete from ${table} where id = 't_early'`)
       }
     })
 
@@ -257,5 +266,15 @@ describe('receiving from other chains', () => {
     await depositSent(ctx, { to: order.deposit.address.toUpperCase(), symbol: 'BTC', amount: '0.003', hash: '0xabc' })
     expect(world.submits).toEqual([{ txHash: '0xabc', depositAddress: order.deposit.address }])
     expect(await row(order.id)).toMatchObject({ status: 'deposited', origin_tx: '0xabc' })
+  })
+
+  it("tells 1Click about a Bitcoin payment, only for the wallet's own order", async () => {
+    const { order } = await btc()
+    await btcDepositSent(ctx, 'GSOMEONEELSE', order.id, 'tx1')
+    expect(world.submits).toEqual([])
+    await btcDepositSent(ctx, ME, order.id, 'tx1')
+    expect(world.submits).toEqual([{ txHash: 'tx1', depositAddress: order.deposit.address }])
+    // Not confirmed yet: the order waits for 1Click to see it.
+    expect((await row(order.id)).status).toBe('awaiting_deposit')
   })
 })

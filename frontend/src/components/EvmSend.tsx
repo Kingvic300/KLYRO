@@ -1,3 +1,4 @@
+import { bridgeWait } from '../lib/wait'
 import { maxSpend } from '../lib/max'
 import { NetworkLogo, TokenLogo } from './TokenLogo'
 /**
@@ -222,7 +223,7 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
                   <p>
                     They receive about <span className="font-medium">{quote.order.expectedOut} USDC</span> on {dest.chainName}, at least {quote.order.minOut}.
                   </p>
-                  <p className="text-dim">Bridge fee about {Math.max(0, Number(amount) - Number(quote.order.expectedOut)).toFixed(2)} USDC, taken out of the amount.{quote.timeEstimateSecs ? ` Usually about ${Math.max(1, Math.round(quote.timeEstimateSecs / 60))} min.` : ''}</p>
+                  <p className="text-dim">Bridge fee about {Math.max(0, Number(amount) - Number(quote.order.expectedOut)).toFixed(2)} USDC, taken out of the amount. Usually takes {bridgeWait(dest.chain)}.</p>
                   <p className="text-dim">Once sent, this cannot be cancelled. If the bridge cannot finish, it refunds to your {net.name} wallet.</p>
                 </div>
               )}

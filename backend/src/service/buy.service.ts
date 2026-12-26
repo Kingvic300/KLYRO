@@ -7,6 +7,7 @@ import { ApiError, notFound, unavailable } from '../exception/errors'
 import { rateLimit } from '../utils/ratelimit'
 import { event } from './stellar/events'
 import { onrampOff, openOrder, refresh } from './stellar/onramp'
+import { btcDepositSent } from './stellar/bridge-in'
 import { btcBalance, btcBroadcast, btcSpendsFrom, btcFees, btcOff, btcUtxos, validBtcAddress } from '../gateway/btc'
 import { identityOf } from './identity.service'
 import { assertRouteCap, btcAddressOf, buyDestinations, buyOff, buyQuote, findDestination, publicBuy } from './stellar/buy'
@@ -124,7 +125,7 @@ export class BuyService {
     const why = btcOff(ctx)
     if (why) throw unavailable(why, 'btc_off')
     await rateLimit(ctx.redis, `btc:send:${address}`, 20, 3600)
-    const i = body(z.object({ hex: z.string().regex(/^[0-9a-fA-F]{120,40000}$/) }))
+    const i = body(z.object({ hex: z.string().regex(/^[0-9a-fA-F]{120,40000}$/), order: z.string().max(40).optional() }))
     const who = await identityOf(ctx, address)
     const mine = who ? await btcAddressOf(ctx, who.id) : null
     if (!mine) throw new ApiError(404, 'no_btc_wallet', 'Make your Bitcoin wallet first.')
@@ -133,7 +134,10 @@ export class BuyService {
     })
     if (!ok) throw new ApiError(400, 'btc_not_yours', 'That transaction does not spend from your Bitcoin address.')
     try {
-      return { txid: await btcBroadcast(ctx, i.hex) }
+      const txid = await btcBroadcast(ctx, i.hex)
+      // It pays a swap: tell the bridge now. Not waited for.
+      if (i.order) void btcDepositSent(ctx, address, i.order, txid)
+      return { txid }
     } catch (e) {
       throw new ApiError(422, 'btc_rejected', `The network did not accept the transaction: ${(e as Error).message}`)
     }

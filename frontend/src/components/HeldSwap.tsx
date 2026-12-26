@@ -4,12 +4,14 @@
  * refunds go back to the same EVM wallet. Klyro credits only the USDC Stellar shows arrived.
  */
 import { useEffect, useState } from 'react'
-import { CheckCircle2, Circle } from 'lucide-react'
+import { CheckCircle2 } from 'lucide-react'
 import { maxSpend } from '../lib/max'
 import { COINGECKO, evmWallet, market, myAddress, receiveCrypto, sendEvm, type EvmAsset, type EvmNetwork, type EvmPrepared, type ReceiveOrder, type ReceiveSource } from '../lib/stellar'
 import { useStore } from '../lib/store'
 import { Side } from '../pages/app/Swap'
+import { bridgeWait } from '../lib/wait'
 import { Spin } from './Spin'
+import { SwapSteps } from './SwapSteps'
 import { toast } from './Toast'
 import { Button, Panel } from './ui'
 
@@ -25,22 +27,6 @@ export interface HeldCoin {
 /** Which of the three steps below an order is on. */
 const AT: Partial<Record<ReceiveOrder['status'], number>> = { awaiting_deposit: 0, deposited: 1, processing: 1, received: 2 }
 const TROUBLE: Partial<Record<ReceiveOrder['status'], string>> = { incomplete: 'Less arrived than expected', requires_attention: 'Klyro is checking this one' }
-
-function Steps({ order, network }: { order: ReceiveOrder; network: string }) {
-  const at = AT[order.status] ?? 0
-  return (
-    <div className="rounded-xl bg-raise/60 px-3.5 py-3">
-      <ol className="space-y-2.5" aria-live="polite">
-        {[`${order.from.symbol} sent on ${network}`, 'Swapping to USDC', 'Adding it to your balance'].map((t, i) => (
-          <li key={t} className={i > at ? 'flex items-center gap-2 text-dim' : 'flex items-center gap-2 font-medium'}>
-            {i < at ? <CheckCircle2 className="size-4 shrink-0 text-mint" /> : i === at ? <Spin className="size-4 shrink-0" /> : <Circle className="size-4 shrink-0" />} {t}
-          </li>
-        ))}
-      </ol>
-      <p className="mt-3 text-dim">Usually 2 to 4 minutes in all. You can leave this page.</p>
-    </div>
-  )
-}
 
 export function HeldSwap({ coin, onPick, onDone }: { coin: HeldCoin; onPick: () => void; onDone: () => void }) {
   const wallet = myAddress()!
@@ -113,7 +99,7 @@ export function HeldSwap({ coin, onPick, onDone }: { coin: HeldCoin; onPick: () 
           ) : TROUBLE[order.status] ? (
             <p className="rounded-xl bg-warn/10 px-3.5 py-3 text-warn">{TROUBLE[order.status]}. {order.error}</p>
           ) : (
-            <Steps order={order} network={coin.network.name} />
+            <SwapSteps steps={[`${coin.symbol} sent on ${coin.network.name}`, 'Swapping to USDC', 'Adding it to your balance']} at={AT[order.status] ?? 0} wait={bridgeWait()} />
           )}
           <Button className="w-full" onClick={onDone}>
             New swap
@@ -166,7 +152,7 @@ export function HeldSwap({ coin, onPick, onDone }: { coin: HeldCoin; onPick: () 
               You get about <b>{order.expectedUsdc} USDC</b>, at least {order.minUsdc}, after Klyro's {(order.klyroFeeBps / 100).toFixed(2)}%{Number(order.klyroFlatUsdc) ? ` + ${order.klyroFlatUsdc} USDC` : ''}.
             </p>
             <p className="text-dim">
-              Network fee: {review.preview.fee.amount} {review.preview.fee.asset}. Usually takes 2 to 4 minutes.
+              Network fee: {review.preview.fee.amount} {review.preview.fee.asset}. Usually takes {bridgeWait()}.
             </p>
             {review.preview.risks.map((r) => (
               <p key={r.code} className={r.level === 'block' ? 'text-bad' : 'text-warn'}>

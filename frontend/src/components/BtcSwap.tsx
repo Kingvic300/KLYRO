@@ -11,7 +11,9 @@ import { explainPasskeyError } from '../lib/passkey'
 import { btc, COINGECKO, market, myAddress, receiveCrypto, type ReceiveOrder, type ReceiveSource } from '../lib/stellar'
 import { useStore } from '../lib/store'
 import { Side } from '../pages/app/Swap'
+import { bridgeWait } from '../lib/wait'
 import { Spin } from './Spin'
+import { SwapSteps } from './SwapSteps'
 import { Button, Panel } from './ui'
 
 const SATS = 100_000_000
@@ -78,7 +80,7 @@ export function BtcSwap({ from, source, onPick, onDone }: { from: string; source
     try {
       key = await btcKey(account.passkey)
       const b = buildSend({ key, from, to: order.deposit.address, sats, feeRate: rate, utxos: info.utxos })
-      await btc.broadcast(wallet, b.hex)
+      await btc.broadcast(wallet, b.hex, order.id)
       setSent(true)
     } catch (e) {
       const cancelled = e instanceof Error && ['NotAllowedError', 'AbortError'].includes(e.name)
@@ -99,10 +101,14 @@ export function BtcSwap({ from, source, onPick, onDone }: { from: string; source
             </p>
           ) : order.status === 'refunded' || order.status === 'failed' || order.status === 'expired' ? (
             <p className="rounded-xl bg-warn/10 px-3.5 py-3 text-warn">{order.error ?? 'The swap did not go through. Your Bitcoin goes back to your Bitcoin address.'}</p>
+          ) : order.status === 'incomplete' || order.status === 'requires_attention' ? (
+            <p className="rounded-xl bg-warn/10 px-3.5 py-3 text-warn">{order.status === 'incomplete' ? 'Less arrived than expected' : 'Klyro is checking this one'}. {order.error}</p>
           ) : (
-            <p className="flex items-center gap-2 rounded-xl bg-raise/60 px-3.5 py-3">
-              <Spin className="size-4" /> Sent. Bitcoin needs confirmations, so this usually takes 20 to 60 minutes. You can leave this page.
-            </p>
+            <SwapSteps
+              steps={['BTC sent, waiting for Bitcoin to confirm it', 'Swapping to USDC', 'Adding it to your balance']}
+              at={order.status === 'received' ? 2 : order.status === 'processing' ? 1 : 0}
+              wait={bridgeWait('btc')}
+            />
           )}
           <Button className="w-full" onClick={onDone}>
             New swap
@@ -142,7 +148,7 @@ export function BtcSwap({ from, source, onPick, onDone }: { from: string; source
             <p>
               You get about <b>{order.expectedUsdc} USDC</b>, at least {order.minUsdc}, after Klyro's {(order.klyroFeeBps / 100).toFixed(2)}%{Number(order.klyroFlatUsdc) ? ` + ${order.klyroFlatUsdc} USDC` : ''}.
             </p>
-            <p className="text-dim">Bitcoin network fee: {btcText(planOk.fee)} BTC</p>
+            <p className="text-dim">Bitcoin network fee: {btcText(planOk.fee)} BTC. Usually takes {bridgeWait('btc')}.</p>
             <p className="text-xs text-dim">Once sent, this can't be cancelled. Your Klyro spending limits do not apply to Bitcoin.</p>
             <div className="flex gap-2">
               <Button variant="quiet" disabled={busy} onClick={() => setOrder(null)}>

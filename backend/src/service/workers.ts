@@ -75,7 +75,7 @@ export function startWorkers(ctx: Ctx, opts: { relayMs?: number; indexMs?: numbe
   loop('night-guard', 60_000, () => nightTick(ctx))
   loop('receipts', 30_000, () => receiptTick(ctx))
   loop('webhooks', 5_000, () => webhookTick(ctx))
-  loop('bridge', 20_000, () => bridgeTick(ctx))
+  loop('bridge', 10_000, () => bridgeTick(ctx))
   loop('moves', 15_000, () => moveTick(ctx))
   loop('cashout', 20_000, () => cashoutTick(ctx))
   loop('onramp', 20_000, () => onrampTick(ctx))
@@ -87,7 +87,7 @@ export function startWorkers(ctx: Ctx, opts: { relayMs?: number; indexMs?: numbe
   loop('payments', 10_000, () => paymentsTick(ctx))
   loop('cctp', 20_000, () => cctpTick(ctx))
   loop('cctp-burns', 20_000, () => burnTick(ctx))
-  loop('bridge-in', 20_000, () => bridgeInTick(ctx))
+  loop('bridge-in', 10_000, () => bridgeInTick(ctx))
   loop('gno-bridge', 30_000, () => gnoBridgeTick(ctx))
   loop('gno-desk', 5_000, () => gnoDeskTick(ctx))
   // Daily: the books against the orders and against Linq. Logged; staff see it at /v1/admin/ledger/reconcile.

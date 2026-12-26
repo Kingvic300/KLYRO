@@ -11,6 +11,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { cleanAddress } from '../../lib/bytes'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, Check, CheckCircle2, ShoppingCart, TriangleAlert, Wallet } from 'lucide-react'
+import { bridgeWait } from '../../lib/wait'
 import { reviewStellar } from '../../components/StellarReview'
 import { FirstChainCheck, markSentTo, sentTo } from '../../components/FirstChain'
 import { useStellarState } from '../../components/StellarGate'
@@ -427,15 +428,12 @@ const Line = ({ k, v, sub }: { k: string; v: React.ReactNode; sub?: string }) =>
 
 /* ------------------------------------------------------------------ bring in */
 
-/** How long it usually takes: Bitcoin waits for confirmations, stablecoin chains settle in minutes. */
-const usualTime = (chain?: string) => (chain === 'btc' ? '20 to 60 minutes' : 'a few minutes')
-
 /** The route in three plain steps, before anything is asked. */
 function HowItWorks({ symbol = 'crypto', chainName = 'its network', chain }: { symbol?: string; chainName?: string; chain?: string }) {
   const steps = [
     ['Get an address', `Say how much ${symbol} you'll send, or leave it blank if you're not sure. You get a one-time address.`],
     ['Send it', `Send the ${symbol} on ${chainName} to that address, from any wallet or exchange.`],
-    ['Get dollars', `It's swapped for you and lands in your balance as USDC, usually in ${usualTime(chain)}.`],
+    ['Get dollars', `It's swapped for you and lands in your balance as USDC, usually in ${bridgeWait(chain)}.`],
   ]
   return (
     <ol className="grid gap-2 sm:grid-cols-3">
@@ -567,7 +565,7 @@ export function ReceiveFlow({ source }: { source?: string } = {}) {
             <b className="text-fg">Sending from an exchange?</b> Most take a withdrawal fee out of what you send. Add it on top so {order.flexible ? 'at least' : 'exactly'} {order.amount} {order.from.symbol} arrives, or the swap may stop and refund.
           </p>
           <InProgress o={order} />
-          <p className="text-center text-xs text-dim">This page updates by itself. Usually done in {usualTime(order.from.chain)} after you send.</p>
+          <p className="text-center text-xs text-dim">This page updates by itself. Usually done in {bridgeWait(order.from.chain)} after you send.</p>
           </>
           )}
           {order.status === 'awaiting_deposit' ? (
