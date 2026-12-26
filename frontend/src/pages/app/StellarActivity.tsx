@@ -231,7 +231,7 @@ export function useHistory() {
     }
     // Sent from this wallet's own accounts on Base, Monad, Ethereum or Sui.
     for (const f of tl.data?.far ?? [])
-      out.push({ id: `far-${f.id}`, dir: 'out', kind: 'transfer', name: who(f.to), title: `${f.amount} ${f.asset} to ${short(f.to)} on ${f.network}`, via: `on ${f.network}`, at: Date.parse(f.at), status: f.status, tx: f.tx, amount: f.amount, asset: f.asset, party: f.to, network: f.network, explorer: f.explorer })
+      out.push({ id: `far-${f.id}`, dir: 'out', kind: 'transfer', name: f.link ? 'Claim link' : who(f.to), title: f.link ? `${f.amount} ${f.asset} put in a claim link on ${f.network}` : `${f.amount} ${f.asset} to ${short(f.to)} on ${f.network}`, via: `on ${f.network}${f.link === 'claimed' ? ', claimed' : f.link === 'open' ? ', not claimed yet' : ''}`, refund: f.link === 'cancelled' ? 'sent' : undefined, at: Date.parse(f.at), status: f.status, tx: f.tx, amount: f.amount, asset: f.asset, party: f.to, network: f.network, explorer: f.explorer })
     for (const o of buys) {
       if (o.stage === 'AWAITING_DEPOSIT') continue
       const amount = o.expectedOut ? String(+o.expectedOut) : undefined

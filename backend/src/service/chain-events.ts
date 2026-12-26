@@ -19,6 +19,8 @@ interface Sent {
   tx_hash: string | null
   status: 'pending' | 'confirmed' | 'failed'
   at: Date
+  /** A claim link's state, when the money went into one. */
+  link: 'open' | 'claimed' | 'cancelled' | 'preparing' | null
 }
 
 /** A send that was still waiting when it was recorded: asks the network how it ended. Unknown stays pending. */
@@ -38,7 +40,8 @@ async function settled(ctx: Ctx, r: Sent): Promise<Sent> {
  */
 export async function sendsOf(ctx: Ctx, wallet: string) {
   const { rows } = await ctx.db.query<Sent>(
-    `select e.id::text, coalesce(e.network, e.chain) as network, e.to_address, e.asset, e.amount, e.tx_hash, e.status, e.at from chain_events e
+    `select e.id::text, coalesce(e.network, e.chain) as network, e.to_address, e.asset, e.amount, e.tx_hash, e.status, e.at, l.status as link from chain_events e
+      left join sui_links l on l.wallet = e.wallet and l.key = lower(e.to_address)
       where e.wallet = $1 and e.to_address is not null and e.asset is not null and e.amount is not null and lower(e.to_address) is distinct from lower(e.from_address)
         and not exists (select 1 from bridge_orders b where b.address = $1 and lower(b.deposit_address) = lower(e.to_address))
         and not exists (select 1 from bridge_in_orders b where b.address = $1 and lower(b.deposit_address) = lower(e.to_address))
@@ -59,6 +62,7 @@ export async function sendsOf(ctx: Ctx, wallet: string) {
         tx: r.tx_hash,
         status: r.status,
         at: r.at.toISOString(),
+        ...(r.link ? { link: r.link } : {}),
         explorer: !r.tx_hash ? null : evm ? `${evm.explorer}/tx/${r.tx_hash}` : sui ? `https://suiscan.xyz/${r.network}/tx/${r.tx_hash}` : null,
       }
     }),

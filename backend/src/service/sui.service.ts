@@ -21,9 +21,11 @@ import { centsOf, nightRisk, takeNight } from './stellar/night-guard'
 import { describeAgent } from './stellar/wallet'
 import type { Reader } from '../decorators/params.decorator'
 import { compressedB64, planMultisig, suiHome, suiHomeView, type SuiPlan } from './sui/home'
+import { findLink, keepLink, linkCancelled, linkMade, linksOf, prepareClaim, publicLink, settleLink, submitClaim } from './sui/links'
+import { buildClaim, buildLink } from '../gateway/sui-links'
 import { createRescue, getRescue, signRescue } from './sui/rescue'
 import { buildSuiSwap, quoteSuiSwap } from '../gateway/sui-swap'
-import { COIN, balances, buildTransfer, challengeFor, fromUnits, passkeySignature, sameType, suiAddr, suiAddress, suiNet, toUnits } from '../gateway/sui'
+import { COIN, balances, buildTransfer, challengeFor, fromUnits, passkeySignature, sameType, suiAddr, suiAddress, suiNet, toUnits, type SuiNet } from '../gateway/sui'
 
 export const accountQuery = z.object({ publicKey: z.string().min(40).max(100) })
 const prepareSchema = z.object({
@@ -44,6 +46,22 @@ const swapSchema = z.object({
   amount: z.string().regex(/^\d{1,12}(\.\d{1,9})?$/),
   minOut: z.string().regex(/^\d{1,12}(\.\d{1,9})?$/),
 })
+const linkSchema = z.object({
+  publicKey: z.string().min(40).max(100),
+  /** The address of the link's key. The key itself is never sent. */
+  key: suiAddr,
+  asset: z.enum(['SUI', 'USDC']),
+  amount: z.string().regex(/^\d{1,12}(\.\d{1,9})?$/),
+  note: z.string().max(80).optional(),
+})
+const linkKey = (key: string) => {
+  const k = suiAddr.safeParse(key)
+  if (!k.success) throw bad('That is not a claim link.')
+  return k.data
+}
+/** SUI of gas a link costs Klyro at most, making it and opening it. */
+const LINK_GAS_SUI = 0.005
+type Risk = { level: 'info' | 'warn' | 'block'; code: string; title: string; explain: string }
 const quoteSchema = z.object({ from: z.enum(['SUI', 'USDC']), amount: z.string().regex(/^\d{1,12}(\.\d{1,9})?$/), slippageBps: z.number().int().min(10).max(500).default(50) })
 const places = (a: 'SUI' | 'USDC') => (a === 'SUI' ? 9 : 6)
 const submitSchema = z.object({ id: z.string().max(64), publicKey: z.string().min(40).max(100), assertion: z.object({ credentialId: z.string().max(1024), authenticatorData: b64Field, clientDataJSON: b64Field, signature: b64Field }) })
@@ -154,6 +172,112 @@ export class SuiService {
     return { id, challenge: b64url(challenge), txBytes: toBase64(bytes), preview, blocked: false, plan: h.plan, fee: request.fee }
   }
 
+  /**
+   * Money as a link: `asset` from the wallet's Sui account goes into a one-time link for `key`, whose secret stays on the person's
+   * device. Klyro's fee is the gas of making it and of opening it.
+   */
+  async linkPrepare(wallet: string, body: Reader) {
+    const ctx = this.ctx
+    const n = this.net()
+    await assertChainEnabled(ctx, 'sui', n.name)
+    const i = body(linkSchema)
+    const { h } = await this.signer(n, wallet, i.publicKey)
+    const units = toUnits(i.amount, places(i.asset))
+    if (units <= 0n) throw bad('Enter an amount.')
+    const preview = { title: `Make a ${i.amount} ${i.asset} link`, summary: '', network: `sui-${n.name}`, risks: [] as Risk[], effects: [] as { asset: string; delta: string }[], feePaidBy: 'klyro' as 'klyro' | 'you' }
+    const blocked = (code: string, title: string, explain: string) => (preview.risks.push({ level: 'block', code, title, explain }), { id: null, challenge: null, preview, blocked: true })
+    const night = await nightRisk(ctx, wallet, { cents: () => centsOf(ctx, i.amount, i.asset === 'SUI' ? 'sui' : null) })
+    if (night) preview.risks.push(night)
+    if (night?.level === 'block') return { id: null, challenge: null, preview, blocked: true }
+    const suiUsd = await usdPrice(ctx, 'sui')
+    if (suiUsd === null) throw unavailable('Prices are unavailable, so the Sui fee can’t be worked out. Try again in a minute.', 'no_price')
+    // Making a link costs about 0.004 SUI after the storage refund; opening it gives gas back. LINK_GAS leaves room.
+    const usd = Math.max(ctx.cfg.EVM_FEE_MIN_USD, LINK_GAS_SUI * suiUsd * (1 + ctx.cfg.EVM_FEE_MARKUP_BPS / 10_000))
+    const fee = { to: ctx.cfg.SUI_FEE_COLLECTOR ?? n.sponsor.toSuiAddress(), amount: i.asset === 'SUI' ? toUnits((usd / suiUsd).toFixed(9), 9) : toUnits(usd.toFixed(6), 6) }
+    const have = toUnits((await balances(n, h.address))[i.asset] ?? '0', places(i.asset))
+    if (have < units + fee.amount) return blocked('balance', `Not enough ${i.asset}`, `This needs ${fromUnits(units + fee.amount, places(i.asset))} ${i.asset} with the fee. The account holds ${fromUnits(have, places(i.asset))}.`)
+    preview.summary = `The first person to open the link gets ${i.amount} ${i.asset} on Sui. Until then you can take it back. Fee: ${fromUnits(fee.amount, places(i.asset))} ${i.asset} (about $${usd.toFixed(usd < 0.1 ? 3 : 2)}).`
+    const bytes = await buildLink(n, h.address, i.key, i.asset, units, fee)
+    const dry = await this.dryRun(n, bytes, h.address)
+    if (!dry.effects) return blocked('simulation', 'The network would refuse this', dry.why)
+    preview.effects = dry.effects
+    await keepLink(ctx, { key: i.key, wallet, sender: h.address, network: n.name, asset: i.asset, amount: i.amount, note: i.note?.trim() || null })
+    const request = { kind: 'link' as const, link: i.key, publicKey: i.publicKey, wallet, to: i.key, asset: i.asset, amount: i.amount, fee: { to: fee.to, units: fee.amount.toString() } }
+    return { ...(await this.keep(bytes, h.address, h.plan, request, preview)), fee: request.fee }
+  }
+
+  /** Takes an unclaimed link's money back into the wallet's Sui account. Signed by the account that made it, even an earlier one. */
+  async linkCancel(wallet: string, key: string, body: Reader) {
+    const ctx = this.ctx
+    const n = this.net()
+    await assertChainEnabled(ctx, 'sui', n.name)
+    const i = body(z.object({ publicKey: z.string().min(40).max(100) }))
+    const row = await findLink(ctx, n, linkKey(key))
+    if (!row || row.wallet !== wallet) throw new ApiError(404, 'not_found', 'That link is not yours.')
+    const { link, bag } = await settleLink(ctx, n, row)
+    if (link.status === 'claimed') throw new ApiError(409, 'claimed', 'Someone already claimed this link, so there is nothing to take back.')
+    if (!bag) throw new ApiError(409, 'cancelled', 'This link is already closed.')
+    const { h, me } = await this.signer(n, wallet, i.publicKey)
+    const from = h.address === link.sender ? { address: h.address, plan: h.plan } : h.earlier.find((e) => e.address === link.sender)
+    if (!from?.plan?.devices.includes(me)) throw new ApiError(403, 'forbidden', 'This device was added after the link was made, so it can’t cancel it. Use the device that made it.')
+    const preview = { title: `Cancel the ${link.amount} ${link.asset} link`, summary: 'Nobody can claim it after this. The money goes back to your Sui account. Klyro pays the gas.', network: `sui-${n.name}`, risks: [] as Risk[], effects: [] as { asset: string; delta: string }[], feePaidBy: 'klyro' as const }
+    const bytes = await buildClaim(n, link.key, bag, h.address, { sender: from.address })
+    const request = { kind: 'unlink' as const, link: link.key, publicKey: i.publicKey, wallet, asset: link.asset, amount: link.amount }
+    return this.keep(bytes, from.address, from.plan, request, preview)
+  }
+
+  links(wallet: string) {
+    return linksOf(this.ctx, this.net(), wallet)
+  }
+
+  link(key: string) {
+    return publicLink(this.ctx, this.net(), linkKey(key))
+  }
+
+  async claimPrepare(key: string, body: Reader) {
+    const n = this.net()
+    await assertChainEnabled(this.ctx, 'sui', n.name)
+    return prepareClaim(this.ctx, n, linkKey(key), body(z.object({ to: suiAddr })).to)
+  }
+
+  async claimSubmit(key: string, body: Reader) {
+    const n = this.net()
+    await assertChainEnabled(this.ctx, 'sui', n.name)
+    const i = body(z.object({ id: z.string().max(64), signature: b64Field }))
+    return submitClaim(this.ctx, n, linkKey(key), i.id, i.signature)
+  }
+
+  /** The wallet's Sui account, when this passkey is one of its keys. */
+  private async signer(n: SuiNet, wallet: string, publicKey: string) {
+    const h = await suiHome(this.ctx, n, wallet)
+    if (!h) throw bad('That wallet has no passkeys on Stellar.')
+    const me = compressedB64(decodeB64(publicKey))
+    if (!h.plan.devices.includes(me)) throw new ApiError(403, 'forbidden', 'This passkey is not one of the wallet’s.')
+    return { h, me }
+  }
+
+  /** What Sui says this would do to `who`, or why it would refuse it. */
+  private async dryRun(n: SuiNet, bytes: Uint8Array, who: string): Promise<{ effects: { asset: string; delta: string }[]; why?: undefined } | { why: string; effects?: undefined }> {
+    const dry = await n.client.simulateTransaction({ transaction: bytes, include: { balanceChanges: true } })
+    if (dry.$kind !== 'Transaction' || !dry.Transaction.status.success) {
+      const st = dry.Transaction?.status ?? dry.FailedTransaction?.status
+      return { why: st && !st.success ? st.error.message : 'Simulation failed.' }
+    }
+    return {
+      effects: (dry.Transaction.balanceChanges ?? [])
+        .filter((b) => normalizeSuiAddress(b.address) === normalizeSuiAddress(who))
+        .map((b) => ({ asset: sameType(b.coinType, COIN.SUI.type) ? 'SUI' : sameType(b.coinType, n.usdc) ? 'USDC' : b.coinType.split('::').pop()!, delta: fromUnits(BigInt(b.amount), sameType(b.coinType, COIN.SUI.type) ? 9 : 6) })),
+    }
+  }
+
+  /** Holds a built transaction for two minutes, for the passkey to sign here or on the phone. */
+  private async keep(bytes: Uint8Array, sender: string, plan: SuiPlan, request: object, preview: object) {
+    const id = randomToken(16)
+    const challenge = b64url(challengeFor(bytes))
+    await this.ctx.redis.set(`sui:prep:${id}`, JSON.stringify({ bytes: toBase64(bytes), sender, challenge, request, preview, plan }), 'EX', 120)
+    return { id, challenge, txBytes: toBase64(bytes), preview, blocked: false, plan }
+  }
+
   async account(q: z.infer<typeof accountQuery>) {
     const address = suiAddress(decodeB64(q.publicKey))
     return { address, balances: await balances(this.net(), address) }
@@ -259,7 +383,7 @@ export class SuiService {
     const i = parseBody(req, submitSchema)
     const raw = await ctx.redis.getdel(`sui:prep:${i.id}`)
     if (!raw) throw bad('This request expired. Review it again.', 'expired')
-    const prep = JSON.parse(raw) as { bytes: string; sender: string; challenge: string; plan?: SuiPlan | null; request?: { kind?: 'swap'; from?: string; wallet?: string; to?: string; asset: string; amount: string } }
+    const prep = JSON.parse(raw) as { bytes: string; sender: string; challenge: string; plan?: SuiPlan | null; request?: { kind?: 'swap' | 'link' | 'unlink'; link?: string; from?: string; wallet?: string; to?: string; asset: string; amount: string } }
     const key = decodeB64(i.publicKey)
     const compressed = key.length === 33 ? key : p256.Point.fromHex(Buffer.from(key).toString('hex')).toBytes(true)
     const ms = prep.plan ? planMultisig(prep.plan) : null
@@ -276,7 +400,7 @@ export class SuiService {
     const signatures = selfPaid(bytes, prep.sender) ? [userSig] : [userSig, (await n.sponsor.signTransaction(bytes)).signature]
     const q = prep.request
     // A swap, or a move from an earlier address of the same wallet, takes nothing out of it.
-    const giveBack = q?.wallet && q.kind !== 'swap' && q.from !== 'legacy' ? await takeNight(ctx, q.wallet, { cents: () => centsOf(ctx, q.amount, q.asset === 'SUI' ? 'sui' : null) }) : null
+    const giveBack = q?.wallet && q.kind !== 'swap' && q.kind !== 'unlink' && q.from !== 'legacy' ? await takeNight(ctx, q.wallet, { cents: () => centsOf(ctx, q.amount, q.asset === 'SUI' ? 'sui' : null) }) : null
     const res = await n.client.executeTransaction({ transaction: bytes, signatures })
     const sent = res.Transaction ?? res.FailedTransaction!
     await chainEvent(ctx, { chain: 'sui', network: n.name, wallet: q?.wallet ?? prep.sender, from: prep.sender, to: q?.to, asset: q?.asset, amount: q?.amount, txHash: sent.digest, status: res.$kind === 'Transaction' && sent.status.success ? 'confirmed' : 'failed' })
@@ -288,6 +412,8 @@ export class SuiService {
       throw new ApiError(422, 'refused', why)
     }
     await n.client.waitForTransaction({ digest: t.digest })
+    // Sui already holds the money: a miss here is put right the next time the link is read.
+    if (q?.link) await (q.kind === 'link' ? linkMade(ctx, q.link) : linkCancelled(ctx, q.link, t.digest)).catch((e: Error) => ctx.log.warn({ link: q.link, err: e.message }, 'sui link not updated'))
     if (!selfPaid(bytes, prep.sender)) await countOp(ctx, 'sui')
     const result = { digest: t.digest, explorer: `https://suiscan.xyz/${n.name}/tx/${t.digest}` }
     // Approved on a phone for a computer: the computer learns the outcome from the approval.

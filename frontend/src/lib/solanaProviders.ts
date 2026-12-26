@@ -94,6 +94,32 @@ export async function findSolanaWallets(): Promise<SolWallet[]> {
   return out
 }
 
+/**
+ * The Sui wallets in this browser (Slush, Phantom, OKX, Backpack, Suiet and any other that follows the Wallet Standard). Only asks for the
+ * address.
+ */
+export async function findSuiWallets(): Promise<SolWallet[]> {
+  listen()
+  await new Promise((r) => setTimeout(r, 200))
+  const seen = new Set<string>()
+  return registered.flatMap((w) => {
+    const f = w.features['standard:connect'] as Connect | undefined
+    if (!f || !w.chains.some((c) => c.startsWith('sui:')) || seen.has(w.name)) return []
+    seen.add(w.name)
+    return {
+      id: `sui:${w.name}`,
+      name: w.name,
+      icon: w.icon,
+      connect: async () => {
+        // One wallet can hold accounts on several networks: only a Sui address will do.
+        const a = (await f.connect()).accounts.find((x) => /^0x[0-9a-fA-F]{64}$/.test(x.address))
+        if (!a) throw new Error(`${w.name} did not share a Sui account.`)
+        return a.address
+      },
+    }
+  })
+}
+
 /** A plain sentence for what went wrong while connecting. */
 export const connectError = (e: unknown) => {
   const m = e instanceof Error ? e.message : ''

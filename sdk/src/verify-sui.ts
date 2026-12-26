@@ -20,7 +20,8 @@
  */
 import { blake2b } from '@noble/hashes/blake2.js'
 import { Transaction } from '@mysten/sui/transactions'
-import { messageWithIntent } from '@mysten/sui/cryptography'
+import { decodeSuiPrivateKey, messageWithIntent } from '@mysten/sui/cryptography'
+import { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519'
 import { bcs } from '@mysten/sui/bcs'
 import { normalizeStructTag, normalizeSuiAddress } from '@mysten/sui/utils'
 import { PasskeyPublicKey } from '@mysten/sui/keypairs/passkey'
@@ -50,6 +51,8 @@ export interface SuiCheck {
   network: 'devnet' | 'testnet' | 'mainnet'
   /** Klyro's fee, paid in the same asset inside the transaction, as the review showed it (base units). */
   fee?: { to: string; amount: bigint }
+  /** The money goes into a claim link instead of to an address: `to` is the link's own address. */
+  link?: boolean
   /** Object id -> type, from a Sui node the caller trusts. */
   objectTypes?: (ids: string[]) => Promise<Record<string, string>>
 }
@@ -103,6 +106,12 @@ export async function checkSuiTransfer(c: SuiCheck): Promise<void> {
   const fn = (m: { package: string; module: string; function: string }) => `${normalizeSuiAddress(m.package)}::${m.module}::${m.function}`
   const COIN_FN = (f: string) => `${normalizeSuiAddress('0x2')}::coin::${f}`
 
+  const links = c.link ? (c.network === 'devnet' ? fail('no claim links on devnet') : SUI_LINKS[c.network]) : null
+  let made = false
+  const inStore = (arg: { $kind: string; Input?: number }) => {
+    const i = input(arg)
+    if (i.$kind !== 'Object' || i.Object?.$kind !== 'SharedObject' || normalizeSuiAddress(i.Object.SharedObject!.objectId) !== links!.store) fail('another link contract')
+  }
   const coins: string[] = []
   // Commands that turned the sender's own address balance of T into a coin (coin::redeem_funds).
   const redeemed = new Set<number>()
@@ -123,7 +132,19 @@ export async function checkSuiTransfer(c: SuiCheck): Promise<void> {
   let feeSent = false
   const isResult = (a: { $kind: string; NestedResult?: [number, number] }, at: number) => a.$kind === 'NestedResult' && a.NestedResult![0] === at && a.NestedResult![1] === 0
   for (const [k, cmd] of d.commands.entries()) {
-    if (cmd.$kind === 'MoveCall') {
+    if (links && cmd.$kind === 'MoveCall' && normalizeSuiAddress(cmd.MoveCall!.package) === links.package) {
+      // A claim link: an empty bag for the link's address, then the amount put into it.
+      const m = cmd.MoveCall!
+      if (m.module !== 'zk_bag') fail('an unexpected call')
+      inStore(m.arguments[0]!)
+      if (normalizeSuiAddress(bcs.Address.parse(pure(m.arguments[1]!))) !== normalizeSuiAddress(c.to)) fail('another link')
+      if (m.function === 'new' && !made && m.arguments.length === 2) made = true
+      else if (m.function === 'add' && made && !sent && m.arguments.length === 3) {
+        if (m.typeArguments.length !== 1 || normalizeStructTag(m.typeArguments[0]!) !== normalizeStructTag(`0x2::coin::Coin<${T}>`)) fail('it would send another coin')
+        if (!split || (fee && feeAt < 0) || !isResult(m.arguments[2]!, splitAt)) fail('it sends other coins')
+        sent = true
+      } else fail('an unexpected call')
+    } else if (cmd.$kind === 'MoveCall') {
       // Only the three coin calls the SDK uses for address balances, on T alone.
       const m = cmd.MoveCall!
       if (m.typeArguments.length !== 1 || normalizeStructTag(m.typeArguments[0]) !== T) fail('it would send another coin')
@@ -163,7 +184,7 @@ export async function checkSuiTransfer(c: SuiCheck): Promise<void> {
       const t = cmd.TransferObjects!
       if (t.objects.length !== 1) fail('it sends other coins')
       const dest = normalizeSuiAddress(bcs.Address.parse(pure(t.address)))
-      if (!sent && isResult(t.objects[0], splitAt)) {
+      if (!sent && !links && isResult(t.objects[0], splitAt)) {
         if (dest !== normalizeSuiAddress(c.to)) fail('another recipient')
         sent = true
       } else if (fee && !feeSent && isResult(t.objects[0], feeAt)) {
@@ -187,6 +208,81 @@ export async function checkSuiTransfer(c: SuiCheck): Promise<void> {
       if (!t || normalizeStructTag(t) !== coinType) fail('it would send another coin')
     }
   }
+}
+
+/* ---------------------------------------------------------------- claim links (Slush's zkSend contract) */
+
+/**
+ * Mysten's zkSend contract, the one Slush's own links use. A link is a bag of coins kept under the link's address: whoever holds the
+ * link's key empties it once, and until then the person who made it can take it back.
+ * Ids from @mysten/zksend 2.0.6 (Apache-2.0).
+ */
+export const SUI_LINKS = {
+  mainnet: { package: '0x5bb7d0bb3240011336ca9015f553b2646302a4f05f821160344e9ec5a988f740', store: '0x65b215a3f2a951c94313a89c43f0adbd2fd9ea78a0badf81e27d1c9868a8b6fe', table: '0x616db54ca564660cd58e36a4548be68b289371ef2611485c62c374a60960084e' },
+  testnet: { package: '0x036fee67274d0d85c3532f58296abe0dee86b93864f1b2b9074be6adb388f138', store: '0x5c63e71734c82c48a3cb9124c54001d1a09736cfb1668b3b30cd92a96dd4d0ce', table: '0x4e1bc4085d64005e03eb4eab2510d527aeba9548cda431cb8f149ff37451f870' },
+} as const
+
+/** A link's one-time key: new, or read back from a link. Made and used only on the person's device. */
+export function suiLinkKey(secret?: Uint8Array) {
+  const k = secret ? Ed25519Keypair.fromSecretKey(secret) : Ed25519Keypair.generate()
+  return { address: k.toSuiAddress(), secret: decodeSuiPrivateKey(k.getSecretKey()).secretKey, sign: async (txBytes: Uint8Array) => (await k.signTransaction(txBytes)).signature }
+}
+
+/**
+ * Before a link's key (a claim) or the passkey (`reclaim`: the sender cancels) signs: the transaction opens this one link, and every
+ * coin in it goes to `to`. Someone else pays the gas. Nothing else happens.
+ */
+export function checkSuiClaim(c: { txBytes: Uint8Array; challenge?: Uint8Array; sender: string; link: string; to: string; network: 'mainnet' | 'testnet'; reclaim?: boolean }): void {
+  if (c.challenge && !equalBytes(suiChallenge(c.txBytes), c.challenge)) fail('challenge does not match the transaction')
+  let d: ReturnType<Transaction['getData']>
+  try {
+    d = Transaction.from(c.txBytes).getData()
+  } catch {
+    return fail('unreadable transaction')
+  }
+  const L = SUI_LINKS[c.network]
+  const me = normalizeSuiAddress(c.sender)
+  if (!d.sender || normalizeSuiAddress(d.sender) !== me) fail('another sender')
+  if (!d.gasData.owner || normalizeSuiAddress(d.gasData.owner) === me) fail('your own coins would pay the gas')
+  type Arg = { $kind: string; Input?: number; Result?: number; NestedResult?: [number, number] }
+  const input = (a?: Arg) => (a?.$kind === 'Input' ? d.inputs[a.Input!] : undefined) ?? fail('unexpected argument')
+  const address = (a?: Arg) => {
+    const i = input(a)
+    if (i.$kind !== 'Pure' || !i.Pure) return fail('unexpected value input')
+    return normalizeSuiAddress(bcs.Address.parse(Uint8Array.from(atob(i.Pure.bytes), (ch) => ch.charCodeAt(0))))
+  }
+  const result = (a: Arg | undefined, at: number, n: number) => (a?.$kind === 'NestedResult' && a.NestedResult![0] === at && a.NestedResult![1] === n) || (n === 0 && a?.$kind === 'Result' && a.Result === at)
+  let waiting: { at: number; coin: string } | null = null
+  let took = 0
+  let done = false
+  for (const [k, cmd] of d.commands.entries()) {
+    if (cmd.$kind !== 'MoveCall') return fail(`an unexpected ${cmd.$kind} command`)
+    const m = cmd.MoveCall!
+    const args = m.arguments as Arg[]
+    const f = `${normalizeSuiAddress(m.package)}::${m.module}::${m.function}`
+    if (done) fail('an unexpected call')
+    if (k === 0) {
+      if (f !== `${L.package}::zk_bag::${c.reclaim ? 'reclaim' : 'init_claim'}` || args.length !== (c.reclaim ? 2 : 1)) fail('it does not open the link')
+      const i = input(args[0])
+      if (i.$kind !== 'Object' || i.Object?.$kind !== 'SharedObject' || normalizeSuiAddress(i.Object.SharedObject!.objectId) !== L.store) fail('another link contract')
+      if (c.reclaim && address(args[1]) !== normalizeSuiAddress(c.link)) fail('another link')
+      if (!c.reclaim && me !== normalizeSuiAddress(c.link)) fail('another link')
+    } else if (f === `${L.package}::zk_bag::claim` && !waiting) {
+      const coin = /^(0x0*2::coin::Coin)<(.+)>$/.exec(normalizeStructTag(m.typeArguments[0] ?? ''))
+      const i = input(args[2])
+      if (!coin || m.typeArguments.length !== 1 || !result(args[0], 0, 0) || !result(args[1], 0, 1) || i.$kind !== 'Object' || i.Object?.$kind !== 'Receiving') return fail('it takes something else')
+      waiting = { at: k, coin: normalizeStructTag(coin[2]!) }
+    } else if (f === `${normalizeSuiAddress('0x2')}::coin::send_funds` && waiting) {
+      if (m.typeArguments.length !== 1 || normalizeStructTag(m.typeArguments[0]!) !== waiting.coin || !result(args[0], waiting.at, 0)) fail('it moves other coins')
+      if (address(args[1]) !== normalizeSuiAddress(c.to)) fail('the money goes to someone else')
+      waiting = null
+      took++
+    } else if (f === `${L.package}::zk_bag::finalize` && !waiting && took) {
+      if (!result(args[0], 0, 0) || !result(args[1], 0, 1)) fail('unexpected argument')
+      done = true
+    } else fail(`an unexpected call to ${f}`)
+  }
+  if (!done) fail('it is not one claim')
 }
 
 /* ---------------------------------------------------------------- swaps (DeepBook) */

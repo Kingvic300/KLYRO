@@ -28,6 +28,8 @@ export const CHANGELOG: Entry[] = [
   {
     date: '2026-12-26',
     items: [
+      app('added', 'Choose what your link gives', 'A claim link can now hold USDC or XLM on Stellar, or USDC or SUI on Sui. Links on Sui don\'t expire, and you can cancel one until it is claimed. The fee is shown first.', { line: 'Send USDC, XLM or SUI as a link', to: '/app/pay?mode=link' }),
+      app('changed', 'A new page for opening a claim link', 'It shows who sent the money, how much and their message. Money on Sui can be claimed into Klyro, Slush, Phantom, OKX or any other Sui wallet. A link works once: anyone who opens it later sees Already taken.'),
       app('fixed', 'Sends on Monad, Base and Sui show up', 'Sending from your Monad, Base, Ethereum or Sui balance now ends on a clear success screen, and is in your history with its transaction ID and a link to check it. Earlier sends are there too.'),
       app('fixed', 'Refunds say they are refunds', 'Money Klyro sends back is now marked Refund in your history, and the payment it gives back is marked Refunded. Before, a refund could read "Bought with naira". Payment details also show the whole transaction ID, with a link to check it.'),
       app('fixed', 'Fewer payments sent back', 'Two payments a few seconds apart could make a send to another network fail and come back to you. Klyro now tries again by itself.'),

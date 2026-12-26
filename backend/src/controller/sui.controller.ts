@@ -45,6 +45,26 @@ export class SuiController {
     return this.sui.submit(req)
   }
 
+  /** A claim link, for whoever opens it: what is in it, who sent it, and whether it was taken. */
+  @Get('links/:key')
+  link(@Param('key') key: string) {
+    return this.sui.link(key)
+  }
+
+  @Post('links/:key/claim')
+  @HttpCode(200)
+  @UseGuards(RateLimit('sui-claim', 20, 60))
+  claim(@Param('key') key: string, @BodyReader() body: Reader) {
+    return this.sui.claimPrepare(key, body)
+  }
+
+  @Post('links/:key/claim/submit')
+  @HttpCode(200)
+  @UseGuards(RateLimit('sui-claim', 20, 60))
+  claimSubmit(@Param('key') key: string, @BodyReader() body: Reader) {
+    return this.sui.claimSubmit(key, body)
+  }
+
   /** A guardian rescue (public: what it moves and where are on Sui anyway). */
   @Get('rescues/:id')
   rescue(@Param('id') id: string) {
@@ -62,6 +82,26 @@ export class SuiApprovalController {
   @UseGuards(StellarAuthGuard)
   home(@StellarAddress() wallet: string) {
     return this.sui.home(wallet)
+  }
+
+  @Get('accounts/:address/sui/links')
+  @UseGuards(StellarAuthGuard)
+  links(@StellarAddress() wallet: string) {
+    return this.sui.links(wallet)
+  }
+
+  @Post('accounts/:address/sui/links')
+  @HttpCode(200)
+  @UseGuards(StellarAuthGuard)
+  linkPrepare(@StellarAddress() wallet: string, @BodyReader() body: Reader) {
+    return this.sui.linkPrepare(wallet, body)
+  }
+
+  @Post('accounts/:address/sui/links/:key/cancel')
+  @HttpCode(200)
+  @UseGuards(StellarAuthGuard)
+  linkCancel(@StellarAddress() wallet: string, @Param('key') key: string, @BodyReader() body: Reader) {
+    return this.sui.linkCancel(wallet, key.slice(0, 80), body)
   }
 
   @Post('accounts/:address/sui/rescues')
