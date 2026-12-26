@@ -16,6 +16,7 @@ import Docs, { OldDocs } from './pages/Docs'
 import Changelog from './pages/Changelog'
 import Transparency from './pages/Transparency'
 import Terms from './pages/Terms'
+import Privacy from './pages/Privacy'
 import PayLinkInfo from './pages/PayLinkInfo'
 import SecurityInfo from './pages/SecurityInfo'
 import Proof from './pages/Proof'
@@ -92,6 +93,7 @@ const router = createBrowserRouter([
   { path: '/security', element: <SecurityInfo />, errorElement: <RouteError /> },
   { path: '/proof', element: <Proof />, errorElement: <RouteError /> },
   { path: '/terms', element: <Terms />, errorElement: <RouteError /> },
+  { path: '/privacy', element: <Privacy />, errorElement: <RouteError /> },
   { path: '/coingecko', element: <CoinGecko />, errorElement: <RouteError /> },
   { path: '/solana', element: <SolanaPublic />, errorElement: <RouteError /> },
   { path: '/move', element: <Move />, errorElement: <RouteError /> },

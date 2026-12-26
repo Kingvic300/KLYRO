@@ -28,6 +28,7 @@ export const CHANGELOG: Entry[] = [
   {
     date: '2026-12-26',
     items: [
+      app('added', 'A privacy policy, and fuller terms', 'The new Privacy page says what Klyro knows about you, who else sees it, how long it stays and how to have it erased. The terms now cover every part of the app. Both are linked at the foot of the site.'),
       app('added', 'Claim links on Base and Monad', 'A link can now also hold USDC or ETH on Base, or USDC or MON on Monad. The first person to open it gets the money, into Klyro, MetaMask, Rabby, Phantom or any wallet on that network. The fee is shown first and covers the claim. Cancel until it is claimed and all of it comes back, with no fee.', { line: 'Send ETH or MON as a link', to: '/app/pay?mode=link' }),
       app('changed', 'Recent payments have their own place on Home', 'On a computer they are back in their own block under your balance, as on a phone.'),
       app('changed', 'Roomier payment details', 'Payment details are wider on a computer and show the whole address, ready to copy.'),

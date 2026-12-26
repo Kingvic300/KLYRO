@@ -11,6 +11,7 @@ import Developers from './pages/Developers'
 import Changelog from './pages/Changelog'
 import Transparency from './pages/Transparency'
 import Terms from './pages/Terms'
+import Privacy from './pages/Privacy'
 import PayLinkInfo from './pages/PayLinkInfo'
 import SecurityInfo from './pages/SecurityInfo'
 import Proof from './pages/Proof'
@@ -26,6 +27,7 @@ export const PAGES: Record<string, ReactElement> = {
   '/changelog': <Changelog />,
   '/transparency': <Transparency />,
   '/terms': <Terms />,
+  '/privacy': <Privacy />,
   '/pay-link': <PayLinkInfo />,
   '/security': <SecurityInfo />,
   '/proof': <Proof />,
