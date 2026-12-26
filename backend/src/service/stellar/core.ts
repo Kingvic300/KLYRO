@@ -365,10 +365,10 @@ export function sessionSignature(publicKey: Uint8Array, signature: Uint8Array) {
 }
 
 /** Attaches `signature` to the prepared entry and submits the invocation, paid by the paymaster. */
-export async function submit(n: StellarNet, p: Pick<Prepared, 'func' | 'entry' | 'validUntil'>, signature: xdr.ScVal, maxFeeStroops?: number) {
+export async function submit(n: StellarNet, p: Pick<Prepared, 'func' | 'entry' | 'validUntil'>, signature: xdr.ScVal, maxFeeStroops?: number, onSigned?: OnSigned) {
   const signed = await authorizeEntry(xdr.SorobanAuthorizationEntry.fromXDR(p.entry, 'base64'), async () => ({ signatureScVal: signature }), p.validUntil, n.passphrase)
   const op = Operation.invokeHostFunction({ func: xdr.HostFunction.fromXDR(p.func, 'base64'), auth: [signed] })
-  return send(n, op, maxFeeStroops)
+  return send(n, op, maxFeeStroops, onSigned)
 }
 
 /** Sends `amount` of a classic asset's contract (SAC) from the paymaster, e.g. to fund a test account. */

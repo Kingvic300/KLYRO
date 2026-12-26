@@ -1,4 +1,7 @@
-/** What the person who gets a claim link sees (/claim#…): who sent it, how much, and one button. It works once; after that it says so. */
+/**
+ * What the person who gets a claim link sees (/claim#…): who sent it, how much, and one button. It works once; after that it says so.
+ * A giveaway (/claim?g=…) uses the same page: one share for each Klyro wallet, until they run out.
+ */
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AlertTriangle, ArrowRight, Check, Clock, ExternalLink, PackageOpen, ReceiptText, Undo2 } from 'lucide-react'
@@ -9,7 +12,7 @@ import { SuccessScreen } from '../components/SuccessScreen'
 import { Spin } from '../components/Spin'
 import { claim, claimStatus, readClaimFragment } from '../lib/claim'
 import { claimSui, linkAddress, readSuiFragment, slushUrl } from '../lib/suiLink'
-import { isStellarAddress, looksLikeUsername, mySuiAddress, sessionPublicKey, short, StellarError, sui, usernames } from '../lib/stellar'
+import { ensureSignedIn, isStellarAddress, looksLikeUsername, mySuiAddress, sessionPublicKey, short, stellar, StellarError, sui, usernames } from '../lib/stellar'
 import { connectError, findSuiWallets, type SolWallet } from '../lib/solanaProviders'
 import { useStore } from '../lib/store'
 import { fmtNgn, useWorth } from '../lib/worth'
@@ -34,11 +37,13 @@ interface Got extends Money {
   hash?: string
   explorer?: string
 }
-type OpenLink = { state: 'open'; from: string | null; note: string | null; expiresAt?: number } & Money
+type OpenLink = { state: 'open'; from: string | null; note: string | null; expiresAt?: number; /** A giveaway: how many shares there were, and are. */ shares?: number; left?: number } & Money
 type Seen = OpenLink | { state: 'claimed' | 'expired' | 'cancelled' }
 
 export default function Claim() {
   const [link] = useState(() => {
+    const g = new URLSearchParams(location.search).get('g')
+    if (g && /^[\w-]{8,40}$/.test(g)) return { network: 'Stellar' as const, giveaway: g, id: `g:${g}` }
     const s = readSuiFragment(location.hash)
     if (s) return { network: 'Sui' as const, secret: s, id: s.slice(0, 12) }
     const f = readClaimFragment(location.hash)
@@ -55,7 +60,10 @@ export default function Claim() {
 
   const look = async () => {
     if (!link) return
-    if (link.network === 'Stellar') {
+    if ('giveaway' in link) {
+      const { state, ...s } = await stellar.giveaway(link.giveaway!)
+      setSeen(state === 'open' ? { state, ...s } : { state })
+    } else if (link.network === 'Stellar') {
       const s = await claimStatus(link.sender, sessionPublicKey(link.secret))
       setSeen(s.state === 'open' ? { ...s, from: short(link.sender), note: link.note } : { state: s.state })
     } else {
@@ -80,7 +88,11 @@ export default function Claim() {
     setBusy(true)
     try {
       let g: Got
-      if (link.network === 'Sui') {
+      if ('giveaway' in link) {
+        await ensureSignedIn()
+        const r = await stellar.claimGiveaway(mine!, link.giveaway!)
+        g = { amount: r.amount, asset: r.asset, hash: r.hash ?? undefined }
+      } else if (link.network === 'Sui') {
         const to = dest?.trim() ?? (await mySuiAddress())
         if (!to) throw new Error('This device can’t receive on Sui. Enter a Sui address instead.')
         if (!/^0x[0-9a-fA-F]{64}$/.test(to)) throw new Error('Enter a Sui address: 0x and 64 characters.')
@@ -108,8 +120,9 @@ export default function Claim() {
     }
   }
 
+  const giveaway = !!link && 'giveaway' in link
   const makeWallet = () => {
-    localStorage.setItem(PENDING_CLAIM, location.hash)
+    localStorage.setItem(PENDING_CLAIM, location.search + location.hash)
     nav('/app')
   }
 
@@ -160,13 +173,13 @@ export default function Claim() {
               <Button className="w-full" onClick={() => (setError(''), look().catch((e: Error) => setError(e.message)))}>
                 Try again
               </Button>
-              {link.network === 'Sui' && <InSlush secret={link.secret} />}
+              {link.network === 'Sui' && 'secret' in link && <InSlush secret={link.secret} />}
             </Ended>
           ) : (
             <Spin className="mx-auto size-6 text-dim" />
           )
         ) : seen.state === 'claimed' ? (
-          <Ended icon={<PackageOpen />} title="Already taken" body="Someone claimed this money before you. Each link works only once, so there is nothing left in it.">
+          <Ended icon={<PackageOpen />} title={giveaway ? 'All taken' : 'Already taken'} body={giveaway ? 'Every share of this giveaway is gone. The first people to open it got them.' : 'Someone claimed this money before you. Each link works only once, so there is nothing left in it.'}>
             <SendOne hasWallet={hasWallet} />
           </Ended>
         ) : seen.state === 'expired' ? (
@@ -209,7 +222,7 @@ function Open({ seen, network, busy, error, mine, hasWallet, onTake, onMakeWalle
     <div className="space-y-5">
       <section aria-label="Your money" className="relative overflow-hidden rounded-[28px] border border-line bg-panel text-center">
         <div className="bg-acid px-6 pt-7 pb-12 text-on-acid">
-          <h1 className="font-display text-2xl leading-tight font-semibold">{seen.from ? `${seen.from} sent you money` : 'Someone sent you money'}</h1>
+          <h1 className="font-display text-2xl leading-tight font-semibold">{seen.from ? `${seen.from} ${seen.shares ? 'is giving out money' : 'sent you money'}` : seen.shares ? 'Someone is giving out money' : 'Someone sent you money'}</h1>
           {seen.note && <p className="mx-auto mt-2 max-w-64 text-base break-words">“{seen.note}”</p>}
         </div>
         <div className="-mt-9 flex justify-center">
@@ -230,7 +243,7 @@ function Open({ seen, network, busy, error, mine, hasWallet, onTake, onMakeWalle
           <span className="absolute -top-3 -right-3 size-6 rounded-full border border-line bg-ink" />
         </div>
         <p className="px-6 py-4 text-xs text-dim">
-          Works once. The first person to claim gets it.{seen.expiresAt ? ` Expires ${new Date(seen.expiresAt * 1000).toLocaleDateString()}.` : ''}
+          {seen.shares ? `${seen.left} of ${seen.shares} shares left. One for each Klyro wallet.` : 'Works once. The first person to claim gets it.'}{seen.expiresAt ? ` Expires ${new Date(seen.expiresAt * 1000).toLocaleDateString()}.` : ''}
         </p>
       </section>
 
@@ -282,9 +295,11 @@ function Open({ seen, network, busy, error, mine, hasWallet, onTake, onMakeWalle
             {busy && <Spin className="size-4" />} {busy ? 'Claiming…' : mine ? `Claim ${seen.amount} ${seen.asset}` : 'Claim with a free Klyro wallet'}
           </Button>
           {!mine && <p className="text-center text-xs text-dim">Takes about a minute, with your face or fingerprint.</p>}
-          <Button variant="quiet" className="w-full" disabled={busy} onClick={() => setOther(true)}>
-            {mine ? 'Send it to another address' : 'I have a wallet already'}
-          </Button>
+          {!seen.shares && (
+            <Button variant="quiet" className="w-full" disabled={busy} onClick={() => setOther(true)}>
+              {mine ? 'Send it to another address' : 'I have a wallet already'}
+            </Button>
+          )}
         </div>
       )}
       {error && (

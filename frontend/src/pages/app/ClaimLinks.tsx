@@ -10,6 +10,7 @@ import { refreshChainBalances } from '../../components/ChainBalances'
 import { CancelScreen, type Cancelling } from '../../components/CancelScreen'
 import { TokenLogo } from '../../components/TokenLogo'
 import { Button, Field, Panel, cx } from '../../components/ui'
+import { GiveawayMode } from './Giveaway'
 import { claimStatus, claimUrl } from '../../lib/claim'
 import { newSuiLink, suiClaimUrl } from '../../lib/suiLink'
 import { newStellarSessionKey, signSuiTransfer, sui, type Asset, type SuiLinkItem } from '../../lib/stellar'
@@ -32,8 +33,25 @@ interface Coin {
   balance: string | undefined
 }
 
-/** Pay → Link: put money in a link; the first person to open it gets it. */
+/** Pay → Link: money for one person, or a giveaway for many. */
 export function LinkMode() {
+  const [many, setMany] = useState(() => new URLSearchParams(location.search).get('for') === 'many')
+  return (
+    <div className="space-y-4">
+      <div role="group" aria-label="Who the link is for" className="flex gap-1 rounded-full bg-raise p-1">
+        {[false, true].map((m) => (
+          <button key={String(m)} type="button" aria-pressed={many === m} onClick={() => setMany(m)} className={cx('flex-1 rounded-full px-3 py-2 text-sm font-medium', many === m ? 'bg-panel text-fg shadow-sm' : 'text-dim')}>
+            {m ? 'Many people' : 'One person'}
+          </button>
+        ))}
+      </div>
+      {many ? <GiveawayMode /> : <OneLink />}
+    </div>
+  )
+}
+
+/** Put money in a link; the first person to open it gets it. */
+function OneLink() {
   const { address, state, reload } = useStellarState()
   const { home, reload: reloadSui } = useSuiHome()
   const links = useStore((s) => s.claimLinks)

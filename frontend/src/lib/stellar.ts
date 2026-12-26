@@ -314,6 +314,26 @@ export interface MonthSummary {
   outUsd: number
   out: Record<MonthKind, { usd: number; count: number }>
 }
+export interface GiveawayInput {
+  asset: 'USDC' | 'XLM'
+  share: string
+  shares: number
+  note?: string
+  sessionSecret: string
+}
+export interface GiveawayItem {
+  id: string
+  asset: 'USDC' | 'XLM'
+  share: string
+  shares: number
+  claimed: number
+  total: string
+  note: string | null
+  sessionKey: string
+  state: 'open' | 'claimed' | 'expired' | 'cancelled'
+  endsAt: string
+  at: string
+}
 export type AutomationInput = { kind: 'split_incoming'; percent: number } | { kind: 'sweep_above'; keep: string } | { kind: 'price_trigger'; priceOp: 'above' | 'below'; priceUsd: number; amount: string }
 export interface AutomationRule {
   id: string
@@ -503,6 +523,12 @@ export const stellar = {
   setPayday: (address: string, bankPercent: number) => call<{ ok: true }>('PUT', `/v1/stellar/accounts/${address}/payday`, { bankPercent }, true),
   cancelPayday: (address: string) => call<{ ok: true; stopped: number }>('DELETE', `/v1/stellar/accounts/${address}/payday`, undefined, true),
   stopAutomation: (address: string, id: string) => call<{ ok: true; sessionKey: string }>('DELETE', `/v1/stellar/accounts/${address}/automations/${id}`, undefined, true),
+  /** One link that pays many people a share each. */
+  giveaway: (id: string) => call<{ state: 'open' | 'claimed' | 'cancelled' | 'expired'; asset: string; amount: string; shares: number; left: number; note: string | null; from: string | null; expiresAt: number }>('GET', `/v1/stellar/giveaways/${encodeURIComponent(id)}`),
+  giveaways: (address: string) => call<{ items: GiveawayItem[] }>('GET', `/v1/stellar/accounts/${address}/giveaways`, undefined, true),
+  createGiveaway: (address: string, body: GiveawayInput) => call<{ id: string; endsAt: string }>('POST', `/v1/stellar/accounts/${address}/giveaways`, body, true),
+  claimGiveaway: (address: string, id: string) => call<{ amount: string; asset: string; hash: string | null }>('POST', `/v1/stellar/accounts/${address}/giveaways/${encodeURIComponent(id)}/claim`, {}, true),
+  stopGiveaway: (address: string, id: string) => call<{ ok: true; sessionKey: string; onChain: boolean }>('DELETE', `/v1/stellar/accounts/${address}/giveaways/${id}`, undefined, true),
   /** Apps this account lets see its balance and payments. */
   sharedApps: (address: string) => call<{ items: { appId: string; name: string; since: string }[] }>('GET', `/v1/stellar/accounts/${address}/shared-apps`, undefined, true),
   shareWith: (address: string, appId: string) => call<{ ok: true }>('POST', `/v1/stellar/accounts/${address}/shared-apps`, { appId }, true),

@@ -1,6 +1,6 @@
 /**
  * Opening a claim link on Sui: the open ticket, claiming to an address and to a wallet in the browser, and Already taken, cancelled
- * and cut-off links. Also the asset picker for whoever makes one. Stand-in API; the claim itself is checked in the backend tests.
+ * and cut-off links. Also the asset picker for whoever makes one, and a giveaway from both sides. Stand-in API; the claim itself is checked in the backend tests.
  *
  *   VITE_KLYRO_API=http://klyro.test npm run build -w frontend, then vite preview on WEB
  *   npx tsx frontend/e2e/claim-link.e2e.ts [folder for screenshots]     (ONLY=phone or ONLY=computer for one half)
@@ -23,6 +23,8 @@ const KEY = p256.getPublicKey(new Uint8Array(32).fill(5), true)
 const b64 = (b: Uint8Array) => Buffer.from(b).toString('base64')
 const asked: Record<string, string>[] = []
 let state = 'open'
+let left = 7
+let shareClaims = 0
 let claimedTo = ''
 let late = false
 
@@ -51,6 +53,12 @@ try {
         asked.push(r.request().postDataJSON() as Record<string, string>)
         return r.fulfill({ headers, json: { id: 'p1', challenge: 'AA', txBytes: 'AA', blocked: false, preview: { title: 'Put 1 SUI in a link', summary: 'The first person to open the link gets 1 SUI on Sui. Fee: 0.01 SUI.', effects: [{ asset: 'SUI', delta: '-1.01' }], risks: [] } } })
       }
+      if (path === '/v1/stellar/giveaways/gift12345678') return r.fulfill({ headers, json: { state: left ? 'open' : 'claimed', asset: 'USDC', amount: '2', shares: 10, left, note: 'Happy new year!', from: 'tolu@klyro', expiresAt: 1_800_000_000 } })
+      if (path === `/v1/stellar/accounts/${WALLET}/giveaways/gift12345678/claim`) {
+        if (!shareClaims++) return r.fulfill({ status: 409, headers, json: { error: 'The sender does not have enough left for this right now. Ask them to top up, then try again.', code: 'giver_short' } })
+        return r.fulfill({ headers, json: { amount: '2', asset: 'USDC', hash: 'ab'.repeat(32) } })
+      }
+      if (path === `/v1/stellar/accounts/${WALLET}/giveaways`) return r.fulfill({ headers, json: { items: [{ id: 'gift12345678', asset: 'USDC', share: '2', shares: 10, claimed: 3, total: '20', note: 'Happy new year!', sessionKey: 'G', state: 'open', endsAt: new Date().toISOString(), at: new Date().toISOString() }] } })
       if (path === '/v1/sui/config') return r.fulfill({ headers, json: { enabled: true, network: 'mainnet' } })
       if (path === '/v1/market/prices') return r.fulfill({ headers, json: { 'usd-coin': { usd: 1, usd_24h_change: 0 } } })
       if (path === '/v1/market/ngn') return r.fulfill({ headers, json: { rate: 1393, source: 'test' } })
@@ -147,6 +155,35 @@ try {
     const kept = await page.evaluate(() => (JSON.parse(localStorage.getItem('klyro.v1')!) as { claimLinks: { key: string; secret: string }[] }).claimLinks[0]!)
     assert.equal(kept.key, asked[0]!.key, 'the secret is saved before the money goes in')
     assert.ok(!JSON.stringify(asked).includes(kept.secret), 'and never sent')
+    // A giveaway: made for a group, then opened by someone with a wallet.
+    await page.goto('/app/pay?mode=link&for=many')
+    await page.getByLabel('USDC each').fill('3')
+    await page.getByText('That is more than your balance.').waitFor()
+    assert.ok(await page.getByRole('button', { name: 'Create giveaway' }).isDisabled())
+    await page.getByRole('button', { name: '5 people', exact: true }).click()
+    await page.getByText('15 USDC', { exact: true }).waitFor()
+    assert.ok(await page.getByRole('button', { name: 'Create giveaway' }).isEnabled())
+    await page.getByText('3 of 10 taken, open').waitFor()
+    await page.getByRole('button', { name: 'Cancel the giveaway of 2 USDC each' }).waitFor()
+    await fits()
+    await shot('give')
+    left = 7
+    shareClaims = 0
+    await page.goto('/claim?g=gift12345678')
+    await page.getByRole('heading', { name: 'tolu@klyro is giving out money' }).waitFor()
+    await page.getByText('7 of 10 shares left', { exact: false }).waitFor()
+    await fits()
+    await shot('give-open')
+    await page.getByRole('button', { name: 'Claim 2 USDC' }).click()
+    await page.getByRole('alert').getByText('Ask them to top up', { exact: false }).waitFor()
+    await page.getByRole('button', { name: 'Claim 2 USDC' }).click()
+    await page.getByText("It's yours").waitFor()
+    await page.goto('/claim?g=gift12345678')
+    await page.getByRole('heading', { name: 'You claimed this' }).waitFor()
+    left = 0
+    await page.evaluate(() => localStorage.removeItem('klyro.claimed'))
+    await page.goto('/claim?g=gift12345678')
+    await page.getByRole('heading', { name: 'All taken' }).waitFor()
     assert.deepEqual(errors, [])
     console.log(phone ? 'phone ok' : 'computer ok')
     await ctx.close()

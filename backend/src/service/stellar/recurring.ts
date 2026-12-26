@@ -1,7 +1,7 @@
 /** Runs due recurring payments with their session keys. The contract holds each key to its one recipient and limit. */
 import { Keypair } from '@stellar/stellar-sdk'
 import type { Ctx } from '../../configuration/context'
-import { prepare, sessionSignature, submit } from './core'
+import { prepare, sessionSignature, submit, type OnSigned } from './core'
 import { build, describe, effects, toUnits } from './actions'
 import { stellarNet, type StellarDeployment } from './net'
 import { decryptSecret } from './secrets'
@@ -13,11 +13,11 @@ import { changeFeesOwed, event, explainChainError } from './wallet'
  * session key fixed to one recipient cannot carry a fee, and fees are never put off to a later
  * payment. It counts as one of the day's free transactions.
  */
-export async function sendWithSession(ctx: Ctx, n: StellarDeployment, address: string, secretEnc: string, action: { type: 'transfer'; asset: string; to: string; amount: string }) {
+export async function sendWithSession(ctx: Ctx, n: StellarDeployment, address: string, secretEnc: string, action: { type: 'transfer'; asset: string; to: string; amount: string }, onSigned?: OnSigned) {
   const kp = Keypair.fromSecret(decryptSecret(ctx, secretEnc))
   const b = build(n, address, action)
   const p = await prepare(n, address, b.contract, b.fn, b.args)
-  return submit(n, p, sessionSignature(kp.rawPublicKey(), kp.sign(Buffer.from(p.payload))), ctx.cfg.STELLAR_MAX_FEE_STROOPS)
+  return submit(n, p, sessionSignature(kp.rawPublicKey(), kp.sign(Buffer.from(p.payload))), ctx.cfg.STELLAR_MAX_FEE_STROOPS, onSigned)
 }
 
 export async function recurringTick(ctx: Ctx) {

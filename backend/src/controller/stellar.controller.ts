@@ -300,6 +300,40 @@ export class StellarController {
     return this.svc.postAccountsByAddressRecurring(wallet, ipHash, body)
   }
 
+  /** One link, many people, a share each: what whoever opens it sees. */
+  @Get('giveaways/:id')
+  @UseGuards(RateLimit('st:giveaway', 60, 60))
+  getGiveawaysById(@Param('id') id: string) {
+    return this.svc.getGiveawaysById(id)
+  }
+
+  @Get('accounts/:address/giveaways')
+  @UseGuards(StellarAuthGuard)
+  getAccountsByAddressGiveaways(@StellarAddress() wallet: string) {
+    return this.svc.getAccountsByAddressGiveaways(wallet)
+  }
+
+  @Post('accounts/:address/giveaways')
+  @UseGuards(StellarAuthGuard, RateLimit('st:giveaway-make', 20, 3600))
+  postAccountsByAddressGiveaways(@StellarAddress() wallet: string, @IpHash() ipHash: string, @BodyReader() body: Reader) {
+    return this.svc.postAccountsByAddressGiveaways(wallet, ipHash, body)
+  }
+
+  /** The signed-in wallet takes its one share. */
+  @Post('accounts/:address/giveaways/:id/claim')
+  @HttpCode(200)
+  @UseGuards(StellarAuthGuard, RateLimit('st:giveaway-claim', 20, 3600))
+  postAccountsByAddressGiveawaysClaim(@Param('id') id: string, @StellarAddress() wallet: string) {
+    return this.svc.postAccountsByAddressGiveawaysClaim(id, wallet)
+  }
+
+  @Delete('accounts/:address/giveaways/:id')
+  @HttpCode(200)
+  @UseGuards(StellarAuthGuard)
+  deleteAccountsByAddressGiveawaysById(@Param('id') id: string, @StellarAddress() wallet: string, @IpHash() ipHash: string) {
+    return this.svc.deleteAccountsByAddressGiveawaysById(id, wallet, ipHash)
+  }
+
   @Get('accounts/:address/automations')
   @UseGuards(StellarAuthGuard)
   getAccountsByAddressAutomations(@StellarAddress() wallet: string) {

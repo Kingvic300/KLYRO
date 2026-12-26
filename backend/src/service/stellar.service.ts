@@ -39,6 +39,7 @@ import { readAccount, readSession, health, view } from './stellar/state'
 import { scanIncoming } from './stellar/incoming'
 import { reasons } from './stellar/from-klyro'
 import { sendsOf } from './chain-events'
+import { claimGiveaway, createGiveaway, giveawayInput, listGiveaways, publicGiveaway, stopGiveaway } from './stellar/giveaways'
 import { createRule, listRules, ruleInput, stopRule } from './stellar/automations'
 import { cancelPayday, payday, paydayInput, setPayday } from './stellar/payday'
 import { cancelHeld, heldInput, holdPayment, nightGuard, nightInput, nightRisk, setNightGuard, settleHeld, surelyRefused, takeNight } from './stellar/night-guard'
@@ -1224,6 +1225,28 @@ export class StellarService {
     )
     await event(ctx, { address, kind: 'session', title: `Recurring payment scheduled: ${i.amount} ${i.asset}`, detail: { to: i.to, everySecs: i.everySecs, sessionKey: kp.publicKey() }, ipHash: ipHash })
     return { id, nextAt: firstAt.toISOString(), endsAt: new Date(s.expiresAt * 1000).toISOString() }
+  }
+
+  async getGiveawaysById(id: string) {
+    return publicGiveaway(this.ctx, id)
+  }
+
+  async getAccountsByAddressGiveaways(wallet: string) {
+    return listGiveaways(this.ctx, wallet)
+  }
+
+  async postAccountsByAddressGiveaways(wallet: string, ipHash: string, body: Reader) {
+    return createGiveaway(this.ctx, wallet, body(giveawayInput), ipHash)
+  }
+
+  async postAccountsByAddressGiveawaysClaim(id: string, wallet: string) {
+    return claimGiveaway(this.ctx, id, wallet)
+  }
+
+  async deleteAccountsByAddressGiveawaysById(id: string, wallet: string, ipHash: string) {
+    const r = await stopGiveaway(this.ctx, wallet, id, ipHash)
+    if (!r) throw notFound()
+    return r
   }
 
   async getAccountsByAddressAutomations(wallet: string) {
