@@ -29,7 +29,7 @@ import { b64url, decodeB64, randomToken } from '../utils/encoding'
 import { isLegacyOrigin, matchRpId, normalizeSignature, verifyAssertion } from './auth/webauthn'
 import { PRICING } from './connect/connect'
 import { feeOn, hasFee, type FeePaidBy } from './connect/amounts'
-import { accountAddress, createAccount, jointSignature, passkeySignature, prepare, read, server, sessionSignature, submit, uncompressed } from './stellar/core'
+import { accountAddressOffline, createAccount, jointSignature, passkeySignature, prepare, read, server, sessionSignature, submit, uncompressed } from './stellar/core'
 import { explorerTx, stellarNet, tokens } from './stellar/net'
 import { readAccount, readSession, health, view } from './stellar/state'
 import { scanIncoming } from './stellar/incoming'
@@ -198,7 +198,7 @@ export class StellarService {
      */
     let address
     try {
-      address = await accountAddress(n, key, ctx.cfg.WEBAUTHN_RP_ID)
+      address = accountAddressOffline(n, key, ctx.cfg.WEBAUTHN_RP_ID)
     } catch (e) {
       ctx.log.warn({ err: (e as Error).message }, 'stellar address failed')
       throw unavailable('Could not reach Stellar right now. Try again in a minute.')
@@ -276,7 +276,7 @@ export class StellarService {
     // The current relying party first, then legacy ones (a wallet restored from a backup made on the old domain).
     let first: { address: string; exists: boolean; deployed: boolean } | null = null
     for (const rp of ctx.cfg.rpIds) {
-      const address = await accountAddress(n, key, rp)
+      const address = accountAddressOffline(n, key, rp)
       const deployed = await accountExists(n, address)
       // `exists`: Klyro knows this account (it may not be deployed yet: see postAccounts).
       const known = deployed || (await ctx.db.query('select 1 from stellar_accounts where address = $1', [address])).rowCount! > 0
@@ -357,7 +357,7 @@ export class StellarService {
       if (!v.ok) continue
       const st = await readAccount(n, d.address)
       // Not deployed yet: the address is derived from its first passkey, so that proves it.
-      if (st.exists ? !st.passkeys.includes(Buffer.from(key).toString('base64')) : (await accountAddress(n, key, rpId)) !== d.address) continue
+      if (st.exists ? !st.passkeys.includes(Buffer.from(key).toString('base64')) : accountAddressOffline(n, key, rpId) !== d.address) continue
       const token = randomToken(32)
       await ctx.redis.set(`st:tok:${createHash('sha256').update(token).digest('hex')}`, d.address, 'EX', TOKEN_TTL)
       await markConfirmed(ctx, token)
@@ -448,7 +448,7 @@ export class StellarService {
     }
     const s = await readAccount(n, ch.address)
     // Not deployed yet: the address itself is derived from its first passkey, so that proves it.
-    const onAccount = s.exists ? s.passkeys.includes(Buffer.from(key).toString('base64')) : (await accountAddress(n, key, rpId)) === ch.address
+    const onAccount = s.exists ? s.passkeys.includes(Buffer.from(key).toString('base64')) : accountAddressOffline(n, key, rpId) === ch.address
     if (!onAccount) throw unauthorized('That passkey is not on this account.')
     const token = randomToken(32)
     await ctx.redis.set(`st:tok:${createHash('sha256').update(token).digest('hex')}`, ch.address, 'EX', TOKEN_TTL)
@@ -481,7 +481,7 @@ export class StellarService {
       // Deploy with the relying party the address was derived from (a legacy one for a restored old wallet).
       const key = uncompressed(row.public_key)
       let rp = ctx.cfg.rpIds[0]!
-      for (const r of ctx.cfg.rpIds) if ((await accountAddress(n, key, r)) === address) { rp = r; break }
+      for (const r of ctx.cfg.rpIds) if (accountAddressOffline(n, key, r) === address) { rp = r; break }
       const created = await createAccount(n, key, rp)
       if (created.address !== address) throw new Error(`factory returned ${created.address}`)
       await event(ctx, { address, kind: 'account', title: 'Account activated on Stellar', detail: { feeMode: 'creation' }, txHash: created.hash })
@@ -504,9 +504,17 @@ export class StellarService {
     let original = i.action
     let requestId = i.requestId ?? null
     if (i.requestId) await checkRequest(ctx, i.requestId, original)
+    // Started now and awaited where it is needed, so the checks and the fee estimate run beside it.
+    const readSoon = () => {
+      const p = readAccount(n, i.account)
+      p.catch(() => {}) // reported where it is awaited
+      return p
+    }
+    let stateSoon = readSoon()
     if (!(await accountExists(n, i.account))) {
       const first = await this.activate(i.account)
       if (first) return first
+      stateSoon = readSoon() // the account was just created
     }
     // Cash-outs and bridges are paid to Klyro (amount + fee) through a payment request; say so.
     const bridgeFees: { asset: 'XLM' | 'USDC'; amount: string; kind: 'bridge' | 'cash-out' }[] = []
@@ -555,7 +563,7 @@ export class StellarService {
      * account would refuse paying Klyro): those keep the plain transfer, which the checks block.
      */
     let activation: { recipient: string; amount: string } | null = null
-    if (!requestId && original.type === 'transfer' && original.asset === 'XLM' && /^G[A-Z2-7]{55}$/.test(original.to) && toUnits(original.amount) >= toUnits(MIN_STARTING_XLM) && !n.denylist.has(original.to) && !(await accountExists(n, original.to)) && !(await readAccount(n, i.account)).allowlistOn) {
+    if (!requestId && original.type === 'transfer' && original.asset === 'XLM' && /^G[A-Z2-7]{55}$/.test(original.to) && toUnits(original.amount) >= toUnits(MIN_STARTING_XLM) && !n.denylist.has(original.to) && !(await accountExists(n, original.to)) && !(await stateSoon).allowlistOn) {
       const { to, amount } = original
       const o = await openActivation(ctx, n, i.account, to, amount)
       activation = { recipient: to, amount }
@@ -600,7 +608,7 @@ export class StellarService {
     }
     // Earlier fees ride along only when the account holds the USDC for them, so owing a few
     // cents never stops someone sending what they have.
-    const state = await readAccount(n, i.account)
+    const state = await stateSoon
     const sending = original.type === 'transfer' ? [original] : original.type === 'batch' ? original.transfers : original.type === 'swap' ? [{ asset: original.from, amount: original.amount }] : []
     const usdcLeft = BigInt(state.balances.USDC ?? '0') - sending.filter((t) => tokenOf(n, t.asset).symbol === 'USDC').reduce((x, t) => x + toUnits(t.amount), 0n)
     // Without the USDC for it, the network fee is paid in XLM (earlier fees then wait for USDC).

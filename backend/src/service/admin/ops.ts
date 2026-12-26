@@ -1,4 +1,5 @@
 /** Admin overview numbers, health and search. Everything here is read from recorded rows or checked live. */
+import { shown } from '../../gateway/market'
 import type { Ctx } from '../../configuration/context'
 import { networkReadiness } from '../health.service'
 import { adapters } from '../../chains/adapters'
@@ -74,11 +75,18 @@ interface Check {
   detail: string
 }
 
-export async function health(ctx: Ctx) {
+/** The health page: the last check at once (it says when it was made), with a new one behind it. */
+export const health = (ctx: Ctx) => shown(ctx, 'admin:health', 10, 120, () => checkHealth(ctx))
+
+/** A service with no answer after this long is reported down, so one dead node cannot hold up the page. */
+const HEALTH_WAIT = 4_000
+
+async function checkHealth(ctx: Ctx) {
   const timed = async (name: string, f: () => Promise<unknown>): Promise<Check> => {
     const t = Date.now()
     try {
-      await f()
+      let stop: ReturnType<typeof setTimeout> | undefined
+      await Promise.race([f(), new Promise((_, no) => (stop = setTimeout(() => no(new Error(`No answer in ${HEALTH_WAIT / 1000} s`)), HEALTH_WAIT)))]).finally(() => clearTimeout(stop))
       const ms = Date.now() - t
       return { name, state: ms > 3000 ? 'degraded' : 'operational', detail: `${ms} ms` }
     } catch (e) {

@@ -3,7 +3,7 @@ import { z } from 'zod'
 import type { Ctx } from '../configuration/context'
 import { InjectCtx } from '../configuration/ctx'
 import { unavailable } from '../exception/errors'
-import { CHAIN_IDS, cached, chainBalances, evmEverywhere, gecko, ping, usdPrice, type ChainId } from '../gateway/market'
+import { CHAIN_IDS, cached, shown, chainBalances, evmEverywhere, gecko, ping, usdPrice, type ChainId } from '../gateway/market'
 import { solanaPoolHistory, solanaPortfolio } from '../gateway/solana-portfolio'
 import { sellCheck } from '../gateway/solana-sell-check'
 import { FEATURES, activity } from '../gateway/coingecko-log'
@@ -28,7 +28,7 @@ export class MarketService {
    */
   async ngn() {
     const ctx = this.ctx
-    const v = await cached(ctx, 'mkt:ngn', 120, async () => {
+    const v = await shown(ctx, 'mkt:ngn', 120, 900, async () => {
       if (ctx.cfg.LINQ_ENABLED) {
         const { linq } = await import('./stellar/cashout')
         const l = await linq<{ rate?: number }>(ctx, '/b2b/rate', { auth: false }).catch(() => null)
@@ -55,7 +55,7 @@ export class MarketService {
     const since = Date.now() - q.days * 86_400_000
     const slice = (prices: [number, number][]) => ({ prices: prices.filter(([t, v]) => t >= since - 86_400_000 && v > 100) })
     try {
-      const year = await cached(ctx, 'mkt:ngnh:365', 6 * 3600, async () => {
+      const year = await shown(ctx, 'mkt:ngnh:365', 6 * 3600, 24 * 3600, async () => {
         const j = await gecko<{ prices: [number, number][] }>(ctx, '/coins/usd-coin/market_chart?vs_currency=ngn&days=365&interval=daily')
         await ctx.redis.set('mkt:ngnh:last', JSON.stringify(j.prices)).catch(() => {})
         return j.prices
@@ -75,7 +75,7 @@ export class MarketService {
     const ctx = this.ctx
     const ids = [...new Set(q.ids.split(','))].slice(0, 30).sort().join(',')
     try {
-      return await cached(ctx, `mkt:p:${ids}`, 60, () => gecko<Record<string, { usd: number; usd_24h_change?: number }>>(ctx, `/simple/price?ids=${ids}&vs_currencies=usd&include_24hr_change=true`))
+      return await shown(ctx, `mkt:p:${ids}`, 60, 600, () => gecko<Record<string, { usd: number; usd_24h_change?: number }>>(ctx, `/simple/price?ids=${ids}&vs_currencies=usd&include_24hr_change=true`))
     } catch (e) {
       // The free price API rate-limits; never leave a balance unpriced when a fallback exists.
       const out: Record<string, { usd: number }> = {}
@@ -91,7 +91,7 @@ export class MarketService {
   /** Daily USD prices for net-worth history, P&L and watchlist charts. */
   async history(coin: string, q: z.infer<typeof historyQuery>) {
     const ctx = this.ctx
-    const v = await cached(ctx, `mkt:h:${coin}:${q.days}`, 900, async () => {
+    const v = await shown(ctx, `mkt:h:${coin}:${q.days}`, 900, 6 * 3600, async () => {
       const j = await gecko<{ prices: [number, number][] }>(ctx, `/coins/${coin}/market_chart?vs_currency=usd&days=${q.days}&interval=daily`)
       return { id: coin, prices: j.prices }
     })
@@ -172,7 +172,7 @@ export class MarketService {
   /** RPC health of every chain the app reads. */
   async health() {
     const ctx = this.ctx
-    const v = await cached(ctx, 'mkt:health', 30, () => Promise.all(CHAIN_IDS.map((x) => ping(ctx, x))))
+    const v = await shown(ctx, 'mkt:health', 30, 300, () => Promise.all(CHAIN_IDS.map((x) => ping(ctx, x))))
     return { chains: v }
   }
 }

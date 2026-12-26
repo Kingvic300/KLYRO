@@ -162,8 +162,8 @@ export class EvmWalletService {
   /** What an operation costs the person: the expected network cost, marked up, never under the minimum, in either coin. */
   private async feeFor(n: EvmNet, deploying: boolean, calls: number, extraGas = 0n) {
     const cfg = this.ctx.cfg
-    const costWei = (expectedGas(deploying, calls) + extraGas) * (await publicClientFees(n))
-    const nativeUsd = await usdPrice(this.ctx, n.native.gecko)
+    const [gasPrice, nativeUsd] = await Promise.all([publicClientFees(n), usdPrice(this.ctx, n.native.gecko)])
+    const costWei = (expectedGas(deploying, calls) + extraGas) * gasPrice
     if (nativeUsd === null) throw unavailable(`Prices are unavailable, so the ${n.name} fee can't be worked out. Try again in a minute.`, 'no_price')
     const feeUsd = Math.max(cfg.EVM_FEE_MIN_USD, (Number(costWei) / 1e18) * nativeUsd * (1 + cfg.EVM_FEE_MARKUP_BPS / 10_000))
     return (asset: 'native' | 'USDC') => ({ feeUsd, fee: asset === 'native' ? parseUnits((feeUsd / nativeUsd).toFixed(18), 18) : parseUnits(feeUsd.toFixed(6), 6) })
@@ -356,7 +356,7 @@ export class EvmWalletService {
     } else if (!i.to) throw bad('Enter who to send to.')
     const to = getAddress(i.burn ? k.address : i.to!)
 
-    const owners = await ownersOn(n, k.address)
+    const [owners, bal] = await Promise.all([ownersOn(n, k.address), balancesOn(n, k.address)])
     // Who signs: an owner on-chain, or (before the wallet exists there) the passkey it is created with.
     const ownerIndex = owners ? owners.findIndex((o) => o.toLowerCase() === me.toLowerCase()) : me.toLowerCase() === first.toLowerCase() ? 0 : -1
     if (ownerIndex < 0) throw new ApiError(409, 'not_owner', `This device isn't on your ${n.name} wallet yet. Send once from the device you first set Klyro up on, and it adds this one.`)
@@ -367,7 +367,6 @@ export class EvmWalletService {
     const units = parseUnits(i.amount, decimals)
     if (units <= 0n) throw bad('Enter an amount.')
     if (!i.burn && to.toLowerCase() === k.address.toLowerCase()) risks.push({ level: 'block', code: 'self', title: 'Sending to yourself', explain: 'The recipient is this same wallet.' })
-    const bal = await balancesOn(n, k.address)
     const have = i.asset === 'native' ? bal.native : bal.usdc
     if (have < units) risks.push({ level: 'block', code: 'balance', title: `Not enough ${symbol}`, explain: `The wallet holds ${formatUnits(have, decimals)} ${symbol} on ${n.name}.` })
     const used = Number((await ctx.redis.get(`evm:ops:${i.wallet}:${n.id}:${today()}`)) ?? 0)
@@ -383,8 +382,9 @@ export class EvmWalletService {
     // Klyro fronts the network fee and is paid back inside the same operation, in the asset sent:
     // the expected network cost, marked up, never under the minimum. The first send also pays for the wallet's creation.
     if (i.burn && i.asset === 'USDC') this.burnSize(Number(i.amount))
-    const swap = i.burn && i.asset === 'native' ? await this.swapQuote(n, units) : null
-    const gasFee = (await this.feeFor(n, owners === null, sync.length + 2, swap ? 500_000n : i.burn ? 200_000n : 0n))(i.asset)
+    const swapping = !!i.burn && i.asset === 'native'
+    const [swap, feeOf] = await Promise.all([swapping ? this.swapQuote(n, units) : null, this.feeFor(n, owners === null, sync.length + 2, swapping ? 500_000n : i.burn ? 200_000n : 0n)])
+    const gasFee = feeOf(i.asset)
     // Klyro's fee on a swap is the same as through the bridge: the percentage and the flat amount, here in the coin swapped.
     const fee = gasFee.fee + (swap?.klyroFee ?? 0n)
     const feeUsd = gasFee.feeUsd + (swap?.klyroUsd ?? 0)

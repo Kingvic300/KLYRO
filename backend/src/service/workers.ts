@@ -12,7 +12,7 @@ import { webhookTick } from './stellar/webhooks'
 import { bridgeTick } from './stellar/bridge'
 import { treasuryTick } from './treasury/treasury'
 import { moveTick } from './wallet/move'
-import { cashoutTick } from './stellar/cashout'
+import { cashoutTick, ratesTick } from './stellar/cashout'
 import { onrampTick } from './stellar/onramp'
 import { buyVerifyTick } from './stellar/buy'
 import { billsTick } from './stellar/bills'
@@ -75,17 +75,18 @@ export function startWorkers(ctx: Ctx, opts: { relayMs?: number; indexMs?: numbe
   loop('night-guard', 60_000, () => nightTick(ctx))
   loop('receipts', 30_000, () => receiptTick(ctx))
   loop('webhooks', 5_000, () => webhookTick(ctx))
-  loop('bridge', 10_000, () => bridgeTick(ctx))
+  loop('rates', 15_000, () => ratesTick(ctx))
+  loop('bridge', 5_000, () => bridgeTick(ctx))
   loop('moves', 15_000, () => moveTick(ctx))
-  loop('cashout', 20_000, () => cashoutTick(ctx))
-  loop('onramp', 20_000, () => onrampTick(ctx))
+  loop('cashout', 10_000, () => cashoutTick(ctx))
+  loop('onramp', 10_000, () => onrampTick(ctx))
   loop('buy-verify', 30_000, () => buyVerifyTick(ctx))
-  loop('bills', 20_000, () => billsTick(ctx))
+  loop('bills', 10_000, () => billsTick(ctx))
   loop('heal', 30_000, () => healTick(ctx))
   loop('deposits', 5_000, () => depositTick(ctx))
   loop('ledger', 10_000, () => ledgerTick(ctx))
-  loop('payments', 10_000, () => paymentsTick(ctx))
-  loop('cctp', 20_000, () => cctpTick(ctx))
+  loop('payments', 5_000, () => paymentsTick(ctx))
+  loop('cctp', 10_000, () => cctpTick(ctx))
   loop('cctp-burns', 5_000, () => burnTick(ctx))
   loop('bridge-in', 10_000, () => bridgeInTick(ctx))
   loop('gno-bridge', 30_000, () => gnoBridgeTick(ctx))

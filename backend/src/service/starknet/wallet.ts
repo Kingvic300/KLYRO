@@ -6,7 +6,7 @@ import type { Ctx } from '../../configuration/context'
 import { notFound, unavailable } from '../../exception/errors'
 import { accountAddress, bytesToBig, point } from '../../gateway/starknet'
 import { usdPrice } from '../../gateway/market'
-import { rpIdHash, uncompressed, accountAddress as stellarAccountAddress } from '../stellar/core'
+import { rpIdHash, uncompressed, accountAddressOffline as stellarAccountAddress } from '../stellar/core'
 import { stellarNet } from '../stellar/net'
 import { starknetNet, type StarknetDeployment } from './net'
 import { deployCall, isDeployed, send, type Owner } from './core'
@@ -42,7 +42,7 @@ export async function walletAccount(ctx: Ctx, n: StarknetDeployment, wallet: str
   const sn = stellarNet(ctx)
   if (sn && ctx.cfg.rpIds.length > 1)
     for (const r of ctx.cfg.rpIds) {
-      if ((await stellarAccountAddress(sn, key, r).catch(() => null)) === wallet) {
+      if (stellarAccountAddress(sn, key, r) === wallet) {
         rp = r
         break
       }

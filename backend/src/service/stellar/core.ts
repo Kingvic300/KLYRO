@@ -31,18 +31,27 @@ export const server = (n: StellarNet) => new rpc.Server(n.rpcUrl, { allowHttp: n
  */
 export async function paymasterAccount(n: StellarNet, s = server(n)) {
   for (let i = 0; ; i++) {
+    // The raw entry first: stellar-sdk 17 fails to decode account entries that carry liabilities (after any
+    // DEX trade) and reports them as "not found", which would cost a second round trip on every payment.
+    const raw = await rawAccount(n).catch(() => null)
+    if (raw) return raw
     try {
       return await s.getAccount(n.paymaster.publicKey())
     } catch (e) {
-      // stellar-sdk 17 fails to decode account entries that carry liabilities (after any DEX
-      // trade) and reports them as "not found". Read the sequence number from the raw entry.
-      const raw = await rawAccount(n).catch(() => null)
-      if (raw) return raw
       if (i >= 7 || !/Account not found|timeout|ECONNRESET|fetch failed/i.test((e as Error).message)) throw e
       await new Promise((r) => setTimeout(r, 500 * (i + 1))) // up to about 14 s in all
     }
   }
 }
+
+/**
+ * The paymaster as the source of a call that is only simulated. Simulation never checks the sequence
+ * number, so this skips the round trip that reads it. Never use it for a transaction that is sent.
+ */
+const simulationSource = (n: StellarNet) => new Account(n.paymaster.publicKey(), '0')
+
+/** Looks for a sent transaction twice a second (the SDK's default is once), for up to 40 s. A ledger closes about every 5 s. */
+const POLL = { attempts: 80, sleepStrategy: () => 500 }
 
 /** Uncompressed SEC1 P-256 key (65 bytes), as the contract stores passkeys. */
 export const uncompressed = (key: Uint8Array) => (key.length === 65 ? key : p256.Point.fromHex(Buffer.from(key).toString('hex')).toBytes(false))
@@ -113,7 +122,7 @@ export async function inclusionFee(s: rpc.Server, attempt = 0) {
  */
 async function settle(s: rpc.Server, hash: string, maxTime: number) {
   for (;;) {
-    const done = await s.pollTransaction(hash, { attempts: 40 })
+    const done = await s.pollTransaction(hash, POLL)
     if (done.status !== rpc.Api.GetTransactionStatus.NOT_FOUND) return done
     if (!maxTime || Date.now() / 1000 > maxTime + 10) {
       const last = await s.getTransaction(hash)
@@ -165,8 +174,8 @@ function send(n: StellarNet, op: xdr.Operation, maxFeeStroops = Number(process.e
   return serial(async () => {
     const s = server(n)
     for (let attempt = 0; ; attempt++) {
-      const source = await paymasterAccount(n, s)
-      const tx = new TransactionBuilder(source, { fee: await inclusionFee(s, attempt), networkPassphrase: n.passphrase }).addOperation(op).setTimeout(60).build()
+      const [source, fee] = await Promise.all([paymasterAccount(n, s), inclusionFee(s, attempt)])
+      const tx = new TransactionBuilder(source, { fee, networkPassphrase: n.passphrase }).addOperation(op).setTimeout(60).build()
       const sim = await simulate(s, tx)
       if (rpc.Api.isSimulationError(sim)) throw new Error(`simulation failed: ${sim.error}${refusalCode(sim)}`)
       // A dormant account's storage may be archived: restore it first, then simulate again.
@@ -190,8 +199,7 @@ function send(n: StellarNet, op: xdr.Operation, maxFeeStroops = Number(process.e
       // Never included and now past its time bound: nothing happened on chain, so bid higher and resend.
       if (done.status === 'EXPIRED' && attempt < 3) continue
       if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) throw new Error(`transaction ${sent.hash} ended as ${done.status}`)
-      const fee = done.resultXdr?.feeCharged.toString() ?? '0'
-      return { hash: sent.hash, ledger: done.ledger, feeCharged: fee, returnValue: done.returnValue ? scValToNative(done.returnValue) : undefined }
+      return { hash: sent.hash, ledger: done.ledger, feeCharged: done.resultXdr?.feeCharged.toString() ?? '0', returnValue: done.returnValue ? scValToNative(done.returnValue) : undefined }
     }
   })
 }
@@ -207,7 +215,7 @@ async function restore(n: StellarNet, s: rpc.Server, preamble: { minResourceFee:
   tx.sign(n.paymaster)
   const sent = await s.sendTransaction(tx)
   if (sent.status === 'ERROR') throw new Error(`restore failed: ${sent.errorResult?.toXDR('base64') ?? ''}`)
-  const done = await s.pollTransaction(sent.hash, { attempts: 40 })
+  const done = await s.pollTransaction(sent.hash, POLL)
   if (done.status !== 'SUCCESS') throw new Error(`restore ${sent.hash} ended as ${done.status}`)
 }
 
@@ -240,7 +248,7 @@ export function extendTtl(n: StellarNet, keys: xdr.LedgerKey[], ledgers: number)
     ready.sign(n.paymaster)
     const sent = await s.sendTransaction(ready)
     if (sent.status === 'ERROR') throw new Error(`extend failed: ${sent.errorResult?.toXDR('base64') ?? ''}`)
-    const done = await s.pollTransaction(sent.hash, { attempts: 40 })
+    const done = await s.pollTransaction(sent.hash, POLL)
     if (done.status !== 'SUCCESS') throw new Error(`extend ${sent.hash} ended as ${done.status}`)
     return { hash: sent.hash, feeCharged: done.resultXdr?.feeCharged.toString() ?? '0' }
   })
@@ -253,7 +261,6 @@ export async function createAccount(n: StellarNet, passkey: Uint8Array, rpId: st
   return { address: r.returnValue as string, ...r }
 }
 
-/** The account address for a passkey, without deploying it (read-only simulation). */
 /**
  * The account address for a passkey, computed offline: the contract id the factory deploys to
  * (deployer().with_current_contract(sha256(passkey || rpIdHash))). Checked against address_of on mainnet.
@@ -267,18 +274,6 @@ export function accountAddressOffline(n: StellarNet, passkey: Uint8Array, rpId: 
     }),
   )
   return StrKey.encodeContract(sha256(preimage.toXdr()))
-}
-
-export async function accountAddress(n: StellarNet, passkey: Uint8Array, rpId: string) {
-  const s = server(n)
-  const source = await paymasterAccount(n, s)
-  const tx = new TransactionBuilder(source, { fee: '100', networkPassphrase: n.passphrase })
-    .addOperation(new Contract(n.factoryId).call('address_of', bytes(uncompressed(passkey)), bytes(rpIdHash(rpId))))
-    .setTimeout(60)
-    .build()
-  const sim = await simulate(s, tx)
-  if (rpc.Api.isSimulationError(sim) || !sim.result) throw new Error('address_of simulation failed')
-  return scValToNative(sim.result.retval) as string
 }
 
 export interface Prepared {
@@ -308,7 +303,7 @@ const addressOf = (e: xdr.SorobanAuthorizationEntry) => {
  */
 export async function prepare(n: StellarNet, account: string, contractId: string, fn: string, args: xdr.ScVal[], validForLedgers = 60): Promise<Prepared> {
   const s = server(n)
-  const source = await paymasterAccount(n, s)
+  const source = simulationSource(n)
   const op = new Contract(contractId).call(fn, ...args)
   const tx = new TransactionBuilder(source, { fee: '100', networkPassphrase: n.passphrase }).addOperation(op).setTimeout(60).build()
   const sim = await simulate(s, tx)
@@ -317,7 +312,8 @@ export async function prepare(n: StellarNet, account: string, contractId: string
   const mine = entries.filter((e) => addressOf(e) === account)
   const others = entries.filter((e) => !mine.includes(e) && (e.credentials as unknown as { type: string }).type !== 'sorobanCredentialsSourceAccount')
   if (mine.length !== 1 || others.length) throw new Error('This invocation needs authorization from a signer other than the account.')
-  const validUntil = (await s.getLatestLedger()).sequence + validForLedgers
+  // The simulation already says which ledger it ran at.
+  const validUntil = sim.latestLedger + validForLedgers
   // authorizeEntry computes the exact payload the network will check; capture it, sign nothing yet.
   let payload: Uint8Array | null = null
   await authorizeEntry(mine[0], async (_preimage, p) => ((payload = p), { signatureScVal: xdr.ScVal.scvVoid() }), validUntil, n.passphrase)
@@ -387,7 +383,8 @@ export function paymasterCreateAccount(n: StellarNet, destination: string, amoun
   return serial(async () => {
     const s = server(n)
     for (let attempt = 0; ; attempt++) {
-      const tx = new TransactionBuilder(await paymasterAccount(n, s), { fee: await inclusionFee(s, attempt), networkPassphrase: n.passphrase }).addOperation(op).setTimeout(60).build()
+      const [source, fee] = await Promise.all([paymasterAccount(n, s), inclusionFee(s, attempt)])
+      const tx = new TransactionBuilder(source, { fee, networkPassphrase: n.passphrase }).addOperation(op).setTimeout(60).build()
       tx.sign(n.paymaster)
       await onSigned?.(Buffer.from(tx.hash()).toString('hex'), Number(tx.timeBounds?.maxTime ?? 0))
       const sent = await s.sendTransaction(tx)
@@ -408,7 +405,7 @@ export function paymasterCreateAccount(n: StellarNet, destination: string, amoun
 /** Calls a read-only contract function by simulation (nothing is sent) and returns its value. */
 export async function read(n: StellarNet, contract: string, fn: string, args: xdr.ScVal[]) {
   const s = server(n)
-  const tx = new TransactionBuilder(await paymasterAccount(n, s), { fee: '100', networkPassphrase: n.passphrase }).addOperation(new Contract(contract).call(fn, ...args)).setTimeout(60).build()
+  const tx = new TransactionBuilder(simulationSource(n), { fee: '100', networkPassphrase: n.passphrase }).addOperation(new Contract(contract).call(fn, ...args)).setTimeout(60).build()
   const sim = await simulate(s, tx)
   if (rpc.Api.isSimulationError(sim) || !sim.result) throw new Error(`${fn} simulation failed: ${rpc.Api.isSimulationError(sim) ? sim.error : 'no result'}`)
   return scValToNative(sim.result.retval)
@@ -416,7 +413,7 @@ export async function read(n: StellarNet, contract: string, fn: string, args: xd
 
 export async function balance(n: StellarNet, sac: string, holder: string) {
   const s = server(n)
-  const source = await paymasterAccount(n, s)
+  const source = simulationSource(n)
   const tx = new TransactionBuilder(source, { fee: '100', networkPassphrase: n.passphrase })
     .addOperation(new Contract(sac).call('balance', new Address(holder).toScVal()))
     .setTimeout(60)

@@ -25,7 +25,7 @@ function Request({ id }: { id: string }) {
     const load = () => stellar.request(id).then(setR, (e: Error) => setError(e.message))
     load()
     QRCode.toString(location.href, { type: 'svg', margin: 0, color: { dark: '#111114', light: '#0000' } }).then(setQr)
-    const t = setInterval(load, 8_000)
+    const t = setInterval(load, 4_000)
     return () => clearInterval(t)
   }, [id])
   return (

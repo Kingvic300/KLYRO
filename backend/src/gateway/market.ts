@@ -16,6 +16,34 @@ const suiMainnet = () => (suiClient ??= new SuiGrpcClient({ network: 'mainnet', 
 
 export const id = z.string().regex(/^[a-z0-9-]{1,60}$/)
 
+/** Reads under way, per app (by its Redis client), so two apps in one process never share an answer. */
+const underWay = new WeakMap<object, Map<string, Promise<unknown>>>()
+/**
+ * For values that are shown, never charged: answers at once with the last good copy and refreshes it behind
+ * the answer once it is older than `fresh` seconds. Only a value older than `keep` seconds makes anyone wait.
+ * Many asks at once share one upstream call. A quote or an order must read the live value instead.
+ */
+export async function shown<T>(ctx: Ctx, key: string, fresh: number, keep: number, fn: () => Promise<T>): Promise<T> {
+  const k = `shown:${key}`
+  const raw = await ctx.redis.get(k).catch(() => null)
+  const hit = raw ? (JSON.parse(raw) as { at: number; v: T }) : null
+  if (hit && Date.now() - hit.at < fresh * 1000) return hit.v
+  const refreshing = underWay.get(ctx.redis) ?? new Map<string, Promise<unknown>>()
+  underWay.set(ctx.redis, refreshing)
+  let p = refreshing.get(k) as Promise<T> | undefined
+  if (!p) {
+    p = (async () => {
+      const v = await fn()
+      await ctx.redis.set(k, JSON.stringify({ at: Date.now(), v }), 'EX', keep).catch(() => {})
+      return v
+    })().finally(() => refreshing.delete(k))
+    refreshing.set(k, p)
+  }
+  if (!hit) return p
+  p.catch((e: Error) => ctx.log.warn({ key, err: e.message }, 'background refresh failed; the last value is still shown'))
+  return hit.v
+}
+
 export async function cached<T>(ctx: Ctx, key: string, ttl: number, fn: () => Promise<T>): Promise<T> {
   const hit = await ctx.redis.get(key).catch(() => null)
   if (hit) return JSON.parse(hit) as T

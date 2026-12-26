@@ -17,6 +17,7 @@
  */
 import { neverPaid, track } from './payouts'
 import { tx } from '../../data/db'
+import { shown } from '../../gateway/market'
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
 import type { Ctx } from '../../configuration/context'
@@ -441,6 +442,21 @@ export async function linqWebhook(ctx: Ctx, raw: string, signature: string | und
   if (await onrampWebhook(ctx, ev.orderId)) return { ok: true, matched: true }
   ctx.log.warn({ orderId: ev.orderId, event: ev.event }, 'Linq webhook for an unknown order')
   return { ok: true, matched: false }
+}
+
+/** The cash-out rate for a screen: answers at once, at most about 30 seconds old while the `rates` worker runs. A cash-out is priced at the live rate (quotePayout). */
+export const cashoutRateShown = (ctx: Ctx) =>
+  shown(ctx, 'linq:cashoutrate', 25, 900, async () => {
+    const r = await linq<{ rate?: number }>(ctx, '/b2b/rate', { auth: false })
+    if (typeof r.rate !== 'number' || r.rate < 100 || r.rate > 100_000) throw unavailable('The naira rate is not available right now.', 'cashout_unavailable')
+    return r.rate
+  })
+
+/** Keeps the shown rates and the bank list warm (worker), so nobody waits for Linq to open a naira screen. */
+export async function ratesTick(ctx: Ctx) {
+  if (!cashoutOff(ctx)) await Promise.allSettled([cashoutRateShown(ctx), banks(ctx)])
+  const { onrampOff, onrampRateShown } = await import('./onramp')
+  if (!onrampOff(ctx)) await onrampRateShown(ctx).catch(() => {})
 }
 
 /** Supported banks (from Linq), cached for a day. */

@@ -151,7 +151,7 @@ function Inner() {
   const processing = history.data?.items.some((o) => o.status === 'paid')
   useEffect(() => {
     if (!processing) return
-    const t = setInterval(() => history.reload(), 10_000)
+    const t = setInterval(() => history.reload(), 5_000)
     return () => clearInterval(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [processing])

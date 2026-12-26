@@ -7,7 +7,7 @@ import type { Ctx } from '../configuration/context'
 import { ApiError, notFound, unavailable } from '../exception/errors'
 import { rateLimit } from '../utils/ratelimit'
 import { stellarNet } from './stellar/net'
-import { customerRef, onrampOff, onrampRate, openOrder, publicOrder, refresh, verifyCustomer } from './stellar/onramp'
+import { customerRef, onrampOff, onrampRateShown, openOrder, publicOrder, refresh, verifyCustomer } from './stellar/onramp'
 import { event } from './stellar/events'
 import { hash } from './stellar/kyc'
 import { banks, verifyBank } from './stellar/cashout'
@@ -39,7 +39,7 @@ export class OnrampService {
     const ctx = this.ctx
     const why = onrampOff(ctx)
     if (why) return ({ enabled: false, reason: why, rate: null, feeBps: ctx.cfg.STELLAR_ONRAMP_FEE_BPS, minNgn: ctx.cfg.LINQ_ONRAMP_MIN_NGN, maxNgn: ctx.cfg.LINQ_ONRAMP_MAX_NGN })
-    const rate = await onrampRate(ctx, { cached: true }).catch(() => null)
+    const rate = await onrampRateShown(ctx).catch(() => null)
     return { enabled: true, rate, feeBps: ctx.cfg.STELLAR_ONRAMP_FEE_BPS, minNgn: ctx.cfg.LINQ_ONRAMP_MIN_NGN, maxNgn: ctx.cfg.LINQ_ONRAMP_MAX_NGN }
   }
 

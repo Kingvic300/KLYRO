@@ -17,7 +17,7 @@ describe('naira rate history', () => {
     }) as typeof fetch
     ctx = await testCtx({}, { fetch: fake })
     app = createApp(ctx)
-    await ctx.redis.del('mkt:ngnh:365', 'mkt:ngnh:last', 'mkt:ngn')
+    await ctx.redis.del('shown:mkt:ngnh:365', 'mkt:ngnh:last', 'shown:mkt:ngn')
     await ctx.db.query('delete from ngn_rates')
   })
   afterAll(async () => {
@@ -35,14 +35,14 @@ describe('naira rate history', () => {
 
   it('serves the last good copy when the service refuses', async () => {
     limited = true
-    await ctx.redis.del('mkt:ngnh:365')
+    await ctx.redis.del('shown:mkt:ngnh:365')
     const r = await get(30)
     expect(r.status).toBe(200)
     expect((await r.json()).prices.length).toBeGreaterThan(25)
   })
 
   it('falls back to Klyro’s own daily record of the rate', async () => {
-    await ctx.redis.del('mkt:ngnh:365', 'mkt:ngnh:last')
+    await ctx.redis.del('shown:mkt:ngnh:365', 'mkt:ngnh:last')
     await ctx.db.query("insert into ngn_rates (day, rate, source) values (current_date - 2, 1490, 'market'), (current_date - 1, 1495, 'market'), (current_date, 1500, 'market')")
     const j = await (await get(30)).json()
     expect(j.prices.map((p: [number, number]) => p[1])).toEqual([1490, 1495, 1500])
@@ -51,7 +51,7 @@ describe('naira rate history', () => {
   it('records today’s rate whenever the rate is served', async () => {
     limited = false
     await ctx.db.query('delete from ngn_rates')
-    await ctx.redis.del('mkt:ngn')
+    await ctx.redis.del('shown:mkt:ngn')
     expect((await app.request('/v1/market/ngn', { headers: { origin: ORIGIN } })).status).toBe(200)
     const { rows } = await ctx.db.query('select rate::float as rate from ngn_rates where day = current_date')
     expect(rows).toEqual([{ rate: 1500 }])

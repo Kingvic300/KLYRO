@@ -9,7 +9,7 @@ import { rateLimit } from '../utils/ratelimit'
 import { randomToken } from '../utils/encoding'
 import { fromUnits, toUnits } from './stellar/actions'
 import { stellarNet, type StellarDeployment } from './stellar/net'
-import { bankFields, banks, cashoutFee, cashoutOff, linq, publicOrder, quotePayout, refresh, refundStranded } from './stellar/cashout'
+import { bankFields, banks, cashoutFee, cashoutOff, cashoutRateShown, linq, publicOrder, quotePayout, refresh, refundStranded } from './stellar/cashout'
 import { event } from './stellar/events'
 
 /** Helpers shared by this service's routes. */
@@ -32,8 +32,8 @@ export class CashoutService {
     const ctx = this.ctx
     const why = cashoutOff(ctx)
     if (why) return ({ enabled: false, reason: why, banks: [], rate: null, feeBps: ctx.cfg.STELLAR_CASHOUT_FEE_BPS })
-    const [list, rate] = await Promise.all([banks(ctx), linq<{ rate?: number }>(ctx, '/b2b/rate', { auth: false }).catch(() => null)])
-    return { enabled: true, banks: list, rate: typeof rate?.rate === 'number' ? rate.rate : null, feeBps: ctx.cfg.STELLAR_CASHOUT_FEE_BPS }
+    const [list, rate] = await Promise.all([banks(ctx), cashoutRateShown(ctx).catch(() => null)])
+    return { enabled: true, banks: list, rate, feeBps: ctx.cfg.STELLAR_CASHOUT_FEE_BPS }
   }
 
   async postAccountsByAddressCashoutVerifyBank(wallet: string, body: Reader) {

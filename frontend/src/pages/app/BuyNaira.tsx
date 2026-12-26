@@ -85,7 +85,7 @@ export function BuyFlow() {
           if (done) setLandedToken(now[done.id])
           setBuys(now)
         }, () => {}),
-      10_000,
+      5_000,
     )
     return () => clearInterval(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -122,7 +122,7 @@ export function BuyFlow() {
           },
           () => {},
         ),
-      10_000,
+      5_000,
     )
     return () => clearInterval(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps

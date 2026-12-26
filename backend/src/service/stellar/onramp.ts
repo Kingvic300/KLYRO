@@ -17,6 +17,7 @@
  * Stellar mainnet) and STELLAR_ONRAMP_ENABLED is not 0.
  */
 import { tx } from '../../data/db'
+import { shown } from '../../gateway/market'
 import { track } from './payouts'
 import { createHash } from 'node:crypto'
 import type { Ctx } from '../../configuration/context'
@@ -252,6 +253,9 @@ export function appOrder(o: Record<string, any>) {
   const { payTo, ...rest } = publicOrder(o)
   return { ...rest, customerRef: o.app_customer_ref ?? null, settleTo: o.address, payTo, metadata: o.metadata ?? null }
 }
+
+/** The buy rate for a screen or a rate endpoint: answers at once, at most about 30 seconds old while the `rates` worker runs. Orders and quotes use `onrampRate`. */
+export const onrampRateShown = (ctx: Ctx) => shown(ctx, 'linq:onramprate', 25, 900, () => onrampRate(ctx, { cached: true }))
 
 /** Linq's NGN per USD for an onramp (Paycrest's USDC rate plus Linq's markup). */
 /**

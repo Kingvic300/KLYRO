@@ -88,7 +88,7 @@ const PAYMASTER_SALT = keccak256(toHex('klyro.paymaster.v1'))
 const clients = new Map<string, ReturnType<typeof createPublicClient>>()
 export function publicClient(n: EvmNet) {
   let c = clients.get(n.id)
-  if (!c) clients.set(n.id, (c = createPublicClient({ chain: n.chain, transport: http(n.rpc, { timeout: 20_000, retryCount: 2 }) })))
+  if (!c) clients.set(n.id, (c = createPublicClient({ chain: n.chain, pollingInterval: 500, transport: http(n.rpc, { timeout: 20_000, retryCount: 2 }) })))
   return c
 }
 
@@ -130,9 +130,11 @@ export const walletAddressOf = (firstPasskey: Uint8Array) => smartWalletAddress(
 /** The wallet's owners on `n` by index (removed ones are '0x'), or null while it is not deployed there. */
 export async function ownersOn(n: EvmNet, address: Address): Promise<Hex[] | null> {
   const c = publicClient(n)
-  const code = await c.getCode({ address })
+  // Asked together: a wallet that isn't there yet has no code, and its count is then ignored.
+  const [code, count] = await Promise.all([c.getCode({ address }), c.readContract({ address, abi: WALLET_ABI, functionName: 'nextOwnerIndex' }).then((n) => ({ n }), (error: unknown) => ({ error }))])
   if (!code || code === '0x') return null
-  const next = await c.readContract({ address, abi: WALLET_ABI, functionName: 'nextOwnerIndex' })
+  if ('error' in count) throw count.error
+  const next = count.n
   return Promise.all(Array.from({ length: Number(next) }, (_, i) => c.readContract({ address, abi: WALLET_ABI, functionName: 'ownerAtIndex', args: [BigInt(i)] })))
 }
 
