@@ -141,8 +141,8 @@ export async function burnFromStellar(n: StellarDeployment, stellarUnits: bigint
 }
 
 /** The paymaster completes a Base → Stellar transfer: Circle's forwarder mints and pays the hook's recipient. */
-export function mintAndForward(n: StellarDeployment, a: Pick<Attested, 'message' | 'attestation'>) {
-  return paymasterInvoke(n, STELLAR_CCTP[n.name].forwarder, 'mint_and_forward', [bytes(a.message), bytes(a.attestation)])
+export function mintAndForward(n: StellarDeployment, a: Pick<Attested, 'message' | 'attestation'>, onSigned?: OnSigned) {
+  return paymasterInvoke(n, STELLAR_CCTP[n.name].forwarder, 'mint_and_forward', [bytes(a.message), bytes(a.attestation)], onSigned)
 }
 
 /** Arguments for the settlement wallet's burn from Base to a Klyro account on Stellar. */

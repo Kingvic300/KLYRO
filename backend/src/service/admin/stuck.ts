@@ -26,6 +26,8 @@ export async function findStuck(ctx: Ctx): Promise<Stuck[]> {
     q(`select id, origin_symbol || ' coming in, still ' || status as what, updated_at as since from bridge_in_orders
         where status in ('deposited','processing','received','incomplete','requires_attention') and created_at > now() - interval '7 days'
           and updated_at < now() - (case when origin_chain = 'btc' then interval '3 hours' else interval '30 minutes' end) limit 20`),
+    q(`select id, 'USDC to ' || to_chain || coalesce(' to swap to ' || swap_asset || ' (' || swap_state || ')', '') || ', ' || status as what, created_at as since from cctp_transfers
+        where (status = 'requires_attention' or (status in ('paid','burned','attested') and created_at < now() - interval '1 hour')) and created_at > now() - interval '7 days' limit 20`),
     q(`select id, 'USDC through Circle, ' || status as what, created_at as since from cctp_burns
         where (status = 'failed' or (status in ('burning','minting') and created_at < now() - interval '3 hours')) and created_at > now() - interval '7 days' limit 20`),
   ])

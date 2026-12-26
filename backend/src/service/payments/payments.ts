@@ -9,6 +9,7 @@
  * the first transaction went through. Money that arrived for an order that then failed or expired
  * without a refund is `requires_attention`, never just `failed`.
  */
+import { formatUnits } from 'viem'
 import type { Ctx } from '../../configuration/context'
 import { tx } from '../../data/db'
 import { randomToken } from '../../utils/encoding'
@@ -279,9 +280,10 @@ export function deriveCctp(o: Row): Projection {
     legs.push({ step: 'burn', rail: 'chain', network: 'stellar', status: real(o.burn_tx) ? 'confirmed' : o.status === 'refunded' ? 'failed' : 'pending', txHash: real(o.burn_tx) ? o.burn_tx : null, amount: o.amount, asset: 'USDC' })
     if (real(o.burn_tx)) {
       legs.push({ step: 'attestation', rail: 'provider', network: 'circle', status: o.message_nonce ? 'confirmed' : 'pending', providerRef: o.message_nonce ?? null })
-      legs.push({ step: 'mint', rail: 'chain', network: o.to_chain, status: o.status === 'completed' ? 'confirmed' : 'pending', txHash: o.mint_tx ?? null, amount: o.minted_units ? String(Number(o.minted_units) / 1e6) : o.amount, asset: 'USDC' })
+      legs.push({ step: 'mint', rail: 'chain', network: o.to_chain, status: o.status === 'completed' || o.swap_state ? 'confirmed' : 'pending', txHash: o.mint_tx ?? null, amount: o.minted_units ? String(Number(o.minted_units) / 1e6) : o.amount, asset: 'USDC' })
     }
   }
+  if (o.swap_to && real(o.burn_tx)) legs.push({ step: 'swap', rail: 'chain', network: o.to_chain, status: o.swap_state === 'swapped' ? 'confirmed' : o.swap_state && o.swap_state !== 'swapping' ? 'failed' : 'pending', txHash: o.swap_tx ?? null, amount: o.swap_out ? formatUnits(BigInt(o.swap_out), 18) : null, asset: o.swap_asset })
   if (real(o.refund_tx)) legs.push({ step: 'refund', rail: 'chain', network: 'stellar', status: 'confirmed', txHash: o.refund_tx, amount: o.refund_amount, asset: 'USDC' })
   return {
     kind: 'cross_chain',
@@ -293,7 +295,7 @@ export function deriveCctp(o: Row): Projection {
     fiatAmount: null,
     fromNetwork: o.from_chain,
     toNetwork: o.to_chain,
-    destination: o.recipient,
+    destination: o.swap_to ?? o.recipient,
     error: o.error ?? null,
     createdAt: new Date(o.created_at),
     legs,

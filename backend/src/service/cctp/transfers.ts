@@ -10,15 +10,20 @@
  *      Klyro's relayer calls receiveMessage on Base. Base accepts a message once (its nonce), and
  *      anyone may relay it, so retrying the mint is always safe: the nonce is checked first.
  *
+ * With `swap`, step 2 mints to Klyro's relayer instead, and swap.ts turns it into the network's own coin at the person's
+ * address, or brings the USDC back.
+ *
  * `completed` only once the mint on Base is confirmed. Why route A: the account contract refuses
  * `approve` of a token with a spending limit (so limits can't be side-stepped), and Circle's
  * TokenMessengerMinter on Stellar draws on an allowance (a mainnet simulation without one fails with
  * the token's AllowanceError). Klyro holds the USDC for the seconds between payment and burn.
  */
 import { neverPaid, track } from '../stellar/payouts'
-import type { Hex } from 'viem'
+import { formatUnits, parseUnits, type Hex } from 'viem'
 import type { Ctx } from '../../configuration/context'
 import { EVM_CCTP, EVM_CHAINS, evmWallet, notSent, type EvmChain, type EvmWallet } from '../../gateway/base'
+import { relayer } from '../../gateway/evm-wallet'
+import { fairRoute, kyberOn } from '../../gateway/kyber'
 import { usdPrice } from '../../gateway/market'
 import { bad, unavailable } from '../../exception/errors'
 import { randomToken } from '../../utils/encoding'
@@ -28,6 +33,7 @@ import { event } from '../stellar/events'
 import { tellLanded } from '../stellar/push'
 import { stellarNet, tokens, type StellarDeployment } from '../stellar/net'
 import { DOMAIN, STELLAR_CCTP, attestation, burnFromStellar, evmBytes32, toCctp } from './cctp'
+import { advanceSwap, coin, readyToSwap } from './swap'
 import { CHAINS, bridgeOff } from '../stellar/bridge'
 
 /** How long a transfer waits to be paid. */
@@ -36,6 +42,10 @@ const PAY_WITHIN_MIN = 30
 const LATE_HOURS = 6
 /** Gas a receiveMessage takes, with headroom: what the network fee is priced on. */
 const MINT_GAS = 250_000n
+/** Gas of letting KyberSwap take the USDC. */
+const APPROVE_GAS = 60_000n
+/** The price of a swap may move this much, in basis points, between the review and the swap a minute or two later. */
+const SWAP_ROOM = 100
 
 const isEvm = (c: string): c is EvmChain => c in EVM_CCTP
 /** CCTP destinations switched on (CCTP_CHAINS). */
@@ -61,15 +71,15 @@ export function networks(ctx: Ctx) {
 }
 
 /**
- * What Klyro's relayer spends to mint on `chain`, in USDC (6 decimals, rounded up to the cent): the
- * live gas price times a receiveMessage's gas, at the gas token's price. Refuses when the relayer
+ * What Klyro's relayer spends on `chain`, in USDC (6 decimals, rounded up to the cent): the live gas
+ * price times `gas` (a receiveMessage's, unless a swap follows), at the gas token's price. Refuses when the relayer
  * hasn't the gas to mint, so nothing is burned that can't be delivered.
  */
-export async function networkFee(ctx: Ctx, chain: EvmChain): Promise<string> {
+export async function networkFee(ctx: Ctx, chain: EvmChain, gas = MINT_GAS): Promise<string> {
   const w = evmWallet(ctx, chain)!
   const [gasPrice, balance, usd] = await Promise.all([w.gasPrice(), w.ethBalance(), usdPrice(ctx, EVM_CCTP[chain].gas.gecko)]).catch(() => [null, null, null] as const)
   if (gasPrice === null || balance === null) throw unavailable(`${EVM_CCTP[chain].name} is not answering. Try again shortly.`, 'route_unavailable')
-  const cost = gasPrice * MINT_GAS
+  const cost = gasPrice * gas
   if (balance < cost * 2n) throw unavailable(`Klyro's relayer is low on ${EVM_CCTP[chain].gas.symbol} on ${EVM_CCTP[chain].name}. Try another network, or try later.`, 'route_unavailable')
   if (!usd) throw unavailable(`No price for ${EVM_CCTP[chain].gas.symbol} right now, so the network fee can't be quoted.`, 'route_unavailable')
   const cents = Math.max(1, Math.ceil((Number(cost) / 1e18) * usd * 100))
@@ -87,11 +97,17 @@ export interface Route {
   reason: string | null
   fees: { klyroBps: number | null; flatUsdc?: number; protocol: string | null; network: string }
   limits: { minUsdc: number; maxUsdc: number } | null
+  /** The network's own coin, when this route can also swap the USDC into it on arrival. */
+  swapsTo?: string | null
   /** Seconds, only where there is a reliable figure; otherwise null and a note. */
   etaSecs: number | null
   etaNote: string | null
   notes: string[]
 }
+
+const chainIdOf = (ctx: Ctx, chain: EvmChain) => EVM_CCTP[chain][netOf(ctx)].chain.id
+/** Never from the wallet the treasury pools: it would take USDC that belongs to someone for collected fees. */
+const canSwap = (ctx: Ctx, chain: EvmChain) => kyberOn(ctx, chainIdOf(ctx, chain)) && relayer(ctx)?.address !== evmWallet(ctx, chain)?.address
 
 /** Every route Klyro can or cannot take, with the reason when it can't. Nothing here is guessed. */
 export function routes(ctx: Ctx): Route[] {
@@ -110,6 +126,7 @@ export function routes(ctx: Ctx): Route[] {
       reason: off,
       fees: { klyroBps: ctx.cfg.CCTP_FEE_BPS, flatUsdc: ctx.cfg.CROSS_CHAIN_FLAT_FEE_USDC, protocol: '0', network: `${name} gas, quoted live and shown before you sign. Stellar's is paid by Klyro.` },
       limits: { minUsdc: ctx.cfg.CCTP_MIN_USDC, maxUsdc: ctx.cfg.CCTP_MAX_USDC },
+      swapsTo: !off && canSwap(ctx, chain) ? EVM_CCTP[chain].gas.symbol : null,
       etaSecs: null,
       etaNote: 'Circle publishes no fixed time for Stellar: a standard transfer is minted once Circle attests the finalized burn.',
       notes: ['Native USDC transfer: no transfer fee beyond Klyro’s.', 'Klyro holds the USDC for the seconds between your payment and the burn.', `Up to 6 decimals: USDC on ${name} has 6.`],
@@ -173,7 +190,8 @@ export function publicTransfer(o: Record<string, any>, n?: StellarDeployment | n
     id: o.id as string,
     from: o.from_chain as string,
     to: o.to_chain as string,
-    recipient: o.recipient as string,
+    /** Who gets it: for a swap the USDC itself goes to Klyro's relayer first. */
+    recipient: (o.swap_to ?? o.recipient) as string,
     amount: o.amount as string,
     fee: o.fee as string,
     networkFee: (o.network_fee as string) ?? '0',
@@ -188,6 +206,15 @@ export function publicTransfer(o: Record<string, any>, n?: StellarDeployment | n
     received: o.minted_units ? fromUnits(BigInt(o.minted_units) * 10n) : null,
     refund: o.refund_tx ? { amount: o.refund_amount, tx: o.refund_tx } : null,
     error: o.error ?? null,
+    swap: o.swap_to
+      ? {
+          asset: o.swap_asset as string,
+          minOut: formatUnits(BigInt(o.swap_min), 18),
+          out: o.swap_out ? coin(o.swap_out) : null,
+          state: (o.swap_state as string) ?? null,
+          explorer: o.swap_tx && dest ? `${dest.explorer}/tx/${o.swap_tx}` : null,
+        }
+      : null,
     explorer: {
       burn: o.burn_tx && n ? `https://stellar.expert/explorer/${n.name === 'mainnet' ? 'public' : 'testnet'}/tx/${o.burn_tx}` : null,
       mint: o.mint_tx && dest && /^0x[0-9a-f]{64}$/i.test(o.mint_tx) ? `${dest.explorer}/tx/${o.mint_tx}` : null,
@@ -199,27 +226,58 @@ export function publicTransfer(o: Record<string, any>, n?: StellarDeployment | n
   }
 }
 
-/** Opens a transfer: the order and the payment the user signs to start it. */
-export async function createTransfer(ctx: Ctx, address: string, i: { to: string; recipient: string; amount: string }) {
+/** Every fee on `amount`, `network` included: what is paid on top of it. */
+const allFees = (ctx: Ctx, amount: string, network: string) => fromUnits(toUnits(cctpFee(ctx, amount)) + toUnits(network) + flatFee(ctx))
+
+function checkAmount(ctx: Ctx, amount: string, name: string) {
+  if (!/^\d{1,9}(\.\d{1,6})?$/.test(amount)) throw bad(`Up to 6 decimals: USDC on ${name} has no smaller unit.`)
+  const v = Number(amount)
+  if (v < ctx.cfg.CCTP_MIN_USDC || v > ctx.cfg.CCTP_MAX_USDC) throw bad(`Send between ${ctx.cfg.CCTP_MIN_USDC} and ${ctx.cfg.CCTP_MAX_USDC} USDC.`)
+}
+
+/** `amount` USDC on Stellar into `to`'s own coin, delivered: the price, the least that arrives, and every fee. */
+export async function swapQuote(ctx: Ctx, to: string, amount: string) {
+  routeFor(ctx, 'stellar', to, 'USDC')
+  const chain = to as EvmChain
+  const { name, gas } = EVM_CCTP[chain]
+  if (!canSwap(ctx, chain)) throw unavailable(`Swapping USDC on ${name} is not switched on.`, 'no_route')
+  checkAmount(ctx, amount, name)
+  const route = await fairRoute(ctx, { id: chainIdOf(ctx, chain), name, gecko: gas.gecko }, parseUnits(amount, 6))
+  // What the relayer spends: the mint, the approval and the swap. Bringing the USDC back costs less than the swap would.
+  const network = await networkFee(ctx, chain, MINT_GAS + APPROVE_GAS + (route.gas * 12n) / 10n)
+  const fee = allFees(ctx, amount, network)
+  return { asset: gas.symbol, out: route.out, amountOut: formatUnits(route.out, 18), minOut: formatUnits((route.out * BigInt(10_000 - SWAP_ROOM)) / 10_000n, 18), networkFee: network, fee, total: fromUnits(toUnits(amount) + toUnits(fee)) }
+}
+
+/**
+ * Opens a transfer: the order and the payment the user signs to start it. With `swap`, what arrives is the network's own
+ * coin, at least `minOut` of it: the figure the person was shown.
+ */
+export async function createTransfer(ctx: Ctx, address: string, i: { to: string; recipient: string; amount: string; swap?: { minOut: string } }) {
   routeFor(ctx, 'stellar', i.to, 'USDC')
   const chain = i.to as EvmChain
   const name = EVM_CCTP[chain].name
   const n = stellarNet(ctx)!
   if (!/^0x[0-9a-fA-F]{40}$/.test(i.recipient)) throw bad(`That is not a ${name} address (0x and 40 hex characters).`)
   if (/^0x0{40}$/i.test(i.recipient)) throw bad('That address would burn the USDC for good.')
-  if (!/^\d{1,9}(\.\d{1,6})?$/.test(i.amount)) throw bad(`Up to 6 decimals: USDC on ${name} has no smaller unit.`)
-  const v = Number(i.amount)
-  if (v < ctx.cfg.CCTP_MIN_USDC || v > ctx.cfg.CCTP_MAX_USDC) throw bad(`Send between ${ctx.cfg.CCTP_MIN_USDC} and ${ctx.cfg.CCTP_MAX_USDC} USDC.`)
-  const gas = await networkFee(ctx, chain)
-  const fee = fromUnits(toUnits(cctpFee(ctx, i.amount)) + toUnits(gas) + flatFee(ctx))
+  checkAmount(ctx, i.amount, name)
+  const q = i.swap ? await swapQuote(ctx, chain, i.amount) : null
+  const least = i.swap ? parseUnits(i.swap.minOut, 18) : 0n
+  if (q && least <= 0n) throw bad('Say the least you will accept.')
+  // Too close to the price now, the swap would likely fail: ask for a fresh look instead.
+  if (q && least > (q.out * 995n) / 1000n) throw bad('The price just moved. Check the new one and try again.', 'price_moved')
+  const ours = evmWallet(ctx, chain)!.address
+  if (q && i.recipient.toLowerCase() === ours.toLowerCase()) throw bad(`That is not your ${name} address.`)
+  const gas = q ? q.networkFee : await networkFee(ctx, chain)
+  const fee = allFees(ctx, i.amount, gas)
   const total = fromUnits(toUnits(i.amount) + toUnits(fee))
   const id = `xc_${randomToken(10)}`
   const requestId = randomToken(9)
   const deadline = new Date(Date.now() + PAY_WITHIN_MIN * 60_000)
   await ctx.db.query(`insert into payment_requests (id, network, to_address, asset, amount, memo, expires_at) values ($1,$2,$3,'USDC',$4,$5,$6)`, [requestId, n.name, n.paymaster.publicKey(), total, `Klyro to ${name} ${id}`, deadline])
   const { rows } = await ctx.db.query(
-    `insert into cctp_transfers (id, address, network, from_chain, to_chain, recipient, amount, fee, network_fee, request_id, deadline) values ($1,$2,$3,'stellar',$4,$5,$6,$7,$8,$9,$10) returning *`,
-    [id, address, n.name, chain, i.recipient.toLowerCase(), i.amount.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, ''), fee, gas, requestId, deadline],
+    `insert into cctp_transfers (id, address, network, from_chain, to_chain, recipient, amount, fee, network_fee, request_id, deadline, swap_to, swap_asset, swap_min) values ($1,$2,$3,'stellar',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) returning *`,
+    [id, address, n.name, chain, (q ? ours : i.recipient).toLowerCase(), i.amount.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, ''), fee, gas, requestId, deadline, q ? i.recipient.toLowerCase() : null, q?.asset ?? null, q ? least.toString() : null],
   )
   return { transfer: publicTransfer(rows[0], n), requestId, action: { type: 'transfer' as const, asset: 'USDC', to: n.paymaster.publicKey(), amount: total, memo: `To ${name} ${id}` } }
 }
@@ -238,7 +296,7 @@ export async function fundCctp(ctx: Ctx, requestId: string, payer: string) {
   try {
     const sent = await burnFromStellar(n, toUnits(o.amount), o.recipient as Hex, EVM_CCTP[o.to_chain as EvmChain].domain, await track(ctx, `cctp-burn:${o.id}`))
     const up = await ctx.db.query(`update cctp_transfers set status = 'burned', burn_tx = $2, error = null, updated_at = now() where id = $1 returning *`, [o.id, sent.hash])
-    await event(ctx, { address: o.address, kind: 'cross_chain', title: `Sending ${o.amount} USDC to ${EVM_CCTP[o.to_chain as EvmChain]?.name ?? o.to_chain}`, detail: { transferId: o.id, recipient: o.recipient }, txHash: sent.hash, status: 'pending' })
+    await event(ctx, { address: o.address, kind: 'cross_chain', title: o.swap_to ? `Swapping ${o.amount} USDC to ${o.swap_asset} on ${EVM_CCTP[o.to_chain as EvmChain]?.name ?? o.to_chain}` : `Sending ${o.amount} USDC to ${EVM_CCTP[o.to_chain as EvmChain]?.name ?? o.to_chain}`, detail: { transferId: o.id, recipient: o.swap_to ?? o.recipient }, txHash: sent.hash, status: 'pending' })
     return { status: 'burned' as const, order: up.rows[0] }
   } catch (e) {
     const msg = (e as Error).message.slice(0, 200)
@@ -269,18 +327,24 @@ export async function cctpTick(ctx: Ctx) {
   const { rows } = await ctx.db.query(
     `select * from cctp_transfers
       where status in ('burned', 'attested') or (status = 'requires_attention' and burn_tx is not null and mint_tx is null and message_nonce is null and error like 'Circle%')
+        or (swap_to is not null and swap_state is null and status = 'completed')
       order by updated_at limit 20`,
   )
-  for (const o of rows) {
-    // Each transfer mints with the relayer on its own destination chain.
-    const w = isEvm(o.to_chain) ? evmWallet(ctx, o.to_chain) : null
-    if (!w) continue
-    await advance(ctx, n, w, o).catch((e) => ctx.log.warn({ transfer: o.id, err: (e as Error).message }, 'cctp advance failed'))
-  }
+  // Each transfer mints with the relayer on its own destination chain: one at a time there, the chains side by side.
+  await Promise.all(
+    EVM_CHAINS.map(async (chain) => {
+      const mine = rows.filter((o) => o.to_chain === chain)
+      const w = mine.length ? evmWallet(ctx, chain) : null
+      if (w) for (const o of mine) await advance(ctx, n, w, o).catch((e) => ctx.log.warn({ transfer: o.id, err: (e as Error).message }, 'cctp advance failed'))
+    }),
+  )
   return rows.length
 }
 
 async function advance(ctx: Ctx, n: StellarDeployment, w: EvmWallet, o: Record<string, any>) {
+  if (o.swap_state) return advanceSwap(ctx, n, w, o)
+  // Minted to the relayer by the release before this one, which knew nothing of swaps.
+  if (o.swap_to && o.status === 'completed') return arrived(ctx, n, w, o, o.mint_tx, o.minted_units)
   const a = await attestation(ctx, n.name, DOMAIN.stellar, o.burn_tx)
   if (!a) {
     if (Date.now() - new Date(o.updated_at).getTime() > LATE_HOURS * 3600_000 && o.status !== 'requires_attention')
@@ -298,15 +362,22 @@ async function advance(ctx: Ctx, n: StellarDeployment, w: EvmWallet, o: Record<s
   if (o.status !== 'attested') await ctx.db.query(`update cctp_transfers set status = 'attested', message_nonce = $2, error = null, updated_at = now() where id = $1`, [o.id, p.nonce])
   const minted = (p.amount - p.feeExecuted).toString()
   // Already received there (by us on an earlier try, or by anyone: receiveMessage is open).
-  if (await w.nonceUsed(p.nonce)) return finish(ctx, o, 'relayed', minted)
+  if (await w.nonceUsed(p.nonce)) return arrived(ctx, n, w, o, 'relayed', minted)
   try {
     const hash = await w.receive(a.message, a.attestation)
-    return finish(ctx, o, hash, minted)
+    return arrived(ctx, n, w, o, hash, minted)
   } catch (e) {
     // Safe to try again next pass: the nonce check above stops a second mint.
     await ctx.db.query(`update cctp_transfers set attempts = attempts + 1, error = $2, updated_at = now() where id = $1`, [o.id, `Minting on ${EVM_CCTP[o.to_chain as EvmChain].name} failed${notSent(e) ? ' before sending' : ''}: ${(e as Error).message.slice(0, 160)}. Retrying.`])
-    if (o.attempts + 1 >= 10) await ctx.db.query(`update cctp_transfers set status = 'requires_attention' where id = $1`, [o.id])
+    if (o.attempts + 1 >= 10 && !o.swap_to) await ctx.db.query(`update cctp_transfers set status = 'requires_attention' where id = $1`, [o.id])
   }
+}
+
+/** The USDC is on the other network: the end of a transfer, and the start of the swap when there is one. */
+async function arrived(ctx: Ctx, n: StellarDeployment, w: EvmWallet, o: Record<string, any>, mintTx: string, minted: string) {
+  if (!o.swap_to) return finish(ctx, o, mintTx, minted)
+  const ready = await readyToSwap(ctx, o.id, mintTx, minted)
+  if (ready) await advanceSwap(ctx, n, w, ready)
 }
 
 async function finish(ctx: Ctx, o: Record<string, any>, mintTx: string, mintedUnits: string) {

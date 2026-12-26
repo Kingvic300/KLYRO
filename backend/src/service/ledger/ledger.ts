@@ -192,7 +192,13 @@ export function deriveCctp(o: Row): Journal[] {
     add('burned', `Burned ${amount(amt)} USDC on Stellar for ${o.to_chain}`, move(A.settlement, A.cctpInFlight, amt), o.burn_tx)
     if (o.status === 'completed' && real(o.mint_tx)) {
       const minted = o.minted_units ? BigInt(o.minted_units) * 10n : amt // CCTP units are 6-decimal
-      add('minted', `Minted ${amount(minted)} USDC on ${o.to_chain} to ${o.recipient}`, [...move(A.cctpInFlight, A.base, minted), ...move(A.cctpInFlight, A.cctpFee, amt - minted)], o.mint_tx)
+      add('minted', o.swap_to ? `Minted ${amount(minted)} USDC on ${o.to_chain} and swapped it to ${o.swap_asset} for ${o.swap_to}` : `Minted ${amount(minted)} USDC on ${o.to_chain} to ${o.recipient}`, [...move(A.cctpInFlight, A.base, minted), ...move(A.cctpInFlight, A.cctpFee, amt - minted)], o.mint_tx)
+    }
+    if (o.status === 'refunded' && real(o.refund_tx)) {
+      // A swap that could not be made: the USDC came back over Circle, then everything went back to who paid.
+      add('came_back', `${amount(amt)} USDC came back from ${o.to_chain}, not swapped`, move(A.cctpInFlight, A.settlement, amt), o.return_tx)
+      add('fee_reversed', `Cross-chain fee returned`, move(A.fees, A.settlement, fee))
+      add('refunded', `Refunded ${amount(amt + fee)} USDC: the swap could not be made`, move(A.settlement, user, amt + fee), o.refund_tx)
     }
   } else if (o.status === 'refunded' && real(o.refund_tx)) {
     add('fee_reversed', `Cross-chain fee returned`, move(A.fees, A.settlement, fee))

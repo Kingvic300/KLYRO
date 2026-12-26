@@ -138,6 +138,8 @@ async function settle(ctx: Ctx, kind: string, id: string, f: 'sent' | 'dead', ha
     }
     await q(`update cctp_transfers set status = 'refunded', refund_amount = $2, refund_tx = $3, updated_at = now() where id = $1`, [id, fromUnits(total), tx])
     await q('update payouts set done = true where key = $1', [`cctp-refund:${id}`])
+  } else if (kind === 'cctp-return') {
+    await (await import('../cctp/swap')).settleReturn(ctx, id, f, hash)
   } else if (kind === 'activation' || kind === 'activation-refund') {
     const o = (await q('select a.*, r.paid_by from account_activations a join payment_requests r on r.id = a.request_id where a.id = $1', [id])).rows[0]
     if (!o || o.status === 'created' || o.status === 'refunded') return

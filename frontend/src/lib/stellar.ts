@@ -694,6 +694,8 @@ export interface BridgeOrder {
   createdAt: string
 }
 export interface CrossChainRoute {
+  /** The network's own coin, when USDC sent this way can become it on arrival. */
+  swapsTo?: string | null
   from: string
   to: string
   token: 'USDC'
@@ -722,6 +724,8 @@ export interface CrossChainTransfer {
   received: string | null
   refund: { amount: string; tx: string } | null
   error: string | null
+  /** Set when the USDC becomes the network's own coin on arrival. */
+  swap?: { asset: string; minOut: string; out: string | null; state: 'swapping' | 'returning' | 'coming_back' | 'refunding' | 'swapped' | 'returned' | null; explorer: string | null } | null
   explorer: { burn: string | null; mint: string | null }
   deadline: string
   createdAt: string
@@ -776,8 +780,11 @@ export const receiveCrypto = {
 export const crossChain = {
   routes: () => call<{ routes: CrossChainRoute[] }>('GET', '/v1/cross-chain/routes'),
   fee: (to: string) => call<{ to: string; networkFee: string; feeBps: number }>('GET', `/v1/cross-chain/fee?to=${to}`),
-  create: (address: string, body: { to: string; recipient: string; amount: string }) =>
+  /** USDC into that network's own coin, delivered there: the price and every fee, paid on top of `amount`. */
+  swapQuote: (to: string, amount: string) => call<{ asset: string; amountOut: string; minOut: string; networkFee: string; fee: string; total: string }>('GET', `/v1/cross-chain/swap/quote?to=${to}&amount=${amount}`),
+  create: (address: string, body: { to: string; recipient: string; amount: string; swap?: { minOut: string } }) =>
     call<{ transfer: CrossChainTransfer; requestId: string; action: StellarAction }>('POST', `/v1/stellar/accounts/${address}/cross-chain`, body, true),
+  get: (address: string, id: string) => call<{ transfer: CrossChainTransfer }>('GET', `/v1/stellar/accounts/${address}/cross-chain/${id}`, undefined, true),
   list: (address: string) => call<{ items: CrossChainTransfer[] }>('GET', `/v1/stellar/accounts/${address}/cross-chain`, undefined, true),
 }
 

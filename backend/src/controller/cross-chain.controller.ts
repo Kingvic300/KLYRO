@@ -1,7 +1,7 @@
 import { Controller, Get, HttpCode, Inject, Param, Post, Query, UseGuards } from '@nestjs/common'
 import type { z } from 'zod'
 import { StellarAddress, ZBody } from '../decorators/params.decorator'
-import { StellarAuthGuard } from '../guards/auth.guards'
+import { RateLimit, StellarAuthGuard } from '../guards/auth.guards'
 import { CrossChainService, crossChainCreate } from '../service/cross-chain.service'
 
 /** Public: which networks and routes Klyro supports, and why a route is unavailable. */
@@ -22,6 +22,12 @@ export class CrossChainController {
   @Get('fee')
   fee(@Query('to') to = '') {
     return this.svc.fee(to.slice(0, 20))
+  }
+
+  @Get('swap/quote')
+  @UseGuards(RateLimit('xc-swap-quote', 60, 60))
+  swapQuote(@Query('to') to = '', @Query('amount') amount = '') {
+    return this.svc.swapPrice(to.slice(0, 20), amount.slice(0, 20))
   }
 }
 

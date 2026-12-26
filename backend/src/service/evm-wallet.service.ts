@@ -40,7 +40,7 @@ import { decodeB64, randomToken } from '../utils/encoding'
 import { normalizeSignature, verifyAssertion } from './auth/webauthn'
 import { identityOf } from './identity.service'
 import { countOp } from './treasury/volume'
-import { kyberCall, kyberOn, kyberQuote, leastOf } from '../gateway/kyber'
+import { fairRoute, kyberCall, kyberOn, leastOf } from '../gateway/kyber'
 import { usdPrice } from '../gateway/market'
 import { assertChainEnabled } from '../chains/switches'
 import { event } from './stellar/events'
@@ -333,13 +333,8 @@ export class EvmWalletService {
   }
 
   /** USDC to the network's coin at KyberSwap's price, refused when that is well below the market. */
-  private async toNativeRoute(n: EvmNet, units: bigint) {
-    if (!kyberOn(this.ctx, n.chain.id)) throw unavailable(`Swapping USDC on ${n.name} is not switched on.`, 'no_route')
-    if (units < 500_000n) throw bad('Swap at least 1 USDC.', 'too_small')
-    const [route, usd] = await Promise.all([kyberQuote(this.ctx, n.chain.id, units), usdPrice(this.ctx, n.native.gecko)])
-    if (usd === null) throw unavailable('Prices are unavailable, so this swap cannot be checked. Try again in a minute.', 'no_price')
-    if ((Number(route.out) / 1e18) * usd < (Number(units) / 1e6) * 0.97) throw unavailable(`The price on ${n.name} is more than 3% below the market right now.`, 'poor_price')
-    return route
+  private toNativeRoute(n: EvmNet, units: bigint) {
+    return fairRoute(this.ctx, { id: n.chain.id, name: n.name, gecko: n.native.gecko }, units)
   }
 
   private async toNativeCall(n: EvmNet, units: bigint, wallet: Address) {

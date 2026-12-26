@@ -1,8 +1,7 @@
 /**
- * A large swap of USDC into the coin of an EVM network (ETH, MON and so on), in two approvals. The first sends the USDC to the
- * person's own wallet there through Circle
- * (made on the Swap page). This screen follows it there, then swaps it there through KyberSwap with the second.
- * In between, the USDC is in their own wallet: they can leave, come back, or keep it as USDC.
+ * USDC swapped into the coin of an EVM network (ETH, MON and so on) through Circle and KyberSwap.
+ * `OneTapSwap` follows one approved on the Swap page to the end: the coin lands, or everything paid comes back.
+ * `CircleSwap` finishes one started before that, when it took two approvals: its USDC is in the person's own wallet there.
  */
 import { useCallback, useEffect, useState } from 'react'
 import { CheckCircle2 } from 'lucide-react'
@@ -14,8 +13,8 @@ import { toast } from './Toast'
 import { TokenLogo } from './TokenLogo'
 import { Button, Panel } from './ui'
 
-/** Below this many USDC, the one-approval bridge is simpler and costs little more. */
-export const CIRCLE_SWAP_FROM = 800
+/** The smallest swap this route takes, in USDC. */
+export const CIRCLE_SWAP_FROM = 1
 
 const KEY = 'klyro.circleSwap'
 /** The transfer being finished, kept on this device for the wallet that made it. */
@@ -160,6 +159,58 @@ export function CircleSwap({ id, onDone }: { id: string; onDone: () => void }) {
             {got || stopped ? 'New swap' : `Keep it as USDC on ${where}`}
           </Button>
         )}
+      </div>
+    </Panel>
+  )
+}
+
+/** A swap approved once: where it is, until the coin or the money back has landed. Klyro finishes it with this page closed. */
+export function OneTapSwap({ id, onDone }: { id: string; onDone: () => void }) {
+  const wallet = myAddress()!
+  const [t, setT] = useState<CrossChainTransfer | null>(null)
+  const over = !!t && (t.status === 'completed' || STOPPED.includes(t.status))
+  useEffect(() => {
+    if (over) return
+    const look = () => crossChain.get(wallet, id).then((r) => setT(r.transfer), () => {})
+    void look()
+    const timer = setInterval(look, 3_000)
+    return () => clearInterval(timer)
+  }, [id, wallet, over])
+  const coin = t?.swap?.asset ?? ''
+  const where = t?.toName ?? ''
+  const back = !!t?.swap?.state && ['returning', 'coming_back', 'refunding'].includes(t.swap.state)
+  return (
+    <Panel label={coin ? `USDC to ${coin}` : 'Your swap'}>
+      <div className="space-y-4 p-5 text-sm">
+        <p className="flex items-center gap-3 font-medium">
+          {coin && <TokenLogo symbol={coin} network={where} className="size-9" />} {t ? `${show(t.amount)} USDC to ${coin} on ${where}` : 'Finding your swap…'}
+        </p>
+        {t?.status === 'completed' ? (
+          <>
+            <p className="flex items-center gap-2 rounded-xl bg-mint/10 px-3.5 py-3 font-medium text-mint">
+              <CheckCircle2 className="size-5 shrink-0" /> {t.swap?.out ? show(t.swap.out) : `At least ${show(t.swap?.minOut ?? '0')}`} {coin} is in your {where} wallet.
+            </p>
+            {t.swap?.explorer && (
+              <a href={t.swap.explorer} target="_blank" rel="noreferrer" className="text-dim underline underline-offset-4 hover:text-fg">
+                See the transaction
+              </a>
+            )}
+          </>
+        ) : t?.status === 'refunded' ? (
+          <p className="rounded-xl bg-warn/10 px-3.5 py-3 text-warn">The swap could not be made. {t.refund ? `${show(t.refund.amount)} USDC` : 'Everything you paid'} is back in your balance.</p>
+        ) : over ? (
+          <p className="rounded-xl bg-warn/10 px-3.5 py-3 text-warn">{t?.error ?? 'The swap did not go through.'}</p>
+        ) : back ? (
+          <>
+            <p className="rounded-xl bg-warn/10 px-3.5 py-3 text-warn">The swap could not be made at the price you agreed to. Everything you paid is coming back.</p>
+            <SwapSteps steps={[`Leaving ${where}`, 'Circle is confirming it', 'Back in your balance']} at={t?.swap?.state === 'returning' ? 0 : t?.swap?.state === 'coming_back' ? 1 : 2} wait="up to 20 minutes" />
+          </>
+        ) : (
+          <SwapSteps steps={['USDC sent', `Moving to ${where}`, `Swapping to ${coin || 'the coin'}`]} at={!t || t.status === 'awaiting_payment' || t.status === 'paid' ? 0 : t.swap?.state === 'swapping' ? 2 : 1} wait="one to three minutes" />
+        )}
+        <Button className="w-full" onClick={onDone}>
+          New swap
+        </Button>
       </div>
     </Panel>
   )

@@ -5,7 +5,7 @@
  *
  * Circle CCTP V2 contracts: https://developers.circle.com/cctp/references/contract-addresses
  */
-import { createPublicClient, createWalletClient, http, parseAbi, type Hex } from 'viem'
+import { createPublicClient, createWalletClient, encodeFunctionData, http, keccak256, parseAbi, parseAbiParameters, decodeAbiParameters, toEventSelector, type Hex } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { arbitrum, arbitrumSepolia, avalanche, avalancheFuji, base, baseSepolia, linea, lineaSepolia, mainnet as ethereum, monad, monadTestnet, optimism, optimismSepolia, polygon, polygonAmoy, sepolia, sonic, sonicTestnet, unichain, unichainSepolia, type Chain } from 'viem/chains'
 import type { Ctx } from '../configuration/context'
@@ -48,6 +48,17 @@ export const BASE_CCTP = {
 const ERC20 = parseAbi(['function balanceOf(address) view returns (uint256)', 'function transfer(address to, uint256 amount) returns (bool)', 'function allowance(address owner, address spender) view returns (uint256)', 'function approve(address spender, uint256 amount) returns (bool)'])
 const MESSENGER = parseAbi(['function depositForBurnWithHook(uint256 amount, uint32 destinationDomain, bytes32 mintRecipient, address burnToken, bytes32 destinationCaller, uint256 maxFee, uint32 minFinalityThreshold, bytes hookData)'])
 const TRANSMITTER = parseAbi(['function receiveMessage(bytes message, bytes attestation) returns (bool)', 'function usedNonces(bytes32) view returns (uint256)'])
+
+/** KyberSwap's router reports what each swap paid out. */
+const SWAPPED = toEventSelector('Swapped(address,address,address,address,uint256,uint256)')
+
+/** A signed transaction, kept so it can be looked up or sent again, never replaced by a second one. */
+export interface Pending {
+  hash: Hex
+  raw: Hex
+  nonce: number
+  at: number
+}
 
 export type BaseWallet = ReturnType<typeof build>
 export type EvmWallet = BaseWallet
@@ -120,6 +131,21 @@ function build(ctx: Ctx, id: EvmChain = 'base') {
       return hash
     })
 
+  const allowed = (spender: Hex) => pub.readContract({ address: c.usdc, abi: ERC20, functionName: 'allowance', args: [account.address, spender] })
+  /** Lets `spender` take `units` of this wallet's USDC, unless it already can. */
+  const allow = async (spender: Hex, units: bigint, approve = units) => {
+    if ((await allowed(spender)) >= units) return
+    await write({ address: c.usdc, abi: ERC20, functionName: 'approve', args: [spender, approve] } as any)
+    // Public RPCs balance across nodes: wait until the node we simulate on sees the approval, or the
+    // next call's simulation reverts with "transfer amount exceeds allowance".
+    for (let i = 0; i < 15; i++) {
+      if ((await allowed(spender).catch(() => 0n)) >= units) break
+      await new Promise((r) => setTimeout(r, 2_000))
+    }
+  }
+  type Burn = { units: bigint; domain: number; mintRecipient: Hex; destinationCaller: Hex; maxFee: bigint; minFinality: number; hookData: Hex }
+  const burnArgs = (p: Burn) => [p.units, p.domain, p.mintRecipient, c.usdc, p.destinationCaller, p.maxFee, p.minFinality, p.hookData] as const
+
   return {
     net,
     chain: id,
@@ -133,19 +159,56 @@ function build(ctx: Ctx, id: EvmChain = 'base') {
     /** USDC (6-decimal units) to `to`. */
     transferUsdc: (to: Hex, units: bigint) => write({ address: c.usdc, abi: ERC20, functionName: 'transfer', args: [to, units] } as any),
     /** Burns USDC on Base for minting on another CCTP domain. Approves the messenger first when needed. */
-    burn: async (p: { units: bigint; domain: number; mintRecipient: Hex; destinationCaller: Hex; maxFee: bigint; minFinality: number; hookData: Hex }) => {
-      const allowance = await pub.readContract({ address: c.usdc, abi: ERC20, functionName: 'allowance', args: [account.address, c.tokenMessenger] })
-      if (allowance < p.units) {
-        await write({ address: c.usdc, abi: ERC20, functionName: 'approve', args: [c.tokenMessenger, 2n ** 255n] } as any)
-        // Base's public RPC balances across nodes: wait until the node we simulate on sees the
-        // approval, or the burn's simulation reverts with "transfer amount exceeds allowance".
-        for (let i = 0; i < 15; i++) {
-          const seen = await pub.readContract({ address: c.usdc, abi: ERC20, functionName: 'allowance', args: [account.address, c.tokenMessenger] }).catch(() => 0n)
-          if (seen >= p.units) break
-          await new Promise((r) => setTimeout(r, 2_000))
+    burn: async (p: Burn) => {
+      await allow(c.tokenMessenger, p.units, 2n ** 255n)
+      return write({ address: c.tokenMessenger, abi: MESSENGER, functionName: 'depositForBurnWithHook', args: burnArgs(p) } as any)
+    },
+    allow,
+    /** The burn above as a call, for `sendSaved`. Needs `allow(contracts.tokenMessenger, units)` first. */
+    burnCall: (p: Burn) => ({ to: c.tokenMessenger as Hex, data: encodeFunctionData({ abi: MESSENGER, functionName: 'depositForBurnWithHook', args: burnArgs(p) }) }),
+    /**
+     * Sends a call that must never happen twice. `save` stores the signed transaction before it is broadcast; if it throws,
+     * nothing is sent. What became of it is `fateOf`'s to say. Throws NotSent when the call would revert.
+     */
+    sendSaved: (call: { to: Hex; data: Hex }, save: (p: Pending) => Promise<void>) =>
+      serial(async () => {
+        const gas = await pub.estimateGas({ account, ...call }).catch((e: Error) => {
+          throw new NotSent(e.message)
+        })
+        const nonce = await pub.getTransactionCount({ address: account.address, blockTag: 'pending' })
+        const req = await wallet.prepareTransactionRequest({ ...call, account, chain: c.chain, nonce, gas: (gas * 12n) / 10n } as any)
+        const raw = (await wallet.signTransaction(req as any)) as Hex
+        const p: Pending = { hash: keccak256(raw), raw, nonce, at: Date.now() }
+        await save(p)
+        await pub.sendRawTransaction({ serializedTransaction: raw })
+        await pub.waitForTransactionReceipt({ hash: p.hash, timeout: 60_000 }).catch(() => null)
+        return p
+      }),
+    /**
+     * What became of a saved transaction. 'dead' only when it reverted, or when another transaction certainly took its place
+     * (its nonce is used and, five minutes on, no node has it). Otherwise it is sent again (the same one) and is still 'unknown'.
+     */
+    fateOf: async (p: Pending): Promise<{ state: 'sent' | 'dead' | 'unknown'; paidOut?: bigint }> => {
+      const look = () => pub.getTransactionReceipt({ hash: p.hash }).catch((e: Error) => {
+        if (e.name === 'TransactionReceiptNotFoundError') return null
+        throw e
+      })
+      const used = await pub.getTransactionCount({ address: account.address })
+      const r = await look()
+      if (r?.status === 'reverted') return { state: 'dead' }
+      if (r) {
+        const log = r.logs.find((l) => l.topics[0] === SWAPPED)
+        let paidOut: bigint | undefined
+        try {
+          if (log) paidOut = decodeAbiParameters(parseAbiParameters('address, address, address, address, uint256, uint256'), log.data)[5]
+        } catch {
+          // Only for showing: the least agreed to is shown instead.
         }
+        return { state: 'sent', paidOut }
       }
-      return write({ address: c.tokenMessenger, abi: MESSENGER, functionName: 'depositForBurnWithHook', args: [p.units, p.domain, p.mintRecipient, c.usdc, p.destinationCaller, p.maxFee, p.minFinality, p.hookData] } as any)
+      if (used > p.nonce) return { state: Date.now() - p.at > 300_000 ? 'dead' : 'unknown' }
+      await pub.sendRawTransaction({ serializedTransaction: p.raw }).catch(() => null)
+      return { state: 'unknown' }
     },
     /** Completes a CCTP transfer into this chain (mints to the message's mintRecipient). */
     receive: (message: Hex, attestation: Hex) => write({ address: c.messageTransmitter, abi: TRANSMITTER, functionName: 'receiveMessage', args: [message, attestation] } as any),

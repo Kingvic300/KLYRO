@@ -10,6 +10,7 @@
  */
 
 import { CHAINS } from './stellar/bridge'
+import { coin } from './cctp/swap'
 import { assertNotLocked } from './stellar/locks'
 import { loginChallenge } from './auth/login-challenge'
 import { provision } from './identity.service'
@@ -527,7 +528,7 @@ export class StellarService {
       const [co, br, xc, bl] = await Promise.all([
         ctx.db.query(`select 'USDC' as asset, fee_usdc as fee, amount_ngn, bank_name, account_last4, account_name from cashout_orders where request_id = $1`, [i.requestId]),
         ctx.db.query(`select asset, fee, dest_chain, dest_symbol, recipient from bridge_orders where request_id = $1`, [i.requestId]),
-        ctx.db.query(`select amount, to_chain, recipient from cctp_transfers where request_id = $1`, [i.requestId]),
+        ctx.db.query(`select amount, fee, to_chain, recipient, swap_to, swap_asset, swap_min from cctp_transfers where request_id = $1`, [i.requestId]),
         ctx.db.query(`select product_name, customer_id, amount_ngn from bill_orders where request_id = $1`, [i.requestId]),
       ])
       const c = co.rows[0]
@@ -551,8 +552,13 @@ export class StellarService {
       } else if (xc.rows[0]) {
         const x = xc.rows[0]
         const where = `${x.to_chain[0].toUpperCase()}${x.to_chain.slice(1)}`
-        const to = `${x.recipient.slice(0, 6)}…${x.recipient.slice(-4)}`
-        toKlyro = {
+        const got = x.swap_to ?? x.recipient
+        const to = `${got.slice(0, 6)}…${got.slice(-4)}`
+        toKlyro = x.swap_to ? {
+          title: `Swap ${x.amount} USDC for ${x.swap_asset} on ${where}`,
+          summary: `Your USDC goes to Klyro, which delivers at least ${coin(x.swap_min)} ${x.swap_asset} to ${to} on ${where}. If it can't, everything you paid comes back to this account. The total includes ${x.fee} USDC in fees.`,
+          name: `Klyro swap to ${where}`,
+        } : {
           title: `Send ${x.amount} USDC to ${where}`,
           summary: `Your USDC goes to Klyro, which delivers ${x.amount} USDC to ${to} on ${where}; if it fails, you get it all back. The total includes the fees. Klyro pays the Stellar network fee.`,
           name: `${to} on ${where}`,

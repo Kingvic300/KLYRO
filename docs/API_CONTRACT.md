@@ -199,9 +199,16 @@ BNB Chain (17) is refused by Stellar's contract. `CCTP_CHAINS` switches each on 
 
 Statuses: `awaiting_payment`, `paid`, `burned`, `attested`, `completed`, `refunded`, `expired`, `requires_attention`.
 
+**Swap on arrival.** With `swap: { minOut }` in step 1, the burn mints to Klyro's relayer instead. The relayer swaps the USDC
+through KyberSwap, which pays the network's own coin straight to `recipient`: at least `minOut`, or it reverts. The transfer
+stays `attested` meanwhile and `swap.state` says where it is: `swapping`, then `swapped`; or `returning`, `coming_back`,
+`refunding`, then `returned`. A swap that can't be made within about 4 minutes goes back over Circle, and `amount` + `fee` is refunded to
+who paid (`refunded`). `price_moved` (400): the price fell since the quote; quote again.
+
 | Method and path | Auth | Purpose |
 | --- | --- | --- |
 | `GET /v1/cross-chain/networks` | none | Networks and what a Klyro account can do on each. |
+| `GET /v1/cross-chain/swap/quote?to=&amount=` | none | `{ asset, amountOut, minOut, networkFee, fee, total }`: USDC into that network's own coin, every fee included. |
 | `GET /v1/cross-chain/fee?to=` | none | `{ networkFee, feeBps }`: the destination's gas in USDC now. |
 | `GET /v1/cross-chain/routes?from=&to=` | none | Every route, `protocol` (`cctp` or `near_intents`), `nativeUsdc`, `available` and `reason`, fees, limits. No ETA is invented: `etaSecs` is null where Circle publishes none. |
 | `POST /v1/stellar/accounts/:address/cross-chain` | wallet session | Opens a transfer (above). `route_unsupported` 400, `route_unavailable` 503. |

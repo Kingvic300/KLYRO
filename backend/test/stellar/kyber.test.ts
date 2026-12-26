@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { encodeFunctionData, parseAbi } from 'viem'
 import { KYBER_NATIVE, KYBER_ROUTER, KYBER_USDC } from '@klyro/sdk/verify/evm'
 import type { Ctx } from '../../src/configuration/context'
-import { kyberCall, kyberOn, kyberQuote } from '../../src/gateway/kyber'
+import { kyberCall, kyberCallFor, kyberOn, kyberQuote } from '../../src/gateway/kyber'
 
 const ABI = parseAbi([
   'struct D { address srcToken; address dstToken; address[] srcReceivers; uint256[] srcAmounts; address[] feeReceivers; uint256[] feeAmounts; address dstReceiver; uint256 amount; uint256 minReturnAmount; uint256 flags; bytes permit; }',
@@ -47,5 +47,17 @@ describe('KyberSwap', () => {
   it('says there is no route when KyberSwap has none, and is on for every EVM wallet network and no other', async () => {
     await expect(kyberQuote(ctx({}, {}, 400), 143, UNITS)).rejects.toMatchObject({ code: 'no_route' })
     expect([1, 10, 137, 143, 8453, 42161, 43114, 11155111].map((id) => kyberOn(ctx(), id))).toEqual([true, true, true, true, true, true, true, false])
+  })
+})
+
+describe('KyberSwap, swapped by the relayer for someone', () => {
+  const run = async (c: Ctx, least: bigint) => kyberCallFor(c, 143, await kyberQuote(c, 143, UNITS), UNITS, { from: other, to: me, least })
+  it('pays the person, never the relayer', async () => {
+    expect(await run(ctx(), (OUT * 99n) / 100n)).toMatch(/^0x/)
+    await expect(run(ctx({ dstReceiver: other }), (OUT * 99n) / 100n)).rejects.toThrow(/pays someone else/)
+  })
+  it('makes no swap below the least agreed to', async () => {
+    expect(await run(ctx(), OUT + 1n)).toBeNull()
+    await expect(run(ctx({ minReturnAmount: OUT / 2n }), (OUT * 99n) / 100n)).rejects.toThrow(/less than the review/)
   })
 })

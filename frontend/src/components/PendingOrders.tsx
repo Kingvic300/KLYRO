@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronRight } from 'lucide-react'
-import { bridge, buy, myAddress, receiveCrypto } from '../lib/stellar'
+import { bridge, buy, crossChain, myAddress, receiveCrypto } from '../lib/stellar'
 import { Spin } from './Spin'
 import { TokenLogo } from './TokenLogo'
 
@@ -23,7 +23,7 @@ interface Row {
 const SLOW_MS = 2 * 3600_000
 
 async function load(wallet: string): Promise<Row[]> {
-  const [b, x, r] = await Promise.allSettled([buy.list(wallet), bridge.list(wallet), receiveCrypto.list(wallet)])
+  const [b, x, r, c] = await Promise.allSettled([buy.list(wallet), bridge.list(wallet), receiveCrypto.list(wallet), crossChain.list(wallet)])
   const rows: Row[] = []
   if (b.status === 'fulfilled')
     for (const o of b.value.items)
@@ -37,6 +37,10 @@ async function load(wallet: string): Promise<Row[]> {
     for (const o of r.value.items)
       if (['deposited', 'processing', 'received', 'incomplete', 'requires_attention'].includes(o.status))
         rows.push({ id: o.id, symbol: o.from.symbol, network: o.from.chainName, title: `${o.flexible ? '' : `${o.amount} `}${o.from.symbol} from ${o.from.chainName}`, where: o.status === 'received' ? 'Adding it to your balance' : o.status === 'requires_attention' ? 'Klyro is checking this one' : 'Swapping to USDC', to: '/app/receive', at: Date.parse(o.createdAt) })
+  if (c.status === 'fulfilled')
+    for (const o of c.value.items)
+      if (o.swap && ['paid', 'burned', 'attested'].includes(o.status))
+        rows.push({ id: o.id, symbol: o.swap.asset, network: o.toName, title: `${o.amount} USDC to ${o.swap.asset} on ${o.toName}`, where: o.swap.state === 'swapping' ? `Swapping to ${o.swap.asset}` : o.swap.state ? 'Coming back to you' : `Moving to ${o.toName}`, to: `/app/swap?follow=${o.id}`, at: Date.parse(o.createdAt) })
   return rows.sort((a, b) => b.at - a.at)
 }
 

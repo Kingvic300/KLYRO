@@ -4,12 +4,12 @@ import type { Ctx } from '../configuration/context'
 import { InjectCtx } from '../configuration/ctx'
 import { notFound } from '../exception/errors'
 import { rateLimit } from '../utils/ratelimit'
-import { createTransfer, networkFee, networks, publicTransfer, routeFor, routes } from './cctp/transfers'
+import { createTransfer, networkFee, networks, publicTransfer, routeFor, routes, swapQuote } from './cctp/transfers'
 import { stellarNet } from './stellar/net'
 import { EVM_CHAINS, type EvmChain } from '../gateway/base'
 import { cached } from '../gateway/market'
 
-export const crossChainCreate = z.object({ to: z.enum(EVM_CHAINS as [EvmChain, ...EvmChain[]]), recipient: z.string().trim().max(64), amount: z.string().trim().max(20) })
+export const crossChainCreate = z.object({ to: z.enum(EVM_CHAINS as [EvmChain, ...EvmChain[]]), recipient: z.string().trim().max(64), amount: z.string().trim().max(20), swap: z.object({ minOut: z.string().regex(/^\d{1,15}(\.\d{1,18})?$/) }).optional() })
 
 /** Cross-chain USDC: networks, routes, and a wallet's transfers (src/service/cctp/transfers.ts). */
 @Injectable()
@@ -28,6 +28,12 @@ export class CrossChainService {
   async fee(to: string) {
     routeFor(this.ctx, 'stellar', to, 'USDC')
     return { to, networkFee: await cached(this.ctx, `xc:fee:${to}`, 30, () => networkFee(this.ctx, to as EvmChain)), feeBps: this.ctx.cfg.CCTP_FEE_BPS, flatUsdc: this.ctx.cfg.CROSS_CHAIN_FLAT_FEE_USDC }
+  }
+
+  /** A price for USDC into that network's own coin, delivered there, with every fee. Nothing is created. */
+  async swapPrice(to: string, amount: string) {
+    const { out: _, ...q } = await cached(this.ctx, `xc:swap:${to}:${amount}`, 5, () => swapQuote(this.ctx, to, amount).then((r) => ({ ...r, out: r.out.toString() })))
+    return q
   }
 
   async create(address: string, b: z.infer<typeof crossChainCreate>) {
