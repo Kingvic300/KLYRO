@@ -111,11 +111,12 @@ export class MarketService {
   /** Watch-only balances of an address on another chain. */
   async balances(q: z.infer<typeof balancesQuery>) {
     const ctx = this.ctx
+    // Short, because the app shows deposits from it; each network's own read is kept longer where nothing arrives (gateway/chains.ts).
     if (q.chain === 'evm') {
-      const v = await cached(ctx, `mkt:b:evm:${q.address.toLowerCase()}`, 30, () => evmEverywhere(ctx, q.address))
+      const v = await cached(ctx, `mkt:b:evm:${q.address.toLowerCase()}`, 3, () => evmEverywhere(ctx, q.address))
       return { chain: q.chain, address: q.address, ...v }
     }
-    const holdings = await cached(ctx, `mkt:b:${q.chain}:${q.address}`, 30, () => chainBalances(ctx, q.chain as ChainId, q.address))
+    const holdings = await cached(ctx, `mkt:b:${q.chain}:${q.address}`, q.chain === 'solana' ? 8 : 30, () => chainBalances(ctx, q.chain as ChainId, q.address))
     return { chain: q.chain, address: q.address, holdings, unavailable: [] as string[] }
   }
 

@@ -113,15 +113,30 @@ const balanceOf = (holder: string) => `0x70a08231${holder.replace(/^0x/, '').toL
 const lastEvm = new Map<string, { at: number; h: Holding[] }>()
 const inflightEvm = new Map<string, Promise<Holding[]>>()
 
-async function evmBalances(ctx: Ctx, chain: EvmChain, address: string): Promise<Holding[]> {
+/** How long a read stays good. Base and Monad are where Klyro accounts receive money, so a deposit must show quickly; the others are only watched. */
+const evmFreshMs = (chain: EvmChain | 'ethereum' | 'base') => (chain === 'base' || chain === 'monad' ? 4_000 : 30_000)
+
+function evmBalances(ctx: Ctx, chain: EvmChain, address: string): Promise<Holding[]> {
   const c = EVM[chain]
+  return sharedEvmRead(chain, address, async () => {
+    const [native, usdc] = await Promise.all([rpc(ctx, c.rpc, 'eth_getBalance', [address, 'latest'], 4_000), rpc(ctx, c.rpc, 'eth_call', [{ to: c.usdc.address, data: balanceOf(address) }, 'latest'], 4_000)])
+    return [
+      { symbol: c.native.symbol, amount: units(big(native), 18), coingeckoId: c.native.gecko },
+      { symbol: c.usdc.symbol, amount: units(big(usdc), c.usdc.decimals), coingeckoId: 'usd-coin' },
+    ]
+  })
+}
+
+async function sharedEvmRead(chain: EvmChain | 'ethereum' | 'base', address: string, read: () => Promise<Holding[]>): Promise<Holding[]> {
   const key = `${chain}:${address.toLowerCase()}`
   const hit = lastEvm.get(key)
-  if (hit && Date.now() - hit.at < 8_000) return hit.h
+  if (hit && Date.now() - hit.at < evmFreshMs(chain)) return hit.h
   // Shared read per network and address; a slow RPC keeps running in the background and fills the cache for the next ask.
   let p = inflightEvm.get(key)
   if (!p) {
-    p = read().finally(() => inflightEvm.delete(key))
+    p = read()
+      .then((h) => (lastEvm.set(key, { at: Date.now(), h }), h))
+      .finally(() => inflightEvm.delete(key))
     inflightEvm.set(key, p)
   }
   const wait = new Promise<Holding[]>((_, no) => setTimeout(() => no(new Error(`${chain} is slow`)), 2_500))
@@ -130,15 +145,6 @@ async function evmBalances(ctx: Ctx, chain: EvmChain, address: string): Promise<
   } catch (e) {
     if (hit) return hit.h
     throw e
-  }
-  async function read(): Promise<Holding[]> {
-    const [native, usdc] = await Promise.all([rpc(ctx, c.rpc, 'eth_getBalance', [address, 'latest'], 4_000), rpc(ctx, c.rpc, 'eth_call', [{ to: c.usdc.address, data: balanceOf(address) }, 'latest'], 4_000)])
-    const out = [
-      { symbol: c.native.symbol, amount: units(big(native), 18), coingeckoId: c.native.gecko },
-      { symbol: c.usdc.symbol, amount: units(big(usdc), c.usdc.decimals), coingeckoId: 'usd-coin' },
-    ]
-    lastEvm.set(key, { at: Date.now(), h: out })
-    return out
   }
 }
 
@@ -185,7 +191,7 @@ export async function extraBalances(ctx: Ctx, chain: ExtraChain, address: string
 export async function allEvmBalances(ctx: Ctx, address: string, core: (chain: 'ethereum' | 'base') => Promise<Holding[]>) {
   const names: Record<string, string> = { ethereum: 'Ethereum', base: 'Base', ...Object.fromEntries(Object.entries(EVM).map(([k, v]) => [k, v.name])) }
   const all = await Promise.allSettled([
-    ...(['ethereum', 'base'] as const).map((c) => core(c).then((h) => h.map((x) => ({ ...x, network: names[c] })))),
+    ...(['ethereum', 'base'] as const).map((c) => sharedEvmRead(c, address, () => core(c)).then((h) => h.map((x) => ({ ...x, network: names[c] })))),
     ...(Object.keys(EVM) as EvmChain[]).map((c) => evmBalances(ctx, c, address).then((h) => h.map((x) => ({ ...x, network: names[c] })))),
   ])
   if (all.every((r) => r.status === 'rejected')) throw new Error('No EVM network answered.')

@@ -7,8 +7,9 @@
 import { useEffect, useState } from 'react'
 import { identity, market, mergeBalances, myAddress, sui, type ChainId } from '../lib/stellar'
 
-/** The server keeps each address's market read for 30s, so asking more often costs the chain providers little. */
-const POLL = 20_000
+const POLL = 10_000
+/** Which accounts exist changes rarely: that list is asked for once a minute, or at once after an action. */
+const ACCOUNTS_FOR = 60_000
 /** Klyro chain → the market service's chain id ('evm' reads one 0x address on every EVM network). */
 const MARKET: Record<string, ChainId | 'evm'> = { sui: 'sui', evm: 'evm', solana: 'solana' }
 
@@ -52,7 +53,16 @@ let last = 0
 export const refreshChainBalances = () => {
   if (Date.now() - last < 5_000) return inflight ?? Promise.resolve()
   last = Date.now()
+  list = null
   return load()
+}
+
+let list: { wallet: string | null; at: number; me: Awaited<ReturnType<typeof identity.accounts>> } | null = null
+async function accountList(wallet: string | null) {
+  if (list && list.wallet === wallet && Date.now() - list.at < ACCOUNTS_FOR) return list.me
+  const me = await identity.accounts()
+  list = { wallet, at: Date.now(), me }
+  return me
 }
 
 async function read() {
@@ -61,7 +71,7 @@ async function read() {
   const wallet = myAddress()
   // Sui runs alongside the account list and the market reads, not before them.
   const suiP = wallet ? sui.config().then((c) => (c.enabled && c.network === 'mainnet' ? sui.home(wallet) : null)).catch(() => null) : Promise.resolve(null)
-  const me = await identity.accounts().catch(() => null)
+  const me = await accountList(wallet).catch(() => null)
   // Sui: the shared account and anything still at the old address (read below, not from the account list).
   const accounts = (me?.accounts ?? []).filter((a) => a.chain !== 'sui' && (a.network === 'mainnet' || a.chain === 'evm'))
   // One read per (chain, address): EVM networks share an address.

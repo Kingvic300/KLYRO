@@ -7,7 +7,7 @@ import { id } from '../gateway/market'
 import { MarketService, balancesQuery, historyQuery, pricesQuery, searchQuery, solanaHistoryQuery, solanaQuery, sellQuery } from '../service/market.service'
 
 @Controller('v1/market')
-@UseGuards(RateLimit('mkt', 120, 60))
+@UseGuards(RateLimit('mkt', 300, 60))
 export class MarketController {
   constructor(@Inject(MarketService) private readonly market: MarketService) {}
 
