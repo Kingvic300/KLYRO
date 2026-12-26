@@ -39,7 +39,7 @@ export async function settleNetworks(ctx: Ctx) {
  * Refuses an address that cannot be right for the network. Money sent to one is lost, so this is stricter than the format:
  * an EVM address with a wrong checksum, one padded with zeros to look like Sui or Aptos, and a shortened address all fail.
  */
-export function checkAddress(chain: string, a: string) {
+export function checkAddress(chain: string, a: string, field = 'settle.address') {
   const c = CHAINS[chain]
   let ok = c.address.test(a)
   if (ok && /^0x[0-9a-fA-F]{40}$/.test(a)) ok = chain !== 'aptos' && chain !== 'starknet' && isAddress(a) && !/^0x0{40}$/.test(a)
@@ -52,7 +52,7 @@ export function checkAddress(chain: string, a: string) {
       ok = false
     }
   }
-  if (!ok) throw new ApiError(400, 'bad_address', `settle.address is not a full, valid ${c.name} address.`)
+  if (!ok) throw new ApiError(400, 'bad_address', `${field} is not a full, valid ${c.name} address.`)
 }
 
 /** The route for `settle`, checked. Nothing is opened. */

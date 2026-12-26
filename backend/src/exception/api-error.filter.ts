@@ -10,6 +10,9 @@ export const sendJson = (res: Response, status: number, body: unknown) => {
   res.status(status).type('application/json').send(JSON.stringify(body))
 }
 
+/** Emails and long numbers (accounts, phones, NINs) never go into the log. */
+const plain = (s: string) => s.replace(/\S+@\S+/g, '[email]').replace(/\d{6,}/g, '[number]').slice(0, 200)
+
 /** Every error becomes `{ error, code }`. Unknown errors are logged and hidden from the client. */
 @Catch()
 export class ApiErrorFilter implements ExceptionFilter {
@@ -19,6 +22,8 @@ export class ApiErrorFilter implements ExceptionFilter {
     const res = http.getResponse<Response>()
     const req = http.getRequest<Request>()
     if (res.headersSent) return
+    // A developer's call that failed: the request's log line says why, for Admin's Developers page.
+    if (vars(req).get('devApp') && (err instanceof ApiError || err instanceof HttpException)) vars(req).set('devError', { code: err instanceof ApiError ? err.code : 'invalid_request', reason: plain(err.message) })
     // 429 and 503 that say when to come back carry the standard header too.
     if (err instanceof ApiError && typeof err.extra?.retryAfterSeconds === 'number') res.setHeader('Retry-After', String(Math.ceil(err.extra.retryAfterSeconds)))
     if (err instanceof ApiError) return sendJson(res, err.status, { error: err.message, code: err.code, ...(jsonSafe(err.extra) as object) })

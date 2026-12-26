@@ -258,6 +258,8 @@ const Env = z.object({
   STELLAR_JOINT_WASMS: z.string().default(''),
   /** NEAR Intents 1Click API, used to bridge XLM and USDC from Stellar to other chains (mainnet only). */
   ONECLICK_URL: z.string().url().default('https://1click.chaindefuser.com'),
+  /** Swaps for Connect apps (/v1/connect/swaps), wherever the bridge is on. Klyro holds no money in them and pays nothing. */
+  CONNECT_SWAPS_ENABLED: bool.default(true),
   /** Optional 1Click partner JWT (without one, 1Click adds its own fee). */
   ONECLICK_JWT: z.string().optional(),
   /** Off by default. When on (and Stellar is on mainnet), people can bridge out through 1Click. */

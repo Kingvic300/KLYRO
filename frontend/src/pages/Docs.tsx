@@ -3,7 +3,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from '
 import gsap from 'gsap'
 import { useGSAP } from '@gsap/react'
 import { motion } from 'motion/react'
-import { ArrowLeft, ArrowRight, ArrowUpRight, Banknote, Bell, Braces, Check, ChevronDown, Copy, FileText, HandCoins, History, Info, KeyRound, LayoutDashboard, LifeBuoy, Link2, List, Menu, Network, Play, ReceiptText, Rocket, Search, Send, TriangleAlert, UserRound, Workflow, X, type LucideIcon } from 'lucide-react'
+import { ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUpRight, Banknote, Bell, Braces, Check, ChevronDown, Copy, FileText, HandCoins, History, Info, KeyRound, LayoutDashboard, LifeBuoy, Link2, List, Menu, Network, Play, ReceiptText, Rocket, Search, Send, TriangleAlert, UserRound, Workflow, X, type LucideIcon } from 'lucide-react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 import { Logo } from '../components/Logo'
 import { Snippet } from '../components/Snippet'
@@ -16,7 +16,7 @@ import { DOCS, LIVE_CALLS, TABS, cardPath, docMarkdown, docPath, docText, type B
 gsap.registerPlugin(useGSAP)
 
 const ICONS: Record<string, LucideIcon> = {
-  '': Rocket, networks: Network, 'naira-in': Banknote, 'payment-requests': ReceiptText, 'klyro-id': UserRound, 'naira-out': Send, 'klyro-payouts': HandCoins, popup: Workflow, webhooks: Bell,
+  '': Rocket, networks: Network, 'naira-in': Banknote, 'payment-requests': ReceiptText, 'klyro-id': UserRound, 'naira-out': Send, 'klyro-payouts': HandCoins, swaps: ArrowLeftRight, popup: Workflow, webhooks: Bell,
   api: List, errors: TriangleAlert, try: Play, sdks: Braces, help: LifeBuoy, '/changelog': History, '/developers/apply': KeyRound,
 }
 

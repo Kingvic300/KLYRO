@@ -72,7 +72,7 @@ export class PayLinkService {
     const u = await holderOf(ctx, name)
     await rateLimit(ctx.redis, `id:conv:ip:${ipHash}`, 10, 3600)
     await rateLimit(ctx.redis, `id:conv:${u.address}`, 60, 3600)
-    const waiting = (await ctx.db.query<{ n: number }>(`select count(*)::int as n from bridge_in_orders where via_link and status = 'awaiting_deposit' and deadline > now()`)).rows[0]!.n
+    const waiting = (await ctx.db.query<{ n: number }>(`select count(*)::int as n from bridge_in_orders b where via_link and status = 'awaiting_deposit' and deadline > now() and not exists (select 1 from app_swaps s where s.bridge_in_id = b.id)`)).rows[0]!.n
     if (waiting >= MAX_WAITING) throw new ApiError(429, 'busy', 'Too many people are doing this right now. Try again in a few minutes, or pay on a network that needs no conversion.')
     return quoteIn(ctx, u.address, i, true)
   }

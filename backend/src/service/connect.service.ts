@@ -14,6 +14,7 @@ import { verifyAssertion } from './auth/webauthn'
 import { stellarAddress, recipientAddress, amount as amountField, baseAccount, fromUnits, muxed, toUnits } from './stellar/actions'
 import { stellarNet } from './stellar/net'
 import { appOrders, destination, settleField, settleNetworks, settleQuote } from './connect/naira-settle'
+import { assertSwapsOn, cancelSwap, depositSent, getSwap, listSwaps, openSwap, quoteSwap, swapCoins, swapField } from './connect/swaps'
 import { readAccount } from './stellar/state'
 import { uncompressed } from './stellar/core'
 import { messageChallenge, meter } from './connect/connect'
@@ -159,6 +160,52 @@ export class ConnectService {
     const i = query(settleField.extend({ amountNgn: z.coerce.number().min(ctx.cfg.LINQ_ONRAMP_MIN_NGN).max(ctx.cfg.LINQ_ONRAMP_MAX_NGN) }))
     const q = await settleQuote(ctx, await destination(ctx, i), i.amountNgn)
     return { amountNgn: q.amountNgn, rate: q.rate, amountUsdc: q.usdc, feeUsdc: q.fees.klyroUsdc, networkFeeUsdc: q.fees.bridgeUsdc, settle: { chain: q.to.chain, asset: q.to.symbol, address: q.to.recipient, expectedAmount: q.expectedOut, minAmount: q.minOut }, timeEstimateSecs: q.timeEstimateSecs }
+  }
+
+  /* ---------------------------------------------------------- swaps */
+
+  async getSwapAssets() {
+    assertSwapsOn(this.ctx)
+    return { items: (await swapCoins(this.ctx)).map(({ chain, chainName, asset, decimals }) => ({ chain, chainName, asset, decimals })) }
+  }
+
+  /** What a swap would deliver. Nothing is opened. */
+  async postSwapQuote(devApp: DevApp, body: Reader) {
+    assertSwapsOn(this.ctx)
+    await rateLimit(this.ctx.redis, `csq:${devApp.id}`, 1200, 3600)
+    return { quote: await quoteSwap(this.ctx, body(swapField)) }
+  }
+
+  /** Opens a swap: the user pays `deposit`, and the coin arrives at `to.address`. */
+  async postSwaps(devApp: DevApp, body: Reader, res: Response) {
+    const ctx = this.ctx
+    assertSwapsOn(ctx)
+    await rateLimit(ctx.redis, `cso:${devApp.id}`, 300, 3600)
+    const i = body(swapField.extend({ idempotencyKey: z.string().trim().min(8).max(100), customerRef: helpers(ctx).customerRefField.optional(), metadata: z.record(z.string(), z.unknown()).optional() }))
+    if (i.metadata && JSON.stringify(i.metadata).length > 2000) throw bad('metadata is limited to 2,000 characters.')
+    const r = await openSwap(ctx, devApp, i)
+    if (!r.replayed) await meter(ctx, devApp.id, 'swap')
+    return (res.status(r.replayed ? 200 : 201), r)
+  }
+
+  async getSwapsById(id: string, devApp: DevApp) {
+    await meter(this.ctx, devApp.id, 'read')
+    return { swap: await getSwap(this.ctx, devApp, id) }
+  }
+
+  async getSwaps(devApp: DevApp, query: Reader) {
+    const q = query(z.object({ customerRef: z.string().max(64).optional() }))
+    await meter(this.ctx, devApp.id, 'read')
+    return { items: await listSwaps(this.ctx, devApp, q.customerRef) }
+  }
+
+  async postSwapsDeposit(id: string, devApp: DevApp, body: Reader) {
+    const i = body(z.object({ txHash: z.string().trim().min(32).max(120).regex(/^[\w+/=-]+$/) }))
+    return { swap: await depositSent(this.ctx, devApp, id, i.txHash) }
+  }
+
+  async postSwapsCancel(id: string, devApp: DevApp) {
+    return { swap: await cancelSwap(this.ctx, devApp, id) }
   }
 
   /** Registers one of the app's users and checks their NIN with Linq (once). The NIN is never stored. */

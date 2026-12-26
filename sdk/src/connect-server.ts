@@ -71,6 +71,44 @@ export interface KlyroPayout {
   expiresAt: string
   createdAt: string
 }
+export interface SwapInput {
+  from: { chain: string; asset: string }
+  /** To a Klyro user: chain 'stellar', asset 'USDC', and their account (C…) or Klyro ID as `address`. */
+  to: { chain: string; asset: string; address: string }
+  /** What the user sends, as decimal text. */
+  amount: string
+  /** The user's own address on the `from` network. Coins come back here if the swap can't finish. */
+  refundTo: string
+  /** 10 to 500; 100 (1%) by default. */
+  slippageBps?: number
+}
+export interface SwapQuote {
+  from: { chain: string; asset: string; amount: string; usd: number | null }
+  to: { chain: string; asset: string; address: string; expectedAmount: string; minAmount: string; usd: number | null }
+  /** Klyro's fee, already taken off the amounts. '0' unless the coin goes to a Klyro account. */
+  klyroFeeUsdc: string
+  /** The swap network's own estimate, often too short. */
+  timeEstimateSecs: number | null
+}
+export interface Swap {
+  id: string
+  customerRef: string | null
+  status: 'awaiting_deposit' | 'processing' | 'incomplete' | 'completed' | 'refunded' | 'failed' | 'expired' | 'cancelled'
+  from: { chain: string; asset: string; amount: string }
+  /** `amount` is what was delivered, once completed. */
+  to: { chain: string; asset: string; address: string; expectedAmount: string; minAmount: string; amount: string | null }
+  /** Pay exactly `amount` here, with `memo` when there is one (always on Stellar). */
+  deposit: { address: string; memo: string | null; amount: string }
+  refundTo: string
+  depositTx: string | null
+  deliveredTx: string | null
+  refundTx: string | null
+  error: string | null
+  metadata: Record<string, unknown> | null
+  expiresAt: string
+  createdAt: string
+}
+
 export interface KlyroPayoutDeposit {
   address: string
   memo: string
@@ -168,6 +206,33 @@ export class KlyroServer {
   /** The request a transaction paid, if it was one of yours (empty otherwise). */
   async findPaymentRequestByTx(paidTx: string) {
     return (await this.req<{ items: PaymentRequestDetail[] }>('GET', `/v1/connect/payment-requests?paidTx=${encodeURIComponent(paidTx)}`)).items[0] ?? null
+  }
+  /* ------------------------------------------------ swaps */
+  /** Every coin that can be swapped now; any can be either side. */
+  async swapAssets() {
+    return (await this.req<{ items: { chain: string; chainName: string; asset: string; decimals: number }[] }>('GET', '/v1/connect/swaps/assets')).items
+  }
+  /** What a swap would deliver. Opens nothing. */
+  async quoteSwap(s: SwapInput) {
+    return (await this.req<{ quote: SwapQuote }>('POST', '/v1/connect/swaps/quote', s)).quote
+  }
+  /** Opens a swap: the user pays `swap.deposit` from their own wallet, and the coin arrives at `to.address`. */
+  createSwap(s: SwapInput & { idempotencyKey: string; customerRef?: string; metadata?: Record<string, unknown> }) {
+    return this.req<{ swap: Swap; replayed: boolean }>('POST', '/v1/connect/swaps', s)
+  }
+  async getSwap(id: string) {
+    return (await this.req<{ swap: Swap }>('GET', `/v1/connect/swaps/${encodeURIComponent(id)}`)).swap
+  }
+  async listSwaps(customerRef?: string) {
+    return (await this.req<{ items: Swap[] }>('GET', `/v1/connect/swaps${customerRef ? `?customerRef=${encodeURIComponent(customerRef)}` : ''}`)).items
+  }
+  /** Optional: names the transaction that paid, so it need not be looked for. */
+  async submitSwapDeposit(id: string, txHash: string) {
+    return (await this.req<{ swap: Swap }>('POST', `/v1/connect/swaps/${encodeURIComponent(id)}/deposit`, { txHash })).swap
+  }
+  /** Stops a swap nobody has paid. */
+  async cancelSwap(id: string) {
+    return (await this.req<{ swap: Swap }>('POST', `/v1/connect/swaps/${encodeURIComponent(id)}/cancel`)).swap
   }
   /* ------------------------------------------------ Klyro users */
   /** Whether an address (G/C/M) or username is a Klyro wallet, and whether it can receive USDC and XLM. Check before you send. */

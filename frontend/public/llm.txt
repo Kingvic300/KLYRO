@@ -323,6 +323,30 @@ export async function payKlyroWallet(treasury: Keypair, to: string, usdc: string
 - Same `idempotencyKey` returns the same payout (`replayed: true`); derive it from your own record, e.g. `withdrawal-${id}`.
 - Statuses: `awaiting_deposit`, `delivering`, `delivered`, `failed`, `expired`. Webhooks: `klyro.payout.delivered`, `klyro.payout.failed`, `klyro.payout.expired`, with the payout as `data`. Treat `delivered` as done; a `failed` payout with no `refundTx` is one Klyro is checking by hand.
 
+## Swaps (any coin to any coin, across networks)
+
+Your user pays a one-time deposit address from any wallet; the coin they want arrives at the address you give. The swap network (NEAR Intents) prices its own cost into the quote. To an outside wallet, Klyro never holds the money and adds no fee. To a Klyro account, Klyro receives the USDC and credits it seconds later, for a small fee (below).
+
+| Call | Body or query | Returns |
+| --- | --- | --- |
+| GET /v1/connect/swaps/assets | | `{ items: [{ chain, chainName, asset, decimals }] }`. Any of them can be either side |
+| POST /v1/connect/swaps/quote | `{ from: { chain, asset }, to: { chain, asset, address }, amount, refundTo, slippageBps? }` | `{ quote }`. Opens nothing |
+| POST /v1/connect/swaps | The same, plus `idempotencyKey`, `customerRef?`, `metadata?` | `{ swap, replayed }` |
+| GET /v1/connect/swaps/:id | | `{ swap }` |
+| GET /v1/connect/swaps?customerRef= | | `{ items }`, your latest 100 |
+| POST /v1/connect/swaps/:id/deposit | `{ txHash }` | `{ swap }`. Optional: tells the network which transaction paid, so it need not look for it |
+| POST /v1/connect/swaps/:id/cancel | | `{ swap }`. Only before it is paid |
+
+- `amount` is what the user sends, as decimal text ("25.5"). `slippageBps` is 10 to 500, 100 (1%) if left out.
+- `refundTo` is the user's own address on the `from` network. If the swap can't finish, the coins go back there, less the network's fee. Never use an exchange's deposit address.
+- Paying a Klyro user: set `to` to `{ chain: "stellar", asset: "USDC", address }`, where `address` is their Klyro account (C...) or Klyro ID. No trustline is needed. Klyro's fee is `klyroFeeUsdc` in the quote, and the amounts in the quote and the swap already have it taken off. `from` must be another network; from Stellar, pay them with a transfer or /payouts/klyro.
+- Any other Stellar address must be a regular account (G...) that exists, and needs the USDC trustline to receive USDC. `refundTo` on Stellar must be one too: refunds can't go to a contract account, so a Klyro user's Stellar balance can't be the `from` side yet.
+- The user sends exactly `deposit.amount` to `deposit.address` before `expiresAt`. When `deposit.memo` is set (always on Stellar), they must include it as the memo. Without it the money can be lost.
+- The amount delivered is at least `to.minAmount`, or the swap is refunded. `to.amount` is what was delivered, set when it is `completed`.
+- Statuses: `awaiting_deposit`, `processing`, `incomplete` (too little was sent: send the rest before `expiresAt`, or it is refunded), `completed`, `refunded`, `failed`, `expired`, `cancelled`. Done means `completed`, which always has `deliveredTx`.
+- A payment that reaches the deposit address after the swap expired or was cancelled is still swapped or refunded, and the status changes. So handle `swap.completed` and `swap.refunded` for those too.
+- `timeEstimateSecs` is the swap network's own estimate and is often too short. Real swaps into Monad and Base took about 1.5 to 2.5 minutes; Bitcoin takes 20 to 60. Tell users minutes, not seconds.
+
 ## Webhooks
 
 Set an https webhook URL for the app in the console. The body is JSON `{ "event": "...", "data": { ... }, "sentAt": "<ISO time>" }`, with the headers `X-Klyro-Event` and `X-Klyro-Delivery` (a delivery ID; use it to ignore repeats). Failed deliveries are retried with backoff. Events:
@@ -335,6 +359,7 @@ Set an https webhook URL for the app in the console. The body is JSON `{ "event"
 | `naira.payout.<status>` | The naira payout |
 | `klyro.payout.<status>` | The payout to a Klyro user (refunds too: `requestId` is set) |
 | `cashout.<status>` | A cash-out opened from your app's `cashOut()` |
+| `swap.<status>` | The swap |
 
 `memo` is always the request's own (the transaction has none). Deprecated in `payment.confirmed`, still sent until at least 2027-03-05: `amount` (= `paidAmount`: it meant what was paid here, unlike the API) and `received` (= `receivedAmount`). New fields and events can appear at any time; ignore what you don't know.
 
@@ -395,7 +420,7 @@ app.post('/klyro/webhook', express.raw({ type: 'application/json' }), (req, res)
 - Naira orders: from `minNgn` to `maxNgn` on /naira/rate. The naira provider also refuses an order above 1,000 USDC. Naira payouts: from ₦1,000 to ₦500,000 each. Split larger amounts.
 - Klyro's fee, taken inside the payment: 0.5% of the USDC on naira collections (the live value is `feeBps` on /naira/rate), and 0.5% on naira payouts, at most 5 USDC (the exact fee is `klyroFeeUsdc` on each payout). Read them instead of hard-coding.
 - API calls are free (rate limited). There is no developer balance and nothing to top up: Klyro's fee is a percentage taken inside each payment.
-- Payment requests: Klyro's 0.5% per payment, paid as `feePaidBy` says (above). Payouts to Klyro users: no fee.
+- Payment requests: Klyro's 0.5% per payment, paid as `feePaidBy` says (above). Payouts to Klyro users: no fee. Swaps: no Klyro fee, except into a Klyro account (`klyroFeeUsdc` in the quote).
 
 ## API keys
 
@@ -414,6 +439,8 @@ Per app, counted in fixed windows. Over a limit, the API answers `429` with code
 | POST /naira/verify-bank | 120 an hour |
 | POST /naira/payouts | 120 an hour |
 | POST /payouts/klyro | 600 an hour |
+| POST /swaps/quote | 1,200 an hour |
+| POST /swaps | 300 an hour |
 
 ## Errors
 
@@ -425,8 +452,14 @@ Every error is JSON `{ "error": "<for people>", "code": "<for code>" }` with a m
 | 400 | `bad_memo_id` | `memoId` isn't a whole number below 2^64, or `to` isn't a G address |
 | 400 | `unsupported_settlement` | That `chain` and `asset` can't be delivered right now; see /naira/networks |
 | 400 | `settle_limit`, `route_limit` | More than one order can carry to that network; split it |
-| 400 | `below_minimum` | Too small for that network; `error` says the least that works |
-| 400 | `bad_address` | `settle.address` isn't a full, valid address on that network |
+| 400 | `below_minimum` | Too small for that network or swap; `error` says the least that works |
+| 400 | `bad_address` | An address isn't a full, valid one on its network, or can't be paid there; `error` says which |
+| 400 | `unsupported_asset` | That coin can't be swapped on that network right now; see /swaps/assets |
+| 400 | `no_trustline` | The Stellar address must add the coin's trustline first |
+| 422 | `poor_price` | The swap would lose more than 15% of its value: too small, or a thin market |
+| 422 | `no_liquidity` | Nobody can fill a swap of that size right now; try less |
+| 409 | `not_cancellable` | The swap was already paid |
+| 503 | `swaps_off` | Swaps aren't available on this deployment |
 | 422 or 503 | `bridge_refused`, `bridge_unavailable` | No route to that network right now; retry shortly, or leave out `settle` to receive USDC on Stellar |
 | 400 | `customer_not_verified` | Verify the customer with POST /naira/customers first |
 | 400 | `bank_not_found` | No such bank account |
@@ -456,7 +489,7 @@ Popup errors (the promise rejects with `code`): `declined` (the user said no), `
 ## Changelog and brand
 
 - Dated changes to amounts, fees, fields and webhooks: https://klyro.usestakesync.xyz/changelog. Changes to amounts, fees or what a field means are announced there at least 30 days ahead; deprecated fields keep working for at least 90 days.
-- Latest (2026-12-26): naira orders can be delivered on 15 other networks with `settle`; new `GET /naira/networks` and `GET /naira/quote`. `GET /naira/rate` answers at once with a rate up to about 30 seconds old; orders are still priced live. The docs and every public page answer AI assistants in plain text at the same address.
+- Latest (2026-12-26): swaps, any coin to any coin across networks (`/v1/connect/swaps`), with `swap.<status>` webhooks. Naira orders can be delivered on 15 other networks with `settle`; new `GET /naira/networks` and `GET /naira/quote`. `GET /naira/rate` answers at once with a rate up to about 30 seconds old; orders are still priced live. The docs and every public page answer AI assistants in plain text at the same address.
 - 2026-12-24: the prepaid balance and the $0.01 per transaction are gone. Klyro takes only its percentage, inside each payment. `402 balance_required` is no longer sent.
 - 2026-12-16: a payment reported twice is charged and announced once; a repeated Klyro payout idempotencyKey is not charged again.
 - 2026-12-12: the SDK can verify a Klyro login on your server (sdk/examples/login-server.ts).

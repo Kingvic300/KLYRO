@@ -180,6 +180,21 @@ function One({ x, changed }: { x: Developer; changed: () => void }) {
           <p className="mt-3 border-t border-line pt-2.5 text-xs text-dim">
             {a.usage.length ? `Last 30 days: ${a.usage.map((u) => `${u.metric} ${u.count}${Number(u.amount) ? ` (${num(u.amount, 4)})` : ''}`).join(', ')}` : 'No use in the last 30 days.'}
           </p>
+          {!!a.failures.length && (
+            <div className="mt-3 border-t border-line pt-2.5">
+              <h4 className="text-xs font-semibold">Failed calls, last 7 days</h4>
+              <ul className="mt-2 space-y-2.5">
+                {a.failures.map((f) => (
+                  <li key={`${f.method}${f.path}${f.status}${f.code}`} className="min-w-0 text-xs">
+                    <p className="[overflow-wrap:anywhere]">{f.reason ?? 'No reason was recorded.'}</p>
+                    <p className="mt-0.5 font-mono text-dim [overflow-wrap:anywhere]">
+                      {f.status} {f.code} · {f.method} {f.path.replace('/v1/connect', '')} · {f.count === 1 ? 'once' : `${f.count} times`}, last {ago(f.last_at)}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
       ))}
       {!!x.topups.length && (

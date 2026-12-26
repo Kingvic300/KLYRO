@@ -244,6 +244,50 @@ deposit.amount`, file: 'payout.ts' },
     ],
   },
   {
+    slug: 'swaps',
+    group: 'Send money',
+    title: 'Swaps',
+    intro: 'Turn one coin into another, on the same network or a different one.',
+    blocks: [
+    { h: 'How it works' },
+    { p: 'You open a swap. Your user pays its deposit address from any wallet. The coin they want arrives at the address you gave.' },
+    { code: `const { swap } = await klyro('POST', '/swaps', {
+  from: { chain: 'monad', asset: 'MON' },
+  to: { chain: 'sol', asset: 'SOL', address: theirSolanaAddress },
+  amount: '1000',
+  refundTo: theirMonadAddress,
+  idempotencyKey: \`swap-\${s.id}\`,
+})
+
+// Show these. The user pays from their own wallet
+swap.deposit.address
+swap.deposit.memo     // always set on Stellar; null on most networks
+swap.deposit.amount`, file: 'swap.ts' },
+    { note: 'When `deposit.memo` is set, the payment must include it. Without it the money can be lost.' },
+    { h: 'Routes' },
+    { head: ['Route', 'Send', 'What it does'], rows: [
+      ['GET /swaps/assets', '', 'Every coin and network. Any can be either side.'],
+      ['POST /swaps/quote', '{ from, to, amount, refundTo, slippageBps? }', 'The price. Opens nothing.'],
+      ['POST /swaps', 'The same, plus { idempotencyKey, customerRef?, metadata? }', 'Opens the swap and returns the deposit address.'],
+      ['GET /swaps/:id', '', 'The swap and its status.'],
+      ['GET /swaps', '?customerRef=', 'Your latest 100.'],
+      ['POST /swaps/:id/deposit', '{ txHash }', 'Optional. Names the payment, so it need not be looked for.'],
+      ['POST /swaps/:id/cancel', '', 'Stops a swap nobody has paid.'],
+    ] },
+    { h: 'If it can’t finish' },
+    { p: 'The coins go back to `refundTo`, less the network’s fee. Use the person’s own address, never an exchange’s. A payment sent after a swap expired or was cancelled is still swapped or refunded, and you hear about it.' },
+    { h: 'Into a Klyro account' },
+    { p: 'Your user has a Klyro account? Send any coin from another network and it lands as USDC in their balance. They need no trustline.' },
+    { code: `to: { chain: 'stellar', asset: 'USDC', address: 'ada' }   // a Klyro ID, or their C… address`, file: 'swap.ts' },
+    { h: 'Other Stellar accounts' },
+    { p: 'They must start with G and already exist. To receive USDC, they need the USDC trustline. `refundTo` on Stellar must be one of these too, so a Klyro user’s Stellar balance can’t be the `from` side yet.' },
+    { h: 'Status and time' },
+    { p: '`awaiting_deposit`, `processing`, `incomplete`, `completed`, `refunded`, `failed`, `expired`, `cancelled`. The coin has arrived at `completed`. Most swaps take 2 to 4 minutes, and 20 to 60 with Bitcoin.' },
+    { h: 'Fees' },
+    { p: 'The swap network’s cost is already in the quote: compare `from.usd` with `to.usd`. Klyro takes nothing, except into a Klyro account: that fee is `klyroFeeUsdc`, already taken off the amounts you see.' },
+    ],
+  },
+  {
     slug: 'popup',
     group: 'In your app',
     title: 'The Klyro popup',
@@ -303,6 +347,7 @@ const { hash } = await klyroPopup('app_…', { action: 'pay', requestId })`, fil
       ['naira.payout.<status>', 'A bank payout changed', 'success means the naira is in the bank.'],
       ['klyro.payout.<status>', 'A payout to a Klyro user changed', 'delivered means done.'],
       ['cashout.<status>', 'A cash-out from your popup changed', 'Tell the user when it lands.'],
+      ['swap.<status>', 'A swap changed', 'completed means the coin has arrived. refunded means it went back.'],
     ] },
     { h: 'Check the signature' },
     { p: 'Do this against the raw body, before you parse it. The secret is in the console.' },

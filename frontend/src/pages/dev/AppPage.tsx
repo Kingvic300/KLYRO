@@ -171,6 +171,7 @@ const EVENTS = [
   ['naira.payout.<status>', 'A bank payout changed'],
   ['klyro.payout.<status>', 'A payout to a Klyro user changed'],
   ['cashout.<status>', 'A cash-out from your popup changed'],
+  ['swap.<status>', 'A swap you opened changed'],
 ]
 
 function Webhooks({ app, save }: { app: DevApp; save: Save }) {

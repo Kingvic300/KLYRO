@@ -124,6 +124,52 @@ export class ConnectController {
     return this.svc.postNairaPayouts(devApp, body, res)
   }
 
+  @Get('swaps/assets')
+  @UseGuards(ConnectKeyGuard)
+  getSwapAssets() {
+    return this.svc.getSwapAssets()
+  }
+
+  @Post('swaps/quote')
+  @HttpCode(200)
+  @UseGuards(ConnectKeyGuard)
+  postSwapQuote(@Var('devApp') devApp: DevApp, @BodyReader() body: Reader) {
+    return this.svc.postSwapQuote(devApp, body)
+  }
+
+  @Post('swaps')
+  @HttpCode(200)
+  @UseGuards(ConnectKeyGuard)
+  postSwaps(@Var('devApp') devApp: DevApp, @BodyReader() body: Reader, @Res({ passthrough: true }) res: Response) {
+    return this.svc.postSwaps(devApp, body, res)
+  }
+
+  @Get('swaps')
+  @UseGuards(ConnectKeyGuard)
+  getSwaps(@Var('devApp') devApp: DevApp, @QueryReader() query: Reader) {
+    return this.svc.getSwaps(devApp, query)
+  }
+
+  @Get('swaps/:id')
+  @UseGuards(ConnectKeyGuard)
+  getSwapsById(@Param('id') id: string, @Var('devApp') devApp: DevApp) {
+    return this.svc.getSwapsById(id, devApp)
+  }
+
+  @Post('swaps/:id/deposit')
+  @HttpCode(200)
+  @UseGuards(ConnectKeyGuard)
+  postSwapsDeposit(@Param('id') id: string, @Var('devApp') devApp: DevApp, @BodyReader() body: Reader) {
+    return this.svc.postSwapsDeposit(id, devApp, body)
+  }
+
+  @Post('swaps/:id/cancel')
+  @HttpCode(200)
+  @UseGuards(ConnectKeyGuard)
+  postSwapsCancel(@Param('id') id: string, @Var('devApp') devApp: DevApp) {
+    return this.svc.postSwapsCancel(id, devApp)
+  }
+
   @Post('payouts/klyro')
   @HttpCode(200)
   @UseGuards(ConnectKeyGuard)

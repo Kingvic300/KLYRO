@@ -73,6 +73,9 @@ const fmt = (units: string | bigint, decimals: number) => {
   return f ? `${s.slice(0, -decimals)}.${f}` : s.slice(0, -decimals)
 }
 
+/** What Klyro keeps of `units` USDC received: the percentage and the flat fee. */
+export const feeIn = (ctx: Ctx, units: bigint) => (units * BigInt(ctx.cfg.STELLAR_BRIDGE_FEE_BPS)) / 10_000n + BigInt(Math.round(ctx.cfg.CROSS_CHAIN_FLAT_FEE_USDC * 1e6)) * 10n
+
 export function publicIn(o: Record<string, any>) {
   const fee = o.fee_units ? BigInt(o.fee_units) : null
   return {
@@ -105,7 +108,7 @@ export function publicIn(o: Record<string, any>) {
  * address takes any deposit above the bridge's minimum (1Click FLEX_INPUT); the credit is what arrives either way.
  * `viaLink`: someone paying a payment link asked for it, not the wallet's owner.
  */
-export async function quoteIn(ctx: Ctx, address: string, i: { sourceAsset: string; amount?: string; refundTo: string }, viaLink = false) {
+export async function quoteIn(ctx: Ctx, address: string, i: { sourceAsset: string; amount?: string; refundTo: string; slippageBps?: number }, viaLink = false) {
   const why = bridgeOff(ctx)
   if (why) throw unavailable(why, 'bridge_off')
   const n = stellarNet(ctx)!
@@ -122,7 +125,7 @@ export async function quoteIn(ctx: Ctx, address: string, i: { sourceAsset: strin
       dry: false,
       depositMode: 'SIMPLE',
       swapType: flexible ? 'FLEX_INPUT' : 'EXACT_INPUT',
-      slippageTolerance: 100,
+      slippageTolerance: i.slippageBps ?? 100,
       originAsset: src.assetId,
       depositType: 'ORIGIN_CHAIN',
       destinationAsset: usdc,
