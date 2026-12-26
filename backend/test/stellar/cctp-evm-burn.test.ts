@@ -5,7 +5,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { bytesToHex, type Hex } from 'viem'
 import { Keypair } from '@stellar/stellar-sdk'
-import { CCTP_STELLAR_FORWARDER, cctpContractBytes32, cctpForwarderHook } from '@klyro/sdk/verify/evm'
+import { CCTP_STELLAR_FORWARDER, cctpContractBytes32, cctpForwarderHook, cctpMaxFee } from '@klyro/sdk/verify/evm'
 
 const core = { paymasterInvoke: vi.fn(), paymasterTransfer: vi.fn(), read: vi.fn() }
 vi.mock('../../src/service/stellar/core', () => core)
@@ -74,13 +74,24 @@ describe('completeEvmBurn', () => {
   })
 })
 
+describe("Base's fast finality", () => {
+  it('takes a fee up to what was signed, credits the rest, and refuses more', async () => {
+    const max = cctpMaxFee(8453, 10_000_000n)
+    expect(max).toBe(5_000n) // 0.05% of 10 USDC
+    const e = { ...expectMe, maxFee: max }
+    expect(await completeEvmBurn(ctxWith(message({ src: 6, fee: 1_300n })), net as never, 6, '0xburn', e)).toEqual({ hash: 'minthash', stellarUnits: 99_987_000n })
+    await expect(completeEvmBurn(ctxWith(message({ src: 6, fee: max + 1n })), net as never, 6, '0xburn', e)).rejects.toThrow(/different amount/)
+  })
+})
+
 describe('burnOff', () => {
   const c = (over: Record<string, unknown> = {}) => ({ cfg: { CCTP_BURN_FROM: 'monad', STELLAR_NETWORK: 'mainnet', ...over } }) as never
   it('is off unless the network is switched on, on mainnet, and known to the SDK', () => {
     expect(burnOff(c(), 'monad', 143)).toBeNull()
     expect(burnOff(c({ CCTP_BURN_FROM: '' }), 'monad', 143)).toMatch(/not switched on/)
     expect(burnOff(c(), 'base', 8453)).toMatch(/not switched on/)
-    expect(burnOff(c({ CCTP_BURN_FROM: 'base' }), 'base', 8453)).toMatch(/not set up/)
+    expect(burnOff(c({ CCTP_BURN_FROM: 'base' }), 'base', 8453)).toBeNull()
+    expect(burnOff(c({ CCTP_BURN_FROM: 'polygon' }), 'polygon', 137)).toMatch(/not set up/)
     expect(burnOff(c({ STELLAR_NETWORK: 'testnet' }), 'monad', 143)).toMatch(/mainnet only/)
   })
 })

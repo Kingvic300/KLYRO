@@ -86,7 +86,7 @@ export function startWorkers(ctx: Ctx, opts: { relayMs?: number; indexMs?: numbe
   loop('ledger', 10_000, () => ledgerTick(ctx))
   loop('payments', 10_000, () => paymentsTick(ctx))
   loop('cctp', 20_000, () => cctpTick(ctx))
-  loop('cctp-burns', 20_000, () => burnTick(ctx))
+  loop('cctp-burns', 5_000, () => burnTick(ctx))
   loop('bridge-in', 10_000, () => bridgeInTick(ctx))
   loop('gno-bridge', 30_000, () => gnoBridgeTick(ctx))
   loop('gno-desk', 5_000, () => gnoDeskTick(ctx))

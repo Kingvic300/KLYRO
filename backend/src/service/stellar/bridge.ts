@@ -11,6 +11,7 @@
  *
  * 1Click runs on mainnet only, so this is off on testnet. The browser never talks to 1Click.
  */
+import { tellLanded } from './push'
 import { tx } from '../../data/db'
 import { neverPaid, track } from './payouts'
 import type { Ctx } from '../../configuration/context'
@@ -240,6 +241,8 @@ export async function refresh(ctx: Ctx, o: Record<string, any>): Promise<Record<
       [o.id, next, destTx, refund, s.status === 'FAILED' || s.status === 'REFUNDED' ? (s.swapDetails?.refundReason ?? null) : null],
     )
     o = rows[0] ?? o
+    if (rows[0] && next === 'success') void tellLanded(ctx, o.address, { id: o.id, title: `Your ${o.dest_symbol} landed`, body: `${o.amount_in} ${o.asset} arrived as ${o.dest_symbol} on ${CHAINS[o.dest_chain]?.name ?? o.dest_chain}.` })
+    if (rows[0] && next === 'refunding') void tellLanded(ctx, o.address, { id: o.id, title: 'A swap did not finish', body: `Your ${o.asset} is coming back.` })
   }
   if (o.status === 'refunding') return o.origin_chain && o.origin_chain !== 'stellar' ? refundedAtOrigin(ctx, o) : payBack(ctx, o)
   return o

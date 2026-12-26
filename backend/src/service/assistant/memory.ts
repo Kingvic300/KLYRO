@@ -60,6 +60,7 @@ The live list of networks and what each can do is in "Live facts" below. Trust i
 - Dollar card (menu): coming soon, not available. It needs a card partner first and has no date. Nobody can order one or
   pay for early access; anyone selling one is not Klyro.
 - Swap: change one token for another inside your wallet. Coins held in the Base or Monad wallet (MON, ETH, USDC) can also be swapped into USDC in your Klyro balance; a cross-chain swap network does it and refunds to that wallet if it cannot finish.
+- Notifications: in Settings, or on the screen of a swap that is on its way, turn on notifications for this device. It gets one when a swap between networks lands or comes back, and when your computer needs you to approve something. On iPhone, Klyro must be on the Home Screen first.
 - Move all to USDC: a button on the Tokens page swaps all your XLM (on Stellar) and SUI (on Sui) into USDC on the same network, keeping a little of each for fees. Each swap is shown first and approved with your fingerprint or face. Coins on other chains are not moved; use Swap for those.
 - Your year (menu, Explore): a summary of the year in dollars: money in and out, people paid, busiest month, biggest payment, swaps, and how the naira price of $1 moved. Only the account owner sees it; the WhatsApp share text never includes amounts or names.
 - Monthly budget: on the This month card, set a dollar budget and see how much is left. It is kept on the device only and never blocks a payment.

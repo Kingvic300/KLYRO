@@ -26,6 +26,7 @@ import { fromUnits } from './actions'
 import { CHAINS, bridgeOff, catalog, oc } from './bridge'
 import { paymasterTransfer } from './core'
 import { event } from './events'
+import { tellLanded } from './push'
 import { stellarNet, tokens, type StellarDeployment } from './net'
 
 const HORIZON = { mainnet: 'https://horizon.stellar.org', testnet: 'https://horizon-testnet.stellar.org' } as const
@@ -205,6 +206,7 @@ async function credit(ctx: Ctx, n: StellarDeployment, o: Record<string, any>) {
     const sent = await paymasterTransfer(n, tokens(n).USDC.contract, o.address, received - fee, signed)
     const up = await ctx.db.query(`update bridge_in_orders set status = 'credited', credit_tx = $2, fee_units = $3, error = null, updated_at = now() where id = $1 returning *`, [o.id, sent.hash, fee.toString()])
     await event(ctx, { address: o.address, kind: 'bridge', title: `Received ${fromUnits(received - fee)} USDC from ${o.flexible ? '' : `${o.amount_in} `}${o.origin_symbol} on ${CHAINS[o.origin_chain]?.name ?? o.origin_chain}`, detail: { orderId: o.id, from: o.origin_chain }, txHash: sent.hash, status: 'confirmed' })
+    void tellLanded(ctx, o.address, { id: o.id, title: `${fromUnits(received - fee)} USDC landed`, body: `Your ${o.origin_symbol} is now USDC in your balance.` })
     return up.rows[0]
   } catch (e) {
     const msg = (e as Error).message.slice(0, 160)
@@ -346,6 +348,7 @@ export async function refreshIn(ctx: Ctx, o: Record<string, any>): Promise<Recor
   if (next === o.status && (!originTx || originTx === o.origin_tx)) return o
   const error = s.status === 'REFUNDED' ? `Refunded by the bridge to ${o.refund_to}${s.swapDetails?.refundReason ? `: ${s.swapDetails.refundReason}` : ''}.` : s.status === 'INCOMPLETE_DEPOSIT' ? `Less than ${o.flexible ? 'the minimum of ' : ''}${o.amount_in} ${o.origin_symbol} arrived. Send the rest, or the bridge refunds it to ${o.refund_to}.` : s.status === 'FAILED' ? 'The swap failed. The bridge refunds the deposit to your refund address.' : null
   const { rows } = await ctx.db.query(`update bridge_in_orders set status = $2, origin_tx = coalesce($3, origin_tx), error = coalesce($4, error), updated_at = now() where id = $1 returning *`, [o.id, next, originTx, error])
+  if (next === 'refunded' && o.status !== 'refunded') void tellLanded(ctx, o.address, { id: o.id, title: 'A swap did not finish', body: `Your ${o.origin_symbol} went back to where it came from.` })
   return rows[0] ?? o
 }
 

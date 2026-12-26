@@ -197,8 +197,8 @@ export async function balancesOn(n: EvmNet, address: Address) {
 export const expectedGas = (deploying: boolean, calls: number) => BigInt(deploying ? 450_000 : 250_000) + BigInt(calls) * 60_000n
 
 /** Gas limits for one operation: generous, since unused gas is refunded to the paymaster (v0.6). */
-function limits(deploying: boolean, calls: { data: Hex }[]) {
-  const call = 40_000n + calls.reduce((s, c) => s + (c.data === '0x' ? 40_000n : 80_000n), 0n)
+function limits(deploying: boolean, calls: { data: Hex; gas?: bigint }[]) {
+  const call = 40_000n + calls.reduce((s, c) => s + (c.gas ?? (c.data === '0x' ? 40_000n : 80_000n)), 0n)
   return { callGasLimit: call, verificationGasLimit: deploying ? 700_000n : 400_000n, preVerificationGas: 80_000n }
 }
 
@@ -207,7 +207,7 @@ function limits(deploying: boolean, calls: { data: Hex }[]) {
  * when not deployed yet), with Klyro's paymaster signature for `validSecs`. Returns it unsigned by the
  * wallet, with the hash its passkey signs.
  */
-export async function buildOperation(n: EvmNet, sp: Sponsor, address: Address, first: Hex, deployed: boolean, calls: { to: Address; value: bigint; data: Hex }[], validSecs = 300) {
+export async function buildOperation(n: EvmNet, sp: Sponsor, address: Address, first: Hex, deployed: boolean, calls: { to: Address; value: bigint; data: Hex; gas?: bigint }[], validSecs = 300) {
   const c = publicClient(n)
   const callData = calls.length === 1 ? encodeFunctionData({ abi: WALLET_ABI, functionName: 'execute', args: [calls[0].to, calls[0].value, calls[0].data] }) : encodeFunctionData({ abi: WALLET_ABI, functionName: 'executeBatch', args: [calls.map((x) => ({ target: x.to, value: x.value, data: x.data }))] })
   const initCode: Hex = deployed ? '0x' : concat([CB_FACTORY as Address, encodeFunctionData({ abi: FACTORY_ABI, functionName: 'createAccount', args: [[first], 0n] })])

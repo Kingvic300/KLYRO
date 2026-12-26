@@ -217,7 +217,7 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
               <p className="font-medium">{review.preview.title}</p>
               <p className="text-dim">{review.preview.summary}</p>
               {stellarMode ? <p className="font-mono text-xs break-all">{wallet}</p> : <p className="font-mono text-xs break-all">{to}</p>}
-              {stellarMode && <p className="text-xs text-dim">Once sent, this cannot be cancelled. Circle confirms it, then your Stellar balance goes up, usually within a few minutes to an hour.</p>}
+              {stellarMode && <p className="text-xs text-dim">Once sent, this cannot be cancelled. Circle confirms it, then your Stellar balance goes up, usually in about a minute.</p>}
               {other && quote && dest && (
                 <div className="space-y-1 rounded-lg bg-raise p-2.5 text-xs">
                   <p>

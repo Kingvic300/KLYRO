@@ -176,9 +176,35 @@ export const CCTP_STELLAR_DOMAIN = 27
 /** minFinalityThreshold 2000: standard finality, which has no CCTP fee. */
 export const CCTP_STANDARD_FINALITY = 2000
 export const CCTP_STELLAR_FORWARDER = 'CBZL2IH7F6BIDAA3WBNXYKIXSATJGMSW7K5P5MJ6STX5RXN47TZJDF5T'
-export const CCTP_EVM: Record<number, { name: string; usdc: Address; tokenMessenger: Address }> = {
+/** minFinalityThreshold 1000: fast, for a small fee to Circle out of the amount. */
+export const CCTP_FAST_FINALITY = 1000
+/** `maxFeeBps`: the most Circle may keep. Monad is final in seconds, so standard is fast and free; Base's standard takes 15 to 19 minutes. */
+export const CCTP_EVM: Record<number, { name: string; usdc: Address; tokenMessenger: Address; finality: number; maxFeeBps: bigint }> = {
   // Monad mainnet (domain 15)
-  143: { name: 'Monad', usdc: '0x754704Bc059F8C67012fEd69BC8A327a5aafb603', tokenMessenger: '0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d' },
+  143: { name: 'Monad', usdc: '0x754704Bc059F8C67012fEd69BC8A327a5aafb603', tokenMessenger: '0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d', finality: CCTP_STANDARD_FINALITY, maxFeeBps: 0n },
+  // Base mainnet (domain 6). Circle asked 1.3 basis points on 2026-12-26.
+  8453: { name: 'Base', usdc: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', tokenMessenger: '0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d', finality: CCTP_FAST_FINALITY, maxFeeBps: 5n },
+}
+/** The most Circle may keep of a burn of `amount` (6 decimals), rounded up. */
+export const cctpMaxFee = (chainId: number, amount: bigint) => (amount * (CCTP_EVM[chainId]?.maxFeeBps ?? 0n) + 9_999n) / 10_000n
+
+/**
+ * Uniswap v3 on each network, from its own list (developers.uniswap.org, v3 deployments). Fixed here for the same reason as
+ * Circle's: a server that could name the router could send the coins anywhere.
+ */
+export const EVM_DEX: Record<number, { router: Address; quoter: Address; wrapped: Address; tiers: number[] }> = {
+  143: { router: '0xfe31f71c1b106eac32f1a19239c9a9a72ddfb900', quoter: '0x661e93cca42afacb172121ef892830ca3b70f08d', wrapped: '0x3bd359C1119dA7Da1D913D1C4D2B7c461115433A', tiers: [500, 3000] },
+  8453: { router: '0x2626664c2603336E57B271c5C0b26F421741e481', quoter: '0x3d4e44Eb1374240CE5F1B871ab261CD16335B76a', wrapped: '0x4200000000000000000000000000000000000006', tiers: [100, 500, 3000] },
+}
+const ROUTER = parseAbi(['function exactInputSingle((address tokenIn, address tokenOut, uint24 fee, address recipient, uint256 amountIn, uint256 amountOutMinimum, uint160 sqrtPriceLimitX96) params) payable returns (uint256 amountOut)'])
+
+/** Swaps `amountIn` of the network's coin for at least `minOut` USDC, paid to the wallet itself. */
+export function swapToUsdcCall(chainId: number, amountIn: bigint, minOut: bigint, tier: number, wallet: string): { target: Address; value: bigint; data: Hex } {
+  const dex = EVM_DEX[chainId]
+  const net = CCTP_EVM[chainId]
+  if (!dex || !net || !dex.tiers.includes(tier)) throw new PayloadMismatch('Swapping this way is not available on that network. Nothing was signed.')
+  if (amountIn <= 0n || minOut <= 0n) throw new PayloadMismatch('Nothing to swap. Nothing was signed.')
+  return { target: getAddress(dex.router), value: amountIn, data: encodeFunctionData({ abi: ROUTER, functionName: 'exactInputSingle', args: [{ tokenIn: dex.wrapped, tokenOut: net.usdc, fee: tier, recipient: getAddress(wallet), amountIn, amountOutMinimum: minOut, sqrtPriceLimitX96: 0n }] }) }
 }
 const MESSENGER = parseAbi(['function depositForBurnWithHook(uint256 amount, uint32 destinationDomain, bytes32 mintRecipient, address burnToken, bytes32 destinationCaller, uint256 maxFee, uint32 minFinalityThreshold, bytes hookData)'])
 const APPROVE = parseAbi(['function approve(address spender, uint256 amount) returns (bool)'])
@@ -209,7 +235,7 @@ export function cctpBurnCalls(chainId: number, amount: bigint, recipient: string
     {
       target: net.tokenMessenger,
       value: 0n,
-      data: encodeFunctionData({ abi: MESSENGER, functionName: 'depositForBurnWithHook', args: [amount, CCTP_STELLAR_DOMAIN, forwarder, net.usdc, forwarder, 0n, CCTP_STANDARD_FINALITY, cctpForwarderHook(recipient)] }),
+      data: encodeFunctionData({ abi: MESSENGER, functionName: 'depositForBurnWithHook', args: [amount, CCTP_STELLAR_DOMAIN, forwarder, net.usdc, forwarder, cctpMaxFee(chainId, amount), net.finality, cctpForwarderHook(recipient)] }),
     },
   ]
 }
@@ -249,4 +275,39 @@ export function checkEvmBurn(c: EvmBurnCheck): void {
   if (!same(charge.target, net!.usdc) || charge.value !== 0n) fail('The fee is not a USDC payment')
   const d = decodeFunctionData({ abi: ERC20, data: charge.data })
   if (d.functionName !== 'transfer' || (d.args[1] as bigint) !== fee) fail('The fee differs from the one shown')
+}
+
+export interface EvmSwapBurnCheck extends Omit<EvmBurnCheck, 'fee'> {
+  /** How much of the network's own coin to swap, as asked. `amount` is the USDC the review said would reach Stellar. */
+  swap: string
+  /** The pool the review used. */
+  tier: number
+  /** The fee the review showed, in the network's own coin. */
+  fee: string
+  native: string
+  /** The wallet the operation must spend from. */
+  sender: string
+}
+
+/**
+ * The operation must be exactly: swap the asked amount of the network's coin for at least `amount` USDC paid to this wallet,
+ * burn exactly `amount` for the Stellar recipient, and pay Klyro's fee in the coin. Nothing else, in that order, byte for byte.
+ */
+export function checkEvmSwapBurn(c: EvmSwapBurnCheck): void {
+  if (!CCTP_EVM[c.chainId] || !EVM_DEX[c.chainId]) fail('Swapping this way is not available on that network')
+  const { sender, payload } = inspect(c)
+  const amount = parseUnits(c.amount, 6)
+  const swap = parseUnits(c.swap, 18)
+  const fee = parseUnits(c.fee, 18)
+  // Klyro's percentage is part of this fee, so the ceiling grows with the amount.
+  const cap = EVM_MAX_FEE[c.native as keyof typeof EVM_MAX_FEE]
+  if (!cap || fee > parseUnits(cap, 18) + swap / 100n) fail(`The ${c.native} fee is too high`)
+  const want = [swapToUsdcCall(c.chainId, swap, amount, c.tier, sender), ...cctpBurnCalls(c.chainId, amount, c.recipient)]
+  if (payload.length !== 4) fail('The transaction is not exactly a swap, a USDC burn and the fee')
+  for (let i = 0; i < 3; i++) {
+    const got = payload[i]!
+    if (!same(got.target, want[i]!.target) || got.value !== want[i]!.value || !same(got.data, want[i]!.data)) fail('The transaction does not swap and send exactly what was asked')
+  }
+  const charge = payload[3]!
+  if (charge.data !== '0x' || charge.value !== fee) fail('The fee differs from the one shown')
 }

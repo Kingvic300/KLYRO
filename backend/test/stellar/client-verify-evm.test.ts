@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { Keypair } from '@stellar/stellar-sdk'
 import { encodeFunctionData, parseAbi, parseUnits, type Address, type Hex } from 'viem'
 import { entryPoint06Address, getUserOperationHash } from 'viem/account-abstraction'
-import { CCTP_EVM, CCTP_STELLAR_DOMAIN, CCTP_STELLAR_FORWARDER, cctpBurnCalls, cctpContractBytes32, cctpForwarderHook, checkEvmBurn, checkEvmOwners, checkEvmSend } from '@klyro/sdk/verify/evm'
+import { CCTP_EVM, CCTP_STELLAR_DOMAIN, CCTP_STELLAR_FORWARDER, cctpBurnCalls, cctpContractBytes32, cctpForwarderHook, checkEvmBurn, checkEvmOwners, checkEvmSend, checkEvmSwapBurn, EVM_DEX, swapToUsdcCall } from '@klyro/sdk/verify/evm'
 import { addressOwner, ownerSync, transferCall, WALLET_ABI, type EvmNet } from '../../src/gateway/evm-wallet'
 
 const addr = (c: string) => `0x${c.repeat(40)}` as Address
@@ -147,7 +147,44 @@ describe('checkEvmBurn (USDC from Monad to Stellar through Circle)', () => {
     expect(burn([...ownerSync(me, [owner('a'), owner('b')], [owner('a')], owner('a')), ...burnCalls(), fee()])).toThrow(/removes/)
     expect(burn([...burnCalls(), fee()], { challenge: `0x${'0'.repeat(64)}` })).toThrow(/does not match/)
     expect(burn([...burnCalls(), fee()], {}, '0x')).toThrow(/gas/)
-    expect(burn([...burnCalls(), fee()], { chainId: 8453 })).toThrow(/not available/)
+    expect(burn([...burnCalls(), fee()], { chainId: 137 })).toThrow(/not available/)
     expect(burn([...burnCalls(), fee()], { recipient: '0x1234' })).toThrow(/Stellar address/)
+  })
+})
+
+describe('checkEvmSwapBurn (MON or ETH to USDC on Stellar in one operation)', () => {
+  const at = (c: { target: Address; value: bigint; data: Hex }): Call => ({ to: c.target, value: c.value, data: c.data })
+  const swap = (o: { chain?: number; in?: string; out?: string; tier?: number; to?: Address } = {}) => at(swapToUsdcCall(o.chain ?? MONAD, parseUnits(o.in ?? '2000', 18), parseUnits(o.out ?? '10', 6), o.tier ?? 3000, o.to ?? me))
+  const coin = (x = '16'): Call => ({ to: fees, value: parseUnits(x, 18), data: '0x' })
+  const asked = { chainId: MONAD, swap: '2000', amount: '10', tier: 3000, recipient: GOOD_STELLAR, sender: me, fee: '16', native: 'MON', owners: [owner('a'), owner('b')] }
+  const run = (calls: Call[], more: object = {}, chain = MONAD) => () => checkEvmSwapBurn({ ...asked, ...prepared(calls, undefined, chain), ...more })
+  it('accepts the swap, the burn and the fee, on Monad and on Base', () => {
+    expect(run([swap(), ...burnCalls(), coin()])).not.toThrow()
+    const base = [swap({ chain: 8453, in: '0.01', tier: 100 }), ...cctpBurnCalls(8453, parseUnits('10', 6), GOOD_STELLAR).map(at), coin('0.0001')]
+    expect(run(base, { chainId: 8453, swap: '0.01', tier: 100, fee: '0.0001', native: 'ETH' }, 8453)).not.toThrow()
+  })
+  it('refuses USDC paid to someone else, a lower minimum, another amount, pool, router or Stellar account', () => {
+    expect(run([swap({ to: mallory }), ...burnCalls(), coin()])).toThrow(/exactly what was asked/)
+    expect(run([swap({ out: '1' }), ...burnCalls(), coin()])).toThrow(/exactly what was asked/)
+    expect(run([swap({ in: '3000' }), ...burnCalls(), coin()])).toThrow(/exactly what was asked/)
+    expect(run([swap({ tier: 500 }), ...burnCalls(), coin()])).toThrow(/exactly what was asked/)
+    expect(run([{ ...swap(), to: mallory }, ...burnCalls(), coin()])).toThrow(/exactly what was asked/)
+    expect(run([swap(), ...burnCalls('10', OTHER_STELLAR), coin()])).toThrow(/exactly what was asked/)
+    expect(run([swap(), ...burnCalls('9'), coin()])).toThrow(/exactly what was asked/)
+  })
+  it('refuses extra or missing calls, another wallet, pool or network, and a fee that differs or is too high', () => {
+    expect(run([swap(), ...burnCalls()])).toThrow(/not exactly a swap/)
+    expect(run([swap(), ...burnCalls(), coin(), coin()])).toThrow(/not exactly a swap/)
+    expect(run([...burnCalls(), swap(), coin()])).toThrow(/exactly what was asked/)
+    expect(run([swap(), ...burnCalls(), coin('17')])).toThrow(/fee differs/)
+    expect(run([swap(), ...burnCalls(), fee()])).toThrow(/fee differs/)
+    expect(run([swap(), ...burnCalls(), coin('41')], { fee: '41' })).toThrow(/too high/) // the most is 20 MON + 1%
+    expect(run([swap(), ...burnCalls(), coin()], { sender: mallory })).toThrow(/different wallet/)
+    expect(run([swap(), ...burnCalls(), coin()], { tier: 10_000 })).toThrow(/not available/)
+    expect(run([swap(), ...burnCalls(), coin()], { chainId: 137 })).toThrow(/not available/)
+  })
+  it('uses the addresses Uniswap publishes', () => {
+    expect(EVM_DEX[143]!.router).toBe('0xfe31f71c1b106eac32f1a19239c9a9a72ddfb900')
+    expect(EVM_DEX[8453]!.router).toBe('0x2626664c2603336E57B271c5C0b26F421741e481')
   })
 })

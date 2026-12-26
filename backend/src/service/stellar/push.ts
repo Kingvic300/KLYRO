@@ -1,7 +1,7 @@
 /**
- * Web Push for approval requests: when a computer asks this wallet's phone to approve something,
+ * Web Push: when a computer asks this wallet's phone to approve something, and when a slow swap lands or comes back,
  * every browser the wallet turned notifications on in gets one, even with Klyro closed. Tapping it
- * opens the request (/app?approve=…). Off when the VAPID keys are not configured.
+ * opens the request (/app?approve=…) or the history. Off when the VAPID keys are not configured.
  */
 import webpush from 'web-push'
 import type { Ctx } from '../../configuration/context'
@@ -69,4 +69,9 @@ export async function pushTo(ctx: Ctx, address: string, msg: { title: string; bo
       }
     }),
   )
+}
+
+/** A swap between networks landed, or came back. Never throws. `id` is the order's, so one order shows once. */
+export async function tellLanded(ctx: Ctx, address: string, m: { id: string; title: string; body: string }) {
+  await pushTo(ctx, address, { title: m.title, body: m.body, url: '/app/history', tag: `landed-${m.id}`, ttl: 86_400 }).catch((e) => ctx.log.warn({ order: m.id, err: (e as Error).message }, 'landed notification failed'))
 }

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import webpush from 'web-push'
 import { createDb } from '../../src/data/db'
 import { migrate } from '../../src/data/migrate'
-import { checkEndpoint, pushTo, removePushSubscription, savePushSubscription } from '../../src/service/stellar/push'
+import { checkEndpoint, pushTo, tellLanded, removePushSubscription, savePushSubscription } from '../../src/service/stellar/push'
 import type { Ctx } from '../../src/configuration/context'
 
 const db = createDb(process.env.TEST_DATABASE_URL ?? 'postgres://localhost/klyro_test', 2)
@@ -51,5 +51,14 @@ describe('approval push', () => {
     expect(rows).toHaveLength(9)
     await removePushSubscription(ctx, A, sub(10).endpoint)
     expect((await db.query('select 1 from stellar_push_subscriptions where address = $1', [A])).rows).toHaveLength(8)
+  })
+
+  it('says once per order that a swap landed, and never throws', async () => {
+    const send = vi.spyOn(webpush, 'sendNotification').mockResolvedValue({ statusCode: 201, body: '', headers: {} })
+    send.mockClear()
+    await savePushSubscription(ctx, A, sub(20))
+    await tellLanded(ctx, A, { id: 'cb_1', title: '10 USDC landed', body: 'Your MON is now USDC in your balance.' })
+    expect(JSON.parse(String(send.mock.calls[0]![1]))).toMatchObject({ title: '10 USDC landed', tag: 'landed-cb_1', url: '/app/history' })
+    await expect(tellLanded({ ...ctx, db: { query: () => Promise.reject(new Error('down')) } } as never, A, { id: 'x', title: '', body: '' })).resolves.toBeUndefined()
   })
 })

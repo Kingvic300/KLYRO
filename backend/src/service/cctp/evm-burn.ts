@@ -1,16 +1,18 @@
 /**
- * USDC from a person's own EVM wallet (Monad) to their Klyro account on Stellar, through Circle CCTP: no bridge fee.
+ * USDC from a person's own EVM wallet (Monad, Base) to their Klyro account on Stellar, through Circle CCTP: no bridge fee.
  *
  *   1. The wallet's passkey signs one operation: approve exactly the amount, burn it for the person's own Stellar account
  *      through Circle's forwarder, pay Klyro's fee. The phone refuses anything else (@klyro/sdk/verify/evm checkEvmBurn).
+ *      A swap (MON or ETH to USDC, on that network's Uniswap) can come first in the same operation (checkEvmSwapBurn).
  *   2. After the burn is sent, it is recorded here (the transaction hash is what Circle's attestation is looked up by).
  *   3. burnTick waits for Circle's attestation, checks the message is exactly this burn, and submits the mint; Circle's
  *      forwarder mints and credits the Stellar account in one step. Klyro holds none of the money at any point.
  */
-import { CCTP_EVM } from '@klyro/sdk/verify/evm'
+import { CCTP_EVM, cctpMaxFee } from '@klyro/sdk/verify/evm'
 import type { Ctx } from '../../configuration/context'
 import { randomToken } from '../../utils/encoding'
 import { event } from '../stellar/events'
+import { tellLanded } from '../stellar/push'
 import { stellarNet } from '../stellar/net'
 import { fromUnits } from '../stellar/actions'
 import { completeEvmBurn, DOMAIN } from './cctp'
@@ -27,13 +29,14 @@ export function burnOff(ctx: Ctx, network: string, chainId: number): string | nu
   return null
 }
 
-const SOURCE_DOMAIN: Record<string, number> = { monad: DOMAIN.monad }
+const SOURCE: Record<string, { domain: number; chainId: number; name: string }> = { monad: { domain: DOMAIN.monad, chainId: 143, name: 'Monad' }, base: { domain: DOMAIN.base, chainId: 8453, name: 'Base' } }
+const nameOf = (network: string) => SOURCE[network]?.name ?? network
 const MAX_ATTEMPTS = 8
 
-export async function recordBurn(ctx: Ctx, o: { address: string; network: string; amount: string; burnTx: string }) {
+export async function recordBurn(ctx: Ctx, o: { address: string; network: string; amount: string; burnTx: string; from?: { amount: string; asset: string } }) {
   const id = `cb_${randomToken(8)}`
-  await ctx.db.query(`insert into cctp_burns (id, address, network, amount, burn_tx) values ($1,$2,$3,$4,$5) on conflict (burn_tx) do nothing`, [id, o.address, o.network, o.amount, o.burnTx])
-  await event(ctx, { address: o.address, kind: 'bridge', title: `Sending ${o.amount} USDC from ${o.network === 'monad' ? 'Monad' : o.network} to your Stellar account`, detail: { burnTx: o.burnTx, via: 'circle' } }).catch(() => null)
+  await ctx.db.query(`insert into cctp_burns (id, address, network, amount, burn_tx, from_amount, from_asset) values ($1,$2,$3,$4,$5,$6,$7) on conflict (burn_tx) do nothing`, [id, o.address, o.network, o.amount, o.burnTx, o.from?.amount ?? null, o.from?.asset ?? null])
+  await event(ctx, { address: o.address, kind: 'bridge', title: o.from ? `Swapped ${o.from.amount} ${o.from.asset} on ${nameOf(o.network)} to ${o.amount} USDC` : `Sending ${o.amount} USDC from ${nameOf(o.network)} to your Stellar account`, detail: { burnTx: o.burnTx, via: 'circle' } }).catch(() => null)
 }
 
 export function publicBurn(o: Record<string, any>) {
@@ -41,6 +44,7 @@ export function publicBurn(o: Record<string, any>) {
     id: o.id,
     network: o.network,
     amount: o.amount,
+    from: o.from_amount ? { amount: o.from_amount as string, asset: o.from_asset as string } : null,
     status: o.status as 'burning' | 'minting' | 'minted' | 'failed',
     burnTx: o.burn_tx,
     mintTx: o.mint_tx ?? null,
@@ -76,22 +80,25 @@ export async function burnTick(ctx: Ctx) {
       break
     }
   }
+  // A mint cut off by a restart is tried again. Circle's message can be used once, so it can never pay twice.
+  await ctx.db.query(`update cctp_burns set status = 'burning', updated_at = now() where status = 'minting' and updated_at < now() - interval '5 minutes'`)
   const { rows } = await ctx.db.query(`select * from cctp_burns where status = 'burning' and created_at > now() - interval '7 days' order by created_at limit 20`)
   for (const o of rows) {
-    const domain = SOURCE_DOMAIN[o.network]
-    if (domain === undefined) continue
+    const src = SOURCE[o.network]
+    if (!src) continue
     try {
       // Claim it first: two workers must never both submit the mint.
       const claimed = await ctx.db.query(`update cctp_burns set status = 'minting', attempts = attempts + 1, updated_at = now() where id = $1 and status = 'burning' returning *`, [o.id])
       if (!claimed.rows[0]) continue
-      const done = await completeEvmBurn(ctx, n, domain, o.burn_tx, { cctpUnits: toCctpUnits(o.amount), recipient: o.address })
+      const done = await completeEvmBurn(ctx, n, src.domain, o.burn_tx, { cctpUnits: toCctpUnits(o.amount), recipient: o.address, maxFee: cctpMaxFee(src.chainId, toCctpUnits(o.amount)) })
       if (!done) {
         // Circle has not attested yet: back to waiting (not counted as a failure).
         await ctx.db.query(`update cctp_burns set status = 'burning', attempts = attempts - 1, updated_at = now() where id = $1`, [o.id])
         continue
       }
       await ctx.db.query(`update cctp_burns set status = 'minted', mint_tx = $2, minted_units = $3, error = null, updated_at = now() where id = $1`, [o.id, done.hash, done.stellarUnits.toString()])
-      await event(ctx, { address: o.address, kind: 'bridge', title: `Received ${fromUnits(done.stellarUnits)} USDC from ${o.network === 'monad' ? 'Monad' : o.network}`, detail: { burnTx: o.burn_tx, mintTx: done.hash, via: 'circle' } }).catch(() => null)
+      await event(ctx, { address: o.address, kind: 'bridge', title: `Received ${fromUnits(done.stellarUnits)} USDC from ${src.name}`, detail: { burnTx: o.burn_tx, mintTx: done.hash, via: 'circle' } }).catch(() => null)
+      void tellLanded(ctx, o.address, { id: o.id, title: `${fromUnits(done.stellarUnits)} USDC landed`, body: o.from_amount ? `Your ${o.from_amount} ${o.from_asset} is now USDC in your balance.` : `It came from your ${src.name} wallet.` })
     } catch (e) {
       const msg = (e as Error).message.slice(0, 220)
       const tries = Number(o.attempts ?? 0) + 1

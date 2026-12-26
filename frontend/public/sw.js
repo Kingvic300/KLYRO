@@ -1,4 +1,4 @@
-/* Klyro service worker: approval notifications only. It caches nothing and never touches requests. */
+/* Klyro service worker: approval and money-landed notifications only. It caches nothing and never touches requests. */
 self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()))
 
@@ -14,7 +14,8 @@ self.addEventListener('push', (e) => {
       body: d.body || 'Something needs your approval.',
       tag: d.tag || 'klyro',
       renotify: true,
-      requireInteraction: true,
+      // An approval waits for an answer; news that money landed does not.
+      requireInteraction: !String(d.tag || '').startsWith('landed-'),
       icon: '/logo/logo-icon-192.png',
       badge: '/logo/logo-icon-192.png',
       data: { url: d.url || '/app' },

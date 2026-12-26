@@ -187,13 +187,13 @@ export async function completeToBase(ctx: Ctx, w: BaseWallet, n: StellarDeployme
  * Mints a burn a person made from their own EVM wallet. The attested message must be exactly what the app recorded: to Stellar,
  * minted and forwarded by Circle's forwarder, for this amount and this Stellar account. Null while Circle has not attested yet.
  */
-export async function completeEvmBurn(ctx: Ctx, n: StellarDeployment, sourceDomain: number, burnTx: string, expect: { cctpUnits: bigint; recipient: string }) {
+export async function completeEvmBurn(ctx: Ctx, n: StellarDeployment, sourceDomain: number, burnTx: string, expect: { cctpUnits: bigint; recipient: string; maxFee?: bigint }) {
   const a = await attestation(ctx, n.name, sourceDomain, burnTx)
   if (!a) return null
   const fwd = contractBytes32(STELLAR_CCTP[n.name].forwarder)
   const p = a.parsed
   if (p.sourceDomain !== sourceDomain || p.destinationDomain !== DOMAIN.stellar || p.mintRecipient !== fwd || p.destinationCaller !== fwd) throw new Error(`attested message for ${burnTx} is not a transfer through Circle's Stellar forwarder`)
-  if (p.amount !== expect.cctpUnits || p.feeExecuted !== 0n) throw new Error(`attested message for ${burnTx} has a different amount than the burn recorded`)
+  if (p.amount !== expect.cctpUnits || p.feeExecuted > (expect.maxFee ?? 0n)) throw new Error(`attested message for ${burnTx} has a different amount than the burn recorded`)
   if (p.hookData.toLowerCase() !== forwarderHook(expect.recipient).toLowerCase()) throw new Error(`attested message for ${burnTx} credits a different Stellar account`)
   const sent = await mintAndForward(n, a)
   return { hash: sent.hash, stellarUnits: toStellar(p.amount - p.feeExecuted) }

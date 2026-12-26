@@ -1140,6 +1140,20 @@ export interface EvmPrepared {
   op?: Record<string, string>
   blocked: boolean
   preview: { title: string; summary: string; risks: { level: 'info' | 'warn' | 'block'; code: string; title: string; explain: string }[]; fee: { amount: string; asset: string; usd: number } }
+  /** A swap to USDC on the network itself: what is burned to Stellar, its pool, and the least and likeliest USDC. */
+  swap?: { minOut: string; tier: number; least: string; expected: string }
+}
+export interface EvmBurn {
+  id: string
+  network: string
+  amount: string
+  from: { amount: string; asset: string } | null
+  status: 'burning' | 'minting' | 'minted' | 'failed'
+  burnTx: string
+  mintTx: string | null
+  received: string | null
+  note: string | null
+  createdAt: string
 }
 
 export const evmWallet = {
@@ -1148,7 +1162,7 @@ export const evmWallet = {
   prepare: (body: { wallet: string; publicKey: string; network: string; to?: string; asset: EvmAsset; amount: string; burn?: { recipient: string } }) => call<EvmPrepared>('POST', '/v1/evm/wallet/prepare', body),
   submit: (id: string, publicKey: string, assertion: Record<string, string>) => call<{ hash: string; explorer: string }>('POST', '/v1/evm/wallet/submit', { id, publicKey, assertion }),
   /** USDC sent here from an EVM wallet through Circle, and where each one is. */
-  burns: (address: string) => call<{ items: { id: string; network: string; amount: string; status: 'burning' | 'minting' | 'minted' | 'failed'; burnTx: string; mintTx: string | null; received: string | null; note: string | null; createdAt: string }[] }>('GET', `/v1/stellar/accounts/${address}/evm/burns`, undefined, true),
+  burns: (address: string) => call<{ items: EvmBurn[] }>('GET', `/v1/stellar/accounts/${address}/evm/burns`, undefined, true),
 }
 
 /** The wallet's passkeys, read from Stellar by this device, as the EVM wallet's owners (0x + x + y). */
@@ -1161,14 +1175,17 @@ export async function passkeyOwners(wallet: string): Promise<string[]> {
 
 /** Checks the operation on this device against what was asked and the passkeys on Stellar, then signs and sends it. */
 /** `burn`: USDC to this wallet's own Stellar account through Circle. The recipient is this device's own account, never the server's word. */
-export async function sendEvm(p: EvmPrepared, asked: { network: EvmNetwork; to?: string; asset: EvmAsset; amount: string; burn?: boolean }) {
+export async function sendEvm(p: EvmPrepared, asked: { network: EvmNetwork; to?: string; asset: EvmAsset; amount: string; burn?: boolean; /** This wallet's address there, for a swap. */ from?: string }) {
   const rec = myPasskey()
   const wallet = myAddress()
   if (!rec || !wallet) throw new StellarError('This device has no fingerprint or face sign-in for Klyro.', 'no_passkey', 400)
   if (!p.id || !p.challenge || !p.op) throw new StellarError('This request cannot be checked on this device. Update Klyro and try again.', 'unverifiable', 400)
-  const [{ checkEvmSend, checkEvmBurn }, owners] = await Promise.all([import('@klyro/sdk/verify/evm'), passkeyOwners(wallet)])
+  const [{ checkEvmSend, checkEvmBurn, checkEvmSwapBurn }, owners] = await Promise.all([import('@klyro/sdk/verify/evm'), passkeyOwners(wallet)])
   try {
-    if (asked.burn) checkEvmBurn({ op: p.op, chainId: asked.network.chainId, challenge: p.challenge, amount: asked.amount, recipient: wallet, fee: p.preview.fee.amount, owners })
+    if (asked.burn && asked.asset === 'native') {
+      if (!p.swap || !asked.from) throw new Error('This swap cannot be checked on this device. Nothing was signed.')
+      checkEvmSwapBurn({ op: p.op, chainId: asked.network.chainId, challenge: p.challenge, swap: asked.amount, amount: p.swap.minOut, tier: p.swap.tier, recipient: wallet, sender: asked.from, fee: p.preview.fee.amount, native: asked.network.native, owners })
+    } else if (asked.burn) checkEvmBurn({ op: p.op, chainId: asked.network.chainId, challenge: p.challenge, amount: asked.amount, recipient: wallet, fee: p.preview.fee.amount, owners })
     else checkEvmSend({ op: p.op, chainId: asked.network.chainId, challenge: p.challenge, to: asked.to!, asset: asked.asset, amount: asked.amount, native: asked.network.native, usdc: asked.network.usdc, fee: p.preview.fee.amount, owners })
   } catch (e) {
     throw new StellarError((e as Error).message, 'payload_mismatch', 400)

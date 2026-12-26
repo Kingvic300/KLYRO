@@ -2,16 +2,18 @@
  * Swap a coin the wallet holds on an EVM network (MON on Monad, ETH on Base, USDC there) into USDC in the Klyro account.
  * The bridge (NEAR Intents 1Click) gives a one-time address; the EVM wallet pays it after this device checks the send;
  * refunds go back to the same EVM wallet. Klyro credits only the USDC Stellar shows arrived.
+ * Where Circle is switched on, the coin is swapped on its own network and the USDC sent through Circle instead, in one
+ * operation; the bridge is used when that has no fair price.
  */
 import { useEffect, useState } from 'react'
 import { CheckCircle2 } from 'lucide-react'
 import { maxSpend } from '../lib/max'
-import { COINGECKO, evmWallet, market, myAddress, receiveCrypto, sendEvm, type EvmAsset, type EvmNetwork, type EvmPrepared, type ReceiveOrder, type ReceiveSource } from '../lib/stellar'
+import { COINGECKO, evmWallet, market, myAddress, receiveCrypto, sendEvm, StellarError, type EvmAsset, type EvmNetwork, type EvmPrepared, type ReceiveOrder, type ReceiveSource } from '../lib/stellar'
 import { useStore } from '../lib/store'
 import { Side } from '../pages/app/Swap'
 import { bridgeWait } from '../lib/wait'
 import { Spin } from './Spin'
-import { SwapSteps } from './SwapSteps'
+import { CircleIn, SwapSteps } from './SwapSteps'
 import { toast } from './Toast'
 import { Button, Panel } from './ui'
 
@@ -37,7 +39,12 @@ export function HeldSwap({ coin, onPick, onDone }: { coin: HeldCoin; onPick: () 
   const [review, setReview] = useState<EvmPrepared | null>(null)
   const [sent, setSent] = useState(false)
   const [busy, setBusy] = useState(false)
-  const most = Number(maxSpend(coin.balance, coin.symbol, coin.network.id))
+  // Straight to the balance through Circle: `hash` once it is sent.
+  const [direct, setDirect] = useState<EvmPrepared | null>(null)
+  const [hash, setHash] = useState<string | null>(null)
+  const kept = Number(maxSpend(coin.balance, coin.symbol, coin.network.id))
+  // Klyro's fee is added to a swap made on the coin's own network, so the whole balance cannot be swapped.
+  const most = coin.network.toStellar && coin.asset === 'native' && usd ? Math.max(0, Math.floor(((kept - 0.1 / usd) / 1.004) * 1e6) / 1e6) : kept
   const want = Number(amount) || 0
   const over = want > most
 
@@ -53,11 +60,19 @@ export function HeldSwap({ coin, onPick, onDone }: { coin: HeldCoin; onPick: () 
     return () => clearInterval(t)
   }, [live, order?.id, wallet]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const edit = (v: string) => (setAmount(v), setReview(null), setOrder(null))
+  const edit = (v: string) => (setAmount(v), setReview(null), setOrder(null), setDirect(null))
   async function prepare() {
     if (!rec) return
     setBusy(true)
     try {
+      if (coin.network.toStellar) {
+        const d = await evmWallet.prepare({ wallet, publicKey: rec.publicKey, network: coin.network.id, asset: coin.asset, amount, burn: { recipient: wallet } }).catch((e: unknown) => {
+          // No fair price there now: the bridge below can still do it.
+          if (e instanceof StellarError && ['no_route', 'poor_price', 'cctp_off'].includes(e.code)) return null
+          throw e
+        })
+        if (d) return setDirect(d)
+      }
       const { order: o } = await receiveCrypto.create(wallet, { sourceAsset: coin.source.assetId, amount, refundTo: coin.from })
       // What came back must be this wallet's own refund address, this amount, and an address it can pay.
       if (o.refundTo.toLowerCase() !== coin.from.toLowerCase() || Number(o.amount) !== want || !/^0x[0-9a-fA-F]{40}$/.test(o.deposit.address) || o.deposit.memo)
@@ -68,6 +83,18 @@ export function HeldSwap({ coin, onPick, onDone }: { coin: HeldCoin; onPick: () 
     } catch (e) {
       toast.error('No price', (e as Error).message)
     } finally {
+      setBusy(false)
+    }
+  }
+  async function confirmDirect() {
+    if (!direct) return
+    setBusy(true)
+    try {
+      setHash((await sendEvm(direct, { network: coin.network, asset: coin.asset, amount, burn: true, from: coin.from })).hash)
+    } catch (e) {
+      toast.error('Not swapped', (e as Error).message)
+    } finally {
+      setDirect(null)
       setBusy(false)
     }
   }
@@ -86,6 +113,7 @@ export function HeldSwap({ coin, onPick, onDone }: { coin: HeldCoin; onPick: () 
     }
   }
 
+  if (hash) return <CircleIn hash={hash} symbol={coin.symbol} network={coin.network.name} onDone={onDone} />
   if (sent && order)
     return (
       <Panel label={`${coin.symbol} to USDC`}>
@@ -135,15 +163,44 @@ export function HeldSwap({ coin, onPick, onDone }: { coin: HeldCoin; onPick: () 
           asset="USDC"
           value={
             <span className="min-w-0 flex-1 truncate font-display text-4xl font-semibold tracking-tight">
-              {order ? order.expectedUsdc : usd && want ? `≈ ${(want * usd).toFixed(2)}` : '0'}
+              {direct?.swap ? direct.swap.least : order ? order.expectedUsdc : usd && want ? `≈ ${(want * usd).toFixed(2)}` : '0'}
             </span>
           }
         />
         <p className="text-xs text-dim">
-          From your {coin.network.name} wallet, into your Klyro balance as USDC on Stellar. A cross-chain swap network does the swap; if it can't finish, your {coin.symbol} goes back to your {coin.network.name} wallet.
+          From your {coin.network.name} wallet, into your Klyro balance as USDC on Stellar. {coin.network.toStellar ? (coin.asset === 'native' ? `It is swapped on ${coin.network.name} and sent through Circle in one step. If the swap can't be made, nothing leaves your wallet.` : 'It is sent through Circle.') : `A cross-chain swap network does the swap; if it can't finish, your ${coin.symbol} goes back to your ${coin.network.name} wallet.`}
         </p>
         {over && <p className="rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">{want <= Number(coin.balance) ? `Keep a little ${coin.symbol} for the network fee: swap at most ${most}.` : `You have ${coin.balance} ${coin.symbol}.`}</p>}
-        {review && order ? (
+        {direct ? (
+          <div className="space-y-2 rounded-2xl border border-line p-4 text-sm">
+            <p className="font-medium">
+              {direct.swap ? 'Swap' : 'Move'} {amount} {coin.symbol} from {coin.network.name}
+            </p>
+            {direct.swap && (
+              <p>
+                You get at least <b>{direct.swap.least} USDC</b> in your balance, in about a minute. If the price gives you more, the extra stays as USDC in your {coin.network.name} wallet.
+              </p>
+            )}
+            <p className="text-dim">
+              Fees: {direct.preview.fee.amount} {direct.preview.fee.asset} (about ${direct.preview.fee.usd.toFixed(2)}), {direct.swap ? "Klyro's fee and the network fee, on top of what you swap" : 'the network fee'}.
+            </p>
+            {direct.preview.risks.map((r) => (
+              <p key={r.code} className={r.level === 'block' ? 'text-bad' : 'text-warn'}>
+                {r.title}: {r.explain}
+              </p>
+            ))}
+            <p className="text-xs text-dim">Once sent, this can't be cancelled. Your Klyro spending limits and lock do not apply on {coin.network.name}.</p>
+            <div className="flex gap-2">
+              <Button variant="quiet" disabled={busy} onClick={() => setDirect(null)}>
+                Cancel
+              </Button>
+              <Button variant="primary" className="flex-1" disabled={busy || direct.blocked} onClick={confirmDirect}>
+                {busy && <Spin className="size-4" />}
+                {direct.blocked ? 'Blocked' : 'Confirm with fingerprint or face'}
+              </Button>
+            </div>
+          </div>
+        ) : review && order ? (
           <div className="space-y-2 rounded-2xl border border-line p-4 text-sm">
             <p className="font-medium">
               Swap {amount} {coin.symbol} on {coin.network.name}

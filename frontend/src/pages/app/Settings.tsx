@@ -391,7 +391,7 @@ function ApprovalPushRow() {
       } else {
         await enablePush()
         setOn(true)
-        toast.success('Approval notifications on', 'When your computer asks, this device gets a notification.')
+        toast.success('Notifications on', 'This device gets one when a swap lands, or your computer asks you to approve.')
       }
     } catch (e) {
       toast.error('Could not turn on notifications', (e as Error).message)
@@ -402,8 +402,8 @@ function ApprovalPushRow() {
   return (
     <Row
       icon={Smartphone}
-      title="Approval requests"
-      sub={on ? 'A notification here when your computer asks you to approve' : 'Get a notification when your computer needs you to approve'}
+      title="Notifications on this device"
+      sub={on ? 'When a swap lands, or your computer asks you to approve' : 'Get one when a swap lands, or your computer needs you to approve'}
       value={busy ? 'Working…' : on ? 'On' : 'Off'}
       tone={on ? 'ok' : undefined}
       onClick={busy ? undefined : flip}
