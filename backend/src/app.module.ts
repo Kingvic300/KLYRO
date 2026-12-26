@@ -37,6 +37,7 @@ import { PrivacyController } from './controller/privacy.controller'
 import { RecoveryController } from './controller/recovery.controller'
 import { RelayController } from './controller/relay.controller'
 import { SponsorController } from './controller/sponsor.controller'
+import { LiveController } from './controller/live.controller'
 import { StellarController } from './controller/stellar.controller'
 import { SuiApprovalController, SuiController } from './controller/sui.controller'
 import { StarknetController } from './controller/starknet.controller'
@@ -130,6 +131,7 @@ export class AppModule {
         controllers: [
         HealthController,
         OgController,
+        LiveController,
         StellarController,
         StellarEmailController,
         PaymentNotesController,

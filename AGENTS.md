@@ -48,6 +48,8 @@ New work goes on the Stellar side unless asked otherwise. `/v1/market/solana` an
 
 **A Stellar payment:** the browser sends a structured action to `POST /v1/stellar/prepare`. The server builds the single matching contract call (`service/stellar/actions.ts`), simulates it, checks risks (`risk.ts`), and returns a summary and a 32-byte payload. The passkey signs the payload. `POST /v1/stellar/submit` checks the signature and origin, and the paymaster pays the fee. The contract checks everything again. The server can refuse a payment but cannot change or forge one.
 
+**Live balances:** while the app is on screen it holds one connection, `GET /v1/stellar/accounts/:address/live` (server-sent events), and re-reads a balance when told that chain changed. `service/live/feeds.ts` listens to Stellar, Sui, Base, Monad and Solana only for the wallets connected; `lib/live.ts` is the app's side. Polling is the backup.
+
 ## Chains
 
 | Chain | Accounts | Code |

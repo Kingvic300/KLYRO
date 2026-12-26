@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { KeyRound, Smartphone, Lightbulb } from 'lucide-react'
 import { explainPasskeyError, isPhone } from '../lib/passkey'
+import { LIVE_POLL, liveOn, onLive } from '../lib/live'
 import { useStore } from '../lib/store'
 import { adoptStellarSession, connectStellar, ensureSignedIn, onSignedIn, signInWithAnyPasskey, signedInHere, stellar, stellarConfig, StellarError, type AccountState, type StellarConfig } from '../lib/stellar'
 import { Button, Panel, SkeletonPanel } from './ui'
@@ -19,13 +20,15 @@ export function useStellarConfig() {
 
 /**
  * One shared copy of the account state for every screen that shows it, so the balance on Home, the
- * sidebar and Pay never disagree. Polled every POLL ms while the app is visible and anything shows
- * it, and refetched as soon as the tab comes back, so a deposit shows up without a manual refresh.
+ * sidebar and Pay never disagree. Read again when the server says it changed (lib/live.ts) and as soon as the
+ * tab comes back. Polled too while visible: every POLL ms without that connection, every LIVE_POLL with it.
  */
 const POLL = 10_000
 const live: { address: string | null; state: AccountState | null; json: string; error: string; inflight: Promise<void> | null; loaded: boolean } = { address: null, state: null, json: '', error: '', inflight: null, loaded: false }
 const subs = new Set<() => void>()
 let timer: ReturnType<typeof setInterval> | null = null
+let unlive: (() => void) | null = null
+let readAt = 0
 const emit = () => subs.forEach((f) => f())
 
 /** The last state seen on this device, shown at once on the next visit while a fresh one loads. */
@@ -47,6 +50,7 @@ function adopt(address: string) {
 function fetchState(address: string): Promise<void> {
   adopt(address)
   if (live.inflight) return live.inflight
+  readAt = Date.now()
   const p = stellar.state(address).then(
     (s) => {
       if (live.address !== address) return
@@ -78,12 +82,20 @@ function fetchState(address: string): Promise<void> {
 function poll() {
   if (!document.hidden && live.address) fetchState(live.address)
 }
+const onTimer = () => (!liveOn() || Date.now() - readAt >= LIVE_POLL) && poll()
 const onVisible = () => !document.hidden && poll()
+/** A read already under way may be older than the change: read once more after it. */
+const onChange = (chain: string | null) => {
+  if (chain !== null && chain !== 'stellar') return
+  if (live.inflight) void live.inflight.then(poll)
+  else poll()
+}
 
 function subscribe(f: () => void) {
   subs.add(f)
   if (subs.size === 1) {
-    timer = setInterval(poll, POLL)
+    timer = setInterval(onTimer, POLL)
+    unlive = onLive(onChange)
     document.addEventListener('visibilitychange', onVisible)
     window.addEventListener('focus', onVisible)
     window.addEventListener('online', onVisible)
@@ -93,6 +105,8 @@ function subscribe(f: () => void) {
     if (subs.size === 0) {
       if (timer) clearInterval(timer)
       timer = null
+      unlive?.()
+      unlive = null
       document.removeEventListener('visibilitychange', onVisible)
       window.removeEventListener('focus', onVisible)
       window.removeEventListener('online', onVisible)

@@ -1,10 +1,12 @@
 /**
  * Every chain account beyond Stellar and Starknet (which have their own live state): Sui, EVM networks,
  * Solana. Balances are read on mainnet by the market service, so the one balance counts real money on
- * every chain the person has an account on. One shared copy, polled every POLL ms while the app is
- * visible and something shows it, and read again as soon as the tab comes back.
+ * every chain the person has an account on. One shared copy, read again when the server says one changed
+ * (lib/live.ts) and as soon as the tab comes back. Polled too while visible: every POLL ms without that
+ * connection, every LIVE_POLL with it.
  */
 import { useEffect, useState } from 'react'
+import { LIVE_POLL, liveOn, onLive } from '../lib/live'
 import { identity, market, mergeBalances, myAddress, sui, type ChainId } from '../lib/stellar'
 
 const POLL = 10_000
@@ -35,10 +37,13 @@ const keep = (b: Record<string, string>) => {
 let shared: Record<string, string> | null = cached()
 const subs = new Set<(b: Record<string, string> | null) => void>()
 let timer: ReturnType<typeof setInterval> | null = null
+let unlive: (() => void) | null = null
+let readAt = 0
 let inflight: Promise<void> | null = null
 
 /** Reads every chain again now: one read at a time, and a failed read still marks the balances loaded. */
 function load() {
+  if (!inflight) readAt = Date.now()
   inflight ??= read()
     .catch(() => {
       shared ??= {}
@@ -91,7 +96,13 @@ async function read() {
 }
 
 const poll = () => {
-  if (!document.hidden) load()
+  if (!document.hidden && (!liveOn() || Date.now() - readAt >= LIVE_POLL)) load()
+}
+/** A read already under way may be older than the change: read once more after it. */
+const onChange = (chain: string | null) => {
+  if (chain === 'stellar') return
+  if (inflight) void inflight.then(load)
+  else load()
 }
 let returned = 0
 /** Back to the tab: 'visibilitychange' and 'focus' fire together, so once per 5s. Not counted in `last`: a passkey prompt also returns focus, and must not hold back the re-read after a send. */
@@ -108,6 +119,7 @@ export function useChainBalances() {
     if (subs.size === 1) {
       load()
       timer = setInterval(poll, POLL)
+      unlive = onLive(onChange)
       document.addEventListener('visibilitychange', onVisible)
       window.addEventListener('focus', onVisible)
       window.addEventListener('online', onVisible)
@@ -117,6 +129,8 @@ export function useChainBalances() {
       if (subs.size) return
       if (timer) clearInterval(timer)
       timer = null
+      unlive?.()
+      unlive = null
       document.removeEventListener('visibilitychange', onVisible)
       window.removeEventListener('focus', onVisible)
       window.removeEventListener('online', onVisible)

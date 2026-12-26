@@ -127,6 +127,13 @@ function evmBalances(ctx: Ctx, chain: EvmChain, address: string): Promise<Holdin
   })
 }
 
+/** The next read of this address asks the networks again: its balance just changed. The last good read stays, for when a network fails, and a read already under way may be older than the change, so it is not shared. */
+export function forgetEvm(address: string) {
+  const mine = (k: string) => k.endsWith(`:${address.toLowerCase()}`)
+  for (const [k, v] of lastEvm) if (mine(k)) lastEvm.set(k, { ...v, at: 0 })
+  for (const k of inflightEvm.keys()) if (mine(k)) inflightEvm.delete(k)
+}
+
 async function sharedEvmRead(chain: EvmChain | 'ethereum' | 'base', address: string, read: () => Promise<Holding[]>): Promise<Holding[]> {
   const key = `${chain}:${address.toLowerCase()}`
   const hit = lastEvm.get(key)
@@ -134,9 +141,15 @@ async function sharedEvmRead(chain: EvmChain | 'ethereum' | 'base', address: str
   // Shared read per network and address; a slow RPC keeps running in the background and fills the cache for the next ask.
   let p = inflightEvm.get(key)
   if (!p) {
-    p = read()
-      .then((h) => (lastEvm.set(key, { at: Date.now(), h }), h))
-      .finally(() => inflightEvm.delete(key))
+    const mine: Promise<Holding[]> = read()
+      .then((h) => {
+        if (inflightEvm.get(key) === mine) lastEvm.set(key, { at: Date.now(), h })
+        return h
+      })
+      .finally(() => {
+        if (inflightEvm.get(key) === mine) inflightEvm.delete(key)
+      })
+    p = mine
     inflightEvm.set(key, p)
   }
   const wait = new Promise<Holding[]>((_, no) => setTimeout(() => no(new Error(`${chain} is slow`)), 2_500))

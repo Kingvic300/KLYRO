@@ -28,6 +28,7 @@ export const CHANGELOG: Entry[] = [
   {
     date: '2026-12-26',
     items: [
+      app('changed', 'Your balance updates by itself', 'While Klyro is open, it is told when money moves on Stellar, Sui, Base, Monad or Solana, and your balance changes a few seconds later, instead of checking on a timer. Other networks are still checked about once a minute.'),
       app('changed', 'Faster balances, payments and naira screens', 'Money arriving on Base, Monad or Solana shows within about 10 to 20 seconds, down from a minute or more. Payment reviews and confirmations are quicker, naira rates open at once, and naira orders are checked twice as often.'),
       { kind: 'added', title: 'Naira orders can be delivered on other networks', body: 'Add settle: { chain, asset, address } to POST /naira/orders to receive USDC on Sui, Base, Solana and more, USDT on Tron, BTC and others, up to 1,000 USDC an order. GET /naira/networks lists them and GET /naira/quote shows the fees and what arrives. USDC on Sui is sent directly; the rest cross a bridge, for 0.3% (at least 0.06 USDC) plus the bridge\u2019s own cut. delivered is sent when the money has arrived. Orders now carry a settle object. Without settle, nothing changes.' },
       { kind: 'changed', title: 'GET /naira/rate answers at once', body: 'The rate it returns is now up to about 30 seconds old instead of being fetched on each call. An order is still priced at the live rate when you open it. The fields are the same.' },

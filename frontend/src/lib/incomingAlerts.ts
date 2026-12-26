@@ -1,11 +1,12 @@
 /**
- * "Money received" alerts. While the app is open, checks for new payments into the wallet every
- * 30 seconds (only while the tab is visible, or for a system notification if the user allowed
+ * "Money received" alerts. While the app is open, checks for new payments into the wallet when the server
+ * says the balance changed, and every 30 seconds (only while the tab is visible, or for a system notification if the user allowed
  * them). The first check only remembers what is already there, so old payments never alert.
  */
 import { useEffect } from 'react'
 import { toast } from '../components/Toast'
 import { haptic } from './haptic'
+import { onLive } from './live'
 import { nameFor } from './payees'
 import { stellar } from './stellar'
 import { useStore } from './store'
@@ -47,9 +48,11 @@ export function useIncomingAlerts(active: boolean) {
     }
     check()
     const t = setInterval(check, EVERY)
+    const off = onLive((chain) => chain === 'stellar' && void check())
     return () => {
       live = false
       clearInterval(t)
+      off()
     }
   }, [active, address])
 }
