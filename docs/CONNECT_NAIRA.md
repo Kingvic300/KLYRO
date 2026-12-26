@@ -2,7 +2,7 @@
 
 Let your users pay in naira by bank transfer, inside your own app. They never see Klyro or the
 naira provider: you call Klyro from your server, show them a bank account to pay, and receive
-**USDC on Stellar** once their naira arrives. Use it to sell credits, top-ups, subscriptions or
+**USDC on Stellar**, or a coin on another network you choose, once their naira arrives. Use it to sell credits, top-ups, subscriptions or
 anything else you price in naira.
 
 ## How it works
@@ -13,7 +13,7 @@ anything else you price in naira.
    Show these to your user.
 3. **Your user transfers the naira** from their bank app.
 4. **You receive USDC** at your settlement address (your Klyro wallet by default), minus Klyro's fee,
-   and a signed `naira.order.delivered` webhook with the `metadata` you attached. Credit the user then.
+   or at the address you gave with the order, and a signed `naira.order.delivered` webhook with the `metadata` you attached. Credit the user then.
 
 Klyro only forwards the USDC once Linq reports the order complete **and** the USDC has actually
 arrived on-chain, and each payment can be used by one order only.
@@ -67,9 +67,11 @@ All under `https://api.klyro.usestakesync.xyz/v1/connect`, with `x-klyro-key: <y
 | Call | What it does |
 | --- | --- |
 | `GET /naira/rate` | Naira per USDC for buying (about 30 seconds old at most), Klyro's fee (`feeBps`), `minNgn` and `maxNgn`. An order uses the live rate |
+| `GET /naira/networks` | Every network and coin an order can be delivered as right now |
+| `GET /naira/quote?amountNgn=&chain=&asset=&address=` | What would arrive there, and the fees. Nothing is opened |
 | `POST /naira/customers` | `{ customerRef, firstName, lastName, email, phone, nin }`: register and verify a user (once) |
 | `GET /naira/customers/:customerRef` | `{ verified }` |
-| `POST /naira/orders` | `{ customerRef, amountNgn, idempotencyKey, metadata? }`: open an order |
+| `POST /naira/orders` | `{ customerRef, amountNgn, idempotencyKey, metadata?, settle? }`: open an order |
 | `GET /naira/orders/:id` | The order, with its latest status |
 | `GET /naira/orders?customerRef=` | Your latest orders (50), optionally for one user |
 
@@ -78,6 +80,30 @@ All under `https://api.klyro.usestakesync.xyz/v1/connect`, with `x-klyro-key: <y
 | `POST /naira/payouts` | `{ bankCode, accountNumber, amountNgn, idempotencyKey, customerRef?, metadata? }`: pay naira into a bank account |
 | `GET /naira/payouts/:id` | The payout, with its latest status |
 | `GET /naira/payouts?customerRef=` | Your latest payouts (50) |
+
+### Receiving on another network
+
+Add `settle` when you open the order. `GET /naira/networks` lists every `chain` and `asset`: Sui, Base, Ethereum, Solana,
+Bitcoin, Tron, BNB Chain, Arbitrum, Optimism, Polygon, Avalanche, Monad, TON, Aptos and Starknet when their routes are up.
+
+```ts
+const quote = await klyro.quoteNairaOrder({ amountNgn: 5000, chain: 'base', asset: 'USDC', address: '0x…' }) // show this first
+const { order } = await klyro.createNairaOrder({
+  customerRef: user.id,
+  amountNgn: 5000,
+  idempotencyKey: `credits-${purchase.id}`,
+  settle: { chain: 'base', asset: 'USDC', address: '0x…' },
+})
+```
+
+- **USDC on Sui** goes there directly, with only the usual naira fee.
+- **Everything else crosses a bridge.** Klyro adds 0.3% (at least 0.06 USDC), counted in `feeUsdc`, and the bridge takes its
+  own cut. The amount is priced when the naira arrives, so `settle.expectedAmount` is null until then.
+- **`received` means it is still crossing.** `naira.order.delivered` is sent once, when the money has arrived.
+- **Check `settle.asRequested`.** With no route when the naira arrives, or if the bridge returns the money, the order is
+  delivered as USDC to your Stellar settlement address, and `asRequested` is false. If the address was your user's, you now
+  hold their money: send it on, or credit them.
+- One order can carry up to 1,000 USDC. Addresses are checked, but one that belongs to somebody else cannot be undone.
 
 ### Paying out
 
@@ -106,7 +132,7 @@ Each event is retried with backoff if your endpoint fails.
 | `awaiting_payment` | Waiting for the user's bank transfer |
 | `processing` | Naira received, buying USDC |
 | `received` | USDC on its way to you |
-| `delivered` | **USDC at your settlement address: credit the user** |
+| `delivered` | **The money has arrived, at your settlement address or at `settle.address`: credit the user** |
 | `expired` | No transfer arrived in time |
 | `failed` | The purchase failed |
 | `refunding`, `refunded` | The user's naira is being, or has been, returned |
@@ -115,11 +141,14 @@ Each event is retried with backoff if your endpoint fails.
 
 Errors are JSON: `{ "error": "…", "code": "…" }`. Common codes: `customer_not_verified`,
 `nin_not_verified`, `nin_in_use` (the NIN is already verified elsewhere with Linq),
-`naira_off` (not enabled on this deployment), `onramp_unavailable` (try again shortly).
+`naira_off` (not enabled on this deployment), `unsupported_settlement` (see `/naira/networks`),
+`bad_address`, `below_minimum`, `settle_limit` and `route_limit` (too little or too much for that network),
+`bridge_refused` and `bridge_unavailable` (no route right now; leave out `settle` to use Stellar), `onramp_unavailable` (try again shortly).
 
 ## Limits and fees
 
-- From ₦1,000 to ₦500,000 per order.
+- Orders: from `minNgn` to `maxNgn` on `/naira/rate`; the naira provider also refuses an order above 1,000 USDC.
+- Payouts: from ₦1,000 to ₦500,000 each.
 - Klyro's fee, taken inside the payment: 0.5% of the USDC on collections (`feeBps` from `/naira/rate`), and
   0.5% on payouts, at most 5 USDC (`klyroFeeUsdc` on each payout). The provider may add a small naira fee, included in `amountNgn`.
 
@@ -131,4 +160,4 @@ apps through payment requests. Each request's `feePaidBy` decides who pays the 0
 payment: on 10 USDC you receive 9.95) or `payer` (added on top: the payer pays 10.05 and you receive 10). When the
 payer's wallet can't carry it (their allowlist is on, or they pay with a wallet PIN), no fee is taken. Dated
 changes: [changelog](https://klyro.usestakesync.xyz/changelog).
-- Naira payments run on Stellar mainnet only, and every order moves real money.
+- Naira payments run on mainnet only, and every order moves real money. Payouts are funded on Stellar.

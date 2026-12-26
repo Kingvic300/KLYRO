@@ -29,6 +29,7 @@ import { stellarNet, tokens } from './net'
 import { HORIZON, cashoutOff, dec, linq } from './cashout'
 import { orderKey, suiDirect } from '../sui/buy-direct'
 import type { BuyDestination } from './buy'
+import { notifyApp, settleTick } from '../connect/naira-settle'
 
 type Status = 'awaiting_payment' | 'processing' | 'received' | 'delivered' | 'failed' | 'expired' | 'refunding' | 'refunded'
 const FINAL = new Set<Status>(['delivered', 'failed', 'expired', 'refunded'])
@@ -58,7 +59,7 @@ export function publicOrder(o: Record<string, any>) {
     payTo: { bank: o.pay_bank, accountNumber: o.pay_account, accountName: o.pay_account_name },
     expiresAt: o.expires_at,
     status: o.status as Status,
-    deliveredTx: o.delivered_tx && o.delivered_tx !== 'sending' ? o.delivered_tx : null,
+    deliveredTx: o.delivered_tx && !['sending', 'bridging'].includes(o.delivered_tx) ? o.delivered_tx : null,
     error: o.error,
     createdAt: o.created_at,
   }
@@ -79,7 +80,7 @@ function next(s: string): Status | null {
 export async function refresh(ctx: Ctx, o: Record<string, any>): Promise<Record<string, any>> {
   const before = o.status
   const after = await advance(ctx, o)
-  if (after.app_id && after.status !== before) await notifyApp(ctx, after).catch((e) => ctx.log.warn({ order: after.id, err: (e as Error).message }, 'app webhook enqueue failed'))
+  if (after.app_id && after.status !== before) await notifyApp(ctx, after, before).catch((e) => ctx.log.warn({ order: after.id, err: (e as Error).message }, 'app webhook enqueue failed'))
   return after
 }
 
@@ -173,6 +174,7 @@ async function deliver(ctx: Ctx, o: Record<string, any>) {
 
 /** Follows open orders (worker). */
 export async function onrampTick(ctx: Ctx) {
+  await settleTick(ctx)
   if (onrampOff(ctx)) return
   const { rows } = await ctx.db.query(
     `select * from onramp_orders where status in ('awaiting_payment', 'processing', 'refunding') or (status = 'received' and (delivered_tx is null)) order by updated_at limit 20`,
@@ -207,8 +209,8 @@ export async function verifyCustomer(ctx: Ctx, ref: string, p: { firstName: stri
 
 /**
  * Opens a naira purchase: Linq shows a bank account to pay, delivers USDC to the paymaster, and
- * Klyro forwards it (less its fee) to `deliverTo` once it has arrived. For a Connect app's order,
- * appId, metadata and the app's idempotency key ride along.
+ * Klyro forwards it (less its fee) to `deliverTo` once it has arrived, or on to `dest` when the buyer or
+ * the app chose another network. For a Connect app's order, appId, metadata and the app's idempotency key ride along.
  */
 export async function openOrder(ctx: Ctx, o: { linqRef: string; amountNgn: number; deliverTo: string; appId?: string; appCustomerRef?: string; metadata?: unknown; idempotencyKey?: string; dest?: BuyDestination }) {
   const n = stellarNet(ctx)!
@@ -237,21 +239,6 @@ export async function openOrder(ctx: Ctx, o: { linqRef: string; amountNgn: numbe
       d?.assetId ?? null, d?.chain ?? null, d?.symbol ?? null, d?.decimals ?? null, d?.token ?? null, d?.recipient ?? null, settle],
   )
   return rows[0]
-}
-
-/** Tells a Connect app its naira order changed (signed webhook, retried by the webhook worker). */
-async function notifyApp(ctx: Ctx, o: Record<string, any>) {
-  const { rows } = await ctx.db.query('select webhook_url, webhook_secret from dev_apps where id = $1 and revoked_at is null', [o.app_id])
-  const app = rows[0]
-  if (!app?.webhook_url) return
-  const { enqueueWebhook } = await import('./webhooks')
-  await enqueueWebhook(ctx, app.webhook_url, app.webhook_secret, `naira.order.${o.status}`, { ...appOrder(o) })
-}
-
-/** An order as a Connect app sees it. */
-export function appOrder(o: Record<string, any>) {
-  const { payTo, ...rest } = publicOrder(o)
-  return { ...rest, customerRef: o.app_customer_ref ?? null, settleTo: o.address, payTo, metadata: o.metadata ?? null }
 }
 
 /** The buy rate for a screen or a rate endpoint: answers at once, at most about 30 seconds old while the `rates` worker runs. Orders and quotes use `onrampRate`. */

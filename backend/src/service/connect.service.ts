@@ -13,6 +13,7 @@ import { b64url, decodeB64, randomToken } from '../utils/encoding'
 import { verifyAssertion } from './auth/webauthn'
 import { stellarAddress, recipientAddress, amount as amountField, baseAccount, fromUnits, muxed, toUnits } from './stellar/actions'
 import { stellarNet } from './stellar/net'
+import { appOrders, destination, settleField, settleNetworks, settleQuote } from './connect/naira-settle'
 import { readAccount } from './stellar/state'
 import { uncompressed } from './stellar/core'
 import { messageChallenge, meter } from './connect/connect'
@@ -143,6 +144,23 @@ export class ConnectService {
     return { rate: await onrampRateShown(ctx), currency: 'NGN', per: 'USDC', feeBps: ctx.cfg.STELLAR_ONRAMP_FEE_BPS, minNgn: ctx.cfg.LINQ_ONRAMP_MIN_NGN, maxNgn: ctx.cfg.LINQ_ONRAMP_MAX_NGN }
   }
 
+  /** The networks and coins an order can be delivered as (`settle`). */
+  async getNairaNetworks() {
+    const ctx = this.ctx
+    await helpers(ctx).nairaOn()
+    return { items: await settleNetworks(ctx) }
+  }
+
+  /** What an order would deliver at `settle`, before it is opened. Nothing is ordered. */
+  async getNairaQuote(devApp: DevApp, query: Reader) {
+    const ctx = this.ctx
+    await helpers(ctx).nairaOn()
+    await rateLimit(ctx.redis, `cnq:${devApp.id}`, 600, 3600)
+    const i = query(settleField.extend({ amountNgn: z.coerce.number().min(ctx.cfg.LINQ_ONRAMP_MIN_NGN).max(ctx.cfg.LINQ_ONRAMP_MAX_NGN) }))
+    const q = await settleQuote(ctx, await destination(ctx, i), i.amountNgn)
+    return { amountNgn: q.amountNgn, rate: q.rate, amountUsdc: q.usdc, feeUsdc: q.fees.klyroUsdc, networkFeeUsdc: q.fees.bridgeUsdc, settle: { chain: q.to.chain, asset: q.to.symbol, address: q.to.recipient, expectedAmount: q.expectedOut, minAmount: q.minOut }, timeEstimateSecs: q.timeEstimateSecs }
+  }
+
   /** Registers one of the app's users and checks their NIN with Linq (once). The NIN is never stored. */
   async postNairaCustomers(devApp: DevApp, body: Reader) {
     const ctx = this.ctx
@@ -191,20 +209,25 @@ export class ConnectService {
         amountNgn: z.number().min(ctx.cfg.LINQ_ONRAMP_MIN_NGN).max(ctx.cfg.LINQ_ONRAMP_MAX_NGN),
         idempotencyKey: z.string().trim().min(8).max(100),
         metadata: z.record(z.string(), z.unknown()).optional(),
+        // Where the USDC goes. Left out: Stellar, to the app's settlement address.
+        settle: settleField.optional(),
       }),
     )
-    const { appOrder, openOrder } = await import('./stellar/onramp')
+    const { openOrder } = await import('./stellar/onramp')
     // The same key returns the same order, never a second one.
     const prior = (await ctx.db.query('select * from onramp_orders where app_id = $1 and idempotency_key = $2', [app.id, i.idempotencyKey])).rows[0]
-    if (prior) return ({ order: appOrder(prior), replayed: true })
+    if (prior) return ({ order: (await appOrders(ctx, [prior]))[0], replayed: true })
     if (i.metadata && JSON.stringify(i.metadata).length > 2000) throw bad('metadata is limited to 2,000 characters.')
     await rateLimit(ctx.redis, `cno:${app.id}`, 120, 3600)
     const cust = (await ctx.db.query('select linq_ref, verified_at from connect_naira_customers where app_id = $1 and customer_ref = $2', [app.id, i.customerRef])).rows[0]
     if (!cust?.verified_at) throw new ApiError(400, 'customer_not_verified', 'Register and verify this customer first (POST /v1/connect/naira/customers).')
+    const dest = i.settle ? await destination(ctx, i.settle) : undefined
+    // Priced first: an amount or a route that could not be delivered is refused before the user is shown a bank account.
+    if (dest) await settleQuote(ctx, dest, i.amountNgn)
     const settle = (await ctx.db.query('select coalesce(settlement_address, owner) as s from dev_apps where id = $1', [app.id])).rows[0].s as string
-    const row = await openOrder(ctx, { linqRef: cust.linq_ref, amountNgn: i.amountNgn, deliverTo: settle, appId: app.id, appCustomerRef: i.customerRef, metadata: i.metadata, idempotencyKey: i.idempotencyKey })
+    const row = await openOrder(ctx, { linqRef: cust.linq_ref, amountNgn: i.amountNgn, deliverTo: settle, dest, appId: app.id, appCustomerRef: i.customerRef, metadata: i.metadata, idempotencyKey: i.idempotencyKey })
     await meter(ctx, app.id, 'naira_order', Number(row.amount_usdc))
-    return (res.status(201), { order: appOrder(row), replayed: false })
+    return (res.status(201), { order: (await appOrders(ctx, [row]))[0], replayed: false })
   }
 
   async getNairaOrdersById(id: string, devApp: DevApp) {
@@ -212,10 +235,10 @@ export class ConnectService {
     const app = devApp
     const { rows } = await ctx.db.query('select * from onramp_orders where id = $1 and app_id = $2', [id, app.id])
     if (!rows[0]) throw notFound('No such order for this app.')
-    const { appOrder, onrampOff, refresh } = await import('./stellar/onramp')
+    const { onrampOff, refresh } = await import('./stellar/onramp')
     const o = onrampOff(ctx) ? rows[0] : await refresh(ctx, rows[0]).catch(() => rows[0])
     await meter(ctx, app.id, 'read')
-    return { order: appOrder(o) }
+    return { order: (await appOrders(ctx, [o]))[0] }
   }
 
   async getNairaOrders(devApp: DevApp, query: Reader) {
@@ -223,8 +246,7 @@ export class ConnectService {
     const app = devApp
     const q = query(z.object({ customerRef: z.string().max(64).optional() }))
     const { rows } = await ctx.db.query('select * from onramp_orders where app_id = $1 and ($2::text is null or app_customer_ref = $2) order by created_at desc limit 50', [app.id, q.customerRef ?? null])
-    const { appOrder } = await import('./stellar/onramp')
-    return { items: rows.map(appOrder) }
+    return { items: await appOrders(ctx, rows) }
   }
 
   async getNairaBanks() {

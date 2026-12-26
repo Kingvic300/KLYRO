@@ -325,7 +325,7 @@ export class BridgeService {
 
   async getAccountsByAddressBridge(wallet: string) {
     const ctx = this.ctx
-    const { rows } = await ctx.db.query('select * from bridge_orders where address = $1 order by created_at desc limit 50', [wallet])
+    const { rows } = await ctx.db.query(`select * from bridge_orders where address = $1 and not exists (select 1 from onramp_orders o where o.bridge_id = bridge_orders.id and o.app_id is not null) order by created_at desc limit 50`, [wallet])
     return { items: rows.map(publicOrder) }
   }
 

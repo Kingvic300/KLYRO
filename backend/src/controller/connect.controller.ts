@@ -60,6 +60,18 @@ export class ConnectController {
     return this.svc.getNairaRate()
   }
 
+  @Get('naira/networks')
+  @UseGuards(ConnectKeyGuard)
+  getNairaNetworks() {
+    return this.svc.getNairaNetworks()
+  }
+
+  @Get('naira/quote')
+  @UseGuards(ConnectKeyGuard)
+  getNairaQuote(@Var('devApp') devApp: DevApp, @QueryReader() query: Reader) {
+    return this.svc.getNairaQuote(devApp, query)
+  }
+
   @Post('naira/customers')
   @HttpCode(200)
   @UseGuards(ConnectKeyGuard)

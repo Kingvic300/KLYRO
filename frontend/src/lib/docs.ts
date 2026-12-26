@@ -35,7 +35,7 @@ const GUIDES: DocPage[] = [
     blocks: [
     { h: 'What do you want to do?' },
     { cards: [
-      { title: 'Take naira', body: 'Your user sends a bank transfer. You receive USDC.', to: 'naira-in' },
+      { title: 'Take naira', body: 'Your user sends a bank transfer. You receive USDC, on the network you choose.', to: 'naira-in' },
       { title: 'Ask for a payment', body: 'Request USDC or XLM from someone with a Klyro account.', to: 'payment-requests' },
       { title: 'Get paid from other chains', body: 'One Klyro ID takes coins from any wallet.', to: 'klyro-id' },
       { title: 'Pay out in naira', body: 'Send to any Nigerian bank account, funded with USDC.', to: 'naira-out' },
@@ -74,7 +74,7 @@ export async function klyro(method, path, body) {
     slug: 'networks',
     group: 'Start',
     title: 'Networks',
-    intro: 'People hold and move money on several chains in one Klyro account. Your app settles in USDC or XLM on Stellar, whichever chain the payer uses.',
+    intro: 'People hold and move money on several chains in one Klyro account. Your app settles in USDC or XLM on Stellar, whichever chain the payer uses. Naira orders can also be delivered on another network.',
     blocks: [
     { h: 'What works where' },
     { networks: true, prose: true, head: ['Network', 'What people have there', 'What your app can do'], rows: [
@@ -107,11 +107,25 @@ order.payTo.bank           // show these three
 order.payTo.accountNumber
 order.amountNgn            // the exact amount to send`, file: 'buy.ts' },
     { note: 'Credit your user on the `naira.order.delivered` [webhook](/docs/webhooks), not when the order opens or when they say they paid.' },
+    { h: 'Receive it on another network' },
+    { p: 'USDC goes to your Stellar settlement address. To get it somewhere else, add `settle`. `GET /naira/networks` lists what is on offer, such as USDC on Sui, Base or Solana, USDT on Tron, or BTC.' },
+    { code: `const { order } = await klyro('POST', '/naira/orders', {
+  customerRef: user.id,
+  amountNgn: 5000,
+  idempotencyKey: \`buy-\${purchase.id}\`,
+  settle: { chain: 'base', asset: 'USDC', address: '0x…' },
+})`, file: 'buy-on-base.ts' },
+    { p: 'USDC on Sui is sent directly, with only the usual fee. Other networks cross a bridge: Klyro adds 0.3%, at least 0.06 USDC, and the bridge takes its own cut. `GET /naira/quote` shows both and what arrives.' },
+    { note: '`received` means the money is still crossing. Credit your user at `delivered`, which is sent when it has arrived.' },
+    { p: 'Check `settle.asRequested` too. If there is no route when the naira arrives, or the bridge sends the money back, you get USDC at your Stellar settlement address instead and `asRequested` is false.' },
+    { p: 'The address can be yours or your user’s. A mistyped one is refused, but money sent to somebody else’s address can’t be brought back. One order can carry up to 1,000 USDC.' },
     { h: 'Routes' },
     { head: ['Route', 'Send', 'What it does'], rows: [
       ['GET /naira/rate', '', 'Naira for each USDC (about 30 seconds old at most), Klyro’s fee, and the smallest and largest order. An order uses the live rate.'],
+      ['GET /naira/networks', '', 'Every network and coin an order can be delivered as right now.'],
+      ['GET /naira/quote', '?amountNgn, chain, asset, address', 'What would arrive there, and the fees. Nothing is opened.'],
       ['POST /naira/customers', '{ customerRef, firstName, lastName, email, phone, nin }', 'Verifies a person once. Don’t store their NIN.'],
-      ['POST /naira/orders', '{ customerRef, amountNgn, idempotencyKey, metadata? }', 'Opens an order. Show payTo and amountNgn exactly as returned.'],
+      ['POST /naira/orders', '{ customerRef, amountNgn, idempotencyKey, metadata?, settle? }', 'Opens an order. Show payTo and amountNgn exactly as returned.'],
       ['GET /naira/orders/:id', '', 'The order and its status.'],
     ] },
     { h: 'Order status' },
@@ -326,7 +340,7 @@ export function verify(rawBody, header, secret) {
     { h: 'Retry safely' },
     { p: 'Retry with the same `idempotencyKey` and you get the same order back, not a second one.' },
     { h: 'Limits' },
-    { p: '600 calls a minute for each app. Naira orders and payouts are ₦1,000 to ₦500,000 each. [llms.txt](/llms.txt) lists the limit on each route.' },
+    { p: '600 calls a minute for each app. Naira payouts are ₦1,000 to ₦500,000 each. For naira orders, read `minNgn` and `maxNgn` from `/naira/rate`; the naira provider also refuses an order above 1,000 USDC. [llms.txt](/llms.txt) lists the limit on each route.' },
     { h: 'Fees' },
     { p: 'Klyro takes 0.5%, from inside each payment: payment requests, naira in, and naira out (at most 5 USDC). Calls are free, and there is nothing to top up. Read the naira fee from `feeBps` on `/naira/rate`: it can change.' },
     ],

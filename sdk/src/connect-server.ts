@@ -80,7 +80,7 @@ export interface KlyroPayoutDeposit {
   expiresAt: string
 }
 
-/** A naira payment one of your users makes by bank transfer; you receive USDC at your settlement address. */
+/** A naira payment one of your users makes by bank transfer; you receive USDC at your settlement address, or a coin on another network when the order asks for it. */
 export interface NairaOrder {
   id: string
   customerRef: string | null
@@ -89,15 +89,28 @@ export interface NairaOrder {
   amountNgn: string
   amountUsdc: string
   feeUsdc: string
-  /** What reaches your settlement address. */
+  /** What reaches `settleTo`. */
   deliverUsdc: string
   rate: string
   expiresAt: string
   status: 'awaiting_payment' | 'processing' | 'received' | 'delivered' | 'failed' | 'expired' | 'refunding' | 'refunded'
+  /** The transaction that delivered it, on `settle.chain`. */
   deliveredTx: string | null
+  /** Same as `settle.address`. */
   settleTo: string
+  /** Where it is delivered. `asRequested` is false when another network was asked for and USDC on Stellar was paid instead. Amounts are null until a bridged order is priced. */
+  settle: { chain: string; asset: string; address: string; expectedAmount: string | null; minAmount: string | null; asRequested: boolean }
+  /** Why something went differently, in plain words. */
+  error: string | null
   metadata: Record<string, unknown> | null
   createdAt: string
+}
+
+/** Where to deliver a naira order. `asset` is USDC when left out. */
+export interface NairaSettle {
+  chain: string
+  asset?: string
+  address: string
 }
 
 /** A naira payout to a bank account, funded by USDC you send from your own wallet. */
@@ -177,6 +190,15 @@ export class KlyroServer {
   nairaRate() {
     return this.req<{ rate: number; currency: 'NGN'; per: 'USDC'; feeBps: number; minNgn: number; maxNgn: number }>('GET', '/v1/connect/naira/rate')
   }
+  /** Every network and coin a naira order can be delivered as right now. */
+  async nairaNetworks() {
+    return (await this.req<{ items: { chain: string; chainName: string; asset: string; maxNgn: number }[] }>('GET', '/v1/connect/naira/networks')).items
+  }
+  /** What a naira order would deliver on another network, and the fees. Nothing is opened. */
+  quoteNairaOrder(q: { amountNgn: number } & NairaSettle) {
+    const p = new URLSearchParams({ amountNgn: String(q.amountNgn), chain: q.chain, address: q.address, ...(q.asset ? { asset: q.asset } : {}) })
+    return this.req<{ amountNgn: number; rate: number; amountUsdc: string; feeUsdc: string; networkFeeUsdc: string; settle: { chain: string; asset: string; address: string; expectedAmount: string; minAmount: string }; timeEstimateSecs: number }>('GET', `/v1/connect/naira/quote?${p}`)
+  }
   /** Registers one of your users and checks their NIN, once. `customerRef` is your own ID for them. */
   verifyNairaCustomer(c: { customerRef: string; firstName: string; lastName: string; email: string; phone: string; nin: string }) {
     return this.req<{ customerRef: string; verified: boolean }>('POST', '/v1/connect/naira/customers', c)
@@ -187,8 +209,9 @@ export class KlyroServer {
   /**
    * Opens a naira payment for a verified user. Show them `order.payTo` and `order.amountNgn`; credit
    * them when the `naira.order.delivered` webhook arrives. Reusing `idempotencyKey` returns the same order.
+   * `settle` delivers it on another network (see `nairaNetworks`) instead of your Stellar settlement address, up to 1,000 USDC an order.
    */
-  createNairaOrder(o: { customerRef: string; amountNgn: number; idempotencyKey: string; metadata?: Record<string, unknown> }) {
+  createNairaOrder(o: { customerRef: string; amountNgn: number; idempotencyKey: string; metadata?: Record<string, unknown>; settle?: NairaSettle }) {
     return this.req<{ order: NairaOrder; replayed: boolean }>('POST', '/v1/connect/naira/orders', o)
   }
   async getNairaOrder(id: string) {

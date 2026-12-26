@@ -119,7 +119,7 @@ export async function btcAddressOf(ctx: Ctx, identityId: string): Promise<string
 }
 
 /** The on-chain type or contract of a NEAR Intents token, to match the delivery against. */
-function tokenOf(t: { blockchain: string; symbol: string; contractAddress?: string }) {
+export function tokenOf(t: { blockchain: string; symbol: string; contractAddress?: string }) {
   if (t.contractAddress) return t.contractAddress
   if (t.blockchain === 'sui' && t.symbol === 'SUI') return '0x2::sui::SUI'
   return null
@@ -129,7 +129,7 @@ function tokenOf(t: { blockchain: string; symbol: string; contractAddress?: stri
  * Klyro's fee to take a purchase of `usdc` (decimal) to another chain: the bridge percentage, but never
  * less than the minimum (about ₦90), so it grows with the purchase. Null when both are set to 0.
  */
-function buyBridgeFee(ctx: Ctx, usdc: string) {
+export function buyBridgeFee(ctx: Ctx, usdc: string) {
   const min = BigInt(Math.round(ctx.cfg.BUY_BRIDGE_FEE_USDC * 1e6)) * 10n
   const pct = (toUnits(usdc) * BigInt(ctx.cfg.STELLAR_BRIDGE_FEE_BPS)) / 10_000n
   const fee = pct > min ? pct : min
@@ -148,7 +148,7 @@ async function split(ctx: Ctx, amountNgn: number) {
   return { rate, usdc, onrampFee, bridgeFee: bf ? toUnits(bf) : 0n, bridgeIn }
 }
 
-const fmt = (units: string, decimals: number) => {
+export const fmt = (units: string, decimals: number) => {
   const s = units.padStart(decimals + 1, '0')
   const w = s.slice(0, s.length - decimals)
   const f = s.slice(s.length - decimals).replace(/0+$/, '')
@@ -191,10 +191,15 @@ export function minNgn(ctx: Ctx, rate: number, bridgeIn: bigint) {
   return Math.ceil((usdc * rate * 1.02) / 100) * 100
 }
 
-/** XLM and Bitcoin purchases are new routes: until they have a track record, one order may be at most BUY_NEW_ROUTE_MAX_NGN. */
-export function assertRouteCap(ctx: Ctx, d: { assetId: string; chain: string }, amountNgn: number) {
+/** XLM and Bitcoin purchases are new routes: until they have a track record, one order may be at most BUY_NEW_ROUTE_MAX_NGN. Null for other tokens. */
+export function routeCapNgn(ctx: Ctx, d: { assetId: string; chain: string }) {
   const max = ctx.cfg.BUY_NEW_ROUTE_MAX_NGN
-  if ((d.assetId === XLM_ASSET || d.chain === 'btc') && max > 0 && amountNgn > max) {
+  return (d.assetId === XLM_ASSET || d.chain === 'btc') && max > 0 ? max : null
+}
+
+export function assertRouteCap(ctx: Ctx, d: { assetId: string; chain: string }, amountNgn: number) {
+  const max = routeCapNgn(ctx, d)
+  if (max !== null && amountNgn > max) {
     throw bad(`For now, a purchase of this token can be at most ₦${max.toLocaleString('en-NG')}. Buy USDC for a larger amount.`, 'route_limit')
   }
 }
@@ -216,9 +221,14 @@ async function xlmSwapQuote(n: StellarDeployment, amountIn: bigint) {
 
 /** What ₦amount buys of a token, delivered to the buyer's account there. Nothing is ordered. */
 export async function buyQuote(ctx: Ctx, address: string, amountNgn: number, assetId: string) {
-  const n = stellarNet(ctx)!
   const d = await findDestination(ctx, address, assetId)
   assertRouteCap(ctx, d, amountNgn)
+  return quoteTo(ctx, d, amountNgn)
+}
+
+/** The same for a destination already chosen (a Connect app gives its own address: ../connect/naira-settle.ts). */
+export async function quoteTo(ctx: Ctx, d: BuyDestination, amountNgn: number) {
+  const n = stellarNet(ctx)!
   const s = await split(ctx, amountNgn)
   if (d.assetId === XLM_ASSET) {
     const delivered = s.usdc - s.onrampFee
@@ -454,6 +464,9 @@ const VERIFY: Record<string, Verify> = {
     )
   },
 }
+
+/** True when Klyro checks an arrival on this NEAR Intents chain itself; elsewhere the bridge's own word is used. */
+export const verifiesArrival = (chain: string) => !!VERIFY[KLYRO_CHAIN[chain] ?? '']
 
 /** Marks bridged buys arrived once the destination chain confirms it (worker). */
 export async function buyVerifyTick(ctx: Ctx) {

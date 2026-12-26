@@ -86,16 +86,27 @@ Flow: verify the customer once, open an order, show the user the bank account an
 
 | Call | Body or query | Returns |
 | --- | --- | --- |
-| GET /v1/connect/naira/rate | | `{ rate, currency: "NGN", per: "USDC", feeBps, minNgn, maxNgn }`: naira per USDC for buying, at most about 30 seconds old in normal running, Klyro's fee, and the order limits. An order is priced at the live rate when you open it |
+| GET /v1/connect/naira/rate | | `{ rate, currency: "NGN", per: "USDC", feeBps, minNgn, maxNgn }`: naira per USDC for buying, at most about 30 seconds old in normal running, Klyro's fee, and the order limits. An order is priced at the live rate when you open it. |
+| GET /v1/connect/naira/networks | | `{ items }`: every `chain` and `asset` an order can be delivered as right now, each with its own `maxNgn` |
+| GET /v1/connect/naira/quote?amountNgn=&chain=&asset=&address= | | What an order would deliver on that network: `amountUsdc`, `feeUsdc` (Klyro), `networkFeeUsdc` (the bridge), `settle.expectedAmount`, `settle.minAmount`, `timeEstimateSecs`. Nothing is opened |
 | POST /v1/connect/naira/customers | `{ customerRef, firstName, lastName, email, phone, nin }` | Registers and verifies the user (once per user) |
 | GET /v1/connect/naira/customers/:customerRef | | `{ verified }` |
-| POST /v1/connect/naira/orders | `{ customerRef, amountNgn, idempotencyKey, metadata? }` | `{ order }` with `payTo.bank`, `payTo.accountNumber`, `payTo.accountName`, `amountNgn`, `expiresAt` |
+| POST /v1/connect/naira/orders | `{ customerRef, amountNgn, idempotencyKey, metadata?, settle? }` | `{ order }` with `payTo.bank`, `payTo.accountNumber`, `payTo.accountName`, `amountNgn`, `expiresAt` |
 | GET /v1/connect/naira/orders/:id | | The order and its latest status |
 | GET /v1/connect/naira/orders?customerRef= | | Your latest 50 orders, optionally for one user |
 
 - `customerRef` is your own ID for the user: letters, digits and `. _ : @ -`, up to 64 characters.
 - `metadata` is your JSON (up to 2,000 characters) and comes back in every webhook.
 - Show the user `order.amountNgn` exactly: it includes the provider's small naira fee.
+- **Receive on another network:** add `settle: { chain, asset, address }` to the order and it is delivered there instead of your Stellar settlement address. Leave `settle` out for USDC on Stellar.
+  - Read `chain` and `asset` from /naira/networks; the list is live. Chains: `sui`, `base`, `eth`, `sol`, `btc`, `tron`, `bsc`, `arb`, `op`, `pol`, `avax`, `monad`, `ton`, `aptos`, `starknet`. `asset` is `USDC` when left out; `tron` and `ton` have `USDT` only.
+  - `address` can be yours or your user's. A wrong, shortened or badly typed address is refused with `400 bad_address`. Check it anyway: money sent to a stranger's address cannot be called back.
+  - Fees: USDC on Sui is sent directly, with only the usual naira fee. Every other route crosses a bridge: Klyro adds 0.3% (at least 0.06 USDC), inside `feeUsdc`, and the bridge takes its own small cut. Get a quote first and show it.
+  - The amount is priced when the naira arrives, not when the order opens. `settle.expectedAmount` and `settle.minAmount` are null until then.
+  - **Credit on `delivered`, never on `received`.** `received` means the naira is in and the money is crossing. `delivered` is sent once, when it has arrived; `deliveredTx` is the transaction on that network.
+  - **Check `settle.asRequested`.** If no route answers when the naira arrives, or the bridge returns the money, the order is delivered as USDC to your Stellar settlement address: `settle.chain` is `stellar`, `settle.asRequested` is false and `error` says why. If `address` was your user's, you hold their money then: send it on, or credit them.
+  - One order can carry up to 1,000 USDC (`400 settle_limit`). BTC has a lower `maxNgn`. Too small for a route: `400 below_minimum`, and `error` says how much is enough. These are refused before a bank account is shown.
+  - `settle` is fixed when the order opens. Repeating an `idempotencyKey` returns the first order, with its first `settle`.
 - Order statuses: `awaiting_payment`, `processing`, `received`, `delivered` (USDC has reached you: credit the user now), `expired`, `failed`, `refunding`, `refunded`.
 
 ## Naira payouts (you pay naira into a bank account)
@@ -381,7 +392,7 @@ app.post('/klyro/webhook', express.raw({ type: 'application/json' }), (req, res)
 
 ## Limits, fees and billing
 
-- Naira orders and payouts: from ₦1,000 to ₦500,000 each. Split larger amounts into several orders.
+- Naira orders: from `minNgn` to `maxNgn` on /naira/rate. The naira provider also refuses an order above 1,000 USDC. Naira payouts: from ₦1,000 to ₦500,000 each. Split larger amounts.
 - Klyro's fee, taken inside the payment: 0.5% of the USDC on naira collections (the live value is `feeBps` on /naira/rate), and 0.5% on naira payouts, at most 5 USDC (the exact fee is `klyroFeeUsdc` on each payout). Read them instead of hard-coding.
 - API calls are free (rate limited). There is no developer balance and nothing to top up: Klyro's fee is a percentage taken inside each payment.
 - Payment requests: Klyro's 0.5% per payment, paid as `feePaidBy` says (above). Payouts to Klyro users: no fee.
@@ -412,6 +423,11 @@ Every error is JSON `{ "error": "<for people>", "code": "<for code>" }` with a m
 | --- | --- | --- |
 | 400 | `invalid_request` | The body or query is wrong; `error` says which field |
 | 400 | `bad_memo_id` | `memoId` isn't a whole number below 2^64, or `to` isn't a G address |
+| 400 | `unsupported_settlement` | That `chain` and `asset` can't be delivered right now; see /naira/networks |
+| 400 | `settle_limit`, `route_limit` | More than one order can carry to that network; split it |
+| 400 | `below_minimum` | Too small for that network; `error` says the least that works |
+| 400 | `bad_address` | `settle.address` isn't a full, valid address on that network |
+| 422 or 503 | `bridge_refused`, `bridge_unavailable` | No route to that network right now; retry shortly, or leave out `settle` to receive USDC on Stellar |
 | 400 | `customer_not_verified` | Verify the customer with POST /naira/customers first |
 | 400 | `bank_not_found` | No such bank account |
 | 400 | `request_closed` | The payment request is paid, expired or otherwise closed |
@@ -440,7 +456,7 @@ Popup errors (the promise rejects with `code`): `declined` (the user said no), `
 ## Changelog and brand
 
 - Dated changes to amounts, fees, fields and webhooks: https://klyro.usestakesync.xyz/changelog. Changes to amounts, fees or what a field means are announced there at least 30 days ahead; deprecated fields keep working for at least 90 days.
-- Latest (2026-12-26): `GET /naira/rate` answers at once with a rate up to about 30 seconds old; orders are still priced live. The docs and every public page answer AI assistants in plain text at the same address.
+- Latest (2026-12-26): naira orders can be delivered on 15 other networks with `settle`; new `GET /naira/networks` and `GET /naira/quote`. `GET /naira/rate` answers at once with a rate up to about 30 seconds old; orders are still priced live. The docs and every public page answer AI assistants in plain text at the same address.
 - 2026-12-24: the prepaid balance and the $0.01 per transaction are gone. Klyro takes only its percentage, inside each payment. `402 balance_required` is no longer sent.
 - 2026-12-16: a payment reported twice is charged and announced once; a repeated Klyro payout idempotencyKey is not charged again.
 - 2026-12-12: the SDK can verify a Klyro login on your server (sdk/examples/login-server.ts).
