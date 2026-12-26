@@ -1,12 +1,14 @@
 /**
  * Every chain account beyond Stellar and Starknet (which have their own live state): Sui, EVM networks,
  * Solana. Balances are read on mainnet by the market service, so the one balance counts real money on
- * every chain the person has an account on. One shared copy, polled while something shows it.
+ * every chain the person has an account on. One shared copy, polled every POLL ms while the app is
+ * visible and something shows it, and read again as soon as the tab comes back.
  */
 import { useEffect, useState } from 'react'
 import { identity, market, mergeBalances, myAddress, sui, type ChainId } from '../lib/stellar'
 
-const POLL = 60_000
+/** The server keeps each address's market read for 30s, so asking more often costs the chain providers little. */
+const POLL = 20_000
 /** Klyro chain → the market service's chain id ('evm' reads one 0x address on every EVM network). */
 const MARKET: Record<string, ChainId | 'evm'> = { sui: 'sui', evm: 'evm', solana: 'solana' }
 
@@ -78,17 +80,36 @@ async function read() {
   keep(shared)
 }
 
+const poll = () => {
+  if (!document.hidden) load()
+}
+let returned = 0
+/** Back to the tab: 'visibilitychange' and 'focus' fire together, so once per 5s. Not counted in `last`: a passkey prompt also returns focus, and must not hold back the re-read after a send. */
+const onVisible = () => {
+  if (document.hidden || Date.now() - returned < 5_000) return
+  returned = Date.now()
+  load()
+}
+
 export function useChainBalances() {
   const [b, setB] = useState(shared)
   useEffect(() => {
     subs.add(setB)
     if (subs.size === 1) {
       load()
-      timer = setInterval(load, POLL)
+      timer = setInterval(poll, POLL)
+      document.addEventListener('visibilitychange', onVisible)
+      window.addEventListener('focus', onVisible)
+      window.addEventListener('online', onVisible)
     }
     return () => {
       subs.delete(setB)
-      if (!subs.size && timer) clearInterval(timer)
+      if (subs.size) return
+      if (timer) clearInterval(timer)
+      timer = null
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('focus', onVisible)
+      window.removeEventListener('online', onVisible)
     }
   }, [])
   return b
