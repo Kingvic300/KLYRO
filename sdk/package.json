@@ -1,7 +1,7 @@
 {
   "name": "@klyro/sdk",
   "version": "0.1.0",
-  "description": "Passkey wallets and naira payments on Stellar: Klyro Connect for the browser, collections, payouts and signed webhooks for your server.",
+  "description": "Klyro Connect: take naira or digital dollars, pay out to Nigerian banks, swap coins and move USDC between chains.",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -45,16 +45,23 @@
     "./verify/sui": {
       "types": "./dist/verify-sui.d.ts",
       "import": "./dist/verify-sui.js"
+    },
+    "./bridge": {
+      "types": "./dist/bridge/index.d.ts",
+      "import": "./dist/bridge/index.js"
     }
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "LICENSE",
+    "LICENSE-APACHE-xebra"
   ],
   "sideEffects": false,
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "prepublishOnly": "npm run build && npm test"
   },
   "dependencies": {
     "@mysten/sui": "^3.0.1",
@@ -65,29 +72,33 @@
     "@stellar/stellar-sdk": "^17.4.0",
     "viem": "^2.58.13"
   },
-  "license": "MIT",
+  "license": "MIT AND Apache-2.0",
   "devDependencies": {
     "typescript": "~7.0.2"
   },
   "keywords": [
     "klyro",
-    "passkey",
-    "webauthn",
-    "stellar",
-    "soroban",
-    "wallet",
     "naira",
     "ngn",
     "payments",
-    "usdc"
+    "usdc",
+    "stellar",
+    "soroban",
+    "bridge",
+    "cctp",
+    "swap",
+    "passkey"
   ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Kingvic300/KLYRO.git",
     "directory": "sdk"
   },
-  "homepage": "https://klyro-w48l.vercel.app/developers",
+  "homepage": "https://klyro.usestakesync.xyz/docs",
   "publishConfig": {
     "access": "public"
+  },
+  "engines": {
+    "node": ">=18"
   }
 }

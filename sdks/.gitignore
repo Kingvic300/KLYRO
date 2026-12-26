@@ -1,0 +1,11 @@
+target/
+bin/
+obj/
+build/
+dist/
+vendor/
+composer.lock
+*.egg-info/
+*.gem
+__pycache__/
+.venv/

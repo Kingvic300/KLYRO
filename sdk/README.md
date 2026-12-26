@@ -5,7 +5,9 @@ Payments for your app: take digital dollars or naira, and pay out to any Nigeria
 - **Klyro Connect (browser):** let people connect their Klyro wallet, pay, sign messages and approve spending sessions in a Klyro popup.
 - **Naira (server):** your users pay in naira by bank transfer and you receive USDC; or pay naira out to any Nigerian bank account. Signed webhooks for every step.
 
-Server features need an API key from the [developer console](https://klyro.usestakesync.xyz/console). Access is by invitation: [request access](https://klyro.usestakesync.xyz/developers/apply).
+- **Bridge (server or browser):** move USDC between chains from any wallet. Klyro returns unsigned transactions; the wallet signs. No API key.
+
+The other server features need an API key from the [developer console](https://klyro.usestakesync.xyz/console). Access is by invitation: [request access](https://klyro.usestakesync.xyz/developers/apply).
 
 ## Install
 
@@ -164,3 +166,21 @@ app.post('/relay', async (req, res) => {
 ### Errors (Solana)
 
 `KlyroError.code`: `blocked_by_policy`, `signature_mismatch`, `not_found`, `invalid_request`, `invalid_network`, `relay_failed`, plus server codes passed through.
+
+## Move USDC between chains
+
+```ts
+import { KlyroBridge } from '@klyro/sdk/bridge'
+
+const bridge = new KlyroBridge()
+const quote = await bridge.quote({ from: 'base', to: 'solana', amount: '25', recipient })
+// Show quote.fees.total, quote.recipientGets and the recipient. Then:
+const transfer = await bridge.prepare({ from: 'base', to: 'solana', amount: '25', sender, recipient, maxFee: quote.fees.total })
+for (const step of transfer.steps) await sendWithTheirWallet(step.tx) // in order, each one landed before the next
+```
+
+When `transfer.again` is true, prepare again once the steps have landed. Follow it with `bridge.status(from, burnHash)`. A state of `claimable` needs one more transaction: `bridge.claim(from, burnHash, payer)`. A transfer can't be undone, so have the person check the recipient.
+
+## Licence
+
+MIT. The files in `src/bridge` are adapted from [Xebra](https://github.com/xebra-org/xebra) and stay under Apache-2.0: see `LICENSE-APACHE-xebra`.

@@ -79,7 +79,7 @@ async function coin(ctx: Ctx, coins: Coin[], c: { chain: string; asset: string }
   return hit
 }
 
-async function checkSide(ctx: Ctx, c: Coin, a: string, field: string) {
+export async function checkSide(ctx: Ctx, c: Coin, a: string, field: string) {
   if (c.chain !== 'stellar') return checkAddress(c.chain, a, field)
   if (StrKey.isValidContract(a)) throw new ApiError(400, 'bad_address', `${field} is a contract account (C…). Only a Klyro account can receive a swap there, as USDC. Refunds need a regular account (G…).`)
   if (!StrKey.isValidEd25519PublicKey(a)) throw new ApiError(400, 'bad_address', `${field} is not a full, valid Stellar address.`)
@@ -107,7 +107,7 @@ interface BridgeQuote {
 }
 
 /** Checks the request and prices it. `open`: also asks the bridge for a deposit address. */
-async function price(ctx: Ctx, i: SwapAsk, open: boolean) {
+export async function priceSwap(ctx: Ctx, i: SwapAsk, open: boolean) {
   const coins = await swapCoins(ctx)
   const [from, to] = [await coin(ctx, coins, i.from), await coin(ctx, coins, i.to)]
   if (from.assetId === to.assetId) throw bad('Pick two different coins, or two different networks.')
@@ -157,7 +157,7 @@ async function price(ctx: Ctx, i: SwapAsk, open: boolean) {
 }
 
 export async function quoteSwap(ctx: Ctx, i: SwapAsk) {
-  const { from, to, address, q, usdIn, usdOut, fee, expected, min } = await price(ctx, i, false)
+  const { from, to, address, q, usdIn, usdOut, fee, expected, min } = await priceSwap(ctx, i, false)
   return {
     from: { chain: from.chain, asset: from.asset, amount: fmt(q.amountIn, from.decimals), usd: usdIn || null },
     to: { chain: to.chain, asset: to.asset, address, expectedAmount: expected, minAmount: min, usd: usdOut || null },
@@ -191,7 +191,7 @@ export async function openSwap(ctx: Ctx, app: DevApp, i: SwapAsk & { idempotency
   const prior = async () => (await ctx.db.query('select * from app_swaps where app_id = $1 and idempotency_key = $2', [app.id, i.idempotencyKey])).rows[0] as Row | undefined
   const before = await prior()
   if (before) return { swap: publicSwap(before), replayed: true }
-  const p = await price(ctx, i, true)
+  const p = await priceSwap(ctx, i, true)
   const { from, to, usdIn } = p
   let { q, deadline } = p
   let bridgeIn: string | null = null
@@ -235,7 +235,7 @@ async function move(ctx: Ctx, o: Row, to: Status, set: { depositTx?: string | nu
   })
 }
 
-interface BridgeStatus {
+export interface BridgeStatus {
   status: string
   swapDetails?: { amountOutFormatted?: string; originChainTxHashes?: { hash: string }[]; destinationChainTxHashes?: { hash: string }[]; refundReason?: string }
 }

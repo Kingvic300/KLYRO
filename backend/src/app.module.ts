@@ -13,6 +13,10 @@ import { BillsController } from './controller/bills.controller'
 import { BridgeController } from './controller/bridge.controller'
 import { CashoutController } from './controller/cashout.controller'
 import { CloseController } from './controller/close.controller'
+import { McpController } from './controller/mcp.controller'
+import { UsdcBridgeController } from './controller/usdc-bridge.controller'
+import { McpService } from './service/mcp.service'
+import { UsdcBridgeService } from './service/usdc-bridge.service'
 import { ConnectController } from './controller/connect.controller'
 import { ContactsController } from './controller/contacts.controller'
 import { AdminDisputesController, DisputesController } from './controller/disputes.controller'
@@ -186,6 +190,8 @@ export class AppModule {
         IdentityController,
         ChainsController,
         AssistantController,
+        UsdcBridgeController,
+        McpController,
         EvmController,
         EvmWalletController,
         EvmWalletHomeController,
@@ -249,6 +255,8 @@ export class AppModule {
         StarknetService,
         WalletService,
         RecoveryCodeService,
+        UsdcBridgeService,
+        McpService,
         EvmService,
         EvmWalletService,
         ...(mockNaira ? [MockNgnService] : [NgnService, NgnAvailableGuard]),

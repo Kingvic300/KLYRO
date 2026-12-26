@@ -1,0 +1,40 @@
+# Builds and tests the SDK packages in sdks/ and sdk/. It publishes nothing: the finished packages are kept on the run for
+# 14 days, to download and publish by hand (sdks/PUBLISHING.md). It has nothing to do with deploying Klyro.
+name: sdks
+on:
+  push:
+    branches: [main, 'ci/**']
+    paths: ['sdks/**', 'sdk/**', '.github/workflows/sdks.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: typescript
+            run: npm ci --workspace sdk --no-audit --no-fund && npm run build -w sdk && npm test -w sdk && npm pack -w sdk --pack-destination out
+          - name: python
+            run: cd sdks/python && PYTHONPATH=src python3 -m unittest discover -s tests && pipx run build -o ../../out .
+          - name: java
+            run: cd sdks/java && mvn -B -ntp verify && cp target/*.jar ../../out
+          - name: go
+            run: cd sdks/go && test -z "$(gofmt -l .)" && go vet ./... && go test ./...
+          - name: php
+            run: cd sdks/php && composer validate --strict && find src -name '*.php' -exec php -l {} \;
+          - name: ruby
+            run: cd sdks/ruby && ruby -Ilib -e 'require "klyro"; Klyro::Client.new' && gem build klyro.gemspec -o ../../out/klyro.gem
+          - name: dotnet
+            run: cd sdks/dotnet && dotnet pack -c Release -warnaserror -o ../../out
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Generated methods are up to date
+        run: python3 sdks/generate.py --check
+      - run: mkdir -p out && ${{ matrix.run }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: 'sdk-${{ matrix.name }}', path: out, retention-days: 14, if-no-files-found: ignore }

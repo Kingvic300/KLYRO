@@ -1,46 +1,55 @@
-# Full test suite (Solana validator, Postgres, Redis). Run it by hand from the Actions tab.
-# It does not run on push: every push to main runs once, through deploy.yml, whose `safety` job
-# (safety.yml) is the gate for merging and deploying. Its backend tests fail on hosted runners
-# today; fix those before putting it back on push or pull_request.
+# The original Solana product's tests, against a real local validator (Solana, Postgres, Redis). The Stellar product's tests are
+# in tests.yml. Deploys wait for neither: safety.yml is their gate. Push a branch called ci/<anything> to run this, tests.yml and
+# sdks.yml on GitHub before the change reaches main.
 name: ci
 on:
+  push:
+    branches: [main, 'ci/**']
+    paths: ['backend/**', 'sdk/**', 'contracts/programs/**', 'contracts/Cargo.*', 'package-lock.json', '.github/workflows/ci.yml']
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
-  test:
-    # Manual runs only on main: other branches never run CI.
-    if: github.ref == 'refs/heads/main'
+  validator:
+    name: Solana validator suite
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     services:
       postgres:
         image: postgres:16
-        env: { POSTGRES_HOST_AUTH_METHOD: trust }
+        env: { POSTGRES_HOST_AUTH_METHOD: trust, POSTGRES_DB: klyro_test }
         ports: ['5432:5432']
         options: --health-cmd pg_isready --health-interval 5s --health-retries 10
       redis:
         image: redis:7
         ports: ['6391:6379']
     env:
-      TEST_DATABASE_URL: postgres://postgres@localhost:5432/klyro_test
+      TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5432/klyro_test
       TEST_REDIS_URL: redis://127.0.0.1:6391/15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm }
-      - name: Solana (Agave) and Anchor toolchain
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22 }
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cache/solana
+            contracts/target
+          key: solana-${{ hashFiles('contracts/Cargo.lock') }}
+      - name: Solana toolchain
         run: |
           sh -c "$(curl -sSfL https://release.anza.xyz/v3.1.10/install)"
-          echo "$HOME/.local/share/solana/install/active_release/bin" >> $GITHUB_PATH
-      - run: npm ci
-      - run: createdb -h localhost -U postgres klyro_test
-      - run: npm run build -w sdk && npm test
-      - run: npm run typecheck -w backend
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build -w sdk
       - name: Program clippy
         run: cd contracts && cargo clippy --manifest-path programs/klyro/Cargo.toml --features localnet -- -D warnings
-      - name: Backend tests (starts a local validator, builds and deploys the program)
+      - name: Backend tests (starts a local validator, builds and loads the program)
         run: |
           mkdir -p backend/.keys
-          npm test -w backend
-      - run: npm run lint && npm run build
-      - run: npm audit --omit=dev --audit-level=high
+          npm test -w backend -- --exclude 'test/stellar/**'

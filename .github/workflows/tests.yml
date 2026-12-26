@@ -4,7 +4,7 @@ name: tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'ci/**']
     paths-ignore: ['**/*.md', 'admin/**', 'deploy/**']
   pull_request:
     branches: [main]

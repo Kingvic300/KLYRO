@@ -34,12 +34,26 @@ export function requestLog(ctx: Ctx) {
  */
 const OPEN_READS = /^\/v1\/(price\/sol|federation|ids\/[^/]+(\/pay(\/[^/]+)?)?)$/
 
-/** Browsers on other origins never reach a handler, except for the open reads. */
+/**
+ * Any page may call these, with any method: the USDC bridge returns unsigned transactions, and MCP only reads. Neither takes a
+ * cookie, a session or a key, so there is nothing of the visitor's to misuse.
+ */
+const OPEN_TOOLS = /^\/(mcp|v1\/bridge(\/.*)?)$/
+
+/** Browsers on other origins never reach a handler, except for the open reads and tools. */
 export function originGuard(origins: string[]) {
   return (req: Request, res: Response, next: NextFunction) => {
     if (req.method === 'GET' && OPEN_READS.test(req.path)) {
       res.setHeader('Access-Control-Allow-Origin', '*')
       return next()
+    }
+    if (OPEN_TOOLS.test(req.path)) {
+      res.setHeader('Access-Control-Allow-Origin', '*')
+      if (req.method !== 'OPTIONS') return next()
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST')
+      res.setHeader('Access-Control-Allow-Headers', 'content-type, accept, mcp-protocol-version, mcp-session-id')
+      res.setHeader('Access-Control-Max-Age', '600')
+      return res.status(204).end()
     }
     const o = req.get('origin')
     if (o && !origins.includes(o)) {

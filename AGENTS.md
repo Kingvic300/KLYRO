@@ -33,6 +33,7 @@ New work goes on the Stellar side unless asked otherwise. `/v1/market/solana` an
 | `backend/` | API and workers in one process. NestJS on Express, Postgres, Redis |
 | `admin/` | Staff console, React |
 | `sdk/` | `@klyro/sdk`, used by the frontend and backend too. Build it first. Not on npm |
+| `sdks/` | The Connect API for Python, Java, Go, PHP, Ruby and .NET. Methods are generated: edit the table in `sdks/generate.py`. [PUBLISHING.md](sdks/PUBLISHING.md) |
 | `contracts/` | `stellar/` (Rust, Soroban), `starknet/` (Cairo), `evm/` (Solidity), `programs/` (Solana); `sui/` (Move) and `gno/` are written and tested but not deployed or used |
 | `deploy/` | Canary deploys |
 | `docs/` | [docs/README.md](docs/README.md) says which documents are current and which are history |
@@ -64,6 +65,8 @@ New work goes on the Stellar side unless asked otherwise. `/v1/market/solana` an
 Between chains: NEAR Intents (`service/stellar/bridge.ts` out, `bridge-in.ts` in) and Circle CCTP (`service/cctp/`). Large swaps of USDC into an EVM network's own coin go by Circle to the person's wallet there, then KyberSwap (`gateway/kyber.ts`, `components/CircleSwap.tsx`), with an approval for each. Gno uses only its own bridge to and from Solana (`gateway/gno-bridge.ts` out, `gno-bridge-in.ts` in), off unless `GNO_BRIDGE_ENABLED`. Its guardians can pause each direction. Bridged GNOT had no market on Solana as of 2026-12-17, so Klyro buys and sells GNOT from its own stock (`service/gno-desk.service.ts`), off unless `GNO_DESK_KEY`. GNOT to USDC on Solana (`cross-chain-*.service.ts`, `solana-swap.service.ts`) is off unless `GNO_SWAP_ENABLED`, and refuses while the bridge is paused or nothing trades GNOT.
 
 **Klyro ID** (`name@klyro`): names in `service/ids/names.ts`, who holds one in `service/ids/registry.ts`, the address it stands for on each network in `service/ids/networks.ts`. Its public payment page, `/pay/<name>`, works from any wallet (`service/pay-link.service.ts`). See [docs/KLYRO_ID.md](docs/KLYRO_ID.md).
+
+**For developers and AI agents:** `/v1/bridge` (`service/usdc-bridge/`) moves USDC between chains from any wallet, by Circle CCTP and, where Circle has no USDC, NEAR Intents. It returns unsigned transactions, stores nothing and spends nothing. `POST /mcp` (`service/mcp/`) offers it and a few lookups to AI agents; no tool there may ever sign or send. Parts are adapted from Xebra under Apache-2.0: keep the notices.
 
 What is switched on changes. Ask the server, not a document: `/health`, `/v1/chains`, `/v1/stellar/config`, `/v1/stellar/bridge/options`, `/v1/evm/wallet/config`.
 
@@ -100,7 +103,7 @@ What is switched on changes. Ask the server, not a document: `/health`, `/v1/cha
 
 **Add or change a chain:** adapter in `chains/adapters.ts`, gateway code, `TokenLogo`, and `service/assistant/memory.ts` (a test checks this).
 
-**Change the Connect API:** also update `frontend/public/llms.txt` (then copy it to `llm.txt`), `lib/changelog.ts`, and `docs/CONNECT_NAIRA.md` when naira is involved. Amount and fee changes need 30 days' notice.
+**Change the Connect API:** also update `sdk/src/connect-server.ts`, `sdks/generate.py` (then run it), `frontend/public/llms.txt` (then copy it to `llm.txt`), `lib/changelog.ts`, and `docs/CONNECT_NAIRA.md` when naira is involved. Amount and fee changes need 30 days' notice.
 
 **Add a setting:** `configuration/config.ts`, `backend/.env.example`, and `docs/NETWORKS.md` if it switches a feature on. New features that spend Klyro's money are off until configured.
 
@@ -126,6 +129,8 @@ npm run test:stellar -w backend                                     # Stellar su
 cd backend && npx vitest run -c vitest.stellar.config.ts test/stellar/<name>.test.ts
 npm test -w backend                                                 # everything; also needs a local Solana validator
 ```
+
+Heavy ones can run on GitHub instead: push a branch called `ci/<anything>` and the `tests`, `ci` (Solana validator) and `sdks` workflows run on it without deploying.
 
 Set `TEST_DATABASE_URL` if Postgres is not on the default local address. `serverless.test.ts` has a worker count that was already out of date on 2026-12-17.
 

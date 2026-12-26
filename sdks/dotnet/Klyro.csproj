@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageId>Klyro</PackageId>
+    <Version>0.1.0</Version>
+    <Authors>Klyro contributors</Authors>
+    <Description>Klyro Connect for your server: take naira, pay out, swap coins and move USDC between chains.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://klyro.usestakesync.xyz/docs</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/Kingvic300/KLYRO</RepositoryUrl>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>klyro;naira;usdc;stellar;payments;bridge</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="src/**/*.cs" />
+    <None Include="README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>

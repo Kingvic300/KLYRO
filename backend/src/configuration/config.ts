@@ -260,6 +260,10 @@ const Env = z.object({
   ONECLICK_URL: z.string().url().default('https://1click.chaindefuser.com'),
   /** USDC to a network's own coin through KyberSwap, made by the person's own EVM wallet, on every network in EVM_WALLET_NETWORKS. They pay the network fee; Klyro spends nothing. */
   KYBERSWAP_ENABLED: bool.default(true),
+  /** USDC between chains for any wallet (/v1/bridge). Klyro returns unsigned transactions: it holds no money and pays nothing. Mainnet only. */
+  USDC_BRIDGE_ENABLED: bool.default(true),
+  /** The MCP server for AI agents (POST /mcp). It never signs or sends anything. */
+  MCP_ENABLED: bool.default(true),
   /** Swaps for Connect apps (/v1/connect/swaps), wherever the bridge is on. Klyro holds no money in them and pays nothing. */
   CONNECT_SWAPS_ENABLED: bool.default(true),
   /** Optional 1Click partner JWT (without one, 1Click adds its own fee). */

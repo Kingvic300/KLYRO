@@ -288,6 +288,46 @@ swap.deposit.amount`, file: 'swap.ts' },
     ],
   },
   {
+    slug: 'bridge',
+    group: 'Send money',
+    title: 'Move USDC between chains',
+    intro: 'From any wallet to any other, on 30 networks. No API key.',
+    blocks: [
+    { h: 'How it works' },
+    { p: 'Klyro prices the transfer and hands you unsigned transactions. The person’s own wallet signs them. Klyro never holds the money and adds no fee.' },
+    { code: `import { KlyroBridge } from '@klyro/sdk/bridge'
+
+const bridge = new KlyroBridge()
+const ask = { from: 'base', to: 'solana', amount: '25', recipient }
+
+const quote = await bridge.quote(ask)
+quote.fees.total      // show this
+quote.recipientGets   // and this
+
+const transfer = await bridge.prepare({ ...ask, sender, maxFee: quote.fees.total })
+for (const step of transfer.steps) await sendWithTheirWallet(step.tx)`, file: 'bridge.ts' },
+    { tone: 'warn', note: 'A transfer can’t be undone. Show the full recipient address and get a yes before anyone signs.' },
+    { h: 'Routes' },
+    { head: ['Route', 'Send', 'What it does'], rows: [
+      ['GET /v1/bridge/routes', '', 'Every pair of networks, live.'],
+      ['POST /v1/bridge/quote', '{ from, to, amount, speed?, recipient?, sender? }', 'The price. Opens nothing.'],
+      ['POST /v1/bridge/transfers', '{ from, to, amount, sender, recipient, speed?, maxFee? }', 'The unsigned transactions, in order.'],
+      ['GET /v1/bridge/transfers/:from/:id', '', 'Where it is.'],
+      ['POST /v1/bridge/transfers/:from/:id/claim', '{ payer? }', 'The last step, when one is needed.'],
+    ] },
+    { h: 'Which networks' },
+    { p: 'Ethereum, Base, Arbitrum, Optimism, Polygon, Avalanche, Monad and 18 more EVM networks, plus Stellar, Solana, Sui, Aptos and BNB Chain. Circle moves native USDC where it can. NEAR Intents covers BNB Chain and transfers into Aptos.' },
+    { h: 'Follow it' },
+    { p: 'Use the network it left and the hash of the `burn` transaction. When `follow.id` is set, use `follow.from` and `follow.id` instead. It has arrived at `delivered`.' },
+    { h: 'When there is a last step' },
+    { p: 'Nobody delivers into Stellar, Sui, Injective and two other networks for you. Those transfers stop at `claimable`. Call `claim`, and anyone can sign that step: the money only goes to the recipient. Prefer another network if your user can’t pay a network fee there.' },
+    { h: 'From Stellar' },
+    { p: 'The first transfer has `again: true`. Send the approval, wait for it to land, then prepare again. A Klyro account can receive, but sends from the Klyro app.' },
+    { h: 'Fees' },
+    { p: 'The delivery cost comes out of the amount and is in the quote. It was about 0.05 to 0.12 USDC to most networks in December 2026. The sender also pays their own network’s fee.' },
+    ],
+  },
+  {
     slug: 'popup',
     group: 'In your app',
     title: 'The Klyro popup',
@@ -409,9 +449,10 @@ const SDKS: DocPage = {
   tab: 'sdk',
   group: 'SDKs',
   title: 'Use any language',
-  intro: 'There is no Klyro SDK to install yet. The API is plain HTTP with JSON, so any language can call it today.',
+  intro: 'The API is plain HTTP with JSON, so any language can call it today. SDKs for seven are ready to read.',
   blocks: [
-    { tone: 'warn', note: 'Nothing on npm, PyPI or any other registry is an official Klyro package yet. Don’t install one that says it is.' },
+    { tone: 'warn', note: 'The SDKs are not on npm, PyPI or any other registry yet. Don’t install one that says it is official. This page will say when they are.' },
+    { p: 'Read the source on GitHub: [TypeScript](https://github.com/Kingvic300/KLYRO/tree/main/sdk), and [Python, Java, Go, PHP, Ruby and .NET](https://github.com/Kingvic300/KLYRO/tree/main/sdks).' },
     { h: 'Call it directly' },
     { p: 'The same payment request in four languages. Run it on your server, where your key is.' },
     { tabs: [
@@ -457,6 +498,35 @@ Ask me what I want to integrate, then tell me what you will build
 before you write any code.`, file: 'prompt' },
     { h: 'If a call times out' },
     { p: 'Send it again with the same `idempotencyKey`. You get the first result back, not a second payment.' },
+  ],
+}
+
+const MCP: DocPage = {
+  slug: 'mcp',
+  tab: 'sdk',
+  group: 'SDKs',
+  title: 'AI agents (MCP)',
+  intro: 'Give an AI agent Klyro’s prices, transfers and docs. It can’t sign or spend.',
+  blocks: [
+    { h: 'Connect' },
+    { p: 'Add this address to any agent that speaks MCP over HTTP. There is no key.' },
+    { code: `https://api.klyro.usestakesync.xyz/mcp`, file: 'address' },
+    { code: `claude mcp add --transport http klyro https://api.klyro.usestakesync.xyz/mcp`, file: 'Claude Code' },
+    { h: 'What it can do' },
+    { head: ['Tool', 'Give it', 'What it does'], rows: [
+      ['list_bridge_routes', 'from?, to?', 'Which networks USDC can move between.'],
+      ['quote_bridge', 'from, to, amount', 'The price, and what arrives.'],
+      ['prepare_bridge_transfer', 'from, to, amount, sender, recipient', 'Unsigned transactions for the person’s own wallet.'],
+      ['get_bridge_status', 'from, txHash', 'Where a transfer is.'],
+      ['get_bridge_claim', 'from, txHash, payer?', 'The unsigned last step, when one is needed.'],
+      ['get_naira_rate', '', 'Naira for one USDC, now.'],
+      ['lookup_klyro_id', 'name', 'Who holds a Klyro ID.'],
+      ['list_swap_assets', 'chain?', 'Coins that can be swapped.'],
+      ['read_docs', 'page', 'One page of these docs.'],
+    ] },
+    { h: 'What it can’t do' },
+    { p: 'It can’t sign, send or spend. A prepared transfer does nothing until the owner of the wallet approves it.' },
+    { tone: 'warn', note: 'Agents can be fooled by text on a page. Check the recipient address yourself before you sign.' },
   ],
 }
 
@@ -506,7 +576,7 @@ export const TABS: { id: Tab; label: string }[] = [
 ]
 const inTab = (t: Tab) => (d: DocPage) => (d.tab ?? 'docs') === t
 /** In reading order: the guides, then each other tab. */
-export const DOCS: DocPage[] = [...GUIDES.filter(inTab('docs')), API, ...GUIDES.filter(inTab('api')), SDKS, HELP]
+export const DOCS: DocPage[] = [...GUIDES.filter(inTab('docs')), API, ...GUIDES.filter(inTab('api')), SDKS, MCP, HELP]
 
 /** Where a card points: a page of the docs by its slug, or a path on the site. */
 export const cardPath = (to: string) => (to.startsWith('/') ? to : `/docs/${to}`)
