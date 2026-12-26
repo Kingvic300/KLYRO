@@ -3,10 +3,11 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, CheckCircle2, Copy, ExternalLink, ImageDown, MessageCircle, Repeat2, Undo2, XCircle } from 'lucide-react'
 import { Mark } from '../components/Logo'
 import { Button, CopyText, Segmented, SkeletonPanel } from '../components/ui'
-import { myAddress, short, stellar } from '../lib/stellar'
+import { arrivesText, myAddress, short, stellar } from '../lib/stellar'
 import { shareReceipt } from '../lib/receiptImage'
 import { toast, ErrorToast } from '../components/Toast'
 import { txTransitionName } from '../lib/viewTransition'
+import { TokenLogo } from '../components/TokenLogo'
 import { Spin } from '../components/Spin'
 import { fmtNgn, nairaOn } from '../lib/worth'
 import { payLink } from '../lib/payees'
@@ -112,6 +113,23 @@ export default function Receipt() {
                   </div>
                 )
               })}
+              {r.arrives && (
+                <div className="flex justify-between gap-3 px-4 py-2.5">
+                  <dt className="text-dim">{r.arrives.state === 'arrived' ? 'They got' : 'They get'}</dt>
+                  <dd className="text-right">
+                    {r.arrives.state === 'returned' ? 'Nothing: the money goes back to the sender' : <span className="inline-flex items-center gap-1.5 font-medium"><TokenLogo symbol={r.arrives.asset} network={r.arrives.network} className="size-5" /> {arrivesText(r.arrives)}</span>}
+                    {r.arrives.state === 'on_the_way' && <span className="block text-xs text-dim">On its way</span>}
+                  </dd>
+                </div>
+              )}
+              {r.paidWith && (
+                <div className="flex justify-between gap-3 px-4 py-2.5">
+                  <dt className="text-dim">Paid with</dt>
+                  <dd className="inline-flex items-center gap-1.5">
+                    <TokenLogo symbol={r.paidWith.asset} network={r.paidWith.network} className="size-5" /> {r.paidWith.amount} {r.paidWith.asset} on {r.paidWith.network}
+                  </dd>
+                </div>
+              )}
               <div className="flex justify-between px-4 py-2.5">
                 <dt className="text-dim">From</dt>
                 <dd>
@@ -174,6 +192,8 @@ export default function Receipt() {
                       `Amount: ${p.delta.replace('-', '')} ${p.asset}${naira[i] ? ` (${fmtNgn(naira[i]!.ngn)} at ${day}'s market rate)` : ''}`,
                       `To: ${p.counterparty}`,
                     ]),
+                    ...(r.arrives && r.arrives.state !== 'returned' ? [`They get: ${arrivesText(r.arrives)}`] : []),
+                    ...(r.paidWith ? [`Paid with: ${r.paidWith.amount} ${r.paidWith.asset} on ${r.paidWith.network}`] : []),
                     `From: ${r.from}`,
                     `Network: Stellar ${r.network}`,
                     `Transaction: ${r.hash}`,

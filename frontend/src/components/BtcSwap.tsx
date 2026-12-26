@@ -156,7 +156,7 @@ export function BtcSwap({ from, source, onPick, onDone }: { from: string; source
               </Button>
               <Button variant="primary" className="flex-1" disabled={busy} onClick={confirm}>
                 {busy && <Spin className="size-4" />}
-                Confirm with fingerprint or face
+                Confirm
               </Button>
             </div>
           </div>

@@ -10,6 +10,7 @@
  */
 
 import { CHAINS } from './stellar/bridge'
+import { arrivesFor, paidFromAbroad } from './stellar/arrives'
 import { coin } from './cctp/swap'
 import { assertNotLocked } from './stellar/locks'
 import { loginChallenge } from './auth/login-challenge'
@@ -1153,7 +1154,8 @@ export class StellarService {
     const h = hash
     if (!/^[0-9a-f]{64}$/.test(h)) throw bad('Bad transaction hash.')
     const { rows } = await ctx.db.query(`select address, kind, title, detail, status, at from stellar_events where tx_hash = $1 and kind = 'transfer' order by id limit 1`, [h])
-    const e = rows[0]
+    const abroad = rows[0] ? null : await paidFromAbroad(ctx, h)
+    const e = rows[0] ?? (abroad && { address: abroad.from, title: abroad.title, detail: { effects: abroad.payments, feeMode: 'usdc' }, status: 'confirmed', at: abroad.at })
     if (!e) throw notFound('No Klyro payment with that hash.')
     // Not found on the RPC (too old for its retention, or never landed): the stored status stands, never "confirmed".
     let onchain: string = 'unknown'
@@ -1163,7 +1165,7 @@ export class StellarService {
     } catch {
       /* the RPC did not answer; the stored status stands */
     }
-    return { hash: h, network: n.name, from: e.address, title: e.title, payments: e.detail?.effects ?? [], status: onchain === 'unknown' ? e.status : onchain, at: e.at.toISOString(), feePaidBy: e.detail?.feeMode === 'usdc' || e.detail?.feeMode === 'later' ? 'you' : 'Klyro', appFee: e.detail?.appFee ?? null, explorer: explorerTx(n, h) }
+    return { hash: h, network: n.name, from: e.address, title: e.title, payments: e.detail?.effects ?? [], status: onchain === 'unknown' ? e.status : onchain, at: e.at.toISOString(), feePaidBy: e.detail?.feeMode === 'usdc' || e.detail?.feeMode === 'later' ? 'you' : 'Klyro', appFee: e.detail?.appFee ?? null, arrives: abroad ? null : await arrivesFor(ctx, h), paidWith: abroad?.paidWith ?? null, explorer: explorerTx(n, h) }
   }
 
   /** Apps this account lets see its balance and payments. */

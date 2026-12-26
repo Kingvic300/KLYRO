@@ -132,7 +132,7 @@ async function main() {
     const ask = phone.getByRole('dialog', { name: 'Approve a payment from your computer' })
     await ask.getByText('From Firefox on Linux').waitFor({ timeout: 30_000 }) // found while Klyro is open on the phone
     await shot(phone, '7-phone-approve-payment')
-    await ask.getByRole('button', { name: /Approve with Face ID/ }).click()
+    await ask.getByRole('button', { name: 'Approve', exact: true }).click()
     await sheetPc.getByText(/Confirmed in ledger/).waitFor({ timeout: 90_000 })
     step('computer payment approved on the phone')
     await sheetPc.getByRole('button', { name: 'Close' }).last().click()
@@ -151,7 +151,7 @@ async function main() {
     await shot(computer, 'session-review')
     await sessionSheet.getByText('I have read the warnings').click()
     await sessionSheet.getByRole('button', { name: 'Approve on your phone' }).click()
-    await ask.getByRole('button', { name: /Approve with Face ID/ }).click({ timeout: 30_000 })
+    await ask.getByRole('button', { name: 'Approve', exact: true }).click({ timeout: 30_000 })
     await sessionSheet.getByText(/Confirmed in ledger/).waitFor({ timeout: 90_000 })
     await sessionSheet.getByRole('button', { name: 'Close' }).last().click()
     await pinPanel.getByText(/of 1 XLM left/).waitFor({ timeout: 30_000 })

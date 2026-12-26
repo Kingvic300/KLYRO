@@ -116,7 +116,7 @@ function Covered({ home, onMake, reload }: { home: Home; onMake: () => void; rel
           setReview(null)
           reload()
         })}>
-          {busy ? <><Spin className="size-4" /> Working…</> : 'Confirm with fingerprint or face'}
+          {busy ? <><Spin className="size-4" /> Working…</> : 'Confirm'}
         </Button>
         <Button className="w-full" disabled={!!busy} onClick={() => setReview(null)}>Cancel</Button>
       </div>

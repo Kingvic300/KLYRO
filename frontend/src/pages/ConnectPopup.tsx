@@ -384,7 +384,7 @@ export default function ConnectPopup() {
                 Decline
               </Button>
               <Button id="klyro-approve" variant="primary" className="flex-1" disabled={busy || (req.action === 'schedule' && !plan) || (req.action === 'pay' && (!payReq || !(Number(amount) > 0)))} onClick={approve}>
-                {busy ? <Spin className="size-4" /> : <ShieldCheck className="size-4" />} {req.action === 'pay' && payReq && balance !== null && Number(amount) + payerFee(payReq, amount) + (payReq.asset === 'USDC' ? 0.01 : 0) > balance ? 'Add money and pay' : req.action === 'cashout' ? 'Continue' : 'Approve with fingerprint or face'}
+                {busy ? <Spin className="size-4" /> : <ShieldCheck className="size-4" />} {req.action === 'pay' && payReq && balance !== null && Number(amount) + payerFee(payReq, amount) + (payReq.asset === 'USDC' ? 0.01 : 0) > balance ? 'Add money and pay' : req.action === 'cashout' ? 'Continue' : 'Approve'}
               </Button>
             </div>
           </div>

@@ -59,7 +59,7 @@ async function main() {
     await page.waitForFunction(() => !!JSON.parse(localStorage.getItem('klyro.v1') ?? '{}').stellar?.address, null, { timeout: 90_000 })
     await page.goto('/console')
     // One passkey check per tab before the console reads developer access.
-    await page.getByRole('button', { name: 'Confirm with fingerprint or face' }).click({ timeout: 30_000 })
+    await page.getByRole('button', { name: 'Confirm', exact: true }).click({ timeout: 30_000 })
     await page.getByLabel('Invite code').fill('KLY-AAAA-BBBB')
     await page.getByRole('button', { name: 'Open the console' }).click()
     await page.getByText('Code not accepted').waitFor({ timeout: 20_000 })

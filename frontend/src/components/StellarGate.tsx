@@ -193,7 +193,7 @@ export function SignInPrompt({ onSignIn, what }: { onSignIn: () => void; what: s
     <div className="flex flex-col items-start gap-3 p-5">
       <p className="text-sm text-dim">Confirm it's you to see {what}. One fingerprint or face check: after that, unlocking the app is enough.</p>
       <Button variant="primary" onClick={onSignIn}>
-        Confirm with fingerprint or face
+        Confirm
       </Button>
     </div>
   )

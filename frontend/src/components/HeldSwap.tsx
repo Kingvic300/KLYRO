@@ -163,7 +163,7 @@ export function HeldSwap({ coin, onPick, onDone }: { coin: HeldCoin; onPick: () 
           asset="USDC"
           value={
             <span className="min-w-0 flex-1 truncate font-display text-4xl font-semibold tracking-tight">
-              {direct?.swap ? direct.swap.least : order ? order.expectedUsdc : usd && want ? `≈ ${(want * usd).toFixed(2)}` : '0'}
+              {direct?.swap ? direct.swap.least : order ? (order.netUsdc ?? order.expectedUsdc) : usd && want ? `≈ ${(want * usd).toFixed(2)}` : '0'}
             </span>
           }
         />
@@ -196,7 +196,7 @@ export function HeldSwap({ coin, onPick, onDone }: { coin: HeldCoin; onPick: () 
               </Button>
               <Button variant="primary" className="flex-1" disabled={busy || direct.blocked} onClick={confirmDirect}>
                 {busy && <Spin className="size-4" />}
-                {direct.blocked ? 'Blocked' : 'Confirm with fingerprint or face'}
+                {direct.blocked ? 'Blocked' : 'Confirm'}
               </Button>
             </div>
           </div>
@@ -206,7 +206,7 @@ export function HeldSwap({ coin, onPick, onDone }: { coin: HeldCoin; onPick: () 
               Swap {amount} {coin.symbol} on {coin.network.name}
             </p>
             <p>
-              You get about <b>{order.expectedUsdc} USDC</b>, at least {order.minUsdc}, after Klyro's {(order.klyroFeeBps / 100).toFixed(2)}%{Number(order.klyroFlatUsdc) ? ` + ${order.klyroFlatUsdc} USDC` : ''}.
+              You get about <b>{order.netUsdc ?? order.expectedUsdc} USDC</b>, at least {order.minNetUsdc ?? order.minUsdc}, after Klyro's {(order.klyroFeeBps / 100).toFixed(2)}%{Number(order.klyroFlatUsdc) ? ` + ${order.klyroFlatUsdc} USDC` : ''}.
             </p>
             <p className="text-dim">
               Network fee: {review.preview.fee.amount} {review.preview.fee.asset}. Usually takes {bridgeWait()}.
@@ -223,7 +223,7 @@ export function HeldSwap({ coin, onPick, onDone }: { coin: HeldCoin; onPick: () 
               </Button>
               <Button variant="primary" className="flex-1" disabled={busy || review.blocked} onClick={confirm}>
                 {busy && <Spin className="size-4" />}
-                {review.blocked ? 'Blocked' : 'Confirm with fingerprint or face'}
+                {review.blocked ? 'Blocked' : 'Confirm'}
               </Button>
             </div>
           </div>

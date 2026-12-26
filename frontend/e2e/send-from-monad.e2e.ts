@@ -19,10 +19,18 @@ const TO = '0x2bfa97B33A84811ae79Afad9cE8F8920C7d32635'
 const MINE = '0x1111111111111111111111111111111111111111'
 let prepared: Record<string, unknown> | null = null
 let bridged = 0
+const FRIEND = 'GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H'
+const DEPOSIT = '0x4444444444444444444444444444444444444444'
+const far = (status: string) => ({ id: 'bin_1', from: { chain: 'monad', chainName: 'Monad', symbol: 'MON' }, amount: '100', deposit: { address: DEPOSIT, memo: null }, refundTo: MINE, payTo: FRIEND, paidBack: false, netUsdc: '0.78', minNetUsdc: '0.77', expectedUsdc: '0.9', minUsdc: '0.89', klyroFeeBps: 30, klyroFlatUsdc: '0.1', status, credited: status === 'credited' ? '0.78' : null, creditTx: status === 'credited' ? 'ab'.repeat(32) : null, error: null, deadline: new Date().toISOString(), createdAt: new Date().toISOString() })
 let swap = 'swapping'
 const net = (id: string, name: string, native: string, chainId: number) => ({ id, name, chainId, native, usdc: MINE, explorer: 'https://x.test', toStellar: false, toNative: true })
 const transfer = () => ({ id: 'xc_test', from: 'stellar', to: 'monad', toName: 'Monad', recipient: MINE, amount: '10', fee: '0.11', networkFee: '0.01', status: swap === 'swapped' ? 'completed' : swap === 'returned' ? 'refunded' : 'attested', stages: { paid: 'a', burned: 'b', attested: true, minted: 'c' }, received: '10', refund: swap === 'returned' ? { amount: '10.11', tx: 'r' } : null, error: null, swap: { asset: 'MON', minOut: '1110', out: swap === 'swapped' ? '1122.4' : null, state: swap, explorer: swap === 'swapped' ? 'https://x.test/tx' : null }, explorer: { burn: null, mint: null }, deadline: new Date().toISOString(), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() })
-function answer(path: string): unknown {
+function answer(path: string, body: Record<string, unknown> | null): unknown {
+  if (path === '/v1/stellar/receive/options') return { available: true, sources: [{ assetId: 'mon', chain: 'monad', chainName: 'Monad', symbol: 'MON', decimals: 18 }] }
+  if (path === `/v1/stellar/accounts/${WALLET}/receive` && body) return body.dry ? { price: { netUsdc: '0.78', minNetUsdc: '0.77' } } : { order: far('awaiting_deposit'), timeEstimateSecs: 30, firstTime: true }
+  if (path === `/v1/stellar/accounts/${WALLET}/receive/bin_1`) return { order: far('credited') }
+  if (path === `/v1/stellar/receipts/${'ab'.repeat(32)}`) return { hash: 'ab'.repeat(32), network: 'mainnet', from: WALLET, title: 'Send 10 USDC', payments: [{ asset: 'USDC', delta: '-10', counterparty: WALLET }], status: 'confirmed', at: new Date().toISOString(), feePaidBy: 'you', explorer: 'https://x.test', arrives: { amount: '1122.4', asset: 'MON', network: 'Monad', exact: false, state: 'arrived' } }
+  if (path === `/v1/stellar/accounts/${WALLET}/bridge` && body?.dry) return { preview: { amountOut: '4.87', minOut: '4.82', symbol: 'USDC', timeEstimateSecs: 30 } }
   if (path === '/v1/stellar/config') return { enabled: true, network: 'mainnet', tokens: [] }
   if (path === `/v1/stellar/accounts/${WALLET}/state`)
     return { address: WALLET, exists: true, passkeys: [], devices: [], limits: {}, allowlistOn: false, allowlist: [], lock: null, recoveryConfig: null, recovery: null, pendingUpgrade: null, balances: { USDC: '20', XLM: '30' }, wasmHash: null }
@@ -49,7 +57,7 @@ try {
       if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers })
       const path = new URL(r.request().url()).pathname
       if (path === '/v1/evm/wallet/prepare') prepared = r.request().postDataJSON() as Record<string, unknown>
-      const json = answer(path)
+      const json = answer(path, r.request().postData() ? (r.request().postDataJSON() as Record<string, unknown>) : null)
       return r.fulfill({ status: json ? 200 : 404, headers, json: json ?? { error: 'not in this test' } })
     })
     await ctx.addInitScript((wallet) => {
@@ -82,6 +90,28 @@ try {
     await page.getByRole('button', { name: 'Cancel' }).click()
     await page.goto(`/app/pay?to=${MINE}`)
     await page.getByText(/This is your own Monad wallet/).waitFor()
+    // To a Stellar address, with MON.
+    await page.goto(`/app/pay?to=${FRIEND}`)
+    await page.getByRole('button', { name: /MON\s*Monad, 500/ }).click()
+    await page.getByLabel('Amount').fill('100')
+    await page.getByText('About 0.78 USDC').waitFor()
+    await shot('stellar-from-monad')
+    await page.getByRole('button', { name: 'Review payment' }).click()
+    await page.getByText(/gets about 0.78 USDC on Stellar, at least 0.77/).waitFor()
+    await page.getByRole('button', { name: 'Confirm', exact: true }).waitFor()
+    assert.equal(prepared!.to, DEPOSIT)
+    await shot('stellar-from-monad-review')
+    await page.goto('/app/pay?follow=bin_1')
+    await page.getByText(/got 0.78 USDC/).waitFor()
+    // To another network: what arrives is priced before sending, and is on the receipt.
+    await page.goto(`/app/pay?to=${TO}&chain=base`)
+    await page.getByRole('button', { name: /MON\s*Monad, 500/ }).click()
+    await page.getByLabel('Amount').fill('500')
+    await page.getByText('About 4.87 USDC').waitFor()
+    await shot('monad-to-base')
+    await page.goto(`/receipt/${'ab'.repeat(32)}`)
+    await page.getByText('About 1,122.4 MON on Monad').waitFor()
+    await shot('receipt')
     for (const [state, text] of [['swapping', 'Swapping to MON'], ['coming_back', 'Everything you paid is coming back'], ['returned', '10.11 USDC is back in your balance'], ['swapped', '1,122.4 MON is in your Monad wallet']] as const) {
       swap = state
       await page.goto('/app/swap?follow=xc_test')

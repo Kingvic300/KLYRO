@@ -112,7 +112,7 @@ export function BtcSend({ address: from, onDone }: { address: string; onDone: ()
           <p className="text-sm text-dim">Bitcoin sends cannot be undone. Check the address, character by character.</p>
           {error && <p role="alert" className="text-sm text-bad">{error}</p>}
           <Button variant="primary" className="w-full" disabled={step === 'sending'} onClick={send}>
-            {step === 'sending' ? <><Spin className="size-4" /> Waiting for your fingerprint or face…</> : 'Confirm with fingerprint or face'}
+            {step === 'sending' ? <><Spin className="size-4" /> Waiting for your fingerprint or face…</> : 'Confirm'}
           </Button>
           <Button className="w-full" disabled={step === 'sending'} onClick={() => { setStep('form'); setError('') }}>Cancel</Button>
         </div>

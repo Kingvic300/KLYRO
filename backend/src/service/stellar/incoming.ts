@@ -25,7 +25,8 @@ export const incomeOnly = (payers: string) => `
   and not exists (select 1 from stellar_events s where s.address = i.address and s.kind = 'swap' and s.tx_hash = i.tx)
   and (
     not (i.from_address = any(${payers}::text[]))
-    or exists (select 1 from bridge_in_orders b where b.address = i.address and b.credit_tx = i.tx)
+    or exists (select 1 from bridge_in_orders b where b.address = i.address and b.credit_tx = i.tx and (b.pay_to is null or b.paid_back))
+    or exists (select 1 from bridge_in_orders b where b.pay_to = i.address and b.credit_tx = i.tx and not b.paid_back)
     or exists (select 1 from stellar_deposits d where d.address = i.address and d.forward_tx = i.tx)
     or exists (select 1 from klyro_payouts k where k.to_address = i.address and k.delivered_tx = i.tx)
   )`

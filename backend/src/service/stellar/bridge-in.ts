@@ -13,6 +13,9 @@
  * 1Click can take most of a minute to say so after the USDC has landed. Until then Klyro looks for it itself (landed), and
  * pays early only when one payment from the bridge and one order can belong together; otherwise it waits for 1Click.
  *
+ * An order can name someone else to pay (`pay_to`): the same USDC goes to their Stellar address instead. If they can no longer
+ * take USDC by then, it goes to the wallet that paid.
+ *
  * Crediting is claimed before it is sent and never repeated when its outcome is unknown. A delivery
  * transaction can back only one order (unique `dest_tx`). Matching is by transaction, never by memo,
  * so nothing else the paymaster receives can be mistaken for a deposit.
@@ -27,6 +30,7 @@ import { CHAINS, bridgeOff, catalog, oc } from './bridge'
 import { paymasterTransfer } from './core'
 import { event } from './events'
 import { tellLanded } from './push'
+import { checkPayTo, takesUsdc } from './pay-other'
 import { stellarNet, tokens, type StellarDeployment } from './net'
 
 const HORIZON = { mainnet: 'https://horizon.stellar.org', testnet: 'https://horizon-testnet.stellar.org' } as const
@@ -76,6 +80,15 @@ const fmt = (units: string | bigint, decimals: number) => {
 /** What Klyro keeps of `units` USDC received: the percentage and the flat fee. */
 export const feeIn = (ctx: Ctx, units: bigint) => (units * BigInt(ctx.cfg.STELLAR_BRIDGE_FEE_BPS)) / 10_000n + BigInt(Math.round(ctx.cfg.CROSS_CHAIN_FLAT_FEE_USDC * 1e6)) * 10n
 
+/** Who the USDC goes to: the wallet itself, or the person it is paying. */
+export const paidTo = (o: Record<string, any>): string => (o.pay_to && !o.paid_back ? o.pay_to : o.address)
+/** What is left of `units` after the fees fixed when the order was made. */
+const net = (o: Record<string, any>, units: bigint) => {
+  const left = units - (units * BigInt(o.fee_bps)) / 10_000n - BigInt(o.flat_fee_units ?? '0')
+  return left > 0n ? left : 0n
+}
+const brief = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`
+
 export function publicIn(o: Record<string, any>) {
   const fee = o.fee_units ? BigInt(o.fee_units) : null
   return {
@@ -87,6 +100,12 @@ export function publicIn(o: Record<string, any>) {
     // Where the sender pays, and exactly how much.
     deposit: { address: o.deposit_address as string, memo: (o.deposit_memo as string | null) ?? null },
     refundTo: o.refund_to as string,
+    /** Someone else's Stellar address this pays, and whether it came back to the wallet because they could not take it. */
+    payTo: (o.pay_to as string | null) ?? null,
+    paidBack: !!o.paid_back,
+    /** After Klyro's fee. */
+    netUsdc: fmt(net(o, BigInt(o.amount_out)), 7),
+    minNetUsdc: fmt(net(o, BigInt(o.min_amount_out)), 7),
     expectedUsdc: fmt(o.amount_out, 7),
     minUsdc: fmt(o.min_amount_out, 7),
     klyroFeeBps: o.fee_bps as number,
@@ -103,18 +122,16 @@ export function publicIn(o: Record<string, any>) {
   }
 }
 
-/**
- * A quote and a deposit address for receiving `amount` of `sourceAsset` into `address`. With no amount the
- * address takes any deposit above the bridge's minimum (1Click FLEX_INPUT); the credit is what arrives either way.
- * `viaLink`: someone paying a payment link asked for it, not the wallet's owner.
- */
-export async function quoteIn(ctx: Ctx, address: string, i: { sourceAsset: string; amount?: string; refundTo: string; slippageBps?: number }, viaLink = false) {
+/** Checks the request and asks 1Click for its price; `dry` opens no deposit address. */
+async function priceIn(ctx: Ctx, address: string, i: { sourceAsset: string; amount?: string; refundTo: string; slippageBps?: number; payTo?: string }, dry: boolean) {
   const why = bridgeOff(ctx)
   if (why) throw unavailable(why, 'bridge_off')
   const n = stellarNet(ctx)!
   const src = (await sources(ctx)).find((s) => s.assetId === i.sourceAsset)
   if (!src) throw bad('Klyro cannot receive that token.')
   if (!CHAINS[src.chain].address.test(i.refundTo)) throw bad(`The refund address must be your own ${src.chainName} address: if the swap fails, 1Click sends the ${src.symbol} back there.`)
+  const firstTime = i.payTo ? await checkPayTo(ctx, n, address, i.payTo) : false
+  if (i.payTo && !i.amount?.trim()) throw bad('Enter an amount.')
   const usdc = (await catalog(ctx)).origin.USDC
   if (!usdc) throw unavailable('The bridge does not offer USDC on Stellar right now.', 'bridge_unavailable')
   const flexible = !i.amount?.trim()
@@ -122,7 +139,7 @@ export async function quoteIn(ctx: Ctx, address: string, i: { sourceAsset: strin
   const ask = (units: bigint) => oc<{ quote: { amountIn: string; amountOut: string; minAmountOut: string; depositAddress?: string; depositMemo?: string; deadline?: string; timeEstimate?: number } }>(ctx, '/v0/quote', {
     method: 'POST',
     body: {
-      dry: false,
+      dry,
       depositMode: 'SIMPLE',
       swapType: flexible ? 'FLEX_INPUT' : 'EXACT_INPUT',
       slippageTolerance: i.slippageBps ?? 100,
@@ -165,14 +182,33 @@ export async function quoteIn(ctx: Ctx, address: string, i: { sourceAsset: strin
       throw e
     })
   }
+  const flat = BigInt(Math.round(ctx.cfg.CROSS_CHAIN_FLAT_FEE_USDC * 1e6)) * 10n
+  if (i.payTo && net({ fee_bps: ctx.cfg.STELLAR_BRIDGE_FEE_BPS, flat_fee_units: flat }, BigInt(q.quote.minAmountOut)) <= 0n) throw bad('That is too small: the fee would take all of it. Send more.')
+  return { q, n, src, units, flexible, deadline, firstTime, flat }
+}
+
+/** What would arrive, after Klyro's fee, for a screen to show while the amount is typed. Nothing is created. */
+export async function previewIn(ctx: Ctx, address: string, i: { sourceAsset: string; amount: string; refundTo: string; payTo?: string }) {
+  const { q, flat } = await priceIn(ctx, address, i, true)
+  const fees = { fee_bps: ctx.cfg.STELLAR_BRIDGE_FEE_BPS, flat_fee_units: flat }
+  return { price: { netUsdc: fmt(net(fees, BigInt(q.quote.amountOut)), 7), minNetUsdc: fmt(net(fees, BigInt(q.quote.minAmountOut)), 7) } }
+}
+
+/**
+ * A quote and a deposit address for receiving `amount` of `sourceAsset` into `address`. With no amount the
+ * address takes any deposit above the bridge's minimum (1Click FLEX_INPUT); the credit is what arrives either way.
+ * `viaLink`: someone paying a payment link asked for it, not the wallet's owner.
+ */
+export async function quoteIn(ctx: Ctx, address: string, i: { sourceAsset: string; amount?: string; refundTo: string; slippageBps?: number; payTo?: string }, viaLink = false) {
+  const { q, n, src, units, flexible, deadline, firstTime, flat } = await priceIn(ctx, address, i, false)
   if (!q.quote.depositAddress) throw unavailable('The bridge gave no deposit address.', 'bridge_unavailable')
   const id = `bin_${randomToken(8)}`
   const { rows } = await ctx.db.query(
-    `insert into bridge_in_orders (id, address, network, origin_asset, origin_chain, origin_symbol, origin_decimals, amount_in, refund_to, deposit_address, deposit_memo, amount_out, min_amount_out, fee_bps, deadline, flat_fee_units, flexible, via_link)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) returning *`,
-    [id, address, n.name, src.assetId, src.chain, src.symbol, src.decimals, fmt(units, src.decimals), i.refundTo, q.quote.depositAddress, q.quote.depositMemo ?? null, q.quote.amountOut, q.quote.minAmountOut, ctx.cfg.STELLAR_BRIDGE_FEE_BPS, q.quote.deadline ?? deadline.toISOString(), (BigInt(Math.round(ctx.cfg.CROSS_CHAIN_FLAT_FEE_USDC * 1e6)) * 10n).toString(), flexible, viaLink],
+    `insert into bridge_in_orders (id, address, network, origin_asset, origin_chain, origin_symbol, origin_decimals, amount_in, refund_to, deposit_address, deposit_memo, amount_out, min_amount_out, fee_bps, deadline, flat_fee_units, flexible, via_link, pay_to)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) returning *`,
+    [id, address, n.name, src.assetId, src.chain, src.symbol, src.decimals, fmt(units, src.decimals), i.refundTo, q.quote.depositAddress, q.quote.depositMemo ?? null, q.quote.amountOut, q.quote.minAmountOut, ctx.cfg.STELLAR_BRIDGE_FEE_BPS, q.quote.deadline ?? deadline.toISOString(), flat.toString(), flexible, viaLink, i.payTo ?? null],
   )
-  return { order: publicIn(rows[0]), timeEstimateSecs: q.quote.timeEstimate ?? null }
+  return { order: publicIn(rows[0]), timeEstimateSecs: q.quote.timeEstimate ?? null, ...(i.payTo ? { firstTime } : {}) }
 }
 
 /** USDC (7-decimal units) the paymaster received in Stellar transaction `hash`, read from Horizon. */
@@ -195,31 +231,41 @@ export async function receivedIn(ctx: Ctx, n: StellarDeployment, hash: string): 
 /** A send error after which the credit surely did not land. */
 const surelyNotSent = (e: unknown) => /simulation|send failed|ended as (FAILED|EXPIRED|NOT_FOUND)/i.test((e as Error).message ?? '')
 
-/** Pays the account what arrived, minus Klyro's fee, once. */
+/** Pays the account, or the person it is paying, what arrived, minus Klyro's fee, once. */
 async function credit(ctx: Ctx, n: StellarDeployment, o: Record<string, any>) {
   const { rows, signed } = await tx(ctx.db, async (c) => {
     const r = await c.query(`update bridge_in_orders set credit_tx = 'sending', updated_at = now() where id = $1 and status = 'received' and credit_tx is null returning *`, [o.id])
     return { rows: r.rows, signed: r.rows[0] ? await track(ctx, `bridge-in:${o.id}`, c) : undefined }
   })
   if (!rows[0]) return o
+  const to = paidTo(rows[0])
+  const other = to !== o.address
   const received = BigInt(o.received_units)
   // The percentage and the flat fee fixed at quote time; never more than what arrived.
   const fee = [(received * BigInt(o.fee_bps)) / 10_000n + BigInt(o.flat_fee_units ?? '0')].map((f) => (f > received ? received : f))[0]
   try {
-    const sent = await paymasterTransfer(n, tokens(n).USDC.contract, o.address, received - fee, signed)
+    const sent = await paymasterTransfer(n, tokens(n).USDC.contract, to, received - fee, signed)
     const up = await ctx.db.query(`update bridge_in_orders set status = 'credited', credit_tx = $2, fee_units = $3, error = null, updated_at = now() where id = $1 returning *`, [o.id, sent.hash, fee.toString()])
-    await event(ctx, { address: o.address, kind: 'bridge', title: `Received ${fromUnits(received - fee)} USDC from ${o.flexible ? '' : `${o.amount_in} `}${o.origin_symbol} on ${CHAINS[o.origin_chain]?.name ?? o.origin_chain}`, detail: { orderId: o.id, from: o.origin_chain }, txHash: sent.hash, status: 'confirmed' })
-    void tellLanded(ctx, o.address, { id: o.id, title: `${fromUnits(received - fee)} USDC landed`, body: `Your ${o.origin_symbol} is now USDC in your balance.` })
+    const coins = `${o.flexible ? '' : `${o.amount_in} `}${o.origin_symbol} on ${CHAINS[o.origin_chain]?.name ?? o.origin_chain}`
+    if (other) {
+      await event(ctx, { address: o.address, kind: 'bridge', title: `Sent ${fromUnits(received - fee)} USDC to ${brief(to)} from ${coins}`, detail: { orderId: o.id, from: o.origin_chain, recipient: to }, txHash: sent.hash, status: 'confirmed' })
+      void tellLanded(ctx, o.address, { id: o.id, title: 'Your payment arrived', body: `${brief(to)} got ${fromUnits(received - fee)} USDC.` })
+      return up.rows[0]
+    }
+    await event(ctx, { address: o.address, kind: 'bridge', title: `Received ${fromUnits(received - fee)} USDC from ${coins}`, detail: { orderId: o.id, from: o.origin_chain }, txHash: sent.hash, status: 'confirmed' })
+    void tellLanded(ctx, o.address, { id: o.id, title: `${fromUnits(received - fee)} USDC landed`, body: o.paid_back ? `${brief(o.pay_to)} could not take USDC, so it is in your balance.` : `Your ${o.origin_symbol} is now USDC in your balance.` })
     return up.rows[0]
   } catch (e) {
     const msg = (e as Error).message.slice(0, 160)
     if (surelyNotSent(e) && (await neverPaid(ctx, `bridge-in:${o.id}`))) {
       // Nothing went out: free the claim, and the next pass tries again.
-      const up = await ctx.db.query(`update bridge_in_orders set credit_tx = null, error = $2, updated_at = now() where id = $1 returning *`, [o.id, `Crediting failed, retrying: ${msg}`])
+      // Paying someone who can no longer take USDC: it goes to the wallet that sent it.
+      const back = other && [false, 'missing'].includes((await takesUsdc(ctx, n, to)) as boolean | string)
+      const up = await ctx.db.query(`update bridge_in_orders set credit_tx = null, paid_back = paid_back or $3, error = $2, updated_at = now() where id = $1 returning *`, [o.id, `Crediting failed, retrying: ${msg}`, back])
       return up.rows[0]
     }
     ctx.log.error({ order: o.id, err: msg }, 'bridge-in credit outcome unknown: healTick checks the chain')
-    const up = await ctx.db.query(`update bridge_in_orders set status = 'requires_attention', error = $2, updated_at = now() where id = $1 returning *`, [o.id, `The USDC arrived, but crediting your account had an unknown outcome (${msg}). Klyro is checking; nothing will be paid twice.`])
+    const up = await ctx.db.query(`update bridge_in_orders set status = 'requires_attention', error = $2, updated_at = now() where id = $1 returning *`, [o.id, `The USDC arrived, but paying it on had an unknown outcome (${msg}). Klyro is checking; nothing will be paid twice.`])
     return up.rows[0]
   }
 }

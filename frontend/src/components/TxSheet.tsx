@@ -8,7 +8,7 @@ import { ArrowLeft, Banknote, Check, CheckCircle2, Clock, ExternalLink, Flag, Re
 import { Amount, Avatar } from './Pro'
 import { Button, CopyText, Skeleton, cx } from './ui'
 import { toast } from './Toast'
-import { myAddress, short, stellar, type Dispute, type DisputeReason } from '../lib/stellar'
+import { arrivesText, myAddress, short, stellar, type Dispute, type DisputeReason } from '../lib/stellar'
 import { txTransitionName } from '../lib/viewTransition'
 import type { Row } from '../pages/app/StellarActivity'
 import { payLink } from '../lib/payees'
@@ -195,6 +195,7 @@ function Body({ row, ngn }: { row: Row; ngn: number | null }) {
             {row.lookalikeOf ? <span className="font-mono text-xs break-all text-bad">{row.party}</span> : <CopyText value={row.party} display={short(row.party)} />}
           </Line>
         )}
+        {r?.arrives && r.arrives.state !== 'returned' && <Line k={r.arrives.state === 'arrived' ? 'They got' : 'They get'}>{arrivesText(r.arrives)}</Line>}
         {row.tx && <Line k="Fee">{r ? (r.feePaidBy ? `Paid by ${r.feePaidBy}` : '—') : failed ? '—' : <Skeleton className="h-4 w-24" />}</Line>}
         {row.tx && (
           <Line k="Transaction">

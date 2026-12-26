@@ -308,7 +308,7 @@ function Sheet({ plan }: { plan: Plan }) {
                 Cancel
               </Button>
               <Button variant="primary" disabled={isBlocked || phase === 'sign' || phase === 'verify' || (usesPin && pin.length < 4)} onClick={run}>
-                {phase === 'sign' ? 'Confirm on your device…' : phase === 'error' ? 'Try again' : isBlocked ? 'Blocked by policy' : usesPin ? 'Approve with PIN' : 'Approve with fingerprint or face'}
+                {phase === 'sign' ? 'Confirm on your device…' : phase === 'error' ? 'Try again' : isBlocked ? 'Blocked by policy' : usesPin ? 'Approve with PIN' : 'Approve'}
                 {!isBlocked && phase === 'review' && <ArrowRight className="size-4" />}
               </Button>
             </>

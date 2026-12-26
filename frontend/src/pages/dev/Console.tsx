@@ -104,7 +104,7 @@ function Access() {
       <Door title="Confirm it's you" text="One check opens your apps and API keys.">
         <h2 className="font-display text-3xl font-semibold tracking-tight">Your fingerprint or face</h2>
         <p className="mt-2 text-lg text-dim">After this, unlocking is enough.</p>
-        <Button variant="primary" className="mt-8 h-14 w-full text-base!" onClick={status.signIn}><Fingerprint className="size-5" /> Confirm with fingerprint or face</Button>
+        <Button variant="primary" className="mt-8 h-14 w-full text-base!" onClick={status.signIn}><Fingerprint className="size-5" /> Confirm</Button>
       </Door>
     )
   if (status.data) return ready ? <Redeem onDone={status.reload} /> : <Start signedIn />
@@ -167,7 +167,7 @@ function Inside({ company }: { company: string | null }) {
   if (list.needsSignIn || billing.needsSignIn)
     return (
       <Door title="Confirm it's you" text="Your sign-in ended. One check opens the console again.">
-        <Button variant="primary" className="h-14 w-full text-base!" onClick={list.needsSignIn ? list.signIn : billing.signIn}><Fingerprint className="size-5" /> Confirm with fingerprint or face</Button>
+        <Button variant="primary" className="h-14 w-full text-base!" onClick={list.needsSignIn ? list.signIn : billing.signIn}><Fingerprint className="size-5" /> Confirm</Button>
       </Door>
     )
   const error = (!apps && list.error) || (!billing.data && billing.error)

@@ -76,7 +76,7 @@ export function HandoffApprover() {
             </p>
             <div className="mt-6 grid gap-2">
               <Button variant="primary" className="h-12 w-full" disabled={busy} onClick={approve}>
-                <Fingerprint className="size-5" /> {busy ? 'Confirm with your fingerprint or face…' : 'Approve with fingerprint or face'}
+                <Fingerprint className="size-5" /> {busy ? 'Confirm with your fingerprint or face…' : 'Approve'}
               </Button>
               <Button className="h-12 w-full" disabled={busy} onClick={done}>
                 Not me, cancel

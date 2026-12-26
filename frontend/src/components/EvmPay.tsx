@@ -67,7 +67,7 @@ export function EvmPay({ network, to, asset, amount, forWhom, onSent, onCancel }
           {!error && (
             <Button variant="primary" className="flex-1" disabled={busy || !review || review.blocked} onClick={confirm}>
               {busy && <Spin className="size-4" />}
-              {review?.blocked ? 'Blocked' : 'Confirm with fingerprint or face'}
+              {review?.blocked ? 'Blocked' : 'Confirm'}
             </Button>
           )}
         </div>

@@ -162,7 +162,7 @@ export function ApprovalInbox() {
             <p className="mt-4 text-xs text-dim">Only approve if you just asked for this on your own computer.</p>
             <div className="mt-4 grid gap-2">
               <Button variant="primary" className="h-12 w-full" disabled={busy || warns.some((r) => r.level === 'block')} onClick={approve}>
-                <Fingerprint className="size-5" /> {busy ? 'Confirm on your phone…' : 'Approve with Face ID, fingerprint or PIN'}
+                <Fingerprint className="size-5" /> {busy ? 'Confirm on your phone…' : 'Approve'}
               </Button>
               <Button className="h-12 w-full" disabled={busy} onClick={decline}>
                 Decline

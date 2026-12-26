@@ -793,7 +793,7 @@ function Sheet({ job: j }: { job: Job }) {
                 ) : p?.blocked ? (
                   'Blocked'
                 ) : (
-                  'Confirm with fingerprint or face'
+                  'Confirm'
                 )}
               </Button>
               )}

@@ -4,13 +4,14 @@ import type { Reader } from '../decorators/params.decorator'
 import { z } from 'zod'
 import type { Ctx } from '../configuration/context'
 import { bad, notFound, unavailable } from '../exception/errors'
+import { assertNotLocked } from './stellar/locks'
 import { rateLimit } from '../utils/ratelimit'
 import { randomToken } from '../utils/encoding'
 import { amount as amountField, toUnits } from './stellar/actions'
 import { stellarNet } from './stellar/net'
 import { CHAINS, cleanAddress, bridgeOff, catalog, oc, openOut, publicOrder, refresh, refundTo } from './stellar/bridge'
 import { event } from './stellar/events'
-import { publicIn, quoteIn, refreshIn, sources } from './stellar/bridge-in'
+import { publicIn, previewIn, quoteIn, refreshIn, sources } from './stellar/bridge-in'
 import { suiNet } from '../gateway/sui'
 import { walletPlan } from './sui/home'
 import { starknetNet } from './starknet/net'
@@ -304,8 +305,15 @@ export class BridgeService {
   }
 
   async postReceive(wallet: string, body: Reader) {
+    const i = body(z.object({ /** A price only: nothing is created. */ dry: z.boolean().default(false), sourceAsset: z.string().max(200), amount: z.string().trim().max(30).optional(), refundTo: z.string().trim().max(120), payTo: z.string().trim().max(80).optional() }))
+    // A wallet staff have locked can still bring its own money in, but not pay anyone.
+    if (i.dry) {
+      if (!i.amount) throw bad('Enter an amount.')
+      await rateLimit(this.ctx.redis, `bridge:p:${wallet}`, 240, 3600)
+      return previewIn(this.ctx, wallet, { ...i, amount: i.amount })
+    }
     await rateLimit(this.ctx.redis, `bridge:in:${wallet}`, 20, 3600)
-    const i = body(z.object({ sourceAsset: z.string().max(200), amount: z.string().trim().max(30).optional(), refundTo: z.string().trim().max(120) }))
+    if (i.payTo) await assertNotLocked(this.ctx, wallet)
     return quoteIn(this.ctx, wallet, i)
   }
 

@@ -5,11 +5,14 @@ import { closeCtx, testCtx } from '../helpers'
 import type { Ctx } from '../../src/configuration/context'
 
 const PM = vi.hoisted(() => ({ kp: null as unknown as { publicKey(): string } }))
+const BAD = vi.hoisted(() => ({ a: '' }))
+vi.mock('../../src/service/stellar/memo-required', () => ({ memoRequired: async (_c: unknown, _n: unknown, a: string[]) => (a[0] === MEMO.a ? { [a[0]]: 'Binance' } : {}) }))
+const MEMO = vi.hoisted(() => ({ a: '' }))
 const sent = vi.hoisted(() => ({ list: [] as { to: string; units: bigint }[], error: null as Error | null }))
 vi.mock('../../src/service/stellar/net', async (orig) => {
   const { Keypair } = await import('@stellar/stellar-sdk')
   PM.kp = Keypair.random()
-  return { ...(await orig<object>()), stellarNet: () => ({ name: 'testnet', xlmSac: 'CXLM', usdcSac: 'CUSDC', paymaster: PM.kp }) }
+  return { ...(await orig<object>()), stellarNet: () => ({ name: 'testnet', xlmSac: 'CXLM', usdcSac: 'CUSDC', usdcIssuer: 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5', get denylist() { return new Set([BAD.a]) }, paymaster: PM.kp }) }
 })
 vi.mock('../../src/service/stellar/core', async (orig) => ({
   ...(await orig<object>()),
@@ -20,7 +23,8 @@ vi.mock('../../src/service/stellar/core', async (orig) => ({
   },
 }))
 
-const { bridgeInTick, btcDepositSent, depositSent, quoteIn, sources } = await import('../../src/service/stellar/bridge-in')
+const { bridgeInTick, btcDepositSent, depositSent, previewIn, quoteIn, sources } = await import('../../src/service/stellar/bridge-in')
+const { arrivesFor, paidFromAbroad } = await import('../../src/service/stellar/arrives')
 const { paymentsTick } = await import('../../src/service/payments/payments')
 
 const ME = Keypair.random().publicKey()
@@ -39,7 +43,7 @@ const TOKENS = [
 ]
 
 /** 1Click and Horizon, as the order sees them. */
-const world = { status: 'PENDING_DEPOSIT', destTx: null as string | null, credited: [] as { account: string; amount: string; code: string; issuer: string }[], quotes: [] as any[], landed: [] as { hash: string; amount: string; from?: string }[], paidTo: null as string[] | null, submits: [] as any[] }
+const world = { status: 'PENDING_DEPOSIT', destTx: null as string | null, credited: [] as { account: string; amount: string; code: string; issuer: string }[], quotes: [] as any[], landed: [] as { hash: string; amount: string; from?: string }[], paidTo: null as string[] | null, submits: [] as any[], holds: true as boolean | null }
 const fakeFetch = (async (url: string, init?: RequestInit) => {
   const u = String(url)
   const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } })
@@ -52,6 +56,7 @@ const fakeFetch = (async (url: string, init?: RequestInit) => {
   if (u.includes('/payments')) return json({ _embedded: { records: world.landed.map((l) => ({ transaction_hash: l.hash, transaction_successful: true, created_at: new Date(Date.now() + 5_000).toISOString(), asset_balance_changes: [{ from: l.from ?? BRIDGE, to: PM.kp.publicKey(), amount: l.amount, asset_code: 'USDC', asset_issuer: ISSUER }] })) } })
   if (u.includes('/v0/status') && world.paidTo && !world.paidTo.some((a) => u.includes(a))) return json({ status: 'PENDING_DEPOSIT' })
   if (u.includes('/v0/status')) return json({ status: world.status, swapDetails: { originChainTxHashes: world.status === 'PENDING_DEPOSIT' ? [] : [{ hash: 'btctx' }], destinationChainTxHashes: world.destTx ? [{ hash: world.destTx }] : [] } })
+  if (/\/accounts\/G[A-Z2-7]{55}$/.test(u)) return world.holds === null ? json({}, 404) : json({ balances: world.holds ? [{ asset_code: 'USDC', asset_issuer: ISSUER }] : [{}] })
   if (u.includes('/effects')) return json({ _embedded: { records: world.credited.map((c) => ({ type: 'account_credited', account: c.account, amount: c.amount, asset_code: c.code, asset_issuer: c.issuer })) } })
   return json({ message: 'not found' }, 404)
 }) as typeof fetch
@@ -65,7 +70,7 @@ describe('receiving from other chains', () => {
     if (ctx) await closeCtx(ctx)
   })
   beforeEach(async () => {
-    Object.assign(world, { status: 'PENDING_DEPOSIT', destTx: null, credited: [], quotes: [], landed: [], paidTo: null, submits: [] })
+    Object.assign(world, { status: 'PENDING_DEPOSIT', destTx: null, credited: [], quotes: [], landed: [], paidTo: null, submits: [], holds: true })
     await ctx.redis.del('bridge-in:early')
     Object.assign(sent, { list: [], error: null })
     await ctx.db.query('delete from bridge_in_orders')
@@ -276,5 +281,70 @@ describe('receiving from other chains', () => {
     expect(world.submits).toEqual([{ txHash: 'tx1', depositAddress: order.deposit.address }])
     // Not confirmed yet: the order waits for 1Click to see it.
     expect((await row(order.id)).status).toBe('awaiting_deposit')
+  })
+
+  describe("paying someone else's Stellar address", () => {
+    const THEM = Keypair.random().publicKey()
+    const pay = (to = THEM, amount = '0.003') => quoteIn(ctx, ME, { sourceAsset: 'nep141:btc.omft.near', amount, refundTo: 'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh', payTo: to })
+    const deliver = () => Object.assign(world, { status: 'SUCCESS', destTx: 'theirs', credited: [{ account: PM.kp.publicKey(), amount: '149.0000000', code: 'USDC', issuer: ISSUER }] })
+
+    it('pays them, once, minus the fee shown before signing', async () => {
+      const q = await pay()
+      expect(q).toMatchObject({ firstTime: true, order: { payTo: THEM, paidBack: false } })
+      expect(Number(q.order.netUsdc)).toBeLessThan(Number(q.order.expectedUsdc))
+      deliver()
+      await bridgeInTick(ctx)
+      await bridgeInTick(ctx)
+      const o = await row(q.order.id)
+      expect(sent.list).toEqual([{ to: THEM, units: 1_490_000_000n - BigInt(o.fee_units) }])
+      expect(o).toMatchObject({ status: 'credited', paid_back: false })
+      const net = String(Number(sent.list[0].units) / 1e7)
+      expect(await paidFromAbroad(ctx, o.credit_tx)).toMatchObject({ from: ME, payments: [{ asset: 'USDC', delta: `-${net}`, counterparty: THEM }], paidWith: { amount: '0.003', asset: 'BTC', network: 'Bitcoin' } })
+    })
+
+    it('shows the price while typing, without opening an address', async () => {
+      const { price } = await previewIn(ctx, ME, { sourceAsset: 'nep141:btc.omft.near', amount: '0.003', refundTo: 'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh', payTo: THEM })
+      expect(world.quotes[0]).toMatchObject({ dry: true })
+      expect((await ctx.db.query('select 1 from bridge_in_orders')).rowCount).toBe(0)
+      expect(price.netUsdc).toBe((await pay()).order.netUsdc)
+    })
+
+    it('tells a receipt what arrives on the other network, and no address', async () => {
+      const hash = 'ab'.repeat(32)
+      await ctx.db.query(`insert into bridge_orders (id, address, network, asset, amount_in, dest_asset, dest_chain, dest_symbol, recipient, deposit_address, deposit_memo, pay_to, amount_out, min_amount_out, dest_decimals, deadline, status, deposit_tx) values ('brg_rcpt', $1, 'testnet', 'USDC', '10', 'x', 'monad', 'MON', '0xsecret', 'd', '', 'd', '1122400000000000000000', '1', 18, now(), 'success', $2)`, [ME, hash])
+      const a = await arrivesFor(ctx, hash)
+      expect(a).toEqual({ amount: '1122.4', asset: 'MON', network: 'Monad', exact: false, state: 'arrived' })
+      expect(await arrivesFor(ctx, 'cd'.repeat(32))).toBeNull()
+      await ctx.db.query(`delete from bridge_orders where id = 'brg_rcpt'`)
+    })
+
+    it('gives it to the sender when they can no longer take USDC, and only then', async () => {
+      const { order } = await pay()
+      deliver()
+      sent.error = new Error('simulation: trustline missing')
+      await bridgeInTick(ctx)
+      expect(await row(order.id)).toMatchObject({ status: 'received', paid_back: false }) // they still can: a passing fault
+      world.holds = false
+      await bridgeInTick(ctx)
+      expect(await row(order.id)).toMatchObject({ status: 'received', paid_back: true })
+      sent.error = null
+      await bridgeInTick(ctx)
+      expect(sent.list.map((x) => x.to)).toEqual([ME])
+    })
+
+    it('refuses who cannot be paid before giving any address', async () => {
+      BAD.a = Keypair.random().publicKey()
+      MEMO.a = Keypair.random().publicKey()
+      await expect(pay('GNOTANADDRESS')).rejects.toThrow(/valid Stellar address/)
+      await expect(pay(ME)).rejects.toThrow(/your own/)
+      await expect(pay(PM.kp.publicKey())).rejects.toThrow(/lost/)
+      await expect(pay(BAD.a)).rejects.toThrow(/steal/)
+      await expect(pay(MEMO.a)).rejects.toThrow(/Binance needs a memo/)
+      world.holds = false
+      await expect(pay()).rejects.toThrow(/can't take USDC/)
+      world.holds = null
+      await expect(pay()).rejects.toThrow(/does not exist/)
+      expect(world.quotes).toEqual([])
+    })
   })
 })

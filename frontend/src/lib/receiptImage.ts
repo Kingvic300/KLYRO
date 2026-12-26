@@ -2,7 +2,7 @@
  * Draws a payment receipt as a PNG (1080 × 1350, the shape WhatsApp and Instagram show whole),
  * so it can be shared as a picture rather than a link.
  */
-import { short } from './stellar'
+import { arrivesText, short, type Arrives } from './stellar'
 
 export interface ReceiptData {
   hash: string
@@ -12,6 +12,7 @@ export interface ReceiptData {
   from: string
   payments: { asset: string; delta: string; counterparty: string }[]
   feePaidBy: string
+  arrives?: Arrives | null
   network: string
   /** The payment in naira at its day's market rate, already formatted. */
   naira?: string
@@ -96,6 +97,7 @@ export async function receiptPng(r: ReceiptData, url: string): Promise<Blob> {
     ...(r.payments.length === 1
       ? [['To', short(r.payments[0].counterparty)] as [string, string]]
       : r.payments.map((p): [string, string] => [`To ${short(p.counterparty)}`, `${p.delta.replace('-', '')} ${p.asset}`])),
+    ...(r.arrives && r.arrives.state !== 'returned' ? [[r.arrives.state === 'arrived' ? 'They got' : 'They get', arrivesText(r.arrives)] as [string, string]] : []),
     ...(r.note ? [['Note', r.note.length > 34 ? `${r.note.slice(0, 33)}…` : r.note] as [string, string]] : []),
     ...(r.naira ? [['In naira', r.naira] as [string, string]] : []),
     ['From', short(r.from)] as [string, string],

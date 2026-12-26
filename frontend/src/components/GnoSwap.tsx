@@ -179,7 +179,7 @@ export function GnoSwap({ onPick }: { onPick: () => void }) {
                 ))}
               </dl>
               {error && <p role="alert" className="text-sm text-bad">{error}</p>}
-              <Button variant="primary" className="h-13 w-full text-base" disabled={busy} onClick={() => void send()}>{busy ? <><Spin className="size-4" /> Working…</> : 'Confirm with fingerprint or face'}</Button>
+              <Button variant="primary" className="h-13 w-full text-base" disabled={busy} onClick={() => void send()}>{busy ? <><Spin className="size-4" /> Working…</> : 'Confirm'}</Button>
               <Button className="w-full" disabled={busy} onClick={() => (setReview(null), setError(''))}>Cancel</Button>
             </div>
           ) : (

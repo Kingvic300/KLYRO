@@ -164,7 +164,7 @@ export function SuiSend({ to, asset, amount, from = 'shared', fromAddress, onSen
         {!approval && (
           <Button variant="primary" className="flex-1" disabled={review.blocked || busy} onClick={here}>
             {busy ? <Spin className="size-4" /> : null}
-            {review.blocked ? 'Blocked' : phone ? 'Confirm with fingerprint or face' : 'Fingerprint or face on this computer'}
+            {review.blocked ? 'Blocked' : 'Confirm'}
           </Button>
         )}
       </div>

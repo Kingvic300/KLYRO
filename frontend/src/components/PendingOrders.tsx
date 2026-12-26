@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronRight } from 'lucide-react'
-import { bridge, buy, crossChain, myAddress, receiveCrypto } from '../lib/stellar'
+import { bridge, buy, crossChain, myAddress, receiveCrypto, short } from '../lib/stellar'
 import { Spin } from './Spin'
 import { TokenLogo } from './TokenLogo'
 
@@ -36,7 +36,7 @@ async function load(wallet: string): Promise<Row[]> {
   if (r.status === 'fulfilled')
     for (const o of r.value.items)
       if (['deposited', 'processing', 'received', 'incomplete', 'requires_attention'].includes(o.status))
-        rows.push({ id: o.id, symbol: o.from.symbol, network: o.from.chainName, title: `${o.flexible ? '' : `${o.amount} `}${o.from.symbol} from ${o.from.chainName}`, where: o.status === 'received' ? 'Adding it to your balance' : o.status === 'requires_attention' ? 'Klyro is checking this one' : 'Swapping to USDC', to: '/app/receive', at: Date.parse(o.createdAt) })
+        rows.push({ id: o.id, symbol: o.from.symbol, network: o.from.chainName, title: `${o.flexible ? '' : `${o.amount} `}${o.from.symbol} ${o.payTo ? `on ${o.from.chainName} to ${short(o.payTo)}` : `from ${o.from.chainName}`}`, where: o.status === 'received' ? (o.payTo && !o.paidBack ? 'Paying them' : 'Adding it to your balance') : o.status === 'requires_attention' ? 'Klyro is checking this one' : 'Swapping to USDC', to: o.payTo ? `/app/pay?follow=${o.id}` : '/app/receive', at: Date.parse(o.createdAt) })
   if (c.status === 'fulfilled')
     for (const o of c.value.items)
       if (o.swap && ['paid', 'burned', 'attested'].includes(o.status))

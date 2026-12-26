@@ -239,7 +239,7 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
                 </Button>
                 <Button variant="primary" className="flex-1" disabled={busy || review.blocked} onClick={confirm}>
                   {busy && <Spin className="size-4" />}
-                  {review.blocked ? 'Blocked' : 'Confirm with fingerprint or face'}
+                  {review.blocked ? 'Blocked' : 'Confirm'}
                 </Button>
               </div>
             </div>

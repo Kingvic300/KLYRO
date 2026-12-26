@@ -134,7 +134,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
   // Until one is picked, it is what the wallet already holds on the network the money is going to, else dollars on Stellar.
   const [srcPicked, setSrc] = useState<{ chain: OriginChain; asset: string } | null>(null)
   // Paying the bridge from Sui: the Sui review sheet, then the deposit is reported.
-  const [suiPay, setSuiPay] = useState<{ id: string; to: string; asset: SuiAsset; amount: string; label: string } | null>(null)
+  const [suiPay, setSuiPay] = useState<{ id: string; to: string; asset: SuiAsset; amount: string; label: string; forWhom?: string } | null>(null)
   // Paying from Base, Monad or Ethereum: that network's own review. `order` when it goes through the bridge.
   const [evmPay, setEvmPay] = useState<{ network: EvmNetwork; to: string; asset: 'USDC' | 'native'; amount: string; label: string; forWhom?: string; order?: string } | null>(null)
   // Handed over from Pay (?chain=sui&to=0x…): the network and recipient, already chosen.
@@ -185,6 +185,23 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
     setGas(null)
     crossChain.fee(chain).then((r) => setGas(r.networkFee), (e) => setGas(e as Error))
   }, [chain, viaCctp])
+  // What arrives, priced as the amount is typed. The bridge wants an address to price for: theirs, else this wallet's own there.
+  const [price, setPrice] = useState<{ amountOut: string; minOut: string; symbol: string } | null | Error>(null)
+  const pricedFor = fits(chain, to) && to.trim() ? to.trim() : evmHere ? (mine ?? '') : ''
+  const canPrice = !direct && !viaCctp && !!assetId && !!pricedFor && /^\d{1,12}(\.\d{1,18})?$/.test(amount) && Number(amount) > 0
+  useEffect(() => {
+    setPrice(null)
+    if (!canPrice) return
+    let live = true
+    const t = setTimeout(
+      () => bridge.preview(address, { from: src.chain as BridgeOrigin['chain'] | 'base' | 'monad', asset, amount, destAsset: assetId!, recipient: pricedFor }).then((r) => live && setPrice(r.preview), (e: Error) => live && setPrice(e)),
+      500,
+    )
+    return () => {
+      live = false
+      clearTimeout(t)
+    }
+  }, [canPrice, src.chain, asset, amount, assetId, pricedFor, address])
 
   if (!dests) return <Skeleton className="h-96 w-full rounded-2xl" />
   if (!dests.length)
@@ -256,11 +273,12 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
         // What the server asks the wallet to pay must be what was asked for, from this wallet's account.
         if (!q.pay || q.pay.chain !== src.chain || q.pay.asset !== asset || q.pay.amount !== amount) throw new Error('The bridge quote does not match this send. Nothing was signed.')
         const label = `${amount} ${asset} to ${q.order.to.symbol} on ${q.order.to.chainName}`
+        const forWhom = `They get about ${q.order.expectedOut} ${q.order.to.symbol} on ${q.order.to.chainName}, at least ${q.order.minOut}, at ${short(to.trim())}. If the swap network can't finish, it comes back to your ${ORIGIN_NAME[src.chain]} wallet.`
         if (srcNet) {
           if (!mine || q.pay.from.toLowerCase() !== mine.toLowerCase() || !/^0x[0-9a-fA-F]{40}$/.test(q.pay.to)) throw new Error('The bridge quote does not match this wallet. Nothing was signed.')
-          return setEvmPay({ network: srcNet, to: q.pay.to, asset: asset === 'USDC' ? 'USDC' : 'native', amount, label, order: q.order.id, forWhom: `They get about ${q.order.expectedOut} ${q.order.to.symbol} on ${q.order.to.chainName}, at least ${q.order.minOut}, at ${short(to.trim())}. If the swap network can't finish, it comes back to your ${srcNet.name} wallet.` })
+          return setEvmPay({ network: srcNet, to: q.pay.to, asset: asset === 'USDC' ? 'USDC' : 'native', amount, label, order: q.order.id, forWhom })
         }
-        if (src.chain === 'sui') return setSuiPay({ id: q.order.id, to: q.pay.to, asset: asset as SuiAsset, amount, label })
+        if (src.chain === 'sui') return setSuiPay({ id: q.order.id, to: q.pay.to, asset: asset as SuiAsset, amount, label, forWhom })
         const sent = await reviewStellar({ type: 'transfer', asset, to: q.pay.to, amount }, { network: 'starknet' })
         if (!sent) return
         await bridge.deposit(address, q.order.id, sent.hash)
@@ -312,6 +330,8 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
     )
   if (suiPay)
     return (
+      <div className="space-y-3">
+        {suiPay.forWhom && <p className="text-sm">{suiPay.forWhom}</p>}
       <SuiSend
         to={suiPay.to}
         asset={suiPay.asset}
@@ -323,6 +343,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
           sentNow(suiPay.id ? 'On its way' : 'Sent', suiPay.label)
         }}
       />
+      </div>
     )
 
   return (
@@ -443,8 +464,12 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
             </>
           ) : (
             <>
-              <Line k="They get" v={tok ? `${tok.symbol} on ${name}` : '—'} />
-              <Line k="Price and fees" v={<span className="font-normal text-dim">Quoted before you sign</span>} />
+              <Line
+                k="They get"
+                v={!canPrice ? (tok ? `${tok.symbol} on ${name}` : '—') : price instanceof Error ? <span className="text-bad">{price.message}</span> : !price ? <Spin className="ml-auto size-4 text-dim" /> : <span className="font-display text-base font-semibold tabular-nums">About {+Number(price.amountOut).toFixed(6)} {price.symbol}</span>}
+                sub={price && !(price instanceof Error) ? `At least ${+Number(price.minOut).toFixed(6)}. The bridge's cost is already taken out.` : undefined}
+              />
+              <Line k={fromStellar ? "Klyro's fee" : 'Network fee'} v={<span className="font-normal text-dim">On top, shown before you confirm</span>} />
             </>
           )}
         </dl>
@@ -581,7 +606,7 @@ export function ReceiveFlow({ source }: { source?: string } = {}) {
   useEffect(() => {
     receiveCrypto.options().then((o) => (setOpts(o), setSrc((s) => source || s || o.sources[0]?.assetId || '')), () => setOpts({ available: false, reason: 'The bridge is not answering.', sources: [] }))
     // Pick up an address already handed out and still waiting.
-    receiveCrypto.list(address).then((r) => setOrder(r.items.find((o) => o.status === 'awaiting_deposit' && Date.parse(o.deadline) > Date.now() && !hiddenIds().includes(o.id)) ?? null), () => {})
+    receiveCrypto.list(address).then((r) => setOrder(r.items.find((o) => !o.payTo && o.status === 'awaiting_deposit' && Date.parse(o.deadline) > Date.now() && !hiddenIds().includes(o.id)) ?? null), () => {})
   }, [address, source])
 
   // Follow the order so the steps move on their own.

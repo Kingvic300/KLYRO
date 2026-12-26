@@ -36,7 +36,7 @@ export async function payday(ctx: Ctx, n: StellarDeployment, address: string) {
         order by i.at desc limit 12`,
       [address, payers],
     ),
-    ctx.db.query(`select id, origin_symbol, origin_chain, amount_out, status, created_at from bridge_in_orders where address = $1 and status in ('deposited', 'processing', 'received') order by created_at desc limit 5`, [address]),
+    ctx.db.query(`select id, origin_symbol, origin_chain, amount_out, status, created_at from bridge_in_orders where address = $1 and status in ('deposited', 'processing', 'received') and (pay_to is null or paid_back) order by created_at desc limit 5`, [address]),
     ctx.db.query<{ amount: string }>(
       `select i.amount from stellar_incoming i join payday_plans p on p.address = i.address where i.address = $1 and i.asset = 'USDC' and i.at >= p.since and ${incomeOnly('$2')}`,
       [address, payers],

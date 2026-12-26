@@ -140,7 +140,7 @@ export function CircleSwap({ id, onDone }: { id: string; onDone: () => void }) {
               </Button>
               <Button variant="primary" className="flex-1" disabled={busy || review.p.blocked} onClick={confirm}>
                 {busy && <Spin className="size-4" />}
-                {review.p.blocked ? 'Blocked' : 'Confirm with fingerprint or face'}
+                {review.p.blocked ? 'Blocked' : 'Confirm'}
               </Button>
             </div>
           </div>

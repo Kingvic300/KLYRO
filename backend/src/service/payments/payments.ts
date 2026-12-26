@@ -253,7 +253,7 @@ export function deriveBridgeIn(o: Row): Projection {
     fiatAmount: null,
     fromNetwork: o.origin_chain,
     toNetwork: 'stellar',
-    destination: o.address,
+    destination: o.pay_to && !o.paid_back ? o.pay_to : o.address,
     error: o.error ?? null,
     createdAt: new Date(o.created_at),
     legs,

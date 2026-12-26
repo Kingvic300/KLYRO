@@ -491,7 +491,7 @@ export const stellar = {
   dispute: (address: string, body: { txHash: string; reason: DisputeReason; details?: string }) => call<{ dispute: Dispute }>('POST', `/v1/stellar/accounts/${address}/disputes`, body, true),
   month: (address: string, month?: string) => call<MonthSummary>('GET', `/v1/stellar/accounts/${address}/month${month ? `?month=${month}` : ''}`, undefined, true),
   receipt: (hash: string) =>
-    call<{ hash: string; network: string; from: string; title: string; payments: { asset: string; delta: string; counterparty: string }[]; status: string; at: string; feePaidBy: string; appFee?: { asset: string; amount: string; app: string } | null; explorer: string }>('GET', hash.startsWith('0x') ? `/v1/starknet/receipts/${hash}` : `/v1/stellar/receipts/${hash}`),
+    call<{ hash: string; network: string; from: string; title: string; payments: { asset: string; delta: string; counterparty: string }[]; status: string; at: string; feePaidBy: string; appFee?: { asset: string; amount: string; app: string } | null; /** What the person gets, when it went on to another network. */ arrives?: Arrives | null; /** The coin it was paid with, when that was on another network. */ paidWith?: { amount: string; asset: string; network: string } | null; explorer: string }>('GET', hash.startsWith('0x') ? `/v1/starknet/receipts/${hash}` : `/v1/stellar/receipts/${hash}`),
   recurring: (address: string) => call<{ items: Recurring[] }>('GET', `/v1/stellar/accounts/${address}/recurring`, undefined, true),
   automations: (address: string) => call<{ items: AutomationRule[]; runs: AutomationRun[] }>('GET', `/v1/stellar/accounts/${address}/automations`, undefined, true),
   createAutomation: (address: string, body: AutomationInput & { to: string; asset: Asset; label?: string; sessionSecret: string }) =>
@@ -677,6 +677,15 @@ export interface BridgeDestination {
   symbol: string
   decimals: number
 }
+export interface Arrives {
+  amount: string
+  asset: string
+  network: string
+  exact: boolean
+  state: 'on_the_way' | 'arrived' | 'returned'
+}
+/** "About 1,122.4 MON on Monad", for a receipt. */
+export const arrivesText = (a: Arrives) => `${a.exact ? '' : 'About '}${Number(a.amount).toLocaleString('en-US', { maximumFractionDigits: 6 })} ${a.asset} on ${a.network}`
 export interface BridgeOrder {
   id: string
   asset: 'XLM' | 'USDC'
@@ -747,6 +756,12 @@ export interface ReceiveOrder {
   flexible?: boolean
   deposit: { address: string; memo: string | null }
   refundTo: string
+  /** Someone else's Stellar address this pays; `paidBack` when they could not take it and it came to the wallet. */
+  payTo?: string | null
+  paidBack?: boolean
+  /** After Klyro's fee. */
+  netUsdc?: string
+  minNetUsdc?: string
   expectedUsdc: string
   minUsdc: string
   klyroFeeBps: number
@@ -771,7 +786,9 @@ export const paymentNotes = {
 /** Receiving BTC, USDT, USDC and MON from other chains as USDC in the account (NEAR Intents 1Click). */
 export const receiveCrypto = {
   options: () => call<{ available: boolean; reason?: string; sources: ReceiveSource[]; feeBps?: number; flatUsdc?: number }>('GET', '/v1/stellar/receive/options'),
-  create: (address: string, body: { sourceAsset: string; amount?: string; refundTo: string }) => call<{ order: ReceiveOrder; timeEstimateSecs: number | null }>('POST', `/v1/stellar/accounts/${address}/receive`, body, true),
+  create: (address: string, body: { sourceAsset: string; amount?: string; refundTo: string; payTo?: string }) => call<{ order: ReceiveOrder; timeEstimateSecs: number | null; firstTime?: boolean }>('POST', `/v1/stellar/accounts/${address}/receive`, body, true),
+  /** What would arrive after Klyro's fee. Nothing is created. */
+  price: (address: string, body: { sourceAsset: string; amount: string; refundTo: string; payTo?: string }) => call<{ price: { netUsdc: string; minNetUsdc: string } }>('POST', `/v1/stellar/accounts/${address}/receive`, { ...body, dry: true }, true),
   list: (address: string) => call<{ items: ReceiveOrder[] }>('GET', `/v1/stellar/accounts/${address}/receive`, undefined, true),
   get: (address: string, id: string) => call<{ order: ReceiveOrder }>('GET', `/v1/stellar/accounts/${address}/receive/${id}`, undefined, true),
 }

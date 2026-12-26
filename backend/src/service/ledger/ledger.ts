@@ -243,7 +243,8 @@ export function deriveBridgeIn(o: Row): Journal[] {
   const fee = BigInt(o.fee_units ?? '0')
   add('received', `${amount(got)} USDC arrived from ${o.origin_chain}`, move(A.bridge, A.settlement, got), o.dest_tx)
   add('fee', `Klyro's fee for receiving`, move(A.settlement, A.fees, fee))
-  add('credited', `Credited ${amount(got - fee)} USDC`, move(A.settlement, A.user(o.address), got - fee), o.credit_tx)
+  const other = o.pay_to && !o.paid_back
+  add('credited', `${other ? 'Paid' : 'Credited'} ${amount(got - fee)} USDC`, move(A.settlement, A.user(other ? o.pay_to : o.address), got - fee), o.credit_tx)
   return out
 }
 

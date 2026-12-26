@@ -1,0 +1,232 @@
+/**
+ * Paying a Stellar address with money held on another network (Base, Monad, Ethereum or Sui). The coin goes to a one-time address,
+ * becomes USDC, and Klyro passes it to the person. If they can't take it by then, it lands in the sender's own balance.
+ */
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { CheckCircle2 } from 'lucide-react'
+import { maxSpend } from '../lib/max'
+import { evmWallet, myAddress, receiveCrypto, short, type EvmNetwork, type ReceiveOrder, type ReceiveSource } from '../lib/stellar'
+import { useStore } from '../lib/store'
+import { bridgeWait } from '../lib/wait'
+import { EvmPay } from './EvmPay'
+import { usePrivate } from './StellarGate'
+import { SuiSend, useSuiHome, type SuiAsset } from './SuiSend'
+import { SwapSteps } from './SwapSteps'
+import { Spin } from './Spin'
+import { TokenLogo } from './TokenLogo'
+import { Button, Field, cx } from './ui'
+
+export interface FarCoin {
+  key: string
+  symbol: string
+  /** The network's name on screen, and its id in lib/max. */
+  chainName: string
+  where: string
+  balance: string
+  source: ReceiveSource
+  /** This wallet's own address there: where a refund goes. */
+  from: string
+  /** Missing on Sui. */
+  network?: EvmNetwork
+}
+
+const BRIDGE_CHAIN: Record<string, string> = { ethereum: 'eth', base: 'base', monad: 'monad' }
+
+/** The coins this wallet holds on other networks that can pay a Stellar address. */
+export function useFarCoins() {
+  const evm = usePrivate((a) => evmWallet.home(a))
+  const sui = useSuiHome().home
+  const [nets, setNets] = useState<EvmNetwork[]>([])
+  const [sources, setSources] = useState<ReceiveSource[]>([])
+  useEffect(() => {
+    evmWallet.config().then((c) => setNets(c.enabled ? (c.networks ?? []) : []), () => {})
+    receiveCrypto.options().then((o) => setSources(o.available ? o.sources : []), () => {})
+  }, [])
+  const coins: FarCoin[] = []
+  const add = (chain: string, symbol: string, balance: string | undefined, rest: Omit<FarCoin, 'key' | 'symbol' | 'balance' | 'source'>) => {
+    const source = sources.find((s) => s.chain === chain && s.symbol === symbol)
+    if (source && Number(balance ?? 0) > 0) coins.push({ key: `${chain}-${symbol}`, symbol, balance: balance!, source, ...rest })
+  }
+  for (const n of nets)
+    for (const symbol of ['USDC', n.native]) add(BRIDGE_CHAIN[n.id] ?? '', symbol, evm.data?.networks.find((x) => x.id === n.id)?.balances?.[symbol], { chainName: n.name, where: n.id, from: evm.data?.address ?? '', network: n })
+  if (sui?.canSend && sui.address) for (const symbol of ['USDC', 'SUI']) add('sui', symbol, sui.balances[symbol], { chainName: 'Sui', where: 'sui', from: sui.address })
+  return { coins, needsSignIn: evm.needsSignIn, signIn: evm.signIn, reload: evm.reload }
+}
+
+/** "Pay from": this wallet's Stellar balance, or a coin it holds somewhere else. */
+export function FromPicker({ coins, picked, stellar, onPick }: { coins: FarCoin[]; picked: string | null; stellar: string; onPick: (key: string | null) => void }) {
+  const chip = (key: string | null, symbol: string, network: string, balance: string) => (
+    <button
+      key={key ?? 'stellar'}
+      type="button"
+      aria-pressed={picked === key}
+      onClick={() => onPick(key)}
+      className={cx('flex shrink-0 items-center gap-2 rounded-2xl border py-1.5 pr-3 pl-1.5 text-left transition-colors', picked === key ? 'border-fg bg-raise' : 'border-line hover:border-line-strong')}
+    >
+      <TokenLogo symbol={symbol} network={network} className="size-8" />
+      <span>
+        <span className="block text-sm leading-tight font-medium">{key ? symbol : 'Klyro balance'}</span>
+        <span className="block text-xs leading-tight text-dim tabular-nums">{key ? `${network}, ${balance}` : balance}</span>
+      </span>
+    </button>
+  )
+  return (
+    <div>
+      <p className="mb-2 text-sm text-dim">Pay from</p>
+      <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {chip(null, 'USDC', 'Stellar', stellar)}
+        {coins.map((c) => chip(c.key, c.symbol, c.chainName, String(+Number(c.balance).toFixed(c.symbol === 'USDC' ? 2 : 4))))}
+      </div>
+    </div>
+  )
+}
+
+/** `to`: the Stellar address, with an exchange's memo already in it. */
+export function PayFrom({ coin, to, name, blocked, onSent }: { coin: FarCoin; to: string; name: string; blocked?: string; onSent: (o: ReceiveOrder) => void }) {
+  const wallet = myAddress()!
+  const browserKey = useStore((s) => (s.account?.passkey ?? s.stellarPasskey)?.kind === 'browser')
+  const [amount, setAmount] = useState('')
+  const [price, setPrice] = useState<{ netUsdc: string; minNetUsdc: string } | Error | null>(null)
+  const [order, setOrder] = useState<{ order: ReceiveOrder; firstTime?: boolean } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState('')
+  const most = maxSpend(coin.balance, coin.symbol, coin.where)
+  const decimals = Math.min(coin.source.decimals, 9)
+  const ok = new RegExp(`^\\d{1,12}(\\.\\d{1,${decimals}})?$`).test(amount) && Number(amount) > 0 && Number(amount) <= Number(most)
+  const ask = { sourceAsset: coin.source.assetId, amount, refundTo: coin.from, payTo: to }
+  useEffect(() => {
+    setPrice(null)
+    setProblem('')
+    if (!ok || blocked) return
+    let live = true
+    const t = setTimeout(() => receiveCrypto.price(wallet, ask).then((r) => live && setPrice(r.price), (e: Error) => live && setPrice(e)), 500)
+    return () => {
+      live = false
+      clearTimeout(t)
+    }
+  }, [amount, ok, blocked, to, coin.key, wallet]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const review = async () => {
+    setBusy(true)
+    setProblem('')
+    try {
+      const r = await receiveCrypto.create(wallet, ask)
+      const o = r.order
+      // What came back must be this payment: this person, this amount, and refunds to this wallet.
+      if (o.payTo !== to || o.refundTo.toLowerCase() !== coin.from.toLowerCase() || Number(o.amount) !== Number(amount) || o.deposit.memo || !(coin.network ? /^0x[0-9a-fA-F]{40}$/ : /^0x[0-9a-fA-F]{64}$/).test(o.deposit.address))
+        throw new Error('The quote did not match this payment. Nothing was sent.')
+      setOrder(r)
+    } catch (e) {
+      setProblem((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (order) {
+    const o = order.order
+    const what = `${name} gets about ${o.netUsdc} USDC on Stellar, at least ${o.minNetUsdc}, after Klyro's fee. If the swap can't finish, your ${coin.symbol} goes back to your ${coin.chainName} wallet.`
+    const props = { to: o.deposit.address, amount, onCancel: () => setOrder(null) }
+    return (
+      <div className="space-y-3">
+        {order.firstTime && <p className="rounded-xl bg-warn/10 px-3.5 py-3 text-sm text-warn">First payment to {short(to)}. Check every character of the address.</p>}
+        {coin.network ? (
+          <EvmPay {...props} network={coin.network} asset={coin.symbol === 'USDC' ? 'USDC' : 'native'} forWhom={what} onSent={() => onSent(o)} />
+        ) : (
+          <>
+            <p className="text-sm">{what}</p>
+            <SuiSend {...props} asset={coin.symbol as SuiAsset} onSent={() => onSent(o)} />
+          </>
+        )}
+      </div>
+    )
+  }
+  return (
+    <div className="space-y-4">
+      <Field
+        label="Amount"
+        inputMode="decimal"
+        value={amount}
+        suffix={coin.symbol}
+        onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))}
+        hint={
+          Number(amount) > Number(most) ? (
+            <span className="text-bad">You can send up to {most} {coin.symbol} after the network fee.</span>
+          ) : (
+            <button type="button" className="text-dim underline underline-offset-2" onClick={() => setAmount(most)}>
+              Up to {most} {coin.symbol}
+            </button>
+          )
+        }
+      />
+      <dl className="divide-y divide-line rounded-2xl bg-raise/60 text-sm">
+        <div className="flex items-start justify-between gap-4 px-4 py-2.5">
+          <dt className="text-dim">They get</dt>
+          <dd className="text-right font-medium">
+            {!ok ? '—' : price instanceof Error ? <span className="text-bad">{price.message}</span> : !price ? <Spin className="ml-auto size-4 text-dim" /> : <>About {price.netUsdc} USDC<span className="block text-xs font-normal text-dim">At least {price.minNetUsdc}, after Klyro's fee</span></>}
+          </dd>
+        </div>
+        <div className="flex justify-between gap-4 px-4 py-2.5">
+          <dt className="text-dim">Network fee</dt>
+          <dd className="text-dim">Shown before you confirm</dd>
+        </div>
+        <div className="flex justify-between gap-4 px-4 py-2.5">
+          <dt className="text-dim">Time</dt>
+          <dd className="text-dim">Usually {bridgeWait()}</dd>
+        </div>
+      </dl>
+      {(blocked || problem || browserKey) && <p role="alert" className="text-sm text-warn">{blocked || problem || `Sending from ${coin.chainName} needs fingerprint or face sign-in. This device uses a browser key.`}</p>}
+      <Button variant="primary" className="h-12 w-full text-base" disabled={!ok || busy || !!blocked || browserKey || price instanceof Error} onClick={review}>
+        {busy ? 'Getting the final price…' : 'Review payment'}
+      </Button>
+    </div>
+  )
+}
+
+const AT: Partial<Record<ReceiveOrder['status'], number>> = { deposited: 1, processing: 1, received: 2 }
+const OVER = ['credited', 'refunded', 'failed', 'expired']
+
+/** Where one of these payments is, until the person has the money. */
+export function PayFromProgress({ id, first, name, onDone }: { id: string; first?: ReceiveOrder; name?: string; onDone: () => void }) {
+  const [order, setOrder] = useState<ReceiveOrder | null>(first ?? null)
+  const over = !!order && OVER.includes(order.status)
+  useEffect(() => {
+    const wallet = myAddress()
+    if (over || !wallet) return
+    const look = () => receiveCrypto.get(wallet, id).then((r) => setOrder(r.order), () => {})
+    void look()
+    const t = setInterval(look, 5_000)
+    return () => clearInterval(t)
+  }, [over, id])
+  if (!order) return <Spin className="mx-auto size-6" />
+  const who = name ?? (order.payTo ? short(order.payTo) : 'them')
+  return (
+    <div className="space-y-4 text-sm">
+      <p className="flex items-center gap-3 font-medium">
+        <TokenLogo symbol={order.from.symbol} network={order.from.chainName} className="size-9" /> {order.amount} {order.from.symbol} on {order.from.chainName} to {who}
+      </p>
+      {order.status === 'credited' ? (
+        order.paidBack ? (
+          <p className="rounded-xl bg-warn/10 px-3.5 py-3 text-warn">{who} could not take USDC, so {order.credited} USDC is in your balance.</p>
+        ) : (
+          <p className="flex items-center gap-2 rounded-xl bg-mint/10 px-3.5 py-3 font-medium text-mint">
+            <CheckCircle2 className="size-5 shrink-0" /> {who} got {order.credited} USDC.
+          </p>
+        )
+      ) : over || order.status === 'incomplete' || order.status === 'requires_attention' ? (
+        <p className="rounded-xl bg-warn/10 px-3.5 py-3 text-warn">{order.error ?? `This did not go through. Your ${order.from.symbol} goes back to your ${order.from.chainName} wallet.`}</p>
+      ) : (
+        <SwapSteps steps={[`${order.from.symbol} sent on ${order.from.chainName}`, 'Turning it into USDC', `Paying ${who}`]} at={AT[order.status] ?? 0} wait={bridgeWait()} />
+      )}
+      {order.status === 'credited' && !order.paidBack && order.creditTx && (
+        <Link to={`/receipt/${order.creditTx}`} viewTransition className="block">
+          <Button className="w-full">Receipt</Button>
+        </Link>
+      )}
+      <Button className="w-full" onClick={onDone}>
+        {order.status === 'credited' ? 'Pay again' : 'Done'}
+      </Button>
+    </div>
+  )
+}

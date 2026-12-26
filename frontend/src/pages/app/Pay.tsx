@@ -24,7 +24,7 @@ import { LinkMode } from './ClaimLinks'
 import { findContact, pasteTarget, rememberPayee, useRecentPayees } from '../../lib/payees'
 import { fmtNgn, useWorth } from '../../lib/worth'
 import { useMySolana } from '../../lib/solanaWallet'
-import { bridge, detectChains, ensureSignedIn, isStarknetAddress, isStellarAddress, looksLikePhone, muxedAddress, looksLikeUsername, market, merchants, myAddress, parsePayment, payLinkName, phones, prettyPhone, short, stellar, usernames, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent, starknetConfig, StellarError } from '../../lib/stellar'
+import { bridge, detectChains, ensureSignedIn, isStarknetAddress, isStellarAddress, looksLikePhone, muxedAddress, looksLikeUsername, market, merchants, myAddress, parsePayment, payLinkName, phones, prettyPhone, short, stellar, usernames, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent, starknetConfig, StellarError, type ReceiveOrder } from '../../lib/stellar'
 import { bareName, fullId, idMoved, isTypedId, rememberId } from '../../lib/ids'
 import { IdNetworks, IdNotice } from '../../components/PayId'
 import { Avatar } from '../../components/Pro'
@@ -32,6 +32,7 @@ import { usePeopleExtras } from '../../lib/peopleExtras'
 import { AssetPicker } from '../../components/AssetPicker'
 import { SuiSend, useSuiHome, type SuiAsset } from '../../components/SuiSend'
 import { SendFlow, type Payee } from './CrossChain'
+import { FromPicker, PayFrom, PayFromProgress, useFarCoins } from '../../components/PayFrom'
 import { MakeBitcoin } from '../../components/MakeBitcoin'
 import { ownAddressFor } from '../../lib/ownAddress'
 
@@ -412,6 +413,14 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
   const naira = inNgn && !fixed
   // What is actually sent, in the asset.
   const memoId = target?.to.startsWith('G') && !target.requestId && memo ? memo : ''
+  // A Stellar address can also be paid with what this wallet holds on other networks. Not a payment request: that is settled on Stellar.
+  const far = useFarCoins()
+  const [farPick, setFarPick] = useState<string | null | undefined>(undefined)
+  const [farPaid, setFarPaid] = useState<ReceiveOrder | null>(null)
+  const farOk = !!target && !target.requestId && !target.memo && isStellarAddress(target.to)
+  // With nothing on Stellar, it starts on the first coin held elsewhere.
+  const noStellar = !!state && !(Number(state.balances.USDC ?? 0) > 0) && !(Number(state.balances.XLM ?? 0) > 0)
+  const farCoin = farOk ? (far.coins.find((c) => c.key === farPick) ?? (farPick === undefined && noStellar ? far.coins[0] : undefined)) : undefined
   const memoBad = !!memoId && (!/^\d{1,20}$/.test(memoId) || BigInt(memoId) >= 2n ** 64n)
   const sendAmount = naira ? (ngnPerUnit ? roundFor(asset, Number(ngn) / ngnPerUnit) : '') : amount
   const other = naira
@@ -435,9 +444,34 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
     setState((s) => ({ ...s, payUnit: naira ? 'asset' : 'NGN' }))
   }
 
+  const memoField = target?.to.startsWith('G') && !target.requestId && (
+                <div className="space-y-1">
+                  <Field
+                    label="Memo (optional)"
+                    placeholder="Memo ID, e.g. 123456789"
+                    inputMode="numeric"
+                    value={memo}
+                    onChange={(e) => setMemo(e.target.value.trim())}
+                  />
+                  <p className={cx('text-xs', memoBad ? 'text-warn' : 'text-dim')}>
+                    {memoBad ? 'Only a number can go on-chain from a Klyro account. Ask the exchange for a numeric memo ID or an M address.' : 'Exchanges need this to credit your deposit. Leave it empty when paying a person.'}
+                  </p>
+                </div>
+              )
+
   if (makeBtc && !cross) return <MakeBitcoin onBack={() => setMakeBtc(false)} onDone={(a) => (setMakeBtc(false), setCross({ to: a, chain: 'btc' }))} />
 
   if (cross) return <SendFlow key={cross.to + cross.chain} to={cross.to} chain={cross.chain} bridge={params.get('bridge') ?? ''} payee={cross.payee} onBack={() => (cross.payee ? setCross(null) : (setCross(null), setTarget(null), setRaw('')))} onDirect={cross.chain === 'sui' && cross.to === target?.to && Number(suiHome?.balances.SUI ?? 0) > 0 ? { balance: String(+Number(suiHome!.balances.SUI).toFixed(4)), go: () => (setDirect(true), setAsset('SUI' as Asset), setCross(null)) } : undefined} />
+
+  const following = params.get('follow')
+  if (farPaid || (following && !target))
+    return (
+      <Panel>
+        <div className="p-5">
+          <PayFromProgress id={farPaid?.id ?? following!} first={farPaid ?? undefined} name={farPaid ? (name ?? handle ?? undefined) : undefined} onDone={() => (setFarPaid(null), setTarget(null), setRaw(''), setMemo(''), far.reload(), nav('/app/pay', { replace: true }))} />
+        </div>
+      </Panel>
+    )
 
   if (suiDone) {
     const nairaSent = ngnPerUnit ? Number(suiDone.amount) * ngnPerUnit : null
@@ -648,6 +682,29 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   {suiHome.address ? 'This device’s sign-in is not one of your wallet’s sign-in devices, so it cannot send from your Sui account.' : 'Your Sui account is not set up yet.'}
                 </p>
               )}
+              {farOk && far.coins.length > 0 && <FromPicker coins={far.coins} picked={farCoin?.key ?? null} stellar={state ? `${+Number(state.balances.USDC ?? 0).toFixed(2)} USDC, ${+Number(state.balances.XLM ?? 0).toFixed(2)} XLM` : 'Stellar'} onPick={setFarPick} />}
+              {farOk && far.needsSignIn && (
+                <button type="button" onClick={far.signIn} className="text-sm font-medium text-fg underline underline-offset-4">
+                  Sign in to pay from your Base or Monad wallet
+                </button>
+              )}
+              {farCoin ? (
+                <>
+                  {memoField}
+                  <PayFrom
+                    key={farCoin.key}
+                    coin={farCoin}
+                    to={memoId && !memoBad ? muxedAddress(target.to, memoId) : target.to}
+                    name={merchant?.name ?? name ?? handle ?? short(target.to)}
+                    blocked={!online ? "You're offline. Reconnect to pay." : memoBad ? 'The memo must be a number.' : undefined}
+                    onSent={(o) => {
+                      setFarPaid(o)
+                      if (paid) rememberId(paid.name, target.to)
+                      setState(() => rememberPayee(target.to))
+                    }}
+                  />
+                </>
+              ) : (<>
               <div className="flex items-end gap-3">
                 {naira && <span className="mb-1 font-display text-5xl font-semibold text-dim">₦</span>}
                 <input data-amount
@@ -741,20 +798,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   Review payment
                 </Button>
               ) : (<>
-              {target.to.startsWith('G') && !target.requestId && (
-                <div className="space-y-1">
-                  <Field
-                    label="Memo (optional)"
-                    placeholder="Memo ID, e.g. 123456789"
-                    inputMode="numeric"
-                    value={memo}
-                    onChange={(e) => setMemo(e.target.value.trim())}
-                  />
-                  <p className={cx('text-xs', memoBad ? 'text-warn' : 'text-dim')}>
-                    {memoBad ? 'Only a number can go on-chain from a Klyro account. Ask the exchange for a numeric memo ID or an M address.' : 'Exchanges need this to credit your deposit. Leave it empty when paying a person.'}
-                  </p>
-                </div>
-              )}
+              {memoField}
               <label className="flex items-center gap-2 text-xs text-dim">
                 <input type="checkbox" checked={feeUsdc} onChange={(e) => setFeeUsdc(e.target.checked)} className="accent-[var(--k-accent)]" />
                 Pay the network fee in USDC
@@ -776,6 +820,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
               >
                 {online ? `Review payment${naira && sendAmount ? `, ${sendAmount} ${asset}` : ''}` : 'Offline: payments paused'}
               </Button>
+              </>)}
               </>)}
             </div>
           </Panel>

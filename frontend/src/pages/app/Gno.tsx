@@ -184,7 +184,7 @@ export function GnoWalletView() {
           </dl>
           {error && <p role="alert" className="text-sm text-bad">{error}</p>}
           <Button variant="primary" className="w-full" disabled={busy} onClick={confirm}>
-            {busy ? <><Spin className="size-4" /> Working…</> : 'Confirm with fingerprint or face'}
+            {busy ? <><Spin className="size-4" /> Working…</> : 'Confirm'}
           </Button>
           <Button className="w-full" disabled={busy} onClick={() => { pending.cancel?.(); setPending(null); setError('') }}>Cancel</Button>
         </div>
