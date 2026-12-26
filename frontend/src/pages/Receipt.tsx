@@ -115,9 +115,9 @@ export default function Receipt() {
               })}
               {r.arrives && (
                 <div className="flex justify-between gap-3 px-4 py-2.5">
-                  <dt className="text-dim">{r.arrives.state === 'arrived' ? 'They got' : 'They get'}</dt>
+                  <dt className="shrink-0 text-dim">{r.arrives.state === 'arrived' ? 'They got' : 'They get'}</dt>
                   <dd className="text-right">
-                    {r.arrives.state === 'returned' ? 'Nothing: the money goes back to the sender' : <span className="inline-flex items-center gap-1.5 font-medium"><TokenLogo symbol={r.arrives.asset} network={r.arrives.network} className="size-5" /> {arrivesText(r.arrives)}</span>}
+                    {r.arrives.state === 'returned' ? 'Nothing: the money goes back to the sender' : <span className="inline-flex items-center gap-1.5 font-medium"><TokenLogo symbol={r.arrives.asset} network={r.arrives.network} className="size-5 shrink-0" /> {arrivesText(r.arrives)}</span>}
                     {r.arrives.state === 'on_the_way' && <span className="block text-xs text-dim">On its way</span>}
                   </dd>
                 </div>

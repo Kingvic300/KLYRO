@@ -247,7 +247,10 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
   const empty = wallet ? sources.every((x) => !(x.balance > 0)) : false
   const needs = okAmount ? (viaCctp ? total : Number(amount)) : null
   const short_ = have != null && needs != null && needs > have
-  const ready = okAmount && okTo && !busy && !short_ && !empty && (direct ? true : viaCctp ? typeof gas === 'string' : !!assetId)
+  // From another network the fee comes out of the same coin: the last bit has to stay.
+  const most = !fromStellar && have != null ? Number(maxSpend(String(have), asset, src.chain)) : null
+  const tooClose = most != null && needs != null && !short_ && needs > most
+  const ready = okAmount && okTo && !busy && !short_ && !tooClose && !empty && (direct ? true : viaCctp ? typeof gas === 'string' : !!assetId)
 
   const send = async () => {
     if (!sentTo(name) && !askFirst) return setAskFirst(true)
@@ -406,6 +409,8 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
                     Buy USDC with naira
                   </Link>
                 </span>
+              ) : tooClose ? (
+                <span className="text-bad">Keep a little {asset} for the network fee: send at most {most}.</span>
               ) : (
                 [have != null && `You have ${+have.toFixed(asset === 'USDC' ? 2 : 4)} ${asset}.${!fromStellar && have > 0 ? ` Up to ${maxSpend(String(have), asset, src.chain)} after the network fee.` : ''}`, viaCctp && limits && `${limits.minUsdc} to ${limits.maxUsdc.toLocaleString()} USDC.`].filter(Boolean).join(' ') || undefined
               )
@@ -487,6 +492,8 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
             ? `Sent straight from your own ${name} wallet. Your fingerprint or face signs. It can't be undone, so check the address.`
             : viaCctp
             ? "Your fingerprint or face signs a normal payment to Klyro, so your limits, approved addresses and lock still apply. Klyro burns it on Stellar within seconds; if that can't happen, you get everything back."
+            : srcNet || src.chain === 'sui'
+            ? `Through a cross-chain swap network, from your own ${ORIGIN_NAME[src.chain]} wallet. Your Klyro limits and lock do not apply there. If the bridge can't deliver, the money comes back to that wallet.`
             : "Through a cross-chain swap network. Your fingerprint or face signs a normal payment, so your limits and lock still apply. If the bridge can't deliver, the money comes back to this account."}
         </p>
       </div>

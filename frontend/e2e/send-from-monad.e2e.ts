@@ -107,6 +107,8 @@ try {
     await page.goto(`/app/pay?to=${TO}&chain=base`)
     await page.getByRole('button', { name: /MON\s*Monad, 500/ }).click()
     await page.getByLabel('Amount').fill('500')
+    await page.getByText('send at most 498').waitFor()
+    await page.getByLabel('Amount').fill('490')
     await page.getByText('About 4.87 USDC').waitFor()
     await shot('monad-to-base')
     await page.goto(`/receipt/${'ab'.repeat(32)}`)
