@@ -278,7 +278,7 @@ export function applyTheme(next: boolean) {
  * and people who ask for reduced motion, get a short colour fade instead.
  */
 export function useTheme() {
-  const dark = useSyncExternalStore(watchTheme, isDark)
+  const dark = useSyncExternalStore(watchTheme, isDark, () => false)
   function toggle(from?: { clientX: number; clientY: number }) {
     const next = !isDark()
     const root = document.documentElement

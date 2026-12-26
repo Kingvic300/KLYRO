@@ -244,6 +244,7 @@ export function useStore<T>(select: (s: State) => T): T {
       return () => listeners.delete(l)
     },
     () => select(state),
+    () => select(state), // rendering the public pages' text at build time (prerender.tsx)
   )
 }
 

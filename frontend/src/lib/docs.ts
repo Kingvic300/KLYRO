@@ -1,6 +1,6 @@
 /**
  * The developer docs as data. The screen (pages/Docs.tsx), the Copy page button and the text files made at build
- * time (/docs-text/*.txt) all read this, so they always say the same thing. Text may hold `code`, **bold** and
+ * time (/docs-text/*.txt, /llms-full.txt and the page HTML for readers without scripts) all read this, so they always say the same thing. Text may hold `code`, **bold** and
  * [links](/path). The full reference is public/llms.txt: change both together.
  */
 export type Block =
@@ -62,7 +62,7 @@ export async function klyro(method, path, body) {
   return j
 }`, file: 'klyro.ts' },
     { h: 'Use an AI assistant' },
-    { p: 'Point it at [llms.txt](/llms.txt), the full reference in one file. Every page here also has a Copy page button.' },
+    { p: 'Point it at [llms.txt](/llms.txt), the full reference in one file, or [llms-full.txt](/llms-full.txt), which adds every page of these docs. These pages work for it too: at the same address where you see this page, an AI assistant gets plain text. To see that yourself, add `.md`, like `/docs/naira-in.md`.' },
     { h: 'What to read next' },
     { cards: [
       { title: 'Webhooks', body: 'Hear about every payment on your server.', to: 'webhooks' },
@@ -109,7 +109,7 @@ order.amountNgn            // the exact amount to send`, file: 'buy.ts' },
     { note: 'Credit your user on the `naira.order.delivered` [webhook](/docs/webhooks), not when the order opens or when they say they paid.' },
     { h: 'Routes' },
     { head: ['Route', 'Send', 'What it does'], rows: [
-      ['GET /naira/rate', '', 'Naira for each USDC now, Klyro’s fee, and the smallest and largest order.'],
+      ['GET /naira/rate', '', 'Naira for each USDC (about 30 seconds old at most), Klyro’s fee, and the smallest and largest order. An order uses the live rate.'],
       ['POST /naira/customers', '{ customerRef, firstName, lastName, email, phone, nin }', 'Verifies a person once. Don’t store their NIN.'],
       ['POST /naira/orders', '{ customerRef, amountNgn, idempotencyKey, metadata? }', 'Opens an order. Show payTo and amountNgn exactly as returned.'],
       ['GET /naira/orders/:id', '', 'The order and its status.'],
@@ -464,6 +464,30 @@ export const LIVE_CALLS = [
 ]
 
 const SITE = 'https://klyro.usestakesync.xyz'
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+const inlineHtml = (s: string) =>
+  esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2">$1</a>')
+/** A page as plain HTML with links to every other page, for readers that don't run scripts (vite.config.ts puts it in the page). */
+export function docHtml(d: DocPage): string {
+  const body = d.blocks.map((b) => {
+    if ('h' in b) return `<h2>${esc(b.h)}</h2>`
+    if ('p' in b) return `<p>${inlineHtml(b.p)}</p>`
+    if ('note' in b) return `<p><strong>Note:</strong> ${inlineHtml(b.note)}</p>`
+    if ('code' in b) return `<pre><code>${esc(b.code)}</code></pre>`
+    if ('tabs' in b) return b.tabs.map((t) => `<h3>${esc(t.label)}</h3><pre><code>${esc(t.code)}</code></pre>`).join('')
+    if ('cards' in b) return `<ul>${b.cards.map((c) => `<li><a href="${cardPath(c.to)}">${esc(c.title)}</a>: ${esc(c.body)}</li>`).join('')}</ul>`
+    if ('live' in b) return `<ul>${LIVE_CALLS.map((c) => `<li>${esc(c.label)}: <a href="https://api.klyro.usestakesync.xyz${c.path}">${c.path}</a></li>`).join('')}</ul>`
+    const code = (x: string) => (x ? `<code>${esc(x)}</code>` : '')
+    return `<table><thead><tr>${b.head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${b.rows.map(([x, y, z]) => `<tr><td>${b.networks ? esc(x) : code(x)}</td><td>${b.prose ? esc(y) : code(y)}</td><td>${esc(z)}</td></tr>`).join('')}</tbody></table>`
+  })
+  const pages = DOCS.map((x) => `<li><a href="${docPath(x)}">${esc(x.title)}</a> (<a href="${docText(x)}">plain text</a>): ${esc(x.intro)}</li>`).join('')
+  return [
+    `<h1>${esc(d.title)}</h1>`, `<p>${esc(d.intro)}</p>`, ...body,
+    `<h2>All developer docs</h2><ul>${pages}</ul>`,
+    '<p>For AI assistants: <a href="/llms.txt">llms.txt</a> is the full API reference, and <a href="/llms-full.txt">llms-full.txt</a> is that and every page here in one file.</p>',
+  ].join('\n')
+}
+
 const cell = (s: string) => s.replace(/\|/g, '\\|')
 /** A page as Markdown, for Copy page and the text files. */
 export function docMarkdown(d: DocPage): string {

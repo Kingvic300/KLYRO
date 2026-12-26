@@ -28,6 +28,9 @@ export const CHANGELOG: Entry[] = [
   {
     date: '2026-12-26',
     items: [
+      app('changed', 'Faster balances, payments and naira screens', 'Money arriving on Base, Monad or Solana shows within about 10 to 20 seconds, down from a minute or more. Payment reviews and confirmations are quicker, naira rates open at once, and naira orders are checked twice as often.'),
+      { kind: 'changed', title: 'GET /naira/rate answers at once', body: 'The rate it returns is now up to about 30 seconds old instead of being fetched on each call. An order is still priced at the live rate when you open it. The fields are the same.' },
+      { kind: 'added', title: 'Every public page can be read by AI assistants', body: 'The docs and every other public page, such as https://klyro.usestakesync.xyz/docs, give browsers the page and AI assistants the same words as plain text, at the same address. Add .md to an address for plain text, or read all the docs in one file at /llms-full.txt.' },
       app('changed', 'Swaps between networks show their steps', 'You see each step and the usual wait: 2 to 4 minutes, or 20 to 60 with Bitcoin. For coins coming into your balance, Klyro now tells the bridge about your payment at once, and adds the USDC when it lands instead of waiting for the bridge to report it.'),
       app('added', 'A notification when your swap lands', 'Tap Tell me when it lands while a swap between networks is on its way, or turn notifications on in Settings. Your phone tells you when the money arrives, or if it is coming back.'),
     ],

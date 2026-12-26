@@ -66,7 +66,7 @@ All under `https://api.klyro.usestakesync.xyz/v1/connect`, with `x-klyro-key: <y
 
 | Call | What it does |
 | --- | --- |
-| `GET /naira/rate` | Naira per USDC now, Klyro's fee (`feeBps`), `minNgn` and `maxNgn` |
+| `GET /naira/rate` | Naira per USDC for buying (about 30 seconds old at most), Klyro's fee (`feeBps`), `minNgn` and `maxNgn`. An order uses the live rate |
 | `POST /naira/customers` | `{ customerRef, firstName, lastName, email, phone, nin }`: register and verify a user (once) |
 | `GET /naira/customers/:customerRef` | `{ verified }` |
 | `POST /naira/orders` | `{ customerRef, amountNgn, idempotencyKey, metadata? }`: open an order |

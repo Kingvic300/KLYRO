@@ -6,7 +6,7 @@
   "scripts": {
     "prebuild": "tsc -p ../sdk/tsconfig.json",
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && vite build --ssr src/prerender.tsx --outDir node_modules/.prerender --emptyOutDir --logLevel warn && node scripts/prerender.mjs",
     "preview": "vite preview",
     "lint": "oxlint src",
     "e2e": "tsx e2e/wallet.e2e.ts",

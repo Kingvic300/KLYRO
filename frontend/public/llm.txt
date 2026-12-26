@@ -86,7 +86,7 @@ Flow: verify the customer once, open an order, show the user the bank account an
 
 | Call | Body or query | Returns |
 | --- | --- | --- |
-| GET /v1/connect/naira/rate | | Naira per USDC now, `feeBps` (Klyro's fee), `minNgn`, `maxNgn` |
+| GET /v1/connect/naira/rate | | `{ rate, currency: "NGN", per: "USDC", feeBps, minNgn, maxNgn }`: naira per USDC for buying, at most about 30 seconds old in normal running, Klyro's fee, and the order limits. An order is priced at the live rate when you open it |
 | POST /v1/connect/naira/customers | `{ customerRef, firstName, lastName, email, phone, nin }` | Registers and verifies the user (once per user) |
 | GET /v1/connect/naira/customers/:customerRef | | `{ verified }` |
 | POST /v1/connect/naira/orders | `{ customerRef, amountNgn, idempotencyKey, metadata? }` | `{ order }` with `payTo.bank`, `payTo.accountNumber`, `payTo.accountName`, `amountNgn`, `expiresAt` |
@@ -107,6 +107,8 @@ Flow: verify the customer once, open an order, show the user the bank account an
 | POST /v1/connect/naira/payouts | `{ bankCode, accountNumber, amountNgn, idempotencyKey, customerRef?, metadata? }` | `{ payout, deposit }` |
 | GET /v1/connect/naira/payouts/:id | | The payout and its latest status |
 | GET /v1/connect/naira/payouts?customerRef= | | Your latest 50 payouts |
+
+There is no payout quote call. `/naira/rate` is the rate for collections; the cash-out rate can differ. Opening a payout gives its real price: `payout.rate`, `payout.klyroFeeUsdc` and the total in `deposit.amount`. A payout you don't fund expires and costs nothing.
 
 The `deposit` says how to fund the payout: send exactly `deposit.amount` USDC on Stellar to `deposit.address` with `deposit.memo` as an ID memo (or to `deposit.muxed`, which carries the memo) before `deposit.expiresAt`. Too little is sent back to your settlement address and the payout fails; any extra is sent back. A payout that fails after it was funded is refunded in full, fee included.
 
@@ -438,7 +440,8 @@ Popup errors (the promise rejects with `code`): `declined` (the user said no), `
 ## Changelog and brand
 
 - Dated changes to amounts, fees, fields and webhooks: https://klyro.usestakesync.xyz/changelog. Changes to amounts, fees or what a field means are announced there at least 30 days ahead; deprecated fields keep working for at least 90 days.
-- Latest (2026-12-24): the prepaid balance and the $0.01 per transaction are gone. Klyro takes only its percentage, inside each payment. `402 balance_required` is no longer sent.
+- Latest (2026-12-26): `GET /naira/rate` answers at once with a rate up to about 30 seconds old; orders are still priced live. The docs and every public page answer AI assistants in plain text at the same address.
+- 2026-12-24: the prepaid balance and the $0.01 per transaction are gone. Klyro takes only its percentage, inside each payment. `402 balance_required` is no longer sent.
 - 2026-12-16: a payment reported twice is charged and announced once; a repeated Klyro payout idempotencyKey is not charged again.
 - 2026-12-12: the SDK can verify a Klyro login on your server (sdk/examples/login-server.ts).
 - 2026-12-11: API calls became free and each transaction made through an app costs $0.01, replacing 500 free calls a month and $0.002 per call. This shipped without the 30 days' notice. With the balance below zero, only GET calls work.
@@ -451,6 +454,7 @@ Popup errors (the promise rejects with `code`): `declined` (the user said no), `
 
 - Not covered by this file: `GET /v1/openapi.json` describes Klyro's older routes and has no Connect routes. Use this file for Connect.
 - Naira guide: https://github.com/Kingvic300/KLYRO/blob/main/docs/CONNECT_NAIRA.md
-- Developer docs: https://klyro.usestakesync.xyz/docs
+- Developer docs: https://klyro.usestakesync.xyz/docs. One address for people and AI: browsers get the page, AI assistants get plain text. To force plain text, add `.md`, for example https://klyro.usestakesync.xyz/docs/naira-in.md
+- This file and every docs page in one: https://klyro.usestakesync.xyz/llms-full.txt
 - Changelog: https://klyro.usestakesync.xyz/changelog
 - Brand kit: https://klyro.usestakesync.xyz/brand

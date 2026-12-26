@@ -73,7 +73,7 @@ export function cardHtml(card: Card, appUrl: string, url: string) {
 <meta property="og:image" content="${esc(image)}"><meta property="og:image:type" content="image/png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="${t}">
 <meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${t}"><meta name="twitter:description" content="${d}"><meta name="twitter:image" content="${esc(image)}">
 <meta http-equiv="refresh" content="0;url=${u}">
-</head><body><a href="${u}">Open in Klyro</a></body></html>`
+</head><body><h1>${t}</h1><p>${d}</p><a href="${u}">Open in Klyro</a></body></html>`
 }
 
 /** Which card a path asks for. `lookup` is only called for the paths that need a database. */
