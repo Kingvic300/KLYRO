@@ -290,9 +290,12 @@ export async function submitOperation(ctx: Ctx, n: EvmNet, op: Op06) {
   // Sent: a slow network is not a refusal. The transaction may still land, so the caller gets the hash back as pending.
   const receipt = await c.waitForTransactionReceipt({ hash, timeout: 90_000 }).catch(() => null)
   if (!receipt) return { hash, success: false, pending: true, explorer: `${n.explorer}/tx/${hash}` }
+  return { hash, success: wentThrough(receipt), pending: false, explorer: `${n.explorer}/tx/${hash}` }
+}
+/** Whether the operation in this transaction did what was asked: the transaction can succeed while the operation inside it fails. */
+export function wentThrough(receipt: { status: string; logs: { address: string; topics: readonly string[]; data: string }[] }) {
   const event = receipt.logs.find((l) => l.address.toLowerCase() === entryPoint06Address.toLowerCase() && l.topics[0] === USER_OP_EVENT)
-  const success = event ? BigInt(`0x${event.data.slice(2 + 64 * 1, 2 + 64 * 2)}`) === 1n : false
-  return { hash, success: receipt.status === 'success' && success, pending: false, explorer: `${n.explorer}/tx/${hash}` }
+  return receipt.status === 'success' && !!event && BigInt(`0x${event.data.slice(2 + 64 * 1, 2 + 64 * 2)}`) === 1n
 }
 /** UserOperationEvent(bytes32 indexed userOpHash, address indexed sender, address indexed paymaster, uint256 nonce, bool success, uint256 actualGasCost, uint256 actualGasUsed) */
 const USER_OP_EVENT = keccak256(toHex('UserOperationEvent(bytes32,address,address,uint256,bool,uint256,uint256)'))

@@ -8,7 +8,7 @@ import { toast } from './Toast'
 import { Button, Panel, SkeletonLines } from './ui'
 
 /** `forWhom`: who the money ends up with, when `to` is only a bridge's deposit address. */
-export function EvmPay({ network, to, asset, amount, forWhom, onSent, onCancel }: { network: EvmNetwork; to: string; asset: EvmAsset; amount: string; forWhom?: string; onSent: (r: { hash: string; explorer: string }) => void; onCancel: () => void }) {
+export function EvmPay({ network, to, asset, amount, forWhom, onSent, onCancel }: { network: EvmNetwork; to: string; asset: EvmAsset; amount: string; forWhom?: string; onSent: (r: { hash: string; explorer: string; pending?: boolean }) => void; onCancel: () => void }) {
   const rec = useStore((s) => s.account?.passkey ?? s.stellarPasskey)
   const wallet = useStore((s) => s.stellar?.address)
   const [review, setReview] = useState<EvmPrepared | null>(null)

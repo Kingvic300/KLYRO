@@ -461,6 +461,8 @@ export const stellar = {
   prepare: (account: string, action: StellarAction, requestId?: string, feeMode: FeeMode = 'auto', appFeeFrom: 'payment' | 'balance' = 'payment') =>
     call<Prepared>('POST', '/v1/stellar/prepare', { account, action, requestId, feeMode, appFeeFrom }).then((p) => ({ ...p, request: { account, action } })),
   submit: (id: string, publicKey: string, assertion: Record<string, string>) => call<Sent>('POST', '/v1/stellar/submit', { id, publicKey, assertion }),
+  /** Sends from this wallet's own accounts on Base, Monad, Ethereum and Sui. */
+  sends: (address: string) => call<{ items: FarSend[] }>('GET', `/v1/stellar/accounts/${address}/sends`, undefined, true),
   timeline: (address: string, kind?: string) => call<{ items: TimelineItem[] }>('GET', `/v1/stellar/accounts/${address}/timeline?limit=100${kind ? `&kind=${kind}` : ''}`, undefined, true),
   incoming: (address: string) => call<{ items: Incoming[] }>('GET', `/v1/stellar/accounts/${address}/incoming`),
   insights: (address: string) => call<Insights>('GET', `/v1/stellar/accounts/${address}/insights`, undefined, true),
@@ -686,6 +688,18 @@ export interface Incoming {
   tx: string
   why?: 'refund' | 'bought' | 'swapped' | 'payout'
   refundOf?: string | null
+}
+/** One send from the wallet's own account on another network. */
+export interface FarSend {
+  id: string
+  network: string
+  to: string
+  asset: string
+  amount: string
+  tx: string | null
+  status: 'pending' | 'confirmed' | 'failed'
+  at: string
+  explorer: string | null
 }
 /** A payment from Klyro's own account, in words. */
 export const FROM_KLYRO = { refund: 'Klyro refund', bought: 'Bought with naira', swapped: 'Swapped to your balance', payout: 'Paid through Klyro' } as const
@@ -1221,7 +1235,7 @@ export const evmWallet = {
   prepare: (body: { wallet: string; publicKey: string; network: string; to?: string; asset: EvmAsset; amount: string; burn?: { recipient: string }; toNative?: true }) => call<EvmPrepared>('POST', '/v1/evm/wallet/prepare', body),
   /** What USDC buys of the network's own coin there now. */
   swapQuote: (network: string, amount: string) => call<{ asset: string; amountOut: string; minOut: string }>('GET', `/v1/evm/wallet/swap/quote?network=${network}&amount=${amount}`),
-  submit: (id: string, publicKey: string, assertion: Record<string, string>) => call<{ hash: string; explorer: string }>('POST', '/v1/evm/wallet/submit', { id, publicKey, assertion }),
+  submit: (id: string, publicKey: string, assertion: Record<string, string>) => call<{ hash: string; explorer: string; pending?: boolean }>('POST', '/v1/evm/wallet/submit', { id, publicKey, assertion }),
   /** USDC sent here from an EVM wallet through Circle, and where each one is. */
   burns: (address: string) => call<{ items: EvmBurn[] }>('GET', `/v1/stellar/accounts/${address}/evm/burns`, undefined, true),
 }

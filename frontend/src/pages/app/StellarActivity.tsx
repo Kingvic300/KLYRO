@@ -12,7 +12,7 @@ import { useMyUsername } from '../../components/Username'
 import { toast, ErrorToast } from '../../components/Toast'
 import { useWorth } from '../../lib/worth'
 import { nameFor, payLink } from '../../lib/payees'
-import { FROM_KLYRO, type Incoming, bridge, buy, short, starknet, starknetConfig, stellar, type BridgeOrder, type BuyOrder, type StellarAction, type TimelineItem } from '../../lib/stellar'
+import { FROM_KLYRO, type FarSend, type Incoming, bridge, buy, short, starknet, starknetConfig, stellar, type BridgeOrder, type BuyOrder, type StellarAction, type TimelineItem } from '../../lib/stellar'
 import { useStore } from '../../lib/store'
 import { useRecentSends } from '../../lib/recentSends'
 import { TxSheet } from '../../components/TxSheet'
@@ -57,6 +57,9 @@ export interface Row {
   refund?: 'back' | 'sent'
   /** The payment this gives back. */
   refundOf?: string | null
+  /** Sent on another network, from the wallet's own account there: which one, and where to check it. */
+  network?: string
+  explorer?: string | null
 }
 
 const csvCell = (v: string | number | undefined | null) => {
@@ -106,8 +109,8 @@ export function useHistory() {
   const contacts = useStore((s) => s.contacts)
   // One history for the whole wallet: Stellar and Starknet together.
   const tl = usePrivate(async (a) => {
-    const [st, sn] = await Promise.all([stellar.timeline(a), starknetTimeline(a).catch(() => ({ items: [] as TimelineItem[] }))])
-    return { items: [...st.items, ...sn.items.map((x) => ({ ...x, id: `sn-${x.id}` }))] }
+    const [st, sn, far] = await Promise.all([stellar.timeline(a), starknetTimeline(a).catch(() => ({ items: [] as TimelineItem[] })), stellar.sends(a).catch(() => ({ items: [] as FarSend[] }))])
+    return { far: far.items, items: [...st.items, ...sn.items.map((x) => ({ ...x, id: `sn-${x.id}` }))] }
   })
   const recent = useRecentSends()
   // Cross-chain sends: where each went (chain, token, recipient), to name the row after it.
@@ -226,6 +229,9 @@ export function useHistory() {
       }
       out.push({ id: `in-${i.tx}-${i.from}`, dir: 'in', kind: 'transfer', name: who(i.from), title: `${amount} ${i.asset} from ${who(i.from)}`, at: Date.parse(i.at), status: 'confirmed', tx: i.tx, amount, asset: i.asset, party: i.from })
     }
+    // Sent from this wallet's own accounts on Base, Monad, Ethereum or Sui.
+    for (const f of tl.data?.far ?? [])
+      out.push({ id: `far-${f.id}`, dir: 'out', kind: 'transfer', name: who(f.to), title: `${f.amount} ${f.asset} to ${short(f.to)} on ${f.network}`, via: `on ${f.network}`, at: Date.parse(f.at), status: f.status, tx: f.tx, amount: f.amount, asset: f.asset, party: f.to, network: f.network, explorer: f.explorer })
     for (const o of buys) {
       if (o.stage === 'AWAITING_DEPOSIT') continue
       const amount = o.expectedOut ? String(+o.expectedOut) : undefined

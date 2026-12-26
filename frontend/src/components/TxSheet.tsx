@@ -8,6 +8,7 @@ import { ArrowLeft, Banknote, Check, CheckCircle2, Clock, ExternalLink, Flag, Re
 import { Amount, Avatar } from './Pro'
 import { Button, CopyText, Skeleton, cx } from './ui'
 import { toast } from './Toast'
+import { NetworkLogo } from './TokenLogo'
 import { useStellarConfig } from './StellarGate'
 import { arrivesText, myAddress, short, stellar, type Dispute, type DisputeReason } from '../lib/stellar'
 import { txTransitionName } from '../lib/viewTransition'
@@ -65,7 +66,8 @@ function Body({ row, ngn }: { row: Row; ngn: number | null }) {
   const [r, setR] = useState<Receipt | null>(null)
   const [failed, setFailed] = useState(false)
   useEffect(() => {
-    if (!row.tx) return
+    // Another network's transaction has no Klyro receipt: it is checked on that network.
+    if (!row.tx || row.network) return
     let live = true
     stellar.receipt(row.tx).then(
       (x) => live && setR(x),
@@ -74,10 +76,10 @@ function Body({ row, ngn }: { row: Row; ngn: number | null }) {
     return () => {
       live = false
     }
-  }, [row.tx])
+  }, [row.tx, row.network])
   // A refund or a swap has no public receipt, but anyone can still check it on the network.
   const cfg = useStellarConfig()
-  const explorer = r?.explorer ?? (failed && cfg && /^[0-9a-f]{64}$/.test(row.tx ?? '') ? `https://stellar.expert/explorer/${cfg.network === 'mainnet' ? 'public' : 'testnet'}/tx/${row.tx}` : null)
+  const explorer = row.explorer ?? r?.explorer ?? (failed && cfg && /^[0-9a-f]{64}$/.test(row.tx ?? '') ? `https://stellar.expert/explorer/${cfg.network === 'mainnet' ? 'public' : 'testnet'}/tx/${row.tx}` : null)
   const memo = r?.title && r.title !== row.title ? r.title : null
   const stepsRef = useRef<HTMLOListElement>(null)
   // The status line builds itself: each dot lands, the line runs to the next, and a step still waiting breathes.
@@ -121,13 +123,13 @@ function Body({ row, ngn }: { row: Row; ngn: number | null }) {
   const [dispute, setDispute] = useState<Dispute | null>(null)
   const me = myAddress()
   useEffect(() => {
-    if (!row.tx || !me) return
+    if (!row.tx || !me || row.network) return
     let live = true
     stellar.disputes(me).then((d) => live && setDispute(d.items.find((x) => x.txHash === row.tx!.toLowerCase()) ?? null), () => {})
     return () => {
       live = false
     }
-  }, [row.tx, me])
+  }, [row.tx, row.network, me])
   if (reporting && row.tx && me)
     return (
       <DisputeForm
@@ -205,7 +207,14 @@ function Body({ row, ngn }: { row: Row; ngn: number | null }) {
           </Line>
         )}
         {r?.arrives && r.arrives.state !== 'returned' && <Line k={r.arrives.state === 'arrived' ? 'They got' : 'They get'}>{arrivesText(r.arrives)}</Line>}
-        {row.tx && <Line k="Fee">{r ? (r.feePaidBy ? `Paid by ${r.feePaidBy}` : '—') : failed ? '—' : <Skeleton className="h-4 w-24" />}</Line>}
+        {row.network && (
+          <Line k="Network">
+            <span className="flex items-center gap-1.5">
+              <NetworkLogo network={row.network} className="size-4" /> {row.network}
+            </span>
+          </Line>
+        )}
+        {row.tx && !row.network && <Line k="Fee">{r ? (r.feePaidBy ? `Paid by ${r.feePaidBy}` : '—') : failed ? '—' : <Skeleton className="h-4 w-24" />}</Line>}
         {row.tx && (
           <div className="px-4 py-2.5">
             <dt className="text-dim">Transaction ID</dt>
@@ -225,7 +234,7 @@ function Body({ row, ngn }: { row: Row; ngn: number | null }) {
           </Button>
         </Link>
       )}
-      <div className={cx('grid gap-2', backTo ? 'grid-cols-3' : 'grid-cols-2')}>
+      <div className={cx('grid gap-2', backTo ? 'grid-cols-3' : row.network ? 'grid-cols-1' : 'grid-cols-2')}>
         {backTo && (
           <Action
             icon={<Heart className="size-4" />}
@@ -234,7 +243,7 @@ function Body({ row, ngn }: { row: Row; ngn: number | null }) {
           />
         )}
         <Action icon={<Share2 className="size-4" />} label="Share" onClick={share} />
-        <Action icon={<Flag className="size-4" />} label={dispute?.status === 'open' ? 'Reported' : 'Report'} onClick={() => setReporting(true)} disabled={!row.tx || !me || dispute?.status === 'open'} />
+        {!row.network && <Action icon={<Flag className="size-4" />} label={dispute?.status === 'open' ? 'Reported' : 'Report'} onClick={() => setReporting(true)} disabled={!row.tx || !me || dispute?.status === 'open'} />}
       </div>
       {dispute && <DisputeStatus d={dispute} />}
       {row.tx && (

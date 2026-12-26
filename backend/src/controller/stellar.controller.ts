@@ -165,6 +165,12 @@ export class StellarController {
     return this.svc.postSubmitSession(ipHash, body)
   }
 
+  @Get('accounts/:address/sends')
+  @UseGuards(StellarAuthGuard)
+  getAccountsByAddressSends(@StellarAddress() wallet: string) {
+    return this.svc.getAccountsByAddressSends(wallet)
+  }
+
   @Get('accounts/:address/timeline')
   @UseGuards(StellarAuthGuard)
   getAccountsByAddressTimeline(@StellarAddress() wallet: string, @QueryReader() query: Reader) {

@@ -38,6 +38,7 @@ import { explorerTx, stellarNet, tokens } from './stellar/net'
 import { readAccount, readSession, health, view } from './stellar/state'
 import { scanIncoming } from './stellar/incoming'
 import { reasons } from './stellar/from-klyro'
+import { sendsOf } from './chain-events'
 import { createRule, listRules, ruleInput, stopRule } from './stellar/automations'
 import { cancelPayday, payday, paydayInput, setPayday } from './stellar/payday'
 import { cancelHeld, heldInput, holdPayment, nightGuard, nightInput, nightRisk, setNightGuard, settleHeld, surelyRefused, takeNight } from './stellar/night-guard'
@@ -1003,6 +1004,11 @@ export class StellarService {
       items: rows.map((e) => ({ id: String(e.id), kind: e.kind, title: e.title, detail: e.detail, tx: e.tx_hash, status: e.status, at: e.at.toISOString(), explorer: e.tx_hash ? explorerTx(net(ctx), e.tx_hash) : null })),
       nextCursor: rows.length === q.limit ? String(rows[rows.length - 1].id) : null,
     })
+  }
+
+  /** Sends from this wallet's accounts on other networks. */
+  async getAccountsByAddressSends(wallet: string) {
+    return await sendsOf(this.ctx, wallet)
   }
 
   async getAccountsByAddressInsights(wallet: string) {

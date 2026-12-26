@@ -28,6 +28,7 @@ export const CHANGELOG: Entry[] = [
   {
     date: '2026-12-26',
     items: [
+      app('fixed', 'Sends on Monad, Base and Sui show up', 'Sending from your Monad, Base, Ethereum or Sui balance now ends on a clear success screen, and is in your history with its transaction ID and a link to check it. Earlier sends are there too.'),
       app('fixed', 'Refunds say they are refunds', 'Money Klyro sends back is now marked Refund in your history, and the payment it gives back is marked Refunded. Before, a refund could read "Bought with naira". Payment details also show the whole transaction ID, with a link to check it.'),
       app('fixed', 'Fewer payments sent back', 'Two payments a few seconds apart could make a send to another network fail and come back to you. Klyro now tries again by itself.'),
       app('changed', 'Your balance updates by itself', 'While Klyro is open, it is told when money moves on Stellar, Sui, Base, Monad or Solana, and your balance changes a few seconds later, instead of checking on a timer. Other networks are still checked about once a minute.'),

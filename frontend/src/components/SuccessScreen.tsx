@@ -7,6 +7,7 @@ import { useGSAP } from '@gsap/react'
 import { ReceiptText } from 'lucide-react'
 import { Avatar, haptic } from './Pro'
 import { Button } from './ui'
+import { NetworkLogo } from './TokenLogo'
 import { successSound } from '../lib/successSound'
 
 gsap.registerPlugin(useGSAP)
@@ -24,7 +25,7 @@ export interface SuccessChip {
 }
 
 /** `failed`: the payment went through but what it paid for did not (a refunded cash-out): a cross, not a check. */
-export function SuccessScreen({ verb, big, sub, chip, footer, receiptHash, failed, onDone }: { verb: string; big: ReactNode; sub?: string; chip?: SuccessChip; footer?: string; receiptHash?: string; failed?: boolean; onDone: () => void }) {
+export function SuccessScreen({ verb, big, sub, chip, footer, receiptHash, check, failed, onDone }: { verb: string; big: ReactNode; sub?: string; chip?: SuccessChip; footer?: string; receiptHash?: string; /** Where to check it, when it was sent on another network. */ check?: { network: string; url: string }; failed?: boolean; onDone: () => void }) {
   useEffect(() => {
     haptic(failed ? 'warn' : 'success')
     if (!failed) successSound()
@@ -111,6 +112,11 @@ export function SuccessScreen({ verb, big, sub, chip, footer, receiptHash, faile
           <Link to={`/receipt/${receiptHash}`} onClick={onDone} className="flex h-12 items-center justify-center gap-2 rounded-full bg-raise text-sm font-medium hover:bg-line">
             <ReceiptText className="size-4" /> Share receipt
           </Link>
+        )}
+        {check && (
+          <a href={check.url} target="_blank" rel="noreferrer" className="flex h-12 items-center justify-center gap-2 rounded-full bg-raise text-sm font-medium hover:bg-line">
+            <NetworkLogo network={check.network} className="size-4" /> View on {check.network}
+          </a>
         )}
       </div>
       </div>

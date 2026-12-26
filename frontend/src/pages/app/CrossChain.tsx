@@ -23,6 +23,7 @@ import { toast } from '../../components/Toast'
 import { SuiSend, useSuiHome, type SuiAsset } from '../../components/SuiSend'
 import { useStarknetState } from '../../components/StarknetState'
 import { EvmPay } from '../../components/EvmPay'
+import { SuccessScreen } from '../../components/SuccessScreen'
 import { maxSpend } from '../../lib/max'
 import { useWorth } from '../../lib/worth'
 import { NetworkLogo, TokenLogo } from '../../components/TokenLogo'
@@ -134,9 +135,11 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
   // Until one is picked, it is what the wallet already holds on the network the money is going to, else dollars on Stellar.
   const [srcPicked, setSrc] = useState<{ chain: OriginChain; asset: string } | null>(null)
   // Paying the bridge from Sui: the Sui review sheet, then the deposit is reported.
-  const [suiPay, setSuiPay] = useState<{ id: string; to: string; asset: SuiAsset; amount: string; label: string; forWhom?: string } | null>(null)
+  const [suiPay, setSuiPay] = useState<{ id: string; to: string; asset: SuiAsset; amount: string; forWhom?: string } | null>(null)
   // Paying from Base, Monad or Ethereum: that network's own review. `order` when it goes through the bridge.
-  const [evmPay, setEvmPay] = useState<{ network: EvmNetwork; to: string; asset: 'USDC' | 'native'; amount: string; label: string; forWhom?: string; order?: string } | null>(null)
+  const [evmPay, setEvmPay] = useState<{ network: EvmNetwork; to: string; asset: 'USDC' | 'native'; amount: string; forWhom?: string; order?: string } | null>(null)
+  // Just sent from an account on another network. `way`: still travelling, or not confirmed yet.
+  const [won, setWon] = useState<{ way: boolean; amount: string; asset: string; from: string; to: string; url?: string } | null>(null)
   // Handed over from Pay (?chain=sui&to=0x…): the network and recipient, already chosen.
   const [picked, setChain] = useState(chainIn)
   const [token, setToken] = useState(() => '')
@@ -263,9 +266,8 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
         if (now.address.toLowerCase() !== to.trim().toLowerCase()) throw new Error(`${payee.id} has a new ${payee.network} address. Go back and pick ${payee.network} again.`)
       }
       if (direct) {
-        const label = `${amount} ${asset} on ${name}`
-        if (srcNet) return setEvmPay({ network: srcNet, to: to.trim(), asset: asset === 'USDC' ? 'USDC' : 'native', amount, label })
-        return setSuiPay({ id: '', to: to.trim(), asset: asset as SuiAsset, amount, label })
+        if (srcNet) return setEvmPay({ network: srcNet, to: to.trim(), asset: asset === 'USDC' ? 'USDC' : 'native', amount })
+        return setSuiPay({ id: '', to: to.trim(), asset: asset as SuiAsset, amount })
       }
       if (viaCctp) {
         const r = await crossChain.create(address, { to: chain, recipient: to.trim(), amount })
@@ -279,9 +281,9 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
         const forWhom = `They get about ${q.order.expectedOut} ${q.order.to.symbol} on ${q.order.to.chainName}, at least ${q.order.minOut}, at ${short(to.trim())}. If the swap network can't finish, it comes back to your ${ORIGIN_NAME[src.chain]} wallet.`
         if (srcNet) {
           if (!mine || q.pay.from.toLowerCase() !== mine.toLowerCase() || !/^0x[0-9a-fA-F]{40}$/.test(q.pay.to)) throw new Error('The bridge quote does not match this wallet. Nothing was signed.')
-          return setEvmPay({ network: srcNet, to: q.pay.to, asset: asset === 'USDC' ? 'USDC' : 'native', amount, label, order: q.order.id, forWhom })
+          return setEvmPay({ network: srcNet, to: q.pay.to, asset: asset === 'USDC' ? 'USDC' : 'native', amount, order: q.order.id, forWhom })
         }
-        if (src.chain === 'sui') return setSuiPay({ id: q.order.id, to: q.pay.to, asset: asset as SuiAsset, amount, label, forWhom })
+        if (src.chain === 'sui') return setSuiPay({ id: q.order.id, to: q.pay.to, asset: asset as SuiAsset, amount, forWhom })
         const sent = await reviewStellar({ type: 'transfer', asset, to: q.pay.to, amount }, { network: 'starknet' })
         if (!sent) return
         await bridge.deposit(address, q.order.id, sent.hash)
@@ -305,8 +307,8 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
     }
   }
 
-  const sentNow = (title: string, label: string) => {
-    toast.success(title, label)
+  const sentNow = (s: Omit<NonNullable<typeof won>, 'to'>) => {
+    setWon({ ...s, to: to.trim() })
     markSentTo(name)
     if (payee) rememberId(payee.name, payee.wallet)
     setAmount('')
@@ -314,6 +316,18 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
     evmHome.reload()
   }
 
+  if (won)
+    return (
+      <SuccessScreen
+        verb={won.way ? 'On its way' : 'Sent'}
+        big={`${+won.amount} ${won.asset}`}
+        sub={won.from === name ? `on ${name}` : `from ${won.from} to ${name}`}
+        chip={{ label: 'To', name: payee?.id ?? short(won.to), seed: won.to }}
+        check={won.url ? { network: won.from, url: won.url } : undefined}
+        footer="It's in your history."
+        onDone={() => setWon(null)}
+      />
+    )
   if (evmPay)
     return (
       <EvmPay
@@ -326,7 +340,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
         onSent={async (r) => {
           // It also watches the chain itself, so a miss here is harmless.
           if (evmPay.order) await bridge.deposit(address, evmPay.order, r.hash).catch(() => {})
-          sentNow(evmPay.order ? 'On its way' : 'Sent', evmPay.label)
+          sentNow({ way: !!evmPay.order || !!r.pending, amount: evmPay.amount, asset: evmPay.asset === 'USDC' ? 'USDC' : evmPay.network.native, from: evmPay.network.name, url: r.explorer })
           setEvmPay(null)
         }}
       />
@@ -343,7 +357,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
         onSent={async (r) => {
           setSuiPay(null)
           if (suiPay.id) await bridge.deposit(address, suiPay.id, r.digest).catch(() => {})
-          sentNow(suiPay.id ? 'On its way' : 'Sent', suiPay.label)
+          sentNow({ way: !!suiPay.id, amount: suiPay.amount, asset: suiPay.asset, from: 'Sui', url: r.explorer })
         }}
       />
       </div>
