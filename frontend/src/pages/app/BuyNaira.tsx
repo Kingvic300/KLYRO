@@ -522,7 +522,7 @@ function Confirming({ order, token, onBack }: { order: OnrampOrder; token?: BuyO
               : token?.stage === 'FAILED' && order.status === 'delivered'
                 ? `Buying ${token.to.symbol} failed${token.note ? `: ${token.note}` : ''}. Klyro is checking it; your money is safe.`
                 : order.status === 'expired'
-              ? 'No transfer for this order arrived in time. If you did send money, it is refunded to your bank.'
+              ? 'No transfer for this order arrived in time. If you did send money, Klyro keeps checking for 3 days, and this order updates by itself when it arrives.'
               : order.status === 'failed'
                 ? `This purchase failed${order.error ? `: ${order.error}` : ''}. If your naira arrived, it is refunded to your bank.`
                 : LABEL[order.status] + '. It goes back to the account you paid from.'}

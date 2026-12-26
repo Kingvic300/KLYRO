@@ -19,7 +19,7 @@ vi.mock('../../src/service/stellar/core', async (orig) => ({ ...(await orig<type
 const { createApp } = await import('../../src/app')
 const { migrate } = await import('../../src/data/migrate')
 const { hashKey } = await import('../../src/service/connect/connect')
-const { onrampTick } = await import('../../src/service/stellar/onramp')
+const { onrampTick, onrampWebhook } = await import('../../src/service/stellar/onramp')
 const { bridgeTick } = await import('../../src/service/stellar/bridge')
 const { stellarNet } = await import('../../src/service/stellar/net')
 const { orderKey } = await import('../../src/service/sui/buy-direct')
@@ -249,5 +249,82 @@ describe('delivering it', () => {
     expect(pay.mock.calls[0].slice(2, 4)).toEqual([OWNER, 19_900_000n])
     expect(await get(o.id)).toMatchObject({ status: 'delivered', settle: { chain: 'stellar', asRequested: false } })
     expect((await hooks(o.id)).at(-1)).toMatchObject({ event: 'naira.order.delivered', data: { settle: { chain: 'stellar', asRequested: false } } })
+  })
+})
+
+describe('naira that arrives after the order expired', () => {
+  const lapse = (id: string, ago: string) => ctx.db.query(`update onramp_orders set status = 'expired', expires_at = now() - $2::interval, late_checked_at = null where id = $1`, [id, ago])
+  const row = async (id: string) => (await ctx.db.query('select * from onramp_orders where id = $1', [id])).rows[0]
+  const expired = async (ago = '2 hours') => {
+    const { order: o } = (await order()).json
+    await lapse(o.id, ago)
+    return o.id as string
+  }
+
+  it('is delivered once, and the app hears', async () => {
+    const id = await expired()
+    await onrampTick(ctx)
+    expect(await row(id)).toMatchObject({ status: 'expired' })
+    expect(pay).not.toHaveBeenCalled()
+
+    linqStatus = 'completed'
+    await onrampTick(ctx) // asked a moment ago: not again yet
+    expect(pay).not.toHaveBeenCalled()
+    await ctx.db.query(`update onramp_orders set late_checked_at = now() - interval '11 minutes' where id = $1`, [id])
+    await Promise.all([onrampTick(ctx), onrampTick(ctx)])
+    await onrampTick(ctx)
+    expect(pay).toHaveBeenCalledTimes(1)
+    expect(pay.mock.calls[0].slice(2, 4)).toEqual([OWNER, 19_900_000n])
+    expect(await get(id)).toMatchObject({ status: 'delivered' })
+    expect(await names(id)).toEqual(['delivered'])
+    // The payment log takes it as a late payment, not as an error to review.
+    const { transition } = await import('../../src/service/payments/lifecycle')
+    expect(transition('EXPIRED', 'SUCCESS')).toEqual({ state: 'SUCCESS', refused: false })
+  })
+
+  it('follows a refund to the end and sends nothing', async () => {
+    const id = await expired()
+    linqStatus = 'processing: fiat refund'
+    await onrampTick(ctx)
+    expect((await row(id)).status).toBe('refunding')
+    linqStatus = 'fiat refunded'
+    await onrampTick(ctx)
+    expect(await names(id)).toEqual(['refunding', 'refunded'])
+    expect(pay).not.toHaveBeenCalled()
+  })
+
+  it('stays expired, quietly, when Linq says it failed or expired', async () => {
+    const id = await expired()
+    for (const s of ['failed', 'expired']) {
+      linqStatus = s
+      await lapse(id, '2 hours')
+      await onrampTick(ctx)
+    }
+    expect((await row(id)).status).toBe('expired')
+    expect(await names(id)).toEqual([])
+  })
+
+  it('stops asking after three days, but still listens to Linq', async () => {
+    const id = await expired('4 days')
+    linqStatus = 'completed'
+    await onrampTick(ctx)
+    expect(await row(id)).toMatchObject({ status: 'expired', late_checked_at: null })
+    expect(await onrampWebhook(ctx, (await row(id)).linq_order_id)).toBe(true)
+    expect((await row(id)).status).toBe('delivered')
+    expect(pay).toHaveBeenCalledTimes(1)
+  })
+
+  it('sends nothing to an account that was deleted, and tells staff', async () => {
+    const id = await expired()
+    await ctx.db.query('update onramp_orders set app_id = null where id = $1', [id])
+    linqStatus = 'completed'
+    await onrampTick(ctx)
+    const o = await row(id)
+    expect(o.status).toBe('expired')
+    expect(o.error).toContain('deleted')
+    expect(pay).not.toHaveBeenCalled()
+    const { findStuck } = await import('../../src/service/admin/stuck')
+    expect((await findStuck(ctx)).some((x) => x.id === id)).toBe(true)
+    await ctx.db.query('delete from onramp_orders where id = $1', [id])
   })
 })

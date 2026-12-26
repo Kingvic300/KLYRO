@@ -107,7 +107,7 @@ Flow: verify the customer once, open an order, show the user the bank account an
   - **Check `settle.asRequested`.** If no route answers when the naira arrives, or the bridge returns the money, the order is delivered as USDC to your Stellar settlement address: `settle.chain` is `stellar`, `settle.asRequested` is false and `error` says why. If `address` was your user's, you hold their money then: send it on, or credit them.
   - One order can carry up to 1,000 USDC (`400 settle_limit`). BTC has a lower `maxNgn`. Too small for a route: `400 below_minimum`, and `error` says how much is enough. These are refused before a bank account is shown.
   - `settle` is fixed when the order opens. Repeating an `idempotencyKey` returns the first order, with its first `settle`.
-- Order statuses: `awaiting_payment`, `processing`, `received`, `delivered` (USDC has reached you: credit the user now), `expired`, `failed`, `refunding`, `refunded`.
+- Order statuses: `awaiting_payment`, `processing`, `received`, `delivered` (USDC has reached you: credit the user now), `expired`, `failed`, `refunding`, `refunded`. An `expired` order can still move: a bank transfer sometimes lands late. Klyro keeps checking for 3 days, and you get the usual webhook if it becomes `processing`, `received`, `delivered`, `refunding` or `refunded`.
 
 ## Naira payouts (you pay naira into a bank account)
 

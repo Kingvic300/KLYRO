@@ -130,6 +130,7 @@ order.amountNgn            // the exact amount to send`, file: 'buy.ts' },
     ] },
     { h: 'Order status' },
     { p: '`awaiting_payment`, `processing`, `received`, `delivered`, `expired`, `failed`, `refunding`, `refunded`. The USDC has reached you at `delivered`.' },
+    { p: 'An `expired` order can still move: a bank transfer sometimes lands late. Klyro keeps checking for 3 days, and you get the usual webhook if it becomes `processing`, `received`, `delivered`, `refunding` or `refunded`.' },
     ],
   },
   {

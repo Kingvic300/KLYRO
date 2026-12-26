@@ -19,6 +19,7 @@ export async function findStuck(ctx: Ctx): Promise<Stuck[]> {
     q(`select id, 'Naira purchase not delivered (' || status || ')' as what, updated_at as since from onramp_orders
         where dest_asset is not null and status in ('received','processing') and updated_at < now() - interval '30 minutes'
           and (delivered_tx is null or delivered_tx = 'bridging' or error is not null) limit 20`),
+    q(`select id, 'Naira paid after the account was deleted: refund it' as what, updated_at as since from onramp_orders where status = 'expired' and error is not null limit 20`),
     q(`select id, 'Send to ' || dest_chain || ' still ' || status as what, updated_at as since from bridge_orders
         where status in ('deposited','processing','incomplete','refunding') and updated_at < now() - interval '30 minutes' and created_at > now() - interval '7 days' limit 20`),
     q(`select id, 'Bridge finished but named no delivery' as what, updated_at as since from bridge_orders

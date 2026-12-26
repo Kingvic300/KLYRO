@@ -11,6 +11,9 @@
  *      reports the order completed AND a matching, unclaimed USDC payment has reached the
  *      paymaster on-chain. Each payment can be claimed by one order only.
  *
+ * An order nobody paid expires, but a bank transfer can still land: Klyro keeps asking Linq for three
+ * days, and at any time when Linq's webhook names the order, then delivers or records the refund.
+ *
  * USDC on Sui is the exception: Linq pays it on Sui (../sui/buy-direct.ts).
  *
  * Mainnet only, every order moves real money. Off unless cash-out is on (LINQ_ENABLED=1, a key,
@@ -172,7 +175,32 @@ async function deliver(ctx: Ctx, o: Record<string, any>) {
   }
 }
 
-/** Follows open orders (worker). */
+/**
+ * An expired order whose naira may have arrived after all. Only Linq's own answer reopens it; from there it is delivered
+ * (or its refund followed) like any other order, with the same one-payment-one-order rules.
+ */
+async function late(ctx: Ctx, o: Record<string, any>): Promise<Record<string, any>> {
+  if (o.status !== 'expired' || !o.linq_order_id) return o
+  // Noted before asking, so an order Linq cannot answer for waits its turn too.
+  await ctx.db.query('update onramp_orders set late_checked_at = now() where id = $1', [o.id])
+  const s = await linq<{ status?: string }>(ctx, `/b2b/onramp/status?customerRef=${encodeURIComponent(o.customer_ref)}&orderId=${encodeURIComponent(o.linq_order_id)}`)
+  const to = s.status ? next(s.status) : null
+  if (!to || to === 'failed' || to === 'expired') return o
+  // The account was deleted meanwhile: its owner may not be able to reach it, so staff decide.
+  if (!o.app_id && (to === 'processing' || to === 'received') && !(await ctx.db.query('select 1 from stellar_accounts where address = $1', [o.address])).rowCount) {
+    const { rowCount } = await ctx.db.query(`update onramp_orders set error = $2, linq_status = $3, updated_at = now() where id = $1 and status = 'expired' and error is null`, [o.id, 'The naira arrived after this account was deleted. Nothing was sent; Klyro support is checking it by hand.', s.status])
+    if (rowCount) ctx.log.error({ order: o.id }, 'onramp: paid after the account was deleted; refund it by hand')
+    return o
+  }
+  const { rows } = await ctx.db.query(`update onramp_orders set status = $2, linq_status = $3, error = null, updated_at = now() where id = $1 and status = 'expired' returning *`, [o.id, to, s.status])
+  if (!rows[0]) return o // another worker reopened it
+  ctx.log.info({ order: o.id, status: to }, 'onramp: naira arrived after the order expired')
+  const after = to === 'received' ? await deliver(ctx, rows[0]) : rows[0]
+  if (after.app_id) await notifyApp(ctx, after, 'expired').catch((e) => ctx.log.warn({ order: after.id, err: (e as Error).message }, 'app webhook enqueue failed'))
+  return after
+}
+
+/** Follows open orders, and expired ones a late transfer could still reach (worker). */
 export async function onrampTick(ctx: Ctx) {
   await settleTick(ctx)
   if (onrampOff(ctx)) return
@@ -180,13 +208,20 @@ export async function onrampTick(ctx: Ctx) {
     `select * from onramp_orders where status in ('awaiting_payment', 'processing', 'refunding') or (status = 'received' and (delivered_tx is null)) order by updated_at limit 20`,
   )
   for (const o of rows) await refresh(ctx, o).catch((e) => ctx.log.warn({ order: o.id, err: (e as Error).message }, 'onramp refresh failed'))
+  // Every ten minutes for the first six hours, then hourly.
+  const expired = await ctx.db.query(
+    `select * from onramp_orders where status = 'expired' and linq_order_id is not null and error is null and expires_at > now() - interval '3 days'
+        and (late_checked_at is null or late_checked_at < now() - case when expires_at > now() - interval '6 hours' then interval '10 minutes' else interval '1 hour' end)
+      order by late_checked_at nulls first limit 5`,
+  )
+  for (const o of expired.rows) await late(ctx, o).catch((e) => ctx.log.warn({ order: o.id, err: (e as Error).message }, 'onramp late check failed'))
 }
 
 /** For the Linq webhook: the onramp order with this Linq order ID, refreshed. True when found. */
 export async function onrampWebhook(ctx: Ctx, linqOrderId: string) {
   const { rows } = await ctx.db.query('select * from onramp_orders where linq_order_id = $1', [linqOrderId])
   if (!rows[0]) return false
-  if (!onrampOff(ctx)) await refresh(ctx, rows[0]).catch((e) => ctx.log.warn({ order: rows[0].id, err: (e as Error).message }, 'onramp webhook refresh failed'))
+  if (!onrampOff(ctx)) await (rows[0].status === 'expired' ? late : refresh)(ctx, rows[0]).catch((e) => ctx.log.warn({ order: rows[0].id, err: (e as Error).message }, 'onramp webhook refresh failed'))
   return true
 }
 
