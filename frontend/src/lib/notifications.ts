@@ -4,7 +4,7 @@
  * loads; what has been read is remembered on this device.
  */
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
-import { buy, stellar, stellarConfig, short, usernames, StellarError } from './stellar'
+import { FROM_KLYRO, buy, stellar, stellarConfig, short, usernames, StellarError } from './stellar'
 import { getState, useStore } from './store'
 import { nameFor } from './payees'
 import { dueOf } from '../components/HomeCards'
@@ -105,7 +105,7 @@ async function gather(address: string) {
   for (const i of incoming?.items ?? []) {
     const amount = i.amount.replace(/\.?0+$/, '')
     if (paymaster && i.from === paymaster) {
-      out.push({ id: `in:${i.tx}:${i.from}:${i.amount}`, kind: 'money', title: `Received ${amount} ${i.asset}`, body: 'Bought with naira', at: Date.parse(i.at), to: '/app/history?filter=in' })
+      out.push({ id: `in:${i.tx}:${i.from}:${i.amount}`, kind: 'money', title: i.why === 'refund' ? `${amount} ${i.asset} refunded` : `Received ${amount} ${i.asset}`, body: i.why === 'refund' ? 'A payment did not go through, so it came back' : i.why ? FROM_KLYRO[i.why] : 'From Klyro', at: Date.parse(i.at), to: '/app/history?filter=in' })
       continue
     }
     const from = nameFor(i.from)

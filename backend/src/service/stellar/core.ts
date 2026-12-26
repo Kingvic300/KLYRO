@@ -166,6 +166,16 @@ export async function classicAccountExists(n: StellarNet, address: string) {
   throw new Error('RPC unreachable')
 }
 
+/**
+ * Whether the network refused a transaction for its sequence number (txBAD_SEQ, -5): the node we read was a ledger behind. Such a
+ * transaction can never land, so it is safe to build it again. A TransactionResult is the fee (8 bytes), then the code (4 bytes);
+ * the fee is not always 0, so only the code is compared.
+ */
+export function isBadSeq(resultXdr?: string) {
+  const b = Buffer.from(resultXdr ?? '', 'base64')
+  return b.length >= 12 && b.readInt32BE(8) === -5
+}
+
 /** Builds, simulates, assembles, signs (paymaster) and sends one invocation; waits for the result. */
 /** Told the hash and expiry of each transaction after signing and before it is broadcast. */
 export type OnSigned = (hash: string, maxTime: number) => Promise<void>
@@ -189,7 +199,7 @@ function send(n: StellarNet, op: xdr.Operation, maxFeeStroops = Number(process.e
       await onSigned?.(Buffer.from(ready.hash()).toString('hex'), Number(ready.timeBounds?.maxTime ?? 0))
       const sent = await s.sendTransaction(ready)
       // Busy network, or our sequence went stale: rebuild with a fresh sequence and try again.
-      const stale = sent.status === 'ERROR' && /txBadSeq|AAAAAAAAAAD\/\/\/\/7/.test(sent.errorResult?.toXDR('base64') ?? '')
+      const stale = sent.status === 'ERROR' && isBadSeq(sent.errorResult?.toXDR('base64'))
       if ((sent.status === 'TRY_AGAIN_LATER' || stale) && attempt < 3) {
         await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)))
         continue
@@ -388,7 +398,7 @@ export function paymasterCreateAccount(n: StellarNet, destination: string, amoun
       tx.sign(n.paymaster)
       await onSigned?.(Buffer.from(tx.hash()).toString('hex'), Number(tx.timeBounds?.maxTime ?? 0))
       const sent = await s.sendTransaction(tx)
-      const stale = sent.status === 'ERROR' && /txBadSeq|AAAAAAAAAAD\/\/\/\/7/.test(sent.errorResult?.toXDR('base64') ?? '')
+      const stale = sent.status === 'ERROR' && isBadSeq(sent.errorResult?.toXDR('base64'))
       if ((sent.status === 'TRY_AGAIN_LATER' || stale) && attempt < 3) {
         await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)))
         continue

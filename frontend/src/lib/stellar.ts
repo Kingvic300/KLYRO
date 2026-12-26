@@ -462,7 +462,7 @@ export const stellar = {
     call<Prepared>('POST', '/v1/stellar/prepare', { account, action, requestId, feeMode, appFeeFrom }).then((p) => ({ ...p, request: { account, action } })),
   submit: (id: string, publicKey: string, assertion: Record<string, string>) => call<Sent>('POST', '/v1/stellar/submit', { id, publicKey, assertion }),
   timeline: (address: string, kind?: string) => call<{ items: TimelineItem[] }>('GET', `/v1/stellar/accounts/${address}/timeline?limit=100${kind ? `&kind=${kind}` : ''}`, undefined, true),
-  incoming: (address: string) => call<{ items: { asset: string; from: string; amount: string; at: string; tx: string }[] }>('GET', `/v1/stellar/accounts/${address}/incoming`),
+  incoming: (address: string) => call<{ items: Incoming[] }>('GET', `/v1/stellar/accounts/${address}/incoming`),
   insights: (address: string) => call<Insights>('GET', `/v1/stellar/accounts/${address}/insights`, undefined, true),
   /** A year of the account in one summary (Klyro Wrapped). */
   wrapped: (address: string, year: number) => call<Wrapped>('GET', `/v1/stellar/accounts/${address}/wrapped?year=${year}`, undefined, true),
@@ -677,6 +677,18 @@ export interface BridgeDestination {
   symbol: string
   decimals: number
 }
+/** Money in, read from the chain. `why`: what a payment from Klyro's own account was; `refundOf`: the payment a refund gives back. */
+export interface Incoming {
+  asset: string
+  from: string
+  amount: string
+  at: string
+  tx: string
+  why?: 'refund' | 'bought' | 'swapped' | 'payout'
+  refundOf?: string | null
+}
+/** A payment from Klyro's own account, in words. */
+export const FROM_KLYRO = { refund: 'Klyro refund', bought: 'Bought with naira', swapped: 'Swapped to your balance', payout: 'Paid through Klyro' } as const
 export interface Arrives {
   amount: string
   asset: string

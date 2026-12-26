@@ -37,6 +37,7 @@ import { accountAddressOffline, createAccount, jointSignature, passkeySignature,
 import { explorerTx, stellarNet, tokens } from './stellar/net'
 import { readAccount, readSession, health, view } from './stellar/state'
 import { scanIncoming } from './stellar/incoming'
+import { reasons } from './stellar/from-klyro'
 import { createRule, listRules, ruleInput, stopRule } from './stellar/automations'
 import { cancelPayday, payday, paydayInput, setPayday } from './stellar/payday'
 import { cancelHeld, heldInput, holdPayment, nightGuard, nightInput, nightRisk, setNightGuard, settleHeld, surelyRefused, takeNight } from './stellar/night-guard'
@@ -1044,7 +1045,9 @@ export class StellarService {
         where i.address = $1 and i.at > now() - interval '7 days' order by i.at desc limit 100`,
       [address],
     )
-    return { items: rows.map((r) => ({ asset: r.asset, from: r.from_address, amount: r.amount, at: new Date(r.at).toISOString(), tx: r.tx })) }
+    // From Klyro's own account: say what it was, so a refund never looks like something else.
+    const why = await reasons(ctx, rows.filter((r) => r.from_address === n.paymaster.publicKey()).map((r) => r.tx))
+    return { items: rows.map((r) => ({ asset: r.asset, from: r.from_address, amount: r.amount, at: new Date(r.at).toISOString(), tx: r.tx, ...why.get(r.tx) })) }
   }
 
   /** A session key's live state, read from the contract. */

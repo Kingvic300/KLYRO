@@ -152,10 +152,10 @@ export default function Receipt() {
                   </dd>
                 </div>
               )}
-              <div className="flex justify-between gap-3 px-4 py-2.5">
-                <dt className="text-dim">Transaction</dt>
-                <dd>
-                  <CopyText value={r.hash} display={short(r.hash)} />
+              <div className="px-4 py-2.5">
+                <dt className="text-dim">Transaction ID</dt>
+                <dd className="mt-1">
+                  <CopyText value={r.hash} className="w-full justify-between text-left [&>span:first-child]:break-all [&>span:first-child]:whitespace-normal" />
                 </dd>
               </div>
             </dl>
@@ -196,7 +196,7 @@ export default function Receipt() {
                     ...(r.paidWith ? [`Paid with: ${r.paidWith.amount} ${r.paidWith.asset} on ${r.paidWith.network}`] : []),
                     `From: ${r.from}`,
                     `Network: Stellar ${r.network}`,
-                    `Transaction: ${r.hash}`,
+                    `Transaction ID: ${r.hash}`,
                     location.href,
                   ]
                   navigator.clipboard.writeText(lines.join('\n')).then(

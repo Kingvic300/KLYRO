@@ -12,7 +12,7 @@ import { useMyUsername } from '../../components/Username'
 import { toast, ErrorToast } from '../../components/Toast'
 import { useWorth } from '../../lib/worth'
 import { nameFor, payLink } from '../../lib/payees'
-import { bridge, buy, short, starknet, starknetConfig, stellar, type BridgeOrder, type BuyOrder, type StellarAction, type TimelineItem } from '../../lib/stellar'
+import { FROM_KLYRO, type Incoming, bridge, buy, short, starknet, starknetConfig, stellar, type BridgeOrder, type BuyOrder, type StellarAction, type TimelineItem } from '../../lib/stellar'
 import { useStore } from '../../lib/store'
 import { useRecentSends } from '../../lib/recentSends'
 import { TxSheet } from '../../components/TxSheet'
@@ -55,6 +55,8 @@ export interface Row {
   lookalikeOf?: string
   /** 'back': money Klyro sent back. 'sent': the payment it sent back. */
   refund?: 'back' | 'sent'
+  /** The payment this gives back. */
+  refundOf?: string | null
 }
 
 const csvCell = (v: string | number | undefined | null) => {
@@ -117,7 +119,7 @@ export function useHistory() {
   // Tokens bought with naira that land on another chain: never on this account's timeline.
   const [buys, setBuys] = useState<BuyOrder[]>([])
   // Payments straight to the wallet (not through the deposit address) are read from the chain.
-  const [incoming, setIncoming] = useState<{ asset: string; from: string; amount: string; at: string; tx: string }[] | null>(null)
+  const [incoming, setIncoming] = useState<Incoming[] | null>(null)
   useEffect(() => {
     if (!address) return
     let live = true
@@ -138,11 +140,11 @@ export function useHistory() {
     const returned = new Set<string>()
     const seen = new Set<string>()
     // The payment to Klyro that funds a cross-chain send is part of that send, not a row of its own.
-    const bridgePaid = new Map<string, { amount: string; asset: string }>()
+    const bridgePaid = new Map<string, { amount: string; asset: string; tx: string | null }>()
     for (const e of tl.data?.items ?? []) {
       const t = paidTransfer(e)
       const id = t?.memo && /^Bridge (brg_\w+)$/.exec(t.memo)?.[1]
-      if (t && id) bridgePaid.set(id, t)
+      if (t && id) bridgePaid.set(id, { amount: t.amount, asset: t.asset, tx: e.tx })
     }
     for (const e of tl.data?.items ?? []) {
       const t = paidTransfer(e)
@@ -169,7 +171,9 @@ export function useHistory() {
           via: chain ? `${chain}${to ? ` to ${short(to)}` : ''}` : undefined,
           at: Date.parse(e.at),
           status: e.status,
-          tx: e.tx,
+          // The payment the person made, so the details show its ID and receipt.
+          tx: paid?.tx ?? e.tx,
+          refund: o?.status === 'refunded' ? 'sent' : undefined,
           amount: paid?.amount ?? o?.amount ?? d.sent?.amount,
           asset: paid?.asset ?? o?.asset ?? d.sent?.asset,
           party: to,
@@ -210,7 +214,9 @@ export function useHistory() {
       seen.add(i.tx)
       const amount = i.amount.replace(/\.?0+$/, '')
       if (paymaster && i.from === paymaster) {
-        out.push({ id: `in-${i.tx}-${i.from}`, dir: 'in', kind: 'transfer', name: 'Bought with naira', title: `${amount} ${i.asset} bought with naira`, at: Date.parse(i.at), status: 'confirmed', tx: i.tx, amount, asset: i.asset, party: i.from, naira: true })
+        const back = i.why === 'refund'
+        if (back && i.refundOf) returned.add(i.refundOf)
+        out.push({ id: `in-${i.tx}-${i.from}`, dir: 'in', kind: back ? 'deposit' : 'transfer', name: i.why ? FROM_KLYRO[i.why] : 'From Klyro', title: back ? `${amount} ${i.asset} refunded` : i.why === 'bought' ? `${amount} ${i.asset} bought with naira` : `${amount} ${i.asset} from Klyro`, at: Date.parse(i.at), status: 'confirmed', tx: i.tx, amount, asset: i.asset, party: i.from, naira: i.why === 'bought', refund: back ? 'back' : undefined, refundOf: i.refundOf })
         continue
       }
       const swap = swaps.get(i.tx)
