@@ -6,17 +6,19 @@ import type { Tone } from '../lib/format'
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
 
-type Variant = 'primary' | 'ghost' | 'danger' | 'quiet'
+/** primary: the one thing to do here. ghost: everything else. danger: takes something away. stop: the last step of that, in a dialog. */
+type Variant = 'primary' | 'ghost' | 'danger' | 'stop' | 'quiet'
 export function Button({ variant = 'ghost', className, busy, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; busy?: boolean }) {
   return (
     <button
       {...rest}
       disabled={rest.disabled || busy}
       className={cx(
-        'inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-lg px-3.5 text-[13px] font-semibold whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+        'inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-full px-4.5 text-sm font-semibold whitespace-nowrap transition-[background-color,color,transform] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 disabled:active:scale-100',
         variant === 'primary' && 'bg-acid text-on-acid hover:bg-acid-hi',
-        variant === 'ghost' && 'bg-panel text-fg ring-1 ring-inset ring-line hover:bg-raise/60 hover:ring-line-strong',
-        variant === 'danger' && 'bg-panel text-bad ring-1 ring-inset ring-bad/35 hover:bg-bad hover:text-white',
+        variant === 'ghost' && 'bg-raise text-fg hover:bg-line-strong',
+        variant === 'danger' && 'bg-bad/10 text-bad hover:bg-bad hover:text-panel',
+        variant === 'stop' && 'bg-bad text-panel hover:opacity-90',
         variant === 'quiet' && 'text-dim hover:bg-raise hover:text-fg',
         className,
       )}
@@ -31,7 +33,7 @@ export function Input({ label, hint, className, ...rest }: InputHTMLAttributes<H
   return (
     <label className={cx('block min-w-0', className)}>
       {label && <span className="micro mb-1.5 block">{label}</span>}
-      <input {...rest} className="h-9 w-full min-w-0 rounded-lg bg-panel px-3 text-[13px] text-fg ring-1 ring-inset ring-line placeholder:text-faint hover:ring-line-strong focus:ring-2 focus:ring-acid/40 focus:outline-none" />
+      <input {...rest} className="h-11 w-full min-w-0 rounded-xl bg-panel px-3.5 text-sm text-fg ring-1 ring-inset ring-line-strong placeholder:text-faint focus:ring-2 focus:ring-acid focus:outline-none" />
       {hint && <span className="mt-1 block text-xs text-dim">{hint}</span>}
     </label>
   )
@@ -41,7 +43,7 @@ export function Select({ value, onChange, options, className, label }: { value: 
   return (
     <label className={cx('block min-w-0', className)}>
       {label && <span className="micro mb-1.5 block">{label}</span>}
-      <select value={value} onChange={(e) => onChange(e.target.value)} className="h-9 w-full min-w-0 rounded-lg bg-panel px-2.5 text-[13px] text-fg ring-1 ring-inset ring-line hover:ring-line-strong focus:ring-2 focus:ring-acid/40 focus:outline-none">
+      <select value={value} onChange={(e) => onChange(e.target.value)} className="h-10 w-full min-w-0 rounded-xl bg-panel px-3 text-sm text-fg ring-1 ring-inset ring-line-strong focus:ring-2 focus:ring-acid focus:outline-none">
         {options.map((o) => (
           <option key={o.value} value={o.value}>
             {o.label}
@@ -62,8 +64,8 @@ const TONES: Record<Tone, string> = {
 /** A status: a coloured dot and the word, on a quiet chip. Colour is never the only signal. */
 export function Pill({ tone = 'dim', children }: { tone?: Tone; children: ReactNode }) {
   return (
-    <span className={cx('inline-flex h-6 max-w-full items-center gap-1.5 rounded-md bg-current/10 px-2 text-xs font-semibold whitespace-nowrap', TONES[tone])}>
-      <span className="truncate">{children}</span>
+    <span className={cx('inline-flex h-7 max-w-full items-center gap-1.5 rounded-full bg-current/10 px-2.5 text-xs font-semibold whitespace-nowrap', TONES[tone])}>
+      <span className="block truncate first-letter:uppercase">{children}</span>
     </span>
   )
 }
@@ -90,8 +92,8 @@ export function Card({ title, aside, children, className }: { title?: ReactNode;
   return (
     <section className={cx('card min-w-0 overflow-hidden', className)}>
       {title && (
-        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3">
-          <h2 className="font-display text-[15px] font-semibold">{title}</h2>
+        <header className="flex flex-wrap items-center justify-between gap-2 px-5 pt-5 pb-3">
+          <h2 className="font-display text-lg leading-tight font-semibold tracking-[-0.02em]">{title}</h2>
           {aside}
         </header>
       )}
@@ -220,7 +222,8 @@ export function SkCharts({ n = 6 }: { n?: number }) {
 
 export function Empty({ text, children }: { text: string; children?: ReactNode }) {
   return (
-    <div className="px-6 py-14 text-center text-[13px] text-dim">
+    <div className="px-6 py-14 text-center text-sm text-dim">
+      <img src="/favicon.svg" alt="" className="mx-auto mb-4 size-10 opacity-25 grayscale" />
       <p className="mx-auto max-w-sm text-balance">{text}</p>
       {children}
     </div>
@@ -229,7 +232,7 @@ export function Empty({ text, children }: { text: string; children?: ReactNode }
 
 export function ErrorBox({ error, onRetry }: { error: string; onRetry?: () => void }) {
   return (
-    <div role="alert" className="m-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-bad/8 px-4 py-3 text-[13px] text-bad ring-1 ring-bad/25">
+    <div role="alert" className="m-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-bad/8 px-4 py-3 text-sm text-bad ring-1 ring-bad/25">
       <span className="min-w-0 [overflow-wrap:anywhere]">{error}</span>
       {onRetry && (
         <Button variant="ghost" className="h-8" onClick={onRetry}>

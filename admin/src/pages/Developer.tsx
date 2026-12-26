@@ -1,0 +1,248 @@
+/** One developer's page: what they bring to Klyro, the wallets made in their apps, what fails for them, and their keys. */
+import { Link, useParams } from 'react-router-dom'
+import { ArrowLeft, CircleCheck, Globe, Mail } from 'lucide-react'
+import { api, type Developer } from '../lib/api'
+import { useAdmin } from '../lib/context'
+import { ago, num, short, when } from '../lib/format'
+import { can } from '../lib/roles'
+import { Trend } from '../components/Chart'
+import { confirm } from '../components/Confirm'
+import { Button, Card, CopyText, Empty, ErrorBox, Sk, SkList, toast, useLoad } from '../components/ui'
+import { DevMark, callsOf, devName, total, used } from './Developers'
+import { Avatar, displayName } from './Users'
+
+type App = Developer['apps'][number]
+/** What each counted call is, in words. Calls and reads have their own place. */
+const METRIC: Record<string, string> = {
+  naira_customer: 'People checked for naira',
+  naira_order: 'Naira purchases started',
+  naira_payout: 'Naira payouts',
+  klyro_payout: 'Payouts to Klyro wallets',
+  payment_request: 'Payment requests made',
+  payment: 'Payments received',
+  refund: 'Refunds',
+  swap: 'Swaps',
+  bill: 'Bills',
+  schedule: 'Schedules',
+  connect: 'Sign-ins with Klyro',
+  sign: 'Messages signed',
+  session: 'Spending limits given',
+  share: 'Balances shared',
+  verify: 'Signatures checked',
+  read: 'Reads',
+}
+
+export default function DeveloperPage() {
+  const { owner = '' } = useParams()
+  const d = useLoad(() => api.developers(), [owner])
+  const x = d.data?.items.find((i) => i.owner === owner)
+  const back = (
+    <Link to="/developers" className="mb-5 inline-flex h-10 items-center gap-2 rounded-full bg-raise pr-4.5 pl-3.5 text-sm font-semibold hover:bg-line-strong">
+      <ArrowLeft className="size-4" /> Developers
+    </Link>
+  )
+  if (d.error) return (<>{back}<ErrorBox error={d.error} onRetry={d.reload} /></>)
+  if (!d.data) return (<>{back}<Sk className="h-96 w-full !rounded-3xl" /></>)
+  if (!x) return (<>{back}<Empty text="There is no developer with this wallet." /></>)
+
+  const calls = callsOf(x)
+  const failures = x.apps.flatMap((a) => a.failures.map((f) => ({ ...f, app: a.name }))).sort((a, b) => b.last_at.localeCompare(a.last_at))
+  const ids = x.apps.filter((a) => a.wallets).length
+  const facts = [
+    { label: 'Wallets created', value: total(x, (a) => a.wallets), note: `${total(x, (a) => a.wallets30)} in the last 30 days` },
+    { label: 'API calls', value: calls.reduce((n, c) => n + c.n, 0), note: 'in the last 30 days' },
+    { label: 'Failed calls', value: failures.reduce((n, f) => n + f.count, 0), note: 'in the last 7 days' },
+    { label: 'Naira orders', value: total(x, (a) => used(a, 'naira_order')), note: 'in the last 30 days' },
+  ]
+  return (
+    <>
+      {back}
+      <section className="night overflow-hidden">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-4 p-6 sm:p-8">
+          <DevMark x={x} className="size-16 rounded-2xl text-3xl" />
+          <div className="min-w-0 flex-1 basis-52">
+            <h1 className="font-display text-3xl leading-tight font-semibold tracking-[-0.03em] [overflow-wrap:anywhere] sm:text-4xl">{devName(x)}</h1>
+            <p className="mt-1 text-[15px] text-dim">
+              {x.contact && x.company ? `${x.contact}, ` : ''}
+              {x.approved_at ? `access since ${when(x.approved_at)}` : 'access from before requests were recorded'}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2.5">
+            {x.email && (
+              <a href={`mailto:${x.email}`} className={LINK}>
+                <Mail className="size-4" /> Email them
+              </a>
+            )}
+            {x.website && /^https?:\/\//.test(x.website) && (
+              <a href={x.website} target="_blank" rel="noreferrer" className={LINK}>
+                <Globe className="size-4" /> Website
+              </a>
+            )}
+          </div>
+        </div>
+        <dl className="grid grid-cols-2 border-t border-line lg:grid-cols-4">
+          {facts.map((f) => (
+            <div key={f.label} className="border-line p-5 odd:border-r sm:px-8 sm:py-6 [&:nth-child(n+3)]:border-t lg:border-r lg:last:border-r-0 lg:[&:nth-child(n+3)]:border-t-0">
+              <dt className="text-sm text-dim">{f.label}</dt>
+              <dd className="mt-2 text-3xl leading-none font-semibold tracking-[-0.03em] num sm:text-[40px]">{f.value.toLocaleString()}</dd>
+              <dd className="mt-2.5 text-sm text-dim">{f.note}</dd>
+            </div>
+          ))}
+        </dl>
+        <div className="border-t border-line p-6 sm:p-8">
+          <h2 className="mb-4 text-sm font-medium text-dim">API calls by day</h2>
+          <Trend series={calls} height={150} />
+        </div>
+      </section>
+
+      <div className="mt-6 grid items-start gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+        <div className="min-w-0 space-y-6">
+          <Wallets owner={owner} many={ids > 1} />
+          <Card title="What fails for them" aside={<span className="text-sm text-dim">Last 7 days</span>}>
+            {!failures.length ? (
+              <p className="flex items-center gap-2.5 px-5 pt-1 pb-6 text-[15px] text-dim">
+                <CircleCheck className="size-5 text-mint" /> No call of theirs failed.
+              </p>
+            ) : (
+              <ul className="divide-y divide-line">
+                {failures.map((f) => (
+                  <li key={`${f.app}${f.method}${f.path}${f.status}${f.code}`} className="flex gap-4 px-5 py-4">
+                    <span className="grid h-9 min-w-9 shrink-0 place-items-center rounded-full bg-bad/10 px-2 font-semibold text-bad num" title={`${f.count} times`}>
+                      {f.count}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[15px] leading-snug font-medium [overflow-wrap:anywhere]">{f.reason ?? 'No reason was recorded.'}</p>
+                      <p className="mt-1 text-sm text-dim [overflow-wrap:anywhere]">
+                        {f.method} {f.path.replace('/v1/connect', '')}, answered {f.status}
+                        {f.code ? ` ${f.code}` : ''}
+                      </p>
+                    </div>
+                    <span className="shrink-0 text-sm text-dim">{ago(f.last_at)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        </div>
+
+        <div className="min-w-0 space-y-6">
+          {x.apps.map((a) => (
+            <AppCard key={a.id} a={a} owner={x.owner} changed={d.reload} />
+          ))}
+          {!x.apps.length && (
+            <Card title="Apps">
+              <p className="px-5 pt-1 pb-6 text-[15px] text-dim">They have access but have not made an app yet.</p>
+            </Card>
+          )}
+          <Card title="About them">
+            <dl className="space-y-4 px-5 pt-1 pb-6">
+              {x.use_case && <Fact k="Building">{x.use_case}</Fact>}
+              {x.email && (
+                <Fact k="Email">
+                  <CopyText value={x.email} />
+                </Fact>
+              )}
+              <Fact k="Their wallet">{x.owner.startsWith('C') ? <Link to={`/users/${x.owner}`} className="font-semibold text-acid-ink hover:underline">{short(x.owner)}</Link> : <CopyText value={x.owner} display={short(x.owner)} />}</Fact>
+              {/* Prepaid balances ended on 2026-12-24. One still above zero is the developer's money. */}
+              {Number(x.balance_usd) > 0 && <Fact k="Old balance to give back">${num(x.balance_usd, 2)}</Fact>}
+              {!!x.topups.length && <Fact k="Latest top-ups">{x.topups.map((t) => `$${num(t.usd, 2)} ${ago(t.created_at)}`).join(', ')}</Fact>}
+            </dl>
+          </Card>
+        </div>
+      </div>
+    </>
+  )
+}
+
+const LINK = 'inline-flex h-10 items-center gap-2 rounded-full bg-raise px-4.5 text-sm font-semibold hover:bg-line-strong'
+
+const Fact = ({ k, children }: { k: string; children: React.ReactNode }) => (
+  <div className="min-w-0">
+    <dt className="text-sm text-dim">{k}</dt>
+    <dd className="mt-1 text-[15px] leading-relaxed [overflow-wrap:anywhere]">{children}</dd>
+  </div>
+)
+
+/** People who made their Klyro wallet inside one of this developer's apps. */
+function Wallets({ owner, many }: { owner: string; many: boolean }) {
+  const w = useLoad(() => api.browse('app_wallets', { filters: { developer: owner }, limit: 8 }), [owner])
+  const all = `/r/app_wallets?f.developer=${encodeURIComponent(owner)}`
+  return (
+    <Card title="Wallets created in their apps" aside={!!w.data?.total && <Link to={all} className="text-sm font-semibold text-acid-ink hover:underline">{w.data.total > 8 ? `See all ${w.data.total.toLocaleString()}` : 'Open as a table'}</Link>}>
+      {w.error ? (
+        <ErrorBox error={w.error} onRetry={w.reload} />
+      ) : !w.data ? (
+        <SkList rows={4} />
+      ) : !w.data.items.length ? (
+        <p className="max-w-lg px-5 pt-1 pb-6 text-[15px] text-dim">None yet. When someone makes a wallet in the Klyro window their app opens, it shows here.</p>
+      ) : (
+        <ul className="divide-y divide-line">
+          {w.data.items.map((u) => (
+            <li key={String(u.address)}>
+              <Link to={`/users/${String(u.address)}`} className="flex items-center gap-4 px-5 py-3 transition-colors hover:bg-raise/45">
+                <Avatar u={u} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[15px] font-semibold">{displayName(u)}</span>
+                  <span className="block truncate text-sm text-dim">
+                    {short(String(u.address))}
+                    {many && `, from ${String(u.app)}`}
+                  </span>
+                </span>
+                <span className="shrink-0 text-right text-sm">
+                  <span className="block font-medium">Joined {ago(u.created_at)}</span>
+                  <span className="block text-dim">{u.last_active_at ? `active ${ago(u.last_active_at)}` : 'not used yet'}</span>
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  )
+}
+
+/** One app: what it did, its settings, and the switch that stops it. */
+function AppCard({ a, owner, changed }: { a: App; owner: string; changed: () => void }) {
+  const { role } = useAdmin()
+  const revoke = async () => {
+    if (!(await confirm({ title: `Revoke ${a.name}’s key?`, body: 'Every call from this app fails from now on. The developer has to make a new app to come back.', action: 'Revoke key', danger: true }))) return
+    await api.revokeApp(a.id).then(() => (toast.ok('Key revoked.'), changed()), (e: Error) => toast.bad(e.message))
+  }
+  const did = a.usage.filter((u) => u.metric !== 'call' && u.count)
+  return (
+    <Card title={a.name} aside={a.revoked_at ? <span className="rounded-full bg-bad/10 px-3 py-1 text-sm font-semibold text-bad">Revoked {ago(a.revoked_at)}</span> : <span className="flex items-center gap-2 text-sm text-dim"><span className="size-2 rounded-full bg-dot-ok" /> Working</span>}>
+      {!!did.length && (
+        <ul className="mx-5 mb-5 space-y-2.5 rounded-2xl bg-raise/60 p-4">
+          {did.map((u) => (
+            <li key={u.metric} className="flex items-baseline justify-between gap-4 text-[15px]">
+              <span className="text-dim">{METRIC[u.metric] ?? u.metric.replaceAll('_', ' ')}</span>
+              <span className="font-semibold num">
+                {u.count.toLocaleString()}
+                {Number(u.amount) > 0 && <span className="ml-2 text-sm font-medium text-dim">{num(u.amount, 2)} USDC</span>}
+              </span>
+            </li>
+          ))}
+          <li className="pt-1 text-xs text-dim">In the last 30 days</li>
+        </ul>
+      )}
+      <dl className="space-y-4 px-5 pb-6">
+        <Fact k="API key">{a.key_prefix}…</Fact>
+        {a.read_key_prefix && <Fact k="Read-only key">{a.read_key_prefix}…</Fact>}
+        <Fact k="Works on">{a.origins?.length ? a.origins.join(', ') : 'No website registered'}</Fact>
+        <Fact k="Money goes to">
+          <CopyText value={a.settlement_address ?? owner} display={short(a.settlement_address ?? owner)} />
+        </Fact>
+        <Fact k="Klyro’s fee is paid by">{a.fee_paid_by === 'payer' ? 'The person paying' : 'The developer'}</Fact>
+        <Fact k="Webhook">{a.webhook_url ?? 'Not set'}</Fact>
+        <Fact k="Made">{when(a.created_at)}</Fact>
+      </dl>
+      {!a.revoked_at && can(role, 'review') && (
+        <div className="px-5 pb-5">
+          <Button variant="danger" className="w-full" onClick={() => void revoke()}>
+            Revoke key
+          </Button>
+        </div>
+      )}
+    </Card>
+  )
+}

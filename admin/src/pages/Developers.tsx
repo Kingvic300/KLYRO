@@ -1,48 +1,113 @@
-/** Developers page: who is asking for access, then every Klyro Connect developer with their account, apps, keys, usage and top-ups. */
+/** Developers page: who is asking for access, then every Klyro Connect developer. A row opens the developer's own page. */
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
-import { Search } from 'lucide-react'
+import { Link, useNavigate } from 'react-router-dom'
+import { ChevronRight, Search } from 'lucide-react'
 import { api, type Developer, type Row } from '../lib/api'
-import { useAdmin } from '../lib/context'
-import { ago, num, short, when } from '../lib/format'
-import { can } from '../lib/roles'
+import { ago, num, short } from '../lib/format'
 import { Actions } from '../components/Actions'
-import { confirm } from '../components/Confirm'
-import { Button, Card, ErrorBox, SkList, toast, useLoad } from '../components/ui'
+import { Spark, last30 } from '../components/Spark'
+import { Card, Empty, ErrorBox, SkList, cx, useLoad } from '../components/ui'
 import { PageHead } from './Shell'
 
-/** Every developer, with their account, apps, usage and top-ups in one place. */
+/** What a developer is called: their company, else a contact, else their wallet. */
+export const devName = (x: Developer) => x.company || x.contact || short(x.owner)
+export const total = (x: Developer, f: (a: Developer['apps'][number]) => number) => x.apps.reduce((n, a) => n + f(a), 0)
+export const used = (a: Developer['apps'][number], metric: string) => a.usage.find((u) => u.metric === metric)?.count ?? 0
+/** Calls a day over 30 days, all their apps together. */
+export function callsOf(x: Developer) {
+  const by = new Map<string, number>()
+  for (const a of x.apps) for (const c of a.calls ?? []) by.set(c.day, (by.get(c.day) ?? 0) + c.n)
+  return last30([...by].map(([day, n]) => ({ day, n })))
+}
+
+/** A developer's mark: the first letter on a colour that is always the same for them. */
+export function DevMark({ x, className }: { x: Developer; className?: string }) {
+  const hue = [...x.owner].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % 6
+  return <span className={cx('grid shrink-0 place-items-center font-display font-semibold text-white', ['bg-[#2f5bd8]', 'bg-[#6d43d6]', 'bg-[#0b7c72]', 'bg-[#a8560a]', 'bg-[#b52a66]', 'bg-[#b93c12]'][hue], className ?? 'size-11 rounded-xl text-lg')}>{devName(x)[0]!.toUpperCase()}</span>
+}
+
+const TH = 'pt-1 pb-3 text-sm font-medium text-dim'
+
 export default function Developers() {
   const d = useLoad(() => api.developers(), [])
+  const open = useNavigate()
   const [q, setQ] = useState('')
   const n = q.trim().toLowerCase()
   const items = d.data?.items.filter((x) => !n || JSON.stringify([x.owner, x.company, x.email, x.contact, x.apps.map((a) => [a.name, a.id, a.key_prefix])]).toLowerCase().includes(n))
   return (
     <>
-      <PageHead title="Developers" sub="Who builds on Klyro, their apps and what they use." />
+      <PageHead title="Developers" sub="Who builds on Klyro, the people they bring, and what goes wrong for them." />
       <Requests />
-      <h2 className="mb-3 font-display text-lg font-semibold">Developers with access</h2>
-      <label className="relative mb-5 block max-w-md">
-        <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-faint" />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Company, email, app or wallet" aria-label="Search developers" className="h-9 w-full rounded-lg bg-panel pr-3 pl-9 text-[13px] ring-1 ring-inset ring-line placeholder:text-faint focus:ring-line-strong focus:outline-none" />
-      </label>
-      {d.error ? (
-        <ErrorBox error={d.error} onRetry={d.reload} />
-      ) : !items ? (
-        <Card>
-          <SkList rows={4} avatar={false} />
-        </Card>
-      ) : !items.length ? (
-        <Card>
-          <p className="px-4 py-8 text-center text-[13px] text-dim">No developers match.</p>
-        </Card>
-      ) : (
-        <div className="space-y-5">
-          {items.map((x) => (
-            <One key={x.owner} x={x} changed={d.reload} />
-          ))}
+      <Card>
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 pt-5 pb-4">
+          <h2 className="font-display text-lg font-semibold tracking-[-0.02em]">With access</h2>
+          <label className="relative w-full sm:w-80">
+            <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-faint" />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Company, email, app or wallet" aria-label="Search developers" className="h-10 w-full rounded-full bg-raise pr-4 pl-10 text-sm placeholder:text-dim focus:ring-2 focus:ring-acid focus:outline-none" />
+          </label>
         </div>
-      )}
+        {d.error ? (
+          <ErrorBox error={d.error} onRetry={d.reload} />
+        ) : !items ? (
+          <SkList rows={4} />
+        ) : !items.length ? (
+          <Empty text={n ? `No developer matches “${q.trim()}”.` : 'No developers yet. Approve a request and they show up here.'} />
+        ) : (
+          <table className="w-full">
+            <thead>
+              <tr className="border-b border-line text-left">
+                <th className={cx(TH, 'pl-5')}>Developer</th>
+                <th className={cx(TH, 'hidden pr-8 text-right sm:table-cell')}>Wallets created</th>
+                <th className={cx(TH, 'hidden lg:table-cell')}>API calls, 30 days</th>
+                <th className={cx(TH, 'hidden pr-8 text-right md:table-cell')}>Failed, 7 days</th>
+                <th className="w-12">
+                  <span className="sr-only">Open</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {items.map((x) => {
+                const calls = callsOf(x)
+                const sum = calls.reduce((a, c) => a + c.n, 0)
+                const failed = total(x, (a) => a.failures.reduce((k, f) => k + f.count, 0))
+                const live = x.apps.filter((a) => !a.revoked_at)
+                const wallets = total(x, (a) => a.wallets)
+                return (
+                  <tr key={x.owner} onClick={() => open(`/developers/${x.owner}`)} className="group cursor-pointer transition-colors hover:bg-raise/45">
+                    <td className="py-4 pr-4 pl-5">
+                      <div className="flex min-w-0 items-center gap-4">
+                        <DevMark x={x} />
+                        <div className="min-w-0">
+                          <Link to={`/developers/${x.owner}`} onClick={(e) => e.stopPropagation()} className="text-base font-semibold [overflow-wrap:anywhere] group-hover:underline">
+                            {devName(x)}
+                          </Link>
+                          <p className="text-sm text-dim [overflow-wrap:anywhere]">{live.length ? live.map((a) => a.name).join(', ') : x.apps.length ? 'Every key revoked' : 'No app yet'}</p>
+                          <p className="mt-1 text-sm text-dim sm:hidden">
+                            <b className="font-semibold text-fg num">{wallets}</b> wallets, <b className="font-semibold text-fg num">{sum}</b> calls
+                          </p>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="hidden py-4 pr-8 text-right sm:table-cell">
+                      <span className="text-xl font-semibold num">{wallets.toLocaleString()}</span>
+                    </td>
+                    <td className="hidden py-4 lg:table-cell">
+                      <span className="flex items-center gap-5">
+                        <span className="w-14 text-right text-base font-semibold num">{sum.toLocaleString()}</span>
+                        <Spark values={calls.map((c) => c.n)} label={`${sum} calls in 30 days`} />
+                      </span>
+                    </td>
+                    <td className={cx('hidden py-4 pr-8 text-right text-base font-semibold num md:table-cell', failed ? 'text-bad' : 'text-faint')}>{num(failed, 0)}</td>
+                    <td className="pr-4">
+                      <ChevronRight aria-hidden className="size-5 text-faint transition-transform group-hover:translate-x-0.5 group-hover:text-fg" />
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        )}
+      </Card>
     </>
   )
 }
@@ -56,7 +121,7 @@ function Requests() {
     return { pending, approved }
   }, [])
   return (
-    <div className="mb-8 space-y-5">
+    <div className="mb-6 space-y-6 empty:hidden">
       {d.error ? (
         <ErrorBox error={d.error} onRetry={d.reload} />
       ) : !d.data ? (
@@ -65,9 +130,11 @@ function Requests() {
         </Card>
       ) : (
         <>
-          <Card title="Asking for access" aside={<span className="text-xs text-dim num">{d.data.pending.total}</span>}>
-            {d.data.pending.items.length ? <RequestList rows={d.data.pending.items} changed={d.reload} /> : <p className="px-5 py-6 text-[13px] text-dim">No one is waiting for an answer.</p>}
+          {!!d.data.pending.items.length && (
+          <Card title={d.data.pending.total === 1 ? 'One developer is asking for access' : `${d.data.pending.total} developers are asking for access`}>
+            <RequestList rows={d.data.pending.items} changed={d.reload} />
           </Card>
+          )}
           {!!d.data.approved.items.length && (
             <Card title="Approved, code not used yet" aside={<span className="text-xs text-dim num">{d.data.approved.total}</span>}>
               <RequestList rows={d.data.approved.items} changed={d.reload} />
@@ -94,15 +161,15 @@ function RequestList({ rows, changed }: { rows: Row[]; changed: () => void }) {
           ['Note', text(r.note)],
         ]
         return (
-          <li key={String(r.id)} className="space-y-4 p-5 text-[13px]">
+          <li key={String(r.id)} className="space-y-4 p-5 text-sm">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h3 className="min-w-0 text-[15px] font-semibold [overflow-wrap:anywhere]">{text(r.company) ?? text(r.name)}</h3>
+              <h3 className="min-w-0 font-display text-xl font-semibold tracking-tight [overflow-wrap:anywhere]">{text(r.company) ?? text(r.name)}</h3>
               <p className="text-xs text-dim">
                 {reviewed && r.status === 'approved' ? `Approved ${ago(reviewed)}` : `Asked ${ago(String(r.created_at))}`}
                 {expired && <span className="ml-2 font-semibold text-warn">Code expired</span>}
               </p>
             </div>
-            {text(r.use_case) && <p className="max-w-3xl whitespace-pre-wrap [overflow-wrap:anywhere]">{text(r.use_case)}</p>}
+            {text(r.use_case) && <p className="max-w-3xl text-[15px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{text(r.use_case)}</p>}
             <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
               {facts.filter(([, v]) => v).map(([k, v]) => (
                 <div key={k} className="min-w-0">
@@ -116,90 +183,5 @@ function RequestList({ rows, changed }: { rows: Row[]; changed: () => void }) {
         )
       })}
     </ul>
-  )
-}
-
-function One({ x, changed }: { x: Developer; changed: () => void }) {
-  const { role } = useAdmin()
-  const revoke = async (id: string, name: string) => {
-    if (!(await confirm({ title: `Revoke ${name}?`, body: 'Its API key stops working at once.', action: 'Revoke key', danger: true }))) return
-    await api.revokeApp(id).then(() => (toast.ok('App revoked.'), changed()), (e: Error) => toast.bad(e.message))
-  }
-  const facts: [string, string | null][] = [
-    ['Contact', [x.contact, x.email].filter(Boolean).join(', ') || null],
-    ['Website', x.website],
-    ['Building', x.use_case],
-    // Prepaid balances ended on 2026-12-24. One still above zero is the developer's money.
-    ['Old balance to return', Number(x.balance_usd) > 0 ? `$${num(x.balance_usd, 2)}` : null],
-    ['Approved', x.approved_at ? when(x.approved_at) : null],
-  ]
-  return (
-    <Card title={x.company ?? short(x.owner)} aside={x.owner.startsWith('C') ? <Link to={`/users/${x.owner}`} className="font-mono text-xs text-dim hover:text-fg">{short(x.owner)}</Link> : <span className="font-mono text-xs text-dim">{short(x.owner)}</span>}>
-      <dl className="grid gap-x-6 gap-y-3 p-5 text-[13px] sm:grid-cols-2 lg:grid-cols-3">
-        {facts.filter(([, v]) => v).map(([k, v]) => (
-          <div key={k} className="min-w-0">
-            <dt className="text-[11px] font-semibold tracking-wider text-faint uppercase">{k}</dt>
-            <dd className="mt-0.5 [overflow-wrap:anywhere]">{v}</dd>
-          </div>
-        ))}
-      </dl>
-      {!x.apps.length && <p className="border-t border-line px-5 py-3 text-[13px] text-dim">No apps yet.</p>}
-      {x.apps.map((a) => (
-        <div key={a.id} className="m-3 mt-0 rounded-xl bg-raise/40 p-4 text-[13px] ring-1 ring-line first-of-type:mt-0">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="font-semibold">
-              {a.name}
-              {a.revoked_at && <span className="ml-2 rounded-md bg-bad/10 px-1.5 py-0.5 text-[11px] font-semibold text-bad">Revoked</span>}
-            </p>
-            {!a.revoked_at && can(role, 'review') && (
-              <Button variant="danger" onClick={() => void revoke(a.id, a.name)}>
-                Revoke key
-              </Button>
-            )}
-          </div>
-          <dl className="mt-3 grid gap-x-6 gap-y-2 sm:grid-cols-2">
-            {(
-              [
-                ['API key', `${a.key_prefix}…`],
-                ['Read key', a.read_key_prefix && `${a.read_key_prefix}…`],
-                ['Origins', a.origins?.join?.(', ') ?? String(a.origins ?? '')],
-                ['Paid to', a.settlement_address ?? x.owner],
-                ['Fee paid by', a.fee_paid_by],
-                ['Webhook', a.webhook_url],
-                ['Created', ago(a.created_at)],
-              ] as const
-            )
-              .filter(([, v]) => v)
-              .map(([k, v]) => (
-                <div key={k} className="min-w-0">
-                  <dt className="text-xs text-dim">{k}</dt>
-                  <dd className="font-mono text-xs [overflow-wrap:anywhere]">{v}</dd>
-                </div>
-              ))}
-          </dl>
-          <p className="mt-3 border-t border-line pt-2.5 text-xs text-dim">
-            {a.usage.length ? `Last 30 days: ${a.usage.map((u) => `${u.metric} ${u.count}${Number(u.amount) ? ` (${num(u.amount, 4)})` : ''}`).join(', ')}` : 'No use in the last 30 days.'}
-          </p>
-          {!!a.failures.length && (
-            <div className="mt-3 border-t border-line pt-2.5">
-              <h4 className="text-xs font-semibold">Failed calls, last 7 days</h4>
-              <ul className="mt-2 space-y-2.5">
-                {a.failures.map((f) => (
-                  <li key={`${f.method}${f.path}${f.status}${f.code}`} className="min-w-0 text-xs">
-                    <p className="[overflow-wrap:anywhere]">{f.reason ?? 'No reason was recorded.'}</p>
-                    <p className="mt-0.5 font-mono text-dim [overflow-wrap:anywhere]">
-                      {f.status} {f.code} · {f.method} {f.path.replace('/v1/connect', '')} · {f.count === 1 ? 'once' : `${f.count} times`}, last {ago(f.last_at)}
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </div>
-      ))}
-      {!!x.topups.length && (
-        <p className="border-t border-line px-5 py-3 text-xs text-dim">Latest top-ups: {x.topups.map((t) => `$${num(t.usd, 2)} ${ago(t.created_at)}`).join(', ')}</p>
-      )}
-    </Card>
   )
 }

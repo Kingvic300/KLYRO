@@ -171,7 +171,7 @@ export default function ConnectPopup() {
     try {
       const p = await createPasskey(`Klyro (${app?.name ?? 'Connect'})`)
       setState((s) => ({ ...s, stellarPasskey: p }))
-      await connectStellar(p)
+      await connectStellar(p, appId)
     } catch (e) {
       post(undefined, problemOf(e, 'wallet_creation_failed'))
       setError(explainPasskeyError(e).title)
@@ -185,7 +185,7 @@ export default function ConnectPopup() {
     setBusy(true)
     setError('')
     try {
-      const me = address ?? (await connectStellar(myPasskey()!))
+      const me = address ?? (await connectStellar(myPasskey()!, appId))
       if (req.action === 'connect') {
         await ensureSignedIn() // proves this device holds a fingerprint or face sign-in on the account
         await meter('connect')

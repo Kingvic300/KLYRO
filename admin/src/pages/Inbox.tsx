@@ -39,9 +39,9 @@ const s = (v: unknown) => (v === null || v === undefined ? '' : String(v))
 export const amt = (v: unknown) => s(v).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '')
 
 type Queue = (typeof QUEUES)[number]
-const ROW = 'relative flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-[13px] transition-colors'
+const ROW = 'relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition-colors'
 const ON = 'bg-panel font-semibold text-fg shadow-[var(--k-shadow-1)] ring-1 ring-line'
-const BADGE = 'min-w-5 rounded-md px-1.5 text-center text-[11px] leading-5 font-bold num'
+const BADGE = 'min-w-6 rounded-full px-1.5 text-center text-xs leading-6 font-bold num'
 
 /** Everything waiting, queue by queue, with the items on the page. The side list shows every queue, clear or not. */
 export default function Inbox() {
@@ -84,7 +84,7 @@ export default function Inbox() {
           </div>
 
           <aside className="card p-2 xl:sticky xl:top-20 xl:order-first" aria-label="Queues">
-            <p className="px-3 pt-2 pb-1.5 text-[11px] font-semibold tracking-wider text-faint uppercase">Queues</p>
+            <p className="px-3 pt-2 pb-1.5 text-xs font-medium text-dim">Queues</p>
             <button onClick={() => setSp({}, { replace: true })} aria-pressed={!only} className={cx(ROW, !only ? ON : 'font-medium text-dim hover:bg-raise/70 hover:text-fg')}>
               {!only && <span aria-hidden className="absolute inset-y-2 left-0 w-[3px] rounded-r-full bg-acid" />}
               <span className="flex-1 truncate">Everything</span>
@@ -129,10 +129,10 @@ function Section({ q, count, changed }: { q: Queue; count: number; changed: () =
     <section className="card overflow-hidden">
       <header className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-5 py-4">
         <div className="min-w-0">
-          <h2 className="flex items-center gap-2 font-display text-[15px] font-semibold">
+          <h2 className="flex items-center gap-2 font-display text-lg font-semibold tracking-[-0.02em]">
             {q.label} <span className={cx(BADGE, 'bg-warn/12 text-warn')}>{count}</span>
           </h2>
-          <p className="mt-1 max-w-2xl text-[13px] text-dim">{q.why}</p>
+          <p className="mt-1 max-w-2xl text-sm text-dim">{q.why}</p>
         </div>
         {q.link && (
           <Link to={q.link} className="text-sm font-semibold text-acid-ink hover:underline">
@@ -152,13 +152,13 @@ function Section({ q, count, changed }: { q: Queue; count: number; changed: () =
             const on = shown === id(r)
             return (
               <li key={id(r)}>
-                <button onClick={() => setOpen(on ? '' : id(r))} aria-expanded={on} className={cx('flex w-full items-center gap-4 px-5 py-3 text-left text-[14px] transition-colors', on ? 'bg-raise/50' : 'hover:bg-raise/40')}>
+                <button onClick={() => setOpen(on ? '' : id(r))} aria-expanded={on} className={cx('flex w-full items-center gap-4 px-5 py-4 text-left text-base transition-colors', !on && 'hover:bg-raise/40')}>
                   <span className="min-w-0 flex-1 truncate font-semibold">{preview(r)}</span>
                   <span className="shrink-0 text-xs text-dim">{ago(s(r.created_at))}</span>
                   <ChevronDown className={cx('size-4 shrink-0 text-dim transition-transform', on && 'rotate-180')} />
                 </button>
                 {on && (
-                  <ol className="border-t border-line bg-raise/30 p-3 sm:p-4">
+                  <ol className="px-5 pt-1 pb-6">
                     <Case resource={q.resource} row={r} done={() => (list.reload(), changed())} />
                   </ol>
                 )}
@@ -196,7 +196,7 @@ export function Case({ resource, row, done }: { resource: string; row: Row; done
   }
 
   return (
-    <li className="grid list-none gap-5 rounded-xl bg-panel p-4 ring-1 ring-line sm:p-5">
+    <li className="grid list-none gap-5">
       <div className="min-w-0">
         <p className="text-[15px] leading-snug">
           {who && (
@@ -207,7 +207,7 @@ export function Case({ resource, row, done }: { resource: string; row: Row; done
           {headline}
         </p>
         {money && <p className="mt-2 font-display text-[26px] leading-none font-semibold tracking-tight num">{money}</p>}
-        {quote && <blockquote className="mt-3 border-l-2 border-line-strong pl-3 text-[14px] text-dim italic [overflow-wrap:anywhere]">{quote}</blockquote>}
+        {quote && <blockquote className="mt-3 border-l-2 border-line-strong pl-3 text-[15px] text-dim italic [overflow-wrap:anywhere]">{quote}</blockquote>}
         <dl className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-[12px] text-dim">
           <div>
             <dt className="sr-only">When</dt>
@@ -246,7 +246,7 @@ export function Case({ resource, row, done }: { resource: string; row: Row; done
 /** A wallet as a short link: Klyro wallets open their page here, outside accounts open on the explorer. */
 function WhoLink({ address }: { address: string }) {
   const { network } = useAdmin()
-  const cls = 'font-mono text-[13px] font-medium text-fg underline decoration-line-strong underline-offset-4 hover:decoration-fg'
+  const cls = 'font-mono text-sm font-medium text-fg underline decoration-line-strong underline-offset-4 hover:decoration-fg'
   return address.startsWith('C') ? (
     <Link to={`/users/${address}`} className={cls}>
       {short(address)}

@@ -22,8 +22,11 @@ vi.mock('../../src/service/stellar/recurring', async (orig) => ({
     return { hash, feeCharged: '100' }
   },
 }))
-const { claimGiveaway, createGiveaway, listGiveaways, publicGiveaway, stopGiveaway } = await import('../../src/service/stellar/giveaways')
+const { claimGiveaway, createGiveaway, giveawayTick, listGiveaways, publicGiveaway, stopGiveaway } = await import('../../src/service/stellar/giveaways')
 
+const { findStuck } = await import('../../src/service/admin/stuck')
+const { browse, facets } = await import('../../src/service/admin/browse')
+const { transaction, transactions } = await import('../../src/service/admin/transactions')
 let ctx: Ctx
 const GIVER = 'CGIVER'
 let id = ''
@@ -111,5 +114,48 @@ describe('giveaways', () => {
   it('stops at its end date', async () => {
     await ctx.db.query(`update giveaways set ends_at = now() - interval '1 minute' where id = $1`, [id])
     await expect(claimGiveaway(ctx, id, 'CA')).rejects.toMatchObject({ code: 'expired' })
+  })
+  it('settles a share nobody came back for, once it is known', async () => {
+    chain.mode = 'lost'
+    await expect(claimGiveaway(ctx, id, 'CA')).rejects.toMatchObject({ code: 'claim_pending' })
+    await ctx.db.query(`update giveaway_claims set at = now() - interval '40 minutes' where giveaway_id = $1`, [id])
+    await giveawayTick(ctx)
+    expect((await findStuck(ctx)).some((x) => /Giveaway share/.test(x.what))).toBe(true)
+    chain.fate = 'dead'
+    await giveawayTick(ctx)
+    expect((await publicGiveaway(ctx, id)).left).toBe(3)
+  })
+  it('shows staff the giveaway and a share on its way, never its key', async () => {
+    chain.mode = 'lost'
+    await expect(claimGiveaway(ctx, id, 'CA')).rejects.toBeTruthy()
+    const row = (await browse(ctx, 'giveaways', { address: GIVER })).items[0]
+    expect(row).toMatchObject({ status: 'open', share: '2', taken: '1 of 3', total: '6', sending: 1 })
+    const t = (await transactions(ctx, { types: ['giveaway'], address: GIVER })).items[0]
+    expect(t).toMatchObject({ state: 'pending', amount: '2', asset: 'USDC', ref: 'CA' })
+    const one = await transaction(ctx, 'giveaway', t.id)
+    expect(JSON.stringify([row, t, one])).not.toMatch(/secret|session/i)
+  })
+  it('lists claim links from every network in one table', async () => {
+    await ctx.db.query(`insert into sui_links (key, wallet, sender, network, asset, amount) values ('t-sui', $1, '0x1', 'mainnet', 'SUI', '2')`, [GIVER])
+    await ctx.db.query(`insert into evm_links (key, address, wallet, sender, network, asset, amount, status) values ('t-mon', '0xt-mon', $1, '0x1', 'monad', 'native', '20', 'claimed')`, [GIVER])
+    try {
+      const { items, total } = await browse(ctx, 'links', { address: GIVER })
+      expect(total).toBe(2)
+      expect(items).toEqual(expect.arrayContaining([expect.objectContaining({ chain: 'sui', asset: 'SUI' }), expect.objectContaining({ chain: 'monad', asset: 'MON', status: 'claimed' })]))
+      expect((await facets(ctx, 'links')).chain?.length).toBeGreaterThanOrEqual(2)
+    } finally {
+      await ctx.db.query(`delete from sui_links where key = 't-sui'`)
+      await ctx.db.query(`delete from evm_links where key = 't-mon'`)
+    }
+  })
+  it('writes a share paid after a lost answer in the history, with its fee, once', async () => {
+    const seen = async () => (await ctx.db.query(`select count(*)::int as n from stellar_events where address = $1 and detail->>'giveawayId' = $2 and kind = 'transfer'`, [GIVER, id])).rows[0].n
+    chain.mode = 'lost'
+    await expect(claimGiveaway(ctx, id, 'CA')).rejects.toBeTruthy()
+    expect(await seen()).toBe(0)
+    chain.fate = 'sent'
+    await Promise.all([claimGiveaway(ctx, id, 'CA'), claimGiveaway(ctx, id, 'CA')])
+    await claimGiveaway(ctx, id, 'CA')
+    expect(await seen()).toBe(1)
   })
 })

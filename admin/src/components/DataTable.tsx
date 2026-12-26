@@ -82,7 +82,7 @@ export function DataTable({ info, address, network, urlState = true, columns = 6
       {toolbar && <div className="flex flex-col gap-2 border-b border-line px-4 py-3 lg:flex-row lg:flex-wrap lg:items-center">
         <label className="relative block min-w-0 flex-1 lg:min-w-64">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-faint" />
-          <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={`Search ${info.label.toLowerCase()}`} aria-label="Search" className="h-9 w-full rounded-lg bg-panel pr-3 pl-8.5 text-[13px] ring-1 ring-inset ring-line placeholder:text-faint hover:ring-line-strong focus:ring-2 focus:ring-acid/40 focus:outline-none" />
+          <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={`Search ${info.label.toLowerCase()}`} aria-label="Search" className="h-10 w-full rounded-xl bg-panel pr-3 pl-8.5 text-sm ring-1 ring-inset ring-line placeholder:text-faint hover:ring-line-strong focus:ring-2 focus:ring-acid/40 focus:outline-none" />
         </label>
         <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
           {choosable.map((f) => (
@@ -147,9 +147,9 @@ export function DataTable({ info, address, network, urlState = true, columns = 6
           </ul>
           {/* Larger screens: a table. */}
           <div className="hidden overflow-x-auto md:block">
-            <table className="w-full text-[13px]">
+            <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-line bg-raise/40 text-left text-[11px] tracking-wider text-faint uppercase">
+                <tr className="border-b border-line text-left text-xs text-dim">
                   <th className="w-8" />
                   {shown.map((c) => (
                     <th key={c} className="px-3 py-2.5 font-semibold whitespace-nowrap">
@@ -166,7 +166,7 @@ export function DataTable({ info, address, network, urlState = true, columns = 6
                       aria-expanded={open === i}
                       onClick={() => toggle(i)}
                       onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), toggle(i))}
-                      className={cx('cursor-pointer align-top focus-visible:bg-raise focus-visible:outline-none', open === i ? 'bg-raise/70' : 'hover:bg-raise/50')}
+                      className={cx('cursor-pointer align-middle focus-visible:bg-raise focus-visible:outline-none', open === i ? 'bg-raise/70' : 'hover:bg-raise/50')}
                     >
                       <td className="py-3 pl-3 text-faint">
                         <ChevronRight className={cx('size-4 transition-transform', open === i && 'rotate-90 text-fg')} />
@@ -189,7 +189,7 @@ export function DataTable({ info, address, network, urlState = true, columns = 6
               </tbody>
             </table>
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-2.5 text-[13px] text-dim">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-2.5 text-sm text-dim">
             <span className="num">
               <b className="font-semibold text-fg">
                 {offset + 1}–{offset + page.data.items.length}
@@ -197,10 +197,10 @@ export function DataTable({ info, address, network, urlState = true, columns = 6
               of {total.toLocaleString()}
             </span>
             <div className="flex gap-1">
-              <Button variant="ghost" aria-label="Newer" title="Newer" className="size-8 px-0" disabled={offset === 0} onClick={() => set('offset', offset - PAGE > 0 ? String(offset - PAGE) : null)}>
+              <Button variant="ghost" aria-label="Newer" title="Newer" className="!size-10 !px-0" disabled={offset === 0} onClick={() => set('offset', offset - PAGE > 0 ? String(offset - PAGE) : null)}>
                 <ChevronLeft className="size-4" />
               </Button>
-              <Button variant="ghost" aria-label="Older" title="Older" className="size-8 px-0" disabled={offset + PAGE >= total} onClick={() => set('offset', String(offset + PAGE))}>
+              <Button variant="ghost" aria-label="Older" title="Older" className="!size-10 !px-0" disabled={offset + PAGE >= total} onClick={() => set('offset', String(offset + PAGE))}>
                 <ChevronRight className="size-4" />
               </Button>
             </div>
@@ -229,7 +229,7 @@ function RowDetail({ info, row, network, onClose, done }: { info: ResourceInfo; 
         <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2 2xl:grid-cols-3">
           {Object.entries(row).map(([k, v]) => (
             <div key={k} className="min-w-0">
-              <dt className="micro">{label(k)}</dt>
+              <dt className="text-sm text-dim">{label(k)}</dt>
               <dd className="mt-1 min-w-0 text-sm [overflow-wrap:anywhere]">
                 <Value k={k} v={v} network={network} full />
               </dd>
@@ -237,8 +237,8 @@ function RowDetail({ info, row, network, onClose, done }: { info: ResourceInfo; 
           ))}
         </dl>
         {actions && (
-          <div className="rounded-xl bg-raise/50 p-4 ring-1 ring-line xl:self-start">
-            <p className="mb-3 text-[13px] font-semibold">What you can do</p>
+          <div className="rounded-2xl bg-raise/50 p-5 xl:self-start">
+            <p className="mb-4 font-display text-base font-semibold">What you can do</p>
             <Actions resource={info.key} row={row} done={done} />
           </div>
         )}

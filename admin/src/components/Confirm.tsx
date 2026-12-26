@@ -1,6 +1,7 @@
 /** The console's own "are you sure" dialog: `await confirm({...})` before money moves or lost access. */
 import { useEffect, useRef, useState } from 'react'
-import { Button } from './ui'
+import { Send, ShieldAlert } from 'lucide-react'
+import { Button, cx } from './ui'
 
 type Ask = { title: string; body: string; action: string; danger?: boolean; done: (ok: boolean) => void }
 let push: (a: Ask) => void = () => {}
@@ -19,18 +20,24 @@ export function Confirmer() {
   }, [a])
   if (!a) return null
   const close = (ok: boolean) => (a.done(ok), setA(null))
+  const Icon = a.danger ? ShieldAlert : Send
   return (
-    <dialog ref={ref} onCancel={() => close(false)} aria-labelledby="confirm-title" className="m-auto w-[min(26rem,calc(100vw-2rem))] rounded-xl border border-line bg-panel p-5 text-fg shadow-[var(--k-shadow-3)] backdrop:bg-black/50">
-      <h2 id="confirm-title" className="font-display text-base font-semibold">
+    <dialog ref={ref} onCancel={() => close(false)} aria-labelledby="confirm-title" aria-describedby="confirm-body" className="mx-auto mt-auto mb-0 w-full max-w-full rounded-t-[28px] bg-panel p-6 text-fg shadow-[var(--k-shadow-3)] sm:m-auto sm:w-[min(27rem,calc(100vw-2rem))] sm:rounded-[28px] sm:p-7">
+      <span className={cx('grid size-13 place-items-center rounded-2xl', a.danger ? 'bg-bad/12 text-bad' : 'bg-acid/15 text-acid-ink')}>
+        <Icon className="size-6" />
+      </span>
+      <h2 id="confirm-title" className="mt-5 font-display text-2xl leading-tight font-semibold tracking-[-0.03em] text-balance [overflow-wrap:anywhere]">
         {a.title}
       </h2>
-      <p className="mt-2 text-[13px] text-dim [overflow-wrap:anywhere]">{a.body}</p>
-      <div className="mt-5 flex justify-end gap-2">
-        <Button autoFocus onClick={() => close(false)}>
+      <p id="confirm-body" className="mt-2.5 text-[15px] leading-relaxed text-dim [overflow-wrap:anywhere]">
+        {a.body}
+      </p>
+      <div className="mt-7 grid grid-cols-2 gap-2.5">
+        <Button autoFocus className="!h-12 text-[15px]" onClick={() => close(false)}>
           Cancel
         </Button>
-        <Button variant={a.danger ? 'danger' : 'primary'} onClick={() => close(true)}>
-          {a.action}
+        <Button variant={a.danger ? 'stop' : 'primary'} className="!h-12 min-w-0 text-[15px]" onClick={() => close(true)}>
+          <span className="truncate">{a.action}</span>
         </Button>
       </div>
     </dialog>

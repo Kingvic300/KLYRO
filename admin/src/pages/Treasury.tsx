@@ -1,8 +1,8 @@
 /** Treasury page: what Klyro holds on each wallet and chain, what it still owes people, and money in and out on chain. */
+import { Coin, NetworkLogo, TokenLogo } from '../components/TokenLogo'
 import { api } from '../lib/api'
 import { ago, chainName, explorer, num } from '../lib/format'
 import { useAdmin } from '../lib/context'
-import { assetTone } from '../lib/colors'
 import { Link } from 'react-router-dom'
 import { AlertTriangle, ArrowDownLeft, ArrowUpRight, CheckCircle2 } from 'lucide-react'
 import { Card, ErrorBox, Sk, cx, useLoad } from '../components/ui'
@@ -31,12 +31,11 @@ export default function Treasury() {
         { label: 'Fees people owe Klyro', value: num(owed.data.fees.total, 4), n: `${owed.data.fees.n} wallets`, to: '/r/users?show=fees' },
       ]
     : []
-  const H2 = 'mt-10 mb-3 font-display text-lg font-semibold'
+  const H2 = 'mt-10 mb-4 font-display text-xl font-semibold tracking-[-0.02em]'
 
   return (
     <>
       <PageHead title="Treasury" sub="What Klyro holds, and what it still has to deliver or give back." />
-      <StellarUpkeep />
       {ov.error && <ErrorBox error={ov.error} onRetry={ov.reload} />}
       {owed.error && <ErrorBox error={owed.error} onRetry={owed.reload} />}
       {low && (
@@ -52,40 +51,45 @@ export default function Treasury() {
         <Sk className="h-32 w-full rounded-2xl" />
       ) : (
         <>
-          <div className="tiles grid-cols-2 md:grid-cols-3 xl:grid-cols-5">
-            {[...totals].map(([asset, total]) => (
-              <div key={asset} className="p-4 sm:p-5">
-                <span className={cx('rounded-md border px-1.5 py-0.5 text-[11px] font-semibold', assetTone(asset))}>{asset}</span>
-                <p className="mt-3 font-display text-[clamp(1.25rem,4vw,1.75rem)] leading-none font-semibold tracking-tight [overflow-wrap:anywhere] num">{num(total, 4)}</p>
-                <p className="mt-2 text-xs text-dim">Across all wallets</p>
-              </div>
-            ))}
-          </div>
+          <section aria-label="Held in all wallets" className="night p-6 sm:p-8">
+            <p className="text-[15px] text-dim">Held across every Klyro wallet</p>
+            <ul className="mt-6 grid grid-cols-2 gap-x-8 gap-y-8 sm:flex sm:flex-wrap sm:gap-x-14">
+              {[...totals].map(([asset, total]) => (
+                <li key={asset} className="min-w-0">
+                  <span className="flex items-center gap-2.5 text-[15px] text-dim">
+                    <TokenLogo symbol={asset} className="size-8" />
+                    {asset}
+                  </span>
+                  <p className="mt-3 text-3xl leading-none font-semibold tracking-[-0.03em] [overflow-wrap:anywhere] num sm:text-[44px]">{num(total, 4)}</p>
+                </li>
+              ))}
+            </ul>
+          </section>
 
           <h2 className={H2}>By wallet</h2>
           <Card>
             <ul className="divide-y divide-line">
               {all.data.items.map((w) => (
-                <li key={w.wallet + w.chain} className="grid gap-x-6 gap-y-2 px-4 py-3.5 md:grid-cols-[16rem_minmax(0,1fr)] md:items-center">
+                <li key={w.wallet + w.chain} className="grid gap-x-6 gap-y-2 px-5 py-4 md:grid-cols-[16rem_minmax(0,1fr)] md:items-center">
                   <div className="min-w-0">
                     <p className="font-semibold">{w.wallet}</p>
                     <p className="flex min-w-0 items-center gap-1.5 text-xs text-dim">
+                      <NetworkLogo network={w.chain} className="size-4" />
                       {chainName(w.chain)}
-                      <span className="text-faint">·</span>
                       <span className="min-w-0 truncate">
                         <Value k="address" v={w.address} network={network} />
                       </span>
                     </p>
                   </div>
                   {w.error ? (
-                    <p className="text-[13px] text-bad">Could not read: {w.error}</p>
+                    <p className="text-sm text-bad">Could not read: {w.error}</p>
                   ) : !w.assets.length ? (
-                    <p className="text-[13px] text-faint">Empty</p>
+                    <p className="text-sm text-faint">Empty</p>
                   ) : (
                     <ul className="flex flex-wrap gap-2">
                       {w.assets.map((a) => (
-                        <li key={a.asset} className="flex items-center gap-2 rounded-lg bg-raise/60 py-1 pr-2.5 pl-1 text-[13px]">
-                          <span className={cx('rounded-md border px-1.5 py-0.5 text-[11px] font-semibold', assetTone(a.asset))}>{a.asset}</span>
+                        <li key={a.asset} className="flex items-center gap-2 rounded-full bg-raise/70 py-1 pr-3.5 pl-1 text-sm">
+                          <Coin symbol={a.asset} />
                           <span className="font-semibold num">{num(a.amount, 7)}</span>
                         </li>
                       ))}
@@ -97,6 +101,9 @@ export default function Treasury() {
           </Card>
         </>
       )}
+      <div className="mt-10">
+        <StellarUpkeep />
+      </div>
       <EvmGas />
 
       <h2 className={H2}>Still to pay out</h2>
@@ -120,7 +127,7 @@ export default function Treasury() {
       {owed.data && deposit && !deposit.error && (
         <Card className="mt-4" title="Deposit account reconciliation">
           {!owed.data.byAsset.length ? (
-            <p className="flex items-center gap-2 px-5 py-4 text-[13px] text-dim">
+            <p className="flex items-center gap-2 px-5 py-4 text-sm text-dim">
               <CheckCircle2 className="size-4 text-mint" /> Nothing is being held for anyone.
             </p>
           ) : (
@@ -129,9 +136,9 @@ export default function Treasury() {
                 const has = Number(deposit.assets.find((a) => a.asset === asset)?.amount ?? 0)
                 const short = has + 1e-7 < Number(total)
                 return (
-                  <li key={asset} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 text-[13px]">
+                  <li key={asset} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 text-sm">
                     <span className="flex items-center gap-2.5">
-                      <span className={cx('rounded-md border px-1.5 py-0.5 text-[11px] font-semibold', assetTone(asset))}>{asset}</span>
+                      <Coin symbol={asset} />
                       <span className="text-dim">
                         Holds <b className="font-semibold text-fg num">{num(has, 4)}</b>, owes <b className="font-semibold text-fg num">{num(total, 4)}</b> to people
                       </span>
@@ -157,15 +164,15 @@ export default function Treasury() {
         ) : (
           <>
             {moves.data.errors.map((e) => (
-              <p key={e} className="border-b border-line px-4 py-2 text-[13px] text-bad">
+              <p key={e} className="border-b border-line px-4 py-2 text-sm text-bad">
                 Could not read {e}
               </p>
             ))}
             {!moves.data.items.length ? (
-              <p className="px-4 py-10 text-center text-[13px] text-dim">No movements found.</p>
+              <p className="px-4 py-10 text-center text-sm text-dim">No movements found.</p>
             ) : (
               <>
-                <div className="hidden grid-cols-[2rem_7rem_minmax(0,1fr)_11rem_5rem] gap-x-4 border-b border-line bg-raise/40 px-4 py-2 text-[11px] font-semibold tracking-wider text-faint uppercase sm:grid">
+                <div className="hidden grid-cols-[2rem_7rem_minmax(0,1fr)_11rem_5rem] gap-x-4 border-b border-line px-4 pt-1 pb-2.5 text-xs font-medium text-dim sm:grid">
                   <span className="col-span-2">Account</span>
                   <span>Counterparty</span>
                   <span className="text-right">Amount</span>
@@ -173,7 +180,7 @@ export default function Treasury() {
                 </div>
                 <ul className="max-h-[28rem] divide-y divide-line overflow-y-auto">
                   {moves.data.items.map((m, i) => (
-                    <li key={i} className="grid grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-x-4 px-4 py-2.5 text-[13px] sm:grid-cols-[2rem_7rem_minmax(0,1fr)_11rem_5rem]">
+                    <li key={i} className="grid grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-x-4 px-4 py-2.5 text-sm sm:grid-cols-[2rem_7rem_minmax(0,1fr)_11rem_5rem]">
                       <span className={cx('grid size-7 place-items-center rounded-full', m.dir === 'in' ? 'bg-mint/10 text-mint' : 'bg-raise text-dim')}>
                         {m.dir === 'in' ? <ArrowDownLeft className="size-3.5" /> : <ArrowUpRight className="size-3.5" />}
                       </span>

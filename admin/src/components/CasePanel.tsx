@@ -28,7 +28,7 @@ export function CasePanel({ id }: { id: string }) {
       </div>
       <div>
         <p className="micro mb-1.5">Timeline</p>
-        <ul className="space-y-1.5 text-[13px]">
+        <ul className="space-y-1.5 text-sm">
           {timeline.map((t, i) => (
             <li key={i} className="[overflow-wrap:anywhere]">
               {t.text} <span className="text-xs text-dim">{when(t.at)}</span>
@@ -38,13 +38,13 @@ export function CasePanel({ id }: { id: string }) {
       </div>
       {can(role, 'notes') && (
         <div className="flex flex-wrap gap-2">
-          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Staff-only note. The person never sees it." aria-label="Staff-only note" className="h-9 min-w-48 flex-1 rounded-lg border border-line-strong bg-panel px-3 text-[13px]" />
+          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Staff-only note. The person never sees it." aria-label="Staff-only note" className="h-10 min-w-48 flex-1 rounded-xl border border-line-strong bg-panel px-3.5 text-sm" />
           <Button disabled={note.trim().length < 2} onClick={() => run(api.caseNote(id, note.trim()).then(() => setNote('')), 'Note saved.')}>
             Save note
           </Button>
         </div>
       )}
-      <details className="text-[13px]">
+      <details className="text-sm">
         <summary className="cursor-pointer text-dim">
           Wallet history ({history.length}) and other disputes ({others.length})
         </summary>

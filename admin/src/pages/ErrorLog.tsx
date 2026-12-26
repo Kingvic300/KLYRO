@@ -20,9 +20,9 @@ export default function ErrorLog() {
           <RefreshCw className="size-4" /> Refresh
         </Button>
       </PageHead>
-      <div role="tablist" aria-label="Status" className="mb-5 flex h-9 w-fit items-center rounded-lg bg-raise p-0.5">
+      <div role="tablist" aria-label="Status" className="mb-5 flex h-10 w-fit items-center rounded-full bg-raise p-1">
         {['open', 'resolved', 'all'].map((v) => (
-          <button key={v} role="tab" aria-selected={status === v} onClick={() => setStatus(v)} className={cx('h-full rounded-md px-3 text-[13px] font-medium', status === v ? 'bg-panel text-fg shadow-[var(--k-shadow-1)]' : 'text-dim hover:text-fg')}>
+          <button key={v} role="tab" aria-selected={status === v} onClick={() => setStatus(v)} className={cx('h-full rounded-full px-3.5 text-sm font-medium', status === v ? 'bg-panel text-fg shadow-[var(--k-shadow-1)]' : 'text-dim hover:text-fg')}>
             {v[0]!.toUpperCase() + v.slice(1)}
           </button>
         ))}
@@ -41,7 +41,7 @@ export default function ErrorLog() {
                 <CheckCircle2 className="size-5 text-mint" />
               </span>
             )}
-            <p className="text-[13px] text-dim">{status === 'open' ? 'No open errors.' : 'Nothing here.'}</p>
+            <p className="text-sm text-dim">{status === 'open' ? 'No open errors.' : 'Nothing here.'}</p>
           </div>
         </Card>
       ) : (
@@ -63,11 +63,11 @@ function Group({ g, changed }: { g: ErrorGroup; changed: () => void }) {
   return (
     <Card>
       <button onClick={() => setOpen(!open)} aria-expanded={open} className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-4 p-4 text-left transition-colors hover:bg-raise/30 sm:px-5">
-        <span className={cx('mt-0.5 grid min-w-11 place-items-center rounded-lg px-2 py-1.5 font-display text-[15px] font-semibold num', g.status === 'resolved' ? 'bg-mint/10 text-mint' : g.last_day ? 'bg-bad/10 text-bad' : 'bg-raise text-dim')} title="Times it happened">
+        <span className={cx('mt-0.5 grid min-w-11 place-items-center rounded-full px-2 py-1.5 font-display text-[15px] font-semibold num', g.status === 'resolved' ? 'bg-mint/10 text-mint' : g.last_day ? 'bg-bad/10 text-bad' : 'bg-raise text-dim')} title="Times it happened">
           {g.count}
         </span>
         <span className="min-w-0">
-        <p className="font-mono text-[13px] font-semibold [overflow-wrap:anywhere]">{g.message}</p>
+        <p className="font-mono text-sm font-semibold [overflow-wrap:anywhere]">{g.message}</p>
         <p className="mt-1.5 text-xs text-dim [overflow-wrap:anywhere]">
           {g.count} {g.count === 1 ? 'time' : 'times'}, {g.last_day} in the last day. Last {ago(g.last_seen)}, first {ago(g.first_seen)}
           {g.place ? `, at ${g.place}` : ''}
@@ -86,7 +86,7 @@ function Group({ g, changed }: { g: ErrorGroup; changed: () => void }) {
         <div className="flex flex-wrap gap-2 border-t border-line px-4 py-3 sm:px-5">
           {g.status === 'open' ? (
             <>
-              <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="What fixed it (optional)" aria-label="What fixed it" className="h-9 min-w-48 flex-1 rounded-lg bg-panel px-3 text-[13px] ring-1 ring-inset ring-line focus:ring-line-strong focus:outline-none" />
+              <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="What fixed it (optional)" aria-label="What fixed it" className="h-9 min-w-48 flex-1 rounded-lg bg-panel px-3 text-sm ring-1 ring-inset ring-line focus:ring-line-strong focus:outline-none" />
               <Button variant="primary" onClick={() => void mark(true)}>
                 Mark resolved
               </Button>

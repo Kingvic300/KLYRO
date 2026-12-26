@@ -1,6 +1,7 @@
 import { ExternalLink } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { STELLAR_ADDR, TX_HASH, ago, explorer, isTimeKey, label, short, tone, when } from '../lib/format'
+import { STELLAR_ADDR, TX_HASH, ago, chainName, explorer, isTimeKey, label, short, tone, when } from '../lib/format'
+import { Coin, NetworkLogo, hasTokenLogo } from './TokenLogo'
 import { CopyText, Pill, cx } from './ui'
 
 const STATUSY = /(^status$|_status$|^active$|^enabled$|^revoked$)/
@@ -16,6 +17,14 @@ export function Value({ k, v, network, full }: { k: string; v: unknown; network?
   }
   const s = String(v)
   if (STATUSY.test(k)) return <Pill tone={tone(s)}>{s}</Pill>
+  if (/^(asset|dest_symbol|origin_symbol)$/.test(k) && hasTokenLogo(s)) return <Coin symbol={s} />
+  if (/^(chain|dest_chain|origin_chain|from_chain|to_chain)$/.test(k))
+    return (
+      <span className="inline-flex items-center gap-2">
+        <NetworkLogo network={s} className="size-5" />
+        {chainName(s)}
+      </span>
+    )
   if (isTimeKey(k))
     return (
       <span title={ago(s)} className="whitespace-nowrap">
@@ -63,11 +72,11 @@ export function Value({ k, v, network, full }: { k: string; v: unknown; network?
 /** Every field of a row in two columns, label above value; long values take the full width. */
 export function Fields({ row, network }: { row: Record<string, unknown>; network?: string | null }) {
   return (
-    <dl className="grid grid-cols-2 gap-x-4 gap-y-4 p-5">
+    <dl className="grid grid-cols-2 gap-x-6 gap-y-5 px-6 py-6 sm:px-8">
       {Object.entries(row).map(([k, v]) => (
         <div key={k} className={cx('min-w-0', (typeof v === 'object' || String(v).length > 24) && 'col-span-2')}>
-          <dt className="mb-0.5 text-xs text-dim">{label(k)}</dt>
-          <dd className="min-w-0 text-sm">
+          <dt className="mb-1 text-sm text-dim">{label(k)}</dt>
+          <dd className="min-w-0 text-[15px]">
             <Value k={k} v={v} network={network} full />
           </dd>
         </div>

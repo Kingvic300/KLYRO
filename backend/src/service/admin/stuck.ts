@@ -30,6 +30,8 @@ export async function findStuck(ctx: Ctx): Promise<Stuck[]> {
         where (status = 'requires_attention' or (status in ('paid','burned','attested') and created_at < now() - interval '1 hour')) and created_at > now() - interval '7 days' limit 20`),
     q(`select id, 'USDC through Circle, ' || status as what, created_at as since from cctp_burns
         where (status = 'failed' or (status in ('burning','minting') and created_at < now() - interval '3 hours')) and created_at > now() - interval '7 days' limit 20`),
+    q(`select 'giveaway-' || id as id, 'Giveaway share still on its way' as what, at as since from giveaway_claims
+        where status = 'sending' and at < now() - interval '30 minutes' limit 20`),
   ])
   return all.flat()
 }

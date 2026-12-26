@@ -239,5 +239,5 @@ export interface Developer {
   balance_usd: string | null
   topup_memo: string | null
   topups: { usd: string; tx_hash: string; created_at: string }[]
-  apps: { id: string; name: string; origins: string[] | null; key_prefix: string; read_key_prefix: string | null; settlement_address: string | null; fee_paid_by: string; webhook_url: string | null; created_at: string; revoked_at: string | null; usage: { metric: string; count: number; amount: string | null }[]; failures: { method: string; path: string; status: number; code: string | null; reason: string | null; count: number; last_at: string }[] }[]
+  apps: { id: string; name: string; origins: string[] | null; key_prefix: string; read_key_prefix: string | null; settlement_address: string | null; fee_paid_by: string; webhook_url: string | null; created_at: string; revoked_at: string | null; wallets: number; wallets30: number; calls: { day: string; n: number }[]; usage: { metric: string; count: number; amount: string | null }[]; failures: { method: string; path: string; status: number; code: string | null; reason: string | null; count: number; last_at: string }[] }[]
 }

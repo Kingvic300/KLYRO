@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { api } from '../lib/api'
 import { useAdmin } from '../lib/context'
 import { can } from '../lib/roles'
+import { NetworkLogo } from './TokenLogo'
 import { Button, Card, ErrorBox, Input, Sk, toast, useLoad } from './ui'
 
 type Eth = { request: (a: { method: string; params?: unknown[] }) => Promise<unknown> }
@@ -31,16 +32,16 @@ export function EvmGas() {
   const g = d.data
   return (
     <>
-      <h2 className="mt-8 mb-3 font-display text-base font-semibold">Gas deposit for Ethereum wallets</h2>
+      <h2 className="mt-10 mb-4 font-display text-xl font-semibold tracking-[-0.02em]">Gas deposit for Ethereum wallets</h2>
       <div className="grid gap-4 md:grid-cols-2">
         {g.networks.map((n) =>
           'error' in n ? (
-            <Card key={n.id} title={n.name}>
-              <p className="p-4 text-[13px] text-bad">Could not read: {n.error}</p>
+            <Card key={n.id} title={<span className="flex items-center gap-2.5"><NetworkLogo network={n.name} className="size-6" /> {n.name}</span>}>
+              <p className="p-4 text-sm text-bad">Could not read: {n.error}</p>
             </Card>
           ) : (
-            <Card key={n.id} title={n.name}>
-              <dl className="divide-y divide-line text-[13px]">
+            <Card key={n.id} title={<span className="flex items-center gap-2.5"><NetworkLogo network={n.name} className="size-6" /> {n.name}</span>}>
+              <dl className="divide-y divide-line text-sm">
                 <Row k="Deposit" v={`${fmt(n.deposit)} ${n.symbol}`} />
                 <Row k="Safe to withdraw" v={`${fmt(n.withdrawable)} ${n.symbol}`} />
                 <Row k="Relayer holds" v={`${fmt(n.relayer)} ${n.symbol}`} />
@@ -56,7 +57,7 @@ export function EvmGas() {
 }
 
 const Row = ({ k, v }: { k: string; v: string }) => (
-  <div className="flex justify-between gap-3 px-4 py-2.5">
+  <div className="flex justify-between gap-3 px-5 py-3">
     <dt className="text-dim">{k}</dt>
     <dd className="font-semibold num">{v}</dd>
   </div>
@@ -103,7 +104,7 @@ function Withdraw({ net: n, owner, paymaster, done }: { net: GasNet; owner: stri
   }
   if (hash)
     return (
-      <p className="px-4 pb-4 text-[13px]">
+      <p className="px-4 pb-4 text-sm">
         Sent.{' '}
         <a className="font-semibold text-acid-ink hover:underline" href={`${n.explorer}/tx/${hash}`} target="_blank" rel="noreferrer">
           View on the explorer
@@ -111,7 +112,7 @@ function Withdraw({ net: n, owner, paymaster, done }: { net: GasNet; owner: stri
       </p>
     )
   return (
-    <div className="space-y-3 border-t border-line p-4">
+    <div className="space-y-3 border-t border-line p-5">
       <Input label={`Amount (${n.symbol})`} value={amount} onChange={(e) => (setAmount(e.target.value), setReview(false))} inputMode="decimal" />
       <Input label="Send to" value={to} onChange={(e) => (setTo(e.target.value), setReview(false))} hint="Defaults to the owner address." />
       {!review ? (
@@ -119,7 +120,7 @@ function Withdraw({ net: n, owner, paymaster, done }: { net: GasNet; owner: stri
           Review withdrawal
         </Button>
       ) : (
-        <div className="space-y-2 rounded-lg border border-line-strong p-3 text-[13px]">
+        <div className="space-y-2 rounded-2xl bg-raise/60 p-4 text-sm">
           <p>
             Take <b>{amount} {n.symbol}</b> out of the {n.name} gas deposit and send it to <span className="font-mono [overflow-wrap:anywhere]">{to.trim()}</span>. Your wallet will ask you to sign. It cannot be undone.
           </p>

@@ -1,14 +1,14 @@
 import { useState } from 'react'
-import { ArrowDownToLine, ArrowLeftRight, ArrowRight, Banknote, HandCoins, Landmark, ReceiptText, Shuffle } from 'lucide-react'
-import { TONE, TYPE_TONE } from '../lib/colors'
-import { cx } from './ui'
+import { ArrowRight } from 'lucide-react'
+import { TokenLogo } from './TokenLogo'
 import type { Tx } from '../lib/api'
 import { ago, chainName, num, short, TX_TYPE, when } from '../lib/format'
 import { State, TxDrawer } from './TxDrawer'
 
-const ICON: Record<string, typeof Banknote> = { deposit: ArrowDownToLine, purchase: Banknote, cashout: Landmark, bill: ReceiptText, bridge_out: Shuffle, bridge_in: Shuffle, cctp: Shuffle, move: Shuffle, payment: HandCoins }
 const trim = (a: string | null) => a?.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '') ?? '—'
 const naira = (v: unknown) => (v === null || v === undefined ? '' : `₦${num(String(v), 0)}`)
+/** Stages that only say again what the status already says. */
+const SAME = new Set(['confirmed', 'success', 'delivered', 'forwarded', 'completed', 'credited', 'paid', 'sent', 'done'])
 const words = (s: string) => s.replaceAll('_', ' ')
 
 /** What a row is about, said the way that kind of money needs it. */
@@ -38,12 +38,12 @@ function lines(t: Tx): { title: React.ReactNode; sub: string; big: string; small
 /** Transactions as rows; a row opens its record. */
 export function TxList({ items, changed, head }: { items: Tx[]; changed?: () => void; head?: boolean }) {
   const [open, setOpen] = useState<Tx | null>(null)
-  if (!items.length) return <p className="px-4 py-10 text-center text-[13px] text-dim">Nothing matches.</p>
+  if (!items.length) return <p className="px-4 py-10 text-center text-sm text-dim">Nothing matches.</p>
   return (
     <>
       <div className="@container">
       {head && (
-        <div className="hidden grid-cols-[2.25rem_minmax(0,1fr)_10rem_11rem_5rem] gap-x-6 border-b border-line bg-raise/40 px-4 py-2 text-[11px] font-semibold tracking-wider text-faint uppercase @3xl:grid">
+        <div className="hidden grid-cols-[2.5rem_minmax(0,1fr)_9rem_7.5rem_4.5rem] gap-x-4 border-b border-line px-5 pt-3 pt-1 pb-2.5 text-xs font-medium text-dim @xl:grid">
           <span className="col-span-2">Transaction</span>
           <span className="text-right">Amount</span>
           <span>Status</span>
@@ -55,25 +55,23 @@ export function TxList({ items, changed, head }: { items: Tx[]; changed?: () => 
           const l = lines(t)
           return (
             <li key={t.type + t.id}>
-              <button onClick={() => setOpen(t)} className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 @3xl:gap-x-6 px-4 py-3.5 text-left hover:bg-raise/50 @3xl:grid-cols-[auto_minmax(0,1fr)_10rem_11rem_5rem]">
-                <span className={cx('grid size-9 place-items-center rounded-lg border', TONE[TYPE_TONE[t.type] ?? 'orange'])} aria-hidden>
-                  {(() => {
-                    const Icon = ICON[t.type] ?? ArrowLeftRight
-                    return <Icon className="size-4" />
-                  })()}
+              <button onClick={() => setOpen(t)} className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 @xl:gap-x-4 px-5 py-3.5 text-left hover:bg-raise/45 @xl:grid-cols-[auto_minmax(0,1fr)_9rem_7.5rem_4.5rem]">
+                <span className="relative">
+                  {t.asset ? <TokenLogo symbol={t.asset} network={t.from_chain} className="size-10" /> : <span className="block size-10 rounded-full bg-raise" />}
+                  <span className="sr-only">{TX_TYPE[t.type]}</span>
                 </span>
                 <span className="min-w-0">
-                  <span className="block text-[14px] font-semibold [overflow-wrap:anywhere]">{l.title}</span>
+                  <span className="block text-[15px] font-semibold [overflow-wrap:anywhere]">{l.title}</span>
                   <span className="block truncate text-xs text-dim">{l.sub}</span>
                   {t.error && t.state !== 'settled' && <span className="mt-0.5 block truncate text-xs text-bad">{t.error}</span>}
                 </span>
                 <span className="text-right">
-                  <span className="block text-[15px] font-semibold num">{l.big}</span>
+                  <span className="block text-base font-semibold num">{l.big}</span>
                   {l.small && <span className="block text-xs text-dim num">{l.small}</span>}
                 </span>
-                <span className="col-start-2 @3xl:col-start-auto">
+                <span className="col-start-2 @xl:col-start-auto">
                   <State v={t.state} />
-                  <span className="block text-xs text-dim">{words(t.stage)}</span>
+                  {words(t.stage) !== t.state && !SAME.has(t.stage) && <span className="mt-0.5 block text-xs text-dim first-letter:uppercase">{words(t.stage)}</span>}
                 </span>
                 <span className="text-right text-xs text-dim" title={when(t.at)}>
                   {ago(t.at)}

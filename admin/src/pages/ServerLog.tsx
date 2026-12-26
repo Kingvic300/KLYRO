@@ -59,8 +59,8 @@ export default function ServerLog() {
             ].map((t) => {
               const body = (
                 <>
-                  <p className="text-[13px] text-dim">{t.label}</p>
-                  <p className={cx('mt-1.5 font-display text-2xl leading-none font-semibold tracking-tight num', t.tone)}>{t.value}</p>
+                  <p className="text-sm text-dim">{t.label}</p>
+                  <p className={cx('mt-1.5 font-display text-[28px] leading-none font-semibold tracking-tight num', t.tone)}>{t.value}</p>
                   <p className="mt-2 text-xs text-dim">{t.sub}</p>
                 </>
               )
@@ -76,11 +76,11 @@ export default function ServerLog() {
             })}
           </div>
           <Card className="mt-4" title="Requests by hour" aside={<span className="flex items-center gap-1.5 text-xs text-dim"><span className="size-2 rounded-sm bg-bad" /> Errors</span>}>
-            <div className="flex h-24 items-end gap-[3px] px-5 py-4" aria-hidden>
+            <div className="flex h-36 items-end gap-1 px-5 pt-2 pb-5" aria-hidden>
               {s.series.map((h) => (
                 <div key={h.hour} title={`${when(h.hour)}: ${h.requests} requests, ${h.errors} errors`} className="flex h-full flex-1 flex-col justify-end">
                   {!!h.errors && <div className="h-1.5 rounded-t-sm bg-bad" />}
-                  <div className={cx('rounded-t-sm', h.requests ? 'bg-fg/45 hover:bg-fg/70' : 'bg-line')} style={{ height: `${Math.max(3, (h.requests / max) * 85)}%` }} />
+                  <div className={cx('rounded-t-sm', h.requests ? 'bg-fg/80 hover:bg-acid' : 'bg-line')} style={{ height: `${Math.max(3, (h.requests / max) * 85)}%` }} />
                 </div>
               ))}
             </div>
@@ -92,7 +92,7 @@ export default function ServerLog() {
           {KINDS.map(([v, l]) => {
             const on = get('kind') === v
             return (
-              <button key={v} role="tab" aria-selected={on} onClick={() => set('kind', v)} className={cx('relative h-11 shrink-0 px-1 text-[13px] font-medium transition-colors', on ? 'text-fg' : 'text-dim hover:text-fg')}>
+              <button key={v} role="tab" aria-selected={on} onClick={() => set('kind', v)} className={cx('relative h-11 shrink-0 px-1 text-sm font-medium transition-colors', on ? 'text-fg' : 'text-dim hover:text-fg')}>
                 {l}
                 {on && <span aria-hidden className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-acid" />}
               </button>
@@ -100,7 +100,7 @@ export default function ServerLog() {
           })}
         </div>
         <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
-          <select aria-label="Level" value={get('level')} onChange={(e) => set('level', e.target.value)} className="h-9 rounded-lg bg-panel px-2.5 text-[13px] ring-1 ring-inset ring-line hover:ring-line-strong">
+          <select aria-label="Level" value={get('level')} onChange={(e) => set('level', e.target.value)} className="h-10 rounded-xl bg-panel px-2.5 text-sm ring-1 ring-inset ring-line hover:ring-line-strong">
             <option value="">Any level</option>
             <option value="info">Info</option>
             <option value="warn">Warning</option>
@@ -108,7 +108,7 @@ export default function ServerLog() {
           </select>
           <label className="relative min-w-52 flex-1">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-faint" />
-            <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Search message, path or wallet" aria-label="Search logs" className="h-9 w-full rounded-lg bg-panel pr-3 pl-9 text-[13px] ring-1 ring-inset ring-line focus:ring-line-strong focus:outline-none" />
+            <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Search message, path or wallet" aria-label="Search logs" className="h-10 w-full rounded-xl bg-panel pr-3 pl-9 text-sm ring-1 ring-inset ring-line focus:ring-line-strong focus:outline-none" />
           </label>
           {get('request') && <Button onClick={() => set('request', '')}>Showing one request. Show all</Button>}
         </div>
@@ -117,7 +117,7 @@ export default function ServerLog() {
         ) : !first.data ? (
           <SkList rows={10} avatar={false} />
         ) : !items.length ? (
-          <p className="px-4 py-8 text-center text-[13px] text-dim">No log lines match.</p>
+          <p className="px-4 py-8 text-center text-sm text-dim">No log lines match.</p>
         ) : (
           <ul className="divide-y divide-line font-mono text-xs">
             {items.map((l) => (

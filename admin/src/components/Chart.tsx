@@ -1,6 +1,9 @@
 import { useState } from 'react'
 import type { Series } from '../lib/api'
 
+/** 2026-12-26 as 26 Dec. */
+const dayName = (d?: string) => (d ? new Date(`${d.slice(0, 10)}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '')
+
 /** Daily bars with the total, for the overview. Hover a bar for its day and value. */
 export function Bars({ title, series, value = (d) => d.n, format = (n) => n.toLocaleString() }: { title: string; series: Series; value?: (d: Series[number]) => number; format?: (n: number) => string }) {
   const vals = series.map(value)
@@ -18,8 +21,8 @@ export function Bars({ title, series, value = (d) => d.n, format = (n) => n.toLo
         ))}
       </div>
       <div className="mt-2 flex justify-between text-xs text-faint">
-        <span>{series[0]?.day.slice(5)}</span>
-        <span>{series.at(-1)?.day.slice(5)}</span>
+        <span>{dayName(series[0]?.day)}</span>
+        <span>{dayName(series.at(-1)?.day)}</span>
       </div>
     </div>
   )
@@ -52,9 +55,9 @@ export function Trend({ series, value = (d) => d.n, format = (n) => n.toLocaleSt
     <div className="relative">
       <div className="mb-3 flex items-baseline gap-3">
         <p className="font-display text-[22px] leading-none font-semibold num">{format(vals[h] ?? 0)}</p>
-        <p className="text-xs text-dim">
-          {series[h]?.day}
-          {previous && `, was ${format(previous[h] ?? 0)} (dashed)`}
+        <p className="text-sm text-dim">
+          {dayName(series[h]?.day)}
+          {previous && `, ${format(previous[h] ?? 0)} the period before (dashed)`}
         </p>
       </div>
       <svg
@@ -86,8 +89,8 @@ export function Trend({ series, value = (d) => d.n, format = (n) => n.toLocaleSt
         <circle cx={x(h)} cy={y(vals[h] ?? 0)} r="4" fill="var(--k-panel)" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" />
       </svg>
       <div className="mt-2 flex justify-between text-xs text-faint">
-        <span>{series[0]?.day.slice(5)}</span>
-        <span>{series.at(-1)?.day.slice(5)}</span>
+        <span>{dayName(series[0]?.day)}</span>
+        <span>{dayName(series.at(-1)?.day)}</span>
       </div>
     </div>
   )

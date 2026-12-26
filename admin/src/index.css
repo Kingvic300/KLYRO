@@ -3,9 +3,17 @@
 @import '@fontsource-variable/atkinson-hyperlegible-next';
 @import '@fontsource-variable/jetbrains-mono';
 
+/* Digits everywhere come from Sora: the text face slashes its zero, which makes money and dates read like code. */
+@font-face {
+  font-family: 'Klyro Digits';
+  src: url('@fontsource-variable/sora/files/sora-latin-wght-normal.woff2') format('woff2');
+  font-weight: 100 800;
+  unicode-range: U+30-39;
+}
+
 @theme inline {
   --font-display: 'Sora Variable', system-ui, sans-serif;
-  --font-sans: 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif;
+  --font-sans: 'Klyro Digits', 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
   --color-ink: var(--k-ink);
   --color-panel: var(--k-panel);
@@ -38,14 +46,15 @@
 }
 
 /*
- * The wallet's palette: warm paper, graphite and persimmon. The rail shares the page's colours, and
- * the console reads as a tool beside the content. Persimmon marks only what you can act on.
+ * The wallet's palette: warm paper, graphite and persimmon. The rail and the one main panel of a page (`.night`)
+ * are graphite in both themes, so the page has a clear dark and a clear light. Persimmon marks what you can act on
+ * and money that moved.
  */
 :root {
   color-scheme: light;
-  --k-ink: #f4f2ee;
-  --k-panel: #fdfcfa;
-  --k-raise: #ece8e1;
+  --k-ink: #f5f3f0;
+  --k-panel: #ffffff;
+  --k-raise: #eeebe5;
   --k-line: rgb(28 22 16 / 0.09);
   --k-line-strong: rgb(28 22 16 / 0.18);
   --k-fg: #17130f;
@@ -67,15 +76,16 @@
   --k-teal: #0d9488;
   --k-amber: #d97706;
   --k-pink: #db2777;
-  --k-rail: var(--k-ink);
-  --k-rail-fg: var(--k-fg);
-  --k-rail-dim: var(--k-dim);
-  --k-rail-raise: var(--k-raise);
-  --k-rail-line: var(--k-line);
+  --k-rail: #171310;
+  --k-rail-fg: #faf6f0;
+  --k-rail-dim: #b0a79b;
+  --k-rail-raise: #2b2521;
+  --k-rail-line: rgb(255 255 255 / 0.09);
   --k-shadow-1: 0 1px 2px rgb(28 22 16 / 0.04), 0 2px 8px -4px rgb(28 22 16 / 0.06);
   --k-shadow-3: 0 2px 6px rgb(28 22 16 / 0.06), 0 24px 56px -16px rgb(28 22 16 / 0.28);
 }
-:root[data-theme='dark'] {
+:root[data-theme='dark'],
+.night {
   color-scheme: dark;
   --k-blue: #60a5fa;
   --k-violet: #a78bfa;
@@ -100,11 +110,7 @@
   --k-dot-ok: #3ddc84;
   --k-dot-warn: #ffb020;
   --k-dot-bad: #ff5d55;
-  --k-rail: var(--k-ink);
-  --k-rail-fg: var(--k-fg);
-  --k-rail-dim: var(--k-dim);
-  --k-rail-raise: var(--k-raise);
-  --k-rail-line: var(--k-line);
+  --k-rail: #0d0c0b;
   --k-shadow-1: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 4px 12px -8px rgb(0 0 0 / 0.5);
   --k-shadow-3: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 28px 64px -16px rgb(0 0 0 / 0.75);
 }
@@ -140,8 +146,17 @@
   .card {
     background: var(--k-panel);
     border: 1px solid var(--k-line);
-    border-radius: 20px;
-    box-shadow: var(--k-shadow-1);
+    border-radius: 18px;
+  }
+  /* The one dark panel of a page: what the page is about, in figures. */
+  .night {
+    background: #171310;
+    color: var(--k-fg);
+    border-radius: 24px;
+  }
+  :root[data-theme='dark'] .night {
+    background: var(--k-panel);
+    border: 1px solid var(--k-line);
   }
   .sk {
     background: var(--k-raise);
@@ -172,15 +187,22 @@
     gap: 1px;
     overflow: hidden;
     border: 1px solid var(--k-line);
-    border-radius: 20px;
+    border-radius: 18px;
     background: var(--k-line);
-    box-shadow: var(--k-shadow-1);
+  }
+  /* An odd last tile fills its row on phones instead of leaving a hole. */
+  @media (max-width: 63.99rem) {
+    .tiles > :last-child:nth-child(odd) {
+      grid-column: span 2;
+    }
   }
   .tiles > * {
     background: var(--k-panel);
     min-width: 0;
   }
+  /* Figures are set in Sora: its zero has no slash, so amounts read as money, not code. */
   .num {
+    font-family: var(--font-display);
     font-variant-numeric: tabular-nums;
   }
 }
@@ -191,6 +213,37 @@
   select,
   textarea {
     font-size: 16px;
+  }
+}
+
+/* One look for every select: our own chevron, not the browser's. */
+@layer base {
+  select {
+    appearance: none;
+    padding-right: 2.25rem !important;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23887f74' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.75rem center;
+  }
+}
+
+/* Dialogs rise into place when opened: a sheet from the bottom on phones, a card on larger screens. */
+@layer components {
+  dialog[open] {
+    animation: rise 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  dialog::backdrop {
+    background: rgb(15 11 8 / 0.62);
+    animation: fade 0.2s ease-out;
+  }
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(24px); }
+  }
+  @keyframes fade {
+    from { opacity: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    dialog[open], dialog::backdrop { animation: none; }
   }
 }
 

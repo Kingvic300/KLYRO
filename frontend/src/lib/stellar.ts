@@ -474,7 +474,7 @@ export const stellar = {
   transparency: () => call<Transparency>('GET', '/v1/stellar/transparency'),
   state: (address: string) => call<AccountState>('GET', `/v1/stellar/accounts/${address}/state`),
   lookup: (publicKey: string) => call<{ address: string; exists: boolean; deployed: boolean }>('GET', `/v1/stellar/accounts/lookup?publicKey=${encodeURIComponent(publicKey)}`),
-  create: (publicKey: string, credentialId: string, label: string, ref?: string) => call<{ address: string; tx: string | null; explorer: string | null; deployed: boolean }>('POST', '/v1/stellar/accounts', { publicKey, credentialId, label, device: deviceId(), ...(ref ? { ref } : {}) }),
+  create: (publicKey: string, credentialId: string, label: string, ref?: string, app?: string) => call<{ address: string; tx: string | null; explorer: string | null; deployed: boolean }>('POST', '/v1/stellar/accounts', { publicKey, credentialId, label, device: deviceId(), ...(ref ? { ref } : {}), ...(app ? { app } : {}) }),
   /** People who created a wallet from this wallet's invite link. */
   referrals: (address: string) => call<{ count: number; items: { name: string | null; joinedAt: string }[] }>('GET', `/v1/stellar/accounts/${address}/referrals`, undefined, true),
   /** `appFeeFrom: 'balance'`: no Klyro fee is split off an app's payment (keeps it one transfer, for a wallet PIN). */
@@ -1613,16 +1613,17 @@ export const myPasskey = () => {
 
 /** Finds (or creates, paid by Klyro) the Stellar account for this wallet's passkey. One at a time per passkey. */
 const connecting = new Map<string, Promise<string>>()
-export function connectStellar(rec: PasskeyRecord): Promise<string> {
+/** `app`: the Klyro Connect app the person came through, kept with a wallet made now. */
+export function connectStellar(rec: PasskeyRecord, app?: string): Promise<string> {
   const k = rec.publicKey
-  const p = connecting.get(k) ?? connectStellarOnce(rec).finally(() => connecting.delete(k))
+  const p = connecting.get(k) ?? connectStellarOnce(rec, app).finally(() => connecting.delete(k))
   connecting.set(k, p)
   return p
 }
-async function connectStellarOnce(rec: PasskeyRecord) {
+async function connectStellarOnce(rec: PasskeyRecord, app?: string) {
   if (rec.kind === 'browser') throw new StellarError(`Your Klyro wallet needs fingerprint or face sign-in (or a security key), not a PIN. Open ${location.origin}/app on your phone, sign in and confirm with Face ID or your fingerprint.`, 'passkey_required', 400)
   const found = await stellar.lookup(rec.publicKey)
-  const address = found.exists ? found.address : (await stellar.create(rec.publicKey, rec.credentialId, rec.label || 'First device', inviteRef() ?? undefined)).address
+  const address = found.exists ? found.address : (await stellar.create(rec.publicKey, rec.credentialId, rec.label || 'First device', inviteRef() ?? undefined, app)).address
   setState((s) => ({ ...s, stellar: { address, createdAt: Date.now() } }))
   return address
 }

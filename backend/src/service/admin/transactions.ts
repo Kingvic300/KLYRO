@@ -2,7 +2,7 @@
 import type { Ctx } from '../../configuration/context'
 import { bad, notFound } from '../../exception/errors'
 
-export const TYPES = ['transfer', 'deposit', 'purchase', 'cashout', 'bill', 'bridge_out', 'bridge_in', 'cctp', 'payment', 'starknet', 'onchain', 'sui_rescue', 'solana', 'move'] as const
+export const TYPES = ['transfer', 'deposit', 'purchase', 'cashout', 'bill', 'bridge_out', 'bridge_in', 'cctp', 'payment', 'starknet', 'onchain', 'sui_rescue', 'solana', 'move', 'giveaway'] as const
 export type TxType = (typeof TYPES)[number]
 export const STATES = ['settled', 'pending', 'failed', 'refunded'] as const
 
@@ -39,6 +39,8 @@ export const SOURCES: Record<TxType, Source> = {
   sui_rescue: { table: 'sui_rescues', hashes: ['digest'], cols: { ...base, address: 'ward', network: 'null::text', updated: 'created_at', from_chain: `'sui'`, to_chain: `'sui'`, asset: 'asset', amount: 'amount', state: state(['sent'], ['failed', 'expired']), tx_hash: 'digest', ref: 'to_address' } },
   solana: { table: 'solana_events', where: `kind = 'transfer'`, hashes: ['tx_hash'], cols: { ...base, address: 'wallet', updated: 'at', at: 'at', from_chain: `'solana'`, to_chain: `'solana'`, asset: 'asset', amount: 'amount', state: state(['confirmed'], ['failed']), tx_hash: 'tx_hash', ref: 'null::text', error: 'null::text' } },
   move: { table: 'wallet_moves', hashes: ['deposit_tx'], cols: { ...base, address: 'wallet', network: 'null::text', from_chain: 'from_network', to_chain: 'to_network', asset: 'asset', amount: 'amount_in', state: state(['success', 'delivered', 'done'], ['failed', 'expired'], ['refunded']), tx_hash: 'deposit_tx', ref: 'deposit_address' } },
+  // Shares still on their way. A paid one is in the giver's own transfers. Only safe columns: the giveaway holds a key.
+  giveaway: { table: `(select c.id, g.address, g.asset, g.share, c.wallet as claimed_by, g.id as giveaway_id, g.note, c.status, c.hash as tx_hash, c.at from giveaway_claims c join giveaways g on g.id = c.giveaway_id where c.status = 'sending') shares`, hashes: ['tx_hash'], cols: { ...base, network: 'null::text', updated: 'at', at: 'at', asset: 'asset', amount: 'share', state: `'pending'`, tx_hash: 'tx_hash', ref: 'claimed_by', error: 'null::text' } },
   payment: { table: 'payment_requests', hashes: ['paid_tx'], cols: { ...base, address: 'to_address', updated: 'coalesce(paid_at, created_at)', asset: 'asset', amount: 'coalesce(paid_amount, amount)::text', state: state(['paid'], ['failed', 'expired', 'declined'], ['refunded']), tx_hash: 'paid_tx', ref: 'memo', error: 'null::text' } },
 }
 

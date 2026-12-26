@@ -64,22 +64,20 @@ export default function Login() {
     <main className="grid min-h-dvh lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
       {/* Brand side: always dark, whatever the theme. Hidden on phones. */}
       <aside className="relative hidden flex-col justify-between overflow-hidden bg-rail p-10 text-rail-fg lg:flex xl:p-14">
-        <div className="flex items-center gap-2.5">
-          <img src="/favicon.svg" alt="" className="size-8" />
-          <span className="font-display text-lg font-semibold">Klyro Admin</span>
-        </div>
+        <p className="font-display text-lg font-semibold">Klyro Admin</p>
 
-        <div className="max-w-md">
+        <div className="max-w-lg">
+          <img src="/favicon.svg" alt="" className="mb-9 size-28" />
           <h2 className="font-display text-4xl leading-[1.1] font-semibold tracking-tight xl:text-5xl">
-            The console behind every Klyro wallet.
+            People’s money is on the other side of this door.
           </h2>
-          <p className="mt-4 text-[15px] leading-relaxed text-rail-dim">Users, orders, payouts and system health in one place.</p>
+          <p className="mt-4 text-[15px] leading-relaxed text-rail-dim">What you can see here is private. What you do here is written down.</p>
         </div>
 
         <ul className="grid gap-4 border-t border-white/10 pt-6 text-sm text-rail-dim xl:grid-cols-3">
           <Fact icon={<Mail className="size-4" />} title="No passwords">A one-time code goes to your staff email.</Fact>
           <Fact icon={<Clock className="size-4" />} title="12-hour sessions">You sign in again after that.</Fact>
-          <Fact icon={<ScrollText className="size-4" />} title="Audited">Every sign-in and change is logged.</Fact>
+          <Fact icon={<ScrollText className="size-4" />} title="Written down">Every sign-in and change is logged.</Fact>
         </ul>
       </aside>
 

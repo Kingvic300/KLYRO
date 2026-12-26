@@ -37,7 +37,7 @@ export type Tone = 'ok' | 'warn' | 'bad' | 'dim' | 'info'
 export function tone(status: string): Tone {
   const s = status.toLowerCase()
   if (/(fail|error|reject|dead|declin|revoked|expired|refund_due|unmatched|blocked)/.test(s)) return 'bad'
-  if (/(deliver|success|paid|confirm|verified|forwarded|resolved|complete|active|true|approved|redeemed|sent|refunded)/.test(s)) return 'ok'
+  if (/(deliver|success|paid|confirm|verified|forwarded|resolved|complete|active|true|approved|redeemed|claimed|finished|sent|refunded)/.test(s)) return 'ok'
   if (/(pending|processing|waiting|awaiting|open|forwarding|refunding|received|deposited|queued|review)/.test(s)) return 'warn'
   return 'dim'
 }
@@ -63,7 +63,7 @@ export function download(name: string, text: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
 
-export const TX_TYPE: Record<string, string> = { transfer: 'Transfer', deposit: 'Deposit', purchase: 'Naira purchase', cashout: 'Cash-out', bill: 'Bill', bridge_out: 'Cross-chain send', bridge_in: 'Cross-chain receive', cctp: 'USDC bridge (CCTP)', payment: 'Payment request', starknet: 'Starknet', onchain: 'Transfer', sui_rescue: 'Sui rescue', solana: 'Solana transfer', move: 'Network move' }
+export const TX_TYPE: Record<string, string> = { transfer: 'Transfer', deposit: 'Deposit', purchase: 'Naira purchase', cashout: 'Cash-out', bill: 'Bill', bridge_out: 'Cross-chain send', bridge_in: 'Cross-chain receive', cctp: 'USDC bridge (CCTP)', payment: 'Payment request', starknet: 'Starknet', onchain: 'Transfer', sui_rescue: 'Sui rescue', solana: 'Solana transfer', move: 'Network move', giveaway: 'Giveaway share' }
 /** Filled from the server at sign-in, so a chain added there shows up here by itself. */
 export const CHAINS: string[] = []
 export const setChains = (ids: string[]) => CHAINS.splice(0, CHAINS.length, ...ids)

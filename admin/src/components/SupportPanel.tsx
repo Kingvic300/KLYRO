@@ -30,10 +30,10 @@ export function SupportPanel({ id, done }: { id: string; done: () => void }) {
   }
   return (
     <div className="space-y-3">
-      <p className="text-[13px] font-semibold [overflow-wrap:anywhere]">{thread.subject}</p>
+      <p className="text-sm font-semibold [overflow-wrap:anywhere]">{thread.subject}</p>
       <ul className="max-h-80 space-y-2 overflow-y-auto">
         {messages.map((m) => (
-          <li key={m.id} className={cx('max-w-[90%] rounded-lg border border-line px-3 py-2 text-[13px] whitespace-pre-wrap [overflow-wrap:anywhere]', m.fromStaff ? 'ml-auto bg-raise' : 'bg-panel')}>
+          <li key={m.id} className={cx('max-w-[90%] rounded-2xl border border-line px-4 py-2.5 text-[15px] whitespace-pre-wrap [overflow-wrap:anywhere]', m.fromStaff ? 'ml-auto bg-raise' : 'bg-panel')}>
             {m.body}
             <span className="mt-1 block text-xs text-dim">
               {m.fromStaff ? m.author : 'Them'}, {when(m.at)}
@@ -43,7 +43,7 @@ export function SupportPanel({ id, done }: { id: string; done: () => void }) {
       </ul>
       {can(role, 'disputes') && (
         <>
-          <textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} aria-label="Reply" placeholder="Your reply. They see it exactly as written." className="w-full rounded-lg border border-line-strong bg-panel px-3 py-2 text-[13px]" />
+          <textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} aria-label="Reply" placeholder="Your reply. They see it exactly as written." className="w-full rounded-xl border border-line-strong bg-panel px-3.5 py-2.5 text-sm" />
           <div className="flex flex-wrap gap-2">
             <Button variant="primary" disabled={busy || text.trim().length < 2} onClick={() => void run(() => api.supportReply(id, text.trim()), 'Sent.')}>
               Send reply

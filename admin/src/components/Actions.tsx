@@ -42,7 +42,7 @@ function Controls({ resource, row, done }: { resource: string; row: Row; done: (
   const status = String(row.status ?? '')
   const { role } = useAdmin()
   const needs: Permission = resource === 'deposits' || resource === 'recurring' ? 'money' : resource === 'disputes' ? 'disputes' : 'review'
-  if (hasActions(resource, row) && (resource !== 'disputes' || status === 'open') && !can(role, needs)) return <p className="text-[13px] text-dim">Your role ({role}) can see this but not change it.</p>
+  if (hasActions(resource, row) && (resource !== 'disputes' || status === 'open') && !can(role, needs)) return <p className="text-sm text-dim">Your role ({role}) can see this but not change it.</p>
 
   if (resource === 'deposits' && canSend(row)) {
     const failed = status === 'failed'
@@ -55,8 +55,8 @@ function Controls({ resource, row, done }: { resource: string; row: Row; done: (
     }
     return (
       <div className="space-y-4">
-        {failed && <p className="rounded-lg bg-warn/10 px-3 py-2 text-[13px] text-warn">The last send failed. It may still have gone through: check the explorer before sending again.</p>}
-        {closed && <p className="rounded-lg bg-warn/10 px-3 py-2 text-[13px] text-warn">Someone closed this by hand and nothing was sent. The {amount} is still in the deposit account.</p>}
+        {failed && <p className="rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">The last send failed. It may still have gone through: check the explorer before sending again.</p>}
+        {closed && <p className="rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">Someone closed this by hand and nothing was sent. The {amount} is still in the deposit account.</p>}
         {/^[GC][A-Z2-7]{55}$/.test(from) && (
           <div className="space-y-1.5">
             <Button variant="primary" className="w-full" busy={busy === 'back'} onClick={send(from, `Sent ${amount} back to the sender.`)}>
@@ -87,7 +87,7 @@ function Controls({ resource, row, done }: { resource: string; row: Row; done: (
   if (resource === 'disputes' && status === 'open')
     return (
       <div className="space-y-3">
-        <p className="text-[13px] text-dim">Check the transaction and the wallet's records first. Your answer is shown to them exactly as written.</p>
+        <p className="text-sm text-dim">Check the transaction and the wallet's records first. Your answer is shown to them exactly as written.</p>
         <label className="block">
           <span className="micro mb-1.5 block">Answer to the person</span>
           <textarea
@@ -95,7 +95,7 @@ function Controls({ resource, row, done }: { resource: string; row: Row; done: (
             onChange={(e) => setNote(e.target.value)}
             rows={4}
             placeholder="e.g. We found the payment and sent it back to your wallet."
-            className="w-full rounded-lg border border-line-strong bg-panel px-3 py-2 text-[13px] placeholder:text-faint focus:border-acid-ink focus:ring-3 focus:ring-acid/15 focus:outline-none"
+            className="w-full rounded-xl border border-line-strong bg-panel px-3.5 py-2.5 text-sm placeholder:text-faint focus:border-acid focus:ring-1 focus:ring-acid focus:outline-none"
           />
         </label>
         <div className="flex flex-wrap gap-2">

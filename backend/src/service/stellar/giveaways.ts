@@ -100,15 +100,38 @@ export async function publicGiveaway(ctx: Ctx, id: string) {
   }
 }
 
+/** Marks a share as paid and writes it in the giver's history with its fee, once, whoever finds out first. */
+async function paid(ctx: Ctx, claim: string, hash: string) {
+  const { rows } = await ctx.db.query<{ giveaway_id: string; wallet: string }>(`update giveaway_claims set status = 'sent', hash = $2 where id = $1 and status = 'sending' returning giveaway_id, wallet`, [claim, hash])
+  if (!rows[0]) return
+  const g = (await find(ctx, rows[0].giveaway_id))!
+  const action = { type: 'transfer' as const, asset: g.asset, to: rows[0].wallet, amount: g.share }
+  await event(ctx, { address: g.address, kind: 'transfer', title: `Sent ${g.share} ${g.asset} (giveaway)`, detail: { action, counterparties: [rows[0].wallet], giveawayId: g.id, feeMode: 'later', feeUsdc: String(ctx.cfg.RUN_FEE_USDC) }, txHash: hash })
+  await changeFeesOwed(ctx, g.address, toUnits(String(ctx.cfg.RUN_FEE_USDC)))
+  const used = await taken(ctx, g.id)
+  if (used === 1 || used === g.shares)
+    await pushTo(ctx, g.address, { title: used === 1 ? 'First share claimed' : 'Your giveaway is finished', body: `${used} of ${g.shares} shares taken.`, url: '/app/pay?mode=link', tag: `giveaway-${g.id}`, ttl: 86_400 }).catch(() => {})
+}
+
 /** Finds out what became of a share whose answer was lost: paid, never paid (the share is free again), or not known yet. */
 async function resolve(ctx: Ctx, n: StellarDeployment, c: Claim): Promise<'sent' | 'free' | 'unknown'> {
   if (c.status === 'sent') return 'sent'
   // Not signed yet: either another request is on it right now, or that one died before sending anything.
   if (!c.hash && Date.now() - c.at.getTime() < 180_000) return 'unknown'
   const f = await fate(ctx, n.name, { hash: c.hash, max_time: c.max_time })
-  if (f === 'sent') await ctx.db.query(`update giveaway_claims set status = 'sent' where id = $1`, [c.id])
+  if (f === 'sent') await paid(ctx, c.id, c.hash!)
   if (f === 'dead') await ctx.db.query(`delete from giveaway_claims where id = $1 and status = 'sending' and hash is not distinct from $2`, [c.id, c.hash])
   return f === 'dead' ? 'free' : f
+}
+
+/** Every 5 minutes: settles shares whose answer was lost, so a share that was never paid is free again even if its person doesn't come back. */
+export async function giveawayTick(ctx: Ctx) {
+  const n = stellarNet(ctx)
+  if (!n) return null
+  const { rows } = await ctx.db.query<Claim>(`select * from giveaway_claims where status = 'sending' and at < now() - interval '5 minutes' order by at limit 50`)
+  let settled = 0
+  for (const c of rows) if ((await resolve(ctx, n, c).catch(() => 'unknown')) !== 'unknown') settled++
+  return { settled }
 }
 
 const GONE = () => new ApiError(409, 'claimed', 'Every share of this giveaway is already taken.')
@@ -173,12 +196,7 @@ export async function claimGiveaway(ctx: Ctx, id: string, wallet: string) {
     if (/balance/i.test(explainChainError((e as Error).message))) throw new ApiError(409, 'giver_short', 'The sender does not have enough left for this right now. Ask them to top up, then try again.')
     throw new ApiError(422, 'refused', 'The payment did not go through. Nothing was used up: try again.')
   }
-  await ctx.db.query(`update giveaway_claims set status = 'sent', hash = $2 where id = $1`, [claim, hash])
-  await event(ctx, { address: g.address, kind: 'transfer', title: `Sent ${g.share} ${g.asset} (giveaway)`, detail: { action, counterparties: [wallet], giveawayId: id, feeMode: 'later', feeUsdc: String(ctx.cfg.RUN_FEE_USDC) }, txHash: hash })
-  await changeFeesOwed(ctx, g.address, toUnits(String(ctx.cfg.RUN_FEE_USDC)))
-  const used = await taken(ctx, id)
-  if (used === 1 || used === g.shares)
-    await pushTo(ctx, g.address, { title: used === 1 ? 'First share claimed' : 'Your giveaway is finished', body: `${used} of ${g.shares} shares taken.`, url: '/app/pay?mode=link', tag: `giveaway-${id}`, ttl: 86_400 }).catch(() => {})
+  await paid(ctx, claim, hash)
   return answer(hash)
 }
 

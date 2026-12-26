@@ -195,7 +195,7 @@ export class StellarService {
     // the current rpId while its passkey belongs to the old one: it could never sign. Refuse it.
     if (isLegacyOrigin(origin, ctx.cfg.rpIds)) throw bad(`Klyro has moved. Create your wallet at https://${ctx.cfg.WEBAUTHN_RP_ID}.`, 'moved')
     const n = net(ctx)
-    const i = body(z.object({ publicKey: pubKeyField, credentialId: z.string().min(1).max(1024), label: z.string().min(1).max(60).default('First device'), ref: z.string().trim().max(60).optional(), device: z.string().min(8).max(64).optional() }))
+    const i = body(z.object({ publicKey: pubKeyField, credentialId: z.string().min(1).max(1024), label: z.string().min(1).max(60).default('First device'), ref: z.string().trim().max(60).optional(), app: z.string().max(64).optional(), device: z.string().min(8).max(64).optional() }))
     const key = uncompressed(decodeB64(i.publicKey))
     /*
      * Lazy creation: the address is derived from the passkey and can receive money at once, but
@@ -214,6 +214,8 @@ export class StellarService {
     await ctx.db.query('insert into stellar_devices (address, public_key, credential_id, label) values ($1,$2,$3,$4) on conflict do nothing', [address, Buffer.from(key), i.credentialId, i.label])
     if (fresh.rowCount) {
       if (i.ref) await this.recordReferral(address, i.ref).catch((e) => ctx.log.warn({ err: (e as Error).message }, 'referral not recorded'))
+      // Which developer's app brought them, for staff. An unknown app is ignored.
+      if (i.app) await ctx.db.query('update stellar_accounts set app_id = (select id from dev_apps where id = $2 and revoked_at is null) where address = $1', [address, i.app])
       await event(ctx, { address, kind: 'account', title: 'Account created', detail: { device: i.label, feeMode: 'creation' }, ipHash: ipHash })
     }
     await seenDevice(ctx, address, i.device)

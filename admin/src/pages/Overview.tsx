@@ -3,14 +3,14 @@ import { useState } from 'react'
 import { useAdmin } from '../lib/context'
 import { CHAINS, chainName } from '../lib/format'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, Check, ArrowDownToLine, ArrowRight, Banknote, Clock, MessageSquare, RefreshCw, Scale, Store } from 'lucide-react'
+import { AlertTriangle, Check, ArrowDownToLine, Banknote, Clock, MessageSquare, RefreshCw, Scale, Store } from 'lucide-react'
 import { api } from '../lib/api'
 import { ago, num } from '../lib/format'
 import { Trend } from '../components/Chart'
+import { NairaFlow } from '../components/Flow'
+import { TokenLogo } from '../components/TokenLogo'
 import { Card, ErrorBox, Sk, SkList, cx, useLoad } from '../components/ui'
 import { TxList } from '../components/TxList'
-
-const naira = (n: number) => `₦${Math.round(n).toLocaleString()}`
 
 export default function Overview() {
   const [days, setDays] = useState(30)
@@ -45,17 +45,7 @@ export default function Overview() {
   const count = (k: string) => ov.data?.attention[k] ?? 0
   /** Change on the period before, or nothing when there was no earlier period. */
   const delta = (n: number, was: number): Change => (was ? Math.round(((n - was) / was) * 100) : null)
-  const figures: Figure[] = [
-    { label: 'Successful transactions', value: now.ok.toLocaleString(), change: delta(now.ok, before.ok), to: '/transactions?state=settled' },
-    { label: 'Success rate', value: now.rate === null ? '—' : `${now.rate.toFixed(1)}%`, note: now.failed ? `${now.failed.toLocaleString()} failed` : 'None failed', to: '/transactions?state=failed' },
-    { label: 'Active wallets', value: now.active.toLocaleString(), change: delta(now.active, before.active), note: `of ${(ov.data?.counts.wallets ?? 0).toLocaleString()} created`, to: '/r/users' },
-    { label: 'Fees earned', value: num(now.fees, 2), unit: 'USDC', change: delta(now.fees, before.fees), to: '/treasury' },
-  ]
-  const moved: Figure[] = [
-    { label: 'Naira bought', value: naira(now.bought), change: delta(now.bought, before.bought), to: '/transactions/deposits?type=purchase' },
-    { label: 'Naira cashed out', value: naira(now.cashed), change: delta(now.cashed, before.cashed), to: '/transactions/deposits?type=cashout' },
-    ...assets.map((a) => ({ label: `${a} sent`, value: num(vol('now', a), 2), change: delta(vol('now', a), vol('before', a)) })),
-  ]
+  const coins = assets.map((a) => ({ a, now: vol('now', a), change: delta(vol('now', a), vol('before', a)) })).sort((x, y) => y.now - x.now)
   const queues = [
     { to: '/r/disputes', key: 'disputesOpen', label: 'Disputes', icon: Scale, note: 'People saying a payment went wrong' },
     { to: '/r/support', key: 'supportOpen', label: 'Support', icon: MessageSquare, note: 'Waiting for a reply' },
@@ -66,23 +56,22 @@ export default function Overview() {
   ]
 
   const waiting = queues.filter((q) => count(q.key))
-  const idle = queues.filter((q) => !count(q.key))
   const period = custom ? (ready ? `${range.from} to ${range.to}` : 'Pick two dates') : `Last ${PERIODS.find(([n]) => n === days)?.[2]}`
 
   return (
     <>
-      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-5">
         <div>
-          <h1 className="font-display text-[28px] leading-tight font-semibold tracking-tight">Overview</h1>
-          <p className="mt-1 text-sm text-dim">
+          <h1 className="font-display text-[28px] leading-[1.15] font-semibold tracking-[-0.03em] sm:text-4xl">Overview</h1>
+          <p className="mt-2.5 text-[15px] text-dim">
             {period}
-            {network && <span className="capitalize"> · {network}</span>}
+            {network && network !== 'mainnet' && `, on ${network}`}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <div role="group" aria-label="Period" className="flex h-9 items-center rounded-lg bg-raise p-0.5">
+          <div role="group" aria-label="Period" className="flex h-10 items-center rounded-full bg-raise p-1">
             {PERIODS.map(([n, label]) => (
-              <button key={n} aria-pressed={days === n} onClick={() => setDays(n)} className={cx('h-full rounded-md px-2.5 text-[13px] font-medium transition-colors', days === n ? 'bg-panel text-fg shadow-[var(--k-shadow-1)]' : 'text-dim hover:text-fg')}>
+              <button key={n} aria-pressed={days === n} onClick={() => setDays(n)} className={cx('h-full rounded-full px-3 text-sm font-medium transition-colors', days === n ? 'bg-panel text-fg shadow-[var(--k-shadow-1)]' : 'text-dim hover:text-fg')}>
                 {label}
               </button>
             ))}
@@ -104,7 +93,7 @@ export default function Overview() {
               </option>
             ))}
           </select>
-          <button aria-label="Refresh" title="Refresh" onClick={() => (ov.reload(), m.reload(), h.reload(), recent.reload())} className="grid size-9 place-items-center rounded-lg border border-line bg-panel text-dim hover:text-fg">
+          <button aria-label="Refresh" title="Refresh" onClick={() => (ov.reload(), m.reload(), h.reload(), recent.reload())} className="grid size-10 place-items-center rounded-full bg-raise text-fg hover:bg-line-strong">
             <RefreshCw className="size-4" />
           </button>
         </div>
@@ -132,156 +121,143 @@ export default function Overview() {
         </div>
       )}
 
+      {ov.data &&
+        (waiting.length ? (
+          <ul aria-label="Waiting for a person" className="mt-7 flex flex-wrap gap-2.5">
+            {waiting.map((q) => (
+              <li key={q.key}>
+                <Link to={q.to} title={q.note} className="flex h-12 items-center gap-3 rounded-full bg-panel pr-5 pl-1.5 text-[15px] font-medium ring-1 ring-line hover:ring-line-strong">
+                  <span className="grid size-9 place-items-center rounded-full bg-acid font-bold text-on-acid num">{count(q.key)}</span>
+                  {q.label}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-7 flex items-center gap-2.5 text-[15px] text-dim">
+            <Check className="size-5 text-mint" /> Nothing is waiting for a person.
+          </p>
+        ))}
+
       {!d || !ov.data ? (
-        <>
-          <Sk className="mt-6 h-36 w-full rounded-2xl" />
-          <Sk className="mt-3 h-20 w-full rounded-2xl" />
-        </>
+        <Sk className="mt-6 h-[34rem] w-full !rounded-3xl" />
       ) : (
-        <>
-          <div className="tiles mt-6 grid-cols-2 lg:grid-cols-4">
-            {figures.map((f) => (
-              <Tile key={f.label} f={f} big />
-            ))}
+        <section aria-label="Payments and naira" className="night mt-6 overflow-hidden">
+          <div className="grid lg:grid-cols-[minmax(0,1fr)_17rem]">
+            <div className="min-w-0 p-6 sm:p-8">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <p className="text-[15px] text-dim">Payments that went through</p>
+                  <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+                    <Link to="/transactions?state=settled" className="text-5xl leading-none font-semibold tracking-[-0.04em] num hover:text-acid sm:text-[64px]">
+                      {now.ok.toLocaleString()}
+                    </Link>
+                    <Delta v={delta(now.ok, before.ok)} />
+                  </p>
+                </div>
+                <div role="group" aria-label="Line" className="flex h-9 items-center rounded-full bg-raise p-1">
+                  {(['ok', 'failed', 'rate'] as const).map((k) => (
+                    <button key={k} aria-pressed={line === k} onClick={() => setLine(k)} className={cx('h-full rounded-full px-3 text-sm font-medium transition-colors', line === k ? 'bg-fg text-ink' : 'text-dim hover:text-fg')}>
+                      {k === 'ok' ? 'Done' : k === 'failed' ? 'Failed' : 'Rate'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="mt-7">
+                <Trend series={series} previous={previous} height={220} format={(n) => (line === 'rate' ? `${n}%` : n.toLocaleString())} />
+              </div>
+            </div>
+            <dl className="grid grid-cols-2 border-t border-line lg:grid-cols-1 lg:border-t-0 lg:border-l">
+              <Figure to="/transactions?state=failed" label="Success rate" value={now.rate === null ? 'None yet' : `${now.rate.toFixed(1)}%`} note={now.failed ? `${now.failed.toLocaleString()} failed` : 'None failed'} />
+              <Figure to="/r/users" label="Active wallets" value={now.active.toLocaleString()} note={`of ${ov.data.counts.wallets.toLocaleString()} made`} change={delta(now.active, before.active)} />
+              <Figure to="/r/users" label="New wallets" value={ov.data.counts.wallets7d.toLocaleString()} note="in the last 7 days" />
+              <Figure to="/treasury" label="Fees earned" value={`$${num(now.fees, 2)}`} note="in USDC" change={delta(now.fees, before.fees)} />
+            </dl>
           </div>
-          <div className="tiles mt-3 grid-cols-2 lg:grid-cols-4">
-            {moved.map((f) => (
-              <Tile key={f.label} f={f} />
-            ))}
+          <div className="border-t border-line p-6 sm:p-8">
+            <NairaFlow bought={now.bought} cashed={now.cashed} />
           </div>
-        </>
+        </section>
       )}
 
-      <div className="mt-6 grid items-start gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
-        <Card
-          title="Transactions by day"
-          aside={
-            <span role="group" aria-label="Line" className="flex h-8 items-center rounded-lg bg-raise p-0.5">
-              {(['ok', 'failed', 'rate'] as const).map((k) => (
-                <button key={k} aria-pressed={line === k} onClick={() => setLine(k)} className={cx('h-full rounded-md px-2.5 text-[13px] font-medium', line === k ? 'bg-panel text-fg shadow-[var(--k-shadow-1)]' : 'text-dim hover:text-fg')}>
-                  {k === 'ok' ? 'Successful' : k === 'failed' ? 'Failed' : 'Success rate'}
-                </button>
-              ))}
-            </span>
-          }
-        >
-          <div className="p-5 sm:px-6">{d ? <Trend series={series} previous={previous} height={280} format={(n) => (line === 'rate' ? `${n}%` : n.toLocaleString())} /> : <Sk className="h-72 w-full" />}</div>
+      <div className="mt-6 grid items-start gap-6 xl:grid-cols-[minmax(0,1.75fr)_minmax(0,1fr)]">
+        <Card title="Latest activity" aside={<Link to="/transactions" className={MORE}>All transactions</Link>}>
+          {recent.error ? <ErrorBox error={recent.error} onRetry={recent.reload} /> : !recent.data ? <SkList rows={6} /> : <TxList items={recent.data.items} changed={recent.reload} />}
         </Card>
-
-        <Card title="Needs attention" aside={<Link to="/inbox" className="text-sm font-semibold text-acid-ink hover:underline">Open inbox</Link>}>
-          {!ov.data ? (
-            <SkList rows={4} />
-          ) : (
-            <>
-              {waiting.length ? (
-                <ul className="divide-y divide-line">
-                  {waiting.map((q) => (
-                    <li key={q.key}>
-                      <Link to={q.to} className="group flex items-center gap-3.5 px-5 py-3.5 hover:bg-raise/60">
-                        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-warn/12 text-warn">
-                          <q.icon className="size-[17px]" />
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block font-semibold">{q.label}</span>
-                          <span className="block truncate text-sm text-dim">{q.note}</span>
-                        </span>
-                        <span className="font-display text-xl font-semibold num">{count(q.key)}</span>
-                        <ArrowRight className="size-4 text-faint transition-transform group-hover:translate-x-0.5" />
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <div className="flex items-center gap-3 px-5 py-5">
-                  <span className="grid size-9 place-items-center rounded-lg bg-mint/10 text-mint">
-                    <Check className="size-[18px]" />
-                  </span>
-                  <p className="text-dim">Nothing is waiting for a person.</p>
-                </div>
-              )}
-              {!!idle.length && (
-                <div className="border-t border-line px-5 py-3">
-                  <p className="text-xs font-medium text-faint">All clear</p>
-                  <ul className="mt-1.5 flex flex-wrap gap-1.5">
-                    {idle.map((q) => (
-                      <li key={q.key}>
-                        <Link to={q.to} className="flex h-7 items-center gap-1.5 rounded-md bg-raise/70 px-2 text-xs text-dim hover:text-fg">
-                          <q.icon className="size-3.5 text-faint" />
-                          {q.label}
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </>
-          )}
-        </Card>
-      </div>
-
-      <div className="mt-5 grid items-start gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
-        <Card title="Latest activity" aside={<Link to="/transactions" className="text-sm font-semibold text-acid-ink hover:underline">All transactions</Link>}>
-          {recent.error ? <ErrorBox error={recent.error} onRetry={recent.reload} /> : !recent.data ? <SkList rows={6} avatar={false} /> : <TxList items={recent.data.items} changed={recent.reload} />}
-        </Card>
-        <Card title="System health" aside={h.data && <span className="text-sm text-dim">Checked {ago(h.data.checkedAt)}</span>}>
-          {h.error ? (
-            <ErrorBox error={h.error} onRetry={h.reload} />
-          ) : !h.data ? (
-            <SkList rows={5} />
-          ) : (
-            <ul className="divide-y divide-line">
-              {h.data.checks.map((c) => (
-                <li key={c.name} className="flex items-center gap-3 px-5 py-2.5">
-                  <span className={cx('size-2 shrink-0 rounded-full', c.state === 'down' ? 'bg-dot-bad' : c.state === 'degraded' ? 'bg-dot-warn' : 'bg-dot-ok')} />
-                  <span className="min-w-0 flex-1 truncate text-sm font-medium" title={c.detail}>
-                    {c.name}
-                  </span>
-                  <span className={cx('shrink-0 text-xs', c.state === 'down' ? 'font-semibold text-bad' : c.state === 'degraded' ? 'font-semibold text-warn' : 'text-faint')}>{c.state === 'operational' ? c.detail : c.state}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
+        <div className="grid min-w-0 gap-6 md:grid-cols-2 xl:grid-cols-1">
+          <Card title="Coins sent" aside={<Link to="/treasury" className={MORE}>Treasury</Link>}>
+            {!d ? (
+              <SkList rows={3} />
+            ) : !coins.length ? (
+              <p className="px-5 pt-1 pb-6 text-sm text-dim">No coins were sent in this period.</p>
+            ) : (
+              <ul className="px-5 pb-3">
+                {coins.map((c) => (
+                  <li key={c.a} className="flex items-center gap-3.5 py-2.5">
+                    <TokenLogo symbol={c.a} className="size-10" />
+                    <span className="flex-1 text-[15px] font-medium">{c.a}</span>
+                    <span className="text-right">
+                      <span className="block text-lg leading-tight font-semibold num">{num(c.now, 2)}</span>
+                      <Delta v={c.change} small />
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+          <Card title="System health" aside={h.data && <span className="text-sm text-dim">{ago(h.data.checkedAt)}</span>}>
+            {h.error ? (
+              <ErrorBox error={h.error} onRetry={h.reload} />
+            ) : !h.data ? (
+              <SkList rows={5} />
+            ) : (
+              <ul className="px-5 pb-4">
+                {h.data.checks.map((c) => (
+                  <li key={c.name} className="flex items-center gap-3 py-2">
+                    <span className={cx('size-2.5 shrink-0 rounded-full', c.state === 'down' ? 'bg-dot-bad' : c.state === 'degraded' ? 'bg-dot-warn' : 'bg-dot-ok')} />
+                    <span className="min-w-0 flex-1 truncate font-medium" title={c.detail}>
+                      {c.name}
+                    </span>
+                    <span className={cx('max-w-[55%] shrink-0 truncate text-sm', c.state === 'down' ? 'font-semibold text-bad' : c.state === 'degraded' ? 'font-semibold text-warn' : 'text-dim')}>{c.state === 'operational' ? c.detail : c.state}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        </div>
       </div>
     </>
   )
 }
 
 type Change = number | null
-type Figure = { label: string; value: string; unit?: string; change?: Change; note?: string; to?: string }
+const MORE = 'text-sm font-semibold text-acid-ink hover:underline'
 
-/** One figure: label, value, and its change on the period before when there was one. */
-function Tile({ f, big }: { f: Figure; big?: boolean }) {
-  const body = (
-    <>
-      <p className={cx('text-dim', big ? 'text-sm' : 'text-[13px]')}>{f.label}</p>
-      <p className={cx('mt-1.5 flex items-baseline gap-1.5 font-display font-semibold tracking-tight [overflow-wrap:anywhere] num', big ? 'text-[clamp(1.5rem,5vw,2rem)] leading-none' : 'text-xl leading-tight')}>
-        {f.value}
-        {f.unit && <span className="text-sm font-medium text-dim">{f.unit}</span>}
-      </p>
-      {(f.change != null || f.note) && (
-        <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-dim">
-          {f.change != null && (
-            <span className={cx('rounded px-1.5 py-0.5 font-semibold num', f.change > 0 ? 'bg-mint/10 text-mint' : f.change < 0 ? 'bg-bad/10 text-bad' : 'bg-raise')}>
-              {f.change > 0 ? '+' : ''}
-              {f.change}%
-            </span>
-          )}
-          {f.note}
-        </p>
-      )}
-    </>
-  )
-  const pad = big ? 'p-4 sm:p-5' : 'px-4 py-3 sm:px-5'
-  return f.to ? (
-    <Link to={f.to} className={cx(pad, 'transition-colors hover:!bg-raise/40')}>
-      {body}
-    </Link>
-  ) : (
-    <div className={pad}>{body}</div>
+/** The change on the period before; nothing when there was no earlier period. */
+export function Delta({ v, small }: { v: Change; small?: boolean }) {
+  if (v === null) return null
+  return (
+    <span className={cx('font-semibold num', small ? 'text-xs' : 'text-base', v > 0 ? 'text-mint' : v < 0 ? 'text-bad' : 'text-dim')}>
+      {v > 0 ? '+' : ''}
+      {v}%<span className="sr-only"> on the period before</span>
+    </span>
   )
 }
 
-const PICK = 'h-9 rounded-lg bg-panel px-2.5 text-sm ring-1 ring-inset ring-line'
+/** One figure in the dark panel. */
+function Figure({ label, value, note, change = null, to }: { label: string; value: string; note: string; change?: Change; to: string }) {
+  return (
+    <Link to={to} className="flex min-w-0 flex-col justify-center border-line p-5 transition-colors odd:border-r hover:bg-raise/60 [&:nth-child(n+3)]:border-t sm:px-7 lg:border-t lg:odd:border-r-0 lg:first:border-t-0">
+      <dt className="text-sm text-dim">{label}</dt>
+      <dd className="mt-1.5 text-2xl leading-none font-semibold tracking-tight num sm:text-[28px]">{value}</dd>
+      <dd className="mt-2 flex flex-wrap gap-x-2 text-xs text-dim">
+        <Delta v={change} small />
+        {note}
+      </dd>
+    </Link>
+  )
+}
+
+const PICK = 'h-10 rounded-full bg-raise px-4 text-sm font-medium'
 const PERIODS: [number, string, string][] = [[1, '24h', '24 hours'], [7, '7d', '7 days'], [30, '30d', '30 days'], [90, '90d', '90 days'], [180, '6m', '6 months'], [0, 'Custom', '']]
 

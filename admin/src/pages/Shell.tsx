@@ -1,33 +1,38 @@
 /** The console's frame: navigation, theme, and the page heading every page uses. */
 import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { ArrowDownToLine, ArrowLeftRight, ChartColumn, ClipboardList, Code2, CornerDownLeft, MessageSquare, Receipt, Scale, Shuffle, Store, TriangleAlert, Gauge, Inbox, LogOut, Menu, Moon, PanelLeft, Search, Server, ShieldCheck, Sun, Users, Wallet, X } from 'lucide-react'
+import { ArrowLeftRight, ChartColumn, Code2, CornerDownLeft, Gauge, Inbox, LogOut, Menu, Moon, PanelLeft, Search, Server, ShieldCheck, Sun, Users, Wallet, X } from 'lucide-react'
 import { api, setSession, type Row } from '../lib/api'
 import { useAdmin } from '../lib/context'
 import { STELLAR_ADDR } from '../lib/format'
+import { NetworkLogo } from '../components/TokenLogo'
 import { Boundary } from '../components/Boundary'
 import { cx, Sk } from '../components/ui'
 
-type Section = { group: string; label: string; icon: typeof Users; to: string }
-/** Every page has its own row, grouped by the kind of work, like the StakeSync admin. */
+type Page = { label: string; to: string }
+type Section = { label: string; icon: typeof Users; pages: Page[] }
+/** The rail holds one row per kind of work; the pages inside it are tabs at the top. */
 const NAV: Section[] = [
-  { group: '', label: 'Overview', icon: Gauge, to: '/' },
-  { group: '', label: 'Analytics', icon: ChartColumn, to: '/analytics' },
-  { group: 'Queues', label: 'Inbox', icon: Inbox, to: '/inbox' },
-  { group: 'Queues', label: 'Support', icon: MessageSquare, to: '/r/support' },
-  { group: 'Queues', label: 'Disputes', icon: Scale, to: '/r/disputes' },
-  { group: 'Platform', label: 'Users', icon: Users, to: '/r/users' },
-  { group: 'Platform', label: 'Merchants', icon: Store, to: '/r/merchants' },
-  { group: 'Platform', label: 'Developers', icon: Code2, to: '/developers' },
-  { group: 'Money', label: 'All transactions', icon: ArrowLeftRight, to: '/transactions' },
-  { group: 'Money', label: 'Deposits', icon: ArrowDownToLine, to: '/transactions/deposits' },
-  { group: 'Money', label: 'Cross-chain', icon: Shuffle, to: '/transactions/cross-chain' },
-  { group: 'Money', label: 'Bills', icon: Receipt, to: '/transactions/bills' },
-  { group: 'Money', label: 'Treasury', icon: Wallet, to: '/treasury' },
-  { group: 'System', label: 'Server logs', icon: Server, to: '/system' },
-  { group: 'System', label: 'Errors', icon: TriangleAlert, to: '/errors' },
-  { group: 'Governance', label: 'Staff and roles', icon: ShieldCheck, to: '/staff' },
-  { group: 'Governance', label: 'Audit log', icon: ClipboardList, to: '/r/audit' },
+  { label: 'Overview', icon: Gauge, pages: [{ label: 'Overview', to: '/' }] },
+  { label: 'Inbox', icon: Inbox, pages: [{ label: 'Waiting', to: '/inbox' }, { label: 'Support', to: '/r/support' }, { label: 'Disputes', to: '/r/disputes' }] },
+  {
+    label: 'Money',
+    icon: ArrowLeftRight,
+    pages: [
+      { label: 'All transactions', to: '/transactions' },
+      { label: 'Deposits', to: '/transactions/deposits' },
+      { label: 'Cross-chain', to: '/transactions/cross-chain' },
+      { label: 'Bills', to: '/transactions/bills' },
+      { label: 'Claim links', to: '/r/links' },
+      { label: 'Giveaways', to: '/r/giveaways' },
+    ],
+  },
+  { label: 'People', icon: Users, pages: [{ label: 'Users', to: '/r/users' }, { label: 'Merchants', to: '/r/merchants' }] },
+  { label: 'Developers', icon: Code2, pages: [{ label: 'Developers', to: '/developers' }, { label: 'Wallets from apps', to: '/r/app_wallets' }] },
+  { label: 'Treasury', icon: Wallet, pages: [{ label: 'Treasury', to: '/treasury' }] },
+  { label: 'Analytics', icon: ChartColumn, pages: [{ label: 'Analytics', to: '/analytics' }] },
+  { label: 'System', icon: Server, pages: [{ label: 'Server logs', to: '/system' }, { label: 'Errors', to: '/errors' }] },
+  { label: 'Team', icon: ShieldCheck, pages: [{ label: 'Staff and roles', to: '/staff' }, { label: 'Audit log', to: '/r/audit' }] },
 ]
 
 function useTheme() {
@@ -66,27 +71,27 @@ function Networks() {
   if (!list.length) return null
   const bad = list.filter((c) => c.state !== 'operational')
   return (
-    <NavLink to="/system" className="group mx-3 mb-3 block shrink-0 rounded-lg px-3 py-2.5 hover:bg-raise [@media(max-height:780px)]:hidden">
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-xs font-medium text-dim group-hover:text-fg">{bad.length ? `${bad.length} network${bad.length > 1 ? 's' : ''} need a look` : 'All networks up'}</p>
-        <span className="flex -space-x-1">
-          {list.map((c) => (
-            <span key={c.name} className={cx('size-2.5 rounded-full ring-2 ring-ink', c.state === 'down' ? 'bg-dot-bad' : c.state === 'degraded' ? 'bg-dot-warn' : 'bg-dot-ok')} />
-          ))}
-        </span>
-      </div>
-      <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-faint">
-        {list.map((c) => (
-          <li key={c.name} title={`${c.name}: ${c.state}. ${c.detail}`} className={cx(c.state === 'down' ? 'text-bad' : c.state === 'degraded' && 'text-warn')}>
-            {c.name.replace(/ RPC$/, '').replace('Stellar Horizon', 'Horizon')}
-          </li>
-        ))}
+    <NavLink to="/system" className="block rounded-xl px-3 py-3 hover:bg-rail-raise [@media(max-height:640px)]:hidden">
+      <p className={cx('text-xs font-medium', bad.length ? 'text-dot-warn' : 'text-rail-dim')}>{bad.length ? `${bad.length} network${bad.length > 1 ? 's' : ''} need a look` : 'All networks up'}</p>
+      <ul className="mt-2.5 flex flex-wrap gap-2.5">
+        {list.map((c) => {
+          const name = c.name.replace(/ RPC$/, '').replace(/^Stellar Horizon$/, 'Horizon')
+          return (
+            <li key={c.name} title={`${c.name}: ${c.state}. ${c.detail}`} className="relative grid size-6">
+              <NetworkLogo network={name === 'Horizon' ? 'stellar' : name} className={cx('size-6', c.state === 'down' && 'opacity-50')} />
+              <span className={cx('absolute -right-1 -bottom-1 size-2.5 rounded-full ring-2 ring-rail', c.state === 'down' ? 'bg-dot-bad' : c.state === 'degraded' ? 'bg-dot-warn' : 'bg-dot-ok')} />
+              <span className="sr-only">
+                {c.name}: {c.state}
+              </span>
+            </li>
+          )
+        })}
       </ul>
     </NavLink>
   )
 }
 
-type Item = { to: string; label: string; group: string }
+type Item = { to: string; label: string; group: string; icon: typeof Users }
 
 export default function Shell() {
   const { resources, email, role, network } = useAdmin()
@@ -99,10 +104,25 @@ export default function Shell() {
   useEffect(() => setMenu(false), [loc.pathname])
 
   const has = useMemo(() => new Set(resources.map((r) => r.key)), [resources])
-  const nav = NAV.filter((g) => !g.to.startsWith('/r/') || has.has(g.to.slice(3)))
-  const at = here.startsWith('/users/') ? '/r/users' : here
-  const section = nav.find((g) => g.to === at)
-  const items: Item[] = nav.map((g) => ({ to: g.to, label: g.label, group: g.group || g.label }))
+  const nav = NAV.map((g) => ({ ...g, pages: g.pages.filter((p) => !p.to.startsWith('/r/') || has.has(p.to.slice(3))) })).filter((g) => g.pages.length)
+  const at = here.startsWith('/users/') ? '/r/users' : here.startsWith('/developers/') ? '/developers' : here
+  const section = nav.find((g) => g.pages.some((p) => p.to === at))
+  const items: Item[] = nav.flatMap((g) => g.pages.map((p) => ({ to: p.to, label: p.label, group: g.label, icon: g.icon })))
+  const tabs = section && section.pages.length > 1 ? section.pages : null
+  const tabRow = (cls: string) =>
+    tabs && (
+      <nav aria-label={section!.label} className={cx('flex items-stretch gap-6 overflow-x-auto [scrollbar-width:none]', cls)}>
+        {tabs.map((p) => {
+          const on = p.to === at
+          return (
+            <NavLink key={p.to} to={p.to} end ref={on ? (el) => el?.scrollIntoView({ block: 'nearest', inline: 'center' }) : undefined} aria-current={on ? 'page' : undefined} className={cx('relative flex shrink-0 items-center text-sm transition-colors', on ? 'font-semibold text-fg' : 'font-medium text-dim hover:text-fg')}>
+              {p.label}
+              {on && <span aria-hidden className="absolute inset-x-0 bottom-0 h-[3px] rounded-t-full bg-acid" />}
+            </NavLink>
+          )
+        })}
+      </nav>
+    )
   const [narrow, setNarrow] = useState(() => localStorage.getItem('klyro.admin.slim') === '1')
   const slim = narrow && !menu
   const fold = () => (localStorage.setItem('klyro.admin.slim', narrow ? '0' : '1'), setNarrow(!narrow))
@@ -128,21 +148,21 @@ export default function Shell() {
   // Who is signed in, the theme and signing out: one menu in the top bar.
   const account = (
     <details className="relative">
-      <summary aria-label="Your account" className="grid size-9 cursor-pointer list-none place-items-center rounded-full border border-line-strong bg-raise text-[13px] font-bold text-fg">
+      <summary aria-label="Your account" className="grid size-9 cursor-pointer list-none place-items-center rounded-full border border-line-strong bg-raise text-sm font-bold text-fg">
         {(email?.[0] ?? '?').toUpperCase()}
       </summary>
-      <div className="absolute right-0 z-40 mt-2 w-64 rounded-xl border border-line bg-panel p-1.5 text-[13px] text-fg shadow-[var(--k-shadow-3)]">
-        <div className="border-b border-line px-3 py-2">
+      <div className="absolute right-0 z-40 mt-2 w-72 rounded-3xl bg-panel p-2 text-[15px] ring-1 ring-line text-fg shadow-[var(--k-shadow-3)]">
+        <div className="px-4 pt-3 pb-3">
           <p className="truncate font-semibold" title={email}>
             {email}
           </p>
           <p className="text-xs text-dim capitalize">{role}</p>
         </div>
-        <button onClick={() => setDark(!dark)} className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left hover:bg-raise">
+        <button onClick={() => setDark(!dark)} className="flex h-12 w-full items-center gap-3 rounded-2xl px-4 text-left hover:bg-raise">
           {dark ? <Sun className="size-4 text-dim" /> : <Moon className="size-4 text-dim" />}
           {dark ? 'Light theme' : 'Dark theme'}
         </button>
-        <button onClick={signOut} className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-bad hover:bg-bad/10">
+        <button onClick={signOut} className="flex h-12 w-full items-center gap-3 rounded-2xl px-4 text-left text-bad hover:bg-bad/10">
           <LogOut className="size-4" />
           Sign out
         </button>
@@ -150,63 +170,42 @@ export default function Shell() {
     </details>
   )
 
-  /** The sidebar. In the phone drawer the rows are full-size touch targets and the list scrolls. */
+  /** The rail. In the phone drawer the rows are the same, always wide. */
   const railOf = (drawer: boolean) => (
-    <div className="flex h-full flex-col border-r border-line bg-ink">
-      <div className={cx('flex h-16 shrink-0 items-center gap-2.5 px-5', slim && 'justify-center px-0', drawer && 'pr-14')}>
-        <img src="/favicon.svg" alt="" className="size-7 shrink-0" />
+    <div className="flex h-full flex-col bg-rail text-rail-fg">
+      <div className={cx('flex h-[4.5rem] shrink-0 items-center gap-3 px-6', slim && 'justify-center px-0', drawer && 'pr-14')}>
+        <img src="/favicon.svg" alt="" className="size-9 shrink-0" />
         {!slim && (
-          <p className="flex items-baseline gap-1.5">
-            <span className="font-display text-lg font-semibold tracking-tight">Klyro</span>
-            <span className="text-xs font-medium text-faint">Admin</span>
+          <p className="leading-tight">
+            <span className="block font-display text-lg font-semibold tracking-tight">Klyro</span>
+            <span className={cx('block text-xs', network && network !== 'mainnet' ? 'font-semibold text-dot-warn' : 'text-rail-dim')}>{!network || network === 'mainnet' ? 'Admin' : `Admin on ${network}`}</span>
           </p>
         )}
-        {!slim && network && (
-          <span title={`Connected to ${network}`} className={cx('ml-auto flex items-center gap-1.5 text-[11px] font-semibold capitalize', network === 'mainnet' ? 'text-mint' : 'text-warn')}>
-            <span className={cx('size-1.5 rounded-full', network === 'mainnet' ? 'bg-dot-ok' : 'bg-dot-warn')} />
-            {network}
-          </span>
-        )}
       </div>
-      <nav aria-label="Admin" className={cx('flex min-h-0 flex-1 flex-col px-3 pb-2', drawer ? 'gap-4 overflow-y-auto overscroll-contain' : 'gap-[min(1rem,1.4dvh)] overflow-hidden')}>
-        {[...new Set(nav.map((g) => g.group))].map((group) => (
-          <div key={group}>
-            {group && !slim && <p className="px-3 pb-1 text-[11px] leading-4 font-semibold tracking-wider text-faint uppercase">{group}</p>}
-            {group && slim && <div className="mx-auto mb-1 h-px w-6 bg-line" />}
-            <ul className="flex flex-col gap-px">
-              {nav
-                .filter((g) => g.group === group)
-                .map((g) => {
-                  const on = g === section
-                  return (
-                    <li key={g.label}>
-                      <NavLink
-                        to={g.to}
-                        end
-                        title={g.label}
-                        aria-current={on ? 'page' : undefined}
-                        className={cx(
-                          'relative flex items-center gap-3 rounded-lg px-3 text-sm leading-none transition-colors',
-                          drawer ? 'h-11' : 'h-[clamp(1.5rem,3.6dvh,2.25rem)]',
-                          on ? 'bg-panel font-semibold text-fg shadow-[var(--k-shadow-1)] ring-1 ring-line' : 'font-medium text-dim hover:bg-raise/70 hover:text-fg',
-                          slim && 'justify-center px-0',
-                        )}
-                      >
-                        {on && <span aria-hidden className="absolute inset-y-2 left-0 w-[3px] rounded-r-full bg-acid" />}
-                        <g.icon className={cx('size-[17px] shrink-0', on ? 'text-acid-ink' : 'text-faint')} strokeWidth={on ? 2.25 : 1.75} />
-                        {!slim && <span className="flex-1 truncate">{g.label}</span>}
-                        {!slim && g.label === 'Inbox' && !!waiting && <span className="min-w-5 rounded-full bg-acid px-1.5 text-center text-[11px] leading-5 font-bold text-on-acid num">{waiting}</span>}
-                        {slim && g.label === 'Inbox' && !!waiting && <span className="absolute top-1 right-2 size-2 rounded-full bg-acid" />}
-                      </NavLink>
-                    </li>
-                  )
-                })}
-            </ul>
-          </div>
-        ))}
+      <nav aria-label="Admin" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3">
+        <ul className="flex flex-col gap-1">
+          {nav.map((g) => {
+            const on = g === section
+            const n = g.label === 'Inbox' ? waiting : null
+            return (
+              <li key={g.label}>
+                <NavLink
+                  to={g.pages[0]!.to}
+                  title={g.label}
+                  aria-current={on ? 'true' : undefined}
+                  className={cx('relative flex h-11 items-center gap-3.5 rounded-xl px-3 text-[15px] transition-colors', on ? 'bg-rail-raise font-semibold text-rail-fg' : 'font-medium text-rail-dim hover:bg-rail-raise/60 hover:text-rail-fg', slim && 'justify-center px-0')}
+                >
+                  <g.icon className={cx('size-5 shrink-0', on && 'text-acid')} strokeWidth={on ? 2.25 : 1.75} />
+                  {!slim && <span className="flex-1 truncate">{g.label}</span>}
+                  {!!n && (slim ? <span className="absolute top-2 right-3 size-2.5 rounded-full bg-acid ring-2 ring-rail" /> : <span className="min-w-6 rounded-full bg-acid px-1.5 text-center text-xs leading-6 font-bold text-on-acid num">{n}</span>)}
+                </NavLink>
+              </li>
+            )
+          })}
+        </ul>
       </nav>
-      {!slim && !drawer && (
-        <div className="border-t border-line pt-2">
+      {!slim && (
+        <div className="shrink-0 border-t border-rail-line p-3">
           <Networks />
         </div>
       )}
@@ -214,28 +213,29 @@ export default function Shell() {
   )
 
   return (
-    <div className={cx('min-h-dvh lg:grid', narrow ? 'lg:grid-cols-[4.5rem_minmax(0,1fr)]' : 'lg:grid-cols-[16rem_minmax(0,1fr)]')}>
+    <div className={cx('min-h-dvh lg:grid', narrow ? 'lg:grid-cols-[5rem_minmax(0,1fr)]' : 'lg:grid-cols-[15.5rem_minmax(0,1fr)]')}>
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-panel focus:px-3 focus:py-2 focus:shadow-lg">
         Skip to content
       </a>
       <aside className="sticky top-0 hidden h-dvh lg:block">{railOf(false)}</aside>
 
       {/* Phones and tablets: a slim bar, and the rail as a drawer. */}
-      <header className="sticky top-0 z-30 flex h-12 items-center gap-2 border-b border-line bg-panel/90 px-3 backdrop-blur lg:hidden">
-        <button onClick={() => setMenu(true)} aria-label="Open menu" className="grid size-9 place-items-center rounded-md text-dim hover:bg-raise hover:text-fg">
+      <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-line bg-panel px-3 lg:hidden">
+        <button onClick={() => setMenu(true)} aria-label="Open menu" className="grid size-10 place-items-center rounded-full text-dim hover:bg-raise hover:text-fg">
           <Menu className="size-5" />
         </button>
         <img src="/favicon.svg" alt="" className="size-6" />
-        <span className="font-display text-[14px] font-semibold">Klyro Admin</span>
-        <button onClick={() => setJump(true)} aria-label="Jump to" className="ml-auto grid size-9 place-items-center rounded-md text-dim hover:bg-raise hover:text-fg">
+        <span className="font-display text-[15px] font-semibold">Klyro Admin</span>
+        <button onClick={() => setJump(true)} aria-label="Jump to" className="ml-auto grid size-10 place-items-center rounded-full text-dim hover:bg-raise hover:text-fg">
           <Search className="size-4.5" />
         </button>
-        <NavLink to="/inbox" aria-label={`Inbox${waiting ? `, ${waiting} waiting` : ''}`} className="relative grid size-9 place-items-center rounded-md text-dim hover:bg-raise hover:text-fg">
+        <NavLink to="/inbox" aria-label={`Inbox${waiting ? `, ${waiting} waiting` : ''}`} className="relative grid size-10 place-items-center rounded-full text-dim hover:bg-raise hover:text-fg">
           <Inbox className="size-4.5" />
           {!!waiting && <span className="absolute top-1 right-1 size-2 rounded-full bg-acid" />}
         </NavLink>
         {account}
       </header>
+      {tabRow('h-11 border-b border-line bg-panel px-4 lg:hidden')}
       {menu && (
         <div className="fixed inset-0 z-50 lg:hidden">
           <div className="absolute inset-0 bg-black/50" onClick={() => setMenu(false)} />
@@ -249,24 +249,17 @@ export default function Shell() {
       )}
 
       <div className="min-w-0">
-        <header className="sticky top-0 z-30 hidden h-16 items-center gap-3 border-b border-line bg-ink/90 px-12 text-sm backdrop-blur lg:flex">
-          <button onClick={fold} aria-label={narrow ? 'Widen the sidebar' : 'Collapse the sidebar'} className="-ml-6 grid size-8 shrink-0 place-items-center rounded-md text-dim hover:bg-raise hover:text-fg">
-            <PanelLeft className="size-4" />
+        <header className="sticky top-0 z-30 hidden h-[4.5rem] items-stretch gap-4 border-b border-line bg-ink pr-8 pl-5 text-sm lg:flex xl:pr-10">
+          <button onClick={fold} aria-label={narrow ? 'Widen the sidebar' : 'Collapse the sidebar'} className="grid size-9 shrink-0 place-items-center self-center rounded-lg text-dim hover:bg-raise hover:text-fg">
+            <PanelLeft className="size-[18px]" />
           </button>
-          <nav aria-label="Breadcrumb" className="min-w-0 flex-1 truncate text-dim">
-            {crumb(here, items).map((c, i, all) => (
-              <span key={c}>
-                {i > 0 && <span className="px-2 text-faint">/</span>}
-                <span className={cx(i === all.length - 1 && 'font-semibold text-fg')}>{c}</span>
-              </span>
-            ))}
-          </nav>
-          <button onClick={() => setJump(true)} className="flex h-10 w-[min(26rem,40vw)] shrink-0 items-center gap-2.5 rounded-full border border-line-strong bg-panel px-4 text-dim hover:text-fg">
-            <Search className="size-4 text-faint" />
-            <span className="flex-1 text-left">Search users, transactions, apps</span>
-            <kbd className="rounded-md bg-panel px-1.5 text-xs font-semibold ring-1 ring-line">Ctrl K</kbd>
+          {tabRow('min-w-0 flex-1') || <span className="flex-1" />}
+          <button onClick={() => setJump(true)} aria-label="Search" className="flex h-10 shrink-0 items-center gap-2.5 self-center rounded-full border border-line-strong bg-panel px-3.5 text-dim hover:text-fg xl:w-72">
+            <Search className="size-4" />
+            <span className="hidden flex-1 text-left xl:block">Search anything</span>
+            <kbd className="hidden rounded-md bg-raise px-1.5 font-sans text-xs font-medium xl:block">Ctrl K</kbd>
           </button>
-          <div className="flex flex-1 items-center justify-end gap-2">
+          <div className="flex shrink-0 items-center gap-2 self-center">
             <NavLink to="/inbox" aria-label={`Inbox${waiting ? `, ${waiting} waiting` : ''}`} className="relative grid size-9 place-items-center rounded-full text-dim hover:bg-raise hover:text-fg">
               <Inbox className="size-4.5" />
               {!!waiting && <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-acid" />}
@@ -274,7 +267,7 @@ export default function Shell() {
             {account}
           </div>
         </header>
-        <main id="main" className="px-4 py-6 sm:px-6 lg:px-12 lg:py-8">
+        <main id="main" className="px-4 py-6 sm:px-6 lg:px-8 lg:py-9 xl:px-10">
           <div className="mx-auto max-w-[120rem]">
             <Boundary key={here}>
               <Suspense fallback={<Sk className="h-64 w-full rounded-xl" />}>
@@ -290,13 +283,7 @@ export default function Shell() {
   )
 }
 
-function crumb(path: string, items: Item[]) {
-  if (path.startsWith('/users/')) return ['Users', `${path.slice(7, 13)}…${path.slice(-6)}`]
-  const hit = items.find((i) => i.to === path)
-  return !hit ? [] : hit.group === hit.label ? [hit.label] : [hit.group, hit.label]
-}
-
-type Found = { to: string; label: string; hint: string }
+type Found = { to: string; label: string; hint: string; icon?: typeof Users }
 const HINT: Record<string, string> = { support: 'Support', users: 'User', events: 'Transaction', payments: 'Payment request', deposits: 'Deposit', cashout: 'Cash-out', onramp: 'Purchase', disputes: 'Dispute', merchants: 'Merchant', apps: 'App' }
 /** A found record: users open their page, the rest open their table filtered to the record. */
 function hit(key: string, r: Row): Found {
@@ -326,18 +313,18 @@ function Jump({ items, onClose }: { items: Item[]; onClose: () => void }) {
   const n = t.toLowerCase()
   const pages = items.filter((x) => !n || x.label.toLowerCase().includes(n) || x.group.toLowerCase().includes(n)).slice(0, t ? 6 : 12)
   const list: Found[] = [
-    ...(STELLAR_ADDR.test(t) ? [{ to: `/users/${t}`, label: `Open wallet ${t.slice(0, 6)}…${t.slice(-6)}`, hint: 'Wallet' }] : []),
+    ...(STELLAR_ADDR.test(t) ? [{ to: `/users/${t}`, label: `Open wallet ${t.slice(0, 6)}…${t.slice(-6)}`, hint: 'Wallet', icon: Users }] : []),
     ...found,
-    ...pages.map((x) => ({ to: x.to, label: x.label, hint: x.group })),
+    ...pages.map((x) => ({ to: x.to, label: x.label, hint: x.group === x.label ? '' : x.group, icon: x.icon })),
   ]
   useEffect(() => setI(0), [q])
   const go = (to: string) => (nav(to), onClose())
   return (
     <div className="fixed inset-0 z-[55] flex items-start justify-center px-4 pt-[12vh]" role="dialog" aria-modal aria-label="Jump to">
-      <div className="absolute inset-0 bg-black/40" onClick={onClose} />
-      <div className="relative w-full max-w-lg overflow-hidden rounded-xl border border-line bg-panel shadow-[var(--k-shadow-3)]">
-        <div className="flex items-center gap-2.5 border-b border-line px-4">
-          <Search className="size-4 text-faint" />
+      <div className="absolute inset-0 bg-[rgb(15_11_8/0.62)]" onClick={onClose} />
+      <div className="relative w-full max-w-xl overflow-hidden rounded-[28px] bg-panel shadow-[var(--k-shadow-3)]">
+        <div className="flex items-center gap-3.5 border-b border-line px-6">
+          <Search className="size-5 text-dim" />
           <input
             ref={ref}
             value={q}
@@ -351,20 +338,28 @@ function Jump({ items, onClose }: { items: Item[]; onClose: () => void }) {
             }}
             placeholder="Name, wallet, transaction hash, reference or page"
             aria-label="Jump to"
-            className="h-12 flex-1 bg-transparent text-[14px] placeholder:text-faint focus:outline-none"
+            className="h-16 min-w-0 flex-1 bg-transparent text-lg placeholder:text-faint focus:outline-none"
           />
-          <kbd className="rounded border border-line px-1.5 font-mono text-xs text-faint">Esc</kbd>
+          <button onClick={onClose} className="h-8 rounded-full bg-raise px-3 text-xs font-semibold text-dim hover:text-fg">Esc</button>
         </div>
-        <ul className="max-h-[50vh] overflow-y-auto p-1.5">
+        <ul className="max-h-[52vh] overflow-y-auto p-3">
           {list.map((x, k) => (
             <li key={x.to + x.label + k}>
               <button
                 onMouseEnter={() => setI(k)}
                 onClick={() => go(x.to)}
-                className={cx('flex h-10 w-full items-center gap-3 rounded-md px-3 text-left text-[13px]', k === i ? 'bg-raise text-fg' : 'text-dim')}
+                className={cx('flex h-13 w-full items-center gap-3.5 rounded-2xl px-3 text-left text-[15px]', k === i ? 'bg-raise text-fg' : 'text-fg')}
               >
+                {(() => {
+                  const Icon = x.icon ?? Search
+                  return (
+                    <span className={cx('grid size-9 shrink-0 place-items-center rounded-xl', k === i ? 'bg-acid text-on-acid' : 'bg-raise text-dim')}>
+                      <Icon className="size-[18px]" />
+                    </span>
+                  )
+                })()}
                 <span className="flex-1 truncate font-medium">{x.label}</span>
-                <span className="text-xs text-faint">{x.hint}</span>
+                <span className="text-sm text-dim">{x.hint}</span>
                 {k === i && <CornerDownLeft className="size-3.5 text-faint" />}
               </button>
             </li>
@@ -381,9 +376,9 @@ export function PageHead({ title, sub, crumb, children }: { title: ReactNode; su
   return (
     <div className="mb-5 flex flex-wrap items-end sm:mb-8 justify-between gap-4">
       <div className="min-w-0">
-        {crumb && <div className="mb-1.5 text-[12px] text-dim">{crumb}</div>}
-        <h1 className="font-display text-2xl leading-tight font-semibold tracking-tight [overflow-wrap:anywhere] sm:text-[28px]">{title}</h1>
-        {sub && <p className="mt-2 max-w-2xl text-base text-dim">{sub}</p>}
+        {crumb && <div className="mb-2 text-sm text-dim">{crumb}</div>}
+        <h1 className="font-display text-[28px] leading-[1.15] font-semibold tracking-[-0.03em] [overflow-wrap:anywhere] sm:text-4xl">{title}</h1>
+        {sub && <p className="mt-2.5 max-w-2xl text-[15px] text-dim">{sub}</p>}
       </div>
       {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
     </div>

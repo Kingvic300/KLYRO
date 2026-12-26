@@ -22,6 +22,7 @@ const Staff = lazy(() => import('./pages/Staff'))
 const ServerLog = lazy(() => import('./pages/ServerLog'))
 const ErrorLog = lazy(() => import('./pages/ErrorLog'))
 const Developers = lazy(() => import('./pages/Developers'))
+const DeveloperPage = lazy(() => import('./pages/Developer'))
 const Treasury = lazy(() => import('./pages/Treasury'))
 const Transactions = lazy(() => import('./pages/Transactions'))
 
@@ -70,6 +71,7 @@ function App() {
           <Route path="transactions/deposits" element={<Transactions key="deposits" view="deposits" />} />
           <Route path="transactions/bills" element={<Transactions key="bills" view="bills" />} />
           <Route path="developers" element={<Developers />} />
+          <Route path="developers/:owner" element={<DeveloperPage />} />
           <Route path="staff" element={<Staff />} />
           <Route path="system" element={<ServerLog />} />
           <Route path="errors" element={<ErrorLog />} />

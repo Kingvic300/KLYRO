@@ -17,7 +17,7 @@ export function StellarUpkeep() {
   const u = d.data
   if (u.at === null) {
     return (
-      <p className="mb-4 rounded-xl border border-line px-4 py-3 text-[13px] text-dim">
+      <p className="mb-4 rounded-xl border border-line px-4 py-3 text-sm text-dim">
         Stellar rent has not been checked yet. The check runs every hour once the server's background jobs are on.
       </p>
     )
@@ -28,7 +28,7 @@ export function StellarUpkeep() {
   return (
     <>
       {bad && (
-        <div className="mb-4 rounded-xl border border-bad/30 bg-bad/10 px-4 py-3 text-[13px] font-medium text-bad" role="alert">
+        <div className="mb-4 rounded-xl border border-bad/30 bg-bad/10 px-4 py-3 text-sm font-medium text-bad" role="alert">
           {short.length > 0 && <p>Stellar rent for {short.map((r) => r.name).join(', ')} is about to run out. If it does, every Klyro wallet stops working until it is restored.</p>}
           {u.paymaster.lowXlm && <p>The Stellar fee account is low on XLM. It pays the rent, so fund it now.</p>}
           {u.paymaster.lowUsdc && <p>The Stellar fee account is low on USDC.</p>}
@@ -37,21 +37,21 @@ export function StellarUpkeep() {
       <Card className="mb-4" title="Stellar rent and fee account" aside={<span className="text-xs text-dim">Checked {ago(u.at)}</span>}>
         <ul className="divide-y divide-line">
           {u.rent.map((r) => (
-            <li key={r.name} className="flex items-center justify-between gap-3 px-4 py-2.5 text-[13px]">
+            <li key={r.name} className="flex items-center justify-between gap-3 px-5 py-3 text-sm">
               <span>{r.name}</span>
               <span className={cx('font-semibold num', r.daysLeft === null || r.daysLeft < WARN_DAYS ? 'text-bad' : 'text-mint')}>{r.daysLeft === null ? 'Not found' : `${r.daysLeft} days left`}</span>
             </li>
           ))}
-          <li className="flex items-center justify-between gap-3 px-4 py-2.5 text-[13px]">
+          <li className="flex items-center justify-between gap-3 px-5 py-3 text-sm">
             <span>Fee account XLM</span>
             <span className={cx('font-semibold num', u.paymaster.lowXlm && 'text-bad')}>{u.paymaster.xlm}</span>
           </li>
-          <li className="flex items-center justify-between gap-3 px-4 py-2.5 text-[13px]">
+          <li className="flex items-center justify-between gap-3 px-5 py-3 text-sm">
             <span>Fee account USDC</span>
             <span className={cx('font-semibold num', u.paymaster.lowUsdc && 'text-bad')}>{u.paymaster.usdc}</span>
           </li>
         </ul>
-        <div className="flex flex-wrap items-center gap-2 border-t border-line px-4 py-3 text-xs text-dim">
+        <div className="flex flex-wrap items-center gap-2 border-t border-line px-5 py-3.5 text-sm text-dim">
           <span>Fund it by sending XLM to</span>
           <CopyText value={u.paymaster.address} display={`${u.paymaster.address.slice(0, 6)}…${u.paymaster.address.slice(-6)}`} />
         </div>
