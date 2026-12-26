@@ -1,0 +1,77 @@
+/** Reviews and sends one payment from the wallet's own Base, Monad or Ethereum account, on that network. Used by Send. */
+import { useEffect, useState } from 'react'
+import { evmWallet, sendEvm, type EvmAsset, type EvmNetwork, type EvmPrepared } from '../lib/stellar'
+import { useStore } from '../lib/store'
+import { refreshChainBalances } from './ChainBalances'
+import { Spin } from './Spin'
+import { toast } from './Toast'
+import { Button, Panel, SkeletonLines } from './ui'
+
+/** `forWhom`: who the money ends up with, when `to` is only a bridge's deposit address. */
+export function EvmPay({ network, to, asset, amount, forWhom, onSent, onCancel }: { network: EvmNetwork; to: string; asset: EvmAsset; amount: string; forWhom?: string; onSent: (r: { hash: string; explorer: string }) => void; onCancel: () => void }) {
+  const rec = useStore((s) => s.account?.passkey ?? s.stellarPasskey)
+  const wallet = useStore((s) => s.stellar?.address)
+  const [review, setReview] = useState<EvmPrepared | null>(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    if (!rec || !wallet) return
+    if (rec.kind === 'browser') return setError(`Sending from ${network.name} needs fingerprint or face sign-in. This device uses a browser key.`)
+    let live = true
+    evmWallet.prepare({ wallet, publicKey: rec.publicKey, network: network.id, to, asset, amount }).then((p) => live && setReview(p), (e: Error) => live && setError(e.message))
+    return () => {
+      live = false
+    }
+  }, [rec, wallet, network, to, asset, amount])
+  const confirm = async () => {
+    if (!review) return
+    setBusy(true)
+    try {
+      const r = await sendEvm(review, { network, to, asset, amount })
+      refreshChainBalances()
+      onSent(r)
+    } catch (e) {
+      // The prepared payment is used up either way: a new one has to be reviewed.
+      toast.error('Not sent', (e as Error).message)
+      onCancel()
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Panel label={`Send from ${network.name}`}>
+      <div className="space-y-3 p-5 text-sm">
+        {error ? (
+          <p role="alert" className="text-bad">{error}</p>
+        ) : !review ? (
+          <SkeletonLines lines={3} />
+        ) : (
+          <>
+            <p className="font-medium">{review.preview.title}</p>
+            {forWhom ? <p>{forWhom}</p> : <p className="font-mono text-xs break-all">{to}</p>}
+            <p className="text-dim">
+              Network fee: {review.preview.fee.amount} {review.preview.fee.asset} (about ${review.preview.fee.usd.toFixed(review.preview.fee.usd < 0.1 ? 3 : 2)}), on top of the amount.
+            </p>
+            {review.preview.risks.map((r) => (
+              <p key={r.code} className={r.level === 'block' ? 'text-bad' : 'text-warn'}>
+                {r.title}: {r.explain}
+              </p>
+            ))}
+            <p className="text-xs text-warn">Once sent, this can't be cancelled. Your Klyro spending limits and lock do not apply on {network.name}.</p>
+          </>
+        )}
+        <div className="flex gap-2">
+          <Button variant="quiet" disabled={busy} onClick={onCancel}>
+            Cancel
+          </Button>
+          {!error && (
+            <Button variant="primary" className="flex-1" disabled={busy || !review || review.blocked} onClick={confirm}>
+              {busy && <Spin className="size-4" />}
+              {review?.blocked ? 'Blocked' : 'Confirm with fingerprint or face'}
+            </Button>
+          )}
+        </div>
+      </div>
+    </Panel>
+  )
+}

@@ -19,7 +19,7 @@ import { evmNet, walletAddressOf } from '../gateway/evm-wallet'
 import { identityOf } from './identity.service'
 
 /** Wallet accounts besides Stellar that can pay the bridge themselves, and what they pay in. */
-const ORIGIN_ASSETS = { sui: ['SUI', 'USDC'], starknet: ['USDC', 'STRK', 'ETH'], base: ['USDC'], monad: ['USDC'] } as const
+const ORIGIN_ASSETS = { sui: ['SUI', 'USDC'], starknet: ['USDC', 'STRK', 'ETH'], base: ['USDC', 'ETH'], monad: ['USDC', 'MON'] } as const
 type OtherOrigin = keyof typeof ORIGIN_ASSETS
 const ORIGIN_NAME: Record<OtherOrigin, string> = { sui: 'Sui', starknet: 'Starknet', base: 'Base', monad: 'Monad' }
 
@@ -82,7 +82,7 @@ export class BridgeService {
     const { destinations, all } = await catalog(ctx)
     // Each wallet account that can pay the bridge, with the tokens 1Click takes from it.
     const origins = [{ chain: 'stellar', assets: ['USDC', 'XLM'] as string[] }]
-    // Base and Monad are paid from the EVM send screen, not the Stellar cross-chain screen, so they are listed apart.
+    // Base and Monad are paid from the EVM send screen, not the Stellar cross-chain screen, so they are listed apart for older apps.
     const evmOrigins: { chain: string; assets: string[] }[] = []
     for (const chain of Object.keys(ORIGIN_ASSETS) as OtherOrigin[]) {
       if (originOff(ctx, chain)) continue
@@ -104,7 +104,7 @@ export class BridgeService {
         /** A price only: nothing is created, so a screen can show it as the amount changes. */
         dry: z.boolean().default(false),
         from: z.enum(['stellar', 'sui', 'starknet', 'base', 'monad']).default('stellar'),
-        asset: z.enum(['USDC', 'XLM', 'SUI', 'STRK', 'ETH']),
+        asset: z.enum(['USDC', 'XLM', 'SUI', 'STRK', 'ETH', 'MON']),
         amount: z.string().regex(/^\d{1,12}(\.\d{1,18})?$/),
         destAsset: z.string().max(200),
         recipient: z.string().max(200).transform(cleanAddress),

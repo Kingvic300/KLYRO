@@ -21,6 +21,7 @@ vi.mock('../../src/service/stellar/bridge', async (orig) => ({
     all: [
       { assetId: 'nep141:base-usdc', blockchain: 'base', symbol: 'USDC', decimals: 6 },
       { assetId: 'nep141:monad-usdc', blockchain: 'monad', symbol: 'USDC', decimals: 6 },
+      { assetId: 'monad-mon', blockchain: 'monad', symbol: 'MON', decimals: 18 },
     ],
   }),
 }))
@@ -65,9 +66,15 @@ describe('bridging from the Base and Monad wallet', () => {
     expect(inserts.length).toBe(1)
     expect(inserts[0]).toContain('monad')
   })
-  it('only takes USDC from an EVM wallet, and refuses the same chain', async () => {
+  it('takes MON from Monad, in its own 18 decimals', async () => {
+    const r: any = await ask({ from: 'monad', asset: 'MON', amount: '2.5' })
+    expect(oc.mock.calls[0]![2].body).toMatchObject({ originAsset: 'monad-mon', amount: '2500000000000000000' })
+    expect(r.pay).toMatchObject({ chain: 'monad', asset: 'MON', amount: '2.5' })
+  })
+  it('takes only the coin of that network or USDC, and refuses the same chain', async () => {
     await expect(ask({ asset: 'XLM' })).rejects.toThrow()
-    await expect(ask({ asset: 'SUI' })).rejects.toThrow(/USDC from Base/)
+    await expect(ask({ asset: 'SUI' })).rejects.toThrow(/USDC, ETH from Base/)
+    await expect(ask({ asset: 'MON' })).rejects.toThrow(/USDC, ETH from Base/)
     await expect(svc.postAccountsByAddressBridge(WALLET, body({ from: 'base', asset: 'USDC', amount: '5', destAsset: 'nep141:sol-usdc', recipient: 'nope' }))).rejects.toThrow(/Solana address/)
   })
   it('refuses a deposit address that is not an EVM address, and an unknown wallet', async () => {

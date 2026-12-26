@@ -38,11 +38,11 @@ import { ownAddressFor } from '../../lib/ownAddress'
 const GNO_ADDRESS = /^g1[0-9a-z]{38}$/
 
 /** Send was the same flow as Pay under another name: old links land on Pay with their details. */
-/** Cross-chain's name for the chain an address belongs to (EVM goes to Base; the network can be changed there). A Bitcoin address is sent to through the bridge: USDC or XLM leaves, BTC arrives. */
+/** Cross-chain's name for the chain an address belongs to ('' for an EVM address, which is good on all of them: Send starts on the one holding your money, and it can be changed there). A Bitcoin address is sent to through the bridge: USDC or XLM leaves, BTC arrives. */
 function bridgeChainOf(text: string): string | null {
   const ids = detectChains(text).filter((c) => c !== 'stellar' && c !== 'starknet')
   if (!ids.length) return null
-  if (ids.includes('base')) return 'base'
+  if (ids.includes('base')) return ''
   const id = ids[0]
   return ({ solana: 'sol', bnb: 'bsc', bitcoin: 'btc' } as Record<string, string>)[id] ?? id
 }
@@ -269,7 +269,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
     const r = parsePayment(t)
     // An address on another chain: Klyro bridges it there, so hand it to the cross-chain send with the address in.
     const elsewhere = r.ok ? null : bridgeChainOf(t)
-    if (elsewhere) return setCross({ to: t, chain: params.get('chain') || elsewhere })
+    if (elsewhere !== null) return setCross({ to: t, chain: params.get('chain') || elsewhere })
     if (!r.ok) {
       // GNOT is sent from the Gno wallet, which opens with the address filled in.
       if (GNO_ADDRESS.test(t)) return nav(`/app/gno?to=${t}`)
