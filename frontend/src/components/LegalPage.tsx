@@ -5,9 +5,11 @@ import type { Block, LegalDoc } from '../lib/legal'
 
 export function LegalPage({ doc, other, providers }: { doc: LegalDoc; other: { label: string; href: string }; providers?: ReactNode }) {
   const date = new Date(`${doc.updated}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
-  // The browser looks for the section before the page has drawn it, so a link such as /terms#providers is followed here.
+  // The browser looks for the section before the page has drawn it, so a link such as /terms#providers is followed here,
+  // once the fonts are in: they change how tall the text above it is.
   useEffect(() => {
-    document.getElementById(location.hash.slice(1))?.scrollIntoView()
+    const id = location.hash.slice(1)
+    if (id) void document.fonts.ready.then(() => document.getElementById(id)?.scrollIntoView({ behavior: 'instant' }))
   }, [])
   const contents = doc.sections.map((s) => (
     <li key={s.id}>
