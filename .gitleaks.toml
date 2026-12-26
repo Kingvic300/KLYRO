@@ -1,4 +1,4 @@
-# Secret scan settings for CI (safety.yml). Default rules, plus the throwaway test fixtures below.
+# Secret scan settings for CI (safety.yml). Default rules, plus the exceptions below.
 [extend]
 useDefault = true
 
@@ -8,4 +8,8 @@ paths = [
   '''(^|/)test/''',
   '''\.example$''',
   '''(^|/)docs/''',
+]
+# Circle's CCTP TokenMessengerV2: a public contract address, the same on every EVM network (sdk/src/verify-evm.ts).
+regexes = [
+  '''^0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d$''',
 ]
