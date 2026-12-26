@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { Keypair } from '@stellar/stellar-sdk'
 import { encodeFunctionData, parseAbi, parseUnits, type Address, type Hex } from 'viem'
 import { entryPoint06Address, getUserOperationHash } from 'viem/account-abstraction'
-import { CCTP_EVM, CCTP_STELLAR_DOMAIN, CCTP_STELLAR_FORWARDER, cctpBurnCalls, cctpContractBytes32, cctpForwarderHook, checkEvmBurn, checkEvmOwners, checkEvmSend, checkEvmSwapBurn, EVM_DEX, swapToUsdcCall } from '@klyro/sdk/verify/evm'
+import { CCTP_EVM, CCTP_STELLAR_DOMAIN, CCTP_STELLAR_FORWARDER, cctpBurnCalls, cctpContractBytes32, cctpForwarderHook, checkEvmBurn, checkEvmOwners, checkEvmSend, checkEvmSwapBurn, checkEvmKyberSwap, checkKyberSwap, KYBER_USDC, EVM_DEX, KYBER_NATIVE, KYBER_ROUTER, kyberSwapCalls, swapToUsdcCall } from '@klyro/sdk/verify/evm'
 import { addressOwner, ownerSync, transferCall, WALLET_ABI, type EvmNet } from '../../src/gateway/evm-wallet'
 
 const addr = (c: string) => `0x${c.repeat(40)}` as Address
@@ -186,5 +186,57 @@ describe('checkEvmSwapBurn (MON or ETH to USDC on Stellar in one operation)', ()
   it('uses the addresses Uniswap publishes', () => {
     expect(EVM_DEX[143]!.router).toBe('0xfe31f71c1b106eac32f1a19239c9a9a72ddfb900')
     expect(EVM_DEX[8453]!.router).toBe('0x2626664c2603336E57B271c5C0b26F421741e481')
+  })
+})
+
+/* ----------------------------------------------------------------------- USDC to MON through KyberSwap */
+const KYBER_ABI = parseAbi([
+  'struct D { address srcToken; address dstToken; address[] srcReceivers; uint256[] srcAmounts; address[] feeReceivers; uint256[] feeAmounts; address dstReceiver; uint256 amount; uint256 minReturnAmount; uint256 flags; bytes permit; }',
+  'struct X { address callTarget; address approveTarget; bytes targetData; D desc; bytes clientData; }',
+  'function swap(X execution) payable returns (uint256, uint256)',
+])
+const NET = parseUnits('999.95', 6)
+const kyberData = (over: object = {}): Hex =>
+  encodeFunctionData({ abi: KYBER_ABI, functionName: 'swap', args: [{ callTarget: addr('7'), approveTarget: addr('0'), targetData: '0x1234', clientData: '0x', desc: { srcToken: monad.usdc, dstToken: KYBER_NATIVE, srcReceivers: [addr('7')], srcAmounts: [NET], feeReceivers: [], feeAmounts: [], dstReceiver: me, amount: NET, minReturnAmount: parseUnits('110000', 18), flags: 512n, permit: '0x', ...over } }] })
+const kyberCalls = (over: object = {}, amount = NET): Call[] => [...kyberSwapCalls(MONAD, amount, kyberData(over)).map((c) => ({ to: c.target, value: c.value, data: c.data })), fee()]
+const kyber = (calls: Call[], more: object = {}) => () => checkEvmKyberSwap({ chainId: MONAD, amount: '1000', minOut: '110000', fee: '0.05', owners: [owner('a'), owner('b')], sender: me, ...prepared(calls, undefined, MONAD), ...more })
+
+describe('checkEvmKyberSwap (USDC to MON on Monad)', () => {
+  it('accepts exactly the swap asked, the fee taken from inside it', () => {
+    expect(kyber(kyberCalls())).not.toThrow()
+    expect(kyber(kyberCalls({ minReturnAmount: parseUnits('111000', 18) }))).not.toThrow()
+  })
+  it('holds on every network, each with its own USDC only', () => {
+    for (const [id, token] of Object.entries(KYBER_USDC)) {
+      const go = (srcToken: Hex) => () => checkKyberSwap({ chainId: Number(id), data: kyberData({ srcToken }), amount: NET, minOut: parseUnits('110000', 18), wallet: me })
+      expect(go(token)).not.toThrow()
+      expect(go(addr('8'))).toThrow(/different coins/)
+      expect(kyberSwapCalls(Number(id), NET, '0x')[0]!.target).toBe(token)
+    }
+    expect(() => kyberSwapCalls(56, NET, '0x')).toThrow(/not available/)
+  })
+  it('refuses every term that could cost the person money', () => {
+    for (const [over, why] of [
+      [{ dstReceiver: mallory }, /someone else/],
+      [{ minReturnAmount: parseUnits('109999', 18) }, /less than the review/],
+      [{ dstToken: addr('8') }, /different coins/],
+      [{ srcToken: addr('8') }, /different coins/],
+      [{ amount: NET + 1n }, /different amount/],
+      [{ flags: 513n }, /terms/], // a partial fill: the minimum no longer holds
+      [{ flags: 514n }, /terms/],
+      [{ permit: '0x12' }, /terms/],
+      [{ feeReceivers: [mallory], feeAmounts: [1n] }, /terms/],
+    ] as const)
+      expect(kyber(kyberCalls(over)), String(why)).toThrow(why)
+  })
+  it('refuses another router, a larger approval, an extra call, a different fee or wallet', () => {
+    const [a, b, c] = kyberCalls() as [Call, Call, Call]
+    expect(kyber([a, { ...b, to: mallory }, c])).toThrow(/exactly what was asked/)
+    expect(kyber([kyberCalls({}, NET * 2n)[0]!, b, c])).toThrow(/exactly what was asked/)
+    expect(kyber([{ ...a, data: a.data.replace(KYBER_ROUTER.slice(2).toLowerCase(), mallory.slice(2)) as Hex }, b, c])).toThrow(/exactly what was asked/)
+    expect(kyber([a, b, c, usdc(mallory, '1')])).toThrow(/exactly a swap/)
+    expect(kyber([a, b, fee('0.06')])).toThrow(/fee differs/)
+    expect(kyber([a, { ...b, data: '0x12345678' }, c])).toThrow(/cannot be read/)
+    expect(kyber([a, b, c], { sender: mallory })).toThrow(/different wallet/)
   })
 })

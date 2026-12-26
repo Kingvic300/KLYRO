@@ -28,6 +28,12 @@ export class EvmWalletController {
     return this.w.config()
   }
 
+  /** What USDC buys of the network's own coin there now. */
+  @Get('swap/quote')
+  swapQuote(@Req() req: Request) {
+    return this.w.swapPrice(req)
+  }
+
   @Post('prepare')
   @HttpCode(200)
   prepare(@Req() req: Request) {

@@ -7,7 +7,7 @@
  */
 import { createPublicClient, createWalletClient, http, parseAbi, type Hex } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
-import { arbitrum, arbitrumSepolia, avalanche, avalancheFuji, base, baseSepolia, linea, lineaSepolia, mainnet as ethereum, optimism, optimismSepolia, polygon, polygonAmoy, sepolia, sonic, sonicTestnet, unichain, unichainSepolia, type Chain } from 'viem/chains'
+import { arbitrum, arbitrumSepolia, avalanche, avalancheFuji, base, baseSepolia, linea, lineaSepolia, mainnet as ethereum, monad, monadTestnet, optimism, optimismSepolia, polygon, polygonAmoy, sepolia, sonic, sonicTestnet, unichain, unichainSepolia, type Chain } from 'viem/chains'
 import type { Ctx } from '../configuration/context'
 
 /** Circle CCTP V2 contracts: the same addresses on every EVM chain (one set for mainnets, one for testnets). */
@@ -33,6 +33,8 @@ export const EVM_CCTP = {
   unichain: { name: 'Unichain', domain: 10, gas: { symbol: 'ETH', gecko: 'ethereum' }, mainnet: { chain: unichain, usdc: '0x078D782b760474a361dDA0AF3839290b0EF57AD6', explorer: 'https://uniscan.xyz' }, testnet: { chain: unichainSepolia, usdc: '0x31d0220469e10c4E71834a79b1f276d740d3768F', explorer: 'https://sepolia.uniscan.xyz' } },
   linea: { name: 'Linea', domain: 11, gas: { symbol: 'ETH', gecko: 'ethereum' }, mainnet: { chain: linea, usdc: '0x176211869cA2b568f2A7D4EE941E073a821EE1ff', explorer: 'https://lineascan.build' }, testnet: { chain: lineaSepolia, usdc: '0xFEce4462D57bD51A6A552365A011b95f0E16d9B7', explorer: 'https://sepolia.lineascan.build' } },
   sonic: { name: 'Sonic', domain: 13, gas: { symbol: 'S', gecko: 'sonic-3' }, mainnet: { chain: sonic, usdc: '0x29219dd400f2Bf60E5a23d13Be72B486D4038894', explorer: 'https://sonicscan.org' }, testnet: { chain: sonicTestnet, usdc: '0x0BA304580ee7c9a980CF72e55f5Ed2E9fd30Bc51', explorer: 'https://testnet.sonicscan.org' } },
+  // Checked on-chain the same way on 2026-12-26.
+  monad: { name: 'Monad', domain: 15, gas: { symbol: 'MON', gecko: 'monad' }, mainnet: { chain: monad, usdc: '0x754704Bc059F8C67012fEd69BC8A327a5aafb603', rpc: 'https://rpc.monad.xyz', explorer: 'https://monadscan.com' }, testnet: { chain: monadTestnet, usdc: '0x534b2f3A21130d7a60830c2Df862319e593943A3', explorer: 'https://testnet.monadscan.com' } },
 } as const satisfies Record<string, { name: string; domain: number; gas: { symbol: string; gecko: string }; mainnet: Side; testnet: Side }>
 export type EvmChain = keyof typeof EVM_CCTP
 export const EVM_CHAINS = Object.keys(EVM_CCTP) as EvmChain[]

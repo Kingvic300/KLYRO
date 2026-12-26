@@ -87,7 +87,7 @@ describe('cross-chain transfers', () => {
     expect(r.find((x) => x.protocol === 'cctp' && x.to === 'base')).toMatchObject({ available: true, nativeUsdc: true, etaSecs: null })
     expect(r.find((x) => x.to === 'stellar')).toMatchObject({ available: false })
     expect(r.find((x) => x.protocol === 'cctp' && x.to === 'ethereum')).toMatchObject({ available: false, reason: expect.stringMatching(/not switched on/) })
-    expect(r.filter((x) => x.protocol === 'cctp' && x.from === 'stellar').map((x) => x.to)).toEqual(['ethereum', 'avalanche', 'optimism', 'arbitrum', 'base', 'polygon', 'unichain', 'linea', 'sonic'])
+    expect(r.filter((x) => x.protocol === 'cctp' && x.from === 'stellar').map((x) => x.to)).toEqual(['ethereum', 'avalanche', 'optimism', 'arbitrum', 'base', 'polygon', 'unichain', 'linea', 'sonic', 'monad'])
     expect(r.filter((x) => x.protocol === 'near_intents').every((x) => !x.nativeUsdc)).toBe(true)
   })
 

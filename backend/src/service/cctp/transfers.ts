@@ -25,6 +25,7 @@ import { randomToken } from '../../utils/encoding'
 import { fromUnits, toUnits } from '../stellar/actions'
 import { refundToWallet } from '../stellar/deposits'
 import { event } from '../stellar/events'
+import { tellLanded } from '../stellar/push'
 import { stellarNet, tokens, type StellarDeployment } from '../stellar/net'
 import { DOMAIN, STELLAR_CCTP, attestation, burnFromStellar, evmBytes32, toCctp } from './cctp'
 import { CHAINS, bridgeOff } from '../stellar/bridge'
@@ -220,7 +221,7 @@ export async function createTransfer(ctx: Ctx, address: string, i: { to: string;
     `insert into cctp_transfers (id, address, network, from_chain, to_chain, recipient, amount, fee, network_fee, request_id, deadline) values ($1,$2,$3,'stellar',$4,$5,$6,$7,$8,$9,$10) returning *`,
     [id, address, n.name, chain, i.recipient.toLowerCase(), i.amount.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, ''), fee, gas, requestId, deadline],
   )
-  return { transfer: publicTransfer(rows[0], n), requestId, action: { type: 'transfer' as const, asset: 'USDC', to: n.paymaster.publicKey(), amount: total, memo: `To Base ${id}` } }
+  return { transfer: publicTransfer(rows[0], n), requestId, action: { type: 'transfer' as const, asset: 'USDC', to: n.paymaster.publicKey(), amount: total, memo: `To ${name} ${id}` } }
 }
 
 /** A send error after which the burn surely did not land (simulation, refused, failed or expired). */
@@ -310,8 +311,11 @@ async function advance(ctx: Ctx, n: StellarDeployment, w: EvmWallet, o: Record<s
 
 async function finish(ctx: Ctx, o: Record<string, any>, mintTx: string, mintedUnits: string) {
   const { rowCount } = await ctx.db.query(`update cctp_transfers set status = 'completed', mint_tx = $2, minted_units = $3, error = null, updated_at = now() where id = $1 and status <> 'completed'`, [o.id, mintTx, mintedUnits])
-  if (rowCount)
-    await event(ctx, { address: o.address, kind: 'cross_chain', title: `${fromUnits(BigInt(mintedUnits) * 10n)} USDC arrived on ${EVM_CCTP[o.to_chain as EvmChain]?.name ?? o.to_chain}`, detail: { transferId: o.id, recipient: o.recipient, mintTx }, txHash: o.burn_tx, status: 'confirmed' })
+  if (rowCount) {
+    const name = EVM_CCTP[o.to_chain as EvmChain]?.name ?? o.to_chain
+    void tellLanded(ctx, o.address, { id: o.id, title: `Your USDC is on ${name}`, body: `${fromUnits(BigInt(mintedUnits) * 10n)} USDC arrived. If you were swapping it, open Swap to finish.` })
+    await event(ctx, { address: o.address, kind: 'cross_chain', title: `${fromUnits(BigInt(mintedUnits) * 10n)} USDC arrived on ${name}`, detail: { transferId: o.id, recipient: o.recipient, mintTx }, txHash: o.burn_tx, status: 'confirmed' })
+  }
 }
 
 export { STELLAR_CCTP }

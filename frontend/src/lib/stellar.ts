@@ -1133,6 +1133,8 @@ export interface EvmNetwork {
   explorer: string
   /** USDC can be sent from this network to your own Stellar account through Circle (no bridge fee). */
   toStellar?: boolean
+  /** USDC there can be swapped to the network's own coin, in this wallet. */
+  toNative?: boolean
 }
 export interface EvmPrepared {
   id: string | null
@@ -1142,6 +1144,8 @@ export interface EvmPrepared {
   preview: { title: string; summary: string; risks: { level: 'info' | 'warn' | 'block'; code: string; title: string; explain: string }[]; fee: { amount: string; asset: string; usd: number } }
   /** A swap to USDC on the network itself: what is burned to Stellar, its pool, and the least and likeliest USDC. */
   swap?: { minOut: string; tier: number; least: string; expected: string }
+  /** USDC to the network's own coin: the least and likeliest amount. */
+  toNative?: { minOut: string; expected: string }
 }
 export interface EvmBurn {
   id: string
@@ -1159,7 +1163,9 @@ export interface EvmBurn {
 export const evmWallet = {
   config: () => call<{ enabled: boolean; networks?: EvmNetwork[] }>('GET', '/v1/evm/wallet/config'),
   home: (address: string) => call<{ address: string; networks: { id: string; name: string; deployed?: boolean; /** The recovery code's address there. */ recovery?: string | null; balances?: Record<string, string>; error?: string }[] }>('GET', `/v1/stellar/accounts/${address}/evm`, undefined, true),
-  prepare: (body: { wallet: string; publicKey: string; network: string; to?: string; asset: EvmAsset; amount: string; burn?: { recipient: string } }) => call<EvmPrepared>('POST', '/v1/evm/wallet/prepare', body),
+  prepare: (body: { wallet: string; publicKey: string; network: string; to?: string; asset: EvmAsset; amount: string; burn?: { recipient: string }; toNative?: true }) => call<EvmPrepared>('POST', '/v1/evm/wallet/prepare', body),
+  /** What USDC buys of the network's own coin there now. */
+  swapQuote: (network: string, amount: string) => call<{ asset: string; amountOut: string; minOut: string }>('GET', `/v1/evm/wallet/swap/quote?network=${network}&amount=${amount}`),
   submit: (id: string, publicKey: string, assertion: Record<string, string>) => call<{ hash: string; explorer: string }>('POST', '/v1/evm/wallet/submit', { id, publicKey, assertion }),
   /** USDC sent here from an EVM wallet through Circle, and where each one is. */
   burns: (address: string) => call<{ items: EvmBurn[] }>('GET', `/v1/stellar/accounts/${address}/evm/burns`, undefined, true),
@@ -1175,14 +1181,17 @@ export async function passkeyOwners(wallet: string): Promise<string[]> {
 
 /** Checks the operation on this device against what was asked and the passkeys on Stellar, then signs and sends it. */
 /** `burn`: USDC to this wallet's own Stellar account through Circle. The recipient is this device's own account, never the server's word. */
-export async function sendEvm(p: EvmPrepared, asked: { network: EvmNetwork; to?: string; asset: EvmAsset; amount: string; burn?: boolean; /** This wallet's address there, for a swap. */ from?: string }) {
+export async function sendEvm(p: EvmPrepared, asked: { network: EvmNetwork; to?: string; asset: EvmAsset; amount: string; burn?: boolean; /** USDC to the network's own coin. */ toNative?: boolean; /** This wallet's address there, for a swap. */ from?: string }) {
   const rec = myPasskey()
   const wallet = myAddress()
   if (!rec || !wallet) throw new StellarError('This device has no fingerprint or face sign-in for Klyro.', 'no_passkey', 400)
   if (!p.id || !p.challenge || !p.op) throw new StellarError('This request cannot be checked on this device. Update Klyro and try again.', 'unverifiable', 400)
-  const [{ checkEvmSend, checkEvmBurn, checkEvmSwapBurn }, owners] = await Promise.all([import('@klyro/sdk/verify/evm'), passkeyOwners(wallet)])
+  const [{ checkEvmSend, checkEvmBurn, checkEvmSwapBurn, checkEvmKyberSwap }, owners] = await Promise.all([import('@klyro/sdk/verify/evm'), passkeyOwners(wallet)])
   try {
-    if (asked.burn && asked.asset === 'native') {
+    if (asked.toNative) {
+      if (!p.toNative || !asked.from) throw new Error('This swap cannot be checked on this device. Nothing was signed.')
+      checkEvmKyberSwap({ op: p.op, chainId: asked.network.chainId, challenge: p.challenge, amount: asked.amount, minOut: p.toNative.minOut, fee: p.preview.fee.amount, sender: asked.from, owners })
+    } else if (asked.burn && asked.asset === 'native') {
       if (!p.swap || !asked.from) throw new Error('This swap cannot be checked on this device. Nothing was signed.')
       checkEvmSwapBurn({ op: p.op, chainId: asked.network.chainId, challenge: p.challenge, swap: asked.amount, amount: p.swap.minOut, tier: p.swap.tier, recipient: wallet, sender: asked.from, fee: p.preview.fee.amount, native: asked.network.native, owners })
     } else if (asked.burn) checkEvmBurn({ op: p.op, chainId: asked.network.chainId, challenge: p.challenge, amount: asked.amount, recipient: wallet, fee: p.preview.fee.amount, owners })

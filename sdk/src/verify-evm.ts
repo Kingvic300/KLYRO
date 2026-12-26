@@ -311,3 +311,90 @@ export function checkEvmSwapBurn(c: EvmSwapBurnCheck): void {
   const charge = payload[3]!
   if (charge.data !== '0x' || charge.value !== fee) fail('The fee differs from the one shown')
 }
+
+/* ------------------------------------------------------------- USDC to the network's coin, through KyberSwap */
+
+/** KyberSwap's router: MetaAggregationRouterV2, the same address on every network. */
+export const KYBER_ROUTER = '0x6131B5fae19EA4f9D964eAc0408E4408b66337b5' as Address
+/** Circle's USDC on each network Klyro swaps on this way. Every one was simulated on-chain on 2026-12-26. */
+export const KYBER_USDC: Record<number, Address> = {
+  1: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
+  10: '0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85',
+  137: '0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359',
+  143: '0x754704Bc059F8C67012fEd69BC8A327a5aafb603',
+  8453: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
+  42161: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831',
+  43114: '0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E',
+}
+/** How KyberSwap names a network's own coin. */
+export const KYBER_NATIVE = '0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE' as Address
+const KYBER = parseAbi([
+  'struct SwapDescription { address srcToken; address dstToken; address[] srcReceivers; uint256[] srcAmounts; address[] feeReceivers; uint256[] feeAmounts; address dstReceiver; uint256 amount; uint256 minReturnAmount; uint256 flags; bytes permit; }',
+  'struct SwapExecution { address callTarget; address approveTarget; bytes targetData; SwapDescription desc; bytes clientData; }',
+  'function swap(SwapExecution execution) payable returns (uint256 returnAmount, uint256 gasUsed)',
+])
+
+/** The two calls that swap `amount` USDC: approve the router for exactly that much, then KyberSwap's own call. */
+export function kyberSwapCalls(chainId: number, amount: bigint, data: Hex): { target: Address; value: bigint; data: Hex }[] {
+  const token = KYBER_USDC[chainId]
+  if (!token) throw new PayloadMismatch('Swapping this way is not available on that network. Nothing was signed.')
+  if (amount <= 0n) throw new PayloadMismatch('Nothing to swap. Nothing was signed.')
+  return [
+    { target: token, value: 0n, data: encodeFunctionData({ abi: APPROVE, functionName: 'approve', args: [KYBER_ROUTER, amount] }) },
+    { target: KYBER_ROUTER, value: 0n, data },
+  ]
+}
+
+/**
+ * Checks KyberSwap's call: `amount` USDC in, the network's coin out, to `wallet`, at least `minOut`. How it gets there (the pools)
+ * can't be read, and need not be: the router itself reverts the whole swap unless `wallet` ends up with `minReturnAmount` more.
+ * That guarantee is lost with a partial fill (flag 1), so it is refused, as are extra coins (flag 2), a permit and a third-party fee.
+ */
+export function checkKyberSwap(c: { chainId: number; data: Hex; amount: bigint; minOut: bigint; wallet: string }): void {
+  const token = KYBER_USDC[c.chainId]
+  if (!token) fail('Swapping this way is not available on that network')
+  let d
+  try {
+    d = decodeFunctionData({ abi: KYBER, data: c.data }).args[0].desc
+  } catch {
+    return fail('The swap cannot be read')
+  }
+  if (!same(d.srcToken, token!) || !same(d.dstToken, KYBER_NATIVE)) fail('The swap is between different coins')
+  if (!same(d.dstReceiver, c.wallet)) fail('The swap pays someone else')
+  if (d.amount !== c.amount) fail('The swap is for a different amount')
+  if (c.minOut <= 0n || d.minReturnAmount < c.minOut) fail('The swap could pay less than the review showed')
+  if ((d.flags & 3n) !== 0n || d.permit !== '0x' || d.feeReceivers.length || d.feeAmounts.length) fail('The swap has terms the review did not show')
+}
+
+export interface EvmKyberCheck {
+  op: Record<string, string>
+  chainId: number
+  challenge: string
+  /** All the USDC that leaves the wallet, the fee included, as asked. */
+  amount: string
+  /** The least of the network's coin the review showed. */
+  minOut: string
+  /** The fee the review showed, in USDC. */
+  fee: string
+  owners: string[]
+  sender: string
+}
+
+/** The operation must be exactly: approve KyberSwap for the amount less the fee, swap that much for at least `minOut` paid to this wallet, and pay the fee. */
+export function checkEvmKyberSwap(c: EvmKyberCheck): void {
+  const { sender, payload } = inspect(c)
+  const fee = parseUnits(c.fee, 6)
+  if (fee > parseUnits(EVM_MAX_FEE.USDC, 6)) fail('The USDC fee is too high')
+  const amount = parseUnits(c.amount, 6) - fee
+  if (payload.length !== 3) fail('The transaction is not exactly a swap and its fee')
+  const want = kyberSwapCalls(c.chainId, amount, payload[1]!.data)
+  for (let i = 0; i < 2; i++) {
+    const got = payload[i]!
+    if (!same(got.target, want[i]!.target) || got.value !== 0n || !same(got.data, want[i]!.data)) fail('The transaction does not swap exactly what was asked')
+  }
+  checkKyberSwap({ chainId: c.chainId, data: payload[1]!.data, amount, minOut: parseUnits(c.minOut, 18), wallet: sender })
+  const charge = payload[2]!
+  if (!same(charge.target, KYBER_USDC[c.chainId]!) || charge.value !== 0n) fail('The fee is not a USDC payment')
+  const d = decodeFunctionData({ abi: ERC20, data: charge.data })
+  if (d.functionName !== 'transfer' || (d.args[1] as bigint) !== fee) fail('The fee differs from the one shown')
+}

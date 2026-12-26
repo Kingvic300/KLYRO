@@ -8,7 +8,9 @@ import { Button, PageHead, Panel, Segmented, cx, Skeleton, SkeletonPanel } from 
 import { maxSpend } from '../../lib/max'
 import { SuiSend, useSuiHome } from '../../components/SuiSend'
 import { BtcSwap } from '../../components/BtcSwap'
-import { COINGECKO, bridge, btc, evmWallet, market, myAddress, receiveCrypto, starknetSwap, stellarSwap, sui, type BridgeDestination, type BridgeOrder } from '../../lib/stellar'
+import { CIRCLE_SWAP_FROM, CircleSwap, keepCircleSwap, openCircleSwap } from '../../components/CircleSwap'
+import { useStore } from '../../lib/store'
+import { COINGECKO, bridge, btc, crossChain, evmWallet, market, myAddress, receiveCrypto, starknetSwap, stellarSwap, sui, type BridgeDestination, type BridgeOrder } from '../../lib/stellar'
 import { BridgedOut } from '../../components/SwapSteps'
 import { bridgeWait } from '../../lib/wait'
 import { HeldSwap, type HeldCoin } from '../../components/HeldSwap'
@@ -384,6 +386,25 @@ function StellarSwap() {
   const [suiPay, setSuiPay] = useState<{ order: BridgeOrder; to: string; asset: 'SUI' | 'USDC'; amount: string } | null>(null)
   /** A swap to another chain that was just paid: its steps show until it lands. */
   const [crossing, setCrossing] = useState<BridgeOrder | null>(null)
+  // A large swap of USDC into an EVM network's own coin: Circle to your own wallet there, then KyberSwap.
+  const [circleSwap, setCircleSwap] = useState(openCircleSwap)
+  const signsOnEvm = useStore((s) => (s.account?.passkey ?? s.stellarPasskey)?.kind) !== 'browser'
+  /** The network Circle can take it to, and the most it takes; null when that route is off for the coin picked. */
+  const [circleTo, setCircleTo] = useState<{ id: string; max: number } | null>(null)
+  const [viaCircle, setViaCircle] = useState(false)
+  useEffect(() => {
+    setCircleTo(null)
+    if (!dest?.own || !signsOnEvm || !Object.values(ONECLICK_CHAIN).includes(dest.chain)) return
+    let live = true
+    Promise.all([crossChain.routes(), evmWallet.config()]).then(([r, c]) => {
+      const net = c.networks?.find((n) => ONECLICK_CHAIN[n.id] === dest.chain && n.native === dest.symbol && n.toNative)
+      const route = net && r.routes.find((x) => x.protocol === 'cctp' && x.from === 'stellar' && x.to === net.id && x.available)
+      if (live && net && route?.limits) setCircleTo({ id: net.id, max: route.limits.maxUsdc })
+    }, () => {})
+    return () => {
+      live = false
+    }
+  }, [dest?.chain, dest?.symbol, dest?.own, signsOnEvm])
   const mySolana = useMySolana()[0] ?? null
   const myStarknet = (useStarknetState().state as { address?: string } | null)?.address ?? null
   const onOther = async (d: BridgeDestination) => {
@@ -471,10 +492,18 @@ function StellarSwap() {
     if (!dest || !dest.to || !valid || !me) return
     setBusy(true)
     let live = true
+    const circle = from === 'USDC' && !su && !sn && Number(amount) >= CIRCLE_SWAP_FROM && Number(amount) <= (circleTo?.max ?? 0) && /^\d+(\.\d{1,6})?$/.test(amount) ? circleTo : null
     const t = setTimeout(() => {
-      bridge
-        .preview(me, { from: su ? 'sui' : sn ? 'starknet' : 'stellar', asset: from, amount, destAsset: dest.assetId, recipient: dest.to })
-        .then((r) => live && (setCrossQuote(r.preview), setErr('')))
+      const byBridge = () => bridge.preview(me, { from: su ? 'sui' : sn ? 'starknet' : 'stellar', asset: from, amount, destAsset: dest.assetId, recipient: dest.to }).then((r) => ({ q: r.preview, circle: false }))
+      // Two approvals are only asked for when they pay more than the bridge does. With one of the two prices missing, the other is used.
+      const best = async () => {
+        if (!circle) return byBridge()
+        const [b, c] = await Promise.allSettled([byBridge(), evmWallet.swapQuote(circle.id, amount)])
+        if (c.status === 'rejected' || (b.status === 'fulfilled' && Number(b.value.q.amountOut) >= Number(c.value.amountOut))) return b.status === 'fulfilled' ? b.value : Promise.reject(b.reason)
+        return { q: { amountOut: c.value.amountOut, minOut: c.value.minOut, timeEstimateSecs: null }, circle: true }
+      }
+      best()
+        .then((r) => live && (setCrossQuote(r.q), setViaCircle(r.circle), setErr('')))
         .catch((e: Error) => live && (setCrossQuote(null), setErr(e.message)))
         .finally(() => live && setBusy(false))
     }, 500)
@@ -482,7 +511,7 @@ function StellarSwap() {
       live = false
       clearTimeout(t)
     }
-  }, [dest, valid, amount, from, su, sn, nonce])
+  }, [dest, valid, amount, from, su, sn, nonce, circleTo])
   useEffect(() => {
     if (!valid || dest) return (setQuote(null), setErr(''), setBusy(false))
     setBusy(true)
@@ -534,7 +563,16 @@ function StellarSwap() {
     setSending(true)
     try {
       const asset = from
-      if (sn || su) {
+      if (viaCircle && circleTo) {
+        const r = await crossChain.create(address, { to: circleTo.id, recipient: dest.to, amount })
+        // It must go to your own wallet there, for this amount.
+        if (r.transfer.recipient.toLowerCase() !== dest.to.toLowerCase() || Number(r.transfer.amount) !== Number(amount)) throw new Error('The transfer does not match this swap. Nothing was signed.')
+        toast.info('Approval 1 of 2', `${amount} USDC goes to your own ${dest.chainName} wallet. You approve the swap to ${dest.symbol} when it lands.`)
+        const sent = await reviewStellar(r.action, { requestId: r.requestId })
+        if (!sent) return
+        keepCircleSwap(r.transfer.id)
+        setCircleSwap(r.transfer.id)
+      } else if (sn || su) {
         const q = await bridge.quote(address, { from: su ? 'sui' : 'starknet', asset, amount, destAsset: dest.assetId, recipient: dest.to })
         // What the server asks the wallet to pay must be what was asked for.
         if (!q.pay || q.pay.asset !== asset || q.pay.amount !== amount) throw new Error('The bridge quote does not match this swap. Nothing was signed.')
@@ -615,6 +653,7 @@ function StellarSwap() {
         <HeldSwap key={heldKey(heldOn)} coin={heldOn} onPick={() => setPicking('pay')} onDone={() => setHeldOn(null)} />
       </>
     )
+  if (circleSwap) return <CircleSwap key={circleSwap} id={circleSwap} onDone={() => (setCircleSwap(null), reload())} />
   if (crossing) return <BridgedOut key={crossing.id} first={crossing} onDone={() => (setCrossing(null), reload())} />
   if (gnot)
     return (
@@ -761,9 +800,10 @@ function StellarSwap() {
             ? [
                 ['Rate', crossQuote && Number(amount) > 0 ? `1 ${from} = ${Number((Number(crossQuote.amountOut) / Number(amount)).toPrecision(4)).toLocaleString(undefined, { maximumFractionDigits: 8 })} ${dest.symbol}` : '—'],
                 ['Minimum received', crossQuote ? `${Number(Number(crossQuote.minOut).toPrecision(4)).toLocaleString(undefined, { maximumFractionDigits: 8 })} ${dest.symbol}` : '—'],
-                ['Route', `${from} → bridge → ${dest.symbol} on ${dest.chainName}`],
-                ['Arrives in', `Usually ${bridgeWait(dest.chain)}`],
-                ['Network fee', 'Included in the price above'],
+                ['Route', viaCircle ? `USDC → Circle → KyberSwap → ${dest.symbol} on ${dest.chainName}` : `${from} → bridge → ${dest.symbol} on ${dest.chainName}`],
+                ['Arrives in', viaCircle ? 'A few minutes, then you approve the swap' : `Usually ${bridgeWait(dest.chain)}`],
+                ...(viaCircle ? [['Approvals', 'Two: one to send the USDC, one to swap it']] : []),
+                ['Network fee', viaCircle ? 'Shown before each approval' : 'Included in the price above'],
               ]
             : [
                 ['Rate', quote ? `1 ${from} = ${fmt(quote.price)} ${to}` : '—'],

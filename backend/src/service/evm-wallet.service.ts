@@ -3,7 +3,7 @@ import { chainEvent } from './chain-events'
 import type { Request } from 'express'
 import { p256 } from '@noble/curves/nist.js'
 import { formatUnits, getAddress, isAddress, parseUnits, recoverAddress, type Address, type Hex } from 'viem'
-import { cctpBurnCalls, cctpMaxFee, swapToUsdcCall } from '@klyro/sdk/verify/evm'
+import { cctpBurnCalls, cctpMaxFee, kyberSwapCalls, swapToUsdcCall } from '@klyro/sdk/verify/evm'
 import { burnOff, burnsOf, recordBurn } from './cctp/evm-burn'
 import { z } from 'zod'
 import type { Ctx } from '../configuration/context'
@@ -40,6 +40,7 @@ import { decodeB64, randomToken } from '../utils/encoding'
 import { normalizeSignature, verifyAssertion } from './auth/webauthn'
 import { identityOf } from './identity.service'
 import { countOp } from './treasury/volume'
+import { kyberCall, kyberOn, kyberQuote, leastOf } from '../gateway/kyber'
 import { usdPrice } from '../gateway/market'
 import { assertChainEnabled } from '../chains/switches'
 import { event } from './stellar/events'
@@ -59,6 +60,8 @@ const prepareSchema = z.object({
   asset: z.enum(['native', 'USDC']),
   amount,
   burn: z.object({ recipient: z.string().regex(/^C[A-Z2-7]{55}$/) }).optional(),
+  /** USDC to the network's own coin, staying in this wallet. `amount` is all the USDC that leaves, the network fee included. */
+  toNative: z.literal(true).optional(),
 })
 const submitSchema = z.object({ id: z.string().max(64), publicKey: z.string().min(40).max(100), assertion: z.object({ credentialId: z.string().max(1024), authenticatorData: b64Field, clientDataJSON: b64Field, signature: b64Field }) })
 
@@ -77,7 +80,7 @@ interface Prep {
   wallet: string
   /** Set when the recovery code signs, not a passkey. */
   code?: string
-  request: { publicKey?: string; to: string; asset: string; amount: string; burn?: { recipient: string }; swap?: { minOut: string; tier: number }; owners?: 'set' | 'off' | 'restored' }
+  request: { publicKey?: string; to: string; asset: string; amount: string; burn?: { recipient: string }; swap?: { minOut: string; tier: number }; toNative?: { minOut: string }; owners?: 'set' | 'off' | 'restored' }
 }
 
 /** bigint ⇄ string for Redis and JSON. */
@@ -125,7 +128,7 @@ export class EvmWalletService {
 
   config() {
     const sp = this.ctx.cfg.EVM_WALLETS_ENABLED ? sponsor(this.ctx) : null
-    return sp ? { enabled: true, paymaster: sp.paymaster, networks: evmNets(this.ctx).map((n) => ({ id: n.id, name: n.name, chainId: n.chain.id, native: n.native.symbol, usdc: n.usdc, explorer: n.explorer, toStellar: !burnOff(this.ctx, n.id, n.chain.id) })) } : { enabled: false }
+    return sp ? { enabled: true, paymaster: sp.paymaster, networks: evmNets(this.ctx).map((n) => ({ id: n.id, name: n.name, chainId: n.chain.id, native: n.native.symbol, usdc: n.usdc, explorer: n.explorer, toStellar: !burnOff(this.ctx, n.id, n.chain.id), toNative: kyberOn(this.ctx, n.chain.id) })) } : { enabled: false }
   }
 
   /** Address, and per network: balances, whether it is deployed, and whether its owners match the wallet's passkeys. */
@@ -329,6 +332,32 @@ export class EvmWalletService {
     return { ...q, minOut, least: minOut - cctpMaxFee(n.chain.id, minOut), klyroFee, klyroUsd }
   }
 
+  /** USDC to the network's coin at KyberSwap's price, refused when that is well below the market. */
+  private async toNativeRoute(n: EvmNet, units: bigint) {
+    if (!kyberOn(this.ctx, n.chain.id)) throw unavailable(`Swapping USDC on ${n.name} is not switched on.`, 'no_route')
+    if (units < 500_000n) throw bad('Swap at least 1 USDC.', 'too_small')
+    const [route, usd] = await Promise.all([kyberQuote(this.ctx, n.chain.id, units), usdPrice(this.ctx, n.native.gecko)])
+    if (usd === null) throw unavailable('Prices are unavailable, so this swap cannot be checked. Try again in a minute.', 'no_price')
+    if ((Number(route.out) / 1e18) * usd < (Number(units) / 1e6) * 0.97) throw unavailable(`The price on ${n.name} is more than 3% below the market right now.`, 'poor_price')
+    return route
+  }
+
+  private async toNativeCall(n: EvmNet, units: bigint, wallet: Address) {
+    const route = await this.toNativeRoute(n, units)
+    return { ...(await kyberCall(this.ctx, n.chain.id, route, units, wallet)), out: route.out }
+  }
+
+  /** GET /v1/evm/wallet/swap/quote: a price only. */
+  async swapPrice(req: Request) {
+    const i = z.object({ network: z.string().max(20), amount: z.string().regex(/^\d{1,9}(\.\d{1,6})?$/) }).safeParse(req.query)
+    if (!i.success) throw bad('Send network and amount.')
+    this.on()
+    const n = evmNet(this.ctx, i.data.network)
+    if (!n) throw bad('That network is not available.', 'network_mismatch')
+    const { out } = await this.toNativeRoute(n, parseUnits(i.data.amount, 6))
+    return { asset: n.native.symbol, amountOut: trim(formatUnits(out, 18)), minOut: trim(formatUnits(leastOf(out), 18)) }
+  }
+
   /** Klyro's limits on one Circle transfer. `what` reads before the amount: "Swap MON worth at least 1 USDC". */
   private burnSize(usdc: number, what = '') {
     const { CCTP_MIN_USDC: min, CCTP_MAX_USDC: max } = this.ctx.cfg
@@ -353,8 +382,14 @@ export class EvmWalletService {
       if (i.burn.recipient !== i.wallet) throw bad('USDC can only be sent to your own Stellar account this way.')
       const off = burnOff(ctx, n.id, n.chain.id)
       if (off) throw unavailable(off, 'cctp_off')
+    } else if (i.toNative) {
+      if (i.asset !== 'USDC') throw bad('Only USDC is swapped this way.')
+      await assertChainEnabled(ctx, 'evm', n.id)
+      await assertNotLocked(ctx, i.wallet)
     } else if (!i.to) throw bad('Enter who to send to.')
-    const to = getAddress(i.burn ? k.address : i.to!)
+    // A swap and a burn to Stellar both stay with the person: nobody else is named.
+    const mineOnly = !!i.burn || !!i.toNative
+    const to = getAddress(mineOnly ? k.address : i.to!)
 
     const [owners, bal] = await Promise.all([ownersOn(n, k.address), balancesOn(n, k.address)])
     // Who signs: an owner on-chain, or (before the wallet exists there) the passkey it is created with.
@@ -366,13 +401,13 @@ export class EvmWalletService {
     const decimals = i.asset === 'native' ? 18 : 6
     const units = parseUnits(i.amount, decimals)
     if (units <= 0n) throw bad('Enter an amount.')
-    if (!i.burn && to.toLowerCase() === k.address.toLowerCase()) risks.push({ level: 'block', code: 'self', title: 'Sending to yourself', explain: 'The recipient is this same wallet.' })
+    if (!mineOnly && to.toLowerCase() === k.address.toLowerCase()) risks.push({ level: 'block', code: 'self', title: 'Sending to yourself', explain: 'The recipient is this same wallet.' })
     const have = i.asset === 'native' ? bal.native : bal.usdc
     if (have < units) risks.push({ level: 'block', code: 'balance', title: `Not enough ${symbol}`, explain: `The wallet holds ${formatUnits(have, decimals)} ${symbol} on ${n.name}.` })
     const used = Number((await ctx.redis.get(`evm:ops:${i.wallet}:${n.id}:${today()}`)) ?? 0)
     if (used >= ctx.cfg.EVM_SPONSOR_DAILY_OPS) risks.push({ level: 'block', code: 'limit', title: 'Daily limit reached', explain: `A wallet can make ${ctx.cfg.EVM_SPONSOR_DAILY_OPS} ${n.name} transactions a day. Try again tomorrow.` })
 
-    if (!i.burn) {
+    if (!mineOnly) {
       const night = await nightRisk(ctx, i.wallet, { cents: () => centsOf(ctx, i.amount, i.asset === 'native' ? n.native.gecko : null) })
       if (night) risks.push(night)
     }
@@ -383,14 +418,20 @@ export class EvmWalletService {
     // the expected network cost, marked up, never under the minimum. The first send also pays for the wallet's creation.
     if (i.burn && i.asset === 'USDC') this.burnSize(Number(i.amount))
     const swapping = !!i.burn && i.asset === 'native'
-    const [swap, feeOf] = await Promise.all([swapping ? this.swapQuote(n, units) : null, this.feeFor(n, owners === null, sync.length + 2, swapping ? 500_000n : i.burn ? 200_000n : 0n)])
+    // Priced for all of it first, to know the gas; the call is then built for what is left after the fee.
+    const whole = i.toNative ? await this.toNativeRoute(n, units) : null
+    const [swap, feeOf] = await Promise.all([swapping ? this.swapQuote(n, units) : null, this.feeFor(n, owners === null, sync.length + 2, whole ? whole.gas : swapping ? 500_000n : i.burn ? 200_000n : 0n)])
     const gasFee = feeOf(i.asset)
     // Klyro's fee on a swap is the same as through the bridge: the percentage and the flat amount, here in the coin swapped.
     const fee = gasFee.fee + (swap?.klyroFee ?? 0n)
     const feeUsd = gasFee.feeUsd + (swap?.klyroUsd ?? 0)
-    if (have >= units && have < units + fee) risks.push({ level: 'block', code: 'balance', title: `Not enough ${symbol} for the fee`, explain: `The send plus Klyro's ${formatUnits(fee, decimals)} ${symbol} fee is more than the ${formatUnits(have, decimals)} ${symbol} this wallet holds on ${n.name}. ${have > fee ? `Send at most ${trim(formatUnits(have - fee, decimals))} ${symbol}.` : `That is less than the fee.`}` })
+    if (!i.toNative && have >= units && have < units + fee) risks.push({ level: 'block', code: 'balance', title: `Not enough ${symbol} for the fee`, explain: `The send plus Klyro's ${formatUnits(fee, decimals)} ${symbol} fee is more than the ${formatUnits(have, decimals)} ${symbol} this wallet holds on ${n.name}. ${have > fee ? `Send at most ${trim(formatUnits(have - fee, decimals))} ${symbol}.` : `That is less than the fee.`}` })
     const collector = getAddress(ctx.cfg.EVM_FEE_COLLECTOR ?? sp.signer.address)
-    const calls = [...sync, ...(i.burn
+    const kyber = i.toNative ? await this.toNativeCall(n, units - fee, k.address) : null
+    const least = kyber ? trim(formatUnits(kyber.minOut, 18)) : ''
+    const calls = [...sync, ...(kyber
+      ? kyberSwapCalls(n.chain.id, units - fee, kyber.data).map((c, x) => ({ to: c.target, value: c.value, data: c.data, gas: x === 1 ? (kyber.gas * 13n) / 10n + 100_000n : undefined }))
+      : i.burn
         ? [
             ...(swap ? [{ ...swapToUsdcCall(n.chain.id, units, swap.minOut, swap.tier, k.address), gas: 350_000n }] : []),
             ...cctpBurnCalls(n.chain.id, swap?.minOut ?? units, i.burn.recipient).map((c, x) => ({ ...c, gas: x === 1 ? 260_000n : undefined })),
@@ -398,13 +439,15 @@ export class EvmWalletService {
         : [transferCall(n, i.asset, to, units)]), transferCall(n, i.asset, collector, fee)]
     const feeText = `${trim(formatUnits(fee, decimals))} ${symbol}`
     const preview = {
-      title: swap ? `Swap ${i.amount} ${symbol} to USDC` : i.burn ? `Send ${i.amount} USDC to your Stellar account` : `Send ${i.amount} ${symbol}`,
-      summary: swap
+      title: kyber ? `Swap ${i.amount} USDC to ${n.native.symbol}` : swap ? `Swap ${i.amount} ${symbol} to USDC` : i.burn ? `Send ${i.amount} USDC to your Stellar account` : `Send ${i.amount} ${symbol}`,
+      summary: kyber
+        ? `You're swapping ${i.amount} USDC on ${n.name} for at least ${least} ${n.native.symbol}, in your own ${n.name} wallet. Network fee: ${feeText} (about $${feeUsd.toFixed(feeUsd < 0.1 ? 3 : 2)}), taken from that USDC. If the price drops below the minimum, nothing is swapped.${sync.length ? ` Your devices are brought up to date on ${n.name} too.` : ''}`
+        : swap
         ? `You're swapping ${i.amount} ${symbol} on ${n.name} for at least ${formatUnits(swap.least, 6)} USDC in your Klyro balance on Stellar. Fee: ${feeText} (about $${feeUsd.toFixed(2)}): the network fee and Klyro's ${(ctx.cfg.STELLAR_BRIDGE_FEE_BPS / 100).toFixed(2)}% + ${ctx.cfg.CROSS_CHAIN_FLAT_FEE_USDC} USDC.${sync.length ? ` Your devices are brought up to date on ${n.name} too.` : ''}`
         : i.burn ? `You're sending ${i.amount} USDC from ${n.name} to your own Klyro account on Stellar through Circle. ${cctpMaxFee(n.chain.id, units) > 0n ? `Circle may keep up to ${formatUnits(cctpMaxFee(n.chain.id, units), 6)} USDC.` : 'There is no bridge fee.'} Network fee: ${feeText} (about $${feeUsd.toFixed(feeUsd < 0.1 ? 3 : 2)}), paid in this transaction. It usually arrives in about a minute.${sync.length ? ` Your devices are brought up to date on ${n.name} too.` : ''}` : `You're sending ${i.amount} ${symbol} to ${to.slice(0, 6)}…${to.slice(-4)} on ${n.name}. Fee: ${feeText} (about $${feeUsd.toFixed(feeUsd < 0.1 ? 3 : 2)}), paid in this transaction.${sync.length ? ` Your devices are brought up to date on ${n.name} too.` : ''}${owners ? '' : ` This first send also sets up your ${n.name} wallet.`}`,
       network: n.id,
       risks,
-      effects: [{ asset: symbol, delta: `-${trim(formatUnits(units + fee, decimals))}` }],
+      effects: [{ asset: symbol, delta: `-${trim(formatUnits(kyber ? units : units + fee, decimals))}` }, ...(kyber ? [{ asset: n.native.symbol, delta: `+${least}` }] : [])],
       fee: { amount: trim(formatUnits(fee, decimals)), asset: symbol, usd: Number(feeUsd.toFixed(4)), to: collector },
       feePaidBy: 'you',
     }
@@ -414,10 +457,10 @@ export class EvmWalletService {
     await this.assertDeposit(n, sp, op)
 
     const id = randomToken(16)
-    const request = { wallet: i.wallet, publicKey: i.publicKey, network: n.id, to, asset: i.asset, amount: i.amount, ...(i.burn ? { burn: i.burn } : {}), ...(swap ? { swap: { minOut: formatUnits(swap.minOut, 6), tier: swap.tier } } : {}) }
+    const request = { wallet: i.wallet, publicKey: i.publicKey, network: n.id, to, asset: i.asset, amount: i.amount, ...(i.burn ? { burn: i.burn } : {}), ...(kyber ? { toNative: { minOut: least } } : {}), ...(swap ? { swap: { minOut: formatUnits(swap.minOut, 6), tier: swap.tier } } : {}) }
     await ctx.redis.set(`evm:prep:${id}`, JSON.stringify({ op: opOut(op), hash, ownerIndex, network: n.id, wallet: i.wallet, request, preview }), 'EX', 240)
     // The operation itself, so the device can recompute the hash and check the calls before it signs (T-1).
-    return { id, challenge: hash, op: opOut(op), chainId: n.chain.id, ownerIndex, preview, blocked: false, request, ...(swap ? { swap: { ...request.swap, least: formatUnits(swap.least, 6), expected: formatUnits(swap.out, 6) } } : {}) }
+    return { id, challenge: hash, op: opOut(op), chainId: n.chain.id, ownerIndex, preview, blocked: false, request, ...(swap ? { swap: { ...request.swap, least: formatUnits(swap.least, 6), expected: formatUnits(swap.out, 6) } } : {}), ...(kyber ? { toNative: { minOut: least, expected: trim(formatUnits(kyber.out, 18)) } } : {}) }
   }
 
   async submit(req: Request) {
@@ -436,7 +479,7 @@ export class EvmWalletService {
     // USDC to the owner's own Stellar account, and changes to the wallet's keys, take nothing out of it.
     const r = prep.request
     const native = r.asset === 'native' ? (evmNet(ctx, prep.network) as EvmNet).native.gecko : null
-    const giveBack = r.burn || r.owners ? null : await takeNight(ctx, prep.wallet, { cents: () => centsOf(ctx, r.amount, native) })
+    const giveBack = r.burn || r.toNative || r.owners ? null : await takeNight(ctx, prep.wallet, { cents: () => centsOf(ctx, r.amount, native) })
     try {
       return await this.send(prep, walletSignature(prep.ownerIndex, a.authenticatorData, a.clientDataJSON, rs))
     } catch (e) {
@@ -471,7 +514,7 @@ export class EvmWalletService {
     await chainEvent(ctx, { ...sent, txHash: res.hash, status: res.pending ? 'pending' : res.success ? 'confirmed' : 'failed' })
     if (!res.success && !res.pending) throw new ApiError(422, 'refused', `The transaction ran on ${n.name} but did not go through. Nothing was sent. ${res.explorer}`)
     // A swap out of this wallet pays the bridge's one-time address: tell it now. Not waited for.
-    if (res.success && !prep.request.burn && !prep.request.owners) void depositSent(ctx, { to: sent.to, symbol: sent.asset, amount: sent.amount, hash: res.hash })
+    if (res.success && !prep.request.burn && !prep.request.toNative && !prep.request.owners) void depositSent(ctx, { to: sent.to, symbol: sent.asset, amount: sent.amount, hash: res.hash })
     if (prep.request.burn) {
       // The money is burned now: record it so the mint is followed through. Retried, and loud if it still fails (the burn tx is in the chain event).
       const swapped = prep.request.swap

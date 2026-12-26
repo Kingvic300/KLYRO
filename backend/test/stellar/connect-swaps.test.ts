@@ -31,6 +31,12 @@ const tokens = [
   { assetId: 'sol', blockchain: 'sol', symbol: 'SOL', decimals: 9, price: 200 },
 ]
 const quotes: Record<string, any>[] = []
+const made = new Set<string>()
+const address = () => {
+  const a = `dep-${Date.now()}-${++n}`
+  made.add(a)
+  return a
+}
 let refuse: string | null = null
 let usdOut = '9.9'
 let bridge: Record<string, any> = { status: 'PENDING_DEPOSIT' }
@@ -68,10 +74,11 @@ beforeAll(async () => {
       const b = JSON.parse(String(init!.body))
       quotes.push(b)
       if (refuse) return Response.json({ message: refuse }, { status: 400 })
-      return Response.json({ quote: { amountIn: b.amount, amountInUsd: '10', amountOut: '49500000', amountOutUsd: usdOut, minAmountOut: '49000000', timeEstimate: 30, ...(b.dry ? {} : { depositAddress: `dep${++n}`, ...(b.depositMode === 'MEMO' ? { depositMemo: String(n) } : {}) }) } })
+      return Response.json({ quote: { amountIn: b.amount, amountInUsd: '10', amountOut: '49500000', amountOutUsd: usdOut, minAmountOut: '49000000', timeEstimate: 30, ...(b.dry ? {} : { depositAddress: address(), ...(b.depositMode === 'MEMO' ? { depositMemo: String(n) } : {}) }) } })
     }
     if (u.pathname === '/v0/deposit/submit') return Response.json({})
-    if (u.pathname === '/v0/status') return Response.json(bridge)
+    // Other tests leave open orders in a shared database: only this file's deposits are ever paid.
+    if (u.pathname === '/v0/status') return Response.json(made.has(u.searchParams.get('depositAddress')!) ? bridge : { status: 'PENDING_DEPOSIT' })
     if (u.pathname.startsWith('/accounts/')) return horizon ? Response.json({ balances: horizon }) : Response.json({}, { status: 404 })
     if (u.pathname.endsWith('/effects')) return Response.json({ _embedded: { records: [{ type: 'account_credited', account: PAYMASTER.publicKey(), asset_code: 'USDC', asset_issuer: stellarNet(ctx)!.usdcIssuer, amount: '4.9500000' }] } })
     if (u.host === 'api.stellar.expert') return Response.json({ _embedded: { records: [] } })

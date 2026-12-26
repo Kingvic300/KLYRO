@@ -140,7 +140,7 @@ const Env = z.object({
   TREASURY_STELLAR_USDC_FLOAT: z.coerce.number().min(0).default(50),
   /** XLM the Stellar fee account keeps for reserves and new accounts, on top of its target (never moved). */
   TREASURY_STELLAR_XLM_KEEP: z.coerce.number().min(0).default(20),
-  /** CCTP destinations switched on, comma-separated (base, ethereum, arbitrum, optimism, polygon, avalanche, unichain, linea, sonic). Fund the relayer's gas on each first. */
+  /** CCTP destinations switched on, comma-separated (base, ethereum, arbitrum, optimism, polygon, avalanche, unichain, linea, sonic, monad). Fund the relayer's gas on each first. */
   CCTP_CHAINS: z.string().default('base'),
   /** EVM networks whose wallets may burn USDC to Stellar through Circle (comma list, e.g. 'monad'). Empty: off. */
   CCTP_BURN_FROM: z.string().default(''),
@@ -258,6 +258,8 @@ const Env = z.object({
   STELLAR_JOINT_WASMS: z.string().default(''),
   /** NEAR Intents 1Click API, used to bridge XLM and USDC from Stellar to other chains (mainnet only). */
   ONECLICK_URL: z.string().url().default('https://1click.chaindefuser.com'),
+  /** USDC to a network's own coin through KyberSwap, made by the person's own EVM wallet, on every network in EVM_WALLET_NETWORKS. They pay the network fee; Klyro spends nothing. */
+  KYBERSWAP_ENABLED: bool.default(true),
   /** Swaps for Connect apps (/v1/connect/swaps), wherever the bridge is on. Klyro holds no money in them and pays nothing. */
   CONNECT_SWAPS_ENABLED: bool.default(true),
   /** Optional 1Click partner JWT (without one, 1Click adds its own fee). */
