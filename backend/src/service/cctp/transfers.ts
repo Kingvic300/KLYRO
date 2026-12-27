@@ -258,6 +258,9 @@ export async function swapQuote(ctx: Ctx, to: string, amount: string) {
  * Opens a transfer: the order and the payment the user signs to start it. With `swap`, what arrives is the network's own
  * coin, at least `minOut` of it: the figure the person was shown.
  */
+/** The note on the payment. At most 28 characters, as every Stellar payment's: longer, and /prepare refuses the send. The request id is what matches it. */
+export const sendLabel = (chain: EvmChain) => `To ${EVM_CCTP[chain].name}`
+
 export async function createTransfer(ctx: Ctx, address: string, i: { to: string; recipient: string; amount: string; swap?: { minOut: string } }) {
   routeFor(ctx, 'stellar', i.to, 'USDC')
   const chain = i.to as EvmChain
@@ -283,7 +286,7 @@ export async function createTransfer(ctx: Ctx, address: string, i: { to: string;
     `insert into cctp_transfers (id, address, network, from_chain, to_chain, recipient, amount, fee, network_fee, request_id, deadline, swap_to, swap_asset, swap_min) values ($1,$2,$3,'stellar',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) returning *`,
     [id, address, n.name, chain, (q ? ours : i.recipient).toLowerCase(), i.amount.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, ''), fee, gas, requestId, deadline, q ? i.recipient.toLowerCase() : null, q?.asset ?? null, q ? least.toString() : null],
   )
-  return { transfer: publicTransfer(rows[0], n), requestId, action: { type: 'transfer' as const, asset: 'USDC', to: n.paymaster.publicKey(), amount: total, memo: `To ${name} ${id}` } }
+  return { transfer: publicTransfer(rows[0], n), requestId, action: { type: 'transfer' as const, asset: 'USDC', to: n.paymaster.publicKey(), amount: total, memo: sendLabel(chain) } }
 }
 
 /** What `deliver` USDC (7-decimal units) already in Klyro's hands becomes once every fee of the route is out of it. */
