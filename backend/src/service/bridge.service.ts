@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common'
 import { InjectCtx } from '../configuration/ctx'
 import type { Reader } from '../decorators/params.decorator'
+import { formatUnits } from 'viem'
 import { z } from 'zod'
 import type { Ctx } from '../configuration/context'
 import { bad, notFound, unavailable } from '../exception/errors'
@@ -14,6 +15,7 @@ import { event } from './stellar/events'
 import { publicIn, previewIn, quoteIn, refreshIn, sources } from './stellar/bridge-in'
 import { suiNet } from '../gateway/sui'
 import { walletPlan } from './sui/home'
+import { walletBridgeFee } from './sui/bridge-fee'
 import { starknetNet } from './starknet/net'
 import { walletAccount } from './starknet/wallet'
 import { evmNet, walletAddressOf } from '../gateway/evm-wallet'
@@ -187,7 +189,8 @@ export class BridgeService {
   /**
    * A bridge paid straight from the wallet's Sui or Starknet account: 1Click gives a deposit address
    * there, the wallet pays it (the client signs that transfer with the passkey), and a refund goes back
-   * to the same account. Klyro takes no fee on these yet: nothing passes through it.
+   * to the same account. From Sui, Klyro's percentage is a second
+   * payment in that same transfer (sui.service.ts finds the order by its deposit address).
    */
   private async quoteFromWallet(wallet: string, from: OtherOrigin, i: { asset: string; amount: string; destAsset: string; recipient: string }) {
     const ctx = this.ctx
@@ -233,8 +236,9 @@ export class BridgeService {
        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'',$10,$11,$12,$13,$14,$15,$16,$17) returning *`,
       [id, wallet, n.name, i.asset, i.amount, dest.assetId, dest.chain, dest.symbol, i.recipient, depositAddress, q.quote.amountOut, q.quote.minAmountOut, dest.decimals, q.quote.deadline ?? new Date(Date.now() + 3600_000).toISOString(), from, refund, src.decimals],
     )
+    const fee = from === 'sui' ? walletBridgeFee(ctx, units) : 0n
     // The wallet pays this from its own account on `from`; the client checks `to` and `amount` before signing.
-    return { order: publicOrder(rows[0]), timeEstimateSecs: q.quote.timeEstimate ?? null, klyroFee: null, pay: { chain: from, from: refund, to: depositAddress, asset: i.asset, amount: i.amount } }
+    return { order: publicOrder(rows[0]), timeEstimateSecs: q.quote.timeEstimate ?? null, klyroFee: fee > 0n ? { asset: i.asset, amount: formatUnits(fee, src.decimals), bps: ctx.cfg.STELLAR_BRIDGE_FEE_BPS } : null, pay: { chain: from, from: refund, to: depositAddress, asset: i.asset, amount: i.amount } }
   }
 
   async postAccountsByAddressBridgeByIdDeposit(id: string, wallet: string, body: Reader) {

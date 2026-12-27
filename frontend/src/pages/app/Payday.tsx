@@ -17,7 +17,7 @@ import { Button, Field, PageHead, SkeletonPanel, ago, cx } from '../../component
 import { usePayee } from '../../lib/automation'
 import { ngnWhole, token } from '../../lib/format'
 import { useStore } from '../../lib/store'
-import { cashout, ensureSignedIn, newStellarSessionKey, short, stellar, type Payday, type PaydayPayment } from '../../lib/stellar'
+import { cashout, cashoutFeeOf, ensureSignedIn, newStellarSessionKey, short, stellar, type Payday, type PaydayPayment } from '../../lib/stellar'
 import { successSound } from '../../lib/successSound'
 
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-NG', { day: 'numeric', month: 'short' })
@@ -127,12 +127,12 @@ function slices(p: PaydayPayment, d: Payday): Slice[] {
   ].filter((s) => s.amount > 0)
 }
 
-function Latest({ d, cash }: { d: Payday; cash: { enabled: boolean; rate: number | null; feeBps: number } | null }) {
+function Latest({ d, cash }: { d: Payday; cash: { enabled: boolean; rate: number | null; feeBps: number; feeMinUsdc?: number } | null }) {
   const still = useReducedMotion()
   const p = d.payments[0]
   const rate = cash?.rate ?? null
   // Naira that the ready dollars buy once Klyro's cash-out fee is taken, rounded down to a whole ₦100.
-  const naira = rate ? Math.floor(((Number(d.ready) / (1 + cash!.feeBps / 10_000)) * rate) / 100) * 100 : null
+  const naira = rate ? Math.floor((Math.min(Number(d.ready) / (1 + cash!.feeBps / 10_000), Number(d.ready) - cashoutFeeOf(0, cash!)) * rate) / 100) * 100 : null
   const canCash = !!cash?.enabled && naira !== null && naira >= 100
   if (!p)
     return (

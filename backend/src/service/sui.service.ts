@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { normalizeSuiAddress, toBase64 } from '@mysten/sui/utils'
 import { Transaction } from '@mysten/sui/transactions'
 import type { Ctx } from '../configuration/context'
+import { paysBridge, walletBridgeFee } from './sui/bridge-fee'
 import { InjectCtx } from '../configuration/ctx'
 import { usdPrice } from '../gateway/market'
 import { countOp } from './treasury/volume'
@@ -328,6 +329,8 @@ export class SuiService {
     // Klyro's fee on a send (not on recovery moves): the gas Klyro fronts, measured by a dry run, plus
     // EVM_FEE_MARKUP_BPS, at least EVM_FEE_MIN_USD, in the asset sent and inside the same transaction.
     let fee: { to: string; amount: bigint; usd: number } | undefined
+    // Klyro's percentage, when this pays one of the wallet's own bridge orders.
+    let cut = 0n
     if (i.from !== 'legacy') {
       const probe = await buildTransfer(n, sender, i.to, i.asset, units)
       if (!selfPaid(probe, sender)) {
@@ -338,10 +341,12 @@ export class SuiService {
         if (suiUsd === null) throw unavailable('Prices are unavailable, so the Sui fee can’t be worked out. Try again in a minute.', 'no_price')
         const usd = Math.max(ctx.cfg.EVM_FEE_MIN_USD, (Number(gasMist > 0n ? gasMist : 0n) / 1e9) * suiUsd * (1 + ctx.cfg.EVM_FEE_MARKUP_BPS / 10_000))
         const amount = i.asset === 'SUI' ? toUnits((usd / suiUsd).toFixed(9), 9) : toUnits(usd.toFixed(6), 6)
-        fee = { to: ctx.cfg.SUI_FEE_COLLECTOR ?? n.sponsor.toSuiAddress(), amount, usd }
+        if (i.wallet && (await paysBridge(ctx, i.wallet, i.to, i.asset))) cut = walletBridgeFee(ctx, units)
+        const cutUsd = (Number(cut) / 10 ** places(i.asset)) * (i.asset === 'SUI' ? suiUsd : 1)
+        fee = { to: ctx.cfg.SUI_FEE_COLLECTOR ?? n.sponsor.toSuiAddress(), amount: amount + cut, usd: usd + cutUsd }
         const have = toUnits(bal[i.asset], i.asset === 'SUI' ? 9 : 6)
-        if (have < units + amount) {
-          preview.risks.push({ level: 'block', code: 'balance', title: `Not enough ${i.asset} for the fee`, explain: `The send plus Klyro's ${fromUnits(amount, i.asset === 'SUI' ? 9 : 6)} ${i.asset} fee is more than the ${bal[i.asset]} ${i.asset} this account holds. ${have > amount ? `Send at most ${fromUnits(have - amount, i.asset === 'SUI' ? 9 : 6)} ${i.asset}.` : 'That is less than the fee.'}` })
+        if (have < units + fee.amount) {
+          preview.risks.push({ level: 'block', code: 'balance', title: `Not enough ${i.asset} for the fee`, explain: `The send plus Klyro's ${fromUnits(fee.amount, i.asset === 'SUI' ? 9 : 6)} ${i.asset} fee is more than the ${bal[i.asset]} ${i.asset} this account holds. ${have > fee.amount ? `Send at most ${fromUnits(have - fee.amount, i.asset === 'SUI' ? 9 : 6)} ${i.asset}.` : 'That is less than the fee.'}` })
           return { id: null, challenge: null, preview, blocked: true }
         }
       }
@@ -349,7 +354,7 @@ export class SuiService {
     const bytes = await buildTransfer(n, sender, i.to, i.asset, units, fee ? { fee } : {})
     if (fee) {
       const f = fromUnits(fee.amount, i.asset === 'SUI' ? 9 : 6)
-      preview.summary = preview.summary.replace('Klyro pays the gas.', `Fee: ${f} ${i.asset} (about $${fee.usd.toFixed(fee.usd < 0.1 ? 3 : 2)}), paid in this transaction.`)
+      preview.summary = preview.summary.replace('Klyro pays the gas.', `Fee: ${f} ${i.asset} (about $${fee.usd.toFixed(fee.usd < 0.1 ? 3 : 2)}), paid in this transaction.${cut > 0n ? ` It includes Klyro's ${ctx.cfg.STELLAR_BRIDGE_FEE_BPS / 100}% for moving it to another network.` : ''}`)
       ;(preview as Record<string, unknown>).fee = { amount: f, units: fee.amount.toString(), asset: i.asset, usd: Number(fee.usd.toFixed(4)), to: fee.to }
       preview.feePaidBy = 'you'
     }

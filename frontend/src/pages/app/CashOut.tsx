@@ -7,7 +7,7 @@ import { useStellarState } from '../../components/StellarGate'
 import { Button, Field, Panel, Skeleton, SkeletonPanel } from '../../components/ui'
 import { nairaChanged } from '../../lib/nairaStatus'
 import { toast, ErrorToast } from '../../components/Toast'
-import { cashout } from '../../lib/stellar'
+import { cashout, cashoutFeeOf } from '../../lib/stellar'
 import { problemOf, type ConnectProblem } from '../../lib/connectResult'
 import { BankPicker } from '../../components/BankPicker'
 import { rememberBank } from '../../lib/banks'
@@ -48,7 +48,7 @@ export function CashOutFlow({
   const [amount, setAmount] = useState(params.get('ngn')?.replace(/[^\d.]/g, '') ?? '')
   const [busy, setBusy] = useState(false)
   useEffect(() => {
-    cashout.options().then(setOpts, () => setOpts({ enabled: false, reason: 'The Klyro server is not reachable.', banks: [], rate: null, feeBps: 0 }))
+    cashout.options().then((o) => setOpts(embedded ? { ...o, feeMinUsdc: 0 } : o), () => setOpts({ enabled: false, reason: 'The Klyro server is not reachable.', banks: [], rate: null, feeBps: 0 }))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [address])
   // An app asked to cash out about this much USDC: the naira for it, after Klyro's fee, rounded down.
@@ -57,7 +57,8 @@ export function CashOutFlow({
   useEffect(() => {
     const asked = Number(embedded?.usdc)
     if (!opts?.rate || !(asked > 0) || held === null || amount) return
-    const ngn = Math.floor(((Math.min(asked, held) / (1 + opts.feeBps / 10_000)) * opts.rate) / 100) * 100
+    const spend = Math.min(asked, held)
+    const ngn = Math.floor((Math.min(spend / (1 + opts.feeBps / 10_000), spend - cashoutFeeOf(0, opts)) * opts.rate) / 100) * 100
     if (ngn >= 100) setAmount(String(ngn))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opts, held === null])
@@ -93,7 +94,7 @@ export function CashOutFlow({
 
   const ngn = Number(amount)
   const usdcEst = opts.rate && ngn > 0 ? ngn / opts.rate : null
-  const feeEst = usdcEst !== null ? (usdcEst * opts.feeBps) / 10_000 : null
+  const feeEst = usdcEst !== null ? cashoutFeeOf(usdcEst, opts) : null
   const usdcHeld = held
   const short = usdcEst !== null && feeEst !== null && usdcHeld !== null && usdcEst + feeEst > usdcHeld
   const xlmHeld = state ? Number(state.balances.XLM ?? 0) : 0
@@ -174,7 +175,7 @@ export function CashOutFlow({
           <Field label="Amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} suffix="NGN" />
           {usdcEst !== null && (
             <p className="text-xs text-dim">
-              About {usdcEst.toFixed(2)} USDC at {naira(opts.rate!)} per dollar{feeEst ? `, plus a Klyro fee of about ${feeEst.toFixed(4)} USDC (${opts.feeBps / 100}%)` : ''}. The exact amount is fixed when you continue.
+              About {usdcEst.toFixed(2)} USDC at {naira(opts.rate!)} per dollar{feeEst ? `, plus a Klyro fee of about ${feeEst.toFixed(4)} USDC (${opts.feeBps / 100}%${opts.feeMinUsdc ? `, at least ${opts.feeMinUsdc}` : ''})` : ''}. The exact amount is fixed when you continue.
             </p>
           )}
           {askedMore !== null && (

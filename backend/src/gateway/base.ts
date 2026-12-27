@@ -7,7 +7,7 @@
  */
 import { createPublicClient, createWalletClient, encodeFunctionData, http, keccak256, parseAbi, parseAbiParameters, decodeAbiParameters, toEventSelector, type Hex } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
-import { arbitrum, arbitrumSepolia, avalanche, avalancheFuji, base, baseSepolia, linea, lineaSepolia, mainnet as ethereum, monad, monadTestnet, optimism, optimismSepolia, polygon, polygonAmoy, sepolia, sonic, sonicTestnet, unichain, unichainSepolia, type Chain } from 'viem/chains'
+import { arbitrum, arbitrumSepolia, avalanche, avalancheFuji, base, baseSepolia, linea, lineaSepolia, mainnet as ethereum, injective, injectiveTestnet, monad, monadTestnet, optimism, optimismSepolia, polygon, polygonAmoy, sepolia, sonic, sonicTestnet, unichain, unichainSepolia, type Chain } from 'viem/chains'
 import type { Ctx } from '../configuration/context'
 
 /** Circle CCTP V2 contracts: the same addresses on every EVM chain (one set for mainnets, one for testnets). */
@@ -35,9 +35,14 @@ export const EVM_CCTP = {
   sonic: { name: 'Sonic', domain: 13, gas: { symbol: 'S', gecko: 'sonic-3' }, mainnet: { chain: sonic, usdc: '0x29219dd400f2Bf60E5a23d13Be72B486D4038894', explorer: 'https://sonicscan.org' }, testnet: { chain: sonicTestnet, usdc: '0x0BA304580ee7c9a980CF72e55f5Ed2E9fd30Bc51', explorer: 'https://testnet.sonicscan.org' } },
   // Checked on-chain the same way on 2026-12-26.
   monad: { name: 'Monad', domain: 15, gas: { symbol: 'MON', gecko: 'monad' }, mainnet: { chain: monad, usdc: '0x754704Bc059F8C67012fEd69BC8A327a5aafb603', rpc: 'https://rpc.monad.xyz', explorer: 'https://monadscan.com' }, testnet: { chain: monadTestnet, usdc: '0x534b2f3A21130d7a60830c2Df862319e593943A3', explorer: 'https://testnet.monadscan.com' } },
-} as const satisfies Record<string, { name: string; domain: number; gas: { symbol: string; gecko: string }; mainnet: Side; testnet: Side }>
+  // Checked on-chain the same way on 2026-12-27. Its USDC runs Circle's compliance hook: mints there used 350k to 561k gas, and Injective
+  // charges the whole gas limit, refunding nothing.
+  injective: { name: 'Injective', domain: 29, gas: { symbol: 'INJ', gecko: 'injective-protocol' }, mintGas: 750_000n, mainnet: { chain: injective, usdc: '0xa00C59fF5a080D2b954d0c75e46E22a0c371235a', explorer: 'https://blockscout.injective.network' }, testnet: { chain: injectiveTestnet, usdc: '0x0C382e685bbeeFE5d3d9C29e29E341fEE8E84C5d', explorer: 'https://testnet.blockscout.injective.network' } },
+} as const satisfies Record<string, { name: string; domain: number; gas: { symbol: string; gecko: string }; /** Gas a mint takes there, when it is more than usual. */ mintGas?: bigint; mainnet: Side; testnet: Side }>
 export type EvmChain = keyof typeof EVM_CCTP
 export const EVM_CHAINS = Object.keys(EVM_CCTP) as EvmChain[]
+/** Gas a receiveMessage takes on `chain`, with headroom: what the network fee is priced on. */
+export const mintGasOn = (chain: EvmChain) => (EVM_CCTP[chain] as { mintGas?: bigint }).mintGas ?? 250_000n
 
 /** Base's side, for the code written for Base alone. */
 export const BASE_CCTP = {
@@ -125,7 +130,11 @@ function build(ctx: Ctx, id: EvmChain = 'base') {
         throw new NotSent(e.message)
       })
       const { request } = sim
-      const hash = await wallet.writeContract(request as any)
+      // Where a token's own checks use a varying amount of gas (Injective), an exact estimate can fall short.
+      const roomy = 'mintGas' in EVM_CCTP[id] ? { gas: ((await pub.estimateContractGas({ ...(req as any), account }).catch((e: Error) => {
+        throw new NotSent(e.message)
+      })) * 13n) / 10n } : {}
+      const hash = await wallet.writeContract({ ...(request as any), ...roomy })
       const r = await pub.waitForTransactionReceipt({ hash, timeout: 180_000 })
       if (r.status !== 'success') throw new Error(`Base transaction ${hash} reverted`)
       return hash

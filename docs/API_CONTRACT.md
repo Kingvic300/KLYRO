@@ -182,7 +182,7 @@ Every cross-chain transfer (CCTP, bridge payouts, received BTC/USDT) also carrie
 `CROSS_CHAIN_FLAT_FEE_USDC` (default 0.09 USDC; for XLM bridge payouts, its XLM value at the live price), shown before signing.
 
 Destinations, each checked on-chain (contract code, domain, and the token a Stellar burn mints): `ethereum` (0),
-`avalanche` (1), `optimism` (2), `arbitrum` (3), `base` (6), `polygon` (7), `unichain` (10), `linea` (11), `sonic` (13).
+`avalanche` (1), `optimism` (2), `arbitrum` (3), `base` (6), `polygon` (7), `unichain` (10), `linea` (11), `sonic` (13), `monad` (15), `injective` (29).
 BNB Chain (17) is refused by Stellar's contract. `CCTP_CHAINS` switches each on once its relayer has gas
 (one key, the same address on every chain; `CCTP_RPC_URLS` sets RPCs per chain).
 

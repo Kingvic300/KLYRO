@@ -23,7 +23,7 @@ import type { BaseWallet } from '../../gateway/base'
 import { type OnSigned, paymasterInvoke, server } from '../stellar/core'
 import type { StellarDeployment } from '../stellar/net'
 
-export const DOMAIN = { monad: 15, ethereum: 0, avalanche: 1, optimism: 2, arbitrum: 3, base: 6, polygon: 7, unichain: 10, linea: 11, sonic: 13, stellar: 27 } as const
+export const DOMAIN = { monad: 15, ethereum: 0, avalanche: 1, optimism: 2, arbitrum: 3, base: 6, polygon: 7, unichain: 10, linea: 11, sonic: 13, injective: 29, stellar: 27 } as const
 /** minFinalityThreshold: 2000 = standard (no fee), 1000 = fast. */
 export const STANDARD = 2000
 

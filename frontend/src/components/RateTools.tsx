@@ -9,7 +9,7 @@ import { ArrowRight, CalendarDays, Scale, ShoppingBag, Wallet } from 'lucide-rea
 import { Field, Panel, Skeleton, cx } from './ui'
 import { TokenLogo } from './TokenLogo'
 import { SignInPrompt, usePrivate } from './StellarGate'
-import { cashout, market, onramp } from '../lib/stellar'
+import { cashout, cashoutFeeOf, market, onramp } from '../lib/stellar'
 import { naira } from '../lib/rateAlerts'
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
@@ -220,17 +220,18 @@ export function RateCard({ className }: { className?: string }) {
  * before you approve always shows the exact amount, including any cap and the network fee.
  */
 export function FeeCalculator() {
-  const [o, setO] = useState<{ buyBps: number; sellBps: number; rate: number | null } | null>(null)
+  const [o, setO] = useState<{ buyBps: number; sellBps: number; sellMin: number; rate: number | null } | null>(null)
   const [what, setWhat] = useState<'buy' | 'sell'>('buy')
   const [v, setV] = useState('100')
   useEffect(() => {
     Promise.allSettled([onramp.options(), cashout.options()]).then(([b, s]) =>
-      setO({ buyBps: b.status === 'fulfilled' ? b.value.feeBps : 0, sellBps: s.status === 'fulfilled' ? s.value.feeBps : 0, rate: s.status === 'fulfilled' ? s.value.rate : null }),
+      setO({ buyBps: b.status === 'fulfilled' ? b.value.feeBps : 0, sellBps: s.status === 'fulfilled' ? s.value.feeBps : 0, sellMin: (s.status === 'fulfilled' && s.value.feeMinUsdc) || 0, rate: s.status === 'fulfilled' ? s.value.rate : null }),
     )
   }, [])
   const n = Number(v.replace(/,/g, '')) || 0
   const bps = o ? (what === 'buy' ? o.buyBps : o.sellBps) : 0
-  const fee = (n * bps) / 10_000
+  const least = what === 'sell' && o ? o.sellMin : 0
+  const fee = n > 0 ? cashoutFeeOf(n, { feeBps: bps, feeMinUsdc: least }) : 0
   return (
     <Panel label="Fee calculator">
       <div className="space-y-3 p-5 text-sm">
@@ -246,7 +247,7 @@ export function FeeCalculator() {
           <Skeleton className="h-10" />
         ) : (
           <p>
-            Klyro's fee: <span className="font-semibold tabular-nums">${fee.toFixed(2)}</span> ({bps / 100}%)
+            Klyro's fee: <span className="font-semibold tabular-nums">${fee.toFixed(2)}</span> ({bps / 100}%{least ? `, at least $${least}` : ''})
             {o.rate ? <span className="text-dim">, about {naira(fee * o.rate)}</span> : null}.{' '}
             {what === 'buy' ? `You receive about $${Math.max(0, n - fee).toFixed(2)} USDC.` : `The bank gets about ${o.rate ? naira(Math.max(0, n - fee) * o.rate) : '…'}.`}
           </p>

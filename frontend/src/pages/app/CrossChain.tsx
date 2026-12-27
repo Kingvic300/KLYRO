@@ -10,6 +10,7 @@
 import { useMySolana } from '../../lib/solanaWallet'
 import { useEffect, useMemo, useState } from 'react'
 import { cleanAddress } from '../../lib/bytes'
+import { evmFromInj } from '../../lib/injective'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, Check, CheckCircle2, ShoppingCart, TriangleAlert, Wallet } from 'lucide-react'
 import { bridgeWait } from '../../lib/wait'
@@ -47,7 +48,7 @@ import {
 } from '../../lib/stellar'
 import { Spin } from '../../components/Spin'
 
-const NAME: Record<string, string> = { stellar: 'Stellar', base: 'Base', monad: 'Monad', ethereum: 'Ethereum', arbitrum: 'Arbitrum', optimism: 'Optimism', polygon: 'Polygon', avalanche: 'Avalanche', unichain: 'Unichain', linea: 'Linea', sonic: 'Sonic', bsc: 'BNB Chain', btc: 'Bitcoin', tron: 'Tron', ton: 'TON', aptos: 'Aptos', sol: 'Solana', sui: 'Sui', starknet: 'Starknet' }
+const NAME: Record<string, string> = { stellar: 'Stellar', base: 'Base', monad: 'Monad', ethereum: 'Ethereum', arbitrum: 'Arbitrum', optimism: 'Optimism', polygon: 'Polygon', avalanche: 'Avalanche', unichain: 'Unichain', linea: 'Linea', sonic: 'Sonic', injective: 'Injective', bsc: 'BNB Chain', btc: 'Bitcoin', tron: 'Tron', ton: 'TON', aptos: 'Aptos', sol: 'Solana', sui: 'Sui', starknet: 'Starknet' }
 /** The bridge names some chains differently from CCTP: one id per chain on this page. */
 const CHAIN_ID: Record<string, string> = { eth: 'ethereum', arb: 'arbitrum', op: 'optimism', pol: 'polygon', avax: 'avalanche' }
 const chainOf = (bridgeChain: string) => CHAIN_ID[bridgeChain] ?? bridgeChain
@@ -56,7 +57,7 @@ const nameOf = (chain: string, fallback?: string) => NAME[chain] ?? fallback ?? 
 type EvmChainId = 'base' | 'monad' | 'ethereum'
 type OriginChain = BridgeOrigin['chain'] | EvmChainId
 const ORIGIN_NAME: Record<OriginChain, string> = { stellar: 'Stellar', sui: 'Sui', starknet: 'Starknet', base: 'Base', monad: 'Monad', ethereum: 'Ethereum' }
-const PLACEHOLDER: Record<string, string> = { sol: 'Solana address', btc: 'bc1… or 1… / 3…', tron: 'T…', ton: 'UQ… or EQ…', sui: '0x… (64 hex)', aptos: '0x…' }
+const PLACEHOLDER: Record<string, string> = { sol: 'Solana address', btc: 'bc1… or 1… / 3…', tron: 'T…', ton: 'UQ… or EQ…', sui: '0x… (64 hex)', aptos: '0x…', injective: 'inj1… or 0x…' }
 /** Tells the activity list (and the balance) that something was just sent or ordered. */
 const CHANGED = 'klyro:cross-chain-changed'
 const changed = () => window.dispatchEvent(new Event(CHANGED))
@@ -102,6 +103,7 @@ function fits(chain: string, address: string) {
   const re: Record<string, RegExp> = { sol: /^[1-9A-HJ-NP-Za-km-z]{32,44}$/, btc: /^(bc1|BC1|[13])[0-9A-Za-z]{20,90}$/, tron: /^T[1-9A-HJ-NP-Za-km-z]{33}$/, ton: /^(UQ|EQ)[\w-]{46}$/, sui: /^0x[0-9a-fA-F]{64}$/, aptos: /^0x[0-9a-fA-F]{1,64}$/, starknet: /^0x[0-9a-fA-F]{1,64}$/, stellar: /^[GCM][A-Z2-7]{55,68}$/ }
   // A Starknet address is below 2^251: written with all 64 digits it starts 00 to 07.
   if (chain === 'starknet' && a.length === 66 && !/^0x0[0-7]/i.test(a)) return false
+  if (chain === 'injective' && evmFromInj(a)) return true
   return (re[chain] ?? /^0x[0-9a-fA-F]{40}$/).test(a)
 }
 
@@ -216,7 +218,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
             <Button onClick={onBack}>Back</Button>
           </div>
         )}
-        <p className={cx('p-5 text-sm text-dim', payee && 'hidden')}>{bridged?.reason ?? cctp?.[0]?.reason ?? 'Sending to other chains is not switched on yet.'}</p>
+        <p className={cx('p-5 text-sm text-dim', payee && 'hidden')}>{(chainIn && NAME[chainIn] ? `Sending to ${NAME[chainIn]} is not switched on yet.` : null) ?? bridged?.reason ?? cctp?.[0]?.reason ?? 'Sending to other chains is not switched on yet.'}</p>
       </Panel>
     )
 
@@ -235,11 +237,13 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
   const mineThere = !!own && to.trim().toLowerCase() === own.toLowerCase()
   const contact = savedContacts.find((c) => c.chain !== 'stellar' && c.address.toLowerCase() === to.trim().toLowerCase())
   const evmChain = viaCctp || /^0x/.test(PLACEHOLDER[chain] ?? '0x')
+  // An inj1… address is the same account as an 0x one: what is sent to, and shown on the review, is the 0x form.
+  const injTo = chain === 'injective' ? evmFromInj(to) : null
   const limits = route?.limits
   const okAmount = viaCctp
     ? /^\d{1,9}(\.\d{1,6})?$/.test(amount) && !!limits && Number(amount) >= limits.minUsdc && Number(amount) <= limits.maxUsdc
     : (fromStellar ? /^\d{1,9}(\.\d{1,7})?$/ : srcNet && asset === 'USDC' ? /^\d{1,12}(\.\d{1,6})?$/ : /^\d{1,12}(\.\d{1,9})?$/).test(amount) && Number(amount) > 0
-  const okTo = direct ? fits(chain, to) && !!to.trim() && !mineThere : viaCctp ? /^0x[0-9a-fA-F]{40}$/.test(to.trim()) : to.trim().length >= 20
+  const okTo = direct ? fits(chain, to) && !!to.trim() && !mineThere : viaCctp ? !!injTo || /^0x[0-9a-fA-F]{40}$/.test(to.trim()) : to.trim().length >= 20
   // As the server computes them: basis points rounded up to 6 decimals, plus the flat fee and gas.
   const flat = route?.fees.flatUsdc ?? 0
   const fee = viaCctp && okAmount && route?.fees.klyroBps != null ? +(Math.ceil(((Number(amount) * route.fees.klyroBps) / 10_000) * 1e6) / 1e6 + flat).toFixed(6) : null
@@ -270,7 +274,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
         return setSuiPay({ id: '', to: to.trim(), asset: asset as SuiAsset, amount })
       }
       if (viaCctp) {
-        const r = await crossChain.create(address, { to: chain, recipient: to.trim(), amount })
+        const r = await crossChain.create(address, { to: chain, recipient: injTo ?? to.trim(), amount })
         if (!(await reviewStellar(r.action, { requestId: r.requestId }))) return
         toast.success(`On its way to ${name}`, `${amount} USDC: burned on Stellar now, arrives on ${name} once confirmed.`)
       } else if (!fromStellar) {
@@ -278,7 +282,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
         // What the server asks the wallet to pay must be what was asked for, from this wallet's account.
         if (!q.pay || q.pay.chain !== src.chain || q.pay.asset !== asset || q.pay.amount !== amount) throw new Error('The bridge quote does not match this send. Nothing was signed.')
         const label = `${amount} ${asset} to ${q.order.to.symbol} on ${q.order.to.chainName}`
-        const forWhom = `They get about ${q.order.expectedOut} ${q.order.to.symbol} on ${q.order.to.chainName}, at least ${q.order.minOut}, at ${short(to.trim())}. If the swap network can't finish, it comes back to your ${ORIGIN_NAME[src.chain]} wallet.`
+        const forWhom = `They get about ${q.order.expectedOut} ${q.order.to.symbol} on ${q.order.to.chainName}, at least ${q.order.minOut}, at ${short(to.trim())}.${q.klyroFee && src.chain === 'sui' ? ` Klyro's fee is ${q.klyroFee.amount} ${q.klyroFee.asset} (${q.klyroFee.bps / 100}%), on top.` : ''} If the swap network can't finish, it comes back to your ${ORIGIN_NAME[src.chain]} wallet.`
         if (srcNet) {
           if (!mine || q.pay.from.toLowerCase() !== mine.toLowerCase() || !/^0x[0-9a-fA-F]{40}$/.test(q.pay.to)) throw new Error('The bridge quote does not match this wallet. Nothing was signed.')
           return setEvmPay({ network: srcNet, to: q.pay.to, asset: asset === 'USDC' ? 'USDC' : 'native', amount, order: q.order.id, forWhom })
@@ -433,7 +437,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
         </div>
 
         <div className={cx('grid gap-3', !payee && 'sm:grid-cols-2')}>
-          {!payee && <Select label="To network" variant="dropdown" value={chain} onChange={(c) => (setChain(c), setToken(''), setTo((t) => (/^0x[0-9a-fA-F]{40}$/.test(t) && !PLACEHOLDER[c] ? t : '')))} options={dests.map((d) => ({ value: d.chain, label: d.name }))} />}
+          {!payee && <Select label="To network" variant="dropdown" value={chain} onChange={(c) => (setChain(c), setToken(''), setTo((t) => (/^0x[0-9a-fA-F]{40}$/.test(t) && fits(c, t) ? t : '')))} options={dests.map((d) => ({ value: d.chain, label: d.name }))} />}
           <Select label="They receive" value={tok?.symbol ?? ''} onChange={(s) => (setToken(s), direct && s !== asset && setSrc({ chain: 'stellar', asset: 'USDC' }))} options={[...new Set([...(direct ? [asset] : []), ...(dest?.tokens ?? []).map((t) => t.symbol)])].map((s) => ({ value: s, label: s }))} />
         </div>
 
@@ -459,8 +463,10 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
               <button type="button" className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1 text-dim hover:border-line-strong hover:text-fg" onClick={() => setTo(own)}>
                 <Wallet className="size-3.5" /> Send to myself instead, {short(own)}
               </button>
+            ) : chain === 'injective' && okTo ? (
+              <span className="text-dim">{injTo ? `The same account as ${short(injTo)}. ` : ''}They get USDC on Injective, not INJ. An exchange that asks for a memo won't see it.</span>
             ) : to && !okTo ? (
-              <span className="text-bad">{evmChain ? `An address on ${name} is 0x and 40 hex characters.` : `That doesn't look like a ${name} address.`}</span>
+              <span className="text-bad">{chain === 'injective' ? 'An address on Injective starts with inj1, or is 0x and 40 hex characters.' : evmChain ? `An address on ${name} is 0x and 40 hex characters.` : `That doesn't look like a ${name} address.`}</span>
             ) : undefined
           }
         />}

@@ -147,11 +147,12 @@ function AddWallet() {
   const [address, setAddress] = useState('')
   const [chain, setChain] = useState<ChainId | 'evm' | ''>('')
   const [label, setLabel] = useState('')
-  const fits = detectChains(address)
+  // Injective is a place to send to: Klyro doesn't read balances there.
+  const fits = detectChains(address).filter((c) => c !== 'injective')
   const evmAddr = fits.includes('ethereum')
   // An 0x address reads on every EVM network at once unless one is picked.
   const effective = chain || (fits.length === 1 ? fits[0] : evmAddr ? 'evm' : '')
-  const mismatch = address.trim() && chain && (chain === 'evm' ? !evmAddr : !fits.includes(chain))
+  const mismatch = address.trim() && chain && (chain === 'evm' ? !evmAddr : !(fits as ChainId[]).includes(chain))
   return (
     <Panel className="lg:col-span-2" label="Watch a wallet" aside={<Plus className="size-3.5 text-dim" />}>
       <div className="space-y-3 p-5">
@@ -162,7 +163,7 @@ function AddWallet() {
               Every EVM network
             </button>
           )}
-          {(Object.keys(CHAINS) as ChainId[]).map((c) => (
+          {(Object.keys(CHAINS) as ChainId[]).filter((c) => c !== 'injective').map((c) => (
             <button
               key={c}
               onClick={() => setChain(chain === c ? '' : c)}

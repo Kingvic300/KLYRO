@@ -97,6 +97,11 @@ const Env = z.object({
   BUY_NEW_ROUTE_MAX_NGN: int.default(100_000),
   /** An Esplora-compatible API (mempool.space) for Bitcoin balances and delivery checks. */
   BTC_API_URL: z.string().url().default('https://mempool.space/api'),
+  /** Klyro's fee on a Bitcoin send, paid to this address (bc1q…) in the same transaction. Unset: no fee. An address only, never a key. */
+  BTC_FEE_ADDRESS: z.string().optional(),
+  BTC_FEE_BPS: int.max(100).default(30),
+  /** The least of it, in satoshis. The network refuses outputs under 546. */
+  BTC_FEE_MIN_SATS: int.min(546).max(5000).default(546),
   /**
    * Klyro's EVM wallet relayer (0x + 64 hex): deploys KlyroPaymaster, signs what it sponsors and submits
    * the operations. Its own key, apart from BASE_RELAYER_KEY, so CCTP keeps its own funded key.
@@ -140,7 +145,7 @@ const Env = z.object({
   TREASURY_STELLAR_USDC_FLOAT: z.coerce.number().min(0).default(50),
   /** XLM the Stellar fee account keeps for reserves and new accounts, on top of its target (never moved). */
   TREASURY_STELLAR_XLM_KEEP: z.coerce.number().min(0).default(20),
-  /** CCTP destinations switched on, comma-separated (base, ethereum, arbitrum, optimism, polygon, avalanche, unichain, linea, sonic, monad). Fund the relayer's gas on each first. */
+  /** CCTP destinations switched on, comma-separated (base, ethereum, arbitrum, optimism, polygon, avalanche, unichain, linea, sonic, monad, injective). Fund the relayer's gas on each first. */
   CCTP_CHAINS: z.string().default('base'),
   /** EVM networks whose wallets may burn USDC to Stellar through Circle (comma list, e.g. 'monad'). Empty: off. */
   CCTP_BURN_FROM: z.string().default(''),
@@ -177,6 +182,8 @@ const Env = z.object({
   /** Klyro's cash-out fee in basis points of the USDC sent (50 = 0.5%), paid to the paymaster with the deposit, at most STELLAR_CASHOUT_FEE_MAX_USDC. */
   STELLAR_CASHOUT_FEE_BPS: int.max(500).default(50),
   STELLAR_CASHOUT_FEE_MAX_USDC: z.coerce.number().min(0).default(5),
+  /** The least Klyro takes on a cash-out made in the app, in USDC, so a small one covers its network fee. Connect payouts and bills have no minimum. No effect when the percentage is 0. */
+  STELLAR_CASHOUT_FEE_MIN_USDC: z.coerce.number().min(0).max(1).default(0.02),
   /** Klyro's fee on payments to a verified merchant (75 = 0.75%), taken from what the merchant receives. */
   MERCHANT_FEE_BPS: int.max(500).default(75),
   /** Fees that can't ride in their own transaction (a wallet PIN payment, a recurring or automated run, a completed recovery): owed, and paid with the next payment approved on the phone. */
@@ -251,7 +258,7 @@ const Env = z.object({
   STELLAR_MAX_FEES_OWED_USDC: z.coerce.number().min(0).default(0.25),
   /** Klyro's fee on an XLM ⇄ USDC swap, in basis points of the amount swapped (20 = 0.2%). Taken from the input in the same transaction as the swap. */
   STELLAR_SWAP_FEE_BPS: int.max(500).default(20),
-  /** Settings changes per account per day whose fee Klyro pays (they cannot carry a fee). Past this, more are refused until 00:00 UTC; lock and unlock always go through. */
+  /** Settings changes per account per day (they cannot carry a fee: it is added to the fees owed; lock and unlock are free). Past this, more are refused until 00:00 UTC; lock and unlock always go through. */
   STELLAR_SETTINGS_PER_DAY: int.default(20),
   // Account WASM hashes (hex, comma-separated) that accept one passkey confirmation for every
   // network (Signature::Joint). Older accounts confirm once per network until they upgrade.
@@ -307,6 +314,8 @@ const Env = z.object({
   /** Gno gas station (one free top-up for each wallet, GNO_GAS_DAILY_GRANTS a day in total): off unless GNO_SPONSOR_KEY (a funded secp256k1 private key, 64 hex) is set. */
   GNO_SPONSOR_KEY: z.string().regex(/^[0-9a-fA-F]{64}$/).optional(),
   GNO_RPC_URL: z.string().url().default('https://rpc.gno.land:443'),
+  /** Klyro's fee on a GNOT send, paid to this address (g1…) in the same transaction: half the network fee, at least EVM_FEE_MIN_USD. Unset: no fee. */
+  GNO_FEE_ADDRESS: z.string().optional(),
   /** Sending GNOT to Solana over Gno's official bridge (bridge.gno.world). Off by default. */
   GNO_BRIDGE_ENABLED: bool.default(false),
   /** Swapping GNOT to USDC on Solana (the bridge, then Jupiter). Also needs GNO_BRIDGE_ENABLED. Off: quotes are shown, nothing is signed. */

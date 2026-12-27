@@ -21,7 +21,7 @@
 import { neverPaid, track } from '../stellar/payouts'
 import { formatUnits, parseUnits, type Hex } from 'viem'
 import type { Ctx } from '../../configuration/context'
-import { EVM_CCTP, EVM_CHAINS, evmWallet, notSent, type EvmChain, type EvmWallet } from '../../gateway/base'
+import { EVM_CCTP, EVM_CHAINS, evmWallet, mintGasOn, notSent, type EvmChain, type EvmWallet } from '../../gateway/base'
 import { relayer } from '../../gateway/evm-wallet'
 import { fairRoute, kyberOn } from '../../gateway/kyber'
 import { usdPrice } from '../../gateway/market'
@@ -40,8 +40,6 @@ import { CHAINS, bridgeOff } from '../stellar/bridge'
 const PAY_WITHIN_MIN = 30
 /** No attestation after this long: a person should look (the worker keeps trying). */
 const LATE_HOURS = 6
-/** Gas a receiveMessage takes, with headroom: what the network fee is priced on. */
-const MINT_GAS = 250_000n
 /** Gas of letting KyberSwap take the USDC. */
 const APPROVE_GAS = 60_000n
 /** The price of a swap may move this much, in basis points, between the review and the swap a minute or two later. */
@@ -75,7 +73,7 @@ export function networks(ctx: Ctx) {
  * price times `gas` (a receiveMessage's, unless a swap follows), at the gas token's price. Refuses when the relayer
  * hasn't the gas to mint, so nothing is burned that can't be delivered.
  */
-export async function networkFee(ctx: Ctx, chain: EvmChain, gas = MINT_GAS): Promise<string> {
+export async function networkFee(ctx: Ctx, chain: EvmChain, gas = mintGasOn(chain)): Promise<string> {
   const w = evmWallet(ctx, chain)!
   const [gasPrice, balance, usd] = await Promise.all([w.gasPrice(), w.ethBalance(), usdPrice(ctx, EVM_CCTP[chain].gas.gecko)]).catch(() => [null, null, null] as const)
   if (gasPrice === null || balance === null) throw unavailable(`${EVM_CCTP[chain].name} is not answering. Try again shortly.`, 'route_unavailable')
@@ -244,7 +242,7 @@ export async function swapQuote(ctx: Ctx, to: string, amount: string) {
   checkAmount(ctx, amount, name)
   const route = await fairRoute(ctx, { id: chainIdOf(ctx, chain), name, gecko: gas.gecko }, parseUnits(amount, 6))
   // What the relayer spends: the mint, the approval and the swap. Bringing the USDC back costs less than the swap would.
-  const network = await networkFee(ctx, chain, MINT_GAS + APPROVE_GAS + (route.gas * 12n) / 10n)
+  const network = await networkFee(ctx, chain, mintGasOn(chain) + APPROVE_GAS + (route.gas * 12n) / 10n)
   const fee = allFees(ctx, amount, network)
   return { asset: gas.symbol, out: route.out, amountOut: formatUnits(route.out, 18), minOut: formatUnits((route.out * BigInt(10_000 - SWAP_ROOM)) / 10_000n, 18), networkFee: network, fee, total: fromUnits(toUnits(amount) + toUnits(fee)) }
 }

@@ -584,11 +584,14 @@ export async function openPayout(ctx: Ctx, p: { bankCode: string; accountNumber:
   return rows[0]
 }
 
-/** Klyro's fee on a cash-out of `amount` USDC, as a decimal string; null when it rounds to nothing. */
-export function cashoutFee(ctx: Ctx, amount: string): string | null {
+/** Klyro's fee on a cash-out of `amount` USDC, as a decimal string; null when it rounds to nothing. `least`: the minimum, for the app's own cash-outs. */
+export function cashoutFee(ctx: Ctx, amount: string, least = 0): string | null {
+  if (ctx.cfg.STELLAR_CASHOUT_FEE_BPS === 0) return null
   const pct = (toUnits(amount) * BigInt(ctx.cfg.STELLAR_CASHOUT_FEE_BPS)) / 10_000n
   const cap = toUnits(String(ctx.cfg.STELLAR_CASHOUT_FEE_MAX_USDC))
-  const units = pct < cap ? pct : cap
+  const min = toUnits(String(least))
+  const wanted = pct > min ? pct : min
+  const units = wanted < cap ? wanted : cap
   return units > 0n ? fromUnits(units) : null
 }
 

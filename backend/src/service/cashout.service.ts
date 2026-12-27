@@ -31,9 +31,9 @@ export class CashoutService {
   async getCashoutOptions() {
     const ctx = this.ctx
     const why = cashoutOff(ctx)
-    if (why) return ({ enabled: false, reason: why, banks: [], rate: null, feeBps: ctx.cfg.STELLAR_CASHOUT_FEE_BPS })
+    if (why) return ({ enabled: false, reason: why, banks: [], rate: null, feeBps: ctx.cfg.STELLAR_CASHOUT_FEE_BPS, feeMinUsdc: ctx.cfg.STELLAR_CASHOUT_FEE_MIN_USDC })
     const [list, rate] = await Promise.all([banks(ctx), cashoutRateShown(ctx).catch(() => null)])
-    return { enabled: true, banks: list, rate, feeBps: ctx.cfg.STELLAR_CASHOUT_FEE_BPS }
+    return { enabled: true, banks: list, rate, feeBps: ctx.cfg.STELLAR_CASHOUT_FEE_BPS, feeMinUsdc: ctx.cfg.STELLAR_CASHOUT_FEE_MIN_USDC }
   }
 
   async postAccountsByAddressCashoutVerifyBank(wallet: string, body: Reader) {
@@ -59,7 +59,7 @@ export class CashoutService {
     // Priced only: Linq hears of it once the user has paid (fundCashout).
     const opened = await quotePayout(ctx, { bankCode: i.bankCode, accountNumber: i.accountNumber, amountNgn: i.amountNgn, owner: address })
     const usdc = opened.amount_usdc as string
-    const fee = cashoutFee(ctx, usdc)
+    const fee = cashoutFee(ctx, usdc, viaApp ? 0 : ctx.cfg.STELLAR_CASHOUT_FEE_MIN_USDC) // an app's own users pay what its docs say
     const total = fromUnits(toUnits(usdc) + (fee ? toUnits(fee) : 0n))
     // The user pays Klyro the amount and the fee, tied to this order; Klyro then funds Linq.
     const requestId = randomToken(9)

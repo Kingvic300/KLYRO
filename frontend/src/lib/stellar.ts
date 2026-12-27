@@ -10,6 +10,7 @@ import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
 import { getStarkKey, grindKey, sign as starkSign } from '@scure/starknet'
 import { base32 } from '@scure/base'
 import { API_URL } from './api'
+import { evmFromInj } from './injective'
 import { fromB64, fromB64url, toB64url } from './bytes'
 import { capabilities, discoverAssertion, signChallenge, type PasskeyRecord } from './passkey'
 import { getState, markUnlocked, setState, type Account } from './store'
@@ -212,7 +213,7 @@ export interface Preview {
   appFee?: { asset: string; amount: string; app: string } | null
   /** Klyro's fee taken from what a verified merchant receives. */
   merchantFee?: { asset: string; amount: string; merchant: string; transfer: string } | null
-  /** A wallet PIN payment's network fee: owed, paid with the next payment approved on the phone. */
+  /** The network fee of a wallet PIN payment or a settings change: owed, paid with the next payment approved on the phone. */
   feeLater?: { asset: string; amount: string } | null
   sponsored?: { used: number; perDay: number }
 }
@@ -889,8 +890,10 @@ export interface CashoutOrder {
 }
 
 /** Cash out USDC to a Nigerian bank account (Linq). */
+/** Klyro's cash-out fee on `usdc`, before its cap. */
+export const cashoutFeeOf = (usdc: number, o: { feeBps: number; feeMinUsdc?: number }) => (o.feeBps ? Math.max((usdc * o.feeBps) / 10_000, o.feeMinUsdc ?? 0) : 0)
 export const cashout = {
-  options: () => call<{ enabled: boolean; reason?: string; banks: { name: string; code: string }[]; rate: number | null; feeBps: number }>('GET', '/v1/stellar/cashout/options'),
+  options: () => call<{ enabled: boolean; reason?: string; banks: { name: string; code: string }[]; rate: number | null; feeBps: number; feeMinUsdc?: number }>('GET', '/v1/stellar/cashout/options'),
   verifyBank: (address: string, body: { bankCode: string; accountNumber: string }) => call<{ accountName: string; bankName: string | null }>('POST', `/v1/stellar/accounts/${address}/cashout/verify-bank`, body, true),
   create: (address: string, body: { bankCode: string; accountNumber: string; amountNgn: number; viaApp?: string }) =>
     call<{ order: CashoutOrder; klyroFee: { asset: 'USDC'; amount: string; bps: number } | null; requestId: string; action: StellarAction }>('POST', `/v1/stellar/accounts/${address}/cashout`, body, true),
@@ -960,7 +963,7 @@ export const btc = {
   register: (address: string, btcAddress: string) => call<BtcWallet>('PUT', `/v1/stellar/accounts/${address}/btc`, { address: btcAddress }, true),
   /** What the phone needs to build a send: this wallet's outputs and the fee rates (sat/vB). */
   sendInfo: (address: string) =>
-    call<{ address: string; utxos: { txid: string; vout: number; value: number; confirmed: boolean }[]; fees: { fast: number; normal: number; slow: number; min: number } }>('GET', `/v1/stellar/accounts/${address}/btc/send-info`, undefined, true),
+    call<{ address: string; utxos: { txid: string; vout: number; value: number; confirmed: boolean }[]; fees: { fast: number; normal: number; slow: number; min: number }; klyroFee?: { address: string; bps: number; minSats: number } | null }>('GET', `/v1/stellar/accounts/${address}/btc/send-info`, undefined, true),
   /** Passes a transaction signed on the phone to the Bitcoin network. `order`: the swap it pays, so the bridge is told at once. */
   broadcast: (address: string, hex: string, order?: string) => call<{ txid: string }>('POST', `/v1/stellar/accounts/${address}/btc/broadcast`, { hex, ...(order ? { order } : {}) }, true),
 }
@@ -2013,7 +2016,7 @@ export function muxedAddress(g: string, id: string) {
 
 /* ---------------------------------------------------------------- chains and parsing */
 
-export type ChainId = 'stellar' | 'solana' | 'ethereum' | 'base' | 'starknet' | 'sui' | 'bitcoin' | 'bnb' | 'tron' | 'arbitrum' | 'polygon' | 'optimism' | 'avalanche' | 'aptos' | 'monad'
+export type ChainId = 'stellar' | 'solana' | 'ethereum' | 'base' | 'starknet' | 'sui' | 'bitcoin' | 'bnb' | 'tron' | 'arbitrum' | 'polygon' | 'optimism' | 'avalanche' | 'aptos' | 'monad' | 'injective'
 /** EVM networks: one 0x address works on all of them. */
 export const EVM_CHAINS: ChainId[] = ['ethereum', 'base', 'monad', 'bnb', 'arbitrum', 'polygon', 'optimism', 'avalanche']
 export const CHAINS: Record<ChainId, { name: string; why: string }> = {
@@ -2032,6 +2035,7 @@ export const CHAINS: Record<ChainId, { name: string; why: string }> = {
   optimism: { name: 'Optimism', why: 'Watch only: ETH and native USDC on OP Mainnet.' },
   avalanche: { name: 'Avalanche', why: 'Watch only: AVAX and native USDC on the C-Chain.' },
   aptos: { name: 'Aptos', why: 'Watch only: APT and native USDC.' },
+  injective: { name: 'Injective', why: 'Send USDC there from your balance.' },
 }
 
 /** Which chains an address could belong to, from its format alone. */
@@ -2043,6 +2047,7 @@ export function detectChains(a: string): ChainId[] {
   if (/^0x[0-9a-fA-F]{1,63}$/.test(s)) return ['starknet', 'aptos']
   if (/^(bc1|BC1)[02-9ac-hj-np-zAC-HJ-NP-Z]{8,87}$/.test(s)) return ['bitcoin']
   if (/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(s)) return ['tron']
+  if (evmFromInj(s)) return ['injective']
   const out: ChainId[] = []
   if (/^[13][1-9A-HJ-NP-Za-km-z]{25,34}$/.test(s)) out.push('bitcoin')
   if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s)) out.push('solana')

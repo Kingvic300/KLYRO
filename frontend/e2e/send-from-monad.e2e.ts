@@ -1,6 +1,6 @@
 /**
  * Send to an 0x address when the money is on Monad: Monad and its MON are picked, it is reviewed as a send on Monad itself
- * (no bridge), and the wallet's own address is refused. Also a swap that is approved once, to its end. Stand-in API.
+ * (no bridge), and the wallet's own address is refused. An inj1… address goes to Injective, and nowhere else. Also a swap that is approved once, to its end. Stand-in API.
  *
  *   VITE_KLYRO_API=http://klyro.test KLYRO_WEB_PORT=5199 npm run dev -w frontend     (another terminal)
  *   npx tsx frontend/e2e/send-from-monad.e2e.ts [folder for screenshots]     (ONLY=phone or ONLY=computer for one half)
@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { bech32 } from '@scure/base'
 import { chromium } from 'playwright-core'
 
 const WEB = process.env.WEB ?? 'http://localhost:5199'
@@ -19,6 +20,8 @@ const TO = '0x2bfa97B33A84811ae79Afad9cE8F8920C7d32635'
 const MINE = '0x1111111111111111111111111111111111111111'
 let prepared: Record<string, unknown> | null = null
 let bridged = 0
+const crossed: Record<string, unknown>[] = []
+const INJ = bech32.encode('inj', bech32.toWords(Buffer.from(TO.slice(2), 'hex')))
 const FRIEND = 'GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H'
 const DEPOSIT = '0x4444444444444444444444444444444444444444'
 const far = (status: string) => ({ id: 'bin_1', from: { chain: 'monad', chainName: 'Monad', symbol: 'MON' }, amount: '100', deposit: { address: DEPOSIT, memo: null }, refundTo: MINE, payTo: FRIEND, paidBack: false, netUsdc: '0.78', minNetUsdc: '0.77', expectedUsdc: '0.9', minUsdc: '0.89', klyroFeeBps: 30, klyroFlatUsdc: '0.1', status, credited: status === 'credited' ? '0.78' : null, creditTx: status === 'credited' ? 'ab'.repeat(32) : null, error: null, deadline: new Date().toISOString(), createdAt: new Date().toISOString() })
@@ -48,7 +51,8 @@ function answer(path: string, body: Record<string, unknown> | null): unknown {
   if (path === '/v1/market/ngn') return { rate: 1393, source: 'test' }
   if (path === '/v1/evm/wallet/config') return { enabled: true, networks: [net('base', 'Base', 'ETH', 8453), net('monad', 'Monad', 'MON', 143)] }
   if (path === `/v1/stellar/accounts/${WALLET}/evm`) return { address: MINE, networks: [{ id: 'base', name: 'Base', balances: { USDC: '0', ETH: '0' } }, { id: 'monad', name: 'Monad', balances: { USDC: '0.4', MON: '500' } }] }
-  if (path === '/v1/cross-chain/routes') return { routes: [{ from: 'stellar', to: 'base', token: 'USDC', protocol: 'cctp', nativeUsdc: true, available: true, reason: null, fees: { klyroBps: 10, flatUsdc: 0.09, protocol: '0', network: '' }, limits: { minUsdc: 1, maxUsdc: 10000 }, etaSecs: null, etaNote: null, notes: [] }] }
+  if (path === `/v1/stellar/accounts/${WALLET}/cross-chain` && body) return (crossed.push(body), null)
+  if (path === '/v1/cross-chain/routes') return { routes: ['base', 'injective'].map((to) => ({ from: 'stellar', to, token: 'USDC', protocol: 'cctp', nativeUsdc: true, available: true, reason: null, fees: { klyroBps: 10, flatUsdc: 0.09, protocol: '0', network: '' }, limits: { minUsdc: 1, maxUsdc: 10000 }, etaSecs: null, etaNote: null, notes: [] })) }
   if (path === '/v1/cross-chain/fee') return { to: 'base', networkFee: '0.01', feeBps: 10 }
   if (path === '/v1/stellar/bridge/options') return { available: true, origins: [{ chain: 'stellar', assets: ['USDC', 'XLM'] }], evmOrigins: [{ chain: 'monad', assets: ['USDC', 'MON'] }], destinations: [{ assetId: 'm', chain: 'monad', chainName: 'Monad', symbol: 'MON', decimals: 18 }, { assetId: 'u', chain: 'monad', chainName: 'Monad', symbol: 'USDC', decimals: 6 }, { assetId: 'b', chain: 'base', chainName: 'Base', symbol: 'USDC', decimals: 6 }] }
   if (path === `/v1/stellar/accounts/${WALLET}/bridge`) return (bridged++, { items: [] })
@@ -101,6 +105,19 @@ try {
     await page.getByRole('button', { name: 'Cancel' }).click()
     await page.goto(`/app/pay?to=${MINE}`)
     await page.getByText(/This is your own Monad wallet/).waitFor()
+    // To Injective: the only network offered, and the 0x form of the address is what is sent to.
+    await page.goto(`/app/pay?to=${INJ}`)
+    await page.getByText(/They get USDC on Injective, not INJ/).waitFor()
+    await page.getByLabel('Amount').fill('5')
+    await page.getByText('5.105 USDC').waitFor()
+    await shot('injective')
+    crossed.length = 0
+    await page.getByRole('button', { name: 'Send 5 USDC' }).click()
+    for (let i = 0; i < 20 && !crossed.length; i++) {
+      if (await yes.first().isVisible().catch(() => false)) await yes.first().click().catch(() => {})
+      await page.waitForTimeout(200)
+    }
+    assert.deepEqual(crossed[0], { to: 'injective', recipient: TO.toLowerCase(), amount: '5' })
     // To a Stellar address, with MON.
     await page.goto(`/app/pay?to=${FRIEND}`)
     await page.getByRole('button', { name: /MON\s*Monad, 500/ }).click()
