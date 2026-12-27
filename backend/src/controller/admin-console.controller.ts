@@ -49,6 +49,7 @@ const logQuery = z.object({ kind: z.string().max(10).optional(), level: z.string
 const errorQuery = z.object({ status: z.string().max(10).default('open') })
 const errorStatusBody = z.object({ resolved: z.boolean(), note: z.string().trim().max(500).default('') })
 const metricsQuery = z.object({ days: z.coerce.number().int().min(1).max(180).default(30), kind: z.string().max(20).default(''), from: day.optional(), to: day.optional(), chain: z.string().max(30).default('') })
+const healthQuery = z.object({ fresh: z.enum(['1']).optional().transform(Boolean) })
 const searchQuery = z.object({ q: z.string().max(200).default('') })
 const statsQuery = z.object({ days: z.coerce.number().int().min(7).max(180).default(30) })
 
@@ -113,8 +114,8 @@ export class AdminConsoleController {
   }
 
   @Get('health')
-  health() {
-    return health(this.ctx)
+  health(@ZQuery(healthQuery) q: z.infer<typeof healthQuery>) {
+    return health(this.ctx, q.fresh)
   }
 
   @Get('search')

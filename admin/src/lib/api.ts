@@ -168,7 +168,7 @@ export const api = {
       naira: { p: 'now' | 'before'; k: 'bought' | 'cashed'; total: string }[]
       fees: { p: 'now' | 'before'; total: string }[]
     }>('GET', `/v1/admin/metrics?days=${days}&kind=${kind}&chain=${chain}${from && to ? `&from=${from}&to=${to}` : ''}`),
-  health: () => call<{ checkedAt: string; checks: { name: string; state: 'operational' | 'degraded' | 'down'; detail: string }[] }>('GET', '/v1/admin/health'),
+  health: (fresh = false) => call<{ checkedAt: string; checks: { name: string; state: 'operational' | 'degraded' | 'down'; detail: string }[] }>('GET', `/v1/admin/health${fresh ? '?fresh=1' : ''}`),
   search: (q: string) => call<{ groups: { key: string; items: Row[] }[] }>('GET', `/v1/admin/search?q=${encodeURIComponent(q)}`),
   owed: () => call<Record<'purchases' | 'refunds' | 'deposits' | 'fees', { n: number; total: string; xlm?: string }> & { byAsset: { asset: string; total: string }[] }>('GET', '/v1/admin/owed'),
   removeStaff: (email: string) => call<{ ok: true }>('DELETE', `/v1/admin/staff/${encodeURIComponent(email)}`),

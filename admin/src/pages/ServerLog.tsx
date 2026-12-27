@@ -1,7 +1,7 @@
 /** Server logs page: request and error counts for the last day, and the server's log lines with search and filters. */
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { RefreshCw, Search } from 'lucide-react'
+import { Search } from 'lucide-react'
 import { api, type LogRow } from '../lib/api'
 import { num, when } from '../lib/format'
 import { Link } from 'react-router-dom'
@@ -30,23 +30,20 @@ export default function ServerLog() {
   const query = { kind: get('kind'), level: get('level'), q: get('q'), request: get('request') }
   const stats = useLoad(() => api.logStats(), [])
   const first = useLoad(() => api.logs(query), [sp.toString()])
-  const [older, setOlder] = useState<{ for: string; items: LogRow[]; end: boolean }>({ for: '', items: [], end: false })
-  const mine = older.for === sp.toString() ? older : { items: [], end: false }
+  const [older, setOlder] = useState<{ for: unknown; items: LogRow[]; end: boolean }>({ for: null, items: [], end: false })
+  // Older lines follow on from one first page: a new first page, from a filter or Refresh, starts over.
+  const mine = first.data && older.for === first.data ? older : { items: [], end: false }
   const items = [...(first.data?.items ?? []), ...mine.items]
   const more = async () => {
     const r = await api.logs({ ...query, before: items.at(-1)!.id })
-    setOlder({ for: sp.toString(), items: [...mine.items, ...r.items], end: r.items.length < 100 })
+    setOlder({ for: first.data, items: [...mine.items, ...r.items], end: r.items.length < 100 })
   }
   const s = stats.data
   const max = Math.max(1, ...(s?.series.map((h) => h.requests) ?? []))
 
   return (
     <>
-      <PageHead title="Server logs" sub="The last 14 days. Keys, tokens and codes are removed before a line is stored.">
-        <Button onClick={() => (stats.reload(), first.reload(), setOlder({ for: '', items: [], end: false }))}>
-          <RefreshCw className="size-4" /> Refresh
-        </Button>
-      </PageHead>
+      <PageHead title="Server logs" sub="The last 14 days. Keys, tokens and codes are removed before a line is stored." />
       {s && (
         <>
           <div className="tiles grid-cols-2 lg:grid-cols-5">

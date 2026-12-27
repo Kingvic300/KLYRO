@@ -1,4 +1,5 @@
 import { Component, type ReactNode } from 'react'
+import { onRefresh } from '../lib/refresh'
 
 /**
  * Catches a page that crashes, so the menu and the other pages keep working. The page offers a retry,
@@ -8,6 +9,13 @@ export class Boundary extends Component<{ children: ReactNode }, { error: Error 
   state = { error: null as Error | null }
   static getDerivedStateFromError(error: Error) {
     return { error }
+  }
+  off = () => {}
+  componentDidMount() {
+    this.off = onRefresh(async () => (this.state.error && this.setState({ error: null }), true))
+  }
+  componentWillUnmount() {
+    this.off()
   }
   componentDidCatch(error: Error) {
     console.error('Admin page crashed:', error)

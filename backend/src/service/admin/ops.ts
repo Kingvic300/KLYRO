@@ -75,8 +75,8 @@ interface Check {
   detail: string
 }
 
-/** The health page: the last check at once (it says when it was made), with a new one behind it. */
-export const health = (ctx: Ctx) => shown(ctx, 'admin:health', 10, 120, () => checkHealth(ctx))
+/** The health page: the last check at once (it says when it was made), with a new one behind it. `fresh` waits for the new one. */
+export const health = (ctx: Ctx, fresh = false) => shown(ctx, 'admin:health', fresh ? 0 : 10, fresh ? 0 : 120, () => checkHealth(ctx))
 
 /** A service with no answer after this long is reported down, so one dead node cannot hold up the page. */
 const HEALTH_WAIT = 4_000

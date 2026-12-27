@@ -20,7 +20,7 @@ export const id = z.string().regex(/^[a-z0-9-]{1,60}$/)
 const underWay = new WeakMap<object, Map<string, Promise<unknown>>>()
 /**
  * For values that are shown, never charged: answers at once with the last good copy and refreshes it behind
- * the answer once it is older than `fresh` seconds. Only a value older than `keep` seconds makes anyone wait.
+ * the answer once it is older than `fresh` seconds. Only a value older than `keep` seconds makes anyone wait, and `keep` 0 always waits.
  * Many asks at once share one upstream call. A quote or an order must read the live value instead.
  */
 export async function shown<T>(ctx: Ctx, key: string, fresh: number, keep: number, fn: () => Promise<T>): Promise<T> {
@@ -34,12 +34,12 @@ export async function shown<T>(ctx: Ctx, key: string, fresh: number, keep: numbe
   if (!p) {
     p = (async () => {
       const v = await fn()
-      await ctx.redis.set(k, JSON.stringify({ at: Date.now(), v }), 'EX', keep).catch(() => {})
+      await ctx.redis.set(k, JSON.stringify({ at: Date.now(), v }), 'EX', keep || 120).catch(() => {})
       return v
     })().finally(() => refreshing.delete(k))
     refreshing.set(k, p)
   }
-  if (!hit) return p
+  if (!hit || !keep) return p
   p.catch((e: Error) => ctx.log.warn({ key, err: e.message }, 'background refresh failed; the last value is still shown'))
   return hit.v
 }

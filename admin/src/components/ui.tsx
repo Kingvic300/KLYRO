@@ -1,8 +1,9 @@
 /** Shared building blocks for the admin console: buttons, inputs, cards, pills, stats and loading states. */
-import { useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Check, Copy } from 'lucide-react'
 import type { Tone } from '../lib/format'
+import { onRefresh } from '../lib/refresh'
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
 
@@ -289,20 +290,41 @@ export function Toaster() {
   )
 }
 
-/** Loads on mount and when deps change; `reload` loads again. */
-export function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
+/**
+ * Loads on mount and when deps change; `reload` loads again, and so does the Refresh button in the top bar. `fn` is told
+ * when someone asked for fresh figures. A refresh that fails leaves what is on screen in place.
+ */
+export function useLoad<T>(fn: (fresh: boolean) => Promise<T>, deps: unknown[]) {
   const [data, setData] = useState<T | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [n, setN] = useState(0)
+  const latest = useRef(fn)
+  latest.current = fn
   useEffect(() => {
-    let live = true
+    // Only the newest request may answer, so a slow earlier one never overwrites it.
+    let turn = 0
+    let loaded = false
+    const load = async (fresh: boolean) => {
+      const mine = ++turn
+      try {
+        const d = await latest.current(fresh)
+        if (mine === turn) {
+          loaded = true
+          setData(d)
+          setError(null)
+        }
+        return true
+      } catch (e) {
+        if (mine === turn && !loaded) setError((e as Error).message)
+        return mine !== turn
+      }
+    }
     setError(null)
-    fn().then(
-      (d) => live && setData(d),
-      (e: Error) => live && setError(e.message),
-    )
+    void load(false)
+    const off = onRefresh(() => load(true))
     return () => {
-      live = false
+      turn = -1
+      off()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, n])

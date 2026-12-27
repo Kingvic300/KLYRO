@@ -1,13 +1,14 @@
 /** The console's frame: navigation, theme, and the page heading every page uses. */
 import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { ArrowLeftRight, ChartColumn, Code2, CornerDownLeft, Gauge, Inbox, LogOut, Menu, Moon, PanelLeft, Search, Server, ShieldCheck, Sun, Users, Wallet, X } from 'lucide-react'
+import { ArrowLeftRight, ChartColumn, Code2, CornerDownLeft, Gauge, Inbox, LogOut, Menu, Moon, PanelLeft, RefreshCw, Search, Server, ShieldCheck, Sun, Users, Wallet, X } from 'lucide-react'
 import { api, setSession, type Row } from '../lib/api'
 import { useAdmin } from '../lib/context'
 import { STELLAR_ADDR } from '../lib/format'
 import { NetworkLogo } from '../components/TokenLogo'
 import { Boundary } from '../components/Boundary'
-import { cx, Sk } from '../components/ui'
+import { cx, Sk, toast } from '../components/ui'
+import { onRefresh, refreshAll } from '../lib/refresh'
 
 type Page = { label: string; to: string }
 type Section = { label: string; group?: string; icon: typeof Users; pages: Page[] }
@@ -51,10 +52,11 @@ function useWaiting() {
   const loc = useLocation()
   useEffect(() => {
     let live = true
-    const load = () => api.overview().then((o) => live && setN(Object.values(o.attention).reduce((a, b) => a + b, 0)), () => {})
-    load()
+    const load = () => api.overview().then((o) => (live && setN(Object.values(o.attention).reduce((a, b) => a + b, 0)), true), () => false)
+    void load()
     const t = setInterval(load, 60_000)
-    return () => ((live = false), clearInterval(t))
+    const off = onRefresh(load)
+    return () => ((live = false), clearInterval(t), off())
   }, [loc.pathname])
   return n
 }
@@ -64,10 +66,11 @@ function Networks() {
   const [list, setList] = useState<{ name: string; state: string; detail: string }[]>([])
   useEffect(() => {
     let live = true
-    const load = () => api.health().then((h) => live && setList(h.checks.filter((c) => /RPC$|Horizon/.test(c.name))), () => {})
-    load()
-    const t = setInterval(load, 60_000)
-    return () => ((live = false), clearInterval(t))
+    const load = (fresh = false) => api.health(fresh).then((h) => (live && setList(h.checks.filter((c) => /RPC$|Horizon/.test(c.name))), true), () => false)
+    void load()
+    const t = setInterval(() => void load(), 60_000)
+    const off = onRefresh(() => load(true))
+    return () => ((live = false), clearInterval(t), off())
   }, [])
   if (!list.length) return null
   const bad = list.filter((c) => c.state !== 'operational')
@@ -92,6 +95,27 @@ function Networks() {
         </ul>
       )}
     </NavLink>
+  )
+}
+
+/** Loads everything on the page again. It turns while it works, and says so if part of the page could not be loaded. */
+function Refresh({ className }: { className: string }) {
+  const [busy, setBusy] = useState(false)
+  const [at, setAt] = useState('')
+  const run = async () => {
+    if (busy) return
+    setBusy(true)
+    // Long enough to be seen, however fast the answer.
+    const [failed] = await Promise.all([refreshAll(), new Promise((r) => setTimeout(r, 500))])
+    setBusy(false)
+    if (failed) return toast.bad('Some of this page could not be refreshed. Try again in a moment.')
+    setAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))
+    toast.ok('Up to date.')
+  }
+  return (
+    <button onClick={() => void run()} aria-label="Refresh this page" aria-busy={busy} title={at ? `Refresh. Last done at ${at}` : 'Refresh'} className={cx('grid shrink-0 place-items-center rounded-full text-dim hover:bg-raise hover:text-fg', className)}>
+      <RefreshCw className={cx('size-4.5', busy && 'animate-spin')} />
+    </button>
   )
 }
 
@@ -235,6 +259,7 @@ export default function Shell() {
         <button onClick={() => setJump(true)} aria-label="Jump to" className="ml-auto grid size-10 place-items-center rounded-full text-dim hover:bg-raise hover:text-fg">
           <Search className="size-4.5" />
         </button>
+        <Refresh className="size-10" />
         <NavLink to="/inbox" aria-label={`Inbox${waiting ? `, ${waiting} waiting` : ''}`} className="relative grid size-10 place-items-center rounded-full text-dim hover:bg-raise hover:text-fg">
           <Inbox className="size-4.5" />
           {!!waiting && <span className="absolute top-1 right-1 size-2 rounded-full bg-acid" />}
@@ -266,6 +291,7 @@ export default function Shell() {
             <kbd className="hidden rounded-md bg-raise px-1.5 font-sans text-xs font-medium xl:block">Ctrl K</kbd>
           </button>
           <div className="flex shrink-0 items-center gap-2 self-center">
+            <Refresh className="size-9" />
             <NavLink to="/inbox" aria-label={`Inbox${waiting ? `, ${waiting} waiting` : ''}`} className="relative grid size-9 place-items-center rounded-full text-dim hover:bg-raise hover:text-fg">
               <Inbox className="size-4.5" />
               {!!waiting && <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-acid" />}

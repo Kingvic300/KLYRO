@@ -1,12 +1,12 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Check, CheckCircle2, ChevronDown, ExternalLink, RefreshCw } from 'lucide-react'
+import { Check, CheckCircle2, ChevronDown, ExternalLink } from 'lucide-react'
 
 import { api, type Row, type Tx } from '../lib/api'
 import { ago, explorer, short, when } from '../lib/format'
 import { useAdmin } from '../lib/context'
 import { Actions, hasActions } from '../components/Actions'
-import { Button, CopyText, ErrorBox, Sk, SkList, cx, useLoad } from '../components/ui'
+import { CopyText, ErrorBox, Sk, SkList, cx, useLoad } from '../components/ui'
 import { Value } from '../components/Value'
 import { TxList } from '../components/TxList'
 import { PageHead } from './Shell'
@@ -56,11 +56,7 @@ export default function Inbox() {
 
   return (
     <>
-      <PageHead title="Inbox" sub={!ov.data ? 'People waiting for an answer and money that is stuck.' : total ? `${total} ${total === 1 ? 'thing is' : 'things are'} waiting on you.` : 'Nothing is waiting on you.'}>
-        <Button onClick={changed}>
-          <RefreshCw className="size-4" /> Refresh
-        </Button>
-      </PageHead>
+      <PageHead title="Inbox" sub={!ov.data ? 'People waiting for an answer and money that is stuck.' : total ? `${total} ${total === 1 ? 'thing is' : 'things are'} waiting on you.` : 'Nothing is waiting on you.'} />
 
       {ov.error ? (
         <ErrorBox error={ov.error} onRetry={ov.reload} />

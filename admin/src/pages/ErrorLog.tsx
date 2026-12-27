@@ -1,7 +1,7 @@
 /** Errors page: server and browser failures grouped by cause, with where each happened and a way to mark it resolved. */
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ChevronDown, CheckCircle2, RefreshCw } from 'lucide-react'
+import { ChevronDown, CheckCircle2 } from 'lucide-react'
 import { api, type ErrorGroup } from '../lib/api'
 import { useAdmin } from '../lib/context'
 import { ago, when } from '../lib/format'
@@ -15,11 +15,7 @@ export default function ErrorLog() {
   const d = useLoad(() => api.errorGroups(status), [status])
   return (
     <>
-      <PageHead title="Errors" sub="Server and browser failures, grouped by cause.">
-        <Button onClick={d.reload}>
-          <RefreshCw className="size-4" /> Refresh
-        </Button>
-      </PageHead>
+      <PageHead title="Errors" sub="Server and browser failures, grouped by cause." />
       <div role="tablist" aria-label="Status" className="mb-5 flex h-10 w-fit items-center rounded-full bg-raise p-1">
         {['open', 'resolved', 'all'].map((v) => (
           <button key={v} role="tab" aria-selected={status === v} onClick={() => setStatus(v)} className={cx('h-full rounded-full px-3.5 text-sm font-medium', status === v ? 'bg-panel text-fg shadow-[var(--k-shadow-1)]' : 'text-dim hover:text-fg')}>

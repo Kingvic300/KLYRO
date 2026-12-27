@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { ArrowDownUp, ChevronLeft, ChevronRight, Download, RefreshCw, Search, X } from 'lucide-react'
+import { ArrowDownUp, ChevronLeft, ChevronRight, Download, Search, X } from 'lucide-react'
 import { api, type ResourceInfo, type Row } from '../lib/api'
 import { download, label, toCsv } from '../lib/format'
 import { Actions, hasActions } from './Actions'
@@ -45,7 +45,15 @@ export function DataTable({ info, address, network, urlState = true, columns = 6
   const facets = useLoad(() => (info.filters.length ? api.facets(info.key) : Promise.resolve({})), [info.key])
   // The row whose details are open under it; there is no modal.
   const [open, setOpen] = useState<number | null>(null)
-  useEffect(() => setOpen(null), [page.data])
+  // New rows close it, unless the same record is still in the same place (a note being typed survives a refresh).
+  const before = useRef<Row[]>([])
+  useEffect(() => {
+    const was = before.current
+    const now = page.data?.items ?? []
+    before.current = now
+    const id = (r?: Row) => r && (r.id ?? r.op_id ?? r.address)
+    setOpen((o) => (o !== null && id(now[o]) !== undefined && id(now[o]) === id(was[o]) ? o : null))
+  }, [page.data])
   const toggle = (i: number) => setOpen((o) => (o === i ? null : i))
   const detail = (r: Row) => (
     <RowDetail
@@ -109,9 +117,6 @@ export function DataTable({ info, address, network, urlState = true, columns = 6
           )}
           <Button variant="quiet" onClick={() => set('sort', sort === 'desc' ? 'asc' : null)} title="Change order">
             <ArrowDownUp className="size-4" /> {sort === 'desc' ? 'Newest' : 'Oldest'}
-          </Button>
-          <Button variant="quiet" onClick={page.reload} aria-label="Refresh">
-            <RefreshCw className="size-4" />
           </Button>
           <Button variant="quiet" busy={exporting} disabled={!total} onClick={exportCsv}>
             <Download className="size-4" /> CSV

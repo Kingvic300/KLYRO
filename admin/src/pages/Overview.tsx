@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useAdmin } from '../lib/context'
 import { CHAINS, chainName } from '../lib/format'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, Check, ArrowDownToLine, Banknote, Clock, MessageSquare, RefreshCw, Scale, Store } from 'lucide-react'
+import { AlertTriangle, Check, ArrowDownToLine, Banknote, Clock, MessageSquare, Scale, Store } from 'lucide-react'
 import { api } from '../lib/api'
 import { ago, num } from '../lib/format'
 import { Trend } from '../components/Chart'
@@ -22,7 +22,7 @@ export default function Overview() {
   const ov = useLoad(() => api.overview(), [])
   const ready = !custom || (!!range.from && !!range.to && range.from <= range.to)
   const m = useLoad(() => api.metrics(days || 30, kind, custom && ready ? range.from : '', custom && ready ? range.to : '', chain), [days, kind, chain, range.from, range.to])
-  const h = useLoad(() => api.health(), [])
+  const h = useLoad((fresh) => api.health(fresh), [])
   const recent = useLoad(() => api.transactions({ limit: 10 }), [])
   const d = m.data
   const at = (p: 'now' | 'before') => {
@@ -93,9 +93,6 @@ export default function Overview() {
               </option>
             ))}
           </select>
-          <button aria-label="Refresh" title="Refresh" onClick={() => (ov.reload(), m.reload(), h.reload(), recent.reload())} className="grid size-10 place-items-center rounded-full bg-raise text-fg hover:bg-line-strong">
-            <RefreshCw className="size-4" />
-          </button>
         </div>
       </div>
       {custom && (
