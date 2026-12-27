@@ -57,7 +57,7 @@ New work goes on the Stellar side unless asked otherwise. `/v1/market/solana` an
 |---|---|---|
 | Stellar | Smart account with limits, allowlist, lock, recovery, sessions | `service/stellar/` |
 | Sui | Address from the same passkey, sponsored gas. No limits | `service/sui/`, `gateway/sui.ts` |
-| Base, Monad, Injective (off until `scripts/evm-wallet-factory.ts` has run), other EVM | Coinbase Smart Wallet owned by the passkeys. No limits or lock; recovered only with the recovery code | `service/evm-wallet.service.ts`, `gateway/evm-wallet.ts` |
+| Base, Monad, Injective, other EVM | Coinbase Smart Wallet owned by the passkeys. No limits or lock; recovered only with the recovery code | `service/evm-wallet.service.ts`, `gateway/evm-wallet.ts` |
 | Starknet | Smart account; off in production | `service/starknet/` |
 | Bitcoin, Gno.land | Key derived in the browser from the passkey's PRF secret (`prfSecret` in `lib/btc.ts`). Only devices with PRF | `lib/btc.ts`, `lib/gno*.ts` |
 | Others | Balances of watched addresses only | `gateway/chains.ts` |

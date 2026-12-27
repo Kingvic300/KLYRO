@@ -22,6 +22,8 @@ Ids: `ethereum`, `arbitrum`, `optimism`, `polygon`, `avalanche`, `injective`.
 
 ## Injective
 
+Done on mainnet on 2026-12-27: wallet code, factory and paymaster are deployed, with 0.2 INJ deposited. Only step 4 is a server setting.
+
 Same steps, with one first: Coinbase has not put its wallet there. `npx tsx --env-file=.env scripts/evm-wallet-factory.ts
 injective --send` does it, at the same addresses as everywhere, for about 0.0012 INJ. Do not list `injective` in
 `EVM_WALLET_NETWORKS` before that: money could arrive at an address nobody can move it from.

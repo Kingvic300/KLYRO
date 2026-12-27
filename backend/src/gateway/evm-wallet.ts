@@ -61,7 +61,7 @@ const NETS: Record<'mainnet' | 'testnet', EvmNet[]> = {
     { id: 'avalanche', name: 'Avalanche', chain: avalanche, rpc: 'https://avalanche-c-chain-rpc.publicnode.com', usdc: '0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E', native: { symbol: 'AVAX', gecko: 'avalanche-2' }, explorer: 'https://snowtrace.io' },
     { id: 'monad', name: 'Monad', chain: monad, rpc: 'https://rpc.monad.xyz', usdc: '0x754704Bc059F8C67012fEd69BC8A327a5aafb603', native: { symbol: 'MON', gecko: 'monad' }, explorer: 'https://monadscan.com' },
     // Rehearsed on 2026-12-27 (scripts/evm-wallet-check.ts injective): no P-256 precompile, and a USDC transfer there uses 205k gas. Coinbase
-    // has not put its wallet there: run scripts/evm-wallet-factory.ts before switching it on, or money could arrive that nobody can move.
+    // had not put its wallet there, so Klyro did, at the same addresses (scripts/evm-wallet-factory.ts, 2026-12-27).
     { id: 'injective', name: 'Injective', chain: injective, rpc: 'https://sentry.evm-rpc.injective.network', usdc: '0xa00C59fF5a080D2b954d0c75e46E22a0c371235a', native: { symbol: 'INJ', gecko: 'injective-protocol' }, explorer: 'https://blockscout.injective.network', gas: { verify: 600_000n, usdc: 400_000n } },
   ],
   // Monad's testnet has no Coinbase Smart Wallet factory, so testing runs on Ethereum's and Base's testnets.
