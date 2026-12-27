@@ -36,7 +36,7 @@ function answer(method: string, u: URL, body: any): [number, unknown] {
   if (path === '/v1/cross-chain/fee') return [200, { to: 'injective', networkFee: '0.01', feeBps: 10 }]
   if (path === '/v1/cross-chain/swap/quote') {
     const n = Number(u.searchParams.get('amount'))
-    if (n < 2) return [400, { error: 'Swap at least 2 USDC into INJ.', code: 'too_small' }]
+    if (n < 1.1) return [400, { error: 'Swap at least 1.1 USDC into INJ.', code: 'too_small' }]
     return [200, { asset: 'INJ', amountOut: String(n / 5.2), minOut: String((n / 5.2) * 0.99), networkFee: '0.01', fee: String(n * 0.001 + 0.1), total: String(+(n * 1.001 + 0.1).toFixed(6)) }]
   }
   if (path.endsWith('/cross-chain/injective')) return [200, { address: INJ, evmAddress: HEX, minInj: '0.5', gasKeptInj: '0.005', usdcPerInj: '5.2', fees: { bps: 10, flatUsdc: 0.09 }, swaps: [{ id: 'a', inj: '3', stage: 'moving', usdc: '15.4', fee: '0.1', note: null, createdAt: new Date().toISOString() }] }]
@@ -97,9 +97,9 @@ try {
     await page.getByText(/To send INJ, pick it/).waitFor()
     await page.getByRole('radio', { name: 'INJ' }).or(page.getByRole('button', { name: 'INJ', exact: true })).first().click()
     await page.getByLabel('Amount in naira').fill('1500')
-    await page.getByText('INJ needs at least ₦3,000 (2 USDC).').waitFor()
-    await page.getByRole('button', { name: 'Use ₦3,000' }).click()
-    await page.getByText('= 2 USDC').waitFor()
+    await page.getByText('INJ needs at least ₦1,650 (1.1 USDC).').waitFor()
+    await page.getByRole('button', { name: 'Use ₦1,650' }).click()
+    await page.getByText('= 1.1 USDC').waitFor()
     await page.getByLabel('Amount in naira').fill('7500')
     await page.getByText('= 5 USDC').waitFor()
     await page.getByText(/0\.96\d* INJ/).first().waitFor()

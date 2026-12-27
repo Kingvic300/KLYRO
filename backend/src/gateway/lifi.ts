@@ -14,8 +14,13 @@ export const INJECTIVE_ID = 1776
 export const INJECTIVE_USDC: Address = '0xa00C59fF5a080D2b954d0c75e46E22a0c371235a'
 /** LiFiDiamond on Injective, from LI.FI's own deployments list (lifinance/contracts, checked 2026-12-27). */
 export const LIFI_ROUTER: Address = '0xeCeC3970Ca674278DA8D9B1c484ACaF6B20181F5'
-/** The least USDC (6 decimals) worth swapping there: below it no exchange answers reliably. */
-export const LIFI_LEAST = 2_000_000n
+/**
+ * The least USDC (6 decimals) a swap there takes. LI.FI keeps 0.25% first and the exchange behind it refuses under a dollar:
+ * exactly 1 USDC was refused every time and 1.01 never was (asked 2026-12-27). The rest is room.
+ */
+export const LIFI_LEAST = 1_100_000n
+/** The exchange there pays INJ in steps of 0.001. */
+const INJ_STEP = 10n ** 15n
 
 const SWAP = '(address callTo, address approveTo, address sendingAssetId, address receivingAssetId, uint256 fromAmount, bytes callData, bool requiresDeposit)'
 const ABI = parseAbi([
@@ -89,7 +94,9 @@ export async function lifiPrice(ctx: Ctx, dir: Direction, units: bigint, asker: 
     const a = await ask(ctx, dir, size, asker, asker)
     return { out: a.estimate.toAmount, gas: String(BigInt(a.transactionRequest.gasLimit ?? 2_500_000)) }
   })
-  return { out: (BigInt(p.out) * units) / size, gas: BigInt(p.gas) }
+  const out = (BigInt(p.out) * units) / size
+  // Rounded down as the exchange will: on a small swap the step is worth up to half a percent, most of the room a price has to move.
+  return { out: dir === 'toInj' ? out - (out % INJ_STEP) : out, gas: BigInt(p.gas) }
 }
 
 /** The swap to send now: from `from`, paid to `to`, at least `least`. Null when the price is below it. `key` names what is being swapped. */

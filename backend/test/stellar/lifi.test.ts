@@ -81,6 +81,15 @@ describe('USDC to INJ', () => {
     await expect(fairCoinPrice(setup({}, 4).ctx, inj, IN, relayer)).rejects.toMatchObject({ code: 'poor_price' })
     await expect(fairCoinPrice(setup({ status: 404 }).ctx, inj, IN, relayer)).rejects.toMatchObject({ code: 'no_route' })
   })
+  it('takes 1.1 USDC, and quotes what the exchange pays: INJ in steps of 0.001, rounded down', async () => {
+    const { ctx } = setup()
+    const inj = { id: 1776, name: 'Injective', gecko: 'injective-protocol' }
+    const { out } = await fairCoinPrice(ctx, inj, 1_100_000n, relayer)
+    const exact = (OUT * 1_100_000n) / IN
+    expect(out % 10n ** 15n).toBe(0n)
+    expect(out <= exact && exact - out < 10n ** 15n).toBe(true)
+    await expect(fairCoinPrice(ctx, inj, 1_099_999n, relayer)).rejects.toThrow('Swap at least 1.1 USDC into INJ.')
+  })
   it('is on for Injective, and leaves the other networks to KyberSwap', () => {
     const { ctx } = setup()
     expect([1776, 8453, 143, 13].map((c) => coinSwapOn(ctx, c))).toEqual([true, true, true, false])
