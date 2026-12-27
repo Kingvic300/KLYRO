@@ -6,6 +6,8 @@ import { adapters } from '../../chains/adapters'
 import { CHAIN_IDS } from '../../gateway/market'
 import { evmNets, publicClient } from '../../gateway/evm-wallet'
 import { suiNet } from '../../gateway/sui'
+import { EVM_CCTP, evmWallet, mintGasOn } from '../../gateway/base'
+import { enabledChains } from '../cctp/transfers'
 import { starknetNet } from '../starknet/net'
 import { server } from '../stellar/core'
 import { stellarNet } from '../stellar/net'
@@ -115,6 +117,17 @@ async function checkHealth(ctx: Ctx) {
     ...(starknetNet(ctx) ? [timed('Starknet RPC', () => starknetNet(ctx)!.provider.getBlockNumber())] : []),
     ...(suiNet(ctx) ? [timed('Sui RPC', () => suiNet(ctx)!.client.getReferenceGasPrice())] : []),
     ...evmNets(ctx).map((e) => timed(`${e.name} RPC`, () => publicClient(e).getBlockNumber())),
+    // Networks Klyro only sends USDC to: answering, and with gas left to deliver.
+    ...sendOnly(ctx).map(async (id) => {
+      const { name, gas } = EVM_CCTP[id]
+      let short = ''
+      const c = await timed(`${name} RPC`, async () => {
+        const w = evmWallet(ctx, id)!
+        const [price, held] = await Promise.all([w.gasPrice(), w.ethBalance()])
+        if (held < price * mintGasOn(id) * 2n) short = `Sends are off: the relayer ${w.address} needs ${gas.symbol}`
+      })
+      return c.state !== 'down' && short ? { ...c, state: 'degraded' as const, detail: short } : c
+    }),
     errors('Naira purchases', from('onramp_orders', `error is not null and status <> 'delivered'`, 'error')),
     errors('Cash-outs', from('cashout_orders', `error is not null and status not in ('success', 'refunded', 'expired')`, 'error')),
     errors('Webhook delivery', from('webhook_deliveries', `status = 'dead'`, 'last_error')),
@@ -136,12 +149,19 @@ export async function search(ctx: Ctx, q: string) {
   return { groups: groups.filter((g) => g.items.length) }
 }
 
+/** Networks USDC is sent to by Circle where people have no Klyro wallet, such as Injective. */
+function sendOnly(ctx: Ctx) {
+  if (!ctx.cfg.CCTP_ENABLED) return []
+  const wallets = new Set(evmNets(ctx).map((n) => n.id.split('-')[0]))
+  return [...enabledChains(ctx)].filter((c) => !wallets.has(c) && evmWallet(ctx, c))
+}
+
 /**
  * Every chain Klyro supports, from the server's own registry, so a chain added there appears in Admin
  * without a change here. Anything that already has recorded activity is included too.
  */
 export async function chains(ctx: Ctx) {
   const seen = (await ctx.db.query('select distinct chain from all_events union select distinct chain from chain_accounts')).rows.map((r) => r.chain as string)
-  const ids = [...new Set<string>([...CHAIN_IDS, ...evmNets(ctx).map((n) => n.id.split('-')[0]!), ...adapters(ctx).map((a) => a.chain), ...seen])].filter((c) => c !== 'evm') // 'evm' is the family, not a chain
+  const ids = [...new Set<string>([...CHAIN_IDS, ...evmNets(ctx).map((n) => n.id.split('-')[0]!), ...adapters(ctx).map((a) => a.chain), ...sendOnly(ctx), ...seen])].filter((c) => c !== 'evm') // 'evm' is the family, not a chain
   return { items: ids }
 }
