@@ -4,13 +4,12 @@
  * contract enforces all three. This computer keeps the session key encrypted with the PIN
  * (Argon2id, AES-GCM) and never sends it anywhere; payments are signed here.
  */
-import { argon2idAsync } from '@noble/hashes/argon2.js'
+import { argonKey } from './argon'
 import { fromB64, toB64 } from './bytes'
 import { clearFails, pinWaitSeconds, recordFail } from './passkey'
 import { secretBytes } from './stellar'
 
 export const WALLET_PIN_DIGITS = 6
-const ARGON = { t: 3, m: 64 * 1024, p: 1, dkLen: 32 }
 const enc = new TextEncoder()
 const key = (address: string) => `klyro.walletPin.${address}`
 
@@ -44,7 +43,7 @@ export function pinProblem(pin: string) {
 }
 
 async function aes(pin: string, salt: Uint8Array) {
-  const bytes = await argon2idAsync(enc.encode(pin), salt, ARGON)
+  const bytes = await argonKey(pin, salt)
   const k = await crypto.subtle.importKey('raw', new Uint8Array(bytes), { name: 'AES-GCM' }, false, ['encrypt', 'decrypt'])
   bytes.fill(0)
   return k

@@ -1,5 +1,5 @@
 import { p256 } from '@noble/curves/nist.js'
-import { argon2idAsync } from '@noble/hashes/argon2.js'
+import { argonKey } from './argon'
 import { concat, dec, enc, equal, fromB64, fromB64url, sha256, toB64, toB64url, u8 } from './bytes'
 
 /**
@@ -260,13 +260,12 @@ export async function discoverPasskey(): Promise<string> {
 /* ---------------------------------------------------------------- Browser key */
 
 const PBKDF2_ROUNDS = 310_000
-/** Memory-hard so a copied key blob costs ~1s and 64 MiB per PIN guess, even on GPUs. */
-const ARGON = { t: 3, m: 64 * 1024, p: 1, dkLen: 32 }
 export const MIN_PIN = 4
 
+/** Argon2id is memory-hard, so every guess at a copied key's PIN costs 64 MiB. */
 async function pinKey(pin: string, salt: Uint8Array, kdf: 'pbkdf2' | 'argon2id' = 'argon2id') {
   if (kdf === 'argon2id') {
-    const bytes = await argon2idAsync(enc.encode(pin), salt, ARGON)
+    const bytes = await argonKey(pin, salt)
     const key = await crypto.subtle.importKey('raw', new Uint8Array(bytes), { name: 'AES-GCM' }, false, ['wrapKey', 'unwrapKey'])
     bytes.fill(0)
     return key
