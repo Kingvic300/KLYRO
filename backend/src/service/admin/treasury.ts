@@ -3,6 +3,8 @@ import type { Ctx } from '../../configuration/context'
 import { stellarNet } from '../stellar/net'
 import { formatUnits } from 'viem'
 import { balancesOn, evmNets, paymasterDeposit, publicClient, sponsor } from '../../gateway/evm-wallet'
+import { EVM_CCTP, evmWallet } from '../../gateway/base'
+import { enabledChains } from '../cctp/transfers'
 import { balances as suiBalances, suiNet } from '../../gateway/sui'
 import { balancesOf as starknetBalances } from '../starknet/core'
 import { starknetNet } from '../starknet/net'
@@ -88,6 +90,19 @@ export async function holdings(ctx: Ctx, stellarAccounts: { name: string; addres
         }),
         read('Paymaster gas deposit', n.id, evm.paymaster, async () => [{ asset: n.native.symbol, amount: formatUnits((await paymasterDeposit(n, evm.paymaster)) ?? 0n, 18) }]),
       )
+  // The wallet that mints and swaps what Circle carries: its coin pays that network's gas (INJ on Injective).
+  if (ctx.cfg.CCTP_ENABLED)
+    for (const chain of enabledChains(ctx)) {
+      const w = evmWallet(ctx, chain)
+      // The same key as the gas signer on the same network is listed once.
+      if (!w || (evm?.signer.address.toLowerCase() === w.address.toLowerCase() && evmNets(ctx).some((n) => n.id === chain))) continue
+      jobs.push(
+        read('Circle relayer', chain, w.address, async () => {
+          const [native, usdc] = await Promise.all([w.ethBalance(), w.usdcBalance()])
+          return [{ asset: EVM_CCTP[chain].gas.symbol, amount: formatUnits(native, 18) }, { asset: 'USDC', amount: formatUnits(usdc, 6) }]
+        }),
+      )
+    }
   const sui = suiNet(ctx)
   if (sui) {
     const address = sui.sponsor.toSuiAddress()
