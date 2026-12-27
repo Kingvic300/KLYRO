@@ -6,8 +6,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowDown, ArrowUpRight, Check, X } from 'lucide-react'
 import { btcDevice } from '../lib/btc'
-import { GNO, gnoKey } from '../lib/gno'
-import { BRIDGE_DEPOSIT, bridgeToSolana, FEE, gnoAddressOf, gnoBalance, gnotText, isSolanaWallet, toUgnot } from '../lib/gnoChain'
+import { gnoWalletKey } from '../lib/backupPasskey'
+import { GNO } from '../lib/gno'
+import { BRIDGE_DEPOSIT, bridgeToSolana, FEE, gnoBalance, gnotText, isSolanaWallet, toUgnot } from '../lib/gnoChain'
 import { useMyGnoAddress } from '../lib/gnoLite'
 import { explainPasskeyError } from '../lib/passkey'
 import type { SolWallet } from '../lib/solanaProviders'
@@ -127,8 +128,7 @@ export function GnoSwap({ onPick }: { onPick: () => void }) {
     setError('')
     let key: Uint8Array | null = null
     try {
-      key = await gnoKey(account.passkey)
-      if (gnoAddressOf(key) !== address) throw new Error('This fingerprint or face sign-in does not match this Gno address.')
+      key = await gnoWalletKey(account.passkey, address)
       // The price may have moved since the review: never send on an older one.
       const now = await gnoSwap.quote(ugnot, slip)
       if (!now.ready || !now.swap) throw new Error(`${now.blocks[0]?.message ?? 'This swap cannot run now.'} Nothing was sent.`)

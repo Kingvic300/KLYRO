@@ -12,8 +12,9 @@ import { TokenLogo } from '../../components/TokenLogo'
 import { Button, CopyText, Field, Panel, SkeletonLines } from '../../components/ui'
 import { btcDevice, PrfUnsupported } from '../../lib/btc'
 import { API_URL } from '../../lib/api'
-import { createGnoAddress, GNO, gnoKey } from '../../lib/gno'
-import { cancelRequest, createRequest, FEE, gnoAddressOf, gnoBalance, gnoSend, readGnoFee, gnotText, isGnoAddress, MAX_DEPOSIT, payRequest, readRequest, requestLink, toUgnot, type GnoRequest } from '../../lib/gnoChain'
+import { gnoWalletKey } from '../../lib/backupPasskey'
+import { createGnoAddress, GNO } from '../../lib/gno'
+import { cancelRequest, createRequest, FEE, gnoBalance, gnoSend, readGnoFee, gnotText, isGnoAddress, MAX_DEPOSIT, payRequest, readRequest, requestLink, toUgnot, type GnoRequest } from '../../lib/gnoChain'
 import { explainPasskeyError } from '../../lib/passkey'
 import { gnoGas, myAddress } from '../../lib/stellar'
 import { gnoActivity, useGnoWallet, type GnoActivity } from '../../lib/gnoLite'
@@ -150,8 +151,7 @@ export function GnoWalletView() {
     setError('')
     let key: Uint8Array | null = null
     try {
-      key = await gnoKey(account.passkey)
-      if (gnoAddressOf(key) !== address) throw new Error('This fingerprint or face sign-in does not match this Gno address.')
+      key = await gnoWalletKey(account.passkey, address)
       await pending.run(key)
       setPending(null)
       load()

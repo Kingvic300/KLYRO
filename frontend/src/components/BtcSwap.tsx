@@ -5,7 +5,8 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 import { CheckCircle2 } from 'lucide-react'
-import { btcDevice, btcKey } from '../lib/btc'
+import { btcWalletKey } from '../lib/backupPasskey'
+import { btcDevice } from '../lib/btc'
 import { buildSend, planSend, SendError } from '../lib/btcSend'
 import { explainPasskeyError } from '../lib/passkey'
 import { btc, COINGECKO, market, myAddress, receiveCrypto, type ReceiveOrder, type ReceiveSource } from '../lib/stellar'
@@ -78,7 +79,7 @@ export function BtcSwap({ from, source, onPick, onDone }: { from: string; source
     setError('')
     let key: Uint8Array | null = null
     try {
-      key = await btcKey(account.passkey)
+      key = await btcWalletKey(account.passkey, from)
       const b = buildSend({ key, from, to: order.deposit.address, sats, feeRate: rate, utxos: info.utxos })
       await btc.broadcast(wallet, b.hex, order.id)
       setSent(true)

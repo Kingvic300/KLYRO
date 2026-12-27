@@ -17,6 +17,7 @@ import { forgetTapToPay, saveTapToPay, tapToPay } from '../../lib/tapToPay'
 import { useNgnRate } from '../../lib/worth'
 import { isStarknetAddress, isStellarAddress, myAddress, networkOf, secretBytes, starknetSessionAction, type Sent, newStellarSessionKey, sessionState, short, stellar, type AccountState, type Asset, type StellarAction, type TimelineItem } from '../../lib/stellar'
 import { EmailRecoveryPanel, saveGuardians, useEmailGuardian } from '../../components/EmailRecovery'
+import { DeviceNetworksPanel } from '../../components/DeviceNetworks'
 import { RecoveryCodePanel } from '../../components/RecoveryCode'
 import { NightGuardPanel } from '../../components/NightGuard'
 import { AssetPicker } from '../../components/AssetPicker'
@@ -78,6 +79,7 @@ function SecurityCenter() {
       {tab === 'devices' && (
         <>
           <DevicesPanel state={state} act={act} missing={sn.state ? state.devices.filter((d) => !sn.state!.passkeys.includes(d.publicKey)) : []} onSynced={sn.reload} />
+          <DeviceNetworksPanel devices={state.devices} />
           <SessionsPanel act={act} />
           <SharedPanel />
         </>
@@ -274,22 +276,31 @@ function DevicesPanel({ state, act, missing, onSynced }: { state: AccountState; 
             </li>
           ))}
         </ul>
-        <Field label="New device name" placeholder="Work laptop, YubiKey…" value={label} onChange={(e) => setLabel(e.target.value)} />
+        <div>
+          <p className="text-sm font-medium">Add a backup passkey</p>
+          <p className="mt-1 text-xs text-dim">A second way in, if you lose this device. Keep it somewhere else: another phone, a security key or another password manager.</p>
+        </div>
+        <Field label="Name" placeholder="Old phone, YubiKey…" value={label} onChange={(e) => setLabel(e.target.value)} />
         <Button
           className="w-full"
           disabled={!label.trim() || state.devices.length >= 5}
           onClick={async () => {
             try {
-              const rec = await createPasskey(label.trim())
-              if (await act({ type: 'add_passkey', publicKey: rec.publicKey, credentialId: rec.credentialId, label: label.trim() })) setLabel('')
+              const rec = await createPasskey(label.trim(), { not: state.devices.flatMap((d) => (d.credentialId ? [d.credentialId] : [])) })
+              if (await act({ type: 'add_passkey', publicKey: rec.publicKey, credentialId: rec.credentialId, label: label.trim() })) {
+                setLabel('')
+                toast.success('Backup passkey added', 'Now check each network below.')
+              }
             } catch (e) {
-              toast.error('Not set up', explainPasskeyError(e).title)
+              const x = explainPasskeyError(e)
+              if (e instanceof Error && e.name === 'InvalidStateError') toast.error('Already here', 'This place already holds one of your passkeys. Choose another phone, a security key or another password manager.')
+              else toast.error(x.title, x.body)
             }
           }}
         >
-          <KeyRound className="size-4" /> Create and add a fingerprint or face sign-in
+          <KeyRound className="size-4" /> Create and add it
         </Button>
-        <p className="text-xs text-dim">Up to 5. Every sign-in device has full control, so revoke any you no longer hold. Your last one can't be removed.</p>
+        <p className="text-xs text-dim">Up to 5. Every sign-in device has full control, so revoke any you no longer hold. Your last one can't be removed. After you revoke one, update each network below too.</p>
       </div>
     </Panel>
   )

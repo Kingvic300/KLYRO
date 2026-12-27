@@ -65,6 +65,13 @@ export class EvmWalletController {
     return this.w.prepare(req)
   }
 
+  /** Makes the wallet's owners on one network its passkeys on Stellar: a new device added, a removed one taken off. */
+  @Post('devices/prepare')
+  @HttpCode(200)
+  prepareDevices(@Req() req: Request) {
+    return this.w.prepareDevices(req)
+  }
+
   /** Sets the recovery code's address as an owner on one network, or takes it off. */
   @Post('recovery/prepare')
   @HttpCode(200)

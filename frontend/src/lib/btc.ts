@@ -72,14 +72,15 @@ export class PrfUnsupported extends Error {
 const fromB64url = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))
 
 /** One passkey prompt: the PRF secret for this passkey, or PrfUnsupported when this phone's passkey provider gives none. */
-export async function prfSecret(passkey: PasskeyRecord, salt = PRF_SALT, coin = 'Bitcoin'): Promise<Uint8Array> {
+export async function prfSecret(passkey: PasskeyRecord, salt = PRF_SALT, coin = 'Bitcoin', elsewhere = false): Promise<Uint8Array> {
   if (passkey.kind !== 'webauthn') throw new PrfUnsupported(`This wallet is protected by a PIN in the browser, which cannot hold a ${coin} key.`)
   const options: PublicKeyCredentialRequestOptions & { hints?: string[] } = {
     challenge: crypto.getRandomValues(new Uint8Array(32)),
     rpId: location.hostname,
     allowCredentials: [{ type: 'public-key', id: fromB64url(passkey.credentialId) }],
     userVerification: 'required',
-    hints: ['client-device'],
+    // `elsewhere`: the passkey may be on another phone or a security key, so the browser is left to ask where.
+    ...(elsewhere ? {} : { hints: ['client-device'] }),
     timeout: 120_000,
     extensions: { prf: { eval: { first: salt } } } as AuthenticationExtensionsClientInputs,
   }

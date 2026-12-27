@@ -67,10 +67,16 @@ async function checkOwners(p: OwnersPrepared, net: EvmNetwork, wallet: string, s
   }
 }
 
+/** The wallet's devices on one network, made the same as on the account itself. */
+export const evmDevices = {
+  prepare: (wallet: string, network: string) => call<OwnersPrepared>('POST', '/v1/evm/wallet/devices/prepare', { wallet, publicKey: myPasskey()?.publicKey, network }),
+  confirm: (p: OwnersPrepared, net: EvmNetwork, wallet: string, sender: string) => evmCode.confirm(p, net, wallet, sender, undefined),
+}
+
 export const evmCode = {
   /** Sets the code on one network (`owner`), or takes it off (null). */
   prepare: (wallet: string, network: string, owner: string | null) => call<OwnersPrepared>('POST', '/v1/evm/wallet/recovery/prepare', { wallet, publicKey: myPasskey()?.publicKey, network, owner }),
-  async confirm(p: OwnersPrepared, net: EvmNetwork, wallet: string, sender: string, owner: string | null) {
+  async confirm(p: OwnersPrepared, net: EvmNetwork, wallet: string, sender: string, owner: string | null | undefined) {
     const rec = myPasskey()
     if (!rec || !p.id || !p.challenge) throw unverifiable()
     await checkOwners(p, net, wallet, sender, owner)

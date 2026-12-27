@@ -1,9 +1,8 @@
 /** The recovery code in Security: make one, see what it covers, protect each network with it, replace it or turn it off. */
 import { useState } from 'react'
 import { Check, KeyRound } from 'lucide-react'
-import { btcDevice, btcAddressOf, btcKey } from '../lib/btc'
-import { gnoKey } from '../lib/gno'
-import { gnoAddressOf } from '../lib/gnoChain'
+import { btcWalletKey, gnoWalletKey, NotHolder } from '../lib/backupPasskey'
+import { btcDevice } from '../lib/btc'
 import { evmCode, knownOwner, recoveryCode, rememberOwner, type OwnersPrepared } from '../lib/recoveryCode'
 import { evmOwnerOf, newCode, readCode } from '../lib/recoveryKey'
 import { explainPasskeyError } from '../lib/passkey'
@@ -189,24 +188,27 @@ function Make({ home, onClose }: { home: Home; onClose: () => void }) {
   const phone = btcDevice().ok
   const coins = [home.btc && 'Bitcoin', home.gno && 'Gno'].filter(Boolean).join(' and ')
 
-  /** The coin's key from this phone, only if it is the one that holds the wallet's address. */
-  const keyOf = async (name: string, address: string | null, get: () => Promise<Uint8Array>, addressOf: (k: Uint8Array) => string) => {
+  /** The coin's key from this phone, only if it opens the wallet's address. */
+  const keyOf = async (name: string, address: string | null, get: (address: string) => Promise<Uint8Array>) => {
     if (!address || !account || !phone) return null
     setBusy(`Confirm to add your ${name} key…`)
-    const k = await get()
+    let k: Uint8Array
     try {
-      if (addressOf(k) === address) return Array.from(k, (b) => b.toString(16).padStart(2, '0')).join('')
-      toast.info(`${name} is not covered`, `Your ${name} wallet was made with another device's sign-in. Make the code there.`)
+      k = await get(address)
+    } catch (e) {
+      if (!(e instanceof NotHolder)) throw e
+      toast.info(`${name} is not covered`, e.message)
       return null
-    } finally {
-      k.fill(0)
     }
+    const hex = Array.from(k, (b) => b.toString(16).padStart(2, '0')).join('')
+    k.fill(0)
+    return hex
   }
   const save = async () => {
     const secret = readCode(code)!
     try {
-      const btcHex = await keyOf('Bitcoin', home.btc, () => btcKey(account!.passkey), btcAddressOf)
-      const gnoHex = await keyOf('Gno', home.gno, () => gnoKey(account!.passkey), gnoAddressOf)
+      const btcHex = await keyOf('Bitcoin', home.btc, (a) => btcWalletKey(account!.passkey, a))
+      const gnoHex = await keyOf('Gno', home.gno, (a) => gnoWalletKey(account!.passkey, a))
       setBusy('Confirm to save it…')
       await recoveryCode.save(secret, { v: 1, wallet, evm: home.evm?.address ?? null, btc: btcHex, gno: gnoHex })
       toast.success('Recovery code saved', home.networks.length ? 'Now cover each network that holds money.' : undefined)

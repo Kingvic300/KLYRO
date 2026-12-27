@@ -82,6 +82,7 @@ const linkSchema = passkeyBody.extend({
 const claimSchema = z.object({ to: evmAddress })
 const claimSubmitSchema = z.object({ id: z.string().max(64), signature: z.string().regex(/^0x[0-9a-fA-F]{130}$/) })
 /** Sets the recovery code's address on one network, or takes it off (null). Signed by one of the wallet's passkeys. */
+const devicesSchema = z.object({ wallet: z.string().regex(/^C[A-Z2-7]{55}$/), publicKey: z.string().min(40).max(100), network: z.string().max(20) })
 const recoverySchema = z.object({ wallet: z.string().regex(/^C[A-Z2-7]{55}$/), publicKey: z.string().min(40).max(100), network: z.string().max(20), owner: evmAddress.nullable() })
 /** With the recovery code: everything of one coin to `to`, or (without `to`) the wallet's current devices put back as owners. */
 const codeSchema = z.object({ id: z.string().regex(/^[0-9a-f]{64}$/), network: z.string().max(20), to: evmAddress.optional(), asset: z.enum(['native', 'USDC']).default('USDC') })
@@ -95,7 +96,7 @@ interface Prep {
   wallet: string
   /** Set when the recovery code signs, not a passkey. */
   code?: string
-  request: { publicKey?: string; to: string; asset: string; amount: string; burn?: { recipient: string }; swap?: { minOut: string; tier: number }; toNative?: { minOut: string }; owners?: 'set' | 'off' | 'restored'; /** A claim link being made, or cancelled (`unlink`): its key's address. */ link?: string; unlink?: string }
+  request: { publicKey?: string; to: string; asset: string; amount: string; burn?: { recipient: string }; swap?: { minOut: string; tier: number }; toNative?: { minOut: string }; owners?: 'set' | 'off' | 'restored' | 'devices'; /** A claim link being made, or cancelled (`unlink`): its key's address. */ link?: string; unlink?: string }
 }
 
 const compressed = (k: Uint8Array) => (k.length === 33 ? k : p256.Point.fromHex(Buffer.from(k).toString('hex')).toBytes(true))
@@ -199,7 +200,7 @@ export class EvmWalletService {
    * An operation that only changes who controls the wallet, plus its fee, paid from whichever coin the wallet
    * holds enough of here. `done` when there is nothing to change.
    */
-  private async prepareOwners(n: EvmNet, sp: Sponsor, w: { wallet: string; address: Address; first: Hex }, owners: Hex[] | null, sync: ReturnType<typeof ownerSync>, ownerIndex: number, kind: 'set' | 'off' | 'restored', who: { publicKey?: string; code?: string }) {
+  private async prepareOwners(n: EvmNet, sp: Sponsor, w: { wallet: string; address: Address; first: Hex }, owners: Hex[] | null, sync: ReturnType<typeof ownerSync>, ownerIndex: number, kind: 'set' | 'off' | 'restored' | 'devices', who: { publicKey?: string; code?: string }) {
     if (!sync.length) return { done: true as const, id: null, challenge: null, blocked: false }
     const [bal, quote] = await Promise.all([balancesOn(n, w.address), this.feeFor(n, owners === null, sync.length + 1)])
     const asset = bal.usdc >= quote('USDC').fee ? 'USDC' : 'native'
@@ -208,9 +209,9 @@ export class EvmWalletService {
     const amount = trim(formatUnits(fee, asset === 'native' ? 18 : 6))
     const collector = getAddress(this.ctx.cfg.EVM_FEE_COLLECTOR ?? sp.signer.address)
     const short = (asset === 'native' ? bal.native : bal.usdc) < fee
-    const what = { set: `Your recovery code will be able to open your ${n.name} wallet. Anyone who has the code can move the money in it.`, off: `Your recovery code will no longer open your ${n.name} wallet.`, restored: `Your current Klyro devices will control your ${n.name} wallet again, and the old ones will not.` }[kind]
+    const what = { set: `Your recovery code will be able to open your ${n.name} wallet. Anyone who has the code can move the money in it.`, off: `Your recovery code will no longer open your ${n.name} wallet.`, restored: `Your current Klyro devices will control your ${n.name} wallet again, and the old ones will not.`, devices: `The devices on your Klyro account, and only those, will be able to use your ${n.name} wallet.` }[kind]
     const preview = {
-      title: { set: `Protect ${n.name}`, off: `Remove the code from ${n.name}`, restored: `Restore ${n.name}` }[kind],
+      title: { set: `Protect ${n.name}`, off: `Remove the code from ${n.name}`, restored: `Restore ${n.name}`, devices: `Update your devices on ${n.name}` }[kind],
       summary: `${what} Fee: ${amount} ${symbol} (about $${feeUsd.toFixed(feeUsd < 0.1 ? 3 : 2)}), paid from this wallet.`,
       network: n.id,
       risks: short ? [{ level: 'block' as const, code: 'balance', title: `Not enough on ${n.name} for the fee`, explain: `The fee is about $${feeUsd.toFixed(2)}, paid in USDC or ${n.native.symbol} from your ${n.name} wallet.` }] : [],
@@ -228,6 +229,18 @@ export class EvmWalletService {
     const id = randomToken(16)
     await this.ctx.redis.set(`evm:prep:${id}`, JSON.stringify(prep), 'EX', 240)
     return { id, challenge: prep.hash, op: prep.op, chainId: n.chain.id, ownerIndex: prep.ownerIndex, preview, blocked: false, request: prep.request }
+  }
+
+  /** One network's owners made the same as the wallet's passkeys now, without waiting for the next payment there. */
+  async prepareDevices(req: Request) {
+    const sp = this.on()
+    const i = parseBody(req, devicesSchema)
+    const n = evmNet(this.ctx, i.network)
+    if (!n) throw bad('That network is not available.', 'network_mismatch')
+    await assertChainEnabled(this.ctx, 'evm', n.id)
+    await assertNotLocked(this.ctx, i.wallet)
+    const s = await this.signerOn(n, i.wallet, i.publicKey)
+    return this.prepareOwners(n, sp, { wallet: i.wallet, address: s.address, first: s.first }, s.owners, s.sync, s.ownerIndex, 'devices', { publicKey: i.publicKey })
   }
 
   /** The recovery code's address set on one network, or taken off. */
@@ -539,7 +552,7 @@ export class EvmWalletService {
     }
     const did = prep.request.owners
     if (did || prep.code)
-      await event(ctx, { address: prep.wallet, kind: 'recovery', txHash: res.hash, status: res.pending ? 'pending' : 'confirmed', title: did === 'set' ? `Recovery code set on ${n.name}` : did === 'off' ? `Recovery code removed from ${n.name}` : did ? `Recovery code used to restore ${n.name}` : `Recovery code used to move money out on ${n.name}` }).catch(() => {})
+      await event(ctx, { address: prep.wallet, kind: 'recovery', txHash: res.hash, status: res.pending ? 'pending' : 'confirmed', title: did === 'set' ? `Recovery code set on ${n.name}` : did === 'off' ? `Recovery code removed from ${n.name}` : did === 'devices' ? `Devices updated on ${n.name}` : did ? `Recovery code used to restore ${n.name}` : `Recovery code used to move money out on ${n.name}` }).catch(() => {})
     return { hash: res.hash, explorer: res.explorer, network: n.id, ...(res.pending ? { pending: true } : {}) }
   }
 
@@ -552,8 +565,8 @@ export class EvmWalletService {
     const first = ownerOf(k.first)
     const owners = await ownersOn(n, k.address)
     const ownerIndex = owners ? owners.findIndex((o) => o.toLowerCase() === me.toLowerCase()) : me.toLowerCase() === first.toLowerCase() ? 0 : -1
-    if (ownerIndex < 0) throw new ApiError(409, 'not_owner', `This device isn't on your ${n.name} wallet yet. Send once from the device you first set Klyro up on, and it adds this one.`)
-    return { address: k.address, first, deployed: owners !== null, ownerIndex, sync: ownerSync(k.address, owners ?? [first], k.passkeys.map(ownerOf), me) }
+    if (ownerIndex < 0) throw new ApiError(409, 'not_owner', `This device isn't on your ${n.name} wallet yet. On the device you first set Klyro up on, open Security, then Devices, to add it.`)
+    return { address: k.address, first, owners, deployed: owners !== null, ownerIndex, sync: ownerSync(k.address, owners ?? [first], k.passkeys.map(ownerOf), me) }
   }
 
   private async overDaily(n: EvmNet, wallet: string) {

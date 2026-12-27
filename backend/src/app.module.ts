@@ -110,6 +110,7 @@ import { GnoDeskService } from './service/gno-desk.service'
 import { GnoGasService } from './service/gno-gas.service'
 import { GnoWalletService } from './service/gno-wallet.service'
 import { StarknetService } from './service/starknet.service'
+import { PasskeyVaultService } from './service/passkey-vault.service'
 import { RecoveryCodeService } from './service/recovery-code.service'
 import { WalletService } from './service/wallet.service'
 import { IdentityService } from './service/identity.service'
@@ -255,6 +256,7 @@ export class AppModule {
         TransactionStatusService,
         StarknetService,
         WalletService,
+        PasskeyVaultService,
         RecoveryCodeService,
         UsdcBridgeService,
         McpService,

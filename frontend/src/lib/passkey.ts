@@ -173,26 +173,30 @@ function spkiFromPoint(point: Uint8Array) {
 
 /* ---------------------------------------------------------------- WebAuthn */
 
-export async function createPasskey(label: string): Promise<PasskeyRecord> {
+/**
+ * `backup`: a second passkey, kept anywhere the person likes (another phone, a security key, another password manager) but not
+ * where one of `not` already is. It is also asked for the secret that Bitcoin and Gno copies are locked with.
+ */
+export async function createPasskey(label: string, backup?: { not: string[] }): Promise<PasskeyRecord> {
   if (!passkeysSupported()) throw new Error('This browser does not support fingerprint or face sign-in.')
   const options: PublicKeyCredentialCreationOptions & { hints?: string[] } = {
     rp: { name: 'Klyro', id: rpId() },
     user: { id: crypto.getRandomValues(new Uint8Array(16)), name: label, displayName: label },
     challenge: crypto.getRandomValues(new Uint8Array(32)),
     pubKeyCredParams: [{ type: 'public-key', alg: -7 }], // ES256 / P-256 only
-    authenticatorSelection: { authenticatorAttachment: isPhone() ? 'platform' : 'cross-platform', residentKey: 'preferred', requireResidentKey: false, userVerification: 'required' },
+    authenticatorSelection: { ...(backup ? {} : { authenticatorAttachment: isPhone() ? ('platform' as const) : ('cross-platform' as const) }), residentKey: 'preferred', requireResidentKey: false, userVerification: 'required' },
     // Always make the passkey on a phone: on the phone itself, or by scanning a QR code from any other device.
-    hints: hints(),
+    ...(backup ? { excludeCredentials: backup.not.map((id) => ({ type: 'public-key' as const, id: new Uint8Array(fromB64url(id)) })) } : { hints: hints() }),
     attestation: 'none',
     timeout: 120_000,
-    extensions: { credProps: true },
+    extensions: { credProps: true, ...(backup ? { prf: {} } : {}) } as AuthenticationExtensionsClientInputs,
   }
   const cred = (await navigator.credentials.create({ publicKey: options })) as PublicKeyCredential | null
   if (!cred) throw new Error('Fingerprint or face setup was cancelled.')
   const resp = cred.response as AuthenticatorAttestationResponse
   // Off a phone, only accept a passkey made on a phone over the QR flow. A password manager
   // (Chrome's own or an extension) can answer instead and ignore the request, so check what came back.
-  if (!isPhone()) {
+  if (!isPhone() && !backup) {
     const transports = typeof resp.getTransports === 'function' ? resp.getTransports() : null
     const attachment = (cred as PublicKeyCredential & { authenticatorAttachment?: string | null }).authenticatorAttachment
     if (attachment === 'platform' || (transports && !transports.includes('hybrid'))) {

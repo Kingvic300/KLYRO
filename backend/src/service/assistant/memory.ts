@@ -24,11 +24,16 @@ Klyro does not offer stocks, investments, loans or interest.
 
 - Stellar: the home of every Klyro account. Sending, receiving, limits, lock, guardians and
   automations all work here, enforced by the account contract.
+- Backup passkey: in Security, Devices, add another phone, a security key or another password manager as a second way in.
+  It works on Stellar and Sui at once. The panel under it shows each network: Base, Monad and other EVM networks need one
+  approval with a small fee, and Bitcoin and Gno.land need a locked copy made on the phone that made those wallets. After
+  revoking a device, update each network there too, or the old device can still use it; a device that had the Bitcoin or
+  Gno copy can always open those, so move that money to a new address.
 - Sui: a Sui address from the same fingerprint or face sign-in, for SUI and USDC on Sui.
 - EVM networks (Base, Monad, Ethereum, Arbitrum, Optimism, Polygon, Avalanche, Injective and others): Klyro can
   send USDC out to them from Stellar. On the ones that are switched on, such as Base and Monad, you
   also have a wallet of your own that can receive and send. Limits and lock do not apply there, and
-  guardians cannot recover it: only a recovery code can (see Security).
+  guardians cannot recover it: only a recovery code or a backup passkey can (see Security).
 - Injective: where it is switched on, Klyro sends USDC there from your Stellar balance, to an inj1… or 0x… address. What
   arrives is USDC, not the INJ coin, and Klyro cannot hold or receive INJ.
 - Starknet: in development, not available to users yet.

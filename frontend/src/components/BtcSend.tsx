@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ArrowUpRight, Check } from 'lucide-react'
 import { Button, Field, Panel, SkeletonLines } from './ui'
 import { toast } from './Toast'
-import { btcKey } from '../lib/btc'
+import { btcWalletKey } from '../lib/backupPasskey'
 import { buildSend, parseBtcAddress, planSend, SendError, type BuiltSend } from '../lib/btcSend'
 import { btc, myAddress } from '../lib/stellar'
 import { explainPasskeyError } from '../lib/passkey'
@@ -68,7 +68,7 @@ export function BtcSend({ address: from, onDone }: { address: string; onDone: ()
     setError('')
     let key: Uint8Array | null = null
     try {
-      key = await btcKey(account.passkey)
+      key = await btcWalletKey(account.passkey, from)
       const b = buildSend({ key, from, to: dest, sats: sats ?? 0, feeRate: rate, utxos: info.utxos, sweep, klyro: info.klyroFee })
       setBuilt(b)
       await btc.broadcast(wallet, b.hex)

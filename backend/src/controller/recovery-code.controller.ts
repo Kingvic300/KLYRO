@@ -1,4 +1,4 @@
-/** The recovery code (Base, Monad, Bitcoin, Gno) and email recovery (Stellar): turning them on and off, and using them after losing every passkey. */
+/** Backup passkeys (Bitcoin, Gno), the recovery code (Base, Monad, Bitcoin, Gno) and email recovery (Stellar): turning them on and off, and using them after losing every passkey. */
 import { Controller, Delete, Get, HttpCode, Inject, Post, Put, Req, UseGuards } from '@nestjs/common'
 import type { Request } from 'express'
 import { z } from 'zod'
@@ -7,6 +7,7 @@ import { InjectCtx } from '../configuration/ctx'
 import { BodyReader, IpHash, StellarAddress, type Reader } from '../decorators/params.decorator'
 import { RateLimit, StellarAuthGuard } from '../guards/auth.guards'
 import { EvmWalletService } from '../service/evm-wallet.service'
+import { PasskeyVaultService } from '../service/passkey-vault.service'
 import { RecoveryCodeService } from '../service/recovery-code.service'
 import { stellarNet } from '../service/stellar/net'
 import { bindEmail, emailRecoveryState, startEmailRecovery, verifyEmailRecovery } from '../service/stellar/email-recovery'
@@ -19,6 +20,7 @@ export class RecoveryCodeController {
   constructor(
     @InjectCtx() private readonly ctx: Ctx,
     @Inject(RecoveryCodeService) private readonly codes: RecoveryCodeService,
+    @Inject(PasskeyVaultService) private readonly vaults: PasskeyVaultService,
     @Inject(EvmWalletService) private readonly evm: EvmWalletService,
   ) {}
 
@@ -38,6 +40,19 @@ export class RecoveryCodeController {
   @UseGuards(StellarAuthGuard, RateLimit('rcode:remove', 10, 3600, 'wallet'))
   remove(@StellarAddress() wallet: string, @BodyReader() body: Reader) {
     return this.codes.remove(wallet, body)
+  }
+
+  /** The encrypted Bitcoin and Gno keys, one copy for each passkey that can open them. */
+  @Get('stellar/accounts/:address/passkey-vaults')
+  @UseGuards(StellarAuthGuard)
+  listVaults(@StellarAddress() wallet: string) {
+    return this.vaults.list(wallet)
+  }
+
+  @Put('stellar/accounts/:address/passkey-vaults')
+  @UseGuards(StellarAuthGuard, RateLimit('pkvault:save', 20, 3600, 'wallet'))
+  saveVault(@StellarAddress() wallet: string, @BodyReader() body: Reader) {
+    return this.vaults.save(wallet, body)
   }
 
   @Post('recovery-code/open')
