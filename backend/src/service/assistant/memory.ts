@@ -25,17 +25,19 @@ Klyro does not offer stocks, investments, loans or interest.
 - Stellar: the home of every Klyro account. Sending, receiving, limits, lock, guardians and
   automations all work here, enforced by the account contract.
 - Sui: a Sui address from the same fingerprint or face sign-in, for SUI and USDC on Sui.
-- EVM networks (Base, Monad, Ethereum, Arbitrum, Optimism, Polygon, Avalanche and others): Klyro can
+- EVM networks (Base, Monad, Ethereum, Arbitrum, Optimism, Polygon, Avalanche, Injective and others): Klyro can
   send USDC out to them from Stellar. On the ones that are switched on, such as Base and Monad, you
   also have a wallet of your own that can receive and send. Limits and lock do not apply there, and
   guardians cannot recover it: only a recovery code can (see Security).
+- Injective: where it is switched on, Klyro sends USDC there from your Stellar balance, to an inj1… or 0x… address. What
+  arrives is USDC, not the INJ coin, and Klyro cannot hold or receive INJ.
 - Starknet: in development, not available to users yet.
 - Solana: Klyro's first version ran on Solana devnet; it is not used for accounts now.
 - Bitcoin and Gno.land: a wallet made from your fingerprint or face, on devices that support it (a recent phone
   or tablet). You make it under Receive. You can receive and send BTC, and GNOT on Gno.land. The
   same Gno address shows on every device; sending GNOT is done on the phone, from the Gno page (linked
   under Receive and Networks).
-  The network fee is paid in that coin. Where it is switched on, Klyro gives each wallet one small
+  The network fee is paid in that coin, and so is a small Klyro fee on a send where one is charged; both are shown first. Where it is switched on, Klyro gives each wallet one small
   free GNOT top-up for its first Gno fees; after that you pay them with your own GNOT. Buying or selling GNOT for USDC, and moving it to or from
   Solana, appear on the Gno page only when they are switched on. If they are not on that page, they are
   not available now. Picking GNOT on Swap shows whether it can be swapped to USDC on Solana now, and if

@@ -8,7 +8,7 @@ import { rateLimit } from '../utils/ratelimit'
 import { event } from './stellar/events'
 import { onrampOff, openOrder, refresh } from './stellar/onramp'
 import { btcDepositSent } from './stellar/bridge-in'
-import { btcBalance, btcBroadcast, btcSpendsFrom, btcFees, btcOff, btcUtxos, validBtcAddress } from '../gateway/btc'
+import { btcBalance, btcBroadcast, btcSpendsFrom, btcFees, btcOff, btcSendFee, btcUtxos, validBtcAddress } from '../gateway/btc'
 import { identityOf } from './identity.service'
 import { assertRouteCap, btcAddressOf, buyDestinations, buyOff, buyQuote, findDestination, publicBuy } from './stellar/buy'
 
@@ -116,7 +116,7 @@ export class BuyService {
     const [utxos, fees] = await Promise.all([btcUtxos(ctx, a), btcFees(ctx)]).catch(() => {
       throw unavailable('Bitcoin network data is not available right now. Try again in a moment.', 'btc_data')
     })
-    return { address: a, utxos, fees }
+    return { address: a, utxos, fees, klyroFee: btcSendFee(ctx) }
   }
 
   /** Passes a signed transaction to the network. Its first input must spend from this account's own address. */

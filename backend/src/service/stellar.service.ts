@@ -599,11 +599,11 @@ export class StellarService {
       }
     }
     /*
-     * Who pays, and when: always in the same transaction, never later. Klyro pays the network fee
-     * for account creation, cash-outs and bridges (their own fee covers it), for settings changes
-     * (a call back into the account cannot carry a payment; STELLAR_SETTINGS_PER_DAY a day), and
+     * Who pays, and when: in the same transaction wherever it can carry a payment. Klyro pays the network fee
+     * for account creation, cash-outs and bridges (their own fee covers it), for lock and unlock, and
      * for STELLAR_SPONSORED_PER_DAY other transactions a day. Past that the user pays it in USDC,
-     * carried with the action. A swap also pays Klyro's swap fee (STELLAR_SWAP_FEE_BPS), taken
+     * carried with the action. A settings change is a call back into the account and cannot carry a
+     * payment: its fee is added to the fees owed (STELLAR_SETTINGS_PER_DAY changes a day). A swap also pays Klyro's swap fee (STELLAR_SWAP_FEE_BPS), taken
      * from its input in the same transaction. Fees owed from before ride along when there's USDC.
      */
     const service = toKlyro !== null
@@ -645,7 +645,7 @@ export class StellarService {
     }
     const payOwed = feeAsset === 'USDC' && canCarryFee && owed > 0n && usdcLeft >= owed + (userPays ? networkFee : 0n)
     const carried = feeAsset === 'XLM' ? feeXlm : (userPays ? networkFee : 0n) + (payOwed ? owed : 0n)
-    const laterFee = later ? networkFee : 0n
+    let laterFee = later ? networkFee : 0n
     const feeMode: 'sponsored' | 'usdc' | 'later' | 'service' | 'settings' = service ? 'service' : settings ? 'settings' : userPays ? 'usdc' : later ? 'later' : 'sponsored'
     const fee: { asset: 'USDC' | 'XLM'; amount: string; owed: string | null } | null = carried > 0n ? { asset: feeAsset, amount: fromUnits(carried), owed: payOwed ? fromUnits(owed) : null } : null
     /*
@@ -708,7 +708,7 @@ export class StellarService {
       risks.push({ level: 'warn', code: 'new_account', title: `This creates ${short(activation.recipient)} on Stellar`, explain: 'Nobody has used this address on Stellar yet. Check every character: XLM sent to a mistyped address cannot be recovered.' })
     if (toKlyro && !activation) for (let j = risks.length - 1; j >= 0; j--) if (risks[j].code === 'large' || risks[j].code === 'no_limit') risks.splice(j, 1)
     for (const f of bridgeFees)
-      risks.push({ level: 'info' as const, code: f.kind === 'bridge' ? 'bridge_fee' : 'cashout_fee', title: `Klyro ${f.kind} fee: ${f.amount} ${f.asset}`, explain: `Klyro's ${(f.kind === 'bridge' ? ctx.cfg.STELLAR_BRIDGE_FEE_BPS : ctx.cfg.STELLAR_CASHOUT_FEE_BPS) / 100}%${f.kind === 'bridge' && ctx.cfg.CROSS_CHAIN_FLAT_FEE_USDC ? ` plus ${ctx.cfg.CROSS_CHAIN_FLAT_FEE_USDC} USDC` : ''} ${f.kind === 'bridge' ? 'bridge' : 'cash-out'} fee comes out of the amount above, and you pay it. It is separate from the network fee. If the ${f.kind === 'bridge' ? 'bridge' : 'cash-out'} fails, you get everything back, fee included.` })
+      risks.push({ level: 'info' as const, code: f.kind === 'bridge' ? 'bridge_fee' : 'cashout_fee', title: `Klyro ${f.kind} fee: ${f.amount} ${f.asset}`, explain: `Klyro's ${(f.kind === 'bridge' ? ctx.cfg.STELLAR_BRIDGE_FEE_BPS : ctx.cfg.STELLAR_CASHOUT_FEE_BPS) / 100}%${f.kind === 'bridge' && ctx.cfg.CROSS_CHAIN_FLAT_FEE_USDC ? ` plus ${ctx.cfg.CROSS_CHAIN_FLAT_FEE_USDC} USDC` : ''} ${f.kind === 'bridge' ? 'bridge' : 'cash-out'} fee${f.kind === 'cash-out' && f.amount === String(ctx.cfg.STELLAR_CASHOUT_FEE_MIN_USDC) ? ` (at least ${f.amount} USDC)` : ''} comes out of the amount above, and you pay it. It is separate from the network fee. If the ${f.kind === 'bridge' ? 'bridge' : 'cash-out'} fails, you get everything back, fee included.` })
     if (overBudget && i.feeMode === 'sponsored')
       risks.push({ level: 'block', code: 'sponsor_budget', title: 'No free transactions', explain: `Free transactions are ${ctx.cfg.STELLAR_SPONSORED_PER_DAY > 0 ? `limited to ${ctx.cfg.STELLAR_SPONSORED_PER_DAY} a day and used up` : 'not offered'}. Pay this fee in USDC.` })
     if (appFee && original.type === 'transfer')
@@ -726,10 +726,10 @@ export class StellarService {
     if (fee?.owed) risks.push({ level: 'info', code: 'fees_owed', title: `Includes ${fee.owed} USDC of earlier fees`, explain: 'Fees from earlier settings changes, swaps or approvals were left unpaid. This transaction settles them.' })
     if (swapFee > 0n && original.type === 'swap')
       risks.push({ level: 'info', code: 'swap_fee', title: `Klyro swap fee: ${fromUnits(swapFee)} ${original.from}`, explain: `Klyro's ${ctx.cfg.STELLAR_SWAP_FEE_BPS / 100}% swap fee comes out of the amount above in the same transaction, so ${fromUnits(toUnits(original.amount) - swapFee)} ${original.from} is swapped. If the swap is refused, nothing is taken.` })
-    // Settings changes are free to the user (they cannot carry a fee), up to a daily number. Lock
-    // and unlock always go through: someone must always be able to stop a thief.
+    // Settings changes cannot carry their fee (it is owed), so there is a daily number of them. Lock
+    // and unlock are free and always go through: someone must always be able to stop a thief.
     if (settings && original.type !== 'lock' && original.type !== 'unlock' && (await settingsToday(ctx, i.account)) >= ctx.cfg.STELLAR_SETTINGS_PER_DAY)
-      risks.push({ level: 'block', code: 'settings_budget', title: 'Settings changes used up for today', explain: `Klyro pays for ${ctx.cfg.STELLAR_SETTINGS_PER_DAY} settings changes a day. Try again after 00:00 UTC. Lock and unlock always work.` })
+      risks.push({ level: 'block', code: 'settings_budget', title: 'Settings changes used up for today', explain: `You can make ${ctx.cfg.STELLAR_SETTINGS_PER_DAY} settings changes a day. Try again after 00:00 UTC. Lock and unlock always work.` })
     const what = describe(n, original)
     const preview = {
       ...what,
@@ -743,9 +743,9 @@ export class StellarService {
       network: n.name,
       effects: effects(n, original),
       risks,
-      feePaidBy: userPays || later ? ('you' as const) : ('Klyro' as const),
+      feePaidBy: (userPays || later ? 'you' : 'Klyro') as 'you' | 'Klyro',
       fee,
-      /** A wallet PIN payment's network fee, owed and paid with the next phone payment. */
+      /** The network fee of a wallet PIN payment or a settings change: owed, and paid with the next payment approved on the phone. */
       feeLater: laterFee > 0n ? { asset: 'USDC', amount: fromUnits(laterFee) } : null,
       /** Klyro's merchant fee, taken from what a verified merchant receives. */
       merchantFee,
@@ -764,6 +764,13 @@ export class StellarService {
       const msg = (e as Error).message
       preview.risks.push({ level: 'block', code: 'simulation', title: 'The network would refuse this', explain: explainChainError(msg) })
       return ({ id: null, payload: null, preview, blocked: true, simulation: msg.slice(0, 300) })
+    }
+    // Lock and unlock stay free: nobody should think about money while stopping a thief.
+    if (settings && original.type !== 'lock' && original.type !== 'unlock') {
+      laterFee = toUnits(await usdcFee(ctx, BigInt(p.resourceFee)))
+      preview.feePaidBy = 'you'
+      preview.feeLater = { asset: 'USDC', amount: fromUnits(laterFee) }
+      preview.risks.push({ level: 'info', code: 'fee_later', title: `Network fee: ${fromUnits(laterFee)} USDC, paid later`, explain: 'A settings change cannot carry its fee. It is added to your next payment.' })
     }
     const id = randomToken(16)
     await ctx.redis.set(

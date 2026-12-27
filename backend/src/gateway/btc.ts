@@ -19,6 +19,17 @@ export function btcOff(ctx: Ctx): string | null {
   return null
 }
 
+/** Klyro's fee on a send, for the phone to add as an output; null when no (valid) address is set. */
+export function btcSendFee(ctx: Ctx): { address: string; bps: number; minSats: number } | null {
+  const address = ctx.cfg.BTC_FEE_ADDRESS
+  if (!address) return null
+  if (!validBtcAddress(address)) {
+    ctx.log.error('BTC_FEE_ADDRESS is not a bc1q… address: no fee is taken on Bitcoin sends')
+    return null
+  }
+  return { address, bps: ctx.cfg.BTC_FEE_BPS, minSats: ctx.cfg.BTC_FEE_MIN_SATS }
+}
+
 async function esplora<T>(ctx: Ctx, path: string): Promise<T> {
   const r = await fetch(`${ctx.cfg.BTC_API_URL.replace(/\/$/, '')}${path}`, { signal: AbortSignal.timeout(10_000) })
   if (!r.ok) throw new Error(`Bitcoin API ${r.status}`)

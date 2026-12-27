@@ -11,8 +11,9 @@ import { toast } from '../../components/Toast'
 import { TokenLogo } from '../../components/TokenLogo'
 import { Button, CopyText, Field, Panel, SkeletonLines } from '../../components/ui'
 import { btcDevice, PrfUnsupported } from '../../lib/btc'
+import { API_URL } from '../../lib/api'
 import { createGnoAddress, GNO, gnoKey } from '../../lib/gno'
-import { cancelRequest, createRequest, FEE, gnoAddressOf, gnoBalance, gnoSend, gnotText, isGnoAddress, MAX_DEPOSIT, payRequest, readRequest, requestLink, toUgnot, type GnoRequest } from '../../lib/gnoChain'
+import { cancelRequest, createRequest, FEE, gnoAddressOf, gnoBalance, gnoSend, readGnoFee, gnotText, isGnoAddress, MAX_DEPOSIT, payRequest, readRequest, requestLink, toUgnot, type GnoRequest } from '../../lib/gnoChain'
 import { explainPasskeyError } from '../../lib/passkey'
 import { gnoGas, myAddress } from '../../lib/stellar'
 import { gnoActivity, useGnoWallet, type GnoActivity } from '../../lib/gnoLite'
@@ -291,19 +292,24 @@ function SendGnot({ balance, from, review }: { balance: number | null; from: str
   const [to, setTo] = useState(() => new URLSearchParams(location.search).get('to') ?? '')
   const [amount, setAmount] = useState('')
   const [error, setError] = useState('')
-  const submit = () => {
+  const [busy, setBusy] = useState(false)
+  const submit = async () => {
     const dest = to.trim()
     const ugnot = toUgnot(amount)
     if (!isGnoAddress(dest)) return setError('That is not a valid Gno address.')
     if (dest === from) return setError('That is your own address.')
     if (!ugnot) return setError('Enter an amount, with at most 6 decimals.')
-    if (balance !== null && ugnot + FEE.send > balance) return setError('The amount plus the network fee is more than you have.')
     setError('')
+    setBusy(true)
+    const klyro = API_URL ? await readGnoFee(API_URL.replace(/\/$/, '')) : null
+    setBusy(false)
+    const fees = FEE.send + (klyro?.ugnot ?? 0)
+    if (balance !== null && ugnot + fees > balance) return setError(balance > fees ? `The amount plus the fees is more than you have. Send at most ${gnotText(balance - fees)} GNOT.` : 'You have too little GNOT to pay the fees.')
     review({
       title: `Send ${gnotText(ugnot)} GNOT`,
-      lines: [['To', dest], ['Network fee', `${gnotText(FEE.send)} GNOT`], ['Note', 'Sends cannot be undone. Check the address.']],
+      lines: [['To', dest], ['Network fee', `${gnotText(FEE.send)} GNOT`], ...(klyro ? [['Klyro fee', `${gnotText(klyro.ugnot)} GNOT`] as [string, string]] : []), ['Note', 'Sends cannot be undone. Check the address.']],
       run: async (key) => {
-        await gnoSend(GNO, key, dest, ugnot)
+        await gnoSend(GNO, key, dest, ugnot, klyro)
         setTo('')
         setAmount('')
         toast.success('GNOT sent', `${gnotText(ugnot)} GNOT is on its way.`)
@@ -316,7 +322,7 @@ function SendGnot({ balance, from, review }: { balance: number | null; from: str
         <Field label="To address" placeholder="g1…" value={to} onChange={(e) => setTo(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
         <Field label="Amount (GNOT)" placeholder="1.5" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
         {error && <p role="alert" className="text-sm text-bad">{error}</p>}
-        <Button className="w-full" onClick={submit} disabled={!to || !amount}><ArrowUpRight className="size-4" /> Review</Button>
+        <Button className="w-full" onClick={submit} disabled={!to || !amount || busy}><ArrowUpRight className="size-4" /> Review</Button>
       </div>
     </Panel>
   )

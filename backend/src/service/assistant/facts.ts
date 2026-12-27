@@ -50,7 +50,7 @@ export async function liveFacts(ctx: Ctx): Promise<string> {
     '',
     '### Fees and limits',
     `- Buying with naira: Klyro fee ${pct(c.STELLAR_ONRAMP_FEE_BPS)}; from ${ngn(c.LINQ_ONRAMP_MIN_NGN)} to ${ngn(c.LINQ_ONRAMP_MAX_NGN)} per purchase. The bank may add a small transfer fee.`,
-    `- Cash out: Klyro fee ${pct(c.STELLAR_CASHOUT_FEE_BPS)}, at most ${c.STELLAR_CASHOUT_FEE_MAX_USDC} USDC; up to ${ngn(c.LINQ_MAX_NGN)} per cash-out.`,
+    `- Cash out: Klyro fee ${pct(c.STELLAR_CASHOUT_FEE_BPS)}, at least ${c.STELLAR_CASHOUT_FEE_BPS ? c.STELLAR_CASHOUT_FEE_MIN_USDC : 0} and at most ${c.STELLAR_CASHOUT_FEE_MAX_USDC} USDC; up to ${ngn(c.LINQ_MAX_NGN)} per cash-out.`,
     `- Swaps on Stellar: ${pct(c.STELLAR_SWAP_FEE_BPS)}.`,
     `- Moving money between networks: a flat ${c.CROSS_CHAIN_FLAT_FEE_USDC} USDC on every cross-chain transfer, plus ${pct(c.CCTP_FEE_BPS)} over CCTP or ${pct(c.STELLAR_BRIDGE_FEE_BPS)} over NEAR Intents, plus network gas.`,
     `- Klyro ID (name@klyro): free for most names, for good. Premium names cost, for a year: 3 characters ${c.ID_PRICE_3_USDC} USDC, 4 characters ${c.ID_PRICE_4_USDC} USDC, a listed word (shop, vault, money…) ${c.ID_PRICE_WORD_USDC} USDC, paid 1 to 3 years at a time. A premium name renews at the price it was bought at.`,

@@ -32,6 +32,11 @@ export class GnoController {
     return this.wallets.register(wallet, body(z.object({ address: z.string().max(64) })).address)
   }
 
+  @Get('gno/fee')
+  sendFee() {
+    return this.wallets.sendFee()
+  }
+
   @Get('gno/gas')
   config() {
     return this.gas.config()

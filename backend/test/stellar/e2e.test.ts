@@ -419,14 +419,23 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     expect(await balance(n, n.usdcSac, address)).toBe(before - fee)
   })
 
-  it('pays for a settings change itself and adds nothing to the next payment; earlier unpaid fees still settle', async () => {
-    const n = stellarNet(ctx)!
-    const owed = async () => (await ctx.db.query<{ usdc: string }>('select usdc::text from stellar_fees_owed where address = $1', [address])).rows[0]?.usdc ?? '0'
+  it('adds the fee of a settings change to the fees owed, and says so first; the lock is free', async () => {
+    const owed = async () => Number((await ctx.db.query<{ usdc: string }>('select usdc::text from stellar_fees_owed where address = $1', [address])).rows[0]?.usdc ?? '0')
     await ctx.db.query('delete from stellar_fees_owed where address = $1', [address])
     const s = await signAndSend({ type: 'set_allowlist', on: false }, pk, undefined, 'usdc')
     expect(s.status).toBe(200)
-    expect(s.preview).toMatchObject({ feePaidBy: 'Klyro', fee: null })
-    expect(Number(await owed())).toBe(0)
+    expect(s.preview).toMatchObject({ feePaidBy: 'you', fee: null, feeLater: { asset: 'USDC' } })
+    expect(s.preview.risks.map((x: { code: string }) => x.code)).toContain('fee_later')
+    expect(Number(s.preview.feeLater.amount)).toBeGreaterThanOrEqual(0.01)
+    expect(Number(s.preview.feeLater.amount)).toBeLessThan(0.1)
+    expect(await owed()).toBe(Number(s.preview.feeLater.amount))
+    const lock = await call('POST', '/v1/stellar/prepare', { account: address, action: { type: 'lock' } })
+    expect(lock.json.preview).toMatchObject({ feePaidBy: 'Klyro', fee: null, feeLater: null })
+  })
+
+  it('settles fees owed with the next payment', async () => {
+    const n = stellarNet(ctx)!
+    const owed = async () => (await ctx.db.query<{ usdc: string }>('select usdc::text from stellar_fees_owed where address = $1', [address])).rows[0]?.usdc ?? '0'
     // A fee owed from before the change rides along with the next payment and is settled.
     await ctx.db.query(`insert into stellar_fees_owed (address, usdc) values ($1, 0.01) on conflict (address) do update set usdc = 0.01`, [address])
     const before = await balance(n, n.usdcSac, address)

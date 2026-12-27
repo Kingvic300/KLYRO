@@ -47,6 +47,18 @@ await gnoSend(net, alice, b, 10_000_000)
 assert.equal(await gnoBalance(net, b), 10_000_000)
 console.log('send ok')
 
+// With Klyro's fee: both payments in one transaction, or neither.
+const carol = key()
+const [c, klyro] = [gnoAddressOf(carol), gnoAddressOf(key())]
+await funder.transferFunds(c, new Map([['ugnot', 1_000_000]]), TransactionEndpoint.BROADCAST_TX_COMMIT, { gas_wanted: 3_000_000n, gas_fee: '5000ugnot' })
+const had = await gnoBalance(net, b)
+await assert.rejects(gnoSend(net, carol, b, 900_000, { address: klyro, ugnot: 200_000 }))
+assert.deepEqual([await gnoBalance(net, b), await gnoBalance(net, klyro)], [had, 0])
+const left = await gnoBalance(net, c)
+await gnoSend(net, carol, b, left - 205_000, { address: klyro, ugnot: 200_000 })
+assert.deepEqual([await gnoBalance(net, b), await gnoBalance(net, klyro), await gnoBalance(net, c)], [had + left - 205_000, 200_000, 0])
+console.log('send with fee ok')
+
 const id = await createRequest(net, alice, 2_000_000, 'lunch "today" | ₦')
 assert.deepEqual(await readRequest(net, id), { id, status: 'open', ugnot: 2_000_000, creator: a, note: 'lunch "today" | ₦' })
 console.log('create ok', id)

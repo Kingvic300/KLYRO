@@ -81,8 +81,31 @@ export async function gnoPayOrder(net: GnoNet, key: Uint8Array, to: string, ugno
   await w.sendTransaction(tx, TransactionEndpoint.BROADCAST_TX_COMMIT)
 }
 
-export async function gnoSend(net: GnoNet, key: Uint8Array, to: string, ugnot: number): Promise<string> {
+/** Klyro's fee on a send: a second payment in the same transaction, so both happen or neither does. */
+export interface GnoFee { address: string; ugnot: number }
+/** The most this device will pay Klyro on one send, whatever the server says. */
+const MOST_KLYRO = 1_000_000
+
+/** Klyro's fee now, checked. No answer means no fee: it must never stop a send. */
+export async function readGnoFee(api: string): Promise<GnoFee | null> {
+  try {
+    const r = (await (await fetch(`${api}/v1/gno/fee`, { signal: AbortSignal.timeout(8_000) })).json()) as { fee: { address: string; ugnot: string } | null }
+    const ugnot = Number(r.fee?.ugnot)
+    return r.fee && isGnoAddress(r.fee.address) && Number.isInteger(ugnot) && ugnot > 0 && ugnot <= MOST_KLYRO ? { address: r.fee.address, ugnot } : null
+  } catch {
+    return null
+  }
+}
+
+/** Sends `ugnot`, and pays `klyro` when given. Two payments need more gas; the network fee stays the same. */
+export async function gnoSend(net: GnoNet, key: Uint8Array, to: string, ugnot: number, klyro?: GnoFee | null): Promise<string> {
   const w = await wallet(net, key)
+  if (klyro) {
+    const from = await w.getAddress()
+    const pay = (address: string, amount: number) => ({ type_url: '/bank.MsgSend', value: MsgSend.encode({ from_address: from, to_address: address, amount: `${amount}ugnot` }).finish() })
+    const tx = await w.signTransaction({ messages: [pay(to, ugnot), pay(klyro.address, klyro.ugnot)], fee: { ...fee('send'), gas_wanted: 5_000_000n }, memo: '', signatures: [] }, decodeTxMessages)
+    return (await w.sendTransaction(tx, TransactionEndpoint.BROADCAST_TX_COMMIT)).hash
+  }
   const r = await w.transferFunds(to, coins(ugnot), TransactionEndpoint.BROADCAST_TX_COMMIT, fee('send'))
   return r.hash
 }

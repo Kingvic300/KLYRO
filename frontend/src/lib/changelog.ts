@@ -28,6 +28,8 @@ export const CHANGELOG: Entry[] = [
   {
     date: '2026-12-27',
     items: [
+      app('added', 'Send USDC to Injective', 'Send now takes an inj1… or 0x… address on Injective, where it is switched on. They get USDC there, not INJ. Every fee is shown first.', { line: 'Send USDC to an Injective address', to: '/app/pay' }),
+      app('changed', 'Small changes to some fees', 'A cash-out now costs at least 0.02 USDC. Changing a setting, such as a limit or a device, adds its network fee to your next payment; lock and unlock stay free. Sending from Sui to another network now has the same 0.3% fee as from Stellar. Bitcoin and GNOT sends may carry a small Klyro fee. Each one is shown before you approve.'),
       { kind: 'changed', title: 'Verified once, verified everywhere', body: 'POST /naira/customers now recognises someone already verified in a Klyro wallet or another app, by their NIN and name, even with another email. They pass at once instead of being refused. Nothing changes in your code. Sending a verified customer again with a different NIN now answers nin_not_verified.' },
       { kind: 'changed', title: 'A clear answer when an email is already registered', body: 'POST /naira/customers now answers 409 email_in_use when the naira provider already has that email. It used to be 422 cashout_refused. If the email belongs to one of your own customers, the message gives the customerRef to use.' },
     ],
