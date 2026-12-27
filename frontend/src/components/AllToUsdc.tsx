@@ -6,12 +6,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, X } from 'lucide-react'
 import { parseUnits } from 'viem'
-import { bridgeAll } from '../lib/sweep'
+import { injGives } from '../lib/injective'
+import { allInj, bridgeAll } from '../lib/sweep'
 import { fmtUnits } from '../lib/sweepMath'
-import { btc, evmWallet, myAddress, onSignedIn, receiveCrypto, stellarSwap, sui, type ReceiveOrder, type ReceiveSource } from '../lib/stellar'
+import { btc, crossChain, evmWallet, myAddress, onSignedIn, receiveCrypto, stellarSwap, sui, type ReceiveOrder, type EvmNetwork, type ReceiveSource } from '../lib/stellar'
 import { useStore } from '../lib/store'
 import { bridgeWait } from '../lib/wait'
 import { BtcSwap } from './BtcSwap'
+import { INJ_ROAD } from './InjSwap'
 import { EvmPay } from './EvmPay'
 import { useFarCoins, type FarCoin } from './PayFrom'
 import { Busy, Spin } from './Spin'
@@ -36,6 +38,7 @@ interface Leg {
   /** One of these, or XLM on Stellar. */
   far?: FarCoin
   btc?: { address: string; source: ReceiveSource }
+  inj?: { network: EvmNetwork; balance: string; from: string }
 }
 type Outcome = { state: 'done' | 'left'; note: string }
 
@@ -63,6 +66,7 @@ export function useToUsdc() {
   const legs: Leg[] = [
     ...(Number(swap) > 0 ? [{ key: 'xlm', symbol: 'XLM', network: 'Stellar', balance: swap }] : []),
     ...far.coins.map((c) => ({ key: c.key, symbol: c.symbol, network: c.chainName, balance: c.balance, far: c })),
+    ...(far.inj ? [{ key: 'inj', symbol: 'INJ', network: 'Injective', balance: far.inj.balance, inj: far.inj }] : []),
     ...(coin ? [coin] : []),
   ].sort((a, b) => Number(a.symbol === 'USDC') - Number(b.symbol === 'USDC'))
   return { legs, needsSignIn: far.needsSignIn, signIn: far.signIn, reload: () => (reload(), far.reload(), readBtc()) }
@@ -71,6 +75,12 @@ export function useToUsdc() {
 const fmt = (s: string) => Number(s).toLocaleString(undefined, { maximumFractionDigits: 6 })
 /** Net of Klyro's fee, before the network's own. */
 async function estimate(l: Leg): Promise<number> {
+  if (l.inj) {
+    const d = await crossChain.injective(myAddress()!)
+    if (Number(l.balance) < Number(d.minInj)) throw new Error(`Too little to move: it takes at least ${d.minInj} INJ.`)
+    if (!d.usdcPerInj) throw new Error('No price for INJ right now. Try again in a minute.')
+    return injGives(Number(l.balance), d)
+  }
   if (!l.far && !l.btc) return Number((await stellarSwap.quote('XLM', 'USDC', l.balance, SLIPPAGE_BPS)).amountOut)
   const source = (l.far?.source ?? l.btc?.source)!
   const amount = fmtUnits(parseUnits(l.balance, source.decimals), source.decimals, 9)
@@ -173,7 +183,7 @@ export function AllToUsdc({ legs, needsSignIn, signIn, reload, onClose, classNam
             </div>
           </>
         )}
-        <p className="text-xs text-dim">GNOT, Solana tokens and watched wallets are not moved here. Use Swap for those.</p>
+        <p className="text-xs text-dim">GNOT, Solana tokens, USDC on Injective and watched wallets are not moved here. Use Swap for those.</p>
       </div>
     </Panel>
   )
@@ -186,6 +196,7 @@ interface StepProps {
 }
 function Step(p: StepProps) {
   if (p.leg.far) return <FarStep {...p} coin={p.leg.far} />
+  if (p.leg.inj) return <InjStep {...p} coin={p.leg.inj} />
   if (p.leg.btc)
     return (
       <div className="space-y-2">
@@ -221,6 +232,44 @@ function XlmStep(p: StepProps) {
     <div className="space-y-2">
       <Button variant="primary" className="w-full" disabled={busy} onClick={go}>{busy ? <Busy>Working…</Busy> : `Review ${fmt(leg.balance)} XLM`}</Button>
       <Skip {...p} />
+    </div>
+  )
+}
+
+/** All the INJ: sent to this account's own swap address on Injective, where Klyro turns it into USDC. */
+function InjStep(p: StepProps & { coin: NonNullable<Leg['inj']> }) {
+  const { coin, onDone, onSkip } = p
+  const rec = useStore((s) => s.account?.passkey ?? s.stellarPasskey)
+  const [ready, setReady] = useState<{ to: string; amount: string; gives: number } | null>(null)
+  const [error, setError] = useState('')
+  const at = useShown(ready?.amount)
+  useEffect(() => {
+    if (!rec) return
+    let live = true
+    const wallet = myAddress()!
+    Promise.all([crossChain.injective(wallet), allInj({ ...coin, symbol: 'INJ', chainName: 'Injective' }, rec.publicKey, { evm: evmWallet.prepare }, wallet)]).then(
+      ([d, amount]) => {
+        if (!live) return
+        if (Number(amount) < Number(d.minInj)) return setError(`Too little to move: it takes at least ${d.minInj} INJ after the fee.`)
+        setReady({ to: d.evmAddress, amount, gives: injGives(Number(amount), d) })
+      },
+      (e: Error) => live && setError(e.message),
+    )
+    return () => {
+      live = false
+    }
+  }, [coin, rec])
+  if (error)
+    return (
+      <div className="space-y-3">
+        <p role="alert" className="text-sm text-warn">{error}</p>
+        <Button onClick={() => onSkip(error)}>Skip it</Button>
+      </div>
+    )
+  if (!ready) return <div ref={at}><p className="flex items-center gap-2 text-sm text-dim"><Spin className="size-4" /> Working out the fee for all your INJ…</p></div>
+  return (
+    <div ref={at}>
+      <EvmPay network={coin.network} to={ready.to} asset="native" amount={ready.amount} forWhom={INJ_ROAD(ready.gives)} onSent={() => onDone('On its way. It usually takes a few minutes.')} onCancel={() => onSkip('Not moved.')} />
     </div>
   )
 }

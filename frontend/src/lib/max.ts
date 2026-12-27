@@ -10,6 +10,7 @@ const KEEP_ON: Record<string, Record<string, number>> = {
   ethereum: { USDC: 3, ETH: 0.002 },
   base: { USDC: 0.25, ETH: 0.0002 },
   monad: { USDC: 0.25, MON: 2 },
+  injective: { USDC: 0.05, INJ: 0.01 },
 }
 
 /** What "Max" puts in the amount box: the balance less what is kept, never below zero. */

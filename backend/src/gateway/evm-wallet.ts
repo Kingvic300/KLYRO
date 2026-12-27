@@ -26,15 +26,16 @@ import {
   toHex,
   type Address,
   type Hex,
+  type Transport,
 } from 'viem'
 import { entryPoint06Abi, entryPoint06Address, getUserOperationHash, type UserOperation } from 'viem/account-abstraction'
 import { privateKeyToAccount } from 'viem/accounts'
-import { arbitrum, avalanche, base, baseSepolia, mainnet as ethereum, monad, optimism, polygon, sepolia, type Chain } from 'viem/chains'
+import { arbitrum, avalanche, base, baseSepolia, injective, mainnet as ethereum, monad, optimism, polygon, sepolia, type Chain } from 'viem/chains'
 import { KLYRO_PAYMASTER as paymasterArtifact } from './klyro-paymaster.artifact'
 import type { Ctx } from '../configuration/context'
 import { CB_FACTORY, passkeyOwner, smartWalletAddress } from './evm'
 
-export type EvmNetId = 'ethereum' | 'base' | 'monad' | 'arbitrum' | 'optimism' | 'polygon' | 'avalanche' | 'sepolia' | 'base-sepolia'
+export type EvmNetId = 'ethereum' | 'base' | 'monad' | 'arbitrum' | 'optimism' | 'polygon' | 'avalanche' | 'injective' | 'sepolia' | 'base-sepolia'
 export interface EvmNet {
   id: EvmNetId
   name: string
@@ -43,6 +44,11 @@ export interface EvmNet {
   usdc: Address
   native: { symbol: string; gecko: string }
   explorer: string
+  /**
+   * Where the usual gas is not enough. `verify`: more for checking the passkey, on a network without the P-256 precompile (the
+   * wallet then does the maths itself). `usdc`: what one USDC transfer may use, where Circle's token does more work.
+   */
+  gas?: { verify: bigint; usdc: bigint }
 }
 
 const NETS: Record<'mainnet' | 'testnet', EvmNet[]> = {
@@ -54,6 +60,9 @@ const NETS: Record<'mainnet' | 'testnet', EvmNet[]> = {
     { id: 'polygon', name: 'Polygon', chain: polygon, rpc: 'https://polygon-bor-rpc.publicnode.com', usdc: '0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359', native: { symbol: 'POL', gecko: 'polygon-ecosystem-token' }, explorer: 'https://polygonscan.com' },
     { id: 'avalanche', name: 'Avalanche', chain: avalanche, rpc: 'https://avalanche-c-chain-rpc.publicnode.com', usdc: '0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E', native: { symbol: 'AVAX', gecko: 'avalanche-2' }, explorer: 'https://snowtrace.io' },
     { id: 'monad', name: 'Monad', chain: monad, rpc: 'https://rpc.monad.xyz', usdc: '0x754704Bc059F8C67012fEd69BC8A327a5aafb603', native: { symbol: 'MON', gecko: 'monad' }, explorer: 'https://monadscan.com' },
+    // Rehearsed on 2026-12-27 (scripts/evm-wallet-check.ts injective): no P-256 precompile, and a USDC transfer there uses 205k gas. Coinbase
+    // has not put its wallet there: run scripts/evm-wallet-factory.ts before switching it on, or money could arrive that nobody can move.
+    { id: 'injective', name: 'Injective', chain: injective, rpc: 'https://sentry.evm-rpc.injective.network', usdc: '0xa00C59fF5a080D2b954d0c75e46E22a0c371235a', native: { symbol: 'INJ', gecko: 'injective-protocol' }, explorer: 'https://blockscout.injective.network', gas: { verify: 600_000n, usdc: 400_000n } },
   ],
   // Monad's testnet has no Coinbase Smart Wallet factory, so testing runs on Ethereum's and Base's testnets.
   testnet: [
@@ -86,9 +95,26 @@ export const CREATE2_DEPLOYER: Address = '0x4e59b44847b379578588920ca78fbf26c0b4
 const PAYMASTER_SALT = keccak256(toHex('klyro.paymaster.v1'))
 
 const clients = new Map<string, ReturnType<typeof createPublicClient>>()
+/** Reads only. Injective's public node now and then refuses a good request as "invalid parameters" and takes the same one a moment later. */
+function patient(url: string): Transport {
+  const inner = http(url, { timeout: 20_000, retryCount: 2 })
+  return (o) => {
+    const t = inner(o)
+    const request = (async (args: { method: string; params?: unknown }) => {
+      for (let i = 0; ; i++)
+        try {
+          return await t.request(args as never)
+        } catch (e) {
+          if (i >= 2 || (e as { code?: number }).code !== -32602) throw e
+          await new Promise((r) => setTimeout(r, 200 * (i + 1)))
+        }
+    }) as typeof t.request
+    return { ...t, request }
+  }
+}
 export function publicClient(n: EvmNet) {
   let c = clients.get(n.id)
-  if (!c) clients.set(n.id, (c = createPublicClient({ chain: n.chain, pollingInterval: 500, transport: http(n.rpc, { timeout: 20_000, retryCount: 2 }) })))
+  if (!c) clients.set(n.id, (c = createPublicClient({ chain: n.chain, pollingInterval: 500, transport: n.id === 'injective' ? patient(n.rpc) : http(n.rpc, { timeout: 20_000, retryCount: 2 }) })))
   return c
 }
 
@@ -203,9 +229,9 @@ export async function balancesOn(n: EvmNet, address: Address) {
 export const expectedGas = (deploying: boolean, calls: number) => BigInt(deploying ? 450_000 : 250_000) + BigInt(calls) * 60_000n
 
 /** Gas limits for one operation: generous, since unused gas is refunded to the paymaster (v0.6). */
-function limits(deploying: boolean, calls: { data: Hex; gas?: bigint }[]) {
-  const call = 40_000n + calls.reduce((s, c) => s + (c.gas ?? (c.data === '0x' ? 40_000n : 80_000n)), 0n)
-  return { callGasLimit: call, verificationGasLimit: deploying ? 700_000n : 400_000n, preVerificationGas: 80_000n }
+function limits(n: EvmNet, deploying: boolean, calls: { to: Address; data: Hex; gas?: bigint }[]) {
+  const call = 40_000n + calls.reduce((s, c) => s + (c.gas ?? (c.data === '0x' ? 40_000n : n.gas && c.to.toLowerCase() === n.usdc.toLowerCase() ? n.gas.usdc : 80_000n)), 0n)
+  return { callGasLimit: call, verificationGasLimit: (deploying ? 700_000n : 400_000n) + (n.gas?.verify ?? 0n), preVerificationGas: 80_000n }
 }
 
 /**
@@ -224,7 +250,7 @@ export async function buildOperation(n: EvmNet, sp: Sponsor, address: Address, f
   ])
   const maxPriorityFeePerGas = fees.maxPriorityFeePerGas ?? 0n
   const maxFeePerGas = ((fees.maxFeePerGas ?? fees.gasPrice ?? 0n) * 12n) / 10n
-  const op: Op06 = { sender: address, nonce, initCode, callData, ...limits(!deployed, calls), maxFeePerGas, maxPriorityFeePerGas, paymasterAndData: '0x' as Hex, signature: '0x' as Hex }
+  const op: Op06 = { sender: address, nonce, initCode, callData, ...limits(n, !deployed, calls), maxFeePerGas, maxPriorityFeePerGas, paymasterAndData: '0x' as Hex, signature: '0x' as Hex }
   const now = Math.floor(Date.now() / 1000)
   const validUntil = now + validSecs
   const validAfter = now - 60

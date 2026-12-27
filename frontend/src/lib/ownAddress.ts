@@ -1,7 +1,7 @@
 import { btc, ensureSignedIn, evmWallet, myAddress } from './stellar'
 
 /** The bridge's chain key to the wallet's EVM network id: every one shares the wallet's one address. */
-const EVM_ID: Record<string, string> = { eth: 'ethereum', base: 'base', monad: 'monad', arb: 'arbitrum', op: 'optimism', pol: 'polygon', avax: 'avalanche' }
+const EVM_ID: Record<string, string> = { eth: 'ethereum', base: 'base', monad: 'monad', arb: 'arbitrum', op: 'optimism', pol: 'polygon', avax: 'avalanche', injective: 'injective' }
 
 /**
  * Where a swap into a token on another chain lands: the wallet's own address there. Solana and Sui come from the

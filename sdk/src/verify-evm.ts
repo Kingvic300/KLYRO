@@ -19,7 +19,7 @@ const WALLET = parseAbi([
 const ERC20 = parseAbi(['function transfer(address to, uint256 amount) returns (bool)'])
 
 /** The largest fee a send may carry, whatever the review says. Mainnet Ethereum is the dear one. */
-export const EVM_MAX_FEE = { ETH: '0.01', MON: '20', USDC: '25' } as const
+export const EVM_MAX_FEE = { ETH: '0.01', MON: '20', INJ: '0.5', USDC: '25' } as const
 
 export interface EvmCheck {
   /** The operation as the server sent it (numbers as strings). */
@@ -30,7 +30,7 @@ export interface EvmCheck {
   to: string
   asset: 'native' | 'USDC'
   amount: string
-  /** ETH or MON. */
+  /** ETH, MON or INJ. */
   native: string
   /** The network's USDC contract. */
   usdc: string

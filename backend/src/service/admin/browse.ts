@@ -276,7 +276,7 @@ export const RESOURCES = {
     label: 'Claim links',
     group: 'Money',
     from: `(select key, wallet, sender, 'sui' as chain, asset, amount, note, status, claimed_to, claim_tx, created_at, updated_at from sui_links
-      union all select key, wallet, sender, network, case when asset = 'USDC' then asset when network like 'monad%' then 'MON' else 'ETH' end, amount, note, status, claimed_to, claim_tx, created_at, updated_at from evm_links) l`,
+      union all select key, wallet, sender, network, case when asset = 'USDC' then asset when network like 'monad%' then 'MON' when network = 'injective' then 'INJ' else 'ETH' end, amount, note, status, claimed_to, claim_tx, created_at, updated_at from evm_links) l`,
     cols: { created_at: 'created_at', status: 'status', amount: 'amount', asset: 'asset', chain: 'chain', wallet: 'wallet', claimed_to: 'claimed_to', claim_tx: 'claim_tx', note: 'note', sender: 'sender', link_key: 'key', updated_at: 'updated_at' },
     search: ['wallet', 'sender', 'claimed_to', 'claim_tx', 'key', 'note'],
     filters: { status: 'status', chain: 'chain', asset: 'asset' },

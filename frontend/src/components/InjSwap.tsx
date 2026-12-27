@@ -1,17 +1,50 @@
 /**
- * INJ into USDC in Klyro. Klyro holds no INJ for people, so this shows the account's own address on Injective: INJ sent there from
- * any wallet or exchange is swapped and lands in the balance. The page follows it; Klyro finishes it with the page closed.
+ * INJ into USDC in Klyro. INJ held in the wallet is sent, with one approval, to the account's own swap address on Injective; INJ sent
+ * there from any other wallet or exchange works too. What arrives is swapped and lands in the balance. Klyro finishes it with the page closed.
  */
 import { Approx } from './Money'
 import { useEffect, useState } from 'react'
 import { ArrowDownUp, CheckCircle2 } from 'lucide-react'
+import { injGives } from '../lib/injective'
+import { maxSpend } from '../lib/max'
 import { crossChain, myAddress, type InjectiveIn } from '../lib/stellar'
+import { EvmPay } from './EvmPay'
+import { useFarCoins } from './PayFrom'
 import { QrCode } from './QrCode'
 import { SwapSteps } from './SwapSteps'
 import { TokenLogo } from './TokenLogo'
-import { CopyText, Panel, SkeletonPanel } from './ui'
+import { Button, CopyText, Field, Panel, SkeletonPanel } from './ui'
 
 const show = (n: number, places = 2) => n.toLocaleString(undefined, { maximumFractionDigits: places })
+
+/** What the review says when INJ goes to the swap address. */
+export const INJ_ROAD = (gives: number) => `Your INJ goes to your own swap address on Injective, where Klyro turns it into about ${show(gives)} USDC in your balance, at the price when it arrives. If that price is poor, Klyro waits for a fair one.`
+
+/** INJ the wallet itself holds: an amount, one approval. */
+function FromWallet({ d }: { d: InjectiveIn }) {
+  const { inj, reload } = useFarCoins()
+  const [amount, setAmount] = useState('')
+  const [paying, setPaying] = useState(false)
+  const [sent, setSent] = useState(false)
+  if (sent) return <p className="rounded-xl bg-mint/10 px-4 py-3 text-sm text-mint">Sent. It shows here once it arrives.</p>
+  if (!inj) return null
+  const most = maxSpend(inj.balance, 'INJ', 'injective')
+  const n = Number(amount)
+  const why = !/^\d{1,12}(\.\d{1,9})?$/.test(amount) || !(n > 0) ? 'Enter an amount.' : n > Number(most) ? `Swap at most ${most} INJ: a little stays for the fee.` : n < Number(d.minInj) ? `Swap at least ${d.minInj} INJ.` : !d.usdcPerInj ? 'No price right now.' : null
+  if (paying) return <EvmPay network={inj.network} to={d.evmAddress} asset="native" amount={amount} forWhom={INJ_ROAD(injGives(n, d))} onSent={() => (setPaying(false), setSent(true), reload())} onCancel={() => setPaying(false)} />
+  return (
+    <div className="space-y-3 rounded-2xl border border-line p-4">
+      <div className="flex items-center justify-between gap-3 text-sm">
+        <p className="font-medium">From your wallet</p>
+        <button type="button" className="text-dim hover:text-fg" onClick={() => setAmount(most)}>
+          {show(Number(inj.balance), 6)} INJ, <span className="font-semibold text-acid-ink">Max</span>
+        </button>
+      </div>
+      <Field label="INJ to swap" inputMode="decimal" placeholder="0" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} hint={why ? (amount ? <span className="text-warn">{why}</span> : undefined) : `You get about ${show(injGives(n, d))} USDC.`} />
+      <Button variant="primary" className="w-full" disabled={!!why} onClick={() => setPaying(true)}>Review swap</Button>
+    </div>
+  )
+}
 
 export function InjSwap({ onPick }: { onPick: () => void }) {
   const wallet = myAddress()!
@@ -48,8 +81,7 @@ export function InjSwap({ onPick }: { onPick: () => void }) {
 
   const rate = Number(d.usdcPerInj ?? 0)
   const inj = Number(try_)
-  const gross = Math.max(0, inj - Number(d.gasKeptInj)) * rate
-  const get = gross - (gross * d.fees.bps) / 10_000 - d.fees.flatUsdc
+  const get = injGives(inj, d)
   const enough = inj >= Number(d.minInj)
   const open = d.swaps.filter((s) => s.stage !== 'done')
   const done = d.swaps.filter((s) => s.stage === 'done').slice(0, 3)
@@ -64,7 +96,8 @@ export function InjSwap({ onPick }: { onPick: () => void }) {
               {s.note && <p className="rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">{s.note}</p>}
             </div>
           ))}
-          <p className="text-sm text-dim">Send INJ to this address from any wallet or exchange. It becomes USDC in your Klyro balance by itself, usually in a few minutes.</p>
+          <FromWallet d={d} />
+          <p className="text-sm text-dim">Have INJ somewhere else? Send it to this address from any wallet or exchange. It becomes USDC in your Klyro balance by itself, usually in a few minutes.</p>
           <div className="flex flex-col items-center gap-4">
             <QrCode url={d.address} scanLine={false} />
             <CopyText value={d.address} display={d.address} className="max-w-full text-center text-sm [overflow-wrap:anywhere]" />

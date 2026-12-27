@@ -1,5 +1,5 @@
 /**
- * INJ into USDC in Klyro. Klyro has no account for people on Injective, so each Klyro account gets one address there
+ * INJ into USDC in Klyro. Apart from any wallet the person has on Injective, each Klyro account gets one swap address there
  * whose key Klyro makes from its relayer key and the account. Whatever INJ arrives (from any wallet or exchange) goes:
  *
  *   swapping   the address swaps its INJ for USDC through LI.FI, paid to itself: at least 98% of the market, or it waits.

@@ -7,19 +7,26 @@
  *   2. the wallet accepts the passkey signature (WebAuthn, P-256) and the paymaster accepts Klyro's;
  *   3. the batched owner sync ran (the second passkey is owner index 1 afterwards).
  *
- *   npx tsx scripts/evm-wallet-check.ts [base-sepolia|sepolia]
+ *   npx tsx scripts/evm-wallet-check.ts [base-sepolia|sepolia|injective]
+ *
+ * On Injective mainnet the wallet's own contracts are read from Base when they are not there yet, so it can be run before
+ * scripts/evm-wallet-factory.ts has put them there.
  */
 import { p256 } from '@noble/curves/nist.js'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { decodeErrorResult, encodeAbiParameters, encodeFunctionData, keccak256, parseAbi, parseEther, toHex, type Address, type Hex } from 'viem'
 import { entryPoint06Abi, entryPoint06Address } from 'viem/account-abstraction'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
-import { baseSepolia, sepolia } from 'viem/chains'
+import { base, baseSepolia, injective, sepolia } from 'viem/chains'
+import { createPublicClient, http } from 'viem'
+import { CB_FACTORY, CB_IMPLEMENTATION } from '../src/gateway/evm'
 import { buildOperation, ownerOf, ownerSync, paymasterAddress, paymasterHash, paymasterInitCode, publicClient, transferCall, walletAddressOf, walletSignature, WALLET_ABI, type EvmNet } from '../src/gateway/evm-wallet'
 
 const which = process.argv[2] ?? 'base-sepolia'
 const net: EvmNet =
-  which === 'sepolia'
+  which === 'injective'
+    ? { id: 'injective', name: 'Injective', chain: injective, rpc: 'https://sentry.evm-rpc.injective.network', usdc: '0xa00C59fF5a080D2b954d0c75e46E22a0c371235a', native: { symbol: 'INJ', gecko: 'injective-protocol' }, explorer: '', gas: { verify: 600_000n, usdc: 400_000n } }
+    : which === 'sepolia'
     ? { id: 'sepolia', name: 'Sepolia', chain: sepolia, rpc: 'https://ethereum-sepolia-rpc.publicnode.com', usdc: '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238', native: { symbol: 'ETH', gecko: 'ethereum' }, explorer: '' }
     : { id: 'base-sepolia', name: 'Base Sepolia', chain: baseSepolia, rpc: 'https://sepolia.base.org', usdc: '0x036CbD53842c5426634e7929541eC2318f3dCF7e', native: { symbol: 'ETH', gecko: 'ethereum' }, explorer: '' }
 const c = publicClient(net)
@@ -59,6 +66,14 @@ const overrides = [
   { address: entryPoint06Address, stateDiff: [{ slot: depositSlot, value: toHex(parseEther('1'), { size: 32 }) }] },
 ]
 
+if (which === 'injective') {
+  const there = createPublicClient({ chain: base, transport: http('https://base-rpc.publicnode.com') })
+  for (const address of [CB_FACTORY, CB_IMPLEMENTATION] as Address[]) {
+    const code = await c.getCode({ address })
+    if (!code || code === '0x') overrides.push({ address, code: (await there.getCode({ address }))! })
+    console.log(`${address} ${code && code !== '0x' ? 'is there' : 'is not there yet: using the code from Base'}`)
+  }
+}
 const a = passkey()
 const b = passkey()
 const first = ownerOf(a.pub)
@@ -101,7 +116,7 @@ try {
     ok(false, `operation refused: ${String(r.args?.[1])}`)
   } else {
     const [preOpGas, paid, , , targetSuccess, targetResult] = r.args as unknown as [bigint, bigint, number, number, boolean, Hex]
-    ok(true, `wallet accepted the passkey signature and the paymaster paid (${preOpGas} gas to validate, ${paid} wei)`)
+    ok(true, `wallet accepted the passkey signature and the paymaster paid (${preOpGas} gas to validate and prepay, ${paid / op.maxFeePerGas}+ gas in all, ${paid} wei)`)
     const added = targetSuccess && targetResult.toLowerCase().includes(ownerOf(b.pub).slice(2).toLowerCase())
     ok(added, 'second passkey is owner 1 after the batched owner sync')
   }
@@ -116,7 +131,7 @@ try {
   ok(true, 'handleOps accepts the operation signed by passkey A')
 } catch (e) {
   const raw = revertData(e)
-  ok(false, `handleOps refused passkey A: ${raw ? JSON.stringify(decodeErrorResult({ abi: entryPoint06Abi, data: raw }).args) : (e as Error).message.slice(0, 200)}`)
+  ok(false, `handleOps refused passkey A: ${raw ? JSON.stringify(decodeErrorResult({ abi: entryPoint06Abi, data: raw }).args) : ((e as { details?: string }).details ?? (e as Error).message).slice(0, 300)}`)
 }
 // ...and passkey B, not an owner before the operation, is refused.
 const { op: op2, hash: hash2 } = await buildOperation(net, sp, wallet, first, false, [transferCall(net, 'native', to, 1n)])

@@ -1,4 +1,5 @@
 /** Receive: an address for any coin and network, your Klyro ID, or a code for a set amount. */
+import { injFromEvm } from '../../lib/injective'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { CoinNetwork, type CoinRoute } from '../../components/CoinNetwork'
@@ -149,7 +150,7 @@ function FromWallet() {
       <MyAddresses
         list={[
           ...(me ? [{ network: 'Stellar', address: me, takes: 'USDC and XLM' }] : []),
-          ...(evm ? evm.networks.map((n) => ({ network: n.name, address: evm.address, takes: `USDC and ${n.native}` })) : []),
+          ...(evm ? evm.networks.map((n) => ({ network: n.name, address: n.id === 'injective' ? injFromEvm(evm.address) : evm.address, takes: `USDC and ${n.native}` })) : []),
           ...(suiAddress ? [{ network: 'Sui', address: suiAddress, takes: 'USDC and SUI' }] : []),
           ...(sn ? [{ network: 'Starknet', address: sn.address, takes: 'USDC, STRK and ETH' }] : []),
           ...(btcAddress ? [{ network: 'Bitcoin', address: btcAddress, takes: 'BTC' }] : []),
@@ -162,7 +163,7 @@ function FromWallet() {
       ) : chosen.id === 'starknet' && sn ? (
         <StarknetReceive address={sn.address} />
       ) : chosen.id.startsWith('evm:') && evm ? (
-        <ChainReceive chain={chosen.network} address={evm.address} assets={[evm.networks.find((n) => n.name === chosen.network)?.native ?? chosen.symbol, 'USDC']} others={evm.networks.filter((n) => n.name !== chosen.network).map((n) => n.name).join(', ')} />
+        <ChainReceive chain={chosen.network} address={chosen.network === 'Injective' ? injFromEvm(evm.address) : evm.address} also={chosen.network === 'Injective' ? evm.address : undefined} assets={[evm.networks.find((n) => n.name === chosen.network)?.native ?? chosen.symbol, 'USDC']} others={evm.networks.filter((n) => n.name !== chosen.network).map((n) => n.name).join(', ')} />
       ) : chosen.id === 'btc' && btcOn ? (
         <BitcoinCard />
       ) : chosen.id === 'gno' ? (

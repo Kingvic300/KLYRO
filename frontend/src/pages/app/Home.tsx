@@ -196,7 +196,7 @@ const TOKEN_NAMES: Record<string, string> = { USDC: 'USD Coin', USDT: 'Tether', 
 
 const SHOWN = 4
 /** Coins "Move all to USDC" can take. */
-const MOVABLE = new Set(['XLM', 'SUI', 'ETH', 'MON', 'BTC'])
+const MOVABLE = new Set(['XLM', 'SUI', 'ETH', 'MON', 'BTC', 'INJ'])
 
 /**
  * Tokens at a glance, inside the balance card; charts, profit and allocation live on the Tokens page.

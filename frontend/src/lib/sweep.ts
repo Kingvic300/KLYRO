@@ -12,7 +12,8 @@ interface Api {
 /** Only ever priced, never signed: any address does, and Sui's fee is the same for all of them. */
 const NOBODY = `0x${'0'.repeat(63)}1`
 
-async function feeOf(coin: FarCoin, publicKey: string, api: Api, wallet: string): Promise<bigint> {
+type Coin = Pick<FarCoin, 'symbol' | 'balance' | 'chainName' | 'from' | 'network'>
+async function feeOf(coin: Coin, publicKey: string, api: Api, wallet: string): Promise<bigint> {
   const d = decimalsOf(coin)
   if (coin.network) {
     const p = await api.evm({ wallet, publicKey, network: coin.network.id, to: coin.from, asset: coin.symbol === 'USDC' ? 'USDC' : 'native', amount: coin.balance })
@@ -25,7 +26,13 @@ async function feeOf(coin: FarCoin, publicKey: string, api: Api, wallet: string)
   if (!p.fee) throw new Error('The fee could not be worked out just now. Try again in a minute.')
   return BigInt(p.fee.units)
 }
-const decimalsOf = (c: FarCoin) => (c.symbol === 'USDC' ? 6 : c.network ? 18 : 9)
+const decimalsOf = (c: Coin) => (c.symbol === 'USDC' ? 6 : c.network ? 18 : 9)
+
+/** All the INJ the wallet holds, less the fee to send it. */
+export async function allInj(coin: Coin, publicKey: string, api: Pick<Api, 'evm'>, wallet: string): Promise<string> {
+  const left = allBut(parseUnits(coin.balance, 18), await feeOf(coin, publicKey, { ...api } as Api, wallet))
+  return fmtUnits(left, 18, 9)
+}
 
 export async function bridgeAll(coin: FarCoin, publicKey: string, api: Api, wallet: string): Promise<ReceiveOrder> {
   const d = decimalsOf(coin)

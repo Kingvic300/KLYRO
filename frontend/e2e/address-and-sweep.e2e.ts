@@ -16,6 +16,7 @@ const SHOTS = process.argv[2] ?? '/tmp/klyro-address-shots'
 mkdirSync(SHOTS, { recursive: true })
 const WALLET = 'CAP37H4DZN2RE4DYCKXWRJ4XTD5OVAAP2H6YV7RDLSVWHJIQD4DUSQ5Q'
 const MINE = `0x${'1'.repeat(40)}`
+const INJ_SWAP = `0x${'e'.repeat(40)}`
 const VITALIK = '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045'
 const SOL = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
 const APTOS = `0x${'c'.repeat(64)}`
@@ -35,9 +36,9 @@ let expired = false
 
 function answer(method: string, u: URL, body: any): [number, unknown] {
   const path = u.pathname
-  if (path === '/v1/evm/wallet/config') return [200, { enabled: true, networks: [net('base', 'Base', 8453, 'ETH'), net('monad', 'Monad', 143, 'MON')] }]
+  if (path === '/v1/evm/wallet/config') return [200, { enabled: true, networks: [net('base', 'Base', 8453, 'ETH'), net('monad', 'Monad', 143, 'MON'), { ...net('injective', 'Injective', 1776, 'INJ'), toNative: false }] }]
   if (path.endsWith('/evm') && expired) return [401, { error: 'Sign in', code: 'unauthorized' }]
-  if (path.endsWith('/evm')) return [200, { address: MINE, networks: [{ id: 'base', name: 'Base', deployed: true, inSync: true, recovery: null, balances: { USDC: '12', ETH: '0.0123456789' } }, { id: 'monad', name: 'Monad', deployed: true, inSync: true, recovery: null, balances: { USDC: '0', MON: '0.01' } }] }]
+  if (path.endsWith('/evm')) return [200, { address: MINE, networks: [{ id: 'base', name: 'Base', deployed: true, inSync: true, recovery: null, balances: { USDC: '12', ETH: '0.0123456789' } }, { id: 'monad', name: 'Monad', deployed: true, inSync: true, recovery: null, balances: { USDC: '0', MON: '0.01' } }, { id: 'injective', name: 'Injective', deployed: false, inSync: null, recovery: null, balances: { USDC: '0', INJ: '2' } }] }]
   if (path === '/v1/evm/wallet/prepare') {
     if (body.to !== MINE) sentAmount = body.amount
     return [200, { id: null, challenge: null, blocked: body.to === MINE, preview: { title: `Send ${body.amount} ETH`, summary: '', risks: [], effects: [], fee: { amount: FEE, asset: 'ETH', usd: 0.01 }, feePaidBy: 'you' } }]
@@ -56,6 +57,7 @@ function answer(method: string, u: URL, body: any): [number, unknown] {
     const chain = u.searchParams.get('chain')
     return [200, { holdings: chain === 'evm' ? [{ symbol: 'BNB', amount: 1, coingeckoId: 'binancecoin', network: 'bnb' }] : chain === 'aptos' ? [{ symbol: 'APT', amount: 3, coingeckoId: 'aptos' }] : [], unavailable: [] }]
   }
+  if (path.endsWith('/cross-chain/injective')) return [200, { address: 'inj1swap', evmAddress: INJ_SWAP, minInj: '0.5', gasKeptInj: '0.005', usdcPerInj: '5', fees: { bps: 10, flatUsdc: 0.09 }, swaps: [] }]
   if (path === '/v1/stellar/swap/quote') return [200, { amountOut: '0.6', minOut: '0.59', fee: '0.01', feeBps: 30, deadline: 1 }]
   if (path.endsWith('/btc') || path.endsWith('/gno')) return [200, { enabled: false, address: null }]
   if (path === '/v1/stellar/auth/challenge') return [200, { id: 'c1', nonce: 'n' }]
@@ -121,10 +123,10 @@ try {
     await page.goto('/app/tokens')
     await page.getByRole('button', { name: 'Move all to USDC' }).click()
     await page.getByText('That is too small to move.').waitFor()
-    await page.getByRole('button', { name: 'Move 2 coins' }).waitFor()
-    await page.getByRole('button', { name: 'Move 2 coins' }).scrollIntoViewIfNeeded()
+    await page.getByRole('button', { name: 'Move 3 coins' }).waitFor()
+    await page.getByRole('button', { name: 'Move 3 coins' }).scrollIntoViewIfNeeded()
     await shot(page, `${kind}-6-sweep`)
-    await page.getByRole('button', { name: 'Move 2 coins' }).click()
+    await page.getByRole('button', { name: 'Move 3 coins' }).click()
     await page.getByRole('button', { name: /Skip XLM/ }).click()
     await page.getByText(/All your ETH on Base/).waitFor()
     await page.getByRole('button', { name: 'Confirm' }).scrollIntoViewIfNeeded()
@@ -134,11 +136,27 @@ try {
     assert.equal(sentAmount, ordered!.amount)
     step(`${kind}: all the ETH goes, less its fee; what is too small says so`)
 
+    // Then the INJ, to the account's own swap address, less its fee.
+    await page.getByRole('button', { name: 'Cancel' }).first().click()
+    await page.getByText(/Your INJ goes to your own swap address/).waitFor()
+    assert.equal(sentAmount, '1.99999388')
+    await page.getByRole('button', { name: 'Confirm' }).scrollIntoViewIfNeeded()
+    await shot(page, `${kind}-7b-inj`)
+    await page.goto('/app/swap?from=INJ')
+    await page.getByText('From your wallet', { exact: true }).waitFor()
+    await page.getByRole('button', { name: /Max/ }).click()
+    await page.getByText(/You get about 9\.8/).waitFor()
+    await shot(page, `${kind}-7c-inj-swap`)
+    await page.goto('/app/receive?from=wallet&net=evm:injective:native')
+    await page.getByRole('button', { name: 'Copy Injective address' }).waitFor()
+    assert.match((await page.getByRole('button', { name: 'Copy Injective address' }).textContent())!, /inj1/)
+    step(`${kind}: held INJ is swept, swapped, and has an inj1 address`)
+
     await page.goto('/app')
     await page.getByRole('link', { name: 'Move all to USDC' }).scrollIntoViewIfNeeded()
     await shot(page, `${kind}-8-home`)
     await page.getByRole('link', { name: 'Move all to USDC' }).click()
-    await page.getByRole('button', { name: 'Move 2 coins' }).waitFor()
+    await page.getByRole('button', { name: 'Move 3 coins' }).waitFor()
     await page.goto('/app/swap')
     await page.getByRole('link', { name: 'Move all to USDC' }).waitFor()
     await shot(page, `${kind}-9-swap`)

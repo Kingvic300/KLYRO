@@ -188,7 +188,7 @@ export function OneTapSwap({ id, onDone }: { id: string; onDone: () => void }) {
         {t?.status === 'completed' ? (
           <>
             <p className="flex items-center gap-2 rounded-xl bg-mint/10 px-3.5 py-3 font-medium text-mint">
-              <CheckCircle2 className="size-5 shrink-0" /> {t.swap?.out ? show(t.swap.out) : `At least ${show(t.swap?.minOut ?? '0')}`} {coin} is {t.to === 'injective' ? 'at the Injective address you gave' : `in your ${where} wallet`}.
+              <CheckCircle2 className="size-5 shrink-0" /> {t.swap?.out ? show(t.swap.out) : `At least ${show(t.swap?.minOut ?? '0')}`} {coin} is {t.to === 'injective' ? 'on Injective' : `in your ${where} wallet`}.
             </p>
             {t.swap?.explorer && (
               <a href={t.swap.explorer} target="_blank" rel="noreferrer" className="text-dim underline underline-offset-4 hover:text-fg">

@@ -251,7 +251,7 @@ function TokenSheet({ side, current, tokens, held = [], onHeld, btcHeld, onBtc, 
                     .filter((c) => hit(c.symbol, c.network.name))
                     .map((c) => row(heldKey(c), c.symbol, c.network.name, c.symbol, `${+Number(c.balance).toFixed(6)} on ${c.network.name}, to USDC in Klyro`, current === heldKey(c), () => onHeld?.(c)))}
                 {side === 'pay' && btcHeld && hit('BTC', 'Bitcoin') && row('BTC', 'BTC', 'Bitcoin', 'BTC', `${btcHeld.sats / 1e8} on Bitcoin, to USDC in Klyro`, current === 'BTC', () => onBtc?.())}
-                {side === 'pay' && inj && hit('INJ', 'Injective') && row('INJ', 'INJ', 'Injective', 'INJ', 'From any wallet, to USDC in Klyro', current === 'INJ', () => onInj?.())}
+                {side === 'pay' && inj && hit('INJ', 'Injective') && row('INJ', 'INJ', 'Injective', 'INJ', 'From your wallet or any other, to USDC in Klyro', current === 'INJ', () => onInj?.())}
                 {side === 'pay' && row('GNOT', 'GNOT', 'Gno', 'GNOT', 'Gno.land, to USDC on Solana', current === 'GNOT', onGnot)}
               </ul>
             </>

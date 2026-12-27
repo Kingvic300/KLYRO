@@ -53,7 +53,11 @@ export function useFarCoins() {
   for (const n of nets)
     for (const symbol of ['USDC', n.native]) add(BRIDGE_CHAIN[n.id] ?? '', symbol, evm.data?.networks.find((x) => x.id === n.id)?.balances?.[symbol], { chainName: n.name, where: n.id, from: evm.data?.address ?? '', network: n })
   if (sui?.canSend && sui.address) for (const symbol of ['USDC', 'SUI']) add('sui', symbol, sui.balances[symbol], { chainName: 'Sui', where: 'sui', from: sui.address })
-  return { coins, needsSignIn: evm.needsSignIn, signIn: evm.signIn, reload: () => (void evm.reload(), void reloadSui()) }
+  // INJ goes by its own road (InjSwap), so it is not one of the bridge's coins.
+  const injNet = nets.find((n) => n.id === 'injective')
+  const injBalance = evm.data?.networks.find((x) => x.id === 'injective')?.balances?.INJ ?? '0'
+  const inj = injNet && evm.data && Number(injBalance) > 0 ? { network: injNet, balance: injBalance, from: evm.data.address } : null
+  return { coins, inj, needsSignIn: evm.needsSignIn, signIn: evm.signIn, reload: () => (void evm.reload(), void reloadSui()) }
 }
 
 /** "Pay from": this wallet's Stellar balance, or a coin it holds somewhere else. */

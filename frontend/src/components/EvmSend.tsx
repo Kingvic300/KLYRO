@@ -16,6 +16,7 @@ import { useStore } from '../lib/store'
 import { bridge, evmWallet, sendEvm, short, type EvmAsset, type EvmNetwork, type EvmPrepared } from '../lib/stellar'
 import { Spin } from './Spin'
 import { bareName, ids, isTypedId } from '../lib/ids'
+import { injectiveAddress } from '../lib/injective'
 
 type BridgeQuote = Awaited<ReturnType<typeof bridge.quote>>
 
@@ -43,7 +44,8 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
   const [who, setWho] = useState<{ key: string; id: string; address: string } | null>(null)
   const [whoError, setWhoError] = useState('')
   const [amount, setAmount] = useState('')
-  const money = useMoney('ETH', 'MON')
+  const money = useMoney('ETH', 'MON', 'INJ')
+  const names = networks.map((n) => n.name).join(', ').replace(/, ([^,]*)$/, ' and $1')
   const [review, setReview] = useState<EvmPrepared | null>(null)
   const [busy, setBusy] = useState(false)
   const [sent, setSent] = useState<{ amount: string; symbol: string; to: string; network: string; explorer: string; bridged?: string } | null>(null)
@@ -67,7 +69,8 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
   const dest = dests.find((d) => d.assetId === destAsset)
   const byId = !stellarMode && !other && isTypedId(typed)
   const key = `${netId}:${bareName(typed)}`
-  const to = byId ? (who?.key === key ? who.address : '') : typed
+  // inj1… is another spelling of a 0x address: what is checked and sent to is the 0x form.
+  const to = byId ? (who?.key === key ? who.address : '') : !stellarMode && !other && netId === 'injective' ? (injectiveAddress(typed) ?? typed) : typed
   useEffect(() => {
     setWhoError('')
     if (!byId) return
@@ -159,10 +162,10 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
   }
 
   return (
-    <Panel className="lg:col-span-3" label="Ethereum, Base and Monad">
+    <Panel className="lg:col-span-3" label={names}>
       {sent && <SuccessScreen verb="Sent" big={money(sent.amount, sent.symbol)} sub={sent.bridged ? `from ${sent.network} to ${sent.bridged}` : `on ${sent.network}`} chip={{ label: 'To', name: short(sent.to), seed: sent.to }} footer={sent.bridged ? `On its way to ${sent.bridged}. It can take a few minutes.` : 'Confirmed on chain'} onDone={() => setSent(null)} />}
       {home.needsSignIn ? (
-        <SignInPrompt onSignIn={home.signIn} what="your Ethereum, Base and Monad wallet" />
+        <SignInPrompt onSignIn={home.signIn} what={`your ${names} wallet`} />
       ) : (
         <div className="space-y-4 p-5 text-sm">
           {home.data && <CopyText value={home.data.address} />}
@@ -213,7 +216,7 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
               searchable
             />
           )}
-          {!stellarMode && <Field label={other ? `${dest?.chainName ?? 'Their'} address` : 'To'} placeholder={other ? 'Their address on that network' : '0x… or name@klyro'} value={typed} onChange={(e) => edit(setTo)(e.target.value.trim())} hint={byId ? (whoError ? <span className="text-bad">{whoError}</span> : to ? <span className="break-all">{who!.id}: <span className="font-mono">{to}</span></span> : 'Looking them up…') : undefined} />}
+          {!stellarMode && <Field label={other ? `${dest?.chainName ?? 'Their'} address` : 'To'} placeholder={other ? 'Their address on that network' : netId === 'injective' ? 'inj1…, 0x… or name@klyro' : '0x… or name@klyro'} value={typed} onChange={(e) => edit(setTo)(e.target.value.trim())} hint={byId ? (whoError ? <span className="text-bad">{whoError}</span> : to ? <span className="break-all">{who!.id}: <span className="font-mono">{to}</span></span> : 'Looking them up…') : undefined} />}
           <TheyReceive value={symbol} options={[symbol]} />
           {review ? (
             <div className="space-y-2 rounded-xl border border-line p-3">

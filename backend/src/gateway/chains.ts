@@ -4,6 +4,8 @@
  * Klyro only reads balances here, through public endpoints with no key: it holds no keys and
  * cannot send on these networks. Every source was checked live before it was added.
  */
+import type { Address } from 'viem'
+import { balancesOn, evmNet } from './evm-wallet'
 import { createHash } from 'node:crypto'
 import type { Ctx } from '../configuration/context'
 
@@ -113,8 +115,8 @@ const balanceOf = (holder: string) => `0x70a08231${holder.replace(/^0x/, '').toL
 const lastEvm = new Map<string, { at: number; h: Holding[] }>()
 const inflightEvm = new Map<string, Promise<Holding[]>>()
 
-/** How long a read stays good. Base and Monad are where Klyro accounts receive money, so a deposit must show quickly; the others are only watched. */
-const evmFreshMs = (chain: EvmChain | 'ethereum' | 'base') => (chain === 'base' || chain === 'monad' ? 4_000 : 30_000)
+/** How long a read stays good. Base, Monad and Injective are where Klyro accounts receive money, so a deposit must show quickly; the others are only watched. */
+const evmFreshMs = (chain: EvmChain | 'ethereum' | 'base' | 'injective') => (chain === 'base' || chain === 'monad' || chain === 'injective' ? 4_000 : 30_000)
 
 function evmBalances(ctx: Ctx, chain: EvmChain, address: string): Promise<Holding[]> {
   const c = EVM[chain]
@@ -134,7 +136,7 @@ export function forgetEvm(address: string) {
   for (const k of inflightEvm.keys()) if (mine(k)) inflightEvm.delete(k)
 }
 
-async function sharedEvmRead(chain: EvmChain | 'ethereum' | 'base', address: string, read: () => Promise<Holding[]>): Promise<Holding[]> {
+async function sharedEvmRead(chain: EvmChain | 'ethereum' | 'base' | 'injective', address: string, read: () => Promise<Holding[]>): Promise<Holding[]> {
   const key = `${chain}:${address.toLowerCase()}`
   const hit = lastEvm.get(key)
   if (hit && Date.now() - hit.at < evmFreshMs(chain)) return hit.h
@@ -202,10 +204,20 @@ export async function extraBalances(ctx: Ctx, chain: ExtraChain, address: string
 
 /** One 0x address on every EVM network Klyro reads, nonzero holdings only, each labelled with its network. */
 export async function allEvmBalances(ctx: Ctx, address: string, core: (chain: 'ethereum' | 'base') => Promise<Holding[]>) {
-  const names: Record<string, string> = { ethereum: 'Ethereum', base: 'Base', ...Object.fromEntries(Object.entries(EVM).map(([k, v]) => [k, v.name])) }
+  // Injective is read only where wallets are switched on there.
+  const inj = ctx.cfg.EVM_WALLETS_ENABLED ? evmNet(ctx, 'injective') : null
+  const names: Record<string, string> = { ethereum: 'Ethereum', base: 'Base', ...Object.fromEntries(Object.entries(EVM).map(([k, v]) => [k, v.name])), ...(inj ? { injective: inj.name } : {}) }
   const all = await Promise.allSettled([
     ...(['ethereum', 'base'] as const).map((c) => sharedEvmRead(c, address, () => core(c)).then((h) => h.map((x) => ({ ...x, network: names[c] })))),
     ...(Object.keys(EVM) as EvmChain[]).map((c) => evmBalances(ctx, c, address).then((h) => h.map((x) => ({ ...x, network: names[c] })))),
+    ...(inj
+      ? [
+          sharedEvmRead('injective', address, async () => {
+            const b = await balancesOn(inj, address as Address)
+            return [{ symbol: 'INJ', amount: units(b.native, 18), coingeckoId: inj.native.gecko }, { symbol: 'USDC', amount: units(b.usdc, 6), coingeckoId: 'usd-coin' }]
+          }).then((h) => h.map((x) => ({ ...x, network: inj.name }))),
+        ]
+      : []),
   ])
   if (all.every((r) => r.status === 'rejected')) throw new Error('No EVM network answered.')
   return {

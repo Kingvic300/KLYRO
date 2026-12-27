@@ -12,6 +12,8 @@ import { p256 } from '@noble/curves/nist.js'
 import type { Ctx } from '../configuration/context'
 
 export const CB_FACTORY = '0x0BA5ED0c6AA8c49038F819E587E2633c4A9F428a'
+/** The wallet code the factory points new wallets at: Coinbase Smart Wallet, the same address on every network. */
+export const CB_IMPLEMENTATION = '0x000100abaad02f1cfC8Bbe32bD5a564817339E72'
 /**
  * factory.initCodeHash(): the ERC-1967 proxy to implementation 0x000100abaad02f1cfc8bbe32bd5a564817339e72.
  * Read from the factory on Base, Base Sepolia, Ethereum, Arbitrum, Optimism, Polygon, Avalanche and BNB

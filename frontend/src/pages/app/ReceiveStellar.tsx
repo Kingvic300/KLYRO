@@ -91,7 +91,8 @@ export function StarknetReceive({ address }: { address: string }) {
 }
 
 /** A chain where the wallet has its own plain address (no memo): Starknet, Sui. */
-export function ChainReceive({ chain, address, assets, others }: { chain: string; address: string; assets: string[]; others: string }) {
+/** `also`: the same address in its other spelling, for wallets that want that one. */
+export function ChainReceive({ chain, address, also, assets, others }: { chain: string; address: string; also?: string; assets: string[]; others: string }) {
   const share = () =>
     navigator.share
       ? navigator.share({ title: `My Klyro address on ${chain}`, text: address }).catch(() => {})
@@ -109,6 +110,12 @@ export function ChainReceive({ chain, address, assets, others }: { chain: string
           <Detail step={1} label="Address" value={address}>
             <span className="block font-mono text-[13px] leading-relaxed break-all">{address}</span>
           </Detail>
+          {also && (
+            <details className="text-sm text-dim">
+              <summary className="cursor-pointer hover:text-fg">My wallet wants an address that starts with 0x</summary>
+              <CopyText value={also} display={also} className="mt-2 max-w-full text-sm [overflow-wrap:anywhere]" />
+            </details>
+          )}
           <Button variant="primary" onClick={share}>
             <Share2 className="size-4" /> Share address
           </Button>

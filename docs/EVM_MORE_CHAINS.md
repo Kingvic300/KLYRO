@@ -18,7 +18,21 @@ account has it. Nothing is created per account.
 3. `npx tsx --env-file=.env scripts/evm-paymaster.ts --send --deposit=arbitrum:<amount>` (one chain at a time).
 4. Add the id to `EVM_WALLET_NETWORKS` on the server, recreate `klyro-api`, and make one small send.
 
-Ids: `ethereum`, `arbitrum`, `optimism`, `polygon`, `avalanche`.
+Ids: `ethereum`, `arbitrum`, `optimism`, `polygon`, `avalanche`, `injective`.
+
+## Injective
+
+Same steps, with one first: Coinbase has not put its wallet there. `npx tsx --env-file=.env scripts/evm-wallet-factory.ts
+injective --send` does it, at the same addresses as everywhere, for about 0.0012 INJ. Do not list `injective` in
+`EVM_WALLET_NETWORKS` before that: money could arrive at an address nobody can move it from.
+
+1. Send 0.5 INJ to the relayer (`evm-paymaster.ts` prints its address) on Injective.
+2. The factory script above, then `evm-paymaster.ts --send --deposit=injective:0.2` with `injective` in `EVM_WALLET_NETWORKS`.
+3. `npx tsx scripts/evm-wallet-check.ts injective` runs a whole passkey send in simulation and spends nothing.
+4. Add `injective` to `EVM_WALLET_NETWORKS` on the server and make one small send.
+
+It has no P-256 precompile, so checking a passkey costs more gas (about 475k for a first send), still under a cent.
+INJ to USDC goes through the account's swap address (`service/cctp/injective-in.ts`), so it also needs `injective` in `CCTP_CHAINS`.
 
 ## Not covered
 
