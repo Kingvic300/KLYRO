@@ -156,7 +156,7 @@ try {
 
     // USDC to a Stellar address nobody has used: stopped, with the way to open it.
     await page.goto(`/app/pay?to=${NEW}&asset=USDC&amount=1`)
-    await page.getByRole('button', { name: /^Review payment/ }).click()
+    await page.getByRole('button', { name: /^Review payment/ }).click().catch(async (e) => (await shot(page, `${kind}-stuck`), Promise.reject(e)))
     await page.getByRole('link', { name: 'Open it with 2 XLM' }).waitFor({ timeout: 6000 }).catch(async (e) => (await shot(page, `${kind}-stuck`), Promise.reject(e)))
     await shot(page, `${kind}-6-new-address`)
     await page.getByRole('link', { name: 'Open it with 2 XLM' }).click()
@@ -189,7 +189,7 @@ try {
     // Every other place an amount is typed starts in naira, and says what it is in the coin.
     for (const [path, name] of [['/app/pay?mode=many', 'many'], ['/app/split', 'split'], ['/app/requests', 'request'], ['/app/recurring?tab=schedules', 'schedule'], ['/app/recurring', 'rules'], ['/app/pay?mode=link', 'link'], ['/app/security', 'limits']] as const) {
       await page.goto(path)
-      if (name === 'many') await page.getByRole('button', { name: /Several/ }).or(page.getByRole('tab', { name: /Several/ })).first().click()
+      if (name === 'many') await page.getByRole('button', { name: /Several/ }).or(page.getByRole('tab', { name: /Several/ })).first().click().catch(async (e) => (await shot(page, `${kind}-stuck`), Promise.reject(e)))
       const box = page.getByLabel(/in naira$/i).first()
       await box.waitFor({ state: 'attached' }).catch(async (e) => (await shot(page, `${kind}-${name}-stuck`), Promise.reject(e)))
       await box.scrollIntoViewIfNeeded()
