@@ -1,4 +1,5 @@
 /** Split a bill: one payment link per person, and who has paid. */
+import { AmountField, useMoney } from '../../components/Money'
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { CheckCircle2, Plus, Split as SplitIcon, Trash2, X } from 'lucide-react'
@@ -67,6 +68,7 @@ function NewSplit() {
       return (v / unit).toFixed(dp).replace(/\.?0+$/, '')
     })
   }
+  const money = useMoney()
   const each = count > 0 && Number(total) > 0 ? (byPct ? (pctOk ? byPercent() : []) : shares(total, count, asset)) : []
   const add = (n: string) => {
     const v = n.trim()
@@ -113,10 +115,7 @@ function NewSplit() {
     <Panel label="New split" aside={<SplitIcon className="size-3.5 text-dim" />}>
       <div className="space-y-4 p-5">
         <Field label="What for" placeholder="Dinner at Yellow Chilli" maxLength={40} value={title} onChange={(e) => setTitle(e.target.value)} />
-        <div className="grid grid-cols-[1fr_auto] items-end gap-2">
-          <Field label="Total" inputMode="decimal" placeholder="0.00" value={total} onChange={(e) => setTotal(e.target.value.replace(/[^\d.]/g, ''))} />
-          <AssetPicker value={asset} onChange={setAsset} className="mb-1 h-10 px-4" />
-        </div>
+        <AmountField label="Total" asset={asset} value={total} onChange={setTotal} picker={<AssetPicker value={asset} onChange={setAsset} className="px-2.5 py-0.5" />} />
         <div>
           <form
             className="flex items-end gap-2"
@@ -150,7 +149,7 @@ function NewSplit() {
                 <span>{p}</span>
                 <span className="flex items-center gap-2">
                   {byPct && <input aria-label={`${p}'s percent`} inputMode="decimal" value={pct[p] ?? ''} placeholder="%" onChange={(e) => setPct({ ...pct, [p]: e.target.value.replace(/[^\d.]/g, '') })} className="h-8 w-14 rounded-lg border border-line bg-ink px-2 text-right font-mono text-xs" />}
-                  <span className="font-mono text-dim">{each[i] ? `${each[i]} ${asset}` : '—'}</span>
+                  <span className="font-mono text-dim">{each[i] ? money(each[i]!, asset) : '—'}</span>
                   <button onClick={() => setPeople(people.filter((x) => x !== p))} className="text-faint hover:text-bad" aria-label={`Remove ${p}`}>
                     <X className="size-3.5" />
                   </button>
@@ -161,7 +160,7 @@ function NewSplit() {
               <li className="flex items-center justify-between px-3.5 py-2 text-dim">
                 <span>You (not requested)</span>
                 {byPct && <input aria-label="Your percent" inputMode="decimal" value={pct.__me ?? ''} placeholder="%" onChange={(e) => setPct({ ...pct, __me: e.target.value.replace(/[^\d.]/g, '') })} className="ml-auto mr-2 h-8 w-14 rounded-lg border border-line bg-ink px-2 text-right font-mono text-xs" />}
-                <span className="font-mono">{each[count - 1] ? `${each[count - 1]} ${asset}` : '—'}</span>
+                <span className="font-mono">{each[count - 1] ? money(each[count - 1]!, asset) : '—'}</span>
               </li>
             )}
           </ul>
@@ -183,6 +182,7 @@ function NewSplit() {
 }
 
 function Splits() {
+  const money = useMoney()
   const splits = useStore((s) => s.splits)
   const [status, setStatus] = useState<Record<string, PayRequest['status']>>({})
   const [open, setOpen] = useState<string | null>(splits[0]?.id ?? null)
@@ -223,7 +223,7 @@ function Splits() {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium">{s.title}</span>
                   <span className="block text-xs text-dim">
-                    {s.total} {s.asset}, {new Date(s.createdAt).toLocaleDateString()}
+                    {money(s.total, s.asset)}, {new Date(s.createdAt).toLocaleDateString()}
                   </span>
                 </span>
                 <span className={cx('rounded-full px-2.5 py-1 text-xs font-medium', paid === s.parts.length ? 'bg-mint/15 text-mint' : 'bg-raise text-dim')}>
@@ -244,7 +244,7 @@ function Splits() {
                           </span>
                           <span className="flex items-center gap-1.5">
                             <span className="font-mono">
-                              {p.amount} {s.asset}
+                              {money(p.amount, s.asset)}
                             </span>
                             {st === 'paid' ? <CheckCircle2 className="size-4 text-mint" /> : <span className="text-xs text-dim">{st === 'declined' ? 'declined' : (st ?? '…')}</span>}
                           </span>
@@ -261,7 +261,7 @@ function Splits() {
                     onClick={() =>
                       setCancelling({
                         title: 'Cancel this split?',
-                        what: `${s.total} ${s.asset}, ${s.title}`,
+                        what: `${money(s.total, s.asset)}, ${s.title}`,
                         note: 'Unpaid shares can no longer be paid. Money already paid stays with you.',
                         run: async () => {
                           await ensureSignedIn()

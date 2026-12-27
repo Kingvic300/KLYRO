@@ -1,3 +1,4 @@
+import { AmountPad, Approx, useMoney } from './Money'
 import { bridgeWait } from '../lib/wait'
 import { maxSpend } from '../lib/max'
 import { NetworkLogo, TokenLogo } from './TokenLogo'
@@ -42,6 +43,7 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
   const [who, setWho] = useState<{ key: string; id: string; address: string } | null>(null)
   const [whoError, setWhoError] = useState('')
   const [amount, setAmount] = useState('')
+  const money = useMoney('ETH', 'MON')
   const [review, setReview] = useState<EvmPrepared | null>(null)
   const [busy, setBusy] = useState(false)
   const [sent, setSent] = useState<{ amount: string; symbol: string; to: string; network: string; explorer: string; bridged?: string } | null>(null)
@@ -158,7 +160,7 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
 
   return (
     <Panel className="lg:col-span-3" label="Ethereum, Base and Monad">
-      {sent && <SuccessScreen verb="Sent" big={`${sent.amount} ${sent.symbol}`} sub={sent.bridged ? `from ${sent.network} to ${sent.bridged}` : `on ${sent.network}`} chip={{ label: 'To', name: short(sent.to), seed: sent.to }} footer={sent.bridged ? `On its way to ${sent.bridged}. It can take a few minutes.` : 'Confirmed on chain'} onDone={() => setSent(null)} />}
+      {sent && <SuccessScreen verb="Sent" big={money(sent.amount, sent.symbol)} sub={sent.bridged ? `from ${sent.network} to ${sent.bridged}` : `on ${sent.network}`} chip={{ label: 'To', name: short(sent.to), seed: sent.to }} footer={sent.bridged ? `On its way to ${sent.bridged}. It can take a few minutes.` : 'Confirmed on chain'} onDone={() => setSent(null)} />}
       {home.needsSignIn ? (
         <SignInPrompt onSignIn={home.signIn} what="your Ethereum, Base and Monad wallet" />
       ) : (
@@ -167,15 +169,7 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
           {home.error && <p className="text-bad">{home.error}</p>}
           <Segmented value={netId} options={networks.map((n) => ({ value: n.id, label: n.name, icon: <NetworkLogo network={n.name} className="size-4" /> }))} onChange={(v) => (setPicked(true), edit(setNetId)(v))} />
           <Segmented value={asset} options={[{ value: 'USDC', label: 'USDC', icon: <TokenLogo symbol="USDC" className="size-4" /> }, { value: 'native', label: net.native, icon: <TokenLogo symbol={net.native} className="size-4" /> }]} onChange={edit(setAsset)} />
-          <p className="text-xs text-dim">
-            Balance on {net.name}: {balance ?? '…'} {symbol}
-            {balance !== undefined && Number(maxSpend(String(have), symbol, netId)) > 0 && (
-              <button type="button" className="ml-2 font-medium text-acid-ink" onClick={() => edit(setAmount)(maxSpend(String(have), symbol, netId))}>
-                Max
-              </button>
-            )}
-          </p>
-          {keepsFee && <p className="text-xs text-warn">Keep a little {symbol} for the network fee: send at most {most} {symbol}.</p>}
+          {keepsFee && <p className="text-xs text-warn">Keep a little {symbol} for the network fee: send at most {money(most, symbol)}.</p>}
           {autoNote && !lacking && <p className="text-xs text-dim">{autoNote}</p>}
           {lacking && splitAcross && (
             <p role="alert" className="text-xs text-warn">
@@ -211,19 +205,19 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
             />
           )}
           {!stellarMode && <Field label={other ? `${dest?.chainName ?? 'Their'} address` : 'To'} placeholder={other ? 'Their address on that network' : '0x… or name@klyro'} value={typed} onChange={(e) => edit(setTo)(e.target.value.trim())} hint={byId ? (whoError ? <span className="text-bad">{whoError}</span> : to ? <span className="break-all">{who!.id}: <span className="font-mono">{to}</span></span> : 'Looking them up…') : undefined} />}
-          <Field label="Amount" inputMode="decimal" value={amount} onChange={(e) => edit(setAmount)(e.target.value.replace(/[^\d.]/g, ''))} suffix={symbol} />
+          <AmountPad asset={symbol} value={amount} onChange={edit(setAmount)} have={balance === undefined ? null : have} most={maxSpend(String(have), symbol, netId)} />
           {review ? (
             <div className="space-y-2 rounded-xl border border-line p-3">
-              <p className="font-medium">{review.preview.title}</p>
+              <p className="font-medium">{review.preview.title} <Approx amount={amount} symbol={symbol} /></p>
               <p className="text-dim">{review.preview.summary}</p>
               {stellarMode ? <p className="font-mono text-xs break-all">{wallet}</p> : <p className="font-mono text-xs break-all">{to}</p>}
               {stellarMode && <p className="text-xs text-dim">Once sent, this cannot be cancelled. Circle confirms it, then your Stellar balance goes up, usually in about a minute.</p>}
               {other && quote && dest && (
                 <div className="space-y-1 rounded-lg bg-raise p-2.5 text-xs">
                   <p>
-                    They receive about <span className="font-medium">{quote.order.expectedOut} USDC</span> on {dest.chainName}, at least {quote.order.minOut}.
+                    They receive about <span className="font-medium">{money(quote.order.expectedOut, 'USDC')}</span> on {dest.chainName}, at least {quote.order.minOut}.
                   </p>
-                  <p className="text-dim">Bridge fee about {Math.max(0, Number(amount) - Number(quote.order.expectedOut)).toFixed(2)} USDC, taken out of the amount. Usually takes {bridgeWait(dest.chain)}.</p>
+                  <p className="text-dim">Bridge fee about {money(Math.max(0, Number(amount) - Number(quote.order.expectedOut)).toFixed(2), 'USDC')}, taken out of the amount. Usually takes {bridgeWait(dest.chain)}.</p>
                   <p className="text-dim">Once sent, this cannot be cancelled. If the bridge cannot finish, it refunds to your {net.name} wallet.</p>
                 </div>
               )}

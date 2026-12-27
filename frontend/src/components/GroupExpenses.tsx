@@ -2,6 +2,7 @@
  * A group's shared spending, kept on this device: who paid what for the group, and the fewest payments
  * that settle everyone up. Only shows the numbers; nothing is requested or sent from here.
  */
+import { AmountField, useMoney } from './Money'
 import { useState } from 'react'
 import { Plus, Trash2, Users } from 'lucide-react'
 import { Button, Field, Panel } from './ui'
@@ -48,6 +49,7 @@ export function settle(people: string[], expenses: Expense[]) {
 
 export function GroupExpenses() {
   const [g, setG] = useState<Group>(load)
+  const money = useMoney()
   const [person, setPerson] = useState('')
   const [what, setWhat] = useState('')
   const [amount, setAmount] = useState('')
@@ -86,7 +88,7 @@ export function GroupExpenses() {
         )}
         {g.people.length > 1 && (
           <form
-            className="grid gap-2 sm:grid-cols-[1fr_7rem_9rem_auto] sm:items-end"
+            className="grid gap-2 sm:grid-cols-2"
             onSubmit={(e) => {
               e.preventDefault()
               const a = Number(amount)
@@ -97,7 +99,7 @@ export function GroupExpenses() {
             }}
           >
             <Field label="What" placeholder="Fuel" maxLength={40} value={what} onChange={(e) => setWhat(e.target.value)} />
-            <Field label="Amount ($)" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} />
+            <AmountField label="Amount" asset="USD" value={amount} onChange={setAmount} />
             <label className="block">
               <span className="micro mb-1.5 block">Paid by</span>
               <select value={paidBy} onChange={(e) => setPaidBy(e.target.value)} className="h-11 w-full rounded-xl border border-line bg-ink px-3 text-sm">
@@ -121,7 +123,7 @@ export function GroupExpenses() {
                     {e.what} <span className="text-xs text-dim">paid by {e.paidBy}</span>
                   </span>
                   <span className="flex items-center gap-2 tabular-nums">
-                    ${e.amount.toFixed(2)}
+                    {money(e.amount.toFixed(2), 'USD')}
                     <button aria-label={`Remove ${e.what}`} onClick={() => save({ ...g, expenses: g.expenses.filter((x) => x.id !== e.id) })} className="text-faint hover:text-bad">
                       <Trash2 className="size-3.5" />
                     </button>
@@ -131,13 +133,13 @@ export function GroupExpenses() {
             </ul>
             <div className="rounded-2xl bg-raise/60 p-4 text-sm">
               <p>
-                Total ${s.total.toFixed(2)}, ${s.share.toFixed(2)} each.
+                Total {money(s.total.toFixed(2), 'USD')}, {money(s.share.toFixed(2), 'USD')} each.
               </p>
               {s.out.length ? (
                 <ul className="mt-2 space-y-1">
                   {s.out.map((t, i) => (
                     <li key={i}>
-                      <span className="font-medium">{t.from}</span> pays <span className="font-medium">{t.to}</span> <span className="tabular-nums">${t.amount.toFixed(2)}</span>
+                      <span className="font-medium">{t.from}</span> pays <span className="font-medium">{t.to}</span> <span className="tabular-nums">{money(t.amount.toFixed(2), 'USD')}</span>
                     </li>
                   ))}
                 </ul>

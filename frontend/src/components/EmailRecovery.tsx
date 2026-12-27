@@ -1,4 +1,5 @@
 /** Email recovery in Security: Klyro as a guardian that approves a new device only after a code sent to the wallet's email. */
+import { Busy } from './Spin'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Mail } from 'lucide-react'
@@ -81,7 +82,7 @@ export function EmailRecoveryPanel({ state, act }: { state: AccountState; act: A
           {s.on ? (
             <Button variant="danger" className="w-full" disabled={busy} onClick={() => change(false)}>Turn off email recovery</Button>
           ) : s.verifiedEmail ? (
-            <Button variant="primary" className="w-full" disabled={busy || others.length >= 7} onClick={() => change(true)}>{busy ? 'Working…' : `Turn on with ${s.verifiedEmail}`}</Button>
+            <Button variant="primary" className="w-full" disabled={busy || others.length >= 7} onClick={() => change(true)}>{busy ? <Busy>Working…</Busy> : `Turn on with ${s.verifiedEmail}`}</Button>
           ) : (
             <Link to="/app/security/signin" className="inline-flex h-10 w-full items-center justify-center rounded-full border border-line-strong text-sm font-medium">Add your email first</Link>
           )}

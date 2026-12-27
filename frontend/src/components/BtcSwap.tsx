@@ -13,7 +13,7 @@ import { btc, COINGECKO, market, myAddress, receiveCrypto, type ReceiveOrder, ty
 import { useStore } from '../lib/store'
 import { Side } from '../pages/app/Swap'
 import { bridgeWait } from '../lib/wait'
-import { Spin } from './Spin'
+import { Busy, Spin } from './Spin'
 import { SwapSteps } from './SwapSteps'
 import { Button, Panel } from './ui'
 
@@ -166,7 +166,7 @@ export function BtcSwap({ from, source, all = false, onPick, onDone }: { all?: b
           </div>
         ) : (
           <Button variant="primary" className="h-13 w-full text-base" disabled={busy || !device.ok || !planOk} onClick={review}>
-            {busy ? 'Getting a price…' : 'Review swap'}
+            {busy ? <Busy>Getting a price…</Busy> : 'Review swap'}
           </Button>
         )}
       </div>

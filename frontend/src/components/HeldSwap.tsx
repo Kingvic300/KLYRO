@@ -12,7 +12,7 @@ import { COINGECKO, evmWallet, market, myAddress, receiveCrypto, sendEvm, Stella
 import { useStore } from '../lib/store'
 import { Side } from '../pages/app/Swap'
 import { bridgeWait } from '../lib/wait'
-import { Spin } from './Spin'
+import { Busy, Spin } from './Spin'
 import { CircleIn, SwapSteps } from './SwapSteps'
 import { toast } from './Toast'
 import { Button, Panel } from './ui'
@@ -229,7 +229,7 @@ export function HeldSwap({ coin, onPick, onDone }: { coin: HeldCoin; onPick: () 
           </div>
         ) : (
           <Button variant="primary" className="h-13 w-full text-base" disabled={busy || !rec || rec.kind === 'browser' || !(want > 0) || over} onClick={prepare}>
-            {busy ? 'Getting a price…' : 'Review swap'}
+            {busy ? <Busy>Getting a price…</Busy> : 'Review swap'}
           </Button>
         )}
         {rec?.kind === 'browser' && <p className="text-xs text-dim">Swapping from {coin.network.name} needs fingerprint or face sign-in. This device uses a browser key.</p>}

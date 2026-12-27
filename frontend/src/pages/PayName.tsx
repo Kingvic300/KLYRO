@@ -3,6 +3,7 @@
  * network and gets the right address and code. On a network the ID takes it is the owner's own address; other coins get
  * a one-time address that turns them into USDC for the owner.
  */
+import { Approx } from '../components/Money'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { AlertTriangle, BadgeCheck, CheckCircle2, ExternalLink } from 'lucide-react'
@@ -161,7 +162,7 @@ function Direct({ page, network, asset }: { page: PayPage; network: PayNetwork; 
       )}
       {wallet && (
         <div className="space-y-2">
-          <Field label="Amount" inputMode="decimal" placeholder="0.00" value={amount} suffix={asset} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} hint={`${wallet} opens with this payment filled in. Check it there before you approve.`} />
+          <Field label="Amount" inputMode="decimal" placeholder="0.00" value={amount} suffix={asset} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} hint={<>{`${wallet} opens with this payment filled in. Check it there before you approve.`} <Approx amount={amount} symbol={asset} /></>} />
           {link ? (
             <a href={link} target="_blank" rel="noreferrer" className="block">
               <Button variant="primary" className="h-12 w-full">
@@ -248,7 +249,7 @@ function Convert({ page, source }: { page: PayPage; source: ReceiveSource }) {
         <p className="text-sm text-dim">
           {page.id} gets USDC. You send {source.symbol} on {source.chainName} to a one-time address, and it is converted on the way.
         </p>
-        <Field label="Amount (optional)" inputMode="decimal" placeholder="Any amount" value={amount} suffix={source.symbol} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} />
+        <Field label="Amount (optional)" inputMode="decimal" placeholder="Any amount" value={amount} suffix={source.symbol} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} hint={<Approx amount={amount} symbol={source.symbol} />} />
         <Field label={`Your ${source.chainName} address, for refunds`} placeholder="Your address there" value={refund} onChange={(e) => setRefund(cleanAddress(e.target.value))} hint="If the conversion fails, your coins go back here. Use your own wallet, not an exchange address." />
         {error && <p role="alert" className="text-sm text-bad">{error}</p>}
         <Button type="submit" variant="primary" className="h-12 w-full" disabled={busy || refund.trim().length < 20}>

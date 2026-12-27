@@ -8,7 +8,8 @@ import { COINGECKO, market } from './stellar'
 import { API_URL } from './api'
 
 type Prices = Record<string, { usd: number; usd_24h_change?: number }>
-let prices: { at: number; ids: string; p: Promise<Prices> } | null = null
+/** One answer per set of coins: a screen can show several sets at once. */
+const prices = new Map<string, { at: number; p: Promise<Prices> }>()
 let ngn: { at: number; p: Promise<{ rate: number; source: 'linq' | 'market' }> } | null = null
 const FRESH = 60_000
 
@@ -28,15 +29,15 @@ function useLive() {
 
 export function loadPrices(ids: string[]) {
   const key = [...ids].sort().join(',')
-  if (!prices || prices.ids !== key || Date.now() - prices.at > FRESH) {
-    const p = market.prices(ids)
-    prices = { at: Date.now(), ids: key, p }
-    p.then(
-      (x) => ((livePrices = { ...livePrices, ...x }), notify()),
-      () => (prices = null),
-    )
-  }
-  return prices.p
+  const known = prices.get(key)
+  if (known && Date.now() - known.at <= FRESH) return known.p
+  const p = market.prices(ids)
+  prices.set(key, { at: Date.now(), p })
+  p.then(
+    (x) => ((livePrices = { ...livePrices, ...x }), notify()),
+    () => void prices.delete(key),
+  )
+  return p
 }
 export function loadNgn() {
   if (!ngn || Date.now() - ngn.at > FRESH) {

@@ -1,3 +1,4 @@
+import { Busy } from '../../components/Spin'
 import { useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ChevronLeft, LifeBuoy } from 'lucide-react'
@@ -103,7 +104,7 @@ export default function Support() {
               <form onSubmit={send} className="space-y-2 border-t border-line p-4">
                 {box}
                 <Button variant="primary" type="submit" disabled={busy || text.trim().length < 2}>
-                  {busy ? 'Sending…' : 'Send'}
+                  {busy ? <Busy>Sending…</Busy> : 'Send'}
                 </Button>
               </form>
             </Panel>
@@ -116,7 +117,7 @@ export default function Support() {
               <Field label="Subject" value={subject} maxLength={120} onChange={(e) => setSubject(e.target.value)} />
               {box}
               <Button variant="primary" type="submit" disabled={busy || subject.trim().length < 3 || text.trim().length < 2}>
-                {busy ? 'Sending…' : 'Send message'}
+                {busy ? <Busy>Sending…</Busy> : 'Send message'}
               </Button>
             </form>
           </Panel>

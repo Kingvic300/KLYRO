@@ -2,6 +2,7 @@
  * INJ into USDC in Klyro. Klyro holds no INJ for people, so this shows the account's own address on Injective: INJ sent there from
  * any wallet or exchange is swapped and lands in the balance. The page follows it; Klyro finishes it with the page closed.
  */
+import { Approx } from './Money'
 import { useEffect, useState } from 'react'
 import { ArrowDownUp, CheckCircle2 } from 'lucide-react'
 import { crossChain, myAddress, type InjectiveIn } from '../lib/stellar'
@@ -94,7 +95,7 @@ export function InjSwap({ onPick }: { onPick: () => void }) {
           </label>
           <div className="flex justify-between gap-3">
             <span className="text-dim">You get about</span>
-            <span className="font-semibold tabular-nums">{!rate ? 'No price right now' : !try_ ? '—' : !enough ? `Send at least ${d.minInj} INJ` : `${show(get)} USDC`}</span>
+            <span className="font-semibold tabular-nums">{!rate ? 'No price right now' : !try_ ? '—' : !enough ? `Send at least ${d.minInj} INJ` : `${show(get)} USDC`} {enough && <Approx amount={get} symbol="USDC" className="block text-right font-normal" />}</span>
           </div>
           <div className="flex justify-between gap-3">
             <span className="text-dim">Rate now</span>

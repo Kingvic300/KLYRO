@@ -3,6 +3,7 @@
  * transfer, this device checks it and its passkey signs, or (on a computer) the phone does through
  * the approvals inbox. Only the device whose passkey controls the account's Sui address can send.
  */
+import { Approx } from './Money'
 import { useEffect, useState } from 'react'
 import { refreshChainBalances } from './ChainBalances'
 import { Smartphone } from 'lucide-react'
@@ -131,7 +132,7 @@ export function SuiSend({ to, asset, amount, from = 'shared', fromAddress, onSen
     )
   return (
     <div className="space-y-2 rounded-xl border border-line p-3 text-sm">
-      <p className="font-medium">{review.preview.title}</p>
+      <p className="font-medium">{review.preview.title} <Approx amount={amount} symbol={asset} /></p>
       <p className="text-dim">{review.preview.summary}</p>
       {review.preview.effects.map((e) => (
         <p key={e.asset} className={e.delta.startsWith('-') ? 'font-mono text-bad' : 'font-mono text-mint'}>

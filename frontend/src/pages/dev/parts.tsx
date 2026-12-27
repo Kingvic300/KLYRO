@@ -1,4 +1,5 @@
 /** Small pieces every developer console page shares: the API address, money, titles, setting rows and the question before anything that can't be undone. */
+import { Busy } from '../../components/Spin'
 import { useState, type ReactNode } from 'react'
 import { AnimatePresence } from 'motion/react'
 import { Modal } from '../../components/Modal'
@@ -77,7 +78,7 @@ export function useAsk() {
             <p className="text-dim">{q.body}</p>
             <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
               <Button onClick={() => setQ(null)} disabled={busy}>Keep it</Button>
-              <Button variant="danger" onClick={go} disabled={busy}>{busy ? 'Working…' : q.yes}</Button>
+              <Button variant="danger" onClick={go} disabled={busy}>{busy ? <Busy>Working…</Busy> : q.yes}</Button>
             </div>
           </div>
         </Modal>

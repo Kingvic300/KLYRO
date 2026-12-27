@@ -1,4 +1,5 @@
 /** "Tell me when it lands": turns this device's notifications on from a screen where someone is waiting for money. */
+import { Busy } from './Spin'
 import { useState } from 'react'
 import { Bell } from 'lucide-react'
 import { enablePush, needsHomeScreen, pushOn, pushSupported } from '../lib/push'
@@ -24,7 +25,7 @@ export function NotifyMe() {
   }
   return (
     <Button variant="quiet" className="w-full" disabled={busy} onClick={go}>
-      <Bell className="size-4" /> {busy ? 'Turning on…' : 'Tell me when it lands'}
+      <Bell className="size-4" /> {busy ? <Busy>Turning on…</Busy> : 'Tell me when it lands'}
     </Button>
   )
 }

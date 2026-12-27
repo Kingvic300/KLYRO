@@ -1,3 +1,4 @@
+import { AmountPad, Money, useMoney } from './Money'
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowUpRight, Check } from 'lucide-react'
 import { Button, Field, Panel, SkeletonLines } from './ui'
@@ -28,6 +29,7 @@ export function BtcSend({ address: from, onDone }: { address: string; onDone: ()
   const [info, setInfo] = useState<Info | null>(null)
   const [to, setTo] = useState('')
   const [amount, setAmount] = useState('')
+  const money = useMoney('BTC')
   const [sweep, setSweep] = useState(false)
   const [speed, setSpeed] = useState<Speed>('normal')
   const [step, setStep] = useState<'form' | 'review' | 'sending' | 'sent'>('form')
@@ -89,7 +91,7 @@ export function BtcSend({ address: from, onDone }: { address: string; onDone: ()
     return (
       <Panel label="Sent">
         <div className="space-y-3 p-5">
-          <p className="flex items-center gap-2 font-medium"><Check className="size-5 text-mint" /> {btcText(built.sats)} BTC is on its way</p>
+          <p className="flex items-center gap-2 font-medium"><Check className="size-5 text-mint" /> {money(btcText(built.sats), 'BTC')} is on its way</p>
           <p className="text-sm text-dim">{built.klyro ? 'Fees' : 'Fee'} {btcText(built.fee + built.klyro)} BTC. It is confirmed after the network includes it in a block.</p>
           <a className="block break-all text-sm underline" href={`https://mempool.space/tx/${built.txid}`} target="_blank" rel="noreferrer">View transaction {built.txid.slice(0, 12)}…</a>
           <Button className="w-full" onClick={onDone}>Done</Button>
@@ -105,10 +107,10 @@ export function BtcSend({ address: from, onDone }: { address: string; onDone: ()
         <div className="space-y-4 p-5">
           <dl className="space-y-3 text-sm">
             <div><dt className="micro">To</dt><dd className="font-mono break-all">{dest}</dd></div>
-            <div className="flex justify-between"><dt className="text-dim">They receive</dt><dd className="font-medium tabular-nums">{btcText(p.send)} BTC</dd></div>
-            <div className="flex justify-between"><dt className="text-dim">Network fee</dt><dd className="tabular-nums">{btcText(p.fee)} BTC</dd></div>
-            {p.klyro > 0 && <div className="flex justify-between"><dt className="text-dim">Klyro fee</dt><dd className="tabular-nums">{btcText(p.klyro)} BTC</dd></div>}
-            <div className="flex justify-between border-t border-line pt-3"><dt>Total from your wallet</dt><dd className="font-medium tabular-nums">{btcText(p.send + p.fee + p.klyro)} BTC</dd></div>
+            <div className="flex justify-between"><dt className="text-dim">They receive</dt><dd className="text-right font-medium tabular-nums"><Money amount={btcText(p.send)} symbol="BTC" /></dd></div>
+            <div className="flex justify-between"><dt className="text-dim">Network fee</dt><dd className="text-right tabular-nums"><Money amount={btcText(p.fee)} symbol="BTC" /></dd></div>
+            {p.klyro > 0 && <div className="flex justify-between"><dt className="text-dim">Klyro fee</dt><dd className="text-right tabular-nums"><Money amount={btcText(p.klyro)} symbol="BTC" /></dd></div>}
+            <div className="flex justify-between border-t border-line pt-3"><dt>Total from your wallet</dt><dd className="text-right font-medium tabular-nums"><Money amount={btcText(p.send + p.fee + p.klyro)} symbol="BTC" /></dd></div>
           </dl>
           <p className="text-sm text-dim">Bitcoin sends cannot be undone. Check the address, character by character.</p>
           {error && <p role="alert" className="text-sm text-bad">{error}</p>}
@@ -126,9 +128,9 @@ export function BtcSend({ address: from, onDone }: { address: string; onDone: ()
       <div className="space-y-4 p-5">
         <Field label="To address" placeholder="bc1…" value={to} onChange={(e) => setTo(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
         <div>
-          <Field label="Amount (BTC)" placeholder="0.0005" inputMode="decimal" value={sweep ? btcText(planOk?.send ?? 0) : amount} disabled={sweep} onChange={(e) => setAmount(e.target.value)} />
+          {sweep ? <Money amount={btcText(planOk?.send ?? 0)} symbol="BTC" className="font-display text-4xl font-semibold" /> : <AmountPad asset="BTC" value={amount} onChange={setAmount} have={btcText(confirmed)} most="0" />}
           <button type="button" className="mt-1.5 text-sm text-dim underline underline-offset-4 hover:text-fg" onClick={() => setSweep((v) => !v)}>
-            {sweep ? 'Type an amount instead' : `Send everything (${btcText(confirmed)} BTC)`}
+            {sweep ? 'Type an amount instead' : `Send everything, ${money(btcText(confirmed), 'BTC')}`}
           </button>
         </div>
         <div>
@@ -142,7 +144,7 @@ export function BtcSend({ address: from, onDone }: { address: string; onDone: ()
             ))}
           </div>
         </div>
-        {planOk && <p className="text-sm text-dim">Network fee about {btcText(planOk.fee)} BTC ({info.fees[speed]} sat/vB).{planOk.klyro > 0 && ` Klyro fee ${btcText(planOk.klyro)} BTC.`}</p>}
+        {planOk && <p className="text-sm text-dim">Network fee about {money(btcText(planOk.fee), 'BTC')} ({info.fees[speed]} sat/vB).{planOk.klyro > 0 && ` Klyro fee ${money(btcText(planOk.klyro), 'BTC')}.`}</p>}
         {waiting > 0 && <p className="text-sm text-dim">{btcText(waiting)} BTC is still waiting for confirmation and can't be sent yet.</p>}
         {(error || (preview && 'error' in preview && (amount || sweep))) && <p role="alert" className="text-sm text-bad">{error || (preview as { error: string }).error}</p>}
         <Button variant="primary" className="w-full" onClick={review} disabled={!to || (!sweep && !amount)}>

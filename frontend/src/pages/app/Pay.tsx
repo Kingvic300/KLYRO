@@ -1,3 +1,4 @@
+import { AmountField, useMoney } from '../../components/Money'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { TokenLogo } from '../../components/TokenLogo'
 import { SendSuccess } from '../../components/SendSuccess'
@@ -8,7 +9,7 @@ import { Keypad, touchScreen } from '../../components/Keypad'
 
 /** ₦1k, ₦5k, ₦20k: short labels for the quick-amount chips. */
 const ngnCompactShort = (n: number) => `₦${n >= 1000 ? `${n / 1000}k` : n}`
-import { ngn as ngnFmt, token } from '../../lib/format'
+import { ngn as ngnFmt, ngnWhole, token } from '../../lib/format'
 import { useHistory } from './StellarActivity'
 import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
@@ -242,7 +243,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
   const [asset, setAsset] = useState<Asset>(prefill.asset ?? 'USDC')
   const [amount, setAmount] = useState(prefill.amount ?? '')
   // The amount can be typed in naira; it is converted to the asset at today's rate.
-  const payUnit = useStore((s) => s.payUnit)
+  const payUnit = useStore((s) => s.amountUnit)
   const [inNgn, setInNgn] = useState(prefill.ngn ? true : prefill.amount ? false : payUnit === 'NGN')
   // How the recipient was found: @username or phone number, for display.
   const [handle, setHandle] = useState<string | null>(null)
@@ -449,7 +450,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
       setInNgn(true)
     }
     // Remembered for next time.
-    setState((s) => ({ ...s, payUnit: naira ? 'asset' : 'NGN' }))
+    setState((s) => ({ ...s, amountUnit: naira ? 'asset' : 'NGN' }))
   }
 
   const memoField = target?.to.startsWith('G') && !target.requestId && (
@@ -762,7 +763,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                 )}
               </div>
               <p className="text-xs text-dim">
-                Balance {balance ?? '…'} {asset}
+                Balance {balance === undefined ? `… ${asset}` : <>{ngnPerUnit !== null && Number(balance) > 0 ? `${ngnWhole(Number(balance) * ngnPerUnit)} (${balance} ${asset})` : `${balance} ${asset}`}</>}
                 {balance && !fixed && (
                   <button className="ml-2 text-acid-ink" onClick={() => (setInNgn(false), setAmount(maxSpend(balance, asset, onStarknet ? 'starknet' : undefined)))}>
                     Max
@@ -873,6 +874,7 @@ function SaveContact({ address, suggestion }: { address: string; suggestion: str
 }
 
 function Batch() {
+  const money = useMoney()
   const [rows, setRows] = useState([{ to: '', amount: '' }])
   const [asset, setAsset] = useState<Asset>('USDC')
   const valid = rows.length > 0 && rows.every((r) => isStellarAddress(r.to.trim()) && Number(r.amount) > 0)
@@ -882,10 +884,10 @@ function Batch() {
       <div className="space-y-3 p-5">
         <p className="text-sm text-dim">Up to 10 payments under one fingerprint or face confirmation. If any one is refused, none go through.</p>
         {rows.map((r, i) => (
-          <div key={i} className="flex items-end gap-2">
-            <Field className="flex-1" label={`Recipient ${i + 1}`} placeholder="G… or C…" value={r.to} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, to: e.target.value } : x)))} />
-            <Field className="w-28" label="Amount" inputMode="decimal" value={r.amount} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, amount: e.target.value.replace(/[^\d.]/g, '') } : x)))} />
-            <button className="mb-3 text-faint hover:text-bad disabled:opacity-30" disabled={rows.length === 1} onClick={() => setRows(rows.filter((_, j) => j !== i))} aria-label="Remove">
+          <div key={i} className="flex flex-wrap items-start gap-2 sm:flex-nowrap">
+            <Field className="min-w-0 flex-1" label={`Recipient ${i + 1}`} placeholder="G… or C…" value={r.to} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, to: e.target.value } : x)))} />
+            <AmountField className="w-full sm:w-52" label="Amount" asset={asset} value={r.amount} onChange={(v) => setRows((all) => all.map((x, j) => (j === i ? { ...x, amount: v } : x)))} />
+            <button aria-label={`Remove recipient ${i + 1}`} className="order-first mt-9 text-faint sm:order-none hover:text-bad disabled:opacity-30" disabled={rows.length === 1} onClick={() => setRows(rows.filter((_, j) => j !== i))}>
               <Trash2 className="size-4" />
             </button>
           </div>
@@ -905,7 +907,7 @@ function Batch() {
             if (r) setRows([{ to: '', amount: '' }])
           }}
         >
-          Review {rows.length} payment{rows.length === 1 ? '' : 's'}, {total.toLocaleString()} {asset}
+          Review {rows.length} payment{rows.length === 1 ? '' : 's'}, {money(+total.toFixed(7), asset)}
         </Button>
       </div>
     </Panel>
@@ -955,6 +957,7 @@ function Shops({ onPick }: { onPick: (address: string) => void }) {
  * Shows nothing until history has loaded, or when you have never paid them.
  */
 function LastPaid({ to, onUse }: { to: string; onUse: (amount: string, asset: string) => void }) {
+  const money = useMoney()
   const history = useHistory()
   const past = history.rows.filter((r) => r.dir === 'out' && r.party === to && r.status === 'confirmed' && r.amount && r.asset).slice(0, 3)
   if (!past.length) return null
@@ -964,7 +967,7 @@ function LastPaid({ to, onUse }: { to: string; onUse: (amount: string, asset: st
       <div className="flex items-center justify-between gap-3">
         <p className="text-xs text-dim">Your last payments to them</p>
         <button type="button" onClick={() => onUse(last.amount!, last.asset!)} className="rounded-full bg-panel px-3 py-1.5 text-xs font-semibold hover:bg-line">
-          Same as last time: {+Number(last.amount)} {last.asset}
+          Same as last time: {money(+Number(last.amount), last.asset!)}
         </button>
       </div>
       <ul className="mt-2 space-y-1 text-sm">
@@ -972,7 +975,7 @@ function LastPaid({ to, onUse }: { to: string; onUse: (amount: string, asset: st
           <li key={r.id} className="flex justify-between gap-3 tabular-nums">
             <span className="text-dim">{new Date(r.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</span>
             <span>
-              {+Number(r.amount)} {r.asset}
+              {money(+Number(r.amount), r.asset!)}
             </span>
           </li>
         ))}

@@ -3,6 +3,7 @@
  * pays the fee. Built from the server's simulation of the exact invocation, not from what the
  * page asked for. Blocked actions cannot be signed.
  */
+import { Approx } from './Money'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import gsap from 'gsap'
 import { useGSAP } from '@gsap/react'
@@ -618,6 +619,7 @@ function Sheet({ job: j }: { job: Job }) {
                       </span>
                       <span className="font-mono font-semibold">
                         {e.delta} {e.asset}
+                        <Approx amount={e.delta.replace(/^[-+−]/, '')} symbol={e.asset} className="block text-right font-sans font-normal" />
                       </span>
                     </li>
                   ))}
@@ -626,6 +628,7 @@ function Sheet({ job: j }: { job: Job }) {
                     {p.preview.fee ? (
                       <span className="font-mono text-dim">
                         -{p.preview.fee.amount} {p.preview.fee.asset}
+                        <Approx amount={p.preview.fee.amount} symbol={p.preview.fee.asset} className="block text-right font-sans" />
                       </span>
                     ) : (
                       <span className="font-mono text-mint">Free</span>

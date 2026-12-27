@@ -3,11 +3,12 @@
  * the opener, receives one request, checks the opener's origin against the app's registered
  * origins, and answers only that origin once the user has confirmed with their passkey.
  */
+import { AmountField } from '../components/Money'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { CheckCircle2, KeyRound, LogIn, ShieldCheck, Wallet } from 'lucide-react'
 import { Mark } from '../components/Logo'
 import { StellarReviewHost, reviewStellar } from '../components/StellarReview'
-import { Button, Field } from '../components/ui'
+import { Button } from '../components/ui'
 import { ConnectTopUp, balanceOf } from '../components/ConnectTopUp'
 import { CashOutFlow } from './app/CashOut'
 import { API_URL } from '../lib/api'
@@ -354,7 +355,7 @@ export default function ConnectPopup() {
             <p className="micro">{origin.current}</p>
             <p className="text-sm leading-relaxed">{what}</p>
             {req.action === 'pay' && payReq && !payReq.amount && (
-              <Field label={`Amount (${payReq.asset})`} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} suffix={payReq.asset} autoFocus />
+              <AmountField label="Amount" asset={payReq.asset} value={amount} onChange={setAmount} autoFocus />
             )}
             {req.action === 'pay' && payReq && payerFee(payReq, amount) > 0 && (
               <p className="text-xs text-dim">

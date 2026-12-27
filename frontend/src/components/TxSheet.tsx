@@ -1,3 +1,4 @@
+import { Busy } from './Spin'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useBackToClose } from '../lib/backToClose'
 import gsap from 'gsap'
@@ -365,7 +366,7 @@ function DisputeForm({ txHash, address, onBack, onDone }: { txHash: string; addr
         />
       </label>
       <Button variant="primary" className="h-12 w-full" disabled={!reason || busy} onClick={send}>
-        {busy ? 'Sending…' : 'Send report'}
+        {busy ? <Busy>Sending…</Busy> : 'Send report'}
       </Button>
     </div>
   )
@@ -424,7 +425,7 @@ function YourReference({ id }: { id: string }) {
       </div>
       {changed && (
         <Button variant="primary" className="h-9 w-full text-sm" disabled={busy} onClick={save}>
-          {busy ? 'Saving…' : 'Save'}
+          {busy ? <Busy>Saving…</Busy> : 'Save'}
         </Button>
       )}
     </div>
@@ -458,7 +459,7 @@ function NotKnownYet({ row }: { row: Row }) {
       {answer && <p className="text-xs">{answer}</p>}
       {row.tx && old && (
         <Button className="h-9 w-full text-sm" disabled={busy} onClick={check}>
-          {busy ? 'Checking…' : 'Check the network'}
+          {busy ? <Busy>Checking…</Busy> : 'Check the network'}
         </Button>
       )}
     </div>

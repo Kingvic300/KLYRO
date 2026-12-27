@@ -3,6 +3,8 @@
  * contract to one token, one recipient and a total until it expires, so Klyro's servers can never
  * send anywhere else or more than the owner approved here.
  */
+import { Busy } from '../../components/Spin'
+import { AmountField, useMoney } from '../../components/Money'
 import { useEffect, useState } from 'react'
 import { ArrowDownToLine, Pause, PiggyBank, TrendingUp, Zap } from 'lucide-react'
 import { reviewStellar } from '../../components/StellarReview'
@@ -46,6 +48,7 @@ export function Rules() {
   const [busy, setBusy] = useState(false)
   const [xlm, setXlm] = useState<number | null>(null)
   const { payee, error: payeeError } = usePayee(to)
+  const money = useMoney()
 
   useEffect(() => {
     if (kind !== 'price_trigger') return
@@ -68,15 +71,15 @@ export function Rules() {
     kind === 'split_incoming'
       ? `Each time someone pays you ${asset}, send ${Number(percent) || 0}% of it`
       : kind === 'sweep_above'
-        ? `Whenever your ${asset} is over ${keep || '0'}, send the extra`
-        : `Once XLM is ${priceOp} $${priceUsd || '0'}, send ${amount || '0'} ${asset}`
+        ? `Whenever your ${asset} is over ${money(keep || '0', asset)}, send the extra`
+        : `Once XLM is ${priceOp} $${priceUsd || '0'}, send ${money(amount || '0', asset)}`
 
   return (
     <div className="grid gap-5 lg:grid-cols-2">
       <Panel label="New rule" aside={<Zap className="size-3.5 text-dim" />}>
         <div className="space-y-4 p-5">
           <Segmented value={kind} options={KINDS} onChange={setKind} />
-          <div className="grid grid-cols-[1fr_auto] items-end gap-2">
+          <div className="grid grid-cols-[1fr_auto] items-start gap-2">
             {kind === 'split_incoming' && (
               <Field
                 label="Percent of each payment"
@@ -86,10 +89,10 @@ export function Rules() {
               />
             )}
             {kind === 'sweep_above' && (
-              <Field label="Keep up to" inputMode="decimal" placeholder="100" value={keep} onChange={(e) => setKeep(decimal(e.target.value))} />
+              <AmountField label="Keep up to" asset={asset} placeholder="100" value={keep} onChange={setKeep} />
             )}
-            {kind === 'price_trigger' && <Field label="Send" inputMode="decimal" placeholder="50" value={amount} onChange={(e) => setAmount(decimal(e.target.value))} />}
-            <AssetPicker value={asset} onChange={setAsset} className="mb-1 h-10 px-4" />
+            {kind === 'price_trigger' && <AmountField label="Send" asset={asset} placeholder="50" value={amount} onChange={setAmount} />}
+            <AssetPicker value={asset} onChange={setAsset} className="mt-6 h-10 px-4" />
           </div>
           {kind === 'split_incoming' && <p className="-mt-2 text-xs text-dim">Only payments from other people are split: never swaps, refunds, dollars you buy, or money from the recipient.</p>}
           {kind === 'sweep_above' && <p className="-mt-2 text-xs text-dim">Checked every 10 minutes; anything over this goes to the recipient.</p>}
@@ -121,13 +124,13 @@ export function Rules() {
             hint={payeeError ? <span className="text-bad">{payeeError}</span> : payee ? `Sends to ${payee.name ? `${payee.name}, ` : ''}${short(payee.address)}` : undefined}
           />
           <Field label="Name" placeholder="Savings, tithe, rent fund" value={label} onChange={(e) => setLabel(e.target.value)} />
-          <div className="grid grid-cols-2 gap-2">
-            {kind !== 'price_trigger' && <Field label={`Send at most (${asset})`} inputMode="decimal" placeholder="200" value={limit} onChange={(e) => setLimit(decimal(e.target.value))} />}
+          <div className="grid gap-3 sm:grid-cols-2">
+            {kind !== 'price_trigger' && <AmountField label="Send at most" asset={asset} placeholder="200" value={limit} onChange={setLimit} />}
             <Field label="Days (max 30)" inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value.replace(/\D/g, ''))} />
           </div>
           <p className="text-xs text-dim">
             {sentence}
-            {payee ? ` to ${payee.name ?? short(payee.address)}` : ''}. {kind === 'price_trigger' ? 'It runs once, then turns off.' : `It stops after ${cap || '0'} ${asset} in total.`} After{' '}
+            {payee ? ` to ${payee.name ?? short(payee.address)}` : ''}. {kind === 'price_trigger' ? 'It runs once, then turns off.' : `It stops after ${money(cap || '0', asset)} in total.`} After{' '}
             {days || '0'} days the key expires on its own.
           </p>
           <Button
@@ -170,7 +173,7 @@ export function Rules() {
               }
             }}
           >
-            {busy ? 'Turning on…' : 'Review and turn on'}
+            {busy ? <Busy>Turning on…</Busy> : 'Review and turn on'}
           </Button>
         </div>
       </Panel>

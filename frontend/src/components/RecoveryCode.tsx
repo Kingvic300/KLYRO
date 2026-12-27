@@ -8,7 +8,7 @@ import { evmOwnerOf, newCode, readCode } from '../lib/recoveryKey'
 import { explainPasskeyError } from '../lib/passkey'
 import { btc, evmWallet, gnoWallet, myAddress, type EvmNetwork } from '../lib/stellar'
 import { useStore } from '../lib/store'
-import { Spin } from './Spin'
+import { Busy, Spin } from './Spin'
 import { SignInPrompt, usePrivate } from './StellarGate'
 import { toast } from './Toast'
 import { NetworkLogo } from './TokenLogo'
@@ -140,9 +140,9 @@ function Covered({ home, onMake, reload }: { home: Home; onMake: () => void; rel
     const wait = busy === net.id
     if (at?.error) return <Line key={net.id} network={net.name} name={net.name} note="Could not be read right now." />
     if (has === want) return <Line key={net.id} network={net.name} name={net.name} note="Covered" ok />
-    if (!want) return <Line key={net.id} network={net.name} name={net.name} note="Your old code still opens it"><Button variant="danger" disabled={!!busy} onClick={() => prepare(net, null)}>{wait ? 'Wait…' : 'Remove'}</Button></Line>
+    if (!want) return <Line key={net.id} network={net.name} name={net.name} note="Your old code still opens it"><Button variant="danger" disabled={!!busy} onClick={() => prepare(net, null)}>{wait ? <Busy>Wait…</Busy> : 'Remove'}</Button></Line>
     if (empty) return <Line key={net.id} network={net.name} name={net.name} note="No money there yet. Come back and cover it when there is." />
-    return <Line key={net.id} network={net.name} name={net.name} note={has ? 'Still opens with your old code' : 'Not covered yet'}><Button disabled={!!busy} onClick={() => protect(net)}>{wait ? 'Wait…' : has ? 'Replace' : 'Cover'}</Button></Line>
+    return <Line key={net.id} network={net.name} name={net.name} note={has ? 'Still opens with your old code' : 'Not covered yet'}><Button disabled={!!busy} onClick={() => protect(net)}>{wait ? <Busy>Wait…</Busy> : has ? 'Replace' : 'Cover'}</Button></Line>
   })
   const missing = !!code && ((home.btc && !code.btc) || (home.gno && !code.gno))
   return (
@@ -163,7 +163,7 @@ function Covered({ home, onMake, reload }: { home: Home; onMake: () => void; rel
           <p>Turn the code off? If you then lose every device, the money on these networks is gone. Your saved code stops working for Bitcoin and Gno at once. Base and Monad each need one more confirmation here.</p>
           <div className="flex gap-2">
             <Button className="flex-1" disabled={!!busy} onClick={() => setOff(false)}>Keep it</Button>
-            <Button variant="danger" className="flex-1" disabled={!!busy} onClick={() => run('off', async () => (await recoveryCode.remove(wallet), setOff(false), reload()))}>{busy ? 'Wait…' : 'Turn off'}</Button>
+            <Button variant="danger" className="flex-1" disabled={!!busy} onClick={() => run('off', async () => (await recoveryCode.remove(wallet), setOff(false), reload()))}>{busy ? <Busy>Wait…</Busy> : 'Turn off'}</Button>
           </div>
         </div>
       ) : (

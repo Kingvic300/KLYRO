@@ -1,4 +1,5 @@
 /** Moving GNOT from the wallet's Gno account to a Solana wallet over Gno's official bridge, and following each send. */
+import { Approx } from './Money'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowRight } from 'lucide-react'
 import { BRIDGE_DEPOSIT, bridgeTerms, bridgeToSolana, FEE, gnotText, isSolanaWallet, toUgnot, type BridgeTerms } from '../lib/gnoChain'
@@ -120,6 +121,7 @@ export function GnoBridge({ balance, canSign, review }: { balance: number | null
               <>
                 <Field label="To Solana wallet" placeholder="Solana address" value={to} onChange={(e) => setTo(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
                 <Field label="Amount (GNOT)" placeholder={gnotText(terms.minimum)} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+                    <Approx amount={amount} symbol="GNOT" />
                 <p className="text-sm text-dim">Bridge fee {gnotText(terms.fee)} GNOT. GNOT on Solana cannot be swapped to USDC yet.</p>
                 {error && <p role="alert" className="text-sm text-bad">{error}</p>}
                 <Button className="w-full" onClick={submit} disabled={!to || !amount}>Review</Button>

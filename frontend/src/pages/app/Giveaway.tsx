@@ -1,4 +1,5 @@
 /** Pay → Link → Many people: one link that gives the first people to open it an equal share each. */
+import { AmountField, useMoney } from '../../components/Money'
 import { useEffect, useState } from 'react'
 import { Users } from 'lucide-react'
 import { ShareButtons } from '../../components/ShareButtons'
@@ -9,7 +10,6 @@ import { TokenLogo } from '../../components/TokenLogo'
 import { toast } from '../../components/Toast'
 import { Button, Field, Panel, cx } from '../../components/ui'
 import { ensureSignedIn, newStellarSessionKey, stellar, StellarError, type GiveawayInput, type GiveawayItem } from '../../lib/stellar'
-import { fmtNgn, useWorth } from '../../lib/worth'
 
 const ASSETS = ['USDC', 'XLM'] as const
 const DAYS = [1, 3, 7] as const
@@ -45,9 +45,9 @@ export function GiveawayMode() {
 
   const shares = Number(people) || 0
   const total = times(share || '0', shares)
-  const worth = useWorth({ [asset]: Number(total) || 0 })
+  const money = useMoney()
   const balance = state?.balances[asset]
-  const why = !(Number(share) >= 0.01) ? (share ? `At least 0.01 ${asset} each.` : null) : shares < 2 || shares > 100 ? 'Between 2 and 100 people.' : balance !== undefined && Number(total) > Number(balance) ? 'That is more than your balance.' : null
+  const why = !(Number(share) >= 0.01) ? (share ? `At least ${money('0.01', asset)} each.` : null) : shares < 2 || shares > 100 ? 'Between 2 and 100 people.' : balance !== undefined && Number(total) > Number(balance) ? 'That is more than your balance.' : null
   const ready = Number(share) >= 0.01 && !why
 
   /** Makes the link for an approval that is already on Stellar. */
@@ -101,7 +101,7 @@ export function GiveawayMode() {
             <div className="flex items-center gap-3">
               <TokenLogo symbol={made.asset} network="Stellar" className="size-11" />
               <p className="font-display text-2xl font-semibold">
-                {made.share} {made.asset} for {made.shares} people
+                {money(made.share, made.asset)} for {made.shares} people
               </p>
             </div>
             <p className="text-sm text-dim">Post it in a group or on your status. The first {made.shares} Klyro wallets to open it get a share each. The money stays in your balance until someone claims, so leave enough there.</p>
@@ -124,14 +124,14 @@ export function GiveawayMode() {
                     <TokenLogo symbol={a} network="Stellar" className="size-9" />
                     <span className="min-w-0">
                       <span className="block text-sm font-medium">{a}</span>
-                      <span className="block truncate text-xs text-dim tabular-nums">You have {state ? +Number(state.balances[a] ?? 0).toFixed(2) : '…'}</span>
+                      <span className="block truncate text-xs text-dim tabular-nums">You have {state ? money(+Number(state.balances[a] ?? 0).toFixed(2), a) : '…'}</span>
                     </span>
                   </button>
                 ))}
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label={`${asset} each`} inputMode="decimal" placeholder="1" value={share} onChange={(e) => setShare(e.target.value.replace(/[^\d.]/g, ''))} />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <AmountField label="Each person gets" asset={asset} placeholder="1" value={share} onChange={setShare} />
               <Field label="How many people" inputMode="numeric" value={people} onChange={(e) => setPeople(e.target.value.replace(/\D/g, '').slice(0, 3))} />
             </div>
             <div className="flex gap-2">
@@ -156,10 +156,9 @@ export function GiveawayMode() {
               <p className="flex justify-between gap-3">
                 <span className="text-dim">Total if everyone claims</span>
                 <span className="font-medium tabular-nums">
-                  {total} {asset}
+                  {money(total, asset)}
                 </span>
               </p>
-              {worth.ngn !== null && Number(total) > 0 && <p className="text-right text-xs text-dim">≈ {fmtNgn(worth.ngn)}</p>}
               <p className="text-xs text-dim">Each claim adds a 0.01 USDC fee, taken with your next payment.</p>
             </div>
             <Button variant="primary" className="h-12 w-full text-base" disabled={busy || !ready} onClick={create}>

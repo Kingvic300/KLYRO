@@ -2,6 +2,8 @@
  * Payday: the last payment that came in, shared out the way its owner set. Drag the bar to choose how much waits for the
  * bank. Shares for people are sent by capped keys the owner approved; the bank share moves only with a cash-out.
  */
+import { Busy } from '../../components/Spin'
+import { AmountField } from '../../components/Money'
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
@@ -356,7 +358,7 @@ function Plan({ d, onSaved, onAdd, onCancel, onCancelAll }: { d: Payday; onSaved
       <div className="mt-5 flex flex-wrap gap-2">
         {(fresh || bank !== saved) && (
           <Button variant="primary" className="h-12 px-6" disabled={busy} why={fresh && !bank && 'Drag the handle to set a share for your bank first.'} onClick={save}>
-            {busy ? 'Saving…' : 'Save split'}
+            {busy ? <Busy>Saving…</Busy> : 'Save split'}
           </Button>
         )}
         <Button className="h-12" why={bank !== saved ? 'Save your split first.' : keep < 1 && 'Every part of the payment is taken. Lower your bank share first.'} onClick={onAdd}>
@@ -445,10 +447,10 @@ function AddPerson({ room, onClose, onDone }: { room: number; onClose: () => voi
           </span>
           <input type="range" min={1} max={Math.max(1, Math.floor(room))} value={percent} onChange={(e) => setPercent(Number(e.target.value))} className="mt-2 h-11 w-full accent-[var(--k-accent)]" />
         </label>
-        <Field label="Never more than, in 30 days" inputMode="decimal" placeholder="200" suffix="USDC" value={limit} onChange={(e) => setLimit(e.target.value.replace(/[^\d.]/g, ''))} />
+        <AmountField label="Never more than, in 30 days" asset="USDC" placeholder="200" value={limit} onChange={setLimit} />
         <p className="text-sm text-dim">Your account enforces this limit and pays nobody else with it. The share ends after 30 days unless you add it again. Each one it sends costs a small network fee, added to your next payment.</p>
         <Button variant="primary" className="h-12 w-full" disabled={busy} why={why} onClick={go}>
-          {busy ? 'Adding…' : 'Review and approve'}
+          {busy ? <Busy>Adding…</Busy> : 'Review and approve'}
         </Button>
       </div>
     </Modal>

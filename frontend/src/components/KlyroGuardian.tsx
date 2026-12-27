@@ -1,4 +1,5 @@
 /** Home's card asking every account to add Klyro as a guardian: an email, the code sent to it, then one approval. */
+import { Busy } from './Spin'
 import { useEffect, useState } from 'react'
 import { ShieldCheck, X } from 'lucide-react'
 import { emailRecovery } from '../lib/recoveryCode'
@@ -94,20 +95,20 @@ export function KlyroGuardianCard() {
         </div>
         {step === 'ask' && (
           <div className="flex flex-wrap gap-2">
-            <Button variant="primary" disabled={busy} onClick={begin}>{busy ? 'Working…' : 'Add Klyro as a guardian'}</Button>
+            <Button variant="primary" disabled={busy} onClick={begin}>{busy ? <Busy>Working…</Busy> : 'Add Klyro as a guardian'}</Button>
             <Button disabled={busy} onClick={later}>Not now</Button>
           </div>
         )}
         {step === 'email' && (
           <form className="space-y-3 sm:max-w-sm" onSubmit={(e) => (e.preventDefault(), void send())}>
             <Field label="Your email" type="email" inputMode="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
-            <Button type="submit" variant="primary" className="w-full" disabled={busy || !/^\S+@\S+\.\S+$/.test(email.trim())}>{busy ? 'Sending…' : 'Send me a code'}</Button>
+            <Button type="submit" variant="primary" className="w-full" disabled={busy || !/^\S+@\S+\.\S+$/.test(email.trim())}>{busy ? <Busy>Sending…</Busy> : 'Send me a code'}</Button>
           </form>
         )}
         {step === 'code' && (
           <form className="space-y-3 sm:max-w-sm" onSubmit={(e) => (e.preventDefault(), void verify())}>
             <Field label={`Code sent to ${email.trim()}`} inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />
-            <Button type="submit" variant="primary" className="w-full" disabled={busy || code.length !== 6}>{busy ? 'Checking…' : 'Confirm and add Klyro'}</Button>
+            <Button type="submit" variant="primary" className="w-full" disabled={busy || code.length !== 6}>{busy ? <Busy>Checking…</Busy> : 'Confirm and add Klyro'}</Button>
             <button type="button" disabled={busy} onClick={() => setStep('email')} className="text-sm text-dim underline underline-offset-4 hover:text-fg">Use another email or send a new code</button>
           </form>
         )}

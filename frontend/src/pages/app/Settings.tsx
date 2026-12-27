@@ -25,7 +25,7 @@ import { StellarError, cachedDeposit, ensureSignedIn, saveAvatar, signedInHere, 
 import { rememberAvatar, useAvatarVariant } from '../../lib/avatars'
 import { UNLOCK_PIN_DIGITS, hasUnlockPin, setUnlockPin } from '../../lib/unlockPin'
 import { pinProblem } from '../../lib/walletPin'
-import { Spin } from '../../components/Spin'
+import { Busy, Spin } from '../../components/Spin'
 
 /* ---------------------------------------------------------------- hardware passkey guide */
 
@@ -657,7 +657,7 @@ function FacePicker({ address, name, onDone }: { address: string; name: string; 
           <Shuffle className="size-4" /> More faces
         </Button>
         <Button variant="primary" className="h-12 flex-1" disabled={busy || choice === current} onClick={save}>
-          {busy ? 'Saving…' : 'Save'}
+          {busy ? <Busy>Saving…</Busy> : 'Save'}
         </Button>
       </div>
     </div>
@@ -694,7 +694,7 @@ function UnlockPinPanel({ credentialId, isSet, onChange }: { credentialId: strin
           onChange(true)
         }}
       >
-        {busy ? 'Saving…' : isSet ? 'Change PIN' : 'Set unlock PIN'}
+        {busy ? <Busy>Saving…</Busy> : isSet ? 'Change PIN' : 'Set unlock PIN'}
       </Button>
     </div>
   )

@@ -1,4 +1,5 @@
 /** Asking for developer access. Klyro reviews each request and emails an invite code. */
+import { Busy } from '../../components/Spin'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowDownToLine, Banknote, Check, Wallet } from 'lucide-react'
@@ -92,7 +93,7 @@ export default function Apply() {
         </fieldset>
         <ErrorToast message={err} title="Could not send" />
         <div>
-          <Button type="submit" variant="primary" className="h-14 w-full text-base!" why={missing} disabled={busy}>{busy ? 'Sending…' : 'Request access'}</Button>
+          <Button type="submit" variant="primary" className="h-14 w-full text-base!" why={missing} disabled={busy}>{busy ? <Busy>Sending…</Busy> : 'Request access'}</Button>
           <p className="mt-3 text-center text-sm text-dim">We only use this to review your request.</p>
         </div>
         <p className="border-t border-line pt-6 text-dim">Have an invite code? <Link to="/console?signin" className="font-medium text-fg underline decoration-line-strong decoration-1 underline-offset-4 hover:decoration-fg">Sign in and enter it</Link></p>

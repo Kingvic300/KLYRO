@@ -11,7 +11,7 @@ import { toast } from '../../components/Toast'
 import { buy, cashout, onramp, type BuyDestination, type BuyOrder, type OnrampOrder } from '../../lib/stellar'
 import { DatePicker } from '../../components/DatePicker'
 import { Select } from '../../components/Select'
-import { Spin } from '../../components/Spin'
+import { Busy, Spin } from '../../components/Spin'
 import { injectiveAddress } from '../../lib/injective'
 import { BuyElsewhere } from '../../components/BuyElsewhere'
 
@@ -259,7 +259,7 @@ export function VerifyForm({ address, onDone, onFail, className }: { address: st
         <Field label="Phone" type="tel" inputMode="tel" placeholder="08012345678" value={f.phone} onChange={set('phone')} autoComplete="tel" hint={err('phone')} />
       </div>
       <Button variant="primary" className="w-full" disabled={busy} onClick={go}>
-        {busy ? 'Verifying…' : 'Verify NIN'}
+        {busy ? <Busy>Verifying…</Busy> : 'Verify NIN'}
       </Button>
       <p className="text-xs text-dim">Nigerian rules require identity checks for naira payments. Your NIN goes to our licensed naira partner to be checked against your name. Klyro never stores your NIN or date of birth, and keeps only the last four digits of your account number.</p>
     </div>
@@ -400,7 +400,7 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
         )}
         {why && (tried || !opts.rate || (ngn > 0 && why !== 'Enter how much naira you want to pay.')) && <p className={cx('text-sm', opts.rate ? 'text-bad' : 'text-dim')}>{why}</p>}
         <Button variant="primary" className="w-full" disabled={busy || (!!dest && !why && (!quote || (dest.typed && !sendTo)))} onClick={go}>
-          {busy ? 'Getting bank details…' : 'Get bank details'}
+          {busy ? <Busy>Getting bank details…</Busy> : 'Get bank details'}
         </Button>
       </div>
     </Panel>

@@ -1,4 +1,5 @@
 /** Night guard: the hours and the total that can leave the wallet in them, and the payments waiting for the morning. */
+import { AmountField, useMoney } from './Money'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { MoonStar } from 'lucide-react'
@@ -62,6 +63,7 @@ export function NightGuardPanel() {
     })
 
   const g = q.data
+  const money = useMoney()
   return (
     <Panel label="Night guard" aside={<MoonStar className="size-3.5 text-dim" />} className="lg:col-span-2">
       <div className="space-y-4 p-5">
@@ -80,13 +82,13 @@ export function NightGuardPanel() {
             </div>
             {g.tonight && (
               <p className="rounded-xl bg-raise px-4 py-3 text-sm">
-                On until {timeOf(g.tonight.endsAt)}. ${Number(g.tonight.spentUsd)} of ${Number(saved.limitUsd)} has gone out tonight.
+                On until {timeOf(g.tonight.endsAt)}. {money(Number(g.tonight.spentUsd), 'USD')} of {money(Number(saved.limitUsd), 'USD')} has gone out tonight.
               </p>
             )}
             {g.pending && (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">
                 <span>
-                  At {timeOf(g.pending.at)}: {g.pending.on ? `${clock(g.pending.startMin)} to ${clock(g.pending.endMin)}, $${Number(g.pending.limitUsd)}` : 'night guard turns off'}.
+                  At {timeOf(g.pending.at)}: {g.pending.on ? `${clock(g.pending.startMin)} to ${clock(g.pending.endMin)}, ${money(Number(g.pending.limitUsd), 'USD')}` : 'night guard turns off'}.
                 </span>
                 <Button className="h-8 px-3 text-xs" disabled={busy} onClick={() => save(saved)}>
                   Cancel this change
@@ -96,7 +98,7 @@ export function NightGuardPanel() {
             <div className="grid gap-3 sm:grid-cols-3">
               <Field label="From" type="time" value={from} onChange={(e) => setFrom(e.target.value)} />
               <Field label="Until" type="time" value={to} onChange={(e) => setTo(e.target.value)} />
-              <Field label="Can leave in one night" inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value.replace(/[^\d.]/g, ''))} suffix="USD" />
+              <AmountField label="Can leave in one night" asset="USD" value={limit} onChange={setLimit} />
             </div>
             {g.settings?.on && (
               <Button variant="primary" className="w-full sm:w-auto" disabled={!changed || busy} onClick={() => save(typed(true))}>
@@ -110,7 +112,7 @@ export function NightGuardPanel() {
                     <TokenLogo symbol={h.asset} network="Stellar" className="size-8" />
                     <div className="min-w-0 flex-1 text-sm">
                       <p>
-                        {+h.amount} {h.asset} to {nameFor(h.to) ?? short(h.to)}
+                        {money(+h.amount, h.asset)} to {nameFor(h.to) ?? short(h.to)}
                       </p>
                       <p className="text-xs text-dim">{h.status === 'ready' ? 'Ready to send' : `Waiting until ${timeOf(h.releaseAt)}`}</p>
                     </div>

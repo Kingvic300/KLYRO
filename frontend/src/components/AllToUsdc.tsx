@@ -14,7 +14,7 @@ import { bridgeWait } from '../lib/wait'
 import { BtcSwap } from './BtcSwap'
 import { EvmPay } from './EvmPay'
 import { useFarCoins, type FarCoin } from './PayFrom'
-import { Spin } from './Spin'
+import { Busy, Spin } from './Spin'
 import { useWalletBalances } from './StarknetState'
 import { reviewStellar } from './StellarReview'
 import { SuiSend, type SuiAsset } from './SuiSend'
@@ -144,7 +144,7 @@ export function AllToUsdc({ legs, reload, onClose, className }: { legs: Leg[]; r
             {chosen.length > 0 && <p className="text-sm tabular-nums">About <b>{fmt(total.toFixed(2))} USDC</b> in all, before network fees.</p>}
             <div className="flex flex-wrap gap-2">
               <Button variant="primary" className="flex-1" disabled={loading || !chosen.length} onClick={() => setGoing(true)}>
-                {loading ? 'Getting prices…' : chosen.length ? `Move ${chosen.length} ${chosen.length === 1 ? 'coin' : 'coins'}` : 'Nothing to move'}
+                {loading ? <Busy>Getting prices…</Busy> : chosen.length ? `Move ${chosen.length} ${chosen.length === 1 ? 'coin' : 'coins'}` : 'Nothing to move'}
               </Button>
               <Button onClick={onClose}>Cancel</Button>
             </div>
@@ -196,7 +196,7 @@ function XlmStep(p: StepProps) {
   }
   return (
     <div className="space-y-2">
-      <Button variant="primary" className="w-full" disabled={busy} onClick={go}>{busy ? 'Working…' : `Review ${fmt(leg.balance)} XLM`}</Button>
+      <Button variant="primary" className="w-full" disabled={busy} onClick={go}>{busy ? <Busy>Working…</Busy> : `Review ${fmt(leg.balance)} XLM`}</Button>
       <Skip {...p} />
     </div>
   )

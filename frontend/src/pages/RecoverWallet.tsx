@@ -3,6 +3,7 @@
  * email approves it, or the guardians they chose do, from their own Klyro wallets; after the wait the owner
  * set (which the old device can cancel), this device finishes it and signs in.
  */
+import { Busy } from '../components/Spin'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, Clock, Fingerprint, KeyRound, Mail, Share2, Users } from 'lucide-react'
@@ -142,7 +143,7 @@ function EmailStart({ onStarted, link }: { onStarted: (s: Saved) => void; link?:
           </>
           )}
           <Button variant="primary" className="h-11 w-full" disabled={busy || !/^\S+@\S+\.\S+$/.test(email.trim())} onClick={send}>
-            <Fingerprint className="size-4" /> {busy ? 'Starting…' : 'Set up this device and send the code'}
+            <Fingerprint className="size-4" /> {busy ? <Busy>Starting…</Busy> : 'Set up this device and send the code'}
           </Button>
         </div>
       ) : (
@@ -150,7 +151,7 @@ function EmailStart({ onStarted, link }: { onStarted: (s: Saved) => void; link?:
           <p className="text-sm">If email recovery is on for {email.trim()}, a 6-digit code is on its way. It works for 10 minutes.</p>
           <Field label="Code from the email" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />
           <Button variant="primary" className="h-11 w-full" disabled={busy || code.length !== 6} onClick={verify}>
-            {busy ? 'Checking…' : 'Start recovery'}
+            {busy ? <Busy>Checking…</Busy> : 'Start recovery'}
           </Button>
           <div className="flex justify-between text-sm">
             <button type="button" disabled={busy} onClick={() => setAsked(null)} className="text-dim underline underline-offset-4 hover:text-fg">Cancel</button>
@@ -188,7 +189,7 @@ function Start({ onStarted }: { onStarted: (s: Saved) => void }) {
         <Field label="Your wallet" placeholder="Klyro ID or wallet address" value={who} onChange={(e) => setWho(e.target.value)} />
         <p className="text-xs text-dim">This device sets up a new sign-in. Nothing changes until your guardians approve and the waiting time you chose passes. Your old device can cancel it at any time.</p>
         <Button variant="primary" className="h-11 w-full" disabled={!who.trim() || busy} onClick={go}>
-          <Fingerprint className="size-4" /> {busy ? 'Starting…' : 'Set up this device and start'}
+          <Fingerprint className="size-4" /> {busy ? <Busy>Starting…</Busy> : 'Set up this device and start'}
         </Button>
       </div>
     </Panel>
@@ -262,7 +263,7 @@ function Progress({ s, onReset }: { s: Saved; onReset: () => void }) {
         </div>
       </Panel>
       <Button variant="primary" className="h-11 w-full" disabled={!ready || busy} onClick={finish}>
-        {busy ? 'Finishing…' : 'Finish and open my wallet'}
+        {busy ? <Busy>Finishing…</Busy> : 'Finish and open my wallet'}
       </Button>
       <button onClick={onReset} className="w-full text-center text-xs text-dim underline underline-offset-2">
         Start over with another wallet

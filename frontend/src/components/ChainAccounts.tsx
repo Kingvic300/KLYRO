@@ -1,3 +1,4 @@
+import { Busy } from './Spin'
 import { useEffect, useState } from 'react'
 import { KeyRound, Layers } from 'lucide-react'
 import { Button, CopyText, Dot, Panel, SkeletonPanel, cx } from './ui'
@@ -43,7 +44,7 @@ export function ChainAccounts({ className }: { className?: string }) {
                 .finally(() => setBusy(false))
             }}
           >
-            {busy ? 'Waiting for your fingerprint or face…' : 'Show my accounts'}
+            {busy ? <Busy>Waiting for your fingerprint or face…</Busy> : 'Show my accounts'}
           </Button>
         </div>
       </Panel>

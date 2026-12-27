@@ -1,4 +1,5 @@
 /** Reviews and sends one payment from the wallet's own Base, Monad or Ethereum account, on that network. Used by Send. */
+import { Approx } from './Money'
 import { useEffect, useState } from 'react'
 import { evmWallet, sendEvm, type EvmAsset, type EvmNetwork, type EvmPrepared } from '../lib/stellar'
 import { useStore } from '../lib/store'
@@ -47,10 +48,10 @@ export function EvmPay({ network, to, asset, amount, forWhom, onSent, onCancel }
           <SkeletonLines lines={3} />
         ) : (
           <>
-            <p className="font-medium">{review.preview.title}</p>
+            <p className="font-medium">{review.preview.title} <Approx amount={amount} symbol={asset === 'USDC' ? 'USDC' : network.native} /></p>
             {forWhom ? <p>{forWhom}</p> : <p className="font-mono text-xs break-all">{to}</p>}
             <p className="text-dim">
-              Network fee: {review.preview.fee.amount} {review.preview.fee.asset} (about ${review.preview.fee.usd.toFixed(review.preview.fee.usd < 0.1 ? 3 : 2)}), on top of the amount.
+              Network fee: {review.preview.fee.amount} {review.preview.fee.asset} <Approx amount={review.preview.fee.usd} symbol="USD" className="text-sm" />, on top of the amount.
             </p>
             {review.preview.risks.map((r) => (
               <p key={r.code} className={r.level === 'block' ? 'text-bad' : 'text-warn'}>

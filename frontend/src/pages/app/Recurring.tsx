@@ -1,4 +1,6 @@
 /** Automations page: scheduled payments and rules. */
+import { Busy } from '../../components/Spin'
+import { AmountField, useMoney } from '../../components/Money'
 import { useState } from 'react'
 import { CalendarClock, Pause } from 'lucide-react'
 import { reviewStellar } from '../../components/StellarReview'
@@ -60,6 +62,7 @@ function Tabs() {
 }
 
 function Inner() {
+  const money = useMoney()
   const address = useStore((s) => s.stellar!.address)
   const list = usePrivate((a) => stellar.recurring(a))
   const [to, setTo] = useState('')
@@ -86,10 +89,7 @@ function Inner() {
             hint={payeeError ? <span className="text-bad">{payeeError}</span> : payee ? `Pays ${payee.name ? `${payee.name}, ` : ''}${short(payee.address)}` : undefined}
           />
           <Field label="Name" placeholder="Rent, Netflix, allowance" value={label} onChange={(e) => setLabel(e.target.value)} />
-          <div className="grid grid-cols-[1fr_auto] items-end gap-2">
-            <Field label="Amount each time" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} />
-            <AssetPicker value={asset} onChange={setAsset} className="mb-1 h-10 px-4" />
-          </div>
+          <AmountField label="Amount each time" asset={asset} value={amount} onChange={setAmount} picker={<AssetPicker value={asset} onChange={setAsset} className="px-2.5 py-0.5" />} />
           <div className="flex flex-wrap gap-2">
             {EVERY.map((e) => (
               <button key={e.secs} onClick={() => setEvery(e.secs)} className={`rounded-full border px-3 py-1.5 text-sm ${every === e.secs ? 'border-acid bg-acid/15 text-acid-ink' : 'border-line text-dim'}`}>
@@ -99,7 +99,7 @@ function Inner() {
           </div>
           <Field label="For how many days (max 30)" inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value.replace(/\D/g, ''))} />
           <p className="text-xs text-dim">
-            {runs} payment{runs === 1 ? '' : 's'}, at most {total ?? '0'} {asset} in total. After {days} days the key expires; schedule it again to continue.
+            {runs} payment{runs === 1 ? '' : 's'}, at most {money(total ?? '0', asset)} in total. After {days} days the key expires; schedule it again to continue.
           </p>
           <Button
             variant="primary"
@@ -135,7 +135,7 @@ function Inner() {
               }
             }}
           >
-            {busy ? 'Scheduling…' : 'Review and schedule'}
+            {busy ? <Busy>Scheduling…</Busy> : 'Review and schedule'}
           </Button>
         </div>
       </Panel>
@@ -152,7 +152,7 @@ function Inner() {
               <li key={r.id} className="flex items-center justify-between gap-3 px-5 py-3">
                 <div className="min-w-0 text-sm">
                   <p>
-                    {r.label ?? short(r.to)}, {r.amount} {r.asset}
+                    {r.label ?? short(r.to)}, {money(r.amount, r.asset)}
                   </p>
                   <p className="text-xs text-dim">
                     {r.active ? `Next ${until(new Date(r.nextAt).getTime())}, ${r.runs} paid` : `Stopped, ${r.runs} paid`}
@@ -166,7 +166,7 @@ function Inner() {
                     onClick={() =>
                       setCancelling({
                         title: 'Cancel this schedule?',
-                        what: `${r.amount} ${r.asset} to ${r.label ?? short(r.to)}`,
+                        what: `${money(r.amount, r.asset)} to ${r.label ?? short(r.to)}`,
                         note: 'No more payments run. You then approve removing its key with your fingerprint or face.',
                         run: async () => {
                           await stellar.stopRecurring(address, r.id)

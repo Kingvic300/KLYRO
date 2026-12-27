@@ -1,4 +1,5 @@
 /** Making an app, and the keys it gives you, shown once. */
+import { Busy } from '../../components/Spin'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Check, Copy } from 'lucide-react'
@@ -47,7 +48,7 @@ export function NewApp({ first, onCreated }: { first: boolean; onCreated: (k: Fr
           <Field label="App name" placeholder="Chess Arena" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} hint="People see this name when they pay." />
           <Field label="Webhook URL (optional)" placeholder="https://chess.example/klyro" inputMode="url" value={hook} onChange={(e) => setHook(e.target.value)} hint="Klyro calls it when money moves. You can add it later." />
           <div className="flex flex-wrap gap-2 pt-2">
-            <Button type="submit" variant="primary" className="h-12 px-7 text-base!" disabled={busy || !ready}>{busy ? 'Making it…' : 'Create app'}</Button>
+            <Button type="submit" variant="primary" className="h-12 px-7 text-base!" disabled={busy || !ready}>{busy ? <Busy>Making it…</Busy> : 'Create app'}</Button>
             {!first && <Button type="button" variant="quiet" className="h-12" onClick={() => go('/console')}>Cancel</Button>}
           </div>
         </div>

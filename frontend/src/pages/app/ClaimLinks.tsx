@@ -1,4 +1,5 @@
 /** Sending money as a link anyone can claim once: pick the asset, share the link, cancel it until it is claimed. */
+import { AmountPad, Money, useMoney } from '../../components/Money'
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Gift, Link2, X } from 'lucide-react'
@@ -17,7 +18,7 @@ import { newSuiLink, suiClaimUrl } from '../../lib/suiLink'
 import { evmClaimUrl, newEvmLink } from '../../lib/evmLink'
 import { cancelEvmLink, evmLinks, newStellarSessionKey, signSuiTransfer, sui, type Asset, type EvmLinkItem, type EvmNetwork, type SuiLinkItem } from '../../lib/stellar'
 import { getState, setState, useStore, type ClaimLink } from '../../lib/store'
-import { fmtNgn, useWorth } from '../../lib/worth'
+import { maxSpend } from '../../lib/max'
 
 const DAYS = [1, 7, 30] as const
 /** The contract allows 30 days; keep an hour of margin for clock drift. */
@@ -77,7 +78,7 @@ function OneLink() {
     ...(evmHome?.canSend ? evmHome.networks.flatMap(({ net, balances }) => ['USDC', net.native].map((symbol) => ({ chain: 'evm' as const, network: net.name, symbol, balance: balances[symbol] ?? '0', evm: net }))) : []),
   ]
   const coin = coins.find((c) => `${c.network}-${c.symbol}` === pick) ?? coins[0]!
-  const worth = useWorth({ [coin.symbol]: Number(amount) || 0 })
+  const money = useMoney()
   const tooMuch = coin.balance !== undefined && Number(amount) > Number(coin.balance)
 
   const keep = (l: ClaimLink) => setState((s) => ({ ...s, claimLinks: [l, ...s.claimLinks.filter((x) => x.key !== l.key)].slice(0, 50) }))
@@ -121,7 +122,7 @@ function OneLink() {
               <div className="flex items-center gap-3">
                 <TokenLogo symbol={made.asset} network={networkOf(made)} className="size-11" />
                 <p className="font-display text-2xl font-semibold">
-                  {made.amount} {made.asset} link ready
+                  {money(made.amount, made.asset)} link ready
                 </p>
               </div>
               <p className="text-sm text-dim">
@@ -184,19 +185,7 @@ function OneLink() {
                   })}
                 </div>
               </div>
-              <div className="flex items-baseline gap-3">
-                <input
-                  data-amount
-                  inputMode="decimal"
-                  aria-label={`Amount in ${coin.symbol}`}
-                  value={amount}
-                  onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))}
-                  placeholder="0.00"
-                  className="w-full min-w-0 bg-transparent font-display text-5xl font-semibold tracking-tight placeholder:text-faint focus:outline-none"
-                />
-                <span className="shrink-0 text-lg text-dim">{coin.symbol}</span>
-              </div>
-              {worth.ngn !== null && Number(amount) > 0 && <p className="text-xs text-dim">≈ {fmtNgn(worth.ngn)}</p>}
+              <AmountPad asset={coin.symbol} value={amount} onChange={setAmount} have={coin.balance ?? null} most={maxSpend(coin.balance ?? '0', coin.symbol, coin.chain === 'evm' ? coin.evm?.id : coin.chain)} />
               <Field label="Message (optional)" placeholder="Happy birthday!" maxLength={80} value={note} onChange={(e) => setNote(e.target.value)} />
               {coin.chain === 'stellar' ? (
                 <div>
@@ -315,7 +304,7 @@ function MyLinks({ address, links, onSui, onEvm, changed }: { address: string; l
               <TokenLogo symbol={l.asset} network={l.sui ? 'Sui' : (l.evm?.networkName ?? 'Stellar')} className="size-9" />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-medium">
-                  {l.amount} {l.asset}
+                  <Money amount={l.amount} symbol={l.asset} />
                   {l.note ? <span className="font-normal text-dim">, {l.note}</span> : null}
                 </span>
                 <span className={cx('block text-xs', l.state === 'claimed' ? 'text-mint' : 'text-dim')}>

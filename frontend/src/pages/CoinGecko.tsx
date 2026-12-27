@@ -1,3 +1,4 @@
+import { Busy } from '../components/Spin'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { Activity, ExternalLink } from 'lucide-react'
@@ -279,7 +280,7 @@ function TryIt() {
       <form onSubmit={go} className="flex flex-col gap-2 p-5 sm:flex-row">
         <input value={mint} onChange={(e) => setMint(e.target.value)} placeholder="Paste a token address (mint)" aria-label="Token address" className="h-11 flex-1 rounded-xl border border-line bg-transparent px-3 font-mono text-sm" />
         <button ref={btn} disabled={busy} className="h-11 rounded-full bg-acid px-5 text-sm font-semibold text-on-acid disabled:opacity-60">
-          {busy ? 'Asking CoinGecko…' : 'Check'}
+          {busy ? <Busy>Asking CoinGecko…</Busy> : 'Check'}
         </button>
       </form>
       {error && <p className="px-5 pb-4 text-sm text-bad">{error}</p>}

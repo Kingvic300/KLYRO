@@ -103,7 +103,7 @@ export interface State {
   /** Claim links made on this device. The secret is kept so the link can be shared again. */
   claimLinks: ClaimLink[]
   /** The unit last used to type a payment amount. */
-  payUnit: 'asset' | 'NGN'
+  amountUnit: 'asset' | 'NGN'
   /** Bills split on this device: one payment request per person. */
   splits: Split[]
   /** Saved bills to pay again in one tap. */
@@ -191,7 +191,7 @@ const initial: State = {
   netWorth: [],
   stellarContacts: [],
   claimLinks: [],
-  payUnit: 'asset',
+  amountUnit: 'NGN',
   splits: [],
   billers: [],
 }

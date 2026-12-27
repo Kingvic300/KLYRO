@@ -1,3 +1,4 @@
+import { Busy } from './Spin'
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
@@ -76,7 +77,7 @@ export function HandoffApprover() {
             </p>
             <div className="mt-6 grid gap-2">
               <Button variant="primary" className="h-12 w-full" disabled={busy} onClick={approve}>
-                <Fingerprint className="size-5" /> {busy ? 'Confirm with your fingerprint or face…' : 'Approve'}
+                <Fingerprint className="size-5" /> {busy ? <Busy>Confirm with your fingerprint or face…</Busy> : 'Approve'}
               </Button>
               <Button className="h-12 w-full" disabled={busy} onClick={done}>
                 Not me, cancel

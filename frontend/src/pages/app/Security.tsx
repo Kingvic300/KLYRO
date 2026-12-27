@@ -1,4 +1,6 @@
 /** Security page: limits, allowlist, lock, devices, app sessions, sign-in keys, guardians and activity. */
+import { Busy } from '../../components/Spin'
+import { AmountField, useMoney } from '../../components/Money'
 import { TokenLogo } from '../../components/TokenLogo'
 import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useParams } from 'react-router-dom'
@@ -149,6 +151,7 @@ function LockPanel({ state, act }: { state: AccountState; act: Act }) {
 }
 
 function LimitsPanel({ state, act }: { state: AccountState; act: Act }) {
+  const money = useMoney()
   const [asset, setAsset] = useState<Asset>('USDC')
   const cur = state.limits[asset]
   const [perTx, setPerTx] = useState('')
@@ -173,7 +176,7 @@ function LimitsPanel({ state, act }: { state: AccountState; act: Act }) {
             <div className="flex justify-between text-xs text-dim">
               <span>Sent today</span>
               <span className="font-mono">
-                {cur.spentToday} / {cur.daily} {asset}
+                {money(cur.spentToday, asset)} of {money(cur.daily, asset)}
               </span>
             </div>
             <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-raise">
@@ -184,8 +187,8 @@ function LimitsPanel({ state, act }: { state: AccountState; act: Act }) {
           <p className="text-sm text-warn">No {asset} limit. Any key that can sign could send it all.</p>
         )}
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Per transfer" inputMode="decimal" value={perTx} onChange={(e) => setPerTx(e.target.value.replace(/[^\d.]/g, ''))} suffix={asset} />
-          <Field label="Per day (UTC)" inputMode="decimal" value={daily} onChange={(e) => setDaily(e.target.value.replace(/[^\d.]/g, ''))} suffix={asset} />
+          <AmountField label="Per transfer" asset={asset} value={perTx} onChange={setPerTx} />
+          <AmountField label="Per day (UTC)" asset={asset} value={daily} onChange={setDaily} />
         </div>
         <div className="flex gap-2">
           <Button variant="primary" className="flex-1" disabled={!valid} onClick={() => act({ type: 'set_limit', asset, perTx, daily })}>
@@ -307,6 +310,7 @@ function DevicesPanel({ state, act, missing, onSynced }: { state: AccountState; 
 }
 
 function SessionsPanel({ act }: { act: Act }) {
+  const money = useMoney()
   const tl = usePrivate((a) => stellar.timeline(a, 'session'))
   const [label, setLabel] = useState('')
   const [asset, setAsset] = useState<Asset>('USDC')
@@ -340,7 +344,7 @@ function SessionsPanel({ act }: { act: Act }) {
                 <div className="min-w-0 text-sm">
                   <p>{v.label}</p>
                   <p className="text-xs text-dim">
-                    up to {v.limit} {v.asset}, ends {new Date(v.expiresAt * 1000).toLocaleString()}
+                    up to {money(v.limit, v.asset)}, ends {new Date(v.expiresAt * 1000).toLocaleString()}
                   </p>
                 </div>
                 <Button variant="danger" className="h-8 px-3 text-xs" onClick={async () => (await act({ type: 'revoke_session', sessionKey: k })) && tl.reload()}>
@@ -352,7 +356,7 @@ function SessionsPanel({ act }: { act: Act }) {
         )}
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="App name" placeholder="Chess game" value={label} onChange={(e) => setLabel(e.target.value)} />
-          <Field label="Can spend up to" inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value.replace(/[^\d.]/g, ''))} suffix={<AssetPicker value={asset} onChange={setAsset} className="px-2.5 py-0.5" />} />
+          <AmountField label="Can spend up to" asset={asset} value={limit} onChange={setLimit} picker={<AssetPicker value={asset} onChange={setAsset} className="px-2.5 py-0.5" />} />
           <Field label="For (hours, max 720)" inputMode="numeric" value={hours} onChange={(e) => setHours(e.target.value.replace(/\D/g, ''))} />
           <Field label="Only to (optional)" placeholder="G… or C…" value={recipient} onChange={(e) => setRecipient(e.target.value)} hint={!okRecipient ? 'Not a valid address.' : undefined} />
         </div>
@@ -596,6 +600,7 @@ export function Timeline() {
  * an expiry) the phone approves once, spent here with a PIN. Only shown on such computers.
  */
 function WalletPinPanel({ act }: { act: Act }) {
+  const money = useMoney()
   const address = myAddress()
   const [show, setShow] = useState(false)
   const [w, setW] = useState(() => walletPin(address))
@@ -677,7 +682,7 @@ function WalletPinPanel({ act }: { act: Act }) {
               ) : (
                 <>
                   <p className="font-medium">
-                    {left === null ? '…' : left.toFixed(2).replace(/\.?0+$/, '')} of {w.limit} {w.asset} left
+                    {left === null ? '…' : money(left.toFixed(2).replace(/\.?0+$/, ''), w.asset)} of {money(w.limit, w.asset)} left
                   </p>
                   <p className="text-dim">Pays from this computer with your PIN until {new Date(w.expiresAt * 1000).toLocaleDateString()}. Bigger payments go to your phone.</p>
                 </>
@@ -724,11 +729,11 @@ function WalletPinPanel({ act }: { act: Act }) {
                   <Segmented value={asset} onChange={setAsset} options={[{ value: 'USDC', label: 'USDC', icon: <TokenLogo symbol="USDC" className="size-4" /> }, { value: 'XLM', label: 'XLM', icon: <TokenLogo symbol="XLM" className="size-4" /> }]} />
                   <Segmented value={days} onChange={setDays} options={[{ value: 7, label: '7 days' }, { value: 30, label: '30 days' }]} />
                 </div>
-                <Field label="Up to" inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value.replace(/[^\d.]/g, ''))} suffix={asset} />
+                <AmountField label="Up to" asset={asset} value={limit} onChange={setLimit} />
                 <div className="flex flex-wrap gap-2">
                   {(asset === 'USDC' ? ['10', '25', '50', '100'] : ['50', '100', '250', '500']).map((v) => (
                     <button key={v} type="button" onClick={() => setLimit(v)} className={cx('h-8 rounded-full border px-3 text-xs font-medium transition-colors', limit === v ? 'border-acid-ink bg-acid/15 text-fg' : 'border-line text-dim hover:border-line-strong hover:text-fg')}>
-                      {v} {asset}
+                      {money(v, asset)}
                     </button>
                   ))}
                 </div>
@@ -877,7 +882,7 @@ function TapToPayPanel({ act }: { act: Act }) {
             </div>
             {per > total && <p className="text-xs text-warn">The total is smaller than one payment.</p>}
             <Button variant="primary" disabled={busy || !rate || per > total} onClick={turnOn}>
-              <Zap className="size-4" /> {busy ? 'Confirm with your fingerprint or face…' : rate ? `Turn on (≈ ${usdc(total)} USDC allowance)` : 'Loading the naira rate…'}
+              <Zap className="size-4" /> {busy ? <Busy>Confirm with your fingerprint or face…</Busy> : rate ? `Turn on (≈ ${usdc(total)} USDC allowance)` : 'Loading the naira rate…'}
             </Button>
           </div>
         )}

@@ -1,4 +1,6 @@
 /** Swapping between tokens in the wallet, or into a token on another chain. */
+import { Busy } from '../../components/Spin'
+import { Approx } from '../../components/Money'
 import { useBackToClose } from '../../lib/backToClose'
 import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { NetworkLogo, TokenLogo, hasTokenLogo } from '../../components/TokenLogo'
@@ -281,7 +283,7 @@ function TokenSheet({ side, current, tokens, held = [], onHeld, btcHeld, onBtc, 
 }
 
 /** `onMax`: the balance becomes a button that puts all of it in. */
-export function Side({ label, asset, value, balance, dark, onPick, onMax }: { label: string; asset: string; value: ReactNode; balance?: string; dark?: boolean; onPick?: () => void; onMax?: () => void }) {
+export function Side({ label, asset, value, balance, dark, onPick, onMax, amount }: { /** What the big number is, to show it in naira. */ amount?: number | string; label: string; asset: string; value: ReactNode; balance?: string; dark?: boolean; onPick?: () => void; onMax?: () => void }) {
   return (
     <div className={cx('rounded-card p-5 sm:p-6', dark ? 'theme-dark bg-panel text-fg' : 'bg-raise')}>
       <div className="flex items-center justify-between gap-3">
@@ -310,6 +312,7 @@ export function Side({ label, asset, value, balance, dark, onPick, onMax }: { la
           {onPick && <ChevronDown className="size-4 text-dim" />}
         </button>
       </div>
+      {amount !== undefined && <Approx amount={amount} symbol={asset} className="mt-1 block text-sm" />}
     </div>
   )
 }
@@ -705,6 +708,7 @@ function StellarSwap() {
           <Side
             label="You pay"
             asset={from}
+            amount={amount}
             onPick={() => setPicking('pay')}
             balance={side?.[from]}
             onMax={have !== undefined && maxFor(have) > 0 ? () => setAmount(String(maxFor(have))) : undefined}
@@ -735,6 +739,7 @@ function StellarSwap() {
             dark
             label="You receive"
             asset={dest ? dest.symbol : to}
+            amount={dest ? (crossQuote?.amountOut ?? 0) : (quote?.amountOut ?? 0)}
             onPick={() => setPicking('receive')}
             balance={dest ? undefined : side?.[to]}
             value={
@@ -777,7 +782,7 @@ function StellarSwap() {
           {err && <p className="mt-4 rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">{err}</p>}
           {over && <p className="mt-4 rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">{keepsFee ? `Keep a little ${from} for the fee: swap at most ${most} ${from}.` : `You have ${have} ${from}.`}</p>}
           <Button variant="primary" disabled={sending} why={!(Number(amount) > 0) ? 'Enter an amount.' : over ? (keepsFee ? `Keep a little ${from} for the fee: swap at most ${most}.` : `You have ${have} ${from}.`) : dest && (!dest.to || badInj) ? `Paste a ${dest.chainName} address.` : dest ? (crossQuote ? null : err || 'Getting a price…') : !quote ? err || 'Getting a price…' : null} onClick={go} className="mt-6 h-13 w-full text-base">
-            {sending ? 'Working…' : 'Review swap'}
+            {sending ? <Busy>Working…</Busy> : 'Review swap'}
           </Button>
           {dest && !dest.own && (
             <p className="mt-4 rounded-xl bg-warn/10 px-4 py-3 text-xs leading-relaxed text-warn">

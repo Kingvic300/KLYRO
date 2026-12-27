@@ -7,7 +7,7 @@ import { evmDevices, type OwnersPrepared } from '../lib/recoveryCode'
 import { btc, evmWallet, gnoWallet, myAddress, signSuiTransfer, sui, type Device, type EvmNetwork } from '../lib/stellar'
 import { useStore } from '../lib/store'
 import { reasonOf } from './RecoveryCode'
-import { Spin } from './Spin'
+import { Busy, Spin } from './Spin'
 import { SignInPrompt, usePrivate } from './StellarGate'
 import { toast } from './Toast'
 import { NetworkLogo } from './TokenLogo'
@@ -117,7 +117,7 @@ export function DeviceNetworksPanel({ devices }: { devices: Device[] }) {
                 const p = await sui.keep(wallet, me!.publicKey)
                 if (p.done) return home.reload()
                 setKeeping(p)
-              })}>{busy === 'sui' ? 'Wait…' : 'Update'}</Button>
+              })}>{busy === 'sui' ? <Busy>Wait…</Busy> : 'Update'}</Button>
             </Row>
           ) : d.sui ? (
             <Row network="Sui" name="Sui" note={all} ok />
@@ -135,7 +135,7 @@ export function DeviceNetworksPanel({ devices }: { devices: Device[] }) {
                   const p = await evmDevices.prepare(wallet, net.id)
                   if (p.done) return home.reload()
                   setReview({ p, net })
-                })}>{busy === net.id ? 'Wait…' : 'Update'}</Button>
+                })}>{busy === net.id ? <Busy>Wait…</Busy> : 'Update'}</Button>
               </Row>
             )
           })}

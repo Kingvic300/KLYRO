@@ -2,6 +2,7 @@
  * Delete my Klyro account: send everything the wallet holds out, each asset to the address the
  * owner enters for it, then erase the account.
  */
+import { Busy } from '../../components/Spin'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion } from 'motion/react'
@@ -128,7 +129,7 @@ function SweepRow({ h, onDone }: { h: Holding; onDone: () => void }) {
       />
       {!starknetHere && target.startsWith('G') && <Field label="Memo (if the exchange gave you one)" placeholder="Optional" value={memo} onChange={(e) => setMemo(e.target.value.replace(/\D/g, '').slice(0, 20))} inputMode="numeric" />}
       <Button variant="primary" className="h-10 w-full" disabled={!valid || busy} onClick={send}>
-        <ArrowUpRight className="size-4" /> {busy ? 'Sending…' : `Send all ${h.asset}`}
+        <ArrowUpRight className="size-4" /> {busy ? <Busy>Sending…</Busy> : `Send all ${h.asset}`}
       </Button>
     </li>
   )
@@ -167,7 +168,7 @@ function Remove({ ready, why }: { ready: boolean; why: string[] }) {
       )}
       <Field label='Type DELETE to confirm' value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" disabled={!ready} />
       <Button variant="danger" className="h-11 w-full" disabled={!ready || typed.trim() !== 'DELETE' || busy} onClick={del}>
-        <Trash2 className="size-4" /> {busy ? 'Deleting…' : 'Delete my Klyro account'}
+        <Trash2 className="size-4" /> {busy ? <Busy>Deleting…</Busy> : 'Delete my Klyro account'}
       </Button>
     </div>
   )

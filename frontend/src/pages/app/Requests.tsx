@@ -1,4 +1,5 @@
 /** Request money: payment links, and asking another Klyro wallet directly. */
+import { AmountField, useMoney } from '../../components/Money'
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import QRCode from 'qrcode'
@@ -41,6 +42,7 @@ const itemTotal = (items: Item[]) => items.reduce((a, i) => a + (Number(i.qty) |
 const statusTone: Record<PayRequest['status'], 'acid' | 'warn' | 'bad' | 'dim'> = { paid: 'acid', open: 'warn', pending: 'warn', failed: 'bad', expired: 'dim', refunded: 'dim', declined: 'bad', cancelled: 'dim' }
 
 function RequestsInner() {
+  const money = useMoney()
   const address = useStore((s) => s.stellar!.address)
   const [asset, setAsset] = useState<Asset>('USDC')
   const [amount, setAmount] = useState('')
@@ -108,7 +110,7 @@ function RequestsInner() {
                 <div key={i} className="grid grid-cols-[1fr_4rem_6rem_auto] items-center gap-2">
                   <input aria-label="Item" placeholder="Item" value={it.what} onChange={(e) => setItems(items.map((x, j) => (j === i ? { ...x, what: e.target.value } : x)))} className="h-9 rounded-lg border border-line bg-ink px-2 text-sm" />
                   <input aria-label="Quantity" inputMode="decimal" value={it.qty} onChange={(e) => setItems(items.map((x, j) => (j === i ? { ...x, qty: e.target.value.replace(/[^\d.]/g, '') } : x)))} className="h-9 rounded-lg border border-line bg-ink px-2 text-right font-mono text-sm" />
-                  <input aria-label="Price each" placeholder="Price" inputMode="decimal" value={it.price} onChange={(e) => setItems(items.map((x, j) => (j === i ? { ...x, price: e.target.value.replace(/[^\d.]/g, '') } : x)))} className="h-9 rounded-lg border border-line bg-ink px-2 text-right font-mono text-sm" />
+                  <input aria-label="Price each" placeholder={asset} inputMode="decimal" value={it.price} onChange={(e) => setItems(items.map((x, j) => (j === i ? { ...x, price: e.target.value.replace(/[^\d.]/g, '') } : x)))} className="h-9 rounded-lg border border-line bg-ink px-2 text-right font-mono text-sm" />
                   <button type="button" aria-label="Remove item" disabled={items.length === 1} onClick={() => setItems(items.filter((_, j) => j !== i))} className="grid size-8 place-items-center rounded-full text-dim hover:text-bad disabled:opacity-30">
                     <Trash2 className="size-3.5" />
                   </button>
@@ -119,15 +121,12 @@ function RequestsInner() {
                   <Plus className="size-3.5" /> Add item
                 </button>
                 <span className="text-sm font-medium tabular-nums">
-                  Total {total.toLocaleString(undefined, { maximumFractionDigits: 7 })} {asset}
+                  Total {money(+total.toFixed(7), asset)}
                 </span>
               </div>
             </div>
           )}
-          <div className="grid grid-cols-[1fr_auto] items-end gap-2">
-            <Field label="Amount (leave empty to let them choose)" inputMode="decimal" value={amount} readOnly={invoice} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} />
-            <AssetPicker value={asset} onChange={setAsset} className="mb-1 h-10 px-4" />
-          </div>
+          <AmountField label="Amount (leave empty to let them choose)" asset={asset} value={amount} readOnly={invoice} onChange={setAmount} picker={<AssetPicker value={asset} onChange={setAsset} className="px-2.5 py-0.5" />} />
           <Field label="What for" placeholder="Lunch on Friday" maxLength={80} value={memo} onChange={(e) => setMemo(e.target.value)} />
           <Field label="Message to send with the link (optional)" placeholder="Hi, here's the link for Friday's lunch" maxLength={300} value={message} onChange={(e) => setMessage(e.target.value)} />
           <Field
@@ -252,7 +251,7 @@ function RequestsInner() {
               <li key={r.id} className="flex items-center justify-between gap-3 px-5 py-3">
                 <div className="min-w-0">
                   <p className="text-sm">
-                    {r.amount ?? 'Any amount'} {r.asset}
+                    {r.amount ? money(r.amount, r.asset) : `Any amount of ${r.asset}`}
                     {r.memo && <span className="text-dim">, {r.memo}</span>}
                   </p>
                   <p className="flex items-center gap-1 text-xs text-dim">
@@ -272,7 +271,7 @@ function RequestsInner() {
                       onClick={() =>
                         setCancelling({
                           title: 'Cancel this request?',
-                          what: `${r.amount ?? 'Any amount'} ${r.asset}`,
+                          what: r.amount ? money(r.amount, r.asset) : `Any amount of ${r.asset}`,
                           note: 'The link stops working and nobody can pay it.',
                           run: async () => {
                             await ensureSignedIn()
@@ -327,6 +326,7 @@ function PriceList({ onCharge }: { onCharge: (name: string, price: string, asset
       return []
     }
   })
+  const money = useMoney()
   const [name, setName] = useState('')
   const [price, setPrice] = useState('')
   const save = (l: typeof list) => (setList(l), localStorage.setItem('klyro.priceList', JSON.stringify(l)))
@@ -335,7 +335,7 @@ function PriceList({ onCharge }: { onCharge: (name: string, price: string, asset
       <div className="p-5">
         <p className="text-sm text-dim">Save what you sell. Tap a product to make a payment link and QR code for it. Kept on this device.</p>
         <form
-          className="mt-3 grid grid-cols-[1fr_7rem_auto] items-end gap-2"
+          className="mt-3 grid items-start gap-3 sm:grid-cols-[1fr_14rem_auto]"
           onSubmit={(e) => {
             e.preventDefault()
             if (!name.trim() || !(Number(price) > 0)) return
@@ -345,8 +345,8 @@ function PriceList({ onCharge }: { onCharge: (name: string, price: string, asset
           }}
         >
           <Field label="Product" placeholder="Jollof rice" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />
-          <Field label="Price (USDC)" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value.replace(/[^\d.]/g, ''))} />
-          <Button type="submit" className="mb-0.5" disabled={!name.trim() || !(Number(price) > 0)}>
+          <AmountField label="Price" asset="USDC" value={price} onChange={setPrice} />
+          <Button type="submit" className="sm:mt-6" disabled={!name.trim() || !(Number(price) > 0)}>
             <Plus className="size-4" /> Add
           </Button>
         </form>
@@ -357,7 +357,7 @@ function PriceList({ onCharge }: { onCharge: (name: string, price: string, asset
                 <button className="min-w-0 flex-1 text-left" onClick={() => onCharge(p.name, p.price, p.asset)}>
                   <span className="block truncate text-sm font-medium">{p.name}</span>
                   <span className="block text-xs text-dim tabular-nums">
-                    {p.price} {p.asset}, tap to charge
+                    {money(p.price, p.asset)}, tap to charge
                   </span>
                 </button>
                 <button aria-label={`Remove ${p.name}`} onClick={() => save(list.filter((_, j) => j !== i))} className="grid size-8 place-items-center rounded-full text-dim hover:text-bad">

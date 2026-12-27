@@ -1,3 +1,4 @@
+import { Busy } from './Spin'
 import { useState } from 'react'
 import { Button, Panel } from './ui'
 import { toast } from './Toast'
@@ -37,7 +38,7 @@ export function MakeBitcoin({ onDone, onBack }: { onDone: (address: string) => v
         {error && <p className="rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">{error}</p>}
         <div className="flex gap-3">
           <Button variant="primary" disabled={busy || !device.ok} onClick={make} className="h-12 flex-1">
-            {busy ? 'Working…' : 'Make my Bitcoin wallet'}
+            {busy ? <Busy>Working…</Busy> : 'Make my Bitcoin wallet'}
           </Button>
           <Button onClick={onBack} className="h-12">Back</Button>
         </div>

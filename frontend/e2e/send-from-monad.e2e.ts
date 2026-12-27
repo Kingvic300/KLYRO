@@ -81,7 +81,7 @@ try {
       localStorage.setItem('klyro.tour.done', '1')
       localStorage.setItem(`klyro.wrappedHidden.${new Date().getFullYear()}`, '1')
       localStorage.setItem('klyro.stellarToken', JSON.stringify({ token: 't', exp: Date.now() + 3_600_000, address: wallet }))
-      localStorage.setItem('klyro.v1', JSON.stringify({ account: { passkey: { kind: 'webauthn', credentialId: 'AAAA', publicKey: 'AAAA', publicKeySpki: '', rpId: 'localhost', label: 'Ada', createdAt: 1, signCount: 0 }, address: '11111111111111111111111111111111', bump: 255, vault: '11111111111111111111111111111111', createdAt: 1 }, stellar: { address: wallet, createdAt: 1 }, locked: false, unlockedAt: Date.now() }))
+      localStorage.setItem('klyro.v1', JSON.stringify({ amountUnit: 'asset', account: { passkey: { kind: 'webauthn', credentialId: 'AAAA', publicKey: 'AAAA', publicKeySpki: '', rpId: 'localhost', label: 'Ada', createdAt: 1, signCount: 0 }, address: '11111111111111111111111111111111', bump: 255, vault: '11111111111111111111111111111111', createdAt: 1 }, stellar: { address: wallet, createdAt: 1 }, locked: false, unlockedAt: Date.now() }))
     }, WALLET)
     const page = await ctx.newPage()
     page.on('pageerror', (e) => console.log('[pageerror]', e.message))
@@ -94,7 +94,7 @@ try {
     await page.getByLabel('Amount').fill('25')
     await shot('monad-form')
     bridged = 0
-    await page.getByRole('button', { name: 'Send 25 MON' }).click()
+    await page.getByRole('button', { name: 'Send ₦313 (25 MON)' }).click()
     const yes = page.getByRole('button', { name: /^(yes|send|continue)/i })
     await Promise.race([yes.first().waitFor(), page.getByText('Network fee: 0.1 MON').waitFor()])
     if (!(await page.getByText('Network fee: 0.1 MON').count())) await yes.first().click()
@@ -107,12 +107,12 @@ try {
     await page.getByText(/This is your own Monad wallet/).waitFor()
     // To Injective: the only network offered, and the 0x form of the address is what is sent to.
     await page.goto(`/app/pay?to=${INJ}`)
-    await page.getByText(/They get USDC on Injective, not INJ/).waitFor()
+    await page.getByText(/They get USDC on Injective\. To send INJ/).waitFor()
     await page.getByLabel('Amount').fill('5')
     await page.getByText('5.105 USDC').waitFor()
     await shot('injective')
     crossed.length = 0
-    await page.getByRole('button', { name: 'Send 5 USDC' }).click()
+    await page.getByRole('button', { name: 'Send ₦6,965 (5 USDC)' }).click()
     for (let i = 0; i < 20 && !crossed.length; i++) {
       if (await yes.first().isVisible().catch(() => false)) await yes.first().click().catch(() => {})
       await page.waitForTimeout(200)
@@ -122,7 +122,7 @@ try {
     await page.goto(`/app/pay?to=${FRIEND}`)
     await page.getByRole('button', { name: /MON\s*Monad, 500/ }).click()
     await page.getByLabel('Amount').fill('100')
-    await page.getByText('About 0.78 USDC').waitFor()
+    await page.getByText('0.78 USDC').waitFor()
     await shot('stellar-from-monad')
     await page.getByRole('button', { name: 'Review payment' }).click()
     await page.getByText(/gets about 0.78 USDC on Stellar, at least 0.77/).waitFor()
@@ -135,9 +135,9 @@ try {
     await page.goto(`/app/pay?to=${TO}&chain=base`)
     await page.getByRole('button', { name: /MON\s*Monad, 500/ }).click()
     await page.getByLabel('Amount').fill('500')
-    await page.getByText('send at most 498').waitFor()
+    await page.getByText(/send at most .*498 MON/).waitFor()
     await page.getByLabel('Amount').fill('490')
-    await page.getByText('About 4.87 USDC').waitFor()
+    await page.getByText('4.87 USDC').waitFor()
     // The list of networks: each with its own logo, and what can be received there.
     await page.getByRole('button', { name: /^Base$/ }).click()
     const list = page.getByRole('listbox', { name: 'To network' })

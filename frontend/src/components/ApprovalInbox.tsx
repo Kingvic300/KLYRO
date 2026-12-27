@@ -1,3 +1,4 @@
+import { Busy } from './Spin'
 import { useEffect, useState } from 'react'
 import { refreshPush } from '../lib/push'
 import { useLocation, useNavigate } from 'react-router-dom'
@@ -162,7 +163,7 @@ export function ApprovalInbox() {
             <p className="mt-4 text-xs text-dim">Only approve if you just asked for this on your own computer.</p>
             <div className="mt-4 grid gap-2">
               <Button variant="primary" className="h-12 w-full" disabled={busy || warns.some((r) => r.level === 'block')} onClick={approve}>
-                <Fingerprint className="size-5" /> {busy ? 'Confirm on your phone…' : 'Approve'}
+                <Fingerprint className="size-5" /> {busy ? <Busy>Confirm on your phone…</Busy> : 'Approve'}
               </Button>
               <Button className="h-12 w-full" disabled={busy} onClick={decline}>
                 Decline

@@ -2230,7 +2230,7 @@ export const gnoDesk = {
   cancel: (wallet: string, id: string) => call<GnoOrder>('POST', `/v1/stellar/accounts/${wallet}/gno/orders/${id}/cancel`, {}, true),
 }
 
-export const COINGECKO: Record<string, string> = { XLM: 'stellar', USDC: 'usd-coin', USDT: 'tether', SOL: 'solana', ETH: 'ethereum', STRK: 'starknet', SUI: 'sui', BNB: 'binancecoin', POL: 'polygon-ecosystem-token', AVAX: 'avalanche-2', BTC: 'bitcoin', TRX: 'tron', APT: 'aptos', MON: 'monad', GNOT: 'gno-land' }
+export const COINGECKO: Record<string, string> = { XLM: 'stellar', USDC: 'usd-coin', USDT: 'tether', SOL: 'solana', ETH: 'ethereum', STRK: 'starknet', SUI: 'sui', BNB: 'binancecoin', POL: 'polygon-ecosystem-token', AVAX: 'avalanche-2', BTC: 'bitcoin', TRX: 'tron', APT: 'aptos', MON: 'monad', GNOT: 'gno-land', INJ: 'injective-protocol' }
 
 /** The raw 32 bytes of an Ed25519 secret strkey (S…). */
 export const secretBytes = (s: string) => strkeyDecode(s).slice(1)

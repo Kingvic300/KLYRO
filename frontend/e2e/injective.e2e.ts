@@ -49,6 +49,8 @@ function answer(method: string, u: URL, body: any): [number, unknown] {
   if (path.endsWith('/onramp')) return [200, { enabled: true, items: [], rate: 1500, feeBps: 100, minNgn: 1000, maxNgn: 1000000, customer: { verified: true }, verified: true }]
   if (path === '/v1/evm/wallet/config' || path === '/v1/sui/config') return [200, { enabled: false }]
   if (path === '/v1/stellar/receive/options') return [200, { available: false, sources: [] }]
+  if (path === '/v1/market/ngn') return [200, { rate: 1500, source: 'market' }]
+  if (path === '/v1/market/prices') return [200, { 'usd-coin': { usd: 1 }, stellar: { usd: 0.4 }, ethereum: { usd: 3000 }, monad: { usd: 0.03 }, sui: { usd: 2 }, 'injective-protocol': { usd: 5.2 } }]
   if (path === '/v1/stellar/auth/challenge') return [200, { id: 'c1', nonce: 'n' }]
   if (path === '/v1/stellar/auth/verify') return [200, { token: 't' }]
   if (path === '/v1/stellar/config') return [200, { enabled: true, network: 'mainnet', tokens: [] }]
@@ -82,19 +84,21 @@ try {
 
     // Send: INJ is offered beside USDC, priced, and asked for by the 0x form of the address.
     await page.goto(`/app/pay?chain=injective&to=${INJ}&bridge=1`)
-    await page.getByLabel('Injective address').waitFor()
+    await page.getByLabel('Injective address').waitFor().catch(async (e) => (await shot(page, `${kind}-stuck`), Promise.reject(e)))
     if (!(await page.getByLabel('Injective address').inputValue())) await page.getByLabel('Injective address').fill(INJ)
     await page.getByText(/To send INJ, pick it/).waitFor()
     await page.getByRole('radio', { name: 'INJ' }).or(page.getByRole('button', { name: 'INJ', exact: true })).first().click()
-    await page.getByLabel('Amount').fill('5')
-    await page.getByText(/About 0\.96/).first().waitFor()
+    await page.getByLabel('Amount in naira').fill('7500')
+    await page.getByText('= 5 USDC').waitFor()
+    await page.getByText(/0\.96\d* INJ/).first().waitFor()
     await shot(page, `${kind}-1-send`)
     created = null
-    await page.getByRole('button', { name: 'Send 5 USDC' }).click()
+    await page.getByRole('button', { name: 'Send ₦7,500 (5 USDC)' }).click()
     const yes = page.getByRole('button', { name: /yes|send/i }).last()
     if (!created) await yes.click().catch(() => {})
     await page.getByText('Stopped here by the test.').first().waitFor().catch(async (e) => (await shot(page, `${kind}-stuck`), Promise.reject(e)))
     assert.equal(created.recipient, HEX)
+    assert.equal(created.amount, '5')
     assert.ok(Number(created.swap.minOut) > 0.95)
     step(`${kind}: Send delivers INJ`)
 
@@ -121,6 +125,7 @@ try {
     await page.mouse.wheel(0, 700)
     await page.getByLabel('Amount of INJ').fill('4')
     await page.getByText('20.66 USDC').waitFor()
+    await page.getByText(/≈ ₦30,9/).waitFor()
     await shot(page, `${kind}-3-swap-from`)
     step(`${kind}: Swap from INJ`)
 
@@ -136,6 +141,19 @@ try {
     await page.getByText('Stopped here by the test.').first().waitFor()
     assert.deepEqual([bought.destAsset, bought.recipient], ['klyro:injective:inj', HEX])
     step(`${kind}: Buy INJ with naira`)
+
+    // Every other place an amount is typed starts in naira, and says what it is in the coin.
+    for (const [path, name] of [['/app/pay?mode=many', 'many'], ['/app/split', 'split'], ['/app/requests', 'request'], ['/app/recurring?tab=schedules', 'schedule'], ['/app/recurring', 'rules'], ['/app/pay?mode=link', 'link'], ['/app/security', 'limits']] as const) {
+      await page.goto(path)
+      if (name === 'many') await page.getByRole('button', { name: /Several/ }).or(page.getByRole('tab', { name: /Several/ })).first().click()
+      const box = page.getByLabel(/in naira$/i).first()
+      await box.waitFor({ state: 'attached' }).catch(async (e) => (await shot(page, `${kind}-${name}-stuck`), Promise.reject(e)))
+      await box.scrollIntoViewIfNeeded()
+      await box.fill('15000')
+      await page.getByText('= 10 USDC').first().waitFor()
+      await shot(page, `${kind}-5-${name}`)
+    }
+    step(`${kind}: splits, requests, schedules, rules, links and limits are typed in naira`)
     await ctx.close()
   }
   await run('phone', { width: 390, height: 844 })

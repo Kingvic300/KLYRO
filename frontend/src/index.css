@@ -581,3 +581,40 @@ select:-webkit-autofill {
     height: auto;
   }
 }
+
+/* A button at work: full colour, a slow sheen across it, and the ring from Spin.tsx. */
+.k-btn:has(.k-spin) {
+  position: relative;
+  overflow: hidden;
+  opacity: 1;
+  cursor: progress;
+}
+/* The ring takes the place of the button's own icon. */
+.k-btn:has(.k-spin) > svg:not(.k-spin) {
+  display: none;
+}
+/* Light on the filled button, a faint shade on the others. */
+.k-btn.bg-acid {
+  --k-sheen: rgb(255 255 255 / 0.28);
+}
+.k-btn:has(.k-spin)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(100deg, transparent 30%, var(--k-sheen, color-mix(in oklab, currentColor 7%, transparent)) 50%, transparent 70%);
+  transform: translateX(-100%);
+  animation: k-sheen 1.6s ease-in-out infinite;
+}
+@keyframes k-sheen {
+  to {
+    transform: translateX(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .k-btn:has(.k-spin)::after {
+    animation: none;
+    transform: none;
+    opacity: 0.5;
+  }
+}

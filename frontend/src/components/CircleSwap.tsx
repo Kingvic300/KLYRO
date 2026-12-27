@@ -7,7 +7,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { CheckCircle2 } from 'lucide-react'
 import { crossChain, evmWallet, myAddress, sendEvm, type CrossChainTransfer, type EvmNetwork, type EvmPrepared } from '../lib/stellar'
 import { useStore } from '../lib/store'
-import { Spin } from './Spin'
+import { Busy, Spin } from './Spin'
 import { SwapSteps } from './SwapSteps'
 import { toast } from './Toast'
 import { TokenLogo } from './TokenLogo'
@@ -150,7 +150,7 @@ export function CircleSwap({ id, onDone }: { id: string; onDone: () => void }) {
               <CheckCircle2 className="size-5 shrink-0" /> Your {show(t.received ?? t.amount)} USDC is in your {where} wallet. One step left.
             </p>
             <Button variant="primary" className="h-13 w-full text-base" disabled={busy || !rec} onClick={price}>
-              {busy ? 'Getting a price…' : `Swap it to ${coin}`}
+              {busy ? <Busy>Getting a price…</Busy> : `Swap it to ${coin}`}
             </Button>
           </>
         )}

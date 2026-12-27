@@ -1,4 +1,5 @@
 /** Bringing GNOT from a Solana wallet to Gno over Gno's official bridge. The Solana wallet signs; the server follows it. */
+import { Approx } from './Money'
 import { useCallback, useEffect, useState } from 'react'
 import { ArrowRight } from 'lucide-react'
 import { gnotText, isGnoAddress, toUgnot } from '../lib/gnoChain'
@@ -129,6 +130,7 @@ export function GnoArrive({ gnoAddress, arrived }: { gnoAddress: string; arrived
                   <>
                     <Field label="To Gno address" placeholder="g1…" value={to} onChange={(e) => setTo(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
                     <Field label="Amount (GNOT)" placeholder="20" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+                    <Approx amount={amount} symbol="GNOT" />
                     <Button className="w-full" onClick={check} disabled={!quote || !amount || !to}>Review</Button>
                   </>
                 )}

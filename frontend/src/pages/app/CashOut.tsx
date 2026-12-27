@@ -1,4 +1,5 @@
 /** Cashing out USDC to a Nigerian bank account. */
+import { Busy } from '../../components/Spin'
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowLeftRight, BadgeCheck, Banknote } from 'lucide-react'
@@ -198,7 +199,7 @@ export function CashOutFlow({
           )}
           <ErrorToast message={short && askedMore === null && !needSwap && `Your Klyro wallet holds ${usdc(usdcHeld!)} USDC; this needs about ${usdc(usdcEst! + feeEst!)} USDC.`} title="Not enough USDC" settle={800} />
           <Button variant="primary" className="w-full" disabled={busy} why={why} onClick={go}>
-            {busy ? 'Working…' : 'Continue to review'}
+            {busy ? <Busy>Working…</Busy> : 'Continue to review'}
           </Button>
           <p className="text-xs text-dim">Paid out to your bank. Your fingerprint or face signs a normal Klyro transfer, so your limits and lock still apply. If the bank payout fails, the USDC comes back to this account.</p>
         </div>

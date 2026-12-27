@@ -99,7 +99,7 @@ export function Button({
       }}
       className={cx(
         blocked && 'opacity-60',
-        'inline-flex h-10 items-center justify-center gap-2 rounded-full px-5 text-sm font-medium transition-[background-color,border-color,color,transform] duration-200 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100',
+        'k-btn inline-flex h-10 items-center justify-center gap-2 rounded-full px-5 text-sm font-medium transition-[background-color,border-color,color,transform] duration-200 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100',
         variant === 'primary' && 'bg-acid text-on-acid hover:bg-acid-hi',
         variant === 'ghost' && 'border border-line-strong bg-panel text-fg hover:border-line-strong hover:text-acid-ink',
         variant === 'danger' && 'border border-bad/40 text-bad hover:bg-bad hover:text-white',

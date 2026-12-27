@@ -195,7 +195,7 @@ function Detail({ step, label, tag, value, children }: { step: number; label: st
 
 /** For sellers: type the price, show the code, see it turn green when paid. */
 function SetAmount() {
-  const unit = useStore((s) => s.payUnit)
+  const unit = useStore((s) => s.amountUnit)
   const rate = useNgnRate()
   const [ngnMode, setNgnMode] = useState(unit === 'NGN')
   const [value, setValue] = useState('')
@@ -287,7 +287,7 @@ function SetAmount() {
           onClick={() => {
             setNgnMode(!ngnMode)
             setValue('')
-            setState((s) => ({ ...s, payUnit: ngnMode ? 'asset' : 'NGN' }))
+            setState((s) => ({ ...s, amountUnit: ngnMode ? 'asset' : 'NGN' }))
           }}
           className="ml-2 text-acid-ink"
         >

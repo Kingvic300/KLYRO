@@ -2,6 +2,7 @@
  * Small Home cards that each show up only when they have something to say: requests waiting for
  * you, bills due, this month's money in and out and the home-screen install prompt.
  */
+import { AmountField } from './Money'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { motion } from 'motion/react'
@@ -254,17 +255,13 @@ function Budget({ spent, money }: { spent: number; money: (usd: number) => strin
   if (editing)
     return (
       <form
-        className="mt-4 flex items-center gap-2"
+        className="mt-4 flex flex-wrap items-center gap-2"
         onSubmit={(e) => {
           e.preventDefault()
           save()
         }}
       >
-        <label className="sr-only" htmlFor="budget">
-          Monthly budget in dollars
-        </label>
-        <span className="text-sm text-dim">$</span>
-        <input id="budget" autoFocus inputMode="decimal" placeholder="e.g. 200" value={text} onChange={(e) => setText(e.target.value)} className="h-9 w-28 rounded-lg border border-line bg-ink px-2 font-mono text-sm" />
+        <AmountField className="w-full" label="Monthly budget" asset="USD" placeholder="200" autoFocus value={text} onChange={setText} />
         <Button type="submit" variant="primary" className="h-9 px-4">
           Save
         </Button>

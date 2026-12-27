@@ -1,4 +1,6 @@
 /** Networks page: the wallet's account on each chain, watched addresses and network health. */
+import { AmountPad } from '../../components/Money'
+import { maxSpend } from '../../lib/max'
 import { useEffect, useState } from 'react'
 import { useMyGnoAddress } from '../../lib/gnoLite'
 import { TokenLogo } from '../../components/TokenLogo'
@@ -306,7 +308,7 @@ function SuiAccount() {
         ) : (
           <div className="space-y-3">
             <Field label="Send SUI to" placeholder="0x… (64 hex)" value={to} onChange={(e) => setTo(e.target.value)} hint={to && !okTo ? (detectChains(to.trim()).length ? `That looks like a ${detectChains(to.trim()).map((c) => CHAINS[c].name).join(' or ')} address, not Sui.` : 'Not a Sui address.') : undefined} />
-            <Field label="Amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} suffix="SUI" />
+            <AmountPad asset="SUI" value={amount} onChange={setAmount} have={b.SUI} most={maxSpend(b.SUI ?? '0', 'SUI', 'sui')} />
             <Button className="w-full" disabled={!okTo || !(Number(amount) > 0)} onClick={() => setSending({ to: to.trim(), asset: 'SUI', amount, from: 'shared' })}>
               Review
             </Button>

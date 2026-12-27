@@ -7,6 +7,7 @@
  * Stellar, Circle's own USDC minted there); every other token or chain goes through the NEAR Intents
  * bridge. Bringing in (BTC, USDT, USDC, MON from elsewhere) always arrives as USDC on Stellar.
  */
+import { AmountPad, Approx, Money, useMoney } from '../../components/Money'
 import { useMySolana } from '../../lib/solanaWallet'
 import { useEffect, useMemo, useState } from 'react'
 import { cleanAddress } from '../../lib/bytes'
@@ -47,7 +48,7 @@ import {
   type ReceiveSource,
   type ReceiveStatus,
 } from '../../lib/stellar'
-import { Spin } from '../../components/Spin'
+import { Busy, Spin } from '../../components/Spin'
 
 const NAME: Record<string, string> = { stellar: 'Stellar', base: 'Base', monad: 'Monad', ethereum: 'Ethereum', arbitrum: 'Arbitrum', optimism: 'Optimism', polygon: 'Polygon', avalanche: 'Avalanche', unichain: 'Unichain', linea: 'Linea', sonic: 'Sonic', injective: 'Injective', bsc: 'BNB Chain', btc: 'Bitcoin', tron: 'Tron', ton: 'TON', aptos: 'Aptos', sol: 'Solana', sui: 'Sui', starknet: 'Starknet' }
 /** The bridge names some chains differently from CCTP: one id per chain on this page. */
@@ -202,6 +203,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
     setGas(null)
     crossChain.fee(chain).then((r) => setGas(r.networkFee), (e) => setGas(e as Error))
   }, [chain, viaCctp])
+  const money = useMoney(asset, tok?.symbol ?? 'USDC')
   // Into the network's own coin on arrival: its price, the least that arrives, and every fee.
   const [coinPrice, setCoinPrice] = useState<Awaited<ReturnType<typeof crossChain.swapQuote>> | null | Error>(null)
   useEffect(() => {
@@ -372,8 +374,8 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
     return (
       <SuccessScreen
         verb={won.way ? 'On its way' : 'Sent'}
-        big={`${+won.amount} ${won.asset}`}
-        sub={won.from === name ? `on ${name}` : `from ${won.from} to ${name}`}
+        big={money(+won.amount, won.asset).replace(/ \(.*/, '')}
+        sub={`${money(1, won.asset).includes('(') ? `${+won.amount} ${won.asset} ` : ''}${won.from === name ? `on ${name}` : `from ${won.from} to ${name}`}`}
         chip={{ label: 'To', name: payee?.id ?? short(won.to), seed: won.to }}
         check={won.url ? { network: won.from, url: won.url } : undefined}
         footer="It's in your history."
@@ -448,7 +450,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
                   <span>
                     <span className="block text-sm font-medium leading-tight">{x.asset}</span>
                     <span className="block text-xs text-dim tabular-nums leading-tight">
-                      {ORIGIN_NAME[x.chain]}, {+x.balance.toFixed(x.asset === 'USDC' ? 2 : 4)}
+                      {ORIGIN_NAME[x.chain]}, {+x.balance.toFixed(x.asset === 'USDC' ? 2 : 4)} <Approx amount={x.balance} symbol={x.asset} />
                     </span>
                   </span>
                 </button>
@@ -460,28 +462,21 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
               Sign in to pay from your Base or Monad wallet
             </button>
           )}
-          <Field
-            label="Amount"
-            inputMode="decimal"
-            value={amount}
-            onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))}
-            suffix={asset}
-            hint={
-              short_ && !empty ? (
-                <span className="text-bad">
-                  Not enough {asset}: you have {+have!.toFixed(asset === 'USDC' ? 2 : 4)}
-                  {viaCctp ? ` and this needs ${total} with fees` : ''}.{' '}
-                  <Link to="/app/buy" className="font-medium underline underline-offset-2">
-                    Buy USDC with naira
-                  </Link>
-                </span>
-              ) : tooClose ? (
-                <span className="text-bad">Keep a little {asset} for the network fee: send at most {most}.</span>
-              ) : (
-                [have != null && `You have ${+have.toFixed(asset === 'USDC' ? 2 : 4)} ${asset}.${!fromStellar && have > 0 ? ` Up to ${maxSpend(String(have), asset, src.chain)} after the network fee.` : ''}`, viaCctp && limits && `${limits.minUsdc} to ${limits.maxUsdc.toLocaleString()} USDC.`].filter(Boolean).join(' ') || undefined
-              )
-            }
-          />
+          <div className="pt-3">
+            <AmountPad asset={asset} value={amount} onChange={setAmount} have={have} most={have != null && !fromStellar ? maxSpend(String(have), asset, src.chain) : undefined} />
+          </div>
+          {short_ && !empty ? (
+            <p className="text-xs text-bad">
+              Not enough {asset}{viaCctp && total != null ? `: this needs ${money(total, 'USDC')} with fees` : ''}.{' '}
+              <Link to="/app/buy" className="font-medium underline underline-offset-2">
+                Buy USDC with naira
+              </Link>
+            </p>
+          ) : tooClose ? (
+            <p className="text-xs text-bad">Keep a little {asset} for the network fee: send at most {money(most!, asset)}.</p>
+          ) : (
+            viaCctp && limits && Number(amount) > 0 && (Number(amount) < limits.minUsdc || Number(amount) > limits.maxUsdc) && <p className="text-xs text-warn">Send between {money(limits.minUsdc, 'USDC')} and {money(limits.maxUsdc, 'USDC')}.</p>
+          )}
         </div>
 
         <div className={cx('grid gap-3', !payee && 'sm:grid-cols-2')}>
@@ -528,7 +523,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
           <Line k="Route" v={<span className="inline-flex items-center gap-1.5">{ORIGIN_NAME[src.chain]} <ArrowRight className="size-3.5 text-faint" /> {name}</span>} />
           {direct ? (
             <>
-              <Line k="They get" v={okAmount ? `${amount} ${asset}` : '—'} />
+              <Line k="They get" v={okAmount ? <Money amount={amount} symbol={asset} /> : '—'} />
               <Line k="Network fee" v={<span className="font-normal text-dim">Shown before you confirm</span>} />
               <Line k="Time" v={<span className="font-normal text-dim">Seconds</span>} />
             </>
@@ -536,25 +531,25 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
             <>
               <Line
                 k="They get"
-                v={!okAmount ? '—' : coinPrice instanceof Error ? <span className="text-bad">{coinPrice.message}</span> : !coinQuote ? <Spin className="ml-auto size-4 text-dim" /> : <span className="font-display text-base font-semibold tabular-nums">About {+Number(coinQuote.amountOut).toFixed(6)} {tok!.symbol}</span>}
+                v={!okAmount ? '—' : coinPrice instanceof Error ? <span className="text-bad">{coinPrice.message}</span> : !coinQuote ? <Spin className="ml-auto size-4 text-dim" /> : <Money about amount={+Number(coinQuote.amountOut).toFixed(6)} symbol={tok!.symbol} className="font-display text-base font-semibold" />}
                 sub={coinQuote ? `At least ${+Number(coinQuote.minOut).toFixed(6)} ${tok!.symbol}` : undefined}
               />
-              <Line k="Fees" v={coinQuote ? `${+Number(coinQuote.fee).toFixed(6)} USDC` : '—'} sub={`Klyro's fee and ${name}'s network fees`} />
-              <Line k="You pay" v={total != null ? <span className="font-display text-base font-semibold tabular-nums">{total} USDC</span> : '—'} />
+              <Line k="Fees" v={coinQuote ? <Money amount={+Number(coinQuote.fee).toFixed(6)} symbol="USDC" /> : '—'} sub={`Klyro's fee and ${name}'s network fees`} />
+              <Line k="You pay" v={total != null ? <Money amount={total} symbol="USDC" className="font-display text-base font-semibold" /> : '—'} />
               <Line k="Time" v={<span className="font-normal text-dim">Usually one to three minutes</span>} />
             </>
           ) : viaCctp ? (
             <>
-              <Line k="They get" v={okAmount ? `${amount} USDC, native` : '—'} />
-              <Line k="Fees" v={fee == null ? '—' : gas instanceof Error ? <span className="text-bad">{gas.message}</span> : gasFee == null ? <Spin className="ml-auto size-4 text-dim" /> : `${+(fee + gasFee).toFixed(6)} USDC`} sub={route?.fees.klyroBps != null ? `Klyro ${(route.fees.klyroBps / 100).toFixed(2)}%${flat ? ` + ${flat}` : ''}, ${name} gas, live, transfer ${route.fees.protocol}` : undefined} />
-              <Line k="You pay" v={total != null ? <span className="font-display text-base font-semibold tabular-nums">{total} USDC</span> : '—'} />
+              <Line k="They get" v={okAmount ? <Money amount={amount} symbol="USDC" /> : '—'} />
+              <Line k="Fees" v={fee == null ? '—' : gas instanceof Error ? <span className="text-bad">{gas.message}</span> : gasFee == null ? <Spin className="ml-auto size-4 text-dim" /> : <Money amount={+(fee + gasFee).toFixed(6)} symbol="USDC" />} sub={route?.fees.klyroBps != null ? `Klyro ${(route.fees.klyroBps / 100).toFixed(2)}%${flat ? ` + ${flat}` : ''}, ${name} gas, live, transfer ${route.fees.protocol}` : undefined} />
+              <Line k="You pay" v={total != null ? <Money amount={total} symbol="USDC" className="font-display text-base font-semibold" /> : '—'} />
               <Line k="Time" v={<span className="font-normal text-dim">Minutes, once confirmed</span>} />
             </>
           ) : (
             <>
               <Line
                 k="They get"
-                v={!canPrice ? (tok ? `${tok.symbol} on ${name}` : '—') : price instanceof Error ? <span className="text-bad">{price.message}</span> : !price ? <Spin className="ml-auto size-4 text-dim" /> : <span className="font-display text-base font-semibold tabular-nums">About {+Number(price.amountOut).toFixed(6)} {price.symbol}</span>}
+                v={!canPrice ? (tok ? `${tok.symbol} on ${name}` : '—') : price instanceof Error ? <span className="text-bad">{price.message}</span> : !price ? <Spin className="ml-auto size-4 text-dim" /> : <Money about amount={+Number(price.amountOut).toFixed(6)} symbol={price.symbol} className="font-display text-base font-semibold" />}
                 sub={price && !(price instanceof Error) ? `At least ${+Number(price.minOut).toFixed(6)}. The bridge's cost is already taken out.` : undefined}
               />
               <Line k={fromStellar ? "Klyro's fee" : 'Network fee'} v={<span className="font-normal text-dim">On top, shown before you confirm</span>} />
@@ -567,7 +562,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
           <FirstChainCheck chain={name} address={to.trim()} onYes={send} onNo={() => setAskFirst(false)} />
         ) : (
           <Button variant="primary" className="w-full" disabled={!ready} onClick={send}>
-            {busy ? 'Working…' : okAmount ? `Send ${amount} ${asset}` : 'Send'}
+            {busy ? <Busy>Working…</Busy> : okAmount ? `Send ${money(amount, asset)}` : 'Send'}
           </Button>
         )}
         <p className="text-xs text-dim">
@@ -828,7 +823,7 @@ export function ReceiveFlow({ source }: { source?: string } = {}) {
           hint="Only used if something goes wrong: if the swap can't finish, the coins go back here. Use an address you control, not an exchange deposit address."
         />
         <Button variant="primary" className="w-full" disabled={busy || !s || (amount.trim() !== '' && !(Number(amount) > 0)) || refund.trim().length < 20} onClick={go}>
-          {busy ? 'Getting an address…' : 'Get deposit address'}
+          {busy ? <Busy>Getting an address…</Busy> : 'Get deposit address'}
         </Button>
         <p className="text-xs text-dim">
           {!source && 'Through a cross-chain swap network. '}Checked on Stellar before Klyro credits it. Klyro's fee is {((opts.feeBps ?? 0) / 100).toFixed(2)}%{opts.flatUsdc ? ` + ${opts.flatUsdc} USDC` : ''}.

@@ -187,6 +187,7 @@ export function GnoSwap({ onPick }: { onPick: () => void }) {
               <Side
                 label="You pay, on Gno.land"
                 asset="GNOT"
+                amount={amount}
                 onPick={onPick}
                 balance={balance === null ? undefined : gnotText(balance)}
                 onMax={max > 0 ? () => setAmount(gnotText(max)) : undefined}

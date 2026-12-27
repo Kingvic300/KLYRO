@@ -2,6 +2,7 @@
  * The developer console: the developer's own area, outside the wallet app. One way in for everyone: ask for
  * access or sign in, enter the invite code once, then an overview and a page for each app.
  */
+import { Busy } from '../../components/Spin'
 import { useMemo, useState } from 'react'
 import { Link, Navigate, Route, Routes, useSearchParams } from 'react-router-dom'
 import { Fingerprint } from 'lucide-react'
@@ -142,7 +143,7 @@ function Redeem({ onDone }: { onDone: () => void }) {
         }}
       >
         <Field label="Invite code" placeholder="KLY-XXXX-XXXX" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} autoComplete="one-time-code" autoFocus className="[&_input]:h-16 [&_input]:font-mono [&_input]:text-xl [&_input]:tracking-wider" />
-        <Button type="submit" variant="primary" className="h-14 w-full text-base!" disabled={busy || code.trim().length < 6}>{busy ? 'Checking…' : 'Open the console'}</Button>
+        <Button type="submit" variant="primary" className="h-14 w-full text-base!" disabled={busy || code.trim().length < 6}>{busy ? <Busy>Checking…</Busy> : 'Open the console'}</Button>
       </form>
       <p className="mt-8 border-t border-line pt-6 text-dim">
         No code yet? <Link to="/developers/apply" className={quiet}>Request access</Link>. We email a code once your request is approved.

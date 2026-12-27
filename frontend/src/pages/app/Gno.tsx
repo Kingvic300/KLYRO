@@ -1,4 +1,5 @@
 /** The Gno.land wallet: making it and receiving (inside Receive), and its own page to send, buy, bridge, ask and see history. */
+import { AmountField, AmountPad } from '../../components/Money'
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, ArrowUpRight, ShieldCheck, Smartphone } from 'lucide-react'
@@ -320,7 +321,7 @@ function SendGnot({ balance, from, review }: { balance: number | null; from: str
     <Panel label="Send GNOT">
       <div className="space-y-4 p-5">
         <Field label="To address" placeholder="g1…" value={to} onChange={(e) => setTo(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
-        <Field label="Amount (GNOT)" placeholder="1.5" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+        <AmountPad asset="GNOT" value={amount} onChange={setAmount} have={balance === null ? null : gnotText(balance)} most="0" />
         {error && <p role="alert" className="text-sm text-bad">{error}</p>}
         <Button className="w-full" onClick={submit} disabled={!to || !amount || busy}><ArrowUpRight className="size-4" /> Review</Button>
       </div>
@@ -377,7 +378,7 @@ function Requests({ mine, review, created }: { mine: GnoRequest[]; review: (p: P
   return (
     <Panel label="Payment requests">
       <div className="space-y-4 p-5">
-        <Field label="Ask for (GNOT)" placeholder="2.5" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+        <AmountField label="Ask for" asset="GNOT" placeholder="2.5" value={amount} onChange={setAmount} />
         <Field label="Note" placeholder="Lunch" value={note} onChange={(e) => setNote(e.target.value)} />
         <Button className="w-full" onClick={ask} disabled={!amount}>Create request</Button>
         <Field label="Pay a request" placeholder="Number or link" value={number} onChange={(e) => setNumber(e.target.value)} />

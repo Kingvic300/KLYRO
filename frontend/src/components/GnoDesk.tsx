@@ -1,4 +1,5 @@
 /** Buying GNOT with USDC and selling it back, with Klyro as the other side. */
+import { Approx } from './Money'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { FEE, gnoPayOrder, gnotText, toUgnot } from '../lib/gnoChain'
@@ -136,6 +137,7 @@ export function GnoDesk({ address, balance, canSign, review, changed }: { addres
             ) : (
               <>
                 <Field label={side === 'buy' ? 'You pay (USDC)' : 'You sell (GNOT)'} placeholder={side === 'buy' ? '10' : '100'} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+                <Approx amount={amount} symbol={side === 'buy' ? 'USDC' : 'GNOT'} />
                 <p className="flex flex-wrap items-center gap-x-2 text-sm"><TokenLogo symbol={side === 'buy' ? 'GNOT' : 'USDC'} className="size-5" /> <span className="tabular-nums">{about || `1 GNOT = ${rate.toFixed(4)} USDC`}</span></p>
                 <p className="text-sm text-dim">Market price {live.price.toFixed(4)} USDC. Klyro's price is {live.spreadBps / 100}% {side === 'buy' ? 'above' : 'below'} it. Up to {max} USDC at a time.</p>
                 <Button variant="primary" className="w-full" onClick={start} disabled={busy || !(n > 0)}>{busy ? <><Spin className="size-4" /> One moment…</> : side === 'buy' ? 'Review purchase' : 'Review sale'}</Button>

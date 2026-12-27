@@ -28,6 +28,8 @@ export const CHANGELOG: Entry[] = [
   {
     date: '2026-12-27',
     items: [
+      app('changed', 'Amounts in naira, on every screen', 'Every place you type an amount now starts in naira and shows the coin that is really sent under it: sends on every network, links, giveaways, requests, splits, schedules, rules and limits. Sends on Base, Monad, Sui, Bitcoin and Gno.land have the same big amount, quick amounts and Max as Stellar. Tap Type in USDC to use the coin instead; your choice is remembered. Swaps are still typed in the coin, with the naira under it.', { line: 'Type any amount in naira', to: '/app/pay' }),
+      app('changed', 'Buttons show when they are working', 'A button that is busy keeps its colour, with a turning ring and a soft sheen, instead of fading out.'),
       app('added', 'Klyro can guard your account', 'Where email recovery is switched on, Home now asks you to add Klyro as a guardian. Lose your device, and a code sent to your email starts moving your Klyro account on Stellar to a new one, after at least 48 hours in which you can cancel. It is recommended, not required.'),
       app('added', 'Send knows the network', 'Paste an address and Klyro names its network, catches a mistyped one, and marks where an 0x address already holds money. An Aptos address is no longer taken for a Sui one.'),
       app('changed', 'Move all to USDC takes everything', 'It now covers ETH, MON, SUI and Bitcoin as well as XLM, puts the USDC in your Klyro balance, and keeps nothing back. Coins worth less than their fees say so.'),

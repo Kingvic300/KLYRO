@@ -2,6 +2,7 @@
  * Paying a Stellar address with money held on another network (Base, Monad, Ethereum or Sui). The coin goes to a one-time address,
  * becomes USDC, and Klyro passes it to the person. If they can't take it by then, it lands in the sender's own balance.
  */
+import { AmountPad, Money, useMoney } from './Money'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { CheckCircle2 } from 'lucide-react'
@@ -13,9 +14,9 @@ import { EvmPay } from './EvmPay'
 import { usePrivate } from './StellarGate'
 import { SuiSend, useSuiHome, type SuiAsset } from './SuiSend'
 import { SwapSteps } from './SwapSteps'
-import { Spin } from './Spin'
+import { Busy, Spin } from './Spin'
 import { TokenLogo } from './TokenLogo'
-import { Button, Field, cx } from './ui'
+import { Button, cx } from './ui'
 
 export interface FarCoin {
   key: string
@@ -87,6 +88,7 @@ export function PayFrom({ coin, to, name, blocked, onSent }: { coin: FarCoin; to
   const wallet = myAddress()!
   const browserKey = useStore((s) => (s.account?.passkey ?? s.stellarPasskey)?.kind === 'browser')
   const [amount, setAmount] = useState('')
+  const money = useMoney(coin.symbol)
   const [price, setPrice] = useState<{ netUsdc: string; minNetUsdc: string } | Error | null>(null)
   const [order, setOrder] = useState<{ order: ReceiveOrder; firstTime?: boolean } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -144,27 +146,13 @@ export function PayFrom({ coin, to, name, blocked, onSent }: { coin: FarCoin; to
   }
   return (
     <div className="space-y-4">
-      <Field
-        label="Amount"
-        inputMode="decimal"
-        value={amount}
-        suffix={coin.symbol}
-        onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))}
-        hint={
-          Number(amount) > Number(most) ? (
-            <span className="text-bad">You can send up to {most} {coin.symbol} after the network fee.</span>
-          ) : (
-            <button type="button" className="text-dim underline underline-offset-2" onClick={() => setAmount(most)}>
-              Up to {most} {coin.symbol}
-            </button>
-          )
-        }
-      />
+      <AmountPad asset={coin.symbol} value={amount} onChange={setAmount} have={coin.balance} most={most} />
+      {Number(amount) > Number(most) && <p className="text-xs text-bad">You can send up to {money(most, coin.symbol)} after the network fee.</p>}
       <dl className="divide-y divide-line rounded-2xl bg-raise/60 text-sm">
         <div className="flex items-start justify-between gap-4 px-4 py-2.5">
           <dt className="text-dim">They get</dt>
           <dd className="text-right font-medium">
-            {!ok ? '—' : price instanceof Error ? <span className="text-bad">{price.message}</span> : !price ? <Spin className="ml-auto size-4 text-dim" /> : <>About {price.netUsdc} USDC<span className="block text-xs font-normal text-dim">At least {price.minNetUsdc}, after Klyro's fee</span></>}
+            {!ok ? '—' : price instanceof Error ? <span className="text-bad">{price.message}</span> : !price ? <Spin className="ml-auto size-4 text-dim" /> : <><Money about amount={price.netUsdc} symbol="USDC" /><span className="block text-xs font-normal text-dim">At least {price.minNetUsdc}, after Klyro's fee</span></>}
           </dd>
         </div>
         <div className="flex justify-between gap-4 px-4 py-2.5">
@@ -178,7 +166,7 @@ export function PayFrom({ coin, to, name, blocked, onSent }: { coin: FarCoin; to
       </dl>
       {(blocked || problem || browserKey) && <p role="alert" className="text-sm text-warn">{blocked || problem || `Sending from ${coin.chainName} needs fingerprint or face sign-in. This device uses a browser key.`}</p>}
       <Button variant="primary" className="h-12 w-full text-base" disabled={!ok || busy || !!blocked || browserKey || price instanceof Error} onClick={review}>
-        {busy ? 'Getting the final price…' : 'Review payment'}
+        {busy ? <Busy>Getting the final price…</Busy> : 'Review payment'}
       </Button>
     </div>
   )

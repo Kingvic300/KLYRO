@@ -3,6 +3,7 @@
  * reopens Klyro when it locks itself; sending money still needs the passkey. Compulsory: the wallet
  * opens only once it is set (it can be changed later in Settings).
  */
+import { Busy } from '../../components/Spin'
 import { useState } from 'react'
 import { motion } from 'motion/react'
 import { KeyRound } from 'lucide-react'
@@ -65,7 +66,7 @@ export default function CreatePin({ credentialId }: { credentialId: string }) {
           <>
             <PinField key="pin2" label="Confirm PIN" value={pin2} onChange={setPin2} digits={UNLOCK_PIN_DIGITS} autoFocus hint={mismatch ? "The PINs don't match." : undefined} />
             <Button variant="primary" className="h-12 w-full" disabled={pin2 !== pin || busy} onClick={save}>
-              {busy ? 'Saving…' : 'Create PIN'}
+              {busy ? <Busy>Saving…</Busy> : 'Create PIN'}
             </Button>
             <Button variant="quiet" className="h-10 w-full" onClick={() => (setConfirming(false), setPin(''), setPin2(''))}>
               Start again

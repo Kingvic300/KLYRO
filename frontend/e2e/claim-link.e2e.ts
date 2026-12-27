@@ -166,7 +166,7 @@ try {
       localStorage.setItem(`klyro.wrappedHidden.${new Date().getFullYear()}`, '1')
       localStorage.setItem('klyro.stellarToken', JSON.stringify({ token: 't', exp: Date.now() + 3_600_000, address: wallet }))
       const passkey = { kind: 'webauthn', credentialId: 'AAAA', publicKey, publicKeySpki: '', rpId: 'localhost', label: 'Ada', createdAt: 1, signCount: 0 }
-      localStorage.setItem('klyro.v1', JSON.stringify({ account: { passkey, address: '11111111111111111111111111111111', bump: 255, vault: '11111111111111111111111111111111', createdAt: 1 }, stellar: { address: wallet, createdAt: 1 }, locked: false, unlockedAt: Date.now() }))
+      localStorage.setItem('klyro.v1', JSON.stringify({ amountUnit: 'asset', account: { passkey, address: '11111111111111111111111111111111', bump: 255, vault: '11111111111111111111111111111111', createdAt: 1 }, stellar: { address: wallet, createdAt: 1 }, locked: false, unlockedAt: Date.now() }))
     }, [WALLET, b64(KEY)] as const)
     await page.goto('/app/pay?mode=link')
     const sui = page.getByRole('radio', { name: /SUI\s*Sui, 3/ })
@@ -202,11 +202,11 @@ try {
     await shot('evm-review')
     // A giveaway: made for a group, then opened by someone with a wallet.
     await page.goto('/app/pay?mode=link&for=many')
-    await page.getByLabel('USDC each').fill('3')
+    await page.getByLabel('Each person gets, in USDC').fill('3')
     await page.getByText('That is more than your balance.').waitFor()
     assert.ok(await page.getByRole('button', { name: 'Create giveaway' }).isDisabled())
     await page.getByRole('button', { name: '5 people', exact: true }).click()
-    await page.getByText('15 USDC', { exact: true }).waitFor()
+    await page.getByText('₦20,895 (15 USDC)', { exact: true }).waitFor()
     assert.ok(await page.getByRole('button', { name: 'Create giveaway' }).isEnabled())
     await page.getByText('3 of 10 taken, open').waitFor()
     await page.getByRole('button', { name: 'Cancel the giveaway of 2 USDC each' }).waitFor()
