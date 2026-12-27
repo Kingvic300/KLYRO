@@ -28,6 +28,8 @@ export const CHANGELOG: Entry[] = [
   {
     date: '2026-12-27',
     items: [
+      app('added', 'Send knows the network', 'Paste an address and Klyro names its network, catches a mistyped one, and marks where an 0x address already holds money. An Aptos address is no longer taken for a Sui one.'),
+      app('changed', 'Move all to USDC takes everything', 'It now covers ETH, MON, SUI and Bitcoin as well as XLM, puts the USDC in your Klyro balance, and keeps nothing back. Coins worth less than their fees say so.'),
       app('added', 'A backup passkey for every network', 'Add another phone, a security key or another password manager as a second way in, and see on each network whether all your devices can use it. Base and Monad take one approval, and Bitcoin and Gno a locked copy that only that device opens. Your addresses there stay the same.', { line: 'Add a backup passkey in case you lose this device', to: '/app/security/devices' }),
       app('changed', 'Your PIN opens Klyro faster', 'Checking a PIN takes about a seventh of the time it did, and is just as hard to guess. The PIN you have keeps working.'),
       app('changed', 'Networks show their logos', 'Picking a network to send to now shows each one with its logo and the coins they can receive there.'),

@@ -1,174 +1,249 @@
 /**
- * "Move all to USDC" on the Tokens page: swaps the wallet's XLM (Stellar, Soroswap) and SUI (Sui, DeepBook)
- * into USDC on the same chain. Each swap is quoted and shown first, then approved with the passkey on its
- * own review, one chain at a time. A little of each coin is kept for fees.
+ * "Move all to USDC" on the Tokens page: every coin the wallet holds becomes USDC in the Klyro balance, with nothing kept back.
+ * XLM is swapped on Stellar; coins on Sui, Base, Monad and Ethereum and Bitcoin go through the bridge. The network fee is read
+ * first and taken off the amount, so what is sent and its fee use the whole balance. Each coin is reviewed and approved by itself.
  */
-import { useEffect, useState } from 'react'
-import { Check } from 'lucide-react'
-import { Button, Panel, cx } from './ui'
-import { TokenLogo } from './TokenLogo'
-import { SuiSend, useSuiHome } from './SuiSend'
+import { useEffect, useRef, useState } from 'react'
+import { Check, X } from 'lucide-react'
+import { parseUnits } from 'viem'
+import { bridgeAll } from '../lib/sweep'
+import { fmtUnits } from '../lib/sweepMath'
+import { btc, evmWallet, myAddress, receiveCrypto, stellarSwap, sui, type ReceiveOrder, type ReceiveSource } from '../lib/stellar'
+import { useStore } from '../lib/store'
+import { bridgeWait } from '../lib/wait'
+import { BtcSwap } from './BtcSwap'
+import { EvmPay } from './EvmPay'
+import { useFarCoins, type FarCoin } from './PayFrom'
+import { Spin } from './Spin'
 import { useWalletBalances } from './StarknetState'
 import { reviewStellar } from './StellarReview'
+import { SuiSend, type SuiAsset } from './SuiSend'
 import { toast } from './Toast'
-import { maxSpend } from '../lib/max'
-import { stellarSwap, sui } from '../lib/stellar'
+import { TokenLogo } from './TokenLogo'
+import { Button, Panel, cx } from './ui'
 
 const SLIPPAGE_BPS = 50
-/** Below this much of a coin, a swap costs more than it is worth: left alone. */
-const DUST: Record<Coin, number> = { XLM: 1, SUI: 0.1 }
+/** With this much USDC on Stellar the network fee is paid from it, and all the XLM can go. */
+const FEE_USDC = 0.1
+/** Otherwise the fee comes out of the XLM. */
+const FEE_XLM = 0.2
 
-type Coin = 'XLM' | 'SUI'
 interface Leg {
-  coin: Coin
+  key: string
+  symbol: string
   network: string
-  amount: string
+  balance: string
+  /** One of these, or XLM on Stellar. */
+  far?: FarCoin
+  btc?: { address: string; source: ReceiveSource }
 }
-interface Quote {
-  amountOut: string
-  minOut: string
-  fee: string
-  feeBps: number
-  deadline?: number
-}
+type Outcome = { state: 'done' | 'left'; note: string }
 
-/** A whole number of stroops as a plain decimal string ("12.5", never "1e-7"). */
-const plain = (n: number) => (Math.floor(n * 1e7) / 1e7).toFixed(7).replace(/\.?0+$/, '')
-
-/** What can be moved: XLM on Stellar, and SUI on Sui when Klyro swaps there (mainnet) and this device can sign. */
+/** Everything that is not USDC in the Klyro balance yet, dollars on other networks last. */
 export function useToUsdc() {
   const { byNetwork, reload } = useWalletBalances()
-  const { home, reload: reloadSui } = useSuiHome()
-  const [suiNet, setSuiNet] = useState('')
-  useEffect(() => {
-    sui.config().then((c) => setSuiNet(c.enabled ? (c.network ?? '') : ''), () => {})
-  }, [])
-  const legs: Leg[] = []
-  const xlm = Number(maxSpend(String(byNetwork.stellar?.XLM ?? '0'), 'XLM'))
-  if (xlm >= DUST.XLM) legs.push({ coin: 'XLM', network: 'Stellar', amount: plain(xlm) })
-  if (suiNet === 'mainnet' && home?.canSend) {
-    const s = Number(maxSpend(String(home.balances.SUI ?? '0'), 'SUI'))
-    if (s >= DUST.SUI) legs.push({ coin: 'SUI', network: 'Sui', amount: plain(s) })
+  const far = useFarCoins()
+  const [coin, setCoin] = useState<Leg | null>(null)
+  const readBtc = () => {
+    const wallet = myAddress()
+    if (!wallet) return
+    Promise.all([btc.get(wallet), receiveCrypto.options()]).then(([w, o]) => {
+      const source = o.available ? o.sources.find((s) => s.chain === 'btc' && s.symbol === 'BTC') : undefined
+      setCoin(w.enabled && w.address && w.sats > 0 && source ? { key: 'btc', symbol: 'BTC', network: 'Bitcoin', balance: fmtUnits(BigInt(w.sats), 8), btc: { address: w.address, source } } : null)
+    }, () => {})
   }
-  return { legs, reload: () => (reload(), reloadSui()) }
+  useEffect(readBtc, [])
+  const usdc = Number(byNetwork.stellar?.USDC ?? 0)
+  const xlm = String(byNetwork.stellar?.XLM ?? '0')
+  const swap = usdc >= FEE_USDC ? xlm : fmtUnits(parseUnits(xlm, 7) - parseUnits(String(FEE_XLM), 7), 7)
+  const legs: Leg[] = [
+    ...(Number(swap) > 0 ? [{ key: 'xlm', symbol: 'XLM', network: 'Stellar', balance: swap }] : []),
+    ...far.coins.map((c) => ({ key: c.key, symbol: c.symbol, network: c.chainName, balance: c.balance, far: c })),
+    ...(coin ? [coin] : []),
+  ].sort((a, b) => Number(a.symbol === 'USDC') - Number(b.symbol === 'USDC'))
+  return { legs, needsSignIn: far.needsSignIn, signIn: far.signIn, reload: () => (reload(), far.reload(), readBtc()) }
 }
 
-const quoteFor = async (l: Leg): Promise<Quote> =>
-  l.coin === 'XLM' ? stellarSwap.quote('XLM', 'USDC', l.amount, SLIPPAGE_BPS) : sui.swapQuote('SUI', l.amount, SLIPPAGE_BPS)
+const fmt = (s: string) => Number(s).toLocaleString(undefined, { maximumFractionDigits: 6 })
+/** Net of Klyro's fee, before the network's own. */
+async function estimate(l: Leg): Promise<number> {
+  if (!l.far && !l.btc) return Number((await stellarSwap.quote('XLM', 'USDC', l.balance, SLIPPAGE_BPS)).amountOut)
+  const source = (l.far?.source ?? l.btc?.source)!
+  const amount = fmtUnits(parseUnits(l.balance, source.decimals), source.decimals, 9)
+  const r = await receiveCrypto.price(myAddress()!, { sourceAsset: source.assetId, amount, refundTo: (l.far?.from ?? l.btc?.address)! })
+  return Number(r.price.netUsdc)
+}
 
-const fmt = (s: string) => Number(s).toLocaleString(undefined, { maximumFractionDigits: 4 })
+/** Brings a part of the panel into view when `when` changes: it opens under the net worth card, off a phone's screen. */
+function useShown(when: unknown) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    ref.current?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+  }, [when])
+  return ref
+}
 
 export function AllToUsdc({ legs, reload, onClose, className }: { legs: Leg[]; reload: () => void; onClose: () => void; className?: string }) {
-  // Fixed when the panel opens, so a balance refresh after the first swap doesn't change the second.
+  // Fixed when the panel opens, so a balance refresh after the first coin doesn't change the rest.
   const [plan] = useState(legs)
-  const [quotes, setQuotes] = useState<Record<string, Quote | string>>({})
-  const [done, setDone] = useState<Record<string, boolean>>({})
-  const [busy, setBusy] = useState(false)
-  const [suiReview, setSuiReview] = useState<{ amount: string; minOut: string } | null>(null)
+  const [worth, setWorth] = useState<Record<string, number | string>>({})
+  const [on, setOn] = useState<Record<string, boolean>>(() => Object.fromEntries(legs.map((l) => [l.key, l.symbol !== 'USDC'])))
+  const [out, setOut] = useState<Record<string, Outcome>>({})
+  const [going, setGoing] = useState(false)
+  const top = useShown(null)
 
   useEffect(() => {
     for (const l of plan)
-      quoteFor(l).then(
-        (q) => setQuotes((s) => ({ ...s, [l.coin]: q })),
-        (e: Error) => setQuotes((s) => ({ ...s, [l.coin]: e.message })),
+      estimate(l).then(
+        (n) => {
+          const small = !(n > 0)
+          setWorth((s) => ({ ...s, [l.key]: small ? 'Too little to move: the fees are more than it is worth.' : n }))
+          if (small) setOn((s) => ({ ...s, [l.key]: false }))
+        },
+        (e: Error) => (setWorth((s) => ({ ...s, [l.key]: e.message })), setOn((s) => ({ ...s, [l.key]: false }))),
       )
   }, [plan])
 
-  const next = plan.find((l) => !done[l.coin])
+  const chosen = plan.filter((l) => on[l.key] && typeof worth[l.key] === 'number')
+  const next = chosen.find((l) => !out[l.key])
+  const settle = (l: Leg, o: Outcome) => (setOut((s) => ({ ...s, [l.key]: o })), o.state === 'done' && reload())
+  const total = chosen.reduce((a, l) => a + (worth[l.key] as number), 0)
+  const loading = plan.some((l) => worth[l.key] === undefined)
 
-  async function swap(l: Leg) {
+  return (
+    <Panel className={className} label="Move all to USDC">
+      <div ref={top} className="space-y-4 p-5">
+        <p className="text-sm text-dim">Every coin you tick becomes USDC in your Klyro balance, with nothing kept back. You see the exact fee and approve each one with your fingerprint or face.</p>
+        <ul className="divide-y divide-line rounded-2xl border border-line">
+          {plan.map((l) => {
+            const w = worth[l.key]
+            const o = out[l.key]
+            return (
+              <li key={l.key}>
+                <label className="flex items-center gap-3 px-4 py-3 text-sm">
+                  <input type="checkbox" className="size-4 accent-[var(--k-accent)]" checked={!!on[l.key]} disabled={going || typeof w !== 'number'} onChange={(e) => setOn((s) => ({ ...s, [l.key]: e.target.checked }))} />
+                  <TokenLogo symbol={l.symbol} network={l.network} className="size-8" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-medium tabular-nums [overflow-wrap:anywhere]">{fmt(l.balance)} {l.symbol}</span>
+                    <span className={cx('block text-xs', o?.state === 'left' || typeof w === 'string' ? 'text-warn' : 'text-dim')}>
+                      {o?.note ?? (typeof w === 'string' ? w : w === undefined ? 'Getting a price…' : `${l.network}. About ${fmt(w.toFixed(2))} USDC.`)}
+                    </span>
+                  </span>
+                  {o && (o.state === 'done' ? <Check className="size-4 shrink-0 text-mint" aria-label="Moved" /> : <X className="size-4 shrink-0 text-warn" aria-label="Not moved" />)}
+                </label>
+              </li>
+            )
+          })}
+        </ul>
+        {going && next ? (
+          <Step key={next.key} leg={next} onDone={(note) => settle(next, { state: 'done', note })} onSkip={(note) => settle(next, { state: 'left', note })} />
+        ) : going ? (
+          <Button variant="primary" className="w-full" onClick={onClose}>Done</Button>
+        ) : (
+          <>
+            {chosen.length > 0 && <p className="text-sm tabular-nums">About <b>{fmt(total.toFixed(2))} USDC</b> in all, before network fees.</p>}
+            <div className="flex flex-wrap gap-2">
+              <Button variant="primary" className="flex-1" disabled={loading || !chosen.length} onClick={() => setGoing(true)}>
+                {loading ? 'Getting prices…' : chosen.length ? `Move ${chosen.length} ${chosen.length === 1 ? 'coin' : 'coins'}` : 'Nothing to move'}
+              </Button>
+              <Button onClick={onClose}>Cancel</Button>
+            </div>
+          </>
+        )}
+        <p className="text-xs text-dim">GNOT, Solana tokens and watched wallets are not moved here. Use Swap for those.</p>
+      </div>
+    </Panel>
+  )
+}
+
+interface StepProps {
+  leg: Leg
+  onDone: (note: string) => void
+  onSkip: (note: string) => void
+}
+function Step(p: StepProps) {
+  if (p.leg.far) return <FarStep {...p} coin={p.leg.far} />
+  if (p.leg.btc)
+    return (
+      <div className="space-y-2">
+        <BtcSwap all from={p.leg.btc.address} source={p.leg.btc.source} onPick={() => {}} onDone={() => p.onDone(`On its way. It usually takes ${bridgeWait('btc')}.`)} />
+        <Skip {...p} />
+      </div>
+    )
+  return <XlmStep {...p} />
+}
+const Skip = ({ leg, onSkip }: StepProps) => (
+  <button type="button" className="text-sm text-dim underline underline-offset-4 hover:text-fg" onClick={() => onSkip('Skipped.')}>
+    Skip {leg.symbol} on {leg.network}
+  </button>
+)
+
+function XlmStep(p: StepProps) {
+  const { leg, onDone } = p
+  const [busy, setBusy] = useState(false)
+  const go = async () => {
     setBusy(true)
     try {
       // A fresh quote right before signing, so the minimum reflects the current price.
-      const q = await quoteFor(l)
-      setQuotes((s) => ({ ...s, [l.coin]: q }))
-      if (l.coin === 'SUI') return setSuiReview({ amount: l.amount, minOut: q.minOut })
-      const sent = await reviewStellar({ type: 'swap', from: 'XLM', to: 'USDC', amount: l.amount, minOut: q.minOut, deadline: q.deadline! })
-      if (sent) finish(l, q.minOut)
+      const q = await stellarSwap.quote('XLM', 'USDC', leg.balance, SLIPPAGE_BPS)
+      const sent = await reviewStellar({ type: 'swap', from: 'XLM', to: 'USDC', amount: leg.balance, minOut: q.minOut, deadline: q.deadline! })
+      if (sent) onDone(`Swapped to at least ${fmt(q.minOut)} USDC.`)
     } catch (e) {
       toast.error('Not swapped', (e as Error).message)
     } finally {
       setBusy(false)
     }
   }
-  function finish(l: Leg, minOut: string) {
-    setDone((d) => ({ ...d, [l.coin]: true }))
-    toast.success('Swap successful', `You swapped ${fmt(l.amount)} ${l.coin} to at least ${fmt(minOut)} USDC`)
-    reload()
-  }
-
-  const total = plan.reduce((a, l) => {
-    const q = quotes[l.coin]
-    return a + (typeof q === 'object' ? Number(q.amountOut) : 0)
-  }, 0)
-
   return (
-    <Panel className={className} label="Move all to USDC">
-      <div className="p-5">
-        {plan.length === 0 ? (
-          <p className="text-sm text-dim">Nothing to move: your XLM and SUI are already in USDC, or too little to be worth a swap.</p>
-        ) : (
-          <>
-            <p className="text-sm text-dim">
-              Each coin is swapped into USDC on its own network. You approve each swap with your fingerprint or face after seeing its review. A little of each coin stays behind for fees.
-            </p>
-            <ul className="mt-4 divide-y divide-line rounded-2xl border border-line">
-              {plan.map((l) => {
-                const q = quotes[l.coin]
-                return (
-                  <li key={l.coin} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
-                    <span className="flex min-w-0 items-center gap-2.5">
-                      <TokenLogo symbol={l.coin} className="size-7" />
-                      <span className="min-w-0">
-                        <span className="block font-medium tabular-nums">
-                          {fmt(l.amount)} {l.coin} → USDC
-                        </span>
-                        <span className={cx('block text-xs', typeof q === 'string' ? 'text-bad' : 'text-dim')}>
-                          {typeof q === 'string'
-                            ? q
-                            : q
-                              ? `About ${fmt(q.amountOut)} USDC, at least ${fmt(q.minOut)}. Klyro fee ${fmt(q.fee)} ${l.coin} (${q.feeBps / 100}%). On ${l.network}.`
-                              : 'Getting a price…'}
-                        </span>
-                      </span>
-                    </span>
-                    {done[l.coin] ? (
-                      <span className="flex shrink-0 items-center gap-1 text-xs text-mint">
-                        <Check className="size-3.5" /> Swapped
-                      </span>
-                    ) : null}
-                  </li>
-                )
-              })}
-            </ul>
-            {total > 0 && <p className="mt-3 text-sm tabular-nums">About {fmt(String(total))} USDC in all, before network fees.</p>}
-            {suiReview && (
-              <div className="mt-4">
-                <SuiSend
-                  swap={{ minOut: suiReview.minOut }}
-                  to=""
-                  asset="SUI"
-                  amount={suiReview.amount}
-                  onCancel={() => setSuiReview(null)}
-                  onSent={() => {
-                    setSuiReview(null)
-                    finish(plan.find((l) => l.coin === 'SUI')!, suiReview.minOut)
-                  }}
-                />
-              </div>
-            )}
-            <div className="mt-4 flex flex-wrap gap-2">
-              {next && !suiReview && (
-                <Button variant="primary" disabled={busy} why={typeof quotes[next.coin] === 'string' ? (quotes[next.coin] as string) : null} onClick={() => swap(next)}>
-                  {busy ? 'Working…' : `Review ${next.coin} swap${plan.length > 1 ? ` (${plan.indexOf(next) + 1} of ${plan.length})` : ''}`}
-                </Button>
-              )}
-              <Button onClick={onClose}>{next ? 'Cancel' : 'Done'}</Button>
-            </div>
-          </>
-        )}
-        <p className="mt-3 text-xs text-dim">Coins on other chains and watched wallets are not moved. Use Swap for those.</p>
+    <div className="space-y-2">
+      <Button variant="primary" className="w-full" disabled={busy} onClick={go}>{busy ? 'Working…' : `Review ${fmt(leg.balance)} XLM`}</Button>
+      <Skip {...p} />
+    </div>
+  )
+}
+
+/** A coin on Sui or an EVM network: its fee is read, the bridge is asked for exactly the rest, and that is sent. */
+function FarStep(p: StepProps & { coin: FarCoin }) {
+  const { coin, onDone, onSkip } = p
+  const rec = useStore((s) => s.account?.passkey ?? s.stellarPasskey)
+  const [order, setOrder] = useState<ReceiveOrder | null>(null)
+  const [error, setError] = useState('')
+  const [turn, setTurn] = useState(0)
+  const at = useShown(order?.id)
+  useEffect(() => {
+    if (!rec) return
+    let live = true
+    setOrder(null)
+    setError('')
+    bridgeAll(coin, rec.publicKey, { evm: evmWallet.prepare, sui: sui.prepare, create: receiveCrypto.create }, myAddress()!).then((o) => live && setOrder(o), (e: Error) => live && setError(e.message))
+    return () => {
+      live = false
+    }
+  }, [coin, rec, turn])
+  if (error)
+    return (
+      <div className="space-y-3">
+        <p role="alert" className="text-sm text-warn">{error}</p>
+        <div className="flex gap-2">
+          <Button onClick={() => setTurn((n) => n + 1)}>Try again</Button>
+          <Button variant="quiet" onClick={() => onSkip(error)}>Skip it</Button>
+        </div>
       </div>
-    </Panel>
+    )
+  if (!order) return <div ref={at}><p className="flex items-center gap-2 text-sm text-dim"><Spin className="size-4" /> Working out the fee for all your {coin.symbol} on {coin.chainName}…</p></div>
+  const what = `All your ${coin.symbol} on ${coin.chainName}. You get about ${order.netUsdc} USDC in your Klyro balance, at least ${order.minNetUsdc}, after Klyro's fee. If the swap can't finish, your ${coin.symbol} goes back to your ${coin.chainName} wallet.`
+  const props = { to: order.deposit.address, amount: order.amount, onCancel: () => onSkip('Not moved.') }
+  const sent = () => onDone(`On its way. It usually takes ${bridgeWait()}.`)
+  return (
+    <div ref={at} className="space-y-3">
+      {coin.network ? (
+        <EvmPay {...props} network={coin.network} asset={coin.symbol === 'USDC' ? 'USDC' : 'native'} forWhom={what} onSent={sent} />
+      ) : (
+        <>
+          <p className="text-sm">{what}</p>
+          <SuiSend {...props} asset={coin.symbol as SuiAsset} onSent={sent} />
+        </>
+      )}
+    </div>
   )
 }
