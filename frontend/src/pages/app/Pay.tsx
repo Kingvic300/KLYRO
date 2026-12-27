@@ -1,4 +1,7 @@
-import { AmountField, useMoney } from '../../components/Money'
+import { Busy } from '../../components/Spin'
+import { toast } from '../../components/Toast'
+import { Select } from '../../components/Select'
+import { AmountField, Approx, useMoney } from '../../components/Money'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { TokenLogo } from '../../components/TokenLogo'
 import { SendSuccess } from '../../components/SendSuccess'
@@ -25,7 +28,7 @@ import { LinkMode } from './ClaimLinks'
 import { findContact, pasteTarget, rememberPayee, useRecentPayees } from '../../lib/payees'
 import { fmtNgn, useWorth } from '../../lib/worth'
 import { useMySolana } from '../../lib/solanaWallet'
-import { bridge, ensureSignedIn, isStarknetAddress, isStellarAddress, looksLikePhone, muxedAddress, looksLikeUsername, market, merchants, myAddress, parsePayment, payLinkName, phones, prettyPhone, short, stellar, usernames, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent, starknetConfig, StellarError, type ReceiveOrder } from '../../lib/stellar'
+import { bridge, ensureSignedIn, isStarknetAddress, isStellarAddress, looksLikePhone, muxedAddress, looksLikeUsername, market, merchants, myAddress, parsePayment, payLinkName, phones, prettyPhone, short, stellar, stellarSwap, usernames, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent, starknetConfig, StellarError, type ReceiveOrder } from '../../lib/stellar'
 import { bareName, fullId, idMoved, isTypedId, rememberId } from '../../lib/ids'
 import { IdNetworks, IdNotice } from '../../components/PayId'
 import { Avatar } from '../../components/Pro'
@@ -151,6 +154,7 @@ function PaySide({ onPick }: { onPick: (address: string) => void }) {
             <div key={a} className="p-5">
               <dt className="micro">{a}</dt>
               <dd className="mt-1 font-display text-2xl font-semibold tabular-nums">{state ? fmt(balances?.[a] ?? '0') : <SkeletonLines lines={1} />}</dd>
+              {state && <Approx amount={balances?.[a] ?? 0} symbol={a} className="mt-1 block" />}
             </div>
           ))}
         </dl>
@@ -254,6 +258,8 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
   const [memo, setMemo] = useState('')
   const online = useOnline()
   const [touch] = useState(touchScreen)
+  const [covering, setCovering] = useState(false)
+  const money = useMoney()
   const worth = useWorth({ USDC: 1, XLM: 1, STRK: 1, ETH: 1, SUI: 1 })
   // Swapping into a Solana token is buying it for yourself: your own wallet is filled in, and can be changed.
   const mySolana = useMySolana()[0]
@@ -470,6 +476,29 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
 
   if (makeBtc && !cross) return <MakeBitcoin onBack={() => setMakeBtc(false)} onDone={(a) => (setMakeBtc(false), setCross({ to: a, chain: 'btc' }))} />
 
+  // Not enough XLM, but dollars to make up the difference: swapped here first, so nobody has to leave for the Swap page.
+  const shortXlm = !request && !onSui && !onStarknet && asset === 'XLM' && balance !== undefined ? Math.max(0, Number(sendAmount) - Number(balance)) : 0
+  const shortUsdc = price === null ? 0 : shortXlm * price * 1.03
+  const canCover = shortXlm > 0 && shortUsdc > 0 && shortUsdc + 0.05 <= Number(state?.balances.USDC ?? 0)
+  /** Swaps just enough USDC. True once the XLM is here. */
+  const coverXlm = async () => {
+    setCovering(true)
+    try {
+      let spend = Math.max(0.01, shortUsdc)
+      let q = await stellarSwap.quote('USDC', 'XLM', spend.toFixed(7), 100)
+      if (Number(q.minOut) < shortXlm) {
+        spend *= (shortXlm / Number(q.minOut)) * 1.005
+        q = await stellarSwap.quote('USDC', 'XLM', spend.toFixed(7), 100)
+      }
+      if (Number(q.minOut) < shortXlm) throw new Error('The price moved. Try again.')
+      return !!(await reviewStellar({ type: 'swap', from: 'USDC', to: 'XLM', amount: spend.toFixed(7), minOut: q.minOut, deadline: q.deadline! }))
+    } catch (e) {
+      toast.error('Could not swap', (e as Error).message)
+      return false
+    } finally {
+      setCovering(false)
+    }
+  }
   if (cross) return <SendFlow key={cross.to + cross.chain} to={cross.to} chain={cross.chain} bridge={params.get('bridge') ?? ''} payee={cross.payee} onBack={() => (cross.payee ? setCross(null) : (setCross(null), setTarget(null), setRaw('')))} onDirect={cross.chain === 'sui' && cross.to === target?.to && Number(suiHome?.balances.SUI ?? 0) > 0 ? { balance: String(+Number(suiHome!.balances.SUI).toFixed(4)), go: () => (setDirect(true), setAsset('SUI' as Asset), setCross(null)) } : undefined} />
 
   const following = params.get('follow')
@@ -725,6 +754,14 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   />
                 </>
               ) : (<>
+              {!request && (
+                <Select
+                  label="They receive"
+                  value={asset as string}
+                  onChange={(a) => setAsset(a as Asset)}
+                  options={(onSui ? suiAssets : onStarknet ? snAssets : (['USDC', 'XLM'] as const)).map((a) => ({ value: a as string, label: a, description: a === 'USDC' ? 'Dollars' : a === 'XLM' ? "Stellar's coin" : a === 'SUI' ? "Sui's coin" : 'Coin' }))}
+                />
+              )}
               <div className="flex items-end gap-3">
                 {naira && <span className="mb-1 font-display text-5xl font-semibold text-dim">₦</span>}
                 <input data-amount
@@ -737,13 +774,9 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   placeholder={naira ? '0' : '0.00'}
                   className="w-full min-w-0 bg-transparent font-display text-5xl font-semibold tracking-tight placeholder:text-faint focus:outline-none"
                 />
-                {onSui ? (
-                  <AssetPicker<string> value={asset} onChange={(a) => setAsset(a as Asset)} assets={suiAssets} balances={suiHome?.balances} className="mb-2 px-3 py-1" />
-                ) : onStarknet ? (
-                  <AssetPicker<string> value={asset} onChange={(a) => setAsset(a as Asset)} assets={snAssets} balances={sn?.balances} className="mb-2 px-3 py-1" />
-                ) : (
-                  <AssetPicker value={asset} onChange={setAsset} disabled={!!request} className="mb-2 px-3 py-1" />
-                )}
+                <span className="mb-2 flex shrink-0 items-center gap-1.5 text-sm font-medium">
+                  <TokenLogo symbol={asset} className="size-6" /> {asset}
+                </span>
               </div>
               {!fixed && (
                 <Keypad
@@ -770,6 +803,11 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   </button>
                 )}
               </p>
+              {shortXlm > 0 && (
+                <p className="text-xs text-dim">
+                  {canCover ? `You have ${+Number(balance).toFixed(4)} XLM. Klyro swaps about ${money(shortUsdc.toFixed(2), 'USDC')} for the rest, then sends it. You approve each step.` : <span className="text-bad">You don't have enough XLM, or enough USDC to swap for it.</span>}
+                </p>
+              )}
               {balance && Number(sendAmount) > Number(maxSpend(balance, asset, onStarknet ? 'starknet' : undefined)) && Number(sendAmount) <= Number(balance) && (
                 <p className="text-xs text-warn">
                   Keep a little {asset} for the network fee: at most {maxSpend(balance, asset, onStarknet ? 'starknet' : undefined)} {asset} usually works. The review shows the exact fee.
@@ -826,10 +864,12 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
               <Button
                 variant="primary"
                 className="h-12 w-full text-base"
-                why={!online ? "You're offline. Reconnect to pay." : !(Number(sendAmount) > 0) ? 'Enter an amount.' : memoBad ? 'The memo must be a number.' : null}
+                disabled={covering}
+                why={!online ? "You're offline. Reconnect to pay." : !(Number(sendAmount) > 0) ? 'Enter an amount.' : shortXlm > 0 && !canCover ? "You don't have enough XLM." : memoBad ? 'The memo must be a number.' : null}
                 onClick={async () => {
+                  if (canCover && !(await coverXlm())) return
                   const to = memoId ? muxedAddress(target.to, memoId) : target.to
-                  const r = await reviewStellar({ type: 'transfer', asset, to, amount: sendAmount, memo: target.memo }, { requestId: target.requestId, feeMode: feeUsdc ? 'usdc' : 'auto' })
+                  const r = await reviewStellar({ type: 'transfer', asset, to, amount: sendAmount, memo: target.memo }, { requestId: target.requestId, feeMode: feeUsdc || canCover ? 'usdc' : 'auto' })
                   if (r) {
                     addRecentSend({ hash: r.hash, to: target.to, amount: sendAmount, asset, at: Date.now() })
                     if (paid) rememberId(paid.name, target.to)
@@ -838,7 +878,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   }
                 }}
               >
-                {online ? `Review payment${naira && sendAmount ? `, ${sendAmount} ${asset}` : ''}` : 'Offline: payments paused'}
+                {covering ? <Busy>Getting a price…</Busy> : canCover ? 'Swap, then send' : online ? `Review payment${naira && sendAmount ? `, ${sendAmount} ${asset}` : ''}` : 'Offline: payments paused'}
               </Button>
               </>)}
               </>)}

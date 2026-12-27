@@ -16,6 +16,7 @@ const SHOTS = process.argv[2] ?? '/tmp/klyro-injective-shots'
 mkdirSync(SHOTS, { recursive: true })
 const WALLET = 'CAP37H4DZN2RE4DYCKXWRJ4XTD5OVAAP2H6YV7RDLSVWHJIQD4DUSQ5Q'
 const INJ = 'inj17mxtp9t9mawdxh5cd2u96lgsdw02ysq4r02u6f'
+const NEW = 'GDJ4JZXZELZD737NVFORH4PSSQDWFDZTKW3AIDKHYQG23ZXBPDGGQBJK'
 const HEX = '0xf6ccb09565df5cd35e986ab85d7d106b9ea24015'
 const PUB = 'BGsX0fLhLEJH+Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT+NC4v4af5uO5+tKfA+eFivOM1drMV7Oy7ZAaDe/UfU='
 const step = (s: string) => console.log('ok  ', s)
@@ -25,6 +26,7 @@ const shot = async (p: Page, name: string) => {
   assert.ok(!wide, `${name}: wider than the screen`)
 }
 const route = { from: 'stellar', to: 'injective', token: 'USDC', protocol: 'cctp', nativeUsdc: true, available: true, reason: null, fees: { klyroBps: 10, flatUsdc: 0.09, protocol: '0', network: 'x' }, limits: { minUsdc: 1, maxUsdc: 10000 }, swapsTo: 'INJ', swapsBy: 'LI.FI', etaSecs: null, etaNote: null, notes: [] }
+let swapped: any = null
 let created: any = null
 let bought: any = null
 
@@ -49,6 +51,12 @@ function answer(method: string, u: URL, body: any): [number, unknown] {
   if (path.endsWith('/onramp')) return [200, { enabled: true, items: [], rate: 1500, feeBps: 100, minNgn: 1000, maxNgn: 1000000, customer: { verified: true }, verified: true }]
   if (path === '/v1/evm/wallet/config' || path === '/v1/sui/config') return [200, { enabled: false }]
   if (path === '/v1/stellar/receive/options') return [200, { available: false, sources: [] }]
+  if (path === '/v1/stellar/swap/quote') {
+    const n = Number(u.searchParams.get('amount'))
+    return [200, { from: 'USDC', to: 'XLM', amount: String(n), fee: '0', feeBps: 0, amountOut: String(n * 2.5), minOut: String(n * 2.475), slippageBps: 100, price: 2.5, router: '', network: 'mainnet', deadline: 9999999999 }]
+  }
+  if (path === '/v1/stellar/prepare' && body.action?.type === 'swap') return ((swapped = body.action), [400, { error: 'Stopped here by the test.', code: 'x' }])
+  if (path === '/v1/stellar/prepare' && JSON.stringify(body).includes(NEW)) return [200, { id: null, payload: null, blocked: true, preview: { title: 'Send 1 USDC', summary: '', network: 'mainnet', effects: [{ delta: '-1', asset: 'USDC', counterparty: NEW }], names: {}, kind: 'transfer', feePaidBy: 'you', fee: { amount: '0.01', asset: 'USDC' }, risks: [{ level: 'block', code: 'missing', title: 'It does not exist on mainnet', explain: 'A new Stellar account must first receive XLM.' }] } }]
   if (path === '/v1/market/ngn') return [200, { rate: 1500, source: 'market' }]
   if (path === '/v1/market/prices') return [200, { 'usd-coin': { usd: 1 }, stellar: { usd: 0.4 }, ethereum: { usd: 3000 }, monad: { usd: 0.03 }, sui: { usd: 2 }, 'injective-protocol': { usd: 5.2 } }]
   if (path === '/v1/stellar/auth/challenge') return [200, { id: 'c1', nonce: 'n' }]
@@ -142,6 +150,26 @@ try {
     assert.deepEqual([bought.destAsset, bought.recipient], ['klyro:injective:inj', HEX])
     step(`${kind}: Buy INJ with naira`)
 
+    // USDC to a Stellar address nobody has used: stopped, with the way to open it.
+    await page.goto(`/app/pay?to=${NEW}&asset=USDC&amount=1`)
+    await page.getByRole('button', { name: /^Review payment/ }).click()
+    await page.getByRole('link', { name: 'Open it with 2 XLM' }).waitFor({ timeout: 6000 }).catch(async (e) => (await shot(page, `${kind}-stuck`), Promise.reject(e)))
+    await shot(page, `${kind}-6-new-address`)
+    await page.getByRole('link', { name: 'Open it with 2 XLM' }).click()
+    await page.getByLabel('Amount in XLM').waitFor()
+    assert.equal(await page.getByLabel('Amount in XLM').inputValue(), '2')
+    assert.ok(await page.getByRole('radio', { name: /XLM/ }).isChecked())
+    await page.getByLabel('Amount in XLM').fill('9')
+    await page.getByText(/Klyro swaps about .* for the rest, then sends it/).waitFor()
+    await shot(page, `${kind}-7-they-receive`)
+    swapped = null
+    await page.getByRole('button', { name: 'Swap, then send' }).click()
+    for (let i = 0; i < 40 && !swapped; i++) await page.waitForTimeout(100)
+    assert.equal(swapped.type, 'swap')
+    assert.deepEqual([swapped.from, swapped.to], ['USDC', 'XLM'])
+    assert.ok(Number(swapped.minOut) >= 6 && Number(swapped.amount) < 2.7, 'just enough for the 6 XLM missing')
+    step(`${kind}: a new Stellar address can be opened with XLM`)
+
     // Every other place an amount is typed starts in naira, and says what it is in the coin.
     for (const [path, name] of [['/app/pay?mode=many', 'many'], ['/app/split', 'split'], ['/app/requests', 'request'], ['/app/recurring?tab=schedules', 'schedule'], ['/app/recurring', 'rules'], ['/app/pay?mode=link', 'link'], ['/app/security', 'limits']] as const) {
       await page.goto(path)
@@ -156,8 +184,8 @@ try {
     step(`${kind}: splits, requests, schedules, rules, links and limits are typed in naira`)
     await ctx.close()
   }
-  await run('phone', { width: 390, height: 844 })
-  await run('computer', { width: 1280, height: 900 })
+  if (!process.env.ONLY || process.env.ONLY === 'phone') await run('phone', { width: 390, height: 844 })
+  if (!process.env.ONLY || process.env.ONLY === 'computer') await run('computer', { width: 1280, height: 900 })
   console.log('all good')
 } finally {
   await browser.close()

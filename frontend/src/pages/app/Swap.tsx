@@ -282,6 +282,9 @@ function TokenSheet({ side, current, tokens, held = [], onHeld, btcHeld, onBtc, 
   )
 }
 
+/** Opened to get XLM (/app/swap?to=XLM), from Send. */
+const toXlm = () => new URLSearchParams(location.search).get('to')?.toUpperCase() === 'XLM'
+
 /** `onMax`: the balance becomes a button that puts all of it in. */
 export function Side({ label, asset, value, balance, dark, onPick, onMax, amount }: { /** What the big number is, to show it in naira. */ amount?: number | string; label: string; asset: string; value: ReactNode; balance?: string; dark?: boolean; onPick?: () => void; onMax?: () => void }) {
   return (
@@ -355,8 +358,8 @@ function StellarSwap() {
   }, [])
   const suiOn = suiNet === 'mainnet' && !!suiHome?.canSend
   const [suiReview, setSuiReview] = useState<{ from: 'SUI' | 'USDC'; amount: string; minOut: string } | null>(null)
-  const [from, setFrom] = useState<Tok>('XLM')
-  const [to, setTo] = useState<Tok>('USDC')
+  const [from, setFrom] = useState<Tok>(() => (toXlm() ? 'USDC' : 'XLM'))
+  const [to, setTo] = useState<Tok>(() => (toXlm() ? 'XLM' : 'USDC'))
   // The market rate from CoinGecko, for comparison only: the quote above is what the swap pays. Null when either price is missing.
   const [marketRate, setMarketRate] = useState<number | null>(null)
   useEffect(() => {

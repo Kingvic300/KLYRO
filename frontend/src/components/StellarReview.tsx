@@ -647,6 +647,17 @@ function Sheet({ job: j }: { job: Job }) {
                         <div>
                           <p className="text-sm font-medium">{r.title}</p>
                           <p className="mt-0.5 text-xs leading-relaxed opacity-90">{r.explain}</p>
+                          {r.code === 'missing' && r.level === 'block' && j.action.type === 'transfer' && j.action.asset !== 'XLM' && location.pathname.startsWith('/app') && (
+                            // 2 XLM: one opens the account, and the rest lets its owner turn on USDC.
+                            <span className="mt-2.5 flex flex-wrap gap-2">
+                              <Link to={`/app/pay?${new URLSearchParams({ to: j.action.to, asset: 'XLM', amount: '2' })}`} onClick={() => close(null)} className="rounded-full bg-bad px-3.5 py-1.5 text-xs font-medium text-white">
+                                Open it with 2 XLM
+                              </Link>
+                              <Link to="/app/swap?from=USDC&to=XLM" onClick={() => close(null)} className="rounded-full border border-current px-3.5 py-1.5 text-xs font-medium">
+                                Get XLM
+                              </Link>
+                            </span>
+                          )}
                         </div>
                       </li>
                     )
