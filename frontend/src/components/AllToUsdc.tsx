@@ -8,7 +8,7 @@ import { Check, X } from 'lucide-react'
 import { parseUnits } from 'viem'
 import { bridgeAll } from '../lib/sweep'
 import { fmtUnits } from '../lib/sweepMath'
-import { btc, evmWallet, myAddress, receiveCrypto, stellarSwap, sui, type ReceiveOrder, type ReceiveSource } from '../lib/stellar'
+import { btc, evmWallet, myAddress, onSignedIn, receiveCrypto, stellarSwap, sui, type ReceiveOrder, type ReceiveSource } from '../lib/stellar'
 import { useStore } from '../lib/store'
 import { bridgeWait } from '../lib/wait'
 import { BtcSwap } from './BtcSwap'
@@ -53,6 +53,10 @@ export function useToUsdc() {
     }, () => {})
   }
   useEffect(readBtc, [])
+  // Sui and Bitcoin are private too: read again once the person has confirmed it's them.
+  const again = useRef(() => {})
+  again.current = () => (far.reload(), readBtc())
+  useEffect(() => onSignedIn(() => again.current()), [])
   const usdc = Number(byNetwork.stellar?.USDC ?? 0)
   const xlm = String(byNetwork.stellar?.XLM ?? '0')
   const swap = usdc >= FEE_USDC ? xlm : fmtUnits(parseUnits(xlm, 7) - parseUnits(String(FEE_XLM), 7), 7)
@@ -83,17 +87,28 @@ function useShown(when: unknown) {
   return ref
 }
 
-export function AllToUsdc({ legs, reload, onClose, className }: { legs: Leg[]; reload: () => void; onClose: () => void; className?: string }) {
-  // Fixed when the panel opens, so a balance refresh after the first coin doesn't change the rest.
-  const [plan] = useState(legs)
+export function AllToUsdc({ legs, needsSignIn, signIn, reload, onClose, className }: { legs: Leg[]; needsSignIn: boolean; signIn: () => void; reload: () => void; onClose: () => void; className?: string }) {
+  // Coins found while the panel is open are added; it is fixed once moving starts, so a balance refresh after the first coin doesn't change the rest.
+  const [plan, setPlan] = useState(legs)
+  const asked = useRef(new Set<string>())
   const [worth, setWorth] = useState<Record<string, number | string>>({})
   const [on, setOn] = useState<Record<string, boolean>>(() => Object.fromEntries(legs.map((l) => [l.key, l.symbol !== 'USDC'])))
   const [out, setOut] = useState<Record<string, Outcome>>({})
   const [going, setGoing] = useState(false)
   const top = useShown(null)
+  const fresh = going ? [] : legs.filter((l) => !plan.some((p) => p.key === l.key))
+  const found = fresh.map((l) => l.key).join()
+  useEffect(() => {
+    if (!found) return
+    setPlan((p) => [...p, ...fresh].sort((a, b) => Number(a.symbol === 'USDC') - Number(b.symbol === 'USDC')))
+    setOn((s) => ({ ...Object.fromEntries(fresh.map((l) => [l.key, l.symbol !== 'USDC'])), ...s }))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [found])
 
   useEffect(() => {
-    for (const l of plan)
+    for (const l of plan) {
+      if (asked.current.has(l.key)) continue
+      asked.current.add(l.key)
       estimate(l).then(
         (n) => {
           const small = !(n > 0)
@@ -102,6 +117,7 @@ export function AllToUsdc({ legs, reload, onClose, className }: { legs: Leg[]; r
         },
         (e: Error) => (setWorth((s) => ({ ...s, [l.key]: e.message })), setOn((s) => ({ ...s, [l.key]: false }))),
       )
+    }
   }, [plan])
 
   const chosen = plan.filter((l) => on[l.key] && typeof worth[l.key] === 'number')
@@ -114,7 +130,14 @@ export function AllToUsdc({ legs, reload, onClose, className }: { legs: Leg[]; r
     <Panel className={className} label="Move all to USDC">
       <div ref={top} className="space-y-4 p-5">
         <p className="text-sm text-dim">Every coin you tick becomes USDC in your Klyro balance, with nothing kept back. You see the exact fee and approve each one with your fingerprint or face.</p>
-        <ul className="divide-y divide-line rounded-2xl border border-line">
+        {needsSignIn && !going && (
+          <div className="space-y-3 rounded-2xl border border-line p-4">
+            <p className="text-sm">Confirm it's you to include your coins on other networks.</p>
+            <Button onClick={signIn}>Confirm</Button>
+          </div>
+        )}
+        {!plan.length && !needsSignIn && <p className="text-sm">No other coins found yet. If you hold some, they show here once they load.</p>}
+        <ul className={cx('divide-y divide-line rounded-2xl border border-line', !plan.length && 'hidden')}>
           {plan.map((l) => {
             const w = worth[l.key]
             const o = out[l.key]

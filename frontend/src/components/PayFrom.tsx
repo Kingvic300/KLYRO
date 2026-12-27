@@ -38,7 +38,7 @@ const BRIDGE_CHAIN: Record<string, string> = { ethereum: 'eth', base: 'base', mo
 /** The coins this wallet holds on other networks that can pay a Stellar address. */
 export function useFarCoins() {
   const evm = usePrivate((a) => evmWallet.home(a))
-  const sui = useSuiHome().home
+  const { home: sui, reload: reloadSui } = useSuiHome()
   const [nets, setNets] = useState<EvmNetwork[]>([])
   const [sources, setSources] = useState<ReceiveSource[]>([])
   useEffect(() => {
@@ -53,7 +53,7 @@ export function useFarCoins() {
   for (const n of nets)
     for (const symbol of ['USDC', n.native]) add(BRIDGE_CHAIN[n.id] ?? '', symbol, evm.data?.networks.find((x) => x.id === n.id)?.balances?.[symbol], { chainName: n.name, where: n.id, from: evm.data?.address ?? '', network: n })
   if (sui?.canSend && sui.address) for (const symbol of ['USDC', 'SUI']) add('sui', symbol, sui.balances[symbol], { chainName: 'Sui', where: 'sui', from: sui.address })
-  return { coins, needsSignIn: evm.needsSignIn, signIn: evm.signIn, reload: evm.reload }
+  return { coins, needsSignIn: evm.needsSignIn, signIn: evm.signIn, reload: () => (void evm.reload(), void reloadSui()) }
 }
 
 /** "Pay from": this wallet's Stellar balance, or a coin it holds somewhere else. */

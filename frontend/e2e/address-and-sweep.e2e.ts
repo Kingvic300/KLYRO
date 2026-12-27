@@ -31,10 +31,12 @@ const dest = (chain: string, chainName: string, symbol: string) => ({ assetId: `
 const FEE = '0.000006'
 let ordered: { amount: string } | null = null
 let sentAmount = ''
+let expired = false
 
 function answer(method: string, u: URL, body: any): [number, unknown] {
   const path = u.pathname
   if (path === '/v1/evm/wallet/config') return [200, { enabled: true, networks: [net('base', 'Base', 8453, 'ETH'), net('monad', 'Monad', 143, 'MON')] }]
+  if (path.endsWith('/evm') && expired) return [401, { error: 'Sign in', code: 'unauthorized' }]
   if (path.endsWith('/evm')) return [200, { address: MINE, networks: [{ id: 'base', name: 'Base', deployed: true, inSync: true, recovery: null, balances: { USDC: '12', ETH: '0.0123456789' } }, { id: 'monad', name: 'Monad', deployed: true, inSync: true, recovery: null, balances: { USDC: '0', MON: '0.01' } }] }]
   if (path === '/v1/evm/wallet/prepare') {
     if (body.to !== MINE) sentAmount = body.amount
@@ -131,6 +133,22 @@ try {
     assert.equal(ordered!.amount, '0.012339558')
     assert.equal(sentAmount, ordered!.amount)
     step(`${kind}: all the ETH goes, less its fee; what is too small says so`)
+
+    await page.goto('/app')
+    await page.getByRole('link', { name: 'Move all to USDC' }).scrollIntoViewIfNeeded()
+    await shot(page, `${kind}-8-home`)
+    await page.getByRole('link', { name: 'Move all to USDC' }).click()
+    await page.getByRole('button', { name: 'Move 2 coins' }).waitFor()
+    await page.goto('/app/swap')
+    await page.getByRole('link', { name: 'Move all to USDC' }).waitFor()
+    await shot(page, `${kind}-9-swap`)
+    expired = true
+    await page.getByRole('link', { name: 'Move all to USDC' }).click()
+    await page.getByText("Confirm it's you to include your coins on other networks.").waitFor()
+    await page.getByRole('button', { name: 'Move 1 coin' }).waitFor()
+    await shot(page, `${kind}-10-expired`)
+    expired = false
+    step(`${kind}: Home and Swap open it, and an expired sign-in is asked for`)
     await ctx.close()
   }
   await run('phone', { width: 390, height: 844 })
