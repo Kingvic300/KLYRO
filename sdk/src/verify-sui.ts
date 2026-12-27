@@ -309,7 +309,8 @@ export interface SuiSwapCheck {
 
 /**
  * The transaction must be exactly: take `amount` of the sender's `from`, send the fee off it, swap the
- * rest on the SUI/USDC pool for at least `minOut`, and give everything back to the sender.
+ * rest on the SUI/USDC pool for at least `minOut`, prove that much was bought (split it off and put it
+ * back: the pool skips its own check when the amount is too small to trade), and give everything back.
  */
 export function checkSuiSwap(c: SuiSwapCheck): void {
   if (!equalBytes(suiChallenge(c.txBytes), c.challenge)) fail('challenge does not match the transaction')
@@ -351,6 +352,8 @@ export function checkSuiSwap(c: SuiSwapCheck): void {
   let feeAt = -1
   let feeSent = false
   let swapAt = -1
+  let leastAt = -1
+  let proven = false
   let returned = false
   const source = (a: Arg) => {
     if (a.$kind === 'Input') {
@@ -397,6 +400,14 @@ export function checkSuiSwap(c: SuiSwapCheck): void {
       if (s.amounts.length !== 1 || bcs.u64().parse(pure(s.amounts[0]!)) !== c.amount.toString()) fail('the amount changed')
       source(s.coin)
       coinAt = k
+    } else if (cmd.$kind === 'SplitCoins' && swapAt >= 0 && leastAt < 0 && !returned) {
+      const s = cmd.SplitCoins!
+      if (s.amounts.length !== 1 || !from(s.coin, swapAt, c.from === 'SUI' ? 1 : 0) || bcs.u64().parse(pure(s.amounts[0]!)) !== c.minOut.toString()) fail('the minimum you receive changed')
+      leastAt = k
+    } else if (cmd.$kind === 'MergeCoins' && leastAt >= 0 && !proven && !returned) {
+      const m = cmd.MergeCoins!
+      if (!from(m.destination, swapAt, c.from === 'SUI' ? 1 : 0) || m.sources.length !== 1 || !from(m.sources[0]!, leastAt, 0)) fail('unexpected coin')
+      proven = true
     } else if (cmd.$kind === 'SplitCoins' && feeAt < 0 && swapAt < 0 && c.fee.amount > 0n) {
       const s = cmd.SplitCoins!
       if (s.amounts.length !== 1 || coinAt < 0 || !from(s.coin, coinAt, 0) || bcs.u64().parse(pure(s.amounts[0]!)) !== c.fee.amount.toString()) fail('the fee changed')
@@ -413,6 +424,7 @@ export function checkSuiSwap(c: SuiSwapCheck): void {
     } else fail(`an unexpected ${cmd.$kind} command`)
   }
   if (withdrawn > c.amount) fail('it withdraws more than the amount')
+  if (!proven) fail('nothing makes sure you get the minimum')
   if (swapAt < 0 || !returned || (c.fee.amount > 0n && !feeSent)) fail('it is not the swap you asked for')
 }
 

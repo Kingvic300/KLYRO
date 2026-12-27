@@ -1061,7 +1061,7 @@ export const sui = {
   submit: (id: string, publicKey: string, assertion: Record<string, string>) => call<{ digest: string; explorer: string }>('POST', '/v1/sui/submit', { id, publicKey, assertion }),
   swapQuote: (from: 'SUI' | 'USDC', amount: string, slippageBps: number) => call<{ amountOut: string; minOut: string; price: number; fee: string; feeBps: number; network: string }>('POST', '/v1/sui/swap/quote', { from, amount, slippageBps }),
   swapPrepare: (body: { publicKey: string; wallet: string; from: 'SUI' | 'USDC'; amount: string; minOut: string }) =>
-    call<{ id: string | null; challenge: string | null; txBytes?: string; plan?: SuiPlan | null; fee?: { to: string; units: string }; blocked: boolean; preview: { title: string; summary: string; effects: { asset: string; delta: string }[]; risks: Risk[] } }>('POST', '/v1/sui/swap/prepare', body).then((r) => ({ ...r, request: { kind: 'swap' as const, publicKey: body.publicKey, wallet: body.wallet, to: '', asset: body.from, amount: body.amount, minOut: body.minOut } as SuiRequest })),
+    call<{ id: string | null; challenge: string | null; txBytes?: string; plan?: SuiPlan | null; fee?: { to: string; units: string }; blocked: boolean; preview: { title: string; summary: string; effects: { asset: string; delta: string }[]; risks: Risk[] } }>('POST', '/v1/sui/swap/prepare', { ...body, guard: true }).then((r) => ({ ...r, request: { kind: 'swap' as const, publicKey: body.publicKey, wallet: body.wallet, to: '', asset: body.from, amount: body.amount, minOut: body.minOut } as SuiRequest })),
   /** The wallet's shared Sui account (a multisig of its passkeys) and anything left at the old address. */
   home: (wallet: string) => {
     const hit = suiHomes.get(wallet)

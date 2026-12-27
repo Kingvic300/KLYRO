@@ -46,6 +46,8 @@ const swapSchema = z.object({
   from: z.enum(['SUI', 'USDC']),
   amount: z.string().regex(/^\d{1,12}(\.\d{1,9})?$/),
   minOut: z.string().regex(/^\d{1,12}(\.\d{1,9})?$/),
+  // Apps from before 2026-12-27 refuse a transaction that checks its own minimum, and don't send this.
+  guard: z.boolean().default(false),
 })
 const linkSchema = z.object({
   publicKey: z.string().min(40).max(100),
@@ -156,13 +158,16 @@ export class SuiService {
     }
     // The device refuses a swap fee above 1%: a swap too small to carry the gas fee is turned down here instead.
     if (fee * 100n > units) return refused(`This swap is too small to cover its network fee (${f} ${i.from}). Swap at least ${fromUnits(fee * 100n, places(i.from))} ${i.from}.`)
-    const bytes = await buildSuiSwap(n, h.address, { from: i.from, amount: units, fee, feeTo, minOut }).catch((e: unknown) => {
+    const bytes = await buildSuiSwap(n, h.address, { from: i.from, amount: units, fee, feeTo, minOut, guard: i.guard }).catch((e: unknown) => {
       if (e instanceof ApiError) throw e
       return String((e as Error).message).slice(0, 200)
     })
     if (typeof bytes === 'string') return refused('The price moved, or the amount is below the smallest swap DeepBook takes. Try again with a little more.')
     const dry = await n.client.simulateTransaction({ transaction: bytes, include: { balanceChanges: true } })
     if (dry.$kind !== 'Transaction' || !dry.Transaction.status.success) return refused('The price moved, or the amount is too small. Try again.')
+    // The pool calls a swap too small to trade a success: never let that be signed, whatever the app.
+    const bought = (dry.Transaction.balanceChanges ?? []).filter((b) => normalizeSuiAddress(b.address) === normalizeSuiAddress(h.address) && sameType(b.coinType, to === 'SUI' ? COIN.SUI.type : n.usdc)).reduce((a, b) => a + BigInt(b.amount), 0n)
+    if (bought < minOut) return refused('The amount is below the smallest swap DeepBook takes, so nothing would be swapped. Try a little more.')
     preview.effects = (dry.Transaction.balanceChanges ?? [])
       .filter((b) => normalizeSuiAddress(b.address) === normalizeSuiAddress(h.address))
       .map((b) => (sameType(b.coinType, COIN.SUI.type) ? { asset: 'SUI', delta: fromUnits(BigInt(b.amount), 9) } : { asset: sameType(b.coinType, n.usdc) ? 'USDC' : b.coinType.split('::').pop()!, delta: fromUnits(BigInt(b.amount), 6) }))
