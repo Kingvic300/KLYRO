@@ -47,7 +47,7 @@ const planOf = (r: Row): SuiPlan => ({ devices: r.devices, guardians: r.guardian
 
 async function load(ctx: Ctx, id: string) {
   const { rows } = await ctx.db.query<Row>(
-    `select r.*, a.devices, a.guardians, a.threshold from sui_rescues r join sui_accounts a on a.address = r.from_address where r.id = $1`,
+    `select r.*, a.devices, a.guardians, a.threshold from sui_rescues r join sui_accounts a on a.address = coalesce(r.signer_address, r.from_address) where r.id = $1`,
     [id],
   )
   if (!rows[0]) throw new ApiError(404, 'not_found', 'No such rescue.')
@@ -78,7 +78,7 @@ export async function createRescue(ctx: Ctx, n: SuiNet, ward: string, from: stri
   if (!h) throw bad('That wallet has no passkeys on Stellar.')
   const e = h.earlier.find((x) => x.address.toLowerCase() === from.toLowerCase())
   if (!e?.plan) throw bad('That is not one of your earlier Sui accounts.')
-  const mover = moverOf(e, h.plan, h.native)
+  const mover = moverOf(e, h.now, h.native)
   if (mover === 'device') throw bad('One of your devices can move this itself: no guardians needed.')
   if (mover === 'none') throw bad('That address had no guardians, so they cannot move it.')
   const { rows: open } = await ctx.db.query<{ id: string }>(
@@ -94,8 +94,8 @@ export async function createRescue(ctx: Ctx, n: SuiNet, ward: string, from: stri
   if (dry.$kind !== 'Transaction' || !dry.Transaction.status.success) throw bad('The network would refuse this transfer. Try again later.', 'simulation')
   const id = randomToken(12)
   await ctx.db.query(
-    `insert into sui_rescues (id, ward, from_address, to_address, asset, amount, tx_bytes, challenge, expires_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-    [id, ward, e.address, h.address, asset, amount, toBase64(bytes), b64url(challengeFor(bytes)), new Date(Date.now() + DAY_MS)],
+    `insert into sui_rescues (id, ward, from_address, to_address, asset, amount, tx_bytes, challenge, expires_at, signer_address) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+    [id, ward, e.address, h.address, asset, amount, toBase64(bytes), b64url(challengeFor(bytes)), new Date(Date.now() + DAY_MS), planMultisig(e.plan).address],
   )
   // Tell the guardians that are Klyro wallets.
   const sn = stellarNet(ctx)

@@ -331,6 +331,8 @@ const Env = z.object({
   GNO_DESK_BUDGET_USDC: z.coerce.number().min(0).max(100_000).default(0),
   GNO_GAS_DAILY_GRANTS: z.coerce.number().int().min(1).max(1000).default(30),
   /** Sui: passkey addresses with Klyro-sponsored gas. Off unless SUI_SPONSOR_SECRET (suiprivkey…) is set. */
+  /** Lets a wallet keep its Sui address when its devices change (Sui address aliases). */
+  SUI_KEEP_ADDRESS: bool.default(false),
   SUI_NETWORK: z.enum(['devnet', 'testnet', 'mainnet']).default('testnet'),
   SUI_RPC_URL: z.string().url().optional(),
   /** Klyro's fee on a SUI ⇄ USDC swap (DeepBook), in basis points of the amount sold. */

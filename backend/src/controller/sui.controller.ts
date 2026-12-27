@@ -84,6 +84,14 @@ export class SuiApprovalController {
     return this.sui.home(wallet)
   }
 
+  /** Keeps the wallet's Sui address when its devices changed. */
+  @Post('accounts/:address/sui/keep')
+  @HttpCode(200)
+  @UseGuards(StellarAuthGuard)
+  keepAddress(@StellarAddress() wallet: string, @BodyReader() body: Reader) {
+    return this.sui.keepAddress(wallet, body)
+  }
+
   @Get('accounts/:address/sui/links')
   @UseGuards(StellarAuthGuard)
   links(@StellarAddress() wallet: string) {

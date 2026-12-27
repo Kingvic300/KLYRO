@@ -3,14 +3,16 @@
  * guardians that are Klyro wallets, each guardian's first passkey. All read from Stellar, the same way
  * each device reads them from a public node before signing (verify-sui's suiPlanOnChain).
  *
- * The address changes whenever a device or guardian changes, so every address is kept with its keys
- * (sui_accounts): funds left at an earlier one are moved out by one of its devices or, when none of
+ * The keys make a new address whenever a device or guardian changes. The wallet can keep the one it had (sui/keep.ts):
+ * Sui then takes the new keys' signature for it. Every address is recorded with its keys (sui_accounts): funds left at an earlier one are moved out by one of its devices or, when none of
  * them is still the wallet's (after recovery), by its guardians.
  */
 import { SUI_MIN_THRESHOLD, suiMultisig } from '@klyro/sdk/verify/sui'
 import type { Ctx } from '../../configuration/context'
 import { balances, suiAddress, type SuiNet } from '../../gateway/sui'
+import { aliasesOf } from '../../gateway/sui-alias'
 import { identityOf } from '../identity.service'
+import { keepOffer } from './keep'
 import { stellarNet } from '../stellar/net'
 import { readKeys, walletKeys } from '../stellar/state'
 
@@ -42,31 +44,58 @@ export async function walletPlan(ctx: Ctx, wallet: string): Promise<{ address: s
 
 export interface EarlierAccount {
   address: string
-  /** Null for the first passkey's own address (before the shared account). */
+  /** The keys that sign for it now. Null for the first passkey's own address (before the shared account). */
   plan: SuiPlan | null
 }
 
-/** The wallet's current Sui account (recorded, and set as its Sui chain account), and its earlier ones. */
+/** An address whose signer Sui was told (sui_homes). `aliases` null: not yet. `current`: the wallet's keys now, and only they, sign for it. */
+export interface KeptAddress {
+  address: string
+  aliases: string[] | null
+  signer: SuiPlan | null
+  current: boolean
+}
+
+/**
+ * The wallet's Sui address (recorded, and set as its Sui chain account), the keys that sign for it, and its earlier ones.
+ * `account` is what the wallet's keys (`now`) make by themselves; `address` is that, or an address kept from before.
+ */
 export async function suiHome(ctx: Ctx, n: SuiNet, wallet: string) {
   const now = await walletPlan(ctx, wallet)
   if (!now) return null
-  const { address, plan } = now
-  const [, who] = await Promise.all([
+  const { address: account, plan: keys } = now
+  const [, who, { rows: homes }] = await Promise.all([
     ctx.db.query(
       `insert into sui_accounts (address, wallet, network, devices, guardians, threshold) values ($1, $2, $3, $4, $5, $6) on conflict (address) do nothing`,
-      [address, wallet, n.name, plan.devices, plan.guardians, plan.threshold],
+      [account, wallet, n.name, keys.devices, keys.guardians, keys.threshold],
     ),
     identityOf(ctx, wallet),
+    ctx.db.query<{ address: string }>('select address from sui_homes where wallet = $1 and network = $2 order by created_at desc', [wallet, n.name]),
   ])
-  if (who) await ctx.db.query(`update chain_accounts set address = $4, updated_at = now() where identity_id = $1 and chain = $2 and network = $3 and address <> $4`, [who.id, 'sui', n.name, address])
-  const { rows } = await ctx.db.query<{ address: string; devices: string[]; guardians: string[]; threshold: number }>(
-    `select address, devices, guardians, threshold from sui_accounts where wallet = $1 and network = $2 and address <> $3 order by created_at desc`,
-    [wallet, n.name, address],
+  const { rows: all } = await ctx.db.query<{ address: string; devices: string[]; guardians: string[]; threshold: number }>(
+    `select address, devices, guardians, threshold from sui_accounts where wallet = $1 and network = $2 order by created_at desc`,
+    [wallet, n.name],
   )
-  const earlier: EarlierAccount[] = rows.map((r) => ({ address: r.address, plan: { devices: r.devices, guardians: r.guardians, threshold: r.threshold } }))
+  const planOf = (a: string): SuiPlan | null => {
+    const r = all.find((x) => x.address === a)
+    return r ? { devices: r.devices, guardians: r.guardians, threshold: r.threshold } : null
+  }
+  const kept: KeptAddress[] = await Promise.all(
+    homes.map(async ({ address: a }) => {
+      const aliases = await aliasesOf(n, a)
+      const signedBy = aliases ? (aliases.find((x) => planOf(x)) ?? null) : a
+      return { address: a, aliases, signer: signedBy ? planOf(signedBy) : null, current: aliases?.length === 1 && aliases[0] === account }
+    }),
+  )
+  const home = kept.find((k) => k.current)
+  const address = home?.address ?? account
+  // The keys' own address may itself be one whose signer was changed (a device added, then removed again): its aliases say who signs.
+  const plan = home ? keys : (kept.find((k) => k.address === account && k.aliases)?.signer ?? keys)
+  if (who) await ctx.db.query(`update chain_accounts set address = $4, updated_at = now() where identity_id = $1 and chain = $2 and network = $3 and address <> $4`, [who.id, 'sui', n.name, address])
+  const earlier: EarlierAccount[] = all.filter((r) => r.address !== address).map((r) => ({ address: r.address, plan: kept.find((k) => k.address === r.address && k.aliases)?.signer ?? planOf(r.address) }))
   const native = who ? suiAddress(new Uint8Array(who.publicKey)) : null
   if (native && native !== address && !earlier.some((e) => e.address === native)) earlier.push({ address: native, plan: null })
-  return { address, plan, earlier, native: who ? compressedB64(new Uint8Array(who.publicKey)) : null }
+  return { wallet, address, account, now: keys, kept, plan, earlier, native: who ? compressedB64(new Uint8Array(who.publicKey)) : null }
 }
 
 /**
@@ -93,7 +122,9 @@ export async function suiHomeView(ctx: Ctx, n: SuiNet, wallet: string) {
     ...h.earlier.map((e) => balances(n, e.address)),
   ])
   const earlier = h.earlier
-    .map((e, i) => ({ ...e, balances: olds[i], mover: moverOf(e, h.plan, h.native), rescues: rescues.filter((r) => r.from_address === e.address).map((r) => ({ id: r.id, asset: r.asset })) }))
+    .map((e, i) => ({ ...e, balances: olds[i], mover: moverOf(e, h.now, h.native), rescues: rescues.filter((r) => r.from_address === e.address).map((r) => ({ id: r.id, asset: r.asset })) }))
     .filter((e) => Number(e.balances.SUI) > 0 || Number(e.balances.USDC) > 0)
-  return { address: h.address, plan: h.plan, members: h.plan.devices, balances: bal, earlier }
+  const offer = await keepOffer(ctx, n, h, () => h.address === h.account && Number(bal.SUI) === 0 && Number(bal.USDC) === 0)
+  // `keep`: the devices changed and the address people know can stay, with this many approvals.
+  return { address: h.address, plan: h.plan, members: h.now.devices, balances: bal, earlier, keep: offer ? { address: offer.address, steps: offer.steps, devices: offer.signers?.devices ?? [] } : null }
 }

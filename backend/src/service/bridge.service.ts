@@ -14,7 +14,7 @@ import { CHAINS, cleanAddress, bridgeOff, catalog, oc, openOut, publicOrder, ref
 import { event } from './stellar/events'
 import { publicIn, previewIn, quoteIn, refreshIn, sources } from './stellar/bridge-in'
 import { suiNet } from '../gateway/sui'
-import { walletPlan } from './sui/home'
+import { suiHome } from './sui/home'
 import { walletBridgeFee } from './sui/bridge-fee'
 import { starknetNet } from './starknet/net'
 import { walletAccount } from './starknet/wallet'
@@ -49,7 +49,8 @@ function originOff(ctx: Ctx, from: OtherOrigin): string | null {
 /** The wallet's own account on `from`, looked up here, never taken from the request. */
 async function originAddress(ctx: Ctx, from: OtherOrigin, wallet: string): Promise<string> {
   if (from === 'sui') {
-    const p = await walletPlan(ctx, wallet)
+    const sn = suiNet(ctx)
+    const p = sn && (await suiHome(ctx, sn, wallet))
     if (!p) throw bad('Your Sui account is not set up yet.')
     return p.address
   }

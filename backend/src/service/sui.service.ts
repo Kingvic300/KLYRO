@@ -24,6 +24,10 @@ import type { Reader } from '../decorators/params.decorator'
 import { compressedB64, planMultisig, suiHome, suiHomeView, type SuiPlan } from './sui/home'
 import { findLink, keepLink, linkCancelled, linkMade, linksOf, prepareClaim, publicLink, settleLink, submitClaim } from './sui/links'
 import { buildClaim, buildLink } from '../gateway/sui-links'
+import { assertNotLocked } from './stellar/locks'
+import { event } from './stellar/events'
+import { prepareKeep } from './sui/keep'
+import { aliasesOf } from '../gateway/sui-alias'
 import { createRescue, getRescue, signRescue } from './sui/rescue'
 import { buildSuiSwap, quoteSuiSwap } from '../gateway/sui-swap'
 import { COIN, balances, buildTransfer, challengeFor, fromUnits, passkeySignature, sameType, suiAddr, suiAddress, suiNet, toUnits, type SuiNet } from '../gateway/sui'
@@ -175,7 +179,7 @@ export class SuiService {
     const challenge = challengeFor(bytes)
     const request = { kind: 'swap' as const, publicKey: i.publicKey, wallet: i.wallet, from: i.from, amount: i.amount, minOut: i.minOut, fee: { to: feeTo, units: fee.toString() } }
     await ctx.redis.set(`sui:prep:${id}`, JSON.stringify({ bytes: toBase64(bytes), sender: h.address, challenge: b64url(challenge), request: { ...request, asset: i.from }, preview, plan: h.plan }), 'EX', 120)
-    return { id, challenge: b64url(challenge), txBytes: toBase64(bytes), preview, blocked: false, plan: h.plan, fee: request.fee }
+    return { id, challenge: b64url(challenge), txBytes: toBase64(bytes), preview, blocked: false, plan: h.plan, sender: h.address, fee: request.fee }
   }
 
   /**
@@ -228,8 +232,26 @@ export class SuiService {
     if (!from?.plan?.devices.includes(me)) throw new ApiError(403, 'forbidden', 'This device was added after the link was made, so it can’t cancel it. Use the device that made it.')
     const preview = { title: `Cancel the ${link.amount} ${link.asset} link`, summary: 'Nobody can claim it after this. The money goes back to your Sui account. Klyro pays the gas.', network: `sui-${n.name}`, risks: [] as Risk[], effects: [] as { asset: string; delta: string }[], feePaidBy: 'klyro' as const }
     const bytes = await buildClaim(n, link.key, bag, h.address, { sender: from.address })
-    const request = { kind: 'unlink' as const, link: link.key, publicKey: i.publicKey, wallet, asset: link.asset, amount: link.amount }
-    return this.keep(bytes, from.address, from.plan, request, preview)
+    const request = { kind: 'unlink' as const, link: link.key, publicKey: i.publicKey, wallet, to: h.address, asset: link.asset, amount: link.amount }
+    return { ...(await this.keep(bytes, from.address, from.plan, request, preview)), to: h.address }
+  }
+
+  /** Keeps the wallet's Sui address after its devices changed: one step of it, for a device that signs there now. `done` when nothing is out of date. */
+  async keepAddress(wallet: string, body: Reader) {
+    const n = this.net()
+    await assertChainEnabled(this.ctx, 'sui', n.name)
+    const i = body(z.object({ publicKey: z.string().min(40).max(100) }))
+    await assertNotLocked(this.ctx, wallet)
+    const h = await suiHome(this.ctx, n, wallet)
+    if (!h) throw bad('That wallet has no passkeys on Stellar.')
+    const me = compressedB64(decodeB64(i.publicKey))
+    if (!h.now.devices.includes(me)) throw new ApiError(403, 'forbidden', 'This passkey is not one of the wallet’s.')
+    const p = await prepareKeep(this.ctx, n, h, me)
+    if (!p) return { done: true as const, id: null, challenge: null, blocked: false }
+    if (p.blocked) return { id: null, challenge: null, blocked: true, preview: p.preview }
+    const fee = { to: p.fee.to, units: p.fee.amount.toString() }
+    const request = { kind: 'keep' as const, publicKey: i.publicKey, wallet, asset: p.fee.asset, amount: p.preview.fee.amount, signer: p.signer, fee }
+    return { ...(await this.keep(p.bytes, p.address, p.plan!, request, p.preview)), fee, asset: p.fee.asset, signer: p.signer }
   }
 
   links(wallet: string) {
@@ -281,7 +303,7 @@ export class SuiService {
     const id = randomToken(16)
     const challenge = b64url(challengeFor(bytes))
     await this.ctx.redis.set(`sui:prep:${id}`, JSON.stringify({ bytes: toBase64(bytes), sender, challenge, request, preview, plan }), 'EX', 120)
-    return { id, challenge, txBytes: toBase64(bytes), preview, blocked: false, plan }
+    return { id, challenge, txBytes: toBase64(bytes), preview, blocked: false, plan, sender }
   }
 
   async account(q: z.infer<typeof accountQuery>) {
@@ -383,7 +405,7 @@ export class SuiService {
     const challenge = challengeFor(bytes)
     await ctx.redis.set(`sui:prep:${id}`, JSON.stringify({ bytes: toBase64(bytes), sender, challenge: b64url(challenge), request: { publicKey: i.publicKey, to: i.to, asset: i.asset, amount: i.amount, wallet: i.wallet, from: i.from, fromAddress: i.fromAddress, ...(fee ? { fee: { to: fee.to, units: fee.amount.toString() } } : {}) }, preview, plan }), 'EX', 300)
     // `txBytes` lets the client recompute the challenge and check the transfer before signing (T-1).
-    return ({ id, challenge: b64url(challenge), txBytes: toBase64(bytes), preview, blocked: false, plan, ...(fee ? { fee: { to: fee.to, units: fee.amount.toString() } } : {}) })
+    return ({ id, challenge: b64url(challenge), txBytes: toBase64(bytes), preview, blocked: false, plan, sender, ...(fee ? { fee: { to: fee.to, units: fee.amount.toString() } } : {}) })
   }
 
   async submit(req: Request) {
@@ -393,12 +415,14 @@ export class SuiService {
     const i = parseBody(req, submitSchema)
     const raw = await ctx.redis.getdel(`sui:prep:${i.id}`)
     if (!raw) throw bad('This request expired. Review it again.', 'expired')
-    const prep = JSON.parse(raw) as { bytes: string; sender: string; challenge: string; plan?: SuiPlan | null; request?: { kind?: 'swap' | 'link' | 'unlink'; link?: string; from?: string; wallet?: string; to?: string; asset: string; amount: string } }
+    const prep = JSON.parse(raw) as { bytes: string; sender: string; challenge: string; plan?: SuiPlan | null; request?: { kind?: 'swap' | 'link' | 'unlink' | 'keep'; signer?: string | null; link?: string; from?: string; wallet?: string; to?: string; asset: string; amount: string } }
     const key = decodeB64(i.publicKey)
     const compressed = key.length === 33 ? key : p256.Point.fromHex(Buffer.from(key).toString('hex')).toBytes(true)
     const ms = prep.plan ? planMultisig(prep.plan) : null
     if (ms) {
-      if (ms.address !== prep.sender || !ms.devices.some((k) => Buffer.from(k).equals(Buffer.from(compressed)))) throw bad('That passkey is not one of the account’s keys.')
+      // An address kept from before is signed for by the account its aliases name on Sui.
+      if (ms.address !== prep.sender && !(await aliasesOf(n, prep.sender))?.includes(ms.address)) throw bad('That account does not sign for this address.')
+      if (!ms.devices.some((k) => Buffer.from(k).equals(Buffer.from(compressed)))) throw bad('That passkey is not one of the account’s keys.')
     } else if (suiAddress(compressed) !== prep.sender) throw bad('That passkey is not the sender.')
     const a = { credentialId: i.assertion.credentialId, authenticatorData: decodeB64(i.assertion.authenticatorData), clientDataJSON: decodeB64(i.assertion.clientDataJSON), signature: decodeB64(i.assertion.signature) }
     const v = verifyAssertion(a, { publicKey: compressed, challenge: decodeB64(prep.challenge), origins: ctx.cfg.webauthnOrigins, rpId: ctx.cfg.WEBAUTHN_RP_ID, storedSignCount: 0 })
@@ -410,10 +434,11 @@ export class SuiService {
     const signatures = selfPaid(bytes, prep.sender) ? [userSig] : [userSig, (await n.sponsor.signTransaction(bytes)).signature]
     const q = prep.request
     // A swap, or a move from an earlier address of the same wallet, takes nothing out of it.
-    const giveBack = q?.wallet && q.kind !== 'swap' && q.kind !== 'unlink' && q.from !== 'legacy' ? await takeNight(ctx, q.wallet, { cents: () => centsOf(ctx, q.amount, q.asset === 'SUI' ? 'sui' : null) }) : null
+    const giveBack = q?.wallet && q.kind !== 'swap' && q.kind !== 'unlink' && q.kind !== 'keep' && q.from !== 'legacy' ? await takeNight(ctx, q.wallet, { cents: () => centsOf(ctx, q.amount, q.asset === 'SUI' ? 'sui' : null) }) : null
     const res = await n.client.executeTransaction({ transaction: bytes, signatures })
     const sent = res.Transaction ?? res.FailedTransaction!
-    await chainEvent(ctx, { chain: 'sui', network: n.name, wallet: q?.wallet ?? prep.sender, from: prep.sender, to: q?.to, asset: q?.asset, amount: q?.amount, txHash: sent.digest, status: res.$kind === 'Transaction' && sent.status.success ? 'confirmed' : 'failed' })
+    if (q?.kind === 'keep') await event(ctx, { address: q.wallet!, kind: 'device', title: q.signer ? 'Devices updated on Sui' : 'Sui address made ready to keep', txHash: sent.digest, status: res.$kind === 'Transaction' && sent.status.success ? 'confirmed' : 'failed' }).catch(() => {})
+    else await chainEvent(ctx, { chain: 'sui', network: n.name, wallet: q?.wallet ?? prep.sender, from: prep.sender, to: q?.kind === 'unlink' ? undefined : q?.to, asset: q?.asset, amount: q?.amount, txHash: sent.digest, status: res.$kind === 'Transaction' && sent.status.success ? 'confirmed' : 'failed' })
     const t = res.Transaction ?? res.FailedTransaction!
     if (res.$kind !== 'Transaction' || !t.status.success) {
       const why = !t.status.success ? t.status.error.message : 'Sui refused the transaction.'
@@ -463,7 +488,7 @@ export class SuiService {
       preview: prep.preview ?? null,
       payload: prep.challenge,
       validUntil: 0,
-      parts: [{ network: 'sui', id: i.prepId, payload: prep.challenge, txBytes: prep.bytes, request: prep.request, plan: prep.plan ?? null }],
+      parts: [{ network: 'sui', id: i.prepId, payload: prep.challenge, txBytes: prep.bytes, request: prep.request, plan: prep.plan ?? null, sender: prep.sender }],
     }
     await ctx.redis.set(approvalKey(id), JSON.stringify(a), 'EX', ttl)
     await ctx.redis.set(`st:appr:prep:${i.prepId}`, id, 'EX', ttl)

@@ -993,7 +993,9 @@ export interface SuiRequest {
   fee?: { to: string; units: string }
   publicKey: string
   /** A swap (DeepBook): `asset` is what is sold, `minOut` the least of the other to receive; `to` is empty. */
-  kind?: 'swap' | 'link' | 'unlink'
+  /** `keep`: the wallet's Sui address stays while its devices change (`signer`: the account that will sign for it, null for the first of two steps). */
+  kind?: 'swap' | 'link' | 'unlink' | 'keep'
+  signer?: string | null
   /** A claim link being made or cancelled: the address of its key. */
   link?: string
   minOut?: string
@@ -1020,6 +1022,8 @@ export interface SuiHome {
   balances: Record<string, string>
   /** Earlier addresses that still hold funds, and who can move them into this account. */
   earlier: { address: string; plan: SuiPlan | null; balances: Record<string, string>; mover: 'device' | 'guardians' | 'none'; rescues: { id: string; asset: string }[] }[]
+  /** The devices changed and the address people know can stay, with this many approvals from one of `devices`. */
+  keep?: { address: string; steps: number; devices: string[] } | null
 }
 export interface SuiRescue {
   id: string
@@ -1053,7 +1057,10 @@ export const sui = {
   linkPrepare: (wallet: string, body: { publicKey: string; key: string; asset: 'SUI' | 'USDC'; amount: string; note?: string }) =>
     call<SuiReview>('POST', `/v1/stellar/accounts/${wallet}/sui/links`, body, true).then((r) => ({ ...r, request: { kind: 'link', link: body.key, publicKey: body.publicKey, wallet, to: body.key, asset: body.asset, amount: body.amount } as SuiRequest })),
   linkCancel: (wallet: string, publicKey: string, l: { key: string; asset: 'SUI' | 'USDC'; amount: string }) =>
-    call<SuiReview>('POST', `/v1/stellar/accounts/${wallet}/sui/links/${l.key}/cancel`, { publicKey }, true).then((r) => ({ ...r, request: { kind: 'unlink', link: l.key, publicKey, wallet, to: '', asset: l.asset, amount: l.amount } as SuiRequest })),
+    call<SuiReview & { to?: string }>('POST', `/v1/stellar/accounts/${wallet}/sui/links/${l.key}/cancel`, { publicKey }, true).then((r) => ({ ...r, request: { kind: 'unlink', link: l.key, publicKey, wallet, to: r.to ?? '', asset: l.asset, amount: l.amount } as SuiRequest })),
+  /** One step of keeping the wallet's Sui address after its devices changed. */
+  keep: (wallet: string, publicKey: string) =>
+    call<SuiReview & { done?: boolean; asset?: 'SUI' | 'USDC'; signer?: string | null }>('POST', `/v1/stellar/accounts/${wallet}/sui/keep`, { publicKey }, true).then((r) => ({ ...r, request: { kind: 'keep', signer: r.signer ?? null, publicKey, wallet, to: '', asset: r.asset ?? 'SUI', amount: '0' } as SuiRequest })),
   /** For whoever opens a link. */
   link: (key: string) => call<{ state: 'open' | 'claimed' | 'cancelled'; asset: 'SUI' | 'USDC'; amount: string; note: string | null; from: string | null }>('GET', `/v1/sui/links/${key}`),
   claimPrepare: (key: string, to: string) => call<{ id: string; txBytes: string }>('POST', `/v1/sui/links/${key}/claim`, { to }),
@@ -1063,9 +1070,9 @@ export const sui = {
   swapPrepare: (body: { publicKey: string; wallet: string; from: 'SUI' | 'USDC'; amount: string; minOut: string }) =>
     call<{ id: string | null; challenge: string | null; txBytes?: string; plan?: SuiPlan | null; fee?: { to: string; units: string }; blocked: boolean; preview: { title: string; summary: string; effects: { asset: string; delta: string }[]; risks: Risk[] } }>('POST', '/v1/sui/swap/prepare', { ...body, guard: true }).then((r) => ({ ...r, request: { kind: 'swap' as const, publicKey: body.publicKey, wallet: body.wallet, to: '', asset: body.from, amount: body.amount, minOut: body.minOut } as SuiRequest })),
   /** The wallet's shared Sui account (a multisig of its passkeys) and anything left at the old address. */
-  home: (wallet: string) => {
+  home: (wallet: string, fresh = false) => {
     const hit = suiHomes.get(wallet)
-    if (hit && Date.now() - hit.at < 5_000) return hit.p
+    if (!fresh && hit && Date.now() - hit.at < 5_000) return hit.p
     const p = call<SuiHome>('GET', `/v1/stellar/accounts/${wallet}/sui`, undefined, true)
     p.catch(() => suiHomes.delete(wallet))
     suiHomes.set(wallet, { at: Date.now(), p })
@@ -1084,9 +1091,9 @@ export const sui = {
  * computer asked for against the bytes the server built), then this passkey signs and it is sent.
  */
 export async function approveSuiPart(part: unknown) {
-  const p = part as { id?: string; payload?: string; txBytes?: string; plan?: SuiPlan | null; request?: SuiRequest }
+  const p = part as { id?: string; payload?: string; txBytes?: string; plan?: SuiPlan | null; sender?: string; request?: SuiRequest }
   if (!p?.id || !p.payload || !p.txBytes || !p.request) throw new StellarError('This request cannot be checked on this device. Update Klyro and try again.', 'unverifiable', 400)
-  const s = await signSuiTransfer({ challenge: p.payload, txBytes: p.txBytes, plan: p.plan, request: p.request })
+  const s = await signSuiTransfer({ challenge: p.payload, txBytes: p.txBytes, plan: p.plan, sender: p.sender, request: p.request })
   return sui.submit(p.id, s.publicKey, s.assertion)
 }
 
@@ -1095,22 +1102,38 @@ export async function approveSuiPart(part: unknown) {
  * after checking here that the transaction is the transfer this device asked for (T-1). Coin types
  * are read from a public Sui node, not from Klyro's server.
  */
-export async function signSuiTransfer(review: { challenge: string | null; txBytes?: string; plan?: SuiPlan | null; request: SuiRequest; fee?: { to: string; units: string } }) {
+export async function signSuiTransfer(review: { challenge: string | null; txBytes?: string; plan?: SuiPlan | null; /** The address it leaves: checked here to be the wallet's. */ sender?: string; request: SuiRequest; fee?: { to: string; units: string } }) {
   const rec = myPasskey()
   if (!rec) throw new StellarError('This device has no fingerprint or face sign-in for Klyro.', 'no_passkey', 400)
   if (!review.challenge || !review.txBytes) throw new StellarError('This request cannot be checked on this device. Update Klyro and try again.', 'unverifiable', 400)
-  const { checkSuiAccount, checkSuiPrevious, suiAddressOf } = await import('@klyro/sdk/verify/sui')
+  const { checkSuiAccount, checkSuiPrevious, isSuiAccountOf, suiAddressOf } = await import('@klyro/sdk/verify/sui')
   const r = review.request
   const mine = fromB64(rec.publicKey)
   let sender = suiAddressOf(mine)
+  let back = sender
   if (r.wallet) {
     // The account is computed here from the wallet's keys on a public Stellar node (not Klyro's server).
     const current = await suiCheck(async (rpcs) => checkSuiAccount({ wallet: r.wallet!, myPublicKey: mine, rpcs }))
-    if (r.from === 'legacy') {
-      if (r.to.toLowerCase() !== current.toLowerCase()) throw new StellarError('This would move your Sui money somewhere other than your own Sui account. Nothing was signed.', 'payload_mismatch', 400)
+    // The wallet's own address: what its keys make, or one it kept, which only those keys sign for (read from a public Sui node).
+    const isMine = async (a: string) => a.toLowerCase() === current.toLowerCase() || (await suiAliasCheck((network) => isSuiAccountOf(a, current, network)))
+    if (r.kind === 'keep') {
+      if (!review.plan || !review.sender) throw new StellarError('This request cannot be checked on this device. Update Klyro and try again.', 'unverifiable', 400)
+      await suiCheck(async () => checkSuiPrevious({ plan: decodePlan(review.plan!), myPublicKey: mine, as: 'device' }))
+      if (r.signer && r.signer.toLowerCase() !== current.toLowerCase()) throw new StellarError('This would give your Sui account to someone else. Nothing was signed.', 'payload_mismatch', 400)
+      sender = review.sender
+    } else if (r.kind === 'unlink') {
+      // The money comes back to this wallet's own Sui account, from the account that made the link (maybe an earlier one).
+      back = r.to || current
+      if (!(await isMine(back))) throw new StellarError('This would send the link’s money to someone else. Nothing was signed.', 'payload_mismatch', 400)
+      sender = await earlierSender(review, mine)
+    } else if (r.from === 'legacy') {
+      if (!(await isMine(r.to))) throw new StellarError('This would move your Sui money somewhere other than your own Sui account. Nothing was signed.', 'payload_mismatch', 400)
       // An earlier multisig: its address is computed here from its keys, with this device one of them.
-      if (review.plan) sender = await suiCheck(async () => checkSuiPrevious({ plan: decodePlan(review.plan!), myPublicKey: mine, as: 'device' }))
-    } else sender = current
+      if (review.plan) sender = await earlierSender(review, mine)
+    } else {
+      if (review.sender && !(await isMine(review.sender))) throw new StellarError('This would send from an account that is not yours. Nothing was signed.', 'payload_mismatch', 400)
+      sender = review.sender ?? current
+    }
   }
   const challenge = fromB64url(review.challenge)
   // The fee shown on the review (from prepare here, or from the request on a phone approving for a computer).
@@ -1128,17 +1151,38 @@ export async function signSuiTransfer(review: { challenge: string | null; txByte
       throw new StellarError((e as Error).message, 'payload_mismatch', 400)
     }
   } else if (r.kind === 'unlink') {
-    // The money comes back to this wallet's own Sui account, from the account that made the link (maybe an earlier one).
     const [{ checkSuiClaim }, cfg] = await Promise.all([import('@klyro/sdk/verify/sui'), sui.config()])
-    const maker = review.plan ? await suiCheck(async () => checkSuiPrevious({ plan: decodePlan(review.plan!), myPublicKey: mine, as: 'device' })) : sender
     try {
-      checkSuiClaim({ txBytes: fromB64(review.txBytes), challenge, sender: maker, link: r.link!, to: sender, network: cfg.network as 'mainnet' | 'testnet', reclaim: true })
+      checkSuiClaim({ txBytes: fromB64(review.txBytes), challenge, sender, link: r.link!, to: back, network: cfg.network as 'mainnet' | 'testnet', reclaim: true })
     } catch (e) {
       throw new StellarError((e as Error).message, 'payload_mismatch', 400)
     }
+  } else if (r.kind === 'keep') {
+    if (!fee) throw new StellarError('This request cannot be checked on this device. Update Klyro and try again.', 'unverifiable', 400)
+    // The only payment is the fee shown.
+    await checkSuiBytes({ txBytes: review.txBytes, challenge, sender, to: fee.to, asset: r.asset, amount: BigInt(fee.units), alias: { signer: r.signer ?? null } })
   } else await checkSuiBytes({ txBytes: review.txBytes, challenge, sender, to: r.kind === 'link' ? r.link! : r.to, link: r.kind === 'link', asset: r.asset, amount: r.amount, ...(fee ? { fee: { to: fee.to, amount: BigInt(fee.units) } } : {}) })
   const a = await signChallenge(rec, challenge)
   return { publicKey: rec.publicKey, assertion: assertionWire(a) }
+}
+
+/** An earlier address of the wallet, from its keys (this device is one): their own account, or an address Sui takes that account's signature for. */
+async function earlierSender(review: { plan?: SuiPlan | null; sender?: string }, mine: Uint8Array, as: 'device' | 'guardian' = 'device') {
+  const { checkSuiPrevious, suiAliasesOnChain } = await import('@klyro/sdk/verify/sui')
+  if (!review.plan) throw new StellarError('This request cannot be checked on this device. Update Klyro and try again.', 'unverifiable', 400)
+  const account = await suiCheck(async () => checkSuiPrevious({ plan: decodePlan(review.plan!), myPublicKey: mine, as }))
+  if (!review.sender || review.sender.toLowerCase() === account.toLowerCase()) return account
+  if (!(await suiAliasCheck((network) => suiAliasesOnChain(review.sender!, network)))?.includes(account)) throw new StellarError('The old address does not match its keys. Nothing was signed.', 'payload_mismatch', 400)
+  return review.sender
+}
+
+/** Reads who signs for a Sui address from a public Sui node; a node that can't answer is a refusal to sign. */
+async function suiAliasCheck<T>(f: (network: string) => Promise<T>): Promise<T> {
+  const { network } = await sui.config()
+  if (!network) throw new StellarError('Sui is not available right now.', 'unavailable', 503)
+  return f(network).catch(() => {
+    throw new StellarError('Sui could not be read to check your account. Nothing was signed. Try again in a moment.', 'sui_unavailable', 503)
+  })
 }
 
 /**
@@ -1150,26 +1194,28 @@ export async function signSuiRescue(r: SuiRescue) {
   const rec = myPasskey()
   const me = myAddress()
   if (!rec || !me) throw new StellarError('This device has no fingerprint or face sign-in for Klyro.', 'no_passkey', 400)
-  const { checkSuiPrevious, suiAccountOnChain } = await import('@klyro/sdk/verify/sui')
+  const { isSuiAccountOf, suiAccountOnChain } = await import('@klyro/sdk/verify/sui')
   const current = await suiCheck((rpcs) => suiAccountOnChain(r.ward, rpcs))
-  if (r.to.toLowerCase() !== current.toLowerCase()) throw new StellarError('This would move your friend’s money somewhere other than their own Sui account. Nothing was signed.', 'payload_mismatch', 400)
-  const from = await suiCheck(async () => checkSuiPrevious({ plan: decodePlan(r.plan), myPublicKey: fromB64(rec.publicKey), as: 'guardian' }))
-  if (from.toLowerCase() !== r.from.toLowerCase()) throw new StellarError('The old address does not match its keys. Nothing was signed.', 'payload_mismatch', 400)
+  if (r.to.toLowerCase() !== current.toLowerCase() && !(await suiAliasCheck((network) => isSuiAccountOf(r.to, current, network)))) throw new StellarError('This would move your friend’s money somewhere other than their own Sui account. Nothing was signed.', 'payload_mismatch', 400)
+  const from = await earlierSender({ plan: r.plan, sender: r.from }, fromB64(rec.publicKey), 'guardian')
   const challenge = fromB64url(r.challenge)
-  await checkSuiBytes({ txBytes: r.txBytes, challenge, sender: from, to: current, asset: r.asset, amount: r.amount })
+  await checkSuiBytes({ txBytes: r.txBytes, challenge, sender: from, to: r.to, asset: r.asset, amount: r.amount })
   const a = await signChallenge(rec, challenge)
   return sui.signRescue(me, r.id, { publicKey: rec.publicKey, assertion: assertionWire(a) })
 }
 
 const decodePlan = (p: SuiPlan) => ({ devices: p.devices.map(fromB64), guardians: p.guardians.map(fromB64), threshold: p.threshold })
 
-/** This wallet's Sui address, worked out here from its passkeys on Stellar: no sign-in and no server needed. Null when there is none. */
+/** This wallet's Sui address, checked here against its passkeys on Stellar and Sui: a server can never name someone else's. Null when there is none. */
 export async function mySuiAddress(): Promise<string | null> {
   const rec = myPasskey()
   const wallet = myAddress()
   if (!rec || !wallet || rec.kind === 'browser') return null
-  const { checkSuiAccount } = await import('@klyro/sdk/verify/sui')
-  return suiCheck((rpcs) => checkSuiAccount({ wallet, myPublicKey: fromB64(rec.publicKey), rpcs }))
+  const { checkSuiAccount, isSuiAccountOf } = await import('@klyro/sdk/verify/sui')
+  const account = await suiCheck((rpcs) => checkSuiAccount({ wallet, myPublicKey: fromB64(rec.publicKey), rpcs }))
+  // The address the wallet kept, when Klyro names one and Sui confirms only this account signs for it. Otherwise the account's own, just as safe.
+  const kept = await sui.home(wallet).then((h) => h.address, () => null)
+  return kept && (await suiAliasCheck((network) => isSuiAccountOf(kept, account, network)).catch(() => false)) ? kept : account
 }
 
 /** Runs a Sui account check against public Stellar nodes; a failure becomes a refusal to sign. */
@@ -1181,14 +1227,14 @@ async function suiCheck<T>(f: (rpcs: readonly string[]) => Promise<T>): Promise<
 }
 
 /** The bytes move exactly `amount` of `asset` from `sender` to `to`, and the challenge is theirs. */
-async function checkSuiBytes(c: { link?: boolean; txBytes: string; challenge: Uint8Array; sender: string; to: string; asset: 'SUI' | 'USDC'; amount: string; fee?: { to: string; amount: bigint } }) {
+async function checkSuiBytes(c: { link?: boolean; alias?: { signer: string | null }; txBytes: string; challenge: Uint8Array; sender: string; to: string; asset: 'SUI' | 'USDC'; amount: string | bigint; fee?: { to: string; amount: bigint } }) {
   const [{ checkSuiTransfer }, cfg] = await Promise.all([import('@klyro/sdk/verify/sui'), sui.config()])
   const network = cfg.network as 'devnet' | 'testnet' | 'mainnet' | undefined
   if (!network) throw new StellarError('Sui is not available right now.', 'unavailable', 503)
   const decimals = c.asset === 'SUI' ? 9 : 6
-  const [w, f = ''] = c.amount.split('.')
-  const amount = BigInt(w) * 10n ** BigInt(decimals) + BigInt((f + '0'.repeat(decimals)).slice(0, decimals) || '0')
-  await checkSuiTransfer({ txBytes: fromB64(c.txBytes), challenge: c.challenge, sender: c.sender, to: c.to, link: c.link, asset: c.asset, amount, network, ...(c.fee ? { fee: c.fee } : {}), objectTypes: (ids) => suiObjectTypes(network, ids) }).catch((e: Error) => {
+  const [w, f = ''] = typeof c.amount === 'bigint' ? ['0'] : c.amount.split('.')
+  const amount = typeof c.amount === 'bigint' ? c.amount : BigInt(w) * 10n ** BigInt(decimals) + BigInt((f + '0'.repeat(decimals)).slice(0, decimals) || '0')
+  await checkSuiTransfer({ txBytes: fromB64(c.txBytes), challenge: c.challenge, sender: c.sender, to: c.to, link: c.link, alias: c.alias, asset: c.asset, amount, network, ...(c.fee ? { fee: c.fee } : {}), objectTypes: (ids) => suiObjectTypes(network, ids) }).catch((e: Error) => {
     throw new StellarError(e.message, 'payload_mismatch', 400)
   })
 }
@@ -1327,7 +1373,7 @@ export const evmLinks = {
 
 export const evmWallet = {
   config: () => call<{ enabled: boolean; networks?: EvmNetwork[] }>('GET', '/v1/evm/wallet/config'),
-  home: (address: string) => call<{ address: string; networks: { id: string; name: string; deployed?: boolean; /** The recovery code's address there. */ recovery?: string | null; balances?: Record<string, string>; error?: string }[] }>('GET', `/v1/stellar/accounts/${address}/evm`, undefined, true),
+  home: (address: string) => call<{ address: string; networks: { id: string; name: string; deployed?: boolean; /** Its owners are the wallet's passkeys now; null while it is not deployed. */ inSync?: boolean | null; /** The recovery code's address there. */ recovery?: string | null; balances?: Record<string, string>; error?: string }[] }>('GET', `/v1/stellar/accounts/${address}/evm`, undefined, true),
   prepare: (body: { wallet: string; publicKey: string; network: string; to?: string; asset: EvmAsset; amount: string; burn?: { recipient: string }; toNative?: true }) => call<EvmPrepared>('POST', '/v1/evm/wallet/prepare', body),
   /** What USDC buys of the network's own coin there now. */
   swapQuote: (network: string, amount: string) => call<{ asset: string; amountOut: string; minOut: string }>('GET', `/v1/evm/wallet/swap/quote?network=${network}&amount=${amount}`),
