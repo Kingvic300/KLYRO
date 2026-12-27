@@ -1,5 +1,5 @@
 /** Every navigation entry of the wallet, used by the sidebar, the phone tabs and the command palette. */
-import { Activity, AtSign, ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, ChartPie, Receipt, BookUser, Code2, CreditCard, Coins, Gift, History, LineChart, Repeat, Settings, ShieldCheck, type LucideIcon } from 'lucide-react'
+import { Activity, AtSign, ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, ChartPie, Receipt, BookUser, Code2, Gift, History, LineChart, Repeat, Settings, ShieldCheck, type LucideIcon } from 'lucide-react'
 import { HomeIcon, ReceiveIcon, SendIcon } from '../../components/NavIcons'
 
 export type NavItem = { to: string; label: string; icon: LucideIcon; end?: boolean; match?: string[]; soon?: boolean }
@@ -19,8 +19,6 @@ export const buy: NavItem = { to: '/app/buy', label: 'Buy', icon: ArrowDownToLin
 export const cashOut: NavItem = { to: '/app/cash-out', label: 'Cash out', icon: ArrowUpFromLine }
 /** Airtime, data, electricity and TV. */
 export const bills: NavItem = { to: '/app/bills', label: 'Bills', icon: Receipt, match: ['/app/stellar-bills'] }
-/** Not live: it needs a card partner first. */
-export const card: NavItem = { to: '/app/card', label: 'Dollar card', icon: CreditCard, soon: true }
 /** Swap between the tokens in your wallet (Stellar and Starknet). */
 export const swap: NavItem = { to: '/app/swap', label: 'Swap', icon: ArrowLeftRight }
 export const activity: NavItem = { to: '/app/history', label: 'History', icon: History }
@@ -35,7 +33,7 @@ export const settings: NavItem = { to: '/app/settings', label: 'Settings', icon:
 
 export const groups: { name: string; items: NavItem[] }[] = [
   // What people do every day, most used first.
-  { name: 'Money', items: [overview, payday, activity, pay, receive, buy, cashOut, bills, swap, card] },
+  { name: 'Money', items: [overview, payday, activity, pay, receive, buy, cashOut, bills, swap] },
   // Who you pay, what runs by itself, and the rules that protect it all.
   { name: 'Manage', items: [klyroId, recipients, automations, security] },
   {
@@ -43,7 +41,6 @@ export const groups: { name: string; items: NavItem[] }[] = [
     items: [
       { to: '/app/market', label: 'Market', icon: LineChart },
       { to: '/app/coingecko', label: 'CoinGecko data', icon: Activity },
-      { to: '/app/solana', label: 'Solana tokens', icon: Coins },
       { to: '/app/rates', label: 'Dollar rate', icon: LineChart },
       developers,
       { to: '/app/invite', label: 'Invite friends', icon: Gift },
