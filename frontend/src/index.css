@@ -487,6 +487,25 @@ select:-webkit-autofill {
   }
 }
 
+/* iPhone Safari zooms the page on a double tap, and whenever a text box smaller than 16px is opened, and then stays
+   zoomed. Neither happens now; pinching to zoom still works. */
+@layer base {
+  html, a, button, [role='button'], [role='tab'], input, textarea, select, summary, label {
+    touch-action: manipulation;
+  }
+  @media (pointer: coarse) {
+    input, textarea, select {
+      font-size: max(16px, 1em);
+    }
+  }
+}
+/* Outside a layer, so it wins over the size classes. Boxes with larger text keep it. */
+@media (pointer: coarse) {
+  :is(input, textarea, select):is(.text-xs, .text-sm, .text-\[11px\], .text-\[12px\], .text-\[13px\], .text-\[14px\], .text-\[15px\]) {
+    font-size: 16px;
+  }
+}
+
 /* Headlines break into even lines, and paragraphs avoid a lone last word. */
 @layer base {
   h1, h2, h3, h4, [role='heading'] {
