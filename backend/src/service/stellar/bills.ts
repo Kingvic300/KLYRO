@@ -291,7 +291,7 @@ export async function fulfilBill(ctx: Ctx, requestId: string, payer: string) {
 /** The Linq customer a bill is bought for: the wallet's own, or the app's customer. */
 async function linqCustomer(ctx: Ctx, o: Record<string, any>): Promise<string | undefined> {
   const { rows } = o.app_id
-    ? await ctx.db.query('select linq_ref as ref from connect_naira_customers where app_id = $1 and customer_ref = $2 and verified_at is not null', [o.app_id, o.app_customer_ref])
+    ? await ctx.db.query('select coalesce(shared_ref, linq_ref) as ref from connect_naira_customers where app_id = $1 and customer_ref = $2 and verified_at is not null', [o.app_id, o.app_customer_ref])
     : await ctx.db.query('select customer_ref as ref from linq_customers where address = $1 and verified_at is not null', [o.address])
   return rows[0]?.ref
 }
@@ -369,7 +369,7 @@ export async function billsTick(ctx: Ctx) {
   const p = billsProvider(ctx)
   if (!p?.status) return
   const { rows } = await ctx.db.query(
-    `select b.*, case when b.app_id is null then c.customer_ref else k.linq_ref end as customer_ref from bill_orders b
+    `select b.*, case when b.app_id is null then c.customer_ref else coalesce(k.shared_ref, k.linq_ref) end as customer_ref from bill_orders b
        left join linq_customers c on c.address = b.address
        left join connect_naira_customers k on k.app_id = b.app_id and k.customer_ref = b.app_customer_ref
      where b.status = 'paid' and b.provider_ref is not null order by b.updated_at limit 20`,

@@ -48,6 +48,9 @@ export class CloseService {
         'delete from stellar_avatars where address = $1',
         'delete from stellar_incoming where address = $1', // the money-in record kept for the monthly summary
         'delete from kyc where address = $1', // frees the NIN for another wallet
+        // Forgets who they are to Linq too, unless an app still has them as its verified customer.
+        `delete from linq_identities i using linq_customers c where c.address = $1 and i.linq_ref = c.customer_ref
+           and not exists (select 1 from connect_naira_customers k where coalesce(k.shared_ref, k.linq_ref) = i.linq_ref and k.verified_at is not null)`,
         'delete from linq_customers where address = $1',
         `delete from merchants where owner = $1 and status <> 'verified'`,
         'delete from dev_accounts where address = $1',

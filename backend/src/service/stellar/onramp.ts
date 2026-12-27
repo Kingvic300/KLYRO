@@ -29,6 +29,8 @@ import { randomToken } from '../../utils/encoding'
 import { paymasterTransfer } from './core'
 import { fromUnits, toUnits } from './actions'
 import { stellarNet, tokens } from './net'
+import { hash } from './kyc'
+import { namesMatch } from './names'
 import { HORIZON, cashoutOff, dec, linq } from './cashout'
 import { orderKey, suiDirect } from '../sui/buy-direct'
 import type { BuyDestination } from './buy'
@@ -225,28 +227,82 @@ export async function onrampWebhook(ctx: Ctx, linqOrderId: string) {
   return true
 }
 
-/**
- * Provisions a Linq customer and verifies the NIN (once). Provisioning is idempotent and reports
- * whether Linq already verified this customer, so a lost answer on an earlier try is recovered.
- * Linq keeps one customer per email. `emailHeldBy` may say more when the holder is the caller's own customer;
- * Linq's reference for anyone else is never repeated.
- */
-export async function verifyCustomer(ctx: Ctx, ref: string, p: { firstName: string; lastName: string; email: string; phone: string }, nin: string, emailHeldBy?: (linqRef: string) => Promise<string | null>) {
-  const provision = () => linq<{ verified?: boolean }>(ctx, '/b2b/customers', { method: 'POST', body: { customerRef: ref, firstName: p.firstName, lastName: p.lastName, email: p.email, phone: p.phone } }).catch(async (e: ApiError) => {
+type Person = { firstName: string; lastName: string; email: string; phone: string }
+const notVerified = () => new ApiError(422, 'nin_not_verified', 'That NIN could not be verified against the name given. Check both and try again.')
+
+/** Linq keeps one customer per email: this one belongs to `holder`. The reference is never shown to anyone. */
+class EmailHeld extends Error {
+  constructor(readonly holder: string | null) {
+    super('email held')
+  }
+}
+
+/** Creates the Linq customer, or finds it: idempotent, and says whether Linq already verified them. */
+const provision = (ctx: Ctx, ref: string, p: Person) =>
+  linq<{ verified?: boolean }>(ctx, '/b2b/customers', { method: 'POST', body: { customerRef: ref, firstName: p.firstName, lastName: p.lastName, email: p.email, phone: p.phone } }).catch((e: ApiError) => {
     if (!/email\b.*already (been )?(registered|used|in use)/i.test(e.message)) throw e
-    const holder = /customerRef\W+([\w.:@-]+)/i.exec(e.message)?.[1]
-    const own = holder && emailHeldBy ? await emailHeldBy(holder) : null
-    throw new ApiError(409, 'email_in_use', own ?? 'This email is already registered with our naira partner, by another Klyro wallet or another app that uses Linq. Go back to that account, or try again with another email of yours.')
+    throw new EmailHeld(/customerRef\W+([\w.:@-]+)/i.exec(e.message)?.[1] ?? null)
   })
-  if ((await provision()).verified) return
+
+/** Has Linq check the NIN for this customer. False when Linq had verified them before, so this NIN was not checked now. */
+async function checkNin(ctx: Ctx, ref: string, p: Person, nin: string): Promise<boolean> {
+  if ((await provision(ctx, ref, p)).verified) return false
   const k = await linq<{ verified?: boolean; status?: string }>(ctx, '/b2b/customers/kyc', { method: 'POST', body: { customerRef: ref, nin } }).catch(async (e: ApiError) => {
     if (!/already been used|already used|already verified/i.test(e.message)) throw e
-    // An earlier attempt may have verified this very customer at Linq while its answer was lost
-    // (Linq's host sleeps; a first call can time out). If so, that NIN is this customer's.
-    if ((await provision()).verified) return { verified: true }
+    // Linq may have verified this very customer just now while its answer was lost
+    // (its host sleeps; a first call can time out). If so, that NIN is this customer's.
+    if ((await provision(ctx, ref, p)).verified) return { verified: true }
     throw new ApiError(409, 'nin_in_use', 'This NIN is already verified with our naira partner for another account: an earlier Klyro wallet or another app that uses Linq. Sign in with that Klyro wallet, or ask Klyro support to have the NIN released, then try again.')
   })
-  if (!k.verified) throw new ApiError(422, 'nin_not_verified', 'That NIN could not be verified against the name given. Check both and try again.')
+  if (!k.verified) throw notVerified()
+  return true
+}
+
+/**
+ * Verifies a person for naira and returns the Linq customer to use for them. One person is one Linq customer in every
+ * Klyro wallet and Connect app: someone verified before is recognised by their NIN and name, and keeps that customer.
+ * An email alone never links two people, since anyone can type one. `emailHeldBy` may say more when the email belongs
+ * to the caller's own customer.
+ */
+export async function verifyPerson(ctx: Ctx, ref: string, p: Person, nin: string, emailHeldBy?: (linqRef: string) => Promise<string | null>): Promise<string> {
+  const ninHash = hash(ctx, 'nin', nin)
+  const name = `${p.firstName} ${p.lastName}`
+  const known = (await ctx.db.query('select nin_hash, linq_ref, first_name, last_name from linq_identities where nin_hash = $1 or linq_ref = $2', [ninHash, ref])).rows
+  const same = known.find((x) => x.nin_hash === ninHash)
+  if (same) {
+    if (same.linq_ref !== ref && !namesMatch(name, `${same.first_name} ${same.last_name}`)) throw notVerified()
+    return same.linq_ref
+  }
+  // This customer was verified with another NIN.
+  if (known.length) throw notVerified()
+  const remember = (linqRef: string) =>
+    ctx.db.query('insert into linq_identities (nin_hash, linq_ref, first_name, last_name) values ($1,$2,$3,$4) on conflict do nothing', [ninHash, linqRef, p.firstName, p.lastName])
+  try {
+    if (await checkNin(ctx, ref, p, nin)) await remember(ref)
+    return ref
+  } catch (e) {
+    if (!(e instanceof EmailHeld)) throw e
+    const holder = e.holder
+    const rows = holder
+      ? (
+          await ctx.db.query(
+            `select first_name, last_name, email, verified_at from linq_customers where customer_ref = $1
+             union all select first_name, last_name, email, verified_at from connect_naira_customers where linq_ref = $1`,
+            [holder],
+          )
+        ).rows
+      : []
+    // An earlier try with this email that never got verified, by the same name: finish that one. Linq checks the NIN now.
+    if (holder && rows.length && rows.every((r) => !r.verified_at && r.email.toLowerCase() === p.email.toLowerCase() && namesMatch(name, `${r.first_name} ${r.last_name}`))) {
+      const proven = await checkNin(ctx, holder, p, nin).catch((x) => {
+        if (x instanceof EmailHeld) return false
+        throw x
+      })
+      if (proven) return (await remember(holder), holder)
+    }
+    const own = holder && emailHeldBy ? await emailHeldBy(holder) : null
+    throw new ApiError(409, 'email_in_use', own ?? 'This email is already registered with our naira partner, by another Klyro wallet or another app that uses Linq, and the NIN given does not show it is the same person. Check the NIN, or try again with another email of yours.')
+  }
 }
 
 /**

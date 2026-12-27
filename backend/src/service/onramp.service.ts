@@ -7,7 +7,7 @@ import type { Ctx } from '../configuration/context'
 import { ApiError, notFound, unavailable } from '../exception/errors'
 import { rateLimit } from '../utils/ratelimit'
 import { stellarNet } from './stellar/net'
-import { customerRef, onrampOff, onrampRateShown, openOrder, publicOrder, refresh, verifyCustomer } from './stellar/onramp'
+import { customerRef, onrampOff, onrampRateShown, openOrder, publicOrder, refresh, verifyPerson } from './stellar/onramp'
 import { event } from './stellar/events'
 import { hash } from './stellar/kyc'
 import { banks, verifyBank } from './stellar/cashout'
@@ -92,8 +92,10 @@ export class OnrampService {
          name_match = $10, flagged_at = case when $10 then null else coalesce(linq_customers.flagged_at, now()) end, updated_at = now()`,
       [address, ref, i.firstName, i.lastName, i.email, i.phone, bank.name, i.accountNumber.slice(-4), bankAccountName, match],
     )
-    await verifyCustomer(ctx, ref, i, i.nin)
-    await ctx.db.query('update linq_customers set verified_at = now(), updated_at = now() where address = $1', [address])
+    // Verified before in a Connect app: the wallet takes over the same Linq customer.
+    const linqRef = await verifyPerson(ctx, ref, i, i.nin)
+    if (linqRef !== ref && (await ctx.db.query('select 1 from linq_customers where customer_ref = $1 and address <> $2', [linqRef, address])).rowCount) throw new ApiError(409, 'kyc_in_use', 'That NIN already verifies another Klyro account.')
+    await ctx.db.query('update linq_customers set customer_ref = $2, verified_at = now(), updated_at = now() where address = $1', [address, linqRef])
     // Remember the NIN's hash so it cannot verify another wallet.
     try {
       await ctx.db.query(

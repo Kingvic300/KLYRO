@@ -28,6 +28,7 @@ export const CHANGELOG: Entry[] = [
   {
     date: '2026-12-27',
     items: [
+      { kind: 'changed', title: 'Verified once, verified everywhere', body: 'POST /naira/customers now recognises someone already verified in a Klyro wallet or another app, by their NIN and name, even with another email. They pass at once instead of being refused. Nothing changes in your code. Sending a verified customer again with a different NIN now answers nin_not_verified.' },
       { kind: 'changed', title: 'A clear answer when an email is already registered', body: 'POST /naira/customers now answers 409 email_in_use when the naira provider already has that email. It used to be 422 cashout_refused. If the email belongs to one of your own customers, the message gives the customerRef to use.' },
     ],
   },

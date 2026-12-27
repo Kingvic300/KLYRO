@@ -541,7 +541,7 @@ export const RESOURCES = {
       email: 'c.email',
       phone: 'c.phone',
       customer_ref: 'c.customer_ref',
-      linq_ref: 'c.linq_ref',
+      linq_ref: 'coalesce(c.shared_ref, c.linq_ref)',
       app_id: 'c.app_id',
       developer: 'd.owner',
     },

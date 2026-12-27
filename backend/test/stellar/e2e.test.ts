@@ -600,8 +600,9 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     // Verified at Linq but the answer was lost: "already used" on the retry counts as verified.
     const ok = await call('POST', `/v1/stellar/accounts/${address}/onramp/customer`, { ...who, nin: '44444444444' })
     expect(ok.json).toEqual({ verified: true })
-    // Verifying again later skips the NIN step: Linq already knows this customer.
-    expect((await call('POST', `/v1/stellar/accounts/${address}/onramp/customer`, { ...who, nin: '55555555555' })).json).toEqual({ verified: true })
+    // Verifying again later skips Linq, with the same NIN only.
+    expect((await call('POST', `/v1/stellar/accounts/${address}/onramp/customer`, { ...who, nin: '44444444444' })).json).toEqual({ verified: true })
+    expect((await call('POST', `/v1/stellar/accounts/${address}/onramp/customer`, { ...who, nin: '55555555555' })).json.code).toBe('nin_not_verified')
     expect((await call('GET', `/v1/stellar/accounts/${address}/onramp/customer`)).json.customer).toMatchObject({ ...who, verified: true })
     expect(JSON.stringify((await ctx.db.query('select * from linq_customers')).rows)).not.toContain('44444444444') // the NIN is never stored
 

@@ -333,13 +333,13 @@ export class ConnectService {
        on conflict (app_id, customer_ref) do update set first_name = $4, last_name = $5, email = $6, phone = $7, updated_at = now()`,
       [app.id, i.customerRef, ref, i.firstName, i.lastName, i.email, i.phone],
     )
-    const { verifyCustomer } = await import('./stellar/onramp')
-    await verifyCustomer(ctx, ref, i, i.nin, async (held) => {
+    const { verifyPerson } = await import('./stellar/onramp')
+    const linqRef = await verifyPerson(ctx, ref, i, i.nin, async (held) => {
       const own = (await ctx.db.query('select customer_ref, verified_at from connect_naira_customers where app_id = $1 and linq_ref = $2', [app.id, held])).rows[0]
       if (!own) return null
       return `You already registered this email as customerRef "${own.customer_ref}". ${own.verified_at ? 'That customer is verified: use that customerRef for their orders.' : 'Verify them again with that customerRef.'}`
     })
-    await ctx.db.query('update connect_naira_customers set verified_at = coalesce(verified_at, now()), updated_at = now() where app_id = $1 and customer_ref = $2', [app.id, i.customerRef])
+    await ctx.db.query('update connect_naira_customers set verified_at = coalesce(verified_at, now()), shared_ref = $3, updated_at = now() where app_id = $1 and customer_ref = $2', [app.id, i.customerRef, linqRef === ref ? null : linqRef])
     await meter(ctx, app.id, 'naira_customer')
     return { customerRef: i.customerRef, verified: true }
   }
@@ -373,7 +373,7 @@ export class ConnectService {
     if (prior) return ({ order: (await appOrders(ctx, [prior]))[0], replayed: true })
     if (i.metadata && JSON.stringify(i.metadata).length > 2000) throw bad('metadata is limited to 2,000 characters.')
     await rateLimit(ctx.redis, `cno:${app.id}`, 120, 3600)
-    const cust = (await ctx.db.query('select linq_ref, verified_at from connect_naira_customers where app_id = $1 and customer_ref = $2', [app.id, i.customerRef])).rows[0]
+    const cust = (await ctx.db.query('select coalesce(shared_ref, linq_ref) as linq_ref, verified_at from connect_naira_customers where app_id = $1 and customer_ref = $2', [app.id, i.customerRef])).rows[0]
     if (!cust?.verified_at) throw new ApiError(400, 'customer_not_verified', 'Register and verify this customer first (POST /v1/connect/naira/customers).')
     const dest = i.settle ? await destination(ctx, i.settle) : undefined
     // Priced first: an amount or a route that could not be delivered is refused before the user is shown a bank account.

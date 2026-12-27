@@ -8,7 +8,8 @@ anything else you price in naira.
 ## How it works
 
 1. **Verify a user once.** Send their name, email, phone and NIN. Klyro checks the NIN with Linq,
-   our licensed naira provider. Klyro never stores the NIN.
+   our licensed naira provider. Klyro never stores the NIN, only a keyed hash of it.
+   Someone already verified in a Klyro wallet or another app is recognised by NIN and name, and passes at once.
 2. **Open an order** for an amount in naira. You get a bank account, the exact amount and an expiry.
    Show these to your user.
 3. **Your user transfers the naira** from their bank app.

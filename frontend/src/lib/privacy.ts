@@ -3,7 +3,7 @@ import type { LegalDoc } from './legal'
 
 export const PRIVACY: LegalDoc = {
   title: 'Privacy policy',
-  updated: '2026-12-26',
+  updated: '2026-12-27',
   intro: 'What Klyro knows about you, where it came from, who else sees it, how long it stays and how to get rid of it. It covers the Klyro app, website, payment pages, developer console and API.',
   short: [
     ['Making an account takes no name', 'You can open an account, receive and send without giving a name, email or phone number.'],
@@ -42,7 +42,7 @@ export const PRIVACY: LegalDoc = {
     { id: 'identity', title: 'Identity checks for naira', body: [
       'Before your first naira purchase we ask for your first and last name, email, Nigerian mobile number, NIN, date of birth, and a bank account in your own name. The naira provider needs most of these to meet Nigerian rules on knowing its customers; the table says what goes where.',
       { rows: [
-        ['Your NIN', 'Sent once to the naira provider. Klyro keeps the last four digits and a one-way code made from the number with a secret key. The code lets us notice when the same NIN is used on a second account. The number cannot be read back from it.'],
+        ['Your NIN', 'Sent once to the naira provider. Klyro keeps the last four digits and a one-way code made from the number with a secret key. The code lets us notice when the same NIN is used on a second account, and recognise you if you pay naira in an app that uses Klyro, so you are not checked twice. The number cannot be read back from it.'],
         ['Your date of birth', 'Used at that moment to check you are 18 or older. Not stored by Klyro.'],
         ['Your bank account', 'The bank tells us the holder’s name. Klyro keeps the bank, that name and the last four digits.'],
         ['Your name, email and phone', 'Kept with your account and shared with the naira provider.'],
@@ -118,7 +118,7 @@ export const PRIVACY: LegalDoc = {
       'A business can add Klyro to its own app. When you connect, it learns your account address and Klyro ID. It cannot see your email, phone, notes, bills, bank details or limits through Klyro.',
       'If it asks to view your account, a Klyro screen says so first. Agreeing shows it your balance and payments: amounts, addresses and times. You can stop this under Security, and its next request is refused.',
       'Klyro notes which app an account was first made in. That business can be shown totals, and Klyro staff can see which accounts came from it.',
-      'If you pay naira inside a business’s own app, that business collects your details and sends them to Klyro to be checked. It must tell you about this in its own policy. We keep the name, email and phone it sends, the result of the check and the orders, and we do not keep the NIN.',
+      'If you pay naira inside a business’s own app, that business collects your details and sends them to Klyro to be checked. It must tell you about this in its own policy. We keep the name, email and phone it sends, the result of the check, a one-way code made from your NIN, and the orders. We do not keep the NIN. If Klyro already verified you, in your own account or another app, the same check counts here. The business is told only that you are verified.',
       'A connected app controls what it does with anything it already received. Ask the app itself to delete it.',
     ] },
     { id: 'developers', title: 'If you are a developer', body: [
@@ -152,7 +152,7 @@ export const PRIVACY: LegalDoc = {
     { id: 'delete', title: 'Deleting your account', body: [
       'Go to Settings, then Delete account. Move your money out first: the app will not delete an account that still holds money, has an order in progress, or owns a developer app.',
       { rows: [
-        ['Erased at once', 'Activity, devices, linked phone number, avatar, identity record including the scrambled NIN, naira customer details, automatic payments and their keys, Payday and Night guard settings, deposit memo, and access given to apps.'],
+        ['Erased at once', 'Activity, devices, linked phone number, avatar, identity record including the scrambled NIN, naira customer details, automatic payments and their keys, Payday and Night guard settings, deposit memo, and access given to apps. If a business’s app also has you as a verified naira customer, the one-way code of your NIN stays for that app.'],
         ['Kept', 'Finished orders, the ledger, security records, claim links and requests you created, and support conversations.'],
         ['Removed separately', 'Your confirmed email, notifications and recovery backup have their own controls. Remove them in the app before deleting, or ask Support to. Payment notes are cleared by emptying them.'],
       ] },

@@ -1,6 +1,7 @@
 /**
  * NIN uniqueness. Linq checks the NIN when a wallet sets up naira payments; Klyro keeps only a
- * keyed hash and the last 4 so one NIN cannot verify many wallets. There are no account tiers
+ * keyed hash and the last 4 so one NIN cannot verify many wallets, and so a person
+ * verified once is recognised in every Klyro wallet and Connect app (linq_identities). There are no account tiers
  * or transfer limits beyond the account's own on-chain rules.
  */
 import { createHmac } from 'node:crypto'
