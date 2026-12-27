@@ -45,6 +45,7 @@ const quotes: Record<string, any>[] = []
 let linqStatus = 'awaiting payment'
 let bridge: { status: string; swapDetails?: Record<string, unknown> } = { status: 'PROCESSING' }
 let route = true
+let emailHolder = ''
 let ctx: Ctx
 let app: Awaited<ReturnType<typeof createApp>>
 let n = 0
@@ -72,6 +73,7 @@ beforeAll(async () => {
     const u = new URL(String(url))
     const b = init?.body ? JSON.parse(String(init.body)) : null
     if (u.pathname === '/onramprate') return Response.json(1500)
+    if (u.pathname === '/b2b/customers') return Response.json({ message: `This email is already registered under customerRef "${emailHolder}"` }, { status: 422 })
     if (u.pathname === '/b2b/onramp') {
       asked.push(b)
       return Response.json({ orderId: `linq-${Date.now()}-${++n}`, accountNumber: '9876543210', bankName: 'Wema Bank', amountNgn: b.amountStableCoin * b.rate + 50, amountStableCoin: b.amountStableCoin, fee: 50, expiresAt: new Date(Date.now() + 1800_000).toISOString(), status: 'awaiting payment' })
@@ -115,6 +117,22 @@ beforeEach(() => {
   buildTransfer.mockResolvedValue(new Uint8Array([1, 2, 3]))
   client.getTransaction.mockRejectedValue(new Error('not found'))
   client.executeTransaction.mockResolvedValue({ $kind: 'Transaction', Transaction: { status: { success: true } } })
+})
+
+describe('registering an email Linq already has', () => {
+  const register = () => call('POST', '/naira/customers', { customerRef: 'user_2', firstName: 'A', lastName: 'B', email: 'a@example.com', phone: '08012345678', nin: '11111111111' })
+
+  it("names the app's own customer, and never anyone else's", async () => {
+    emailHolder = 'kly_settle'
+    const own = await register()
+    expect([own.status, own.json.code]).toEqual([409, 'email_in_use'])
+    expect(own.json.error).toContain('customerRef "user_1"')
+    emailHolder = 'kla_someone_else'
+    const other = await register()
+    expect([other.status, other.json.code]).toEqual([409, 'email_in_use'])
+    expect(other.json.error).not.toContain('kla_')
+    expect((await call('GET', '/naira/customers/user_2')).json.verified).toBe(false)
+  })
 })
 
 describe('choosing where a naira order is delivered', () => {

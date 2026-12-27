@@ -141,6 +141,7 @@ Each event is retried with backoff if your endpoint fails.
 
 Errors are JSON: `{ "error": "…", "code": "…" }`. Common codes: `customer_not_verified`,
 `nin_not_verified`, `nin_in_use` (the NIN is already verified elsewhere with Linq),
+`email_in_use` (the email is already registered with Linq; if it is your own customer, the message gives their `customerRef`),
 `naira_off` (not enabled on this deployment), `unsupported_settlement` (see `/naira/networks`),
 `bad_address`, `below_minimum`, `settle_limit` and `route_limit` (too little or too much for that network),
 `bridge_refused` and `bridge_unavailable` (no route right now; leave out `settle` to use Stellar), `onramp_unavailable` (try again shortly).

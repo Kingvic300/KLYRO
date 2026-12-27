@@ -26,6 +26,12 @@ export const POLICY = [
 
 export const CHANGELOG: Entry[] = [
   {
+    date: '2026-12-27',
+    items: [
+      { kind: 'changed', title: 'A clear answer when an email is already registered', body: 'POST /naira/customers now answers 409 email_in_use when the naira provider already has that email. It used to be 422 cashout_refused. If the email belongs to one of your own customers, the message gives the customerRef to use.' },
+    ],
+  },
+  {
     date: '2026-12-26',
     items: [
       app('added', 'A privacy policy, and fuller terms', 'The new Privacy page says what Klyro knows about you, who else sees it, how long it stays and how to have it erased. The terms now cover every part of the app. Both are linked at the foot of the site.'),

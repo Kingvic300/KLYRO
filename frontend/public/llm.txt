@@ -575,6 +575,7 @@ Every error is JSON `{ "error": "<for people>", "code": "<for code>" }` with a m
 | 404 | `not_found` | No such route, or no such object for this app |
 | 404 | `not_klyro` | That address or username isn't a Klyro wallet |
 | 409 | `nin_in_use` | That NIN is already verified elsewhere with the naira provider |
+| 409 | `email_in_use` | That email is already registered with the naira provider. If it is your own customer, the message gives their `customerRef`: use that one |
 | 422 | `nin_not_verified` | The NIN didn't match the name |
 | 429 | `veil_rate_limited` | Over a rate limit; see `Retry-After` |
 | 500 | `internal_error` | Klyro failed; retry with the same idempotency key, and tell us if it keeps happening |

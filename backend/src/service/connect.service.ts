@@ -334,7 +334,11 @@ export class ConnectService {
       [app.id, i.customerRef, ref, i.firstName, i.lastName, i.email, i.phone],
     )
     const { verifyCustomer } = await import('./stellar/onramp')
-    await verifyCustomer(ctx, ref, i, i.nin)
+    await verifyCustomer(ctx, ref, i, i.nin, async (held) => {
+      const own = (await ctx.db.query('select customer_ref, verified_at from connect_naira_customers where app_id = $1 and linq_ref = $2', [app.id, held])).rows[0]
+      if (!own) return null
+      return `You already registered this email as customerRef "${own.customer_ref}". ${own.verified_at ? 'That customer is verified: use that customerRef for their orders.' : 'Verify them again with that customerRef.'}`
+    })
     await ctx.db.query('update connect_naira_customers set verified_at = coalesce(verified_at, now()), updated_at = now() where app_id = $1 and customer_ref = $2', [app.id, i.customerRef])
     await meter(ctx, app.id, 'naira_customer')
     return { customerRef: i.customerRef, verified: true }

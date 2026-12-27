@@ -228,9 +228,16 @@ export async function onrampWebhook(ctx: Ctx, linqOrderId: string) {
 /**
  * Provisions a Linq customer and verifies the NIN (once). Provisioning is idempotent and reports
  * whether Linq already verified this customer, so a lost answer on an earlier try is recovered.
+ * Linq keeps one customer per email. `emailHeldBy` may say more when the holder is the caller's own customer;
+ * Linq's reference for anyone else is never repeated.
  */
-export async function verifyCustomer(ctx: Ctx, ref: string, p: { firstName: string; lastName: string; email: string; phone: string }, nin: string) {
-  const provision = () => linq<{ verified?: boolean }>(ctx, '/b2b/customers', { method: 'POST', body: { customerRef: ref, firstName: p.firstName, lastName: p.lastName, email: p.email, phone: p.phone } })
+export async function verifyCustomer(ctx: Ctx, ref: string, p: { firstName: string; lastName: string; email: string; phone: string }, nin: string, emailHeldBy?: (linqRef: string) => Promise<string | null>) {
+  const provision = () => linq<{ verified?: boolean }>(ctx, '/b2b/customers', { method: 'POST', body: { customerRef: ref, firstName: p.firstName, lastName: p.lastName, email: p.email, phone: p.phone } }).catch(async (e: ApiError) => {
+    if (!/email\b.*already (been )?(registered|used|in use)/i.test(e.message)) throw e
+    const holder = /customerRef\W+([\w.:@-]+)/i.exec(e.message)?.[1]
+    const own = holder && emailHeldBy ? await emailHeldBy(holder) : null
+    throw new ApiError(409, 'email_in_use', own ?? 'This email is already registered with our naira partner, by another Klyro wallet or another app that uses Linq. Go back to that account, or try again with another email of yours.')
+  })
   if ((await provision()).verified) return
   const k = await linq<{ verified?: boolean; status?: string }>(ctx, '/b2b/customers/kyc', { method: 'POST', body: { customerRef: ref, nin } }).catch(async (e: ApiError) => {
     if (!/already been used|already used|already verified/i.test(e.message)) throw e
