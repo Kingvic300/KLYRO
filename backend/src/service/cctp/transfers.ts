@@ -25,7 +25,7 @@ import { EVM_CCTP, EVM_CHAINS, evmWallet, mintGasOn, notSent, type EvmChain, typ
 import { relayer } from '../../gateway/evm-wallet'
 import { coinSwapOn, exchangeOn, fairCoinPrice } from '../../gateway/coin-swap'
 import { usdPrice } from '../../gateway/market'
-import { bad, unavailable } from '../../exception/errors'
+import { ApiError, bad, unavailable } from '../../exception/errors'
 import { tx } from '../../data/db'
 import { randomToken } from '../../utils/encoding'
 import { fromUnits, toUnits } from '../stellar/actions'
@@ -45,6 +45,9 @@ const LATE_HOURS = 6
 const APPROVE_GAS = 60_000n
 /** The price of a swap may move this much, in basis points, between the review and the swap a minute or two later. */
 const SWAP_ROOM = 100
+
+/** A no that asking again in a moment won't change: the app shows it at once, and it is not logged as a fault. */
+const shut = (why: string) => new ApiError(503, 'route_unavailable', why, { retry: false })
 
 const isEvm = (c: string): c is EvmChain => c in EVM_CCTP
 /** CCTP destinations switched on (CCTP_CHAINS). */
@@ -79,7 +82,7 @@ export async function networkFee(ctx: Ctx, chain: EvmChain, gas = mintGasOn(chai
   const [gasPrice, balance, usd] = await Promise.all([w.gasPrice(), w.ethBalance(), usdPrice(ctx, EVM_CCTP[chain].gas.gecko)]).catch(() => [null, null, null] as const)
   if (gasPrice === null || balance === null) throw unavailable(`${EVM_CCTP[chain].name} is not answering. Try again shortly.`, 'route_unavailable')
   const cost = gasPrice * gas
-  if (balance < cost * 2n) throw unavailable(`Klyro's relayer is low on ${EVM_CCTP[chain].gas.symbol} on ${EVM_CCTP[chain].name}. Try another network, or try later.`, 'route_unavailable')
+  if (balance < cost * 2n) throw shut(`Klyro's relayer is low on ${EVM_CCTP[chain].gas.symbol} on ${EVM_CCTP[chain].name}. Try another network, or try later.`)
   if (!usd) throw unavailable(`No price for ${EVM_CCTP[chain].gas.symbol} right now, so the network fee can't be quoted.`, 'route_unavailable')
   const cents = Math.max(1, Math.ceil((Number(cost) / 1e18) * usd * 100))
   return fromUnits(BigInt(cents) * 100_000n)
@@ -172,7 +175,7 @@ export function routeFor(ctx: Ctx, from: string, to: string, token: string): Rou
   if (token !== 'USDC') throw bad('Only USDC moves between networks with Klyro.')
   const r = routes(ctx).find((x) => x.from === from && x.to === to && x.protocol === 'cctp')
   if (!r) throw bad(`Klyro has no CCTP route from ${from} to ${to}.`, 'route_unsupported')
-  if (!r.available) throw unavailable(r.reason ?? 'This route is not available.', 'route_unavailable')
+  if (!r.available) throw shut(r.reason ?? 'This route is not available.')
   return r
 }
 

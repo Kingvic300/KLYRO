@@ -24,6 +24,8 @@ export class ApiErrorFilter implements ExceptionFilter {
     if (res.headersSent) return
     // A developer's call that failed: the request's log line says why, for Admin's Developers page.
     if (vars(req).get('devApp') && (err instanceof ApiError || err instanceof HttpException)) vars(req).set('devError', { code: err instanceof ApiError ? err.code : 'invalid_request', reason: plain(err.message) })
+    // Why a 5xx was answered goes on the request's log line. `final`: a deliberate no, not a fault.
+    if (err instanceof ApiError && err.status >= 500) vars(req).set('refused', { reason: plain(err.message), final: err.extra?.retry === false || err.code === 'chain_paused' })
     // 429 and 503 that say when to come back carry the standard header too.
     if (err instanceof ApiError && typeof err.extra?.retryAfterSeconds === 'number') res.setHeader('Retry-After', String(Math.ceil(err.extra.retryAfterSeconds)))
     if (err instanceof ApiError) return sendJson(res, err.status, { error: err.message, code: err.code, ...(jsonSafe(err.extra) as object) })

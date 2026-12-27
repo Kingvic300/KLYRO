@@ -49,10 +49,11 @@ export function parse(line: string): Entry | null {
   if (n < 30) return null
   const request = msg === 'request' && typeof status === 'number'
   if (request && (method === 'OPTIONS' || /\/health$|\/v1\/admin\/(logs|errors)/.test(String(path)))) return null
-  const level = n >= 50 || (request && status >= 500) ? 'error' : n >= 40 || (request && status >= 400) ? 'warn' : 'info'
+  const refused = request ? (rest.refused as { reason?: string; final?: boolean } | undefined) : undefined
+  const level = n >= 50 || (request && status >= 500 && !refused?.final) ? 'error' : n >= 40 || (request && status >= 400) ? 'warn' : 'info'
   const kind = request ? ([401, 403, 429].includes(status) ? 'security' : 'request') : n >= 50 || err?.stack ? 'error' : 'app'
   const clean = path ? cleanPath(String(path)) : null
-  const message = request ? `${method} ${clean} ${status}` : [msg, err?.message ?? (typeof err === 'string' ? err : null)].filter(Boolean).join(': ')
+  const message = request ? `${method} ${clean} ${status}${refused?.reason ? `: ${refused.reason}` : ''}` : [msg, err?.message ?? (typeof err === 'string' ? err : null)].filter(Boolean).join(': ')
   return {
     level,
     kind,

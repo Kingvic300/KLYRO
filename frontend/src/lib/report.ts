@@ -12,6 +12,9 @@ const clean = (s: string) => s.replace(/(https?:\/\/[^\s?#)]+)[?#][^\s):]*/g, '$
 /** Not ours to fix: a dropped connection, a cancelled request, another extension's script. */
 const NOISE = /AbortError|Failed to fetch|NetworkError|Load failed|ResizeObserver loop|^Script error|extension:\/\/|__firefox__/i
 
+/** A script put into the page by the browser or an add-on: Firefox names it "anonymous code", and no file of ours is in the stack. */
+const injected = (stack = '') => stack.includes('<anonymous code>') && !stack.includes(location.origin)
+
 let leaving = false
 /** The page is reloading to pick up a new build: whatever breaks in that moment is not a fault. */
 export const stopReports = () => void (leaving = true)
@@ -22,7 +25,7 @@ export function report(err: unknown) {
   const message = clean(e ? `${e.name}: ${e.message}` : String(err)).slice(0, 500)
   const stack = e?.stack ? clean(e.stack).slice(0, 4000) : undefined
   // Once each, and a handful per visit: a render loop must not flood the log.
-  if (!message || NOISE.test(`${message} ${stack ?? ''}`) || sent.has(message) || sent.size >= 10) return
+  if (!message || NOISE.test(`${message} ${stack ?? ''}`) || injected(stack) || sent.has(message) || sent.size >= 10) return
   sent.add(message)
   void fetch(API_URL.replace(/\/$/, '') + '/v1/client-errors', {
     method: 'POST',

@@ -131,8 +131,9 @@ export async function call<T>(method: string, path: string, body?: unknown, auth
     const last = attempt >= RETRY_MS.length
     try {
       res = await fetch(API_URL.replace(/\/$/, '') + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(60_000) })
-      // A chain staff paused answers 503 too, but deliberately: say so at once instead of retrying.
-      const paused = res.status === 503 && (await res.clone().json().catch(() => null))?.code === 'chain_paused'
+      // A chain staff paused, or a route that is shut, answers 503 too, but deliberately: say so at once instead of retrying.
+      const no = res.status === 503 ? await res.clone().json().catch(() => null) : null
+      const paused = no?.code === 'chain_paused' || no?.retry === false
       const busy = !paused && (res.status === 502 || res.status === 503 || (safe && res.status === 504))
       // An answer cut off half way is a lost connection, not an empty answer.
       data = res.ok ? parseAnswer(await res.text()) : await res.json().catch(() => ({}))

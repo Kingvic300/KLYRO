@@ -8,6 +8,7 @@ import { AlertTriangle, ArrowDownLeft, ArrowUpRight, CheckCircle2 } from 'lucide
 import { Card, ErrorBox, Sk, cx, useLoad } from '../components/ui'
 import { Value } from '../components/Value'
 import { PageHead } from './Shell'
+import { Earnings } from '../components/Earnings'
 import { EvmGas } from '../components/EvmGas'
 import { StellarUpkeep } from '../components/StellarUpkeep'
 
@@ -101,6 +102,7 @@ export default function Treasury() {
           </Card>
         </>
       )}
+      <Earnings />
       <div className="mt-10">
         <StellarUpkeep />
       </div>

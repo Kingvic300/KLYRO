@@ -22,7 +22,7 @@ export function requestLog(ctx: Ctx) {
     res.on('finish', () => {
       const s = v.get('session') as { address?: string } | undefined
       const app = v.get('devApp') as { id: string } | undefined
-      ctx.log.info({ requestId: id, method: req.method, path: req.path, status: res.statusCode, ms: Math.round(performance.now() - t), account: s?.address, network: v.get('network'), origin: v.get('refusedOrigin'), app: app?.id, ...(v.get('devError') as object | undefined) }, 'request')
+      ctx.log.info({ requestId: id, method: req.method, path: req.path, status: res.statusCode, ms: Math.round(performance.now() - t), account: s?.address, network: v.get('network'), origin: v.get('refusedOrigin'), app: app?.id, refused: v.get('refused'), ...(v.get('devError') as object | undefined) }, 'request')
     })
     next()
   }

@@ -10,6 +10,7 @@ import { findAccounts, recentRecoveries, sendRecoveryLink } from '../service/adm
 import { developers } from '../service/admin/developers'
 import { errorGroup, errorGroups, logStats, logs, setErrorStatus } from '../service/admin/logs'
 import { STATES, TYPES, type TxType, linkedAccounts, transaction, transactions } from '../service/admin/transactions'
+import { earnings } from '../service/admin/earnings'
 import { evmGas, holdings, treasuryActivity } from '../service/admin/treasury'
 import { lastUpkeep } from '../service/stellar/upkeep'
 import { AdminService } from '../service/admin.service'
@@ -143,6 +144,11 @@ export class AdminConsoleController {
   async treasury() {
     const { accounts } = await this.admin.overview()
     return treasuryActivity(this.ctx, Object.entries(accounts).flatMap(([name, a]) => (a ? [{ name, address: (a as { address: string }).address }] : [])))
+  }
+
+  @Get('treasury/earnings')
+  earned(@Query('days') days?: string) {
+    return earnings(this.ctx, Number(days) || 30)
   }
 
   @Get('treasury/stellar-upkeep')
