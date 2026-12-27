@@ -36,10 +36,11 @@ Klyro does not offer stocks, investments, loans or interest.
   guardians cannot recover it: only a recovery code or a backup passkey can (see Security).
 - Injective: where it is switched on, Klyro sends USDC or INJ there, to an inj1… or 0x… address you give: from your USDC on
   Stellar (Send, or Swap into INJ), or bought with naira. To turn INJ into USDC, open Swap and pick INJ to pay with: Klyro
-  shows your own swap address on Injective, and INJ sent there from any wallet or exchange (at least 0.5) becomes USDC in your
-  balance. That swap address keeps nothing: everything sent to it is swapped. Where Injective is also switched on as a
+  swaps INJ your wallet holds (at least 0.5) with one approval, by way of a swap address Klyro runs, and it lands as USDC in your
+  balance. INJ from another wallet or exchange goes to your own inj1… address first. Only where Injective wallets are off does Swap show
+  the swap address itself; one saved before still works, and everything sent to it is swapped. Where Injective is also switched on as a
   wallet (it is then listed under Receive, My addresses), your Klyro wallet holds INJ and USDC there, like Base and Monad:
-  receive at your own inj1… address, send, and swap held INJ to USDC from Swap or Move all to USDC with one approval.
+  naira purchases land in it without asking for an address, receive at your own inj1… address, send, and swap held INJ to USDC from Swap or Move all to USDC with one approval.
   USDC held on Injective can be sent on Injective only.
 - Starknet: in development, not available to users yet.
 - Solana: Klyro's first version ran on Solana devnet; it is not used for accounts now.
@@ -69,8 +70,8 @@ The live list of networks and what each can do is in "Live facts" below. Trust i
   - From a friend: a payment request or your pay link.
 - Buy: naira to dollars, Cash out (dollars to any supported Nigerian bank, with the account name
   checked first) and Bills (airtime, data, electricity, TV where the provider supports them).
-- Dollar card (menu): coming soon, not available. It needs a card partner first and has no date. Nobody can order one or
-  pay for early access; anyone selling one is not Klyro.
+- Klyro has no dollar card, and no date for one. Nobody can order one or pay for early access; anyone selling one is not
+  Klyro.
 - Sending to an address on another network (Send): it can be paid with what you hold on Stellar, Sui, Base or Monad. Money already on that network, such as MON to a Monad address, goes straight there in seconds for a small network fee; otherwise it crosses over, which takes minutes. For an 0x address, check the network shown before you send: the same address works on several. A Stellar address can be paid from your Stellar balance, or with coins you hold on Base, Monad or Sui ("Pay from"): the person gets USDC, usually within a few minutes, after Klyro's fee. If they can't take USDC, it lands in your own balance. You see about how much they receive before you confirm, and the receipt shows it.
 - Claim links (Send, then Link): put USDC or XLM on Stellar, USDC or SUI on Sui, USDC or ETH on Base, or USDC or MON on Monad, in a link and share it. The first person to open it and claim gets the money; it works once, and after that the page says Already taken. They can claim into Klyro or paste an address from another wallet; Sui links also open in Slush. The sender can cancel until it is claimed. Stellar links expire after 1, 7 or 30 days; links on Sui, Base and Monad don't. On Base and Monad the network fee is paid when the link is made and covers the claim; cancelling is free. Anyone who has the link can claim it, so share it only with the person it is for. A link can only be shared again from the device that made it.
 - Giveaways (Send, then Link, then Many people): one link that gives 2 to 100 people the same amount of USDC or XLM each. One share per Klyro wallet, first come first served, for 1, 3 or 7 days. It is approved once for the total; the money stays in the giver's balance until someone claims, so a claim fails if the balance is too low. Each claim adds the 0.01 USDC fee to the giver's next payment. It can be cancelled at any time; shares already taken are not returned. One person with several wallets could take several shares.

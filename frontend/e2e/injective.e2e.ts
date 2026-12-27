@@ -30,6 +30,7 @@ let swapped: any = null
 let created: any = null
 let bought: any = null
 
+let ownWallet = false
 function answer(method: string, u: URL, body: any): [number, unknown] {
   const path = u.pathname
   if (path === '/v1/cross-chain/routes') return [200, { routes: [route] }]
@@ -42,7 +43,7 @@ function answer(method: string, u: URL, body: any): [number, unknown] {
   if (path.endsWith('/cross-chain/injective')) return [200, { address: INJ, evmAddress: HEX, minInj: '0.5', gasKeptInj: '0.005', usdcPerInj: '5.2', fees: { bps: 10, flatUsdc: 0.09 }, swaps: [{ id: 'a', inj: '3', stage: 'moving', usdc: '15.4', fee: '0.1', note: null, createdAt: new Date().toISOString() }] }]
   if (path.endsWith('/cross-chain') && method === 'POST') return ((created = body), [400, { error: 'Stopped here by the test.', code: 'x' }])
   if (path === '/v1/stellar/bridge/options') return [200, { available: true, origins: [{ chain: 'stellar', assets: ['USDC', 'XLM'] }], evmOrigins: [], destinations: [{ assetId: 'sol', chain: 'sol', chainName: 'Solana', symbol: 'SOL', decimals: 9 }] }]
-  if (path.endsWith('/buy/options')) return [200, { enabled: true, minNgn: 1000, maxNgn: 1000000, destinations: [{ assetId: 'klyro:injective:inj', chain: 'injective', chainName: 'Injective', symbol: 'INJ', decimals: 18, recipient: '', typed: true }, { assetId: 'klyro:injective:usdc', chain: 'injective', chainName: 'Injective', symbol: 'USDC', decimals: 6, recipient: '', typed: true }] }]
+  if (path.endsWith('/buy/options')) return [200, { enabled: true, minNgn: 1000, maxNgn: 1000000, destinations: [{ assetId: 'klyro:injective:inj', chain: 'injective', chainName: 'Injective', symbol: 'INJ', decimals: 18, ...(ownWallet ? { recipient: HEX } : { recipient: '', typed: true }) }, { assetId: 'klyro:injective:usdc', chain: 'injective', chainName: 'Injective', symbol: 'USDC', decimals: 6, ...(ownWallet ? { recipient: HEX } : { recipient: '', typed: true }) }] }]
   if (path.endsWith('/buy/quote')) return [200, { amountNgn: body.amountNgn, rate: 1500, usdc: '13.33', fees: { klyroUsdc: '0.2', bridgeUsdc: '0.01' }, expectedOut: '2.52', minOut: '2.49', timeEstimateSecs: 780, to: { chain: 'injective', chainName: 'Injective', symbol: 'INJ', recipient: '' } }]
   if (path.endsWith('/buy') && method === 'POST') return ((bought = body), [400, { error: 'Stopped here by the test.', code: 'x' }])
   if (path.endsWith('/buy') || path.endsWith('/onramp/orders')) return [200, { items: [] }]
@@ -153,6 +154,20 @@ try {
     await page.getByText('Stopped here by the test.').first().waitFor()
     assert.deepEqual([bought.destAsset, bought.recipient], ['klyro:injective:inj', HEX])
     step(`${kind}: Buy INJ with naira`)
+
+    // With a wallet of their own on Injective it goes there, and no address is asked for.
+    ownWallet = true
+    await page.goto('/app/buy')
+    await page.getByRole('radio', { name: /INJ/ }).click()
+    await page.getByLabel('You pay').fill('20000')
+    await page.getByText('Your Klyro Injective wallet').waitFor()
+    assert.equal(await page.getByLabel('Your Injective address').count(), 0)
+    await shot(page, `${kind}-4-buy-own`)
+    await page.getByRole('button', { name: 'Get bank details' }).click()
+    await page.getByText('Stopped here by the test.').first().waitFor()
+    assert.deepEqual([bought.destAsset, bought.recipient], ['klyro:injective:inj', undefined])
+    ownWallet = false
+    step(`${kind}: Buy INJ into their own wallet, no address asked`)
 
     // USDC to a Stellar address nobody has used: stopped, with the way to open it.
     await page.goto(`/app/pay?to=${NEW}&asset=USDC&amount=1`)

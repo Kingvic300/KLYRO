@@ -6,7 +6,7 @@
  *      that Klyro can send from and whose arrival Klyro can check itself (VERIFY): Sui, and Ethereum,
  *      Base and Monad (the native coin and USDC, the two things Klyro's EVM wallet can send), and Bitcoin
  *      (BTC to the address the buyer's app derived from their passkey). The
- *      recipient is always that account: the buyer never types an address.
+ *      recipient is always that account: the buyer never types an address (except on Injective, where wallets there are off).
  *   2. Quote: a dry 1Click quote for what the naira buys at Linq's live rate, less Klyro's fees.
  *   3. Order: a normal naira order (onramp.ts) with the destination recorded. Linq delivers USDC to
  *      the paymaster; nothing moves on until Linq says completed and that payment is found on-chain.
@@ -116,7 +116,7 @@ export async function buyDestinations(ctx: Ctx, address: string): Promise<BuyDes
     .sort((a, b) => a.chainName.localeCompare(b.chainName) || a.symbol.localeCompare(b.symbol))
   // XLM on Stellar: not a bridge route. Klyro swaps the USDC for it on Soroswap, from the paymaster, and sends it to the account.
   const xlm: BuyDestination[] = stellarNet(ctx) ? [{ assetId: XLM_ASSET, chain: 'stellar', chainName: 'Stellar', symbol: 'XLM', decimals: 7, token: null, recipient: address, priceUsd: null }] : []
-  return [...listed, ...injectiveBuys(ctx), ...xlm]
+  return [...listed, ...injectiveBuys(ctx, evmOn.has('injective') ? evmHome : null), ...xlm]
 }
 
 /** The Bitcoin address this person registered, or null. */
@@ -211,11 +211,12 @@ export function assertRouteCap(ctx: Ctx, d: { assetId: string; chain: string }, 
   }
 }
 
-/** `recipient` is used only where the buyer types the address; anywhere else it is always their own account. */
+/** `recipient` is used only on Injective, where a buyer could type an address: a page opened before this still sends one, and it
+ *  must go where that page said. Anywhere else it is always their own account. */
 export async function findDestination(ctx: Ctx, address: string, assetId: string, recipient?: string) {
   const d = (await buyDestinations(ctx, address)).find((x) => x.assetId === assetId)
   if (!d) throw bad('Klyro cannot deliver that token to your account right now.', 'unsupported_destination')
-  if (d.typed && recipient) return { ...d, recipient: injectiveAddress(recipient) as string }
+  if (onInjective(assetId) && recipient) return { ...d, recipient: injectiveAddress(recipient) as string }
   return d
 }
 

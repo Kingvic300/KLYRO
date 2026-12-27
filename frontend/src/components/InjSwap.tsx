@@ -1,11 +1,12 @@
 /**
- * INJ into USDC in Klyro. INJ held in the wallet is sent, with one approval, to the account's own swap address on Injective; INJ sent
- * there from any other wallet or exchange works too. What arrives is swapped and lands in the balance. Klyro finishes it with the page closed.
+ * INJ into USDC in Klyro. INJ held in the wallet is sent, with one approval, to the account's swap address on Injective, swapped,
+ * and lands in the balance. Klyro finishes it with the page closed. Klyro holds that address's key, so it is not shown to anyone with a
+ * wallet of their own there: INJ from outside goes to the wallet first. An address saved before still works.
  */
 import { Approx } from './Money'
 import { useEffect, useState } from 'react'
 import { ArrowDownUp, CheckCircle2 } from 'lucide-react'
-import { injGives } from '../lib/injective'
+import { evmFromInj, injGives } from '../lib/injective'
 import { maxSpend } from '../lib/max'
 import { crossChain, myAddress, type InjectiveIn } from '../lib/stellar'
 import { EvmPay } from './EvmPay'
@@ -79,6 +80,8 @@ export function InjSwap({ onPick }: { onPick: () => void }) {
       <SkeletonPanel />
     )
 
+  const shown = d.own ?? d.address
+  const shownHex = d.own ? evmFromInj(d.own)! : d.evmAddress
   const rate = Number(d.usdcPerInj ?? 0)
   const inj = Number(try_)
   const get = injGives(inj, d)
@@ -97,17 +100,23 @@ export function InjSwap({ onPick }: { onPick: () => void }) {
             </div>
           ))}
           <FromWallet d={d} />
-          <p className="text-sm text-dim">Have INJ somewhere else? Send it to this address from any wallet or exchange. It becomes USDC in your Klyro balance by itself, usually in a few minutes.</p>
+          <p className="text-sm text-dim">
+            {d.own
+              ? 'Have INJ somewhere else? Send it to your own Injective address below. It stays INJ in your wallet until you swap it here.'
+              : 'Have INJ somewhere else? Send it to this address from any wallet or exchange. It becomes USDC in your Klyro balance by itself, usually in a few minutes.'}
+          </p>
           <div className="flex flex-col items-center gap-4">
-            <QrCode url={d.address} scanLine={false} />
-            <CopyText value={d.address} display={d.address} className="max-w-full text-center text-sm [overflow-wrap:anywhere]" />
+            <QrCode url={shown} scanLine={false} />
+            <CopyText value={shown} display={shown} className="max-w-full text-center text-sm [overflow-wrap:anywhere]" />
             <details className="w-full text-center text-sm text-dim">
               <summary className="cursor-pointer hover:text-fg">My wallet wants an address that starts with 0x</summary>
-              <CopyText value={d.evmAddress} display={d.evmAddress} className="mt-2 max-w-full text-sm [overflow-wrap:anywhere]" />
+              <CopyText value={shownHex} display={shownHex} className="mt-2 max-w-full text-sm [overflow-wrap:anywhere]" />
             </details>
           </div>
           <p className="rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">
-            Only send INJ, on the Injective network, and at least {d.minInj} INJ. No memo is needed. All of it is swapped, so don't send INJ you want to keep.
+            {d.own
+              ? `Only send INJ or USDC, on the Injective network. No memo is needed. A swap takes at least ${d.minInj} INJ, plus a little for the fee.`
+              : `Only send INJ, on the Injective network, and at least ${d.minInj} INJ. No memo is needed. All of it is swapped, so don't send INJ you want to keep.`}
           </p>
           {done.map((s) => (
             <p key={s.id} className="flex items-center gap-2 text-sm">
@@ -120,7 +129,7 @@ export function InjSwap({ onPick }: { onPick: () => void }) {
       <Panel label="What you would get">
         <div className="space-y-3 p-5 text-sm">
           <label className="block">
-            <span className="text-dim">If you send</span>
+            <span className="text-dim">If you swap</span>
             <span className="mt-1.5 flex h-12 items-center gap-2 rounded-xl border border-line bg-raise px-3.5 focus-within:border-line-strong">
               <input inputMode="decimal" value={try_} onChange={(e) => setTry(e.target.value.replace(/[^\d.]/g, ''))} placeholder="5" aria-label="Amount of INJ" className="min-w-0 flex-1 bg-transparent outline-none" />
               <span className="text-dim">INJ</span>
@@ -128,7 +137,7 @@ export function InjSwap({ onPick }: { onPick: () => void }) {
           </label>
           <div className="flex justify-between gap-3">
             <span className="text-dim">You get about</span>
-            <span className="font-semibold tabular-nums">{!rate ? 'No price right now' : !try_ ? '—' : !enough ? `Send at least ${d.minInj} INJ` : `${show(get)} USDC`} {enough && <Approx amount={get} symbol="USDC" className="block text-right font-normal" />}</span>
+            <span className="font-semibold tabular-nums">{!rate ? 'No price right now' : !try_ ? '—' : !enough ? `At least ${d.minInj} INJ` : `${show(get)} USDC`} {enough && <Approx amount={get} symbol="USDC" className="block text-right font-normal" />}</span>
           </div>
           <div className="flex justify-between gap-3">
             <span className="text-dim">Rate now</span>

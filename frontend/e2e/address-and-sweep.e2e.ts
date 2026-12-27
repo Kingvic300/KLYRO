@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { bech32 } from '@scure/base'
 import { chromium, type Page } from 'playwright-core'
 
 const WEB = process.env.WEB ?? 'http://localhost:5199'
@@ -16,6 +17,8 @@ const SHOTS = process.argv[2] ?? '/tmp/klyro-address-shots'
 mkdirSync(SHOTS, { recursive: true })
 const WALLET = 'CAP37H4DZN2RE4DYCKXWRJ4XTD5OVAAP2H6YV7RDLSVWHJIQD4DUSQ5Q'
 const MINE = `0x${'1'.repeat(40)}`
+/** MINE, as Injective spells it. */
+const OWN_INJ = bech32.encode('inj', bech32.toWords(Uint8Array.from(Buffer.from(MINE.slice(2), 'hex'))))
 const INJ_SWAP = `0x${'e'.repeat(40)}`
 const VITALIK = '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045'
 const SOL = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
@@ -57,7 +60,7 @@ function answer(method: string, u: URL, body: any): [number, unknown] {
     const chain = u.searchParams.get('chain')
     return [200, { holdings: chain === 'evm' ? [{ symbol: 'BNB', amount: 1, coingeckoId: 'binancecoin', network: 'bnb' }] : chain === 'aptos' ? [{ symbol: 'APT', amount: 3, coingeckoId: 'aptos' }] : [], unavailable: [] }]
   }
-  if (path.endsWith('/cross-chain/injective')) return [200, { address: 'inj1swap', evmAddress: INJ_SWAP, minInj: '0.5', gasKeptInj: '0.005', usdcPerInj: '5', fees: { bps: 10, flatUsdc: 0.09 }, swaps: [] }]
+  if (path.endsWith('/cross-chain/injective')) return [200, { own: OWN_INJ, address: 'inj1swap', evmAddress: INJ_SWAP, minInj: '0.5', gasKeptInj: '0.005', usdcPerInj: '5', fees: { bps: 10, flatUsdc: 0.09 }, swaps: [] }]
   if (path === '/v1/stellar/swap/quote') return [200, { amountOut: '0.6', minOut: '0.59', fee: '0.01', feeBps: 30, deadline: 1 }]
   if (path.endsWith('/btc') || path.endsWith('/gno')) return [200, { enabled: false, address: null }]
   if (path === '/v1/stellar/auth/challenge') return [200, { id: 'c1', nonce: 'n' }]
@@ -86,6 +89,7 @@ try {
     await page.evaluate(`(() => {
       const rec = { kind: 'webauthn', credentialId: 'AAAA', publicKeySpki: '', publicKey: '${PUB}', rpId: 'localhost', label: 'p', createdAt: 1, signCount: 0 }
       sessionStorage.setItem('klyro.session', '1')
+      localStorage.setItem('klyro.tour.done', '1')
       localStorage.setItem('klyro.v1', JSON.stringify({ account: { passkey: rec, address: '11111111111111111111111111111111', bump: 255, vault: '11111111111111111111111111111111', createdAt: Date.now() }, stellar: { address: '${WALLET}', createdAt: Date.now() }, locked: false, unlockedAt: Date.now() }))
       localStorage.setItem('klyro.stellarToken', JSON.stringify({ token: 't', exp: Date.now() + 1e9, address: '${WALLET}' }))
     })()`)
@@ -143,6 +147,10 @@ try {
     await page.getByRole('button', { name: 'Confirm' }).scrollIntoViewIfNeeded()
     await shot(page, `${kind}-7b-inj`)
     await page.goto('/app/swap?from=INJ')
+    // Their own address is shown, never the one Klyro holds the key of.
+    await page.getByText(OWN_INJ).first().waitFor()
+    assert.equal(await page.getByText('inj1swap').count(), 0)
+    assert.ok(!(await page.content()).includes(INJ_SWAP))
     await page.getByText('From your wallet', { exact: true }).waitFor()
     await page.getByRole('button', { name: /Max/ }).click()
     await page.getByText(/You get about 9\.8/).waitFor()

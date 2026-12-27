@@ -15,6 +15,8 @@ import { concat, formatUnits, keccak256, toHex, type Address, type Hex } from 'v
 import { privateKeyToAccount } from 'viem/accounts'
 import type { Ctx } from '../../configuration/context'
 import { bad, unavailable } from '../../exception/errors'
+import { identityOf } from '../identity.service'
+import { evmNets, walletAddressOf } from '../../gateway/evm-wallet'
 import { evmWallet, evmWalletFor, type EvmWallet, type Pending } from '../../gateway/base'
 import { lifiCall, lifiOn, lifiPrice, INJECTIVE_ID } from '../../gateway/lifi'
 import { usdPrice } from '../../gateway/market'
@@ -53,6 +55,16 @@ export const inFee = (ctx: Ctx, usdc: bigint) => (toUnits(cctpFee(ctx, formatUni
 
 const show = (inj: bigint | string) => String(+Number(formatUnits(BigInt(inj), 18)).toFixed(6))
 
+/**
+ * The person's own wallet on Injective, whose key only their passkey is. Null where wallets there are switched off. With one, the app
+ * no longer shows the swap address, so INJ from outside waits where Klyro holds no key; an address someone saved keeps working.
+ */
+async function ownWallet(ctx: Ctx, address: string): Promise<string | null> {
+  if (!ctx.cfg.EVM_WALLETS_ENABLED || !evmNets(ctx).some((e) => e.id === 'injective')) return null
+  const who = await identityOf(ctx, address)
+  return who ? injOf(walletAddressOf(new Uint8Array(who.publicKey))) : null
+}
+
 /** The account's address there, watched closely from now, with what is happening at it. */
 export async function injectiveIn(ctx: Ctx, address: string) {
   const off = injInOff(ctx)
@@ -69,6 +81,8 @@ export async function injectiveIn(ctx: Ctx, address: string) {
   const asker = evmWallet(ctx, 'injective')!.address
   const price = await lifiPrice(ctx, 'toUsdc', 10n ** 18n, asker).catch(() => null)
   return {
+    /** Their own wallet: the address to show. */
+    own: await ownWallet(ctx, address),
     address: injOf(at),
     evmAddress: at,
     minInj: show(INJ_LEAST),

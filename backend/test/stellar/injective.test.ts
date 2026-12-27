@@ -117,6 +117,10 @@ describe('buying on Injective with naira', () => {
     expect(injectiveBuys({ ...ctx, cfg: { ...ctx.cfg, LIFI_ENABLED: false } } as Ctx).map((d) => d.symbol)).toEqual(['USDC'])
     expect(() => assertRouteCap(ctx, dest('INJ'), 100_001)).toThrow(/at most/)
   })
+  it('goes to the wallet of their own when they have one there, with no address to type', () => {
+    const d = injectiveBuys(ctx, TO)
+    expect(d.map((x) => [x.symbol, x.typed, x.recipient])).toEqual([['INJ', undefined, TO], ['USDC', undefined, TO]])
+  })
   it('refuses an address that is not one there', async () => {
     const list = vi.spyOn(await import('../../src/service/stellar/bridge'), 'bridgeOff').mockReturnValue(null)
     await expect(findDestination(ctx, newAccount(), 'klyro:injective:inj', 'inj1wrong')).rejects.toThrow()
@@ -199,6 +203,8 @@ describe('INJ into USDC', () => {
     expect(a.address).toMatch(/^inj1/)
     expect((await injectiveIn(ctx, me)).address).toBe(a.address)
     expect((await injectiveIn(ctx, newAccount())).address).not.toBe(a.address)
+    // Nobody Klyro knows, or wallets there off: no wallet of their own to show.
+    expect(a.own).toBeNull()
     expect(JSON.stringify(a)).not.toContain('42'.repeat(8))
   })
   it('swaps what came, burns it for that account, then takes the fee, each once', async () => {

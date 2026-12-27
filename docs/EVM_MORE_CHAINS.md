@@ -35,6 +35,7 @@ injective --send` does it, at the same addresses as everywhere, for about 0.0012
 
 It has no P-256 precompile, so checking a passkey costs more gas (about 475k for a first send), still under a cent.
 INJ to USDC goes through the account's swap address (`service/cctp/injective-in.ts`), so it also needs `injective` in `CCTP_CHAINS`.
+Klyro holds that address's key, so the app does not show it to people who have a wallet there; INJ passes through it only during a swap.
 
 ## Not covered
 

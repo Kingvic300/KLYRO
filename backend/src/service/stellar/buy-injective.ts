@@ -1,7 +1,7 @@
 /**
  * Buying on Injective with naira: Linq's USDC on Stellar goes over Circle to Injective (../cctp/transfers.ts sendPaid),
- * where it stays USDC or is swapped into INJ. NEAR Intents does not reach Injective, and Klyro has no account for people
- * there, so the buyer gives the address and sees it before paying. The buyer pays every fee of the route. If it can't be
+ * where it stays USDC or is swapped into INJ. NEAR Intents does not reach Injective. It goes to the
+ * buyer's own Klyro wallet there; where that network is not switched on for wallets, the buyer gives the address. The buyer pays every fee of the route. If it can't be
  * done, all of it comes to their Stellar account as USDC.
  */
 import type { Hex } from 'viem'
@@ -16,10 +16,10 @@ const USDC = 'klyro:injective:usdc'
 const INJ = 'klyro:injective:inj'
 export const onInjective = (asset: string | null | undefined) => asset === USDC || asset === INJ
 
-/** What can be bought there now. `recipient` is empty until the buyer gives one. */
-export function injectiveBuys(ctx: Ctx): BuyDestination[] {
+/** What can be bought there now. `home`: the buyer's own wallet there. Without one `recipient` is empty until they give one. */
+export function injectiveBuys(ctx: Ctx, home?: string | null): BuyDestination[] {
   if (ctx.cfg.STELLAR_NETWORK !== 'mainnet' || cctpOff(ctx, 'injective')) return []
-  const base = { chain: 'injective', chainName: 'Injective', recipient: '', typed: true }
+  const base = { chain: 'injective', chainName: 'Injective', ...(home ? { recipient: home } : { recipient: '', typed: true }) }
   const swaps = routes(ctx).some((r) => r.protocol === 'cctp' && r.to === 'injective' && r.swapsTo === 'INJ')
   return [
     ...(swaps ? [{ ...base, assetId: INJ, symbol: 'INJ', decimals: 18, token: null, priceUsd: null }] : []),

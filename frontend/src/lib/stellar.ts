@@ -853,6 +853,8 @@ export const receiveCrypto = {
 /** Cross-chain USDC by Circle CCTP (Stellar → Base), through Klyro. */
 /** This account's address on Injective, and what is happening to the INJ sent there. */
 export interface InjectiveIn {
+  /** Their own wallet's `inj1…` address: shown instead of the swap address. Null where wallets on Injective are off. */
+  own?: string | null
   address: string
   evmAddress: string
   minInj: string

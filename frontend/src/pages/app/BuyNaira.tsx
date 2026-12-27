@@ -12,8 +12,7 @@ import { buy, cashout, onramp, type BuyDestination, type BuyOrder, type OnrampOr
 import { DatePicker } from '../../components/DatePicker'
 import { Select } from '../../components/Select'
 import { Busy, Spin } from '../../components/Spin'
-import { injectiveAddress, injFromEvm } from '../../lib/injective'
-import { ownAddressFor } from '../../lib/ownAddress'
+import { injectiveAddress } from '../../lib/injective'
 import { BuyElsewhere } from '../../components/BuyElsewhere'
 
 const LABEL: Record<OnrampOrder['status'], string> = {
@@ -280,13 +279,8 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
     buy.options(address).then((o) => setDests(o.destinations), () => {})
   }, [address])
   const dest = dests.find((d) => d.assetId === want) ?? null
-  // Where Klyro has no account of theirs (Injective), the buyer says where it goes.
+  // Where the server has no wallet of theirs (Injective, while wallets there are off), the buyer says where it goes.
   const [typedTo, setTypedTo] = useState('')
-  // Klyro's own Injective wallet, where it is switched on, is filled in; another address can still be typed.
-  const [ownInj, setOwnInj] = useState('')
-  useEffect(() => {
-    if (dest?.typed) ownAddressFor(dest.chain, {}).then((r) => r && r !== 'needBtc' && (setOwnInj(r.to), setTypedTo((t) => t || injFromEvm(r.to))), () => {})
-  }, [dest?.typed, dest?.chain])
   const sendTo = dest?.typed ? injectiveAddress(typedTo) : null
   const ngn = Number(amount)
   const usdc = opts.rate && ngn > 0 ? Math.floor((ngn / opts.rate) * 100) / 100 : null
@@ -372,8 +366,6 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
             hint={
               (typedTo || tried) && !sendTo ? (
                 <span className="text-bad">An address on Injective starts with inj1, or is 0x and 40 characters. Check it for a typing mistake.</span>
-              ) : ownInj && sendTo?.toLowerCase() === ownInj.toLowerCase() ? (
-                `This is your own Klyro wallet on ${dest.chainName}.`
               ) : (
                 `It goes to this address on ${dest.chainName}. Use a wallet you control: an exchange that asks for a memo won't see it, and a wrong address can't be undone.`
               )
