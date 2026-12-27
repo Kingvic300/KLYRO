@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { CoinNetwork, type CoinRoute } from '../../components/CoinNetwork'
 import { SignInPrompt, StellarGate, usePrivate } from '../../components/StellarGate'
+import { MyAddresses } from '../../components/MyAddresses'
 import { ReceiveId } from '../../components/KlyroId'
 import { ids } from '../../lib/ids'
 import { useStarknetState } from '../../components/StarknetState'
@@ -102,9 +103,10 @@ function FromWallet() {
   const [sources, setSources] = useState<ReceiveSource[]>([])
   // Bitcoin held in this wallet (its key made from the passkey), when this deployment has it on.
   const [btcOn, setBtcOn] = useState(false)
+  const [btcAddress, setBtcAddress] = useState('')
   const me = myAddress()
   useEffect(() => {
-    if (me) btc.get(me).then((w) => setBtcOn(w.enabled), () => {})
+    if (me) btc.get(me).then((w) => (setBtcOn(w.enabled), setBtcAddress(w.enabled ? (w.address ?? '') : '')), () => {})
   }, [me])
   // Ethereum, Base and Monad: one wallet address on all three, with each network's own coin and USDC.
   const [evm, setEvm] = useState<{ address: string; networks: EvmNetwork[] } | null>(null)
@@ -144,6 +146,15 @@ function FromWallet() {
 
   return (
     <div className="space-y-4">
+      <MyAddresses
+        list={[
+          ...(me ? [{ network: 'Stellar', address: me, takes: 'USDC and XLM' }] : []),
+          ...(evm ? evm.networks.map((n) => ({ network: n.name, address: evm.address, takes: `USDC and ${n.native}` })) : []),
+          ...(suiAddress ? [{ network: 'Sui', address: suiAddress, takes: 'USDC and SUI' }] : []),
+          ...(sn ? [{ network: 'Starknet', address: sn.address, takes: 'USDC, STRK and ETH' }] : []),
+          ...(btcAddress ? [{ network: 'Bitcoin', address: btcAddress, takes: 'BTC' }] : []),
+        ]}
+      />
       <CoinNetwork routes={routes} coin={coin} chosen={chosen} onChange={(c, id) => (setCoin(c), setPick(id))} directNote="Your own address there" />
 
       {!chosen ? null : chosen.id === 'stellar' ? (

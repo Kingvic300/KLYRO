@@ -55,7 +55,7 @@ function answer(method: string, u: URL, body: any): [number, unknown] {
     const n = Number(u.searchParams.get('amount'))
     return [200, { from: 'USDC', to: 'XLM', amount: String(n), fee: '0', feeBps: 0, amountOut: String(n * 2.5), minOut: String(n * 2.475), slippageBps: 100, price: 2.5, router: '', network: 'mainnet', deadline: 9999999999 }]
   }
-  if (path === '/v1/stellar/prepare' && body.action?.type === 'swap') return ((swapped = body.action), [400, { error: 'Stopped here by the test.', code: 'x' }])
+  if (path === '/v1/stellar/prepare' && body.action?.type === 'swap') return ((swapped = body.action), [200, { id: 'p', payload: 'AAAA', blocked: false, preview: { kind: 'swap', feePaidBy: 'you', names: {}, title: 'Swap 2 USDC for XLM', summary: '', network: 'mainnet', effects: [{ delta: '-2', asset: 'USDC', counterparty: NEW }], fee: { amount: '0.01', asset: 'USDC' }, swapFee: { asset: 'USDC', amount: '0.005', bps: 20 }, risks: [] } }])
   if (path === '/v1/stellar/prepare' && JSON.stringify(body).includes(NEW)) return [200, { id: null, payload: null, blocked: true, preview: { title: 'Send 1 USDC', summary: '', network: 'mainnet', effects: [{ delta: '-1', asset: 'USDC', counterparty: NEW }], names: {}, kind: 'transfer', feePaidBy: 'you', fee: { amount: '0.01', asset: 'USDC' }, risks: [{ level: 'block', code: 'missing', title: 'It does not exist on mainnet', explain: 'A new Stellar account must first receive XLM.' }] } }]
   if (path === '/v1/market/ngn') return [200, { rate: 1500, source: 'market' }]
   if (path === '/v1/market/prices') return [200, { 'usd-coin': { usd: 1 }, stellar: { usd: 0.4 }, ethereum: { usd: 3000 }, monad: { usd: 0.03 }, sui: { usd: 2 }, 'injective-protocol': { usd: 5.2 } }]
@@ -96,6 +96,10 @@ try {
     if (!(await page.getByLabel('Injective address').inputValue())) await page.getByLabel('Injective address').fill(INJ)
     await page.getByText(/To send INJ, pick it/).waitFor()
     await page.getByRole('radio', { name: 'INJ' }).or(page.getByRole('button', { name: 'INJ', exact: true })).first().click()
+    await page.getByLabel('Amount in naira').fill('1500')
+    await page.getByText('INJ needs at least ₦3,000 (2 USDC).').waitFor()
+    await page.getByRole('button', { name: 'Use ₦3,000' }).click()
+    await page.getByText('= 2 USDC').waitFor()
     await page.getByLabel('Amount in naira').fill('7500')
     await page.getByText('= 5 USDC').waitFor()
     await page.getByText(/0\.96\d* INJ/).first().waitFor()
@@ -160,15 +164,27 @@ try {
     assert.equal(await page.getByLabel('Amount in XLM').inputValue(), '2')
     assert.ok(await page.getByRole('radio', { name: /XLM/ }).isChecked())
     await page.getByLabel('Amount in XLM').fill('9')
-    await page.getByText(/Klyro swaps about .* for the rest, then sends it/).waitFor()
+    await page.getByText(/You pay about .* and your 3 XLM/).waitFor()
     await shot(page, `${kind}-7-they-receive`)
     swapped = null
-    await page.getByRole('button', { name: 'Swap, then send' }).click()
+    await page.getByRole('button', { name: /^Review payment/ }).click()
     for (let i = 0; i < 40 && !swapped; i++) await page.waitForTimeout(100)
     assert.equal(swapped.type, 'swap')
     assert.deepEqual([swapped.from, swapped.to], ['USDC', 'XLM'])
     assert.ok(Number(swapped.minOut) >= 6 && Number(swapped.amount) < 2.7, 'just enough for the 6 XLM missing')
+    // It reads as the send it is, and says there are two steps.
+    await page.getByRole('heading', { name: 'Send 9 XLM' }).waitFor()
+    await page.getByText(/Step 1 of 2: this turns/).waitFor()
+    await shot(page, `${kind}-8-send-review`)
     step(`${kind}: a new Stellar address can be opened with XLM`)
+
+    await page.goto('/app/receive')
+    await page.evaluate(`Object.defineProperty(navigator, 'clipboard', { value: { writeText: function (t) { window.copied = t; return Promise.resolve() } }, configurable: true })`)
+    await page.getByRole('button', { name: 'Copy Stellar address' }).click()
+    assert.equal(await page.evaluate(() => (window as any).copied), WALLET)
+    await page.getByText('Copied', { exact: true }).waitFor()
+    await shot(page, `${kind}-9-addresses`)
+    step(`${kind}: addresses are copied from Receive`)
 
     // Every other place an amount is typed starts in naira, and says what it is in the coin.
     for (const [path, name] of [['/app/pay?mode=many', 'many'], ['/app/split', 'split'], ['/app/requests', 'request'], ['/app/recurring?tab=schedules', 'schedule'], ['/app/recurring', 'rules'], ['/app/pay?mode=link', 'link'], ['/app/security', 'limits']] as const) {

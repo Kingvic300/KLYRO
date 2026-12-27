@@ -1,3 +1,4 @@
+import { FromChips, TheyReceive } from './SendCard'
 import { AmountPad, Money, useMoney } from './Money'
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowUpRight, Check } from 'lucide-react'
@@ -126,13 +127,15 @@ export function BtcSend({ address: from, onDone }: { address: string; onDone: ()
   return (
     <Panel label="Send Bitcoin">
       <div className="space-y-4 p-5">
-        <Field label="To address" placeholder="bc1…" value={to} onChange={(e) => setTo(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+        <FromChips value="btc" coins={[{ key: 'btc', symbol: 'BTC', network: 'Bitcoin', balance: btcText(confirmed) || 0 }]} />
         <div>
           {sweep ? <Money amount={btcText(planOk?.send ?? 0)} symbol="BTC" className="font-display text-4xl font-semibold" /> : <AmountPad asset="BTC" value={amount} onChange={setAmount} have={btcText(confirmed)} most="0" />}
           <button type="button" className="mt-1.5 text-sm text-dim underline underline-offset-4 hover:text-fg" onClick={() => setSweep((v) => !v)}>
             {sweep ? 'Type an amount instead' : `Send everything, ${money(btcText(confirmed), 'BTC')}`}
           </button>
         </div>
+        <TheyReceive value="BTC" options={['BTC']} />
+        <Field label="To address" placeholder="bc1…" value={to} onChange={(e) => setTo(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
         <div>
           <span className="micro mb-1.5 block">Speed</span>
           <div className="grid grid-cols-3 gap-2">

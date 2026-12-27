@@ -1,6 +1,6 @@
 import { Busy } from '../../components/Spin'
 import { toast } from '../../components/Toast'
-import { Select } from '../../components/Select'
+import { FromChips, TheyReceive } from '../../components/SendCard'
 import { AmountField, Approx, useMoney } from '../../components/Money'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { TokenLogo } from '../../components/TokenLogo'
@@ -491,7 +491,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
         q = await stellarSwap.quote('USDC', 'XLM', spend.toFixed(7), 100)
       }
       if (Number(q.minOut) < shortXlm) throw new Error('The price moved. Try again.')
-      return !!(await reviewStellar({ type: 'swap', from: 'USDC', to: 'XLM', amount: spend.toFixed(7), minOut: q.minOut, deadline: q.deadline! }))
+      return !!(await reviewStellar({ type: 'swap', from: 'USDC', to: 'XLM', amount: spend.toFixed(7), minOut: q.minOut, deadline: q.deadline! }, { forSend: { to: target!.to, name: merchant?.name ?? name ?? handle ?? undefined, amount: sendAmount, own: +Number(balance).toFixed(7) } }))
     } catch (e) {
       toast.error('Could not swap', (e as Error).message)
       return false
@@ -731,7 +731,8 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   {suiHome.address ? 'This device’s sign-in is not one of your wallet’s sign-in devices, so it cannot send from your Sui account.' : 'Your Sui account is not set up yet.'}
                 </p>
               )}
-              {farOk && far.coins.length > 0 && <FromPicker coins={far.coins} picked={farCoin?.key ?? null} stellar={state ? `${+Number(state.balances.USDC ?? 0).toFixed(2)} USDC, ${+Number(state.balances.XLM ?? 0).toFixed(2)} XLM` : 'Stellar'} onPick={setFarPick} />}
+              {!request && (onSui || onStarknet) && <FromChips value={asset} onChange={(a) => setAsset(a as Asset)} coins={(onSui ? suiAssets : snAssets).map((a) => ({ key: a, symbol: a, network: onSui ? 'Sui' : 'Starknet', balance: (onSui ? suiHome?.balances : sn?.balances)?.[a] }))} />}
+              {!request && !onSui && !onStarknet && (!askChain || chain) && <FromPicker coins={farOk ? far.coins : []} picked={farCoin?.key ?? null} stellar={state ? `${+Number(state.balances.USDC ?? 0).toFixed(2)} USDC, ${+Number(state.balances.XLM ?? 0).toFixed(2)} XLM` : 'Stellar'} onPick={setFarPick} />}
               {farOk && far.needsSignIn && (
                 <button type="button" onClick={far.signIn} className="text-sm font-medium text-fg underline underline-offset-4">
                   Sign in to pay from your Base or Monad wallet
@@ -754,14 +755,6 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   />
                 </>
               ) : (<>
-              {!request && (
-                <Select
-                  label="They receive"
-                  value={asset as string}
-                  onChange={(a) => setAsset(a as Asset)}
-                  options={(onSui ? suiAssets : onStarknet ? snAssets : (['USDC', 'XLM'] as const)).map((a) => ({ value: a as string, label: a, description: a === 'USDC' ? 'Dollars' : a === 'XLM' ? 'Lumens' : a === 'SUI' ? 'Sui coin' : 'Coin' }))}
-                />
-              )}
               <div className="flex items-end gap-3">
                 {naira && <span className="mb-1 font-display text-5xl font-semibold text-dim">₦</span>}
                 <input data-amount
@@ -805,13 +798,16 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
               </p>
               {shortXlm > 0 && (
                 <p className="text-xs text-dim">
-                  {canCover ? `You have ${+Number(balance).toFixed(4)} XLM. Klyro swaps about ${money(shortUsdc.toFixed(2), 'USDC')} for the rest, then sends it. You approve each step.` : <span className="text-bad">You don't have enough XLM, or enough USDC to swap for it.</span>}
+                  {canCover ? `You pay about ${money(shortUsdc.toFixed(2), 'USDC')}${Number(balance) > 0 ? ` and your ${+Number(balance).toFixed(4)} XLM` : ''}. They get XLM. You confirm twice.` : <span className="text-bad">You don't have enough XLM, or enough USDC to swap for it.</span>}
                 </p>
               )}
               {balance && Number(sendAmount) > Number(maxSpend(balance, asset, onStarknet ? 'starknet' : undefined)) && Number(sendAmount) <= Number(balance) && (
                 <p className="text-xs text-warn">
                   Keep a little {asset} for the network fee: at most {maxSpend(balance, asset, onStarknet ? 'starknet' : undefined)} {asset} usually works. The review shows the exact fee.
                 </p>
+              )}
+              {!request && (
+                <TheyReceive value={asset} onChange={(a) => setAsset(a as Asset)} options={onSui ? suiAssets : onStarknet ? snAssets : ['USDC', 'XLM']} />
               )}
               {onSui && suiHome && suiHome.earlier.some((e) => Number(e.balances[asset] ?? 0) > 0) && (
                 <p className="text-sm text-dim">
@@ -867,18 +863,19 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                 disabled={covering}
                 why={!online ? "You're offline. Reconnect to pay." : !(Number(sendAmount) > 0) ? 'Enter an amount.' : shortXlm > 0 && !canCover ? "You don't have enough XLM." : memoBad ? 'The memo must be a number.' : null}
                 onClick={async () => {
-                  if (canCover && !(await coverXlm())) return
+                  const swapped = canCover
+                  if (swapped && !(await coverXlm())) return
                   const to = memoId ? muxedAddress(target.to, memoId) : target.to
-                  const r = await reviewStellar({ type: 'transfer', asset, to, amount: sendAmount, memo: target.memo }, { requestId: target.requestId, feeMode: feeUsdc || canCover ? 'usdc' : 'auto' })
+                  const r = await reviewStellar({ type: 'transfer', asset, to, amount: sendAmount, memo: target.memo }, { requestId: target.requestId, feeMode: feeUsdc || swapped ? 'usdc' : 'auto' })
                   if (r) {
                     addRecentSend({ hash: r.hash, to: target.to, amount: sendAmount, asset, at: Date.now() })
                     if (paid) rememberId(paid.name, target.to)
                     setDone({ sent: r, amount: sendAmount })
                     if (!request) setState(() => rememberPayee(target.to))
-                  }
+                  } else if (swapped) toast.info('Not sent yet', 'The XLM is in your account. Tap Review payment to send it.')
                 }}
               >
-                {covering ? <Busy>Getting a price…</Busy> : canCover ? 'Swap, then send' : online ? `Review payment${naira && sendAmount ? `, ${sendAmount} ${asset}` : ''}` : 'Offline: payments paused'}
+                {covering ? <Busy>Getting a price…</Busy> : online ? `Review payment${naira && sendAmount ? `, ${sendAmount} ${asset}` : ''}` : 'Offline: payments paused'}
               </Button>
               </>)}
               </>)}

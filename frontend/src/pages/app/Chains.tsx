@@ -1,4 +1,5 @@
 /** Networks page: the wallet's account on each chain, watched addresses and network health. */
+import { FromChips, TheyReceive } from '../../components/SendCard'
 import { AmountPad } from '../../components/Money'
 import { maxSpend } from '../../lib/max'
 import { useEffect, useState } from 'react'
@@ -258,6 +259,7 @@ function SuiAccount() {
   const [sending, setSending] = useState<{ to: string; asset: SuiAsset; amount: string; from: 'shared' | 'legacy'; fromAddress?: string } | null>(null)
   const profiles = useChainProfiles()
   const profile = profileOf(profiles, 'sui', network)
+  const [coin, setCoin] = useState<'SUI' | 'USDC'>('SUI')
   useEffect(() => {
     sui.config().then((c) => setNetwork(c.network), () => {})
   }, [])
@@ -307,9 +309,11 @@ function SuiAccount() {
           </p>
         ) : (
           <div className="space-y-3">
-            <Field label="Send SUI to" placeholder="0x… (64 hex)" value={to} onChange={(e) => setTo(e.target.value)} hint={to && !okTo ? (detectChains(to.trim()).length ? `That looks like a ${detectChains(to.trim()).map((c) => CHAINS[c].name).join(' or ')} address, not Sui.` : 'Not a Sui address.') : undefined} />
-            <AmountPad asset="SUI" value={amount} onChange={setAmount} have={b.SUI} most={maxSpend(b.SUI ?? '0', 'SUI', 'sui')} />
-            <Button className="w-full" disabled={!okTo || !(Number(amount) > 0)} onClick={() => setSending({ to: to.trim(), asset: 'SUI', amount, from: 'shared' })}>
+            <FromChips value={coin} onChange={(k) => setCoin(k as 'SUI' | 'USDC')} coins={(['SUI', 'USDC'] as const).map((a) => ({ key: a, symbol: a, network: 'Sui', balance: b[a] ?? 0 }))} />
+            <AmountPad asset={coin} value={amount} onChange={setAmount} have={b[coin]} most={maxSpend(b[coin] ?? '0', coin, 'sui')} />
+            <TheyReceive value={coin} options={['SUI', 'USDC']} onChange={(k) => setCoin(k as 'SUI' | 'USDC')} />
+            <Field label="To address" placeholder="0x… (64 hex)" value={to} onChange={(e) => setTo(e.target.value)} hint={to && !okTo ? (detectChains(to.trim()).length ? `That looks like a ${detectChains(to.trim()).map((c) => CHAINS[c].name).join(' or ')} address, not Sui.` : 'Not a Sui address.') : undefined} />
+            <Button className="w-full" disabled={!okTo || !(Number(amount) > 0)} onClick={() => setSending({ to: to.trim(), asset: coin, amount, from: 'shared' })}>
               Review
             </Button>
           </div>

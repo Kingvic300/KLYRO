@@ -3,7 +3,7 @@
  * pays the fee. Built from the server's simulation of the exact invocation, not from what the
  * page asked for. Blocked actions cannot be signed.
  */
-import { Approx } from './Money'
+import { Approx, Money } from './Money'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import gsap from 'gsap'
 import { useGSAP } from '@gsap/react'
@@ -44,6 +44,14 @@ interface Job {
    * passkey confirmation. An action here is the Starknet form when it differs (a session key).
    */
   everywhere?: true | StellarAction
+  forSend?: ForSend
+}
+/** This swap is the first step of a send: the sheet shows the send it is for, and hands straight over to it. `own`: what is already held. */
+export interface ForSend {
+  to: string
+  name?: string
+  amount: string
+  own: number
 }
 /** Hooks for a caller that must report before the person taps Done (Klyro Connect). */
 export interface ReviewHooks {
@@ -60,9 +68,9 @@ const emit = () => subs.forEach((f) => f())
 const PREPARING = 'preparing' as const
 
 /** Prepares `action`, shows the review, signs with the passkey and submits. Resolves null if cancelled or refused. */
-export function reviewStellar(action: StellarAction, opts: { requestId?: string; feeMode?: FeeMode; network?: Network; everywhere?: true | StellarAction } & ReviewHooks = {}): Promise<Sent | null> {
+export function reviewStellar(action: StellarAction, opts: { requestId?: string; feeMode?: FeeMode; network?: Network; everywhere?: true | StellarAction; forSend?: ForSend } & ReviewHooks = {}): Promise<Sent | null> {
   return new Promise((resolve) => {
-    job = { action, network: opts.network ?? networkOf(action), requestId: opts.requestId, feeMode: opts.feeMode, resolve, onSent: opts.onSent, onSignError: opts.onSignError, everywhere: opts.everywhere }
+    job = { action, network: opts.network ?? networkOf(action), requestId: opts.requestId, feeMode: opts.feeMode, resolve, onSent: opts.onSent, onSignError: opts.onSignError, everywhere: opts.everywhere, forSend: opts.forSend }
     emit()
   })
 }
@@ -307,6 +315,12 @@ function Sheet({ job: j }: { job: Job }) {
     j.resolve(r)
   }
 
+  // The first step of a send is done: on to the send itself, without a screen to dismiss in between.
+  useEffect(() => {
+    if (phase === 'done' && sent && j.forSend) close(sent)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, sent])
+
   // Only from 'review' is it certain that nothing was signed or sent.
   const cancel = () => (phase === 'review' ? setCancelled(true) : close(sent))
 
@@ -510,10 +524,11 @@ function Sheet({ job: j }: { job: Job }) {
   }, [phase, j.action])
 
   const order = { block: 0, warn: 1, info: 2 }
-  const risks = (p?.preview.risks ?? []).filter((r) => r.code !== 'no_limit' && r.code !== 'fee_in_xlm').sort((a, b) => order[a.level] - order[b.level])
+  const risks = (p?.preview.risks ?? []).filter((r) => r.code !== 'no_limit' && r.code !== 'fee_in_xlm' && !(j.forSend && r.code === 'swap_fee')).sort((a, b) => order[a.level] - order[b.level])
 
   // A payment that went through gets the full-screen confirmation.
   const a = j.action
+  if (phase === 'done' && sent && j.forSend) return null
   if (phase === 'done' && sent && a.type === 'swap')
     return (
       <SuccessScreen
@@ -605,12 +620,37 @@ function Sheet({ job: j }: { job: Job }) {
             <>
               <div className="text-center">
                 {!/mainnet$/.test(p.preview.network) && <p className="micro">Test network</p>}
-                <h2 className="mt-1 font-display text-3xl font-semibold tracking-tight">{p.preview.title}</h2>
+                <h2 className="mt-1 font-display text-3xl font-semibold tracking-tight">{j.forSend ? `Send ${+j.forSend.amount} XLM` : p.preview.title}</h2>
                 {/* A payment's rows below already say who and how much; other actions need the sentence. */}
                 {!p.preview.effects.length && <p className="mt-2 text-sm leading-relaxed text-dim">{p.preview.summary}</p>}
               </div>
 
-              {p.preview.effects.length > 0 && (
+              {j.forSend && a.type === 'swap' ? (
+                <>
+                  <ul className="divide-y divide-line rounded-2xl bg-raise/60 text-sm">
+                    <li className="flex items-center justify-between gap-3 px-4 py-3">
+                      <span className="flex min-w-0 items-center gap-2 text-dim">
+                        <ArrowUpRight className="size-3.5 shrink-0" /> To <span className={cx('truncate text-fg', j.forSend.name ? 'font-medium' : 'font-mono')}>{j.forSend.name ?? short(j.forSend.to)}</span>
+                      </span>
+                      <Money amount={+j.forSend.amount} symbol="XLM" className="font-semibold" />
+                    </li>
+                    <li className="flex items-center justify-between gap-3 px-4 py-3">
+                      <span className="text-dim">You pay</span>
+                      <span className="text-right font-mono font-semibold">
+                        {+a.amount} USDC{j.forSend.own > 0 && <> + {j.forSend.own} XLM</>}
+                        <Approx amount={a.amount} symbol="USDC" className="block font-sans font-normal" />
+                      </span>
+                    </li>
+                    <li className="flex items-center justify-between gap-3 px-4 py-3">
+                      <span className="text-dim">Network fee</span>
+                      <span className="text-right font-mono text-dim">{p.preview.fee ? <>{p.preview.fee.amount} {p.preview.fee.asset}<Approx amount={p.preview.fee.amount} symbol={p.preview.fee.asset} className="block font-sans" /></> : 'Free'}</span>
+                    </li>
+                  </ul>
+                  <p className="text-xs leading-relaxed text-dim">
+                    Step 1 of 2: this turns {+a.amount} USDC into at least {+a.minOut} XLM in your account{p.preview.swapFee ? `, with Klyro's ${+p.preview.swapFee.amount} ${p.preview.swapFee.asset} fee included` : ''}. Next you confirm the send.
+                  </p>
+                </>
+              ) : p.preview.effects.length > 0 && (
                 <ul className="divide-y divide-line rounded-2xl bg-raise/60">
                   {p.preview.effects.map((e, i) => (
                     <li key={i} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
@@ -802,7 +842,7 @@ function Sheet({ job: j }: { job: Job }) {
               <Button variant="primary" className="flex-1" disabled={phase !== 'review' || !p || p.blocked || (needsAck && !ack)} onClick={sign}>
                 {phase === 'signing' ? (
                   <>
-                    <Spin className="size-4" /> Confirm with your fingerprint or face…
+                    <Spin className="size-4" /> Confirm it's you…
                   </>
                 ) : p?.blocked ? (
                   'Blocked'

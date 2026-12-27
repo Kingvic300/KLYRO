@@ -1,4 +1,5 @@
 /** The Gno.land wallet: making it and receiving (inside Receive), and its own page to send, buy, bridge, ask and see history. */
+import { FromChips, TheyReceive } from '../../components/SendCard'
 import { AmountField, AmountPad } from '../../components/Money'
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -320,8 +321,10 @@ function SendGnot({ balance, from, review }: { balance: number | null; from: str
   return (
     <Panel label="Send GNOT">
       <div className="space-y-4 p-5">
-        <Field label="To address" placeholder="g1…" value={to} onChange={(e) => setTo(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+        <FromChips value="gnot" coins={[{ key: 'gnot', symbol: 'GNOT', network: 'Gno', balance: balance === null ? null : gnotText(balance) }]} />
         <AmountPad asset="GNOT" value={amount} onChange={setAmount} have={balance === null ? null : gnotText(balance)} most="0" />
+        <TheyReceive value="GNOT" options={['GNOT']} />
+        <Field label="To address" placeholder="g1…" value={to} onChange={(e) => setTo(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
         {error && <p role="alert" className="text-sm text-bad">{error}</p>}
         <Button className="w-full" onClick={submit} disabled={!to || !amount || busy}><ArrowUpRight className="size-4" /> Review</Button>
       </div>

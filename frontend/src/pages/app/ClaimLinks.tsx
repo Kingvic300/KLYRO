@@ -165,7 +165,7 @@ function OneLink() {
               <p className="text-sm text-dim">Put money in a link and send it on WhatsApp or anywhere. It can be claimed once, by the first person to open it, even without a Klyro wallet.</p>
               <div>
                 <p className="micro mb-1.5" id="link-asset">
-                  What they get
+                  From
                 </p>
                 <div role="radiogroup" aria-labelledby="link-asset" className="grid grid-cols-2 gap-2">
                   {coins.map((c) => {

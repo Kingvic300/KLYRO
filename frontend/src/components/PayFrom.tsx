@@ -2,6 +2,7 @@
  * Paying a Stellar address with money held on another network (Base, Monad, Ethereum or Sui). The coin goes to a one-time address,
  * becomes USDC, and Klyro passes it to the person. If they can't take it by then, it lands in the sender's own balance.
  */
+import { FromChips, TheyReceive } from './SendCard'
 import { AmountPad, Money, useMoney } from './Money'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -16,7 +17,7 @@ import { SuiSend, useSuiHome, type SuiAsset } from './SuiSend'
 import { SwapSteps } from './SwapSteps'
 import { Busy, Spin } from './Spin'
 import { TokenLogo } from './TokenLogo'
-import { Button, cx } from './ui'
+import { Button } from './ui'
 
 export interface FarCoin {
   key: string
@@ -57,29 +58,12 @@ export function useFarCoins() {
 
 /** "Pay from": this wallet's Stellar balance, or a coin it holds somewhere else. */
 export function FromPicker({ coins, picked, stellar, onPick }: { coins: FarCoin[]; picked: string | null; stellar: string; onPick: (key: string | null) => void }) {
-  const chip = (key: string | null, symbol: string, network: string, balance: string) => (
-    <button
-      key={key ?? 'stellar'}
-      type="button"
-      aria-pressed={picked === key}
-      onClick={() => onPick(key)}
-      className={cx('flex shrink-0 items-center gap-2 rounded-2xl border py-1.5 pr-3 pl-1.5 text-left transition-colors', picked === key ? 'border-fg bg-raise' : 'border-line hover:border-line-strong')}
-    >
-      <TokenLogo symbol={symbol} network={network} className="size-8" />
-      <span>
-        <span className="block text-sm leading-tight font-medium">{key ? symbol : 'Klyro balance'}</span>
-        <span className="block text-xs leading-tight text-dim tabular-nums">{key ? `${network}, ${balance}` : balance}</span>
-      </span>
-    </button>
-  )
   return (
-    <div>
-      <p className="mb-2 text-sm text-dim">Pay from</p>
-      <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        {chip(null, 'USDC', 'Stellar', stellar)}
-        {coins.map((c) => chip(c.key, c.symbol, c.chainName, String(+Number(c.balance).toFixed(c.symbol === 'USDC' ? 2 : 4))))}
-      </div>
-    </div>
+    <FromChips
+      value={picked ?? ''}
+      onChange={(k) => onPick(k || null)}
+      coins={[{ key: '', symbol: 'USDC', network: 'Stellar', title: 'Klyro balance', detail: stellar }, ...coins.map((c) => ({ key: c.key, symbol: c.symbol, network: c.chainName, balance: c.balance }))]}
+    />
   )
 }
 
@@ -148,6 +132,7 @@ export function PayFrom({ coin, to, name, blocked, onSent }: { coin: FarCoin; to
     <div className="space-y-4">
       <AmountPad asset={coin.symbol} value={amount} onChange={setAmount} have={coin.balance} most={most} />
       {Number(amount) > Number(most) && <p className="text-xs text-bad">You can send up to {money(most, coin.symbol)} after the network fee.</p>}
+      <TheyReceive value="USDC" options={['USDC']} />
       <dl className="divide-y divide-line rounded-2xl bg-raise/60 text-sm">
         <div className="flex items-start justify-between gap-4 px-4 py-2.5">
           <dt className="text-dim">They get</dt>

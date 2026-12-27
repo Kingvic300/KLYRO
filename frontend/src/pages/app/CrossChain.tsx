@@ -7,7 +7,8 @@
  * Stellar, Circle's own USDC minted there); every other token or chain goes through the NEAR Intents
  * bridge. Bringing in (BTC, USDT, USDC, MON from elsewhere) always arrives as USDC on Stellar.
  */
-import { AmountPad, Approx, Money, useMoney } from '../../components/Money'
+import { FromChips, TheyReceive } from '../../components/SendCard'
+import { AmountPad, Money, useMoney } from '../../components/Money'
 import { useMySolana } from '../../lib/solanaWallet'
 import { useEffect, useMemo, useState } from 'react'
 import { cleanAddress } from '../../lib/bytes'
@@ -417,6 +418,8 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
       </div>
     )
 
+  // The least the swap takes, from the server's refusal: shown by the amount, in naira.
+  const tooSmall = viaSwap && coinPrice instanceof Error ? Number(/at least ([\d.]+) USDC/.exec(coinPrice.message)?.[1] ?? 0) : 0
   return (
     <Panel label={direct ? `Send on ${name}` : 'Send to another chain'} aside={direct ? undefined : <RoutePill cctp={viaCctp} swap={viaSwap} />}>
       <div className="space-y-4 p-5">
@@ -432,31 +435,14 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
         )}
         {empty && <BuyFirst />}
         <div className="space-y-2">
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-sm text-dim">From</span>
-          </div>
-          <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {sources.map((x) => {
-              const on: boolean = x.chain === src.chain && x.asset === src.asset
-              return (
-                <button
-                  key={`${x.chain}-${x.asset}`}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => setSrc({ chain: x.chain, asset: x.asset })}
-                  className={cx('flex shrink-0 items-center gap-2 rounded-2xl border py-1.5 pr-3 pl-1.5 text-left transition-colors', on ? 'border-fg bg-raise' : 'border-line hover:border-line-strong')}
-                >
-                  <TokenLogo symbol={x.asset} network={x.chain} className="size-8" />
-                  <span>
-                    <span className="block text-sm font-medium leading-tight">{x.asset}</span>
-                    <span className="block text-xs text-dim tabular-nums leading-tight">
-                      {ORIGIN_NAME[x.chain]}, {+x.balance.toFixed(x.asset === 'USDC' ? 2 : 4)} <Approx amount={x.balance} symbol={x.asset} />
-                    </span>
-                  </span>
-                </button>
-              )
-            })}
-          </div>
+          <FromChips
+            value={`${src.chain}-${src.asset}`}
+            onChange={(k) => {
+              const x = sources.find((o) => `${o.chain}-${o.asset}` === k)
+              if (x) setSrc({ chain: x.chain, asset: x.asset })
+            }}
+            coins={sources.map((x) => ({ key: `${x.chain}-${x.asset}`, symbol: x.asset, network: ORIGIN_NAME[x.chain], balance: x.balance }))}
+          />
           {evmHome.needsSignIn && (
             <button type="button" onClick={evmHome.signIn} className="text-sm font-medium text-fg underline underline-offset-4">
               Sign in to pay from your Base or Monad wallet
@@ -474,6 +460,13 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
             </p>
           ) : tooClose ? (
             <p className="text-xs text-bad">Keep a little {asset} for the network fee: send at most {money(most!, asset)}.</p>
+          ) : tooSmall ? (
+            <p className="flex flex-wrap items-center gap-2 text-xs text-warn">
+              {tok!.symbol} needs at least {money(tooSmall, 'USDC')}.
+              <button type="button" onClick={() => setAmount(String(tooSmall))} className="rounded-full border border-current px-2.5 py-1 font-medium">
+                Use {money(tooSmall, 'USDC').replace(/ \(.*/, '')}
+              </button>
+            </p>
           ) : (
             viaCctp && limits && Number(amount) > 0 && (Number(amount) < limits.minUsdc || Number(amount) > limits.maxUsdc) && <p className="text-xs text-warn">Send between {money(limits.minUsdc, 'USDC')} and {money(limits.maxUsdc, 'USDC')}.</p>
           )}
@@ -481,7 +474,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
 
         <div className={cx('grid gap-3', !payee && 'sm:grid-cols-2')}>
           {!payee && <Select label="To network" variant="dropdown" value={chain} onChange={(c) => (setChain(c), setToken(''), setTo((t) => (fits(c, t) && identify(t)?.chains.includes(c) ? t : '')))} options={dests.map((d) => ({ value: d.chain, label: d.name, description: d.tokens.map((t) => t.symbol).join(', '), icon: <NetworkLogo network={d.name} className="size-7" /> }))} />}
-          <Select label="They receive" value={tok?.symbol ?? ''} onChange={(s) => (setToken(s), direct && s !== asset && setSrc({ chain: 'stellar', asset: 'USDC' }))} options={[...new Set([...(direct ? [asset] : []), ...(dest?.tokens ?? []).map((t) => t.symbol)])].map((s) => ({ value: s, label: s }))} />
+          <TheyReceive value={tok?.symbol ?? ''} onChange={(s) => (setToken(s), direct && s !== asset && setSrc({ chain: 'stellar', asset: 'USDC' }))} options={[...new Set([...(direct ? [asset] : []), ...(dest?.tokens ?? []).map((t) => t.symbol)])]} />
         </div>
 
         {payee ? (
@@ -531,7 +524,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
             <>
               <Line
                 k="They get"
-                v={!okAmount ? '—' : coinPrice instanceof Error ? <span className="text-bad">{coinPrice.message}</span> : !coinQuote ? <Spin className="ml-auto size-4 text-dim" /> : <Money about amount={+Number(coinQuote.amountOut).toFixed(6)} symbol={tok!.symbol} className="font-display text-base font-semibold" />}
+                v={!okAmount ? '—' : coinPrice instanceof Error ? (tooSmall ? '—' : <span className="text-bad">{coinPrice.message}</span>) : !coinQuote ? <Spin className="ml-auto size-4 text-dim" /> : <Money about amount={+Number(coinQuote.amountOut).toFixed(6)} symbol={tok!.symbol} className="font-display text-base font-semibold" />}
                 sub={coinQuote ? `At least ${+Number(coinQuote.minOut).toFixed(6)} ${tok!.symbol}` : undefined}
               />
               <Line k="Fees" v={coinQuote ? <Money amount={+Number(coinQuote.fee).toFixed(6)} symbol="USDC" /> : '—'} sub={`Klyro's fee and ${name}'s network fees`} />

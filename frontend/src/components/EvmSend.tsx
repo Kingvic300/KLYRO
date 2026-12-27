@@ -1,7 +1,7 @@
+import { FromChips, TheyReceive } from './SendCard'
 import { AmountPad, Approx, useMoney } from './Money'
 import { bridgeWait } from '../lib/wait'
 import { maxSpend } from '../lib/max'
-import { NetworkLogo, TokenLogo } from './TokenLogo'
 /**
  * Sending from the wallet's smart wallet on Ethereum, Base and Monad: the server prepares and pays the
  * gas, this device checks the transaction and its passkey signs. One address on all three.
@@ -167,8 +167,17 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
         <div className="space-y-4 p-5 text-sm">
           {home.data && <CopyText value={home.data.address} />}
           {home.error && <p className="text-bad">{home.error}</p>}
-          <Segmented value={netId} options={networks.map((n) => ({ value: n.id, label: n.name, icon: <NetworkLogo network={n.name} className="size-4" /> }))} onChange={(v) => (setPicked(true), edit(setNetId)(v))} />
-          <Segmented value={asset} options={[{ value: 'USDC', label: 'USDC', icon: <TokenLogo symbol="USDC" className="size-4" /> }, { value: 'native', label: net.native, icon: <TokenLogo symbol={net.native} className="size-4" /> }]} onChange={edit(setAsset)} />
+          <FromChips
+            value={`${netId}:${asset}`}
+            onChange={(k) => {
+              const [n, a] = k.split(':') as [string, EvmAsset]
+              setPicked(true)
+              edit(setNetId)(n)
+              edit(setAsset)(a)
+            }}
+            coins={networks.flatMap((n) => (['USDC', 'native'] as const).map((a) => ({ key: `${n.id}:${a}`, symbol: a === 'native' ? n.native : 'USDC', network: n.name, balance: home.data?.networks.find((x) => x.id === n.id)?.balances?.[a === 'native' ? n.native : 'USDC'] })))}
+          />
+          <AmountPad asset={symbol} value={amount} onChange={edit(setAmount)} have={balance === undefined ? null : have} most={maxSpend(String(have), symbol, netId)} />
           {keepsFee && <p className="text-xs text-warn">Keep a little {symbol} for the network fee: send at most {money(most, symbol)}.</p>}
           {autoNote && !lacking && <p className="text-xs text-dim">{autoNote}</p>}
           {lacking && splitAcross && (
@@ -205,7 +214,7 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
             />
           )}
           {!stellarMode && <Field label={other ? `${dest?.chainName ?? 'Their'} address` : 'To'} placeholder={other ? 'Their address on that network' : '0x… or name@klyro'} value={typed} onChange={(e) => edit(setTo)(e.target.value.trim())} hint={byId ? (whoError ? <span className="text-bad">{whoError}</span> : to ? <span className="break-all">{who!.id}: <span className="font-mono">{to}</span></span> : 'Looking them up…') : undefined} />}
-          <AmountPad asset={symbol} value={amount} onChange={edit(setAmount)} have={balance === undefined ? null : have} most={maxSpend(String(have), symbol, netId)} />
+          <TheyReceive value={symbol} options={[symbol]} />
           {review ? (
             <div className="space-y-2 rounded-xl border border-line p-3">
               <p className="font-medium">{review.preview.title} <Approx amount={amount} symbol={symbol} /></p>
