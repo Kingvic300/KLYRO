@@ -759,7 +759,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   label="They receive"
                   value={asset as string}
                   onChange={(a) => setAsset(a as Asset)}
-                  options={(onSui ? suiAssets : onStarknet ? snAssets : (['USDC', 'XLM'] as const)).map((a) => ({ value: a as string, label: a, description: a === 'USDC' ? 'Dollars' : a === 'XLM' ? "Stellar's coin" : a === 'SUI' ? "Sui's coin" : 'Coin' }))}
+                  options={(onSui ? suiAssets : onStarknet ? snAssets : (['USDC', 'XLM'] as const)).map((a) => ({ value: a as string, label: a, description: a === 'USDC' ? 'Dollars' : a === 'XLM' ? 'Lumens' : a === 'SUI' ? 'Sui coin' : 'Coin' }))}
                 />
               )}
               <div className="flex items-end gap-3">
