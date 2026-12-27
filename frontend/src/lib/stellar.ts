@@ -8,9 +8,9 @@ import { ed25519 } from '@noble/curves/ed25519.js'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
 import { getStarkKey, grindKey, sign as starkSign } from '@scure/starknet'
-import { base32 } from '@scure/base'
 import { API_URL } from './api'
 import { evmFromInj } from './injective'
+import { isStellarAddress, strkey, strkeyDecode } from './strkey'
 import { fromB64, fromB64url, toB64url } from './bytes'
 import { capabilities, discoverAssertion, signChallenge, type PasskeyRecord } from './passkey'
 import { getState, markUnlocked, setState, type Account } from './store'
@@ -2014,19 +2014,6 @@ function addDecimal(a: string, b: string) {
 
 /* ---------------------------------------------------------------- keys */
 
-function crc16(b: Uint8Array) {
-  let crc = 0
-  for (const x of b) {
-    crc ^= x << 8
-    for (let i = 0; i < 8; i++) crc = crc & 0x8000 ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff
-  }
-  return crc
-}
-function strkey(version: number, payload: Uint8Array) {
-  const body = new Uint8Array([version, ...payload])
-  const c = crc16(body)
-  return base32.encode(new Uint8Array([...body, c & 0xff, c >> 8])).replace(/=+$/, '')
-}
 /** A fresh Ed25519 session key as Stellar strkeys (G... public, S... secret). */
 export function newStellarSessionKey() {
   const secret = ed25519.utils.randomSecretKey()
@@ -2034,23 +2021,7 @@ export function newStellarSessionKey() {
   secret.fill(0)
   return out
 }
-function strkeyDecode(s: string) {
-  const raw = base32.decode(s + '='.repeat((8 - (s.length % 8)) % 8))
-  const body = raw.slice(0, -2)
-  const c = crc16(body)
-  if (raw[raw.length - 2] !== (c & 0xff) || raw[raw.length - 1] !== c >> 8) throw new Error('bad checksum')
-  return body
-}
-/** G (account), C (contract) or M (account plus a 64-bit ID, used by exchanges instead of a memo). */
-export function isStellarAddress(s: string) {
-  if (!/^[GC][A-Z2-7]{55}$/.test(s) && !/^M[A-Z2-7]{68}$/.test(s)) return false
-  try {
-    strkeyDecode(s)
-    return true
-  } catch {
-    return false
-  }
-}
+export { isStellarAddress }
 /** The M address for a G account and a numeric memo. Klyro pays exchanges this way: smart-account transfers cannot carry a memo. */
 export function muxedAddress(g: string, id: string) {
   if (!/^\d{1,20}$/.test(id) || BigInt(id) >= 2n ** 64n) throw new Error('not a 64-bit ID')

@@ -26,6 +26,7 @@ import { useStarknetState } from '../../components/StarknetState'
 import { EvmPay } from '../../components/EvmPay'
 import { SuccessScreen } from '../../components/SuccessScreen'
 import { maxSpend } from '../../lib/max'
+import { identify, NETWORK_NAME } from '../../lib/identify'
 import { useWorth } from '../../lib/worth'
 import { NetworkLogo, TokenLogo } from '../../components/TokenLogo'
 import { ids, rememberId } from '../../lib/ids'
@@ -157,10 +158,13 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
     crossChain.routes().then((r) => setCctp(r.routes.filter((x) => x.protocol === 'cctp' && x.from === 'stellar')), () => setCctp([]))
     bridge.options().then(setBridged, () => setBridged({ available: false, reason: 'The bridge is not answering.', destinations: [] }))
   }, [])
+  // Set when an address for another network was pasted here: the network followed it.
+  const [followed, setFollowed] = useState(false)
+  const only = followed ? '' : toIn
   // Only the networks this address can be on: a payment on the wrong network is lost.
-  const dests = useMemo(() => (cctp && bridged ? destinations(cctp, bridged.available ? bridged.destinations : []).filter((d) => fits(d.chain, toIn) && (!payee || d.chain === chainIn)).map((d) => (payee ? { ...d, tokens: d.tokens.filter((t) => payee.assets.includes(t.symbol)) } : d)).filter((d) => d.tokens.length) : null), [cctp, bridged, toIn, chainIn, payee])
+  const dests = useMemo(() => (cctp && bridged ? destinations(cctp, bridged.available ? bridged.destinations : []).filter((d) => fits(d.chain, only) && (!payee || d.chain === chainIn)).map((d) => (payee ? { ...d, tokens: d.tokens.filter((t) => payee.assets.includes(t.symbol)) } : d)).filter((d) => d.tokens.length) : null), [cctp, bridged, only, chainIn, payee])
   // Until one is picked: what Swap handed over (?bridge=<assetId>), else Base, else the first chain.
-  const handed = bridged?.destinations.find((b) => b.assetId === bridgeIn && fits(chainOf(b.chain), toIn))
+  const handed = bridged?.destinations.find((b) => b.assetId === bridgeIn && fits(chainOf(b.chain), only))
   // An 0x address is good on every EVM network, so with none named it starts on the one where this wallet holds the most.
   const heldMost = evmNets
     .filter((n) => dests?.some((d) => d.chain === n.id))
@@ -225,6 +229,21 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
     )
 
   const name = dest?.name ?? chain
+  /** A pasted address picks its own network, when it can only be on one Klyro sends to (any EVM network will do for 0x). */
+  const typeTo = (text: string) => {
+    const v = cleanAddress(text)
+    setTo(v)
+    const at = identify(v)?.chains ?? []
+    if (!at.length || at.includes(chain)) return
+    const evm = at.includes('base')
+    if (!evm && at.length > 1) return
+    const every = destinations(cctp ?? [], bridged?.available ? bridged.destinations : []).map((d) => d.chain)
+    if (!evm && !every.includes(at[0]!)) return
+    setFollowed(true)
+    setToken('')
+    setSrc(null)
+    setChain(evm ? '' : at[0]!)
+  }
   // The account's own wallet on this chain, when Klyro holds one.
   const own = evmHere ? mine : chain === 'sui' ? (suiState?.address ?? null) : chain === 'sol' ? mySolana : null
   const balances: Record<OriginChain, Record<string, string> | undefined> = { stellar: wallet?.balances, sui: suiState?.balances, starknet: snState?.balances, base: evmHeld('base'), monad: evmHeld('monad'), ethereum: evmHeld('ethereum') }
@@ -245,7 +264,10 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
   const okAmount = viaCctp
     ? /^\d{1,9}(\.\d{1,6})?$/.test(amount) && !!limits && Number(amount) >= limits.minUsdc && Number(amount) <= limits.maxUsdc
     : (fromStellar ? /^\d{1,9}(\.\d{1,7})?$/ : srcNet && asset === 'USDC' ? /^\d{1,12}(\.\d{1,6})?$/ : /^\d{1,12}(\.\d{1,9})?$/).test(amount) && Number(amount) > 0
-  const okTo = direct ? fits(chain, to) && !!to.trim() && !mineThere : viaCctp ? !!injTo || /^0x[0-9a-fA-F]{40}$/.test(to.trim()) : to.trim().length >= 20
+  const seen = identify(to)
+  /** Networks this address belongs to instead, when it is not one of this network's. */
+  const elsewhere = seen && !seen.typo && !seen.chains.includes(chain) ? seen.chains : []
+  const okTo = seen?.typo ? false : direct ? fits(chain, to) && !!to.trim() && !mineThere : viaCctp ? !!injTo || /^0x[0-9a-fA-F]{40}$/.test(to.trim()) : !!to.trim() && fits(chain, to)
   // As the server computes them: basis points rounded up to 6 decimals, plus the flat fee and gas.
   const flat = route?.fees.flatUsdc ?? 0
   const fee = viaCctp && okAmount && route?.fees.klyroBps != null ? +(Math.ceil(((Number(amount) * route.fees.klyroBps) / 10_000) * 1e6) / 1e6 + flat).toFixed(6) : null
@@ -439,7 +461,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
         </div>
 
         <div className={cx('grid gap-3', !payee && 'sm:grid-cols-2')}>
-          {!payee && <Select label="To network" variant="dropdown" value={chain} onChange={(c) => (setChain(c), setToken(''), setTo((t) => (/^0x[0-9a-fA-F]{40}$/.test(t) && fits(c, t) ? t : '')))} options={dests.map((d) => ({ value: d.chain, label: d.name, description: d.tokens.map((t) => t.symbol).join(', '), icon: <NetworkLogo network={d.name} className="size-7" /> }))} />}
+          {!payee && <Select label="To network" variant="dropdown" value={chain} onChange={(c) => (setChain(c), setToken(''), setTo((t) => (fits(c, t) && identify(t)?.chains.includes(c) ? t : '')))} options={dests.map((d) => ({ value: d.chain, label: d.name, description: d.tokens.map((t) => t.symbol).join(', '), icon: <NetworkLogo network={d.name} className="size-7" /> }))} />}
           <Select label="They receive" value={tok?.symbol ?? ''} onChange={(s) => (setToken(s), direct && s !== asset && setSrc({ chain: 'stellar', asset: 'USDC' }))} options={[...new Set([...(direct ? [asset] : []), ...(dest?.tokens ?? []).map((t) => t.symbol)])].map((s) => ({ value: s, label: s }))} />
         </div>
 
@@ -455,9 +477,13 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
           label={`${name} address`}
           placeholder={PLACEHOLDER[chain] ?? '0x…'}
           value={to}
-          onChange={(e) => setTo(cleanAddress(e.target.value))}
+          onChange={(e) => typeTo(e.target.value)}
           hint={
-            mineThere ? (
+            seen?.typo ? (
+              <span className="text-bad">{seen.typo}</span>
+            ) : elsewhere.length ? (
+              <span className="text-bad">That is a {elsewhere.map((c) => NETWORK_NAME[c]).join(' or ')} address. {elsewhere.includes('stellar') ? <Link to={`/app/pay?to=${encodeURIComponent(to.trim())}`} className="font-medium underline underline-offset-2">Pay it on Stellar</Link> : elsewhere.includes('gno') ? <Link to={`/app/gno?to=${to.trim()}`} className="font-medium underline underline-offset-2">Send GNOT from your Gno wallet</Link> : elsewhere.length > 1 ? 'Pick that network above.' : `Klyro can't send there.`}</span>
+            ) : mineThere ? (
               direct ? <span className="text-bad">This is your own {name} wallet, and the money is already there. Enter someone else's address.</span> : <span className="text-dim">This is your own {name} wallet.</span>
             ) : contact ? (
               <span className="text-dim">{contact.name}, from your contacts</span>

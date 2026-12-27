@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { TokenLogo } from '../../components/TokenLogo'
 import { SendSuccess } from '../../components/SendSuccess'
 import { maxSpend } from '../../lib/max'
@@ -24,7 +24,7 @@ import { LinkMode } from './ClaimLinks'
 import { findContact, pasteTarget, rememberPayee, useRecentPayees } from '../../lib/payees'
 import { fmtNgn, useWorth } from '../../lib/worth'
 import { useMySolana } from '../../lib/solanaWallet'
-import { bridge, detectChains, ensureSignedIn, isStarknetAddress, isStellarAddress, looksLikePhone, muxedAddress, looksLikeUsername, market, merchants, myAddress, parsePayment, payLinkName, phones, prettyPhone, short, stellar, usernames, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent, starknetConfig, StellarError, type ReceiveOrder } from '../../lib/stellar'
+import { bridge, ensureSignedIn, isStarknetAddress, isStellarAddress, looksLikePhone, muxedAddress, looksLikeUsername, market, merchants, myAddress, parsePayment, payLinkName, phones, prettyPhone, short, stellar, usernames, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent, starknetConfig, StellarError, type ReceiveOrder } from '../../lib/stellar'
 import { bareName, fullId, idMoved, isTypedId, rememberId } from '../../lib/ids'
 import { IdNetworks, IdNotice } from '../../components/PayId'
 import { Avatar } from '../../components/Pro'
@@ -34,18 +34,20 @@ import { SuiSend, useSuiHome, type SuiAsset } from '../../components/SuiSend'
 import { SendFlow, type Payee } from './CrossChain'
 import { FromPicker, PayFrom, PayFromProgress, useFarCoins } from '../../components/PayFrom'
 import { MakeBitcoin } from '../../components/MakeBitcoin'
+import { AddressNetworks } from '../../components/AddressNetworks'
+import { NetworkLogo } from '../../components/TokenLogo'
+import { cleanAddress } from '../../lib/bytes'
+import { identify, NETWORK_NAME, usedOn } from '../../lib/identify'
 import { ownAddressFor } from '../../lib/ownAddress'
 
 const GNO_ADDRESS = /^g1[0-9a-z]{38}$/
 
 /** Send was the same flow as Pay under another name: old links land on Pay with their details. */
-/** Cross-chain's name for the chain an address belongs to ('' for an EVM address, which is good on all of them: Send starts on the one holding your money, and it can be changed there). A Bitcoin address is sent to through the bridge: USDC or XLM leaves, BTC arrives. */
+/** The send screen's network for an address on another chain ('' for an 0x address, which is good on every EVM network: Send starts on the one holding your money, and it can be changed there). Null for Stellar, Gno, an address several unrelated networks share, and anything that is not an address. */
 function bridgeChainOf(text: string): string | null {
-  const ids = detectChains(text).filter((c) => c !== 'stellar' && c !== 'starknet')
-  if (!ids.length) return null
+  const ids = identify(text)?.chains ?? []
   if (ids.includes('base')) return ''
-  const id = ids[0]
-  return ({ solana: 'sol', bnb: 'bsc', bitcoin: 'btc' } as Record<string, string>)[id] ?? id
+  return ids.length === 1 && !['stellar', 'gno'].includes(ids[0]!) ? ids[0]! : null
 }
 
 export function Send() {
@@ -270,6 +272,9 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
     const r = parsePayment(t)
     // An address on another chain: Klyro bridges it there, so hand it to the cross-chain send with the address in.
     const elsewhere = r.ok ? null : bridgeChainOf(t)
+    // One wrong character: nothing is sent, and it says which network it nearly was.
+    const typo = r.ok ? undefined : identify(t)?.typo
+    if (typo) return setProblem(typo)
     if (elsewhere !== null) return setCross({ to: t, chain: params.get('chain') || elsewhere })
     if (!r.ok) {
       // GNOT is sent from the Gno wallet, which opens with the address filled in.
@@ -345,11 +350,12 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
     setMerchant(null)
     if (target?.to) merchants.lookup(target.to).then((r) => setMerchant(r.merchant), () => {})
   }, [target?.to])
-  // A 0x + 64 hex address can be Sui or Starknet. A Starknet address is below 2^251 (first digit 0-7),
-  // so 8-f is Sui. Otherwise: whichever network the recipient already uses, or the payer picks: a
-  // payment on the wrong network is lost.
+  // Sui, Aptos and Starknet addresses can look the same. The one it holds money on, when only one does and all of them
+  // answered; otherwise the payer picks: a payment on the wrong network is lost.
   const { home: suiHome } = useSuiHome()
-  const [chain, setChain] = useState<'sui' | 'starknet' | null>(null)
+  const [chain, setChain] = useState<string | null>(null)
+  // Picked under the address, before Next.
+  const wanted = useRef<{ to: string; chain: string } | null>(null)
   const mySui = suiHome?.address
   // What Swap handed over lands in the wallet's own account on that chain, where Klyro has one.
   useEffect(() => {
@@ -367,35 +373,37 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
       live = false
     }
   }, [swapInto, mySolana, mySui])
-  const maybeSui = !!target && !!suiHome?.enabled && /^0x[0-9a-f]{64}$/i.test(target.to)
-  // A Starknet address is below 2^251, so written in full it starts 00 to 07. Anything else can only be Sui.
-  const onlySui = maybeSui && !/^0x0[0-7]/i.test(target!.to)
+  const like = target && !target.requestId ? (identify(target.to)?.chains ?? []) : []
+  const shared = like.length > 1 && like.includes('aptos')
   useEffect(() => {
     setChain(null)
-    if (!maybeSui || !target) return
-    if (onlySui) return setChain('sui')
+    if (!shared || !target) return
+    const asked = wanted.current?.to === target.to ? wanted.current.chain : params.get('chain')
+    if (asked && like.includes(asked)) return setChain(asked)
     let live = true
-    const used = (c: 'sui' | 'starknet') => market.balances(c, target.to).then((r) => r.holdings.some((h) => h.amount > 0), () => false)
-    Promise.all([used('sui'), used('starknet')]).then(([s, n]) => live && s !== n && setChain(s ? 'sui' : 'starknet'))
+    usedOn(target.to, like, market.balances).then((r) => live && r.sure && r.used.length === 1 && setChain((c) => c ?? r.used[0]!))
     return () => {
       live = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [target?.to, maybeSui])
-  const onSui = maybeSui && chain === 'sui'
+  }, [target?.to, shared])
+  const onSui = shared && chain === 'sui'
   // A Sui address gets the same send screen as Base: paid from the wallet's balance.
   // `direct` is the way back, for sending the SUI the Sui account itself holds.
   const [direct, setDirect] = useState(false)
   useEffect(() => {
     if (onSui && !direct && !cross) setCross({ to: target!.to, chain: 'sui' })
   }, [onSui, direct, cross, target])
-  const askChain = maybeSui && !onlySui
+  useEffect(() => {
+    if (shared && chain === 'aptos' && !cross) setCross({ to: target!.to, chain: 'aptos' })
+  }, [shared, chain, cross, target])
+  const askChain = shared
   const suiAssets = ['SUI', 'USDC'] as const
   if (onSui && !(suiAssets as readonly string[]).includes(asset)) setAsset((Number(suiHome?.balances.SUI ?? 0) > 0 ? 'SUI' : 'USDC') as Asset)
   const [suiSending, setSuiSending] = useState<string | null>(null)
   const [suiDone, setSuiDone] = useState<{ digest: string; explorer?: string; amount: string } | null>(null)
   // A 0x… address is paid from the wallet's Starknet account, in what it holds there.
-  const onStarknet = !!target && isStarknetAddress(target.to) && !onSui && !(maybeSui && chain === null)
+  const onStarknet = !!target && isStarknetAddress(target.to) && (shared ? chain === 'starknet' : true)
   // Where Klyro holds no Starknet account, a Starknet address is paid the same way, not from an account that does not exist.
   const [noStarknet, setNoStarknet] = useState(false)
   useEffect(() => {
@@ -563,6 +571,17 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   Next
                 </Button>
               </div>
+              {!GNO_ADDRESS.test(raw.trim()) && (
+                <AddressNetworks
+                  text={raw}
+                  onPick={(c) => {
+                    const to = cleanAddress(raw)
+                    if (/^0x[0-9a-f]{40}$/i.test(to)) return setCross({ to, chain: c })
+                    wanted.current = { to: to.toLowerCase(), chain: c }
+                    read(to)
+                  }}
+                />
+              )}
               {GNO_ADDRESS.test(raw.trim()) && (
                 <Link to={`/app/gno?to=${raw.trim()}`} className="flex w-full items-center gap-2 rounded-2xl bg-acid/15 px-3.5 py-2.5 text-left text-sm transition-colors hover:bg-acid/25">
                   <TokenLogo symbol="GNOT" className="size-5" />
@@ -608,7 +627,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   <BookUser className="size-4" /> Pick from my phone's contacts
                 </button>
               )}
-              {problem && (
+              {problem && problem !== identify(raw)?.typo && (
                 <p className="flex gap-2 rounded-xl border border-warn/40 bg-warn/10 px-3.5 py-3 text-sm text-warn">
                   <AlertTriangle className="mt-0.5 size-4 shrink-0" /> {problem}
                 </p>
@@ -667,13 +686,13 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                 <div>
                   <p className="micro mb-2">{chain ? 'Network' : 'Which network is this address on?'}</p>
                   <div className="flex gap-2">
-                    {(['sui', 'starknet'] as const).map((c) => (
-                      <button key={c} onClick={() => setChain(c)} className={cx('rounded-full border px-3.5 py-1.5 text-sm', chain === c ? 'border-fg bg-fg text-ink' : 'border-line hover:border-line-strong')}>
-                        {c === 'sui' ? 'Sui' : 'Starknet'}
+                    {like.map((c) => (
+                      <button key={c} onClick={() => setChain(c)} className={cx('flex items-center gap-2 rounded-full border py-1.5 pr-3.5 pl-2 text-sm', chain === c ? 'border-fg bg-fg text-ink' : 'border-line hover:border-line-strong')}>
+                        <NetworkLogo network={NETWORK_NAME[c]!} className="size-5" /> {NETWORK_NAME[c]}
                       </button>
                     ))}
                   </div>
-                  {!chain && <p className="mt-2 text-xs text-dim">This address works on both. Ask the person which network they use: money sent on the wrong one is lost.</p>}
+                  {!chain && <p className="mt-2 text-xs text-dim">This address could be on any of these. Ask the person which network they use: money sent on the wrong one is lost.</p>}
                 </div>
               )}
               {onSui && suiHome && !suiHome.canSend && (

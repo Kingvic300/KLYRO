@@ -7,6 +7,7 @@ import { useMemo } from 'react'
 import { usePrivate } from '../components/StellarGate'
 import { getState, useStore, type State } from './store'
 import { bareName, isTypedId } from './ids'
+import { identify, NETWORK_NAME } from './identify'
 import { ensureSignedIn, isStellarAddress, looksLikePhone, looksLikeUsername, phones, prettyPhone, short, stellar, usernames, type Asset, type StellarAction } from './stellar'
 
 export interface Payee {
@@ -161,5 +162,7 @@ export function pasteTarget(text: string): string | null {
   if (/^\d{10}$/.test(t.replace(/\s/g, ''))) return `account ${t.replace(/\s/g, '')}`
   if (isTypedId(t)) return t.toLowerCase()
   if (/\/pay\/[A-Za-z0-9_-]+/.test(t) || /^web\+stellar:pay/.test(t)) return 'this payment link'
+  const at = identify(t)?.chains ?? []
+  if (at.length) return `${at.length === 1 ? `${NETWORK_NAME[at[0]!]} address ` : ''}${short(t)}`
   return null
 }

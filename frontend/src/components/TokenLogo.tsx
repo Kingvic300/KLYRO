@@ -11,7 +11,7 @@ const TOKEN_FILE: Record<string, string> = {
 }
 const NETWORK_FILE: Record<string, string> = {
   stellar: 'xlm', sui: 'sui', ethereum: 'eth', base: 'base', monad: 'mon', solana: 'sol', starknet: 'strk',
-  arbitrum: 'arbitrum', optimism: 'optimism', polygon: 'pol', avalanche: 'avax', bnb: 'bnb', tron: 'trx',
+  arbitrum: 'arbitrum', optimism: 'optimism', polygon: 'pol', avalanche: 'avax', bnb: 'bnb', 'bnb chain': 'bnb', tron: 'trx',
   aptos: 'apt', bitcoin: 'btc', gno: 'gnot', injective: 'inj', ton: 'ton',
 }
 /** A token's home network: no badge is drawn for it there (SUI on Sui). */
