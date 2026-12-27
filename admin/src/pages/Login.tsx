@@ -63,7 +63,7 @@ export default function Login() {
   return (
     <main className="grid min-h-dvh lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
       {/* Brand side: always dark, whatever the theme. Hidden on phones. */}
-      <aside className="relative hidden flex-col justify-between overflow-hidden bg-rail p-10 text-rail-fg lg:flex xl:p-14">
+      <aside className="relative hidden flex-col justify-between overflow-hidden rail-dark bg-rail p-10 text-rail-fg lg:flex xl:p-14">
         <p className="font-display text-lg font-semibold">Klyro Admin</p>
 
         <div className="max-w-lg">

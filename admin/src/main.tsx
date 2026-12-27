@@ -86,7 +86,7 @@ function App() {
 function BootSkeleton() {
   return (
     <div role="status" aria-label="Opening Klyro Admin" className="min-h-dvh lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
-      <aside className="hidden h-dvh flex-col bg-rail lg:flex">
+      <aside className="hidden h-dvh flex-col border-r border-rail-line bg-rail lg:flex">
         <div className="flex items-center gap-2.5 px-5 py-4">
           <img src="/favicon.svg" alt="" className="size-7" />
           <div className="space-y-1.5 opacity-20">

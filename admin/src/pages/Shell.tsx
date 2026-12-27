@@ -10,13 +10,14 @@ import { Boundary } from '../components/Boundary'
 import { cx, Sk } from '../components/ui'
 
 type Page = { label: string; to: string }
-type Section = { label: string; icon: typeof Users; pages: Page[] }
-/** The rail holds one row per kind of work; the pages inside it are tabs at the top. */
+type Section = { label: string; group?: string; icon: typeof Users; pages: Page[] }
+/** The rail holds one row per kind of work, under a heading where it has a `group`; the pages inside it are tabs at the top. */
 const NAV: Section[] = [
   { label: 'Overview', icon: Gauge, pages: [{ label: 'Overview', to: '/' }] },
   { label: 'Inbox', icon: Inbox, pages: [{ label: 'Waiting', to: '/inbox' }, { label: 'Support', to: '/r/support' }, { label: 'Disputes', to: '/r/disputes' }] },
   {
     label: 'Money',
+    group: 'Customers',
     icon: ArrowLeftRight,
     pages: [
       { label: 'All transactions', to: '/transactions' },
@@ -27,12 +28,12 @@ const NAV: Section[] = [
       { label: 'Giveaways', to: '/r/giveaways' },
     ],
   },
-  { label: 'People', icon: Users, pages: [{ label: 'Users', to: '/r/users' }, { label: 'Merchants', to: '/r/merchants' }] },
-  { label: 'Developers', icon: Code2, pages: [{ label: 'Developers', to: '/developers' }, { label: 'Wallets from apps', to: '/r/app_wallets' }] },
-  { label: 'Treasury', icon: Wallet, pages: [{ label: 'Treasury', to: '/treasury' }] },
-  { label: 'Analytics', icon: ChartColumn, pages: [{ label: 'Analytics', to: '/analytics' }] },
-  { label: 'System', icon: Server, pages: [{ label: 'Server logs', to: '/system' }, { label: 'Errors', to: '/errors' }] },
-  { label: 'Team', icon: ShieldCheck, pages: [{ label: 'Staff and roles', to: '/staff' }, { label: 'Audit log', to: '/r/audit' }] },
+  { label: 'People', group: 'Customers', icon: Users, pages: [{ label: 'Users', to: '/r/users' }, { label: 'Merchants', to: '/r/merchants' }] },
+  { label: 'Developers', group: 'Customers', icon: Code2, pages: [{ label: 'Developers', to: '/developers' }, { label: 'Wallets from apps', to: '/r/app_wallets' }] },
+  { label: 'Treasury', group: 'Business', icon: Wallet, pages: [{ label: 'Treasury', to: '/treasury' }] },
+  { label: 'Analytics', group: 'Business', icon: ChartColumn, pages: [{ label: 'Analytics', to: '/analytics' }] },
+  { label: 'System', group: 'Operations', icon: Server, pages: [{ label: 'Server logs', to: '/system' }, { label: 'Errors', to: '/errors' }] },
+  { label: 'Team', group: 'Operations', icon: ShieldCheck, pages: [{ label: 'Staff and roles', to: '/staff' }, { label: 'Audit log', to: '/r/audit' }] },
 ]
 
 function useTheme() {
@@ -71,22 +72,25 @@ function Networks() {
   if (!list.length) return null
   const bad = list.filter((c) => c.state !== 'operational')
   return (
-    <NavLink to="/system" className="block rounded-xl px-3 py-3 hover:bg-rail-raise [@media(max-height:640px)]:hidden">
-      <p className={cx('text-xs font-medium', bad.length ? 'text-dot-warn' : 'text-rail-dim')}>{bad.length ? `${bad.length} network${bad.length > 1 ? 's' : ''} need a look` : 'All networks up'}</p>
-      <ul className="mt-2.5 flex flex-wrap gap-2.5">
-        {list.map((c) => {
-          const name = c.name.replace(/ RPC$/, '').replace(/^Stellar Horizon$/, 'Horizon')
-          return (
-            <li key={c.name} title={`${c.name}: ${c.state}. ${c.detail}`} className="relative grid size-6">
-              <NetworkLogo network={name === 'Horizon' ? 'stellar' : name} className={cx('size-6', c.state === 'down' && 'opacity-50')} />
-              <span className={cx('absolute -right-1 -bottom-1 size-2.5 rounded-full ring-2 ring-rail', c.state === 'down' ? 'bg-dot-bad' : c.state === 'degraded' ? 'bg-dot-warn' : 'bg-dot-ok')} />
-              <span className="sr-only">
-                {c.name}: {c.state}
-              </span>
-            </li>
-          )
-        })}
-      </ul>
+    <NavLink to="/system" className="block rounded-lg px-3 py-2.5 hover:bg-rail-raise [@media(max-height:640px)]:hidden">
+      <p className="flex items-center gap-2.5 text-[13px] font-medium text-rail-dim">
+        <span aria-hidden className={cx('size-2 shrink-0 rounded-full', !bad.length ? 'bg-dot-ok' : bad.some((c) => c.state === 'down') ? 'bg-dot-bad' : 'bg-dot-warn')} />
+        {bad.length ? `${bad.length} of ${list.length} networks need a look` : `All ${list.length} networks up`}
+      </p>
+      {!!bad.length && (
+        <ul className="mt-2 flex flex-col gap-1.5">
+          {bad.map((c) => {
+            const name = c.name.replace(/ RPC$/, '').replace(/^Stellar Horizon$/, 'Horizon')
+            return (
+              <li key={c.name} title={c.detail} className="flex items-center gap-2 text-[13px] text-rail-fg">
+                <NetworkLogo network={name === 'Horizon' ? 'stellar' : name} className="size-4" />
+                <span className="flex-1 truncate">{name}</span>
+                <span className={c.state === 'down' ? 'text-bad' : 'text-warn'}>{c.state === 'down' ? 'Down' : 'Slow'}</span>
+              </li>
+            )
+          })}
+        </ul>
+      )}
     </NavLink>
   )
 }
@@ -172,32 +176,34 @@ export default function Shell() {
 
   /** The rail. In the phone drawer the rows are the same, always wide. */
   const railOf = (drawer: boolean) => (
-    <div className="flex h-full flex-col bg-rail text-rail-fg">
+    <div className="flex h-full flex-col border-r border-rail-line bg-rail text-rail-fg">
       <div className={cx('flex h-[4.5rem] shrink-0 items-center gap-3 px-6', slim && 'justify-center px-0', drawer && 'pr-14')}>
         <img src="/favicon.svg" alt="" className="size-9 shrink-0" />
         {!slim && (
           <p className="leading-tight">
             <span className="block font-display text-lg font-semibold tracking-tight">Klyro</span>
-            <span className={cx('block text-xs', network && network !== 'mainnet' ? 'font-semibold text-dot-warn' : 'text-rail-dim')}>{!network || network === 'mainnet' ? 'Admin' : `Admin on ${network}`}</span>
+            <span className={cx('block text-xs', network && network !== 'mainnet' ? 'font-semibold text-warn' : 'text-rail-dim')}>{!network || network === 'mainnet' ? 'Admin' : `Admin on ${network}`}</span>
           </p>
         )}
       </div>
-      <nav aria-label="Admin" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3">
-        <ul className="flex flex-col gap-1">
-          {nav.map((g) => {
+      <nav aria-label="Admin" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-2">
+        <ul className="flex flex-col gap-0.5">
+          {nav.map((g, i) => {
+            const heads = g.group && g.group !== nav[i - 1]?.group
             const on = g === section
             const n = g.label === 'Inbox' ? waiting : null
             return (
               <li key={g.label}>
+                {heads && (slim ? <hr className="mx-3 my-2.5 border-rail-line" /> : <p className="px-3 pt-5 pb-1.5 text-xs font-medium text-rail-dim">{g.group}</p>)}
                 <NavLink
                   to={g.pages[0]!.to}
                   title={g.label}
                   aria-current={on ? 'true' : undefined}
-                  className={cx('relative flex h-11 items-center gap-3.5 rounded-xl px-3 text-[15px] transition-colors', on ? 'bg-rail-raise font-semibold text-rail-fg' : 'font-medium text-rail-dim hover:bg-rail-raise/60 hover:text-rail-fg', slim && 'justify-center px-0')}
+                  className={cx('relative flex h-9 items-center gap-3 rounded-lg px-3 text-sm pointer-coarse:h-11 transition-colors', on ? 'bg-rail-raise font-semibold text-rail-fg' : 'font-medium text-rail-dim hover:bg-rail-raise/60 hover:text-rail-fg', slim && 'justify-center px-0')}
                 >
-                  <g.icon className={cx('size-5 shrink-0', on && 'text-acid')} strokeWidth={on ? 2.25 : 1.75} />
+                  <g.icon className={cx('size-[18px] shrink-0', on && 'text-acid')} strokeWidth={on ? 2.25 : 1.75} />
                   {!slim && <span className="flex-1 truncate">{g.label}</span>}
-                  {!!n && (slim ? <span className="absolute top-2 right-3 size-2.5 rounded-full bg-acid ring-2 ring-rail" /> : <span className="min-w-6 rounded-full bg-acid px-1.5 text-center text-xs leading-6 font-bold text-on-acid num">{n}</span>)}
+                  {!!n && (slim ? <span className="absolute top-1.5 right-3 size-2.5 rounded-full bg-acid ring-2 ring-rail" /> : <span className="min-w-5 rounded-full bg-acid px-1.5 text-center text-xs leading-5 font-bold text-on-acid num">{n}</span>)}
                 </NavLink>
               </li>
             )
