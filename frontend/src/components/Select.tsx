@@ -15,10 +15,21 @@ function OptionImage({ src }: { src: string }) {
 export interface SelectOption<T extends string> {
   value: T
   label: string
-  /** A second line, shown on cards. */
+  /** A second line. */
   description?: string
   /** A small image (a bank's logo) shown beside the label in the dropdown. */
   image?: string
+  /** A logo beside the label in the dropdown. "USDC on Base" and the like get theirs without asking. */
+  icon?: ReactNode
+}
+
+/** An option's logo in the dropdown, if it has one. */
+function optionLogo(o: SelectOption<string>, all: SelectOption<string>[]): ReactNode {
+  if (o.icon) return o.icon
+  if (o.image) return <OptionImage src={o.image} />
+  const [title, sub] = split(o)
+  if (hasTokenLogo(title)) return <TokenLogo symbol={title} network={sub} className="size-7" />
+  return all.some((x) => x.image || x.icon) ? <span className="grid size-6 shrink-0 place-items-center rounded-full bg-raise text-[10px] font-bold text-dim">{o.label.trim()[0]?.toUpperCase()}</span> : null
 }
 
 /**
@@ -163,7 +174,7 @@ function Dropdown<T extends string>({
   const search = useRef<HTMLInputElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const pop = useRef<HTMLDivElement>(null)
-  const place = usePopover(trigger, open, withSearchHeight(options.length), 200)
+  const place = usePopover(trigger, open, withSearchHeight(options.length, options.some((o) => o.description) ? 52 : 44), 200)
   const withSearch = searchable ?? options.length > 10
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase()
@@ -219,7 +230,10 @@ function Dropdown<T extends string>({
           open ? 'border-acid-ink shadow-[0_0_0_4px_color-mix(in_oklab,var(--k-accent)_15%,transparent)]' : 'border-line-strong',
         )}
       >
-        <span className={cx('truncate', current ? 'text-fg' : 'text-faint')}>{current?.label ?? placeholder}</span>
+        <span className="flex min-w-0 items-center gap-2.5">
+          {current && optionLogo(current, options)}
+          <span className={cx('truncate', current ? 'text-fg' : 'text-faint')}>{current?.label ?? placeholder}</span>
+        </span>
         <ChevronDown className={cx('size-4 shrink-0 text-dim transition-transform', open && 'rotate-180')} />
       </button>
       {hint && <span className="mt-1.5 block text-xs text-dim">{hint}</span>}
@@ -248,7 +262,7 @@ function Dropdown<T extends string>({
                 />
               </div>
             )}
-            <ul ref={list} role="listbox" aria-label={label} className="max-h-64 min-h-0 flex-1 overflow-y-auto p-1">
+            <ul ref={list} role="listbox" aria-label={label} className="max-h-80 min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain p-1.5">
               {shown.length === 0 && <li className="px-3 py-2.5 text-sm text-dim">Nothing matches “{q}”.</li>}
               {shown.map((o, i) => (
                 <li key={o.value}>
@@ -260,15 +274,22 @@ function Dropdown<T extends string>({
                     onClick={() => pick(o)}
                     onPointerMove={() => setHi(i)}
                     className={cx(
-                      'flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm',
-                      o.value === value ? 'bg-acid font-medium text-on-acid' : i === hi ? 'bg-raise' : '',
+                      'flex min-h-11 w-full items-center justify-between gap-3 rounded-xl px-2.5 py-1.5 text-left text-sm text-fg transition-colors',
+                      i === hi ? 'bg-raise' : o.value === value ? 'bg-acid/10' : '',
                     )}
                   >
                     <span className="flex min-w-0 items-center gap-2.5">
-                      {o.image ? <OptionImage src={o.image} /> : options.some((x) => x.image) ? <span className="grid size-6 shrink-0 place-items-center rounded-full bg-raise text-[10px] font-bold text-dim">{o.label.trim()[0]?.toUpperCase()}</span> : null}
-                      <span className="truncate">{o.label}</span>
+                      {optionLogo(o, options)}
+                      <span className="min-w-0">
+                        <span className={cx('block truncate', o.value === value && 'font-semibold')}>{o.label}</span>
+                        {o.description && <span className="block truncate text-xs text-dim">{o.description}</span>}
+                      </span>
                     </span>
-                    {o.value === value && <Check className="size-3.5 shrink-0" />}
+                    {o.value === value && (
+                      <span className="grid size-5 shrink-0 place-items-center rounded-full bg-acid text-on-acid">
+                        <Check className="size-3" strokeWidth={3} />
+                      </span>
+                    )}
                   </button>
                 </li>
               ))}
@@ -282,4 +303,4 @@ function Dropdown<T extends string>({
   )
 }
 
-const withSearchHeight = (n: number) => Math.min(n, 7) * 36 + (n > 10 ? 52 : 0) + 8
+const withSearchHeight = (n: number, row: number) => Math.min(Math.min(n, 7) * row, 320) + (n > 10 ? 52 : 0) + 12

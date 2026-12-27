@@ -174,9 +174,9 @@ export default function Contacts() {
               <div>
                 <p className="micro mb-1.5">This address works on more than one chain. Which one?</p>
                 {options.length > 3 ? (
-                  <Select label="Network" value={chain!} options={options.map((c) => ({ value: c, label: CHAINS[c].name }))} onChange={setPicked} />
+                  <Select label="Network" value={chain!} options={options.map((c) => ({ value: c, label: CHAINS[c].name, icon: <NetworkLogo network={CHAINS[c].name} className="size-7" /> }))} onChange={setPicked} />
                 ) : (
-                  <Segmented value={chain!} options={options.map((c) => ({ value: c, label: CHAINS[c].name }))} onChange={setPicked} />
+                  <Segmented value={chain!} options={options.map((c) => ({ value: c, label: CHAINS[c].name, icon: <NetworkLogo network={CHAINS[c].name} className="size-7" /> }))} onChange={setPicked} />
                 )}
               </div>
             )}

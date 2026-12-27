@@ -7,12 +7,12 @@ import { cx } from './ui'
  */
 const TOKEN_FILE: Record<string, string> = {
   USDC: 'usdc', USDT: 'usdt', XLM: 'xlm', SUI: 'sui', ETH: 'eth', BTC: 'btc', SOL: 'sol', MON: 'mon',
-  STRK: 'strk', BNB: 'bnb', POL: 'pol', AVAX: 'avax', TRX: 'trx', APT: 'apt', GNOT: 'gnot', INJ: 'inj',
+  STRK: 'strk', BNB: 'bnb', POL: 'pol', AVAX: 'avax', TRX: 'trx', APT: 'apt', GNOT: 'gnot', INJ: 'inj', TON: 'ton',
 }
 const NETWORK_FILE: Record<string, string> = {
   stellar: 'xlm', sui: 'sui', ethereum: 'eth', base: 'base', monad: 'mon', solana: 'sol', starknet: 'strk',
   arbitrum: 'arbitrum', optimism: 'optimism', polygon: 'pol', avalanche: 'avax', bnb: 'bnb', tron: 'trx',
-  aptos: 'apt', bitcoin: 'btc', gno: 'gnot', injective: 'inj',
+  aptos: 'apt', bitcoin: 'btc', gno: 'gnot', injective: 'inj', ton: 'ton',
 }
 /** A token's home network: no badge is drawn for it there (SUI on Sui). */
 const HOME: Record<string, string> = { XLM: 'stellar', SUI: 'sui', ETH: 'ethereum', SOL: 'solana', MON: 'monad', STRK: 'starknet', BTC: 'bitcoin', BNB: 'bnb', POL: 'polygon', AVAX: 'avalanche', TRX: 'tron', APT: 'aptos', GNOT: 'gno', INJ: 'injective' }

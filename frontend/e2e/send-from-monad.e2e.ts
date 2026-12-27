@@ -138,6 +138,18 @@ try {
     await page.getByText('send at most 498').waitFor()
     await page.getByLabel('Amount').fill('490')
     await page.getByText('About 4.87 USDC').waitFor()
+    // The list of networks: each with its own logo, and what can be received there.
+    await page.getByRole('button', { name: /^Base$/ }).click()
+    const list = page.getByRole('listbox', { name: 'To network' })
+    await list.getByRole('option', { name: /Injective/ }).waitFor()
+    await page.waitForFunction(() => [...document.querySelectorAll<HTMLImageElement>('[role=listbox] [role=option] img')].every((x) => x.complete && x.naturalWidth > 0))
+    assert.equal(await list.getByRole('option').count(), await list.locator('[role=option] img').count(), 'a logo on every network')
+    await page.waitForTimeout(300)
+    await page.screenshot({ path: join(SHOTS, `networks-${phone ? 'phone' : 'computer'}.png`) })
+    // Injective takes only dollars from Stellar: picking it stops paying with MON.
+    await list.getByRole('option', { name: /Injective/ }).click()
+    await page.getByRole('button', { name: /MON\s*Monad, 500/ }).waitFor({ state: 'detached' })
+    assert.equal(await page.getByRole('button', { name: /USDC\s*Stellar, 20/ }).getAttribute('aria-pressed'), 'true')
     await shot('monad-to-base')
     await page.goto(`/receipt/${'ab'.repeat(32)}`)
     await page.getByText('About 1,122.4 MON on Monad').waitFor()

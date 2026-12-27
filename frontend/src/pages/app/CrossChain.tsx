@@ -167,12 +167,14 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
     .map((n) => ({ id: n.id, usd: usdOf('USDC', Number(evmHeld(n.id)?.USDC ?? 0)) + usdOf(n.native, Number(evmHeld(n.id)?.[n.native] ?? 0)) }))
     .sort((a, b) => b.usd - a.usd)[0]
   const chain = (dests?.some((d) => d.chain === picked) ? picked : '') || (handed ? chainOf(handed.chain) : heldMost && heldMost.usd >= 0.05 ? heldMost.id : (dests?.find((d) => d.chain === 'base')?.chain ?? dests?.[0]?.chain ?? ''))
+  // Reached by Circle alone (Injective): only dollars on Stellar can go there.
+  const circleOnly = !!dests?.find((d) => d.chain === chain)?.tokens.every((t) => !t.assetId)
   // What the wallet holds on that network, dearest first.
   const evmHere = evmNets.find((n) => n.id === chain)
   const here = (evmHere ? ['USDC', evmHere.native].map((a) => ({ chain: chain as OriginChain, asset: a, n: Number(evmHeld(chain)?.[a] ?? 0) })) : chain === 'sui' && suiState?.canSend ? ['USDC', 'SUI'].map((a) => ({ chain: 'sui' as const, asset: a, n: Number(suiState.balances[a] ?? 0) })) : [])
     .filter((x) => x.n > 0 && usdOf(x.asset, x.n) >= 0.05 && (!payee || payee.assets.includes(x.asset)))
     .sort((a, b) => usdOf(b.asset, b.n) - usdOf(a.asset, a.n))[0]
-  const src: { chain: OriginChain; asset: string } = (srcPicked && (srcPicked.chain !== 'ethereum' || chain === 'ethereum') ? srcPicked : null) ?? (here && !bridgeIn ? { chain: here.chain, asset: here.asset } : { chain: 'stellar', asset: 'USDC' })
+  const src: { chain: OriginChain; asset: string } = (srcPicked && !circleOnly && (srcPicked.chain !== 'ethereum' || chain === 'ethereum') ? srcPicked : null) ?? (here && !bridgeIn ? { chain: here.chain, asset: here.asset } : { chain: 'stellar', asset: 'USDC' })
   const asset = src.asset
   const fromStellar = src.chain === 'stellar'
   const srcNet = evmNets.find((n) => n.id === src.chain)
@@ -230,7 +232,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
   const bridges = [...(bridged?.origins ?? [{ chain: 'stellar', assets: ['USDC', 'XLM'] }]), ...(bridged?.evmOrigins ?? [])] as { chain: OriginChain; assets: string[] }[]
   const sources = [
     ...(evmHere ? [{ chain: chain as OriginChain, assets: ['USDC', evmHere.native] }] : chain === 'sui' && suiState?.canSend ? [{ chain: 'sui' as OriginChain, assets: ['USDC', 'SUI'] }] : []),
-    ...bridges.filter((o) => o.chain !== chain),
+    ...(circleOnly ? [{ chain: 'stellar' as OriginChain, assets: ['USDC'] }] : bridges.filter((o) => o.chain !== chain)),
   ]
     .flatMap((o) => o.assets.map((a) => ({ chain: o.chain, asset: a, balance: Number(balances[o.chain]?.[a] ?? 0) })))
     .filter((x) => (x.chain === 'stellar' || x.balance > 0) && (x.chain !== chain || !payee || payee.assets.includes(x.asset)))
@@ -437,7 +439,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
         </div>
 
         <div className={cx('grid gap-3', !payee && 'sm:grid-cols-2')}>
-          {!payee && <Select label="To network" variant="dropdown" value={chain} onChange={(c) => (setChain(c), setToken(''), setTo((t) => (/^0x[0-9a-fA-F]{40}$/.test(t) && fits(c, t) ? t : '')))} options={dests.map((d) => ({ value: d.chain, label: d.name }))} />}
+          {!payee && <Select label="To network" variant="dropdown" value={chain} onChange={(c) => (setChain(c), setToken(''), setTo((t) => (/^0x[0-9a-fA-F]{40}$/.test(t) && fits(c, t) ? t : '')))} options={dests.map((d) => ({ value: d.chain, label: d.name, description: d.tokens.map((t) => t.symbol).join(', '), icon: <NetworkLogo network={d.name} className="size-7" /> }))} />}
           <Select label="They receive" value={tok?.symbol ?? ''} onChange={(s) => (setToken(s), direct && s !== asset && setSrc({ chain: 'stellar', asset: 'USDC' }))} options={[...new Set([...(direct ? [asset] : []), ...(dest?.tokens ?? []).map((t) => t.symbol)])].map((s) => ({ value: s, label: s }))} />
         </div>
 
