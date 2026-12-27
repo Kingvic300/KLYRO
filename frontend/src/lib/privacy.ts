@@ -98,7 +98,7 @@ export const PRIVACY: LegalDoc = {
         ['Linq', 'Naira purchases, cash-outs, bills. Receives your name, email, phone and NIN for the check, bank details for a payout, and the order.'],
         ['NEAR Intents (1Click)', 'Swaps between networks. Receives the sending, receiving and refund addresses, the coins and the amounts.'],
         ['Circle', 'Moves USDC between networks. Sees the addresses and amount, which are public.'],
-        ['Soroswap, KyberSwap and AVNU', 'Trading pools and price routes. Receive the coins, the amount and an address.'],
+        ['Soroswap, KyberSwap, LI.FI and AVNU', 'Trading pools and price routes. Receive the coins, the amount and an address.'],
         ['Brevo', 'Delivers email. Receives your email address and the message.'],
         ['Termii', 'Delivers SMS codes where phone linking is on. Receives your number and the code.'],
         ['Apple, Google, Mozilla and Microsoft', 'Deliver notifications to your browser, if you turned them on.'],

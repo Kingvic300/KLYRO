@@ -80,7 +80,7 @@ export default function CrossChainPage() {
 
 /** Someone paid by their Klyro ID on another network. */
 export type Payee = { id: string; name: string; wallet: string; networkId: string; network: string; assets: string[] }
-type Dest = { chain: string; name: string; tokens: { symbol: string; cctp: boolean; assetId: string | null }[] }
+type Dest = { chain: string; name: string; tokens: { symbol: string; cctp: boolean; assetId: string | null; /** Reached only by Circle and a swap on arrival (INJ). */ swap?: boolean }[] }
 
 /** Every chain the account can send to, each with the tokens it can receive there and how. */
 function destinations(cctp: CrossChainRoute[], bridged: BridgeDestination[]): Dest[] {
@@ -92,6 +92,11 @@ function destinations(cctp: CrossChainRoute[], bridged: BridgeDestination[]): De
     const t = d.tokens.find((x) => x.symbol === b.symbol)
     if (t) t.assetId ??= b.assetId
     else d.tokens.push({ symbol: b.symbol, cctp: false, assetId: b.assetId })
+  }
+  // A coin the bridge does not reach, but USDC sent by Circle can become there.
+  for (const r of cctp) {
+    const d = r.available && r.swapsTo ? by.get(r.to) : undefined
+    if (d && !d.tokens.some((t) => t.symbol === r.swapsTo)) d.tokens.push({ symbol: r.swapsTo!, cctp: false, assetId: null, swap: true })
   }
   // Circle's chains first (cheapest for dollars), then by name.
   return [...by.values()].sort((a, b) => Number(b.tokens.some((t) => t.cctp)) - Number(a.tokens.some((t) => t.cctp)) || a.name.localeCompare(b.name))
@@ -188,7 +193,8 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
   const want = token || (handed && !picked ? handed.symbol : 'USDC')
   const tok = direct ? { symbol: asset, cctp: false, assetId: null } : (dest?.tokens.find((t) => t.symbol === want) ?? dest?.tokens[0])
   // Circle when it is dollars in and dollars out on a chain CCTP reaches; the bridge otherwise.
-  const viaCctp = fromStellar && !!tok?.cctp && asset === 'USDC'
+  const viaSwap = fromStellar && !!tok && 'swap' in tok && !!tok.swap && asset === 'USDC'
+  const viaCctp = viaSwap || (fromStellar && !!tok?.cctp && asset === 'USDC')
   const assetId = viaCctp ? null : (tok?.assetId ?? null)
   const route = viaCctp ? cctp?.find((r) => r.to === chain) : undefined
   useEffect(() => {
@@ -196,6 +202,19 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
     setGas(null)
     crossChain.fee(chain).then((r) => setGas(r.networkFee), (e) => setGas(e as Error))
   }, [chain, viaCctp])
+  // Into the network's own coin on arrival: its price, the least that arrives, and every fee.
+  const [coinPrice, setCoinPrice] = useState<Awaited<ReturnType<typeof crossChain.swapQuote>> | null | Error>(null)
+  useEffect(() => {
+    setCoinPrice(null)
+    if (!viaSwap || !/^\d{1,9}(\.\d{1,6})?$/.test(amount) || Number(amount) < (route?.limits?.minUsdc ?? 1)) return
+    let live = true
+    const t = setTimeout(() => crossChain.swapQuote(chain, amount).then((q) => live && setCoinPrice(q), (e: Error) => live && setCoinPrice(e)), 500)
+    return () => {
+      live = false
+      clearTimeout(t)
+    }
+  }, [viaSwap, chain, amount, route?.limits?.minUsdc])
+  const coinQuote = coinPrice instanceof Error ? null : coinPrice
   // What arrives, priced as the amount is typed. The bridge wants an address to price for: theirs, else this wallet's own there.
   const [price, setPrice] = useState<{ amountOut: string; minOut: string; symbol: string } | null | Error>(null)
   const pricedFor = fits(chain, to) && to.trim() ? to.trim() : evmHere ? (mine ?? '') : ''
@@ -272,7 +291,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
   const flat = route?.fees.flatUsdc ?? 0
   const fee = viaCctp && okAmount && route?.fees.klyroBps != null ? +(Math.ceil(((Number(amount) * route.fees.klyroBps) / 10_000) * 1e6) / 1e6 + flat).toFixed(6) : null
   const gasFee = typeof gas === 'string' ? Number(gas) : null
-  const total = fee != null && gasFee != null ? +(Number(amount) + fee + gasFee).toFixed(6) : null
+  const total = viaSwap ? (coinQuote ? Number(coinQuote.total) : null) : fee != null && gasFee != null ? +(Number(amount) + fee + gasFee).toFixed(6) : null
   // What the account holds (null until the wallet has loaded): a send it can't cover is stopped here.
   const have = balances[src.chain] ? Number(balances[src.chain]![asset] ?? 0) : null
   const empty = wallet ? sources.every((x) => !(x.balance > 0)) : false
@@ -281,7 +300,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
   // From another network the fee comes out of the same coin: the last bit has to stay.
   const most = !fromStellar && have != null ? Number(maxSpend(String(have), asset, src.chain)) : null
   const tooClose = most != null && needs != null && !short_ && needs > most
-  const ready = okAmount && okTo && !busy && !short_ && !tooClose && !empty && (direct ? true : viaCctp ? typeof gas === 'string' : !!assetId)
+  const ready = okAmount && okTo && !busy && !short_ && !tooClose && !empty && (direct ? true : viaSwap ? !!coinQuote : viaCctp ? typeof gas === 'string' : !!assetId)
 
   const send = async () => {
     if (!sentTo(name) && !askFirst) return setAskFirst(true)
@@ -298,9 +317,14 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
         return setSuiPay({ id: '', to: to.trim(), asset: asset as SuiAsset, amount })
       }
       if (viaCctp) {
-        const r = await crossChain.create(address, { to: chain, recipient: injTo ?? to.trim(), amount })
+        const at = injTo ?? to.trim()
+        const r = await crossChain.create(address, { to: chain, recipient: at, amount, ...(coinQuote && viaSwap ? { swap: { minOut: coinQuote.minOut } } : {}) })
+        // It must be for them, for this amount, in this coin, at the least shown and no dearer than shown (gas moves by a cent or two).
+        const { transfer: t } = r
+        if (t.recipient.toLowerCase() !== at.toLowerCase() || Number(t.amount) !== Number(amount) || (viaSwap && (!coinQuote || t.swap?.asset !== tok!.symbol || Number(t.swap.minOut) < Number(coinQuote.minOut) || Number(t.fee) > Number(coinQuote.fee) * 1.25 + 0.05))) throw new Error('The transfer does not match this send. Nothing was signed.')
         if (!(await reviewStellar(r.action, { requestId: r.requestId }))) return
-        toast.success(`On its way to ${name}`, `${amount} USDC: burned on Stellar now, arrives on ${name} once confirmed.`)
+        if (viaSwap) toast.success(`On its way to ${name}`, `About ${+Number(coinQuote!.amountOut).toFixed(4)} ${tok!.symbol}, usually in one to three minutes.`)
+        else toast.success(`On its way to ${name}`, `${amount} USDC: burned on Stellar now, arrives on ${name} once confirmed.`)
       } else if (!fromStellar) {
         const q = await bridge.quote(address, { from: src.chain as BridgeOrigin['chain'] | 'base' | 'monad', asset, amount, destAsset: assetId!, recipient: to.trim() })
         // What the server asks the wallet to pay must be what was asked for, from this wallet's account.
@@ -392,7 +416,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
     )
 
   return (
-    <Panel label={direct ? `Send on ${name}` : 'Send to another chain'} aside={direct ? undefined : <RoutePill cctp={viaCctp} />}>
+    <Panel label={direct ? `Send on ${name}` : 'Send to another chain'} aside={direct ? undefined : <RoutePill cctp={viaCctp} swap={viaSwap} />}>
       <div className="space-y-4 p-5">
         {onBack && (
           <button type="button" onClick={onBack} className="flex items-center gap-1 text-sm text-dim hover:text-fg">
@@ -492,7 +516,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
                 <Wallet className="size-3.5" /> Send to myself instead, {short(own)}
               </button>
             ) : chain === 'injective' && okTo ? (
-              <span className="text-dim">{injTo ? `The same account as ${short(injTo)}. ` : ''}They get USDC on Injective, not INJ. An exchange that asks for a memo won't see it.</span>
+              <span className="text-dim">{injTo ? `The same account as ${short(injTo)}. ` : ''}{viaSwap ? `They get INJ on Injective.` : 'They get USDC on Injective. To send INJ, pick it under They receive.'} An exchange that asks for a memo won't see it.</span>
             ) : to && !okTo ? (
               <span className="text-bad">{chain === 'injective' ? 'An address on Injective starts with inj1, or is 0x and 40 hex characters.' : evmChain ? `An address on ${name} is 0x and 40 hex characters.` : `That doesn't look like a ${name} address.`}</span>
             ) : undefined
@@ -507,6 +531,17 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
               <Line k="They get" v={okAmount ? `${amount} ${asset}` : '—'} />
               <Line k="Network fee" v={<span className="font-normal text-dim">Shown before you confirm</span>} />
               <Line k="Time" v={<span className="font-normal text-dim">Seconds</span>} />
+            </>
+          ) : viaSwap ? (
+            <>
+              <Line
+                k="They get"
+                v={!okAmount ? '—' : coinPrice instanceof Error ? <span className="text-bad">{coinPrice.message}</span> : !coinQuote ? <Spin className="ml-auto size-4 text-dim" /> : <span className="font-display text-base font-semibold tabular-nums">About {+Number(coinQuote.amountOut).toFixed(6)} {tok!.symbol}</span>}
+                sub={coinQuote ? `At least ${+Number(coinQuote.minOut).toFixed(6)} ${tok!.symbol}` : undefined}
+              />
+              <Line k="Fees" v={coinQuote ? `${+Number(coinQuote.fee).toFixed(6)} USDC` : '—'} sub={`Klyro's fee and ${name}'s network fees`} />
+              <Line k="You pay" v={total != null ? <span className="font-display text-base font-semibold tabular-nums">{total} USDC</span> : '—'} />
+              <Line k="Time" v={<span className="font-normal text-dim">Usually one to three minutes</span>} />
             </>
           ) : viaCctp ? (
             <>
@@ -538,6 +573,8 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
         <p className="text-xs text-dim">
           {direct
             ? `Sent straight from your own ${name} wallet. Your fingerprint or face signs. It can't be undone, so check the address.`
+            : viaSwap
+            ? `Your fingerprint or face signs a normal payment to Klyro, so your limits, approved addresses and lock still apply. The USDC goes to ${name}, is swapped there and paid to that address. If that can't be done at the least shown, you get everything back.`
             : viaCctp
             ? "Your fingerprint or face signs a normal payment to Klyro, so your limits, approved addresses and lock still apply. Klyro burns it on Stellar within seconds; if that can't happen, you get everything back."
             : srcNet || src.chain === 'sui'
@@ -565,11 +602,11 @@ const BuyFirst = () => (
   </div>
 )
 
-const RoutePill = ({ cctp }: { cctp: boolean }) => (
+const RoutePill = ({ cctp, swap }: { cctp: boolean; swap?: boolean }) => (
   <span className={cx('shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium', cctp ? 'bg-mint/15 text-mint' : 'bg-raise text-dim')}>
     {cctp ? (
       <>
-        Native USDC
+        {swap ? 'Circle, then a swap' : 'Native USDC'}
       </>
     ) : (
       <>

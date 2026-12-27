@@ -267,6 +267,9 @@ const Env = z.object({
   ONECLICK_URL: z.string().url().default('https://1click.chaindefuser.com'),
   /** USDC to a network's own coin through KyberSwap, made by the person's own EVM wallet, on every network in EVM_WALLET_NETWORKS. They pay the network fee; Klyro spends nothing. */
   KYBERSWAP_ENABLED: bool.default(true),
+  /** Swaps between USDC and INJ on Injective, through LI.FI. The key is optional and only raises how often it may be asked. */
+  LIFI_ENABLED: bool.default(true),
+  LIFI_API_KEY: z.string().optional(),
   /** USDC between chains for any wallet (/v1/bridge). Klyro returns unsigned transactions: it holds no money and pays nothing. Mainnet only. */
   USDC_BRIDGE_ENABLED: bool.default(true),
   /** The MCP server for AI agents (POST /mcp). It never signs or sends anything. */

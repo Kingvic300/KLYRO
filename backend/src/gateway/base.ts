@@ -56,6 +56,8 @@ const TRANSMITTER = parseAbi(['function receiveMessage(bytes message, bytes atte
 
 /** KyberSwap's router reports what each swap paid out. */
 const SWAPPED = toEventSelector('Swapped(address,address,address,address,uint256,uint256)')
+/** And LI.FI's contract, on Injective. */
+const LIFI_SWAPPED = toEventSelector('LiFiGenericSwapCompleted(bytes32,string,string,address,address,address,uint256,uint256)')
 
 /** A signed transaction, kept so it can be looked up or sent again, never replaced by a second one. */
 export interface Pending {
@@ -107,12 +109,15 @@ export class NotSent extends Error {
 }
 export const notSent = (e: unknown) => !!(e as { notSent?: boolean })?.notSent
 
-function build(ctx: Ctx, id: EvmChain = 'base') {
+/** A wallet on `chain` for a key that is not the relayer's: one Klyro makes for a single account's deposits (service/cctp/injective-in.ts). */
+export const evmWalletFor = (ctx: Ctx, chain: EvmChain, key: Hex) => build(ctx, chain, key)
+
+function build(ctx: Ctx, id: EvmChain = 'base', key = baseKey(ctx) as Hex) {
   const net = ctx.cfg.STELLAR_NETWORK === 'mainnet' ? 'mainnet' : 'testnet'
   const side: Side = EVM_CCTP[id][net]
   const c = { ...side, ...V2[net] }
   const transport = http(rpcOverride(ctx, id) ?? side.rpc ?? c.chain.rpcUrls.default.http[0], { timeout: 30_000, retryCount: 2 })
-  const account = privateKeyToAccount(baseKey(ctx) as Hex)
+  const account = privateKeyToAccount(key)
   const pub = createPublicClient({ chain: c.chain, transport })
   const wallet = createWalletClient({ chain: c.chain, transport, account })
 
@@ -165,6 +170,8 @@ function build(ctx: Ctx, id: EvmChain = 'base') {
     /** Current gas price on this chain, in wei. */
     gasPrice: () => pub.getGasPrice(),
     usdcBalance: () => pub.readContract({ address: c.usdc, abi: ERC20, functionName: 'balanceOf', args: [account.address] }),
+    /** The transfer below as a call, for `sendSaved`. */
+    transferCall: (to: Hex, units: bigint) => ({ to: c.usdc as Hex, data: encodeFunctionData({ abi: ERC20, functionName: 'transfer', args: [to, units] }) }),
     /** USDC (6-decimal units) to `to`. */
     transferUsdc: (to: Hex, units: bigint) => write({ address: c.usdc, abi: ERC20, functionName: 'transfer', args: [to, units] } as any),
     /** Burns USDC on Base for minting on another CCTP domain. Approves the messenger first when needed. */
@@ -179,13 +186,13 @@ function build(ctx: Ctx, id: EvmChain = 'base') {
      * Sends a call that must never happen twice. `save` stores the signed transaction before it is broadcast; if it throws,
      * nothing is sent. What became of it is `fateOf`'s to say. Throws NotSent when the call would revert.
      */
-    sendSaved: (call: { to: Hex; data: Hex }, save: (p: Pending) => Promise<void>) =>
+    sendSaved: (call: { to: Hex; data: Hex; value?: bigint }, save: (p: Pending) => Promise<void>) =>
       serial(async () => {
         const gas = await pub.estimateGas({ account, ...call }).catch((e: Error) => {
           throw new NotSent(e.message)
         })
         const nonce = await pub.getTransactionCount({ address: account.address, blockTag: 'pending' })
-        const req = await wallet.prepareTransactionRequest({ ...call, account, chain: c.chain, nonce, gas: (gas * 12n) / 10n } as any)
+        const req = await wallet.prepareTransactionRequest({ ...call, account, chain: c.chain, nonce, gas: (gas * ('mintGas' in EVM_CCTP[id] ? 13n : 12n)) / 10n } as any)
         const raw = (await wallet.signTransaction(req as any)) as Hex
         const p: Pending = { hash: keccak256(raw), raw, nonce, at: Date.now() }
         await save(p)
@@ -210,6 +217,8 @@ function build(ctx: Ctx, id: EvmChain = 'base') {
         let paidOut: bigint | undefined
         try {
           if (log) paidOut = decodeAbiParameters(parseAbiParameters('address, address, address, address, uint256, uint256'), log.data)[5]
+          const lifi = r.logs.find((l) => l.topics[0] === LIFI_SWAPPED)
+          if (lifi) paidOut = decodeAbiParameters(parseAbiParameters('string, string, address, address, address, uint256, uint256'), lifi.data)[6]
         } catch {
           // Only for showing: the least agreed to is shown instead.
         }

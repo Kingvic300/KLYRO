@@ -24,6 +24,7 @@ import { ledgerTick, reconcileTick } from './ledger/ledger'
 import { paymentsTick } from './payments/payments'
 import { cctpTick } from './cctp/transfers'
 import { burnTick } from './cctp/evm-burn'
+import { injectiveInTick } from './cctp/injective-in'
 import { gnoBridgeTick } from './gno-bridge.service'
 import { gnoDeskTick } from './gno-desk.service'
 import { bridgeInTick } from './stellar/bridge-in'
@@ -40,7 +41,7 @@ export const cleanupTick = (ctx: Ctx) =>
 /** One pass of every worker, for hosts without background processes (GET /v1/cron/tick). */
 export async function tickAll(ctx: Ctx) {
   const out: Record<string, string> = {}
-  for (const [name, fn] of [['relay', relayTick], ['gno-bridge', gnoBridgeTick], ['gno-desk', gnoDeskTick], ['recovery', recoveryTick], ['notify', notifyTick], ['indexer', indexTick], ['recurring', recurringTick], ['automations', automationTick], ['night-guard', nightTick], ['receipts', receiptTick], ['webhooks', webhookTick], ['bridge', bridgeTick], ['moves', moveTick], ['cashout', cashoutTick], ['onramp', onrampTick], ['buy-verify', buyVerifyTick], ['bills', billsTick], ['heal', healTick], ['deposits', depositTick], ['ledger', ledgerTick], ['payments', paymentsTick], ['cctp', cctpTick], ['bridge-in', bridgeInTick], ['app-swaps', swapsTick], ['stellar-upkeep', upkeepTick], ['treasury', treasuryTick], ['daily-summary', digestTick], ['giveaways', giveawayTick], ['account-recoveries', recoveriesTick], ['stuck', stuckTick], ['evm-watch', evmWatchTick], ['cleanup', cleanupTick]] as const) {
+  for (const [name, fn] of [['relay', relayTick], ['gno-bridge', gnoBridgeTick], ['gno-desk', gnoDeskTick], ['recovery', recoveryTick], ['notify', notifyTick], ['indexer', indexTick], ['recurring', recurringTick], ['automations', automationTick], ['night-guard', nightTick], ['receipts', receiptTick], ['webhooks', webhookTick], ['bridge', bridgeTick], ['moves', moveTick], ['cashout', cashoutTick], ['onramp', onrampTick], ['buy-verify', buyVerifyTick], ['bills', billsTick], ['heal', healTick], ['deposits', depositTick], ['ledger', ledgerTick], ['payments', paymentsTick], ['cctp', cctpTick], ['injective-in', injectiveInTick], ['bridge-in', bridgeInTick], ['app-swaps', swapsTick], ['stellar-upkeep', upkeepTick], ['treasury', treasuryTick], ['daily-summary', digestTick], ['giveaways', giveawayTick], ['account-recoveries', recoveriesTick], ['stuck', stuckTick], ['evm-watch', evmWatchTick], ['cleanup', cleanupTick]] as const) {
     try {
       await (fn as (c: Ctx) => Promise<unknown>)(ctx)
       out[name] = 'ok'
@@ -91,6 +92,7 @@ export function startWorkers(ctx: Ctx, opts: { relayMs?: number; indexMs?: numbe
   loop('payments', 5_000, () => paymentsTick(ctx))
   loop('cctp', 10_000, () => cctpTick(ctx))
   loop('cctp-burns', 5_000, () => burnTick(ctx))
+  loop('injective-in', 10_000, () => injectiveInTick(ctx))
   loop('bridge-in', 10_000, () => bridgeInTick(ctx))
   loop('app-swaps', 5_000, () => swapsTick(ctx))
   loop('gno-bridge', 30_000, () => gnoBridgeTick(ctx))

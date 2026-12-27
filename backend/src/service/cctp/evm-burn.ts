@@ -29,7 +29,7 @@ export function burnOff(ctx: Ctx, network: string, chainId: number): string | nu
   return null
 }
 
-const SOURCE: Record<string, { domain: number; chainId: number; name: string }> = { monad: { domain: DOMAIN.monad, chainId: 143, name: 'Monad' }, base: { domain: DOMAIN.base, chainId: 8453, name: 'Base' } }
+const SOURCE: Record<string, { domain: number; chainId: number; name: string }> = { monad: { domain: DOMAIN.monad, chainId: 143, name: 'Monad' }, base: { domain: DOMAIN.base, chainId: 8453, name: 'Base' }, injective: { domain: DOMAIN.injective, chainId: 1776, name: 'Injective' } }
 const nameOf = (network: string) => SOURCE[network]?.name ?? network
 const MAX_ATTEMPTS = 8
 
@@ -67,7 +67,8 @@ const toCctpUnits = (usdc: string) => {
 /** Follows open burns (worker): waits for Circle, then mints once. */
 export async function burnTick(ctx: Ctx) {
   const n = stellarNet(ctx)
-  if (!n || burnChains(ctx).size === 0) return
+  // Runs whatever is switched on: a burn already made has to be finished.
+  if (!n) return
   // Burns the send path could not record: try again until they are in.
   for (let k = 0; k < 20; k++) {
     const raw = await ctx.redis.lpop('cctp:unrecorded').catch(() => null)

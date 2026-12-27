@@ -8,6 +8,8 @@ import { Button, PageHead, Panel, Segmented, cx, Skeleton, SkeletonPanel } from 
 import { maxSpend } from '../../lib/max'
 import { SuiSend, useSuiHome } from '../../components/SuiSend'
 import { BtcSwap } from '../../components/BtcSwap'
+import { InjSwap } from '../../components/InjSwap'
+import { injectiveAddress } from '../../lib/injective'
 import { CIRCLE_SWAP_FROM, CircleSwap, OneTapSwap, openCircleSwap } from '../../components/CircleSwap'
 import { COINGECKO, bridge, btc, crossChain, evmWallet, market, myAddress, receiveCrypto, starknetSwap, stellarSwap, sui, type BridgeDestination, type BridgeOrder } from '../../lib/stellar'
 import { BridgedOut } from '../../components/SwapSteps'
@@ -65,6 +67,11 @@ const heldKey = (c: HeldCoin) => `${c.network.id}:${c.symbol}`
 /** EVM network ids, as 1Click names the same chains. */
 const ONECLICK_CHAIN: Record<string, string> = { ethereum: 'eth', base: 'base', monad: 'monad', arbitrum: 'arb', optimism: 'op', polygon: 'pol', avalanche: 'avax' }
 
+/** INJ: the bridge does not reach Injective, so Circle takes USDC there and it is swapped on arrival. */
+const INJ: BridgeDestination = { assetId: 'klyro:injective:inj', chain: 'injective', chainName: 'Injective', symbol: 'INJ', decimals: 18 }
+/** Whether INJ can be swapped to and from now. */
+const injOn = () => crossChain.routes().then((r) => r.routes.some((x) => x.to === 'injective' && x.available && x.swapsTo === 'INJ'), () => false)
+
 interface BtcHeld {
   address: string
   sats: number
@@ -120,8 +127,10 @@ function useHeldCoins(): HeldCoin[] {
 }
 
 /** Pick a token: one in your wallet, or (for what you receive) a token on another chain, which opens the bridge. Search and chain chips narrow the list. */
-function TokenSheet({ side, current, tokens, held = [], onHeld, btcHeld, onBtc, onPick, onOther, onGnot, onClose }: { side: 'pay' | 'receive'; current: Tok | 'GNOT' | string; held?: HeldCoin[]; onHeld?: (c: HeldCoin) => void; btcHeld?: BtcHeld | null; onBtc?: () => void; onGnot: () => void; tokens: Tok[]; onPick: (a: Tok) => void; onOther: (d: BridgeDestination) => void; onClose: () => void }) {
+function TokenSheet({ side, current, tokens, held = [], onHeld, btcHeld, onBtc, onInj, onPick, onOther, onGnot, onClose }: { side: 'pay' | 'receive'; current: Tok | 'GNOT' | string; held?: HeldCoin[]; onHeld?: (c: HeldCoin) => void; btcHeld?: BtcHeld | null; onBtc?: () => void; onInj?: () => void; onGnot: () => void; tokens: Tok[]; onPick: (a: Tok) => void; onOther: (d: BridgeDestination) => void; onClose: () => void }) {
   const [dests, setDests] = useState<BridgeDestination[] | null>(side === 'receive' ? null : [])
+  const [inj, setInj] = useState(false)
+  useEffect(() => void injOn().then(setInj), [])
   useBackToClose(true, onClose)
   const [q, setQ] = useState('')
   const [chain, setChain] = useState<string | null>(null)
@@ -133,7 +142,7 @@ function TokenSheet({ side, current, tokens, held = [], onHeld, btcHeld, onBtc, 
   }, [tokens])
   useEffect(() => {
     if (side !== 'receive') return
-    bridge.options().then((o) => setDests(o.available ? o.destinations : []), () => setDests([]))
+    Promise.all([bridge.options().then((o) => (o.available ? o.destinations : []), () => []), injOn()]).then(([d, on]) => setDests(on ? [...d, INJ] : d))
   }, [side])
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
@@ -239,6 +248,7 @@ function TokenSheet({ side, current, tokens, held = [], onHeld, btcHeld, onBtc, 
                     .filter((c) => hit(c.symbol, c.network.name))
                     .map((c) => row(heldKey(c), c.symbol, c.network.name, c.symbol, `${+Number(c.balance).toFixed(6)} on ${c.network.name}, to USDC in Klyro`, current === heldKey(c), () => onHeld?.(c)))}
                 {side === 'pay' && btcHeld && hit('BTC', 'Bitcoin') && row('BTC', 'BTC', 'Bitcoin', 'BTC', `${btcHeld.sats / 1e8} on Bitcoin, to USDC in Klyro`, current === 'BTC', () => onBtc?.())}
+                {side === 'pay' && inj && hit('INJ', 'Injective') && row('INJ', 'INJ', 'Injective', 'INJ', 'From any wallet, to USDC in Klyro', current === 'INJ', () => onInj?.())}
                 {side === 'pay' && row('GNOT', 'GNOT', 'Gno', 'GNOT', 'Gno.land, to USDC on Solana', current === 'GNOT', onGnot)}
               </ul>
             </>
@@ -373,6 +383,7 @@ function StellarSwap() {
   const btcHeld = useBtcHeld()
   const [btcOn, setBtcOn] = useState(false)
   const [gnot, setGnot] = useState(() => new URLSearchParams(location.search).get('from')?.toUpperCase() === 'GNOT')
+  const [injIn, setInjIn] = useState(() => new URLSearchParams(location.search).get('from')?.toUpperCase() === 'INJ')
   const [makeBtc, setMakeBtc] = useState<BridgeDestination | null>(null)
   const rate = useNgnRate()
   // The bridge's list says which Solana mint the chosen coin is.
@@ -389,16 +400,17 @@ function StellarSwap() {
   const [oneTap, setOneTap] = useState(() => /^xc_[\w-]+$/.exec(new URLSearchParams(location.search).get('follow') ?? '')?.[0] ?? null)
   const [circleSwap, setCircleSwap] = useState(openCircleSwap)
   /** The network Circle can take it to, and the most it takes; null when that route is off for the coin picked. */
-  const [circleTo, setCircleTo] = useState<{ id: string; max: number } | null>(null)
+  const [circleTo, setCircleTo] = useState<{ id: string; max: number; by: string } | null>(null)
   /** The Circle route's fees, when that is the route shown. */
   const [viaCircle, setViaCircle] = useState<{ fee: string; total: string } | null>(null)
   useEffect(() => {
     setCircleTo(null)
-    if (!dest?.own || !Object.values(ONECLICK_CHAIN).includes(dest.chain)) return
+    const inj = dest?.chain === 'injective'
+    if (!dest || (!inj && (!dest.own || !Object.values(ONECLICK_CHAIN).includes(dest.chain)))) return
     let live = true
     crossChain.routes().then((r) => {
-      const route = r.routes.find((x) => x.protocol === 'cctp' && x.from === 'stellar' && ONECLICK_CHAIN[x.to] === dest.chain && x.swapsTo === dest.symbol && x.available)
-      if (live && route?.limits) setCircleTo({ id: route.to, max: route.limits.maxUsdc })
+      const route = r.routes.find((x) => x.protocol === 'cctp' && x.from === 'stellar' && (inj ? x.to === 'injective' : ONECLICK_CHAIN[x.to] === dest.chain) && x.swapsTo === dest.symbol && x.available)
+      if (live && route?.limits) setCircleTo({ id: route.to, max: route.limits.maxUsdc, by: route.swapsBy ?? 'KyberSwap' })
     }, () => {})
     return () => {
       live = false
@@ -408,6 +420,8 @@ function StellarSwap() {
   const myStarknet = (useStarknetState().state as { address?: string } | null)?.address ?? null
   const onOther = async (d: BridgeDestination) => {
     setPicking(null)
+    // Only USDC goes to Injective.
+    if (d.chain === 'injective') setFrom('USDC')
     const r = await ownAddressFor(d.chain, { solana: mySolana, sui: suiHome?.address, starknet: myStarknet }).catch(() => null)
     if (r === 'needBtc') return setMakeBtc(d)
     if (r) return setDest({ ...r, assetId: d.assetId, symbol: d.symbol, chainName: d.chainName, own: true })
@@ -484,11 +498,14 @@ function StellarSwap() {
     return { amountOut: q.out, minOut: q.minOut, price: Number(q.out) / Number(amount), fee: q.fee?.amount ?? '0', feeBps: 20, network: 'starknet', quoteId: q.quoteId }
   }
 
+  /** An Injective address in its 0x form: `inj1…` is the same account. Null while what is typed is not one. */
+  const injTo = dest?.chain === 'injective' ? injectiveAddress(dest.to) : null
+  const badInj = dest?.chain === 'injective' && !!dest.to && !injTo
   // Into another chain: the bridge's price as the amount changes (a price only: no order is made).
   useEffect(() => {
     setCrossQuote(null)
     const me = myAddress()
-    if (!dest || !dest.to || !valid || !me) return
+    if (!dest || !dest.to || badInj || !valid || !me) return
     setBusy(true)
     let live = true
     const circle = from === 'USDC' && !su && !sn && Number(amount) >= CIRCLE_SWAP_FROM && Number(amount) <= (circleTo?.max ?? 0) && /^\d+(\.\d{1,6})?$/.test(amount) ? circleTo : null
@@ -496,6 +513,12 @@ function StellarSwap() {
       const byBridge = () => bridge.preview(me, { from: su ? 'sui' : sn ? 'starknet' : 'stellar', asset: from, amount, destAsset: dest.assetId, recipient: dest.to }).then((r) => ({ q: r.preview, circle: null }))
       // Circle is quicker, so it is used unless the bridge gives over 1% more for the same money. With one price missing, the other is used.
       const best = async () => {
+        if (dest.chain === 'injective') {
+          if (from !== 'USDC') throw new Error('Only USDC can be swapped to INJ. Pick USDC to pay with.')
+          if (!circle) throw new Error(circleTo ? `Swap between ${CIRCLE_SWAP_FROM} and ${circleTo.max.toLocaleString()} USDC, with up to 6 decimals.` : 'Checking the route to Injective…')
+          const c = await crossChain.swapQuote(circle.id, amount)
+          return { q: { amountOut: c.amountOut, minOut: c.minOut, timeEstimateSecs: null }, circle: { fee: c.fee, total: c.total } }
+        }
         if (!circle) return byBridge()
         const [b, c] = await Promise.allSettled([byBridge(), crossChain.swapQuote(circle.id, amount)])
         if (c.status === 'rejected' || (b.status === 'fulfilled' && Number(b.value.q.amountOut) / (Number(amount) * 1.003 + 0.09) > (1.01 * Number(c.value.amountOut)) / Number(c.value.total))) return b.status === 'fulfilled' ? b.value : Promise.reject(b.reason)
@@ -510,7 +533,7 @@ function StellarSwap() {
       live = false
       clearTimeout(t)
     }
-  }, [dest, valid, amount, from, su, sn, nonce, circleTo])
+  }, [dest, badInj, valid, amount, from, su, sn, nonce, circleTo])
   useEffect(() => {
     if (!valid || dest) return (setQuote(null), setErr(''), setBusy(false))
     setBusy(true)
@@ -564,10 +587,11 @@ function StellarSwap() {
       const asset = from
       if (viaCircle && circleTo) {
         if (!crossQuote) return
-        const r = await crossChain.create(address, { to: circleTo.id, recipient: dest.to, amount, swap: { minOut: crossQuote.minOut } })
-        // It must be for your own wallet there, for this amount, at the least shown and no dearer than shown (gas moves by a cent or two).
+        const recipient = injTo ?? dest.to
+        const r = await crossChain.create(address, { to: circleTo.id, recipient, amount, swap: { minOut: crossQuote.minOut } })
+        // It must be for that address, for this amount, at the least shown and no dearer than shown (gas moves by a cent or two).
         const { transfer: t } = r
-        if (t.recipient.toLowerCase() !== dest.to.toLowerCase() || Number(t.amount) !== Number(amount) || t.swap?.asset !== dest.symbol || Number(t.swap.minOut) < Number(crossQuote.minOut) || Number(t.fee) > Number(viaCircle.fee) * 1.25 + 0.05) throw new Error('The transfer does not match this swap. Nothing was signed.')
+        if (t.recipient.toLowerCase() !== recipient.toLowerCase() || Number(t.amount) !== Number(amount) || t.swap?.asset !== dest.symbol || Number(t.swap.minOut) < Number(crossQuote.minOut) || Number(t.fee) > Number(viaCircle.fee) * 1.25 + 0.05) throw new Error('The transfer does not match this swap. Nothing was signed.')
         toast.info(`About ${outText} ${dest.symbol} on ${dest.chainName}`, `You pay ${r.action.type === 'transfer' ? r.action.amount : viaCircle.total} USDC with the fees. Review the payment next.`)
         const sent = await reviewStellar(r.action, { requestId: r.requestId })
         if (!sent) return
@@ -625,15 +649,16 @@ function StellarSwap() {
       {picking && (
         <TokenSheet
           side={picking}
-          current={gnot ? 'GNOT' : btcOn ? 'BTC' : heldOn ? heldKey(heldOn) : picking === 'pay' ? from : to}
+          current={injIn ? 'INJ' : gnot ? 'GNOT' : btcOn ? 'BTC' : heldOn ? heldKey(heldOn) : picking === 'pay' ? from : to}
           tokens={tokens}
           held={held}
-          onHeld={(c) => (setPicking(null), setGnot(false), setBtcOn(false), setHeldOn(c))}
+          onInj={() => (setPicking(null), setGnot(false), setHeldOn(null), setBtcOn(false), setInjIn(true))}
+          onHeld={(c) => (setPicking(null), setInjIn(false), setGnot(false), setBtcOn(false), setHeldOn(c))}
           btcHeld={btcHeld}
-          onBtc={() => (setPicking(null), setGnot(false), setHeldOn(null), setBtcOn(true))}
-          onPick={(a) => (setGnot(false), setHeldOn(null), setBtcOn(false), pick(picking, a))}
+          onBtc={() => (setPicking(null), setInjIn(false), setGnot(false), setHeldOn(null), setBtcOn(true))}
+          onPick={(a) => (setInjIn(false), setGnot(false), setHeldOn(null), setBtcOn(false), pick(picking, a))}
           onOther={onOther}
-          onGnot={() => (setPicking(null), setHeldOn(null), setBtcOn(false), setGnot(true))}
+          onGnot={() => (setPicking(null), setInjIn(false), setHeldOn(null), setBtcOn(false), setGnot(true))}
           onClose={() => setPicking(null)}
         />
       )}
@@ -656,6 +681,13 @@ function StellarSwap() {
   if (circleSwap) return <CircleSwap key={circleSwap} id={circleSwap} onDone={() => (setCircleSwap(null), reload())} />
   if (oneTap) return <OneTapSwap key={oneTap} id={oneTap} onDone={() => (setOneTap(null), reload())} />
   if (crossing) return <BridgedOut key={crossing.id} first={crossing} onDone={() => (setCrossing(null), reload())} />
+  if (injIn)
+    return (
+      <>
+        {sheet}
+        <InjSwap onPick={() => setPicking('pay')} />
+      </>
+    )
   if (gnot)
     return (
       <>
@@ -707,21 +739,9 @@ function StellarSwap() {
             balance={dest ? undefined : side?.[to]}
             value={
               dest ? (
-                dest.own || dest.to ? (
-                  <span className={cx('min-w-0 flex-1 truncate font-display font-semibold tracking-tight', outText.length > 10 ? 'text-2xl' : outText.length > 6 ? 'text-3xl' : outText.length > 4 ? 'text-4xl' : 'text-6xl', !crossQuote && 'text-faint')}>
-                    {busy && !crossQuote ? <Skeleton className="inline-block h-12 w-40 align-middle" /> : outText}
-                  </span>
-                ) : (
-                  <input
-                    value={dest.to}
-                    onChange={(e) => setDest({ ...dest, to: e.target.value.trim() })}
-                    placeholder={`Paste a ${dest.chainName} address`}
-                    aria-label={`Address on ${dest.chainName}`}
-                    autoCapitalize="off"
-                    spellCheck={false}
-                    className="min-w-0 flex-1 bg-transparent text-sm focus:outline-none"
-                  />
-                )
+                <span className={cx('min-w-0 flex-1 truncate font-display font-semibold tracking-tight', outText.length > 10 ? 'text-2xl' : outText.length > 6 ? 'text-3xl' : outText.length > 4 ? 'text-4xl' : 'text-6xl', !crossQuote && 'text-faint')}>
+                  {busy && !crossQuote ? <Skeleton className="inline-block h-12 w-40 align-middle" /> : outText}
+                </span>
               ) : (
               <span className={cx('min-w-0 flex-1 truncate font-display text-6xl font-semibold tracking-tight', !quote && 'text-faint')}>
                 <AnimatePresence mode="popLayout">
@@ -738,9 +758,25 @@ function StellarSwap() {
               <SellCheckCard key={dest.assetId} token={{ mint: mints[dest.assetId]!, amount: Number(crossQuote.amountOut), symbol: dest.symbol }} money={(n) => fmtNgn(n * rate)} what="if you sold what you receive straight back" />
             </div>
           )}
+          {dest && !dest.own && (
+            <label className="mt-4 block">
+              <span className="text-sm text-dim">{dest.symbol} goes to</span>
+              <input
+                value={dest.to}
+                onChange={(e) => setDest({ ...dest, to: e.target.value.trim() })}
+                placeholder={dest.chain === 'injective' ? 'inj1… or 0x…' : `Paste a ${dest.chainName} address`}
+                aria-label={`Address on ${dest.chainName}`}
+                autoCapitalize="off"
+                autoCorrect="off"
+                spellCheck={false}
+                className="mt-1.5 h-12 w-full rounded-xl border border-line bg-raise px-3.5 text-sm outline-none focus:border-line-strong"
+              />
+            </label>
+          )}
+          {badInj && <p className="mt-4 rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">That is not an Injective address. It starts with inj1, or is 0x and 40 characters. Check it for a typing mistake.</p>}
           {err && <p className="mt-4 rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">{err}</p>}
           {over && <p className="mt-4 rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">{keepsFee ? `Keep a little ${from} for the fee: swap at most ${most} ${from}.` : `You have ${have} ${from}.`}</p>}
-          <Button variant="primary" disabled={sending} why={!(Number(amount) > 0) ? 'Enter an amount.' : over ? (keepsFee ? `Keep a little ${from} for the fee: swap at most ${most}.` : `You have ${have} ${from}.`) : dest && !dest.to ? `Paste a ${dest.chainName} address.` : dest ? (crossQuote ? null : err || 'Getting a price…') : !quote ? err || 'Getting a price…' : null} onClick={go} className="mt-6 h-13 w-full text-base">
+          <Button variant="primary" disabled={sending} why={!(Number(amount) > 0) ? 'Enter an amount.' : over ? (keepsFee ? `Keep a little ${from} for the fee: swap at most ${most}.` : `You have ${have} ${from}.`) : dest && (!dest.to || badInj) ? `Paste a ${dest.chainName} address.` : dest ? (crossQuote ? null : err || 'Getting a price…') : !quote ? err || 'Getting a price…' : null} onClick={go} className="mt-6 h-13 w-full text-base">
             {sending ? 'Working…' : 'Review swap'}
           </Button>
           {dest && !dest.own && (
@@ -801,7 +837,7 @@ function StellarSwap() {
             ? [
                 ['Rate', crossQuote && Number(amount) > 0 ? `1 ${from} = ${Number((Number(crossQuote.amountOut) / Number(amount)).toPrecision(4)).toLocaleString(undefined, { maximumFractionDigits: 8 })} ${dest.symbol}` : '—'],
                 ['Minimum received', crossQuote ? `${Number(Number(crossQuote.minOut).toPrecision(4)).toLocaleString(undefined, { maximumFractionDigits: 8 })} ${dest.symbol}` : '—'],
-                ['Route', viaCircle ? `USDC → Circle → KyberSwap → ${dest.symbol} on ${dest.chainName}` : `${from} → bridge → ${dest.symbol} on ${dest.chainName}`],
+                ['Route', viaCircle ? `USDC → Circle → ${circleTo?.by ?? 'KyberSwap'} → ${dest.symbol} on ${dest.chainName}` : `${from} → bridge → ${dest.symbol} on ${dest.chainName}`],
                 ['Arrives in', viaCircle ? 'Usually one to three minutes' : `Usually ${bridgeWait(dest.chain)}`],
                 ...(viaCircle ? [['Fees', `${viaCircle.fee} USDC, network fees included`], ['You pay in all', `${viaCircle.total} USDC`], ['If it can’t be done', 'Everything you paid comes back to this balance']] : [['Network fee', 'Included in the price above']]),
               ]

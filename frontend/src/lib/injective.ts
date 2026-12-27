@@ -10,3 +10,6 @@ export function evmFromInj(text: string): string | null {
   const bytes = bech32.fromWordsUnsafe(d.words)
   return bytes?.length === 20 ? `0x${[...bytes].map((b) => b.toString(16).padStart(2, '0')).join('')}` : null
 }
+
+/** The 0x form of an Injective address in either spelling, or null when it is not one. */
+export const injectiveAddress = (text: string) => evmFromInj(text) ?? (/^0x[0-9a-fA-F]{40}$/.test(text.trim()) ? text.trim() : null)

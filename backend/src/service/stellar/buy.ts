@@ -16,6 +16,8 @@
  *      refunded by bridge.ts to the same Stellar account.
  *   5. Completed only once the destination chain shows the token reaching the recipient (verifyTick).
  *
+ * Injective (USDC and INJ) goes by Circle instead, to an address the buyer gives: buy-injective.ts.
+ *
  * USDC on Sui skips the bridge: Linq pays it on Sui (../sui/buy-direct.ts). Linq settles on Stellar and Sui only; its
  * other chain flags are refused (unsupported_chain).
  */
@@ -38,6 +40,9 @@ import { CHAINS, bridgeOff, catalog, oc, refundTo } from './bridge'
 import { onrampRate } from './onramp'
 import { suiDirect } from '../sui/buy-direct'
 import { swapFeeOn } from './wallet'
+import { publicTransfer } from '../cctp/transfers'
+import { deliverInjective, injectiveBuys, injectiveQuote, onInjective } from './buy-injective'
+import { injectiveAddress } from '../injective-address'
 
 /** NEAR Intents chain → the Klyro EVM wallet network, for the chains Klyro's EVM wallet runs on. */
 const EVM_NET: Record<string, string> = { eth: 'ethereum', base: 'base', monad: 'monad' }
@@ -58,6 +63,8 @@ export interface BuyDestination {
   token: string | null
   recipient: string
   priceUsd: number | null
+  /** The buyer types the address: Klyro has no account of theirs there. */
+  typed?: boolean
 }
 
 /** Null when buying other tokens is available, else why not. */
@@ -109,7 +116,7 @@ export async function buyDestinations(ctx: Ctx, address: string): Promise<BuyDes
     .sort((a, b) => a.chainName.localeCompare(b.chainName) || a.symbol.localeCompare(b.symbol))
   // XLM on Stellar: not a bridge route. Klyro swaps the USDC for it on Soroswap, from the paymaster, and sends it to the account.
   const xlm: BuyDestination[] = stellarNet(ctx) ? [{ assetId: XLM_ASSET, chain: 'stellar', chainName: 'Stellar', symbol: 'XLM', decimals: 7, token: null, recipient: address, priceUsd: null }] : []
-  return [...listed, ...xlm]
+  return [...listed, ...injectiveBuys(ctx), ...xlm]
 }
 
 /** The Bitcoin address this person registered, or null. */
@@ -191,10 +198,10 @@ export function minNgn(ctx: Ctx, rate: number, bridgeIn: bigint) {
   return Math.ceil((usdc * rate * 1.02) / 100) * 100
 }
 
-/** XLM and Bitcoin purchases are new routes: until they have a track record, one order may be at most BUY_NEW_ROUTE_MAX_NGN. Null for other tokens. */
+/** XLM, Bitcoin and Injective purchases are new routes: until they have a track record, one order may be at most BUY_NEW_ROUTE_MAX_NGN. Null for other tokens. */
 export function routeCapNgn(ctx: Ctx, d: { assetId: string; chain: string }) {
   const max = ctx.cfg.BUY_NEW_ROUTE_MAX_NGN
-  return (d.assetId === XLM_ASSET || d.chain === 'btc') && max > 0 ? max : null
+  return (d.assetId === XLM_ASSET || d.chain === 'btc' || onInjective(d.assetId)) && max > 0 ? max : null
 }
 
 export function assertRouteCap(ctx: Ctx, d: { assetId: string; chain: string }, amountNgn: number) {
@@ -204,9 +211,11 @@ export function assertRouteCap(ctx: Ctx, d: { assetId: string; chain: string }, 
   }
 }
 
-export async function findDestination(ctx: Ctx, address: string, assetId: string) {
+/** `recipient` is used only where the buyer types the address; anywhere else it is always their own account. */
+export async function findDestination(ctx: Ctx, address: string, assetId: string, recipient?: string) {
   const d = (await buyDestinations(ctx, address)).find((x) => x.assetId === assetId)
   if (!d) throw bad('Klyro cannot deliver that token to your account right now.', 'unsupported_destination')
+  if (d.typed && recipient) return { ...d, recipient: injectiveAddress(recipient) as string }
   return d
 }
 
@@ -220,8 +229,8 @@ async function xlmSwapQuote(n: StellarDeployment, amountIn: bigint) {
 }
 
 /** What ₦amount buys of a token, delivered to the buyer's account there. Nothing is ordered. */
-export async function buyQuote(ctx: Ctx, address: string, amountNgn: number, assetId: string) {
-  const d = await findDestination(ctx, address, assetId)
+export async function buyQuote(ctx: Ctx, address: string, amountNgn: number, assetId: string, recipient?: string) {
+  const d = await findDestination(ctx, address, assetId, recipient)
   assertRouteCap(ctx, d, amountNgn)
   return quoteTo(ctx, d, amountNgn)
 }
@@ -244,6 +253,19 @@ export async function quoteTo(ctx: Ctx, d: BuyDestination, amountNgn: number) {
       expectedOut: fromUnits(x.out),
       minOut: fromUnits(x.min),
       timeEstimateSecs: 600,
+      to: { chain: d.chain, chainName: d.chainName, symbol: d.symbol, recipient: d.recipient },
+    }
+  }
+  if (onInjective(d.assetId)) {
+    const q = await injectiveQuote(ctx, d.assetId, s.usdc - s.onrampFee)
+    return {
+      amountNgn,
+      rate: s.rate,
+      usdc: fromUnits(s.usdc),
+      fees: { klyroUsdc: fromUnits(s.onrampFee + q.fee - q.network), bridgeUsdc: fromUnits(q.network) },
+      expectedOut: fmt(q.out.toString(), d.decimals),
+      minOut: fmt(q.min.toString(), d.decimals),
+      timeEstimateSecs: 780,
       to: { chain: d.chain, chainName: d.chainName, symbol: d.symbol, recipient: d.recipient },
     }
   }
@@ -296,6 +318,7 @@ export async function bridgeOut(ctx: Ctx, n: StellarDeployment, o: Record<string
   const bf = buyBridgeFee(ctx, o.deliver_usdc)
   const amountIn = deliver - (bf ? toUnits(bf) : 0n)
   if (o.dest_asset === XLM_ASSET) return deliverXlm(ctx, n, o, usdcSac, deliver)
+  if (onInjective(o.dest_asset)) return byCircle(ctx, n, o, usdcSac, deliver)
   let q: Awaited<ReturnType<typeof ocQuote>> | null = null
   let payTo = ''
   try {
@@ -331,6 +354,22 @@ export async function bridgeOut(ctx: Ctx, n: StellarDeployment, o: Record<string
     ctx.log.error({ order: o.id, err: (e as Error).message }, 'buy: paying the bridge failed')
     return done.rows[0]
   }
+}
+
+/** Injective: handed to Circle's road, which follows itself to the end or pays the buyer back. Refused before it starts: USDC on Stellar. */
+async function byCircle(ctx: Ctx, n: StellarDeployment, o: Record<string, any>, usdcSac: string, deliver: bigint) {
+  let t: Record<string, any>
+  try {
+    t = await deliverInjective(ctx, n, o, deliver)
+  } catch (e) {
+    ctx.log.warn({ order: o.id, err: (e as Error).message }, 'buy: Injective route not started')
+    // A transfer that exists may have moved the money: it is taken up again as it is, never paid a second way.
+    const begun = await ctx.db.query('select 1 from cctp_transfers where request_id = $1', [`buy:${o.id}`])
+    if (begun.rows.length) return o
+    return usdcInstead(ctx, n, o, usdcSac, deliver, `${o.dest_symbol} could not be delivered on Injective when your naira arrived, so it was delivered as USDC in your Stellar account.`)
+  }
+  const done = await ctx.db.query(`update onramp_orders set status = 'delivered', delivered_tx = $2, error = null, updated_at = now() where id = $1 returning *`, [o.id, t.burn_tx ?? t.refund_tx ?? t.id])
+  return done.rows[0]
 }
 
 /** The buyer still gets their dollars: USDC to their Stellar account, with `note` saying why. A failure here is left for a person. */
@@ -488,7 +527,7 @@ export async function buyVerifyTick(ctx: Ctx) {
 export type BuyStage = 'AWAITING_DEPOSIT' | 'PROCESSING' | 'SETTLING' | 'COMPLETED' | 'REFUNDED' | 'FAILED'
 
 /** One status for the whole purchase, from the naira order and (if any) its bridge. */
-export function buyStage(o: Record<string, any>, b: Record<string, any> | null): BuyStage {
+export function buyStage(o: Record<string, any>, b: Record<string, any> | null, t: Record<string, any> | null = null): BuyStage {
   switch (o.status) {
     case 'awaiting_payment':
       return 'AWAITING_DEPOSIT'
@@ -502,6 +541,8 @@ export function buyStage(o: Record<string, any>, b: Record<string, any> | null):
     case 'expired':
       return 'FAILED'
   }
+  // Over Circle to Injective: that transfer says how it ended.
+  if (t) return t.status === 'completed' ? 'COMPLETED' : t.status === 'refunded' ? 'REFUNDED' : 'SETTLING'
   // Delivered: to Stellar directly (done), or handed to the bridge.
   if (!o.dest_asset || !b) return o.dest_asset && o.delivered_tx === 'bridging' ? 'PROCESSING' : 'COMPLETED'
   if (b.status === 'success') return b.dest_verified_at ? 'COMPLETED' : 'SETTLING'
@@ -511,23 +552,24 @@ export function buyStage(o: Record<string, any>, b: Record<string, any> | null):
 }
 
 /** A purchase as the buyer sees it. */
-export function publicBuy(o: Record<string, any>, b: Record<string, any> | null) {
+export function publicBuy(o: Record<string, any>, b: Record<string, any> | null, t: Record<string, any> | null = null) {
+  const x = t ? publicTransfer(t) : null
   // An XLM purchase whose swap could not run was delivered as USDC, with a note saying so.
-  const gotUsdcInstead = !b && o.dest_asset === XLM_ASSET && o.status === 'delivered' && !o.delivered_amount
+  const gotUsdcInstead = !b && !t && (o.dest_asset === XLM_ASSET || onInjective(o.dest_asset)) && o.status === 'delivered' && !o.delivered_amount
   return {
     id: o.id,
-    stage: buyStage(o, b),
+    stage: buyStage(o, b, t),
     amountNgn: o.amount_ngn,
     usdc: o.deliver_usdc,
     payTo: { bank: o.pay_bank, accountNumber: o.pay_account, accountName: o.pay_account_name },
     expiresAt: o.expires_at,
     to: o.dest_asset
-      ? { chain: o.dest_chain, chainName: o.dest_chain === 'stellar' ? 'Stellar' : (CHAINS[o.dest_chain]?.name ?? o.dest_chain), symbol: gotUsdcInstead ? 'USDC' : o.dest_symbol, recipient: o.dest_recipient }
+      ? { chain: o.dest_chain, chainName: o.dest_chain === 'stellar' ? 'Stellar' : o.dest_chain === 'injective' ? 'Injective' : (CHAINS[o.dest_chain]?.name ?? o.dest_chain), symbol: gotUsdcInstead ? 'USDC' : o.dest_symbol, recipient: o.dest_recipient }
       : { chain: 'stellar', chainName: 'Stellar', symbol: 'USDC', recipient: o.address },
-    expectedOut: b ? fmt(b.amount_out, b.dest_decimals) : gotUsdcInstead ? o.deliver_usdc : (o.delivered_amount ?? (o.dest_asset && !o.settle_address ? null : o.deliver_usdc)),
-    destTx: b?.dest_tx ?? (o.settle_address && o.status === 'delivered' ? o.delivered_tx : null),
-    refund: b?.refund_amount ? { usdc: fromUnits(BigInt(b.refund_amount)), tx: b.refund_tx } : null,
-    note: o.error ?? b?.error ?? null,
+    expectedOut: x ? (x.swap ? (x.swap.out ?? x.swap.minOut) : (x.received ?? x.amount)) : b ? fmt(b.amount_out, b.dest_decimals) : gotUsdcInstead ? o.deliver_usdc : (o.delivered_amount ?? (o.dest_asset && !o.settle_address ? null : o.deliver_usdc)),
+    destTx: t?.swap_tx ?? t?.mint_tx ?? b?.dest_tx ?? (o.settle_address && o.status === 'delivered' ? o.delivered_tx : null),
+    refund: x ? (x.refund ? { usdc: x.refund.amount, tx: x.refund.tx } : null) : b?.refund_amount ? { usdc: fromUnits(BigInt(b.refund_amount)), tx: b.refund_tx } : null,
+    note: o.error ?? b?.error ?? (t?.status === 'completed' ? null : t?.error) ?? null,
     createdAt: o.created_at,
   }
 }

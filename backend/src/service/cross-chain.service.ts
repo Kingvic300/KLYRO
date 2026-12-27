@@ -5,6 +5,7 @@ import { InjectCtx } from '../configuration/ctx'
 import { notFound } from '../exception/errors'
 import { rateLimit } from '../utils/ratelimit'
 import { createTransfer, networkFee, networks, publicTransfer, routeFor, routes, swapQuote } from './cctp/transfers'
+import { injectiveIn } from './cctp/injective-in'
 import { stellarNet } from './stellar/net'
 import { EVM_CHAINS, type EvmChain } from '../gateway/base'
 import { cached } from '../gateway/market'
@@ -41,8 +42,13 @@ export class CrossChainService {
     return createTransfer(this.ctx, address, b)
   }
 
+  injective(address: string) {
+    return injectiveIn(this.ctx, address)
+  }
+
+  /** A naira purchase's transfer is shown with the purchase, not here as well. */
   async list(address: string) {
-    const { rows } = await this.ctx.db.query('select * from cctp_transfers where address = $1 order by created_at desc limit 50', [address])
+    const { rows } = await this.ctx.db.query(`select * from cctp_transfers where address = $1 and request_id not like 'buy:%' order by created_at desc limit 50`, [address])
     return { items: rows.map((r) => publicTransfer(r, stellarNet(this.ctx))) }
   }
 

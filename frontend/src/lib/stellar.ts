@@ -758,8 +758,9 @@ export interface BridgeOrder {
   createdAt: string
 }
 export interface CrossChainRoute {
-  /** The network's own coin, when USDC sent this way can become it on arrival. */
+  /** The network's own coin, when USDC sent this way can become it on arrival, and the exchange that swaps it. */
   swapsTo?: string | null
+  swapsBy?: string | null
   from: string
   to: string
   token: 'USDC'
@@ -849,7 +850,18 @@ export const receiveCrypto = {
 }
 
 /** Cross-chain USDC by Circle CCTP (Stellar → Base), through Klyro. */
+/** This account's address on Injective, and what is happening to the INJ sent there. */
+export interface InjectiveIn {
+  address: string
+  evmAddress: string
+  minInj: string
+  gasKeptInj: string
+  usdcPerInj: string | null
+  fees: { bps: number; flatUsdc: number }
+  swaps: { id: string; inj: string; stage: 'swapping' | 'moving' | 'done'; usdc: string | null; fee: string | null; note: string | null; createdAt: string }[]
+}
 export const crossChain = {
+  injective: (address: string) => call<InjectiveIn>('POST', `/v1/stellar/accounts/${address}/cross-chain/injective`, {}, true),
   routes: () => call<{ routes: CrossChainRoute[] }>('GET', '/v1/cross-chain/routes'),
   fee: (to: string) => call<{ to: string; networkFee: string; feeBps: number }>('GET', `/v1/cross-chain/fee?to=${to}`),
   /** USDC into that network's own coin, delivered there: the price and every fee, paid on top of `amount`. */
@@ -933,7 +945,7 @@ export const onramp = {
 }
 
 /** A token Klyro can buy with naira and deliver to your own account on its chain. */
-export interface BuyDestination { assetId: string; chain: string; chainName: string; symbol: string; decimals: number; recipient: string }
+export interface BuyDestination { assetId: string; chain: string; chainName: string; symbol: string; decimals: number; recipient: string; /** Klyro has no account of theirs there: the buyer types the address. */ typed?: boolean }
 export type BuyStage = 'AWAITING_DEPOSIT' | 'PROCESSING' | 'SETTLING' | 'COMPLETED' | 'REFUNDED' | 'FAILED'
 export interface BuyOrder {
   id: string
@@ -971,9 +983,9 @@ export const btc = {
 /** Buy any token with naira (₦ → Linq → USDC → NEAR Intents → your account there). */
 export const buy = {
   options: (address: string) => call<{ enabled: boolean; reason?: string; minNgn?: number; maxNgn?: number; destinations: BuyDestination[] }>('GET', `/v1/stellar/accounts/${address}/buy/options`, undefined, true),
-  quote: (address: string, amountNgn: number, destAsset: string) =>
-    call<{ amountNgn: number; rate: number; usdc: string; fees: { klyroUsdc: string; bridgeUsdc: string }; expectedOut: string; minOut: string; timeEstimateSecs: number; to: { chain: string; chainName: string; symbol: string; recipient: string } }>('POST', `/v1/stellar/accounts/${address}/buy/quote`, { amountNgn, destAsset }, true),
-  create: (address: string, amountNgn: number, destAsset: string) => call<{ order: BuyOrder }>('POST', `/v1/stellar/accounts/${address}/buy`, { amountNgn, destAsset }, true),
+  quote: (address: string, amountNgn: number, destAsset: string, recipient?: string) =>
+    call<{ amountNgn: number; rate: number; usdc: string; fees: { klyroUsdc: string; bridgeUsdc: string }; expectedOut: string; minOut: string; timeEstimateSecs: number; to: { chain: string; chainName: string; symbol: string; recipient: string } }>('POST', `/v1/stellar/accounts/${address}/buy/quote`, { amountNgn, destAsset, recipient }, true),
+  create: (address: string, amountNgn: number, destAsset: string, recipient?: string) => call<{ order: BuyOrder }>('POST', `/v1/stellar/accounts/${address}/buy`, { amountNgn, destAsset, recipient }, true),
   list: (address: string) => call<{ items: BuyOrder[] }>('GET', `/v1/stellar/accounts/${address}/buy`, undefined, true),
 }
 

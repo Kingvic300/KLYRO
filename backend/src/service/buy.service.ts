@@ -10,6 +10,8 @@ import { onrampOff, openOrder, refresh } from './stellar/onramp'
 import { btcDepositSent } from './stellar/bridge-in'
 import { btcBalance, btcBroadcast, btcSpendsFrom, btcFees, btcOff, btcSendFee, btcUtxos, validBtcAddress } from '../gateway/btc'
 import { identityOf } from './identity.service'
+import { injectiveTransfer } from './stellar/buy-injective'
+import { injectiveAddress } from './injective-address'
 import { assertRouteCap, btcAddressOf, buyDestinations, buyOff, buyQuote, findDestination, publicBuy } from './stellar/buy'
 
 /** Buy any token with naira: options, a quote, the order, and its one status (service/stellar/buy.ts). */
@@ -35,19 +37,20 @@ export class BuyService {
     const ctx = this.ctx
     this.on()
     await rateLimit(ctx.redis, `buy:q:${address}`, 60, 3600)
-    const i = body(z.object({ amountNgn: z.number().min(ctx.cfg.LINQ_ONRAMP_MIN_NGN).max(ctx.cfg.LINQ_ONRAMP_MAX_NGN), destAsset: z.string().max(200) }))
-    return buyQuote(ctx, address, i.amountNgn, i.destAsset)
+    const i = body(z.object({ amountNgn: z.number().min(ctx.cfg.LINQ_ONRAMP_MIN_NGN).max(ctx.cfg.LINQ_ONRAMP_MAX_NGN), destAsset: z.string().max(200), recipient: z.string().trim().max(100).optional() }))
+    return buyQuote(ctx, address, i.amountNgn, i.destAsset, i.recipient)
   }
 
   async create(address: string, body: Reader) {
     const ctx = this.ctx
     this.on()
     await rateLimit(ctx.redis, `onramp:q:${address}`, 10, 3600)
-    const i = body(z.object({ amountNgn: z.number().min(ctx.cfg.LINQ_ONRAMP_MIN_NGN).max(ctx.cfg.LINQ_ONRAMP_MAX_NGN), destAsset: z.string().max(200) }))
+    const i = body(z.object({ amountNgn: z.number().min(ctx.cfg.LINQ_ONRAMP_MIN_NGN).max(ctx.cfg.LINQ_ONRAMP_MAX_NGN), destAsset: z.string().max(200), recipient: z.string().trim().max(100).optional() }))
     const cust = (await ctx.db.query('select customer_ref, verified_at from linq_customers where address = $1', [address])).rows[0]
     if (!cust?.verified_at) throw new ApiError(400, 'customer_not_verified', 'Verify your NIN before buying with naira.')
     // Checked before the order opens: the token must be deliverable to this account now.
-    const d = await findDestination(ctx, address, i.destAsset)
+    const d = await findDestination(ctx, address, i.destAsset, i.recipient)
+    if (d.typed) d.recipient = injectiveAddress(i.recipient ?? '')
     assertRouteCap(ctx, d, i.amountNgn)
     const row = await openOrder(ctx, { linqRef: cust.customer_ref, amountNgn: i.amountNgn, deliverTo: address, dest: d })
     await event(ctx, { address, kind: 'onramp', title: `Buying ${d.symbol} on ${d.chainName} with ₦${row.amount_ngn}`, detail: { orderId: row.id, chain: d.chain, symbol: d.symbol, recipient: d.recipient } })
@@ -56,10 +59,10 @@ export class BuyService {
 
   async list(address: string) {
     const { rows } = await this.ctx.db.query(
-      `select o.*, to_jsonb(b) as bridge from onramp_orders o left join bridge_orders b on b.id = o.bridge_id where o.address = $1 and o.app_id is null order by o.created_at desc limit 50`,
+      `select o.*, to_jsonb(b) as bridge, to_jsonb(t) as transfer from onramp_orders o left join bridge_orders b on b.id = o.bridge_id left join cctp_transfers t on t.request_id = 'buy:' || o.id where o.address = $1 and o.app_id is null order by o.created_at desc limit 50`,
       [address],
     )
-    return { items: rows.map((r) => publicBuy(r, r.bridge)) }
+    return { items: rows.map((r) => publicBuy(r, r.bridge, r.transfer)) }
   }
 
   async get(address: string, id: string) {
@@ -68,7 +71,7 @@ export class BuyService {
     if (!rows[0]) throw notFound()
     const o = onrampOff(ctx) ? rows[0] : await refresh(ctx, rows[0]).catch(() => rows[0])
     const b = o.bridge_id ? (await ctx.db.query('select * from bridge_orders where id = $1', [o.bridge_id])).rows[0] ?? null : null
-    return { order: publicBuy(o, b) }
+    return { order: publicBuy(o, b, await injectiveTransfer(ctx, o)) }
   }
 
   /** The Bitcoin address this account registered, and what is at it. */

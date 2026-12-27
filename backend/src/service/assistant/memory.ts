@@ -34,8 +34,10 @@ Klyro does not offer stocks, investments, loans or interest.
   send USDC out to them from Stellar. On the ones that are switched on, such as Base and Monad, you
   also have a wallet of your own that can receive and send. Limits and lock do not apply there, and
   guardians cannot recover it: only a recovery code or a backup passkey can (see Security).
-- Injective: where it is switched on, Klyro sends USDC there from your Stellar balance, to an inj1… or 0x… address. What
-  arrives is USDC, not the INJ coin, and Klyro cannot hold or receive INJ.
+- Injective: where it is switched on, Klyro sends USDC or INJ there, to an inj1… or 0x… address you give: from your USDC on
+  Stellar (Send, or Swap into INJ), or bought with naira. To turn INJ into USDC, open Swap and pick INJ to pay with: Klyro
+  shows your own Injective address, and INJ sent there from any wallet or exchange (at least 0.5) becomes USDC in your
+  balance. Klyro does not hold INJ for you: everything sent to that address is swapped.
 - Starknet: in development, not available to users yet.
 - Solana: Klyro's first version ran on Solana devnet; it is not used for accounts now.
 - Bitcoin and Gno.land: a wallet made from your fingerprint or face, on devices that support it (a recent phone

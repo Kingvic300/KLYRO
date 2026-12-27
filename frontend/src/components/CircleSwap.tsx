@@ -1,5 +1,5 @@
 /**
- * USDC swapped into the coin of an EVM network (ETH, MON and so on) through Circle and KyberSwap.
+ * USDC swapped into the coin of an EVM network (ETH, MON, INJ and so on) through Circle and an exchange there.
  * `OneTapSwap` follows one approved on the Swap page to the end: the coin lands, or everything paid comes back.
  * `CircleSwap` finishes one started before that, when it took two approvals: its USDC is in the person's own wallet there.
  */
@@ -188,7 +188,7 @@ export function OneTapSwap({ id, onDone }: { id: string; onDone: () => void }) {
         {t?.status === 'completed' ? (
           <>
             <p className="flex items-center gap-2 rounded-xl bg-mint/10 px-3.5 py-3 font-medium text-mint">
-              <CheckCircle2 className="size-5 shrink-0" /> {t.swap?.out ? show(t.swap.out) : `At least ${show(t.swap?.minOut ?? '0')}`} {coin} is in your {where} wallet.
+              <CheckCircle2 className="size-5 shrink-0" /> {t.swap?.out ? show(t.swap.out) : `At least ${show(t.swap?.minOut ?? '0')}`} {coin} is {t.to === 'injective' ? 'at the Injective address you gave' : `in your ${where} wallet`}.
             </p>
             {t.swap?.explorer && (
               <a href={t.swap.explorer} target="_blank" rel="noreferrer" className="text-dim underline underline-offset-4 hover:text-fg">

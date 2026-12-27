@@ -3,7 +3,7 @@
  *
  * The person pays Klyro once. Circle mints the USDC to Klyro's relayer on that network (transfers.ts), and from there:
  *
- *   swapping     the relayer swaps exactly that USDC through KyberSwap, which pays the coin straight to the person's address:
+ *   swapping     the relayer swaps exactly that USDC through KyberSwap (LI.FI on Injective), which pays the coin straight to the person's address:
  *                at least what they agreed to, or it reverts. A price that has dropped is tried again for a few minutes.
  *   returning    it can't be done: the USDC is burned back to Stellar.
  *   coming_back  Circle is confirming that; then it is minted to Klyro there.
@@ -13,11 +13,10 @@
  * once the first certainly failed, so no USDC is ever swapped or sent back twice. The relayer's USDC belongs to several people
  * at once: each step spends only what its own transfer minted.
  */
-import { KYBER_ROUTER } from '@klyro/sdk/verify/evm'
 import { formatUnits, type Hex } from 'viem'
 import type { Ctx } from '../../configuration/context'
 import { EVM_CCTP, type EvmChain, type EvmWallet, type Pending } from '../../gateway/base'
-import { kyberCallFor, kyberQuote } from '../../gateway/kyber'
+import { coinSwapCall } from '../../gateway/coin-swap'
 import { fromUnits, toUnits } from '../stellar/actions'
 import { refundToWallet } from '../stellar/deposits'
 import { event } from '../stellar/events'
@@ -98,10 +97,10 @@ async function swapIt(ctx: Ctx, w: EvmWallet, o: Row): Promise<Row | null> {
   if (Date.now() < new Date(o.swap_until).getTime())
     try {
       const chainId = w.contracts.chain.id
-      const data = await kyberCallFor(ctx, chainId, await kyberQuote(ctx, chainId, units), units, { from: w.address, to: o.swap_to as Hex, least })
-      if (data) {
-        await w.allow(KYBER_ROUTER, units)
-        await w.sendSaved({ to: KYBER_ROUTER, data }, saveFor(ctx, o))
+      const call = await coinSwapCall(ctx, chainId, units, { from: w.address, to: o.swap_to as Hex, least, key: o.id })
+      if (call) {
+        await w.allow(call.to, units)
+        await w.sendSaved(call, saveFor(ctx, o))
         return again(ctx, o.id)
       }
     } catch (e) {

@@ -12,6 +12,7 @@ import { buy, cashout, onramp, type BuyDestination, type BuyOrder, type OnrampOr
 import { DatePicker } from '../../components/DatePicker'
 import { Select } from '../../components/Select'
 import { Spin } from '../../components/Spin'
+import { injectiveAddress } from '../../lib/injective'
 import { BuyElsewhere } from '../../components/BuyElsewhere'
 
 const LABEL: Record<OnrampOrder['status'], string> = {
@@ -160,10 +161,10 @@ export function BuyFlow() {
       )}
       {landedToken && (
         <SuccessScreen
-          verb={`In your ${landedToken.to.chainName} wallet`}
+          verb={landedToken.to.chain === 'injective' ? 'Delivered on Injective' : `In your ${landedToken.to.chainName} wallet`}
           big={`+${landedToken.expectedOut ? +landedToken.expectedOut : ''} ${landedToken.to.symbol}`.replace('+ ', '+')}
           sub={`₦${Number(landedToken.amountNgn).toLocaleString('en-NG', { maximumFractionDigits: 2 })} from your bank`}
-          chip={{ label: 'To', name: `Your Klyro ${landedToken.to.chainName} wallet`, sub: `${landedToken.to.recipient.slice(0, 6)}…${landedToken.to.recipient.slice(-4)}`, icon: <Landmark className="size-4" /> }}
+          chip={{ label: 'To', name: landedToken.to.chain === 'injective' ? 'Your Injective address' : `Your Klyro ${landedToken.to.chainName} wallet`, sub: `${landedToken.to.recipient.slice(0, 6)}…${landedToken.to.recipient.slice(-4)}`, icon: <Landmark className="size-4" /> }}
           onDone={() => setLandedToken(null)}
         />
       )}
@@ -278,6 +279,9 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
     buy.options(address).then((o) => setDests(o.destinations), () => {})
   }, [address])
   const dest = dests.find((d) => d.assetId === want) ?? null
+  // Where Klyro has no account of theirs (Injective), the buyer says where it goes.
+  const [typedTo, setTypedTo] = useState('')
+  const sendTo = dest?.typed ? injectiveAddress(typedTo) : null
   const ngn = Number(amount)
   const usdc = opts.rate && ngn > 0 ? Math.floor((ngn / opts.rate) * 100) / 100 : null
   const fee = usdc !== null ? (usdc * opts.feeBps) / 10_000 : null
@@ -315,14 +319,14 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
   }, [address, dest, ngn, why])
 
   const go = async () => {
-    if (why || (dest && !quote)) {
+    if (why || (dest && !quote) || (dest?.typed && !sendTo)) {
       setTried(true)
       if (!opts.rate) onRetry()
       return
     }
     setBusy(true)
     try {
-      const r = dest ? await buy.create(address, ngn, dest.assetId) : await onramp.create(address, ngn)
+      const r = dest ? await buy.create(address, ngn, dest.assetId, sendTo ?? undefined) : await onramp.create(address, ngn)
       toast.info('Bank details ready', `Transfer ${naira(r.order.amountNgn)} to ${r.order.payTo.bank} before it expires.`)
       onOrder()
     } catch (e) {
@@ -335,7 +339,7 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
   return (
     <Panel label="Buy with naira" aside={<ShoppingCart className="size-3.5 text-dim" />}>
       <div className="space-y-3 p-5">
-        <p className="text-sm text-dim">Pay from any Nigerian bank. Pick what you want: dollars, or another token delivered straight to your Klyro wallet on its network.</p>
+        <p className="text-sm text-dim">Pay from any Nigerian bank. Pick what you want: dollars, or another token delivered straight to your wallet on its network.</p>
         <Field label="You pay" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} suffix="NGN" />
         <div className="flex flex-wrap gap-2">
           {[5_000, 20_000, 50_000, 100_000, 500_000, 1_000_000].filter((x) => x <= opts.maxNgn).map((x) => (
@@ -349,6 +353,23 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
             options={[{ value: USDC, symbol: 'USDC', chainName: 'Stellar' }, ...dests.map((d) => ({ value: d.assetId, symbol: d.symbol, chainName: d.chainName }))]}
             value={want}
             onChange={setWant}
+          />
+        )}
+        {dest?.typed && (
+          <Field
+            label={`Your ${dest.chainName} address`}
+            placeholder="inj1… or 0x…"
+            value={typedTo}
+            onChange={(e) => setTypedTo(e.target.value.trim())}
+            autoCapitalize="off"
+            spellCheck={false}
+            hint={
+              (typedTo || tried) && !sendTo ? (
+                <span className="text-bad">An address on Injective starts with inj1, or is 0x and 40 characters. Check it for a typing mistake.</span>
+              ) : (
+                `Klyro has no ${dest.chainName} account of yours, so it goes to this address. Use a wallet you control: an exchange that asks for a memo won't see it, and a wrong address can't be undone.`
+              )
+            }
           />
         )}
         <div className="flex items-baseline justify-between gap-3 rounded-2xl bg-raise/60 px-4 py-3">
@@ -368,7 +389,7 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
             <div className="flex justify-between gap-3"><dt className="text-dim">At least</dt><dd className="tabular-nums">{+quote.minOut} {dest.symbol}</dd></div>
             <div className="flex justify-between gap-3"><dt className="text-dim">Fees</dt><dd className="tabular-nums">≈ ${(Number(quote.fees.klyroUsdc) + Math.max(0, Number(quote.fees.bridgeUsdc))).toFixed(2)}</dd></div>
             <div className="flex justify-between gap-3"><dt className="text-dim">Arrives in</dt><dd>about {mins} min after your transfer</dd></div>
-            <div className="flex justify-between gap-3"><dt className="text-dim">Goes to</dt><dd className="truncate">Your Klyro {dest.chainName} wallet</dd></div>
+            <div className="flex justify-between gap-3"><dt className="text-dim">Goes to</dt><dd className="truncate">{dest.typed ? (sendTo ? `${typedTo.slice(0, 8)}…${typedTo.slice(-6)}` : 'The address you give') : `Your Klyro ${dest.chainName} wallet`}</dd></div>
           </dl>
         )}
         {dest && quoteErr && <p className="text-sm text-bad">{quoteErr}</p>}
@@ -378,7 +399,7 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
           </p>
         )}
         {why && (tried || !opts.rate || (ngn > 0 && why !== 'Enter how much naira you want to pay.')) && <p className={cx('text-sm', opts.rate ? 'text-bad' : 'text-dim')}>{why}</p>}
-        <Button variant="primary" className="w-full" disabled={busy || (!!dest && !why && !quote)} onClick={go}>
+        <Button variant="primary" className="w-full" disabled={busy || (!!dest && !why && (!quote || (dest.typed && !sendTo)))} onClick={go}>
           {busy ? 'Getting bank details…' : 'Get bank details'}
         </Button>
       </div>
@@ -501,7 +522,7 @@ function Confirming({ order, token, onBack }: { order: OnrampOrder; token?: BuyO
         STEPS[0],
         STEPS[1],
         { label: `Buying ${token.to.symbol} on ${token.to.chainName}`, done: token.stage === 'COMPLETED' ? (['delivered'] as OnrampOrder['status'][]) : [] },
-        { label: `${token.to.symbol} in your Klyro ${token.to.chainName} wallet`, done: token.stage === 'COMPLETED' ? (['delivered'] as OnrampOrder['status'][]) : [] },
+        { label: token.to.chain === 'injective' ? `${token.to.symbol} at your Injective address` : `${token.to.symbol} in your Klyro ${token.to.chainName} wallet`, done: token.stage === 'COMPLETED' ? (['delivered'] as OnrampOrder['status'][]) : [] },
       ]
     : STEPS
   const bad = ['failed', 'expired', 'refunding', 'refunded'].includes(order.status) || token?.stage === 'FAILED' || token?.stage === 'REFUNDED'

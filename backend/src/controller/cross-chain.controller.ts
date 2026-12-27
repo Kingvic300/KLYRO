@@ -48,6 +48,14 @@ export class WalletCrossChainController {
     return this.svc.list(wallet)
   }
 
+  /** This account's address on Injective: INJ sent there becomes USDC here. */
+  @Post('injective')
+  @HttpCode(200)
+  @UseGuards(RateLimit('xc-injective', 120, 600))
+  injective(@StellarAddress() wallet: string) {
+    return this.svc.injective(wallet)
+  }
+
   @Get(':id')
   get(@StellarAddress() wallet: string, @Param('id') id: string) {
     return this.svc.get(wallet, id)

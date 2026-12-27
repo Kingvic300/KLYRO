@@ -23,9 +23,10 @@ import { formatUnits, parseUnits, type Hex } from 'viem'
 import type { Ctx } from '../../configuration/context'
 import { EVM_CCTP, EVM_CHAINS, evmWallet, mintGasOn, notSent, type EvmChain, type EvmWallet } from '../../gateway/base'
 import { relayer } from '../../gateway/evm-wallet'
-import { fairRoute, kyberOn } from '../../gateway/kyber'
+import { coinSwapOn, exchangeOn, fairCoinPrice } from '../../gateway/coin-swap'
 import { usdPrice } from '../../gateway/market'
 import { bad, unavailable } from '../../exception/errors'
+import { tx } from '../../data/db'
 import { randomToken } from '../../utils/encoding'
 import { fromUnits, toUnits } from '../stellar/actions'
 import { refundToWallet } from '../stellar/deposits'
@@ -40,7 +41,7 @@ import { CHAINS, bridgeOff } from '../stellar/bridge'
 const PAY_WITHIN_MIN = 30
 /** No attestation after this long: a person should look (the worker keeps trying). */
 const LATE_HOURS = 6
-/** Gas of letting KyberSwap take the USDC. */
+/** Gas of letting the exchange take the USDC. */
 const APPROVE_GAS = 60_000n
 /** The price of a swap may move this much, in basis points, between the review and the swap a minute or two later. */
 const SWAP_ROOM = 100
@@ -97,6 +98,8 @@ export interface Route {
   limits: { minUsdc: number; maxUsdc: number } | null
   /** The network's own coin, when this route can also swap the USDC into it on arrival. */
   swapsTo?: string | null
+  /** The exchange that makes that swap. */
+  swapsBy?: string | null
   /** Seconds, only where there is a reliable figure; otherwise null and a note. */
   etaSecs: number | null
   etaNote: string | null
@@ -105,7 +108,7 @@ export interface Route {
 
 const chainIdOf = (ctx: Ctx, chain: EvmChain) => EVM_CCTP[chain][netOf(ctx)].chain.id
 /** Never from the wallet the treasury pools: it would take USDC that belongs to someone for collected fees. */
-const canSwap = (ctx: Ctx, chain: EvmChain) => kyberOn(ctx, chainIdOf(ctx, chain)) && relayer(ctx)?.address !== evmWallet(ctx, chain)?.address
+const canSwap = (ctx: Ctx, chain: EvmChain) => coinSwapOn(ctx, chainIdOf(ctx, chain)) && relayer(ctx)?.address !== evmWallet(ctx, chain)?.address
 
 /** Every route Klyro can or cannot take, with the reason when it can't. Nothing here is guessed. */
 export function routes(ctx: Ctx): Route[] {
@@ -125,6 +128,7 @@ export function routes(ctx: Ctx): Route[] {
       fees: { klyroBps: ctx.cfg.CCTP_FEE_BPS, flatUsdc: ctx.cfg.CROSS_CHAIN_FLAT_FEE_USDC, protocol: '0', network: `${name} gas, quoted live and shown before you sign. Stellar's is paid by Klyro.` },
       limits: { minUsdc: ctx.cfg.CCTP_MIN_USDC, maxUsdc: ctx.cfg.CCTP_MAX_USDC },
       swapsTo: !off && canSwap(ctx, chain) ? EVM_CCTP[chain].gas.symbol : null,
+      swapsBy: !off && canSwap(ctx, chain) ? exchangeOn(chainIdOf(ctx, chain)) : null,
       etaSecs: null,
       etaNote: 'Circle publishes no fixed time for Stellar: a standard transfer is minted once Circle attests the finalized burn.',
       notes: ['Native USDC transfer: no transfer fee beyond Klyro’s.', 'Klyro holds the USDC for the seconds between your payment and the burn.', `Up to 6 decimals: USDC on ${name} has 6.`],
@@ -240,7 +244,7 @@ export async function swapQuote(ctx: Ctx, to: string, amount: string) {
   const { name, gas } = EVM_CCTP[chain]
   if (!canSwap(ctx, chain)) throw unavailable(`Swapping USDC on ${name} is not switched on.`, 'no_route')
   checkAmount(ctx, amount, name)
-  const route = await fairRoute(ctx, { id: chainIdOf(ctx, chain), name, gecko: gas.gecko }, parseUnits(amount, 6))
+  const route = await fairCoinPrice(ctx, { id: chainIdOf(ctx, chain), name, gecko: gas.gecko }, parseUnits(amount, 6), evmWallet(ctx, chain)!.address)
   // What the relayer spends: the mint, the approval and the swap. Bringing the USDC back costs less than the swap would.
   const network = await networkFee(ctx, chain, mintGasOn(chain) + APPROVE_GAS + (route.gas * 12n) / 10n)
   const fee = allFees(ctx, amount, network)
@@ -265,7 +269,6 @@ export async function createTransfer(ctx: Ctx, address: string, i: { to: string;
   // Too close to the price now, the swap would likely fail: ask for a fresh look instead.
   if (q && least > (q.out * 995n) / 1000n) throw bad('The price just moved. Check the new one and try again.', 'price_moved')
   const ours = evmWallet(ctx, chain)!.address
-  if (q && i.recipient.toLowerCase() === ours.toLowerCase()) throw bad(`That is not your ${name} address.`)
   const gas = q ? q.networkFee : await networkFee(ctx, chain)
   const fee = allFees(ctx, i.amount, gas)
   const total = fromUnits(toUnits(i.amount) + toUnits(fee))
@@ -278,6 +281,45 @@ export async function createTransfer(ctx: Ctx, address: string, i: { to: string;
     [id, address, n.name, chain, (q ? ours : i.recipient).toLowerCase(), i.amount.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, ''), fee, gas, requestId, deadline, q ? i.recipient.toLowerCase() : null, q?.asset ?? null, q ? least.toString() : null],
   )
   return { transfer: publicTransfer(rows[0], n), requestId, action: { type: 'transfer' as const, asset: 'USDC', to: n.paymaster.publicKey(), amount: total, memo: `To ${name} ${id}` } }
+}
+
+/** What `deliver` USDC (7-decimal units) already in Klyro's hands becomes once every fee of the route is out of it. */
+export async function splitPaid(ctx: Ctx, chain: EvmChain, deliver: bigint, swap: boolean) {
+  const name = EVM_CCTP[chain].name
+  const route = (units: bigint) => fairCoinPrice(ctx, { id: chainIdOf(ctx, chain), name, gecko: EVM_CCTP[chain].gas.gecko }, units, evmWallet(ctx, chain)!.address)
+  // The gas of the swap hardly depends on the amount: priced once on everything, then the price itself on what is left.
+  const network = toUnits(await networkFee(ctx, chain, swap ? mintGasOn(chain) + APPROVE_GAS + ((await route(toCctp(deliver))).gas * 12n) / 10n : mintGasOn(chain)))
+  const left = deliver - network - flatFee(ctx)
+  let amount = left > 0n ? ((left * 10_000n) / BigInt(10_000 + ctx.cfg.CCTP_FEE_BPS) / 10n) * 10n : 0n
+  while (amount > 0n && amount + toUnits(cctpFee(ctx, fromUnits(amount))) > left) amount -= 10n
+  if (amount < BigInt(Math.round(ctx.cfg.CCTP_MIN_USDC * 1e7))) throw bad('That amount is too small to deliver there.', 'below_minimum')
+  const out = swap ? (await route(toCctp(amount))).out : toCctp(amount)
+  return { amount, fee: deliver - amount, network, out, min: swap ? (out * BigInt(10_000 - SWAP_ROOM)) / 10_000n : out }
+}
+
+/** The payment a transfer made by `sendPaid` stands on. One order makes one transfer. */
+export const paidKey = (orderId: string) => `buy:${orderId}`
+export const paidTransfer = async (ctx: Ctx, orderId: string): Promise<Record<string, any> | null> => (await ctx.db.query('select * from cctp_transfers where request_id = $1', [paidKey(orderId)])).rows[0] ?? null
+
+/**
+ * Sends USDC Klyro already holds for `address` (a naira purchase) to another network. The same road as a transfer the
+ * person pays for: burned once, followed to the end, and everything goes back to `address` if it can't be done. Safe to call again for the same order.
+ */
+export async function sendPaid(ctx: Ctx, n: StellarDeployment, o: { orderId: string; address: string; chain: EvmChain; recipient: Hex; deliver: bigint; swap: boolean; paidTx: string | null }) {
+  const key = paidKey(o.orderId)
+  if (!(await paidTransfer(ctx, o.orderId))) {
+    const s = await splitPaid(ctx, o.chain, o.deliver, o.swap)
+    const { name, gas } = EVM_CCTP[o.chain]
+    await tx(ctx.db, async (c) => {
+      await c.query(`insert into payment_requests (id, network, to_address, asset, amount, memo, status, paid_tx, paid_by, paid_at) values ($1,$2,$3,'USDC',$4,$5,'paid',$6,$7,now()) on conflict (id) do nothing`, [key, n.name, n.paymaster.publicKey(), fromUnits(o.deliver), `Naira purchase to ${name}`, o.paidTx, o.address])
+      await c.query(
+        `insert into cctp_transfers (id, address, network, from_chain, to_chain, recipient, amount, fee, network_fee, request_id, deadline, swap_to, swap_asset, swap_min) values ($1,$2,$3,'stellar',$4,$5,$6,$7,$8,$9,now() + interval '7 days',$10,$11,$12) on conflict do nothing`,
+        [`xc_${randomToken(10)}`, o.address, n.name, o.chain, (o.swap ? evmWallet(ctx, o.chain)!.address : o.recipient).toLowerCase(), fromUnits(s.amount), fromUnits(s.fee), fromUnits(s.network), key, o.swap ? o.recipient.toLowerCase() : null, o.swap ? gas.symbol : null, o.swap ? s.min.toString() : null],
+      )
+    })
+  }
+  await fundCctp(ctx, key, o.address)
+  return (await paidTransfer(ctx, o.orderId))!
 }
 
 /** A send error after which the burn surely did not land (simulation, refused, failed or expired). */
