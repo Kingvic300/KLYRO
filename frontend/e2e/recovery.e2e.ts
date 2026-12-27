@@ -20,6 +20,7 @@ const CHROME = process.env.CHROME_PATH ?? ['/usr/bin/chromium', '/usr/bin/google
 const SHOTS = process.argv[2] ?? '/tmp/klyro-recovery-shots'
 mkdirSync(SHOTS, { recursive: true })
 const WALLET = 'CAP37H4DZN2RE4DYCKXWRJ4XTD5OVAAP2H6YV7RDLSVWHJIQD4DUSQ5Q'
+const GUARDIAN = 'GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H'
 const SENDER = `0x${'1'.repeat(40)}` as Address
 const USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913' as Address
 const FRIEND = `0x${'2'.repeat(40)}` as Address
@@ -43,6 +44,8 @@ function operation(to: Address) {
   return { op: Object.fromEntries(Object.entries(op).map(([k, v]) => [k, String(v)])), challenge: getUserOperationHash({ chainId: 8453, entryPointAddress: entryPoint06Address, entryPointVersion: '0.6', userOperation: op }) }
 }
 
+let mailed = false
+let guardianAsked: any = null
 let payTo: Address = THIEF
 let device = ''
 let submitted: { signature: Hex } | null = null
@@ -52,7 +55,7 @@ const full = (k: string) => Buffer.from(p256.Point.fromHex(Buffer.from(k, 'base6
 const state = () => ({ address: WALLET, exists: true, passkeys: [], devices: [], limits: {}, allowlistOn: false, allowlist: [], lock: null, recoveryConfig: null, recovery: null, pendingUpgrade: null, balances: { USDC: '5', XLM: '3' }, wasmHash: null })
 
 function answer(method: string, path: string, body: any): [number, unknown] {
-  if (path === '/v1/email-recovery') return [200, { enabled: true }]
+  if (path === '/v1/email-recovery') return [200, { enabled: true, guardian: GUARDIAN }]
   if (path === '/v1/email-recovery/start') return (device = body.publicKey), [200, { id: 'request-1' }]
   if (path === '/v1/email-recovery/verify') return body.code === '123456' ? [200, { wallet: WALLET }] : [400, { error: 'Wrong or expired code. Check the email, or ask for a new code.', code: 'invalid_code' }]
   if (path.startsWith('/v1/wallet/recovery/')) return [200, { wallet: WALLET, starknet: null, pending: null, networks: { stellar: { guardians: ['G'], threshold: 1, timelockSecs: 172800, newKey: full(device), approvals: ['G'], executableAt: Math.floor(Date.now() / 1000) - 5 }, starknet: null } }]
@@ -72,7 +75,11 @@ function answer(method: string, path: string, body: any): [number, unknown] {
     if (method === 'PUT') savedVault = body
     return [200, { code: savedVault ? { evmOwner: savedVault.evmOwner, btc: savedVault.btc, gno: savedVault.gno, createdAt: new Date().toISOString() } : null }]
   }
-  if (path.endsWith('/email-recovery')) return [200, { enabled: true, guardian: 'GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H', on: false, email: null, verifiedEmail: 'v•••@example.com' }]
+  if (path.endsWith('/email/start')) return [200, { sent: true, to: body.email }]
+  if (path.endsWith('/email/verify')) return body.code === '654321' ? ((mailed = true), [200, { verified: true, email: 'v@example.com' }]) : [400, { error: 'Wrong or expired code.', code: 'invalid_code' }]
+  if (method === 'POST' && path.endsWith('/email-recovery')) return mailed ? [200, { guardian: GUARDIAN, email: 'v•••@example.com' }] : [400, { error: 'Add and verify an email first.', code: 'email_needed' }]
+  if (path === '/v1/stellar/prepare') return (guardianAsked = body), [400, { error: 'Stopped here by the test' }]
+  if (path.endsWith('/email-recovery')) return [200, { enabled: true, guardian: GUARDIAN, on: false, email: null, verifiedEmail: mailed ? 'v•••@example.com' : null }]
   if (path.endsWith('/evm')) return [200, { address: SENDER, networks: [{ id: 'base', name: 'Base', deployed: true, recovery: null, balances: { USDC: '12', ETH: '0' } }] }]
   if (path.endsWith('/btc') || path.endsWith('/gno')) return [200, { address: null }]
   if (path === '/v1/stellar/auth/challenge') return [200, { id: 'c1', nonce: 'e2e-nonce' }]
@@ -101,6 +108,15 @@ try {
   await cdp.send('WebAuthn.enable', { enableUI: false })
   await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } })
 
+  // A link from support: the account and email are filled in, so there is one button to press.
+  await page.goto(`/recover-wallet#w=${WALLET}&e=v%40example.com`)
+  await page.getByText('Set up your fingerprint or face on this phone.').waitFor()
+  assert.equal(await page.getByLabel('Your email').count(), 0)
+  await shot(page, '0-link')
+  await page.getByRole('button', { name: /send the code/ }).click()
+  await page.getByLabel('Code from the email').waitFor()
+  step('a link from support needs only a tap and the code')
+  await page.goto('about:blank')
   await page.goto('/recover-wallet')
   await page.getByLabel('Your email').fill('v@example.com')
   await shot(page, '1-email')
@@ -157,6 +173,21 @@ try {
     localStorage.setItem('klyro.v1', JSON.stringify({ account: { passkey: rec, address: '11111111111111111111111111111111', bump: 255, vault: '11111111111111111111111111111111', createdAt: Date.now() }, stellar: { address: w, createdAt: Date.now() }, locked: false, unlockedAt: Date.now() }))
     localStorage.setItem('klyro.stellarToken', JSON.stringify({ token: 't', exp: Date.now() + 1e9, address: w }))
   }, WALLET)
+  await page.goto('/app')
+  await page.getByRole('button', { name: 'Skip' }).click()
+  // Cards further down show once they are scrolled to.
+  await page.getByText('Protect your account').waitFor({ state: 'attached' })
+  await page.mouse.wheel(0, 700)
+  await page.getByRole('button', { name: 'Add Klyro as a guardian' }).click()
+  await page.getByLabel('Your email').fill('v@example.com')
+  await shot(page, '6b-guardian-card')
+  await page.getByRole('button', { name: 'Send me a code' }).click()
+  await page.getByLabel(/Code sent to/).fill('654321')
+  await page.getByRole('button', { name: 'Confirm and add Klyro' }).click()
+  for (let i = 0; i < 100 && !guardianAsked; i++) await page.waitForTimeout(100)
+  assert.match(JSON.stringify(guardianAsked), /set_recovery/)
+  assert.ok(JSON.stringify(guardianAsked).includes(GUARDIAN) && JSON.stringify(guardianAsked).includes('172800'))
+  step('Home adds Klyro as a guardian: email, code, one approval')
   await page.goto('/app/security/recovery')
   await page.getByRole('button', { name: 'Make a recovery code' }).waitFor()
   await shot(page, '7-security')

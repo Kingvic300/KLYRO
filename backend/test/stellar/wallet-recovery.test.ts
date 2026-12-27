@@ -6,6 +6,8 @@ import { createApp } from '../../src/app'
 import { MemoryProvider } from '../../src/gateway/email'
 import { addressOwner, isAddressOwner, ownerSync } from '../../src/gateway/evm-wallet'
 import { vaultMessage } from '../../src/service/recovery-code.service'
+import { findAccounts, recentRecoveries, recoveriesTick, recoveryStarted, sendRecoveryLink } from '../../src/service/admin/recoveries'
+import { allowed } from '../../src/service/admin/roles'
 import { findAndSend } from '../../src/service/stellar/email-recovery'
 import { sha256 } from '../../src/utils/encoding'
 import { createHash } from 'node:crypto'
@@ -59,7 +61,9 @@ beforeEach(async () => {
 afterAll(async () => {
   if (!ctx) return
   await clean()
-  for (const t of ['email_guardians', 'recovery_vaults']) await ctx.db.query(`delete from ${t} where wallet = any($1)`, [[W, W2]])
+  await ctx.db.query('delete from staff_notes where address = $1', [W])
+  await ctx.db.query('delete from stellar_accounts where address = $1', [W])
+  for (const t of ['email_guardians', 'recovery_vaults', 'account_recoveries']) await ctx.db.query(`delete from ${t} where wallet = any($1)`, [[W, W2]])
   await ctx.db.query('delete from email_codes where stellar_address = any($1)', [[W, W2]])
   await ctx.db.query('delete from stellar_emails where address = $1', [W])
   await app.close()
@@ -178,5 +182,73 @@ describe('the code’s address among the wallet’s owners', () => {
     expect(ownerSync(me, now, [pk('a')], pk('a'), code1)).toEqual([])
     expect(ownerSync(me, now, [pk('a')], pk('a'), code2).length).toBe(2)
     expect(ownerSync(me, now, [pk('a')], pk('a'), null).length).toBe(1)
+  })
+})
+
+describe('staff helping someone back in', () => {
+  beforeAll(async () => {
+    await ctx.db.query('insert into stellar_accounts (address, network, public_key, credential_id) values ($1, $2, $3, $4) on conflict do nothing', [W, 'testnet', Buffer.from(uncompressed(owner.publicKey)), owner.credentialId])
+    await ctx.db.query('insert into email_guardians (wallet, email) values ($1, $2) on conflict (wallet) do update set email = excluded.email', [W, EMAIL])
+  })
+  beforeEach(() => ctx.db.query('delete from account_recoveries where wallet = $1', [W]))
+  const row = async () => (await ctx.db.query('select * from account_recoveries where wallet = $1', [W])).rows[0]
+
+  it('finds an account by email or address, and never shows the whole email', async () => {
+    for (const q of [EMAIL.toUpperCase(), W]) {
+      const { items } = await findAccounts(ctx, q)
+      expect(items).toHaveLength(1)
+      expect(items[0]).toMatchObject({ wallet: W, guarded: true, waitHours: 48 })
+      expect(JSON.stringify(items)).not.toContain(EMAIL)
+    }
+    expect((await findAccounts(ctx, 'nobody@example.com')).items).toEqual([])
+    expect((await findAccounts(ctx, 'no-such-name')).items).toEqual([])
+  })
+
+  it('sends the link only to the email on the account, once in ten minutes, and approves nothing', async () => {
+    const n = mail.sent.length
+    const both = await Promise.allSettled([sendRecoveryLink(ctx, W, 'staff@test'), sendRecoveryLink(ctx, W, 'staff@test')])
+    expect(both.filter((x) => x.status === 'fulfilled')).toHaveLength(1)
+    expect(mail.sent.length).toBe(n + 1)
+    expect(mail.sent.at(-1)!.to).toBe(EMAIL)
+    expect(mail.sent.at(-1)!.text).toContain(`/recover-wallet#w=${W}`)
+    expect(mail.sent.at(-1)!.text).not.toMatch(/\b\d{6}\b/)
+    expect(chain.sent).toHaveLength(0)
+    expect((await recentRecoveries(ctx)).items.find((x) => x.wallet === W)).toMatchObject({ linkSentBy: 'staff@test', startedAt: null })
+  })
+
+  it('refuses an account Klyro does not guard', async () => {
+    chain.state[W] = guarded({ recoveryConfig: null })
+    await expect(sendRecoveryLink(ctx, W, 'staff@test')).rejects.toMatchObject({ code: 'not_guarded' })
+    expect((await findAccounts(ctx, W)).items[0]).toMatchObject({ guarded: false, email: null })
+  })
+
+  it('tells the owner once when the wait is over, then notes how it ended', async () => {
+    const past = Math.floor(Date.now() / 1000) - 5
+    const pending = (at: number) => guarded({ recovery: { newKey: full(phone), approvals: [guardian.publicKey()], executableAt: at } })
+    await recoveryStarted(ctx, W, full(phone), past + 3600)
+    const n = mail.sent.length
+    chain.state[W] = pending(past + 3600)
+    await recoveriesTick(ctx)
+    expect(mail.sent.length).toBe(n)
+    chain.state[W] = pending(past)
+    await recoveriesTick(ctx)
+    await recoveriesTick(ctx)
+    expect(mail.sent.length).toBe(n + 1)
+    expect(mail.sent.at(-1)!.subject).toMatch(/ready/)
+    chain.state[W] = guarded({ passkeys: [full(phone)] })
+    await recoveriesTick(ctx)
+    expect((await row()).outcome).toBe('recovered')
+    await recoveryStarted(ctx, W, full(phone), past)
+    chain.state[W] = guarded()
+    await recoveriesTick(ctx)
+    expect((await row()).outcome).toBe('cancelled')
+    expect(chain.sent).toHaveLength(0)
+  })
+
+  it('is closed to people who are not staff, and to roles that cannot lock accounts', async () => {
+    expect((await req('GET', `/v1/admin/recoveries?q=${EMAIL}`)).status).toBe(401)
+    expect((await req('POST', `/v1/admin/recoveries/${W}/link`, {})).status).toBe(401)
+    const path = `/v1/admin/recoveries/${W}/link`
+    expect([allowed('support', 'POST', path), allowed('analyst', 'POST', path), allowed('developer', 'POST', path)]).toEqual([true, false, false])
   })
 })

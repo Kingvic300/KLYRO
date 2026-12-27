@@ -28,6 +28,7 @@ const ROUTES: [RegExp, Permission | null][] = [
   [/\/ids\/[^/]+\/status$/, 'review'],
   [/\/errors\/[^/]+\/status$/, 'review'],
   [/\/users\/[^/]+\/lock$/, 'lock'],
+  [/\/recoveries\/[^/]+\/link$/, 'lock'],
   [/\/users\/[^/]+\/notes$/, 'notes'],
 ]
 

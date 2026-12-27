@@ -6,6 +6,7 @@ import { StaffAuditInterceptor } from '../interceptors/staff-audit.interceptor'
 import { AdminConsoleService } from '../service/admin-console.service'
 import { staffOf } from '../service/admin/admin'
 import { chains, health, metrics, search } from '../service/admin/ops'
+import { findAccounts, recentRecoveries, sendRecoveryLink } from '../service/admin/recoveries'
 import { developers } from '../service/admin/developers'
 import { errorGroup, errorGroups, logStats, logs, setErrorStatus } from '../service/admin/logs'
 import { STATES, TYPES, type TxType, linkedAccounts, transaction, transactions } from '../service/admin/transactions'
@@ -201,6 +202,18 @@ export class AdminConsoleController {
   @HttpCode(200)
   async errorStatus(@Param('id') id: string, @ZBody(errorStatusBody) b: z.infer<typeof errorStatusBody>, @Headers('authorization') auth: string | undefined) {
     return setErrorStatus(this.ctx, id, b.resolved, b.note, (await staffOf(this.ctx, auth))!.email)
+  }
+
+  /** Lost devices: find the account, then send its owner the link. Staff never choose the email or approve a device. */
+  @Get('recoveries')
+  recoveries(@ZQuery(searchQuery) q: z.infer<typeof searchQuery>) {
+    return q.q.trim() ? findAccounts(this.ctx, q.q) : recentRecoveries(this.ctx)
+  }
+
+  @Post('recoveries/:address/link')
+  @HttpCode(200)
+  async recoveryLink(@Param('address') address: string, @Headers('authorization') auth: string | undefined) {
+    return sendRecoveryLink(this.ctx, address, (await staffOf(this.ctx, auth))!.email)
   }
 
   @Get('developers')

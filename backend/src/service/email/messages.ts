@@ -107,6 +107,38 @@ export const mails = {
       app,
     ),
 
+  /** Sent by staff to someone who lost their device: opens the recovery page on the new phone, already filled in. */
+  recoveryLink: (app: string, link: string, hours: number): RenderedMail =>
+    renderMail(
+      {
+        subject: 'Klyro: get back into your account',
+        preheader: 'Open this on your new phone.',
+        tag: { text: 'Account recovery', tone: 'warn' },
+        title: 'Get back into your account',
+        body: ['You asked Klyro support for help after losing your device. Open this email on your **new phone** and tap the button.', '1. Set up your fingerprint or face on the new phone.', '2. Enter the code we email you.', `3. Wait ${hours} hours, then open your account there. We email you when it is ready.`],
+        button: { label: 'Start on this phone', url: link },
+        callout: { tone: 'bad', text: "**Didn't ask for this?** Ignore it. Nothing changes without the code we send next. Never share that code, not even with Klyro staff." },
+        reason: 'You get this because Klyro is a guardian on your account, with this email.',
+      },
+      app,
+    ),
+
+  /** The wait is over: the new phone can finish. */
+  recoveryReady: (app: string): RenderedMail =>
+    renderMail(
+      {
+        subject: 'Klyro: your account is ready on your new phone',
+        preheader: 'The wait is over. One tap to finish.',
+        tag: { text: 'Account recovery', tone: 'ok' },
+        title: 'Your account is ready',
+        body: ['The wait is over. On the **new phone you started with**, in the same browser, tap the button and use your fingerprint or face. Your account opens there, and old devices stop working.'],
+        button: { label: 'Open my account', url: `${app.replace(/\/$/, '')}/recover-wallet` },
+        callout: { tone: 'bad', text: "**Not you?** Open Klyro on your old device now and cancel it in Security, Recovery." },
+        reason: 'You get this because Klyro is a guardian on your account, with this email.',
+      },
+      app,
+    ),
+
   /** Several wallets share one email, so the person has to say which. */
   whichWallet: (app: string): RenderedMail =>
     renderMail(

@@ -125,8 +125,8 @@ export const byCode = {
 
 export type EmailRecovery = { enabled: false } | { enabled: true; guardian: string; on: boolean; email: string | null; verifiedEmail: string | null }
 export const emailRecovery = {
-  /** Whether this server can recover by email at all. */
-  on: () => call<{ enabled: boolean }>('GET', '/v1/email-recovery'),
+  /** Whether this server can recover by email at all, and the address Klyro guards accounts with. */
+  on: () => call<{ enabled: boolean; guardian?: string | null }>('GET', '/v1/email-recovery'),
   state: (wallet: string) => call<EmailRecovery>('GET', `/v1/stellar/accounts/${wallet}/email-recovery`, undefined, true),
   bind: (wallet: string) => call<{ guardian: string; email: string }>('POST', `/v1/stellar/accounts/${wallet}/email-recovery`, {}, true),
   start: (b: { email: string; wallet?: string; publicKey: string; credentialId: string }) => call<{ id: string }>('POST', '/v1/email-recovery/start', b),

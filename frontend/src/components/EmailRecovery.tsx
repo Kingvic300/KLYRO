@@ -20,6 +20,15 @@ export async function saveGuardians(act: Act, list: string[], threshold: number,
   return act({ type: 'set_recovery', guardians: list, threshold: list.length ? threshold : 0, timelockSecs }, { type: 'set_recovery', guardians: sn, threshold: sn.length ? Math.min(threshold, sn.length) : 0, timelockSecs })
 }
 
+/** Adds Klyro as a guardian next to the ones already there. The email is fixed first, then the passkey adds the guardian that answers to it. */
+export async function addKlyroGuardian(act: Act, cfg: AccountState['recoveryConfig']) {
+  const { guardian } = await emailRecovery.bind(myAddress()!)
+  const others = (cfg?.guardians ?? []).filter((g) => g !== guardian)
+  const threshold = others.length ? Math.max(1, cfg?.threshold ?? 1) : 1
+  const wait = cfg?.guardians.length ? cfg.timelockSecs : MIN_WAIT
+  return saveGuardians(act, [...others, guardian], threshold, threshold === 1 ? Math.max(MIN_WAIT, wait) : wait)
+}
+
 /** The email guardian's address, to name it in the guardian list. Null until known. */
 export function useEmailGuardian() {
   const [g, setG] = useState<string | null>(null)
@@ -43,11 +52,7 @@ export function EmailRecoveryPanel({ state, act }: { state: AccountState; act: A
     setBusy(true)
     try {
       if (on) {
-        // The email is fixed first, then the passkey adds the guardian that answers to it.
-        const { guardian } = await emailRecovery.bind(myAddress()!)
-        const threshold = Math.max(1, others.length ? (cfg?.threshold ?? 1) : 1)
-        const wait = cfg?.guardians.length ? cfg.timelockSecs : MIN_WAIT
-        if (await saveGuardians(act, [...others, guardian], threshold, threshold === 1 ? Math.max(MIN_WAIT, wait) : wait)) toast.success('Email recovery is on')
+        if (await addKlyroGuardian(act, cfg)) toast.success('Email recovery is on')
       } else if (await saveGuardians(act, others, Math.min(cfg?.threshold ?? 0, others.length), cfg?.timelockSecs ?? MIN_WAIT)) toast.success('Email recovery is off')
       home.reload()
     } catch (e) {

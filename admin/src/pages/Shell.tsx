@@ -29,7 +29,7 @@ const NAV: Section[] = [
       { label: 'Giveaways', to: '/r/giveaways' },
     ],
   },
-  { label: 'People', group: 'Customers', icon: Users, pages: [{ label: 'Users', to: '/r/users' }, { label: 'Merchants', to: '/r/merchants' }] },
+  { label: 'People', group: 'Customers', icon: Users, pages: [{ label: 'Users', to: '/r/users' }, { label: 'Recover accounts', to: '/recover' }, { label: 'Merchants', to: '/r/merchants' }] },
   { label: 'Developers', group: 'Customers', icon: Code2, pages: [{ label: 'Developers', to: '/developers' }, { label: 'Wallets from apps', to: '/r/app_wallets' }] },
   { label: 'Treasury', group: 'Business', icon: Wallet, pages: [{ label: 'Treasury', to: '/treasury' }] },
   { label: 'Analytics', group: 'Business', icon: ChartColumn, pages: [{ label: 'Analytics', to: '/analytics' }] },

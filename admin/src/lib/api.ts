@@ -150,6 +150,9 @@ export const api = {
     }>('GET', `/v1/admin/disputes/${id}/case`),
   triage: (id: string, b: { assignee?: string | null; priority?: string }) => call<{ ok: true }>('POST', `/v1/admin/disputes/${id}/triage`, b),
   caseNote: (id: string, note: string) => call<{ ok: true }>('POST', `/v1/admin/disputes/${id}/notes`, { note }),
+  recoveries: () => call<{ enabled: boolean; items: RecentRecovery[] }>('GET', '/v1/admin/recoveries'),
+  findAccounts: (q: string) => call<{ enabled: boolean; items: RecoverAccount[] }>('GET', `/v1/admin/recoveries?q=${encodeURIComponent(q)}`),
+  recoveryLink: (address: string) => call<{ ok: true; to: string }>('POST', `/v1/admin/recoveries/${address}/link`, {}),
   chainList: () => call<{ items: string[] }>('GET', '/v1/admin/chains'),
   developers: () => call<{ items: Developer[] }>('GET', '/v1/admin/developers'),
   logs: (q: Record<string, string | number>) => call<{ items: LogRow[] }>('GET', `/v1/admin/logs?${new URLSearchParams(Object.entries(q).filter(([, v]) => v !== '').map(([k, v]) => [k, String(v)]))}`),
@@ -186,6 +189,22 @@ export const api = {
   qs,
 }
 
+export interface RecoveryProgress { linkSentAt: string | null; linkSentBy: string | null; startedAt: string | null; readyAt: string | null; endedAt: string | null; outcome: 'recovered' | 'cancelled' | null }
+export interface RecoverAccount {
+  wallet: string
+  name: string | null
+  createdAt: string
+  locked: boolean
+  /** Whether Klyro can start a recovery. null: the network did not answer. */
+  guarded: boolean | null
+  email: string | null
+  guardians: number
+  threshold: number
+  waitHours: number | null
+  pending: { approvals: number; readyAt: string | null } | null
+  recovery: RecoveryProgress | null
+}
+export type RecentRecovery = RecoveryProgress & { wallet: string; name: string | null }
 export interface Tx {
   type: string
   id: string

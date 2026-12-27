@@ -10,6 +10,7 @@ import { Address, xdr } from '@stellar/stellar-sdk'
 import type { Ctx } from '../../configuration/context'
 import { ApiError, bad, unavailable } from '../../exception/errors'
 import { b64, decodeB64, randomToken } from '../../utils/encoding'
+import { recoveryStarted } from '../admin/recoveries'
 import { issueCode, verifyCode } from '../email/otp'
 import { mails } from '../email/messages'
 import { paymasterInvoke, uncompressed } from './core'
@@ -139,6 +140,8 @@ export async function verifyEmailRecovery(ctx: Ctx, ip: string, i: { id: string;
   if (!(same && st.recovery!.approvals.includes(guardian))) {
     // The guardian is the transaction's source, so its signature is the approval, and it pays the fee.
     await paymasterInvoke({ ...n, paymaster: n.emailGuardian }, r.wallet, 'approve_recovery', [new Address(guardian).toScVal(), xdr.ScVal.scvBytes(Buffer.from(uncompressed(decodeB64(r.publicKey))))])
+    const after = await readAccount(n, r.wallet).catch(() => null)
+    await recoveryStarted(ctx, r.wallet, newKey, after?.recovery?.executableAt || null).catch((e) => ctx.log.warn({ err: (e as Error).message }, 'recovery not noted'))
     const hours = Math.round(st.recoveryConfig.timelockSecs / 3600)
     await event(ctx, { address: r.wallet, kind: 'recovery', title: 'Recovery to a new device started with your email' }).catch(() => {})
     await pushTo(ctx, r.wallet, { title: 'Someone is recovering your wallet', body: `A new device was approved with your email. Not you? Cancel it now: you have about ${hours} hours.`, url: '/app/security/recovery', tag: 'recovery', ttl: 86_400 }).catch(() => {})

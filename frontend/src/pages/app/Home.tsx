@@ -12,6 +12,7 @@ import { ArrowRight, ChevronDown, Star, X } from 'lucide-react'
 import { AsksForYou, BillReminders, BirthdayCard, InsightsCard, InstallCard, MonthSummary } from '../../components/HomeCards'
 import { BalanceEye, Money } from '../../components/Privacy'
 import { Amount, PullToRefresh, haptic } from '../../components/Pro'
+import { KlyroGuardianCard } from '../../components/KlyroGuardian'
 import { SetupChecklist } from '../../components/SetupChecklist'
 import { Tour } from '../../components/Tour'
 import { StellarGate, useStellarState } from '../../components/StellarGate'
@@ -91,6 +92,7 @@ function Inner() {
         <WrappedBanner />
         <BalanceCard balances={state ? balances : undefined} feesOwed={state?.feesOwed} rows={history.tl.data ? history.rows : null} simple={simple} updatedAt={updatedAt} />
         <AsksForYou />
+        <KlyroGuardianCard />
         {!simple && (
           <>
             <BillReminders />

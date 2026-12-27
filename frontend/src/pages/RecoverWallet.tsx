@@ -29,8 +29,25 @@ const saved = (): Saved | null => {
   }
 }
 
+/** What a recovery link from support carries. It comes after the #, so no server sees it. */
+interface Sent {
+  wallet: string
+  email: string
+}
+function fromLink(): Sent | null {
+  const q = new URLSearchParams(location.hash.slice(1))
+  const wallet = q.get('w') ?? ''
+  const email = q.get('e') ?? ''
+  return isStellarAddress(wallet) && email ? { wallet, email } : null
+}
+
 export default function RecoverWallet() {
-  const [s, setS] = useState<Saved | null>(saved)
+  const [link] = useState(fromLink)
+  // A link for another account starts afresh; the same one goes back to where it was.
+  const [s, setS] = useState<Saved | null>(() => {
+    const was = saved()
+    return link && was && was.wallet !== link.wallet ? null : was
+  })
   return (
     <div className="min-h-dvh space-y-6 px-5 py-8 sm:px-8 2xl:px-16">
       <div className="flex items-center justify-between">
@@ -43,7 +60,7 @@ export default function RecoverWallet() {
         <h1 className="font-display text-3xl font-semibold">Recover your wallet</h1>
         <p className="mt-2 text-sm text-dim">Lost the device with your fingerprint or face? Set up this device, prove it's you, and after a wait your Klyro account on Stellar opens here.</p>
       </div>
-      {s ? <Progress s={s} onReset={() => (localStorage.removeItem(KEY), setS(null))} /> : <Ways onStarted={setS} />}
+      {s ? <Progress s={s} onReset={() => (localStorage.removeItem(KEY), setS(null))} /> : link ? <EmailStart link={link} onStarted={setS} /> : <Ways onStarted={setS} />}
       <Link to="/recover-code" className="flex items-center gap-3 rounded-2xl border border-line px-5 py-4 text-sm transition-colors hover:border-line-strong">
         <KeyRound className="size-5 shrink-0 text-dim" />
         <span className="min-w-0 flex-1">
@@ -73,9 +90,9 @@ function Ways({ onStarted }: { onStarted: (s: Saved) => void }) {
 }
 
 /** The email the wallet was given for recovery, then the code sent to it. The wait starts once the code is right. */
-function EmailStart({ onStarted }: { onStarted: (s: Saved) => void }) {
-  const [email, setEmail] = useState('')
-  const [who, setWho] = useState('')
+function EmailStart({ onStarted, link }: { onStarted: (s: Saved) => void; link?: Sent }) {
+  const [email, setEmail] = useState(link?.email ?? '')
+  const [who, setWho] = useState(link?.wallet ?? '')
   const [code, setCode] = useState('')
   const [asked, setAsked] = useState<{ id: string; rec: PasskeyRecord } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -111,9 +128,19 @@ function EmailStart({ onStarted }: { onStarted: (s: Saved) => void }) {
     <Panel>
       {!asked ? (
         <div className="space-y-4 p-5">
+          {link ? (
+            <ol className="list-decimal space-y-1.5 pl-5 text-sm">
+              <li>Set up your fingerprint or face on this phone.</li>
+              <li>Enter the code we send to <span className="font-medium [overflow-wrap:anywhere]">{link.email}</span>.</li>
+              <li>Wait for the time your account asks for, then open it here.</li>
+            </ol>
+          ) : (
+          <>
           <Field label="Your email" type="email" inputMode="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
           <Field label="Klyro ID (only if you have several wallets)" placeholder="victor@klyro" value={who} onChange={(e) => setWho(e.target.value)} autoCapitalize="none" />
-          <p className="text-xs text-dim">This works if you turned on email recovery before you lost your device.</p>
+          <p className="text-xs text-dim">This works if you added Klyro as a guardian, with this email, before you lost your device.</p>
+          </>
+          )}
           <Button variant="primary" className="h-11 w-full" disabled={busy || !/^\S+@\S+\.\S+$/.test(email.trim())} onClick={send}>
             <Fingerprint className="size-4" /> {busy ? 'Starting…' : 'Set up this device and send the code'}
           </Button>

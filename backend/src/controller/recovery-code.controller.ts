@@ -104,10 +104,11 @@ export class RecoveryCodeController {
     return bindEmail(this.ctx, wallet)
   }
 
-  /** Whether this server can recover by email at all. Says nothing about any wallet. */
+  /** Whether this server can recover by email at all, and Klyro's guardian address. Says nothing about any wallet. */
   @Get('email-recovery')
   emailOn() {
-    return { enabled: !!stellarNet(this.ctx)?.emailGuardian && !!this.ctx.email }
+    const guardian = this.ctx.email ? stellarNet(this.ctx)?.emailGuardian?.publicKey() : undefined
+    return { enabled: !!guardian, guardian: guardian ?? null }
   }
 
   @Post('email-recovery/start')
