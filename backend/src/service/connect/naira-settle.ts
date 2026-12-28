@@ -38,14 +38,9 @@ export const settleChoice = z.looseObject({}).transform((v, c): Settle | { to: '
   return z.NEVER
 })
 
-/** From this day every app must send `settle`. Until then an app made before it was asked for gets a warning (dev_apps.settle_required). */
-export const SETTLE_FROM = '2027-01-31'
 const CHOOSE = `Add settle: { chain, asset, address } to pay an address, such as your customer's wallet, or settle: { to: 'app' } if the USDC is for your own account.`
+/** Every order must say. Klyro never picks the app's account by itself: the customer would pay and get nothing. */
 export const settleRequired = () => new ApiError(400, 'settle_required', `Say who gets the USDC. ${CHOOSE}`)
-/** What an app that left `settle` out is told, beside the order. Nothing when it chose. */
-export const settleWarning = (o: Row) =>
-  o.settle_choice || o.dest_asset ? {} : { warnings: [{ code: 'settle_missing', message: `This order did not say who gets the USDC, so it goes to your app's own account, not to your customer. ${CHOOSE} From ${SETTLE_FROM}, orders without it are refused.` }] }
-
 /** Every network and coin an order can be delivered as right now. Stellar is always there; the rest is the live list of routes. */
 export async function settleNetworks(ctx: Ctx) {
   const stellar = { chain: 'stellar', chainName: 'Stellar', asset: 'USDC', maxNgn: ctx.cfg.LINQ_ONRAMP_MAX_NGN }

@@ -101,7 +101,7 @@ Flow: verify the customer once, open an order, show the user the bank account an
 - **Say who gets the USDC, every time.** `settle` takes one of two shapes:
   - `settle: { chain, asset, address }` pays that address. Use it when the USDC belongs to your user. `chain: "stellar"` works too: a G address with a USDC trustline (`400 no_trustline`) or a C address. An exchange address that needs a memo can't be used.
   - `settle: { to: "app" }` pays your own settlement address. Use it only when the money is yours, such as for credits you sell. Your user receives nothing from Klyro.
-  - Left out: `400 settle_required`. Apps made before 2026-12-29 still work without it until 2027-01-31: the USDC goes to your own account and the reply carries `warnings: [{ code: "settle_missing" }]`.
+  - Left out: `400 settle_required`, for every app. No order is opened.
   - Before you show the bank account, check that `order.settle.to`, `order.settle.chain` and `order.settle.address` are what you asked for.
 - **On another network:**
   - Read `chain` and `asset` from /naira/networks; the list is live. Chains: `sui`, `base`, `eth`, `sol`, `btc`, `tron`, `bsc`, `arb`, `op`, `pol`, `avax`, `monad`, `ton`, `aptos`, `starknet`. `asset` is `USDC` when left out; `tron` and `ton` have `USDT` only.
@@ -620,7 +620,7 @@ Popup errors (the promise rejects with `code`): `declined` (the user said no), `
 ## Changelog and brand
 
 - Dated changes to amounts, fees, fields and webhooks: https://klyro.usestakesync.xyz/changelog. Changes to amounts, fees or what a field means are announced there at least 30 days ahead; deprecated fields keep working for at least 90 days.
-- Latest (2026-12-28): a naira order must say who gets the USDC with `settle`: an address, or `{ to: "app" }`. New apps get `400 settle_required` without it; apps made earlier get a warning until 2027-01-31, then the same error. `settle` also takes `chain: "stellar"`, and `order.settle.to` says `app` or `address`.
+- Latest (2026-12-28): a naira order must say who gets the USDC with `settle`: an address, or `{ to: "app" }`. Without it every app gets `400 settle_required`. `settle` also takes `chain: "stellar"`, and `order.settle.to` says `app` or `address`.
 - 2026-12-28: a naira payout can be paid with any supported coin on any supported network: send `from` instead of `amountNgn`. New `GET /naira/payouts/networks`, `POST /naira/payouts/quote`, `POST /naira/payouts/:id/cancel`, status `converting`, error `payout_limit`. Payouts with `amountNgn` work as before.
 - 2026-12-26: swaps, any coin to any coin across networks (`/v1/connect/swaps`), with `swap.<status>` webhooks. Naira orders can be delivered on 15 other networks with `settle`; new `GET /naira/networks` and `GET /naira/quote`. `GET /naira/rate` answers at once with a rate up to about 30 seconds old; orders are still priced live. The docs and every public page answer AI assistants in plain text at the same address.
 - 2026-12-26: bills (`/bills`), schedules (`/schedules`), swaps out of a Klyro account, and balance and history of accounts shared with you (`/accounts/:address/balance`, `/history`).

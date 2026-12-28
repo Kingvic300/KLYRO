@@ -98,8 +98,6 @@ Every order says so with `settle`. Klyro never guesses: an order without it is r
 - On Stellar, `address` is a G address with a USDC trustline (`no_trustline` if it has none) or a C address. Don't use an exchange
   address that needs a memo.
 - Before you show the bank account, check that `order.settle.to`, `chain` and `address` are what you asked for.
-- **Apps made before this rule** can leave `settle` out until 2027-01-31. The USDC goes to the app's own account, and the reply
-  carries `warnings` with the code `settle_missing`. After that they get the same error.
 
 ### Receiving on another network
 

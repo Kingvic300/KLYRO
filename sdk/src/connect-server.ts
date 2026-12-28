@@ -408,7 +408,7 @@ export class KlyroServer {
    * settlement account. Without it the order is refused (`settle_required`). Check `order.settle` before showing the bank account.
    */
   createNairaOrder(o: { customerRef: string; amountNgn: number; idempotencyKey: string; metadata?: Record<string, unknown>; settle: NairaSettleChoice }) {
-    return this.req<{ order: NairaOrder; replayed: boolean; warnings?: { code: string; message: string }[] }>('POST', '/v1/connect/naira/orders', o)
+    return this.req<{ order: NairaOrder; replayed: boolean }>('POST', '/v1/connect/naira/orders', o)
   }
   async getNairaOrder(id: string) {
     return (await this.req<{ order: NairaOrder }>('GET', `/v1/connect/naira/orders/${encodeURIComponent(id)}`)).order

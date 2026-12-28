@@ -155,35 +155,21 @@ describe('choosing where a naira order is delivered', () => {
     expect(asked).toEqual([])
   })
 
-  it('an older app that leaves settle out: still paid on Stellar, and warned every time', async () => {
-    await ctx.db.query('update dev_apps set settle_required = false where id = $1', [APP])
-    const body = { customerRef: 'user_1', amountNgn: 3000, idempotencyKey: `settle-old-${Date.now()}` }
-    const r = await call('POST', '/naira/orders', body)
-    expect(r.status).toBe(201)
-    expect(r.json.warnings).toEqual([{ code: 'settle_missing', message: expect.stringContaining('not to your customer') }])
-    expect((await call('POST', '/naira/orders', body)).json).toMatchObject({ replayed: true, warnings: [{ code: 'settle_missing' }] })
-    expect(r.json.order.settle.to).toBe('app')
-    await ctx.db.query('update dev_apps set settle_required = true where id = $1', [APP])
-    expect(r.json.order).toMatchObject({ settleTo: OWNER, deliverUsdc: '1.99', feeUsdc: '0.01', settle: { chain: 'stellar', asset: 'USDC', address: OWNER, expectedAmount: '1.99', asRequested: true } })
-    expect(asked[0]).toMatchObject({ walletAddress: PAYMASTER.publicKey(), coin: { stellar: true } })
-    linqStatus = 'completed'
-    await onrampTick(ctx)
-    expect(await names(r.json.order.id)).toEqual(['delivered'])
-  })
-
   it('refuses an order that does not say who gets the USDC, before a bank account exists', async () => {
     const r = await order()
     expect([r.status, r.json.code]).toEqual([400, 'settle_required'])
     expect(r.json.error).toContain("{ to: 'app' }")
+    // An app made before the rule is refused just the same.
+    await ctx.db.query('update dev_apps set settle_required = false where id = $1', [APP])
+    expect((await order()).json.code).toBe('settle_required')
     // Both at once, neither, or somebody unnamed is not a choice.
     for (const s of [{}, { to: 'user' }, { to: 'app', chain: 'sui', address: SUI }, { chain: 'sui' }]) expect((await order(s)).json.code).toBe('invalid_request')
     expect(asked).toEqual([])
   })
 
-  it('pays the app when it says the money is its own, with no warning', async () => {
+  it('pays the app when it says the money is its own', async () => {
     const r = await order({ to: 'app' })
     expect(r.status).toBe(201)
-    expect(r.json.warnings).toBeUndefined()
     expect(r.json.order).toMatchObject({ settleTo: OWNER, settle: { to: 'app', chain: 'stellar', address: OWNER, asRequested: true } })
     // Finished here, so later tests start with nothing open.
     linqStatus = 'completed'
