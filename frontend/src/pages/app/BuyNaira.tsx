@@ -86,7 +86,7 @@ export function BuyFlow() {
           if (done) setLandedToken(now[done.id])
           setBuys(now)
         }, () => {}),
-      5_000,
+      3_000,
     )
     return () => clearInterval(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -298,7 +298,7 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
   // A live quote for a token, a moment after typing stops.
   const [quote, setQuote] = useState<Awaited<ReturnType<typeof buy.quote>> | null>(null)
   const [quoting, setQuoting] = useState(false)
-  const [quoteErr, setQuoteErr] = useState<string | null>(null)
+  const [quoteErr, setQuoteErr] = useState<{ message: string; minNgn?: number } | null>(null)
   useEffect(() => {
     setQuote(null)
     setQuoteErr(null)
@@ -308,7 +308,7 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
     const t = setTimeout(() => {
       buy.quote(address, ngn, dest.assetId).then(
         (q) => live && setQuote(q),
-        (e: Error) => live && setQuoteErr(e.message),
+        (e: Error & { minNgn?: number }) => live && setQuoteErr(e),
       ).finally(() => live && setQuoting(false))
     }, 500)
     return () => {
@@ -335,6 +335,8 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
       setBusy(false)
     }
   }
+  // Too little for what they picked: one tap enters the least that works. A token's own least is known once it has been quoted.
+  const least = opts.rate && ngn > 0 && ngn < opts.minNgn ? opts.minNgn : dest && quoteErr?.minNgn && quoteErr.minNgn > ngn && quoteErr.minNgn <= opts.maxNgn ? quoteErr.minNgn : null
   const mins = quote ? Math.max(1, Math.round(quote.timeEstimateSecs / 60)) : null
   return (
     <Panel label="Buy with naira" aside={<ShoppingCart className="size-3.5 text-dim" />}>
@@ -392,13 +394,19 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
             <div className="flex justify-between gap-3"><dt className="text-dim">Goes to</dt><dd className="truncate">{dest.typed ? (sendTo ? `${typedTo.slice(0, 8)}…${typedTo.slice(-6)}` : 'The address you give') : `Your Klyro ${dest.chainName} wallet`}</dd></div>
           </dl>
         )}
-        {dest && quoteErr && <p className="text-sm text-bad">{quoteErr}</p>}
+        {least ? (
+          <button onClick={() => setAmount(String(least))} className="w-full rounded-2xl border border-line-strong px-4 py-3 text-sm font-medium hover:bg-raise">
+            Use the minimum, {naira(least)}
+          </button>
+        ) : (
+          dest && quoteErr && <p className="text-sm text-bad">{quoteErr.message}</p>
+        )}
         {opts.rate && (
           <p className="text-sm text-dim">
             <span className="font-display text-[15px] font-semibold text-fg tabular-nums">{naira(opts.rate)}</span> per dollar, after Klyro's {opts.feeBps / 100}% fee. The bank may add a small transfer fee.
           </p>
         )}
-        {why && (tried || !opts.rate || (ngn > 0 && why !== 'Enter how much naira you want to pay.')) && <p className={cx('text-sm', opts.rate ? 'text-bad' : 'text-dim')}>{why}</p>}
+        {why && !least && (tried || !opts.rate || (ngn > 0 && why !== 'Enter how much naira you want to pay.')) && <p className={cx('text-sm', opts.rate ? 'text-bad' : 'text-dim')}>{why}</p>}
         <Button variant="primary" className="w-full" disabled={busy || (!!dest && !why && (!quote || (dest.typed && !sendTo)))} onClick={go}>
           {busy ? <Busy>Getting bank details…</Busy> : 'Get bank details'}
         </Button>

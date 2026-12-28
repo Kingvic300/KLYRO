@@ -13,6 +13,12 @@ import { PageHead } from './Shell'
 export const devName = (x: Developer) => x.company || x.contact || short(x.owner)
 export const total = (x: Developer, f: (a: Developer['apps'][number]) => number) => x.apps.reduce((n, a) => n + f(a), 0)
 export const used = (a: Developer['apps'][number], metric: string) => a.usage.find((u) => u.metric === metric)?.count ?? 0
+/** Klyro's fees from these apps, as text: one amount per coin, never added together. */
+export function earnedOf(list: Developer[], key: 'total' | 'recent' = 'total') {
+  const by = new Map<string, number>()
+  for (const x of list) for (const a of x.apps) for (const e of a.earned ?? []) by.set(e.asset, (by.get(e.asset) ?? 0) + Number(e[key]))
+  return [...by].filter(([, n]) => n > 0).map(([asset, n]) => `${num(n, 5)} ${asset}`).join(' + ') || '0 USDC'
+}
 /** Calls a day over 30 days, all their apps together. */
 export function callsOf(x: Developer) {
   const by = new Map<string, number>()
@@ -38,6 +44,15 @@ export default function Developers() {
     <>
       <PageHead title="Developers" sub="Who builds on Klyro, the people they bring, and what goes wrong for them." />
       <Requests />
+      {d.data && (
+        <section className="night mb-6 flex flex-wrap items-end justify-between gap-x-10 gap-y-4 p-6 sm:p-8">
+          <div>
+            <h2 className="text-sm font-medium text-dim">Klyro has made from developers</h2>
+            <p className="mt-2 text-3xl leading-none font-semibold tracking-[-0.03em] num sm:text-[40px]">{earnedOf(d.data.items)}</p>
+          </div>
+          <p className="max-w-md text-sm text-dim">{earnedOf(d.data.items, 'recent')} in the last 30 days. Fees kept on payments, naira orders, payouts, bills and swaps their apps made, less any given back.</p>
+        </section>
+      )}
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 pt-5 pb-4">
           <h2 className="font-display text-lg font-semibold tracking-[-0.02em]">With access</h2>
@@ -59,6 +74,7 @@ export default function Developers() {
                 <th className={cx(TH, 'pl-5')}>Developer</th>
                 <th className={cx(TH, 'hidden pr-8 text-right sm:table-cell')}>Wallets created</th>
                 <th className={cx(TH, 'hidden lg:table-cell')}>API calls, 30 days</th>
+                <th className={cx(TH, 'hidden pr-8 text-right md:table-cell')}>You earned</th>
                 <th className={cx(TH, 'hidden pr-8 text-right md:table-cell')}>Failed, 7 days</th>
                 <th className="w-12">
                   <span className="sr-only">Open</span>
@@ -97,6 +113,7 @@ export default function Developers() {
                         <Spark values={calls.map((c) => c.n)} label={`${sum} calls in 30 days`} />
                       </span>
                     </td>
+                    <td className="hidden py-4 pr-8 text-right text-base font-semibold num md:table-cell">{earnedOf([x])}</td>
                     <td className={cx('hidden py-4 pr-8 text-right text-base font-semibold num md:table-cell', failed ? 'text-bad' : 'text-faint')}>{num(failed, 0)}</td>
                     <td className="pr-4">
                       <ChevronRight aria-hidden className="size-5 text-faint transition-transform group-hover:translate-x-0.5 group-hover:text-fg" />

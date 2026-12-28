@@ -75,15 +75,20 @@ export async function swapCoins(ctx: Ctx): Promise<Coin[]> {
 async function coin(ctx: Ctx, coins: Coin[], c: { chain: string; asset: string }) {
   const hit = coins.find((x) => x.chain === c.chain && x.asset === c.asset)
   if (!hit) throw new ApiError(400, 'unsupported_asset', `${c.asset} on ${c.chain} can't be swapped right now. GET /v1/connect/swaps/assets lists what can.`)
-  // Klyro's switch for a network it runs itself; a network with no switch is always on.
-  if (['stellar', 'sui', 'base', 'monad', 'starknet'].includes(c.chain)) {
-    const s = c.chain === 'base' || c.chain === 'monad' ? await switchOf(ctx, 'evm', c.chain) : await switchOf(ctx, c.chain, 'mainnet')
-    if (!s.enabled) throw unavailable(`Klyro has paused ${hit.chainName} for now. Try again later.`, 'chain_paused')
-  }
+  await assertRunning(ctx, hit)
   return hit
 }
 
-export async function checkSide(ctx: Ctx, c: Coin, a: string, field: string) {
+/** Refuses a network Klyro has paused. */
+export async function assertRunning(ctx: Ctx, c: { chain: string; chainName: string }) {
+  // Klyro's switch for a network it runs itself; a network with no switch is always on.
+  if (['stellar', 'sui', 'base', 'monad', 'starknet'].includes(c.chain)) {
+    const s = c.chain === 'base' || c.chain === 'monad' ? await switchOf(ctx, 'evm', c.chain) : await switchOf(ctx, c.chain, 'mainnet')
+    if (!s.enabled) throw unavailable(`Klyro has paused ${c.chainName} for now. Try again later.`, 'chain_paused')
+  }
+}
+
+export async function checkSide(ctx: Ctx, c: Pick<Coin, 'chain' | 'asset'> & Partial<Coin>, a: string, field: string) {
   if (c.chain !== 'stellar') return checkAddress(c.chain, a, field)
   if (StrKey.isValidContract(a)) throw new ApiError(400, 'bad_address', `${field} is a contract account (C…). Only a Klyro account can receive a swap there, as USDC. Refunds need a regular account (G…).`)
   if (!StrKey.isValidEd25519PublicKey(a)) throw new ApiError(400, 'bad_address', `${field} is not a full, valid Stellar address.`)

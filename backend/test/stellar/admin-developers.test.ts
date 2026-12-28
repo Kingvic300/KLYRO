@@ -2,9 +2,11 @@
 import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { Ctx } from '../../src/configuration/context'
-import { browse } from '../../src/service/admin/browse'
-import { transactions } from '../../src/service/admin/transactions'
+import { browse, catalog } from '../../src/service/admin/browse'
+import { transaction, transactions } from '../../src/service/admin/transactions'
 import { developers } from '../../src/service/admin/developers'
+import { whoIs } from '../../src/service/admin/who'
+import { tokenRefusal } from '../../src/service/stellar/core'
 import { closeCtx, testCtx } from '../helpers'
 
 let ctx: Ctx
@@ -12,6 +14,9 @@ const APPS = ['adev_a', 'adev_b', 'adev_same1', 'adev_same2']
 const WALLETS = ['CADEVONE', 'CADEVTWO', 'CADEVOLD', 'CADEVPLAIN', 'CADEVTIE']
 const clean = async () => {
   await ctx.db.query('delete from onramp_orders where app_id = any($1)', [APPS])
+  await ctx.db.query('delete from cashout_orders where app_id = any($1)', [APPS])
+  await ctx.db.query('delete from payment_requests where app_id = any($1)', [APPS])
+  await ctx.db.query('delete from stellar_devices where address = any($1)', [WALLETS])
   await ctx.db.query('delete from stellar_accounts where address = any($1)', [WALLETS])
   await ctx.db.query('delete from dev_apps where id = any($1)', [APPS])
 }
@@ -46,6 +51,16 @@ describe('wallets under a developer', () => {
     expect(mine.items.map((r) => r.address).sort()).toEqual(['CADEVONE', 'CADEVTWO'])
     expect(mine.items[0]).toMatchObject({ app: 'Alpha pay' })
     expect((await browse(ctx, 'app_wallets', { filters: { developer: 'CADEVOWNER2' } })).total).toBe(0)
+  })
+
+  it('names a wallet by what the person typed at sign-up, never by a name Klyro filled in', async () => {
+    await label('CADEVONE', 'Thevine')
+    await label('CADEVTWO', 'Klyro (Alpha pay)')
+    const users = async (q: string) => (await browse(ctx, 'users', { q })).items.map((r) => [r.address, r.wallet_name])
+    expect(await users('CADEVONE')).toEqual([['CADEVONE', 'Thevine']])
+    expect(await users('CADEVTWO')).toEqual([['CADEVTWO', null]])
+    expect(await users('thevine')).toContainEqual(['CADEVONE', 'Thevine'])
+    expect((await browse(ctx, 'app_wallets', { filters: { developer: 'CADEVOWNER1' } })).items.find((r) => r.address === 'CADEVONE')).toMatchObject({ wallet_name: 'Thevine' })
   })
 
   it('finds older wallets by their first passkey, unless two apps share the name', async () => {
@@ -88,5 +103,56 @@ describe('customers under a developer', () => {
     const t = await transactions(ctx, { app: 'adev_a', customer: 'u1' })
     expect(t.items.map((o) => o.id).sort()).toEqual(['adev_o1', 'adev_o2'])
     expect((await transactions(ctx, { app: 'adev_a', customer: 'u2' })).total).toBe(0)
+  })
+
+  it('says who each order is for: the app’s customer, not the address the app is paid at', async () => {
+    const t = await transactions(ctx, { app: 'adev_a', customer: 'u1' })
+    expect(new Set(t.items.map((o) => o.who))).toEqual(new Set(['Test u1, through Alpha pay']))
+    const row = (await browse(ctx, 'onramp', { id: 'adev_o1' })).items[0]
+    expect(row).toMatchObject({ who: 'Test u1, through Alpha pay' })
+    expect(Object.keys(row).indexOf('who')).toBe(Object.keys(row).indexOf('address') - 1)
+    expect(catalog().find((c) => c.key === 'onramp')!.columns).toContain('who')
+    expect((await transaction(ctx, 'purchase', 'adev_o1')).summary.who).toBe('Test u1, through Alpha pay')
+  })
+
+  it('names a wallet’s own records by the person', async () => {
+    expect(await whoIs(ctx, [{ address: 'CADEVONE' }, { address: 'GELSEWHERE' }, {}])).toEqual(['Thevine', 'Not a Klyro wallet', null])
+    expect((await browse(ctx, 'devices', { address: 'CADEVONE' })).items[0]).toMatchObject({ who: 'Thevine' })
+  })
+})
+
+describe('what an order that ran out of time says', () => {
+  it('gives the reason, and that no money moved', async () => {
+    await ctx.db.query(`insert into cashout_orders (id, address, network, amount_ngn, amount_usdc, rate, bank_code, bank_name, account_last4, account_name, pay_to, deadline, status, app_id) values ('adev_c1', 'CADEVOWNER1', 'testnet', '1000', '0.69', '1469.67', '100004', 'OPay', '0000', 'TEST', 'G', now(), 'expired', 'adev_a')`)
+    expect((await transaction(ctx, 'cashout', 'adev_c1')).summary).toMatchObject({ who: 'A customer, through Alpha pay', note: 'The app never sent the USDC for it, so it ran out of time. No money moved.' })
+  })
+})
+
+describe('what developers earned Klyro', () => {
+  it('adds up fees on their payments and orders, less those given back, per app and coin', async () => {
+    const j = async (key: string, id: string, fee: string) => {
+      // The books are append-only, so a second run on the same database finds these already there.
+      const { rows } = await ctx.db.query(`insert into ledger_journals (key, source, source_id, step, memo) values ($1, 'onramp', $2, $1, 'test') on conflict (key) do nothing returning id`, [key, id])
+      if (!rows[0]) return
+      await ctx.db.query(`insert into ledger_postings (journal_id, account, currency, amount) values ($1, 'klyro:fees', 'USDC', $2), ($1, 'user:test', 'USDC', -$2::numeric)`, [rows[0].id, fee])
+    }
+    await j('adev-fee-1', 'adev_o1', '0.05')
+    await j('adev-fee-2', 'adev_o2', '0.02')
+    await j('adev-fee-3', 'adev_o2', '-0.02')
+    await ctx.db.query(`insert into payment_requests (id, network, to_address, asset, amount, memo, status, paid_at, app_id, klyro_fee) values ('adev_p1', 'testnet', 'CADEVOWNER1', 'USDC', '2', 'adevm1', 'paid', now(), 'adev_a', '0.01')`)
+    const { items } = (await developers(ctx)) as unknown as { items: { apps: { id: string; earned: unknown[] }[] }[] }
+    const apps = items.flatMap((x) => x.apps)
+    expect(apps.find((a) => a.id === 'adev_a')!.earned).toEqual([{ asset: 'USDC', total: '0.06', recent: '0.06' }])
+    expect(apps.find((a) => a.id === 'adev_b')!.earned).toEqual([])
+  })
+})
+
+describe('a refused send from the deposit account', () => {
+  it('says why in words, and only when nothing was sent', () => {
+    const m = (n: number) => `simulation failed: HostError: Error(Contract, #${n})`
+    expect(tokenRefusal(m(14), 'XLM', '0.5000000')).toMatch(/^Not sent: that account does not exist.*0\.5 XLM is too little.*1 XLM/)
+    expect(tokenRefusal(m(13), 'USDC', '2')).toMatch(/cannot hold USDC/)
+    expect(tokenRefusal('transaction abc ended as FAILED Error(Contract, #14)', 'XLM', '1')).toBeNull()
+    expect(tokenRefusal('fetch failed', 'XLM', '1')).toBeNull()
   })
 })

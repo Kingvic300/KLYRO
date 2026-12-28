@@ -10,12 +10,12 @@ import { PageHead } from './Shell'
 const PAGE = 50
 const s = (v: unknown) => (v === null || v === undefined || v === '' ? '' : String(v))
 
-/** Who someone is, for a list: their name, else their username, else their wallet. */
-export const displayName = (u: Row) => s(u.name) || (s(u.username) ? `@${s(u.username)}` : '') || 'Unnamed wallet'
+/** Who someone is, for a list: their name, else their username, else what they called their wallet at sign-up (not checked by anyone). */
+export const displayName = (u: Row) => s(u.name) || (s(u.username) ? `@${s(u.username)}` : '') || s(u.wallet_name) || 'Unnamed wallet'
 
 /** A person's initial. */
 export function Avatar({ u, size = 'md' }: { u: Row; size?: 'md' | 'lg' }) {
-  const letter = (s(u.name) || s(u.username) || '?')[0]!.toUpperCase()
+  const letter = (s(u.name) || s(u.username) || s(u.wallet_name) || '?')[0]!.toUpperCase()
   // A steady soft colour per person, so a long list is easier to scan.
   const hue = [...s(u.address)].reduce((a, c) => a + c.charCodeAt(0), 0) % 6
   const tint = ['bg-blue/12 text-blue', 'bg-violet/12 text-violet', 'bg-teal/12 text-teal', 'bg-amber/12 text-amber', 'bg-pink/12 text-pink', 'bg-acid/12 text-acid-ink'][hue]

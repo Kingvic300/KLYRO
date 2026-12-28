@@ -14,7 +14,7 @@ import { bridgeTick } from './stellar/bridge'
 import { treasuryTick } from './treasury/treasury'
 import { moveTick } from './wallet/move'
 import { cashoutTick, ratesTick } from './stellar/cashout'
-import { onrampTick } from './stellar/onramp'
+import { arrivedTick, onrampTick } from './stellar/onramp'
 import { buyVerifyTick } from './stellar/buy'
 import { billsTick } from './stellar/bills'
 import { healTick } from './stellar/payouts'
@@ -84,13 +84,14 @@ export function startWorkers(ctx: Ctx, opts: { relayMs?: number; indexMs?: numbe
   loop('moves', 15_000, () => moveTick(ctx))
   loop('cashout', 10_000, () => cashoutTick(ctx))
   loop('onramp', 10_000, () => onrampTick(ctx))
+  loop('onramp-arrived', 3_000, () => arrivedTick(ctx))
   loop('buy-verify', 10_000, () => buyVerifyTick(ctx))
   loop('bills', 10_000, () => billsTick(ctx))
   loop('heal', 30_000, () => healTick(ctx))
   loop('deposits', 5_000, () => depositTick(ctx))
   loop('ledger', 10_000, () => ledgerTick(ctx))
   loop('payments', 5_000, () => paymentsTick(ctx))
-  loop('cctp', 10_000, () => cctpTick(ctx))
+  loop('cctp', 3_000, () => cctpTick(ctx, 10))
   loop('cctp-burns', 5_000, () => burnTick(ctx))
   loop('injective-in', 10_000, () => injectiveInTick(ctx))
   loop('bridge-in', 10_000, () => bridgeInTick(ctx))

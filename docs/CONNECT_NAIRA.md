@@ -78,7 +78,10 @@ All under `https://api.klyro.usestakesync.xyz/v1/connect`, with `x-klyro-key: <y
 
 | `GET /naira/banks` | Banks and their codes |
 | `POST /naira/verify-bank` | `{ bankCode, accountNumber }`: the account holder's name |
-| `POST /naira/payouts` | `{ bankCode, accountNumber, amountNgn, idempotencyKey, customerRef?, metadata? }`: pay naira into a bank account |
+| `GET /naira/payouts/networks` | Every coin on every network a payout can be paid with |
+| `POST /naira/payouts/quote` | `{ from: { chain, asset, amount, refundTo } }`: what that coin would pay. Opens nothing |
+| `POST /naira/payouts` | `{ bankCode, accountNumber, amountNgn or from, idempotencyKey, customerRef?, metadata? }`: pay naira into a bank account |
+| `POST /naira/payouts/:id/cancel` | Calls off a payout opened with `from` whose coin was not sent |
 | `GET /naira/payouts/:id` | The payout, with its latest status |
 | `GET /naira/payouts?customerRef=` | Your latest payouts (50) |
 
@@ -108,10 +111,10 @@ const { order } = await klyro.createNairaOrder({
 
 ### Paying out
 
-`POST /naira/payouts` returns a `deposit`:
+With `amountNgn`, `POST /naira/payouts` returns a `deposit`:
 
 ```json
-{ "address": "G…", "memo": "1000000000000042", "muxed": "M…", "asset": "USDC",
+{ "chain": "stellar", "address": "G…", "memo": "1000000000000042", "muxed": "M…", "asset": "USDC",
   "amount": "10.05", "payoutUsdc": "10", "klyroFeeUsdc": "0.05", "expiresAt": "…" }
 ```
 
@@ -119,6 +122,18 @@ Send exactly `amount` USDC on Stellar to `address` **with `memo` as an ID memo**
 carries the memo, from a contract wallet) before `expiresAt`. Klyro sends `payoutUsdc` to the payout
 provider and keeps its fee. Too little is sent back to your settlement address and the payout fails;
 any extra is sent back. A payout that fails after it was funded comes back in full, fee included.
+
+### Cashing out any coin
+
+Send `from` instead of `amountNgn`: `{ chain, asset, amount, refundTo }`. The `deposit` is then a one-time address on that
+chain; send exactly `amount` of `asset` to it once, with `memo` when it is not null. Klyro swaps the coin to USDC, prices the
+naira at that moment's rate and pays the bank.
+
+- **Amounts are estimates until the swap finishes.** The status is `converting` meanwhile. `minNgn` in the quote is the least at today's rate.
+- **Fees:** the swap's 0.3% plus a small fixed part, then the payout's 0.5%. The quote shows both, already taken off the naira.
+- **A coin or chain Klyro can't take** answers `unsupported_asset`, naming what it can. Injective is one of them.
+- **Refunds:** a failed swap returns the coin to `refundTo`. After the swap, a failed payout returns the USDC to your settlement address.
+- `POST /naira/payouts/:id/cancel` works until the coin is sent. A coin sent after that comes back as USDC, to your settlement address.
 
 `customerRef` is your own ID for the user (letters, digits and `. _ : @ -`, up to 64 characters).
 `metadata` is yours (up to 2,000 characters of JSON) and comes back in every webhook.
@@ -162,4 +177,4 @@ apps through payment requests. Each request's `feePaidBy` decides who pays the 0
 payment: on 10 USDC you receive 9.95) or `payer` (added on top: the payer pays 10.05 and you receive 10). When the
 payer's wallet can't carry it (their allowlist is on, or they pay with a wallet PIN), no fee is taken. Dated
 changes: [changelog](https://klyro.usestakesync.xyz/changelog).
-- Naira payments run on mainnet only, and every order moves real money. Payouts are funded on Stellar.
+- Naira payments run on mainnet only, and every order moves real money. Payouts are funded on Stellar, or with any coin `GET /naira/payouts/networks` lists.

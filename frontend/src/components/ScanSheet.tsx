@@ -6,6 +6,7 @@ import { ScanLine, X } from 'lucide-react'
 import { QrScanner } from './QrScanner'
 import { toast } from './Toast'
 import { isStellarAddress } from '../lib/stellar'
+import { lockScroll } from '../lib/scrollLock'
 
 /**
  * Klyro's own scanner: point it at a computer's QR code to sign that computer in (or approve its
@@ -19,11 +20,10 @@ export function ScanButton({ className }: { className?: string }) {
     if (!open) return
     const k = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
     window.addEventListener('keydown', k)
-    const prev = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
+    const unlock = lockScroll()
     return () => {
       window.removeEventListener('keydown', k)
-      document.body.style.overflow = prev
+      unlock()
     }
   }, [open])
   const nav = useNavigate()

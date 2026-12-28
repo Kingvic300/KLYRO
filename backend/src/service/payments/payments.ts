@@ -58,7 +58,9 @@ export function deriveCashout(o: Row): Projection {
   const refunded = o.status === 'refunded' && real(o.refund_tx)
   const status: Status =
     o.status === 'awaiting_deposit'
-      ? 'created'
+      ? o.converting_at
+        ? 'processing'
+        : 'created'
       : o.status === 'success'
         ? 'completed'
         : o.status === 'refunded'
@@ -91,7 +93,7 @@ export function deriveCashout(o: Row): Projection {
     asset: 'USDC',
     amount: o.amount_usdc,
     fiatAmount: o.amount_ngn,
-    fromNetwork: 'stellar',
+    fromNetwork: o.from_chain ?? 'stellar',
     toNetwork: 'ngn',
     destination: `${o.bank_name} ••${o.account_last4}`,
     error: o.error ?? null,
@@ -357,6 +359,8 @@ async function load(c: Q, source: Source, id: string): Promise<Projection | null
   const table = { cashout: 'cashout_orders', onramp: 'onramp_orders', bridge: 'bridge_orders', cctp: 'cctp_transfers', bridge_in: 'bridge_in_orders', move: 'wallet_moves', payout: 'klyro_payouts' }[source]
   const o = (await c.query(`select * from ${table} where id = $1`, [id])).rows[0]
   if (!o) return null
+  // It pays for a cash-out, which is the payment people see.
+  if (source === 'bridge_in' && o.for_cashout) return null
   // Opened by someone with a payment link who has not sent anything: not a payment yet.
   if (source === 'bridge_in' && o.via_link && (o.status === 'awaiting_deposit' || o.status === 'expired')) return null
   return source === 'cashout' ? deriveCashout(o) : source === 'onramp' ? deriveOnramp(o) : source === 'cctp' ? deriveCctp(o) : source === 'bridge_in' ? deriveBridgeIn(o) : source === 'move' ? deriveMove(o) : source === 'payout' ? derivePayout(o) : deriveBridge(o)

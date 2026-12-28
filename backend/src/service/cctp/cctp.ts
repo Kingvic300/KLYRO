@@ -20,7 +20,7 @@ import { Address, StrKey, nativeToScVal, xdr } from '@stellar/stellar-sdk'
 import { bytesToHex, hexToBytes, pad, type Hex } from 'viem'
 import type { Ctx } from '../../configuration/context'
 import type { BaseWallet } from '../../gateway/base'
-import { type OnSigned, paymasterInvoke, server } from '../stellar/core'
+import { type OnSigned, paymasterInvoke, read, server } from '../stellar/core'
 import type { StellarDeployment } from '../stellar/net'
 
 export const DOMAIN = { monad: 15, ethereum: 0, avalanche: 1, optimism: 2, arbitrum: 3, base: 6, polygon: 7, unichain: 10, linea: 11, sonic: 13, injective: 29, stellar: 27 } as const
@@ -121,23 +121,51 @@ const bytes = (h: Hex) => xdr.ScVal.scvBytes(Buffer.from(hexToBytes(h)))
 /**
  * The paymaster burns `stellarUnits` of its USDC (7 decimals; whole 6-decimal units only) for
  * minting on Base to `baseRecipient`. Standard finality: no CCTP fee.
+ *
+ * One at a time: the approval is a single figure, so two burns side by side would spend each other's.
  */
-export async function burnFromStellar(n: StellarDeployment, stellarUnits: bigint, baseRecipient: Hex, domain: number = DOMAIN.base, onSigned?: OnSigned) {
+export function burnFromStellar(n: StellarDeployment, stellarUnits: bigint, baseRecipient: Hex, domain: number = DOMAIN.base, onSigned?: OnSigned) {
+  const mine = burning.then(() => burnOnce(n, stellarUnits, baseRecipient, domain, onSigned))
+  burning = mine.catch(() => {})
+  return mine
+}
+let burning: Promise<unknown> = Promise.resolve()
+
+const BURN_TRIES = 5
+const nap = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/**
+ * Approves, then burns. The node answering the dry run can be a ledger behind the approval and refuse a burn that is fine
+ * (28 Dec 2026: a purchase of INJ came back as USDC for that), so a refused dry run is tried again. Only that: nothing was signed then.
+ */
+async function burnOnce(n: StellarDeployment, stellarUnits: bigint, baseRecipient: Hex, domain: number, onSigned?: OnSigned) {
   if (stellarUnits % 10n !== 0n) throw new Error('a Stellar burn must be whole 6-decimal units')
   const c = STELLAR_CCTP[n.name]
   const me = new Address(n.paymaster.publicKey()).toScVal()
-  const { sequence } = await server(n).getLatestLedger()
-  await paymasterInvoke(n, n.usdcSac, 'approve', [me, new Address(c.tokenMessengerMinter).toScVal(), nativeToScVal(stellarUnits, { type: 'i128' }), nativeToScVal(sequence + 1000, { type: 'u32' })])
-  return paymasterInvoke(n, c.tokenMessengerMinter, 'deposit_for_burn', [
-    me,
-    nativeToScVal(stellarUnits, { type: 'i128' }),
-    nativeToScVal(domain, { type: 'u32' }),
-    bytes(evmBytes32(baseRecipient)),
-    new Address(n.usdcSac).toScVal(),
-    bytes(`0x${'00'.repeat(32)}`),
-    nativeToScVal(0n, { type: 'i128' }),
-    nativeToScVal(STANDARD, { type: 'u32' }),
-  ], onSigned)
+  const minter = new Address(c.tokenMessengerMinter).toScVal()
+  const allowed = async () => BigInt(await read(n, n.usdcSac, 'allowance', [me, minter]).catch(() => 0n))
+  for (let i = 1; ; i++) {
+    if ((await allowed()) < stellarUnits) {
+      const { sequence } = await server(n).getLatestLedger()
+      await paymasterInvoke(n, n.usdcSac, 'approve', [me, minter, nativeToScVal(stellarUnits, { type: 'i128' }), nativeToScVal(sequence + 1000, { type: 'u32' })])
+      for (let w = 0; w < 10 && (await allowed()) < stellarUnits; w++) await nap(1_000)
+    }
+    try {
+      return await paymasterInvoke(n, c.tokenMessengerMinter, 'deposit_for_burn', [
+        me,
+        nativeToScVal(stellarUnits, { type: 'i128' }),
+        nativeToScVal(domain, { type: 'u32' }),
+        bytes(evmBytes32(baseRecipient)),
+        new Address(n.usdcSac).toScVal(),
+        bytes(`0x${'00'.repeat(32)}`),
+        nativeToScVal(0n, { type: 'i128' }),
+        nativeToScVal(STANDARD, { type: 'u32' }),
+      ], onSigned)
+    } catch (e) {
+      if (i >= BURN_TRIES || !/simulation failed/i.test((e as Error).message ?? '')) throw e
+      await nap(2_000)
+    }
+  }
 }
 
 /** The paymaster completes a Base → Stellar transfer: Circle's forwarder mints and pays the hook's recipient. */

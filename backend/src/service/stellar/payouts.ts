@@ -80,7 +80,7 @@ async function settle(ctx: Ctx, kind: string, id: string, f: 'sent' | 'dead', ha
     const m = await import('../connect/bills')
     await (f === 'sent' ? m.buyForwarded(ctx, id, hash) : m.forwardAgain(ctx, id))
   } else if (kind === 'cashout-deposit') {
-    const o = (await q(`select c.*, r.paid_by from cashout_orders c join payment_requests r on r.id = c.request_id where c.id = $1 and c.deposit_tx = 'sending'`, [id])).rows[0]
+    const o = (await q(`select * from cashout_orders where id = $1 and deposit_tx = 'sending'`, [id])).rows[0]
     if (!o) return
     if (f === 'sent') await q(`update cashout_orders set status = 'deposited', deposit_tx = $2, error = null, updated_at = now() where id = $1`, [id, hash])
     // Never reached Linq: refund the amount and the fee through the ordinary refund worker.

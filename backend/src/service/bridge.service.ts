@@ -324,7 +324,7 @@ export class BridgeService {
 
   async listReceive(wallet: string) {
     // One a payer opened from the payment link is theirs until money is on its way: it carries their refund address.
-    const { rows } = await this.ctx.db.query(`select * from bridge_in_orders where address = $1 and not (via_link and status in ('awaiting_deposit', 'expired')) order by created_at desc limit 50`, [wallet])
+    const { rows } = await this.ctx.db.query(`select * from bridge_in_orders where address = $1 and not for_cashout and not (via_link and status in ('awaiting_deposit', 'expired')) order by created_at desc limit 50`, [wallet])
     return { items: rows.map(publicIn) }
   }
 

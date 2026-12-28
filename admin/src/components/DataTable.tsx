@@ -69,7 +69,7 @@ export function DataTable({ info, address, network, urlState = true, columns = 6
   )
   const [exporting, setExporting] = useState(false)
 
-  const shown = useMemo(() => info.columns.filter((c) => !(address && c === info.address)).slice(0, columns), [info, address, columns])
+  const shown = useMemo(() => info.columns.filter((c) => !(address && (c === info.address || c === 'who'))).slice(0, columns), [info, address, columns])
   const total = page.data?.total ?? 0
   const anyFilter = q || from || to || Object.keys(filters).some((f) => !fixed?.[f])
 

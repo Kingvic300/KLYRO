@@ -83,10 +83,13 @@ export function onSignedIn(f: () => void) {
 export class StellarError extends Error {
   code: string
   status: number
-  constructor(message: string, code: string, status: number) {
+  /** With `below_minimum`: the naira that would be enough. */
+  minNgn?: number
+  constructor(message: string, code: string, status: number, minNgn?: number) {
     super(message)
     this.code = code
     this.status = status
+    this.minNgn = minNgn
   }
 }
 
@@ -145,7 +148,7 @@ export async function call<T>(method: string, path: string, body?: unknown, auth
   }
   if (res.status === 401 && auth) clearToken()
   else if (res.ok && auth) slideToken()
-  if (!res.ok) throw new StellarError(data.error ?? `Request failed (${res.status})`, data.code ?? 'error', res.status)
+  if (!res.ok) throw new StellarError(data.error ?? `Request failed (${res.status})`, data.code ?? 'error', res.status, typeof data.minNgn === 'number' ? data.minNgn : undefined)
   return data as T
 }
 
@@ -888,6 +891,7 @@ export const bridge = {
   get: (address: string, id: string) => call<{ order: BridgeOrder }>('GET', `/v1/stellar/accounts/${address}/bridge/${id}`, undefined, true),
 }
 
+export interface CashoutFrom { chain: string; asset: string; amount: string; refundTo: string }
 export interface CashoutOrder {
   id: string
   amountNgn: string
@@ -895,7 +899,10 @@ export interface CashoutOrder {
   rate: string
   bank: { name: string; code: string; accountLast4: string; accountName: string }
   klyroFeeUsdc: string | null
-  status: 'awaiting_deposit' | 'deposited' | 'processing' | 'success' | 'refund_due' | 'refunding' | 'refunded' | 'failed' | 'expired'
+  /** `converting`: paid with another coin, which is being swapped. */
+  status: 'awaiting_deposit' | 'converting' | 'deposited' | 'processing' | 'success' | 'refund_due' | 'refunding' | 'refunded' | 'failed' | 'expired'
+  /** The coin that pays, when it is not USDC in the Klyro balance. The amounts are estimates until it has been swapped. */
+  from?: { chain: string; asset: string; amount: string; refundTo: string } | null
   depositTx: string | null
   paidNgn: string | null
   refund: { amount: string; tx: string | null } | null
@@ -912,6 +919,11 @@ export const cashout = {
   verifyBank: (address: string, body: { bankCode: string; accountNumber: string }) => call<{ accountName: string; bankName: string | null }>('POST', `/v1/stellar/accounts/${address}/cashout/verify-bank`, body, true),
   create: (address: string, body: { bankCode: string; accountNumber: string; amountNgn: number; viaApp?: string }) =>
     call<{ order: CashoutOrder; klyroFee: { asset: 'USDC'; amount: string; bps: number } | null; requestId: string; action: StellarAction }>('POST', `/v1/stellar/accounts/${address}/cashout`, body, true),
+  /** Cashing out a coin on another network: what it would pay. Nothing is opened. */
+  quoteAny: (address: string, from: CashoutFrom) => call<{ quote: { expectedNgn: string; minNgn: string; rate: string; amountUsdc: string; klyroFeeUsdc: string; swapFeeUsdc: string } }>('POST', `/v1/stellar/accounts/${address}/cashout/any`, { dry: true, from }, true),
+  /** Opens it: one payment to `deposit`, and Klyro swaps the coin and pays the bank. */
+  createAny: (address: string, body: { bankCode: string; accountNumber: string; from: CashoutFrom }) =>
+    call<{ order: CashoutOrder; deposit: { chain: string; asset: string; amount: string; address: string; memo: string | null; expiresAt: string } }>('POST', `/v1/stellar/accounts/${address}/cashout/any`, body, true),
   deposit: (address: string, id: string, txHash: string) => call<{ order: CashoutOrder }>('POST', `/v1/stellar/accounts/${address}/cashout/${id}/deposit`, { txHash }, true),
   cancel: (address: string, id: string) => call<{ ok: true }>('POST', `/v1/stellar/accounts/${address}/cashout/${id}/cancel`, {}, true),
   list: (address: string, query = '') => call<{ items: CashoutOrder[]; nextCursor: string | null }>('GET', `/v1/stellar/accounts/${address}/cashout${query}`, undefined, true),

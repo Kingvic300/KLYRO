@@ -5,7 +5,6 @@ import { useBackToClose } from '../../lib/backToClose'
 import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { NetworkLogo, TokenLogo, hasTokenLogo } from '../../components/TokenLogo'
 import { AnimatePresence, motion } from 'motion/react'
-import { Link } from 'react-router-dom'
 import { ArrowDownUp, ArrowUpRight, Check, ChevronDown, Search, X } from 'lucide-react'
 import { Button, PageHead, Panel, Segmented, cx, Skeleton, SkeletonPanel } from '../../components/ui'
 import { maxSpend } from '../../lib/max'
@@ -35,7 +34,7 @@ const GnoSwap = lazy(() => import('../../components/GnoSwap').then((m) => ({ def
 export default function Swap() {
   return (
     <>
-      <PageHead title="Swap" actions={<Link to="/app/portfolio?move=1" className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-line px-4 text-sm font-medium hover:bg-raise">Move all to USDC <ArrowUpRight className="size-4" /></Link>}>Swap between the tokens in your wallet, or pick a token on another chain to move your money there.</PageHead>
+      <PageHead title="Swap">Swap between the tokens in your wallet, or pick a token on another chain to move your money there.</PageHead>
       <StellarGate>
         <StellarSwap />
       </StellarGate>

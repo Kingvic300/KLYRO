@@ -219,6 +219,13 @@ export async function onrampTick(ctx: Ctx) {
   for (const o of expired.rows) await late(ctx, o).catch((e) => ctx.log.warn({ order: o.id, err: (e as Error).message }, 'onramp late check failed'))
 }
 
+/** Orders Linq has finished with, only waiting for their USDC: looked at often, since it asks Linq nothing. */
+export async function arrivedTick(ctx: Ctx) {
+  if (onrampOff(ctx)) return
+  const { rows } = await ctx.db.query(`select * from onramp_orders where status = 'received' and delivered_tx is null and updated_at > now() - interval '30 minutes' order by updated_at limit 10`)
+  for (const o of rows) await refresh(ctx, o).catch((e) => ctx.log.warn({ order: o.id, err: (e as Error).message }, 'onramp delivery check failed'))
+}
+
 /** For the Linq webhook: the onramp order with this Linq order ID, refreshed. True when found. */
 export async function onrampWebhook(ctx: Ctx, linqOrderId: string) {
   const { rows } = await ctx.db.query('select * from onramp_orders where linq_order_id = $1', [linqOrderId])

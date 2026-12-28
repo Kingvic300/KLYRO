@@ -19,11 +19,13 @@ export const STATE_DOT: Record<Tx['state'], string> = {
   refunded: 'bg-dim ring-dim/20',
 }
 
-export function State({ v }: { v: Tx['state'] }) {
+/** `stage`: the order's own status. One that ran out of time is not a failure, and says so. */
+export function State({ v, stage }: { v: Tx['state']; stage?: string }) {
+  const lapsed = stage === 'expired'
   return (
-    <span className={cx('inline-flex items-center gap-2 text-sm font-medium', STATE_TONE[v])}>
-      <span className={cx('size-2 shrink-0 rounded-full ring-[3px]', STATE_DOT[v])} />
-      {v[0]!.toUpperCase() + v.slice(1)}
+    <span className={cx('inline-flex items-center gap-2 text-sm font-medium', lapsed ? STATE_TONE.refunded : STATE_TONE[v])}>
+      <span className={cx('size-2 shrink-0 rounded-full ring-[3px]', lapsed ? STATE_DOT.refunded : STATE_DOT[v])} />
+      {lapsed ? 'Expired' : v[0]!.toUpperCase() + v.slice(1)}
     </span>
   )
 }
@@ -76,7 +78,7 @@ export function TxDrawer({ tx, onClose, changed }: { tx: Pick<Tx, 'type' | 'id'>
             </div>
             <div className="mt-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 text-sm">
               <Route from={s.from_chain} to={s.to_chain} />
-              <State v={s.state} />
+              <State v={s.state} stage={s.stage} />
             </div>
           </>
         ) : (
@@ -90,6 +92,13 @@ export function TxDrawer({ tx, onClose, changed }: { tx: Pick<Tx, 'type' | 'id'>
         <SkList rows={8} avatar={false} />
       ) : (
         <>
+          {s.who && (
+            <div className="border-b border-line px-6 py-4 sm:px-8">
+              <p className="text-sm text-dim">Who</p>
+              <p className="mt-1 text-lg font-semibold [overflow-wrap:anywhere]">{s.address?.startsWith('C') && !s.info?.app_id ? <Link to={`/users/${s.address}`} onClick={onClose} className="hover:underline">{s.who}</Link> : s.who}</p>
+            </div>
+          )}
+          {s.note && <p className="border-b border-line px-6 py-4 text-[15px] sm:px-8">{s.note}</p>}
           {s.error && <p className="border-b border-line bg-bad/5 px-6 py-4 text-sm text-bad sm:px-8 [overflow-wrap:anywhere]">{s.error}</p>}
           {!!d.data.disputes.length && (
             <p className="border-b border-line px-6 py-4 text-sm sm:px-8">

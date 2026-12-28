@@ -16,6 +16,7 @@ import { nameFor } from '../lib/payees'
 import { fmtNgn } from '../lib/worth'
 import { haptic } from '../lib/haptic'
 import { setSoundOn, sound, soundOn } from '../lib/wrappedSound'
+import { lockScroll } from '../lib/scrollLock'
 
 gsap.registerPlugin(useGSAP)
 
@@ -333,12 +334,11 @@ export function WrappedStory({ w, naira, onClose }: { w: Wrapped; naira: { start
     }
     document.addEventListener('visibilitychange', vis)
     window.addEventListener('keydown', k)
-    const prev = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
+    const unlock = lockScroll()
     return () => {
       document.removeEventListener('visibilitychange', vis)
       window.removeEventListener('keydown', k)
-      document.body.style.overflow = prev
+      unlock()
     }
   }, [go, onClose])
 

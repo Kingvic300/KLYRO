@@ -26,7 +26,7 @@ import { randomToken } from '../../utils/encoding'
 import { paymasterTransfer } from './core'
 import { refundToWallet } from './deposits'
 import { fromUnits, toUnits } from './actions'
-import { stellarNet, tokens } from './net'
+import { stellarNet, tokens, type StellarDeployment } from './net'
 import { event } from './events'
 
 type Status = 'awaiting_deposit' | 'deposited' | 'processing' | 'success' | 'refund_due' | 'refunding' | 'refunded' | 'failed' | 'expired'
@@ -98,6 +98,9 @@ export async function banks(ctx: Ctx) {
   return list
 }
 
+/** `converting`: the coin was seen and is being swapped, or the bank payout is about to open. */
+export const shownStatus = (o: Record<string, any>) => (o.status === 'awaiting_deposit' && o.converting_at ? 'converting' : o.status) as Status | 'converting'
+
 export function publicOrder(o: Record<string, any>) {
   return {
     id: o.id,
@@ -107,13 +110,15 @@ export function publicOrder(o: Record<string, any>) {
     bank: { name: o.bank_name, code: o.bank_code, accountLast4: o.account_last4, accountName: o.account_name },
     // Users and apps pay Klyro, never Linq directly: Klyro forwards the deposit and keeps its fee.
     klyroFeeUsdc: o.fee_usdc ?? null,
-    status: o.status as Status,
+    status: shownStatus(o),
     depositTx: o.deposit_tx,
     paidNgn: o.paid_ngn,
     refund: o.refund_amount ? { amount: o.refund_amount, tx: o.refund_tx } : null,
     error: o.error,
     deadline: o.deadline,
     createdAt: o.created_at,
+    /** Paid with another coin (cashout-any.ts). Until it has been swapped, the amounts above are estimates. */
+    from: o.from_chain ? { chain: o.from_chain as string, asset: o.from_asset as string, amount: o.from_amount as string, refundTo: o.from_refund_to as string } : null,
   }
 }
 
@@ -164,7 +169,13 @@ async function notifyApp(ctx: Ctx, o: Record<string, any>) {
   const { rows } = await ctx.db.query('select webhook_url, webhook_secret from dev_apps where id = $1 and revoked_at is null', [o.app_id])
   if (!rows[0]?.webhook_url) return
   const { enqueueWebhook } = await import('./webhooks')
-  await enqueueWebhook(ctx, rows[0].webhook_url, rows[0].webhook_secret, `naira.payout.${o.status}`, appPayout(o))
+  await enqueueWebhook(ctx, rows[0].webhook_url, rows[0].webhook_secret, `naira.payout.${shownStatus(o)}`, appPayout(o))
+}
+
+/** Tells whichever app a cash-out belongs to. Never throws. */
+export async function tellOrder(ctx: Ctx, o: Record<string, any>) {
+  if (o?.app_id) return notifyApp(ctx, o).catch((e) => ctx.log.warn({ order: o.id, err: (e as Error).message }, 'app webhook enqueue failed'))
+  return notifyVia(ctx, o)
 }
 
 /** A payout as a Connect app sees it. */
@@ -174,6 +185,8 @@ export function appPayout(o: Record<string, any>) {
 
 async function advance(ctx: Ctx, o: Record<string, any>): Promise<Record<string, any>> {
   if (FINAL.has(o.status)) return o
+  // Waiting on a swap: cashout-any.ts moves it, and only then does it have USDC to pay out.
+  if (o.status === 'awaiting_deposit' && o.bridge_in_id) return o
   if (o.status === 'awaiting_deposit' && !o.linq_order_id && !o.deposit_tx && new Date(o.deadline).getTime() < Date.now()) {
     // A quote nobody paid: Linq never heard of it. Close it and its payment request.
     const { rows } = await ctx.db.query(
@@ -273,6 +286,22 @@ export async function fundCashout(ctx: Ctx, requestId: string, payer: string) {
     const late = await refundLapsed(ctx, requestId)
     return late ? { status: 'failed' as const, order: late } : null
   }
+  return forward(ctx, n, o, payer, signed)
+}
+
+/** The same for a cash-out paid with another coin, once it is USDC and priced (cashout-any.ts). Null: already being sent. */
+export async function fundConverted(ctx: Ctx, id: string) {
+  const n = stellarNet(ctx)
+  if (!n) return null
+  const { o, signed } = await tx(ctx.db, async (c) => {
+    const r = await c.query(`update cashout_orders set deposit_tx = 'sending', updated_at = now() where id = $1 and status = 'awaiting_deposit' and funded_at is not null and deposit_tx is null returning *`, [id])
+    return { o: r.rows[0] as Record<string, any> | undefined, signed: r.rows[0] ? await track(ctx, `cashout-deposit:${id}`, c) : undefined }
+  })
+  return o ? forward(ctx, n, o, o.address, signed) : null
+}
+
+/** Opens the Linq order for a claimed cash-out and pays it. If that fails, `payer` gets everything back. */
+async function forward(ctx: Ctx, n: StellarDeployment, o: Record<string, any>, payer: string, signed: Parameters<typeof paymasterTransfer>[4]) {
   // Everything the user paid, worked out before Linq's answer can change the order's amount.
   const total = toUnits(o.amount_usdc) + (o.fee_usdc ? toUnits(o.fee_usdc) : 0n)
   let order = o
@@ -283,7 +312,7 @@ export async function fundCashout(ctx: Ctx, requestId: string, payer: string) {
     const sent = await paymasterTransfer(n, tokens(n).USDC.contract, order.pay_to, toUnits(order.amount_usdc), signed)
     sentHash = sent.hash
     const up = await ctx.db.query(`update cashout_orders set status = 'deposited', deposit_tx = $2, updated_at = now() where id = $1 returning *`, [o.id, sent.hash])
-    await notifyVia(ctx, up.rows[0])
+    await tellOrder(ctx, up.rows[0])
     // Linq asked for less than the quote (the rate moved in the user's favour): the rest goes back.
     const extra = toUnits(o.amount_usdc) - toUnits(order.amount_usdc)
     if (extra > 0n) await refundToWallet(ctx, n, tokens(n).USDC.contract, payer, extra).catch((e) => ctx.log.error({ order: o.id, err: (e as Error).message }, 'returning the cash-out difference failed'))
@@ -309,7 +338,7 @@ export async function fundCashout(ctx: Ctx, requestId: string, payer: string) {
     )
     const paid = await payBack(ctx, up.rows[0]).catch(() => up.rows[0])
     up = { ...up, rows: [paid ?? up.rows[0]] }
-    await notifyVia(ctx, up.rows[0])
+    await tellOrder(ctx, up.rows[0])
     return { status: 'failed' as const, order: up.rows[0] }
   }
 }
@@ -388,6 +417,7 @@ export async function refundStranded(ctx: Ctx, address?: string) {
 
 export async function cashoutTick(ctx: Ctx) {
   if (cashoutOff(ctx)) return
+  await (await import('./cashout-any')).convertTick(ctx).catch((e) => ctx.log.warn({ err: (e as Error).message }, 'following converted cash-outs failed'))
   await refundStranded(ctx)
   // Never paid, but shown as paying out (Linq's "processing" misread before the fix): they lapsed.
   await ctx.db.query(
@@ -396,7 +426,7 @@ export async function cashoutTick(ctx: Ctx) {
         and not exists (select 1 from payment_requests p where p.id = c.request_id and p.status in ('paid', 'pending'))`,
   )
   const { rows } = await ctx.db.query(
-    `select * from cashout_orders where status in ('deposited', 'processing', 'refund_due') or (status = 'refunding' and refund_tx is null) or (status = 'awaiting_deposit' and deadline < now()) order by updated_at limit 20`,
+    `select * from cashout_orders where status in ('deposited', 'processing', 'refund_due') or (status = 'refunding' and refund_tx is null) or (status = 'awaiting_deposit' and deadline < now() and bridge_in_id is null) order by updated_at limit 20`,
   )
   for (const o of rows) await refresh(ctx, o).catch((e) => ctx.log.warn({ order: o.id, err: (e as Error).message }, 'cash-out refresh failed'))
   // No refund a day after a failure: nothing was deposited (or a person must look). Stop watching.
@@ -475,7 +505,7 @@ export async function verifyBank(ctx: Ctx, bankCode: string, accountNumber: stri
  * A failed payout's USDC comes back to the paymaster, and Klyro sends it on to `owner`.
  */
 /** Where a quote keeps the full account number until it is paid: never in the database. */
-const ACCT = (id: string) => `cashout:acct:${id}`
+export const ACCT = (id: string) => `cashout:acct:${id}`
 const QUOTE_MINUTES = 30
 
 /**
@@ -522,7 +552,7 @@ async function placeLinqOrder(ctx: Ctx, o: Record<string, any>) {
       accountName: o.account_name,
       currency: 'NGN',
       refundAddress: n.paymaster.publicKey(),
-      customerRef: o.address,
+      customerRef: o.app_id ? `${o.app_id}:${o.app_customer_ref ?? ''}`.slice(0, 120) : o.address,
       idempotencyKey: o.id,
     },
   })

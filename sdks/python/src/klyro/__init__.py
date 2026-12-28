@@ -225,12 +225,24 @@ class Klyro:
         return self.request('POST', '/v1/connect/naira/verify-bank', body=body)
 
     def create_naira_payout(self, body: dict) -> dict:
-        """Pays naira into a bank account: fund `deposit` with USDC."""
+        """Pays naira into a bank account: fund `deposit` with USDC, or with the coin in `from`."""
         return self.request('POST', '/v1/connect/naira/payouts', body=body)
+
+    def naira_payout_networks(self) -> dict:
+        """Every coin on every network a naira payout can be paid with."""
+        return self.request('GET', '/v1/connect/naira/payouts/networks')
+
+    def quote_naira_payout(self, body: dict) -> dict:
+        """What cashing out the coin in `from` would pay into a bank."""
+        return self.request('POST', '/v1/connect/naira/payouts/quote', body=body)
 
     def get_naira_payout(self, id: str) -> dict:
         """One naira payout."""
         return self.request('GET', f'/v1/connect/naira/payouts/{_seg(id)}')
+
+    def cancel_naira_payout(self, id: str, body: dict) -> dict:
+        """Calls off a payout opened with `from` whose coin was not sent. Send an empty body."""
+        return self.request('POST', f'/v1/connect/naira/payouts/{_seg(id)}/cancel', body=body)
 
     def list_naira_payouts(self, customer_ref: Optional[str] = None) -> dict:
         """Your naira payouts."""

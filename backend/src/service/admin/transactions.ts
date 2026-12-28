@@ -1,6 +1,7 @@
 /** Every movement of money Klyro records, from its own tables, as one list. */
 import type { Ctx } from '../../configuration/context'
 import { bad, notFound } from '../../exception/errors'
+import { whoIs } from './who'
 
 export const TYPES = ['transfer', 'deposit', 'purchase', 'cashout', 'bill', 'bridge_out', 'bridge_in', 'cctp', 'payment', 'starknet', 'onchain', 'sui_rescue', 'solana', 'move', 'giveaway'] as const
 export type TxType = (typeof TYPES)[number]
@@ -28,9 +29,9 @@ const COLS = ['id', 'at', 'updated', 'address', 'asset', 'amount', 'from_chain',
 export const SOURCES: Record<TxType, Source> = {
   transfer: { table: 'stellar_events', where: `kind = 'transfer'`, hashes: ['tx_hash'], cols: { ...base, network: 'null::text', updated: 'at', at: 'at', asset: `detail->'action'->>'asset'`, amount: `detail->'action'->>'amount'`, state: state(['confirmed'], ['failed']), tx_hash: 'tx_hash', ref: 'null::text', error: `detail->>'error'` } },
   deposit: { table: 'stellar_deposits', hashes: ['tx_hash', 'forward_tx'], cols: { ...base, info: `jsonb_build_object('from', from_address, 'memo', memo, 'wallet', address, 'note', staff_note)`, id: 'op_id', network: 'null::text', address: 'coalesce(address, from_address)', asset: 'asset', amount: 'amount', state: state(['forwarded', 'resolved'], ['failed']), tx_hash: 'tx_hash', ref: 'memo' } },
-  purchase: { table: 'onramp_orders', hashes: ['received_tx', 'delivered_tx', 'bridge_tx'], cols: { ...base, info: `jsonb_build_object('naira', amount_ngn, 'rate', rate, 'bank', pay_bank, 'account', pay_account_name)`, to_chain: `coalesce(dest_chain, 'stellar')`, from_chain: `'bank'`, asset: `coalesce(asset, 'USDC')`, amount: 'deliver_usdc::text', state: state(['delivered'], ['failed', 'expired'], ['refunded']), tx_hash: 'delivered_tx', ref: 'linq_order_id' } },
-  cashout: { table: 'cashout_orders', hashes: ['deposit_tx', 'refund_tx', 'bridge_tx'], cols: { ...base, info: `jsonb_build_object('naira', amount_ngn, 'rate', rate, 'bank', bank_name, 'account', account_name, 'last4', account_last4)`, to_chain: `'bank'`, asset: `'USDC'`, amount: 'amount_usdc::text', state: state(['success'], ['failed', 'expired'], ['refunded']), tx_hash: 'deposit_tx', ref: 'linq_order_id' } },
-  bill: { table: 'bill_orders', hashes: ['refund_tx'], cols: { ...base, info: `jsonb_build_object('product', product_name, 'customer', customer_id, 'naira', amount_ngn, 'category', category)`, network: 'null::text', to_chain: `'bill'`, asset: `'USDC'`, amount: 'amount_usdc::text', state: state(['delivered'], ['failed', 'expired'], ['refunded']), tx_hash: 'refund_tx', ref: 'coalesce(provider_ref, request_id)' } },
+  purchase: { table: 'onramp_orders', hashes: ['received_tx', 'delivered_tx', 'bridge_tx'], cols: { ...base, info: `jsonb_build_object('app_id', app_id, 'app_customer_ref', app_customer_ref, 'naira', amount_ngn, 'rate', rate, 'bank', pay_bank, 'account', pay_account_name)`, to_chain: `coalesce(dest_chain, 'stellar')`, from_chain: `'bank'`, asset: `coalesce(asset, 'USDC')`, amount: 'deliver_usdc::text', state: state(['delivered'], ['failed', 'expired'], ['refunded']), tx_hash: 'delivered_tx', ref: 'linq_order_id' } },
+  cashout: { table: 'cashout_orders', hashes: ['deposit_tx', 'refund_tx', 'bridge_tx'], cols: { ...base, info: `jsonb_build_object('app_id', app_id, 'app_customer_ref', app_customer_ref, 'naira', amount_ngn, 'rate', rate, 'bank', bank_name, 'account', account_name, 'last4', account_last4)`, to_chain: `'bank'`, asset: `'USDC'`, amount: 'amount_usdc::text', state: state(['success'], ['failed', 'expired'], ['refunded']), tx_hash: 'deposit_tx', ref: 'linq_order_id' } },
+  bill: { table: 'bill_orders', hashes: ['refund_tx'], cols: { ...base, info: `jsonb_build_object('app_id', app_id, 'app_customer_ref', app_customer_ref, 'product', product_name, 'customer', customer_id, 'naira', amount_ngn, 'category', category)`, network: 'null::text', to_chain: `'bill'`, asset: `'USDC'`, amount: 'amount_usdc::text', state: state(['delivered'], ['failed', 'expired'], ['refunded']), tx_hash: 'refund_tx', ref: 'coalesce(provider_ref, request_id)' } },
   bridge_out: { table: 'bridge_orders', hashes: ['deposit_tx', 'dest_tx', 'refund_tx'], cols: { ...base, from_chain: `coalesce(origin_chain, 'stellar')`, to_chain: 'dest_chain', asset: 'asset', amount: 'amount_in::text', state: state(['success'], ['failed', 'expired', 'incomplete'], ['refunded']), tx_hash: 'coalesce(dest_tx, deposit_tx)', ref: 'request_id' } },
   bridge_in: { table: 'bridge_in_orders', hashes: ['origin_tx', 'dest_tx', 'credit_tx'], cols: { ...base, from_chain: 'origin_chain', asset: 'origin_symbol', amount: 'amount_in::text', state: state(['credited'], ['failed', 'expired', 'incomplete', 'requires_attention'], ['refunded']), tx_hash: 'coalesce(credit_tx, origin_tx)', ref: 'deposit_address' } },
   cctp: { table: 'cctp_transfers', hashes: ['paid_tx', 'burn_tx', 'mint_tx', 'refund_tx'], cols: { ...base, from_chain: 'from_chain', to_chain: 'to_chain', asset: `'USDC'`, amount: 'amount::text', state: state(['completed'], ['failed', 'expired', 'requires_attention'], ['refunded']), tx_hash: 'coalesce(mint_tx, burn_tx, paid_tx)', ref: 'request_id' } },
@@ -101,11 +102,21 @@ export async function transactions(ctx: Ctx, s: TxQuery) {
     ctx.db.query(`select count(*)::int as n from (${union}) t${filter}`, args),
     ctx.db.query(`select state, count(*)::int as n, coalesce(sum(case when asset = 'USDC' and amount ~ '^[0-9]+(\\.[0-9]+)?$' then amount::numeric end), 0)::text as usdc from (${union}) t${overall} group by state`, overallArgs),
   ])
-  return { items: rows.rows, total: count.rows[0].n as number, limit, totals: totals.rows as { state: string; n: number; usdc: string }[] }
+  const who = await whoIs(ctx, rows.rows.map((r) => ({ address: r.address, app_id: r.info?.app_id, app_customer_ref: r.info?.app_customer_ref })))
+  return { items: rows.rows.map((r, i) => ({ ...r, who: who[i] })), total: count.rows[0].n as number, limit, totals: totals.rows as { state: string; n: number; usdc: string }[] }
 }
 
 const SECRET = /secret|_hash$|ip_hash|idempotency/i
 const shown = (row: Record<string, unknown>) => Object.fromEntries(Object.entries(row).filter(([k, v]) => v !== null && (k === 'tx_hash' || !SECRET.test(k))))
+
+/** Why an order that ran out of time did, in words. Null when the record has a reason of its own, or did not run out. */
+async function lapsed(ctx: Ctx, type: string, o: Record<string, unknown>) {
+  if (o.status !== 'expired' || o.error) return null
+  if (type === 'purchase') return 'No naira arrived in time, so nothing was bought.'
+  if (type !== 'cashout' || o.deposit_tx || o.refund_tx) return null
+  const paid = o.request_id ? (await ctx.db.query('select status from payment_requests where id = $1', [o.request_id])).rows[0]?.status === 'paid' : false
+  return paid ? null : `${o.app_id ? 'The app never sent the USDC for it' : 'They never paid for it'}, so it ran out of time. No money moved.`
+}
 
 /** One record in full, with everything else that shares a transaction hash with it. */
 export async function transaction(ctx: Ctx, type: string, id: string) {
@@ -122,7 +133,8 @@ export async function transaction(ctx: Ctx, type: string, id: string) {
     related.push(...((await ctx.db.query(`select * from (${union}) r where not (type = $2 and id = $3) order by at limit 20`, [hashes, type, id])).rows as typeof related))
     disputes = (await ctx.db.query('select id, status, reason, created_at from transaction_disputes where tx_hash = any($1)', [hashes])).rows
   }
-  return { summary, record: shown(row), related, disputes }
+  const [[who], note] = await Promise.all([whoIs(ctx, [{ address: summary?.address, app_id: summary?.info?.app_id, app_customer_ref: summary?.info?.app_customer_ref }]), lapsed(ctx, type, row)])
+  return { summary: { ...summary, who, note }, record: shown(row), related, disputes }
 }
 
 /** The accounts a wallet's owner holds on other chains. */

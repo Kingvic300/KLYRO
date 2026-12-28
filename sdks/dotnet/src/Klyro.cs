@@ -240,13 +240,25 @@ public sealed class KlyroClient
     public Task<JsonObject> VerifyBankAsync(object body, CancellationToken cancel = default) =>
         RequestAsync("POST", "/v1/connect/naira/verify-bank", null, body, cancel);
 
-    /// <summary>Pays naira into a bank account: fund `deposit` with USDC.</summary>
+    /// <summary>Pays naira into a bank account: fund `deposit` with USDC, or with the coin in `from`.</summary>
     public Task<JsonObject> CreateNairaPayoutAsync(object body, CancellationToken cancel = default) =>
         RequestAsync("POST", "/v1/connect/naira/payouts", null, body, cancel);
+
+    /// <summary>Every coin on every network a naira payout can be paid with.</summary>
+    public Task<JsonObject> NairaPayoutNetworksAsync(CancellationToken cancel = default) =>
+        RequestAsync("GET", "/v1/connect/naira/payouts/networks", null, null, cancel);
+
+    /// <summary>What cashing out the coin in `from` would pay into a bank.</summary>
+    public Task<JsonObject> QuoteNairaPayoutAsync(object body, CancellationToken cancel = default) =>
+        RequestAsync("POST", "/v1/connect/naira/payouts/quote", null, body, cancel);
 
     /// <summary>One naira payout.</summary>
     public Task<JsonObject> GetNairaPayoutAsync(string id, CancellationToken cancel = default) =>
         RequestAsync("GET", $"/v1/connect/naira/payouts/{Seg(id)}", null, null, cancel);
+
+    /// <summary>Calls off a payout opened with `from` whose coin was not sent. Send an empty body.</summary>
+    public Task<JsonObject> CancelNairaPayoutAsync(string id, object body, CancellationToken cancel = default) =>
+        RequestAsync("POST", $"/v1/connect/naira/payouts/{Seg(id)}/cancel", null, body, cancel);
 
     /// <summary>Your naira payouts.</summary>
     public Task<JsonObject> ListNairaPayoutsAsync(string? customerRef = null, CancellationToken cancel = default) =>

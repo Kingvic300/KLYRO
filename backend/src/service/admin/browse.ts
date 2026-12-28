@@ -6,6 +6,7 @@
  */
 import type { Ctx } from '../../configuration/context'
 import { bad, notFound } from '../../exception/errors'
+import { WALLET_NAME, whoIs } from './who'
 
 export interface Resource {
   label: string
@@ -39,12 +40,13 @@ export const RESOURCES = {
       left join lateral (select phone from stellar_phones p where p.address = a.address and p.verified_at is not null limit 1) p on true
       left join kyc k on k.address = a.address
       left join stellar_fees_owed f on f.address = a.address
-      left join lateral (select concat_ws(' ', first_name, last_name) as name from onramp_orders o where o.address = a.address order by o.created_at desc limit 1) o on true`,
+      left join lateral (select nullif(trim(concat_ws(' ', l.first_name, l.last_name)), '') as name from linq_customers l where l.address = a.address) o on true`,
     cols: {
       address: 'a.address',
-      // The owner's name: from their NIN check, else from their latest naira purchase.
+      // The owner's name: from their NIN check, else the one they gave to buy with naira.
       name: "coalesce(nullif(trim(concat_ws(' ', k.first_name, k.last_name)), ''), o.name)",
       username: 'u.name',
+      wallet_name: WALLET_NAME,
       email: 'e.email',
       phone: 'p.phone',
       nin_last4: 'k.nin_last4',
@@ -58,7 +60,7 @@ export const RESOURCES = {
       last_active_at: '(select max(ev.at) from stellar_events ev where ev.address = a.address)',
       locked: 'exists (select 1 from wallet_locks wl where wl.address = a.address)',
     },
-    search: ['a.address', "coalesce(nullif(trim(concat_ws(' ', k.first_name, k.last_name)), ''), o.name)", 'u.name', 'e.email', 'p.phone'],
+    search: ['a.address', "coalesce(nullif(trim(concat_ws(' ', k.first_name, k.last_name)), ''), o.name)", 'u.name', WALLET_NAME, 'e.email', 'p.phone'],
     filters: {
       network: 'a.network',
       email_checked: '(e.verified_at is not null)::text',
@@ -81,12 +83,13 @@ export const RESOURCES = {
       address: 'a.address',
       name: "nullif(trim(concat_ws(' ', k.first_name, k.last_name)), '')",
       username: 'u.name',
+      wallet_name: WALLET_NAME,
       app: 'd.name',
       last_active_at: '(select max(ev.at) from stellar_events ev where ev.address = a.address)',
       app_id: 'a.app_id',
       developer: 'd.owner',
     },
-    search: ['a.address', 'u.name', 'd.name', "concat_ws(' ', k.first_name, k.last_name)"],
+    search: ['a.address', 'u.name', WALLET_NAME, 'd.name', "concat_ws(' ', k.first_name, k.last_name)"],
     filters: { app: 'd.name', app_id: 'a.app_id', developer: 'd.owner' },
     address: 'a.address',
     time: 'a.created_at',
@@ -720,15 +723,22 @@ export const RESOURCES = {
 export type ResourceKey = keyof typeof RESOURCES
 const isKey = (k: string): k is ResourceKey => Object.hasOwn(RESOURCES, k)
 
+/** The column that holds the wallet, when the resource shows one. */
+const walletColumn = (x: Resource) => (x.address ? (Object.entries(x.cols).find(([, v]) => v === x.address)?.[0] ?? null) : null)
+/** Whether rows get a `who`: every resource tied to a wallet, except the two that already list people by name. */
+const named = (key: string, x: Resource) => !!walletColumn(x) && key !== 'users' && key !== 'app_wallets'
+/** `who` goes right before the wallet. */
+const withWho = (columns: string[], wallet: string) => columns.flatMap((c) => (c === wallet ? ['who', c] : [c]))
+
 /** What the console needs to draw its menu and tables. */
 export function catalog() {
   return Object.entries(RESOURCES).map(([key, x]: [string, Resource]) => ({
     key,
     label: x.label,
     group: x.group,
-    columns: Object.keys(x.cols),
+    columns: named(key, x) ? withWho(Object.keys(x.cols), walletColumn(x)!) : Object.keys(x.cols),
     filters: Object.keys(x.filters ?? {}),
-    address: x.address ? Object.entries(x.cols).find(([, v]) => v === x.address)?.[0] ?? null : null,
+    address: walletColumn(x),
     time: Object.entries(x.cols).find(([, v]) => v === x.time)?.[0] ?? null,
   }))
 }
@@ -780,7 +790,14 @@ export async function browse(ctx: Ctx, key: string, s: BrowseQuery) {
     ctx.db.query(`select ${select} from ${x.from} ${w} order by ${x.time} ${s.sort === 'asc' ? 'asc' : 'desc'} nulls last limit ${limit} offset ${offset}`, args),
     ctx.db.query(`select count(*)::int as n from ${x.from} ${w}`, args),
   ])
-  return { items: rows.rows, total: total.rows[0]?.n ?? 0, limit, offset }
+  let items = rows.rows as Record<string, unknown>[]
+  if (named(key, x)) {
+    const wallet = walletColumn(x)!
+    // Only orders an app opened for its customer are about someone other than the wallet on them.
+    const who = await whoIs(ctx, items.map((r) => ({ address: r[wallet], ...('app_customer_ref' in x.cols ? { app_id: r.app_id, app_customer_ref: r.app_customer_ref } : {}) })))
+    items = items.map((r, i) => Object.fromEntries(Object.entries(r).flatMap(([k, v]) => (k === wallet ? [['who', who[i]], [k, v]] : [[k, v]]))))
+  }
+  return { items, total: total.rows[0]?.n ?? 0, limit, offset }
 }
 
 /** Distinct values of each filter column, for the console's filter menus. */

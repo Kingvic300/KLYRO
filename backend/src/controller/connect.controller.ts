@@ -284,6 +284,26 @@ export class ConnectController {
     return this.svc.getAccountsByAddress(address, devApp)
   }
 
+  @Get('naira/payouts/networks')
+  @UseGuards(ConnectKeyGuard)
+  getNairaPayoutNetworks() {
+    return this.svc.getNairaPayoutNetworks()
+  }
+
+  @Post('naira/payouts/quote')
+  @HttpCode(200)
+  @UseGuards(ConnectKeyGuard)
+  postNairaPayoutQuote(@Var('devApp') devApp: DevApp, @BodyReader() body: Reader) {
+    return this.svc.postNairaPayoutQuote(devApp, body)
+  }
+
+  @Post('naira/payouts/:id/cancel')
+  @HttpCode(200)
+  @UseGuards(ConnectKeyGuard)
+  postNairaPayoutsCancel(@Param('id') id: string, @Var('devApp') devApp: DevApp) {
+    return this.svc.postNairaPayoutsCancel(id, devApp)
+  }
+
   @Get('naira/payouts/:id')
   @UseGuards(ConnectKeyGuard)
   getNairaPayoutsById(@Param('id') id: string, @Var('devApp') devApp: DevApp) {

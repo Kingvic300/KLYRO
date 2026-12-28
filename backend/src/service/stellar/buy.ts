@@ -194,6 +194,11 @@ export function minNgn(ctx: Ctx, rate: number, bridgeIn: bigint) {
   const need = Number(bridgeIn) / 1e7
   const bps = ctx.cfg.STELLAR_BRIDGE_FEE_BPS / 10_000
   const delivered = Math.max(need + ctx.cfg.BUY_BRIDGE_FEE_USDC, need / (1 - bps))
+  return ngnFor(ctx, rate, delivered)
+}
+
+/** The naira that leaves `delivered` USDC after Klyro's buy fee, with the same room and rounding. */
+export function ngnFor(ctx: Ctx, rate: number, delivered: number) {
   const usdc = delivered / (1 - ctx.cfg.STELLAR_ONRAMP_FEE_BPS / 10_000)
   return Math.ceil((usdc * rate * 1.02) / 100) * 100
 }
@@ -258,7 +263,7 @@ export async function quoteTo(ctx: Ctx, d: BuyDestination, amountNgn: number) {
     }
   }
   if (onInjective(d.assetId)) {
-    const q = await injectiveQuote(ctx, d.assetId, s.usdc - s.onrampFee)
+    const q = await injectiveQuote(ctx, d.assetId, s.usdc - s.onrampFee, (need) => ngnFor(ctx, s.rate, Number(need) / 1e7))
     return {
       amountNgn,
       rate: s.rate,
@@ -286,7 +291,8 @@ export async function quoteTo(ctx: Ctx, d: BuyDestination, amountNgn: number) {
   }
   const q = await ocQuote(ctx, n, d, s.bridgeIn, true).catch((e: unknown) => {
     const m = e instanceof ApiError ? /at least (\d+)/i.exec(e.message) : null
-    if (m) throw bad(`₦${amountNgn.toLocaleString('en-NG')} is too little to buy ${d.symbol}: the network that delivers it has a minimum. Buy at least ₦${minNgn(ctx, s.rate, BigInt(m[1])).toLocaleString('en-NG')}.`, 'below_minimum')
+    const least = m && minNgn(ctx, s.rate, BigInt(m[1]))
+    if (least) throw bad(`₦${amountNgn.toLocaleString('en-NG')} is too little to buy ${d.symbol}: the network that delivers it has a minimum. Buy at least ₦${least.toLocaleString('en-NG')}.`, 'below_minimum', { minNgn: least })
     throw e
   })
   return {
@@ -312,6 +318,7 @@ function estimateUsd(amountOut: string, d: BuyDestination) {
  * bridge from the paymaster, or deliver USDC on Stellar when no route answers. Claims the order first.
  */
 export async function bridgeOut(ctx: Ctx, n: StellarDeployment, o: Record<string, any>) {
+  if (onInjective(o.dest_asset) && (await ctx.redis.get(waitKey(o.id)).catch(() => null))) return o
   const { rows } = await ctx.db.query(`update onramp_orders set delivered_tx = 'bridging', updated_at = now() where id = $1 and status = 'received' and delivered_tx is null returning *`, [o.id])
   if (!rows[0]) return o
   const usdcSac = tokens(n).USDC.contract
@@ -358,6 +365,24 @@ export async function bridgeOut(ctx: Ctx, n: StellarDeployment, o: Record<string
 }
 
 /** Injective: handed to Circle's road, which follows itself to the end or pays the buyer back. Refused before it starts: USDC on Stellar. */
+/** The Injective route is tried this many times, this far apart, before the buyer gets USDC instead of what they asked for. */
+const ROUTE_TRIES = 8
+const ROUTE_WAIT_SECS = 30
+const waitKey = (id: string) => `buy:wait:${id}`
+
+/** Puts an order back for another try. False when it has had them all, or they can't be counted. */
+async function tryLater(ctx: Ctx, id: string) {
+  try {
+    const tries = await ctx.redis.incr(`buy:tries:${id}`)
+    await ctx.redis.expire(`buy:tries:${id}`, 86_400)
+    if (tries >= ROUTE_TRIES) return false
+    await ctx.redis.set(waitKey(id), '1', 'EX', ROUTE_WAIT_SECS)
+    return true
+  } catch {
+    return false
+  }
+}
+
 async function byCircle(ctx: Ctx, n: StellarDeployment, o: Record<string, any>, usdcSac: string, deliver: bigint) {
   let t: Record<string, any>
   try {
@@ -367,6 +392,11 @@ async function byCircle(ctx: Ctx, n: StellarDeployment, o: Record<string, any>, 
     // A transfer that exists may have moved the money: it is taken up again as it is, never paid a second way.
     const begun = await ctx.db.query('select 1 from cctp_transfers where request_id = $1', [`buy:${o.id}`])
     if (begun.rows.length) return o
+    // A price or a node that didn't answer usually does a moment later. Too little for the route never gets better.
+    if ((e as { code?: string }).code !== 'below_minimum' && (await tryLater(ctx, o.id))) {
+      const back = await ctx.db.query(`update onramp_orders set delivered_tx = null, updated_at = now() where id = $1 and delivered_tx = 'bridging' returning *`, [o.id])
+      return back.rows[0] ?? o
+    }
     return usdcInstead(ctx, n, o, usdcSac, deliver, `${o.dest_symbol} could not be delivered on Injective when your naira arrived, so it was delivered as USDC in your Stellar account.`)
   }
   const done = await ctx.db.query(`update onramp_orders set status = 'delivered', delivered_tx = $2, error = null, updated_at = now() where id = $1 returning *`, [o.id, t.burn_tx ?? t.refund_tx ?? t.id])

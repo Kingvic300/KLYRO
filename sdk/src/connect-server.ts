@@ -220,7 +220,15 @@ export interface NairaSettle {
   address: string
 }
 
-/** A naira payout to a bank account, funded by USDC you send from your own wallet. */
+/** A coin that pays for a naira payout. `refundTo` is an address on `chain`: the coin goes back there if it can't be swapped. */
+export interface PayoutCoin {
+  chain: string
+  asset: string
+  amount: string
+  refundTo: string
+}
+
+/** A naira payout to a bank account, funded by USDC you send from your own wallet or by a coin on any supported network. */
 export interface NairaPayout {
   id: string
   amountNgn: string
@@ -229,7 +237,10 @@ export interface NairaPayout {
   bank: { name: string; code: string; accountLast4: string; accountName: string }
   /** Klyro's fee on this payout, in USDC (included in the deposit amount). */
   klyroFeeUsdc: string | null
-  status: 'awaiting_deposit' | 'deposited' | 'processing' | 'success' | 'refund_due' | 'refunding' | 'refunded' | 'failed' | 'expired'
+  /** `converting`: the coin in `from` has arrived and is being swapped. */
+  status: 'awaiting_deposit' | 'converting' | 'deposited' | 'processing' | 'success' | 'refund_due' | 'refunding' | 'refunded' | 'failed' | 'expired'
+  /** The coin that pays, when Klyro swaps one. The amounts above are estimates until it has been swapped. */
+  from?: PayoutCoin | null
   paidNgn: string | null
   refund: { amount: string; tx: string | null } | null
   /** Where a failed payout's USDC comes back to (your settlement address). */
@@ -418,9 +429,27 @@ export class KlyroServer {
    * on Stellar to `deposit.address` with `deposit.memo` as an ID memo (or to `deposit.muxed`) before
    * `deposit.expiresAt`. Klyro forwards the payout and keeps its fee; too little is sent back.
    * Reusing `idempotencyKey` returns the same payout.
+   *
+   * To cash out another coin, send `from` instead of `amountNgn`: the chain, the coin, the amount and where it goes back to. The
+   * deposit is then on that chain, with a memo only when `deposit.memo` is set. Klyro swaps it and pays the bank at the rate
+   * of that moment. Error code `unsupported_asset`: Klyro can't take that coin; see `nairaPayoutNetworks`.
    */
-  createNairaPayout(p: { bankCode: string; accountNumber: string; amountNgn: number; idempotencyKey: string; customerRef?: string; metadata?: Record<string, unknown> }) {
-    return this.req<{ payout: NairaPayout; deposit: { address: string; memo: string; muxed: string; asset: 'USDC'; amount: string; payoutUsdc: string; klyroFeeUsdc: string; expiresAt: string }; replayed: boolean }>('POST', '/v1/connect/naira/payouts', p)
+  createNairaPayout(p: { bankCode: string; accountNumber: string; amountNgn: number; idempotencyKey: string; customerRef?: string; metadata?: Record<string, unknown> }): Promise<{ payout: NairaPayout; deposit: { chain: string; address: string; memo: string; muxed: string; asset: 'USDC'; amount: string; payoutUsdc: string; klyroFeeUsdc: string; expiresAt: string }; replayed: boolean }>
+  createNairaPayout(p: { bankCode: string; accountNumber: string; from: PayoutCoin; idempotencyKey: string; customerRef?: string; metadata?: Record<string, unknown> }): Promise<{ payout: NairaPayout; deposit: { chain: string; address: string; memo: string | null; muxed?: string; asset: string; amount: string; expiresAt: string }; replayed: boolean }>
+  createNairaPayout(p: object) {
+    return this.req<any>('POST', '/v1/connect/naira/payouts', p)
+  }
+  /** Every coin on every network a naira payout can be paid with now. */
+  async nairaPayoutNetworks() {
+    return (await this.req<{ items: { chain: string; chainName: string; asset: string; decimals: number }[] }>('GET', '/v1/connect/naira/payouts/networks')).items
+  }
+  /** What cashing out a coin would pay into a bank, after every fee. Opens nothing. */
+  async quoteNairaPayout(from: PayoutCoin) {
+    return (await this.req<{ quote: { from: { chain: string; asset: string; amount: string }; expectedNgn: string; minNgn: string; rate: string; amountUsdc: string; klyroFeeUsdc: string; swapFeeUsdc: string; timeEstimateSecs: number | null } }>('POST', '/v1/connect/naira/payouts/quote', { from })).quote
+  }
+  /** Calls off a payout opened with `from` whose coin was not sent. */
+  async cancelNairaPayout(id: string) {
+    return (await this.req<{ payout: NairaPayout }>('POST', `/v1/connect/naira/payouts/${encodeURIComponent(id)}/cancel`, {})).payout
   }
   async getNairaPayout(id: string) {
     return (await this.req<{ payout: NairaPayout }>('GET', `/v1/connect/naira/payouts/${encodeURIComponent(id)}`)).payout

@@ -233,7 +233,7 @@ id.networks   // where victor@klyro takes payments now
     slug: 'naira-out',
     group: 'Send money',
     title: 'Naira to a bank account',
-    intro: 'Pay naira into a Nigerian bank account. You fund it with USDC on Stellar.',
+    intro: 'Pay naira into a Nigerian bank account, from USDC on Stellar or from any supported coin on any supported network.',
     blocks: [
     { h: 'Make a payout' },
     { p: 'Check the account holder’s name first and show it. Then open the payout and fund it.' },
@@ -248,15 +248,36 @@ deposit.address
 deposit.memo      // as an ID memo
 deposit.amount`, file: 'payout.ts' },
     { note: 'Send exactly `deposit.amount`, with `deposit.memo`, before `deposit.expiresAt`. If a funded payout fails, you get it all back, fee included.' },
+    { h: 'Cash out any coin' },
+    { p: 'Your user picks the chain, the coin and the amount. Send them as `from` instead of `amountNgn`. Klyro swaps the coin and pays the bank.' },
+    { code: `const from = { chain: 'base', asset: 'USDC', amount: '20', refundTo: '0x…' }
+
+// Show this first: quote.expectedNgn, quote.minNgn
+const { quote } = await klyro('POST', '/naira/payouts/quote', { from })
+
+const { payout, deposit } = await klyro('POST', '/naira/payouts', {
+  bankCode, accountNumber, from,
+  idempotencyKey: \`withdrawal-\${w.id}\`,
+})
+
+// One payment, on deposit.chain
+deposit.address
+deposit.memo      // only when it is not null
+deposit.amount`, file: 'cash-out.ts' },
+    { p: 'The naira is fixed when the swap finishes, at the rate of that moment. Until then the amounts are estimates. Read the coins you can offer from `GET /naira/payouts/networks`; any other answers `400 unsupported_asset`, with what is supported.' },
+    { note: 'If the swap fails, the coin goes back to `refundTo`. If the bank payout fails after that, its USDC goes to your settlement address: pass it on to your user.' },
     { h: 'Routes' },
     { head: ['Route', 'Send', 'What it does'], rows: [
       ['GET /naira/banks', '', 'Banks and their codes.'],
       ['POST /naira/verify-bank', '{ bankCode, accountNumber }', 'The account holder’s name. Show it before you pay.'],
-      ['POST /naira/payouts', '{ bankCode, accountNumber, amountNgn, idempotencyKey }', 'Returns the payout, and the deposit that funds it.'],
+      ['POST /naira/payouts', '{ bankCode, accountNumber, amountNgn or from, idempotencyKey }', 'Returns the payout, and the deposit that funds it.'],
+      ['GET /naira/payouts/networks', '', 'Every coin a payout can be paid with.'],
+      ['POST /naira/payouts/quote', '{ from }', 'What a coin would pay into the bank. Opens nothing.'],
+      ['POST /naira/payouts/:id/cancel', '', 'Calls off a payout whose coin was not sent. Only with from.'],
       ['GET /naira/payouts/:id', '', 'The payout and its status.'],
     ] },
     { h: 'Payout status' },
-    { p: '`awaiting_deposit`, `deposited`, `processing`, `success`, `refund_due`, `refunding`, `refunded`, `failed`, `expired`. The naira is in the bank at `success`.' },
+    { p: '`awaiting_deposit`, `converting` (the coin is being swapped), `deposited`, `processing`, `success`, `refund_due`, `refunding`, `refunded`, `failed`, `expired`. The naira is in the bank at `success`.' },
     ],
   },
   {

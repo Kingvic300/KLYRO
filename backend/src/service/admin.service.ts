@@ -14,7 +14,7 @@ import { InjectCtx } from '../configuration/ctx'
 import { parseBody } from '../decorators/params.decorator'
 import { bad, notFound } from '../exception/errors'
 import { stellarNet, tokens } from './stellar/net'
-import { paymasterTransfer } from './stellar/core'
+import { paymasterTransfer, tokenRefusal } from './stellar/core'
 import { stellarAddress, toUnits } from './stellar/actions'
 import { depositAccount, recordIncoming } from './stellar/deposits'
 import { balances, endStaffSession, n0, normEmail, staffOf, startStaffLogin, verifyStaffLogin } from './admin/admin'
@@ -171,8 +171,9 @@ export class AdminService {
       await recordIncoming(ctx, i.wallet, sent.hash, d.asset, kp.publicKey(), String(d.amount))
       return ({ ok: true, tx: sent.hash })
     } catch (e) {
-      await ctx.db.query(`update stellar_deposits set status = 'failed', error = $2, updated_at = now() where op_id = $1`, [d.op_id, (e as Error).message.slice(0, 300)])
-      throw bad(`The forward failed: ${(e as Error).message.slice(0, 200)}`)
+      const why = tokenRefusal((e as Error).message, d.asset, String(d.amount)) ?? `The forward failed: ${(e as Error).message.slice(0, 200)}`
+      await ctx.db.query(`update stellar_deposits set status = 'failed', error = $2, updated_at = now() where op_id = $1`, [d.op_id, why.slice(0, 300)])
+      throw bad(why)
     }
   }
 

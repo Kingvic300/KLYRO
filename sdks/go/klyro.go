@@ -315,14 +315,29 @@ func (c *Client) VerifyBank(ctx context.Context, body Params) (Result, error) {
 	return c.Request(ctx, "POST", "/v1/connect/naira/verify-bank", nil, body)
 }
 
-// CreateNairaPayout: pays naira into a bank account: fund `deposit` with USDC.
+// CreateNairaPayout: pays naira into a bank account: fund `deposit` with USDC, or with the coin in `from`.
 func (c *Client) CreateNairaPayout(ctx context.Context, body Params) (Result, error) {
 	return c.Request(ctx, "POST", "/v1/connect/naira/payouts", nil, body)
+}
+
+// NairaPayoutNetworks: every coin on every network a naira payout can be paid with.
+func (c *Client) NairaPayoutNetworks(ctx context.Context) (Result, error) {
+	return c.Request(ctx, "GET", "/v1/connect/naira/payouts/networks", nil, nil)
+}
+
+// QuoteNairaPayout: what cashing out the coin in `from` would pay into a bank.
+func (c *Client) QuoteNairaPayout(ctx context.Context, body Params) (Result, error) {
+	return c.Request(ctx, "POST", "/v1/connect/naira/payouts/quote", nil, body)
 }
 
 // GetNairaPayout: one naira payout.
 func (c *Client) GetNairaPayout(ctx context.Context, id string) (Result, error) {
 	return c.Request(ctx, "GET", "/v1/connect/naira/payouts/"+url.PathEscape(id), nil, nil)
+}
+
+// CancelNairaPayout: calls off a payout opened with `from` whose coin was not sent. Send an empty body.
+func (c *Client) CancelNairaPayout(ctx context.Context, id string, body Params) (Result, error) {
+	return c.Request(ctx, "POST", "/v1/connect/naira/payouts/"+url.PathEscape(id)+"/cancel", nil, body)
 }
 
 // ListNairaPayouts: your naira payouts.

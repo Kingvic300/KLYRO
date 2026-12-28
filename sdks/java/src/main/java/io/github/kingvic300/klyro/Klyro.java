@@ -338,14 +338,29 @@ public final class Klyro {
         return request("POST", "/v1/connect/naira/verify-bank", null, body);
     }
 
-    /** Pays naira into a bank account: fund `deposit` with USDC. */
+    /** Pays naira into a bank account: fund `deposit` with USDC, or with the coin in `from`. */
     public JsonObject createNairaPayout(Map<String, ?> body) {
         return request("POST", "/v1/connect/naira/payouts", null, body);
+    }
+
+    /** Every coin on every network a naira payout can be paid with. */
+    public JsonObject nairaPayoutNetworks() {
+        return request("GET", "/v1/connect/naira/payouts/networks", null, null);
+    }
+
+    /** What cashing out the coin in `from` would pay into a bank. */
+    public JsonObject quoteNairaPayout(Map<String, ?> body) {
+        return request("POST", "/v1/connect/naira/payouts/quote", null, body);
     }
 
     /** One naira payout. */
     public JsonObject getNairaPayout(String id) {
         return request("GET", "/v1/connect/naira/payouts/" + seg(id), null, null);
+    }
+
+    /** Calls off a payout opened with `from` whose coin was not sent. Send an empty body. */
+    public JsonObject cancelNairaPayout(String id, Map<String, ?> body) {
+        return request("POST", "/v1/connect/naira/payouts/" + seg(id) + "/cancel", null, body);
     }
 
     /** Your naira payouts. */

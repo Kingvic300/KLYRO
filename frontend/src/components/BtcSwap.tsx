@@ -22,8 +22,7 @@ const toSats = (t: string) => (/^\d*\.?\d{0,8}$/.test(t.trim()) && Number(t) > 0
 const btcText = (sats: number) => (sats / SATS).toFixed(8).replace(/0+$/, '').replace(/\.$/, '')
 type Info = Awaited<ReturnType<typeof btc.sendInfo>>
 
-/** `all`: every confirmed coin goes, the network fee out of it, so nothing is left. */
-export function BtcSwap({ from, source, all = false, onPick, onDone }: { all?: boolean; from: string; source: ReceiveSource; onPick: () => void; onDone: () => void }) {
+export function BtcSwap({ from, source, onPick, onDone }: { from: string; source: ReceiveSource; onPick: () => void; onDone: () => void }) {
   const wallet = myAddress()!
   const account = useStore((s) => s.account)!
   const [info, setInfo] = useState<Info | null>(null)
@@ -51,15 +50,15 @@ export function BtcSwap({ from, source, all = false, onPick, onDone }: { all?: b
   // What the send would cost, or why it can't be made, before anything is asked of the bridge.
   const typed = toSats(amount)
   const plan = useMemo(() => {
-    if (!info || !rate || !(typed || all)) return null
+    if (!info || !rate || !typed) return null
     try {
-      return planSend(info.utxos, typed ?? 0, rate, all)
+      return planSend(info.utxos, typed, rate, false)
     } catch (e) {
       return e instanceof SendError ? { error: e.message } : null
     }
-  }, [info, rate, typed, all])
+  }, [info, rate, typed])
   const planOk = plan && !('error' in plan) ? plan : null
-  const sats = all ? (planOk?.send ?? null) : typed
+  const sats = typed
   const edit = (v: string) => (setAmount(v), setOrder(null), setError(''))
 
   async function review() {
@@ -82,7 +81,7 @@ export function BtcSwap({ from, source, all = false, onPick, onDone }: { all?: b
     let key: Uint8Array | null = null
     try {
       key = await btcWalletKey(account.passkey, from)
-      const b = buildSend({ key, from, to: order.deposit.address, sats, feeRate: rate, utxos: info.utxos, sweep: all })
+      const b = buildSend({ key, from, to: order.deposit.address, sats, feeRate: rate, utxos: info.utxos, sweep: false })
       await btc.broadcast(wallet, b.hex, order.id)
       setSent(true)
     } catch (e) {
@@ -114,7 +113,7 @@ export function BtcSwap({ from, source, all = false, onPick, onDone }: { all?: b
             />
           )}
           <Button className="w-full" onClick={onDone}>
-            {all ? 'Continue' : 'New swap'}
+            New swap
           </Button>
         </div>
       </Panel>
@@ -131,8 +130,7 @@ export function BtcSwap({ from, source, all = false, onPick, onDone }: { all?: b
           value={
             <input
               data-amount
-              value={all ? (sats ? btcText(sats) : '') : amount}
-              readOnly={all}
+              value={amount}
               placeholder="0"
               onChange={(e) => edit(e.target.value.replace(/[^\d.]/g, ''))}
               inputMode="decimal"

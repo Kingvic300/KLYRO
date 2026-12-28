@@ -197,7 +197,7 @@ export function Case({ resource, row, done }: { resource: string; row: Row; done
         <p className="text-[15px] leading-snug">
           {who && (
             <>
-              <WhoLink address={who} />{' '}
+              <WhoLink address={who} name={resource === 'deposits' ? undefined : s(row.who)} />{' '}
             </>
           )}
           {headline}
@@ -240,12 +240,12 @@ export function Case({ resource, row, done }: { resource: string; row: Row; done
 }
 
 /** A wallet as a short link: Klyro wallets open their page here, outside accounts open on the explorer. */
-function WhoLink({ address }: { address: string }) {
+function WhoLink({ address, name }: { address: string; name?: string }) {
   const { network } = useAdmin()
   const cls = 'font-mono text-sm font-medium text-fg underline decoration-line-strong underline-offset-4 hover:decoration-fg'
   return address.startsWith('C') ? (
-    <Link to={`/users/${address}`} className={cls}>
-      {short(address)}
+    <Link to={`/users/${address}`} className={cls} title={address}>
+      {name || short(address)}
     </Link>
   ) : (
     <a href={explorer(network, 'account', address)} target="_blank" rel="noreferrer" className={cls} title="Outside account: opens on Stellar Expert">

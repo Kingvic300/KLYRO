@@ -5,10 +5,10 @@ import { TokenLogo } from '../../components/TokenLogo'
 import { useEffect, useMemo, useState } from 'react'
 import { motion } from 'motion/react'
 import { ArrowDownLeft, ArrowRight, Banknote, Eye, Link2, Plus, Search, Lightbulb, Star, Trash2, TrendingDown, TrendingUp, Wallet } from 'lucide-react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { Allocation, Bars, LineChart, Sparkline } from '../../components/Charts'
 import { SignInPrompt, StellarGate, usePrivate, useStellarState } from '../../components/StellarGate'
-import { AnimatedNumber, Button, Empty, Field, PageHead, Panel, Segmented, cx, rise, SkeletonLines } from '../../components/ui'
+import { AnimatedNumber, Empty, Field, PageHead, Panel, Segmented, cx, rise, SkeletonLines } from '../../components/ui'
 import { setState, useStore } from '../../lib/store'
 import { COINGECKO, market, short, stellar } from '../../lib/stellar'
 import { fmtNgn, useNgnRate } from '../../lib/worth'
@@ -16,7 +16,6 @@ import { SetupChecklist } from '../../components/SetupChecklist'
 import { List, useChecks, useSolanaWatched } from './Solana'
 import { removePoolAlert, usePoolAlerts } from '../../lib/poolAlerts'
 import { HistoryButton } from './StellarActivity'
-import { AllToUsdc, useToUsdc } from '../../components/AllToUsdc'
 
 const NAMES: Record<string, string> = { stellar: 'Stellar (XLM)', 'usd-coin': 'USD Coin', bitcoin: 'Bitcoin', ethereum: 'Ethereum', solana: 'Solana', starknet: 'Starknet', sui: 'Sui' }
 const ORDER = ['XLM', 'USDC', 'SOL', 'ETH', 'STRK', 'SUI']
@@ -71,13 +70,6 @@ function Inner() {
   const [inNaira, setInNaira] = useState(false)
   const [fx, setFx] = useState<[number, number][]>([])
   const rate = useNgnRate()
-  const toUsdc = useToUsdc()
-  // Home and Swap link here with ?move=1, which opens "Move all to USDC".
-  const [params, setParams] = useSearchParams()
-  const [moving, setMoving] = useState(() => params.get('move') === '1')
-  const canMove = toUsdc.legs.length > 0 || toUsdc.needsSignIn
-  const closeMove = () => (setMoving(false), params.has('move') && setParams({}, { replace: true }))
-  const mover = moving && <AllToUsdc className="lg:col-span-3" legs={toUsdc.legs} needsSignIn={toUsdc.needsSignIn} signIn={toUsdc.signIn} reload={toUsdc.reload} onClose={closeMove} />
 
   useEffect(() => {
     const ids = symbols.map((s) => COINGECKO[s]).filter(Boolean)
@@ -147,15 +139,6 @@ function Inner() {
   if (fresh)
     return (
       <motion.div initial="hidden" animate="show" className="grid gap-5 lg:grid-cols-3">
-        {mover}
-        {canMove && !moving && (
-          <Panel className="lg:col-span-3" label="Coins on other networks">
-            <div className="flex flex-wrap items-center justify-between gap-3 p-5">
-              <p className="text-sm text-dim">Turn coins you hold on other networks into USDC in your Klyro balance.</p>
-              <Button variant="primary" onClick={() => setMoving(true)}>Move all to USDC</Button>
-            </div>
-          </Panel>
-        )}
         <AddMoney />
         <SetupChecklist />
         <Watchlist />
@@ -171,11 +154,6 @@ function Inner() {
               {rate ? <AnimatedNumber value={total * rate} format={fmtNgn} /> : <AnimatedNumber value={total} format={usd} />}
             </p>
             <div className="flex flex-wrap items-center gap-2">
-              {(canMove || moving) && (
-                <Button variant="primary" onClick={() => setMoving(true)} disabled={moving}>
-                  Move all to USDC
-                </Button>
-              )}
               <HistoryButton />
             </div>
           </div>
@@ -205,7 +183,6 @@ function Inner() {
         </div>
       </Panel>
       <UsdcByNetwork className="lg:self-start" />
-      {mover}
       <Panel className="lg:self-start" label="Allocation">
         <div className="p-5">
           <Allocation parts={[...rows.map((r) => ({ label: r.s, v: r.value })), ...(extra ? [{ label: 'Solana tokens', v: extra }] : [])]} />

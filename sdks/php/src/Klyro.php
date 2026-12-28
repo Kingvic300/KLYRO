@@ -300,16 +300,34 @@ final class Klyro
         return $this->request('POST', '/v1/connect/naira/verify-bank', [], $body);
     }
 
-    /** Pays naira into a bank account: fund `deposit` with USDC. */
+    /** Pays naira into a bank account: fund `deposit` with USDC, or with the coin in `from`. */
     public function createNairaPayout(array $body): array
     {
         return $this->request('POST', '/v1/connect/naira/payouts', [], $body);
+    }
+
+    /** Every coin on every network a naira payout can be paid with. */
+    public function nairaPayoutNetworks(): array
+    {
+        return $this->request('GET', '/v1/connect/naira/payouts/networks');
+    }
+
+    /** What cashing out the coin in `from` would pay into a bank. */
+    public function quoteNairaPayout(array $body): array
+    {
+        return $this->request('POST', '/v1/connect/naira/payouts/quote', [], $body);
     }
 
     /** One naira payout. */
     public function getNairaPayout(string $id): array
     {
         return $this->request('GET', '/v1/connect/naira/payouts/' . rawurlencode($id));
+    }
+
+    /** Calls off a payout opened with `from` whose coin was not sent. Send an empty body. */
+    public function cancelNairaPayout(string $id, array $body): array
+    {
+        return $this->request('POST', '/v1/connect/naira/payouts/' . rawurlencode($id) . '/cancel', [], $body);
     }
 
     /** Your naira payouts. */

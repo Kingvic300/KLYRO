@@ -26,6 +26,13 @@ export class CashoutController {
     return this.svc.postAccountsByAddressCashout(wallet, body)
   }
 
+  @Post('accounts/:address/cashout/any')
+  @HttpCode(200)
+  @UseGuards(StellarAuthGuard)
+  postAccountsByAddressCashoutAny(@StellarAddress() wallet: string, @BodyReader() body: Reader) {
+    return this.svc.postAccountsByAddressCashoutAny(wallet, body)
+  }
+
   @Post('accounts/:address/cashout/:id/deposit')
   @HttpCode(200)
   @UseGuards(StellarAuthGuard)

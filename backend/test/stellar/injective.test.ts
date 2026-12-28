@@ -136,6 +136,16 @@ describe('buying on Injective with naira', () => {
     expect(Number(inj.minOut) / Number(inj.expectedOut)).toBeCloseTo(0.99, 6)
     await expect(quoteTo(ctx, dest('INJ'), 1_500)).rejects.toMatchObject({ code: 'below_minimum' })
   })
+  it('says the least naira that works, and that amount does work', async () => {
+    for (const symbol of ['INJ', 'USDC']) {
+      const e = await quoteTo(ctx, dest(symbol), 1_000).catch((x) => x)
+      expect(e).toMatchObject({ code: 'below_minimum', extra: { minNgn: expect.any(Number) } })
+      expect(e.message).toContain(e.extra.minNgn.toLocaleString('en-NG'))
+      expect(Number((await quoteTo(ctx, dest(symbol), e.extra.minNgn)).expectedOut)).toBeGreaterThan(0)
+      // Not padded: a few hundred naira less is refused.
+      await expect(quoteTo(ctx, dest(symbol), e.extra.minNgn - 200)).rejects.toMatchObject({ code: 'below_minimum' })
+    }
+  })
   it('burns once for the buyer, however often the order is taken up, and is complete only when it arrived', async () => {
     const o = await order('USDC')
     const r = await bridgeOut(ctx, stellarNet(ctx)!, o)
@@ -158,9 +168,25 @@ describe('buying on Injective with naira', () => {
     expect(w.burns[0]!.to).toBe(RELAYER)
     expect(await injectiveTransfer(ctx, o)).toMatchObject({ swap_to: TO, swap_asset: 'INJ', status: 'burned' })
   })
-  it('gives USDC on Stellar when the route is down before anything moved', async () => {
+  it('waits for a route that is down for a moment, then delivers INJ', async () => {
     const o = await order('INJ')
     w.routeDown = true
+    expect(await bridgeOut(ctx, stellarNet(ctx)!, o)).toMatchObject({ status: 'received', delivered_tx: null })
+    w.routeDown = false
+    // Not before its turn.
+    await bridgeOut(ctx, stellarNet(ctx)!, await now(o.id))
+    expect([w.burns.length, w.paid.length]).toEqual([0, 0])
+    await ctx.redis.del(`buy:wait:${o.id}`)
+    expect(await bridgeOut(ctx, stellarNet(ctx)!, await now(o.id))).toMatchObject({ status: 'delivered' })
+    expect([w.burns.length, w.paid.length]).toEqual([1, 0])
+  })
+  it('gives USDC on Stellar when the route stays down before anything moved', async () => {
+    const o = await order('INJ')
+    w.routeDown = true
+    for (let i = 1; i < 8; i++) {
+      expect(await bridgeOut(ctx, stellarNet(ctx)!, await now(o.id))).toMatchObject({ status: 'received', delivered_tx: null })
+      await ctx.redis.del(`buy:wait:${o.id}`)
+    }
     expect(await bridgeOut(ctx, stellarNet(ctx)!, o)).toMatchObject({ status: 'delivered', error: expect.stringMatching(/delivered as USDC/) })
     expect(w.burns).toEqual([])
     expect(w.paid).toEqual([{ to: o.address, units: 200_000_000n }])

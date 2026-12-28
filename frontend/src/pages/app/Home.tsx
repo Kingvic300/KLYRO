@@ -195,8 +195,6 @@ function BalanceCard({ balances, feesOwed, rows, simple, updatedAt }: { balances
 const TOKEN_NAMES: Record<string, string> = { USDC: 'USD Coin', USDT: 'Tether', XLM: 'Stellar Lumens', STRK: 'Starknet', ETH: 'Ether', SUI: 'Sui', SOL: 'Solana', BNB: 'BNB', POL: 'Polygon', AVAX: 'Avalanche', BTC: 'Bitcoin', TRX: 'Tron', APT: 'Aptos', MON: 'Monad' }
 
 const SHOWN = 4
-/** Coins "Move all to USDC" can take. */
-const MOVABLE = new Set(['XLM', 'SUI', 'ETH', 'MON', 'BTC', 'INJ'])
 
 /**
  * Tokens at a glance, inside the balance card; charts, profit and allocation live on the Tokens page.
@@ -215,8 +213,6 @@ function Tokens({ balances }: { balances?: Record<string, string> }) {
   const more = rows.length - SHOWN
   const noSolana = !useMySolana().length
   const dismissed = useHomePrefs().dismissed ?? []
-  const dollars = useUsdcNetworks().rows
-  const movable = rows.some((r) => r.amount > 0 && MOVABLE.has(r.symbol)) || !!dollars?.some((d) => d.network !== 'Stellar')
   return (
     <div>
       <div className="flex items-center justify-between gap-2">
@@ -280,11 +276,6 @@ function Tokens({ balances }: { balances?: Record<string, string> }) {
             </button>
           )}
         </div>
-      )}
-      {movable && (
-        <Link to="/app/portfolio?move=1" className="mt-2 flex min-h-11 items-center justify-center gap-1.5 rounded-2xl bg-raise px-4 text-sm font-medium hover:bg-raise/70">
-          Move all to USDC <ArrowRight className="size-4" />
-        </Link>
       )}
       {noSolana && !dismissed.includes('solana') && (
         <div className="mt-2 flex items-center gap-2 px-1">

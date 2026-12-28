@@ -111,7 +111,7 @@ export async function blockersFor(ctx: Ctx, address: string) {
   if (holdings.length) why.push(`Your wallet still holds ${holdings.map((h) => `${h.amount} ${h.asset}`).join(' and ')}. Send it to another address first.`)
   const q = async (sql: string) => Number((await ctx.db.query(sql, [address])).rows[0]?.n ?? 0)
   const inFlight =
-    (await q(`select count(*)::int as n from cashout_orders where address = $1 and status in ('deposited', 'processing', 'refund_due', 'refunding')`)) +
+    (await q(`select count(*)::int as n from cashout_orders where address = $1 and (status in ('deposited', 'processing', 'refund_due', 'refunding') or (status = 'awaiting_deposit' and converting_at is not null))`)) +
     (await q(`select count(*)::int as n from onramp_orders where address = $1 and status in ('processing', 'received', 'refunding')`)) +
     (await q(`select count(*)::int as n from bill_orders where (address = $1 or paid_by = $1) and status = 'paid'`)) +
     (await q(`select count(*)::int as n from bridge_orders where address = $1 and status in ('deposited', 'processing', 'refunding')`)) +

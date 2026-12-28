@@ -1,9 +1,26 @@
 /** Each developer with everything about them: account, apps, usage, failed calls, balance, top-ups. No key hashes or webhook secrets. */
 import type { Ctx } from '../../configuration/context'
 
+/** Klyro's fees on what each app did, refunds taken off: the books for naira, bills and cross-chain, the request itself for payments. */
+const EARNED = `
+  with o as (
+    select 'cashout' as source, id::text as id, coalesce(app_id, via_app_id) as app_id from cashout_orders where coalesce(app_id, via_app_id) is not null
+    union all select 'bridge_in', bridge_in_id::text, app_id from cashout_orders where app_id is not null and bridge_in_id is not null
+    union all select 'onramp', id::text, app_id from onramp_orders where app_id is not null
+    union all select 'bill', id::text, app_id from bill_orders where app_id is not null
+    union all select 'bridge_in', bridge_in_id::text, app_id from app_swaps where bridge_in_id is not null
+    union all select 'bridge', id::text, via_app_id from bridge_orders where via_app_id is not null
+  ), f as (
+    select o.app_id, p.currency as asset, p.amount as kept, j.created_at as at
+      from o join ledger_journals j on j.source = o.source and j.source_id = o.id join ledger_postings p on p.journal_id = j.id and p.account = 'klyro:fees'
+    union all select app_id, asset, klyro_fee::numeric, paid_at from payment_requests where app_id is not null and status = 'paid' and klyro_fee ~ '^[0-9]+([.][0-9]+)?$'
+  )
+  select app_id, asset, trim_scale(sum(kept))::text as total, trim_scale(coalesce(sum(kept) filter (where at > now() - interval '30 days'), 0))::text as recent
+    from f group by app_id, asset having sum(kept) <> 0 order by asset`
+
 export async function developers(ctx: Ctx) {
   const q = async (sql: string) => (await ctx.db.query(sql)).rows as Record<string, any>[]
-  const [owners, apps, usage, topups, failures, calls, wallets] = await Promise.all([
+  const [owners, apps, usage, topups, failures, calls, wallets, earned] = await Promise.all([
     q(`select o.owner, a.company, a.approved_at, r.name as contact, r.email, r.website, r.use_case, b.usd::text as balance_usd, b.topup_memo
          from (select address as owner from dev_accounts union select owner from dev_apps) o
          left join dev_accounts a on a.address = o.owner
@@ -19,11 +36,12 @@ export async function developers(ctx: Ctx) {
         group by 1, 2, 3, 4, 5 order by max(at) desc limit 1000`),
     q(`select app_id, to_char(day, 'YYYY-MM-DD') as day, sum(count)::int as n from dev_usage where metric = 'call' and day > current_date - 30 group by app_id, day order by day`),
     q(`select app_id, count(*)::int as n, count(*) filter (where created_at > now() - interval '30 days')::int as recent from stellar_accounts where app_id is not null group by app_id`),
+    q(EARNED),
   ])
   return {
     items: owners.map((o) => ({
       ...o,
-      apps: apps.filter((a) => a.owner === o.owner).map((a) => ({ ...a, wallets: wallets.find((w) => w.app_id === a.id)?.n ?? 0, wallets30: wallets.find((w) => w.app_id === a.id)?.recent ?? 0, calls: calls.filter((c) => c.app_id === a.id).map(({ day, n }) => ({ day, n })), usage: usage.filter((u) => u.app_id === a.id), failures: failures.filter((f) => f.app_id === a.id).slice(0, 10) })),
+      apps: apps.filter((a) => a.owner === o.owner).map((a) => ({ ...a, wallets: wallets.find((w) => w.app_id === a.id)?.n ?? 0, wallets30: wallets.find((w) => w.app_id === a.id)?.recent ?? 0, calls: calls.filter((c) => c.app_id === a.id).map(({ day, n }) => ({ day, n })), usage: usage.filter((u) => u.app_id === a.id), earned: earned.filter((e) => e.app_id === a.id).map(({ asset, total, recent }) => ({ asset, total, recent })), failures: failures.filter((f) => f.app_id === a.id).slice(0, 10) })),
       topups: topups.filter((t) => t.owner === o.owner).slice(0, 5),
     })),
   }

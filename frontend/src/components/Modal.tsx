@@ -3,6 +3,7 @@ import { useBackToClose } from '../lib/backToClose'
 import { motion, useReducedMotion } from 'motion/react'
 import { X } from 'lucide-react'
 import { haptic } from './Pro'
+import { lockScroll } from '../lib/scrollLock'
 
 const isPhone = () => typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches
 
@@ -18,11 +19,10 @@ export function Modal({ title, sub, icon, onClose, children, wide }: { title: st
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', k)
-    const prev = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
+    const unlock = lockScroll()
     return () => {
       window.removeEventListener('keydown', k)
-      document.body.style.overflow = prev
+      unlock()
     }
   }, [onClose])
   const motionProps = still

@@ -32,6 +32,7 @@ export const onrampStage: Record<OnrampOrder['status'], Stage> = {
 
 export const cashoutStage: Record<CashoutOrder['status'], Stage> = {
   awaiting_deposit: 'pending',
+  converting: 'processing',
   deposited: 'processing',
   processing: 'processing',
   success: 'completed',

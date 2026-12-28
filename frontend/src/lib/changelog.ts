@@ -26,6 +26,17 @@ export const POLICY = [
 
 export const CHANGELOG: Entry[] = [
   {
+    date: '2026-12-28',
+    items: [
+      app('added', 'Cash out any coin', 'Cash out now pays your bank from XLM, Bitcoin, or coins on Base, Monad, Ethereum and Sui, as well as from USDC. Pick the coin and the amount: Klyro turns it into naira for you. You see about how much the bank gets, and the least, before you approve.', { line: 'Cash out any coin to your bank', to: '/app/cash-out' }),
+      app('changed', 'Move all to USDC is gone', 'You no longer need to change your coins to USDC before cashing out. To hold USDC instead of another coin, use Swap.'),
+      app('fixed', 'INJ bought with naira arrives as INJ', 'A purchase could come back as USDC because one check ran a moment too early. Klyro now tries again, for a few minutes if it must, before giving you USDC instead. If that ever happens, the receipt says so plainly. Purchases on Injective also finish sooner.'),
+      app('changed', 'One tap for the smallest amount', 'When what you type is too little for the coin you picked, a button enters the least that works.'),
+      app('fixed', 'The menu stays put behind a pop-up', 'On a computer, opening a pop-up on a scrolled page could push the side menu out of place.'),
+      { kind: 'added', title: 'Naira payouts from any coin, on any supported network', body: 'POST /naira/payouts takes from: { chain, asset, amount, refundTo } instead of amountNgn. Klyro swaps the coin and pays the bank. GET /naira/payouts/networks lists the coins, POST /naira/payouts/quote prices one, and POST /naira/payouts/:id/cancel calls off a payout whose coin was not sent. New status converting and webhook naira.payout.converting. A coin Klyro cannot take answers unsupported_asset and says what it can; one worth more than a payout can carry answers payout_limit. Payouts with amountNgn work as before.' },
+    ],
+  },
+  {
     date: '2026-12-27',
     items: [
       app('changed', 'Amounts in naira, on every screen', 'Every place you type an amount now starts in naira and shows the coin that is really sent under it: sends on every network, links, giveaways, requests, splits, schedules, rules and limits. Sends on Base, Monad, Sui, Bitcoin and Gno.land have the same big amount, quick amounts and Max as Stellar. Tap Type in USDC to use the coin instead; your choice is remembered. Swaps are still typed in the coin, with the naira under it.', { line: 'Type any amount in naira', to: '/app/pay' }),

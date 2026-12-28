@@ -55,6 +55,14 @@ const billField = z.object({ productId: z.string().max(80), customerId: z.string
 /** What every order an app opens may carry. */
 const orderFields = (ctx: Ctx) => ({ idempotencyKey: z.string().trim().min(8).max(100), customerRef: helpers(ctx).customerRefField.optional(), metadata: z.record(z.string(), z.unknown()).optional() })
 
+/** The coin a payout is paid with. `refundTo`: the payer's address on that network; not used for USDC on Stellar. */
+const payFrom = z
+  .object({ chain: z.string().trim().toLowerCase().max(20), asset: z.string().trim().toUpperCase().max(12), amount: z.string().trim().regex(/^\d{1,30}(\.\d{1,18})?$/, 'a decimal amount as text, like "25.5"'), refundTo: z.string().trim().max(200).optional() })
+  .strict()
+const isStellarUsdc = (f: { chain: string; asset: string }) => f.chain === 'stellar' && f.asset === 'USDC'
+/** USDC on Stellar needs no swap: `amount` is everything the payer sends, Klyro's fee included. */
+const stellarUsdc = async (ctx: Ctx, amount: string) => (await import('./stellar/cashout-any')).quoteUsdc(ctx, amount)
+
 /** A payment request as apps see it. `amount` is what was asked (null: any amount); `paidAmount` what was paid. */
 @Injectable()
 export class ConnectService {
@@ -430,22 +438,28 @@ export class ConnectService {
     await payoutsOn()
     const i = body(z.object({
         ...bankFields,
-        amountNgn: z.number().min(100).max(ctx.cfg.LINQ_MAX_NGN),
+        // One of the two: naira to pay, funded with USDC on Stellar, or a coin to cash out, from any network Klyro can swap from.
+        amountNgn: z.number().min(100).max(ctx.cfg.LINQ_MAX_NGN).optional(),
+        from: payFrom.optional(),
         idempotencyKey: z.string().trim().min(8).max(100),
         customerRef: customerRefField.optional(),
         metadata: z.record(z.string(), z.unknown()).optional(),
       }),
     )
+    if ((i.amountNgn === undefined) === (i.from === undefined)) throw bad('Send either amountNgn (you fund it with USDC on Stellar) or from (the coin to cash out), not both.')
     const { appPayout, openPayout, cashoutFee } = await import('./stellar/cashout')
+    const any = await import('./stellar/cashout-any')
     const { depositAccount } = await import('./stellar/deposits')
     const kp = depositAccount(ctx)
-    if (!kp) throw unavailable('Payouts are not set up on this deployment yet.', 'payouts_unavailable')
+    const swapped = !!i.from && !isStellarUsdc(i.from)
+    if (!kp && !swapped) throw unavailable('Payouts are not set up on this deployment yet.', 'payouts_unavailable')
     // The app pays Klyro's deposit account (the amount plus Klyro's fee) with this payout's memo,
     // or the same as one M address. Klyro forwards the amount to the payout provider.
     const deposit = (o: Record<string, any>) => ({
-      address: kp.publicKey(),
+      chain: 'stellar',
+      address: kp!.publicKey(),
       memo: String(o.deposit_memo),
-      muxed: muxed(kp.publicKey(), String(o.deposit_memo)),
+      muxed: muxed(kp!.publicKey(), String(o.deposit_memo)),
       asset: 'USDC',
       amount: fromUnits(toUnits(o.amount_usdc) + (o.fee_usdc ? toUnits(o.fee_usdc) : 0n)),
       payoutUsdc: o.amount_usdc,
@@ -453,14 +467,49 @@ export class ConnectService {
       expiresAt: o.deadline,
     })
     const prior = (await ctx.db.query('select * from cashout_orders where app_id = $1 and idempotency_key = $2', [app.id, i.idempotencyKey])).rows[0]
-    if (prior) return ({ payout: appPayout(prior), deposit: deposit(prior), replayed: true })
+    if (prior) return ({ payout: appPayout(prior), deposit: prior.bridge_in_id ? await any.depositOf(ctx, prior) : deposit(prior), replayed: true })
     if (i.metadata && JSON.stringify(i.metadata).length > 2000) throw bad('metadata is limited to 2,000 characters.')
     await rateLimit(ctx.redis, `cpo:${app.id}`, 120, 3600)
     const refundTo = (await ctx.db.query('select coalesce(settlement_address, owner) as s from dev_apps where id = $1', [app.id])).rows[0].s as string
-    const opened = await openPayout(ctx, { bankCode: i.bankCode, accountNumber: i.accountNumber, amountNgn: i.amountNgn, owner: refundTo, appId: app.id, appCustomerRef: i.customerRef, metadata: i.metadata, idempotencyKey: i.idempotencyKey })
+    if (i.from && swapped) {
+      if (!i.from.refundTo) throw bad('from.refundTo is needed: an address on that network, where the coin goes back if it cannot be swapped.')
+      const r = await any.openAny(ctx, { bankCode: i.bankCode, accountNumber: i.accountNumber, owner: refundTo, from: { ...i.from, refundTo: i.from.refundTo }, leastFee: 0, app: { id: app.id, customerRef: i.customerRef, metadata: i.metadata, idempotencyKey: i.idempotencyKey } })
+      await meter(ctx, app.id, 'naira_payout', Number(r.order.amount_usdc))
+      return (res.status(201), { payout: appPayout(r.order), deposit: r.deposit, replayed: false })
+    }
+    const amountNgn = i.amountNgn ?? Number((await stellarUsdc(ctx, i.from!.amount)).expectedNgn)
+    const opened = await openPayout(ctx, { bankCode: i.bankCode, accountNumber: i.accountNumber, amountNgn, owner: refundTo, appId: app.id, appCustomerRef: i.customerRef, metadata: i.metadata, idempotencyKey: i.idempotencyKey })
     const row = (await ctx.db.query(`update cashout_orders set fee_usdc = $2, deposit_memo = nextval('order_deposit_memo_seq') where id = $1 returning *`, [opened.id, cashoutFee(ctx, opened.amount_usdc)])).rows[0]
     await meter(ctx, app.id, 'naira_payout', Number(row.amount_usdc))
     return (res.status(201), { payout: appPayout(row), deposit: deposit(row), replayed: false })
+  }
+
+  /** The networks and coins a payout can be paid with (`from`). */
+  async getNairaPayoutNetworks() {
+    await helpers(this.ctx).payoutsOn()
+    return { items: await (await import('./stellar/cashout-any')).cashoutCoins(this.ctx) }
+  }
+
+  /** What cashing out a coin would pay into a bank. Nothing is opened. */
+  async postNairaPayoutQuote(devApp: DevApp, body: Reader) {
+    const ctx = this.ctx
+    await helpers(ctx).payoutsOn()
+    await rateLimit(ctx.redis, `cpq:${devApp.id}`, 1200, 3600)
+    const { from } = body(z.object({ from: payFrom }))
+    if (isStellarUsdc(from)) return { quote: await stellarUsdc(ctx, from.amount) }
+    if (!from.refundTo) throw bad('from.refundTo is needed: an address on that network, where the coin goes back if it cannot be swapped.')
+    const owner = (await ctx.db.query('select coalesce(settlement_address, owner) as s from dev_apps where id = $1', [devApp.id])).rows[0].s as string
+    return { quote: await (await import('./stellar/cashout-any')).quoteAny(ctx, owner, { ...from, refundTo: from.refundTo }, 0) }
+  }
+
+  /** Calls off a payout paid with a coin that was not sent. One funded with USDC on Stellar lapses by itself in 10 minutes. */
+  async postNairaPayoutsCancel(id: string, devApp: DevApp) {
+    const ctx = this.ctx
+    const o = (await ctx.db.query('select * from cashout_orders where id = $1 and app_id = $2', [id, devApp.id])).rows[0]
+    if (!o) throw notFound('No such payout for this app.')
+    if (!o.bridge_in_id) throw new ApiError(409, 'not_cancellable', 'A payout funded with USDC on Stellar cannot be cancelled. If you do not fund it, it expires within 10 minutes and costs nothing.')
+    const { appPayout } = await import('./stellar/cashout')
+    return { payout: appPayout(await (await import('./stellar/cashout-any')).cancelAny(ctx, o)) }
   }
 
   /** Pays a Klyro user (by wallet address or username): the app funds Klyro's deposit account, Klyro delivers. */

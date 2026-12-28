@@ -15,8 +15,8 @@ const words = (s: string) => s.replaceAll('_', ' ')
 function lines(t: Tx): { title: React.ReactNode; sub: string; big: string; small: string } {
   const i = t.info ?? {}
   const usd = `${trim(t.amount)} ${t.asset ?? ''}`.trim()
-  const who = t.address ? short(t.address) : ''
-  if (t.type === 'purchase') return { title: `Bought ${usd}`, sub: [who, i.bank && `paid to ${i.bank}`, i.rate && `rate ₦${num(String(i.rate), 2)}`].filter(Boolean).join(', '), big: naira(i.naira), small: usd }
+  const who = t.who ?? (t.address ? short(t.address) : '')
+  if (t.type === 'purchase') return { title: `${who || 'Someone'} bought ${usd}`, sub: [i.bank && `paid to ${i.bank}`, i.rate && `rate ₦${num(String(i.rate), 2)}`].filter(Boolean).join(', '), big: naira(i.naira), small: usd }
   if (t.type === 'cashout') return { title: String(i.account ?? 'Bank payout'), sub: [i.bank, i.last4 && `••${i.last4}`, who && `from ${who}`].filter(Boolean).join(', '), big: naira(i.naira), small: usd }
   if (t.type === 'bill') return { title: String(i.product ?? 'Bill'), sub: [i.customer, who && `from ${who}`].filter(Boolean).join(', '), big: naira(i.naira), small: usd }
   if (t.type === 'deposit') return { title: i.wallet ? `For ${short(String(i.wallet))}` : 'No wallet yet', sub: [i.from && `from ${short(String(i.from))}`, i.memo ? `memo ${i.memo}` : 'no memo'].filter(Boolean).join(', '), big: usd, small: '' }
@@ -70,8 +70,8 @@ export function TxList({ items, changed, head }: { items: Tx[]; changed?: () => 
                   {l.small && <span className="block text-xs text-dim num">{l.small}</span>}
                 </span>
                 <span className="col-start-2 @xl:col-start-auto">
-                  <State v={t.state} />
-                  {words(t.stage) !== t.state && !SAME.has(t.stage) && <span className="mt-0.5 block text-xs text-dim first-letter:uppercase">{words(t.stage)}</span>}
+                  <State v={t.state} stage={t.stage} />
+                  {words(t.stage) !== t.state && t.stage !== 'expired' && !SAME.has(t.stage) && <span className="mt-0.5 block text-xs text-dim first-letter:uppercase">{words(t.stage)}</span>}
                 </span>
                 <span className="text-right text-xs text-dim" title={when(t.at)}>
                   {ago(t.at)}

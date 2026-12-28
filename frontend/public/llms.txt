@@ -115,15 +115,37 @@ Flow: verify the customer once, open an order, show the user the bank account an
 | --- | --- | --- |
 | GET /v1/connect/naira/banks | | Banks and their codes |
 | POST /v1/connect/naira/verify-bank | `{ bankCode, accountNumber }` | The account holder's name: show it before paying |
-| POST /v1/connect/naira/payouts | `{ bankCode, accountNumber, amountNgn, idempotencyKey, customerRef?, metadata? }` | `{ payout, deposit }` |
+| GET /v1/connect/naira/payouts/networks | | `{ items: [{ chain, chainName, asset, decimals }] }`: every coin a payout can be paid with now |
+| POST /v1/connect/naira/payouts/quote | `{ from: { chain, asset, amount, refundTo } }` | `{ quote }`: what that coin would pay. Opens nothing |
+| POST /v1/connect/naira/payouts | `{ bankCode, accountNumber, idempotencyKey, customerRef?, metadata? }` plus one of `amountNgn` or `from: { chain, asset, amount, refundTo }` | `{ payout, deposit }` |
+| POST /v1/connect/naira/payouts/:id/cancel | | Calls off a payout opened with `from` whose coin was not sent |
 | GET /v1/connect/naira/payouts/:id | | The payout and its latest status |
 | GET /v1/connect/naira/payouts?customerRef= | | Your latest 50 payouts |
 
-There is no payout quote call. `/naira/rate` is the rate for collections; the cash-out rate can differ. Opening a payout gives its real price: `payout.rate`, `payout.klyroFeeUsdc` and the total in `deposit.amount`. A payout you don't fund expires and costs nothing.
+Two ways to pay for a payout. `amountNgn`: you name the naira and fund it with USDC on Stellar. `from`: you name a coin on any supported network and Klyro swaps it and pays the bank. Send one, not both.
 
-The `deposit` says how to fund the payout: send exactly `deposit.amount` USDC on Stellar to `deposit.address` with `deposit.memo` as an ID memo (or to `deposit.muxed`, which carries the memo) before `deposit.expiresAt`. Too little is sent back to your settlement address and the payout fails; any extra is sent back. A payout that fails after it was funded is refunded in full, fee included.
+### With amountNgn
 
-Payout statuses: `awaiting_deposit`, `deposited`, `processing`, `success`, `refund_due`, `refunding`, `refunded`, `failed`, `expired`.
+`/naira/rate` is the rate for collections; the cash-out rate can differ. Opening a payout gives its real price: `payout.rate`, `payout.klyroFeeUsdc` and the total in `deposit.amount`. A payout you don't fund expires and costs nothing.
+
+The `deposit` says how to fund it: send exactly `deposit.amount` USDC on Stellar to `deposit.address` with `deposit.memo` as an ID memo (or to `deposit.muxed`, which carries the memo) before `deposit.expiresAt`. Too little is sent back to your settlement address and the payout fails; any extra is sent back. A payout that fails after it was funded is refunded in full, fee included.
+
+### With from (cash out any coin)
+
+```
+POST /v1/connect/naira/payouts
+{ "bankCode": "000013", "accountNumber": "0123456789", "idempotencyKey": "withdrawal-812",
+  "from": { "chain": "base", "asset": "USDC", "amount": "20", "refundTo": "0x…" } }
+```
+
+1. Read `GET /naira/payouts/networks` for the chains and coins, and let your user pick. Anything else answers `400 unsupported_asset`, and the message names what is supported. Injective is not supported yet.
+2. Show the price from `POST /naira/payouts/quote`: `expectedNgn` is the likely naira, `minNgn` the least at today's rate, both after every fee (`klyroFeeUsdc`, `swapFeeUsdc`).
+3. Open the payout. Have the payer send exactly `deposit.amount` of `deposit.asset` on `deposit.chain` to `deposit.address`, with `deposit.memo` when it is not null, before `deposit.expiresAt`. Send it once: the address is for one payment.
+4. The naira is fixed when the swap finishes, at the rate of that moment. Until then `payout.amountNgn`, `amountUsdc`, `klyroFeeUsdc` and `rate` are estimates. Credit or notify on `naira.payout.success`, using `paidNgn`.
+
+`refundTo` is an address on `from.chain` that the payer controls: a swap that fails returns the coin there. Once the coin has become USDC, a payout that fails returns that USDC to your settlement address (`payout.refundTo`), so pass it on to your user. `from` with `chain: "stellar", asset: "USDC"` needs no swap and no `refundTo`; its deposit is the same as with `amountNgn`.
+
+Payout statuses: `awaiting_deposit`, `converting` (the coin arrived and is being swapped; only with `from`), `deposited`, `processing`, `success`, `refund_due`, `refunding`, `refunded`, `failed`, `expired`.
 
 ## Payment requests (a Klyro user pays you in USDC or XLM)
 
@@ -503,7 +525,7 @@ app.post('/klyro/webhook', express.raw({ type: 'application/json' }), (req, res)
 ## Limits, fees and billing
 
 - Naira orders: from `minNgn` to `maxNgn` on /naira/rate. The naira provider also refuses an order above 1,000 USDC. Naira payouts: from ₦1,000 to ₦500,000 each. Split larger amounts.
-- Klyro's fee, taken inside the payment: 0.5% of the USDC on naira collections (the live value is `feeBps` on /naira/rate), and 0.5% on naira payouts, at most 5 USDC (the exact fee is `klyroFeeUsdc` on each payout). Read them instead of hard-coding.
+- Klyro's fee, taken inside the payment: 0.5% of the USDC on naira collections (the live value is `feeBps` on /naira/rate), and 0.5% on naira payouts, at most 5 USDC (the exact fee is `klyroFeeUsdc` on each payout). A payout paid with `from` also carries the swap's fee, 0.3% plus a small fixed part (`swapFeeUsdc` in the quote). Read them instead of hard-coding.
 - API calls are free (rate limited). There is no developer balance and nothing to top up: Klyro's fee is a percentage taken inside each payment.
 - Payment requests: Klyro's 0.5% per payment, paid as `feePaidBy` says (above). Payouts to Klyro users: no fee. Swaps: no Klyro fee, except into a Klyro account (`klyroFeeUsdc` in the quote) or out of one (`pay.fee`). Bills: no fee when the user pays from their Klyro account; 0.5%, at most 5 USDC, when you pay by deposit. Schedules: you receive the full amount, and the person pays 0.01 USDC for each payment.
 
@@ -523,6 +545,7 @@ Per app, counted in fixed windows. Over a limit, the API answers `429` with code
 | POST /naira/orders | 120 an hour |
 | POST /naira/verify-bank | 120 an hour |
 | POST /naira/payouts | 120 an hour |
+| POST /naira/payouts/quote | 1,200 an hour |
 | POST /payouts/klyro | 600 an hour |
 | POST /swaps/quote | 1,200 an hour |
 | POST /swaps | 300 an hour |
@@ -582,6 +605,7 @@ Every error is JSON `{ "error": "<for people>", "code": "<for code>" }` with a m
 | 503 | `naira_off` | Naira isn't enabled on this deployment |
 | 503 | `onramp_unavailable`, `cashout_unavailable` | The naira provider is busy or answered something unusable; retry shortly with the same idempotency key |
 | 503 | `rate_moved` | The naira rate moved before a cash-out reached the bank; the USDC is returned |
+| 400 | `payout_limit` | The coin is worth more than one payout can carry; split it |
 | 503 | `payouts_unavailable` | Payouts aren't set up on this deployment |
 | 503 | `not_configured`, `unavailable` | Stellar or a dependency isn't reachable; retry shortly |
 
@@ -590,7 +614,8 @@ Popup errors (the promise rejects with `code`): `declined` (the user said no), `
 ## Changelog and brand
 
 - Dated changes to amounts, fees, fields and webhooks: https://klyro.usestakesync.xyz/changelog. Changes to amounts, fees or what a field means are announced there at least 30 days ahead; deprecated fields keep working for at least 90 days.
-- Latest (2026-12-26): swaps, any coin to any coin across networks (`/v1/connect/swaps`), with `swap.<status>` webhooks. Naira orders can be delivered on 15 other networks with `settle`; new `GET /naira/networks` and `GET /naira/quote`. `GET /naira/rate` answers at once with a rate up to about 30 seconds old; orders are still priced live. The docs and every public page answer AI assistants in plain text at the same address.
+- Latest (2026-12-28): a naira payout can be paid with any supported coin on any supported network: send `from` instead of `amountNgn`. New `GET /naira/payouts/networks`, `POST /naira/payouts/quote`, `POST /naira/payouts/:id/cancel`, status `converting`, error `payout_limit`. Payouts with `amountNgn` work as before.
+- 2026-12-26: swaps, any coin to any coin across networks (`/v1/connect/swaps`), with `swap.<status>` webhooks. Naira orders can be delivered on 15 other networks with `settle`; new `GET /naira/networks` and `GET /naira/quote`. `GET /naira/rate` answers at once with a rate up to about 30 seconds old; orders are still priced live. The docs and every public page answer AI assistants in plain text at the same address.
 - 2026-12-26: bills (`/bills`), schedules (`/schedules`), swaps out of a Klyro account, and balance and history of accounts shared with you (`/accounts/:address/balance`, `/history`).
 - 2026-12-26: `/v1/bridge`, USDC between chains from any wallet, and an MCP server for AI agents at `/mcp`. Neither needs a key.
 - 2026-12-24: the prepaid balance and the $0.01 per transaction are gone. Klyro takes only its percentage, inside each payment. `402 balance_required` is no longer sent.

@@ -6,9 +6,10 @@
  */
 import type { Hex } from 'viem'
 import type { Ctx } from '../../configuration/context'
-import { bad } from '../../exception/errors'
+import { ApiError, bad } from '../../exception/errors'
 import { INJECTIVE_USDC } from '../../gateway/lifi'
 import { cctpOff, paidTransfer, routes, sendPaid, splitPaid } from '../cctp/transfers'
+import { toUnits } from './actions'
 import type { StellarDeployment } from './net'
 import type { BuyDestination } from './buy'
 
@@ -27,11 +28,13 @@ export function injectiveBuys(ctx: Ctx, home?: string | null): BuyDestination[] 
   ]
 }
 
-/** What `deliver` USDC (7-decimal units, Klyro's buy fee already out) gives there. */
-export async function injectiveQuote(ctx: Ctx, asset: string, deliver: bigint) {
-  return splitPaid(ctx, 'injective', deliver, asset === INJ).catch((e: { code?: string }) => {
-    if (e.code === 'below_minimum' || e.code === 'too_small') throw bad('That is too little to deliver on Injective. Try a larger amount.', 'below_minimum')
-    throw e
+/** What `deliver` USDC (7-decimal units, Klyro's buy fee already out) gives there. `inNaira` turns the least that must be delivered into what to pay. */
+export async function injectiveQuote(ctx: Ctx, asset: string, deliver: bigint, inNaira: (need: bigint) => number) {
+  return splitPaid(ctx, 'injective', deliver, asset === INJ).catch((e: unknown) => {
+    const need = e instanceof ApiError && e.code === 'below_minimum' ? e.extra.needUsdc : null
+    if (typeof need !== 'string') throw e
+    const minNgn = inNaira(toUnits(need))
+    throw bad(`That is too little to deliver on Injective. Buy at least ₦${minNgn.toLocaleString('en-NG')}.`, 'below_minimum', { minNgn })
   })
 }
 

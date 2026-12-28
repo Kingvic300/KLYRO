@@ -24,6 +24,7 @@ import type { Ctx } from '../../configuration/context'
 import { EVM_CCTP, EVM_CHAINS, evmWallet, mintGasOn, notSent, type EvmChain, type EvmWallet } from '../../gateway/base'
 import { relayer } from '../../gateway/evm-wallet'
 import { coinSwapOn, exchangeOn, fairCoinPrice } from '../../gateway/coin-swap'
+import { LIFI_LEAST } from '../../gateway/lifi'
 import { usdPrice } from '../../gateway/market'
 import { ApiError, bad, unavailable } from '../../exception/errors'
 import { tx } from '../../data/db'
@@ -293,12 +294,15 @@ export async function createTransfer(ctx: Ctx, address: string, i: { to: string;
 export async function splitPaid(ctx: Ctx, chain: EvmChain, deliver: bigint, swap: boolean) {
   const name = EVM_CCTP[chain].name
   const route = (units: bigint) => fairCoinPrice(ctx, { id: chainIdOf(ctx, chain), name, gecko: EVM_CCTP[chain].gas.gecko }, units, evmWallet(ctx, chain)!.address)
+  // The least that can go: Circle's own, or for INJ what the exchange there takes. Told in the refusal as what `deliver` would have to be.
+  const cctpLeast = BigInt(Math.round(ctx.cfg.CCTP_MIN_USDC * 1e7))
+  const floor = swap && chain === 'injective' && LIFI_LEAST * 10n > cctpLeast ? LIFI_LEAST * 10n : cctpLeast
   // The gas of the swap hardly depends on the amount: priced once on everything, then the price itself on what is left.
-  const network = toUnits(await networkFee(ctx, chain, swap ? mintGasOn(chain) + APPROVE_GAS + ((await route(toCctp(deliver))).gas * 12n) / 10n : mintGasOn(chain)))
+  const network = toUnits(await networkFee(ctx, chain, swap ? mintGasOn(chain) + APPROVE_GAS + ((await route(toCctp(deliver > floor ? deliver : floor))).gas * 12n) / 10n : mintGasOn(chain)))
   const left = deliver - network - flatFee(ctx)
   let amount = left > 0n ? ((left * 10_000n) / BigInt(10_000 + ctx.cfg.CCTP_FEE_BPS) / 10n) * 10n : 0n
   while (amount > 0n && amount + toUnits(cctpFee(ctx, fromUnits(amount))) > left) amount -= 10n
-  if (amount < BigInt(Math.round(ctx.cfg.CCTP_MIN_USDC * 1e7))) throw bad('That amount is too small to deliver there.', 'below_minimum')
+  if (amount < floor) throw bad('That amount is too small to deliver there.', 'below_minimum', { needUsdc: fromUnits(floor + toUnits(cctpFee(ctx, fromUnits(floor))) + flatFee(ctx) + network) })
   const out = swap ? (await route(toCctp(amount))).out : toCctp(amount)
   return { amount, fee: deliver - amount, network, out, min: swap ? (out * BigInt(10_000 - SWAP_ROOM)) / 10_000n : out }
 }
@@ -365,16 +369,17 @@ export async function fundCctp(ctx: Ctx, requestId: string, payer: string) {
   }
 }
 
-/** Follows burned transfers to their mint on Base, and expires unpaid ones (worker). */
-export async function cctpTick(ctx: Ctx) {
+/** Follows burned transfers to their mint on Base, and expires unpaid ones (worker). `restSecs`: how long one that just failed a step waits. */
+export async function cctpTick(ctx: Ctx, restSecs = 0) {
   const n = stellarNet(ctx)
   await ctx.db.query(`update cctp_transfers set status = 'expired', updated_at = now() where status = 'awaiting_payment' and deadline < now()`)
   if (!n) return 0
   const { rows } = await ctx.db.query(
     `select * from cctp_transfers
-      where status in ('burned', 'attested') or (status = 'requires_attention' and burn_tx is not null and mint_tx is null and message_nonce is null and error like 'Circle%')
-        or (swap_to is not null and swap_state is null and status = 'completed')
+      where (error is null or updated_at < now() - make_interval(secs => $1)) and (status in ('burned', 'attested') or (status = 'requires_attention' and burn_tx is not null and mint_tx is null and message_nonce is null and error like 'Circle%')
+        or (swap_to is not null and swap_state is null and status = 'completed'))
       order by updated_at limit 20`,
+    [restSecs],
   )
   // Each transfer mints with the relayer on its own destination chain: one at a time there, the chains side by side.
   await Promise.all(

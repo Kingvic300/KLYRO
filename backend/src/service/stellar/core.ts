@@ -377,6 +377,20 @@ export async function paymasterTransfer(n: StellarNet, sac: string, to: string, 
   return send(n, op, undefined, onSigned)
 }
 
+/**
+ * Why the token contract refused a transfer from one of Klyro's accounts, in words, or null when it is something else. Its codes are
+ * Stellar's own (ContractError in rs-soroban-env), not the smart account's. A refused simulation was never sent.
+ */
+export function tokenRefusal(message: string, asset: string, amount: string): string | null {
+  const code = /^simulation failed/.test(message) ? /Error\(Contract, #(\d+)\)/.exec(message)?.[1] : undefined
+  const much = `${amount.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '')} ${asset}`
+  if (code === '14') return `Not sent: that account does not exist on Stellar (it was closed or never opened), and ${much} is too little to open it. It takes at least 1 XLM. The money is still in the deposit account: send it to another wallet, or close this by hand.`
+  if (code === '6') return `Not sent: that account does not exist on Stellar. The money is still in the deposit account.`
+  if (code === '13') return `Not sent: that account cannot hold ${asset} yet (no trustline). The money is still in the deposit account.`
+  if (code === '10') return `Not sent: the deposit account does not hold ${much} it can spend.`
+  return null
+}
+
 /** The paymaster calls `fn` on `contract` (it signs as the source; simulation sets the footprint). */
 export function paymasterInvoke(n: StellarNet, contract: string, fn: string, args: xdr.ScVal[], onSigned?: OnSigned) {
   return send(n, new Contract(contract).call(fn, ...args), undefined, onSigned)

@@ -5,6 +5,7 @@ import { useFeatures } from '../lib/api'
 import { askAssistant, type Turn } from '../lib/assistant'
 import { cx } from './ui'
 import { Spin } from './Spin'
+import { lockScroll } from '../lib/scrollLock'
 
 const STARTERS = ['Which networks do you support?', 'What are the fees?', 'How do I cash out to my bank?', 'How do I recover my account?']
 
@@ -25,12 +26,11 @@ function useSheetFit(open: boolean) {
     measure()
     vv.addEventListener('resize', measure)
     vv.addEventListener('scroll', measure)
-    const prev = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
+    const unlock = lockScroll()
     return () => {
       vv.removeEventListener('resize', measure)
       vv.removeEventListener('scroll', measure)
-      document.body.style.overflow = prev
+      unlock()
       setFit(undefined)
     }
   }, [open])

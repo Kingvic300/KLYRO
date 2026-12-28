@@ -101,15 +101,16 @@ function RateStrip({ dir }: { dir: Direction }) {
   )
 }
 
-type Entry = { id: string; kind: 'in' | 'out' | 'bill'; title: string; detail: string; usdc: string; stage: Stage; at: string; error: string | null; cancel?: string }
+type Entry = { id: string; kind: 'in' | 'out' | 'bill'; title: string; detail: string; usdc: string; symbol?: string; stage: Stage; at: string; error: string | null; cancel?: string }
 
 const fromOnramp = (o: OnrampOrder): Entry => ({ id: `in-${o.id}`, kind: 'in', title: `${naira(o.amountNgn)} from your bank`, detail: 'Bank transfer', usdc: `+${+o.deliverUsdc}`, stage: onrampStage[o.status], at: o.createdAt, error: o.error })
 const fromCashout = (o: CashoutOrder): Entry => ({
   id: `out-${o.id}`,
   kind: 'out',
   title: `${naira(o.amountNgn)} to ${o.bank.name} ••${o.bank.accountLast4}`,
-  detail: o.bank.accountName,
-  usdc: o.status === 'refunded' && o.refund ? `+${+o.refund.amount}` : `−${+o.amountUsdc}`,
+  detail: o.status === 'converting' ? `Turning your ${o.from?.asset} into naira` : o.bank.accountName,
+  usdc: o.status === 'refunded' && o.refund ? `+${+o.refund.amount}` : o.from ? `−${+o.from.amount}` : `−${+o.amountUsdc}`,
+  symbol: o.from && !(o.status === 'refunded' && o.refund) ? o.from.asset : 'USDC',
   stage: cashoutStage[o.status],
   at: o.createdAt,
   error: o.error,
@@ -185,7 +186,7 @@ function NairaActivity({ dir }: { dir: Direction }) {
             return (
               <li key={o.id} className="flex items-start gap-3.5 px-5 py-4">
                 <span className="relative mt-0.5 shrink-0">
-                  <TokenLogo symbol="USDC" className="size-10" />
+                  <TokenLogo symbol={o.symbol ?? 'USDC'} className="size-10" />
                   <span
                     className={cx(
                       'absolute -right-1 -bottom-1 grid size-5 place-items-center rounded-full border-2 border-[var(--k-panel)] text-white',
@@ -206,7 +207,7 @@ function NairaActivity({ dir }: { dir: Direction }) {
                     </div>
                     <div className="shrink-0 text-right">
                       <p className={cx('text-sm font-semibold tabular-nums', o.usdc.startsWith('+') ? 'text-mint' : 'text-fg')}>
-                        {o.usdc} <span className="text-xs font-medium text-dim">USDC</span>
+                        {o.usdc} <span className="text-xs font-medium text-dim">{o.symbol ?? 'USDC'}</span>
                       </p>
                       <span className={cx('mt-1 inline-flex items-center gap-1 rounded-full bg-current/10 px-2 py-0.5 text-[11px] font-semibold', STAGE_TONE[o.stage])}>
                         <span className="size-1.5 rounded-full bg-current" />

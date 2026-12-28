@@ -264,14 +264,29 @@ module Klyro
       request('POST', '/v1/connect/naira/verify-bank', body: body)
     end
 
-    # Pays naira into a bank account: fund `deposit` with USDC.
+    # Pays naira into a bank account: fund `deposit` with USDC, or with the coin in `from`.
     def create_naira_payout(body)
       request('POST', '/v1/connect/naira/payouts', body: body)
+    end
+
+    # Every coin on every network a naira payout can be paid with.
+    def naira_payout_networks
+      request('GET', '/v1/connect/naira/payouts/networks')
+    end
+
+    # What cashing out the coin in `from` would pay into a bank.
+    def quote_naira_payout(body)
+      request('POST', '/v1/connect/naira/payouts/quote', body: body)
     end
 
     # One naira payout.
     def get_naira_payout(id)
       request('GET', "/v1/connect/naira/payouts/#{seg(id)}")
+    end
+
+    # Calls off a payout opened with `from` whose coin was not sent. Send an empty body.
+    def cancel_naira_payout(id, body)
+      request('POST', "/v1/connect/naira/payouts/#{seg(id)}/cancel", body: body)
     end
 
     # Your naira payouts.

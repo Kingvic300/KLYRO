@@ -75,6 +75,7 @@ export default function User() {
         <h1 className="min-w-0 font-display text-3xl leading-tight font-semibold tracking-[-0.03em] [overflow-wrap:anywhere] sm:self-end sm:text-4xl">{displayName(a)}</h1>
         <div className="col-span-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm text-dim sm:col-span-1 sm:col-start-2 sm:self-start">
           {!!a.name && !!a.username && <span>@{String(a.username)}</span>}
+          {!a.name && !a.username && !!a.wallet_name && <span>Name typed at sign-up, not checked</span>}
           <CopyText value={address} className="font-mono text-xs [&>span]:whitespace-normal [&>span]:[overflow-wrap:anywhere]" />
           <a href={explorer(network, 'account', address)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-fg">
             Explorer <ExternalLink className="size-3" />

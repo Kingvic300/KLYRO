@@ -40,7 +40,7 @@ Klyro does not offer stocks, investments, loans or interest.
   balance. INJ from another wallet or exchange goes to your own inj1… address first. Only where Injective wallets are off does Swap show
   the swap address itself; one saved before still works, and everything sent to it is swapped. Where Injective is also switched on as a
   wallet (it is then listed under Receive, My addresses), your Klyro wallet holds INJ and USDC there, like Base and Monad:
-  naira purchases land in it without asking for an address, receive at your own inj1… address, send, and swap held INJ to USDC from Swap or Move all to USDC with one approval.
+  naira purchases land in it without asking for an address, receive at your own inj1… address, send, and swap held INJ to USDC from Swap with one approval.
   USDC held on Injective can be sent on Injective only.
 - Starknet: in development, not available to users yet.
 - Solana: Klyro's first version ran on Solana devnet; it is not used for accounts now.
@@ -68,8 +68,12 @@ The live list of networks and what each can do is in "Live facts" below. Trust i
     with the naira provider; Klyro never stores it.
   - From a wallet: your address on each network, with a QR code.
   - From a friend: a payment request or your pay link.
-- Buy: naira to dollars, Cash out (dollars to any supported Nigerian bank, with the account name
-  checked first) and Bills (airtime, data, electricity, TV where the provider supports them).
+- Buy: naira to dollars, Cash out (to any supported Nigerian bank, with the account name checked first) and Bills (airtime, data, electricity, TV where the provider supports them).
+- Cash out pays from your USDC, or from another coin you hold: XLM, Bitcoin, or coins on Base, Monad, Ethereum and Sui. Pick the
+  coin and the amount; Klyro turns it into naira and pays the bank, so there is no need to change it to USDC first. You see about
+  how much the bank gets, and the least, after Klyro's fees; the rate is fixed when the coin arrives. XLM takes two approvals,
+  the others one. If the swap can't finish the coin comes back; if the bank payout can't, you get USDC in your Klyro balance.
+  INJ can't go straight to a bank yet: swap it to USDC first. Apps built on Klyro Connect can cash out for their users the same way.
 - Klyro has no dollar card, and no date for one. Nobody can order one or pay for early access; anyone selling one is not
   Klyro.
 - Sending to an address on another network (Send): it can be paid with what you hold on Stellar, Sui, Base or Monad. Money already on that network, such as MON to a Monad address, goes straight there in seconds for a small network fee; otherwise it crosses over, which takes minutes. For an 0x address, check the network shown before you send: the same address works on several. A Stellar address can be paid from your Stellar balance, or with coins you hold on Base, Monad or Sui ("Pay from"): the person gets USDC, usually within a few minutes, after Klyro's fee. If they can't take USDC, it lands in your own balance. You see about how much they receive before you confirm, and the receipt shows it.
@@ -77,7 +81,6 @@ The live list of networks and what each can do is in "Live facts" below. Trust i
 - Giveaways (Send, then Link, then Many people): one link that gives 2 to 100 people the same amount of USDC or XLM each. One share per Klyro wallet, first come first served, for 1, 3 or 7 days. It is approved once for the total; the money stays in the giver's balance until someone claims, so a claim fails if the balance is too low. Each claim adds the 0.01 USDC fee to the giver's next payment. It can be cancelled at any time; shares already taken are not returned. One person with several wallets could take several shares.
 - Swap: change one token for another inside your wallet. Coins held in the Base or Monad wallet (MON, ETH, USDC) can also be swapped into USDC in your Klyro balance; a cross-chain swap network does it and refunds to that wallet if it cannot finish. A swap of USDC from the Klyro balance into a network's own coin, such as ETH on Base, takes one approval, from 1 USDC. Every fee is shown first. If the swap can't be made at the price agreed to, everything paid, the fee included, comes back to the Klyro balance, which can take up to 20 minutes.
 - Notifications: in Settings, or on the screen of a swap that is on its way, turn on notifications for this device. It gets one when a swap between networks lands or comes back, and when your computer needs you to approve something. On iPhone, Klyro must be on the Home Screen first.
-- Move all to USDC: a button on the Tokens page (also linked on Home, under your tokens, and at the top of Swap) turns every coin you tick into USDC in your Klyro balance, with nothing kept back: XLM, SUI, ETH, MON, INJ (where the wallet holds it), Bitcoin (on the phone that holds it), and USDC on other networks if you tick it. You see each fee and approve each coin with your fingerprint or face. A coin worth less than its fees is left where it is and says so. GNOT and Solana tokens are not moved there; use Swap for those.
 - Send recognises an address as you type or paste it: it names the network, warns about a mistyped address, and when several networks share the address it marks the ones where that address already holds money. Sui, Aptos and Starknet addresses can look the same, so when it cannot tell, it asks.
 - Your year (menu, Explore): a summary of the year in dollars: money in and out, people paid, busiest month, biggest payment, swaps, and how the naira price of $1 moved. Only the account owner sees it; the WhatsApp share text never includes amounts or names.
 - Monthly budget: on the This month card, set a dollar budget and see how much is left. It is kept on the device only and never blocks a payment.

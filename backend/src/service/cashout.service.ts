@@ -10,7 +10,9 @@ import { randomToken } from '../utils/encoding'
 import { fromUnits, toUnits } from './stellar/actions'
 import { stellarNet, type StellarDeployment } from './stellar/net'
 import { bankFields, banks, cashoutFee, cashoutOff, cashoutRateShown, linq, publicOrder, quotePayout, refresh, refundStranded } from './stellar/cashout'
+import { cancelAny, openAny, quoteAny } from './stellar/cashout-any'
 import { event } from './stellar/events'
+import { assertNotLocked } from './stellar/locks'
 
 /** Helpers shared by this service's routes. */
 const helpers = (ctx: Ctx) => {
@@ -68,6 +70,23 @@ export class CashoutService {
     return { order: publicOrder(row), klyroFee: fee ? { asset: 'USDC', amount: fee, bps: ctx.cfg.STELLAR_CASHOUT_FEE_BPS } : null, requestId, action: { type: 'transfer', asset: 'USDC', to: n.paymaster.publicKey(), amount: total } }
   }
 
+  /** Cashing out a coin held on another network: one payment to `deposit`, and Klyro swaps it and pays the bank. `dry`: the price only. */
+  async postAccountsByAddressCashoutAny(wallet: string, body: Reader) {
+    const ctx = this.ctx
+    helpers(ctx).on()
+    const from = z.object({ chain: z.string().trim().toLowerCase().max(20), asset: z.string().trim().toUpperCase().max(12), amount: z.string().trim().regex(/^\d{1,30}(\.\d{1,18})?$/, 'a decimal amount as text, like "25.5"'), refundTo: z.string().trim().max(200) }).strict()
+    const i = body(z.union([z.object({ dry: z.literal(true), from }), z.object({ ...bankFields, dry: z.literal(false).optional(), from })]))
+    const leastFee = ctx.cfg.STELLAR_CASHOUT_FEE_MIN_USDC
+    if (i.dry) {
+      await rateLimit(ctx.redis, `cashout:p:${wallet}`, 240, 3600)
+      return { quote: await quoteAny(ctx, wallet, i.from, leastFee) }
+    }
+    await rateLimit(ctx.redis, `cashout:q:${wallet}`, 10, 3600)
+    await assertNotLocked(ctx, wallet)
+    const { order, deposit } = await openAny(ctx, { bankCode: i.bankCode, accountNumber: i.accountNumber, owner: wallet, from: i.from, leastFee })
+    return { order: publicOrder(order), deposit }
+  }
+
   async postAccountsByAddressCashoutByIdDeposit(id: string, wallet: string, body: Reader) {
     const ctx = this.ctx
     const { record, on } = helpers(ctx)
@@ -78,7 +97,7 @@ export class CashoutService {
     const o = rows[0]
     if (!o) throw notFound()
     // Paid to Klyro: Klyro recorded the deposit itself when it funded Linq.
-    if (o.status !== 'awaiting_deposit' || o.request_id) return ({ order: publicOrder(o) })
+    if (o.status !== 'awaiting_deposit' || o.request_id || o.bridge_in_id) return ({ order: publicOrder(o) })
     // Only a confirmed transfer from this account, of this amount, to this order's address counts.
     const paid = await ctx.db.query(
       `select 1 from stellar_events where tx_hash = $1 and address = $2 and status = 'confirmed' and detail->'action'->>'to' = $3 and detail->'action'->>'amount' = $4 and detail->'action'->>'asset' = 'USDC'`,
@@ -93,6 +112,8 @@ export class CashoutService {
   /** Newest first, a page at a time: `before` is the previous page's nextCursor. */
   /** Calls off a cash-out nothing was sent for. An order already opened with Linq lapses there on its own. */
   async postAccountsByAddressCashoutByIdCancel(id: string, wallet: string) {
+    const any = (await this.ctx.db.query('select * from cashout_orders where id = $1 and address = $2 and app_id is null and bridge_in_id is not null', [id, wallet])).rows[0]
+    if (any) return (await cancelAny(this.ctx, any), { ok: true })
     const { rows } = await this.ctx.db.query(
       `with r as (
          update payment_requests p set status = 'cancelled' from cashout_orders c
@@ -114,7 +135,7 @@ export class CashoutService {
     // A cash-out that was never paid (closed at review) is not a cash-out: leave it out.
     const { rows } = await ctx.db.query(
       `select *, created_at::text as cursor_at from cashout_orders where address = $1 and app_id is null
-         and not (status in ('awaiting_deposit', 'expired') and deposit_tx is null and refund_tx is null)
+         and not (status in ('awaiting_deposit', 'expired') and deposit_tx is null and refund_tx is null and converting_at is null)
          and ($2::timestamptz is null or created_at < $2) and ($3::text[] is null or status = any($3))
        order by created_at desc limit $4`,
       [wallet, q.before ?? null, statuses, q.limit + 1],

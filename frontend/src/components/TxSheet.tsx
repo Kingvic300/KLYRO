@@ -100,7 +100,7 @@ function Body({ row, ngn }: { row: Row; ngn: number | null }) {
     },
     { scope: stepsRef, dependencies: [row.status], revertOnUpdate: true },
   )
-  const steps = row.status === 'failed' ? (['Sent to the network', 'Failed'] as const) : (['Signed', 'Sent to the network', row.status === 'pending' ? 'Waiting for confirmation' : 'Confirmed'] as const)
+  const steps = row.missed ? (['Naira arrived', `${row.missed} could not be delivered`, 'USDC in your balance'] as const) : row.status === 'failed' ? (['Sent to the network', 'Failed'] as const) : (['Signed', 'Sent to the network', row.status === 'pending' ? 'Waiting for confirmation' : 'Confirmed'] as const)
   const reached = row.status === 'pending' ? 2 : steps.length
   // Money a person sent you: the Pay screen with them and the same amount filled in. Never for
   // naira buys, Klyro refunds or look-alike senders (address poisoning).
@@ -182,6 +182,13 @@ function Body({ row, ngn }: { row: Row; ngn: number | null }) {
         })}
       </ol>
 
+      {row.missed && (
+        <p className="rounded-2xl bg-raise px-4 py-3 text-sm">
+          Klyro could not deliver the {row.missed}, so all {row.amount} USDC, fees included, is in your Stellar balance. To get {row.missed} with it, use{' '}
+          <Link to="/app/swap" className="font-medium underline underline-offset-4">Swap</Link>.
+        </p>
+      )}
+
       {row.status === 'pending' && <NotKnownYet row={row} />}
 
       <YourReference id={row.id} />
@@ -203,7 +210,7 @@ function Body({ row, ngn }: { row: Row; ngn: number | null }) {
               <span className="font-mono text-xs break-all text-bad">{row.party}</span>
             </Line>
           ) : (
-            <Whole k={row.dir === 'in' ? 'From' : 'To'} value={row.party} />
+            <Whole k={row.naira ? 'Goes to' : row.dir === 'in' ? 'From' : 'To'} value={row.party} />
           ))}
         {row.refundOf && (
           <Line k="Refund of">

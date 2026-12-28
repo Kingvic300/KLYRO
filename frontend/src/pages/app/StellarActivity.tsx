@@ -55,6 +55,8 @@ export interface Row {
   lookalikeOf?: string
   /** 'back': money Klyro sent back. 'sent': the payment it sent back. */
   refund?: 'back' | 'sent'
+  /** A naira purchase that ended as dollars: the coin that was asked for. */
+  missed?: string
   /** The payment this gives back. */
   refundOf?: string | null
   /** Sent on another network, from the wallet's own account there: which one, and where to check it. */
@@ -235,6 +237,14 @@ export function useHistory() {
     for (const o of buys) {
       if (o.stage === 'AWAITING_DEPOSIT') continue
       const amount = o.expectedOut ? String(+o.expectedOut) : undefined
+      if (o.stage === 'REFUNDED' && o.refund) {
+        // The coin couldn't be delivered and the dollars came instead: one row for it, not a failure beside a refund.
+        const usdc = String(+o.refund.usdc)
+        const twin = out.findIndex((r) => r.dir === 'in' && !!r.tx && r.tx === o.refund!.tx)
+        if (twin >= 0) out.splice(twin, 1)
+        out.push({ id: `buy-${o.id}`, dir: 'in', kind: 'transfer', name: 'Bought with naira', title: `${usdc} USDC bought with naira, instead of ${o.to.symbol}`, via: `USDC, not ${o.to.symbol}`, at: Date.parse(o.createdAt), status: 'confirmed', tx: o.refund.tx, amount: usdc, asset: 'USDC', naira: true, ngn: Number(o.amountNgn), missed: o.to.symbol })
+        continue
+      }
       const status = o.stage === 'COMPLETED' ? 'confirmed' : o.stage === 'FAILED' || o.stage === 'REFUNDED' ? 'failed' : 'pending'
       out.push({ id: `buy-${o.id}`, dir: 'in', kind: 'transfer', name: 'Bought with naira', title: `${amount ?? ''} ${o.to.symbol} bought with naira`.trim(), via: o.to.chainName, at: Date.parse(o.createdAt), status, tx: null, amount, asset: o.to.symbol, party: o.to.recipient, naira: true, ngn: Number(o.amountNgn) })
     }
