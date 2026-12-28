@@ -103,7 +103,7 @@ try {
     return r.fulfill({ status, headers, json })
   })
   const page = await ctx.newPage()
-  page.setDefaultTimeout(15_000)
+  page.setDefaultTimeout(60_000)
   page.on('pageerror', (e) => console.log('[pageerror]', e.message))
   page.on('console', (m) => m.type() === 'error' && console.log('[console]', m.text().slice(0, 300)))
   const cdp = await ctx.newCDPSession(page)

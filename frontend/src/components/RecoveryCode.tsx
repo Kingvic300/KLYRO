@@ -209,7 +209,7 @@ function Covered({ home, onMake, reload }: { home: Home; onMake: () => void; rel
   return (
     <div className="space-y-4 p-5">
       <p className="text-sm text-dim">
-        {code?.halves ? 'Klyro guards the money below with you. If you lose every device, recover your Klyro account first, then your half and Klyro’s open it. Neither works alone.' : code ? 'If you lose every device, your code opens the money below. Email recovery alone does not reach these networks.' : 'Guardians and email recovery bring back your account on Stellar. A recovery code brings back your money on Base, Monad, Bitcoin and Gno.land. Without one, losing every device loses that money.'}
+        {code?.halves ? 'Klyro guards the money below with you. If you lose every device, recover your Klyro account first, then your half and Klyro’s open it. Neither works alone.' : code ? 'If you lose every device, your code opens the money below. Email recovery alone does not reach these networks.' : 'Guardians and email recovery bring back your account on Stellar. A recovery code brings back your money on Base, Monad, Injective, Bitcoin and Gno.land. Without one, losing every device loses that money.'}
       </p>
       {(code || lines.some(Boolean) || !!home.sui?.code) && (
         <ul className="divide-y divide-line rounded-xl border border-line">

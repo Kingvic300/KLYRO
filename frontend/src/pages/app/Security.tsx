@@ -453,7 +453,7 @@ function GuardiansPanel({ state, act }: { state: AccountState; act: Act }) {
             </Button>
           </div>
         )}
-        <p className="text-sm text-dim">Trusted people on Klyro, or your other wallets. Enough of them together can move your Klyro account on Stellar to a new sign-in device, after a wait you can cancel. Any one can lock it in an emergency. Money on Sui follows if enough of them are Klyro wallets. Base, Monad, Bitcoin and Gno.land need the recovery code above. If you lose your fingerprint or face, start at {location.host}/recover-wallet.</p>
+        <p className="text-sm text-dim">Trusted people on Klyro, or your other wallets. Enough of them together can move your Klyro account on Stellar to a new sign-in device, after a wait you can cancel. Any one can lock it in an emergency. Money on Sui follows if enough of them are Klyro wallets. Base, Monad, Injective, Bitcoin and Gno.land need the recovery code above. If you lose your fingerprint or face, start at {location.host}/recover-wallet.</p>
         <ul className="divide-y divide-line rounded-xl border border-line">
           {list.length === 0 && <li className="px-4 py-3 text-sm text-dim">No guardians yet. Add a person you trust or another wallet of yours below, so you can get back in if you lose this device.</li>}
           {list.map((g) => (
