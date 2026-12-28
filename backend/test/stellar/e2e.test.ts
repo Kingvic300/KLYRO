@@ -982,13 +982,13 @@ describe.skipIf(!run)('Stellar API on testnet', () => {
     expect((await k('GET', '/v1/connect/naira/rate')).json).toMatchObject({ rate: 1500, per: 'USDC', feeBps: 20, minNgn: 1000 })
     expect((await app.request('/v1/connect/naira/rate')).status).toBe(401) // the API key is required
     // An order for a user the app has not verified is refused.
-    const early = await k('POST', '/v1/connect/naira/orders', { customerRef: 'user_42', amountNgn: 3000, idempotencyKey: 'credits-0001' })
+    const early = await k('POST', '/v1/connect/naira/orders', { customerRef: 'user_42', amountNgn: 3000, idempotencyKey: 'credits-0001', settle: { to: 'app' } })
     expect([early.status, early.json.code]).toEqual([400, 'customer_not_verified'])
     const v = await k('POST', '/v1/connect/naira/customers', { customerRef: 'user_42', firstName: 'Tobi', lastName: 'Ade', email: 'tobi@example.com', phone: '08098765432', nin: '66666666666' })
     expect(v.json).toEqual({ customerRef: 'user_42', verified: true })
     expect((await k('GET', '/v1/connect/naira/customers/user_42')).json).toEqual({ customerRef: 'user_42', verified: true })
 
-    const o = await k('POST', '/v1/connect/naira/orders', { customerRef: 'user_42', amountNgn: 3000, idempotencyKey: 'credits-0001', metadata: { credits: 300 } })
+    const o = await k('POST', '/v1/connect/naira/orders', { customerRef: 'user_42', amountNgn: 3000, idempotencyKey: 'credits-0001', metadata: { credits: 300 }, settle: { to: 'app' } })
     expect(o.status).toBe(201)
     expect(o.json.order).toMatchObject({ customerRef: 'user_42', amountUsdc: '2', feeUsdc: '0.01', deliverUsdc: '1.99', status: 'awaiting_payment', settleTo: address, metadata: { credits: 300 }, payTo: { bank: 'Wema Bank' } })
     const again = await k('POST', '/v1/connect/naira/orders', { customerRef: 'user_42', amountNgn: 3000, idempotencyKey: 'credits-0001' })

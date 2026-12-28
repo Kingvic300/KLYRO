@@ -159,14 +159,17 @@ async function deliver(ctx: Ctx, o: Record<string, any>) {
     o = rows[0]
   }
   if (bridged) return bridged(ctx, n, o)
+  const { redirectUnpayable, stellarPayee } = await import('../connect/naira-settle')
+  if (o.app_id) o = await redirectUnpayable(ctx, o)
   // Claim the delivery first so two workers can never pay it twice.
   const claim = await tx(ctx.db, async (c) => {
     const { rows } = await c.query(`update onramp_orders set delivered_tx = 'sending', updated_at = now() where id = $1 and status = 'received' and delivered_tx is null returning *`, [o.id])
-    return rows[0] ? track(ctx, `onramp:${o.id}`, c) : null
+    // Paid to whoever the claimed row names, not an earlier copy of it.
+    return rows[0] ? { to: stellarPayee(rows[0]), track: await track(ctx, `onramp:${o.id}`, c) } : null
   })
   if (!claim) return o
   try {
-    const sent = await paymasterTransfer(n, tokens(n).USDC.contract, o.address, toUnits(o.deliver_usdc), claim)
+    const sent = await paymasterTransfer(n, tokens(n).USDC.contract, claim.to, toUnits(o.deliver_usdc), claim.track)
     const done = await ctx.db.query(`update onramp_orders set status = 'delivered', delivered_tx = $2, updated_at = now() where id = $1 returning *`, [o.id, sent.hash])
     return done.rows[0]
   } catch (e) {
@@ -315,9 +318,9 @@ export async function verifyPerson(ctx: Ctx, ref: string, p: Person, nin: string
 /**
  * Opens a naira purchase: Linq shows a bank account to pay, delivers USDC to the paymaster, and
  * Klyro forwards it (less its fee) to `deliverTo` once it has arrived, or on to `dest` when the buyer or
- * the app chose another network. For a Connect app's order, appId, metadata and the app's idempotency key ride along.
+ * the app chose another network; `payee` is an address the app gave on Stellar. For a Connect app's order, appId, metadata and the app's idempotency key ride along.
  */
-export async function openOrder(ctx: Ctx, o: { linqRef: string; amountNgn: number; deliverTo: string; appId?: string; appCustomerRef?: string; metadata?: unknown; idempotencyKey?: string; dest?: BuyDestination }) {
+export async function openOrder(ctx: Ctx, o: { linqRef: string; amountNgn: number; deliverTo: string; appId?: string; appCustomerRef?: string; metadata?: unknown; idempotencyKey?: string; dest?: BuyDestination; payee?: string; settleChoice?: 'address' | 'app' }) {
   const n = stellarNet(ctx)!
   const rate = await onrampRate(ctx)
   // Whole cents of USDC that the naira buys at this rate (rounded down: never promise more).
@@ -338,10 +341,10 @@ export async function openOrder(ctx: Ctx, o: { linqRef: string; amountNgn: numbe
   const expires = l.expiresAt && !Number.isNaN(Date.parse(l.expiresAt)) ? new Date(l.expiresAt) : new Date(Date.now() + 30 * 60_000)
   const { rows } = await ctx.db.query(
     `insert into onramp_orders (id, address, network, customer_ref, linq_order_id, amount_usdc, fee_usdc, deliver_usdc, amount_ngn, linq_fee_ngn, rate, pay_bank, pay_account, pay_account_name, expires_at, linq_status, app_id, metadata, idempotency_key, app_customer_ref,
-       dest_asset, dest_chain, dest_symbol, dest_decimals, dest_token, dest_recipient, settle_address)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27) returning *`,
+       dest_asset, dest_chain, dest_symbol, dest_decimals, dest_token, dest_recipient, settle_address, settle_choice)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28) returning *`,
     [id, o.deliverTo, n.name, o.linqRef, l.orderId, fromUnits(usdc), fromUnits(fee), fromUnits(usdc - fee), dec(l.amountNgn, 2), typeof l.fee === 'number' ? dec(l.fee, 2) : null, dec(rate, 2), l.bankName, l.accountNumber, l.accountName ?? 'Linq', expires, l.status ?? null, o.appId ?? null, o.metadata === undefined ? null : JSON.stringify(o.metadata), o.idempotencyKey ?? null, o.appCustomerRef ?? null,
-      d?.assetId ?? null, d?.chain ?? null, d?.symbol ?? null, d?.decimals ?? null, d?.token ?? null, d?.recipient ?? null, settle],
+      d?.assetId ?? null, d?.chain ?? (o.payee ? 'stellar' : null), d?.symbol ?? null, d?.decimals ?? null, d?.token ?? null, d?.recipient ?? o.payee ?? null, settle, o.settleChoice ?? null],
   )
   return rows[0]
 }

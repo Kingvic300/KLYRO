@@ -14,7 +14,7 @@ const state = (settled: string[], failed: string[], refunded: string[] = []) => 
 }
 
 /** An app's delivered purchase that reached the app's own account: it named no other address, or the bridge gave the money back. */
-export const PAID_TO_APP = `(onramp_orders.dest_asset is null or (onramp_orders.settle_address is null and (onramp_orders.bridge_id is null or exists (select 1 from bridge_orders pb where pb.id = onramp_orders.bridge_id and pb.status = 'refunded'))))`
+export const PAID_TO_APP = `((onramp_orders.dest_asset is null and (onramp_orders.dest_recipient is null or onramp_orders.settle_choice = 'app_instead')) or (onramp_orders.dest_asset is not null and onramp_orders.settle_address is null and (onramp_orders.bridge_id is null or exists (select 1 from bridge_orders pb where pb.id = onramp_orders.bridge_id and pb.status = 'refunded'))))`
 
 interface Source {
   table: string

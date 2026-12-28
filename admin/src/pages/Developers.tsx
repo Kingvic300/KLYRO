@@ -98,6 +98,7 @@ export default function Developers() {
                             {devName(x)}
                           </Link>
                           <p className="text-sm text-dim [overflow-wrap:anywhere]">{live.length ? live.map((a) => a.name).join(', ') : x.apps.length ? 'Every key revoked' : 'No app yet'}</p>
+                          {total(x, (a) => a.unchosen) > 0 && <p className="mt-1 text-sm font-medium text-warn">Naira orders don’t say who gets the USDC</p>}
                           <p className="mt-1 text-sm text-dim sm:hidden">
                             <b className="font-semibold text-fg num">{wallets}</b> wallets, <b className="font-semibold text-fg num">{sum}</b> calls
                           </p>

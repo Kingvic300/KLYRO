@@ -308,7 +308,7 @@ public final class Klyro {
         return request("GET", "/v1/connect/naira/customers/" + seg(customerRef), null, null);
     }
 
-    /** Your user pays naira by bank transfer; you receive USDC. */
+    /** Your user pays naira by bank transfer. `settle` says who gets the USDC: `chain` and `address`, or `to` set to `app` for your own account. */
     public JsonObject createNairaOrder(Map<String, ?> body) {
         return request("POST", "/v1/connect/naira/orders", null, body);
     }

@@ -290,7 +290,7 @@ func (c *Client) GetNairaCustomer(ctx context.Context, customerRef string) (Resu
 	return c.Request(ctx, "GET", "/v1/connect/naira/customers/"+url.PathEscape(customerRef), nil, nil)
 }
 
-// CreateNairaOrder: your user pays naira by bank transfer; you receive USDC.
+// CreateNairaOrder: your user pays naira by bank transfer. `settle` says who gets the USDC: `chain` and `address`, or `to` set to `app` for your own account.
 func (c *Client) CreateNairaOrder(ctx context.Context, body Params) (Result, error) {
 	return c.Request(ctx, "POST", "/v1/connect/naira/orders", nil, body)
 }

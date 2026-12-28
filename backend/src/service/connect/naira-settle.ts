@@ -1,6 +1,6 @@
 /**
- * Where a Connect app's naira order is delivered. Without `settle`: USDC on Stellar, to the app's settlement address. With it:
- * a coin on any network Klyro has a route to, at an address the app gives. USDC on Sui comes straight from Linq
+ * Where a Connect app's naira order is delivered. The app says so with `settle`: `{ to: 'app' }` is USDC on Stellar, to the
+ * app's settlement address; otherwise a coin on any network Klyro has a route to, at an address the app gives. USDC on Sui comes straight from Linq
  * (../sui/buy-direct.ts); everything else crosses NEAR Intents (../stellar/buy.ts), like a purchase in the wallet.
  *
  * The order's row says `delivered` once the bridge has been paid, which is too early for an app: it credits its user then. So
@@ -13,10 +13,12 @@ import { z } from 'zod'
 import { tx } from '../../data/db'
 import type { Ctx } from '../../configuration/context'
 import { ApiError, bad } from '../../exception/errors'
-import { fromUnits, toUnits } from '../stellar/actions'
+import { fromUnits, stellarAddress, toUnits } from '../stellar/actions'
 import { CHAINS, bridgeOff, catalog, cleanAddress } from '../stellar/bridge'
 import { assertRouteCap, buyBridgeFee, fmt, quoteTo, routeCapNgn, tokenOf, verifiesArrival, type BuyDestination } from '../stellar/buy'
+import { stellarNet, tokens } from '../stellar/net'
 import { enqueueWebhook } from '../stellar/webhooks'
+import { checkSettlement, takesUsdc } from './connect'
 import { sameType, suiNet } from '../../gateway/sui'
 
 type Row = Record<string, any>
@@ -26,6 +28,23 @@ export const MOST_USDC = 1_000
 
 export const settleField = z.object({ chain: z.string().trim().toLowerCase().max(20), asset: z.string().trim().toUpperCase().max(12).default('USDC'), address: z.string().max(200).transform((v) => cleanAddress(v)) }).strict()
 export type Settle = z.infer<typeof settleField>
+
+const toApp = z.object({ to: z.literal('app', 'settle.to can only be "app". To pay somebody else, give chain and address instead.') }).strict()
+/** `settle` on an order: an address to pay, or `{ to: 'app' }` when the money is the app's own. Never both. */
+export const settleChoice = z.looseObject({}).transform((v, c): Settle | { to: 'app' } => {
+  const r = ('to' in v ? toApp : settleField).safeParse(v)
+  if (r.success) return r.data
+  for (const i of r.error.issues) c.addIssue({ code: 'custom', message: i.message, path: i.path })
+  return z.NEVER
+})
+
+/** From this day every app must send `settle`. Until then an app made before it was asked for gets a warning (dev_apps.settle_required). */
+export const SETTLE_FROM = '2027-01-31'
+const CHOOSE = `Add settle: { chain, asset, address } to pay an address, such as your customer's wallet, or settle: { to: 'app' } if the USDC is for your own account.`
+export const settleRequired = () => new ApiError(400, 'settle_required', `Say who gets the USDC. ${CHOOSE}`)
+/** What an app that left `settle` out is told, beside the order. Nothing when it chose. */
+export const settleWarning = (o: Row) =>
+  o.settle_choice || o.dest_asset ? {} : { warnings: [{ code: 'settle_missing', message: `This order did not say who gets the USDC, so it goes to your app's own account, not to your customer. ${CHOOSE} From ${SETTLE_FROM}, orders without it are refused.` }] }
 
 /** Every network and coin an order can be delivered as right now. Stellar is always there; the rest is the live list of routes. */
 export async function settleNetworks(ctx: Ctx) {
@@ -58,7 +77,7 @@ export function checkAddress(chain: string, a: string, field = 'settle.address')
 /** The route for `settle`, checked. Nothing is opened. */
 export async function destination(ctx: Ctx, s: Settle): Promise<BuyDestination> {
   const no = () => new ApiError(400, 'unsupported_settlement', `Klyro cannot deliver ${s.asset} on ${s.chain} right now. GET /v1/connect/naira/networks lists what it can.`)
-  if (s.chain === 'stellar') throw bad('Leave out settle to receive USDC on Stellar, at the settlement address set in the console.')
+  if (s.chain === 'stellar') throw bad('USDC on Stellar needs no quote: only the usual fee from GET /v1/connect/naira/rate applies.')
   if (bridgeOff(ctx)) throw no()
   const { destinations, all } = await catalog(ctx)
   const d = destinations.find((x) => x.chain === s.chain && x.symbol === s.asset)
@@ -69,6 +88,28 @@ export async function destination(ctx: Ctx, s: Settle): Promise<BuyDestination> 
   const n = d.chain === 'sui' ? suiNet(ctx) : null
   const token = tokenOf(t)
   return { assetId: d.assetId, chain: d.chain, chainName: d.chainName, symbol: d.symbol, decimals: d.decimals, token: n && token && sameType(token, n.usdc) ? n.usdc : token, recipient: d.chain === 'sui' ? s.address.toLowerCase() : s.address, priceUsd: t.price ?? null }
+}
+
+/** `settle` on Stellar: the address, once it is sure USDC can reach it. */
+export async function stellarRecipient(ctx: Ctx, s: Settle): Promise<string> {
+  if (s.asset !== 'USDC') throw new ApiError(400, 'unsupported_settlement', `Klyro delivers USDC on Stellar, not ${s.asset}.`)
+  const n = stellarNet(ctx)
+  // Money sent to a token's own contract, or to Klyro's, is lost to the customer.
+  const ours = n ? [n.factoryId, n.paymaster.publicKey(), ...Object.values(tokens(n)).map((t) => t.contract)] : []
+  if (!stellarAddress.safeParse(s.address).success || ours.includes(s.address)) throw new ApiError(400, 'bad_address', 'settle.address is not a Stellar address that can be paid. Give a full G or C address.')
+  await checkSettlement(ctx, s.address)
+  return s.address
+}
+
+/** Who gets an order paid as USDC on Stellar: the address the app gave there, else the account on the order. */
+export const stellarPayee = (o: Row): string => (o.dest_chain === 'stellar' && !o.dest_asset && o.settle_choice === 'address' ? o.dest_recipient : o.address)
+
+/** An address on Stellar that can no longer take USDC (its trustline is gone): the app is paid instead, and told. Only when that is certain. */
+export async function redirectUnpayable(ctx: Ctx, o: Row): Promise<Row> {
+  const to = stellarPayee(o)
+  if (to === o.address || !['no_account', 'no_trustline'].includes(await takesUsdc(ctx, to))) return o
+  const { rows } = await ctx.db.query(`update onramp_orders set settle_choice = 'app_instead', updated_at = now() where id = $1 and delivered_tx is null returning *`, [o.id])
+  return rows[0] ?? o
 }
 
 /** What ₦`amountNgn` delivers there: the fees, what arrives and about how long it takes. Refuses what could not be delivered. */
@@ -88,7 +129,8 @@ export function appOrder(ctx: Ctx, o: Row, b: Row | null) {
   const paid = o.status === 'delivered'
   const direct = !!o.settle_address
   // Asked for another network and got USDC on Stellar: no route when the naira came, or the bridge gave it back.
-  const instead = !!o.dest_asset && !direct && paid && (!b || b.status === 'refunded')
+  const lost = o.settle_choice === 'app_instead'
+  const instead = lost || (!!o.dest_asset && !direct && paid && (!b || b.status === 'refunded'))
   const elsewhere = !!o.dest_asset && !instead
   const bridged = elsewhere && !direct
   const done = paid && (!bridged || (!!b && arrived(b)))
@@ -97,7 +139,7 @@ export function appOrder(ctx: Ctx, o: Row, b: Row | null) {
   const stuck = b && ['failed', 'expired', 'incomplete'].includes(b.status)
   const real = (h: unknown) => (typeof h === 'string' && !['sending', 'bridging'].includes(h) ? h : null)
   const settleTx = !done ? null : bridged ? b!.dest_tx : instead && b ? real(b.refund_tx) : real(o.delivered_tx)
-  const settleTo = elsewhere ? o.dest_recipient : o.address
+  const settleTo = elsewhere ? o.dest_recipient : stellarPayee(o)
   return {
     id: o.id,
     amountUsdc: o.amount_usdc,
@@ -109,7 +151,9 @@ export function appOrder(ctx: Ctx, o: Row, b: Row | null) {
     expiresAt: o.expires_at,
     status: (paid && !done ? 'received' : o.status) as string,
     deliveredTx: settleTx,
-    error: instead
+    error: lost
+      ? 'The Stellar address you gave can no longer receive USDC, so this was paid to your settlement address.'
+      : instead
       ? `${o.dest_symbol} on ${CHAINS[o.dest_chain]?.name ?? o.dest_chain} could not be delivered, so this was paid as USDC to your Stellar settlement address.`
       : stuck
         ? 'The transfer to the other network stopped. Klyro support is checking it by hand; the money is safe.'
@@ -120,6 +164,8 @@ export function appOrder(ctx: Ctx, o: Row, b: Row | null) {
     customerRef: o.app_customer_ref ?? null,
     settleTo,
     settle: {
+      /** 'app': your own settlement account gets it, and nobody else. 'address': the one you gave does. */
+      to: elsewhere || stellarPayee(o) !== o.address || (o.settle_choice === 'address' && !instead) ? 'address' : 'app',
       chain: elsewhere ? o.dest_chain : 'stellar',
       asset: elsewhere ? o.dest_symbol : 'USDC',
       address: settleTo,

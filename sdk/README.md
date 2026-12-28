@@ -88,7 +88,7 @@ const req = await klyro.createPaymentRequest({ to: 'G…', asset: 'USDC', amount
 
 // Collect naira: verify the user once, then open an order and show them order.payTo
 await klyro.verifyNairaCustomer({ customerRef: user.id, firstName, lastName, email, phone, nin })
-const { order } = await klyro.createNairaOrder({ customerRef: user.id, amountNgn: 5000, idempotencyKey: `buy-${id}`, metadata: { credits: 500 } })
+const { order } = await klyro.createNairaOrder({ customerRef: user.id, amountNgn: 5000, idempotencyKey: `buy-${id}`, metadata: { credits: 500 }, settle: { to: 'app' } }) // or settle: { chain: 'sui', address: user.suiAddress } to pay your user
 
 // Webhooks: check the signature on the raw body
 if (!verifyWebhook(rawBody, req.headers['x-klyro-signature'], process.env.KLYRO_WEBHOOK_SECRET!)) throw new Error('bad signature')

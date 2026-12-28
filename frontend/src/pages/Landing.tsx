@@ -406,7 +406,7 @@ export default function Landing() {
               code={`const r = await fetch('https://api.klyro.usestakesync.xyz/v1/connect/naira/orders', {
   method: 'POST',
   headers: { 'content-type': 'application/json', 'x-klyro-key': process.env.KLYRO_API_KEY },
-  body: JSON.stringify({ customerRef: user.id, amountNgn: 5000, idempotencyKey: \`buy-\${order.id}\` }),
+  body: JSON.stringify({ customerRef: user.id, amountNgn: 5000, idempotencyKey: \`buy-\${order.id}\`, settle: { to: 'app' } }),
 })
 const { order } = await r.json()
 // Show order.payTo: bank, account number and the exact amount

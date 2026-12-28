@@ -10,7 +10,7 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import type { Ctx } from '../../configuration/context'
-import { bad } from '../../exception/errors'
+import { bad, unavailable } from '../../exception/errors'
 import { sha256 } from '../../utils/encoding'
 import { stellarNet } from '../stellar/net'
 
@@ -51,16 +51,24 @@ export type DevApp = { id: string; owner: string; webhook_url: string | null; we
 /** The message a Klyro account signs for an app: bound to the app, so it can't be replayed elsewhere. */
 export const messageChallenge = (appId: string, message: string) => sha256(`KLYRO_MESSAGE_V1\napp:${appId}\n${message}`)
 
-/** A G settlement address must hold a USDC trustline, or USDC can't reach it. A Klyro wallet (C) always can. */
-export async function checkSettlement(ctx: Ctx, address: string) {
-  if (address.startsWith('C')) return
+/** Whether USDC can reach a Stellar address: a G account needs a trustline, a contract does not. `unknown`: Horizon did not answer. */
+export async function takesUsdc(ctx: Ctx, address: string): Promise<'yes' | 'no_account' | 'no_trustline' | 'unknown'> {
   const n = stellarNet(ctx)
-  if (!n) return
+  if (!n || address.startsWith('C')) return 'yes'
   const horizon = n.name === 'mainnet' ? 'https://horizon.stellar.org' : 'https://horizon-testnet.stellar.org'
   const r = await ctx.fetch(`${horizon}/accounts/${address}`, { signal: AbortSignal.timeout(15_000) }).catch(() => null)
-  if (!r?.ok) throw bad('That Stellar account does not exist yet. Fund it and add a USDC trustline first.')
-  const j = (await r.json()) as { balances?: { asset_code?: string; asset_issuer?: string }[] }
-  if (!j.balances?.some((b) => b.asset_code === 'USDC' && b.asset_issuer === n.usdcIssuer)) throw bad('That account has no USDC trustline, so USDC payouts would fail. Add one first.')
+  if (r?.status === 404) return 'no_account'
+  const j = r?.ok ? ((await r.json().catch(() => null)) as { balances?: { asset_code?: string; asset_issuer?: string }[] } | null) : null
+  if (!j?.balances) return 'unknown'
+  return j.balances.some((b) => b.asset_code === 'USDC' && b.asset_issuer === n.usdcIssuer) ? 'yes' : 'no_trustline'
+}
+
+/** Refuses an address USDC could not be paid to, before anyone relies on it. */
+export async function checkSettlement(ctx: Ctx, address: string) {
+  const t = await takesUsdc(ctx, address)
+  if (t === 'no_account') throw bad('That Stellar account does not exist yet. Fund it and add a USDC trustline first.', 'no_trustline')
+  if (t === 'no_trustline') throw bad('That account has no USDC trustline, so USDC payouts would fail. Add one first.', 'no_trustline')
+  if (t === 'unknown') throw unavailable('Stellar did not answer, so that address could not be checked. Try again shortly.')
 }
 
 /** Dashboard routes, mounted inside /v1/stellar behind the passkey sign-in. */

@@ -380,6 +380,17 @@ function AppCard({ a, owner, changed }: { a: App; owner: string; changed: () => 
           <CopyText value={a.settlement_address ?? owner} display={short(a.settlement_address ?? owner)} />
           <Balance address={a.settlement_address ?? owner} className="mt-1.5" />
         </Fact>
+        {(a.unchosen > 0 || !a.settle_required) && (
+          <Fact k="Who gets the USDC on naira orders">
+            {a.unchosen > 0 ? (
+              <span className="text-warn">
+                Not said on {a.unchosen === 1 ? '1 order' : `${a.unchosen.toLocaleString()} orders`} in the last 30 days, so this account got it, not the customer. Ask them to send settle.
+              </span>
+            ) : (
+              'An older app: it may still leave this out. It has not in the last 30 days.'
+            )}
+          </Fact>
+        )}
         <Fact k="Klyro’s fee is paid by">{a.fee_paid_by === 'payer' ? 'The person paying' : 'The developer'}</Fact>
         <Fact k="Webhook">{a.webhook_url ?? 'Not set'}</Fact>
         <Fact k="Made">{when(a.created_at)}</Fact>

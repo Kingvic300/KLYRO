@@ -270,7 +270,7 @@ final class Klyro
         return $this->request('GET', '/v1/connect/naira/customers/' . rawurlencode($customerRef));
     }
 
-    /** Your user pays naira by bank transfer; you receive USDC. */
+    /** Your user pays naira by bank transfer. `settle` says who gets the USDC: `chain` and `address`, or `to` set to `app` for your own account. */
     public function createNairaOrder(array $body): array
     {
         return $this->request('POST', '/v1/connect/naira/orders', [], $body);

@@ -13,7 +13,7 @@ import { b64url, decodeB64, randomToken } from '../utils/encoding'
 import { verifyAssertion } from './auth/webauthn'
 import { stellarAddress, recipientAddress, amount as amountField, baseAccount, fromUnits, muxed, toUnits } from './stellar/actions'
 import { stellarNet } from './stellar/net'
-import { appOrders, destination, settleField, settleNetworks, settleQuote } from './connect/naira-settle'
+import { appOrders, destination, settleChoice, settleField, settleNetworks, settleQuote, settleRequired, settleWarning, stellarRecipient } from './connect/naira-settle'
 import { assertSwapsOn, cancelSwap, depositSent, getSwap, listSwaps, openSwap, quoteSwap, swapCoins, swapField } from './connect/swaps'
 import { cancelBill, getBill, listBills, openBill } from './connect/bills'
 import { cancelSchedule, getSchedule, listSchedules, openSchedule, scheduleField, scheduleTerms } from './connect/schedules'
@@ -371,25 +371,28 @@ export class ConnectService {
         amountNgn: z.number().min(ctx.cfg.LINQ_ONRAMP_MIN_NGN).max(ctx.cfg.LINQ_ONRAMP_MAX_NGN),
         idempotencyKey: z.string().trim().min(8).max(100),
         metadata: z.record(z.string(), z.unknown()).optional(),
-        // Where the USDC goes. Left out: Stellar, to the app's settlement address.
-        settle: settleField.optional(),
+        // Who gets the USDC. Apps from before this was asked may leave it out for now: the app's own account gets it.
+        settle: settleChoice.optional(),
       }),
     )
     const { openOrder } = await import('./stellar/onramp')
     // The same key returns the same order, never a second one.
     const prior = (await ctx.db.query('select * from onramp_orders where app_id = $1 and idempotency_key = $2', [app.id, i.idempotencyKey])).rows[0]
-    if (prior) return ({ order: (await appOrders(ctx, [prior]))[0], replayed: true })
+    if (prior) return ({ order: (await appOrders(ctx, [prior]))[0], replayed: true, ...settleWarning(prior) })
+    const mine = (await ctx.db.query('select coalesce(settlement_address, owner) as account, settle_required from dev_apps where id = $1', [app.id])).rows[0] as { account: string; settle_required: boolean }
+    if (!i.settle && mine.settle_required) throw settleRequired()
     if (i.metadata && JSON.stringify(i.metadata).length > 2000) throw bad('metadata is limited to 2,000 characters.')
     await rateLimit(ctx.redis, `cno:${app.id}`, 120, 3600)
     const cust = (await ctx.db.query('select coalesce(shared_ref, linq_ref) as linq_ref, verified_at from connect_naira_customers where app_id = $1 and customer_ref = $2', [app.id, i.customerRef])).rows[0]
     if (!cust?.verified_at) throw new ApiError(400, 'customer_not_verified', 'Register and verify this customer first (POST /v1/connect/naira/customers).')
-    const dest = i.settle ? await destination(ctx, i.settle) : undefined
+    const given = i.settle && !('to' in i.settle) ? i.settle : undefined
+    const payee = given?.chain === 'stellar' ? await stellarRecipient(ctx, given) : undefined
+    const dest = given && !payee ? await destination(ctx, given) : undefined
     // Priced first: an amount or a route that could not be delivered is refused before the user is shown a bank account.
     if (dest) await settleQuote(ctx, dest, i.amountNgn)
-    const settle = (await ctx.db.query('select coalesce(settlement_address, owner) as s from dev_apps where id = $1', [app.id])).rows[0].s as string
-    const row = await openOrder(ctx, { linqRef: cust.linq_ref, amountNgn: i.amountNgn, deliverTo: settle, dest, appId: app.id, appCustomerRef: i.customerRef, metadata: i.metadata, idempotencyKey: i.idempotencyKey })
+    const row = await openOrder(ctx, { linqRef: cust.linq_ref, amountNgn: i.amountNgn, deliverTo: mine.account, dest, payee, settleChoice: given ? 'address' : i.settle ? 'app' : undefined, appId: app.id, appCustomerRef: i.customerRef, metadata: i.metadata, idempotencyKey: i.idempotencyKey })
     await meter(ctx, app.id, 'naira_order', Number(row.amount_usdc))
-    return (res.status(201), { order: (await appOrders(ctx, [row]))[0], replayed: false })
+    return (res.status(201), { order: (await appOrders(ctx, [row]))[0], replayed: false, ...settleWarning(row) })
   }
 
   async getNairaOrdersById(id: string, devApp: DevApp) {

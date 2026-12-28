@@ -30,6 +30,7 @@ const KEY = `klyro_test_${'s'.repeat(32)}`
 const OWNER = Keypair.random().publicKey()
 const PAYMASTER = Keypair.random()
 const DEPOSIT = Keypair.random().publicKey()
+const CUSTOMER = Keypair.random().publicKey()
 const SUI = `0x${'Ab'.repeat(32)}`
 const EVM = '0x52908400098527886E0F7030069857D2E4169EE7'
 const TRON = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t'
@@ -46,6 +47,8 @@ let linqStatus = 'awaiting payment'
 let bridge: { status: string; swapDetails?: Record<string, unknown> } = { status: 'PROCESSING' }
 let route = true
 let emailHolder = ''
+/** What Horizon says about a G account: its balances, or 404 when null. */
+let trust: { asset_code: string; asset_issuer: string }[] | null | 'down' = null
 let ctx: Ctx
 let app: Awaited<ReturnType<typeof createApp>>
 let n = 0
@@ -81,6 +84,7 @@ beforeAll(async () => {
     if (u.pathname === '/b2b/onramp/status') return Response.json({ status: linqStatus })
     // Linq's 2 USDC to the paymaster: a new payment each time it is looked for.
     if (u.pathname.endsWith('/payments')) return Response.json({ _embedded: { records: [{ type: 'payment', to: PAYMASTER.publicKey(), from: DEPOSIT, asset_code: 'USDC', asset_issuer: stellarNet(ctx)!.usdcIssuer, transaction_hash: `in-${Date.now()}-${++n}`, created_at: new Date().toISOString(), amount: '2.0000000' }] } })
+    if (u.host.startsWith('horizon')) return trust === 'down' ? new Response('', { status: 503 }) : trust ? Response.json({ balances: trust }) : new Response('{}', { status: 404 })
     if (u.pathname === '/v0/tokens') return Response.json(tokens)
     if (u.pathname === '/v0/quote') {
       quotes.push(b)
@@ -151,14 +155,56 @@ describe('choosing where a naira order is delivered', () => {
     expect(asked).toEqual([])
   })
 
-  it('still settles on Stellar when settle is left out', async () => {
-    const r = await order()
+  it('an older app that leaves settle out: still paid on Stellar, and warned every time', async () => {
+    await ctx.db.query('update dev_apps set settle_required = false where id = $1', [APP])
+    const body = { customerRef: 'user_1', amountNgn: 3000, idempotencyKey: `settle-old-${Date.now()}` }
+    const r = await call('POST', '/naira/orders', body)
     expect(r.status).toBe(201)
+    expect(r.json.warnings).toEqual([{ code: 'settle_missing', message: expect.stringContaining('not to your customer') }])
+    expect((await call('POST', '/naira/orders', body)).json).toMatchObject({ replayed: true, warnings: [{ code: 'settle_missing' }] })
+    expect(r.json.order.settle.to).toBe('app')
+    await ctx.db.query('update dev_apps set settle_required = true where id = $1', [APP])
     expect(r.json.order).toMatchObject({ settleTo: OWNER, deliverUsdc: '1.99', feeUsdc: '0.01', settle: { chain: 'stellar', asset: 'USDC', address: OWNER, expectedAmount: '1.99', asRequested: true } })
     expect(asked[0]).toMatchObject({ walletAddress: PAYMASTER.publicKey(), coin: { stellar: true } })
     linqStatus = 'completed'
     await onrampTick(ctx)
     expect(await names(r.json.order.id)).toEqual(['delivered'])
+  })
+
+  it('refuses an order that does not say who gets the USDC, before a bank account exists', async () => {
+    const r = await order()
+    expect([r.status, r.json.code]).toEqual([400, 'settle_required'])
+    expect(r.json.error).toContain("{ to: 'app' }")
+    // Both at once, neither, or somebody unnamed is not a choice.
+    for (const s of [{}, { to: 'user' }, { to: 'app', chain: 'sui', address: SUI }, { chain: 'sui' }]) expect((await order(s)).json.code).toBe('invalid_request')
+    expect(asked).toEqual([])
+  })
+
+  it('pays the app when it says the money is its own, with no warning', async () => {
+    const r = await order({ to: 'app' })
+    expect(r.status).toBe(201)
+    expect(r.json.warnings).toBeUndefined()
+    expect(r.json.order).toMatchObject({ settleTo: OWNER, settle: { to: 'app', chain: 'stellar', address: OWNER, asRequested: true } })
+    // Finished here, so later tests start with nothing open.
+    linqStatus = 'completed'
+    await onrampTick(ctx)
+    expect(pay.mock.calls.map((c) => c[2])).toEqual([OWNER])
+    expect(await names(r.json.order.id)).toEqual(['delivered'])
+  })
+
+  it('checks a Stellar address before a bank account exists', async () => {
+    const code = async (settle: unknown) => (await order(settle)).json.code
+    const { tokens: held } = await import('../../src/service/stellar/net')
+    trust = null
+    expect(await code({ chain: 'stellar', address: CUSTOMER })).toBe('no_trustline')
+    trust = []
+    expect(await code({ chain: 'stellar', address: CUSTOMER })).toBe('no_trustline')
+    trust = 'down'
+    expect(await code({ chain: 'stellar', address: CUSTOMER })).toBe('unavailable')
+    expect(await code({ chain: 'stellar', address: SUI })).toBe('bad_address')
+    expect(await code({ chain: 'stellar', address: held(stellarNet(ctx)!).USDC.contract })).toBe('bad_address')
+    expect(await code({ chain: 'stellar', asset: 'XLM', address: CUSTOMER })).toBe('unsupported_settlement')
+    expect(asked).toEqual([])
   })
 
   it('refuses what could not be delivered, before a bank account exists', async () => {
@@ -185,6 +231,43 @@ describe('choosing where a naira order is delivered', () => {
 })
 
 describe('delivering it', () => {
+  it('USDC to a customer on Stellar: they are paid, not the app', async () => {
+    trust = [{ asset_code: 'USDC', asset_issuer: stellarNet(ctx)!.usdcIssuer }]
+    const { order: o } = (await order({ chain: 'stellar', address: CUSTOMER })).json
+    expect(o).toMatchObject({ settleTo: CUSTOMER, deliverUsdc: '1.99', settle: { to: 'address', chain: 'stellar', address: CUSTOMER, asRequested: true } })
+    linqStatus = 'completed'
+    await Promise.all([onrampTick(ctx), onrampTick(ctx)])
+    await onrampTick(ctx)
+    expect(pay).toHaveBeenCalledTimes(1)
+    expect(pay.mock.calls[0].slice(2, 4)).toEqual([CUSTOMER, 19_900_000n])
+    expect(await get(o.id)).toMatchObject({ status: 'delivered', settleTo: CUSTOMER, settle: { to: 'address', asRequested: true }, error: null })
+    expect(await names(o.id)).toEqual(['delivered'])
+    const { transaction } = await import('../../src/service/admin/transactions')
+    expect((await transaction(ctx, 'purchase', o.id)).summary.info.paid_to_app).toBeNull()
+  })
+
+  it('a customer who can no longer take USDC: the app is paid and told; no answer from Stellar diverts nothing', async () => {
+    trust = [{ asset_code: 'USDC', asset_issuer: stellarNet(ctx)!.usdcIssuer }]
+    const down = (await order({ chain: 'stellar', address: CUSTOMER })).json.order
+    linqStatus = 'completed'
+    trust = 'down'
+    await onrampTick(ctx)
+    expect(pay.mock.calls[0][2]).toBe(CUSTOMER)
+    expect((await get(down.id)).settle.asRequested).toBe(true)
+
+    linqStatus = 'awaiting payment'
+    trust = [{ asset_code: 'USDC', asset_issuer: stellarNet(ctx)!.usdcIssuer }]
+    const { order: o } = (await order({ chain: 'stellar', address: CUSTOMER })).json
+    linqStatus = 'completed'
+    trust = []
+    await onrampTick(ctx)
+    expect(pay.mock.calls[1][2]).toBe(OWNER)
+    expect(await get(o.id)).toMatchObject({ status: 'delivered', settleTo: OWNER, settle: { to: 'app', asRequested: false } })
+    expect((await get(o.id)).error).toContain('can no longer receive USDC')
+    const { transaction } = await import('../../src/service/admin/transactions')
+    expect((await transaction(ctx, 'purchase', o.id)).summary.info.paid_to_app).toBe('Settle test')
+  })
+
   it('USDC on Sui: Linq pays the order’s own address, Klyro forwards it, the app hears once', async () => {
     const r = await order({ chain: 'sui', address: SUI })
     const o = r.json.order
@@ -274,7 +357,7 @@ describe('naira that arrives after the order expired', () => {
   const lapse = (id: string, ago: string) => ctx.db.query(`update onramp_orders set status = 'expired', expires_at = now() - $2::interval, late_checked_at = null where id = $1`, [id, ago])
   const row = async (id: string) => (await ctx.db.query('select * from onramp_orders where id = $1', [id])).rows[0]
   const expired = async (ago = '2 hours') => {
-    const { order: o } = (await order()).json
+    const { order: o } = (await order({ to: 'app' })).json
     await lapse(o.id, ago)
     return o.id as string
   }

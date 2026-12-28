@@ -47,7 +47,7 @@ CALLS = [
     ('quote_naira_order', 'GET', f'{C}/naira/quote', 'query', 'What a naira order would deliver: `amountNgn`, `chain`, `address`, `asset`.'),
     ('verify_naira_customer', 'POST', f'{C}/naira/customers', 'body', 'Registers one of your users and checks their NIN, once.'),
     ('get_naira_customer', 'GET', f'{C}/naira/customers/{{customerRef}}', None, 'Whether a user is verified.'),
-    ('create_naira_order', 'POST', f'{C}/naira/orders', 'body', 'Your user pays naira by bank transfer; you receive USDC.'),
+    ('create_naira_order', 'POST', f'{C}/naira/orders', 'body', 'Your user pays naira by bank transfer. `settle` says who gets the USDC: `chain` and `address`, or `to` set to `app` for your own account.'),
     ('get_naira_order', 'GET', f'{C}/naira/orders/{{id}}', None, 'One naira order.'),
     ('list_naira_orders', 'GET', f'{C}/naira/orders', 'filter', 'Your naira orders.'),
     ('naira_banks', 'GET', f'{C}/naira/banks', None, 'Banks Klyro can pay out to.'),

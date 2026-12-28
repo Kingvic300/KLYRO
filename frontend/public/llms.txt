@@ -91,14 +91,19 @@ Flow: verify the customer once, open an order, show the user the bank account an
 | GET /v1/connect/naira/quote?amountNgn=&chain=&asset=&address= | | What an order would deliver on that network: `amountUsdc`, `feeUsdc` (Klyro), `networkFeeUsdc` (the bridge), `settle.expectedAmount`, `settle.minAmount`, `timeEstimateSecs`. Nothing is opened |
 | POST /v1/connect/naira/customers | `{ customerRef, firstName, lastName, email, phone, nin }` | Registers and verifies the user (once per user) |
 | GET /v1/connect/naira/customers/:customerRef | | `{ verified }` |
-| POST /v1/connect/naira/orders | `{ customerRef, amountNgn, idempotencyKey, metadata?, settle? }` | `{ order }` with `payTo.bank`, `payTo.accountNumber`, `payTo.accountName`, `amountNgn`, `expiresAt` |
+| POST /v1/connect/naira/orders | `{ customerRef, amountNgn, idempotencyKey, settle, metadata? }` | `{ order }` with `payTo.bank`, `payTo.accountNumber`, `payTo.accountName`, `amountNgn`, `expiresAt` |
 | GET /v1/connect/naira/orders/:id | | The order and its latest status |
 | GET /v1/connect/naira/orders?customerRef= | | Your latest 50 orders, optionally for one user |
 
 - `customerRef` is your own ID for the user: letters, digits and `. _ : @ -`, up to 64 characters.
 - `metadata` is your JSON (up to 2,000 characters) and comes back in every webhook.
 - Show the user `order.amountNgn` exactly: it includes the provider's small naira fee.
-- **Receive on another network:** add `settle: { chain, asset, address }` to the order and it is delivered there instead of your Stellar settlement address. Leave `settle` out for USDC on Stellar.
+- **Say who gets the USDC, every time.** `settle` takes one of two shapes:
+  - `settle: { chain, asset, address }` pays that address. Use it when the USDC belongs to your user. `chain: "stellar"` works too: a G address with a USDC trustline (`400 no_trustline`) or a C address. An exchange address that needs a memo can't be used.
+  - `settle: { to: "app" }` pays your own settlement address. Use it only when the money is yours, such as for credits you sell. Your user receives nothing from Klyro.
+  - Left out: `400 settle_required`. Apps made before 2026-12-29 still work without it until 2027-01-31: the USDC goes to your own account and the reply carries `warnings: [{ code: "settle_missing" }]`.
+  - Before you show the bank account, check that `order.settle.to`, `order.settle.chain` and `order.settle.address` are what you asked for.
+- **On another network:**
   - Read `chain` and `asset` from /naira/networks; the list is live. Chains: `sui`, `base`, `eth`, `sol`, `btc`, `tron`, `bsc`, `arb`, `op`, `pol`, `avax`, `monad`, `ton`, `aptos`, `starknet`. `asset` is `USDC` when left out; `tron` and `ton` have `USDT` only.
   - `address` can be yours or your user's. A wrong, shortened or badly typed address is refused with `400 bad_address`. Check it anyway: money sent to a stranger's address cannot be called back.
   - Fees: USDC on Sui is sent directly, with only the usual naira fee. Every other route crosses a bridge: Klyro adds 0.3% (at least 0.06 USDC), inside `feeUsdc`, and the bridge takes its own small cut. Get a quote first and show it.
@@ -562,6 +567,7 @@ Every error is JSON `{ "error": "<for people>", "code": "<for code>" }` with a m
 | --- | --- | --- |
 | 400 | `invalid_request` | The body or query is wrong; `error` says which field |
 | 400 | `bad_memo_id` | `memoId` isn't a whole number below 2^64, or `to` isn't a G address |
+| 400 | `settle_required` | A naira order must say who gets the USDC: `settle: { chain, asset, address }` or `settle: { to: "app" }` |
 | 400 | `unsupported_settlement` | That `chain` and `asset` can't be delivered right now; see /naira/networks |
 | 400 | `settle_limit`, `route_limit` | More than one order can carry to that network; split it |
 | 400 | `below_minimum` | Too small for that network or swap; `error` says the least that works |
@@ -583,7 +589,7 @@ Every error is JSON `{ "error": "<for people>", "code": "<for code>" }` with a m
 | 409 | `schedule_closed` | The schedule was already approved, cancelled or expired |
 | 403 | `not_shared` | The owner hasn't shared that account with your app |
 | 503 | `swaps_off` | Swaps aren't available on this deployment |
-| 422 or 503 | `bridge_refused`, `bridge_unavailable` | No route to that network right now; retry shortly, or leave out `settle` to receive USDC on Stellar |
+| 422 or 503 | `bridge_refused`, `bridge_unavailable` | No route to that network right now; retry shortly, or pay an address on Stellar instead |
 | 400 | `customer_not_verified` | Verify the customer with POST /naira/customers first |
 | 400 | `bank_not_found` | No such bank account |
 | 400 | `request_closed` | The payment request is paid, expired or otherwise closed |
@@ -614,7 +620,8 @@ Popup errors (the promise rejects with `code`): `declined` (the user said no), `
 ## Changelog and brand
 
 - Dated changes to amounts, fees, fields and webhooks: https://klyro.usestakesync.xyz/changelog. Changes to amounts, fees or what a field means are announced there at least 30 days ahead; deprecated fields keep working for at least 90 days.
-- Latest (2026-12-28): a naira payout can be paid with any supported coin on any supported network: send `from` instead of `amountNgn`. New `GET /naira/payouts/networks`, `POST /naira/payouts/quote`, `POST /naira/payouts/:id/cancel`, status `converting`, error `payout_limit`. Payouts with `amountNgn` work as before.
+- Latest (2026-12-28): a naira order must say who gets the USDC with `settle`: an address, or `{ to: "app" }`. New apps get `400 settle_required` without it; apps made earlier get a warning until 2027-01-31, then the same error. `settle` also takes `chain: "stellar"`, and `order.settle.to` says `app` or `address`.
+- 2026-12-28: a naira payout can be paid with any supported coin on any supported network: send `from` instead of `amountNgn`. New `GET /naira/payouts/networks`, `POST /naira/payouts/quote`, `POST /naira/payouts/:id/cancel`, status `converting`, error `payout_limit`. Payouts with `amountNgn` work as before.
 - 2026-12-26: swaps, any coin to any coin across networks (`/v1/connect/swaps`), with `swap.<status>` webhooks. Naira orders can be delivered on 15 other networks with `settle`; new `GET /naira/networks` and `GET /naira/quote`. `GET /naira/rate` answers at once with a rate up to about 30 seconds old; orders are still priced live. The docs and every public page answer AI assistants in plain text at the same address.
 - 2026-12-26: bills (`/bills`), schedules (`/schedules`), swaps out of a Klyro account, and balance and history of accounts shared with you (`/accounts/:address/balance`, `/history`).
 - 2026-12-26: `/v1/bridge`, USDC between chains from any wallet, and an MCP server for AI agents at `/mcp`. Neither needs a key.

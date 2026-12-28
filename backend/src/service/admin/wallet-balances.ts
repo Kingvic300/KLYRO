@@ -108,7 +108,7 @@ export async function customerBalance(ctx: Ctx, app: string, customer: string) {
       sent.rows.map(async (s) => {
         const name = ADAPTER[s.chain] ?? s.chain
         const a = all.find((x) => x.balances && (name === 'base' ? x.network === 'base' : x.chain === name))
-        return { orders: s.orders, ...(await holding(ctx, { chain: a?.chain ?? name, network: a?.network ?? '', name: CHAINS[s.chain]?.name ?? s.chain, address: s.address })) }
+        return { orders: s.orders, ...(await holding(ctx, { chain: a?.chain ?? name, network: a?.network ?? '', name: CHAINS[s.chain]?.name ?? a?.profile.name ?? s.chain, address: s.address })) }
       }),
     ),
   }

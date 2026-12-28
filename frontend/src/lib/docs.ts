@@ -93,7 +93,7 @@ export async function klyro(method, path, body) {
     slug: 'naira-in',
     group: 'Take payments',
     title: 'Naira by bank transfer',
-    intro: 'Your user pays naira into a bank account and you receive USDC. They stay in your app and never see Klyro.',
+    intro: 'Your user pays naira into a bank account, and the USDC goes to them or to you: each order says which. They stay in your app and never see Klyro.',
     blocks: [
     { h: 'How it goes' },
     { p: 'Verify the person once. Open an order. Show them the bank account and the exact amount. Wait for the webhook, then credit them.' },
@@ -101,14 +101,19 @@ export async function klyro(method, path, body) {
   customerRef: user.id,
   amountNgn: 5000,
   idempotencyKey: \`buy-\${purchase.id}\`,
+  settle: { chain: 'sui', asset: 'USDC', address: user.suiAddress },
 })
 
 order.payTo.bank           // show these three
 order.payTo.accountNumber
 order.amountNgn            // the exact amount to send`, file: 'buy.ts' },
     { note: 'Credit your user on the `naira.order.delivered` [webhook](/docs/webhooks), not when the order opens or when they say they paid.' },
+    { h: 'Who gets the USDC' },
+    { p: 'Every order must say, with `settle`. Give `{ chain, asset, address }` to pay an address, such as your user’s wallet. Give `{ to: "app" }` when the money is yours, such as for credits you sell: it goes to your own settlement address, and your user gets nothing from Klyro.' },
+    { note: 'Without `settle` the order is refused with `settle_required`. Apps made before this rule get a warning instead until 31 January 2027, and their own account is paid.' },
+    { p: 'Check that `order.settle.to`, `chain` and `address` are what you asked for before you show the bank account.' },
     { h: 'Receive it on another network' },
-    { p: 'USDC goes to your Stellar settlement address. To get it somewhere else, add `settle`. `GET /naira/networks` lists what is on offer, such as USDC on Sui, Base or Solana, USDT on Tron, or BTC.' },
+    { p: '`GET /naira/networks` lists what is on offer, such as USDC on Sui, Base or Solana, USDT on Tron, or BTC.' },
     { code: `const { order } = await klyro('POST', '/naira/orders', {
   customerRef: user.id,
   amountNgn: 5000,
@@ -125,7 +130,7 @@ order.amountNgn            // the exact amount to send`, file: 'buy.ts' },
       ['GET /naira/networks', '', 'Every network and coin an order can be delivered as right now.'],
       ['GET /naira/quote', '?amountNgn, chain, asset, address', 'What would arrive there, and the fees. Nothing is opened.'],
       ['POST /naira/customers', '{ customerRef, firstName, lastName, email, phone, nin }', 'Verifies a person once. Don’t store their NIN.'],
-      ['POST /naira/orders', '{ customerRef, amountNgn, idempotencyKey, metadata?, settle? }', 'Opens an order. Show payTo and amountNgn exactly as returned.'],
+      ['POST /naira/orders', '{ customerRef, amountNgn, idempotencyKey, settle, metadata? }', 'Opens an order. Show payTo and amountNgn exactly as returned.'],
       ['GET /naira/orders/:id', '', 'The order and its status.'],
     ] },
     { h: 'Order status' },

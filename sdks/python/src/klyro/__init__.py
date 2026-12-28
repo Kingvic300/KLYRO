@@ -205,7 +205,7 @@ class Klyro:
         return self.request('GET', f'/v1/connect/naira/customers/{_seg(customer_ref)}')
 
     def create_naira_order(self, body: dict) -> dict:
-        """Your user pays naira by bank transfer; you receive USDC."""
+        """Your user pays naira by bank transfer. `settle` says who gets the USDC: `chain` and `address`, or `to` set to `app` for your own account."""
         return self.request('POST', '/v1/connect/naira/orders', body=body)
 
     def get_naira_order(self, id: str) -> dict:

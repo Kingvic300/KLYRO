@@ -13,8 +13,8 @@ anything else you price in naira.
 2. **Open an order** for an amount in naira. You get a bank account, the exact amount and an expiry.
    Show these to your user.
 3. **Your user transfers the naira** from their bank app.
-4. **You receive USDC** at your settlement address (your Klyro wallet by default), minus Klyro's fee,
-   or at the address you gave with the order, and a signed `naira.order.delivered` webhook with the `metadata` you attached. Credit the user then.
+4. **The USDC goes where the order said**, minus Klyro's fee: to the address you gave, such as your user's wallet, or to your own
+   settlement address (your Klyro wallet by default) with `settle: { to: 'app' }`. You get a signed `naira.order.delivered` webhook with the `metadata` you attached. Credit the user then.
 
 Klyro only forwards the USDC once Linq reports the order complete **and** the USDC has actually
 arrived on-chain, and each payment can be used by one order only.
@@ -44,6 +44,7 @@ const { order } = await klyro.createNairaOrder({
   customerRef: user.id,
   amountNgn: 5000,
   idempotencyKey: `credits-${purchase.id}`,
+  settle: { to: 'app' }, // you sell credits, so the USDC is yours. If it is your user's, give their address instead
   metadata: { purchaseId: purchase.id, credits: 500 },
 })
 // Show the user: order.payTo.bank, order.payTo.accountNumber, order.payTo.accountName,
@@ -72,7 +73,7 @@ All under `https://api.klyro.usestakesync.xyz/v1/connect`, with `x-klyro-key: <y
 | `GET /naira/quote?amountNgn=&chain=&asset=&address=` | What would arrive there, and the fees. Nothing is opened |
 | `POST /naira/customers` | `{ customerRef, firstName, lastName, email, phone, nin }`: register and verify a user (once) |
 | `GET /naira/customers/:customerRef` | `{ verified }` |
-| `POST /naira/orders` | `{ customerRef, amountNgn, idempotencyKey, metadata?, settle? }`: open an order |
+| `POST /naira/orders` | `{ customerRef, amountNgn, idempotencyKey, settle, metadata? }`: open an order |
 | `GET /naira/orders/:id` | The order, with its latest status |
 | `GET /naira/orders?customerRef=` | Your latest orders (50), optionally for one user |
 
@@ -85,9 +86,24 @@ All under `https://api.klyro.usestakesync.xyz/v1/connect`, with `x-klyro-key: <y
 | `GET /naira/payouts/:id` | The payout, with its latest status |
 | `GET /naira/payouts?customerRef=` | Your latest payouts (50) |
 
+### Who gets the USDC
+
+Every order says so with `settle`. Klyro never guesses: an order without it is refused (`settle_required`).
+
+| `settle` | Who is paid |
+|---|---|
+| `{ chain, asset, address }` | That address. Use it when the USDC belongs to your user |
+| `{ to: 'app' }` | Your own settlement address. Use it when the money is yours. Your user gets nothing from Klyro |
+
+- On Stellar, `address` is a G address with a USDC trustline (`no_trustline` if it has none) or a C address. Don't use an exchange
+  address that needs a memo.
+- Before you show the bank account, check that `order.settle.to`, `chain` and `address` are what you asked for.
+- **Apps made before this rule** can leave `settle` out until 2027-01-31. The USDC goes to the app's own account, and the reply
+  carries `warnings` with the code `settle_missing`. After that they get the same error.
+
 ### Receiving on another network
 
-Add `settle` when you open the order. `GET /naira/networks` lists every `chain` and `asset`: Sui, Base, Ethereum, Solana,
+Give the network in `settle`. `GET /naira/networks` lists every `chain` and `asset`: Sui, Base, Ethereum, Solana,
 Bitcoin, Tron, BNB Chain, Arbitrum, Optimism, Polygon, Avalanche, Monad, TON, Aptos and Starknet when their routes are up.
 
 ```ts
@@ -158,9 +174,9 @@ Each event is retried with backoff if your endpoint fails.
 Errors are JSON: `{ "error": "…", "code": "…" }`. Common codes: `customer_not_verified`,
 `nin_not_verified`, `nin_in_use` (the NIN is already verified elsewhere with Linq),
 `email_in_use` (the email is already registered with Linq; if it is your own customer, the message gives their `customerRef`),
-`naira_off` (not enabled on this deployment), `unsupported_settlement` (see `/naira/networks`),
+`naira_off` (not enabled on this deployment), `settle_required` (say who gets the USDC), `unsupported_settlement` (see `/naira/networks`),
 `bad_address`, `below_minimum`, `settle_limit` and `route_limit` (too little or too much for that network),
-`bridge_refused` and `bridge_unavailable` (no route right now; leave out `settle` to use Stellar), `onramp_unavailable` (try again shortly).
+`bridge_refused` and `bridge_unavailable` (no route right now; an address on Stellar needs none), `onramp_unavailable` (try again shortly).
 
 ## Limits and fees
 

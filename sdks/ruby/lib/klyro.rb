@@ -239,7 +239,7 @@ module Klyro
       request('GET', "/v1/connect/naira/customers/#{seg(customer_ref)}")
     end
 
-    # Your user pays naira by bank transfer; you receive USDC.
+    # Your user pays naira by bank transfer. `settle` says who gets the USDC: `chain` and `address`, or `to` set to `app` for your own account.
     def create_naira_order(body)
       request('POST', '/v1/connect/naira/orders', body: body)
     end

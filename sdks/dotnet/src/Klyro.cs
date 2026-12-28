@@ -220,7 +220,7 @@ public sealed class KlyroClient
     public Task<JsonObject> GetNairaCustomerAsync(string customerRef, CancellationToken cancel = default) =>
         RequestAsync("GET", $"/v1/connect/naira/customers/{Seg(customerRef)}", null, null, cancel);
 
-    /// <summary>Your user pays naira by bank transfer; you receive USDC.</summary>
+    /// <summary>Your user pays naira by bank transfer. `settle` says who gets the USDC: `chain` and `address`, or `to` set to `app` for your own account.</summary>
     public Task<JsonObject> CreateNairaOrderAsync(object body, CancellationToken cancel = default) =>
         RequestAsync("POST", "/v1/connect/naira/orders", null, body, cancel);
 
