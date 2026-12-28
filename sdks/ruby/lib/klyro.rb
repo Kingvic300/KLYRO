@@ -115,8 +115,8 @@ module Klyro
     end
 
     # Your payouts to Klyro users.
-    def list_klyro_payouts(customer_ref = nil)
-      request('GET', '/v1/connect/payouts/klyro', query: { 'customerRef' => customer_ref })
+    def list_klyro_payouts(customer_ref = nil, before = nil)
+      request('GET', '/v1/connect/payouts/klyro', query: { 'customerRef' => customer_ref, 'before' => before })
     end
 
     # Every coin that can be swapped now.
@@ -140,8 +140,8 @@ module Klyro
     end
 
     # Your swaps.
-    def list_swaps(customer_ref = nil)
-      request('GET', '/v1/connect/swaps', query: { 'customerRef' => customer_ref })
+    def list_swaps(customer_ref = nil, before = nil)
+      request('GET', '/v1/connect/swaps', query: { 'customerRef' => customer_ref, 'before' => before })
     end
 
     # Names the transaction that paid (`txHash`). Optional.
@@ -175,8 +175,8 @@ module Klyro
     end
 
     # Your bills.
-    def list_bills(customer_ref = nil)
-      request('GET', '/v1/connect/bills', query: { 'customerRef' => customer_ref })
+    def list_bills(customer_ref = nil, before = nil)
+      request('GET', '/v1/connect/bills', query: { 'customerRef' => customer_ref, 'before' => before })
     end
 
     # Stops a bill nobody has paid.
@@ -195,8 +195,8 @@ module Klyro
     end
 
     # Your schedules.
-    def list_schedules(customer_ref = nil)
-      request('GET', '/v1/connect/schedules', query: { 'customerRef' => customer_ref })
+    def list_schedules(customer_ref = nil, before = nil)
+      request('GET', '/v1/connect/schedules', query: { 'customerRef' => customer_ref, 'before' => before })
     end
 
     # Stops a schedule: no more payments go out.
@@ -250,8 +250,8 @@ module Klyro
     end
 
     # Your naira orders.
-    def list_naira_orders(customer_ref = nil)
-      request('GET', '/v1/connect/naira/orders', query: { 'customerRef' => customer_ref })
+    def list_naira_orders(customer_ref = nil, before = nil)
+      request('GET', '/v1/connect/naira/orders', query: { 'customerRef' => customer_ref, 'before' => before })
     end
 
     # Banks Klyro can pay out to.
@@ -290,8 +290,8 @@ module Klyro
     end
 
     # Your naira payouts.
-    def list_naira_payouts(customer_ref = nil)
-      request('GET', '/v1/connect/naira/payouts', query: { 'customerRef' => customer_ref })
+    def list_naira_payouts(customer_ref = nil, before = nil)
+      request('GET', '/v1/connect/naira/payouts', query: { 'customerRef' => customer_ref, 'before' => before })
     end
 
     # Checks a message signed with a Klyro account's passkey.

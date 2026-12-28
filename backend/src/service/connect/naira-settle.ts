@@ -17,8 +17,9 @@ import { fromUnits, stellarAddress, toUnits } from '../stellar/actions'
 import { CHAINS, bridgeOff, catalog, cleanAddress } from '../stellar/bridge'
 import { assertRouteCap, buyBridgeFee, fmt, quoteTo, routeCapNgn, tokenOf, verifiesArrival, type BuyDestination } from '../stellar/buy'
 import { stellarNet, tokens } from '../stellar/net'
-import { enqueueWebhook } from '../stellar/webhooks'
+import { findKlyroWallet } from '../stellar/klyro-payouts'
 import { checkSettlement, takesUsdc } from './connect'
+import { tellApp } from './notify'
 import { sameType, suiNet } from '../../gateway/sui'
 
 type Row = Record<string, any>
@@ -92,6 +93,8 @@ export async function stellarRecipient(ctx: Ctx, s: Settle): Promise<string> {
   // Money sent to a token's own contract, or to Klyro's, is lost to the customer.
   const ours = n ? [n.factoryId, n.paymaster.publicKey(), ...Object.values(tokens(n)).map((t) => t.contract)] : []
   if (!stellarAddress.safeParse(s.address).success || ours.includes(s.address)) throw new ApiError(400, 'bad_address', 'settle.address is not a Stellar address that can be paid. Give a full G or C address.')
+  // Any contract can be sent USDC, but only a wallet can spend it again, and Klyro can only tell its own.
+  if (n && s.address.startsWith('C') && !(await findKlyroWallet(ctx, n.name, s.address))) throw new ApiError(400, 'bad_address', 'settle.address is a contract Klyro does not know. A C address must be a Klyro account; otherwise give a G address.')
   await checkSettlement(ctx, s.address)
   return s.address
 }
@@ -185,8 +188,7 @@ export async function appOrders(ctx: Ctx, rows: Row[]) {
 /* ------------------------------------------------------------------ telling the app */
 
 async function send(ctx: Ctx, appId: string, order: { status: string }) {
-  const app = (await ctx.db.query('select webhook_url, webhook_secret from dev_apps where id = $1 and revoked_at is null', [appId])).rows[0]
-  if (app?.webhook_url) await enqueueWebhook(ctx, app.webhook_url, app.webhook_secret, `naira.order.${order.status}`, order)
+  await tellApp(ctx, ctx.db, appId, `naira.order.${order.status}`, order)
 }
 
 /** Tells the app its order changed (signed, retried by the webhook worker). `before` is the row's status before the change. */

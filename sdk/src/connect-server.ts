@@ -254,6 +254,19 @@ export interface NairaPayout {
   createdAt: string
 }
 
+/** Which page of a list, newest first: `before` is the id of the last item you have. `limit` is up to 100. */
+export interface ListPage {
+  before?: string
+  limit?: number
+}
+const listQuery = (customerRef?: string, page: ListPage = {}) => {
+  const q = new URLSearchParams()
+  if (customerRef) q.set('customerRef', customerRef)
+  if (page.before) q.set('before', page.before)
+  if (page.limit) q.set('limit', String(page.limit))
+  return q.size ? `?${q}` : ''
+}
+
 export class KlyroServer {
   private readonly key: string
   private readonly api: string
@@ -305,8 +318,8 @@ export class KlyroServer {
   async getSwap(id: string) {
     return (await this.req<{ swap: Swap }>('GET', `/v1/connect/swaps/${encodeURIComponent(id)}`)).swap
   }
-  async listSwaps(customerRef?: string) {
-    return (await this.req<{ items: Swap[] }>('GET', `/v1/connect/swaps${customerRef ? `?customerRef=${encodeURIComponent(customerRef)}` : ''}`)).items
+  async listSwaps(customerRef?: string, page?: ListPage) {
+    return (await this.req<{ items: Swap[] }>('GET', `/v1/connect/swaps${listQuery(customerRef, page)}`)).items
   }
   /** Optional: names the transaction that paid, so it need not be looked for. */
   async submitSwapDeposit(id: string, txHash: string) {
@@ -332,8 +345,8 @@ export class KlyroServer {
   getBill(id: string) {
     return this.req<{ bill: Bill } & BillPayment>('GET', `/v1/connect/bills/${encodeURIComponent(id)}`)
   }
-  async listBills(customerRef?: string) {
-    return (await this.req<{ items: Bill[] }>('GET', `/v1/connect/bills${customerRef ? `?customerRef=${encodeURIComponent(customerRef)}` : ''}`)).items
+  async listBills(customerRef?: string, page?: ListPage) {
+    return (await this.req<{ items: Bill[] }>('GET', `/v1/connect/bills${listQuery(customerRef, page)}`)).items
   }
   /** Stops a bill nobody has paid. */
   async cancelBill(id: string) {
@@ -347,8 +360,8 @@ export class KlyroServer {
   async getSchedule(id: string) {
     return (await this.req<{ schedule: Schedule }>('GET', `/v1/connect/schedules/${encodeURIComponent(id)}`)).schedule
   }
-  async listSchedules(customerRef?: string) {
-    return (await this.req<{ items: Schedule[] }>('GET', `/v1/connect/schedules${customerRef ? `?customerRef=${encodeURIComponent(customerRef)}` : ''}`)).items
+  async listSchedules(customerRef?: string, page?: ListPage) {
+    return (await this.req<{ items: Schedule[] }>('GET', `/v1/connect/schedules${listQuery(customerRef, page)}`)).items
   }
   /** Stops a schedule: no more payments go out. */
   async cancelSchedule(id: string) {
@@ -376,8 +389,8 @@ export class KlyroServer {
   getKlyroPayout(id: string) {
     return this.req<{ payout: KlyroPayout; deposit: KlyroPayoutDeposit | null }>('GET', `/v1/connect/payouts/klyro/${encodeURIComponent(id)}`)
   }
-  listKlyroPayouts(customerRef?: string) {
-    return this.req<{ items: KlyroPayout[] }>('GET', `/v1/connect/payouts/klyro${customerRef ? `?customerRef=${encodeURIComponent(customerRef)}` : ''}`)
+  listKlyroPayouts(customerRef?: string, page?: ListPage) {
+    return this.req<{ items: KlyroPayout[]; before: string | null }>('GET', `/v1/connect/payouts/klyro${listQuery(customerRef, page)}`)
   }
   /* ------------------------------------------------ naira collections */
 
@@ -413,8 +426,8 @@ export class KlyroServer {
   async getNairaOrder(id: string) {
     return (await this.req<{ order: NairaOrder }>('GET', `/v1/connect/naira/orders/${encodeURIComponent(id)}`)).order
   }
-  async listNairaOrders(customerRef?: string) {
-    return (await this.req<{ items: NairaOrder[] }>('GET', `/v1/connect/naira/orders${customerRef ? `?customerRef=${encodeURIComponent(customerRef)}` : ''}`)).items
+  async listNairaOrders(customerRef?: string, page?: ListPage) {
+    return (await this.req<{ items: NairaOrder[] }>('GET', `/v1/connect/naira/orders${listQuery(customerRef, page)}`)).items
   }
 
   /* ------------------------------------------------ naira payouts */
@@ -457,8 +470,8 @@ export class KlyroServer {
   async getNairaPayout(id: string) {
     return (await this.req<{ payout: NairaPayout }>('GET', `/v1/connect/naira/payouts/${encodeURIComponent(id)}`)).payout
   }
-  async listNairaPayouts(customerRef?: string) {
-    return (await this.req<{ items: NairaPayout[] }>('GET', `/v1/connect/naira/payouts${customerRef ? `?customerRef=${encodeURIComponent(customerRef)}` : ''}`)).items
+  async listNairaPayouts(customerRef?: string, page?: ListPage) {
+    return (await this.req<{ items: NairaPayout[] }>('GET', `/v1/connect/naira/payouts${listQuery(customerRef, page)}`)).items
   }
 
   /**

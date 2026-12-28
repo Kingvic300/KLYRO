@@ -55,6 +55,15 @@ func New(apiKey string) *Client {
 	}}
 }
 
+// page is a list's query. before is the id of the last item already seen.
+func page(customerRef string, before []string) Params {
+	p := Params{"customerRef": customerRef}
+	if len(before) > 0 {
+		p["before"] = before[0]
+	}
+	return p
+}
+
 // Request calls any route, for one this version has no method for.
 func (c *Client) Request(ctx context.Context, method, path string, query, body Params) (Result, error) {
 	u := strings.TrimRight(c.APIURL, "/") + path
@@ -166,8 +175,8 @@ func (c *Client) GetKlyroPayout(ctx context.Context, id string) (Result, error) 
 }
 
 // ListKlyroPayouts: your payouts to Klyro users.
-func (c *Client) ListKlyroPayouts(ctx context.Context, customerRef string) (Result, error) {
-	return c.Request(ctx, "GET", "/v1/connect/payouts/klyro", Params{"customerRef": customerRef}, nil)
+func (c *Client) ListKlyroPayouts(ctx context.Context, customerRef string, before ...string) (Result, error) {
+	return c.Request(ctx, "GET", "/v1/connect/payouts/klyro", page(customerRef, before), nil)
 }
 
 // SwapAssets: every coin that can be swapped now.
@@ -191,8 +200,8 @@ func (c *Client) GetSwap(ctx context.Context, id string) (Result, error) {
 }
 
 // ListSwaps: your swaps.
-func (c *Client) ListSwaps(ctx context.Context, customerRef string) (Result, error) {
-	return c.Request(ctx, "GET", "/v1/connect/swaps", Params{"customerRef": customerRef}, nil)
+func (c *Client) ListSwaps(ctx context.Context, customerRef string, before ...string) (Result, error) {
+	return c.Request(ctx, "GET", "/v1/connect/swaps", page(customerRef, before), nil)
 }
 
 // SubmitSwapDeposit: names the transaction that paid (`txHash`). Optional.
@@ -226,8 +235,8 @@ func (c *Client) GetBill(ctx context.Context, id string) (Result, error) {
 }
 
 // ListBills: your bills.
-func (c *Client) ListBills(ctx context.Context, customerRef string) (Result, error) {
-	return c.Request(ctx, "GET", "/v1/connect/bills", Params{"customerRef": customerRef}, nil)
+func (c *Client) ListBills(ctx context.Context, customerRef string, before ...string) (Result, error) {
+	return c.Request(ctx, "GET", "/v1/connect/bills", page(customerRef, before), nil)
 }
 
 // CancelBill: stops a bill nobody has paid.
@@ -246,8 +255,8 @@ func (c *Client) GetSchedule(ctx context.Context, id string) (Result, error) {
 }
 
 // ListSchedules: your schedules.
-func (c *Client) ListSchedules(ctx context.Context, customerRef string) (Result, error) {
-	return c.Request(ctx, "GET", "/v1/connect/schedules", Params{"customerRef": customerRef}, nil)
+func (c *Client) ListSchedules(ctx context.Context, customerRef string, before ...string) (Result, error) {
+	return c.Request(ctx, "GET", "/v1/connect/schedules", page(customerRef, before), nil)
 }
 
 // CancelSchedule: stops a schedule: no more payments go out.
@@ -301,8 +310,8 @@ func (c *Client) GetNairaOrder(ctx context.Context, id string) (Result, error) {
 }
 
 // ListNairaOrders: your naira orders.
-func (c *Client) ListNairaOrders(ctx context.Context, customerRef string) (Result, error) {
-	return c.Request(ctx, "GET", "/v1/connect/naira/orders", Params{"customerRef": customerRef}, nil)
+func (c *Client) ListNairaOrders(ctx context.Context, customerRef string, before ...string) (Result, error) {
+	return c.Request(ctx, "GET", "/v1/connect/naira/orders", page(customerRef, before), nil)
 }
 
 // NairaBanks: banks Klyro can pay out to.
@@ -341,8 +350,8 @@ func (c *Client) CancelNairaPayout(ctx context.Context, id string, body Params) 
 }
 
 // ListNairaPayouts: your naira payouts.
-func (c *Client) ListNairaPayouts(ctx context.Context, customerRef string) (Result, error) {
-	return c.Request(ctx, "GET", "/v1/connect/naira/payouts", Params{"customerRef": customerRef}, nil)
+func (c *Client) ListNairaPayouts(ctx context.Context, customerRef string, before ...string) (Result, error) {
+	return c.Request(ctx, "GET", "/v1/connect/naira/payouts", page(customerRef, before), nil)
 }
 
 // VerifyMessage: checks a message signed with a Klyro account's passkey.

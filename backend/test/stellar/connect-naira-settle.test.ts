@@ -3,7 +3,8 @@
  * app hears `delivered` once and only when the money has arrived, on Sui, through the bridge, or back on Stellar.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Keypair } from '@stellar/stellar-sdk'
+import { randomBytes } from 'node:crypto'
+import { Keypair, StrKey } from '@stellar/stellar-sdk'
 import { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519'
 import { closeCtx, testCtx } from '../helpers'
 import type { Ctx } from '../../src/configuration/context'
@@ -13,6 +14,8 @@ const client = { getBalance: vi.fn(), getTransaction: vi.fn(), executeTransactio
 const net = { name: 'mainnet', client, sponsor: new Ed25519Keypair(), usdc: SUI_USDC }
 const buildTransfer = vi.fn()
 const pay = vi.fn()
+const memo = vi.fn()
+vi.mock('../../src/service/stellar/memo-required', async (orig) => ({ ...(await orig<typeof import('../../src/service/stellar/memo-required')>()), memoRequired: (...a: unknown[]) => memo(...a) }))
 vi.mock('../../src/gateway/sui', async (orig) => ({ ...(await orig<typeof import('../../src/gateway/sui')>()), suiNet: () => net, buildTransfer: (...a: unknown[]) => buildTransfer(...a) }))
 vi.mock('@mysten/sui/transactions', async (orig) => ({ ...(await orig<typeof import('@mysten/sui/transactions')>()), Transaction: { from: () => ({ getDigest: async () => 'suiDigest1' }) } }))
 vi.mock('../../src/service/stellar/core', async (orig) => ({ ...(await orig<typeof import('../../src/service/stellar/core')>()), paymasterTransfer: (...a: unknown[]) => pay(...a) }))
@@ -117,6 +120,7 @@ beforeEach(() => {
   bridge = { status: 'PROCESSING' }
   route = true
   vi.clearAllMocks()
+  memo.mockResolvedValue({})
   pay.mockImplementation(async () => ({ hash: `paid-${++n}`, ledger: 1, feeCharged: '0' }))
   buildTransfer.mockResolvedValue(new Uint8Array([1, 2, 3]))
   client.getTransaction.mockRejectedValue(new Error('not found'))
@@ -190,6 +194,13 @@ describe('choosing where a naira order is delivered', () => {
     expect(await code({ chain: 'stellar', address: SUI })).toBe('bad_address')
     expect(await code({ chain: 'stellar', address: held(stellarNet(ctx)!).USDC.contract })).toBe('bad_address')
     expect(await code({ chain: 'stellar', asset: 'XLM', address: CUSTOMER })).toBe('unsupported_settlement')
+    // A contract nobody here knows could never spend it; an exchange address would lose it without a memo.
+    expect(await code({ chain: 'stellar', address: StrKey.encodeContract(randomBytes(32)) })).toBe('bad_address')
+    trust = [{ asset_code: 'USDC', asset_issuer: stellarNet(ctx)!.usdcIssuer }]
+    memo.mockResolvedValueOnce({ [CUSTOMER]: 'Test Exchange' })
+    const ex = await order({ chain: 'stellar', address: CUSTOMER })
+    expect([ex.status, ex.json.code]).toEqual([400, 'bad_address'])
+    expect(ex.json.error).toContain('Test Exchange')
     expect(asked).toEqual([])
   })
 

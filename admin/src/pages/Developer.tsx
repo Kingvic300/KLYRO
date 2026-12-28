@@ -352,7 +352,7 @@ function Wallets({ owner, many }: { owner: string; many: boolean }) {
 function AppCard({ a, owner, changed }: { a: App; owner: string; changed: () => void }) {
   const { role } = useAdmin()
   const revoke = async () => {
-    if (!(await confirm({ title: `Revoke ${a.name}’s key?`, body: 'Every call from this app fails from now on. The developer has to make a new app to come back.', action: 'Revoke key', danger: true }))) return
+    if (!(await confirm({ title: `Revoke ${a.name}’s key?`, body: 'Every call from this app fails from now on. The developer has to make a new app to come back. Orders already open still finish, and the app still hears about them.', action: 'Revoke key', danger: true }))) return
     await api.revokeApp(a.id).then(() => (toast.ok('Key revoked.'), changed()), (e: Error) => toast.bad(e.message))
   }
   const did = a.usage.filter((u) => u.metric !== 'call' && u.count)

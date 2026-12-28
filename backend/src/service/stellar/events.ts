@@ -4,7 +4,7 @@ import { mails } from '../email/messages'
 
 /** Events worth an email to the wallet's verified address: someone may be in the account. */
 const ALERT = (e: { kind: string; title: string; status?: string }) =>
-  e.status !== 'failed' && (e.kind === 'device' || e.kind === 'recovery' || e.kind === 'lock' || (e.kind === 'sign_in' && e.title !== 'Signed in'))
+  e.status !== 'failed' && (e.kind === 'device' || e.kind === 'recovery' || e.kind === 'lock' || e.kind === 'app_payout_address' || (e.kind === 'sign_in' && e.title !== 'Signed in'))
 
 async function alert(ctx: Ctx, e: { address: string; title: string }) {
   if (!ctx.email) return

@@ -28,6 +28,7 @@ import { refundToWallet } from './deposits'
 import { fromUnits, toUnits } from './actions'
 import { stellarNet, tokens, type StellarDeployment } from './net'
 import { event } from './events'
+import { tellApp } from '../connect/notify'
 
 type Status = 'awaiting_deposit' | 'deposited' | 'processing' | 'success' | 'refund_due' | 'refunding' | 'refunded' | 'failed' | 'expired'
 const FINAL = new Set<Status>(['success', 'refunded', 'failed', 'expired'])
@@ -155,10 +156,7 @@ export function viaAppCashout(o: Record<string, any>) {
 export async function notifyVia(ctx: Ctx, o: Record<string, any>) {
   if (!o?.via_app_id) return
   try {
-    const { rows } = await ctx.db.query('select webhook_url, webhook_secret from dev_apps where id = $1 and revoked_at is null', [o.via_app_id])
-    if (!rows[0]?.webhook_url) return
-    const { enqueueWebhook } = await import('./webhooks')
-    await enqueueWebhook(ctx, rows[0].webhook_url, rows[0].webhook_secret, `cashout.${o.status}`, viaAppCashout(o))
+    await tellApp(ctx, ctx.db, o.via_app_id, `cashout.${o.status}`, viaAppCashout(o))
   } catch (e) {
     ctx.log.warn({ order: o.id, err: (e as Error).message }, 'cashout webhook enqueue failed')
   }
@@ -166,10 +164,7 @@ export async function notifyVia(ctx: Ctx, o: Record<string, any>) {
 
 /** Tells a Connect app its payout changed (signed webhook, retried by the webhook worker). */
 async function notifyApp(ctx: Ctx, o: Record<string, any>) {
-  const { rows } = await ctx.db.query('select webhook_url, webhook_secret from dev_apps where id = $1 and revoked_at is null', [o.app_id])
-  if (!rows[0]?.webhook_url) return
-  const { enqueueWebhook } = await import('./webhooks')
-  await enqueueWebhook(ctx, rows[0].webhook_url, rows[0].webhook_secret, `naira.payout.${shownStatus(o)}`, appPayout(o))
+  await tellApp(ctx, ctx.db, o.app_id, `naira.payout.${shownStatus(o)}`, appPayout(o))
 }
 
 /** Tells whichever app a cash-out belongs to. Never throws. */
@@ -391,6 +386,7 @@ async function refundLapsed(ctx: Ctx, requestId: string) {
     const sent = await refundToWallet(ctx, n, tokens(n).USDC.contract, o.paid_by, toUnits(o.paid_amount), await track(ctx, `cashout-lapsed:${o.id}`))
     const up = await ctx.db.query(`update cashout_orders set status = 'refunded', refund_amount = $2, refund_tx = $3, error = 'Paid after the cash-out timed out; refunded.', updated_at = now() where id = $1 returning *`, [o.id, o.paid_amount, sent.hash])
     await event(ctx, { address: o.paid_by, kind: 'cashout', title: `Cash-out timed out: ${o.paid_amount} USDC refunded`, detail: { orderId: o.id }, txHash: sent.hash, status: 'failed' })
+    await tellOrder(ctx, up.rows[0])
     return up.rows[0]
   } catch (e) {
     // Unknown whether it went out: healTick finds out before anything is sent again.
@@ -426,7 +422,10 @@ export async function cashoutTick(ctx: Ctx) {
         and not exists (select 1 from payment_requests p where p.id = c.request_id and p.status in ('paid', 'pending'))`,
   )
   const { rows } = await ctx.db.query(
-    `select * from cashout_orders where status in ('deposited', 'processing', 'refund_due') or (status = 'refunding' and refund_tx is null) or (status = 'awaiting_deposit' and deadline < now() and bridge_in_id is null) order by updated_at limit 20`,
+    // Whoever waited longest since the last look goes first, so many open orders can't hide one another.
+    `update cashout_orders set checked_at = now() where id in (
+       select id from cashout_orders where status in ('deposited', 'processing', 'refund_due') or (status = 'refunding' and refund_tx is null) or (status = 'awaiting_deposit' and deadline < now() and bridge_in_id is null)
+        order by checked_at nulls first, updated_at limit 20) returning *`,
   )
   for (const o of rows) await refresh(ctx, o).catch((e) => ctx.log.warn({ order: o.id, err: (e as Error).message }, 'cash-out refresh failed'))
   // No refund a day after a failure: nothing was deposited (or a person must look). Stop watching.

@@ -11,7 +11,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 C = '/v1/connect'
 
-# name, HTTP method, path ({x} is a path argument), 'body' | 'query' | 'filter' (one optional customerRef) | None, what it does
+# name, HTTP method, path ({x} is a path argument), 'body' | 'query' | 'filter' (optional customerRef, and `before` for the next page) | None, what it does
 CALLS = [
     ('create_payment_request', 'POST', f'{C}/payment-requests', 'body', 'Asks someone with a Klyro account for USDC or XLM. Send them to `url`.'),
     ('get_payment_request', 'GET', f'{C}/payment-requests/{{id}}', None, 'One payment request and whether it was paid.'),
@@ -87,9 +87,9 @@ def parts(path):
 
 def python(n, m, p, k, d):
     a = [snake(x) for x, v in parts(p) if v]
-    sig = a + {'body': ['body: dict'], 'query': ['query: dict'], 'filter': ['customer_ref: Optional[str] = None'], None: []}[k]
+    sig = a + {'body': ['body: dict'], 'query': ['query: dict'], 'filter': ['customer_ref: Optional[str] = None', 'before: Optional[str] = None'], None: []}[k]
     path = "f'" + ''.join('{_seg(' + snake(x) + ')}' if v else x for x, v in parts(p)) + "'" if a else f"'{p}'"
-    extra = {'body': ', body=body', 'query': ', query=query', 'filter': ", query={'customerRef': customer_ref}", None: ''}[k]
+    extra = {'body': ', body=body', 'query': ', query=query', 'filter': ", query={'customerRef': customer_ref, 'before': before}", None: ''}[k]
     return f"""    def {n}(self, {', '.join([*(x if ':' in x else x + ': str' for x in sig)])}) -> dict:
         \"\"\"{d}\"\"\"
         return self.request('{m}', {path}{extra})
@@ -98,9 +98,9 @@ def python(n, m, p, k, d):
 
 def go(n, m, p, k, d):
     a = [x for x, v in parts(p) if v]
-    sig = ['ctx context.Context', *(x + ' string' for x in a), *{'body': ['body Params'], 'query': ['query Params'], 'filter': ['customerRef string'], None: []}[k]]
+    sig = ['ctx context.Context', *(x + ' string' for x in a), *{'body': ['body Params'], 'query': ['query Params'], 'filter': ['customerRef string', 'before ...string'], None: []}[k]]
     path = '+'.join(f'url.PathEscape({x})' if v else f'"{x}"' for x, v in parts(p))
-    body, query = ('body' if k == 'body' else 'nil'), {'query': 'query', 'filter': 'Params{"customerRef": customerRef}'}.get(k, 'nil')
+    body, query = ('body' if k == 'body' else 'nil'), {'query': 'query', 'filter': 'page(customerRef, before)'}.get(k, 'nil')
     return f"""// {pascal(n)}: {d[0].lower() + d[1:] if not d.startswith(('Klyro',)) else d}
 func (c *Client) {pascal(n)}({', '.join(sig)}) (Result, error) {{
 	return c.Request(ctx, "{m}", {path}, {query}, {body})
@@ -110,9 +110,9 @@ func (c *Client) {pascal(n)}({', '.join(sig)}) (Result, error) {{
 
 def php(n, m, p, k, d):
     a = [x for x, v in parts(p) if v]
-    sig = [*('string $' + x for x in a), *{'body': ['array $body'], 'query': ['array $query'], 'filter': ['?string $customerRef = null'], None: []}[k]]
+    sig = [*('string $' + x for x in a), *{'body': ['array $body'], 'query': ['array $query'], 'filter': ['?string $customerRef = null', '?string $before = null'], None: []}[k]]
     path = ' . '.join(f'rawurlencode(${x})' if v else f"'{x}'" for x, v in parts(p))
-    extra = {'body': ', [], $body', 'query': ', $query', 'filter': ", ['customerRef' => $customerRef]", None: ''}[k]
+    extra = {'body': ', [], $body', 'query': ', $query', 'filter': ", ['customerRef' => $customerRef, 'before' => $before]", None: ''}[k]
     return f"""    /** {d} */
     public function {camel(n)}({', '.join(sig)}): array
     {{
@@ -123,9 +123,9 @@ def php(n, m, p, k, d):
 
 def ruby(n, m, p, k, d):
     a = [snake(x) for x, v in parts(p) if v]
-    sig = a + {'body': ['body'], 'query': ['query'], 'filter': ['customer_ref = nil'], None: []}[k]
+    sig = a + {'body': ['body'], 'query': ['query'], 'filter': ['customer_ref = nil', 'before = nil'], None: []}[k]
     path = '"' + ''.join('#{seg(' + snake(x) + ')}' if v else x for x, v in parts(p)) + '"' if a else f"'{p}'"
-    extra = {'body': ', body: body', 'query': ', query: query', 'filter': ", query: { 'customerRef' => customer_ref }", None: ''}[k]
+    extra = {'body': ', body: body', 'query': ', query: query', 'filter': ", query: { 'customerRef' => customer_ref, 'before' => before }", None: ''}[k]
     return f"""    # {d}
     def {n}{'(' + ', '.join(sig) + ')' if sig else ''}
       request('{m}', {path}{extra})
@@ -146,15 +146,15 @@ def java(n, m, p, k, d):
     if k == 'query':
         return one(['Map<String, ?> query'], 'query', 'null')
     if k == 'filter':
-        return one([], 'null', 'null') + '\n' + one(['String customerRef'], 'Map.of("customerRef", customerRef)', 'null', d[:-1] + ' for one of your users.')
+        return one([], 'null', 'null') + '\n' + one(['String customerRef'], 'Map.of("customerRef", customerRef)', 'null', d[:-1] + ' for one of your users.') + '\n' + one(['String customerRef', 'String before'], 'page(customerRef, before)', 'null', d[:-1] + ', the next page: `before` is the id of the last one you have. `customerRef` may be null.')
     return one([], 'null', 'null')
 
 
 def dotnet(n, m, p, k, d):
     a = [x for x, v in parts(p) if v]
-    sig = [*('string ' + x for x in a), *{'body': ['object body'], 'query': ['IDictionary<string, string?> query'], 'filter': ['string? customerRef = null'], None: []}[k], 'CancellationToken cancel = default']
+    sig = [*('string ' + x for x in a), *{'body': ['object body'], 'query': ['IDictionary<string, string?> query'], 'filter': ['string? customerRef = null', 'string? before = null'], None: []}[k], 'CancellationToken cancel = default']
     path = '$"' + ''.join('{Seg(' + x + ')}' if v else x for x, v in parts(p)) + '"' if a else f'"{p}"'
-    q = {'query': 'query', 'filter': 'new Dictionary<string, string?> { ["customerRef"] = customerRef }'}.get(k, 'null')
+    q = {'query': 'query', 'filter': 'new Dictionary<string, string?> { ["customerRef"] = customerRef, ["before"] = before }'}.get(k, 'null')
     doc = d.replace('&', '&amp;').replace('<', '&lt;')
     return f"""    /// <summary>{doc}</summary>
     public Task<JsonObject> {pascal(n)}Async({', '.join(sig)}) =>

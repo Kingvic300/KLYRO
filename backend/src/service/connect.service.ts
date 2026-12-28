@@ -22,6 +22,7 @@ import { billsProvider, category, checkCustomer, findProduct } from './stellar/b
 import { readAccount } from './stellar/state'
 import { uncompressed } from './stellar/core'
 import { messageChallenge, meter } from './connect/connect'
+import { pageField, pageOf } from './connect/paging'
 import { publicRequest, type FeePaidBy } from './connect/amounts'
 import type { DevApp } from './connect/connect'
 
@@ -210,9 +211,9 @@ export class ConnectService {
   }
 
   async getSwaps(devApp: DevApp, query: Reader) {
-    const q = query(z.object({ customerRef: z.string().max(64).optional() }))
+    const q = query(pageField(100))
     await meter(this.ctx, devApp.id, 'read')
-    return { items: await listSwaps(this.ctx, devApp, q.customerRef) }
+    return listSwaps(this.ctx, devApp, q)
   }
 
   async postSwapsDeposit(id: string, devApp: DevApp, body: Reader) {
@@ -262,9 +263,9 @@ export class ConnectService {
   }
 
   async getBills(devApp: DevApp, query: Reader) {
-    const q = query(z.object({ customerRef: z.string().max(64).optional() }))
+    const q = query(pageField(100))
     await meter(this.ctx, devApp.id, 'read')
-    return { items: await listBills(this.ctx, devApp, q.customerRef) }
+    return listBills(this.ctx, devApp, q)
   }
 
   postBillsCancel(id: string, devApp: DevApp) {
@@ -289,9 +290,9 @@ export class ConnectService {
   }
 
   async getSchedules(devApp: DevApp, query: Reader) {
-    const q = query(z.object({ customerRef: z.string().max(64).optional() }))
+    const q = query(pageField(100))
     await meter(this.ctx, devApp.id, 'read')
-    return { items: await listSchedules(this.ctx, devApp, q.customerRef) }
+    return listSchedules(this.ctx, devApp, q)
   }
 
   async postSchedulesCancel(id: string, devApp: DevApp) {
@@ -325,7 +326,7 @@ export class ConnectService {
     const { nairaOn, linqRefFor, customerRefField } = helpers(ctx)
     const app = devApp
     await nairaOn()
-    await rateLimit(ctx.redis, `cnk:${app.id}`, 60, 3600)
+    await rateLimit(ctx.redis, `cnk:${app.id}`, 300, 3600)
     const i = body(z.object({
         customerRef: customerRefField,
         firstName: z.string().trim().min(1).max(60),
@@ -382,7 +383,7 @@ export class ConnectService {
     const mine = (await ctx.db.query('select coalesce(settlement_address, owner) as account from dev_apps where id = $1', [app.id])).rows[0] as { account: string }
     if (!i.settle) throw settleRequired()
     if (i.metadata && JSON.stringify(i.metadata).length > 2000) throw bad('metadata is limited to 2,000 characters.')
-    await rateLimit(ctx.redis, `cno:${app.id}`, 120, 3600)
+    await rateLimit(ctx.redis, `cno:${app.id}`, 600, 3600)
     const cust = (await ctx.db.query('select coalesce(shared_ref, linq_ref) as linq_ref, verified_at from connect_naira_customers where app_id = $1 and customer_ref = $2', [app.id, i.customerRef])).rows[0]
     if (!cust?.verified_at) throw new ApiError(400, 'customer_not_verified', 'Register and verify this customer first (POST /v1/connect/naira/customers).')
     const given = i.settle && !('to' in i.settle) ? i.settle : undefined
@@ -408,10 +409,9 @@ export class ConnectService {
 
   async getNairaOrders(devApp: DevApp, query: Reader) {
     const ctx = this.ctx
-    const app = devApp
-    const q = query(z.object({ customerRef: z.string().max(64).optional() }))
-    const { rows } = await ctx.db.query('select * from onramp_orders where app_id = $1 and ($2::text is null or app_customer_ref = $2) order by created_at desc limit 50', [app.id, q.customerRef ?? null])
-    return { items: await appOrders(ctx, rows) }
+    const q = query(pageField(50))
+    const { rows, before } = await pageOf(ctx, 'onramp_orders', devApp.id, q)
+    return { items: await appOrders(ctx, rows), before }
   }
 
   async getNairaBanks() {
@@ -427,7 +427,7 @@ export class ConnectService {
     const { payoutsOn, bankFields } = helpers(ctx)
     const app = devApp
     await payoutsOn()
-    await rateLimit(ctx.redis, `cvb:${app.id}`, 120, 3600)
+    await rateLimit(ctx.redis, `cvb:${app.id}`, 600, 3600)
     const i = body(z.object(bankFields))
     const { verifyBank } = await import('./stellar/cashout')
     await meter(ctx, app.id, 'read')
@@ -472,7 +472,7 @@ export class ConnectService {
     const prior = (await ctx.db.query('select * from cashout_orders where app_id = $1 and idempotency_key = $2', [app.id, i.idempotencyKey])).rows[0]
     if (prior) return ({ payout: appPayout(prior), deposit: prior.bridge_in_id ? await any.depositOf(ctx, prior) : deposit(prior), replayed: true })
     if (i.metadata && JSON.stringify(i.metadata).length > 2000) throw bad('metadata is limited to 2,000 characters.')
-    await rateLimit(ctx.redis, `cpo:${app.id}`, 120, 3600)
+    await rateLimit(ctx.redis, `cpo:${app.id}`, 600, 3600)
     const refundTo = (await ctx.db.query('select coalesce(settlement_address, owner) as s from dev_apps where id = $1', [app.id])).rows[0].s as string
     if (i.from && swapped) {
       if (!i.from.refundTo) throw bad('from.refundTo is needed: an address on that network, where the coin goes back if it cannot be swapped.')
@@ -620,11 +620,11 @@ export class ConnectService {
 
   async getKlyroPayouts(devApp: DevApp, query: Reader) {
     const ctx = this.ctx
-    const q = query(z.object({ customerRef: z.string().max(64).optional() }))
+    const q = query(pageField(50))
     const { publicPayout } = await import('./stellar/klyro-payouts')
-    const { rows } = await ctx.db.query('select * from klyro_payouts where app_id = $1 and ($2::text is null or customer_ref = $2) order by created_at desc limit 50', [devApp.id, q.customerRef ?? null])
+    const { rows, before } = await pageOf(ctx, 'klyro_payouts', devApp.id, q)
     await meter(ctx, devApp.id, 'read')
-    return { items: rows.map(publicPayout) }
+    return { items: rows.map(publicPayout), before }
   }
 
   /**
@@ -668,11 +668,10 @@ export class ConnectService {
 
   async getNairaPayouts(devApp: DevApp, query: Reader) {
     const ctx = this.ctx
-    const app = devApp
-    const q = query(z.object({ customerRef: z.string().max(64).optional() }))
-    const { rows } = await ctx.db.query('select * from cashout_orders where app_id = $1 and ($2::text is null or app_customer_ref = $2) order by created_at desc limit 50', [app.id, q.customerRef ?? null])
+    const q = query(pageField(50))
+    const { rows, before } = await pageOf(ctx, 'cashout_orders', devApp.id, q)
     const { appPayout } = await import('./stellar/cashout')
-    return { items: rows.map(appPayout) }
+    return { items: rows.map(appPayout), before }
   }
 
   /** Checks a message an account signed for this app in the popup. */

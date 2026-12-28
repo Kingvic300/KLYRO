@@ -121,8 +121,8 @@ public sealed class KlyroClient
         RequestAsync("GET", $"/v1/connect/payouts/klyro/{Seg(id)}", null, null, cancel);
 
     /// <summary>Your payouts to Klyro users.</summary>
-    public Task<JsonObject> ListKlyroPayoutsAsync(string? customerRef = null, CancellationToken cancel = default) =>
-        RequestAsync("GET", "/v1/connect/payouts/klyro", new Dictionary<string, string?> { ["customerRef"] = customerRef }, null, cancel);
+    public Task<JsonObject> ListKlyroPayoutsAsync(string? customerRef = null, string? before = null, CancellationToken cancel = default) =>
+        RequestAsync("GET", "/v1/connect/payouts/klyro", new Dictionary<string, string?> { ["customerRef"] = customerRef, ["before"] = before }, null, cancel);
 
     /// <summary>Every coin that can be swapped now.</summary>
     public Task<JsonObject> SwapAssetsAsync(CancellationToken cancel = default) =>
@@ -141,8 +141,8 @@ public sealed class KlyroClient
         RequestAsync("GET", $"/v1/connect/swaps/{Seg(id)}", null, null, cancel);
 
     /// <summary>Your swaps.</summary>
-    public Task<JsonObject> ListSwapsAsync(string? customerRef = null, CancellationToken cancel = default) =>
-        RequestAsync("GET", "/v1/connect/swaps", new Dictionary<string, string?> { ["customerRef"] = customerRef }, null, cancel);
+    public Task<JsonObject> ListSwapsAsync(string? customerRef = null, string? before = null, CancellationToken cancel = default) =>
+        RequestAsync("GET", "/v1/connect/swaps", new Dictionary<string, string?> { ["customerRef"] = customerRef, ["before"] = before }, null, cancel);
 
     /// <summary>Names the transaction that paid (`txHash`). Optional.</summary>
     public Task<JsonObject> SubmitSwapDepositAsync(string id, object body, CancellationToken cancel = default) =>
@@ -169,8 +169,8 @@ public sealed class KlyroClient
         RequestAsync("GET", $"/v1/connect/bills/{Seg(id)}", null, null, cancel);
 
     /// <summary>Your bills.</summary>
-    public Task<JsonObject> ListBillsAsync(string? customerRef = null, CancellationToken cancel = default) =>
-        RequestAsync("GET", "/v1/connect/bills", new Dictionary<string, string?> { ["customerRef"] = customerRef }, null, cancel);
+    public Task<JsonObject> ListBillsAsync(string? customerRef = null, string? before = null, CancellationToken cancel = default) =>
+        RequestAsync("GET", "/v1/connect/bills", new Dictionary<string, string?> { ["customerRef"] = customerRef, ["before"] = before }, null, cancel);
 
     /// <summary>Stops a bill nobody has paid.</summary>
     public Task<JsonObject> CancelBillAsync(string id, CancellationToken cancel = default) =>
@@ -185,8 +185,8 @@ public sealed class KlyroClient
         RequestAsync("GET", $"/v1/connect/schedules/{Seg(id)}", null, null, cancel);
 
     /// <summary>Your schedules.</summary>
-    public Task<JsonObject> ListSchedulesAsync(string? customerRef = null, CancellationToken cancel = default) =>
-        RequestAsync("GET", "/v1/connect/schedules", new Dictionary<string, string?> { ["customerRef"] = customerRef }, null, cancel);
+    public Task<JsonObject> ListSchedulesAsync(string? customerRef = null, string? before = null, CancellationToken cancel = default) =>
+        RequestAsync("GET", "/v1/connect/schedules", new Dictionary<string, string?> { ["customerRef"] = customerRef, ["before"] = before }, null, cancel);
 
     /// <summary>Stops a schedule: no more payments go out.</summary>
     public Task<JsonObject> CancelScheduleAsync(string id, CancellationToken cancel = default) =>
@@ -229,8 +229,8 @@ public sealed class KlyroClient
         RequestAsync("GET", $"/v1/connect/naira/orders/{Seg(id)}", null, null, cancel);
 
     /// <summary>Your naira orders.</summary>
-    public Task<JsonObject> ListNairaOrdersAsync(string? customerRef = null, CancellationToken cancel = default) =>
-        RequestAsync("GET", "/v1/connect/naira/orders", new Dictionary<string, string?> { ["customerRef"] = customerRef }, null, cancel);
+    public Task<JsonObject> ListNairaOrdersAsync(string? customerRef = null, string? before = null, CancellationToken cancel = default) =>
+        RequestAsync("GET", "/v1/connect/naira/orders", new Dictionary<string, string?> { ["customerRef"] = customerRef, ["before"] = before }, null, cancel);
 
     /// <summary>Banks Klyro can pay out to.</summary>
     public Task<JsonObject> NairaBanksAsync(CancellationToken cancel = default) =>
@@ -261,8 +261,8 @@ public sealed class KlyroClient
         RequestAsync("POST", $"/v1/connect/naira/payouts/{Seg(id)}/cancel", null, body, cancel);
 
     /// <summary>Your naira payouts.</summary>
-    public Task<JsonObject> ListNairaPayoutsAsync(string? customerRef = null, CancellationToken cancel = default) =>
-        RequestAsync("GET", "/v1/connect/naira/payouts", new Dictionary<string, string?> { ["customerRef"] = customerRef }, null, cancel);
+    public Task<JsonObject> ListNairaPayoutsAsync(string? customerRef = null, string? before = null, CancellationToken cancel = default) =>
+        RequestAsync("GET", "/v1/connect/naira/payouts", new Dictionary<string, string?> { ["customerRef"] = customerRef, ["before"] = before }, null, cancel);
 
     /// <summary>Checks a message signed with a Klyro account's passkey.</summary>
     public Task<JsonObject> VerifyMessageAsync(object body, CancellationToken cancel = default) =>

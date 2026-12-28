@@ -12,7 +12,10 @@ import { z } from 'zod'
 import type { Ctx } from '../../configuration/context'
 import { bad, unavailable } from '../../exception/errors'
 import { sha256 } from '../../utils/encoding'
-import { stellarNet } from '../stellar/net'
+import { findKlyroWallet } from '../stellar/klyro-payouts'
+import { memoRequired } from '../stellar/memo-required'
+import { stellarNet, tokens } from '../stellar/net'
+import { accountExists } from '../stellar/wallet'
 
 /**
  * What Klyro takes, always from inside the payment itself: a share of each payment to an app (below), and a share
@@ -65,6 +68,14 @@ export async function takesUsdc(ctx: Ctx, address: string): Promise<'yes' | 'no_
 
 /** Refuses an address USDC could not be paid to, before anyone relies on it. */
 export async function checkSettlement(ctx: Ctx, address: string) {
+  const n = stellarNet(ctx)
+  if (n && address.startsWith('C')) {
+    const ours = [n.factoryId, ...Object.values(tokens(n)).map((x) => x.contract)]
+    const known = !ours.includes(address) && ((await findKlyroWallet(ctx, n.name, address)) || (await accountExists(n, address)))
+    if (!known) throw bad('That is not a Stellar wallet that can hold USDC. Check the address.', 'bad_address')
+  }
+  const memo = n ? await memoRequired(ctx, n, [address]) : {}
+  if (address in memo) throw bad(`That address belongs to ${memo[address] || 'an exchange'} and needs a memo, which Klyro can't send. The money could be lost. Use a wallet address.`, 'bad_address')
   const t = await takesUsdc(ctx, address)
   if (t === 'no_account') throw bad('That Stellar account does not exist yet. Fund it and add a USDC trustline first.', 'no_trustline')
   if (t === 'no_trustline') throw bad('That account has no USDC trustline, so USDC payouts would fail. Add one first.', 'no_trustline')

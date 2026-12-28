@@ -93,13 +93,13 @@ Flow: verify the customer once, open an order, show the user the bank account an
 | GET /v1/connect/naira/customers/:customerRef | | `{ verified }` |
 | POST /v1/connect/naira/orders | `{ customerRef, amountNgn, idempotencyKey, settle, metadata? }` | `{ order }` with `payTo.bank`, `payTo.accountNumber`, `payTo.accountName`, `amountNgn`, `expiresAt` |
 | GET /v1/connect/naira/orders/:id | | The order and its latest status |
-| GET /v1/connect/naira/orders?customerRef= | | Your latest 50 orders, optionally for one user |
+| GET /v1/connect/naira/orders?customerRef=&before=&limit= | | `{ items, before }`: your orders, newest first, 50 at a time (see Lists) |
 
 - `customerRef` is your own ID for the user: letters, digits and `. _ : @ -`, up to 64 characters.
 - `metadata` is your JSON (up to 2,000 characters) and comes back in every webhook.
 - Show the user `order.amountNgn` exactly: it includes the provider's small naira fee.
 - **Say who gets the USDC, every time.** `settle` takes one of two shapes:
-  - `settle: { chain, asset, address }` pays that address. Use it when the USDC belongs to your user. `chain: "stellar"` works too: a G address with a USDC trustline (`400 no_trustline`) or a C address. An exchange address that needs a memo can't be used.
+  - `settle: { chain, asset, address }` pays that address. Use it when the USDC belongs to your user. `chain: "stellar"` works too: a G address with a USDC trustline (`400 no_trustline`) or a Klyro account's C address. An exchange address that needs a memo, or any other contract, is refused (`400 bad_address`).
   - `settle: { to: "app" }` pays your own settlement address. Use it only when the money is yours, such as for credits you sell. Your user receives nothing from Klyro.
   - Left out: `400 settle_required`, for every app. No order is opened.
   - Before you show the bank account, check that `order.settle.to`, `order.settle.chain` and `order.settle.address` are what you asked for.
@@ -125,7 +125,7 @@ Flow: verify the customer once, open an order, show the user the bank account an
 | POST /v1/connect/naira/payouts | `{ bankCode, accountNumber, idempotencyKey, customerRef?, metadata? }` plus one of `amountNgn` or `from: { chain, asset, amount, refundTo }` | `{ payout, deposit }` |
 | POST /v1/connect/naira/payouts/:id/cancel | | Calls off a payout opened with `from` whose coin was not sent |
 | GET /v1/connect/naira/payouts/:id | | The payout and its latest status |
-| GET /v1/connect/naira/payouts?customerRef= | | Your latest 50 payouts |
+| GET /v1/connect/naira/payouts?customerRef=&before=&limit= | | `{ items, before }`, 50 at a time |
 
 Two ways to pay for a payout. `amountNgn`: you name the naira and fund it with USDC on Stellar. `from`: you name a coin on any supported network and Klyro swaps it and pays the bank. Send one, not both.
 
@@ -343,7 +343,7 @@ export async function payKlyroWallet(treasury: Keypair, to: string, usdc: string
 | --- | --- | --- |
 | POST /v1/connect/payouts/klyro | `{ to, asset: "USDC" or "XLM", amount, idempotencyKey, customerRef?, metadata? }` | `{ payout, deposit, replayed }` |
 | GET /v1/connect/payouts/klyro/:id | | `{ payout, deposit }` (`deposit` only while it waits) |
-| GET /v1/connect/payouts/klyro?customerRef= | | Your latest 50 |
+| GET /v1/connect/payouts/klyro?customerRef=&before=&limit= | | `{ items, before }`, 50 at a time |
 
 - `to` is the user's Klyro wallet (C..., or M with its base) or Klyro username. Anything else answers `404` with code `not_klyro`.
 - Fund it: send exactly `deposit.amount` of `deposit.asset` on Stellar to `deposit.address` with `deposit.memo` as an ID memo (or to `deposit.muxed`, which carries the memo), before `deposit.expiresAt` (24 hours). A classic payment from your G account works.
@@ -362,7 +362,7 @@ Your user pays a one-time deposit address from any wallet; the coin they want ar
 | POST /v1/connect/swaps/quote | `{ from: { chain, asset }, to: { chain, asset, address }, amount, refundTo, slippageBps? }` | `{ quote }`. Opens nothing |
 | POST /v1/connect/swaps | The same, plus `idempotencyKey`, `customerRef?`, `metadata?` | `{ swap, replayed }` |
 | GET /v1/connect/swaps/:id | | `{ swap }` |
-| GET /v1/connect/swaps?customerRef= | | `{ items }`, your latest 100 |
+| GET /v1/connect/swaps?customerRef=&before=&limit= | | `{ items, before }`, 100 at a time |
 | POST /v1/connect/swaps/:id/deposit | `{ txHash }` | `{ swap }`. Optional: tells the network which transaction paid, so it need not look for it |
 | POST /v1/connect/swaps/:id/cancel | | `{ swap }`. Only before it is paid |
 
@@ -387,7 +387,7 @@ You open a bill and get two ways to pay it. The first one paid counts and closes
 | POST /v1/connect/bills/verify | `{ productId, customerId }` | `{ name }`, the name on a meter or smartcard. Show it before charging |
 | POST /v1/connect/bills | `{ productId, customerId, amountNgn?, idempotencyKey, customerRef?, metadata? }` | `{ bill, pay, deposit, replayed }` |
 | GET /v1/connect/bills/:id | | `{ bill, pay, deposit }`. `pay` and `deposit` are null once it is paid or closed |
-| GET /v1/connect/bills?customerRef= | | `{ items }`, your latest 100 |
+| GET /v1/connect/bills?customerRef=&before=&limit= | | `{ items, before }`, 100 at a time |
 | POST /v1/connect/bills/:id/cancel | | `{ bill }`. Only before it is paid |
 
 - Today only `airtime` has products: ₦100 to ₦50,000. An empty `items` means that category isn't on. Read the list; don't hard-code it.
@@ -406,7 +406,7 @@ Your server proposes a schedule, the person approves it once in the popup, and K
 | --- | --- | --- |
 | POST /v1/connect/schedules | `{ to, asset, amount, everySecs, payments, label, idempotencyKey, customerRef?, metadata? }` | `{ schedule, replayed }` |
 | GET /v1/connect/schedules/:id | | `{ schedule }` |
-| GET /v1/connect/schedules?customerRef= | | `{ items }`, your latest 100 |
+| GET /v1/connect/schedules?customerRef=&before=&limit= | | `{ items, before }`, 100 at a time |
 | POST /v1/connect/schedules/:id/cancel | | `{ schedule }`. No more payments go out |
 
 - `to` is the Stellar address that is paid (G... or C...; a G address needs the USDC trustline for USDC). `asset` is `USDC` or `XLM`. `everySecs` is at least 3600. `label` is what the person sees.
@@ -459,7 +459,9 @@ Klyro prices a transfer and returns unsigned transactions. The sender's own wall
 
 ## Webhooks
 
-Set an https webhook URL for the app in the console. The body is JSON `{ "event": "...", "data": { ... }, "sentAt": "<ISO time>" }`, with the headers `X-Klyro-Event` and `X-Klyro-Delivery` (a delivery ID; use it to ignore repeats). Failed deliveries are retried with backoff. Events:
+Set an https webhook URL for the app in the console. The body is JSON `{ "event": "...", "data": { ... }, "sentAt": "<ISO time>" }`, with the headers `X-Klyro-Event` and `X-Klyro-Delivery` (a delivery ID; use it to ignore repeats). Answer with a 2xx within 10 seconds. Anything else is a failure: Klyro tries again after 1, 2, 4 and up to 128 minutes, then every 4 hours, for about three days, and emails you after about 15 minutes of failures. The console lists what was sent and can send it again, with the same delivery ID. Webhooks can arrive late or out of order, so trust `data.status`, or read the order by its ID, and never move an order back. If you delete an app, or staff revoke it, webhooks for its open orders still arrive.
+
+Events:
 
 | Event | `data` |
 | --- | --- |
@@ -537,7 +539,7 @@ app.post('/klyro/webhook', express.raw({ type: 'application/json' }), (req, res)
 ## API keys
 
 - Each app has a full key (`klyro_live_...`) and can have a read-only key (`klyro_live_ro_...`), made in the console. The read-only key can only make GET calls (lookups and status reads); anything else answers `403 read_only_key`. Give services that should never create requests or payouts the read-only key.
-- Both are shown once. Rotating either stops the old one at once.
+- Both are shown once. Rotating either stops the old one at once. (The webhook secret is different: the console can show it again.)
 
 ## Rate limits
 
@@ -546,10 +548,10 @@ Per app, counted in fixed windows. Over a limit, the API answers `429` with code
 | What | Limit |
 | --- | --- |
 | All calls with an API key | 600 a minute |
-| POST /naira/customers | 60 an hour |
-| POST /naira/orders | 120 an hour |
-| POST /naira/verify-bank | 120 an hour |
-| POST /naira/payouts | 120 an hour |
+| POST /naira/customers | 300 an hour |
+| POST /naira/orders | 600 an hour |
+| POST /naira/verify-bank | 600 an hour |
+| POST /naira/payouts | 600 an hour |
 | POST /naira/payouts/quote | 1,200 an hour |
 | POST /payouts/klyro | 600 an hour |
 | POST /swaps/quote | 1,200 an hour |
@@ -558,6 +560,10 @@ Per app, counted in fixed windows. Over a limit, the API answers `429` with code
 | POST /schedules | 300 an hour |
 | GET /accounts/:address/balance | 1,200 an hour |
 | GET /accounts/:address/history | 600 an hour |
+
+## Lists
+
+Lists of naira orders, naira payouts, payouts to Klyro users, swaps, bills and schedules come newest first with a `before`. For the next page, send it back as `before` (it is the ID of the last item you got); null means there is no more. `limit` is 1 to 100.
 
 ## Errors
 
@@ -620,7 +626,8 @@ Popup errors (the promise rejects with `code`): `declined` (the user said no), `
 ## Changelog and brand
 
 - Dated changes to amounts, fees, fields and webhooks: https://klyro.usestakesync.xyz/changelog. Changes to amounts, fees or what a field means are announced there at least 30 days ahead; deprecated fields keep working for at least 90 days.
-- Latest (2026-12-28): a naira order must say who gets the USDC with `settle`: an address, or `{ to: "app" }`. Without it every app gets `400 settle_required`. `settle` also takes `chain: "stellar"`, and `order.settle.to` says `app` or `address`.
+- Latest (2026-12-28): webhooks are retried for three days and can be sent again from the console; lists have pages (`before`, `limit`); naira orders refuse exchange addresses that need a memo and unknown contracts; an app with open orders can't be deleted; higher hourly limits.
+- 2026-12-28: a naira order must say who gets the USDC with `settle`: an address, or `{ to: "app" }`. Without it every app gets `400 settle_required`. `settle` also takes `chain: "stellar"`, and `order.settle.to` says `app` or `address`.
 - 2026-12-28: a naira payout can be paid with any supported coin on any supported network: send `from` instead of `amountNgn`. New `GET /naira/payouts/networks`, `POST /naira/payouts/quote`, `POST /naira/payouts/:id/cancel`, status `converting`, error `payout_limit`. Payouts with `amountNgn` work as before.
 - 2026-12-26: swaps, any coin to any coin across networks (`/v1/connect/swaps`), with `swap.<status>` webhooks. Naira orders can be delivered on 15 other networks with `settle`; new `GET /naira/networks` and `GET /naira/quote`. `GET /naira/rate` answers at once with a rate up to about 30 seconds old; orders are still priced live. The docs and every public page answer AI assistants in plain text at the same address.
 - 2026-12-26: bills (`/bills`), schedules (`/schedules`), swaps out of a Klyro account, and balance and history of accounts shared with you (`/accounts/:address/balance`, `/history`).

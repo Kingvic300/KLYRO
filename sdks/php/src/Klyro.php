@@ -121,9 +121,9 @@ final class Klyro
     }
 
     /** Your payouts to Klyro users. */
-    public function listKlyroPayouts(?string $customerRef = null): array
+    public function listKlyroPayouts(?string $customerRef = null, ?string $before = null): array
     {
-        return $this->request('GET', '/v1/connect/payouts/klyro', ['customerRef' => $customerRef]);
+        return $this->request('GET', '/v1/connect/payouts/klyro', ['customerRef' => $customerRef, 'before' => $before]);
     }
 
     /** Every coin that can be swapped now. */
@@ -151,9 +151,9 @@ final class Klyro
     }
 
     /** Your swaps. */
-    public function listSwaps(?string $customerRef = null): array
+    public function listSwaps(?string $customerRef = null, ?string $before = null): array
     {
-        return $this->request('GET', '/v1/connect/swaps', ['customerRef' => $customerRef]);
+        return $this->request('GET', '/v1/connect/swaps', ['customerRef' => $customerRef, 'before' => $before]);
     }
 
     /** Names the transaction that paid (`txHash`). Optional. */
@@ -193,9 +193,9 @@ final class Klyro
     }
 
     /** Your bills. */
-    public function listBills(?string $customerRef = null): array
+    public function listBills(?string $customerRef = null, ?string $before = null): array
     {
-        return $this->request('GET', '/v1/connect/bills', ['customerRef' => $customerRef]);
+        return $this->request('GET', '/v1/connect/bills', ['customerRef' => $customerRef, 'before' => $before]);
     }
 
     /** Stops a bill nobody has paid. */
@@ -217,9 +217,9 @@ final class Klyro
     }
 
     /** Your schedules. */
-    public function listSchedules(?string $customerRef = null): array
+    public function listSchedules(?string $customerRef = null, ?string $before = null): array
     {
-        return $this->request('GET', '/v1/connect/schedules', ['customerRef' => $customerRef]);
+        return $this->request('GET', '/v1/connect/schedules', ['customerRef' => $customerRef, 'before' => $before]);
     }
 
     /** Stops a schedule: no more payments go out. */
@@ -283,9 +283,9 @@ final class Klyro
     }
 
     /** Your naira orders. */
-    public function listNairaOrders(?string $customerRef = null): array
+    public function listNairaOrders(?string $customerRef = null, ?string $before = null): array
     {
-        return $this->request('GET', '/v1/connect/naira/orders', ['customerRef' => $customerRef]);
+        return $this->request('GET', '/v1/connect/naira/orders', ['customerRef' => $customerRef, 'before' => $before]);
     }
 
     /** Banks Klyro can pay out to. */
@@ -331,9 +331,9 @@ final class Klyro
     }
 
     /** Your naira payouts. */
-    public function listNairaPayouts(?string $customerRef = null): array
+    public function listNairaPayouts(?string $customerRef = null, ?string $before = null): array
     {
-        return $this->request('GET', '/v1/connect/naira/payouts', ['customerRef' => $customerRef]);
+        return $this->request('GET', '/v1/connect/naira/payouts', ['customerRef' => $customerRef, 'before' => $before]);
     }
 
     /** Checks a message signed with a Klyro account's passkey. */

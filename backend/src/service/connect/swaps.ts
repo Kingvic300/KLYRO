@@ -28,6 +28,7 @@ import { memoRequired } from '../stellar/memo-required'
 import { stellarNet } from '../stellar/net'
 import type { DevApp } from './connect'
 import { tellApp } from './notify'
+import { pageOf, type Page } from './paging'
 import { checkAddress } from './naira-settle'
 
 type Row = Record<string, any>
@@ -331,9 +332,9 @@ export async function getSwap(ctx: Ctx, app: DevApp, id: string) {
   return publicSwap(await refreshSwap(ctx, o).catch(() => o))
 }
 
-export async function listSwaps(ctx: Ctx, app: DevApp, customerRef?: string) {
-  const { rows } = await ctx.db.query('select * from app_swaps where app_id = $1 and ($2::text is null or customer_ref = $2) order by created_at desc limit 100', [app.id, customerRef ?? null])
-  return rows.map(publicSwap)
+export async function listSwaps(ctx: Ctx, app: DevApp, q: Page) {
+  const { rows, before } = await pageOf(ctx, 'app_swaps', app.id, q)
+  return { items: rows.map(publicSwap), before }
 }
 
 /** Tells the bridge which transaction paid, so it need not look for it. Optional: it watches the network too. */

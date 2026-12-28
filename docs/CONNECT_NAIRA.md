@@ -95,7 +95,7 @@ Every order says so with `settle`. Klyro never guesses: an order without it is r
 | `{ chain, asset, address }` | That address. Use it when the USDC belongs to your user |
 | `{ to: 'app' }` | Your own settlement address. Use it when the money is yours. Your user gets nothing from Klyro |
 
-- On Stellar, `address` is a G address with a USDC trustline (`no_trustline` if it has none) or a C address. Don't use an exchange
+- On Stellar, `address` is a G address with a USDC trustline (`no_trustline` if it has none) or a Klyro account's C address. Don't use an exchange
   address that needs a memo.
 - Before you show the bank account, check that `order.settle.to`, `chain` and `address` are what you asked for.
 
@@ -155,7 +155,7 @@ naira at that moment's rate and pays the bank.
 ## Order statuses and webhooks
 
 Each change sends `naira.order.<status>`, signed in `X-Klyro-Signature` (`t=<unix>,v1=<hex HMAC-SHA256 of "t.body">`).
-Each event is retried with backoff if your endpoint fails.
+If your endpoint fails, each event is retried for about three days and you are emailed. The console lists them and can send one again.
 
 | Status | Meaning |
 | --- | --- |

@@ -7,7 +7,9 @@ import { Snippet } from '../../components/Snippet'
 import { toast } from '../../components/Toast'
 import { TokenLogo } from '../../components/TokenLogo'
 import { Button, CopyText, Field, Segmented, Skeleton, cx } from '../../components/ui'
+import { confirmed } from '../../lib/ids'
 import { devApps, myAddress, type DevApp, type DevBilling } from '../../lib/stellar'
+import { Deliveries } from './Deliveries'
 import { Fresh, type FreshKey } from './NewApp'
 import { FIRST_CALL, type Usage } from './Overview'
 import { UsageChart, type Metric } from './UsageChart'
@@ -49,7 +51,8 @@ export function AppPage(p: Props) {
 function One({ app, tab, usage, billing, fresh, setFresh, onChange }: Props & { app: DevApp; tab: string }) {
   const save = async (body: Parameters<typeof devApps.update>[2], said = 'Saved', more?: string) => {
     try {
-      await devApps.update(myAddress()!, app.id, body)
+      // Changing where the money goes asks for the passkey again.
+      await confirmed((address) => devApps.update(address, app.id, body))
       toast.success(said, more)
       onChange()
       return true
@@ -167,11 +170,13 @@ function Use({ app, usage }: { app: DevApp; usage: Usage | null }) {
 const EVENTS = [
   ['payment.confirmed', 'A payment request was paid'],
   ['payment.refunded', 'A refund was delivered'],
-  ['naira.order.delivered', 'The USDC from a bank transfer reached you'],
+  ['naira.order.<status>', 'A naira order changed. delivered means the USDC has arrived'],
   ['naira.payout.<status>', 'A bank payout changed'],
   ['klyro.payout.<status>', 'A payout to a Klyro user changed'],
   ['cashout.<status>', 'A cash-out from your popup changed'],
   ['swap.<status>', 'A swap you opened changed'],
+  ['bill.<status>', 'A bill you opened changed'],
+  ['schedule.<event>', 'A repeating payment was approved, paid, failed or ended'],
 ]
 
 function Webhooks({ app, save }: { app: DevApp; save: Save }) {
@@ -193,7 +198,7 @@ function Webhooks({ app, save }: { app: DevApp; save: Save }) {
   }
   return (
     <>
-      <Setting title="Where Klyro calls" text="An https address on your server. Klyro tries again if it doesn't answer.">
+      <Setting title="Where Klyro calls" text="An https address on your server. If it doesn't answer, Klyro keeps trying for three days and emails you.">
         <form
           onSubmit={async (e) => {
             e.preventDefault()
@@ -218,6 +223,9 @@ function Webhooks({ app, save }: { app: DevApp; save: Save }) {
         >
           {secret ? <CopyText value={secret} className="max-w-full text-[15px]" /> : <span className="font-mono text-[15px]">whsec_••••••••</span>}
         </Line>
+      </Setting>
+      <Setting title="Sent to your server" text="Newest first. Fixed your server? Send the failed ones again.">
+        <Deliveries app={app} />
       </Setting>
       <Setting title="What you get" text={<>Each call holds the event and its data. <a href="/docs/webhooks" target="_blank" rel="noreferrer" className="font-medium text-fg underline decoration-line-strong underline-offset-4">How to check the signature</a></>}>
         <dl className="divide-y divide-line border-y border-line">
@@ -311,7 +319,7 @@ function Payments({ app, billing, save }: { app: DevApp; billing: DevBilling; sa
           })}
         </div>
       </Setting>
-      <Setting title="Where naira payments go" text="People pay in naira. You receive USDC on Stellar at this address.">
+      <Setting title="Where your own money goes" text={<>USDC comes here from naira orders with <code className="font-mono text-sm">settle: {'{'} to: 'app' {'}'}</code>, and when Klyro can't deliver or pay out and sends the money back. An order that names a customer's address pays them, not you.</>}>
         <form
           className="flex flex-col gap-3 sm:flex-row sm:items-end"
           onSubmit={async (e) => {
@@ -324,7 +332,7 @@ function Payments({ app, billing, save }: { app: DevApp; billing: DevBilling; sa
           <Field label="Stellar address" placeholder="Your Klyro account" value={to} onChange={(e) => setTo(e.target.value.trim())} className="flex-1 [&_input]:font-mono" />
           <Button type="submit" variant="primary" className="h-11.5 px-6" busy={busy} disabled={busy || next === (mine ? null : app.settlementAddress)}>Save</Button>
         </form>
-        <p className="mt-2 text-sm text-dim">{mine ? 'Now: your own Klyro account.' : 'Clear it to use your own Klyro account.'} A G… address needs a USDC trustline first.</p>
+        <p className="mt-2 text-sm text-dim">{mine ? 'Now: your own Klyro account.' : 'Clear it to use your own Klyro account.'} A G… address needs a USDC trustline first. We ask for your passkey, and email you when it changes.</p>
       </Setting>
     </>
   )

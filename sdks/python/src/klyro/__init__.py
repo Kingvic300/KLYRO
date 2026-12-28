@@ -104,9 +104,9 @@ class Klyro:
         """One payout to a Klyro user."""
         return self.request('GET', f'/v1/connect/payouts/klyro/{_seg(id)}')
 
-    def list_klyro_payouts(self, customer_ref: Optional[str] = None) -> dict:
+    def list_klyro_payouts(self, customer_ref: Optional[str] = None, before: Optional[str] = None) -> dict:
         """Your payouts to Klyro users."""
-        return self.request('GET', '/v1/connect/payouts/klyro', query={'customerRef': customer_ref})
+        return self.request('GET', '/v1/connect/payouts/klyro', query={'customerRef': customer_ref, 'before': before})
 
     def swap_assets(self) -> dict:
         """Every coin that can be swapped now."""
@@ -124,9 +124,9 @@ class Klyro:
         """One swap."""
         return self.request('GET', f'/v1/connect/swaps/{_seg(id)}')
 
-    def list_swaps(self, customer_ref: Optional[str] = None) -> dict:
+    def list_swaps(self, customer_ref: Optional[str] = None, before: Optional[str] = None) -> dict:
         """Your swaps."""
-        return self.request('GET', '/v1/connect/swaps', query={'customerRef': customer_ref})
+        return self.request('GET', '/v1/connect/swaps', query={'customerRef': customer_ref, 'before': before})
 
     def submit_swap_deposit(self, id: str, body: dict) -> dict:
         """Names the transaction that paid (`txHash`). Optional."""
@@ -152,9 +152,9 @@ class Klyro:
         """One bill, with its ways to pay while it is open."""
         return self.request('GET', f'/v1/connect/bills/{_seg(id)}')
 
-    def list_bills(self, customer_ref: Optional[str] = None) -> dict:
+    def list_bills(self, customer_ref: Optional[str] = None, before: Optional[str] = None) -> dict:
         """Your bills."""
-        return self.request('GET', '/v1/connect/bills', query={'customerRef': customer_ref})
+        return self.request('GET', '/v1/connect/bills', query={'customerRef': customer_ref, 'before': before})
 
     def cancel_bill(self, id: str) -> dict:
         """Stops a bill nobody has paid."""
@@ -168,9 +168,9 @@ class Klyro:
         """One schedule and what it has paid."""
         return self.request('GET', f'/v1/connect/schedules/{_seg(id)}')
 
-    def list_schedules(self, customer_ref: Optional[str] = None) -> dict:
+    def list_schedules(self, customer_ref: Optional[str] = None, before: Optional[str] = None) -> dict:
         """Your schedules."""
-        return self.request('GET', '/v1/connect/schedules', query={'customerRef': customer_ref})
+        return self.request('GET', '/v1/connect/schedules', query={'customerRef': customer_ref, 'before': before})
 
     def cancel_schedule(self, id: str) -> dict:
         """Stops a schedule: no more payments go out."""
@@ -212,9 +212,9 @@ class Klyro:
         """One naira order."""
         return self.request('GET', f'/v1/connect/naira/orders/{_seg(id)}')
 
-    def list_naira_orders(self, customer_ref: Optional[str] = None) -> dict:
+    def list_naira_orders(self, customer_ref: Optional[str] = None, before: Optional[str] = None) -> dict:
         """Your naira orders."""
-        return self.request('GET', '/v1/connect/naira/orders', query={'customerRef': customer_ref})
+        return self.request('GET', '/v1/connect/naira/orders', query={'customerRef': customer_ref, 'before': before})
 
     def naira_banks(self) -> dict:
         """Banks Klyro can pay out to."""
@@ -244,9 +244,9 @@ class Klyro:
         """Calls off a payout opened with `from` whose coin was not sent. Send an empty body."""
         return self.request('POST', f'/v1/connect/naira/payouts/{_seg(id)}/cancel', body=body)
 
-    def list_naira_payouts(self, customer_ref: Optional[str] = None) -> dict:
+    def list_naira_payouts(self, customer_ref: Optional[str] = None, before: Optional[str] = None) -> dict:
         """Your naira payouts."""
-        return self.request('GET', '/v1/connect/naira/payouts', query={'customerRef': customer_ref})
+        return self.request('GET', '/v1/connect/naira/payouts', query={'customerRef': customer_ref, 'before': before})
 
     def verify_message(self, body: dict) -> dict:
         """Checks a message signed with a Klyro account's passkey."""

@@ -7,9 +7,27 @@ import type { Ctx } from '../configuration/context'
 import { ApiError, bad, notFound } from '../exception/errors'
 import { rateLimit } from '../utils/ratelimit'
 import { randomToken } from '../utils/encoding'
+import { assertConfirmed } from './auth/confirmed'
 import { stellarAddress } from './stellar/actions'
+import { event } from './stellar/events'
 import { safeWebhookUrl } from './stellar/webhooks'
+import { listDeliveries, sendAgain } from './connect/deliveries'
 import { PRICING, checkSettlement, hashKey, monthCalls, monthTransactions, origin, TX_METRICS } from './connect/connect'
+
+/** Orders that may still move somebody's money, or be paid any minute. */
+async function openOrders(ctx: Ctx, id: string) {
+  const { rows } = await ctx.db.query(
+    `select (select count(*) from onramp_orders where app_id = $1 and (status in ('processing', 'received', 'refunding') or (status = 'awaiting_payment' and expires_at > now() - interval '30 minutes')
+                or (status = 'delivered' and dest_asset is not null and app_final_at is null and updated_at > now() - interval '3 days')))
+          + (select count(*) from cashout_orders where app_id = $1 and status in ('awaiting_deposit', 'deposited', 'processing', 'refund_due', 'refunding'))
+          + (select count(*) from klyro_payouts where app_id = $1 and (status = 'delivering' or (status = 'awaiting_deposit' and expires_at > now())))
+          + (select count(*) from bill_orders where app_id = $1 and (status in ('paid', 'failed') or (status = 'awaiting_payment' and expires_at > now())))
+          + (select count(*) from app_swaps where app_id = $1 and status in ('awaiting_deposit', 'processing', 'incomplete'))
+          + (select count(*) from app_schedules where app_id = $1 and (status = 'active' or (status = 'awaiting_approval' and approve_by > now()))) as n`,
+    [id],
+  )
+  return Number(rows[0].n)
+}
 
 /** Helpers shared by this service's routes. */
 const helpers = (ctx: Ctx) => {
@@ -49,14 +67,19 @@ export class DevAppsService {
     return { id, apiKey: key, webhookSecret: secret }
   }
 
-  async putAccountsByAddressAppsById(id: string, wallet: string, body: Reader) {
+  async putAccountsByAddressAppsById(id: string, wallet: string, authorization: string | undefined, body: Reader) {
     const ctx = this.ctx
     const { own } = helpers(ctx)
     const a = await own(id, wallet)
     const i = body(z.object({ name: z.string().trim().min(2).max(60).optional(), origins: z.array(origin).max(10).optional(), webhookUrl: z.string().url().max(500).nullable().optional(), settlementAddress: stellarAddress.nullable().optional(), feePaidBy: z.enum(['merchant', 'payer']).optional() }))
     if (i.webhookUrl && !safeWebhookUrl(ctx, i.webhookUrl)) throw bad('Webhook URLs must be https and not point at a private address.')
-    if (i.settlementAddress) await checkSettlement(ctx, i.settlementAddress)
-    if (i.settlementAddress !== undefined) await ctx.db.query('update dev_apps set settlement_address = $2 where id = $1', [a.id, i.settlementAddress])
+    if (i.settlementAddress !== undefined && i.settlementAddress !== a.settlement_address) {
+      // Money follows this address, so an old sign-in is not enough: the passkey must have been used just now.
+      await assertConfirmed(ctx, authorization)
+      if (i.settlementAddress) await checkSettlement(ctx, i.settlementAddress)
+      await ctx.db.query('update dev_apps set settlement_address = $2 where id = $1', [a.id, i.settlementAddress])
+      await event(ctx, { address: wallet, kind: 'app_payout_address', title: `Payout address changed for ${a.name}`, detail: { app: a.id, from: a.settlement_address, to: i.settlementAddress } })
+    }
     if (i.feePaidBy) await ctx.db.query('update dev_apps set fee_paid_by = $2 where id = $1', [a.id, i.feePaidBy])
     await ctx.db.query('update dev_apps set name = coalesce($2, name), origins = coalesce($3, origins), webhook_url = case when $5 then $4 else webhook_url end where id = $1', [
       a.id,
@@ -65,6 +88,8 @@ export class DevAppsService {
       i.webhookUrl ?? null,
       i.webhookUrl !== undefined,
     ])
+    // Webhooks that have not got through yet follow the new address.
+    if (i.webhookUrl) await ctx.db.query(`update webhook_deliveries set url = $2 where app_id = $1 and status <> 'delivered' and url <> $2`, [a.id, i.webhookUrl])
     return { ok: true }
   }
 
@@ -108,7 +133,7 @@ export class DevAppsService {
     const secret = `whsec_${randomToken(24)}`
     await ctx.db.query('update dev_apps set webhook_secret = $2 where id = $1', [a.id, secret])
     await ctx.db.query(`update payment_requests set webhook_secret = $2 where app_id = $1 and webhook_secret is not null and status in ('open', 'pending')`, [a.id, secret])
-    await ctx.db.query(`update webhook_deliveries set secret = $2 where secret = $1 and status = 'pending'`, [a.webhook_secret, secret])
+    await ctx.db.query(`update webhook_deliveries set secret = $2 where secret = $1 and status <> 'delivered'`, [a.webhook_secret, secret])
     return { webhookSecret: secret }
   }
 
@@ -116,8 +141,26 @@ export class DevAppsService {
     const ctx = this.ctx
     const { own } = helpers(ctx)
     const a = await own(id, wallet)
+    const open = await openOrders(ctx, a.id)
+    if (open) throw new ApiError(409, 'orders_open', `${a.name} has ${open} order${open === 1 ? '' : 's'} still open, so customers' money may be on its way. Wait for ${open === 1 ? 'it' : 'them'} to finish, or cancel ${open === 1 ? 'it' : 'them'}. To stop calls now, replace the API key.`)
     await ctx.db.query('update dev_apps set revoked_at = now() where id = $1', [a.id])
     return { ok: true }
+  }
+
+  /** What Klyro sent this app's server, newest first. */
+  async getAccountsByAddressAppsByIdWebhooks(id: string, wallet: string, query: Reader) {
+    const q = query(z.object({ failed: z.enum(['0', '1']).optional(), before: z.string().regex(/^\d{1,18}$/).optional(), limit: z.coerce.number().int().min(1).max(100).default(20) }))
+    const a = await helpers(this.ctx).own(id, wallet)
+    return listDeliveries(this.ctx, a.id, { failed: q.failed === '1', before: q.before, limit: q.limit })
+  }
+
+  /** Sends one undelivered webhook again, or (without an id) every one Klyro gave up on. */
+  async postAccountsByAddressAppsByIdWebhooksResend(id: string, wallet: string, body: Reader) {
+    const a = await helpers(this.ctx).own(id, wallet)
+    if (!a.webhook_url) throw bad('Add a webhook URL first.')
+    await rateLimit(this.ctx.redis, `whre:${a.id}`, 120, 3600)
+    const i = body(z.object({ delivery: z.string().regex(/^\d{1,18}$/).optional() }))
+    return sendAgain(this.ctx, a.id, i.delivery)
   }
 
   /** What Klyro takes, and how much each app was used this month. */

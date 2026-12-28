@@ -17,11 +17,11 @@ import type { Ctx } from '../../configuration/context'
 import { paymasterTransfer } from './core'
 import { fromUnits, muxed, toUnits } from './actions'
 import { stellarNet, tokens } from './net'
-import { enqueueWebhook } from './webhooks'
 import { event } from './events'
 import { parseName } from '../ids/names'
 import { findName, live } from '../ids/registry'
 import { webhookRequest } from '../connect/amounts'
+import { tellApp } from '../connect/notify'
 
 export const PAYOUT_HOURS = 24
 
@@ -63,8 +63,7 @@ export function payoutDeposit(kp: Keypair, o: Record<string, any>) {
 }
 
 export async function notify(ctx: Ctx, o: Record<string, any>) {
-  const { rows } = await ctx.db.query('select webhook_url, webhook_secret from dev_apps where id = $1 and revoked_at is null', [o.app_id])
-  if (rows[0]?.webhook_url) await enqueueWebhook(ctx, rows[0].webhook_url, rows[0].webhook_secret, `klyro.payout.${o.status}`, publicPayout(o))
+  await tellApp(ctx, ctx.db, o.app_id, `klyro.payout.${o.status}`, publicPayout(o))
 }
 
 /**
@@ -114,7 +113,7 @@ export async function refunded(ctx: Ctx, o: Record<string, any>) {
     [o.request_id, o.amount],
   )
   const p = rows[0]
-  if (p?.webhook_url) await enqueueWebhook(ctx, p.webhook_url, p.webhook_secret, 'payment.refunded', { ...webhookRequest(p, o.network), refund: publicPayout(o) })
+  if (p?.app_id) await tellApp(ctx, ctx.db, p.app_id, 'payment.refunded', { ...webhookRequest(p, o.network), refund: publicPayout(o) })
 }
 
 /** Payouts nothing arrived for (worker). A deposit that comes later is sent back. */

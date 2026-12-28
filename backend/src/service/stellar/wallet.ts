@@ -23,6 +23,7 @@ import { meter } from '../connect/connect'
 import { event } from './events'
 export { event }
 import { enqueueWebhook } from './webhooks'
+import { tellApp } from '../connect/notify'
 
 export const PREP_TTL = 600
 /** A sign-in lasts 30 days from the last use: the app lock (passkey or PIN) guards the device in between. */
@@ -176,7 +177,9 @@ export async function markPaid(ctx: Ctx, n: StellarDeployment, id: string, payer
   const paid = p?.paid_amount ?? p?.amount ?? null
   // Klyro's fee came inside the payment. When it couldn't (allowlist, wallet PIN), nobody is charged for it later.
   if (p?.app_id && !again) await meter(ctx, p.app_id, 'payment', p.asset === 'USDC' ? Number(paid ?? 0) : Number(paid ?? 0) * ((await usdPrice(ctx, 'stellar')) ?? 0))
-  if (p?.webhook_url && !again) await enqueueWebhook(ctx, p.webhook_url, p.webhook_secret, 'payment.confirmed', webhookRequest(p, n.name))
+  // An app's request goes to the address the app has now, which may have changed since the request was made.
+  if (p?.app_id && !again) await tellApp(ctx, ctx.db, p.app_id, 'payment.confirmed', webhookRequest(p, n.name))
+  else if (p?.webhook_url && !again) await enqueueWebhook(ctx, p.webhook_url, p.webhook_secret, 'payment.confirmed', webhookRequest(p, n.name))
   await event(ctx, { address: baseAccount(p.to_address), kind: 'request', title: `Payment request paid: ${paid ?? ''} ${p.asset}`.replace('  ', ' '), detail: { requestId: id, from: payer }, txHash: hash })
   // A cash-out or bridge paid to Klyro: send the amount on now (or pay the user back).
   const co = await fundCashout(ctx, id, payer)

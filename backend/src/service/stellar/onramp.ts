@@ -210,7 +210,10 @@ export async function onrampTick(ctx: Ctx) {
   await settleTick(ctx)
   if (onrampOff(ctx)) return
   const { rows } = await ctx.db.query(
-    `select * from onramp_orders where status in ('awaiting_payment', 'processing', 'refunding') or (status = 'received' and (delivered_tx is null)) order by updated_at limit 20`,
+    // Whoever waited longest since the last look goes first, so many unpaid orders can't hide a paid one.
+    `update onramp_orders set late_checked_at = now() where id in (
+       select id from onramp_orders where status in ('awaiting_payment', 'processing', 'refunding') or (status = 'received' and delivered_tx is null)
+        order by late_checked_at nulls first, updated_at limit 20) returning *`,
   )
   for (const o of rows) await refresh(ctx, o).catch((e) => ctx.log.warn({ order: o.id, err: (e as Error).message }, 'onramp refresh failed'))
   // Every ten minutes for the first six hours, then hourly.

@@ -21,6 +21,7 @@ import { stellarNet, tokens } from '../stellar/net'
 import { track } from '../stellar/payouts'
 import type { DevApp } from './connect'
 import { tellApp } from './notify'
+import { pageOf, type Page } from './paging'
 
 type Row = Record<string, any>
 export type BillStatus = 'awaiting_payment' | 'processing' | 'delivered' | 'refunding' | 'refunded' | 'expired' | 'cancelled'
@@ -111,9 +112,9 @@ export async function getBill(ctx: Ctx, app: DevApp, id: string) {
   return withPayment(ctx, o)
 }
 
-export async function listBills(ctx: Ctx, app: DevApp, customerRef?: string) {
-  const { rows } = await ctx.db.query('select * from bill_orders where app_id = $1 and ($2::text is null or app_customer_ref = $2) order by created_at desc limit 100', [app.id, customerRef ?? null])
-  return rows.map(publicBill)
+export async function listBills(ctx: Ctx, app: DevApp, q: Page) {
+  const { rows, before } = await pageOf(ctx, 'bill_orders', app.id, q)
+  return { items: rows.map(publicBill), before }
 }
 
 /** Calls off a bill nobody has paid. Its request closes in the same statement, and a later deposit is sent back. */

@@ -15,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.StringJoiner;
 import javax.crypto.Mac;
@@ -109,6 +110,13 @@ public final class Klyro {
         }
     }
 
+    private static Map<String, String> page(String customerRef, String before) {
+        Map<String, String> q = new HashMap<>();
+        if (customerRef != null) q.put("customerRef", customerRef);
+        if (before != null) q.put("before", before);
+        return q;
+    }
+
     private static String seg(String v) {
         return URLEncoder.encode(v, StandardCharsets.UTF_8).replace("+", "%20");
     }
@@ -173,6 +181,11 @@ public final class Klyro {
         return request("GET", "/v1/connect/payouts/klyro", Map.of("customerRef", customerRef), null);
     }
 
+    /** Your payouts to Klyro users, the next page: `before` is the id of the last one you have. `customerRef` may be null. */
+    public JsonObject listKlyroPayouts(String customerRef, String before) {
+        return request("GET", "/v1/connect/payouts/klyro", page(customerRef, before), null);
+    }
+
     /** Every coin that can be swapped now. */
     public JsonObject swapAssets() {
         return request("GET", "/v1/connect/swaps/assets", null, null);
@@ -201,6 +214,11 @@ public final class Klyro {
     /** Your swaps for one of your users. */
     public JsonObject listSwaps(String customerRef) {
         return request("GET", "/v1/connect/swaps", Map.of("customerRef", customerRef), null);
+    }
+
+    /** Your swaps, the next page: `before` is the id of the last one you have. `customerRef` may be null. */
+    public JsonObject listSwaps(String customerRef, String before) {
+        return request("GET", "/v1/connect/swaps", page(customerRef, before), null);
     }
 
     /** Names the transaction that paid (`txHash`). Optional. */
@@ -243,6 +261,11 @@ public final class Klyro {
         return request("GET", "/v1/connect/bills", Map.of("customerRef", customerRef), null);
     }
 
+    /** Your bills, the next page: `before` is the id of the last one you have. `customerRef` may be null. */
+    public JsonObject listBills(String customerRef, String before) {
+        return request("GET", "/v1/connect/bills", page(customerRef, before), null);
+    }
+
     /** Stops a bill nobody has paid. */
     public JsonObject cancelBill(String id) {
         return request("POST", "/v1/connect/bills/" + seg(id) + "/cancel", null, null);
@@ -266,6 +289,11 @@ public final class Klyro {
     /** Your schedules for one of your users. */
     public JsonObject listSchedules(String customerRef) {
         return request("GET", "/v1/connect/schedules", Map.of("customerRef", customerRef), null);
+    }
+
+    /** Your schedules, the next page: `before` is the id of the last one you have. `customerRef` may be null. */
+    public JsonObject listSchedules(String customerRef, String before) {
+        return request("GET", "/v1/connect/schedules", page(customerRef, before), null);
     }
 
     /** Stops a schedule: no more payments go out. */
@@ -328,6 +356,11 @@ public final class Klyro {
         return request("GET", "/v1/connect/naira/orders", Map.of("customerRef", customerRef), null);
     }
 
+    /** Your naira orders, the next page: `before` is the id of the last one you have. `customerRef` may be null. */
+    public JsonObject listNairaOrders(String customerRef, String before) {
+        return request("GET", "/v1/connect/naira/orders", page(customerRef, before), null);
+    }
+
     /** Banks Klyro can pay out to. */
     public JsonObject nairaBanks() {
         return request("GET", "/v1/connect/naira/banks", null, null);
@@ -371,6 +404,11 @@ public final class Klyro {
     /** Your naira payouts for one of your users. */
     public JsonObject listNairaPayouts(String customerRef) {
         return request("GET", "/v1/connect/naira/payouts", Map.of("customerRef", customerRef), null);
+    }
+
+    /** Your naira payouts, the next page: `before` is the id of the last one you have. `customerRef` may be null. */
+    public JsonObject listNairaPayouts(String customerRef, String before) {
+        return request("GET", "/v1/connect/naira/payouts", page(customerRef, before), null);
     }
 
     /** Checks a message signed with a Klyro account's passkey. */

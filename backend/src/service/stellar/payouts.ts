@@ -53,12 +53,18 @@ export async function neverPaid(ctx: Ctx, key: string) {
   return !!p && (await fate(ctx, stellarNet(ctx)!.name, p)) === 'dead'
 }
 
+/** An order finished here has left its own worker's sight, so its app is told here too. */
+const tellCashout = async (ctx: Ctx, r: { rows: Record<string, any>[] }) => (r.rows[0] ? (await import('./cashout')).tellOrder(ctx, r.rows[0]) : undefined)
+
 /** What to do with each kind of payout once its fate is known. */
 async function settle(ctx: Ctx, kind: string, id: string, f: 'sent' | 'dead', hash: string) {
   const n = stellarNet(ctx)!
   const q = (sql: string, args: unknown[]) => ctx.db.query(sql, args)
   if (kind === 'onramp') {
-    if (f === 'sent') await q(`update onramp_orders set status = 'delivered', delivered_tx = $2, error = null, updated_at = now() where id = $1 and delivered_tx = 'sending'`, [id, hash])
+    if (f === 'sent') {
+      const o = (await q(`update onramp_orders set status = 'delivered', delivered_tx = $2, error = null, updated_at = now() where id = $1 and delivered_tx = 'sending' returning *`, [id, hash])).rows[0]
+      if (o?.app_id) await (await import('../connect/naira-settle')).notifyApp(ctx, o, 'received')
+    }
     // Cleared claim: the onramp worker delivers it again.
     else await q(`update onramp_orders set delivered_tx = null, error = null, updated_at = now() where id = $1 and delivered_tx = 'sending'`, [id])
   } else if (kind === 'cashout-refund') {
@@ -66,7 +72,7 @@ async function settle(ctx: Ctx, kind: string, id: string, f: 'sent' | 'dead', ha
     if (!o) return
     if (f === 'dead') return void (await q(`update cashout_orders set refund_tx = null, error = null, updated_at = now() where id = $1`, [id]))
     const back = toUnits(o.refund_amount) + (o.fee_usdc && o.deposit_tx ? toUnits(o.fee_usdc) : 0n)
-    await q(`update cashout_orders set status = 'refunded', refund_amount = $3, refund_tx = $2, error = null, updated_at = now() where id = $1`, [id, hash, fromUnits(back)])
+    await tellCashout(ctx, await q(`update cashout_orders set status = 'refunded', refund_amount = $3, refund_tx = $2, error = null, updated_at = now() where id = $1 returning *`, [id, hash, fromUnits(back)]))
   } else if (kind === 'bill-refund') {
     const o = (await q(`select * from bill_orders where id = $1 and status = 'failed' and refund_tx is null`, [id])).rows[0]
     if (!o) return
@@ -82,13 +88,13 @@ async function settle(ctx: Ctx, kind: string, id: string, f: 'sent' | 'dead', ha
   } else if (kind === 'cashout-deposit') {
     const o = (await q(`select * from cashout_orders where id = $1 and deposit_tx = 'sending'`, [id])).rows[0]
     if (!o) return
-    if (f === 'sent') await q(`update cashout_orders set status = 'deposited', deposit_tx = $2, error = null, updated_at = now() where id = $1`, [id, hash])
+    if (f === 'sent') await tellCashout(ctx, await q(`update cashout_orders set status = 'deposited', deposit_tx = $2, error = null, updated_at = now() where id = $1 returning *`, [id, hash]))
     // Never reached Linq: refund the amount and the fee through the ordinary refund worker.
     else await q(`update cashout_orders set status = 'refunding', deposit_tx = null, refund_amount = $2, refund_tx = null, updated_at = now() where id = $1`, [id, fromUnits(toUnits(o.amount_usdc) + (o.fee_usdc ? toUnits(o.fee_usdc) : 0n))])
   } else if (kind === 'cashout-lapsed') {
     const o = (await q(`select c.id, r.amount as paid_amount from cashout_orders c join payment_requests r on r.id = c.request_id where c.id = $1 and c.refund_tx = 'sending'`, [id])).rows[0]
     if (!o) return
-    if (f === 'sent') await q(`update cashout_orders set status = 'refunded', refund_amount = $2, refund_tx = $3, error = 'Paid after the cash-out timed out; refunded.', updated_at = now() where id = $1`, [id, o.paid_amount, hash])
+    if (f === 'sent') await tellCashout(ctx, await q(`update cashout_orders set status = 'refunded', refund_amount = $2, refund_tx = $3, error = 'Paid after the cash-out timed out; refunded.', updated_at = now() where id = $1 returning *`, [id, o.paid_amount, hash]))
     else await q(`update cashout_orders set status = 'refunding', refund_amount = $2, refund_tx = null, updated_at = now() where id = $1`, [id, o.paid_amount])
   } else if (kind === 'bridge-deposit') {
     const o = (await q(`select b.*, r.paid_by from bridge_orders b left join payment_requests r on r.id = b.request_id where b.id = $1 and b.deposit_tx = 'sending'`, [id])).rows[0]
@@ -188,7 +194,7 @@ async function settle(ctx: Ctx, kind: string, id: string, f: 'sent' | 'dead', ha
     if (!o || !kp) return
     let tx = hash
     if (f === 'dead') tx = (await paymasterTransfer({ ...n, paymaster: kp }, tokens(n).USDC.contract, o.pay_to, toUnits(o.amount_usdc), await track(ctx, `app-payout:${id}`))).hash
-    await q(`update cashout_orders set status = 'deposited', deposit_tx = $2, error = null, updated_at = now() where id = $1`, [id, tx])
+    await tellCashout(ctx, await q(`update cashout_orders set status = 'deposited', deposit_tx = $2, error = null, updated_at = now() where id = $1 returning *`, [id, tx]))
     await q('update payouts set done = true where key = $1', [`app-payout:${id}`])
   } else if (kind === 'buy-direct') {
     if (f === 'sent') await q(`update onramp_orders set status = 'delivered', delivered_tx = $2, updated_at = now() where id = $1 and delivered_tx = 'bridging'`, [id, hash])

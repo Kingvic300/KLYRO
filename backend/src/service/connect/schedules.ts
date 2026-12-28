@@ -15,6 +15,7 @@ import { randomToken } from '../../utils/encoding'
 import { amount as amountField, fromUnits, stellarAddress, toUnits } from '../stellar/actions'
 import type { DevApp } from './connect'
 import { tellApp } from './notify'
+import { pageOf, type Page } from './paging'
 
 type Row = Record<string, any>
 
@@ -78,9 +79,9 @@ const mine = async (ctx: Ctx, app: DevApp, id: string) => {
 }
 export const getSchedule = async (ctx: Ctx, app: DevApp, id: string) => publicSchedule(await mine(ctx, app, id))
 
-export async function listSchedules(ctx: Ctx, app: DevApp, customerRef?: string) {
-  const { rows } = await ctx.db.query('select * from app_schedules where app_id = $1 and ($2::text is null or customer_ref = $2) order by created_at desc limit 100', [app.id, customerRef ?? null])
-  return rows.map(publicSchedule)
+export async function listSchedules(ctx: Ctx, app: DevApp, q: Page) {
+  const { rows, before } = await pageOf(ctx, 'app_schedules', app.id, q)
+  return { items: rows.map(publicSchedule), before }
 }
 
 /** What the popup shows before the person approves. Public to whoever has the id; carries nothing about the customer. */

@@ -62,6 +62,32 @@ describe('healing payouts', () => {
     expect(await bill(id)).toEqual({ status: 'refunded', refund_tx: 'h1' })
     expect(sends).toEqual([])
   })
+  it('tells the app when it finishes a purchase or a cash-out refund', async () => {
+    const [app, buy, out] = [`app_${randomUUID()}`, `onr_${randomUUID()}`, `cso_${randomUUID()}`]
+    await ctx.db.query(`insert into dev_apps (id, owner, name, origins, key_hash, key_prefix, webhook_secret, webhook_url) values ($1,'GOWNER','Heal test','{}',$1,'k','whsec_h','https://heal.example/hook')`, [app])
+    await ctx.db.query(
+      `insert into onramp_orders (id, address, network, customer_ref, linq_order_id, amount_usdc, fee_usdc, deliver_usdc, amount_ngn, rate, pay_bank, pay_account, pay_account_name, expires_at, status, app_id, app_customer_ref, delivered_tx)
+       values ($1,'GOWNER','testnet','r',$1,'2','0.01','1.99','3000','1500','B','1','N', now(), 'received', $2, 'user_1', 'sending')`,
+      [buy, app],
+    )
+    await ctx.db.query(
+      `insert into cashout_orders (id, address, network, amount_usdc, amount_ngn, rate, bank_name, bank_code, account_last4, account_name, pay_to, status, deadline, app_id, app_customer_ref, refund_amount, refund_tx)
+       values ($1,'GPAYER','testnet','2','3000','1500','B','1','0001','N','GPAYTO','refunding', now(), $2, 'user_1', '2', 'sending')`,
+      [out, app],
+    )
+    for (const [key, hash] of [[`onramp:${buy}`, 'hb'], [`cashout-refund:${out}`, 'hr']] as const) {
+      await (await track(ctx, key))(hash, past())
+      chain[hash] = true
+    }
+    await age()
+    await healTick(ctx)
+    await healTick(ctx)
+    const { rows } = await ctx.db.query('select payload from webhook_deliveries where app_id = $1', [app])
+    const told = rows.map((r) => (typeof r.payload === 'string' ? JSON.parse(r.payload) : r.payload)).map((x) => [x.event, x.data.id, x.data.status])
+    expect(told.sort()).toEqual([['naira.order.delivered', buy, 'delivered'], ['naira.payout.refunded', out, 'refunded']])
+    for (const t of ['webhook_deliveries', 'onramp_orders', 'cashout_orders']) await ctx.db.query(`delete from ${t} where app_id = $1`, [app])
+    await ctx.db.query('delete from dev_apps where id = $1', [app])
+  })
   it('sends again once, when the first try can never happen', async () => {
     const id = await failedBill('h2', past())
     await healTick(ctx)

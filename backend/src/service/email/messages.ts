@@ -335,6 +335,26 @@ export const mails = {
       app,
     ),
 
+  /** A developer's server is not taking Klyro's webhooks. `lost`: Klyro has stopped trying at least one. */
+  webhooksFailing: (app: string, w: { appId: string; app: string; url: string; error: string; lost: boolean }): RenderedMail =>
+    renderMail(
+      {
+        subject: w.lost ? `Klyro stopped sending a webhook to ${w.app}` : `${w.app} is not taking Klyro's webhooks`,
+        preheader: w.lost ? 'We tried for three days. You can send it again.' : 'We keep trying for three days.',
+        tag: { text: 'Developers', tone: w.lost ? 'bad' : 'warn' },
+        title: w.lost ? 'A webhook was not delivered' : 'Your server is not answering',
+        body: [w.lost ? 'We tried for about three days and stopped. Fix your server, then send it again from the console.' : 'We tried several times and it did not get through. We keep trying for about three days, so nothing is lost yet.', 'Until it arrives, your app may not know that a customer has paid.'],
+        rows: [
+          ['App', w.app],
+          ['Address', w.url],
+          ['What happened', w.error],
+        ],
+        button: { label: 'See your webhooks', url: `${app.replace(/\/$/, '')}/console/apps/${w.appId}/webhooks` },
+        reason: 'You get this because you own this app on Klyro. At most one of these a day.',
+      },
+      app,
+    ),
+
   /** Developer access: declined. */
   devRejected: (app: string, name: string, company: string, note?: string): RenderedMail =>
     renderMail(

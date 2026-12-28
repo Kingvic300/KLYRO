@@ -658,6 +658,18 @@ export interface DevApp {
   readKeyPrefix: string | null
   createdAt: string
 }
+/** A webhook Klyro sent, or is still trying to send. */
+export interface Delivery {
+  id: string
+  event: string
+  /** The order, payout or request it is about. */
+  subject: string | null
+  status: 'waiting' | 'delivered' | 'failed'
+  attempts: number
+  error: string | null
+  nextAt: string | null
+  createdAt: string
+}
 /** Klyro's share of each payment, in hundredths of a percent, always taken inside the payment. */
 export interface Pricing {
   paymentFeeBps: number
@@ -671,6 +683,10 @@ export const devApps = {
   readKey: (address: string, id: string) => call<{ apiKey: string }>('POST', `/v1/stellar/accounts/${address}/apps/${id}/read-key`, undefined, true),
   removeReadKey: (address: string, id: string) => call<{ ok: true }>('DELETE', `/v1/stellar/accounts/${address}/apps/${id}/read-key`, undefined, true),
   webhookSecret: (address: string, id: string) => call<{ webhookSecret: string }>('GET', `/v1/stellar/accounts/${address}/apps/${id}/webhook-secret`, undefined, true),
+  webhooks: (address: string, id: string, q: { failed?: boolean; before?: string }) =>
+    call<{ items: Delivery[]; before: string | null }>('GET', `/v1/stellar/accounts/${address}/apps/${id}/webhooks?failed=${q.failed ? 1 : 0}${q.before ? `&before=${q.before}` : ''}`, undefined, true),
+  /** Sends one undelivered webhook again, or every one Klyro gave up on. */
+  resend: (address: string, id: string, delivery?: string) => call<{ ok: true; sent: number }>('POST', `/v1/stellar/accounts/${address}/apps/${id}/webhooks/resend`, { delivery }, true),
   rotateWebhookSecret: (address: string, id: string) => call<{ webhookSecret: string }>('POST', `/v1/stellar/accounts/${address}/apps/${id}/webhook-secret/rotate`, undefined, true),
   usage: (address: string, id: string) =>
     call<{ days: { day: string; metric: string; count: number; amount: number }[]; month: { calls: number; transactions: number; paymentVolumeUsd: number; estimateUsd: number }; pricing: Pricing }>('GET', `/v1/stellar/accounts/${address}/apps/${id}/usage`, undefined, true),
@@ -1620,20 +1636,6 @@ export const market = {
   balances: (chain: ChainId | 'evm', address: string) => call<{ holdings: { symbol: string; amount: number; coingeckoId: string; network?: string }[]; unavailable: string[] }>('GET', `/v1/market/balances?chain=${chain}&address=${encodeURIComponent(address)}`),
   solana: (address: string) => call<SolanaPortfolio>('GET', `/v1/market/solana?address=${address}`),
   solanaHistory: (pool: string, mint: string) => call<{ prices: [number, number][] }>('GET', `/v1/market/solana/history?pool=${pool}&mint=${mint}`),
-  coingeckoSample: () =>
-    call<{
-      at: string
-      saleUsd: number
-      tokens: { symbol: string; priceUsd: number; liquidityUsd: number; volume24hUsd: number; holders: number | null; top10Pct: number | null; ageDays: number | null; estimateUsd: number; verdict: 'sellable' | 'risky' | 'worthless'; checked: boolean }[]
-    }>('GET', '/v1/market/coingecko/sample'),
-  coingecko: () =>
-    call<{
-      tier: 'pro' | 'public'
-      features: { name: string; where: string; what: string; endpoints: string[] }[]
-      recent: { at: string; feature: string; path: string; tier: 'pro' | 'public'; status: number; ms: number }[]
-      today: { day: string; total: number; byFeature: Record<string, number> }
-      days: { day: string; calls: number; hits: number; misses: number }[]
-    }>('GET', '/v1/market/coingecko'),
   sellCheck: (mint: string, amount: number) => call<SellCheck>('GET', `/v1/market/solana/sell-check?mint=${mint}&amount=${amount}`),
   health: () => call<{ chains: { chain: ChainId; ok: boolean; latencyMs: number; degraded?: boolean; error?: string }[] }>('GET', '/v1/market/chains/health'),
   /** Today's market price of a dollar in naira. */

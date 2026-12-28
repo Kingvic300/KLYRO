@@ -615,7 +615,7 @@ export class StellarService {
     // 'later': a wallet PIN payment (a session key signs one plain transfer, nothing more). Its fee is
     // owed and paid with the next payment approved on the phone.
     const later = !service && original.type === 'transfer' && i.feeMode === 'later' && overBudget
-    const owed = service || !canCarryFee || later ? 0n : await feesOwed(ctx, i.account)
+    const owed = service || !canCarryFee || i.feeMode === 'later' ? 0n : await feesOwed(ctx, i.account)
     const swapFee = original.type === 'swap' && !service ? swapFeeOn(ctx, toUnits(original.amount)) : 0n
     if (original.type === 'swap' && swapFee >= toUnits(original.amount)) throw bad('That amount is too small to swap.')
     let networkFee = 0n

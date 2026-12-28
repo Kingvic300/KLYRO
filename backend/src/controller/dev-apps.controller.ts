@@ -1,6 +1,6 @@
 /** A developer's Klyro Connect apps: create, edit, rotate keys and webhook secrets, delete. */
-import { Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, UseGuards } from '@nestjs/common'
-import { BodyReader, StellarAddress, type Reader } from '../decorators/params.decorator'
+import { Controller, Delete, Get, Headers, HttpCode, Inject, Param, Post, Put, UseGuards } from '@nestjs/common'
+import { BodyReader, QueryReader, StellarAddress, type Reader } from '../decorators/params.decorator'
 import { StellarAuthGuard } from '../guards/auth.guards'
 import { DevAppsService } from '../service/dev-apps.service'
 
@@ -22,8 +22,8 @@ export class DevAppsController {
 
   @Put('accounts/:address/apps/:id')
   @UseGuards(StellarAuthGuard)
-  putAccountsByAddressAppsById(@Param('id') id: string, @StellarAddress() wallet: string, @BodyReader() body: Reader) {
-    return this.svc.putAccountsByAddressAppsById(id, wallet, body)
+  putAccountsByAddressAppsById(@Param('id') id: string, @StellarAddress() wallet: string, @Headers('authorization') authorization: string | undefined, @BodyReader() body: Reader) {
+    return this.svc.putAccountsByAddressAppsById(id, wallet, authorization, body)
   }
 
   @Post('accounts/:address/apps/:id/rotate')
@@ -58,6 +58,19 @@ export class DevAppsController {
   @UseGuards(StellarAuthGuard)
   postAccountsByAddressAppsByIdWebhookSecretRotate(@Param('id') id: string, @StellarAddress() wallet: string) {
     return this.svc.postAccountsByAddressAppsByIdWebhookSecretRotate(id, wallet)
+  }
+
+  @Get('accounts/:address/apps/:id/webhooks')
+  @UseGuards(StellarAuthGuard)
+  getAccountsByAddressAppsByIdWebhooks(@Param('id') id: string, @StellarAddress() wallet: string, @QueryReader() query: Reader) {
+    return this.svc.getAccountsByAddressAppsByIdWebhooks(id, wallet, query)
+  }
+
+  @Post('accounts/:address/apps/:id/webhooks/resend')
+  @HttpCode(200)
+  @UseGuards(StellarAuthGuard)
+  postAccountsByAddressAppsByIdWebhooksResend(@Param('id') id: string, @StellarAddress() wallet: string, @BodyReader() body: Reader) {
+    return this.svc.postAccountsByAddressAppsByIdWebhooksResend(id, wallet, body)
   }
 
   @Delete('accounts/:address/apps/:id')
