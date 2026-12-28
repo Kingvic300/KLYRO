@@ -1,7 +1,7 @@
 /** Public page about security: what the account checks, the protections people can set, and which networks each one covers. */
 import { Link } from 'react-router-dom'
 import { ArrowRight } from 'lucide-react'
-import { Footer, HoldToApprove, SiteNav } from './Landing'
+import { Footer, TapToApprove, SiteNav } from './Landing'
 import { NetworkLogo } from '../components/TokenLogo'
 import { PageHero } from '../components/PageHero'
 import { RuleScene, type Rule } from '../components/RuleScene'
@@ -34,10 +34,10 @@ export default function SecurityInfo() {
         <section className='theme-dark grid grid-cols-[minmax(0,1fr)] gap-10 bg-on-acid px-5 py-16 text-fg sm:px-8 sm:py-32 xl:grid-cols-[0.8fr_1.2fr] xl:items-center 2xl:px-16'>
           <div>
             <h2 className='font-display text-3xl font-bold tracking-[-0.03em] text-balance sm:text-5xl'>Five checks before money moves</h2>
-            <p className='mt-4 max-w-md text-lg leading-relaxed text-dim'>Press and hold to see what your account on Stellar checks. This is a demo: nothing is sent.</p>
+            <p className='mt-4 max-w-md text-lg leading-relaxed text-dim'>Tap to see what your account on Stellar checks. This is a demo: nothing is sent.</p>
           </div>
           <div className='card p-6 sm:p-10'>
-            <HoldToApprove />
+            <TapToApprove />
           </div>
         </section>
 

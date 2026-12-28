@@ -125,61 +125,45 @@ export function SiteNav() {
   )
 }
 
-/* ------------------------------------------------------------------ hold to approve */
+/* ------------------------------------------------------------------ tap to approve */
 
 const CHECKS = ['You signed this exact payment', 'You signed it on Klyro’s site', 'The key was made for Klyro', 'Your face or fingerprint was checked', 'The signature is real']
 
-export function HoldToApprove() {
+export function TapToApprove() {
   const [progress, setProgress] = useState(0)
   const [done, setDone] = useState(false)
   const raf = useRef(0)
-  const start = useRef(0)
-  const HOLD = 1400
+  const TAKES = 1400
 
+  /** One tap plays the five checks through. */
   function begin() {
-    if (done) return
-    start.current = performance.now() - progress * HOLD
+    if (done || progress > 0) return
+    const from = performance.now()
     const tick = (t: number) => {
-      const p = Math.min(1, (t - start.current) / HOLD)
+      const p = Math.min(1, Math.max(0.001, (t - from) / TAKES))
       setProgress(p)
       if (p < 1) raf.current = requestAnimationFrame(tick)
       else setDone(true)
     }
     raf.current = requestAnimationFrame(tick)
   }
-  function end() {
-    cancelAnimationFrame(raf.current)
-    if (!done) {
-      const from = progress
-      const t0 = performance.now()
-      const back = (t: number) => {
-        const p = Math.max(0, from - (t - t0) / 400)
-        setProgress(p)
-        if (p > 0) raf.current = requestAnimationFrame(back)
-      }
-      raf.current = requestAnimationFrame(back)
-    }
-  }
   useEffect(() => () => cancelAnimationFrame(raf.current), [])
   const passed = done ? CHECKS.length : Math.floor(progress * CHECKS.length)
   const C = 2 * Math.PI * 46
   const still = useReducedMotion()
-  const holding = progress > 0 && !done
-  const idle = !holding && !done && !still
+  const checking = progress > 0 && !done
+  const idle = !checking && !done && !still
 
   return (
     <div className='grid items-center gap-10 md:grid-cols-[auto_1fr] md:gap-12'>
       <div className='flex flex-col items-center'>
         <button
-          onPointerDown={begin}
-          onPointerUp={end}
-          onPointerLeave={end}
-          onKeyDown={(e) => (e.key === ' ' || e.key === 'Enter') && !e.repeat && begin()}
-          onKeyUp={end}
-          aria-label={done ? 'Approved' : 'Press and hold to approve'}
-          className='relative grid size-48 touch-none select-none place-items-center rounded-full sm:size-56'
+          type='button'
+          onClick={begin}
+          aria-label={done ? 'Approved' : 'Tap to approve'}
+          className='relative grid size-48 select-none place-items-center rounded-full sm:size-56'
         >
-          {/* Idle: rings ripple out to invite a press. */}
+          {/* Idle: rings ripple out to invite a tap. */}
           {idle &&
             [0, 1].map((i) => (
               <motion.span
@@ -210,14 +194,14 @@ export function HoldToApprove() {
             <circle cx='50' cy='50' r='46' fill='none' stroke={done ? 'var(--k-mint)' : 'var(--k-accent)'} strokeWidth='4' strokeLinecap='round' strokeDasharray={C} strokeDashoffset={C * (1 - progress)} />
           </svg>
           <motion.span
-            animate={{ scale: holding ? 0.94 - progress * 0.03 : 1 }}
+            animate={{ scale: checking ? 0.94 - progress * 0.03 : 1 }}
             whileHover={still || done ? undefined : { scale: 1.03 }}
             transition={{ type: 'spring', stiffness: 400, damping: 24 }}
-            style={{ boxShadow: holding && !still ? `0 0 ${12 + progress * 36}px color-mix(in oklab, var(--k-accent) ${30 + progress * 40}%, transparent)` : undefined }}
+            style={{ boxShadow: checking && !still ? `0 0 ${12 + progress * 36}px color-mix(in oklab, var(--k-accent) ${30 + progress * 40}%, transparent)` : undefined }}
             className={cx('relative grid size-40 place-items-center overflow-hidden rounded-full transition-colors duration-500 sm:size-44', done ? 'bg-mint text-white' : 'bg-acid text-on-acid')}
           >
-            {/* Holding: a scan line sweeps the fingerprint. */}
-            {holding && !still && (
+            {/* Checking: a scan line sweeps the fingerprint. */}
+            {checking && !still && (
               <motion.span
                 aria-hidden
                 className='pointer-events-none absolute inset-x-6 h-0.5 rounded-full bg-current opacity-60 shadow-[0_0_12px_currentColor]'
@@ -248,13 +232,13 @@ export function HoldToApprove() {
         <div className='mt-5 h-5 text-center text-sm text-dim' aria-live='polite'>
           <AnimatePresence mode='wait' initial={false}>
             <motion.p
-              key={done ? 'done' : holding ? 'hold' : 'idle'}
+              key={done ? 'done' : checking ? 'checking' : 'idle'}
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.18 }}
             >
-              {done ? 'Approved. Nothing was sent; this is a demo.' : holding ? `Keep holding… ${Math.round(progress * 100)}%` : 'Press and hold'}
+              {done ? 'Approved. Nothing was sent; this is a demo.' : checking ? 'Checking…' : 'Tap to approve'}
             </motion.p>
           </AnimatePresence>
         </div>
@@ -328,18 +312,18 @@ export default function Landing() {
 
       <OneName />
 
-      {/* Hold to approve */}
+      {/* Tap to approve */}
       <section id='how' className={cx(wrap, 'grid scroll-mt-24 gap-14 py-24 sm:py-32 xl:grid-cols-[0.8fr_1.2fr] xl:items-center')}>
         <div>
           <motion.h2 {...rise} className='font-display text-4xl leading-[1.02] font-bold tracking-[-0.03em] text-balance sm:text-6xl'>
             It already knows it’s you.
           </motion.h2>
           <motion.p {...rise} className='mt-5 max-w-xl text-lg leading-relaxed text-dim'>
-            One touch approves a payment, and your account runs five checks before any money moves. Press and hold to try it.
+            One touch approves a payment, and your account runs five checks before any money moves. Tap to try it.
           </motion.p>
         </div>
         <motion.div {...rise} className='card p-6 sm:p-10'>
-          <HoldToApprove />
+          <TapToApprove />
         </motion.div>
       </section>
 
