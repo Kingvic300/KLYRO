@@ -14,7 +14,7 @@ const SUB: Record<string, string> = {
   merchants: 'Businesses asking to be shown as verified. Open a pending one to review it.',
   dev_requests: 'Developers asking for API access. Open a pending one to approve or decline it.',
   apps: 'Every Klyro Connect app. Open one to revoke its key.',
-  app_wallets: 'Wallets people made while using a developer’s app, and whether they came back.',
+  app_wallets: 'Klyro wallets people made while using a developer’s app, and whether they came back. An app’s own customers, who buy and cash out through its API without a Klyro wallet, are under Developers.',
   webhooks: 'Webhooks Klyro sent to apps. Open a failed one to send it again.',
   links: 'Money sent as a link on Sui, Base or Monad, and whether it was claimed. Links on Stellar are made in the wallet and are not listed here.',
   giveaways: 'One link, a share for each person. See how many shares are taken and which are still on their way.',

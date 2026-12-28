@@ -96,7 +96,7 @@ export default function User() {
             {u.data.holdings.map((h) => (
               <li key={h.chain + h.network + h.address} className="min-w-0 px-6 py-5 sm:px-8">
                 <p className="flex items-center justify-between gap-2 text-sm">
-                  <span className="flex items-center gap-2 font-medium"><NetworkLogo network={h.chain} className="size-5" /> {h.name}</span>
+                  <span className="flex items-center gap-2 font-medium"><NetworkLogo network={h.chain === 'evm' ? h.network : h.chain} className="size-5" /> {h.name}</span>
                   {h.address && <CopyText value={h.address} display={`${h.address.slice(0, 6)}…${h.address.slice(-4)}`} className="font-mono text-xs font-normal text-faint" />}
                 </p>
                 {h.assets ? (
@@ -113,7 +113,7 @@ export default function User() {
                     <p className="mt-2.5 text-xs text-faint">Empty</p>
                   )
                 ) : (
-                  <p className={cx('mt-2.5 text-xs [overflow-wrap:anywhere]', h.error ? 'text-bad' : 'text-faint')}>{h.error ? `Could not read: ${h.error}` : 'No account on this network yet.'}</p>
+                  <p className={cx('mt-2.5 text-xs [overflow-wrap:anywhere]', h.error ? 'text-bad' : 'text-faint')}>{h.error ? `Could not read: ${h.error}` : h.chain === 'bitcoin' || h.chain === 'gno' ? 'Not opened yet. Their phone makes this address the first time they open it there.' : 'No account on this network yet.'}</p>
                 )}
               </li>
             ))}
