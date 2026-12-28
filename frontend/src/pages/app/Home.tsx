@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { TokenLogo, NetworkLogo } from '../../components/TokenLogo'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { COINGECKO, market } from '../../lib/stellar'
+import { CoinToss } from '../../components/CoinToss'
 import { PendingOrders } from '../../components/PendingOrders'
 import { RateCard } from '../../components/RateTools'
 import { TopMovers } from '../../components/MarketTools'
@@ -127,7 +128,7 @@ function BalanceCard({ balances, feesOwed, rows, simple, updatedAt }: { balances
       <div aria-hidden className="pointer-events-none absolute -top-24 -right-20 size-72 rounded-full bg-acid/10 blur-3xl" />
       {/* Balance, actions, rate and movers on the left; the month and tokens beside them on wide screens, under them on phones. */}
       <div className="relative grid gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:gap-8">
-      <div className="min-w-0">
+      <div className="flex min-w-0 flex-col">
       <div className="relative flex items-start justify-between gap-3">
         <div className="min-w-0">
           <Greeting name={name} />
@@ -182,6 +183,8 @@ function BalanceCard({ balances, feesOwed, rows, simple, updatedAt }: { balances
         {!simple && <RateCard />}
         {!simple && <TopMovers />}
       </div>
+      {/* A longer list beside it leaves room here: your coins fall in. */}
+      <CoinToss symbols={w.rows.filter((r) => r.amount > 0).map((r) => r.symbol)} />
       </div>
       <div className="relative min-w-0 space-y-5 border-t border-line pt-5 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8">
         {!simple && <MonthSummary />}

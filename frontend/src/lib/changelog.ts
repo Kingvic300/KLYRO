@@ -32,6 +32,7 @@ export const CHANGELOG: Entry[] = [
       app('changed', 'Move all to USDC is gone', 'You no longer need to change your coins to USDC before cashing out. To hold USDC instead of another coin, use Swap.'),
       app('fixed', 'INJ bought with naira arrives as INJ', 'A purchase could come back as USDC because one check ran a moment too early. Klyro now tries again, for a few minutes if it must, before giving you USDC instead. If that ever happens, the receipt says so plainly. Purchases on Injective also finish sooner.'),
       app('changed', 'A simpler menu on phones', 'Receive and Cash out come first, then Buy, Swap, Bills and Payday, then everything else in one list.'),
+      app('added', 'Coins to toss on Home', 'On a computer, when Home has room to spare, the coins you hold drop into it. Pick one up and throw it.'),
       app('added', 'INJ on the Rates page', 'See what INJ is worth in naira, its chart, and set an alert for it.'),
       app('changed', 'One tap for the smallest amount', 'When what you type is too little for the coin you picked, a button enters the least that works.'),
       app('fixed', 'The menu stays put behind a pop-up', 'On a computer, opening a pop-up on a scrolled page could push the side menu out of place.'),

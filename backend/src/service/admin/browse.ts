@@ -662,7 +662,7 @@ export const RESOURCES = {
     group: 'System',
     from: 'audit_log',
     cols: { id: 'id', at: 'at', actor: 'actor', action: 'action', target: 'target', network: 'network', detail: 'detail' },
-    search: ['actor', 'action', 'target'],
+    search: ['actor', 'action', 'target', "detail->>'email'"],
     filters: { action: 'action' },
     address: 'target',
     time: 'at',
