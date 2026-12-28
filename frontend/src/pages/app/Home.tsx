@@ -13,7 +13,7 @@ import { ArrowRight, ChevronDown, Star, X } from 'lucide-react'
 import { AsksForYou, BillReminders, BirthdayCard, InsightsCard, InstallCard, MonthSummary } from '../../components/HomeCards'
 import { BalanceEye, Money } from '../../components/Privacy'
 import { Amount, PullToRefresh, haptic } from '../../components/Pro'
-import { KlyroGuardianCard } from '../../components/KlyroGuardian'
+import { KlyroGuardianCard, KlyroGuardianScreen, useKlyroGuardian } from '../../components/KlyroGuardian'
 import { SetupChecklist } from '../../components/SetupChecklist'
 import { Tour } from '../../components/Tour'
 import { StellarGate, useStellarState } from '../../components/StellarGate'
@@ -51,6 +51,7 @@ const TOUR = [
 
 function Inner() {
   const { state } = useStellarState()
+  const guardian = useKlyroGuardian()
   // One wallet: Stellar and Starknet balances together.
   const { balances: held, reload } = useWalletBalances()
   const balances = useWithGno(useWithSolana(held))
@@ -93,7 +94,7 @@ function Inner() {
         <WrappedBanner />
         <BalanceCard balances={state ? balances : undefined} feesOwed={state?.feesOwed} rows={history.tl.data ? history.rows : null} simple={simple} updatedAt={updatedAt} />
         <AsksForYou />
-        <KlyroGuardianCard />
+        {guardian.show === 'card' && <KlyroGuardianCard g={guardian} />}
         {!simple && (
           <>
             <BillReminders />
@@ -109,7 +110,8 @@ function Inner() {
           <div className="px-3 pb-3 sm:px-4">{recent(6)}</div>
         </Panel>
       </motion.div>
-      <Tour ready={!!state} steps={TOUR} />
+      {guardian.show === 'screen' && <KlyroGuardianScreen g={guardian} />}
+      <Tour ready={guardian.show !== null && guardian.show !== 'screen'} steps={TOUR} />
     </PullToRefresh>
   )
 }

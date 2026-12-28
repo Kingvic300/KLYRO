@@ -112,8 +112,8 @@ The live list of networks and what each can do is in "Live facts" below. Trust i
   in if you lose every device: guardians, or a code sent to your email where Klyro has switched that on,
   for your account on Stellar, after a wait you can cancel; and a recovery code, for Base, Monad, Injective,
   Bitcoin and Gno.land, and Sui where that is switched on), and Activity (security events).
-- Lost device: where Klyro has switched email recovery on, Home asks every account to add Klyro as a guardian, with a
-  verified email. It is recommended, not required, and can be turned off in Security, Recovery. Someone who lost their
+- Lost device: where Klyro has switched email recovery on, adding Klyro as a guardian, with a verified email, is a step of
+  making a wallet, and accounts made before are asked the same the next time they open Home. Only the owner can approve it. It is recommended, not required, and can be turned off in Security, Recovery. Someone who lost their
   device opens /recover-wallet on a new one and enters that email and the code sent to it; after a wait of at least 48 hours
   the account opens there. Klyro support cannot move an account or skip the code or the wait: send people to that page.
 - Klyro as guardian of the other networks (Security, Recovery, Protect these networks): the recovery code is cut in two. You
