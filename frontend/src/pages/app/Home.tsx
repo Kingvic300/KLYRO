@@ -14,6 +14,7 @@ import { AsksForYou, BillReminders, BirthdayCard, InsightsCard, InstallCard, Mon
 import { BalanceEye, Money } from '../../components/Privacy'
 import { Amount, PullToRefresh, haptic } from '../../components/Pro'
 import { KlyroGuardianCard, KlyroGuardianScreen, useKlyroGuardian } from '../../components/KlyroGuardian'
+import { UnprotectedCard } from '../../components/Unprotected'
 import { SetupChecklist } from '../../components/SetupChecklist'
 import { Tour } from '../../components/Tour'
 import { StellarGate, useStellarState } from '../../components/StellarGate'
@@ -95,6 +96,7 @@ function Inner() {
         <BalanceCard balances={state ? balances : undefined} feesOwed={state?.feesOwed} rows={history.tl.data ? history.rows : null} simple={simple} updatedAt={updatedAt} />
         <AsksForYou />
         {guardian.show === 'card' && <KlyroGuardianCard g={guardian} />}
+        {guardian.show === 'nothing' && <UnprotectedCard gnot={Number(balances?.GNOT ?? 0)} />}
         {!simple && (
           <>
             <BillReminders />

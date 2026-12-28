@@ -3,10 +3,11 @@ import { useState } from 'react'
 import { Check, KeyRound, ShieldCheck } from 'lucide-react'
 import { btcWalletKey, gnoWalletKey, NotHolder } from '../lib/backupPasskey'
 import { btcDevice } from '../lib/btc'
+import { coverage, type Coverage } from '../lib/coverage'
 import { evmCode, knownOwner, recoveryCode, rememberOwner, secretFrom, type OwnersPrepared } from '../lib/recoveryCode'
 import { evmOwnerOf, newCode, readCode, readHalf, splitCode, suiOwnerOf } from '../lib/recoveryKey'
 import { explainPasskeyError } from '../lib/passkey'
-import { btc, evmWallet, gnoWallet, myAddress, myPasskey, rememberSuiCode, signSuiTransfer, stellar, sui, suiCodes, type EvmNetwork } from '../lib/stellar'
+import { myAddress, myPasskey, rememberSuiCode, signSuiTransfer, sui, suiCodes, type EvmNetwork } from '../lib/stellar'
 import { useStore } from '../lib/store'
 import { Busy, Spin } from './Spin'
 import { SignInPrompt, usePrivate } from './StellarGate'
@@ -19,14 +20,8 @@ export const reasonOf = (e: unknown) => {
   return e instanceof Error && !x.body ? e.message : (x.body ?? x.title)
 }
 
-async function load(wallet: string) {
-  const [saved, account, cfg, coin, gno, onSui] = await Promise.all([recoveryCode.get(wallet), stellar.state(wallet).catch(() => null), evmWallet.config(), btc.get(wallet).catch(() => null), gnoWallet.get(wallet).catch(() => null), sui.config().then((c) => (c.enabled ? sui.home(wallet, true) : null)).catch(() => null)])
-  const networks = cfg.enabled ? (cfg.networks ?? []) : []
-  // Unread counts as guarded: no warning without knowing.
-  const guarded = !account || !!account.recoveryConfig?.guardians.length
-  return { code: saved.code, guarded, networks, evm: networks.length ? await evmWallet.home(wallet) : null, btc: coin?.address ?? null, gno: gno?.address ?? null, sui: onSui?.code === undefined ? null : onSui }
-}
-type Home = Awaited<ReturnType<typeof load>>
+const load = (wallet: string) => coverage(wallet, true)
+type Home = Coverage
 
 export function RecoveryCodePanel() {
   const home = usePrivate(load)
