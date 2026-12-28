@@ -34,6 +34,7 @@ export const CHANGELOG: Entry[] = [
       app('changed', 'A simpler menu on phones', 'Receive and Cash out come first, then Buy, Swap, Bills and Payday, then everything else in one list.'),
       app('added', 'Coins to toss on Home', 'On a computer, when Home has room to spare, the coins you hold drop into it. Pick one up and throw it.'),
       app('added', 'INJ on the Rates page', 'See what INJ is worth in naira, its chart, and set an alert for it.'),
+      app('fixed', 'Clear steps when a send needs a swap first', 'Sending more XLM than you hold takes two approvals: one to swap USDC, one to send. Each now says which step it is, and that nothing is sent until the second.'),
       app('changed', 'One tap for the smallest amount', 'When what you type is too little for the coin you picked, a button enters the least that works.'),
       app('fixed', 'The menu stays put behind a pop-up', 'On a computer, opening a pop-up on a scrolled page could push the side menu out of place.'),
       { kind: 'changed', title: 'Webhooks are tried for three days', body: 'Before, Klyro stopped after about two hours. Now it keeps trying for about three days and emails you when your server isn’t answering. The console shows every webhook, why it failed, and can send it again. A new webhook URL also applies to payment requests that are already open.' },

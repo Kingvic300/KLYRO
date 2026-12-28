@@ -866,7 +866,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   const swapped = canCover
                   if (swapped && !(await coverXlm())) return
                   const to = memoId ? muxedAddress(target.to, memoId) : target.to
-                  const r = await reviewStellar({ type: 'transfer', asset, to, amount: sendAmount, memo: target.memo }, { requestId: target.requestId, feeMode: feeUsdc || swapped ? 'usdc' : 'auto' })
+                  const r = await reviewStellar({ type: 'transfer', asset, to, amount: sendAmount, memo: target.memo }, { requestId: target.requestId, feeMode: feeUsdc || swapped ? 'usdc' : 'auto', secondStep: swapped })
                   if (r) {
                     addRecentSend({ hash: r.hash, to: target.to, amount: sendAmount, asset, at: Date.now() })
                     if (paid) rememberId(paid.name, target.to)

@@ -45,6 +45,8 @@ interface Job {
    */
   everywhere?: true | StellarAction
   forSend?: ForSend
+  /** The send that follows a `forSend` swap: labelled step 2, so it doesn't look like the window just approved. */
+  secondStep?: boolean
 }
 /** This swap is the first step of a send: the sheet shows the send it is for, and hands straight over to it. `own`: what is already held. */
 export interface ForSend {
@@ -68,9 +70,9 @@ const emit = () => subs.forEach((f) => f())
 const PREPARING = 'preparing' as const
 
 /** Prepares `action`, shows the review, signs with the passkey and submits. Resolves null if cancelled or refused. */
-export function reviewStellar(action: StellarAction, opts: { requestId?: string; feeMode?: FeeMode; network?: Network; everywhere?: true | StellarAction; forSend?: ForSend } & ReviewHooks = {}): Promise<Sent | null> {
+export function reviewStellar(action: StellarAction, opts: { requestId?: string; feeMode?: FeeMode; network?: Network; everywhere?: true | StellarAction; forSend?: ForSend; secondStep?: boolean } & ReviewHooks = {}): Promise<Sent | null> {
   return new Promise((resolve) => {
-    job = { action, network: opts.network ?? networkOf(action), requestId: opts.requestId, feeMode: opts.feeMode, resolve, onSent: opts.onSent, onSignError: opts.onSignError, everywhere: opts.everywhere, forSend: opts.forSend }
+    job = { action, network: opts.network ?? networkOf(action), requestId: opts.requestId, feeMode: opts.feeMode, resolve, onSent: opts.onSent, onSignError: opts.onSignError, everywhere: opts.everywhere, forSend: opts.forSend, secondStep: opts.secondStep }
     emit()
   })
 }
@@ -297,7 +299,7 @@ function Sheet({ job: j }: { job: Job }) {
       if (r.status === 'approved' && r.result) {
         setSent(r.result)
         setPhase('done')
-        toast.success(`${p?.preview.title ?? 'Payment'}: confirmed`, 'Approved on your phone.')
+        if (!j.forSend) toast.success(`${p?.preview.title ?? 'Payment'}: confirmed`, 'Approved on your phone.')
       } else {
         j.onSignError?.(Object.assign(new Error('You declined this on your phone.'), { name: r.status === 'declined' ? 'NotAllowedError' : 'Error' }))
         setError(r.status === 'declined' ? 'You declined this on your phone.' : r.status === 'expired' ? 'The request expired. Review it again.' : (r.error ?? 'Your phone could not complete this.'))
@@ -317,7 +319,10 @@ function Sheet({ job: j }: { job: Job }) {
 
   // The first step of a send is done: on to the send itself, without a screen to dismiss in between.
   useEffect(() => {
-    if (phase === 'done' && sent && j.forSend) close(sent)
+    if (phase === 'done' && sent && j.forSend) {
+      toast.info('Your XLM is ready', 'It is not sent yet. Approve step 2 to send it.')
+      close(sent)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, sent])
 
@@ -547,7 +552,7 @@ function Sheet({ job: j }: { job: Job }) {
         failed
         verb={a.type === 'transfer' ? 'Payment cancelled' : 'Cancelled'}
         big={a.type === 'transfer' ? `${+a.amount} ${a.asset}` : 'Cancelled'}
-        sub="Nothing was sent."
+        sub={j.secondStep ? `Nothing was sent. The ${a.type === 'transfer' ? a.asset : 'money'} is in your account.` : 'Nothing was sent.'}
         onDone={() => close(null)}
       />
     )
@@ -620,7 +625,8 @@ function Sheet({ job: j }: { job: Job }) {
             <>
               <div className="text-center">
                 {!/mainnet$/.test(p.preview.network) && <p className="micro">Test network</p>}
-                <h2 className="mt-1 font-display text-3xl font-semibold tracking-tight">{j.forSend ? `Send ${+j.forSend.amount} XLM` : p.preview.title}</h2>
+                {(j.forSend || j.secondStep) && <p className="text-sm font-medium text-acid-ink">{j.forSend ? 'Step 1 of 2' : 'Step 2 of 2: last one'}</p>}
+                <h2 className="mt-1 font-display text-3xl font-semibold tracking-tight">{j.forSend ? 'Get your XLM ready' : p.preview.title}</h2>
                 {/* A payment's rows below already say who and how much; other actions need the sentence. */}
                 {!p.preview.effects.length && <p className="mt-2 text-sm leading-relaxed text-dim">{p.preview.summary}</p>}
               </div>
@@ -647,7 +653,7 @@ function Sheet({ job: j }: { job: Job }) {
                     </li>
                   </ul>
                   <p className="text-xs leading-relaxed text-dim">
-                    Step 1 of 2: this turns {+a.amount} USDC into at least {+a.minOut} XLM in your account{p.preview.swapFee ? `, with Klyro's ${+p.preview.swapFee.amount} ${p.preview.swapFee.asset} fee included` : ''}. Next you confirm the send.
+                    This turns {+a.amount} USDC into at least {+a.minOut} XLM in your account{p.preview.swapFee ? `, with Klyro's ${+p.preview.swapFee.amount} ${p.preview.swapFee.asset} fee included` : ''}. Nothing is sent yet: you approve the send next.
                   </p>
                 </>
               ) : p.preview.effects.length > 0 && (
