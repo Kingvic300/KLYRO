@@ -1,10 +1,11 @@
 /** The app's shared building blocks: Panel, Button, Field, PageHead, Segmented, skeletons, theme and motion. Use these before writing new ones. */
-import { useEffect, useId, useState, useSyncExternalStore, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
 import { AnimatePresence, animate, motion, useMotionValue, useTransform, type Variants } from 'motion/react'
 import { Check, Copy, Info, Moon, Sun } from 'lucide-react'
 import { toast } from './Toast'
 import { haptic } from '../lib/haptic'
 import { KlyroEmpty } from './KlyroEmpty'
+import { Spin } from './Spin'
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
 
@@ -73,21 +74,45 @@ type Variant = 'primary' | 'ghost' | 'danger' | 'quiet'
 /**
  * `why`: the reason it can't go ahead yet, in words. The button then stays tappable (looking
  * muted) and says why when tapped, rather than sitting greyed out with no explanation.
+ *
+ * When `onClick` returns a promise the button shows the ring until it settles, and further taps do
+ * nothing. The ring waits a moment, so quick work doesn't flash. `busy` is for work the button can't
+ * see, such as a form's submit. A label that brings its own ring (Busy) keeps it: only one shows.
  */
+const RING_AFTER = 150
+
 export function Button({
   variant = 'ghost',
   className,
   children,
   why,
+  busy,
   onClick,
   ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; why?: string | false | null }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; why?: string | false | null; busy?: boolean }) {
   const blocked = !!why && !rest.disabled
+  const running = useRef(false)
+  const [working, setWorking] = useState(false)
+  const [ring, setRing] = useState(false)
+  const active = working || !!busy
+  useEffect(() => {
+    if (!active) return
+    const t = setTimeout(() => setRing(true), RING_AFTER)
+    return () => {
+      clearTimeout(t)
+      setRing(false)
+    }
+  }, [active])
   return (
     <button
       {...rest}
-      aria-disabled={blocked || undefined}
+      aria-disabled={blocked || active || undefined}
+      aria-busy={active || undefined}
       onClick={(e) => {
+        if (running.current || busy) {
+          e.preventDefault()
+          return
+        }
         if (blocked) {
           e.preventDefault()
           toast.info(why as string)
@@ -95,7 +120,14 @@ export function Button({
         }
         // A light buzz on the main action, on phones that allow it.
         if (variant === 'primary') haptic()
-        onClick?.(e)
+        const work: unknown = onClick?.(e)
+        if (!(work instanceof Promise)) return
+        running.current = true
+        setWorking(true)
+        void work.finally(() => {
+          running.current = false
+          setWorking(false)
+        })
       }}
       className={cx(
         blocked && 'opacity-60',
@@ -107,6 +139,7 @@ export function Button({
         className,
       )}
     >
+      {ring && <Spin className="k-ring size-4 shrink-0" />}
       {children}
     </button>
   )

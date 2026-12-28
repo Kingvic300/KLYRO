@@ -129,6 +129,21 @@ export function BuyFlow() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [address, open.map((o) => o.id + o.status).join()])
 
+  // "I've sent it": look at the order once, right away, so the next screen opens on where it really is.
+  const paid = async (id: string) => {
+    markSent(id)
+    if (address)
+      await Promise.race([
+        onramp.get(address, id).then(
+          // A finished order is left to the loop above, which also shows the success screen.
+          (r) => !DONE.has(r.order.status) && setOrders((all) => all && all.map((o) => (o.id === id ? r.order : o))),
+          () => {},
+        ),
+        new Promise((r) => setTimeout(r, 4_000)),
+      ])
+    setSent(sentIds())
+  }
+
   if (!address || !opts || verified === null)
     return (
       <SkeletonPanel rows={4} />
@@ -173,7 +188,7 @@ export function BuyFlow() {
   return (
     <>
     {celebrate}
-      {!verified ? <Verify address={address} onDone={() => setVerified(true)} /> : tracking ? <Confirming order={tracking} token={isToken(tracking.id) ? buys[tracking.id] : undefined} onBack={() => (localStorage.setItem(SENT, JSON.stringify(sentIds().filter((x) => x !== tracking.id))), setSent(sentIds()))} /> : live ? <PayIn order={live} onSent={() => (markSent(live.id), setSent(sentIds()))} onCancel={() => (markCancelled(live.id), setCancelled(cancelledIds()))} /> : <Amount address={address} opts={opts} onOrder={refresh} onRetry={loadOpts} />}
+      {!verified ? <Verify address={address} onDone={() => setVerified(true)} /> : tracking ? <Confirming order={tracking} token={isToken(tracking.id) ? buys[tracking.id] : undefined} onBack={() => (localStorage.setItem(SENT, JSON.stringify(sentIds().filter((x) => x !== tracking.id))), setSent(sentIds()))} /> : live ? <PayIn order={live} onSent={() => paid(live.id)} onCancel={() => (markCancelled(live.id), setCancelled(cancelledIds()))} /> : <Amount address={address} opts={opts} onOrder={refresh} onRetry={loadOpts} />}
     </>
   )
 }
@@ -488,7 +503,7 @@ function AssetPicker({ options, value, onChange }: { options: { value: string; s
   )
 }
 
-function PayIn({ order, onSent, onCancel }: { order: OnrampOrder; onSent: () => void; onCancel: () => void }) {
+function PayIn({ order, onSent, onCancel }: { order: OnrampOrder; onSent: () => Promise<void>; onCancel: () => void }) {
   const [asking, setAsking] = useState(false)
   return (
     <Panel label="Transfer naira to this account" aside={<Landmark className="size-3.5 text-dim" />}>

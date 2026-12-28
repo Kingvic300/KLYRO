@@ -387,7 +387,7 @@ export default function Onboard({ here, onBack }: { here?: boolean; onBack?: () 
                                 <div className="flex-1">
                                   <PinField label="PIN" value={unlockPin} onChange={setUnlockPin} autoFocus />
                                 </div>
-                                <Button variant="primary" type="submit" disabled={busy || unlockPin.length < 4} className="h-12">
+                                <Button variant="primary" type="submit" busy={busy} disabled={busy || unlockPin.length < 4} className="h-12">
                                   Unlock
                                 </Button>
                               </div>

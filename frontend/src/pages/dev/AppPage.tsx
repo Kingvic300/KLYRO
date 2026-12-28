@@ -204,7 +204,7 @@ function Webhooks({ app, save }: { app: DevApp; save: Save }) {
           className="flex flex-col gap-3 sm:flex-row sm:items-end"
         >
           <Field label="Webhook URL" placeholder="https://chess.example/klyro" inputMode="url" value={url} onChange={(e) => setUrl(e.target.value)} className="flex-1" />
-          <Button type="submit" variant="primary" className="h-11.5 px-6" disabled={busy || next === app.webhookUrl}>{!next && app.webhookUrl ? 'Remove' : 'Save'}</Button>
+          <Button type="submit" variant="primary" className="h-11.5 px-6" busy={busy} disabled={busy || next === app.webhookUrl}>{!next && app.webhookUrl ? 'Remove' : 'Save'}</Button>
         </form>
       </Setting>
       <Setting title="Secret" text="Use it to check that a call came from Klyro. Keep it on your server.">
@@ -261,7 +261,7 @@ function Popup({ app, save }: { app: DevApp; save: Save }) {
           }}
         >
           <Field label="Website" placeholder="https://chess.example" inputMode="url" value={site} onChange={(e) => setSite(e.target.value)} className="flex-1" />
-          <Button type="submit" variant="primary" className="h-11.5 px-6" disabled={busy || !want}>Add</Button>
+          <Button type="submit" variant="primary" className="h-11.5 px-6" busy={busy} disabled={busy || !want}>Add</Button>
         </form>
         {app.origins.length ? (
           <ul className="mt-5 divide-y divide-line border-y border-line">
@@ -322,7 +322,7 @@ function Payments({ app, billing, save }: { app: DevApp; billing: DevBilling; sa
           }}
         >
           <Field label="Stellar address" placeholder="Your Klyro account" value={to} onChange={(e) => setTo(e.target.value.trim())} className="flex-1 [&_input]:font-mono" />
-          <Button type="submit" variant="primary" className="h-11.5 px-6" disabled={busy || next === (mine ? null : app.settlementAddress)}>Save</Button>
+          <Button type="submit" variant="primary" className="h-11.5 px-6" busy={busy} disabled={busy || next === (mine ? null : app.settlementAddress)}>Save</Button>
         </form>
         <p className="mt-2 text-sm text-dim">{mine ? 'Now: your own Klyro account.' : 'Clear it to use your own Klyro account.'} A G… address needs a USDC trustline first.</p>
       </Setting>

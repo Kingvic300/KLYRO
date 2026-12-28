@@ -608,6 +608,30 @@ select:-webkit-autofill {
   opacity: 1;
   cursor: progress;
 }
+/* From the first moment of the work, before the ring: never the greyed-out look. */
+.k-btn[aria-busy='true'] {
+  opacity: 1;
+  cursor: progress;
+}
+/* Before the words, wherever React puts it in the button. */
+.k-btn > .k-ring {
+  order: -1;
+}
+/* Button's own ring steps aside when the label already has one. */
+.k-btn:has(.k-spin:not(.k-ring)) > .k-ring {
+  display: none;
+}
+/* With no icon to replace, the ring opens its own space instead of making the words jump. */
+.k-btn:not(:has(> svg:not(.k-spin))) > .k-ring {
+  animation: k-ring-in 0.22s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+@keyframes k-ring-in {
+  from {
+    width: 0;
+    margin-right: -0.5rem;
+    opacity: 0;
+  }
+}
 /* The ring takes the place of the button's own icon. */
 .k-btn:has(.k-spin) > svg:not(.k-spin) {
   display: none;
@@ -631,6 +655,9 @@ select:-webkit-autofill {
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .k-btn > .k-ring {
+    animation: none !important;
+  }
   .k-btn:has(.k-spin)::after {
     animation: none;
     transform: none;
