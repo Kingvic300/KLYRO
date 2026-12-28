@@ -7,6 +7,8 @@ import { MemoryProvider } from '../../src/gateway/email'
 import { addressOwner, isAddressOwner, ownerSync } from '../../src/gateway/evm-wallet'
 import { vaultMessage } from '../../src/service/recovery-code.service'
 import { findAccounts, recentRecoveries, recoveriesTick, recoveryStarted, sendRecoveryLink } from '../../src/service/admin/recoveries'
+import { askForHelp, finishApproval, startApproval, type Staff } from '../../src/service/admin/staff-recovery'
+import { createStaffSession } from '../../src/service/admin/admin'
 import { allowed } from '../../src/service/admin/roles'
 import { findAndSend } from '../../src/service/stellar/email-recovery'
 import { sha256 } from '../../src/utils/encoding'
@@ -24,6 +26,8 @@ vi.mock('../../src/service/stellar/core', async (orig) => ({ ...(await orig<obje
 
 const guardian = Keypair.random()
 const ENV = { EMAIL_PROVIDER: 'console', STELLAR_NETWORK: 'testnet', STELLAR_FACTORY_ID: 'CA3D5KRYM6CB7OWQ6TWYRR3Z4T7GNZLKERYNZGGA5SOAOPIFY6YQGAXE', STELLAR_PAYMASTER_SECRET: Keypair.random().secret(), STELLAR_EMAIL_GUARDIAN_SECRET: guardian.secret(), STELLAR_RPC_URL: 'http://127.0.0.1:9' }
+const boss = new VirtualPasskey({ rpId: 'admin.klyro.test', origin: 'https://admin.klyro.test' })
+Object.assign(ENV, { ADMIN_ORIGINS: 'https://admin.klyro.test', STAFF_EMAILS: 'boss@test.co,other@test.co', STAFF_RECOVERY_PASSKEYS: `boss@test.co:${boss.credentialId}:${Buffer.from(boss.publicKey).toString('base64url')}` })
 const contract = () => StrKey.encodeContract(Keypair.random().rawPublicKey())
 const W = contract()
 const W2 = contract()
@@ -293,5 +297,75 @@ describe('staff helping someone back in', () => {
     expect((await req('POST', `/v1/admin/recoveries/${W}/link`, {})).status).toBe(401)
     const path = `/v1/admin/recoveries/${W}/link`
     expect([allowed('support', 'POST', path), allowed('analyst', 'POST', path), allowed('developer', 'POST', path)]).toEqual([true, false, false])
+  })
+})
+
+describe('an owner of Klyro approving a new phone, for someone who lost their email too', () => {
+  const me: Staff = { email: 'boss@test.co', role: 'owner' }
+  const reason = 'Video call, matched their last three payments'
+  const device = { wallet: W, publicKey: full(phone), credentialId: phone.credentialId }
+  const wire = (challenge: string, key = boss) => key.assert(new Uint8Array(Buffer.from(challenge, 'base64url')))
+  const begin = async (staff = me) => startApproval(ctx, staff, W, { code: (await askForHelp(ctx, 'ip', device)).code, reason })
+  beforeEach(async () => {
+    await ctx.db.query('delete from account_recoveries where wallet = $1', [W])
+    await ctx.db.query('insert into email_guardians (wallet, email) values ($1, $2) on conflict (wallet) do update set email = excluded.email', [W, EMAIL])
+  })
+
+  it('approves that phone once, writes down who and why, and tells the owner', async () => {
+    const p = await begin()
+    expect(chain.sent).toHaveLength(0)
+    const n = mail.sent.length
+    const ok = { id: p.id, assertion: wire(p.challenge) }
+    await finishApproval(ctx, me, W, ok)
+    expect(chain.sent).toHaveLength(1)
+    expect(chain.sent[0][2]).toBe('approve_recovery')
+    expect(mail.sent.slice(n).map((m) => m.to)).toContain(EMAIL)
+    expect((await ctx.db.query('select approved_by, approved_reason, new_key from account_recoveries where wallet = $1', [W])).rows[0]).toEqual({ approved_by: me.email, approved_reason: reason, new_key: full(phone) })
+    await expect(finishApproval(ctx, me, W, ok)).rejects.toMatchObject({ code: 'expired' })
+    expect(chain.sent).toHaveLength(1)
+  })
+
+  it('refuses a stolen sign-in: another passkey, another owner, another role, a signature for something else', async () => {
+    const thief = new VirtualPasskey({ rpId: 'admin.klyro.test', origin: 'https://admin.klyro.test' })
+    const a = await begin()
+    await expect(finishApproval(ctx, me, W, { id: a.id, assertion: wire(a.challenge, thief) })).rejects.toMatchObject({ status: 401 })
+    const b = await begin()
+    await expect(finishApproval(ctx, me, W, { id: b.id, assertion: { ...wire(b.challenge, thief), credentialId: boss.credentialId } })).rejects.toMatchObject({ status: 401 })
+    const [c, d] = [await begin(), await begin()]
+    await expect(finishApproval(ctx, me, W, { id: c.id, assertion: wire(d.challenge) })).rejects.toMatchObject({ status: 401 })
+    await expect(finishApproval(ctx, { email: 'other@test.co', role: 'owner' }, W, { id: d.id, assertion: wire(d.challenge) })).rejects.toMatchObject({ code: 'expired' })
+    await expect(begin({ email: 'other@test.co', role: 'owner' })).rejects.toMatchObject({ code: 'no_staff_passkey' })
+    await expect(begin({ email: me.email, role: 'operations' })).rejects.toMatchObject({ status: 403 })
+    expect(chain.sent).toHaveLength(0)
+  })
+
+  it('refuses a wrong code, an account Klyro does not guard, a short wait and a second device', async () => {
+    await expect(startApproval(ctx, me, W, { code: 'AAAA-AAAA', reason })).rejects.toMatchObject({ status: 404 })
+    const { code } = await askForHelp(ctx, 'ip', device)
+    await expect(startApproval(ctx, me, W2, { code, reason })).rejects.toMatchObject({ status: 404 })
+    const tries: [object, string][] = [
+      [{ recoveryConfig: null }, 'not_guarded'],
+      [{ recoveryConfig: { guardians: [guardian.publicKey()], threshold: 1, timelockSecs: 600 } }, 'wait_too_short'],
+      [{ recovery: { newKey: full(owner), approvals: [guardian.publicKey()], executableAt: 9_999_999_999 } }, 'recovery_pending'],
+    ]
+    for (const [extra, why] of tries) {
+      chain.state[W] = guarded(extra)
+      await expect(startApproval(ctx, me, W, { code, reason })).rejects.toMatchObject({ code: why })
+    }
+    chain.state[W] = guarded({ recoveryConfig: null })
+    await expect(askForHelp(ctx, 'ip', device)).rejects.toMatchObject({ code: 'not_guarded' })
+  })
+
+  it('works over the API, for owners only', async () => {
+    const go = (path: string, body: unknown, token?: string) => app.request(path, { method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) })
+    const asked = (await (await go('/v1/email-recovery/help', device)).json()) as { code: string }
+    expect(asked.code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/)
+    const at = `/v1/admin/recoveries/${W}/approve`
+    expect((await go(`${at}/start`, { code: asked.code, reason })).status).toBe(401)
+    expect(['operations', 'support', 'finance', 'analyst'].map((r) => allowed(r as never, 'POST', at) || allowed(r as never, 'POST', `${at}/start`))).toEqual([false, false, false, false])
+    const token = await createStaffSession(ctx, me.email)
+    const p = (await (await go(`${at}/start`, { code: asked.code, reason }, token)).json()) as { id: string; challenge: string }
+    expect((await go(at, { id: p.id, assertion: wire(p.challenge) }, token)).status).toBe(200)
+    expect(chain.sent).toHaveLength(1)
   })
 })

@@ -1,7 +1,7 @@
 /**
  * Staff helping someone back into their account on a new phone. Staff find the account and send its owner a link; they
- * never see or choose the email it goes to, never see the code, and never approve a device. So a convincing story told
- * to support cannot move an account: the code, the contract's wait and the owner's right to cancel all still apply.
+ * never see or choose the email it goes to, and never see the code. So a convincing story told to support cannot move an
+ * account. Someone who lost that email too needs an owner of Klyro, with their own passkey: staff-recovery.ts.
  */
 import type { Ctx } from '../../configuration/context'
 import { ApiError, bad, notFound } from '../../exception/errors'
@@ -14,13 +14,13 @@ import { readAccount } from '../stellar/state'
 const AGAIN_SECS = 600
 const WALLET = /^C[A-Z2-7]{55}$/
 
-interface Row { wallet: string; link_sent_at: Date | null; link_sent_by: string | null; new_key: string | null; started_at: Date | null; ready_at: Date | null; ended_at: Date | null; outcome: string | null }
+interface Row { wallet: string; link_sent_at: Date | null; link_sent_by: string | null; new_key: string | null; started_at: Date | null; ready_at: Date | null; ended_at: Date | null; outcome: string | null; approved_by: string | null }
 
 const klyroNet = (ctx: Ctx) => {
   const n = stellarNet(ctx)
   return n?.emailGuardian && ctx.email ? { ...n, emailGuardian: n.emailGuardian } : null
 }
-const progress = (r?: Row) => (r ? { linkSentAt: r.link_sent_at, linkSentBy: r.link_sent_by, startedAt: r.started_at, readyAt: r.ready_at, endedAt: r.ended_at, outcome: r.outcome } : null)
+const progress = (r?: Row) => (r ? { linkSentAt: r.link_sent_at, linkSentBy: r.link_sent_by, startedAt: r.started_at, readyAt: r.ready_at, endedAt: r.ended_at, outcome: r.outcome, approvedBy: r.approved_by } : null)
 
 /** The accounts behind an email, a Klyro ID or an address, and whether Klyro can help each one back in. */
 export async function findAccounts(ctx: Ctx, typed: string) {
@@ -37,20 +37,25 @@ export async function findAccounts(ctx: Ctx, typed: string) {
   }
   if (!wallets.length) return { enabled: !!klyroNet(ctx), items: [] }
   const n = klyroNet(ctx)
-  const { rows } = await ctx.db.query<Row & { address: string; created_at: Date; name: string | null; email: string | null; locked: boolean }>(
-    `select a.address, a.created_at, (select u.name from stellar_usernames u where u.address = a.address limit 1) as name, g.email,
+  const { rows } = await ctx.db.query<Row & { address: string; created_at: Date; name: string | null; email: string | null; locked: boolean; has_code: boolean; halves: boolean; has_btc: boolean | null; has_gno: boolean | null; has_sui: boolean }>(
+    `select a.address, a.created_at, v.wallet is not null as has_code, v.klyro_half is not null as halves, v.has_btc, v.has_gno, v.sui_owner is not null as has_sui, (select u.name from stellar_usernames u where u.address = a.address limit 1) as name, g.email,
             exists (select 1 from wallet_locks l where l.address = a.address) as locked, r.*
-       from stellar_accounts a left join email_guardians g on g.wallet = a.address left join account_recoveries r on r.wallet = a.address
+       from stellar_accounts a left join email_guardians g on g.wallet = a.address left join account_recoveries r on r.wallet = a.address left join recovery_vaults v on v.wallet = a.address
       where a.address = any($1) order by a.created_at`, [wallets])
   const items = await Promise.all(rows.map(async (r) => {
     const st = n ? await readAccount(n, r.address).catch(() => null) : null
     const cfg = st?.recoveryConfig
-    const guarded = !!n && !!cfg?.guardians.includes(n.emailGuardian.publicKey()) && !!r.email
+    const guardian = !!n && !!cfg?.guardians.includes(n.emailGuardian.publicKey())
+    const guarded = guardian && !!r.email
     return {
       wallet: r.address, name: r.name, createdAt: r.created_at, locked: r.locked,
       /** null: the network did not answer, so nothing is known. */
       guarded: n && !st ? null : guarded,
+      /** Klyro is on-chain a guardian, with or without an email to send a code to. */
+      guardian,
       email: guarded ? mask(r.email!) : null,
+      /** What their recovery code opens besides Stellar. Null: they have none, so those networks stay lost. */
+      code: r.has_code ? { halves: r.halves, btc: !!r.has_btc, gno: !!r.has_gno, sui: r.has_sui } : null,
       guardians: cfg?.guardians.length ?? 0, threshold: cfg?.threshold ?? 0, waitHours: cfg ? Math.round(cfg.timelockSecs / 3600) : null,
       pending: st?.recovery ? { approvals: st.recovery.approvals.length, readyAt: st.recovery.executableAt ? new Date(st.recovery.executableAt * 1000) : null } : null,
       recovery: progress(r.wallet ? r : undefined),
@@ -93,11 +98,11 @@ export async function sendRecoveryLink(ctx: Ctx, wallet: string, staff: string) 
   return { ok: true, to: mask(bound.email) }
 }
 
-/** A right code was entered: remember when the wait ends, so the owner can be told. */
-export async function recoveryStarted(ctx: Ctx, wallet: string, newKey: string, readyAt: number | null) {
+/** A new device was approved, by an email code or by staff: remember when the wait ends, so the owner can be told. */
+export async function recoveryStarted(ctx: Ctx, wallet: string, newKey: string, readyAt: number | null, staff?: { by: string; reason: string }) {
   await ctx.db.query(
-    `insert into account_recoveries (wallet, new_key, started_at, ready_at) values ($1, $2, now(), to_timestamp($3))
-     on conflict (wallet) do update set new_key = $2, started_at = now(), ready_at = to_timestamp($3), ready_told_at = null, ended_at = null, outcome = null, updated_at = now()`, [wallet, newKey, readyAt])
+    `insert into account_recoveries (wallet, new_key, started_at, ready_at, approved_by, approved_reason) values ($1, $2, now(), to_timestamp($3), $4, $5)
+     on conflict (wallet) do update set new_key = $2, started_at = now(), ready_at = to_timestamp($3), ready_told_at = null, ended_at = null, outcome = null, approved_by = $4, approved_reason = $5, updated_at = now()`, [wallet, newKey, readyAt, staff?.by ?? null, staff?.reason ?? null])
 }
 
 /** Follows the open ones: tells the owner when the wait is over, and notes how each one ended. Moves nothing. */

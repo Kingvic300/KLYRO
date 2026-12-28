@@ -115,7 +115,10 @@ The live list of networks and what each can do is in "Live facts" below. Trust i
 - Lost device: where Klyro has switched email recovery on, adding Klyro as a guardian, with a verified email, is a step of
   making a wallet, and accounts made before are asked the same the next time they open Home. Only the owner can approve it. It is recommended, not required, and can be turned off in Security, Recovery. Someone who lost their
   device opens /recover-wallet on a new one and enters that email and the code sent to it; after a wait of at least 48 hours
-  the account opens there. Klyro support cannot move an account or skip the code or the wait: send people to that page.
+  the account opens there. Lost the
+  email too: at /recover-wallet they choose "No email" and get a code to give Klyro support. If Klyro is a guardian of the
+  account and is sure who they are, it approves that phone; the wait still runs and the old device can cancel. Nobody can skip
+  the wait, and an account where Klyro is not a guardian cannot be brought back by Klyro at all.
 - Klyro as guardian of the other networks (Security, Recovery, Protect these networks): the recovery code is cut in two. You
   keep one half and Klyro the other; neither opens anything alone, so Klyro cannot take the money. After losing every device,
   recover the Klyro account on Stellar first (that has the wait you can cancel), then type your half at /recover-code. Each

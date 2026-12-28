@@ -6,7 +6,7 @@
 import { Busy } from '../components/Spin'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, Clock, Fingerprint, KeyRound, Mail, Share2, Users } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Clock, Fingerprint, KeyRound, LifeBuoy, Mail, Share2, Users } from 'lucide-react'
 import { Logo } from '../components/Logo'
 import { toast } from '../components/Toast'
 import { Button, CopyText, Field, Panel, Segmented, SkeletonPanel } from '../components/ui'
@@ -21,6 +21,8 @@ interface Saved {
   rec: PasskeyRecord
   /** Started with an email code: the guardians' link is only extra help. */
   email?: boolean
+  /** Asked Klyro to approve this phone: the code to read out to them. */
+  help?: string
 }
 const saved = (): Saved | null => {
   try {
@@ -66,7 +68,7 @@ export default function RecoverWallet() {
         <KeyRound className="size-5 shrink-0 text-dim" />
         <span className="min-w-0 flex-1">
           <span className="block font-medium">I have a recovery code</span>
-          <span className="block text-dim">Whole, or your half. Opens Base, Monad, Injective, Bitcoin and Gno.land.</span>
+          <span className="block text-dim">Whole, or your half. Opens your money on other networks.</span>
         </span>
         <ArrowRight className="size-4 shrink-0" aria-hidden />
       </Link>
@@ -75,7 +77,7 @@ export default function RecoverWallet() {
 }
 
 function Ways({ onStarted }: { onStarted: (s: Saved) => void }) {
-  const [way, setWay] = useState<'email' | 'guardians'>('email')
+  const [way, setWay] = useState<'email' | 'guardians' | 'klyro'>('email')
   const [mail, setMail] = useState<boolean | null>(null)
   useEffect(() => {
     emailRecovery.on().then((x) => setMail(x.enabled), () => setMail(false))
@@ -84,8 +86,8 @@ function Ways({ onStarted }: { onStarted: (s: Saved) => void }) {
   if (!mail) return <Start onStarted={onStarted} />
   return (
     <div className="space-y-4">
-      <Segmented value={way} options={[{ value: 'email', label: 'Email code', icon: <Mail className="size-4" /> }, { value: 'guardians', label: 'Guardians', icon: <Users className="size-4" /> }]} onChange={(v) => setWay(v as 'email' | 'guardians')} />
-      {way === 'email' ? <EmailStart onStarted={onStarted} /> : <Start onStarted={onStarted} />}
+      <Segmented value={way} options={[{ value: 'email', label: 'Email', icon: <Mail className="size-4" /> }, { value: 'guardians', label: 'Guardians', icon: <Users className="size-4" /> }, { value: 'klyro', label: 'No email', icon: <LifeBuoy className="size-4" /> }]} onChange={(v) => setWay(v as typeof way)} />
+      {way === 'email' ? <EmailStart onStarted={onStarted} /> : <Start key={way} klyro={way === 'klyro'} onStarted={onStarted} />}
     </div>
   )
 }
@@ -163,7 +165,8 @@ function EmailStart({ onStarted, link }: { onStarted: (s: Saved) => void; link?:
   )
 }
 
-function Start({ onStarted }: { onStarted: (s: Saved) => void }) {
+/** `klyro`: Klyro, as a guardian of the account, is asked to approve this phone. */
+function Start({ onStarted, klyro }: { onStarted: (s: Saved) => void; klyro?: boolean }) {
   const [who, setWho] = useState('')
   const [busy, setBusy] = useState(false)
   const go = async () => {
@@ -172,8 +175,9 @@ function Start({ onStarted }: { onStarted: (s: Saved) => void }) {
       const t = who.trim()
       const wallet = isStellarAddress(t) ? t : (await usernames.resolve(t)).address
       const rec = await createPasskey('Recovered device')
-      await walletRecovery.start(wallet, rec.publicKey, rec.credentialId)
-      const s = { wallet, rec }
+      const help = klyro ? (await emailRecovery.help(wallet, rec.publicKey, rec.credentialId)).code : undefined
+      if (!klyro) await walletRecovery.start(wallet, rec.publicKey, rec.credentialId)
+      const s = { wallet, rec, help }
       localStorage.setItem(KEY, JSON.stringify(s))
       onStarted(s)
     } catch (e) {
@@ -187,7 +191,7 @@ function Start({ onStarted }: { onStarted: (s: Saved) => void }) {
     <Panel>
       <div className="space-y-4 p-5">
         <Field label="Your wallet" placeholder="Klyro ID or wallet address" value={who} onChange={(e) => setWho(e.target.value)} />
-        <p className="text-xs text-dim">This device sets up a new sign-in. Nothing changes until your guardians approve and the waiting time you chose passes. Your old device can cancel it at any time.</p>
+        <p className="text-xs text-dim">{klyro ? 'For when you lost your phone and your email. It works only if you added Klyro as a guardian before. You get a code to give Klyro support, who will ask you to prove it is you. Then there is a wait, and your old device can cancel it.' : 'This device sets up a new sign-in. Nothing changes until your guardians approve and the waiting time you chose passes. Your old device can cancel it at any time.'}</p>
         <Button variant="primary" className="h-11 w-full" disabled={!who.trim() || busy} onClick={go}>
           <Fingerprint className="size-4" /> {busy ? <Busy>Starting…</Busy> : 'Set up this device and start'}
         </Button>
@@ -237,7 +241,15 @@ function Progress({ s, onReset }: { s: Saved; onReset: () => void }) {
       : navigator.clipboard.writeText(link).then(() => toast.success('Link copied'))
   return (
     <div className="space-y-4">
-      {!(s.email && forMe && st?.executableAt) && <Panel label="1. Ask your guardians" aside={<Users className="size-3.5 text-dim" />}>
+      {s.help && !approvals && (
+        <Panel label="1. Give Klyro this code" aside={<LifeBuoy className="size-3.5 text-dim" />}>
+          <div className="space-y-3 p-5">
+            <CopyText value={s.help} display={s.help} />
+            <p className="text-sm text-dim">Contact Klyro support and read them this code. It works for 3 days, only for this phone. Klyro never asks for your PIN, your recovery code or your half of it.</p>
+          </div>
+        </Panel>
+      )}
+      {!s.help && !(s.email && forMe && st?.executableAt) && <Panel label="1. Ask your guardians" aside={<Users className="size-3.5 text-dim" />}>
         <div className="space-y-3 p-5">
           <p className="text-sm text-dim">Send this link to your guardians. Each one opens it in their Klyro app and approves with their fingerprint or face.</p>
           <CopyText value={link} display={link.length > 60 ? `${link.slice(0, 56)}…` : link} />
@@ -246,7 +258,7 @@ function Progress({ s, onReset }: { s: Saved; onReset: () => void }) {
           </Button>
         </div>
       </Panel>}
-      <Panel label={s.email && forMe && st?.executableAt ? 'Your email was accepted. Now wait' : '2. Wait'} aside={<Clock className="size-3.5 text-dim" />}>
+      <Panel label={forMe && st?.executableAt && (s.email || s.help) ? (s.help ? 'Klyro approved this phone. Now wait' : 'Your email was accepted. Now wait') : '2. Wait'} aside={<Clock className="size-3.5 text-dim" />}>
         <div className="space-y-2 p-5 text-sm">
           {!st ? (
             <p className="text-dim">Checking…</p>

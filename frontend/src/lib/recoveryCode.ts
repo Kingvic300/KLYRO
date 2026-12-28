@@ -185,5 +185,7 @@ export const emailRecovery = {
   state: (wallet: string) => call<EmailRecovery>('GET', `/v1/stellar/accounts/${wallet}/email-recovery`, undefined, true),
   bind: (wallet: string) => call<{ guardian: string; email: string }>('POST', `/v1/stellar/accounts/${wallet}/email-recovery`, {}, true),
   start: (b: { email: string; wallet?: string; publicKey: string; credentialId: string }) => call<{ id: string }>('POST', '/v1/email-recovery/start', b),
+  /** Lost the email too: a code to give Klyro, who can approve this phone as the account's guardian. */
+  help: (wallet: string, publicKey: string, credentialId: string) => call<{ code: string; expiresIn: number }>('POST', '/v1/email-recovery/help', { wallet, publicKey, credentialId }),
   verify: (id: string, code: string) => call<{ wallet: string }>('POST', '/v1/email-recovery/verify', { id, code }),
 }

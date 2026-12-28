@@ -25,13 +25,14 @@ const MAX_STARTS = 5
 const MAX_WRONG = 10
 const REQUEST_SECS = 900
 
-const net = (ctx: Ctx) => {
+/** Stellar with Klyro's guardian key, or a plain refusal when this server has none. */
+export const guardianNet = (ctx: Ctx) => {
   const n = stellarNet(ctx)
   if (!n?.emailGuardian || !ctx.email) throw unavailable('Email recovery is not available yet.', 'not_configured')
   return n as StellarDeployment & { emailGuardian: NonNullable<StellarDeployment['emailGuardian']> }
 }
 export const mask = (email: string) => email.replace(/^(.).*(@.*)$/, '$1•••$2')
-const keyB64 = (key: string) => b64(uncompressed(decodeB64(key)))
+export const keyB64 = (key: string) => b64(uncompressed(decodeB64(key)))
 /** Where a device waiting to take over a wallet is kept. By its key, so nobody can replace another person's. */
 export const waitingKey = (wallet: string, publicKey: string) => `rc:${wallet}:${keyB64(publicKey)}`
 
@@ -66,7 +67,7 @@ export async function emailRecoveryState(ctx: Ctx, wallet: string) {
 
 /** Fixes the wallet's verified email as the one that recovers it. Called just before the owner adds the guardian; refused after. */
 export async function bindEmail(ctx: Ctx, wallet: string) {
-  const n = net(ctx)
+  const n = guardianNet(ctx)
   const mail = (await ctx.db.query<{ email: string }>('select email from stellar_emails where address = $1 and verified_at is not null', [wallet])).rows[0]
   if (!mail) throw bad('Add and verify an email first.', 'email_needed')
   const st = await readAccount(n, wallet)
@@ -84,7 +85,7 @@ export interface EmailStart {
 }
 
 export async function startEmailRecovery(ctx: Ctx, ip: string, i: EmailStart) {
-  net(ctx)
+  guardianNet(ctx)
   await assertNotBlocked(ctx, ip)
   await strike(ctx, ip, 'start', MAX_STARTS)
   const id = randomToken(16)
@@ -94,7 +95,7 @@ export async function startEmailRecovery(ctx: Ctx, ip: string, i: EmailStart) {
 }
 
 export async function findAndSend(ctx: Ctx, id: string, i: EmailStart) {
-  const n = net(ctx)
+  const n = guardianNet(ctx)
   const { rows } = await ctx.db.query<{ wallet: string }>('select wallet from email_guardians where email = $1 and ($2::text is null or wallet = $2) limit 20', [i.email, i.wallet ?? null])
   const guardian = n.emailGuardian.publicKey()
   const live: string[] = []
@@ -111,7 +112,7 @@ export async function findAndSend(ctx: Ctx, id: string, i: EmailStart) {
 
 /** The right code: the email guardian approves the new device on-chain, which starts the wait (or counts as one approval). */
 export async function verifyEmailRecovery(ctx: Ctx, ip: string, i: { id: string; code: string }) {
-  const n = net(ctx)
+  guardianNet(ctx)
   await assertNotBlocked(ctx, ip)
   const raw = await ctx.redis.get(`rcm:req:${i.id}`)
   if (!raw) {
@@ -119,8 +120,6 @@ export async function verifyEmailRecovery(ctx: Ctx, ip: string, i: { id: string;
     throw bad('Wrong or expired code. Check the email, or ask for a new code.', 'invalid_code')
   }
   const r = JSON.parse(raw) as { wallet: string; publicKey: string; credentialId: string }
-  const newKey = keyB64(r.publicKey)
-  const guardian = n.emailGuardian.publicKey()
   const confirmed = `rcm:ok:${i.id}`
   // A right code stays right for this request, so a failed network call can be tried again without another email.
   if (!(await ctx.redis.get(confirmed))) {
@@ -132,6 +131,18 @@ export async function verifyEmailRecovery(ctx: Ctx, ip: string, i: { id: string;
     if (bound?.email !== sentTo) throw new ApiError(403, 'forbidden', 'That email no longer recovers this wallet.')
     await ctx.redis.set(confirmed, '1', 'EX', REQUEST_SECS)
   }
+  await approveDevice(ctx, r)
+  return { wallet: r.wallet }
+}
+
+/**
+ * Klyro's guardian approves one new device on-chain, which starts the contract's wait (or counts as one approval), and the
+ * owner is told on every device. `staff`: who at Klyro approved it, when it was not an email code.
+ */
+export async function approveDevice(ctx: Ctx, r: { wallet: string; publicKey: string; credentialId: string }, staff?: { by: string; reason: string }) {
+  const n = guardianNet(ctx)
+  const newKey = keyB64(r.publicKey)
+  const guardian = n.emailGuardian.publicKey()
   const st = await readAccount(n, r.wallet)
   if (!st.recoveryConfig?.guardians.includes(guardian)) throw new ApiError(403, 'forbidden', 'Email recovery was turned off for this wallet.')
   const same = st.recovery?.newKey === newKey
@@ -141,10 +152,13 @@ export async function verifyEmailRecovery(ctx: Ctx, ip: string, i: { id: string;
     // The guardian is the transaction's source, so its signature is the approval, and it pays the fee.
     await paymasterInvoke({ ...n, paymaster: n.emailGuardian }, r.wallet, 'approve_recovery', [new Address(guardian).toScVal(), xdr.ScVal.scvBytes(Buffer.from(uncompressed(decodeB64(r.publicKey))))])
     const after = await readAccount(n, r.wallet).catch(() => null)
-    await recoveryStarted(ctx, r.wallet, newKey, after?.recovery?.executableAt || null).catch((e) => ctx.log.warn({ err: (e as Error).message }, 'recovery not noted'))
+    const readyAt = after?.recovery?.executableAt || null
+    await recoveryStarted(ctx, r.wallet, newKey, readyAt, staff).catch((e) => ctx.log.warn({ err: (e as Error).message }, 'recovery not noted'))
     const hours = Math.round(st.recoveryConfig.timelockSecs / 3600)
-    await event(ctx, { address: r.wallet, kind: 'recovery', title: 'Recovery to a new device started with your email' }).catch(() => {})
-    await pushTo(ctx, r.wallet, { title: 'Someone is recovering your wallet', body: `A new device was approved with your email. Not you? Cancel it now: you have about ${hours} hours.`, url: '/app/security/recovery', tag: 'recovery', ttl: 86_400 }).catch(() => {})
+    const how = staff ? 'by Klyro support' : 'with your email'
+    await event(ctx, { address: r.wallet, kind: 'recovery', title: `Recovery to a new device started ${how}` }).catch(() => {})
+    await pushTo(ctx, r.wallet, { title: 'Someone is recovering your wallet', body: `A new device was approved ${how}. Not you? Cancel it now: you have about ${hours} hours.`, url: '/app/security/recovery', tag: 'recovery', ttl: 86_400 }).catch(() => {})
+    return { sent: true, readyAt }
   }
-  return { wallet: r.wallet }
+  return { sent: false, readyAt: st.recovery?.executableAt || null }
 }

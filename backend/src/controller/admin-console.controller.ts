@@ -7,6 +7,7 @@ import { AdminConsoleService } from '../service/admin-console.service'
 import { staffOf } from '../service/admin/admin'
 import { chains, health, metrics, search } from '../service/admin/ops'
 import { findAccounts, recentRecoveries, sendRecoveryLink } from '../service/admin/recoveries'
+import { finishApproval, staffPasskey, startApproval } from '../service/admin/staff-recovery'
 import { developers } from '../service/admin/developers'
 import { customerBalance, stellarBalance } from '../service/admin/wallet-balances'
 import { errorGroup, errorGroups, logStats, logs, setErrorStatus } from '../service/admin/logs'
@@ -54,6 +55,9 @@ const errorStatusBody = z.object({ resolved: z.boolean(), note: z.string().trim(
 const metricsQuery = z.object({ days: z.coerce.number().int().min(1).max(180).default(30), kind: z.string().max(20).default(''), from: day.optional(), to: day.optional(), chain: z.string().max(30).default('') })
 const healthQuery = z.object({ fresh: z.enum(['1']).optional().transform(Boolean) })
 const searchQuery = z.object({ q: z.string().max(200).default('') })
+const b64 = z.string().min(1).max(4096)
+const approvalBody = z.object({ code: z.string().trim().min(8).max(12), reason: z.string().trim().min(10).max(500) })
+const approvalDone = z.object({ id: z.string().min(10).max(64), assertion: z.object({ credentialId: z.string().max(1024), authenticatorData: b64, clientDataJSON: b64, signature: b64 }) })
 const customerQuery = z.object({ app: z.string().min(1).max(40), customer: z.string().min(1).max(64) })
 const statsQuery = z.object({ days: z.coerce.number().int().min(7).max(180).default(30) })
 
@@ -212,7 +216,7 @@ export class AdminConsoleController {
     return setErrorStatus(this.ctx, id, b.resolved, b.note, (await staffOf(this.ctx, auth))!.email)
   }
 
-  /** Lost devices: find the account, then send its owner the link. Staff never choose the email or approve a device. */
+  /** Lost devices: find the account, then send its owner the link. Staff never choose the email. */
   @Get('recoveries')
   recoveries(@ZQuery(searchQuery) q: z.infer<typeof searchQuery>) {
     return q.q.trim() ? findAccounts(this.ctx, q.q) : recentRecoveries(this.ctx)
@@ -222,6 +226,26 @@ export class AdminConsoleController {
   @HttpCode(200)
   async recoveryLink(@Param('address') address: string, @Headers('authorization') auth: string | undefined) {
     return sendRecoveryLink(this.ctx, address, (await staffOf(this.ctx, auth))!.email)
+  }
+
+  /** Whether the person signed in may approve a new phone: their passkey is in the server's settings. */
+  @Get('recovery-passkey')
+  async recoveryPasskey(@Headers('authorization') auth: string | undefined) {
+    const who = (await staffOf(this.ctx, auth))!
+    return { ready: who.role === 'owner' && !!staffPasskey(this.ctx, who.email) }
+  }
+
+  /** Klyro as guardian approves the phone behind a code. Owners only, each time with their own passkey. */
+  @Post('recoveries/:address/approve/start')
+  @HttpCode(200)
+  async approveStart(@Param('address') address: string, @ZBody(approvalBody) b: z.infer<typeof approvalBody>, @Headers('authorization') auth: string | undefined) {
+    return startApproval(this.ctx, (await staffOf(this.ctx, auth))!, address, b)
+  }
+
+  @Post('recoveries/:address/approve')
+  @HttpCode(200)
+  async approve(@Param('address') address: string, @ZBody(approvalDone) b: z.infer<typeof approvalDone>, @Headers('authorization') auth: string | undefined) {
+    return finishApproval(this.ctx, (await staffOf(this.ctx, auth))!, address, b)
   }
 
   @Get('developers')

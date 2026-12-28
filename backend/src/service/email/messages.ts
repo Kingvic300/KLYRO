@@ -123,6 +123,22 @@ export const mails = {
       app,
     ),
 
+  /** Klyro itself approved a new phone, for someone who lost their email too. To every email on the account. */
+  staffRecovery: (app: string, hours: number): RenderedMail =>
+    renderMail(
+      {
+        subject: 'Klyro: a new phone was approved for your account',
+        preheader: 'Not you? You can still stop it.',
+        tag: { text: 'Account recovery', tone: 'warn' },
+        title: 'A new phone was approved for your account',
+        body: [`Someone told Klyro support they lost their phone and their email, and Klyro approved a new phone as your guardian. It can open your account after about ${hours} hours.`, 'If this was you, there is nothing to do here.'],
+        button: { label: 'Not me: stop it', url: `${app.replace(/\/$/, '')}/app/security/recovery` },
+        callout: { tone: 'bad', text: '**Not you?** Tap the button on a device that still opens Klyro and cancel the recovery before the wait ends.' },
+        reason: 'You get this because Klyro is a guardian on your account, with this email.',
+      },
+      app,
+    ),
+
   /** The wait is over: the new phone can finish. */
   recoveryReady: (app: string): RenderedMail =>
     renderMail(

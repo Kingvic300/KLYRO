@@ -246,6 +246,8 @@ const Env = z.object({
    * and keep it apart from the paymaster's key: whoever has it can start (not finish early) a recovery of those wallets.
    */
   STELLAR_EMAIL_GUARDIAN_SECRET: z.string().regex(/^S[A-Z2-7]{55}$/).optional(),
+  /** Who at Klyro may approve a new phone as guardian: `email:credentialId:publicKey`, comma-separated. The admin app makes the line; it only counts here. Empty = off. */
+  STAFF_RECOVERY_PASSKEYS: csv.default([]),
   /** Encrypts the session keys held for recurring payments (AES-256-GCM, any 32+ char secret). */
   STELLAR_KEY_SECRET: z.string().min(32).default('dev-only-stellar-key-secret-change-me-please'),
   /** Comma-separated addresses refused as recipients or spenders (known drainers). */

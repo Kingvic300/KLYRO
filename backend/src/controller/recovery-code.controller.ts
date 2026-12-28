@@ -9,10 +9,12 @@ import { RateLimit, StellarAuthGuard } from '../guards/auth.guards'
 import { EvmWalletService } from '../service/evm-wallet.service'
 import { PasskeyVaultService } from '../service/passkey-vault.service'
 import { RecoveryCodeService } from '../service/recovery-code.service'
+import { askForHelp } from '../service/admin/staff-recovery'
 import { stellarNet } from '../service/stellar/net'
 import { bindEmail, emailRecoveryState, startEmailRecovery, verifyEmailRecovery } from '../service/stellar/email-recovery'
 
 const start = z.object({ email: z.string().trim().toLowerCase().email().max(254), wallet: z.string().regex(/^C[A-Z2-7]{55}$/).optional(), publicKey: z.string().min(40).max(120), credentialId: z.string().max(1024) })
+const help = start.pick({ publicKey: true, credentialId: true }).extend({ wallet: z.string().regex(/^C[A-Z2-7]{55}$/) })
 const verify = z.object({ id: z.string().min(10).max(64), code: z.string().regex(/^\d{6}$/) })
 
 @Controller('v1')
@@ -137,6 +139,14 @@ export class RecoveryCodeController {
   @HttpCode(200)
   startEmail(@IpHash() ip: string, @BodyReader() body: Reader) {
     return startEmailRecovery(this.ctx, ip, body(start))
+  }
+
+  /** Lost the email too: a code to give Klyro, who can approve this phone as the account's guardian. Starts nothing by itself. */
+  @Post('email-recovery/help')
+  @HttpCode(200)
+  @UseGuards(RateLimit('rcm:help', 5, 3600))
+  help(@IpHash() ip: string, @BodyReader() body: Reader) {
+    return askForHelp(this.ctx, ip, body(help))
   }
 
   @Post('email-recovery/verify')

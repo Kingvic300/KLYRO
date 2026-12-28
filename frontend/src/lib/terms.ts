@@ -38,6 +38,7 @@ export const TERMS: LegalDoc = {
     { id: 'recovery', title: 'Getting back in', body: [
       { rows: [
         ['Guardians', 'People or devices you choose to help move your Stellar account to a new passkey. A waiting period runs first, during which you can cancel. Choose guardians who would not act together against you.'],
+        ['Klyro as a guardian', 'If you add Klyro, it can approve a new device for your Stellar account after a code sent to your email, or, if you lost that email too, after Klyro support checks who you are. The same wait runs, you are told at once, and you can cancel. Klyro may refuse if it is not sure it is you. You can remove Klyro at any time in Security.'],
         ['Email recovery', 'A code sent to a confirmed address, where Klyro has switched this on. It covers only the Stellar account and has a waiting period too.'],
         ['Recovery code', 'Opens Base, Monad, Injective, Bitcoin and Gno.land, and Sui where we have switched that on. Kept whole, it works immediately for anyone who has it, so keep it on paper, offline. Kept in two halves, you hold one and Klyro the other: neither works alone, and Klyro gives its half only to a device that already opens your Klyro account. Klyro cannot replace a code or a half you lose.'],
         ['Sui', 'Tied to the passkey that made it. No recovery method covers it today.'],

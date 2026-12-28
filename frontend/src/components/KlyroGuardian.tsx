@@ -6,6 +6,7 @@
 import { Busy } from './Spin'
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { useNavigate } from 'react-router-dom'
 import { ShieldCheck, X } from 'lucide-react'
 import { emailRecovery } from '../lib/recoveryCode'
 import { ensureSignedIn, myAddress, stellarEmail } from '../lib/stellar'
@@ -25,6 +26,7 @@ const ANSWERED = (wallet: string) => `klyro.guardian.answered.${wallet}`
 /** `show`: a full screen the first time, a card after that, or nothing. Null until it is known. */
 export function useKlyroGuardian() {
   const { address, state, reload } = useStellarState()
+  const nav = useNavigate()
   const [guardian, setGuardian] = useState<string | null | undefined>(undefined)
   const [step, setStep] = useState<'ask' | 'email' | 'code'>('ask')
   const [email, setEmail] = useState('')
@@ -53,8 +55,9 @@ export function useKlyroGuardian() {
     const sent = await addKlyroGuardian((a, starknetForm) => reviewStellar(a, starknetForm ? { everywhere: starknetForm } : {}), cfg ?? null)
     if (!sent) return
     if (address) localStorage.setItem(ANSWERED(address), '1')
-    toast.success('Klyro now guards your account', 'Next: open Security, Recovery to protect your other networks too.')
+    toast.success('Klyro now guards your account', 'Next: protect your other networks too.')
     reload()
+    nav('/app/security/recovery')
   }
   const begin = () =>
     run(async () => {

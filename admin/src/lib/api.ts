@@ -154,6 +154,9 @@ export const api = {
   caseNote: (id: string, note: string) => call<{ ok: true }>('POST', `/v1/admin/disputes/${id}/notes`, { note }),
   recoveries: () => call<{ enabled: boolean; items: RecentRecovery[] }>('GET', '/v1/admin/recoveries'),
   findAccounts: (q: string) => call<{ enabled: boolean; items: RecoverAccount[] }>('GET', `/v1/admin/recoveries?q=${encodeURIComponent(q)}`),
+  recoveryPasskey: () => call<{ ready: boolean }>('GET', '/v1/admin/recovery-passkey'),
+  approveStart: (address: string, code: string, reason: string) => call<Approval>('POST', `/v1/admin/recoveries/${address}/approve/start`, { code, reason }),
+  approve: (address: string, id: string, assertion: Assertion) => call<{ ok: true; readyAt: number | null }>('POST', `/v1/admin/recoveries/${address}/approve`, { id, assertion }),
   recoveryLink: (address: string) => call<{ ok: true; to: string }>('POST', `/v1/admin/recoveries/${address}/link`, {}),
   chainList: () => call<{ items: string[] }>('GET', '/v1/admin/chains'),
   customerBalance: (app: string, customer: string) => call<CustomerBalance>('GET', `/v1/admin/developers/customer-balance?${new URLSearchParams({ app, customer })}`),
@@ -193,7 +196,9 @@ export const api = {
   qs,
 }
 
-export interface RecoveryProgress { linkSentAt: string | null; linkSentBy: string | null; startedAt: string | null; readyAt: string | null; endedAt: string | null; outcome: 'recovered' | 'cancelled' | null }
+export interface RecoveryProgress { linkSentAt: string | null; linkSentBy: string | null; startedAt: string | null; readyAt: string | null; endedAt: string | null; outcome: 'recovered' | 'cancelled' | null; approvedBy: string | null }
+export interface Approval { id: string; challenge: string; credentialId: string; waitHours: number; threshold: number; deviceKey: string }
+export interface Assertion { credentialId: string; authenticatorData: string; clientDataJSON: string; signature: string }
 export interface RecoverAccount {
   wallet: string
   name: string | null
@@ -201,7 +206,11 @@ export interface RecoverAccount {
   locked: boolean
   /** Whether Klyro can start a recovery. null: the network did not answer. */
   guarded: boolean | null
+  /** Klyro is a guardian on-chain, even with no email to send a code to. */
+  guardian: boolean
   email: string | null
+  /** What their recovery code opens besides Stellar. Null: they never made one. */
+  code: { halves: boolean; btc: boolean; gno: boolean; sui: boolean } | null
   guardians: number
   threshold: number
   waitHours: number | null
