@@ -1,5 +1,5 @@
 /** Every navigation entry of the wallet, used by the sidebar, the phone tabs and the command palette. */
-import { Activity, AtSign, ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, ChartPie, Receipt, BookUser, Code2, Gift, History, LineChart, Repeat, Settings, ShieldCheck, type LucideIcon } from 'lucide-react'
+import { AtSign, ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, ChartPie, Receipt, BookUser, Code2, Gift, History, LineChart, Repeat, Settings, ShieldCheck, type LucideIcon } from 'lucide-react'
 import { HomeIcon, ReceiveIcon, SendIcon } from '../../components/NavIcons'
 
 export type NavItem = { to: string; label: string; icon: LucideIcon; end?: boolean; match?: string[]; soon?: boolean }
@@ -40,7 +40,6 @@ export const groups: { name: string; items: NavItem[] }[] = [
     name: 'Explore',
     items: [
       { to: '/app/market', label: 'Market', icon: LineChart },
-      { to: '/app/coingecko', label: 'CoinGecko data', icon: Activity },
       { to: '/app/rates', label: 'Dollar rate', icon: LineChart },
       developers,
       { to: '/app/invite', label: 'Invite friends', icon: Gift },

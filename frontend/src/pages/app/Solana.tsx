@@ -81,7 +81,7 @@ export default function Solana({ inApp = true }: { inApp?: boolean }) {
   return (
     <>
       {inApp ? (
-        <PageHead title="Solana tokens">Every token a Solana wallet holds, long-tail ones included, priced by CoinGecko and shown in naira. Read-only. <Link to="/coingecko" className="font-medium text-acid-ink underline underline-offset-2">See what CoinGecko does here</Link>.</PageHead>
+        <PageHead title="Solana tokens">Every token a Solana wallet holds, long-tail ones included, priced by CoinGecko and shown in naira. Read-only.</PageHead>
       ) : (
         <div className="mb-8 max-w-3xl">
           <h1 className="font-display text-4xl font-semibold leading-[1.05] tracking-tight sm:text-6xl">What is your wallet really worth?</h1>
@@ -163,9 +163,9 @@ export default function Solana({ inApp = true }: { inApp?: boolean }) {
 
               <p className="text-center text-xs text-dim">
                 {data.unpriced > 0 && `${data.unpriced} token${data.unpriced === 1 ? '' : 's'} with no price left out. `}
-                <Link to="/coingecko" className="underline">
+                <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer" className="underline">
                   Data by CoinGecko
-                </Link>
+                </a>
               </p>
             </div>
           </div>
@@ -303,9 +303,9 @@ function PublicView({ input, setInput, submit, connect, error, loading, data, ch
           {error && <p role="alert" className="mt-3 text-sm text-bad">{error}</p>}
           <p className="sp-in mt-4 text-xs text-dim">
             Read-only: nothing is signed. Data by{' '}
-            <Link to="/coingecko" className="underline underline-offset-2">
+            <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer" className="underline underline-offset-2">
               CoinGecko
-            </Link>
+            </a>
             .
           </p>
         </div>
@@ -358,9 +358,9 @@ function PublicView({ input, setInput, submit, connect, error, loading, data, ch
           <p className="text-center text-xs text-dim">
             {data.unpriced > 0 && `${data.unpriced} token${data.unpriced === 1 ? '' : 's'} with no price left out. `}
             Market data by{' '}
-            <Link to="/coingecko" className="underline">
+            <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer" className="underline">
               CoinGecko
-            </Link>
+            </a>
             . An estimate from pooled money, not a quote.
           </p>
         </div>

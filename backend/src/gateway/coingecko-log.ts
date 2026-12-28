@@ -1,5 +1,5 @@
 /**
- * A record of what Klyro asks CoinGecko, so the app can show it (the /coingecko page). Only the shape of each call is kept:
+ * A record of what Klyro asks CoinGecko, read at /v1/market/coingecko. Only the shape of each call is kept:
  * addresses, token lists and search words are replaced by placeholders, so nothing about a person's wallet or search is shown.
  */
 import type { Ctx } from '../configuration/context'

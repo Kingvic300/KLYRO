@@ -20,8 +20,6 @@ import Privacy from './pages/Privacy'
 import PayLinkInfo from './pages/PayLinkInfo'
 import SecurityInfo from './pages/SecurityInfo'
 import Proof from './pages/Proof'
-import CoinGecko from './pages/CoinGecko'
-import CoinGeckoData from './pages/app/CoinGeckoData'
 import Market, { AssetPage } from './pages/app/Market'
 import Move from './pages/Move'
 import Brand from './pages/Brand'
@@ -93,7 +91,7 @@ const router = createBrowserRouter([
   { path: '/proof', element: <Proof />, errorElement: <RouteError /> },
   { path: '/terms', element: <Terms />, errorElement: <RouteError /> },
   { path: '/privacy', element: <Privacy />, errorElement: <RouteError /> },
-  { path: '/coingecko', element: <CoinGecko />, errorElement: <RouteError /> },
+  { path: '/coingecko', element: <Navigate to="/" replace /> },
   { path: '/solana', element: <SolanaPublic />, errorElement: <RouteError /> },
   { path: '/move', element: <Move />, errorElement: <RouteError /> },
   { path: '/brand', element: <Brand />, errorElement: <RouteError /> },
@@ -136,7 +134,7 @@ const router = createBrowserRouter([
       { path: 'rates', element: <Rates /> },
       { path: 'market', element: <Market /> },
       { path: 'asset/:assetId', element: <AssetPage /> },
-      { path: 'coingecko', element: <CoinGeckoData /> },
+      { path: 'coingecko', element: <Navigate to="/app/market" replace /> },
       { path: 'statement', element: <Statement /> },
       { path: 'wrapped', element: <Wrapped /> },
       { path: 'spending', element: <Spending /> },

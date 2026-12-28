@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useWithSolana } from '../../lib/solanaWallet'
 import { TokenLogo } from '../../components/TokenLogo'
 import { NavLink, useLocation, useNavigate, useOutlet } from 'react-router-dom'
-import { AnimatePresence, motion, useDragControls } from 'motion/react'
+import { AnimatePresence, motion } from 'motion/react'
 import {
   Banknote,
   PieChart,
@@ -20,7 +20,6 @@ import {
   LifeBuoy,
   ShieldCheck,
   ShoppingCart,
-  X,
   LineChart,
   FileText,
 } from 'lucide-react'
@@ -56,8 +55,9 @@ import { NotificationBell } from '../../components/NotificationBell'
 import { useAppBadge } from '../../lib/appBadge'
 import { PENDING_CLAIM } from '../Claim'
 import Onboard from './Onboard'
+import { MenuSheet } from './MenuSheet'
 import { Rail } from './Rail'
-import { allItems, current, groups, settings, tabs, type NavItem } from './nav'
+import { allItems, current, tabs, type NavItem } from './nav'
 import { Avatar, haptic } from '../../components/Pro'
 import { useMyUsername } from '../../components/Username'
 
@@ -183,116 +183,6 @@ function SectionTabs({ pathname }: { pathname: string }) {
   )
 }
 
-
-const sectionLabel = 'mb-2.5 px-1 text-[12px] font-semibold text-dim'
-
-/** Phones: everything not in the tab bar. Money as big tiles, Manage as a list, Explore as chips. */
-function MenuSheet({ here, onGo, onClose }: { here?: Item; onGo: (to: string) => void; onClose: () => void }) {
-  const drag = useDragControls()
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
-    addEventListener('keydown', esc)
-    return () => removeEventListener('keydown', esc)
-  }, [onClose])
-  const [money, manage, explore] = groups
-  const moneyItems = money.items.filter((n) => !tabs.some((t) => t.to === n.to))
-  const on = (n: Item) => here?.to === n.to
-  const rise = (i: number) => ({ initial: { opacity: 0, y: 10 }, animate: { opacity: 1, y: 0 }, transition: { delay: 0.025 * i } })
-  return (
-    <>
-      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} className="fixed inset-0 z-40 scrim lg:hidden" />
-      <motion.div
-        role="dialog"
-        aria-label="Menu"
-        initial={{ y: '100%' }}
-        animate={{ y: 0 }}
-        exit={{ y: '100%' }}
-        transition={{ type: 'spring', stiffness: 320, damping: 34 }}
-        // Dragged by its handle only, so a finger on the content scrolls it (iOS) instead of moving the sheet.
-        drag="y"
-        dragControls={drag}
-        dragListener={false}
-        dragConstraints={{ top: 0, bottom: 0 }}
-        dragElastic={{ top: 0, bottom: 0.6 }}
-        onDragEnd={(_, i) => i.offset.y > 100 && onClose()}
-        className="glass glass-thick fixed! inset-x-0 bottom-0 z-50 max-h-[88dvh] overflow-y-auto overscroll-contain rounded-t-[32px] px-5 pt-3 pb-[calc(env(safe-area-inset-bottom)+2rem)] lg:hidden"
-      >
-        {/* Handle and close stay pinned while the menu scrolls under them. */}
-        <div className="sticky -top-3 z-10 -mx-5 -mt-3 bg-panel/90 px-5 pt-3 pb-1">
-          <div onPointerDown={(e) => drag.start(e)} className="-mx-5 flex cursor-grab touch-none justify-center pb-1">
-            <div className="h-1.5 w-10 rounded-full bg-line-strong" />
-          </div>
-          <div className="flex justify-end">
-            <button onClick={onClose} className="grid size-10 place-items-center rounded-full bg-raise" aria-label="Close">
-              <X className="size-[18px]" />
-            </button>
-          </div>
-        </div>
-
-        <p className={sectionLabel}>{money.name}</p>
-        <div className="grid grid-cols-2 gap-2.5">
-          {moneyItems.map((n, i) => (
-            <motion.button
-              key={n.to}
-              {...rise(i)}
-              onClick={() => onGo(n.to)}
-              aria-current={on(n) ? 'page' : undefined}
-              className={cx(
-                'flex h-16 items-center gap-2.5 rounded-[18px] px-3 text-left text-[14px] font-semibold transition-colors',
-                on(n) ? 'bg-acid/15 text-acid-ink ring-1 ring-acid/30' : 'bg-raise text-fg active:bg-line',
-                // An odd last item (Swap) sits centred under the pair above, at the same width.
-                moneyItems.length % 2 === 1 && i === moneyItems.length - 1 && 'col-span-2 w-[calc(50%-5px)] justify-self-center',
-              )}
-            >
-              <span className="grid size-9 shrink-0 place-items-center rounded-full bg-panel text-fg">
-                <n.icon className="size-[18px]" strokeWidth={1.8} />
-              </span>
-              <span className="truncate">{n.label}</span>
-              {n.soon && <span className="shrink-0 text-xs font-normal opacity-70">Soon</span>}
-            </motion.button>
-          ))}
-        </div>
-
-        <p className={cx(sectionLabel, 'mt-6')}>{manage.name}</p>
-        <motion.div {...rise(moneyItems.length)} className="divide-y divide-line overflow-hidden rounded-[18px] bg-raise">
-          {[...manage.items, settings].map((n) => (
-            <button
-              key={n.to}
-              onClick={() => onGo(n.to)}
-              aria-current={on(n) ? 'page' : undefined}
-              className={cx('flex h-12 w-full items-center gap-3 px-4 text-left text-[14px] font-medium transition-colors', on(n) ? 'bg-acid/15 text-acid-ink' : 'active:bg-line')}
-            >
-              <n.icon className="size-[18px] shrink-0" strokeWidth={1.7} />
-              <span className="flex-1 truncate">{n.label}</span>
-              <ChevronRight className="size-3.5 shrink-0 text-dim" />
-            </button>
-          ))}
-        </motion.div>
-
-        <p className={cx(sectionLabel, 'mt-6')}>{explore.name}</p>
-        <div className="flex flex-wrap gap-2">
-          {explore.items.map((n, i) => (
-            <motion.button
-              key={n.to}
-              {...rise(moneyItems.length + 1 + i)}
-              onClick={() => onGo(n.to)}
-              aria-current={on(n) ? 'page' : undefined}
-              className={cx('flex h-11 items-center gap-2 rounded-full px-4 text-[15px] transition-colors', on(n) ? 'bg-acid/15 text-acid-ink ring-1 ring-acid/30' : 'bg-raise active:bg-line')}
-            >
-              <n.icon className="size-[18px]" strokeWidth={1.7} />
-              {n.label}
-              {n.soon && <span className="text-xs text-faint">Soon</span>}
-            </motion.button>
-          ))}
-        </div>
-
-        <button onClick={lock} className="mt-10 flex h-14 w-full items-center justify-center gap-2 rounded-full border border-line-strong text-[15px] font-medium">
-          <Lock className="size-[18px]" /> Lock wallet
-        </button>
-      </motion.div>
-    </>
-  )
-}
 
 /** The networks this wallet can be paid on, for links into Receive. */
 function useReceiveNets() {

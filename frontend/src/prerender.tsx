@@ -15,7 +15,6 @@ import Privacy from './pages/Privacy'
 import PayLinkInfo from './pages/PayLinkInfo'
 import SecurityInfo from './pages/SecurityInfo'
 import Proof from './pages/Proof'
-import CoinGecko from './pages/CoinGecko'
 import Move from './pages/Move'
 import Brand from './pages/Brand'
 import DevApply from './pages/dev/Apply'
@@ -31,7 +30,6 @@ export const PAGES: Record<string, ReactElement> = {
   '/pay-link': <PayLinkInfo />,
   '/security': <SecurityInfo />,
   '/proof': <Proof />,
-  '/coingecko': <CoinGecko />,
   '/solana': <SolanaPublic />,
   '/move': <Move />,
   '/brand': <Brand />,

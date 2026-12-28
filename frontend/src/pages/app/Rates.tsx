@@ -18,7 +18,7 @@ const RANGES = [
   { value: 365, label: '1Y' },
 ]
 
-const COINS = ['USDC', 'XLM', 'SUI', 'STRK', 'ETH', 'MON', 'BTC', 'SOL', 'GNOT', 'USDT']
+const COINS = ['USDC', 'XLM', 'SUI', 'STRK', 'ETH', 'MON', 'BTC', 'SOL', 'INJ', 'GNOT', 'USDT']
 
 /** Naira history: the coin's dollar price each day, at that day's naira rate. */
 async function history(coin: string, days: number): Promise<[number, number][]> {
@@ -59,7 +59,7 @@ export default function Rates() {
 
   return (
     <PullToRefresh onRefresh={load}>
-      <PageHead title="Rates">What each coin is worth in naira. The dollar figure is the rate Klyro uses for your balance and cash-outs; the charts show market prices. Market data by CoinGecko: <a href="/coingecko" className="font-medium text-acid-ink underline underline-offset-2">see how Klyro uses it</a>.</PageHead>
+      <PageHead title="Rates">What each coin is worth in naira. The dollar figure is the rate Klyro uses for your balance and cash-outs; the charts show market prices. Market data by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer" className="font-medium text-acid-ink underline underline-offset-2">CoinGecko</a>.</PageHead>
       <div role="radiogroup" aria-label="Coin" className="mb-4 flex gap-2 overflow-x-auto pb-1">
         {COINS.map((c) => (
           <button key={c} role="radio" aria-checked={coin === c} onClick={() => (haptic(), setCoin(c))} className={cx('flex shrink-0 items-center gap-2 rounded-full border py-1.5 pr-3.5 pl-1.5 text-left transition-colors', coin === c ? 'border-fg bg-raise' : 'border-line hover:border-line-strong')}>

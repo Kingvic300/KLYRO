@@ -24,7 +24,7 @@ const usd = (n: number) => `$${n.toLocaleString(undefined, { minimumFractionDigi
 export default function Portfolio() {
   return (
     <>
-      <PageHead title="Tokens">What you hold, what it's worth, how it changed and where your money goes. Prices by CoinGecko: <a href="/coingecko" className="font-medium text-acid-ink underline underline-offset-2">see how Klyro uses it</a>.</PageHead>
+      <PageHead title="Tokens">What you hold, what it's worth, how it changed and where your money goes. Prices by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer" className="font-medium text-acid-ink underline underline-offset-2">CoinGecko</a>.</PageHead>
       <StellarGate>
         <Inner />
       </StellarGate>
