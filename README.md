@@ -63,6 +63,7 @@ list, with what is and isn't finished, is in [`docs/FULL_ORBIT.md`](docs/FULL_OR
 | **Safer account contract.** A code upgrade waits 24 hours and the owner or a guardian can cancel it; one guardian can no longer restart a recovery that is counting down | On testnet. **Mainnet still runs the earlier code** | `0bc2d14` |
 | **Send guards.** Refuses look-alike (poisoned) addresses, and exchange deposit addresses sent without a memo | Live | `7d39de1`, `1b91c1b` |
 | **Cancel** for bills, requests, cash-outs, splits and automations, before money moves | Live | `b60ed27` |
+| **Cash out any coin**, in the app and by the Connect API: pick a coin on any supported network, and Klyro swaps it and pays a Nigerian bank | Live, new on 28 December | `66c1875` |
 | **Buy XLM with naira**, swapped on Soroswap and sent to the account | Live | `3280850` |
 | **Public transparency page**: contracts, fee payer balance, payment totals, how naira orders ended | Live | `413162c` |
 

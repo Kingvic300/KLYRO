@@ -134,7 +134,7 @@ The `deposit` says how to fund it: send exactly `deposit.amount` USDC on Stellar
 
 ```
 POST /v1/connect/naira/payouts
-{ "bankCode": "000013", "accountNumber": "0123456789", "idempotencyKey": "withdrawal-812",
+{ "bankCode": "000013", "accountNumber": "0123456789", "idempotencyKey": "order-1042",
   "from": { "chain": "base", "asset": "USDC", "amount": "20", "refundTo": "0x…" } }
 ```
 

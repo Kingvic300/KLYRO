@@ -24,7 +24,7 @@ flowchart LR
 - **The passkey** is the only thing that can move a person's money. It never leaves their device.
 - **The account contract** on Stellar checks the signature, limits, allowlist and lock, whatever the server says.
 - **The server** builds and simulates payments, pays network fees from the paymaster, and can refuse. It cannot change what was signed.
-- **Klyro holds money for a short time** during naira purchases, cash-outs, bills, bridges and shared-address deposits. Workers finish or refund those orders, and the ledger records them.
+- **Klyro holds money for a short time** during naira purchases, cash-outs (and the swap before one, when it starts from another coin), bills, bridges and shared-address deposits. Workers finish or refund those orders, and the ledger records them.
 - **Sui, Base and Monad** accounts have no contract-enforced limits, lock or timelocked recovery of their own. Keep this in mind when adding features there.
 - **Bitcoin and Gno keys** are derived in the browser from the passkey. The server never sees them.
 
