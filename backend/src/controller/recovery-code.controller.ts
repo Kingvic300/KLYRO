@@ -55,6 +55,14 @@ export class RecoveryCodeController {
     return this.vaults.save(wallet, body)
   }
 
+  /** Klyro's half of a code kept in two. Signed by a passkey the wallet's contract accepts now. */
+  @Post('recovery-code/half')
+  @HttpCode(200)
+  @UseGuards(RateLimit('rcode:half', 10, 3600))
+  half(@BodyReader() body: Reader) {
+    return this.codes.half(body)
+  }
+
   @Post('recovery-code/open')
   @HttpCode(200)
   @UseGuards(RateLimit('rcode:open', 20, 600))
@@ -81,6 +89,20 @@ export class RecoveryCodeController {
   @UseGuards(RateLimit('rcode:btc', 30, 600))
   btcInfo(@BodyReader() body: Reader) {
     return this.codes.btcInfo(body)
+  }
+
+  @Post('recovery-code/sui/prepare')
+  @HttpCode(200)
+  @UseGuards(RateLimit('rcode:sui', 30, 600))
+  suiPrepare(@BodyReader() body: Reader) {
+    return this.codes.suiPrepare(body)
+  }
+
+  @Post('recovery-code/sui/submit')
+  @HttpCode(200)
+  @UseGuards(RateLimit('rcode:sui', 30, 600))
+  suiSubmit(@BodyReader() body: Reader) {
+    return this.codes.suiSubmit(body)
   }
 
   @Post('recovery-code/btc/broadcast')

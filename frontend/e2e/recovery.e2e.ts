@@ -13,7 +13,7 @@ import { chromium, type Page } from 'playwright-core'
 import { encodeFunctionData, parseAbi, parseUnits, recoverAddress, type Address, type Hex } from 'viem'
 import { entryPoint06Address, getUserOperationHash } from 'viem/account-abstraction'
 import { btcAddressOf } from '../src/lib/btc'
-import { evmOwnerOf, newCode, readCode, seal, vaultId } from '../src/lib/recoveryKey'
+import { evmOwnerOf, joinHalves, newCode, readCode, readHalf, seal, vaultId } from '../src/lib/recoveryKey'
 
 const WEB = process.env.WEB ?? 'http://localhost:5199'
 const CHROME = process.env.CHROME_PATH ?? ['/usr/bin/chromium', '/usr/bin/google-chrome'].find(existsSync) ?? 'chromium'
@@ -50,6 +50,7 @@ let payTo: Address = THIEF
 let device = ''
 let submitted: { signature: Hex } | null = null
 let savedVault: Record<string, unknown> | null = null
+let halfAsked: any = null
 let hash: Hex = '0x'
 const full = (k: string) => Buffer.from(p256.Point.fromHex(Buffer.from(k, 'base64').toString('hex')).toBytes(false)).toString('base64')
 const state = () => ({ address: WALLET, exists: true, passkeys: [], devices: [], limits: {}, allowlistOn: false, allowlist: [], lock: null, recoveryConfig: null, recovery: null, pendingUpgrade: null, balances: { USDC: '5', XLM: '3' }, wasmHash: null })
@@ -60,6 +61,7 @@ function answer(method: string, path: string, body: any): [number, unknown] {
   if (path === '/v1/email-recovery/verify') return body.code === '123456' ? [200, { wallet: WALLET }] : [400, { error: 'Wrong or expired code. Check the email, or ask for a new code.', code: 'invalid_code' }]
   if (path.startsWith('/v1/wallet/recovery/')) return [200, { wallet: WALLET, starknet: null, pending: null, networks: { stellar: { guardians: ['G'], threshold: 1, timelockSecs: 172800, newKey: full(device), approvals: ['G'], executableAt: Math.floor(Date.now() / 1000) - 5 }, starknet: null } }]
   if (path === '/v1/evm/wallet/config') return [200, { enabled: true, networks: [net] }]
+  if (path === '/v1/recovery-code/half') return (halfAsked = body), [200, { half: savedVault!.klyroHalf }]
   if (path === '/v1/recovery-code/open') {
     if (body.id === vaultId(secret)) return [200, { wallet: WALLET, ciphertext, evm: { address: SENDER, networks: [{ id: 'base', name: 'Base', covered: true, inSync: false, balances: { USDC: '12', ETH: '0' } }] } }]
     return savedVault && body.id === savedVault.id ? [200, { wallet: WALLET, ciphertext: savedVault.ciphertext, evm: { address: null, networks: [] } }] : [404, { error: 'No wallet uses that recovery code. Check it for typing mistakes.' }]
@@ -73,7 +75,7 @@ function answer(method: string, path: string, body: any): [number, unknown] {
   if (path === '/v1/recovery-code/evm/submit') return (submitted = body), [200, { hash: '0x1', explorer: 'https://basescan.org/tx/0x1' }]
   if (path.endsWith('/recovery-code')) {
     if (method === 'PUT') savedVault = body
-    return [200, { code: savedVault ? { evmOwner: savedVault.evmOwner, btc: savedVault.btc, gno: savedVault.gno, createdAt: new Date().toISOString() } : null }]
+    return [200, { code: savedVault ? { evmOwner: savedVault.evmOwner, btc: savedVault.btc, gno: savedVault.gno, halves: !!savedVault.klyroHalf, sui: savedVault.suiOwner, createdAt: new Date().toISOString() } : null }]
   }
   if (path.endsWith('/email/start')) return [200, { sent: true, to: body.email }]
   if (path.endsWith('/email/verify')) return body.code === '654321' ? ((mailed = true), [200, { verified: true, email: 'v@example.com' }]) : [400, { error: 'Wrong or expired code.', code: 'invalid_code' }]
@@ -133,10 +135,10 @@ try {
   step('an emailed code starts a recovery, and it can be finished when the wait is over')
 
   await page.goto('/recover-code')
-  await page.getByLabel('Recovery code').fill(secretCode.slice(0, -1) + (secretCode.endsWith('7') ? '8' : '7'))
+  await page.getByLabel('Recovery code or your half').fill(secretCode.slice(0, -1) + (secretCode.endsWith('7') ? '8' : '7'))
   await page.getByRole('button', { name: 'Open my money' }).click()
-  await page.getByText('Check the code').first().waitFor()
-  await page.getByLabel('Recovery code').fill(secretCode.toLowerCase())
+  await page.getByText(/^Check the code/).first().waitFor()
+  await page.getByLabel('Recovery code or your half').fill(secretCode.toLowerCase())
   await page.getByRole('button', { name: 'Open my money' }).click()
   await page.getByText('12 USDC').waitFor()
   await page.getByText('0.0025 BTC').waitFor()
@@ -189,9 +191,30 @@ try {
   assert.ok(JSON.stringify(guardianAsked).includes(GUARDIAN) && JSON.stringify(guardianAsked).includes('172800'))
   step('Home adds Klyro as a guardian: email, code, one approval')
   await page.goto('/app/security/recovery')
-  await page.getByRole('button', { name: 'Make a recovery code' }).waitFor()
+  await page.getByRole('button', { name: 'Protect these networks' }).waitFor()
   await shot(page, '7-security')
-  await page.getByRole('button', { name: 'Make a recovery code' }).click()
+  await page.getByRole('button', { name: 'Protect these networks' }).click()
+  await shot(page, '7b-two-halves')
+  await page.getByRole('button', { name: 'Show my half' }).click()
+  const mine = (await page.getByRole('list', { name: 'Your half of the recovery code' }).getByRole('listitem').allInnerTexts()).join('-')
+  assert.ok(readHalf(mine) && !readCode(mine))
+  await page.getByRole('button', { name: 'I have saved it' }).click()
+  await page.getByLabel('Your half').fill(mine)
+  await page.getByRole('button', { name: /^Save with/ }).click()
+  await page.getByText(/Klyro guards the money below with you/).waitFor()
+  await shot(page, '7c-guarded')
+  assert.equal(evmOwnerOf(joinHalves(readHalf(mine)!, savedVault!.klyroHalf as string)), savedVault!.evmOwner)
+  assert.ok(!JSON.stringify(savedVault).includes(Buffer.from(readHalf(mine)!).toString('hex')))
+  await page.goto('/recover-code')
+  await page.getByLabel('Recovery code or your half').fill(mine)
+  await page.getByRole('button', { name: 'Open my money' }).click()
+  await page.getByText('This code does not cover any money').waitFor()
+  assert.equal(halfAsked.wallet, WALLET)
+  step('kept in two halves: Klyro gets only its own, and both together open the wallet')
+
+  await page.goto('/app/security/recovery')
+  await page.getByRole('button', { name: 'Make a new code' }).click()
+  await page.getByRole('radio', { name: /Keep the whole code/ }).click()
   await page.getByRole('button', { name: 'Show my code' }).click()
   const shown = (await page.getByRole('list', { name: 'Your recovery code' }).getByRole('listitem').allInnerTexts()).join('-')
   assert.ok(readCode(shown))

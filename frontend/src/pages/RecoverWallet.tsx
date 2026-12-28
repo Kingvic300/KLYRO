@@ -11,7 +11,7 @@ import { Logo } from '../components/Logo'
 import { toast } from '../components/Toast'
 import { Button, CopyText, Field, Panel, Segmented, SkeletonPanel } from '../components/ui'
 import { createPasskey, explainPasskeyError, type PasskeyRecord } from '../lib/passkey'
-import { emailRecovery } from '../lib/recoveryCode'
+import { emailRecovery, recoveryCode } from '../lib/recoveryCode'
 import { connectStellar, isStellarAddress, samePasskey, usernames, walletRecovery, type WalletRecovery } from '../lib/stellar'
 import { setState } from '../lib/store'
 
@@ -66,7 +66,7 @@ export default function RecoverWallet() {
         <KeyRound className="size-5 shrink-0 text-dim" />
         <span className="min-w-0 flex-1">
           <span className="block font-medium">I have a recovery code</span>
-          <span className="block text-dim">Opens your money on Base, Monad, Bitcoin and Gno.land.</span>
+          <span className="block text-dim">Whole, or your half. Opens Base, Monad, Injective, Bitcoin and Gno.land.</span>
         </span>
         <ArrowRight className="size-4 shrink-0" aria-hidden />
       </Link>
@@ -222,8 +222,9 @@ function Progress({ s, onReset }: { s: Saved; onReset: () => void }) {
       setState((x) => ({ ...x, stellarPasskey: s.rec }))
       await connectStellar(s.rec)
       localStorage.removeItem(KEY)
-      toast.success('Your wallet is back', 'This device is now the one that signs for it.')
-      nav('/app', { replace: true })
+      const code = await recoveryCode.get(s.wallet).then((x) => x.code, () => null)
+      toast.success('Your wallet is back', code ? 'Now use your recovery code to open your other networks too.' : 'This device is now the one that signs for it.')
+      nav(code ? '/recover-code' : '/app', { replace: true })
     } catch (e) {
       toast.error('Not finished', (e as Error).message)
     } finally {

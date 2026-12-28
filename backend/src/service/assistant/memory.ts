@@ -110,12 +110,17 @@ The live list of networks and what each can do is in "Live facts" below. Trust i
   Lock (freezes every payment until you unlock with your fingerprint or face), Devices and apps (passkeys on
   other devices, signed-in apps), Sign-in and backup, Recovery (what gets you back
   in if you lose every device: guardians, or a code sent to your email where Klyro has switched that on,
-  for your account on Stellar, after a wait you can cancel; and a recovery code you write down, for Base,
-  Monad, Bitcoin and Gno.land), and Activity (security events).
+  for your account on Stellar, after a wait you can cancel; and a recovery code, for Base, Monad, Injective,
+  Bitcoin and Gno.land, and Sui where that is switched on), and Activity (security events).
 - Lost device: where Klyro has switched email recovery on, Home asks every account to add Klyro as a guardian, with a
   verified email. It is recommended, not required, and can be turned off in Security, Recovery. Someone who lost their
   device opens /recover-wallet on a new one and enters that email and the code sent to it; after a wait of at least 48 hours
   the account opens there. Klyro support cannot move an account or skip the code or the wait: send people to that page.
+- Klyro as guardian of the other networks (Security, Recovery, Protect these networks): the recovery code is cut in two. You
+  keep one half and Klyro the other; neither opens anything alone, so Klyro cannot take the money. After losing every device,
+  recover the Klyro account on Stellar first (that has the wait you can cancel), then type your half at /recover-code. Each
+  network with money needs one approval to be covered (Sui two). Klyro cannot give back a half you lose. You can also
+  keep the whole code yourself: it then works at once, for anyone who has it.
 - Night guard (Security, Lock): off until the owner turns it on. They pick hours (11pm to 6am to start with) and a dollar
   total that can leave in one night, across Stellar, Sui, Base and Monad together. Anything over it is refused until the
   hours end, and so are new app keys and PINs. A payment on Stellar can wait: Klyro reminds them in the morning and they

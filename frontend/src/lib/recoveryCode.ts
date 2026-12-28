@@ -1,9 +1,10 @@
 /** The recovery code against the server: saving it, covering Base and Monad with it, and using it. Also email recovery's calls. */
 import { sha256 } from '@noble/hashes/sha2.js'
 import { hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js'
+import { fromB64url } from './bytes'
 import { signChallenge } from './passkey'
-import { evmOwnerOf, seal, signWithCode, unseal, vaultId, type Vault } from './recoveryKey'
-import { assertionWire, call, evmWallet, myPasskey, passkeyOwners, StellarError, type EvmAsset, type EvmNetwork, type EvmPrepared } from './stellar'
+import { evmOwnerOf, joinHalves, readCode, readHalf, seal, signSuiWithCode, signWithCode, suiOwnerOf, unseal, vaultId, type Vault } from './recoveryKey'
+import { assertionWire, call, checkSuiBytes, evmWallet, isWalletSuiAccount, myAddress, myPasskey, rememberSuiCode, passkeyOwners, StellarError, type EvmAsset, type EvmNetwork, type EvmPrepared } from './stellar'
 
 /* ------------------------------------------------------------------ saving it, signed by a passkey */
 
@@ -11,16 +12,20 @@ export interface SavedCode {
   evmOwner: string
   btc: boolean
   gno: boolean
+  /** Klyro keeps one half of it, and the person the other. */
+  halves?: boolean
+  /** Its Sui address. Null for a code made before Sui was covered. */
+  sui?: string | null
   createdAt: string
 }
 const path = (wallet: string) => `/v1/stellar/accounts/${wallet}/recovery-code`
 
 /** The text the passkey signs; the server builds the same (service/recovery-code.service.ts). */
-async function signed(op: 'save' | 'remove', wallet: string, v?: { id: string; evmOwner: string; btc: boolean; gno: boolean; ciphertext: string }) {
+async function signed(op: 'save' | 'remove' | 'half', wallet: string, v?: { id: string; evmOwner: string; btc: boolean; gno: boolean; ciphertext: string; klyroHalf?: string; suiOwner?: string }) {
   const rec = myPasskey()
   if (!rec) throw new StellarError('This device has no fingerprint or face sign-in for Klyro.', 'no_passkey', 400)
   const at = Date.now()
-  const text = ['klyro/recovery-code/v1', op, wallet, at, ...(v ? [v.id, v.evmOwner, v.btc, v.gno, v.ciphertext] : [])].join('\n')
+  const text = ['klyro/recovery-code/v1', op, wallet, at, ...(v ? [v.id, v.evmOwner, v.btc, v.gno, v.ciphertext] : []), ...(v?.klyroHalf ? [`half:${v.klyroHalf}`] : []), ...(v?.suiOwner ? [`sui:${v.suiOwner}`] : [])].join('\n')
   return { ...v, at, publicKey: rec.publicKey, assertion: assertionWire(await signChallenge(rec, sha256(utf8ToBytes(text)))) }
 }
 
@@ -31,10 +36,12 @@ export const rememberOwner = (wallet: string, owner: string) => localStorage.set
 
 export const recoveryCode = {
   get: (wallet: string) => call<{ code: SavedCode | null }>('GET', path(wallet), undefined, true),
-  async save(secret: Uint8Array, vault: Vault) {
-    const v = { id: vaultId(secret), evmOwner: evmOwnerOf(secret), btc: !!vault.btc, gno: !!vault.gno, ciphertext: await seal(secret, vault) }
+  /** `klyroHalf`: Klyro's part, when the person keeps only the other. */
+  async save(secret: Uint8Array, vault: Vault, klyroHalf?: string) {
+    const v = { id: vaultId(secret), evmOwner: evmOwnerOf(secret), btc: !!vault.btc, gno: !!vault.gno, ciphertext: await seal(secret, vault), ...(klyroHalf ? { klyroHalf } : {}), suiOwner: suiOwnerOf(secret) }
     const r = await call<{ code: SavedCode | null }>('PUT', path(vault.wallet), await signed('save', vault.wallet, v), true)
     rememberOwner(vault.wallet, v.evmOwner)
+    rememberSuiCode(vault.wallet, v.suiOwner)
     // Read back and opened with the code: a copy that cannot be opened is worse than none.
     const back = await openVault(secret)
     if (back.vault.btc !== vault.btc || back.vault.gno !== vault.gno) throw new Error('The saved copy does not match. Make a new code.')
@@ -45,6 +52,21 @@ export const recoveryCode = {
     localStorage.removeItem(KNOWN(wallet))
     return r
   },
+}
+
+/**
+ * The code's secret from what the person typed: the whole code, or their half joined with Klyro's. Klyro gives its half only
+ * to a passkey this wallet's account on Stellar accepts now, so after losing every device that account is recovered first.
+ */
+export async function secretFrom(text: string): Promise<Uint8Array> {
+  const whole = readCode(text)
+  if (whole) return whole
+  const half = readHalf(text)
+  if (!half) throw new Error('Check the code. It has 32 letters and numbers, and one of them looks wrong.')
+  const wallet = myAddress()
+  if (!wallet || !myPasskey()) throw new Error('This is your half of the code. Recover your Klyro account on this device first, then come back with it.')
+  const { half: klyro } = await call<{ half: string }>('POST', '/v1/recovery-code/half', { wallet, ...(await signed('half', wallet)) })
+  return joinHalves(half, klyro)
 }
 
 /* ------------------------------------------------------------------ Base and Monad */
@@ -86,6 +108,19 @@ export const evmCode = {
 
 /* ------------------------------------------------------------------ using it, with every passkey lost */
 
+export interface SuiByCode {
+  id: string | null
+  challenge?: string
+  txBytes?: string
+  blocked: boolean
+  /** Nothing to change. */
+  done?: boolean
+  signer?: string
+  amount?: string
+  asset?: 'SUI' | 'USDC'
+  fee?: { to: string; units: string }
+  preview: { title: string; summary?: string; fee: { amount: string; asset: string }; risks?: { title: string; explain: string }[] }
+}
 export interface CodeNetwork {
   id: string
   name: string
@@ -94,11 +129,17 @@ export interface CodeNetwork {
   balances?: Record<string, string>
   error?: string
 }
+/** A Sui address the code may sign for. `inSync`: the wallet's current devices are in charge there. */
+export interface CodeSui {
+  address: string
+  balances: Record<string, string>
+  inSync: boolean
+}
 export async function openVault(secret: Uint8Array) {
-  const r = await call<{ wallet: string; ciphertext: string; evm: { address: string | null; networks: CodeNetwork[] } }>('POST', '/v1/recovery-code/open', { id: vaultId(secret) })
+  const r = await call<{ wallet: string; ciphertext: string; evm: { address: string | null; networks: CodeNetwork[] }; sui?: CodeSui[] | null }>('POST', '/v1/recovery-code/open', { id: vaultId(secret) })
   const vault = await unseal(secret, r.ciphertext)
   if (vault.wallet !== r.wallet) throw new Error('The saved keys are for a different wallet.')
-  return { vault, networks: r.evm.networks }
+  return { vault, networks: r.evm.networks, sui: r.sui === undefined ? [] : r.sui }
 }
 
 const post = <T>(p: string, body: unknown) => call<T>('POST', `/v1/recovery-code/${p}`, body)
@@ -116,6 +157,20 @@ export const byCode = {
       }
     } else await checkOwners(p, net, vault.wallet, vault.evm)
     return post<{ hash: string; explorer: string }>('evm/submit', { id: p.id, signature: signWithCode(secret, bytesOf(p.challenge)) })
+  },
+  /** On Sui: the wallet's current devices back in charge of `address` (its own), or without them, one coin moved to `to`. */
+  suiPrepare: (secret: Uint8Array, address: string, move?: { to: string; asset: 'SUI' | 'USDC' }) => post<SuiByCode>('sui/prepare', { id: vaultId(secret), address, ...move }),
+  async suiConfirm(secret: Uint8Array, vault: Vault, p: SuiByCode, address: string, move?: { to: string; asset: 'SUI' | 'USDC' }) {
+    if (!p.id || !p.challenge || !p.txBytes || !p.fee || !p.asset) throw unverifiable()
+    const challenge = fromB64url(p.challenge)
+    const fee = { to: p.fee.to, amount: BigInt(p.fee.units) }
+    if (move) await checkSuiBytes({ txBytes: p.txBytes, challenge, sender: address, to: move.to, asset: move.asset, amount: p.amount!, fee })
+    else {
+      // Only the account the wallet's keys on Stellar make now, worked out here, and this same code.
+      if (!p.signer || !(await isWalletSuiAccount(vault.wallet, p.signer))) throw new StellarError('This would give your Sui account to someone else. Nothing was signed.', 'payload_mismatch', 400)
+      await checkSuiBytes({ txBytes: p.txBytes, challenge, sender: address, to: fee.to, asset: p.asset, amount: fee.amount, alias: { signer: p.signer, code: suiOwnerOf(secret) } })
+    }
+    return post<{ digest: string; explorer: string }>('sui/submit', { id: p.id, signature: signSuiWithCode(secret, challenge) })
   },
   btcInfo: (secret: Uint8Array) => post<{ address: string; utxos: { txid: string; vout: number; value: number; confirmed: boolean }[]; fees: { fast: number; normal: number; slow: number; min: number } }>('btc/info', { id: vaultId(secret) }),
   btcBroadcast: (secret: Uint8Array, hex: string) => post<{ txid: string }>('btc/broadcast', { id: vaultId(secret), hex }),

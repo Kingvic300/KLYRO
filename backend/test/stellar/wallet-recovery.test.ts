@@ -170,6 +170,49 @@ describe('recovery code', () => {
   })
 })
 
+describe('Klyro’s half of a recovery code', () => {
+  const v = { id: 'a1'.repeat(32), evmOwner: `0x${'b'.repeat(40)}`, ciphertext: 'c'.repeat(80), btc: true, gno: false, klyroHalf: '5e'.repeat(16), suiOwner: `0x${'d'.repeat(64)}` }
+  const by = (op: 'save' | 'half', k: VirtualPasskey, at = Date.now(), over = v) => ({ at, publicKey: full(k), assertion: k.assert(sha256(vaultMessage(op, W, at, op === 'save' ? over : undefined))) })
+  const half = (body: object) => req('POST', '/v1/recovery-code/half', { wallet: W, ...body })
+  const path = `/v1/stellar/accounts/${W}/recovery-code`
+  beforeEach(async () => {
+    const k = await ctx.redis.keys('*rcode:*')
+    if (k.length) await ctx.redis.del(...k)
+    expect((await req('PUT', path, { ...v, ...by('save', owner) })).status).toBe(200)
+  })
+  afterAll(() => ctx.db.query('delete from sui_code_owners where wallet = $1', [W]))
+
+  it('is covered by the signature that saves it, and never shown when reading the code', async () => {
+    expect((await req('PUT', path, { ...v, klyroHalf: '00'.repeat(16), ...by('save', owner) })).status).toBe(401)
+    expect((await req('PUT', path, { ...v, suiOwner: `0x${'e'.repeat(64)}`, ...by('save', owner) })).status).toBe(401)
+    for (const r of [await req('GET', path), await req('POST', '/v1/recovery-code/open', { id: v.id })]) {
+      const t = await r.text()
+      expect(t).not.toContain(v.klyroHalf)
+    }
+    expect((await (await req('GET', path)).json()) as any).toMatchObject({ code: { halves: true, sui: v.suiOwner } })
+  })
+
+  it('goes only to a passkey the account accepts now: a new device waits until its recovery is done', async () => {
+    chain.state[W] = guarded({ recovery: { newKey: full(phone), approvals: [guardian.publicKey()], executableAt: 1 } })
+    expect((await half(by('half', phone))).status).toBe(403)
+    chain.state[W] = guarded({ passkeys: [full(phone)] })
+    expect(await (await half(by('half', phone))).json()).toEqual({ half: v.klyroHalf })
+    // The lost device is out from then on.
+    expect((await half(by('half', owner))).status).toBe(403)
+  })
+
+  it('needs a fresh signature made for exactly this', async () => {
+    expect((await half(by('half', owner, Date.now() - 400_000))).status).toBe(400)
+    expect((await half(by('save', owner))).status).toBe(401)
+  })
+
+  it('is forgotten when a whole code replaces it', async () => {
+    const { klyroHalf: _k, suiOwner: _s, ...whole } = v
+    expect((await req('PUT', path, { ...whole, ...by('save', owner, Date.now(), whole as typeof v) })).status).toBe(200)
+    expect((await half(by('half', owner))).status).toBe(404)
+  })
+})
+
 describe('the code’s address among the wallet’s owners', () => {
   const me = `0x${'1'.repeat(40)}` as const
   const pk = (c: string) => `0x${c.repeat(128)}` as `0x${string}`

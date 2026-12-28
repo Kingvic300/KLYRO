@@ -92,6 +92,14 @@ export class SuiApprovalController {
     return this.sui.keepAddress(wallet, body)
   }
 
+  /** Names the recovery code on the wallet's Sui address, or takes it off. */
+  @Post('accounts/:address/sui/recovery')
+  @HttpCode(200)
+  @UseGuards(StellarAuthGuard)
+  coverWithCode(@StellarAddress() wallet: string, @BodyReader() body: Reader) {
+    return this.sui.coverWithCode(wallet, body)
+  }
+
   @Get('accounts/:address/sui/links')
   @UseGuards(StellarAuthGuard)
   links(@StellarAddress() wallet: string) {

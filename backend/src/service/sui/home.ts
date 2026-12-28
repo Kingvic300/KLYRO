@@ -48,12 +48,14 @@ export interface EarlierAccount {
   plan: SuiPlan | null
 }
 
-/** An address whose signer Sui was told (sui_homes). `aliases` null: not yet. `current`: the wallet's keys now, and only they, sign for it. */
+/** An address whose signer Sui was told (sui_homes). `aliases` null: not yet. `current`: the wallet's keys now, and only they (and its recovery code), sign for it. */
 export interface KeptAddress {
   address: string
   aliases: string[] | null
   signer: SuiPlan | null
   current: boolean
+  /** The recovery code that may sign for it too, or null. */
+  code: string | null
 }
 
 /**
@@ -64,14 +66,16 @@ export async function suiHome(ctx: Ctx, n: SuiNet, wallet: string) {
   const now = await walletPlan(ctx, wallet)
   if (!now) return null
   const { address: account, plan: keys } = now
-  const [, who, { rows: homes }] = await Promise.all([
+  const [, who, { rows: homes }, { rows: codeRows }] = await Promise.all([
     ctx.db.query(
       `insert into sui_accounts (address, wallet, network, devices, guardians, threshold) values ($1, $2, $3, $4, $5, $6) on conflict (address) do nothing`,
       [account, wallet, n.name, keys.devices, keys.guardians, keys.threshold],
     ),
     identityOf(ctx, wallet),
     ctx.db.query<{ address: string }>('select address from sui_homes where wallet = $1 and network = $2 order by created_at desc', [wallet, n.name]),
+    ctx.db.query<{ address: string }>('select address from sui_code_owners where wallet = $1', [wallet]),
   ])
+  const codes = codeRows.map((r) => r.address)
   const { rows: all } = await ctx.db.query<{ address: string; devices: string[]; guardians: string[]; threshold: number }>(
     `select address, devices, guardians, threshold from sui_accounts where wallet = $1 and network = $2 order by created_at desc`,
     [wallet, n.name],
@@ -84,7 +88,8 @@ export async function suiHome(ctx: Ctx, n: SuiNet, wallet: string) {
     homes.map(async ({ address: a }) => {
       const aliases = await aliasesOf(n, a)
       const signedBy = aliases ? (aliases.find((x) => planOf(x)) ?? null) : a
-      return { address: a, aliases, signer: signedBy ? planOf(signedBy) : null, current: aliases?.length === 1 && aliases[0] === account }
+      const signers = aliases?.filter((x) => !codes.includes(x))
+      return { address: a, aliases, signer: signedBy ? planOf(signedBy) : null, current: signers?.length === 1 && signers[0] === account, code: aliases?.find((x) => codes.includes(x)) ?? null }
     }),
   )
   const home = kept.find((k) => k.current)
@@ -126,5 +131,6 @@ export async function suiHomeView(ctx: Ctx, n: SuiNet, wallet: string) {
     .filter((e) => Number(e.balances.SUI) > 0 || Number(e.balances.USDC) > 0)
   const offer = await keepOffer(ctx, n, h, () => h.address === h.account && Number(bal.SUI) === 0 && Number(bal.USDC) === 0)
   // `keep`: the devices changed and the address people know can stay, with this many approvals.
-  return { address: h.address, plan: h.plan, members: h.now.devices, balances: bal, earlier, keep: offer ? { address: offer.address, steps: offer.steps, devices: offer.signers?.devices ?? [] } : null }
+  // `code`: the recovery code Sui takes for this address too. Null when there is none; undefined when this server can't set one.
+  return { address: h.address, code: ctx.cfg.SUI_KEEP_ADDRESS ? (h.kept.find((k) => k.address === h.address)?.code ?? null) : undefined, plan: h.plan, members: h.now.devices, balances: bal, earlier, keep: offer ? { address: offer.address, steps: offer.steps, devices: offer.signers?.devices ?? [] } : null }
 }

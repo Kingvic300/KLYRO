@@ -30,7 +30,8 @@ function build(o: { signers?: string[] | null; on?: string; fee?: bigint; feeTo?
   o.extra?.(t)
   return t.build({ restrictedMoveCalls: [] })
 }
-const check = async (bytes: Uint8Array, signer: string | null) => checkSuiTransfer({ txBytes: bytes, challenge: suiChallenge(bytes), sender: home, to: feeTo, asset: 'SUI', amount: FEE, network: 'mainnet', alias: { signer } })
+const check = async (bytes: Uint8Array, signer: string | null, code?: string) => checkSuiTransfer({ txBytes: bytes, challenge: suiChallenge(bytes), sender: home, to: feeTo, asset: 'SUI', amount: FEE, network: 'mainnet', alias: { signer, code } })
+const rescue = suiMultisig([new VirtualPasskey().publicKey]).address
 
 describe('what the phone signs to keep its Sui address', () => {
   it('agrees to each step as built', async () => {
@@ -40,6 +41,12 @@ describe('what the phone signs to keep its Sui address', () => {
   it('refuses another signer, or one more', async () => {
     await expect(build({ signers: [thief] }).then((x) => check(x, next))).rejects.toThrow(/someone else/)
     await expect(build({ signers: [next, thief] }).then((x) => check(x, next))).rejects.toThrow(/someone else/)
+  })
+  it('agrees to the recovery code beside it, only the one named', async () => {
+    await check(await build({ signers: [next, rescue] }), next, rescue)
+    await expect(build({ signers: [next, thief] }).then((x) => check(x, next, rescue))).rejects.toThrow(/someone else/)
+    await expect(build({ signers: [next] }).then((x) => check(x, next, rescue))).rejects.toThrow(/someone else/)
+    await expect(build({ signers: [next, rescue, thief] }).then((x) => check(x, next, rescue))).rejects.toThrow(/someone else/)
   })
   it('refuses another address’s list, the wrong step, or no change at all', async () => {
     await expect(build({ signers: [next], on: suiAliasesId(thief) }).then((x) => check(x, next))).rejects.toThrow(/another account/)
@@ -67,6 +74,9 @@ describe('whose address it is', () => {
     expect(await isSuiAccountOf(home, next, 'mainnet', node([next, thief]))).toBe(false)
     expect(await isSuiAccountOf(home, next, 'mainnet', node([thief]))).toBe(false)
     expect(await isSuiAccountOf(home, next, 'mainnet', node(null))).toBe(false)
+    expect(await isSuiAccountOf(home, next, 'mainnet', node([next, rescue]), [rescue])).toBe(true)
+    expect(await isSuiAccountOf(home, next, 'mainnet', node([next, thief]), [rescue])).toBe(false)
+    expect(await isSuiAccountOf(home, next, 'mainnet', node([rescue]), [rescue])).toBe(false)
     await expect(isSuiAccountOf(home, next, 'mainnet', node(null, false))).rejects.toThrow()
   })
 })

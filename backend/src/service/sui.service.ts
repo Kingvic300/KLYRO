@@ -26,6 +26,7 @@ import { findLink, keepLink, linkCancelled, linkMade, linksOf, prepareClaim, pub
 import { buildClaim, buildLink } from '../gateway/sui-links'
 import { assertNotLocked } from './stellar/locks'
 import { event } from './stellar/events'
+import { prepareCode } from './sui/code'
 import { prepareKeep } from './sui/keep'
 import { aliasesOf } from '../gateway/sui-alias'
 import { createRescue, getRescue, signRescue } from './sui/rescue'
@@ -250,8 +251,25 @@ export class SuiService {
     if (!p) return { done: true as const, id: null, challenge: null, blocked: false }
     if (p.blocked) return { id: null, challenge: null, blocked: true, preview: p.preview }
     const fee = { to: p.fee.to, units: p.fee.amount.toString() }
-    const request = { kind: 'keep' as const, publicKey: i.publicKey, wallet, asset: p.fee.asset, amount: p.preview.fee.amount, signer: p.signer, fee }
-    return { ...(await this.keep(p.bytes, p.address, p.plan!, request, p.preview)), fee, asset: p.fee.asset, signer: p.signer }
+    const request = { kind: 'keep' as const, publicKey: i.publicKey, wallet, asset: p.fee.asset, amount: p.preview.fee.amount, signer: p.signer, code: p.code, fee }
+    return { ...(await this.keep(p.bytes, p.address, p.plan!, request, p.preview)), fee, asset: p.fee.asset, signer: p.signer, code: p.code }
+  }
+
+  /** One step of naming the recovery code on the wallet's Sui address (`owner`), or taking it off (null). */
+  async coverWithCode(wallet: string, body: Reader) {
+    const n = this.net()
+    await assertChainEnabled(this.ctx, 'sui', n.name)
+    const i = body(z.object({ publicKey: z.string().min(40).max(100), owner: suiAddr.nullable() }))
+    await assertNotLocked(this.ctx, wallet)
+    const { h } = await this.signer(n, wallet, i.publicKey)
+    const owner = i.owner?.toLowerCase() ?? null
+    if (owner && !(await this.ctx.db.query('select 1 from recovery_vaults where wallet = $1 and sui_owner = $2', [wallet, owner])).rowCount) throw bad('That is not your current recovery code.')
+    const p = await prepareCode(this.ctx, n, h, owner)
+    if (!p) return { done: true as const, id: null, challenge: null, blocked: false }
+    if (p.blocked) return { id: null, challenge: null, blocked: true, preview: p.preview }
+    const fee = { to: p.fee.to, units: p.fee.amount.toString() }
+    const request = { kind: 'keep' as const, publicKey: i.publicKey, wallet, asset: p.fee.asset, amount: p.preview.fee.amount, signer: p.signer, code: p.code, fee }
+    return { ...(await this.keep(p.bytes, p.address, p.plan, request, p.preview)), fee, asset: p.fee.asset, signer: p.signer, code: p.code }
   }
 
   links(wallet: string) {

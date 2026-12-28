@@ -130,7 +130,7 @@ export const PRIVACY: LegalDoc = {
       'Staff can lock an account or pause a network in an emergency. They cannot sign a payment for you. Sign-ins and sensitive actions in the console are recorded in a log that is only ever added to.',
     ] },
     { id: 'recovery', title: 'Recovery backups', body: [
-      'A recovery code protects your wallets on Base, Monad, Bitcoin and Gno.land. Your device encrypts the needed keys with that code before sending us the result. We hold the locked copy and an address made from the code; we never see the code, so we cannot open the copy or replace a code you lost.',
+      'A recovery code protects your wallets on Base, Monad, Injective, Bitcoin and Gno.land, and on Sui where we have switched that on. Your device encrypts the needed keys with that code before sending us the result. We hold the locked copy and addresses made from the code; we never see the whole code, so we cannot open the copy or replace a code you lost. If you choose two halves, we also keep one of them, which opens nothing without yours.',
       'Guardians you name are recorded on the public Stellar network by address. Someone looking at your account there can see that it has guardians.',
     ] },
     { id: 'automatic', title: 'Decisions made by software', body: [

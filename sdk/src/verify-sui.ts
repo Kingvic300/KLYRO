@@ -53,8 +53,8 @@ export interface SuiCheck {
   fee?: { to: string; amount: bigint }
   /** The money goes into a claim link instead of to an address: `to` is the link's own address. */
   link?: boolean
-  /** With this transfer (Klyro's fee), one change to who signs for `sender`: `signer` null readies its alias list, else `signer` becomes the only one. */
-  alias?: { signer: string | null }
+  /** With this transfer (Klyro's fee), one change to who signs for `sender`: `signer` null readies its alias list, else `signer` becomes the only one, or the only one with `code` (the wallet's recovery code). */
+  alias?: { signer: string | null; code?: string | null }
   /** Object id -> type, from a Sui node the caller trusts. */
   objectTypes?: (ids: string[]) => Promise<Record<string, string>>
 }
@@ -137,14 +137,15 @@ export async function checkSuiTransfer(c: SuiCheck): Promise<void> {
   for (const [k, cmd] of d.commands.entries()) {
     if (c.alias && cmd.$kind === 'MoveCall' && fn(cmd.MoveCall!).startsWith(`${normalizeSuiAddress('0x2')}::address_alias::`)) {
       const m = cmd.MoveCall!
-      const { signer } = c.alias
+      const { signer, code } = c.alias
       const i = input(m.arguments[0]!)
       const on = i.$kind === 'Object' && i.Object?.$kind === 'SharedObject' ? normalizeSuiAddress(i.Object.SharedObject!.objectId) : fail('unexpected object input')
       if (aliased || m.typeArguments.length || m.function !== (signer ? 'replace_all' : 'enable') || m.arguments.length !== (signer ? 2 : 1)) fail('an unexpected change to who controls your account')
       if (on !== (signer ? suiAliasesId(me) : normalizeSuiAddress(SUI_ALIAS_STATE))) fail('it changes another account')
       if (signer) {
         const to = bcs.vector(bcs.Address).parse(pure(m.arguments[1]!)).map((a) => normalizeSuiAddress(a))
-        if (to.length !== 1 || to[0] !== normalizeSuiAddress(signer)) fail('it gives your account to someone else')
+        const want = [signer, ...(code ? [code] : [])].map((a) => normalizeSuiAddress(a))
+        if (to.length !== want.length || !want.every((a, i) => to[i] === a)) fail('it gives your account to someone else')
       }
       aliased = true
     } else if (links && cmd.$kind === 'MoveCall' && normalizeSuiAddress(cmd.MoveCall!.package) === links.package) {
@@ -252,12 +253,13 @@ export async function suiAliasesOnChain(address: string, network: string, fetche
 
 /**
  * `address` belongs to `account` (the account a wallet's keys make, worked out on the device): it is that account, or an address
- * for which Sui takes `account`'s signature and nobody else's.
+ * for which Sui takes `account`'s signature and nobody else's but the wallet's own recovery codes (`codes`, known to this device).
  */
-export async function isSuiAccountOf(address: string, account: string, network: string, fetcher: typeof fetch = fetch): Promise<boolean> {
+export async function isSuiAccountOf(address: string, account: string, network: string, fetcher: typeof fetch = fetch, codes: string[] = []): Promise<boolean> {
   if (normalizeSuiAddress(address) === normalizeSuiAddress(account)) return true
   const a = await suiAliasesOnChain(address, network, fetcher)
-  return a?.length === 1 && a[0] === normalizeSuiAddress(account)
+  const own = codes.map((x) => normalizeSuiAddress(x))
+  return !!a?.includes(normalizeSuiAddress(account)) && a.every((x) => x === normalizeSuiAddress(account) || own.includes(x))
 }
 
 /* ---------------------------------------------------------------- claim links (Slush's zkSend contract) */

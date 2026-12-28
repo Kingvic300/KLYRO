@@ -17,8 +17,8 @@ const TOOLS: { rule: Rule; name: string; body: string }[] = [
 const NETWORKS = [
   { names: ['Stellar'], limits: 'Yes, set by you and enforced by the contract', back: 'Guardians you choose, after a wait you can cancel' },
   { names: ['Sui'], limits: 'No', back: 'Guardians, only if enough of them are Klyro wallets' },
-  { names: ['Base', 'Monad'], limits: 'No', back: 'A recovery code, once you have covered that network with it' },
-  { names: ['Bitcoin', 'Gno.land'], limits: 'No', back: 'A recovery code, made on the phone that holds the wallet' },
+  { names: ['Base', 'Monad', 'Injective'], limits: 'No', back: 'A recovery code, whole or in two halves with Klyro, once you have covered that network with it' },
+  { names: ['Bitcoin', 'Gno.land'], limits: 'No', back: 'A recovery code, whole or in two halves with Klyro, made on the phone that holds the wallet' },
 ]
 const logoOf = (n: string) => (n === 'Gno.land' ? 'gno' : n)
 

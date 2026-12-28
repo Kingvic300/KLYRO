@@ -17,8 +17,8 @@ import { btcAddressOf } from '../lib/btc'
 import { buildSend, parseBtcAddress, planSend } from '../lib/btcSend'
 import { GNO } from '../lib/gno'
 import { FEE, gnoAddressOf, gnoBalance, gnoSend, gnotText, isGnoAddress } from '../lib/gnoChain'
-import { byCode, openVault, type CodeNetwork } from '../lib/recoveryCode'
-import { readCode, type Vault } from '../lib/recoveryKey'
+import { byCode, openVault, secretFrom, type CodeNetwork, type CodeSui } from '../lib/recoveryCode'
+import type { Vault } from '../lib/recoveryKey'
 import { evmWallet, type EvmAsset, type EvmNetwork } from '../lib/stellar'
 
 const SATS = 100_000_000
@@ -27,6 +27,8 @@ const btcText = (sats: number) => (sats / SATS).toFixed(8).replace(/0+$/, '').re
 interface Opened {
   vault: Vault
   networks: (CodeNetwork & { net?: EvmNetwork })[]
+  /** Null when Sui could not be read. */
+  sui: CodeSui[] | null
 }
 interface Review {
   title: string
@@ -46,16 +48,15 @@ export default function RecoverWithCode() {
   useEffect(() => () => void secret.current?.fill(0), [])
 
   const read = async () => {
-    const s = readCode(typed)
-    if (!s) return toast.error('Check the code', 'It has 32 letters and numbers, and one of them looks wrong.')
     setBusy(true)
     try {
+      const s = await secretFrom(typed)
       const [o, cfg] = await Promise.all([openVault(s), evmWallet.config().catch(() => null)])
       secret.current = s
       setTyped('')
-      setOpen({ vault: o.vault, networks: o.networks.map((n) => ({ ...n, net: cfg?.networks?.find((x) => x.id === n.id) })) })
+      setOpen({ vault: o.vault, sui: o.sui, networks: o.networks.map((n) => ({ ...n, net: cfg?.networks?.find((x) => x.id === n.id) })) })
     } catch (e) {
-      toast.error('Could not open it', (e as Error).message)
+      toast.error('Could not open it', reasonOf(e))
     } finally {
       setBusy(false)
     }
@@ -70,15 +71,15 @@ export default function RecoverWithCode() {
       </div>
       <div>
         <h1 className="font-display text-3xl font-semibold">Use your recovery code</h1>
-        <p className="mt-2 text-sm text-dim">It opens your money on Base, Monad, Bitcoin and Gno.land. Recover your Stellar account first if you can, so your new device can take Base and Monad back.</p>
+        <p className="mt-2 text-sm text-dim">It opens your money on Base, Monad, Injective, Bitcoin and Gno.land. Type the whole code, or your half if Klyro guards the other. For a half, recover your Klyro account on this device first.</p>
       </div>
       {open ? (
         <Money open={open} secret={() => secret.current!} />
       ) : (
         <Panel>
           <div className="space-y-4 p-5">
-            <Field label="Recovery code" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" value={typed} onChange={(e) => setTyped(e.target.value)} autoCapitalize="characters" autoComplete="off" autoCorrect="off" spellCheck={false} />
-            <p className="text-xs text-dim">Check that the address bar says {location.host}. The code stays on this device: Klyro never receives it.</p>
+            <Field label="Recovery code or your half" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" value={typed} onChange={(e) => setTyped(e.target.value)} autoCapitalize="characters" autoComplete="off" autoCorrect="off" spellCheck={false} />
+            <p className="text-xs text-dim">Check that the address bar says {location.host}. What you type stays on this device: Klyro never receives it.</p>
             <Button variant="primary" className="h-11 w-full" disabled={busy || !typed.trim()} onClick={read}>
               {busy ? <Spin className="size-4" /> : <KeyRound className="size-4" />} {busy ? 'Opening…' : 'Open my money'}
             </Button>
@@ -92,6 +93,7 @@ export default function RecoverWithCode() {
 function Money({ open, secret }: { open: Opened; secret: () => Uint8Array }) {
   const { vault } = open
   const [networks, setNetworks] = useState(open.networks)
+  const [suis, setSuis] = useState(open.sui)
   const [coin, setCoin] = useState<Awaited<ReturnType<typeof byCode.btcInfo>> | null>(null)
   const [ugnot, setUgnot] = useState<number | null>(null)
   const [error, setError] = useState('')
@@ -122,7 +124,7 @@ function Money({ open, secret }: { open: Opened; secret: () => Uint8Array }) {
       const id = await review!.run()
       toast.success('Done', id)
       setReview(null)
-      openVault(secret()).then((o) => setNetworks((was) => o.networks.map((n) => ({ ...n, net: was.find((x) => x.id === n.id)?.net }))), () => {})
+      openVault(secret()).then((o) => (setSuis(o.sui), setNetworks((was) => o.networks.map((n) => ({ ...n, net: was.find((x) => x.id === n.id)?.net })))), () => {})
       load()
     } catch (e) {
       toast.error('Not sent', reasonOf(e))
@@ -163,6 +165,23 @@ function Money({ open, secret }: { open: Opened; secret: () => Uint8Array }) {
         lines: [['To', to], ['They receive', `${p.request!.amount} ${symbol}`], ['Fee', `${p.preview.fee.amount} ${symbol}`]],
         note: `On ${n.name}. This cannot be undone.`,
         run: async () => (await byCode.confirm(secret(), vault, p, n.net!, { to, asset })).explorer,
+      }
+    })
+  const restoreSui = (x: CodeSui) =>
+    prepare(async () => {
+      const p = await byCode.suiPrepare(secret(), x.address)
+      if (p.done) return (toast.info('Nothing to change', 'Your devices already control this account.'), null)
+      if (p.blocked) throw new Error(p.preview.risks?.[0]?.explain ?? 'This cannot be done right now.')
+      return { title: p.preview.title, symbol: p.preview.fee.asset, network: 'Sui', lines: [['Your address', x.address], ['What happens', p.preview.summary!]], run: async () => (await byCode.suiConfirm(secret(), vault, p, x.address)).explorer }
+    })
+  const moveSui = (x: CodeSui, asset: 'SUI' | 'USDC', to: string) =>
+    prepare(async () => {
+      const p = await byCode.suiPrepare(secret(), x.address, { to, asset })
+      return {
+        title: p.preview.title, symbol: asset, network: 'Sui',
+        lines: [['To', to], ['They receive', `${p.amount} ${asset}`], ['Fee', `${p.preview.fee.amount} ${asset}`]],
+        note: 'On Sui. This cannot be undone.',
+        run: async () => (await byCode.suiConfirm(secret(), vault, p, x.address, { to, asset })).explorer,
       }
     })
   const moveBtc = (to: string) =>
@@ -207,11 +226,11 @@ function Money({ open, secret }: { open: Opened; secret: () => Uint8Array }) {
   const sats = coin?.utxos.filter((u) => u.confirmed).reduce((n, u) => n + u.value, 0) ?? 0
   const waiting = coin?.utxos.filter((u) => !u.confirmed).reduce((n, u) => n + u.value, 0) ?? 0
   const isEvm = (a: string) => /^0x[0-9a-fA-F]{40}$/.test(a)
-  const nothing = !networks.some((n) => n.covered) && !vault.btc && !vault.gno
+  const nothing = !networks.some((n) => n.covered) && !suis?.length && !vault.btc && !vault.gno
   return (
     <div className="space-y-4">
       {error && <p role="alert" className="text-sm text-bad">{error}</p>}
-      {nothing && <Panel><p className="p-5 text-sm text-dim">This code does not cover any money. It was made, but never set on Base or Monad, and holds no Bitcoin or Gno key.</p></Panel>}
+      {nothing && <Panel><p className="p-5 text-sm text-dim">This code does not cover any money. It was made, but never set on a network, and holds no Bitcoin or Gno key.</p></Panel>}
       {networks.filter((n) => n.covered && n.net).map((n) => (
         <Panel key={n.id} label={n.name} aside={<NetworkLogo network={n.name} className="size-5" />}>
           <div className="space-y-5 p-5">
@@ -223,6 +242,22 @@ function Money({ open, secret }: { open: Opened; secret: () => Uint8Array }) {
             )}
             {([['USDC', 'USDC'], ['native', n.net!.native]] as const).map(([asset, symbol]) => (
               <MoveOut key={asset} symbol={symbol} network={n.name} amount={n.balances?.[symbol] ?? '0'} empty={!(Number(n.balances?.[symbol]) > 0)} valid={isEvm} placeholder={`0x… on ${n.name}`} busy={busy} onGo={(to) => moveEvm(n, asset, to)} />
+            ))}
+          </div>
+        </Panel>
+      ))}
+      {suis === null && <p className="text-sm text-warn">Sui could not be read right now. Open this page again in a minute.</p>}
+      {suis?.map((x) => (
+        <Panel key={x.address} label="Sui" aside={<NetworkLogo network="Sui" className="size-5" />}>
+          <div className="space-y-5 p-5">
+            {!x.inSync && (
+              <div className="space-y-2">
+                <Button variant="primary" className="h-11 w-full" disabled={busy} onClick={() => restoreSui(x)}>Open it on my new device</Button>
+                <p className="text-xs text-dim">Your recovered Klyro account's device takes control, the lost ones are removed, and your address stays the same.</p>
+              </div>
+            )}
+            {(['USDC', 'SUI'] as const).map((asset) => (
+              <MoveOut key={asset} symbol={asset} network="Sui" amount={x.balances[asset] ?? '0'} empty={!(Number(x.balances[asset]) > 0)} valid={(a) => /^0x[0-9a-fA-F]{64}$/.test(a)} placeholder="0x… on Sui" busy={busy} onGo={(to) => moveSui(x, asset, to)} />
             ))}
           </div>
         </Panel>

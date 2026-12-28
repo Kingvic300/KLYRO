@@ -20,7 +20,7 @@ const n = { name: 'devnet' } as any
 let ctx: Ctx
 const keep = (address: string) => ctx.db.query('insert into sui_homes (address, wallet, network) values ($1, $2, $3)', [address, W, 'devnet'])
 const clean = async () => {
-  for (const t of ['sui_homes', 'sui_accounts']) await ctx.db.query(`delete from ${t} where wallet = $1`, [W])
+  for (const t of ['sui_homes', 'sui_accounts', 'sui_code_owners']) await ctx.db.query(`delete from ${t} where wallet = $1`, [W])
 }
 
 beforeAll(async () => {
@@ -61,6 +61,18 @@ describe('the wallet’s Sui address', () => {
     await keep(A)
     chain.aliases[A] = [AB, B]
     expect((await suiHome(ctx, n, W))!.address).toBe(AB)
+  })
+  it('stays the wallet’s with its recovery code named there, which a later device change keeps', async () => {
+    const code = `0x${'c'.repeat(64)}`
+    await ctx.db.query('insert into sui_code_owners (address, wallet) values ($1, $2)', [code, W])
+    await keep(A)
+    chain.passkeys = [key(a)]
+    chain.aliases[A] = [A, code]
+    expect(await suiHomeView(ctx, n, W)).toMatchObject({ address: A, code, keep: null })
+    chain.passkeys = [key(a), key(b)]
+    expect((await suiHomeView(ctx, n, W))!.keep).toMatchObject({ address: A, steps: 1, devices: [key(a)] })
+    chain.aliases[A] = [AB, code]
+    expect(await suiHomeView(ctx, n, W)).toMatchObject({ address: A, code, keep: null })
   })
   it('says a revoked device still signs there until it is updated, and which keys can move the money', async () => {
     await suiHome(ctx, n, W) // seen with both devices, as it must be before both can sign

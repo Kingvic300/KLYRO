@@ -43,7 +43,7 @@ export function KlyroGuardianCard() {
   const approve = async () => {
     const sent = await addKlyroGuardian((a, starknetForm) => reviewStellar(a, starknetForm ? { everywhere: starknetForm } : {}), cfg ?? null)
     if (!sent) return
-    toast.success('Klyro now guards your account')
+    toast.success('Klyro now guards your account', 'Next: open Security, Recovery to protect your other networks too.')
     reload()
   }
   const begin = () =>
@@ -90,7 +90,7 @@ export function KlyroGuardianCard() {
             <p className="text-dim">
               Add Klyro as a guardian. If you lose your device, a code sent to your email {cfg && cfg.guardians.length && cfg.threshold > 1 ? `counts as 1 of the ${cfg.threshold} approvals you need` : 'starts moving your Klyro account on Stellar to a new one'}. There is a {wait} hour wait, and you can cancel in that time.
             </p>
-            <p className="text-dim">Someone who gets into your email could start this too, so keep alerts on. It covers Stellar only. For Base, Monad, Bitcoin and Gno, save a recovery code. For Sui, add a second device.</p>
+            <p className="text-dim">Someone who gets into your email could start this too, so keep alerts on. This covers your Klyro account on Stellar. Your other networks take one more step, in Security, Recovery.</p>
           </div>
         </div>
         {step === 'ask' && (
