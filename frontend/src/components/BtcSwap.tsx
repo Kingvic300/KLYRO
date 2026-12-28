@@ -15,18 +15,18 @@ import { Side } from '../pages/app/Swap'
 import { bridgeWait } from '../lib/wait'
 import { Busy, Spin } from './Spin'
 import { SwapSteps } from './SwapSteps'
-import { Button, Panel } from './ui'
+import { BigAmount, Button, Panel } from './ui'
 
 const SATS = 100_000_000
 const toSats = (t: string) => (/^\d*\.?\d{0,8}$/.test(t.trim()) && Number(t) > 0 ? Math.round(Number(t) * SATS) : null)
 const btcText = (sats: number) => (sats / SATS).toFixed(8).replace(/0+$/, '').replace(/\.$/, '')
 type Info = Awaited<ReturnType<typeof btc.sendInfo>>
 
-export function BtcSwap({ from, source, onPick, onDone }: { from: string; source: ReceiveSource; onPick: () => void; onDone: () => void }) {
+export function BtcSwap({ from, source, start = '', onPick, onDone }: { /** The amount to begin with. */ start?: string; from: string; source: ReceiveSource; onPick: () => void; onDone: () => void }) {
   const wallet = myAddress()!
   const account = useStore((s) => s.account)!
   const [info, setInfo] = useState<Info | null>(null)
-  const [amount, setAmount] = useState('')
+  const [amount, setAmount] = useState(start)
   const [usd, setUsd] = useState<number | null>(null)
   const [order, setOrder] = useState<ReceiveOrder | null>(null)
   const [sent, setSent] = useState(false)
@@ -128,14 +128,11 @@ export function BtcSwap({ from, source, onPick, onDone }: { from: string; source
           onPick={onPick}
           balance={info ? btcText(confirmed) || '0' : undefined}
           value={
-            <input
-              data-amount
+            <BigAmount
               value={amount}
               placeholder="0"
               onChange={(e) => edit(e.target.value.replace(/[^\d.]/g, ''))}
-              inputMode="decimal"
               aria-label="Amount of BTC"
-              className="w-full min-w-0 bg-transparent font-display text-6xl font-semibold tracking-tight focus:outline-none"
             />
           }
         />

@@ -183,7 +183,7 @@ function Inner() {
         </div>
       </Panel>
       <UsdcByNetwork className="lg:self-start" />
-      <Panel className="lg:self-start" label="Allocation">
+      <Panel className="lg:self-start" label="Allocation" aside={<Link to="/app/mix" className="text-xs font-medium text-dim hover:text-fg">Choose my mix</Link>}>
         <div className="p-5">
           <Allocation parts={[...rows.map((r) => ({ label: r.s, v: r.value })), ...(extra ? [{ label: 'Solana tokens', v: extra }] : [])]} />
           {total > 0 && (

@@ -52,6 +52,22 @@ export function SkeletonLines({ lines = 3, className }: { lines?: number; classN
   )
 }
 
+/** The big amount of a swap. A long number gets smaller, so no digit is ever cut off. */
+export function BigAmount({ value, ...props }: InputHTMLAttributes<HTMLInputElement> & { value: string }) {
+  return (
+    <span className="@container min-w-0 flex-1">
+      <input
+        data-amount
+        inputMode="decimal"
+        value={value}
+        {...props}
+        style={{ fontSize: `clamp(1rem, ${(150 / Math.max(1, value.length)).toFixed(1)}cqw, 3.75rem)` }}
+        className="h-15 w-full min-w-0 bg-transparent font-display leading-none font-semibold tracking-tight focus:outline-none"
+      />
+    </span>
+  )
+}
+
 /** A card-shaped skeleton: a header line and a few rows, for a whole panel that is loading. */
 export function SkeletonPanel({ rows = 3, className }: { rows?: number; className?: string }) {
   return (

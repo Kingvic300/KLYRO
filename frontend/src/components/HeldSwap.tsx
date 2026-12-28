@@ -15,7 +15,7 @@ import { bridgeWait } from '../lib/wait'
 import { Busy, Spin } from './Spin'
 import { CircleIn, SwapSteps } from './SwapSteps'
 import { toast } from './Toast'
-import { Button, Panel } from './ui'
+import { BigAmount, Button, Panel } from './ui'
 
 export interface HeldCoin {
   network: EvmNetwork
@@ -30,10 +30,10 @@ export interface HeldCoin {
 const AT: Partial<Record<ReceiveOrder['status'], number>> = { awaiting_deposit: 0, deposited: 1, processing: 1, received: 2 }
 const TROUBLE: Partial<Record<ReceiveOrder['status'], string>> = { incomplete: 'Less arrived than expected', requires_attention: 'Klyro is checking this one' }
 
-export function HeldSwap({ coin, onPick, onDone }: { coin: HeldCoin; onPick: () => void; onDone: () => void }) {
+export function HeldSwap({ coin, start = '', onPick, onDone }: { coin: HeldCoin; /** The amount to begin with. */ start?: string; onPick: () => void; onDone: () => void }) {
   const wallet = myAddress()!
   const rec = useStore((s) => s.account?.passkey ?? s.stellarPasskey)
-  const [amount, setAmount] = useState('')
+  const [amount, setAmount] = useState(start)
   const [usd, setUsd] = useState<number | null>(null)
   const [order, setOrder] = useState<ReceiveOrder | null>(null)
   const [review, setReview] = useState<EvmPrepared | null>(null)
@@ -146,14 +146,11 @@ export function HeldSwap({ coin, onPick, onDone }: { coin: HeldCoin; onPick: () 
           balance={coin.balance}
           onMax={most > 0 ? () => edit(String(most)) : undefined}
           value={
-            <input
-              data-amount
+            <BigAmount
               value={amount}
               placeholder="0"
               onChange={(e) => edit(e.target.value.replace(/[^\d.]/g, ''))}
-              inputMode="decimal"
               aria-label={`Amount of ${coin.symbol}`}
-              className="w-full min-w-0 bg-transparent font-display text-6xl font-semibold tracking-tight focus:outline-none"
             />
           }
         />

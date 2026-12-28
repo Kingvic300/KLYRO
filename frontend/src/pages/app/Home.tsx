@@ -14,6 +14,7 @@ import { AsksForYou, BillReminders, BirthdayCard, InsightsCard, InstallCard, Mon
 import { BalanceEye, Money } from '../../components/Privacy'
 import { Amount, PullToRefresh, haptic } from '../../components/Pro'
 import { KlyroGuardianCard, KlyroGuardianScreen, useKlyroGuardian } from '../../components/KlyroGuardian'
+import { MixNudge } from '../../components/MixMoney'
 import { UnprotectedCard } from '../../components/Unprotected'
 import { SetupChecklist } from '../../components/SetupChecklist'
 import { Tour } from '../../components/Tour'
@@ -102,6 +103,7 @@ function Inner() {
             <BillReminders />
             <BirthdayCard />
             <InsightsCard />
+            {state && <MixNudge wallet={state.address} />}
             <InstallCard />
             <UsernameRenewal />
             <SetupChecklist />

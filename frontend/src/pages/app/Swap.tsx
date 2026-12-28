@@ -6,7 +6,7 @@ import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 're
 import { NetworkLogo, TokenLogo, hasTokenLogo } from '../../components/TokenLogo'
 import { AnimatePresence, motion } from 'motion/react'
 import { ArrowDownUp, ArrowUpRight, Check, ChevronDown, Search, X } from 'lucide-react'
-import { Button, PageHead, Panel, Segmented, cx, Skeleton, SkeletonPanel } from '../../components/ui'
+import { BigAmount, Button, PageHead, Panel, Segmented, cx, Skeleton, SkeletonPanel } from '../../components/ui'
 import { maxSpend } from '../../lib/max'
 import { SuiSend, useSuiHome } from '../../components/SuiSend'
 import { BtcSwap } from '../../components/BtcSwap'
@@ -26,6 +26,7 @@ import { refreshStarknet, useStarknetConfig, useStarknetState, useWalletBalances
 import { reviewStellar } from '../../components/StellarReview'
 import { toast } from '../../components/Toast'
 import { SellCheckCard } from './Solana'
+import { askedSwap } from '../../lib/mix'
 import { fmtNgn, useNgnRate } from '../../lib/worth'
 
 // Gno's signing code is large: loaded only when GNOT is picked.
@@ -282,8 +283,17 @@ function TokenSheet({ side, current, tokens, held = [], onHeld, btcHeld, onBtc, 
   )
 }
 
-/** Opened to get XLM (/app/swap?to=XLM), from Send. */
-const toXlm = () => new URLSearchParams(location.search).get('to')?.toUpperCase() === 'XLM'
+/**
+ * What the page was opened for: /app/swap?to=XLM from Send, or a step of My Mix with the coin, its network and the amount.
+ * `on` is the network of the coin that is paid, or with `to`, the one the coin goes to.
+ */
+type Opened = ReturnType<typeof askedSwap>
+const HERE = ['XLM', 'USDC', 'SUI']
+const startPair = (o: Opened): [Tok, Tok] => {
+  if (o.on || !o.from) return o.to === 'XLM' || o.on ? ['USDC', 'XLM'] : ['XLM', 'USDC']
+  const to = o.to ?? 'USDC'
+  return HERE.includes(o.from) && HERE.includes(to) && o.from !== to ? [o.from as Tok, to as Tok] : ['XLM', 'USDC']
+}
 
 /** `onMax`: the balance becomes a button that puts all of it in. */
 export function Side({ label, asset, value, balance, dark, onPick, onMax, amount }: { /** What the big number is, to show it in naira. */ amount?: number | string; label: string; asset: string; value: ReactNode; balance?: string; dark?: boolean; onPick?: () => void; onMax?: () => void }) {
@@ -358,8 +368,9 @@ function StellarSwap() {
   }, [])
   const suiOn = suiNet === 'mainnet' && !!suiHome?.canSend
   const [suiReview, setSuiReview] = useState<{ from: 'SUI' | 'USDC'; amount: string; minOut: string } | null>(null)
-  const [from, setFrom] = useState<Tok>(() => (toXlm() ? 'USDC' : 'XLM'))
-  const [to, setTo] = useState<Tok>(() => (toXlm() ? 'XLM' : 'USDC'))
+  const [opened] = useState(() => askedSwap(location.search))
+  const [from, setFrom] = useState<Tok>(() => startPair(opened)[0])
+  const [to, setTo] = useState<Tok>(() => startPair(opened)[1])
   // The market rate from CoinGecko, for comparison only: the quote above is what the swap pays. Null when either price is missing.
   const [marketRate, setMarketRate] = useState<number | null>(null)
   useEffect(() => {
@@ -373,7 +384,7 @@ function StellarSwap() {
       live = false
     }
   }, [from, to])
-  const [amount, setAmount] = useState('10')
+  const [amount, setAmount] = useState(opened.amount ?? '10')
   const [slip, setSlip] = useState(50)
   const [quote, setQuote] = useState<Quote | null>(null)
   const [err, setErr] = useState('')
@@ -389,7 +400,23 @@ function StellarSwap() {
   const btcHeld = useBtcHeld()
   const [btcOn, setBtcOn] = useState(false)
   const [gnot, setGnot] = useState(() => new URLSearchParams(location.search).get('from')?.toUpperCase() === 'GNOT')
-  const [injIn, setInjIn] = useState(() => new URLSearchParams(location.search).get('from')?.toUpperCase() === 'INJ')
+  const [injIn, setInjIn] = useState(opened.from === 'INJ')
+  /** Waiting for the coin the page was opened with: its balance is read from another network first. */
+  const [seeking, setSeeking] = useState((!!opened.on && !opened.to && opened.from !== 'INJ') || opened.from === 'BTC')
+  useEffect(() => {
+    if (!seeking) return
+    const coin = held.find((c) => c.network.id === opened.on && c.symbol === opened.from)
+    if (coin) (setHeldOn(coin), setSeeking(false))
+    if (opened.from === 'BTC' && btcHeld) (setBtcOn(true), setSeeking(false))
+  }, [seeking, held, btcHeld, opened])
+  useEffect(() => {
+    if (!seeking) return
+    const t = setTimeout(() => {
+      setSeeking(false)
+      toast.info(`Your ${opened.from} could not be read`, 'Pick it from the list, or try again in a minute.')
+    }, 12_000)
+    return () => clearTimeout(t)
+  }, [seeking, opened])
   const [makeBtc, setMakeBtc] = useState<BridgeDestination | null>(null)
   const rate = useNgnRate()
   // The bridge's list says which Solana mint the chosen coin is.
@@ -434,6 +461,13 @@ function StellarSwap() {
     // No wallet of yours on that chain: the address is typed right here.
     setDest({ to: '', chain: d.chain, assetId: d.assetId, symbol: d.symbol, chainName: d.chainName, own: false })
   }
+  // Opened to buy a coin on another network: the same as picking it from the list.
+  useEffect(() => {
+    if (!opened.on || !opened.to) return
+    const d = opened.to === 'INJ' ? injOn().then((on) => (on ? INJ : undefined)) : bridge.options().then((o) => o.destinations.find((x) => x.symbol === opened.to && x.chain === (ONECLICK_CHAIN[opened.on!] ?? opened.on)))
+    d.then((x) => (x ? onOther(x) : Promise.reject(new Error('off')))).catch(() => toast.info(`${opened.to} can't be bought right now`, 'Try again later.'))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opened])
   // Into a token on another chain, only what is being paid decides which account the swap runs on.
   // Picked before your accounts finished loading: fill your own address in as soon as it is there, so nothing needs pasting.
   const waiting = !!dest && !dest.own && !dest.to
@@ -670,18 +704,19 @@ function StellarSwap() {
       )}
     </AnimatePresence>
   )
+  if (seeking) return <SkeletonPanel />
   if (btcOn && btcHeld)
     return (
       <>
         {sheet}
-        <BtcSwap from={btcHeld.address} source={btcHeld.source} onPick={() => setPicking('pay')} onDone={() => setBtcOn(false)} />
+        <BtcSwap from={btcHeld.address} source={btcHeld.source} start={opened.from === 'BTC' ? opened.amount : ''} onPick={() => setPicking('pay')} onDone={() => setBtcOn(false)} />
       </>
     )
   if (heldOn)
     return (
       <>
         {sheet}
-        <HeldSwap key={heldKey(heldOn)} coin={heldOn} onPick={() => setPicking('pay')} onDone={() => setHeldOn(null)} />
+        <HeldSwap key={heldKey(heldOn)} coin={heldOn} start={heldOn.network.id === opened.on && heldOn.symbol === opened.from ? opened.amount : ''} onPick={() => setPicking('pay')} onDone={() => setHeldOn(null)} />
       </>
     )
   if (circleSwap) return <CircleSwap key={circleSwap} id={circleSwap} onDone={() => (setCircleSwap(null), reload())} />
@@ -691,7 +726,7 @@ function StellarSwap() {
     return (
       <>
         {sheet}
-        <InjSwap onPick={() => setPicking('pay')} />
+        <InjSwap start={opened.from === 'INJ' ? opened.amount : ''} onPick={() => setPicking('pay')} />
       </>
     )
   if (gnot)
@@ -716,13 +751,10 @@ function StellarSwap() {
             balance={side?.[from]}
             onMax={have !== undefined && maxFor(have) > 0 ? () => setAmount(String(maxFor(have))) : undefined}
             value={
-              <input
-                data-amount
+              <BigAmount
                 value={amount}
                 onChange={(e) => setAmount(cap(e.target.value.replace(/[^\d.]/g, '')))}
-                inputMode="decimal"
                 aria-label={`Amount of ${from}`}
-                className="w-full min-w-0 bg-transparent font-display text-6xl font-semibold tracking-tight focus:outline-none"
               />
             }
           />

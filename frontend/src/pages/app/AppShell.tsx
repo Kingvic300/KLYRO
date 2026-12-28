@@ -77,6 +77,7 @@ const commands: Command[] = [
   { id: 'rate-alert', label: 'Rate alerts', group: 'Pages', icon: LineChart, to: '/app/rates', keywords: 'naira dollar exchange rate alert usd ngn' },
   { id: '/app/solana', label: 'Solana tokens', group: 'Pages', icon: PieChart, to: '/app/solana', keywords: 'solana spl memecoin portfolio coingecko phantom' },
   { id: '/app/portfolio', label: 'Tokens', group: 'Pages', icon: PieChart, to: '/app/portfolio', keywords: 'portfolio balances holdings profit allocation charts' },
+  { id: '/app/mix', label: 'My Mix', group: 'Pages', icon: PieChart, to: '/app/mix', keywords: 'split percent balance rebalance allocation bitcoin dollars save invest' },
   { id: '/app/networks', label: 'Networks', group: 'Pages', icon: PieChart, to: '/app/networks', keywords: 'chains ethereum solana sui starknet base health' },
   { id: '/app/spending', label: 'Spending', group: 'Pages', icon: PieChart, to: '/app/spending', keywords: 'where money went budget category tag report print biggest today' },
   { id: '/app/wrapped', label: 'Your year', group: 'Pages', icon: PieChart, to: '/app/wrapped', keywords: 'wrapped year recap summary tax' },

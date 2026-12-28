@@ -22,9 +22,9 @@ const show = (n: number, places = 2) => n.toLocaleString(undefined, { maximumFra
 export const INJ_ROAD = (gives: number) => `Your INJ goes to your own swap address on Injective, where Klyro turns it into about ${show(gives)} USDC in your balance, at the price when it arrives. If that price is poor, Klyro waits for a fair one.`
 
 /** INJ the wallet itself holds: an amount, one approval. */
-function FromWallet({ d }: { d: InjectiveIn }) {
+function FromWallet({ d, start }: { d: InjectiveIn; start: string }) {
   const { inj, reload } = useFarCoins()
-  const [amount, setAmount] = useState('')
+  const [amount, setAmount] = useState(start)
   const [paying, setPaying] = useState(false)
   const [sent, setSent] = useState(false)
   if (sent) return <p className="rounded-xl bg-mint/10 px-4 py-3 text-sm text-mint">Sent. It shows here once it arrives.</p>
@@ -47,7 +47,7 @@ function FromWallet({ d }: { d: InjectiveIn }) {
   )
 }
 
-export function InjSwap({ onPick }: { onPick: () => void }) {
+export function InjSwap({ start = '', onPick }: { /** The amount to begin with. */ start?: string; onPick: () => void }) {
   const wallet = myAddress()!
   const [d, setD] = useState<InjectiveIn | null>(null)
   const [error, setError] = useState('')
@@ -99,7 +99,7 @@ export function InjSwap({ onPick }: { onPick: () => void }) {
               {s.note && <p className="rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">{s.note}</p>}
             </div>
           ))}
-          <FromWallet d={d} />
+          <FromWallet d={d} start={start} />
           <p className="text-sm text-dim">
             {d.own
               ? 'Have INJ somewhere else? Send it to your own Injective address below. It stays INJ in your wallet until you swap it here.'

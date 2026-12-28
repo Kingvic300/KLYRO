@@ -22,7 +22,7 @@ interface Row {
 /** Older than this, an open order is shown as needing a look rather than as moving. */
 const SLOW_MS = 2 * 3600_000
 
-async function load(wallet: string): Promise<Row[]> {
+export async function pendingOrders(wallet: string): Promise<Row[]> {
   const [b, x, r, c] = await Promise.allSettled([buy.list(wallet), bridge.list(wallet), receiveCrypto.list(wallet), crossChain.list(wallet)])
   const rows: Row[] = []
   if (b.status === 'fulfilled')
@@ -50,7 +50,7 @@ export function PendingOrders() {
     const wallet = myAddress()
     if (!wallet) return
     let live = true
-    const run = () => load(wallet).then((r) => live && setRows(r), () => {})
+    const run = () => pendingOrders(wallet).then((r) => live && setRows(r), () => {})
     void run()
     const t = setInterval(() => !document.hidden && void run(), 20_000)
     return () => {

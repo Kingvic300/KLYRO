@@ -41,6 +41,7 @@ import Requests from './pages/app/Requests'
 import RecurringPage from './pages/app/Recurring'
 import PaydayPage from './pages/app/Payday'
 import Portfolio from './pages/app/Portfolio'
+import Mix from './pages/app/Mix'
 import SolanaPage, { SolanaPublic } from './pages/app/Solana'
 import Chains from './pages/app/Chains'
 import GnoPage from './pages/app/GnoPage'
@@ -154,6 +155,7 @@ const router = createBrowserRouter([
       { path: 'card', element: <Navigate to="/app" replace /> },
       { path: 'recurring', element: <RecurringPage /> },
       { path: 'portfolio', element: <Portfolio /> },
+      { path: 'mix', element: <Mix /> },
       { path: 'bitcoin', element: <Navigate to="/app/receive?net=btc" replace /> },
       { path: 'gno', element: <GnoPage /> },
       { path: 'solana', element: <SolanaPage /> },
