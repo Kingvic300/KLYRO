@@ -70,7 +70,7 @@ export function TxList({ items, changed, head }: { items: Tx[]; changed?: () => 
                   {l.small && <span className="block text-xs text-dim num">{l.small}</span>}
                 </span>
                 <span className="col-start-2 @xl:col-start-auto">
-                  <State v={t.state} stage={t.stage} />
+                  <State v={t.state} stage={t.stage} paidTo={t.info?.paid_to_app} />
                   {words(t.stage) !== t.state && t.stage !== 'expired' && !SAME.has(t.stage) && <span className="mt-0.5 block text-xs text-dim first-letter:uppercase">{words(t.stage)}</span>}
                 </span>
                 <span className="text-right text-xs text-dim" title={when(t.at)}>

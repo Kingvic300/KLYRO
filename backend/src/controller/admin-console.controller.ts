@@ -8,6 +8,7 @@ import { staffOf } from '../service/admin/admin'
 import { chains, health, metrics, search } from '../service/admin/ops'
 import { findAccounts, recentRecoveries, sendRecoveryLink } from '../service/admin/recoveries'
 import { developers } from '../service/admin/developers'
+import { customerBalance, stellarBalance } from '../service/admin/wallet-balances'
 import { errorGroup, errorGroups, logStats, logs, setErrorStatus } from '../service/admin/logs'
 import { STATES, TYPES, type TxType, linkedAccounts, transaction, transactions } from '../service/admin/transactions'
 import { earnings } from '../service/admin/earnings'
@@ -53,6 +54,7 @@ const errorStatusBody = z.object({ resolved: z.boolean(), note: z.string().trim(
 const metricsQuery = z.object({ days: z.coerce.number().int().min(1).max(180).default(30), kind: z.string().max(20).default(''), from: day.optional(), to: day.optional(), chain: z.string().max(30).default('') })
 const healthQuery = z.object({ fresh: z.enum(['1']).optional().transform(Boolean) })
 const searchQuery = z.object({ q: z.string().max(200).default('') })
+const customerQuery = z.object({ app: z.string().min(1).max(40), customer: z.string().min(1).max(64) })
 const statsQuery = z.object({ days: z.coerce.number().int().min(7).max(180).default(30) })
 
 /** The separate Klyro Admin app: browse everything, a user's whole picture, stats, system, staff. */
@@ -225,6 +227,18 @@ export class AdminConsoleController {
   @Get('developers')
   developers() {
     return developers(this.ctx)
+  }
+
+  /** One customer of a developer's app: their own Klyro wallet if they have one, and where their purchases went. */
+  @Get('developers/customer-balance')
+  customerBalance(@ZQuery(customerQuery) q: z.infer<typeof customerQuery>) {
+    return customerBalance(this.ctx, q.app, q.customer)
+  }
+
+  /** What one Stellar account holds now: a wallet made in an app, or the account an app is paid at. */
+  @Get('balance/:address')
+  balance(@Param('address') address: string) {
+    return stellarBalance(this.ctx, address)
   }
 
   @Get('chains')

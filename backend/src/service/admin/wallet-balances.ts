@@ -1,15 +1,17 @@
 /**
  * What one wallet holds on every chain Klyro runs. The Stellar wallet is a contract (C…), which Horizon
- * does not serve, so it is read from the token contracts.
+ * does not serve, so it is read from the token contracts. Also what a developer's customer holds, as far as Klyro can know.
  */
 import { formatUnits } from 'viem'
 import { adapter, adapters } from '../../chains/adapters'
 import type { Ctx } from '../../configuration/context'
+import { bad, notFound } from '../../exception/errors'
 import { starknetNet } from '../starknet/net'
+import { CHAINS } from '../stellar/bridge'
 import { stellarNet, tokens } from '../stellar/net'
 import { balancesOf } from '../stellar/state'
 import { balances as horizonBalances } from './admin'
-import { linkedAccounts } from './transactions'
+import { PAID_TO_APP, linkedAccounts } from './transactions'
 
 export interface ChainHolding {
   chain: string
@@ -46,6 +48,16 @@ async function read(ctx: Ctx, chain: string, network: string, address: string): 
   })
 }
 
+async function holding(ctx: Ctx, r: Pick<ChainHolding, 'chain' | 'network' | 'name' | 'address'>): Promise<ChainHolding> {
+  if (!r.address) return { ...r, assets: null }
+  if (!adapter(ctx, r.chain, r.network)?.balances) return { ...r, assets: null, error: 'Balances are not read for this network.' }
+  try {
+    return { ...r, assets: await within(20_000, read(ctx, r.chain, r.network, r.address)) }
+  } catch (e) {
+    return { ...r, assets: null, error: (e as Error).message.slice(0, 160) }
+  }
+}
+
 export async function walletBalances(ctx: Ctx, wallet: string): Promise<ChainHolding[]> {
   const linked = (await linkedAccounts(ctx, wallet)).items as { chain: string; network: string; address: string }[]
   const all = adapters(ctx)
@@ -60,15 +72,44 @@ export async function walletBalances(ctx: Ctx, wallet: string): Promise<ChainHol
     const a = all.find((x) => x.chain === l.chain && x.network === l.network)
     rows.push({ chain: l.chain, network: l.network, name: a?.profile.name ?? l.chain, address: l.address })
   }
-  return Promise.all(
-    rows.map(async (r): Promise<ChainHolding> => {
-      if (!r.address) return { ...r, assets: null }
-      if (!adapter(ctx, r.chain, r.network)?.balances) return { ...r, assets: null, error: 'Balances are not read for this network.' }
-      try {
-        return { ...r, assets: await within(20_000, read(ctx, r.chain, r.network, r.address)) }
-      } catch (e) {
-        return { ...r, assets: null, error: (e as Error).message.slice(0, 160) }
-      }
-    }),
-  )
+  return Promise.all(rows.map((r) => holding(ctx, r)))
+}
+
+/** What one Stellar account holds, and nothing else: a Klyro wallet (C…) or a plain account (G…). Quick enough for a list. */
+export async function stellarBalance(ctx: Ctx, address: string): Promise<ChainHolding> {
+  if (!/^[CG][A-Z2-7]{55}$/.test(address)) throw bad('That is not a Stellar address.')
+  const n = stellarNet(ctx)
+  return n ? holding(ctx, { chain: 'stellar', network: n.name, name: 'Stellar', address }) : { chain: 'stellar', network: '', name: 'Stellar', address, assets: null, error: 'Stellar is not set up here.' }
+}
+
+/** The networks an app can be paid on, by the names the bridge gives them, where the adapters use another name. */
+const ADAPTER: Record<string, string> = { btc: 'bitcoin', bsc: 'bnb', arb: 'arbitrum', pol: 'polygon', op: 'optimism', avax: 'avalanche', sol: 'solana' }
+
+/**
+ * A developer's naira customer. They pay inside the app, so Klyro keeps no balance for them. What it can show: their own Klyro
+ * wallet when the same person has one, the addresses the app had their purchases sent to, and what was paid to the app instead.
+ */
+export async function customerBalance(ctx: Ctx, app: string, customer: string) {
+  const c = (await ctx.db.query(`select d.name as app, coalesce(c.shared_ref, c.linq_ref) as ref from connect_naira_customers c join dev_apps d on d.id = c.app_id where c.app_id = $1 and c.customer_ref = $2`, [app, customer])).rows[0]
+  if (!c) throw notFound('No such customer.')
+  const mine = `from onramp_orders where app_id = $1 and app_customer_ref = $2 and status = 'delivered'`
+  const [wallets, toApp, sent] = await Promise.all([
+    ctx.db.query<{ address: string }>('select address from linq_customers where customer_ref = $1 and verified_at is not null', [c.ref]),
+    // An order that came back from the bridge was paid to the app less the bridge's costs.
+    ctx.db.query(`select count(*)::int as orders, trim_scale(coalesce(sum(coalesce((select b.refund_amount::numeric / 10000000 from bridge_orders b where b.id = onramp_orders.bridge_id), deliver_usdc::numeric)), 0))::text as usdc ${mine} and ${PAID_TO_APP}`, [app, customer]),
+    ctx.db.query<{ chain: string; address: string; orders: number }>(`select dest_chain as chain, dest_recipient as address, count(*)::int as orders ${mine} and not (${PAID_TO_APP}) group by 1, 2 order by max(created_at) desc limit 5`, [app, customer]),
+  ])
+  const all = adapters(ctx)
+  return {
+    app: c.app as string,
+    wallets: await Promise.all(wallets.rows.map(async (w) => ({ address: w.address, holdings: await walletBalances(ctx, w.address) }))),
+    paidToApp: toApp.rows[0] as { orders: number; usdc: string },
+    sentTo: await Promise.all(
+      sent.rows.map(async (s) => {
+        const name = ADAPTER[s.chain] ?? s.chain
+        const a = all.find((x) => x.balances && (name === 'base' ? x.network === 'base' : x.chain === name))
+        return { orders: s.orders, ...(await holding(ctx, { chain: a?.chain ?? name, network: a?.network ?? '', name: CHAINS[s.chain]?.name ?? s.chain, address: s.address })) }
+      }),
+    ),
+  }
 }

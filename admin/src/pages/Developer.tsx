@@ -2,12 +2,13 @@
 import { Link, useParams } from 'react-router-dom'
 import { useState } from 'react'
 import { ArrowLeft, ChevronDown, CircleCheck, Globe, Mail } from 'lucide-react'
-import { api, type Developer } from '../lib/api'
+import { api, type Developer, type Holding } from '../lib/api'
 import { useAdmin } from '../lib/context'
 import { ago, num, short, when } from '../lib/format'
 import { can } from '../lib/roles'
 import { Trend } from '../components/Chart'
 import { confirm } from '../components/Confirm'
+import { NetworkLogo, TokenLogo } from '../components/TokenLogo'
 import { TxList } from '../components/TxList'
 import { Button, Card, CopyText, Empty, ErrorBox, Pill, Sk, SkList, cx, toast, useLoad } from '../components/ui'
 import { DevMark, callsOf, devName, total, used } from './Developers'
@@ -166,7 +167,73 @@ const Fact = ({ k, children }: { k: string; children: React.ReactNode }) => (
   </div>
 )
 
-/** People this developer registered for naira. They pay inside the developer's app and have no Klyro wallet. */
+/** The coins of one address, as amounts with logos. Every coin at zero is left out; none at all reads as empty. */
+function Coins({ h, className }: { h: Pick<Holding, 'assets' | 'error'>; className?: string }) {
+  if (!h.assets) return <span className={cx('text-sm', h.error ? 'text-bad' : 'text-dim', className)}>{h.error ? `Could not read: ${h.error}` : 'No account yet'}</span>
+  const held = h.assets.filter((a) => Number(a.amount) > 0)
+  if (!held.length) return <span className={cx('text-sm text-dim', className)}>Empty</span>
+  return (
+    <span className={cx('flex flex-wrap gap-x-4 gap-y-1', className)}>
+      {held.map((a) => (
+        <span key={a.asset} className="inline-flex items-center gap-1.5 text-[15px] font-semibold num">
+          <TokenLogo symbol={a.asset} className="size-4.5" />
+          {num(a.amount, 7)} <span className="font-medium text-dim">{a.asset}</span>
+        </span>
+      ))}
+    </span>
+  )
+}
+
+/** What a Stellar account holds now. Read on its own, so a slow network never holds up the page. */
+function Balance({ address, className }: { address: string; className?: string }) {
+  const b = useLoad(() => api.balance(address), [address])
+  if (b.error) return <span className={cx('text-sm text-bad', className)}>Balance could not be read</span>
+  return b.data ? <Coins h={b.data} className={className} /> : <Sk className={cx('h-5 w-28', className)} />
+}
+
+/** A customer's money, as far as Klyro can see it. The app keeps their balance, so this says where each naira purchase went. */
+function CustomerMoney({ app, customer }: { app: string; customer: string }) {
+  const b = useLoad(() => api.customerBalance(app, customer), [app, customer])
+  if (b.error) return <ErrorBox error={b.error} onRetry={b.reload} />
+  if (!b.data) return <SkList rows={1} avatar={false} />
+  const { wallets, sentTo, paidToApp, app: name } = b.data
+  const row = (h: Holding, note: string) => (
+    <li key={h.chain + h.network + h.address + note} className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+      <NetworkLogo network={h.chain === 'evm' ? h.network : h.chain} className="size-6 shrink-0" />
+      <span className="min-w-0 flex-1 basis-40">
+        <span className="block text-[15px] font-medium">{h.name}</span>
+        <span className="block text-sm text-dim">
+          {note} {h.address && <CopyText value={h.address} display={short(h.address)} />}
+        </span>
+      </span>
+      <Coins h={h} />
+    </li>
+  )
+  return (
+    <div className="space-y-4 px-5 py-4">
+      <p className="text-sm text-dim">Balance</p>
+      {wallets.map((w) => (
+        <div key={w.address}>
+          <p className="mb-3 text-[15px]">
+            They also have their own Klyro wallet. <Link to={`/users/${w.address}`} className="font-semibold text-acid-ink hover:underline">Open it</Link>
+          </p>
+          <ul className="space-y-3">{w.holdings.filter((h) => h.address).map((h) => row(h, 'Their wallet'))}</ul>
+        </div>
+      ))}
+      {!!sentTo.length && <ul className="space-y-3">{sentTo.map((s) => row(s, `${s.orders === 1 ? '1 purchase' : `${s.orders} purchases`} sent to`))}</ul>}
+      {paidToApp.orders > 0 && (
+        <p className="text-[15px] leading-relaxed">
+          <span className="font-semibold num">{num(paidToApp.usdc, 7)} USDC</span> from {paidToApp.orders === 1 ? '1 purchase' : `${paidToApp.orders} purchases`} was paid to {name}’s account, not to the customer. Ask {name} whether it was passed on.
+        </p>
+      )}
+      {!wallets.length && !sentTo.length && (
+        <p className="text-[15px] text-dim">No Klyro wallet is known for them. Klyro can’t see what they hold inside {name}.</p>
+      )}
+    </div>
+  )
+}
+
+/** People this developer registered for naira. They pay inside the developer's app, and most have no Klyro wallet. */
 function Customers({ owner, many }: { owner: string; many: boolean }) {
   const c = useLoad(() => api.browse('connect_customers', { filters: { developer: owner }, limit: 8 }), [owner])
   const [open, setOpen] = useState('')
@@ -233,6 +300,9 @@ function Customer({ app, customer, phone, added, checked }: { app: string; custo
         <Fact k="NIN check">{checked ? `Passed ${when(checked)}` : 'Not passed, so they can’t order yet'}</Fact>
       </dl>
       <div className="border-t border-line">
+        <CustomerMoney app={app} customer={customer} />
+      </div>
+      <div className="border-t border-line">
         {t.error ? <ErrorBox error={t.error} onRetry={t.reload} /> : !t.data ? <SkList rows={2} /> : t.data.items.length ? <TxList items={t.data.items} changed={t.reload} /> : <p className="px-5 py-5 text-[15px] text-dim">No orders yet.</p>}
       </div>
     </div>
@@ -263,6 +333,7 @@ function Wallets({ owner, many }: { owner: string; many: boolean }) {
                     {short(String(u.address))}
                     {many && `, from ${String(u.app)}`}
                   </span>
+                  <Balance address={String(u.address)} className="mt-1.5" />
                 </span>
                 <span className="shrink-0 text-right text-sm">
                   <span className="block font-medium">Joined {ago(u.created_at)}</span>
@@ -307,6 +378,7 @@ function AppCard({ a, owner, changed }: { a: App; owner: string; changed: () => 
         <Fact k="Works on">{a.origins?.length ? a.origins.join(', ') : 'No website registered'}</Fact>
         <Fact k="Money goes to">
           <CopyText value={a.settlement_address ?? owner} display={short(a.settlement_address ?? owner)} />
+          <Balance address={a.settlement_address ?? owner} className="mt-1.5" />
         </Fact>
         <Fact k="Klyro’s fee is paid by">{a.fee_paid_by === 'payer' ? 'The person paying' : 'The developer'}</Fact>
         <Fact k="Webhook">{a.webhook_url ?? 'Not set'}</Fact>

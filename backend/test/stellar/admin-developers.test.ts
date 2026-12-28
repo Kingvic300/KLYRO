@@ -5,6 +5,7 @@ import type { Ctx } from '../../src/configuration/context'
 import { browse, catalog } from '../../src/service/admin/browse'
 import { transaction, transactions } from '../../src/service/admin/transactions'
 import { developers } from '../../src/service/admin/developers'
+import { customerBalance, stellarBalance } from '../../src/service/admin/wallet-balances'
 import { whoIs } from '../../src/service/admin/who'
 import { tokenRefusal } from '../../src/service/stellar/core'
 import { closeCtx, testCtx } from '../helpers'
@@ -13,6 +14,7 @@ let ctx: Ctx
 const APPS = ['adev_a', 'adev_b', 'adev_same1', 'adev_same2']
 const WALLETS = ['CADEVONE', 'CADEVTWO', 'CADEVOLD', 'CADEVPLAIN', 'CADEVTIE']
 const clean = async () => {
+  await ctx.db.query(`delete from linq_customers where address = 'CADEVONE'`)
   await ctx.db.query('delete from onramp_orders where app_id = any($1)', [APPS])
   await ctx.db.query('delete from cashout_orders where app_id = any($1)', [APPS])
   await ctx.db.query('delete from payment_requests where app_id = any($1)', [APPS])
@@ -118,6 +120,43 @@ describe('customers under a developer', () => {
   it('names a wallet’s own records by the person', async () => {
     expect(await whoIs(ctx, [{ address: 'CADEVONE' }, { address: 'GELSEWHERE' }, {}])).toEqual(['Thevine', 'Not a Klyro wallet', null])
     expect((await browse(ctx, 'devices', { address: 'CADEVONE' })).items[0]).toMatchObject({ who: 'Thevine' })
+  })
+})
+
+describe('a customer’s balance', () => {
+  it('says what was paid to the app, not the customer, and counts only delivered orders of that customer', async () => {
+    const b = await customerBalance(ctx, 'adev_a', 'u1')
+    expect(b).toEqual({ app: 'Alpha pay', wallets: [], paidToApp: { orders: 1, usdc: '5' }, sentTo: [] })
+    expect((await customerBalance(ctx, 'adev_a', 'u2')).paidToApp).toEqual({ orders: 0, usdc: '0' })
+    await expect(customerBalance(ctx, 'adev_a', 'nobody')).rejects.toThrow('No such customer')
+  })
+
+  it('marks such an order as paid to the app, and only once it is delivered', async () => {
+    const t = await transactions(ctx, { app: 'adev_a', customer: 'u1' })
+    expect(Object.fromEntries(t.items.map((o) => [o.id, o.info.paid_to_app]))).toEqual({ adev_o1: 'Alpha pay', adev_o2: null })
+    expect((await transaction(ctx, 'purchase', 'adev_o1')).summary.info.paid_to_app).toBe('Alpha pay')
+  })
+
+  it('shows the address the app gave when the money went there', async () => {
+    const sui = `0x${'ab'.repeat(32)}`
+    await ctx.db.query(`update onramp_orders set dest_asset = 'sui-usdc', dest_chain = 'sui', dest_symbol = 'USDC', dest_recipient = $1, settle_address = '0x1' where id = 'adev_o3'`, [sui])
+    const b = await customerBalance(ctx, 'adev_b', 'u1')
+    expect(b.paidToApp.orders).toBe(0)
+    expect(b.sentTo).toMatchObject([{ orders: 1, name: 'Sui', address: sui }])
+    expect((await transactions(ctx, { app: 'adev_b', customer: 'u1' })).items[0].info.paid_to_app).toBeNull()
+    // The bridge was never paid, so the USDC went to the app after all.
+    await ctx.db.query(`update onramp_orders set settle_address = null where id = 'adev_o3'`)
+    expect((await customerBalance(ctx, 'adev_b', 'u1')).paidToApp).toEqual({ orders: 1, usdc: '5' })
+  })
+
+  it('finds their own Klyro wallet when the same person has one', async () => {
+    await ctx.db.query(`insert into linq_customers (address, customer_ref, first_name, last_name, email, phone, verified_at) values ('CADEVONE', 'adev_au1', 'Test', 'u1', 't@example.com', '08000000000', now())`)
+    expect((await customerBalance(ctx, 'adev_a', 'u1')).wallets.map((w) => w.address)).toEqual(['CADEVONE'])
+    expect((await customerBalance(ctx, 'adev_a', 'u2')).wallets).toEqual([])
+  })
+
+  it('refuses to look up what is not a Stellar address', async () => {
+    await expect(stellarBalance(ctx, 'CADEVONE')).rejects.toThrow('not a Stellar address')
   })
 })
 

@@ -848,6 +848,8 @@ POST   /v1/admin/errors/:id/status  AdminConsoleController.errorStatus
 GET    /v1/admin/recoveries  AdminConsoleController.recoveries
 POST   /v1/admin/recoveries/:address/link  AdminConsoleController.recoveryLink
 GET    /v1/admin/developers  AdminConsoleController.developers
+GET    /v1/admin/developers/customer-balance  AdminConsoleController.customerBalance
+GET    /v1/admin/balance/:address  AdminConsoleController.balance
 GET    /v1/admin/chains  AdminConsoleController.chainList
 GET    /v1/admin/owed  AdminConsoleController.owed
 GET    /v1/admin/stats  AdminConsoleController.stats

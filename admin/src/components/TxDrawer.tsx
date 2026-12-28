@@ -19,13 +19,16 @@ export const STATE_DOT: Record<Tx['state'], string> = {
   refunded: 'bg-dim ring-dim/20',
 }
 
-/** `stage`: the order's own status. One that ran out of time is not a failure, and says so. */
-export function State({ v, stage }: { v: Tx['state']; stage?: string }) {
+/**
+ * `stage`: the order's own status. One that ran out of time is not a failure, and says so. `paidTo`: the app whose own account
+ * got the money. The app still owes it to its customer, so it is not just settled.
+ */
+export function State({ v, stage, paidTo }: { v: Tx['state']; stage?: string; paidTo?: string | number | null }) {
   const lapsed = stage === 'expired'
   return (
     <span className={cx('inline-flex items-center gap-2 text-sm font-medium', lapsed ? STATE_TONE.refunded : STATE_TONE[v])}>
       <span className={cx('size-2 shrink-0 rounded-full ring-[3px]', lapsed ? STATE_DOT.refunded : STATE_DOT[v])} />
-      {lapsed ? 'Expired' : v[0]!.toUpperCase() + v.slice(1)}
+      {lapsed ? 'Expired' : paidTo ? `Paid to ${paidTo}’s account` : v[0]!.toUpperCase() + v.slice(1)}
     </span>
   )
 }
@@ -78,7 +81,7 @@ export function TxDrawer({ tx, onClose, changed }: { tx: Pick<Tx, 'type' | 'id'>
             </div>
             <div className="mt-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 text-sm">
               <Route from={s.from_chain} to={s.to_chain} />
-              <State v={s.state} stage={s.stage} />
+              <State v={s.state} stage={s.stage} paidTo={s.info?.paid_to_app} />
             </div>
           </>
         ) : (
@@ -97,6 +100,11 @@ export function TxDrawer({ tx, onClose, changed }: { tx: Pick<Tx, 'type' | 'id'>
               <p className="text-sm text-dim">Who</p>
               <p className="mt-1 text-lg font-semibold [overflow-wrap:anywhere]">{s.address?.startsWith('C') && !s.info?.app_id ? <Link to={`/users/${s.address}`} onClick={onClose} className="hover:underline">{s.who}</Link> : s.who}</p>
             </div>
+          )}
+          {s.info?.paid_to_app && (
+            <p className="border-b border-line px-6 py-4 text-[15px] sm:px-8">
+              This went to {s.info.paid_to_app}’s own account, not to the customer. It is up to {s.info.paid_to_app} to pass it on.
+            </p>
           )}
           {s.note && <p className="border-b border-line px-6 py-4 text-[15px] sm:px-8">{s.note}</p>}
           {s.error && <p className="border-b border-line bg-bad/5 px-6 py-4 text-sm text-bad sm:px-8 [overflow-wrap:anywhere]">{s.error}</p>}

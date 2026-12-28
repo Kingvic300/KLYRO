@@ -110,7 +110,7 @@ export const api = {
   catalog: () => call<{ resources: ResourceInfo[] }>('GET', '/v1/admin/catalog'),
   browse: (key: string, p: BrowseParams) => call<Page>('GET', `/v1/admin/browse/${key}?${qs(p)}`),
   facets: (key: string) => call<Record<string, { value: string | null; n: number }[]>>('GET', `/v1/admin/facets/${key}`),
-  user: (address: string) => call<{ account: Row; counts: Record<string, number>; holdings?: { chain: string; network: string; name: string; address: string | null; assets: { asset: string; amount: string }[] | null; error?: string }[] | null }>('GET', `/v1/admin/users/${address}`),
+  user: (address: string) => call<{ account: Row; counts: Record<string, number>; holdings?: Holding[] | null }>('GET', `/v1/admin/users/${address}`),
   overview: () => call<Overview>('GET', '/v1/admin/overview'),
   stats: (days: number) => call<Stats>('GET', `/v1/admin/stats?days=${days}`),
   analytics: () =>
@@ -156,6 +156,8 @@ export const api = {
   findAccounts: (q: string) => call<{ enabled: boolean; items: RecoverAccount[] }>('GET', `/v1/admin/recoveries?q=${encodeURIComponent(q)}`),
   recoveryLink: (address: string) => call<{ ok: true; to: string }>('POST', `/v1/admin/recoveries/${address}/link`, {}),
   chainList: () => call<{ items: string[] }>('GET', '/v1/admin/chains'),
+  customerBalance: (app: string, customer: string) => call<CustomerBalance>('GET', `/v1/admin/developers/customer-balance?${new URLSearchParams({ app, customer })}`),
+  balance: (address: string) => call<Holding>('GET', `/v1/admin/balance/${address}`),
   developers: () => call<{ items: Developer[] }>('GET', '/v1/admin/developers'),
   logs: (q: Record<string, string | number>) => call<{ items: LogRow[] }>('GET', `/v1/admin/logs?${new URLSearchParams(Object.entries(q).filter(([, v]) => v !== '').map(([k, v]) => [k, String(v)]))}`),
   logStats: () => call<{ requests: number; client_errors: number; server_errors: number; security: number; p50: number; p95: number; openErrors: number; series: { hour: string; requests: number; errors: number }[] }>('GET', '/v1/admin/logs/stats'),
@@ -226,6 +228,24 @@ export interface Tx {
   error: string | null
   stage: string
   info: Record<string, string | number | null>
+}
+
+/** What one address holds on one network. `assets` is null when there is no account, or when it could not be read (`error`). */
+export interface Holding {
+  chain: string
+  network: string
+  name: string
+  address: string | null
+  assets: { asset: string; amount: string }[] | null
+  error?: string
+}
+
+/** What Klyro can know of a customer's money: their own wallet, where the app had their purchases sent, and what the app was paid. */
+export interface CustomerBalance {
+  app: string
+  wallets: { address: string; holdings: Holding[] }[]
+  paidToApp: { orders: number; usdc: string }
+  sentTo: (Holding & { orders: number })[]
 }
 
 export interface LogRow {
