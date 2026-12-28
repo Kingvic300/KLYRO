@@ -670,6 +670,12 @@ export interface Delivery {
   nextAt: string | null
   createdAt: string
 }
+/** What is going wrong for an app this week. */
+export interface AppProblems {
+  /** Its latest payouts, when every one of them expired unpaid. */
+  unpaidPayouts: { ids: string[]; lastAt: string } | null
+  failures: { method: string; path: string; status: number; code: string | null; reason: string | null; count: number; lastAt: string }[]
+}
 /** Klyro's share of each payment, in hundredths of a percent, always taken inside the payment. */
 export interface Pricing {
   paymentFeeBps: number
@@ -688,6 +694,7 @@ export const devApps = {
   /** Sends one undelivered webhook again, or every one Klyro gave up on. */
   resend: (address: string, id: string, delivery?: string) => call<{ ok: true; sent: number }>('POST', `/v1/stellar/accounts/${address}/apps/${id}/webhooks/resend`, { delivery }, true),
   rotateWebhookSecret: (address: string, id: string) => call<{ webhookSecret: string }>('POST', `/v1/stellar/accounts/${address}/apps/${id}/webhook-secret/rotate`, undefined, true),
+  problems: (address: string, id: string) => call<AppProblems>('GET', `/v1/stellar/accounts/${address}/apps/${id}/problems`, undefined, true),
   usage: (address: string, id: string) =>
     call<{ days: { day: string; metric: string; count: number; amount: number }[]; month: { calls: number; transactions: number; paymentVolumeUsd: number; estimateUsd: number }; pricing: Pricing }>('GET', `/v1/stellar/accounts/${address}/apps/${id}/usage`, undefined, true),
 }

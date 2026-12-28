@@ -73,7 +73,7 @@ Then say in a few lines what you will build and which routes it uses, and get a 
 ## Rules for writing integrations
 
 1. Server side only for anything that uses the API key.
-2. Send an `idempotencyKey` on every naira order and payout, derived from your own record (for example `order-${purchase.id}`). Reuse it on retries: you get the same order back instead of a second one.
+2. Send an `idempotencyKey` on every naira order and payout, derived from your own record (for example `order-${purchase.id}`). Reuse it on retries: you get the same order back instead of a second one. For a new try after a payout expired, use a new key (for example `payout-${withdrawal.id}-2`).
 3. Credit users only on the `delivered` webhook for naira orders (or `success` for payouts), never when the order is created or when the user says they paid. Process each `data.id` once.
 4. Verify every webhook signature against the raw request body before parsing JSON (algorithm below).
 5. Amounts: naira as whole numbers in `amountNgn`; USDC and XLM as decimal strings (up to 7 decimals), for example "10" or "0.25".
@@ -131,7 +131,7 @@ Two ways to pay for a payout. `amountNgn`: you name the naira and fund it with U
 
 ### With amountNgn
 
-`/naira/rate` is the rate for collections; the cash-out rate can differ. Opening a payout gives its real price: `payout.rate`, `payout.klyroFeeUsdc` and the total in `deposit.amount`. A payout you don't fund expires and costs nothing.
+`/naira/rate` is the rate for collections; the cash-out rate can differ. Opening a payout gives its real price: `payout.rate`, `payout.klyroFeeUsdc` and the total in `deposit.amount`. A payout you don't fund expires and costs nothing. After that its `idempotencyKey` (and `Idempotency-Key` header) answers `409 payout_expired`: open a new payout with a new key.
 
 The `deposit` says how to fund it: send exactly `deposit.amount` USDC on Stellar to `deposit.address` with `deposit.memo` as an ID memo (or to `deposit.muxed`, which carries the memo) before `deposit.expiresAt`. Too little is sent back to your settlement address and the payout fails; any extra is sent back. A payout that fails after it was funded is refunded in full, fee included.
 
@@ -617,6 +617,7 @@ Every error is JSON `{ "error": "<for people>", "code": "<for code>" }` with a m
 | 503 | `naira_off` | Naira isn't enabled on this deployment |
 | 503 | `onramp_unavailable`, `cashout_unavailable` | The naira provider is busy or answered something unusable; retry shortly with the same idempotency key |
 | 503 | `rate_moved` | The naira rate moved before a cash-out reached the bank; the USDC is returned |
+| 409 | `payout_expired` | That idempotency key belongs to a payout that closed unpaid (`payoutId`). Don't pay its deposit; open a new payout with a new key |
 | 400 | `payout_limit` | The coin is worth more than one payout can carry; split it |
 | 503 | `payouts_unavailable` | Payouts aren't set up on this deployment |
 | 503 | `not_configured`, `unavailable` | Stellar or a dependency isn't reachable; retry shortly |
@@ -628,6 +629,7 @@ Popup errors (the promise rejects with `code`): `declined` (the user said no), `
 - Dated changes to amounts, fees, fields and webhooks: https://klyro.usestakesync.xyz/changelog. Changes to amounts, fees or what a field means are announced there at least 30 days ahead; deprecated fields keep working for at least 90 days.
 - Latest (2026-12-28): webhooks are retried for three days and can be sent again from the console; lists have pages (`before`, `limit`); naira orders refuse exchange addresses that need a memo and unknown contracts; an app with open orders can't be deleted; higher hourly limits.
 - 2026-12-28: a naira order must say who gets the USDC with `settle`: an address, or `{ to: "app" }`. Without it every app gets `400 settle_required`. `settle` also takes `chain: "stellar"`, and `order.settle.to` says `app` or `address`.
+- 2026-12-28: repeating the key of a naira payout that expired unpaid answers `409 payout_expired` instead of the old payout. The console has a Problems tab with the calls that failed and why.
 - 2026-12-28: a naira payout can be paid with any supported coin on any supported network: send `from` instead of `amountNgn`. New `GET /naira/payouts/networks`, `POST /naira/payouts/quote`, `POST /naira/payouts/:id/cancel`, status `converting`, error `payout_limit`. Payouts with `amountNgn` work as before.
 - 2026-12-26: swaps, any coin to any coin across networks (`/v1/connect/swaps`), with `swap.<status>` webhooks. Naira orders can be delivered on 15 other networks with `settle`; new `GET /naira/networks` and `GET /naira/quote`. `GET /naira/rate` answers at once with a rate up to about 30 seconds old; orders are still priced live. The docs and every public page answer AI assistants in plain text at the same address.
 - 2026-12-26: bills (`/bills`), schedules (`/schedules`), swaps out of a Klyro account, and balance and history of accounts shared with you (`/accounts/:address/balance`, `/history`).

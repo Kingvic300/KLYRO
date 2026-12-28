@@ -86,6 +86,12 @@ export class DevAppsController {
     return this.svc.getAccountsByAddressDeveloperBilling(wallet)
   }
 
+  @Get('accounts/:address/apps/:id/problems')
+  @UseGuards(StellarAuthGuard)
+  getAccountsByAddressAppsByIdProblems(@Param('id') id: string, @StellarAddress() wallet: string) {
+    return this.svc.getAccountsByAddressAppsByIdProblems(id, wallet)
+  }
+
   @Get('accounts/:address/apps/:id/usage')
   @UseGuards(StellarAuthGuard)
   getAccountsByAddressAppsByIdUsage(@Param('id') id: string, @StellarAddress() wallet: string) {

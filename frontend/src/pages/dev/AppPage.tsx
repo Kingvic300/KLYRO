@@ -12,6 +12,7 @@ import { devApps, myAddress, type DevApp, type DevBilling } from '../../lib/stel
 import { Deliveries } from './Deliveries'
 import { Fresh, type FreshKey } from './NewApp'
 import { FIRST_CALL, type Usage } from './Overview'
+import { Problems } from './Problems'
 import { UsageChart, type Metric } from './UsageChart'
 import { AppTile, Figure, Setting, usd, useAsk } from './parts'
 
@@ -19,6 +20,7 @@ const TABS = [
   ['', 'Keys'],
   ['usage', 'Usage'],
   ['webhooks', 'Webhooks'],
+  ['problems', 'Problems'],
   ['popup', 'Popup'],
   ['payments', 'Payments'],
   ['settings', 'Settings'],
@@ -65,6 +67,7 @@ function One({ app, tab, usage, billing, fresh, setFresh, onChange }: Props & { 
     '': <Keys app={app} setFresh={setFresh} onChange={onChange} />,
     usage: <Use app={app} usage={usage} />,
     webhooks: <Webhooks app={app} save={save} />,
+    problems: <Problems app={app} />,
     popup: <Popup app={app} save={save} />,
     payments: <Payments app={app} billing={billing} save={save} />,
     settings: <Settings app={app} save={save} onChange={onChange} />,

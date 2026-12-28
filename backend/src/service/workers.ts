@@ -10,6 +10,7 @@ import { recurringTick } from './stellar/recurring'
 import { automationTick } from './stellar/automations'
 import { receiptTick } from './stellar/receipts'
 import { webhookTick } from './stellar/webhooks'
+import { unpaidTick } from './connect/problems'
 import { bridgeTick } from './stellar/bridge'
 import { treasuryTick } from './treasury/treasury'
 import { moveTick } from './wallet/move'
@@ -41,7 +42,7 @@ export const cleanupTick = (ctx: Ctx) =>
 /** One pass of every worker, for hosts without background processes (GET /v1/cron/tick). */
 export async function tickAll(ctx: Ctx) {
   const out: Record<string, string> = {}
-  for (const [name, fn] of [['relay', relayTick], ['gno-bridge', gnoBridgeTick], ['gno-desk', gnoDeskTick], ['recovery', recoveryTick], ['notify', notifyTick], ['indexer', indexTick], ['recurring', recurringTick], ['automations', automationTick], ['night-guard', nightTick], ['receipts', receiptTick], ['webhooks', webhookTick], ['bridge', bridgeTick], ['moves', moveTick], ['cashout', cashoutTick], ['onramp', onrampTick], ['buy-verify', buyVerifyTick], ['bills', billsTick], ['heal', healTick], ['deposits', depositTick], ['ledger', ledgerTick], ['payments', paymentsTick], ['cctp', cctpTick], ['injective-in', injectiveInTick], ['bridge-in', bridgeInTick], ['app-swaps', swapsTick], ['stellar-upkeep', upkeepTick], ['treasury', treasuryTick], ['daily-summary', digestTick], ['giveaways', giveawayTick], ['account-recoveries', recoveriesTick], ['stuck', stuckTick], ['evm-watch', evmWatchTick], ['cleanup', cleanupTick]] as const) {
+  for (const [name, fn] of [['relay', relayTick], ['gno-bridge', gnoBridgeTick], ['gno-desk', gnoDeskTick], ['recovery', recoveryTick], ['notify', notifyTick], ['indexer', indexTick], ['recurring', recurringTick], ['automations', automationTick], ['night-guard', nightTick], ['receipts', receiptTick], ['webhooks', webhookTick], ['unpaid-payouts', unpaidTick], ['bridge', bridgeTick], ['moves', moveTick], ['cashout', cashoutTick], ['onramp', onrampTick], ['buy-verify', buyVerifyTick], ['bills', billsTick], ['heal', healTick], ['deposits', depositTick], ['ledger', ledgerTick], ['payments', paymentsTick], ['cctp', cctpTick], ['injective-in', injectiveInTick], ['bridge-in', bridgeInTick], ['app-swaps', swapsTick], ['stellar-upkeep', upkeepTick], ['treasury', treasuryTick], ['daily-summary', digestTick], ['giveaways', giveawayTick], ['account-recoveries', recoveriesTick], ['stuck', stuckTick], ['evm-watch', evmWatchTick], ['cleanup', cleanupTick]] as const) {
     try {
       await (fn as (c: Ctx) => Promise<unknown>)(ctx)
       out[name] = 'ok'
@@ -79,6 +80,8 @@ export function startWorkers(ctx: Ctx, opts: { relayMs?: number; indexMs?: numbe
   loop('night-guard', 60_000, () => nightTick(ctx))
   loop('receipts', 30_000, () => receiptTick(ctx))
   loop('webhooks', 5_000, () => webhookTick(ctx))
+  // Emails only: a developer whose payouts keep expiring unpaid.
+  loop('unpaid-payouts', 300_000, () => unpaidTick(ctx))
   loop('rates', 15_000, () => ratesTick(ctx))
   loop('bridge', 5_000, () => bridgeTick(ctx))
   loop('moves', 15_000, () => moveTick(ctx))

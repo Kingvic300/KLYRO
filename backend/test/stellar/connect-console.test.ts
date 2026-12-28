@@ -12,6 +12,7 @@ import { createApp } from '../../src/app'
 import { migrate } from '../../src/data/migrate'
 import { hashKey } from '../../src/service/connect/connect'
 import { tellApp } from '../../src/service/connect/notify'
+import { unpaidTick } from '../../src/service/connect/problems'
 import { webhookTick } from '../../src/service/stellar/webhooks'
 import { stellarNet, tokens } from '../../src/service/stellar/net'
 
@@ -43,7 +44,9 @@ const rows = async (appId = APP) => (await ctx.db.query('select * from webhook_d
 const mails = () => (ctx.email as MemoryProvider).sent
 const clean = async () => {
   await ctx.db.query('delete from webhook_deliveries where app_id = any($1)', [[APP, OTHER]])
-  for (const t of ['onramp_orders', 'app_schedules']) await ctx.db.query(`delete from ${t} where app_id = $1`, [APP])
+  await ctx.db.query(`delete from server_logs where meta->>'app' = $1`, [APP])
+  await ctx.redis.del(`payouts:told:${APP}`)
+  for (const t of ['onramp_orders', 'app_schedules', 'cashout_orders']) await ctx.db.query(`delete from ${t} where app_id = $1`, [APP])
   await ctx.redis.del(`wh:told:${APP}`, `wh:told:${APP}:lost`, `st:fresh:${sha(TOKEN)}`)
 }
 const naira = (id: string, status: string, at = 'now()') =>
@@ -184,6 +187,58 @@ describe('changing where the money goes', () => {
     expect(ex.json.error).toContain('Test Exchange')
     expect((await put(tokens(stellarNet(ctx)!).USDC.contract)).json.code).toBe('bad_address')
     expect(await saved()).toBeNull()
+  })
+})
+
+describe('problems', () => {
+  let n = 0
+  /** A payout opened `mins` ago, due 10 minutes later. */
+  const payout = async (status: string, mins: number, error: string | null = null) => {
+    const id = `cso_console${++n}`
+    await ctx.db.query(
+      `insert into cashout_orders (id, address, network, amount_ngn, amount_usdc, rate, bank_code, bank_name, account_last4, account_name, pay_to, deadline, app_id, status, error, created_at)
+       values ($1, $2, 'mainnet', '1000', '0.69', '1450', '1', 'B', '1234', 'N', '', now() - make_interval(mins => $3 - 10), $4, $5, $6, now() - make_interval(mins => $3))`,
+      [id, OWNER, mins, APP, status, error],
+    )
+    return id
+  }
+  const seen = async () => (await call('GET', '/problems')).json
+  const told = () => mails().map((m) => m.subject)
+
+  it('emails the developer once when the last three payouts all expired unpaid', async () => {
+    await payout('success', 600)
+    const a = await payout('expired', 90)
+    const b = await payout('expired', 60)
+    await unpaidTick(ctx)
+    expect([told(), (await seen()).unpaidPayouts]).toEqual([[], null])
+    await payout('expired', 50, 'Cancelled. Do not pay the address: a coin sent there comes back as USDC.')
+    await payout('awaiting_deposit', 5)
+    await unpaidTick(ctx)
+    expect(told()).toEqual([])
+    const c = await payout('expired', 30)
+    await unpaidTick(ctx)
+    await unpaidTick(ctx)
+    expect(told()).toEqual(['Payouts from Console test are expiring unpaid'])
+    expect((await seen()).unpaidPayouts.ids).toEqual([c, b, a])
+  })
+
+  it('stays quiet once a payout goes through, and about old ones', async () => {
+    for (const m of [90, 60, 30]) await payout('expired', m)
+    await payout('success', 5)
+    await unpaidTick(ctx)
+    await ctx.db.query('delete from cashout_orders where app_id = $1', [APP])
+    for (const d of [3, 4, 5]) await payout('expired', d * 1440)
+    await unpaidTick(ctx)
+    expect(told()).toEqual([])
+  })
+
+  it("lists the app's failed calls by mistake, and nobody else's", async () => {
+    const log = (app: string, path: string) => ctx.db.query(`insert into server_logs (level, kind, message, method, path, status, meta) values ('info', 'request', 'x', 'GET', $2, 403, $1)`, [JSON.stringify({ app, code: 'not_shared', reason: 'Ask them to share it first.' }), path])
+    await log(APP, `/v1/connect/accounts/${GOOD}/balance`)
+    await log(APP, `/v1/connect/accounts/${EXCHANGE}/balance`)
+    await log(OTHER, `/v1/connect/accounts/${GOOD}/history`)
+    expect((await seen()).failures).toMatchObject([{ method: 'GET', path: '/accounts/:id/balance', status: 403, code: 'not_shared', reason: 'Ask them to share it first.', count: 2 }])
+    await ctx.db.query(`delete from server_logs where meta->>'app' = $1`, [OTHER])
   })
 })
 

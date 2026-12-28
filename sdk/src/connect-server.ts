@@ -444,7 +444,7 @@ export class KlyroServer {
    * Pays naira into a bank account. Send exactly `deposit.amount` USDC (the payout plus Klyro's 0.5%)
    * on Stellar to `deposit.address` with `deposit.memo` as an ID memo (or to `deposit.muxed`) before
    * `deposit.expiresAt`. Klyro forwards the payout and keeps its fee; too little is sent back.
-   * Reusing `idempotencyKey` returns the same payout.
+   * Reusing `idempotencyKey` returns the same payout. Once that payout has expired unpaid it throws `payout_expired`: use a new key.
    *
    * To cash out another coin, send `from` instead of `amountNgn`: the chain, the coin, the amount and where it goes back to. The
    * deposit is then on that chain, with a memo only when `deposit.memo` is set. Klyro swaps it and pays the bank at the rate

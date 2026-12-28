@@ -371,6 +371,27 @@ export const mails = {
       app,
     ),
 
+  /** A developer's payouts keep expiring because nothing was paid in time. */
+  payoutsUnpaid: (app: string, w: { appId: string; app: string; ids: string[] }): RenderedMail =>
+    renderMail(
+      {
+        subject: `Payouts from ${w.app} are expiring unpaid`,
+        preheader: `The last ${w.ids.length} closed because no deposit came in time.`,
+        tag: { text: 'Developers', tone: 'warn' },
+        title: 'Your payouts are not being paid for',
+        body: [
+          `${w.app} opened its last ${w.ids.length} payouts, but the money for them did not reach Klyro in time. They closed, and nothing was sent to a bank.`,
+          'Opening a payout does not pay it. After you open one, send exactly deposit.amount to deposit.address, with deposit.memo when there is one, before deposit.expiresAt.',
+          'Then use a new idempotencyKey for each new try. The key of an expired payout answers payout_expired.',
+          'If people only changed their minds, you can ignore this.',
+        ],
+        rows: [['App', w.app], ...w.ids.map((id, i): [string, string] => [`Payout ${i + 1}`, id])],
+        button: { label: 'See what is failing', url: `${app.replace(/\/$/, '')}/console/apps/${w.appId}/problems` },
+        reason: 'You get this because you own this app on Klyro. At most one of these every three days.',
+      },
+      app,
+    ),
+
   /** Developer access: declined. */
   devRejected: (app: string, name: string, company: string, note?: string): RenderedMail =>
     renderMail(

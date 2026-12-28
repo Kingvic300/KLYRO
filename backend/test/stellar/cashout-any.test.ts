@@ -25,6 +25,7 @@ const { ConnectService } = await import('../../src/service/connect.service')
 const { CashoutService } = await import('../../src/service/cashout.service')
 const { bridgeInTick } = await import('../../src/service/stellar/bridge-in')
 const { cashoutTick } = await import('../../src/service/stellar/cashout')
+const { refuseExpiredAnswer } = await import('../../src/service/connect/problems')
 const { priceNaira } = await import('../../src/service/stellar/cashout-any')
 const { deriveBridgeIn, deriveCashout } = await import('../../src/service/ledger/ledger')
 
@@ -246,6 +247,23 @@ describe('cashing out any coin', () => {
     const a = (await svc.postNairaPayouts(app, read(ask), res)) as any
     const b = (await svc.postNairaPayouts(app, read(ask), res)) as any
     expect(b).toMatchObject({ replayed: true, payout: { id: a.payout.id }, deposit: a.deposit })
+  })
+
+  it('the key of a payout that expired unpaid is refused, by the body and by the header, and never hands out its address', async () => {
+    const ask = { ...BANK, idempotencyKey: 'payout-key-dead', from: base }
+    const a = (await svc.postNairaPayouts(app, read(ask), res)) as any
+    await refuseExpiredAnswer(ctx.db, APP, '/v1/connect/naira/payouts', a) // still open: fine
+    await ctx.db.query(`update cashout_orders set status = 'expired' where id = $1`, [a.payout.id])
+    const no = { status: 409, code: 'payout_expired', extra: { payoutId: a.payout.id } }
+    await expect(svc.postNairaPayouts(app, read(ask), res)).rejects.toMatchObject(no)
+    await expect(refuseExpiredAnswer(ctx.db, APP, '/v1/connect/naira/payouts', a)).rejects.toMatchObject(no)
+    // Another route, another app, or an answer with no payout in it is replayed as before.
+    await refuseExpiredAnswer(ctx.db, APP, '/v1/connect/payouts/klyro', a)
+    await refuseExpiredAnswer(ctx.db, 'app_other', '/v1/connect/naira/payouts', a)
+    await refuseExpiredAnswer(ctx.db, APP, '/v1/connect/naira/payouts', null)
+    // One that was paid and came back keeps answering: its story matters.
+    await ctx.db.query(`update cashout_orders set status = 'refunded' where id = $1`, [a.payout.id])
+    expect(await svc.postNairaPayouts(app, read(ask), res)).toMatchObject({ replayed: true })
   })
 
   it('takes XLM on Stellar with a memo, and USDC there with no swap at all', async () => {

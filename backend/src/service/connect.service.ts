@@ -13,6 +13,7 @@ import { b64url, decodeB64, randomToken } from '../utils/encoding'
 import { verifyAssertion } from './auth/webauthn'
 import { stellarAddress, recipientAddress, amount as amountField, baseAccount, fromUnits, muxed, toUnits } from './stellar/actions'
 import { stellarNet } from './stellar/net'
+import { refuseExpired } from './connect/problems'
 import { appOrders, destination, settleChoice, settleField, settleNetworks, settleQuote, settleRequired, stellarRecipient } from './connect/naira-settle'
 import { assertSwapsOn, cancelSwap, depositSent, getSwap, listSwaps, openSwap, quoteSwap, swapCoins, swapField } from './connect/swaps'
 import { cancelBill, getBill, listBills, openBill } from './connect/bills'
@@ -470,6 +471,7 @@ export class ConnectService {
       expiresAt: o.deadline,
     })
     const prior = (await ctx.db.query('select * from cashout_orders where app_id = $1 and idempotency_key = $2', [app.id, i.idempotencyKey])).rows[0]
+    if (prior) refuseExpired(prior as { id: string; status: string })
     if (prior) return ({ payout: appPayout(prior), deposit: prior.bridge_in_id ? await any.depositOf(ctx, prior) : deposit(prior), replayed: true })
     if (i.metadata && JSON.stringify(i.metadata).length > 2000) throw bad('metadata is limited to 2,000 characters.')
     await rateLimit(ctx.redis, `cpo:${app.id}`, 600, 3600)

@@ -137,6 +137,10 @@ carries the memo, from a contract wallet) before `expiresAt`. Klyro sends `payou
 provider and keeps its fee. Too little is sent back to your settlement address and the payout fails;
 any extra is sent back. A payout that fails after it was funded comes back in full, fee included.
 
+Opening a payout does not pay it. Once one has expired unpaid, repeating its `idempotencyKey` (or `Idempotency-Key` header)
+answers `409 payout_expired` with `payoutId`: never pay its old address, and open a new payout with a new key. When an app's
+last three payouts all expire unpaid, its developer is emailed, at most once every three days, and the console's Problems tab says so.
+
 ### Cashing out any coin
 
 Send `from` instead of `amountNgn`: `{ chain, asset, amount, refundTo }`. The `deposit` is then a one-time address on that

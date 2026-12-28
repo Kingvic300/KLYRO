@@ -4,6 +4,7 @@ import type { Request, Response } from 'express'
 import { from, mergeMap, of, catchError, throwError } from 'rxjs'
 import type { Ctx } from '../configuration/context'
 import { InjectCtx } from '../configuration/ctx'
+import { refuseExpiredAnswer } from '../service/connect/problems'
 import { ApiError } from '../exception/errors'
 import type { DevApp } from '../service/connect/connect'
 import { rawBody, vars } from '../utils/request'
@@ -16,6 +17,8 @@ const KEY = /^[\w.:-]{8,128}$/
  * method, path and body. The same key with a different request is refused (422), and a request still
  * running answers 409, so a retry can never run a payment twice. A request that fails frees its key
  * for a retry. Without the header nothing changes.
+ *
+ * One answer is not replayed: a payout that has since expired unpaid is refused (409 payout_expired), so its address is never paid.
  *
  * Keys are per app. Routes that already take an idempotencyKey in the body keep it; both may be used.
  */
@@ -46,6 +49,7 @@ export class IdempotencyInterceptor implements NestInterceptor {
         if (!prior) throw new ApiError(409, 'idempotency_in_progress', 'A request with this Idempotency-Key is still running. Try again shortly.')
         if (prior.request_hash !== hash) throw new ApiError(422, 'idempotency_conflict', 'This Idempotency-Key was used for a different request.')
         if (prior.status === 'running') throw new ApiError(409, 'idempotency_in_progress', 'A request with this Idempotency-Key is still running. Try again shortly.')
+        await refuseExpiredAnswer(db, app.id, req.path, prior.response)
         return prior
       })(),
     ).pipe(

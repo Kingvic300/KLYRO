@@ -283,6 +283,7 @@ deposit.amount`, file: 'cash-out.ts' },
     ] },
     { h: 'Payout status' },
     { p: '`awaiting_deposit`, `converting` (the coin is being swapped), `deposited`, `processing`, `success`, `refund_due`, `refunding`, `refunded`, `failed`, `expired`. The naira is in the bank at `success`.' },
+    { note: 'Opening a payout does not pay it: send the deposit before `deposit.expiresAt`. Once a payout has expired, its `idempotencyKey` answers `409 payout_expired`. Try again with a new key, and never pay the old address.' },
     ],
   },
   {

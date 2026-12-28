@@ -11,6 +11,7 @@ import { assertConfirmed } from './auth/confirmed'
 import { stellarAddress } from './stellar/actions'
 import { event } from './stellar/events'
 import { safeWebhookUrl } from './stellar/webhooks'
+import { problemsOf } from './connect/problems'
 import { listDeliveries, sendAgain } from './connect/deliveries'
 import { PRICING, checkSettlement, hashKey, monthCalls, monthTransactions, origin, TX_METRICS } from './connect/connect'
 
@@ -161,6 +162,12 @@ export class DevAppsService {
     await rateLimit(this.ctx.redis, `whre:${a.id}`, 120, 3600)
     const i = body(z.object({ delivery: z.string().regex(/^\d{1,18}$/).optional() }))
     return sendAgain(this.ctx, a.id, i.delivery)
+  }
+
+  /** Payouts that keep expiring unpaid, and the calls Klyro refused this week. */
+  async getAccountsByAddressAppsByIdProblems(id: string, wallet: string) {
+    const a = await helpers(this.ctx).own(id, wallet)
+    return problemsOf(this.ctx, a.id)
   }
 
   /** What Klyro takes, and how much each app was used this month. */

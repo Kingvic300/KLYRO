@@ -86,19 +86,23 @@ async function send(ctx: Ctx, d: Row): Promise<string | null> {
   }
 }
 
+/** The name of an app and where its developer reads email. Null once it is revoked. */
+export async function developerOf(ctx: Ctx, appId: string): Promise<{ name: string; email: string | null } | null> {
+  const { rows } = await ctx.db.query(
+    `select a.name, coalesce(e.email, r.email) as email from dev_apps a
+       left join stellar_emails e on e.address = a.owner and e.verified_at is not null
+       left join dev_accounts d on d.address = a.owner left join dev_access_requests r on r.id = d.request_id where a.id = $1 and a.revoked_at is null`,
+    [appId],
+  )
+  return rows[0] ?? null
+}
+
 /** Emails the developer that their server is not taking webhooks, at most once a day for each app. Never throws. */
 async function warn(ctx: Ctx, d: Row, error: string, lost: boolean) {
   if (!d.app_id || !ctx.email) return
   const key = `wh:told:${d.app_id}${lost ? ':lost' : ''}`
   try {
-    const app = (
-      await ctx.db.query(
-        `select a.name, coalesce(e.email, r.email) as email from dev_apps a
-           left join stellar_emails e on e.address = a.owner and e.verified_at is not null
-           left join dev_accounts d on d.address = a.owner left join dev_access_requests r on r.id = d.request_id where a.id = $1 and a.revoked_at is null`,
-        [d.app_id],
-      )
-    ).rows[0]
+    const app = await developerOf(ctx, d.app_id)
     if (!app?.email || !(await ctx.redis.set(key, '1', 'EX', 86_400, 'NX'))) return
     await ctx.email.send({ to: app.email, ...mails.webhooksFailing(ctx.cfg.APP_URL, { appId: d.app_id, app: app.name, url: d.url, error, lost }) }).catch(async (e) => {
       await ctx.redis.del(key)
