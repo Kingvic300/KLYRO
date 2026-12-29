@@ -20,6 +20,23 @@ account has it. Nothing is created per account.
 
 Ids: `ethereum`, `arbitrum`, `optimism`, `polygon`, `avalanche`, `injective`.
 
+## Ethereum, Arbitrum and Optimism
+
+Checked on 2026-12-29: the wallet factory is on all three, and `npx tsx scripts/evm-wallet-check.ts ethereum` (or `arbitrum`,
+`optimism`) passes a whole passkey send in simulation. The paymaster is not deployed on any of them yet.
+
+What to send to the relayer (`evm-paymaster.ts` prints its address), ETH on that network itself:
+
+| Network | Send | Of which `--deposit` |
+|---|---|---|
+| Ethereum | 0.04 ETH | 0.02 |
+| Arbitrum | 0.002 ETH | 0.001 |
+| Optimism | 0.002 ETH | 0.001 |
+
+A send is refused unless both the deposit and the relayer could cover its gas limits. On Ethereum, 0.02 of each is enough up to
+about 5 gwei; above that sends stop with "Klyro cannot pay the network fee" until gas falls or more is added. People pay the
+fee themselves, so this is a float, not a cost.
+
 ## Injective
 
 Done on mainnet on 2026-12-27: wallet code, factory and paymaster are deployed, with 0.2 INJ deposited. Only step 4 is a server setting.

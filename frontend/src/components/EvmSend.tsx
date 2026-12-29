@@ -13,8 +13,9 @@ import { SignInPrompt, usePrivate } from './StellarGate'
 import { SuccessScreen } from './SuccessScreen'
 import { toast } from './Toast'
 import { useStore } from '../lib/store'
-import { bridge, evmWallet, sendEvm, short, type EvmAsset, type EvmNetwork, type EvmPrepared } from '../lib/stellar'
+import { bridge, evmWallet, sendEvm, short, type EvmAsset, type EvmNetwork, type EvmOrigin, type EvmPrepared } from '../lib/stellar'
 import { Spin } from './Spin'
+import { BRIDGE_CHAIN } from './PayFrom'
 import { bareName, ids, isTypedId } from '../lib/ids'
 import { injectiveAddress } from '../lib/injective'
 
@@ -65,7 +66,7 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
   const stellarMode = mode === 'stellar' && canStellar
   const other = mode === 'other' && canBridge && !stellarMode
   const shownMode = stellarMode ? 'stellar' : other ? 'other' : 'same'
-  const dests = useMemo(() => (opts?.destinations ?? []).filter((d) => d.symbol === 'USDC' && d.chain !== netId), [opts, netId])
+  const dests = useMemo(() => (opts?.destinations ?? []).filter((d) => d.symbol === 'USDC' && d.chain !== (BRIDGE_CHAIN[netId] ?? netId)), [opts, netId])
   const dest = dests.find((d) => d.assetId === destAsset)
   const byId = !stellarMode && !other && isTypedId(typed)
   const key = `${netId}:${bareName(typed)}`
@@ -125,7 +126,7 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
         setReview(await evmWallet.prepare({ wallet, publicKey: rec.publicKey, network: netId, asset: 'USDC', amount, burn: { recipient: wallet } }))
       } else if (other) {
         // Ask for the bridge's quote, check what came back is what this wallet should pay, then prepare that payment.
-        const q = await bridge.quote(wallet, { from: netId as 'base' | 'monad', asset: 'USDC', amount, destAsset, recipient: to.trim() })
+        const q = await bridge.quote(wallet, { from: netId as EvmOrigin, asset: 'USDC', amount, destAsset, recipient: to.trim() })
         const pay = q.pay
         const mine = home.data?.address.toLowerCase()
         if (!pay || pay.chain !== netId || pay.asset !== 'USDC' || Number(pay.amount) !== Number(amount) || !mine || pay.from.toLowerCase() !== mine || !/^0x[0-9a-fA-F]{40}$/.test(pay.to))

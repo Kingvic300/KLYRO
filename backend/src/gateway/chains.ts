@@ -116,7 +116,7 @@ const lastEvm = new Map<string, { at: number; h: Holding[] }>()
 const inflightEvm = new Map<string, Promise<Holding[]>>()
 
 /** How long a read stays good. Base, Monad and Injective are where Klyro accounts receive money, so a deposit must show quickly; the others are only watched. */
-const evmFreshMs = (chain: EvmChain | 'ethereum' | 'base' | 'injective') => (chain === 'base' || chain === 'monad' || chain === 'injective' ? 4_000 : 30_000)
+const evmFreshMs = (chain: EvmChain | 'ethereum' | 'base' | 'injective') => (['base', 'monad', 'injective', 'ethereum', 'arbitrum', 'optimism'].includes(chain) ? 4_000 : 30_000)
 
 function evmBalances(ctx: Ctx, chain: EvmChain, address: string): Promise<Holding[]> {
   const c = EVM[chain]

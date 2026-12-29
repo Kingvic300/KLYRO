@@ -1,5 +1,5 @@
 /**
- * Proves the EVM smart-wallet path end to end on a live testnet without spending anything: every step
+ * Proves the EVM smart-wallet path end to end on a live network without spending anything: every step
  * runs in eth_call with state overrides. Our compiled KlyroPaymaster is put at its CREATE2 address
  * with a deposit, then EntryPoint v0.6's simulateHandleOp runs an operation that deploys a software
  * passkey's Coinbase Smart Wallet, adds a second passkey as owner and sends 0.001 ETH. It checks:
@@ -7,7 +7,7 @@
  *   2. the wallet accepts the passkey signature (WebAuthn, P-256) and the paymaster accepts Klyro's;
  *   3. the batched owner sync ran (the second passkey is owner index 1 afterwards).
  *
- *   npx tsx scripts/evm-wallet-check.ts [base-sepolia|sepolia|injective]
+ *   npx tsx scripts/evm-wallet-check.ts [base-sepolia|sepolia|injective|ethereum|arbitrum|optimism]
  *
  * On Injective mainnet the wallet's own contracts are read from Base when they are not there yet, so it can be run before
  * scripts/evm-wallet-factory.ts has put them there.
@@ -17,15 +17,24 @@ import { sha256 } from '@noble/hashes/sha2.js'
 import { decodeErrorResult, encodeAbiParameters, encodeFunctionData, keccak256, parseAbi, parseEther, toHex, type Address, type Hex } from 'viem'
 import { entryPoint06Abi, entryPoint06Address } from 'viem/account-abstraction'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
-import { base, baseSepolia, injective, sepolia } from 'viem/chains'
+import { arbitrum, base, baseSepolia, injective, mainnet, optimism, sepolia } from 'viem/chains'
 import { createPublicClient, http } from 'viem'
 import { CB_FACTORY, CB_IMPLEMENTATION } from '../src/gateway/evm'
 import { buildOperation, ownerOf, ownerSync, paymasterAddress, paymasterHash, paymasterInitCode, publicClient, transferCall, walletAddressOf, walletSignature, WALLET_ABI, type EvmNet } from '../src/gateway/evm-wallet'
 
 const which = process.argv[2] ?? 'base-sepolia'
+const eth = { symbol: 'ETH', gecko: 'ethereum' }
+const MORE: Record<string, EvmNet> = {
+  ethereum: { id: 'ethereum', name: 'Ethereum', chain: mainnet, rpc: 'https://ethereum-rpc.publicnode.com', usdc: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48', native: eth, explorer: '' },
+  arbitrum: { id: 'arbitrum', name: 'Arbitrum', chain: arbitrum, rpc: 'https://arbitrum-one-rpc.publicnode.com', usdc: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831', native: eth, explorer: '' },
+  optimism: { id: 'optimism', name: 'Optimism', chain: optimism, rpc: 'https://optimism-rpc.publicnode.com', usdc: '0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85', native: eth, explorer: '' },
+}
+if (!['base-sepolia', 'sepolia', 'injective', ...Object.keys(MORE)].includes(which)) throw new Error(`No such network here: ${which}`)
 const net: EvmNet =
   which === 'injective'
     ? { id: 'injective', name: 'Injective', chain: injective, rpc: 'https://sentry.evm-rpc.injective.network', usdc: '0xa00C59fF5a080D2b954d0c75e46E22a0c371235a', native: { symbol: 'INJ', gecko: 'injective-protocol' }, explorer: '', gas: { verify: 600_000n, usdc: 400_000n } }
+    : which in MORE
+    ? MORE[which]!
     : which === 'sepolia'
     ? { id: 'sepolia', name: 'Sepolia', chain: sepolia, rpc: 'https://ethereum-sepolia-rpc.publicnode.com', usdc: '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238', native: { symbol: 'ETH', gecko: 'ethereum' }, explorer: '' }
     : { id: 'base-sepolia', name: 'Base Sepolia', chain: baseSepolia, rpc: 'https://sepolia.base.org', usdc: '0x036CbD53842c5426634e7929541eC2318f3dCF7e', native: { symbol: 'ETH', gecko: 'ethereum' }, explorer: '' }

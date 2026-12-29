@@ -10,17 +10,20 @@ const EVM_HOME = '0x1111111111111111111111111111111111111111'
 const DEPOSIT = '0x2222222222222222222222222222222222222222'
 vi.mock('../../src/service/stellar/net', () => ({ stellarNet: () => ({ name: 'mainnet' }) }))
 vi.mock('../../src/service/identity.service', () => ({ identityOf: async (_c: unknown, a: string) => (a === WALLET ? { id: 'i1', publicKey: Buffer.alloc(33, 2) } : null) }))
-vi.mock('../../src/gateway/evm-wallet', () => ({ evmNet: (_c: unknown, id: string) => (id === 'base' || id === 'monad' ? { id } : null), walletAddressOf: () => EVM_HOME }))
+vi.mock('../../src/gateway/evm-wallet', () => ({ evmNet: (_c: unknown, id: string) => (['base', 'monad', 'ethereum', 'arbitrum'].includes(id) ? { id } : null), walletAddressOf: () => EVM_HOME }))
 vi.mock('../../src/service/stellar/bridge', async (orig) => ({
   ...(await orig<typeof import('../../src/service/stellar/bridge')>()),
   bridgeOff: () => null,
   oc: (...a: unknown[]) => oc(...a),
   catalog: async () => ({
     origin: { XLM: null, USDC: null },
-    destinations: [{ assetId: 'nep141:sol-usdc', chain: 'sol', chainName: 'Solana', symbol: 'USDC', decimals: 6 }],
+    destinations: [{ assetId: 'nep141:sol-usdc', chain: 'sol', chainName: 'Solana', symbol: 'USDC', decimals: 6 }, { assetId: 'arb-usdc', chain: 'arb', chainName: 'Arbitrum', symbol: 'USDC', decimals: 6 }],
     all: [
       { assetId: 'nep141:base-usdc', blockchain: 'base', symbol: 'USDC', decimals: 6 },
       { assetId: 'nep141:monad-usdc', blockchain: 'monad', symbol: 'USDC', decimals: 6 },
+      { assetId: 'eth-eth', blockchain: 'eth', symbol: 'ETH', decimals: 18 },
+      { assetId: 'arb-usdc', blockchain: 'arb', symbol: 'USDC', decimals: 6 },
+      { assetId: 'op-eth', blockchain: 'op', symbol: 'ETH', decimals: 18 },
       { assetId: 'monad-mon', blockchain: 'monad', symbol: 'MON', decimals: 18 },
     ],
   }),
@@ -70,6 +73,18 @@ describe('bridging from the Base and Monad wallet', () => {
     const r: any = await ask({ from: 'monad', asset: 'MON', amount: '2.5' })
     expect(oc.mock.calls[0]![2].body).toMatchObject({ originAsset: 'monad-mon', amount: '2500000000000000000' })
     expect(r.pay).toMatchObject({ chain: 'monad', asset: 'MON', amount: '2.5' })
+  })
+  it('takes ETH from Ethereum and USDC from Arbitrum, which 1Click names eth and arb', async () => {
+    const r: any = await ask({ from: 'ethereum', asset: 'ETH', amount: '0.01' })
+    expect(oc.mock.calls[0]![2].body).toMatchObject({ originAsset: 'eth-eth', amount: '10000000000000000', refundTo: EVM_HOME })
+    expect(r.pay).toMatchObject({ chain: 'ethereum', asset: 'ETH', amount: '0.01' })
+    await ask({ from: 'arbitrum' })
+    expect(oc.mock.calls[1]![2].body.originAsset).toBe('arb-usdc')
+    await expect(ask({ from: 'arbitrum', destAsset: 'arb-usdc', recipient: EVM_HOME })).rejects.toThrow(/same chain/)
+  })
+  it('refuses a network this server has not switched on', async () => {
+    await expect(ask({ from: 'optimism', asset: 'ETH', amount: '0.01' })).rejects.toThrow(/Optimism is not on/)
+    expect(oc).not.toHaveBeenCalled()
   })
   it('takes only the coin of that network or USDC, and refuses the same chain', async () => {
     await expect(ask({ asset: 'XLM' })).rejects.toThrow()

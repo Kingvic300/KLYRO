@@ -42,7 +42,7 @@ import {
   receiveCrypto,
   short,
   type BridgeDestination,
-  type BridgeOrigin,
+  type BridgeOrigin, type EvmOrigin,
   type CrossChainRoute,
   type EvmNetwork,
   type ReceiveOrder,
@@ -57,9 +57,9 @@ const CHAIN_ID: Record<string, string> = { eth: 'ethereum', arb: 'arbitrum', op:
 const chainOf = (bridgeChain: string) => CHAIN_ID[bridgeChain] ?? bridgeChain
 const nameOf = (chain: string, fallback?: string) => NAME[chain] ?? fallback ?? chain
 /** An account money can leave from: Stellar, Sui, Starknet, or the wallet's own account on an EVM network. */
-type EvmChainId = 'base' | 'monad' | 'ethereum' | 'injective'
+type EvmChainId = 'base' | 'monad' | 'ethereum' | 'arbitrum' | 'optimism' | 'injective'
 type OriginChain = BridgeOrigin['chain'] | EvmChainId
-const ORIGIN_NAME: Record<OriginChain, string> = { stellar: 'Stellar', sui: 'Sui', starknet: 'Starknet', base: 'Base', monad: 'Monad', ethereum: 'Ethereum', injective: 'Injective' }
+const ORIGIN_NAME: Record<OriginChain, string> = { stellar: 'Stellar', sui: 'Sui', starknet: 'Starknet', base: 'Base', monad: 'Monad', ethereum: 'Ethereum', arbitrum: 'Arbitrum', optimism: 'Optimism', injective: 'Injective' }
 /** Coins here can only be sent on their own network. */
 const STAYS = ['ethereum', 'injective']
 const PLACEHOLDER: Record<string, string> = { sol: 'Solana address', btc: 'bc1… or 1… / 3…', tron: 'T…', ton: 'UQ… or EQ…', sui: '0x… (64 hex)', aptos: '0x…', injective: 'inj1… or 0x…' }
@@ -229,7 +229,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
     if (!canPrice) return
     let live = true
     const t = setTimeout(
-      () => bridge.preview(address, { from: src.chain as BridgeOrigin['chain'] | 'base' | 'monad', asset, amount, destAsset: assetId!, recipient: pricedFor }).then((r) => live && setPrice(r.preview), (e: Error) => live && setPrice(e)),
+      () => bridge.preview(address, { from: src.chain as BridgeOrigin['chain'] | EvmOrigin, asset, amount, destAsset: assetId!, recipient: pricedFor }).then((r) => live && setPrice(r.preview), (e: Error) => live && setPrice(e)),
       500,
     )
     return () => {
@@ -270,7 +270,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
   }
   // The account's own wallet on this chain, when Klyro holds one.
   const own = evmHere ? mine : chain === 'sui' ? (suiState?.address ?? null) : chain === 'sol' ? mySolana : null
-  const balances: Record<OriginChain, Record<string, string> | undefined> = { stellar: wallet?.balances, sui: suiState?.balances, starknet: snState?.balances, base: evmHeld('base'), monad: evmHeld('monad'), ethereum: evmHeld('ethereum'), injective: evmHeld('injective') }
+  const balances: Record<OriginChain, Record<string, string> | undefined> = { stellar: wallet?.balances, sui: suiState?.balances, starknet: snState?.balances, base: evmHeld('base'), monad: evmHeld('monad'), ethereum: evmHeld('ethereum'), arbitrum: evmHeld('arbitrum'), optimism: evmHeld('optimism'), injective: evmHeld('injective') }
   // Every coin the wallet can pay this with: any the bridge takes, and any already on the network it is going to.
   const bridges = [...(bridged?.origins ?? [{ chain: 'stellar', assets: ['USDC', 'XLM'] }]), ...(bridged?.evmOrigins ?? [])] as { chain: OriginChain; assets: string[] }[]
   const sources = [
@@ -331,7 +331,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
         if (viaSwap) toast.success(`On its way to ${name}`, `About ${+Number(coinQuote!.amountOut).toFixed(4)} ${tok!.symbol}, usually in one to three minutes.`)
         else toast.success(`On its way to ${name}`, `${amount} USDC: burned on Stellar now, arrives on ${name} once confirmed.`)
       } else if (!fromStellar) {
-        const q = await bridge.quote(address, { from: src.chain as BridgeOrigin['chain'] | 'base' | 'monad', asset, amount, destAsset: assetId!, recipient: to.trim() })
+        const q = await bridge.quote(address, { from: src.chain as BridgeOrigin['chain'] | EvmOrigin, asset, amount, destAsset: assetId!, recipient: to.trim() })
         // What the server asks the wallet to pay must be what was asked for, from this wallet's account.
         if (!q.pay || q.pay.chain !== src.chain || q.pay.asset !== asset || q.pay.amount !== amount) throw new Error('The bridge quote does not match this send. Nothing was signed.')
         const label = `${amount} ${asset} to ${q.order.to.symbol} on ${q.order.to.chainName}`
@@ -447,7 +447,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
           />
           {evmHome.needsSignIn && (
             <button type="button" onClick={evmHome.signIn} className="text-sm font-medium text-fg underline underline-offset-4">
-              Sign in to pay from your Base or Monad wallet
+              Sign in to pay from your wallets on other networks
             </button>
           )}
           <div className="pt-3">

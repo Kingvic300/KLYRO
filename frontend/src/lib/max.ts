@@ -9,6 +9,8 @@ const KEEP_ON: Record<string, Record<string, number>> = {
   starknet: { USDC: 0.25, ETH: 0.0002, STRK: 1 },
   ethereum: { USDC: 3, ETH: 0.002 },
   base: { USDC: 0.25, ETH: 0.0002 },
+  arbitrum: { USDC: 0.25, ETH: 0.0002 },
+  optimism: { USDC: 0.25, ETH: 0.0002 },
   monad: { USDC: 0.25, MON: 2 },
   injective: { USDC: 0.05, INJ: 0.01 },
 }

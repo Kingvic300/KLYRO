@@ -239,9 +239,12 @@ function evmOne(ctx: Ctx, n: EvmNet, changed: (address: string) => void): Feed {
   }
 }
 
+/** Networks whose public node takes a subscription and has the multicall contract. */
+const LIVE_EVM = new Set<string>(['base', 'monad', 'ethereum', 'arbitrum', 'optimism'])
+
 export const evmFeed: MakeFeed = (ctx, changed) => {
   if (!ctx.cfg.EVM_WALLETS_ENABLED) return null
-  const all = evmNets(ctx).filter((n) => n.id === 'base' || n.id === 'monad').map((n) => evmOne(ctx, n, changed))
+  const all = evmNets(ctx).filter((n) => LIVE_EVM.has(n.id)).map((n) => evmOne(ctx, n, changed))
   return all.length ? { set: (a) => all.forEach((f) => f.set(a)), stop: () => all.forEach((f) => f.stop()) } : null
 }
 

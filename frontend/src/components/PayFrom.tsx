@@ -33,7 +33,7 @@ export interface FarCoin {
   network?: EvmNetwork
 }
 
-const BRIDGE_CHAIN: Record<string, string> = { ethereum: 'eth', base: 'base', monad: 'monad' }
+export const BRIDGE_CHAIN: Record<string, string> = { ethereum: 'eth', base: 'base', monad: 'monad', arbitrum: 'arb', optimism: 'op' }
 
 /** The coins this wallet holds on other networks that can pay a Stellar address. */
 export function useFarCoins() {

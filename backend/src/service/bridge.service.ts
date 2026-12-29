@@ -22,9 +22,15 @@ import { evmNet, walletAddressOf } from '../gateway/evm-wallet'
 import { identityOf } from './identity.service'
 
 /** Wallet accounts besides Stellar that can pay the bridge themselves, and what they pay in. */
-const ORIGIN_ASSETS = { sui: ['SUI', 'USDC'], starknet: ['USDC', 'STRK', 'ETH'], base: ['USDC', 'ETH'], monad: ['USDC', 'MON'] } as const
+const ORIGIN_ASSETS = { sui: ['SUI', 'USDC'], starknet: ['USDC', 'STRK', 'ETH'], base: ['USDC', 'ETH'], monad: ['USDC', 'MON'], ethereum: ['USDC', 'ETH'], arbitrum: ['USDC', 'ETH'], optimism: ['USDC', 'ETH'] } as const
 type OtherOrigin = keyof typeof ORIGIN_ASSETS
-const ORIGIN_NAME: Record<OtherOrigin, string> = { sui: 'Sui', starknet: 'Starknet', base: 'Base', monad: 'Monad' }
+const ORIGIN_NAME: Record<OtherOrigin, string> = { sui: 'Sui', starknet: 'Starknet', base: 'Base', monad: 'Monad', ethereum: 'Ethereum', arbitrum: 'Arbitrum', optimism: 'Optimism' }
+/** The accounts that are the wallet's EVM smart wallet: one address on all of them. */
+const EVM_ORIGINS = ['base', 'monad', 'ethereum', 'arbitrum', 'optimism'] as const
+const isEvm = (from: string) => (EVM_ORIGINS as readonly string[]).includes(from)
+/** What 1Click calls the network, where that is not Klyro's name for it. */
+const ONECLICK: Partial<Record<string, string>> = { ethereum: 'eth', arbitrum: 'arb', optimism: 'op' }
+const bridgeId = (from: string) => ONECLICK[from] ?? from
 
 const toBase = (amount: string, decimals: number) => {
   const [w, f = ''] = amount.split('.')
@@ -38,7 +44,7 @@ function originOff(ctx: Ctx, from: OtherOrigin): string | null {
     const n = suiNet(ctx)
     return !n ? 'Sui is not on.' : n.name !== 'mainnet' ? 'Sending from Sui to other chains runs on mainnet only.' : null
   }
-  if (from === 'base' || from === 'monad') {
+  if (isEvm(from)) {
     if (ctx.cfg.STELLAR_NETWORK !== 'mainnet') return `Sending from ${ORIGIN_NAME[from]} to other chains runs on mainnet only.`
     return !ctx.cfg.EVM_WALLETS_ENABLED || !evmNet(ctx, from) ? `${ORIGIN_NAME[from]} is not on.` : null
   }
@@ -54,7 +60,7 @@ async function originAddress(ctx: Ctx, from: OtherOrigin, wallet: string): Promi
     if (!p) throw bad('Your Sui account is not set up yet.')
     return p.address
   }
-  if (from === 'base' || from === 'monad') {
+  if (isEvm(from)) {
     // One smart-wallet address on every EVM network, derived from the account's first passkey.
     const who = await identityOf(ctx, wallet)
     if (!who) throw bad('Your account was not found.')
@@ -86,13 +92,13 @@ export class BridgeService {
     const { destinations, all } = await catalog(ctx)
     // Each wallet account that can pay the bridge, with the tokens 1Click takes from it.
     const origins = [{ chain: 'stellar', assets: ['USDC', 'XLM'] as string[] }]
-    // Base and Monad are paid from the EVM send screen, not the Stellar cross-chain screen, so they are listed apart for older apps.
+    // The EVM wallets are paid from the EVM send screen, not the Stellar cross-chain screen, so they are listed apart for older apps.
     const evmOrigins: { chain: string; assets: string[] }[] = []
     for (const chain of Object.keys(ORIGIN_ASSETS) as OtherOrigin[]) {
       if (originOff(ctx, chain)) continue
-      const assets = ORIGIN_ASSETS[chain].filter((a) => all.some((t) => t.blockchain === chain && t.symbol === a))
+      const assets = ORIGIN_ASSETS[chain].filter((a) => all.some((t) => t.blockchain === bridgeId(chain) && t.symbol === a))
       if (!assets.length) continue
-      if (chain === 'base' || chain === 'monad') evmOrigins.push({ chain, assets })
+      if (isEvm(chain)) evmOrigins.push({ chain, assets })
       else origins.push({ chain, assets })
     }
     return { available: true, from: ['USDC', 'XLM'], origins, evmOrigins, destinations }
@@ -107,7 +113,7 @@ export class BridgeService {
       z.object({
         /** A price only: nothing is created, so a screen can show it as the amount changes. */
         dry: z.boolean().default(false),
-        from: z.enum(['stellar', 'sui', 'starknet', 'base', 'monad']).default('stellar'),
+        from: z.enum(['stellar', 'sui', 'starknet', ...EVM_ORIGINS]).default('stellar'),
         asset: z.enum(['USDC', 'XLM', 'SUI', 'STRK', 'ETH', 'MON']),
         amount: z.string().regex(/^\d{1,12}(\.\d{1,18})?$/),
         destAsset: z.string().max(200),
@@ -151,7 +157,7 @@ export class BridgeService {
     } else {
       const off = originOff(ctx, from)
       if (off) throw unavailable(off, 'bridge_unavailable')
-      const src = all.find((t) => t.blockchain === from && t.symbol === i.asset)
+      const src = all.find((t) => t.blockchain === bridgeId(from) && t.symbol === i.asset)
       originAsset = src?.assetId
       units = src ? toBase(i.amount, src.decimals) : 0n
       refund = await originAddress(ctx, from, wallet)
@@ -160,7 +166,7 @@ export class BridgeService {
     if (!originAsset) throw unavailable(`The bridge does not take ${i.asset} on ${from === 'stellar' ? 'Stellar' : ORIGIN_NAME[from]} right now.`, 'bridge_unavailable')
     if (units <= 0n) throw bad('Enter an amount.')
     const q = await oc<{ quote: { amountOut: string; minAmountOut: string; timeEstimate?: number } }>(ctx, '/v0/quote', {
-      unit: from === 'stellar' ? { decimals: 7, symbol: i.asset } : { decimals: all.find((t) => t.blockchain === from && t.symbol === i.asset)?.decimals ?? 6, symbol: i.asset },
+      unit: from === 'stellar' ? { decimals: 7, symbol: i.asset } : { decimals: all.find((t) => t.blockchain === bridgeId(from) && t.symbol === i.asset)?.decimals ?? 6, symbol: i.asset },
       method: 'POST',
       body: {
         dry: true,
@@ -203,8 +209,8 @@ export class BridgeService {
     const dest = destinations.find((d) => d.assetId === i.destAsset)
     if (!dest) throw bad('Klyro does not bridge to that token.')
     if (!CHAINS[dest.chain].address.test(i.recipient)) throw bad(`That is not a ${CHAINS[dest.chain].name} address.`)
-    if (dest.chain === from) throw bad('That is on the same chain: send it directly.')
-    const src = all.find((t) => t.blockchain === from && t.symbol === i.asset)
+    if (dest.chain === bridgeId(from)) throw bad('That is on the same chain: send it directly.')
+    const src = all.find((t) => t.blockchain === bridgeId(from) && t.symbol === i.asset)
     if (!src) throw unavailable(`The bridge does not take ${i.asset} on ${ORIGIN_NAME[from]} right now.`, 'bridge_unavailable')
     const units = toBase(i.amount, src.decimals)
     if (units <= 0n) throw bad('Enter an amount.')
