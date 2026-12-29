@@ -551,19 +551,34 @@ function PayIn({ order, onSent, onCancel }: { order: OnrampOrder; onSent: () => 
 const STEPS: { label: string; done: OnrampOrder['status'][] }[] = [
   { label: 'You sent the transfer', done: ['awaiting_payment', 'processing', 'received', 'delivered'] },
   { label: 'Your naira arrived', done: ['processing', 'received', 'delivered'] },
-  { label: 'USDC bought and on its way', done: ['received', 'delivered'] },
+  { label: 'USDC bought', done: ['received', 'delivered'] },
   { label: 'USDC in your Klyro account', done: ['delivered'] },
 ]
 
+/** How long since the order was made, counting. */
+function Elapsed({ since }: { since: string }) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1_000)
+    return () => clearInterval(t)
+  }, [])
+  const s = Math.max(0, Math.floor((now - Date.parse(since)) / 1_000))
+  return <p className="text-sm text-dim tabular-nums">{Math.floor(s / 60)}:{String(s % 60).padStart(2, '0')} since you ordered</p>
+}
+
 /** After "I've sent it": each step of the purchase, updated as the order moves. */
 function Confirming({ order, token, onBack }: { order: OnrampOrder; token?: BuyOrder; onBack: () => void }) {
-  // A token purchase: the last two steps are the token, bought and then seen in the wallet on its chain.
+  // A token purchase: dollars first, then the crossing to its network, then the token seen in the wallet there.
+  const landed = token?.stage === 'COMPLETED'
   const steps = token
     ? [
         STEPS[0],
         STEPS[1],
-        { label: `Buying ${token.to.symbol} on ${token.to.chainName}`, done: token.stage === 'COMPLETED' ? (['delivered'] as OnrampOrder['status'][]) : [] },
-        { label: token.to.chain === 'injective' ? `${token.to.symbol} at your Injective address` : `${token.to.symbol} in your Klyro ${token.to.chainName} wallet`, done: token.stage === 'COMPLETED' ? (['delivered'] as OnrampOrder['status'][]) : [] },
+        STEPS[2],
+        token.to.chain === 'stellar'
+          ? { label: `Swapping to ${token.to.symbol}`, done: landed ? (['delivered'] as OnrampOrder['status'][]) : [] }
+          : { label: landed || token.destTx ? `Crossed to ${token.to.chainName}` : `Crossing to ${token.to.chainName}${['btc', 'injective'].includes(token.to.chain) ? '' : ', usually about 2 minutes'}`, done: landed || token.destTx ? (['delivered'] as OnrampOrder['status'][]) : [] },
+        { label: token.to.chain === 'injective' ? `${token.to.symbol} at your Injective address` : `${token.to.symbol} in your Klyro ${token.to.chainName} wallet`, done: landed ? (['delivered'] as OnrampOrder['status'][]) : [] },
       ]
     : STEPS
   const bad = ['failed', 'expired', 'refunding', 'refunded'].includes(order.status) || token?.stage === 'FAILED' || token?.stage === 'REFUNDED'
@@ -606,6 +621,7 @@ function Confirming({ order, token, onBack }: { order: OnrampOrder; token?: BuyO
             })}
           </ol>
         )}
+        {!bad && !landed && order.status !== 'awaiting_payment' && <Elapsed since={order.createdAt} />}
         <p className="text-xs text-dim">Bank transfers usually show up within a few minutes. This screen updates by itself; you can leave it and come back.</p>
         {order.status === 'awaiting_payment' && (
           <Button variant="quiet" className="w-full" onClick={onBack}>

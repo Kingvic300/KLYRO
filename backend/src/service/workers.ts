@@ -88,7 +88,7 @@ export function startWorkers(ctx: Ctx, opts: { relayMs?: number; indexMs?: numbe
   loop('cashout', 10_000, () => cashoutTick(ctx))
   loop('onramp', 10_000, () => onrampTick(ctx))
   loop('onramp-arrived', 3_000, () => arrivedTick(ctx))
-  loop('buy-verify', 10_000, () => buyVerifyTick(ctx))
+  loop('buy-verify', 4_000, () => buyVerifyTick(ctx))
   loop('bills', 10_000, () => billsTick(ctx))
   loop('heal', 30_000, () => healTick(ctx))
   loop('deposits', 5_000, () => depositTick(ctx))

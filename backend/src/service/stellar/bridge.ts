@@ -210,7 +210,7 @@ export function publicOrder(o: Record<string, any>) {
 
 interface OcStatus {
   status: string
-  swapDetails?: { destinationChainTxHashes?: { hash: string }[]; refundedAmount?: string; refundReason?: string }
+  swapDetails?: { destinationChainTxHashes?: { hash: string }[]; refundedAmount?: string; refundReason?: string; amountOut?: string | null }
 }
 
 /** Reads 1Click's view of an order and moves it on; pays back a refunded bridge. Returns the row. */
@@ -244,6 +244,12 @@ export async function refresh(ctx: Ctx, o: Record<string, any>): Promise<Record<
     o = rows[0] ?? o
     // A Connect app's order: the app is told by webhook, and its owner's phone is left alone.
     const own = !!rows[0] && !(await ctx.db.query('select 1 from onramp_orders where bridge_id = $1 and app_id is not null', [o.id])).rowCount
+    // What really arrived, in place of the quote. Connect apps are promised the quoted figure as `expectedAmount`, so theirs stays.
+    const got = s.swapDetails?.amountOut
+    if (own && next === 'success' && got && /^[1-9]\d{0,38}$/.test(got)) {
+      const real = await ctx.db.query('update bridge_orders set amount_out = $2 where id = $1 returning *', [o.id, got])
+      o = real.rows[0] ?? o
+    }
     if (own && next === 'success') void tellLanded(ctx, o.address, { id: o.id, title: `Your ${o.dest_symbol} landed`, body: `${o.amount_in} ${o.asset} arrived as ${o.dest_symbol} on ${CHAINS[o.dest_chain]?.name ?? o.dest_chain}.` })
     if (own && next === 'refunding') void tellLanded(ctx, o.address, { id: o.id, title: 'A swap did not finish', body: `Your ${o.asset} is coming back.` })
   }
