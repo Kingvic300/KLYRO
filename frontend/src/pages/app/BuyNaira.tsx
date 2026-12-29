@@ -8,12 +8,13 @@ import { Button, CopyText, Dot, Field, Panel, SkeletonPanel, cx } from '../../co
 import { NetworkLogo, TokenLogo } from '../../components/TokenLogo'
 import { nairaChanged } from '../../lib/nairaStatus'
 import { toast } from '../../components/Toast'
-import { buy, cashout, onramp, type BuyDestination, type BuyOrder, type OnrampOrder } from '../../lib/stellar'
+import { buy, cashout, onramp, sol, type BuyDestination, type BuyOrder, type OnrampOrder } from '../../lib/stellar'
 import { DatePicker } from '../../components/DatePicker'
 import { Select } from '../../components/Select'
 import { Busy, Spin } from '../../components/Spin'
 import { injectiveAddress } from '../../lib/injective'
 import { BuyElsewhere } from '../../components/BuyElsewhere'
+import { SolanaCard } from '../../components/SolanaCard'
 
 const LABEL: Record<OnrampOrder['status'], string> = {
   awaiting_payment: 'Waiting for your bank transfer',
@@ -282,6 +283,8 @@ export function VerifyForm({ address, onDone, onFail, className }: { address: st
 }
 
 const USDC = 'usdc'
+/** SOL, for someone who has no Solana wallet yet: choosing it makes one first. */
+const MAKE_SOL = 'make-sol'
 
 function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { rate: number | null; feeBps: number; minNgn: number; maxNgn: number }; onOrder: () => void; onRetry: () => void }) {
   const [amount, setAmount] = useState('')
@@ -290,9 +293,17 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
   // What you get: dollars (USDC) on Stellar, or any token Klyro can deliver to your account on its chain.
   const [dests, setDests] = useState<BuyDestination[]>([])
   const [want, setWant] = useState(USDC)
+  const [noSol, setNoSol] = useState(false)
   useEffect(() => {
     buy.options(address).then((o) => setDests(o.destinations), () => {})
+    sol.get(address).then((w) => setNoSol(w.enabled && !w.address), () => {})
   }, [address])
+  const solMade = () =>
+    buy.options(address).then((o) => {
+      setDests(o.destinations)
+      setNoSol(false)
+      setWant(o.destinations.find((d) => d.chain === 'sol' && d.symbol === 'SOL')?.assetId ?? USDC)
+    }, () => (setNoSol(false), setWant(USDC)))
   const dest = dests.find((d) => d.assetId === want) ?? null
   // Where the server has no wallet of theirs (Injective, while wallets there are off), the buyer says where it goes.
   const [typedTo, setTypedTo] = useState('')
@@ -352,6 +363,13 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
   }
   // Too little for what they picked: one tap enters the least that works. A token's own least is known once it has been quoted.
   const least = opts.rate && ngn > 0 && ngn < opts.minNgn ? opts.minNgn : dest && quoteErr?.minNgn && quoteErr.minNgn > ngn && quoteErr.minNgn <= opts.maxNgn ? quoteErr.minNgn : null
+  if (want === MAKE_SOL)
+    return (
+      <div className="space-y-4">
+        <SolanaCard onMade={solMade} />
+        <Button className="w-full" onClick={() => setWant(USDC)}>Buy something else</Button>
+      </div>
+    )
   const mins = quote ? Math.max(1, Math.round(quote.timeEstimateSecs / 60)) : null
   return (
     <Panel label="Buy with naira" aside={<ShoppingCart className="size-3.5 text-dim" />}>
@@ -367,7 +385,7 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
         </div>
         {dests.length > 0 && (
           <AssetPicker
-            options={[{ value: USDC, symbol: 'USDC', chainName: 'Stellar' }, ...dests.map((d) => ({ value: d.assetId, symbol: d.symbol, chainName: d.chainName }))]}
+            options={[{ value: USDC, symbol: 'USDC', chainName: 'Stellar' }, ...dests.map((d) => ({ value: d.assetId, symbol: d.symbol, chainName: d.chainName })), ...(noSol ? [{ value: MAKE_SOL, symbol: 'SOL', chainName: 'Solana' }] : [])]}
             value={want}
             onChange={setWant}
           />
@@ -431,7 +449,7 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
 }
 
 /** What each asset is, in plain words. Anything else is described by the network it lives on. */
-const ASSET_NOTE: Record<string, string> = { USDC: 'Digital dollar', BTC: 'Bitcoin', ETH: 'Ether' }
+const ASSET_NOTE: Record<string, string> = { USDC: 'Digital dollar', BTC: 'Bitcoin', ETH: 'Ether', SOL: 'Solana' }
 
 /**
  * Asset first, network second. People pick what they want to hold; the network is chosen for them when the

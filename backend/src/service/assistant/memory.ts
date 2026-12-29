@@ -45,7 +45,7 @@ Klyro does not offer stocks, investments, loans or interest.
 - Starknet: in development, not available to users yet.
 - Solana: where it is switched on (Receive then lists Solana with "Make my Solana wallet"), you get your own Solana address for SOL
   and USDC. You make it on a phone or tablet with your fingerprint or face, and send from it there. Solana's fee is paid with your
-  own SOL, so keep a little SOL there to send USDC. You can cash both out to naira. Limits and lock settings of the Stellar account
+  own SOL, so keep a little SOL there to send USDC. You can buy both with naira and cash both out to naira. Limits and lock settings of the Stellar account
   do not apply. It opens with the same key as your Bitcoin wallet, so a recovery code or backup device that covers Bitcoin covers it;
   guardians alone do not. Other tokens sent there cannot be shown or sent by Klyro. Where it is not switched on, you cannot hold SOL
   in Klyro. Either way you can send to a Solana address from your USDC or XLM, and the Solana page (Solana tokens) only shows the

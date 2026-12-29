@@ -24,6 +24,9 @@ const all = [
   // A look-alike: the right symbol, a different contract.
   tok('monad', 'USDC', '0x0000000000000000000000000000000000000bad', 6),
   tok('arb', 'ETH'),
+  tok('sol', 'SOL', undefined, 9),
+  tok('sol', 'USDC', 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', 6),
+  tok('sol', 'USDT', 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB', 6),
 ]
 
 vi.mock('../../src/service/stellar/bridge', async (orig) => ({ ...(await orig<typeof import('../../src/service/stellar/bridge')>()), bridgeOff: () => null, catalog: async () => ({ all }) }))
@@ -31,9 +34,10 @@ vi.mock('../../src/service/identity.service', () => ({ identityOf: async () => (
 vi.mock('../../src/gateway/sui', () => ({ suiNet: () => null }))
 vi.mock('../../src/chains/adapters', () => ({ adapters: () => [] }))
 vi.mock('../../src/gateway/evm-wallet', () => ({ evmNets: () => nets, evmNet: () => null, publicClient: () => ({}), walletAddressOf: () => ME }))
-const { buyDestinations } = await import('../../src/service/stellar/buy')
+const { buyDestinations, routeCapNgn } = await import('../../src/service/stellar/buy')
 
-const ctx = (cfg: Record<string, unknown> = {}) => ({ cfg: { EVM_WALLETS_ENABLED: true, STELLAR_NETWORK: 'mainnet', ...cfg }, db: { query: async () => ({ rows: [] }) }, log: { warn: () => {} } }) as never
+let solana: string | null = null
+const ctx = (cfg: Record<string, unknown> = {}) => ({ cfg: { EVM_WALLETS_ENABLED: true, STELLAR_NETWORK: 'mainnet', ...cfg }, db: { query: async (sql: string) => ({ rows: /sol_wallets/.test(sql) && solana ? [{ address: solana }] : [] }) }, log: { warn: () => {} } }) as never
 const list = async (c = ctx()) => (await buyDestinations(c, 'GADDR')).map((d) => `${d.symbol} on ${d.chainName}`)
 
 describe('buyDestinations on EVM', () => {
@@ -54,5 +58,21 @@ describe('buyDestinations on EVM', () => {
   it('offers nothing on EVM when EVM wallets are off or the deployment is not mainnet', async () => {
     expect(await list(ctx({ EVM_WALLETS_ENABLED: false }))).toEqual([])
     expect(await list(ctx({ STELLAR_NETWORK: 'testnet' }))).toEqual([])
+  })
+})
+
+describe('buyDestinations on Solana', () => {
+  const on = { EVM_WALLETS_ENABLED: false, SOL_WALLETS_ENABLED: true, BTC_WALLETS_ENABLED: true }
+  it('offers SOL and USDC, to the address made on the phone, and nothing its wallet cannot send', async () => {
+    solana = 'H8sMJSCQxfKiFTCfDR3DUMLPwcRbM61LGFJ8N4dK3WjS'
+    const d = await buyDestinations(ctx(on), 'GADDR')
+    expect(d.map((x) => [x.symbol, x.chain, x.token, x.recipient])).toEqual([['SOL', 'sol', null, solana], ['USDC', 'sol', 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', solana]])
+    // A new road in the app, so it is capped; what Connect apps settle in on Solana is not.
+    const capped = ctx({ ...on, BUY_NEW_ROUTE_MAX_NGN: 100_000 })
+    expect(routeCapNgn(capped, d[0]!)).toBe(100_000)
+    expect(routeCapNgn(capped, { assetId: d[0]!.assetId, chain: 'sol' })).toBeNull()
+    expect(await list(ctx({ ...on, SOL_WALLETS_ENABLED: false }))).toEqual([])
+    solana = null
+    expect(await list(ctx(on))).toEqual([])
   })
 })

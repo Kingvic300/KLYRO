@@ -83,6 +83,28 @@ export function solPaymentId(tx: string, owner: string): string | null {
 /** Passes signed bytes on. Safe to repeat: one transaction can only happen once. */
 export const solBroadcast = (ctx: Ctx, tx: string) => rpc<string>(ctx, 'sendTransaction', [tx, { encoding: 'base64', preflightCommitment: 'confirmed', maxRetries: 3 }])
 
+interface Seen {
+  meta: { err: unknown; preBalances: number[]; postBalances: number[]; preTokenBalances?: Held[]; postTokenBalances?: Held[] } | null
+  transaction: { message: { accountKeys: { pubkey: string }[] } }
+}
+interface Held { accountIndex: number; mint: string; owner?: string; uiTokenAmount: { amount: string } }
+
+/** Did this transaction leave `recipient` with more SOL, or with more of `mint`? Throws while Solana does not show it, so it is asked again. */
+export async function solArrived(ctx: Ctx, id: string, recipient: string, mint: string | null): Promise<boolean> {
+  if (!/^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(id)) return false
+  const t = await rpc<Seen | null>(ctx, 'getTransaction', [id, { encoding: 'jsonParsed', commitment: 'confirmed', maxSupportedTransactionVersion: 0 }])
+  if (!t?.meta) throw unavailable('Solana does not show that transaction yet.', 'solana_unavailable')
+  if (t.meta.err) return false
+  const keys = t.transaction.message.accountKeys.map((k) => k.pubkey)
+  if (!mint) {
+    const i = keys.indexOf(recipient)
+    return i >= 0 && t.meta.postBalances[i]! > t.meta.preBalances[i]!
+  }
+  // The recipient is a wallet; an app on Connect may have given its token account instead.
+  const held = (all: Held[] = []) => all.filter((b) => b.mint === mint && (b.owner === recipient || keys[b.accountIndex] === recipient)).reduce((n, b) => n + BigInt(b.uiTokenAmount.amount), 0n)
+  return held(t.meta.postTokenBalances) > held(t.meta.preTokenBalances)
+}
+
 /** Past `lastValid`, a transaction the network has not seen can never go through. */
 export async function solStatus(ctx: Ctx, id: string, lastValid: number): Promise<'pending' | 'done' | 'failed' | 'expired'> {
   const look = () => rpc<{ value: ({ err: unknown; confirmationStatus: string | null } | null)[] }>(ctx, 'getSignatureStatuses', [[id], { searchTransactionHistory: true }]).then((r) => r.value[0])

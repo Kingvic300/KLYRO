@@ -5,7 +5,7 @@
  *   1. Options: tokens NEAR Intents lists right now, on chains where the buyer has a Klyro account
  *      that Klyro can send from and whose arrival Klyro can check itself (VERIFY): Sui, and Ethereum,
  *      Base and Monad (the native coin and USDC, the two things Klyro's EVM wallet can send), and Bitcoin
- *      (BTC to the address the buyer's app derived from their passkey). The
+ *      (BTC to the address the buyer's app derived from their passkey), and Solana (SOL and USDC, the same way). The
  *      recipient is always that account: the buyer never types an address (except on Injective, where wallets there are off).
  *   2. Quote: a dry 1Click quote for what the naira buys at Linq's live rate, less Klyro's fees.
  *   3. Order: a normal naira order (onramp.ts) with the destination recorded. Linq delivers USDC to
@@ -30,6 +30,8 @@ import { suiNet } from '../../gateway/sui'
 import { identityOf } from '../identity.service'
 import { suiHome } from '../sui/home'
 import { btcArrived, btcOff } from '../../gateway/btc'
+import { SOL_USDC, solArrived, solOff } from '../../gateway/solana-wallet'
+import { solAddressOf } from '../sol-wallet.service'
 import { evmNet, evmNets, publicClient, walletAddressOf } from '../../gateway/evm-wallet'
 import type { Address, Hex } from 'viem'
 import { Address as StellarAddress, nativeToScVal, xdr } from '@stellar/stellar-sdk'
@@ -47,7 +49,7 @@ import { injectiveAddress } from '../injective-address'
 /** NEAR Intents chain → the Klyro EVM wallet network, for the chains Klyro's EVM wallet runs on. */
 const EVM_NET: Record<string, string> = { eth: 'ethereum', base: 'base', monad: 'monad' }
 /** NEAR Intents chain → Klyro chain, for chains where Klyro checks arrival itself. */
-const KLYRO_CHAIN: Record<string, string> = { sui: 'sui', btc: 'btc', ...EVM_NET }
+const KLYRO_CHAIN: Record<string, string> = { sui: 'sui', btc: 'btc', sol: 'sol', ...EVM_NET }
 
 /** The synthetic destination for XLM on Stellar, delivered by a Soroswap swap and not by the bridge. */
 export const XLM_ASSET = 'klyro:stellar:xlm'
@@ -65,6 +67,8 @@ export interface BuyDestination {
   priceUsd: number | null
   /** The buyer types the address: Klyro has no account of theirs there. */
   typed?: boolean
+  /** Capped by BUY_NEW_ROUTE_MAX_NGN in the app only: Connect apps already settled on Solana, without a cap. */
+  newRoute?: boolean
 }
 
 /** Null when buying other tokens is available, else why not. */
@@ -93,6 +97,8 @@ export async function buyDestinations(ctx: Ctx, address: string): Promise<BuyDes
   const evmHome = evmOn.size ? walletAddressOf(new Uint8Array(who.publicKey)) : null
   // Bitcoin: the one address the buyer's app derived from their passkey. Only the native coin, only when they have one.
   const btcHome = btcOff(ctx) ? null : await btcAddressOf(ctx, who.id)
+  // Solana: SOL and USDC, the two its wallet can send, once the buyer has made that address on their phone.
+  const solHome = solOff(ctx) ? null : await solAddressOf(ctx, who.id)
   const { all } = await catalog(ctx)
   const listed = (all as { assetId: string; blockchain: string; symbol: string; decimals: number; price?: number; contractAddress?: string }[])
     .flatMap((t) => {
@@ -107,6 +113,11 @@ export async function buyDestinations(ctx: Ctx, address: string): Promise<BuyDes
       if (t.blockchain === 'btc') {
         if (!btcHome || t.symbol !== 'BTC' || t.contractAddress || !CHAINS.btc) return []
         return [{ assetId: t.assetId, chain: 'btc', chainName: CHAINS.btc.name, symbol: 'BTC', decimals: t.decimals, token: null, recipient: btcHome, priceUsd: t.price ?? null }]
+      }
+      if (t.blockchain === 'sol') {
+        const native = t.symbol === 'SOL' && !t.contractAddress
+        if (!solHome || !CHAINS.sol || (!native && t.contractAddress !== SOL_USDC)) return []
+        return [{ assetId: t.assetId, chain: 'sol', chainName: CHAINS.sol.name, symbol: t.symbol, decimals: t.decimals, token: native ? null : SOL_USDC, recipient: solHome, priceUsd: t.price ?? null, newRoute: true }]
       }
       const chain = KLYRO_CHAIN[t.blockchain]
       const recipient = chain ? mine.get(chain) : undefined
@@ -203,13 +214,13 @@ export function ngnFor(ctx: Ctx, rate: number, delivered: number) {
   return Math.ceil((usdc * rate * 1.02) / 100) * 100
 }
 
-/** XLM, Bitcoin and Injective purchases are new routes: until they have a track record, one order may be at most BUY_NEW_ROUTE_MAX_NGN. Null for other tokens. */
-export function routeCapNgn(ctx: Ctx, d: { assetId: string; chain: string }) {
+/** XLM, Bitcoin, Solana and Injective purchases are new routes: until they have a track record, one order may be at most BUY_NEW_ROUTE_MAX_NGN. Null for other tokens. */
+export function routeCapNgn(ctx: Ctx, d: { assetId: string; chain: string; newRoute?: boolean }) {
   const max = ctx.cfg.BUY_NEW_ROUTE_MAX_NGN
-  return (d.assetId === XLM_ASSET || d.chain === 'btc' || onInjective(d.assetId)) && max > 0 ? max : null
+  return (d.assetId === XLM_ASSET || d.chain === 'btc' || d.newRoute || onInjective(d.assetId)) && max > 0 ? max : null
 }
 
-export function assertRouteCap(ctx: Ctx, d: { assetId: string; chain: string }, amountNgn: number) {
+export function assertRouteCap(ctx: Ctx, d: { assetId: string; chain: string; newRoute?: boolean }, amountNgn: number) {
   const max = routeCapNgn(ctx, d)
   if (max !== null && amountNgn > max) {
     throw bad(`For now, a purchase of this token can be at most ₦${max.toLocaleString('en-NG')}. Buy USDC for a larger amount.`, 'route_limit')
@@ -523,6 +534,7 @@ const VERIFY: Record<string, Verify> = {
   base: evmArrived('base'),
   monad: evmArrived('monad'),
   btc: (ctx, tx, recipient) => btcArrived(ctx, tx, recipient),
+  sol: solArrived,
   async sui(ctx, tx, recipient, token) {
     const n = suiNet(ctx)
     if (!n || n.name !== 'mainnet') return false

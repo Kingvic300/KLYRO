@@ -19,7 +19,8 @@ import { Button, CopyText, Field, Panel, SkeletonPanel } from './ui'
 
 const reason = (e: unknown) => (e instanceof PrfUnsupported || e instanceof StellarError ? e.message : e instanceof Error && ['NotAllowedError', 'AbortError'].includes(e.name) ? explainPasskeyError(e).title : (e as Error).message)
 
-export function SolanaCard() {
+/** `onMade`: what to do with a wallet just made, where the card is only there to make one. */
+export function SolanaCard({ onMade }: { onMade?: () => void } = {}) {
   const account = useStore((s) => s.account)!
   const wallet = myAddress() ?? ''
   const [w, setW] = useState<SolWallet | null>(null)
@@ -45,7 +46,8 @@ export function SolanaCard() {
       const made = await makeSolWallet(wallet, account.passkey)
       setW(made)
       if (made.address) rememberOwnSolana(wallet, made.address)
-      toast.success('Solana wallet ready', 'Your Solana address is below.')
+      toast.success('Solana wallet ready', onMade ? 'You can buy SOL into it now.' : 'Your Solana address is below.')
+      onMade?.()
     } catch (e) {
       setError(reason(e))
     } finally {

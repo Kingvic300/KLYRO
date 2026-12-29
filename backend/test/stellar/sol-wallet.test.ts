@@ -5,7 +5,7 @@
 import { ComputeBudgetProgram, Keypair, PublicKey, SystemProgram, Transaction } from '@solana/web3.js'
 import { createAssociatedTokenAccountIdempotentInstruction, createTransferCheckedInstruction, getAssociatedTokenAddressSync } from '@solana/spl-token'
 import { describe, expect, it, vi } from 'vitest'
-import { solPaymentId, solStatus, usdcAccountOf, validSolAddress } from '../../src/gateway/solana-wallet'
+import { solArrived, solPaymentId, solStatus, usdcAccountOf, validSolAddress } from '../../src/gateway/solana-wallet'
 import { forgetSwitches } from '../../src/chains/switches'
 
 vi.mock('../../src/service/identity.service', () => ({ identityOf: async () => ({ id: 'i1', publicKey: Buffer.alloc(33, 2) }) }))
@@ -138,6 +138,28 @@ describe('the server', () => {
     expect(await at({ err: null, confirmationStatus: 'confirmed' }, 500)).toBe('done')
     expect(await at({ err: null, confirmationStatus: 'processed' }, 500)).toBe('pending')
     expect(await at({ err: { x: 1 }, confirmationStatus: 'confirmed' }, 1)).toBe('failed')
+  })
+})
+
+describe('bought with naira: did it reach the wallet?', () => {
+  const [mine, solver] = [me.toBase58(), them.toBase58()]
+  const id = '5'.repeat(88)
+  const tx = (over: object = {}) => ({ result: { meta: { err: null, preBalances: [9, 0], postBalances: [4, 5], ...over }, transaction: { message: { accountKeys: [{ pubkey: solver }, { pubkey: mine }] } } } })
+  const ask = (answer: unknown, mint: string | null = null, tid = id) => solArrived(setup({ answer: () => answer }).ctx, tid, mine, mint)
+  const held = (amount: string, mint = T.SOL_USDC, owner = mine) => [{ accountIndex: 1, mint, owner, uiTokenAmount: { amount } }]
+  it('SOL: only when the balance rose in a transaction that worked', async () => {
+    expect(await ask(tx())).toBe(true)
+    expect(await ask(tx({ postBalances: [9, 0] }))).toBe(false)
+    expect(await ask(tx({ err: {} }))).toBe(false)
+    expect(await ask(tx(), null, '0xabc')).toBe(false)
+    // Not shown yet is not a no: it is asked again.
+    await expect(ask({ result: null })).rejects.toMatchObject({ code: 'solana_unavailable' })
+  })
+  it('USDC: the real one, to this wallet', async () => {
+    expect(await ask(tx({ postTokenBalances: held('5') }), T.SOL_USDC)).toBe(true)
+    expect(await ask(tx({ preTokenBalances: held('5'), postTokenBalances: held('5') }), T.SOL_USDC)).toBe(false)
+    expect(await ask(tx({ postTokenBalances: held('5', solver) }), T.SOL_USDC)).toBe(false)
+    expect(await ask(tx({ postTokenBalances: held('5', T.SOL_USDC, solver).map((h) => ({ ...h, accountIndex: 0 })) }), T.SOL_USDC)).toBe(false)
   })
 })
 
