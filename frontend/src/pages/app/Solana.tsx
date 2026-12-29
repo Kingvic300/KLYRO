@@ -81,7 +81,7 @@ export default function Solana({ inApp = true }: { inApp?: boolean }) {
   return (
     <>
       {inApp ? (
-        <PageHead title="Solana tokens">Every token a Solana wallet holds, long-tail ones included, priced by CoinGecko and shown in naira. Klyro has no Solana account, so you can't hold SOL here: this page only shows the balances of an address you add.</PageHead>
+        <PageHead title="Solana tokens">Every token a Solana wallet holds, long-tail ones included, priced by CoinGecko and shown in naira. This page only shows the balances of an address you add. It cannot send from it.</PageHead>
       ) : (
         <div className="mb-8 max-w-3xl">
           <h1 className="font-display text-4xl font-semibold leading-[1.05] tracking-tight sm:text-6xl">What is your wallet really worth?</h1>

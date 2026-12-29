@@ -21,7 +21,7 @@ export function IdNotice({ paid }: { paid: { name: string; was?: string; moved: 
 }
 
 /** The bridge calls two networks by other names than an ID does. */
-const SEND_CHAIN: Record<string, string> = { bitcoin: 'btc' }
+const SEND_CHAIN: Record<string, string> = { bitcoin: 'btc', solana: 'sol' }
 
 /** Stellar is this screen. Any other network is looked up with the server when picked, then paid from the cross-chain screen. */
 export function IdNetworks({ name, wallet, onPick }: { name: string; wallet: string; onPick: (x: { to: string; chain: string; payee: Payee }) => void }) {

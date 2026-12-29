@@ -16,6 +16,8 @@ import { suiNet } from '../../gateway/sui'
 import { suiHomeView } from '../sui/home'
 import { balancesOn, evmNets, walletAddressOf } from '../../gateway/evm-wallet'
 import { btcBalance, btcOff } from '../../gateway/btc'
+import { solBalance, solOff } from '../../gateway/solana-wallet'
+import { solAddressOf } from '../sol-wallet.service'
 import { SEND_FEE, ugnotOf } from '../../gateway/gno-transfer'
 import { gnoAddressOf } from '../gno-wallet.service'
 import { identityOf } from '../identity.service'
@@ -94,6 +96,17 @@ export async function blockersFor(ctx: Ctx, address: string) {
       } catch {
         unread.push('Bitcoin')
       }
+    }
+  }
+  const onSolana = who && !solOff(ctx) && (await solAddressOf(ctx, who.id))
+  if (onSolana) {
+    try {
+      const b = await solBalance(ctx, onSolana)
+      // Less than the network's own fee can never be sent.
+      if (BigInt(b.lamports) > 5_100n) found.push(`${formatUnits(BigInt(b.lamports), 9)} SOL on Solana`)
+      if (BigInt(b.usdc) > 0n) found.push(`${formatUnits(BigInt(b.usdc), 6)} USDC on Solana`)
+    } catch {
+      unread.push('Solana')
     }
   }
   const gno = who && (await gnoAddressOf(ctx, who.id))

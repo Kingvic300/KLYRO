@@ -43,9 +43,13 @@ Klyro does not offer stocks, investments, loans or interest.
   naira purchases land in it without asking for an address, receive at your own inj1… address, send, and swap held INJ to USDC from Swap with one approval.
   USDC held on Injective can be sent on Injective only.
 - Starknet: in development, not available to users yet.
-- Solana: you cannot hold SOL in Klyro. There is no Klyro Solana account and no permanent Solana address of your own here. The
-  Solana page only shows the balances of an address you add. You can still send to a Solana address from your USDC or XLM, and
-  SOL sent to a one-time address Klyro gives you arrives as USDC, when Solana is in the lists on Swap.
+- Solana: where it is switched on (Receive then lists Solana with "Make my Solana wallet"), you get your own Solana address for SOL
+  and USDC. You make it on a phone or tablet with your fingerprint or face, and send from it there. Solana's fee is paid with your
+  own SOL, so keep a little SOL there to send USDC. You can cash both out to naira. Limits and lock settings of the Stellar account
+  do not apply. It opens with the same key as your Bitcoin wallet, so a recovery code or backup device that covers Bitcoin covers it;
+  guardians alone do not. Other tokens sent there cannot be shown or sent by Klyro. Where it is not switched on, you cannot hold SOL
+  in Klyro. Either way you can send to a Solana address from your USDC or XLM, and the Solana page (Solana tokens) only shows the
+  balances of an address you add.
   Klyro's first version ran on Solana devnet; it is not used for accounts now.
 - Bitcoin and Gno.land: a wallet made from your fingerprint or face, on devices that support it (a recent phone
   or tablet). You make it under Receive. You can receive and send BTC, and GNOT on Gno.land. The

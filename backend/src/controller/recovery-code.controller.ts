@@ -93,6 +93,20 @@ export class RecoveryCodeController {
     return this.codes.btcInfo(body)
   }
 
+  @Post('recovery-code/sol/info')
+  @HttpCode(200)
+  @UseGuards(RateLimit('rcode:sol', 60, 600))
+  solInfo(@BodyReader() body: Reader) {
+    return this.codes.solInfo(body)
+  }
+
+  @Post('recovery-code/sol/broadcast')
+  @HttpCode(200)
+  @UseGuards(RateLimit('rcode:sol', 60, 600))
+  solBroadcast(@BodyReader() body: Reader) {
+    return this.codes.solBroadcast(body)
+  }
+
   @Post('recovery-code/sui/prepare')
   @HttpCode(200)
   @UseGuards(RateLimit('rcode:sui', 30, 600))

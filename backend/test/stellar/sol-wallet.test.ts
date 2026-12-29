@@ -1,0 +1,149 @@
+/**
+ * The wallet's own Solana account: the key and the transaction made on the phone (frontend/src/lib/sol.ts, solTx.ts), checked with
+ * Solana's own library, and the server that keeps the address and passes payments on.
+ */
+import { ComputeBudgetProgram, Keypair, PublicKey, SystemProgram, Transaction } from '@solana/web3.js'
+import { createAssociatedTokenAccountIdempotentInstruction, createTransferCheckedInstruction, getAssociatedTokenAddressSync } from '@solana/spl-token'
+import { describe, expect, it, vi } from 'vitest'
+import { solPaymentId, solStatus, usdcAccountOf, validSolAddress } from '../../src/gateway/solana-wallet'
+import { forgetSwitches } from '../../src/chains/switches'
+
+vi.mock('../../src/service/identity.service', () => ({ identityOf: async () => ({ id: 'i1', publicKey: Buffer.alloc(33, 2) }) }))
+vi.mock('../../src/service/stellar/buy', () => ({ btcAddressOf: async (c: { btc?: string }) => c.btc ?? null }))
+vi.mock('../../src/service/stellar/locks', () => ({ assertNotLocked: async () => {} }))
+vi.mock('../../src/utils/ratelimit', () => ({ rateLimit: async () => {} }))
+const T = await import('../../../frontend/src/lib/solTx')
+const { SolWalletService } = await import('../../src/service/sol-wallet.service')
+
+const seed = new Uint8Array(32).fill(7)
+const me = Keypair.fromSeed(seed).publicKey
+const them = Keypair.fromSeed(new Uint8Array(32).fill(9)).publicKey
+const klyro = Keypair.fromSeed(new Uint8Array(32).fill(3)).publicKey
+const USDC = new PublicKey(T.SOL_USDC)
+const BLOCK = '14X9gUsKsAhkSGAugfANMeuJzEKFUofCBUGqLBr7EzhP'
+const info = (over: object = {}) => ({ address: me.toBase58(), lamports: '50000000', usdc: '9000000', blockhash: BLOCK, lastValidBlockHeight: 100, rent: { account: 329_600, token: 754_475 }, to: { address: them.toBase58(), exists: true, plain: true, usdcAccount: true }, klyroFee: null, ...over })
+const send = (i: ReturnType<typeof info>, asset: 'SOL' | 'USDC', units: bigint | null) => T.buildSol(seed, i, T.planSol(i, asset, units), them.toBase58())
+const bytes = (b64: string) => Transaction.from(Buffer.from(b64, 'base64'))
+const budget = (units: number) => [ComputeBudgetProgram.setComputeUnitLimit({ units }), ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 50_000 })]
+const same = (tx: string, want: Transaction) => {
+  want.feePayer = me
+  want.recentBlockhash = BLOCK
+  const got = bytes(tx)
+  expect(got.verifySignatures()).toBe(true)
+  const flat = (t: Transaction) => t.instructions.map((x) => ({ p: x.programId.toBase58(), d: Buffer.from(x.data).toString('hex'), k: x.keys.map((k) => k.pubkey.toBase58()) }))
+  expect(flat(got)).toEqual(flat(want))
+  // Who signs and what may change, for each account.
+  const roles = (t: Transaction) => { const m = t.compileMessage(); return Object.fromEntries(m.accountKeys.map((k, i) => [k.toBase58(), [m.isAccountSigner(i), m.isAccountWritable(i)]])) }
+  expect(roles(got)).toEqual(roles(want))
+}
+
+describe('the transaction the phone signs', () => {
+  it('is what Solana’s own library builds for SOL, with Klyro’s fee', () => {
+    const i = info({ klyroFee: { address: klyro.toBase58(), lamports: '70000' } })
+    same(send(i, 'SOL', 1_000_000n).tx, new Transaction().add(...budget(2_000), SystemProgram.transfer({ fromPubkey: me, toPubkey: them, lamports: 1_000_000 }), SystemProgram.transfer({ fromPubkey: me, toPubkey: klyro, lamports: 70_000 })))
+  })
+  it('and for USDC, opening the recipient’s account when there is none', () => {
+    const [mine, theirs] = [getAssociatedTokenAddressSync(USDC, me), getAssociatedTokenAddressSync(USDC, them)]
+    expect(T.usdcAccount(them.toBase58())).toBe(theirs.toBase58())
+    expect(usdcAccountOf(me.toBase58())).toBe(mine.toBase58())
+    same(send(info(), 'USDC', 2_500_000n).tx, new Transaction().add(...budget(90_000), createAssociatedTokenAccountIdempotentInstruction(me, theirs, them, USDC), createTransferCheckedInstruction(mine, USDC, theirs, me, 2_500_000n, 6)))
+  })
+  it('refuses another wallet’s key, a swapped recipient, a program and a token account', () => {
+    const i = info()
+    const plan = T.planSol(i, 'SOL', 1_000_000n)
+    expect(() => T.buildSol(new Uint8Array(32).fill(8), i, plan, them.toBase58())).toThrow(/does not open/)
+    expect(() => T.buildSol(seed, i, plan, klyro.toBase58())).toThrow(/address changed/)
+    expect(() => T.buildSol(seed, info({ to: { address: them.toBase58(), exists: true, plain: false, usdcAccount: false } }), plan, them.toBase58())).toThrow(/token account/)
+    expect(T.parseSolAddress(usdcAccountOf(them.toBase58()))).toBeNull()
+    expect(validSolAddress(usdcAccountOf(them.toBase58()))).toBe(false)
+    expect(validSolAddress('11111111111111111111111111111111')).toBe(false)
+  })
+})
+
+describe('what a send costs and leaves', () => {
+  it('sends everything down to nothing, but never strands an account below Solana’s least', () => {
+    const p = T.planSol(info(), 'SOL', null)
+    expect(p.units + p.network).toBe(50_000_000n)
+    expect(() => T.planSol(info(), 'SOL', 50_000_000n - T.networkFee('SOL') - 1n)).toThrow(/keep/)
+    expect(() => T.planSol(info(), 'SOL', 50_000_000n)).toThrow(/Not enough/)
+  })
+  it('a new address must get enough to exist', () => {
+    const fresh = info({ to: { address: them.toBase58(), exists: false, plain: true, usdcAccount: false } })
+    expect(() => T.planSol(fresh, 'SOL', 1_000n)).toThrow(/new/)
+    expect(T.planSol(fresh, 'USDC', 1n).opening).toBe(754_475n)
+  })
+  it('USDC needs SOL for the fee, and a fee above the cap is never signed', () => {
+    expect(() => T.planSol(info({ lamports: '1000' }), 'USDC', 1n)).toThrow(/paid in SOL/)
+    expect(() => T.planSol(info({ klyroFee: { address: klyro.toBase58(), lamports: '1000001' } }), 'SOL', 1n)).toThrow(/fee/)
+  })
+  it('reads typed amounts exactly', () => {
+    expect(T.toSolUnits('0.000000001', 'SOL')).toBe(1n)
+    expect(T.toSolUnits('1.0000001', 'USDC')).toBeNull()
+    expect(T.toSolUnits('0', 'SOL')).toBeNull()
+    expect(T.solText(1_050_000_000n)).toBe('1.05')
+  })
+})
+
+/** Solana, answering with what a test says. */
+function setup(over: { answer?: (method: string) => unknown; btc?: string; stored?: string | null } = {}) {
+  forgetSwitches()
+  let stored = over.stored ?? null
+  const asked: string[] = []
+  const ctx = {
+    btc: over.btc,
+    cfg: { SOL_WALLETS_ENABLED: true, BTC_WALLETS_ENABLED: true, STELLAR_NETWORK: 'mainnet', SOLANA_WALLET_RPC_URL: 'https://sol.test', EVM_FEE_MIN_USD: 0.01 },
+    log: { error() {}, warn() {} },
+    db: { query: async (sql: string, args: unknown[] = []) => (/insert into sol_wallets/.test(sql) ? ((stored ??= args[1] as string), { rows: [{ address: stored }] }) : /from sol_wallets/.test(sql) ? { rows: stored ? [{ address: stored }] : [] } : { rows: [] }) },
+    fetch: async (_u: string, o: { body: string }) => {
+      const { method } = JSON.parse(o.body)
+      asked.push(method)
+      const a = over.answer?.(method)
+      if (a === undefined) throw new Error('down')
+      return { ok: true, json: async () => a }
+    },
+  }
+  return { svc: new SolWalletService(ctx as never), ctx: ctx as never, asked }
+}
+
+describe('the server', () => {
+  it('keeps one address, only after the Bitcoin one, and never another', async () => {
+    await expect(setup().svc.register('C', me.toBase58())).rejects.toMatchObject({ code: 'no_btc_wallet' })
+    const { svc } = setup({ btc: 'bc1q' })
+    expect(await svc.register('C', me.toBase58())).toMatchObject({ address: me.toBase58(), balanceKnown: false })
+    await expect(svc.register('C', them.toBase58())).rejects.toMatchObject({ code: 'sol_address_set' })
+  })
+  it('passes on only a payment signed by this wallet', async () => {
+    const tx = send(info(), 'SOL', 1_000_000n)
+    expect(solPaymentId(tx.tx, me.toBase58())).toBe(tx.id)
+    expect(solPaymentId(tx.tx, them.toBase58())).toBeNull()
+    const broken = Buffer.from(tx.tx, 'base64')
+    broken[broken.length - 1]! ^= 1
+    expect(solPaymentId(broken.toString('base64'), me.toBase58())).toBeNull()
+    const other = setup({ stored: them.toBase58(), answer: () => ({ result: 'x' }) })
+    await expect(other.svc.broadcast('C', tx.tx)).rejects.toMatchObject({ code: 'sol_not_yours' })
+    expect(other.asked).toEqual([])
+  })
+  it('tells a refusal from no answer', async () => {
+    const { tx, id } = send(info(), 'SOL', 1_000_000n)
+    const on = (answer?: (m: string) => unknown) => setup({ stored: me.toBase58(), answer }).svc.broadcast('C', tx)
+    expect(await on(() => ({ result: id }))).toEqual({ id })
+    expect(await on(() => ({ error: { code: -32002, message: 'This transaction has already been processed' } }))).toEqual({ id })
+    await expect(on(() => ({ error: { code: -32002, message: 'insufficient lamports' } }))).rejects.toMatchObject({ code: 'sol_rejected', status: 422 })
+    await expect(on()).rejects.toMatchObject({ code: 'solana_unavailable' })
+  })
+  it('calls a payment expired only when it can never land', async () => {
+    const at = (status: unknown, height: number) => solStatus(setup({ answer: (m) => (m === 'getBlockHeight' ? { result: height } : { result: { value: [status] } }) }).ctx, 'x', 100)
+    expect(await at(null, 100)).toBe('pending')
+    expect(await at(null, 101)).toBe('expired')
+    expect(await at({ err: null, confirmationStatus: 'confirmed' }, 500)).toBe('done')
+    expect(await at({ err: null, confirmationStatus: 'processed' }, 500)).toBe('pending')
+    expect(await at({ err: { x: 1 }, confirmationStatus: 'confirmed' }, 1)).toBe('failed')
+  })
+})
+
+it('the seed comes from the Bitcoin key, the same way for ever', () => {
+  const s = T.solSeed(new Uint8Array(32).fill(1))
+  expect(T.solAddressOf(s)).toBe(Keypair.fromSeed(s).publicKey.toBase58())
+  // Changing this address would lock people out of their money.
+  expect(T.solAddressOf(s)).toBe('97NwQ4SWaFKgossHDfSev7z7djJZs7qGn29MvmzdSyAX')
+})

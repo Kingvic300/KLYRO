@@ -11,6 +11,7 @@ import { useStore } from '../lib/store'
 import { bridgeWait } from '../lib/wait'
 import { BtcPay, type BtcCoin } from './BtcPay'
 import { EvmPay } from './EvmPay'
+import { SolPay, type SolCoin } from './SolPay'
 import { AmountPad } from './Money'
 import type { FarCoin } from './PayFrom'
 import { Busy, Spin } from './Spin'
@@ -31,6 +32,7 @@ interface Props {
   /** On Base, Monad, Ethereum or Sui. */
   far?: FarCoin
   btc: BtcCoin | null
+  solana?: SolCoin
   bank: { bankCode: string; accountNumber: string; label: string } | null
   bankWhy: string | null
   opts: { rate: number | null; feeBps: number; feeMinUsdc?: number }
@@ -39,7 +41,7 @@ interface Props {
   onSent: (orderId: string) => void
 }
 
-export function CashOutCoin({ symbol, balance, far, btc, bank, bankWhy, opts, onSwapped, onSent }: Props) {
+export function CashOutCoin({ symbol, balance, far, btc, solana, bank, bankWhy, opts, onSwapped, onSent }: Props) {
   const wallet = myAddress()!
   const browserKey = useStore((s) => (s.account?.passkey ?? s.stellarPasskey)?.kind === 'browser')
   const [amount, setAmount] = useState('')
@@ -47,11 +49,11 @@ export function CashOutCoin({ symbol, balance, far, btc, bank, bankWhy, opts, on
   const [open, setOpen] = useState<{ id: string; to: string; least: number; about: number } | null>(null)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
-  const elsewhere = !!far || !!btc
-  const decimals = btc ? 8 : far ? Math.min(far.source.decimals, 9) : 7
-  const most = btc ? balance : maxSpend(balance, symbol, far?.where)
+  const elsewhere = !!far || !!btc || !!solana
+  const decimals = btc ? 8 : solana ? (solana.asset === 'SOL' ? 9 : 6) : far ? Math.min(far.source.decimals, 9) : 7
+  const most = btc ? balance : solana ? solana.most : maxSpend(balance, symbol, far?.where)
   const ok = new RegExp(`^\\d{1,12}(\\.\\d{1,${decimals}})?$`).test(amount) && Number(amount) > 0 && Number(amount) <= Number(most)
-  const from: CashoutFrom | null = far ? { chain: far.source.chain, asset: symbol, amount, refundTo: far.from } : btc ? { chain: 'btc', asset: 'BTC', amount, refundTo: btc.address } : null
+  const from: CashoutFrom | null = far ? { chain: far.source.chain, asset: symbol, amount, refundTo: far.from } : btc ? { chain: 'btc', asset: 'BTC', amount, refundTo: btc.address } : solana ? { chain: 'sol', asset: solana.asset, amount, refundTo: solana.address } : null
   /** Whole naira that `usdc` pays after Klyro's fee. */
   const pays = (usdc: number) => Math.floor(Math.min(usdc / (1 + opts.feeBps / 10_000), usdc - cashoutFeeOf(0, opts)) * (opts.rate ?? 0))
 
@@ -85,8 +87,10 @@ export function CashOutCoin({ symbol, balance, far, btc, bank, bankWhy, opts, on
       if (from) {
         const { order, deposit } = await cashout.createAny(wallet, { bankCode: bank.bankCode, accountNumber: bank.accountNumber, from })
         // What came back must be this cash-out: this coin, this amount, this bank account, and refunds to this wallet.
-        const shape = btc ? /^(bc1|[13])[0-9A-Za-z]{20,90}$/ : far!.network ? /^0x[0-9a-fA-F]{40}$/ : /^0x[0-9a-fA-F]{64}$/
-        if (order.from?.refundTo.toLowerCase() !== from.refundTo.toLowerCase() || deposit.chain !== from.chain || deposit.asset !== symbol || Number(deposit.amount) !== Number(amount) || deposit.memo || !shape.test(deposit.address) || order.bank.accountLast4 !== bank.accountNumber.slice(-4))
+        const shape = btc ? /^(bc1|[13])[0-9A-Za-z]{20,90}$/ : solana ? /^[1-9A-HJ-NP-Za-km-z]{32,44}$/ : far!.network ? /^0x[0-9a-fA-F]{40}$/ : /^0x[0-9a-fA-F]{64}$/
+        // Solana's addresses tell capitals from small letters; the others do not.
+        const same = solana ? order.from?.refundTo === from.refundTo : order.from?.refundTo.toLowerCase() === from.refundTo.toLowerCase()
+        if (!same || deposit.chain !== from.chain || deposit.asset !== symbol || Number(deposit.amount) !== Number(amount) || deposit.memo || !shape.test(deposit.address) || order.bank.accountLast4 !== bank.accountNumber.slice(-4))
           throw new Error('The quote did not match this cash-out. Nothing was sent.')
         setOpen({ id: order.id, to: deposit.address, about: Number(order.amountNgn), least: price && !(price instanceof Error) ? price.least : 0 })
         return
@@ -113,6 +117,7 @@ export function CashOutCoin({ symbol, balance, far, btc, bank, bankWhy, opts, on
     }
     const props = { to: open.to, amount, onCancel: cancel, onSent: () => onSent(open.id) }
     if (btc) return <BtcPay {...props} from={btc.address} forWhom={what} />
+    if (solana) return <SolPay {...props} from={solana.address} asset={solana.asset} forWhom={what} />
     if (far!.network) return <EvmPay {...props} network={far!.network} asset={symbol === 'USDC' ? 'USDC' : 'native'} forWhom={what} />
     return (
       <div className="space-y-3">

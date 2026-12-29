@@ -99,6 +99,14 @@ const Env = z.object({
   BTC_API_URL: z.string().url().default('https://mempool.space/api'),
   /** Klyro's fee on a Bitcoin send, paid to this address (bc1q…) in the same transaction. Unset: no fee. An address only, never a key. */
   BTC_FEE_ADDRESS: z.string().optional(),
+  /**
+   * SOL and USDC on Solana in the wallet, at an address the phone works out from the Bitcoin key (so BTC_WALLETS_ENABLED too).
+   * People pay Solana's fee with their own SOL: Klyro fronts nothing.
+   */
+  SOL_WALLETS_ENABLED: bool.default(false),
+  SOLANA_WALLET_RPC_URL: z.string().url().default('https://api.mainnet-beta.solana.com'),
+  /** Klyro's fee on a Solana send, EVM_FEE_MIN_USD in SOL, paid to this wallet in the same transaction. It must already hold SOL. Unset: no fee. */
+  SOL_FEE_ADDRESS: z.string().optional(),
   BTC_FEE_BPS: int.max(100).default(30),
   /** The least of it, in satoshis. The network refuses outputs under 546. */
   BTC_FEE_MIN_SATS: int.min(546).max(5000).default(546),

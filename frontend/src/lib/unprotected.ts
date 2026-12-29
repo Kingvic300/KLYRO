@@ -7,6 +7,8 @@ type Known = {
   sats: number
   sui: { balances: Record<string, string>; code?: string | null; plan: { guardians: string[] } } | null
   stellar: Record<string, string> | null
+  /** On the wallet's own Solana address. Its key comes from the Bitcoin one, so a code that covers Bitcoin covers it. */
+  solana?: Record<string, number> | null
 }
 
 /** The money that would be lost with every device: where it is, and how much of each coin. What could not be read is left out. */
@@ -26,6 +28,7 @@ export function unprotected(c: Known, gnot = 0): { networks: string[]; holdings:
   }
   if (c.sui && !c.sui.plan.guardians.length && !(c.sui.code && c.sui.code === c.code?.sui)) add('Sui', c.sui.balances)
   if (!c.code?.btc) add('Bitcoin', { BTC: c.sats / 1e8 })
+  if (!c.code?.btc && c.solana) add('Solana', c.solana)
   if (!c.code?.gno) add('Gno.land', { GNOT: gnot })
   return { networks, holdings }
 }

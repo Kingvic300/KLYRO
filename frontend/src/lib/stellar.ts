@@ -1020,6 +1020,23 @@ export const btc = {
   broadcast: (address: string, hex: string, order?: string) => call<{ txid: string }>('POST', `/v1/stellar/accounts/${address}/btc/broadcast`, { hex, ...(order ? { order } : {}) }, true),
 }
 
+/** The wallet's own Solana account. Klyro holds no key: the phone signs (lib/sol.ts). Amounts are whole units, as text. */
+export interface SolWallet {
+  enabled: boolean
+  reason?: string
+  address: string | null
+  sol: string
+  usdc: string
+  balanceKnown?: boolean
+}
+export const sol = {
+  get: (wallet: string) => call<SolWallet>('GET', `/v1/stellar/accounts/${wallet}/sol`, undefined, true),
+  register: (wallet: string, address: string) => call<SolWallet>('PUT', `/v1/stellar/accounts/${wallet}/sol`, { address }, true),
+  sendInfo: (wallet: string, to: string) => call<import('./solTx').SolInfo>('GET', `/v1/stellar/accounts/${wallet}/sol/send-info?to=${encodeURIComponent(to)}`, undefined, true),
+  broadcast: (wallet: string, tx: string) => call<{ id: string }>('POST', `/v1/stellar/accounts/${wallet}/sol/broadcast`, { tx }, true),
+  status: (id: string, lastValid: number) => call<{ state: 'pending' | 'done' | 'failed' | 'expired' }>('GET', `/v1/solana/tx/${id}?lastValid=${lastValid}`),
+}
+
 /** Buy any token with naira (₦ → Linq → USDC → NEAR Intents → your account there). */
 export const buy = {
   options: (address: string) => call<{ enabled: boolean; reason?: string; minNgn?: number; maxNgn?: number; destinations: BuyDestination[] }>('GET', `/v1/stellar/accounts/${address}/buy/options`, undefined, true),

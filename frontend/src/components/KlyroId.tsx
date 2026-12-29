@@ -181,7 +181,7 @@ export function NetworkList({ networks, onToggle, busy }: { networks: MyNetwork[
             {n.state === 'ready' && n.address ? (
               <CopyText value={n.address} display={short(n.address)} className="mt-0.5 text-xs" />
             ) : n.state === 'not_set_up' ? (
-              <Link to={`/app/receive?net=${n.id === 'bitcoin' ? 'btc' : n.id}`} className="text-xs font-medium underline underline-offset-2">
+              <Link to={`/app/receive?net=${n.id === 'bitcoin' ? 'btc' : n.id === 'solana' ? 'sol' : n.id}`} className="text-xs font-medium underline underline-offset-2">
                 Set up your {n.name} address
               </Link>
             ) : (

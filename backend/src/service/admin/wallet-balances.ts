@@ -94,9 +94,9 @@ export async function walletBalances(ctx: Ctx, wallet: string): Promise<ChainHol
     return (own.length ? own : [{ address: null }]).map((o) => ({ chain: a.chain, network: a.network, name: a.profile.name, address: o.address as string | null }))
   })
   for (const n of evmNets(ctx)) rows.push({ chain: 'evm', network: n.id, name: n.name, address: evmAddress })
-  const { rows: phone } = await ctx.db.query<{ btc: string | null; gno: string | null }>(
-    'select (select address from btc_wallets where identity_id = $1) as btc, (select address from gno_wallets where identity_id = $1) as gno', [first?.id ?? null])
-  rows.push({ chain: 'bitcoin', network: 'mainnet', name: 'Bitcoin', address: phone[0]?.btc ?? null }, { chain: 'gno', network: 'mainnet', name: 'Gno.land', address: phone[0]?.gno ?? null })
+  const { rows: phone } = await ctx.db.query<{ btc: string | null; gno: string | null; sol: string | null }>(
+    'select (select address from btc_wallets where identity_id = $1) as btc, (select address from gno_wallets where identity_id = $1) as gno, (select address from sol_wallets where identity_id = $1) as sol', [first?.id ?? null])
+  rows.push({ chain: 'bitcoin', network: 'mainnet', name: 'Bitcoin', address: phone[0]?.btc ?? null }, { chain: 'gno', network: 'mainnet', name: 'Gno.land', address: phone[0]?.gno ?? null }, { chain: 'solana', network: 'mainnet', name: 'Solana', address: phone[0]?.sol ?? null })
   for (const l of linked) {
     if (l.chain === 'evm' || DIRECT.includes(l.chain) || rows.some((r) => r.chain === l.chain && r.address === l.address)) continue
     const a = all.find((x) => x.chain === l.chain && x.network === l.network)

@@ -22,6 +22,7 @@ import { assertWalletSigned, proofFields } from './passkey-vault.service'
 import { event } from './stellar/events'
 import { pushTo } from './stellar/push'
 import { assertNotLocked } from './stellar/locks'
+import { SolWalletService } from './sol-wallet.service'
 import { byCode, prepareByCode, submitByCode } from './sui/code'
 
 const vaultId = z.string().regex(/^[0-9a-f]{64}$/)
@@ -41,6 +42,7 @@ export class RecoveryCodeService {
     @InjectCtx() private readonly ctx: Ctx,
     @Inject(EvmWalletService) private readonly evm: EvmWalletService,
     @Inject(BuyService) private readonly buy: BuyService,
+    @Inject(SolWalletService) private readonly sol: SolWalletService,
   ) {}
 
   async get(wallet: string) {
@@ -119,6 +121,18 @@ export class RecoveryCodeService {
     const n = this.ctx.cfg.SUI_KEEP_ADDRESS ? suiNet(this.ctx) : null
     if (!n) throw unavailable('Recovery codes are not switched on for Sui yet.', 'not_configured')
     return n
+  }
+
+  /** Solana's key comes from the Bitcoin key, so a code that holds that one opens it too. */
+  async solInfo(body: Reader) {
+    const { id, to } = body(z.object({ id: vaultId, to: z.string().max(44).optional() }))
+    // Klyro takes no fee on money being rescued.
+    return { ...(await this.sol.sendInfo((await this.byId(id)).wallet, to)), klyroFee: null }
+  }
+
+  async solBroadcast(body: Reader) {
+    const { id, tx } = body(z.object({ id: vaultId, tx: z.string().max(2000) }))
+    return this.sol.broadcast((await this.byId(id)).wallet, tx)
   }
 
   async btcInfo(body: Reader) {

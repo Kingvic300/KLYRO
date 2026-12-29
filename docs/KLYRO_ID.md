@@ -63,7 +63,7 @@ An ID offers a network only when Klyro runs a wallet there that can also spend, 
 | Ethereum, Arbitrum, Optimism, Polygon, Avalanche | Listed in `EVM_WALLET_NETWORKS` | Fund the paymaster on that chain first: [EVM_MORE_CHAINS.md](EVM_MORE_CHAINS.md) |
 | Sui, Starknet | Configured on the server, and the wallet has an account there | |
 | Bitcoin, Gno.land | Switched on, and the person has made the address on their device | |
-| Solana | Never, today | Klyro holds no Solana account for anyone in production; it only watches balances. It needs an account the passkey controls (the program in `contracts/programs/klyro` is on devnet only) with sponsored fees, then one entry in `networks.ts` |
+| Solana (SOL and USDC) | `SOL_WALLETS_ENABLED` is on, and the person has made the address on their phone | The person pays Solana's fee with their own SOL. The program in `contracts/programs/klyro` is not used |
 
 A new network is one entry in `idNetworks()`: its assets, how to read the wallet's address, and how to check the format.
 

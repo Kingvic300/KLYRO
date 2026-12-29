@@ -2,6 +2,7 @@
 import { sha256 } from '@noble/hashes/sha2.js'
 import { hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js'
 import { fromB64url } from './bytes'
+import type { SolInfo } from './solTx'
 import { signChallenge } from './passkey'
 import { evmOwnerOf, joinHalves, readCode, readHalf, seal, signSuiWithCode, signWithCode, suiOwnerOf, unseal, vaultId, type Vault } from './recoveryKey'
 import { assertionWire, call, checkSuiBytes, evmWallet, isWalletSuiAccount, myAddress, myPasskey, rememberSuiCode, passkeyOwners, StellarError, type EvmAsset, type EvmNetwork, type EvmPrepared } from './stellar'
@@ -173,6 +174,8 @@ export const byCode = {
     return post<{ digest: string; explorer: string }>('sui/submit', { id: p.id, signature: signSuiWithCode(secret, challenge) })
   },
   btcInfo: (secret: Uint8Array) => post<{ address: string; utxos: { txid: string; vout: number; value: number; confirmed: boolean }[]; fees: { fast: number; normal: number; slow: number; min: number } }>('btc/info', { id: vaultId(secret) }),
+  solInfo: (secret: Uint8Array, to?: string) => post<SolInfo>('sol/info', { id: vaultId(secret), ...(to ? { to } : {}) }),
+  solBroadcast: (secret: Uint8Array, tx: string) => post<{ id: string }>('sol/broadcast', { id: vaultId(secret), tx }),
   btcBroadcast: (secret: Uint8Array, hex: string) => post<{ txid: string }>('btc/broadcast', { id: vaultId(secret), hex }),
 }
 

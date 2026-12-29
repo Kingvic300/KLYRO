@@ -211,6 +211,7 @@ function Covered({ home, onMake, reload }: { home: Home; onMake: () => void; rel
           {lines}
           {suiLine()}
           {code && home.btc && <Line network="Bitcoin" name="Bitcoin" note={code.btc ? 'Covered' : 'Not in this code'} ok={code.btc} />}
+          {code && home.solana && <Line network="Solana" name="Solana" note={code.btc ? 'Covered, with Bitcoin' : 'Not in this code'} ok={code.btc} />}
           {code && home.gno && <Line network="Gno" name="Gno.land" note={code.gno ? 'Covered' : 'Not in this code'} ok={code.gno} />}
         </ul>
       )}

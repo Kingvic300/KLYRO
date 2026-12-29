@@ -10,8 +10,9 @@ import { ids } from '../../lib/ids'
 import { useStarknetState } from '../../components/StarknetState'
 import { useSuiHome } from '../../components/SuiSend'
 import { PageHead, Panel, Segmented, SkeletonPanel } from '../../components/ui'
-import { btc, evmWallet, myAddress, receiveCrypto, type EvmNetwork, type ReceiveSource } from '../../lib/stellar'
+import { btc, sol, evmWallet, myAddress, receiveCrypto, type EvmNetwork, type ReceiveSource } from '../../lib/stellar'
 import { ReceiveFlow } from './CrossChain'
+import { SolanaCard } from '../../components/SolanaCard'
 import { BitcoinCard } from './Bitcoin'
 import { AskAmount, ChainReceive, MoneyIn, StarknetReceive, StellarDeposit } from './ReceiveStellar'
 
@@ -109,6 +110,10 @@ function FromWallet() {
   useEffect(() => {
     if (me) btc.get(me).then((w) => (setBtcOn(w.enabled), setBtcAddress(w.enabled ? (w.address ?? '') : '')), () => {})
   }, [me])
+  const [solana, setSolana] = useState<{ on: boolean; address: string | null }>({ on: false, address: null })
+  useEffect(() => {
+    if (me) sol.get(me).then((w) => setSolana({ on: w.enabled, address: w.address }), () => {})
+  }, [me])
   // Ethereum, Base and Monad: one wallet address on all three, with each network's own coin and USDC.
   const [evm, setEvm] = useState<{ address: string; networks: EvmNetwork[] } | null>(null)
   useEffect(() => {
@@ -132,6 +137,7 @@ function FromWallet() {
     ...(evm ? evm.networks.flatMap((n) => [{ id: `evm:${n.id}:native`, symbol: n.native, network: n.name, direct: true }, { id: `evm:${n.id}:usdc`, symbol: 'USDC', network: n.name, direct: true }]) : []),
     { id: 'gno', symbol: 'GNOT', network: 'Gno', direct: true },
     ...(btcOn ? [{ id: 'btc', symbol: 'BTC', network: 'Bitcoin', direct: true }] : []),
+    ...(solana.on ? ['SOL', 'USDC'].map((symbol) => ({ id: 'sol', symbol, network: 'Solana', direct: true })) : []),
   ]
   const routes = [
     ...own,
@@ -140,7 +146,7 @@ function FromWallet() {
   ]
 
   // ?net=sui (from the wallet menu) opens that network once it has loaded; USDC is on all three.
-  const [coin, setCoin] = useState(params.get('net') === 'btc' ? 'BTC' : params.get('net') === 'gno' ? 'GNOT' : 'USDC')
+  const [coin, setCoin] = useState(params.get('net') === 'btc' ? 'BTC' : params.get('net') === 'gno' ? 'GNOT' : params.get('net') === 'sol' ? 'SOL' : 'USDC')
   const [pick, setPick] = useState(params.get('net') ?? 'stellar')
   const onCoin = routes.filter((r) => r.symbol === coin)
   const chosen = onCoin.find((r) => r.id === pick) ?? onCoin[0]
@@ -154,6 +160,7 @@ function FromWallet() {
           ...(suiAddress ? [{ network: 'Sui', address: suiAddress, takes: 'USDC and SUI' }] : []),
           ...(sn ? [{ network: 'Starknet', address: sn.address, takes: 'USDC, STRK and ETH' }] : []),
           ...(btcAddress ? [{ network: 'Bitcoin', address: btcAddress, takes: 'BTC' }] : []),
+          ...(solana.address ? [{ network: 'Solana', address: solana.address, takes: 'SOL and USDC' }] : []),
         ]}
       />
       <CoinNetwork routes={routes} coin={coin} chosen={chosen} onChange={(c, id) => (setCoin(c), setPick(id))} directNote="Your own address there" />
@@ -166,6 +173,8 @@ function FromWallet() {
         <ChainReceive chain={chosen.network} address={chosen.network === 'Injective' ? injFromEvm(evm.address) : evm.address} also={chosen.network === 'Injective' ? evm.address : undefined} assets={[evm.networks.find((n) => n.name === chosen.network)?.native ?? chosen.symbol, 'USDC']} others={evm.networks.filter((n) => n.name !== chosen.network).map((n) => n.name).join(', ')} />
       ) : chosen.id === 'btc' && btcOn ? (
         <BitcoinCard />
+      ) : chosen.id === 'sol' && solana.on ? (
+        <SolanaCard />
       ) : chosen.id === 'gno' ? (
         <Suspense fallback={<SkeletonPanel />}>
           <GnoCard />

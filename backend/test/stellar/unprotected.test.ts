@@ -20,6 +20,13 @@ describe('money nothing would bring back', () => {
     expect(unprotected(known({ evm: null, sui: { balances: { SUI: '3' }, code: null, plan: { ...plan, guardians: ['g'] } } }))).toEqual({ networks: [], holdings: {} })
   })
 
+  it('counts Solana with Bitcoin: one key opens both', () => {
+    const solana = { SOL: 0.5, USDC: 2 }
+    expect(unprotected(known({ evm: null, solana }))).toEqual({ networks: ['Solana'], holdings: { SOL: 0.5, USDC: 2 } })
+    expect(unprotected(known({ evm: null, solana, code: CODE }))).toEqual({ networks: [], holdings: {} })
+    expect(unprotected(known({ evm: null, solana: null }))).toEqual({ networks: [], holdings: {} })
+  })
+
   it('says nothing about a network it could not read', () => {
     expect(unprotected(known({ evm: { networks: [{ id: 'base', ...at(null, { USDC: '12' }, 'down') }] }, stellar: null, guarded: false }))).toEqual({ networks: [], holdings: {} })
   })

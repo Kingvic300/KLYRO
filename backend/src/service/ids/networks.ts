@@ -9,11 +9,13 @@ import { getAddress, isAddress } from 'viem'
 import type { Ctx } from '../../configuration/context'
 import { btcOff, validBtcAddress } from '../../gateway/btc'
 import { evmNets, sponsor, walletAddressOf } from '../../gateway/evm-wallet'
+import { SOL_USDC, solOff, validSolAddress } from '../../gateway/solana-wallet'
 import { suiNet } from '../../gateway/sui'
 import { switches } from '../../chains/switches'
 import { isGnoAddress } from '../gno-gas.service'
 import { gnoAddressOf } from '../gno-wallet.service'
 import { identityOf } from '../identity.service'
+import { solAddressOf } from '../sol-wallet.service'
 import { USDC_ISSUER } from '../stellar/bridge-in'
 import { btcAddressOf } from '../stellar/buy'
 import { stellarNet } from '../stellar/net'
@@ -76,6 +78,20 @@ export function idNetworks(ctx: Ctx): IdNetwork[] {
         return who ? btcAddressOf(c, who.id) : null
       },
       valid: validBtcAddress,
+    })
+  if (!solOff(ctx))
+    out.push({
+      id: 'solana',
+      name: 'Solana',
+      assets: ['USDC', 'SOL'],
+      addressType: 'account',
+      switchKey: 'solana:mainnet',
+      tokens: { USDC: SOL_USDC },
+      address: async (c, w) => {
+        const who = await identityOf(c, w)
+        return who ? solAddressOf(c, who.id) : null
+      },
+      valid: validSolAddress,
     })
   if (ctx.cfg.STELLAR_NETWORK === 'mainnet')
     out.push({

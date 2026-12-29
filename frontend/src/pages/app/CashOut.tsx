@@ -7,6 +7,7 @@ import { CashOutCoin, CashOutProgress } from '../../components/CashOutCoin'
 import { useFarCoins } from '../../components/PayFrom'
 import { FromChips } from '../../components/SendCard'
 import { useBtcCoin } from '../../components/BtcPay'
+import { useSolCoins } from '../../components/SolPay'
 import { reviewStellarLater } from '../../components/StellarReview'
 import { useStellarState } from '../../components/StellarGate'
 import { Button, Field, Panel, Skeleton, SkeletonPanel } from '../../components/ui'
@@ -57,6 +58,7 @@ export function CashOutFlow({
   const [following, setFollowing] = useState<string | null>(null)
   const far = useFarCoins()
   const btcCoin = useBtcCoin()
+  const onSolana = useSolCoins()
   useEffect(() => {
     cashout.options().then((o) => setOpts(embedded ? { ...o, feeMinUsdc: 0 } : o), () => setOpts({ enabled: false, reason: 'The Klyro server is not reachable.', banks: [], rate: null, feeBps: 0 }))
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -114,6 +116,7 @@ export function CashOutFlow({
         ...(Number(xlmHeld) > 0.2 ? [{ key: 'xlm', symbol: 'XLM', network: 'Stellar', balance: xlmHeld }] : []),
         ...far.coins.map((c) => ({ key: c.key, symbol: c.symbol, network: c.chainName, balance: c.balance })),
         ...(btcCoin ? [{ key: 'btc', symbol: 'BTC', network: 'Bitcoin', balance: btcCoin.balance }] : []),
+        ...onSolana.map((c) => ({ key: `solana-${c.asset}`, symbol: c.asset, network: 'Solana', balance: c.balance })),
         ...(far.inj ? [{ key: 'inj', symbol: 'INJ', network: 'Injective', balance: far.inj.balance }] : []),
       ]
   const others = coins.length > 0
@@ -206,6 +209,7 @@ export function CashOutFlow({
               balance={coin.balance}
               far={far.coins.find((c) => c.key === coin.key)}
               btc={coin.key === 'btc' ? btcCoin : null}
+              solana={onSolana.find((c) => `solana-${c.asset}` === coin.key)}
               bank={bankWhy ? null : { bankCode, accountNumber: account, label: `${opts.banks.find((b) => b.code === bankCode)?.name ?? 'your bank'} ••${account.slice(-4)}` }}
               bankWhy={bankWhy}
               opts={opts}

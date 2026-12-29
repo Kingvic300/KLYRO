@@ -19,7 +19,9 @@ import { GNO } from '../lib/gno'
 import { FEE, gnoAddressOf, gnoBalance, gnoSend, gnotText, isGnoAddress } from '../lib/gnoChain'
 import { byCode, openVault, secretFrom, type CodeNetwork, type CodeSui } from '../lib/recoveryCode'
 import type { Vault } from '../lib/recoveryKey'
-import { evmWallet, type EvmAsset, type EvmNetwork } from '../lib/stellar'
+import { deliver } from '../lib/sol'
+import { buildSol, parseSolAddress, planSol, SOL_DECIMALS, solSeed, solText, unitsText, type SolAsset, type SolInfo } from '../lib/solTx'
+import { evmWallet, StellarError, type EvmAsset, type EvmNetwork } from '../lib/stellar'
 
 const SATS = 100_000_000
 const btcText = (sats: number) => (sats / SATS).toFixed(8).replace(/0+$/, '').replace(/\.$/, '')
@@ -71,7 +73,7 @@ export default function RecoverWithCode() {
       </div>
       <div>
         <h1 className="font-display text-3xl font-semibold">Use your recovery code</h1>
-        <p className="mt-2 text-sm text-dim">It opens your money on Base, Monad, Injective, Bitcoin and Gno.land. Type the whole code, or your half if Klyro guards the other. For a half, recover your Klyro account on this device first.</p>
+        <p className="mt-2 text-sm text-dim">It opens your money on Base, Monad, Injective, Bitcoin, Solana and Gno.land. Type the whole code, or your half if Klyro guards the other. For a half, recover your Klyro account on this device first.</p>
       </div>
       {open ? (
         <Money open={open} secret={() => secret.current!} />
@@ -95,6 +97,7 @@ function Money({ open, secret }: { open: Opened; secret: () => Uint8Array }) {
   const [networks, setNetworks] = useState(open.networks)
   const [suis, setSuis] = useState(open.sui)
   const [coin, setCoin] = useState<Awaited<ReturnType<typeof byCode.btcInfo>> | null>(null)
+  const [solana, setSolana] = useState<SolInfo | null>(null)
   const [ugnot, setUgnot] = useState<number | null>(null)
   const [error, setError] = useState('')
   const [review, setReview] = useState<Review | null>(null)
@@ -103,6 +106,8 @@ function Money({ open, secret }: { open: Opened; secret: () => Uint8Array }) {
 
   const load = () => {
     if (vault.btc) byCode.btcInfo(secret()).then(setCoin, (e: Error) => setError(e.message))
+    // Most wallets have no Solana account: only a real failure is worth a word.
+    if (vault.btc) byCode.solInfo(secret()).then(setSolana, (e: Error) => !(e instanceof StellarError && ['no_sol_wallet', 'sol_off'].includes(e.code)) && setError('Solana could not be read right now.'))
     if (gnoFrom) gnoBalance(GNO, gnoFrom).then(setUgnot, () => setError('Gno.land could not be read right now.'))
   }
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -205,6 +210,30 @@ function Money({ open, secret }: { open: Opened; secret: () => Uint8Array }) {
         },
       }
     })
+  const moveSol = (asset: SolAsset, to: string) =>
+    prepare(async () => {
+      const first = planSol(await byCode.solInfo(secret(), to), asset, null)
+      return {
+        title: `Move all your ${asset} on Solana`, symbol: asset, network: 'Solana',
+        lines: [['To', to], ['They receive', `${unitsText(first.units, SOL_DECIMALS[asset])} ${asset}`], ['Network fee', `${solText(first.network + first.opening)} SOL`], ...(first.klyro ? [['Klyro fee', `${solText(first.klyro)} SOL`] as [string, string]] : [])],
+        note: 'On Solana. This cannot be undone.',
+        run: async () => {
+          const info = await byCode.solInfo(secret(), to)
+          const plan = planSol(info, asset, first.units)
+          if (plan.network + plan.opening + plan.klyro > first.network + first.opening + first.klyro) throw new Error('The fee changed. Review it again.')
+          const key = hexToBytes(vault.btc!)
+          const seed = solSeed(key)
+          key.fill(0)
+          try {
+            const built = buildSol(seed, info, plan, to)
+            const state = await deliver(built, info, (tx) => byCode.solBroadcast(secret(), tx))
+            return state === 'done' ? built.id : `Not confirmed yet. Check ${built.id} before trying again.`
+          } finally {
+            seed.fill(0)
+          }
+        },
+      }
+    })
   const moveGno = (to: string) =>
     prepare(async () => {
       const amount = ugnot! - FEE.send
@@ -267,6 +296,16 @@ function Money({ open, secret }: { open: Opened; secret: () => Uint8Array }) {
           <div className="space-y-3 p-5">
             <MoveOut symbol="BTC" network="Bitcoin" amount={btcText(sats) || '0'} empty={!sats} valid={(a) => !!parseBtcAddress(a)} placeholder="bc1…" busy={busy} onGo={moveBtc} />
             {waiting > 0 && <p className="text-xs text-dim">{btcText(waiting)} BTC more is waiting for confirmation. Move it later with this code.</p>}
+          </div>
+        </Panel>
+      )}
+      {solana && (
+        <Panel label="Solana" aside={<NetworkLogo network="Solana" className="size-5" />}>
+          <div className="space-y-5 p-5">
+            {/* USDC first: its fee is paid in SOL. */}
+            <MoveOut symbol="USDC" network="Solana" amount={unitsText(BigInt(solana.usdc), 6)} empty={solana.usdc === '0'} valid={(a) => !!parseSolAddress(a)} placeholder="Solana address" busy={busy} onGo={(to) => moveSol('USDC', to)} />
+            <MoveOut symbol="SOL" network="Solana" amount={solText(solana.lamports)} empty={solana.lamports === '0'} valid={(a) => !!parseSolAddress(a)} placeholder="Solana address" busy={busy} onGo={(to) => moveSol('SOL', to)} />
+            {solana.usdc !== '0' && <p className="text-xs text-dim">Move the USDC first: its fee is paid in SOL.</p>}
           </div>
         </Panel>
       )}
