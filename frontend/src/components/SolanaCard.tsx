@@ -38,6 +38,30 @@ export function SolanaCard({ onMade }: { onMade?: () => void } = {}) {
     const t = setInterval(() => !document.hidden && load(), 20_000)
     return () => clearInterval(t)
   }, [w?.address, load])
+  // On a computer the wallet is made on the phone that scanned the code: watch for it, then carry on here.
+  const waiting = !!w?.enabled && !w.address && !device.ok
+  useEffect(() => {
+    if (!waiting) return
+    let live = true
+    const look = () =>
+      !document.hidden &&
+      sol.get(wallet).then((r) => {
+        if (!live || !r.address) return
+        live = false
+        rememberOwnSolana(wallet, r.address)
+        setW(r)
+        toast.success('Solana wallet ready', 'Made on your phone.')
+        onMade?.()
+      }, () => {})
+    const t = setInterval(look, 4_000)
+    document.addEventListener('visibilitychange', look)
+    return () => {
+      live = false
+      clearInterval(t)
+      document.removeEventListener('visibilitychange', look)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waiting, wallet])
 
   const make = async () => {
     setBusy(true)
@@ -69,7 +93,10 @@ export function SolanaCard({ onMade }: { onMade?: () => void } = {}) {
           {!device.ok ? (
             <div className="flex flex-col items-center gap-3 sm:flex-row sm:gap-5">
               <QrCode url={`${location.origin}/app/receive?net=sol`} scanLine={false} />
-              <p className="text-sm text-dim">The Solana wallet is made on a phone or tablet. Scan this with your phone camera to do it there.</p>
+              <div className="space-y-2 text-sm text-dim">
+                <p>Scan this with your phone camera. On the phone, sign in to this same account and tap Make my Solana wallet.</p>
+                <p className="flex items-center gap-2"><Spin className="size-4" /> Waiting for your phone. This page moves on by itself.</p>
+              </div>
             </div>
           ) : (
             <Button variant="primary" className="w-full" disabled={busy} onClick={make}>
