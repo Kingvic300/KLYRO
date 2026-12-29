@@ -377,7 +377,7 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
         <p className="text-sm text-dim">Pay from any Nigerian bank. Pick what you want: dollars, or another token delivered straight to your wallet on its network.</p>
         <Field label="You pay" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} suffix="NGN" />
         <div className="flex flex-wrap gap-2">
-          {[5_000, 20_000, 50_000, 100_000, 500_000, 1_000_000].filter((x) => x <= opts.maxNgn).map((x) => (
+          {[2_000, 5_000, 20_000, 50_000, 100_000, 500_000, 1_000_000].filter((x) => x <= opts.maxNgn).map((x) => (
             <button key={x} onClick={() => setAmount(String(x))} className="rounded-full border border-line px-3 py-1 text-xs hover:border-line-strong">
               {naira(x)}
             </button>
