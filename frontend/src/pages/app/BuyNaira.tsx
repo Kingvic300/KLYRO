@@ -13,6 +13,7 @@ import { DatePicker } from '../../components/DatePicker'
 import { Select } from '../../components/Select'
 import { Busy, Spin } from '../../components/Spin'
 import { injectiveAddress } from '../../lib/injective'
+import { toTransfer, type PartnerFee } from '../../lib/amount'
 import { BuyElsewhere } from '../../components/BuyElsewhere'
 import { SolanaCard } from '../../components/SolanaCard'
 
@@ -286,7 +287,7 @@ const USDC = 'usdc'
 /** SOL, for someone who has no Solana wallet yet: choosing it makes one first. */
 const MAKE_SOL = 'make-sol'
 
-function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { rate: number | null; feeBps: number; minNgn: number; maxNgn: number }; onOrder: () => void; onRetry: () => void }) {
+function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { rate: number | null; partnerFee?: PartnerFee; feeBps: number; minNgn: number; maxNgn: number }; onOrder: () => void; onRetry: () => void }) {
   const [amount, setAmount] = useState('')
   const [busy, setBusy] = useState(false)
   const [tried, setTried] = useState(false)
@@ -310,6 +311,8 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
   const sendTo = dest?.typed ? injectiveAddress(typedTo) : null
   const ngn = Number(amount)
   const usdc = opts.rate && ngn > 0 ? Math.floor((ngn / opts.rate) * 100) / 100 : null
+  // The naira partner adds its own fee to the bank transfer: the whole of it is shown before an order is opened.
+  const transfer = usdc && opts.rate && opts.partnerFee ? toTransfer(usdc, opts.rate, opts.partnerFee) : null
   const fee = usdc !== null ? (usdc * opts.feeBps) / 10_000 : null
   // Why the purchase can't go ahead yet, in words; null when it can.
   const why = !opts.rate
@@ -375,7 +378,7 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
     <Panel label="Buy with naira" aside={<ShoppingCart className="size-3.5 text-dim" />}>
       <div className="space-y-3 p-5">
         <p className="text-sm text-dim">Pay from any Nigerian bank. Pick what you want: dollars, or another token delivered straight to your wallet on its network.</p>
-        <Field label="You pay" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} suffix="NGN" />
+        <Field label="Amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} suffix="NGN" />
         <div className="flex flex-wrap gap-2">
           {[2_000, 5_000, 20_000, 50_000, 100_000, 500_000, 1_000_000].filter((x) => x <= opts.maxNgn).map((x) => (
             <button key={x} onClick={() => setAmount(String(x))} className="rounded-full border border-line px-3 py-1 text-xs hover:border-line-strong">
@@ -419,10 +422,16 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
               : `${usdc !== null ? `≈ ${Math.max(0, usdc - (fee ?? 0)).toFixed(2)}` : '0.00'} USDC`}
           </span>
         </div>
+        {transfer !== null && !why && (
+          <div className="flex items-baseline justify-between gap-3 px-4 text-sm">
+            <span className="text-dim">You transfer<span className="block text-xs">With the naira partner's fee, {naira(opts.partnerFee!.ngn)} + {opts.partnerFee!.bps / 100}%</span></span>
+            <span className="font-medium tabular-nums">{naira(transfer)}</span>
+          </div>
+        )}
         {dest && quote && (
           <dl className="space-y-1.5 rounded-2xl border border-line px-4 py-3 text-sm">
             <div className="flex justify-between gap-3"><dt className="text-dim">At least</dt><dd className="tabular-nums">{+quote.minOut} {dest.symbol}</dd></div>
-            <div className="flex justify-between gap-3"><dt className="text-dim">Fees</dt><dd className="tabular-nums">≈ ${(Number(quote.fees.klyroUsdc) + Math.max(0, Number(quote.fees.bridgeUsdc))).toFixed(2)}</dd></div>
+            <div className="flex justify-between gap-3"><dt className="text-dim">Klyro and network fees</dt><dd className="tabular-nums">≈ ${(Number(quote.fees.klyroUsdc) + Math.max(0, Number(quote.fees.bridgeUsdc))).toFixed(2)}</dd></div>
             <div className="flex justify-between gap-3"><dt className="text-dim">Arrives in</dt><dd>about {mins} min after your transfer</dd></div>
             <div className="flex justify-between gap-3"><dt className="text-dim">Goes to</dt><dd className="truncate">{dest.typed ? (sendTo ? `${typedTo.slice(0, 8)}…${typedTo.slice(-6)}` : 'The address you give') : `Your Klyro ${dest.chainName} wallet`}</dd></div>
           </dl>
@@ -436,7 +445,7 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
         )}
         {opts.rate && (
           <p className="text-sm text-dim">
-            <span className="font-display text-[15px] font-semibold text-fg tabular-nums">{naira(opts.rate)}</span> per dollar, after Klyro's {opts.feeBps / 100}% fee. The bank may add a small transfer fee.
+            <span className="font-display text-[15px] font-semibold text-fg tabular-nums">{naira(opts.rate)}</span> per dollar, after Klyro's {opts.feeBps / 100}% fee. Your bank may add its own charge.
           </p>
         )}
         {why && !least && (tried || !opts.rate || (ngn > 0 && why !== 'Enter how much naira you want to pay.')) && <p className={cx('text-sm', opts.rate ? 'text-bad' : 'text-dim')}>{why}</p>}

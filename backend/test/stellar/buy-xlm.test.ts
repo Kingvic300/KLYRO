@@ -18,7 +18,7 @@ const net = { paymaster: Keypair.random(), usdcSac: USDC, xlmSac: XLM, swapRoute
 
 const updates: unknown[][] = []
 const ctx = {
-  cfg: { STELLAR_SWAP_FEE_BPS: 0, BUY_BRIDGE_FEE_USDC: 0, STELLAR_BRIDGE_FEE_BPS: 0 },
+  cfg: { STELLAR_SWAP_FEE_BPS: 0, BUY_BRIDGE_FEE_USDC: 0, BUY_BRIDGE_FEE_APP_USDC: 0, STELLAR_BRIDGE_FEE_BPS: 0 },
   db: {
     query: async (sql: string, args: unknown[]) => {
       if (/set delivered_tx = 'bridging'/.test(sql)) return { rows: [{ id: 'onr_1' }] }

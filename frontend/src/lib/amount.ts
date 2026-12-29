@@ -20,3 +20,11 @@ export function nairaOf(coin: string, per: number): string {
   if (!(n > 0)) return ''
   return n >= 10 ? String(Math.floor(n + 1e-6)) : n.toFixed(2)
 }
+
+/** What the naira partner adds to the bank transfer of a purchase. */
+export interface PartnerFee {
+  ngn: number
+  bps: number
+}
+/** The naira to transfer for `usdc` at `rate`, the partner's fee included, rounded up as the partner does. */
+export const toTransfer = (usdc: number, rate: number, fee: PartnerFee) => Math.ceil(+(usdc * rate * (1 + fee.bps / 10_000) + fee.ngn).toFixed(4))

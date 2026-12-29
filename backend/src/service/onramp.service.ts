@@ -40,7 +40,8 @@ export class OnrampService {
     const why = onrampOff(ctx)
     if (why) return ({ enabled: false, reason: why, rate: null, feeBps: ctx.cfg.STELLAR_ONRAMP_FEE_BPS, minNgn: ctx.cfg.LINQ_ONRAMP_MIN_NGN, maxNgn: ctx.cfg.LINQ_ONRAMP_MAX_NGN })
     const rate = await onrampRateShown(ctx).catch(() => null)
-    return { enabled: true, rate, feeBps: ctx.cfg.STELLAR_ONRAMP_FEE_BPS, minNgn: ctx.cfg.LINQ_ONRAMP_MIN_NGN, maxNgn: ctx.cfg.LINQ_ONRAMP_MAX_NGN }
+    // What the naira partner adds to the transfer, so the whole amount is shown before an order is opened.
+    return { enabled: true, rate, partnerFee: { ngn: ctx.cfg.LINQ_ONRAMP_FEE_NGN, bps: ctx.cfg.LINQ_ONRAMP_FEE_BPS }, feeBps: ctx.cfg.STELLAR_ONRAMP_FEE_BPS, minNgn: ctx.cfg.LINQ_ONRAMP_MIN_NGN, maxNgn: ctx.cfg.LINQ_ONRAMP_MAX_NGN }
   }
 
   async getAccountsByAddressOnrampCustomer(wallet: string) {

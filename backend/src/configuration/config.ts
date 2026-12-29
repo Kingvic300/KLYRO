@@ -163,6 +163,11 @@ const Env = z.object({
   CROSS_CHAIN_FLAT_FEE_USDC: z.coerce.number().min(0).max(10).default(0.09),
   /** The least Klyro charges to take a naira purchase to another chain, in USDC (about ₦90); above it, STELLAR_BRIDGE_FEE_BPS. */
   BUY_BRIDGE_FEE_USDC: z.coerce.number().min(0).max(10).default(0.06),
+  /** The same least for purchases in Klyro's own app. Apart, because Connect apps are owed 30 days' notice of a fee change. */
+  BUY_BRIDGE_FEE_APP_USDC: z.coerce.number().min(0).max(10).default(0.02),
+  /** What Linq adds to the bank transfer of a purchase: naira, and basis points of its value. Shown before the order; Linq's own figure is what is paid. */
+  LINQ_ONRAMP_FEE_NGN: int.default(80),
+  LINQ_ONRAMP_FEE_BPS: int.max(1_000).default(100),
   /** RPCs per chain for CCTP relaying: `ethereum=https://…,arbitrum=https://…`. Public endpoints otherwise. */
   CCTP_RPC_URLS: z.string().optional(),
   /** Cross-chain USDC by Circle CCTP (Stellar → Base). Off by default; needs BASE_RELAYER_KEY with ETH for gas. */

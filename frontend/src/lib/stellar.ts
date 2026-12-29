@@ -973,7 +973,7 @@ export interface OnrampOrder {
 
 /** Buy USDC with naira (Linq). */
 export const onramp = {
-  options: () => call<{ enabled: boolean; reason?: string; rate: number | null; feeBps: number; minNgn: number; maxNgn: number }>('GET', '/v1/stellar/onramp/options'),
+  options: () => call<{ enabled: boolean; reason?: string; rate: number | null; partnerFee?: { ngn: number; bps: number }; feeBps: number; minNgn: number; maxNgn: number }>('GET', '/v1/stellar/onramp/options'),
   customer: (address: string) =>
     call<{ customer: { firstName: string; lastName: string; email: string; phone: string; verified: boolean; bankName: string | null; accountLast4: string | null; bankAccountName: string | null; nameMatches: boolean } | null }>('GET', `/v1/stellar/accounts/${address}/onramp/customer`, undefined, true),
   /** nameMatches is false when the bank's name for the account differs from the name given: flagged for review, not blocked. */

@@ -127,23 +127,23 @@ describe('buying on Injective with naira', () => {
     list.mockRestore()
   })
   it('quotes what arrives with every fee out of it', async () => {
-    const q = await quoteTo(ctx, dest('USDC'), 30_000) // 20 USDC
+    const q = await quoteTo(ctx, dest('USDC'), 30_000, false) // 20 USDC
     const total = Number(q.expectedOut) + Number(q.fees.klyroUsdc) + Number(q.fees.bridgeUsdc)
     expect(total).toBeCloseTo(20, 5)
     expect(Number(q.fees.klyroUsdc)).toBeGreaterThanOrEqual(0.09)
-    const inj = await quoteTo(ctx, dest('INJ'), 30_000)
+    const inj = await quoteTo(ctx, dest('INJ'), 30_000, false)
     expect(Number(inj.expectedOut)).toBeCloseTo(Number(q.expectedOut) / 5.2, 2)
     expect(Number(inj.minOut) / Number(inj.expectedOut)).toBeCloseTo(0.99, 6)
-    await expect(quoteTo(ctx, dest('INJ'), 1_500)).rejects.toMatchObject({ code: 'below_minimum' })
+    await expect(quoteTo(ctx, dest('INJ'), 1_500, false)).rejects.toMatchObject({ code: 'below_minimum' })
   })
   it('says the least naira that works, and that amount does work', async () => {
     for (const symbol of ['INJ', 'USDC']) {
-      const e = await quoteTo(ctx, dest(symbol), 1_000).catch((x) => x)
+      const e = await quoteTo(ctx, dest(symbol), 1_000, false).catch((x) => x)
       expect(e).toMatchObject({ code: 'below_minimum', extra: { minNgn: expect.any(Number) } })
       expect(e.message).toContain(e.extra.minNgn.toLocaleString('en-NG'))
-      expect(Number((await quoteTo(ctx, dest(symbol), e.extra.minNgn)).expectedOut)).toBeGreaterThan(0)
+      expect(Number((await quoteTo(ctx, dest(symbol), e.extra.minNgn, false)).expectedOut)).toBeGreaterThan(0)
       // Not padded: a few hundred naira less is refused.
-      await expect(quoteTo(ctx, dest(symbol), e.extra.minNgn - 200)).rejects.toMatchObject({ code: 'below_minimum' })
+      await expect(quoteTo(ctx, dest(symbol), e.extra.minNgn - 200, false)).rejects.toMatchObject({ code: 'below_minimum' })
     }
   })
   it('burns once for the buyer, however often the order is taken up, and is complete only when it arrived', async () => {

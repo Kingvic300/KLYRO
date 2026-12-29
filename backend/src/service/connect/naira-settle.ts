@@ -113,7 +113,7 @@ export async function redirectUnpayable(ctx: Ctx, o: Row): Promise<Row> {
 /** What ₦`amountNgn` delivers there: the fees, what arrives and about how long it takes. Refuses what could not be delivered. */
 export async function settleQuote(ctx: Ctx, d: BuyDestination, amountNgn: number) {
   assertRouteCap(ctx, d, amountNgn)
-  const q = await quoteTo(ctx, d, amountNgn)
+  const q = await quoteTo(ctx, d, amountNgn, true)
   if (Number(q.usdc) > MOST_USDC) throw new ApiError(400, 'settle_limit', `One order can carry at most ${MOST_USDC.toLocaleString('en-US')} USDC. Split it.`)
   return q
 }
@@ -132,7 +132,7 @@ export function appOrder(ctx: Ctx, o: Row, b: Row | null) {
   const elsewhere = !!o.dest_asset && !instead
   const bridged = elsewhere && !direct
   const done = paid && (!bridged || (!!b && arrived(b)))
-  const bridgeFee = bridged ? (b ? (b.fee ?? '0') : (buyBridgeFee(ctx, o.deliver_usdc) ?? '0')) : '0'
+  const bridgeFee = bridged ? (b ? (b.fee ?? '0') : (buyBridgeFee(ctx, o.deliver_usdc, true) ?? '0')) : '0'
   const deliver = instead && b ? fromUnits(BigInt(b.refund_amount)) : fromUnits(toUnits(o.deliver_usdc) - toUnits(bridgeFee))
   const stuck = b && ['failed', 'expired', 'incomplete'].includes(b.status)
   const real = (h: unknown) => (typeof h === 'string' && !['sending', 'bridging'].includes(h) ? h : null)

@@ -143,24 +143,27 @@ export function tokenOf(t: { blockchain: string; symbol: string; contractAddress
   return null
 }
 
+const leastFee = (ctx: Ctx, connect: boolean) => (connect ? ctx.cfg.BUY_BRIDGE_FEE_USDC : ctx.cfg.BUY_BRIDGE_FEE_APP_USDC)
+
 /**
  * Klyro's fee to take a purchase of `usdc` (decimal) to another chain: the bridge percentage, but never
- * less than the minimum (about ₦90), so it grows with the purchase. Null when both are set to 0.
+ * less than the minimum, so it grows with the purchase. Null when both are set to 0.
+ * `connect`: an app's order on the Connect API, which has a minimum of its own.
  */
-export function buyBridgeFee(ctx: Ctx, usdc: string) {
-  const min = BigInt(Math.round(ctx.cfg.BUY_BRIDGE_FEE_USDC * 1e6)) * 10n
+export function buyBridgeFee(ctx: Ctx, usdc: string, connect: boolean) {
+  const min = BigInt(Math.round(leastFee(ctx, connect) * 1e6)) * 10n
   const pct = (toUnits(usdc) * BigInt(ctx.cfg.STELLAR_BRIDGE_FEE_BPS)) / 10_000n
   const fee = pct > min ? pct : min
   return fee > 0n ? fromUnits(fee) : null
 }
 
 /** USDC the naira buys, Klyro's fees on it, and what goes into the bridge (all in 7-decimal units). */
-async function split(ctx: Ctx, amountNgn: number) {
+async function split(ctx: Ctx, amountNgn: number, connect: boolean) {
   const rate = await onrampRate(ctx, { cached: true })
   const usdc = toUnits((Math.floor((amountNgn / rate) * 100) / 100).toFixed(2))
   const onrampFee = (usdc * BigInt(ctx.cfg.STELLAR_ONRAMP_FEE_BPS)) / 10_000n
   const delivered = usdc - onrampFee
-  const bf = buyBridgeFee(ctx, fromUnits(delivered))
+  const bf = buyBridgeFee(ctx, fromUnits(delivered), connect)
   const bridgeIn = delivered - (bf ? toUnits(bf) : 0n)
   if (bridgeIn <= 0n) throw bad('That amount is too small to buy this token.')
   return { rate, usdc, onrampFee, bridgeFee: bf ? toUnits(bf) : 0n, bridgeIn }
@@ -201,10 +204,10 @@ async function ocQuote(ctx: Ctx, n: StellarDeployment, d: { assetId: string; rec
  * The naira that puts at least `bridgeIn` USDC units (7 dp) into the bridge, after Klyro's buy fee and bridge fee,
  * with 2% for the rate moving, rounded up to ₦100. Display only: the next quote checks it again.
  */
-export function minNgn(ctx: Ctx, rate: number, bridgeIn: bigint) {
+export function minNgn(ctx: Ctx, rate: number, bridgeIn: bigint, connect: boolean) {
   const need = Number(bridgeIn) / 1e7
   const bps = ctx.cfg.STELLAR_BRIDGE_FEE_BPS / 10_000
-  const delivered = Math.max(need + ctx.cfg.BUY_BRIDGE_FEE_USDC, need / (1 - bps))
+  const delivered = Math.max(need + leastFee(ctx, connect), need / (1 - bps))
   return ngnFor(ctx, rate, delivered)
 }
 
@@ -249,13 +252,13 @@ async function xlmSwapQuote(n: StellarDeployment, amountIn: bigint) {
 export async function buyQuote(ctx: Ctx, address: string, amountNgn: number, assetId: string, recipient?: string) {
   const d = await findDestination(ctx, address, assetId, recipient)
   assertRouteCap(ctx, d, amountNgn)
-  return quoteTo(ctx, d, amountNgn)
+  return quoteTo(ctx, d, amountNgn, false)
 }
 
 /** The same for a destination already chosen (a Connect app gives its own address: ../connect/naira-settle.ts). */
-export async function quoteTo(ctx: Ctx, d: BuyDestination, amountNgn: number) {
+export async function quoteTo(ctx: Ctx, d: BuyDestination, amountNgn: number, connect: boolean) {
   const n = stellarNet(ctx)!
-  const s = await split(ctx, amountNgn)
+  const s = await split(ctx, amountNgn, connect)
   if (d.assetId === XLM_ASSET) {
     const delivered = s.usdc - s.onrampFee
     const fee = swapFeeOn(ctx, delivered)
@@ -302,7 +305,7 @@ export async function quoteTo(ctx: Ctx, d: BuyDestination, amountNgn: number) {
   }
   const q = await ocQuote(ctx, n, d, s.bridgeIn, true).catch((e: unknown) => {
     const m = e instanceof ApiError ? /at least (\d+)/i.exec(e.message) : null
-    const least = m && minNgn(ctx, s.rate, BigInt(m[1]))
+    const least = m && minNgn(ctx, s.rate, BigInt(m[1]), connect)
     if (least) throw bad(`₦${amountNgn.toLocaleString('en-NG')} is too little to buy ${d.symbol}: the network that delivers it has a minimum. Buy at least ₦${least.toLocaleString('en-NG')}.`, 'below_minimum', { minNgn: least })
     throw e
   })
@@ -334,7 +337,7 @@ export async function bridgeOut(ctx: Ctx, n: StellarDeployment, o: Record<string
   if (!rows[0]) return o
   const usdcSac = tokens(n).USDC.contract
   const deliver = toUnits(o.deliver_usdc)
-  const bf = buyBridgeFee(ctx, o.deliver_usdc)
+  const bf = buyBridgeFee(ctx, o.deliver_usdc, !!o.app_id)
   const amountIn = deliver - (bf ? toUnits(bf) : 0n)
   if (o.dest_asset === XLM_ASSET) return deliverXlm(ctx, n, o, usdcSac, deliver)
   if (onInjective(o.dest_asset)) return byCircle(ctx, n, o, usdcSac, deliver)
