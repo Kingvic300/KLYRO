@@ -15,6 +15,7 @@ import Users from './pages/Users'
 import Inbox from './pages/Inbox'
 import { Confirmer } from './components/Confirm'
 import type { Role } from './lib/roles'
+import { reloadWhenNotLoaded } from './lib/notLoaded'
 
 // Pages opened less often are fetched when first visited.
 const Analytics = lazy(() => import('./pages/Analytics'))
@@ -26,6 +27,7 @@ const DeveloperPage = lazy(() => import('./pages/Developer'))
 const Recover = lazy(() => import('./pages/Recover'))
 const Treasury = lazy(() => import('./pages/Treasury'))
 const Transactions = lazy(() => import('./pages/Transactions'))
+reloadWhenNotLoaded()
 
 function App() {
   const [s, setS] = useState(session)
