@@ -130,6 +130,7 @@ async function run(kind: string, viewport: { width: number; height: number }) {
 
     asked.prepared = null
     await go('/app/cash-out')
+    await page.getByRole('button', { name: 'Change what pays' }).click()
     await page.getByRole('button', { name: /USDT\s*Monad/ }).click()
     assert.equal(await page.getByRole('button', { name: /USDT\s*(Base|Optimism)/ }).count(), 0, 'only USDT the bridge takes')
     await page.getByRole('button', { name: 'OPay' }).first().click()
