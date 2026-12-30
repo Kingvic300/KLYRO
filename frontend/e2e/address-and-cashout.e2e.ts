@@ -51,6 +51,7 @@ function answer(method: string, u: URL, body: any): [number, unknown] {
   if (path.endsWith('/cashout/verify-bank')) return [200, { accountName: 'ADA OBI', bankName: 'OPay' }]
   if (path.endsWith('/cashout/any')) {
     if (body.from.asset === 'MON') return [400, { error: 'Too small: a payout is at least ₦100 after fees.', code: 'below_minimum' }]
+    if (body.dry && body.from.asset === 'USDC') return [200, { quote: { expectedNgn: String(Math.floor((body.from.amount * 0.998 - 0.09) * 1492)), minNgn: String(Math.floor((body.from.amount * 0.99 - 0.09) * 1492)), rate: '1500', amountUsdc: '1', klyroFeeUsdc: '0.1', swapFeeUsdc: '0.1' } }]
     if (body.dry) return [200, { quote: { expectedNgn: '29000', minNgn: '28500', rate: '1500', amountUsdc: '19.33', klyroFeeUsdc: '0.1', swapFeeUsdc: '0.15' } }]
     opened = body
     return [200, { order: { id: 'cso_1', amountNgn: '29000', amountUsdc: '19.33', rate: '1500', bank: { name: 'OPay', code: '100004', accountLast4: '6789', accountName: 'ADA OBI' }, status: 'awaiting_deposit', from: body.from }, deposit: { chain: 'base', asset: body.from.asset, amount: body.from.amount, address: `0x${'d'.repeat(40)}`, memo: null, expiresAt: '2030-01-01T00:00:00Z' } }]
@@ -136,6 +137,8 @@ try {
 
     // Cash out: ETH held on Base, straight to a bank, with nothing about changing it to USDC first.
     await page.goto('/app/cash-out')
+    await page.getByText('USDC on Stellar', { exact: true }).waitFor()
+    await page.getByRole('button', { name: 'Change what pays' }).click()
     await page.getByRole('button', { name: /ETH/ }).click()
     await page.getByRole('button', { name: 'OPay' }).first().click()
     await page.getByLabel('Account number').fill('0123456789')
@@ -153,14 +156,50 @@ try {
     assert.equal(sentAmount, opened.from.amount)
     const before = cancelled
     await page.getByRole('button', { name: 'Cancel' }).first().click()
+    await page.getByRole('button', { name: 'Change what pays' }).click()
     await page.getByRole('button', { name: /MON/ }).click()
     assert.equal(cancelled, before + 1)
     await page.getByRole('button', { name: /Max/ }).click()
     await page.getByText(/at least ₦100 after fees/).first().waitFor()
+    await page.getByRole('button', { name: 'Change what pays' }).click()
     await page.getByRole('button', { name: /INJ/ }).click()
     await page.getByText(/INJ can't go straight to a bank yet/).waitFor()
     await shot(page, `${kind}-7b-inj`)
     step(`${kind}: ETH on Base goes to a bank in one payment; what can't says so`)
+
+    // Typed in naira: the Klyro balance pays while it can, then the dollars on Base do, and more than either says so.
+    await page.goto('/app/cash-out')
+    await page.getByRole('button', { name: 'OPay' }).first().click()
+    await page.getByLabel('Account number').fill('0123456789')
+    await page.getByText('ADA OBI').waitFor()
+    const naira = page.getByLabel('Amount')
+    await naira.fill('6000')
+    await page.getByText('USDC on Stellar', { exact: true }).waitFor()
+    await naira.fill('18000')
+    await page.getByText(/enough in all, but on different networks/).waitFor()
+    await shot(page, `${kind}-7d-parts`)
+    await page.getByRole('button', { name: /^Use ₦/ }).click()
+    const mostNaira = Number(await naira.inputValue())
+    assert.ok(mostNaira > 16_000 && mostNaira < 17_500, `most ${mostNaira}`)
+    await page.getByText('USDC on Base', { exact: true }).waitFor()
+    await naira.fill('10000')
+    await page.getByText('USDC on Base', { exact: true }).waitFor()
+    await page.getByText(/Your Klyro balance is short, so this pays/).waitFor()
+    await shot(page, `${kind}-7e-picked`)
+    await page.getByRole('button', { name: 'Continue to review' }).click()
+    const line = await page.getByText(/^At least ₦/).textContent()
+    const atLeast = Number(line!.match(/₦([\d,]+)/)![1]!.replace(/,/g, ''))
+    assert.ok(atLeast >= 10_000 && atLeast < 10_060, `at least ${atLeast}`)
+    await shot(page, `${kind}-7f-sized`)
+    await page.getByRole('button', { name: 'Continue to review' }).click()
+    await page.getByText(/goes to OPay ••6789/).waitFor()
+    assert.deepEqual({ ...opened.from, amount: 0 }, { chain: 'base', asset: 'USDC', amount: 0, refundTo: MINE })
+    assert.ok(Number(opened.from.amount) > 6.7 && Number(opened.from.amount) < 7, opened.from.amount)
+    await page.getByRole('button', { name: 'Cancel' }).first().click()
+    await page.getByRole('button', { name: 'Change what pays' }).click()
+    await page.getByRole('button', { name: 'Let Klyro choose' }).click()
+    assert.equal(await naira.inputValue(), '10000')
+    step(`${kind}: a cash-out typed in naira is paid by whichever dollars cover it`)
 
     await page.goto('/app/swap?from=INJ')
     // Their own address is shown, never the one Klyro holds the key of.
@@ -178,14 +217,14 @@ try {
 
     // Too little for INJ: a button enters the least that works, in place of an error.
     await page.goto('/app/buy')
-    await page.getByLabel('You pay').fill('500')
+    await page.getByRole('textbox', { name: /^Amount/ }).fill('500')
     await page.getByRole('button', { name: 'Use the minimum, ₦1,000' }).click()
     await page.getByRole('radio', { name: /INJ/ }).first().click()
     await page.getByRole('button', { name: 'Use the minimum, ₦1,900' }).waitFor()
     await shot(page, `${kind}-8-minimum`)
     await page.getByRole('button', { name: 'Use the minimum, ₦1,900' }).click()
     await page.getByText('≈ 0.22 INJ').waitFor()
-    assert.equal(await page.getByLabel('You pay').inputValue(), '1900')
+    assert.equal(await page.getByRole('textbox', { name: /^Amount/ }).inputValue(), '1900')
     assert.equal(await page.getByText(/Use the minimum/).count(), 0)
     step(`${kind}: one tap enters the smallest amount`)
 

@@ -5,10 +5,10 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { BadgeCheck, Banknote } from 'lucide-react'
 import { CashOutCoin, CashOutProgress } from '../../components/CashOutCoin'
-import { useFarCoins } from '../../components/PayFrom'
-import { FromChips } from '../../components/SendCard'
+import { useFarCoins, type FarCoin } from '../../components/PayFrom'
+import { FromChips, PayingFrom } from '../../components/SendCard'
 import { useBtcCoin } from '../../components/BtcPay'
-import { useSolCoins } from '../../components/SolPay'
+import { SOL_PAY_COST, useSolCoins } from '../../components/SolPay'
 import { reviewStellarLater } from '../../components/StellarReview'
 import { useStellarState } from '../../components/StellarGate'
 import { Button, Field, Panel, Skeleton, SkeletonPanel } from '../../components/ui'
@@ -18,6 +18,9 @@ import { cashout, cashoutFeeOf } from '../../lib/stellar'
 import { problemOf, type ConnectProblem } from '../../lib/connectResult'
 import { BankPicker } from '../../components/BankPicker'
 import { rememberBank } from '../../lib/banks'
+import { maxSpend } from '../../lib/max'
+import { afterRoad, beforeRoad, DOLLARS, reach, sizeFor, usePick, type Source } from '../../lib/pickSource'
+import { useWorth } from '../../lib/worth'
 
 const naira = (n: number | string) => `₦${Number(n).toLocaleString(undefined, { maximumFractionDigits: 2 })}`
 
@@ -54,14 +57,18 @@ export function CashOutFlow({
   const [checking, setChecking] = useState(false)
   const [amount, setAmount] = useState(params.get('ngn')?.replace(/[^\d.]/g, '') ?? '')
   const [busy, setBusy] = useState(false)
-  // What pays: '' is USDC in the Klyro balance. An app's popup only ever cashes out that.
-  const [pick, setPick] = useState('')
+  // What pays: '' is USDC in the Klyro balance, null leaves it to Klyro. An app's popup only ever cashes out the Klyro balance.
+  const [pick, setPick] = useState<string | null>(embedded ? '' : null)
+  // The amount Klyro worked out for the coin it picked, handed to that coin's form.
+  const [start, setStart] = useState('')
+  const choose = (key: string | null) => (setPick(key), setStart(''))
   const [following, setFollowing] = useState<string | null>(null)
   const every = useFarCoins()
   // Solana has its own rows here.
   const far = { ...every, coins: every.coins.filter((c) => c.where !== 'sol') }
   const btcCoin = useBtcCoin()
   const onSolana = useSolCoins()
+  const solPrice = useWorth({ SOL: 1 }).rows[0]?.price ?? 0
   useEffect(() => {
     cashout.options().then((o) => setOpts(embedded ? { ...o, feeMinUsdc: 0 } : o), () => setOpts({ enabled: false, reason: 'The Klyro server is not reachable.', banks: [], rate: null, feeBps: 0 }))
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -99,6 +106,30 @@ export function CashOutFlow({
     }
   }, [address, bankCode, account])
 
+  const ngn = Number(amount)
+  const usdcEst = opts?.rate && ngn > 0 ? ngn / opts.rate : null
+  const feeEst = opts && usdcEst !== null ? cashoutFeeOf(usdcEst, opts) : null
+  // Klyro's choice among the dollars held: the Klyro balance when it covers the cash-out, else the cheapest other balance that does.
+  const dollars = embedded ? [] : every.coins.filter((c) => DOLLARS.includes(c.symbol) && !c.byHand)
+  const spendable = (c: FarCoin) => Number(maxSpend(c.balance, c.symbol, c.where))
+  const purses: Source[] = dollars.length
+    ? [
+        { key: '', asset: 'USDC', balance: held ?? 0, most: held ?? 0, way: 'here' },
+        ...dollars.map((c) => ({ key: c.key, asset: c.symbol, balance: Number(c.balance), most: afterRoad(spendable(c)), way: 'far' as const })),
+      ]
+    : []
+  const need = usdcEst !== null && feeEst !== null && ngn >= 100 ? Math.ceil((usdcEst + feeEst) * 1e4) / 1e4 : 0
+  const quoteFor = async (c: FarCoin, usdc: number) => {
+    const guess = beforeRoad(usdc, spendable(c))
+    const { quote } = await cashout.quoteAny(address!, { chain: c.source.chain, asset: c.symbol, amount: String(guess), refundTo: c.from })
+    return { guess, least: Number(quote.minNgn) }
+  }
+  const chosen = usePick(pick === null && held !== null ? purses : [], need ? String(need) : '', 'bank', async (s, n) => {
+    const c = dollars.find((x) => x.key === s.key)!
+    const q = await quoteFor(c, Number(n))
+    return q.least / (q.guess + (c.where === 'sol' ? SOL_PAY_COST * solPrice : 0))
+  })
+
   if (!address || !opts) return <SkeletonPanel rows={4} />
   if (!opts.enabled)
     return (
@@ -107,11 +138,14 @@ export function CashOutFlow({
       </Panel>
     )
 
-  const ngn = Number(amount)
-  const usdcEst = opts.rate && ngn > 0 ? ngn / opts.rate : null
-  const feeEst = usdcEst !== null ? cashoutFeeOf(usdcEst, opts) : null
   const usdcHeld = held
-  const short = usdcEst !== null && feeEst !== null && usdcHeld !== null && usdcEst + feeEst > usdcHeld
+  // Another balance pays: the Klyro balance is short, and this one is not.
+  const payer = pick === null && chosen.source?.key ? dollars.find((c) => c.key === chosen.source!.key) : undefined
+  const all = reach(purses)
+  const inParts = pick === null && need > all.most && need <= all.total
+  /** Whole hundreds of naira that this much USDC pays, after Klyro's fee. */
+  const nairaFor = (usdc: number) => Math.max(0, Math.floor((Math.min(usdc / (1 + opts.feeBps / 10_000), usdc - cashoutFeeOf(0, opts)) * (opts.rate ?? 0)) / 100) * 100)
+  const short = !payer && usdcEst !== null && feeEst !== null && usdcHeld !== null && usdcEst + feeEst > usdcHeld
   const xlmHeld = String(state?.balances.XLM ?? '0')
   const coins = embedded
     ? []
@@ -124,6 +158,9 @@ export function CashOutFlow({
       ]
   const others = coins.length > 0
   const coin = coins.find((c) => c.key === pick)
+  const keyOf = (c: FarCoin) => (c.where === 'sol' ? `solana-${c.symbol}` : c.key)
+  const options = [{ key: '', symbol: 'USDC', network: 'Stellar', title: 'Klyro balance', detail: `${(usdcHeld ?? 0).toLocaleString(undefined, { maximumFractionDigits: 4 })} USDC` }, ...coins]
+  const auto = pick === null || !!start
   const usdc = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 4 })
   // The app asked for more than the wallet holds: most likely its withdrawal to Klyro is still on its way.
   const askedMore = embedded?.usdc && usdcHeld !== null && Number(embedded.usdc) > usdcHeld ? Number(embedded.usdc) : null
@@ -141,9 +178,25 @@ export function CashOutFlow({
   const amountWhy = !(ngn >= 100)
     ? 'The smallest cash-out is ₦100.'
     : short
-      ? `Not enough USDC: you have ${usdc(usdcHeld!)}, this needs about ${usdc(usdcEst! + feeEst!)}.${others ? ' Pick another coin above.' : ''}`
-      : null
+      ? inParts ? 'No one balance covers this. Cash out less, then the rest.' : `Not enough USDC: you have ${usdc(usdcHeld!)}, this needs about ${usdc(usdcEst! + feeEst!)}.${others ? ' Pick another coin above.' : ''}`
+      : chosen.choosing
+        ? 'Finding the cheapest way to pay…'
+        : null
   const why = bankWhy ?? amountWhy
+
+  /** Hands the cash-out to the coin Klyro picked, with the amount that pays at least the naira asked for. */
+  const payFromOther = async (c: FarCoin) => {
+    setBusy(true)
+    try {
+      const q = await quoteFor(c, need)
+      setStart(String(sizeFor(ngn, q.guess, q.least, opts.rate!, spendable(c))))
+      setPick(keyOf(c))
+    } catch (e) {
+      toast.error('Cannot cash out', (e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const go = async (naira_ = ngn) => {
     setBusy(true)
@@ -186,13 +239,24 @@ export function CashOutFlow({
     }
   }
 
-  if (following) return <CashOutProgress id={following} onDone={() => (setFollowing(null), setPick(''), reload(), nairaChanged())} />
+  if (following) return <CashOutProgress id={following} onDone={() => (setFollowing(null), choose(null), setAmount(''), reload(), nairaChanged())} />
   return (
     <div className="space-y-4">
       <ServiceNotice needs={['stellar', 'naira']} />
       <Panel label="Send to a bank account" aside={<Banknote className="size-3.5 text-dim" />}>
         <div className="space-y-3 p-5">
-          {others && <FromChips value={coin?.key ?? ''} onChange={setPick} coins={[{ key: '', symbol: 'USDC', network: 'Stellar', title: 'Klyro balance', detail: `${usdc(usdcHeld ?? 0)} USDC` }, ...coins]} />}
+          {others &&
+            (all.total > 0 || pick !== null ? (
+              <PayingFrom
+                coins={options}
+                value={coin?.key ?? (payer ? keyOf(payer) : '')}
+                auto={auto}
+                note={chosen.choosing ? 'Finding the cheapest way to pay…' : payer || start ? `Your Klyro balance is short, so this pays${chosen.compared > 1 ? '. The cheapest that covers it' : ''}` : undefined}
+                onChange={choose}
+              />
+            ) : (
+              <FromChips value="" onChange={choose} coins={options} />
+            ))}
           {!embedded && far.needsSignIn && (
             <button type="button" onClick={far.signIn} className="text-sm font-medium underline underline-offset-4">
               Confirm it's you to use your coins on other networks
@@ -210,6 +274,7 @@ export function CashOutFlow({
             <CashOutCoin
               key={coin.key}
               symbol={coin.symbol}
+              start={start}
               balance={coin.balance}
               far={far.coins.find((c) => c.key === coin.key)}
               btc={coin.key === 'btc' ? btcCoin : null}
@@ -225,7 +290,7 @@ export function CashOutFlow({
           <Field label="Amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} suffix="NGN" />
           {usdcEst !== null && (
             <p className="text-xs text-dim">
-              About {usdcEst.toFixed(2)} USDC at {naira(opts.rate!)} per dollar{feeEst ? `, plus a Klyro fee of about ${feeEst.toFixed(4)} USDC (${opts.feeBps / 100}%${opts.feeMinUsdc ? `, at least ${opts.feeMinUsdc}` : ''})` : ''}. The exact amount is fixed when you continue.
+              About {usdcEst.toFixed(2)} USDC at {naira(opts.rate!)} per dollar{feeEst ? `, plus a Klyro fee of about ${feeEst.toFixed(4)} USDC (${opts.feeBps / 100}%${opts.feeMinUsdc ? `, at least ${opts.feeMinUsdc}` : ''})` : ''}. {payer ? `It comes from your ${payer.symbol} on ${payer.chainName}, plus the swap. You see the exact amount next.` : 'The exact amount is fixed when you continue.'}
             </p>
           )}
           {askedMore !== null && (
@@ -233,11 +298,23 @@ export function CashOutFlow({
               The app asked to cash out {usdc(askedMore)} USDC, but your Klyro wallet holds {usdc(usdcHeld!)} USDC. If you just withdrew from the app and it is still waiting for review, cash out here once the USDC arrives.
             </p>
           )}
-          <ErrorToast message={short && askedMore === null && `Your Klyro wallet holds ${usdc(usdcHeld!)} USDC; this needs about ${usdc(usdcEst! + feeEst!)} USDC.`} title="Not enough USDC" settle={800} />
-          <Button variant="primary" className="w-full" disabled={busy} why={why} onClick={() => go()}>
+          {inParts && (
+            <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-warn">
+              Your dollars are enough in all, but on different networks. The most one cash-out can pay is about {naira(nairaFor(all.most))}.
+              <button type="button" onClick={() => setAmount(String(nairaFor(all.most)))} className="rounded-full border border-current px-2.5 py-1 text-xs font-medium">
+                Use {naira(nairaFor(all.most))}
+              </button>
+            </p>
+          )}
+          <ErrorToast message={short && !inParts && askedMore === null && `Your Klyro wallet holds ${usdc(usdcHeld!)} USDC; this needs about ${usdc(usdcEst! + feeEst!)} USDC.`} title="Not enough USDC" settle={800} />
+          <Button variant="primary" className="w-full" disabled={busy} why={why} onClick={() => (payer ? payFromOther(payer) : go())}>
             {busy ? <Busy>Working…</Busy> : 'Continue to review'}
           </Button>
-          <p className="text-xs text-dim">Paid out to your bank. Your fingerprint or face signs a normal Klyro transfer, so your limits and lock still apply. If the bank payout fails, the USDC comes back to this account.</p>
+          <p className="text-xs text-dim">
+            {payer
+              ? `Paid out to your bank. Your Klyro spending limits do not apply to ${payer.chainName}. If the swap can't finish, your ${payer.symbol} goes back there. If the bank payout can't, you get the USDC in your Klyro balance.`
+              : 'Paid out to your bank. Your fingerprint or face signs a normal Klyro transfer, so your limits and lock still apply. If the bank payout fails, the USDC comes back to this account.'}
+          </p>
           </>
           )}
         </div>

@@ -29,6 +29,8 @@ const LEAST = 100
 interface Props {
   symbol: string
   balance: string
+  /** An amount already worked out. */
+  start?: string
   /** On Base, Monad, Ethereum or Sui. */
   far?: FarCoin
   btc: BtcCoin | null
@@ -41,10 +43,10 @@ interface Props {
   onSent: (orderId: string) => void
 }
 
-export function CashOutCoin({ symbol, balance, far, btc, solana, bank, bankWhy, opts, onSwapped, onSent }: Props) {
+export function CashOutCoin({ symbol, balance, start = '', far, btc, solana, bank, bankWhy, opts, onSwapped, onSent }: Props) {
   const wallet = myAddress()!
   const browserKey = useStore((s) => (s.account?.passkey ?? s.stellarPasskey)?.kind === 'browser')
-  const [amount, setAmount] = useState('')
+  const [amount, setAmount] = useState(start)
   const [price, setPrice] = useState<{ ngn: number; least: number } | Error | null>(null)
   const [open, setOpen] = useState<{ id: string; to: string; least: number; about: number } | null>(null)
   const [busy, setBusy] = useState(false)
