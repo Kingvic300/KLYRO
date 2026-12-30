@@ -31,6 +31,7 @@ import { fmtNgn, useWorth } from '../../lib/worth'
 import { useMySolana } from '../../lib/solanaWallet'
 import { bridge, ensureSignedIn, isStarknetAddress, isStellarAddress, receiveCrypto, looksLikePhone, muxedAddress, looksLikeUsername, market, merchants, myAddress, parsePayment, payLinkName, phones, prettyPhone, short, stellar, stellarSwap, usernames, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent, starknetConfig, StellarError, type ReceiveOrder } from '../../lib/stellar'
 import { bareName, fullId, idMoved, isTypedId, rememberId } from '../../lib/ids'
+import { SOL_PAY_COST } from '../../components/SolPay'
 import { IdNetworks, IdNotice } from '../../components/PayId'
 import { Avatar } from '../../components/Pro'
 import { usePeopleExtras } from '../../lib/peopleExtras'
@@ -261,7 +262,8 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
   const [touch] = useState(touchScreen)
   const [covering, setCovering] = useState(false)
   const money = useMoney()
-  const worth = useWorth({ USDC: 1, XLM: 1, STRK: 1, ETH: 1, SUI: 1 })
+  const worth = useWorth({ USDC: 1, XLM: 1, STRK: 1, ETH: 1, SUI: 1, SOL: 1 })
+  const solPrice = worth.rows.find((r) => r.symbol === 'SOL')?.price ?? 0
   // Swapping into a Solana token is buying it for yourself: your own wallet is filled in, and can be changed.
   const mySolana = useMySolana()[0]
   const swapInto = params.get('bridge')
@@ -436,7 +438,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
   const farOk = !!target && !target.requestId && !target.memo && isStellarAddress(target.to)
   // With nothing on Stellar and no dollars anywhere, it starts on the first coin held elsewhere. Dollars are picked below.
   const noStellar = !!state && !(Number(state.balances.USDC ?? 0) > 0) && !(Number(state.balances.XLM ?? 0) > 0)
-  const farCoin = farOk ? (far.coins.find((c) => c.key === farPick) ?? (farPick === undefined && noStellar && !far.coins.some((c) => DOLLARS.includes(c.symbol)) ? far.coins[0] : undefined)) : undefined
+  const farCoin = farOk ? (far.coins.find((c) => c.key === farPick) ?? (farPick === undefined && noStellar && !far.coins.some((c) => DOLLARS.includes(c.symbol) && !c.byHand) ? far.coins[0] : undefined)) : undefined
   // The amount handed to that coin's own form, when Klyro sent the payer there.
   const [farStart, setFarStart] = useState('')
   const memoBad = !!memoId && (!/^\d{1,20}$/.test(memoId) || BigInt(memoId) >= 2n ** 64n)
@@ -447,13 +449,13 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
   const purses: Source[] = spread
     ? [
         { key: '', asset: 'USDC', balance: onStellar, most: Number(maxSpend(String(onStellar), 'USDC')), way: 'here' },
-        ...far.coins.filter((c) => DOLLARS.includes(c.symbol)).map((c) => ({ key: c.key, asset: c.symbol, balance: Number(c.balance), most: Number(maxSpend(c.balance, c.symbol, c.where)), way: 'far' as const })),
+        ...far.coins.filter((c) => DOLLARS.includes(c.symbol) && !c.byHand).map((c) => ({ key: c.key, asset: c.symbol, balance: Number(c.balance), most: Number(maxSpend(c.balance, c.symbol, c.where)), way: 'far' as const })),
       ]
     : []
   const dollars = reach(purses)
   const pick = usePick(purses, Number(sendAmount) > 0 ? sendAmount : '', target?.to ?? '', async (s, n) => {
     const c = far.coins.find((x) => x.key === s.key)!
-    return Number((await receiveCrypto.price(myAddress()!, { sourceAsset: c.source.assetId, amount: n, refundTo: c.from, payTo: target!.to })).price.minNetUsdc) / Number(n)
+    return Number((await receiveCrypto.price(myAddress()!, { sourceAsset: c.source.assetId, amount: n, refundTo: c.from, payTo: target!.to })).price.minNetUsdc) / (Number(n) + (c.where === 'sol' ? SOL_PAY_COST * solPrice : 0))
   })
   const payer = purses.length > 1 && pick.source?.key ? far.coins.find((c) => c.key === pick.source!.key) : undefined
   const inParts = purses.length > 1 && Number(sendAmount) > dollars.most && Number(sendAmount) <= dollars.total
@@ -754,7 +756,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
               {!request && !onSui && !onStarknet && (!askChain || chain) && <FromPicker coins={farOk ? far.coins : []} picked={farCoin?.key ?? payer?.key ?? null} auto={farPick === undefined || !!farStart} note={pick.choosing ? 'Finding the cheapest way…' : (payer && Number(sendAmount) > 0) || farStart ? 'Your Stellar balance is short, so this pays' : undefined} stellar={state ? `${+Number(state.balances.USDC ?? 0).toFixed(2)} USDC, ${+Number(state.balances.XLM ?? 0).toFixed(2)} XLM` : 'Stellar'} onPick={(k) => (setFarStart(''), setFarPick(k))} />}
               {farOk && far.needsSignIn && (
                 <button type="button" onClick={far.signIn} className="text-sm font-medium text-fg underline underline-offset-4">
-                  Sign in to pay from your Base or Monad wallet
+                  Sign in to pay from your wallets on other networks
                 </button>
               )}
               {farCoin ? (

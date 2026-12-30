@@ -1,5 +1,5 @@
 /**
- * service/bridge.service.ts: a bridge paid from the wallet's Base or Monad account. 1Click gives a deposit address there, the wallet
+ * service/bridge.service.ts: a bridge paid from the wallet's Base, Monad or Solana account. 1Click gives a deposit address there, the wallet
  * sends its own USDC to it (the normal EVM send, with its limits), and a refund goes back to the same EVM wallet.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -19,6 +19,7 @@ vi.mock('../../src/service/stellar/bridge', async (orig) => ({
     origin: { XLM: null, USDC: null },
     destinations: [{ assetId: 'nep141:sol-usdc', chain: 'sol', chainName: 'Solana', symbol: 'USDC', decimals: 6 }, { assetId: 'arb-usdc', chain: 'arb', chainName: 'Arbitrum', symbol: 'USDC', decimals: 6 }],
     all: [
+      { assetId: 'sol-usdt', blockchain: 'sol', symbol: 'USDT', decimals: 6 },
       { assetId: 'nep141:base-usdc', blockchain: 'base', symbol: 'USDC', decimals: 6 },
       { assetId: 'nep141:monad-usdc', blockchain: 'monad', symbol: 'USDC', decimals: 6 },
       { assetId: 'eth-eth', blockchain: 'eth', symbol: 'ETH', decimals: 18 },
@@ -28,11 +29,15 @@ vi.mock('../../src/service/stellar/bridge', async (orig) => ({
     ],
   }),
 }))
+const SOL_HOME = '9B5XszUGdMaxCZ7uSQhPzdks5ZQSmWxrmzCSvtJ6Ns6g'
+const SOL_DEPOSIT = '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU'
+let solHome: string | null = SOL_HOME
+vi.mock('../../src/service/sol-wallet.service', () => ({ solAddressOf: async () => solHome }))
 const { BridgeService } = await import('../../src/service/bridge.service')
 
 const inserts: unknown[][] = []
 const ctx = {
-  cfg: { STELLAR_NETWORK: 'mainnet', EVM_WALLETS_ENABLED: true },
+  cfg: { STELLAR_NETWORK: 'mainnet', EVM_WALLETS_ENABLED: true, SOL_WALLETS_ENABLED: true, BTC_WALLETS_ENABLED: true },
   redis: { multi: () => ({ incr: () => ({ expire: () => ({ ttl: () => ({ exec: async () => [[null, 1], [null, 1], [null, 100]] }) }) }) }) },
   db: {
     query: async (sql: string, args: unknown[]) => {
@@ -40,6 +45,7 @@ const ctx = {
         inserts.push(args)
         return { rows: [{ id: args[0], address: args[1], origin_chain: 'base', asset: 'USDC', amount_in: args[4], dest_chain: 'sol', dest_symbol: 'USDC', recipient: args[8], deposit_address: DEPOSIT, status: 'awaiting_deposit', amount_out: '4900000', min_amount_out: '4850000', dest_decimals: 6, created_at: new Date(), deadline: new Date() }] }
       }
+      if (/(select \*|returning \*)/.test(sql) && /bridge_orders/.test(sql)) return { rows: [{ id: 'brg_1', origin_chain: 'sol', status: 'awaiting_deposit', amount_in: '5', asset: 'USDT', recipient: EVM_HOME, dest_chain: 'arb', deposit_address: SOL_DEPOSIT, amount_out: '1', min_amount_out: '1', dest_decimals: 6 }] }
       return { rows: [{}] }
     },
   },
@@ -96,5 +102,36 @@ describe('bridging from the Base and Monad wallet', () => {
     oc.mockResolvedValue({ quote: { amountOut: '1', minAmountOut: '1', depositAddress: 'bc1qnotevm', timeEstimate: 1 } })
     await expect(ask()).rejects.toThrow(/cannot pay/)
     await expect(new BridgeService(ctx).postAccountsByAddressBridge('CNOBODY', body({ from: 'base', asset: 'USDC', amount: '5', destAsset: 'nep141:sol-usdc', recipient: 'So11111111111111111111111111111111111111112' }))).rejects.toThrow()
+  })
+})
+
+describe('bridging from the Solana wallet', () => {
+  const fromSol = (over: Record<string, unknown> = {}) => ask({ from: 'sol', asset: 'USDT', destAsset: 'arb-usdc', recipient: EVM_HOME, ...over })
+  beforeEach(() => {
+    solHome = SOL_HOME
+    oc.mockResolvedValue({ quote: { amountOut: '4900000', minAmountOut: '4850000', depositAddress: SOL_DEPOSIT, timeEstimate: 30 } })
+  })
+  it('pays a Solana deposit address, with refunds to the wallet’s own account there', async () => {
+    const r: any = await fromSol()
+    expect(oc.mock.calls[0]![2].body).toMatchObject({ originAsset: 'sol-usdt', amount: '5000000', refundTo: SOL_HOME, dry: false })
+    expect(r.pay).toEqual({ chain: 'sol', from: SOL_HOME, to: SOL_DEPOSIT, asset: 'USDT', amount: '5' })
+    expect(inserts[0]).toContain('sol')
+  })
+  it('refuses an EVM deposit address, a wallet with no Solana account, and Solana to Solana', async () => {
+    oc.mockResolvedValueOnce({ quote: { amountOut: '1', minAmountOut: '1', depositAddress: DEPOSIT } })
+    await expect(fromSol()).rejects.toThrow(/cannot pay/)
+    await expect(fromSol({ destAsset: 'nep141:sol-usdc', recipient: SOL_HOME })).rejects.toThrow(/same chain/)
+    solHome = null
+    await expect(fromSol()).rejects.toThrow(/not set up yet/)
+  })
+  it('is off while Solana wallets are', async () => {
+    const off = new BridgeService({ ...(ctx as object), cfg: { STELLAR_NETWORK: 'mainnet', SOL_WALLETS_ENABLED: false } } as never)
+    await expect(off.postAccountsByAddressBridge(WALLET, body({ from: 'sol', asset: 'USDT', amount: '5', destAsset: 'arb-usdc', recipient: EVM_HOME }))).rejects.toThrow(/not switched on/)
+  })
+  it('takes a Solana signature as the deposit, and nothing else', async () => {
+    const paid = (txHash: string) => svc.postAccountsByAddressBridgeByIdDeposit('brg_1', WALLET, body({ txHash }))
+    await paid('5'.repeat(88))
+    expect(oc).toHaveBeenCalledWith(ctx, '/v0/deposit/submit', { method: 'POST', body: { txHash: '5'.repeat(88), depositAddress: SOL_DEPOSIT } })
+    await expect(paid(`0x${'a'.repeat(64)}`)).rejects.toThrow(/not a transaction/)
   })
 })

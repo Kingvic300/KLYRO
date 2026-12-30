@@ -20,12 +20,14 @@ import { walletBridgeFee } from './sui/bridge-fee'
 import { starknetNet } from './starknet/net'
 import { walletAccount } from './starknet/wallet'
 import { evmNet, walletAddressOf } from '../gateway/evm-wallet'
+import { solOff, validSolAddress } from '../gateway/solana-wallet'
+import { solAddressOf } from './sol-wallet.service'
 import { identityOf } from './identity.service'
 
 /** Wallet accounts besides Stellar that can pay the bridge themselves, and what they pay in. */
-const ORIGIN_ASSETS = { sui: ['SUI', 'USDC'], starknet: ['USDC', 'STRK', 'ETH'], base: ['USDC', 'ETH'], monad: ['USDC', 'MON'], ethereum: ['USDC', 'ETH'], arbitrum: ['USDC', 'ETH'], optimism: ['USDC', 'ETH'] } as const
+const ORIGIN_ASSETS = { sui: ['SUI', 'USDC'], starknet: ['USDC', 'STRK', 'ETH'], base: ['USDC', 'ETH'], monad: ['USDC', 'MON'], ethereum: ['USDC', 'ETH'], arbitrum: ['USDC', 'ETH'], optimism: ['USDC', 'ETH'], sol: ['USDC', 'USDT', 'SOL'] } as const
 type OtherOrigin = keyof typeof ORIGIN_ASSETS
-const ORIGIN_NAME: Record<OtherOrigin, string> = { sui: 'Sui', starknet: 'Starknet', base: 'Base', monad: 'Monad', ethereum: 'Ethereum', arbitrum: 'Arbitrum', optimism: 'Optimism' }
+const ORIGIN_NAME: Record<OtherOrigin, string> = { sui: 'Sui', starknet: 'Starknet', base: 'Base', monad: 'Monad', ethereum: 'Ethereum', arbitrum: 'Arbitrum', optimism: 'Optimism', sol: 'Solana' }
 /** The accounts that are the wallet's EVM smart wallet: one address on all of them. */
 const EVM_ORIGINS = ['base', 'monad', 'ethereum', 'arbitrum', 'optimism'] as const
 const isEvm = (from: string) => (EVM_ORIGINS as readonly string[]).includes(from)
@@ -45,6 +47,7 @@ function originOff(ctx: Ctx, from: OtherOrigin): string | null {
     const n = suiNet(ctx)
     return !n ? 'Sui is not on.' : n.name !== 'mainnet' ? 'Sending from Sui to other chains runs on mainnet only.' : null
   }
+  if (from === 'sol') return solOff(ctx)
   if (isEvm(from)) {
     if (ctx.cfg.STELLAR_NETWORK !== 'mainnet') return `Sending from ${ORIGIN_NAME[from]} to other chains runs on mainnet only.`
     return !ctx.cfg.EVM_WALLETS_ENABLED || !evmNet(ctx, from) ? `${ORIGIN_NAME[from]} is not on.` : null
@@ -60,6 +63,12 @@ async function originAddress(ctx: Ctx, from: OtherOrigin, wallet: string): Promi
     const p = sn && (await suiHome(ctx, sn, wallet))
     if (!p) throw bad('Your Sui account is not set up yet.')
     return p.address
+  }
+  if (from === 'sol') {
+    const who = await identityOf(ctx, wallet)
+    const a = who && (await solAddressOf(ctx, who.id))
+    if (!a) throw bad('Your Solana wallet is not set up yet.')
+    return a
   }
   if (isEvm(from)) {
     // One smart-wallet address on every EVM network, derived from the account's first passkey.
@@ -93,13 +102,13 @@ export class BridgeService {
     const { destinations, all } = await catalog(ctx)
     // Each wallet account that can pay the bridge, with the tokens 1Click takes from it.
     const origins = [{ chain: 'stellar', assets: ['USDC', 'XLM'] as string[] }]
-    // The EVM wallets are paid from the EVM send screen, not the Stellar cross-chain screen, so they are listed apart for older apps.
+    // The EVM wallets are paid from the EVM send screen, not the Stellar cross-chain screen, so they are listed apart for older apps. Solana, newer still, is with them.
     const evmOrigins: { chain: string; assets: string[] }[] = []
     for (const chain of Object.keys(ORIGIN_ASSETS) as OtherOrigin[]) {
       if (originOff(ctx, chain)) continue
       const assets = ORIGIN_ASSETS[chain].filter((a) => all.some((t) => t.blockchain === bridgeId(chain) && t.symbol === a))
       if (!assets.length) continue
-      if (isEvm(chain)) evmOrigins.push({ chain, assets })
+      if (isEvm(chain) || chain === 'sol') evmOrigins.push({ chain, assets })
       else origins.push({ chain, assets })
     }
     // Only the list leaves out a coin with no route now: an order already open still finds it.
@@ -116,8 +125,8 @@ export class BridgeService {
       z.object({
         /** A price only: nothing is created, so a screen can show it as the amount changes. */
         dry: z.boolean().default(false),
-        from: z.enum(['stellar', 'sui', 'starknet', ...EVM_ORIGINS]).default('stellar'),
-        asset: z.enum(['USDC', 'XLM', 'SUI', 'STRK', 'ETH', 'MON']),
+        from: z.enum(['stellar', 'sui', 'starknet', 'sol', ...EVM_ORIGINS]).default('stellar'),
+        asset: z.enum(['USDC', 'XLM', 'SUI', 'STRK', 'ETH', 'MON', 'USDT', 'SOL']),
         amount: z.string().regex(/^\d{1,12}(\.\d{1,18})?$/),
         destAsset: z.string().max(200),
         recipient: z.string().max(200).transform(cleanAddress),
@@ -239,7 +248,7 @@ export class BridgeService {
       },
     })
     const depositAddress = q.quote.depositAddress
-    if (!depositAddress || !/^0x[0-9a-fA-F]{1,64}$/.test(depositAddress)) throw unavailable('The bridge gave a deposit address Klyro cannot pay.', 'bridge_unavailable')
+    if (!depositAddress || !(from === 'sol' ? validSolAddress(depositAddress) : /^0x[0-9a-fA-F]{1,64}$/.test(depositAddress))) throw unavailable('The bridge gave a deposit address Klyro cannot pay.', 'bridge_unavailable')
     const id = `brg_${randomToken(8)}`
     const { rows } = await ctx.db.query(
       `insert into bridge_orders (id, address, network, asset, amount_in, dest_asset, dest_chain, dest_symbol, recipient, deposit_address, deposit_memo, pay_to, amount_out, min_amount_out, dest_decimals, deadline, origin_chain, origin_address, origin_decimals)
@@ -256,7 +265,7 @@ export class BridgeService {
     const { record, on } = helpers(ctx)
     const address = wallet
     on()
-    const i = body(z.object({ txHash: z.string().regex(/^([0-9a-f]{64}|0x[0-9a-fA-F]{1,64}|[1-9A-HJ-NP-Za-km-z]{43,44})$/) }))
+    const i = body(z.object({ txHash: z.string().regex(/^([0-9a-f]{64}|0x[0-9a-fA-F]{1,64}|[1-9A-HJ-NP-Za-km-z]{43,44}|[1-9A-HJ-NP-Za-km-z]{80,90})$/) }))
     const { rows } = await ctx.db.query('select * from bridge_orders where id = $1 and address = $2', [id, address])
     const o = rows[0]
     if (!o) throw notFound()
@@ -285,7 +294,7 @@ export class BridgeService {
   private async depositFromWallet(o: Record<string, any>, txHash: string) {
     const ctx = this.ctx
     const { record } = helpers(ctx)
-    const ok = o.origin_chain === 'sui' ? /^[1-9A-HJ-NP-Za-km-z]{43,44}$/.test(txHash) : /^0x[0-9a-fA-F]{1,64}$/.test(txHash)
+    const ok = o.origin_chain === 'sol' ? /^[1-9A-HJ-NP-Za-km-z]{80,90}$/.test(txHash) : o.origin_chain === 'sui' ? /^[1-9A-HJ-NP-Za-km-z]{43,44}$/.test(txHash) : /^0x[0-9a-fA-F]{1,64}$/.test(txHash)
     if (!ok) throw bad('That is not a transaction on the chain this was paid from.', 'not_deposit')
     if (o.status !== 'awaiting_deposit') return { order: publicOrder(o) }
     await oc(ctx, '/v0/deposit/submit', { method: 'POST', body: { txHash, depositAddress: o.deposit_address } }).catch((e) =>

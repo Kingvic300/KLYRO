@@ -723,6 +723,8 @@ export const stellarSwap = {
 /** A wallet account that can pay the bridge itself, and the tokens it pays in. */
 /** The networks where the wallet's own EVM account can pay the bridge. */
 export type EvmOrigin = 'base' | 'monad' | 'ethereum' | 'arbitrum' | 'optimism'
+/** The wallet's own Solana account, by the bridge's name for the network. */
+export type SolOrigin = 'sol'
 export interface BridgeOrigin {
   chain: 'stellar' | 'sui' | 'starknet'
   assets: string[]
@@ -912,10 +914,10 @@ export const crossChain = {
 export const bridge = {
   options: () => call<{ available: boolean; reason?: string; origins?: BridgeOrigin[]; /** Base and Monad: paid from the EVM send screen. */ evmOrigins?: { chain: string; assets: string[] }[]; destinations: BridgeDestination[] }>('GET', '/v1/stellar/bridge/options'),
   /** From Stellar: a payment to Klyro (`action`). From Sui or Starknet: a transfer the wallet makes there (`pay`). */
-  quote: (address: string, body: { from?: BridgeOrigin['chain'] | EvmOrigin; asset: string; amount: string; destAsset: string; recipient: string }) =>
-    call<{ order: BridgeOrder; timeEstimateSecs: number | null; klyroFee: { asset: string; amount: string; bps: number } | null; requestId?: string; action?: StellarAction; pay?: { chain: 'sui' | 'starknet' | 'base' | 'monad'; from: string; to: string; asset: string; amount: string } }>('POST', `/v1/stellar/accounts/${address}/bridge`, body, true),
+  quote: (address: string, body: { from?: BridgeOrigin['chain'] | EvmOrigin | SolOrigin; asset: string; amount: string; destAsset: string; recipient: string }) =>
+    call<{ order: BridgeOrder; timeEstimateSecs: number | null; klyroFee: { asset: string; amount: string; bps: number } | null; requestId?: string; action?: StellarAction; pay?: { chain: BridgeOrigin['chain'] | EvmOrigin | SolOrigin; from: string; to: string; asset: string; amount: string } }>('POST', `/v1/stellar/accounts/${address}/bridge`, body, true),
   /** A price only: what the bridge would pay out. Nothing is created. */
-  preview: (address: string, body: { from?: BridgeOrigin['chain'] | EvmOrigin; asset: string; amount: string; destAsset: string; recipient: string }) =>
+  preview: (address: string, body: { from?: BridgeOrigin['chain'] | EvmOrigin | SolOrigin; asset: string; amount: string; destAsset: string; recipient: string }) =>
     call<{ preview: { amountOut: string; minOut: string; symbol: string; timeEstimateSecs: number | null } }>('POST', `/v1/stellar/accounts/${address}/bridge`, { ...body, dry: true }, true),
   deposit: (address: string, id: string, txHash: string) => call<{ order: BridgeOrder }>('POST', `/v1/stellar/accounts/${address}/bridge/${id}/deposit`, { txHash }, true),
   list: (address: string) => call<{ items: BridgeOrder[] }>('GET', `/v1/stellar/accounts/${address}/bridge`, undefined, true),

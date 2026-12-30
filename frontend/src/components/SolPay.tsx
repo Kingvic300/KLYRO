@@ -1,5 +1,5 @@
 /** Paying from the wallet's own Solana account: the fee, then one approval on this device. Used by Send and by a cash-out. */
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { btcDevice } from '../lib/btc'
 import { explainPasskeyError } from '../lib/passkey'
 import { sendSol } from '../lib/sol'
@@ -30,13 +30,22 @@ export function solCoins(w: SolWallet | null): SolCoin[] {
   return out
 }
 /** What the wallet holds on Solana, when it has an account there. */
-export function useSolCoins(): SolCoin[] {
+export const useSolCoins = (): SolCoin[] => useSolWallet().coins
+
+/** SOL a payment in USDC or USDT may need: the fee, opening the other side's account, and the least this one must keep. */
+const FEE_ROOM = 2_000_000n
+/** What a payment to a new address there costs, in SOL. Close enough to compare ways to pay; the review has the exact fee. */
+export const SOL_PAY_COST = 0.001
+
+/** The same coins. `ready`: this device can sign there and there is SOL for the fee, so Klyro may pick it unasked. */
+export function useSolWallet() {
   const [w, setW] = useState<SolWallet | null>(null)
-  useEffect(() => {
+  const reload = useCallback(() => {
     const wallet = myAddress()
     if (wallet) sol.get(wallet).then(setW, () => {})
   }, [])
-  return solCoins(w)
+  useEffect(reload, [reload])
+  return { coins: solCoins(w), address: w?.address ?? null, ready: !!w?.address && btcDevice().ok && BigInt(w.sol) >= FEE_ROOM, reload }
 }
 
 /** `amount` null: everything. `forWhom`: a line saying where it goes, instead of only the address. */
@@ -105,9 +114,10 @@ export function SolPay({ from, to, asset, amount, forWhom, onSent, onCancel }: {
           <div><dt className="micro">To, on Solana</dt><dd className="font-mono break-all">{to}</dd></div>
           {plan ? (
             <>
-              {row('They receive', plan.units, asset)}
+              {/* Going through a swap, what arrives is the figure in `forWhom`, not what leaves here. */}
+              {row(forWhom ? 'You send' : 'They receive', plan.units, asset)}
               {row('Network fee', plan.network)}
-              {plan.opening > 0n && row(`Opening their ${asset} account`, plan.opening)}
+              {plan.opening > 0n && row(forWhom ? `Opening the ${asset} account there` : `Opening their ${asset} account`, plan.opening)}
               {plan.klyro > 0n && row('Klyro fee', plan.klyro)}
             </>
           ) : (

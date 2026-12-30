@@ -1,5 +1,5 @@
 /**
- * Paying a Stellar address with money held on another network (Base, Monad, Ethereum or Sui). The coin goes to a one-time address,
+ * Paying a Stellar address with money held on another network (Base, Monad, Ethereum, Sui or Solana). The coin goes to a one-time address,
  * becomes USDC, and Klyro passes it to the person. If they can't take it by then, it lands in the sender's own balance.
  */
 import { PayingFrom, TheyReceive } from './SendCard'
@@ -14,6 +14,8 @@ import { bridgeWait } from '../lib/wait'
 import { EvmPay } from './EvmPay'
 import { usePrivate } from './StellarGate'
 import { SuiSend, useSuiHome, type SuiAsset } from './SuiSend'
+import { SolPay, useSolWallet } from './SolPay'
+import { parseSolAddress, type SolAsset } from '../lib/solTx'
 import { SwapSteps } from './SwapSteps'
 import { Busy, Spin } from './Spin'
 import { TokenLogo } from './TokenLogo'
@@ -29,16 +31,19 @@ export interface FarCoin {
   source: ReceiveSource
   /** This wallet's own address there: where a refund goes. */
   from: string
-  /** Missing on Sui. */
+  /** Missing on Sui and Solana. */
   network?: EvmNetwork
-  /** What the wallet there calls it. Missing on Sui. */
+  /** What the wallet there calls it. Missing on Sui and Solana. */
   asset?: EvmAsset
+  /** Only by hand: this device can't sign there, or there is no SOL for the fee. */
+  byHand?: boolean
 }
 
 export const BRIDGE_CHAIN: Record<string, string> = { ethereum: 'eth', base: 'base', monad: 'monad', arbitrum: 'arb', optimism: 'op' }
 
 /** The coins this wallet holds on other networks that can pay a Stellar address. */
 export function useFarCoins() {
+  const sol = useSolWallet()
   const evm = usePrivate((a) => evmWallet.home(a))
   const { home: sui, reload: reloadSui } = useSuiHome()
   const [nets, setNets] = useState<EvmNetwork[]>([])
@@ -55,11 +60,12 @@ export function useFarCoins() {
   for (const n of nets)
     for (const { asset, symbol } of evmCoins(n)) add(BRIDGE_CHAIN[n.id] ?? '', symbol, evm.data?.networks.find((x) => x.id === n.id)?.balances?.[symbol], { chainName: n.name, where: n.id, from: evm.data?.address ?? '', network: n, asset })
   if (sui?.canSend && sui.address) for (const symbol of ['USDC', 'SUI']) add('sui', symbol, sui.balances[symbol], { chainName: 'Sui', where: 'sui', from: sui.address })
+  for (const c of sol.coins) add('sol', c.asset, c.balance, { chainName: 'Solana', where: 'sol', from: c.address, byHand: !sol.ready })
   // INJ goes by its own road (InjSwap), so it is not one of the bridge's coins.
   const injNet = nets.find((n) => n.id === 'injective')
   const injBalance = evm.data?.networks.find((x) => x.id === 'injective')?.balances?.INJ ?? '0'
   const inj = injNet && evm.data && Number(injBalance) > 0 ? { network: injNet, balance: injBalance, from: evm.data.address } : null
-  return { coins, inj, needsSignIn: evm.needsSignIn, signIn: evm.signIn, reload: () => (void evm.reload(), void reloadSui()) }
+  return { coins, inj, needsSignIn: evm.needsSignIn, signIn: evm.signIn, reload: () => (void evm.reload(), void reloadSui(), sol.reload()) }
 }
 
 /** "Pay from": this wallet's Stellar balance, or a coin it holds somewhere else. */
@@ -85,6 +91,7 @@ export function PayFrom({ coin, to, name, start = '', blocked, onSent }: { coin:
   const [order, setOrder] = useState<{ order: ReceiveOrder; firstTime?: boolean } | null>(null)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
+  const onSol = coin.where === 'sol'
   const most = maxSpend(coin.balance, coin.symbol, coin.where)
   const decimals = Math.min(coin.source.decimals, 9)
   const ok = new RegExp(`^\\d{1,12}(\\.\\d{1,${decimals}})?$`).test(amount) && Number(amount) > 0 && Number(amount) <= Number(most)
@@ -108,7 +115,7 @@ export function PayFrom({ coin, to, name, start = '', blocked, onSent }: { coin:
       const r = await receiveCrypto.create(wallet, ask)
       const o = r.order
       // What came back must be this payment: this person, this amount, and refunds to this wallet.
-      if (o.payTo !== to || o.refundTo.toLowerCase() !== coin.from.toLowerCase() || Number(o.amount) !== Number(amount) || o.deposit.memo || !(coin.network ? /^0x[0-9a-fA-F]{40}$/ : /^0x[0-9a-fA-F]{64}$/).test(o.deposit.address))
+      if (o.payTo !== to || (onSol ? o.refundTo !== coin.from : o.refundTo.toLowerCase() !== coin.from.toLowerCase()) || Number(o.amount) !== Number(amount) || o.deposit.memo || !(onSol ? parseSolAddress(o.deposit.address) : (coin.network ? /^0x[0-9a-fA-F]{40}$/ : /^0x[0-9a-fA-F]{64}$/).test(o.deposit.address)))
         throw new Error('The quote did not match this payment. Nothing was sent.')
       setOrder(r)
     } catch (e) {
@@ -127,6 +134,8 @@ export function PayFrom({ coin, to, name, start = '', blocked, onSent }: { coin:
         {order.firstTime && <p className="rounded-xl bg-warn/10 px-3.5 py-3 text-sm text-warn">First payment to {short(to)}. Check every character of the address.</p>}
         {coin.network ? (
           <EvmPay {...props} network={coin.network} asset={coin.asset!} forWhom={what} onSent={() => onSent(o)} />
+        ) : onSol ? (
+          <SolPay {...props} from={coin.from} asset={coin.symbol as SolAsset} forWhom={what} onSent={() => onSent(o)} />
         ) : (
           <>
             <p className="text-sm">{what}</p>
@@ -150,7 +159,7 @@ export function PayFrom({ coin, to, name, start = '', blocked, onSent }: { coin:
         </div>
         <div className="flex justify-between gap-4 px-4 py-2.5">
           <dt className="text-dim">Network fee</dt>
-          <dd className="text-dim">Shown before you confirm</dd>
+          <dd className="text-dim">{onSol ? 'In SOL, shown before you confirm' : 'Shown before you confirm'}</dd>
         </div>
         <div className="flex justify-between gap-4 px-4 py-2.5">
           <dt className="text-dim">Time</dt>

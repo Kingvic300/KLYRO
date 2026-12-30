@@ -2,7 +2,7 @@
  * Cross-chain pieces: SendFlow (used by Send for an address on another chain) and ReceiveFlow
  * (used by Receive). The old /app/cross-chain page redirects to those.
  *
- * The money can come from any account the wallet holds: Stellar, Sui, Starknet, Base, Monad or Ethereum. When it is already on the
+ * The money can come from any account the wallet holds: Stellar, Sui, Solana, Starknet, Base, Monad or Ethereum. When it is already on the
  * network it is going to, it is sent straight there. Otherwise sending picks the route itself: USDC to a chain Circle's CCTP reaches goes through CCTP (burned on
  * Stellar, Circle's own USDC minted there); every other token or chain goes through the NEAR Intents
  * bridge. Bringing in (BTC, USDT, USDC, MON from elsewhere) always arrives as USDC on Stellar.
@@ -28,6 +28,9 @@ import { toast } from '../../components/Toast'
 import { SuiSend, useSuiHome, type SuiAsset } from '../../components/SuiSend'
 import { useStarknetState } from '../../components/StarknetState'
 import { EvmPay } from '../../components/EvmPay'
+import { SOL_PAY_COST, SolPay, useSolWallet } from '../../components/SolPay'
+import { parseSolAddress, type SolAsset } from '../../lib/solTx'
+import type { SolOrigin } from '../../lib/stellar'
 import { SuccessScreen } from '../../components/SuccessScreen'
 import { maxSpend } from '../../lib/max'
 import { identify, NETWORK_NAME } from '../../lib/identify'
@@ -63,8 +66,8 @@ const chainOf = (bridgeChain: string) => CHAIN_ID[bridgeChain] ?? bridgeChain
 const nameOf = (chain: string, fallback?: string) => NAME[chain] ?? fallback ?? chain
 /** An account money can leave from: Stellar, Sui, Starknet, or the wallet's own account on an EVM network. */
 type EvmChainId = 'base' | 'monad' | 'ethereum' | 'arbitrum' | 'optimism' | 'injective'
-type OriginChain = BridgeOrigin['chain'] | EvmChainId
-const ORIGIN_NAME: Record<OriginChain, string> = { stellar: 'Stellar', sui: 'Sui', starknet: 'Starknet', base: 'Base', monad: 'Monad', ethereum: 'Ethereum', arbitrum: 'Arbitrum', optimism: 'Optimism', injective: 'Injective' }
+type OriginChain = BridgeOrigin['chain'] | EvmChainId | SolOrigin
+const ORIGIN_NAME: Record<OriginChain, string> = { stellar: 'Stellar', sui: 'Sui', starknet: 'Starknet', base: 'Base', monad: 'Monad', ethereum: 'Ethereum', arbitrum: 'Arbitrum', optimism: 'Optimism', injective: 'Injective', sol: 'Solana' }
 /** Coins here can only be sent on their own network. */
 const STAYS = ['ethereum', 'injective']
 const PLACEHOLDER: Record<string, string> = { sol: 'Solana address', btc: 'bc1… or 1… / 3…', tron: 'T…', ton: 'UQ… or EQ…', sui: '0x… (64 hex)', aptos: '0x…', injective: 'inj1… or 0x…' }
@@ -141,7 +144,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
   const evmHome = usePrivate((a) => evmWallet.home(a))
   const mine = evmHome.data?.address ?? null
   const evmHeld = (id: string) => evmHome.data?.networks.find((n) => n.id === id)?.balances
-  const worth = useWorth({ USDC: 1, USDT: 1, XLM: 1, ETH: 1, MON: 1, SUI: 1, INJ: 1 })
+  const worth = useWorth({ USDC: 1, USDT: 1, XLM: 1, ETH: 1, MON: 1, SUI: 1, INJ: 1, SOL: 1 })
   const usdOf = (symbol: string, n: number) => n * (worth.rows.find((r) => r.symbol === symbol)?.price ?? 0)
   const { state: wallet } = useStellarState()
   const [cctp, setCctp] = useState<CrossChainRoute[] | null>(null)
@@ -165,6 +168,10 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
   const [amount, setAmount] = useState('')
   const [to, setTo] = useState(() => cleanAddress(toIn))
   const mySolana = useMySolana()[0] ?? null
+  // The wallet's own Solana account, which can pay. `mySolana` may be one that is only watched.
+  const solana = useSolWallet()
+  const solHeld = Object.fromEntries(solana.coins.map((c) => [c.asset, c.balance]))
+  const [solPay, setSolPay] = useState<{ id: string; to: string; asset: SolAsset; amount: string; forWhom?: string } | null>(null)
   const savedContacts = useStore((s) => s.contacts)
   const [busy, setBusy] = useState(false)
   // The destination's gas in USDC (CCTP only); null while loading, an Error when it can't be quoted.
@@ -191,16 +198,16 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
   const circleOnly = !!dests?.find((d) => d.chain === chain)?.tokens.every((t) => !t.assetId)
   // What the wallet holds on that network, dearest first.
   const evmHere = evmNets.find((n) => n.id === chain)
-  const here = (evmHere ? evmCoins(evmHere).map(({ symbol: a }) => ({ chain: chain as OriginChain, asset: a, n: Number(evmHeld(chain)?.[a] ?? 0) })) : chain === 'sui' && suiState?.canSend ? ['USDC', 'SUI'].map((a) => ({ chain: 'sui' as const, asset: a, n: Number(suiState.balances[a] ?? 0) })) : [])
+  const here = (evmHere ? evmCoins(evmHere).map(({ symbol: a }) => ({ chain: chain as OriginChain, asset: a, n: Number(evmHeld(chain)?.[a] ?? 0) })) : chain === 'sui' && suiState?.canSend ? ['USDC', 'SUI'].map((a) => ({ chain: 'sui' as const, asset: a, n: Number(suiState.balances[a] ?? 0) })) : chain === 'sol' && solana.ready ? solana.coins.map((c) => ({ chain: 'sol' as const, asset: c.asset as string, n: Number(c.balance) })) : [])
     .filter((x) => x.n > 0 && usdOf(x.asset, x.n) >= 0.05 && (!payee || payee.assets.includes(x.asset)))
     .sort((a, b) => usdOf(b.asset, b.n) - usdOf(a.asset, a.n))[0]
   // The account's own wallet on this chain, when Klyro holds one.
-  const own = evmHere ? mine : chain === 'sui' ? (suiState?.address ?? null) : chain === 'sol' ? mySolana : null
-  const balances: Record<OriginChain, Record<string, string> | undefined> = { stellar: wallet?.balances, sui: suiState?.balances, starknet: snState?.balances, base: evmHeld('base'), monad: evmHeld('monad'), ethereum: evmHeld('ethereum'), arbitrum: evmHeld('arbitrum'), optimism: evmHeld('optimism'), injective: evmHeld('injective') }
+  const own = evmHere ? mine : chain === 'sui' ? (suiState?.address ?? null) : chain === 'sol' ? (solana.address ?? mySolana) : null
+  const balances: Record<OriginChain, Record<string, string> | undefined> = { stellar: wallet?.balances, sui: suiState?.balances, starknet: snState?.balances, base: evmHeld('base'), monad: evmHeld('monad'), ethereum: evmHeld('ethereum'), arbitrum: evmHeld('arbitrum'), optimism: evmHeld('optimism'), injective: evmHeld('injective'), sol: solana.address ? solHeld : undefined }
   // Every coin the wallet can pay this with: any the bridge takes, and any already on the network it is going to.
   const bridges = [...(bridged?.origins ?? [{ chain: 'stellar', assets: ['USDC', 'XLM'] }]), ...(bridged?.evmOrigins ?? [])] as { chain: OriginChain; assets: string[] }[]
   const sources = [
-    ...(evmHere ? [{ chain: chain as OriginChain, assets: evmCoins(evmHere).map((c) => c.symbol) }] : chain === 'sui' && suiState?.canSend ? [{ chain: 'sui' as OriginChain, assets: ['USDC', 'SUI'] }] : []),
+    ...(evmHere ? [{ chain: chain as OriginChain, assets: evmCoins(evmHere).map((c) => c.symbol) }] : chain === 'sui' && suiState?.canSend ? [{ chain: 'sui' as OriginChain, assets: ['USDC', 'SUI'] }] : chain === 'sol' && solana.address ? [{ chain: 'sol' as OriginChain, assets: ['USDC', 'USDT', 'SOL'] }] : []),
     ...(circleOnly ? [{ chain: 'stellar' as OriginChain, assets: ['USDC'] }] : bridges.filter((o) => o.chain !== chain)),
   ]
     .flatMap((o) => o.assets.map((a: string) => ({ chain: o.chain, asset: a, balance: Number(balances[o.chain]?.[a] ?? 0) })))
@@ -212,7 +219,8 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
   const circle = cctp?.find((r) => r.to === chain)
   const toSelf = !!own && (chain === 'injective' ? (evmFromInj(to) ?? to.trim()) : to.trim()).toLowerCase() === own.toLowerCase()
   const purses: (Source & { chain: OriginChain })[] = sources
-    .filter((x) => DOLLARS.includes(x.asset) && x.balance > 0)
+    // Solana only where this device can sign there and there is SOL for its fee.
+    .filter((x) => DOLLARS.includes(x.asset) && x.balance > 0 && (x.chain !== 'sol' || solana.ready))
     .flatMap((x): (Source & { chain: OriginChain })[] => {
       const p = { key: `${x.chain}-${x.asset}`, chain: x.chain, asset: x.asset, balance: x.balance }
       const left = Number(maxSpend(String(x.balance), x.asset, x.chain))
@@ -246,8 +254,8 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
       const net = typeof gas === 'string' ? gas : (await crossChain.fee(chain)).networkFee
       return n / (n * (1 + (circle?.fees.klyroBps ?? 0) / 10_000) + (circle?.fees.flatUsdc ?? 0) + Number(net))
     }
-    const { preview } = await bridge.preview(address, { from: from as BridgeOrigin['chain'] | EvmOrigin, asset: s.asset, amount, destAsset: aim!.assetId!, recipient: pricedFor })
-    return Number(preview.minOut) / (n * (from === 'stellar' || from === 'sui' ? 1.003 : 1))
+    const { preview } = await bridge.preview(address, { from: from as BridgeOrigin['chain'] | EvmOrigin | SolOrigin, asset: s.asset, amount, destAsset: aim!.assetId!, recipient: pricedFor })
+    return Number(preview.minOut) / (n * (from === 'stellar' || from === 'sui' ? 1.003 : 1) + (from === 'sol' ? usdOf('SOL', SOL_PAY_COST) : 0))
   }
   const pick = usePick(auto ? purses : [], /^\d{1,9}(\.\d{1,6})?$/.test(amount) ? amount : '', `${chain}|${want}|${pricedFor}`, pricedFor ? rate : null)
   // Nothing covers it: the largest stays on show, and the form says how much one payment can send.
@@ -257,7 +265,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
   const fromStellar = src.chain === 'stellar'
   const srcNet = evmNets.find((n) => n.id === src.chain)
   /** Already on the network it is going to: sent straight there, in the same coin. */
-  const direct = src.chain === chain && (!!srcNet || src.chain === 'sui')
+  const direct = src.chain === chain && (!!srcNet || src.chain === 'sui' || src.chain === 'sol')
   const tok = direct ? { symbol: asset, cctp: false, assetId: null } : aim
   // Circle when it is dollars in and dollars out on a chain CCTP reaches; the bridge otherwise.
   const viaSwap = fromStellar && !!tok && 'swap' in tok && !!tok.swap && asset === 'USDC'
@@ -292,7 +300,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
     if (!canPrice) return
     let live = true
     const t = setTimeout(
-      () => bridge.preview(address, { from: src.chain as BridgeOrigin['chain'] | EvmOrigin, asset, amount, destAsset: assetId!, recipient: pricedFor }).then((r) => live && setPrice(r.preview), (e: Error) => live && setPrice(e)),
+      () => bridge.preview(address, { from: src.chain as BridgeOrigin['chain'] | EvmOrigin | SolOrigin, asset, amount, destAsset: assetId!, recipient: pricedFor }).then((r) => live && setPrice(r.preview), (e: Error) => live && setPrice(e)),
       500,
     )
     return () => {
@@ -339,7 +347,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
   const limits = route?.limits
   const okAmount = viaCctp
     ? /^\d{1,9}(\.\d{1,6})?$/.test(amount) && !!limits && Number(amount) >= limits.minUsdc && Number(amount) <= limits.maxUsdc
-    : (fromStellar ? /^\d{1,9}(\.\d{1,7})?$/ : srcNet && asset !== srcNet.native ? /^\d{1,12}(\.\d{1,6})?$/ : /^\d{1,12}(\.\d{1,9})?$/).test(amount) && Number(amount) > 0
+    : (src.chain === 'sol' && asset !== 'SOL' ? /^\d{1,12}(\.\d{1,6})?$/ : fromStellar ? /^\d{1,9}(\.\d{1,7})?$/ : srcNet && asset !== srcNet.native ? /^\d{1,12}(\.\d{1,6})?$/ : /^\d{1,12}(\.\d{1,9})?$/).test(amount) && Number(amount) > 0
   const seen = identify(to)
   /** Networks this address belongs to instead, when it is not one of this network's. */
   const elsewhere = seen && !seen.typo && !seen.chains.includes(chain) ? seen.chains : []
@@ -373,6 +381,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
       }
       if (direct) {
         if (srcNet) return setEvmPay({ network: srcNet, to: injTo ?? to.trim(), asset: evmAssetOf(srcNet, asset), amount })
+        if (src.chain === 'sol') return setSolPay({ id: '', to: to.trim(), asset: asset as SolAsset, amount })
         return setSuiPay({ id: '', to: to.trim(), asset: asset as SuiAsset, amount })
       }
       if (viaCctp) {
@@ -385,7 +394,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
         if (viaSwap) toast.success(`On its way to ${name}`, `About ${+Number(coinQuote!.amountOut).toFixed(4)} ${tok!.symbol}, usually in one to three minutes.`)
         else toast.success(`On its way to ${name}`, `${amount} USDC: burned on Stellar now, arrives on ${name} once confirmed.`)
       } else if (!fromStellar) {
-        const q = await bridge.quote(address, { from: src.chain as BridgeOrigin['chain'] | EvmOrigin, asset, amount, destAsset: assetId!, recipient: to.trim() })
+        const q = await bridge.quote(address, { from: src.chain as BridgeOrigin['chain'] | EvmOrigin | SolOrigin, asset, amount, destAsset: assetId!, recipient: to.trim() })
         // What the server asks the wallet to pay must be what was asked for, from this wallet's account.
         if (!q.pay || q.pay.chain !== src.chain || q.pay.asset !== asset || q.pay.amount !== amount) throw new Error('The bridge quote does not match this send. Nothing was signed.')
         const label = `${amount} ${asset} to ${q.order.to.symbol} on ${q.order.to.chainName}`
@@ -395,6 +404,10 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
           return setEvmPay({ network: srcNet, to: q.pay.to, asset: evmAssetOf(srcNet, asset), amount, order: q.order.id, forWhom })
         }
         if (src.chain === 'sui') return setSuiPay({ id: q.order.id, to: q.pay.to, asset: asset as SuiAsset, amount, forWhom })
+        if (src.chain === 'sol') {
+          if (!solana.address || q.pay.from !== solana.address || !parseSolAddress(q.pay.to)) throw new Error('The bridge quote does not match this wallet. Nothing was signed.')
+          return setSolPay({ id: q.order.id, to: q.pay.to, asset: asset as SolAsset, amount, forWhom })
+        }
         const sent = await reviewStellar({ type: 'transfer', asset, to: q.pay.to, amount }, { network: 'starknet' })
         if (!sent) return
         await bridge.deposit(address, q.order.id, sent.hash)
@@ -472,6 +485,24 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
         }}
       />
       </div>
+    )
+
+  if (solPay)
+    return (
+      <SolPay
+        from={solana.address!}
+        to={solPay.to}
+        asset={solPay.asset}
+        amount={solPay.amount}
+        forWhom={solPay.forWhom}
+        onCancel={() => setSolPay(null)}
+        onSent={async (id, state) => {
+          setSolPay(null)
+          if (solPay.id) await bridge.deposit(address, solPay.id, id).catch(() => {})
+          sentNow({ way: !!solPay.id || state === 'pending', amount: solPay.amount, asset: solPay.asset, from: 'Solana', url: `https://solscan.io/tx/${id}` })
+          solana.reload()
+        }}
+      />
     )
 
   // The least the swap takes, from the server's refusal: shown by the amount, in naira.
@@ -633,7 +664,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
             ? `Your fingerprint or face signs a normal payment to Klyro, so your limits, approved addresses and lock still apply. The USDC goes to ${name}, is swapped there and paid to that address. If that can't be done at the least shown, you get everything back.`
             : viaCctp
             ? "Your fingerprint or face signs a normal payment to Klyro, so your limits, approved addresses and lock still apply. Klyro burns it on Stellar within seconds; if that can't happen, you get everything back."
-            : srcNet || src.chain === 'sui'
+            : srcNet || src.chain === 'sui' || src.chain === 'sol'
             ? `Through a cross-chain swap network, from your own ${ORIGIN_NAME[src.chain]} wallet. Your Klyro limits and lock do not apply there. If the bridge can't deliver, the money comes back to that wallet.`
             : "Through a cross-chain swap network. Your fingerprint or face signs a normal payment, so your limits and lock still apply. If the bridge can't deliver, the money comes back to this account."}
         </p>

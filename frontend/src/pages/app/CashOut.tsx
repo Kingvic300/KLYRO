@@ -57,7 +57,9 @@ export function CashOutFlow({
   // What pays: '' is USDC in the Klyro balance. An app's popup only ever cashes out that.
   const [pick, setPick] = useState('')
   const [following, setFollowing] = useState<string | null>(null)
-  const far = useFarCoins()
+  const every = useFarCoins()
+  // Solana has its own rows here.
+  const far = { ...every, coins: every.coins.filter((c) => c.where !== 'sol') }
   const btcCoin = useBtcCoin()
   const onSolana = useSolCoins()
   useEffect(() => {

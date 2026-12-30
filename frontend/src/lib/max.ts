@@ -13,6 +13,8 @@ const KEEP_ON: Record<string, Record<string, number>> = {
   optimism: { USDC: 0.25, USDT: 0.25, ETH: 0.0002 },
   monad: { USDC: 0.25, USDT: 0.25, MON: 2 },
   injective: { USDC: 0.05, INJ: 0.01 },
+  // Its fee is paid in SOL, so every dollar can go.
+  sol: { USDC: 0, USDT: 0, SOL: 0.002 },
 }
 
 /** What "Max" puts in the amount box: the balance less what is kept, never below zero. */

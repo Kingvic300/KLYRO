@@ -1,6 +1,7 @@
 /**
  * Send picks the dollars that pay, in a real browser with a stand-in API: money already on that network first, then the cheapest balance
  * that covers it, and one line when no single network holds enough. A Stellar address is paid from Base when Stellar is short.
+ * On a phone, dollars on Solana can be the ones; a computer, which can't sign there, is never sent to them.
  * Nothing real is sent: it stops at the review.
  *
  *   VITE_KLYRO_API=http://klyro.test KLYRO_WEB_PORT=5199 npm run dev -w frontend     (another terminal)
@@ -27,6 +28,10 @@ const order = (b: NonNullable<Body>) => ({ id: 'bin_1', from: { chain: 'base', c
 let previews: string[] = []
 let prepared: Body = null
 let onStellar = '30'
+/** USDC on Solana, and the SOL for its fee. */
+let onSolana = { usdc: '0', sol: '0' }
+const SOL_MINE = '9B5XszUGdMaxCZ7uSQhPzdks5ZQSmWxrmzCSvtJ6Ns6g'
+const SOL_DEPOSIT = '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU'
 function answer(path: string, body: Body): unknown {
   if (path === '/v1/stellar/receive/options') return { available: true, sources: [usdc('base', 'Base'), usdc('monad', 'Monad')] }
   if (path === `/v1/stellar/accounts/${WALLET}/receive` && body) return body.dry ? { price: { netUsdc: '39.8', minNetUsdc: '39.7' } } : { order: order(body), timeEstimateSecs: 30, firstTime: false }
@@ -35,6 +40,9 @@ function answer(path: string, body: Body): unknown {
     const out = Number(body.amount) * (body.from === 'monad' ? 0.999 : 0.98)
     return { preview: { amountOut: out.toFixed(4), minOut: out.toFixed(4), symbol: 'USDC', timeEstimateSecs: 30 } }
   }
+  if (path === `/v1/stellar/accounts/${WALLET}/sol`) return { enabled: true, address: SOL_MINE, balanceKnown: true, usdt: '0', ...onSolana }
+  if (path === `/v1/stellar/accounts/${WALLET}/sol/send-info`) return { address: SOL_MINE, lamports: onSolana.sol, usdc: onSolana.usdc, usdt: '0', blockhash: '14X9gUsKsAhkSGAugfANMeuJzEKFUofCBUGqLBr7EzhP', lastValidBlockHeight: 100, rent: { account: 329_600, token: 754_475 }, to: { address: SOL_DEPOSIT, exists: false, plain: true, usdcAccount: false, usdtAccount: false }, klyroFee: null }
+  if (path === `/v1/stellar/accounts/${WALLET}/bridge` && body) return { order: { id: 'brg_1', to: { chainName: 'Arbitrum', symbol: 'USDC' }, expectedOut: '69.9', minOut: '69.8' }, klyroFee: null, pay: { chain: body.from, from: SOL_MINE, to: SOL_DEPOSIT, asset: body.asset, amount: body.amount } }
   if (path === '/v1/stellar/config') return { enabled: true, network: 'mainnet', tokens: [] }
   if (path === `/v1/stellar/accounts/${WALLET}/state`) return { address: WALLET, exists: true, passkeys: [], devices: [], limits: {}, allowlistOn: false, allowlist: [], lock: null, recoveryConfig: null, recovery: null, pendingUpgrade: null, balances: { USDC: onStellar, XLM: onStellar === '0' ? '0' : '3' }, wasmHash: null }
   if (path === '/v1/market/prices') return Object.fromEntries(['stellar', 'usd-coin', 'tether', 'sui', 'monad', 'ethereum'].map((id) => [id, { usd: id === 'usd-coin' || id === 'tether' ? 1 : 0.01, usd_24h_change: 0 }]))
@@ -43,7 +51,7 @@ function answer(path: string, body: Body): unknown {
   if (path === `/v1/stellar/accounts/${WALLET}/evm`) return { address: MINE, networks: [{ id: 'base', name: 'Base', balances: { USDC: '50', ETH: '0' } }, { id: 'monad', name: 'Monad', balances: { USDC: '25', MON: '0' } }] }
   if (path === '/v1/cross-chain/routes') return { routes: ['base', 'monad', 'arbitrum'].map((to) => ({ from: 'stellar', to, token: 'USDC', protocol: 'cctp', nativeUsdc: true, available: true, reason: null, fees: { klyroBps: 10, flatUsdc: 0.09, protocol: '0', network: '' }, limits: { minUsdc: 1, maxUsdc: 10000 }, etaSecs: null, etaNote: null, notes: [] })) }
   if (path === '/v1/cross-chain/fee') return { to: 'arbitrum', networkFee: '0.05', feeBps: 10 }
-  if (path === '/v1/stellar/bridge/options') return { available: true, origins: [{ chain: 'stellar', assets: ['USDC', 'XLM'] }], evmOrigins: [{ chain: 'base', assets: ['USDC'] }, { chain: 'monad', assets: ['USDC'] }], destinations: [usdc('base', 'Base'), usdc('monad', 'Monad'), usdc('arb', 'Arbitrum')] }
+  if (path === '/v1/stellar/bridge/options') return { available: true, origins: [{ chain: 'stellar', assets: ['USDC', 'XLM'] }], evmOrigins: [{ chain: 'sol', assets: ['USDC', 'USDT', 'SOL'] }, { chain: 'base', assets: ['USDC'] }, { chain: 'monad', assets: ['USDC'] }], destinations: [usdc('base', 'Base'), usdc('monad', 'Monad'), usdc('arb', 'Arbitrum')] }
   if (path === '/v1/evm/wallet/prepare') return { id: 'p1', challenge: '0x00', op: {}, blocked: false, preview: { title: 'Send', summary: '', risks: [], fee: { amount: '0.02', asset: 'USDC', usd: 0.02 } } }
   if (/\/(timeline|incoming|sends|bridge)$/.test(path)) return { items: [] }
   return null
@@ -51,7 +59,8 @@ function answer(path: string, body: Body): unknown {
 
 const browser = await chromium.launch({ executablePath: CHROME, headless: true })
 async function run(kind: string, viewport: { width: number; height: number }) {
-  const ctx = await browser.newContext({ baseURL: WEB, viewport, reducedMotion: 'reduce', serviceWorkers: 'block' })
+  const phone = kind === 'phone'
+  const ctx = await browser.newContext({ baseURL: WEB, viewport, ...(phone ? { isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36' } : {}), reducedMotion: 'reduce', serviceWorkers: 'block' })
   await ctx.route((u) => u.protocol.startsWith('http') && u.origin !== new URL(WEB).origin, (r) => r.abort())
   await ctx.route('http://klyro.test/**', (r) => {
     const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }
@@ -143,6 +152,34 @@ async function run(kind: string, viewport: { width: number; height: number }) {
     await amount.fill('60')
     await page.getByText(/The most one payment can send is \$49\.75/).waitFor()
     onStellar = '30'
+    // 70 is only on Solana.
+    onSolana = { usdc: '80000000', sol: '50000000' }
+    await page.goto(`/app/pay?to=${TO}&chain=arbitrum`)
+    await amount.fill('70')
+    if (phone) {
+      await from('USDC on Solana')
+      await shot('solana')
+      await page.getByRole('button', { name: /^Send .*70/ }).click()
+      const yes = page.getByRole('button', { name: /^(yes|send|continue)/i }).first()
+      const what = page.getByText(/They get about 69.9 USDC on Arbitrum, at least 69.8/)
+      for (let i = 0; i < 30 && !(await what.count()); i++) {
+        if (await yes.isVisible().catch(() => false)) await yes.click().catch(() => {})
+        await page.waitForTimeout(200)
+      }
+      await page.getByText(SOL_DEPOSIT).waitFor()
+      await page.getByText('You send', { exact: true }).waitFor()
+      await page.getByText('Opening the USDC account there').waitFor()
+      assert.equal(await page.getByText('They receive', { exact: true }).count(), 0)
+      await shot('solana-review')
+      // No SOL for its fee: not picked, though it can still be chosen by hand.
+      onSolana = { usdc: '80000000', sol: '1000' }
+      await page.goto(`/app/pay?to=${TO}&chain=arbitrum`)
+      await amount.fill('70')
+    }
+    await page.getByText('USDC on Base', { exact: true }).waitFor()
+    await page.getByRole('button', { name: 'Change what pays' }).click()
+    await page.getByRole('button', { name: /USDC\s*Solana, 80/ }).waitFor()
+    onSolana = { usdc: '0', sol: '0' }
     console.log(`${kind} ok`)
   } catch (e) {
     await page.screenshot({ path: join(SHOTS, `failed-${kind}.png`), fullPage: true }).catch(() => {})
