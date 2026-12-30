@@ -248,9 +248,10 @@ try {
 
     if (kind === 'computer') {
       // A pop-up over a scrolled page: the menu stays where it was.
+      // Without scroll anchoring: content still loading above would nudge the page by a pixel, which is not the pop-up's doing.
       await page.goto('/app/tokens')
       await page.locator('aside').first().waitFor()
-      await page.evaluate("document.body.style.minHeight = '3000px'; document.querySelector('aside').parentElement.style.minHeight = '3000px'; scrollTo(0, 600)")
+      await page.evaluate("document.documentElement.style.overflowAnchor = 'none'; document.body.style.minHeight = '3000px'; document.querySelector('aside').parentElement.style.minHeight = '3000px'; scrollTo(0, 600)")
       const top = () => page.evaluate("[Math.round(document.querySelector('aside').getBoundingClientRect().top), Math.round(scrollY)].join()")
       const was = await top()
       assert.equal(was, '0,600')
