@@ -56,8 +56,8 @@ export function ProtectFirst({ network }: { network: 'Bitcoin' | 'Solana' | 'Gno
             <p className="text-sm text-dim">If you lose this fingerprint or face sign-in, any money at your {name} address is gone. Nobody can bring it back, not even Klyro.</p>
             <p className="text-sm text-dim">A recovery code fixes that. Make it on the phone that made this wallet. It takes a few minutes.</p>
             <div className="flex flex-col gap-2 sm:flex-row">
-              <Link to="/app/security/recovery" className="inline-flex h-12 flex-1 items-center justify-center rounded-full bg-acid px-5 text-sm font-semibold text-on-acid">Make a recovery code</Link>
-              <Button onClick={later} className="h-12 flex-1">Not now</Button>
+              <Link to="/app/security/recovery" className="inline-flex h-12 shrink-0 items-center justify-center rounded-full bg-acid px-5 text-sm font-semibold text-on-acid sm:flex-1">Make a recovery code</Link>
+              <Button onClick={later} className="h-12 shrink-0 sm:flex-1">Not now</Button>
             </div>
           </div>
         </Modal>
