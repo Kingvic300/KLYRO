@@ -10,6 +10,7 @@ import { rememberOwnSolana } from '../lib/solanaWallet'
 import { myAddress, sol, StellarError, type SolWallet } from '../lib/stellar'
 import { useStore } from '../lib/store'
 import { AmountPad, Money } from './Money'
+import { ProtectFirst } from './ProtectFirst'
 import { QrCode } from './QrCode'
 import { FromChips } from './SendCard'
 import { SolPay, solCoins, type SolCoin } from './SolPay'
@@ -111,6 +112,7 @@ export function SolanaCard({ onMade }: { onMade?: () => void } = {}) {
   const coins = solCoins(w)
   return (
     <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <ProtectFirst network="Solana" />
       {sending ? (
         <SolSend from={w.address} coins={coins} onDone={() => (setSending(false), load())} />
       ) : (

@@ -1,4 +1,5 @@
 /** The Gno.land wallet: making it and receiving (inside Receive), and its own page to send, buy, bridge, ask and see history. */
+import { ProtectFirst } from '../../components/ProtectFirst'
 import { FromChips, TheyReceive } from '../../components/SendCard'
 import { AmountField, AmountPad } from '../../components/Money'
 import { useCallback, useEffect, useState } from 'react'
@@ -113,6 +114,7 @@ export function GnoCard() {
   if (!address) return <MakeGno made={made} />
   return (
     <div className="space-y-4">
+      <ProtectFirst network="Gno" />
       <Panel label="Receive GNOT">
         <div className="flex flex-col items-center gap-4 p-5">
           <p className="flex items-center gap-2 font-display text-3xl font-semibold tabular-nums"><TokenLogo symbol="GNOT" className="size-8" /> {balance === null ? '…' : gnotText(balance)} <span className="text-lg text-dim">GNOT</span></p>

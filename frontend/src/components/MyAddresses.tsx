@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Check, Copy } from 'lucide-react'
 import { useMyGnoAddress } from '../lib/gnoLite'
 import { short } from '../lib/stellar'
+import { ProtectFirst } from './ProtectFirst'
 import { NetworkLogo } from './TokenLogo'
 import { toast } from './Toast'
 import { Panel, cx } from './ui'
@@ -17,11 +18,13 @@ export interface MyAddress {
 export function MyAddresses({ list }: { list: MyAddress[] }) {
   const gno = useMyGnoAddress()
   const [copied, setCopied] = useState('')
+  const [ask, setAsk] = useState<'Bitcoin' | 'Solana' | 'Gno' | null>(null)
   const all = [...list, ...(gno ? [{ network: 'Gno', address: gno, takes: 'GNOT' }] : [])]
   const copy = (a: MyAddress) =>
     navigator.clipboard.writeText(a.address).then(
       () => {
         setCopied(a.network)
+        if (a.network === 'Bitcoin' || a.network === 'Solana' || a.network === 'Gno') setAsk(a.network)
         setTimeout(() => setCopied((c) => (c === a.network ? '' : c)), 1500)
         toast.success(`${a.network} address copied`, `Send only ${a.takes} on ${a.network} to it.`)
       },
@@ -29,6 +32,7 @@ export function MyAddresses({ list }: { list: MyAddress[] }) {
     )
   return (
     <Panel label="My addresses">
+      {ask && <ProtectFirst network={ask} />}
       <ul className="divide-y divide-line" aria-label="My addresses">
         {all.map((a) => (
           <li key={a.network}>

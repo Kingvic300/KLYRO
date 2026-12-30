@@ -15,12 +15,15 @@ const CHROME = process.env.CHROME_PATH ?? ['/usr/bin/chromium', '/usr/bin/google
 const WALLET = 'CAP37H4DZN2RE4DYCKXWRJ4XTD5OVAAP2H6YV7RDLSVWHJIQD4DUSQ5Q'
 const have: Record<string, string | null> = { btc: null, sol: null, gno: null }
 const verified: any[] = []
+let code: { btc: boolean; gno: boolean } | null = null
 function answer(method: string, path: string, body: any): [number, unknown] {
   const coin = path.match(/\/(btc|sol|gno)$/)?.[1]
   if (coin) {
     if (method === 'PUT') have[coin] = body.address
     return [200, { enabled: true, address: have[coin], sats: 0, pendingSats: 0, sol: '0', usdc: '0', balanceKnown: true }]
   }
+  if (path.endsWith('/recovery-code')) return [200, { code }]
+  if (path.endsWith('/passkey-vaults')) return [200, { items: [] }]
   if (path === '/v1/stellar/auth/challenge') return [200, { id: 'c1', nonce: Buffer.alloc(32, 5).toString('base64url') }]
   if (path === '/v1/stellar/auth/verify') return verified.push(body), [200, { token: 't' }]
   if (path === '/v1/stellar/config') return [200, { enabled: true, network: 'testnet', tokens: [] }]
@@ -77,6 +80,29 @@ try {
   for (const v of verified) assert.deepEqual(Object.keys(v.assertion).sort(), ['authenticatorData', 'clientDataJSON', 'credentialId', 'signature'])
   assert.equal(await page.evaluate(`!!localStorage.getItem('klyro.auto.done.${WALLET}')`), true)
   console.log('ok   no secret goes with the sign-in, and it stops asking')
+
+  const popup = page.getByRole('dialog', { name: /Protect your/ })
+  const receive = async (net: string) => {
+    await page.goto(`/app/receive?net=${net}`)
+    await page.getByText(have[net]!).first().waitFor({ state: 'attached' })
+    await page.waitForTimeout(1200)
+  }
+  for (const net of ['btc', 'sol', 'gno']) {
+    await receive(net)
+    await popup.waitFor()
+    if (net === 'btc') await page.screenshot({ path: process.argv[2] ?? '/tmp/klyro-protect-first.png' })
+  }
+  await popup.getByRole('button', { name: 'Not now' }).click()
+  await receive('btc')
+  assert.equal(await popup.count(), 0, 'put off')
+  await page.evaluate(`localStorage.removeItem('klyro.protectFirst.${WALLET}')`)
+  code = { btc: true, gno: false }
+  await receive('sol')
+  assert.equal(await popup.count(), 0, 'covered')
+  await receive('gno')
+  await popup.getByRole('link', { name: 'Make a recovery code' }).click()
+  await page.waitForURL('**/app/security/recovery')
+  console.log('ok   opening an unprotected address asks for a recovery code, not when covered or just put off')
 
   // A new account's own prompt is the first of the two, where the phone gives the secret that early.
   const fresh = (await page.evaluate(`import('/src/lib/autoAsk.ts').then(async (m) => {

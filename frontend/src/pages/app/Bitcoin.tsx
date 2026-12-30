@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Bitcoin as BitcoinIcon, Info, ShieldCheck, Smartphone } from 'lucide-react'
 import { BtcSend } from '../../components/BtcSend'
+import { ProtectFirst } from '../../components/ProtectFirst'
 import { QrCode } from '../../components/QrCode'
 import { toast } from '../../components/Toast'
 import { Button, CopyText, Panel, SkeletonPanel } from '../../components/ui'
@@ -86,6 +87,7 @@ export function BitcoinCard() {
 
   return (
     <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <ProtectFirst network="Bitcoin" />
       {sending ? <BtcSend address={w.address} onDone={() => { setSending(false); load() }} /> : (
       <Panel label="Balance">
         <div className="space-y-1 p-5">
