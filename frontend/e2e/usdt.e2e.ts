@@ -80,8 +80,10 @@ async function run(kind: string, viewport: { width: number; height: number }) {
     assert.ok(await p.evaluate('document.documentElement.scrollWidth <= innerWidth'), `${name}: wider than the screen`)
     await p.screenshot({ path: join(SHOTS, `${kind}-${name}.png`), fullPage: true })
   }
+  // The app reloads when a part of a page fails to load, which leaving mid-load looks like: let the last page finish first.
+  const go = async (to: string) => (await page.waitForLoadState('networkidle'), page.goto(to))
   try {
-    await page.goto('/app/receive?from=wallet&net=evm:base:usdc')
+    await go('/app/receive?from=wallet&net=evm:base:usdc')
     await page.getByRole('button', { name: /^Coin/ }).click()
     await page.getByRole('dialog').getByRole('button', { name: /USDT/ }).click()
     await page.getByText(/Send only .*USDT.* on the Monad network/).waitFor()
@@ -93,7 +95,7 @@ async function run(kind: string, viewport: { width: number; height: number }) {
     console.log(`ok   ${kind}: Receive takes USDT on Base, and says what it can do there`)
 
     prepared = null
-    await page.goto(`/app/pay?to=${TO}&chain=monad`)
+    await go(`/app/pay?to=${TO}&chain=monad`)
     await page.getByRole('button', { name: /USDT\s*Monad, 40/ }).click()
     await page.getByLabel('Amount').fill('40')
     await page.getByText(/send at most .*39.75 USDT/).waitFor()
@@ -109,7 +111,7 @@ async function run(kind: string, viewport: { width: number; height: number }) {
     console.log(`ok   ${kind}: Send asks for USDT on Monad, fee in USDT`)
 
     prepared = null
-    await page.goto('/app/cash-out')
+    await go('/app/cash-out')
     await page.getByRole('button', { name: /USDT\s*Monad/ }).click()
     assert.equal(await page.getByRole('button', { name: /USDT\s*(Base|Optimism)/ }).count(), 0, 'only USDT the bridge takes')
     await page.getByRole('button', { name: 'OPay' }).first().click()

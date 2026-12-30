@@ -7,7 +7,7 @@ import { uncompressed } from '../../src/service/stellar/core'
 import type { Ctx } from '../../src/configuration/context'
 import { VirtualPasskey, closeCtx, testCtx } from '../helpers'
 
-vi.mock('../../src/gateway/evm-wallet', async (orig) => ({ ...(await orig<object>()), balancesOn: async () => ({ native: 2n * 10n ** 18n, usdc: 3_500_000n }) }))
+vi.mock('../../src/gateway/evm-wallet', async (orig) => ({ ...(await orig<object>()), balancesOn: async () => ({ native: 2n * 10n ** 18n, usdc: 3_500_000n, usdt: 1_250_000n }) }))
 vi.mock('../../src/service/stellar/state', async (orig) => ({ ...(await orig<object>()), balancesOf: async () => ({ XLM: '10000000', USDC: '0' }) }))
 vi.mock('../../src/gateway/chains', async (orig) => ({ ...(await orig<object>()), extraBalances: async () => [{ symbol: 'BTC', amount: 0.5, coingeckoId: 'bitcoin' }] }))
 vi.mock('../../src/gateway/gno-transfer', async (orig) => ({ ...(await orig<object>()), ugnotOf: async () => 7_000_000n }))
@@ -29,7 +29,7 @@ it('shows Base, Monad and Injective at one address, and Bitcoin and Gno once the
   const before = await walletBalances(ctx, W)
   const at = (rows: typeof before, name: string) => rows.find((r) => r.name === name)
   const evm = smartWalletAddress(key.publicKey)
-  for (const [name, coin] of [['Base', 'ETH'], ['Monad', 'MON'], ['Injective', 'INJ']] as const) expect(at(before, name)).toMatchObject({ address: evm, assets: [{ asset: coin, amount: '2' }, { asset: 'USDC', amount: '3.5' }] })
+  for (const [name, coin] of [['Base', 'ETH'], ['Monad', 'MON'], ['Injective', 'INJ']] as const) expect(at(before, name)).toMatchObject({ address: evm, assets: [{ asset: coin, amount: '2' }, { asset: 'USDC', amount: '3.5' }, ...(name === 'Injective' ? [] : [{ asset: 'USDT', amount: '1.25' }])] })
   expect(before.some((r) => /sepolia/i.test(r.name))).toBe(false)
   expect([at(before, 'Bitcoin')!.address, at(before, 'Gno.land')!.address]).toEqual([null, null])
   await ctx.db.query('insert into btc_wallets (identity_id, address) select identity_id, $2 from stellar_accounts where address = $1', [W, BTC])
