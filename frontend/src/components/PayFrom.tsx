@@ -2,7 +2,7 @@
  * Paying a Stellar address with money held on another network (Base, Monad, Ethereum or Sui). The coin goes to a one-time address,
  * becomes USDC, and Klyro passes it to the person. If they can't take it by then, it lands in the sender's own balance.
  */
-import { FromChips, TheyReceive } from './SendCard'
+import { PayingFrom, TheyReceive } from './SendCard'
 import { AmountPad, Money, useMoney } from './Money'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -63,21 +63,23 @@ export function useFarCoins() {
 }
 
 /** "Pay from": this wallet's Stellar balance, or a coin it holds somewhere else. */
-export function FromPicker({ coins, picked, stellar, onPick }: { coins: FarCoin[]; picked: string | null; stellar: string; onPick: (key: string | null) => void }) {
+export function FromPicker({ coins, picked, stellar, auto, note, onPick }: { coins: FarCoin[]; picked: string | null; stellar: string; /** Klyro is choosing. */ auto: boolean; note?: string; /** Null: the Stellar balance. Undefined: Klyro chooses again. */ onPick: (key: string | null | undefined) => void }) {
   return (
-    <FromChips
+    <PayingFrom
       value={picked ?? ''}
-      onChange={(k) => onPick(k || null)}
+      auto={auto}
+      note={note}
+      onChange={(k) => onPick(k === null ? undefined : k || null)}
       coins={[{ key: '', symbol: 'USDC', network: 'Stellar', title: 'Klyro balance', detail: stellar }, ...coins.map((c) => ({ key: c.key, symbol: c.symbol, network: c.chainName, balance: c.balance }))]}
     />
   )
 }
 
 /** `to`: the Stellar address, with an exchange's memo already in it. */
-export function PayFrom({ coin, to, name, blocked, onSent }: { coin: FarCoin; to: string; name: string; blocked?: string; onSent: (o: ReceiveOrder) => void }) {
+export function PayFrom({ coin, to, name, start = '', blocked, onSent }: { coin: FarCoin; to: string; name: string; /** An amount already typed. */ start?: string; blocked?: string; onSent: (o: ReceiveOrder) => void }) {
   const wallet = myAddress()!
   const browserKey = useStore((s) => (s.account?.passkey ?? s.stellarPasskey)?.kind === 'browser')
-  const [amount, setAmount] = useState('')
+  const [amount, setAmount] = useState(start)
   const money = useMoney(coin.symbol)
   const [price, setPrice] = useState<{ netUsdc: string; minNetUsdc: string } | Error | null>(null)
   const [order, setOrder] = useState<{ order: ReceiveOrder; firstTime?: boolean } | null>(null)
@@ -155,6 +157,7 @@ export function PayFrom({ coin, to, name, blocked, onSent }: { coin: FarCoin; to
           <dd className="text-dim">Usually {bridgeWait()}</dd>
         </div>
       </dl>
+      <p className="text-xs text-dim">Paid from your own {coin.chainName} wallet. Your Klyro spending limits do not apply there.</p>
       {(blocked || problem || browserKey) && <p role="alert" className="text-sm text-warn">{blocked || problem || `Sending from ${coin.chainName} needs fingerprint or face sign-in. This device uses a browser key.`}</p>}
       <Button variant="primary" className="h-12 w-full text-base" disabled={!ok || busy || !!blocked || browserKey || price instanceof Error} onClick={review}>
         {busy ? <Busy>Getting the final price…</Busy> : 'Review payment'}

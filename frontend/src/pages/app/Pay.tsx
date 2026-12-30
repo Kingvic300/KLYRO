@@ -1,6 +1,7 @@
 import { Busy } from '../../components/Spin'
 import { toast } from '../../components/Toast'
-import { FromChips, TheyReceive } from '../../components/SendCard'
+import { FromChips, SendInParts, TheyReceive } from '../../components/SendCard'
+import { DOLLARS, reach, usePick, type Source } from '../../lib/pickSource'
 import { AmountField, Approx, useMoney } from '../../components/Money'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { TokenLogo } from '../../components/TokenLogo'
@@ -28,7 +29,7 @@ import { LinkMode } from './ClaimLinks'
 import { findContact, pasteTarget, rememberPayee, useRecentPayees } from '../../lib/payees'
 import { fmtNgn, useWorth } from '../../lib/worth'
 import { useMySolana } from '../../lib/solanaWallet'
-import { bridge, ensureSignedIn, isStarknetAddress, isStellarAddress, looksLikePhone, muxedAddress, looksLikeUsername, market, merchants, myAddress, parsePayment, payLinkName, phones, prettyPhone, short, stellar, stellarSwap, usernames, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent, starknetConfig, StellarError, type ReceiveOrder } from '../../lib/stellar'
+import { bridge, ensureSignedIn, isStarknetAddress, isStellarAddress, receiveCrypto, looksLikePhone, muxedAddress, looksLikeUsername, market, merchants, myAddress, parsePayment, payLinkName, phones, prettyPhone, short, stellar, stellarSwap, usernames, type Asset, type Merchant, type PayRequest, type PayTarget, type Sent, starknetConfig, StellarError, type ReceiveOrder } from '../../lib/stellar'
 import { bareName, fullId, idMoved, isTypedId, rememberId } from '../../lib/ids'
 import { IdNetworks, IdNotice } from '../../components/PayId'
 import { Avatar } from '../../components/Pro'
@@ -433,11 +434,29 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
   const [farPick, setFarPick] = useState<string | null | undefined>(undefined)
   const [farPaid, setFarPaid] = useState<ReceiveOrder | null>(null)
   const farOk = !!target && !target.requestId && !target.memo && isStellarAddress(target.to)
-  // With nothing on Stellar, it starts on the first coin held elsewhere.
+  // With nothing on Stellar and no dollars anywhere, it starts on the first coin held elsewhere. Dollars are picked below.
   const noStellar = !!state && !(Number(state.balances.USDC ?? 0) > 0) && !(Number(state.balances.XLM ?? 0) > 0)
-  const farCoin = farOk ? (far.coins.find((c) => c.key === farPick) ?? (farPick === undefined && noStellar ? far.coins[0] : undefined)) : undefined
+  const farCoin = farOk ? (far.coins.find((c) => c.key === farPick) ?? (farPick === undefined && noStellar && !far.coins.some((c) => DOLLARS.includes(c.symbol)) ? far.coins[0] : undefined)) : undefined
+  // The amount handed to that coin's own form, when Klyro sent the payer there.
+  const [farStart, setFarStart] = useState('')
   const memoBad = !!memoId && (!/^\d{1,20}$/.test(memoId) || BigInt(memoId) >= 2n ** 64n)
   const sendAmount = naira ? (ngnPerUnit ? roundFor(asset, Number(ngn) / ngnPerUnit) : '') : amount
+  // More dollars than the Stellar balance has: one held on another network pays instead, when it covers the whole amount.
+  const spread = farOk && asset === 'USDC' && farPick === undefined && !farCoin
+  const onStellar = Number(state?.balances.USDC ?? 0)
+  const purses: Source[] = spread
+    ? [
+        { key: '', asset: 'USDC', balance: onStellar, most: Number(maxSpend(String(onStellar), 'USDC')), way: 'here' },
+        ...far.coins.filter((c) => DOLLARS.includes(c.symbol)).map((c) => ({ key: c.key, asset: c.symbol, balance: Number(c.balance), most: Number(maxSpend(c.balance, c.symbol, c.where)), way: 'far' as const })),
+      ]
+    : []
+  const dollars = reach(purses)
+  const pick = usePick(purses, Number(sendAmount) > 0 ? sendAmount : '', target?.to ?? '', async (s, n) => {
+    const c = far.coins.find((x) => x.key === s.key)!
+    return Number((await receiveCrypto.price(myAddress()!, { sourceAsset: c.source.assetId, amount: n, refundTo: c.from, payTo: target!.to })).price.minNetUsdc) / Number(n)
+  })
+  const payer = purses.length > 1 && pick.source?.key ? far.coins.find((c) => c.key === pick.source!.key) : undefined
+  const inParts = purses.length > 1 && Number(sendAmount) > dollars.most && Number(sendAmount) <= dollars.total
   const other = naira
     ? ngnPerUnit === null
       ? 'Loading the naira rate…'
@@ -732,7 +751,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                 </p>
               )}
               {!request && (onSui || onStarknet) && <FromChips value={asset} onChange={(a) => setAsset(a as Asset)} coins={(onSui ? suiAssets : snAssets).map((a) => ({ key: a, symbol: a, network: onSui ? 'Sui' : 'Starknet', balance: (onSui ? suiHome?.balances : sn?.balances)?.[a] }))} />}
-              {!request && !onSui && !onStarknet && (!askChain || chain) && <FromPicker coins={farOk ? far.coins : []} picked={farCoin?.key ?? null} stellar={state ? `${+Number(state.balances.USDC ?? 0).toFixed(2)} USDC, ${+Number(state.balances.XLM ?? 0).toFixed(2)} XLM` : 'Stellar'} onPick={setFarPick} />}
+              {!request && !onSui && !onStarknet && (!askChain || chain) && <FromPicker coins={farOk ? far.coins : []} picked={farCoin?.key ?? payer?.key ?? null} auto={farPick === undefined || !!farStart} note={pick.choosing ? 'Finding the cheapest way…' : (payer && Number(sendAmount) > 0) || farStart ? 'Your Stellar balance is short, so this pays' : undefined} stellar={state ? `${+Number(state.balances.USDC ?? 0).toFixed(2)} USDC, ${+Number(state.balances.XLM ?? 0).toFixed(2)} XLM` : 'Stellar'} onPick={(k) => (setFarStart(''), setFarPick(k))} />}
               {farOk && far.needsSignIn && (
                 <button type="button" onClick={far.signIn} className="text-sm font-medium text-fg underline underline-offset-4">
                   Sign in to pay from your Base or Monad wallet
@@ -744,11 +763,14 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   <PayFrom
                     key={farCoin.key}
                     coin={farCoin}
+                    start={farStart}
                     to={memoId && !memoBad ? muxedAddress(target.to, memoId) : target.to}
                     name={merchant?.name ?? name ?? handle ?? short(target.to)}
                     blocked={!online ? "You're offline. Reconnect to pay." : memoBad ? 'The memo must be a number.' : undefined}
                     onSent={(o) => {
                       setFarPaid(o)
+                      setFarPick(undefined)
+                      setFarStart('')
                       if (paid) rememberId(paid.name, target.to)
                       setState(() => rememberPayee(target.to))
                     }}
@@ -789,19 +811,20 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                 )}
               </div>
               <p className="text-xs text-dim">
-                Balance {balance === undefined ? `… ${asset}` : <>{ngnPerUnit !== null && Number(balance) > 0 ? `${ngnWhole(Number(balance) * ngnPerUnit)} (${balance} ${asset})` : `${balance} ${asset}`}</>}
+                {spread && dollars.total > onStellar ? `$${dollars.total.toFixed(2)} in all, on ${purses.filter((p) => p.balance > 0).length} networks` : <>Balance {balance === undefined ? `… ${asset}` : <>{ngnPerUnit !== null && Number(balance) > 0 ? `${ngnWhole(Number(balance) * ngnPerUnit)} (${balance} ${asset})` : `${balance} ${asset}`}</>}</>}
                 {balance && !fixed && (
-                  <button className="ml-2 text-acid-ink" onClick={() => (setInNgn(false), setAmount(maxSpend(balance, asset, onStarknet ? 'starknet' : undefined)))}>
+                  <button className="ml-2 text-acid-ink" onClick={() => (setInNgn(false), setAmount(spread ? String(dollars.most) : maxSpend(balance, asset, onStarknet ? 'starknet' : undefined)))}>
                     Max
                   </button>
                 )}
               </p>
+              {inParts && <SendInParts total={dollars.total} most={dollars.most} onUse={() => (setInNgn(false), setAmount(String(Math.floor(dollars.most * 100) / 100)))} />}
               {shortXlm > 0 && (
                 <p className="text-xs text-dim">
                   {canCover ? `You pay about ${money(shortUsdc.toFixed(2), 'USDC')}${Number(balance) > 0 ? ` and your ${+Number(balance).toFixed(4)} XLM` : ''}. They get XLM. You confirm twice.` : <span className="text-bad">You don't have enough XLM, or enough USDC to swap for it.</span>}
                 </p>
               )}
-              {balance && Number(sendAmount) > Number(maxSpend(balance, asset, onStarknet ? 'starknet' : undefined)) && Number(sendAmount) <= Number(balance) && (
+              {balance && !payer && Number(sendAmount) > Number(maxSpend(balance, asset, onStarknet ? 'starknet' : undefined)) && Number(sendAmount) <= Number(balance) && (
                 <p className="text-xs text-warn">
                   Keep a little {asset} for the network fee: at most {maxSpend(balance, asset, onStarknet ? 'starknet' : undefined)} {asset} usually works. The review shows the exact fee.
                 </p>
@@ -860,9 +883,10 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
               <Button
                 variant="primary"
                 className="h-12 w-full text-base"
-                disabled={covering}
-                why={!online ? "You're offline. Reconnect to pay." : !(Number(sendAmount) > 0) ? 'Enter an amount.' : shortXlm > 0 && !canCover ? "You don't have enough XLM." : memoBad ? 'The memo must be a number.' : null}
+                disabled={covering || pick.choosing}
+                why={!online ? "You're offline. Reconnect to pay." : !(Number(sendAmount) > 0) ? 'Enter an amount.' : shortXlm > 0 && !canCover ? "You don't have enough XLM." : inParts ? 'No one network holds that much.' : memoBad ? 'The memo must be a number.' : null}
                 onClick={async () => {
+                  if (payer) return (setFarStart(sendAmount), setFarPick(payer.key))
                   const swapped = canCover
                   if (swapped && !(await coverXlm())) return
                   const to = memoId ? muxedAddress(target.to, memoId) : target.to
@@ -875,7 +899,7 @@ function Single({ initial, prefill = {} }: { initial: string; prefill?: Prefill 
                   } else if (swapped) toast.info('Not sent yet', 'The XLM is in your account. Tap Review payment to send it.')
                 }}
               >
-                {covering ? <Busy>Getting a price…</Busy> : online ? `Review payment${naira && sendAmount ? `, ${sendAmount} ${asset}` : ''}` : 'Offline: payments paused'}
+                {covering ? <Busy>Getting a price…</Busy> : pick.choosing ? <Busy>Finding the cheapest way…</Busy> : payer && online ? `Continue with ${payer.symbol} on ${payer.chainName}` : online ? `Review payment${naira && sendAmount ? `, ${sendAmount} ${asset}` : ''}` : 'Offline: payments paused'}
               </Button>
               </>)}
               </>)}

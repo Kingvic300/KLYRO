@@ -87,6 +87,7 @@ jobs:
           curl -s --retry 30 --retry-connrefused --retry-delay 1 -o /dev/null http://localhost:5199/src/main.tsx
           npx tsx frontend/e2e/auto-wallets.e2e.ts popup.png || { cat vite.log; exit 1; }
           npx tsx frontend/e2e/usdt.e2e.ts usdt-shots || { cat vite.log; exit 1; }
+          npx tsx frontend/e2e/pick-source.e2e.ts pick-shots || { cat vite.log; exit 1; }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
-        with: { name: popup, path: "popup.png\nusdt-shots", if-no-files-found: ignore }
+        with: { name: popup, path: "popup.png\nusdt-shots\npick-shots", if-no-files-found: ignore }

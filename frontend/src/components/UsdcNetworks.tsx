@@ -85,7 +85,7 @@ export function UsdcByNetwork({ className }: { className?: string }) {
                 ))}
               </ul>
             )}
-            {rows.length > 1 && <p className="text-xs text-dim">Each network holds its own USDC. A send uses the USDC on the network you send on.</p>}
+            {rows.length > 1 && <p className="text-xs text-dim">Send picks which of these pays, and shows you before you approve. Each payment comes from one network.</p>}
           </>
         )}
       </div>

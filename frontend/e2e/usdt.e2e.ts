@@ -112,6 +112,8 @@ async function run(kind: string, viewport: { width: number; height: number }) {
 
     asked.prepared = null
     await go(`/app/pay?to=${TO}&chain=monad`)
+    const change = page.getByRole('button', { name: 'Change what pays' })
+    await change.click()
     await page.getByRole('button', { name: /USDT\s*Monad, 40/ }).click()
     await page.getByLabel('Amount').fill('40')
     await page.getByText(/send at most .*39.75 USDT/).waitFor()
@@ -160,6 +162,7 @@ async function run(kind: string, viewport: { width: number; height: number }) {
     asked.prepared = null
     await go('/app/pay?to=ada@klyro')
     await page.getByRole('button', { name: 'Monad', exact: true }).click()
+    await change.click()
     await page.getByRole('button', { name: /USDT\s*Monad, 40/ }).click()
     await page.getByLabel('Amount').fill('25')
     await page.getByRole('button', { name: /^Send .*25 USDT/ }).click()
@@ -175,7 +178,7 @@ async function run(kind: string, viewport: { width: number; height: number }) {
     }
     await go('/app/pay?to=ada@klyro')
     await page.getByRole('button', { name: 'Optimism', exact: true }).click()
-    await page.getByRole('button', { name: /USDC\s*Stellar/ }).click()
+    if (!(await page.getByText('USDC on Stellar', { exact: true }).count())) (await change.click(), await page.getByRole('button', { name: /USDC\s*Stellar/ }).click())
     await page.getByLabel('Amount').waitFor()
     await shot(page, 'pay-id-optimism')
     assert.equal(await receives(), 0, 'the older USDT is not offered')

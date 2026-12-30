@@ -1,5 +1,5 @@
 /**
- * Send to an 0x address when the money is on Monad: Monad and its MON are picked, it is reviewed as a send on Monad itself
+ * Send to an 0x address: Klyro picks the dollars that pay. With MON picked instead, it is reviewed as a send on Monad itself
  * (no bridge), and the wallet's own address is refused. An inj1… address goes to Injective, and nowhere else. Also a swap that is approved once, to its end. Stand-in API.
  *
  *   VITE_KLYRO_API=http://klyro.test KLYRO_WEB_PORT=5199 npm run dev -w frontend     (another terminal)
@@ -90,7 +90,18 @@ try {
     await page.goto(`/app/pay?to=${TO}`)
     await page.getByText('Send on Monad', { exact: true }).waitFor({ timeout: 15_000 })
     const mon = page.getByRole('button', { name: /MON\s*Monad, 500/ })
-    assert.equal(await mon.getAttribute('aria-pressed'), 'true', 'the coin held there is what pays')
+    const change = page.getByRole('button', { name: 'Change what pays' })
+    await page.getByText('USDC on Monad', { exact: true }).waitFor()
+    // More than Monad holds: the Stellar balance pays.
+    await page.getByLabel('Amount').fill('5')
+    await page.getByText('USDC on Stellar', { exact: true }).waitFor()
+    await shot('auto-from-stellar')
+    await page.getByLabel('Amount').fill('20.2')
+    await page.getByText(/The most one payment can send is/).waitFor()
+    await page.getByLabel('Amount').fill('')
+    await change.click()
+    await mon.click()
+    await page.getByText('You picked this').waitFor()
     await page.getByLabel('Amount').fill('25')
     await shot('monad-form')
     bridged = 0
@@ -120,7 +131,8 @@ try {
     assert.deepEqual(crossed[0], { to: 'injective', recipient: TO.toLowerCase(), amount: '5' })
     // To a Stellar address, with MON.
     await page.goto(`/app/pay?to=${FRIEND}`)
-    await page.getByRole('button', { name: /MON\s*Monad, 500/ }).click()
+    await change.click()
+    await mon.click()
     await page.getByLabel('Amount').fill('100')
     await page.getByText('0.78 USDC').waitFor()
     await shot('stellar-from-monad')
@@ -133,7 +145,8 @@ try {
     await page.getByText(/got 0.78 USDC/).waitFor()
     // To another network: what arrives is priced before sending, and is on the receipt.
     await page.goto(`/app/pay?to=${TO}&chain=base`)
-    await page.getByRole('button', { name: /MON\s*Monad, 500/ }).click()
+    await change.click()
+    await mon.click()
     await page.getByLabel('Amount').fill('500')
     await page.getByText(/send at most .*498 MON/).waitFor()
     await page.getByLabel('Amount').fill('490')
@@ -148,8 +161,7 @@ try {
     await page.screenshot({ path: join(SHOTS, `networks-${phone ? 'phone' : 'computer'}.png`) })
     // Injective takes only dollars from Stellar: picking it stops paying with MON.
     await list.getByRole('option', { name: /Injective/ }).click()
-    await page.getByRole('button', { name: /MON\s*Monad, 500/ }).waitFor({ state: 'detached' })
-    assert.equal(await page.getByRole('button', { name: /USDC\s*Stellar, 20/ }).getAttribute('aria-pressed'), 'true')
+    await page.getByText('USDC on Stellar', { exact: true }).waitFor()
     await shot('monad-to-base')
     await page.goto(`/receipt/${'ab'.repeat(32)}`)
     await page.getByText('About 1,122.4 MON on Monad').waitFor()

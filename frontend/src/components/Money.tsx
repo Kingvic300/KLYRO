@@ -163,7 +163,8 @@ export function AmountField({ label, hint, picker, className, placeholder, readO
 
 /** Quick amounts in a coin, worth about ₦1,000 to ₦50,000. */
 const quickCoins = (per: number | null, asset: string) => {
-  if (asset === 'USDC' || per === null) return asset === 'USDC' ? ['5', '10', '20', '50'] : []
+  const dollars = asset === 'USDC' || asset === 'USD'
+  if (dollars || per === null) return dollars ? ['5', '10', '20', '50'] : []
   return [2_000, 5_000, 10_000, 50_000].map((n) => String(Number((n / per).toPrecision(1)))).filter((v, i, l) => l.indexOf(v) === i && !v.includes('e'))
 }
 
