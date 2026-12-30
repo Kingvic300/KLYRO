@@ -89,6 +89,7 @@ jobs:
           npx tsx frontend/e2e/usdt.e2e.ts usdt-shots || { cat vite.log; exit 1; }
           npx tsx frontend/e2e/pick-source.e2e.ts pick-shots || { cat vite.log; exit 1; }
           npx tsx frontend/e2e/address-and-cashout.e2e.ts cashout-shots || { cat vite.log; exit 1; }
+          npx tsx frontend/e2e/airtime.e2e.ts airtime-shots || { cat vite.log; exit 1; }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
-        with: { name: popup, path: "popup.png\nusdt-shots\npick-shots\ncashout-shots", if-no-files-found: ignore }
+        with: { name: popup, path: "popup.png\nusdt-shots\npick-shots\ncashout-shots\nairtime-shots", if-no-files-found: ignore }

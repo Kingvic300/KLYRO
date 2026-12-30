@@ -4,13 +4,14 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { motion } from 'motion/react'
 import { BadgeCheck, Bookmark, Check, CheckCircle2, Clock, Phone, Plug, RotateCcw, ShieldCheck, Tv, Wifi, X } from 'lucide-react'
 import { reviewStellarLater } from '../../components/StellarReview'
-import { SignInPrompt, StellarGate, usePrivate } from '../../components/StellarGate'
+import { SignInPrompt, StellarGate, usePrivate, useStellarState } from '../../components/StellarGate'
 import { Button, CopyText, Dot, Empty, PageHead, Panel, Skeleton, ago, cx } from '../../components/ui'
 import { toast } from '../../components/Toast'
 import { CancelScreen, type Cancelling } from '../../components/CancelScreen'
 import { setState, uid, useStore, type Biller } from '../../lib/store'
 import { bills, ensureSignedIn, onramp, phones, type BillOrder, type BillProduct } from '../../lib/stellar'
 import { Spin } from '../../components/Spin'
+import { isMobile, mobile, networkOf, recentNumbers } from '../../lib/airtime'
 
 const CATS = [
   { id: 'airtime', label: 'Airtime', icon: Phone },
@@ -28,14 +29,6 @@ const BRAND: Record<string, string> = {
   DStv: 'bg-[#0a7cc1] text-white',
   GOtv: 'bg-[#6cbe45] text-white',
 }
-/** Nigerian mobile prefixes, so the network is picked from the number. */
-const PREFIX: [string, string[]][] = [
-  ['MTN', ['0703', '0704', '0706', '0707', '0803', '0806', '0810', '0813', '0814', '0816', '0903', '0906', '0913', '0916']],
-  ['Airtel', ['0701', '0708', '0802', '0808', '0812', '0901', '0902', '0904', '0907', '0911', '0912']],
-  ['Glo', ['0705', '0805', '0807', '0811', '0815', '0905', '0915']],
-  ['9mobile', ['0809', '0817', '0818', '0908', '0909']],
-]
-const networkOf = (n: string) => (n.length >= 4 ? PREFIX.find(([, ps]) => ps.includes(n.slice(0, 4)))?.[0] : undefined)
 const QUICK: Record<string, number[]> = { airtime: [100, 200, 500, 1000, 2000, 5000], electricity: [1000, 2000, 5000, 10000, 20000] }
 const naira = (n: number) => `₦${n.toLocaleString()}`
 /** "+2348031234567" → "08031234567". */
@@ -64,6 +57,7 @@ export default function Bills() {
 
 function Inner() {
   const address = useStore((s) => s.stellar!.address)
+  const { state, reload: reloadBalance } = useStellarState()
   const [cat, setCat] = useState<BillProduct['category']>('airtime')
   const [items, setItems] = useState<BillProduct[]>([])
   const [rate, setRate] = useState(0)
@@ -167,7 +161,7 @@ function Inner() {
     setName('')
   }
   const typeCustomer = (v: string) => {
-    const d = v.replace(/\D/g, '').slice(0, 13)
+    const d = byPhone ? mobile(v) : v.replace(/\D/g, '').slice(0, 13)
     setCustomer(d)
     setName('')
     // Follow the number's network until the person picks one themselves.
@@ -189,17 +183,30 @@ function Inner() {
 
   const needsName = product && product.customer !== 'phone'
   const min = provider === 'linq' ? 100 : 50
+  const max = provider === 'linq' ? 50_000 : 500_000
+  const badNumber = byPhone && !isMobile(customer)
+  // Shown before the review, so nobody gets as far as their fingerprint to learn it.
+  const held = state ? Number(state.balances.USDC ?? 0) : null
+  const lacking = !!usdc && held !== null && Number(usdc) > held
+  const issuedBy = byPhone ? networkOf(customer) : undefined
+  const recent = byPhone ? recentNumbers(history.data?.items ?? [], [...billers.map((b) => b.customerId), ...(myPhone ? [myPhone] : [])]) : []
   const why = !product
     ? 'Pick what to pay for.'
-    : customer.length < 6
-      ? `Enter the ${customerLabel.toLowerCase()}.`
+    : badNumber || customer.length < 6
+      ? byPhone
+        ? 'Enter an 11-digit Nigerian mobile number, like 0803 123 4567.'
+        : `Enter the ${customerLabel.toLowerCase()}.`
       : needsName && !name
         ? `Checking the ${customerLabel.toLowerCase()}…`
         : !(ngn >= min)
           ? `The smallest payment is ₦${min}.`
-          : !rate
-            ? "Getting today's naira rate…"
-            : null
+          : ngn > max
+            ? `The most in one go is ${naira(max)}.`
+            : !rate
+              ? "Getting today's naira rate…"
+              : lacking
+                ? `You have ${held!.toLocaleString(undefined, { maximumFractionDigits: 2 })} USDC, and this needs ${usdc}.`
+                : null
 
   async function buy() {
     if (!product) return
@@ -213,6 +220,7 @@ function Inner() {
       })
       if (sent) {
         await history.reload()
+        reloadBalance()
         toast.success('Bill paid', provider === 'linq' ? 'Your airtime usually arrives within a minute.' : product.category === 'electricity' ? 'Your token is below. If your number is linked in Settings, it is texted to you too.' : 'Delivered.')
         const now = Date.now()
         const known = billers.find((b) => b.productId === product.id && b.customerId === customer.trim())
@@ -283,7 +291,7 @@ function Inner() {
                         <span className="block text-xs text-dim">{naira(b.amountNgn)}</span>
                       </span>
                     </button>
-                    <button onClick={() => setState((st) => ({ ...st, billers: st.billers.filter((x) => x.id !== b.id) }))} className="grid size-6 place-items-center rounded-full text-faint opacity-0 group-hover:opacity-100 hover:text-bad focus:opacity-100" aria-label={`Remove ${b.label}`}>
+                    <button onClick={() => (setState((st) => ({ ...st, billers: st.billers.filter((x) => x.id !== b.id) })), toast.undo(`${b.label} removed`, () => setState((st) => ({ ...st, billers: [b, ...st.billers.filter((x) => x.id !== b.id)] }))))} className="grid size-6 place-items-center rounded-full text-faint hover:text-bad" aria-label={`Remove ${b.label}`}>
                       <X className="size-3.5" />
                     </button>
                   </span>
@@ -337,6 +345,25 @@ function Inner() {
                   </button>
                 )}
               </div>
+              {recent.length > 0 && !isMobile(customer) && (
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs text-dim">Recent</span>
+                  {recent.map((r) => (
+                    <button
+                      key={r.number}
+                      type="button"
+                      onClick={() => {
+                        setCustomer(r.number)
+                        // The network that delivered last time, even where the number was moved from another.
+                        if (providers.includes(r.provider)) (choose(r.provider), setManual(networkOf(r.number) !== r.provider))
+                      }}
+                      className="flex h-9 items-center gap-1.5 rounded-full border border-line pr-3 pl-1 font-mono text-xs hover:border-line-strong"
+                    >
+                      <ProviderMark name={r.provider} className="size-7 text-[10px]" /> {r.number}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
@@ -367,7 +394,15 @@ function Inner() {
                 )
               })}
             </div>
-            {byPhone && !manual && networkOf(customer) === pick && <p className="mt-1.5 text-xs text-dim">Picked from the number. Tap another if they've ported.</p>}
+            {byPhone && manual && issuedBy && issuedBy !== pick && providers.includes(issuedBy) && (
+              <p role="alert" className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-warn">
+                This looks like {/^[AM]/.test(issuedBy) ? 'an' : 'a'} {issuedBy} number. Keep {pick} only if it was moved to {pick}.
+                <button type="button" onClick={() => (choose(issuedBy), setManual(false))} className="rounded-full border border-current px-2.5 py-1 font-medium">
+                  Use {issuedBy}
+                </button>
+              </p>
+            )}
+            {byPhone && !manual && issuedBy === pick && <p className="mt-1.5 text-xs text-dim">Picked from the number. Tap another if they've ported.</p>}
           </div>
 
           {/* Meter and smartcard: the number after the company, checked against the provider. */}
@@ -457,9 +492,14 @@ function Inner() {
               <span className="font-display text-xl font-semibold">{usdc ? `${usdc} USDC` : '—'}</span>
             </div>
             <p className="mt-0.5 text-right text-xs text-dim">{rate ? `₦${rate.toLocaleString()} per dollar, no other fees` : ''}</p>
+            {held !== null && (
+              <p className={cx('mt-0.5 text-right text-xs', lacking ? 'text-warn' : 'text-dim')}>
+                You have {held.toLocaleString(undefined, { maximumFractionDigits: 2 })} USDC{lacking && <>. <Link to="/app/buy" className="font-medium underline underline-offset-4">Add money</Link></>}
+              </p>
+            )}
             <Button variant="primary" className="mt-3 h-12 w-full text-base" disabled={busy} why={why} onClick={buy}>
               {busy && <Spin className="size-4" />}
-              {!why ? `Buy ${naira(ngn)} ${cat === 'airtime' ? `${pick} airtime` : cat === 'data' ? `${pick} data` : short(pick)}` : !customer ? `Enter the ${customerLabel.toLowerCase()}` : ngn < min ? `Minimum ${naira(min)}` : needsName && !name ? 'Check the number first' : 'Continue'}
+              {!why ? `Buy ${naira(ngn)} ${cat === 'airtime' ? `${pick} airtime` : cat === 'data' ? `${pick} data` : short(pick)}` : !customer ? `Enter the ${customerLabel.toLowerCase()}` : badNumber ? 'Check the phone number' : ngn < min ? `Minimum ${naira(min)}` : ngn > max ? `Maximum ${naira(max)}` : lacking ? 'Not enough USDC' : needsName && !name ? 'Check the number first' : 'Continue'}
             </Button>
           </div>
           {provider === 'mock' && <p className="text-xs text-warn">Test mode: nothing is really bought. Numbers ending 999 fail, so you can see the refund.</p>}

@@ -56,7 +56,8 @@ export class BillsService {
     const p = provider()
     const n = stellarNet(ctx)!
     const { product, amountNgn, amountUsdc } = await priceBill(ctx, i)
-    if (product.customer !== 'phone') await checkCustomer(p, product, i.customerId)
+    // Phones too: a wrong number must be refused here, not paid for and refunded.
+    await checkCustomer(p, product, i.customerId)
     let customerRef: string | undefined
     if (p.needsCustomer) {
       customerRef = (await ctx.db.query('select customer_ref from linq_customers where address = $1 and verified_at is not null', [address])).rows[0]?.customer_ref
