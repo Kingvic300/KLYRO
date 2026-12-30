@@ -3,7 +3,7 @@ import { ServiceNotice } from '../../components/ServiceNotice'
 import { Busy } from '../../components/Spin'
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { BadgeCheck, Banknote } from 'lucide-react'
+import { BadgeCheck, Banknote, Bookmark } from 'lucide-react'
 import { CashOutCoin, CashOutProgress } from '../../components/CashOutCoin'
 import { useFarCoins, type FarCoin } from '../../components/PayFrom'
 import { FromChips, PayingFrom } from '../../components/SendCard'
@@ -17,7 +17,9 @@ import { toast, ErrorToast } from '../../components/Toast'
 import { cashout, cashoutFeeOf } from '../../lib/stellar'
 import { problemOf, type ConnectProblem } from '../../lib/connectResult'
 import { BankPicker } from '../../components/BankPicker'
-import { rememberBank } from '../../lib/banks'
+import { SavedBanks } from '../../components/SavedBanks'
+import { saveBank, usedBank, useSavedBanks } from '../../lib/savedBanks'
+import { bankOf, rememberBank, sameName } from '../../lib/banks'
 import { maxSpend } from '../../lib/max'
 import { afterRoad, beforeRoad, DOLLARS, reach, sizeFor, usePick, type Source } from '../../lib/pickSource'
 import { useWorth } from '../../lib/worth'
@@ -84,6 +86,18 @@ export function CashOutFlow({
     if (ngn >= 100) setAmount(String(ngn))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opts, held === null])
+  const savedBanks = useSavedBanks()
+  const kept = opts?.enabled && bankCode ? savedBanks.find((b) => b.accountNumber === account && bankOf(b, opts.banks) === bankCode) : undefined
+  // The account number handed over by Pay may be a saved one: then its bank is known too.
+  const handed = opts?.enabled && !bankCode && account.length === 10 ? savedBanks.filter((b) => b.accountNumber === account) : []
+  const handedCode = handed.length === 1 ? bankOf(handed[0], opts!.banks) : undefined
+  useEffect(() => {
+    if (handedCode) setBankCode(handedCode)
+  }, [handedCode])
+  const paidTo = () => {
+    rememberBank(bankCode)
+    if (kept) usedBank(kept.id)
+  }
   // The bank's name for the account, as soon as all 10 digits are in.
   useEffect(() => {
     setName(null)
@@ -207,7 +221,7 @@ export function CashOutFlow({
       const sent = await reviewStellarLater(
         async () => {
           const q = (got.q = await cashout.create(address, { bankCode, accountNumber: account, amountNgn: naira_, viaApp: embedded?.appId }))
-          rememberBank(bankCode)
+          paidTo()
           return { action: q.action, requestId: q.requestId }
         },
         {
@@ -262,13 +276,42 @@ export function CashOutFlow({
               Confirm it's you to use your coins on other networks
             </button>
           )}
-          <BankPicker banks={opts.banks} value={bankCode} onChange={setBankCode} />
-          <Field label="Account number" inputMode="numeric" maxLength={10} value={account} onChange={(e) => setAccount(e.target.value.replace(/\D/g, '').slice(0, 10))} />
+          <SavedBanks
+            banks={opts.banks}
+            picked={kept}
+            onPick={(b) => {
+              setBankCode((b && bankOf(b, opts.banks)) ?? '')
+              setAccount(b?.accountNumber ?? '')
+            }}
+          />
+          {!kept && (
+            <>
+              <BankPicker banks={opts.banks} value={bankCode} onChange={setBankCode} />
+              <Field label="Account number" inputMode="numeric" maxLength={10} value={account} onChange={(e) => setAccount(e.target.value.replace(/\D/g, '').slice(0, 10))} />
+            </>
+          )}
           {checking && <Skeleton className="h-5 w-48" />}
           {name && (
             <p className="flex items-center gap-2 text-sm">
               <BadgeCheck className="size-4 text-acid-ink" /> {name}
             </p>
+          )}
+          {name && kept && !sameName(name, kept.accountName) && (
+            <p role="alert" className="rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">
+              The bank now gives a different name. You saved this account as {kept.accountName}. Check it is still the right person before you pay.
+            </p>
+          )}
+          {name && !kept && (
+            <button
+              type="button"
+              onClick={() => {
+                const bank = opts.banks.find((b) => b.code === bankCode)
+                if (bank) saveBank({ wallet: address, bankName: bank.name, accountNumber: account, accountName: name })
+              }}
+              className="flex items-center gap-2 rounded-full border border-line px-3 py-1.5 text-sm font-medium hover:border-line-strong"
+            >
+              <Bookmark className="size-4 text-dim" /> Save on this device
+            </button>
           )}
           {coin ? (
             <CashOutCoin
@@ -283,7 +326,7 @@ export function CashOutFlow({
               bankWhy={bankWhy}
               opts={opts}
               onSwapped={(n) => go(n)}
-              onSent={(id) => (rememberBank(bankCode), setFollowing(id), far.reload(), nairaChanged())}
+              onSent={(id) => (paidTo(), setFollowing(id), far.reload(), nairaChanged())}
             />
           ) : (
           <>

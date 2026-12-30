@@ -82,6 +82,8 @@ The live list of networks and what each can do is in "Live facts" below. Trust i
 - Buy: naira to dollars, Cash out (to any supported Nigerian bank, with the account name checked first) and Bills (airtime, data, electricity, TV where the provider supports them).
 - Cash out: type the naira you want in the bank. Your Klyro balance pays; if it is short, Klyro uses USDC or USDT you hold on one
   other network, the cheapest that covers it, and works out the amount (Solana only on a phone or tablet with a little SOL for its fee).
+- Cash out can save a bank account (Save on this device, once the bank confirms the name). It is kept on that device only, so another
+  phone won't show it; the X beside it removes it. The name is still checked with the bank each time.
 - Cash out can also pay from another coin you hold: XLM, Bitcoin, or coins on Base, Monad, Ethereum, Sui and Solana. Tap Change, pick the
   coin and the amount; Klyro turns it into naira and pays the bank, so there is no need to change it to USDC first. You see about
   how much the bank gets, and the least, after Klyro's fees; the rate is fixed when the coin arrives. XLM takes two approvals,

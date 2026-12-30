@@ -36,6 +36,8 @@ const FEE = '0.000006'
 let opened: any = null
 let cancelled = 0
 let sentAmount = ''
+/** The name the bank gives for the account. */
+let holder = 'ADA OBI'
 
 function answer(method: string, u: URL, body: any): [number, unknown] {
   const path = u.pathname
@@ -48,7 +50,7 @@ function answer(method: string, u: URL, body: any): [number, unknown] {
   if (path === '/v1/sui/config') return [200, { enabled: false }]
   if (path === '/v1/stellar/receive/options') return [200, { available: true, sources: [source('base', 'Base', 'ETH', 18), source('base', 'Base', 'USDC', 6), source('monad', 'Monad', 'MON', 18), source('btc', 'Bitcoin', 'BTC', 8)], feeBps: 30, flatUsdc: 0.09 }]
   if (path === '/v1/stellar/cashout/options') return [200, { enabled: true, banks: [{ name: 'OPay', code: '100004' }, { name: 'GTBank', code: '000013' }], rate: 1500, feeBps: 50, feeMinUsdc: 0.02 }]
-  if (path.endsWith('/cashout/verify-bank')) return [200, { accountName: 'ADA OBI', bankName: 'OPay' }]
+  if (path.endsWith('/cashout/verify-bank')) return [200, { accountName: holder, bankName: 'OPay' }]
   if (path.endsWith('/cashout/any')) {
     if (body.from.asset === 'MON') return [400, { error: 'Too small: a payout is at least ₦100 after fees.', code: 'below_minimum' }]
     if (body.dry && body.from.asset === 'USDC') return [200, { quote: { expectedNgn: String(Math.floor((body.from.amount * 0.998 - 0.09) * 1492)), minNgn: String(Math.floor((body.from.amount * 0.99 - 0.09) * 1492)), rate: '1500', amountUsdc: '1', klyroFeeUsdc: '0.1', swapFeeUsdc: '0.1' } }]
@@ -199,6 +201,30 @@ try {
     await page.getByRole('button', { name: 'Change what pays' }).click()
     await page.getByRole('button', { name: 'Let Klyro choose' }).click()
     assert.equal(await naira.inputValue(), '10000')
+
+    // Saved once, it is one tap next time; the name is still asked for, and a new one is pointed out.
+    await page.getByRole('button', { name: 'Save on this device' }).click()
+    await page.getByText('Saved accounts').waitFor()
+    assert.equal(await page.getByLabel('Account number').count(), 0)
+    await page.goto('/app/cash-out')
+    const saved = page.getByRole('button', { name: /^ADA OBI OPay ••6789/ })
+    await page.getByLabel('Account number').waitFor()
+    await shot(page, `${kind}-7g-saved`)
+    await saved.click()
+    await page.getByText('ADA OBI', { exact: true }).nth(1).waitFor()
+    assert.equal(await page.getByLabel('Account number').count(), 0)
+    assert.equal(await page.getByRole('alert').count(), 0)
+    holder = 'BOLA ADE'
+    await page.goto('/app/cash-out?account=0123456789')
+    await page.getByText(/The bank now gives a different name/).waitFor()
+    await shot(page, `${kind}-7h-renamed`)
+    holder = 'ADA OBI'
+    await page.getByRole('button', { name: /^Remove ADA OBI/ }).click()
+    await page.getByLabel('Account number').waitFor()
+    assert.equal(await page.getByText('Saved accounts').count(), 0)
+    await page.getByRole('button', { name: 'Undo' }).click()
+    await saved.waitFor()
+    step(`${kind}: a saved bank account is one tap, still checked, and can be removed`)
     step(`${kind}: a cash-out typed in naira is paid by whichever dollars cover it`)
 
     await page.goto('/app/swap?from=INJ')

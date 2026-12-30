@@ -1,4 +1,5 @@
 /** State kept on this device (localStorage): the account, contacts, theme, locks and settings. useStore reads it, setState writes it. */
+import type { SavedBank } from './banks'
 import { useSyncExternalStore } from 'react'
 import type { PasskeyRecord } from './passkey'
 
@@ -108,6 +109,7 @@ export interface State {
   splits: Split[]
   /** Saved bills to pay again in one tap. */
   billers: Biller[]
+  savedBanks: SavedBank[]
 }
 
 export interface Biller {
@@ -194,6 +196,7 @@ const initial: State = {
   amountUnit: 'NGN',
   splits: [],
   billers: [],
+  savedBanks: [],
 }
 
 const SESSION_FLAG = 'klyro.session'
@@ -309,6 +312,7 @@ export function markUnlocked() {
 export function resetDevice() {
   localStorage.removeItem(KEY)
   localStorage.removeItem('klyro.chainBalances')
+  localStorage.removeItem('klyro.recentBanks')
   state = initial
   listeners.forEach((l) => l())
 }

@@ -3,7 +3,7 @@ import type { LegalDoc } from './legal'
 
 export const PRIVACY: LegalDoc = {
   title: 'Privacy policy',
-  updated: '2026-12-27',
+  updated: '2026-12-30',
   intro: 'What Klyro knows about you, where it came from, who else sees it, how long it stays and how to get rid of it. It covers the Klyro app, website, payment pages, developer console and API.',
   short: [
     ['Making an account takes no name', 'You can open an account, receive and send without giving a name, email or phone number.'],
@@ -72,6 +72,7 @@ export const PRIVACY: LegalDoc = {
       { list: [
         'which account this device opens, and your theme, layout and shortcuts',
         'saved recipients, birthdays, your monthly budget, a price list, and coins you watch',
+        'bank accounts you chose to save for cash-outs, with the full account number and the holder’s name',
         'the secret part of claim links you made, which is why only the same device can share one again',
         'recent balances, so the screen is not empty while it loads',
       ] },

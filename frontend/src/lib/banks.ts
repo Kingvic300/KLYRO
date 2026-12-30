@@ -58,3 +58,35 @@ export function bankImage(name: string): string | undefined {
   const slug = BANK_LOGOS[clean(name)]
   return slug ? `/banks/${slug}.webp` : undefined
 }
+
+/** A bank account kept for cash-outs (lib/savedBanks.ts). */
+export interface SavedBank {
+  id: string
+  /** The wallet that saved it. */
+  wallet: string
+  bankName: string
+  accountNumber: string
+  /** The holder, as the bank gave it when it was saved. */
+  accountName: string
+  usedAt: number
+}
+
+const MOST = 12
+const key = (b: Pick<SavedBank, 'wallet' | 'bankName' | 'accountNumber'>) => `${b.wallet}|${b.bankName}|${b.accountNumber}`
+export const newest = (l: SavedBank[]) => [...l].sort((a, b) => b.usedAt - a.usedAt)
+
+/** `list` with `b` in it once, the longest unused dropped when a wallet has too many. */
+export function withBank(list: SavedBank[], b: SavedBank): SavedBank[] {
+  const others = list.filter((x) => key(x) !== key(b))
+  const mine = newest([b, ...others.filter((x) => x.wallet === b.wallet)]).slice(0, MOST)
+  return [...mine, ...others.filter((x) => x.wallet !== b.wallet)]
+}
+
+/** The bank's code on today's list. Found by name: codes change, and an old one could belong to another bank. */
+export const bankOf = (b: SavedBank, banks: Bank[]) => banks.find((x) => x.name === b.bankName)?.code
+
+/** The same holder: banks write a name in any order and case, and with odd spaces. */
+export const sameName = (a: string, b: string) => {
+  const words = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).sort().join(' ')
+  return words(a) === words(b)
+}
